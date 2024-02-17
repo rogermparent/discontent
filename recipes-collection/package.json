@@ -11,6 +11,7 @@
   "license": "ISC",
   "dependencies": {
     "clsx": "^2.1.0",
+    "component-library": "^1.0.0",
     "format-quantity": "^3.0.0",
     "fraction.js": "^4.3.7",
     "lodash": "^4.17.21",
