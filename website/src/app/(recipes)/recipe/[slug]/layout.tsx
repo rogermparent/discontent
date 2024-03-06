@@ -1,12 +1,13 @@
-import getRecipes from "recipes-collection/controller/data/readIndex";
 import { ReactNode } from "react";
+import getRecipes from "recipes-collection/controller/data/readIndex";
+import { MultiplierProvider } from "recipes-collection/components/View/Multiplier/Provider";
 
-export default function RecipePageLayout({
+export default function RecipeViewLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  return children;
+  return <MultiplierProvider>{children}</MultiplierProvider>;
 }
 
 export async function generateStaticParams() {
