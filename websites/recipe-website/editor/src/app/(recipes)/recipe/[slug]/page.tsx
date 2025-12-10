@@ -71,6 +71,12 @@ export default async function RecipePage({
         >
           Copy
         </Link>
+        <Link
+          href={`/featured-recipes/new?recipe=${slug}`}
+          className={buttonVariants({ variant: "default", size: "sm" })}
+        >
+          Feature
+        </Link>
       </div>
     </main>
   );
