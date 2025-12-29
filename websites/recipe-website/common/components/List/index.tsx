@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ReactNode } from "react";
 import { MassagedRecipeEntry } from "../../controller/data/read";
 import { RecipeImage } from "../RecipeImage";
+import BookmarkButton from "../BookmarkButton";
 
 export function ButtonLink({
   href,
@@ -24,10 +25,13 @@ export function RecipeListItem({
   image,
 }: MassagedRecipeEntry) {
   return (
-    <div className="my-1 rounded-lg bg-slate-900 overflow-hidden w-full h-full md:text-sm">
+    <div className="my-1 rounded-lg bg-slate-900 overflow-hidden w-full h-full md:text-sm relative group">
+      <div className="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
+        <BookmarkButton recipe={{ slug, date, name, image }} />
+      </div>
       <Link
         href={`/recipe/${slug}`}
-        className="block group flex flex-col flex-nowrap h-full"
+        className="block flex flex-col flex-nowrap h-full"
       >
         <div className="w-full h-64 sm:h-40 overflow-hidden bg-gray-800">
           {image && (
