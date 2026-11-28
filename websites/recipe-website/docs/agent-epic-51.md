@@ -18,7 +18,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** closed 2026-11-28 — all of 51a–51g merged and deployed to both machines (`356f5d3b`); see the Close-out. The confirm page's round 2 (f01–f07, g01–g03) awaits Roger.
+**Now:** closed 2026-11-28 — all of 51a–51g merged and deployed to both machines (`356f5d3b`); see the Close-out. Roger answered the confirm page's round 2 (f01–f07, g01–g03) the same day: all OK, no notes, so nothing follows.
 
 ## Context
 
@@ -2091,3 +2091,5 @@ with no regressions on e, g and h.
   editor (`recipes --remote … update`, dry run first), content commit
   `da788504`.
 - The confirm page (same URL) gained **round 2**: f01–f07 and g01–g03.
+  Roger answered all ten OK with no notes (2026-11-28); nothing follows from
+  them, and epic 51 has no open confirm items.

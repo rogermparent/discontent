@@ -300,8 +300,8 @@ survives a cleared context.
   bank in `conversions/grams.json`, paste / bank / model on the edit page,
   every gram marked until kept, Show grams, Settings › Conversions,
   `recipes grams`). Closed and deployed to both machines 2026-11-28
-  (`356f5d3b`); the confirm page (round 2: f01–f07, g01–g03) is linked in
-  the Close-out.
+  (`356f5d3b`); the confirm page, linked in the Close-out, is fully
+  answered (round 2 all OK).
   SearXNG is permanent on the workstation.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
