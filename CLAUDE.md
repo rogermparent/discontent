@@ -303,6 +303,13 @@ survives a cleared context.
   (`356f5d3b`); the confirm page, linked in the Close-out, is fully
   answered (round 2 all OK).
   SearXNG is permanent on the workstation.
+- `websites/recipe-website/docs/agent-epic-52.md` — epic 52, follow-through
+  (in progress, 2026-11-29): the curator's follow-up loop (a JSON-string
+  argument unwrapped, a parent's page text carried as stubs; job
+  `01M8MN48R3R0YM2BCH1KDZ87X9`), a recipe rename that rewrites the links to
+  it, imports that keep an embed and never a raw video file, refreshing a
+  shopping list from its recipes, the curator's cases on Claude, and a
+  proposal for widening the curator's scope (52a–52f).
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed

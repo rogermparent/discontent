@@ -1684,3 +1684,7 @@ local models, most golden ones), set by configuration; Claude stays a pick.
    the old slug are not rewritten (recipe renames never are). A recipe
    rename that rewrites the links to it (F32 for recipes) would be its own
    backlog row if wanted.
+
+**Roger's answers (2026-11-29):** 1 OK ("seems fine to me"). 2 Change:
+"definitely fix this" — a recipe rename rewrites the links to it, epic 52
+phase 52b (`agent-epic-52.md`).
