@@ -226,7 +226,7 @@ export type {
 };
 
 /**
- * 49b: what `shopping ask` and `shopping find-merges` answer — the job's
+ * 49b: what `shopping ask` answers — the job's
  * result once it ended, or (`--remote` without `--wait`) the job's id
  * while it runs on in the editor.
  */

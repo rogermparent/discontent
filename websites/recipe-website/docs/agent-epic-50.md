@@ -1542,3 +1542,130 @@ Epic 50 is closed. Every phase and follow-up is merged and deployed.
   can be measured on Claude. The curator work found during this epic
   (no web search for the local model, "already have" left to the model,
   no group tools in the local view) is epic 51.
+
+## Confirm changes (2026-11-29)
+
+Roger answered the confirm page on 2026-11-29. Three of his answers are
+changes, made here in one PR (`agent/50-confirm`): e06 (50e's Roger to
+confirm 6), b06 (50b's 6) and b01 (the tidy's default model).
+
+### What changed
+
+- **e06 — a linked recipe's slug held by another source: a suffix.**
+  Roger: "Do the suffix by default and let the user know and prompt for a
+  change if desired." Before (De3), such a linked recipe `failed` and its
+  line was not linked. Now it is saved at `<slug>-<site>`
+  (`whipped-cream-zoebakes`), imported and linked as any other, and the
+  item says so: `renamedFrom` (the slug its name made), `takenBy` (the
+  other recipe's name and its source's site) and `note` ("saved as
+  "whipped-cream-zoebakes" — "whipped-cream" is your other recipe (Whipped
+  Cream, from sallysbakingaddiction.com)"; "would be saved" in a dry run).
+  Surfaces: the job log's `linked` step, the CLI's text (`import --linked`,
+  `linked --scan`: a `note:` line and how to change it), the JSON (CLI,
+  MCP, `/api/import`), the MCP `recipe_import` description and the curator
+  skill (`skillText.generated.ts` regenerated), and the import form's
+  panel.
+- **b06 — `task: "find"` deleted.** "Look for more" left the page and the
+  CLI in 50b (Db7); `POST /api/shopping/merges/ask` and the page's server
+  action still took `task: "find"`. Gone: both schemas' find arm, the
+  spec's find branch (`names`, `proposed`), `FIND_SYSTEM_PROMPT`,
+  `findUserPrompt`, `findChunks`, the chunk numbering, `FIND_*` limits,
+  `FIND_JSON_SCHEMA`, `checkFindAnswer` and the helpers only it used
+  (`notOneProduct`, `CATEGORY_WORDS`), the `ShoppingFind*` result types,
+  `ShoppingModelProposal`, `stillOpen`, the page hook's `found` state, the
+  stand-in model's find answer, and their tests. A body with `task: "find"`
+  now gets the route's ordinary 400 (`validation`), and no job starts.
+  `shareHead` stays: 50b's tidy check uses it (its find-check tests became
+  direct `shareHead` tests).
+- **b01 — the tidy's default model is qwen3.5:9b, by configuration.**
+  `editor/.env.example` has a commented `RECIPE_LLM_TIDY_MODEL=qwen3.5:9b`
+  beside `RECIPE_LLM_TIDY_MODELS`, as the measured choice. No code default
+  changes (amends Db8's default: the workstation's `editor/.env` sets it).
+- **Backlog:** Roger's f02 idea, "detect a recipe's linked recipes and
+  import them as a batch", is a row in `backlog.md`.
+
+### Decisions
+
+- **D50c1 — The suffix is the linked page's site, first label.**
+  `siteSuffix(url)`: `paceKey` (the pacer's registrable domain, private
+  suffixes included, so `me.github.io` is "me") less its suffix —
+  "zoebakes" for www.zoebakes.com, "bbcgoodfood" for bbcgoodfood.co.uk; an
+  IP address whole ("127-0-0-1"), a single-label host as it is
+  ("localhost"). No new domain helper.
+- **D50c2 — The order of checks.** At the name's slug: a recipe from the
+  same page is that recipe, `existing` (Te3, first). Another source's: try
+  `<slug>-<site>`, then `-2` … `-9`; each tried slug is checked for the
+  same page too, so a re-import (or a fresh clone without the index) links
+  the suffixed recipe instead of making `-2`. All ten taken: `failed`, as
+  before, with the slugs it tried. A page with no host to name: `failed`.
+- **D50c3 — De3's parent-slug skip stays.** The follow is still skipped
+  when the parent's own slug is taken (outside a dry run or `--overwrite`).
+- **D50c4 — "Prompt for a change": a Change the slug field on the panel,
+  which moves the parent's lines too.** Recipe renames do **not** rewrite
+  links (no F32 for recipe slugs: `updateRecipe` moves the directory,
+  nothing else), so a rename from the edit page's Slug field would leave
+  the parent's line linking a slug that 404s. On the form, though, the
+  parent is not saved yet, so its lines are the only links to the new
+  recipe. The panel's line — "Poached Pears is saved as
+  poached-pears-zoebakes: poached-pears is your Poached Pears, from
+  sallysbakingaddiction.com. Change the slug" — opens a field and Rename:
+  `renameLinkedAction` (`updateRecipe` with `slug`, one commit, the edit
+  page's own rename), then the form points its lines and "Uses:" notes at
+  the new slug (`relinkReading` / `relinkRecipe` in `linkedLines.ts`, and a
+  `LinkedRenames` bridge inside the shell), the line marks included, so
+  Keep the link / Undo still work. A taken slug answers "… is taken too".
+- **D50c5 — The CLI and the agents get the note and the way, not a flow.**
+  The CLI's text says: in a dry run, "to choose its slug: import <url> on
+  its own first with --slug — this import then links that one"; after a
+  real import, "its edit page's Slug, or `recipes update <slug>` with
+  {"slug": …} — then change the line that links /recipe/<slug>" (the
+  parent is saved by then, so that second edit is the person's). The skill
+  says the same.
+- **D50c6 — Old `shopping-merge` find jobs still read.** A stored spec
+  with no `target` (a find from before b06) is still listed ("look for
+  more merges on the shopping list") and its log's step still labelled;
+  Retry asks no model and answers "nothing was named to ask about".
+
+### b01 — the measurement (orchestrator, 2026-11-29)
+
+Roger (Change): "Maybe use the better qwen we adopted" → qwen3.5:9b, not
+Claude, as the default. Done on the workstation by configuration:
+`RECIPE_LLM_TIDY_MODEL=qwen3.5:9b` and
+`RECIPE_LLM_TIDY_MODELS=qwen3.5:9b,qwen3:14b` in the main checkout's
+`editor/.env` (b03), restarted; the picker answers qwen3.5:9b as default.
+Claude is offered too now (Roger added `RECIPE_LLM_CLAUDE_API_KEY`; f01).
+
+Method (50b's): a scratch clone of the real list at `0d087ba1` — Pumpkin
+Bars, Pear Panna Cotta Cake, Maine Potato Doughnuts; `shopping tidy
+--model … --original --dry-run --json` from the main checkout at
+`d9ba2de3`; VRAM < 2 GB before each; scored by 50b's `score.mjs`, then read
+by eye.
+
+| Model           | Time          | Tokens in + out | Golden found (of 9)                                                                                                                            | Harmful                                                                                                                                                                            |
+| --------------- | ------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| qwen3:8b        | 39 s          | 2,384 + 1,028   | 4: poach, fry, check, vanilla paste                                                                                                            | 4: firm pear left off; oil + shortening merged; baking powder + soda merged; sugar + maple syrup merged                                                                            |
+| qwen3.5:9b      | 57 s          | 2,443 + 1,224   | 5: poach, salt, check, vanilla paste, sprinkles                                                                                                | 1: "Split sugar" adds granulated + brown with nothing left off                                                                                                                     |
+| Claude Sonnet 5 | 16 s ($0.025) | 4,469 + 1,568   | 4 by the scorer (poach, fry, egg white, sprinkles) + check by eye (one aisle op per row, so the scorer's ≥ 3-staples-in-one-op test misses it) | 1 real: firm pear left off (50b called that a judgement). The scorer's other 3 are the scratch list's own manual rows whose text is a recipe slug — Claude was right to drop them. |
+
+Also one Claude run on Roger's real list through the workstation (kept,
+nothing applied): 9 cards in 15 s, $0.025 — poaching liquid, garnish pear,
+frying fat → oil, "butterm" → buttermilk (a list row copied before the
+recipe's 11-21 fix), two check-at-home cards, flour and sugar by the bag,
+egg white into eggs.
+
+**Decision:** qwen3.5:9b is the default (fewest harmful suggestions of the
+local models, most golden ones), set by configuration; Claude stays a pick.
+
+### Gates
+
+GATES_PLACEHOLDER
+
+### Roger to confirm
+
+1. The suffix is the site's first label ("zoebakes"), not the site's name
+   from the page ("Zoë Bakes") — D50c1.
+2. Rename lives on the import panel only while the parent is unsaved
+   (D50c4); after that a rename is the edit page's, and the lines that link
+   the old slug are not rewritten (recipe renames never are). A recipe
+   rename that rewrites the links to it (F32 for recipes) would be its own
+   backlog row if wanted.

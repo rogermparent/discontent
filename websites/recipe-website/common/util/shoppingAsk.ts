@@ -9,18 +9,15 @@
  *   person ("these are different, one is salted", "use grams"). The model
  *   answers a revised proposal in 49a's shape, or "keep these apart". It
  *   names a unit; the list does the arithmetic (49c, Dc1).
- * - **find** (Db2): "Look for more with the model" — the list's names, and
- *   groups a shopper buys as one thing, as proposals in the same shape.
+ *
+ * 49b's **find** ("Look for more with the model") was replaced by 50b's
+ * tidy run (Db7) and deleted (50 confirm, b06).
  *
  * Nothing here writes: a result's `decision` is what Accept (or Merge, Keep
  * apart) sends to the seat's `decideShoppingMerge`, and only the person's
  * press sends it (the "AI changes need approval" rule).
  */
-import {
-  MERGE_LIMITS,
-  type AskableUnit,
-  type ShoppingMerge,
-} from "./shoppingMerges";
+import { MERGE_LIMITS, type AskableUnit } from "./shoppingMerges";
 import type {
   ShoppingProposal,
   ShoppingProposalRow,
@@ -29,18 +26,16 @@ import type {
 /** A note for the model: as long as a decision's stored note may be. */
 export const SHOPPING_ASK_NOTE_MAX = MERGE_LIMITS.note;
 
-/** What the page (or the CLI) asks: about one proposal or merge, or for more. */
-export type ShoppingAskStart =
-  | {
-      task: "revise";
-      /** An open proposal's or a stored decision's id … */
-      id?: string;
-      /** … or the names themselves (a model's own proposal). */
-      keys?: string[];
-      note: string;
-      claude?: boolean;
-    }
-  | { task: "find"; claude?: boolean };
+/** What the page (or the CLI) asks: about one proposal or merge. */
+export interface ShoppingAskStart {
+  task: "revise";
+  /** An open proposal's or a stored decision's id … */
+  id?: string;
+  /** … or the names themselves (a model's own proposal). */
+  keys?: string[];
+  note: string;
+  claude?: boolean;
+}
 
 /**
  * What Accept, Merge or Keep apart sends: the seat's merge input
@@ -73,13 +68,6 @@ export interface ShoppingAskTarget {
   rows: ShoppingProposalRow[];
   /** The list's line for them now: "3 cups all-purpose flour". */
   line: string;
-}
-
-/** A model-found proposal (find), and what its Merge sends. */
-export interface ShoppingModelProposal {
-  proposal: ShoppingProposal;
-  /** Merge's input: the keys and the model's name (when it is not the list's). */
-  decision: ShoppingAskDecision;
 }
 
 /** Who answered, and what it cost: as an `edit` job says it. */
@@ -133,26 +121,10 @@ export type ShoppingReviseRefused =
   | (ReviseBase & { status: "refused"; problem: string; cannotConvert?: true })
   | (ReviseBase & { status: "failed"; problem: string });
 
-export interface ShoppingFindFound extends ShoppingAskNumbers {
-  task: "find";
-  status: "found";
-  proposals: ShoppingModelProposal[];
-  /** Groups the check left out, and why ("item 9 is not one of the 5 names"). */
-  dropped: string[];
-  /** How many names were sent. */
-  names: number;
-}
-
-export type ShoppingFindRefused =
-  | (ShoppingAskNumbers & { task: "find"; status: "refused"; problem: string })
-  | (ShoppingAskNumbers & { task: "find"; status: "failed"; problem: string });
-
 export type ShoppingReviseResult =
   ShoppingReviseMerge | ShoppingReviseApart | ShoppingReviseRefused;
 
-export type ShoppingFindResult = ShoppingFindFound | ShoppingFindRefused;
-
-export type ShoppingAskResult = ShoppingReviseResult | ShoppingFindResult;
+export type ShoppingAskResult = ShoppingReviseResult;
 
 /** Whether `value` is a `shopping-merge` job's result. */
 export function isShoppingAskResult(
@@ -160,33 +132,5 @@ export function isShoppingAskResult(
 ): value is ShoppingAskResult {
   if (!value || typeof value !== "object") return false;
   const { task, status } = value as { task?: unknown; status?: unknown };
-  return (
-    (task === "revise" || task === "find") &&
-    typeof status === "string" &&
-    status.length > 0
-  );
-}
-
-/**
- * A model-found proposal still worth showing (Db2): none of its names is in
- * a merged decision now, no apart decision covers them all or sits inside
- * them (its Merge would undo a Keep apart), and the table
- * does not propose the same names — the list may have changed since the
- * model read it.
- */
-export function stillOpen(
-  found: ShoppingModelProposal,
-  merges: readonly ShoppingMerge[],
-  tableProposals: readonly ShoppingProposal[],
-): boolean {
-  const keys = found.decision.keys;
-  if (tableProposals.some((proposal) => proposal.id === found.proposal.id)) {
-    return false;
-  }
-  return !merges.some((merge) =>
-    merge.status === "merged"
-      ? merge.keys.some((key) => keys.includes(key))
-      : keys.every((key) => merge.keys.includes(key)) ||
-        merge.keys.every((key) => keys.includes(key)),
-  );
+  return task === "revise" && typeof status === "string" && status.length > 0;
 }

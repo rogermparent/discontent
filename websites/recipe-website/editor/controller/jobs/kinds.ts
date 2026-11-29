@@ -788,7 +788,8 @@ export function jobLabel(spec: JobSpec): string {
         ? `suggest what each step of ${spec.slug} uses`
         : `edit ${spec.slug}: ${agentLabel(spec.request ?? "", false).replace(/^ask: /, "")}${spec.backend === "claude" ? " (Claude)" : ""}`;
     case "shopping-merge":
-      return spec.task === "find"
+      /* No target: a "Look for more" job from before b06 (50 confirm). */
+      return !spec.target
         ? `look for more merges on the shopping list${spec.backend === "claude" ? " (Claude)" : ""}`
         : `ask about ${(spec.target?.rows ?? []).map((row) => row.name).join(" + ")}: ${agentLabel(spec.note ?? "", false).replace(/^ask: /, "")}${spec.backend === "claude" ? " (Claude)" : ""}`;
     case "shopping-tidy":

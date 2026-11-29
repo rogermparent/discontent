@@ -58,6 +58,7 @@ import type { RecipeActionState } from "./common";
 import BatchPicker, { plannedSlug } from "./BatchPicker";
 import ImportProgress, { type UnfollowedImport } from "./ImportProgress";
 import { LinkedSummary } from "./LinkedSummary";
+import { relinkReading } from "recipe-website-common/util/linkedLines";
 import RoundupImport from "./RoundupImport";
 import { UNSTORED_KEEP_MS } from "recipe-editor/controller/jobs/unstored";
 import type { JobRecord } from "recipe-editor/controller/jobs/views";
@@ -131,6 +132,35 @@ function CopySlug({ slug }: { slug?: string }) {
   useEffect(() => {
     if (slug) form.setFieldValue("slug", slug);
   }, [form, slug]);
+  return null;
+}
+
+/**
+ * e06: a linked recipe the panel renamed — the form's lines and notes that
+ * link it follow (the parent is not saved yet, so nothing else links the
+ * old slug). Inside the shell, as `CopySlug`; `renames` maps the slug the
+ * import saved each at to where it is now.
+ */
+function LinkedRenames({
+  renames,
+}: {
+  renames: Readonly<Record<string, string>>;
+}) {
+  const form = useRecipeForm();
+  const applied = useRef<Record<string, string>>({});
+  useEffect(() => {
+    const moves: Record<string, string> = {};
+    for (const [saved, now] of Object.entries(renames)) {
+      const from = applied.current[saved] ?? saved;
+      if (from !== now) moves[from] = now;
+    }
+    applied.current = { ...renames };
+    if (!Object.keys(moves).length) return;
+    const { ingredients, notes } = form.state.values;
+    const moved = relinkReading({ ingredients, notes }, moves);
+    form.setFieldValue("ingredients", moved.ingredients ?? ingredients);
+    form.setFieldValue("notes", moved.notes ?? notes);
+  }, [form, renames]);
   return null;
 }
 
@@ -480,7 +510,27 @@ export default function NewOrImportRecipeForm({
   const editCount = useRef(0);
   const batch = recipes && recipes.length > 1 ? recipes : undefined;
   const edited = editing && editing.from === importState ? editing : null;
-  const recipe = batch ? edited?.recipe : importedRecipe;
+  /*
+   * e06: the linked recipes this import's panel renamed (the slug each was
+   * saved at → where it is now), for this import's state only: the reading
+   * the form starts from links them where they are now, marks included.
+   */
+  const [linkedRenames, setLinkedRenames] = useState<{
+    from: RecipeActionState;
+    map: Record<string, string>;
+  }>();
+  const renames = useMemo(
+    () =>
+      linkedRenames && linkedRenames.from === importState
+        ? linkedRenames.map
+        : {},
+    [linkedRenames, importState],
+  );
+  const read = batch ? edited?.recipe : importedRecipe;
+  const recipe = useMemo(
+    () => (read ? relinkReading(read, renames) : read),
+    [read, renames],
+  );
   /* A batch's notice is the batch's: each recipe's own lines are the
    * picker's to show (its counts), not the first recipe's. */
   const warnings = batch
@@ -947,7 +997,20 @@ export default function NewOrImportRecipeForm({
             doneNote={receiptNote}
             doneDetail={
               settledJob === activeJob ? (
-                <LinkedSummary report={importState?.linked} />
+                <LinkedSummary
+                  report={importState?.linked}
+                  renames={renames}
+                  onRenamed={(saved, now) => {
+                    if (!importState) return;
+                    setLinkedRenames((current) => ({
+                      from: importState,
+                      map: {
+                        ...(current?.from === importState ? current.map : {}),
+                        [saved]: now,
+                      },
+                    }));
+                  }}
+                />
               ) : undefined
             }
             doneActions={
@@ -1127,6 +1190,7 @@ export default function NewOrImportRecipeForm({
         className="flex w-full flex-col gap-7"
       >
         <CopySlug slug={copySlug} />
+        <LinkedRenames renames={renames} />
         <CreateRecipeFields
           state={withSlugConflict(submissionState)}
           slug={slug}

@@ -80,6 +80,15 @@ export function formatLinked(
       `${indent}linked: ${item.name ? `${item.name}, ` : ""}${what}`,
       `${pad}${item.url} — "${item.text}" ${WHERE[item.where] ?? ""}`.trimEnd(),
     );
+    if (item.note) {
+      /* e06: saved under a suffix; how to change it. */
+      out.push(
+        `${pad}note: ${item.note}`,
+        dryRun
+          ? `${pad}to choose its slug: import ${item.url} on its own first with --slug — this import then links that one`
+          : `${pad}to change it: its edit page's Slug, or recipes update ${item.slug} with {"slug": …} — then change the line that links /recipe/${item.slug}`,
+      );
+    }
     if (item.tags?.length) out.push(`${pad}tags: ${item.tags.join(", ")}`);
     if (item.already && item.lines?.length) {
       out.push(

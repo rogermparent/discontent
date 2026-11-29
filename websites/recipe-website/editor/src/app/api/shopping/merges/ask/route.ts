@@ -1,14 +1,14 @@
 /**
  * `/api/shopping/merges/ask` — the shopping list's "same thing, different
  * names" asked of a model (epic 49, 49b, Db3): `recipes shopping ask` and
- * `shopping find-merges` with `--remote`.
+ * with `--remote`.
  *
  * - `POST {task: "revise", id | keys, note, claude?, wait?}` asks about one
- *   proposal or merged row with a note; `POST {task: "find", claude?,
- *   wait?}` looks for more. A `shopping-merge` job either way: the answer is
- *   `{job, stored}` at once (202), or — `wait: true` — the job's result
- *   when it ends (`ShoppingAskResult`: a revised proposal, "apart", the
- *   found proposals, or why not).
+ *   proposal or merged row with a note — a `shopping-merge` job: the answer
+ *   is `{job, stored}` at once (202), or — `wait: true` — the job's result
+ *   when it ends (`ShoppingAskResult`: a revised proposal, "apart", or why
+ *   not). 49b's `task: "find"` ("Look for more", replaced by 50b's tidy) is
+ *   gone (50 confirm, b06): it answers 400 as any body the schema refuses.
  * - `GET ?job=<id>` follows one: `{job, status, live, result?, error?}`.
  *
  * Nothing is written: a result's `decision` is what `POST
@@ -31,27 +31,19 @@ import { storedShoppingAskSpec } from "recipe-editor/controller/llm/shoppingAsk"
 import { SHOPPING_ASK_NOTE_MAX } from "recipe-website-common/util/shoppingAsk";
 import { MERGE_LIMITS } from "recipe-website-common/util/shoppingMerges";
 
-const AskBodySchema = z.discriminatedUnion("task", [
-  z.strictObject({
-    task: z.literal("revise"),
-    id: z.string().trim().max(16).optional(),
-    keys: z
-      .array(z.string().trim().min(1).max(MERGE_LIMITS.key))
-      .min(2)
-      .max(MERGE_LIMITS.keys)
-      .optional(),
-    note: z.string().min(1).max(SHOPPING_ASK_NOTE_MAX),
-    claude: z.boolean().optional(),
-    wait: z.boolean().optional(),
-    list: z.string().trim().min(1).max(100).optional(),
-  }),
-  z.strictObject({
-    task: z.literal("find"),
-    claude: z.boolean().optional(),
-    wait: z.boolean().optional(),
-    list: z.string().trim().min(1).max(100).optional(),
-  }),
-]);
+const AskBodySchema = z.strictObject({
+  task: z.literal("revise"),
+  id: z.string().trim().max(16).optional(),
+  keys: z
+    .array(z.string().trim().min(1).max(MERGE_LIMITS.key))
+    .min(2)
+    .max(MERGE_LIMITS.keys)
+    .optional(),
+  note: z.string().min(1).max(SHOPPING_ASK_NOTE_MAX),
+  claude: z.boolean().optional(),
+  wait: z.boolean().optional(),
+  list: z.string().trim().min(1).max(100).optional(),
+});
 
 export async function POST(request: Request) {
   try {
@@ -62,10 +54,7 @@ export async function POST(request: Request) {
     );
     /* 50d: the list whose lines the ask reads (`?list=` or the body's). */
     const ctx = list ? { ...given, shoppingList: list } : given;
-    if (
-      input.task === "revise" &&
-      (input.id === undefined) === (input.keys === undefined)
-    ) {
+    if ((input.id === undefined) === (input.keys === undefined)) {
       throw new ValidationError("Name exactly one of `id` or `keys`.");
     }
     const spec = await storedShoppingAskSpec(ctx, input);

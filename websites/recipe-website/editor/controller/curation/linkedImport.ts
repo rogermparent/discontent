@@ -16,7 +16,9 @@
  *    its title) is dropped: the link was not a recipe.
  * 3. **Imported** as its own recipe in the same job, its own commit, with
  *    the parent's tags only where its own page says so (De5) — or, in a dry
- *    run, shown with the slug a create would use.
+ *    run, shown with the slug a create would use. A slug another source's
+ *    recipe holds gets the linked page's site on it ("whipped-cream-
+ *    zoebakes", e06), and the item says so (`renamedFrom`, `note`).
  *
  * One level deep: a linked recipe's own links are never followed. Then the
  * parent's lines are matched (`matchLinkedLines`: the link on the line, or
@@ -54,7 +56,8 @@ import {
   type RecipeDetail,
 } from "./recipes";
 import { pacedRequest } from "./sitePacing";
-import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
+import slugify from "@sindresorhus/slugify";
+import { paceKey, sourceUrlKey } from "recipe-website-common/util/roundupPage";
 
 /** Two source links name the same page (the duplicate check's key). */
 function sameSource(stored: string | undefined, url: string): boolean {
@@ -86,6 +89,109 @@ export interface LinkedRecipeItem {
   already?: true;
   /** The parent's tags it was written with (De5). */
   tags?: string[];
+  /**
+   * The slug its name makes, held by another source's recipe (e06): it was
+   * saved (or would be) at `slug`, that slug with its site's name on.
+   */
+  renamedFrom?: string;
+  /** The recipe at `renamedFrom`: its name, and its source's site. */
+  takenBy?: { name: string; site?: string };
+  /** Why, for a person: "saved as … — … is your … from …" (e06). */
+  note?: string;
+}
+
+/** How many `-2`, `-3`… a suffixed slug tries before it gives up (e06). */
+const MAX_SUFFIX_TRIES = 9;
+
+/**
+ * A linked page's site as a slug suffix (e06): the first label of its
+ * registrable domain (`paceKey`, the pacer's own) — "zoebakes" for
+ * www.zoebakes.com, "bbcgoodfood" for bbcgoodfood.co.uk; an IP address or
+ * a single-label host whole, port aside.
+ */
+export function siteSuffix(url: string): string | undefined {
+  const key = paceKey(url);
+  if (!key) return undefined;
+  const host = key.replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+  const label =
+    /^\d+(\.\d+){3}$/.test(host) || host.includes(":")
+      ? host
+      : host.split(".")[0];
+  return slugify(label) || undefined;
+}
+
+/** The recipe at a taken slug, as the note names it. */
+interface TakenBy {
+  slug: string;
+  name: string;
+  /** Its source's site ("sallysbakingaddiction.com"), if it has one. */
+  site?: string;
+}
+
+/**
+ * Where a linked recipe is saved (e06, amending De3). Its own slug when
+ * free; a recipe at it from the same page is that recipe (Te3, first);
+ * one from another source keeps its slug and the linked one takes
+ * `<slug>-<site>`, then `-2`, `-3`… — each tried slug checked for the
+ * same page too (a fresh clone has no index to ask).
+ */
+async function placeLinkedSlug(
+  ctx: CurationContext,
+  slug: string,
+  url: string,
+): Promise<
+  | { slug: string; taken?: TakenBy }
+  | { existing: RecipeDetail }
+  | { failed: string }
+> {
+  /* The recipe at a taken slug: this page's (`existing`) or another's. */
+  const holder = async (at: string) => {
+    if (!(await slugIsTaken(ctx, at))) return undefined;
+    /* Without the recipe index (a fresh clone) `recipeBySource` finds
+     * nothing; the recipe at the slug may still be this page's, so read
+     * its own file before calling it another source's. */
+    const here = await getRecipe(ctx, at).catch(() => undefined);
+    return { here, same: sameSource(here?.recipe.source?.url, url) };
+  };
+  const first = await holder(slug);
+  if (!first) return { slug };
+  if (first.same && first.here) return { existing: first.here };
+  const other = first.here?.recipe;
+  const otherSource = other?.source?.url;
+  const taken: TakenBy = {
+    slug,
+    name: other?.name || slug,
+    ...(otherSource && paceKey(otherSource)
+      ? { site: paceKey(otherSource) }
+      : {}),
+  };
+  const suffix = siteSuffix(url);
+  if (!suffix) {
+    return {
+      failed: `a recipe from another source already has the slug "${slug}" — import ${url} on its own with --slug`,
+    };
+  }
+  const base = `${slug}-${suffix}`;
+  for (let n = 1; n <= MAX_SUFFIX_TRIES; n++) {
+    const at = n === 1 ? base : `${base}-${n}`;
+    const held = await holder(at);
+    if (!held) return { slug: at, taken };
+    if (held.same && held.here) return { existing: held.here };
+  }
+  return {
+    failed: `"${slug}" and "${base}" through "${base}-${MAX_SUFFIX_TRIES}" are other sources' recipes — import ${url} on its own with --slug`,
+  };
+}
+
+/** e06's note: what the linked recipe is saved as, and whose slug it missed. */
+function renamedNote(
+  wanted: string,
+  slug: string,
+  taken: TakenBy,
+  dryRun: boolean,
+): string {
+  const whose = `${taken.name}${taken.site ? `, from ${taken.site}` : ""}`;
+  return `${dryRun ? "would be saved" : "saved"} as "${slug}" — "${wanted}" is your other recipe (${whose})`;
 }
 
 /** One rewritten line of the parent. */
@@ -269,41 +375,48 @@ export async function followLinked(
         }
         const carried = fittingTags(tags, linked);
         try {
-          const input = importedToInput(linked, { tags: carried });
-          const slug = resolveCreateSlug(input);
-          if (await slugIsTaken(ctx, slug)) {
-            /* Without the recipe index (a fresh clone) `recipeBySource`
-             * finds nothing; the recipe at the slug may still be this
-             * page's, so read its own file before calling it another
-             * source's. */
-            const here = await getRecipe(ctx, slug).catch(() => undefined);
-            if (here && sameSource(here.recipe.source?.url, candidate.url)) {
-              return asExisting(here);
-            }
-            const why = `a recipe from another source already has the slug "${slug}" — import ${candidate.url} on its own with --slug`;
-            step.fail(why);
+          const read = importedToInput(linked, { tags: carried });
+          const wanted = resolveCreateSlug(read);
+          const placed = await placeLinkedSlug(ctx, wanted, candidate.url);
+          if ("existing" in placed) return asExisting(placed.existing);
+          if ("failed" in placed) {
+            step.fail(placed.failed);
             return {
               item: {
                 ...base,
                 status: "failed",
-                name: input.name,
-                reason: why,
+                name: read.name,
+                reason: placed.failed,
               },
             };
           }
+          const { slug } = placed;
+          const input = slug === wanted ? read : { ...read, slug };
+          /* e06: saved under a suffix, and every surface says why. */
+          const renamed = placed.taken
+            ? {
+                renamedFrom: wanted,
+                takenBy: {
+                  name: placed.taken.name,
+                  ...(placed.taken.site ? { site: placed.taken.site } : {}),
+                },
+                note: renamedNote(wanted, slug, placed.taken, dryRun),
+              }
+            : {};
           const ingredients = (linked.ingredients ?? []).map(
             (entry) => entry.ingredient,
           );
           const target = { name: input.name, ...line, ingredients };
           const tagged = carried.length ? { tags: carried } : {};
           if (dryRun) {
-            step.set({ status: "would-import", slug });
+            step.set({ status: "would-import", slug, ...renamed });
             return {
               item: {
                 ...base,
                 status: "would-import",
                 slug,
                 name: input.name,
+                ...renamed,
                 ...tagged,
               },
               target: { ...target, slug },
@@ -320,13 +433,14 @@ export async function followLinked(
               ),
             commitNote: from ? `linked from ${from}` : "linked recipe",
           });
-          step.set({ status: "imported", slug: written.slug });
+          step.set({ status: "imported", slug: written.slug, ...renamed });
           return {
             item: {
               ...base,
               status: "imported",
               slug: written.slug,
               name: input.name,
+              ...renamed,
               ...tagged,
             },
             target: { ...target, slug: written.slug },

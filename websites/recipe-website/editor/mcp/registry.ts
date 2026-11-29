@@ -658,7 +658,9 @@ export function recipeToolDefinitions(
         "where their own page says so), and the lines they make are rewritten to link them " +
         '("2 cups [pear puree](/recipe/poached-pears)") so the shopping list expands them — ' +
         'or a "Uses:" note when no line does. The answer\'s `linked` lists each recipe ' +
-        "(`existing`, `imported`, `would-import`, `not-a-recipe`, `failed`), each rewritten " +
+        "(`existing`, `imported`, `would-import`, `not-a-recipe`, `failed`; one whose slug " +
+        "another source's recipe holds is saved with its site on, `whipped-cream-zoebakes`, " +
+        "and says `renamedFrom` and a `note`), each rewritten " +
         "line (from, to) and the links left alone with why; a dryRun fetches the linked " +
         "pages and writes nothing. " +
         "Photos instead of `url` or `text`: `photos` (1–4 local image paths, read by this " +

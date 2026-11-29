@@ -272,3 +272,56 @@ export function linkLine(markdown: string, slug: string): LinkedLine | null {
     expands: subRecipeLink(created.ingredient)?.slug === slug,
   };
 }
+
+/**
+ * A text's links to `/recipe/<from>` pointed at `/recipe/<to>` (e06): what
+ * the import panel's Rename does to the parent's lines and "Uses:" notes
+ * once the linked recipe it saved under a suffix moves. Only the link form
+ * the import writes (`linkLine`, the note) is matched.
+ */
+export function relinkRecipe(text: string, from: string, to: string): string {
+  if (from === to) return text;
+  return text
+    .split(`](/recipe/${encodeURIComponent(from)})`)
+    .join(`](/recipe/${encodeURIComponent(to)})`);
+}
+
+/**
+ * A reading with every renamed linked recipe's links moved (e06): its
+ * lines, its notes and its marks (`linkedLines`, so a rewritten line stays
+ * marked to keep or undo). `renames` maps the slug the import saved each
+ * at to where it is now; none, and the reading comes back as it was.
+ */
+export function relinkReading<
+  R extends {
+    ingredients?: { ingredient: string }[];
+    notes?: string[];
+    linkedLines?: LinkedLineMark[];
+  },
+>(recipe: R, renames: Readonly<Record<string, string>>): R {
+  const moves = Object.entries(renames).filter(([from, to]) => from !== to);
+  if (!moves.length) return recipe;
+  const move = (text: string) =>
+    moves.reduce((each, [from, to]) => relinkRecipe(each, from, to), text);
+  return {
+    ...recipe,
+    ...(recipe.ingredients
+      ? {
+          ingredients: recipe.ingredients.map((entry) => ({
+            ...entry,
+            ingredient: move(entry.ingredient),
+          })),
+        }
+      : {}),
+    ...(recipe.notes ? { notes: recipe.notes.map(move) } : {}),
+    ...(recipe.linkedLines
+      ? {
+          linkedLines: recipe.linkedLines.map((mark) => ({
+            ...mark,
+            slug: renames[mark.slug] ?? mark.slug,
+            after: move(mark.after),
+          })),
+        }
+      : {}),
+  };
+}

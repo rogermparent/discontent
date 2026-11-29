@@ -701,8 +701,8 @@ function inUsUnit(
 /**
  * Names that look alike and are not the same thing to buy (Dc3): each entry
  * is a few kinds of one thing, and two names in different kinds are known
- * different — "Look for more" drops a group holding such a pair, and the
- * table (`SHOPPING_EQUIVALENTS`) never proposes one. A member is a name key,
+ * different — the table (`SHOPPING_EQUIVALENTS`) never proposes such a
+ * pair (49b's "Look for more" dropped one too, until b06 deleted it). A member is a name key,
  * or `*word` for every key that is that word or ends with it ("*oil": olive
  * oil, canola oil). 49a's judgement calls, and the pairs qwen3:8b grouped in
  * 49c's real check.
