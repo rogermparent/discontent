@@ -1658,7 +1658,22 @@ local models, most golden ones), set by configuration; Claude stays a pick.
 
 ### Gates
 
-GATES_PLACEHOLDER
+- Editor typecheck ✓; export `tsc --noEmit` ✓.
+- Vitest, the whole suite: 4,628 tests in 219 files — 4,627 passed, 1
+  failed only under load (`editFormRoundTrip`'s "cleared and retyped" at
+  its 5 s timeout, the 50e Results' known one; alone: 17/17 passed). New:
+  `test/linkedImport.test.ts` e06 cases (another source → suffixed import,
+  link and note; the suffix taken too → `-2`; the same page → `existing`,
+  indexed or not; dry run → `would-import` with the suffixed slug and note;
+  `siteSuffix`; `relinkReading`), `test/shoppingAskRoute.test.ts` (`task:
+"find"` → 400 `validation`, no job started; a revise still validated).
+- Playwright in Docker, production: `import-linked` (with the new e06
+  case: suffix, note, Change the slug moving the recipe and both lines,
+  marks kept), `shopping-ask`, `shopping-tidy` — **8 passed**;
+  `import-linked` once in dev mode — **3 passed**. No baseline moved (the
+  panel's new line shows only after an import that renamed one).
+- No new dynamic fs call in traced code, no dependency change: no
+  main-checkout-shaped build.
 
 ### Roger to confirm
 
