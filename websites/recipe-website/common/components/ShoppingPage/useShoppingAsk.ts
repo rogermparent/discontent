@@ -4,14 +4,13 @@ import { useCallback, useState, type ReactNode } from "react";
 import type {
   ShoppingAskResult,
   ShoppingAskStart,
-  ShoppingModelProposal,
 } from "../../util/shoppingAsk";
 
 /**
  * 49b: what the editor hands the shopping page to ask the model — passed in
  * as `MakePage`'s actions are, so nothing here imports the editor (nor the
  * job's code: 47i's Ti7). Without it the page asks nothing and shows no
- * note field, no "Ask the model" and no "Look for more".
+ * note field and no "Ask the model".
  */
 export interface ShoppingAskSurface {
   /** Who answers ("local model qwen3:8b"). */
@@ -33,7 +32,7 @@ export interface ShoppingAskSurface {
 export interface ShoppingAskProgressProps {
   job: string;
   stored: boolean;
-  task: "revise" | "find";
+  task: "revise";
   /** Who is asked: "Asking local model qwen3:8b…". */
   model: string;
   settled(outcome: {
@@ -43,14 +42,17 @@ export interface ShoppingAskProgressProps {
   }): void;
 }
 
-/** What is being asked about: a proposal's id, a merged row's id, or more. */
-export type AskTopic =
-  { kind: "revise"; id: string; keys?: string[] } | { kind: "find" };
+/** What is being asked about: a proposal's id, or a merged row's id. */
+export interface AskTopic {
+  kind: "revise";
+  id: string;
+  keys?: string[];
+}
 
 interface Running {
   job: string;
   stored: boolean;
-  task: "revise" | "find";
+  task: "revise";
   model: string;
   topic: AskTopic;
   input: ShoppingAskStart;
@@ -58,8 +60,8 @@ interface Running {
 
 /**
  * The page's asks (49b): one job at a time, as Edit with AI's box — the
- * latest revise's result and the latest find's proposals, each until the
- * person acts on it or asks again. Nothing here writes.
+ * latest revise's result, until the person acts on it or asks again.
+ * Nothing here writes.
  */
 export function useShoppingAsk(surface: ShoppingAskSurface | undefined) {
   const [running, setRunning] = useState<Running>();
@@ -72,11 +74,6 @@ export function useShoppingAsk(surface: ShoppingAskSurface | undefined) {
     result: ShoppingAskResult;
     input: ShoppingAskStart;
   }>();
-  /* The latest find's answer; its proposals leave as they are answered. */
-  const [found, setFound] = useState<{
-    result: ShoppingAskResult;
-    open: ShoppingModelProposal[];
-  }>();
   /* A merged row the person asked about from its menu (its decision's id). */
   const [about, setAbout] = useState<string>();
 
@@ -87,8 +84,7 @@ export function useShoppingAsk(surface: ShoppingAskSurface | undefined) {
       if (!surface) return;
       setStarting(true);
       setMessage(undefined);
-      if (topic.kind === "find") setFound(undefined);
-      else setRevised(undefined);
+      setRevised(undefined);
       try {
         const started = await surface.start(input);
         if (!started.job) {
@@ -139,14 +135,7 @@ export function useShoppingAsk(surface: ShoppingAskSurface | undefined) {
         setMessage("That job isn't this ask.");
         return;
       }
-      if (result.task === "find") {
-        setFound({
-          result,
-          open: result.status === "found" ? result.proposals : [],
-        });
-      } else {
-        setRevised({ topic: current.topic, result, input: current.input });
-      }
+      setRevised({ topic: current.topic, result, input: current.input });
     },
     [running],
   );
@@ -160,7 +149,6 @@ export function useShoppingAsk(surface: ShoppingAskSurface | undefined) {
     settledJob,
     message,
     revised,
-    found,
     about,
     ask,
     settle,
@@ -172,16 +160,6 @@ export function useShoppingAsk(surface: ShoppingAskSurface | undefined) {
     closeAbout: () => setAbout(undefined),
     /** Discard (or accepted): the revise's suggestion goes. */
     clearRevised: () => setRevised(undefined),
-    /** A found proposal answered (merged, kept apart): it leaves the list. */
-    answeredFound: (id: string) =>
-      setFound((current) =>
-        current
-          ? {
-              ...current,
-              open: current.open.filter((each) => each.proposal.id !== id),
-            }
-          : current,
-      ),
     clearMessage: () => setMessage(undefined),
   };
 }

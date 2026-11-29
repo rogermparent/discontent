@@ -1,8 +1,8 @@
 // 49b: the shopping list's "same thing, different names" asked of a model —
-// the proposal for any names (`proposalForKeys`), the check a revise's and a
-// find's answer go through (`shoppingAskCheck`), the spec and the prompts
-// (condensed, nothing decided or proposed sent), and the job with `fetch`
-// stubbed — never a real model.
+// the proposal for any names (`proposalForKeys`), the check a revise's
+// answer goes through (`shoppingAskCheck`), the spec and the prompts, and
+// the job with `fetch` stubbed — never a real model. 49b's find ("Look for
+// more") is gone (50 confirm, b06), and its tests with it.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -20,26 +20,20 @@ import {
   type ShoppingMerge,
 } from "recipe-website-common/util/shoppingMerges";
 import { shoppingNameOf } from "recipe-website-common/util/shoppingView";
-import {
-  isShoppingAskResult,
-  stillOpen,
-  type ShoppingModelProposal,
-} from "recipe-website-common/util/shoppingAsk";
+import { isShoppingAskResult } from "recipe-website-common/util/shoppingAsk";
 import {
   DEFAULT_SHOPPING_SETTINGS,
   type ShoppingItem,
   type ShoppingSettings,
 } from "recipe-website-common/util/shoppingTypes";
 import {
-  checkFindAnswer,
   checkReviseAnswer,
   readableAmount,
+  shareHead,
 } from "../websites/recipe-website/editor/controller/llm/shoppingAskCheck";
 import {
-  FIND_SYSTEM_PROMPT,
   REVISE_SYSTEM_PROMPT,
   SHOPPING_THINK_TOKENS,
-  findUserPrompt,
   reviseUserPrompt,
   runShoppingAsk,
   shoppingAskCalls,
@@ -101,8 +95,6 @@ function list(): ShoppingItem[] {
 }
 
 const FLOUR = ["all purpose flour", "white flour"];
-const SALT = ["salt", "sea salt"];
-const BUTTERMILK = ["buttermilk", "low fat buttermilk"];
 const local = editModels({ RECIPE_LLM_URL: "http://127.0.0.1:9" });
 
 function merged(keys: string[], extra: Partial<ShoppingMerge> = {}) {
@@ -113,10 +105,6 @@ function merged(keys: string[], extra: Partial<ShoppingMerge> = {}) {
     decidedAt: "2026-11-21T00:00:00.000Z",
     ...extra,
   };
-}
-
-function apart(keys: string[]) {
-  return { ...merged(keys), status: "apart" as const };
 }
 
 describe("a proposal for any names (proposalForKeys)", () => {
@@ -448,369 +436,27 @@ describe("the revise check (Db1)", () => {
   });
 });
 
-describe("the find check (Db2)", () => {
-  const items = list();
-  const names = proposalRowsFor(items, SETTINGS, [
-    "egg",
-    "buttermilk",
-    "low fat buttermilk",
-    "salt",
-    "sea salt",
-  ]);
-  const ask = { items, settings: SETTINGS, merges: [] as ShoppingMerge[] };
-  const at = (key: string) => names.findIndex((row) => row.key === key) + 1;
-
-  it("keeps a good group as a proposal in Da3's shape, its name when new", () => {
-    const checked = checkFindAnswer(
-      {
-        groups: [
-          {
-            items: [at("buttermilk"), at("low fat buttermilk")],
-            name: "buttermilk",
-            reason: "Both are buttermilk.",
-          },
-        ],
-      },
-      names,
-      ask,
-    );
-    expect(checked).toMatchObject({ status: "found", dropped: [] });
-    if (checked.status !== "found") throw new Error("not found");
-    expect(checked.proposals).toHaveLength(1);
-    expect(checked.proposals[0]).toMatchObject({
-      proposal: {
-        id: mergeIdOf(BUTTERMILK),
-        reason: "Both are buttermilk.",
-        line: "2 cups buttermilk",
-      },
-      decision: { keys: BUTTERMILK, status: "merged" },
-    });
-    expect(checked.proposals[0].decision).not.toHaveProperty("name");
-    expect(checked.proposals[0].proposal.rows).toHaveLength(2);
-  });
-
-  it("drops unknown items, groups under two, a number twice, and anything decided or proposed", () => {
-    const checked = checkFindAnswer(
-      {
-        groups: [
-          { items: [at("egg"), 42], name: "eggs", reason: "" },
-          {
-            items: [at("buttermilk"), at("low fat buttermilk")],
-            name: "buttermilk",
-            reason: "",
-          },
-          {
-            items: [at("low fat buttermilk"), at("egg")],
-            name: "x",
-            reason: "",
-          },
-          { items: [at("egg"), at("salt")], name: " ", reason: "" },
-          { items: [at("egg"), "3"], name: "egg", reason: "" },
-        ],
-      },
-      names,
-      ask,
-    );
-    expect(checked).toMatchObject({
-      status: "found",
-      dropped: [
-        "group 1: item 42 is not one of the 5 names",
-        "group 1: fewer than two names",
-        "group 3: fewer than two names",
-        "group 4: no name",
-        'group 5: item "3" is not one of the 5 names',
-        "group 5: fewer than two names",
-      ],
-    });
-    if (checked.status !== "found") throw new Error("not found");
-    expect(checked.proposals.map((each) => each.decision.keys)).toEqual([
-      BUTTERMILK,
-    ]);
-
-    const group = {
-      items: [at("buttermilk"), at("low fat buttermilk")],
-      name: "buttermilk",
-    };
-    expect(
-      checkFindAnswer({ groups: [group] }, names, {
-        ...ask,
-        merges: [apart(BUTTERMILK)],
-      }),
-    ).toMatchObject({
-      proposals: [],
-      dropped: [
-        "group 1 (buttermilk + low fat buttermilk): kept apart already",
-      ],
-    });
-    expect(
-      checkFindAnswer({ groups: [group] }, names, ask, [BUTTERMILK]),
-    ).toMatchObject({
-      proposals: [],
-      dropped: ["group 1 (buttermilk + low fat buttermilk): already proposed"],
-    });
-    /* A kept-apart pair inside a bigger group: its Merge would undo it. */
-    expect(
-      checkFindAnswer(
-        {
-          groups: [
-            {
-              items: [at("buttermilk"), at("salt"), at("sea salt")],
-              name: "x",
-            },
-          ],
-        },
-        names,
-        { ...ask, merges: [apart(SALT)] },
-      ),
-    ).toMatchObject({
-      proposals: [],
-      dropped: ["group 1 (buttermilk + salt + sea salt): kept apart already"],
-    });
-    expect(checkFindAnswer({ found: [] }, names, ask)).toMatchObject({
-      status: "refused",
-    });
-  });
-});
-
-describe("49c: the stricter find check (Dc3)", () => {
-  /*
-   * The list of 49b's real check: what qwen3:8b grouped, thinking off, on
-   * the scratch clone's six recipes and pumpkin bars (find2.json).
-   */
-  const lines = [
-    "1 1/2 teaspoons baking powder",
-    "1 teaspoon baking soda",
-    "1 teaspoon salt",
-    "1 teaspoon kosher salt",
-    "1 tablespoon olive oil",
-    "1 tablespoon butter",
-    "1 1/2 teaspoons ground cinnamon",
-    "2 teaspoons pumpkin pie spice",
-    "1 cup packed light brown sugar",
-    "1/3 cup granulated sugar",
-    "1/2 cup unsalted butter",
-    "1/2 cup salted butter",
-    "1 cup powdered sugar",
-    "2 tablespoons coarse sugar",
-    "1 teaspoon cumin",
-    "1/2 teaspoon black pepper",
-    "1 teaspoon garlic powder",
-    "1/4 teaspoon nutmeg",
-    "1/4 cup salted caramel sauce",
-    "1 teaspoon lemon zest",
-    "1/2 cup taco sauce",
-    "1 tablespoon capers",
-    "2 tablespoons parsley",
-    "1 onion",
-    "1 1/2 lb yukon gold potatoes",
-    "2 apples",
-    "1 cup buttermilk",
-    "1/2 cup low-fat buttermilk",
-    "1 jalapeño",
-    "1 jalapeño pepper",
-    "1 red bell pepper",
-    "1 bell pepper",
-    "1 teaspoon fine sea salt",
-    "1/2 teaspoon flaky sea salt",
-    "1/4 teaspoon table salt",
-    "1 cup bread flour",
-    "2 cups all-purpose flour",
-    "1 cup cake flour",
-    "1 cup flour",
-    "1 cup whole wheat flour",
-    "1 cup rolled oats",
-    "1 cup quick oats",
-    "1 cup heavy cream",
-    "1 cup sour cream",
-    "1 cup chicken broth",
-    "1 cup beef broth",
-    "1 cup milk",
-    "1 cup coconut milk",
-    "1 teaspoon coarse kosher salt",
-    "8 oz cream cheese",
-    "1 cup shredded cheddar",
-    "1 tbsp red wine vinegar",
-    "1 tbsp white wine vinegar",
-    "2 tomatoes",
-    "2 tbsp tomato paste",
-    "1 tsp apple pie spice",
-  ];
-  const items = lines.map((text) => item(text));
-  const names = proposalRowsFor(
-    items,
-    SETTINGS,
-    items.map((each) => shoppingKeyOf(each.text)),
-  );
-  const ask = { items, settings: SETTINGS, merges: [] as ShoppingMerge[] };
-  const at = (key: string) => {
-    const index = names.findIndex((row) => row.key === key);
-    if (index < 0) throw new Error(`no row ${key}`);
-    return index + 1;
-  };
-  const one = (keys: string[], name: string) =>
-    checkFindAnswer(
-      { groups: [{ items: keys.map(at), name, reason: "" }] },
-      names,
-      ask,
-    );
-
-  it("leaves out every nonsense group of the real check, each with a reason", () => {
-    const cases: [string[], string, string][] = [
-      [
-        ["baking powder", "baking soda"],
-        "leavening agents",
-        "baking powder and baking soda are different things to buy (leavening)",
-      ],
-      [
-        ["olive oil", "butter"],
-        "oil",
-        "butter and olive oil are different things to buy (a fat and an oil)",
-      ],
-      [
-        ["salt", "kosher salt"],
-        "salt",
-        "kosher salt and salt are different things to buy (salt)",
-      ],
-      [
-        ["unsalted butter", "salted butter"],
-        "butter",
-        "salted butter and unsalted butter are different things to buy (butter)",
-      ],
-      [
-        ["light brown sugar", "granulated sugar"],
-        "sugar",
-        "granulated sugar and light brown sugar are different things to buy (sugar)",
-      ],
-      [
-        ["cinnamon", "pumpkin pie spice"],
-        "spices",
-        "cinnamon and pumpkin pie spice are different things to buy (a spice and a blend)",
-      ],
-      [
-        ["powdered sugar", "coarse sugar"],
-        "powdered sugar",
-        "coarse sugar and powdered sugar are different things to buy (sugar)",
-      ],
-    ];
-    for (const [group, name, why] of cases) {
-      const words = [...group].sort().join(" + ");
-      expect(one(group, name), words).toMatchObject({
-        status: "found",
-        proposals: [],
-        dropped: [`group 1 (${words}): ${why}`],
-      });
-    }
-  });
-
-  it("leaves out groups over 3, names that share no word, and a category or stranger for a name", () => {
-    const numbers = (name: string, count: number) =>
-      checkFindAnswer(
-        {
-          groups: [
-            {
-              items: Array.from({ length: count }, (_, index) => index + 1),
-              name,
-              reason: "",
-            },
-          ],
-        },
-        names,
-        ask,
-      );
-    expect(numbers("spices and seasonings", 6)).toMatchObject({
-      proposals: [],
-      dropped: ["group 1: 6 names — a group is a pair, or 3 at most"],
-    });
-    expect(numbers("ingredients for dishes", 8)).toMatchObject({
-      dropped: ["group 1: 8 names — a group is a pair, or 3 at most"],
-    });
-    expect(one(["taco sauce", "lemon zest"], "taco sauce")).toMatchObject({
-      dropped: [
-        "group 1 (lemon zest + taco sauce): neither lemon zest nor taco sauce is the other with words in front, so they are not one product",
-      ],
-    });
-    /* Bell peppers share only "pepper", which names different things. */
-    expect(one(["jalapeno pepper", "red bell pepper"], "pepper")).toMatchObject(
-      {
-        dropped: [
-          "group 1 (jalapeno pepper + red bell pepper): neither jalapeno pepper nor red bell pepper is the other with words in front, so they are not one product",
-        ],
-      },
-    );
-    expect(
-      one(["bell pepper", "red bell pepper"], "pepper seasoning"),
-    ).toMatchObject({
-      dropped: [
-        "group 1 (bell pepper + red bell pepper): “pepper seasoning” is a category, not the name of one of them",
-      ],
-    });
-    expect(one(["bell pepper", "red bell pepper"], "peppers")).toMatchObject({
-      dropped: [
-        "group 1 (bell pepper + red bell pepper): “peppers” is not the name of one of them",
-      ],
-    });
-  });
-
-  it("the review's look-alikes: other flours and oats, creams, broths, milks, cheeses, vinegars, a tomato and its paste, two blends", () => {
-    for (const [group, name] of [
-      [["bread flour", "all purpose flour"], "all-purpose flour"],
-      [["cake flour", "flour"], "flour"],
-      [["wheat flour", "flour"], "flour"],
-      [["rolled oats", "quick oats"], "rolled oats"],
-      [["heavy cream", "sour cream"], "heavy cream"],
-      [["chicken broth", "beef broth"], "chicken broth"],
-      [["milk", "coconut milk"], "milk"],
-      [["cream cheese", "cheddar cheese"], "cream cheese"],
-      [["red wine vinegar", "white wine vinegar"], "red wine vinegar"],
-      [["tomato", "tomato paste"], "tomato"],
-      [["apple pie spice", "pumpkin pie spice"], "pumpkin pie spice"],
-      [["fine sea salt", "flaky sea salt"], "flaky sea salt"],
-    ] as [string[], string][]) {
-      const checked = one(group, name);
-      expect(checked, group.join(" + ")).toMatchObject({
-        status: "found",
-        proposals: [],
-      });
-      if (checked.status === "found") {
-        expect(checked.dropped, group.join(" + ")).toHaveLength(1);
-      }
-    }
-  });
-
-  it("a number in a found group's name is set aside and said", () => {
-    const checked = one(
+describe("49c: names that may be one product (Dc3)", () => {
+  /* The find's check used it; the tidy's check (50b) still does. */
+  it("shareHead: a word in front, a kind of its head — not a different thing", () => {
+    for (const [a, b] of [
       ["buttermilk", "low fat buttermilk"],
-      "2 cups buttermilk",
-    );
-    expect(checked).toMatchObject({
-      status: "found",
-      dropped: [],
-      ignored: [
-        "group 1: the model put an amount in the name (“2 cups”); the list works amounts out itself",
-      ],
-    });
-    if (checked.status === "found") {
-      expect(checked.proposals[0].proposal.line).toBe("1½ cups buttermilk");
-      expect(checked.proposals[0].decision).not.toHaveProperty("name");
+      ["jalapeno", "jalapeno pepper"],
+      ["bell pepper", "red bell pepper"],
+      ["salt", "table salt"],
+      ["kosher salt", "coarse kosher salt"],
+    ]) {
+      expect(shareHead({ key: a }, { key: b }), `${a} + ${b}`).toBe(true);
     }
-  });
-
-  it("keeps the same product under two names: a word in front, a kind of its head", () => {
-    for (const [group, name] of [
-      [["buttermilk", "low fat buttermilk"], "buttermilk"],
-      [["jalapeno", "jalapeno pepper"], "jalapeño"],
-      [["bell pepper", "red bell pepper"], "red bell peppers"],
-      [["salt", "table salt"], "table salt"],
-      [["kosher salt", "coarse kosher salt"], "kosher salt"],
-    ] as [string[], string][]) {
-      const checked = one(group, name);
-      expect(checked, group.join(" + ")).toMatchObject({
-        status: "found",
-        dropped: [],
-      });
-      if (checked.status === "found") {
-        expect(checked.proposals).toHaveLength(1);
-      }
+    for (const [a, b] of [
+      ["salt", "sea salt"],
+      ["bean", "black bean"],
+      ["heavy cream", "sour cream"],
+      ["chicken broth", "beef broth"],
+      ["baking powder", "baking soda"],
+      ["rolled oats", "quick oats"],
+    ]) {
+      expect(shareHead({ key: a }, { key: b }), `${a} + ${b}`).toBe(false);
     }
   });
 
@@ -905,64 +551,6 @@ describe("49c: an amount in the asked-for unit (Dc1)", () => {
 });
 
 describe("the spec and the prompts", () => {
-  it("find: names still to buy, condensed, with nothing merged, proposed or ticked", () => {
-    const items = [...list(), item("1 cup sugar", { checked: true })];
-    const spec = shoppingAskSpecOf(
-      { items, settings: SETTINGS, merges: [apart(SALT)] },
-      { task: "find" },
-      local,
-    );
-    /* The flours are the table's proposal: left out. The ticked sugar too.
-     * Sorted by last word (Dc4), so a chunk keeps the buttermilks together. */
-    expect(spec.names?.map((row) => row.key)).toEqual([
-      "buttermilk",
-      "low fat buttermilk",
-      "egg",
-      "salt",
-      "sea salt",
-    ]);
-    expect(spec.proposed).toEqual([FLOUR]);
-    expect(spec.backend).toBe("local");
-    const { system, user } = shoppingAskPrompt(spec);
-    expect(system).toBe(FIND_SYSTEM_PROMPT);
-    expect(user).toBe(
-      [
-        "Names:",
-        "1. buttermilk — 1½ cups",
-        "2. low fat buttermilk — ½ cup",
-        "3. egg — 4",
-        "4. salt — 1 tsp",
-        "5. sea salt",
-        "",
-        "Kept apart already (do not group again): 4+5",
-      ].join("\n"),
-    );
-    /* No recipe, no line as written: a small model's prompt. */
-    expect(user).not.toContain("Pancakes");
-    /* The fixture list's size, for the Results. */
-    expect(estimateTokens(system) + estimateTokens(user)).toBeLessThan(600);
-  });
-
-  it("find with a merged row: its names stay out; with no decided pairs, no kept-apart line", () => {
-    const items = list();
-    const spec = shoppingAskSpecOf(
-      { items, settings: SETTINGS, merges: [merged(FLOUR)] },
-      { task: "find" },
-      local,
-    );
-    expect(spec.names?.map((row) => row.key)).toEqual([
-      "buttermilk",
-      "low fat buttermilk",
-      "egg",
-      "salt",
-      "sea salt",
-    ]);
-    expect(spec.proposed).toEqual([]);
-    expect(findUserPrompt(spec.names!, spec.merges)).not.toContain(
-      "Kept apart",
-    );
-  });
-
   it("revise: the proposal's rows with their lines and recipes, the list's line, the note", () => {
     const items = list();
     const spec = shoppingAskSpecOf(
@@ -1030,28 +618,17 @@ describe("the spec and the prompts", () => {
             features: { ...SETTINGS.features, merge: false },
           },
         },
-        { task: "find" },
+        { task: "revise", id: mergeIdOf(FLOUR), note: "x" },
         local,
       ),
     ).toThrow("Merge is switched off");
-    expect(() => shoppingAskSpecOf(read, { task: "find" }, {})).toThrow(
-      "no model is set up",
-    );
-  });
-});
-
-describe("a found proposal still open (stillOpen)", () => {
-  const items = list();
-  const found: ShoppingModelProposal = {
-    proposal: proposalForKeys(items, SETTINGS, [], SALT, { reason: "" })!,
-    decision: { keys: SALT, status: "merged" },
-  };
-  it("goes once a decision covers its names or the table proposes them", () => {
-    expect(stillOpen(found, [], [])).toBe(true);
-    expect(stillOpen(found, [merged(["salt", "kosher salt"])], [])).toBe(false);
-    expect(stillOpen(found, [apart(SALT)], [])).toBe(false);
-    expect(stillOpen(found, [apart(["salt", "pepper"])], [])).toBe(true);
-    expect(stillOpen(found, [], [found.proposal])).toBe(false);
+    expect(() =>
+      shoppingAskSpecOf(
+        read,
+        { task: "revise", id: mergeIdOf(FLOUR), note: "x" },
+        {},
+      ),
+    ).toThrow("no model is set up");
   });
 });
 
@@ -1152,36 +729,6 @@ describe("the shopping-merge job", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("find: the names, and the model's groups checked into proposals", async () => {
-    const spec = shoppingAskSpecOf(
-      { items: list(), settings: SETTINGS, merges: [] },
-      { task: "find" },
-      local,
-    );
-    const calls = stubModel({
-      groups: [
-        { items: [1, 2], name: "buttermilk", reason: "Both are buttermilk." },
-        { items: [4, 5], name: "salt", reason: "Both are salt." },
-      ],
-    });
-    const result = await runShoppingAsk(spec, { models: local });
-    expect(calls).toHaveLength(1);
-    expect((calls[0].body.messages as { content: string }[])[0].content).toBe(
-      FIND_SYSTEM_PROMPT,
-    );
-    /* Dc4: a find never thinks. */
-    expect(calls[0].body.think).toBe(false);
-    expect(result).toMatchObject({
-      task: "find",
-      status: "found",
-      names: 5,
-      dropped: [
-        "group 2 (salt + sea salt): salt and sea salt are different things to buy (salt)",
-      ],
-      proposals: [{ decision: { keys: BUTTERMILK } }],
-    });
-  });
-
   it("asks for a num_ctx that holds the prompt, the answer and the thinking (Dc2)", async () => {
     const spec = revise();
     const calls = stubModel({
@@ -1202,60 +749,13 @@ describe("the shopping-merge job", () => {
     expect(numCtx).toBeGreaterThanOrEqual(needed);
     /* 49b's real ask: 458 prompt + 4,754 out did not fit 4,096. */
     expect(numCtx).toBeGreaterThanOrEqual(458 + 4_754);
-    expect(shoppingAskContext(spec, call, true)).toBe(numCtx);
-    /* Thinking off, a find's: its prompt and every group it may answer. */
-    const find = shoppingAskSpecOf(
-      { items: list(), settings: SETTINGS, merges: [] },
-      { task: "find" },
-      local,
-    );
-    const [first] = shoppingAskCalls(find);
-    expect(shoppingAskContext(find, first, false)).toBeGreaterThanOrEqual(
-      estimateTokens(first.system) +
-        estimateTokens(first.user) +
-        64 +
-        24 * first.names!,
-    );
-    /* RECIPE_LLM_EDIT_THINK=0 turns a revise's thinking off; a find never has it. */
+    expect(shoppingAskContext(call, true)).toBe(numCtx);
+    /* RECIPE_LLM_EDIT_THINK=0 turns a revise's thinking off. */
     const ollama = { api: "ollama" } as Parameters<typeof shoppingAskThinks>[1];
     expect(shoppingAskThinks(spec, ollama, {})).toBe(true);
     expect(
       shoppingAskThinks(spec, ollama, { RECIPE_LLM_EDIT_THINK: "0" }),
     ).toBe(false);
-    expect(shoppingAskThinks(find, ollama, {})).toBe(false);
-  });
-
-  it("a long find asks in chunks of names sorted by last word, numbered as the whole list", async () => {
-    const many = Array.from({ length: 23 }, (_, index) => [
-      item(`1 cup ${String.fromCharCode(97 + index)}rye flour`),
-      item(`1 cup ${String.fromCharCode(97 + index)}rye meal`),
-    ]).flat();
-    const spec = shoppingAskSpecOf(
-      { items: many, settings: SETTINGS, merges: [] },
-      { task: "find" },
-      local,
-    );
-    expect(spec.names).toHaveLength(46);
-    const chunks = shoppingAskCalls(spec);
-    expect(chunks.map((call) => [call.first, call.names])).toEqual([
-      [1, 23],
-      [24, 23],
-    ]);
-    expect(chunks[1].user.split("\n")[1]).toMatch(/^24\. /);
-    /* The flours sort together, then the meals. */
-    expect(spec.names![0].key).toMatch(/flour$/);
-    expect(spec.names![45].key).toMatch(/meal$/);
-    /* A number from the other chunk is unknown to this one. */
-    const calls = stubModel({
-      groups: [{ items: [1, 30], name: "arye flour", reason: "" }],
-    });
-    const result = await runShoppingAsk(spec, { models: local });
-    expect(calls).toHaveLength(2);
-    expect(result).toMatchObject({ status: "found", proposals: [] });
-    if (result.status !== "found") throw new Error("not found");
-    expect(result.dropped).toContain(
-      'group 1: item "30" is not one of the 46 names',
-    );
   });
 
   it("is listed with its note, and takes the GPU's line only for a local model", () => {
@@ -1265,14 +765,22 @@ describe("the shopping-merge job", () => {
     );
     expect(jobResources(spec)).toEqual(["gpu"]);
     expect(jobResources({ ...spec, backend: "claude" })).toEqual([]);
-    expect(
-      jobLabel(
-        shoppingAskSpecOf(
-          { items: list(), settings: SETTINGS, merges: [] },
-          { task: "find" },
-          local,
-        ),
-      ),
-    ).toBe("look for more merges on the shopping list");
+    /* A "Look for more" job from before b06: still listed, and a retry
+     * asks nothing. */
+    const { target: _target, ...old } = spec;
+    void _target;
+    expect(jobLabel(old)).toBe("look for more merges on the shopping list");
+  });
+
+  it("a find spec from before b06, retried, asks no model", async () => {
+    const calls = stubModel({});
+    const { target: _target, ...old } = revise();
+    void _target;
+    expect(shoppingAskCalls(old)).toEqual([]);
+    expect(await runShoppingAsk(old, { models: local })).toMatchObject({
+      status: "failed",
+      problem: "nothing was named to ask about",
+    });
+    expect(calls).toHaveLength(0);
   });
 });

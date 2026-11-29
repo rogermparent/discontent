@@ -40,14 +40,11 @@ export interface ShoppingModelsShown {
   claude?: string;
 }
 
-function words(model: string, task: "revise" | "find"): ProgressWords {
+function words(model: string): ProgressWords {
   return {
-    noun: task === "find" ? "Look for more" : "Ask",
+    noun: "Ask",
     running: `Asking ${model}…`,
-    done:
-      task === "find"
-        ? "Done: what it found is below, marked."
-        : "Done: the suggestion is below, marked.",
+    done: "Done: the suggestion is below, marked.",
   };
 }
 
@@ -60,7 +57,6 @@ function words(model: string, task: "revise" | "find"): ProgressWords {
 function AskProgress({
   job,
   stored,
-  task,
   model,
   settled,
 }: ShoppingAskProgressProps) {
@@ -126,7 +122,7 @@ function AskProgress({
   return (
     <ImportProgress
       job={job}
-      words={words(model, task)}
+      words={words(model)}
       onSettled={(meta: JobRecord) => {
         if (meta.status === "done" && isShoppingAskResult(meta.result)) {
           finish({ result: meta.result });
@@ -181,8 +177,8 @@ async function followTidy(
 /**
  * `/shopping` with the editor's model (49b): the shared page, and — where
  * this editor has a model (Edit with AI's: the local one, else the Claude
- * API) — the asks: a note on a proposal or merged row, and "Look for more
- * with the model". Nothing is written until the person accepts.
+ * API) — the ask: a note on a proposal or merged row. Nothing is written
+ * until the person accepts.
  */
 export default function ShoppingWithModel({
   initial,

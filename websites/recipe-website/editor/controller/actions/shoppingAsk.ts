@@ -1,8 +1,8 @@
 "use server";
 
 /**
- * 49b: the `/shopping` page's asks of the model — a note on one proposal or
- * merged row, or "Look for more with the model" — started as a
+ * 49b: the `/shopping` page's ask of the model — a note on one proposal or
+ * merged row — started as a
  * `shopping-merge` job over the list as it is now, answered with the job's
  * id at once (the panel follows it, as Edit with AI's does); or, for a job
  * with no record (38-Tb5), its outcome through a bounded long-poll.
@@ -39,26 +39,19 @@ export interface ShoppingAskOutcome {
   cancelled?: true;
 }
 
-const StartSchema = z.discriminatedUnion("task", [
-  z.strictObject({
-    task: z.literal("revise"),
-    id: z.string().trim().max(16).optional(),
-    keys: z
-      .array(z.string().trim().min(1).max(MERGE_LIMITS.key))
-      .min(2)
-      .max(MERGE_LIMITS.keys)
-      .optional(),
-    note: z.string().max(SHOPPING_ASK_NOTE_MAX),
-    claude: z.boolean().optional(),
-    /* 50d: the list whose lines the ask reads. */
-    list: z.string().trim().min(1).max(100).optional(),
-  }),
-  z.strictObject({
-    task: z.literal("find"),
-    claude: z.boolean().optional(),
-    list: z.string().trim().min(1).max(100).optional(),
-  }),
-]);
+const StartSchema = z.strictObject({
+  task: z.literal("revise"),
+  id: z.string().trim().max(16).optional(),
+  keys: z
+    .array(z.string().trim().min(1).max(MERGE_LIMITS.key))
+    .min(2)
+    .max(MERGE_LIMITS.keys)
+    .optional(),
+  note: z.string().max(SHOPPING_ASK_NOTE_MAX),
+  claude: z.boolean().optional(),
+  /* 50d: the list whose lines the ask reads. */
+  list: z.string().trim().min(1).max(100).optional(),
+});
 
 /** Start an ask over the list as it is now. */
 export async function startShoppingAsk(
@@ -69,7 +62,7 @@ export async function startShoppingAsk(
   if (!email) return { message: "Sign in to ask the model." };
   const parsed = StartSchema.safeParse(input);
   if (!parsed.success) return { message: "That ask can't be read." };
-  if (parsed.data.task === "revise" && !parsed.data.note.trim()) {
+  if (!parsed.data.note.trim()) {
     return { message: "Type a note for the model first." };
   }
   try {

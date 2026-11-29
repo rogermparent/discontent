@@ -203,7 +203,8 @@ export function stepTitle(node: Pick<StepNode, "step" | "data">): string {
     /* 47i: "Edit with AI" — the model answers the person's request. */
     case "llm.edit":
       return "Model answers the request";
-    /* 49b: the shopping list's note, or "Look for more with the model". */
+    /* 49b: the shopping list's note — or, in a log from before b06 (50
+     * confirm), "Look for more with the model". */
     case "llm.shopping":
       return data.task === "find"
         ? "Model looks for more merges"

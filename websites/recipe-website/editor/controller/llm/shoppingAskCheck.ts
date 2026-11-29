@@ -14,13 +14,9 @@
  * on file) is answered plainly. One bad part refuses the answer and says
  * why.
  *
- * **find** (Db2), group by group: an unknown number is dropped, a number in
- * two groups stays in the first, and a group left under two names, with no
- * name, already kept apart, merged or proposed by the table is dropped —
- * each with a line saying why. **49c (Dc3)** adds: more than 3 names; a
- * known-different pair (`SHOPPING_KNOWN_DIFFERENT`, the table's list too);
- * names that share no word; a category for a name ("spices"), or a name that
- * is none of the group's own. What is left are proposals in 49a's shape.
+ * 49b's **find** check ("Look for more", replaced by 50b's tidy) is gone
+ * (50 confirm, b06); `shareHead`, which it shared with the tidy's check,
+ * stays.
  *
  * Pure: no model, no file.
  */
@@ -32,7 +28,6 @@ import { CLOSE_HEAD_EXCLUDED } from "recipe-website-common/util/ingredientNames"
 import {
   ASKABLE_UNITS,
   MERGE_LIMITS,
-  knownDifferentPair,
   knownSameKind,
   mergeIdOf,
   normalizeMergeKeys,
@@ -49,7 +44,6 @@ import { shoppingNameOf } from "recipe-website-common/util/shoppingView";
 import type {
   ShoppingAskDecision,
   ShoppingAskTarget,
-  ShoppingModelProposal,
 } from "recipe-website-common/util/shoppingAsk";
 import type { ShoppingProposal } from "recipe-website-common/util/shoppingConsolidate";
 import type {
@@ -59,12 +53,6 @@ import type {
 
 /** How long a reason may be, as the panel shows it. */
 export const ASK_REASON_MAX = 300;
-
-/** At most this many groups are read from a find answer. */
-export const FIND_MAX_GROUPS = 30;
-
-/** A found group is a pair, or this many names at most (Dc3). */
-export const FIND_GROUP_MAX = 3;
 
 /**
  * revise: what the model answers (Ollama `format`, Claude's structured
@@ -80,28 +68,6 @@ export const REVISE_JSON_SCHEMA = {
     reason: { type: "string" },
   },
   required: ["verdict", "items", "name", "unit", "reason"],
-  additionalProperties: false,
-} as const;
-
-/** find: groups of numbered names. */
-export const FIND_JSON_SCHEMA = {
-  type: "object",
-  properties: {
-    groups: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          items: { type: "array", items: { type: "integer" } },
-          name: { type: "string" },
-          reason: { type: "string" },
-        },
-        required: ["items", "name", "reason"],
-        additionalProperties: false,
-      },
-    },
-  },
-  required: ["groups"],
   additionalProperties: false,
 } as const;
 
@@ -400,49 +366,8 @@ export function checkReviseAnswer(
   });
 }
 
-/**
- * Words that name a category, not a thing to buy (Dc3): a found group's name
- * with one of them, where none of its rows has that word, is refused —
- * "spices", "leavening agents", "ingredients for recipes".
- */
-export const CATEGORY_WORDS: ReadonlySet<string> = new Set([
-  "agent",
-  "assorted",
-  "baking",
-  "blend",
-  "condiment",
-  "dairy",
-  "dish",
-  "fat",
-  "herb",
-  "ingredient",
-  "item",
-  "leavener",
-  "leavening",
-  "mixed",
-  "other",
-  "pantry",
-  "produce",
-  "recipe",
-  "seasoning",
-  "spice",
-  "staple",
-  "sweetener",
-  "thing",
-  "various",
-]);
-
 function wordsOf(key: string): string[] {
   return key.split(" ").filter((word) => word.length > 0);
-}
-
-/** "Spices" → "spice", "dishes" → "dish": enough to meet `CATEGORY_WORDS`. */
-function bareWord(word: string): string {
-  const lower = word.toLowerCase().replace(/[^a-z]/g, "");
-  if (lower.endsWith("ies")) return `${lower.slice(0, -3)}y`;
-  if (/(?:sh|ch|x)es$/.test(lower)) return lower.slice(0, -2);
-  if (lower.endsWith("s") && !lower.endsWith("ss")) return lower.slice(0, -1);
-  return lower;
 }
 
 /** A last word a name may carry or not: "jalapeno" and "jalapeno pepper". */
@@ -489,191 +414,4 @@ export function shareHead(
     short[short.length - 1] !== last &&
     endsWith(long.slice(0, -1), short)
   );
-}
-
-/**
- * Why a found group is not one product under one of its own names, or
- * `undefined` when it may be (Dc3): a known-different pair, two names that
- * share no word, a category for a name, or a name that is none of the
- * group's.
- */
-function notOneProduct(
-  rows: readonly ShoppingProposalRow[],
-  name: string,
-): string | undefined {
-  const sorted = [...rows].sort((a, b) =>
-    a.key < b.key ? -1 : a.key > b.key ? 1 : 0,
-  );
-  const keys = sorted.map((row) => row.key);
-  const different = knownDifferentPair(keys);
-  if (different) {
-    return `${different.a} and ${different.b} are different things to buy (${different.what})`;
-  }
-  for (let i = 0; i < sorted.length; i++) {
-    for (let j = i + 1; j < sorted.length; j++) {
-      if (!shareHead(sorted[i], sorted[j])) {
-        return `neither ${sorted[i].key} nor ${sorted[j].key} is the other with words in front, so they are not one product`;
-      }
-    }
-  }
-  const rowWords = new Set(keys.flatMap(wordsOf));
-  const category = name
-    .split(/[\s,&/-]+/)
-    .map(bareWord)
-    .find((word) => CATEGORY_WORDS.has(word) && !rowWords.has(word));
-  if (category) {
-    return `“${name}” is a category, not the name of one of them`;
-  }
-  const nameKey = shoppingNameOf(name).key;
-  const nameWords = new Set(wordsOf(nameKey));
-  const own =
-    keys.includes(nameKey) ||
-    keys.some((key) => wordsOf(key).every((word) => nameWords.has(word)));
-  return own ? undefined : `“${name}” is not the name of one of them`;
-}
-
-/** The names a find sends, numbered from 1 in this order. */
-export type FindNames = readonly ShoppingProposalRow[];
-
-export type FindCheck =
-  | {
-      status: "found";
-      proposals: ShoppingModelProposal[];
-      dropped: string[];
-      /** What the check set aside (a number in a name): for the job log. */
-      ignored?: string[];
-    }
-  | { status: "refused"; problem: string };
-
-/**
- * A find answer (Db2): the groups the check keeps, as proposals, and a line
- * for each one it drops. `proposed` are the name sets the table proposes
- * now.
- */
-export function checkFindAnswer(
-  data: unknown,
-  names: FindNames,
-  list: AskList,
-  proposed: readonly (readonly string[])[] = [],
-): FindCheck {
-  if (!isRecord(data) || !Array.isArray(data.groups)) {
-    return { status: "refused", problem: "the answer has no “groups” list" };
-  }
-  const dropped: string[] = [];
-  const ignored: string[] = [];
-  const used = new Set<number>();
-  const proposals: ShoppingModelProposal[] = [];
-  const taken = new Set<string>();
-  const proposedIds = new Set(proposed.map((keys) => mergeIdOf(keys)));
-  for (const [index, group] of data.groups
-    .slice(0, FIND_MAX_GROUPS)
-    .entries()) {
-    const label = `group ${index + 1}`;
-    if (!isRecord(group)) {
-      dropped.push(`${label}: not an object`);
-      continue;
-    }
-    const raw = Array.isArray(group.items) ? group.items : [];
-    const numbers: number[] = [];
-    for (const item of raw) {
-      if (
-        typeof item !== "number" ||
-        !Number.isInteger(item) ||
-        item < 1 ||
-        item > names.length
-      ) {
-        dropped.push(
-          `${label}: item ${JSON.stringify(item)} is not one of the ${names.length} names`,
-        );
-        continue;
-      }
-      if (used.has(item) || numbers.includes(item)) continue;
-      numbers.push(item);
-    }
-    const stripped = withoutAmount(oneLine(group.name));
-    if (stripped.amount) {
-      ignored.push(
-        `${label}: the model put an amount in the name (“${stripped.amount}”); the list works amounts out itself`,
-      );
-    }
-    const name = stripped.name.slice(0, MERGE_LIMITS.name);
-    if (numbers.length < 2) {
-      dropped.push(`${label}: fewer than two names`);
-      continue;
-    }
-    if (numbers.length > FIND_GROUP_MAX) {
-      dropped.push(
-        `${label}: ${numbers.length} names — a group is a pair, or ${FIND_GROUP_MAX} at most`,
-      );
-      continue;
-    }
-    if (!name) {
-      dropped.push(`${label}: no name`);
-      continue;
-    }
-    const keys = normalizeMergeKeys(
-      numbers.map((number) => names[number - 1].key),
-    );
-    const id = mergeIdOf(keys);
-    const words = keys.join(" + ");
-    if (taken.has(id) || proposedIds.has(id)) {
-      dropped.push(`${label} (${words}): already proposed`);
-      continue;
-    }
-    /* A merged name, or a kept-apart set inside the group or around it. */
-    const decided = list.merges.find((merge) =>
-      merge.status === "merged"
-        ? merge.keys.some((key) => keys.includes(key))
-        : keys.every((key) => merge.keys.includes(key)) ||
-          merge.keys.every((key) => keys.includes(key)),
-    );
-    if (decided) {
-      dropped.push(
-        `${label} (${words}): ${decided.status === "merged" ? "merged already" : "kept apart already"}`,
-      );
-      continue;
-    }
-    /* 49c (Dc3): only the same product, under a name of its own. */
-    const why = notOneProduct(
-      numbers.map((number) => names[number - 1]),
-      name,
-    );
-    if (why) {
-      dropped.push(`${label} (${words}): ${why}`);
-      continue;
-    }
-    const reason = oneLine(group.reason).slice(0, ASK_REASON_MAX);
-    const plain = proposalForKeys(
-      list.items,
-      list.settings,
-      list.merges,
-      keys,
-      {
-        reason,
-      },
-    );
-    if (!plain) {
-      dropped.push(`${label} (${words}): not two names on the list`);
-      continue;
-    }
-    const named = !sameName(name, plain.name);
-    const proposal = named
-      ? proposalForKeys(list.items, list.settings, list.merges, keys, {
-          name,
-          reason,
-        })!
-      : plain;
-    for (const number of numbers) used.add(number);
-    taken.add(id);
-    proposals.push({
-      proposal,
-      decision: { keys, status: "merged", ...(named ? { name } : {}) },
-    });
-  }
-  return {
-    status: "found",
-    proposals,
-    dropped,
-    ...(ignored.length > 0 ? { ignored } : {}),
-  };
 }

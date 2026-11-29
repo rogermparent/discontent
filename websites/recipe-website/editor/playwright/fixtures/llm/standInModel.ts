@@ -20,8 +20,7 @@
  *   "everything" brings in every line, "the bowl" nothing, any other step
  *   is left out.
  * - **A shopping list's note** (49b, `REVISE_SYSTEM_PROMPT`):
- *   `shoppingReviseAnswer`, by the note's words; **look for more**
- *   (`FIND_SYSTEM_PROMPT`): `shoppingFindAnswer`, a name inside another.
+ *   `shoppingReviseAnswer`, by the note's words.
  * - **A photo** (38e, the vision model's `TRANSCRIBE_SYSTEM_PROMPT`): the
  *   transcript filed for each picture's bytes as **sent** (`transcripts`,
  *   keyed by `sentPhotoKey`), as text.
@@ -92,39 +91,6 @@ export function shoppingReviseAnswer(user: string): Record<string, unknown> {
     unit: /\bgrams?\b/i.test(note) ? "g" : "",
     reason: "Both go in one bag.",
   };
-}
-
-/**
- * Look for more (49b, `FIND_SYSTEM_PROMPT`): two names where one is the
- * other with a word in front ("sea salt" and "salt") are one group, under
- * the shorter name. Never a real model.
- */
-export function shoppingFindAnswer(user: string): {
-  groups: { items: number[]; name: string; reason: string }[];
-} {
-  const names = [...user.matchAll(/^(\d+)\. (.+?)(?: — .*)?$/gm)].map(
-    (match) => ({ number: Number(match[1]), name: match[2] }),
-  );
-  const groups: { items: number[]; name: string; reason: string }[] = [];
-  const used = new Set<number>();
-  for (const short of names) {
-    if (used.has(short.number)) continue;
-    const long = names.find(
-      (other) =>
-        other.number !== short.number &&
-        !used.has(other.number) &&
-        other.name.endsWith(` ${short.name}`),
-    );
-    if (!long) continue;
-    used.add(short.number);
-    used.add(long.number);
-    groups.push({
-      items: [short.number, long.number],
-      name: short.name,
-      reason: `Both are ${short.name}.`,
-    });
-  }
-  return { groups };
 }
 
 /**
@@ -586,18 +552,6 @@ export function standInChat(
       done: true,
       prompt_eval_count: 260,
       eval_count: 40,
-    };
-  }
-  if (system.startsWith("You find names on a shopping list")) {
-    return {
-      model: body.model ?? "qwen3:8b",
-      message: {
-        role: "assistant",
-        content: JSON.stringify(options.shopping ?? shoppingFindAnswer(user)),
-      },
-      done: true,
-      prompt_eval_count: 180,
-      eval_count: 30,
     };
   }
   if (system.startsWith("You find where a recipe web page keeps")) {

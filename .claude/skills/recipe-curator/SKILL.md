@@ -468,9 +468,14 @@ says "recipe"; "or [crème fraîche]" is an alternative and is left alone.
 - **`linked: "off"`** imports the page's recipe alone — when the person asks
   for just that one, or a linked page is a different recipe you will import
   separately with its own name and slug.
-- A linked recipe that `failed` on a slug conflict (another source's recipe
-  holds that slug) is not linked: import it on its own with a `slug` and link
-  the line with `recipe_update` if it belongs.
+- A linked recipe whose slug another source's recipe holds is saved with
+  the linked page's site on it (`whipped-cream-zoebakes`, then `-2`…) and
+  linked as usual; its item says `renamedFrom` and a `note` — tell the
+  person "saved as whipped-cream-zoebakes, since whipped-cream is your
+  Sally's". To choose the slug before, import that page on its own with a
+  `slug` first (the follow then links it); after, a rename is
+  `recipe_update` with `slug`, and the parent's line that links the old slug
+  needs the new one too.
 
 Recipes already in the collection: the CLI has a scan for them (see the
 fallback section); ask before scanning the whole collection.

@@ -128,7 +128,7 @@ export function ShoppingPage({
   patchUrl: string;
   /**
    * 49b: the model, where the editor has one — a note on a proposal or a
-   * merged row, and "Look for more with the model". Absent: neither shows.
+   * merged row. Absent: it does not show.
    */
   ask?: ShoppingAskSurface;
   /** 50b: "Tidy with the model" (Plan), where the editor has a model. */

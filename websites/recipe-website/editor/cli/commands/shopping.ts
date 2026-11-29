@@ -548,7 +548,7 @@ function formatAsk(answer: ShoppingAskAnswer): string {
     lines.push(`${who}'s answer was not used: ${answer.problem}`);
   } else if (answer.status === "failed") {
     lines.push(`nothing was suggested: ${answer.problem}`);
-  } else if (answer.task === "revise") {
+  } else {
     lines.push(`${answer.target.line}  (${answer.target.id})`);
     for (const row of answer.target.rows) {
       for (const source of row.sources) {
@@ -569,29 +569,6 @@ function formatAsk(answer: ShoppingAskAnswer): string {
       "Nothing is written. To accept it, POST this to /api/shopping/merges (or press Accept on /shopping):",
       JSON.stringify(answer.decision),
     );
-  } else {
-    if (answer.proposals.length === 0) {
-      lines.push(
-        `${who} found nothing more to merge in ${answer.names} names.`,
-      );
-    }
-    for (const found of answer.proposals) {
-      lines.push(
-        `suggested by ${who}: → ${found.proposal.line}${found.proposal.reason ? `  (${found.proposal.reason})` : ""}`,
-      );
-      for (const row of found.proposal.rows) {
-        for (const source of row.sources) {
-          lines.push(`    ${lineWithRecipe(source)}`);
-        }
-      }
-      lines.push(`    merge: ${JSON.stringify(found.decision)}`);
-    }
-    for (const why of answer.dropped) lines.push(`left out: ${why}`);
-    if (answer.proposals.length > 0) {
-      lines.push(
-        "Nothing is written. Merge one on /shopping, or POST its merge line to /api/shopping/merges.",
-      );
-    }
   }
   if (answer.costEstimateUsd !== undefined) {
     lines.push(`cost: about $${answer.costEstimateUsd.toFixed(4)}`);
