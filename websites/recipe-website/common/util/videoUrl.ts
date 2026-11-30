@@ -110,6 +110,43 @@ export function isVimeoUrl(url: string): boolean {
   return !!host && /(^|\.)vimeo\.com$/.test(host);
 }
 
+/**
+ * A file or stream rather than a page or player: what Vimeo's
+ * `progressive_redirect` and `external` links (and every CDN) hand out.
+ */
+const VIDEO_FILE = /\.(mp4|m4v|mov|webm|og[gv]|m3u8|mpd|ts)$/i;
+
+/**
+ * A video the recipe page's player embeds (52c): a YouTube video (any host
+ * `youTubeVideoId` reads — `youtube.com`, `youtu.be`, `youtube-nocookie.com`,
+ * `/shorts/`, `/embed/`, …) or a Vimeo video (`vimeo.com/<id>`,
+ * `player.vimeo.com/video/<id>`), never a file on either — Vimeo's
+ * `progressive_redirect/…/file.mp4` is a hotlink like any CDN's. Anything
+ * else — a site's own `.mp4` / `.m3u8`, jwplatform, Mediavine, Cloudinary, a
+ * playback API — is a raw file or a player API, and an import does not store
+ * it as `video` (Roger, 2026-11-29: embeds are fine, hotlinks are bad for
+ * the source).
+ */
+export function isEmbeddableVideoUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return false;
+  }
+  if (VIDEO_FILE.test(parsed.pathname)) return false;
+  if (youTubeVideoId(parsed.href)) return true;
+  if (!isVimeoUrl(parsed.href)) return false;
+  const segments = parsed.pathname.split("/").filter(Boolean);
+  if (segments[0] === "progressive_redirect" || segments[0] === "external") {
+    return false;
+  }
+  return segments.some((segment) => /^\d+$/.test(segment));
+}
+
 /** A start in Vimeo's fragment, `#t=1m30s`: the `t` value, or none. */
 function vimeoFragmentStart(parsed: URL): string | undefined {
   return (
