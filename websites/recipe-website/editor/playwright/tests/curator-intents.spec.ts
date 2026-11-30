@@ -356,7 +356,13 @@ async function stubRun(
       if (tail === "/review") {
         if (route.request().method() === "POST") {
           const body = route.request().postDataJSON() as {
-            decisions: { call: string; apply: boolean; retry?: boolean }[];
+            decisions: {
+              call: string;
+              apply: boolean;
+              retry?: boolean;
+              suffix?: boolean;
+              slug?: string;
+            }[];
           };
           posted.push(body);
           /* As `applyReview` does: every decision checked before any runs;
@@ -368,7 +374,11 @@ async function stubRun(
               (decision.retry
                 ? states.get(decision.call) !== "failed" ||
                   !decided[decision.call]?.retrySlug
-                : states.get(decision.call) !== "pending"),
+                : /* 54a: the offer goes only to a pending taken slug. */
+                  decision.suffix
+                  ? states.get(decision.call) !== "pending" ||
+                    !decided[decision.call]?.offerSlug
+                  : states.get(decision.call) !== "pending"),
           );
           if (refused) {
             refusing.delete(refused.call);
@@ -387,12 +397,19 @@ async function stubRun(
           }
           for (const decision of body.decisions) {
             states.set(decision.call, decision.apply ? "applied" : "discarded");
-            if (decision.retry) {
-              /* As `applyReview` answers a retry: saved at its retrySlug. */
+            if (decision.retry || decision.suffix) {
+              /* As `applyReview` answers a retry (saved at its retrySlug)
+               * or 54a's offer (at its offerSlug). */
               const held = run.held.find((call) => call.id === decision.call);
+              const taken = decided[decision.call]?.taken;
               decided[decision.call] = {
-                appliedSlug: decided[decision.call]?.retrySlug,
+                appliedSlug: decision.retry
+                  ? decided[decision.call]?.retrySlug
+                  : decided[decision.call]?.offerSlug,
                 renamedFrom: held?.held.slug,
+                /* 54a review (finding 4): the person's choice, said so. */
+                chosen: true,
+                ...(taken ? { taken } : {}),
               };
             }
           }
@@ -1159,15 +1176,179 @@ test.describe("Curator by intent", () => {
     await axeClean(page);
     await again.click();
     await expect(failed.getByTestId("curator-card-state")).toHaveText(
-      "Imported as “easy-slow-cooker-bbq-pulled-pork-recipetineats” (“easy-slow-cooker-bbq-pulled-pork” was taken by then). Open it",
+      "Imported as “easy-slow-cooker-bbq-pulled-pork-recipetineats”, as you chose: “easy-slow-cooker-bbq-pulled-pork” was taken. Open it",
     );
     await expect(failed.getByRole("link", { name: "Open it" })).toHaveAttribute(
       "href",
       "/recipe/easy-slow-cooker-bbq-pulled-pork-recipetineats",
     );
     expect(posted).toEqual([
-      { decisions: [{ call: "call_plan_6", apply: true, retry: true }] },
+      {
+        decisions: [
+          {
+            call: "call_plan_6",
+            apply: true,
+            retry: true,
+            slug: "easy-slow-cooker-bbq-pulled-pork-recipetineats",
+          },
+        ],
+      },
     ]);
+    await axeClean(page);
+  });
+
+  test("online: a pick whose slug is taken is held under it, offering “Import as …”, the plain Import disabled (54a)", async ({
+    page,
+  }) => {
+    const base = ONLINE.outcome as {
+      proposed: Record<string, unknown>[];
+    } & Record<string, unknown>;
+    const offer = "easy-oven-pulled-pork-seriouseats";
+    const run: RunStub = {
+      ...ONLINE,
+      id: "01JD54A0TAKENSLUG000000001",
+      held: [ONLINE.held[0], ONLINE.held[1]],
+      outcome: {
+        ...base,
+        proposed: [
+          { ...base.proposed[0], call: "call_plan_6" },
+          {
+            ...base.proposed[1],
+            call: "call_plan_7",
+            takenBy: { name: "Easy Oven Pulled Pork", site: "example.com" },
+            offerSlug: offer,
+          },
+        ],
+      },
+    };
+    const { posted } = await stubRun(page, run, {
+      decided: {
+        /* Pending, as `curatorReview` answers a taken slug (no `state`:
+         * the stub's own says pending). */
+        call_plan_7: {
+          offerSlug: offer,
+          taken: {
+            slug: "easy-oven-pulled-pork",
+            name: "Easy Oven Pulled Pork",
+            site: "example.com",
+          },
+        },
+      },
+    });
+    await signInAndOpen(page, `/curator?run=${run.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    const cards = page.getByTestId("curator-online-card");
+    await expect(cards).toHaveCount(2);
+    const taken = cards.nth(1);
+
+    /* Said, by which recipe, with the offer; the plain Import disabled. */
+    await expect(taken.getByTestId("curator-taken")).toHaveText(
+      `“easy-oven-pulled-pork” is taken by your Easy Oven Pulled Pork, from example.com: it can be imported as “${offer}”, or skipped.`,
+    );
+    await expect(
+      taken.getByRole("button", { name: "Import Easy Oven Pulled Pork" }),
+    ).toBeDisabled();
+    await expect(
+      taken.getByRole("button", { name: "Skip Easy Oven Pulled Pork" }),
+    ).toBeEnabled();
+    /* The other card is not taken: its own Import, no offer. */
+    await expect(cards.nth(0).getByTestId("curator-taken")).toHaveCount(0);
+    await expect(
+      cards.nth(0).getByRole("button", {
+        name: "Import Easy slow cooker BBQ pulled pork",
+      }),
+    ).toBeEnabled();
+    const choose = taken.getByRole("button", {
+      name: new RegExp(`^Import as ${offer}`),
+    });
+    await expectHydrated(choose);
+    await axeClean(page);
+    await choose.click();
+    await expect(taken.getByTestId("curator-card-state")).toHaveText(
+      `Imported as “${offer}”, as you chose: “easy-oven-pulled-pork” is your Easy Oven Pulled Pork, from example.com. Open it`,
+    );
+    await expect(taken.getByRole("link", { name: "Open it" })).toHaveAttribute(
+      "href",
+      `/recipe/${offer}`,
+    );
+    await expect(taken.getByTestId("curator-taken")).toHaveCount(0);
+    expect(posted).toEqual([
+      {
+        decisions: [
+          { call: "call_plan_7", apply: true, suffix: true, slug: offer },
+        ],
+      },
+    ]);
+    await axeClean(page);
+  });
+
+  /* 54a review (finding 1): an open-loop run's (or a follow-up's) held
+   * import has no card — the review panel offers the other slug. */
+  test("open loop: the review panel offers a taken slug's “Import as …”, unticked, and Save sends the choice (54a)", async ({
+    page,
+  }) => {
+    const offer = "easy-oven-pulled-pork-seriouseats";
+    const run: RunStub = {
+      id: "01JD54A0PANELTAKEN00000001",
+      prompt: "import these two pulled pork pages",
+      intent: { id: "any", by: "rules", why: "an open ask" },
+      held: [ONLINE.held[0], ONLINE.held[1]],
+      answer: "Both imports are held for your OK.",
+      lines: [{ step: "agent.start" }],
+    };
+    const { posted } = await stubRun(page, run, {
+      decided: {
+        call_plan_7: {
+          offerSlug: offer,
+          taken: {
+            slug: "easy-oven-pulled-pork",
+            name: "Easy Oven Pulled Pork",
+            site: "example.com",
+          },
+        },
+      },
+    });
+    await signInAndOpen(page, `/curator?run=${run.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    const panel = page.getByTestId("curator-review");
+    await expect(panel.getByTestId("curator-review-call")).toHaveCount(2);
+    await expect(panel.getByTestId("curator-review-taken")).toHaveText(
+      `“easy-oven-pulled-pork” is taken by your Easy Oven Pulled Pork, from example.com: it can be imported as “${offer}”, or skipped. Skipped unless you tick “Import as ${offer}”.`,
+    );
+    const choice = panel.getByRole("checkbox", {
+      name: `Import as ${offer}: Import a recipe from seriouseats.com`,
+    });
+    await expect(choice).not.toBeChecked();
+    await expect(
+      panel.getByRole("checkbox", {
+        name: "Import a recipe from recipetineats.com",
+      }),
+    ).toBeChecked();
+    await expect(panel.getByText("1 of 2 ticked")).toBeVisible();
+    await expectHydrated(choice);
+    await axeClean(page);
+    await choice.click();
+    await expect(choice).toBeChecked();
+    await panel.getByRole("button", { name: "Save 2 changes" }).click();
+    await expect(page.getByTestId("curator-review-status")).toHaveText(
+      "Saved 2.",
+    );
+    expect(posted).toEqual([
+      {
+        decisions: [
+          { call: "call_plan_6", apply: true },
+          { call: "call_plan_7", apply: true, suffix: true, slug: offer },
+        ],
+      },
+    ]);
+    await expect(
+      panel
+        .locator('[data-testid="curator-review-call"][data-state="applied"]')
+        .nth(1)
+        .getByTestId("curator-review-state"),
+    ).toHaveText(
+      `Saved: imported as “${offer}”, as you chose: “easy-oven-pulled-pork” is your Easy Oven Pulled Pork, from example.com`,
+    );
     await axeClean(page);
   });
 

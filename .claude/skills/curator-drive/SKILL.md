@@ -152,12 +152,19 @@ commit …]`. They are written already. Judge them as you would a held one,
 and when one is wrong, say so in the note (verdict `miss`) with its commit,
 for Roger to revert in Git. Never revert it yourself.
 
-**A taken slug (53b).** A pick whose slug another recipe holds, yours or an
-earlier pick's, is held at `<slug>-<site>` (e06's rule), and its card says
-so. If the slug is taken after the hold, the import still lands at
-`<slug>-<site>`. A call that failed `slug_conflict` before this fix shows
-`[retry saves it as …]` in `review`. Retry it with `drive.sh retry <job>
-<call>` only when you would have approved it.
+**A taken slug (54a).** A pick whose slug another recipe holds, yours or an
+earlier pick's, is held under its own slug, and `review` shows `[taken by
+…: suffix saves it as <slug>-<site>]` — the card's "Import as …". A plain
+`approve` of it fails `slug_conflict` before its page is read (nothing
+renamed without asking).
+Import it under the suffix with `drive.sh suffix <job> <call>` only when you
+would have approved it and it is not the same dish as the recipe holding
+the slug; otherwise leave it for Roger. A call that failed `slug_conflict`
+shows `[retry saves it as …]`: `drive.sh retry <job> <call>`, on the same
+terms. With Settings › Tools › Advanced's "Rename taken slugs
+automatically" on, such a pick is held at `<slug>-<site>` instead (53b's
+e06 rule), and an import whose slug was taken after the hold still lands
+at `<slug>-<site>`.
 
 ## 7. Write the review note
 

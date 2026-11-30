@@ -87,6 +87,12 @@ export interface IntentRunOptions {
   autoApprove?: (
     proposed: OnlineOutcome["proposed"],
   ) => Promise<OnlineAutoImport[]>;
+  /**
+   * 54a: a taken slug is held at `<slug>-<site>` without asking (Settings ›
+   * Tools › Advanced; 53b's Db12). Off or absent: held under its own slug,
+   * and the card offers "Import as …".
+   */
+  renameTaken?: boolean;
   now?: Date;
   /** The wall-time budget (the loop's default). */
   maxWallMs?: number;
@@ -152,6 +158,8 @@ export class IntentRun {
   readonly preferredSites: readonly string[];
   /** 53b: the curator's own approval of preferred-source imports, if on. */
   readonly autoApprove?: IntentRunOptions["autoApprove"];
+  /** 54a: the advanced setting, "Rename taken slugs automatically". */
+  readonly renameTaken: boolean;
   readonly prompt: string;
   readonly config: LlmConfig;
   readonly job: JobContext;
@@ -189,6 +197,7 @@ export class IntentRun {
     this.chat = options.chat ?? chatJson;
     this.preferredSites = options.preferredSites ?? [];
     if (options.autoApprove) this.autoApprove = options.autoApprove;
+    this.renameTaken = options.renameTaken === true;
     this.resultCap = Math.max(
       TOOL_RESULT_MIN_CHARS,
       Math.floor(

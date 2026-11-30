@@ -368,8 +368,43 @@ export function renamedWords(
   takenBy: { name: string; site?: string; pick?: true },
   { held = true }: { held?: boolean } = {},
 ): string {
-  const whose = `${takenBy.pick ? "" : "your "}${takenBy.name}${takenBy.site ? `, from ${takenBy.site}` : ""}${takenBy.pick ? ", another pick of this run" : ""}`;
-  return `${held ? "would be saved" : "saved"} as “${slug}” (“${from}” is taken by ${whose})`;
+  return `${held ? "would be saved" : "saved"} as “${slug}” (“${from}” is taken by ${takenWhose(takenBy)})`;
+}
+
+/** Who holds a taken slug, in words: "your Pulled Pork, from x.com". */
+function takenWhose(takenBy: {
+  name: string;
+  site?: string;
+  pick?: true;
+}): string {
+  return `${takenBy.pick ? "" : "your "}${takenBy.name}${takenBy.site ? `, from ${takenBy.site}` : ""}${takenBy.pick ? ", another pick of this run" : ""}`;
+}
+
+/**
+ * 54a (review finding 4): an import saved under the slug the person chose
+ * — "Imported as “x-site”, as you chose: “x” is your Pulled Pork, from
+ * thenoshery.com". `lead` replaces "Imported" ("saved").
+ */
+export function chosenWords(
+  slug: string,
+  from: string,
+  takenBy?: { name: string; site?: string; pick?: true },
+  lead = "Imported",
+): string {
+  return `${lead} as “${slug}”, as you chose: “${from}” ${takenBy ? `is ${takenWhose(takenBy)}` : "was taken"}`;
+}
+
+/**
+ * 54a: "“x” is taken by your Pulled Pork, from thenoshery.com: it can be
+ * imported as “x-site”" — what a held import whose slug is taken says, on
+ * its card and in the answer, when the curator does not rename it itself.
+ */
+export function takenWords(
+  slug: string,
+  takenBy: { name: string; site?: string; pick?: true },
+  offer?: string,
+): string {
+  return `“${slug}” is taken by ${takenWhose(takenBy)}${offer ? `: it can be imported as “${offer}”` : ""}`;
 }
 
 /**
@@ -415,6 +450,12 @@ export interface HeldDecision {
    * it was applied: it was saved at e06's `<slug>-<site>` (its `input`).
    */
   renamedFrom?: string;
+  /**
+   * 54a: the person chose that other slug ("Import as …", or 53b's retry),
+   * with what held the one it was held at (`takenBy`).
+   */
+  chosen?: true;
+  takenBy?: { slug: string; name: string; site?: string; pick?: true };
   /** The input it ran with, when it differs from the model's (a narrowed `add`). */
   input?: unknown;
   /** What it wrote (applied): `changes.ts`'s summary of the real result. */

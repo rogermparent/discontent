@@ -5,7 +5,8 @@
 // Claude API is `fetch` stubbed — never a real model. Pinned: a decision
 // with `remove` is taken (ReviewPanel sends `remove: []` when an untag is
 // unticked; the route's strict schema once refused it with a 400), and a
-// second decision on the same call is 400 with nothing applied again.
+// second decision on the same call is 400 with nothing applied again. 54a
+// review: `suffix` on a call that is not a taken slug's import is 400.
 
 import { mkdtemp, rm } from "fs-extra";
 import { tmpdir } from "os";
@@ -154,6 +155,62 @@ describe("POST /api/agent/<id>/review", () => {
     expect((await again.json()).error.code).toBe("validation");
     /* The tart, unticked, keeps its tag. */
     expect((await backend.getRecipe("pear-tart")).recipe.tags).toHaveLength(1);
+  });
+
+  /* 54a review (finding 6): `suffix` is for a taken slug's import only. */
+  it("refuses `suffix` (and a chosen `slug`) on a tagging change, applying nothing", async () => {
+    const backend = createLocalBackend({ contentDirectory, inProcess: true });
+    await backend.createRecipe({
+      name: "Apple Pie",
+      ingredients: ["6 apples"],
+      instructions: ["Bake."],
+    });
+    stubTurns([
+      {
+        content: [
+          toolUse("toolu_01", "term_assign", {
+            slug: "dessert",
+            add: ["apple-pie"],
+          }),
+        ],
+        stop: "tool_use",
+      },
+      { content: [{ type: "text", text: "Held the tag." }] },
+    ]);
+    const started = await startAgentRun(
+      { contentDirectory, author: { name: EDITOR, email: EDITOR } },
+      { prompt: "tag the pie dessert", hold: true },
+    );
+    await started.done;
+    const { calls } = await curatorReview(started.job, {
+      dir,
+      contentDirectory,
+    });
+    expect(calls.map((call) => call.tool)).toEqual(["term_assign"]);
+
+    const suffixed = await review(started.job, {
+      decisions: [{ call: calls[0].id, apply: true, suffix: true }],
+    });
+    expect(suffixed.status).toBe(400);
+    const body = await suffixed.json();
+    expect(body.error.code).toBe("validation");
+    expect(body.error.message).toMatch(
+      /can be imported under another slug only when its slug is taken/,
+    );
+    /* A slug without the choice it belongs to. */
+    const slugged = await review(started.job, {
+      decisions: [{ call: calls[0].id, apply: true, slug: "dessert-2" }],
+    });
+    expect(slugged.status).toBe(400);
+    expect((await slugged.json()).error.message).toMatch(
+      /only with suffix or retry/,
+    );
+    /* Nothing applied: still pending, the pie untagged. */
+    const after = await curatorReview(started.job, { dir, contentDirectory });
+    expect(after.calls[0].state).toBe("pending");
+    expect((await backend.getRecipe("apple-pie")).recipe.tags ?? []).toEqual(
+      [],
+    );
   });
 
   it("refuses a key the schema doesn't know", async () => {

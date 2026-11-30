@@ -41,6 +41,14 @@ export interface Settings extends ThemedSettings {
    * import stays held for a person.
    */
   preferredSourcesAutoImport?: boolean;
+  /**
+   * 54a (Roger on 53b's b08): "Rename taken slugs automatically" (Settings ›
+   * Tools › Advanced) — a curator import whose slug another recipe holds is
+   * held, and applied, at `<slug>-<site>` without asking, as 53b did. Off
+   * unless it is exactly `true`: by default such an import is held under its
+   * own slug and its card offers "Import as <slug>-<site>".
+   */
+  curatorRenameTakenSlugs?: boolean;
   /** Optional owner footer note, shown in the footer colophon (PR 13). */
   footerNote?: string;
   /** Owner social/contact links rendered in the footer brand block (PR 13). */
