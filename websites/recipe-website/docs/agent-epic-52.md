@@ -493,7 +493,14 @@ This is the main reason the pages fall short at all (Traps).
   vitest test: it would read a real video host. The real runs exercised it
   (`after2`).
 
-**Gates:** GATES
+**Gates** (host, through the heavy slot, on the branch merged with
+origin/main `d60a5e5c`):
+
+- `pnpm --filter recipe-editor typecheck`: clean.
+- `pnpm --filter recipe-website exec tsc --noEmit`: clean.
+- `pnpm exec vitest run`: 220 files, 4,678 tests passed.
+- Playwright: not run. No UI changed. `/curator` reads the same transcript,
+  step lines and outcome as before; only the plan's own messages are new.
 
 #### Traps (52e)
 
