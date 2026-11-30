@@ -284,6 +284,10 @@ export function useShoppingList({
   const [refreshed, setRefreshed] = useState<
     ShoppingRefreshAnswer | undefined
   >();
+  /* 52d: the lines a refresh would drop, waiting on the person's yes. */
+  const [refreshDrops, setRefreshDrops] = useState<
+    RefreshRemoval[] | undefined
+  >();
   /*
    * Bumped by every applied write answer; a read started before one is
    * stale. A counter object, not a ref: `TickSync`'s `onItems`, made once
@@ -487,6 +491,22 @@ export function useShoppingList({
     });
   const unavailable = () =>
     Promise.resolve({ error: "Not available here", code: "usage" });
+  /*
+   * 52d: the refresh itself — ticks waiting to be sent go first, so the
+   * files it rewrites carry them; ticks for dropped lines go.
+   */
+  const refreshNow = async () => {
+    await ticks.flush();
+    const result = await run(
+      () => (actions.refresh ? actions.refresh() : unavailable()),
+      setItems,
+    );
+    if (result) {
+      ticks.forget(result.removed.map((entry) => entry.id));
+      setRefreshed(result);
+      setStale(0);
+    }
+  };
   const setLayers = (answer: ShoppingLayerAnswer) =>
     setState((current) => ({ ...current, layers: answer.layers }));
   const setRules = (answer: ShoppingRulesAnswer) =>
@@ -714,23 +734,47 @@ export function useShoppingList({
     stale,
     /** 52d: the last refresh's answer, for its notice. */
     refreshed,
+    /** 52d: the lines a refresh would drop, while it asks to go ahead. */
+    refreshDrops,
     /**
-     * 52d: "Refresh from the recipes" — ticks waiting to be sent go first,
-     * so the files it rewrites carry them; ticks for dropped lines go.
+     * 52d: "Refresh from the recipes". A dry run first: when it would drop
+     * lines, nothing is written until the person says yes
+     * (`confirmRefresh`); otherwise it refreshes at once.
      */
     refresh: async () => {
-      await ticks.flush();
-      const result = await run(
-        () => (actions.refresh ? actions.refresh() : unavailable()),
-        setItems,
-      );
-      if (result) {
-        ticks.forget(result.removed.map((entry) => entry.id));
-        setRefreshed(result);
-        setStale(0);
+      if (!actions.refresh) {
+        setActionError("Not available here");
+        return;
       }
-      return result;
+      setRefreshed(undefined);
+      setWorking(true);
+      let dry: ShoppingActionResult<ShoppingRefreshAnswer>;
+      try {
+        dry = await actions.refresh(true);
+      } catch {
+        setActionError(UNREACHABLE);
+        return;
+      } finally {
+        setWorking(false);
+      }
+      if (isActionError(dry)) {
+        setActionError(dry.error);
+        return;
+      }
+      setActionError(undefined);
+      if (dry.removed.length > 0) {
+        setRefreshDrops(dry.removed);
+        return;
+      }
+      await refreshNow();
     },
+    /** 52d: "Refresh and remove them": the drops the person saw, agreed. */
+    confirmRefresh: async () => {
+      setRefreshDrops(undefined);
+      await refreshNow();
+    },
+    /** 52d: "Cancel": no refresh, nothing written. */
+    cancelRefresh: () => setRefreshDrops(undefined),
     /** 49a: Split a merged row back into its names, one change. */
     splitMerge: (id: string) =>
       run(

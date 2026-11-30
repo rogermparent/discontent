@@ -23,7 +23,9 @@
  * 2. else the same text at another position (the nearest): moved;
  * 3. else the line where it should be now — the stored position shifted as
  *    its nearest found neighbour's was, then the stored position itself —
- *    when it reads as the same ingredient (`sameIngredient`): edited;
+ *    when it names the same ingredient (`sameIngredient`, names only, never
+ *    the whole line: a deleted line's neighbour sliding up into its place
+ *    shares the amount, not the name): edited;
  * 4. else it is gone from the recipe.
  *
  * A new line takes one old line at most, except two items of one position
@@ -114,18 +116,43 @@ export function textSimilarity(a: string, b: string): number {
   return (2 * shared) / (x.length - 1 + (y.length - 1));
 }
 
-/** How alike two lines' words must be to count as one line edited. */
-export const SAME_LINE_SIMILARITY = 0.6;
+/** How alike two ingredient names must be to count as one line edited. */
+export const SAME_NAME_SIMILARITY = 0.75;
 
 /**
- * The same ingredient, edited: the same name ("1 cup sugar" → "¾ cup
- * sugar"), or words mostly the same ("1 cup butterm" → "1 cup
- * buttermilk"). "2 eggs" → "½ cup applesauce" is another line.
+ * The ingredient a line names, as words: its shopping name key ("1/2
+ * teaspoon ground cinnamon" → "cinnamon"), or the whole line folded when it
+ * names none. The amount is never part of it — two lines sharing only
+ * "1/2 teaspoon ground" are not alike.
+ */
+function nameOf(text: string): string {
+  const { key } = shoppingNameOf(text);
+  return isNamed(key) ? key : key.slice("text:".length);
+}
+
+/** How alike two lines' ingredient names are (Dice over the names). */
+export function nameSimilarity(a: string, b: string): number {
+  return textSimilarity(nameOf(a), nameOf(b));
+}
+
+/**
+ * The same ingredient, edited (Dd1): the same name ("1 cup sugar" → "¾
+ * cup sugar"); a name the other ends with, a word put in front ("1 cup
+ * syrup" → "1 cup maple syrup"); or names mostly the same letters, ≥
+ * `SAME_NAME_SIMILARITY` ("butterm" → "buttermilk"). Only the names are
+ * compared, never the whole line: "1/2 teaspoon salt" → "1/2 teaspoon
+ * pepper" and "2 cups chicken broth" → "2 cups chicken thighs" are other
+ * lines, however much of the amount they share.
  */
 export function sameIngredient(a: string, b: string): boolean {
-  const left = shoppingNameOf(a).key;
-  if (isNamed(left) && left === shoppingNameOf(b).key) return true;
-  return textSimilarity(a, b) >= SAME_LINE_SIMILARITY;
+  const left = nameOf(a);
+  const right = nameOf(b);
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const [shorter, longer] =
+    left.length <= right.length ? [left, right] : [right, left];
+  if (longer.endsWith(` ${shorter}`)) return true;
+  return textSimilarity(left, right) >= SAME_NAME_SIMILARITY;
 }
 
 /**
@@ -189,12 +216,12 @@ export function matchStoredLines(
         if (line) candidates.push(line);
       }
     } else {
-      /* No stored position: the most alike line of all. */
+      /* No stored position: the line whose name is most alike. */
       candidates.push(
         ...[...lines].sort(
           (a, b) =>
-            textSimilarity(entry.text, b.text) -
-            textSimilarity(entry.text, a.text),
+            nameSimilarity(entry.text, b.text) -
+            nameSimilarity(entry.text, a.text),
         ),
       );
     }

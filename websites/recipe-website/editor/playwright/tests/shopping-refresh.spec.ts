@@ -10,7 +10,9 @@ import { WCAG_TAGS } from "../support/a11y";
  * keeps the words it was added with; after its recipe changes, the page
  * hints that some lines changed, and Refresh reads them again — the same
  * item (its tick kept, its scale kept), a line gone from the recipe off
- * the list — in one commit, and says what it did.
+ * the list — in one commit, and says what it did, each changed line from
+ * → to. A refresh that would drop lines asks first, in the page; one that
+ * drops none is one click.
  */
 
 interface Item {
@@ -92,10 +94,43 @@ test.describe("Shopping list: refresh from the recipes", () => {
       name: "Refresh from the recipes",
     });
     await expectHydrated(refresh);
+    const logBefore = (await getContentGitLog())[0];
     await refresh.click();
+
+    /* The eggs would leave: it asks first, focus on Cancel. */
+    const confirm = page.getByTestId("shopping-refresh-confirm");
+    await expect(confirm).toContainText(
+      "1 line will leave the list: its recipe no longer has it.",
+    );
+    await expect(confirm.getByRole("listitem")).toHaveText(["2 large eggs"]);
+    const cancel = confirm.getByRole("button", { name: "Cancel" });
+    await expect(cancel).toBeFocused();
+    const group = page.getByRole("group", { name: "1 line will leave" });
+    await expect(group).toBeVisible();
+    const confirmAxe = await new AxeBuilder({ page })
+      .include('[data-testid="shopping-refresh"]')
+      .withTags(WCAG_TAGS)
+      .analyze();
+    expect(confirmAxe.violations).toEqual([]);
+
+    /* Cancel writes nothing, and puts focus back on the button. */
+    await cancel.click();
+    await expect(confirm).toHaveCount(0);
+    await expect(refresh).toBeFocused();
+    expect((await getContentGitLog())[0]).toBe(logBefore);
+    expect(await items(page)).toHaveLength(before.length);
+
+    await refresh.click();
+    await confirm
+      .getByRole("button", { name: "Refresh and remove it" })
+      .click();
+    await expect(confirm).toHaveCount(0);
 
     const status = page.getByTestId("shopping-refresh-status");
     await expect(status).toContainText("1 line updated, 1 gone.");
+    await expect(status).toContainText(
+      "Updated: 2 tablespoons sugar → 3 tablespoons sugar",
+    );
     await expect(status).toContainText("Gone from its recipe: 2 large eggs");
     await expect(page.getByTestId("shopping-refresh-hint")).toHaveCount(0);
     await expect(page.getByTestId("shopping-list")).not.toContainText("eggs");
@@ -123,8 +158,63 @@ test.describe("Shopping list: refresh from the recipes", () => {
     /* Nothing left to do: a second refresh says so and commits nothing. */
     await refresh.click();
     await expect(status).toContainText("Already up to date");
+    await expect(page.getByTestId("shopping-refresh-confirm")).toHaveCount(0);
     expect((await getContentGitLog())[0]).toBe(
       "Refresh shopping list: 1 line updated, 1 gone",
     );
+  });
+
+  test("a refresh that drops nothing is one click", async ({
+    page,
+    getContentGitLog,
+  }) => {
+    await page.goto("/shopping");
+    await fillSignInForm(page);
+    await ready(page);
+    expect(
+      (
+        await page.request.post("/api/shopping", {
+          data: { recipe: "buttermilk-pancakes" },
+        })
+      ).ok(),
+    ).toBe(true);
+    const before = await items(page);
+    const sugar = before.find((item) => item.text === "2 tablespoons sugar")!;
+    /* The sugar's words change; every line stays. */
+    const put = await page.request.put("/api/recipe/buttermilk-pancakes", {
+      data: {
+        ingredients: [
+          "2 cups all-purpose flour",
+          "2 large eggs",
+          "1 1/2 cups buttermilk",
+          "2 tablespoons granulated sugar",
+          "1 teaspoon salt",
+        ],
+      },
+    });
+    expect(put.ok()).toBe(true);
+
+    await page.reload();
+    await ready(page);
+    await expect(page.getByTestId("shopping-refresh-hint")).toHaveText(
+      "A line changed in its recipe since it was added.",
+    );
+    const refresh = page
+      .getByTestId("shopping-refresh")
+      .getByRole("button", { name: "Refresh from the recipes" });
+    await expectHydrated(refresh);
+    await refresh.click();
+    const status = page.getByTestId("shopping-refresh-status");
+    await expect(status).toContainText("1 line updated, 0 gone.");
+    await expect(status).toContainText(
+      "Updated: 2 tablespoons sugar → 2 tablespoons granulated sugar",
+    );
+    await expect(page.getByTestId("shopping-refresh-confirm")).toHaveCount(0);
+    expect((await getContentGitLog())[0]).toBe(
+      "Refresh shopping list: 1 line updated, 0 gone",
+    );
+    expect(
+      (await items(page)).find((item) => item.id === sugar.id),
+    ).toMatchObject({ text: "2 tablespoons granulated sugar" });
   });
 });

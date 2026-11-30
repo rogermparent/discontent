@@ -109,11 +109,76 @@ describe("matchStoredLines (Dd1)", () => {
     expect(found[0]?.line).toBe(1);
   });
 
-  it("sameIngredient: the same name, or words mostly the same", () => {
+  it("sameIngredient: the same name, a word put in front, or a name mostly the same", () => {
     expect(sameIngredient("1 cup sugar", "3/4 cup sugar")).toBe(true);
     expect(sameIngredient("1 cup butterm", "1 cup buttermilk")).toBe(true);
+    expect(sameIngredient("1 cup syrup", "1 cup maple syrup")).toBe(true);
+    expect(sameIngredient("1/2 cup water", "1/2 cup hot water")).toBe(true);
     expect(sameIngredient("1 tsp salt", "1 tsp pepper")).toBe(false);
     expect(sameIngredient("2 eggs", "1/2 cup applesauce")).toBe(false);
+  });
+
+  it("sameIngredient compares names, never a shared amount (spelled-out units)", () => {
+    /* Whole-line Dice: 0.71, 0.77, 0.73 — the amount alone cleared 0.6. */
+    expect(sameIngredient("1/2 teaspoon salt", "1/2 teaspoon pepper")).toBe(
+      false,
+    );
+    expect(
+      sameIngredient("2 cups chicken broth", "2 cups chicken thighs"),
+    ).toBe(false);
+    expect(
+      sameIngredient(
+        "1/2 teaspoon ground cinnamon",
+        "1/2 teaspoon ground nutmeg",
+      ),
+    ).toBe(false);
+    expect(sameIngredient("2 tablespoons sugar", "3 tablespoons sugar")).toBe(
+      true,
+    );
+  });
+
+  it("reports a deleted line gone, not rewritten into the line that slid into its place", () => {
+    /* The list holds flour, cinnamon and salt (the nutmeg never went on
+     * it); the author deletes the cinnamon, and the nutmeg slides up. */
+    const found = matchStoredLines(
+      [
+        { line: 0, text: "2 cups all-purpose flour" },
+        { line: 1, text: "1/2 teaspoon ground cinnamon" },
+        { line: 3, text: "1 teaspoon salt" },
+      ],
+      linesOf([
+        "2 cups all-purpose flour",
+        "1/2 teaspoon ground nutmeg",
+        "1 teaspoon salt",
+      ]),
+    );
+    expect(found.map((line) => line?.text ?? null)).toEqual([
+      "2 cups all-purpose flour",
+      null,
+      "1 teaspoon salt",
+    ]);
+  });
+
+  it("reports a line gone when another ingredient took its place with the same amount", () => {
+    expect(
+      matchStoredLines(
+        [{ line: 0, text: "2 cups chicken broth" }],
+        linesOf(["2 cups chicken thighs"]),
+      ),
+    ).toEqual([null]);
+    expect(
+      matchStoredLines(
+        [{ line: 0, text: "1/2 teaspoon salt" }],
+        linesOf(["1/2 teaspoon pepper"]),
+      ),
+    ).toEqual([null]);
+    /* With no stored position, too: no line names it. */
+    expect(
+      matchStoredLines(
+        [{ text: "1/2 teaspoon ground cinnamon" }],
+        linesOf(["2 cups flour", "1/2 teaspoon ground nutmeg"]),
+      ),
+    ).toEqual([null]);
   });
 });
 
