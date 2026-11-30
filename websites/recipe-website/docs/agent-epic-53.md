@@ -398,6 +398,32 @@ curator: preferred source <site>, commit <sha>]` on such a call.
     - `preferred-sources.spec` gains the switch: on by default, saved off,
       kept after a reload, in the API, and back on.
 
+#### Gates (53b)
+
+All of these ran through the heavy slot. Docker is CI's Playwright image.
+
+- `pnpm --filter recipe-editor typecheck` and `pnpm --filter
+recipe-website exec tsc --noEmit`: clean on the head.
+- `pnpm exec vitest run` (full, on the first commit `617a014f`): 4,721 of
+  4,730 passed, 223 files, under machine load. The 9 failures were in four
+  files this phase doesn't touch: `cliJson`, `editFormRoundTrip`,
+  `stepUsesForm` (timeouts and timing, as 53a saw) and `urlGuard`'s
+  source scan (a 5 s timeout).
+- After the taken-slug work, 12 files ran again, 216 / 216 passed:
+  - the curator files: `curatorAutoApprove`, `curatorHeld`,
+    `curatorReviewRoute`, `curatorIntents`, `curatorResultCards`,
+    `curatorPlanSteps`;
+  - `linkedImport` and `linkedRecipes` (`placeLinkedSlug` changed);
+  - the four files that failed above.
+- Playwright, Docker, production: `curator-intents`, `preferred-sources`
+  and `curator` specs, **20 passed** (3.3 min). No baseline moved:
+  `curator-online-cards` still matches, because the quiet step adds no
+  row.
+- Playwright, Docker, dev mode once: `curator-intents` and
+  `preferred-sources`, **12 passed** (2.5 min).
+- No real model was run. The cases (e–j) are the orchestrator's to rerun
+  after merge (w03). The case runner keeps the approval off (Db8).
+
 #### Roger to confirm (53b)
 
 1. Db1: only a page the model picked with a reason is imported by the
