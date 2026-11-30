@@ -24,16 +24,22 @@ import {
   type AgentJobSpec,
 } from "../websites/recipe-website/editor/controller/agent/job";
 import {
+  ONLINE_INSPECT_MAX,
   ONLINE_PICK_MEETS_SCHEMA,
   ONLINE_PICK_SCHEMA,
   ONLINE_PICK_SYSTEM,
   ONLINE_PICK_VARIETY_LINE,
+  ONLINE_REFUSED_FREE,
   ONLINE_SEARCH_GAP_MS,
   asksForVariety,
   checkMeets,
   checkPicks,
+  checkedConstraints,
+  constraintIngredients,
   constraintTerms,
+  draftIngredientLines,
   ingredientSummary,
+  pageUses,
   interleaveRows,
   negatedConstraint,
   onlineAnswer,
@@ -1140,5 +1146,475 @@ describe("online: when web search is down (53f)", () => {
     expect(outcome).not.toHaveProperty("searchDown");
     expect(outcome).not.toHaveProperty("unresponsive");
     expect(result.text).not.toContain("Web search returned nothing");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 53g: the w03 rerun's misses (qwen3.5:9b, 2026-11-30)                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A SearXNG stand-in that reads `pageno` (53g, Dg4): rows by "<q>" for the
+ * first page and "<q>#<n>" for a later one; every ask, keyed the same way.
+ */
+async function pagedSearchOf(
+  byKey: Record<string, { title: string; url: string }[]>,
+) {
+  const asked: string[] = [];
+  const origin = await serve({
+    "/search": (url) => {
+      const q = url.searchParams.get("q") ?? "";
+      const page = Number(url.searchParams.get("pageno") ?? "1");
+      const key = page > 1 ? `${q}#${page}` : q;
+      asked.push(key);
+      return {
+        type: "application/json",
+        body: JSON.stringify({
+          results: (byKey[key] ?? []).map((row) => ({
+            ...row,
+            content: "pulled pork",
+          })),
+        }),
+      };
+    },
+  });
+  vi.stubEnv("RECIPE_SEARCH_URL", origin);
+  return asked;
+}
+
+/** A site that answers every read 402, as Allrecipes and Serious Eats do. */
+async function refusingSite(key: string): Promise<string> {
+  const origin = await serve({
+    [`/${key}`]: () => ({
+      type: "text/html",
+      body: "<html><body>Payment Required</body></html>",
+      status: 402,
+    }),
+  });
+  return `${origin}/${key}`;
+}
+
+/** Case e's scorer, as the runner calls it, on the run's records. */
+async function scoreE(records: TranscriptRecord[], outcome: unknown) {
+  return checkNewImports({
+    calls: callRecords(historyOf(records)),
+    count: 3,
+    sourceKey: (url) => (URL.canParse(url) ? sourceUrlKey(url) : undefined),
+    existing: new Map(),
+    bank: (await readAllRecipeRows(ctx)).map(({ slug, name }) => ({
+      slug,
+      name,
+    })),
+    commits: 0,
+    outcome,
+  });
+}
+
+/* The k rerun's pages (run 01M8PAJJM7RWWWRDK3NXXB3YPS), their ingredient
+ * lines as the pages gave them. */
+const K_PAGES: Record<string, [string, string[]]> = {
+  pioneer: [
+    "Turkey Croquettes",
+    [
+      "2 c. cold leftover mashed potatoes",
+      "1/2 c. shredded mozzarella cheese",
+      "3/4 c. all-purpose flour",
+      "3 large eggs",
+      "1 1/2 c. very finely chopped cooked turkey",
+      "1 c. leftover stuffing",
+      "1 c. seasoned dried breadcrumbs",
+      "1/2 c. leftover gravy, warmed",
+    ],
+  ],
+  dennis: [
+    "Diner Style Turkey Croquettes",
+    [
+      "2 cups turkey (finely chopped)",
+      "2 cups Stuffing cubes",
+      "1/2 cup celery (finely minced)",
+      "1/2 cup carrots (finely minced)",
+      "4 oz butter",
+      "2 cups chicken stock",
+      "1 cup flour",
+      "1/2 cup milk",
+      "1 cup seasoned bread crumbs",
+    ],
+  ],
+  loaded: [
+    "Loaded Potato Croquettes",
+    [
+      "1 cup leftover mashed potatoes",
+      "1/2 cup grated Cheddar",
+      "1/2 cup finely diced ham",
+      "1/2 cup all-purpose flour",
+      "2 large eggs, beaten",
+      "2/3 cup panko breadcrumbs",
+    ],
+  ],
+  cheap: [
+    "Thanksgiving Croquettes",
+    [
+      "2 cups diced turkey",
+      "2 cups mashed potatoes",
+      "2 cups leftover stuffing",
+      "2 large eggs, lightly beaten",
+      "Flour",
+      "Panko breadcrumbs",
+    ],
+  ],
+  skinny: [
+    "Baked Turkey Croquettes",
+    [
+      "12 oz cooked turkey breast",
+      "3 medium potatoes (peeled, cooked and mashed)",
+      "3/4 cup chicken broth",
+      "1/2 cup seasoned whole wheat bread crumbs",
+      "1 egg",
+    ],
+  ],
+  stuffing: [
+    "Crispy Gluten-Free Stuffing Croquettes with Gooey Cheese Centers",
+    ["4 cups gluten-free stuffing", "4 oz mozzarella", "2 eggs"],
+  ],
+};
+/* qwen3.5:9b's read of k in that run: its answer's constraint words. */
+const K_READ = {
+  subject: "Thanksgiving croquettes",
+  count: 3,
+  constraints: ["bechamel or roux gravy", "potatoes", "saltine crumbs coating"],
+};
+const K_MAIN =
+  "Thanksgiving croquettes recipe bechamel roux gravy potatoes saltine crumbs coating";
+
+describe("the constraints read in code (53g, Dg5)", () => {
+  it("reads an ingredient's constraint from the page's own lines", () => {
+    expect(constraintIngredients("potatoes")).toEqual([["potatoes"]]);
+    expect(constraintIngredients("includes potatoes")).toEqual([["potatoes"]]);
+    expect(constraintIngredients("bacon or ham")).toEqual([["bacon"], ["ham"]]);
+    expect(constraintIngredients("with sweet potatoes")).toEqual([
+      ["sweet", "potatoes"],
+    ]);
+    /* The model's: negated, a property, made in the recipe, too long. */
+    for (const constraint of [
+      "no dairy",
+      "dairy-free",
+      "vegan",
+      "quick",
+      "bechamel or roux gravy",
+      "uses bechamel or roux gravy",
+      "a maple glaze",
+      "saltine crumbs coating",
+      "slow cooker pulled pork shoulder",
+    ]) {
+      expect(constraintIngredients(constraint), constraint).toBeUndefined();
+    }
+    const [pioneer, dennis] = ["pioneer", "dennis"].map((key) => ({
+      name: K_PAGES[key][0],
+      lines: K_PAGES[key][1],
+    }));
+    expect(pageUses(pioneer, [["potatoes"]])).toBe(true);
+    expect(pageUses(dennis, [["potatoes"]])).toBe(false);
+    expect(pageUses({ name: "Loaded Potato Croquettes" }, [["potatoes"]])).toBe(
+      true,
+    );
+    expect(pageUses({ lines: ["2 cups mixed berries"] }, [["berry"]])).toBe(
+      true,
+    );
+    expect(pageUses({ lines: ["1 potato"] }, [["sweet", "potatoes"]])).toBe(
+      false,
+    );
+    /* Checked only where some page names it: "slow cooker" never is. */
+    expect([
+      ...checkedConstraints(
+        [...K_READ.constraints, "slow cooker"],
+        [pioneer, dennis],
+      ).keys(),
+    ]).toEqual([1]);
+    expect(checkedConstraints(["potatoes"], [dennis]).size).toBe(0);
+    expect(
+      draftIngredientLines({
+        ingredients: [
+          {
+            ingredient: '<Multiplyable baseNumber="2" /> cups mashed potatoes',
+          },
+          "Flour",
+          "",
+        ],
+      }),
+    ).toEqual(["2 cups mashed potatoes", "Flour"]);
+  });
+
+  it("puts a page that names the ingredient before a pick that does not (case k)", async () => {
+    await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
+    const at = await sitesOf(K_PAGES);
+    await searchOf({
+      [K_MAIN]: [
+        {
+          title: "Turkey Croquettes Recipe - The Pioneer Woman",
+          url: at.pioneer,
+        },
+        {
+          title: "Diner Style Turkey Croquettes Recipe | Chef Dennis",
+          url: at.dennis,
+        },
+        {
+          title: "Loaded Potato Croquettes Recipe | Food Network",
+          url: at.loaded,
+        },
+        { title: "Thanksgiving Croquettes - Cheap Recipe Blog", url: at.cheap },
+        {
+          title: "Baked Leftover Turkey Croquettes - Skinnytaste",
+          url: at.skinny,
+        },
+        { title: "Crispy Gluten-Free Stuffing Croquettes", url: at.stuffing },
+      ],
+    });
+    /* qwen3.5:9b's pick in that run: the Diner Style croquettes "with
+     * potatoes", which list none. */
+    const { chat } = standInChat({
+      intent_online_ask: K_READ,
+      intent_online_pick: {
+        picks: [
+          {
+            n: 1,
+            why: "Uses mashed potatoes and gravy, though lacks bechamel or saltine crumbs specifically.",
+            meets: ["B"],
+          },
+          {
+            n: 2,
+            why: "Features a roux-based gravy with potatoes but uses standard seasoned breadcrumbs.",
+            meets: ["A", "B"],
+          },
+          {
+            n: 4,
+            why: "Includes mashed potatoes and explicitly lists panko (saltine-style) crumbs for coating.",
+            meets: ["B", "C"],
+          },
+        ],
+      },
+    });
+    const { result, records } = await run(ASK, chat);
+    expect(result.stopReason).toBe("done");
+    expect(inspected(records)).toEqual([
+      at.pioneer,
+      at.dennis,
+      at.loaded,
+      at.cheap,
+      at.skinny,
+      at.stuffing,
+    ]);
+    /* The Diner Style page gives way to the potato page the model left. */
+    expect(heldUrls(records)).toEqual([at.pioneer, at.cheap, at.loaded]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.proposed[0]).toMatchObject({
+      meets: ["potatoes"],
+      misses: ["bechamel or roux gravy", "saltine crumbs coating"],
+    });
+    expect(outcome.proposed[1]).toMatchObject({
+      meets: ["potatoes", "saltine crumbs coating"],
+      misses: ["bechamel or roux gravy"],
+    });
+    /* Brought in by code: no reason and no meets of the model's (53b Db1). */
+    expect(outcome.proposed[2]).not.toHaveProperty("why");
+    expect(outcome.proposed[2]).not.toHaveProperty("meets");
+    expect(await scoreK(records)).toEqual({ matched: true, notes: [] });
+  });
+
+  it("says a checked constraint a pick does not name is missed (a check)", async () => {
+    await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
+    const at = await sitesOf({
+      pioneer: K_PAGES.pioneer,
+      dennis: K_PAGES.dennis,
+    });
+    await searchOf({
+      [K_MAIN]: [
+        {
+          title: "Turkey Croquettes Recipe - The Pioneer Woman",
+          url: at.pioneer,
+        },
+        {
+          title: "Diner Style Turkey Croquettes Recipe | Chef Dennis",
+          url: at.dennis,
+        },
+      ],
+    });
+    /* The model says the Diner Style page meets B and the Pioneer Woman's
+     * does not; their lines say the other way round. */
+    const { chat } = standInChat({
+      intent_online_ask: K_READ,
+      intent_online_pick: {
+        picks: [
+          { n: 2, why: "roux", meets: ["A", "B"] },
+          { n: 1, why: "turkey", meets: [] },
+        ],
+      },
+    });
+    const { result } = await run(ASK, chat);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(
+      outcome.proposed.map((item) => [item.name, item.meets, item.misses]),
+    ).toEqual([
+      [
+        "Diner Style Turkey Croquettes",
+        ["bechamel or roux gravy"],
+        ["potatoes", "saltine crumbs coating"],
+      ],
+      [
+        "Turkey Croquettes",
+        ["potatoes"],
+        ["bechamel or roux gravy", "saltine crumbs coating"],
+      ],
+    ]);
+  });
+});
+
+describe("online: more pages when the first fall short (53g, Dg3, Dg4)", () => {
+  /** Case e's shape on 2026-11-30: 8 results a search, most of them close
+   * to Roger's "Pulled Pork" or a site that refuses reads. */
+  async function rerunShape() {
+    for (const [name, date] of [
+      ["Pulled Pork", 1_000],
+      ["Lagerstrom Perfect Pulled Pork", 2_000],
+      ["Cochinita Pibil (Yucatán-Style Pulled Pork)", 3_000],
+    ] as const) {
+      await createRecipe(ctx, { name, date });
+    }
+    const at = await sitesOf({
+      ree: ["Pulled Pork", ["4 lb pork shoulder", "1 onion"]],
+      tin: [
+        "Easy slow cooker BBQ pulled pork",
+        ["2 kg pork shoulder", "1 cup BBQ sauce"],
+      ],
+      belly: ["Pulled Pork", ["4 lb pork butt"]],
+      teacher: ["Best Damn Oven Pulled Pork", ["5 lb pork shoulder"]],
+      dennis: [
+        "Easy Oven Cooked Pulled Pork",
+        ["4 lb pork shoulder", "1/4 cup brown sugar"],
+      ],
+      proper: ["Pulled Pork", ["3 lb pork"]],
+    });
+    const allrecipes = await refusingSite("slow-cooker-texas-pulled-pork");
+    const serious = await refusingSite("easy-oven-pulled-pork-recipe");
+    const delish = {
+      title: "Best Pulled Pork Recipe - Delish",
+      url: "http://127.0.0.1:9/best-pulled-pork-recipe/",
+    };
+    const asked = await pagedSearchOf({
+      "pulled pork recipe": [
+        delish,
+        {
+          title: "Slow Cooker Texas Pulled Pork Recipe (with Video)",
+          url: allrecipes,
+        },
+        {
+          title: "15 Top-Rated Pulled Pork Recipes",
+          url: "http://127.0.0.1:9/gallery/top-pulled-pork-recipes/",
+        },
+        {
+          title: "Best Pulled Pork Recipe - Taste of Home",
+          url: "http://127.0.0.1:8/pulled-pork-recipe/",
+        },
+        {
+          title: "Ree's Pulled Pork Recipe | Ree Drummond | Food Network",
+          url: at.ree,
+        },
+        {
+          title: "Easy Slow Cooker BBQ Pulled Pork - RecipeTin Eats",
+          url: at.tin,
+        },
+        {
+          title: "Easy Oven-Cooked Pulled Pork Recipe - Serious Eats",
+          url: serious,
+        },
+      ],
+      "best pulled pork recipe": [
+        delish,
+        {
+          title: "Best Pulled Pork {Oven or Slow Cooker} | Belly Full",
+          url: at.belly,
+        },
+        {
+          title:
+            "Best Damn Oven Pulled Pork Recipe {Tender and Easy, No Smoker ...",
+          url: at.teacher,
+        },
+      ],
+      "pulled pork recipe#2": [
+        { title: "Pulled Pork - The Modern Proper", url: at.proper },
+        {
+          title: "Easy Oven Cooked Pulled Pork Recipe - Chef Dennis",
+          url: at.dennis,
+        },
+      ],
+    });
+    return { at, allrecipes, serious, asked };
+  }
+
+  it("reads past the refused pages and asks the next results page (case e)", async () => {
+    const { at, allrecipes, serious, asked } = await rerunShape();
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 3, constraints: [] },
+    });
+    const { result, records } = await run(
+      "3 pulled pork recipes I don't already have",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    expect(asked).toEqual([
+      "pulled pork recipe",
+      "best pulled pork recipe",
+      "pulled pork recipe#2",
+    ]);
+    expect(inspected(records)).toEqual([
+      allrecipes,
+      at.ree,
+      at.tin,
+      serious,
+      at.belly,
+      at.teacher,
+      at.dennis,
+    ]);
+    expect(heldUrls(records)).toEqual([at.tin, at.teacher, at.dennis]);
+    const said = JSON.stringify(historyOf(records));
+    expect(said).toContain("would not let me read it (HTTP 402)");
+    expect(said).toContain(
+      "The pages gave 2 of 3: searching for more (“pulled pork recipe”, page 2).",
+    );
+    expect(result.text).not.toContain("Heads up");
+    expect(await scoreE(records, result.outcome)).toEqual({
+      matched: true,
+      notes: [],
+    });
+  });
+
+  it("still reads no more than the cap and the refusals it forgives", async () => {
+    await createRecipe(ctx, { name: "Pulled Pork", date: 1_000 });
+    /* Twelve sites that refuse every read, over two searches (a search
+     * gives at most 8 rows). */
+    const refusing = await Promise.all(
+      Array.from({ length: 12 }, (_, index) => refusingSite(`p${index}`)),
+    );
+    const rows = refusing.map((url, index) => ({
+      title: `Pulled Pork Style ${index}`,
+      url,
+    }));
+    const asked = await pagedSearchOf({
+      "pulled pork recipe": rows.slice(0, 4),
+      "best pulled pork recipe": rows.slice(4),
+    });
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 3, constraints: [] },
+    });
+    const { result, records } = await run(
+      "3 pulled pork recipes I don't already have",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    expect(inspected(records)).toHaveLength(
+      ONLINE_INSPECT_MAX + ONLINE_REFUSED_FREE,
+    );
+    /* The cap was reached: no search for more. */
+    expect(asked).toEqual(["pulled pork recipe", "best pulled pork recipe"]);
+    expect(heldUrls(records)).toEqual([]);
   });
 });

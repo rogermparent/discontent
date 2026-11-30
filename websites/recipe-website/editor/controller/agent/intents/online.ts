@@ -37,14 +37,21 @@
  *    De1): a page whose read name is the same dish as a page already kept
  *    (`closeDishName`), or whose title is (`closeDishTitle`, one way:
  *    De1-1), is set aside, never given to the pick; it is listed as
- *    `alike` only beside a proposed twin (De1-2).
+ *    `alike` only beside a proposed twin (De1-2). 53g: a page the site
+ *    answers with an HTTP error does not count against the cap (Dg3, up to
+ *    `ONLINE_REFUSED_FREE`), and when every page found was read and they
+ *    gave fewer than asked, the web is searched for more — the open query's
+ *    next results page, then the second query's (Dg4).
  * 6. **The model picks N** with a one-line reason each, from the pages read;
  *    its answer is checked (a number it was shown, once each, at most N).
  *    53e (De4): when the ask names constraints, the model gets them,
  *    lettered, with each page's ingredients, and says which each pick meets
  *    — also when no more pages were read than asked (a check, not a choice:
  *    no `why`, so 53b's Db1 still holds those); the answer names what each
- *    meets and misses.
+ *    meets and misses. 53g (Dg5): a constraint that names an ingredient
+ *    pages list ("potatoes") is read from each page's name and ingredient
+ *    lines, not the model's word, and when choosing, a page that names more
+ *    of them goes first.
  * 7. **Held imports** — `recipe_import` × N through the bridge's held branch
  *    (D3), each dry run without notes learning (Db4); a page whose dry run
  *    fails gives way to a page of its dish that was set aside (53e review,
@@ -100,6 +107,21 @@ export const ONLINE_VIDEO_PAGE_READS_PER_SEARCH = 2;
 
 /** The count when the ask names none. */
 export const ONLINE_DEFAULT_COUNT = 3;
+
+/**
+ * 53g (Dg3): reads a site answered with an HTTP error (Allrecipes' and
+ * Serious Eats' 402) that do not count against `ONLINE_INSPECT_MAX`: no page
+ * was read. Past this many, they count again, so a run asks at most
+ * `ONLINE_INSPECT_MAX + ONLINE_REFUSED_FREE` pages.
+ */
+export const ONLINE_REFUSED_FREE = 3;
+
+/**
+ * 53g (Dg4): searches for more pages when every page found was read, under
+ * the cap, and they gave fewer than asked: the open query's next results
+ * page, then the second query's.
+ */
+export const ONLINE_MORE_SEARCHES = 2;
 
 /**
  * 53e review (De3-2): the least time between two open-web searches of one
@@ -331,7 +353,19 @@ export function interleaveRows<T>(lists: readonly (readonly T[])[]): T[] {
  * characters, at most 15, joined by "; " within 500 characters.
  */
 export function ingredientSummary(draft: Record<string, unknown>): string {
-  const lines = (Array.isArray(draft.ingredients) ? draft.ingredients : [])
+  const lines = draftIngredientLines(draft)
+    .slice(0, 15)
+    .map((line) => (line.length > 60 ? `${line.slice(0, 59)}…` : line));
+  const text = lines.join("; ");
+  return text.length > 500 ? `${text.slice(0, 499)}…` : text;
+}
+
+/**
+ * A page's ingredient lines, all of them, markup gone (53g, Dg5): what an
+ * ingredient constraint is read against.
+ */
+export function draftIngredientLines(draft: Record<string, unknown>): string[] {
+  return (Array.isArray(draft.ingredients) ? draft.ingredients : [])
     .map((item) =>
       typeof item === "string"
         ? item
@@ -346,11 +380,109 @@ export function ingredientSummary(draft: Record<string, unknown>): string {
         .replace(/\s+/g, " ")
         .trim(),
     )
-    .filter(Boolean)
-    .slice(0, 15)
-    .map((line) => (line.length > 60 ? `${line.slice(0, 59)}…` : line));
-  const text = lines.join("; ");
-  return text.length > 500 ? `${text.slice(0, 499)}…` : text;
+    .filter(Boolean);
+}
+
+/**
+ * Words that leave a constraint to the model (53g, Dg5): a property of the
+ * dish ("dairy-free", "vegan", "quick", "crispy"), or something the recipe
+ * makes from its ingredients ("a roux gravy", "a saltine coating", "a
+ * glaze"). A page may be all of these without its ingredient lines naming
+ * them: butter, flour and milk are a béchamel.
+ */
+const UNCHECKED_WORDS = new Set(
+  (
+    "free vegan vegetarian keto paleo whole30 healthy healthier low high " +
+    "light quick fast easy simple spicy mild kosher halal organic crispy " +
+    "crunchy creamy cheap budget kid kids friendly " +
+    "sauce gravy roux bechamel veloute glaze coating coated crust crusted " +
+    "batter battered breaded dough marinade marinated rub dressing frosting " +
+    "icing filling filled stuffed topping topped crumble streusel"
+  ).split(" "),
+);
+
+/**
+ * A constraint's ingredients, as alternatives (53g, Dg5): "includes
+ * potatoes" → [["potatoes"]], "bacon or ham" → [["bacon"], ["ham"]].
+ * `undefined` when it is not an ingredient's: negated ("no dairy"), a
+ * property or something the recipe makes (`UNCHECKED_WORDS`: "gluten-free",
+ * "bechamel or roux gravy"), or an alternative of more than two words
+ * ("saltine crumb coating") — those stay the model's to judge.
+ */
+export function constraintIngredients(
+  constraint: string,
+): string[][] | undefined {
+  if (negatedConstraint(constraint)) return undefined;
+  const alternatives = constraint
+    .split(/\s*(?:\bor\b|\/|,|;)\s*/i)
+    .map((part) => fold(constraintTerms(part)).match(/[a-z0-9]+/g) ?? [])
+    .filter((words) => words.length > 0);
+  if (
+    alternatives.length === 0 ||
+    alternatives.some(
+      (words) =>
+        words.length > 2 ||
+        words.some(
+          (word) =>
+            UNCHECKED_WORDS.has(word) ||
+            UNCHECKED_WORDS.has(word.replace(/s$/, "")),
+        ),
+    )
+  ) {
+    return undefined;
+  }
+  return alternatives;
+}
+
+/** A word as a pattern that takes its plural ("potato", "potatoes", "berries"). */
+function wordPattern(word: string): string {
+  const stem = /oes$/.test(word)
+    ? word.slice(0, -2)
+    : /ies$/.test(word)
+      ? `${word.slice(0, -3)}y`
+      : /[^s]s$/.test(word) && word.length > 3
+        ? word.slice(0, -1)
+        : word;
+  return stem.endsWith("y")
+    ? `${stem.slice(0, -1)}(?:y|ies)`
+    : `${stem}(?:e?s)?`;
+}
+
+/**
+ * Whether a page's name or ingredient lines name one of a constraint's
+ * ingredients (53g, Dg5), as words, a plural counting: "2 lb russet
+ * potatoes" names "potatoes"; "sweet potato" does too.
+ */
+export function pageUses(
+  page: { name?: string; lines?: readonly string[] },
+  alternatives: readonly (readonly string[])[],
+): boolean {
+  const text = ` ${[page.name ?? "", ...(page.lines ?? [])]
+    .map((line) => fold(line).replace(/[^a-z0-9]+/g, " "))
+    .join(" | ")} `;
+  return alternatives.some((words) =>
+    new RegExp(`\\b${words.map(wordPattern).join("\\s+")}\\b`).test(text),
+  );
+}
+
+/**
+ * The constraints whose meeting is read in code (53g, Dg5): an ingredient's
+ * (`constraintIngredients`) that at least one page read names in its name
+ * or ingredient lines — so pages list it, and a page that does not, as far
+ * as it shows, misses it. With each, its alternatives.
+ */
+export function checkedConstraints(
+  constraints: readonly string[],
+  pages: readonly { name?: string; lines?: readonly string[] }[],
+): Map<number, string[][]> {
+  const out = new Map<number, string[][]>();
+  constraints.forEach((constraint, index) => {
+    const alternatives = constraintIngredients(constraint);
+    if (alternatives && pages.some((page) => pageUses(page, alternatives))) {
+      out.set(index, alternatives);
+    }
+  });
+  return out;
 }
 
 /** A web result considered, and what became of it. */
@@ -371,6 +503,8 @@ export interface OnlineCandidate {
   finalUrl?: string;
   /** 53e (De4): its ingredient lines, for a pick that weighs constraints. */
   ingredients?: string;
+  /** 53g (Dg5): every ingredient line, for the constraints read in code. */
+  lines?: string[];
 }
 
 /** Whether an ask wants a video ("a video", "on YouTube"). */
@@ -645,8 +779,11 @@ export async function runOnline(run: IntentRun): Promise<{
   const query = [subject, "recipe", ...terms].join(" ");
   type Row = { title: string; url: string; preferred: boolean };
   const results: Row[] = [];
-  /* The open-web queries asked so far, folded: none is asked twice. */
+  /* The open-web queries asked so far, folded (with a later results page,
+   * 53g: `searchKey`): none is asked twice. */
   const asked = new Set<string>();
+  const searchKey = (text: string, page = 1) =>
+    page > 1 ? `${fold(text)}#${page}` : fold(text);
   /* 53e review (De3-2): when the last open-web search was asked. */
   let lastOpenSearch: number | undefined;
   /* 53f (Df2): how many searches were asked, how many found anything, and
@@ -655,11 +792,11 @@ export async function runOnline(run: IntentRun): Promise<{
   let searchesFound = 0;
   const down = new Map<string, UnresponsiveEngine>();
   const searchFor = async (
-    input: { query: string; site?: string },
+    input: { query: string; site?: string; page?: number },
     preferred: boolean,
   ): Promise<Row[]> => {
     if (!input.site) {
-      asked.add(fold(input.query));
+      asked.add(searchKey(input.query, input.page));
       if (lastOpenSearch !== undefined) {
         await pause(lastOpenSearch + searchGapMs() - Date.now(), run.signal);
       }
@@ -781,9 +918,10 @@ export async function runOnline(run: IntentRun): Promise<{
   const wantsVideo = asksForVideo(run.prompt);
   const pages = () =>
     candidates.filter((candidate) => wantsVideo || !candidate.video).length;
+  const bestQuery = `best ${subject} recipe`;
   if (pages() < Math.min(ONLINE_INSPECT_MAX, count + 2)) {
     const before = results.length;
-    await searchFor({ query: `best ${subject} recipe` }, false);
+    await searchFor({ query: bestQuery }, false);
     await consider(results.slice(before));
   }
 
@@ -797,6 +935,8 @@ export async function runOnline(run: IntentRun): Promise<{
     );
   }
   let readCount = 0;
+  /* 53g (Dg3): reads a site refused, not counted against the cap. */
+  let refused = 0;
   /**
    * 53e (De1): pages set aside as the same dish as a page kept (its twin),
    * with the page as read when it was. Listed as `alike` only beside a
@@ -859,6 +999,19 @@ export async function runOnline(run: IntentRun): Promise<{
       return false;
     }
     const page = inspected.raw;
+    /* 53g (Dg3): an HTTP error is no page read — Allrecipes and Serious
+     * Eats answer 402 to every read — so it leaves the cap for one that is,
+     * up to `ONLINE_REFUSED_FREE` of them. */
+    if (typeof page.status === "number" && page.status >= 400) {
+      if (counted && refused < ONLINE_REFUSED_FREE) {
+        refused += 1;
+        readCount -= 1;
+      }
+      run.say(
+        `${candidate.site} would not let me read it (HTTP ${page.status}).`,
+      );
+      return false;
+    }
     const draft = isObject(page.draft) ? page.draft : {};
     if (page.partial === true) return false;
     const name =
@@ -888,6 +1041,9 @@ export async function runOnline(run: IntentRun): Promise<{
       ...(ingredientSummary(draft)
         ? { ingredients: ingredientSummary(draft) }
         : {}),
+      ...(draftIngredientLines(draft).length > 0
+        ? { lines: draftIngredientLines(draft) }
+        : {}),
       ...(str(draft.description)
         ? { description: String(draft.description).slice(0, 200) }
         : {}),
@@ -901,11 +1057,14 @@ export async function runOnline(run: IntentRun): Promise<{
    * 52e (De1): new recipe pages from one more open-web search, through the
    * same checks — or none when that search was asked already.
    */
-  const pagesFor = async (query: string): Promise<OnlineCandidate[]> => {
-    if (asked.has(fold(query))) return [];
+  const pagesFor = async (
+    query: string,
+    page = 1,
+  ): Promise<OnlineCandidate[]> => {
+    if (asked.has(searchKey(query, page))) return [];
     const before = results.length;
     const known = candidates.length;
-    await searchFor({ query }, false);
+    await searchFor({ query, ...(page > 1 ? { page } : {}) }, false);
     await consider(results.slice(before));
     return candidates.slice(known).filter((candidate) => !candidate.video);
   };
@@ -918,7 +1077,7 @@ export async function runOnline(run: IntentRun): Promise<{
    */
   const pageInPlaceOf = async (dish: string): Promise<boolean> => {
     let reads = 0;
-    for (const query of [`${dish} recipe`, `best ${subject} recipe`]) {
+    for (const query of [`${dish} recipe`, bestQuery]) {
       const found = await pagesFor(query);
       for (const page of found.slice(0, ONLINE_VIDEO_PAGE_READS_PER_SEARCH)) {
         if (reads >= ONLINE_VIDEO_PAGE_READS) return false;
@@ -960,6 +1119,37 @@ export async function runOnline(run: IntentRun): Promise<{
       continue;
     }
     await readPage(candidate);
+  }
+
+  /* 53g (Dg4): every page found was read, under the cap, and they gave
+   * fewer than asked — on 2026-11-30 each search gave 8 results, mostly
+   * names close to yours and two sites that refuse reads — so search for
+   * more: the open query's next results page, then the second query's (its
+   * first page if it was not asked), each new page through the same checks. */
+  let moreSearches = 0;
+  for (const next of [
+    { query, page: 2 },
+    asked.has(searchKey(bestQuery))
+      ? { query: bestQuery, page: 2 }
+      : { query: bestQuery, page: 1 },
+  ]) {
+    if (good.length >= count || readCount >= ONLINE_INSPECT_MAX) break;
+    /* No later page of searches that found nothing (53f's search down). */
+    if (moreSearches >= ONLINE_MORE_SEARCHES || searchesFound === 0) break;
+    if (asked.has(searchKey(next.query, next.page))) continue;
+    moreSearches += 1;
+    run.say(
+      `The pages gave ${good.length} of ${count}: searching for more${next.page > 1 ? ` (“${next.query}”, page ${next.page})` : ` (“${next.query}”)`}.`,
+    );
+    for (const candidate of await pagesFor(next.query, next.page)) {
+      if (good.length >= count || readCount >= ONLINE_INSPECT_MAX) break;
+      if (
+        setAsideAlike(candidate, titleDish(candidate.title), { byTitle: true })
+      ) {
+        continue;
+      }
+      await readPage(candidate);
+    }
   }
 
   /* 6. The model picks N. */
@@ -1022,12 +1212,25 @@ export async function runOnline(run: IntentRun): Promise<{
       weighing ? must : [],
     );
     const chosen = new Set(picks.map((pick) => pick.n));
+    /* 53g (Dg5): an ingredient constraint is read from the page's own
+     * lines, not the model's word — qwen3.5:9b said a turkey croquette
+     * with no potato "meets potatoes" (case k, 2026-11-30). */
+    const checked = weighing
+      ? checkedConstraints(must, good)
+      : new Map<number, string[][]>();
+    const meetsOf = (candidate: OnlineCandidate, meets: number[]) =>
+      [
+        ...meets.filter((index) => !checked.has(index)),
+        ...[...checked]
+          .filter(([, alternatives]) => pageUses(candidate, alternatives))
+          .map(([index]) => index),
+      ].sort((a, b) => a - b);
     order = [
       ...picks.map((pick) => ({
         candidate: good[pick.n - 1],
         /* A check is no choice: no reason, so 53b's Db1 holds it. */
         ...(choosing && pick.why ? { why: pick.why } : {}),
-        ...(pick.meets ? { meets: pick.meets } : {}),
+        ...(pick.meets ? { meets: meetsOf(good[pick.n - 1], pick.meets) } : {}),
       })),
       /* What the model left, in search order: the backfill below. */
       ...good
@@ -1035,6 +1238,23 @@ export async function runOnline(run: IntentRun): Promise<{
         .filter(({ index }) => !chosen.has(index + 1))
         .map(({ candidate }) => ({ candidate })),
     ];
+    /* 53g (Dg5): when choosing, a page that names more of them goes first,
+     * the model's order kept among equals — a page it left that names one
+     * comes before a pick that does not (unjudged: no reason, no meets). */
+    if (choosing && checked.size > 0) {
+      const named = (candidate: OnlineCandidate) =>
+        [...checked.values()].filter((alternatives) =>
+          pageUses(candidate, alternatives),
+        ).length;
+      order = order
+        .map((entry, index) => ({
+          entry,
+          index,
+          named: named(entry.candidate),
+        }))
+        .sort((a, b) => b.named - a.named || a.index - b.index)
+        .map(({ entry }) => entry);
+    }
   }
 
   /* 7. Held imports (D3), a failed dry run giving way to the next. */

@@ -60,7 +60,9 @@ import {
   courseRequest,
   coursesIn,
   holidayIn,
+  namelessDishCourses,
   planServings,
+  PLAN_READ_SYSTEM,
   servingsFor,
   servingsOfDishes,
 } from "../websites/recipe-website/editor/controller/agent/intents/plan";
@@ -1744,6 +1746,79 @@ describe("plan: a meal plan in code, held", () => {
       notes: [],
     });
     expect(checkHeldGroup({ ...facts, servings: 8 }).matched).toBe(false);
+  });
+
+  it("fills h's breakfast and dessert when the read gave them as dishes with no name (53g, Dg1, Dg2)", async () => {
+    /* 53a's prompt line is gone: the ask's words carry the "for N". */
+    expect(PLAN_READ_SYSTEM).not.toContain("the whole plan is for");
+    expect(
+      namelessDishCourses([
+        { name: "the pernil", servings: 6, course: "main" },
+        { name: "", servings: 0, course: "breakfast" },
+        { name: "  ", servings: 0, course: "dessert" },
+        { name: "", course: "elevenses" },
+        "dessert",
+      ]),
+    ).toEqual([
+      { course: "breakfast", note: "" },
+      { course: "dessert", note: "" },
+    ]);
+    await seedHolidays();
+    /* qwen3.5:9b's read of h (temperature 0, the rerun of 2026-11-30,
+     * 53a's prompt): the two courses as nameless dishes, `courses` empty. */
+    const { chat } = standInChat(
+      {
+        intent_plan_ask: {
+          name: "",
+          holiday: "christmas",
+          servings: 6,
+          dishes: [
+            { name: "the pernil", servings: 6, course: "main" },
+            { name: "", servings: 0, course: "breakfast" },
+            { name: "", servings: 0, course: "dessert" },
+          ],
+          courses: [],
+          count: 0,
+          subject: "",
+        },
+      },
+      { gingerbread: "fit" },
+    );
+    const { result, records } = await run(H_ASK, "auto", { chat });
+    expect(result.intent).toMatchObject({ id: "plan", by: "rules" });
+    const [held] = heldCalls(records);
+    expect((held.input as { group: { items: unknown[] } }).group.items).toEqual(
+      [
+        {
+          recipe: "christmas-morning-casserole",
+          label: "Breakfast",
+          note: "6 servings",
+        },
+        {
+          recipe: "pernil-puerto-rican-roast-pork",
+          label: "Main",
+          scale: "3/4",
+          note: "6 servings",
+        },
+        {
+          recipe: "gingerbread",
+          label: "Dessert",
+          scale: "1/8",
+          note: "6 servings",
+        },
+      ],
+    );
+    expect(result.outcome).toMatchObject({ unresolved: [], empty: [] });
+    expect(
+      checkHeldGroup({
+        calls: callRecords(historyOf(records)),
+        tag: "christmas",
+        require: ["pernil-puerto-rican-roast-pork"],
+        minItems: 3,
+        commits: 0,
+        servings: 6,
+      }),
+    ).toEqual({ matched: true, notes: [] });
   });
 
   it("keeps g's side unscaled when the read gave the plan the tart's 2 (53a, Da1)", async () => {

@@ -137,7 +137,9 @@ export const PLAN_READ_SYSTEM = [
   "You read a person's ask for a meal plan. Answer JSON:",
   '- "name": a short name for the plan, or "".',
   '- "holiday": the holiday it is for ("thanksgiving", "christmas"), or "".',
-  '- "servings": how many people it is for, or 0 when not said. A count after a named dish ("the pernil for 6") is how many the whole plan is for.',
+  /* 53g (Dg1): no line on "for N" here — `planServings` reads it from the
+   * ask's words, and 53a's line made qwen3.5:9b drop its `courses`. */
+  '- "servings": how many people it is for, or 0 when not said.',
   `- "dishes": each dish the ask names by name, as it says it ("cranberry curd tart", "the pernil"), with "servings" for it, or 0, and "course" the course it is (${PLAN_COURSE_ORDER.join(", ")}), or "". Only a dish named as itself: a course asked for in general ("a simple side", "a dessert", "a breakfast", "a drink") goes under "courses", never here.`,
   `- "courses": each course asked for in general, one of ${PLAN_COURSE_ORDER.join(", ")}, with "note" its words ("simple"), or "". Not the courses of the named dishes.`,
   '- "count": how many meals when it asks for a number of them ("five dinners"), else 0.',
@@ -573,6 +575,23 @@ export function checkCourses(
     });
 }
 
+/**
+ * The courses the model put among the dishes with no name (53g, Dg2):
+ * qwen3.5:9b read h's "plus a breakfast and a dessert" as two dishes named
+ * "" with a course, and its `courses` empty. A dish with no name but a known
+ * course is that course asked for in general, its note "".
+ */
+export function namelessDishCourses(
+  value: unknown,
+): { course: Course; note: string }[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) =>
+    isObject(item) && !cleanText(item.name, 80) && isCourse(item.course)
+      ? [{ course: item.course, note: "" }]
+      : [],
+  );
+}
+
 /** The first fit, else the first maybe, of a judge's verdicts (in order given). */
 export function bestVerdict(
   verdicts: readonly JudgeVerdict[],
@@ -646,7 +665,11 @@ export async function runPlan(run: IntentRun): Promise<{
           course,
           note: undefined as string | undefined,
         }))
-      : checkCourses(answer.courses);
+      : checkCourses([
+          ...(Array.isArray(answer.courses) ? answer.courses : []),
+          /* 53g (Dg2): a course the read gave as a dish with no name. */
+          ...namelessDishCourses(answer.dishes),
+        ]);
 
   /* 3. The menu. */
   let menu: HolidayGetResult | undefined;
