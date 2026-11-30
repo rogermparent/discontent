@@ -34,8 +34,10 @@ test.describe("Renaming a recipe rewrites the links to it (52b)", () => {
     await page.getByLabel("Slug").fill("milk-kefir");
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
+    /* The save writes several recipes and the lists; dev compiles the page too. */
     await expect(page).toHaveURL(
       new RegExp(`^${baseURL}/recipe/milk-kefir\\?renamed=kefir&`),
+      { timeout: 20_000 },
     );
     const notice = page.getByTestId("rename-notice");
     await expect(notice).toContainText("Renamed from kefir.");
