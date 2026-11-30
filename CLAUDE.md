@@ -37,8 +37,10 @@ pre-approved: it moves only remote-tracking refs; so are `job_list` and
 `RECIPE_API_URL` for a running editor, with `RECIPE_API_TOKEN`); with neither
 set it writes — and commits — to the real content repo through that symlink.
 
-The editor's `/curator` page (and `pnpm recipes agent`) runs the same 45
-tools in-process on the configured model — the Claude API with all 45 (plus
+The editor's `/curator` page (and `pnpm recipes agent`) runs 44 of those 45
+tools in-process on the configured model — all but `group_set_items`, held
+back from the loop since 54b so a plan is always a new group unless the ask
+names one to change (`AGENT_LOOP_HELD_BACK`) — the Claude API with all 44 (plus
 `web_fetch` and Anthropic's `web_search`), or a local qwen with a condensed
 view of 8 of them plus `web_fetch` and SearXNG's `web_search`; both
 refuse a local `path` / `photos` argument. See `agent-epic-44.md`. Since
