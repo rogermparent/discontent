@@ -428,6 +428,15 @@ export async function resolveCopySlug(
   );
 }
 
+/** A create's notes in its commit subject: the write's own, then the context's (53b). */
+function createNote(
+  commitNote: string | undefined,
+  ctx: CurationContext,
+): string {
+  const notes = [commitNote, ctx.commitNote].filter(Boolean);
+  return notes.length > 0 ? ` (${notes.join("; ")})` : "";
+}
+
 export async function createRecipe(
   ctx: CurationContext,
   raw: unknown,
@@ -472,7 +481,7 @@ export async function createRecipe(
     uploads,
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
-    commitMessage: `Create recipe: ${slug}${commitNote ? ` (${commitNote})` : ""}`,
+    commitMessage: `Create recipe: ${slug}${createNote(commitNote, ctx)}`,
   });
   ctx.onWrite?.({
     contentType: recipeContentConfig.contentType,

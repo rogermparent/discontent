@@ -137,6 +137,8 @@ export interface OnlineCandidate {
   description?: string;
   /** On a video site (YouTube, Vimeo): read only when pages fall short. */
   video?: true;
+  /** 53b review: where its page ended up after redirects, as read. */
+  finalUrl?: string;
 }
 
 /** Whether an ask wants a video ("a video", "on YouTube"). */
@@ -235,6 +237,18 @@ export interface OnlineOutcome {
     takenBy?: { name: string; site?: string; pick?: true };
     /** 53b: the held call that proposes it. */
     call?: string;
+    /**
+     * 53b review: where its page ended up after redirects when it was read
+     * (`page_inspect`'s `finalUrl`): the curator approves an import only
+     * when this is on the preferred source too.
+     */
+    finalUrl?: string;
+    /**
+     * 53b review: how many recipes its page links to that the import would
+     * import too (the dry run's linked `would-import`, 50e): the curator
+     * approves only an import that writes one recipe.
+     */
+    linksToImport?: number;
   }[];
   close: { url: string; name: string; like: { slug: string; name: string } }[];
   had: { url: string; slug: string; name?: string }[];
@@ -507,6 +521,7 @@ export async function runOnline(run: IntentRun): Promise<{
     }
     good.push({
       ...candidate,
+      ...(finalUrl ? { finalUrl } : {}),
       name: name.slice(0, 120),
       ...(wantedSlug(name) ? { wanted: wantedSlug(name) } : {}),
       facts: draftFacts(draft),
@@ -661,6 +676,14 @@ export async function runOnline(run: IntentRun): Promise<{
           ? imported.raw
           : {};
     const slug = str(dry.slug);
+    const linked = isObject(dry.linked) ? dry.linked.recipes : undefined;
+    const linksToImport = Array.isArray(linked)
+      ? linked.filter(
+          (item) =>
+            isObject(item) &&
+            (item.status === "would-import" || item.status === "imported"),
+        ).length
+      : 0;
     if (slug) {
       reserved.set(slug, {
         name: candidate.name ?? candidate.title,
@@ -673,6 +696,8 @@ export async function runOnline(run: IntentRun): Promise<{
       ...(slug ? { slug } : {}),
       ...(why ? { why } : {}),
       ...(imported.held ? { call: imported.call } : {}),
+      ...(candidate.finalUrl ? { finalUrl: candidate.finalUrl } : {}),
+      ...(linksToImport > 0 ? { linksToImport } : {}),
       ...(taken && slug && slug !== taken.from
         ? {
             renamedFrom: taken.from,

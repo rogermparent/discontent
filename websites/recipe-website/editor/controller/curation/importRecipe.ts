@@ -259,12 +259,28 @@ export interface UrlImport extends ApplyLlmResult {
  */
 export async function importFromUrl(
   url: string,
-  { llm: mode, asOne = false }: { llm?: LlmMode; asOne?: boolean } = {},
+  {
+    llm: mode,
+    asOne = false,
+    pageCheck,
+  }: {
+    llm?: LlmMode;
+    asOne?: boolean;
+    /** 53b: `CurationContext.pageCheck`, for the page and its redirects. */
+    pageCheck?: (finalUrl: string) => string | undefined;
+  } = {},
   run?: JobRun,
 ): Promise<UrlImport> {
   const job = jobContext(run);
   let applied: ApplyLlmResult;
   if (isVideoUrl(url)) {
+    /* 53b: a video (and the page its description links) is never read
+     * under a page check: only a page whose own landing can be checked. */
+    if (pageCheck) {
+      throw new ImportError(
+        `${url} is a video: only a recipe page is imported here.`,
+      );
+    }
     const result = await fetchYtdlpMetadata(url, {
       ...videoFetchOptions(mode),
       job,
@@ -308,7 +324,11 @@ export async function importFromUrl(
       );
     }
   } else {
-    applied = await importPage(url, { llm: mode, asOne }, job);
+    applied = await importPage(
+      url,
+      { llm: mode, asOne, ...(pageCheck ? { pageCheck } : {}) },
+      job,
+    );
   }
   if (!applied.recipe) {
     throw new ImportError(
@@ -328,7 +348,19 @@ export async function importFromUrl(
  */
 export async function importPage(
   url: string,
-  { llm: mode, asOne = false }: { llm?: LlmMode; asOne?: boolean } = {},
+  {
+    llm: mode,
+    asOne = false,
+    pageCheck,
+  }: {
+    llm?: LlmMode;
+    asOne?: boolean;
+    /**
+     * 53b: where the page ended up after its redirects is checked before it
+     * is read: a reason refuses the import (`CurationContext.pageCheck`).
+     */
+    pageCheck?: (finalUrl: string) => string | undefined;
+  } = {},
   run?: JobRun,
 ): Promise<ApplyLlmResult> {
   const job = jobContext(run);
@@ -354,6 +386,8 @@ export async function importPage(
       `Could not fetch ${url}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+  const refused = pageCheck?.(page.finalUrl || pageUrl);
+  if (refused) throw new ImportError(refused);
   const several = asOne
     ? undefined
     : mapRecipeNodes(pageUrl, parsed, { ok: page.ok });
@@ -486,12 +520,16 @@ export async function importAndCreate(
   { cache }: { cache?: ReadingCache<UrlImport> } = {},
 ): Promise<ImportResult> {
   checkPickOptions(options);
-  const imported = await keptReading(cache, run, () =>
+  /* 53b: under a page check the page is fetched again, never a kept
+   * reading, so where it lands now is what is checked. */
+  const kept = ctx.pageCheck ? undefined : cache;
+  const imported = await keptReading(kept, run, () =>
     importFromUrl(
       url,
       {
         llm: mode,
         asOne: options.asOne,
+        ...(ctx.pageCheck ? { pageCheck: ctx.pageCheck } : {}),
       },
       run,
     ),

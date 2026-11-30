@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -55,6 +55,29 @@ describe("parsePreferredSources", () => {
     );
     expect(preferredSourceKey("https://x-y.example.com./a?b")).toBe(
       "example.com",
+    );
+  });
+
+  it("keeps a hosted blog its own site, and refuses a bare platform (53b review)", () => {
+    expect(preferredSourceKey("https://myblog.blogspot.com/2024/pie")).toBe(
+      "myblog.blogspot.com",
+    );
+    expect(preferredSourceKey("me.github.io")).toBe("me.github.io");
+    expect(preferredSourceKey("https://www.cook.wordpress.com/x")).toBe(
+      "cook.wordpress.com",
+    );
+    expect(preferredSourceKey("cook.substack.com")).toBe("cook.substack.com");
+    for (const bare of [
+      "blogspot.com",
+      "github.io",
+      "wordpress.com",
+      "substack.com",
+    ]) {
+      expect(preferredSourceKey(bare), bare).toBeUndefined();
+    }
+    /* An ordinary site is cut as before. */
+    expect(preferredSourceKey("recipes.sallysbakingaddiction.com")).toBe(
+      "sallysbakingaddiction.com",
     );
   });
 
@@ -117,5 +140,31 @@ describe("the saved list", () => {
       code: "validation",
     });
     expect(await readPreferredSources()).toEqual([]);
+  });
+
+  /* 53b review (finding 5): the switch that lets the curator write fails
+   * closed; only a missing file or key reads as Roger's default, on. */
+  it("reads the auto-import switch on only when unset or true", async () => {
+    const { readPreferredSourcesAutoImport, writePreferredSourcesAutoImport } =
+      await import("../websites/recipe-website/editor/controller/agent/preferredSources");
+    const file = join(dir, "settings.json");
+    expect(await readPreferredSourcesAutoImport()).toBe(true);
+    await writeFile(file, JSON.stringify({ footerNote: "x" }));
+    expect(await readPreferredSourcesAutoImport()).toBe(true);
+    await writePreferredSourcesAutoImport(false);
+    expect(await readPreferredSourcesAutoImport()).toBe(false);
+    await writePreferredSourcesAutoImport(true);
+    expect(await readPreferredSourcesAutoImport()).toBe(true);
+    await writeFile(
+      file,
+      JSON.stringify({ preferredSourcesAutoImport: "yes" }),
+    );
+    expect(await readPreferredSourcesAutoImport()).toBe(false);
+    await writeFile(file, "{ not json");
+    expect(await readPreferredSourcesAutoImport()).toBe(false);
+    /* A settings path that is not a file cannot be read: off. */
+    await rm(file);
+    await mkdir(file);
+    expect(await readPreferredSourcesAutoImport()).toBe(false);
   });
 });

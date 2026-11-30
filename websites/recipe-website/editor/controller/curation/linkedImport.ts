@@ -378,7 +378,12 @@ export async function followLinked(
         try {
           page = await importPage(
             candidate.url,
-            { llm: mode, asOne: true },
+            {
+              llm: mode,
+              asOne: true,
+              /* 53b: the curator's own approval reads its source only. */
+              ...(ctx.pageCheck ? { pageCheck: ctx.pageCheck } : {}),
+            },
             job,
           );
         } catch (error) {

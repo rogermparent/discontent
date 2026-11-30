@@ -8,17 +8,21 @@
  * - the model picked with a reason (the online plan's pick step: Db1 — a
  *   page the plan backfilled, or took because no pick was needed, is not
  *   "picked");
- * - comes from a site in Settings › Preferred sources (the call's URL and
- *   the dry run's, cut to their registrable domain as the setting is);
+ * - comes from a site in Settings › Preferred sources — the call's URL and
+ *   where its page landed after redirects when it was read (`finalUrl`),
+ *   cut to their registrable domain as the setting is — and is no video;
  * - passed "already have" again, now: no recipe of yours has its source
  *   page, and no name of yours is close to its name;
  * - would write one recipe at a free address (no `conflict`, not a page of
- *   several recipes);
+ *   several recipes, no linked recipe it would import too);
  *
  * is applied through the review's own write path (`runHeldCall`, one
  * commit per import as a Save makes) and recorded as the curator's
- * decision (`auto`), with its commit for Undo in Git. A failed import
- * leaves the call held, its error said in the outcome and the step log.
+ * decision (`auto`), with its commit for Undo in Git. The write runs under
+ * the curator's own context (`curatorContext`): the commit names the
+ * curator (author and subject), and the importer refuses the page if it
+ * now lands off that source. A failed import leaves the call held, its
+ * error said in the outcome and the step log.
  * Everything else stays held for a person. Never for another tool, the open
  * loop, a follow-up, or a run that does not hold (the CLI writes as it
  * goes): only the online plan calls this, and only when `job.ts` hands it
@@ -28,6 +32,7 @@
  */
 import { registrableDomain } from "recipe-website-common/util/roundupPage";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
+import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import type { CurationContext } from "../curation/context";
 import { gitLog } from "../curation/git";
 import { existingBySource } from "../curation/importList";
@@ -90,6 +95,47 @@ function str(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function hostName(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url.slice(0, 60);
+  }
+}
+
+/** The author name of a commit the curator approved itself (53b review). */
+export const CURATOR_AUTHOR_NAME = "Recipe curator";
+
+/** What the commit subject of such an import says, after its own note. */
+export function curatorCommitNote(site: string): string {
+  return `approved by the curator: preferred source ${site}`;
+}
+
+/**
+ * The context the curator's own approval of an import from `site` writes
+ * with (53b review): the commit's author is the curator — the person's
+ * email kept, since the run was theirs — its subject says who approved it,
+ * and the importer refuses a page (the recipe's, or one it links to) that
+ * lands off `site` now, before anything is written.
+ */
+export function curatorContext(
+  ctx: CurationContext,
+  site: string,
+  sites: readonly string[],
+): CurationContext {
+  return {
+    ...ctx,
+    ...(ctx.author
+      ? { author: { name: CURATOR_AUTHOR_NAME, email: ctx.author.email } }
+      : {}),
+    commitNote: curatorCommitNote(site),
+    pageCheck: (finalUrl) =>
+      preferredSiteOf(finalUrl, sites) === site
+        ? undefined
+        : `${finalUrl} is not on ${site}, the preferred source the curator may import from: it waits for you.`,
+  };
+}
+
 /**
  * Whether the curator may approve this held import itself (the rules
  * above), or why it stays held. Pure: what you have is handed in.
@@ -121,11 +167,23 @@ export function autoApprovalCheck({
   }
   const input = call.input as { url?: unknown } | undefined;
   const asked = str(input?.url);
+  if (!asked || asked !== item.url) {
+    return { problem: "the held call is not for this page" };
+  }
+  if (isVideoUrl(asked)) {
+    return { problem: "a video is never approved by the curator" };
+  }
   const site = preferredSiteOf(asked, sites);
   if (!site) return { problem: "not from a preferred source" };
-  /* The dry run's page, when it says one, must be that source too. */
-  if (call.held.url && preferredSiteOf(call.held.url, sites) !== site) {
-    return { problem: "its page is not on the preferred source" };
+  /* Where the page landed when it was read (53b review: a redirect off
+   * the site — a moved page, a short link, an open redirect). */
+  if (!item.finalUrl) {
+    return { problem: "where its page lands is not known" };
+  }
+  if (preferredSiteOf(item.finalUrl, sites) !== site) {
+    return {
+      problem: `its page lands on ${hostName(item.finalUrl)}, not ${site}`,
+    };
   }
   if (call.held.conflict) {
     return { problem: "a recipe already has that address" };
@@ -133,10 +191,15 @@ export function autoApprovalCheck({
   if ((call.held.recipes?.length ?? 0) > 1) {
     return { problem: "the page holds several recipes" };
   }
+  if ((item.linksToImport ?? 0) > 0) {
+    return {
+      problem: `its page links ${item.linksToImport} more recipe${item.linksToImport === 1 ? "" : "s"} it would import`,
+    };
+  }
   if (!existing) {
     return { problem: "what you have could not be checked" };
   }
-  for (const url of [asked, call.held.url]) {
+  for (const url of [asked, item.finalUrl]) {
     const key = url ? sourceUrlKey(url) : undefined;
     const had = key ? existing.get(key) : undefined;
     if (had) return { problem: `you have its page as ${had}` };
@@ -166,6 +229,11 @@ async function recipeCommit(
  * Approve the eligible held imports of online run `jobId` (see the module
  * comment), in the plan's order. Answers what it tried; what it did not
  * try stays held, with the reason in the step log.
+ *
+ * One import at a time under the review's in-process lock, taken for that
+ * import only (53b review): its decision is read, what you have checked
+ * again, the import run and the decision recorded, then the lock is let go,
+ * so a Save of another run never waits behind every import of this one.
  */
 export async function autoApproveImports({
   ctx,
@@ -193,52 +261,60 @@ export async function autoApproveImports({
   );
   const byId = new Map(calls.map((call) => [call.id, call]));
   const out: OnlineAutoImport[] = [];
-  /* One decision at a time, as a Save (48b): the same in-process lock. */
-  await withReviewLock("curator-review", async () => {
-    const decisions = await readDecisions(dir, calls);
-    const urls = proposed.flatMap((item) => {
-      const call = item.call ? byId.get(item.call) : undefined;
-      return [item.url, ...(call?.held.url ? [call.held.url] : [])];
-    });
-    const { found, warnings } = await existingBySource(ctx, urls);
-    const existing = warnings.length > 0 ? undefined : found;
-    const bank: NamedRecipe[] = (await readAllRecipeRows(ctx)).map((row) => ({
-      slug: row.slug,
-      name: row.name,
-    }));
-    const tools = heldCallTools(ctx, testing);
-    for (const item of proposed) {
-      if (job.signal?.aborted) break;
-      const call = item.call ? byId.get(item.call) : undefined;
+  /* What this step imported: yours now, whatever the index says yet. */
+  const imported: NamedRecipe[] = [];
+  for (const item of proposed) {
+    if (job.signal?.aborted) break;
+    const call = item.call ? byId.get(item.call) : undefined;
+    const held = (problem: string) =>
+      job.log.info(
+        "agent.autoapprove",
+        `held for you: ${item.name} (${problem})`,
+        { url: item.url, ...(item.call ? { call: item.call } : {}) },
+      );
+    if (!call) {
+      held("no held call of this run");
+      continue;
+    }
+    await withReviewLock("curator-review", async () => {
+      const decisions = await readDecisions(dir, [call]);
+      const urls = [item.url, ...(item.finalUrl ? [item.finalUrl] : [])];
+      const { found, warnings } = await existingBySource(ctx, urls);
+      const bank: NamedRecipe[] = [
+        ...(await readAllRecipeRows(ctx)).map((row) => ({
+          slug: row.slug,
+          name: row.name,
+        })),
+        ...imported,
+      ];
       const check = autoApprovalCheck({
         item,
         call,
-        decided: call ? decisions.has(call.id) : false,
+        decided: decisions.has(call.id),
         sites,
-        existing,
+        existing: warnings.length > 0 ? undefined : found,
         bank,
       });
-      if ("problem" in check || !call) {
-        job.log.info(
-          "agent.autoapprove",
-          `held for you: ${item.name} (${"problem" in check ? check.problem : "no call"})`,
-          { url: item.url, ...(item.call ? { call: item.call } : {}) },
-        );
-        continue;
+      if ("problem" in check) {
+        held(check.problem);
+        return;
       }
       const auto: HeldAutoApproval = {
         by: "curator",
         rule: "preferred-source",
         site: check.site,
       };
+      /* The curator's own context: its name on the commit, and the page
+       * refused if it lands off this source now. */
+      const writer = curatorContext(ctx, check.site, sites);
       const done = await job.log.step(
         "agent.autoapprove",
         { call: call.id, url: item.url, site: check.site },
         async (step) => {
           const ran = await runHeldCall(call, call.input, {
-            tools,
+            tools: heldCallTools(writer, testing),
             job,
-            ctx,
+            ctx: writer,
           });
           if (!ran.ok) {
             step.fail(ran.error.slice(0, 200));
@@ -269,8 +345,7 @@ export async function autoApproveImports({
         },
       );
       if (done.ok) {
-        /* Its name is yours now: a later pick close to it stays held. */
-        bank.push({
+        imported.push({
           slug: done.slug ?? item.url,
           name: call.held.name ?? item.name,
         });
@@ -298,7 +373,7 @@ export async function autoApproveImports({
           error: done.error,
         });
       }
-    }
-  });
+    });
+  }
   return out;
 }

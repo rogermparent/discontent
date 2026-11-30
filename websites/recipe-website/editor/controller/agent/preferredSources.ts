@@ -7,7 +7,11 @@
  * default, today's one site; an empty list is allowed and means no
  * preferred site. The shape and check are `preferredSourcesCheck.ts`.
  */
-import { readSettings, updateSettings } from "../../src/settings";
+import {
+  readSettings,
+  readSettingsChecked,
+  updateSettings,
+} from "../../src/settings";
 import { ValidationError } from "../curation/errors";
 import {
   DEFAULT_PREFERRED_SOURCES,
@@ -38,15 +42,20 @@ export async function readPreferredSources(): Promise<string[]> {
 /**
  * 53b (w02): whether the curator imports from the preferred sources without
  * asking (Settings › Preferred sources, "Import from these without asking").
- * On unless it is saved as off; an unreadable setting reads as on, as the
- * list reads as its default.
+ * On when no settings are saved, or the key is absent (Roger's default);
+ * `true` is on. Everything else is off — the switch fails closed (53b
+ * review): `false`, a value that is not a boolean, and a settings file that
+ * cannot be read or does not parse.
  */
 export async function readPreferredSourcesAutoImport(): Promise<boolean> {
   try {
-    const { preferredSourcesAutoImport } = await readSettings();
-    return preferredSourcesAutoImport !== false;
+    const { preferredSourcesAutoImport } = await readSettingsChecked();
+    return (
+      preferredSourcesAutoImport === undefined ||
+      preferredSourcesAutoImport === true
+    );
   } catch {
-    return true;
+    return false;
   }
 }
 

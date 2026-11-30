@@ -31,8 +31,10 @@ import {
   type AgentJobSpec,
 } from "../websites/recipe-website/editor/controller/agent/job";
 import {
+  CURATOR_AUTHOR_NAME,
   autoApprovalCheck,
   autoApproveImports,
+  curatorCommitNote,
   preferredSiteOf,
 } from "../websites/recipe-website/editor/controller/agent/autoApprove";
 import {
@@ -42,6 +44,7 @@ import {
   type HeldCall,
 } from "../websites/recipe-website/editor/controller/agent/held";
 import type { OnlineOutcome } from "../websites/recipe-website/editor/controller/agent/intents/online";
+import type { ProposedImport } from "../websites/recipe-website/editor/controller/agent/autoApprove";
 import {
   planLines,
   planProgress,
@@ -53,6 +56,7 @@ import {
 import {
   readDecisions,
   recordDecisions,
+  withReviewLock,
 } from "../websites/recipe-website/editor/controller/agent/reviewStore";
 import { siteSuffixedSlugs } from "../websites/recipe-website/editor/controller/curation/linkedImport";
 import {
@@ -74,6 +78,10 @@ import type {
   ChatJsonRequest,
   ChatJsonResult,
 } from "../websites/recipe-website/editor/controller/llm/client";
+import type {
+  ChatToolsRequest,
+  ChatToolsResult,
+} from "../websites/recipe-website/editor/controller/llm/tools";
 import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 
@@ -106,6 +114,10 @@ function recipePage(name: string): string {
 
 /** Whether each site's page answers (a site set `false` answers 500). */
 const up = new Map<string, boolean>();
+/** A site's page moved: it answers a redirect to this URL (53b review). */
+const moved = new Map<string, string>();
+/** Called when a site's page is asked for, before it answers. */
+const onRequest = new Map<string, () => void>();
 
 /** One server a site, each with one recipe page at `/<name>`; its URL. */
 async function site(name: string, title: string): Promise<string> {
@@ -116,8 +128,14 @@ async function site(name: string, title: string): Promise<string> {
       response.writeHead(404).end("not found");
       return;
     }
+    onRequest.get(name)?.();
     if (!up.get(name)) {
       response.writeHead(500).end("down");
+      return;
+    }
+    const to = moved.get(name);
+    if (to) {
+      response.writeHead(302, { location: to }).end();
       return;
     }
     response
@@ -180,11 +198,17 @@ async function run(
     preferredSites,
     autoApprove,
     hold = true,
+    continues,
+    model,
   }: {
     chat: ReturnType<typeof standInChat>;
     preferredSites: string[];
-    autoApprove: boolean;
+    /** Unset: the editor's setting decides (53b review, finding 4). */
+    autoApprove: boolean | undefined;
     hold?: boolean;
+    /** A follow-up of this run, on the loop's stand-in `model`. */
+    continues?: string;
+    model?: NonNullable<Parameters<typeof runAgentJob>[1]["standIn"]>["model"];
   },
 ): Promise<{
   job: string;
@@ -197,6 +221,7 @@ async function run(
     prompt,
     intent: "online",
     ...(hold ? { hold: true } : {}),
+    ...(continues ? { continues } : {}),
   };
   const outcome = await runJob(
     {
@@ -212,8 +237,8 @@ async function run(
         job,
         dir,
         testing: { allowHosts: ["127.0.0.1"] },
-        standIn: { chat, preferredSites },
-        autoApprove,
+        standIn: { chat, preferredSites, ...(model ? { model } : {}) },
+        ...(autoApprove !== undefined ? { autoApprove } : {}),
       }),
     { dir, mirror: null },
   );
@@ -273,6 +298,8 @@ beforeEach(async () => {
   vi.stubEnv("RECIPE_POLITE_GAP_MS", "0");
   setFetchGuardTesting({ allowHosts: ["127.0.0.1"] });
   up.clear();
+  moved.clear();
+  onRequest.clear();
 });
 
 afterEach(async () => {
@@ -340,12 +367,46 @@ describe("preferredSiteOf", () => {
       undefined,
     );
   });
+
+  it("keeps one hosted blog its own site, never its whole platform (53b review)", () => {
+    const sites = [
+      "myblog.blogspot.com",
+      "me.github.io",
+      "cook.wordpress.com",
+      "cook.substack.com",
+    ];
+    for (const url of [
+      "https://myblog.blogspot.com/2024/pie.html",
+      "https://me.github.io/recipes/pie/",
+      "https://www.cook.wordpress.com/pie/",
+      "https://cook.substack.com/p/pie",
+    ]) {
+      expect(preferredSiteOf(url, sites), url).toBe(
+        new URL(url).hostname.replace(/^www\./, ""),
+      );
+    }
+    for (const url of [
+      "https://otherblog.blogspot.com/2024/pie.html",
+      "https://someone.github.io/pie/",
+      "https://spam.wordpress.com/pie/",
+      "https://spam.substack.com/p/pie",
+      "https://blogspot.com/x",
+    ]) {
+      expect(preferredSiteOf(url, sites), url).toBeUndefined();
+    }
+  });
 });
 
 describe("autoApprovalCheck (each condition)", () => {
   const sites = ["sallysbakingaddiction.com"];
   const url = "https://sallysbakingaddiction.com/pulled-pork/";
-  const item = { url, name: "Pulled Pork Sliders", why: "sliders", call: "c1" };
+  const item: ProposedImport = {
+    url,
+    name: "Pulled Pork Sliders",
+    why: "sliders",
+    call: "c1",
+    finalUrl: url,
+  };
   const call: HeldCall = {
     id: "c1",
     job: "j1",
@@ -388,14 +449,63 @@ describe("autoApprovalCheck (each condition)", () => {
     expect(problem({ sites: ["seriouseats.com"] })).toMatch(
       /not from a preferred source/,
     );
+    /* 53b review: where the page landed when it was read, not the URL
+     * again (the dry run's `url` is the call's own). */
+    expect(
+      problem({ item: { ...item, finalUrl: "https://elsewhere.example/x" } }),
+    ).toMatch(/its page lands on elsewhere.example, not sallysbakingaddiction/);
     expect(
       problem({
-        call: {
-          ...call,
-          held: { ...call.held, url: "https://elsewhere.example/x" },
+        item: {
+          ...item,
+          finalUrl: "https://sallysbakingaddiction.com.evil.example/x",
         },
       }),
-    ).toMatch(/not on the preferred source/);
+    ).toMatch(/lands on/);
+    expect(problem({ item: { ...item, finalUrl: undefined } })).toMatch(
+      /where its page lands is not known/,
+    );
+    /* A redirect within the site is still the site. */
+    expect(
+      problem({
+        item: {
+          ...item,
+          finalUrl: "https://www.sallysbakingaddiction.com/pulled-pork-2/",
+        },
+      }),
+    ).toBeUndefined();
+    expect(
+      problem({
+        item: { ...item, url: "https://sallysbakingaddiction.com/other/" },
+      }),
+    ).toMatch(/not for this page/);
+    const video = "https://www.youtube.com/watch?v=Z8J2HgaaSgQ";
+    expect(
+      problem({
+        item: { ...item, url: video, finalUrl: video },
+        call: { ...call, input: { url: video } },
+        sites: ["youtube.com"],
+      }),
+    ).toMatch(/a video is never approved/);
+    expect(problem({ item: { ...item, linksToImport: 2 } })).toMatch(
+      /links 2 more recipes it would import/,
+    );
+    expect(
+      problem({
+        existing: new Map([
+          [
+            sourceUrlKey(
+              "https://www.sallysbakingaddiction.com/pulled-pork-2/",
+            ) as string,
+            "mine-too",
+          ],
+        ]),
+        item: {
+          ...item,
+          finalUrl: "https://www.sallysbakingaddiction.com/pulled-pork-2/",
+        },
+      }),
+    ).toMatch(/you have its page as mine-too/);
     expect(
       problem({ call: { ...call, held: { ...call.held, conflict: true } } }),
     ).toMatch(/already has that address/);
@@ -472,7 +582,26 @@ describe("a held online run approves its preferred sources' picks (53b)", () => 
         auto.commit as string,
       ]);
       expect(files).toContain(auto.slug);
+      /* 53b review: the curator's commit, never a plain import by the
+       * person — its author name and its subject say so (the Git page
+       * shows both); the person's email stays. */
+      const [author, email, subject] = (
+        await git.raw(["log", "-1", "--format=%an%n%ae%n%s", auto.commit!])
+      )
+        .trim()
+        .split("\n");
+      expect(author).toBe(CURATOR_AUTHOR_NAME);
+      expect(email).toBe("curator@test.local");
+      expect(subject).toBe(
+        `Create recipe: ${auto.slug} (${curatorCommitNote(auto.site)})`,
+      );
     }
+    /* Where each page landed when it was read: the run's proposals say. */
+    expect(outcome.proposed.map((item) => item.finalUrl)).toEqual([
+      pages.carolina,
+      pages.oven,
+      pages.tacos,
+    ]);
 
     /* The review: the curator's, not a person's; the third still waits. */
     const review = await curatorReview(job, { dir, contentDirectory });
@@ -558,6 +687,104 @@ describe("a held online run approves its preferred sources' picks (53b)", () => 
     expect(result.text).toContain("held for your OK:");
     const { lines } = await readJobLog(dir, job);
     expect(lines.some((line) => line.step === "agent.autoapprove")).toBe(false);
+  });
+
+  /* 53b review (finding 4): `runAgentJob` without the option reads the
+   * editor's setting, as the `agent` kind's handler runs it. */
+  describe("the switch, read from the settings when the option is unset", () => {
+    async function unset() {
+      const pages = await fourPages();
+      const before = await commitCount();
+      const ran = await run(ASK, {
+        chat: standInChat(PICKS),
+        preferredSites: [hostOf(pages.carolina)],
+        autoApprove: undefined,
+      });
+      expect(ran.result.stopReason).toBe("done");
+      const { lines } = await readJobLog(dir, ran.job);
+      return {
+        ...ran,
+        pages,
+        commits: (await commitCount()) - before,
+        stepped: lines.some((line) => line.step === "agent.autoapprove"),
+        pending: (await curatorReview(ran.job, { dir, contentDirectory }))
+          .pending,
+      };
+    }
+
+    it("is on when nothing is saved (Roger's default)", async () => {
+      const { result, pages, commits, stepped, pending } = await unset();
+      expect((result.outcome as OnlineOutcome).auto).toEqual([
+        expect.objectContaining({ url: pages.carolina, state: "applied" }),
+      ]);
+      expect(commits).toBe(1);
+      expect(stepped).toBe(true);
+      expect(pending).toBe(2);
+    });
+
+    it("is off when saved off: everything stays held", async () => {
+      await writeFile(
+        join(settingsDir, "settings.json"),
+        JSON.stringify({ preferredSourcesAutoImport: false }),
+      );
+      const { result, commits, stepped, pending } = await unset();
+      expect((result.outcome as OnlineOutcome).auto).toBeUndefined();
+      expect(commits).toBe(0);
+      expect(stepped).toBe(false);
+      expect(pending).toBe(3);
+    });
+
+    it("fails closed: a settings file that does not parse holds everything", async () => {
+      await writeFile(join(settingsDir, "settings.json"), "{ not json");
+      const { result, commits, stepped, pending } = await unset();
+      expect((result.outcome as OnlineOutcome).auto).toBeUndefined();
+      expect(commits).toBe(0);
+      expect(stepped).toBe(false);
+      expect(pending).toBe(3);
+    });
+  });
+
+  it("never approves on a follow-up, the switch on", async () => {
+    const pages = await fourPages();
+    const first = await run(ASK, {
+      chat: standInChat(PICKS),
+      preferredSites: [hostOf(pages.carolina)],
+      autoApprove: false,
+    });
+    const before = await commitCount();
+    const requests: ChatToolsRequest[] = [];
+    const followUp = await run("and import the carolina one", {
+      chat: standInChat(PICKS),
+      preferredSites: [hostOf(pages.carolina)],
+      autoApprove: true,
+      continues: first.job,
+      model: async (request) => {
+        requests.push(request);
+        return {
+          message: { role: "assistant", text: "Nothing more.", toolCalls: [] },
+          usage: {
+            inputTokens: 10,
+            outputTokens: 5,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            webSearchRequests: 0,
+            webFetchRequests: 0,
+          },
+          stop: "end",
+          durationMs: 1,
+        } as ChatToolsResult;
+      },
+    });
+    expect(followUp.result.stopReason).toBe("done");
+    /* The loop answered it (a plan never runs on a follow-up)… */
+    expect(requests.length).toBeGreaterThan(0);
+    /* …and nothing was approved or written. */
+    expect(await commitCount()).toBe(before);
+    const { lines } = await readJobLog(dir, followUp.job);
+    expect(lines.some((line) => line.step === "agent.autoapprove")).toBe(false);
+    expect(
+      (await curatorReview(followUp.job, { dir, contentDirectory })).pending,
+    ).toBe(3);
   });
 
   it("holds a preferred page the model did not pick (no pick step: as many pages as asked)", async () => {
@@ -652,6 +879,97 @@ describe("autoApproveImports, after a run held everything", () => {
     expect(after.calls[0]).toMatchObject({ state: "discarded" });
     expect(after.calls[0]).not.toHaveProperty("auto");
     expect(await commitCount()).toBe(before);
+  });
+
+  /* 53b review (finding 1): a preferred page that redirects off its site
+   * — a moved page, a short link, an open redirect — is never imported on
+   * the curator's word. */
+  it("holds a preferred page that landed off its site when it was read", async () => {
+    const pages = await fourPages();
+    const elsewhere = await site("elsewhere", "Carolina Pulled Pork");
+    moved.set("carolina", elsewhere);
+    const before = await commitCount();
+    const { job, result } = await run(ASK, {
+      chat: standInChat(PICKS),
+      preferredSites: [hostOf(pages.carolina)],
+      autoApprove: true,
+    });
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.proposed[0]).toMatchObject({
+      url: pages.carolina,
+      finalUrl: elsewhere,
+      why: PICKS[0].why,
+    });
+    expect(outcome.auto).toBeUndefined();
+    expect(await commitCount()).toBe(before);
+    const { lines } = await readJobLog(dir, job);
+    expect(
+      lines.some((line) =>
+        line.msg?.includes(
+          `held for you: Carolina Pulled Pork (its page lands on ${hostOf(elsewhere)}, not ${hostOf(pages.carolina)})`,
+        ),
+      ),
+    ).toBe(true);
+    expect((await curatorReview(job, { dir, contentDirectory })).pending).toBe(
+      3,
+    );
+  });
+
+  it("refuses at apply a page that lands off its site now, before writing", async () => {
+    const { pages, job, outcome } = await heldRun();
+    const elsewhere = await site("elsewhere", "Carolina Pulled Pork");
+    /* Since the run read it: the page moved to another site. */
+    moved.set("carolina", elsewhere);
+    const before = await commitCount();
+    const auto = await autoApproveImports({
+      ctx,
+      dir,
+      jobId: job,
+      job: NO_JOB,
+      testing: { allowHosts: ["127.0.0.1"] },
+      sites: [hostOf(pages.carolina)],
+      proposed: outcome.proposed,
+    });
+    expect(auto).toEqual([
+      expect.objectContaining({
+        url: pages.carolina,
+        state: "failed",
+        error: expect.stringContaining(
+          `${elsewhere} is not on ${hostOf(pages.carolina)}`,
+        ),
+      }),
+    ]);
+    expect(await commitCount()).toBe(before);
+    expect(await exists("carolina-pulled-pork")).toBe(false);
+    const review = await curatorReview(job, { dir, contentDirectory });
+    expect(review.pending).toBe(3);
+    expect(review.calls[0]).not.toHaveProperty("auto");
+  });
+
+  /* 53b review (finding 6): the review's lock is taken per import, so a
+   * Save waiting on it goes between two of the curator's imports. */
+  it("takes the review's lock for one import at a time", async () => {
+    const { pages, job, outcome } = await heldRun();
+    const order: string[] = [];
+    let waited: Promise<void> | undefined;
+    onRequest.set("carolina", () => {
+      waited ??= withReviewLock("curator-review", async () => {
+        order.push("another save");
+      });
+    });
+    onRequest.set("oven", () => order.push("oven's import"));
+    const auto = await autoApproveImports({
+      ctx,
+      dir,
+      jobId: job,
+      job: NO_JOB,
+      testing: { allowHosts: ["127.0.0.1"] },
+      sites: [hostOf(pages.carolina), hostOf(pages.oven)],
+      proposed: outcome.proposed,
+    });
+    await waited;
+    expect(auto.map((item) => item.state)).toEqual(["applied", "applied"]);
+    expect(order).toEqual(["another save", "oven's import"]);
   });
 
   it("checks what you have again: a source or a close name you now have stays held", async () => {
@@ -864,5 +1182,71 @@ describe("a taken slug (53b)", () => {
         testing: LOOPBACK,
       }),
     ).rejects.toThrow(/only after an import failed on a taken slug/);
+  });
+
+  /* 53b review (finding 7): `retry` is for a `slug_conflict` failure's
+   * Import only. */
+  it("refuses a retry of anything else, writing nothing", async () => {
+    const pages = await croquetas([
+      "Croquetas de Jamón | Ham Croquettes",
+      "Croquetas de Patata",
+      "Croquetas de Pollo",
+    ]);
+    const { job, records } = await run("3 croquetas recipes", {
+      chat: standInChat([], 3),
+      preferredSites: [],
+      autoApprove: false,
+    });
+    const held = heldCalls(records);
+    expect(held.map((call) => (call.input as { url: string }).url)).toEqual(
+      pages,
+    );
+    const [discarded, otherFailure, conflict] = held;
+    await recordDecisions(dir, job, {
+      [discarded.id]: { state: "discarded", at: 1, by: "roger@example.com" },
+      [otherFailure.id]: {
+        state: "failed",
+        at: 1,
+        by: "roger@example.com",
+        error: "import_failed: Could not fetch the page: HTTP 500",
+      },
+      [conflict.id]: {
+        state: "failed",
+        at: 1,
+        by: "roger@example.com",
+        error: `slug_conflict: Content with slug "${SLUG}" already exists`,
+      },
+    });
+    const before = await commitCount();
+    const decidedBefore = await readDecisions(dir, held);
+    const refused =
+      /can be tried again only after an import failed on a taken slug/;
+    /* A skipped card. */
+    await expect(
+      applyReview(job, [{ call: discarded.id, apply: true, retry: true }], {
+        ctx,
+        dir,
+        testing: LOOPBACK,
+      }),
+    ).rejects.toThrow(refused);
+    /* A failure that is not a taken slug. */
+    await expect(
+      applyReview(job, [{ call: otherFailure.id, apply: true, retry: true }], {
+        ctx,
+        dir,
+        testing: LOOPBACK,
+      }),
+    ).rejects.toThrow(refused);
+    /* A taken slug's failure, but not an Import (`apply: false`). */
+    await expect(
+      applyReview(job, [{ call: conflict.id, apply: false, retry: true }], {
+        ctx,
+        dir,
+        testing: LOOPBACK,
+      }),
+    ).rejects.toThrow(refused);
+    /* Nothing written, every decision as it was. */
+    expect(await commitCount()).toBe(before);
+    expect(await readDecisions(dir, held)).toEqual(decidedBefore);
   });
 });

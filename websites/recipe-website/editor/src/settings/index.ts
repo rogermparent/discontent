@@ -1,6 +1,7 @@
 import {
   getSettingsDirectory,
   readSettings as readSettingsGeneric,
+  readSettingsChecked as readSettingsCheckedGeneric,
   updateSettings as updateSettingsGeneric,
   writeSettings as writeSettingsGeneric,
 } from "@discontent/cms/settings";
@@ -109,6 +110,14 @@ export { getSettingsDirectory };
 
 export async function readSettings(): Promise<Settings> {
   return readSettingsGeneric<Settings>();
+}
+
+/**
+ * `readSettings`, but a file that cannot be read or parsed throws (a missing
+ * one is `{}`): for a switch that must fail closed (53b review).
+ */
+export async function readSettingsChecked(): Promise<Settings> {
+  return readSettingsCheckedGeneric<Settings>();
 }
 
 export async function writeSettings(settings: Settings): Promise<void> {
