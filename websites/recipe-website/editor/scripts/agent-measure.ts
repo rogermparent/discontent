@@ -118,6 +118,7 @@ import {
   checkHeldGroup,
   checkImport,
   checkNewImports,
+  callUrls,
   askSkipped,
   checkSallysList,
   checkTahini,
@@ -478,10 +479,8 @@ async function measure(
     );
     let scored: CheckResult;
     if (curatorCase.kind === "new-imports") {
-      const urls = calls
-        .map((call) => (call.input as { url?: unknown } | undefined)?.url)
-        .filter((url): url is string => typeof url === "string");
-      const { found, warnings } = await existingBySource(ctx, urls);
+      /* 53a (Da3): a held create's `recipe.source.url` too. */
+      const { found, warnings } = await existingBySource(ctx, callUrls(calls));
       scored = checkNewImports({
         calls,
         count: curatorCase.count,
@@ -512,6 +511,12 @@ async function measure(
         require: curatorCase.require,
         minItems: curatorCase.minItems,
         commits: facts.commits,
+        ...(curatorCase.servings !== undefined
+          ? { servings: curatorCase.servings }
+          : {}),
+        ...(curatorCase.dishServings !== undefined
+          ? { dishServings: curatorCase.dishServings }
+          : {}),
       });
     }
     check = {
