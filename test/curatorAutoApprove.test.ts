@@ -394,6 +394,14 @@ describe("preferredSiteOf", () => {
     ]) {
       expect(preferredSiteOf(url, sites), url).toBeUndefined();
     }
+    /* A platform's name (as a list saved before could hold) never
+     * vouches for its blogs. */
+    expect(
+      preferredSiteOf("https://otherblog.blogspot.com/x", ["blogspot.com"]),
+    ).toBeUndefined();
+    expect(
+      preferredSiteOf("https://spam.wordpress.com/x", ["wordpress.com"]),
+    ).toBeUndefined();
   });
 });
 
