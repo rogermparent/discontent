@@ -23,6 +23,10 @@
  *    that is a course in general ("a simple side", `courseRequest`) is a
  *    course here, never a name to resolve (51b real run miss 9).
  * 6. **Scale** from the servings over the recipe's yield (`servingsScale`).
+ *    The servings are read from the ask's words over the model's (53a,
+ *    Da1, `planServings`): a "for N" ("the pernil for 6") is the whole
+ *    plan's, so every dish scales to it; "N servings of <a dish>" ("2
+ *    servings of the tart") is that dish's alone.
  * 7. **A held `group_create`** — a meal plan tagged with the holiday's slug
  *    (and a tag the ask names: "tagged christmas"), dated on its day, the
  *    items in a meal's order.
@@ -133,7 +137,7 @@ export const PLAN_READ_SYSTEM = [
   "You read a person's ask for a meal plan. Answer JSON:",
   '- "name": a short name for the plan, or "".',
   '- "holiday": the holiday it is for ("thanksgiving", "christmas"), or "".',
-  '- "servings": how many people it is for, or 0 when not said.',
+  '- "servings": how many people it is for, or 0 when not said. A count after a named dish ("the pernil for 6") is how many the whole plan is for.',
   `- "dishes": each dish the ask names by name, as it says it ("cranberry curd tart", "the pernil"), with "servings" for it, or 0, and "course" the course it is (${PLAN_COURSE_ORDER.join(", ")}), or "". Only a dish named as itself: a course asked for in general ("a simple side", "a dessert", "a breakfast", "a drink") goes under "courses", never here.`,
   `- "courses": each course asked for in general, one of ${PLAN_COURSE_ORDER.join(", ")}, with "note" its words ("simple"), or "". Not the courses of the named dishes.`,
   '- "count": how many meals when it asks for a number of them ("five dinners"), else 0.',
@@ -375,6 +379,134 @@ export function coursesIn(prompt: string): Course[] {
   );
 }
 
+/** Number words a "for N" may spell. */
+const FOR_NUMBER_WORDS: Readonly<Record<string, number>> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+};
+
+/**
+ * "for 6", "for six people", "for 8 guests": a count of people. Not a
+ * count of meals or of time ("for 5 dinners", "for 2 days", "for 6 pm"),
+ * and not a dish's own count ("for 2 servings of the tart").
+ */
+const FOR_COUNT = new RegExp(
+  `\\bfor\\s+(\\d{1,2}|${Object.keys(FOR_NUMBER_WORDS).join("|")})\\b(?![:.]\\d)(?!\\s+(?:days?|nights?|weeks?|weekends?|months?|years?|hours?|hrs?|minutes?|mins?|pm|am|o clock|meals?|dinners?|lunch(?:es)?|breakfasts?|brunch(?:es)?|suppers?|courses?|dish(?:es)?|recipes?|ideas?)\\b)(?!\\s+(?:servings?|portions?|helpings?)\\s+of\\b)`,
+  "g",
+);
+
+/**
+ * How many people the whole plan is for, read from the ask's words (53a,
+ * Da1; Roger's e02): a "for N" anywhere in it, after a named dish ("we're
+ * making the pernil for 6") or after the plan ("Christmas dinner for 6"),
+ * so every course scales to it. "2 servings of the tart" is not a "for N":
+ * that count stays the tart's (51b Db13). Several "for N"s that disagree
+ * ("the pernil for 6 and the tart for 2") say no plan-wide count; each dish
+ * keeps its own. `undefined` when it says none (or more than
+ * `SERVINGS_MAX`).
+ */
+export function servingsFor(prompt: string): number | undefined {
+  const text = fold(prompt).replace(/['’]/g, " ");
+  const counts = new Set<number>();
+  for (const match of text.matchAll(FOR_COUNT)) {
+    const word = match[1];
+    const value = boundedCount(
+      /^\d+$/.test(word) ? Number(word) : FOR_NUMBER_WORDS[word],
+      SERVINGS_MAX,
+    );
+    if (value) counts.add(value);
+  }
+  return counts.size === 1 ? [...counts][0] : undefined;
+}
+
+/** "2 servings of the cranberry curd tart": a count, then the dish's words. */
+const SERVINGS_OF = new RegExp(
+  `\\b(\\d{1,2}|${Object.keys(FOR_NUMBER_WORDS).join("|")})\\s+(?:servings?|portions?|helpings?)\\s+of\\s+(?:(?:the|a|an|my|our|your|some)\\s+)?([a-z0-9][a-z0-9 -]*?)(?=\\s*[,;.!?()]|\\s+(?:plus|with|for|from|to|we|i|as|or)\\b|\\s*$)`,
+  "g",
+);
+
+/**
+ * The counts an ask gives a dish of its own (53a, Da1): "2 servings of the
+ * cranberry curd tart" → [{count: 2, dish: "cranberry curd tart"}]. Such a
+ * count is that dish's, never the plan's (51b Db13).
+ */
+export function servingsOfDishes(
+  prompt: string,
+): { count: number; dish: string }[] {
+  const text = fold(prompt).replace(/['’]/g, " ");
+  const out: { count: number; dish: string }[] = [];
+  for (const match of text.matchAll(SERVINGS_OF)) {
+    const word = match[1];
+    const count = boundedCount(
+      /^\d+$/.test(word) ? Number(word) : FOR_NUMBER_WORDS[word],
+      SERVINGS_MAX,
+    );
+    const dish = match[2].replace(/\s+/g, " ").trim();
+    if (count && dish) out.push({ count, dish });
+  }
+  return out;
+}
+
+/** A dish's name as bare words: folded, no leading article. */
+function dishWords(name: string): string {
+  return spaced(name)
+    .trim()
+    .replace(/^(?:the|a|an|my|our|your|some) /, "");
+}
+
+/**
+ * The servings of a plan and of its named dishes, from the ask's words
+ * over the model's read (53a, Da1; Roger's e02):
+ *
+ * - a "for N" (`servingsFor`) is the whole plan's — "we're making the
+ *   pernil for 6, plus a breakfast and a dessert" scales all three — even
+ *   when the model gave the 6 to the pernil alone;
+ * - else the model's count of people, unless it is only a dish's own "N
+ *   servings of <dish>" (`servingsOfDishes`; "2 servings of the tart plus a
+ *   simple side": the side gets none, 51b Db13);
+ * - a named dish takes its own "N servings of" count, else the model's
+ *   count for it, else the plan's.
+ */
+export function planServings(
+  prompt: string,
+  modelServings: number | undefined,
+  dishes: readonly AskedDish[],
+): { servings?: number; dishes: AskedDish[] } {
+  const own = servingsOfDishes(prompt);
+  const forN = servingsFor(prompt);
+  const servings =
+    forN ??
+    (modelServings && !own.some((each) => each.count === modelServings)
+      ? modelServings
+      : undefined);
+  const counted = dishes.map((dish) => {
+    const words = dishWords(dish.name);
+    const said = own.find(
+      (each) =>
+        words &&
+        (` ${each.dish} `.includes(` ${words} `) ||
+          ` ${words} `.includes(` ${each.dish} `)),
+    );
+    const count = said?.count ?? dish.servings;
+    return {
+      name: dish.name,
+      ...(count ? { servings: count } : {}),
+      ...(dish.course ? { course: dish.course } : {}),
+    };
+  });
+  return { ...(servings ? { servings } : {}), dishes: counted };
+}
+
 /** A tag the ask names for the plan ("tagged christmas", "tag it game-day"). */
 export function askedTag(prompt: string): string | undefined {
   const match = fold(prompt).match(
@@ -500,7 +632,14 @@ export async function runPlan(run: IntentRun): Promise<{
   if (!holidaySlug && typeof answer.holiday === "string") {
     holidaySlug = holidayIn(answer.holiday, holidays);
   }
-  const dishes = checkDishes(answer.dishes);
+  /* 53a (Da1): servings from the ask's words over the model's. */
+  const counted = planServings(
+    run.prompt,
+    boundedCount(answer.servings, SERVINGS_MAX),
+    checkDishes(answer.dishes),
+  );
+  const dishes = counted.dishes;
+  const servings = counted.servings;
   const courses =
     read === undefined
       ? coursesIn(run.prompt).map((course) => ({
@@ -508,7 +647,6 @@ export async function runPlan(run: IntentRun): Promise<{
           note: undefined as string | undefined,
         }))
       : checkCourses(answer.courses);
-  const servings = boundedCount(answer.servings, SERVINGS_MAX);
 
   /* 3. The menu. */
   let menu: HolidayGetResult | undefined;

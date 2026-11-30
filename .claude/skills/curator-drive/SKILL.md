@@ -1,6 +1,6 @@
 ---
 name: curator-drive
-description: Run a curation ask through the recipe editor's own curator (/curator, the local model on the workstation), then judge its held writes, approve the sure ones, leave the rest for Roger, write a review note, and turn each miss into a test case and a fix. Use when Roger asks Claude Code to have the curator do something or to check it — "ask the curator for 3 pulled pork recipes", "run it through /curator", "drive the curator", "see how the curator does on …", "rerun the curator cases". Not for editing recipes directly through the recipes MCP tools (that is recipe-curator).
+description: The way every recipe curation ask is done — importing, finding, planning or organizing recipes ("3 pulled pork recipes I don't already have", "import this recipe", "which of my recipes suit a milk frother", "plan Christmas with the pernil", "tag my soups as winter") — by running it through the recipe editor's own curator (/curator, the local model on the workstation), then judging its held writes, approving the sure ones, leaving the rest for Roger, writing a review note, and turning each miss into a test case and a fix. Also "run it through /curator", "drive the curator", "see how the curator does on …", "rerun the curator cases", and rerunning the cases after any change to the curator's code. Not for what the curator can't do — editing a recipe's text, a one-field fix, git — which stays with the recipes MCP tools (recipe-curator).
 ---
 
 # Drive the curator
@@ -10,6 +10,21 @@ The ask is `$ARGUMENTS` (or Roger's message).
 You (Claude Code) don't do the curation yourself here: the editor's curator
 does it, on the workstation's local model, and you review it (epic 51, D6).
 The run shows in `/curator` history with your note on it.
+
+## When to use it
+
+**Every curation ask goes through here** (Roger, 2026-11-30, epic 52's
+w01): importing recipes, finding them (on the web or among his own),
+planning meals, and organizing (tags, collections). Don't do these yourself
+with the `recipes` MCP tools, even when it would be quicker: running them
+through `/curator` is how its misses are found and fixed.
+
+Direct `recipes` tool calls (the `recipe-curator` skill) stay for what the
+curator can't do: editing a recipe's text (a step, a note, an ingredient
+line), a one-field fix (a tag, a yield, an image, a source), and git
+(status, log, pull, push). Also when Roger says to do it directly. When the
+editor is down or stale, or the GPU is busy (steps 1–2), tell Roger and
+wait; don't fall back to the tools on your own.
 
 Every call below goes through `.claude/skills/curator-drive/drive.sh`
 (from the repo root). It reads `RECIPE_API_URL` (default the workstation,
@@ -133,7 +148,20 @@ the main checkout, never `editor/content`):
    stand-in model — never a real model in tests.
 3. Open a PR; put the note's run id in it.
 
-## 9. Rerun the cases after a curator change
+## 9. After curator code changes, rerun the cases
+
+**Unasked** (Roger, 2026-11-30, epic 52's w03): after any change to the
+curator's code (`editor/controller/agent/*`, its intents, prompt, judge or
+tools), rerun every case in `curator-cases.json` before calling the change
+done.
+
+- **qwen3.5:9b first, when the GPU is free** (step 2: under 2 GB of VRAM in
+  use). Never pause, stop or message Roger's transcription lane
+  to free it: wait, or say the rerun is waiting for the GPU.
+- **Claude only up to $1 a run** (each run's line says its
+  `costEstimateUsd`).
+- **Each miss becomes a case and a fix** (step 8), then the cases run
+  again.
 
 On a scratch clone of the content (never `editor/content`), from the
 worktree with the change, GPU free as in step 2:

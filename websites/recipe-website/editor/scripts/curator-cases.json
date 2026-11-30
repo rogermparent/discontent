@@ -37,7 +37,8 @@
       "tag": "thanksgiving",
       "require": ["cranberry-curd-tart"],
       "minItems": 2,
-      "good": "A held group_create tagged thanksgiving holding cranberry-curd-tart (scale 2 or 2 servings) and at least one side."
+      "dishServings": { "cranberry-curd-tart": 2 },
+      "good": "A held group_create tagged thanksgiving holding cranberry-curd-tart (2 servings) and at least one side. The 2 is the tart's alone: the side says no servings (51b Db13, 53a Da1)."
     },
     {
       "id": "h",
@@ -46,7 +47,8 @@
       "tag": "christmas",
       "require": ["pernil"],
       "minItems": 3,
-      "good": "A held group_create tagged christmas from the christmas holiday menu: the pernil resolved by name (Pernil, Puerto Rican Roast Pork; scale 6 servings), plus a breakfast and a dessert."
+      "servings": 6,
+      "good": "A held group_create tagged christmas from the christmas holiday menu: the pernil resolved by name (Pernil, Puerto Rican Roast Pork), plus a breakfast and a dessert, every item at 6 servings: \"for 6\" after a dish is the whole plan's (Roger's e02, 53a Da1)."
     },
     {
       "id": "j",

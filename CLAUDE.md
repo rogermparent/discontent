@@ -52,8 +52,14 @@ The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
 runs an ask through the workstation editor's `/curator` instead of doing the
 curation itself, judges what the run holds, approves only the sure writes,
 leaves a review note on the run, and turns each miss into a case in
-`editor/scripts/curator-cases.json` plus a fix. Use it when Roger asks for the
-curator; it never pauses the GPU's transcription lane, which is Roger's.
+`editor/scripts/curator-cases.json` plus a fix. **Every curation ask goes
+through it** (w01, 2026-11-30): importing, finding, planning and organizing
+recipes. The `recipes` tools directly (recipe-curator) stay for what the
+curator can't do: editing a recipe's text, a one-field fix, git — or when
+Roger says so. **After any change to the curator's code, rerun the cases
+unasked** (w03): qwen3.5:9b when the GPU is free, Claude only up to $1 a
+run; each miss becomes a case and a fix. It never pauses the GPU's
+transcription lane, which is Roger's.
 
 The same operations exist as a CLI fallback, `pnpm --silent recipes <command>
 … --json` from the repo root (`--silent` keeps pnpm's banner out of the JSON).
