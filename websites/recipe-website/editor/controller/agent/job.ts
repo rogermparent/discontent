@@ -12,7 +12,8 @@
  *   (`transcript.ts`), with a final `end` record. A follow-up (`continues`)
  *   reads the run it continues back as `history`, and copies it first, so
  *   its own transcript is the whole conversation (Ec3).
- * - **Tools by model** (E6): Claude gets the 45, our `web_fetch` (paced,
+ * - **Tools by model** (E6): Claude gets the loop's 44 (Claude Code's 45
+ *   less `group_set_items`, 54b), our `web_fetch` (paced,
  *   403-polite, SSRF-guarded — never Anthropic's server fetch, which
  *   bypasses all three: 44a's finding) and Anthropic's server-side
  *   `web_search`. A local model gets `LOCAL_AGENT_TOOLS`, `web_fetch`, and

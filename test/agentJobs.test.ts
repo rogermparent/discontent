@@ -30,7 +30,10 @@ import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
 import { createLocalBackend } from "../websites/recipe-website/editor/cli/backend/local";
 import { main } from "../websites/recipe-website/editor/cli/index";
-import { AGENT_HELD_BACK } from "../websites/recipe-website/editor/controller/agent/tools";
+import {
+  AGENT_HELD_BACK,
+  AGENT_LOOP_HELD_BACK,
+} from "../websites/recipe-website/editor/controller/agent/tools";
 import {
   AGENT_TRANSCRIPT_MAX_BYTES,
   ConversationTooLongError,
@@ -44,7 +47,10 @@ import {
   readTranscript,
   type TranscriptRecord,
 } from "../websites/recipe-website/editor/controller/agent/transcript";
-import { LOCAL_AGENT_TOOLS } from "../websites/recipe-website/editor/controller/agent/prompt";
+import {
+  LOCAL_AGENT_TOOLS,
+  PLAN_RULE,
+} from "../websites/recipe-website/editor/controller/agent/prompt";
 import {
   ANTHROPIC_WEB_SEARCH_TOOL_TYPE,
   ANTHROPIC_WEB_SEARCH_TOOL_TYPE_NEWER,
@@ -313,15 +319,17 @@ describe("the agent job kind", () => {
     });
   });
 
-  it("offers Claude the 45, our web_fetch and its server web_search — none held back", async () => {
+  it("offers Claude the loop's 44, our web_fetch and its server web_search — none held back", async () => {
     const calls = stubFetch([{ content: [text("Nothing to do.")] }]);
     const started = await startAgentRun(ctx, { prompt: "hello" });
     await started.done;
 
     const { tools, system } = calls[0].body;
     const names = tools.map((tool) => String(tool.name));
-    expect(names).toHaveLength(47);
-    for (const held of AGENT_HELD_BACK) expect(names).not.toContain(held);
+    expect(names).toHaveLength(46);
+    for (const held of [...AGENT_HELD_BACK, ...AGENT_LOOP_HELD_BACK]) {
+      expect(names).not.toContain(held);
+    }
     /* Our fetch, a client tool with a schema (44a's finding, E6). */
     expect(tools.find((tool) => tool.name === "web_fetch")).toHaveProperty(
       "input_schema",
@@ -345,6 +353,69 @@ describe("the agent job kind", () => {
     expect(prompt).not.toContain("pnpm --silent recipes");
     expect(prompt).not.toContain("claude-code-only");
     expect(prompt).not.toContain("allowed-tools:");
+    /* 54b: a plan is a new group unless the ask names one. */
+    expect(prompt).toContain(PLAN_RULE);
+  });
+
+  it("can't replace an existing plan's items, asked or in a follow-up (54b, d04)", async () => {
+    const backend = createLocalBackend({ contentDirectory, inProcess: true });
+    for (const name of ["Roast Turkey", "Sage Stuffing", "Pecan Pie"]) {
+      await backend.createRecipe({ name, ingredients: ["1 thing"] });
+    }
+    await backend.createGroup({
+      name: "Thanksgiving",
+      kind: "meal-plan",
+      items: ["roast-turkey:Main", "sage-stuffing:Side"],
+    });
+    const items = async () =>
+      (await backend.getGroup("thanksgiving")).items.map((item) => item.recipe);
+    const replace = (id: string) =>
+      toolUse(id, "group_set_items", {
+        group: "thanksgiving",
+        items: ["pecan-pie:Dessert"],
+      });
+
+    /* Not held (the CLI's way), so a replacement would write at once. */
+    const calls = stubFetch([
+      { content: [replace("toolu_01")], stop: "tool_use" },
+      { content: [text("I couldn't replace it.")] },
+    ]);
+    const first = await startAgentRun(ctx, {
+      prompt: "plan Thanksgiving dessert",
+      hold: false,
+    });
+    await first.done;
+    const offered = (call: ModelCall) =>
+      call.body.tools.map((tool) => String(tool.name));
+    expect(offered(calls[0])).not.toContain("group_set_items");
+    expect(offered(calls[0])).toContain("group_create");
+    expect(calls[1].body.messages.at(-1)?.content[0]).toMatchObject({
+      type: "tool_result",
+      tool_use_id: "toolu_01",
+      is_error: true,
+    });
+    expect(String(calls[1].body.messages.at(-1)?.content[0].content)).toContain(
+      'unknown tool \\"group_set_items\\"',
+    );
+    expect(await items()).toEqual(["roast-turkey", "sage-stuffing"]);
+
+    /* A follow-up is the same loop, the same grant. */
+    const again = stubFetch([
+      { content: [replace("toolu_02")], stop: "tool_use" },
+      { content: [text("Still no.")] },
+    ]);
+    const second = await startAgentRun(ctx, {
+      prompt: "just replace its items with the pie",
+      runId: first.job,
+    });
+    await second.done;
+    expect(offered(again[0])).not.toContain("group_set_items");
+    expect(again[1].body.messages.at(-1)?.content[0]).toMatchObject({
+      type: "tool_result",
+      tool_use_id: "toolu_02",
+      is_error: true,
+    });
+    expect(await items()).toEqual(["roast-turkey", "sage-stuffing"]);
   });
 
   it("offers a local model the subset, and SearXNG's web_search only when set", async () => {
