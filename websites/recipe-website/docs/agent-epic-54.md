@@ -120,6 +120,140 @@ be an advanced option."
   did not change. The setting's hint says so: "Linked recipes an import
   brings in always take the site's name."
 
+### Results (54a)
+
+- **Code:**
+  - `controller/agent/takenSlugs.ts` (new): `readRenameTakenSlugs` (strict)
+    and `writeRenameTakenSlugs`. `src/settings/index.ts` adds
+    `curatorRenameTakenSlugs`.
+  - `review.ts`:
+    - review rows gain `taken` / `offerSlug` (`TakenSlug`);
+    - `ReviewDecisionInput.suffix`;
+    - `placedImportInput` takes a `reserved` map and answers `taken`;
+    - `runHeldCall` places a slug only with `place`;
+    - `curatorReview` and `applyReview` take `renameTaken`.
+  - `intents/online.ts`: Da1's hold under its own slug with
+    `takenBy` + `offerSlug`, the answer's words, and Da6's note for a run
+    that writes as it goes. `runner.ts` adds `renameTaken`. `job.ts` reads
+    the setting (or takes `renameTaken`) and hands it to the plan and to
+    the approval.
+  - `autoApprove.ts`: Da5's check at hold and again at approval;
+    `renameTaken`.
+  - `held.ts`: `takenWords`, with `renamedWords` sharing its wording.
+  - The route `/api/agent/<id>/review` takes `suffix`. The new
+    `/api/settings/curator` (`GET` / `PUT {renameTakenSlugs}`).
+  - Settings › Tools gets an **Advanced** heading and the "Taken slugs"
+    card (`CuratorAdvanced.tsx`, `curatorAdvancedActions.ts`).
+- **The page** (`ResultCards.tsx`):
+  - A pending card whose slug is taken shows, above its buttons, "“x” is
+    taken by your Y, from site: it can be imported as “x-site”, or
+    skipped." (`curator-taken`). It offers **Import as x-site** first
+    (posts `{call, apply: true, suffix: true}`), then Import (disabled,
+    described by that line) and Skip.
+  - Applied, the card says "Imported as “x-site” (“x” was taken by then).
+    Open it", with the same words as 53b's retry.
+  - A `slug_conflict` failure's line now names the recipe that holds the
+    slug. Before the review is read, the proposal's own `takenBy` says it.
+  - `postReview` takes `suffix`.
+- **drive.sh / the skill:** `drive.sh review` prints `[taken by your Y:
+suffix saves it as x-site]` (or "another pick:"). `drive.sh suffix <run>
+<call>…` posts the choice (real writes). The usage text now shows its
+  last line, "sourced, never printed.", which the old `2,21p` range cut
+  off. `curator-drive/SKILL.md` §6 "A taken slug (54a)": suffix only when
+  you would have approved it and it is not the same dish as the recipe
+  holding the slug; a plain approve fails as the conflict.
+- **Tests** (stand-in model, stubbed pages and SearXNG on 127.0.0.1; never
+  a real model):
+  - `test/curatorAutoApprove.test.ts`: 29, 7 of them new or changed.
+    - Default, two picks of one slug: the second is held `{url}` under its
+      own slug, with `takenBy.pick` + `offerSlug`, the answer's words, and
+      the review's `taken` / `offerSlug`. `suffix` with the first still
+      pending lands at `<slug>-<site>` (one commit, with the input it ran
+      with). The first's plain Import lands at its own slug.
+    - Default, a recipe of yours at the slug at hold time: held under it
+      and offered. A plain Import fails `slug_conflict` (no commit,
+      nothing renamed) and offers `retrySlug` with `taken`. `suffix` on
+      that failure lands.
+    - Default, taken after the hold: the review shows the offer before
+      the click, and a plain Import fails as the conflict.
+    - `suffix` is refused for a free slug and for `apply: false`, and is
+      "already reviewed" on a Skip. Nothing is written in any of the three.
+    - A run that writes as it goes leaves the page with Da6's note and no
+      commit. With `renameTaken`, it writes at the suffix.
+    - Auto-approve: `autoApprovalCheck` holds `takenBy` without
+      `renamedFrom` (yours, or a pick) and passes a renamed one. A pick
+      taken after the hold stays held with no commit, and the card offers
+      the suffix. With `renameTaken` it is applied at `<slug>-<site>`.
+    - The setting on: 53b's two tests now run with it on. One reads it
+      from `settings.json`: held at `<slug>-<site>`, nothing offered. The
+      other has `renameTaken` on `applyReview`, renamed at apply.
+  - `test/curatorSettingsRoute.test.ts` (new, 2): guest 401, read token
+    `GET` 200 / `PUT` 403, write token sets it on and off, a bad value
+    writes nothing. The switch reads on only for `true`, and is off for
+    `"true"`, `1`, `null`, `{}` and a file that does not parse.
+  - 50e unchanged: `linkedImport` and `linkedRecipes` pass as they were,
+    with no test edits.
+  - Playwright:
+    - `curator-intents.spec` gains "online: a pick whose slug is taken is
+      held under it, offering “Import as …”, the plain Import disabled
+      (54a)". It checks the taken line, a disabled Import with Skip
+      enabled, the other card untouched, the posted `suffix: true`, the
+      state line, Open it, and axe before and after. The stub answers
+      `suffix` the way it answers 53b's `retry`.
+    - `preferred-sources.spec` gains "Advanced: rename taken slugs
+      automatically": the heading, off by default, saved on, kept after a
+      reload, in the API, and off again, with axe.
+
+#### Gates (54a)
+
+Every gate ran through the heavy slot. Docker is CI's Playwright image.
+
+- `pnpm --filter recipe-editor typecheck` and `pnpm --filter recipe-website
+exec tsc --noEmit`: clean.
+- The curator, linked-recipe and preferred-sources files (21 files):
+  307 tests. The first run had 2 failures, both wrong expectations in the
+  new tests: a reserved pick's words carry its site, and a URL import's dry
+  run sets no `conflict`. After those fixes, `curatorAutoApprove` passes
+  29 / 29.
+- Full `pnpm exec vitest run`: **4,833 / 4,834, 228 files**. The one
+  failure was `makePatterns`' "under 200 ms" timing test, under machine
+  load (918 ms). This phase doesn't touch it, and it passes alone (27 / 27).
+- Playwright, Docker, production: the `curator-intents`,
+  `preferred-sources` and `curator` specs, **22 passed** (4.6 min). No
+  baseline moved.
+- Playwright, Docker, dev mode once (both specs changed):
+  `curator-intents` and `preferred-sources`, **14 passed** (3.5 min).
+- No real model was run. The w03 rerun of cases e–j after merge is the
+  orchestrator's. The case runner doesn't pass `renameTaken`, so it reads
+  its own settings (off unless saved): a taken slug is held under it and
+  still counts as a held import.
+
+#### Roger to confirm (54a)
+
+1. Da1/Da3: by default a taken slug waits under its own slug. The card
+   offers **Import as <slug>-<site>**, and the plain Import is disabled
+   with the reason beside it. Skip is still there.
+2. Da3: a plain Import posted anyway (the API, `drive.sh approve`, a
+   follow-up's review panel) fails as `slug_conflict` and is recorded
+   failed. The card then offers the same "Import as …" (53b's retry),
+   rather than refusing the Save up front.
+3. Da2: "another pick of this run" counts only while that pick is pending.
+   Skip it and the other card's own slug is free again, with a plain
+   Import.
+4. Da4: the setting lives under Settings › Tools › Advanced → "Taken slugs"
+   → "Rename taken slugs automatically (<slug>-<site>)", saved by the
+   card's Save. There is no CLI command, and only an explicit `true` is on.
+5. Da5: with the setting off, the curator's own approval of a preferred
+   source never imports a taken slug, even under the suffix. With it on,
+   53b's behaviour is kept.
+6. Da6: a run that writes as it goes (`pnpm recipes agent` without
+   `--hold`) skips a taken slug's page, and its Heads up says how to import
+   it with `--slug`. It moves on to the next page.
+7. Da7: linked recipes an import brings in (50e, e06) still take
+   `<slug>-<site>` without asking, whatever the setting.
+8. The state line after "Import as …" reads "Imported as “x-site” (“x” was
+   taken by then)", the same words as 53b's retry.
+
 ## 54b — Plans not overwritten
 
 ## 54c — More of the curator
