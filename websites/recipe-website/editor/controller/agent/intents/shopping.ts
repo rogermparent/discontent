@@ -87,7 +87,7 @@ export const SHOPPING_READ_SYSTEM = [
 export function shoppingAction(ask: string): ShoppingAction | undefined {
   const words = plainAsk(ask);
   if (
-    /\bbought\b|\bpicked up\b|\bjust got\b|\btick\b|\bcheck (?:off|it)\b|\bcross (?:\S+ ){0,4}off\b/.test(
+    /\bbought\b|\bpicked up\b|\bgrabbed\b|\b(?:i|we|just|also) got\b|\btick\b|\bcheck (?:off|it)\b|\bcross (?:\S+ ){0,4}off\b/.test(
       words,
     )
   )
@@ -108,16 +108,47 @@ export function shoppingAction(ask: string): ShoppingAction | undefined {
   return undefined;
 }
 
-/** "This week's plan", "the meal plan": a plan the ask means by its week. */
+/**
+ * "This week's plan", "next week's menu", "the weekly plan": a plan the ask
+ * means by its week. Only a week's words (54c review 2): "the meal plan for
+ * Christmas" is the Christmas plan, found by its name.
+ */
 export const WEEK_PLAN =
-  /\b(?:this|next|last) week'?s?(?: meal)? (?:plan|menu)\b|\bthe (?:week'?s?|weekly) (?:meal )?plan\b|\b(?:my|our|the) meal plan\b/;
+  /\b(?:this|next|last) week'?s?(?: meal)? (?:plan|menu)\b|\bthe (?:week'?s?|weekly) (?:meal )?plan\b|\b(?:plan|menu) for (?:this|next|last) week\b/;
+
+/** Which week `WEEK_PLAN` says: this one, the next or the last. */
+export function weekAsked(ask: string): "this" | "next" | "last" | undefined {
+  const found = WEEK_PLAN.exec(plainAsk(ask));
+  if (!found) return undefined;
+  return /\bnext\b/.test(found[0])
+    ? "next"
+    : /\blast\b/.test(found[0])
+      ? "last"
+      : "this";
+}
+
+/**
+ * A plan's own name in what the ask calls it: "the meal plan for Christmas"
+ * and "my Christmas plan" are "Christmas"; "my meal plan" is "" (which one?).
+ */
+export function planName(name: string): string {
+  return name
+    .replace(
+      /^(?:(?:the|my|our)\s+)?(?:meal\s+)?(?:plan|menu)\s+(?:for|of)\s+/i,
+      "",
+    )
+    .replace(/^(?:the|my|our)\s+/i, "")
+    .replace(/(?:'s)?\s*(?:meal\s+)?(?:plan|menu)$/i, "")
+    .replace(/^(?:meal\s+)?(?:plan|menu)$/i, "")
+    .trim();
+}
 
 /** The names in the ask's own words, after its verb. */
 export function shoppingNames(ask: string, action: ShoppingAction): string[] {
   const text = ask.replace(/[’‘]/g, "'");
   const after =
     action === "check"
-      ? /\b(?:bought|picked up|just got|tick|check off|cross off)\s+(.+)$/i.exec(
+      ? /\b(?:bought|picked up|grabbed|got|tick|check off|cross off)\s+(.+)$/i.exec(
           text,
         )?.[1]
       : action === "remove"
@@ -186,13 +217,73 @@ function listRows(raw: unknown): ListRow[] {
   });
 }
 
-/** The newest meal plan named for a week ("Week of Oct 19"), if any. */
-function weekPlan(bank: ThingBank): ResolvedThing | undefined {
-  const found = bank.groups.find((group) =>
-    /\bweek\b/i.test(`${group.name} ${group.slug.replace(/-/g, " ")}`),
-  );
+const DAY = 86_400_000;
+
+/**
+ * When a week's plan starts: the date its name says ("Week of 2026-11-30",
+ * "Week of Nov 30"), else the plan's own date.
+ */
+function weekStart(
+  group: { name: string; date?: number },
+  now: Date,
+): number | undefined {
+  const named = /\bweek of\s+(.+)$/i.exec(group.name)?.[1]?.trim();
+  if (named) {
+    const iso = /^(\d{4})-(\d{2})-(\d{2})\b/.exec(named);
+    if (iso) return Date.UTC(+iso[1], +iso[2] - 1, +iso[3]);
+    const read = Date.parse(
+      /\b\d{4}\b/.test(named) ? named : `${named} ${now.getUTCFullYear()}`,
+    );
+    if (!Number.isNaN(read)) return read;
+  }
+  return group.date;
+}
+
+/**
+ * The meal plan named for a week ("Week of Oct 19") that the ask means
+ * (54c review 2), by date: this week's starts within the last week, the
+ * next one's after today (within a fortnight), the last one's before this
+ * week's. `undefined` when none is — the answer asks for its name.
+ */
+export function weekPlan(
+  bank: ThingBank,
+  which: "this" | "next" | "last",
+  now: Date = new Date(),
+): ResolvedThing | undefined {
+  const today = now.getTime();
+  const weeks = bank.groups
+    .filter((group) =>
+      /\bweek\b/i.test(`${group.name} ${group.slug.replace(/-/g, " ")}`),
+    )
+    .flatMap((group) => {
+      const start = weekStart(group, now);
+      return start === undefined ? [] : [{ group, start }];
+    })
+    .sort((a, b) => b.start - a.start);
+  const started = weeks.filter((each) => each.start <= today);
+  const current = started.find((each) => each.start > today - 7 * DAY);
+  const found =
+    which === "this"
+      ? current
+      : which === "next"
+        ? [...weeks]
+            .reverse()
+            .find(
+              (each) => each.start > today && each.start <= today + 14 * DAY,
+            )
+        : started.find(
+            (each) =>
+              each !== current &&
+              each.start <= (current?.start ?? today) &&
+              each.start > (current?.start ?? today) - 14 * DAY,
+          );
   return found
-    ? { type: "group", slug: found.slug, name: found.name, how: "name" }
+    ? {
+        type: "group",
+        slug: found.group.slug,
+        name: found.group.name,
+        how: "name",
+      }
     : undefined;
 }
 
@@ -256,7 +347,8 @@ export async function runShopping(
     ? (read.action as ShoppingAction)
     : undefined;
   const action = shoppingAction(run.prompt) ?? modelAction ?? "show";
-  const weekly = WEEK_PLAN.test(plainAsk(run.prompt));
+  const week = weekAsked(run.prompt);
+  const weekly = week !== undefined;
   const modelRecipes = Array.isArray(read.recipes)
     ? read.recipes.flatMap((each) => {
         const row = rawObject(each);
@@ -266,10 +358,14 @@ export async function runShopping(
         return [{ name, scale: cleanScale(row.scale) }];
       })
     : [];
-  const modelItems = guardNames(read.items, run.prompt);
+  const modelItems = guardNames(read.items, run.prompt).filter(
+    (name) => !WEEK_PLAN.test(plainAsk(name)),
+  );
   const fallback =
-    modelRecipes.length + modelItems.length === 0 && !weekly
-      ? shoppingNames(run.prompt, action)
+    modelRecipes.length + modelItems.length === 0
+      ? shoppingNames(run.prompt, action).filter(
+          (name) => !WEEK_PLAN.test(plainAsk(name)),
+        )
       : [];
 
   /* 2. The list, and the one the ask names. */
@@ -366,12 +462,32 @@ export async function runShopping(
       ...modelItems,
       ...fallback,
     ];
-    if (weekly) {
-      const plan = weekPlan(bank);
+    if (week) {
+      const plan = weekPlan(bank, week);
       if (plan) names.unshift(plan.name);
+      else outcome.notes.push(weekUnknown(week, "take off"));
     }
     for (const name of names) {
-      const found = resolveSources(name, sources);
+      /* 54c review 1: a source by its whole name, then the lines named it,
+       * and only then a source by its words — when the model called it a
+       * recipe, or the ask says "the …" — so "take the eggs off" takes the
+       * eggs line, never all of Classic Eggs Benedict's. */
+      const isRecipe = modelRecipes.some((each) => each.name === name);
+      /* "the Christmas plan": a plan's lines, by the plan's name. */
+      const planFirst = /\b(?:plan|menu)\b/i.test(name);
+      const sourced = resolveSources(
+        planFirst ? planName(name) || name : name,
+        planFirst ? sources.filter((each) => each.kind === "group") : sources,
+      );
+      const lines = itemsNamed(name, items);
+      const found =
+        sourced.how === "name" ||
+        (planFirst && sourced.how !== undefined) ||
+        (lines.length === 0 &&
+          sourced.how !== undefined &&
+          (isRecipe || saysThe(run.prompt, name)))
+          ? sourced.found
+          : [];
       for (const source of found) {
         const input =
           source.kind === "recipe"
@@ -400,7 +516,6 @@ export async function runShopping(
         );
       }
       if (found.length > 0) continue;
-      const lines = itemsNamed(name, items);
       if (lines.length > 0) {
         run.say(`Taking ${name} off the list.`);
         const removed = await run.tool("shopping_remove", {
@@ -429,9 +544,6 @@ export async function runShopping(
   }
 
   /* add */
-  const again = /\bagain\b|\banother\b|\bmore\b|\bsecond\b/.test(
-    plainAsk(run.prompt),
-  );
   const scale = askedScale(run.prompt);
   const wanted: { name: string; scale?: string }[] = [
     ...modelRecipes,
@@ -439,32 +551,46 @@ export async function runShopping(
     ...[...modelItems, ...fallback].map((name) => ({ name })),
   ];
   const plain: string[] = [];
-  const things: { thing: ResolvedThing; scale?: string }[] = [];
-  if (weekly) {
-    const plan = weekPlan(bank);
-    if (plan) things.push({ thing: plan });
-    else {
-      outcome.notes.push(
-        "I couldn't tell which meal plan is this week's: name it (“put the Thanksgiving plan on the list”).",
-      );
-    }
+  const things: { thing: ResolvedThing; said: string; scale?: string }[] = [];
+  if (week) {
+    const plan = weekPlan(bank, week);
+    if (plan)
+      things.push({
+        thing: plan,
+        said: WEEK_PLAN.exec(plainAsk(run.prompt))![0],
+      });
+    else outcome.notes.push(weekUnknown(week, "put on the list"));
   }
   for (const each of wanted) {
     const isRecipe = modelRecipes.includes(
       each as (typeof modelRecipes)[number],
     );
     const planFirst = /\b(?:plan|menu)\b/i.test(each.name);
+    const lookup = planFirst ? planName(each.name) : each.name;
+    if (planFirst && !lookup) {
+      /* "my meal plan": which one? (54c review 2) */
+      outcome.notes.push(
+        "I couldn't tell which meal plan: name it (“put the Thanksgiving plan on the list”).",
+      );
+      continue;
+    }
     const thing = resolveThing(
-      each.name.replace(/\s+(?:plan|menu)$/i, ""),
+      lookup,
       bank,
       planFirst ? ["group", "recipe"] : ["recipe", "group"],
     );
     /* A plain thing is a recipe by its whole name, or by its words when the
      * ask says "the …" ("add the pernil"): "eggs" is not "Eggs Benedict". A
-     * recipe the model named may be found by its words. */
+     * recipe the model named may be found by its words, and so may a plan the
+     * ask calls one ("the Christmas plan"). */
     const byArticle = thing?.how === "words" && saysThe(run.prompt, each.name);
-    if (thing && (isRecipe || thing.how === "name" || byArticle)) {
-      things.push({ thing, ...(each.scale ? { scale: each.scale } : {}) });
+    const asPlan = planFirst && thing?.type === "group";
+    if (thing && (isRecipe || thing.how === "name" || byArticle || asPlan)) {
+      things.push({
+        thing,
+        said: each.name,
+        ...(each.scale ? { scale: each.scale } : {}),
+      });
     } else if (isRecipe) {
       outcome.notes.push(
         `I couldn't find a recipe or meal plan called “${each.name}”.`,
@@ -473,13 +599,13 @@ export async function runShopping(
       plain.push(each.name);
     }
   }
-  for (const { thing, scale: own } of things) {
+  for (const { thing, said, scale: own } of things) {
     const already = items.some((item) =>
       thing.type === "group"
         ? item.via?.[0] === thing.slug
         : item.recipe === thing.slug && !item.via?.length && !item.for?.length,
     );
-    if (already && !again) {
+    if (already && !asksAgain(run.prompt, said, things.length)) {
       outcome.notes.push(
         `${thingLink(thing)} is already on the list${where}: adding it again would add its lines twice, so I left it. Ask to add it again if you're making it twice.`,
       );
@@ -549,7 +675,7 @@ export function saysThe(ask: string, name: string): boolean {
 function resolveSources(
   name: string,
   sources: readonly ListSource[],
-): ListSource[] {
+): { found: ListSource[]; how?: ResolvedThing["how"] } {
   const bank: ThingBank = {
     recipes: [],
     terms: [],
@@ -562,12 +688,48 @@ function resolveSources(
     })),
   };
   const found = resolveThing(name, bank, ["group"]);
-  if (!found) return [];
+  if (!found) return { found: [] };
   const pick = sources[Number(found.slug)];
-  return sources.filter(
-    (source) =>
-      source === pick ||
-      source.slug === pick.slug ||
-      plainAsk(source.name) === plainAsk(pick.name),
+  return {
+    how: found.how,
+    found: sources.filter(
+      (source) =>
+        source === pick ||
+        source.slug === pick.slug ||
+        plainAsk(source.name) === plainAsk(pick.name),
+    ),
+  };
+}
+
+/** The ask's words for a week it names no plan for. */
+function weekUnknown(week: "this" | "next" | "last", doing: string): string {
+  return `I couldn't tell which meal plan is ${week} week's, so I didn't ${doing} anything for it: name it (“put the Thanksgiving plan on the list”).`;
+}
+
+/** The words that say a recipe goes on the list again (Dc7-1). */
+const AGAIN =
+  /\bagain\b|\bonce more\b|\banother (?:batch|lot|round|one)\b|\ba second (?:time|batch|lot|round)\b/;
+
+/**
+ * Whether the ask says to add `said` again (54c review 5): "again", "once
+ * more", "another batch", "a second time" — not "more" or "second" alone
+ * ("the pernil and some more limes"), and not "twice", which is the scale
+ * ×2 (`askedScale`). With several things, the words must be in `said`'s
+ * own part of the ask ("the chili, and the pernil again").
+ */
+export function asksAgain(ask: string, said: string, count = 1): boolean {
+  const words = plainAsk(ask);
+  if (count <= 1) return AGAIN.test(words);
+  const at = words.indexOf(plainAsk(said));
+  if (at < 0) return false;
+  const before = words.slice(Math.max(0, at - 24), at);
+  const after = words
+    .slice(at + plainAsk(said).length)
+    .split(/,|;|\band\b|\bplus\b|&/)[0];
+  return (
+    AGAIN.test(after) ||
+    /\b(?:another (?:batch|lot|round) of|a second (?:batch|lot|round) of)\s+(?:the\s+)?$/.test(
+      before,
+    )
   );
 }

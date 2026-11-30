@@ -663,6 +663,38 @@ describe("settleIntent", () => {
     ).toBe("intent_classify");
   });
 
+  it("doesn't take the model's write intent for an ask that says none of it (54c Dc2-1)", async () => {
+    for (const [ask, intent] of [
+      ["take 10 minutes off the pernil's cook time", "shopping"],
+      ["move the pernil to my list of favorites", "shopping"],
+      ["make the pernil spicier", "homepage"],
+      ["what goes with roast pork", "pantry"],
+    ] as const) {
+      expect(
+        await settleIntent("auto", ask, {
+          config,
+          job: NO_JOB,
+          chat: chatOf({ intent, why: "it said so" }),
+        }),
+        ask,
+      ).toMatchObject({ id: "any", by: "default" });
+    }
+    expect(
+      await settleIntent("auto", "we need eggs, can you add them to it", {
+        config,
+        job: NO_JOB,
+        chat: chatOf({ intent: "shopping", why: "the list" }),
+      }),
+    ).toMatchObject({ id: "any", by: "default" });
+    expect(
+      await settleIntent("auto", "we got eggs", {
+        config,
+        job: NO_JOB,
+        chat: chatOf({ intent: "pantry", why: "bought" }),
+      }),
+    ).toEqual({ id: "pantry", by: "model", why: "bought" });
+  });
+
   it("hands the job's cancel to the classify call (51b review 4)", async () => {
     const controller = new AbortController();
     const chat = vi.fn(

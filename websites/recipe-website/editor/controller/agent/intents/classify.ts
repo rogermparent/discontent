@@ -2,7 +2,9 @@
  * The intent of an ask the rules could not place (51b, D1): one small,
  * schema-bound model call, its answer checked against the eight (54c). A failed
  * call, or an answer that is not one of them, is the open loop (`any`,
- * `default`): the loop can do anything the plans can, only less surely.
+ * `default`): the loop can do anything the plans can, only less surely. So
+ * is a guess of the homepage, the pantry or the shopping list for an ask
+ * that says no word of it (Dc2-1, `modelMayGuess`): each holds a write.
  */
 import { readerLabel } from "../../llm/readerLabel";
 import type { JobContext } from "../../jobs/context";
@@ -12,6 +14,7 @@ import {
   INTENT_LABELS,
   guessIntent,
   isAgentIntent,
+  modelMayGuess,
   type AgentIntentChoice,
   type IntentChoice,
 } from "./guess";
@@ -105,6 +108,18 @@ export async function settleIntent(
       durationMs: answer.durationMs ?? 0,
     });
     const data = answer.data as { intent?: unknown; why?: unknown } | undefined;
+    if (isAgentIntent(data?.intent) && !modelMayGuess(data.intent, prompt)) {
+      /* Dc2-1: a write intent the ask says no word of is not taken. */
+      job.log.info(
+        "intent",
+        `the model guessed ${data.intent}, but the ask says nothing of it: the open loop runs`,
+      );
+      return {
+        id: "any",
+        by: "default",
+        why: "nothing in it narrows it down",
+      };
+    }
     if (isAgentIntent(data?.intent)) {
       const why = cleanText(data?.why, 80);
       return { id: data.intent, by: "model", ...(why ? { why } : {}) };

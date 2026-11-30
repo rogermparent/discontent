@@ -25,6 +25,7 @@ import {
   INTENT_LABELS,
   PLANNED_INTENTS,
   guessIntent,
+  modelMayGuess,
   type AgentIntentChoice,
 } from "../websites/recipe-website/editor/controller/agent/intents/guess";
 import { CLASSIFY_SYSTEM } from "../websites/recipe-website/editor/controller/agent/intents/classify";
@@ -34,22 +35,29 @@ import {
   UNFEATURE_HELD_BACK,
 } from "../websites/recipe-website/editor/controller/agent/intents/homepage";
 import {
+  coveringItem,
   guardNames,
   inAsk,
   itemName,
   resolveThing,
+  sameItem,
   splitNames,
   type ChangesOutcome,
   type ThingBank,
 } from "../websites/recipe-website/editor/controller/agent/intents/lists";
 import {
+  asksBought,
   pantryAction,
   pantryItems,
 } from "../websites/recipe-website/editor/controller/agent/intents/pantry";
 import {
   askedScale,
+  asksAgain,
+  planName,
   shoppingAction,
   shoppingNames,
+  weekAsked,
+  weekPlan,
 } from "../websites/recipe-website/editor/controller/agent/intents/shopping";
 import { AGENT_HELD_BACK } from "../websites/recipe-website/editor/controller/agent/tools/names";
 import { hasLivePlan } from "../websites/recipe-website/editor/controller/agent/planSteps";
@@ -73,8 +81,10 @@ import {
 } from "../websites/recipe-website/editor/controller/curation/inventory";
 import {
   addToShopping,
+  createShoppingList,
   readShoppingItems,
 } from "../websites/recipe-website/editor/controller/curation/shopping";
+import { createGroup } from "../websites/recipe-website/editor/controller/curation/groups";
 import {
   jobLabel,
   jobResources,
@@ -142,6 +152,49 @@ describe("the guess places the lists and the homepage (Dc2)", () => {
     expect(guessIntent("plan dinners for next week")?.id).toBe("plan");
     expect(guessIntent("tag the soups as winter")?.id).toBe("organize");
     expect(guessIntent("import https://example.com/pie")?.id).toBe("any");
+  });
+
+  it("sends no ask that only sounds like one to a write intent (54c review 3)", () => {
+    const cases: [string, string | undefined][] = [
+      /* Each was pantry, shopping or homepage at dd75ed81; each is back where
+       * it was before 54c (online, plan, mine, or no rule: the classifier). */
+      ["I picked up a new air fryer, find recipes for it online", "online"],
+      ["I bought a new cookbook, find me new recipes online", "online"],
+      ["take the pernil off my Christmas plan", "plan"],
+      ["feature recipes with lime", "mine"],
+      ["take 10 minutes off the pernil's cook time", undefined],
+      ["move the pernil to my list of favorites", undefined],
+      ["what could we cook for Thanksgiving", "plan"],
+      /* And their kin. */
+      ["I picked up a new air fryer, find recipes for it", "mine"],
+      ["I bought a new cookbook", undefined],
+      ["feature some dishes with lime", undefined],
+      ["what should we make for Christmas Eve?", "plan"],
+      ["take off 10 minutes from the bake time", undefined],
+    ];
+    const writes = new Set(["homepage", "pantry", "shopping"]);
+    for (const [ask, intent] of cases) {
+      const guessed = guessIntent(ask)?.id;
+      expect(guessed, ask).toBe(intent);
+      expect(writes.has(guessed ?? ""), ask).toBe(false);
+    }
+  });
+
+  it("takes the model's guess of a write intent only when the ask says its words (Dc2-1)", () => {
+    expect(
+      modelMayGuess("shopping", "take 10 minutes off the pernil's cook time"),
+    ).toBe(false);
+    expect(
+      modelMayGuess("shopping", "move the pernil to my list of favorites"),
+    ).toBe(false);
+    expect(modelMayGuess("pantry", "what goes with roast pork")).toBe(false);
+    expect(modelMayGuess("homepage", "make the pernil spicier")).toBe(false);
+    expect(modelMayGuess("shopping", "we need eggs on the list")).toBe(true);
+    expect(modelMayGuess("pantry", "we got eggs")).toBe(true);
+    expect(modelMayGuess("homepage", "show the pernil on the strip")).toBe(
+      true,
+    );
+    expect(modelMayGuess("mine", "anything at all")).toBe(true);
   });
 
   it("names the three as plans, and the model's classify offers them", () => {
@@ -302,6 +355,99 @@ describe("the readings in code", () => {
       resolveThing("christmas baking", bank, ["recipe", "group", "term"]),
     ).toMatchObject({ type: "group", slug: "christmas-baking" });
     expect(resolveThing("tofu scramble", bank)).toBeUndefined();
+  });
+});
+
+describe("the readings the review fixed (54c review 2, 4, 5, 6)", () => {
+  it("reads only a week's words as this week's plan, and a plan's own name", () => {
+    expect(weekAsked("put this week's plan on the list")).toBe("this");
+    expect(weekAsked("add next week's menu to the shopping list")).toBe("next");
+    expect(weekAsked("put last week's meal plan on the list")).toBe("last");
+    expect(weekAsked("add the weekly plan to the list")).toBe("this");
+    expect(weekAsked("add the meal plan for Christmas to the list")).toBe(
+      undefined,
+    );
+    expect(weekAsked("put my meal plan on the list")).toBe(undefined);
+    expect(planName("meal plan for Christmas")).toBe("Christmas");
+    expect(planName("my Christmas plan")).toBe("Christmas");
+    expect(planName("Thanksgiving menu")).toBe("Thanksgiving");
+    expect(planName("meal plan")).toBe("");
+  });
+
+  it("finds this, next and last week's plan by date", () => {
+    const now = new Date(Date.UTC(2026, 10, 30, 15));
+    const week = (name: string) => ({
+      type: "group" as const,
+      slug: name.toLowerCase().replace(/\s+/g, "-"),
+      name,
+      names: [name],
+    });
+    const bank: ThingBank = {
+      recipes: [],
+      terms: [],
+      groups: [
+        week("Week of 2026-12-07"),
+        week("Week of 2026-11-30"),
+        week("Week of 2026-11-23"),
+        { ...week("Christmas Dinner"), date: Date.UTC(2026, 11, 1) },
+      ],
+    };
+    expect(weekPlan(bank, "this", now)?.name).toBe("Week of 2026-11-30");
+    expect(weekPlan(bank, "next", now)?.name).toBe("Week of 2026-12-07");
+    expect(weekPlan(bank, "last", now)?.name).toBe("Week of 2026-11-23");
+    /* No week's plan this week: none, not the newest. */
+    expect(
+      weekPlan({ ...bank, groups: [week("Week of 2026-10-19")] }, "this", now),
+    ).toBeUndefined();
+  });
+
+  it("hears “I got”, “we got” and “grabbed” as bought", () => {
+    for (const ask of [
+      "I got eggs",
+      "we got eggs",
+      "we just got Campari",
+      "I picked up limes",
+      "grabbed some limes",
+    ]) {
+      expect(asksBought(ask), ask).toBe(true);
+      expect(shoppingAction(ask), ask).toBe("check");
+    }
+    expect(asksBought("I have eggs")).toBe(false);
+    expect(shoppingNames("we got eggs and limes", "check")).toEqual([
+      "eggs",
+      "limes",
+    ]);
+  });
+
+  it("adds a recipe again only for “again”, tied to it (Dc7-1)", () => {
+    expect(asksAgain("add the pernil again", "pernil")).toBe(true);
+    expect(asksAgain("add another batch of the pernil", "pernil")).toBe(true);
+    expect(asksAgain("put the pernil on a second time", "pernil")).toBe(true);
+    expect(asksAgain("add the pernil and some more limes", "pernil")).toBe(
+      false,
+    );
+    expect(asksAgain("add the pernil for the second party", "pernil")).toBe(
+      false,
+    );
+    expect(asksAgain("add the pernil twice", "pernil")).toBe(false);
+    expect(asksAgain("add the chili, and the pernil again", "chili", 2)).toBe(
+      false,
+    );
+    expect(asksAgain("add the chili, and the pernil again", "pernil", 2)).toBe(
+      true,
+    );
+  });
+
+  it("reads a pattern on hand as covering what it stands for (54c review 6)", () => {
+    expect(coveringItem("black beans", ["lime", "bean*"])).toBe("bean*");
+    expect(coveringItem("mayonnaise", ["/may(o|onnaise)/"])).toBe(
+      "/may(o|onnaise)/",
+    );
+    expect(coveringItem("black beans", ["any bean"])).toBe("any bean");
+    expect(coveringItem("chickpeas", ["bean*"])).toBeUndefined();
+    /* A pattern itself is read by `sameItem`, not covered. */
+    expect(coveringItem("beans", ["bean*"])).toBeUndefined();
+    expect(sameItem("beans", ["any bean"])).toBe("any bean");
   });
 });
 
@@ -670,6 +816,169 @@ describe("pantry: what's on hand", () => {
     expect(outcome.makeable).toBeDefined();
     expect(outcome.makeable!.link).toContain("/make");
     expect(result.text).toContain("What can I make?");
+  });
+});
+
+describe("pantry: the review's fixes (54c review 4, 6)", () => {
+  it("ticks what was bought on a saved list, not on hand", async () => {
+    await seed();
+    const party = await createShoppingList(ctx, { name: "Party" });
+    await addToShopping(
+      { ...ctx, shoppingList: party.list.id },
+      { items: ["Campari"] },
+    );
+    const { records, result } = await run("we got Campari", "pantry", {
+      intent_pantry_ask: { action: "add", items: ["Campari"] },
+    });
+    expect(held(records)).toEqual([
+      {
+        tool: "shopping_check",
+        input: { names: ["Campari"], list: party.list.id },
+      },
+    ]);
+    expect(changesOf(result)!.changes[0].words).toBe(
+      "Tick Campari on the shopping list “Party”",
+    );
+  });
+
+  it("says a pattern on hand covers what was bought, and holds nothing", async () => {
+    await seed();
+    await patchInventory(ctx, { add: ["bean*"] });
+    const { records, result } = await run("I bought black beans", "pantry", {
+      intent_pantry_ask: { action: "add", items: ["black beans"] },
+    });
+    expect(held(records)).toEqual([]);
+    expect(changesOf(result)!.notes).toEqual([
+      "black beans is on hand already: the pattern bean*, which stands for every line with a word starting “bean”.",
+    ]);
+  });
+
+  it("says what a pattern stood for when it comes off, and leaves one that only covers", async () => {
+    await seed();
+    await patchInventory(ctx, { add: ["bean*"] });
+    const out = await run("I'm out of beans", "pantry", {
+      intent_pantry_ask: { action: "remove", items: ["beans"] },
+    });
+    expect(held(out.records)).toEqual([
+      { tool: "inventory_remove", input: { items: ["bean*"] } },
+    ]);
+    expect(changesOf(out.result)!.changes[0].words).toBe(
+      "Take the pattern bean* off what's on hand (bean* stands for every line with a word starting “bean”)",
+    );
+    const black = await run("I'm out of black beans", "pantry", {
+      intent_pantry_ask: { action: "remove", items: ["black beans"] },
+    });
+    expect(held(black.records)).toEqual([]);
+    expect(changesOf(black.result)!.notes[0]).toContain(
+      "black beans isn't on hand by name: the pattern bean*",
+    );
+  });
+});
+
+describe("shopping: the review's fixes (54c review 1, 2, 5)", () => {
+  it("takes the eggs line off, never the whole of a recipe named for eggs", async () => {
+    await seed();
+    await addToShopping(ctx, { recipe: "classic-eggs-benedict" });
+    await addToShopping(ctx, { items: ["eggs"] });
+    for (const recipes of [[], [{ name: "eggs", scale: "" }]]) {
+      const { records } = await run("take the eggs off the list", "shopping", {
+        intent_shopping_ask: {
+          action: "remove",
+          recipes,
+          items: recipes.length ? [] : ["eggs"],
+          list: "",
+        },
+      });
+      const calls = held(records);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].tool).toBe("shopping_remove");
+      expect(calls[0].input).not.toHaveProperty("recipe");
+      const ids = (calls[0].input as { ids: string[] }).ids;
+      const items = await readShoppingItems(ctx);
+      const texts = items
+        .filter((item) => ids.includes(item.id))
+        .map((item) => item.text);
+      expect(texts).toContain("eggs");
+      expect(texts.every((text) => /\beggs?\b/i.test(text))).toBe(true);
+    }
+  });
+
+  it("puts the Christmas plan on the list, not this week's", async () => {
+    await seed();
+    await createGroup(ctx, {
+      name: "Christmas Dinner",
+      kind: "meal-plan",
+      items: ["pernil"],
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    await createGroup(ctx, {
+      name: `Week of ${today}`,
+      kind: "meal-plan",
+      items: ["daiquiri"],
+    });
+    const { records } = await run(
+      "add the meal plan for Christmas to the list",
+      "shopping",
+      {
+        intent_shopping_ask: {
+          action: "add",
+          recipes: [{ name: "the meal plan for Christmas", scale: "" }],
+          items: [],
+          list: "",
+        },
+      },
+    );
+    expect(held(records)).toEqual([
+      { tool: "shopping_add", input: { group: "christmas-dinner" } },
+    ]);
+    /* And this week's is still found by its week. */
+    const weekly = await run(
+      "put this week's plan on the shopping list",
+      "shopping",
+      {
+        intent_shopping_ask: {
+          action: "add",
+          recipes: [{ name: "this week's plan", scale: "" }],
+          items: [],
+          list: "",
+        },
+      },
+    );
+    expect(held(weekly.records)).toEqual([
+      { tool: "shopping_add", input: { group: `week-of-${today}` } },
+    ]);
+  });
+
+  it("doesn't add a recipe twice for “some more limes”", async () => {
+    await seed();
+    await addToShopping(ctx, { recipe: "pernil" });
+    const { records, result } = await run(
+      "add the pernil and some more limes",
+      "shopping",
+      {
+        intent_shopping_ask: {
+          action: "add",
+          recipes: [{ name: "pernil", scale: "" }],
+          items: ["limes"],
+          list: "",
+        },
+      },
+    );
+    expect(held(records)).toEqual([
+      { tool: "shopping_add", input: { items: ["limes"] } },
+    ]);
+    expect(result.text).toContain("is already on the list");
+    const again = await run("add the pernil again", "shopping", {
+      intent_shopping_ask: {
+        action: "add",
+        recipes: [{ name: "pernil", scale: "" }],
+        items: [],
+        list: "",
+      },
+    });
+    expect(held(again.records)).toEqual([
+      { tool: "shopping_add", input: { recipe: "pernil" } },
+    ]);
   });
 });
 

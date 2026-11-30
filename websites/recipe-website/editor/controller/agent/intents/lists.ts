@@ -13,11 +13,22 @@
  */
 import { nameWords } from "recipe-website-common/util/closeRecipeName";
 import { fold } from "recipe-website-common/util/fold";
+import { queryName } from "recipe-website-common/util/ingredientNames";
+import {
+  matcherOf,
+  sameMatcher,
+  type IngredientMatcher,
+} from "recipe-website-common/util/matchers";
+import { MAIN_SHOPPING_LIST } from "recipe-website-common/util/shoppingLists";
 import { shoppingNameOf } from "recipe-website-common/util/shoppingView";
 import type { ShoppingItem } from "recipe-website-common/util/shoppingTypes";
 import { listGroups } from "../../curation/groups";
 import { readAllRecipeRows } from "../../curation/recipes";
-import { onList, readShoppingItems } from "../../curation/shopping";
+import {
+  onList,
+  readShoppingItems,
+  readShoppingLists,
+} from "../../curation/shopping";
 import { listTerms } from "../../curation/terms";
 import type { IntentRun } from "./runner";
 import { cleanText, resolveDish, type NamedRecipe } from "./text";
@@ -117,6 +128,8 @@ export function thingLink(thing: ThingRef): string {
 interface Candidate extends ThingRef {
   /** Every name it answers to (a term's label, slug and aliases). */
   names: string[];
+  /** A meal plan's date (this week's plan is found by it). */
+  date?: number;
 }
 
 /** The candidates a plan may name, read once per run. */
@@ -165,6 +178,7 @@ export async function readThingBank(
       slug: group.slug,
       name: group.name || group.slug,
       names: [group.name, group.slug].filter(Boolean),
+      ...(typeof group.date === "number" ? { date: group.date } : {}),
     })),
     terms: termRows.map((term) => ({
       type: "term",
@@ -324,16 +338,108 @@ export function plainAsk(ask: string): string {
 /* On hand and on the list                                              */
 /* ------------------------------------------------------------------ */
 
-/** The item of `list` that `name` is (folded, plurals aside), if any. */
+/**
+ * The item of `list` that `name` is (folded, plurals aside; a matcher by its
+ * matcher, so "beans" is `any bean`), if any.
+ */
 export function sameItem(
   name: string,
   list: readonly string[],
 ): string | undefined {
   const wanted = key(name);
   const plain = fold(name).trim();
+  const matcher = matcherOf(name);
   return list.find(
-    (each) => fold(each).trim() === plain || key(each) === wanted,
+    (each) =>
+      fold(each).trim() === plain ||
+      key(each) === wanted ||
+      (!!matcher && sameMatcher(matcher, matcherOf(each))),
   );
+}
+
+/** A pattern or family item (43m) that can stand for things, else `undefined`. */
+export function itemMatcher(item: string): IngredientMatcher | undefined {
+  const matcher = matcherOf(item);
+  return matcher && !matcher.error ? matcher : undefined;
+}
+
+/**
+ * The pattern item of `list` that covers `name` (54c review 6): with `bean*`
+ * on hand, "black beans" is on hand already. Never for a name that is itself
+ * a pattern ("beans" is `any bean`, which `sameItem` reads).
+ */
+export function coveringItem(
+  name: string,
+  list: readonly string[],
+): string | undefined {
+  if (matcherOf(name)) return undefined;
+  const line = queryName(name);
+  if (line.words.length === 0) return undefined;
+  return list.find((each) => itemMatcher(each)?.member(line));
+}
+
+/** What an on-hand pattern stands for: "every line with a word starting “bean”". */
+export function patternMeaning(item: string): string {
+  const matcher = itemMatcher(item);
+  if (!matcher) return item;
+  if (matcher.kind === "family") return `every ${matcher.noun}`;
+  if (matcher.kind === "prefix") {
+    return `every line with a word starting “${matcher.text.replace(/\*+$/, "")}”`;
+  }
+  return "every line it matches";
+}
+
+/** "the pattern bean*, which stands for every line with a word starting “bean”". */
+export function patternWords(item: string): string {
+  const matcher = itemMatcher(item);
+  if (!matcher) return item;
+  const name =
+    matcher.kind === "family"
+      ? `“${matcher.text}”`
+      : `the pattern ${matcher.text}`;
+  return `${name}, which stands for ${patternMeaning(item)}`;
+}
+
+/**
+ * What of `names` is on hand (`onHand`), each by the list's own item — the
+ * same item, or a pattern covering it — and what is not.
+ */
+export function onHandOf(
+  names: readonly string[],
+  onHand: readonly string[],
+): {
+  same: { name: string; item: string }[];
+  covered: { name: string; item: string }[];
+  absent: string[];
+} {
+  const same: { name: string; item: string }[] = [];
+  const covered: { name: string; item: string }[] = [];
+  const absent: string[] = [];
+  for (const name of names) {
+    const item = sameItem(name, onHand);
+    const cover = item ? undefined : coveringItem(name, onHand);
+    if (item) same.push({ name, item });
+    else if (cover) covered.push({ name, item: cover });
+    else absent.push(name);
+  }
+  return { same, covered, absent };
+}
+
+/** "black beans is already on hand: bean* covers it." */
+export function alreadyOnHandNotes(
+  same: readonly { item: string }[],
+  covered: readonly { name: string; item: string }[],
+): string[] {
+  const notes: string[] = [];
+  if (same.length > 0) {
+    notes.push(
+      `${namesWords(same.map((each) => each.item))} ${same.length === 1 ? "is" : "are"} already on hand.`,
+    );
+  }
+  for (const each of covered) {
+    notes.push(`${each.name} is on hand already: ${patternWords(each.item)}.`);
+  }
+  return notes;
 }
 
 /** The shopping list's items, the list a plan names (main without one). */
@@ -391,9 +497,14 @@ export function changeOf(
 /**
  * "I bought …" (54c, Dc4), the pantry's and the shopping list's alike: what
  * is on the shopping list and not ticked is ticked (one held
- * `shopping_check` by name); what is not on the list goes on what's on hand
- * (one held `inventory_add`), but for what is there already. What is
- * already ticked, or already on hand, is said.
+ * `shopping_check` by name per list); what is not on the list goes on what's
+ * on hand (one held `inventory_add`), but for what is there already (or a
+ * pattern covers). What is already ticked, or already on hand, is said.
+ *
+ * With no list named, every list is read — the main list first, then the
+ * saved ones (50d) — and a name is ticked on the first that holds it
+ * unticked (54c review 4): eggs on the Thanksgiving list are bought from it,
+ * not put on hand.
  */
 export async function boughtChanges(
   run: IntentRun,
@@ -402,27 +513,45 @@ export async function boughtChanges(
 ): Promise<{ changes: HeldChange[]; notes: string[] }> {
   const changes: HeldChange[] = [];
   const notes: string[] = [];
-  const items = await readListItems(run, list);
-  const tick: string[] = [];
+  const lists: { id?: string; name?: string; items: ShoppingItem[] }[] = list
+    ? [{ id: list, items: await readListItems(run, list) }]
+    : [
+        { items: await readListItems(run) },
+        ...(await Promise.all(
+          (await readShoppingLists(run.ctx).catch(() => []))
+            .filter((each) => !each.main && each.id !== MAIN_SHOPPING_LIST)
+            .map(async (each) => ({
+              id: each.id,
+              name: each.name,
+              items: await readListItems(run, each.id),
+            })),
+        )),
+      ];
+  const tick = new Map<number, string[]>();
   const ticked: string[] = [];
   const rest: string[] = [];
   for (const name of names) {
-    const matches = itemsNamed(name, items);
-    if (matches.some((item) => !item.checked)) tick.push(name);
-    else if (matches.length > 0) ticked.push(name);
+    const at = lists.findIndex((each) =>
+      itemsNamed(name, each.items).some((item) => !item.checked),
+    );
+    if (at >= 0) tick.set(at, [...(tick.get(at) ?? []), name]);
+    else if (lists.some((each) => itemsNamed(name, each.items).length > 0))
+      ticked.push(name);
     else rest.push(name);
   }
-  if (tick.length > 0) {
-    run.say(`Ticking ${namesWords(tick)} on the shopping list.`);
+  for (const [at, ticking] of tick) {
+    const { id, name: listName, items } = lists[at];
+    const where = listName ? ` “${listName}”` : "";
+    run.say(`Ticking ${namesWords(ticking)} on the shopping list${where}.`);
     const answer = await run.tool("shopping_check", {
-      names: tick,
-      ...(list ? { list } : {}),
+      names: ticking,
+      ...(id ? { list: id } : {}),
     });
     changes.push(
       changeOf(answer, {
         tool: "shopping_check",
-        words: `Tick ${namesWords(tick)} on the shopping list`,
-        items: tick.flatMap((name) =>
+        words: `Tick ${namesWords(ticking)} on the shopping list${where}`,
+        items: ticking.flatMap((name) =>
           itemsNamed(name, items)
             .filter((item) => !item.checked)
             .map((item) => item.text),
@@ -439,13 +568,8 @@ export async function boughtChanges(
   }
   if (rest.length > 0) {
     const have = onHand ?? (await readOnHand(run));
-    const already = rest.filter((name) => sameItem(name, have));
-    const add = rest.filter((name) => !sameItem(name, have));
-    if (already.length > 0) {
-      notes.push(
-        `${namesWords(already.map((name) => sameItem(name, have)!))} ${already.length === 1 ? "is" : "are"} already on hand.`,
-      );
-    }
+    const { same, covered, absent: add } = onHandOf(rest, have);
+    notes.push(...alreadyOnHandNotes(same, covered));
     if (add.length > 0) {
       run.say(`Adding ${namesWords(add)} to what's on hand.`);
       const answer = await run.tool("inventory_add", { items: add });

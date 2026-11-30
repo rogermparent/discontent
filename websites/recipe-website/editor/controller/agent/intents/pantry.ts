@@ -24,15 +24,19 @@
  */
 import type { IntentRun } from "./runner";
 import {
+  alreadyOnHandNotes,
   boughtChanges,
   changeOf,
   changesAnswer,
   guardNames,
+  itemMatcher,
   namesWords,
+  onHandOf,
+  patternMeaning,
+  patternWords,
   plainAsk,
   rawObject,
   readOnHand,
-  sameItem,
   splitNames,
   type ChangesOutcome,
   type MakeableRow,
@@ -78,7 +82,7 @@ export function pantryAction(ask: string): PantryAction | undefined {
   )
     return "remove";
   if (
-    /\bbought\b|\bpicked up\b|\b(?:i|we) (?:just )?(?:got|have)\b|\badd\b|\bput\b/.test(
+    /\bbought\b|\bpicked up\b|\bgrabbed\b|\b(?:i|we) (?:just |also )?(?:got|have)\b|\badd\b|\bput\b/.test(
       words,
     )
   )
@@ -86,9 +90,14 @@ export function pantryAction(ask: string): PantryAction | undefined {
   return undefined;
 }
 
-/** "I bought …": the add that ticks the shopping list first (Dc4). */
+/**
+ * "I bought …": the add that ticks the shopping list first (Dc4) — "we got",
+ * "I picked up" and "grabbed" too (54c review 4); "I have eggs" is not.
+ */
 export function asksBought(ask: string): boolean {
-  return /\bbought\b|\bpicked up\b|\bjust got\b/.test(plainAsk(ask));
+  return /\bbought\b|\bpicked up\b|\bgrabbed\b|\b(?:i|we|just|also) got\b/.test(
+    plainAsk(ask),
+  );
 }
 
 /** The items in the ask's own words, after its verb. */
@@ -101,7 +110,9 @@ export function pantryItems(ask: string, action: PantryAction): string[] {
         ? /\b(?:out of|used up|used the last of|finished (?:off )?|no more|remove|take)\s+(.+)$/i.exec(
             text,
           )?.[1]
-        : /\b(?:bought|picked up|got|have|add|put)\s+(.+)$/i.exec(text)?.[1];
+        : /\b(?:bought|picked up|grabbed|got|have|add|put)\s+(.+)$/i.exec(
+            text,
+          )?.[1];
   if (!after) return [];
   const cut = after
     .replace(
@@ -262,11 +273,15 @@ export async function runPantry(
   if (action === "show" || items.length === 0) {
     /* "Do I have eggs?": each item asked about, said. */
     if (action === "show" && items.length > 0) {
-      const have = items.filter((item) => sameItem(item, onHand));
-      const lack = items.filter((item) => !sameItem(item, onHand));
-      if (have.length > 0) {
+      const { same, covered, absent: lack } = onHandOf(items, onHand);
+      if (same.length > 0) {
         outcome.notes.push(
-          `${namesWords(have.map((item) => sameItem(item, onHand)!))} ${have.length === 1 ? "is" : "are"} on hand.`,
+          `${namesWords(same.map((each) => each.item))} ${same.length === 1 ? "is" : "are"} on hand.`,
+        );
+      }
+      for (const each of covered) {
+        outcome.notes.push(
+          `${each.name} is on hand: ${patternWords(each.item)}.`,
         );
       }
       if (lack.length > 0) {
@@ -307,13 +322,8 @@ export async function runPantry(
   }
 
   if (action === "add") {
-    const already = items.filter((item) => sameItem(item, onHand));
-    const add = items.filter((item) => !sameItem(item, onHand));
-    if (already.length > 0) {
-      outcome.notes.push(
-        `${namesWords(already.map((item) => sameItem(item, onHand)!))} ${already.length === 1 ? "is" : "are"} already on hand.`,
-      );
-    }
+    const { same, covered, absent: add } = onHandOf(items, onHand);
+    outcome.notes.push(...alreadyOnHandNotes(same, covered));
     if (add.length > 0) {
       run.say(`Adding ${namesWords(add)} to what's on hand.`);
       const added = await run.tool("inventory_add", { items: add });
@@ -330,23 +340,40 @@ export async function runPantry(
     return { text: changesAnswer(outcome, run.hold), outcome };
   }
 
-  /* remove: by the list's own spelling; what isn't there is said. */
-  const there = items
-    .map((item) => sameItem(item, onHand))
-    .filter((item): item is string => !!item);
-  const absent = items.filter((item) => !sameItem(item, onHand));
+  /* remove: by the list's own spelling; what isn't there is said. A pattern
+   * taken off says what it stood for; one only covering the name is left
+   * (54c review 6). */
+  const { same, covered, absent } = onHandOf(items, onHand);
+  const there = [...new Set(same.map((each) => each.item))];
   if (absent.length > 0) {
     outcome.notes.push(
       `${namesWords(absent)} ${absent.length === 1 ? "isn't" : "aren't"} on hand, so there's nothing to take off.`,
     );
   }
+  for (const each of covered) {
+    outcome.notes.push(
+      `${each.name} isn't on hand by name: ${patternWords(each.item)}, so I left it. Ask to take ${each.item} off if you're out of all of them.`,
+    );
+  }
   if (there.length > 0) {
-    run.say(`Taking ${namesWords(there)} off what's on hand.`);
+    const patterns = there.filter((item) => itemMatcher(item));
+    const said = there.map((item) => {
+      const matcher = itemMatcher(item);
+      return !matcher
+        ? item
+        : matcher.kind === "family"
+          ? `“${item}”`
+          : `the pattern ${item}`;
+    });
+    const meant = patterns
+      .map((item) => `${item} stands for ${patternMeaning(item)}`)
+      .join("; ");
+    run.say(`Taking ${namesWords(said)} off what's on hand.`);
     const removed = await run.tool("inventory_remove", { items: there });
     outcome.changes.push(
       changeOf(removed, {
         tool: "inventory_remove",
-        words: `Take ${namesWords(there)} off what's on hand`,
+        words: `Take ${namesWords(said)} off what's on hand${meant ? ` (${meant})` : ""}`,
         items: there,
         href: "/make",
         hrefWords: "Open What can I make?",
