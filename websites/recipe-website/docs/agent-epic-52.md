@@ -424,6 +424,258 @@ clone, stopping at $5; a table of pass rate, turns, seconds and dollars.
 Then the online plan prefers the same dish's web page over a video, with a
 case.
 
+### Results (52e)
+
+#### How the runs were made
+
+- **The runner.** 51a's `scripts/agent-measure.ts` has no Claude switch:
+  `--model` sets `RECIPE_LLM_MODEL`, and the API comes from the
+  environment. So the runs used the Pi's shape, as 46k did:
+  `RECIPE_LLM_API=anthropic`, `RECIPE_LLM_API_KEY` set from `editor/.env`'s
+  `RECIPE_LLM_CLAUDE_API_KEY` (read by name, never printed),
+  `RECIPE_LLM_URL=https://api.anthropic.com`, `--model claude-sonnet-5`,
+  `--intent auto`, `RECIPE_SEARCH_URL` set to SearXNG. With the API set to
+  anthropic, every model call in a run goes to Claude: the plan's reads,
+  the judge, and an import's extractor. **No local model was called.**
+  Every `llm.*` step in the job logs names `claude-sonnet-5`, and no log
+  mentions Ollama or qwen.
+- **The corpus.** A scratch clone of the content repo, checked out at
+  `e9f34a56`, the commit epic 51's qwen3.5:9b runs used, so the two models
+  read the same 1,007 recipes. The harness reindexes it and resets it
+  between runs. A first e run at today's HEAD (`537bca11`, 1,014 recipes)
+  held 1 of 3. Roger now has more pulled pork, and four of the web's top
+  pages read as "close to yours".
+- **Polite scraping.** Every run was sequential. The machine-wide per-site
+  slot (37b) kept requests to one host 15 s apart across runs. One 403
+  retry, then the host is dropped: `howtobbqright.com` was dropped on every
+  run.
+- **Cost.** Each run's `costEstimateUsd` was added to a running total, and
+  the next run would not start once that total passed $4.50. **Spent: $2.00
+  in all** ($2.0045), across 45 runs.
+
+#### The table (Claude Sonnet 5, cases e–i, 3 runs each, on `origin/main` 4cabeb02)
+
+qwen3.5:9b's numbers are epic 51's (scratch clone `e9f34a56`,
+`--intent auto`): `tmp/51/51b/qwen3.5-9b-2.jsonl` for e, g and h, and
+`tmp/51/case-i/runs.jsonl` for f and i after Db18. Seconds are wall time,
+min–max (median). "Turns" counts model calls. A plan's turns are its
+schema-bound reads and judge calls.
+
+| Case                | Model           | Pass  | Turns | Tool calls | Seconds    | $ per run | $ for 3 |
+| ------------------- | --------------- | ----- | ----- | ---------- | ---------- | --------- | ------- |
+| e (pulled pork)     | qwen3.5:9b      | 3 / 3 | 1     | 11–12      | 54–85 (60) | 0         | 0       |
+| e                   | claude-sonnet-5 | 2 / 3 | 1     | 10–13      | 38–87 (58) | 0.0012    | 0.0036  |
+| f (frother)         | qwen3.5:9b      | 3 / 3 | 5     | 6          | 46–77 (48) | 0         | 0       |
+| f                   | claude-sonnet-5 | 3 / 3 | 5     | 7–8        | 19–23 (21) | 0.067     | 0.20    |
+| i (frother, strict) | qwen3.5:9b      | 3 / 3 | 5     | 6          | 47–54 (50) | 0         | 0       |
+| i                   | claude-sonnet-5 | 3 / 3 | 5     | 8          | 19–21 (20) | 0.067     | 0.20    |
+| g (Thanksgiving)    | qwen3.5:9b      | 3 / 3 | 3     | 2          | 30–41 (30) | 0         | 0       |
+| g                   | claude-sonnet-5 | 3 / 3 | 3     | 2          | 13–17 (14) | 0.041     | 0.12    |
+| h (Christmas)       | qwen3.5:9b      | 3 / 3 | 5     | 2          | 50–67 (51) | 0         | 0       |
+| h                   | claude-sonnet-5 | 3 / 3 | 5     | 2          | 20–23 (21) | 0.070     | 0.21    |
+| **total**           | claude-sonnet-5 | 14/15 |       |            |            |           | 0.74    |
+
+- **e's miss** (run 3) is the one this phase fixes. The plan held 2 of 3,
+  and one of the 2 was a YouTube video. Run 2 passed, but also with a video
+  as its third import. Run 1 at HEAD held only a video. In all three, the
+  pages fell short because of close names and sites that refused, so the
+  Db12 fallback read the video.
+- **A miss only Claude made** (fixed here, De2). Claude's read of "3
+  pulled pork recipes I don't already have" put the ask's framing into the
+  constraints every time: "not already have", "not already in my
+  collection". The plan adds constraints to the query, so the web was
+  searched for "pulled pork recipe not already have", and the open-web
+  results were mostly roundups. qwen3.5:9b answered `[]`.
+- **f and i:** Claude's fits were the London fog, both hot chocolates, the
+  eggnog latte and the pumpkin spice latte. Its maybes were champurrado
+  and Tom and Jerry. The slow-cooker chocolate and the panna cotta were
+  never fits.
+- **g:** the tart at 2 servings, plus a different judged side in each run:
+  cornbread, make-ahead mashed potatoes, roasted Brussels sprouts.
+- **h:** the pernil at ×3/4, eggnog pancakes and cranberry blondies. In
+  run 3 Claude read "the pernil for 6" as that dish's servings alone, so
+  the breakfast and the dessert stayed unscaled. The scorer passes it, and
+  the ask can be read either way (Roger to confirm 2).
+
+#### The open loop on Claude, once each (no intent; `INTENT=none`)
+
+The plans pass because code does the work. The model only reads the ask,
+judges and picks. To see what Claude does on its own, each case was run
+once on the open loop: the full skill prompt and the 46 tools, as
+`/curator` runs an "any" ask.
+
+| Case | Pass  | Turns | Calls | Seconds | $    | What it did                                                                                                                                                                                                                                                                         |
+| ---- | ----- | ----- | ----- | ------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| e    | 0 / 1 | 9     | 16    | 152     | 0.79 | Held three good, different recipes (Kalua pork, slow-cooker sandwiches, Instant Pot), cited and tagged. It read each page with `page_inspect` and held a `recipe_create` instead of a `recipe_import`. The scorer counts imports only, so this scores 0. Read by eye, it is a pass. |
+| f    | 0 / 1 | 3     | 3     | 13      | 0.06 | Searched for the word "frother" and named only the eggnog latte and the London fog. This is Db16's miss: matching the tool's name, not what suits it.                                                                                                                               |
+| i    | 0 / 1 | 3     | 3     | 12      | 0.06 | The same as f.                                                                                                                                                                                                                                                                      |
+| g    | 0 / 1 | 5     | 9     | 102     | 0.23 | Held a `group_set_items` that replaced the items of the existing "Thanksgiving" group with a new menu. It made no plan of its own, and approving it would have overwritten a group.                                                                                                 |
+| h    | 0 / 1 | 4     | 4     | 19      | 0.10 | Read the menu, then asked which breakfast and which dessert instead of making the plan.                                                                                                                                                                                             |
+
+Turn 1 of every loop run is about 55,200 Claude tokens: the system prompt
+(the skill and its worked transcripts) plus the 46 tool schemas. The first
+run of a 5-minute cache window writes it ($0.14). Each turn after that
+reads it from the cache for about $0.013.
+
+#### Where Claude is worth its cost
+
+On e–i, Claude and qwen3.5:9b score the same, because the intents are plans
+in code (51b): the model's part is small and checked. Claude is 2–2.5×
+faster where the model does the work (mine's judge and plan's reads: 20 s
+against 50 s), and it costs $0.04–0.07 a run there. On online it costs
+about $0.001 a run and is no faster, because the time goes to the web and
+the polite gaps. So on the workstation, where qwen3.5:9b runs these plans
+for free, Claude buys speed but no better answers. Its cost is worth paying
+in three places:
+
+- **The Pi**, which has no local model (its AI is the Claude API only). There a plan
+  costs cents.
+- **Asks no plan covers** ("any", "organize", follow-ups). These run on
+  the open loop, where qwen's 8-tool view can't group, plan or tag in bulk
+  (44e). Claude's loop cost $0.06–0.79 a run here. Its e answer was good,
+  but its misses on f, g and h are the reason the plans exist, so its loop
+  writes still need the held review.
+- **The judge alone**, if speed matters. Every case passed with code doing
+  the work, and the judge is the one model step that took real time.
+
+#### The online plan prefers a page over a video (De1–De4)
+
+`controller/agent/intents/online.ts`:
+
+- **De1 — a page of the dish before its video.** When the reading reaches
+  a video (the pages left fewer than N, as in Db12), the plan first checks
+  whether a page already read is the same dish (`closeRecipeName` against
+  `videoDish(title)`). If one is, the video is left out ("Leaving out the
+  video on youtube.com: … is the same dish"). Otherwise the plan searches
+  the video's dish as a page: `videoDish` takes the title's dish up to the
+  first `:` `!` `?` `(` `[` `|` that leaves two words of a dish, so "Pulled
+  Pork Party for One: No Slow Cooker Needed!" becomes "Pulled Pork Party
+  for One". It reads what that search finds through the usual checks
+  (already yours, close to yours, one page a site, lists and shops never).
+  The first page with a recipe stands in for the video. The video is read
+  only when no page comes. If a page that stood in for a video then fails
+  its import, the plan reads that video after all, through the same checks.
+- **De2 — the read's constraints lose the ask's framing.**
+  `searchConstraints` drops a constraint whose every word is framing
+  ("not already have", "new ones", "I don't have them yet"). "No dairy",
+  "not spicy" and "slow cooker" stay. The read's prompt now also says
+  "never the ask's framing".
+- **De3 — the reads in a video's place are the video's own.** The 6-read
+  cap (30-D5) stays for the search's pages. A video's stand-in pages are
+  read beside the cap, at most `ONLINE_VIDEO_PAGE_READS` (3), so the video
+  keeps its slot. Without De3, the first build's runs (`after1` below) spent
+  the last read on a stand-in page with no recipe and then had no read left
+  for anything, which left e at 0/3.
+- **De4 — then the subject's own second search.** A blog's page often has
+  no recipe data (`partial`), and the dish's search on real pulled pork
+  found only such pages. So the stand-in pages come from the video's dish
+  search (at most 2 of them, `ONLINE_VIDEO_PAGE_READS_PER_SEARCH`), then
+  from `best <subject> recipe` if that search was not asked yet.
+
+Not changed: an ask that says "video", "YouTube" or "Vimeo" keeps the
+search order (Db12). The pick, the held imports and the answer are as
+before.
+
+**Case j** (`curator-cases.json`): e's ask with `maxVideos: 0` (a new
+optional field on `new-imports` cases, in `parseCases`, `checkNewImports`
+and the runner). It is stricter than e. Pulled pork has plenty of recipe
+pages, so a held video is a miss to read. De1 does still allow a video when
+every page it tries has no recipe, so j can fail on the live web without a
+bug.
+
+**The real runs of the change** (Claude, same clone, `e` and `j` share the
+ask, so six runs score both rules):
+
+| Build                                           | e (3 held, none yours) | j (and no video) | Runs with a video held | Seconds |
+| ----------------------------------------------- | ---------------------- | ---------------- | ---------------------- | ------- |
+| origin/main (the table above)                   | 2 / 3                  | 1 / 3            | 2 of 3                 | 38–87   |
+| first build (De1, De2)                          | 0 / 3                  | 2 / 3            | 0 of 6                 | 21–57   |
+| + De3 and the stand-in fallback                 | 2 / 3                  | 1 / 3            | 4 of 6                 | 21–54   |
+| + De4 (the subject's search)                    | 3 / 3                  | 2 / 3            | 2 of 6                 | 24–54   |
+| + De4's two-a-search limit (this branch's head) | 3 / 3                  | 3 / 3            | 0 of 6                 | 24–55   |
+
+In the last build's six runs, the six search reads gave three recipe pages
+each time, so no run reached a video at all. That is the live web's
+variation, not proof of De4's limit; the stand-in tests pin it. The
+builds before show the video path itself: the stand-in page held in
+place of the video, and the video held when no page had recipe data.
+Every one of these runs cost about $0.001–0.004. Three or four of each
+run's six reads went to `allrecipes.com` and `seriouseats.com`, which
+answered 402 on every run, and `howtobbqright.com`, which answered 403.
+This is the main reason the pages fall short at all (Traps).
+
+**Optional, not done: condensing the skill prompt for Claude (Da2).**
+
+- **De5 — the Claude skill prompt stays whole.** It is about 55k tokens a
+  turn with the tools. Turn 1 of a loop run writes it to the cache ($0.14),
+  and every later turn reads it for about $0.013. A condensed Claude view
+  (as 44e did for qwen) would need its own measurements of loop quality.
+  The loop runs above show where the loop already misses (f, g, h), and
+  none of those misses is from too much prompt. Not small, so not done here.
+
+**Tests:**
+
+- `test/curatorIntents.test.ts` adds "online: a page before a video of the
+  same dish (52e)". It checks:
+  - `videoDish`;
+  - `searchConstraints` and the prompt line;
+  - a stand-in run where the video's dish search gives a page, which is
+    held, and the video is never read; the framing never reaches a search;
+    and case j's scorer passes;
+  - De3: five reads of the search plus the dish's two, seven in all;
+  - De4: two reads from the dish's search, then the subject's search gives
+    the page;
+  - a video of a dish a page already gave is never read and never searched.
+- `test/curatorCases.test.ts`: case j in the file, `maxVideos` refused below
+  0, and a held video failing at `maxVideos: 0` (counted at 1, not counted
+  when unset).
+- The fallback that reads a stood-in video after a failed import has no
+  vitest test: it would read a real video host. The real runs exercised it
+  (`after2`).
+
+**Gates** (host, through the heavy slot, on the branch merged with
+origin/main `d60a5e5c`):
+
+- `pnpm --filter recipe-editor typecheck`: clean.
+- `pnpm --filter recipe-website exec tsc --noEmit`: clean.
+- `pnpm exec vitest run`: 220 files, 4,678 tests passed.
+- Playwright: not run. No UI changed. `/curator` reads the same transcript,
+  step lines and outcome as before; only the plan's own messages are new.
+
+#### Traps (52e)
+
+- **The case runner has no Claude flag.** Set the Pi's environment, as
+  above. Set `RECIPE_LLM_URL` explicitly: `loadEditorEnv` keeps what is
+  already set, and otherwise `editor/.env`'s Ollama address is used.
+  The scripts are in `tmp/52/52e/run-claude.sh` (with the running cost
+  stop) and `tmp/52/52e/cost.py`.
+- **Don't edit plan code while the runner is going.** It runs `tsx` per
+  run and loads the worktree's code fresh, so an edit mid-batch changes the
+  later runs. Draft the change elsewhere and apply it between batches.
+- **A 402 is not a 403.** `allrecipes.com` and `seriouseats.com` answered
+  402 to every `page_inspect`. The polite drop only counts 403s, so each run
+  spent two of its six reads on them. A follow-up could skip a host that
+  answered 402 in the last hour, the way 403s are dropped (backlog
+  candidate, not done).
+- **Case e's corpus moves.** At today's HEAD the web's top pulled pork
+  pages are close to Roger's own, and e gets 1 of 3 on any model. Compare
+  models on `e9f34a56`.
+
+#### Roger to confirm (52e)
+
+1. De1–De4: a video is held only when no page could be found, either for
+   its dish (2 reads) or for the subject's second search (1). A video
+   whose dish a page already gave is left out. A video is read after all
+   when its stand-in page will not import.
+2. h's "the pernil for 6": Claude once read it as the pernil's servings
+   only, and left the breakfast and the dessert unscaled. Should "for N"
+   after a dish name scale the whole plan?
+3. Case j stays a stricter bar on e's ask, as i is on f's, knowing that it
+   can fail on the live web when every stand-in page lacks recipe data.
+4. The scorer counts `recipe_import` only, as Da3 of 51a recorded. Claude's
+   open loop answered e with held `recipe_create` calls built from
+   `page_inspect` drafts. Should a held create with a source URL count?
+
 ## 52f — Widening the curator's scope
 
 Scope: after 52e, a confirm page for Roger (x02, 2026-11-28: "I'll
