@@ -1124,10 +1124,13 @@ export async function runToolCall(
     job,
     resultCap,
     settleMs,
+    plan = false,
     hint = (result) => result,
     thrownHint = () => undefined,
   }: {
     job: JobContext | undefined;
+    /** A plan's own call (51b), not a model's: `AgentToolContext.plan`. */
+    plan?: boolean;
     resultCap: number;
     settleMs: number;
     /** A result as the model should read it (46d's near-miss URL). */
@@ -1210,7 +1213,11 @@ export async function runToolCall(
   let running: Promise<unknown>;
   try {
     running = Promise.resolve(
-      tool.run(input, { signal, ...(job ? { job } : {}) }),
+      tool.run(input, {
+        signal,
+        ...(job ? { job } : {}),
+        ...(plan ? { plan: true as const } : {}),
+      }),
     );
   } catch (error) {
     /* A `run` that throws before it returns a promise. */

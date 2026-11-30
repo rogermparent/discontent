@@ -304,6 +304,59 @@ describe("web_search when engines are down (53f, Df1)", () => {
     ]);
     expect(unresponsiveEngines(undefined)).toEqual([]);
   });
+
+  it("asks a later results page with `pageno`, the fallback too (53g, Dg4)", async () => {
+    vi.stubEnv("RECIPE_SEARCH_ENGINES", "");
+    vi.stubEnv("RECIPE_SEARCH_FALLBACK_ENGINES", "");
+    const asked = stubFetch((url) =>
+      url.searchParams.get("engines") ? FOUND : DOWN,
+    );
+    const tool = webSearchTool({ searchUrl: SEARXNG });
+    /* Never shown to a model: the local prompt's budget (44e). */
+    expect(
+      Object.keys(
+        (tool!.inputSchema as { properties: Record<string, unknown> })
+          .properties,
+      ),
+    ).toEqual(["query", "site"]);
+    /* A plan's own call (51b) reads it. */
+    const plan = { signal: new AbortController().signal, plan: true as const };
+    const result = (await tool!.run(
+      { query: "pulled pork recipe", page: 2 },
+      plan,
+    )) as Record<string, unknown>;
+    expect(asked.map((url) => url.searchParams.get("pageno"))).toEqual([
+      "2",
+      "2",
+    ]);
+    expect(result).toMatchObject({ query: "pulled pork recipe", page: 2 });
+    /* The first page sends none, and says none. */
+    const first = stubFetch(() => FOUND);
+    const plain = (await tool!.run(
+      { query: "pulled pork recipe", page: 1 },
+      plan,
+    )) as Record<string, unknown>;
+    expect(first[0].searchParams.has("pageno")).toBe(false);
+    expect(plain).not.toHaveProperty("page");
+    /* A page past the last is refused as input. */
+    const refused = (await tool!.run(
+      { query: "pulled pork recipe", page: 9 },
+      plan,
+    )) as { error?: { code: string } };
+    expect(refused.error?.code).toBe("validation");
+    /* 53g review: a model's call (no `plan`) that guesses `page` has it
+     * dropped — page 1, no `pageno`, whatever it says. */
+    for (const page of [3, 9]) {
+      const model = stubFetch(() => FOUND);
+      const guessed = (await tool!.run(
+        { query: "pulled pork recipe", page },
+        { signal: new AbortController().signal },
+      )) as Record<string, unknown>;
+      expect(model[0].searchParams.has("pageno")).toBe(false);
+      expect(guessed).not.toHaveProperty("page");
+      expect(guessed).toHaveProperty("results");
+    }
+  });
 });
 
 describe("an honest empty (53f, Df2)", () => {

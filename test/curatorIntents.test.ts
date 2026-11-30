@@ -60,7 +60,9 @@ import {
   courseRequest,
   coursesIn,
   holidayIn,
+  namelessDishCourses,
   planServings,
+  PLAN_READ_SYSTEM,
   servingsFor,
   servingsOfDishes,
 } from "../websites/recipe-website/editor/controller/agent/intents/plan";
@@ -1746,6 +1748,95 @@ describe("plan: a meal plan in code, held", () => {
     expect(checkHeldGroup({ ...facts, servings: 8 }).matched).toBe(false);
   });
 
+  it("fills h's breakfast and dessert when the read gave them as dishes with no name (53g, Dg1, Dg2)", async () => {
+    /* 53a's prompt line is gone: the ask's words carry the "for N". */
+    expect(PLAN_READ_SYSTEM).not.toContain("the whole plan is for");
+    expect(
+      namelessDishCourses(
+        [
+          { name: "the pernil", servings: 6, course: "main" },
+          { name: "", servings: 0, course: "breakfast" },
+          { name: "  ", servings: 0, course: "dessert" },
+          { name: "", course: "elevenses" },
+          "dessert",
+        ],
+        coursesIn(H_ASK),
+      ),
+    ).toEqual([
+      { course: "breakfast", note: "" },
+      { course: "dessert", note: "" },
+    ]);
+    /* 53g review: a nameless dish of a course the ask never names (g's ask
+     * names a side, not a main) adds no course. */
+    expect(
+      namelessDishCourses(
+        [
+          { name: "", course: "main" },
+          { name: "", course: "side" },
+        ],
+        coursesIn(
+          "Plan Thanksgiving from its menu as a meal plan tagged thanksgiving; we bring 2 servings of the cranberry curd tart plus a simple side",
+        ),
+      ),
+    ).toEqual([{ course: "side", note: "" }]);
+    await seedHolidays();
+    /* qwen3.5:9b's read of h (temperature 0, the rerun of 2026-11-30,
+     * 53a's prompt): the two courses as nameless dishes, `courses` empty. */
+    const { chat } = standInChat(
+      {
+        intent_plan_ask: {
+          name: "",
+          holiday: "christmas",
+          servings: 6,
+          dishes: [
+            { name: "the pernil", servings: 6, course: "main" },
+            { name: "", servings: 0, course: "breakfast" },
+            { name: "", servings: 0, course: "dessert" },
+          ],
+          courses: [],
+          count: 0,
+          subject: "",
+        },
+      },
+      { gingerbread: "fit" },
+    );
+    const { result, records } = await run(H_ASK, "auto", { chat });
+    expect(result.intent).toMatchObject({ id: "plan", by: "rules" });
+    const [held] = heldCalls(records);
+    expect((held.input as { group: { items: unknown[] } }).group.items).toEqual(
+      [
+        {
+          recipe: "christmas-morning-casserole",
+          label: "Breakfast",
+          note: "6 servings",
+        },
+        {
+          recipe: "pernil-puerto-rican-roast-pork",
+          label: "Main",
+          scale: "3/4",
+          note: "6 servings",
+        },
+        {
+          recipe: "gingerbread",
+          label: "Dessert",
+          scale: "1/8",
+          note: "6 servings",
+        },
+      ],
+    );
+    expect(result.outcome).toMatchObject({ unresolved: [], empty: [] });
+    expect(
+      checkHeldGroup({
+        calls: callRecords(historyOf(records)),
+        tag: "christmas",
+        require: ["pernil-puerto-rican-roast-pork"],
+        minItems: 3,
+        commits: 0,
+        servings: 6,
+      }),
+    ).toEqual({ matched: true, notes: [] });
+  });
+
   it("keeps g's side unscaled when the read gave the plan the tart's 2 (53a, Da1)", async () => {
     await seedHolidays();
     const { chat } = standInChat(
@@ -2091,7 +2182,7 @@ describe("online: a page before a video of the same dish (52e)", () => {
     ).toEqual([at.carolina, at.tacos, at.ribs]);
   });
 
-  it("tries the subject's second search when the dish's pages have no recipe (De4)", async () => {
+  it("tries the subject's second search before the video's dish (De4, 53g review)", async () => {
     const at = await sitesOf({
       carolina: "Carolina Pulled Pork",
       ribs: "Easy Barbecue Pulled Pork",
@@ -2133,8 +2224,14 @@ describe("online: a page before a video of the same dish (52e)", () => {
       1,
     );
     expect(inspected(records)).not.toContain(VIDEO);
-    /* Two reads from the dish's search, then the subject's gets one. */
-    expect(inspected(records).slice(-3)).toEqual([gone[3], gone[4], at.ribs]);
+    /* 53g review: the pages' own next results come before the video — the
+     * subject's second search gave a page, so the video's dish was never
+     * searched (52e's order read its blog pages first). */
+    expect(inspected(records).slice(-2)).toEqual([gone[2], at.ribs]);
+    expect(inspected(records)).not.toContain(gone[3]);
+    expect(queries).not.toContain(
+      "Perfect Pulled Pork Starts with Scoring recipe",
+    );
     expect(
       heldCalls(records).map((call) => (call.input as { url: string }).url),
     ).toEqual([at.carolina, at.ribs]);

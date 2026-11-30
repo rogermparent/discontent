@@ -26,6 +26,11 @@
  * says which engines were asked by name (`engines`), which were down
  * (`unresponsive`) and whether it was asked again (`retried`), as fields
  * beside the results, and the job's step log says the same.
+ *
+ * **More of the same (53g, Dg4).** A call's `page` (2–5) asks SearXNG for a
+ * later page of the same query (`pageno`): the online plan's next results
+ * when the first page left it short. Page 1 is the default and sends no
+ * `pageno`. The field is not in the schema a model sees (`CallSchema`).
  */
 import { z } from "zod";
 import type { AgentTool, AgentToolContext } from "../types";
@@ -39,6 +44,8 @@ import {
 
 export const WEB_SEARCH_MAX_RESULTS = 8;
 export const WEB_SEARCH_TIMEOUT_MS = 15_000;
+/** 53g (Dg4): the last results page a search may ask for. */
+export const WEB_SEARCH_MAX_PAGE = 5;
 const SNIPPET_CHARS = 300;
 
 /** 53f (Df1): the engines a search that found nothing is asked again on. */
@@ -69,6 +76,17 @@ const InputSchema = z.strictObject({
     .describe("Only this site's pages, e.g. sallysbakingaddiction.com"),
 });
 
+/**
+ * 53g (Dg4): what a call may also carry: `page`, a later results page. It
+ * is never shown to a model, and read only from a plan's own call
+ * (`ctx.plan`; a model's is dropped, 53g review). The online plan asks it
+ * in code, and the local prompt's budget (44e) has no room for another
+ * field.
+ */
+const CallSchema = InputSchema.extend({
+  page: z.number().int().min(1).max(WEB_SEARCH_MAX_PAGE).optional(),
+});
+
 const DESCRIPTION =
   "Search the web: `{query, results: [{title, url, snippet}]}`, best first, at most " +
   `${WEB_SEARCH_MAX_RESULTS}. \`site\` narrows it to one site (a \`site:\` term). ` +
@@ -84,6 +102,8 @@ export interface UnresponsiveEngine {
 
 export interface WebSearchResult {
   query: string;
+  /** 53g (Dg4): the results page asked for, when not the first. */
+  page?: number;
   results: { title: string; url: string; snippet?: string }[];
   suggestions?: string[];
   /** 53f: the engines asked by name (`engines=`); absent, SearXNG's own. */
@@ -184,10 +204,12 @@ async function askSearxng(
   engines: readonly string[],
   ctx: AgentToolContext,
   options: WebSearchOptions & { searchUrl: string },
+  page = 1,
 ): Promise<SearxngAnswer | ToolErrorObject> {
   const url = searchEndpoint(options.searchUrl);
   url.searchParams.set("q", query);
   url.searchParams.set("format", "json");
+  if (page > 1) url.searchParams.set("pageno", String(page));
   if (engines.length > 0) url.searchParams.set("engines", engines.join(","));
   const timeoutMs = options.timeoutMs ?? WEB_SEARCH_TIMEOUT_MS;
   const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(timeoutMs)]);
@@ -271,7 +293,7 @@ async function askSearxng(
  * down is asked once more, on the fallback engines that were not.
  */
 export async function webSearch(
-  input: { query: string; site?: string },
+  input: { query: string; site?: string; page?: number },
   ctx: AgentToolContext,
   options: WebSearchOptions & { searchUrl: string },
 ): Promise<WebSearchResult | ToolErrorObject> {
@@ -279,7 +301,11 @@ export async function webSearch(
     ? `${input.query} site:${input.site.replace(/^https?:\/\//, "").replace(/\/.*$/, "")}`
     : input.query;
   const engines = [...(options.engines ?? searchEngines())];
-  const first = await askSearxng(query, engines, ctx, options);
+  const page =
+    input.page && input.page > 1
+      ? Math.min(Math.trunc(input.page), WEB_SEARCH_MAX_PAGE)
+      : 1;
+  const first = await askSearxng(query, engines, ctx, options, page);
   if ("error" in first) return first;
 
   let answer = first;
@@ -299,7 +325,7 @@ export async function webSearch(
     if (ctx.signal.aborted) {
       return toolError("cancelled", "The run was stopped");
     }
-    const second = await askSearxng(query, fallback, ctx, options);
+    const second = await askSearxng(query, fallback, ctx, options, page);
     if ("error" in second) {
       if (second.error.code === "cancelled") return second;
       retryError = second.error.message;
@@ -332,6 +358,7 @@ export async function webSearch(
   }
   return {
     query,
+    ...(page > 1 ? { page } : {}),
     results: answer.results,
     ...(answer.suggestions.length > 0
       ? { suggestions: answer.suggestions }
@@ -368,9 +395,21 @@ export function webSearchTool(
       if (ctx.signal.aborted) {
         return toolError("cancelled", "The run was stopped");
       }
-      const parsed = await parseToolInput(WEB_SEARCH_TOOL, InputSchema, input);
+      /* 53g review: `page` only from a plan's own call — a model guessing
+       * it (`checkInput` lets an unknown key by) has it dropped. */
+      const asked =
+        !ctx.plan &&
+        typeof input === "object" &&
+        input !== null &&
+        !Array.isArray(input) &&
+        "page" in input
+          ? Object.fromEntries(
+              Object.entries(input).filter(([key]) => key !== "page"),
+            )
+          : input;
+      const parsed = await parseToolInput(WEB_SEARCH_TOOL, CallSchema, asked);
       if (!parsed.ok) return parsed.error;
-      return webSearch(parsed.data as z.output<typeof InputSchema>, ctx, {
+      return webSearch(parsed.data as z.output<typeof CallSchema>, ctx, {
         ...options,
         searchUrl,
       });
