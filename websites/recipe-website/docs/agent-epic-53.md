@@ -1295,6 +1295,22 @@ recipe-website exec tsc --noEmit`: clean.
   after merge (w03). The case runner keeps the curator's approval off
   (53b Db8).
 
+After the review fixes (`22d75252`, origin/main still `b601a8ed`), all
+through the heavy slot:
+
+- Typecheck and the export's `tsc --noEmit`: clean.
+- `curatorOnlinePicks`, `curatorCases`, `curatorAutoApprove`,
+  `curatorResultCards` and `curatorIntents`: **132 / 132**.
+- `pnpm exec vitest run`: **4,794 / 4,794, 226 files** (+7).
+- Playwright, Docker (CI's image), production: `curator-intents.spec` and
+  `curator.spec`, **18 passed** (3.8 min), none flaky this time.
+
+Then `origin/main` `4c5a6e72` (53d, #390) was merged in with a merge
+commit. Only this doc conflicted: 53d's section and 53e's are both kept, in
+roadmap order. After the merge, the typecheck was clean, and the five tests
+above plus `agentJobs`, `agentSkillText`, `curatorDriveScript` and
+`curatorSkill` passed **175 / 175**.
+
 #### Roger to confirm (53e)
 
 1. De1: a page whose search title already names a kept page's dish is
