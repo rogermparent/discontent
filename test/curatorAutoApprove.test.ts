@@ -50,7 +50,11 @@ import {
   applyReview,
   curatorReview,
 } from "../websites/recipe-website/editor/controller/agent/review";
-import { readDecisions } from "../websites/recipe-website/editor/controller/agent/reviewStore";
+import {
+  readDecisions,
+  recordDecisions,
+} from "../websites/recipe-website/editor/controller/agent/reviewStore";
+import { siteSuffixedSlugs } from "../websites/recipe-website/editor/controller/curation/linkedImport";
 import {
   readTranscriptText,
   transcriptRecords,
@@ -699,5 +703,166 @@ describe("autoApproveImports, after a run held everything", () => {
     expect(
       (await curatorReview(job, { dir, contentDirectory })).calls[0].state,
     ).toBe("discarded");
+  });
+});
+
+/*
+ * 53b, the croquetas (Roger, run 01M8NQHFVXWBG834E3ATGQNYHV): two held
+ * imports whose names make one slug — two imported, the third failed
+ * `slug_conflict` with no way on. e06's rule (50e's `<slug>-<site>`) now
+ * applies at hold time, at apply time, and to a card that already failed.
+ */
+describe("a taken slug (53b)", () => {
+  const LOOPBACK = { allowHosts: ["127.0.0.1"] };
+  const SLUG = "croquetas-de-jamon-ham-croquettes";
+
+  async function croquetas(titles: string[]) {
+    const pages: string[] = [];
+    for (const [index, title] of titles.entries()) {
+      pages.push(await site(`croquetas${index}`, title));
+    }
+    await searxng(titles.map((title, index) => ({ title, url: pages[index] })));
+    await createRecipe(ctx, { name: "Beef Stew", date: 1_000 });
+    return pages;
+  }
+
+  it("holds a second pick of the same slug at <slug>-<site>, and both apply", async () => {
+    const [noshery, sassy] = await croquetas([
+      "Croquetas de Jamón | Ham Croquettes",
+      "Croquetas de Jamón (Ham Croquettes)",
+    ]);
+    const { job, result, records } = await run("2 croquetas recipes", {
+      chat: standInChat([], 2),
+      preferredSites: [],
+      autoApprove: false,
+    });
+    const suffixed = siteSuffixedSlugs(SLUG, sassy)[0];
+    expect(suffixed).toMatch(new RegExp(`^${SLUG}-.+`));
+    const held = heldCalls(records);
+    expect(held.map((call) => call.input)).toEqual([
+      { url: noshery },
+      { url: sassy, slug: suffixed },
+    ]);
+    expect(held.map((call) => call.held.slug)).toEqual([SLUG, suffixed]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.proposed[0]).not.toHaveProperty("renamedFrom");
+    expect(outcome.proposed[1]).toMatchObject({
+      slug: suffixed,
+      renamedFrom: SLUG,
+      takenBy: { name: "Croquetas de Jamón | Ham Croquettes", pick: true },
+    });
+    expect(result.text).toContain(
+      `would be saved as “${suffixed}” (“${SLUG}” is taken by Croquetas de Jamón | Ham Croquettes`,
+    );
+
+    const after = await applyReview(
+      job,
+      held.map((call) => ({ call: call.id, apply: true })),
+      { ctx, dir, testing: LOOPBACK },
+    );
+    expect(after.calls.map((call) => [call.state, call.appliedSlug])).toEqual([
+      ["applied", SLUG],
+      ["applied", suffixed],
+    ]);
+    expect(await exists(SLUG)).toBe(true);
+    expect(await exists(suffixed)).toBe(true);
+  });
+
+  it("applies under <slug>-<site> when the slug was taken after the hold, and says so", async () => {
+    const [page] = await croquetas(["Croquetas de Jamón | Ham Croquettes"]);
+    const { job, records } = await run("1 croquetas recipe", {
+      chat: standInChat([], 1),
+      preferredSites: [],
+      autoApprove: false,
+    });
+    const [held] = heldCalls(records);
+    expect(held.input).toEqual({ url: page });
+    expect(held.held.slug).toBe(SLUG);
+    /* Since the hold: another source's recipe at that slug. */
+    await createRecipe(ctx, {
+      name: "Croquetas de Jamón: Ham Croquettes",
+      date: 2_000,
+      source: { url: "https://asassyspoon.com/ham-croquettes/" },
+    });
+    expect(await exists(SLUG)).toBe(true);
+    const suffixed = siteSuffixedSlugs(SLUG, page)[0];
+    const after = await applyReview(job, [{ call: held.id, apply: true }], {
+      ctx,
+      dir,
+      testing: LOOPBACK,
+    });
+    expect(after.calls[0]).toMatchObject({
+      state: "applied",
+      renamedFrom: SLUG,
+      appliedSlug: suffixed,
+    });
+    expect(await exists(suffixed)).toBe(true);
+    /* The decision keeps the input it ran with. */
+    const decisions = await readDecisions(dir, [held]);
+    expect(decisions.get(held.id)?.input).toEqual({
+      url: page,
+      slug: suffixed,
+    });
+  });
+
+  it("offers a card that failed on a taken slug a retry, through the same path", async () => {
+    const [page] = await croquetas(["Croquetas de Jamón | Ham Croquettes"]);
+    const { job, records } = await run("1 croquetas recipe", {
+      chat: standInChat([], 1),
+      preferredSites: [],
+      autoApprove: false,
+    });
+    const [held] = heldCalls(records);
+    await createRecipe(ctx, {
+      name: "Croquetas de Jamón: Ham Croquettes",
+      date: 2_000,
+      source: {
+        url: "https://thenoshery.com/croquetas-jamon-ham-croquettes/",
+      },
+    });
+    /* As the real run's review file has it (before this fix). */
+    await recordDecisions(dir, job, {
+      [held.id]: {
+        state: "failed",
+        at: 1,
+        by: "roger@example.com",
+        error: `slug_conflict: Content with slug "${SLUG}" already exists`,
+      },
+    });
+    const suffixed = siteSuffixedSlugs(SLUG, page)[0];
+    const review = await curatorReview(job, { dir, contentDirectory });
+    expect(review.calls[0]).toMatchObject({
+      state: "failed",
+      retrySlug: suffixed,
+    });
+    /* Not without `retry`. */
+    await expect(
+      applyReview(job, [{ call: held.id, apply: true }], {
+        ctx,
+        dir,
+        testing: LOOPBACK,
+      }),
+    ).rejects.toThrow(/already reviewed/);
+    const before = await commitCount();
+    const after = await applyReview(
+      job,
+      [{ call: held.id, apply: true, retry: true }],
+      { ctx, dir, testing: LOOPBACK },
+    );
+    expect(after.calls[0]).toMatchObject({
+      state: "applied",
+      appliedSlug: suffixed,
+      renamedFrom: SLUG,
+    });
+    expect(after.calls[0]).not.toHaveProperty("retrySlug");
+    expect(await commitCount()).toBe(before + 1);
+    /* Decided now: `retry` is only for that failure. */
+    await expect(
+      applyReview(job, [{ call: held.id, apply: true, retry: true }], {
+        ctx,
+        dir,
+        testing: LOOPBACK,
+      }),
+    ).rejects.toThrow(/only after an import failed on a taken slug/);
   });
 });

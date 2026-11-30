@@ -12,7 +12,9 @@
  *   left ticked (never wider than the model asked). Answers the review as it now
  *   stands. A call already decided, or not this conversation's, is 400
  *   `validation`; a run still working is 409 `job_live`. Write scope: a
- *   signed-in session or a write token.
+ *   signed-in session or a write token. 53b: `retry: true` tries again an
+ *   import that failed on a taken slug (`slug_conflict`); it lands at the
+ *   row's `retrySlug`.
  *
  * `<id>` as `GET /api/agent/<id>` takes it. Not an agent run is 404.
  */
@@ -37,6 +39,9 @@ const ReviewRequestSchema = z.strictObject({
         add: z.array(z.string().min(1).max(200)).max(500).optional(),
         /* 51d: an untag left unticked is `remove: []` (ReviewPanel's). */
         remove: z.array(z.string().min(1).max(200)).max(500).optional(),
+        /* 53b: an import that failed on a taken slug, tried again (it lands
+         * at e06's `<slug>-<site>`, the review's `retrySlug`). */
+        retry: z.boolean().optional(),
       }),
     )
     .min(1)

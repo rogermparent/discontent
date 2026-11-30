@@ -124,6 +124,13 @@ commit …]`. They are written already. Judge them as you would a held one,
 and when one is wrong, say so in the note (verdict `miss`) with its commit,
 for Roger to revert in Git. Never revert it yourself.
 
+**A taken slug (53b).** A pick whose slug another recipe holds, yours or an
+earlier pick's, is held at `<slug>-<site>` (e06's rule), and its card says
+so. If the slug is taken after the hold, the import still lands at
+`<slug>-<site>`. A call that failed `slug_conflict` before this fix shows
+`[retry saves it as …]` in `review`. Retry it with `drive.sh retry <job>
+<call>` only when you would have approved it.
+
 ## 7. Write the review note
 
 Write the note to a scratch file (plain text, at most 4,000 characters, no

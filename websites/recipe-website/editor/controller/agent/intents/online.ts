@@ -45,8 +45,11 @@ import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import { withoutNotesLearning } from "../../llm/agentContext";
 import { existingBySource } from "../../curation/importList";
-import { readAllRecipeRows } from "../../curation/recipes";
+import { placeLinkedSlug } from "../../curation/linkedImport";
+import { readAllRecipeRows, resolveCreateSlug } from "../../curation/recipes";
+import type { RecipeInput } from "../../curation/schema";
 import type { OnlineAutoImport } from "../autoApprove";
+import { renamedWords } from "../held";
 import type { IntentRun } from "./runner";
 import {
   askedCount,
@@ -129,6 +132,8 @@ export interface OnlineCandidate {
   name?: string;
   /** Its summary for the pick: time, yield, ingredients. */
   facts?: string;
+  /** 53b: the slug its read name makes (`resolveCreateSlug`, the importer's). */
+  wanted?: string;
   description?: string;
   /** On a video site (YouTube, Vimeo): read only when pages fall short. */
   video?: true;
@@ -220,6 +225,14 @@ export interface OnlineOutcome {
     slug?: string;
     /** The model's reason: set only on a page it picked (53b, Db1). */
     why?: string;
+    /**
+     * 53b: the slug its name makes, when another recipe — yours, or an
+     * earlier pick of this run — holds it, so it is held as `slug` (e06's
+     * `<slug>-<site>`).
+     */
+    renamedFrom?: string;
+    /** …and what holds it. */
+    takenBy?: { name: string; site?: string; pick?: true };
     /** 53b: the held call that proposes it. */
     call?: string;
   }[];
@@ -253,6 +266,15 @@ export function fallbackSubject(prompt: string): string {
     .replace(/\s+/g, " ")
     .trim();
   return words || prompt.trim().slice(0, 80);
+}
+
+/** 53b: the slug a page's recipe name makes, as the importer derives it. */
+function wantedSlug(name: string): string | undefined {
+  try {
+    return resolveCreateSlug({ name } as RecipeInput);
+  } catch {
+    return undefined;
+  }
 }
 
 /** A page's facts for the pick: time, yield, how many ingredients. */
@@ -486,6 +508,7 @@ export async function runOnline(run: IntentRun): Promise<{
     good.push({
       ...candidate,
       name: name.slice(0, 120),
+      ...(wantedSlug(name) ? { wanted: wantedSlug(name) } : {}),
       facts: draftFacts(draft),
       ...(str(draft.description)
         ? { description: String(draft.description).slice(0, 200) }
@@ -589,11 +612,39 @@ export async function runOnline(run: IntentRun): Promise<{
   }
 
   /* 7. Held imports (D3), a failed dry run giving way to the next. */
+  /* 53b: the slugs this run's proposals will write, and whose they are. */
+  const reserved = new Map<string, { name: string; site?: string }>();
   const propose = async (candidate: OnlineCandidate, why?: string) => {
+    /* 53b (e06's rule): a slug another recipe holds — yours, or an earlier
+     * pick's — is held as `<slug>-<site>` instead, and said. */
+    let slugged: string | undefined;
+    let taken:
+      { from: string; name: string; site?: string; pick?: true } | undefined;
+    if (candidate.wanted) {
+      const placed = await placeLinkedSlug(
+        run.ctx,
+        candidate.wanted,
+        candidate.url,
+        reserved,
+      );
+      if ("slug" in placed && placed.taken) {
+        slugged = placed.slug;
+        taken = {
+          from: candidate.wanted,
+          name: placed.taken.name,
+          ...(placed.taken.site ? { site: placed.taken.site } : {}),
+          ...(reserved.has(candidate.wanted) ? { pick: true as const } : {}),
+        };
+      }
+    }
     run.say(
       `${run.hold ? "Holding" : "Importing"} “${candidate.name}” from ${candidate.site}${why ? `: ${why}` : "."}`,
     );
-    const importing = () => run.tool("recipe_import", { url: candidate.url });
+    const importing = () =>
+      run.tool("recipe_import", {
+        url: candidate.url,
+        ...(slugged ? { slug: slugged } : {}),
+      });
     const imported = run.hold
       ? await withoutNotesLearning(importing)
       : await importing();
@@ -610,12 +661,28 @@ export async function runOnline(run: IntentRun): Promise<{
           ? imported.raw
           : {};
     const slug = str(dry.slug);
+    if (slug) {
+      reserved.set(slug, {
+        name: candidate.name ?? candidate.title,
+        site: candidate.site,
+      });
+    }
     outcome.proposed.push({
       url: candidate.url,
       name: candidate.name ?? candidate.title,
       ...(slug ? { slug } : {}),
       ...(why ? { why } : {}),
       ...(imported.held ? { call: imported.call } : {}),
+      ...(taken && slug && slug !== taken.from
+        ? {
+            renamedFrom: taken.from,
+            takenBy: {
+              name: taken.name,
+              ...(taken.site ? { site: taken.site } : {}),
+              ...(taken.pick ? { pick: true as const } : {}),
+            },
+          }
+        : {}),
     });
   };
   for (const { candidate, why } of order) {
@@ -706,7 +773,7 @@ export function onlineAnswer(
       const site = hostOf(item.url) ?? "";
       const auto = item.call ? applied.get(item.call) : undefined;
       lines.push(
-        `${index + 1}. ${webLink(item.name, item.url, site)}${item.why ? `. ${item.why}` : ""}${auto ? ` **Imported — preferred source, approved by the curator**${auto.slug ? `: [${item.name.replace(/[[\]]/g, "")}](/recipe/${auto.slug})` : ""}.` : ""}`,
+        `${index + 1}. ${webLink(item.name, item.url, site)}${item.why ? `. ${item.why}` : ""}${auto ? ` **Imported — preferred source, approved by the curator**${auto.slug ? `: [${item.name.replace(/[[\]]/g, "")}](/recipe/${auto.slug})` : ""}.` : ""}${item.renamedFrom && item.takenBy && item.slug && !auto ? ` (${renamedWords(item.slug, item.renamedFrom, item.takenBy, { held: hold })})` : ""}`,
       );
     });
   }

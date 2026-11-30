@@ -270,7 +270,52 @@ stays held.
   `heldCallTools(ctx, testing?)` takes the run's `testing` hosts (Ee6),
   which `runAgentJob` hands the approval. The review route never passes
   them, so in a test a person's Import of a `127.0.0.1` page is refused, as
-  before.
+  before. `applyReview` takes the same test-only `testing`, which the
+  route never passes.
+
+**Scope addition (the coordinator, 2026-11-30): a taken slug.** Roger's
+run `01M8NQHFVXWBG834E3ATGQNYHV` (online, Claude) held three imports, and
+two of them had the slug `croquetas-de-jamon-ham-croquettes` (thenoshery.com
+and asassyspoon.com). He approved all three. Two were imported, and the
+third failed `slug_conflict`, with no way to import it under another slug.
+The curator's own approval would hit the same bug. The three near-identical
+croquetas are a later phase's.
+
+- **Db12: e06's rule at hold time.** Before the online plan holds an
+  import, it works out the slug the page's name makes (`resolveCreateSlug`,
+  the importer's own function, on the inspected name). It places that slug
+  with 50e's `placeLinkedSlug`, now exported, with a `reserved` map of the
+  slugs this run's earlier proposals hold. A slug held by another source's
+  recipe, or by an earlier pick, is held as `<slug>-<site>` and then `-2`…
+  (`siteSuffixedSlugs`, split out of the same function, so both use one
+  rule). The held call is `{url, slug}`. The proposal carries `renamedFrom`
+  and `takenBy {name, site?, pick?}`, and the card and the answer say
+  "would be saved as “x” (“y” is taken by your Z, from site)" or "…by Z,
+  another pick of this run" (`renamedWords`, `held.ts`). A recipe at the
+  slug from the same page is left alone; "already have" has dropped it.
+- **Db13: e06's rule at apply time.** `runHeldCall`, the one write path,
+  now takes `ctx`. For a single-recipe URL import it places the held slug
+  again (`placedImportInput`). When another source's recipe took the slug
+  after the hold (an earlier card approved first), the import runs with
+  `slug: <slug>-<site>`. The decision records the input it ran with and
+  `renamedFrom`, and the review row says `renamedFrom` and `appliedSlug`.
+  The card says "Imported as “x” (“y” was taken by then). Open it", and
+  Open goes to the real slug. Save and the curator's approval both get
+  this.
+- **Db14: a card already failed on a taken slug can be retried.** A
+  `recipe_import` decided `failed` with a `slug_conflict…` error, like
+  call_plan_12 in Roger's run, gets `retrySlug` in the review (where it
+  would land now). The card says "it can be saved as “x”" and offers
+  **Import as x**, which posts `{call, apply: true, retry: true}`. The
+  route's schema takes `retry`. `applyReview` accepts `retry` only for that
+  failure. Anything else is still "already reviewed", or "can be tried
+  again only after an import failed on a taken slug". The retry goes
+  through `runHeldCall`, so it lands at `retrySlug` and replaces the failed
+  decision. `drive.sh retry <run> <call>…` sends it. `drive.sh review`
+  prints `[retry saves it as …]` and `[saved as …: … was taken]`. The
+  skill's §6 says when to use it. A follow-up's `ReviewPanel` shows the
+  failure but has no retry button. The result cards are where the retry
+  lives.
 
 ### Results (53b)
 
@@ -327,7 +372,15 @@ curator: preferred source <site>, commit <sha>]` on such a call.
     - a failed import (the page down) stays pending, with no decision and
       no commit;
     - a source and a close name you have by approval time stay held;
-    - a call a person already decided is never re-decided.
+    - a call a person already decided is never re-decided;
+    - the taken slug (Db12–Db14), 3 tests:
+      - two picks of one slug in a run: the second is held at
+        `<slug>-<site>` and both apply;
+      - a slug taken after the hold is applied at `<slug>-<site>`, and the
+        decision keeps that input;
+      - a card stored `failed` with `slug_conflict` (Roger's run's shape)
+        offers `retrySlug`. It is refused without `retry`, the retry lands
+        there with one commit, and a second retry is refused.
   - `curatorPlanSteps.test.ts`: a real job's root, an import's nested
     fetch, a log read in parts, and the quiet step (Db10).
   - `preferredSourcesRoute.test.ts`: `GET` says `autoImport: true`. The
@@ -338,6 +391,9 @@ curator: preferred source <site>, commit <sha>]` on such a call.
       source, approved by the curator, and one that failed and waits"
       (stubbed run): the step, the heading, the chip, the state line with
       its commit and Undo, the failed card's line, a person's Import, and
+      axe. It also gains "a pick held at <slug>-<site>, and a card that
+      failed on a taken slug imported as another": the renamed note,
+      **Import as …** posting `retry: true`, the state line after it, and
       axe;
     - `preferred-sources.spec` gains the switch: on by default, saved off,
       kept after a reload, in the API, and back on.
@@ -357,6 +413,11 @@ curator: preferred source <site>, commit <sha>]` on such a call.
 5. Db8: the case runner keeps the curator's approval off, so cases e–j
    still score held imports.
 6. The switch is saved with the card's Save, not when it is clicked.
+7. Db12/Db13: a curator import whose slug is taken is saved at
+   `<slug>-<site>`, as linked recipes are (e06). The card says so, and no
+   one is asked first.
+8. Db14: only a `slug_conflict` failure offers "Import as …". Every other
+   failure stays final.
 
 ## 53d — A shorter prompt for Claude
 

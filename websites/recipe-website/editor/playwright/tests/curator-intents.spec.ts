@@ -356,7 +356,7 @@ async function stubRun(
       if (tail === "/review") {
         if (route.request().method() === "POST") {
           const body = route.request().postDataJSON() as {
-            decisions: { call: string; apply: boolean }[];
+            decisions: { call: string; apply: boolean; retry?: boolean }[];
           };
           posted.push(body);
           /* As `applyReview` does: every decision checked before any runs;
@@ -364,7 +364,11 @@ async function stubRun(
           const refused = body.decisions.find(
             (decision) =>
               refusing.has(decision.call) ||
-              states.get(decision.call) !== "pending",
+              /* 53b: a retry goes only to a failed call that offers one. */
+              (decision.retry
+                ? states.get(decision.call) !== "failed" ||
+                  !decided[decision.call]?.retrySlug
+                : states.get(decision.call) !== "pending"),
           );
           if (refused) {
             refusing.delete(refused.call);
@@ -383,6 +387,14 @@ async function stubRun(
           }
           for (const decision of body.decisions) {
             states.set(decision.call, decision.apply ? "applied" : "discarded");
+            if (decision.retry) {
+              /* As `applyReview` answers a retry: saved at its retrySlug. */
+              const held = run.held.find((call) => call.id === decision.call);
+              decided[decision.call] = {
+                appliedSlug: decided[decision.call]?.retrySlug,
+                renamedFrom: held?.held.slug,
+              };
+            }
           }
         } else {
           reviewReads += 1;
@@ -1075,6 +1087,87 @@ test.describe("Curator by intent", () => {
     await expect(results).toContainText(
       "2 of 3 new · 1 approved by the curator · 1 held for your OK · 1 decided",
     );
+    await axeClean(page);
+  });
+
+  test("online: a pick held at <slug>-<site>, and a card that failed on a taken slug imported as another (53b)", async ({
+    page,
+  }) => {
+    const base = ONLINE.outcome as {
+      proposed: Record<string, unknown>[];
+    } & Record<string, unknown>;
+    const run: RunStub = {
+      ...ONLINE,
+      id: "01JD53B0TAKENSLUG000000001",
+      held: [
+        ONLINE.held[0],
+        {
+          ...ONLINE.held[1],
+          input: {
+            ...ONLINE.held[1].input,
+            slug: "easy-oven-pulled-pork-seriouseats",
+          },
+          held: {
+            ...ONLINE.held[1].held,
+            slug: "easy-oven-pulled-pork-seriouseats",
+          },
+        },
+      ],
+      outcome: {
+        ...base,
+        proposed: [
+          { ...base.proposed[0], call: "call_plan_6" },
+          {
+            ...base.proposed[1],
+            call: "call_plan_7",
+            slug: "easy-oven-pulled-pork-seriouseats",
+            renamedFrom: "easy-oven-pulled-pork",
+            takenBy: { name: "Easy Oven Pulled Pork", site: "example.com" },
+          },
+        ],
+      },
+    };
+    const { posted } = await stubRun(page, run, {
+      decided: {
+        call_plan_6: {
+          state: "failed",
+          error:
+            'slug_conflict: Content with slug "easy-slow-cooker-bbq-pulled-pork" already exists',
+          retrySlug: "easy-slow-cooker-bbq-pulled-pork-recipetineats",
+        },
+      },
+    });
+    await signInAndOpen(page, `/curator?run=${run.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    const cards = page.getByTestId("curator-online-card");
+    await expect(cards).toHaveCount(2);
+
+    /* Held under its site's name, and said why. */
+    await expect(cards.nth(1).getByTestId("curator-renamed")).toHaveText(
+      "would be saved as “easy-oven-pulled-pork-seriouseats” (“easy-oven-pulled-pork” is taken by your Easy Oven Pulled Pork, from example.com)",
+    );
+
+    /* The failed card offers the other slug, through the review. */
+    const failed = cards.nth(0);
+    await expect(failed.getByTestId("curator-card-state")).toContainText(
+      "it can be saved as “easy-slow-cooker-bbq-pulled-pork-recipetineats”",
+    );
+    const again = failed.getByRole("button", {
+      name: /^Import as easy-slow-cooker-bbq-pulled-pork-recipetineats/,
+    });
+    await expectHydrated(again);
+    await axeClean(page);
+    await again.click();
+    await expect(failed.getByTestId("curator-card-state")).toHaveText(
+      "Imported as “easy-slow-cooker-bbq-pulled-pork-recipetineats” (“easy-slow-cooker-bbq-pulled-pork” was taken by then). Open it",
+    );
+    await expect(failed.getByRole("link", { name: "Open it" })).toHaveAttribute(
+      "href",
+      "/recipe/easy-slow-cooker-bbq-pulled-pork-recipetineats",
+    );
+    expect(posted).toEqual([
+      { decisions: [{ call: "call_plan_6", apply: true, retry: true }] },
+    ]);
     await axeClean(page);
   });
 

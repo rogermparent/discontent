@@ -358,6 +358,20 @@ export interface HeldAutoApproval {
   site: string;
 }
 
+/**
+ * 53b: "saved as “x” (“y” is taken by your Pulled Pork, from
+ * thenoshery.com)" — what a renamed proposal says, here and on its card.
+ */
+export function renamedWords(
+  slug: string,
+  from: string,
+  takenBy: { name: string; site?: string; pick?: true },
+  { held = true }: { held?: boolean } = {},
+): string {
+  const whose = `${takenBy.pick ? "" : "your "}${takenBy.name}${takenBy.site ? `, from ${takenBy.site}` : ""}${takenBy.pick ? ", another pick of this run" : ""}`;
+  return `${held ? "would be saved" : "saved"} as “${slug}” (“${from}” is taken by ${whose})`;
+}
+
 /** How a call the curator approved itself reads, wherever it is shown. */
 export const AUTO_APPROVED_WORDS =
   "Imported — preferred source, approved by the curator";
@@ -377,6 +391,11 @@ export interface HeldDecision {
   auto?: HeldAutoApproval;
   /** 53b: the commit an auto-approved import wrote (for Undo in Git). */
   commit?: string;
+  /**
+   * 53b: the slug an import was held at, which another recipe took before
+   * it was applied: it was saved at e06's `<slug>-<site>` (its `input`).
+   */
+  renamedFrom?: string;
   /** The input it ran with, when it differs from the model's (a narrowed `add`). */
   input?: unknown;
   /** What it wrote (applied): `changes.ts`'s summary of the real result. */

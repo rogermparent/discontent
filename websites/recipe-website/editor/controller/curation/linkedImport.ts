@@ -120,8 +120,21 @@ export function siteSuffix(url: string): string | undefined {
   return slugify(label) || undefined;
 }
 
+/**
+ * The slugs a recipe from `url` tries when `slug` is another source's (e06):
+ * `<slug>-<site>`, then `-2` … `-9`. Empty when the URL has no site.
+ */
+export function siteSuffixedSlugs(slug: string, url: string): string[] {
+  const suffix = siteSuffix(url);
+  if (!suffix) return [];
+  const base = `${slug}-${suffix}`;
+  return Array.from({ length: MAX_SUFFIX_TRIES }, (_, index) =>
+    index === 0 ? base : `${base}-${index + 1}`,
+  );
+}
+
 /** The recipe at a taken slug, as the note names it. */
-interface TakenBy {
+export interface TakenBy {
   slug: string;
   name: string;
   /** Its source's site ("sallysbakingaddiction.com"), if it has one. */
@@ -134,18 +147,31 @@ interface TakenBy {
  * one from another source keeps its slug and the linked one takes
  * `<slug>-<site>`, then `-2`, `-3`… — each tried slug checked for the
  * same page too (a fresh clone has no index to ask).
+ *
+ * 53b: the curator's held imports use it too (the online plan at hold
+ * time, the review's apply). `reserved` holds slugs that run already means
+ * to use (an earlier pick), each with what it is: such a slug counts as
+ * another source's.
  */
-async function placeLinkedSlug(
+export async function placeLinkedSlug(
   ctx: CurationContext,
   slug: string,
   url: string,
+  reserved: ReadonlyMap<string, Omit<TakenBy, "slug">> = new Map(),
 ): Promise<
   | { slug: string; taken?: TakenBy }
   | { existing: RecipeDetail }
   | { failed: string }
 > {
   /* The recipe at a taken slug: this page's (`existing`) or another's. */
-  const holder = async (at: string) => {
+  const holder = async (
+    at: string,
+  ): Promise<
+    | { here?: RecipeDetail; same: boolean; reserved?: Omit<TakenBy, "slug"> }
+    | undefined
+  > => {
+    const mine = reserved.get(at);
+    if (mine) return { same: false, reserved: mine };
     if (!(await slugIsTaken(ctx, at))) return undefined;
     /* Without the recipe index (a fresh clone) `recipeBySource` finds
      * nothing; the recipe at the slug may still be this page's, so read
@@ -158,22 +184,23 @@ async function placeLinkedSlug(
   if (first.same && first.here) return { existing: first.here };
   const other = first.here?.recipe;
   const otherSource = other?.source?.url;
-  const taken: TakenBy = {
-    slug,
-    name: other?.name || slug,
-    ...(otherSource && paceKey(otherSource)
-      ? { site: paceKey(otherSource) }
-      : {}),
-  };
-  const suffix = siteSuffix(url);
-  if (!suffix) {
+  const taken: TakenBy = first.reserved
+    ? { slug, ...first.reserved }
+    : {
+        slug,
+        name: other?.name || slug,
+        ...(otherSource && paceKey(otherSource)
+          ? { site: paceKey(otherSource) }
+          : {}),
+      };
+  const tries = siteSuffixedSlugs(slug, url);
+  if (tries.length === 0) {
     return {
       failed: `a recipe from another source already has the slug "${slug}" — import ${url} on its own with --slug`,
     };
   }
-  const base = `${slug}-${suffix}`;
-  for (let n = 1; n <= MAX_SUFFIX_TRIES; n++) {
-    const at = n === 1 ? base : `${base}-${n}`;
+  const base = tries[0];
+  for (const at of tries) {
     const held = await holder(at);
     if (!held) return { slug: at, taken };
     if (held.same && held.here) return { existing: held.here };

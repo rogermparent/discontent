@@ -22,6 +22,7 @@
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import { createLocalBackend } from "../../cli/backend/local";
+import { placeLinkedSlug } from "../curation/linkedImport";
 import type { CurationContext } from "../curation/context";
 import {
   JobLiveError,
@@ -85,6 +86,15 @@ export interface CuratorReviewCall {
   auto?: HeldAutoApproval;
   /** 53b: the commit that import wrote (Undo is a revert in Git). */
   commit?: string;
+  /** 53b: the slug it was held at, taken by the time it was applied. */
+  renamedFrom?: string;
+  /** 53b: where an applied import landed (its write's own slug). */
+  appliedSlug?: string;
+  /**
+   * 53b: a held import that failed on a taken slug can be imported again
+   * here (e06's `<slug>-<site>`): the card's "Import as …".
+   */
+  retrySlug?: string;
   /** The `add` it ran with, when the person narrowed it. */
   appliedAdd?: string[];
   /** A `term_assign`: each recipe it adds, read now. */
@@ -241,7 +251,23 @@ export async function curatorReview(
       ...(decision?.error ? { error: decision.error } : {}),
       ...(decision?.auto ? { auto: decision.auto } : {}),
       ...(decision?.commit ? { commit: decision.commit } : {}),
+      ...(decision?.renamedFrom ? { renamedFrom: decision.renamedFrom } : {}),
+      ...(decision?.state === "applied" && decision.summary?.recipes?.[0]?.slug
+        ? { appliedSlug: decision.summary.recipes[0].slug }
+        : {}),
     };
+    if (
+      decision?.state === "failed" &&
+      call.tool === "recipe_import" &&
+      isSlugConflict(decision.error)
+    ) {
+      const placed = await placedImportInput(
+        { contentDirectory },
+        call,
+        call.input,
+      );
+      if (placed.slug) row.retrySlug = placed.slug;
+    }
     if (decision?.input && call.tool === "term_assign") {
       row.appliedAdd = strings(
         isObject(decision.input) ? decision.input.add : undefined,
@@ -293,6 +319,11 @@ export interface ReviewDecisionInput {
   add?: string[];
   /** …and fewer `remove`s (48b review: an untag is reviewable too). */
   remove?: string[];
+  /**
+   * 53b: try again a held import that failed on a taken slug
+   * (`slug_conflict`): it lands at e06's `<slug>-<site>` (`retrySlug`).
+   */
+  retry?: boolean;
 }
 
 /** The longest one applied call may take (an import with its page and images). */
@@ -324,8 +355,52 @@ export function heldCallTools(
 
 /** What one held call did when it was applied. */
 export type HeldCallRun =
-  | { ok: true; result: unknown; summary?: AgentWriteSummary }
-  | { ok: false; error: string };
+  | {
+      ok: true;
+      result: unknown;
+      summary?: AgentWriteSummary;
+      /** The input it ran with (a renamed import's carries its new slug). */
+      input: unknown;
+      /** 53b: the slug it was held at, taken since, so it was saved as `slug`. */
+      renamedFrom?: string;
+    }
+  | { ok: false; error: string; input: unknown };
+
+/** Whether an error is a slug another recipe holds (`slug_conflict: …`). */
+export function isSlugConflict(error: string | undefined): boolean {
+  return typeof error === "string" && error.startsWith("slug_conflict");
+}
+
+/**
+ * 53b (e06's rule at apply time): where a held URL import lands. Its held
+ * slug (the input's, else the dry run's) when free; when another source's
+ * recipe holds it now — an earlier card approved first — `<slug>-<site>`
+ * (`placeLinkedSlug`, 50e's). A recipe there from the same page, a batch, a
+ * paste, or no free slug: the input as it was (the import says why).
+ */
+export async function placedImportInput(
+  ctx: CurationContext,
+  call: Pick<HeldCall, "tool" | "held">,
+  input: unknown,
+): Promise<{ input: unknown; renamedFrom?: string; slug?: string }> {
+  if (call.tool !== "recipe_import" || !isObject(input)) return { input };
+  const url = typeof input.url === "string" ? input.url : undefined;
+  if (!url || input.pick !== undefined || input.all !== undefined) {
+    return { input };
+  }
+  const wanted =
+    typeof input.slug === "string" && input.slug ? input.slug : call.held.slug;
+  if (!wanted || (call.held.recipes?.length ?? 0) > 1) return { input };
+  const placed = await placeLinkedSlug(ctx, wanted, url).catch(() => undefined);
+  if (!placed || !("slug" in placed) || placed.slug === wanted) {
+    return { input };
+  }
+  return {
+    input: { ...input, slug: placed.slug },
+    renamedFrom: wanted,
+    slug: placed.slug,
+  };
+}
 
 /**
  * Apply one held call — the review's one write path (48b, Db1): the tool
@@ -336,14 +411,27 @@ export type HeldCallRun =
  * it never queues behind the run's own job. Never throws.
  */
 export async function runHeldCall(
-  call: Pick<HeldCall, "tool">,
-  input: unknown,
-  { tools, job }: { tools: Map<string, AgentTool>; job?: JobContext },
+  call: Pick<HeldCall, "tool" | "held">,
+  asked: unknown,
+  {
+    tools,
+    job,
+    ctx,
+  }: { tools: Map<string, AgentTool>; job?: JobContext; ctx?: CurationContext },
 ): Promise<HeldCallRun> {
   const tool = tools.get(call.tool);
   if (!tool) {
-    return { ok: false, error: `${call.tool} is not a tool the curator has` };
+    return {
+      ok: false,
+      error: `${call.tool} is not a tool the curator has`,
+      input: asked,
+    };
   }
+  /* 53b: a held import whose slug was taken since lands at e06's. */
+  const placed = ctx
+    ? await placedImportInput(ctx, call, asked)
+    : { input: asked };
+  const input = placed.input;
   const timeout = AbortSignal.timeout(REVIEW_CALL_TIMEOUT_MS);
   const signal = job?.signal ? AbortSignal.any([job.signal, timeout]) : timeout;
   let result: unknown;
@@ -360,9 +448,15 @@ export async function runHeldCall(
     };
   }
   const failure = errorMessage(result);
-  if (failure) return { ok: false, error: failure };
+  if (failure) return { ok: false, error: failure, input };
   const summary = writeSummary(call.tool, input, result);
-  return { ok: true, result, ...(summary ? { summary } : {}) };
+  return {
+    ok: true,
+    result,
+    input,
+    ...(summary ? { summary } : {}),
+    ...(placed.renamedFrom ? { renamedFrom: placed.renamedFrom } : {}),
+  };
 }
 
 /**
@@ -375,7 +469,16 @@ export async function runHeldCall(
 export async function applyReview(
   id: string,
   decisions: readonly ReviewDecisionInput[],
-  { ctx, dir = jobsDirectory() }: { ctx: CurationContext; dir?: string },
+  {
+    ctx,
+    dir = jobsDirectory(),
+    testing,
+  }: {
+    ctx: CurationContext;
+    dir?: string;
+    /** Tests only (Ee6): their loopback pages; the route never passes it. */
+    testing?: { allowHosts: readonly string[] };
+  },
 ): Promise<CuratorReview> {
   /* One Save at a time in this process: a double click cannot apply twice. */
   return withReviewLock("curator-review", async () => {
@@ -405,7 +508,21 @@ export async function applyReview(
           `${decision.call} is not a held change of this run.`,
         );
       }
-      if (decided.has(call.id) || asked.has(call.id)) {
+      const before = decided.get(call.id);
+      /* 53b: a held import that failed on a taken slug may be tried again,
+       * through the same path, which now lands it at e06's slug. */
+      const retrying =
+        decision.retry === true &&
+        decision.apply &&
+        before?.state === "failed" &&
+        call.tool === "recipe_import" &&
+        isSlugConflict(before.error);
+      if (decision.retry === true && !retrying) {
+        throw new ValidationError(
+          `${heldPhrase({ name: call.tool, input: call.input }, call.held)} can be tried again only after an import failed on a taken slug.`,
+        );
+      }
+      if ((before && !retrying) || asked.has(call.id)) {
         throw new ValidationError(
           `${heldPhrase({ name: call.tool, input: call.input }, call.held)} was already reviewed.`,
         );
@@ -435,7 +552,7 @@ export async function applyReview(
       asked.set(call.id, { decision, input });
     }
 
-    const tools = heldCallTools(ctx);
+    const tools = heldCallTools(ctx, testing);
     const by = ctx.author?.email;
     /* Each decision is recorded as soon as its call returns (48b review):
      * a Save cut short — an error, a restart — never leaves a write that
@@ -463,8 +580,8 @@ export async function applyReview(
         await record(call, { state: "discarded", ...stamp });
         continue;
       }
-      const ran = await runHeldCall(call, input, { tools });
-      const changed = input !== call.input ? { input } : {};
+      const ran = await runHeldCall(call, input, { tools, ctx });
+      const changed = ran.input !== call.input ? { input: ran.input } : {};
       if (!ran.ok) {
         await record(call, {
           state: "failed",
@@ -479,6 +596,7 @@ export async function applyReview(
         ...stamp,
         ...changed,
         ...(ran.summary ? { summary: ran.summary } : {}),
+        ...(ran.renamedFrom ? { renamedFrom: ran.renamedFrom } : {}),
       });
     }
     return curatorReview(runId, {

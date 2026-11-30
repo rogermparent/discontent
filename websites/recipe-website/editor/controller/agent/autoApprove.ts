@@ -57,6 +57,8 @@ export interface OnlineAutoImport {
   slug?: string;
   /** The commit it wrote (applied). */
   commit?: string;
+  /** The slug it was held at, taken by the time it was applied (53b). */
+  renamedFrom?: string;
   /** Why it failed, in the tool's words (it stays held for a person). */
   error?: string;
 }
@@ -233,7 +235,11 @@ export async function autoApproveImports({
         "agent.autoapprove",
         { call: call.id, url: item.url, site: check.site },
         async (step) => {
-          const ran = await runHeldCall(call, call.input, { tools, job });
+          const ran = await runHeldCall(call, call.input, {
+            tools,
+            job,
+            ctx,
+          });
           if (!ran.ok) {
             step.fail(ran.error.slice(0, 200));
             return { ok: false as const, error: ran.error };
@@ -246,13 +252,20 @@ export async function autoApproveImports({
             auto,
             ...(commit ? { commit } : {}),
             ...(ran.summary ? { summary: ran.summary } : {}),
+            ...(ran.input !== call.input ? { input: ran.input } : {}),
+            ...(ran.renamedFrom ? { renamedFrom: ran.renamedFrom } : {}),
           };
           await recordDecisions(dir, call.job, { [call.id]: decision });
           step.set({
             ...(slug ? { slug } : {}),
             ...(commit ? { commit } : {}),
           });
-          return { ok: true as const, slug, commit };
+          return {
+            ok: true as const,
+            slug,
+            commit,
+            renamedFrom: ran.renamedFrom,
+          };
         },
       );
       if (done.ok) {
@@ -268,6 +281,7 @@ export async function autoApproveImports({
           state: "applied",
           ...(done.slug ? { slug: done.slug } : {}),
           ...(done.commit ? { commit: done.commit } : {}),
+          ...(done.renamedFrom ? { renamedFrom: done.renamedFrom } : {}),
         });
       } else {
         job.log.warn(

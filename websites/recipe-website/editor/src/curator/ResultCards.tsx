@@ -19,7 +19,10 @@ import {
 } from "recipe-website-common/components/ShoppingPage/AddToShopping";
 import type { ShoppingListSummary } from "recipe-website-common/util/shoppingLists";
 import { siteOf } from "recipe-editor/controller/agent/conversation";
-import { AUTO_APPROVED_WORDS } from "recipe-editor/controller/agent/held";
+import {
+  AUTO_APPROVED_WORDS,
+  renamedWords,
+} from "recipe-editor/controller/agent/held";
 import type { IntentOutcome } from "recipe-editor/controller/agent/intents";
 import type { MineOutcome } from "recipe-editor/controller/agent/intents/mine";
 import type { OnlineOutcome } from "recipe-editor/controller/agent/intents/online";
@@ -166,7 +169,12 @@ function useDecide(
 ): {
   busy?: string;
   errors: Record<string, string>;
-  decide: (call: string, apply: boolean, focusId: string) => Promise<void>;
+  decide: (
+    call: string,
+    apply: boolean,
+    focusId: string,
+    retry?: boolean,
+  ) => Promise<void>;
   /** The state line to focus once its call shows decided. */
   focus?: string;
   focused: () => void;
@@ -175,11 +183,18 @@ function useDecide(
   const [focus, setFocus] = useState<string>();
   const focused = useCallback(() => setFocus(undefined), []);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const decide = async (call: string, apply: boolean, focusId: string) => {
+  const decide = async (
+    call: string,
+    apply: boolean,
+    focusId: string,
+    retry = false,
+  ) => {
     setBusy(call);
     onBusy?.(true);
     setErrors(({ [call]: _gone, ...rest }) => rest);
-    const answer = await postReview(id, [{ call, apply }]);
+    const answer = await postReview(id, [
+      { call, apply, ...(retry ? { retry: true } : {}) },
+    ]);
     setBusy(undefined);
     onBusy?.(false);
     if ("error" in answer) {
@@ -306,6 +321,9 @@ function HeldActions({
           <span>
             <span className="font-semibold">Failed</span>
             {call.error ? `: ${call.error}` : ""}
+            {call.retrySlug
+              ? ` — another recipe has its slug; it can be saved as “${call.retrySlug}”.`
+              : ""}
           </span>
         ) : call?.state === "expired" ? (
           <span className="text-muted-foreground">
@@ -326,6 +344,22 @@ function HeldActions({
         <p role="alert" className="border-l-2 border-destructive pl-2 text-sm">
           {error}
         </p>
+      )}
+      {call?.state === "failed" && call.retrySlug && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button
+            type="button"
+            size="sm"
+            className="min-h-9"
+            disabled={live || blocked || decider.busy !== undefined}
+            onClick={() => void decider.decide(call.id, true, stateId, true)}
+          >
+            {decider.busy === call.id
+              ? "Saving…"
+              : `Import as ${call.retrySlug}`}
+            <span className="sr-only">: {name}</span>
+          </Button>
+        </div>
       )}
       {call?.state === "pending" && (
         <div className="flex flex-wrap gap-2 pt-1">
@@ -460,8 +494,13 @@ function OnlineResults({
                 : written
                   ? { tone: "done" as const, words: "Imported" }
                   : undefined;
-            const slug = call?.held.slug ?? item.slug;
+            /* 53b: where it landed, if a taken slug moved it on apply. */
+            const slug = call?.appliedSlug ?? call?.held.slug ?? item.slug;
             const detail = call ? detailLine(call) : undefined;
+            const renamed =
+              call?.state === "applied" && call.renamedFrom
+                ? `Imported as “${slug}” (“${call.renamedFrom}” was taken by then)`
+                : undefined;
             return (
               <li
                 key={item.url}
@@ -491,6 +530,16 @@ function OnlineResults({
                     {detail}
                   </p>
                 )}
+                {item.renamedFrom && item.takenBy && item.slug && (
+                  <p
+                    data-testid="curator-renamed"
+                    className="text-sm text-muted-foreground [overflow-wrap:anywhere]"
+                  >
+                    {renamedWords(item.slug, item.renamedFrom, item.takenBy, {
+                      held: call?.state !== "applied" && !written,
+                    })}
+                  </p>
+                )}
                 {tried && call?.state === "pending" && (
                   <p
                     data-testid="curator-auto-failed"
@@ -505,7 +554,11 @@ function OnlineResults({
                   call={call}
                   name={item.name}
                   applyWords="Import"
-                  appliedWords={curator ? AUTO_APPROVED_WORDS : "Imported"}
+                  appliedWords={
+                    curator
+                      ? `${AUTO_APPROVED_WORDS}${renamed ? ` — ${renamed.replace(/^Imported/, "saved")}` : ""}`
+                      : (renamed ?? "Imported")
+                  }
                   {...(slug
                     ? { opened: { href: `/recipe/${slug}`, words: "Open it" } }
                     : {})}
