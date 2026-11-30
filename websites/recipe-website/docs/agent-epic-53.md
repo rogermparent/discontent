@@ -172,6 +172,27 @@ reason.
   and warned, Accept a layer `by: you`, the commit "(from the recipe)",
   the view, the next run offering nothing; skipped not offered again and
   "butte" with butter and buttermilk offering nothing) and a parse case.
+- **Gates** (at 64ceeaf1): `recipe-editor` typecheck and export
+  `tsc --noEmit` clean; `test/cutoffNames.test.ts` +
+  `test/shoppingTidy.test.ts` 33/33. Playwright in Docker, production:
+  `cutoff-names.spec` 2/2 (offer, axe on it, Accept → Undo focused → Undo
+  → Dismiss; Accept → Save → the recipe page → no offer on the saved
+  line). The dev-mode run (Docker) and the full vitest run were queued
+  behind the machine's heavy slot at review time.
+- **Roger to confirm:**
+  1. The bar for a completion (Dc3–Dc5): one ingredient word in the
+     steps, notes or other lines, written there as such; the title and
+     description don't count. On the corpus that offers one line (white
+     vin → white vinegar). Should Shawarma Tahini Salad's line be fixed in
+     the content repo (the orchestrator's write)?
+  2. Accepting the tidy's recipe rename records the change as yours
+     (`by: you`, "(from the recipe)" in the commit), not the model's,
+     while the card itself says "Found in the recipe" (Dc6).
+  3. The model's own different rename of the same row ("butter") stays as
+     a card, warned "Found in the recipe: buttermilk", rather than being
+     dropped (Dc6).
+  4. No import rule (Dc8): the import's draft opens in the edit form, so
+     the same offer appears there before Save.
 
 ## 53b — Preferred-source imports approved by the curator
 
