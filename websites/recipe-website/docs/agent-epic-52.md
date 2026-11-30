@@ -154,7 +154,18 @@ schemas. Those are out of 52a's scope; see Da2.
   A schema that also takes a string keeps the string, even when it parses.
   No partial repair is tried (a cut-off JSON string stays an error).
 
-**Gates:** see the gates commit.
+**Gates** (host, through the heavy slot):
+
+- `pnpm --filter recipe-editor typecheck`: clean, before and after the
+  held-write change.
+- `pnpm --filter recipe-website exec tsc --noEmit`: clean.
+- `pnpm exec vitest run`: 4,638 / 4,639 passed. The one failure was
+  `siteWrites.test.ts` › "git_status and pending index refreshes", a
+  5,000 ms timeout under machine load (the tests took 1,354 s in total). It
+  is not code 52a touches.
+- Rerun after the held-write change: `siteWrites`, `curatorHeld`,
+  `agentLoop`, `agentJobs`, `curatorIntents` and `curatorReviewRoute`, 137 /
+  137 passed. The `siteWrites` test passed on this run.
 
 Playwright: not run. No UI changed. The loop's new behaviour is covered by
 the vitest tests below, and the `/curator` page reads the same transcript
