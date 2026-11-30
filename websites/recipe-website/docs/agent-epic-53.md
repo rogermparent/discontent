@@ -959,7 +959,22 @@ coating recipe`. With one constraint or none, the single query is as
 
 #### Gates (53e)
 
-(Filled in below after the runs.)
+All ran through the heavy slot, on `2f0afc08` (origin/main `b601a8ed`).
+
+- `pnpm --filter recipe-editor typecheck` and `pnpm --filter
+recipe-website exec tsc --noEmit`: clean.
+- `pnpm exec vitest run`: **4,787 / 4,787, 226 files**.
+- Playwright, Docker (CI's image), production: `curator-intents.spec` and
+  `curator.spec`, **17 passed, 1 flaky** (4.2 min). The flaky one was
+  `curator.spec`'s "holds a run's writes for review: save one, skip one".
+  That is an open-loop run's review panel, where the status line read
+  "Saved 1, skipped 1." but was not focused yet. It passed on the retry.
+  53e changes nothing on that path: the cards gain lines only for an
+  online outcome with `meets` or `alike`. No baseline moved, and no spec
+  changed, so there was no dev-mode run.
+- No real model was run. The orchestrator reruns the cases, k included,
+  after merge (w03). The case runner keeps the curator's approval off
+  (53b Db8).
 
 #### Roger to confirm (53e)
 
