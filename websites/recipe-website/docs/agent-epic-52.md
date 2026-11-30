@@ -496,6 +496,25 @@ refresh [--dry-run] [--list <id|name>] [--json]` (both backends; a dry
   lines are not added; the quiet hint ("Some lines changed in their recipes
   since they were added.") shows when the after-hydration dry run (Dd6)
   found any, and goes once a refresh answers.
+- **Gates so far** (head 4a7e2cc8, before the review fixes): `recipe-editor`
+  typecheck and export `tsc --noEmit` clean; `test/shoppingRefresh.test.ts`
+  10/10; full vitest 222 files / 4,699 tests. Playwright (Docker production,
+  and the new spec once in dev mode) not yet run — held for the review's
+  fixes.
+- **Roger to confirm:**
+  1. How alike an edited line must read to count as the same line: the
+     same ingredient name, or character-pair similarity ≥ 0.6 (Dd1).
+     "1 cup butterm" → "1 cup buttermilk" is an edit; "1 tsp salt" → "1 tsp
+     pepper" (0.5) is not.
+  2. A replaced line ("2 eggs" → "½ cup applesauce" in the same place) is
+     dropped as gone, and the applesauce is not added (new lines never
+     are) — rather than rewritten in place.
+  3. A sub-recipe line keeps its scale when the batch count linking it
+     changes ("1 batch" → "2 batches"): the item stores only the product,
+     so the old count is unknown (Dd2). Remove and re-add the recipe to
+     pick up the new count.
+  4. Refresh asks no confirmation before it drops lines; the notice names
+     them, and `git_revert` of its one commit undoes it.
 
 ## 52e — The curator on Claude
 
