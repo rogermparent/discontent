@@ -2777,7 +2777,12 @@ export async function decideTidySuggestion(
     const input = parseInput(ShoppingLayerAddSchema, {
       ops,
       reason: suggestion.title.slice(0, 300),
-      by: { kind: "model", model: run.model },
+      /* 53c: a rename the recipe's own words gave is the person's call,
+       * not the model's. */
+      by:
+        suggestion.by === "recipe"
+          ? { kind: "you" }
+          : { kind: "model", model: run.model },
       from: suggestion.id,
     });
     const layerId = newId();
@@ -2819,7 +2824,7 @@ export async function decideTidySuggestion(
       ],
       listSubject(
         scope,
-        `Update shopping list: accept${edited ? " (edited)" : ""}: ${suggestion.title} (${run.model})`,
+        `Update shopping list: accept${edited ? " (edited)" : ""}: ${suggestion.title} (${suggestion.by === "recipe" ? "from the recipe" : run.model})`,
       ),
     );
     return { run: next, suggestion, changed: true, layer };

@@ -62,6 +62,7 @@ import {
 } from "recipe-website-common/util/shoppingTypes";
 import { readJsonInput } from "../input";
 import {
+  TIDY_BY_RECIPE_LABEL,
   TIDY_KIND_LABELS,
   TIDY_SUGGESTION_ID_PATTERN,
   type TidyRunView,
@@ -681,6 +682,7 @@ function formatSuggestion(suggestion: TidySuggestionView): string[] {
     `${suggestion.id}  [${suggestion.status}]  ${TIDY_KIND_LABELS[suggestion.kind]}: ${suggestion.title}${suggestion.confidence !== undefined ? `  (${Math.round(suggestion.confidence * 100)}%)` : ""}`,
   ];
   if (suggestion.reason) lines.push(`    ${suggestion.reason}`);
+  if (suggestion.by === "recipe") lines.push(`    (${TIDY_BY_RECIPE_LABEL})`);
   for (const text of suggestion.text) lines.push(`    · ${text}`);
   for (const warning of suggestion.warnings) lines.push(`    ! ${warning}`);
   if (suggestion.revised) {

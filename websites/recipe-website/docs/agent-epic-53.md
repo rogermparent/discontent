@@ -65,6 +65,114 @@ the shopping tidy, and a marked suggestion on the edit page's ingredient
 line (accept / dismiss). Two candidate words → no suggestion, with the
 reason.
 
+### Decisions (53c)
+
+- **Dc1 — Known names are never completed.** A line's last name word, its
+  written word or every word of its name key in the vocabulary → nothing.
+  The vocabulary (`cutoffVocabulary`) is built in: every word of the aisle
+  list's entries (`DEFAULT_AISLE_WORDS`), the gram chart's keys
+  (`BUILT_IN_GRAMS`), `BARE_NAMES` both ways, the staples, plus
+  `CUTOFF_KNOWN_EXTRA` (butt, mince, hock, shank, loin, chuck, rump, flank,
+  chop, tip — real words the lists lack, found by the corpus measure:
+  "pork butt" was read as a cut-off "butter" and "pork mince" as
+  "minced"); callers add the grams bank's keys (the edit page's surface,
+  the tidy's `readGramsBank`). Words seen across recipes are **not** used
+  (the corpus held the typo itself, and the edit page would need the
+  whole corpus fetched): the measure below shows the built-in set is
+  enough.
+- **Dc2 — Where words are read:** the steps (and their group names), the
+  recipe's notes, and every other ingredient line; not the title or the
+  description ("Buttermilk Doughnuts" is no evidence for one line). The
+  reason names the first place, in that order.
+- **Dc3 — One word, or nothing.** The cut-off is the line's last name word
+  as written, 3 letters or more; a candidate starts with it and has at least
+  one letter more. Words are folded and compared by their singular, so a
+  plural is the same word ("egg" → "eggs" is none). An inflected form
+  counts as its base when the base is another candidate or a known word
+  ("buttered" is butter, "creamy" cream, "baking" bake), so "butte" with
+  "a buttered pan" and "the buttermilk" is two words: nothing, and the
+  reason says "fits both butter and buttermilk". The completion is written
+  as the recipe writes it most often (the first seen on a tie), in the
+  line's case, replacing only that word in the stored line (markup kept).
+- **Dc4 — The completion must name an ingredient:** a known name's last
+  word (a head; a descriptor such as "minced" in "minced garlic" is no
+  head), or another line's name's last word that is not an `-ed/-ing/-ly/-y`
+  form; and it must be written in the recipe itself, not only reached
+  through an inflection. "crea" with only "beat until creamy" → nothing;
+  "bak" with "bake" → nothing.
+- **Dc5 — The recipe's own word.** When the steps, notes or other lines
+  use the line's own word too, that is what the recipe calls it: nothing.
+- **Dc6 — The tidy's rename is the code's, marked.** `storedTidySpec`
+  computes the renames into the spec (`found`, the model's answer shape)
+  from the full recipes it already reads; `runShoppingTidy` runs them
+  through the same structural check first (a skipped one is not offered
+  again; one already done on `current` is left out), then the model's,
+  deduped (`withRecipeRenames`): a model card that only renames rows to
+  the same name (case aside) is left out with "“…” is the rename the
+  recipe’s own words give, offered first."; one renaming such a row to
+  something else stays, warned "Found in the recipe: buttermilk". A
+  recipe card carries `by: "recipe"`, shows "Found in the recipe" where a
+  model card says "Suggested by …", and Accept writes the layer as the
+  person's (`by: {kind: "you"}`, commit "… (from the recipe)"), not the
+  model's. Not on a revise (a note on one card). A row two recipes would
+  complete apart gets nothing. The model is still told nothing about the
+  rename (its own dedupe covers a repeat), and when the model call fails
+  the run fails as before, the recipe's rename with it.
+- **Dc7 — The edit page offers, never applies.** Under the row: "Did you
+  mean buttermilk?" with a dashed "from the steps" tape (45b's
+  `make-tape[data-kind=missing]`), "“butterm” looks cut off. The recipe’s
+  steps say buttermilk.", Accept / Dismiss. Accept rewrites the line and
+  the row says "Changed from “butterm”. Not saved yet." with Undo (focus
+  moves to it); Undo puts the line back and the offer with it; Dismiss
+  hides it for this visit. The offer is worked out live from the form's
+  lines, steps and notes (so a step edit can bring one or take it away),
+  is hidden on the row being typed in, and does not hold Save. Accepted
+  state lives in the section (a remount, Edit with AI, forgets it: the line
+  keeps its new text and, now a known name, is offered nothing).
+- **Dc8 — No import rule.** An import lands in the same edit form, so its
+  draft shows the same offer; the 38c tidy rules are unchanged.
+
+### Results (53c)
+
+- **New:** `common/util/cutoffNames.ts` (`completeCutoffName`,
+  `cutoffSuggestions`, `tidyCutoffRenames`, `cutoffVocabulary`,
+  `CUTOFF_KNOWN_EXTRA`), the edit page's
+  `common/components/Form/Ingredients/CutoffNote.tsx`,
+  `editor/scripts/measure-cutoff-names.ts` (read-only, no index),
+  `test/cutoffNames.test.ts`, `playwright/tests/cutoff-names.spec.ts`.
+- **Changed:** the tidy spec's `found` and `withRecipeRenames`
+  (`editor/controller/llm/shoppingTidy.ts`; `readRecipes` now reads each
+  recipe once for both the trimmed steps and the renames);
+  `TidySuggestion.by?: "recipe"` and `TIDY_BY_RECIPE_LABEL`
+  (`common/util/shoppingTidy.ts`, read back by `parseTidyRun`); Accept's
+  layer `by` and commit note (`curation/shopping.ts`); the walkthrough
+  card's chip; the CLI's suggestion listing ("(Found in the recipe)");
+  the Ingredients section (the offer, Accept / Undo / Dismiss state).
+  No new tool, no index or spec-version change, no MCP count change (D2).
+- **Measured on the corpus** (a file copy of the content repo's 1,014
+  `recipe.json`, 10,812 lines, scratch, no git): **1 completion** —
+  Shawarma Tahini Salad's "1 Tbsp white vin" → "white vinegar" (from the
+  steps; a real cut-off). Refusals: known 9,360, in-recipe 556, heading
+  481, no-match 227, unnamed 176, not-an-ingredient 4 ("Star" →
+  "starting", "fry" → "frying", "bar" → "barely", "Flavor" →
+  "flavorful": all rightly refused), short 7. The first measure (before
+  Dc1's extra words and Dc4's heads) gave 3, two of them wrong: "pork
+  butt" → "butter" and "pork mince" → "minced". Maine Potato Doughnuts is
+  already fixed in the real repo, so the "butterm" case lives in the tests.
+  Every Playwright fixture recipe: 0 completions (no existing tidy or edit
+  spec moves).
+- **Tests:** `test/cutoffNames.test.ts` 14 (butterm; the two-word refusal
+  and its reason; an inflection still two; a known name, the bank's names,
+  pork butt and pork mince untouched; plurals; title and description not
+  counted; notes and other lines; not an ingredient — creamy, bake — and
+  another line's name counts; the recipe's own word, too short, a heading;
+  case and markup kept; the white vin case; group steps; the vocabulary);
+  `test/shoppingTidy.test.ts` +2 (butterm → buttermilk first in the run,
+  the model's same rename left out with its sentence, its "butter" kept
+  and warned, Accept a layer `by: you`, the commit "(from the recipe)",
+  the view, the next run offering nothing; skipped not offered again and
+  "butte" with butter and buttermilk offering nothing) and a parse case.
+
 ## 53b — Preferred-source imports approved by the curator
 
 Scope: a held `recipe_import` from a site in Settings › Preferred sources

@@ -29,14 +29,22 @@ import type {
   RecipeEntryKey,
   RecipeEntryValue,
 } from "recipe-website-common/controller/types";
+import {
+  cutoffVocabulary,
+  tidyCutoffRenames,
+  type CutoffTidyAnswer,
+} from "recipe-website-common/util/cutoffNames";
 import { DEFAULT_STAPLES } from "recipe-website-common/util/makeable";
 import { promptRowsOf } from "recipe-website-common/util/shoppingChanges";
 import { describeOp } from "recipe-website-common/util/shoppingChanges";
 import type { ShoppingItem } from "recipe-website-common/util/shoppingTypes";
 import { buildShoppingView } from "recipe-website-common/util/shoppingView";
 import {
+  TIDY_BY_RECIPE_LABEL,
+  TIDY_LIMITS,
   TIDY_NOTE_MAX,
   skippedSuggestions,
+  tidySuggestionId,
   tidyStatusOf,
   type ShoppingTidyResult,
   type TidyAskStart,
@@ -259,6 +267,12 @@ export interface ShoppingTidySpec {
   on: TidyOn;
   rows: TidyPromptRow[];
   recipes: TidyRecipeSteps[];
+  /**
+   * 53c: renames the recipes' own words settle, offered before the model's
+   * ("the recipe's steps say buttermilk"), in the model's answer shape so
+   * the same check reads them.
+   */
+  found?: CutoffTidyAnswer[];
   /** Earlier suggestions a person skipped: not to be made again (Db5). */
   skipped: { title: string; ops: TidySuggestion["ops"]; text: string[] }[];
   /** On `current`: what was accepted already, by title. */
@@ -369,10 +383,11 @@ function recipeSlugs(items: readonly ShoppingItem[]): string[] {
   ];
 }
 
-async function readRecipeSteps(
+/** The recipes behind the list, by slug (one read each). */
+async function readRecipes(
   ctx: CurationContext,
   slugs: readonly string[],
-): Promise<TidyRecipeSteps[]> {
+): Promise<Map<string, Recipe>> {
   const recipes = await Promise.all(
     slugs.map((slug) =>
       readContentFileOrNull<Recipe, RecipeEntryValue, RecipeEntryKey>({
@@ -382,12 +397,38 @@ async function readRecipeSteps(
       }).catch(() => null),
     ),
   );
-  return recipes.flatMap((recipe, index) => {
-    if (!recipe) return [];
+  return new Map(
+    recipes.flatMap((recipe, index) =>
+      recipe ? [[slugs[index], recipe] as const] : [],
+    ),
+  );
+}
+
+function recipeStepsOf(
+  recipes: ReadonlyMap<string, Recipe>,
+): TidyRecipeSteps[] {
+  return [...recipes].flatMap(([slug, recipe]) => {
     const steps = trimSteps(recipe.instructions);
-    return steps.length > 0
-      ? [{ name: recipe.name ?? slugs[index], steps }]
-      : [];
+    return steps.length > 0 ? [{ name: recipe.name ?? slug, steps }] : [];
+  });
+}
+
+/**
+ * 53c: the renames the recipes' own words settle ("butterm" → "buttermilk",
+ * the steps say so), known names being the built-in vocabulary and the
+ * grams bank's.
+ */
+async function recipeRenames(
+  ctx: CurationContext,
+  rows: readonly TidyPromptRow[],
+  items: readonly ShoppingItem[],
+  recipes: ReadonlyMap<string, Recipe>,
+): Promise<CutoffTidyAnswer[]> {
+  if (recipes.size === 0) return [];
+  const { readGramsBank } = await import("../curation/conversions");
+  const bank = await readGramsBank(ctx).catch(() => []);
+  return tidyCutoffRenames(rows, items, recipes, {
+    known: cutoffVocabulary(bank.map((entry) => entry.key)),
   });
 }
 
@@ -441,6 +482,8 @@ export async function storedTidySpec(
             .map((each) => each.title),
         )
       : [];
+  const recipes = await readRecipes(ctx, recipeSlugs(list.items));
+  const found = await recipeRenames(ctx, rows, list.items, recipes);
   return {
     kind: "shopping-tidy",
     task: "tidy",
@@ -450,7 +493,8 @@ export async function storedTidySpec(
     model: chosen.id,
     on,
     rows,
-    recipes: await readRecipeSteps(ctx, recipeSlugs(list.items)),
+    recipes: recipeStepsOf(recipes),
+    ...(found.length > 0 ? { found } : {}),
     skipped,
     accepted,
     done: list.layers
@@ -636,6 +680,83 @@ export function tidyContext(
   return tokens > LLM_NUM_CTX ? undefined : contextStep(tokens);
 }
 
+// --- the recipes' own renames (53c) ----------------------------------------------
+
+function renameKey(op: TidySuggestion["ops"][number]): string | undefined {
+  return op.op === "rename"
+    ? JSON.stringify([[...op.ids].sort(), op.name.trim().toLowerCase()])
+    : undefined;
+}
+
+/**
+ * The recipes' renames (marked `by: "recipe"`) ahead of the model's, which
+ * are deduped against them: a model card that only renames rows as one of
+ * them does is left out, saying so; one that renames such a row to
+ * something else stays, warned with what the recipe says. Numbered again
+ * from 1.
+ */
+export function withRecipeRenames(
+  own: { suggestions: TidySuggestion[]; leftOut: string[] },
+  model: { suggestions: TidySuggestion[]; leftOut: string[] },
+  runId: string,
+): { suggestions: TidySuggestion[]; leftOut: string[] } {
+  const ours = own.suggestions.map((each): TidySuggestion => ({
+    ...each,
+    by: "recipe",
+  }));
+  const keys = new Set(
+    ours.flatMap((each) => each.ops.map(renameKey)).filter(Boolean),
+  );
+  const renamedTo = new Map<string, string>();
+  for (const each of ours) {
+    for (const op of each.ops) {
+      if (op.op !== "rename") continue;
+      for (const id of op.ids) renamedTo.set(id, op.name);
+    }
+  }
+  const leftOut = [...own.leftOut, ...model.leftOut];
+  const kept: TidySuggestion[] = [];
+  for (const each of model.suggestions) {
+    if (each.ops.every((op) => keys.has(renameKey(op) ?? ""))) {
+      leftOut.push(
+        `“${each.title}” is the rename the recipe’s own words give, offered first.`,
+      );
+      continue;
+    }
+    const other = each.ops.flatMap((op) =>
+      op.op === "rename"
+        ? op.ids.flatMap((id) => {
+            const name = renamedTo.get(id);
+            return name && name.toLowerCase() !== op.name.trim().toLowerCase()
+              ? [name]
+              : [];
+          })
+        : [],
+    );
+    kept.push(
+      other.length > 0
+        ? {
+            ...each,
+            warnings: [
+              ...each.warnings,
+              `${TIDY_BY_RECIPE_LABEL}: ${other[0]}`.slice(
+                0,
+                TIDY_LIMITS.warning,
+              ),
+            ].slice(0, TIDY_LIMITS.warnings),
+          }
+        : each,
+    );
+  }
+  return {
+    suggestions: [...ours, ...kept].map((each, index) => ({
+      ...each,
+      id: tidySuggestionId(runId, index),
+    })),
+    leftOut,
+  };
+}
+
 // --- the job ---------------------------------------------------------------------
 
 async function costBudget(config: LlmConfig): Promise<number | undefined> {
@@ -761,11 +882,29 @@ export async function runShoppingTidy(
         }
       : {}),
   };
-  const checked = checkTidyAnswer(result.data, spec.rows, runId, {
+  const options = {
     skipped: spec.revise ? [] : spec.skipped,
     done: spec.done ?? [],
     doneIsWarning: spec.on === "original",
-  });
+  };
+  /* 53c: the recipes' own renames first, through the same check (a skipped
+   * one is not offered again), then the model's. */
+  const own = spec.revise
+    ? { suggestions: [], leftOut: [] }
+    : checkTidyAnswer(
+        { suggestions: spec.found ?? [] },
+        spec.rows,
+        runId,
+        options,
+      );
+  const checked = withRecipeRenames(
+    own,
+    checkTidyAnswer(result.data, spec.rows, runId, {
+      ...options,
+      firstIndex: own.suggestions.length,
+    }),
+    runId,
+  );
   job.log.info(
     "tidy",
     `kept ${checked.suggestions.length}, left out ${checked.leftOut.length}`,
