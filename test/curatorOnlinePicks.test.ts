@@ -1009,10 +1009,136 @@ describe("online: distinct picks that meet the ask (53e)", () => {
       "Thanksgiving croquettes saltine crumb coating recipe",
       "best Thanksgiving croquettes recipe",
     ]);
+    /* Timed where the stand-in receives them, so one request's late
+     * arrival shortens the next gap: 139 ms once under the full suite's
+     * load (53f). 120 still tells a 150 ms gap from none. */
     for (let index = 1; index < searchTimes.length; index++) {
       expect(
         searchTimes[index] - searchTimes[index - 1],
-      ).toBeGreaterThanOrEqual(140);
+      ).toBeGreaterThanOrEqual(120);
     }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 53f: when web search is down                                        */
+/* ------------------------------------------------------------------ */
+
+/** SearXNG on 2026-11-30: nothing from its own engines, two named down. */
+const UNRESPONSIVE = [
+  ["duckduckgo", "CAPTCHA"],
+  ["google cse", "Suspended: too many requests"],
+];
+
+/**
+ * A SearXNG stand-in whose default engines are down: `{results: []}` with
+ * `unresponsive_engines` unless `engines=` is sent, and then `byEngines`'
+ * rows for the query; every request's parameters.
+ */
+async function downSearch(
+  byEngines: Record<string, { title: string; url: string }[]> = {},
+) {
+  const asked: URLSearchParams[] = [];
+  const origin = await serve({
+    "/search": (url) => {
+      asked.push(url.searchParams);
+      const named = url.searchParams.has("engines");
+      return {
+        type: "application/json",
+        body: JSON.stringify({
+          results: named
+            ? (byEngines[url.searchParams.get("q") ?? ""] ?? [])
+            : [],
+          unresponsive_engines: named ? [] : UNRESPONSIVE,
+        }),
+      };
+    },
+  });
+  vi.stubEnv("RECIPE_SEARCH_URL", origin);
+  vi.stubEnv("RECIPE_SEARCH_ENGINES", "");
+  vi.stubEnv("RECIPE_SEARCH_FALLBACK_ENGINES", "");
+  return asked;
+}
+
+describe("online: when web search is down (53f)", () => {
+  it("says web search returned nothing, flags the outcome, and case e says why", async () => {
+    await createRecipe(ctx, { name: "Pulled Pork", date: 1_000 });
+    const asked = await downSearch();
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 3, constraints: [] },
+    });
+    const { result, records } = await run(
+      "3 pulled pork recipes I don't already have",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    /* Each search asked twice: SearXNG's engines, then the fallback's. */
+    expect(
+      asked.map((params) => [params.get("q"), params.get("engines")]),
+    ).toEqual([
+      ["pulled pork recipe", null],
+      ["pulled pork recipe", "bing,brave,yahoo"],
+      ["best pulled pork recipe", null],
+      ["best pulled pork recipe", "bing,brave,yahoo"],
+    ]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.searchDown).toBe(true);
+    expect(outcome.unresponsive).toEqual([
+      { engine: "duckduckgo", reason: "CAPTCHA" },
+      { engine: "google cse", reason: "Suspended: too many requests" },
+    ]);
+    expect(outcome.proposed).toEqual([]);
+    expect(inspected(records)).toEqual([]);
+    expect(result.text).toContain(
+      "Web search returned nothing for “pulled pork”, so I could not look for new recipes. That is not “you have them all”",
+    );
+    expect(result.text).toContain(
+      "the search service says these engines did not answer: duckduckgo (CAPTCHA), google cse (Suspended: too many requests)",
+    );
+    expect(result.text).not.toContain("I found no new");
+    expect(result.text).not.toContain("0 of the 3");
+    /* The runner's reason is the search, not "0 imports proposed". */
+    const scored = checkNewImports({
+      calls: callRecords(historyOf(records)),
+      count: 3,
+      sourceKey: (url) => (URL.canParse(url) ? sourceUrlKey(url) : undefined),
+      existing: new Map(),
+      bank: [{ slug: "pulled-pork", name: "Pulled Pork" }],
+      commits: 0,
+      outcome: result.outcome,
+    });
+    expect(scored.matched).toBe(false);
+    expect(scored.notes).toEqual([
+      "web search returned nothing (down: duckduckgo (CAPTCHA), google cse (Suspended: too many requests))",
+    ]);
+  });
+
+  it("finds the pages through the fallback engines, and is no search-down run", async () => {
+    await createRecipe(ctx, { name: "Pulled Pork", date: 1_000 });
+    const at = await sitesOf({
+      carolina: ["Carolina Pulled Pork", ["4 lb pork shoulder"]],
+      tacos: ["Pulled Pork Tacos", ["2 lb pork", "tortillas"]],
+      sandwiches: ["Slow Cooker Pulled Pork Sandwiches", ["4 lb pork", "buns"]],
+    });
+    const asked = await downSearch({
+      "pulled pork recipe": [
+        { title: "Carolina Pulled Pork", url: at.carolina },
+        { title: "Pulled Pork Tacos", url: at.tacos },
+        { title: "Slow Cooker Pulled Pork Sandwiches", url: at.sandwiches },
+      ],
+    });
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 3, constraints: [] },
+    });
+    const { result, records } = await run(
+      "3 pulled pork recipes I don't already have",
+      chat,
+    );
+    expect(asked[1].get("engines")).toBe("bing,brave,yahoo");
+    expect(heldUrls(records)).toEqual([at.carolina, at.tacos, at.sandwiches]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome).not.toHaveProperty("searchDown");
+    expect(outcome).not.toHaveProperty("unresponsive");
+    expect(result.text).not.toContain("Web search returned nothing");
   });
 });

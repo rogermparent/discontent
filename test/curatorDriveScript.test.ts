@@ -8,7 +8,7 @@
 // real `errorResponse`, served on 127.0.0.1.
 
 import { execFile, spawnSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -54,6 +54,7 @@ async function answering(status: number, type: string, body: string) {
 function drive(
   origin: string,
   args: string[],
+  env: Record<string, string> = {},
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((done) =>
     execFile(
@@ -65,6 +66,7 @@ function drive(
           HOME: dir,
           RECIPE_API_URL: origin,
           RECIPE_API_TOKEN: "test-token",
+          ...env,
         },
       },
       (error, stdout, stderr) =>
@@ -121,6 +123,131 @@ describe.skipIf(!tools)("drive.sh says why a call was refused (53e)", () => {
     const page = await answering(404, "text/html", "<!doctype html><p>no</p>");
     expect((await drive(page, ["notes", "01ABC"])).stderr).toBe(
       "drive.sh: GET /api/agent/01ABC/note answered 404\n",
+    );
+  });
+});
+
+/*
+ * 53f: `drive.sh gpu` counts Ollama's own loaded models (its `/api/ps`
+ * `size_vram`) as ours, not as another user: qwen3.5:9b left resident after
+ * a run read as BUSY before. The VRAM reading is a file
+ * (`DRIVE_VRAM_FILE`), Ollama a server on 127.0.0.1, parakeet a stand-in
+ * `pgrep` on PATH.
+ */
+describe.skipIf(!tools)("drive.sh gpu (53f)", () => {
+  const MIB = 1024 * 1024;
+
+  async function gpu({
+    usedMib,
+    ollama,
+    parakeet = false,
+  }: {
+    usedMib: number;
+    /** Ollama's loaded models, MiB each; none: no Ollama answers. */
+    ollama?: Record<string, number>;
+    parakeet?: boolean;
+  }) {
+    const vram = join(dir, "mem_info_vram_used");
+    await writeFile(vram, String(usedMib * MIB));
+    const bin = join(dir, "bin");
+    await mkdir(bin, { recursive: true });
+    await writeFile(
+      join(bin, "pgrep"),
+      `#!/bin/sh\n[ "$*" = "-x parakeet-cli" ] && [ -n "$FAKE_PARAKEET" ]\n`,
+      { mode: 0o755 },
+    );
+    const llm = ollama
+      ? await answering(
+          200,
+          "application/json",
+          JSON.stringify({
+            models: Object.entries(ollama).map(([name, mib]) => ({
+              name,
+              size: mib * MIB,
+              size_vram: mib * MIB,
+            })),
+          }),
+        )
+      : "http://127.0.0.1:9";
+    return drive("http://127.0.0.1:9", ["gpu"], {
+      DRIVE_VRAM_FILE: vram,
+      RECIPE_LLM_URL: llm,
+      PATH: `${bin}:${process.env.PATH}`,
+      ...(parakeet ? { FAKE_PARAKEET: "1" } : {}),
+    });
+  }
+
+  it("is free for a local run when only Ollama's own model holds the VRAM", async () => {
+    const { code, stdout } = await gpu({
+      usedMib: 7_400,
+      ollama: { "qwen3.5:9b": 5_618 },
+    });
+    expect(code).toBe(0);
+    expect(stdout).toBe(
+      "VRAM in use: 7400 MiB — free for a local run (Ollama holds qwen3.5:9b 5618 MiB; 1782 MiB besides)\n",
+    );
+  });
+
+  it("is BUSY while parakeet-cli transcribes, whatever Ollama holds", async () => {
+    const { stdout } = await gpu({
+      usedMib: 7_400,
+      ollama: { "qwen3.5:9b": 5_618 },
+      parakeet: true,
+    });
+    expect(stdout).toBe(
+      "VRAM in use: 7400 MiB — BUSY: parakeet-cli is transcribing (Roger's lane: ask him; never pause it yourself)\n",
+    );
+  });
+
+  it("is BUSY when VRAM besides Ollama's models is 2048 MiB or more", async () => {
+    const { stdout } = await gpu({
+      usedMib: 9_000,
+      ollama: { "qwen3.5:9b": 5_618 },
+    });
+    expect(stdout).toBe(
+      "VRAM in use: 9000 MiB — BUSY: 3382 MiB besides Ollama's (qwen3.5:9b 5618 MiB) (a local run wants under 2048 in use)\n",
+    );
+  });
+
+  it("reads the VRAM alone when no Ollama answers", async () => {
+    expect((await gpu({ usedMib: 900 })).stdout).toBe(
+      "VRAM in use: 900 MiB — free enough for a local run\n",
+    );
+    expect((await gpu({ usedMib: 3_000 })).stdout).toBe(
+      "VRAM in use: 3000 MiB — BUSY: 3000 MiB (a local run wants under 2048 in use)\n",
+    );
+  });
+});
+
+/* 53f: `drive.sh answer` says a run whose web searches all came back empty. */
+describe.skipIf(!tools)("drive.sh answer when search is down (53f)", () => {
+  it("ends with SEARCH DOWN and the engines", async () => {
+    const origin = await answering(
+      200,
+      "application/json",
+      JSON.stringify({
+        meta: {
+          result: {
+            intent: { id: "online" },
+            text: "Web search returned nothing for “pulled pork”.",
+            outcome: {
+              kind: "online",
+              proposed: [],
+              searchDown: true,
+              unresponsive: [
+                { engine: "duckduckgo", reason: "CAPTCHA" },
+                { engine: "google cse" },
+              ],
+            },
+          },
+        },
+      }),
+    );
+    const { code, stdout } = await drive(origin, ["answer", "01ABC"]);
+    expect(code).toBe(0);
+    expect(stdout).toContain("Web search returned nothing for “pulled pork”.");
+    expect(stdout.trimEnd().split("\n").at(-1)).toBe(
+      "SEARCH DOWN: every web search returned nothing; engines down: duckduckgo (CAPTCHA), google cse. A miss of the search service, not the curator: rerun later.",
     );
   });
 });

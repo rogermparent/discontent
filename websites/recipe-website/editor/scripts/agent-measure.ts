@@ -501,6 +501,8 @@ async function measure(
           : {}),
         ...(curatorCase.distinct ? { distinct: true } : {}),
         ...(curatorCase.mustUse ? { mustUse: curatorCase.mustUse } : {}),
+        /* 53f (Df3): "web search returned nothing" is its own reason. */
+        outcome: outcome?.result.outcome,
       });
       /* What the scorer cannot check, said beside the score. */
       for (const item of curatorCase.unscored ?? []) {

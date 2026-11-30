@@ -104,12 +104,15 @@ function view({
   hold,
   newerWebTools = false,
   outcome = {},
+  answer = "Two new fruit desserts.",
 }: {
   held: Held[];
   hold: boolean;
   newerWebTools?: boolean;
   /** 53e: more of the online outcome (constraints, meets, alike). */
   outcome?: Record<string, unknown>;
+  /** 53f: the run's answer. */
+  answer?: string;
 }) {
   const prompt = "2 fruit desserts I don't already have";
   const intent = {
@@ -161,7 +164,6 @@ function view({
       },
     );
   }
-  const answer = "Two new fruit desserts.";
   transcript.push(
     {
       t: T0,
@@ -517,6 +519,38 @@ describe("what a pick meets, and the same dish left out (53e)", () => {
     expect(
       within(alike).getByRole("link", { name: /Classic Apple Pie/ }),
     ).toHaveAttribute("href", "https://other.example/classic-apple-pie");
+  });
+});
+
+describe("web search down (53f)", () => {
+  it("heads the cards “Web search returned nothing”, never “No new”, and says which engines", async () => {
+    stubEditor(
+      view({
+        held: [],
+        hold: true,
+        answer: [
+          "Web search returned nothing for “fruit desserts”, so I could not look for new recipes. That is not “you have them all”: no page was found to compare with yours.",
+          "",
+          "**Heads up:** Every web search returned nothing; the search service says these engines did not answer: duckduckgo (CAPTCHA). Ask again later.",
+        ].join("\n"),
+        outcome: {
+          proposed: [],
+          searchDown: true,
+          unresponsive: [{ engine: "duckduckgo", reason: "CAPTCHA" }],
+        },
+      }),
+      [],
+    );
+    renderRun();
+    const results = await screen.findByTestId("curator-results");
+    await waitFor(() =>
+      expect(within(results).getByTestId("curator-online")).toHaveTextContent(
+        "Web search returned nothing",
+      ),
+    );
+    expect(results).not.toHaveTextContent("No new");
+    expect(results).toHaveTextContent("duckduckgo (CAPTCHA)");
+    expect(screen.queryAllByTestId("curator-online-card")).toEqual([]);
   });
 });
 

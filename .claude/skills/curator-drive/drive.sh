@@ -128,21 +128,44 @@ build_check() {
   fi
 }
 
-gpu() { # the AMD card's VRAM (no nvidia-smi here), parakeet, and Ollama's models
+# The AMD card's VRAM (no nvidia-smi here), parakeet, and Ollama's models.
+# 53f: Ollama's own loaded models (its /api/ps `size_vram`; one stays
+# resident ~10 min after a run) are not another user: what counts against
+# the 2048 MiB is the VRAM *besides* them. Still BUSY while parakeet-cli is
+# transcribing, or when that unexplained VRAM is 2048 MiB or more. Reports
+# only: never stops or pauses anything.
+gpu() {
   local file used=""
-  for file in /sys/class/drm/card*/device/mem_info_vram_used; do
+  # DRIVE_VRAM_FILE: another reading, for a dry check of this logic.
+  for file in ${DRIVE_VRAM_FILE:-/sys/class/drm/card*/device/mem_info_vram_used}; do
     [ -r "$file" ] && used=$(( $(cat "$file") / 1024 / 1024 )) && break
   done
   [ -n "$used" ] || die "no VRAM reading under /sys/class/drm"
-  if [ "$used" -lt 2048 ]; then
-    echo "VRAM in use: ${used} MiB — free enough for a local run"
-  else
-    echo "VRAM in use: ${used} MiB — BUSY (a local run wants under 2048)"
+
+  # Ollama: RECIPE_LLM_URL (the curator's), else the main checkout's
+  # editor/.env, else its default port. Not Ollama, or down: no models.
+  local llm ps held=0 models=""
+  llm=${RECIPE_LLM_URL:-$(env_value "$EDITOR_DIR/.env" RECIPE_LLM_URL)}
+  llm=${llm:-http://127.0.0.1:11434}
+  ps=$(curl -s --max-time 3 "${llm%/}/api/ps" 2>/dev/null || true)
+  if printf '%s' "$ps" | jq -e '.models | type == "array"' >/dev/null 2>&1; then
+    held=$(printf '%s' "$ps" | jq '[.models[] | (.size_vram // 0)] | add // 0 | . / 1048576 | floor')
+    models=$(printf '%s' "$ps" | jq -r '[.models[] | select((.size_vram // 0) > 0)
+      | "\(.name) \((.size_vram / 1048576) | floor) MiB"] | join(", ")')
   fi
+  local other=$(( used - held )) besides=""
+  [ "$other" -ge 0 ] || other=0
+  [ -z "$models" ] || besides=" besides Ollama's ($models)"
+
   if pgrep -x parakeet-cli >/dev/null; then
-    echo "parakeet-cli is transcribing (Roger's lane: ask him; never pause it yourself)"
+    echo "VRAM in use: ${used} MiB — BUSY: parakeet-cli is transcribing (Roger's lane: ask him; never pause it yourself)"
+  elif [ "$other" -ge 2048 ]; then
+    echo "VRAM in use: ${used} MiB — BUSY: ${other} MiB${besides} (a local run wants under 2048 in use)"
+  elif [ -n "$models" ]; then
+    echo "VRAM in use: ${used} MiB — free for a local run (Ollama holds ${models}; ${other} MiB besides)"
+  else
+    echo "VRAM in use: ${used} MiB — free enough for a local run"
   fi
-  command -v ollama >/dev/null && ollama ps 2>/dev/null || true
 }
 
 start() { # start <model|""> <intent> <ask…>
@@ -175,7 +198,14 @@ wait_run() { # wait <run>: poll until it ends (25 min at most)
 
 answer() {
   api GET "/api/agent/$1?from=999999999&transcriptFrom=999999999" |
-    jq -r '"intent: \(.meta.result.intent // "none" | tostring)\n\n\(.meta.result.text // "(no answer)")\n\noutcome:\n\(.meta.result.outcome // {} | tostring)"'
+    jq -r '"intent: \(.meta.result.intent // "none" | tostring)\n\n\(.meta.result.text // "(no answer)")\n\noutcome:\n\(.meta.result.outcome // {} | tostring)",
+      # 53f: every web search returned nothing — not "you have them all".
+      (.meta.result.outcome // {} | select(.searchDown == true)
+        | "\nSEARCH DOWN: every web search returned nothing" +
+          (if (.unresponsive // []) | length > 0
+           then "; engines down: " + ([.unresponsive[] | .engine + (if .reason then " (\(.reason))" else "" end)] | join(", "))
+           else "" end) +
+          ". A miss of the search service, not the curator: rerun later.")'
 }
 
 review() {

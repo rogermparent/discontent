@@ -1064,6 +1064,25 @@ export function linesUse(lines: readonly string[], word: string): boolean {
 }
 
 /**
+ * 53f (Df3): a case's reason when the online plan's web searches all
+ * returned nothing (`outcome.searchDown`) — "web search returned nothing",
+ * with the engines the search service said were down — else `undefined`.
+ */
+export function searchDownReason(outcome: unknown): string | undefined {
+  if (!isObject(outcome) || outcome.searchDown !== true) return undefined;
+  const engines = (
+    Array.isArray(outcome.unresponsive) ? outcome.unresponsive : []
+  ).flatMap((item) =>
+    isObject(item) && typeof item.engine === "string"
+      ? [
+          `${item.engine}${typeof item.reason === "string" ? ` (${item.reason})` : ""}`,
+        ]
+      : [],
+  );
+  return `web search returned nothing${engines.length > 0 ? ` (down: ${engines.join(", ")})` : ""}`;
+}
+
+/**
  * Case "new-imports" (e): the run proposed exactly `count` imports
  * (`proposedImports`: a held create citing a page counts, 53a Da3), each
  * held, none whose source is already in the bank (`existingBySource`, keyed
@@ -1088,6 +1107,12 @@ export function checkNewImports(facts: {
   distinct?: boolean;
   /** 53e (case k): each import's ingredient lines name one of these. */
   mustUse?: readonly string[];
+  /**
+   * 53f (Df3): the run's plan outcome. One whose web searches all returned
+   * nothing (`searchDown`) fails with that as its reason, not as "0
+   * imports proposed": the search service, not the curator, missed.
+   */
+  outcome?: unknown;
 }): CheckResult {
   const notes: string[] = [];
   const imports = proposedImports(facts.calls, facts.sourceKey);
@@ -1097,7 +1122,10 @@ export function checkNewImports(facts: {
     notes.push("the recipe bank is empty: nothing to check names against");
   }
   const least = facts.minCount ?? facts.count;
-  if (imports.length < least || imports.length > facts.count) {
+  const down = searchDownReason(facts.outcome);
+  if (down && imports.length < least) {
+    notes.push(down);
+  } else if (imports.length < least || imports.length > facts.count) {
     notes.push(
       `${imports.length} imports proposed (wanted ${least === facts.count ? facts.count : `${least} to ${facts.count}`})`,
     );
@@ -1309,6 +1337,8 @@ export interface RunLine {
   skipped?: unknown;
   wallMs?: number;
   elapsedMs?: number;
+  /** The plan's outcome (53f: `searchDown`). */
+  outcome?: unknown;
 }
 
 /** One case on one model, over its repeats. */
@@ -1321,6 +1351,8 @@ export interface SummaryCell {
   skipped: number;
   /** The median run's time (`wallMs`, else `elapsedMs`), or null with no run. */
   medianMs: number | null;
+  /** 53f (Df3): failed runs whose web searches all returned nothing. */
+  searchDown?: number;
 }
 
 export interface RunSummary {
@@ -1373,6 +1405,10 @@ export function summarizeRuns(
         .filter(
           (ms): ms is number => typeof ms === "number" && Number.isFinite(ms),
         );
+      const searchDown = ran.filter(
+        (line) =>
+          line.matched !== true && searchDownReason(line.outcome) !== undefined,
+      ).length;
       cells.push({
         case: id,
         model,
@@ -1380,6 +1416,7 @@ export function summarizeRuns(
         passed: ran.filter((line) => line.matched === true).length,
         skipped: group.length - ran.length,
         medianMs: median(times),
+        ...(searchDown > 0 ? { searchDown } : {}),
       });
     }
   }
@@ -1411,7 +1448,7 @@ export function formatSummary(summary: RunSummary): string {
     );
     if (!cell) return "";
     if (cell.runs === 0) return `skipped ×${cell.skipped}`;
-    return `${cell.passed}/${cell.runs} · ${formatDuration(cell.medianMs)}`;
+    return `${cell.passed}/${cell.runs} · ${formatDuration(cell.medianMs)}${cell.searchDown ? ` · search down ×${cell.searchDown}` : ""}`;
   };
   const rows: string[][] = [
     ["case", ...summary.models],

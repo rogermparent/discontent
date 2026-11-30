@@ -28,13 +28,14 @@ change how Claude Code works; 53a writes w01 into the skill and CLAUDE.md.
 
 ## Roadmap
 
-| Phase | What                                                                                                                                          | Size | Branch                    | Status |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------- | ------ |
-| 53a   | "for N" after a dish scales the whole plan (e02); the scorer counts a held create with a source URL (e04); w01/w03 in the skill and CLAUDE.md | S    | `agent/53a-plan-for-n`    | 🟡     |
-| 53c   | A cut-off ingredient name ("butterm") settled from the recipe's own steps (d01)                                                               | S    | `agent/53c-cutoff-names`  | 🟡     |
-| 53b   | Imports from preferred sources approved by the curator itself (w02)                                                                           | S–M  | `agent/53b-auto-approve`  | 📝     |
-| 53d   | A shorter curator prompt for Claude, measured (w04, ≤ $3)                                                                                     | M    | `agent/53d-claude-prompt` | 📝     |
-| 53e   | The online plan's picks: never two of one dish, the ask's constraints weighed in the pick and named in the answer, case k; drive.sh says why  | S–M  | `agent/53e-online-picks`  | 🟡     |
+| Phase | What                                                                                                                                            | Size | Branch                      | Status |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---- | --------------------------- | ------ |
+| 53a   | "for N" after a dish scales the whole plan (e02); the scorer counts a held create with a source URL (e04); w01/w03 in the skill and CLAUDE.md   | S    | `agent/53a-plan-for-n`      | 🟡     |
+| 53c   | A cut-off ingredient name ("butterm") settled from the recipe's own steps (d01)                                                                 | S    | `agent/53c-cutoff-names`    | 🟡     |
+| 53b   | Imports from preferred sources approved by the curator itself (w02)                                                                             | S–M  | `agent/53b-auto-approve`    | 📝     |
+| 53d   | A shorter curator prompt for Claude, measured (w04, ≤ $3)                                                                                       | M    | `agent/53d-claude-prompt`   | 📝     |
+| 53e   | The online plan's picks: never two of one dish, the ask's constraints weighed in the pick and named in the answer, case k; drive.sh says why    | S–M  | `agent/53e-online-picks`    | 🟡     |
+| 53f   | When web search is down: fallback engines, an honest empty answer (`searchDown`), the runner's own reason; `drive.sh gpu` knows Ollama's models | S    | `agent/53f-search-fallback` | 🟡     |
 
 ## Decisions
 
@@ -1335,5 +1336,169 @@ above plus `agentJobs`, `agentSkillText`, `curatorDriveScript` and
 7. De2-1: "a mix of cheeses", "assorted berries" and "various vegetables"
    are constraints, not a wish for variety. Variety means the recipes
    differ (in dish, method, style, mix-ins and so on).
+
+## 53f — When web search is down
+
+Scope: the w03 case rerun on qwen3.5:9b (2026-11-30) failed case e. All
+three `web_search` calls answered `{"results":[]}`, and the online plan said
+"I found no new 'pulled pork' recipes to import … I found 0 of the 3": as if
+Roger had them all. The cause was the workstation's SearXNG
+(127.0.0.1:8888). It reported `unresponsive_engines:
+[["duckduckgo","CAPTCHA"],["google cse","Suspended: too many requests"]]`
+and gave 0 results for every query, while `&engines=bing`, `brave` and
+`yahoo` each answered (10, 26 and 7 results). SearXNG's own config is
+Roger's, so the fix is in our code. The same day, `drive.sh gpu` said BUSY
+when the only VRAM holder was Ollama's own qwen3.5:9b, left resident after
+the run.
+
+### Decisions (53f)
+
+- **Df1 — Fallback engines, once, to SearXNG only.** `web_search` reads
+  SearXNG's `unresponsive_engines`. A search that found nothing while some
+  engine was unresponsive is asked once more, with
+  `engines=<RECIPE_SEARCH_FALLBACK_ENGINES>`. The default is
+  `bing,brave,yahoo`, `off` turns it off, and the engines it said were down
+  are left out. If no engine is left, or the list is the one just asked,
+  there is no second request.
+  - `RECIPE_SEARCH_ENGINES`, when set, is sent with every search.
+  - Engine names are comma-separated, because a name can hold a space
+    ("google cse").
+  - The result carries `engines` (asked by name), `unresponsive` (with
+    reasons), `retried` and `retryError` as fields beside the results. The
+    job's step log gets an `info` line with the same data.
+  - A failed second ask keeps the first's empty answer and says why.
+  - No pacing change: SearXNG is the person's own service (E6), and the
+    retry is one more local request. 53e's gap between open-web searches
+    stays.
+- **Df2 — An honest empty.** When every `web_search` of an online run
+  returned no rows or failed, the outcome is `searchDown: true`, with
+  `unresponsive` (each engine once, from every search). With no search
+  service configured (`RECIPE_SEARCH_URL`), the open loop runs instead, as
+  before.
+  - The answer's first line is "Web search returned nothing for “…”, so I
+    could not look for new recipes. That is not “you have them all”: no
+    page was found to compare with yours."
+  - The Heads up names the engines ("…these engines did not answer:
+    duckduckgo (CAPTCHA), google cse (…). Ask again later."). It replaces
+    "I found 0 of the 3".
+  - It is a fact about the searches, not about why they were empty. A
+    query that truly matches nothing also reads "web search returned
+    nothing", which is true.
+- **Df3 — The runner's own reason.** `checkNewImports` takes the run's
+  outcome. A `searchDown` run that fell short fails with "web search
+  returned nothing (down: …)" in place of "0 imports proposed (wanted 3)".
+  The score table counts those misses apart, as "0/3 · 40 s · search down
+  ×3".
+  - `drive.sh answer` ends with `SEARCH DOWN: …` and the engines.
+  - The skill says: note such a run `rerun`, make no case of it, and tell
+    Roger which engines were down.
+- **Df4 — `drive.sh gpu` knows Ollama's own models.** It reads Ollama's
+  `/api/ps` (`size_vram`) at `RECIPE_LLM_URL`. That is the environment's,
+  else the main checkout's `editor/.env`, else `127.0.0.1:11434`. The 2048
+  MiB bar is VRAM _besides_ those models.
+  - "free for a local run (Ollama holds qwen3.5:9b 5618 MiB; 1782 MiB
+    besides)".
+  - Still BUSY while `parakeet-cli` runs, or when the unexplained VRAM is
+    2048 MiB or more.
+  - With no Ollama answering, it reads the VRAM alone, as before.
+  - It only reports: it never stops or pauses anything.
+  - `DRIVE_VRAM_FILE` gives the tests a reading.
+- **Df5 — `/curator`'s card heading** reads "Web search returned nothing"
+  for a `searchDown` run, not "No new “…” recipes". The engines come from
+  the answer's Heads up, which the callout already shows.
+
+### Results (53f)
+
+- **Code:**
+  - `editor/controller/agent/tools/webSearch.ts`: `askSearxng` (one
+    request, with `engines=` when named), `webSearch`'s one retry,
+    `WEB_SEARCH_FALLBACK_ENGINES`, `engineList` / `searchEngines` /
+    `fallbackEngines` / `unresponsiveEngines`, `UnresponsiveEngine`, the
+    result's new fields and the step-log line.
+  - `editor/controller/agent/intents/online.ts`: the count of searches
+    (and of those that found rows) and the engines named down;
+    `OnlineOutcome.searchDown` / `unresponsive`; `engineWords`; the
+    answer's first line and Heads up.
+  - `editor/src/curator/ResultCards.tsx`: the heading.
+  - `editor/scripts/agentMeasure.ts`: `searchDownReason`,
+    `checkNewImports({outcome})`, `RunLine.outcome`,
+    `SummaryCell.searchDown`, and the table's "search down ×N".
+  - `editor/scripts/agent-measure.ts`: passes the outcome.
+  - `.claude/skills/curator-drive/drive.sh`: `gpu` and `answer`.
+  - `.claude/skills/curator-drive/SKILL.md`: step 2's GPU paragraph, and
+    step 4's `SEARCH DOWN`.
+  - `editor/cli/editorEnv.ts` (`EDITOR_ENV_KEYS`), `editor/cli/index.ts`
+    (help) and `editor/.env.example`: `RECIPE_SEARCH_ENGINES` and
+    `RECIPE_SEARCH_FALLBACK_ENGINES`.
+- **No new tool, no prompt change, no index or spec-version change** (D2).
+- **Tests (stubbed `fetch`, servers on 127.0.0.1, a stand-in model; never
+  a real model or the network):**
+  - `test/curatorSearchFallback.test.ts` (new, 11):
+    - Roger's SearXNG answer, retried on `bing,brave,yahoo`, with the step
+      log's data;
+    - results the first time: one request, nothing added;
+    - nothing found with no engine down: no retry;
+    - `RECIPE_SEARCH_ENGINES` sent every time, and the fallback less the
+      engines that were down;
+    - the fallback `off`, the same as asked, or all down: no retry;
+    - a failed retry keeps the empty answer with `retryError`;
+    - the list readers;
+    - the answer's honest empty, with and without engines, and as before
+      when search worked;
+    - the runner's reason;
+    - the table's "search down ×1".
+  - `test/curatorOnlinePicks.test.ts` (+2): case e's ask end to end
+    against a SearXNG whose default engines are down. Each search is asked
+    twice and the second time names the fallback engines. The outcome is
+    `searchDown` with both engines, no page is read, the answer says so,
+    and the scorer's note is the search. Then the same SearXNG with the
+    fallback engines answering: three pages held, and no `searchDown`.
+  - `test/curatorDriveScript.test.ts` (+5): `gpu` free with only Ollama's
+    model, BUSY with parakeet, BUSY with 3,382 MiB unexplained, and the
+    VRAM alone with no Ollama; `answer`'s `SEARCH DOWN` line.
+  - `test/curatorResultCards.test.tsx` (+1): the heading and the engines
+    in the callout, with no card.
+
+#### Gates (53f)
+
+All ran through the heavy slot, on origin/main `81c3c7b2`.
+
+- `pnpm --filter recipe-editor typecheck` and `pnpm --filter
+recipe-website exec tsc --noEmit`: clean.
+- `pnpm exec vitest run`: **4,815 / 4,816, 227 files**. The one failure
+  was 53e's search-gap test: 139 ms against its 140 ms floor at a 150 ms
+  gap, under the full suite's load. The times are taken where the stand-in
+  receives the requests, so one late arrival shortens the next gap. 53f
+  makes no request there, since that test's SearXNG names no engine down.
+  The floor is now 120 ms, which still tells a 150 ms gap from none. After
+  that, the curator files (`curatorOnlinePicks`, `curatorSearchFallback`,
+  `curatorCases`, `curatorIntents`, `curatorResultCards`, `curatorNotes`)
+  passed **143 / 143**, and `curatorDriveScript` passed **7 / 7**.
+- Playwright, Docker (CI's image), production: `curator-intents.spec` and
+  `curator.spec`, **18 passed** (3.5 min). No baseline moved and no spec
+  changed, so there was no dev-mode run.
+- No real model was run. The orchestrator reruns the cases (w03) after
+  merge. Before then, `drive.sh gpu` on the workstation read "VRAM in use:
+  610 MiB — free enough for a local run" once Ollama had unloaded the model.
+
+#### Traps (53f)
+
+- **Tf1 — `'` inside `${var:+…}` inside double quotes breaks bash's
+  parse.** `drive.sh`'s first `gpu` had `"…${models:+ besides Ollama's
+(…)}…"`, and bash read the apostrophe as an opening quote. The error
+  surfaced 60 lines later ("syntax error near unexpected token `)'" in
+`answer`). Build the phrase in a variable first. Run `bash -n drive.sh`
+  after editing it.
+
+#### Roger to confirm (53f)
+
+1. Df1: the fallback engines default to `bing,brave,yahoo`, the three that
+   answered on 2026-11-30. It is one retry per search, and only when
+   SearXNG names an engine as down.
+2. Df2: an online run whose searches all came back empty says "web search
+   returned nothing" even when no engine was named down. Its Heads up says
+   "Ask again later" in place of "I found 0 of the 3".
+3. Df4: `drive.sh gpu` calls the GPU free when Ollama's own models explain
+   all but under 2 GB of the VRAM in use.
 
 ## Close-out

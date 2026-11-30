@@ -16,6 +16,9 @@
  *    (De3); two open-web searches are at least `ONLINE_SEARCH_GAP_MS` apart
  *    (De3-2). A wish for the recipes to differ ("a variety of mix-ins and
  *    methods", not "a mix of cheeses": De2-1) is not searched for (De2).
+ *    When every search returns nothing or fails (53f, Df2), the outcome is
+ *    `searchDown` (with the engines the search service named as down) and
+ *    the answer says web search returned nothing — never "none new".
  * 4. **Drop what you have (D2), in code** — the same source page
  *    (`existingBySource`, by `sourceUrlKey`) is "already yours"; a name close
  *    to one of yours (`closeRecipeName`) is "Close to yours", listed and
@@ -67,6 +70,7 @@ import { placeLinkedSlug } from "../../curation/linkedImport";
 import { readAllRecipeRows, resolveCreateSlug } from "../../curation/recipes";
 import type { RecipeInput } from "../../curation/schema";
 import type { OnlineAutoImport } from "../autoApprove";
+import type { UnresponsiveEngine } from "../tools/webSearch";
 import { meetsWords, renamedWords } from "../held";
 import type { IntentRun } from "./runner";
 import {
@@ -504,6 +508,20 @@ export interface OnlineOutcome {
    * itself at the end of the run — applied, or failed and still held.
    */
   auto?: OnlineAutoImport[];
+  /**
+   * 53f (Df2): every web search of the run returned nothing, or failed —
+   * so "none found" says nothing about what you have.
+   */
+  searchDown?: true;
+  /** 53f: the engines the search service said did not answer, and why. */
+  unresponsive?: UnresponsiveEngine[];
+}
+
+/** "duckduckgo (CAPTCHA), google cse (Suspended: too many requests)". */
+export function engineWords(engines: readonly UnresponsiveEngine[]): string {
+  return engines
+    .map((item) => `${item.engine}${item.reason ? ` (${item.reason})` : ""}`)
+    .join(", ");
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -631,6 +649,11 @@ export async function runOnline(run: IntentRun): Promise<{
   const asked = new Set<string>();
   /* 53e review (De3-2): when the last open-web search was asked. */
   let lastOpenSearch: number | undefined;
+  /* 53f (Df2): how many searches were asked, how many found anything, and
+   * the engines the search service said were down. */
+  let searches = 0;
+  let searchesFound = 0;
+  const down = new Map<string, UnresponsiveEngine>();
   const searchFor = async (
     input: { query: string; site?: string },
     preferred: boolean,
@@ -643,6 +666,7 @@ export async function runOnline(run: IntentRun): Promise<{
       lastOpenSearch = Date.now();
     }
     const found = await run.tool("web_search", input);
+    searches += 1;
     if (found.isError) {
       notes.push(`a web search failed (${found.error ?? "no answer"})`);
       return [];
@@ -651,6 +675,16 @@ export async function runOnline(run: IntentRun): Promise<{
       isObject(found.raw) && Array.isArray(found.raw.results)
         ? found.raw.results.filter(isObject)
         : [];
+    if (rows.length > 0) searchesFound += 1;
+    for (const item of isObject(found.raw) &&
+    Array.isArray(found.raw.unresponsive)
+      ? found.raw.unresponsive.filter(isObject)
+      : []) {
+      const engine = str(item.engine);
+      if (!engine || down.has(engine.toLowerCase())) continue;
+      const reason = str(item.reason);
+      down.set(engine.toLowerCase(), { engine, ...(reason ? { reason } : {}) });
+    }
     const kept: Row[] = [];
     for (const row of rows) {
       const url = str(row.url);
@@ -1182,6 +1216,12 @@ export async function runOnline(run: IntentRun): Promise<{
     }
   }
 
+  /* 53f (Df2): nothing from any search is no news about what you have. */
+  if (searches > 0 && searchesFound === 0) {
+    outcome.searchDown = true;
+    if (down.size > 0) outcome.unresponsive = [...down.values()];
+  }
+
   return { text: onlineAnswer(outcome, yours, notes, run.hold), outcome };
 }
 
@@ -1255,7 +1295,11 @@ export function onlineAnswer(
   const lines: string[] = [];
   const { proposed, count, subject } = outcome;
   if (proposed.length === 0) {
-    lines.push(`I found no new “${subject}” recipes to import.`);
+    lines.push(
+      outcome.searchDown
+        ? `Web search returned nothing for “${subject}”, so I could not look for new recipes. That is not “you have them all”: no page was found to compare with yours.`
+        : `I found no new “${subject}” recipes to import.`,
+    );
   } else {
     /* 53b: what the curator imported itself, by call. */
     const applied = new Map(
@@ -1318,7 +1362,9 @@ export function onlineAnswer(
         .join(", ")}${yours.length > 5 ? ", …" : ""}.`,
     );
   }
-  const short = proposed.length < count;
+  /* 53f (Df2): search down is said instead of "I found 0 of the 3". */
+  const searchDown = outcome.searchDown === true;
+  const short = proposed.length < count && !searchDown;
   /* 53e (De4): a constraint no proposal meets, when the pick judged them all. */
   const judged =
     proposed.length > 0 && proposed.every((item) => item.meets !== undefined);
@@ -1328,10 +1374,16 @@ export function onlineAnswer(
           !proposed.some((item) => item.meets?.includes(constraint)),
       )
     : [];
-  if (short || notes.length > 0 || unmet.length > 0) {
+  if (searchDown || short || notes.length > 0 || unmet.length > 0) {
+    const unresponsive = outcome.unresponsive ?? [];
     lines.push(
       "",
       `**Heads up:** ${[
+        ...(searchDown
+          ? [
+              `Every web search returned nothing${unresponsive.length > 0 ? `; the search service says these engines did not answer: ${engineWords(unresponsive)}` : ""}. Ask again later.`,
+            ]
+          : []),
         ...(short
           ? [
               `I found ${proposed.length} of the ${count} you asked for that you don't already have${alike.length > 0 ? `, each a different dish: ${alike.length} more ${alike.length === 1 ? "page was" : "pages were"} the same dish as one of these` : ""}.`,
