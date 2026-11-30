@@ -10,6 +10,10 @@
  *   group held: `plan.ts`.
  * - **organize** — tags and collections: today's loop with its own short
  *   note (`ORGANIZE_NOTE`).
+ * - **homepage**, **pantry**, **shopping** (54c, a03) — the homepage strip,
+ *   what's on hand and the shopping list: the thing named is found in code,
+ *   then one held write per change (`homepage.ts`, `pantry.ts`,
+ *   `shopping.ts`, sharing `lists.ts`).
  * - **any** — today's open loop, unchanged.
  *
  * An ask may name its intent, or ask for a guess (`auto`). The guess is
@@ -26,6 +30,9 @@ export const AGENT_INTENTS = [
   "mine",
   "plan",
   "organize",
+  "homepage",
+  "pantry",
+  "shopping",
   "any",
 ] as const;
 export type AgentIntent = (typeof AGENT_INTENTS)[number];
@@ -34,11 +41,14 @@ export type AgentIntent = (typeof AGENT_INTENTS)[number];
 export const AGENT_INTENT_CHOICES = [...AGENT_INTENTS, "auto"] as const;
 export type AgentIntentChoice = (typeof AGENT_INTENT_CHOICES)[number];
 
-/** The intents a plan in code runs; the other two are the loop. */
+/** The intents a plan in code runs; `organize` and `any` are the loop. */
 export const PLANNED_INTENTS: ReadonlySet<AgentIntent> = new Set([
   "online",
   "mine",
   "plan",
+  "homepage",
+  "pantry",
+  "shopping",
 ]);
 
 /** Each intent as the page names it (the mock-up's labels). */
@@ -47,6 +57,9 @@ export const INTENT_LABELS: Readonly<Record<AgentIntent, string>> = {
   mine: "Search my recipes",
   plan: "Plan meals",
   organize: "Organize and tag",
+  homepage: "Feature on the homepage",
+  pantry: "What's on hand",
+  shopping: "Shopping list",
   any: "Anything",
 };
 
@@ -93,9 +106,18 @@ interface IntentRule {
 /**
  * The rules, in order; the first that matches decides. The mock-up's
  * (`curator-plan.html`'s `guessIntent`), with word boundaries so "plantain"
- * is not a plan and "New England" is not "new", and two additions: an ask
- * that names a page is the loop's (it knows what to import), and the list,
- * the pantry and the homepage are the loop's too.
+ * is not a plan and "New England" is not "new", and an ask that names a
+ * page is the loop's (it knows what to import).
+ *
+ * 54c (Dc2): the homepage, the shopping list and what's on hand come before
+ * online and plan, so "put this week's plan on the shopping list" is the
+ * list's (not a plan), "take the chili off" the list's, and "I'm out of
+ * eggs" the pantry's. "Bought" is the pantry's: its plan ticks what is on
+ * the shopping list and adds the rest to what's on hand (Dc4), as the
+ * shopping plan does. "What can I make" is the pantry's too now (the
+ * site's "What can I make?" page judges what's on hand), not mine's.
+ * "Feature" decides only as the ask's first word ("feature the Christmas
+ * cookies"), so "recipes that feature lime" stays mine's.
  */
 const RULES: readonly IntentRule[] = [
   {
@@ -104,6 +126,26 @@ const RULES: readonly IntentRule[] = [
     test: /\bhttps?:\/\//,
     id: "any",
     why: "it names a page",
+  },
+  {
+    test: /\bhome ?page\b|\bfront page\b|\bunfeature\b/,
+    id: "homepage",
+    why: "it's about the homepage",
+  },
+  {
+    test: /\bshopping\b|\bgrocer(?:y|ies)\b|\b(?:on|onto|to|off|from) (?:the|my|our)(?: [\w'-]+)? list\b|\btake (?:[\w'-]+ ){0,5}off\b/,
+    id: "shopping",
+    why: "it's about the shopping list",
+  },
+  {
+    test: /\bbought\b|\bpicked up\b|\bon hand\b|\bpantry\b|\bin stock\b|\b(?:ran|run|running|i'?m|we'?re|i am|we are|all) out of\b|\bused up\b|\bwhat (?:can|could) (?:i|we) (?:make|mix|cook|bake)\b/,
+    id: "pantry",
+    why: "it's about what's on hand",
+  },
+  {
+    test: /^\s*(?:please |can you |could you )?(?:re-?)?feature\b/,
+    id: "homepage",
+    why: "it's about the homepage",
   },
   {
     test: /\b(?:don'?t|do not|doesn'?t) (?:already )?have\b|\bnew (?:recipes?|ones?|ideas?|dishes)\b|\b(?:online|on the web|from the web|on the internet)\b|\bimport\b|\banother (?:recipe|version)\b|\bnot (?:already )?in my\b/,
@@ -121,14 +163,9 @@ const RULES: readonly IntentRule[] = [
     why: "it's about tags or collections",
   },
   {
-    test: /\brecipes? (?:that|which|for|with)\b|\bwhat can i make\b|\bworks? well\b|\bdo i have\b|\bmy recipes\b|\bof mine\b|\bwhich of my\b|\bany of my\b/,
+    test: /\brecipes? (?:that|which|for|with)\b|\bworks? well\b|\bdo i have\b|\bmy recipes\b|\bof mine\b|\bwhich of my\b|\bany of my\b/,
     id: "mine",
     why: "it asks which of your recipes fit",
-  },
-  {
-    test: /\bshopping\b|\bgrocer(?:y|ies)\b|\bbought\b|\bon hand\b|\bhomepage\b|\bfeature\b|\bpantry\b/,
-    id: "any",
-    why: "it's about the lists or the homepage",
   },
 ];
 

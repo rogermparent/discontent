@@ -173,4 +173,224 @@ here" while that tool was in the grant (53d, Roger to confirm 4).
 
 ## 54c — More of the curator
 
+Scope (a03, Roger 2026-11-30): the homepage strip, the pantry ("I bought
+Gnista") and the shopping list go through `/curator` too, like import,
+find, plan and organize — well on qwen3.5:9b (the workstation's model) and
+on Claude, writes held. `unfeature`, `inventory_set`, `shopping_clear` and
+`shopping_settings_set` stay held back (epic 23).
+
+### Decisions (54c)
+
+- **Dc1 — Three new intents, run as plans in code (51b's shape), not the
+  open loop.** `homepage` ("Feature on the homepage"), `pantry` ("What's on
+  hand") and `shopping` ("Shopping list") join `AGENT_INTENTS` and
+  `PLANNED_INTENTS`, between `organize` and `any`. Each plan is one small
+  schema-bound read of the ask (`intent_homepage_ask`,
+  `intent_pantry_ask`, `intent_shopping_ask`: the kind of change and the
+  names in it), then code: every name the model gives must be words the
+  ask says (`inAsk` / `guardNames`, so a hallucinated item is dropped),
+  else the ask's own words are read by rule (`homepageTarget`,
+  `pantryItems`, `shoppingNames`); the ask's verbs decide the kind of
+  change when they say it ("bought", "out of", "take … off", "what can I
+  make"), the model's only when they don't; the thing named is found in
+  code; what is already so is said; each change is one held write. A
+  failed model call still runs the plan on the rules. The other choice,
+  routing these asks to the open loop and adding their tools to qwen's
+  condensed 8-tool view, was rejected: qwen's open loop is weak (44e, 51),
+  its prompt budget is spent (53d), and these asks have a few common
+  shapes code does surely. The local view (`LOCAL_AGENT_TOOLS`), its
+  prompt and hashes, and the loop's grant (54b's 44) are unchanged.
+- **Dc2 — The guess places them before online and plan.** New rules, in
+  order after "names a page": the homepage (`homepage`, `front page`,
+  `unfeature`), the shopping list (`shopping`, `grocery`, "on/to/off the
+  … list", "take … off"), the pantry (`bought`, `picked up`, `on hand`,
+  `pantry`, "out of", `used up`, "what can I/we make"), and `feature` as
+  the ask's first word. So "put this week's plan on the shopping list" is
+  the list's (it said `plan` before), "I'm out of eggs" the pantry's (not
+  online's "don't have"), and "recipes that feature lime" stays mine's.
+  Two old guesses changed: "I bought eggs" was `any` and "what can I make
+  with leeks" was `mine`; both are `pantry` now (the site's "What can I
+  make?" page judges what's on hand). The old last rule (lists and
+  homepage → `any`) is gone. The classify call's system prompt names the
+  eight.
+- **Dc3 — Found by name in code; already so is said, not held.**
+  `resolveThing` tries the name itself, then every word of it, then a
+  close name, at each stage the kinds in order — a collection (a term with
+  a record, by its label, slug or alias), a meal plan, a recipe — the kind
+  the ask's words (or the model) say first; a recipe tie goes to
+  `resolveDish`'s pick, the others said. "Christmas cookies" is the
+  `christmas` term's alias, and Christmas is on the homepage already
+  (since 2026-10-13 at e9f34a56), so case o holds nothing and says so: a
+  second entry would show it twice on the strip. "Feature it again" (or
+  "to the front") holds `feature {…, again: true}`. Likewise an item
+  already on hand, a recipe or plan already on the list (adding it again is
+  two lots of cooking; "again", "another" or "more" adds it), a tick
+  already ticked.
+- **Dc4 — "I bought X" ticks X on the shopping list when it is there, else
+  adds it to what's on hand — not both.** One handler (`boughtChanges`)
+  for the pantry and the shopping list alike, so the guess (which sends
+  "bought" to the pantry) doesn't decide what happens: unticked lines
+  named X (`shoppingNameOf`'s key, as `shopping_check`'s `names` matches)
+  → a held `shopping_check {names}`; X not on the list → a held
+  `inventory_add` (unless on hand already). Eggs bought from the list are
+  not also put on hand (the pantry staples count eggs anyway).
+- **Dc5 — What is held back stays held back, and is said.** "Take X off
+  the homepage" answers that unfeaturing isn't the curator's (Featured
+  page, `/featured-recipes`), with no model call and nothing held. The
+  plans' tools (`INTENT_PLAN_TOOLS`) gain `featured_list`, `feature`, the
+  four inventory tools and the four shopping tools — never `unfeature`,
+  `inventory_set`, `shopping_clear` or `shopping_settings_set` (a test
+  holds it to `AGENT_HELD_BACK`). The MCP server's 59 / 45 and the 44 the
+  loop gets are unchanged (D2).
+- **Dc6 — Held, like every curator write, each change a card with Save /
+  Skip.** Inventory and shopping writes are low-stakes and undoable in
+  Git, but held is the conservative choice (memory "AI changes need
+  approval"); applying them directly is under Roger to confirm. The
+  review applies them through 48b's path unchanged (`heldCallTools` has
+  all 45).
+- **Dc7 — The shopping list's names.** A thing the model calls a recipe is
+  found by its words ("the pernil" → Pernil (Puerto Rican Roast Pork)); a
+  plain thing only by its whole name, or by its words when the ask says
+  "the …" ("add the pernil"), so "add eggs" is a line, never Classic Eggs
+  Benedict. A recipe the model named that matches nothing is said, not
+  typed in as a line. "Take off the simple syrup lines" finds what put
+  them there — the recipe itself, a meal plan, or a linked sub-recipe
+  (`for`, 38d) — and holds one `shopping_remove` per source of that name;
+  a plain line by name goes by its `ids`. A list the ask names must be one
+  of `shopping_get`'s `lists`, else nothing is written and the answer says
+  so; a plan with a list of its own (50d) is added to that list. "This
+  week's plan" is the newest meal plan named for a week ("Week of …"),
+  else the answer asks for its name.
+- **Dc8 — Cases l–p, a new `change` kind.** `checkHeldChange`: a held
+  `tool` whose input holds `input` (compared as JSON) and names every
+  `names` (in `items` or `names`, folded) — or with `none`, no `tool` at
+  all — no `forbid` tool held, `answerIncludes` in the answer, no commit.
+  l is "I bought a bottle of Campari" rather than Roger's "I bought
+  Gnista": Gnista is on hand at e9f34a56, so its right answer holds
+  nothing (the unit tests cover that path). o keeps Roger's "feature the
+  Christmas cookies" and expects nothing held (Dc3); n is the write
+  ("put the pernil on the homepage").
+
+### Results (54c)
+
+- **Code** (editor):
+  - `controller/agent/intents/lists.ts` (new): the outcome the cards read
+    (`ChangesOutcome`, `HeldChange`: the call id, tool, words, items,
+    where it shows), `readThingBank` / `resolveThing`, `itemName`,
+    `inAsk`, `guardNames`, `splitNames`, `boughtChanges`, `changesAnswer`.
+  - `intents/homepage.ts`, `intents/pantry.ts`, `intents/shopping.ts`
+    (new): the three plans, as Dc1–Dc7. The pantry also answers "what can
+    I make (with lime)?" with `inventory_makeable` (drinks or food as the
+    ask says, what it names featured, as `/make` does: a read, nothing
+    held) and "what's on hand / do I have eggs?"; the list answers
+    "what's on the list?".
+  - `intents/guess.ts` (Dc2), `intents/classify.ts` (eight kinds),
+    `intents/index.ts` (the plans and the outcome union), `job.ts`
+    (`INTENT_PLAN_TOOLS`, Dc5), `planSteps.ts` (each plan's steps for the
+    preview and the live list; `hasLivePlan` is `PLANNED_INTENTS`),
+    `runs.ts`, the CLI's and the route's intent words.
+  - `/curator` (`src/curator/ResultCards.tsx`): `ChangesResult` — a
+    heading per intent ("The shopping list, held for your OK", "suggested
+    by …"), one `ChangeCard` per held change (its words, what it changes,
+    a Held chip, Save / Skip through the review, "Saved. Open the shopping
+    list" after), the answer's Heads up above, a "What can I make?" panel
+    (can make, one item short, buy next, Open What can I make?) and a
+    list as read. Built on the existing `card`, `Chip`, `HeldActions`,
+    `SuggestedBy`, `GroupHeading` and tokens; the review panel leaves the
+    cards' calls to them (`cardCallIds`). The intent row shows eight
+    buttons.
+  - `scripts/agentMeasure.ts` / `agent-measure.ts`: the `change` case kind
+    and its scorer (Dc8); `curator-cases.json`: l–p.
+- **Skills and docs:** `curator-drive` routes these asks (its
+  description, "When to use it", the intent list in step 3, a judging
+  bullet in step 5); `recipe-curator`'s description and its
+  Claude-Code-only paragraph send them to curator-drive first, the tools
+  kept as the fallback. Both changes are outside what the editor reads
+  (frontmatter, `claude-code-only`), so `generate-skill-text` wrote
+  `skillText.generated.ts` unchanged and no spec version moved. CLAUDE.md's
+  curator paragraphs.
+- **Tests** (stand-in models only, D3): `test/curatorLists.test.ts` (new,
+  26 tests): the guess for each new shape and the old cases unchanged; the
+  three in the row and the classify prompt; the plans' tools never a
+  held-back one; the readings (`itemName`, `guardNames`, `pantryAction`,
+  `pantryItems`, `shoppingAction`, `shoppingNames`, `askedScale`,
+  `homepageTarget`, `asksToUnfeature`, `resolveThing` alias-first); end to
+  end through `runAgentJob`: the pernil featured (held, nothing written,
+  the card's call id the review's), Christmas cookies already featured
+  (nothing held), "again" holds `again: true`, a model target the ask
+  doesn't say ignored, "take Christmas off the homepage" with no model
+  call; Campari added, "Gnista and eggs" ticks eggs and says Gnista is on
+  hand, "out of Vodka and gin" removes `vodka` by the list's spelling and
+  says gin isn't there, a model item the ask doesn't say dropped, a
+  failed model call still adding "some Aperol", what can I make with lime
+  (`feature: ["lime"]`, nothing held); the pernil on the list (and not
+  again once it is there), "eggs and paper towels" as lines (not Eggs
+  Benedict), the simple syrup lines off by `for`, "I bought eggs" ticked,
+  an unknown list writes nothing; the scorer on those transcripts, and
+  the case file's l–p. `curatorIntents.test.ts` (Dc2's two changed
+  guesses) and `curatorCases.test.ts` (the case list) updated.
+  Playwright `curator-intents.spec.ts`: a new test — a pantry run's two
+  held changes as cards, the run's intent "What's on hand" pressed, the
+  Heads up, axe-clean, Save then Skip through the review (the POSTs
+  checked), focus on the state line, and the ask row guessing the three
+  new intents from their words.
+- **Real model** (qwen3.5:9b, `--intent auto`, held, on a scratch clone of
+  the content repo at e9f34a56, deleted after; `drive.sh gpu` free before
+  every run, never BUSY; no Claude):
+
+  | Case | Ask                                           | Intent (rules) | Passes | Median |
+  | ---- | --------------------------------------------- | -------------- | ------ | ------ |
+  | l    | I bought a bottle of Campari                  | pantry         | 3/3    | 5 s    |
+  | m    | put the pernil on the shopping list           | shopping       | 3/3    | 7 s    |
+  | n    | put the pernil on the homepage                | homepage       | 3/3    | 2 s    |
+  | o    | feature the Christmas cookies on the homepage | homepage       | 3/3    | 2 s    |
+  | p    | I bought eggs                                 | pantry         | 3/3    | 2 s    |
+  | g    | (guard) Thanksgiving plan                     | plan           | 1/1    | 71 s   |
+  | e    | (guard) 3 pulled pork recipes                 | online         | 1/1    | 74 s   |
+
+  Each new case is one model call and one or two tool calls: l held
+  `inventory_add {items: ["Campari"]}`, m `shopping_add {recipe:
+"pernil"}`, n `feature {recipe: "pernil"}`, o nothing ("Christmas is
+  already on the homepage (since October 13, 2026)"), p `shopping_check
+{names: ["eggs"]}`. g and e pass as in 53g.
+
+- **Gates** (host heavy slot for the first three; Docker for Playwright):
+  - `pnpm --filter recipe-editor typecheck`: clean.
+  - `pnpm --filter recipe-website exec tsc --noEmit`: clean.
+  - `pnpm exec vitest run`: 4,855 / 4,855 passed, 228 files.
+  - Playwright `curator-intents.spec` + `curator.spec`, Docker, production
+    (`PLAYWRIGHT_BUILD=1`, with `--update-snapshots`): 17 passed, 2 flaky
+    (passed on retry), the new 54c test passing first time. The flakes:
+    53b's preferred-source test, where axe ran before the page's `<title>`
+    was set (`document-title`), and `curator.spec`'s save-one-skip-one,
+    where focus had not reached its state line yet; neither touches a
+    54c path.
+  - Screenshots moved, regenerated in Docker only:
+    `curator-idle-e2e.png`, `curator-finished-e2e.png`,
+    `curator-phone-e2e.png` (curator.spec) and `curator-online-cards-e2e.png`
+    (curator-intents.spec) — each because the intent row now holds eight
+    buttons, wrapping to a second line (opened and checked: nothing else
+    moved).
+  - Dev mode, `curator-intents.spec`, Docker: 11 / 11 passed (the new
+    test included, against the new baselines).
+
+#### Roger to confirm (54c)
+
+1. Dc6: the curator holds its homepage, pantry and shopping changes for
+   your Save, like every other write. They're low-stakes and Git undoes
+   them; say if "I bought …" and the list's changes should save at once
+   (the homepage held still).
+2. Dc4: "I bought eggs" ticks eggs on the shopping list when they're on
+   it, and only adds a thing to what's on hand when it isn't on the list.
+   The other choice is both: tick it and put it on hand.
+3. Dc3: "feature the Christmas cookies" finds Christmas by its alias and,
+   since it's already on the homepage, holds nothing and says so. "Feature
+   it again" puts it there a second time, first.
+4. Dc2: "what can I make with leeks?" now goes to What's on hand (what you
+   can make from the list), not Search my recipes.
+5. Dc7: a recipe already on the shopping list isn't added again unless the
+   ask says "again", "another" or "more".
+6. Dc1: the intent row's three new names — "Feature on the homepage",
+   "What's on hand", "Shopping list".
+
 ## Close-out

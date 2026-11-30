@@ -615,7 +615,10 @@ later, not Haiku), kept on its follow-ups and ignored elsewhere.
 \`--intent\` says what the ask is for: online (new recipes from the web, what
 you already have left out, imports), mine (which of your recipes fit, judged
 by the model), plan (a meal plan from a holiday's menu and the dishes you
-name), organize (tags) or any (the open loop, the default); auto guesses it. With --remote the editor runs it and this follows it (a
+name), organize (tags), homepage (put a recipe, plan or collection on the
+homepage), pantry (what's on hand: bought, run out of, what can I make),
+shopping (the shopping list: add, tick, take off) or any (the open loop, the
+default); auto guesses it. With --remote the editor runs it and this follows it (a
 Ctrl-C stops following, not the run: \`jobs cancel <id>\`). --json prints one
 object at the end; exit 1 when the run failed, 130 when it was cancelled.
 --hold holds the run's writes for review, as /curator's runs do (approve

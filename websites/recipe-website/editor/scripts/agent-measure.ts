@@ -8,7 +8,7 @@
  *   pnpm --filter recipe-editor exec tsx scripts/agent-measure.ts \
  *     --content-dir /scratch/content-clone --model qwen3:8b[,qwen3.5:9b] \
  *     [--think] [--num-ctx 12288|16384] [--asks a,b,c,d,e,f,g,h] [--cases file.json] [--repeat N] \
- *     [--max-turns N] [--newer-web-tools] [--intent online|mine|plan|organize|any|auto]
+ *     [--max-turns N] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto]
  *     [--jobs-dir DIR] [--out runs.jsonl] [--summary scores.json] [--verbose]
  *
  * `--model a,b` (or `--models a,b`; 51e) runs every ask on each model in
@@ -115,6 +115,7 @@ import {
   answeredText,
   checkAnswerSlugs,
   checkGochujang,
+  checkHeldChange,
   checkHeldGroup,
   checkImport,
   checkNewImports,
@@ -518,6 +519,21 @@ async function measure(
         include: curatorCase.include,
         exclude: curatorCase.exclude,
         commits: facts.commits,
+      });
+    } else if (curatorCase.kind === "change") {
+      /* 54c: the homepage, what's on hand, the shopping list. */
+      scored = checkHeldChange({
+        calls,
+        tool: curatorCase.tool,
+        text,
+        commits: facts.commits,
+        ...(curatorCase.input ? { input: curatorCase.input } : {}),
+        ...(curatorCase.names ? { names: curatorCase.names } : {}),
+        ...(curatorCase.none ? { none: true } : {}),
+        ...(curatorCase.forbid ? { forbid: curatorCase.forbid } : {}),
+        ...(curatorCase.answerIncludes
+          ? { answerIncludes: curatorCase.answerIncludes }
+          : {}),
       });
     } else {
       scored = checkHeldGroup({

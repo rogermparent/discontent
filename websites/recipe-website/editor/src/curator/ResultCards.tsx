@@ -25,6 +25,10 @@ import {
   renamedWords,
 } from "recipe-editor/controller/agent/held";
 import type { IntentOutcome } from "recipe-editor/controller/agent/intents";
+import type {
+  ChangesOutcome,
+  HeldChange,
+} from "recipe-editor/controller/agent/intents/lists";
 import type { MineOutcome } from "recipe-editor/controller/agent/intents/mine";
 import type { OnlineOutcome } from "recipe-editor/controller/agent/intents/online";
 import type { PlanOutcome } from "recipe-editor/controller/agent/intents/plan";
@@ -88,8 +92,22 @@ export function cardCallIds(
   } else if (outcome.kind === "plan") {
     const call = planCallFor(review, outcome);
     if (call) ids.add(call.id);
+  } else if (outcome.kind !== "mine") {
+    /* 54c: each held change is its own card. */
+    for (const change of outcome.changes) {
+      const call = changeCallFor(review, change);
+      if (call) ids.add(call.id);
+    }
   }
   return ids;
+}
+
+/** 54c: the held call a change's card saves, by its id in the conversation. */
+function changeCallFor(
+  review: CuratorReview | undefined,
+  change: HeldChange,
+): CuratorReviewCall | undefined {
+  return review?.calls.find((call) => call.id === change.call);
 }
 
 type Tone = "good" | "warn" | "bad" | "plain" | "done";
@@ -990,6 +1008,283 @@ function PlanResult({
   );
 }
 
+/** 54c: each intent's heading, as the card group says it. */
+const CHANGE_HEADINGS: Readonly<
+  Record<
+    ChangesOutcome["kind"],
+    { held: string; written: string; none: string }
+  >
+> = {
+  homepage: {
+    held: "The homepage, held for your OK",
+    written: "Changed the homepage",
+    none: "Nothing to put on the homepage",
+  },
+  pantry: {
+    held: "What's on hand, held for your OK",
+    written: "Changed what's on hand",
+    none: "Nothing to change on hand",
+  },
+  shopping: {
+    held: "The shopping list, held for your OK",
+    written: "Changed the shopping list",
+    none: "Nothing to change on the list",
+  },
+};
+
+/** 54c: one held change as a card — its words, what it names, Save / Skip. */
+function ChangeCard({
+  id,
+  change,
+  review,
+  cardReview,
+  held,
+  live,
+}: {
+  id: string;
+  change: HeldChange;
+  review?: CuratorReview;
+  cardReview: CardReview;
+  held: Held;
+  live: boolean;
+}) {
+  const decider = useDecide(id, cardReview);
+  const stateId = useId();
+  const written = held === "written";
+  const call = changeCallFor(review, change);
+  const state = call
+    ? decidedWords(call, "Saved")
+    : written
+      ? { tone: "done" as const, words: "Saved" }
+      : undefined;
+  return (
+    <li
+      data-testid="curator-change-card"
+      data-tool={change.tool}
+      data-state={call?.state ?? (written ? "written" : "none")}
+      aria-labelledby={`${stateId}-words`}
+      className={card}
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p
+          id={`${stateId}-words`}
+          className="font-display font-semibold [overflow-wrap:anywhere]"
+        >
+          {change.words}
+        </p>
+        {state ? (
+          <Chip tone={state.tone}>{state.words}</Chip>
+        ) : (
+          <Chip tone="good">Held</Chip>
+        )}
+      </div>
+      {change.items && change.items.length > 0 && (
+        <ul
+          data-testid="curator-change-items"
+          aria-label="What it changes"
+          className="flex flex-col gap-0.5 text-sm text-muted-foreground"
+        >
+          {change.items.slice(0, 12).map((item, index) => (
+            <li key={`${index}:${item}`} className="[overflow-wrap:anywhere]">
+              {item}
+            </li>
+          ))}
+          {change.items.length > 12 && (
+            <li>and {change.items.length - 12} more</li>
+          )}
+        </ul>
+      )}
+      <HeldActions
+        call={call}
+        name={change.words}
+        applyWords="Save"
+        appliedWords="Saved"
+        {...(change.href
+          ? {
+              opened: {
+                href: change.href,
+                words: change.hrefWords ?? "Open it",
+              },
+            }
+          : {})}
+        live={live}
+        loaded={review !== undefined || held !== "held"}
+        written={written}
+        blocked={cardReview.blocked === true}
+        decider={decider}
+        stateId={stateId}
+      />
+    </li>
+  );
+}
+
+/**
+ * 54c: the homepage, what's on hand and the shopping list — each held
+ * change a card with Save / Skip, then what the run only read: "What can I
+ * make?" (can make, one short, buy next) or a list as it stands.
+ */
+function ChangesResult({
+  id,
+  outcome,
+  review,
+  cardReview,
+  held,
+  model,
+  live,
+}: {
+  id: string;
+  outcome: ChangesOutcome;
+  review?: CuratorReview;
+  cardReview: CardReview;
+  held: Held;
+  model: string;
+  live: boolean;
+}) {
+  const made = outcome.changes.filter((change) => change.proposed);
+  const headings = CHANGE_HEADINGS[outcome.kind];
+  const read = outcome.makeable ?? outcome.shown;
+  return (
+    <div
+      className="flex min-w-0 flex-col gap-3"
+      data-testid="curator-changes"
+      data-kind={outcome.kind}
+    >
+      {(made.length > 0 || !read) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <GroupHeading>
+            {made.length === 0
+              ? headings.none
+              : held === "written"
+                ? headings.written
+                : headings.held}
+          </GroupHeading>
+          {made.length > 0 && <SuggestedBy model={model} />}
+        </div>
+      )}
+      {made.length > 0 && (
+        <ul className="flex flex-col gap-2.5" aria-label="Changes, held">
+          {made.map((change) => (
+            <ChangeCard
+              key={change.call}
+              id={id}
+              change={change}
+              {...(review ? { review } : {})}
+              cardReview={cardReview}
+              held={held}
+              live={live}
+            />
+          ))}
+        </ul>
+      )}
+      {outcome.makeable && (
+        <section
+          data-testid="curator-makeable"
+          aria-label="What you can make"
+          className={cn(card, "gap-3 p-4")}
+        >
+          <GroupHeading>
+            {outcome.makeable.canMake.length > 0
+              ? `You can make ${outcome.makeable.canMake.length}`
+              : "Nothing to make yet"}
+          </GroupHeading>
+          {outcome.makeable.canMake.length > 0 && (
+            <ul className="flex flex-col gap-1 text-sm">
+              {outcome.makeable.canMake.map((row) => (
+                <li key={row.slug}>
+                  <Link
+                    href={`/recipe/${row.slug}`}
+                    className="font-semibold underline-offset-2 hover:underline"
+                  >
+                    {row.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {outcome.makeable.oneAway.length > 0 && (
+            <>
+              <GroupHeading>One item short</GroupHeading>
+              <ul className="flex flex-col gap-1 text-sm">
+                {outcome.makeable.oneAway.map((row) => (
+                  <li key={row.slug}>
+                    <Link
+                      href={`/recipe/${row.slug}`}
+                      className="font-semibold underline-offset-2 hover:underline"
+                    >
+                      {row.name}
+                    </Link>
+                    {row.missing?.length ? (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        — needs {row.missing.join(", ")}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {outcome.makeable.buyNext.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Buy next:{" "}
+              {outcome.makeable.buyNext
+                .map((each) => `${each.item} (${each.unlocks} more)`)
+                .join(", ")}
+            </p>
+          )}
+          <p className="text-sm">
+            <Link
+              href={outcome.makeable.link}
+              className="underline underline-offset-2"
+            >
+              Open What can I make?
+            </Link>
+          </p>
+        </section>
+      )}
+      {outcome.shown && (
+        <section
+          data-testid="curator-shown"
+          aria-label={outcome.shown.title}
+          className={cn(card, "gap-2 p-4")}
+        >
+          <GroupHeading>{outcome.shown.title}</GroupHeading>
+          {outcome.shown.lines.length > 0 ? (
+            <ul className="flex flex-col gap-0.5 text-sm">
+              {outcome.shown.lines.map((line, index) => (
+                <li
+                  key={`${index}:${line}`}
+                  className="[overflow-wrap:anywhere]"
+                >
+                  {line}
+                </li>
+              ))}
+              {outcome.shown.more ? (
+                <li className="text-muted-foreground">
+                  and {outcome.shown.more} more
+                </li>
+              ) : null}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">Nothing yet.</p>
+          )}
+          <p className="text-sm">
+            <Link
+              href={outcome.shown.link}
+              className="underline underline-offset-2"
+            >
+              Open{" "}
+              {outcome.kind === "shopping"
+                ? "the shopping list"
+                : "What can I make?"}
+            </Link>
+          </p>
+        </section>
+      )}
+    </div>
+  );
+}
+
 /**
  * The result of an intent's plan as cards (51d), per outcome kind: online's
  * held imports, mine's judged groups, plan's held plan. Every change a card
@@ -1047,6 +1342,16 @@ export function ResultCards({
         />
       ) : outcome.kind === "mine" ? (
         <MineResults outcome={outcome} {...(shopping ? { shopping } : {})} />
+      ) : outcome.kind !== "plan" ? (
+        <ChangesResult
+          id={id}
+          outcome={outcome}
+          {...(review ? { review } : {})}
+          cardReview={cardReview}
+          held={held}
+          model={model}
+          live={live}
+        />
       ) : (
         <PlanResult
           id={id}

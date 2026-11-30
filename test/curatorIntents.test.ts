@@ -165,9 +165,10 @@ describe("the guess (rules)", () => {
         "Import this recipe and tag it by course and cuisine: https://",
       ),
     ).toMatchObject({ id: "any", why: "it names a page" });
-    expect(guessIntent("I bought eggs")?.id).toBe("any");
+    /* 54c (Dc2): the pantry's now, as "what can I make" is. */
+    expect(guessIntent("I bought eggs")?.id).toBe("pantry");
     expect(guessIntent("find new soup recipes online")?.id).toBe("online");
-    expect(guessIntent("what can I make with leeks")?.id).toBe("mine");
+    expect(guessIntent("what can I make with leeks")?.id).toBe("pantry");
   });
 });
 
