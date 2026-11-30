@@ -15,6 +15,7 @@
  * next to the values they explain.
  */
 import type { ContentSuccessConfig } from "@discontent/cms/content/editorContentConfig";
+import { relinkedOf, renameNoticeQuery } from "./renameFollow";
 
 /**
  * Where the items that borrow from a recipe are served.
@@ -34,6 +35,9 @@ export const RECIPE_DEPENDENT_ITEM_BASE_PATHS = {
   "featured-recipes": "/featured-recipe",
   /* A rename rewrites the groups that list the recipe (F32). */
   groups: "/group",
+  /* 52b: and the recipes and terms whose links (or pins) named it. */
+  recipes: "/recipe",
+  "tag-terms": "/tags",
 };
 
 /** The groups whose items a sub-group's rename rewrote (F32). */
@@ -43,6 +47,22 @@ export const GROUP_DEPENDENT_ITEM_BASE_PATHS = {
 
 export const recipeSuccessConfig: ContentSuccessConfig = {
   itemBasePath: "/recipe",
+  /*
+   * 52b: a rename lands on the recipe's new page with what it rewrote in
+   * the query, for the page's notice; any other save lands on the bare page.
+   */
+  redirectTo: (slug, write) => {
+    const page = `/recipe/${slug}`;
+    if (!write?.previousSlug) return page;
+    return (
+      page +
+      renameNoticeQuery(
+        write.previousSlug,
+        relinkedOf(write.result, slug),
+        write.result.warnings?.length,
+      )
+    );
+  },
   /*
    * Empty because `/recipes` and `/recipes/[page]` read through the
    * pagination index, and `revalidatePaginationResults` invalidates exactly

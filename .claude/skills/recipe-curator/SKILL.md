@@ -620,8 +620,12 @@ one: the default is a fresh ULID, so several features in a row never collide.
 description and never touches the items, so a plan cannot be lost to a
 rename; `group_remove_item` drops one row. Renaming a recipe or a group
 (`patch.slug`) rewrites every group item and featured entry that names it, in
-the same commit — the commit holds the item plus each group it touched.
-Deleting one leaves its rows in place, shown as missing.
+the same commit — the commit holds the item plus each group it touched. A
+recipe rename also rewrites every `/recipe/<old-slug>` link in other recipes,
+groups, features and terms (and terms' pinned slugs) and repoints
+shopping-list items, in that commit; `recipe_update`'s `relinked` names what
+moved. The old URL is not redirected. Deleting one leaves its rows in place,
+shown as missing.
 
 ## 7b. Holidays: "what's coming up?"
 

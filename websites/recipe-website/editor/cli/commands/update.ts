@@ -29,12 +29,33 @@ export const updateCommand: CommandDef<RecipeWriteResult | RecipeDryRunResult> =
     format(result) {
       if ("dryRun" in result) return formatDryRun(result);
       return [
-        `Updated ${result.slug}`,
+        result.previousSlug
+          ? `Renamed ${result.previousSlug} → ${result.slug}`
+          : `Updated ${result.slug}`,
         `  ${result.url}`,
         `  ${result.path}`,
+        ...formatRelinked(result.relinked),
         ...formatWarnings(result.warnings),
       ].join("\n");
     },
   };
+
+/** 52b: what followed a rename, a line per kind that moved. */
+function formatRelinked(relinked: RecipeWriteResult["relinked"]): string[] {
+  if (!relinked) return [];
+  const lines: string[] = [];
+  const list = (label: string, slugs: string[] | undefined) => {
+    if (slugs && slugs.length > 0)
+      lines.push(`  ${label}: ${slugs.join(", ")}`);
+  };
+  list("links rewritten in", relinked.recipes);
+  list("groups", relinked.groups);
+  list("terms", relinked.terms);
+  list("features", relinked.featured);
+  if (relinked.shoppingItems) {
+    lines.push(`  shopping-list items repointed: ${relinked.shoppingItems}`);
+  }
+  return lines;
+}
 
 export default updateCommand;

@@ -63,6 +63,18 @@ export interface ContentWriteResult {
    * write's result is exactly what it always was.
    */
   touchedPaths?: string[];
+  /**
+   * What a rename's `onRename` wrote (52b), relative to the content directory
+   * and already in the write's commit. Absent when no hook ran, so a write
+   * without one returns what it always did.
+   */
+  renamePaths?: string[];
+  /**
+   * What a rename's `onRename` could not do (52b, Db6): the messages it
+   * passed to `warn`, or the error it threw. The write still committed.
+   * Absent when there is nothing to say.
+   */
+  warnings?: string[];
 }
 
 /**
@@ -105,6 +117,25 @@ export interface ReferenceSpec<
    * If only indexField is provided, assumes the same field name exists in both the index and data.
    */
   indexField?: string;
+
+  /**
+   * A reference that is not a slug at a path (52b): the recipe site's
+   * `/recipe/<slug>` links inside a dependent's text, or a field mixed with
+   * them. Rewrites every one naming `oldSlug` to `newSlug` **in place** and
+   * returns how many it rewrote; `0` means the item does not reference it.
+   * When set, `dataField` and `indexField` are not read: candidates are found
+   * by running it over every data file of the dependent type.
+   *
+   * Such an edge follows renames and nothing else. Nothing is borrowed along
+   * it, so a write that keeps its slug never opens it (no data-file scan on a
+   * retitle) and `rebuildIndex` never cascades along it. A dependent whose
+   * data it leaves unchanged is not written.
+   */
+  rewrite?: (
+    data: TReferencingData,
+    oldSlug: string,
+    newSlug: string,
+  ) => number;
 }
 
 /**
@@ -412,6 +443,32 @@ export interface UpdateContentOptions<
     currentSlug: string,
     uploadSpecs: Record<string, UploadSpec>,
   ) => Promise<string[] | void>;
+
+  /**
+   * Called when this write moves the slug, inside the write (its lock), after
+   * the dependents are rewritten and before the commit (52b) — for state the
+   * engine does not own that names the item by slug, such as the recipe
+   * site's shopping-list items. It writes what it must and returns those
+   * paths, relative to the content directory; they land in the write's own
+   * commit (or its `touchedPaths`) and come back as `renamePaths`. It must
+   * not commit. Not called on a write that keeps its slug.
+   *
+   * It should be best-effort, saying what it skipped through `warn`. If it
+   * throws anyway, the write does not fail: it commits what it did without
+   * the hook's paths and reports the error in `warnings` (Db6).
+   */
+  onRename?: (rename: RenameContext) => Promise<string[]>;
+}
+
+/** What `UpdateContentOptions.onRename` is told (52b). */
+export interface RenameContext {
+  contentDirectory: string;
+  /** The slug the item had. */
+  previousSlug: string;
+  /** The slug it has now. */
+  slug: string;
+  /** Says what the hook skipped; it lands in the write's `warnings`. */
+  warn: (message: string) => void;
 }
 
 /**
