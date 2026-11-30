@@ -87,7 +87,16 @@ export interface TidySuggestion {
   confidence?: number;
   /** Db6: the card was asked again with a note, and this is the answer. */
   revised?: { note: string; at: string; model: string };
+  /**
+   * 53c: found in the recipe's own words by the code, not the model ("the
+   * recipe's steps say buttermilk"): the card says so, and Accept records
+   * the change as the person's.
+   */
+  by?: "recipe";
 }
+
+/** 53c: what a card found in the recipe says instead of the model's name. */
+export const TIDY_BY_RECIPE_LABEL = "Found in the recipe";
 
 /** What a run stores about one suggestion: its state, and what Accept wrote. */
 export interface TidySuggestionState {
@@ -335,6 +344,7 @@ function parseSuggestion(raw: unknown): TidySuggestion | null {
     warnings,
     ...(confidence !== undefined ? { confidence } : {}),
     ...(revised ? { revised } : {}),
+    ...(raw.by === "recipe" ? { by: "recipe" as const } : {}),
   };
 }
 

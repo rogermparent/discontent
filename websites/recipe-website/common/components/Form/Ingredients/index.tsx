@@ -16,6 +16,12 @@ import { useGramsSurface } from "./gramsContext";
 import { GramsPanel } from "./GramsPanel";
 import { nextGramMarkId, useGramMarks } from "./gramMarks";
 import { LineMarkNote } from "./LineMarkNote";
+import { CutoffNote } from "./CutoffNote";
+import {
+  cutoffSuggestions,
+  cutoffVocabulary,
+  type CutoffSuggestion,
+} from "../../../util/cutoffNames";
 import {
   Fragment,
   useId,
@@ -262,6 +268,7 @@ function IngredientRow({
   onKeepMark,
   onUndoMark,
   onSaveToBank,
+  cutoff,
 }: {
   index: number;
   count: number;
@@ -276,6 +283,8 @@ function IngredientRow({
   onUndoMark?: () => void;
   /** 51f: "Save to the bank", for a pasted or model gram on a measured line. */
   onSaveToBank?: () => Promise<string>;
+  /** 53c: a cut-off name's completion from the recipe's words, offered or accepted. */
+  cutoff?: ReactNode;
   /** A heading's tie to an option of a set (45e2), when the recipe has sets. */
   tie?: HeadingTie;
   tieChoices?: TieOption[];
@@ -395,7 +404,7 @@ function IngredientRow({
       className={cn(
         "border-b border-border",
         heading ? "pt-3 pb-1.5" : "",
-        flags.length || mark ? "pb-2.5" : "",
+        flags.length || mark || cutoff ? "pb-2.5" : "",
       )}
       data-testid="ingredient-row"
       data-heading={heading ? "true" : undefined}
@@ -447,6 +456,7 @@ function IngredientRow({
             type="button"
             onClick={startEditing}
             aria-describedby={flags.length ? `${id}-flag` : undefined}
+            data-ingredient-line=""
             /* Named with its number and the line as read: the columns'
              * text runs together in an accessible name otherwise. */
             aria-label={`Ingredient ${number}: ${readable || "empty"}`}
@@ -488,6 +498,7 @@ function IngredientRow({
           onSaveToBank={onSaveToBank}
         />
       ) : null}
+      {cutoff}
       {flags.includes("note-mark") ? (
         <p
           id={`${id}-flag`}
@@ -822,6 +833,88 @@ export function IngredientsSection({
   };
   const markOf = (index: number): LineMark | undefined =>
     gramMarkOf(index) ?? linkMarkOf(index);
+
+  /* 53c: a cut-off name ("butterm") completed from the recipe's own steps,
+   * notes or other lines — offered under its row, never applied by itself.
+   * Known names are the built-in vocabulary and the bank's. An accepted one
+   * says what the row was, with Undo, while the row holds what it wrote. */
+  const notes = useStore(form.store, (state) => state.values.notes);
+  const known = useMemo(
+    () =>
+      cutoffVocabulary(
+        [...(bankEntries ?? []), ...savedEntries].map((entry) => entry.key),
+      ),
+    [bankEntries, savedEntries],
+  );
+  const cutoffs = useMemo(
+    () =>
+      new Map(
+        cutoffSuggestions(
+          { ingredients: lines, instructions, notes },
+          { known },
+        ).map((each) => [each.index, each]),
+      ),
+    [lines, instructions, notes, known],
+  );
+  /* Keyed by the row (`rowKeys`), not its text: another row that already
+   * reads "1/4 cup buttermilk" is not the accepted one (53c review
+   * finding 4), and a moved row keeps its note. */
+  const [dismissedCutoffs, setDismissedCutoffs] = useState<readonly string[]>(
+    [],
+  );
+  const [acceptedCutoffs, setAcceptedCutoffs] = useState<
+    Readonly<Record<string, CutoffSuggestion & { after: string }>>
+  >({});
+  const cutoffKey = (row: string, each: { before: string; text: string }) =>
+    `${row}\u0000${each.before}\u0000${each.text}`;
+  const cutoffOf = (index: number): ReactNode => {
+    if (editing === index) return null;
+    const row = rowKeys[index];
+    const stored = lines[index]?.ingredient ?? "";
+    const held = row === undefined ? undefined : acceptedCutoffs[row];
+    const accepted = held && held.after === stored ? held : undefined;
+    const offered = accepted ? undefined : cutoffs.get(index);
+    const shown =
+      accepted ??
+      (offered && !dismissedCutoffs.includes(cutoffKey(row, offered))
+        ? offered
+        : undefined);
+    if (!shown || row === undefined) return null;
+    return (
+      <CutoffNote
+        number={index + 1}
+        offer={{
+          status: accepted ? "accepted" : "offered",
+          word: shown.word,
+          completion: shown.completion,
+          where: shown.where,
+          reason: shown.reason,
+        }}
+        onAccept={() => {
+          if (!offered || lines[index]?.ingredient !== offered.before) return;
+          setLine(index, (old) => ({ ...old, ingredient: offered.text }));
+          setAcceptedCutoffs((old) => ({
+            ...old,
+            [row]: { ...offered, after: offered.text },
+          }));
+        }}
+        onDismiss={() => {
+          if (offered) {
+            setDismissedCutoffs((old) => [...old, cutoffKey(row, offered)]);
+          }
+        }}
+        onUndo={() => {
+          if (!accepted) return;
+          setLine(index, (old) => ({ ...old, ingredient: accepted.before }));
+          setAcceptedCutoffs((old) => {
+            const rest = { ...old };
+            delete rest[row];
+            return rest;
+          });
+        }}
+      />
+    );
+  };
   const saveToBankOf = (mark: LineMark | undefined) => {
     const save = gramsSurface?.saveToBank;
     if (
@@ -973,6 +1066,7 @@ export function IngredientsSection({
                     }
                   }}
                   onSaveToBank={saveToBankOf(markOf(index))}
+                  cutoff={cutoffOf(index)}
                   tie={ties.get(index)}
                   tieChoices={tieChoices}
                   renamed={renamedNote(index)}
