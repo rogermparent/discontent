@@ -70,12 +70,15 @@ test.describe("Renaming a recipe rewrites the links to it (52b)", () => {
       .filter({ hasText: "kefir" })
       .first();
     await expect(line).toBeVisible();
+    /* Markdown links open in a new tab (the component library's `Markdown`). */
+    const opened = page.waitForEvent("popup");
     await line.click();
-    await expect(page).toHaveURL(baseURL + "/recipe/milk-kefir");
+    const linked = await opened;
+    await expect(linked).toHaveURL(baseURL + "/recipe/milk-kefir");
     await expect(
-      page.getByRole("heading", { level: 1, name: "Kefir" }),
+      linked.getByRole("heading", { level: 1, name: "Kefir" }),
     ).toBeVisible();
     /* A bare visit says nothing. */
-    await expect(page.getByTestId("rename-notice")).toHaveCount(0);
+    await expect(linked.getByTestId("rename-notice")).toHaveCount(0);
   });
 });

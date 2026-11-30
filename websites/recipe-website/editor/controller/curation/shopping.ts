@@ -3126,7 +3126,9 @@ export async function repointShoppingRecipe(
     const list = scope.record ? `"${scope.record.name}"` : "the main list";
     let names: string[];
     try {
-      names = await readdir(absolute(ctx, scope.paths.items));
+      names = await readdir(
+        /*turbopackIgnore: true*/ absolute(ctx, scope.paths.items),
+      );
     } catch (error) {
       if (isMissing(error)) continue;
       warn(
@@ -3141,7 +3143,12 @@ export async function repointShoppingRecipe(
       try {
         let raw: unknown;
         try {
-          raw = JSON.parse(await readFile(absolute(ctx, relative), "utf8"));
+          raw = JSON.parse(
+            await readFile(
+              /*turbopackIgnore: true*/ absolute(ctx, relative),
+              "utf8",
+            ),
+          );
         } catch (error) {
           /* Skipped as `readShoppingItems` skips it: not an item. */
           if (isMissing(error) || error instanceof SyntaxError) continue;
