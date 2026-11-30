@@ -1853,5 +1853,23 @@ Closed 2026-11-30. Every phase merged: skeleton #387, 53a #388, 53c #389,
 - **Confirm page:** https://claude.ai/artifact/UJcQbHaGKisQC5vmCM8F1H
   (source `orchestrator/confirm-53.html`, db `answers`: b01–b11, e01–e07,
   g01–g05, f01–f04, a01–a03, c01–c07, d01–d04 — 41 rows, seven questions).
-  Unanswered at close.
+  Answered 2026-11-30 (below).
 - **Housekeeping:** every epic 53 worktree and branch removed.
+
+### Roger's answers (2026-11-30)
+
+All 41 rows OK.
+
+- **b08, OK with a note:** "Yes for the explicit offer, but doing so
+  proactively should be an advanced option." Epic 54 (54a): a taken slug
+  is offered, and the proactive suffix becomes an advanced setting.
+- **a03 (a question), yes:** the homepage strip, the pantry and the
+  shopping list go through `/curator` too (54c).
+- **c01 (a question), yes:** Shawarma Tahini Salad's "white vin" is now
+  "white vinegar" (written 2026-11-30, the editor revalidated).
+- **c05, d03:** keep as built.
+- **d04 (a proposal), yes:** the open loop can't overwrite a meal plan's
+  items (54b).
+- **f04 (a question), yes:** enable bing and brave in SearXNG. Its config
+  folder belongs to the container's user, so Roger runs it.
+- Every other row: OK, no notes.
