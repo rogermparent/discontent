@@ -417,6 +417,86 @@ each recipe-sourced item from its recipe at its scale, keeping item ids
 where the line still exists so ticks and layer ops survive; a line gone
 from its recipe drops its item; one commit; a report of what changed.
 
+### Decisions (52d)
+
+- **Dd1 — How an item finds its line.** An item stores `recipe`, `line`
+  (its index in the ingredient list it was written in: the recipe's, or for
+  a sub-recipe line the last `for` step's), the text at 1×, `scale` and
+  `for[]` — no line id. Position alone is unsafe (a line inserted above
+  would move "1 cup butterm" onto the eggs), so each stored (position,
+  text) is matched against the recipe's lines now — every alternative's,
+  since the list holds whichever option was picked: (1) same position,
+  same text (case and spacing aside); (2) the same text elsewhere, nearest
+  first — moved; (3) the line where it should be now (the stored position
+  shifted as its nearest found neighbour's was, then the stored position
+  itself) when it reads as the same ingredient — the same name key
+  (`shoppingNameOf`) or character-pair Dice ≥ 0.6 ("1 cup butterm" → "1 cup
+  buttermilk" 0.89; "1 tsp salt" → "1 tsp pepper" 0.5) — edited; (4) else
+  gone. A recipe line takes one old line, except two lots of one position
+  (added before and after an edit) share it. An item with no `line` is
+  matched by its words alone. `common/util/shoppingRefresh.ts`
+  (`matchStoredLines`, `sameIngredient`).
+- **Dd2 — What is rewritten, what stays.** Rewritten: `text`, `line`,
+  `optional` (the line's, or its path's linking lines all optional, as an
+  add works it out), `recipeName` and each `for[].name`. Kept: the id (so
+  ticks, layers by id, on-hand `need`, a store pin stay), `scale`, `via`,
+  `for[].slug` and `for[].called`. The scale is not re-derived for a
+  sub-recipe line whose batch count changed ("1 batch" → "2 batches"): the
+  item stores only the product of the two, so the old count is unknown.
+- **Dd3 — Sub-recipe paths.** An item with `for: [A, B]` from recipe R is
+  still on its path when R has an ingredient line linking A and A one
+  linking B (any `/recipe/<slug>` link, not only the shape an add expands);
+  otherwise its line is gone. A recipe on the path that no longer exists
+  counts as missing: its items stay as they were, reported under that slug.
+- **Dd4 — Drops, layers, OR lines.** A gone line's item is removed, and a
+  layer left with no items goes in the same commit (50a's Da4, as Clear
+  does). An `OR:` line is matched on its own like any line; it is not
+  dropped with its parent.
+- **Dd5 — No MCP tool (D2).** No existing shopping tool fits: `shopping_get`
+  is a pre-approved read, and a write option on `shopping_check` would hide
+  a list-wide rewrite behind "tick". The curator keeps `shopping_*` as it
+  was (59 / 45); the CLI and API carry refresh.
+- **Dd6 — The hint is a dry run after hydration, not in the render.** The
+  dry run reads each recipe on the list (and its sub-recipes) and parses
+  their lines — no index needed, nothing written. Measured on a copy of the
+  real corpus (20 recipes, 198 items, a spread of every 37th recipe; the
+  workstation at load average ~36): 58–110 ms, of which the recipe reads
+  are 3–7 ms and `recipeLines` 22–35 ms. Too much to add to every render
+  of `/shopping`, so the page renders as before and, once hydrated, asks
+  the same server action with `dryRun` once; the hint appears when it
+  answers. A failure, or a write that lands first, shows no hint.
+
+### Results (52d)
+
+- **New:** `common/util/shoppingRefresh.ts` (`planShoppingRefresh`,
+  `matchStoredLines`, `sameIngredient`, `refreshSummary`), the seat's
+  `refreshShopping` (`curation/shopping.ts`, `ShoppingRefreshSchema`), the
+  server action `refreshShoppingList`, `GET`/`POST /api/shopping/refresh`
+  (`?list=`; GET is the dry run, read scope), CLI `pnpm recipes shopping
+refresh [--dry-run] [--list <id|name>] [--json]` (both backends; a dry
+  run needs no git identity), the page's `RefreshFromRecipes`
+  (`common/components/ShoppingPage/Refresh.tsx`) at the foot of What's on
+  it, `test/shoppingRefresh.test.ts`,
+  `playwright/tests/shopping-refresh.spec.ts`.
+- **The write:** one `withWriteLock` scope, refused mid-merge and on a
+  deleted list, the items written atomically through `applyItems` (the
+  "(partial)" and restore rules of 35c), one commit "Refresh shopping list:
+  2 lines updated, 1 gone" (a saved list's names it), none when nothing
+  changed. A line whose only change is its position or a recipe's new name
+  is rewritten too, but counted as updated only when its words changed.
+- **The report:** `summary` ("N lines updated, M gone[, K recipes
+  missing]"), `updated` [{id, recipe, from, to}], `removed` [{id, recipe,
+  text}], `missing` [{recipe, name?, ids}], `rewritten`, `removedLayers`,
+  `sourced`. The page's notice says it and lists the gone lines and missing
+  recipes; the CLI prints a line each and "Lines new in the recipes are not
+  added."; `--json` is the object. The page flushes waiting ticks first and
+  forgets the held ticks of dropped lines.
+- **The page:** "Refresh from the recipes" (outline `Button`, `RefreshCw`)
+  under What's on it, with a line saying ticks and changes stay and new
+  lines are not added; the quiet hint ("Some lines changed in their recipes
+  since they were added.") shows when the after-hydration dry run (Dd6)
+  found any, and goes once a refresh answers.
+
 ## 52e — The curator on Claude
 
 Scope: cases e–i, 3× each, Claude Sonnet 5 beside qwen3.5:9b on a scratch

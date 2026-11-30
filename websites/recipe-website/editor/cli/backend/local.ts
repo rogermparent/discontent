@@ -479,6 +479,11 @@ export function createLocalBackend({
       await guard();
       return shopping.clearShopping(ctx, raw ?? {});
     },
+    async refreshShopping(raw) {
+      /* A dry run writes nothing, so it needs no git identity. */
+      if (!(raw as { dryRun?: unknown } | undefined)?.dryRun) await guard();
+      return shopping.refreshShopping(ctx, raw ?? {});
+    },
     getShoppingSettings: () => shopping.getShoppingSettings(ctx),
     async updateShoppingSettings(raw) {
       await guard();

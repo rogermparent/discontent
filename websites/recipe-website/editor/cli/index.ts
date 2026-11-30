@@ -259,6 +259,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   shopping uncheck <id|name…>
   shopping remove <id…> | --recipe <slug> | --group <slug> | --for <slug>
   shopping clear [--all] [--yes]
+  shopping refresh [--dry-run]
   shopping settings [set <key> <value…>]
   shopping merges
   shopping merge <id> [--name <name>] [--amount <amount>] [--note <text>]
