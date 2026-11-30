@@ -12,6 +12,8 @@
 #   drive.sh approve <run> <call>…     apply those held calls (REAL WRITES)
 #   drive.sh retry <run> <call>…       retry imports that failed on a taken slug,
 #                                      saved at their retrySlug (REAL WRITES)
+#   drive.sh suffix <run> <call>…      import pending ones whose slug is taken
+#                                      at their offerSlug (REAL WRITES)
 #   drive.sh note <run> <verdict> <text-file> [case,…]
 #   drive.sh notes <run>               the run's review notes
 #   drive.sh next-case                 the next free id in curator-cases.json
@@ -219,6 +221,7 @@ review() {
       (if .renamedFrom then "  [saved as \(.appliedSlug // "?"): \(.renamedFrom) was taken]" else "" end) +
       (if .error then "  (\(.error))" else "" end) +
       (if .retrySlug then "  [retry saves it as \(.retrySlug)]" else "" end) +
+      (if .offerSlug then "  [taken by \(if .taken.pick then "another pick: " else "your " end)\(.taken.name // "?"): suffix saves it as \(.offerSlug)]" else "" end) +
       (if .recipes then "\n    recipes: " + ([.recipes[] | .slug + (if .alreadyTagged then " (already)" elif .missing then " (not yet a recipe)" else "" end)] | join(", ")) else "" end))'
 }
 
@@ -242,6 +245,16 @@ retry() { # retry <run> <call>…: a failed slug_conflict import, at its retrySl
     (.calls[] | "\(.id)  \(.state)  \(.phrase)" + (if .appliedSlug then "  → \(.appliedSlug)" else "" end) + (if .error then "  (\(.error))" else "" end))'
 }
 
+suffix() { # suffix <run> <call>…: a pending import whose slug is taken, at its offerSlug
+  local id=$1; shift
+  [ $# -gt 0 ] || die "suffix needs call ids (drive.sh review $id lists them)"
+  local body
+  body=$(printf '%s\n' "$@" | jq -Rnc '{decisions: [inputs | select(length > 0) | {call: ., apply: true, suffix: true}]}')
+  api POST "/api/agent/$id/review" "$body" | jq -r '
+    "pending \(.pending)",
+    (.calls[] | "\(.id)  \(.state)  \(.phrase)" + (if .appliedSlug then "  → \(.appliedSlug)" else "" end) + (if .error then "  (\(.error))" else "" end))'
+}
+
 note() { # note <run> <verdict> <text-file> [case,…]
   local id=$1 verdict=$2 file=$3 cases=${4:-}
   [ -f "$file" ] || die "no note file $file"
@@ -259,7 +272,7 @@ next_case() {
       // "case-\($taken | length + 1)"' "$CASES"
 }
 
-cmd=${1:-}; [ -n "$cmd" ] || { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+cmd=${1:-}; [ -n "$cmd" ] || { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 shift
 case "$cmd" in
   check) check ;;
@@ -271,6 +284,7 @@ case "$cmd" in
   review) review "${1:?run id}" ;;
   approve) approve "$@" ;;
   retry) retry "$@" ;;
+  suffix) suffix "$@" ;;
   note) [ $# -ge 3 ] || die "note <run> <verdict> <text-file> [case,…]"; note "$@" ;;
   notes) notes "${1:?run id}" ;;
   next-case) next_case ;;
