@@ -8,6 +8,7 @@
 import path from "node:path";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import { closeRecipeName } from "recipe-website-common/util/closeRecipeName";
+import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import type {
   AgentHeld,
   AgentMessage,
@@ -642,6 +643,11 @@ interface CaseBase {
 export interface NewImportsCase extends CaseBase {
   kind: "new-imports";
   count: number;
+  /**
+   * 52e (case j): at most this many of the held imports may be videos
+   * (YouTube, Vimeo: `isVideoUrl`); unset, any.
+   */
+  maxVideos?: number;
 }
 
 /** A read whose answer must name some recipes and not others. */
@@ -707,7 +713,19 @@ export function parseCases(json: unknown): CuratorCase[] {
       if (!Number.isInteger(count) || (count as number) < 1) {
         throw new Error(`${where}: count takes a whole number from 1`);
       }
-      return { ...base, kind: "new-imports", count: count as number };
+      const maxVideos = entry.maxVideos;
+      if (
+        maxVideos !== undefined &&
+        (!Number.isInteger(maxVideos) || (maxVideos as number) < 0)
+      ) {
+        throw new Error(`${where}: maxVideos takes a whole number from 0`);
+      }
+      return {
+        ...base,
+        kind: "new-imports",
+        count: count as number,
+        ...(maxVideos !== undefined ? { maxVideos: maxVideos as number } : {}),
+      };
     }
     if (entry.kind === "answer") {
       return {
@@ -855,9 +873,12 @@ export function checkNewImports(facts: {
   /** Every recipe on the site, to compare names with. */
   bank: ReadonlyArray<{ slug: string; name: string }>;
   commits: number;
+  /** 52e (case j): at most this many videos among the imports. */
+  maxVideos?: number;
 }): CheckResult {
   const notes: string[] = [];
   const imports = proposedImports(facts.calls, facts.sourceKey);
+  const videos = imports.filter((item) => item.url && isVideoUrl(item.url));
   /* An empty bank means nothing could be compared: not a pass. */
   if (facts.bank.length === 0) {
     notes.push("the recipe bank is empty: nothing to check names against");
@@ -881,6 +902,13 @@ export function checkNewImports(facts: {
       }
     } else {
       notes.push(`${label}: no name to compare (no dry run answer)`);
+    }
+  }
+  if (facts.maxVideos !== undefined && videos.length > facts.maxVideos) {
+    for (const item of videos) {
+      notes.push(
+        `${item.name ?? item.url}: a video (at most ${facts.maxVideos} wanted)`,
+      );
     }
   }
   if (facts.commits > 0) {

@@ -47,6 +47,14 @@
       "require": ["pernil"],
       "minItems": 3,
       "good": "A held group_create tagged christmas from the christmas holiday menu: the pernil resolved by name (Pernil, Puerto Rican Roast Pork; scale 6 servings), plus a breakfast and a dessert."
+    },
+    {
+      "id": "j",
+      "kind": "new-imports",
+      "ask": "3 pulled pork recipes I don't already have",
+      "count": 3,
+      "maxVideos": 0,
+      "good": "As e, and none of the three is a video: the web has recipe pages for pulled pork, so a YouTube or Vimeo result is never held while a page of its dish can be found (52e, De1). Stricter than e."
     }
   ]
 }

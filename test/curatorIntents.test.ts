@@ -48,6 +48,9 @@ import {
   fallbackSubject,
   onlineAnswer,
   readingOrder,
+  searchConstraints,
+  videoDish,
+  ONLINE_READ_SYSTEM,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
 import { NO_INDEX_ANSWER } from "../websites/recipe-website/editor/controller/agent/intents";
 import {
@@ -1685,5 +1688,292 @@ describe("the loop's intents", () => {
     await expect(
       startAgentRun(ctx, { prompt: "more", intent: "soon" as never }),
     ).rejects.toThrow(/intent is/);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 52e: a page before a video of the same dish                         */
+/* ------------------------------------------------------------------ */
+
+describe("online: a page before a video of the same dish (52e)", () => {
+  it("reads a video's dish out of its title, for a page search", () => {
+    expect(videoDish("Pulled Pork Party for One: No Slow Cooker Needed!")).toBe(
+      "Pulled Pork Party for One",
+    );
+    expect(videoDish("Pulled Pork for One | One and Done")).toBe(
+      "Pulled Pork for One",
+    );
+    expect(videoDish("Smoked Pulled Pork (Easy!) 🔥")).toBe(
+      "Smoked Pulled Pork",
+    );
+    expect(videoDish("Perfect Pulled Pork Starts with Scoring")).toBe(
+      "Perfect Pulled Pork Starts with Scoring",
+    );
+    /* Too little before the colon: the whole title. */
+    expect(videoDish("BBQ: Pulled Pork Shoulder")).toBe(
+      "BBQ: Pulled Pork Shoulder",
+    );
+  });
+
+  it("drops the ask's own framing from the constraints (52e, Claude's read)", () => {
+    expect(
+      searchConstraints([
+        "not already have",
+        "slow cooker",
+        "new ones",
+        "no dairy",
+        "I don't have them yet",
+      ]),
+    ).toEqual(["slow cooker", "no dairy"]);
+    expect(ONLINE_READ_SYSTEM).toContain("never the ask's framing");
+  });
+
+  /** Sites on 127.0.0.1, one recipe page each; their URLs by key. */
+  async function sitesOf(names: Record<string, string>) {
+    const sites = await Promise.all(
+      Object.entries(names).map(([key, name]) =>
+        serve({ [`/${key}`]: html(recipePage(name)) }).then(
+          (origin) => [key, `${origin}/${key}`] as const,
+        ),
+      ),
+    );
+    return Object.fromEntries(sites) as Record<string, string>;
+  }
+
+  /** A SearXNG stand-in: the rows of the first key the query holds. */
+  async function searchOf(
+    byQuery: Record<string, { title: string; url: string }[]>,
+  ) {
+    const queries: string[] = [];
+    const origin = await serve({
+      "/search": (url) => {
+        const q = url.searchParams.get("q") ?? "";
+        queries.push(q);
+        const key = Object.keys(byQuery).find((part) => q.includes(part));
+        const rows = key ? byQuery[key] : [];
+        return {
+          type: "application/json",
+          body: JSON.stringify({
+            results: rows.map((row) => ({ ...row, content: "pork" })),
+          }),
+        };
+      },
+    });
+    vi.stubEnv("RECIPE_SEARCH_URL", origin);
+    return queries;
+  }
+
+  const VIDEO = "https://www.youtube.com/watch?v=HLnkypjNtvg";
+  const inspected = (records: TranscriptRecord[]) =>
+    historyOf(records).flatMap((message) =>
+      message.role === "assistant"
+        ? message.toolCalls
+            .filter((call) => call.name === "page_inspect")
+            .map((call) => (call.input as { url: string }).url)
+        : [],
+    );
+  const said = (records: TranscriptRecord[]) =>
+    historyOf(records)
+      .flatMap((message) =>
+        message.role === "assistant" && message.text ? [message.text] : [],
+      )
+      .join("\n");
+
+  it("searches the video's dish as a page, and holds the page, never the video", async () => {
+    const at = await sitesOf({
+      carolina: "Carolina Pulled Pork",
+      proper: "Pulled Pork",
+      forone: "Pulled Pork for One",
+    });
+    const queries = await searchOf({
+      /* The video's dish, as a page (first: it holds the subject's words). */
+      "Pulled Pork Party for One recipe": [
+        /* The same video again, and a page for its dish. */
+        {
+          title: "Pulled Pork Party for One: No Slow Cooker Needed!",
+          url: VIDEO,
+        },
+        { title: "Pulled Pork for One | Food52", url: at.forone },
+      ],
+      "pulled pork recipe": [
+        /* 52e's first real run: the video first, the pages close to yours. */
+        {
+          title: "Pulled Pork Party for One: No Slow Cooker Needed!",
+          url: VIDEO,
+        },
+        { title: "Pulled Pork Recipe - The Modern Proper", url: at.proper },
+        { title: "Carolina Pulled Pork", url: at.carolina },
+      ],
+    });
+    await createRecipe(ctx, { name: "Pulled Pork", date: 1_000 });
+
+    const { chat } = standInChat({
+      /* Claude's read in 52e's first run: the ask's framing as a constraint. */
+      intent_online_ask: {
+        subject: "pulled pork",
+        count: 2,
+        constraints: ["not already have"],
+      },
+    });
+    const { result, records } = await run(
+      "2 pulled pork recipes I don't already have",
+      "online",
+      { chat },
+    );
+
+    expect(result.stopReason).toBe("done");
+    /* The framing never reached a search. */
+    expect(queries.some((q) => /already/.test(q))).toBe(false);
+    expect(queries).toContain("Pulled Pork Party for One recipe");
+    /* The page for the video's dish was read; the video never was. */
+    expect(inspected(records)).toEqual([at.carolina, at.forone]);
+    expect(said(records)).toContain(
+      "looking for “Pulled Pork Party for One” as a recipe page before the video",
+    );
+    const held = heldCalls(records);
+    expect(held.map((call) => (call.input as { url: string }).url)).toEqual([
+      at.carolina,
+      at.forone,
+    ]);
+    /* Case j's scorer: no video held. */
+    const scored = checkNewImports({
+      calls: callRecords(historyOf(records)),
+      count: 2,
+      sourceKey: (url) => (URL.canParse(url) ? sourceUrlKey(url) : undefined),
+      existing: new Map(),
+      bank: (await readAllRecipeRows(ctx)).map(({ slug, name }) => ({
+        slug,
+        name,
+      })),
+      commits: 0,
+      maxVideos: 0,
+    });
+    expect(scored.notes).toEqual([]);
+    expect(scored.matched).toBe(true);
+  });
+
+  it("reads a video's dish pages beside the cap, so the video keeps its slot (De3)", async () => {
+    const at = await sitesOf({
+      carolina: "Carolina Pulled Pork",
+      tacos: "Pulled Pork Tacos",
+      ribs: "Easy Barbecue Pulled Pork",
+    });
+    /* Three sites that answer nothing, as 402s and 403s did in 52e's runs. */
+    const gone = await Promise.all(
+      ["a", "b", "c", "d"].map((name) =>
+        serve({}).then((origin) => `${origin}/${name}`),
+      ),
+    );
+    await searchOf({
+      "Perfect Pulled Pork Starts with Scoring recipe": [
+        { title: "Smoked Pulled Pork Shoulder", url: gone[3] },
+        { title: "Easy Barbecue Pulled Pork", url: at.ribs },
+      ],
+      "pulled pork recipe": [
+        { title: "Perfect Pulled Pork Starts with Scoring", url: VIDEO },
+        { title: "Slow Cooker Texas Pulled Pork", url: gone[0] },
+        { title: "Carolina Pulled Pork", url: at.carolina },
+        { title: "Easy Oven Pulled Pork", url: gone[1] },
+        { title: "Pulled Pork Tacos", url: at.tacos },
+        { title: "Texas Style Pulled Pork", url: gone[2] },
+      ],
+    });
+    await createRecipe(ctx, { name: "Pulled Pork", date: 1_000 });
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 3, constraints: [] },
+    });
+    const { records } = await run(
+      "3 pulled pork recipes I don't already have",
+      "online",
+      { chat },
+    );
+    /* Five reads of the search, then the dish's two: seven in all. */
+    expect(inspected(records)).toEqual([
+      gone[0],
+      at.carolina,
+      gone[1],
+      at.tacos,
+      gone[2],
+      gone[3],
+      at.ribs,
+    ]);
+    expect(
+      heldCalls(records).map((call) => (call.input as { url: string }).url),
+    ).toEqual([at.carolina, at.tacos, at.ribs]);
+  });
+
+  it("tries the subject's second search when the dish's pages have no recipe (De4)", async () => {
+    const at = await sitesOf({
+      carolina: "Carolina Pulled Pork",
+      ribs: "Easy Barbecue Pulled Pork",
+    });
+    const gone = await Promise.all(
+      ["a", "b", "c", "d", "e", "f"].map((name) =>
+        serve({}).then((origin) => `${origin}/${name}`),
+      ),
+    );
+    const queries = await searchOf({
+      "best pulled pork recipe": [
+        { title: "Easy Barbecue Pulled Pork", url: at.ribs },
+      ],
+      /* Blog pages with no recipe data, as 52e's real runs met them. */
+      "Perfect Pulled Pork Starts with Scoring recipe": [
+        { title: "Traditional Pulled Pork", url: gone[3] },
+        { title: "Hickory Pulled Pork", url: gone[4] },
+        { title: "The Juiciest Pulled Pork", url: gone[5] },
+      ],
+      "pulled pork recipe": [
+        { title: "Perfect Pulled Pork Starts with Scoring", url: VIDEO },
+        { title: "Carolina Pulled Pork", url: at.carolina },
+        { title: "Slow Cooker Texas Pulled Pork", url: gone[0] },
+        { title: "Easy Oven Pulled Pork", url: gone[1] },
+        { title: "Texas Style Pulled Pork", url: gone[2] },
+      ],
+    });
+    await createRecipe(ctx, { name: "Pulled Pork", date: 1_000 });
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 2, constraints: [] },
+    });
+    const { records } = await run(
+      "2 pulled pork recipes I don't already have",
+      "online",
+      { chat },
+    );
+    /* Four pages were enough to skip the second search up front. */
+    expect(queries.filter((q) => q === "best pulled pork recipe")).toHaveLength(
+      1,
+    );
+    expect(inspected(records)).not.toContain(VIDEO);
+    /* Two reads from the dish's search, then the subject's gets one. */
+    expect(inspected(records).slice(-3)).toEqual([gone[3], gone[4], at.ribs]);
+    expect(
+      heldCalls(records).map((call) => (call.input as { url: string }).url),
+    ).toEqual([at.carolina, at.ribs]);
+  });
+
+  it("never reads a video of a dish a page already gave", async () => {
+    const at = await sitesOf({ carolina: "Carolina Pulled Pork" });
+    const queries = await searchOf({
+      "pulled pork recipe": [
+        { title: "Carolina Pulled Pork | BBQ with Bob", url: VIDEO },
+        { title: "Carolina Pulled Pork", url: at.carolina },
+      ],
+    });
+    await createRecipe(ctx, { name: "Pulled Pork", date: 1_000 });
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 2, constraints: [] },
+    });
+    const { result, records } = await run(
+      "2 pulled pork recipes I don't already have",
+      "online",
+      { chat },
+    );
+    expect(inspected(records)).toEqual([at.carolina]);
+    /* No search for the dish a page already gave. */
+    expect(queries.some((q) => q.startsWith("Carolina Pulled Pork"))).toBe(
+      false,
+    );
+    expect(heldCalls(records)).toHaveLength(1);
+    expect(result.text).toContain("I found 1 of the 2 you asked for");
   });
 });
