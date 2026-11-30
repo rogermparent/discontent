@@ -138,7 +138,8 @@ for Roger to revert in Git. Never revert it yourself.
 **A taken slug (54a).** A pick whose slug another recipe holds, yours or an
 earlier pick's, is held under its own slug, and `review` shows `[taken by
 …: suffix saves it as <slug>-<site>]` — the card's "Import as …". A plain
-`approve` of it fails `slug_conflict` (nothing renamed without asking).
+`approve` of it fails `slug_conflict` before its page is read (nothing
+renamed without asking).
 Import it under the suffix with `drive.sh suffix <job> <call>` only when you
 would have approved it and it is not the same dish as the recipe holding
 the slug; otherwise leave it for Roger. A call that failed `slug_conflict`

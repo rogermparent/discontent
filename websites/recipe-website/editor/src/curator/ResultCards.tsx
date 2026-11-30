@@ -21,6 +21,7 @@ import type { ShoppingListSummary } from "recipe-website-common/util/shoppingLis
 import { siteOf } from "recipe-editor/controller/agent/conversation";
 import {
   AUTO_APPROVED_WORDS,
+  chosenWords,
   meetsWords,
   renamedWords,
   takenWords,
@@ -176,7 +177,7 @@ function useDecide(
     apply: boolean,
     focusId: string,
     /** 53b `retry` (a failed taken slug), 54a `suffix` (a pending one). */
-    choice?: { retry?: true; suffix?: true },
+    choice?: { retry?: true; suffix?: true; slug?: string },
   ) => Promise<void>;
   /** The state line to focus once its call shows decided. */
   focus?: string;
@@ -190,7 +191,7 @@ function useDecide(
     call: string,
     apply: boolean,
     focusId: string,
-    choice: { retry?: true; suffix?: true } = {},
+    choice: { retry?: true; suffix?: true; slug?: string } = {},
   ) => {
     setBusy(call);
     onBusy?.(true);
@@ -356,7 +357,10 @@ function HeldActions({
             className="min-h-9"
             disabled={live || blocked || decider.busy !== undefined}
             onClick={() =>
-              void decider.decide(call.id, true, stateId, { retry: true })
+              void decider.decide(call.id, true, stateId, {
+                retry: true,
+                slug: call.retrySlug,
+              })
             }
           >
             {decider.busy === call.id
@@ -386,7 +390,10 @@ function HeldActions({
               className="min-h-9"
               disabled={live || blocked || decider.busy !== undefined}
               onClick={() =>
-                void decider.decide(call.id, true, stateId, { suffix: true })
+                void decider.decide(call.id, true, stateId, {
+                  suffix: true,
+                  slug: call.offerSlug,
+                })
               }
             >
               {decider.busy === call.id
@@ -545,7 +552,10 @@ function OnlineResults({
             const detail = call ? detailLine(call) : undefined;
             const renamed =
               call?.state === "applied" && call.renamedFrom
-                ? `Imported as “${slug}” (“${call.renamedFrom}” was taken by then)`
+                ? call.chosen && slug
+                  ? /* 54a (finding 4): what the person chose. */
+                    chosenWords(slug, call.renamedFrom, call.taken)
+                  : `Imported as “${slug}” (“${call.renamedFrom}” was taken by then)`
                 : undefined;
             return (
               <li

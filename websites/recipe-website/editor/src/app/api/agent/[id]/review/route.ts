@@ -18,8 +18,11 @@
  *   slug is taken now (the row's `taken` and `offerSlug`) at that
  *   `<slug>-<site>`, the card's "Import as …"; refused (400) for any call
  *   that is not such an import. On a `slug_conflict` failure it is `retry`.
- *   A plain Import of a taken slug runs as held and fails as the conflict,
- *   unless Settings › Tools › Advanced renames taken slugs automatically.
+ *   A plain Import of a taken slug fails as the conflict before the page is
+ *   fetched, unless Settings › Tools › Advanced renames taken slugs
+ *   automatically. `slug` (with `suffix` / `retry`) is the slug the card
+ *   showed: 409 `slug_conflict`, nothing written, when it would land
+ *   elsewhere now.
  *
  * `<id>` as `GET /api/agent/<id>` takes it. Not an agent run is 404.
  */
@@ -50,6 +53,9 @@ const ReviewRequestSchema = z.strictObject({
         /* 54a: a pending import whose slug is taken, imported at the
          * review's `offerSlug` (e06's `<slug>-<site>`). */
         suffix: z.boolean().optional(),
+        /* 54a: with `suffix` / `retry`, the slug the card showed; 409
+         * `slug_conflict` when it would land elsewhere now. */
+        slug: z.string().min(1).max(200).optional(),
       }),
     )
     .min(1)

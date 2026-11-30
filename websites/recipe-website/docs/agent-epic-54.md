@@ -120,6 +120,55 @@ be an advanced option."
   did not change. The setting's hint says so: "Linked recipes an import
   brings in always take the site's name."
 
+Amendments from the 54a review (all six findings fixed before merge):
+
+- **Da2-1: one reservation rule** (finding 5). The review and its Save
+  reserve slugs the same way (`pendingPlacements`, `review.ts`): walking
+  the calls in order, a pending import is placed against the content and
+  the slugs reserved before it, and reserves its own slug unless that slug
+  is taken (it is offered another then, and holds none). Before, the Save
+  reserved every undecided import's slug, so a later pick of a slug that
+  is one of yours read as "another pick of this run". In a Save, a pick
+  the same Save skips reserves nothing: choosing "Import as …" on the
+  later one then lands it under **its own slug, unrenamed** (no `chosen`),
+  since nothing holds that slug any more.
+- **Da3-1: a plain Import of a taken slug fails before its page is read**
+  (finding 2). `applyReview` places a plain single-URL import first. When
+  another recipe holds its slug now, it records `failed` with the tool's
+  own words (`slug_conflict: Content with slug "x" already exists`)
+  without running the import, so no page is fetched and no model reads
+  it. Da3's "runs as held and fails" is now "fails as the conflict, before
+  its page is read". With the setting on, it is re-placed as before.
+- **Da3-2: the slug written is the slug shown** (finding 3). A choice
+  carries the slug the card showed: `ReviewDecisionInput.slug` (and the
+  route's schema), from `offerSlug` or `retrySlug`. The choice is placed
+  while every decision is checked, before anything runs. If it would land
+  elsewhere now (that slug was taken since), the Save is refused with 409
+  `slug_conflict` ("… would now be saved as “x-site-2”, not “x-site”:
+  another recipe took “x-site”. Nothing was written; review it again."),
+  and the page reads the review again for the new offer. If the call's own
+  slug is free in that Save (Da2-1), it lands there. `slug` without
+  `suffix` or `retry` is 400. 53b's retry is placed the same way, so
+  `runHeldCall`'s `place` now means only the setting. `drive.sh suffix` /
+  `retry` send no `slug`, so they take the placement as it stands.
+- **Da8: the state line says it was your choice** (finding 4). The
+  decision records `chosen` and `takenBy`. The review row carries
+  `chosen` and `taken`, and `chosenWords` (`held.ts`) says "Imported as
+  “x-site”, as you chose: “x” is your Y, from site" on the card, or
+  "Saved: imported as …" in the panel. 53b's retry is a choice too. The
+  setting's own rename keeps "(“x” was taken by then)".
+- **Da9: the review panel offers the other slug** (finding 1; it was a
+  53b regression). Open-loop runs and follow-ups hold imports that no
+  result card shows, so they appear only in "Review before it saves", and
+  that panel ignored `taken`. Its bulk Save posted a plain apply, which
+  under Da3 can only fail. Now a taken row shows the `takenWords` line,
+  and its checkbox is labelled "Import as <offerSlug>: <phrase>",
+  **unticked to start**. Ticked, Save sends `{apply: true, suffix: true,
+slug}`. Left unticked, Save skips it (`apply: false`), as it skips any
+  unticked row. A `slug_conflict` failure says what holds the slug and
+  offers an "Import as <retrySlug>" button, which posts the retry with its
+  slug at once. A chosen row, once applied, says so (Da8).
+
 ### Results (54a)
 
 - **Code:**
@@ -150,8 +199,8 @@ be an advanced option."
     skipped." (`curator-taken`). It offers **Import as x-site** first
     (posts `{call, apply: true, suffix: true}`), then Import (disabled,
     described by that line) and Skip.
-  - Applied, the card says "Imported as “x-site” (“x” was taken by then).
-    Open it", with the same words as 53b's retry.
+  - Applied, the card says "Imported as “x-site”, as you chose: “x” is
+    your Y, from site. Open it" (Da8; 53b's retry says the same).
   - A `slug_conflict` failure's line now names the recipe that holds the
     slug. Before the review is read, the proposal's own `takenBy` says it.
   - `postReview` takes `suffix`.
@@ -233,10 +282,12 @@ exec tsc --noEmit`: clean.
 1. Da1/Da3: by default a taken slug waits under its own slug. The card
    offers **Import as <slug>-<site>**, and the plain Import is disabled
    with the reason beside it. Skip is still there.
-2. Da3: a plain Import posted anyway (the API, `drive.sh approve`, a
-   follow-up's review panel) fails as `slug_conflict` and is recorded
-   failed. The card then offers the same "Import as …" (53b's retry),
-   rather than refusing the Save up front.
+2. Da3 / Da3-1: a plain Import posted anyway (the API, `drive.sh
+approve`) fails as `slug_conflict` before its page is read, and is
+   recorded failed. Its card or its review-panel row then offers the same
+   "Import as …" (53b's retry), rather than the whole Save being refused
+   up front. The review panel itself never posts a plain Import of a taken
+   slug (Da9).
 3. Da2: "another pick of this run" counts only while that pick is pending.
    Skip it and the other card's own slug is free again, with a plain
    Import.
@@ -251,8 +302,20 @@ exec tsc --noEmit`: clean.
    it with `--slug`. It moves on to the next page.
 7. Da7: linked recipes an import brings in (50e, e06) still take
    `<slug>-<site>` without asking, whatever the setting.
-8. The state line after "Import as …" reads "Imported as “x-site” (“x” was
-   taken by then)", the same words as 53b's retry.
+8. The state line after "Import as …" (and after 53b's retry) reads
+   "Imported as “x-site”, as you chose: “x” is your Y, from site" (Da8).
+   An import the setting renamed keeps "(“x” was taken by then)".
+9. Da9: in the review panel (open-loop runs and follow-ups), a taken
+   slug's row is "Import as <slug>-<site>", unticked. Save without ticking
+   it **skips** it, as Save skips any unticked row, and a skip is final.
+   The alternative was to leave it pending, which changes what the panel's
+   Save means.
+10. Da2-1: if you skip the earlier pick and choose "Import as …" on the
+    later one in the same Save, the later one lands under its own slug
+    (now free), not the suffix the row showed.
+11. Da3-2: when the offered slug was taken after you read the card, the
+    Save is refused, nothing is written, and the card shows the new offer
+    to click again. It does not land at the next free suffix.
 
 ## 54b — Plans not overwritten
 

@@ -1,0 +1,224 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+/*
+ * 54a review (finding 1): `/curator`'s "Review before it saves" panel for
+ * a held import whose slug is taken — the open loop's and a follow-up's,
+ * which no result card shows. It says what holds the slug and offers
+ * "Import as <slug>-<site>" unticked; Save sends the choice as `suffix`
+ * with the slug shown, and skips it when left unticked; a `slug_conflict`
+ * failure says what holds it and offers the retry. The editor is a stubbed
+ * `fetch` (no editor, no model).
+ */
+
+vi.mock("next/link", () => ({
+  default: ({ href, children }: { href: string; children: unknown }) => (
+    <a href={href}>{children as never}</a>
+  ),
+}));
+
+const { ReviewPanel } =
+  await import("../websites/recipe-website/editor/src/curator/ReviewPanel");
+type CuratorReview =
+  import("../websites/recipe-website/editor/controller/agent/review").CuratorReview;
+type CuratorReviewCall =
+  import("../websites/recipe-website/editor/controller/agent/review").CuratorReviewCall;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const RUN = "01JD54AREVIEWPANEL00000001";
+const SLUG = "croquetas-de-jamon";
+const OFFER = "croquetas-de-jamon-thenoshery";
+
+const TAKEN: CuratorReviewCall = {
+  id: "toolu_taken",
+  job: RUN,
+  tool: "recipe_import",
+  phrase: "Import a recipe from thenoshery.com",
+  input: { url: "https://thenoshery.com/croquetas/" },
+  held: {
+    url: "https://thenoshery.com/croquetas/",
+    slug: SLUG,
+    name: "Croquetas de Jamón",
+  },
+  state: "pending",
+  taken: {
+    slug: SLUG,
+    name: "Grandma's Ham Fritters",
+    site: "asassyspoon.com",
+  },
+  offerSlug: OFFER,
+};
+const PLAIN: CuratorReviewCall = {
+  id: "toolu_plain",
+  job: RUN,
+  tool: "recipe_import",
+  phrase: "Import a recipe from example.com",
+  input: { url: "https://example.com/apple-pie" },
+  held: {
+    url: "https://example.com/apple-pie",
+    slug: "apple-pie",
+    name: "Apple Pie",
+  },
+  state: "pending",
+};
+const FAILED: CuratorReviewCall = {
+  id: "toolu_failed",
+  job: RUN,
+  tool: "recipe_import",
+  phrase: "Import a recipe from sallysbakingaddiction.com",
+  input: { url: "https://sallysbakingaddiction.com/pie/" },
+  held: {
+    url: "https://sallysbakingaddiction.com/pie/",
+    slug: "pie",
+    name: "Pie",
+  },
+  state: "failed",
+  decidedAt: 1,
+  error: 'slug_conflict: Content with slug "pie" already exists',
+  retrySlug: "pie-sallysbakingaddiction",
+  taken: { slug: "pie", name: "Mom's Pie" },
+};
+
+function reviewOf(calls: CuratorReviewCall[]): CuratorReview {
+  return {
+    calls,
+    pending: calls.filter((call) => call.state === "pending").length,
+    live: false,
+  };
+}
+
+/** The editor: records each POST's decisions, answers `answer`. */
+function stubEditor(answer: CuratorReview) {
+  const posted: unknown[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      posted.push(JSON.parse(String(init?.body)).decisions);
+      return new Response(JSON.stringify(answer), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }),
+  );
+  return posted;
+}
+
+function panel(review: CuratorReview, onSaved = vi.fn()) {
+  render(
+    <ReviewPanel
+      id={RUN}
+      review={review}
+      model="qwen3.5:9b"
+      onSaved={onSaved}
+    />,
+  );
+  return onSaved;
+}
+
+describe("a taken slug in the review panel (54a review, finding 1)", () => {
+  it("says what holds it and offers “Import as …”, unticked to start", () => {
+    panel(reviewOf([TAKEN, PLAIN]));
+    expect(screen.getByTestId("curator-review-taken").textContent).toContain(
+      `“${SLUG}” is taken by your Grandma's Ham Fritters, from asassyspoon.com: it can be imported as “${OFFER}”, or skipped.`,
+    );
+    const choice = screen.getByRole("checkbox", {
+      name: `Import as ${OFFER}: ${TAKEN.phrase}`,
+    });
+    expect(choice.getAttribute("aria-checked")).toBe("false");
+    /* The other held import is ticked as before. */
+    expect(
+      screen
+        .getByRole("checkbox", { name: PLAIN.phrase })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(screen.getByText("1 of 2 ticked")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save 1 change" })).toBeTruthy();
+  });
+
+  it("skips it on Save when left unticked — never a plain Import of a taken slug", async () => {
+    const posted = stubEditor(reviewOf([TAKEN, PLAIN]));
+    panel(reviewOf([TAKEN, PLAIN]));
+    fireEvent.click(screen.getByRole("button", { name: "Save 1 change" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toEqual([
+      { call: TAKEN.id, apply: false },
+      { call: PLAIN.id, apply: true },
+    ]);
+  });
+
+  it("sends the choice as `suffix` with the slug it showed, once ticked", async () => {
+    const posted = stubEditor(reviewOf([TAKEN, PLAIN]));
+    panel(reviewOf([TAKEN, PLAIN]));
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: `Import as ${OFFER}: ${TAKEN.phrase}`,
+      }),
+    );
+    expect(screen.getByTestId("curator-review-taken").textContent).toContain(
+      `Ticked: imported as “${OFFER}”.`,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save 2 changes" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toEqual([
+      { call: TAKEN.id, apply: true, suffix: true, slug: OFFER },
+      { call: PLAIN.id, apply: true },
+    ]);
+  });
+
+  it("offers a `slug_conflict` failure the retry, saying what holds the slug", async () => {
+    const applied: CuratorReviewCall = {
+      ...FAILED,
+      state: "applied",
+      error: undefined,
+      retrySlug: undefined,
+      appliedSlug: FAILED.retrySlug,
+      renamedFrom: "pie",
+      chosen: true,
+    };
+    const posted = stubEditor(reviewOf([applied]));
+    const onSaved = panel(reviewOf([FAILED]));
+    expect(screen.getByTestId("curator-review-state").textContent).toContain(
+      `— “pie” is taken by your Mom's Pie; it can be saved as “${FAILED.retrySlug}”.`,
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Import as ${FAILED.retrySlug}: ${FAILED.phrase}`,
+      }),
+    );
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toEqual([
+      {
+        call: FAILED.id,
+        apply: true,
+        retry: true,
+        slug: FAILED.retrySlug,
+      },
+    ]);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("curator-review-status").textContent).toBe(
+      "Saved 1.",
+    );
+  });
+
+  it("says an import saved under the slug you chose was your choice (finding 4)", () => {
+    panel(
+      reviewOf([
+        {
+          ...TAKEN,
+          state: "applied",
+          decidedAt: 2,
+          offerSlug: undefined,
+          appliedSlug: OFFER,
+          renamedFrom: SLUG,
+          chosen: true,
+        },
+      ]),
+    );
+    expect(screen.getByTestId("curator-review-state").textContent).toBe(
+      `Saved: imported as “${OFFER}”, as you chose: “${SLUG}” is your Grandma's Ham Fritters, from asassyspoon.com`,
+    );
+  });
+});

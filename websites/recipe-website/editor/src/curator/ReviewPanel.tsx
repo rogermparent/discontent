@@ -7,7 +7,11 @@ import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import { cn } from "@discontent/component-library/lib/utils";
 import { missedParts } from "recipe-editor/controller/agent/changes";
 import { siteOf } from "recipe-editor/controller/agent/conversation";
-import { AUTO_APPROVED_WORDS } from "recipe-editor/controller/agent/held";
+import {
+  AUTO_APPROVED_WORDS,
+  chosenWords,
+  takenWords,
+} from "recipe-editor/controller/agent/held";
 import type {
   CuratorReview,
   CuratorReviewCall,
@@ -111,6 +115,8 @@ export async function postReview(
     retry?: boolean;
     /** 54a: import a pending one whose slug is taken at its `offerSlug`. */
     suffix?: boolean;
+    /** 54a: with `suffix` / `retry`, the slug shown (refused if it moved). */
+    slug?: string;
   }[],
 ): Promise<{ review: CuratorReview } | { error: string }> {
   try {
@@ -203,8 +209,21 @@ const STATE_WORDS: Record<
     "Expired — its run was pruned before it was reviewed; nothing written",
 };
 
+/** 54a: a pending import whose slug is taken: "Import as …" or skipped. */
+function isTaken(call: CuratorReviewCall): call is CuratorReviewCall & {
+  offerSlug: string;
+  taken: NonNullable<CuratorReviewCall["taken"]>;
+} {
+  return (
+    call.state === "pending" &&
+    call.offerSlug !== undefined &&
+    call.taken !== undefined
+  );
+}
+
 function Decided({ call }: { call: CuratorReviewCall }) {
   if (call.state === "pending") return null;
+  const landed = call.appliedSlug ?? call.held.slug;
   return (
     <p
       data-testid="curator-review-state"
@@ -223,6 +242,16 @@ function Decided({ call }: { call: CuratorReviewCall }) {
         ? ` (commit ${call.commit.slice(0, 7)})`
         : ""}
       {call.state === "failed" && call.error ? `: ${call.error}` : ""}
+      {call.state === "failed" && call.retrySlug
+        ? call.taken
+          ? ` — ${takenWords(call.taken.slug, call.taken)}; it can be saved as “${call.retrySlug}”.`
+          : ` — another recipe has its slug; it can be saved as “${call.retrySlug}”.`
+        : ""}
+      {call.state === "applied" && call.renamedFrom && landed
+        ? call.chosen
+          ? `: ${chosenWords(landed, call.renamedFrom, call.taken, "imported")}`
+          : `: imported as “${landed}” (“${call.renamedFrom}” was taken by then)`
+        : ""}
       {call.state === "applied" && call.appliedAdd
         ? ` (${call.appliedAdd.length} of ${(call.recipes ?? []).length})`
         : ""}
@@ -314,6 +343,9 @@ export function ReviewPanel({
   const pending = review.calls.filter((call) => call.state === "pending");
   /* Unticked calls, and unticked recipes of a tagging call ("call\0slug"). */
   const [off, setOff] = useState<ReadonlySet<string>>(() => new Set());
+  /* 54a: taken-slug imports ticked for "Import as …" (unticked to start:
+   * never another slug without the person's choice). */
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [said, setSaid] = useState("");
@@ -329,6 +361,17 @@ export function ReviewPanel({
       return next;
     });
 
+  const choose = (key: string, on: boolean) =>
+    setChosen((before) => {
+      const next = new Set(before);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  /** Whether a (non-tagging) call is ticked. */
+  const isOn = (call: CuratorReviewCall): boolean =>
+    isTaken(call) ? chosen.has(call.id) : !off.has(call.id);
+
   /** What Save would write: changes ticked (a tagging call's recipes each). */
   const tickedOf = (call: CuratorReviewCall): number => {
     if (call.tool === "term_assign" && call.recipes) {
@@ -339,7 +382,7 @@ export function ReviewPanel({
           .length + (removes ? 1 : 0)
       );
     }
-    return off.has(call.id) ? 0 : 1;
+    return isOn(call) ? 1 : 0;
   };
   const totalOf = (call: CuratorReviewCall): number =>
     call.tool === "term_assign" && call.recipes
@@ -349,9 +392,6 @@ export function ReviewPanel({
   const total = pending.reduce((sum, call) => sum + totalOf(call), 0);
 
   const send = async (applyTicked: boolean) => {
-    setSaving(true);
-    onBusy?.(true);
-    setError(undefined);
     const decisions = pending.map((call) => {
       if (!applyTicked) return { call: call.id, apply: false };
       if (call.tool === "term_assign" && call.recipes) {
@@ -371,8 +411,37 @@ export function ReviewPanel({
           ...(removes && !removeOn ? { remove: [] } : {}),
         };
       }
+      if (isTaken(call)) {
+        /* 54a: the person's choice of slug, or skipped. */
+        return chosen.has(call.id)
+          ? {
+              call: call.id,
+              apply: true,
+              suffix: true,
+              slug: call.offerSlug,
+            }
+          : { call: call.id, apply: false };
+      }
       return { call: call.id, apply: !off.has(call.id) };
     });
+    await submit(decisions);
+  };
+
+  /** 53b's retry, from the panel (54a, finding 1): "Import as …" on a failure. */
+  const retry = (call: CuratorReviewCall) =>
+    submit([
+      {
+        call: call.id,
+        apply: true,
+        retry: true,
+        ...(call.retrySlug ? { slug: call.retrySlug } : {}),
+      },
+    ]);
+
+  const submit = async (decisions: Parameters<typeof postReview>[1]) => {
+    setSaving(true);
+    onBusy?.(true);
+    setError(undefined);
     try {
       const answer = await postReview(id, decisions);
       if ("error" in answer) {
@@ -382,7 +451,7 @@ export function ReviewPanel({
       }
       const body = answer.review;
       const decided = body.calls.filter((call) =>
-        pending.some((before) => before.id === call.id),
+        decisions.some((before) => before.call === call.id),
       );
       const count = (state: CuratorReviewCall["state"]) =>
         decided.filter((call) => call.state === state).length;
@@ -566,7 +635,8 @@ export function ReviewPanel({
               </li>
             );
           }
-          const on = !off.has(call.id);
+          const on = isOn(call);
+          const taken = isTaken(call) ? call : undefined;
           const detail = detailLine(call);
           const target = call.target;
           return (
@@ -586,8 +656,19 @@ export function ReviewPanel({
                 <label className="flex size-11 cursor-pointer items-center justify-center">
                   <Checkbox
                     checked={on}
-                    onCheckedChange={(value) => toggle(call.id, value === true)}
-                    aria-label={call.phrase}
+                    onCheckedChange={(value) =>
+                      taken
+                        ? choose(call.id, value === true)
+                        : toggle(call.id, value === true)
+                    }
+                    aria-label={
+                      taken
+                        ? `Import as ${taken.offerSlug}: ${call.phrase}`
+                        : call.phrase
+                    }
+                    {...(taken
+                      ? { "aria-describedby": `${id}-${call.id}-taken` }
+                      : {})}
                   />
                 </label>
               )}
@@ -611,12 +692,42 @@ export function ReviewPanel({
                     {detail}
                   </p>
                 )}
-                {isPending && !on && (
+                {taken && (
+                  /* 54a: a taken slug is the person's call. */
+                  <p
+                    id={`${id}-${call.id}-taken`}
+                    data-testid="curator-review-taken"
+                    className="border-l-2 border-warning pl-2 text-sm [overflow-wrap:anywhere]"
+                  >
+                    {takenWords(taken.taken.slug, taken.taken, taken.offerSlug)}
+                    , or skipped.{" "}
+                    <span className="text-muted-foreground">
+                      {on
+                        ? `Ticked: imported as “${taken.offerSlug}”.`
+                        : `Skipped unless you tick “Import as ${taken.offerSlug}”.`}
+                    </span>
+                  </p>
+                )}
+                {isPending && !on && !taken && (
                   <p className="text-xs text-muted-foreground">
                     skipped by you — nothing is written
                   </p>
                 )}
                 <Decided call={call} />
+                {call.state === "failed" && call.retrySlug && !review.live && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="min-h-9"
+                      disabled={saving || blocked}
+                      onClick={() => void retry(call)}
+                    >
+                      {saving ? "Saving…" : `Import as ${call.retrySlug}`}
+                      <span className="sr-only">: {call.phrase}</span>
+                    </Button>
+                  </div>
+                )}
                 <CallInput call={call} />
               </div>
             </li>
