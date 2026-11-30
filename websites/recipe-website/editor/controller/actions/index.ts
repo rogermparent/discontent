@@ -38,6 +38,7 @@ import parseRecipeFormData, { ParsedRecipeFormData } from "../parseFormData";
 import { recipeFormFailure } from "../recipeFormErrors";
 import { recipeContentTypes } from "../contentTypes";
 import { ImportError, UrlRefusedError } from "../curation/errors";
+import { repointShoppingRecipe } from "../curation/shopping";
 import { fetchImageFilePaced } from "../imageImport";
 import { currentIndexVersion } from "../indexVersion";
 import type { EditorContentConfig } from "@discontent/cms/content/editorContentConfig";
@@ -267,6 +268,10 @@ const recipeEditorConfig: EditorContentConfig<
   },
 
   extractFormData: formDataFromParsed,
+
+  /* 52b: a rename repoints the shopping lists' items in its own commit. */
+  onRename: ({ contentDirectory, previousSlug, slug }) =>
+    repointShoppingRecipe(contentDirectory, previousSlug, slug),
 
   async checkSlugConflict(slug, contentDirectory) {
     try {

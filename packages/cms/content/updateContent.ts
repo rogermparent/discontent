@@ -65,6 +65,7 @@ export async function defaultUpdateUploadsProcessor(
  * 5. Brings any declared pagination indexes back in step
  * 6. Brings content that borrows fields from this item back in step, including
  *    rewriting its slug references when the slug changed
+ * 6b. On a rename, runs the caller's `onRename` for state outside the engine
  * 7. Commits the changes to git (or, with `commit: false`, returns their paths)
  *
  * @example
@@ -235,15 +236,37 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
   });
   touchedPaths.push(...dependentPaths);
 
+  /*
+   * 6b. What the engine does not own that names the item by slug (52b) —
+   *     inside the lock, so it lands in this commit and nothing writes in
+   *     between.
+   */
+  let renamePaths: string[] | undefined;
+  if (willRename && options.onRename) {
+    renamePaths = await options.onRename({
+      contentDirectory,
+      previousSlug: currentSlug,
+      slug,
+    });
+    touchedPaths.push(...renamePaths);
+  }
+  const renameResult = renamePaths ? { renamePaths } : {};
+
   // 7. Commit to git — unless the caller is batching (`commit: false`),
   //    in which case the paths go back to it instead.
   if (!commit) {
-    return { pagination, aggregates, dependents, touchedPaths };
+    return {
+      pagination,
+      aggregates,
+      dependents,
+      touchedPaths,
+      ...renameResult,
+    };
   }
   const message = commitMessage || `Update ${config.contentType}: ${slug}`;
   await commitContentChanges(message, author, touchedPaths, contentDirectory);
 
-  return { pagination, aggregates, dependents };
+  return { pagination, aggregates, dependents, ...renameResult };
 }
 
 export default updateContent;

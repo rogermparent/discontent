@@ -3078,3 +3078,56 @@ export async function shoppingListsForPlan(
 ): Promise<ShoppingListSummary[]> {
   return (await readShoppingLists(ctx)).filter((list) => list.plan === plan);
 }
+
+// --- a recipe rename (52b) ----------------------------------------------------
+
+/**
+ * 52b: a recipe rename's follow-through on every list — the main list and
+ * each saved one, deleted (archived) ones too, since a restore brings them
+ * back: an item whose `recipe`, or one of whose `for` steps' `slug`, names
+ * `previousSlug` names `slug` instead. Nothing else moves: the text, the
+ * name it was added under, its id (so ticks and layers by id survive).
+ *
+ * Runs inside the rename's own write — `updateContent`'s `onRename`, under
+ * its lock — so it neither locks nor commits: it writes each changed item
+ * atomically and returns those paths (relative to the content directory)
+ * for the rename's commit. Returns `[]` when no list names the recipe.
+ */
+export async function repointShoppingRecipe(
+  contentDirectory: string,
+  previousSlug: string,
+  slug: string,
+): Promise<string[]> {
+  if (previousSlug === slug) return [];
+  const ctx: CurationContext = { contentDirectory };
+  const scopes: ShoppingListScope[] = [
+    MAIN_SCOPE,
+    ...(await readShoppingListRecords(ctx)).map((record) => ({
+      id: record.id,
+      record,
+      paths: shoppingListPaths(record.id),
+    })),
+  ];
+  const written: string[] = [];
+  for (const scope of scopes) {
+    for (const item of await itemsOf(ctx, scope)) {
+      let moved = false;
+      const next: ShoppingItem = { ...item };
+      if (next.recipe === previousSlug) {
+        next.recipe = slug;
+        moved = true;
+      }
+      if (next.for?.some((step) => step.slug === previousSlug)) {
+        next.for = next.for.map((step) =>
+          step.slug === previousSlug ? { ...step, slug } : step,
+        );
+        moved = true;
+      }
+      if (!moved) continue;
+      const relative = itemFile(scope, item.id);
+      await writeFileAtomic(absolute(ctx, relative), serializeItem(next));
+      written.push(relative);
+    }
+  }
+  return written;
+}

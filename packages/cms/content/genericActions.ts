@@ -157,7 +157,12 @@ function handleContentSuccess(
   revalidateContentWrite(config, contentType, result, slug, currentSlug);
 
   const redirectTarget = config.redirectTo
-    ? config.redirectTo(slug)
+    ? config.redirectTo(slug, {
+        result,
+        ...(currentSlug !== undefined && currentSlug !== slug
+          ? { previousSlug: currentSlug }
+          : {}),
+      })
     : config.itemBasePath + "/" + slug;
   redirect(redirectTarget);
 }
@@ -378,6 +383,7 @@ export function createGenericActions<
         commitMessage: `Update ${label}: ${slug}`,
         uploads,
         uploadFetch: editorConfig.uploadFetch,
+        onRename: editorConfig.onRename,
       });
     } catch (e) {
       return {
@@ -461,6 +467,7 @@ export function createGenericActions<
             commitMessage: `Update ${label}: ${slug}`,
             uploads,
             uploadFetch: editorConfig.uploadFetch,
+            onRename: editorConfig.onRename,
           });
         },
       );

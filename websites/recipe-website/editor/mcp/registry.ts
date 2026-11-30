@@ -801,7 +801,10 @@ export function recipeToolDefinitions(
       description:
         "Patch a recipe: an omitted key is left alone, an explicit null clears it. " +
         "`patch.slug` renames (and moves the page); every group item and featured " +
-        "entry naming the old slug is rewritten in the same commit. `dryRun` returns " +
+        "entry naming the old slug, every `/recipe/<old-slug>` link in other recipes, " +
+        "groups, features and terms, and the shopping lists' items are rewritten in " +
+        "the same commit, and the result's `relinked` names them (the old URL is not " +
+        "redirected). `dryRun` returns " +
         "the record the patch would produce without writing it. " +
         CHOICE_DESCRIPTION +
         " " +
