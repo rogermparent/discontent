@@ -6,7 +6,9 @@ import { expectHydrated } from "../support/hydration";
  * 52b: renaming a recipe from the edit page rewrites the links to it in the
  * same save, and the page it lands on says which recipes it touched.
  * `linked-recipes`: Creme Fraiche and Yogurt Potato Bread each link
- * `/recipe/kefir` from an ingredient line.
+ * `/recipe/kefir` from an ingredient line. Kefir goes on the shopping list
+ * first, so the form's save repoints its items too (Db4, the form's
+ * `onRename`).
  */
 test.describe("Renaming a recipe rewrites the links to it (52b)", () => {
   test.beforeEach(async ({ resetData }) => {
@@ -19,6 +21,10 @@ test.describe("Renaming a recipe rewrites the links to it (52b)", () => {
   }) => {
     await page.goto("/recipe/kefir/edit");
     await fillSignInForm(page);
+    const added = await page.request.post("/api/shopping", {
+      data: { recipe: "kefir" },
+    });
+    expect(added.ok()).toBe(true);
     await markdownEditorReady(page, "description");
     await expectHydrated(
       page.getByRole("button", { name: "Save", exact: true }),
@@ -40,6 +46,17 @@ test.describe("Renaming a recipe rewrites the links to it (52b)", () => {
     await expect(
       notice.getByRole("link", { name: "Yogurt Potato Bread", exact: true }),
     ).toBeVisible();
+    await expect(notice).toContainText(
+      /Also updated: \d+ shopping-list items?\./,
+    );
+    /* The list's items now name the new slug. */
+    const { items } = (await (
+      await page.request.get("/api/shopping")
+    ).json()) as {
+      items: { recipe?: string }[];
+    };
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((item) => item.recipe === "milk-kefir")).toBe(true);
 
     /* The linking recipe's line now goes to the renamed page. */
     await notice

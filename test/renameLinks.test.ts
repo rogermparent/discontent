@@ -5,7 +5,7 @@
 // links in other recipes (and the renamed one), the groups, terms and the
 // shopping lists all in the rename's one commit, the indexes in step.
 
-import { mkdtemp, readJson, rm, writeFile } from "fs-extra";
+import { mkdir, mkdtemp, readdir, readJson, rm, writeFile } from "fs-extra";
 import { tmpdir } from "os";
 import { join } from "path";
 import simpleGit, { type SimpleGit } from "simple-git";
@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
 import { getContentDatabase } from "@discontent/cms/content/database";
 import type { ContentWriteResult } from "@discontent/cms/content/types";
+import { updateContent } from "@discontent/cms/content/updateContent";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
 import buildRecipeIndexValue from "../websites/recipe-website/common/controller/buildIndexValue";
@@ -31,6 +32,7 @@ import {
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 import { gitLog } from "../websites/recipe-website/editor/controller/curation/git";
+import { feature } from "../websites/recipe-website/editor/controller/curation/featured";
 import { createGroup } from "../websites/recipe-website/editor/controller/curation/groups";
 import {
   createRecipe,
@@ -39,7 +41,9 @@ import {
 import {
   addToShopping,
   createShoppingList,
+  editShoppingList,
   readShoppingItems,
+  shoppingListPaths,
 } from "../websites/recipe-website/editor/controller/curation/shopping";
 import { createTerm } from "../websites/recipe-website/editor/controller/curation/terms";
 import {
@@ -154,6 +158,32 @@ describe("rewriteRecipeLinks", () => {
     expect(isSiteHost("8.8.8.8")).toBe(false);
   });
 
+  it("never reads a path inside an absolute URL as a link of its own", () => {
+    for (const text of [
+      "[x](https://ex.com/x?next=/recipe/pie)",
+      "https://ex.com/a,/recipe/pie",
+      "<https://ex.com/r|/recipe/pie>",
+      "[x](http://localhost:3000/x?next=/recipe/pie)",
+    ]) {
+      expect(rw(text)).toEqual({ text, count: 0 });
+    }
+    /* A site link's own path follows; a path in its query does not. */
+    expect(rw("http://localhost:3000/recipe/pie?from=/recipe/pie")).toEqual({
+      text: "http://localhost:3000/recipe/custard-pie?from=/recipe/pie",
+      count: 1,
+    });
+    /* And a link right after an external one is still a link. */
+    expect(rw("[x](https://ex.com/a),[y](/recipe/pie)").text).toBe(
+      "[x](https://ex.com/a),[y](/recipe/custard-pie)",
+    );
+    expect(rw('<a href="https://ex.com/r">/recipe/pie</a>').text).toBe(
+      '<a href="https://ex.com/r">/recipe/custard-pie</a>',
+    );
+    expect(rw("See https://ex.com/r and /recipe/pie.").text).toBe(
+      "See https://ex.com/r and /recipe/custard-pie.",
+    );
+  });
+
   it("is a no-op for an unchanged slug or a text that never names it", () => {
     const text = "[Pie](/recipe/pie)";
     expect(rewriteRecipeLinks(text, "pie", "pie")).toEqual({ text, count: 0 });
@@ -255,9 +285,20 @@ describe("relinkedOf / the rename notice", () => {
       plans: 2,
       terms: 0,
       shoppingItems: 2,
+      skipped: 0,
     });
     /* Only features followed: no notice, so the URL stays the bare page. */
     expect(renameNoticeQuery("pie", { recipes: [], featured: ["f"] })).toBe("");
+  });
+
+  it("says when the shopping follow-through skipped something (Db6)", () => {
+    const query = renameNoticeQuery("pie", { recipes: [] }, 2);
+    expect(query).toBe("?renamed=pie&skipped=2");
+    expect(
+      parseRenameNotice(
+        Object.fromEntries(new URLSearchParams(query.slice(1))),
+      ),
+    ).toMatchObject({ previousSlug: "pie", skipped: 2, shoppingItems: 0 });
   });
 
   it("reads a typed URL strictly", () => {
@@ -275,6 +316,7 @@ describe("relinkedOf / the rename notice", () => {
       plans: 0,
       terms: 0,
       shoppingItems: 0,
+      skipped: 0,
     });
   });
 });
@@ -414,6 +456,8 @@ describe("a recipe rename (52b)", () => {
       shoppingItems: repointed.length,
     });
     expect(mainItems.length).toBeGreaterThan(0);
+    /* Apple Pie's crust line went on through Pie (38d), so `for` is there. */
+    expect(savedItems.some((item) => item.for?.length)).toBe(true);
     expect(repointed.length).toBe(
       mainItems.length +
         savedItems.filter((item) => item.for !== undefined).length,
@@ -489,6 +533,123 @@ describe("a recipe rename (52b)", () => {
       "custard-pie",
       "custard-pie",
     ]);
+  });
+
+  it("repoints a deleted list's items too, and a feature's note with its target", async () => {
+    await createRecipe(ctx, { name: "Pie", ingredients: ["2 cups flour"] });
+    const old = await createShoppingList(ctx, { name: "Last year" });
+    await addToShopping(
+      { ...ctx, shoppingList: old.list.id },
+      { recipe: "pie" },
+    );
+    await editShoppingList(ctx, { id: old.list.id, archived: true });
+    const featured = await feature(ctx, {
+      recipe: "pie",
+      slug: "pie-of-the-week",
+      note: "This week: [pie](/recipe/pie#top).",
+    });
+    const before = await head();
+
+    const result = await updateRecipe(ctx, "pie", { slug: "custard-pie" });
+
+    const itemsDir = join(
+      contentDirectory,
+      shoppingListPaths(old.list.id).items,
+    );
+    const names = await readdir(itemsDir);
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) {
+      expect((await readJson(join(itemsDir, name))).recipe).toBe("custard-pie");
+    }
+    expect(result.relinked).toEqual({
+      recipes: [],
+      featured: [featured.slug],
+      shoppingItems: names.length,
+    });
+    /* F32's edge (`recipe`) and the link edge (`note`) on one feature, one write. */
+    const stored = await readJson(
+      join(
+        contentDirectory,
+        `featured-recipes/data/${featured.slug}/featured-recipe.json`,
+      ),
+    );
+    expect(stored).toMatchObject({
+      recipe: "custard-pie",
+      note: "This week: [pie](/recipe/custard-pie#top).",
+    });
+    const commits = await commitsSince(before);
+    expect(commits).toHaveLength(1);
+    expect((await git.status()).isClean()).toBe(true);
+  });
+
+  it("an item it cannot read is skipped and said; the rest still commit (Db6)", async () => {
+    const saved = await arrange();
+    /* Not a file: reading it fails with EISDIR, as a real I/O error would. */
+    const broken = join(
+      contentDirectory,
+      shoppingListPaths(saved).items,
+      "01jbrokenbrokenbroken0000.json",
+    );
+    await mkdir(broken, { recursive: true });
+    const before = await head();
+
+    const result = await updateRecipe(ctx, "pie", { slug: "custard-pie" });
+
+    expect(result.warnings).toEqual([
+      expect.stringMatching(
+        /^Could not repoint the item 01jbrokenbrokenbroken0000 on "Thanksgiving", so it still names pie: .*EISDIR/,
+      ),
+    ]);
+    expect(result.relinked?.recipes).toEqual(["apple-pie"]);
+    expect(result.relinked?.shoppingItems).toBeGreaterThan(0);
+    expect(
+      (await readShoppingItems(ctx)).every(
+        (item) => item.recipe === "custard-pie",
+      ),
+    ).toBe(true);
+    const commits = await commitsSince(before);
+    expect(commits).toHaveLength(1);
+    expect(commits[0].files).toContain(recipeFile("custard-pie"));
+    expect(commits[0].files).toContain(recipeFile("apple-pie"));
+    expect((await git.status()).isClean()).toBe(true);
+  });
+
+  it("a throwing onRename still commits the rename, with a warning (Db6)", async () => {
+    await arrange();
+    const pie = await readRecipe("pie");
+    const before = await head();
+
+    const result = await updateContent<
+      Recipe,
+      RecipeEntryValue,
+      RecipeEntryKey
+    >({
+      config: recipeContentConfig,
+      slug: "custard-pie",
+      currentSlug: "pie",
+      currentIndexKey: [pie.date, "pie"],
+      data: pie,
+      contentDirectory,
+      author: ctx.author,
+      commitMessage: "Update recipe: custard-pie",
+      onRename: async ({ warn }) => {
+        warn("first");
+        throw new Error("EACCES: permission denied");
+      },
+    });
+
+    expect(result.warnings).toEqual([
+      "first",
+      expect.stringContaining("EACCES: permission denied"),
+    ]);
+    expect(result.renamePaths).toBeUndefined();
+    const commits = await commitsSince(before);
+    expect(commits).toHaveLength(1);
+    expect(commits[0].files).toContain(recipeFile("custard-pie"));
+    expect(commits[0].files).toContain(recipeFile("apple-pie"));
+    expect(commits[0].files).toContain("groups/data/week-1/group.json");
+    /* The shopping items were never touched, so nothing is left dirty. */
+    expect((await git.status()).isClean()).toBe(true);
   });
 
   it("a write that keeps its slug touches nothing else", async () => {
