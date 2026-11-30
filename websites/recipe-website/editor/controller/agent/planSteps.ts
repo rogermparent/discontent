@@ -35,6 +35,11 @@ interface StepDef {
   match?: (step: string, data: Record<string, unknown>) => boolean;
   /** A step the plan may not need ("Pick the best" when few are left). */
   optional?: boolean;
+  /**
+   * 53b: a step shown only once it has run (the curator's own imports from
+   * preferred sources): never in the preview, never "not needed".
+   */
+  quiet?: boolean;
   /** Its detail from what ran: "3 searches", "4 pages read, 1 failed". */
   detail?: (stats: StepStats) => string | undefined;
 }
@@ -136,6 +141,16 @@ const PLANS: Readonly<Record<AgentIntent, readonly StepDef[]>> = {
       who: "code",
       match: tool("recipe_import"),
       detail: (stats) => withFailed(`${stats.ok} held`, stats),
+    },
+    {
+      key: "auto",
+      title: "Import from your preferred sources",
+      about:
+        "a pick from a site in Settings › Preferred sources is imported, marked as approved by the curator",
+      who: "code",
+      match: tool("agent.autoapprove"),
+      quiet: true,
+      detail: (stats) => withFailed(`${stats.ok} imported`, stats),
     },
   ],
   mine: [
@@ -272,13 +287,15 @@ export interface PlanStepView {
 
 /** The steps an intent's plan will take, before it runs. */
 export function planPreview(intent: AgentIntent): PlanStepView[] {
-  return PLANS[intent].map((def) => ({
-    key: def.key,
-    title: def.title,
-    about: def.about,
-    who: def.who,
-    state: "todo",
-  }));
+  return PLANS[intent]
+    .filter((def) => !def.quiet)
+    .map((def) => ({
+      key: def.key,
+      title: def.title,
+      about: def.about,
+      who: def.who,
+      state: "todo",
+    }));
 }
 
 /** Whether an intent's run follows a plan in code (and logs its steps). */
@@ -288,6 +305,39 @@ export function hasLivePlan(intent: AgentIntent): boolean {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * The `n` of the job's own root step (`runJob`'s `job`), from `lines`.
+ */
+function jobRoot(lines: readonly JobLine[]): number | undefined {
+  return lines.find(
+    (line) =>
+      line.step === "job" &&
+      line.phase === "start" &&
+      line.parent === undefined,
+  )?.n;
+}
+
+/**
+ * The lines a plan's steps are read from (51d; fixed in 53b): the job's top
+ * level — every line `runJob` logs under its `job` root step, which encloses
+ * the whole run, and anything outside it — never a step nested inside a
+ * tool call (an import's own fetch). Before 53b only lines with no parent
+ * counted, and in a real job every plan step's parent is the root, so the
+ * live steps counted nothing (the specs' stubbed logs had no root). `earlier`
+ * is what was read before (a poll reads the log in parts; the root comes
+ * first).
+ */
+export function planLines(
+  lines: readonly JobLine[],
+  earlier: readonly JobLine[] = [],
+): JobLine[] {
+  const root = jobRoot(earlier) ?? jobRoot(lines);
+  return lines.filter(
+    (line) =>
+      line.parent === undefined || (root !== undefined && line.parent === root),
+  );
 }
 
 /**
@@ -306,8 +356,7 @@ export function planProgress(
   >();
   const ends = new Map<number, boolean>();
   const tallies: string[] = [];
-  for (const line of lines) {
-    if (line.parent !== undefined) continue;
+  for (const line of planLines(lines)) {
     if (line.phase === "start" && line.n !== undefined) {
       started.set(line.n, {
         step: line.step,
@@ -363,7 +412,7 @@ export function planProgress(
   stats.forEach((each, index) => {
     if (each.started > 0) lastActive = index;
   });
-  return defs.map((def, index): PlanStepView => {
+  const views = defs.map((def, index): PlanStepView => {
     const each = stats[index];
     const base = {
       key: def.key,
@@ -399,6 +448,10 @@ export function planProgress(
     if (ended) return { ...base, state: "skipped", note: "not reached" };
     return { ...base, state: "todo" };
   });
+  /* 53b: a quiet step shows only once it has run. */
+  return views.filter(
+    (_, index) => !defs[index].quiet || stats[index].started > 0,
+  );
 }
 
 /** The step running now, for the one polite line that says it. */

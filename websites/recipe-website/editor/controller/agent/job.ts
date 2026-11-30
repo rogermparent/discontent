@@ -29,7 +29,10 @@
  * What the job answers (its meta's `result`) is small — the final text, how
  * it stopped, the usage and counts — never the transcript.
  */
-import { readPreferredSources } from "./preferredSources";
+import {
+  readPreferredSources,
+  readPreferredSourcesAutoImport,
+} from "./preferredSources";
 import { createLocalBackend } from "../../cli/backend/local";
 import type { CurationContext } from "../curation/context";
 import { UsageError } from "../curation/errors";
@@ -493,10 +496,18 @@ export async function runAgentJob(
     dir,
     testing,
     standIn,
+    autoApprove,
   }: {
     ctx: CurationContext;
     job: JobContext;
     dir: string;
+    /**
+     * 53b (w02): whether a held online run may approve its preferred
+     * sources' imports itself. Unset: the editor's setting decides
+     * (Settings › Preferred sources, on by default); the case runner passes
+     * `false`, since its scorers count held imports.
+     */
+    autoApprove?: boolean;
     /**
      * The measurement harness's fixture host (Ee6), never the editor's:
      * the `agent` kind's handler passes `{ctx, job, dir}` and nothing more.
@@ -725,6 +736,16 @@ export async function runAgentJob(
   /* 51b: an intent's plan, in code, writing the same records. */
   const plan = async () => {
     const { runIntentPlan } = await import("./intents");
+    const preferredSites =
+      standIn?.preferredSites ?? (await readPreferredSources());
+    /* 53b (w02): only a held online run of its own ask (a plan never runs
+     * on a follow-up, Db2), and only with the switch on. */
+    const approves =
+      planned === "online" &&
+      hold &&
+      !spec.continues &&
+      preferredSites.length > 0 &&
+      (autoApprove ?? (await readPreferredSourcesAutoImport()));
     const ran = await runIntentPlan(planned!, {
       ctx,
       prompt,
@@ -733,7 +754,23 @@ export async function runAgentJob(
       tools,
       hold,
       chat,
-      preferredSites: standIn?.preferredSites ?? (await readPreferredSources()),
+      preferredSites,
+      ...(approves
+        ? {
+            autoApprove: async (proposed) => {
+              const { autoApproveImports } = await import("./autoApprove");
+              return autoApproveImports({
+                ctx,
+                dir,
+                jobId,
+                job,
+                sites: preferredSites,
+                proposed,
+                ...(testing ? { testing } : {}),
+              });
+            },
+          }
+        : {}),
       ...(local ? { numCtx: local.numCtx, think: local.think } : {}),
       ...(cost.maxCostUsd !== undefined
         ? {

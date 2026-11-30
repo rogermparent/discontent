@@ -100,6 +100,22 @@ export interface CurationContext {
    * The rules, merges and settings are every list's and ignore it.
    */
   shoppingList?: string;
+  /**
+   * 53b review: said in the subject of every recipe a create through this
+   * context commits, after the write's own note ("Create recipe: x (local
+   * model; approved by the curator: preferred source example.com)"). Set
+   * only by the curator's own approval (`autoApprove.ts`), so the Git page
+   * never shows that import as the person's.
+   */
+  commitNote?: string;
+  /**
+   * 53b review: the importer refuses a page — the recipe's own, or a page
+   * it links to (50e) — when this answers a reason for where the page ended
+   * up after its redirects (its final URL), before anything is written. Set
+   * only by the curator's own approval: a page that lands off the
+   * preferred source is never its to import.
+   */
+  pageCheck?: (finalUrl: string) => string | undefined;
 }
 
 /** The paths a batched write has left uncommitted so far (F34). */

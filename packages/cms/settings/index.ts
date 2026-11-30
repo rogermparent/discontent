@@ -80,6 +80,18 @@ async function readSettingsStrict<T extends object>(
 }
 
 /**
+ * The settings for a reader that must fail closed (53b review: a switch
+ * that allows a write on its own): a missing file is `{}`, but one that
+ * cannot be read or does not parse throws, where `readSettings` answers
+ * `{}`.
+ */
+export async function readSettingsChecked<T extends object>(): Promise<
+  Partial<T>
+> {
+  return readSettingsStrict<T>(getSettingsFilePath());
+}
+
+/**
  * Read, change and write `settings.json` under a cross-process lock
  * (`fileLock.ts`, the write lock's primitive) at `.settings.json.lock`
  * beside it. `update` answers the new settings, or `undefined` to leave the

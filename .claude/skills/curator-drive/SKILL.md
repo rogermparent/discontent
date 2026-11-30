@@ -116,6 +116,21 @@ taste (which of several good recipes, a plan's side), anything you doubt,
 and anything you would skip. Never skip or narrow a call yourself; say in
 the note what you would skip and why. When in doubt, approve nothing.
 
+**Already applied by the curator (53b).** With Settings › Preferred sources'
+"Import from these without asking" on (the default), an online run imports
+its picks from a preferred source itself at the end of the run: `review`
+shows them `applied` with `[applied by the curator: preferred source …,
+commit …]`. They are written already. Judge them as you would a held one,
+and when one is wrong, say so in the note (verdict `miss`) with its commit,
+for Roger to revert in Git. Never revert it yourself.
+
+**A taken slug (53b).** A pick whose slug another recipe holds, yours or an
+earlier pick's, is held at `<slug>-<site>` (e06's rule), and its card says
+so. If the slug is taken after the hold, the import still lands at
+`<slug>-<site>`. A call that failed `slug_conflict` before this fix shows
+`[retry saves it as …]` in `review`. Retry it with `drive.sh retry <job>
+<call>` only when you would have approved it.
+
 ## 7. Write the review note
 
 Write the note to a scratch file (plain text, at most 4,000 characters, no

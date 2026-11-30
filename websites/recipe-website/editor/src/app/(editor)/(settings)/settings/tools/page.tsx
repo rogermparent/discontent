@@ -11,7 +11,10 @@ import { SettingsForm } from "../SettingsForm";
 import { LocalModelStatus } from "./LocalModelStatus";
 import { NoteSelectors } from "./NoteSelectors";
 import { PreferredSources } from "./PreferredSources";
-import { readPreferredSources } from "recipe-editor/controller/agent/preferredSources";
+import {
+  readPreferredSources,
+  readPreferredSourcesAutoImport,
+} from "recipe-editor/controller/agent/preferredSources";
 
 export default async function ToolsPage() {
   const user = await auth();
@@ -20,6 +23,7 @@ export default async function ToolsPage() {
   }
   const settings = await readSettings();
   const preferredSources = await readPreferredSources();
+  const autoImport = await readPreferredSourcesAutoImport();
   return (
     <PageMain>
       <PageSection maxWidth="4xl" grow>
@@ -47,7 +51,10 @@ export default async function ToolsPage() {
             title="Preferred sources"
             description="Sites the curator's “find new recipes online” plan searches first, in this order, before the open web (a result counts only when its title names the dish). An empty list searches the open web only."
           >
-            <PreferredSources initial={preferredSources} />
+            <PreferredSources
+              initial={preferredSources}
+              initialAutoImport={autoImport}
+            />
           </SettingsCard>
           <SettingsCard
             title="Import jobs"

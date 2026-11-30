@@ -23,7 +23,11 @@ const { GET, PUT } =
   await import("../websites/recipe-website/editor/src/app/api/settings/preferred-sources/route");
 const { savePreset, deletePreset } =
   await import("../websites/recipe-website/editor/src/app/(editor)/(settings)/settings/actions");
-const { readPreferredSources, writePreferredSources } =
+const {
+  readPreferredSources,
+  readPreferredSourcesAutoImport,
+  writePreferredSources,
+} =
   await import("../websites/recipe-website/editor/controller/agent/preferredSources");
 const { readSettings } =
   await import("../websites/recipe-website/editor/src/settings");
@@ -88,6 +92,8 @@ describe("/api/settings/preferred-sources", () => {
     expect(await seen.json()).toEqual({
       sources: ["sallysbakingaddiction.com"],
       default: ["sallysbakingaddiction.com"],
+      /* 53b: "Import from these without asking", on by default. */
+      autoImport: true,
     });
 
     const write = await mint("write");
@@ -103,6 +109,29 @@ describe("/api/settings/preferred-sources", () => {
     expect(bad.status).toBe(400);
     expect((await put({}, write)).status).toBe(400);
     expect(await readPreferredSources()).toEqual(["a.com", "b.com"]);
+  });
+
+  it("sets 53b's switch on its own, refusing what is not true or false", async () => {
+    const write = await mint("write");
+    expect(await readPreferredSourcesAutoImport()).toBe(true);
+    const off = await put({ autoImport: false }, write);
+    expect(off.status).toBe(200);
+    expect(await off.json()).toMatchObject({
+      sources: ["sallysbakingaddiction.com"],
+      autoImport: false,
+    });
+    expect(await readPreferredSourcesAutoImport()).toBe(false);
+    /* The list alone leaves the switch as it is. */
+    await put({ sources: ["a.com"] }, write);
+    expect(await readPreferredSourcesAutoImport()).toBe(false);
+    /* A bad switch writes nothing, not even the list beside it. */
+    const bad = await put({ sources: ["b.com"], autoImport: "yes" }, write);
+    expect(bad.status).toBe(400);
+    expect(await readPreferredSources()).toEqual(["a.com"]);
+    expect(await readPreferredSourcesAutoImport()).toBe(false);
+    const on = await put({ autoImport: true }, write);
+    expect((await on.json()).autoImport).toBe(true);
+    expect((await readSettings()).preferredSourcesAutoImport).toBe(true);
   });
 });
 

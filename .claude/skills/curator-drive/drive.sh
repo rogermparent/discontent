@@ -10,6 +10,8 @@
 #   drive.sh answer <run>              the answer, intent and plan outcome
 #   drive.sh review <run>              the held writes, one line each
 #   drive.sh approve <run> <call>…     apply those held calls (REAL WRITES)
+#   drive.sh retry <run> <call>…       retry imports that failed on a taken slug,
+#                                      saved at their retrySlug (REAL WRITES)
 #   drive.sh note <run> <verdict> <text-file> [case,…]
 #   drive.sh notes <run>               the run's review notes
 #   drive.sh next-case                 the next free id in curator-cases.json
@@ -170,6 +172,10 @@ review() {
       (if .held.slug then "  → \(.held.slug)" else "" end) +
       (if .held.name then "  “\(.held.name)”" else "" end) +
       (if (.input.url // null) then "  \(.input.url)" else "" end) +
+      (if .auto then "  [applied by the curator: preferred source \(.auto.site)" + (if .commit then ", commit \(.commit[0:8])" else "" end) + "]" else "" end) +
+      (if .renamedFrom then "  [saved as \(.appliedSlug // "?"): \(.renamedFrom) was taken]" else "" end) +
+      (if .error then "  (\(.error))" else "" end) +
+      (if .retrySlug then "  [retry saves it as \(.retrySlug)]" else "" end) +
       (if .recipes then "\n    recipes: " + ([.recipes[] | .slug + (if .alreadyTagged then " (already)" elif .missing then " (not yet a recipe)" else "" end)] | join(", ")) else "" end))'
 }
 
@@ -181,6 +187,16 @@ approve() { # approve <run> <call>…: apply exactly these; the rest stay pendin
   api POST "/api/agent/$id/review" "$body" | jq -r '
     "pending \(.pending)",
     (.calls[] | "\(.id)  \(.state)  \(.phrase)" + (if .error then "  (\(.error))" else "" end))'
+}
+
+retry() { # retry <run> <call>…: a failed slug_conflict import, at its retrySlug
+  local id=$1; shift
+  [ $# -gt 0 ] || die "retry needs call ids (drive.sh review $id lists them)"
+  local body
+  body=$(printf '%s\n' "$@" | jq -Rnc '{decisions: [inputs | select(length > 0) | {call: ., apply: true, retry: true}]}')
+  api POST "/api/agent/$id/review" "$body" | jq -r '
+    "pending \(.pending)",
+    (.calls[] | "\(.id)  \(.state)  \(.phrase)" + (if .appliedSlug then "  → \(.appliedSlug)" else "" end) + (if .error then "  (\(.error))" else "" end))'
 }
 
 note() { # note <run> <verdict> <text-file> [case,…]
@@ -200,7 +216,7 @@ next_case() {
       // "case-\($taken | length + 1)"' "$CASES"
 }
 
-cmd=${1:-}; [ -n "$cmd" ] || { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+cmd=${1:-}; [ -n "$cmd" ] || { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 shift
 case "$cmd" in
   check) check ;;
@@ -211,6 +227,7 @@ case "$cmd" in
   answer) answer "${1:?run id}" ;;
   review) review "${1:?run id}" ;;
   approve) approve "$@" ;;
+  retry) retry "$@" ;;
   note) [ $# -ge 3 ] || die "note <run> <verdict> <text-file> [case,…]"; note "$@" ;;
   notes) notes "${1:?run id}" ;;
   next-case) next_case ;;

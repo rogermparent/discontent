@@ -1,6 +1,7 @@
 import {
   getSettingsDirectory,
   readSettings as readSettingsGeneric,
+  readSettingsChecked as readSettingsCheckedGeneric,
   updateSettings as updateSettingsGeneric,
   writeSettings as writeSettingsGeneric,
 } from "@discontent/cms/settings";
@@ -32,6 +33,14 @@ export interface Settings extends ThemedSettings {
    * instance, never sent to a mirror.
    */
   preferredSources?: string[];
+  /**
+   * 53b (w02): "Import from these without asking" — a held online import
+   * from a preferred source that passed "already have" and the model picked
+   * is applied by the curator at the end of its run, marked as the
+   * curator's approval. Absent: on (Roger, 2026-11-30); `false`: every
+   * import stays held for a person.
+   */
+  preferredSourcesAutoImport?: boolean;
   /** Optional owner footer note, shown in the footer colophon (PR 13). */
   footerNote?: string;
   /** Owner social/contact links rendered in the footer brand block (PR 13). */
@@ -101,6 +110,14 @@ export { getSettingsDirectory };
 
 export async function readSettings(): Promise<Settings> {
   return readSettingsGeneric<Settings>();
+}
+
+/**
+ * `readSettings`, but a file that cannot be read or parsed throws (a missing
+ * one is `{}`): for a switch that must fail closed (53b review).
+ */
+export async function readSettingsChecked(): Promise<Settings> {
+  return readSettingsCheckedGeneric<Settings>();
 }
 
 export async function writeSettings(settings: Settings): Promise<void> {
