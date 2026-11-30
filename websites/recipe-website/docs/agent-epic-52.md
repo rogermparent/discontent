@@ -138,6 +138,21 @@ shoppingItems?}` (the renamed recipe itself is not in `recipes`); the
   Features are left out of the notice: they always followed silently, and
   a rename that moved only features keeps the bare URL (existing specs pin
   it). The commit message is unchanged (`Update recipe: <new>`).
+- **Db6 — A rename's follow-through never fails the rename** (review
+  finding 1). By the time `onRename` runs the recipe has moved and its
+  dependents are rewritten on disk and in the indexes, so a hook that threw
+  used to leave all of it uncommitted (the old URL 404s, a retry under the
+  old slug is `not_found`, the tree stays dirty, a batch's "(partial)"
+  commit omits the move). Two guards: `repointShoppingRecipe` is
+  best-effort — a list it cannot read, or an item it cannot read or write,
+  is skipped and said through `RenameContext.warn`, and every item it did
+  repoint still lands; and `updateContent` catches a hook that throws
+  anyway, commits what the write did without the hook's paths, and reports
+  the error. Both come back as `ContentWriteResult.warnings` (and
+  `console.warn`); `updateRecipe` appends them to its `warnings` (MCP, CLI,
+  API), and the edit form's redirect carries their count (`&skipped=n`), so
+  the notice says some shopping-list items still name the old slug. A
+  skipped item keeps the old slug — a re-save does not retry it.
 
 ### Results (52b)
 
@@ -170,6 +185,42 @@ shoppingItems?}` (the renamed recipe itself is not in `recipes`); the
   45 links, and `simple-syrup` (its prefix) finds 0. 77 recipes hold a
   `/recipe/` link; one is absolute (`http://uraninite:3000`). The real
   repo's rewrite count is 0 until Roger renames something.
+- **Review fixes** (one medium, two low, test gaps; no blockers):
+  1. A throwing `onRename` left a moved, uncommitted rename → Db6: the
+     shopping repoint is best-effort per list and item, and `updateContent`
+     commits what the write did if the hook throws anyway, both as
+     `warnings` (and `&skipped=n` on the form's notice).
+  2. A path inside an external URL's query or after a comma
+     (`https://ex.com/x?next=/recipe/pie`) was rewritten → the rewriter takes
+     an absolute URL whole (up to whitespace, `<>"'` or the next `](`) and
+     rewrites only a site host's `/recipe/<old>` right after the host (Db1).
+  3. A stale edit form, saved after a rename, writes the old links back →
+     not fixed here (not new: any concurrent edit is lost the same way); a
+     backlog row, "A stale edit form undoes a rename's link rewrite".
+  4. Tests: the saved list's `for[]` check is no longer vacuous; a deleted
+     list's items and a feature with both a target and a prose link follow
+     a rename in one commit; an unreadable item is skipped with a warning
+     while the rest commit; a throwing hook still commits; the URL-token
+     cases; and the e2e puts Kefir on the shopping list first, so the form
+     path's `onRename` is covered (the notice counts the items, the API
+     shows them repointed).
+  - Found by the gates: the repoint's own `readdir` raised the "Dynamic
+    filesystem access causes tracing of the whole project" warning (#269)
+    → `/*turbopackIgnore: true*/` on its reads; and the e2e expected the
+    ingredient link to navigate in place, but markdown links open a new
+    tab (`component-library` `Markdown`) → it follows the popup.
+- **Gates** (finisher, head after the fixes): `recipe-editor` typecheck
+  and export `tsc --noEmit` clean; the affected vitest files
+  (`renameLinks`, `references`, `shopping`, `shoppingLists`,
+  `shoppingLayers`, `editFormRoundTrip`) 6 files / 160 tests; full vitest
+  220 files / 4,646 tests. Playwright in Docker, production:
+  `rename-links`, `reference-updates`, `edit` (the regex also took
+  `term-edit`), `groups`, `shopping`, `git` — 102 / 103,
+  the one failure the new spec's in-place click (fixed above), then
+  `rename-links` 1 / 1 with no Turbopack warning. Dev mode (Docker):
+  `rename-links` flaky at first — the save's redirect took over 5 s on the
+  first try — so it waits 20 s (as `edit-form-frame` waits 15 s), then
+  1 / 1. No screenshot moved.
 - **Roger to confirm:**
   1. Absolute links on a public host are left alone (Db1) — the readers
      would have counted them as links to this site.
