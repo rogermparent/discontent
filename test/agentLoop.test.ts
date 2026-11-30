@@ -6,7 +6,9 @@
 // throwing tool each answered as a tool error; E7's wrapping; every budget
 // (turns, tool calls, wall time, tokens) and cancel mid-call, each leaving
 // no call unanswered; trimming old results for a small context; a run
-// continued from its transcript; steps in a job; the input check.
+// continued from its transcript; steps in a job; the input check; 52a's
+// JSON-text arguments unwrapped (`coerceInput`) and a follow-up's page text
+// carried as stubs (`stubCarried`).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -15,10 +17,13 @@ import {
   TRIM_AT_SHARE,
   UNKNOWN_OUTCOME,
   UNTRUSTED_TAG,
+  CARRY_STUB_MIN_CHARS,
   checkInput,
+  coerceInput,
   contextLimit,
   estimatePrompt,
   runAgent,
+  stubCarried,
   trimToFit,
   wrapUntrusted,
 } from "../websites/recipe-website/editor/controller/agent/loop";
@@ -1282,7 +1287,239 @@ describe("checkInput", () => {
       "input.nested.a is required",
     ]);
     expect(checkInput(schema, "x")).toEqual([
-      "input should be object, not string",
+      "input should be object, not string — pass the object itself, not JSON text",
     ]);
+    /* Only where an object or array belongs (52a). */
+    expect(checkInput(schema, { slug: 1 })).toEqual([
+      "input.slug should be string, not integer",
+    ]);
+  });
+});
+
+describe("coerceInput (52a)", () => {
+  const recipeSchema = {
+    type: "object",
+    properties: {
+      recipe: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          ingredients: { type: "array", items: { type: "string" } },
+        },
+        required: ["name"],
+      },
+      dryRun: { type: "boolean" },
+    },
+    required: ["recipe"],
+  };
+  const PIE = { name: "Pie", ingredients: ["1 crust", "4 apples"] };
+
+  it("unwraps an object sent as JSON text, and names it", () => {
+    const input = { recipe: JSON.stringify(PIE), dryRun: true };
+    const out = coerceInput(recipeSchema, input);
+    expect(out).toEqual({
+      input: { recipe: PIE, dryRun: true },
+      coerced: ["recipe"],
+    });
+    expect(checkInput(recipeSchema, out.input)).toEqual([]);
+    /* The model's own input is never changed (the transcript keeps it). */
+    expect(typeof input.recipe).toBe("string");
+  });
+
+  it("unwraps at any depth: an item, a nested property, an anyOf branch", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        sections: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { lines: { type: "array", items: { type: "string" } } },
+          },
+        },
+        spec: {
+          anyOf: [
+            { type: "null" },
+            { type: "object", properties: { abv: { type: "number" } } },
+          ],
+        },
+      },
+    };
+    expect(
+      coerceInput(schema, {
+        sections: [{ lines: '["a","b"]' }, '{"lines":["c"]}'],
+        spec: '{"abv": 12}',
+      }),
+    ).toEqual({
+      input: {
+        sections: [{ lines: ["a", "b"] }, { lines: ["c"] }],
+        spec: { abv: 12 },
+      },
+      coerced: ["sections[0].lines", "sections[1]", "spec"],
+    });
+  });
+
+  it("leaves a string the schema takes, text that does not parse, and the wrong shape", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        when: { anyOf: [{ type: "string" }, { type: "object" }] },
+        either: { type: ["string", "object"] },
+        recipe: { type: "object" },
+        list: { type: "array" },
+      },
+    };
+    const input = {
+      when: '{"a":1}',
+      either: '{"b":2}',
+      recipe: "{name: Pie}",
+      list: '{"not":"an array"}',
+    };
+    expect(coerceInput(schema, input)).toEqual({ input, coerced: [] });
+    expect(checkInput(schema, input)).toEqual([
+      "input.recipe should be object, not string — pass the object itself, not JSON text",
+      "input.list should be array, not string — pass the array itself, not JSON text",
+    ]);
+  });
+
+  it("runs a call whose recipe came as JSON text once, then the loop ends", async () => {
+    const create = tool(
+      "recipe_create",
+      async (input) => ({ dryRun: true, input }),
+      { inputSchema: recipeSchema },
+    );
+    const stepData: Record<string, unknown>[] = [];
+    const log = {
+      jobId: "job-test",
+      live: true,
+      async step<T>(
+        name: string,
+        dataOrFn: unknown,
+        maybeFn?: (step: StepHandle) => T | Promise<T>,
+      ) {
+        const fn = (typeof dataOrFn === "function" ? dataOrFn : maybeFn) as (
+          step: StepHandle,
+        ) => T | Promise<T>;
+        const data: Record<string, unknown> = { step: name };
+        stepData.push(data);
+        return fn({
+          set: (more) => Object.assign(data, more),
+          fail: (reason) => Object.assign(data, { failed: reason }),
+          log,
+        } as StepHandle);
+      },
+      info() {},
+      warn() {},
+    } as unknown as JobLog;
+    const { model, requests } = scripted([
+      () =>
+        answer("", [
+          call("recipe_create", { recipe: JSON.stringify(PIE), dryRun: true }),
+        ]),
+      () => answer("Here it is."),
+    ]);
+    const result = await runAgent({
+      system: "s",
+      prompt: "make a pie",
+      tools: [create],
+      config: OLLAMA,
+      model,
+      job: { log },
+    });
+    expect(result).toMatchObject({
+      stopReason: "done",
+      turns: 2,
+      toolCalls: 1,
+    });
+    expect(requests).toHaveLength(2);
+    expect(create.inputs).toEqual([{ recipe: PIE, dryRun: true }]);
+    const [created] = toolResults(result.transcript);
+    expect(created.isError).toBeUndefined();
+    expect(stepData.find((data) => data.step === "recipe_create")).toEqual({
+      step: "recipe_create",
+      coerced: ["recipe"],
+    });
+  });
+
+  it("answers JSON text that does not parse with the error that says so", async () => {
+    const create = tool("recipe_create", undefined, {
+      inputSchema: recipeSchema,
+    });
+    const { model } = scripted([
+      () => answer("", [call("recipe_create", { recipe: '{"name": "Pie",' })]),
+      () => answer("gave up"),
+    ]);
+    const result = await runAgent({
+      system: "s",
+      prompt: "p",
+      tools: [create],
+      config: OLLAMA,
+      model,
+    });
+    expect(create.inputs).toEqual([]);
+    const [failed] = toolResults(result.transcript);
+    expect(failed.isError).toBe(true);
+    expect(JSON.parse(failed.content)).toEqual({
+      error:
+        "invalid input for recipe_create: input.recipe should be object, not string — pass the object itself, not JSON text",
+    });
+  });
+});
+
+describe("stubCarried (52a)", () => {
+  const page = "p".repeat(CARRY_STUB_MIN_CHARS + 1);
+  const history: AgentMessage[] = [
+    { role: "user", text: "find a tart" },
+    {
+      role: "assistant",
+      text: "",
+      toolCalls: [
+        { id: "a", name: "page_inspect", input: { url: "https://a.test" } },
+        { id: "b", name: "web_fetch", input: { url: "https://b.test" } },
+        { id: "c", name: "page_inspect", input: { url: "https://c.test" } },
+        { id: "d", name: "recipe_import", input: { url: "https://a.test" } },
+      ],
+    },
+    { role: "tool", toolCallId: "a", name: "page_inspect", content: page },
+    { role: "tool", toolCallId: "b", name: "web_fetch", content: page },
+    { role: "tool", toolCallId: "c", name: "page_inspect", content: "short" },
+    { role: "tool", toolCallId: "d", name: "recipe_import", content: page },
+    { role: "assistant", text: "Held one.", toolCalls: [] },
+  ];
+
+  it("stubs a carried page text past the line, and nothing else", () => {
+    const carried = stubCarried(history);
+    expect(carried.stubbed).toBe(2);
+    expect(carried.chars).toBe(page.length * 2);
+    const results = toolResults(carried.messages);
+    expect(results.map((message) => message.trimmed === true)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    /* What the model is sent: Ea6's stub, the size, "call it again". */
+    expect(trimmedStub(results[0])).toContain(`(${page.length} characters)`);
+    /* The history itself is untouched. */
+    expect(toolResults(history).some((message) => message.trimmed)).toBe(false);
+  });
+
+  it("starts a follow-up's first turn on the stubs", async () => {
+    const { model, requests } = scripted([() => answer("ok")]);
+    await runAgent({
+      system: "s",
+      prompt: "now the crust",
+      history: stubCarried(history).messages,
+      tools: [],
+      config: OLLAMA,
+      model,
+    });
+    const sent = estimatePrompt("s", [], requests[0].messages);
+    const whole = estimatePrompt(
+      "s",
+      [],
+      [...history, { role: "user", text: "now the crust" }],
+    );
+    expect(whole - sent).toBeGreaterThan(page.length / 4);
   });
 });

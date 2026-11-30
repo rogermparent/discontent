@@ -22,7 +22,7 @@ import {
   type ParsedRecipePage,
 } from "./pageMetadata";
 import { htmlToMarkdown as decodeText } from "./htmlMarkdown";
-import { isVideoUrl } from "./videoUrl";
+import { isEmbeddableVideoUrl, isVideoUrl } from "./videoUrl";
 import type { SuggestedChoice } from "./suggestChoices";
 import type { SuggestedUses } from "./usesSuggestions";
 
@@ -57,7 +57,8 @@ interface RecipeLD {
   description?: string;
   /** Strings per schema.org — but see `ingredientText` for what sites send. */
   recipeIngredient?: unknown[];
-  video?: string | { contentUrl?: string; embedUrl?: string; url?: string };
+  /** A URL, a VideoObject, or an array of either (`getVideoUrl`, 52c). */
+  video?: unknown;
   /** An array per schema.org; one string on some sites (Imbibe, 26a). */
   recipeInstructions?: InstructionLD[] | InstructionLD;
   recipeYield?: unknown;
@@ -212,11 +213,49 @@ function createStep({
   };
 }
 
-function getVideoUrl(
-  input: string | { contentUrl?: string; embedUrl?: string; url?: string },
-) {
-  if (typeof input === "string") return input;
-  return input.contentUrl || input.embedUrl || input.url;
+/** A VideoObject's URLs in the order a `video` is taken from (52c). */
+const VIDEO_URL_FIELDS = ["embedUrl", "url", "contentUrl"] as const;
+
+/**
+ * Every URL a JSON-LD `video` value offers, in preference order: a bare
+ * string, a VideoObject's `embedUrl`, `url` then `contentUrl`, and an array
+ * of either, in its own order. Relative URLs resolve against the page.
+ */
+function videoCandidates(value: unknown, base: string, out: string[]) {
+  if (Array.isArray(value)) {
+    for (const entry of value) videoCandidates(entry, base, out);
+    return;
+  }
+  if (typeof value === "string") {
+    try {
+      out.push(new URL(value.trim(), base).href);
+    } catch {
+      /* Not a URL: nothing to offer. */
+    }
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  const node = value as Record<string, unknown>;
+  for (const field of VIDEO_URL_FIELDS) {
+    const entry = node[field];
+    if (typeof entry === "string" || Array.isArray(entry)) {
+      videoCandidates(entry, base, out);
+    }
+  }
+}
+
+/**
+ * The page's video as a recipe stores it (52c): the first URL on a host the
+ * recipe page's player embeds (`isEmbeddableVideoUrl`: YouTube, Vimeo) —
+ * from `embedUrl`, `url`, `contentUrl`, in that order — or none. A raw file
+ * or player API URL (a jwplatform `.mp4`, Mediavine, Cloudinary, a playback
+ * API) is never stored: it hotlinks the source's own video. It used to be
+ * `contentUrl || embedUrl || url`, which kept 41 such links by 2026-11-29.
+ */
+function getVideoUrl(input: unknown, base: string): string | undefined {
+  const candidates: string[] = [];
+  videoCandidates(input, base, candidates);
+  return candidates.find(isEmbeddableVideoUrl);
 }
 
 /* `isVideoUrl` lives in `./videoUrl` (36d), small enough for the browser. */
@@ -469,7 +508,7 @@ export function mapRecipePage(
   } = recipeObject;
   const suggestedTags = suggestTags(recipeObject);
 
-  const videoURL = video ? getVideoUrl(video) : undefined;
+  const videoURL = video ? getVideoUrl(video, url) : undefined;
 
   const newDescription =
     typeof description === "string" && description

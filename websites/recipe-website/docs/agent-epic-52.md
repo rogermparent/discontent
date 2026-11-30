@@ -79,6 +79,116 @@ measure turn 1's estimated prompt on this job's transcript before and
 after. A test from this job. Optional: the token budget weighs cache reads
 at their price for a priced model.
 
+### Results (52a)
+
+**JSON-text arguments** (`controller/agent/loop.ts`). `coerceInput(schema,
+input)` runs in `runToolCall` before `checkInput`. It walks the schema the
+way `checkInput` does: properties, `items`, and `anyOf` / `oneOf` branches,
+at any depth. A string where the schema wants an object or an array, whose
+trimmed text starts with `{` or `[` and `JSON.parse`s to a type the schema
+takes, is replaced by the parsed value. The tool runs on the unwrapped
+input, and so do the write summary (44d) and the held preview (48b). The
+tool's step end line carries `coerced: ["recipe"]` (paths relative to the
+input: `sections[0].lines`, `spec`). The call in the transcript stays as
+the model sent it. A string is left alone where the schema takes a string:
+a `type` list with `string`, or an `anyOf` / `oneOf` with a string branch.
+So is text that does not parse, and a parse of the wrong kind (an object
+where an array belongs). Then `checkInput` answers, now worded "input.recipe
+should be object, not string — pass the object itself, not JSON text" (or
+"the array itself"). The wording only changes for a string where an object
+or array belongs. Every other mismatch reads as before.
+
+**A held write sent as JSON text** (found while building this; this job was
+a held run). The review (48b) applies a held call from the transcript's
+call input: the model's string. Saving a held `recipe_create` like this
+job's would have failed at the tool's own parse. So the tool result message
+now keeps the paths the loop unwrapped (`coerced`, never sent to the model).
+`heldCalls` unwraps the same paths (`unwrapPaths` in `held.ts`, pure and
+browser-safe). The review's phrase, its rows and Save then all see the
+object that ran.
+
+**A follow-up's page text as stubs** (`stubCarried` in `loop.ts`, applied
+in `runAgentJob` when `continues` is set). Every carried result of
+`page_inspect`, `page_inspect_list` or `web_fetch` longer than
+`CARRY_STUB_MIN_CHARS` (2,000) is marked `trimmed`. The model is sent
+Ea6's stub ("[page_inspect result trimmed to save context (N characters);
+call the tool again if you still need it]"). The calls stay, so the URLs
+read are still in view. The transcript is unchanged: the follow-up copies
+the earlier one whole (Ec3), and history messages are never re-emitted. The
+job log gets an `agent.carry` note (`stubbed`, `chars`). Other results stay
+whole: `web_search` rows (~3k characters each), `recipe_search`, and a held
+`recipe_import`'s dry run (what a follow-up about that import needs).
+
+**Measured** on the real parent transcript `01M8MEQ8TW73W4VE49X91W1025`
+(22 messages, a copy in scratch; Claude toolset: 46 tools, hold on,
+`estimateTokens`, no model call). The ask is the follow-up's own.
+
+| Turn 1, estimated tokens     | Before | After  |
+| ---------------------------- | ------ | ------ |
+| System prompt (74,477 chars) | 25,070 | 25,070 |
+| Tool schemas (46)            | 18,100 | 18,100 |
+| Carried history              | 39,094 | 6,124  |
+| **Total**                    | 82,302 | 49,332 |
+
+Six `page_inspect` results (99,270 characters) became stubs, and turn 1
+fell by 40%. For scale, the real run's turn 1 was 109,406 Claude tokens
+(cache write), so in Claude's tokens the same cut is about 44k a turn,
+every turn. Most of what is left is the system prompt and the tool
+schemas. Those are out of 52a's scope; see Da2.
+
+**Decisions**
+
+- **Da1 — The token budget stays a raw count** (the optional item, not
+  done). At 0.1× for cache reads, 2M weighted tokens of a Sonnet run cost
+  far more than the $1 cap, so for a priced run the token budget would
+  never bind before the cost cap. Today it is a second guard: it stopped
+  this job at $0.88. With JSON-text arguments unwrapped and page text
+  stubbed, that loop should not recur. The cost cap (46d) remains the guard
+  that matters for priced runs.
+- **Da2 — The skill prompt's size is left alone.** At 74k characters
+  (~25k estimated tokens) it is now the biggest share of each turn.
+  Condensing it for Claude, as 44e did for qwen, is a separate change with
+  its own risk to curation quality. Noted for 52e's measurements, not done
+  here.
+- **Da3 — Unwrapped only when the text parses to a type the schema takes.**
+  A schema that also takes a string keeps the string, even when it parses.
+  No partial repair is tried (a cut-off JSON string stays an error).
+
+**Gates** (host, through the heavy slot):
+
+- `pnpm --filter recipe-editor typecheck`: clean, before and after the
+  held-write change.
+- `pnpm --filter recipe-website exec tsc --noEmit`: clean.
+- `pnpm exec vitest run`: 4,638 / 4,639 passed. The one failure was
+  `siteWrites.test.ts` › "git_status and pending index refreshes", a
+  5,000 ms timeout under machine load (the tests took 1,354 s in total). It
+  is not code 52a touches.
+- Rerun after the held-write change: `siteWrites`, `curatorHeld`,
+  `agentLoop`, `agentJobs`, `curatorIntents` and `curatorReviewRoute`, 137 /
+  137 passed. The `siteWrites` test passed on this run.
+
+Playwright: not run. No UI changed. The loop's new behaviour is covered by
+the vitest tests below, and the `/curator` page reads the same transcript
+and step lines as before.
+
+**Tests:** `test/agentLoop.test.ts` adds `coerceInput (52a)`: unwrapping a
+top-level property; depth (an item, a nested property, an `anyOf` branch);
+string branches, a `type` list with string, unparsable text and a
+wrong-kind parse left alone, with the new wording; a stand-in model that
+sends `recipe` as JSON text once, after which the tool runs on the object,
+the step says `coerced: ["recipe"]`, and the loop ends on turn 2; a
+cut-off JSON string answered with the new error. It also adds
+`stubCarried (52a)` (which results become stubs, and a follow-up's first
+request is smaller by the page). `test/agentJobs.test.ts` adds two job-level
+tests over the stubbed Claude API: `recipe_create` with `recipe` as JSON
+text creates the recipe in two turns, and the job log's step carries
+`coerced`; and a follow-up of a run that read a long page sends the stub,
+not the page, while its transcript holds the page whole and logs
+`agent.carry`. `test/curatorHeld.test.ts` adds a held run whose create came
+as JSON text: the held call's input is the object, the result message keeps
+`coerced`, and Save creates the recipe. It also adds `unwrapPaths` (nested
+paths, a missing path, a root string, an outer path before an inner one).
+
 ## 52b — Renames rewrite the links
 
 Scope: on a slug change, in the same write (one commit), rewrite every
@@ -235,6 +345,70 @@ Scope: `getVideoUrl` prefers a URL on an embeddable host (YouTube, Vimeo)
 from `embedUrl`, `url`, `contentUrl`; a raw file or player API URL is not
 stored as `video`. No marker, no downloads, no migration of the existing
 links — the rest of the video note stays on hold in `backlog.md`.
+
+### Results
+
+- **`isEmbeddableVideoUrl`** (`common/util/videoUrl.ts`, beside the host
+  checks it reuses): a YouTube video (any URL `youTubeVideoId` reads —
+  `youtube.com`, `m.`, `youtu.be`, `youtube-nocookie.com`, `/watch`,
+  `/shorts/`, `/embed/`, `/live/`) or a Vimeo video (`isVimeoUrl` plus a
+  numeric segment: `vimeo.com/<id>`, `player.vimeo.com/video/<id>`,
+  `vimeo.com/channels/…/<id>`). Never a file: a path ending `.mp4`, `.m4v`,
+  `.mov`, `.webm`, `.ogg`/`.ogv`, `.m3u8`, `.mpd`, `.ts`, nor Vimeo's
+  `progressive_redirect/…` and `external/…` file links. http(s) only; the
+  anchored host match (46a) keeps `vimeo.com.attacker.example` out. These
+  are the two players the recipe page's `VideoPlayer` (react-player 3)
+  embeds and whose start parameters `videoStartSeconds` reads.
+- **`getVideoUrl`** (`common/util/importRecipeData.ts`) now walks the
+  JSON-LD `video` value — a string, a VideoObject, or an array of either,
+  in order — collecting `embedUrl`, `url`, `contentUrl` per object
+  (relative and protocol-relative URLs resolved against the page) and
+  stores the **first embeddable** one, or no `video` at all. Before, it
+  took `contentUrl || embedUrl || url` from one object, which is how 41
+  recipes came to hotlink a jwplatform / Mediavine / Cloudinary / Food
+  Network playback file.
+- **Every other import path** checked: `mapRecipePage` is the only reader
+  of a page's VideoObject, and `mapRecipeNodes` (38c's several-recipe
+  pages), the LLM path (`importWithLlm`'s `mapped`), `inspect` drafts and
+  `importAndCreate` all take its `videoImportUrl`. The extractor
+  (`extractRecipe.ts`) sets `videoImportUrl` only to the input URL itself
+  when that is a video page (`isVideoUrl`), as do `importRecipeData`'s
+  video short-circuit, `ytdlpToRecipe` and `videoFollow`'s `withVideo` —
+  all a video page's own URL, kept as before. The SEO fallback sets no
+  video. A typed `videoUrl` (form, CLI `--video`, MCP) and an uploaded
+  file are untouched.
+- **No marker, no download, no migration**: the 41 existing raw links stay
+  until the on-hold backlog row (now marked "new imports stopped in 52c")
+  is picked up.
+- **Dc1 — the embed field first, as written.** A VideoObject with a
+  YouTube `embedUrl` and a YouTube `contentUrl` now stores the embed form
+  (katsudon's fixture: `youtube.com/embed/lfK15ESkoUU?feature=oembed`
+  instead of `watch?v=lfK15ESkoUU`). Both play and key alike
+  (`youTubeSourceKey`), so no normalising to `watch?v=`.
+- **Dc2 — an `@id` reference is not followed.** A Recipe whose `video` is
+  only `{"@id": "…#video"}` stores no video (as before: the old code read
+  no URL from it either). Following it needs `parseRecipePage` to hand out
+  its `byId` map; reopen if a real page loses a YouTube embed that way.
+- **Tests** (`test/videoEmbed.test.ts`, 32): the host check on 9 embeddable
+  and 15 refused URLs (jwplatform mp4/m3u8/player, Mediavine, Cloudinary,
+  Food Network's playback API, Vimeo's file links, channels, lookalike
+  hosts), and through `parseRecipePage` + `mapRecipePage`: jwplatform mp4
+  `contentUrl` + YouTube `embedUrl` → the YouTube embed; Mediavine /
+  Cloudinary / jwplatform / playback-API only → none; a Vimeo `url` over
+  its `progressive_redirect` file; a YouTube `contentUrl` alone (and a bare
+  `youtu.be` string) kept; an array of VideoObjects read in order past a
+  raw one; a Yoast `@graph` with a protocol-relative nocookie embed; and the
+  video-URL path keeping a Dailymotion page's own URL.
+- No `specVersions` pin covers these modules, and no import fixture
+  changes; the Playwright fixtures' videos are YouTube (`youtube-recipe`,
+  `blackstone-nachos`, `katsudon`) except `pork-carnitas` (a jwplatform
+  mp4, which now imports with no video — no spec asserted it).
+
+**Gates** (2026-11-29, heavy slot): `recipe-editor` typecheck clean;
+`recipe-website` `tsc --noEmit` clean; `vitest run` 220 files / 4,660
+tests passed. Playwright: `youtube-video.spec` (the spec that imports a
+JSON-LD video, `youtube-recipe.html`'s YouTube `contentUrl`) in Docker,
+production build — 10 passed (2.3 min).
 
 ## 52d — Refresh a shopping list
 

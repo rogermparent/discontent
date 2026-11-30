@@ -378,6 +378,47 @@ export interface HeldCall {
   t: string;
 }
 
+/** A coerced path's steps: `sections[0].lines` → `sections`, 0, `lines`. */
+function pathSteps(path: string): (string | number)[] {
+  return [...path.matchAll(/([^.[\]]+)|\[(\d+)\]/g)].map((match) =>
+    match[2] !== undefined ? Number(match[2]) : match[1],
+  );
+}
+
+/**
+ * 52a: `input` with the JSON text at each of `paths` parsed, as the loop
+ * ran the call (`coerceInput`): what a held write's review shows and
+ * applies. A path that no longer leads to a parsable string is skipped.
+ * `input` itself is never changed.
+ */
+export function unwrapPaths(input: unknown, paths: readonly string[]): unknown {
+  const at = (value: unknown, steps: (string | number)[]): unknown => {
+    if (steps.length === 0) {
+      if (typeof value !== "string") return value;
+      try {
+        return JSON.parse(value);
+      } catch {
+        return value;
+      }
+    }
+    const [step, ...rest] = steps;
+    if (typeof step === "number" && Array.isArray(value)) {
+      if (step >= value.length) return value;
+      const copy = [...value];
+      copy[step] = at(value[step], rest);
+      return copy;
+    }
+    if (typeof step === "string" && isObject(value) && step in value) {
+      return { ...value, [step]: at(value[step], rest) };
+    }
+    return value;
+  };
+  return paths.reduce(
+    (value, path) => at(value, path === "input" ? [] : pathSteps(path)),
+    input,
+  );
+}
+
 /**
  * The held calls of a conversation's records, in order (Db1): each tool
  * result with `held`, paired with its call. A follow-up's transcript holds
@@ -402,7 +443,9 @@ export function heldCalls(records: readonly TranscriptRecord[]): HeldCall[] {
       id: call.id,
       job: record.job,
       tool: call.name,
-      input: call.input,
+      input: message.coerced
+        ? unwrapPaths(call.input, message.coerced)
+        : call.input,
       held: message.held,
       t: record.t,
     });
