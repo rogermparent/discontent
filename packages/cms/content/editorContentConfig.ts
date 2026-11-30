@@ -1,11 +1,25 @@
 import type { ContentFormState } from "../forms/formState";
-import type { ContentTypeConfig, UploadFetch, UploadSpec } from "./types";
+import type {
+  ContentTypeConfig,
+  ContentWriteResult,
+  UpdateContentOptions,
+  UploadFetch,
+  UploadSpec,
+} from "./types";
 import type { Key } from "lmdb";
 
 export type ContentSuccessConfig = {
   itemBasePath: string;
   listPaths: Array<{ path: string; type?: "page" | "layout" }>;
-  redirectTo?: (slug: string) => string;
+  /**
+   * Where a successful write lands. `write` (52b) is what the write reported
+   * and, for an update that moved the slug, the slug it had — so a rename can
+   * carry what it rewrote to the page it lands on.
+   */
+  redirectTo?: (
+    slug: string,
+    write?: { result: ContentWriteResult; previousSlug?: string },
+  ) => string;
   /**
    * Trust the pagination tags alone: skip the blanket `revalidatePath` over
    * every list path and `/`.
@@ -105,4 +119,10 @@ export interface EditorContentConfig<
   ) => Promise<void>;
 
   deleteSuccessConfig?: ContentSuccessConfig;
+
+  /**
+   * Passed to `updateContent` by the update actions (52b): on a rename, the
+   * app's own state that names the item by slug, rewritten in the same write.
+   */
+  onRename?: UpdateContentOptions["onRename"];
 }

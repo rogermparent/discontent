@@ -1,10 +1,13 @@
+import { rewriteAt } from "@discontent/cms/content/referencePath";
 import type { ContentTypeConfig } from "@discontent/cms/content/types";
+import { rewriteRecipeLinksDeep } from "../util/recipeLinkRewrite";
 import buildRecipeIndexValue from "./buildIndexValue";
 import createDefaultSlug from "./createSlug";
 import { featuredRecipeContentConfig } from "./featuredRecipeContentConfig";
 import { groupContentConfig } from "./groupContentConfig";
 import { recipesByDate } from "./paginationConfigs";
 import { recipeTagTaxonomy } from "./recipeTagTaxonomy";
+import { tagTermContentConfig } from "./tagTermContentConfig";
 import { Recipe, RecipeEntryKey, RecipeEntryValue } from "./types";
 
 /**
@@ -48,6 +51,26 @@ export const recipeContentConfig: ContentTypeConfig<
     {
       config: () => groupContentConfig,
       dataField: "items[].recipe",
+    },
+    /*
+     * 52b: a rename rewrites every `/recipe/<old>` link in the same commit —
+     * in every recipe (ingredients and their linked lines, steps, choice
+     * sections, notes, description; the renamed one's own links too), in
+     * groups' and features' prose, and in terms' descriptions, where a
+     * term's `pinned` slugs follow as well. `rewrite` edges follow renames
+     * only (no scan on a retitle, no rebuild cascade).
+     */
+    { config: () => recipeContentConfig, rewrite: rewriteRecipeLinksDeep },
+    { config: () => groupContentConfig, rewrite: rewriteRecipeLinksDeep },
+    {
+      config: () => featuredRecipeContentConfig,
+      rewrite: rewriteRecipeLinksDeep,
+    },
+    {
+      config: () => tagTermContentConfig,
+      rewrite: (term: Record<string, unknown>, oldSlug, newSlug) =>
+        rewriteAt(term, "pinned[]", oldSlug, newSlug) +
+        rewriteRecipeLinksDeep(term, oldSlug, newSlug),
     },
   ],
   /*

@@ -65,6 +65,7 @@ export async function defaultUpdateUploadsProcessor(
  * 5. Brings any declared pagination indexes back in step
  * 6. Brings content that borrows fields from this item back in step, including
  *    rewriting its slug references when the slug changed
+ * 6b. On a rename, runs the caller's `onRename` for state outside the engine
  * 7. Commits the changes to git (or, with `commit: false`, returns their paths)
  *
  * @example
@@ -235,15 +236,59 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
   });
   touchedPaths.push(...dependentPaths);
 
+  /*
+   * 6b. What the engine does not own that names the item by slug (52b) —
+   *     inside the lock, so it lands in this commit and nothing writes in
+   *     between.
+   */
+  let renamePaths: string[] | undefined;
+  const warnings: string[] = [];
+  const warn = (message: string) => {
+    console.warn(`${config.contentType}/${slug}: ${message}`);
+    warnings.push(message);
+  };
+  if (willRename && options.onRename) {
+    /*
+     * Never fatal (Db6): by now the item has moved and its dependents are
+     * rewritten on disk and in the indexes, so a hook that throws must not
+     * leave all of that uncommitted. Its error becomes a warning and the
+     * write commits what it did; whatever the hook wrote before it threw is
+     * not known here, so it stays in the working tree.
+     */
+    try {
+      renamePaths = await options.onRename({
+        contentDirectory,
+        previousSlug: currentSlug,
+        slug,
+        warn,
+      });
+      touchedPaths.push(...renamePaths);
+    } catch (error) {
+      warn(
+        `The rename's follow-through outside the content types failed, so it is not in this commit: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  const renameResult = {
+    ...(renamePaths ? { renamePaths } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
+
   // 7. Commit to git — unless the caller is batching (`commit: false`),
   //    in which case the paths go back to it instead.
   if (!commit) {
-    return { pagination, aggregates, dependents, touchedPaths };
+    return {
+      pagination,
+      aggregates,
+      dependents,
+      touchedPaths,
+      ...renameResult,
+    };
   }
   const message = commitMessage || `Update ${config.contentType}: ${slug}`;
   await commitContentChanges(message, author, touchedPaths, contentDirectory);
 
-  return { pagination, aggregates, dependents };
+  return { pagination, aggregates, dependents, ...renameResult };
 }
 
 export default updateContent;

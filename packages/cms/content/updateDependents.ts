@@ -59,6 +59,8 @@ interface Candidate {
   slug: string;
   key?: Key;
   value?: Record<string, unknown>;
+  /** A `rewrite` edge's find (52b): the data file, read and rewritten. */
+  rewritten?: Record<string, unknown>;
 }
 
 /**
@@ -137,6 +139,8 @@ export async function updateDependents(
   const touchedPaths: string[] = [];
 
   for (const spec of specs) {
+    /* A `rewrite` edge (52b) follows renames only: it borrows nothing. */
+    if (spec.rewrite && !renamed) continue;
     const result = await updateDependentsForSpec({
       spec,
       targetSlug,
@@ -170,7 +174,8 @@ async function updateDependentsForSpec(options: {
    * spec in this repo is written.
    */
   const dataFieldName = dataField || indexField;
-  if (!dataFieldName) {
+  const { rewrite } = spec;
+  if (!dataFieldName && !rewrite) {
     console.warn(
       `Reference spec for ${dependentConfig.contentType} declares neither indexField nor dataField; skipping`,
     );
@@ -213,14 +218,22 @@ async function updateDependentsForSpec(options: {
     value: Record<string, unknown>;
   }[] = [];
 
-  const candidates = indexField
-    ? await findViaIndex(db, indexField, targetSlug)
-    : await findViaDataFiles(
+  const candidates = rewrite
+    ? await findViaRewrite(
         dependentConfig,
-        dataFieldName,
+        rewrite,
         targetSlug,
+        newSlug,
         contentDirectory,
-      );
+      )
+    : indexField
+      ? await findViaIndex(db, indexField, targetSlug)
+      : await findViaDataFiles(
+          dependentConfig,
+          dataFieldName as string,
+          targetSlug,
+          contentDirectory,
+        );
 
   for (const candidate of candidates) {
     const { slug } = candidate;
@@ -228,13 +241,16 @@ async function updateDependentsForSpec(options: {
       /*
        * Read once, write at most once. Sequencing a slug rewrite pass and a
        * borrowed-value pass would read and write this file twice, and the
-       * two would have to agree about the order they ran in.
+       * two would have to agree about the order they ran in. A `rewrite`
+       * candidate arrives read and already rewritten (52b).
        */
-      const data = await readContentFromFilesystem<Record<string, unknown>>(
-        dependentConfig,
-        slug,
-        contentDirectory,
-      );
+      const data =
+        candidate.rewritten ??
+        (await readContentFromFilesystem<Record<string, unknown>>(
+          dependentConfig,
+          slug,
+          contentDirectory,
+        ));
 
       /*
        * The key as the index actually holds it, when we found it there —
@@ -245,7 +261,9 @@ async function updateDependentsForSpec(options: {
       const oldValue = candidate.value ?? db.get(oldKey);
 
       if (renamed) {
-        rewriteAt(data, dataFieldName, targetSlug, newSlug);
+        if (!candidate.rewritten) {
+          rewriteAt(data, dataFieldName as string, targetSlug, newSlug);
+        }
         touchedPaths.push(
           await writeContentToFilesystem(
             dependentConfig,
@@ -388,6 +406,48 @@ async function findViaDataFiles(
       }
     } catch {
       /* Unreadable items are not dependents we can do anything about. */
+    }
+  }
+  return candidates;
+}
+
+/**
+ * A `rewrite` edge's find (52b): every data file of the dependent type, read
+ * and run through `rewrite`; the ones it changed are the candidates, carried
+ * with their rewritten data so the write needs no second read. Runs only on
+ * a rename (the gate in `updateDependents`), and the renamed item itself is
+ * one of them when it links to its own old slug — its data file already sits
+ * at the new slug.
+ */
+async function findViaRewrite(
+  config: DependentConfig,
+  rewrite: NonNullable<ReferenceSpec["rewrite"]>,
+  targetSlug: string,
+  newSlug: string,
+  contentDirectory: string,
+): Promise<Candidate[]> {
+  let slugs: string[];
+  try {
+    slugs = await readdir(getDataDirectory(config, contentDirectory));
+  } catch {
+    return [];
+  }
+
+  const candidates: Candidate[] = [];
+  for (const slug of slugs.sort()) {
+    let data: Record<string, unknown>;
+    try {
+      data = await readContentFromFilesystem<Record<string, unknown>>(
+        config,
+        slug,
+        contentDirectory,
+      );
+    } catch {
+      /* Unreadable items are not dependents we can do anything about. */
+      continue;
+    }
+    if (rewrite(data, targetSlug, newSlug) > 0) {
+      candidates.push({ slug, rewritten: data });
     }
   }
   return candidates;

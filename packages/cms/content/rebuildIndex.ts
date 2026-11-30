@@ -197,6 +197,8 @@ export async function rebuildIndex<TData, TIndexValue, TKey extends Key>(
    */
   if (!cascadeDependents) return;
   for (const spec of config.referencedBy ?? []) {
+    /* A `rewrite` edge (52b) only follows renames: nothing to re-derive. */
+    if (spec.rewrite) continue;
     const dependentConfig = spec.config();
     if (visited.has(dependentConfig.contentType)) continue;
     /*

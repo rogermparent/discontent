@@ -26,6 +26,9 @@ import {
   readGramsBankEntries,
 } from "recipe-website-common/controller/data/readGramsBank";
 
+import { parseRenameNotice } from "recipe-editor/controller/renameFollow";
+import { RenameNotice } from "./RenameNotice";
+
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
@@ -41,13 +44,17 @@ export async function generateMetadata({
 
 export default async function RecipePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
   const recipe = await recipeItems.read(slug);
   if (!recipe) notFound();
   const { date } = recipe;
+  /* 52b: the edit form's rename lands here with what it rewrote. */
+  const renameNotice = parseRenameNotice(await searchParams);
 
   const deleteRecipeWithId = deleteRecipe.bind(null, date, slug);
   /* The shopping list is the signed-in editor's (35d): no button for a guest. */
@@ -70,6 +77,11 @@ export default async function RecipePage({
 
   return (
     <PageMain>
+      {renameNotice && (
+        <PageSection maxWidth="none" className="pb-0">
+          <RenameNotice notice={renameNotice} />
+        </PageSection>
+      )}
       <PageSection maxWidth="none" className="py-0" grow>
         <RecipeView
           recipe={recipe}

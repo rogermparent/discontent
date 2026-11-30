@@ -54,6 +54,7 @@ import {
   type CurationContext,
 } from "./context";
 import { readTagResolver } from "./tagResolver";
+import { relinkedOf, type Relinked } from "../renameFollow";
 import { NotFoundError, SlugConflictError, ValidationError } from "./errors";
 import {
   RecipeInputSchema,
@@ -95,6 +96,14 @@ export interface RecipeWriteResult {
   date: number;
   path: string;
   url: string;
+  /** An update that renamed: the slug it moved from. */
+  previousSlug?: string;
+  /**
+   * 52b, a rename only: what followed it in the same commit — the other
+   * recipes whose `/recipe/<old>` links now name the new slug, the groups,
+   * terms and features that named it, and the shopping-list items repointed.
+   */
+  relinked?: Relinked;
   /** Written, but worth a look: an image over 2 MB (epic 31). */
   warnings?: string[];
 }
@@ -543,6 +552,17 @@ export async function updateRecipe(
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
     commitMessage: `Update recipe: ${slug}`,
+    /*
+     * 52b: the shopping lists follow a rename, in its commit. Imported on
+     * demand: the shopping seat is large and most writes never rename.
+     */
+    onRename: async ({ contentDirectory, previousSlug, slug: to, warn }) =>
+      (await import("./shopping")).repointShoppingRecipe(
+        contentDirectory,
+        previousSlug,
+        to,
+        warn,
+      ),
     ...batchOptions(ctx),
   });
   collectBatch(ctx, result);
@@ -560,7 +580,13 @@ export async function updateRecipe(
     date,
     path: recipePath(ctx, slug),
     url: recipeUrl(slug),
-    ...(warnings.length > 0 ? { warnings } : {}),
+    ...(slug !== currentSlug
+      ? { previousSlug: currentSlug, relinked: relinkedOf(result, slug) }
+      : {}),
+    /* 52b (Db6): and what a rename's shopping follow-through skipped. */
+    ...(warnings.length + (result.warnings?.length ?? 0) > 0
+      ? { warnings: [...warnings, ...(result.warnings ?? [])] }
+      : {}),
   };
 }
 
