@@ -43,6 +43,11 @@ export interface AgentToolContext {
   signal: AbortSignal;
   /** The run's job, for nested steps (an import inside a tool call). */
   job?: JobHandle;
+  /**
+   * The call is a step of an intent's plan (51b), made in code, not a
+   * model's (53g review): `web_search` reads its `page` only then.
+   */
+  plan?: true;
 }
 /** A provider-side tool (Claude's web_search): declared, not run by us. */
 export interface ServerTool {

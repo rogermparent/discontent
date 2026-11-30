@@ -1288,12 +1288,9 @@ const K_MAIN =
 
 describe("the constraints read in code (53g, Dg5)", () => {
   it("reads an ingredient's constraint from the page's own lines", () => {
-    expect(constraintIngredients("potatoes")).toEqual([["potatoes"]]);
-    expect(constraintIngredients("includes potatoes")).toEqual([["potatoes"]]);
-    expect(constraintIngredients("bacon or ham")).toEqual([["bacon"], ["ham"]]);
-    expect(constraintIngredients("with sweet potatoes")).toEqual([
-      ["sweet", "potatoes"],
-    ]);
+    expect(constraintIngredients("potatoes")).toEqual(["potatoes"]);
+    expect(constraintIngredients("includes potatoes")).toEqual(["potatoes"]);
+    expect(constraintIngredients("bacon or ham")).toEqual(["bacon", "ham"]);
     /* The model's: negated, a property, made in the recipe, too long. */
     for (const constraint of [
       "no dairy",
@@ -1305,6 +1302,23 @@ describe("the constraints read in code (53g, Dg5)", () => {
       "a maple glaze",
       "saltine crumbs coating",
       "slow cooker pulled pork shoulder",
+      /* 53g review: more than one word, a kind of ingredient, a method. */
+      "with sweet potatoes",
+      "leftover turkey",
+      "with ham and cheese",
+      "ham & cheese",
+      "cheese",
+      "nuts",
+      "berries",
+      "fish",
+      "seafood",
+      "fresh herbs",
+      "greens",
+      "slow cooker",
+      "crock pot",
+      "oven",
+      "grilled",
+      "bacon or cheese",
     ]) {
       expect(constraintIngredients(constraint), constraint).toBeUndefined();
     }
@@ -1312,17 +1326,34 @@ describe("the constraints read in code (53g, Dg5)", () => {
       name: K_PAGES[key][0],
       lines: K_PAGES[key][1],
     }));
-    expect(pageUses(pioneer, [["potatoes"]])).toBe(true);
-    expect(pageUses(dennis, [["potatoes"]])).toBe(false);
-    expect(pageUses({ name: "Loaded Potato Croquettes" }, [["potatoes"]])).toBe(
+    expect(pageUses(pioneer, ["potatoes"])).toBe(true);
+    expect(pageUses(dennis, ["potatoes"])).toBe(false);
+    expect(pageUses({ name: "Loaded Potato Croquettes" }, ["potatoes"])).toBe(
       true,
     );
-    expect(pageUses({ lines: ["2 cups mixed berries"] }, [["berry"]])).toBe(
+    expect(pageUses({ lines: ["2 cups mixed berries"] }, ["berry"])).toBe(true);
+    expect(pageUses({ lines: ["1 sweet potato, diced"] }, ["potatoes"])).toBe(
       true,
     );
-    expect(pageUses({ lines: ["1 potato"] }, [["sweet", "potatoes"]])).toBe(
-      false,
-    );
+    /* 53g review: an ingredient made into something else is not it. */
+    for (const [line, word] of [
+      ["2 tbsp potato starch", "potatoes"],
+      ["1 cup crushed potato chips", "potatoes"],
+      ["1 tbsp rice vinegar", "rice"],
+      ["2 cups chicken broth", "chicken"],
+      ["1 quart chicken stock", "chicken"],
+      ["1 tsp onion powder", "onions"],
+      ["1 tsp vanilla extract", "vanilla"],
+      ["1 tbsp better than bouillon chicken base", "chicken"],
+      ["2 tbsp sesame oil", "sesame"],
+    ]) {
+      expect(pageUses({ lines: [line] }, [word]), line).toBe(false);
+    }
+    expect(
+      pageUses({ lines: ["1 tbsp potato starch", "2 lb russet potatoes"] }, [
+        "potatoes",
+      ]),
+    ).toBe(true);
     /* Checked only where some page names it: "slow cooker" never is. */
     expect([
       ...checkedConstraints(
@@ -1330,6 +1361,14 @@ describe("the constraints read in code (53g, Dg5)", () => {
         [pioneer, dennis],
       ).keys(),
     ]).toEqual([1]);
+    /* 53g review: only a page's ingredient lines make it checkable, never
+     * its name ("Potato Croquettes" with no potato listed). */
+    expect(
+      checkedConstraints(
+        ["potatoes"],
+        [{ name: "Potato Croquettes", lines: ["2 cups stuffing"] }],
+      ).size,
+    ).toBe(0);
     expect(checkedConstraints(["potatoes"], [dennis]).size).toBe(0);
     expect(
       draftIngredientLines({
@@ -1466,12 +1505,121 @@ describe("the constraints read in code (53g, Dg5)", () => {
       ],
     ]);
   });
+
+  it("leaves a kind of ingredient and a method to the model (53g review)", async () => {
+    const at = await sitesOf({
+      crock: [
+        "Crock Pot Pulled Pork Carnitas",
+        ["4 lb pork shoulder", "1 cup shredded cheddar"],
+      ],
+      mojo: [
+        "Slow Cooker Cuban Mojo Pulled Pork",
+        ["3 lb pork shoulder", "1/2 cup grated parmesan"],
+      ],
+      melt: [
+        "Oven Pulled Pork Melts",
+        ["2 lb pork shoulder", "2 cups shredded cheese"],
+      ],
+    });
+    await createRecipe(ctx, { name: "Pulled Pork", date: 1_000 });
+    await searchOf({
+      "pulled pork recipe cheese slow cooker": [
+        { title: "Crock Pot Pulled Pork Carnitas", url: at.crock },
+        { title: "Slow Cooker Cuban Mojo Pulled Pork", url: at.mojo },
+        { title: "Oven Pulled Pork Melts", url: at.melt },
+      ],
+    });
+    /* The model's meets are right: cheddar and parmesan are cheese, and a
+     * crock pot is a slow cooker. */
+    const { chat } = standInChat({
+      intent_online_ask: {
+        subject: "pulled pork",
+        count: 2,
+        constraints: ["cheese", "slow cooker"],
+      },
+      intent_online_pick: {
+        picks: [
+          { n: 1, why: "Cheddar, in a crock pot.", meets: ["A", "B"] },
+          { n: 2, why: "Parmesan, in a slow cooker.", meets: ["A", "B"] },
+        ],
+      },
+    });
+    const { result, records } = await run(
+      "2 pulled pork recipes with cheese in the slow cooker",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    expect(heldUrls(records)).toEqual([at.crock, at.mojo]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(
+      outcome.proposed.map((item) => [item.name, item.meets, item.misses]),
+    ).toEqual([
+      ["Crock Pot Pulled Pork Carnitas", ["cheese", "slow cooker"], []],
+      ["Slow Cooker Cuban Mojo Pulled Pork", ["cheese", "slow cooker"], []],
+    ]);
+    expect(outcome.proposed.map((item) => item.why)).toEqual([
+      "Cheddar, in a crock pot.",
+      "Parmesan, in a slow cooker.",
+    ]);
+  });
+
+  it("drops the reason of a pick its lines show missing a checked ingredient (53g review)", async () => {
+    await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
+    const at = await sitesOf({
+      pioneer: K_PAGES.pioneer,
+      dennis: K_PAGES.dennis,
+      stuffing: K_PAGES.stuffing,
+    });
+    await searchOf({
+      [K_MAIN]: [
+        {
+          title: "Turkey Croquettes Recipe - The Pioneer Woman",
+          url: at.pioneer,
+        },
+        {
+          title: "Diner Style Turkey Croquettes Recipe | Chef Dennis",
+          url: at.dennis,
+        },
+        { title: "Crispy Gluten-Free Stuffing Croquettes", url: at.stuffing },
+      ],
+    });
+    const { chat } = standInChat({
+      intent_online_ask: { ...K_READ, count: 2 },
+      intent_online_pick: {
+        picks: [
+          {
+            n: 2,
+            why: "Features a roux-based gravy with potatoes.",
+            meets: ["A", "B"],
+          },
+          { n: 1, why: "Uses mashed potatoes.", meets: ["B"] },
+        ],
+      },
+    });
+    const { result, records } = await run(
+      ASK.replace("Grab three", "Grab two"),
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    expect(heldUrls(records)).toEqual([at.pioneer, at.dennis]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.proposed[0]).toMatchObject({
+      name: "Turkey Croquettes",
+      why: "Uses mashed potatoes.",
+    });
+    /* Its card says it misses potatoes: no reason, so 53b's Db1 holds it. */
+    expect(outcome.proposed[1]).toMatchObject({
+      name: "Diner Style Turkey Croquettes",
+      misses: ["potatoes", "saltine crumbs coating"],
+    });
+    expect(outcome.proposed[1]).not.toHaveProperty("why");
+  });
 });
 
 describe("online: more pages when the first fall short (53g, Dg3, Dg4)", () => {
   /** Case e's shape on 2026-11-30: 8 results a search, most of them close
    * to Roger's "Pulled Pork" or a site that refuses reads. */
-  async function rerunShape() {
+  async function rerunShape(extra: { title: string; url: string }[] = []) {
     for (const [name, date] of [
       ["Pulled Pork", 1_000],
       ["Lagerstrom Perfect Pulled Pork", 2_000],
@@ -1526,6 +1674,7 @@ describe("online: more pages when the first fall short (53g, Dg3, Dg4)", () => {
           title: "Easy Oven-Cooked Pulled Pork Recipe - Serious Eats",
           url: serious,
         },
+        ...extra,
       ],
       "best pulled pork recipe": [
         delish,
@@ -1585,6 +1734,55 @@ describe("online: more pages when the first fall short (53g, Dg3, Dg4)", () => {
       matched: true,
       notes: [],
     });
+  });
+
+  it("asks the next results page before any video (case j, 53g review)", async () => {
+    const VIDEO = "https://www.youtube.com/watch?v=HLnkypjNtvg";
+    const { at, allrecipes, serious, asked } = await rerunShape([
+      {
+        title: "Pulled Pork Party for One: No Slow Cooker Needed!",
+        url: VIDEO,
+      },
+    ]);
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 3, constraints: [] },
+    });
+    const { result, records } = await run(
+      "3 pulled pork recipes I don't already have",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    /* Page 2 before the video's own dish is searched; the video is never
+     * read, since page 2 gave the third. */
+    expect(asked).toEqual([
+      "pulled pork recipe",
+      "best pulled pork recipe",
+      "pulled pork recipe#2",
+    ]);
+    expect(inspected(records)).toEqual([
+      allrecipes,
+      at.ree,
+      at.tin,
+      serious,
+      at.belly,
+      at.teacher,
+      at.dennis,
+    ]);
+    expect(heldUrls(records)).toEqual([at.tin, at.teacher, at.dennis]);
+    const scored = checkNewImports({
+      calls: callRecords(historyOf(records)),
+      count: 3,
+      sourceKey: (url) => (URL.canParse(url) ? sourceUrlKey(url) : undefined),
+      existing: new Map(),
+      bank: (await readAllRecipeRows(ctx)).map(({ slug, name }) => ({
+        slug,
+        name,
+      })),
+      commits: 0,
+      outcome: result.outcome,
+      maxVideos: 0,
+    });
+    expect(scored).toEqual({ matched: true, notes: [] });
   });
 
   it("still reads no more than the cap and the refusals it forgives", async () => {

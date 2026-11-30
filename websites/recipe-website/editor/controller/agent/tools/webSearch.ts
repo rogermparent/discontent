@@ -78,8 +78,10 @@ const InputSchema = z.strictObject({
 
 /**
  * 53g (Dg4): what a call may also carry: `page`, a later results page. It
- * is read from calls but never shown to a model. The online plan asks it in
- * code, and the local prompt's budget (44e) has no room for another field.
+ * is never shown to a model, and read only from a plan's own call
+ * (`ctx.plan`; a model's is dropped, 53g review). The online plan asks it
+ * in code, and the local prompt's budget (44e) has no room for another
+ * field.
  */
 const CallSchema = InputSchema.extend({
   page: z.number().int().min(1).max(WEB_SEARCH_MAX_PAGE).optional(),
@@ -393,7 +395,19 @@ export function webSearchTool(
       if (ctx.signal.aborted) {
         return toolError("cancelled", "The run was stopped");
       }
-      const parsed = await parseToolInput(WEB_SEARCH_TOOL, CallSchema, input);
+      /* 53g review: `page` only from a plan's own call — a model guessing
+       * it (`checkInput` lets an unknown key by) has it dropped. */
+      const asked =
+        !ctx.plan &&
+        typeof input === "object" &&
+        input !== null &&
+        !Array.isArray(input) &&
+        "page" in input
+          ? Object.fromEntries(
+              Object.entries(input).filter(([key]) => key !== "page"),
+            )
+          : input;
+      const parsed = await parseToolInput(WEB_SEARCH_TOOL, CallSchema, asked);
       if (!parsed.ok) return parsed.error;
       return webSearch(parsed.data as z.output<typeof CallSchema>, ctx, {
         ...options,

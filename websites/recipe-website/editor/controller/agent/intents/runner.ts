@@ -285,6 +285,7 @@ export class IntentRun {
             job: this.run,
             resultCap: this.resultCap,
             settleMs: TOOL_SETTLE_GRACE_MS,
+            plan: true,
           });
           const failed = ran.isError
             ? ran.content

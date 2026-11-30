@@ -319,9 +319,11 @@ describe("web_search when engines are down (53f, Df1)", () => {
           .properties,
       ),
     ).toEqual(["query", "site"]);
+    /* A plan's own call (51b) reads it. */
+    const plan = { signal: new AbortController().signal, plan: true as const };
     const result = (await tool!.run(
       { query: "pulled pork recipe", page: 2 },
-      { signal: new AbortController().signal },
+      plan,
     )) as Record<string, unknown>;
     expect(asked.map((url) => url.searchParams.get("pageno"))).toEqual([
       "2",
@@ -332,16 +334,28 @@ describe("web_search when engines are down (53f, Df1)", () => {
     const first = stubFetch(() => FOUND);
     const plain = (await tool!.run(
       { query: "pulled pork recipe", page: 1 },
-      { signal: new AbortController().signal },
+      plan,
     )) as Record<string, unknown>;
     expect(first[0].searchParams.has("pageno")).toBe(false);
     expect(plain).not.toHaveProperty("page");
     /* A page past the last is refused as input. */
     const refused = (await tool!.run(
       { query: "pulled pork recipe", page: 9 },
-      { signal: new AbortController().signal },
+      plan,
     )) as { error?: { code: string } };
     expect(refused.error?.code).toBe("validation");
+    /* 53g review: a model's call (no `plan`) that guesses `page` has it
+     * dropped — page 1, no `pageno`, whatever it says. */
+    for (const page of [3, 9]) {
+      const model = stubFetch(() => FOUND);
+      const guessed = (await tool!.run(
+        { query: "pulled pork recipe", page },
+        { signal: new AbortController().signal },
+      )) as Record<string, unknown>;
+      expect(model[0].searchParams.has("pageno")).toBe(false);
+      expect(guessed).not.toHaveProperty("page");
+      expect(guessed).toHaveProperty("results");
+    }
   });
 });
 

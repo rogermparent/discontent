@@ -579,14 +579,20 @@ export function checkCourses(
  * The courses the model put among the dishes with no name (53g, Dg2):
  * qwen3.5:9b read h's "plus a breakfast and a dessert" as two dishes named
  * "" with a course, and its `courses` empty. A dish with no name but a known
- * course is that course asked for in general, its note "".
+ * course is that course asked for in general, its note "" — but only a
+ * course the ask's own words name (`asked`, from `coursesIn`; 53g review),
+ * so a nameless dish the model made up adds no course never asked.
  */
 export function namelessDishCourses(
   value: unknown,
+  asked: readonly Course[],
 ): { course: Course; note: string }[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item) =>
-    isObject(item) && !cleanText(item.name, 80) && isCourse(item.course)
+    isObject(item) &&
+    !cleanText(item.name, 80) &&
+    isCourse(item.course) &&
+    asked.includes(item.course)
       ? [{ course: item.course, note: "" }]
       : [],
   );
@@ -668,7 +674,7 @@ export async function runPlan(run: IntentRun): Promise<{
       : checkCourses([
           ...(Array.isArray(answer.courses) ? answer.courses : []),
           /* 53g (Dg2): a course the read gave as a dish with no name. */
-          ...namelessDishCourses(answer.dishes),
+          ...namelessDishCourses(answer.dishes, coursesIn(run.prompt)),
         ]);
 
   /* 3. The menu. */
