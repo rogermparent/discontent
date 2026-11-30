@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
+import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import { Input } from "@discontent/component-library/components/ui/input";
 import {
   PREFERRED_SOURCES_MAX,
@@ -13,11 +14,21 @@ import { savePreferredSourcesAction } from "./preferredSourcesActions";
 /**
  * Settings → Tools → Preferred sources (51g, b03): the sites the curator's
  * online plan asks first, in order. Add, remove, move up or down; an empty
- * list is allowed (the open web only). Nothing is saved until Save.
+ * list is allowed (the open web only). 53b (w02): "Import from these
+ * without asking", on by default — the curator imports its picks from
+ * these sites itself, marked as its approval. Nothing is saved until Save.
  */
-export function PreferredSources({ initial }: { initial: string[] }) {
+export function PreferredSources({
+  initial,
+  initialAutoImport = true,
+}: {
+  initial: string[];
+  initialAutoImport?: boolean;
+}) {
   const [sites, setSites] = useState(initial);
   const [saved, setSaved] = useState(initial);
+  const [autoImport, setAutoImport] = useState(initialAutoImport);
+  const [savedAutoImport, setSavedAutoImport] = useState(initialAutoImport);
   const [draft, setDraft] = useState("");
   const [message, setMessage] = useState<{ text: string; ok: boolean }>();
   const [pending, startTransition] = useTransition();
@@ -35,7 +46,8 @@ export function PreferredSources({ initial }: { initial: string[] }) {
     target?.focus();
   }, [sites]);
 
-  const dirty = sites.join("\n") !== saved.join("\n");
+  const switched = autoImport !== savedAutoImport;
+  const dirty = sites.join("\n") !== saved.join("\n") || switched;
 
   const add = () => {
     if (!draft.trim()) return;
@@ -69,11 +81,18 @@ export function PreferredSources({ initial }: { initial: string[] }) {
   };
   const save = () =>
     startTransition(async () => {
-      const result = await savePreferredSourcesAction(sites);
+      const result = await savePreferredSourcesAction(
+        sites,
+        switched ? autoImport : undefined,
+      );
       setMessage({ text: result.message, ok: result.ok });
       if (result.ok && result.sources) {
         setSites(result.sources);
         setSaved(result.sources);
+      }
+      if (result.ok && result.autoImport !== undefined) {
+        setAutoImport(result.autoImport);
+        setSavedAutoImport(result.autoImport);
       }
     });
 
@@ -161,6 +180,32 @@ export function PreferredSources({ initial }: { initial: string[] }) {
           Add
         </Button>
       </form>
+      <div
+        className="flex items-start gap-2"
+        data-testid="preferred-sources-auto-import"
+      >
+        <Checkbox
+          id="preferred-sources-auto-import"
+          className="mt-0.5"
+          checked={autoImport}
+          onCheckedChange={(value) => setAutoImport(value === true)}
+          aria-describedby="preferred-sources-auto-import-hint"
+        />
+        <div className="flex flex-col gap-0.5">
+          <label htmlFor="preferred-sources-auto-import" className="text-sm">
+            Import from these without asking
+          </label>
+          <p
+            id="preferred-sources-auto-import-hint"
+            className="text-xs text-muted-foreground"
+          >
+            When the curator finds new recipes online, a page from one of these
+            sites that you don&apos;t already have and that it picked is
+            imported at the end of the run, marked “approved by the curator”
+            (Undo in Git). Off: every import waits for you.
+          </p>
+        </div>
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" onClick={save} disabled={pending || !dirty}>
           Save

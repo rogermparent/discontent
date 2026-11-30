@@ -6,7 +6,9 @@
  * call stays in the transcript for the review, which applies it exactly as
  * asked (a `term_assign`'s `add` may be narrowed, never widened) when the
  * person saves it. Memory "AI changes need approval": every model-made
- * change in the editor is marked and approved before it is written.
+ * change in the editor is marked and approved before it is written — but
+ * for Roger's one exception (53b, w02): an online pick from a preferred
+ * source, approved by the curator itself and marked so (`HeldAutoApproval`).
  *
  * Pure and browser-safe (type imports only): the page reads the held calls
  * and their decisions with it; the server applies them (`review.ts`).
@@ -342,8 +344,28 @@ export type HeldState =
   | "expired";
 
 /**
+ * 53b (w02, D4): a held import the curator approved itself — the one
+ * exception Roger made to "a person approves every model-made change". A
+ * held `recipe_import` of an online run, from a site in Settings › Preferred
+ * sources, that passed "already have" and that the model picked with a
+ * reason, is applied at the end of the run through the review's own path
+ * (`runHeldCall`) and marked with this, never as the person's.
+ */
+export interface HeldAutoApproval {
+  by: "curator";
+  rule: "preferred-source";
+  /** The preferred source it came from (a registrable domain). */
+  site: string;
+}
+
+/** How a call the curator approved itself reads, wherever it is shown. */
+export const AUTO_APPROVED_WORDS =
+  "Imported — preferred source, approved by the curator";
+
+/**
  * A person's decision on one held call (Db2), as `<job>.review.json`
- * keeps it beside the job the call was made in.
+ * keeps it beside the job the call was made in — or the curator's own
+ * (53b: `auto`).
  */
 export interface HeldDecision {
   state: Exclude<HeldState, "pending">;
@@ -351,6 +373,10 @@ export interface HeldDecision {
   at: number;
   /** Who decided (the signed-in person's email), when known. */
   by?: string;
+  /** 53b: the curator applied it itself, from a preferred source. */
+  auto?: HeldAutoApproval;
+  /** 53b: the commit an auto-approved import wrote (for Undo in Git). */
+  commit?: string;
   /** The input it ran with, when it differs from the model's (a narrowed `add`). */
   input?: unknown;
   /** What it wrote (applied): `changes.ts`'s summary of the real result. */
@@ -511,7 +537,9 @@ export function decisionsNote(
     );
     const words =
       decision.state === "applied"
-        ? "approved and written"
+        ? decision.auto
+          ? `approved by the curator itself (a preferred source, ${decision.auto.site}) and written`
+          : "approved and written"
         : decision.state === "discarded"
           ? "skipped by the person: not written"
           : decision.state === "expired"

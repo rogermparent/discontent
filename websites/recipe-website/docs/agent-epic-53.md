@@ -183,6 +183,181 @@ source, approved by the curator" on the run with a way back (the commit).
 A switch in Settings › Preferred sources, on by default. Everything else
 stays held.
 
+### Decisions (53b)
+
+- **Db1: "picked" means the model's pick, with a reason.** The online plan
+  asks the model to pick only when it read more good pages than the ask
+  wants (51b step 6). A held import counts as picked only when that step
+  chose it and gave a reason (`proposed[].why`). These stay held, even from
+  a preferred source:
+  - a page backfilled after the model's picks;
+  - every page of a run that read no more pages than asked (no pick step);
+  - a page that stood in for a video, or the video itself (52e).
+- **Db2: one write path.** `runHeldCall` (`review.ts`) is the review's
+  apply, split out of `applyReview`: the tool the run had, unheld, the error
+  in the tool's words, and the write summary. Save calls it per ticked call,
+  as before. The curator's approval calls the same function with the same
+  input, one commit per import. The curator also hands the run's job, so the
+  import runs inside the run (its steps nest under `agent.autoapprove`, as
+  in the CLI's runs that don't hold). A separate import job could queue
+  behind the run's own GPU line. The approval runs inside the online plan,
+  before the answer, so the answer can say what it imported. It takes the
+  review's in-process lock (`withReviewLock("curator-review")`), and no
+  person can Save a live run (48b).
+- **Db3: the conditions are checked again at approval** (`autoApprovalCheck`,
+  pure). Each is a reason the call stays held, said in the step log ("held
+  for you: … (not from a preferred source)"):
+  - it is this run's `recipe_import`, and not yet decided;
+  - Db1's pick;
+  - the call's URL is on a preferred source, and so is the dry run's page
+    URL when it names one;
+  - the dry run says no `conflict`, and the page has one recipe;
+  - the recipe index can say what you have;
+  - "already have", again, now: no recipe of yours has the call's page or
+    the dry run's page as its source (`existingBySource`), and no name of
+    yours is close to the dry run's name (`closeTo`), counting what this
+    same step has just imported.
+  - A tool other than `recipe_import` is never approved. Neither is the
+    open loop (only the online plan asks), a follow-up (a plan never runs
+    on one, 51b Db2), nor a run that doesn't hold (the CLI writes as it
+    goes, and `job.ts` hands the approval only to a held run).
+- **Db4: a preferred source is matched as the setting keeps it.**
+  `preferredSiteOf` takes the URL's host without `www.`, or its registrable
+  domain (`registrableDomain`, as `preferredSourceKey` cuts a typed site).
+  So `recipes.sallysbakingaddiction.com` is Sally's, and
+  `sallysbakingaddiction.com.evil.example` is not. The host form only lets
+  a test's `127.0.0.1:<port>` sites match, since the setting refuses IPs and
+  ports.
+- **Db5: the curator's decision is marked, never a person's.** The review
+  file records `{state: "applied", auto: {by: "curator", rule:
+"preferred-source", site}, commit, summary}`, with no `by` email.
+  `curatorReview` rows carry `auto` and `commit`. A follow-up's model hears
+  "approved by the curator itself (a preferred source, <site>) and
+  written". The commit is the newest of that recipe's history
+  (`gitLog type recipe`); a directory with no git repository has none.
+- **Db6: a failed approval records no decision.** The call stays pending,
+  and a person can still Import or Skip it. The outcome's `auto[]` keeps
+  `{state: "failed", error}`, the step log warns, the answer's Heads up
+  says "<site>'s page would not import, so it waits for you", and the card
+  says so above its buttons.
+- **Db7: the switch.** `settings.json` gets `preferredSourcesAutoImport`.
+  Absent means on, as Roger approved, and `false` means every import stays
+  held. Settings › Tools › Preferred sources has a checkbox, "Import from
+  these without asking", saved by the card's Save. `GET`/`PUT
+/api/settings/preferred-sources` reads and sets `autoImport`, and a bad
+  value writes nothing. No CLI command, as 51g's Dg3.
+- **Db8: the case runner keeps everything held.** `agent-measure.ts` passes
+  `autoApprove: false`. Its scorers count held imports, and an approval
+  would write to the scratch clone ("N commits on a held ask"). So cases
+  e–j still measure the plan's choices. `runAgentJob`'s `autoApprove`
+  option (unset reads the setting) is only for the harness and the tests.
+- **Db9: the step shows only when it ran.** The online plan's steps gain
+  "Import from your preferred sources" (`agent.autoapprove`, `quiet`). It
+  is left out of "What it will do" and out of a run that approved nothing,
+  so no run gains a "not needed" row and no baseline moves.
+- **Db10: `/curator`'s live steps read the job's root's children** (a 51d
+  bug found here). `runJob` opens a `job` step that encloses the whole run,
+  so in a real job every plan step's `parent` is that root.
+  `useAgentRun` and `planProgress` kept only the lines with no parent, so
+  on a real run the steps counted nothing: "not needed" for each step that
+  logs, then done at the end. 51d's specs stub the log with no root, so
+  they never showed it. `planLines` (`planSteps.ts`) now keeps the root's
+  children and anything outside it, never a step nested in a tool call
+  (an import's fetch). A poll's later parts find the root among the lines
+  kept before.
+- **Db11: a test's loopback pages need the run's fixture hosts.** The
+  bridge's URL check takes its own `guard`, not `setFetchGuardTesting`.
+  `heldCallTools(ctx, testing?)` takes the run's `testing` hosts (Ee6),
+  which `runAgentJob` hands the approval. The review route never passes
+  them, so in a test a person's Import of a `127.0.0.1` page is refused, as
+  before.
+
+### Results (53b)
+
+- **Code:**
+  - `editor/controller/agent/autoApprove.ts` (new): `preferredSiteOf`,
+    `autoApprovalCheck` and `autoApproveImports`.
+  - `review.ts`: `runHeldCall` and `heldCallTools`, split out of
+    `applyReview`; review rows gain `auto` and `commit`.
+  - `held.ts`: `HeldAutoApproval`, `AUTO_APPROVED_WORDS`,
+    `HeldDecision.auto` / `commit`, and the follow-up's note.
+  - `intents/online.ts`: step 8; `proposed[].call`; `OnlineOutcome.auto`;
+    the answer's lines.
+  - `intents/runner.ts`: `ToolAnswer.call` and `IntentRunOptions.autoApprove`.
+  - `job.ts`: hands the approval only to a held online run of its own ask,
+    with preferred sites and the switch on (`autoApprove` option).
+  - `planSteps.ts`: the quiet "Import from your preferred sources" step.
+  - `jobs/timeline.ts`: the `/jobs` title for `agent.autoapprove`.
+  - `preferredSources.ts`: `read`/`writePreferredSourcesAutoImport`.
+  - `src/settings/index.ts`: `preferredSourcesAutoImport`.
+  - The Settings card, its action and the
+    `/api/settings/preferred-sources` route.
+  - `scripts/agent-measure.ts`: `autoApprove: false`.
+- **The page:**
+  - `ResultCards.tsx`: an approved card has the chip "Approved by the
+    curator" and the state line "Imported — preferred source, approved by
+    the curator. Open it · commit abc1234 · Undo in Git" (the link goes to
+    `/git`). A failed one says "The curator tried to import it from <site>,
+    a preferred source, and it failed: … It waits for you." above its
+    Import / Skip. The heading reads "N new · K approved by the curator · M
+    held for your OK · D decided".
+  - `ReviewPanel.tsx` (a follow-up's view) says the same words with the
+    commit.
+  - The cards still carry "suggested by <model>".
+- **drive.sh / the skill:** `drive.sh review` prints `[applied by the
+curator: preferred source <site>, commit <sha>]` on such a call.
+  `curator-drive/SKILL.md` §6 says those are written already, are judged
+  the same way, and that a wrong one is a `miss` note with its commit for
+  Roger to revert. Claude Code never reverts one itself.
+- **Tests (stand-in model, stubbed pages and SearXNG on 127.0.0.1, never a
+  real model):**
+  - `test/curatorAutoApprove.test.ts` (new, 10 tests), its content
+    directory a git repository:
+    - `preferredSiteOf`;
+    - `autoApprovalCheck` for each condition;
+    - a held online run with two preferred picks out of three. Two
+      imports, two commits, each its own recipe's. The review says
+      `applied` with `auto` and `commit` and no `by`, and the third is
+      pending. Also checked: the answer, the `agent.autoapprove` steps and
+      the "held for you" note, the plan's "2 imported", the follow-up note,
+      a re-decision refused, and a person's Skip on the held one;
+    - the switch off: nothing written, all held;
+    - no pick step (as many pages as asked): all held;
+    - `hold` off (the CLI): the plan's own three commits, no approval;
+    - a failed import (the page down) stays pending, with no decision and
+      no commit;
+    - a source and a close name you have by approval time stay held;
+    - a call a person already decided is never re-decided.
+  - `curatorPlanSteps.test.ts`: a real job's root, an import's nested
+    fetch, a log read in parts, and the quiet step (Db10).
+  - `preferredSourcesRoute.test.ts`: `GET` says `autoImport: true`. The
+    switch is set alone, and a bad one writes nothing, not even the list
+    beside it.
+  - Playwright:
+    - `curator-intents.spec` gains "online: an import from a preferred
+      source, approved by the curator, and one that failed and waits"
+      (stubbed run): the step, the heading, the chip, the state line with
+      its commit and Undo, the failed card's line, a person's Import, and
+      axe;
+    - `preferred-sources.spec` gains the switch: on by default, saved off,
+      kept after a reload, in the API, and back on.
+
+#### Roger to confirm (53b)
+
+1. Db1: only a page the model picked with a reason is imported by the
+   curator. When a run reads no more good pages than asked (no pick step),
+   everything stays held, even from a preferred source.
+2. Db3: a page of several recipes, or one whose address is taken, stays
+   held.
+3. Db6: a failed approval stays held for you (no "failed" decision), with
+   the error on its card.
+4. Undo is the Git page (`/git`), with the commit's short hash on the card.
+   The Git page has no link to one commit, so the card can't open it
+   there.
+5. Db8: the case runner keeps the curator's approval off, so cases e–j
+   still score held imports.
+6. The switch is saved with the card's Save, not when it is clicked.
+
 ## 53d — A shorter prompt for Claude
 
 Scope: a condensed view of the curator's system prompt for Claude (the

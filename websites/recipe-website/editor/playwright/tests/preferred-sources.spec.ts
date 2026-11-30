@@ -109,4 +109,53 @@ test.describe("Preferred sources", () => {
       "Saved: 1 preferred site.",
     );
   });
+
+  test("53b: Import from these without asking is on by default, and saves off", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await signIn(page);
+    await page.goto("/settings/tools");
+    const card = page.getByTestId("preferred-sources");
+    const toggle = card.getByRole("checkbox", {
+      name: "Import from these without asking",
+    });
+    await expectHydrated(toggle);
+    await expect(toggle).toBeChecked();
+    await expect(card.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    /* Off: Save is offered, and saves it; the list is kept as it was. */
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(card.getByRole("button", { name: "Save" })).toBeEnabled();
+    await expectNoViolations(page);
+    await card.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByTestId("preferred-sources-status")).toContainText(
+      "Every import waits for you.",
+    );
+    await page.reload();
+    await expectHydrated(
+      card.getByRole("checkbox", { name: "Import from these without asking" }),
+    );
+    await expect(
+      card.getByRole("checkbox", { name: "Import from these without asking" }),
+    ).not.toBeChecked();
+    await expect(sites(page)).toHaveText(["sallysbakingaddiction.com"]);
+    const api = await page.request.get("/api/settings/preferred-sources");
+    expect(await api.json()).toMatchObject({
+      sources: ["sallysbakingaddiction.com"],
+      autoImport: false,
+    });
+
+    /* On again: the default back. */
+    await card
+      .getByRole("checkbox", { name: "Import from these without asking" })
+      .click();
+    await card.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByTestId("preferred-sources-status")).toContainText(
+      "Their picks are imported without asking.",
+    );
+    const back = await page.request.get("/api/settings/preferred-sources");
+    expect((await back.json()).autoImport).toBe(true);
+  });
 });

@@ -283,6 +283,7 @@ async function stubRun(
   {
     progress,
     refuseOnce = [],
+    decided = {},
   }: {
     progress?: (read: number) => {
       lines: number;
@@ -292,11 +293,17 @@ async function stubRun(
     /** Calls whose first decision the editor refuses (400), as it would a
      * call another tab decided first. */
     refuseOnce?: string[];
+    /** 53b: calls decided before the page reads the review (the curator's
+     * own approvals), with the review row's fields (`state`, `auto`, …). */
+    decided?: Record<string, Record<string, unknown>>;
   } = {},
 ) {
   const refusing = new Set(refuseOnce);
   const states = new Map<string, string>(
-    run.held.map((call) => [call.id, "pending"]),
+    run.held.map((call) => [
+      call.id,
+      String(decided[call.id]?.state ?? "pending"),
+    ]),
   );
   const posted: unknown[] = [];
   /** 51g: the notes the page posted. */
@@ -311,6 +318,7 @@ async function stubRun(
       phrase: call.phrase,
       input: call.input,
       held: call.held,
+      ...decided[call.id],
       state: states.get(call.id),
     })),
     pending: [...states.values()].filter((state) => state === "pending").length,
@@ -932,6 +940,142 @@ test.describe("Curator by intent", () => {
       { decisions: [{ call: "call_plan_6", apply: true }] },
       { decisions: [{ call: "call_plan_6", apply: true }] },
     ]);
+  });
+
+  test("online: an import from a preferred source, approved by the curator, and one that failed and waits (53b)", async ({
+    page,
+  }) => {
+    const commit = "3f2a9c1d7e5b4a6c8d0e2f4a6b8c0d2e4f6a8b0c";
+    const tineats = "https://www.recipetineats.com/pulled-pork/";
+    const serious = "https://www.seriouseats.com/easy-oven-pulled-pork-recipe";
+    const base = ONLINE.outcome as {
+      proposed: Record<string, unknown>[];
+    } & Record<string, unknown>;
+    const run: RunStub = {
+      ...ONLINE,
+      id: "01JD53B0PREFERRED000000001",
+      outcome: {
+        ...base,
+        proposed: [
+          { ...base.proposed[0], call: "call_plan_6" },
+          { ...base.proposed[1], call: "call_plan_7" },
+        ],
+        auto: [
+          {
+            call: "call_plan_6",
+            url: tineats,
+            site: "recipetineats.com",
+            state: "applied",
+            slug: "easy-slow-cooker-bbq-pulled-pork",
+            commit,
+          },
+          {
+            call: "call_plan_7",
+            url: serious,
+            site: "seriouseats.com",
+            state: "failed",
+            slug: "easy-oven-pulled-pork",
+            error: "import_failed: the page answered 500",
+          },
+        ],
+      },
+      lines: [
+        ...ONLINE.lines,
+        {
+          step: "agent.autoapprove",
+          data: {
+            call: "call_plan_6",
+            url: tineats,
+            site: "recipetineats.com",
+          },
+        },
+        {
+          step: "agent.autoapprove",
+          data: { call: "call_plan_7", url: serious, site: "seriouseats.com" },
+          ok: false,
+        },
+      ],
+    };
+    const { posted } = await stubRun(page, run, {
+      decided: {
+        call_plan_6: {
+          state: "applied",
+          decidedAt: T0 + 31_000,
+          auto: {
+            by: "curator",
+            rule: "preferred-source",
+            site: "recipetineats.com",
+          },
+          commit,
+        },
+      },
+    });
+    await signInAndOpen(page, `/curator?run=${run.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+
+    /* The plan says it imported from a preferred source itself. */
+    await expect(page.getByTestId("curator-plan-step")).toHaveCount(8);
+    await expect(page.locator('[data-step="auto"]')).toContainText(
+      "Import from your preferred sources",
+    );
+    await expect(page.locator('[data-step="auto"]')).toContainText(
+      "1 imported, 1 failed",
+    );
+
+    const results = page.getByTestId("curator-results");
+    await expect(results).toContainText(
+      "2 of 3 new · 1 approved by the curator · 1 held for your OK · 0 decided",
+    );
+    /* Still marked as the model's suggestion. */
+    await expect(results.getByTestId("curator-suggested")).toHaveText(
+      "suggested by qwen3.5:9b",
+    );
+    const cards = results.getByTestId("curator-online-card");
+    await expect(cards).toHaveCount(2);
+
+    /* The curator's own: marked, with its recipe, its commit and Undo. */
+    const mine = cards.nth(0);
+    await expect(mine).toHaveAttribute("data-approved-by", "curator");
+    await expect(mine.getByTestId("curator-chip")).toHaveText(
+      "Approved by the curator",
+    );
+    const state = mine.getByTestId("curator-card-state");
+    await expect(state).toHaveText(
+      "Imported — preferred source, approved by the curator. Open it · commit 3f2a9c1 · Undo in Git: revert commit 3f2a9c1",
+    );
+    await expect(state.getByRole("link", { name: "Open it" })).toHaveAttribute(
+      "href",
+      "/recipe/easy-slow-cooker-bbq-pulled-pork",
+    );
+    await expect(
+      state.getByRole("link", { name: /^Undo in Git/ }),
+    ).toHaveAttribute("href", "/git");
+    await expect(mine.getByRole("button")).toHaveCount(0);
+
+    /* The one that failed waits for you, saying why. */
+    const waits = cards.nth(1);
+    await expect(waits).toHaveAttribute("data-state", "pending");
+    await expect(waits.getByTestId("curator-auto-failed")).toHaveText(
+      "The curator tried to import it from seriouseats.com, a preferred source, and it failed: import_failed: the page answered 500. It waits for you.",
+    );
+    await axeClean(page);
+
+    const importIt = waits.getByRole("button", {
+      name: "Import Easy Oven Pulled Pork",
+    });
+    await expectHydrated(importIt);
+    await importIt.click();
+    await expect(waits.getByTestId("curator-card-state")).toHaveText(
+      "Imported. Open it",
+    );
+    await expect(waits).not.toHaveAttribute("data-approved-by", "curator");
+    expect(posted).toEqual([
+      { decisions: [{ call: "call_plan_7", apply: true }] },
+    ]);
+    await expect(results).toContainText(
+      "2 of 3 new · 1 approved by the curator · 1 held for your OK · 1 decided",
+    );
+    await axeClean(page);
   });
 
   test("mine: Fits, Maybe and Close-but-no, each with Open and Add to shopping list", async ({

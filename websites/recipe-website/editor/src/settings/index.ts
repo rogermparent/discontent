@@ -32,6 +32,14 @@ export interface Settings extends ThemedSettings {
    * instance, never sent to a mirror.
    */
   preferredSources?: string[];
+  /**
+   * 53b (w02): "Import from these without asking" — a held online import
+   * from a preferred source that passed "already have" and the model picked
+   * is applied by the curator at the end of its run, marked as the
+   * curator's approval. Absent: on (Roger, 2026-11-30); `false`: every
+   * import stays held for a person.
+   */
+  preferredSourcesAutoImport?: boolean;
   /** Optional owner footer note, shown in the footer colophon (PR 13). */
   footerNote?: string;
   /** Owner social/contact links rendered in the footer brand block (PR 13). */

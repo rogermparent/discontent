@@ -54,6 +54,8 @@ import type {
   AgentToolCall,
   AgentUsage,
 } from "../types";
+import type { OnlineAutoImport } from "../autoApprove";
+import type { OnlineOutcome } from "./online";
 
 /** The model call a plan makes: `chatJson`, or a test's stand-in. */
 export type IntentChat = (request: ChatJsonRequest) => Promise<ChatJsonResult>;
@@ -77,6 +79,14 @@ export interface IntentRunOptions {
   chat?: IntentChat;
   /** The preferred sites the online plan asks first (51g, b03). */
   preferredSites?: readonly string[];
+  /**
+   * 53b (w02): approve the online plan's held imports from the preferred
+   * sources itself, at the end of the run (`autoApprove.ts`). Handed only to
+   * a held online run with the setting on; absent, everything stays held.
+   */
+  autoApprove?: (
+    proposed: OnlineOutcome["proposed"],
+  ) => Promise<OnlineAutoImport[]>;
   now?: Date;
   /** The wall-time budget (the loop's default). */
   maxWallMs?: number;
@@ -99,6 +109,8 @@ export class IntentStop extends Error {
 
 /** A tool's answer as a plan reads it. */
 export interface ToolAnswer {
+  /** The call's id in the conversation (`call_plan_<n>`). */
+  call: string;
   /** The tool's answer, uncut (`undefined` for a call that failed outright). */
   raw: unknown;
   /** The call failed, or the tool answered `{error}`. */
@@ -138,6 +150,8 @@ export class IntentRun {
   readonly ctx: CurationContext;
   /** The preferred sites the online plan asks first, in order (51g). */
   readonly preferredSites: readonly string[];
+  /** 53b: the curator's own approval of preferred-source imports, if on. */
+  readonly autoApprove?: IntentRunOptions["autoApprove"];
   readonly prompt: string;
   readonly config: LlmConfig;
   readonly job: JobContext;
@@ -174,6 +188,7 @@ export class IntentRun {
     this.tools = new Map(options.tools.map((tool) => [tool.name, tool]));
     this.chat = options.chat ?? chatJson;
     this.preferredSites = options.preferredSites ?? [];
+    if (options.autoApprove) this.autoApprove = options.autoApprove;
     this.resultCap = Math.max(
       TOOL_RESULT_MIN_CHARS,
       Math.floor(
@@ -298,6 +313,7 @@ export class IntentRun {
     this.result(call, outcome);
     const error = outcome.isError ? outcome.content : errorOf(outcome.raw);
     return {
+      call: call.id,
       raw: outcome.raw,
       isError: error !== undefined,
       ...(error !== undefined ? { error } : {}),

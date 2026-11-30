@@ -14,6 +14,10 @@
  *   that fails is recorded with its error; the rest still run.
  * - **Only an ended run** is reviewed: a live one may still hold more
  *   (`job_live`, 409).
+ * - **One write path** (53b): `runHeldCall` applies a call for Save and for
+ *   the curator's own approval of a preferred source's import at the end of
+ *   an online run (`autoApprove.ts`), which records its decision as the
+ *   curator's (`auto`), never a person's.
  */
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
@@ -25,6 +29,7 @@ import {
   ValidationError,
   withJob,
 } from "../curation/errors";
+import type { JobContext } from "../jobs/context";
 import { jobsDirectory } from "../jobs/location";
 import { LIVE_STATUSES, listJobs, settleOrphanedJob } from "../jobs/store";
 import { requireJob } from "../jobs/views";
@@ -34,6 +39,7 @@ import {
   heldCalls,
   heldPhrase,
   narrowedList,
+  type HeldAutoApproval,
   type HeldCall,
   type HeldDecision,
   type HeldState,
@@ -46,7 +52,7 @@ import {
   transcriptRecords,
   type TranscriptRecord,
 } from "./transcript";
-import type { AgentHeld } from "./types";
+import type { AgentHeld, AgentTool, AgentWriteSummary } from "./types";
 
 /** A recipe a held call names, as the content stands now. */
 export interface CuratorReviewRecipe {
@@ -72,6 +78,13 @@ export interface CuratorReviewCall {
   state: HeldState;
   decidedAt?: number;
   error?: string;
+  /**
+   * 53b: applied by the curator itself, not by a person — a preferred
+   * source's import ("Imported — preferred source, approved by the curator").
+   */
+  auto?: HeldAutoApproval;
+  /** 53b: the commit that import wrote (Undo is a revert in Git). */
+  commit?: string;
   /** The `add` it ran with, when the person narrowed it. */
   appliedAdd?: string[];
   /** A `term_assign`: each recipe it adds, read now. */
@@ -226,6 +239,8 @@ export async function curatorReview(
       state: decision?.state ?? "pending",
       ...(decision ? { decidedAt: decision.at } : {}),
       ...(decision?.error ? { error: decision.error } : {}),
+      ...(decision?.auto ? { auto: decision.auto } : {}),
+      ...(decision?.commit ? { commit: decision.commit } : {}),
     };
     if (decision?.input && call.tool === "term_assign") {
       row.appliedAdd = strings(
@@ -288,6 +303,66 @@ function errorMessage(value: unknown): string | undefined {
   const { code, message } = value.error;
   const text = typeof message === "string" ? message : "the tool failed";
   return typeof code === "string" ? `${code}: ${text}` : text;
+}
+
+/**
+ * The tools a held call is applied with: the run's, unheld (44b's bridge).
+ * `testing` is the run's own fixture hosts (Ee6: the harness and the tests
+ * only, as `agentToolset` takes them); the review route never passes it.
+ */
+export function heldCallTools(
+  ctx: CurationContext,
+  testing?: { allowHosts: readonly string[] },
+): Map<string, AgentTool> {
+  const backend = createLocalBackend({ ...ctx, inProcess: true });
+  return new Map(
+    recipeAgentTools(backend, {
+      ...(testing ? { guard: { allowHosts: [...testing.allowHosts] } } : {}),
+    }).map((tool) => [tool.name, tool] as const),
+  );
+}
+
+/** What one held call did when it was applied. */
+export type HeldCallRun =
+  | { ok: true; result: unknown; summary?: AgentWriteSummary }
+  | { ok: false; error: string };
+
+/**
+ * Apply one held call — the review's one write path (48b, Db1): the tool
+ * the run had, unheld, with `input` (the model's, or a narrowed tag). Save
+ * runs every ticked call through it, and so does the curator's own approval
+ * of a preferred-source import at the end of its run (53b), which hands the
+ * run's `job` so the import runs inside the run — its steps nest there, and
+ * it never queues behind the run's own job. Never throws.
+ */
+export async function runHeldCall(
+  call: Pick<HeldCall, "tool">,
+  input: unknown,
+  { tools, job }: { tools: Map<string, AgentTool>; job?: JobContext },
+): Promise<HeldCallRun> {
+  const tool = tools.get(call.tool);
+  if (!tool) {
+    return { ok: false, error: `${call.tool} is not a tool the curator has` };
+  }
+  const timeout = AbortSignal.timeout(REVIEW_CALL_TIMEOUT_MS);
+  const signal = job?.signal ? AbortSignal.any([job.signal, timeout]) : timeout;
+  let result: unknown;
+  try {
+    result = await tool.run(input, {
+      signal,
+      ...(job ? { job: { ...job, signal } } : {}),
+    });
+  } catch (error) {
+    result = {
+      error: {
+        message: error instanceof Error ? error.message : String(error),
+      },
+    };
+  }
+  const failure = errorMessage(result);
+  if (failure) return { ok: false, error: failure };
+  const summary = writeSummary(call.tool, input, result);
+  return { ok: true, result, ...(summary ? { summary } : {}) };
 }
 
 /**
@@ -360,10 +435,7 @@ export async function applyReview(
       asked.set(call.id, { decision, input });
     }
 
-    const backend = createLocalBackend({ ...ctx, inProcess: true });
-    const tools = new Map(
-      recipeAgentTools(backend).map((tool) => [tool.name, tool] as const),
-    );
+    const tools = heldCallTools(ctx);
     const by = ctx.author?.email;
     /* Each decision is recorded as soon as its call returns (48b review):
      * a Save cut short — an error, a restart — never leaves a write that
@@ -391,44 +463,22 @@ export async function applyReview(
         await record(call, { state: "discarded", ...stamp });
         continue;
       }
-      const tool = tools.get(call.tool);
-      if (!tool) {
-        await record(call, {
-          state: "failed",
-          ...stamp,
-          error: `${call.tool} is not a tool the curator has`,
-        });
-        continue;
-      }
-      let result: unknown;
-      try {
-        result = await tool.run(input, {
-          signal: AbortSignal.timeout(REVIEW_CALL_TIMEOUT_MS),
-        });
-      } catch (error) {
-        result = {
-          error: {
-            message: error instanceof Error ? error.message : String(error),
-          },
-        };
-      }
-      const failure = errorMessage(result);
+      const ran = await runHeldCall(call, input, { tools });
       const changed = input !== call.input ? { input } : {};
-      if (failure) {
+      if (!ran.ok) {
         await record(call, {
           state: "failed",
           ...stamp,
           ...changed,
-          error: failure,
+          error: ran.error,
         });
         continue;
       }
-      const summary = writeSummary(call.tool, input, result);
       await record(call, {
         state: "applied",
         ...stamp,
         ...changed,
-        ...(summary ? { summary } : {}),
+        ...(ran.summary ? { summary: ran.summary } : {}),
       });
     }
     return curatorReview(runId, {

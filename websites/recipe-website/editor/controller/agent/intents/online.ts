@@ -30,6 +30,11 @@
  * 7. **Held imports** — `recipe_import` × N through the bridge's held branch
  *    (D3), each dry run without notes learning (Db4); a page whose dry run
  *    fails gives way to the next.
+ * 8. **The preferred sources' picks** (53b, w02) — when `job.ts` hands
+ *    `run.autoApprove` (a held run, Settings' "Import from these without
+ *    asking" on), a held import the model picked from a preferred source is
+ *    approved by the curator itself through the review's own path, marked
+ *    so (`autoApprove.ts`); the rest stay held.
  */
 import {
   closeRecipeName,
@@ -41,6 +46,7 @@ import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import { withoutNotesLearning } from "../../llm/agentContext";
 import { existingBySource } from "../../curation/importList";
 import { readAllRecipeRows } from "../../curation/recipes";
+import type { OnlineAutoImport } from "../autoApprove";
 import type { IntentRun } from "./runner";
 import {
   askedCount,
@@ -208,11 +214,24 @@ export interface OnlineOutcome {
   kind: "online";
   subject: string;
   count: number;
-  proposed: { url: string; name: string; slug?: string; why?: string }[];
+  proposed: {
+    url: string;
+    name: string;
+    slug?: string;
+    /** The model's reason: set only on a page it picked (53b, Db1). */
+    why?: string;
+    /** 53b: the held call that proposes it. */
+    call?: string;
+  }[];
   close: { url: string; name: string; like: { slug: string; name: string } }[];
   had: { url: string; slug: string; name?: string }[];
   /** 51d (Dd1): your recipes the bank search found for the subject ("You have"). */
   yours?: { slug: string; name: string }[];
+  /**
+   * 53b (w02): the held imports from preferred sources the curator approved
+   * itself at the end of the run — applied, or failed and still held.
+   */
+  auto?: OnlineAutoImport[];
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -596,6 +615,7 @@ export async function runOnline(run: IntentRun): Promise<{
       name: candidate.name ?? candidate.title,
       ...(slug ? { slug } : {}),
       ...(why ? { why } : {}),
+      ...(imported.held ? { call: imported.call } : {}),
     });
   };
   for (const { candidate, why } of order) {
@@ -611,6 +631,21 @@ export async function runOnline(run: IntentRun): Promise<{
     );
     if (await readPage(video, { counted: false })) {
       await propose(good[good.length - 1]);
+    }
+  }
+
+  /* 8. 53b (w02): the preferred sources' picks, approved by the curator
+   * itself when the setting is on (`autoApprove.ts` checks each again). */
+  if (run.hold && run.autoApprove && outcome.proposed.length > 0) {
+    run.check();
+    const auto = await run.autoApprove(outcome.proposed);
+    if (auto.length > 0) outcome.auto = auto;
+    for (const item of auto) {
+      if (item.state === "failed") {
+        notes.push(
+          `${item.site}'s page would not import, so it waits for you (${item.error ?? "no answer"})`,
+        );
+      }
     }
   }
 
@@ -650,16 +685,28 @@ export function onlineAnswer(
   if (proposed.length === 0) {
     lines.push(`I found no new “${subject}” recipes to import.`);
   } else {
+    /* 53b: what the curator imported itself, by call. */
+    const applied = new Map(
+      (outcome.auto ?? [])
+        .filter((item) => item.state === "applied")
+        .map((item) => [item.call, item]),
+    );
+    const shown = `${proposed.length === count ? `${count}` : `${proposed.length} of ${count}`} new “${subject}” recipe${proposed.length === 1 ? "" : "s"}`;
     lines.push(
-      hold
-        ? `${proposed.length === count ? `${count}` : `${proposed.length} of ${count}`} new “${subject}” recipe${proposed.length === 1 ? "" : "s"}, held for your OK:`
-        : `Imported ${proposed.length} new “${subject}” recipe${proposed.length === 1 ? "" : "s"}:`,
+      !hold
+        ? `Imported ${proposed.length} new “${subject}” recipe${proposed.length === 1 ? "" : "s"}:`
+        : applied.size === 0
+          ? `${shown}, held for your OK:`
+          : applied.size === proposed.length
+            ? `${shown}, all from your preferred sources: imported, approved by the curator.`
+            : `${shown}: ${applied.size} from your preferred sources imported, approved by the curator; ${proposed.length - applied.size} held for your OK:`,
     );
     lines.push("");
     proposed.forEach((item, index) => {
       const site = hostOf(item.url) ?? "";
+      const auto = item.call ? applied.get(item.call) : undefined;
       lines.push(
-        `${index + 1}. ${webLink(item.name, item.url, site)}${item.why ? `. ${item.why}` : ""}`,
+        `${index + 1}. ${webLink(item.name, item.url, site)}${item.why ? `. ${item.why}` : ""}${auto ? ` **Imported — preferred source, approved by the curator**${auto.slug ? `: [${item.name.replace(/[[\]]/g, "")}](/recipe/${auto.slug})` : ""}.` : ""}`,
       );
     });
   }

@@ -170,6 +170,7 @@ review() {
       (if .held.slug then "  → \(.held.slug)" else "" end) +
       (if .held.name then "  “\(.held.name)”" else "" end) +
       (if (.input.url // null) then "  \(.input.url)" else "" end) +
+      (if .auto then "  [applied by the curator: preferred source \(.auto.site)" + (if .commit then ", commit \(.commit[0:8])" else "" end) + "]" else "" end) +
       (if .recipes then "\n    recipes: " + ([.recipes[] | .slug + (if .alreadyTagged then " (already)" elif .missing then " (not yet a recipe)" else "" end)] | join(", ")) else "" end))'
 }
 
