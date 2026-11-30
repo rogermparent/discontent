@@ -16,7 +16,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 52a and 52b in progress (2026-11-29).
+**Now:** 52a–52e merged 2026-11-29 (main `86dce83c`); 52f is a confirm page awaiting Roger's picks (see the Close-out). Nothing widens until he answers.
 
 ## Context
 
@@ -49,14 +49,14 @@ Sonnet 5, free loop, held writes, $1 cap, continuing the online plan run
 
 ## Roadmap
 
-| Phase | What                                                                                                 | Size    | Branch                       | Status |
-| ----- | ---------------------------------------------------------------------------------------------------- | ------- | ---------------------------- | ------ |
-| 52a   | The curator's follow-up loop: JSON-string arguments unwrapped, a parent's page text carried as stubs | S       | `agent/52a-agent-args`       | 🟡     |
-| 52b   | A recipe rename rewrites the links to it, in one commit                                              | S–M     | `agent/52b-rename-links`     | 🟡     |
-| 52c   | Imports keep a page's embed, never a raw video file                                                  | S       | `agent/52c-video-embed`      | 📝     |
-| 52d   | Refresh a shopping list from its recipes                                                             | S       | `agent/52d-shopping-refresh` | 📝     |
-| 52e   | The curator on Claude beside qwen3.5:9b; the online plan prefers a page over a video                 | M, ≤ $5 | `agent/52e-claude-cases`     | 📝     |
-| 52f   | Widening the curator's scope: a proposal and questions for Roger                                     | S       | —                            | 📝     |
+| Phase | What                                                                                                 | Size    | Branch                       | Status  |
+| ----- | ---------------------------------------------------------------------------------------------------- | ------- | ---------------------------- | ------- |
+| 52a   | The curator's follow-up loop: JSON-string arguments unwrapped, a parent's page text carried as stubs | S       | `agent/52a-agent-args`       | ✅ #381 |
+| 52b   | A recipe rename rewrites the links to it, in one commit                                              | S–M     | `agent/52b-rename-links`     | ✅ #383 |
+| 52c   | Imports keep a page's embed, never a raw video file                                                  | S       | `agent/52c-video-embed`      | ✅ #382 |
+| 52d   | Refresh a shopping list from its recipes                                                             | S       | `agent/52d-shopping-refresh` | ✅ #385 |
+| 52e   | The curator on Claude beside qwen3.5:9b; the online plan prefers a page over a video                 | M, ≤ $5 | `agent/52e-claude-cases`     | ✅ #384 |
+| 52f   | Widening the curator's scope: a proposal and questions for Roger                                     | S       | —                            | 🟡      |
 
 ## Decisions
 
@@ -843,3 +843,25 @@ probably ask to be more liberal with the curator once it's more proven
 out") with the evidence and options. Nothing widens until he picks.
 
 ## Close-out
+
+Closed 2026-11-29. All of 52a–52e merged (#381 52a, #383 52b, #382 52c,
+#385 52d, #384 52e; skeleton #380); main `86dce83c`.
+
+- **Workstation:** updated 2026-11-29 to `86dce83c` (`pnpm workstation update` in the capped heavy slot; `BUILT_FROM` stamp `86dce83c`, health OK).
+- **Pi:** not deployed — `pnpm deploy:pi` is Roger's call. No phase
+  changed an index version, so neither machine needs a reindex.
+- **Spent on Claude:** $2.00 (52e, 45 runs), under the $5 cap.
+- **Confirm page:** https://claude.ai/artifact/WJuNvWKE2gRJCwZ9NF4mfQ
+  (source `orchestrator/confirm-52.html`, db `answers`): 52f's four
+  proposals for widening the curator (w01 every curation ask through
+  `/curator`, w02 preferred-source imports skip the hold, w03 case reruns
+  after curator changes unasked, w04 a shorter prompt for Claude) and the
+  phases' Roger to confirm items (a01–a03, b01–b04, c01–c02, d01–d04,
+  e01–e04). Unanswered at close.
+- **Housekeeping:** every epic 52 worktree and branch removed.
+- **Roger's own steps:** `pnpm deploy:pi` when convenient; answer the
+  confirm page; optionally pre-approve
+  `Bash(.claude/skills/curator-drive/drive.sh:*)` in
+  `.claude/settings.local.json` (with
+  `Bash(.claude/skills/curator-drive/drive.sh approve:*)` under `ask` to
+  keep approvals prompting).

@@ -303,13 +303,18 @@ survives a cleared context.
   (`356f5d3b`); the confirm page, linked in the Close-out, is fully
   answered (round 2 all OK).
   SearXNG is permanent on the workstation.
-- `websites/recipe-website/docs/agent-epic-52.md` — epic 52, follow-through
-  (in progress, 2026-11-29): the curator's follow-up loop (a JSON-string
-  argument unwrapped, a parent's page text carried as stubs; job
-  `01M8MN48R3R0YM2BCH1KDZ87X9`), a recipe rename that rewrites the links to
-  it, imports that keep an embed and never a raw video file, refreshing a
-  shopping list from its recipes, the curator's cases on Claude, and a
-  proposal for widening the curator's scope (52a–52f).
+- `websites/recipe-website/docs/agent-epic-52.md` — epic 52, follow-through,
+  closed 2026-11-29 (main `86dce83c`): the curator unwraps an object sent
+  as JSON text and a follow-up carries its parent's page text as stubs
+  (52a, job `01M8MN48R3R0YM2BCH1KDZ87X9`); a recipe rename rewrites every
+  link to it — recipes, groups, features, terms' text and pins, shopping
+  items — in one commit (52b); imports keep a YouTube/Vimeo embed and never
+  a raw video file (52c); "Refresh from the recipes" on `/shopping` and
+  `recipes shopping refresh`, matching by ingredient name and asking before
+  it drops lines (52d); cases e–i on Claude Sonnet 5 ($2.00: as good as
+  qwen3.5:9b, 2–2.5× faster) and the online plan preferring a page over a
+  video, with case j (52e). 52f's proposals for widening the curator are on
+  the confirm page linked in the Close-out.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
