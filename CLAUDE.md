@@ -45,7 +45,9 @@ refuse a local `path` / `photos` argument. See `agent-epic-44.md`. Since
 epic 51 an ask can carry an intent (`online`, `mine`, `plan`, `organize`,
 `any`, or `auto` to guess), and the first three run as plans in code: "already
 have" is checked by source and close name, search reads steps and notes, a
-judge sorts fits, and imports and plans are held for approval. The workstation
+judge sorts fits, and imports and plans are held for approval — except a
+picked import from a preferred source, which the curator approves itself
+(53b, a switch in Settings). The workstation
 curator runs `RECIPE_AGENT_MODEL` (qwen3.5:9b). See `agent-epic-51.md`.
 
 The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
@@ -321,11 +323,16 @@ survives a cleared context.
   qwen3.5:9b, 2–2.5× faster) and the online plan preferring a page over a
   video, with case j (52e). 52f's proposals for widening the curator are on
   the confirm page linked in the Close-out.
-- `websites/recipe-website/docs/agent-epic-53.md` — epic 53 (in progress,
-  2026-11-30): Roger's epic 52 answers built — "for N" scales a whole plan
-  and the scorer counts a held create (53a), a cut-off name like "butterm"
-  settled from the recipe's steps (53c), preferred-source imports approved
-  by the curator itself (53b), and a shorter prompt for Claude (53d).
+- `websites/recipe-website/docs/agent-epic-53.md` — epic 53, closed
+  2026-11-30 (main `bf3d4e6f`): Roger's epic 52 answers built — "for N"
+  scales a whole plan and every curation ask goes through `/curator` (53a),
+  "butterm" settled from the recipe's steps (53c), preferred-source imports
+  approved by the curator and taken slugs given a site suffix (53b), a
+  shorter Claude prompt (53d), distinct picks that weigh the ask's
+  constraints with case k (53e), SearXNG fallback engines and an honest
+  "search returned nothing" (53f), and four qwen regressions the case
+  rerun caught (53g). Cases e–k pass on qwen3.5:9b; the confirm page is in
+  the Close-out.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed

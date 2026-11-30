@@ -16,7 +16,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 53a and 53c in progress (2026-11-30).
+**Now:** closed 2026-11-30 — 53a–53g merged (main `bf3d4e6f`), the workstation updated; the confirm page awaits Roger's answers (see the Close-out).
 
 ## Context
 
@@ -28,15 +28,15 @@ change how Claude Code works; 53a writes w01 into the skill and CLAUDE.md.
 
 ## Roadmap
 
-| Phase | What                                                                                                                                            | Size | Branch                       | Status |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------- | ------ |
-| 53a   | "for N" after a dish scales the whole plan (e02); the scorer counts a held create with a source URL (e04); w01/w03 in the skill and CLAUDE.md   | S    | `agent/53a-plan-for-n`       | 🟡     |
-| 53c   | A cut-off ingredient name ("butterm") settled from the recipe's own steps (d01)                                                                 | S    | `agent/53c-cutoff-names`     | 🟡     |
-| 53b   | Imports from preferred sources approved by the curator itself (w02)                                                                             | S–M  | `agent/53b-auto-approve`     | 📝     |
-| 53d   | A shorter curator prompt for Claude, measured (w04, ≤ $3)                                                                                       | M    | `agent/53d-claude-prompt`    | 📝     |
-| 53e   | The online plan's picks: never two of one dish, the ask's constraints weighed in the pick and named in the answer, case k; drive.sh says why    | S–M  | `agent/53e-online-picks`     | 🟡     |
-| 53f   | When web search is down: fallback engines, an honest empty answer (`searchDown`), the runner's own reason; `drive.sh gpu` knows Ollama's models | S    | `agent/53f-search-fallback`  | 🟡     |
-| 53g   | The w03 rerun's misses on qwen3.5:9b: h's lost courses, e/j's short pools (refused reads, a next results page), k's unchecked "potatoes"        | S    | `agent/53g-qwen-regressions` | 🟡     |
+| Phase | What                                                                                                                                            | Size | Branch                       | Status  |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------- | ------- |
+| 53a   | "for N" after a dish scales the whole plan (e02); the scorer counts a held create with a source URL (e04); w01/w03 in the skill and CLAUDE.md   | S    | `agent/53a-plan-for-n`       | ✅ #388 |
+| 53c   | A cut-off ingredient name ("butterm") settled from the recipe's own steps (d01)                                                                 | S    | `agent/53c-cutoff-names`     | ✅ #389 |
+| 53b   | Imports from preferred sources approved by the curator itself (w02)                                                                             | S–M  | `agent/53b-auto-approve`     | ✅ #391 |
+| 53d   | A shorter curator prompt for Claude, measured (w04, ≤ $3)                                                                                       | M    | `agent/53d-claude-prompt`    | ✅ #390 |
+| 53e   | The online plan's picks: never two of one dish, the ask's constraints weighed in the pick and named in the answer, case k; drive.sh says why    | S–M  | `agent/53e-online-picks`     | ✅ #392 |
+| 53f   | When web search is down: fallback engines, an honest empty answer (`searchDown`), the runner's own reason; `drive.sh gpu` knows Ollama's models | S    | `agent/53f-search-fallback`  | ✅ #393 |
+| 53g   | The w03 rerun's misses on qwen3.5:9b: h's lost courses, e/j's short pools (refused reads, a next results page), k's unchecked "potatoes"        | S    | `agent/53g-qwen-regressions` | ✅ #394 |
 
 ## Decisions
 
@@ -1832,3 +1832,26 @@ recipe-website exec tsc --noEmit`: clean.
    the plans do.
 
 ## Close-out
+
+Closed 2026-11-30. Every phase merged: skeleton #387, 53a #388, 53c #389,
+53b #391, 53d #390, 53e #392, 53f #393, 53g #394; main `bf3d4e6f`.
+
+- **Added mid-epic** from Roger's croquettes run
+  (`01M8NQHFVXWBG834E3ATGQNYHV`): the taken-slug fix (into 53b) and
+  distinct, constraint-weighed picks with case k (53e). From the w03 rerun:
+  SearXNG returning nothing (53f) and four qwen regressions (53g).
+- **Cases on qwen3.5:9b after 53g:** e, h, j, k 3/3; g 1/1 (guard); f and i
+  3/3 in the rerun before it. e and j take ~93 s (was ~33 s).
+- **Claude spent:** $1.41 (53d $1.07; the g/h check after 53a $0.34).
+- **Workstation:** updated 2026-11-30 to `bf3d4e6f` (`pnpm workstation update` in the capped heavy slot; `BUILT_FROM` `bf3d4e6f`, health OK).
+- **Pi:** not deployed — `pnpm deploy:pi` is Roger's (epics 52 and 53 both
+  wait for it). No index version changed.
+- **SearXNG:** its duckduckgo and google cse engines are blocked; 53f works
+  around it. Enabling bing and brave in `~/searxng/config/settings.yml`
+  (then `docker restart searxng`) is Roger's to do — the change was refused
+  to the session (confirm f04).
+- **Confirm page:** https://claude.ai/artifact/UJcQbHaGKisQC5vmCM8F1H
+  (source `orchestrator/confirm-53.html`, db `answers`: b01–b11, e01–e07,
+  g01–g05, f01–f04, a01–a03, c01–c07, d01–d04 — 41 rows, seven questions).
+  Unanswered at close.
+- **Housekeeping:** every epic 53 worktree and branch removed.
