@@ -33,6 +33,13 @@
  * - **The word itself in the recipe** (Dc5): when the steps use the line's
  *   own word too ("masarep" beside "masarepa"), that is what the recipe
  *   calls it, and nothing is proposed.
+ * - **Written as the recipe spells it** (Dc3, the 53c review): accents and
+ *   inner capitals kept ("gruy" → "Gruyère"), the singular preferred
+ *   ("crea" → "cream", not "creams"), every place the line writes the
+ *   cut-off completed.
+ * - **Never past a known name** (Dc9): "brisket flat" already names
+ *   brisket, so it becomes only another known name, never "brisket
+ *   flatbread".
  *
  * Pure, and safe in the browser: the edit page runs it on every render of
  * the ingredient rows.
@@ -87,7 +94,8 @@ export type CutoffWhy =
   | "in-recipe"
   | "no-match"
   | "ambiguous"
-  | "not-an-ingredient";
+  | "not-an-ingredient"
+  | "extends-name";
 
 export interface CutoffNone {
   status: "none";
@@ -105,11 +113,40 @@ export const CUTOFF_MIN_LETTERS = 3;
 
 // --- the vocabulary ------------------------------------------------------------
 
+/**
+ * A word of a text: folded (`word`, what is compared), as written
+ * (`raw`, what is written back — "Gruyère", "RumChata"), and whether it
+ * opens the text or a sentence (`opens`: its capital says nothing).
+ */
+interface Token {
+  word: string;
+  raw: string;
+  opens: boolean;
+}
+
+function tokensOf(text: string): Token[] {
+  const source = text.normalize("NFC");
+  const out: Token[] = [];
+  let end = 0;
+  for (const match of source.matchAll(/[\p{L}\p{M}'’]+/gu)) {
+    const raw = match[0].replace(/['’]/g, "");
+    const word = fold(raw);
+    if (!/\p{L}/u.test(word)) continue;
+    const gap = source.slice(end, match.index);
+    end = match.index + match[0].length;
+    out.push({
+      word,
+      raw,
+      opens:
+        (out.length === 0 && !/[\p{N}]/u.test(gap)) ||
+        /[.!?:\n][^\p{L}\p{N}]*$/u.test(gap),
+    });
+  }
+  return out;
+}
+
 function wordsOf(text: string): string[] {
-  return fold(text)
-    .replace(/['’]/g, "")
-    .split(/[^\p{L}]+/u)
-    .filter(Boolean);
+  return tokensOf(text).map((token) => token.word);
 }
 
 /**
@@ -131,33 +168,150 @@ export const CUTOFF_KNOWN_EXTRA: readonly string[] = [
 ];
 
 /**
+ * The bar's names (53c review finding 1): the aisle list leaves spirits and
+ * liqueurs out (a liquor store, not a grocery aisle), so "2 oz gin" beside
+ * "ginger beer" read as a cut-off ginger, "rum" beside "RumChata" and
+ * "port" beside "portobello" likewise. The drink `spirit` term's children
+ * (beer, brandy, cider, coffee, gin, liqueur, rum, sake, tea, tequila,
+ * vermouth, vodka, whiskey, wine), what they hold, and the bar's mixers.
+ * The shopping tidy adds the on-hand list's own names too.
+ */
+export const CUTOFF_DRINK_NAMES: readonly string[] = [
+  /* spirits */
+  "gin",
+  "rum",
+  "vodka",
+  "tequila",
+  "mezcal",
+  "whiskey",
+  "whisky",
+  "bourbon",
+  "rye whiskey",
+  "scotch",
+  "brandy",
+  "cognac",
+  "armagnac",
+  "calvados",
+  "applejack",
+  "pisco",
+  "cachaça",
+  "grappa",
+  "absinthe",
+  "aquavit",
+  "akvavit",
+  "genever",
+  "kirsch",
+  "soju",
+  "shochu",
+  "baijiu",
+  "arrack",
+  /* wine, beer and the fortified */
+  "wine",
+  "port",
+  "sherry",
+  "madeira",
+  "marsala",
+  "vermouth",
+  "lillet",
+  "sake",
+  "cava",
+  "prosecco",
+  "champagne",
+  "cider",
+  "beer",
+  "ale",
+  "lager",
+  "stout",
+  "porter",
+  "mead",
+  /* liqueurs and bitters */
+  "liqueur",
+  "amaro",
+  "amaretto",
+  "kahlua",
+  "baileys",
+  "rumchata",
+  "chartreuse",
+  "benedictine",
+  "cointreau",
+  "curaçao",
+  "triple sec",
+  "grand marnier",
+  "campari",
+  "aperol",
+  "cynar",
+  "fernet",
+  "galliano",
+  "frangelico",
+  "limoncello",
+  "chambord",
+  "drambuie",
+  "maraschino",
+  "midori",
+  "st germain",
+  "crème de cassis",
+  "crème de menthe",
+  "crème de cacao",
+  "crème de violette",
+  "sambuca",
+  "ouzo",
+  "pastis",
+  "anisette",
+  "schnapps",
+  "falernum",
+  "orgeat",
+  "grenadine",
+  "bitters",
+  "angostura",
+  "peychauds",
+  /* mixers */
+  "tonic water",
+  "club soda",
+  "soda water",
+  "seltzer",
+  "ginger beer",
+  "ginger ale",
+  "cola",
+  "sour mix",
+  "simple syrup",
+];
+
+/**
  * What counts as known (Dc1), singular and folded: `words` — every word of
  * a known name, which a line's word must not be to be completed — and
  * `heads`, each known name's last word, which a completion must be (or be a
  * head of another line in the recipe) to be offered (Dc4). A descriptor in
- * a known phrase ("minced garlic") is a word, never a head.
+ * a known phrase ("minced garlic") is a word, never a head. `names` holds
+ * each known name whole ("brisket", "green onion"): a line that already
+ * names one is completed only into another (Dc9).
  */
 export interface CutoffVocabulary {
   words: ReadonlySet<string>;
   heads: ReadonlySet<string>;
+  names: ReadonlySet<string>;
 }
 
 function vocabularyOf(names: readonly string[]): CutoffVocabulary {
   const words = new Set<string>();
   const heads = new Set<string>();
+  const whole = new Set<string>();
   for (const name of names) {
     const each = wordsOf(name).map(singular);
     for (const word of each) words.add(word);
-    if (each.length > 0) heads.add(each[each.length - 1]);
+    if (each.length > 0) {
+      heads.add(each[each.length - 1]);
+      whole.add(each.join(" "));
+    }
   }
-  return { words, heads };
+  return { words, heads, names: whole };
 }
 
 let builtIn: CutoffVocabulary | undefined;
 
 /**
  * The built-in vocabulary: the aisle list's entries, the gram chart's keys,
- * the bare names and their kinds, the staples and `CUTOFF_KNOWN_EXTRA`.
+ * the bare names and their kinds, the staples, `CUTOFF_KNOWN_EXTRA` and
+ * `CUTOFF_DRINK_NAMES`.
  */
 export function builtInVocabulary(): CutoffVocabulary {
   builtIn ??= vocabularyOf([
@@ -166,11 +320,15 @@ export function builtInVocabulary(): CutoffVocabulary {
     ...Object.entries(BARE_NAMES).flat(),
     ...DEFAULT_STAPLES,
     ...CUTOFF_KNOWN_EXTRA,
+    ...CUTOFF_DRINK_NAMES,
   ]);
   return builtIn;
 }
 
-/** The built-in vocabulary with the caller's names added (a bank's keys). */
+/**
+ * The built-in vocabulary with the caller's names added (a bank's keys, the
+ * on-hand list).
+ */
 export function cutoffVocabulary(
   extra: Iterable<string> = [],
 ): CutoffVocabulary {
@@ -180,6 +338,7 @@ export function cutoffVocabulary(
   return {
     words: new Set([...base.words, ...added.words]),
     heads: new Set([...base.heads, ...added.heads]),
+    names: new Set([...base.names, ...added.names]),
   };
 }
 
@@ -208,10 +367,10 @@ function stepTexts(entries: readonly InstructionEntry[] | undefined): string[] {
   );
 }
 
-/** Each place's words, folded, in order. */
+/** Each place's words, in order. */
 interface Evidence {
   where: CutoffWhere;
-  words: string[];
+  words: Token[];
 }
 
 function evidenceOf(
@@ -224,16 +383,19 @@ function evidenceOf(
       index !== skip && (skip !== undefined || !sameLine(lineText(line), own)),
   );
   const evidence: Evidence[] = [
-    { where: "steps", words: stepTexts(recipe.instructions).flatMap(wordsOf) },
+    {
+      where: "steps",
+      words: stepTexts(recipe.instructions).flatMap(tokensOf),
+    },
     {
       where: "notes",
       words: (recipe.notes ?? []).flatMap((note) =>
-        wordsOf(stepPlainText(note)),
+        tokensOf(stepPlainText(note)),
       ),
     },
     {
       where: "ingredients",
-      words: others.flatMap((line) => wordsOf(stripMarkup(lineText(line)))),
+      words: others.flatMap((line) => tokensOf(stripMarkup(lineText(line)))),
     },
   ];
   /* The other lines' names' last words: ingredients by this recipe's say. */
@@ -287,16 +449,6 @@ function none(
   extra: Partial<CutoffNone> = {},
 ): CutoffNone {
   return { status: "none", why, reason, ...extra };
-}
-
-function matchCase(written: string, completion: string): string {
-  if (written === written.toUpperCase() && written.length > 1) {
-    return completion.toUpperCase();
-  }
-  if (written[0] && written[0] === written[0].toUpperCase()) {
-    return completion[0].toUpperCase() + completion.slice(1);
-  }
-  return completion;
 }
 
 function escapeRegExp(value: string): string {
@@ -356,7 +508,11 @@ export function completeCutoffName(
   }
   const { evidence, lineHeads } = evidenceOf(recipe, index, text);
   const all = evidence.flatMap((each) => each.words);
-  if (all.some((each) => each === word || singular(each) === singular(word))) {
+  if (
+    all.some(
+      (each) => each.word === word || singular(each.word) === singular(word),
+    )
+  ) {
     return none(
       "in-recipe",
       `The recipe itself says “${written}” elsewhere: that is what it calls it.`,
@@ -367,21 +523,23 @@ export function completeCutoffName(
     known.heads.has(identity) ||
     (lineHeads.has(identity) && !DERIVED_RE.test(identity));
   /* Every word the cut-off starts, by what it is (its singular), with the
-   * forms seen and where first. */
-  const found = new Map<
-    string,
-    { forms: Map<string, number>; where: CutoffWhere }
-  >();
+   * forms seen (folded), each form's spellings, and where first. */
+  const found = new Map<string, { forms: Forms; where: CutoffWhere }>();
   for (const place of evidence) {
-    for (const each of place.words) {
+    for (const token of place.words) {
+      const each = token.word;
       if (each.length <= word.length || !each.startsWith(word)) continue;
       const identity = singular(each);
       if (identity === singular(word)) continue;
       const entry = found.get(identity) ?? {
-        forms: new Map<string, number>(),
+        forms: new Map(),
         where: place.where,
       };
-      entry.forms.set(each, (entry.forms.get(each) ?? 0) + 1);
+      const form = entry.forms.get(each) ?? { n: 0, spellings: new Map() };
+      form.n += 1;
+      const spelling = spellingOf(token);
+      form.spellings.set(spelling, (form.spellings.get(spelling) ?? 0) + 1);
+      entry.forms.set(each, form);
       found.set(identity, entry);
     }
   }
@@ -398,19 +556,19 @@ export function completeCutoffName(
   const order: CutoffWhere[] = ["steps", "notes", "ingredients"];
   const identities = new Map<
     string,
-    { forms: Map<string, number>; seen: string[]; where: CutoffWhere }
+    { forms: Forms; seen: string[]; where: CutoffWhere }
   >();
   const knownHere = [...known.words].filter((each) => each.startsWith(word));
   for (const [identity, entry] of found) {
     const base =
       baseAmong(identity, bases) ?? baseAmong(identity, knownHere) ?? identity;
     const into = identities.get(base) ?? {
-      forms: new Map<string, number>(),
-      seen: [],
+      forms: new Map(),
+      seen: [] as string[],
       where: entry.where,
     };
     if (base === identity) {
-      for (const [form, n] of entry.forms) into.forms.set(form, n);
+      for (const [form, seen] of entry.forms) into.forms.set(form, seen);
     }
     into.seen.push(...entry.forms.keys());
     if (order.indexOf(entry.where) < order.indexOf(into.where)) {
@@ -438,10 +596,27 @@ export function completeCutoffName(
       { word, candidates: seen },
     );
   }
-  /* The form the recipe writes most, the first seen on a tie. */
-  const completion = [...entry.forms.entries()].sort(
-    (a, b) => b[1] - a[1],
-  )[0][0];
+  /* Dc9: a line that already names something ("brisket flat": brisket) is
+   * completed only into another known name, never past one ("brisket
+   * flatbread"). The words before the cut-off are read from the right. */
+  const before = nameWords.slice(0, -1).map(singular);
+  const namesAlready = before.some((_, at) =>
+    known.names.has(before.slice(at).join(" ")),
+  );
+  if (namesAlready) {
+    const completed = [...before, identity];
+    const intoKnown = completed
+      .slice(0, -1)
+      .some((_, at) => known.names.has(completed.slice(at).join(" ")));
+    if (!intoKnown) {
+      return none(
+        "extends-name",
+        `“${before.join(" ")}” is already a name, and “${completed.join(" ")}” is not one.`,
+        { word, candidates: [identity] },
+      );
+    }
+  }
+  const completion = completionOf(identity, entry.forms);
   const label = named.label;
   const at = label.toLowerCase().lastIndexOf(last);
   return {
@@ -452,23 +627,73 @@ export function completeCutoffName(
       at >= 0
         ? `${label.slice(0, at)}${completion}${label.slice(at + last.length)}`
         : completion,
-    text: replaceLast(text, written, matchCase(written, completion)),
+    text: replaceWord(text, written, completion),
     where: entry.where,
     reason: `${capitalize(CUTOFF_WHERE_WORDS[entry.where])} say ${completion}.`,
   };
 }
 
-/** The last `word` in `text` (between non-letters) put as `by`. */
-function replaceLast(text: string, word: string, by: string): string {
+/** An identity's forms (folded), each with its count and its spellings. */
+type Forms = Map<string, { n: number; spellings: Map<string, number> }>;
+
+/**
+ * A word as the recipe spells it (finding 2): accents and inner capitals
+ * kept ("Gruyère", "RumChata"); a capital that only opens a sentence, or a
+ * word in capitals throughout, says nothing about the name and is lowered.
+ */
+function spellingOf(token: Token): string {
+  const { raw } = token;
+  if (raw.length > 1 && raw === raw.toUpperCase()) return raw.toLowerCase();
+  if (token.opens) return raw.charAt(0).toLowerCase() + raw.slice(1);
+  return raw;
+}
+
+/** The entry the most counted wins, the first seen on a tie. */
+function mostOf<T>(counts: Map<T, number>): T {
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+}
+
+/**
+ * The word a completion writes (Dc3): the singular when the recipe writes
+ * it, else the singular of the form it writes most, when that is the
+ * plural cut short ("creams" → "cream"; "berries" stays "berries"), each as
+ * the recipe spells it most.
+ */
+function completionOf(identity: string, forms: Forms): string {
+  const form =
+    forms.get(identity) !== undefined
+      ? identity
+      : mostOf(new Map([...forms].map(([each, seen]) => [each, seen.n])));
+  const spelling = mostOf(forms.get(form)!.spellings);
+  return form !== identity &&
+    form.startsWith(identity) &&
+    spelling.length === form.length
+    ? spelling.slice(0, identity.length)
+    : spelling;
+}
+
+/** The line's case on a completion that keeps the recipe's spelling. */
+function matchCase(written: string, completion: string): string {
+  if (written === written.toUpperCase() && written.length > 1) {
+    return completion.toUpperCase();
+  }
+  if (written[0] && written[0] === written[0].toUpperCase()) {
+    return completion.charAt(0).toUpperCase() + completion.slice(1);
+  }
+  return completion;
+}
+
+/**
+ * Every `word` in `text` (between non-letters, any case) completed as `by`,
+ * each in its own case (finding 3: "butterm (or butterm substitute)" is one
+ * cut-off written twice).
+ */
+function replaceWord(text: string, word: string, by: string): string {
   const pattern = new RegExp(
-    `(?<!\\p{L})${escapeRegExp(word)}(?!\\p{L})`,
-    "gu",
+    `(?<![\\p{L}\\p{M}])${escapeRegExp(word)}(?![\\p{L}\\p{M}])`,
+    "giu",
   );
-  let at = -1;
-  for (const match of text.matchAll(pattern)) at = match.index;
-  return at < 0
-    ? text
-    : `${text.slice(0, at)}${by}${text.slice(at + word.length)}`;
+  return text.replace(pattern, (each) => matchCase(each, by));
 }
 
 function capitalize(text: string): string {

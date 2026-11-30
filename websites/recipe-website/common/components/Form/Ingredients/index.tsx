@@ -456,6 +456,7 @@ function IngredientRow({
             type="button"
             onClick={startEditing}
             aria-describedby={flags.length ? `${id}-flag` : undefined}
+            data-ingredient-line=""
             /* Named with its number and the line as read: the columns'
              * text runs together in an accessible name otherwise. */
             aria-label={`Ingredient ${number}: ${readable || "empty"}`}
@@ -839,8 +840,11 @@ export function IngredientsSection({
    * says what the row was, with Undo, while the row holds what it wrote. */
   const notes = useStore(form.store, (state) => state.values.notes);
   const known = useMemo(
-    () => cutoffVocabulary((bankEntries ?? []).map((entry) => entry.key)),
-    [bankEntries],
+    () =>
+      cutoffVocabulary(
+        [...(bankEntries ?? []), ...savedEntries].map((entry) => entry.key),
+      ),
+    [bankEntries, savedEntries],
   );
   const cutoffs = useMemo(
     () =>
@@ -852,25 +856,30 @@ export function IngredientsSection({
       ),
     [lines, instructions, notes, known],
   );
+  /* Keyed by the row (`rowKeys`), not its text: another row that already
+   * reads "1/4 cup buttermilk" is not the accepted one (53c review
+   * finding 4), and a moved row keeps its note. */
   const [dismissedCutoffs, setDismissedCutoffs] = useState<readonly string[]>(
     [],
   );
   const [acceptedCutoffs, setAcceptedCutoffs] = useState<
-    readonly (CutoffSuggestion & { after: string })[]
-  >([]);
-  const cutoffKey = (each: { before: string; text: string }) =>
-    `${each.before}\u0000${each.text}`;
+    Readonly<Record<string, CutoffSuggestion & { after: string }>>
+  >({});
+  const cutoffKey = (row: string, each: { before: string; text: string }) =>
+    `${row}\u0000${each.before}\u0000${each.text}`;
   const cutoffOf = (index: number): ReactNode => {
     if (editing === index) return null;
+    const row = rowKeys[index];
     const stored = lines[index]?.ingredient ?? "";
-    const accepted = acceptedCutoffs.find((each) => each.after === stored);
+    const held = row === undefined ? undefined : acceptedCutoffs[row];
+    const accepted = held && held.after === stored ? held : undefined;
     const offered = accepted ? undefined : cutoffs.get(index);
     const shown =
       accepted ??
-      (offered && !dismissedCutoffs.includes(cutoffKey(offered))
+      (offered && !dismissedCutoffs.includes(cutoffKey(row, offered))
         ? offered
         : undefined);
-    if (!shown) return null;
+    if (!shown || row === undefined) return null;
     return (
       <CutoffNote
         number={index + 1}
@@ -884,20 +893,24 @@ export function IngredientsSection({
         onAccept={() => {
           if (!offered || lines[index]?.ingredient !== offered.before) return;
           setLine(index, (old) => ({ ...old, ingredient: offered.text }));
-          setAcceptedCutoffs((old) => [
-            ...old.filter((each) => each.after !== offered.text),
-            { ...offered, after: offered.text },
-          ]);
+          setAcceptedCutoffs((old) => ({
+            ...old,
+            [row]: { ...offered, after: offered.text },
+          }));
         }}
         onDismiss={() => {
           if (offered) {
-            setDismissedCutoffs((old) => [...old, cutoffKey(offered)]);
+            setDismissedCutoffs((old) => [...old, cutoffKey(row, offered)]);
           }
         }}
         onUndo={() => {
           if (!accepted) return;
           setLine(index, (old) => ({ ...old, ingredient: accepted.before }));
-          setAcceptedCutoffs((old) => old.filter((each) => each !== accepted));
+          setAcceptedCutoffs((old) => {
+            const rest = { ...old };
+            delete rest[row];
+            return rest;
+          });
         }}
       />
     );

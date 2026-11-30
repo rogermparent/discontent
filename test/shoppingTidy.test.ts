@@ -45,6 +45,7 @@ import {
   tidyPrompt,
   tidyThinks,
   trimSteps,
+  withRecipeRenames,
 } from "../websites/recipe-website/editor/controller/llm/shoppingTidy";
 import {
   STREAM_AFTER_MS,
@@ -54,10 +55,12 @@ import {
 } from "../websites/recipe-website/editor/controller/llm/client";
 import {
   PACKAGE_GUESS_WARNING,
+  TIDY_LIMITS,
   parseTidyRun,
   serializeTidyRun,
   tidyRunView,
   type TidyRun,
+  type TidySuggestion,
 } from "recipe-website-common/util/shoppingTidy";
 import {
   buildShoppingView,
@@ -924,5 +927,37 @@ describe("renames from the recipe's own words (53c)", () => {
     const runs = await readTidyRuns(ctx);
     const latest = runs.find((each) => each.id !== run.id)!;
     expect(latest.suggestions).toEqual([]);
+  });
+
+  it("the recipe's cards and the model's are capped together (the 53c review)", () => {
+    const card = (n: number): TidySuggestion => ({
+      id: `run-${n}`,
+      kind: "rename",
+      title: `Rename row ${n}`,
+      reason: "A reason.",
+      ops: [{ op: "rename", ids: [`item-${n}`], name: `name ${n}` }],
+      warnings: [],
+    });
+    const model = Array.from({ length: TIDY_LIMITS.suggestions }, (_, n) =>
+      card(n + 2),
+    );
+    const merged = withRecipeRenames(
+      { suggestions: [card(1)], leftOut: [] },
+      { suggestions: model, leftOut: [] },
+      "run",
+    );
+    expect(merged.suggestions).toHaveLength(TIDY_LIMITS.suggestions);
+    expect(merged.suggestions[0]).toMatchObject({
+      id: "run-1",
+      by: "recipe",
+      title: "Rename row 1",
+    });
+    expect(merged.suggestions.at(-1)).toMatchObject({
+      id: `run-${TIDY_LIMITS.suggestions}`,
+      title: `Rename row ${TIDY_LIMITS.suggestions}`,
+    });
+    expect(merged.leftOut).toEqual([
+      `1 more suggestions past the first ${TIDY_LIMITS.suggestions} were not shown.`,
+    ]);
   });
 });

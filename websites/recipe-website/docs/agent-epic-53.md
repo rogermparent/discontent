@@ -184,8 +184,14 @@ reason.
   `CUTOFF_KNOWN_EXTRA` (butt, mince, hock, shank, loin, chuck, rump, flank,
   chop, tip — real words the lists lack, found by the corpus measure:
   "pork butt" was read as a cut-off "butter" and "pork mince" as
-  "minced"); callers add the grams bank's keys (the edit page's surface,
-  the tidy's `readGramsBank`). Words seen across recipes are **not** used
+  "minced"), plus `CUTOFF_DRINK_NAMES` (the review's finding 1: the aisle
+  list leaves spirits out, so "2 oz gin" beside "ginger beer" read as a
+  cut-off ginger, "rum" beside "RumChata" and "port" beside "portobello"
+  likewise — the drink `spirit` term's children, what they hold, liqueurs,
+  bitters and mixers, built in because the edit page has no terms to
+  read); callers add the grams bank's keys (the edit page's surface with
+  the entries saved this visit, the tidy's `readGramsBank`) and, in the
+  tidy, the on-hand list (`readInventory`). Words seen across recipes are **not** used
   (the corpus held the typo itself, and the edit page would need the
   whole corpus fetched): the measure below shows the built-in set is
   enough.
@@ -200,9 +206,15 @@ reason.
   counts as its base when the base is another candidate or a known word
   ("buttered" is butter, "creamy" cream, "baking" bake), so "butte" with
   "a buttered pan" and "the buttermilk" is two words: nothing, and the
-  reason says "fits both butter and buttermilk". The completion is written
-  as the recipe writes it most often (the first seen on a tie), in the
-  line's case, replacing only that word in the stored line (markup kept).
+  reason says "fits both butter and buttermilk". The completion is the
+  singular when the recipe writes it at all, else the singular of the
+  plural it writes most when that is the plural cut short ("crea" with
+  "the two creams" → "cream"; "blueberries" stays), spelled as the recipe
+  spells it most — accents and inner capitals kept ("gruy" → "Gruyère",
+  "RumChata"), a capital that only opens a sentence or a word in capitals
+  throughout lowered — then put in the line's case. Every place the line
+  writes the cut-off word is completed ("1 cup butterm (or butterm
+  substitute)" → both), markup kept (the review's findings 2, 3 and 6).
 - **Dc4 — The completion must name an ingredient:** a known name's last
   word (a head; a descriptor such as "minced" in "minced garlic" is no
   head), or another line's name's last word that is not an `-ed/-ing/-ly/-y`
@@ -223,7 +235,9 @@ reason.
   recipe card carries `by: "recipe"`, shows "Found in the recipe" where a
   model card says "Suggested by …", and Accept writes the layer as the
   person's (`by: {kind: "you"}`, commit "… (from the recipe)"), not the
-  model's. Not on a revise (a note on one card). A row two recipes would
+  model's. The recipe's cards and the model's together are capped at
+  `TIDY_LIMITS.suggestions` (40); the model's past the cap are left out,
+  saying how many. Not on a revise (a note on one card). A row two recipes would
   complete apart gets nothing. The model is still told nothing about the
   rename (its own dedupe covers a repeat), and when the model call fails
   the run fails as before, the recipe's rename with it.
@@ -232,14 +246,25 @@ reason.
   `make-tape[data-kind=missing]`), "“butterm” looks cut off. The recipe’s
   steps say buttermilk.", Accept / Dismiss. Accept rewrites the line and
   the row says "Changed from “butterm”. Not saved yet." with Undo (focus
-  moves to it); Undo puts the line back and the offer with it; Dismiss
-  hides it for this visit. The offer is worked out live from the form's
+  moves to it); Undo puts the line back and the offer with it (focus back
+  on Accept); Dismiss hides it for this visit (focus on the row's line).
+  Accepted and dismissed state is keyed by the row (the form's stable row
+  keys), not its text: another row that already reads what Accept wrote
+  is not the accepted one (the review's findings 4 and 5). The offer is
+  worked out live from the form's
   lines, steps and notes (so a step edit can bring one or take it away),
   is hidden on the row being typed in, and does not hold Save. Accepted
   state lives in the section (a remount, Edit with AI, forgets it: the line
   keeps its new text and, now a known name, is offered nothing).
 - **Dc8 — No import rule.** An import lands in the same edit form, so its
   draft shows the same offer; the 38c tidy rules are unchanged.
+- **Dc9 — Never past a known name** (the review's finding 6). When the
+  words before the cut-off already name something known ("brisket flat":
+  brisket), the completion is offered only when it makes another known
+  name ("green oni" → "green onion"), never "brisket flatbread"; the why
+  is `extends-name`. A rule rather than a longer list of cuts (flat,
+  point…) in `CUTOFF_KNOWN_EXTRA`. "white vin" still completes: "white"
+  alone names nothing.
 
 ### Results (53c)
 

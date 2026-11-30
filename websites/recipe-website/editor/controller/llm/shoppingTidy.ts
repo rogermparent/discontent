@@ -415,8 +415,8 @@ function recipeStepsOf(
 
 /**
  * 53c: the renames the recipes' own words settle ("butterm" → "buttermilk",
- * the steps say so), known names being the built-in vocabulary and the
- * grams bank's.
+ * the steps say so), known names being the built-in vocabulary, the grams
+ * bank's and the on-hand list's ("Gnista" is no cut-off).
  */
 async function recipeRenames(
   ctx: CurationContext,
@@ -426,9 +426,16 @@ async function recipeRenames(
 ): Promise<CutoffTidyAnswer[]> {
   if (recipes.size === 0) return [];
   const { readGramsBank } = await import("../curation/conversions");
-  const bank = await readGramsBank(ctx).catch(() => []);
+  const { readInventory } = await import("../curation/inventory");
+  const [bank, onHand] = await Promise.all([
+    readGramsBank(ctx).catch(() => []),
+    readInventory(ctx).then(
+      (read) => read.items,
+      () => [],
+    ),
+  ]);
   return tidyCutoffRenames(rows, items, recipes, {
-    known: cutoffVocabulary(bank.map((entry) => entry.key)),
+    known: cutoffVocabulary([...bank.map((entry) => entry.key), ...onHand]),
   });
 }
 
@@ -693,7 +700,8 @@ function renameKey(op: TidySuggestion["ops"][number]): string | undefined {
  * are deduped against them: a model card that only renames rows as one of
  * them does is left out, saying so; one that renames such a row to
  * something else stays, warned with what the recipe says. Numbered again
- * from 1.
+ * from 1, and no more than `TIDY_LIMITS.suggestions` in all: the model's
+ * past the cap are left out, saying how many.
  */
 export function withRecipeRenames(
   own: { suggestions: TidySuggestion[]; leftOut: string[] },
@@ -748,8 +756,15 @@ export function withRecipeRenames(
         : each,
     );
   }
+  const all = [...ours, ...kept];
+  const capped = all.slice(0, TIDY_LIMITS.suggestions);
+  if (all.length > capped.length) {
+    leftOut.push(
+      `${all.length - capped.length} more suggestions past the first ${TIDY_LIMITS.suggestions} were not shown.`,
+    );
+  }
   return {
-    suggestions: [...ours, ...kept].map((each, index) => ({
+    suggestions: capped.map((each, index) => ({
       ...each,
       id: tidySuggestionId(runId, index),
     })),

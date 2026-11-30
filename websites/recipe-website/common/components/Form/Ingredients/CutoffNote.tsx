@@ -5,7 +5,8 @@
  * completion the recipe's own words give — "Did you mean buttermilk? — from
  * the steps" — with Accept and Dismiss, in 45b's dashed tape. Nothing
  * changes until Accept (`ai-changes-need-approval`); once accepted the row
- * says what it was, with Undo, until Save.
+ * says what it was, with Undo, until Save. Focus follows each button that
+ * goes away: Accept → Undo, Undo → Accept, Dismiss → the row's line.
  */
 import { useEffect, useRef } from "react";
 import { Button } from "@discontent/component-library/components/Button";
@@ -54,14 +55,16 @@ export function CutoffNote({
   onDismiss: () => void;
   onUndo: () => void;
 }) {
-  /* Accept swaps the buttons for Undo: focus follows, not to the page. */
+  /* Accept swaps the buttons for Undo and Undo swaps them back: focus
+   * follows, not to the page (53c review finding 5). */
   const undoRef = useRef<HTMLButtonElement>(null);
-  const acceptedHere = useRef(false);
+  const acceptRef = useRef<HTMLButtonElement>(null);
+  const noteRef = useRef<HTMLDivElement>(null);
+  const movedHere = useRef(false);
   useEffect(() => {
-    if (offer.status === "accepted" && acceptedHere.current) {
-      acceptedHere.current = false;
-      undoRef.current?.focus();
-    }
+    if (!movedHere.current) return;
+    movedHere.current = false;
+    (offer.status === "accepted" ? undoRef : acceptRef).current?.focus();
   }, [offer.status]);
   if (offer.status === "accepted") {
     return (
@@ -80,7 +83,10 @@ export function CutoffNote({
           size="sm"
           className="h-7 px-2 text-xs max-sm:h-11"
           aria-label={`Undo ${offer.completion} on ingredient ${number}`}
-          onClick={onUndo}
+          onClick={() => {
+            movedHere.current = true;
+            onUndo();
+          }}
         >
           Undo
         </Button>
@@ -89,6 +95,7 @@ export function CutoffNote({
   }
   return (
     <div
+      ref={noteRef}
       role="group"
       aria-label={`Ingredient ${number}: did you mean ${offer.completion}?`}
       className="mt-1 flex flex-col gap-1.5 rounded-md border border-dashed border-border px-2 py-1.5 text-sm sm:ml-[1.875rem]"
@@ -105,12 +112,13 @@ export function CutoffNote({
       </p>
       <div className="flex flex-wrap gap-2">
         <Button
+          ref={acceptRef}
           variant="outline"
           size="sm"
           className="h-7 px-2 text-xs max-sm:h-11"
           aria-label={`Accept ${offer.completion} for ingredient ${number}`}
           onClick={() => {
-            acceptedHere.current = true;
+            movedHere.current = true;
             onAccept();
           }}
         >
@@ -121,7 +129,14 @@ export function CutoffNote({
           size="sm"
           className="h-7 px-2 text-xs max-sm:h-11"
           aria-label={`Dismiss ${offer.completion} for ingredient ${number}`}
-          onClick={onDismiss}
+          onClick={() => {
+            /* The note goes; the row's line (its edit button) stays. */
+            const line = noteRef.current
+              ?.closest("li")
+              ?.querySelector<HTMLElement>("[data-ingredient-line]");
+            onDismiss();
+            line?.focus();
+          }}
         >
           Dismiss
         </Button>

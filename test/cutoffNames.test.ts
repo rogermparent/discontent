@@ -107,7 +107,7 @@ describe("completeCutoffName", () => {
     ).toMatchObject({ why: "known" });
   });
 
-  it("a plural is the same word; plurals complete as the recipe writes them", () => {
+  it("a plural is the same word; a completion prefers the singular", () => {
     expect(
       completeCutoffName("2 egg", {
         ingredients: ["2 egg"],
@@ -121,7 +121,8 @@ describe("completeCutoffName", () => {
         instructions: [{ text: "Peel the quenepas." }],
       }),
     ).toMatchObject({ why: "in-recipe" });
-    /* "pota" → "potatoes", as the steps write it, whichever form is used most. */
+    /* "pota" → "potato": the singular, which the steps write too, wins over
+     * the plural they write more (the 53c review). */
     expect(
       completeCutoffName("2 lb pota, peeled", {
         ingredients: ["2 lb pota, peeled"],
@@ -132,9 +133,23 @@ describe("completeCutoffName", () => {
       }),
     ).toMatchObject({
       status: "complete",
-      completion: "potatoes",
-      text: "2 lb potatoes, peeled",
+      completion: "potato",
+      text: "2 lb potato, peeled",
     });
+    /* Only the plural written: its singular, when that is the plural cut
+     * short ("creams" → "cream"), else the plural as written. */
+    expect(
+      completeCutoffName("1 cup crea", {
+        ingredients: ["1 cup crea"],
+        instructions: [{ text: "Whisk the two creams together." }],
+      }),
+    ).toMatchObject({ completion: "cream", text: "1 cup cream" });
+    expect(
+      completeCutoffName("1 cup blueber", {
+        ingredients: ["1 cup blueber"],
+        instructions: [{ text: "Fold in the blueberries." }],
+      }),
+    ).toMatchObject({ completion: "blueberries" });
   });
 
   it("a word only in the title or description is not counted (Dc2)", () => {
@@ -192,7 +207,7 @@ describe("completeCutoffName", () => {
       completeCutoffName("1 cup quen", {
         ingredients: ["1 cup quen", "2 quenepas, peeled"],
       }),
-    ).toMatchObject({ status: "complete", completion: "quenepas" });
+    ).toMatchObject({ status: "complete", completion: "quenepa" });
   });
 
   it("the recipe's own word, too short a word, and a heading propose nothing", () => {
@@ -264,6 +279,93 @@ describe("completeCutoffName", () => {
         ],
       }),
     ).toMatchObject({ completion: "buttermilk", where: "steps" });
+  });
+});
+
+describe("the 53c review", () => {
+  it("knows the bar's names: gin, rum and port are no cut-offs (finding 1)", () => {
+    const buck: CutoffRecipe = {
+      ingredients: ["2 oz gin", "4 oz ginger beer", "1 lime wedge"],
+      instructions: [{ text: "Top with the ginger beer." }],
+    };
+    expect(completeCutoffName("2 oz gin", buck, { index: 0 })).toMatchObject({
+      status: "none",
+      why: "known",
+    });
+    expect(
+      completeCutoffName("2 oz rum", {
+        ingredients: ["2 oz rum", "1 oz RumChata"],
+        instructions: [{ text: "Shake the rum and RumChata with ice." }],
+      }),
+    ).toMatchObject({ why: "known" });
+    expect(
+      completeCutoffName("1/2 cup port", {
+        ingredients: ["1/2 cup port", "4 portobello mushrooms"],
+        instructions: [{ text: "Deglaze the portobellos with the wine." }],
+      }),
+    ).toMatchObject({ why: "known" });
+    const known = builtInVocabulary();
+    for (const word of ["gin", "rum", "vodka", "tequila", "mezcal", "port"]) {
+      expect(known.heads.has(word), word).toBe(true);
+    }
+  });
+
+  it("writes the recipe's spelling: accents and inner capitals kept (finding 2)", () => {
+    expect(
+      completeCutoffName("4 oz gruy, grated", {
+        ingredients: ["4 oz gruy, grated", "1 cup Gruyère cheese"],
+        instructions: [{ text: "Sprinkle the Gruyère over the top." }],
+      }),
+    ).toMatchObject({
+      status: "complete",
+      completion: "Gruyère",
+      text: "4 oz Gruyère, grated",
+    });
+    expect(
+      completeCutoffName("2 jalap, seeded", {
+        ingredients: ["2 jalap, seeded", "2 jalapeños"],
+      }),
+    ).toMatchObject({ completion: "jalapeño", text: "2 jalapeño, seeded" });
+    /* A capital that only opens a sentence is no spelling. */
+    expect(
+      completeCutoffName("1/4 cup butterm", {
+        ingredients: ["1/4 cup butterm"],
+        instructions: [{ text: "Buttermilk: stir it well first." }],
+      }),
+    ).toMatchObject({ completion: "buttermilk", text: "1/4 cup buttermilk" });
+  });
+
+  it("completes every place the line writes the cut-off (finding 3)", () => {
+    expect(
+      completeCutoffName("1 cup butterm (or butterm substitute)", {
+        ingredients: ["1 cup butterm (or butterm substitute)"],
+        instructions: [{ text: "Add the buttermilk." }],
+      }),
+    ).toMatchObject({
+      status: "complete",
+      text: "1 cup buttermilk (or buttermilk substitute)",
+    });
+  });
+
+  it("never completes past a known name (Dc9)", () => {
+    expect(
+      completeCutoffName("3 lb brisket flat", {
+        ingredients: ["3 lb brisket flat"],
+        instructions: [{ text: "Slice thin and serve on flatbread." }],
+      }),
+    ).toMatchObject({
+      status: "none",
+      why: "extends-name",
+      reason:
+        "“brisket” is already a name, and “brisket flatbread” is not one.",
+    });
+    /* Into another known name is fine: green onions are a name. */
+    expect(
+      completeCutoffName("4 green oni, sliced", {
+        ingredients: ["4 green oni, sliced"],
+        instructions: [{ text: "Scatter the onions on top." }],
+      }),
+    ).toMatchObject({ status: "complete", name: "green onion" });
   });
 });
 
