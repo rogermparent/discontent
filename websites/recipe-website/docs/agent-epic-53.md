@@ -712,6 +712,19 @@ recipe-website exec tsc --noEmit`: clean on the head.
   `preferred-sources`, **12 passed** (2.5 min).
 - No real model was run. The cases (e–j) are the orchestrator's to rerun
   after merge (w03). The case runner keeps the approval off (Db8).
+- **After the review fixes** (the finisher, `3abd2a11` + `4e1637fc`, then
+  `origin/main` with 53c's #389 merged in; only this doc overlapped):
+  - Before/after: on the old source, with the new tests, 8 of the 30 in
+    `curatorAutoApprove` + `preferredSources` failed: findings 1, 2, 3, 5
+    and 6 each had one. Findings 4 and 7 add coverage of code that already
+    worked. All 30 pass on the fix.
+  - The 17 curator / preferred-sources / linked files: **241 / 241**.
+  - On the merged head: typecheck and export `tsc` clean; full
+    `pnpm exec vitest run` **4,765 / 4,765, 224 files** (no load
+    timeouts this time).
+  - Playwright, Docker, production: `curator-intents`,
+    `preferred-sources` and `curator` specs, **20 passed** (3.6 min). No spec changed,
+    so no dev-mode run.
 
 #### Roger to confirm (53b)
 
@@ -733,6 +746,16 @@ recipe-website exec tsc --noEmit`: clean on the head.
    one is asked first.
 8. Db14: only a `slug_conflict` failure offers "Import as …". Every other
    failure stays final.
+9. Db3-1: a preferred page whose dry run would also import linked recipes
+   (50e) stays held, so the curator's one commit is the whole write. A
+   page linking only recipes you already have is still approved.
+10. Db5-1: the curator's import commits as "Recipe curator" with your
+    email (the run was yours), and its subject says "approved by the
+    curator: preferred source <site>".
+11. Db4-1: a bare blog platform (`blogspot.com`, `wordpress.com`,
+    `substack.com`, `github.io`) can no longer be saved as a preferred
+    source. Name the blog itself (`myblog.blogspot.com`). A saved list
+    holding one now fails its check and reads as the default (Sally's).
 
 ## 53d — A shorter prompt for Claude
 
