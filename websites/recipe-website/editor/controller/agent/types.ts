@@ -165,6 +165,13 @@ export interface AgentToolResultMessage {
    * exactly as asked or narrowed, when the person saves it.
    */
   held?: AgentHeld;
+  /**
+   * 52a: the call's arguments the loop unwrapped from JSON text before it
+   * ran (`coerceInput`), as paths (`recipe`, `sections[0].lines`). The call
+   * keeps the model's own input; a held write's review unwraps the same
+   * paths (`heldCalls`) so it applies what ran. Never sent to the model.
+   */
+  coerced?: string[];
 }
 
 /**

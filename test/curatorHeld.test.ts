@@ -10,7 +10,8 @@
 // the tag that names it), narrows a tag, skips the rest, refuses a second
 // decision or a widened add; What changed and the recent runs count what was
 // saved; a follow-up's model is told what was decided; the CLI's runs still
-// write at once; the per-ask model choice.
+// write at once; the per-ask model choice; a create sent as JSON text is
+// held and applied as the object that ran (52a).
 
 import { mkdtemp, rm } from "fs-extra";
 import { tmpdir } from "os";
@@ -32,6 +33,7 @@ import {
   heldCalls,
   heldPhrase,
   narrowedAdd,
+  unwrapPaths,
 } from "../websites/recipe-website/editor/controller/agent/held";
 import {
   applyReview,
@@ -410,6 +412,64 @@ describe("a held run", () => {
     /* The review file goes with its job. */
     await pruneJobs(dir, { force: true, count: 0, maxAgeMs: 0 });
     expect(await pathExists(reviewPath(dir, started.job))).toBe(false);
+  });
+
+  it("holds a create sent as JSON text, and Save applies the object that ran (52a)", async () => {
+    stubFetch([
+      {
+        content: [
+          toolUse("toolu_01", "recipe_create", { recipe: JSON.stringify(PIE) }),
+        ],
+        stop: "tool_use",
+      },
+      { content: [text("I propose the pie.")] },
+    ]);
+    const started = await startAgentRun(ctx, {
+      prompt: "make an apple pie",
+      hold: true,
+    });
+    await started.done;
+    expect(await exists("apple-pie")).toBe(false);
+
+    const records = await recordsOf(started.job);
+    const [held] = heldCalls(records);
+    expect(held).toMatchObject({
+      tool: "recipe_create",
+      input: { recipe: PIE },
+      held: { name: "Apple Pie", slug: "apple-pie" },
+    });
+    /* The transcript keeps the call as the model sent it, and the paths. */
+    const result = historyOf(records).find(
+      (message) => message.role === "tool",
+    );
+    expect(result).toMatchObject({ coerced: ["recipe"] });
+
+    const review = await curatorReview(started.job, { dir, contentDirectory });
+    expect(review.calls.map((call) => call.phrase)).toEqual([
+      "Create “Apple Pie”",
+    ]);
+    const after = await applyReview(
+      started.job,
+      [{ call: held.id, apply: true }],
+      { ctx, dir },
+    );
+    expect(after.calls.map((call) => call.state)).toEqual(["applied"]);
+    expect(await exists("apple-pie")).toBe(true);
+  });
+
+  it("unwraps a held call's coerced paths, and skips one that no longer parses", () => {
+    expect(
+      unwrapPaths({ a: [{ b: '{"c":1}' }], d: '["e"]', f: "x" }, [
+        "a[0].b",
+        "d",
+        "f",
+        "g.h",
+      ]),
+    ).toEqual({ a: [{ b: { c: 1 } }], d: ["e"], f: "x" });
+    expect(unwrapPaths('{"a":1}', ["input"])).toEqual({ a: 1 });
+    expect(unwrapPaths({ a: '{"b":"[1]"}' }, ["a", "a.b"])).toEqual({
+      a: { b: [1] },
+    });
   });
 
   it("refuses an add the model did not ask for, and a tag left with none is skipped", async () => {

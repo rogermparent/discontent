@@ -8,7 +8,8 @@
  *   (arguments that are not a JSON object), an unknown tool, an input that
  *   fails the tool's schema (`checkInput`), or a tool that throws — each
  *   goes back to the model as `{"error": …}` with `isError`, so it can try
- *   again.
+ *   again. Before the check, an object or array sent as JSON text is
+ *   unwrapped (`coerceInput`, 52a) and the tool's step names it.
  * - **Budgets** (E3, Ea9) are checked before the thing they pay for:
  *   turns and tokens before a model call, tool calls before a tool call;
  *   wall time throughout — its timer aborts the model call or the tool in
@@ -26,7 +27,8 @@
  *   fits — and a prompt that still does not fit is never sent
  *   (`budget:context`). Each new result is capped to its share of the room
  *   left (`resultCapFor`). The transcript keeps trimmed results whole,
- *   marked `trimmed`.
+ *   marked `trimmed`. A follow-up starts with the earlier run's page text
+ *   already stubbed (`stubCarried`, 52a).
  * - **In a job** (`job`), each model call is an `agent.turn` step and each
  *   tool call a step named by the tool (`agent.tool` for a name the model
  *   made up), so an import inside it nests (37).
@@ -82,6 +84,11 @@ export interface CallOutcome {
   found?: AgentFound;
   /** 48b: a write held for review, and what the review shows of it. */
   held?: AgentHeld;
+  /**
+   * 52a: the arguments unwrapped from JSON text before the call
+   * (`coerceInput`), for the tool step's log.
+   */
+  coerced?: string[];
   /**
    * 51b: the tool's answer, uncut — what an intent's plan reads (its rows,
    * a held dry run). Never put on a message: the loop picks its fields.
@@ -231,7 +238,19 @@ export function checkInput(
         (type) => typeof type === "string" && typeMatches(input, type),
       )
     ) {
-      return [`${at} should be ${types.join(" or ")}, not ${typeOf(input)}`];
+      /* 52a: a string where an object or array belongs is, from Claude,
+       * usually the value as JSON text — one that did not parse, or
+       * `coerceInput` would have unwrapped it. */
+      const wanted = types.find(
+        (type) => type === "object" || type === "array",
+      );
+      const hint =
+        typeof input === "string" && wanted
+          ? ` — pass the ${wanted} itself, not JSON text`
+          : "";
+      return [
+        `${at} should be ${types.join(" or ")}, not ${typeOf(input)}${hint}`,
+      ];
     }
   }
   if (
@@ -267,6 +286,130 @@ export function checkInput(
     );
   }
   return issues;
+}
+
+/** The types a schema names at its top: its `type`, or what its keys imply. */
+function schemaTypes(schema: Record<string, unknown>): string[] {
+  if (schema.type !== undefined) {
+    return (Array.isArray(schema.type) ? schema.type : [schema.type]).filter(
+      (type): type is string => typeof type === "string",
+    );
+  }
+  if (isObject(schema.properties) || Array.isArray(schema.required)) {
+    return ["object"];
+  }
+  if (schema.items !== undefined) return ["array"];
+  return [];
+}
+
+/** `text` as the object or array it encodes, or `undefined`. */
+function parseStructured(text: string): unknown {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return isObject(parsed) || Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `at` as the step log names it: `recipe`, `items[0].tags`. */
+function coercedPath(at: string): string {
+  return at === "input" ? "input" : at.replace(/^input\.?/, "");
+}
+
+function coerceAt(
+  schema: unknown,
+  value: unknown,
+  at: string,
+  coerced: string[],
+): unknown {
+  if (!isObject(schema)) return value;
+  const branches = (schema.anyOf ?? schema.oneOf) as unknown;
+  if (Array.isArray(branches) && branches.length > 0) {
+    /* Accepted as it is — a string branch takes the string — or the first
+     * branch the unwrapped value fits, else the first that unwrapped
+     * anything (so `checkInput` names what is wrong inside it). */
+    if (checkInput(schema, value, at).length === 0) return value;
+    if (
+      typeof value === "string" &&
+      branches.some(
+        (branch) => isObject(branch) && schemaTypes(branch).includes("string"),
+      )
+    ) {
+      return value;
+    }
+    let fallback: { next: unknown; local: string[] } | undefined;
+    for (const branch of branches) {
+      const local: string[] = [];
+      const next = coerceAt(branch, value, at, local);
+      if (local.length === 0) continue;
+      if (checkInput(branch, next, at).length === 0) {
+        coerced.push(...local);
+        return next;
+      }
+      fallback ??= { next, local };
+    }
+    if (!fallback) return value;
+    coerced.push(...fallback.local);
+    return fallback.next;
+  }
+  let current = value;
+  if (typeof current === "string") {
+    const types = schemaTypes(schema);
+    if (
+      !types.includes("string") &&
+      types.some((type) => type === "object" || type === "array")
+    ) {
+      const parsed = parseStructured(current);
+      if (
+        parsed !== undefined &&
+        types.some((type) => typeMatches(parsed, type))
+      ) {
+        current = parsed;
+        coerced.push(coercedPath(at));
+      }
+    }
+  }
+  if (isObject(current) && isObject(schema.properties)) {
+    let copy: Record<string, unknown> | undefined;
+    for (const [key, property] of Object.entries(schema.properties)) {
+      if (!(key in current) || current[key] === undefined) continue;
+      const next = coerceAt(property, current[key], `${at}.${key}`, coerced);
+      if (next !== current[key]) {
+        copy ??= { ...current };
+        copy[key] = next;
+      }
+    }
+    if (copy) current = copy;
+  }
+  if (Array.isArray(current) && isObject(schema.items)) {
+    const items = schema.items;
+    const list = current;
+    const next = list.map((item, index) =>
+      coerceAt(items, item, `${at}[${index}]`, coerced),
+    );
+    if (next.some((item, index) => item !== list[index])) current = next;
+  }
+  return current;
+}
+
+/**
+ * 52a: `input` with every string the schema wants as an object or array —
+ * at any depth: a property, an item, an `anyOf` / `oneOf` branch — and
+ * whose text parses as one, replaced by the parsed value (Claude sometimes
+ * sends a large nested argument as JSON text). Where the schema also takes
+ * a string, the string stays. `coerced` names the paths unwrapped
+ * (`["recipe"]`); `input` itself is never changed.
+ */
+export function coerceInput(
+  schema: unknown,
+  input: unknown,
+): { input: unknown; coerced: string[] } {
+  const coerced: string[] = [];
+  const next = coerceAt(schema, input, "input", coerced);
+  return { input: next, coerced };
 }
 
 /* ------------------------------------------------------------------ */
@@ -430,6 +573,53 @@ export function trimToFit(
     trimmed += 1;
   }
   return trimmed > 0 ? { trimmed, before, after: estimate } : undefined;
+}
+
+/**
+ * 52a: the tools whose results a follow-up carries as Ea6's stub — page
+ * text (E7's untrusted results), read once for the ask it answered and
+ * fetched again if the follow-up still needs it.
+ */
+export const CARRY_STUB_TOOLS: ReadonlySet<string> = new Set([
+  "page_inspect",
+  "page_inspect_list",
+  "web_fetch",
+]);
+
+/** 52a: a carried page-text result longer than this, in characters, becomes its stub. */
+export const CARRY_STUB_MIN_CHARS = 2_000;
+
+/**
+ * 52a: an earlier run's conversation as a follow-up sends it — every result
+ * of a `CARRY_STUB_TOOLS` tool past `CARRY_STUB_MIN_CHARS` marked `trimmed`
+ * (Ea6's stub: the tool, its size, "call the tool again"), so the first
+ * turn starts near the system prompt and tools instead of re-sending every
+ * page the earlier run read. The calls stay, so the model still sees which
+ * URLs were read. `history` is not changed; the transcript keeps every
+ * result whole (the follow-up copies the earlier one as it is, Ec3).
+ */
+export function stubCarried(history: readonly AgentMessage[]): {
+  messages: AgentMessage[];
+  stubbed: number;
+  /** The characters the stubs stand in for. */
+  chars: number;
+} {
+  let stubbed = 0;
+  let chars = 0;
+  const messages = history.map((message): AgentMessage => {
+    if (
+      message.role !== "tool" ||
+      message.trimmed ||
+      !CARRY_STUB_TOOLS.has(message.name) ||
+      message.content.length <= CARRY_STUB_MIN_CHARS
+    ) {
+      return message;
+    }
+    stubbed += 1;
+    chars += message.content.length;
+    return { ...message, trimmed: true };
+  });
+  return { messages, stubbed, chars };
 }
 
 /* ------------------------------------------------------------------ */
@@ -822,6 +1012,7 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentResult> {
               thrownHint: (message, error) =>
                 nearMissHint(call.name, call.input, message, messages, error),
             });
+            if (ran.coerced) step.set({ coerced: ran.coerced });
             if (ran.isError) step.fail(cap(ran.content, 200));
             return ran;
           },
@@ -869,6 +1060,7 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentResult> {
         ...(outcome.summary ? { summary: outcome.summary } : {}),
         ...(outcome.found ? { found: outcome.found } : {}),
         ...(outcome.held ? { held: outcome.held } : {}),
+        ...(outcome.coerced ? { coerced: outcome.coerced } : {}),
       });
       emit({
         type: "tool.end",
@@ -959,11 +1151,17 @@ export async function runToolCall(
       `unknown tool "${call.name}"; the tools are: ${cap([...tools.keys()].join(", "), 600)}`,
     );
   }
-  const issues = checkInput(tool.inputSchema, call.input);
+  /* 52a: an object or array sent as JSON text, unwrapped first. */
+  const { input, coerced } = coerceInput(tool.inputSchema, call.input);
+  const noted = coerced.length > 0 ? { coerced } : {};
+  const issues = checkInput(tool.inputSchema, input);
   if (issues.length > 0) {
-    return fail(
-      `invalid input for ${tool.name}: ${issues.slice(0, 8).join("; ")}`,
-    );
+    return {
+      ...fail(
+        `invalid input for ${tool.name}: ${issues.slice(0, 8).join("; ")}`,
+      ),
+      ...noted,
+    };
   }
   /**
    * The result as the model reads it: serialized, capped, wrapped (E7) —
@@ -986,12 +1184,12 @@ export async function runToolCall(
       tool.untrusted === true || tool.untrustedResult?.(result) === true;
     const summary = untrusted
       ? undefined
-      : writeSummary(tool.name, call.input, result);
+      : writeSummary(tool.name, input, result);
     const found = untrusted ? undefined : searchFound(tool.name, result);
     /* 48b: a held write, previewed from the uncut answer for the review. */
     const held =
       isHeldTool(tool.name) && isHeldAnswer(result)
-        ? heldPreview(tool.name, call.input, result)
+        ? heldPreview(tool.name, input, result)
         : undefined;
     return {
       content: untrusted ? wrapUntrusted(tool.name, text) : text,
@@ -999,19 +1197,20 @@ export async function runToolCall(
       ...(summary ? { summary } : {}),
       ...(found ? { found } : {}),
       ...(held ? { held } : {}),
+      ...noted,
       raw: result,
     };
   };
   const failed = (error: unknown) => {
     const message = `${tool.name} failed: ${(error as Error)?.message ?? String(error)}`;
     const extra = thrownHint(message, error);
-    return fail(extra ? `${message} ${extra}` : message);
+    return { ...fail(extra ? `${message} ${extra}` : message), ...noted };
   };
 
   let running: Promise<unknown>;
   try {
     running = Promise.resolve(
-      tool.run(call.input, { signal, ...(job ? { job } : {}) }),
+      tool.run(input, { signal, ...(job ? { job } : {}) }),
     );
   } catch (error) {
     /* A `run` that throws before it returns a promise. */
