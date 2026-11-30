@@ -277,6 +277,68 @@ exec tsc --noEmit`: clean.
   its own settings (off unless saved): a taken slug is held under it and
   still counts as a held import.
 
+#### Review fixes (54a)
+
+The review of `a68372d9` found no blockers and six findings, all fixed in
+`7f5f56b4`, then `origin/main` (54b, `5141a1cc`) was merged in. Every new
+or changed test fails on `a68372d9` (10 of them, checked by swapping in its
+`review.ts`, `ReviewPanel.tsx` and route), and passes now.
+
+- **1 (high): the review panel** (Da9). `ReviewPanel.tsx`: a taken row's
+  `curator-review-taken` line and its "Import as …" checkbox, unticked;
+  a failure's retry button; `Decided` says what holds the slug and when an
+  import was saved under your choice.
+  - `test/curatorReviewPanel.test.tsx` (new, 5): the line and the
+    unticked box; Save skips it when left; ticked, it sends `suffix` with
+    the slug; the failure's retry with its slug; the chosen state line.
+  - `curator-intents.spec` gains "open loop: the review panel offers a
+    taken slug's “Import as …”, unticked, and Save sends the choice
+    (54a)". It runs an `any`-intent run with no cards and two held
+    imports, and checks the line, the boxes' states, axe before and after,
+    the posted decisions, and the chosen row's words.
+- **2: the import is not run** (Da3-1). In the "a slug of yours at hold
+  time" test, the plain Import now asks the page server nothing
+  (`fetched` 0), and the chosen import does.
+- **3: the slug shown** (Da3-2). New test: the offer is taken after the
+  card was read. The Save is refused with `slug_conflict`, naming the new
+  slug, with no commit and no decision. Read again, it offers the next
+  slug, which lands. The cards and the panel send `slug`, and the stub
+  and the two e2e assertions now expect it.
+- **4: the state line** (Da8). `chosenWords`, the decision's `chosen` and
+  `takenBy`, and the two existing e2e state lines (53b's retry, 54a's
+  offer) updated.
+- **5: one reservation rule** (Da2-1). Two new tests. In one, an earlier
+  pick whose slug is yours reserves nothing, so the later one's `taken`
+  and recorded `takenBy` name your recipe, not "another pick". In the
+  other, skipping the earlier pick in the same Save lands the later
+  one's "Import as …" under its own slug, with no `renamedFrom` and no
+  `chosen`.
+- **6:** `curatorReviewRoute.test.ts` gains "refuses `suffix` (and a
+  chosen `slug`) on a tagging change, applying nothing" (both 400).
+- `curator-drive/SKILL.md`: a plain `approve` of a taken slug fails before
+  its page is read.
+
+#### Gates after the review fixes (54a)
+
+Every gate ran through the heavy slot, after the merge of `origin/main`.
+
+- `pnpm --filter recipe-editor typecheck` and `pnpm --filter recipe-website
+exec tsc --noEmit`: clean.
+- The curator, linked-recipe, preferred-sources and settings-route files,
+  plus 54b's `agentJobs`, `agentTools`, `agentSkillText` and
+  `specVersions` (26 files): **371 / 371**. `curatorAutoApprove` alone:
+  32 / 32 (29 before, three new).
+- Full `pnpm exec vitest run`: **4,846 / 4,846, 229 files**. No load
+  timeouts this time.
+- Playwright, Docker, production: `curator-intents`, `preferred-sources`
+  and `curator`, **22 passed, 1 flaky** (5.4 min). The flaky one was
+  `curator.spec`'s "holds a run's writes for review: save one, skip one":
+  the status read "Saved 1, skipped 1." but was not focused yet. It is the
+  same flake 53e recorded, and it passed on the retry. No baseline moved.
+- Playwright, Docker, dev mode once (`curator-intents`, changed):
+  **12 passed** (3.5 min).
+- No real model was run.
+
 #### Roger to confirm (54a)
 
 1. Da1/Da3: by default a taken slug waits under its own slug. The card
