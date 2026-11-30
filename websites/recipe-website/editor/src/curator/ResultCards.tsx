@@ -21,6 +21,7 @@ import type { ShoppingListSummary } from "recipe-website-common/util/shoppingLis
 import { siteOf } from "recipe-editor/controller/agent/conversation";
 import {
   AUTO_APPROVED_WORDS,
+  meetsWords,
   renamedWords,
 } from "recipe-editor/controller/agent/held";
 import type { IntentOutcome } from "recipe-editor/controller/agent/intents";
@@ -525,6 +526,15 @@ function OnlineResults({
                 {item.why && (
                   <p className="text-sm text-muted-foreground">{item.why}</p>
                 )}
+                {/* 53e (De4): what the pick said it meets of the ask. */}
+                {meetsWords(item.meets, item.misses) && (
+                  <p
+                    data-testid="curator-meets"
+                    className="text-sm text-muted-foreground"
+                  >
+                    {meetsWords(item.meets, item.misses)}
+                  </p>
+                )}
                 {detail && (
                   <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
                     {detail}
@@ -615,6 +625,23 @@ function OnlineResults({
             ))}
           </ul>
         </>
+      )}
+      {(outcome.alike?.length ?? 0) > 0 && (
+        /* 53e (De1): pages left out as the same dish as a card above. */
+        <div
+          className="flex flex-col gap-1 text-sm"
+          data-testid="curator-alike"
+        >
+          <p className="font-semibold">The same dish as one above, left out:</p>
+          <ul className="flex flex-col gap-1">
+            {outcome.alike?.slice(0, 5).map((item) => (
+              <li key={item.url} className="[overflow-wrap:anywhere]">
+                {item.name}, like “{item.like.name}” from {item.like.site}{" "}
+                <PageLink url={item.url} name={item.name} />
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {outcome.had.length > 0 && (
         <p className="text-sm" data-testid="curator-had">

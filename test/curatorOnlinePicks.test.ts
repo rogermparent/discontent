@@ -1,0 +1,1018 @@
+// @vitest-environment node
+//
+// 53e: the online plan's picks — never two of one dish (`closeDishName`,
+// De1), the ask's constraints given to the pick with each page's
+// ingredients and named in the answer (De4), a wish for variety kept out of
+// the searches and said to the pick (De2), and the constraints searched one
+// by one as well as together (De3). Roger's croquettes run
+// (01M8NQHFVXWBG834E3ATGQNYHV) held three ham croquetas, one dish three
+// times; these tests serve its shape on 127.0.0.1 and drive the plan with a
+// stand-in model (never a real one).
+
+import { mkdtemp, rm } from "fs-extra";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "os";
+import { join } from "path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
+
+import {
+  runAgentJob,
+  type AgentJobResult,
+  type AgentJobSpec,
+} from "../websites/recipe-website/editor/controller/agent/job";
+import {
+  ONLINE_PICK_MEETS_SCHEMA,
+  ONLINE_PICK_SCHEMA,
+  ONLINE_PICK_SYSTEM,
+  ONLINE_PICK_VARIETY_LINE,
+  ONLINE_SEARCH_GAP_MS,
+  asksForVariety,
+  checkMeets,
+  checkPicks,
+  constraintTerms,
+  ingredientSummary,
+  interleaveRows,
+  negatedConstraint,
+  onlineAnswer,
+  searchGapMs,
+  splitConstraints,
+  type OnlineOutcome,
+} from "../websites/recipe-website/editor/controller/agent/intents/online";
+import { notRecipeFile } from "../websites/recipe-website/editor/controller/agent/intents/text";
+import {
+  heldCalls,
+  meetsWords,
+} from "../websites/recipe-website/editor/controller/agent/held";
+import {
+  historyOf,
+  readTranscriptText,
+  transcriptRecords,
+  type TranscriptRecord,
+} from "../websites/recipe-website/editor/controller/agent/transcript";
+import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
+import {
+  createRecipe,
+  readAllRecipeRows,
+} from "../websites/recipe-website/editor/controller/curation/recipes";
+import {
+  jobLabel,
+  jobResources,
+  jobTier,
+} from "../websites/recipe-website/editor/controller/jobs/kinds";
+import { runJob } from "../websites/recipe-website/editor/controller/jobs/run";
+import type {
+  ChatJsonRequest,
+  ChatJsonResult,
+} from "../websites/recipe-website/editor/controller/llm/client";
+import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
+import {
+  callRecords,
+  checkNewImports,
+  parseCases,
+} from "../websites/recipe-website/editor/scripts/agentMeasure";
+import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const MODEL_URL = "http://model.test:11434";
+
+/* ------------------------------------------------------------------ */
+/* The readings in code                                                */
+/* ------------------------------------------------------------------ */
+
+describe("the constraints, read in code (53e)", () => {
+  it("keeps a wish for variety out of what each recipe must meet (De2)", () => {
+    expect(
+      splitConstraints([
+        "uses bechamel or roux gravy",
+        "includes potatoes",
+        "saltine crumb coating",
+        "variety of mix-ins and methods",
+      ]),
+    ).toEqual({
+      must: [
+        "uses bechamel or roux gravy",
+        "includes potatoes",
+        "saltine crumb coating",
+      ],
+      variety: ["variety of mix-ins and methods"],
+    });
+    expect(asksForVariety("Grab three different recipes")).toBe(true);
+    expect(asksForVariety("a variety of mix ins")).toBe(true);
+    expect(asksForVariety("3 pulled pork recipes I don't already have")).toBe(
+      false,
+    );
+  });
+
+  it("reads variety only when it is about the recipes (review, De2-1)", () => {
+    /* What one recipe must use stays a constraint: searched and lettered. */
+    expect(asksForVariety("a mix of cheeses")).toBe(false);
+    expect(asksForVariety("assorted berries")).toBe(false);
+    expect(asksForVariety("various vegetables")).toBe(false);
+    expect(
+      splitConstraints(["a mix of cheeses", "variety of mix-ins and methods"]),
+    ).toEqual({
+      must: ["a mix of cheeses"],
+      variety: ["variety of mix-ins and methods"],
+    });
+    /* About the recipes, or a variety word alone. */
+    expect(asksForVariety("a variety of different mix ins and methods")).toBe(
+      true,
+    );
+    expect(asksForVariety("different methods")).toBe(true);
+    expect(asksForVariety("distinct styles")).toBe(true);
+    expect(asksForVariety("varied")).toBe(true);
+    expect(asksForVariety("a variety")).toBe(true);
+    expect(asksForVariety("different from each other")).toBe(true);
+    expect(asksForVariety(ASK)).toBe(true);
+  });
+
+  it("gives a negated constraint no search of its own (review, De3-1)", () => {
+    expect(negatedConstraint("no dairy")).toBe(true);
+    expect(negatedConstraint("without nuts")).toBe(true);
+    expect(negatedConstraint("doesn't use eggs")).toBe(true);
+    expect(negatedConstraint("dairy-free")).toBe(false);
+    expect(negatedConstraint("includes potatoes")).toBe(false);
+    expect(negatedConstraint("not too sweet")).toBe(true);
+    /* The gap between two open-web searches: 0 under vitest. */
+    expect(searchGapMs()).toBe(0);
+    vi.stubEnv("RECIPE_SEARCH_GAP_MS", "");
+    expect(searchGapMs()).toBe(ONLINE_SEARCH_GAP_MS);
+    vi.stubEnv("RECIPE_SEARCH_GAP_MS", "-5");
+    expect(searchGapMs()).toBe(ONLINE_SEARCH_GAP_MS);
+  });
+
+  it("searches a constraint's own words, not the read's framing (De3)", () => {
+    expect(constraintTerms("uses bechamel or roux gravy")).toBe(
+      "bechamel roux gravy",
+    );
+    expect(constraintTerms("includes potatoes")).toBe("potatoes");
+    expect(constraintTerms("saltine crumb coating")).toBe(
+      "saltine crumb coating",
+    );
+    expect(constraintTerms("in a slow cooker")).toBe("slow cooker");
+    expect(constraintTerms("no dairy")).toBe("no dairy");
+    expect(constraintTerms("with the")).toBe("with the");
+  });
+
+  it("takes search rows in turn from each list (De3)", () => {
+    expect(
+      interleaveRows([["a1", "a2", "a3"], ["b1"], [], ["d1", "d2"]]),
+    ).toEqual(["a1", "b1", "d1", "a2", "d2", "a3"]);
+    expect(interleaveRows([])).toEqual([]);
+  });
+
+  it("sums a page's ingredients for the pick, markup gone (De4)", () => {
+    expect(
+      ingredientSummary({
+        ingredients: [
+          { ingredient: '<Multiplyable baseNumber="2" /> lb russet potatoes' },
+          "1 sleeve <b>saltine</b> crackers",
+          { heading: "For the sauce" },
+          { ingredient: `1 cup ${"very ".repeat(20)}thick béchamel` },
+        ],
+      }),
+    ).toBe(
+      `2 lb russet potatoes; 1 sleeve saltine crackers; ${`1 cup ${"very ".repeat(20)}`.slice(0, 59)}…`,
+    );
+    expect(ingredientSummary({})).toBe("");
+  });
+
+  it("reads which constraints a pick meets by letter or by its words (De4)", () => {
+    const must = ["bechamel or roux gravy", "includes potatoes", "saltine"];
+    expect(checkMeets(["B", "a", "C.", "Z", 3, "B"], must)).toEqual([0, 1, 2]);
+    expect(checkMeets(["includes potatoes"], must)).toEqual([1]);
+    expect(checkMeets(["A) bechamel"], must)).toEqual([0]);
+    expect(checkMeets(["a: the gravy"], must)).toEqual([0]);
+    /* Review, De4-1: words that start with a one-letter word are words. */
+    const coating = [
+      "uses bechamel or roux gravy",
+      "includes potatoes",
+      "saltine crumb coating",
+    ];
+    expect(checkMeets(["a saltine crumb coating"], coating)).toEqual([2]);
+    expect(checkMeets(["potatoes", "C"], coating)).toEqual([1, 2]);
+    expect(checkMeets(["a bechamel sauce"], coating)).toEqual([]);
+    expect(checkMeets([], coating)).toEqual([]);
+    /* Review, De4-2: no list is no judgement, not "meets none". */
+    expect(checkMeets("A", must)).toBeUndefined();
+    expect(checkMeets(undefined, must)).toBeUndefined();
+    expect(
+      checkPicks(
+        {
+          picks: [
+            { n: 2, why: "potato", meets: ["B"] },
+            { n: 2, why: "again", meets: ["A"] },
+            { n: 1, why: "ham" },
+          ],
+        },
+        3,
+        3,
+        must,
+      ),
+    ).toEqual([
+      { n: 2, why: "potato", meets: [1] },
+      { n: 1, why: "ham" },
+    ]);
+    /* Without constraints a pick carries no meets, as before. */
+    expect(
+      checkPicks({ picks: [{ n: 1, why: "x", meets: ["A"] }] }, 2, 2),
+    ).toEqual([{ n: 1, why: "x" }]);
+  });
+
+  it("says what a pick meets and misses", () => {
+    expect(meetsWords(["potatoes"], ["saltine coating"])).toBe(
+      "Meets “potatoes”; misses “saltine coating”.",
+    );
+    expect(meetsWords(["a", "b"], [])).toBe("Meets “a”, “b”.");
+    expect(meetsWords([], ["a"])).toBe("Misses “a”.");
+    expect(meetsWords()).toBe("");
+  });
+
+  it("never reads a file as a page", () => {
+    expect(
+      notRecipeFile(
+        "https://www.survivorlibrary.com/library/the_boston_cooking-school_cook_book-1913.pdf",
+      ),
+    ).toBe(true);
+    expect(notRecipeFile("https://a.test/book.PDF?x=1")).toBe(true);
+    expect(notRecipeFile("https://a.test/potato-croquettes/")).toBe(false);
+    expect(notRecipeFile("https://a.test/pdf-recipes")).toBe(false);
+  });
+
+  it("names the same dish left out, and a constraint none meets", () => {
+    const outcome: OnlineOutcome = {
+      kind: "online",
+      subject: "Thanksgiving croquettes",
+      count: 3,
+      constraints: ["includes potatoes", "saltine crumb coating"],
+      proposed: [
+        {
+          url: "https://thenoshery.com/croquetas/",
+          name: "Croquetas de Jamón | Ham Croquettes",
+          meets: [],
+          misses: ["includes potatoes", "saltine crumb coating"],
+        },
+      ],
+      alike: [
+        {
+          url: "https://asassyspoon.com/ham-croquettes/",
+          name: "Croquetas de Jamón (Ham Croquettes)",
+          like: {
+            url: "https://thenoshery.com/croquetas/",
+            name: "Croquetas de Jamón | Ham Croquettes",
+            site: "thenoshery.com",
+          },
+        },
+      ],
+      close: [],
+      had: [],
+    };
+    const text = onlineAnswer(outcome, [], [], true);
+    expect(text).toContain(
+      "— thenoshery.com. Misses “includes potatoes”, “saltine crumb coating”.",
+    );
+    expect(text).toContain("**The same dish as one above** (left out):");
+    expect(text).toContain(
+      "- [Croquetas de Jamón (Ham Croquettes)](https://asassyspoon.com/ham-croquettes/) — asassyspoon.com, like “Croquetas de Jamón | Ham Croquettes” from thenoshery.com",
+    );
+    expect(text).toContain(
+      "I found 1 of the 3 you asked for that you don't already have, each a different dish: 1 more page was the same dish as one of these.",
+    );
+    expect(text).toContain(
+      "It does not meet “includes potatoes” or “saltine crumb coating”, as far as the pages show.",
+    );
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The plan, end to end                                                */
+/* ------------------------------------------------------------------ */
+
+let dir: string;
+let contentDirectory: string;
+let ctx: CurationContext;
+const servers: Server[] = [];
+/** When each search reached the SearXNG stand-in (ms). */
+let searchTimes: number[] = [];
+
+/** A JSON-LD recipe page with its own ingredients. */
+function recipePage(name: string, ingredients: string[]): string {
+  const node = {
+    "@context": "https://schema.org",
+    "@type": "Recipe",
+    name,
+    description: `${name}, done well.`,
+    recipeYield: "18 croquettes",
+    totalTime: "PT1H",
+    recipeIngredient: ingredients,
+    recipeInstructions: [
+      { "@type": "HowToStep", text: "Make the filling and chill it." },
+      { "@type": "HowToStep", text: "Shape, coat and fry." },
+    ],
+  };
+  return `<!doctype html><html><head><title>${name}</title><script type="application/ld+json">${JSON.stringify(node)}</script></head><body><h1>${name}</h1></body></html>`;
+}
+
+/** A server on 127.0.0.1 answering `routes` by path; its origin. */
+async function serve(
+  routes: Record<
+    string,
+    (url: URL) => { type: string; body: string; status?: number }
+  >,
+): Promise<string> {
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const route = routes[url.pathname];
+    if (!route) {
+      response.writeHead(404).end("not found");
+      return;
+    }
+    const { type, body, status = 200 } = route(url);
+    response.writeHead(status, { "content-type": type }).end(body);
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+/** One site per page (a port each, so a host each); their URLs by key. */
+async function sitesOf(pages: Record<string, [string, string[]]>) {
+  const sites = await Promise.all(
+    Object.entries(pages).map(([key, [name, lines]]) =>
+      serve({
+        [`/${key}`]: () => ({
+          type: "text/html",
+          body: recipePage(name, lines),
+        }),
+      }).then((origin) => [key, `${origin}/${key}`] as const),
+    ),
+  );
+  return Object.fromEntries(sites) as Record<string, string>;
+}
+
+/** A SearXNG stand-in: each query's rows by its exact words; the queries. */
+async function searchOf(
+  byQuery: Record<string, { title: string; url: string }[]>,
+) {
+  const queries: string[] = [];
+  const origin = await serve({
+    "/search": (url) => {
+      const q = url.searchParams.get("q") ?? "";
+      queries.push(q);
+      searchTimes.push(Date.now());
+      return {
+        type: "application/json",
+        body: JSON.stringify({
+          results: (byQuery[q] ?? []).map((row) => ({
+            ...row,
+            content: "croquettes",
+          })),
+        }),
+      };
+    },
+  });
+  vi.stubEnv("RECIPE_SEARCH_URL", origin);
+  return queries;
+}
+
+beforeEach(async () => {
+  searchTimes = [];
+  dir = await mkdtemp(join(tmpdir(), "online-picks-jobs-"));
+  contentDirectory = await mkdtemp(join(tmpdir(), "online-picks-content-"));
+  ctx = { contentDirectory };
+  vi.stubEnv("RECIPE_JOBS_DIR", dir);
+  vi.stubEnv("CONTENT_DIRECTORY", contentDirectory);
+  vi.stubEnv("RECIPE_LLM_API", "");
+  vi.stubEnv("RECIPE_LLM_URL", MODEL_URL);
+  vi.stubEnv("RECIPE_LLM_MODEL", "qwen3.5:9b");
+  vi.stubEnv("RECIPE_AGENT_MODEL", "");
+  vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "");
+  vi.stubEnv("RECIPE_SEARCH_URL", "");
+  vi.stubEnv("RECIPE_POLITE_GAP_MS", "0");
+  setFetchGuardTesting({ allowHosts: ["127.0.0.1"] });
+});
+
+afterEach(async () => {
+  setFetchGuardTesting(undefined);
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  await Promise.all(
+    servers
+      .splice(0)
+      .map((server) => new Promise((resolve) => server.close(resolve))),
+  );
+  await closeCachedEnvironments();
+  await rm(dir, { recursive: true, force: true });
+  await rm(contentDirectory, { recursive: true, force: true });
+});
+
+/** The stand-in's answers by schema name; every request it saw. */
+function standInChat(answers: Record<string, unknown>) {
+  const calls: ChatJsonRequest[] = [];
+  const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
+    calls.push(request);
+    if (!(request.schemaName! in answers)) {
+      throw new Error(`no stand-in answer for ${request.schemaName}`);
+    }
+    return {
+      data: answers[request.schemaName!],
+      model: "qwen3.5:9b",
+      durationMs: 2,
+      promptTokens: 50,
+      outputTokens: 10,
+    };
+  };
+  return { chat, calls };
+}
+
+async function run(
+  prompt: string,
+  chat: ReturnType<typeof standInChat>["chat"],
+): Promise<{ result: AgentJobResult; records: TranscriptRecord[] }> {
+  const spec: AgentJobSpec = {
+    kind: "agent",
+    contentDirectory,
+    prompt,
+    hold: true,
+    intent: "online",
+  };
+  const outcome = await runJob(
+    {
+      kind: "agent",
+      label: jobLabel(spec),
+      spec,
+      tier: jobTier(spec),
+      resources: jobResources(spec),
+    },
+    (job) =>
+      runAgentJob(spec, {
+        ctx,
+        job,
+        dir,
+        testing: { allowHosts: ["127.0.0.1"] },
+        standIn: { preferredSites: [], chat },
+      }),
+    { dir, mirror: null },
+  );
+  const text = (await readTranscriptText(dir, outcome.job)) ?? "";
+  return {
+    result: outcome.result as AgentJobResult,
+    records: transcriptRecords(text),
+  };
+}
+
+const inspected = (records: TranscriptRecord[]) =>
+  historyOf(records).flatMap((message) =>
+    message.role === "assistant"
+      ? message.toolCalls
+          .filter((call) => call.name === "page_inspect")
+          .map((call) => (call.input as { url: string }).url)
+      : [],
+  );
+const heldUrls = (records: TranscriptRecord[]) =>
+  heldCalls(records).map((call) => (call.input as { url: string }).url);
+
+const ASK =
+  "Find new recipes for Thanksgiving croquettes, I'm interested in ones that use a bechamel or roux gravy, potatoes, and a variety of different mix ins and methods. I'm also interested in using saltine crumbs for the coating. Grab three different recipes if you can find them";
+/* Claude's read of the ask in Roger's run (its query shows it). */
+const READ = {
+  subject: "Thanksgiving croquettes",
+  count: 3,
+  constraints: [
+    "uses bechamel or roux gravy",
+    "includes potatoes",
+    "saltine crumb coating",
+    "variety of mix-ins and methods",
+  ],
+};
+const MAIN =
+  "Thanksgiving croquettes recipe bechamel roux gravy potatoes saltine crumb coating";
+const BY_ROUX = "Thanksgiving croquettes bechamel roux gravy recipe";
+const BY_POTATO = "Thanksgiving croquettes potatoes recipe";
+const BY_SALTINE = "Thanksgiving croquettes saltine crumb coating recipe";
+
+const HAM = ["3 tbsp butter", "3/4 cup flour", "8 oz ham", "1 cup milk"];
+
+const kCase = () => {
+  const found = parseCases(
+    JSON.parse(
+      readFileSync(
+        resolve(
+          __dirname,
+          "../websites/recipe-website/editor/scripts/curator-cases.json",
+        ),
+        "utf8",
+      ),
+    ),
+  ).find((entry) => entry.id === "k");
+  if (found?.kind !== "new-imports") throw new Error("no case k");
+  return found;
+};
+
+async function scoreK(records: TranscriptRecord[]) {
+  const k = kCase();
+  return checkNewImports({
+    calls: callRecords(historyOf(records)),
+    count: k.count,
+    sourceKey: (url) => (URL.canParse(url) ? sourceUrlKey(url) : undefined),
+    existing: new Map(),
+    bank: (await readAllRecipeRows(ctx)).map(({ slug, name }) => ({
+      slug,
+      name,
+    })),
+    commits: 0,
+    ...(k.minCount !== undefined ? { minCount: k.minCount } : {}),
+    ...(k.distinct ? { distinct: true } : {}),
+    ...(k.mustUse ? { mustUse: k.mustUse } : {}),
+  });
+}
+
+describe("online: distinct picks that meet the ask (53e)", () => {
+  it("never holds two of one dish, searches each constraint, and weighs them in the pick", async () => {
+    /* Roger's own: a plain "Potato Croquettes" page would be close to it. */
+    await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
+    const at = await sitesOf({
+      noshery: [
+        "Croquetas de Jamón | Ham Croquettes",
+        [...HAM, "1 sleeve saltine crackers"],
+      ],
+      laylita: ["Spanish Ham Croquettes (Croquetas de Jamón)", HAM],
+      sassy: ["Croquetas de Jamón (Ham Croquettes)", HAM],
+      /* A title that does not give the dish away: read, then left out. */
+      party: ["Ham Croquettes", HAM],
+      turkey: [
+        "Turkey and Gravy Croquettes",
+        [
+          "2 cups mashed potatoes",
+          "2 cups turkey",
+          "1/4 cup flour",
+          "1 cup gravy",
+        ],
+      ],
+      mashed: [
+        "Leftover Mashed Potato Croquettes",
+        [
+          "3 cups mashed potatoes",
+          "1 cup cheddar",
+          "1 sleeve saltines, crushed",
+        ],
+      ],
+      sweet: [
+        "Sweet Potato Croquettes with Pecans",
+        ["2 sweet potatoes", "1/2 cup pecans", "1 cup panko"],
+      ],
+    });
+    const queries = await searchOf({
+      /* The long query: what Roger's run found — three ham croquetas. */
+      [MAIN]: [
+        {
+          title: "Croquetas de Jamon - Ham Croquettes | The Noshery",
+          url: at.noshery,
+        },
+        {
+          title: "Spanish Ham Croquettes (Croquetas de Jamón) - Laylita.com",
+          url: at.laylita,
+        },
+        {
+          title: "Croquetas de Jamón (Cuban Ham Croquettes) - A Sassy Spoon®",
+          url: at.sassy,
+        },
+        /* A whole cookbook as a PDF is never read. */
+        {
+          title: "The Boston Cooking-School Cook Book",
+          url: "http://127.0.0.1:9/the_boston_cooking-school_cook_book-1913.pdf",
+        },
+      ],
+      [BY_ROUX]: [{ title: "Turkey and Gravy Croquettes", url: at.turkey }],
+      [BY_POTATO]: [
+        { title: "Leftover Mashed Potato Croquettes", url: at.mashed },
+        { title: "Sweet Potato Croquettes with Pecans", url: at.sweet },
+      ],
+      [BY_SALTINE]: [{ title: "Party Bites | A Blog", url: at.party }],
+    });
+
+    const { chat, calls } = standInChat({
+      intent_online_ask: READ,
+      intent_online_pick: {
+        picks: [
+          { n: 3, why: "potato, saltine coating", meets: ["B", "C"] },
+          { n: 2, why: "a roux and gravy, with turkey", meets: ["A", "B"] },
+          { n: 4, why: "sweet potato and pecans", meets: ["B"] },
+          { n: 1, why: "ham", meets: ["A", "C"] },
+        ],
+      },
+    });
+    const { result, records } = await run(ASK, chat);
+    expect(result.stopReason).toBe("done");
+
+    /* De3: the long query, then one per constraint; never the variety. */
+    expect(queries).toEqual([MAIN, BY_ROUX, BY_POTATO, BY_SALTINE]);
+    expect(queries.some((query) => /variety|mix/.test(query))).toBe(false);
+
+    /* De1: the laylita and sassy titles name the noshery's dish: never
+     * read. The party page's read name does: read, left out. */
+    expect(inspected(records)).toEqual([
+      at.noshery,
+      at.turkey,
+      at.mashed,
+      at.party,
+      at.sweet,
+    ]);
+    const outcome = result.outcome as OnlineOutcome;
+    const said = JSON.stringify(historyOf(records));
+    expect(said).toMatch(
+      /Leaving out “Ham Croquettes” on [^:]+:\d+: the same dish as “Croquetas de Jamón \| Ham Croquettes”/,
+    );
+
+    /* De4: the pick saw the constraints, lettered, the variety, and the
+     * ingredients — and only the four distinct pages. */
+    const pick = calls.find(
+      (call) => call.schemaName === "intent_online_pick",
+    )!;
+    expect(pick.schema).toEqual(ONLINE_PICK_MEETS_SCHEMA);
+    expect(pick.system).toContain("lettered (A, B, …)");
+    expect(pick.system).toContain(ONLINE_PICK_VARIETY_LINE);
+    expect(pick.user).toContain(
+      [
+        "What each recipe must meet:",
+        "A. uses bechamel or roux gravy",
+        "B. includes potatoes",
+        "C. saltine crumb coating",
+        "",
+        "Different from each other: variety of mix-ins and methods.",
+      ].join("\n"),
+    );
+    expect(pick.user).toContain(
+      "Ingredients: 3 cups mashed potatoes; 1 cup cheddar; 1 sleeve saltines, crushed",
+    );
+    expect(pick.user.match(/^\d+\. /gm)).toHaveLength(4);
+    expect(pick.user).not.toContain("Spanish Ham Croquettes");
+
+    /* Three held imports, the model's picks, each a different dish. */
+    expect(heldUrls(records)).toEqual([at.mashed, at.turkey, at.sweet]);
+    expect(outcome.proposed.map((item) => item.meets)).toEqual([
+      ["includes potatoes", "saltine crumb coating"],
+      ["uses bechamel or roux gravy", "includes potatoes"],
+      ["includes potatoes"],
+    ]);
+    expect(outcome.proposed[2]).toMatchObject({
+      why: "sweet potato and pecans",
+      misses: ["uses bechamel or roux gravy", "saltine crumb coating"],
+    });
+    expect(outcome.constraints).toEqual([
+      "uses bechamel or roux gravy",
+      "includes potatoes",
+      "saltine crumb coating",
+    ]);
+    expect(result.text).toContain(
+      "potato, saltine coating. Meets “includes potatoes”, “saltine crumb coating”; misses “uses bechamel or roux gravy”.",
+    );
+    /* Review, De1-2: the ham page the three repeat was the pick's fourth,
+     * not proposed — so none is listed as "the same dish as one above". */
+    expect(outcome).not.toHaveProperty("alike");
+    expect(result.text).not.toContain("The same dish as one above");
+    expect(result.text).not.toContain("Heads up");
+
+    /* Case k's scorer passes on it. */
+    expect(await scoreK(records)).toEqual({ matched: true, notes: [] });
+  });
+
+  it("holds one of a dish and says why it found fewer (Roger's run)", async () => {
+    await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
+    const at = await sitesOf({
+      noshery: [
+        "Croquetas de Jamón | Ham Croquettes",
+        [...HAM, "1 sleeve saltine crackers"],
+      ],
+      laylita: ["Spanish Ham Croquettes (Croquetas de Jamón)", HAM],
+      sassy: ["Croquetas de Jamón (Ham Croquettes)", HAM],
+    });
+    await searchOf({
+      [MAIN]: [
+        /* Titles that hide the dish: each is read and its name compared. */
+        { title: "Noshery croquetas", url: at.noshery },
+        { title: "Laylita's croquetas", url: at.laylita },
+        { title: "Sassy croquetas", url: at.sassy },
+      ],
+    });
+    const { chat, calls } = standInChat({
+      intent_online_ask: READ,
+      intent_online_pick: {
+        picks: [{ n: 1, why: "ham", meets: ["A", "C"] }],
+      },
+    });
+    const { result, records } = await run(ASK, chat);
+
+    expect(inspected(records)).toEqual([at.noshery, at.laylita, at.sassy]);
+    expect(heldUrls(records)).toEqual([at.noshery]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.alike?.map((item) => item.url)).toEqual([
+      at.laylita,
+      at.sassy,
+    ]);
+    /* A check, not a choice: one page for three asked. No reason kept, so
+     * the curator never approves it itself (53b, Db1). */
+    const pick = calls.find(
+      (call) => call.schemaName === "intent_online_pick",
+    )!;
+    expect(pick.user).toContain("Pick: 1");
+    expect(outcome.proposed[0]).not.toHaveProperty("why");
+    expect(outcome.proposed[0]).toMatchObject({
+      meets: ["uses bechamel or roux gravy", "saltine crumb coating"],
+      misses: ["includes potatoes"],
+    });
+    expect(result.text).toContain(
+      "I found 1 of the 3 you asked for that you don't already have, each a different dish: 2 more pages were the same dish as one of these.",
+    );
+    expect(result.text).toContain(
+      "It does not meet “includes potatoes”, as far as the pages show.",
+    );
+    /* Case k still fails it: no potato. */
+    const scored = await scoreK(records);
+    expect(scored.matched).toBe(false);
+    expect(scored.notes).toEqual([
+      "Croquetas de Jamón | Ham Croquettes: its ingredients name no “potato”",
+    ]);
+  });
+
+  it("asks the pick as before when the ask names no constraints", async () => {
+    await createRecipe(ctx, { name: "Pulled Pork", date: 1_000 });
+    const at = await sitesOf({
+      carolina: ["Carolina Pulled Pork", ["4 lb pork shoulder"]],
+      tacos: ["Pulled Pork Tacos", ["2 lb pork", "tortillas"]],
+      oven: ["Oven Pulled Pork Shoulder", ["4 lb pork shoulder"]],
+      sandwiches: ["Slow Cooker Pulled Pork Sandwiches", ["4 lb pork", "buns"]],
+    });
+    const queries = await searchOf({
+      "pulled pork recipe": [
+        { title: "Carolina Pulled Pork", url: at.carolina },
+        { title: "Pulled Pork Tacos", url: at.tacos },
+        { title: "Oven Pulled Pork Shoulder", url: at.oven },
+        { title: "Slow Cooker Pulled Pork Sandwiches", url: at.sandwiches },
+      ],
+    });
+    const { chat, calls } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 3, constraints: [] },
+      intent_online_pick: {
+        picks: [
+          { n: 2, why: "tacos" },
+          { n: 1, why: "vinegar" },
+          { n: 4, why: "sandwiches" },
+        ],
+      },
+    });
+    const { result, records } = await run(
+      "3 pulled pork recipes I don't already have",
+      chat,
+    );
+    expect(queries[0]).toBe("pulled pork recipe");
+    const pick = calls.find(
+      (call) => call.schemaName === "intent_online_pick",
+    )!;
+    expect(pick.schema).toEqual(ONLINE_PICK_SCHEMA);
+    expect(pick.system).toBe(ONLINE_PICK_SYSTEM);
+    expect(pick.user).not.toContain("Ingredients:");
+    expect(pick.user).not.toContain("must meet");
+    expect(heldUrls(records)).toEqual([at.tacos, at.carolina, at.sandwiches]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome).not.toHaveProperty("constraints");
+    expect(outcome.proposed.every((item) => !("meets" in item))).toBe(true);
+    expect(result.text).not.toContain("Meets");
+  });
+
+  it("weighs a single constraint without a second search", async () => {
+    await createRecipe(ctx, { name: "Pulled Pork", date: 1_000 });
+    const at = await sitesOf({
+      carolina: ["Carolina Pulled Pork", ["4 lb pork shoulder"]],
+      tacos: ["Pulled Pork Tacos", ["2 lb pork", "tortillas"]],
+    });
+    const queries = await searchOf({
+      "pulled pork recipe slow cooker": [
+        { title: "Carolina Pulled Pork", url: at.carolina },
+        { title: "Pulled Pork Tacos", url: at.tacos },
+      ],
+    });
+    const { chat, calls } = standInChat({
+      intent_online_ask: {
+        subject: "pulled pork",
+        count: 2,
+        constraints: ["slow cooker"],
+      },
+      intent_online_pick: {
+        picks: [
+          { n: 2, why: "tacos", meets: [] },
+          { n: 1, why: "carolina", meets: ["A"] },
+        ],
+      },
+    });
+    const { result, records } = await run(
+      "2 slow cooker pulled pork recipes I don't already have",
+      chat,
+    );
+    /* One constraint: the one query, then the second search for too few. */
+    expect(queries).toEqual([
+      "pulled pork recipe slow cooker",
+      "best pulled pork recipe",
+    ]);
+    expect(
+      calls.find((call) => call.schemaName === "intent_online_pick")!.user,
+    ).toContain("A. slow cooker");
+    /* The check's order is the model's; no reason kept (Db1). */
+    expect(heldUrls(records)).toEqual([at.tacos, at.carolina]);
+    expect(result.text).toContain("Misses “slow cooker”.");
+    expect(result.text).toContain("Meets “slow cooker”.");
+    expect(
+      (result.outcome as OnlineOutcome).proposed.some((item) => item.why),
+    ).toBe(false);
+  });
+
+  it("leaves a pick unjudged when the model names no meets (review, De4-2)", async () => {
+    await createRecipe(ctx, { name: "Pulled Pork", date: 1_000 });
+    const at = await sitesOf({
+      carolina: ["Carolina Pulled Pork", ["4 lb pork shoulder"]],
+      tacos: ["Pulled Pork Tacos", ["2 lb pork", "tortillas"]],
+    });
+    await searchOf({
+      "pulled pork recipe slow cooker": [
+        { title: "Carolina Pulled Pork", url: at.carolina },
+        { title: "Pulled Pork Tacos", url: at.tacos },
+      ],
+    });
+    const { chat } = standInChat({
+      intent_online_ask: {
+        subject: "pulled pork",
+        count: 2,
+        constraints: ["slow cooker"],
+      },
+      /* No `meets` at all, and one that is not a list. */
+      intent_online_pick: {
+        picks: [
+          { n: 2, why: "tacos" },
+          { n: 1, why: "carolina", meets: "A" },
+        ],
+      },
+    });
+    const { result, records } = await run(
+      "2 slow cooker pulled pork recipes I don't already have",
+      chat,
+    );
+    expect(heldUrls(records)).toEqual([at.tacos, at.carolina]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(
+      outcome.proposed.every((item) => !("meets" in item || "misses" in item)),
+    ).toBe(true);
+    /* Nothing made up: no "Misses", no "None of them meets". */
+    expect(result.text).not.toContain("Misses");
+    expect(result.text).not.toContain("does not meet");
+    expect(result.text).not.toContain("None of them meets");
+  });
+
+  it("lets a page of the same dish stand in when its twin will not import (review, De1-2)", async () => {
+    await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
+    const at = await sitesOf({
+      laylita: ["Spanish Ham Croquettes (Croquetas de Jamón)", HAM],
+      sassy: ["Croquetas de Jamón (Ham Croquettes)", HAM],
+      turkey: [
+        "Turkey and Gravy Croquettes",
+        ["2 cups mashed potatoes", "2 cups turkey", "1 cup gravy"],
+      ],
+    });
+    /* The Noshery's page reads once, then is gone: its dry run fails. */
+    let nosheryHits = 0;
+    const noshery = `${await serve({
+      "/noshery": () =>
+        nosheryHits++ === 0
+          ? {
+              type: "text/html",
+              body: recipePage("Croquetas de Jamón | Ham Croquettes", [
+                ...HAM,
+                "1 sleeve saltine crackers",
+              ]),
+            }
+          : { type: "text/plain", body: "gone", status: 404 },
+    })}/noshery`;
+    await searchOf({
+      [MAIN]: [
+        {
+          title: "Croquetas de Jamon - Ham Croquettes | The Noshery",
+          url: noshery,
+        },
+        /* Both left out unread by their titles. */
+        {
+          title: "Spanish Ham Croquettes (Croquetas de Jamón) - Laylita.com",
+          url: at.laylita,
+        },
+        {
+          title: "Croquetas de Jamón (Cuban Ham Croquettes) - A Sassy Spoon®",
+          url: at.sassy,
+        },
+        { title: "Turkey and Gravy Croquettes", url: at.turkey },
+      ],
+    });
+    const { chat } = standInChat({
+      intent_online_ask: READ,
+      intent_online_pick: {
+        picks: [
+          { n: 1, why: "ham", meets: ["A", "C"] },
+          { n: 2, why: "turkey", meets: ["A", "B"] },
+        ],
+      },
+    });
+    const { result, records } = await run(ASK, chat);
+
+    /* Laylita is read only once The Noshery's dry run failed, and held in
+     * its place, unjudged; A Sassy Spoon stays left out, beside Laylita. */
+    expect(inspected(records)).toEqual([noshery, at.turkey, at.laylita]);
+    expect(heldUrls(records)).toEqual([at.laylita, at.turkey]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.proposed.map((item) => item.url)).toEqual([
+      at.laylita,
+      at.turkey,
+    ]);
+    expect(outcome.proposed[0]).not.toHaveProperty("meets");
+    expect(outcome.alike).toEqual([
+      {
+        url: at.sassy,
+        name: "Croquetas de Jamón (Cuban Ham Croquettes)",
+        like: {
+          url: at.laylita,
+          name: "Spanish Ham Croquettes (Croquetas de Jamón)",
+          site: expect.any(String),
+        },
+      },
+    ]);
+    expect(result.text).toContain(
+      "I found 2 of the 3 you asked for that you don't already have, each a different dish: 1 more page was the same dish as one of these.",
+    );
+  });
+
+  it("reads a page whose title shares only a kept name's prefix (review, De1-1)", async () => {
+    await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
+    const at = await sitesOf({
+      mashed: [
+        "Thanksgiving Leftovers: Mashed Potato Croquettes",
+        ["3 cups mashed potatoes", "1 cup cheddar"],
+      ],
+      turkey: ["Turkey Croquettes", ["2 cups turkey", "1 cup mashed potatoes"]],
+    });
+    await searchOf({
+      "Thanksgiving croquettes recipe": [
+        {
+          title: "Thanksgiving Leftovers: Mashed Potato Croquettes | Blog A",
+          url: at.mashed,
+        },
+        {
+          title: "Thanksgiving Leftovers - Turkey Croquettes | Blog B",
+          url: at.turkey,
+        },
+      ],
+    });
+    const { chat } = standInChat({
+      intent_online_ask: {
+        subject: "Thanksgiving croquettes",
+        count: 2,
+        constraints: [],
+      },
+    });
+    const { result, records } = await run(
+      "2 Thanksgiving croquettes recipes I don't already have",
+      chat,
+    );
+    expect(inspected(records)).toEqual([at.mashed, at.turkey]);
+    expect(heldUrls(records)).toEqual([at.mashed, at.turkey]);
+    expect(result.outcome).not.toHaveProperty("alike");
+  });
+
+  it("searches no negated constraint, and spaces the open-web searches (review, De3)", async () => {
+    await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
+    vi.stubEnv("RECIPE_SEARCH_GAP_MS", "150");
+    const queries = await searchOf({});
+    const { chat } = standInChat({
+      intent_online_ask: {
+        subject: "Thanksgiving croquettes",
+        count: 3,
+        constraints: ["no dairy", "includes potatoes", "saltine crumb coating"],
+      },
+    });
+    const { result } = await run(
+      "3 Thanksgiving croquettes with potatoes and a saltine coating, no dairy",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    expect(queries).toEqual([
+      "Thanksgiving croquettes recipe no dairy potatoes saltine crumb coating",
+      "Thanksgiving croquettes potatoes recipe",
+      "Thanksgiving croquettes saltine crumb coating recipe",
+      "best Thanksgiving croquettes recipe",
+    ]);
+    for (let index = 1; index < searchTimes.length; index++) {
+      expect(
+        searchTimes[index] - searchTimes[index - 1],
+      ).toBeGreaterThanOrEqual(140);
+    }
+  });
+});

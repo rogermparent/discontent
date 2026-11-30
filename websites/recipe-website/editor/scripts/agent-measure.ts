@@ -495,7 +495,17 @@ async function measure(
         ...(curatorCase.maxVideos !== undefined
           ? { maxVideos: curatorCase.maxVideos }
           : {}),
+        /* 53e (case k): up to count, distinct, what the ingredients name. */
+        ...(curatorCase.minCount !== undefined
+          ? { minCount: curatorCase.minCount }
+          : {}),
+        ...(curatorCase.distinct ? { distinct: true } : {}),
+        ...(curatorCase.mustUse ? { mustUse: curatorCase.mustUse } : {}),
       });
+      /* What the scorer cannot check, said beside the score. */
+      for (const item of curatorCase.unscored ?? []) {
+        scored.notes.push(`not scored: ${item}`);
+      }
       /* No index to ask (a clone not reindexed) means "already have" was
        * not checked: fail, never pass. */
       scored.notes.push(...warnings);

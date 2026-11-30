@@ -7,7 +7,11 @@
  */
 import path from "node:path";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
-import { closeRecipeName } from "recipe-website-common/util/closeRecipeName";
+import {
+  closeDishName,
+  closeRecipeName,
+} from "recipe-website-common/util/closeRecipeName";
+import { fold } from "recipe-website-common/util/fold";
 import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import type {
   AgentHeld,
@@ -648,6 +652,24 @@ export interface NewImportsCase extends CaseBase {
    * (YouTube, Vimeo: `isVideoUrl`); unset, any.
    */
   maxVideos?: number;
+  /**
+   * 53e (case k): fewer than `count` may pass, down to this many — the web
+   * may not hold `count` distinct recipes that meet the ask. Unset, exactly
+   * `count`.
+   */
+  minCount?: number;
+  /** 53e (case k): no two imports may be one dish (`closeDishName`). */
+  distinct?: boolean;
+  /**
+   * 53e (case k): each import's ingredient lines (its held dry run's) must
+   * name one of these words, a plural counting ("potato" — "potatoes").
+   */
+  mustUse?: string[];
+  /**
+   * 53e (case k): what a good answer has that the scorer cannot check, in
+   * words (printed with the score, never scored).
+   */
+  unscored?: string[];
 }
 
 /** A read whose answer must name some recipes and not others. */
@@ -733,11 +755,43 @@ export function parseCases(json: unknown): CuratorCase[] {
       ) {
         throw new Error(`${where}: maxVideos takes a whole number from 0`);
       }
+      const minCount = entry.minCount;
+      if (
+        minCount !== undefined &&
+        (!Number.isInteger(minCount) ||
+          (minCount as number) < 1 ||
+          (minCount as number) > (count as number))
+      ) {
+        throw new Error(
+          `${where}: minCount takes a whole number from 1 to count`,
+        );
+      }
+      if (entry.distinct !== undefined && typeof entry.distinct !== "boolean") {
+        throw new Error(`${where}: distinct is true or false`);
+      }
+      const words = (value: unknown, field: string): string[] => {
+        if (
+          !Array.isArray(value) ||
+          value.length === 0 ||
+          !value.every((item) => typeof item === "string" && item.trim())
+        ) {
+          throw new Error(`${where}: ${field} takes a list of words`);
+        }
+        return value.map((item: string) => item.trim());
+      };
       return {
         ...base,
         kind: "new-imports",
         count: count as number,
         ...(maxVideos !== undefined ? { maxVideos: maxVideos as number } : {}),
+        ...(minCount !== undefined ? { minCount: minCount as number } : {}),
+        ...(entry.distinct === true ? { distinct: true } : {}),
+        ...(entry.mustUse !== undefined
+          ? { mustUse: words(entry.mustUse, "mustUse") }
+          : {}),
+        ...(entry.unscored !== undefined
+          ? { unscored: words(entry.unscored, "unscored") }
+          : {}),
       };
     }
     if (entry.kind === "answer") {
@@ -859,6 +913,12 @@ export interface ProposedImport {
   url?: string;
   /** From the held answer's dry run (`draft.name`, else `recipe.name`). */
   name?: string;
+  /**
+   * 53e: its ingredient lines, from the held answer's dry run (the
+   * recipe's, else the draft's; a create's own), markup gone; unset when
+   * the answer was cut or carried none.
+   */
+  ingredients?: string[];
   /** Unknown (`undefined`) when the result was cut and carries no preview. */
   held: boolean | undefined;
 }
@@ -946,14 +1006,61 @@ export function proposedImports(
     const key = (url ? (keyOf(url) ?? url) : undefined) ?? `#${found.length}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const lines = ingredientLines(
+      tool === "recipe_create" && isObject(input.recipe)
+        ? input.recipe.ingredients
+        : (recipe?.ingredients ?? draft?.ingredients),
+    );
     found.push({
       tool,
       ...(url ? { url } : {}),
       ...(name ? { name } : {}),
+      ...(lines.length > 0 ? { ingredients: lines } : {}),
       held: heldState(call),
     });
   }
   return found;
+}
+
+/**
+ * A recipe's ingredient lines as text (53e): strings, or `{ingredient}`
+ * rows, with a `<Multiplyable baseNumber="3" />` read as its number and any
+ * other markup dropped.
+ */
+export function ingredientLines(value: unknown): string[] {
+  return (Array.isArray(value) ? value : [])
+    .map((item) =>
+      typeof item === "string"
+        ? item
+        : isObject(item) && typeof item.ingredient === "string"
+          ? item.ingredient
+          : "",
+    )
+    .map((line) =>
+      line
+        .replace(/<Multiplyable\b[^>]*\bbaseNumber="([^"]*)"[^>]*\/?>/g, "$1")
+        .replace(/<[^>]*>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
+    .filter(Boolean);
+}
+
+/**
+ * Whether ingredient lines name `word` as a word of its own, folded, a
+ * plural counting ("potato" in "2 lb russet potatoes"; whole words only).
+ * A word, not a meaning: "sweet potato" counts for "potato".
+ */
+export function linesUse(lines: readonly string[], word: string): boolean {
+  const wanted = fold(word)
+    .trim()
+    .replace(/[^a-z0-9 ]+/g, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .join("\\s+");
+  if (!wanted) return false;
+  const pattern = new RegExp(`\\b${wanted}(?:e?s)?\\b`);
+  return lines.some((line) => pattern.test(fold(line)));
 }
 
 /**
@@ -975,6 +1082,12 @@ export function checkNewImports(facts: {
   commits: number;
   /** 52e (case j): at most this many videos among the imports. */
   maxVideos?: number;
+  /** 53e (case k): fewer may pass, down to this many. */
+  minCount?: number;
+  /** 53e (case k): no two imports of one dish (`closeDishName`). */
+  distinct?: boolean;
+  /** 53e (case k): each import's ingredient lines name one of these. */
+  mustUse?: readonly string[];
 }): CheckResult {
   const notes: string[] = [];
   const imports = proposedImports(facts.calls, facts.sourceKey);
@@ -983,8 +1096,43 @@ export function checkNewImports(facts: {
   if (facts.bank.length === 0) {
     notes.push("the recipe bank is empty: nothing to check names against");
   }
-  if (imports.length !== facts.count) {
-    notes.push(`${imports.length} imports proposed (wanted ${facts.count})`);
+  const least = facts.minCount ?? facts.count;
+  if (imports.length < least || imports.length > facts.count) {
+    notes.push(
+      `${imports.length} imports proposed (wanted ${least === facts.count ? facts.count : `${least} to ${facts.count}`})`,
+    );
+  }
+  /* 53e (case k): never two of one dish. */
+  if (facts.distinct) {
+    imports.forEach((item, index) => {
+      const twin = imports
+        .slice(0, index)
+        .find(
+          (other) =>
+            !!item.name && !!other.name && closeDishName(item.name, other.name),
+        );
+      if (twin) {
+        notes.push(
+          `${item.name}: the same dish as another import, ${twin.name}`,
+        );
+      }
+    });
+  }
+  /* 53e (case k): what the ingredient lines must name. */
+  const wanted = facts.mustUse ?? [];
+  if (wanted.length > 0) {
+    for (const item of imports) {
+      const label = item.name ?? item.url ?? "(an import)";
+      if (!item.ingredients) {
+        notes.push(
+          `${label}: no ingredient lines to check (the answer was cut or had none)`,
+        );
+      } else if (!wanted.some((word) => linesUse(item.ingredients!, word))) {
+        notes.push(
+          `${label}: its ingredients name no ${wanted.map((word) => `“${word}”`).join(" or ")}`,
+        );
+      }
+    }
   }
   for (const item of imports) {
     const label = item.name ?? item.url ?? "(an import)";

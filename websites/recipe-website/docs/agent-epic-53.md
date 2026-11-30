@@ -34,6 +34,7 @@ change how Claude Code works; 53a writes w01 into the skill and CLAUDE.md.
 | 53c   | A cut-off ingredient name ("butterm") settled from the recipe's own steps (d01)                                                               | S    | `agent/53c-cutoff-names`  | 🟡     |
 | 53b   | Imports from preferred sources approved by the curator itself (w02)                                                                           | S–M  | `agent/53b-auto-approve`  | 📝     |
 | 53d   | A shorter curator prompt for Claude, measured (w04, ≤ $3)                                                                                     | M    | `agent/53d-claude-prompt` | 📝     |
+| 53e   | The online plan's picks: never two of one dish, the ask's constraints weighed in the pick and named in the answer, case k; drive.sh says why  | S–M  | `agent/53e-online-picks`  | 🟡     |
 
 ## Decisions
 
@@ -999,5 +1000,340 @@ local)`; `SKILL_FILES.examples` gone.
    an existing group's items only when the ask names it") or holding
    `group_set_items` back from the loop would close it. This is a backlog
    candidate, since it adds a rule and 53d only trimmed.
+
+## 53e — Distinct picks that meet the ask
+
+Scope: Roger's run `01M8NQHFVXWBG834E3ATGQNYHV` (2026-11-30, online, Claude)
+asked for "Thanksgiving croquettes … a bechamel or roux gravy, potatoes,
+and a variety of different mix ins and methods … saltine crumbs for the
+coating. Grab three different recipes". It held three ham croquetas
+(thenoshery, laylita, asassyspoon): near-copies of each other, no potato, a
+breadcrumb coating on two. The pick must never propose two of one dish, the
+stated constraints must weigh in the pick with each page's ingredients, and
+the answer must say what each pick meets or misses. New case k. Also:
+`drive.sh note` with markup answered only "400".
+
+### What the run did (its transcript and step log)
+
+- **The read kept the constraints.** The read's JSON is not in the
+  transcript, but the query it built shows it: subject "Thanksgiving
+  croquettes", constraints "uses bechamel or roux gravy", "includes
+  potatoes", "saltine crumb coating", "variety of mix-ins and methods".
+  52e's `searchConstraints` had nothing to drop. Potatoes survived.
+- **One 19-word query.** Sally's (`site:`) gave nothing whose title holds
+  the subject's words. The open web got `Thanksgiving croquettes recipe uses
+bechamel or roux gravy includes potatoes saltine crumb coating variety of
+mix-ins and methods`. The engine matched "roux" and "saltine" and gave
+  three ham croquetas, a football shop's guide (403, a 15 s polite wait), an
+  e-cookbook index (partial), and a 34 MB scan of the 1913 Boston
+  Cooking-School Cook Book (a PDF, 15 s to read, no recipe).
+- **No pick ran.** Three recipe pages were read for three asked, so 51b's
+  pick step (only when more pages than asked) never ran and all three were
+  held. Their names are one dish: `closeRecipeName` scores the pairs 0.91–1.0.
+- So the fixes are in code, below the read: the searches, one dish once,
+  and the pick weighing the constraints even when it is not choosing.
+
+### Decisions (53e)
+
+- **De1 — One dish once (`closeDishName`).** Two pages of this run are one
+  dish when their names are close (`closeRecipeName`, the "already have"
+  rule), or when one name's other name for itself — the part in brackets,
+  or either side of a bar, a dash or a colon, of two words or more — is
+  close to the other name whole ("Ham Croquettes" and "Croquetas de Jamón
+  (Ham Croquettes)"). A part is never compared with a part, so "Pulled Pork
+  Tacos (Slow Cooker)" and "Pulled Pork Sandwiches (Slow Cooker)" stay two.
+  Checked before a read, on the search title's dish (no read spent), and
+  after it, on the page's own name. A page left out goes to
+  `outcome.alike` with the kept page it repeats. It is said in the steps,
+  listed in the answer ("**The same dish as one above** (left out)") and
+  on the cards, never given to the pick and never proposed. When that
+  leaves fewer than asked, the Heads up says so: "I found 1 of the 3 you
+  asked for that you don't already have, each a different dish: 2 more
+  pages were the same dish as one of these." "Already have" keeps
+  `closeRecipeName`. No rule on ingredient overlap: the names catch
+  Roger's three, and the pick is told to prefer different main ingredients
+  and methods (De2).
+- **De2 — A wish for variety is not a constraint.** A constraint with
+  "different", "variety", "varied", "various", "assorted", "distinct", "mix
+  of" or "range of" (`asksForVariety`) is split off (`splitConstraints`).
+  It is not searched and not lettered. The pick gets "Different from each
+  other: <its words>." and `ONLINE_PICK_VARIETY_LINE` (prefer picks that
+  differ in main ingredient and method, never two versions of one dish).
+  Those words in the ask itself ("three different recipes") turn the line
+  on too, and the page's ingredients are shown.
+- **De3 — The searches.** A constraint goes into a query as its own words:
+  `constraintTerms` drops "uses", "includes", "with", "or" and the like,
+  but keeps negations ("no dairy"). With two constraints or more, each also
+  gets its own open-web search, `<subject> <terms> recipe`. The results are
+  taken in turn from each list (`interleaveRows`: the long query's first,
+  then each constraint's first, …), so the six reads spread over them.
+  Roger's ask now searches `Thanksgiving croquettes recipe bechamel roux
+gravy potatoes saltine crumb coating`, then `… bechamel roux gravy
+recipe`, `Thanksgiving croquettes potatoes recipe` and `… saltine crumb
+coating recipe`. With one constraint or none, the single query is as
+  before. A URL that is a file (`.pdf`, `.doc`, `.epub`, a sheet, an
+  archive: `notRecipeFile`) is never read.
+- **De4 — The constraints weigh in the pick.** With constraints, the pick
+  gets them lettered (A, B, …) and each page's ingredient lines
+  (`ingredientSummary`: markup gone, at most 15 lines of 60 characters,
+  500 in all). Each pick answers `meets`, the letters it meets, as far as
+  the page shows (`ONLINE_PICK_MEETS_SCHEMA` / `_SYSTEM`). `checkMeets`
+  reads a letter in range or a constraint's own words, and drops anything
+  else. The pick now runs whenever the ask names constraints, also when no
+  more pages were read than asked: then it is a check ("check the recipes
+  against the ask") that orders them and says what each meets, not a
+  choice. A check keeps no `why`, so 53b's Db1 holds: the curator never
+  approves a page it did not choose among more. Each judged proposal
+  carries `meets` / `misses` (the constraints' words). The answer's line
+  says "Meets “includes potatoes”; misses “saltine crumb coating”." (also
+  on the card, `meetsWords` in `held.ts`). When every proposal was judged
+  and none meets a constraint, the Heads up says so: "None of them meets
+  “…”, as far as the pages show." With no constraints the pick's prompt
+  and schema are as before, byte for byte (cases e and j).
+- **De5 — The read's prompt is unchanged.** It kept the constraints. Its
+  subject ("Thanksgiving croquettes", not "potato croquettes") is fine
+  once each constraint is searched on its own. A local SearXNG check (no
+  model) of `Thanksgiving croquettes potatoes recipe` gave ten potato
+  croquette pages (loaded, leftover, mashed, Food52's stuffed crocchette),
+  and the long query today gave turkey croquettes. A plain "Potato
+  Croquettes" page is close to Roger's own and stays "Close to yours".
+- **De6 — Case k.** `curator-cases.json` gains k, Roger's ask word for
+  word, `kind: new-imports`, `count: 3`, and new fields the scorer reads:
+  - `minCount: 1`: one to three held imports pass, since the web may not
+    hold three distinct potato croquettes you don't have;
+  - `distinct: true`: no two imports of one dish (`closeDishName`);
+  - `mustUse: ["potato"]`: each import's ingredient lines (its held dry
+    run's recipe, else draft; markup gone: `ingredientLines`) name
+    "potato" as a word, a plural counting (`linesUse`). An answer cut with
+    no lines fails, as `HELD_UNSCORED` does;
+  - `unscored`: what the scorer cannot check, printed beside the score as
+    "not scored: …" — a béchamel or roux (often a step, not an ingredient
+    line), a saltine-crumb coating (Roger's wish; it may read "crackers",
+    and breadcrumbs are fine if the rest fits), variety beyond no two of
+    one dish.
+  - Everything e checks still holds: held, not a source you have, not a
+    name close to yours. Roger's run fails k on all five counts (two
+    repeats, three without potato).
+- **De7 — drive.sh says why.** `api` printed the body to stdout (into the
+  caller's `jq`, which showed nulls) and died with only the status. Now an
+  answer of 400 or more prints nothing to stdout and dies with the route's
+  error: `<code>: <message> — <path>: <issue>…`, or a string error as it
+  is, or only the status for an HTML page. The note route already answered
+  `validation` with the issue "A note is plain text: no HTML tags."; it is
+  unchanged.
+- **De8 — 53b's same-slug test.** Its "second pick of the same slug" used
+  Roger's two croquetas. They are one dish now, so the second is left out
+  (a new test says so). The reserved-slug path (Db12) stays as a guard.
+  Its test now uses two names of filler words only ("The Best Recipe",
+  "The Best Recipe!"), which share a slug but are never close.
+
+#### Review amendments (53e)
+
+The review of `1cfd720f` found no blockers and seven points; each fix has a
+test that failed before it.
+
+- **De1-1 — An unread title is read one way (`closeDishTitle`).** Before a
+  read, the search title's dish is compared with a kept page's read name
+  whole, and the title's own parts with that name whole, never the kept
+  name's parts with the title. `titleDish("Thanksgiving Leftovers - Turkey
+Croquettes | Blog")` is "Thanksgiving Leftovers", which was close to the
+  colon part of a kept "Thanksgiving Leftovers: Mashed Potato Croquettes",
+  so the page was dropped unread. Now it is read (and kept: its name is
+  "Turkey Croquettes"). "Croquetas de Jamón (Cuban Ham Croquettes)" is
+  still left out unread beside a kept "Croquetas de Jamón | Ham
+  Croquettes". After a read, `closeDishName` (both ways) is unchanged.
+- **De1-2 — "The same dish as one above" only beside a page above.** A
+  page set aside is kept aside with its twin (and the page as read, when it
+  was). The answer, the cards and the Heads up list and count it only when
+  its twin was proposed. If the pick left the twin, nothing is listed: in
+  the end-to-end test the ham page the three repeat was the pick's fourth,
+  so no "same dish" list. When a twin's dry run fails, a page of its dish
+  that was set aside stands in before the next pick. If it was left out by
+  its title it is read now, outside the cap. A stand-in was never judged,
+  so it has no reason and no meets (and 53b's Db1 holds it). The other
+  pages of that dish are then listed beside the stand-in.
+- **De2-1 — Variety only about the recipes.** `asksForVariety` is true
+  when a variety word is followed, within four words, by what recipes
+  differ in. That means recipes, dishes, methods, styles, techniques,
+  mix-ins, versions, kinds, types, takes, ways, ones, options or cuisines
+  ("three different recipes", "a variety of different mix ins and
+  methods"). It is also true for "different from each other", "all
+  different", "differ", or a variety word alone ("varied"). "A mix of
+  cheeses", "assorted berries" and "various vegetables" are what one
+  recipe must use. They stay constraints, searched and lettered.
+- **De3-1 — A negated constraint gets no search of its own.** "No dairy",
+  "without nuts", "doesn't use eggs" (`negatedConstraint`) stay in the
+  long query, as De3 kept them, but `<subject> no dairy recipe` would find
+  the dairy it rules out. "Dairy-free" is no negation: pages name it, and
+  it is searched.
+- **De3-2 — Open-web searches at least 1 s apart.** Up to five could go to
+  SearXNG back to back (and through it to the engines it asks). A run
+  waits until `ONLINE_SEARCH_GAP_MS` (1 s) has passed since its last
+  open-web search; a stopped run stops waiting. `RECIPE_SEARCH_GAP_MS` sets
+  it; `test/setupTests.js` sets it to 0, as it does
+  `RECIPE_POLITE_GAP_MS`. Roger's ask: about 3 s more for its four
+  searches.
+- **De4-1 — `checkMeets` reads the constraint's words first.** A `meets`
+  entry is matched against each constraint, whole or as searched
+  (`constraintTerms`, so "a saltine crumb coating" and "potatoes" are
+  constraints C and B). Only then is it read as a letter, and a letter only
+  stands alone or before `.`, `)`, `:` or `]`. Before, "a saltine crumb
+  coating" read as letter A.
+- **De4-2 — No `meets` list is no judgement.** A pick whose `meets` is
+  missing or not a list has no `meets` / `misses`. It is unjudged, so
+  there is no "Misses …" and no "None of them meets …". Before, it read as
+  meeting nothing.
+- Test 7: the no-constraint test now checks that the pick's system prompt
+  is `ONLINE_PICK_SYSTEM` itself.
+
+### Results (53e)
+
+- **Code:**
+  - `common/util/closeRecipeName.ts`: `closeDishName`, and `closeDishTitle`
+    (review, De1-1).
+  - `editor/controller/agent/intents/online.ts`:
+    - the constraints split (`splitConstraints`, `asksForVariety`);
+    - the searches (`constraintTerms`, a search per constraint,
+      `interleaveRows`);
+    - one dish once (`setAsideAlike`, `outcome.alike`);
+    - the pick with constraints (`ONLINE_PICK_MEETS_SCHEMA` / `_SYSTEM`,
+      `ONLINE_PICK_VARIETY_LINE`, `ingredientSummary`, `checkMeets`,
+      `checkPicks(…, constraints)`, the check when not choosing);
+    - `proposed[].meets` / `misses`, `outcome.constraints`;
+    - the answer's lines and Heads up;
+    - review: `closeDishTitle` before a read (De1-1), the asides with
+      their twins, the stand-in and `alike` beside proposed twins only
+      (De1-2), `asksForVariety` about the recipes (De2-1),
+      `negatedConstraint` (De3-1), `ONLINE_SEARCH_GAP_MS` /
+      `RECIPE_SEARCH_GAP_MS` (De3-2), `checkMeets` by words first and
+      `undefined` for no list (De4-1, De4-2).
+  - `intents/text.ts`: `notRecipeFile`.
+  - `held.ts`: `meetsWords`.
+  - `src/curator/ResultCards.tsx`: the card's meets line
+    (`curator-meets`) and the "same dish, left out" list
+    (`curator-alike`).
+  - `scripts/agentMeasure.ts`: `NewImportsCase.minCount` / `distinct` /
+    `mustUse` / `unscored`, their parsing, `ingredientLines`, `linesUse`,
+    `ProposedImport.ingredients`, `checkNewImports`'s new checks.
+  - `scripts/agent-measure.ts`: passes them, prints `unscored`.
+  - `scripts/curator-cases.json`: case k.
+  - `.claude/skills/curator-drive/drive.sh`: `api`'s refusal.
+- **No new tool, no prompt change for the read, no index or spec-version
+  change** (D2). The pick costs one more small model call when an ask
+  names constraints and no more pages were read than asked.
+- **Tests (stand-in model, pages and SearXNG on 127.0.0.1; never a real
+  model):**
+  - `test/curatorOnlinePicks.test.ts` (new, 12):
+    - the readings: variety split off, constraint words, the
+      interleave, the ingredient summary, `checkMeets` / `checkPicks`
+      with constraints, `meetsWords`, `notRecipeFile`, the answer's
+      same-dish list and Heads up;
+    - Roger's ask end to end, with near-duplicates among seven pages. The
+      four searches, and never "variety". Laylita and A Sassy Spoon are
+      left out by title, unread, and a page whose title hides its dish is
+      read and then left out. The PDF is never read. The pick sees the
+      lettered constraints, the variety line, the ingredients and only
+      the four distinct pages. It holds three distinct potato
+      croquettes, each with its meets and misses, and case k's scorer
+      passes;
+    - Roger's three croquetas alone, with titles that hide the dish:
+      all three read, one held, two `alike`. The check names what the
+      one meets and misses, keeps no `why`, and the Heads up says why
+      there are fewer. Case k fails it ("no potato");
+    - no constraints: the pick's schema and prompt as before;
+    - one constraint: the one query (then 51b's second search), a check
+      in the model's order, and "Meets" / "Misses" in the answer.
+  - `test/curatorCases.test.ts` (+6, and the case-file test grows): the
+    case file holds k with its fields; k's scorer fails Roger's run on its five counts, passes three
+    (or one) distinct potato croquettes, and fails four imports, a repeat,
+    no lines, and a close name; `ingredientLines` / `linesUse`; bad
+    fields refused; `closeDishName`.
+  - `test/curatorDriveScript.test.ts` (new, 2): `drive.sh note` against a
+    server answering the note route's own 400 (the real schema through the
+    real `errorResponse`) prints "… answered 400: validation: Invalid
+    input — text: A note is plain text: no HTML tags." and nothing on
+    stdout. A string error and an HTML 404 are also covered. It is skipped
+    where jq, curl or git is missing.
+  - `test/curatorResultCards.test.tsx` (+1): a card's meets line, none on
+    a card the pick did not judge, and the same-dish list with its link.
+  - `test/curatorAutoApprove.test.ts` (De8): +1, and the same-slug test
+    moved to filler-only names.
+  - Review fixes (each failed before its fix; 9 tests failed with the
+    fixes stashed):
+    - `test/curatorOnlinePicks.test.ts` (+6, 18 in all):
+      - variety about the recipes (De2-1);
+      - negated constraints and the gap setting (De3-1, De3-2);
+      - `checkMeets` on "a saltine crumb coating", and no list (De4-1,
+        De4-2);
+      - a pick with no meets left unjudged, end to end (De4-2);
+      - a twin whose dry run fails, and a page of its dish that stands in
+        (De1-2);
+      - a title sharing only a kept name's prefix, read (De1-1);
+      - no search for "no dairy", and searches ≥ 140 ms apart at a 150 ms
+        gap (De3);
+      - the first end-to-end test lists no "same dish" beside the
+        unproposed ham page (De1-2), and the no-constraint test checks
+        `ONLINE_PICK_SYSTEM` (7).
+    - `test/curatorCases.test.ts` (+1): `closeDishTitle` (De1-1).
+
+#### Gates (53e)
+
+All ran through the heavy slot, on `2f0afc08` (origin/main `b601a8ed`).
+
+- `pnpm --filter recipe-editor typecheck` and `pnpm --filter
+recipe-website exec tsc --noEmit`: clean.
+- `pnpm exec vitest run`: **4,787 / 4,787, 226 files**.
+- Playwright, Docker (CI's image), production: `curator-intents.spec` and
+  `curator.spec`, **17 passed, 1 flaky** (4.2 min). The flaky one was
+  `curator.spec`'s "holds a run's writes for review: save one, skip one".
+  That is an open-loop run's review panel, where the status line read
+  "Saved 1, skipped 1." but was not focused yet. It passed on the retry.
+  53e changes nothing on that path: the cards gain lines only for an
+  online outcome with `meets` or `alike`. No baseline moved, and no spec
+  changed, so there was no dev-mode run.
+- No real model was run. The orchestrator reruns the cases, k included,
+  after merge (w03). The case runner keeps the curator's approval off
+  (53b Db8).
+
+After the review fixes (`22d75252`, origin/main still `b601a8ed`), all
+through the heavy slot:
+
+- Typecheck and the export's `tsc --noEmit`: clean.
+- `curatorOnlinePicks`, `curatorCases`, `curatorAutoApprove`,
+  `curatorResultCards` and `curatorIntents`: **132 / 132**.
+- `pnpm exec vitest run`: **4,794 / 4,794, 226 files** (+7).
+- Playwright, Docker (CI's image), production: `curator-intents.spec` and
+  `curator.spec`, **18 passed** (3.8 min), none flaky this time.
+
+Then `origin/main` `4c5a6e72` (53d, #390) was merged in with a merge
+commit. Only this doc conflicted: 53d's section and 53e's are both kept, in
+roadmap order. After the merge, the typecheck was clean, and the five tests
+above plus `agentJobs`, `agentSkillText`, `curatorDriveScript` and
+`curatorSkill` passed **175 / 175**.
+
+#### Roger to confirm (53e)
+
+1. De1: a page whose search title already names a kept page's dish is
+   left out unread. Fewer than asked, said, rather than a second of one
+   dish.
+2. De4: when the ask names constraints, the pick runs even when the plan
+   read no more pages than asked. It is a check of what each meets, one
+   more small model call. It keeps no reason, so such a page from a
+   preferred source stays held (53b Db1).
+3. De3: with two constraints or more, the open web is searched once more
+   per constraint (Roger's ask: four searches, not one).
+4. De6: case k's bar is potato in each import's ingredient lines, no two of
+   one dish, one to three imports. The béchamel or roux, the saltine
+   coating and the variety are said, not scored.
+5. De1-2: when a pick's dry run fails, a page of the same dish that was
+   left out stands in for it before the next pick. It is unjudged, so it
+   carries no "Meets" line. "The same dish as one above" lists only pages
+   beside a pick that is above.
+6. De3-1 / De3-2: a negated constraint ("no dairy") stays in the long
+   query but gets no search of its own. Open-web searches are at least 1 s
+   apart.
+7. De2-1: "a mix of cheeses", "assorted berries" and "various vegetables"
+   are constraints, not a wish for variety. Variety means the recipes
+   differ (in dish, method, style, mix-ins and so on).
 
 ## Close-out

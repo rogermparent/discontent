@@ -103,10 +103,13 @@ function view({
   held,
   hold,
   newerWebTools = false,
+  outcome = {},
 }: {
   held: Held[];
   hold: boolean;
   newerWebTools?: boolean;
+  /** 53e: more of the online outcome (constraints, meets, alike). */
+  outcome?: Record<string, unknown>;
 }) {
   const prompt = "2 fruit desserts I don't already have";
   const intent = {
@@ -214,6 +217,7 @@ function view({
           proposed: [PIE, TART],
           close: [],
           had: [],
+          ...outcome,
         },
       },
     },
@@ -473,6 +477,46 @@ describe("a run that held nothing (51d review 3)", () => {
       "Not held for review.",
     );
     expect(seen.reviewReads).toBe(0);
+  });
+});
+
+describe("what a pick meets, and the same dish left out (53e)", () => {
+  it("says each judged card's meets and misses, and lists the pages of one dish", async () => {
+    stubEditor(
+      view({
+        held: IMPORTS,
+        hold: true,
+        outcome: {
+          constraints: ["apples", "a lattice top"],
+          proposed: [
+            { ...PIE, meets: ["apples"], misses: ["a lattice top"] },
+            TART,
+          ],
+          alike: [
+            {
+              url: "https://other.example/classic-apple-pie",
+              name: "Classic Apple Pie",
+              like: { url: PIE.url, name: PIE.name, site: "example.com" },
+            },
+          ],
+        },
+      }),
+      IMPORTS,
+    );
+    renderRun();
+    const [pie, tart] = await cards();
+    expect(within(pie).getByTestId("curator-meets")).toHaveTextContent(
+      "Meets “apples”; misses “a lattice top”.",
+    );
+    expect(within(tart).queryByTestId("curator-meets")).toBeNull();
+    const alike = screen.getByTestId("curator-alike");
+    expect(alike).toHaveTextContent("The same dish as one above, left out:");
+    expect(alike).toHaveTextContent(
+      "Classic Apple Pie, like “Apple Pie” from example.com",
+    );
+    expect(
+      within(alike).getByRole("link", { name: /Classic Apple Pie/ }),
+    ).toHaveAttribute("href", "https://other.example/classic-apple-pie");
   });
 });
 

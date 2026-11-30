@@ -372,6 +372,25 @@ export function renamedWords(
   return `${held ? "would be saved" : "saved"} as “${slug}” (“${from}” is taken by ${whose})`;
 }
 
+/**
+ * 53e (De4): "Meets “potatoes”; misses “saltine crumb coating”." — what the
+ * pick said a proposal meets of the ask's constraints, here and on its
+ * card. Empty when the pick judged nothing.
+ */
+export function meetsWords(
+  meets: readonly string[] = [],
+  misses: readonly string[] = [],
+): string {
+  const quoted = (list: readonly string[]) =>
+    list.map((item) => `“${item}”`).join(", ");
+  if (meets.length > 0 && misses.length > 0) {
+    return `Meets ${quoted(meets)}; misses ${quoted(misses)}.`;
+  }
+  if (meets.length > 0) return `Meets ${quoted(meets)}.`;
+  if (misses.length > 0) return `Misses ${quoted(misses)}.`;
+  return "";
+}
+
 /** How a call the curator approved itself reads, wherever it is shown. */
 export const AUTO_APPROVED_WORDS =
   "Imported — preferred source, approved by the curator";
