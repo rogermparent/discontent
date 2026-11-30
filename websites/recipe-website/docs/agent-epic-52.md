@@ -96,6 +96,70 @@ from `embedUrl`, `url`, `contentUrl`; a raw file or player API URL is not
 stored as `video`. No marker, no downloads, no migration of the existing
 links — the rest of the video note stays on hold in `backlog.md`.
 
+### Results
+
+- **`isEmbeddableVideoUrl`** (`common/util/videoUrl.ts`, beside the host
+  checks it reuses): a YouTube video (any URL `youTubeVideoId` reads —
+  `youtube.com`, `m.`, `youtu.be`, `youtube-nocookie.com`, `/watch`,
+  `/shorts/`, `/embed/`, `/live/`) or a Vimeo video (`isVimeoUrl` plus a
+  numeric segment: `vimeo.com/<id>`, `player.vimeo.com/video/<id>`,
+  `vimeo.com/channels/…/<id>`). Never a file: a path ending `.mp4`, `.m4v`,
+  `.mov`, `.webm`, `.ogg`/`.ogv`, `.m3u8`, `.mpd`, `.ts`, nor Vimeo's
+  `progressive_redirect/…` and `external/…` file links. http(s) only; the
+  anchored host match (46a) keeps `vimeo.com.attacker.example` out. These
+  are the two players the recipe page's `VideoPlayer` (react-player 3)
+  embeds and whose start parameters `videoStartSeconds` reads.
+- **`getVideoUrl`** (`common/util/importRecipeData.ts`) now walks the
+  JSON-LD `video` value — a string, a VideoObject, or an array of either,
+  in order — collecting `embedUrl`, `url`, `contentUrl` per object
+  (relative and protocol-relative URLs resolved against the page) and
+  stores the **first embeddable** one, or no `video` at all. Before, it
+  took `contentUrl || embedUrl || url` from one object, which is how 41
+  recipes came to hotlink a jwplatform / Mediavine / Cloudinary / Food
+  Network playback file.
+- **Every other import path** checked: `mapRecipePage` is the only reader
+  of a page's VideoObject, and `mapRecipeNodes` (38c's several-recipe
+  pages), the LLM path (`importWithLlm`'s `mapped`), `inspect` drafts and
+  `importAndCreate` all take its `videoImportUrl`. The extractor
+  (`extractRecipe.ts`) sets `videoImportUrl` only to the input URL itself
+  when that is a video page (`isVideoUrl`), as do `importRecipeData`'s
+  video short-circuit, `ytdlpToRecipe` and `videoFollow`'s `withVideo` —
+  all a video page's own URL, kept as before. The SEO fallback sets no
+  video. A typed `videoUrl` (form, CLI `--video`, MCP) and an uploaded
+  file are untouched.
+- **No marker, no download, no migration**: the 41 existing raw links stay
+  until the on-hold backlog row (now marked "new imports stopped in 52c")
+  is picked up.
+- **Dc1 — the embed field first, as written.** A VideoObject with a
+  YouTube `embedUrl` and a YouTube `contentUrl` now stores the embed form
+  (katsudon's fixture: `youtube.com/embed/lfK15ESkoUU?feature=oembed`
+  instead of `watch?v=lfK15ESkoUU`). Both play and key alike
+  (`youTubeSourceKey`), so no normalising to `watch?v=`.
+- **Dc2 — an `@id` reference is not followed.** A Recipe whose `video` is
+  only `{"@id": "…#video"}` stores no video (as before: the old code read
+  no URL from it either). Following it needs `parseRecipePage` to hand out
+  its `byId` map; reopen if a real page loses a YouTube embed that way.
+- **Tests** (`test/videoEmbed.test.ts`, 32): the host check on 9 embeddable
+  and 15 refused URLs (jwplatform mp4/m3u8/player, Mediavine, Cloudinary,
+  Food Network's playback API, Vimeo's file links, channels, lookalike
+  hosts), and through `parseRecipePage` + `mapRecipePage`: jwplatform mp4
+  `contentUrl` + YouTube `embedUrl` → the YouTube embed; Mediavine /
+  Cloudinary / jwplatform / playback-API only → none; a Vimeo `url` over
+  its `progressive_redirect` file; a YouTube `contentUrl` alone (and a bare
+  `youtu.be` string) kept; an array of VideoObjects read in order past a
+  raw one; a Yoast `@graph` with a protocol-relative nocookie embed; and the
+  video-URL path keeping a Dailymotion page's own URL.
+- No `specVersions` pin covers these modules, and no import fixture
+  changes; the Playwright fixtures' videos are YouTube (`youtube-recipe`,
+  `blackstone-nachos`, `katsudon`) except `pork-carnitas` (a jwplatform
+  mp4, which now imports with no video — no spec asserted it).
+
+**Gates** (2026-11-29, heavy slot): `recipe-editor` typecheck clean;
+`recipe-website` `tsc --noEmit` clean; `vitest run` 220 files / 4,660
+tests passed. Playwright: `youtube-video.spec` (the spec that imports a
+JSON-LD video, `youtube-recipe.html`'s YouTube `contentUrl`) in Docker,
+production build — started; result in the PR body.
+
 ## 52d — Refresh a shopping list
 
 Scope: "Refresh from the recipes" on `/shopping` (and CLI, API) re-reads
