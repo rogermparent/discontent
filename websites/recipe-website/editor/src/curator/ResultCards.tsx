@@ -23,6 +23,7 @@ import {
   AUTO_APPROVED_WORDS,
   meetsWords,
   renamedWords,
+  takenWords,
 } from "recipe-editor/controller/agent/held";
 import type { IntentOutcome } from "recipe-editor/controller/agent/intents";
 import type { MineOutcome } from "recipe-editor/controller/agent/intents/mine";
@@ -174,7 +175,8 @@ function useDecide(
     call: string,
     apply: boolean,
     focusId: string,
-    retry?: boolean,
+    /** 53b `retry` (a failed taken slug), 54a `suffix` (a pending one). */
+    choice?: { retry?: true; suffix?: true },
   ) => Promise<void>;
   /** The state line to focus once its call shows decided. */
   focus?: string;
@@ -188,14 +190,12 @@ function useDecide(
     call: string,
     apply: boolean,
     focusId: string,
-    retry = false,
+    choice: { retry?: true; suffix?: true } = {},
   ) => {
     setBusy(call);
     onBusy?.(true);
     setErrors(({ [call]: _gone, ...rest }) => rest);
-    const answer = await postReview(id, [
-      { call, apply, ...(retry ? { retry: true } : {}) },
-    ]);
+    const answer = await postReview(id, [{ call, apply, ...choice }]);
     setBusy(undefined);
     onBusy?.(false);
     if ("error" in answer) {
@@ -323,7 +323,9 @@ function HeldActions({
             <span className="font-semibold">Failed</span>
             {call.error ? `: ${call.error}` : ""}
             {call.retrySlug
-              ? ` — another recipe has its slug; it can be saved as “${call.retrySlug}”.`
+              ? call.taken
+                ? ` — ${takenWords(call.taken.slug, call.taken)}; it can be saved as “${call.retrySlug}”.`
+                : ` — another recipe has its slug; it can be saved as “${call.retrySlug}”.`
               : ""}
           </span>
         ) : call?.state === "expired" ? (
@@ -353,7 +355,9 @@ function HeldActions({
             size="sm"
             className="min-h-9"
             disabled={live || blocked || decider.busy !== undefined}
-            onClick={() => void decider.decide(call.id, true, stateId, true)}
+            onClick={() =>
+              void decider.decide(call.id, true, stateId, { retry: true })
+            }
           >
             {decider.busy === call.id
               ? "Saving…"
@@ -362,17 +366,55 @@ function HeldActions({
           </Button>
         </div>
       )}
+      {call?.state === "pending" && call.offerSlug && call.taken && (
+        /* 54a: a taken slug is the person's call — "Import as …" or Skip;
+         * a plain Import would fail as the conflict it is. */
+        <p
+          id={`${stateId}-taken`}
+          data-testid="curator-taken"
+          className="border-l-2 border-warning pl-2 text-sm [overflow-wrap:anywhere]"
+        >
+          {takenWords(call.taken.slug, call.taken, call.offerSlug)}, or skipped.
+        </p>
+      )}
       {call?.state === "pending" && (
         <div className="flex flex-wrap gap-2 pt-1">
+          {call.offerSlug && call.taken && (
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-9"
+              disabled={live || blocked || decider.busy !== undefined}
+              onClick={() =>
+                void decider.decide(call.id, true, stateId, { suffix: true })
+              }
+            >
+              {decider.busy === call.id
+                ? "Saving…"
+                : `Import as ${call.offerSlug}`}
+              <span className="sr-only">: {name}</span>
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"
             className="min-h-9"
-            disabled={live || blocked || decider.busy !== undefined}
+            variant={call.offerSlug && call.taken ? "outline" : undefined}
+            disabled={
+              live ||
+              blocked ||
+              decider.busy !== undefined ||
+              (call.offerSlug !== undefined && call.taken !== undefined)
+            }
             aria-label={`${applyWords} ${name}`}
+            {...(call.offerSlug && call.taken
+              ? { "aria-describedby": `${stateId}-taken` }
+              : {})}
             onClick={() => void decider.decide(call.id, true, stateId)}
           >
-            {decider.busy === call.id ? "Saving…" : applyWords}
+            {decider.busy === call.id && !(call.offerSlug && call.taken)
+              ? "Saving…"
+              : applyWords}
           </Button>
           <Button
             type="button"
@@ -543,6 +585,20 @@ function OnlineResults({
                     {detail}
                   </p>
                 )}
+                {/* 54a: held under its own slug, taken — said on the
+                 * card's actions once the review is read. */}
+                {item.offerSlug &&
+                  item.takenBy &&
+                  item.slug &&
+                  !item.renamedFrom &&
+                  !call && (
+                    <p
+                      data-testid="curator-taken"
+                      className="text-sm text-muted-foreground [overflow-wrap:anywhere]"
+                    >
+                      {takenWords(item.slug, item.takenBy, item.offerSlug)}
+                    </p>
+                  )}
                 {item.renamedFrom && item.takenBy && item.slug && (
                   <p
                     data-testid="curator-renamed"

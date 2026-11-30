@@ -368,8 +368,29 @@ export function renamedWords(
   takenBy: { name: string; site?: string; pick?: true },
   { held = true }: { held?: boolean } = {},
 ): string {
-  const whose = `${takenBy.pick ? "" : "your "}${takenBy.name}${takenBy.site ? `, from ${takenBy.site}` : ""}${takenBy.pick ? ", another pick of this run" : ""}`;
-  return `${held ? "would be saved" : "saved"} as “${slug}” (“${from}” is taken by ${whose})`;
+  return `${held ? "would be saved" : "saved"} as “${slug}” (“${from}” is taken by ${takenWhose(takenBy)})`;
+}
+
+/** Who holds a taken slug, in words: "your Pulled Pork, from x.com". */
+function takenWhose(takenBy: {
+  name: string;
+  site?: string;
+  pick?: true;
+}): string {
+  return `${takenBy.pick ? "" : "your "}${takenBy.name}${takenBy.site ? `, from ${takenBy.site}` : ""}${takenBy.pick ? ", another pick of this run" : ""}`;
+}
+
+/**
+ * 54a: "“x” is taken by your Pulled Pork, from thenoshery.com: it can be
+ * imported as “x-site”" — what a held import whose slug is taken says, on
+ * its card and in the answer, when the curator does not rename it itself.
+ */
+export function takenWords(
+  slug: string,
+  takenBy: { name: string; site?: string; pick?: true },
+  offer?: string,
+): string {
+  return `“${slug}” is taken by ${takenWhose(takenBy)}${offer ? `: it can be imported as “${offer}”` : ""}`;
 }
 
 /**

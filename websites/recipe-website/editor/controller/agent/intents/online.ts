@@ -55,7 +55,10 @@
  * 7. **Held imports** — `recipe_import` × N through the bridge's held branch
  *    (D3), each dry run without notes learning (Db4); a page whose dry run
  *    fails gives way to a page of its dish that was set aside (53e review,
- *    De1-2), then to the next.
+ *    De1-2), then to the next. 54a: a slug another recipe or an earlier pick
+ *    holds is held under its own slug, with the suffix offered on its card
+ *    (`offerSlug`), unless Settings' "Rename taken slugs automatically" holds it
+ *    at `<slug>-<site>` (53b's Db12, `run.renameTaken`).
  * 8. **The preferred sources' picks** (53b, w02) — when `job.ts` hands
  *    `run.autoApprove` (a held run, Settings' "Import from these without
  *    asking" on), a held import the model picked from a preferred source is
@@ -78,7 +81,7 @@ import { readAllRecipeRows, resolveCreateSlug } from "../../curation/recipes";
 import type { RecipeInput } from "../../curation/schema";
 import type { OnlineAutoImport } from "../autoApprove";
 import type { UnresponsiveEngine } from "../tools/webSearch";
-import { meetsWords, renamedWords } from "../held";
+import { meetsWords, renamedWords, takenWords } from "../held";
 import type { IntentRun } from "./runner";
 import {
   askedCount,
@@ -655,6 +658,12 @@ export interface OnlineOutcome {
     renamedFrom?: string;
     /** …and what holds it. */
     takenBy?: { name: string; site?: string; pick?: true };
+    /**
+     * 54a: held under its own slug (`slug`), which `takenBy` holds — the
+     * default, Settings' "Rename taken slugs automatically" off — and where
+     * the card's "Import as …" would save it (e06's `<slug>-<site>`).
+     */
+    offerSlug?: string;
     /** 53b: the held call that proposes it. */
     call?: string;
     /**
@@ -1348,8 +1357,11 @@ export async function runOnline(run: IntentRun): Promise<{
     meets?: number[],
   ) => {
     /* 53b (e06's rule): a slug another recipe holds — yours, or an earlier
-     * pick's — is held as `<slug>-<site>` instead, and said. */
+     * pick's — is held as `<slug>-<site>` instead, and said. 54a: only with
+     * Settings' "Rename taken slugs automatically" on; by default it is held
+     * under its own slug and its card offers "Import as <slug>-<site>". */
     let slugged: string | undefined;
+    let offered: string | undefined;
     let taken:
       { from: string; name: string; site?: string; pick?: true } | undefined;
     if (candidate.wanted) {
@@ -1360,7 +1372,8 @@ export async function runOnline(run: IntentRun): Promise<{
         reserved,
       );
       if ("slug" in placed && placed.taken) {
-        slugged = placed.slug;
+        if (run.renameTaken) slugged = placed.slug;
+        else offered = placed.slug;
         taken = {
           from: candidate.wanted,
           name: placed.taken.name,
@@ -1368,6 +1381,14 @@ export async function runOnline(run: IntentRun): Promise<{
           ...(reserved.has(candidate.wanted) ? { pick: true as const } : {}),
         };
       }
+    }
+    if (offered && taken && !run.hold) {
+      /* 54a: a run that writes as it goes (the CLI's) has no card to offer
+       * the suffix on, so it leaves the page, and says how to import it. */
+      notes.push(
+        `${candidate.site}'s “${candidate.name ?? candidate.title}” was not imported: ${takenWords(taken.from, taken, offered)} (with \`--slug ${offered}\`)`,
+      );
+      return false;
     }
     run.say(
       `${run.hold ? "Holding" : "Importing"} “${candidate.name}” from ${candidate.site}${why ? `: ${why}` : "."}`,
@@ -1401,7 +1422,7 @@ export async function runOnline(run: IntentRun): Promise<{
             (item.status === "would-import" || item.status === "imported"),
         ).length
       : 0;
-    if (slug) {
+    if (slug && !reserved.has(slug)) {
       reserved.set(slug, {
         name: candidate.name ?? candidate.title,
         site: candidate.site,
@@ -1430,6 +1451,16 @@ export async function runOnline(run: IntentRun): Promise<{
               ...(taken.site ? { site: taken.site } : {}),
               ...(taken.pick ? { pick: true as const } : {}),
             },
+          }
+        : {}),
+      ...(taken && offered && slug === taken.from
+        ? {
+            takenBy: {
+              name: taken.name,
+              ...(taken.site ? { site: taken.site } : {}),
+              ...(taken.pick ? { pick: true as const } : {}),
+            },
+            offerSlug: offered,
           }
         : {}),
     });
@@ -1625,7 +1656,7 @@ export function onlineAnswer(
       const auto = item.call ? applied.get(item.call) : undefined;
       const meets = meetsWords(item.meets, item.misses);
       lines.push(
-        `${index + 1}. ${webLink(item.name, item.url, site)}${item.why ? `. ${item.why}` : ""}${meets ? `${item.why && /[.!?]$/.test(item.why) ? " " : ". "}${meets}` : ""}${auto ? ` **Imported — preferred source, approved by the curator**${auto.slug ? `: [${item.name.replace(/[[\]]/g, "")}](/recipe/${auto.slug})` : ""}.` : ""}${item.renamedFrom && item.takenBy && item.slug && !auto ? ` (${renamedWords(item.slug, item.renamedFrom, item.takenBy, { held: hold })})` : ""}`,
+        `${index + 1}. ${webLink(item.name, item.url, site)}${item.why ? `. ${item.why}` : ""}${meets ? `${item.why && /[.!?]$/.test(item.why) ? " " : ". "}${meets}` : ""}${auto ? ` **Imported — preferred source, approved by the curator**${auto.slug ? `: [${item.name.replace(/[[\]]/g, "")}](/recipe/${auto.slug})` : ""}.` : ""}${item.renamedFrom && item.takenBy && item.slug && !auto ? ` (${renamedWords(item.slug, item.renamedFrom, item.takenBy, { held: hold })})` : ""}${item.offerSlug && item.takenBy && item.slug && !item.renamedFrom && !auto ? ` (${takenWords(item.slug, item.takenBy, item.offerSlug)}, or skipped)` : ""}`,
       );
     });
   }

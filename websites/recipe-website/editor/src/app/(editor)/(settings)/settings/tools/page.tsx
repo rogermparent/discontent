@@ -8,6 +8,7 @@ import {
 } from "recipe-website-common/components/PageLayout";
 import { SettingsCard } from "../../SettingsCard";
 import { SettingsForm } from "../SettingsForm";
+import { CuratorAdvanced } from "./CuratorAdvanced";
 import { LocalModelStatus } from "./LocalModelStatus";
 import { NoteSelectors } from "./NoteSelectors";
 import { PreferredSources } from "./PreferredSources";
@@ -15,6 +16,7 @@ import {
   readPreferredSources,
   readPreferredSourcesAutoImport,
 } from "recipe-editor/controller/agent/preferredSources";
+import { readRenameTakenSlugs } from "recipe-editor/controller/agent/takenSlugs";
 
 export default async function ToolsPage() {
   const user = await auth();
@@ -24,6 +26,7 @@ export default async function ToolsPage() {
   const settings = await readSettings();
   const preferredSources = await readPreferredSources();
   const autoImport = await readPreferredSourcesAutoImport();
+  const renameTakenSlugs = await readRenameTakenSlugs();
   return (
     <PageMain>
       <PageSection maxWidth="4xl" grow>
@@ -64,6 +67,21 @@ export default async function ToolsPage() {
               See the jobs and the queue
             </Link>
           </SettingsCard>
+          {/* 54a: what most people never change, after everything else. */}
+          <section aria-labelledby="tools-advanced" className="space-y-3">
+            <h2
+              id="tools-advanced"
+              className="font-display text-lg font-semibold"
+            >
+              Advanced
+            </h2>
+            <SettingsCard
+              title="Taken slugs"
+              description="What the curator does with a recipe it would import whose slug — its address, /recipe/<slug> — is already one of yours."
+            >
+              <CuratorAdvanced initial={renameTakenSlugs} />
+            </SettingsCard>
+          </section>
         </div>
       </PageSection>
     </PageMain>

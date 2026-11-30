@@ -109,6 +109,8 @@ export async function postReview(
     remove?: string[];
     /** 53b: try a held import again after it failed on a taken slug. */
     retry?: boolean;
+    /** 54a: import a pending one whose slug is taken at its `offerSlug`. */
+    suffix?: boolean;
   }[],
 ): Promise<{ review: CuratorReview } | { error: string }> {
   try {

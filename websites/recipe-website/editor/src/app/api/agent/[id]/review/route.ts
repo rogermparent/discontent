@@ -14,7 +14,12 @@
  *   `validation`; a run still working is 409 `job_live`. Write scope: a
  *   signed-in session or a write token. 53b: `retry: true` tries again an
  *   import that failed on a taken slug (`slug_conflict`); it lands at the
- *   row's `retrySlug`.
+ *   row's `retrySlug`. 54a: `suffix: true` imports a pending import whose
+ *   slug is taken now (the row's `taken` and `offerSlug`) at that
+ *   `<slug>-<site>`, the card's "Import as …"; refused (400) for any call
+ *   that is not such an import. On a `slug_conflict` failure it is `retry`.
+ *   A plain Import of a taken slug runs as held and fails as the conflict,
+ *   unless Settings › Tools › Advanced renames taken slugs automatically.
  *
  * `<id>` as `GET /api/agent/<id>` takes it. Not an agent run is 404.
  */
@@ -42,6 +47,9 @@ const ReviewRequestSchema = z.strictObject({
         /* 53b: an import that failed on a taken slug, tried again (it lands
          * at e06's `<slug>-<site>`, the review's `retrySlug`). */
         retry: z.boolean().optional(),
+        /* 54a: a pending import whose slug is taken, imported at the
+         * review's `offerSlug` (e06's `<slug>-<site>`). */
+        suffix: z.boolean().optional(),
       }),
     )
     .min(1)

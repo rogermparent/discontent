@@ -33,6 +33,7 @@ import {
   readPreferredSources,
   readPreferredSourcesAutoImport,
 } from "./preferredSources";
+import { readRenameTakenSlugs } from "./takenSlugs";
 import { createLocalBackend } from "../../cli/backend/local";
 import type { CurationContext } from "../curation/context";
 import { UsageError } from "../curation/errors";
@@ -497,10 +498,18 @@ export async function runAgentJob(
     testing,
     standIn,
     autoApprove,
+    renameTaken,
   }: {
     ctx: CurationContext;
     job: JobContext;
     dir: string;
+    /**
+     * 54a: whether a curator import whose slug is taken is held, and
+     * applied, at `<slug>-<site>` without asking (53b's Db12/Db13). Unset:
+     * the editor's setting decides (Settings › Tools › Advanced, "Rename
+     * taken slugs automatically", off by default).
+     */
+    renameTaken?: boolean;
     /**
      * 53b (w02): whether a held online run may approve its preferred
      * sources' imports itself. Unset: the editor's setting decides
@@ -746,6 +755,7 @@ export async function runAgentJob(
       !spec.continues &&
       preferredSites.length > 0 &&
       (autoApprove ?? (await readPreferredSourcesAutoImport()));
+    const renames = renameTaken ?? (await readRenameTakenSlugs());
     const ran = await runIntentPlan(planned!, {
       ctx,
       prompt,
@@ -755,6 +765,7 @@ export async function runAgentJob(
       hold,
       chat,
       preferredSites,
+      renameTaken: renames,
       ...(approves
         ? {
             autoApprove: async (proposed) => {
@@ -766,6 +777,7 @@ export async function runAgentJob(
                 job,
                 sites: preferredSites,
                 proposed,
+                renameTaken: renames,
                 ...(testing ? { testing } : {}),
               });
             },

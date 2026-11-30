@@ -158,4 +158,52 @@ test.describe("Preferred sources", () => {
     const back = await page.request.get("/api/settings/preferred-sources");
     expect((await back.json()).autoImport).toBe(true);
   });
+
+  /* 54a: Settings → Tools → Advanced — "Rename taken slugs automatically",
+   * off by default (the curator offers "Import as …" instead). */
+  test("Advanced: rename taken slugs automatically — off by default, saved on, kept, in the API, and off again", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await signIn(page);
+    await page.goto("/settings/tools");
+    await expect(
+      page.getByRole("heading", { name: "Advanced", exact: true }),
+    ).toBeVisible();
+    const card = page.getByTestId("curator-advanced");
+    const toggle = card.getByRole("checkbox", {
+      name: "Rename taken slugs automatically (<slug>-<site>)",
+    });
+    await expectHydrated(toggle);
+    await expect(toggle).not.toBeChecked();
+    await expect(card.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expectNoViolations(page);
+    await card.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByTestId("curator-advanced-status")).toContainText(
+      "renamed to <slug>-<site> without asking",
+    );
+    await page.reload();
+    const again = page.getByTestId("curator-advanced").getByRole("checkbox", {
+      name: "Rename taken slugs automatically (<slug>-<site>)",
+    });
+    await expectHydrated(again);
+    await expect(again).toBeChecked();
+    const api = await page.request.get("/api/settings/curator");
+    expect(await api.json()).toEqual({ renameTakenSlugs: true });
+
+    /* Off again: the default back. */
+    await again.click();
+    await page
+      .getByTestId("curator-advanced")
+      .getByRole("button", { name: "Save" })
+      .click();
+    await expect(page.getByTestId("curator-advanced-status")).toContainText(
+      "waits for you",
+    );
+    const back = await page.request.get("/api/settings/curator");
+    expect(await back.json()).toEqual({ renameTakenSlugs: false });
+  });
 });

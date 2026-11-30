@@ -18,6 +18,13 @@
  *   the curator's own approval of a preferred source's import at the end of
  *   an online run (`autoApprove.ts`), which records its decision as the
  *   curator's (`auto`), never a person's.
+ * - **A taken slug** (54a, `takenSlugs.ts`): a held import whose slug
+ *   another recipe holds — yours, or an earlier pending pick of the
+ *   conversation — is offered "Import as <slug>-<site>" (`offerSlug`, the
+ *   decision's `suffix`); a plain Import of it fails as the conflict it is
+ *   and offers the same (`retrySlug`). Only Settings › Tools › Advanced's
+ *   "Rename taken slugs automatically" renames one without asking (53b's
+ *   Db13, `renameTaken`).
  */
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
@@ -34,6 +41,7 @@ import type { JobContext } from "../jobs/context";
 import { jobsDirectory } from "../jobs/location";
 import { LIVE_STATUSES, listJobs, settleOrphanedJob } from "../jobs/store";
 import { requireJob } from "../jobs/views";
+import { readRenameTakenSlugs } from "./takenSlugs";
 import { tagMisses, writeSummary } from "./changes";
 import { recipeNames } from "./conversation";
 import {
@@ -95,6 +103,15 @@ export interface CuratorReviewCall {
    * here (e06's `<slug>-<site>`): the card's "Import as …".
    */
   retrySlug?: string;
+  /**
+   * 54a: a pending import whose slug is taken now — by your recipe, or an
+   * earlier pending pick of this conversation (`pick`) — and the curator
+   * does not rename it itself: what holds it (`slug` is the taken one)…
+   * Also on a `slug_conflict` failure, beside `retrySlug`.
+   */
+  taken?: TakenSlug;
+  /** …and where "Import as …" saves it (e06's `<slug>-<site>`, `suffix`). */
+  offerSlug?: string;
   /** The `add` it ran with, when the person narrowed it. */
   appliedAdd?: string[];
   /** A `term_assign`: each recipe it adds, read now. */
@@ -118,6 +135,16 @@ export interface CuratorReview {
   pending: number;
   /** The newest run is still live: nothing can be decided yet. */
   live: boolean;
+}
+
+/** 54a: a taken slug, and the recipe (or earlier pick) that holds it. */
+export interface TakenSlug {
+  slug: string;
+  name: string;
+  /** That recipe's source site, when it has one. */
+  site?: string;
+  /** An earlier pending pick of this conversation, not a recipe yet. */
+  pick?: true;
 }
 
 /** At most this many recipes are read for a review's cards. */
@@ -191,11 +218,24 @@ export async function curatorReview(
   {
     dir = jobsDirectory(),
     contentDirectory,
-  }: { dir?: string; contentDirectory: string },
+    renameTaken,
+  }: {
+    dir?: string;
+    contentDirectory: string;
+    /**
+     * 54a: the curator renames a taken slug itself, so nothing is offered.
+     * Unset: the setting decides (`readRenameTakenSlugs`, off by default).
+     */
+    renameTaken?: boolean;
+  },
 ): Promise<CuratorReview> {
   const { id: runId, records } = await agentRecords(id, dir);
   const calls = heldCalls(records);
   const decisions = await readDecisions(dir, calls);
+  const renames = renameTaken ?? (await readRenameTakenSlugs());
+  /* 54a: the slugs earlier pending imports would take, as the run's
+   * reserved map held them (an earlier pick of the same slug). */
+  const reserved = new Map<string, { name: string }>();
   const names = recipeNames(records);
   const misses = new Map(
     tagMisses(historyOf(records)).map((miss) => [miss.term, miss]),
@@ -267,6 +307,26 @@ export async function curatorReview(
         call.input,
       );
       if (placed.slug) row.retrySlug = placed.slug;
+      if (placed.taken) row.taken = placed.taken;
+    }
+    if (!decision && call.tool === "recipe_import" && !renames) {
+      /* 54a: taken now — yours, or an earlier pending pick's — is offered
+       * "Import as <slug>-<site>", never renamed without asking. */
+      const placed = await placedImportInput(
+        { contentDirectory },
+        call,
+        call.input,
+        reserved,
+      );
+      if (placed.slug && placed.taken) {
+        row.taken = placed.taken;
+        row.offerSlug = placed.slug;
+      } else {
+        const wanted = importSlugOf(call, call.input);
+        if (wanted && !reserved.has(wanted)) {
+          reserved.set(wanted, { name: call.held.name ?? wanted });
+        }
+      }
     }
     if (decision?.input && call.tool === "term_assign") {
       row.appliedAdd = strings(
@@ -324,6 +384,12 @@ export interface ReviewDecisionInput {
    * (`slug_conflict`): it lands at e06's `<slug>-<site>` (`retrySlug`).
    */
   retry?: boolean;
+  /**
+   * 54a: import a pending held import whose slug is taken at e06's
+   * `<slug>-<site>` (the review row's `offerSlug`: the card's "Import as
+   * …"). On a `slug_conflict` failure it is `retry`.
+   */
+  suffix?: boolean;
 }
 
 /** The longest one applied call may take (an import with its page and images). */
@@ -372,26 +438,50 @@ export function isSlugConflict(error: string | undefined): boolean {
 }
 
 /**
+ * The slug a held single-recipe URL import would be saved at (the input's,
+ * else its dry run's), or `undefined` for a batch, a paste, or no slug.
+ */
+function importSlugOf(
+  call: Pick<HeldCall, "tool" | "held">,
+  input: unknown,
+): string | undefined {
+  if (call.tool !== "recipe_import" || !isObject(input)) return undefined;
+  const url = typeof input.url === "string" ? input.url : undefined;
+  if (!url || input.pick !== undefined || input.all !== undefined) {
+    return undefined;
+  }
+  if ((call.held.recipes?.length ?? 0) > 1) return undefined;
+  return typeof input.slug === "string" && input.slug
+    ? input.slug
+    : call.held.slug;
+}
+
+/**
  * 53b (e06's rule at apply time): where a held URL import lands. Its held
  * slug (the input's, else the dry run's) when free; when another source's
  * recipe holds it now — an earlier card approved first — `<slug>-<site>`
- * (`placeLinkedSlug`, 50e's). A recipe there from the same page, a batch, a
- * paste, or no free slug: the input as it was (the import says why).
+ * (`placeLinkedSlug`, 50e's), with what holds it (`taken`). A recipe there
+ * from the same page, a batch, a paste, or no free slug: the input as it
+ * was (the import says why). 54a: `reserved` counts earlier pending picks
+ * as holding their slugs (`taken.pick`), as the run's hold did.
  */
 export async function placedImportInput(
   ctx: CurationContext,
   call: Pick<HeldCall, "tool" | "held">,
   input: unknown,
-): Promise<{ input: unknown; renamedFrom?: string; slug?: string }> {
-  if (call.tool !== "recipe_import" || !isObject(input)) return { input };
-  const url = typeof input.url === "string" ? input.url : undefined;
-  if (!url || input.pick !== undefined || input.all !== undefined) {
-    return { input };
-  }
-  const wanted =
-    typeof input.slug === "string" && input.slug ? input.slug : call.held.slug;
-  if (!wanted || (call.held.recipes?.length ?? 0) > 1) return { input };
-  const placed = await placeLinkedSlug(ctx, wanted, url).catch(() => undefined);
+  reserved: ReadonlyMap<string, { name: string; site?: string }> = new Map(),
+): Promise<{
+  input: unknown;
+  renamedFrom?: string;
+  slug?: string;
+  taken?: TakenSlug;
+}> {
+  const wanted = importSlugOf(call, input);
+  if (!wanted || !isObject(input)) return { input };
+  const url = input.url as string;
+  const placed = await placeLinkedSlug(ctx, wanted, url, reserved).catch(
+    () => undefined,
+  );
   if (!placed || !("slug" in placed) || placed.slug === wanted) {
     return { input };
   }
@@ -399,6 +489,16 @@ export async function placedImportInput(
     input: { ...input, slug: placed.slug },
     renamedFrom: wanted,
     slug: placed.slug,
+    ...(placed.taken
+      ? {
+          taken: {
+            slug: wanted,
+            name: placed.taken.name,
+            ...(placed.taken.site ? { site: placed.taken.site } : {}),
+            ...(reserved.has(wanted) ? { pick: true as const } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -417,7 +517,19 @@ export async function runHeldCall(
     tools,
     job,
     ctx,
-  }: { tools: Map<string, AgentTool>; job?: JobContext; ctx?: CurationContext },
+    place = false,
+  }: {
+    tools: Map<string, AgentTool>;
+    job?: JobContext;
+    ctx?: CurationContext;
+    /**
+     * 54a: place a held import's slug again when another recipe took it
+     * (`<slug>-<site>`): the person chose "Import as …", or Settings' "Rename
+     * taken slugs automatically" is on. Off: the import runs as held, and a
+     * taken slug fails as the conflict it is.
+     */
+    place?: boolean;
+  },
 ): Promise<HeldCallRun> {
   const tool = tools.get(call.tool);
   if (!tool) {
@@ -427,10 +539,10 @@ export async function runHeldCall(
       input: asked,
     };
   }
-  /* 53b: a held import whose slug was taken since lands at e06's. */
-  const placed = ctx
-    ? await placedImportInput(ctx, call, asked)
-    : { input: asked };
+  /* 53b: a held import whose slug was taken since lands at e06's — 54a:
+   * only when asked to (the person's choice, or the advanced setting). */
+  const placed =
+    ctx && place ? await placedImportInput(ctx, call, asked) : { input: asked };
   const input = placed.input;
   const timeout = AbortSignal.timeout(REVIEW_CALL_TIMEOUT_MS);
   const signal = job?.signal ? AbortSignal.any([job.signal, timeout]) : timeout;
@@ -473,11 +585,14 @@ export async function applyReview(
     ctx,
     dir = jobsDirectory(),
     testing,
+    renameTaken,
   }: {
     ctx: CurationContext;
     dir?: string;
     /** Tests only (Ee6): their loopback pages; the route never passes it. */
     testing?: { allowHosts: readonly string[] };
+    /** 54a: as `curatorReview`'s; unset, the setting decides. */
+    renameTaken?: boolean;
   },
 ): Promise<CuratorReview> {
   /* One Save at a time in this process: a double click cannot apply twice. */
@@ -495,11 +610,33 @@ export async function applyReview(
     const calls = heldCalls(records);
     const byId = new Map(calls.map((call) => [call.id, call]));
     const decided = await readDecisions(dir, calls);
+    const renames = renameTaken ?? (await readRenameTakenSlugs());
+    /* 54a: the slugs pending imports before `call` would take (the run's
+     * reserved map: an earlier pick of the same slug). */
+    const reservedBefore = (call: HeldCall) => {
+      const reserved = new Map<string, { name: string }>();
+      for (const other of calls) {
+        if (other.id === call.id) break;
+        if (decided.has(other.id)) continue;
+        const wanted = importSlugOf(other, other.input);
+        if (wanted && !reserved.has(wanted)) {
+          reserved.set(wanted, { name: other.held.name ?? wanted });
+        }
+      }
+      return reserved;
+    };
     /* Every decision is checked — its narrowing too — before anything
      * runs (48b review): a refusal never leaves earlier writes unrecorded. */
     const asked = new Map<
       string,
-      { decision: ReviewDecisionInput; input: unknown }
+      {
+        decision: ReviewDecisionInput;
+        input: unknown;
+        /** Place a taken slug at apply (the choice, a retry, the setting). */
+        place: boolean;
+        /** 54a: the taken slug "Import as …" moved it from. */
+        renamedFrom?: string;
+      }
     >();
     for (const decision of decisions) {
       const call = byId.get(decision.call);
@@ -512,7 +649,7 @@ export async function applyReview(
       /* 53b: a held import that failed on a taken slug may be tried again,
        * through the same path, which now lands it at e06's slug. */
       const retrying =
-        decision.retry === true &&
+        (decision.retry === true || decision.suffix === true) &&
         decision.apply &&
         before?.state === "failed" &&
         call.tool === "recipe_import" &&
@@ -536,6 +673,27 @@ export async function applyReview(
         );
       }
       let input = call.input;
+      let renamedFrom: string | undefined;
+      if (decision.suffix === true && !retrying) {
+        /* 54a: "Import as <slug>-<site>" on a pending card whose slug is
+         * taken now — by your recipe, or an earlier pending pick. */
+        const placed =
+          decision.apply && call.tool === "recipe_import"
+            ? await placedImportInput(
+                ctx,
+                call,
+                call.input,
+                reservedBefore(call),
+              )
+            : undefined;
+        if (!placed?.slug) {
+          throw new ValidationError(
+            `${heldPhrase({ name: call.tool, input: call.input }, call.held)} can be imported under another slug only when its slug is taken.`,
+          );
+        }
+        input = placed.input;
+        renamedFrom = placed.renamedFrom;
+      }
       if (decision.apply && (decision.add || decision.remove)) {
         const base = isObject(call.input) ? call.input : {};
         const next: Record<string, unknown> = { ...base };
@@ -549,7 +707,12 @@ export async function applyReview(
         }
         input = next;
       }
-      asked.set(call.id, { decision, input });
+      asked.set(call.id, {
+        decision,
+        input,
+        place: renames || retrying || decision.suffix === true,
+        ...(renamedFrom ? { renamedFrom } : {}),
+      });
     }
 
     const tools = heldCallTools(ctx, testing);
@@ -564,7 +727,7 @@ export async function applyReview(
     for (const call of calls) {
       const entry = asked.get(call.id);
       if (!entry) continue;
-      const { decision, input } = entry;
+      const { decision, input, place } = entry;
       const stamp = { at: Date.now(), ...(by ? { by } : {}) };
       if (!decision.apply) {
         await record(call, { state: "discarded", ...stamp });
@@ -580,7 +743,10 @@ export async function applyReview(
         await record(call, { state: "discarded", ...stamp });
         continue;
       }
-      const ran = await runHeldCall(call, input, { tools, ctx });
+      const ran = await runHeldCall(call, input, { tools, ctx, place });
+      const renamedFrom = ran.ok
+        ? (entry.renamedFrom ?? ran.renamedFrom)
+        : undefined;
       const changed = ran.input !== call.input ? { input: ran.input } : {};
       if (!ran.ok) {
         await record(call, {
@@ -596,12 +762,13 @@ export async function applyReview(
         ...stamp,
         ...changed,
         ...(ran.summary ? { summary: ran.summary } : {}),
-        ...(ran.renamedFrom ? { renamedFrom: ran.renamedFrom } : {}),
+        ...(renamedFrom ? { renamedFrom } : {}),
       });
     }
     return curatorReview(runId, {
       dir,
       contentDirectory: ctx.contentDirectory,
+      renameTaken: renames,
     });
   });
 }

@@ -14,7 +14,9 @@
  * - passed "already have" again, now: no recipe of yours has its source
  *   page, and no name of yours is close to its name;
  * - would write one recipe at a free address (no `conflict`, not a page of
- *   several recipes, no linked recipe it would import too);
+ *   several recipes, no linked recipe it would import too) — 54a: a slug
+ *   another recipe or an earlier pick holds stays held for the person's
+ *   "Import as …", unless "Rename taken slugs automatically" is on;
  *
  * is applied through the review's own write path (`runHeldCall`, one
  * commit per import as a Save makes) and recorded as the curator's
@@ -46,7 +48,7 @@ import {
 } from "./held";
 import type { OnlineOutcome } from "./intents/online";
 import { closeTo, type NamedRecipe } from "./intents/text";
-import { heldCallTools, runHeldCall } from "./review";
+import { heldCallTools, placedImportInput, runHeldCall } from "./review";
 import { readDecisions, recordDecisions, withReviewLock } from "./reviewStore";
 import { readTranscriptText, transcriptRecords } from "./transcript";
 
@@ -188,6 +190,14 @@ export function autoApprovalCheck({
   if (call.held.conflict) {
     return { problem: "a recipe already has that address" };
   }
+  /* 54a: held under its own slug, which another recipe or an earlier pick
+   * holds: "Import as <slug>-<site>" is the person's choice, never the
+   * curator's. (Renamed at hold, by the advanced setting, it is not.) */
+  if (item.takenBy && !item.renamedFrom) {
+    return {
+      problem: `its slug${item.slug ? ` “${item.slug}”` : ""} is taken by ${item.takenBy.pick ? "" : "your "}${item.takenBy.name}${item.takenBy.pick ? ", another pick of this run" : ""}`,
+    };
+  }
   if ((call.held.recipes?.length ?? 0) > 1) {
     return { problem: "the page holds several recipes" };
   }
@@ -243,6 +253,7 @@ export async function autoApproveImports({
   sites,
   proposed,
   testing,
+  renameTaken = false,
 }: {
   ctx: CurationContext;
   dir: string;
@@ -252,6 +263,12 @@ export async function autoApproveImports({
   proposed: readonly ProposedImport[];
   /** The run's fixture hosts (the harness and the tests only, Ee6). */
   testing?: { allowHosts: readonly string[] };
+  /**
+   * 54a: Settings' "Rename taken slugs automatically": a slug taken since
+   * the hold is saved at `<slug>-<site>` (53b's Db13). Off (the default):
+   * such an import stays held for the person's "Import as …".
+   */
+  renameTaken?: boolean;
 }): Promise<OnlineAutoImport[]> {
   if (!jobId || proposed.length === 0 || sites.length === 0) return [];
   const text = await readTranscriptText(dir, jobId);
@@ -299,6 +316,16 @@ export async function autoApproveImports({
         held(check.problem);
         return;
       }
+      if (!renameTaken) {
+        /* 54a: taken since the hold — say, by an import of this step. */
+        const placed = await placedImportInput(ctx, call, call.input);
+        if (placed.taken) {
+          held(
+            `its slug “${placed.taken.slug}” is taken by your ${placed.taken.name}`,
+          );
+          return;
+        }
+      }
       const auto: HeldAutoApproval = {
         by: "curator",
         rule: "preferred-source",
@@ -315,6 +342,7 @@ export async function autoApproveImports({
             tools: heldCallTools(writer, testing),
             job,
             ctx: writer,
+            place: renameTaken,
           });
           if (!ran.ok) {
             step.fail(ran.error.slice(0, 200));

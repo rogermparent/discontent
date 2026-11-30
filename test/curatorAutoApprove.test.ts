@@ -200,11 +200,14 @@ async function run(
     hold = true,
     continues,
     model,
+    renameTaken,
   }: {
     chat: ReturnType<typeof standInChat>;
     preferredSites: string[];
     /** Unset: the editor's setting decides (53b review, finding 4). */
     autoApprove: boolean | undefined;
+    /** 54a: unset, the setting decides ("Rename taken slugs automatically"). */
+    renameTaken?: boolean;
     hold?: boolean;
     /** A follow-up of this run, on the loop's stand-in `model`. */
     continues?: string;
@@ -239,6 +242,7 @@ async function run(
         testing: { allowHosts: ["127.0.0.1"] },
         standIn: { chat, preferredSites, ...(model ? { model } : {}) },
         ...(autoApprove !== undefined ? { autoApprove } : {}),
+        ...(renameTaken !== undefined ? { renameTaken } : {}),
       }),
     { dir, mirror: null },
   );
@@ -537,6 +541,40 @@ describe("autoApprovalCheck (each condition)", () => {
     expect(
       problem({ bank: [{ slug: "sliders", name: "Pulled Pork Sliders" }] }),
     ).toMatch(/close to your Pulled Pork Sliders/);
+    /* 54a: held under its own slug, which another recipe or pick holds:
+     * "Import as …" is the person's call. Renamed at hold (the advanced
+     * setting), it is approved as before. */
+    expect(
+      problem({
+        item: {
+          ...item,
+          slug: "pulled-pork-sliders",
+          takenBy: { name: "Pulled Pork Sliders", pick: true },
+          offerSlug: "pulled-pork-sliders-sallysbakingaddiction",
+        },
+      }),
+    ).toMatch(
+      /its slug “pulled-pork-sliders” is taken by Pulled Pork Sliders, another pick of this run/,
+    );
+    expect(
+      problem({
+        item: {
+          ...item,
+          slug: "pulled-pork-sliders",
+          takenBy: { name: "Sliders", site: "example.com" },
+        },
+      }),
+    ).toMatch(/is taken by your Sliders/);
+    expect(
+      problem({
+        item: {
+          ...item,
+          slug: "pulled-pork-sliders-sallysbakingaddiction",
+          renamedFrom: "pulled-pork-sliders",
+          takenBy: { name: "Sliders", site: "example.com" },
+        },
+      }),
+    ).toBeUndefined();
   });
 });
 
@@ -851,6 +889,55 @@ describe("autoApproveImports, after a run held everything", () => {
     return { pages, ...ran, outcome };
   }
 
+  it("54a: holds a pick whose slug was taken since the hold, unless taken slugs are renamed", async () => {
+    const { pages, job, outcome } = await heldRun();
+    const carolina = outcome.proposed.find(
+      (item) => item.url === pages.carolina,
+    );
+    expect(carolina?.slug).toBeTruthy();
+    const slug = carolina?.slug as string;
+    /* Since the hold: another source's recipe at that slug, not close. */
+    await createRecipe(ctx, {
+      name: "Vinegar Mop Shoulder",
+      slug,
+      date: 3_000,
+      source: { url: "https://elsewhere.example/mop" },
+    });
+    const before = await commitCount();
+    const args = {
+      ctx,
+      dir,
+      jobId: job,
+      job: NO_JOB,
+      testing: { allowHosts: ["127.0.0.1"] },
+      sites: [hostOf(pages.carolina)],
+      proposed: outcome.proposed,
+    };
+    /* The default: it waits for the person's "Import as …". */
+    expect(await autoApproveImports(args)).toEqual([]);
+    expect(await commitCount()).toBe(before);
+    const review = await curatorReview(job, { dir, contentDirectory });
+    const call = review.calls.find(
+      (row) => (row.input as { url?: string }).url === pages.carolina,
+    );
+    expect(call).toMatchObject({
+      state: "pending",
+      offerSlug: siteSuffixedSlugs(slug, pages.carolina)[0],
+      taken: { slug, name: "Vinegar Mop Shoulder", site: "elsewhere.example" },
+    });
+    /* The advanced setting: 53b's rename at apply. */
+    const renamed = await autoApproveImports({ ...args, renameTaken: true });
+    expect(renamed).toEqual([
+      expect.objectContaining({
+        url: pages.carolina,
+        state: "applied",
+        slug: siteSuffixedSlugs(slug, pages.carolina)[0],
+        renamedFrom: slug,
+      }),
+    ]);
+    expect(await commitCount()).toBe(before + 1);
+  });
+
   it("leaves a failed import held, its error said", async () => {
     const { pages, job, outcome } = await heldRun();
     const before = await commitCount();
@@ -1071,7 +1158,7 @@ describe("a taken slug (53b)", () => {
     ]);
   });
 
-  it("holds a second pick of the same slug at <slug>-<site>, and both apply", async () => {
+  it("54a, the setting on: holds a second pick of the same slug at <slug>-<site>, and both apply", async () => {
     /* 53e (De1) leaves out a second page of one dish, and one slug is
      * nearly always one dish; names of filler words only ("the best
      * recipe") are never close (`closeRecipeName`), so they still meet
@@ -1081,6 +1168,11 @@ describe("a taken slug (53b)", () => {
       "The Best Recipe",
       "The Best Recipe!",
     ]);
+    /* Saved in Settings, read strictly (only `true` is on). */
+    await writeFile(
+      join(settingsDir, "settings.json"),
+      JSON.stringify({ curatorRenameTakenSlugs: true }),
+    );
     const { job, result, records } = await run("2 croquetas recipes", {
       chat: standInChat([], 2),
       preferredSites: [],
@@ -1101,6 +1193,13 @@ describe("a taken slug (53b)", () => {
       renamedFrom: SAME,
       takenBy: { name: "The Best Recipe", pick: true },
     });
+    expect(outcome.proposed[1]).not.toHaveProperty("offerSlug");
+    /* Nothing offered: the curator renames it itself. */
+    const review = await curatorReview(job, { dir, contentDirectory });
+    expect(review.calls.map((call) => call.offerSlug)).toEqual([
+      undefined,
+      undefined,
+    ]);
     expect(result.text).toContain(
       `would be saved as “${suffixed}” (“${SAME}” is taken by The Best Recipe`,
     );
@@ -1118,7 +1217,7 @@ describe("a taken slug (53b)", () => {
     expect(await exists(suffixed)).toBe(true);
   });
 
-  it("applies under <slug>-<site> when the slug was taken after the hold, and says so", async () => {
+  it("54a, the setting on: applies under <slug>-<site> when the slug was taken after the hold, and says so", async () => {
     const [page] = await croquetas(["Croquetas de Jamón | Ham Croquettes"]);
     const { job, records } = await run("1 croquetas recipe", {
       chat: standInChat([], 1),
@@ -1140,6 +1239,7 @@ describe("a taken slug (53b)", () => {
       ctx,
       dir,
       testing: LOOPBACK,
+      renameTaken: true,
     });
     expect(after.calls[0]).toMatchObject({
       state: "applied",
@@ -1280,5 +1380,268 @@ describe("a taken slug (53b)", () => {
     /* Nothing written, every decision as it was. */
     expect(await commitCount()).toBe(before);
     expect(await readDecisions(dir, held)).toEqual(decidedBefore);
+  });
+
+  /* 54a (Roger on b08): by default a taken slug is offered, never renamed
+   * without asking; the proactive rename is the advanced setting (above). */
+  it("54a: holds a second pick of the same slug under its own slug, offers “Import as …”, and the offer lands there", async () => {
+    const SAME = "the-best-recipe";
+    const [first, second] = await croquetas([
+      "The Best Recipe",
+      "The Best Recipe!",
+    ]);
+    const { job, result, records } = await run("2 croquetas recipes", {
+      chat: standInChat([], 2),
+      preferredSites: [],
+      autoApprove: false,
+    });
+    const suffixed = siteSuffixedSlugs(SAME, second)[0];
+    const held = heldCalls(records);
+    expect(held.map((call) => call.input)).toEqual([
+      { url: first },
+      { url: second },
+    ]);
+    expect(held.map((call) => call.held.slug)).toEqual([SAME, SAME]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.proposed[0]).not.toHaveProperty("offerSlug");
+    expect(outcome.proposed[1]).toMatchObject({
+      slug: SAME,
+      offerSlug: suffixed,
+      takenBy: { name: "The Best Recipe", pick: true },
+    });
+    expect(outcome.proposed[1]).not.toHaveProperty("renamedFrom");
+    expect(result.text).toContain(
+      `(“${SAME}” is taken by The Best Recipe, from `,
+    );
+    expect(result.text).toContain(
+      `, another pick of this run: it can be imported as “${suffixed}”, or skipped)`,
+    );
+
+    const review = await curatorReview(job, { dir, contentDirectory });
+    expect(review.calls[0]).not.toHaveProperty("offerSlug");
+    expect(review.calls[1]).toMatchObject({
+      state: "pending",
+      offerSlug: suffixed,
+      taken: { slug: SAME, pick: true },
+    });
+
+    /* The offer, the first still pending: saved at the suffix. */
+    const before = await commitCount();
+    const after = await applyReview(
+      job,
+      [{ call: held[1].id, apply: true, suffix: true }],
+      { ctx, dir, testing: LOOPBACK },
+    );
+    expect(after.calls[1]).toMatchObject({
+      state: "applied",
+      appliedSlug: suffixed,
+      renamedFrom: SAME,
+    });
+    expect(await commitCount()).toBe(before + 1);
+    expect(
+      (await readDecisions(dir, [held[1]])).get(held[1].id)?.input,
+    ).toEqual({ url: second, slug: suffixed });
+    /* The first keeps its own slug: a plain Import. */
+    expect(after.calls[0]).toMatchObject({ state: "pending" });
+    expect(after.calls[0]).not.toHaveProperty("offerSlug");
+    const last = await applyReview(job, [{ call: held[0].id, apply: true }], {
+      ctx,
+      dir,
+      testing: LOOPBACK,
+    });
+    expect(last.calls[0]).toMatchObject({
+      state: "applied",
+      appliedSlug: SAME,
+    });
+    expect(await exists(SAME)).toBe(true);
+    expect(await exists(suffixed)).toBe(true);
+  });
+
+  it("54a: a slug of yours at hold time — held under it; a plain Import fails as the conflict and offers the same; the offer lands", async () => {
+    const [page] = await croquetas(["Croquetas de Jamón | Ham Croquettes"]);
+    await createRecipe(ctx, {
+      name: "Grandma's Ham Fritters",
+      slug: SLUG,
+      date: 2_000,
+      source: { url: "https://asassyspoon.com/ham-fritters/" },
+    });
+    const { job, result, records } = await run("1 croquetas recipe", {
+      chat: standInChat([], 1),
+      preferredSites: [],
+      autoApprove: false,
+    });
+    const suffixed = siteSuffixedSlugs(SLUG, page)[0];
+    const [held] = heldCalls(records);
+    expect(held.input).toEqual({ url: page });
+    expect(held.held).toMatchObject({ slug: SLUG });
+    expect((result.outcome as OnlineOutcome).proposed[0]).toMatchObject({
+      slug: SLUG,
+      offerSlug: suffixed,
+      takenBy: { name: "Grandma's Ham Fritters", site: "asassyspoon.com" },
+    });
+    const review = await curatorReview(job, { dir, contentDirectory });
+    expect(review.calls[0]).toMatchObject({
+      state: "pending",
+      offerSlug: suffixed,
+      taken: {
+        slug: SLUG,
+        name: "Grandma's Ham Fritters",
+        site: "asassyspoon.com",
+      },
+    });
+    expect(review.calls[0].taken).not.toHaveProperty("pick");
+
+    /* A plain Import: the conflict, nothing renamed, the same offer. */
+    const before = await commitCount();
+    const plain = await applyReview(job, [{ call: held.id, apply: true }], {
+      ctx,
+      dir,
+      testing: LOOPBACK,
+    });
+    expect(plain.calls[0]).toMatchObject({
+      state: "failed",
+      error: expect.stringMatching(/^slug_conflict/),
+      retrySlug: suffixed,
+      taken: { slug: SLUG, name: "Grandma's Ham Fritters" },
+    });
+    expect(plain.calls[0]).not.toHaveProperty("offerSlug");
+    expect(await commitCount()).toBe(before);
+    expect(await exists(suffixed)).toBe(false);
+
+    /* The offer on the failed card (`suffix`, as `retry`). */
+    const chose = await applyReview(
+      job,
+      [{ call: held.id, apply: true, suffix: true }],
+      { ctx, dir, testing: LOOPBACK },
+    );
+    expect(chose.calls[0]).toMatchObject({
+      state: "applied",
+      appliedSlug: suffixed,
+      renamedFrom: SLUG,
+    });
+    expect(await commitCount()).toBe(before + 1);
+  });
+
+  it("54a: a slug taken after the hold fails as the conflict at apply, offering the suffix", async () => {
+    const [page] = await croquetas(["Croquetas de Jamón | Ham Croquettes"]);
+    const { job, records } = await run("1 croquetas recipe", {
+      chat: standInChat([], 1),
+      preferredSites: [],
+      autoApprove: false,
+    });
+    const [held] = heldCalls(records);
+    expect(held.input).toEqual({ url: page });
+    const fresh = await curatorReview(job, { dir, contentDirectory });
+    expect(fresh.calls[0]).not.toHaveProperty("offerSlug");
+    await createRecipe(ctx, {
+      name: "Croquetas de Jamón: Ham Croquettes",
+      date: 2_000,
+      source: { url: "https://asassyspoon.com/ham-croquettes/" },
+    });
+    const suffixed = siteSuffixedSlugs(SLUG, page)[0];
+    /* The card now says so before you click. */
+    const now = await curatorReview(job, { dir, contentDirectory });
+    expect(now.calls[0]).toMatchObject({
+      offerSlug: suffixed,
+      taken: { slug: SLUG, site: "asassyspoon.com" },
+    });
+    const before = await commitCount();
+    const after = await applyReview(job, [{ call: held.id, apply: true }], {
+      ctx,
+      dir,
+      testing: LOOPBACK,
+    });
+    expect(after.calls[0]).toMatchObject({
+      state: "failed",
+      error: expect.stringMatching(/^slug_conflict/),
+      retrySlug: suffixed,
+    });
+    expect(after.calls[0]).not.toHaveProperty("renamedFrom");
+    expect(await commitCount()).toBe(before);
+    expect(await exists(suffixed)).toBe(false);
+  });
+
+  it("54a: refuses `suffix` for a call whose slug is free, a Skip, or a decided call, writing nothing", async () => {
+    const pages = await croquetas([
+      "Croquetas de Jamón | Ham Croquettes",
+      "Croquetas de Patata",
+    ]);
+    const { job, records } = await run("2 croquetas recipes", {
+      chat: standInChat([], 2),
+      preferredSites: [],
+      autoApprove: false,
+    });
+    const held = heldCalls(records);
+    expect(held.map((call) => (call.input as { url: string }).url)).toEqual(
+      pages,
+    );
+    await recordDecisions(dir, job, {
+      [held[1].id]: { state: "discarded", at: 1, by: "roger@example.com" },
+    });
+    const before = await commitCount();
+    const decidedBefore = await readDecisions(dir, held);
+    const refused =
+      /can be imported under another slug only when its slug is taken/;
+    /* Free: nothing to offer. */
+    await expect(
+      applyReview(job, [{ call: held[0].id, apply: true, suffix: true }], {
+        ctx,
+        dir,
+        testing: LOOPBACK,
+      }),
+    ).rejects.toThrow(refused);
+    /* Not an Import. */
+    await expect(
+      applyReview(job, [{ call: held[0].id, apply: false, suffix: true }], {
+        ctx,
+        dir,
+        testing: LOOPBACK,
+      }),
+    ).rejects.toThrow(refused);
+    /* Decided (skipped). */
+    await expect(
+      applyReview(job, [{ call: held[1].id, apply: true, suffix: true }], {
+        ctx,
+        dir,
+        testing: LOOPBACK,
+      }),
+    ).rejects.toThrow(/already reviewed/);
+    expect(await commitCount()).toBe(before);
+    expect(await readDecisions(dir, held)).toEqual(decidedBefore);
+  });
+
+  it("54a: a run that writes as it goes (the CLI's) leaves a taken slug's page, saying how to import it", async () => {
+    const [page] = await croquetas(["Croquetas de Jamón | Ham Croquettes"]);
+    await createRecipe(ctx, {
+      name: "Grandma's Ham Fritters",
+      slug: SLUG,
+      date: 2_000,
+      source: { url: "https://asassyspoon.com/ham-fritters/" },
+    });
+    const before = await commitCount();
+    const { result } = await run("1 croquetas recipe", {
+      chat: standInChat([], 1),
+      preferredSites: [],
+      autoApprove: false,
+      hold: false,
+    });
+    const suffixed = siteSuffixedSlugs(SLUG, page)[0];
+    expect((result.outcome as OnlineOutcome).proposed).toEqual([]);
+    expect(result.text).toContain(
+      `“${SLUG}” is taken by your Grandma's Ham Fritters, from asassyspoon.com: it can be imported as “${suffixed}”`,
+    );
+    expect(await commitCount()).toBe(before);
+    /* The setting on: 53b's rename, written as it goes. */
+    const renamed = await run("1 croquetas recipe", {
+      chat: standInChat([], 1),
+      preferredSites: [],
+      autoApprove: false,
+      hold: false,
+      renameTaken: true,
+    });
+    expect((renamed.result.outcome as OnlineOutcome).proposed).toMatchObject([
+      { slug: suffixed, renamedFrom: SLUG },
+    ]);
+    expect(await exists(suffixed)).toBe(true);
   });
 });
