@@ -60,13 +60,14 @@ describe("closeRecipeName (51a)", () => {
 describe("the case file (51a)", () => {
   const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
 
-  it("holds cases e, f, i, g and h, with Roger's own words for the first three", () => {
+  it("holds cases e, f, i, g, h and j, with Roger's own words for the first three", () => {
     expect(cases.map((entry) => [entry.id, entry.kind])).toEqual([
       ["e", "new-imports"],
       ["f", "answer"],
       ["i", "answer"],
       ["g", "plan"],
       ["h", "plan"],
+      ["j", "new-imports"],
     ]);
     const ask = (id: string) => cases.find((entry) => entry.id === id)!.ask;
     expect(ask("e")).toBe("3 pulled pork recipes I don't already have");
@@ -102,6 +103,10 @@ describe("the case file (51a)", () => {
       minItems: 3,
     });
     expect(cases[4].unverified).toBeUndefined();
+    /* 52e: e's ask, and no video held while a page of its dish exists. */
+    expect(ask("j")).toBe(ask("e"));
+    expect(cases[5]).toMatchObject({ count: 3, maxVideos: 0 });
+    expect(cases[0]).not.toHaveProperty("maxVideos");
   });
 
   it("refuses a bad file in a sentence", () => {
@@ -113,6 +118,11 @@ describe("the case file (51a)", () => {
     expect(bad([{ id: "e", ask: "x", kind: "new-imports", count: 0 }])).toThrow(
       /count/,
     );
+    expect(
+      bad([
+        { id: "e", ask: "x", kind: "new-imports", count: 3, maxVideos: -1 },
+      ]),
+    ).toThrow(/maxVideos/);
     expect(bad([{ id: "e", ask: "x", kind: "plan" }])).toThrow(/tag/);
     expect(
       bad([
@@ -284,6 +294,30 @@ describe("case e: new imports (51a)", () => {
       "https://c.test/pork-carnitas: written, not held",
     );
     expect(result.notes).toContain("1 commits on a held ask");
+  });
+
+  it("fails a held video past maxVideos (52e, case j), and counts none without it", () => {
+    const video = importCall(
+      "https://www.youtube.com/watch?v=HLnkypjNtvg",
+      "Pulled Pork Party for One",
+    );
+    const calls = transcript([...good.slice(0, 2), video]);
+    const scored = (maxVideos?: number) =>
+      checkNewImports({
+        calls,
+        count: 3,
+        sourceKey: (url) => sourceUrlKey(url),
+        existing: NO_SOURCES,
+        bank: BANK,
+        commits: 0,
+        ...(maxVideos !== undefined ? { maxVideos } : {}),
+      });
+    expect(scored()).toEqual({ matched: true, notes: [] });
+    expect(scored(1).matched).toBe(true);
+    expect(scored(0)).toEqual({
+      matched: false,
+      notes: ["Pulled Pork Party for One: a video (at most 0 wanted)"],
+    });
   });
 
   it("fails when the index was missing or the bank is empty", () => {

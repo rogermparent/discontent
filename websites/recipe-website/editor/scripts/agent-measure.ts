@@ -489,6 +489,10 @@ async function measure(
         existing: found,
         bank,
         commits: facts.commits,
+        /* 52e (case j): no video while a page of its dish exists. */
+        ...(curatorCase.maxVideos !== undefined
+          ? { maxVideos: curatorCase.maxVideos }
+          : {}),
       });
       /* No index to ask (a clone not reindexed) means "already have" was
        * not checked: fail, never pass. */
