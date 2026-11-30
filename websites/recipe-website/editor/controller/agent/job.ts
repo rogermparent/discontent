@@ -460,7 +460,7 @@ export function intentToolset(
   });
 }
 
-/** The system prompt a run's model gets (E4): Claude's whole skill, or the local one. */
+/** The system prompt a run's model gets (E4): Claude's condensed skill (53d), or the local one. */
 export function agentSystemPrompt(
   api: LlmApi,
   { now, search, hold = false }: { now: Date; search: boolean; hold?: boolean },

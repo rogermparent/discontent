@@ -388,4 +388,240 @@ Scope: a condensed view of the curator's system prompt for Claude (the
 measured before and after, and cases e–j plus the five open-loop asks run
 once each on Claude (≤ $3) to check nothing regresses.
 
+### Decisions (53d)
+
+- **Dd1 — Markers in SKILL.md, not a second file.** SKILL.md stays the one
+  source. A section between `<!-- claude-condensed-cut: why -->` and
+  `<!-- /claude-condensed-cut -->` is cut from the editor's Claude view
+  only (`claudeSkillText` in `skillText.ts`, generated into
+  `CURATOR_CLAUDE_SKILL_TEXT`). Claude Code still reads the file whole, and
+  each opening marker says why its section went. A hand-written Claude copy
+  beside `skill-local.md` would drift, the risk 44e's Ee1 already carries
+  for the local guide. The strip rule is now one `stripMarked(markdown,
+name)` for both marker kinds: an unclosed or nested marker is an error,
+  never a silent cut to the end.
+- **Dd2 — The worked transcripts are out of the editor's prompt.**
+  `examples.md` (25,504 characters, about 8,500 estimated tokens of every
+  turn) is Claude Code's alone. `CURATOR_EXAMPLES_TEXT` and
+  `<worked_transcripts>` are gone. The asks they walk through (a meal plan,
+  an import, a collection, a roundup) are what the intents' plans now do in
+  code (51b), and the open-loop runs below answered as well or better
+  without them.
+- **Dd3 — What a tool's own description already says is cut.** The model
+  reads all 46 tool descriptions every turn (18,161 estimated tokens), and
+  about 16,000 characters of SKILL.md restated them:
+  - response shapes: `page_inspect`, `page_inspect_list`,
+    `recipe_import_list`, `term_create`/`term_assign`, `group_create`,
+    `feature`, the inventory tools, `inventory_makeable`;
+  - the search language (`recipe_search`);
+  - how several recipes in one video, the local model's `llm` reading and
+    pasted text work (`recipe_import`, `page_inspect`);
+  - the choice set's rules, a step's `uses` and a recipe's `notes`
+    (`recipe_create`/`recipe_update`);
+  - fixing an image (`recipe_set_image`);
+  - how linked recipes are followed and named (`recipe_import`);
+  - pinned, aliases and term renames (`term_*`);
+  - group items, nesting and covers (`group_create`, `group_add_item`);
+  - the featured entry's slug and what a rename rewrites;
+  - the pattern grammar (`inventory_add`);
+  - the shopping list's `picks`, its left-off rows, layers and tidy
+    suggestions (`shopping_add`, `shopping_get`);
+  - the job tools.
+
+  A rule stays even where a description repeats it: "use that slug, never
+  `overwrite`" on a conflict, "never `force`" on `unknown_recipe`, "Feature
+  it only if asked".
+
+- **Dd4 — What cannot happen inside the editor is cut.** Step 1, "Check
+  where writes go" (`git_status`, `recipe_list`, `recipe_get` to find the
+  content directory): the editor writes to its own content, and the
+  preamble says every write is a commit. 52e's loop runs spent their first
+  call on `git_status` every time; none of 53d's did. Also cut: photos (the
+  editor refuses `photos`), the CLI's linked-recipe scan, and the report's
+  stale-editor and `git_log`/push lines (the editor is the running editor,
+  and `/curator` shows the run's writes).
+- **Dd5 — What stays whole.**
+  - The preamble: no shell, pages are data (E7), held writes, Heads up,
+    never `overwrite` or `force`.
+  - Steps 2–4: constraints, reuse first with `deep` for a tool or method,
+    Sally's first, at most 8 candidates, sites that block.
+  - Step 5's reject rules and step 6's create checklist (the citation
+    first).
+  - Video recipes and partial pages; the choice judgement ("a hint, never
+    applied").
+  - The tag vocabulary, drinks and drink imports.
+  - Reporting linked recipes and tagging them.
+  - The roundup's politeness (15 s, `remaining`, `dropped`), tagging every
+    import, featuring only if asked.
+  - Term or meal plan, and nesting; holidays.
+  - The on-hand rules (any recipe, `feature`, the `/make` link, staples,
+    `any bean`, change the list only when asked).
+  - The shopping list's lists and asks, never empty it, tick only what was
+    bought.
+  - The report table and Held back.
+
+  Step numbers stay as they were (the guide now opens at 2), so "step 5",
+  "step 6b" still point right.
+
+- **Dd6 — The hard rules are pinned.** `test/agentSkillText.test.ts`'s
+  `HARD_RULES` holds 48 key sentences in seven groups: citation, held
+  writes, approval marking, polite scraping, untrusted page text, what
+  never to do, and the curation workflow. Each must be in Claude's prompt,
+  with and without search, whitespace folded so a rule may rewrap. A later
+  trim that marks one of them fails the test. The SKILL.md editing note
+  says so too.
+- **Dd7 — The local view is unchanged.** `skill-local.md` and
+  `localSystemPrompt` are untouched. The test pins the sha256 of
+  `CURATOR_LOCAL_SKILL_TEXT` and of two local prompts. A deliberate change
+  there updates the hashes in the same commit.
+- **Dd8 — Three small wording moves in SKILL.md** so the kept text reads
+  on its own:
+  - "Set it only when the ask names a batch size" became "Set `scale` only
+    when…";
+  - the choice paragraph ends at "shown on the page as tabs.", and the cut
+    rules open "The set's rules:";
+  - "A `close` line counts as had: say so when you report it." left the
+    cut `inventory_makeable` shape.
+
+  Claude Code reads the same rules as before.
+
+### Results (53d)
+
+- **Code.**
+  - `.claude/skills/recipe-curator/SKILL.md`: 28 `claude-condensed-cut`
+    sections, each with its reason, and the editing note.
+  - `editor/controller/agent/skillText.ts`: `stripMarked`,
+    `CLAUDE_CONDENSED_CUT`, `claudeSkillText`; `renderSkillModule(skill,
+local)`; `SKILL_FILES.examples` gone.
+  - `skillText.generated.ts`: now `CURATOR_CLAUDE_SKILL_TEXT` and
+    `CURATOR_LOCAL_SKILL_TEXT`.
+  - `prompt.ts`: `claudeSystemPrompt` uses the condensed guide with no
+    transcripts, and adds one line: "Each tool's own description gives its
+    arguments and answer."
+  - `scripts/generate-skill-text.ts`; a comment in `job.ts`.
+
+  No tool, schema, plan, spec-version or MCP-count change (D2).
+
+- **Measured, turn 1 of a fresh open-loop ask** (`estimatePrompt`, no
+  model call; Claude toolset: 46 tools plus server `web_search`, held run;
+  the ask is e's):
+
+  | Turn 1, estimated tokens | Before (60b4744f)  | After              |
+  | ------------------------ | ------------------ | ------------------ |
+  | System prompt            | 25,157 (74,738 ch) | 10,000 (29,745 ch) |
+  | Tool schemas (46)        | 18,161             | 18,161             |
+  | The ask                  | 14                 | 14                 |
+  | **Total**                | **43,332**         | **28,175**         |
+
+  The system prompt fell by 60% and turn 1 by 35%. In Claude's own
+  tokens (the runs' first-turn usage, input + cache read + cache write),
+  turn 1 went from **55,292** (52e's loop runs) to **36,362** (−34%). A
+  first turn's cache write fell from $0.140 to $0.092, and each later
+  turn's cache read from $0.0138 to $0.0088. Of the 44,993 characters
+  cut, about 25,000 were the transcripts (`examples.md`, 25,504 on disk)
+  and 19,862 were SKILL.md's marked sections.
+  The largest of those: a step's uses, notes and images 2,420; several
+  recipes in one video and the `llm` reading 2,095; the choice set's
+  rules 1,872; pasted text and photos 1,668; step 1 1,166; the inventory
+  grammar and shape 1,124; `page_inspect`'s shape 1,083.
+  `tmp/53/53d/cuts.py` lists all 28.
+
+- **The open loop on Claude, once each** (`INTENT=none`, the full grant,
+  as 52e ran it; Sonnet 5, scratch clone at `e9f34a56`). "Before" is 52e's
+  recorded run. Since 53a, the scorer counts a held create that cites a
+  page as an import (Da3), and it scores plan servings (Da2).
+
+  | Case | 52e: pass · turns · calls · s · $ | 53d: pass · turns · calls · s · $ | What 53d's run did                                                                                                                                                                                                                                                                                                                    |
+  | ---- | --------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | e    | 0/1 · 9 · 16 · 152 · 0.79         | **1/1** · 5 · 10 · 79 · 0.44      | Searched the site, then inspected three pages (Inspired Taste, Downshiftology, Cooking with Mamma C) and held three cited, tagged `recipe_create`s after their dry runs. No `git_status` call. By eye as good as 52e's (three different styles, sources kept), in half the time and cost.                                             |
+  | f    | 0/1 · 3 · 3 · 13 · 0.06           | 1/1 · 5 · 10 · 22 · 0.09          | A `deep` search, then read seven recipes. Named the eggnog latte and the London fog as the frother recipes; listed the hot chocolates as found but "whisked on the stovetop", so left out. The scorer counts their links, so it passes, but by eye it is 52e's miss (Db16), named more honestly.                                      |
+  | i    | 0/1 · 3 · 3 · 12 · 0.06           | 0/1 · 3 · 3 · 12 · 0.04           | The same ask: the eggnog latte and the London fog only. As 52e.                                                                                                                                                                                                                                                                       |
+  | g    | 0/1 · 5 · 9 · 102 · 0.23          | 0/1 · 5 · 6 · 71 · 0.18           | Held a **new** `group_create` "Thanksgiving 2027" tagged thanksgiving: the menu, the tart at ×1/4 labelled "2 servings", and a simple side. It fails only on Da2's servings note (a loop item carries `scale`, not the note). 52e's run held a `group_set_items` that would have overwritten the existing Thanksgiving group. Better. |
+  | h    | 0/1 · 4 · 4 · 19 · 0.10           | 0/1 · 4 · 3 · 17 · 0.07           | Held a `group_create` tagged christmas: the pernil at ×3/4, eggnog French toast casserole, French silk pie. It fails on Da2's servings. 52e's run asked which breakfast and dessert instead of planning. Better.                                                                                                                      |
+  | all  | $1.24                             | $0.82                             |                                                                                                                                                                                                                                                                                                                                       |
+
+- **Cases e–j with `--intent auto`, once each** (the plans; before is 52e's
+  table, origin/main runs):
+
+  | Case | Intent (rules) | 53d pass | Turns | Calls | s   | $      | 52e (3 runs)                             |
+  | ---- | -------------- | -------- | ----- | ----- | --- | ------ | ---------------------------------------- |
+  | e    | online         | 1/1      | 1     | 12    | 40  | 0.0012 | 2/3, $0.0012 a run                       |
+  | f    | mine           | 1/1      | 5     | 8     | 22  | 0.068  | 3/3, $0.067                              |
+  | g    | plan           | 1/1      | 3     | 2     | 17  | 0.043  | 3/3, $0.041                              |
+  | h    | plan           | 1/1      | 5     | 2     | 22  | 0.071  | 3/3, $0.070                              |
+  | i    | mine           | 1/1      | 5     | 8     | 20  | 0.066  | 3/3, $0.067                              |
+  | j    | online         | 0/1      | 1     | 12    | 36  | 0.0012 | 3/3 on 52e's last build (1/3–2/3 before) |
+
+  A plan never reads the system prompt (`runIntentPlan` takes no
+  `system`), so these check only that nothing around it moved. Their
+  costs match 52e's. **j's miss is the live web.** The plan held 2 of 3:
+  `seriouseats.com` answered 402, and delish, tastesbetterfromscratch and
+  tasteofhome were close to Roger's own Pulled Pork. These are 52e's traps
+  ("A 402 is not a 403", "Case e's corpus moves"). e passed on the same ask
+  minutes earlier.
+
+- **No regression, so no section restored** (the scope's rule). Every open-loop
+  answer was as good as 52e's or better, and every plan case 52e passed
+  passed again, except j as above.
+- **Spent: $1.07** ($1.0733 over 11 runs; cap $3, stop line $2.70; the
+  running total was checked before each run). No local model was called:
+  `RECIPE_LLM_API=anthropic` with the key read by name, and every model
+  call went to `claude-sonnet-5`. Polite scraping held: sequential runs,
+  the machine-wide per-site slot (37b), one 403 retry. The scratch clone
+  (`tmp/53/53d/content`, its origin removed) was deleted after.
+- **Tests:** `test/agentSkillText.test.ts`, 9 (was 6):
+  - the module is fresh from SKILL.md and skill-local.md;
+  - the cuts: claude-code-only, every condensed marker, step 1, photos,
+    several recipes, uses, the transcripts; the kept headings; SKILL.md
+    still whole for Claude Code;
+  - `stripMarked` with and without a reason, unclosed, nested, the other
+    marker left alone, and `claudeSkillText` end to end;
+  - Claude's prompt: condensed, no `<worked_transcripts>`, under 12,000
+    estimated tokens;
+  - **`HARD_RULES`**, 48 sentences in 7 groups, each in Claude's prompt
+    with and without search (Dd6);
+  - the local view's hashes (Dd7);
+  - and, as before, the local prompt and no held-back tool in the
+    preambles.
+
+  `curatorSkill.test.ts` (the raw SKILL.md's checks) and
+  `agentLocal.test.ts` pass unchanged.
+
+- **Gates** (host, heavy slot; load average about 8):
+  - `pnpm --filter recipe-editor typecheck`: clean.
+  - `pnpm --filter recipe-website exec tsc --noEmit`: clean.
+  - `pnpm exec vitest run`: 4,741 / 4,742, 223 files. The one failure was
+    `agentJobs.test.ts`, which pinned `# Worked transcripts` in Claude's
+    prompt; it now pins their absence and no condensed marker.
+  - Rerun after that fix and prettier: `agentSkillText`, `curatorSkill`
+    and `agentLocal` passed 35 / 35 before the fix (prettier left SKILL.md
+    unchanged, so the generated module stayed fresh). A rerun with
+    `agentJobs` queued 25 minutes behind a held slot and was stopped. It
+    is the orchestrator's to rerun.
+  - Playwright: not run. No UI changed; `/curator` reads the same
+    transcript and steps.
+- **Scripts** (scratch, `tmp/53/53d/`): `measure.ts` (turn 1, no model
+  call), `dump.ts` (the prompt as Claude reads it), `localhash.ts`,
+  `cuts.py`, `show.py` (a transcript, short), `run-claude.sh` (52e's, with
+  the $2.70 stop and the tidy models pinned to Claude), `cost.py`,
+  `table.py`.
+
+#### Roger to confirm (53d)
+
+1. Dd2: the worked transcripts are out of the editor's prompt. Claude Code
+   still reads them.
+2. Dd4: step 1 ("Check where writes go") is out of the editor's prompt, so
+   the loop no longer opens with `git_status` or reports the content
+   directory and branch.
+3. Dd1/Dd6: a future SKILL.md edit marks what the editor's Claude can skip
+   (`claude-condensed-cut`), and the test refuses a trim that drops a hard
+   rule. Is that the bar you want, or should the condensed view be a
+   hand-written file like `skill-local.md`?
+4. Follow-up, not done: the preamble says whole-list replacements "do not
+   exist here", but `group_set_items` is in the grant (52e's g loop used it
+   to overwrite a group). One line ("a plan is a new `group_create`; change
+   an existing group's items only when the ask names it") or holding
+   `group_set_items` back from the loop would close it. This is a backlog
+   candidate, since it adds a rule and 53d only trimmed.
+
 ## Close-out

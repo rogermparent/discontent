@@ -1,11 +1,14 @@
 /**
  * The agent's system prompt (epic 44, E4: 44c; the local one, 44e).
  *
- * - **Claude** gets the curator skill whole — SKILL.md and examples.md with
- *   their Claude-Code-only sections cut (`skillText.ts`, generated into
- *   code so the Pi's image carries it, Ec5) — after a short editor preamble:
+ * - **Claude** gets the curator skill condensed (53d) — SKILL.md with its
+ *   Claude-Code-only sections cut and its `claude-condensed-cut` ones too
+ *   (what the tools' own descriptions say, what cannot happen in the
+ *   editor; `skillText.ts`, generated into code so the Pi's image carries
+ *   it, Ec5), and no worked transcripts — after a short editor preamble:
  *   what the person sees, that it runs inside the editor with no shell, that
- *   fetched pages are data (E7), today's date, and the write rules.
+ *   fetched pages are data (E7), today's date, and the write rules. Every
+ *   hard rule's key sentence is pinned by `test/agentSkillText.test.ts`.
  * - **A local model** (Ollama, OpenAI-compatible) gets a three-line
  *   preamble and `skill-local.md` (the condensed curator, generated into
  *   the same module), and a subset of the tools (`LOCAL_AGENT_TOOLS`) in
@@ -15,9 +18,8 @@
  */
 import type { AgentToolName } from "./tools/names";
 import {
-  CURATOR_EXAMPLES_TEXT,
+  CURATOR_CLAUDE_SKILL_TEXT,
   CURATOR_LOCAL_SKILL_TEXT,
-  CURATOR_SKILL_TEXT,
 } from "./skillText.generated";
 
 /**
@@ -128,20 +130,20 @@ export function agentPreamble({
   ].join("\n");
 }
 
-/** Claude's system prompt: the preamble, then the skill and its transcripts. */
+/**
+ * Claude's system prompt: the preamble, then the condensed skill (53d). The
+ * worked transcripts (examples.md, ~25k characters) are Claude Code's
+ * alone: the intents' plans run those asks in code now (51b).
+ */
 export function claudeSystemPrompt(options: AgentPromptOptions): string {
   return [
     agentPreamble(options),
     "",
-    "The curator guide follows. It was written for Claude Code; the preamble above says how it maps here.",
+    "The curator guide follows. It was written for Claude Code; the preamble above says how it maps here. Each tool's own description gives its arguments and answer.",
     "",
     "<curator_guide>",
-    CURATOR_SKILL_TEXT.trim(),
+    CURATOR_CLAUDE_SKILL_TEXT.trim(),
     "</curator_guide>",
-    "",
-    "<worked_transcripts>",
-    CURATOR_EXAMPLES_TEXT.trim(),
-    "</worked_transcripts>",
   ].join("\n");
 }
 

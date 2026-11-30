@@ -331,13 +331,15 @@ describe("the agent job kind", () => {
       { type: ANTHROPIC_WEB_SEARCH_TOOL_TYPE, name: "web_search", max_uses: 5 },
     ]);
 
-    /* The skill, with the editor's preamble and without Claude Code's parts. */
+    /* The skill, with the editor's preamble and without Claude Code's parts;
+     * condensed since 53d, with no worked transcripts. */
     const prompt = system.map((block) => block.text).join("\n");
     expect(prompt).toContain("inside Roger's recipe editor");
     expect(prompt).toContain("<untrusted_page_text>");
     expect(prompt).toMatch(/Today is \d{4}-\d{2}-\d{2} \(/);
     expect(prompt).toContain("## 6b. A roundup");
-    expect(prompt).toContain("# Worked transcripts");
+    expect(prompt).not.toContain("# Worked transcripts");
+    expect(prompt).not.toContain("claude-condensed-cut");
     expect(prompt).not.toContain("$ARGUMENTS");
     expect(prompt).not.toContain("## Fallback (CLI)");
     expect(prompt).not.toContain("pnpm --silent recipes");
