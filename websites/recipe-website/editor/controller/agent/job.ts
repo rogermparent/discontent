@@ -54,7 +54,7 @@ import { chatJson } from "../llm/client";
 import { addUsage, emptyUsage } from "../llm/tools";
 import { AGENT_PROMPT_MAX } from "./follow";
 import { decisionsNote, heldCalls } from "./held";
-import { runAgent, type RunAgentOptions } from "./loop";
+import { runAgent, stubCarried, type RunAgentOptions } from "./loop";
 import {
   LOCAL_AGENT_TOOLS,
   ORGANIZE_NOTE,
@@ -535,7 +535,17 @@ export async function runAgentJob(
       );
     }
     const records = transcriptRecords(earlier);
-    history = historyOf(records);
+    /* 52a: the earlier run's page text as stubs — the first turn need not
+     * re-send every page it read. */
+    const carried = stubCarried(historyOf(records));
+    history = carried.messages;
+    if (carried.stubbed > 0) {
+      job.log.info(
+        "agent.carry",
+        `carried ${carried.stubbed} page results from ${spec.continues} as stubs (${carried.chars} characters)`,
+        { stubbed: carried.stubbed, chars: carried.chars },
+      );
+    }
     const held = heldCalls(records);
     if (held.length > 0) {
       reviewed = decisionsNote(

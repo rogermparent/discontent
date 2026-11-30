@@ -8,7 +8,8 @@
 // record, nothing secret); what the model is offered (the 45, our
 // web_fetch, Claude's server web_search, none of the 14 held back, the skill
 // in the system prompt with its Claude-Code-only parts cut); a follow-up
-// reads the run back as history and holds the whole conversation; a
+// reads the run back as history and holds the whole conversation (52a: its
+// page text sent as stubs); a JSON-text argument is unwrapped (52a); a
 // continue of a live run is refused; a cancel mid-tool stops the import and
 // its steps nest under the tool's; the transcript is pruned with its job;
 // `recipes agent --json`.
@@ -612,6 +613,87 @@ describe("the agent job kind", () => {
     await expect(
       retrySpecFor(meta as NonNullable<typeof meta>, ctx),
     ).rejects.toMatchObject({ code: "usage" });
+  });
+
+  it("creates a recipe whose argument came as JSON text, noting it on the step (52a)", async () => {
+    const calls = stubFetch([
+      {
+        content: [
+          toolUse("toolu_01", "recipe_create", { recipe: JSON.stringify(PIE) }),
+        ],
+        stop: "tool_use",
+      },
+      { content: [text("Created [Apple Pie](/recipe/apple-pie).")] },
+    ]);
+    const started = await startAgentRun(ctx, { prompt: "make an apple pie" });
+    await started.done;
+    expect(calls).toHaveLength(2);
+    const backend = createLocalBackend({ contentDirectory, inProcess: true });
+    expect((await backend.getRecipe("apple-pie")).recipe.name).toBe(
+      "Apple Pie",
+    );
+    const meta = await readJobMeta(dir, started.job);
+    expect(meta?.result).toMatchObject({ stopReason: "done", turns: 2 });
+    const { lines } = await readJobLog(dir, started.job);
+    const end = lines.find(
+      (line) => line.step === "recipe_create" && line.phase === "end",
+    );
+    expect(end).toMatchObject({ ok: true, data: { coerced: ["recipe"] } });
+    /* The transcript keeps the call as the model sent it. */
+    const records = await transcriptOf(started.job);
+    expect(JSON.stringify(records)).toContain('"recipe":"{\\"name\\"');
+  });
+
+  it("carries the earlier run's page text into a follow-up as stubs, the transcript whole (52a)", async () => {
+    stubFetch([{ content: [text("ok")] }]);
+    const first = await startAgentRun(ctx, { prompt: "find a tart" });
+    await first.done;
+    /* The first run read a page: its call and its long result. */
+    const pageText = `<untrusted_page_text tool="page_inspect">\n${"Cherry curd. ".repeat(400)}\n</untrusted_page_text>`;
+    const message = (body: Record<string, unknown>) =>
+      `${JSON.stringify({ t: "x", type: "message", job: first.job, message: body })}\n`;
+    await appendFile(
+      transcriptPath(dir, first.job),
+      message({
+        role: "assistant",
+        text: "",
+        toolCalls: [
+          {
+            id: "toolu_p1",
+            name: "page_inspect",
+            input: { url: "https://tart.test/curd" },
+          },
+        ],
+      }) +
+        message({
+          role: "tool",
+          toolCallId: "toolu_p1",
+          name: "page_inspect",
+          content: pageText,
+        }) +
+        message({ role: "assistant", text: "Found one.", toolCalls: [] }),
+    );
+
+    const calls = stubFetch([{ content: [text("The crust: done.")] }]);
+    const second = await startAgentRun(ctx, {
+      prompt: "and a crust for it",
+      runId: first.job,
+    });
+    await second.done;
+
+    const sent = JSON.stringify(calls[0].body.messages);
+    expect(sent).not.toContain("Cherry curd.");
+    expect(sent).toContain(
+      `[page_inspect result trimmed to save context (${pageText.length} characters)`,
+    );
+    expect(sent).toContain("https://tart.test/curd");
+    /* The follow-up's transcript still holds the page whole. */
+    const after = await transcriptOf(second.job);
+    expect(JSON.stringify(after)).toContain("Cherry curd. Cherry curd.");
+    const { lines } = await readJobLog(dir, second.job);
+    expect(lines.find((line) => line.step === "agent.carry")).toMatchObject({
+      data: { stubbed: 1, chars: pageText.length },
+    });
   });
 
   it("refuses to continue a live run, or a job that is not a run", async () => {
