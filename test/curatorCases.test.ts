@@ -12,10 +12,12 @@ import { describe, expect, it } from "vitest";
 import {
   answerObject,
   callRecords,
+  callUrls,
   caseFileFaults,
   checkAnswerSlugs,
   checkHeldGroup,
   checkNewImports,
+  groupItemServings,
   groupItemSlug,
   mentionsSlug,
   parseCases,
@@ -103,6 +105,13 @@ describe("the case file (51a)", () => {
       minItems: 3,
     });
     expect(cases[4].unverified).toBeUndefined();
+    /* 53a (Da1, Da2): h's 6 is the whole plan's; g's 2 the tart's alone. */
+    expect(cases[4]).toMatchObject({ servings: 6 });
+    expect(cases[4]).not.toHaveProperty("dishServings");
+    expect(cases[3]).toMatchObject({
+      dishServings: { "cranberry-curd-tart": 2 },
+    });
+    expect(cases[3]).not.toHaveProperty("servings");
     /* 52e: e's ask, and no video held while a page of its dish exists. */
     expect(ask("j")).toBe(ask("e"));
     expect(cases[5]).toMatchObject({ count: 3, maxVideos: 0 });
@@ -124,6 +133,13 @@ describe("the case file (51a)", () => {
       ]),
     ).toThrow(/maxVideos/);
     expect(bad([{ id: "e", ask: "x", kind: "plan" }])).toThrow(/tag/);
+    const plan = { id: "e", ask: "x", kind: "plan", tag: "t" };
+    expect(bad([{ ...plan, servings: 0 }])).toThrow(/servings takes/);
+    expect(bad([{ ...plan, servings: "6" }])).toThrow(/servings takes/);
+    expect(bad([{ ...plan, dishServings: { tart: 1.5 } }])).toThrow(
+      /dishServings/,
+    );
+    expect(bad([{ ...plan, dishServings: ["tart"] }])).toThrow(/dishServings/);
     expect(
       bad([
         { id: "e", ask: "x", kind: "answer", include: [] },
@@ -140,6 +156,22 @@ describe("the case file (51a)", () => {
     expect(caseFileFaults(plan, new Set(["cranberry-curd-tart"]))).toEqual([]);
     expect(caseFileFaults(plan, new Set())).toEqual([
       "case g names slugs this corpus lacks: cranberry-curd-tart",
+    ]);
+    /* A dishServings slug must be there too (53a). */
+    const [extra] = parseCases({
+      cases: [
+        {
+          id: "x",
+          ask: "x",
+          kind: "plan",
+          tag: "t",
+          require: ["a"],
+          dishServings: { b: 2 },
+        },
+      ],
+    });
+    expect(caseFileFaults(extra, new Set(["a"]))).toEqual([
+      "case x names slugs this corpus lacks: b",
     ]);
   });
 });
@@ -214,16 +246,19 @@ describe("case e: new imports (51a)", () => {
     expect(records[0].answer).toMatchObject({ held: true });
     expect(proposedImports(records)).toEqual([
       {
+        tool: "recipe_import",
         url: "https://a.test/carolina-pulled-pork/",
         name: "Carolina Pulled Pork",
         held: true,
       },
       {
+        tool: "recipe_import",
         url: "https://b.test/bbq-pulled-chicken",
         name: "BBQ Pulled Chicken",
         held: true,
       },
       {
+        tool: "recipe_import",
         url: "https://c.test/pork-carnitas",
         name: "Pork Carnitas",
         held: true,
@@ -370,11 +405,12 @@ describe("case e: new imports (51a)", () => {
     const records = callRecords(messages);
     expect(proposedImports(records)).toEqual([
       {
+        tool: "recipe_import",
         url: "https://a.test/x",
         name: "Carolina Pulled Pork",
         held: true,
       },
-      { url: "https://b.test/y", held: undefined },
+      { tool: "recipe_import", url: "https://b.test/y", held: undefined },
     ]);
     const notes = checkNewImports({
       calls: records,
@@ -410,6 +446,104 @@ describe("case e: new imports (51a)", () => {
       },
     ]);
     expect(proposedImports(refused)).toHaveLength(2);
+  });
+
+  /* 53a (Da3, Roger's e04): Claude's open loop made recipes from drafts. */
+  const createCall = (
+    name: string,
+    source?: unknown,
+    result = JSON.stringify({
+      held: true,
+      note: "held",
+      dryRun: { dryRun: true, slug: "x", recipe: { name } },
+    }),
+  ) => ({
+    name: "recipe_create",
+    input: { recipe: { name, ...(source ? { source } : {}) } },
+    result,
+  });
+
+  it("counts a held create that cites a page as an import (53a, Da3)", () => {
+    const records = transcript([
+      ...good.slice(0, 2),
+      createCall("Kalua Pork", {
+        url: "https://d.test/kalua-pork/",
+        name: "D",
+      }),
+    ]);
+    expect(proposedImports(records, sourceUrlKey)[2]).toEqual({
+      tool: "recipe_create",
+      url: "https://d.test/kalua-pork/",
+      name: "Kalua Pork",
+      held: true,
+    });
+    expect(score(records)).toEqual({ matched: true, notes: [] });
+    /* Its source goes to existingBySource with the others. */
+    expect(callUrls(records)).toEqual([
+      "https://a.test/carolina-pulled-pork/",
+      "https://b.test/bbq-pulled-chicken",
+      "https://d.test/kalua-pork/",
+    ]);
+  });
+
+  it("does not count a create that cites no page (53a, Da3)", () => {
+    for (const source of [
+      undefined,
+      { name: "Grandma" },
+      { url: "not a url" },
+      { url: "ftp://d.test/x" },
+    ]) {
+      const records = transcript([
+        ...good.slice(0, 2),
+        createCall("Kalua Pork", source),
+      ]);
+      expect(proposedImports(records)).toHaveLength(2);
+      expect(score(records).notes).toEqual(["2 imports proposed (wanted 3)"]);
+    }
+  });
+
+  it("fails a create whose source you have, one close to yours, and one written (53a, Da3)", () => {
+    const existing = new Map([["d.test/kalua-pork", "my-kalua"]]);
+    const cites = { url: "https://d.test/kalua-pork" };
+    expect(
+      score(
+        transcript([...good.slice(0, 2), createCall("Kalua Pork", cites)]),
+        {
+          existing,
+        },
+      ).notes,
+    ).toEqual(["Kalua Pork: its source is already my-kalua"]);
+    expect(
+      score(
+        transcript([
+          ...good.slice(0, 2),
+          createCall("Best Pulled Pork", cites),
+        ]),
+      ).notes,
+    ).toEqual(["Best Pulled Pork: close to yours, pulled-pork (Pulled Pork)"]);
+    expect(
+      score(
+        transcript([
+          ...good.slice(0, 2),
+          createCall(
+            "Kalua Pork",
+            cites,
+            JSON.stringify({ slug: "kalua-pork", url: "/recipe/kalua-pork" }),
+          ),
+        ]),
+      ).notes,
+    ).toEqual(["Kalua Pork: written, not held"]);
+  });
+
+  it("counts an import and a create of one page once (53a, Da3)", () => {
+    const records = transcript([
+      ...good,
+      createCall("Carolina Pulled Pork", {
+        url: "https://a.test/carolina-pulled-pork",
+      }),
+    ]);
+    expect(proposedImports(records, sourceUrlKey)).toHaveLength(3);
+    expect(score(records).matched).toBe(true);
   });
 });
 
@@ -529,6 +663,69 @@ describe("cases g and h: a held group (51a)", () => {
       "2 groups proposed",
       "1 commits on a held ask",
     ]);
+  });
+
+  it("scores the servings a case asks for (53a, Da2)", () => {
+    const christmas = {
+      tag: "christmas",
+      require: ["pernil"],
+      minItems: 3,
+      commits: 0,
+    };
+    const items = (notes: (string | undefined)[]) =>
+      ["casserole", "pernil", "gingerbread"].map((recipe, index) => ({
+        recipe,
+        ...(notes[index] ? { note: notes[index] } : {}),
+      }));
+    const plan = (notes: (string | undefined)[]) =>
+      transcript([
+        create({ name: "C", tags: ["christmas"], items: items(notes) }),
+      ]);
+    const all6 = plan(["6 servings", "6 servings", "6 servings"]);
+    expect(checkHeldGroup({ calls: all6, ...christmas, servings: 6 })).toEqual({
+      matched: true,
+      notes: [],
+    });
+    /* 52e run 3: the 6 the pernil's alone. */
+    expect(
+      checkHeldGroup({
+        calls: plan([undefined, "6 servings", undefined]),
+        ...christmas,
+        servings: 6,
+      }).notes,
+    ).toEqual([
+      "casserole: no servings (wanted 6)",
+      "gingerbread: no servings (wanted 6)",
+    ]);
+    /* Unscored without either field. */
+    expect(checkHeldGroup({ calls: plan([]), ...christmas }).matched).toBe(
+      true,
+    );
+    /* g: the tart's 2, the side none. */
+    const g = (sideNote?: string) =>
+      transcript([
+        create({
+          name: "T",
+          tags: ["thanksgiving"],
+          items: [
+            { recipe: "green-beans", ...(sideNote ? { note: sideNote } : {}) },
+            { recipe: "cranberry-curd-tart", scale: "1/4", note: "2 servings" },
+          ],
+        }),
+      ]);
+    const tart = { "cranberry-curd-tart": 2 };
+    expect(
+      checkHeldGroup({ calls: g(), ...facts, dishServings: tart }),
+    ).toEqual({ matched: true, notes: [] });
+    expect(
+      checkHeldGroup({ calls: g("2 servings"), ...facts, dishServings: tart })
+        .notes,
+    ).toEqual(["green-beans: 2 servings (wanted none)"]);
+    expect(groupItemServings({ recipe: "x", note: "1 serving" })).toBe(1);
+    expect(
+      groupItemServings({ recipe: "x", note: "for the kids" }),
+    ).toBeUndefined();
+    expect(groupItemServings("x:Main@2")).toBeUndefined();
   });
 
   it("reads a group item's slug", () => {

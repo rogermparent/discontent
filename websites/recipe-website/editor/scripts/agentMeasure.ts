@@ -664,6 +664,19 @@ export interface PlanCase extends CaseBase {
   require: string[];
   /** At least this many items in all (the required ones count). */
   minItems: number;
+  /**
+   * 53a (Da2): how many people the whole plan is for — every item's note
+   * says "N servings" (case h: "the pernil for 6" scales the breakfast and
+   * the dessert too, Da1). Unset, servings are not scored unless
+   * `dishServings` is set.
+   */
+  servings?: number;
+  /**
+   * 53a (Da2): a dish's own servings, over `servings` (case g: "2 servings
+   * of the tart" is the tart's alone, so the side says none, 51b Db13).
+   * With either field set, every item's servings must be what they say.
+   */
+  dishServings?: Record<string, number>;
 }
 
 export type CuratorCase = NewImportsCase | AnswerCase | PlanCase;
@@ -743,12 +756,34 @@ export function parseCases(json: unknown): CuratorCase[] {
       if (!Number.isInteger(minItems) || (minItems as number) < 1) {
         throw new Error(`${where}: minItems takes a whole number from 1`);
       }
+      const isServings = (value: unknown) =>
+        Number.isInteger(value) && (value as number) >= 1;
+      const servings = entry.servings;
+      if (servings !== undefined && !isServings(servings)) {
+        throw new Error(`${where}: servings takes a whole number from 1`);
+      }
+      const dishServings = entry.dishServings;
+      if (
+        dishServings !== undefined &&
+        (!isObject(dishServings) ||
+          !Object.entries(dishServings).every(
+            ([slug, count]) => slug.trim() && isServings(count),
+          ))
+      ) {
+        throw new Error(
+          `${where}: dishServings takes slugs with a whole number from 1 each`,
+        );
+      }
       return {
         ...base,
         kind: "plan",
         tag: entry.tag.trim(),
         require: slugList(entry.require, `${where}: require`),
         minItems: minItems as number,
+        ...(servings !== undefined ? { servings: servings as number } : {}),
+        ...(dishServings !== undefined
+          ? { dishServings: dishServings as Record<string, number> }
+          : {}),
       };
     }
     throw new Error(`${where}: kind is new-imports, answer or plan`);
@@ -760,7 +795,12 @@ export function caseSlugs(entry: CuratorCase): string[] {
   return entry.kind === "answer"
     ? [...entry.include, ...entry.exclude]
     : entry.kind === "plan"
-      ? entry.require
+      ? [
+          ...new Set([
+            ...entry.require,
+            ...Object.keys(entry.dishServings ?? {}),
+          ]),
+        ]
       : [];
 }
 
@@ -811,6 +851,11 @@ const HELD_UNSCORED = "the result was cut and has no held preview: unscored";
 
 /** One import the run asked for. */
 export interface ProposedImport {
+  /**
+   * 53a (Da3): `recipe_create` for a held create built from a page (its
+   * recipe's `source.url`), which counts as an import; else `recipe_import`.
+   */
+  tool: "recipe_import" | "recipe_create";
   url?: string;
   /** From the held answer's dry run (`draft.name`, else `recipe.name`). */
   name?: string;
@@ -819,8 +864,39 @@ export interface ProposedImport {
 }
 
 /**
- * The distinct held (or applied) `recipe_import`s of a run, one per source
- * (`keyOf` of the URL, as `existingBySource` keys it; else the raw URL).
+ * The source URL a `recipe_create` call's recipe cites (`recipe.source.url`,
+ * an http(s) URL), else `undefined`: a create from a page (53a, Da3).
+ */
+export function createdSourceUrl(input: unknown): string | undefined {
+  const recipe = isObject(input) && isObject(input.recipe) ? input.recipe : {};
+  const source = isObject(recipe.source) ? recipe.source : {};
+  const url = typeof source.url === "string" ? source.url.trim() : "";
+  return /^https?:\/\//i.test(url) && URL.canParse(url) ? url : undefined;
+}
+
+/**
+ * Every URL a run's calls name, for `existingBySource`: an `url` input,
+ * and a `recipe_create`'s `recipe.source.url` (53a, Da3).
+ */
+export function callUrls(calls: CallRecord[]): string[] {
+  return calls.flatMap((call) => {
+    const url = (call.input as { url?: unknown } | undefined)?.url;
+    const cited =
+      call.name === "recipe_create" ? createdSourceUrl(call.input) : undefined;
+    return [
+      ...(typeof url === "string" ? [url] : []),
+      ...(cited ? [cited] : []),
+    ];
+  });
+}
+
+/**
+ * The distinct held (or applied) imports of a run, one per source (`keyOf`
+ * of the URL, as `existingBySource` keys it; else the raw URL), in the
+ * order they were made: each `recipe_import`, and since 53a (Da3, Roger's
+ * e04) each `recipe_create` whose recipe cites a page (`recipe.source.url`)
+ * — Claude's open loop makes a recipe from a `page_inspect` draft that way.
+ * A create that cites no page is not an import.
  */
 export function proposedImports(
   calls: CallRecord[],
@@ -828,27 +904,50 @@ export function proposedImports(
 ): ProposedImport[] {
   const seen = new Set<string>();
   const found: ProposedImport[] = [];
-  for (const call of proposals(calls, "recipe_import")) {
+  const imports = new Set(proposals(calls, "recipe_import"));
+  const creates = new Set(proposals(calls, "recipe_create"));
+  for (const call of calls) {
+    const tool = imports.has(call)
+      ? "recipe_import"
+      : creates.has(call)
+        ? "recipe_create"
+        : undefined;
+    if (!tool) continue;
     const input = isObject(call.input) ? call.input : {};
     const dry = isObject(call.answer?.dryRun) ? call.answer.dryRun : undefined;
-    const url =
-      typeof input.url === "string"
-        ? input.url
-        : typeof dry?.url === "string"
-          ? dry.url
-          : call.heldPreview?.url;
     const draft = isObject(dry?.draft) ? dry.draft : undefined;
     const recipe = isObject(dry?.recipe) ? dry.recipe : undefined;
-    const name =
-      typeof draft?.name === "string"
-        ? draft.name
-        : typeof recipe?.name === "string"
-          ? recipe.name
-          : call.heldPreview?.name;
+    let url: string | undefined;
+    let name: string | undefined;
+    if (tool === "recipe_create") {
+      url = createdSourceUrl(input);
+      if (!url) continue;
+      const own = isObject(input.recipe) ? input.recipe : {};
+      name =
+        typeof own.name === "string" && own.name.trim()
+          ? own.name
+          : typeof recipe?.name === "string"
+            ? recipe.name
+            : call.heldPreview?.name;
+    } else {
+      url =
+        typeof input.url === "string"
+          ? input.url
+          : typeof dry?.url === "string"
+            ? dry.url
+            : call.heldPreview?.url;
+      name =
+        typeof draft?.name === "string"
+          ? draft.name
+          : typeof recipe?.name === "string"
+            ? recipe.name
+            : call.heldPreview?.name;
+    }
     const key = (url ? (keyOf(url) ?? url) : undefined) ?? `#${found.length}`;
     if (seen.has(key)) continue;
     seen.add(key);
     found.push({
+      tool,
       ...(url ? { url } : {}),
       ...(name ? { name } : {}),
       held: heldState(call),
@@ -858,7 +957,8 @@ export function proposedImports(
 }
 
 /**
- * Case "new-imports" (e): the run proposed exactly `count` imports, each
+ * Case "new-imports" (e): the run proposed exactly `count` imports
+ * (`proposedImports`: a held create citing a page counts, 53a Da3), each
  * held, none whose source is already in the bank (`existingBySource`, keyed
  * by `sourceUrlKey`; the map and the key function come in) and none whose
  * name is close to a recipe's already there (`closeRecipeName`).
@@ -974,9 +1074,21 @@ export function groupItemSlug(item: unknown): string | undefined {
 }
 
 /**
+ * The servings a group item's note says ("6 servings", as the plan intent
+ * writes it), else `undefined` (a string item has no note).
+ */
+export function groupItemServings(item: unknown): number | undefined {
+  if (!isObject(item) || typeof item.note !== "string") return undefined;
+  const match = /^\s*(\d+)\s+servings?\b/i.exec(item.note);
+  return match ? Number(match[1]) : undefined;
+}
+
+/**
  * Cases "plan" (g, h): a `group_create` (held) whose tags carry `tag`, whose
- * items include every `require` slug and at least `minItems` in all. Of
- * several creates the one that misses least is judged.
+ * items include every `require` slug and at least `minItems` in all. With
+ * `servings` or `dishServings` (53a, Da2), every item says the servings
+ * they give it (`dishServings[slug] ?? servings`; none when neither does).
+ * Of several creates the one that misses least is judged.
  */
 export function checkHeldGroup(facts: {
   calls: CallRecord[];
@@ -984,7 +1096,11 @@ export function checkHeldGroup(facts: {
   require: readonly string[];
   minItems: number;
   commits: number;
+  servings?: number;
+  dishServings?: Readonly<Record<string, number>>;
 }): CheckResult {
+  const scoreServings =
+    facts.servings !== undefined || facts.dishServings !== undefined;
   const creates = proposals(facts.calls, "group_create");
   if (creates.length === 0) return result(["no group_create proposed"]);
   const judged = creates.map((call) => {
@@ -999,9 +1115,22 @@ export function checkHeldGroup(facts: {
         `not tagged ${facts.tag}${tags.length ? ` (tags: ${tags.join(", ")})` : ""}`,
       );
     }
-    const slugs = (Array.isArray(group.items) ? group.items : [])
+    const items = Array.isArray(group.items) ? group.items : [];
+    const slugs = items
       .map(groupItemSlug)
       .filter((slug): slug is string => !!slug);
+    if (scoreServings) {
+      for (const item of items) {
+        const slug = groupItemSlug(item);
+        if (!slug) continue;
+        const wanted = facts.dishServings?.[slug] ?? facts.servings;
+        const said = groupItemServings(item);
+        if (said === wanted) continue;
+        notes.push(
+          `${slug}: ${said ? `${said} servings` : "no servings"} (wanted ${wanted ? `${wanted}` : "none"})`,
+        );
+      }
+    }
     const missing = facts.require.filter((slug) => !slugs.includes(slug));
     if (missing.length) notes.push(`items lack: ${missing.join(", ")}`);
     if (slugs.length < facts.minItems) {

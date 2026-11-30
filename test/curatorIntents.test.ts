@@ -60,6 +60,9 @@ import {
   courseRequest,
   coursesIn,
   holidayIn,
+  planServings,
+  servingsFor,
+  servingsOfDishes,
 } from "../websites/recipe-website/editor/controller/agent/intents/plan";
 import {
   askedCount,
@@ -1599,6 +1602,192 @@ describe("plan: a meal plan in code, held", () => {
     expect(result.text).toContain(
       "Gingerbread](/recipe/gingerbread) ×1/8 (6 servings; 4 dozen cookies, 1 a serving)",
     );
+  });
+
+  /* 53a (Da1, Roger's e02): "for N" after a dish is the whole plan's. */
+  const G_ASK =
+    "Plan Thanksgiving from its menu as a meal plan tagged thanksgiving; we bring 2 servings of the cranberry curd tart plus a simple side";
+  const H_ASK =
+    "Plan Christmas from its menu as a meal plan tagged christmas; we're making the pernil for 6, plus a breakfast and a dessert";
+
+  it("reads a plan's servings and a dish's own from the ask's words (53a, Da1)", () => {
+    expect(servingsFor(H_ASK)).toBe(6);
+    expect(servingsFor(G_ASK)).toBeUndefined();
+    expect(servingsFor("Christmas dinner for six people")).toBe(6);
+    expect(servingsFor("plan 5 dinners for 4")).toBe(4);
+    expect(servingsFor("plan two weeks of dinners for two of us")).toBe(2);
+    /* Not people: meals, time, a year, too many, a dish's own count. */
+    for (const ask of [
+      "plan for 5 dinners",
+      "meals for 2 days",
+      "dinner for 6pm",
+      "dinner for 6:30",
+      "tagged christmas for 2026",
+      "a party for 100",
+      "we bring the tart for 2 servings of it",
+    ]) {
+      expect(servingsFor(ask), ask).toBeUndefined();
+    }
+    /* Two "for N"s that disagree: no plan-wide count. */
+    expect(
+      servingsFor("the pernil for 6 and the tart for 2, plus a side"),
+    ).toBeUndefined();
+    expect(servingsOfDishes(G_ASK)).toEqual([
+      { count: 2, dish: "cranberry curd tart" },
+    ]);
+    expect(servingsOfDishes(H_ASK)).toEqual([]);
+    expect(
+      servingsOfDishes("four portions of my mac and cheese, and a salad"),
+    ).toEqual([{ count: 4, dish: "mac and cheese" }]);
+  });
+
+  it("gives h's 6 to the whole plan and g's 2 to the tart alone, whatever the read (53a, Da1)", () => {
+    /* h as Claude read it once (52e run 3): the 6 the pernil's only. */
+    expect(
+      planServings(H_ASK, undefined, [{ name: "the pernil", servings: 6 }]),
+    ).toEqual({
+      servings: 6,
+      dishes: [{ name: "the pernil", servings: 6 }],
+    });
+    /* h as qwen3.5:9b reads it: the same. */
+    expect(
+      planServings(H_ASK, 6, [{ name: "the pernil", servings: 6 }]),
+    ).toEqual({
+      servings: 6,
+      dishes: [{ name: "the pernil", servings: 6 }],
+    });
+    /* g as qwen3.5:9b read it in 51b (the side ×1/3): the 2 is the tart's. */
+    expect(
+      planServings(G_ASK, 2, [
+        { name: "the cranberry curd tart", servings: 2, course: "dessert" },
+      ]),
+    ).toEqual({
+      dishes: [
+        { name: "the cranberry curd tart", servings: 2, course: "dessert" },
+      ],
+    });
+    /* The 2 at the plan's level only: still the tart's. */
+    expect(planServings(G_ASK, 2, [{ name: "cranberry curd tart" }])).toEqual({
+      dishes: [{ name: "cranberry curd tart", servings: 2 }],
+    });
+    /* A plan for 6 with the tart's own 2. */
+    expect(
+      planServings(
+        "Plan Thanksgiving for 6; we bring 2 servings of the cranberry curd tart",
+        6,
+        [{ name: "the cranberry curd tart", servings: 6 }],
+      ),
+    ).toEqual({
+      servings: 6,
+      dishes: [{ name: "the cranberry curd tart", servings: 2 }],
+    });
+    /* Nothing said: the model's count stands. */
+    expect(planServings("plan Easter brunch", 4, [])).toEqual({
+      servings: 4,
+      dishes: [],
+    });
+  });
+
+  it("scales h's breakfast and dessert when the read gave the 6 to the pernil (53a, Da1)", async () => {
+    await seedHolidays();
+    const { chat } = standInChat(
+      {
+        intent_plan_ask: {
+          name: "",
+          holiday: "christmas",
+          servings: 0,
+          dishes: [{ name: "the pernil", servings: 6, course: "main" }],
+          courses: [
+            { course: "breakfast", note: "" },
+            { course: "dessert", note: "" },
+          ],
+          count: 0,
+          subject: "",
+        },
+      },
+      { gingerbread: "fit" },
+    );
+    const { result, records } = await run(H_ASK, "plan", { chat });
+    const [held] = heldCalls(records);
+    expect((held.input as { group: { items: unknown[] } }).group.items).toEqual(
+      [
+        {
+          recipe: "christmas-morning-casserole",
+          label: "Breakfast",
+          note: "6 servings",
+        },
+        {
+          recipe: "pernil-puerto-rican-roast-pork",
+          label: "Main",
+          scale: "3/4",
+          note: "6 servings",
+        },
+        {
+          recipe: "gingerbread",
+          label: "Dessert",
+          scale: "1/8",
+          note: "6 servings",
+        },
+      ],
+    );
+    expect(result.text).toContain("×1/8 (6 servings");
+    /* Case h's scorer, with its servings (Da2): passes. */
+    const facts = {
+      calls: callRecords(historyOf(records)),
+      tag: "christmas",
+      require: ["pernil-puerto-rican-roast-pork"],
+      minItems: 3,
+      commits: 0,
+    };
+    expect(checkHeldGroup({ ...facts, servings: 6 })).toEqual({
+      matched: true,
+      notes: [],
+    });
+    expect(checkHeldGroup({ ...facts, servings: 8 }).matched).toBe(false);
+  });
+
+  it("keeps g's side unscaled when the read gave the plan the tart's 2 (53a, Da1)", async () => {
+    await seedHolidays();
+    const { chat } = standInChat(
+      {
+        intent_plan_ask: {
+          name: "",
+          holiday: "thanksgiving",
+          servings: 2,
+          dishes: [
+            { name: "the cranberry curd tart", servings: 2, course: "dessert" },
+          ],
+          courses: [{ course: "side", note: "simple" }],
+          count: 0,
+          subject: "",
+        },
+      },
+      { "buttery-rolls": "maybe", "green-beans": "fit" },
+    );
+    const { records } = await run(G_ASK, "plan", { chat });
+    const [held] = heldCalls(records);
+    expect((held.input as { group: { items: unknown[] } }).group.items).toEqual(
+      [
+        { recipe: "green-beans", label: "Side" },
+        {
+          recipe: "cranberry-curd-tart",
+          label: "Dessert",
+          scale: "1/4",
+          note: "2 servings",
+        },
+      ],
+    );
+    /* Case g's scorer, with the tart's own servings (Da2): passes. */
+    const facts = {
+      calls: callRecords(historyOf(records)),
+      tag: "thanksgiving",
+      require: ["cranberry-curd-tart"],
+      minItems: 2,
+      commits: 0,
+    };
+    expect(
+      checkHeldGroup({ ...facts, dishServings: { "cranberry-curd-tart": 2 } }),
+    ).toEqual({ matched: true, notes: [] });
   });
 });
 
