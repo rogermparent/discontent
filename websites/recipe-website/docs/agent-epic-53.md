@@ -1601,6 +1601,64 @@ pork recipe` overlapped in 6 of 8.
   - k's "potatoes" is checked; "bechamel or roux gravy" and "saltine crumbs
     coating" are not. A constraint no page read names stays the model's.
 
+#### Review amendments (53g)
+
+The review of `17600ac3` found no blockers and six points. Each fix has a
+test that failed on `17600ac3`.
+
+- **Dg5-1: only a one-word ingredient is checked (amends Dg5).** Dg5 marked
+  correct meets as misses. "Cheese" missed a page with cheddar, "nuts"
+  walnuts, "berries" blueberries, "fish" salmon. "Ham and cheese" needed
+  the two words side by side. "Slow cooker" was checked because a title
+  said it, so "Crock Pot Pulled Pork" missed it. The code now overrides the
+  model only under all of these conditions:
+  - Each alternative is one word: "potatoes", or "bacon or ham". Two words
+    stay the model's ("sweet potatoes", "leftover turkey", "ham and
+    cheese").
+  - The word is not a property or something the recipe makes
+    (`UNCHECKED_WORDS`, now with leftover, fresh and homemade).
+  - It is not a kind of ingredient that pages list by its members
+    (`CATEGORY_WORDS`: cheese, nuts, berries, fish, seafood, meat, greens,
+    herbs, vegetables, fruit, beans, pasta, peppers, onions, mushrooms…).
+  - It is not how the dish is cooked (`METHOD_WORDS`: cooker, crock,
+    instant, air, oven, grill, smoker, baked, fried, roasted, skillet…).
+  - At least one read page lists it in its **ingredient lines**. A name
+    no longer counts ("Potato Croquettes" with no potato listed).
+  - The code's verdict replaces the model's only on a page that has
+    ingredient lines. On a page without them the model's word stands, so
+    the code never marks a miss it cannot see.
+  - Ordering by what is named still applies when choosing, using the
+    checked constraints only.
+- **Dg5-2: an ingredient made into something else is not it.** A match
+  followed by starch, flour, chips, crisps, vinegar, sauce, broth, stock,
+  powder, extract, bouillon, base, oil or syrup does not count. So "potato
+  starch", "rice vinegar" and "chicken broth" name no potato, rice or
+  chicken. A page that lists "potato starch" and "russet potatoes" still
+  names potatoes.
+- **Dg5-3: a code-verified miss loses its reason.** When choosing, a pick
+  whose own ingredient lines miss a checked constraint keeps no `why`. Its
+  card says it misses, so 53b's Db1 never approves it from a preferred
+  source.
+- **Dg4-1: more pages before any video.** In a thin pool with a video, the
+  queue reached the video (videos are read last) before Dg4's search. The
+  video's own page search then spent the second query, and the video could
+  be read and held (case j). Now the search for more runs when the queue
+  reaches the first video it would read: not asked for, and fewer pages
+  than asked. Only then does 52e's search for the video's dish run.
+  Without a video it runs after the last page, as before. Across both
+  places there are at most `ONLINE_MORE_SEARCHES` searches. 52e's De4 test
+  now has the subject's second search before the video's dish, and that
+  search gave the page, so the dish was never searched.
+- **Dg4-2: `page` only from a plan.** `checkInput` lets an unknown key
+  through, so an open-loop model that guessed `page` got pages 1–5. Now
+  `runToolCall` takes `plan` and the intent runner passes it, which sets
+  `AgentToolContext.plan`. `web_search` reads `page` only on such a call,
+  and drops it from a model's.
+- **Dg2-1: only an asked course.** A nameless dish adds its course only
+  when the ask's words name that course (`coursesIn`). A made-up `{name:
+"", course: "main"}` on g's ask adds no main. h's breakfast and dessert
+  are both in its words.
+
 ### Results (53g)
 
 - **Code:**
@@ -1640,6 +1698,26 @@ pork recipe` overlapped in 6 of 8.
   - The 53e and 53f tests pass unchanged: Roger's three ham croquetas are
     still one held page, g's side is still unscaled, and search down still
     asks no later page.
+- **Review fixes (`3653d466`):**
+  - `online.ts`: `CATEGORY_WORDS`, `METHOD_WORDS`, `singular`,
+    `DERIVED_WORDS`. `constraintIngredients` now answers one word for
+    each alternative. `checkedConstraints` reads ingredient lines only.
+    The pick gets `readable` and `missesChecked`, and `searchForMore` runs
+    before a video (Dg5-1–3, Dg4-1).
+  - `plan.ts`: `namelessDishCourses(value, asked)` (Dg2-1).
+  - `types.ts` / `loop.ts` / `intents/runner.ts` / `tools/webSearch.ts`:
+    `AgentToolContext.plan`, `runToolCall`'s `plan`, and a model's `page`
+    dropped (Dg4-2).
+  - Tests: 7 failed on `17600ac3`, all pass now.
+    - `curatorOnlinePicks` +4: the probes, `DERIVED_WORDS` and names that
+      no longer make a constraint checkable, all inside the readings test;
+      cheese and slow cooker left to the model end to end; the reason
+      dropped on a verified miss; e's shape with a YouTube row, which asks
+      page 2 before the video and never reads it, passing j's scorer.
+    - `curatorIntents`: Dg2-1 inside the h test. 52e's De4 test is
+      rewritten for Dg4-1.
+    - `curatorSearchFallback`: a plan's call reads `page`, and a model's
+      `page` 3 or 9 is dropped.
 
 #### On qwen3.5:9b (53g's own rerun)
 
@@ -1675,6 +1753,36 @@ clone was deleted afterwards. The logs are in `$CLAUDE_JOB_DIR/tmp/53/53g/`.
 - These runs had `page` in the schema the model sees. `CallSchema` (after
   them) changes no plan step, because the plans pass `page` in code.
 
+#### On qwen3.5:9b after the review fixes
+
+These ran on 2026-11-30 at `3653d466`, under the same conditions: a scratch
+clone at `e9f34a56`, `--intent auto`, and `drive.sh gpu` free before each
+run (13 of 13). The clone was deleted afterwards. The logs are
+`runs-qwen2.jsonl` and `jobs-qwen2/` in the same scratch folder.
+
+| Case | Rerun (53a–53f) | 53g | After the review | Median time |
+| ---- | --------------- | --- | ---------------- | ----------- |
+| e    | 0/3             | 3/3 | **3/3**          | 93 s        |
+| g    | 3/3             | 1/1 | **1/1**          | 38 s        |
+| h    | 0/3             | 3/3 | **3/3**          | 47 s        |
+| j    | 0/3             | 3/3 | **3/3**          | 94 s        |
+| k    | 1/3             | 3/3 | **3/3**          | 47 s        |
+
+- **e and j.** All six runs read past three 402s and asked both later
+  pages. Five held what 53g's runs held. One e run held RecipeTin Eats'
+  "Easy slow cooker BBQ pulled pork" in place of Crock Pot Pulled Pork, as
+  that hour's results gave it. That hour's pool held no video, so Dg4-1
+  went untried on qwen; its test covers it.
+- **h.** Every run was as 53g's: Eggnog Pancakes ×1.5, the pernil ×3/4,
+  Spiced Eggnog Oatmeal Cream Pies ×1/2, 6 servings each. Its ask names
+  breakfast and dessert, so Dg2-1 keeps both.
+- **k.** Every run held Turkey Croquettes and Thanksgiving Croquettes, each
+  "Meets potatoes" with its reason kept, then Loaded Potato Croquettes,
+  unjudged. One same-dish page was set aside each time. "Potatoes" is still
+  checked under Dg5-1: one word, an ingredient, and in the lines.
+- **g.** It held scalloped potatoes and the cranberry curd tart, with 2
+  servings on the tart alone.
+
 #### Gates (53g)
 
 All ran through the heavy slot, on origin/main `e64b7aaf`.
@@ -1689,6 +1797,15 @@ recipe-website exec tsc --noEmit`: clean.
   results, and neither the answer's shape nor the cards changed (a
   proposal with no `meets` was already a card without a meets line).
   No baseline moved.
+- **After the review fixes (`3653d466`, origin/main still `e64b7aaf`):**
+  - typecheck and export `tsc`: clean.
+  - `pnpm exec vitest run`: **4,825 / 4,826, 227 files** (+3). Two full
+    runs had the same one failure: `urlGuard`'s repo-wide source walk
+    ("names RECIPE_TEST_FETCH_ALLOW …") timed out at 5 s, with the machine
+    at load average 13–14 from other sessions. It passes alone (26 / 26,
+    3.2 s), and this change touches nothing it reads for.
+  - Playwright: not run, for the same reason as above. The answer and
+    cards are unchanged, and a proposal without a `why` was already shown.
 
 #### Roger to confirm (53g)
 
@@ -1699,9 +1816,19 @@ recipe-website exec tsc --noEmit`: clean.
 3. Dg4: when the pages fall short, the plan asks up to two more searches
    (a next results page). e and j now take about 90 s on qwen instead of
    about 33 s.
-4. Dg5: an ingredient constraint ("potatoes") is judged from the page's
-   own name and ingredient lines, not the model's word. When choosing, a
-   page that names it can take the place of a pick that does not. That
-   page carries no reason, so it is never auto-approved (53b Db1).
+4. Dg5, narrowed by Dg5-1 and Dg5-2: the code overrides the model only for
+   a one-word ingredient, such as "potatoes" or "bacon or ham", that some
+   page lists in its ingredient lines. It is never a kind ("cheese",
+   "nuts", "fish"), a method ("slow cooker", "oven") or two words ("sweet
+   potatoes"). "Potato starch", "rice vinegar" and "chicken broth" do not
+   count as the ingredient. When choosing, a page that lists it can take
+   the place of a pick that does not. That page carries no reason, and
+   neither does a pick its lines show missing it (Dg5-3), so neither is
+   ever auto-approved (53b Db1).
+5. Dg4-1: when the pages fall short, the next results pages are asked
+   before any video is read. A video is now a last resort after two more
+   searches.
+6. Dg4-2: a model's `web_search` call cannot ask for a later page. Only
+   the plans do.
 
 ## Close-out
