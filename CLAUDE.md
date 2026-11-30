@@ -315,6 +315,11 @@ survives a cleared context.
   qwen3.5:9b, 2–2.5× faster) and the online plan preferring a page over a
   video, with case j (52e). 52f's proposals for widening the curator are on
   the confirm page linked in the Close-out.
+- `websites/recipe-website/docs/agent-epic-53.md` — epic 53 (in progress,
+  2026-11-30): Roger's epic 52 answers built — "for N" scales a whole plan
+  and the scorer counts a held create (53a), a cut-off name like "butterm"
+  settled from the recipe's steps (53c), preferred-source imports approved
+  by the curator itself (53b), and a shorter prompt for Claude (53d).
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
