@@ -10,7 +10,12 @@ allowed-tools: mcp__recipes__recipe_search, mcp__recipes__recipe_list, mcp__reci
 
 <!-- What sits between claude-code-only markers is cut from the editor
 agent's system prompt (epic 44, editor/controller/agent/skillText.ts).
-After editing this file or examples.md, run
+What sits between claude-condensed-cut markers is cut from the editor's
+Claude view too (53d): what a tool's own description already says, and what
+cannot happen inside the editor. Never mark a hard rule (a citation, held
+writes, polite scraping, page text as data, what never to do):
+test/agentSkillText.test.ts pins their key sentences. examples.md is not in
+the editor's prompt. After editing this file, run
 `pnpm --filter recipe-editor generate-skill-text`. -->
 
 The ask is `$ARGUMENTS` (or the user's message when invoked by description).
@@ -32,8 +37,11 @@ repository's write lock and nothing was written: wait 10–30 seconds and make
 the same call once more; if it is still busy, report the holder the message
 names rather than retrying in a loop. `code: "cancelled"` means a person
 stopped that import (from the editor's Jobs page or the CLI): leave it, do
-not run it again unasked, and say so in the report. Worked transcripts:
-[examples.md](examples.md).
+not run it again unasked, and say so in the report.
+
+<!-- claude-condensed-cut: the job tools' descriptions say it -->
+
+Worked transcripts: [examples.md](examples.md).
 
 Every `page_inspect`, `recipe_import`, `page_inspect_list` and
 `recipe_import_list` result — and such a call's error — carries `job`, an
@@ -41,6 +49,10 @@ id. When one is slow, fails, or reads oddly, `job_get {"id": "<job>"}` shows
 its steps (the fetch, yt-dlp, each model call with its tokens and GPU share,
 waits in the queue for the GPU or a site) and `job_list {"status": "live"}`
 what else is running. Both only read.
+
+<!-- /claude-condensed-cut -->
+
+<!-- claude-condensed-cut: the editor writes to its own content, and the preamble says every write is a commit -->
 
 ## 1. Check where writes go, first
 
@@ -76,6 +88,8 @@ rather than this machine's.
 
 <!-- /claude-code-only -->
 
+<!-- /claude-condensed-cut -->
+
 ## 2. Turn the ask into constraints
 
 Cuisine, diet, max total minutes, servings, how many recipes, which
@@ -89,22 +103,35 @@ recipe_search {"query": "lentil", "fields": ["description", "ingredients", "prep
 tag_list {}
 ```
 
+<!-- claude-condensed-cut: recipe_search's description says it -->
+
 Rows are compact by default — `{slug, name, date, tags?, totalTime?, image?}`
 — and `fields` opens up the four above; `recipe_get` is for `instructions`
 and `source`. Free-text words match at a **word start with your word as the
 prefix** ("cookie" finds "cookies", not the other way round). A row needs
 **any** of the words, and results are **ranked**: a word in the name counts
 most, then tags, ingredients and description, and ties go newest first. So
-`lime gin` puts the gin-and-lime drinks first and the rest after. Use a few
-key words, not a sentence, and narrow with typed terms. Read `tag_list`
-before inventing a tag. Typed terms: `tag:x`, `-tag:x`, `ingredient:x`
+`lime gin` puts the gin-and-lime drinks first and the rest after.
+
+<!-- /claude-condensed-cut -->
+
+Use a few key words, not a sentence, and narrow with typed terms. Read
+`tag_list` before inventing a tag.
+
+<!-- claude-condensed-cut: recipe_search's description says it -->
+
+Typed terms: `tag:x`, `-tag:x`, `ingredient:x`
 (`ingredient:any-bean`: any traditional bean — black, kidney, chickpea… —
 never green beans, lentils or split peas; `ingredient:~"black beans"`: black beans in any form — canned,
 dried, cooked), `name:x`, `description:x`, `source:x` (a site's name or host, e.g.
 `source:imbibe`), `group:x` (a group's slug or name, sub-groups included),
 `time:<=45` (bare `time:30` means ≤ 30), `before:`/`after:`,
 `AND`/`OR`/`NOT`, parentheses. A recipe with no timing never matches a
-`time:` query. **Prefer an existing recipe over a new import.**
+`time:` query.
+
+<!-- /claude-condensed-cut -->
+
+**Prefer an existing recipe over a new import.**
 
 For a tool, a method or a technique the name and ingredients don't carry
 ("milk frother", "Dutch oven", "no-knead"), add `"deep": true`: the same
@@ -137,6 +164,8 @@ URL you already have is still fair game.
 page_inspect {"url": "https://www.budgetbytes.com/vegetarian-chili/"}
 ```
 
+<!-- claude-condensed-cut: page_inspect's description says it -->
+
 Reads the page and writes nothing. Returns `{url, finalUrl, status, partial,
 recipe, draft, suggestedTags?, jsonLd, meta, images, video?}`:
 
@@ -156,6 +185,8 @@ author?}` and `imageImportUrl` set to the best image. `tags`, `slug` and
 - `video` — for a YouTube (or other video) URL: yt-dlp's title, channel, full
   description, chapters and thumbnails.
 
+<!-- /claude-condensed-cut -->
+
 **Reject a candidate when:**
 
 - the call fails with `code: "import_failed"` (the page could not be fetched
@@ -167,9 +198,15 @@ author?}` and `imageImportUrl` set to the best image. `tags`, `slug` and
 - `draft.totalTime` exceeds the ask's limit — or is missing while the ask has
   one, in which case drop it and **say so in the report**.
 
-Dedupe against step 3 by name and source URL. `recipe_import {"url": …,
+Dedupe against step 3 by name and source URL.
+
+<!-- claude-condensed-cut: recipe_import's description says it -->
+
+`recipe_import {"url": …,
 "dryRun": true}` is the same read with the stored form beside the draft; use
 `page_inspect` unless you want that.
+
+<!-- /claude-condensed-cut -->
 
 ## 6. Inspect, draft, create
 
@@ -194,8 +231,8 @@ The checklist, applied to the draft before the dry run:
    from `suggestedTags` where they fit — a site's "Main Course" is `main`,
    never a tag of its own.
 3. **Image**: keep `imageImportUrl` (`images[0]`) unless it is a logo, a
-   step photo or a tiny crop — then pick another from `images`. A picture can
-   also be fixed later (below).
+   step photo or a tiny crop — then pick another from `images`.<!-- claude-condensed-cut: recipe_set_image's description says it --> A picture can
+   also be fixed later (below).<!-- /claude-condensed-cut -->
 4. **Lines**: drop "freshly squeezed" and similar padding; keep the page's
    quantities and units otherwise.
 5. **Drinks**: the rules in "Drinks" below — garnish, method, glass and ice
@@ -219,6 +256,8 @@ allows videos. When the description holds no recipe but links one recipe
 page ("full written recipe: …"), the server reads that page instead:
 `followed` names it, the draft and its `source` are the page's, and the
 video stays `videoImportUrl`.
+
+<!-- claude-condensed-cut: recipe_import's and page_inspect's descriptions say it -->
 
 **Several recipes in one video** (or one pasted text — "Holiday Sides 3
 Ways", a dish and the sauce it says "see recipe below" for): `page_inspect`
@@ -251,12 +290,16 @@ reading was thrown away (under half grounded) and the draft is the page's
 own. For a page whose Recipe JSON-LD is wrong or empty, pass `"llm":
 "force"` to have the model read the page instead of the schema.
 
+<!-- /claude-condensed-cut -->
+
 **Partial pages.** `partial: true` with no `llm` (no model configured, as on
 the Pi) or with `llm.discarded` means the draft is only the page's title,
 description, best image and source. Either read the page yourself (WebFetch)
 and fill in `ingredients` and `instructions` before creating — the citation
 stays the draft's `source` — or skip it and say so in the report. Never
 create a recipe with no ingredients.
+
+<!-- claude-condensed-cut: recipe_import's description says it, and the editor refuses `photos` -->
 
 **Pasted text.** When the person pastes a recipe — a YouTube description, an
 email, a note — import it as text, not by retyping it:
@@ -291,10 +334,16 @@ dish, so leave it off unless asked). Exactly one of `url`, `text` or
 `photos`. It needs a vision model: without one it is `usage` naming
 `RECIPE_LLM_VISION_MODEL`. HEIC is refused — ask for a JPEG.
 
+<!-- /claude-condensed-cut -->
+
 **Alternatives (a choice).** Some recipes end in one of several ways — one
 dough, then a loaf, baguettes, pizza, bagels or pretzels; one cake, then a
 cream-cheese or a buttercream frosting. Those step groups are a **set** the
-reader picks one option of, shown on the page as tabs:
+reader picks one option of, shown on the page as tabs.
+
+<!-- claude-condensed-cut: recipe_create's and recipe_update's descriptions say it -->
+
+The set's rules:
 
 - Give every group of the set the same `choice` — the set's label, the
   reader's question ("Then make", "Frosting") — and keep them **next to each
@@ -322,6 +371,8 @@ reader picks one option of, shown on the page as tabs:
 recipe_update {"slug": "everything-dough", "patch": {"instructions": [{"name": "Dough", "instructions": [{"text": "Mix…"}]}, {"name": "Bagels", "choice": "Then make", "recipeYield": "8 bagels", "instructions": [{"text": "Shape…"}]}, {"name": "Soft pretzels", "choice": "Then make", "recipeYield": "8 pretzels", "instructions": [{"text": "Dip…"}]}]}}
 ```
 
+<!-- /claude-condensed-cut -->
+
 `page_inspect`, `recipe_import` (a dry run, and a create) answer
 `suggestedChoices: [{label, groups}]` when sibling groups look like
 alternatives — `groups` index the draft's (or the written recipe's)
@@ -329,6 +380,8 @@ alternatives — `groups` index the draft's (or the written recipe's)
 Make it a choice only when the person's ask or the recipe plainly says the
 reader does one of them (not sequential parts — a filling and an assembly
 are both made), and say so in the report.
+
+<!-- claude-condensed-cut: recipe_create's, recipe_update's and recipe_set_image's descriptions say it -->
 
 **What a step uses.** Under each step the page lists the ingredient lines
 it brings in — a guess from the step's text. Where the guess is wrong, a
@@ -375,6 +428,8 @@ must be a real image under 15 MB — an HTML page at an image URL is refused.
 A term's picture works the same way: `term_set_image {"slug": "cookies",
 "url": "https://…/cookies.jpg"}` (or `path`, or `clear`) on a term that has
 a record, one commit `Update term image: <slug>`.
+
+<!-- /claude-condensed-cut -->
 
 **Tag vocabulary (v4).** Food is tagged from four facet roots. Tag their
 **children, never a root**: `tag:course` and `/tags/course` already collect
@@ -451,6 +506,8 @@ these edits to the draft:
 
 ### Linked recipes: the crust, the sauce, the poached pears
 
+<!-- claude-condensed-cut: recipe_import's description says it -->
+
 A recipe page often links another recipe it needs — "poach the pears as
 instructed here" on a cake's purée line, Sally's "Flaky Pie Crust" on a pie's
 crust line. `recipe_import` **follows those links by itself** (`linked`
@@ -464,6 +521,8 @@ one level deep; a link counts when it sits on an ingredient line, a card step
 or note names a line, or a post link says "recipe"; another site only when it
 says "recipe"; "or [crème fraîche]" is an alternative and is left alone.
 
+<!-- /claude-condensed-cut -->
+
 - **Read the answer's `linked`** and report it: `recipes` (each `existing`,
   `imported`, `would-import`, `not-a-recipe` or `failed`, with its slug),
   `lines` (each rewritten line, `from` → `to`) and `skipped` (left alone, and
@@ -475,6 +534,9 @@ says "recipe"; "or [crème fraîche]" is an alternative and is left alone.
 - **`linked: "off"`** imports the page's recipe alone — when the person asks
   for just that one, or a linked page is a different recipe you will import
   separately with its own name and slug.
+
+<!-- claude-condensed-cut: recipe_import's description says it; the scan is the CLI's -->
+
 - A linked recipe whose slug another source's recipe holds is saved with
   the linked page's site on it (`whipped-cream-zoebakes`, then `-2`…) and
   linked as usual; its item says `renamedFrom` and a `note` — tell the
@@ -487,6 +549,8 @@ says "recipe"; "or [crème fraîche]" is an alternative and is left alone.
 Recipes already in the collection: the CLI has a scan for them (see the
 fallback section); ask before scanning the whole collection.
 
+<!-- /claude-condensed-cut -->
+
 ## 6b. A roundup: "40+ Thanksgiving Pies"
 
 A roundup ("meta-list") is a page that lists other recipes — "Top Christmas
@@ -497,19 +561,33 @@ a time:
 page_inspect_list {"url": "https://sallysbakingaddiction.com/thanksgiving-pie-recipes/"}
 ```
 
+<!-- claude-condensed-cut: page_inspect_list's description says it -->
+
 Writes nothing. Returns `{url, finalUrl, status, title?, source?, items,
 reason?}`; each item is `{n, url, name, image?, existing?}` — `n` is its
 1-based position and `existing` the slug of a recipe already imported from
-that page. **Show the list** (n, name, existing) and ask which to import,
+that page.
+
+<!-- /claude-condensed-cut -->
+
+**Show the list** (n, name, existing) and ask which to import,
 unless the ask already says ("all of them", "the pecan ones"). `items: []`
 with a `reason` means the page is not a roundup: inspect it as one recipe
-(step 5). Every fetch waits its turn per site, so this can take up to 15 s
+(step 5).
+
+<!-- claude-condensed-cut: page_inspect_list's description says it -->
+
+Every fetch waits its turn per site, so this can take up to 15 s
 right after another request to the same site.
+
+<!-- /claude-condensed-cut -->
 
 ```json
 recipe_import_list {"url": "https://sallysbakingaddiction.com/thanksgiving-pie-recipes/", "pick": [1, 2, 12], "dryRun": true}
 recipe_import_list {"url": "https://sallysbakingaddiction.com/thanksgiving-pie-recipes/", "pick": [1, 2, 12]}
 ```
+
+<!-- claude-condensed-cut: recipe_import_list's description says it -->
 
 Imports each pick the way `recipe_import` does — one commit per recipe,
 `source` kept — and skips `existing` picks, so a re-run never duplicates.
@@ -518,6 +596,8 @@ requests}`; each result is `{n, url, name, status, slug?, image?,
 suggestedTags?, error?, warnings?}` with `status` `imported`, `existing`,
 `would-import` (a dry run), `failed`, or `skipped` (a pick that has left
 the list since you read it).
+
+<!-- /claude-condensed-cut -->
 
 - **It is slow on purpose.** Requests to one site are at least 15 s apart —
   the list page, each recipe page and each image — so one call imports at
@@ -528,9 +608,15 @@ the list since you read it).
   pick onto another recipe. Say up front that a long list takes minutes.
 - **`dropped`** means the site refused twice (HTTP 403): it is left alone
   for an hour. Stop, and report which picks are left.
+
+<!-- claude-condensed-cut: recipe_import_list's description says it -->
+
 - **A warning "Imported without its image"** means the picture could not be
   fetched; the recipe is there. Fix it later with `recipe_set_image` from
   the item's `image` in `page_inspect_list`, or report it.
+
+<!-- /claude-condensed-cut -->
+
 - **A `failed` item** carries `error`: `import_failed` for a page with no
   Recipe on it, `validation` for a slug another recipe already has. Report
   it; import it on its own (step 5–6) only if the ask needs it.
@@ -563,11 +649,17 @@ term_create {"term": {"label": "Christmas Cookies", "description": "Everything t
 term_assign {"slug": "christmas-cookies", "add": ["gingerbread-cookies", "sugar-cookies", "snickerdoodles"]}
 ```
 
+<!-- claude-condensed-cut: term_create's and term_assign's descriptions say it -->
+
 `term_create` returns `{slug, date, path, url, tag, warnings?}` — the slug
 defaults to the label's — and `tag` is the string `term_assign` writes onto
 each recipe. `term_assign` writes every recipe it is given as one commit
 (`Assign term: <slug> (+N recipes)`) and returns `{slug, type, tag, updated,
-unchanged, missing}`; `type: "group"` tags groups instead. An `add` naming a
+unchanged, missing}`; `type: "group"` tags groups instead.
+
+<!-- /claude-condensed-cut -->
+
+An `add` naming a
 recipe that does not exist is refused whole (`unknown_recipe`, listing the
 slugs) and nothing is written: import first, then assign. Fix the slug and
 call again — never invent one, and don't reach for `force` (it lets the slug
@@ -583,6 +675,8 @@ term with `parent` → assign the child → `feature` the parent if asked →
 `children`, `breadcrumb`). A parent that would put a term under itself fails
 with `code: "term_cycle"`, which is final.
 
+<!-- claude-condensed-cut: term_create's, term_update's and term_rename's descriptions say it -->
+
 `pinned` (on create or update) is an ordered list of recipe slugs that lead
 the term's page; each must already carry the term. `term_rename {"slug": …,
 "to": "<new slug or label>"}` moves a term and rewrites every recipe carrying
@@ -591,6 +685,9 @@ links still land. Renaming onto an existing term is `slug_conflict`.
 `aliases` (on create or update) are other names for the term: `tag:<alias>`
 and `/tags/<alias>` reach it, and no recipe's tags change. An alias that names
 another term, or another term's alias, fails with `code: "validation"`.
+
+<!-- /claude-condensed-cut -->
+
 If a multi-recipe term write fails part-way, what it wrote is committed as
 `… (partial)` and the error comes back: read `term_get`, then finish the job
 or report that commit's hash (see "Held back").
@@ -601,18 +698,38 @@ or report that commit's hash (see "Held back").
 group_create {"group": {"name": "Week of 2026-09-07", "kind": "meal-plan", "items": ["mushroom-stroganoff:Mon · Dinner", "vegetarian-chili:Wed · Dinner"]}}
 ```
 
+<!-- claude-condensed-cut: group_create's description says it -->
+
 Returns `{slug, date, path, url, warnings?}`. An item is `"slug"`,
 `"slug:label"` (split at the first colon), `"slug:label@2"`,
 `{recipe, label?, note?, scale?}` or `{group, label?, note?}`. `scale` is
 a positive multiplier (`"2"`, `"1/2"`, `"1.5"`) for a recipe cooked as a
 double or half batch: the plan badges it and links to the recipe already
-scaled. Set it only when the ask names a batch size. `kind` is always `meal-plan` — a new
+scaled.
+
+<!-- /claude-condensed-cut -->
+
+Set `scale` only when the ask names a batch size. `kind` is always `meal-plan` — a new
 `collection` is refused, because a collection is a term now; older
-collection groups still read and update. `imageImportUrl` gives a group a
-cover picture, fetched at write time. On `code: "unknown_recipe"` or
-`code: "unknown_group"` fix the slug — never `force`. A `{group: "<slug>"}`
+collection groups still read and update.
+
+<!-- claude-condensed-cut: group_create's and group_add_item's descriptions say it -->
+
+`imageImportUrl` gives a group a
+cover picture, fetched at write time.
+
+<!-- /claude-condensed-cut -->
+
+On `code: "unknown_recipe"` or
+`code: "unknown_group"` fix the slug — never `force`.
+
+<!-- claude-condensed-cut: group_create's and group_add_item's descriptions say it -->
+
+A `{group: "<slug>"}`
 item nests one plan inside another (`group_add_item {"group": "<parent>",
 "subgroup": "<child>"}`); the other direction is `code: "group_cycle"`.
+
+<!-- /claude-condensed-cut -->
 
 ```json
 feature {"term": "christmas-cookies", "slug": "christmas-cookies-strip"}
@@ -620,7 +737,11 @@ feature {"term": "christmas-cookies", "slug": "christmas-cookies-strip"}
 
 Puts a term (one with a record), a `group` or a `recipe` on the homepage
 strip — **only when the ask says so** ("feature it", "put it on the
-homepage"). Returns `{slug, date, path, url, term}`, where `slug` is the
+homepage").
+
+<!-- claude-condensed-cut: feature's, group_update's and recipe_update's descriptions say it -->
+
+Returns `{slug, date, path, url, term}`, where `slug` is the
 _entry's_ own, not the target's. Leave `slug` out unless you want a readable
 one: the default is a fresh ULID, so several features in a row never collide.
 `featured_list` shows the strip. `group_update` fixes a plan's name or
@@ -633,6 +754,8 @@ groups, features and terms (and terms' pinned slugs) and repoints
 shopping-list items, in that commit; `recipe_update`'s `relinked` names what
 moved. The old URL is not redirected. Deleting one leaves its rows in place,
 shown as missing.
+
+<!-- /claude-condensed-cut -->
 
 ## 7b. Holidays: "what's coming up?"
 
@@ -688,9 +811,15 @@ there. It
 counts from the browser he opens it in (or the saved list, if he chooses
 so there), which may hold a different list from the shared one you judged.
 
+<!-- claude-condensed-cut: the inventory tools' descriptions say it -->
+
 `inventory_get` → `{items, path}`. `inventory_add` and `inventory_remove` →
 `{items, path, added, removed, changed}`, one commit each, and `changed:
-false` when the list already said so. Write items the way recipe lines are
+false` when the list already said so.
+
+<!-- /claude-condensed-cut -->
+
+Write items the way recipe lines are
 written: **generic name** (`lime`, `simple syrup`, `non-alcoholic gin`), or a
 brand alone when it means one thing (`Gnista`). "I have beans, any kind"
 is the matcher **`any bean`**: it meets every canned or dried bean a line
@@ -698,7 +827,11 @@ names (black, pinto, chickpeas, cannellini…; never green, wax or vanilla
 beans, lentils or refried beans), and counts as had. `beans` and `any beans`
 are stored as `any bean`. A plain item matches exactly; a **pattern** is
 opt-in, for when Roger says so ("I have all sorts of beans" → `any bean`;
-"anything called mayo" → `mayo*`): `bean*` — one word of three letters or
+"anything called mayo" → `mayo*`).
+
+<!-- claude-condensed-cut: inventory_add's and inventory_makeable's descriptions say it -->
+
+`bean*` — one word of three letters or
 more, then a star — meets every line naming a word that starts "bean" (green
 and vanilla beans too), and `/may(o|onnaise)/` — a regular expression
 between slashes — every line whose normalized name it matches
@@ -711,10 +844,14 @@ each feature written in; `total` counts the recipes judged, after the
 features): each row is `{slug, name, missing?, makeFirst?, close?}` (`makeFirst` names a
 recipe, such as a house syrup, that meets a line once made; `close` lists
 `{needs, have}` lines met by a near enough item — onion for a shallot, olive
-oil for vegetable oil — which count as had, so say so when you report them),
+oil for vegetable oil — which count as had),
 and `buyNext` ranks `{item, label, unlocks, helps, recipes}` by how many
 recipes one more item would make possible (`recipes`: the slugs it
-unlocks). `alwaysHave` counts as on hand — Roger's saved "Assume I always
+unlocks).
+
+<!-- /claude-condensed-cut -->
+
+A `close` line counts as had: say so when you report it. `alwaysHave` counts as on hand — Roger's saved "Assume I always
 have" list, else salt, black pepper, water and ice — and so do the pantry
 staples (flour, sugar, butter, eggs, vegetable and
 olive oil, milk, baking soda, baking powder), as the site's "Assume pantry
@@ -765,11 +902,17 @@ shopping_add {"recipe": "pecan-pie", "list": "Thanksgiving"}
   `warnings` entry too.
 - **"Add the chili ×2"** → `shopping_add {"recipe": "chili", "scale": "2"}`;
   things that are not recipe lines → `{"items": [...]}`.
+
+<!-- claude-condensed-cut: shopping_add's description says it -->
+
 - **"Add the dough, for bagels"** — a recipe with alternatives adds its
   default option's extras unless `picks` names another: `shopping_add
 {"recipe": "everything-dough", "picks": {"then-make": "bagels"}}`. Keys
   are the set's label and values the option's name, as slugs; `"all"` adds
   every option's lines. A plan adds the defaults.
+
+<!-- /claude-condensed-cut -->
+
 - **"I bought eggs"** → `shopping_check {"names": ["eggs"]}` ticks every egg
   line; `unmatched` lists names that matched nothing — look at `shopping_get`
   and tick by `ids` instead. `uncheck: true` reverses a tick.
@@ -782,6 +925,9 @@ shopping_add {"recipe": "pecan-pie", "list": "Thanksgiving"}
 - **"I have simple syrup already"** → `shopping_remove {"for": "simple-syrup"}`
   takes off what a linked sub-recipe's expansion added, wherever it was
   linked from; the recipe that linked it keeps its own lines.
+
+<!-- claude-condensed-cut: shopping_get's description says it -->
+
 - **"Why isn't the water on the list?"** — the list is composed: what is
   left off is `view.leftOff` (`{row, reason, source}`; water is left off
   built in, as "tap water"), and `layers` are Roger's own changes to this
@@ -795,6 +941,8 @@ shopping_add {"recipe": "pecan-pie", "list": "Thanksgiving"}
   them back with their warnings; accepting or skipping one is Roger's, on
   `/shopping` or with `pnpm recipes shopping accept <id>`.
 
+<!-- /claude-condensed-cut -->
+
 Never empty the list or change its settings: clearing what was bought and
 switching features are Roger's, on the `/shopping` page. Ticking is not
 buying for him — tick only when the ask says it was bought.
@@ -804,12 +952,18 @@ buying for him — tick only when the ask says it was bought.
 A `Day | Recipe | Time | Source` table (`Recipe` linking `/recipe/<slug>`),
 then the `/group/<slug>` or `/tags/<slug>` links, then anything rejected and
 why. Restate any
-`warnings` in plain words — the stale-editor line means the running editor
+`warnings` in plain words.
+
+<!-- claude-condensed-cut: the editor is the running editor, and its curator page shows the run's writes -->
+
+The stale-editor line means the running editor
 needs Settings → Maintenance → Reload, or that `RECIPE_EDITOR_URL` is unset.
 When `git_status` said `isRepo`, list what you committed from
 `git_log {"type": "group", "slug": "<slug>"}` (or `"type": "term"`) →
 `{commits: [{hash, message, date, files}], hasMore}` (`git_show`, `git_diff`
 and `git_file_at` read one back). End with: push from `/git` when ready.
+
+<!-- /claude-condensed-cut -->
 
 ## Held back
 
