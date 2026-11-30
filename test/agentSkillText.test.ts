@@ -41,6 +41,7 @@ import {
 } from "../websites/recipe-website/editor/controller/agent/prompt";
 import {
   AGENT_HELD_BACK,
+  AGENT_LOOP_HELD_BACK,
   AGENT_TOOL_NAMES,
 } from "../websites/recipe-website/editor/controller/agent/tools";
 import { estimateTokens } from "../websites/recipe-website/editor/controller/llm/client";
@@ -91,6 +92,9 @@ const HARD_RULES: Record<string, string[]> = {
   "what never to do": [
     "Never pass `overwrite` or `force`.",
     "Deletes, merges, whole-list replacements, reindexing and git pushes, pulls, reverts and restores are not yours",
+    /* 54b (d04): a plan is always a new group unless the ask names one. */
+    "A plan is a new `group_create`, even when one for the same holiday or week exists.",
+    "Change an existing plan's items (`group_add_item`, `group_remove_item`) only when the ask names that plan",
     "do not call them, and do not ask for them to be approved.",
     "say so in the report and suggest a reindex; do not run one.",
     "On `conflict: true` the recipe already exists — use that slug, never `overwrite`.",
@@ -316,6 +320,19 @@ describe("the agent's prompts", () => {
       expect(
         claudeSystemPrompt({ now, search: true }).split("<curator_guide>")[0],
       ).not.toMatch(named);
+    }
+    /* 54b: the loop's own held-back tool is named nowhere in its prompts,
+     * guide included, so nothing points the model at a tool it lacks. */
+    for (const name of AGENT_LOOP_HELD_BACK) {
+      const named = new RegExp(`\\b${name}\\b`);
+      for (const search of [true, false]) {
+        expect(claudeSystemPrompt({ now, search, hold: true })).not.toMatch(
+          named,
+        );
+        expect(localSystemPrompt({ now, search, hold: true })).not.toMatch(
+          named,
+        );
+      }
     }
   });
 });

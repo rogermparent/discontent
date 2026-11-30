@@ -21,7 +21,12 @@ import type { CuratorBackend, SeatRun } from "../../../cli/backend/types";
 import { recipeToolDefinitions } from "../../../mcp/registry";
 import { toErrorObject } from "../../curation/errors";
 import type { AgentTool, AgentToolContext } from "../types";
-import { AGENT_TOOL_NAMES, type AgentToolName } from "./names";
+import {
+  AGENT_LOOP_HELD_BACK,
+  AGENT_LOOP_TOOL_NAMES,
+  AGENT_TOOL_NAMES,
+  type AgentToolName,
+} from "./names";
 import {
   parseToolInput,
   toolError,
@@ -70,10 +75,11 @@ export interface AgentToolsOptions {
    */
   webSearch?: false | WebSearchOptions;
   /**
-   * A subset of the 45 to offer, in this order (Eb5): the whole list's
+   * A subset of the 44 to offer, in this order (Eb5): the whole list's
    * schemas and descriptions are ~41k characters, about qwen3:8b's whole
    * 12k-token context, so 44e may hand a local model fewer. Never wider than
-   * `AGENT_TOOL_NAMES`: the type allows only those names.
+   * `AGENT_LOOP_TOOL_NAMES`: the type allows only `AGENT_TOOL_NAMES`, and a
+   * name in `AGENT_LOOP_HELD_BACK` is dropped even when named (54b).
    */
   only?: readonly AgentToolName[];
   /**
@@ -220,6 +226,12 @@ function seatRun(ctx: AgentToolContext): SeatRun {
 }
 
 export interface RecipeAgentToolsOptions {
+  /**
+   * Which tools, in `AGENT_TOOL_NAMES`' order. The default is the loop's
+   * 44 (`AGENT_LOOP_TOOL_NAMES`, 54b); applying a person's approved held
+   * calls (`heldCallTools`) names all 45, so a `group_set_items` held
+   * before 54b still saves.
+   */
   only?: readonly AgentToolName[];
   guard?: UrlGuardOptions;
   local?: boolean;
@@ -339,11 +351,11 @@ function localized(tool: AgentTool): AgentTool {
   };
 }
 
-/** The 45 recipes tools of E1 (or `only`), in `AGENT_TOOL_NAMES`' order. */
+/** The loop's 44 recipes tools (E1 less 54b's `AGENT_LOOP_HELD_BACK`), or `only`, in `AGENT_TOOL_NAMES`' order. */
 export function recipeAgentTools(
   backend: CuratorBackend,
   {
-    only = AGENT_TOOL_NAMES,
+    only = AGENT_LOOP_TOOL_NAMES,
     guard = {},
     local = false,
     hold = false,
@@ -417,15 +429,19 @@ export function recipeAgentTools(
 }
 
 /**
- * Everything the agent may call: the 45, then `web_fetch`, then
- * `web_search` when a SearXNG URL is configured.
+ * Everything the agent may call: the loop's 44 (or `only`, never a name in
+ * `AGENT_LOOP_HELD_BACK`: 54b), then `web_fetch`, then `web_search` when a
+ * SearXNG URL is configured.
  */
 export function agentTools(
   backend: CuratorBackend,
   options: AgentToolsOptions = {},
 ): AgentTool[] {
+  const loopHeld: readonly string[] = AGENT_LOOP_HELD_BACK;
   const tools = recipeAgentTools(backend, {
-    only: options.only,
+    only: (options.only ?? AGENT_LOOP_TOOL_NAMES).filter(
+      (name) => !loopHeld.includes(name),
+    ),
     guard: options.guard,
     local: options.local,
     hold: options.hold,

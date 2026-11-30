@@ -4,8 +4,9 @@
 // handed to a model directly, narrowed to Claude Code's grant (E1).
 //
 // What is pinned: the 45 names equal `.claude/settings.json`'s allow-list and
-// the curator skill's frontmatter, none of the 14 held back is reachable; each
-// tool's description and JSON Schema are the MCP server's own; and a round
+// the curator skill's frontmatter, none of the 14 held back is reachable, the
+// loop gets 44 (54b: no `group_set_items`, even named in `only`, while a
+// person's Save of a held one still runs it); each tool's description and JSON Schema are the MCP server's own; and a round
 // trip — one write, two reads — answers what the MCP tool answers, failures
 // included, as returned objects rather than throws.
 
@@ -24,6 +25,8 @@ import {
 } from "../websites/recipe-website/editor/mcp/registry";
 import {
   AGENT_HELD_BACK,
+  AGENT_LOOP_HELD_BACK,
+  AGENT_LOOP_TOOL_NAMES,
   AGENT_TOOL_NAMES,
   LOCAL_FILE_REFUSAL,
   agentTools,
@@ -31,6 +34,8 @@ import {
   type AgentToolName,
 } from "../websites/recipe-website/editor/controller/agent/tools";
 import type { AgentTool } from "../websites/recipe-website/editor/controller/agent/types";
+import { heldCallTools } from "../websites/recipe-website/editor/controller/agent/review";
+import { INTENT_PLAN_TOOLS } from "../websites/recipe-website/editor/controller/agent/job";
 
 const SKILL_PATH = resolve(
   __dirname,
@@ -74,6 +79,28 @@ describe("AGENT_TOOL_NAMES (E1)", () => {
       [...TOOL_NAMES].sort(),
     );
   });
+
+  it("gives the editor's loop the 45 less group_set_items (54b, d04)", () => {
+    expect(AGENT_LOOP_HELD_BACK).toEqual(["group_set_items"]);
+    expect(AGENT_LOOP_TOOL_NAMES).toHaveLength(44);
+    expect(AGENT_LOOP_TOOL_NAMES).toEqual(
+      AGENT_TOOL_NAMES.filter((name) => name !== "group_set_items"),
+    );
+    /* A plan is a new group; a named one changes a row at a time. */
+    for (const name of [
+      "group_create",
+      "group_update",
+      "group_add_item",
+      "group_remove_item",
+    ] as const) {
+      expect(AGENT_LOOP_TOOL_NAMES).toContain(name);
+    }
+    /* The plans' own calls (51b) never needed it. */
+    expect(INTENT_PLAN_TOOLS).toContain("group_create");
+    for (const name of AGENT_LOOP_HELD_BACK) {
+      expect(INTENT_PLAN_TOOLS as readonly string[]).not.toContain(name);
+    }
+  });
 });
 
 describe("the bridge over a temp content directory", () => {
@@ -108,12 +135,12 @@ describe("the bridge over a temp content directory", () => {
     return found as AgentTool;
   };
 
-  it("offers the 45 and web_fetch, nothing held back, and web_search only when configured", () => {
+  it("offers the loop's 44 and web_fetch, nothing held back, and web_search only when configured", () => {
     expect(tools.map((entry) => entry.name)).toEqual([
-      ...AGENT_TOOL_NAMES,
+      ...AGENT_LOOP_TOOL_NAMES,
       "web_fetch",
     ]);
-    for (const name of AGENT_HELD_BACK) {
+    for (const name of [...AGENT_HELD_BACK, ...AGENT_LOOP_HELD_BACK]) {
       expect(tools.map((entry) => entry.name)).not.toContain(name);
     }
 
@@ -129,7 +156,7 @@ describe("the bridge over a temp content directory", () => {
     ).toBe("web_search");
     expect(
       agentTools(backend, { webFetch: false, webSearch: false }),
-    ).toHaveLength(45);
+    ).toHaveLength(44);
     /* A subset for a small context (Eb5), still in the grant's order. */
     expect(
       agentTools(backend, {
@@ -388,6 +415,39 @@ describe("the bridge over a temp content directory", () => {
         only: ["recipe_delete", "git_push"] as unknown as AgentToolName[],
       }),
     ).toEqual([]);
+    /* 54b: a model is never offered group_set_items, even when named. */
+    expect(
+      agentTools(backend, {
+        webFetch: false,
+        webSearch: false,
+        only: ["group_get", "group_set_items"],
+      }).map((entry) => entry.name),
+    ).toEqual(["group_get"]);
+    expect(recipeAgentTools(backend).map((entry) => entry.name)).toEqual([
+      ...AGENT_LOOP_TOOL_NAMES,
+    ]);
+  });
+
+  it("still saves a group_set_items held before 54b, on a person's approval", async () => {
+    await tool("recipe_create").run(
+      { recipe: { name: "Toast", ingredients: ["1 slice bread"] } },
+      ctx(),
+    );
+    await tool("group_create").run(
+      { group: { name: "Old Plan", kind: "meal-plan", items: [] } },
+      ctx(),
+    );
+    /* The review's apply path names all 45 (`heldCallTools`). */
+    const apply = heldCallTools({ contentDirectory });
+    expect([...apply.keys()]).toEqual([...AGENT_TOOL_NAMES]);
+    expect(
+      await apply
+        .get("group_set_items")
+        ?.run({ group: "old-plan", items: ["toast:Mon"] }, ctx()),
+    ).not.toHaveProperty("error");
+    expect(
+      await tool("group_get").run({ slug: "old-plan" }, ctx()),
+    ).toMatchObject({ items: [{ recipe: "toast", label: "Mon" }] });
   });
 
   it("returns failures as the layer's error object, never a throw", async () => {

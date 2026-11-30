@@ -98,7 +98,16 @@ export const LOCAL_HEADS_UP_RULE =
 export const ORGANIZE_NOTE =
   "This ask is about organizing: tags (terms), collections and what carries them. Read the terms (term_list, term_get) and search the recipes before you propose a change; prefer an existing term to a new one; tag with term_assign. Don't import or create recipes for it.";
 
-/** The editor preamble both prompts start with. */
+/**
+ * 54b (d04, Db2): a plan is always a new group unless the ask names one to
+ * change. The loop has no `group_set_items` (`AGENT_LOOP_HELD_BACK`), so it
+ * changes a named plan a row at a time; this says when it may. Claude's
+ * preamble only: a local model has no group tool (`LOCAL_AGENT_TOOLS`).
+ */
+export const PLAN_RULE =
+  "- A plan is a new `group_create`, even when one for the same holiday or week exists. Change an existing plan's items (`group_add_item`, `group_remove_item`) only when the ask names that plan; no tool here replaces a plan's whole item list.";
+
+/** Claude's editor preamble. */
 export function agentPreamble({
   now = new Date(),
   search,
@@ -122,6 +131,7 @@ export function agentPreamble({
     "Writing:",
     "- Every write is one commit to the content repository, which the editor's Git page can revert. Write only what the ask needs; read before you write (search the site first, dry-run a create).",
     ...(hold ? [HOLD_RULE] : []),
+    PLAN_RULE,
     "- Deletes, merges, whole-list replacements, reindexing and git pushes, pulls, reverts and restores are not yours: those tools do not exist here. Never pass `overwrite` or `force`.",
     "- Tool errors are JSON `{error: {code, message}}` to read and work around. Besides the codes the guide names, `web_fetch` and `web_search` answer `fetch_failed`, `search_failed` and `forbidden` (a private or local address: never retry it).",
     "",

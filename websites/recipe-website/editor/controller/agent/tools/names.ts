@@ -1,8 +1,9 @@
 /**
- * Which of the `recipes` tools the editor's agent gets (epic 44, E1): exactly
- * Claude Code's grant — the 45 `.claude/settings.json` pre-approves and the
- * curator skill's `allowed-tools` lists. `test/agentTools.test.ts` holds the
- * three lists equal.
+ * Claude Code's grant of the `recipes` tools (epic 44, E1): the 45
+ * `.claude/settings.json` pre-approves and the curator skill's
+ * `allowed-tools` lists. `test/agentTools.test.ts` holds the three lists
+ * equal. The editor's open loop gets these less `AGENT_LOOP_HELD_BACK`
+ * (54b): `AGENT_LOOP_TOOL_NAMES`, the 44.
  *
  * Spelled out rather than derived from `TOOL_NAMES`, so a new MCP tool
  * reaches the model only by a deliberate edit here (and in the settings and
@@ -80,6 +81,26 @@ export const AGENT_HELD_BACK = [
 ] as const satisfies readonly ToolName[];
 
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
+
+/**
+ * 54b (d04, Db1): Claude Code's tools the editor's open loop is not given.
+ * `group_set_items` replaces a group's whole item list: 52e's open-loop
+ * run on Claude held one that would have overwritten the existing
+ * Thanksgiving plan. Without it the loop makes a plan with `group_create`
+ * and changes a named one a row at a time (`group_add_item`,
+ * `group_remove_item`), so "whole-list replacements do not exist here" is
+ * true. Claude Code and the MCP server keep it (D2), and a held call made
+ * before 54b still applies on a person's Save (`heldCallTools`).
+ */
+export const AGENT_LOOP_HELD_BACK = [
+  "group_set_items",
+] as const satisfies readonly AgentToolName[];
+
+const LOOP_HELD: ReadonlySet<string> = new Set(AGENT_LOOP_HELD_BACK);
+
+/** What the editor's agent may be offered (54b): the 45 less `AGENT_LOOP_HELD_BACK`, in their order. */
+export const AGENT_LOOP_TOOL_NAMES: readonly AgentToolName[] =
+  AGENT_TOOL_NAMES.filter((name) => !LOOP_HELD.has(name));
 
 /** The two tools that are not the `recipes` server's (E6). */
 export const WEB_FETCH_TOOL = "web_fetch";

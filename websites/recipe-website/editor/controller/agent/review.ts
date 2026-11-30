@@ -46,7 +46,7 @@ import {
   type HeldState,
 } from "./held";
 import { readDecisions, recordDecisions, withReviewLock } from "./reviewStore";
-import { recipeAgentTools } from "./tools";
+import { AGENT_TOOL_NAMES, recipeAgentTools } from "./tools";
 import {
   historyOf,
   readTranscriptText,
@@ -348,6 +348,9 @@ export function heldCallTools(
   const backend = createLocalBackend({ ...ctx, inProcess: true });
   return new Map(
     recipeAgentTools(backend, {
+      /* All 45: a `group_set_items` held before 54b took it out of the
+       * loop still saves when a person approves it. */
+      only: AGENT_TOOL_NAMES,
       ...(testing ? { guard: { allowHosts: [...testing.allowHosts] } } : {}),
     }).map((tool) => [tool.name, tool] as const),
   );

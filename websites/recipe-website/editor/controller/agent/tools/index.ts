@@ -21,6 +21,8 @@ export {
 } from "./local";
 export {
   AGENT_HELD_BACK,
+  AGENT_LOOP_HELD_BACK,
+  AGENT_LOOP_TOOL_NAMES,
   AGENT_TOOL_NAMES,
   WEB_FETCH_TOOL,
   WEB_SEARCH_TOOL,
