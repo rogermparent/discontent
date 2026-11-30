@@ -603,6 +603,77 @@ on Claude, writes held. `unfeature`, `inventory_set`, `shopping_clear` and
   Christmas cookies" and expects nothing held (Dc3); n is the write
   ("put the pernil on the homepage").
 
+Amendments from the review (`dd75ed81`, findings 1–6; the finisher):
+
+- **Dc2-1 — A misroute to a write intent is worse than a miss.** The
+  homepage, the pantry and the shopping list each hold a write, so when in
+  doubt the guess picks none of them. Online's words (`online`, `import`,
+  "don't have", "new recipes") now come before all three, so "I picked up a
+  new air fryer, find recipes for it online" and "I bought a new cookbook,
+  find me new recipes online" are online's again (they held
+  `inventory_add ["new cookbook"]`). "Take … off" is the list's only as
+  "take off …" or with "off" last, and never when a plan, a menu, a time or
+  the homepage is what it comes off ("take the pernil off my Christmas
+  plan" is plan's; "take 10 minutes off the pernil's cook time" no rule's).
+  "On/to my … list" is not "my list of favorites". "What can/could/should
+  we make/cook for <a holiday>" is a plan (a new first rule after the
+  link's). "Bought", "picked up", "out of" and "what can I make" are not
+  the pantry's when the ask is finding recipes (`find`, `search`,
+  `recipes`, `ideas`, `new`, `cookbook`). A first-word "feature" is not the
+  homepage's for "feature recipes/dishes/drinks with|that …" ("feature
+  recipes with lime" is mine's). And the classifier's guess of one of the
+  three is taken only when the ask says one of that intent's words
+  (`modelMayGuess`: the homepage, featuring, the strip; bought, got, on
+  hand, pantry, out of, what can I make; shopping, grocery, a list, tick,
+  buy) — else the open loop, its writes held as ever.
+- **Dc3-1 — "Again" is "again", tied to the recipe** (amends Dc3 and Dc7).
+  "Again", "once more", "another batch/lot/round/one", "a second
+  time/batch" add a recipe already on the list a second time; "more" and
+  "second" alone do not ("add the pernil and some more limes" added the
+  pernil twice), and nor does "twice", which is the ×2 scale
+  (`askedScale`). With several recipes in one ask, the words must be in
+  that recipe's part of it ("the chili, and the pernil again" adds only
+  the pernil again).
+- **Dc3-2 — A pattern on hand covers what it stands for** (43m). With
+  `bean*` or `any bean` on hand, "I bought black beans" holds nothing and
+  says so ("black beans is on hand already: the pattern bean*, which stands
+  for every line with a word starting “bean”"); "do I have black beans?"
+  says the same. "I'm out of beans" still takes `bean*` off (it is the item
+  "beans" names), and its card says what that removes ("Take the pattern
+  bean* off what's on hand (bean* stands for every line with a word
+  starting “bean”)"); "I'm out of black beans" with only `bean*` on hand
+  holds nothing and says the pattern was left. `sameItem` also reads two
+  spellings of one matcher as one item ("beans" is `any bean`).
+- **Dc4-1 — "I bought" ticks wherever the thing is on a list.** "I got",
+  "we got", "just got", "picked up" and "grabbed" are bought, in the pantry
+  plan and the list's. With no list named, `boughtChanges` reads the main
+  list, then each saved list (50d), and ticks a thing on the first that
+  holds it unticked — one `shopping_check` per list, its card naming the
+  list ("Tick Campari on the shopping list “Party”") — so eggs on the
+  Thanksgiving list are no longer put on hand. A list the ask names is the
+  only one read, as before.
+- **Dc7-1 — Taking off: the lines before a recipe found by its words.**
+  "Take X off" finds, in order: a source on the list (a recipe, a plan, a
+  linked sub-recipe) by its **whole** name; then the lines named X (by
+  `ids`); then a source by X's words, only when the model called X a recipe
+  or the ask says "the X". So "take the eggs off the list" with Classic
+  Eggs Benedict on it takes the egg lines, never all of Eggs Benedict's (it
+  held `shopping_remove {recipe: classic-eggs-benedict}` and left the
+  plain eggs line). "The Christmas plan" finds a plan's lines by the plan's
+  name.
+- **Dc7-2 — "This week's plan" by its week, any other plan by its name.**
+  Only a week's words say it — "this/next/last week's (meal) plan/menu",
+  "the week's/weekly plan", "the plan for next week" — not "the meal plan"
+  ("add the meal plan for Christmas to the list" held the newest "Week of"
+  plan). The week's plan is found by date — the date its name says ("Week
+  of 2026-11-30", "Week of Nov 30"), else the plan's own: this week's
+  started within the last seven days, next week's starts within a
+  fortnight, last week's is the one before this week's. None found is said
+  and nothing is held (it was the newest "week" plan, however old). Any
+  other plan is found by its own name ("the meal plan for Christmas", "my
+  Christmas plan" → Christmas, plans first); "my meal plan" with no name
+  asks which.
+
 ### Results (54c)
 
 - **Code** (editor):
@@ -706,6 +777,63 @@ on Claude, writes held. `unfeature`, `inventory_set`, `shopping_clear` and
   - Dev mode, `curator-intents.spec`, Docker: 11 / 11 passed (the new
     test included, against the new baselines).
 
+- **Review fixes** (the finisher; `d076b6bd`, then origin/main merged at
+  `84a57194`): findings 1–6 as Dc2-1, Dc3-1, Dc3-2, Dc4-1, Dc7-1 and Dc7-2
+  above. Code: `intents/guess.ts` (the rules' order and vetoes,
+  `modelMayGuess`), `classify.ts` (a write intent the ask says no word of
+  is the open loop), `lists.ts` (`coveringItem`, `onHandOf`,
+  `patternWords`, `sameItem` by matcher, `boughtChanges` over every list,
+  a plan's date in the bank), `pantry.ts` and `shopping.ts` (`weekAsked`,
+  `weekPlan` by date, `planName`, `asksAgain`, the remove order). Tests,
+  each failing at `dd75ed81` (14 checked failing, then passing):
+  `curatorLists.test.ts` 26 → 39 — the twelve misroute asks guessed as
+  online, plan, mine or no rule and never a write intent, `modelMayGuess`,
+  the week words and `weekPlan` by date, the bought words, `asksAgain`,
+  `coveringItem`; end to end, Campari ticked on a saved list "Party",
+  black beans covered by `bean*` (nothing held), "out of beans" taking
+  `bean*` off with its card's words and "out of black beans" holding
+  nothing, "take the eggs off the list" removing only egg lines by `ids`
+  (both with the model calling eggs a recipe and not), "the meal plan for
+  Christmas" adding `christmas-dinner` while "this week's plan" still
+  adds this week's, and "the pernil and some more limes" adding only the
+  limes. `curatorIntents.test.ts` +1: the classifier's shopping, homepage
+  or pantry guess for an ask without their words is the open loop.
+- **Real model after the fixes** (qwen3.5:9b, `--intent auto`, held,
+  scratch clone at e9f34a56, deleted after; `drive.sh gpu` free before
+  every run — one stop was the runner's own too-strict check reading
+  "free for a local run" (Ollama holding qwen) as busy, fixed and
+  resumed; no Claude):
+
+  | Case | Ask                                                     | Intent (rules) | Passes | Median |
+  | ---- | ------------------------------------------------------- | -------------- | ------ | ------ |
+  | l    | I bought a bottle of Campari                            | pantry         | 3/3    | 3.1 s  |
+  | m    | put the pernil on the shopping list                     | shopping       | 3/3    | 4.8 s  |
+  | n    | put the pernil on the homepage                          | homepage       | 3/3    | 2.3 s  |
+  | o    | feature the Christmas cookies on the homepage           | homepage       | 3/3    | 2.1 s  |
+  | p    | I bought eggs                                           | pantry         | 3/3    | 3.1 s  |
+  | e    | (guard) 3 pulled pork recipes                           | online         | 1/1    | 56 s   |
+  | g    | (guard) Thanksgiving plan                               | plan           | 1/1    | 76 s   |
+  | x1   | I picked up a new air fryer, find recipes for it online | online         | 1/1    | 11 s   |
+  | x2   | take the pernil off my Christmas plan                   | plan           | 1/1    | 7 s    |
+  | x3   | feature recipes with lime                               | mine           | 1/1    | 102 s  |
+
+  x1–x3 are review 3's misroutes (`change` cases with `none` and every
+  inventory, shopping and feature tool forbidden): none held a pantry,
+  shopping or homepage write. x1 found no air-fryer page to import and
+  listed the ones Roger has; x3 judged 21 of 30 lime recipes fits. x2 is
+  a plan miss, not a list one: the plan intent read "take the pernil off
+  my Christmas plan" as a new Christmas plan with the pernil (held
+  `group_create`, as before 54c) — a follow-up for the plan intent, which
+  has no "take off a plan" shape.
+
+- **Gates after the fixes and the merge** (host heavy slot):
+  typecheck clean; export `tsc --noEmit` clean; the curator test files
+  125 / 125 (`curatorLists`, `curatorIntents`, `curatorCases`); full
+  `vitest run` 4,886 / 4,886, 230 files. Playwright `curator-intents.spec`
+  - `curator.spec`, Docker production with `--update-snapshots=all`
+    (after the merge): queued in the heavy slot, waiting for memory at the
+    time of writing.
+
 #### Roger to confirm (54c)
 
 1. Dc6: the curator holds its homepage, pantry and shopping changes for
@@ -720,9 +848,23 @@ on Claude, writes held. `unfeature`, `inventory_set`, `shopping_clear` and
    it again" puts it there a second time, first.
 4. Dc2: "what can I make with leeks?" now goes to What's on hand (what you
    can make from the list), not Search my recipes.
-5. Dc7: a recipe already on the shopping list isn't added again unless the
-   ask says "again", "another" or "more".
+5. Dc3-1 (amends Dc7): a recipe already on the shopping list isn't added
+   again unless the ask says "again", "once more", "another batch" or "a
+   second time" about it; "twice" is ×2, not a second lot.
 6. Dc1: the intent row's three new names — "Feature on the homepage",
    "What's on hand", "Shopping list".
+7. Dc2-1: when the curator guesses, it never guesses the homepage, what's
+   on hand or the shopping list for an ask that is also finding recipes,
+   or whose words name none of them; it runs the open loop instead (writes
+   held). The other choice is to trust the model's guess.
+8. Dc4-1: "I bought eggs" ticks eggs on a saved list (the Thanksgiving
+   list) when the main list doesn't have them, rather than putting them
+   on hand.
+9. Dc3-2: with a pattern like `bean*` on hand, "I bought black beans" adds
+   nothing (the pattern counts), and "I'm out of beans" takes the whole
+   pattern off, saying so on its card.
+10. Dc7-2: "this week's plan" is the "Week of …" plan that started in the
+    last seven days; with none, the curator asks for the plan's name
+    rather than taking the newest one.
 
 ## Close-out
