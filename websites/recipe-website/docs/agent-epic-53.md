@@ -1461,7 +1461,34 @@ the run.
 
 #### Gates (53f)
 
-GATES_PENDING
+All ran through the heavy slot, on origin/main `81c3c7b2`.
+
+- `pnpm --filter recipe-editor typecheck` and `pnpm --filter
+recipe-website exec tsc --noEmit`: clean.
+- `pnpm exec vitest run`: **4,815 / 4,816, 227 files**. The one failure
+  was 53e's search-gap test: 139 ms against its 140 ms floor at a 150 ms
+  gap, under the full suite's load. The times are taken where the stand-in
+  receives the requests, so one late arrival shortens the next gap. 53f
+  makes no request there, since that test's SearXNG names no engine down.
+  The floor is now 120 ms, which still tells a 150 ms gap from none. After
+  that, the curator files (`curatorOnlinePicks`, `curatorSearchFallback`,
+  `curatorCases`, `curatorIntents`, `curatorResultCards`, `curatorNotes`)
+  passed **143 / 143**, and `curatorDriveScript` passed **7 / 7**.
+- Playwright, Docker (CI's image), production: `curator-intents.spec` and
+  `curator.spec`, **18 passed** (3.5 min). No baseline moved and no spec
+  changed, so there was no dev-mode run.
+- No real model was run. The orchestrator reruns the cases (w03) after
+  merge. Before then, `drive.sh gpu` on the workstation read "VRAM in use:
+  610 MiB — free enough for a local run" once Ollama had unloaded the model.
+
+#### Traps (53f)
+
+- **Tf1 — `'` inside `${var:+…}` inside double quotes breaks bash's
+  parse.** `drive.sh`'s first `gpu` had `"…${models:+ besides Ollama's
+(…)}…"`, and bash read the apostrophe as an opening quote. The error
+  surfaced 60 lines later ("syntax error near unexpected token `)'" in
+`answer`). Build the phrase in a variable first. Run `bash -n drive.sh`
+  after editing it.
 
 #### Roger to confirm (53f)
 
