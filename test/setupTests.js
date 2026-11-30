@@ -15,6 +15,11 @@ expect.extend(matchers);
  * itself is asserted with a fake clock in `importList.test.ts`.
  */
 process.env.RECIPE_POLITE_GAP_MS ??= "0";
+/*
+ * 53e review: likewise the online plan's gap between two open-web searches
+ * (`ONLINE_SEARCH_GAP_MS`); `curatorOnlinePicks.test.ts` asserts it.
+ */
+process.env.RECIPE_SEARCH_GAP_MS ??= "0";
 
 /*
  * Epic 37: every import runs as a job, which writes a record and a step log

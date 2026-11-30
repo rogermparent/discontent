@@ -11,9 +11,11 @@
  *    every word of the subject), then the open web, then a second query when
  *    too few are left. The constraints go in as their words without the
  *    read's framing ("uses", "includes": `constraintTerms`, 53e De3); with
- *    two or more, each also gets its own search, and the open-web results
- *    are taken in turn from each (De3). A wish for variety ("a variety of
- *    mix-ins") is not searched for (De2).
+ *    two or more, each also gets its own search (not a negated one, "no
+ *    dairy": De3-1), and the open-web results are taken in turn from each
+ *    (De3); two open-web searches are at least `ONLINE_SEARCH_GAP_MS` apart
+ *    (De3-2). A wish for the recipes to differ ("a variety of mix-ins and
+ *    methods", not "a mix of cheeses": De2-1) is not searched for (De2).
  * 4. **Drop what you have (D2), in code** — the same source page
  *    (`existingBySource`, by `sourceUrlKey`) is "already yours"; a name close
  *    to one of yours (`closeRecipeName`) is "Close to yours", listed and
@@ -29,8 +31,10 @@
  *    `ONLINE_VIDEO_PAGE_READS` reads, beside the cap: De3), and a video of a
  *    dish a page already gave is never read. A video a page stood in for is
  *    read after all when the imports fall short. **One dish once** (53e,
- *    De1): a page whose title or read name is the same dish as a page
- *    already kept (`closeDishName`) is set aside as `alike`, never proposed.
+ *    De1): a page whose read name is the same dish as a page already kept
+ *    (`closeDishName`), or whose title is (`closeDishTitle`, one way:
+ *    De1-1), is set aside, never given to the pick; it is listed as
+ *    `alike` only beside a proposed twin (De1-2).
  * 6. **The model picks N** with a one-line reason each, from the pages read;
  *    its answer is checked (a number it was shown, once each, at most N).
  *    53e (De4): when the ask names constraints, the model gets them,
@@ -40,7 +44,8 @@
  *    meets and misses.
  * 7. **Held imports** — `recipe_import` × N through the bridge's held branch
  *    (D3), each dry run without notes learning (Db4); a page whose dry run
- *    fails gives way to the next.
+ *    fails gives way to a page of its dish that was set aside (53e review,
+ *    De1-2), then to the next.
  * 8. **The preferred sources' picks** (53b, w02) — when `job.ts` hands
  *    `run.autoApprove` (a held run, Settings' "Import from these without
  *    asking" on), a held import the model picked from a preferred source is
@@ -49,6 +54,7 @@
  */
 import {
   closeDishName,
+  closeDishTitle,
   closeRecipeName,
   nameWords,
 } from "recipe-website-common/util/closeRecipeName";
@@ -90,6 +96,34 @@ export const ONLINE_VIDEO_PAGE_READS_PER_SEARCH = 2;
 
 /** The count when the ask names none. */
 export const ONLINE_DEFAULT_COUNT = 3;
+
+/**
+ * 53e review (De3-2): the least time between two open-web searches of one
+ * run, so a constraint's searches do not hit SearXNG (and the engines it
+ * asks) back to back. `RECIPE_SEARCH_GAP_MS` sets it (tests: 0).
+ */
+export const ONLINE_SEARCH_GAP_MS = 1_000;
+
+/** `RECIPE_SEARCH_GAP_MS`, read on every search, else the default. */
+export function searchGapMs(): number {
+  const raw = process.env.RECIPE_SEARCH_GAP_MS?.trim();
+  const value = raw ? Number(raw) : NaN;
+  return Number.isFinite(value) && value >= 0 ? value : ONLINE_SEARCH_GAP_MS;
+}
+
+/** Wait `ms`, or less when the run stops (its next step then throws). */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
 
 /* The preferred sites are a setting now (51g, b03): `run.preferredSites`. */
 
@@ -169,13 +203,49 @@ export const ONLINE_PICK_MEETS_SYSTEM = [
 export const ONLINE_PICK_VARIETY_LINE =
   "They want them different from each other: prefer picks that differ in main ingredient and method, as their ingredients show, never two versions of one dish.";
 
-/** Words of an ask that want its recipes to differ from each other (53e, De2). */
-const VARIETY_WORDS =
-  /\b(?:different|differ|varied|variety|various|assorted|distinct|mix of|range of)\b/;
+/** What a wish for variety is about when it is about the recipes (De2-1). */
+const RECIPE_NOUN =
+  "(?:recipes?|dish(?:es)?|methods?|styles?|techniques?|mix[\\s-]?ins?|versions?|kinds?|types?|takes?|approach(?:es)?|ways?|ones|options?|cuisines?)";
 
-/** Whether an ask (or a constraint) wants the recipes to differ (53e, De2). */
+/**
+ * A variety word followed, within four words, by something the recipes
+ * differ in: "three different recipes", "a variety of different mix ins
+ * and methods", "distinct styles" (53e, De2; review, De2-1).
+ */
+const VARIETY_OF_RECIPES = new RegExp(
+  `\\b(?:different|differing|diverse|varied|variety|various|assorted|distinct|mix of|mixture of|range of|selection of)\\s+(?:[a-z'-]+\\s+){0,4}?${RECIPE_NOUN}\\b`,
+);
+
+/** "different from each other", "all different", "that differ". */
+const DIFFER_PHRASE =
+  /\b(?:from each other|from one another|each (?:one )?different|all different|differ)\b/;
+
+/** The variety words a constraint of nothing else is made of ("varied"). */
+const VARIETY_ALONE = new Set(
+  "different differing diverse varied variety various assorted distinct".split(
+    " ",
+  ),
+);
+
+/**
+ * Whether an ask (or a constraint) wants the recipes to differ from each
+ * other (53e, De2). Only when the wish is about the recipes — their dish,
+ * method, style, mix-ins — or is a variety word alone: "a mix of cheeses",
+ * "assorted berries" and "various vegetables" are what one recipe must use,
+ * kept as constraints (53e review, De2-1).
+ */
 export function asksForVariety(text: string): boolean {
-  return VARIETY_WORDS.test(fold(text));
+  const folded = fold(text);
+  if (VARIETY_OF_RECIPES.test(folded) || DIFFER_PHRASE.test(folded)) {
+    return true;
+  }
+  const words = folded.match(/[a-z0-9'-]+/g) ?? [];
+  return (
+    words.some((word) => VARIETY_ALONE.has(word)) &&
+    words.every(
+      (word) => VARIETY_ALONE.has(word) || CONSTRAINT_FILLER.has(word),
+    )
+  );
 }
 
 /**
@@ -203,6 +273,20 @@ export function constraintTerms(constraint: string): string {
     .filter(Boolean);
   const kept = words.filter((word) => !CONSTRAINT_FILLER.has(fold(word)));
   return (kept.length > 0 ? kept : words).join(" ");
+}
+
+/** Words that turn a constraint into what a recipe must not have. */
+const NEGATION =
+  /\b(?:no|not|nor|never|without|avoid|avoids|avoiding|except|excluding|minus|don'?t|doesn'?t|isn'?t)\b/;
+
+/**
+ * Whether a constraint says what a recipe must not have ("no dairy",
+ * "without nuts"): searched on its own it would find just that, so it gets
+ * no search of its own (53e review, De3-1). "Dairy-free" is a thing pages
+ * name, and is searched.
+ */
+export function negatedConstraint(constraint: string): boolean {
+  return NEGATION.test(fold(constraint));
 }
 
 /**
@@ -545,11 +629,19 @@ export async function runOnline(run: IntentRun): Promise<{
   const results: Row[] = [];
   /* The open-web queries asked so far, folded: none is asked twice. */
   const asked = new Set<string>();
+  /* 53e review (De3-2): when the last open-web search was asked. */
+  let lastOpenSearch: number | undefined;
   const searchFor = async (
     input: { query: string; site?: string },
     preferred: boolean,
   ): Promise<Row[]> => {
-    if (!input.site) asked.add(fold(input.query));
+    if (!input.site) {
+      asked.add(fold(input.query));
+      if (lastOpenSearch !== undefined) {
+        await pause(lastOpenSearch + searchGapMs() - Date.now(), run.signal);
+      }
+      lastOpenSearch = Date.now();
+    }
     const found = await run.tool("web_search", input);
     if (found.isError) {
       notes.push(`a web search failed (${found.error ?? "no answer"})`);
@@ -589,10 +681,12 @@ export async function runOnline(run: IntentRun): Promise<{
   }
   /* 53e (De3): with two constraints or more, each gets its own search too,
    * and the results are taken in turn — Roger's croquettes run asked one
-   * 19-word query, and half of what it found was no recipe. */
+   * 19-word query, and half of what it found was no recipe. A negated one
+   * ("no dairy") gets none: it would search for what it rules out (De3-1). */
   const openLists: Row[][] = [await searchFor({ query }, false)];
   if (terms.length >= 2) {
-    for (const term of terms) {
+    for (const [index, term] of terms.entries()) {
+      if (negatedConstraint(must[index])) continue;
       const each = `${subject} ${term} recipe`;
       if (asked.has(fold(each))) continue;
       openLists.push(await searchFor({ query: each }, false));
@@ -670,18 +764,42 @@ export async function runOnline(run: IntentRun): Promise<{
   }
   let readCount = 0;
   /**
-   * 53e (De1): whether `name` (a page's read name, or its search title's
-   * dish before a read) is the same dish as a page already kept; if so it
-   * is set aside as `alike`, said, and never proposed.
+   * 53e (De1): pages set aside as the same dish as a page kept (its twin),
+   * with the page as read when it was. Listed as `alike` only beside a
+   * twin that was proposed (review, De1-2), and a stand-in when the twin's
+   * dry run fails.
    */
-  const setAsideAlike = (candidate: OnlineCandidate, name: string) => {
-    const twin = good.find((page) => closeDishName(page.name ?? "", name));
+  const asides: {
+    candidate: OnlineCandidate;
+    name: string;
+    twin: OnlineCandidate;
+    page?: OnlineCandidate;
+    tried?: true;
+  }[] = [];
+  /**
+   * 53e (De1): whether `name` (a page's read name, or its search title's
+   * dish before a read: `byTitle`, one way, De1-1) is the same dish as a
+   * page already kept (but `except`); if so it is set aside, said, and
+   * never given to the pick.
+   */
+  const setAsideAlike = (
+    candidate: OnlineCandidate,
+    name: string,
+    {
+      byTitle = false,
+      page,
+      except,
+    }: { byTitle?: boolean; page?: OnlineCandidate; except?: string } = {},
+  ) => {
+    const twin = good.find(
+      (kept) =>
+        kept.url !== except &&
+        (byTitle
+          ? closeDishTitle(name, kept.name ?? "")
+          : closeDishName(kept.name ?? "", name)),
+    );
     if (!twin) return false;
-    (outcome.alike ??= []).push({
-      url: candidate.url,
-      name,
-      like: { url: twin.url, name: twin.name ?? twin.title, site: twin.site },
-    });
+    asides.push({ candidate, name, twin, ...(page ? { page } : {}) });
     run.say(
       `Leaving out “${name}” on ${candidate.site}: the same dish as “${twin.name}” from ${twin.site}.`,
     );
@@ -693,7 +811,7 @@ export async function runOnline(run: IntentRun): Promise<{
    */
   const readPage = async (
     candidate: OnlineCandidate,
-    { counted = true }: { counted?: boolean } = {},
+    { counted = true, except }: { counted?: boolean; except?: string } = {},
   ): Promise<boolean> => {
     if (counted) readCount += 1;
     const inspected = await run.tool("page_inspect", {
@@ -718,8 +836,6 @@ export async function runOnline(run: IntentRun): Promise<{
       outcome.close.push({ url: candidate.url, name, like });
       return false;
     }
-    /* 53e (De1): one dish once — never two picks of one dish. */
-    if (setAsideAlike(candidate, name)) return false;
     const finalUrl = str(page.finalUrl);
     if (finalUrl && finalUrl !== candidate.url) {
       const { found } = await existingBySource(run.ctx, [finalUrl]);
@@ -729,7 +845,7 @@ export async function runOnline(run: IntentRun): Promise<{
         return false;
       }
     }
-    good.push({
+    const read: OnlineCandidate = {
       ...candidate,
       ...(finalUrl ? { finalUrl } : {}),
       name: name.slice(0, 120),
@@ -741,7 +857,10 @@ export async function runOnline(run: IntentRun): Promise<{
       ...(str(draft.description)
         ? { description: String(draft.description).slice(0, 200) }
         : {}),
-    });
+    };
+    /* 53e (De1): one dish once — never two picks of one dish. */
+    if (setAsideAlike(candidate, name, { page: read, except })) return false;
+    good.push(read);
     return true;
   };
   /**
@@ -800,7 +919,9 @@ export async function runOnline(run: IntentRun): Promise<{
         continue;
       }
       run.say(`No recipe page for “${dish}”: reading the video.`);
-    } else if (setAsideAlike(candidate, titleDish(candidate.title))) {
+    } else if (
+      setAsideAlike(candidate, titleDish(candidate.title), { byTitle: true })
+    ) {
       /* 53e (De1): its title already names a kept page's dish: no read. */
       continue;
     }
@@ -927,7 +1048,7 @@ export async function runOnline(run: IntentRun): Promise<{
       notes.push(
         `${candidate.site}'s page would not import (${imported.error ?? "no answer"})`,
       );
-      return;
+      return false;
     }
     const dry =
       isObject(imported.raw) && isObject(imported.raw.dryRun)
@@ -976,10 +1097,44 @@ export async function runOnline(run: IntentRun): Promise<{
           }
         : {}),
     });
+    return true;
+  };
+  /* 53e review (De1-2): the page each twin whose dry run failed gave way to. */
+  const standIns = new Map<string, OnlineCandidate>();
+  /**
+   * A page whose dry run failed gives way first to a page of its dish that
+   * was set aside — read now if it was left out by its title — so the dish
+   * is not lost. A stand-in was never judged: no reason, no meets.
+   */
+  const giveWay = async (twin: OnlineCandidate) => {
+    for (const aside of asides) {
+      if (outcome.proposed.length >= count) return;
+      if (aside.twin.url !== twin.url || aside.tried) continue;
+      aside.tried = true;
+      run.say(
+        `“${twin.name}” would not import: trying “${aside.name}” on ${aside.candidate.site}, the same dish.`,
+      );
+      let page = aside.page;
+      if (!page) {
+        if (
+          !(await readPage(aside.candidate, {
+            counted: false,
+            except: twin.url,
+          }))
+        ) {
+          continue;
+        }
+        page = good[good.length - 1];
+      }
+      if (await propose(page)) {
+        standIns.set(twin.url, page);
+        return;
+      }
+    }
   };
   for (const { candidate, why, meets } of order) {
     if (outcome.proposed.length >= count) break;
-    await propose(candidate, why, meets);
+    if (!(await propose(candidate, why, meets))) await giveWay(candidate);
   }
   /* 52e (De1): a page stood in for a video and would not import — the
    * video after all, read through the same checks first. */
@@ -992,6 +1147,25 @@ export async function runOnline(run: IntentRun): Promise<{
       await propose(good[good.length - 1]);
     }
   }
+  /* 53e review (De1-2): "the same dish as one above" only beside a page
+   * that is above — a twin the pick left, or whose dry run failed with no
+   * stand-in, lists none. */
+  const proposedUrls = new Set(outcome.proposed.map((item) => item.url));
+  const alike = asides.flatMap((aside) => {
+    if (proposedUrls.has(aside.candidate.url)) return [];
+    const like = proposedUrls.has(aside.twin.url)
+      ? aside.twin
+      : standIns.get(aside.twin.url);
+    if (!like) return [];
+    return [
+      {
+        url: aside.candidate.url,
+        name: aside.name,
+        like: { url: like.url, name: like.name ?? like.title, site: like.site },
+      },
+    ];
+  });
+  if (alike.length > 0) outcome.alike = alike;
 
   /* 8. 53b (w02): the preferred sources' picks, approved by the curator
    * itself when the setting is on (`autoApprove.ts` checks each again). */
@@ -1041,23 +1215,31 @@ export function checkPicks(
 }
 
 /**
- * A pick's `meets`, as constraint indexes (53e, De4): a letter in range
- * ("A", "b", "C." "A) potatoes"), else a constraint's own words, folded;
- * sorted, each once. A missing or bad list is none met.
+ * A pick's `meets`, as constraint indexes (53e, De4): a constraint's own
+ * words first, as searched ("a saltine crumb coating" is "saltine crumb
+ * coating", never letter A: 53e review, De4-1), else a letter in range
+ * standing alone or before a `.`, `)`, `:` or `]` ("A", "b", "C." "A)
+ * potatoes"); sorted, each once. A missing or bad list is `undefined`: the
+ * pick did not judge it, so it meets and misses nothing (De4-2).
  */
 export function checkMeets(
   value: unknown,
   constraints: readonly string[],
-): number[] {
+): number[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const words = (text: string) => fold(constraintTerms(text)).trim();
   const found = new Set<number>();
-  for (const entry of Array.isArray(value) ? value : []) {
-    if (typeof entry !== "string") continue;
-    const letter = /^\s*([a-z])(?![a-z])/i.exec(entry);
-    const index = letter
-      ? letter[1].toUpperCase().charCodeAt(0) - 65
-      : constraints.findIndex(
-          (constraint) => fold(constraint).trim() === fold(entry).trim(),
-        );
+  for (const entry of value) {
+    if (typeof entry !== "string" || !entry.trim()) continue;
+    let index = constraints.findIndex(
+      (constraint) =>
+        fold(constraint).trim() === fold(entry).trim() ||
+        words(constraint) === words(entry),
+    );
+    if (index < 0) {
+      const letter = /^\s*([a-z])\s*(?:[.):\]]|$)/i.exec(entry);
+      if (letter) index = letter[1].toUpperCase().charCodeAt(0) - 65;
+    }
     if (index >= 0 && index < constraints.length) found.add(index);
   }
   return [...found].sort((a, b) => a - b);

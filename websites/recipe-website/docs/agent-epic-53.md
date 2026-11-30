@@ -891,10 +891,70 @@ coating recipe`. With one constraint or none, the single query is as
   Its test now uses two names of filler words only ("The Best Recipe",
   "The Best Recipe!"), which share a slug but are never close.
 
+#### Review amendments (53e)
+
+The review of `1cfd720f` found no blockers and seven points; each fix has a
+test that failed before it.
+
+- **De1-1 — An unread title is read one way (`closeDishTitle`).** Before a
+  read, the search title's dish is compared with a kept page's read name
+  whole, and the title's own parts with that name whole, never the kept
+  name's parts with the title. `titleDish("Thanksgiving Leftovers - Turkey
+Croquettes | Blog")` is "Thanksgiving Leftovers", which was close to the
+  colon part of a kept "Thanksgiving Leftovers: Mashed Potato Croquettes",
+  so the page was dropped unread. Now it is read (and kept: its name is
+  "Turkey Croquettes"). "Croquetas de Jamón (Cuban Ham Croquettes)" is
+  still left out unread beside a kept "Croquetas de Jamón | Ham
+  Croquettes". After a read, `closeDishName` (both ways) is unchanged.
+- **De1-2 — "The same dish as one above" only beside a page above.** A
+  page set aside is kept aside with its twin (and the page as read, when it
+  was). The answer, the cards and the Heads up list and count it only when
+  its twin was proposed. If the pick left the twin, nothing is listed: in
+  the end-to-end test the ham page the three repeat was the pick's fourth,
+  so no "same dish" list. When a twin's dry run fails, a page of its dish
+  that was set aside stands in before the next pick. If it was left out by
+  its title it is read now, outside the cap. A stand-in was never judged,
+  so it has no reason and no meets (and 53b's Db1 holds it). The other
+  pages of that dish are then listed beside the stand-in.
+- **De2-1 — Variety only about the recipes.** `asksForVariety` is true
+  when a variety word is followed, within four words, by what recipes
+  differ in. That means recipes, dishes, methods, styles, techniques,
+  mix-ins, versions, kinds, types, takes, ways, ones, options or cuisines
+  ("three different recipes", "a variety of different mix ins and
+  methods"). It is also true for "different from each other", "all
+  different", "differ", or a variety word alone ("varied"). "A mix of
+  cheeses", "assorted berries" and "various vegetables" are what one
+  recipe must use. They stay constraints, searched and lettered.
+- **De3-1 — A negated constraint gets no search of its own.** "No dairy",
+  "without nuts", "doesn't use eggs" (`negatedConstraint`) stay in the
+  long query, as De3 kept them, but `<subject> no dairy recipe` would find
+  the dairy it rules out. "Dairy-free" is no negation: pages name it, and
+  it is searched.
+- **De3-2 — Open-web searches at least 1 s apart.** Up to five could go to
+  SearXNG back to back (and through it to the engines it asks). A run
+  waits until `ONLINE_SEARCH_GAP_MS` (1 s) has passed since its last
+  open-web search; a stopped run stops waiting. `RECIPE_SEARCH_GAP_MS` sets
+  it; `test/setupTests.js` sets it to 0, as it does
+  `RECIPE_POLITE_GAP_MS`. Roger's ask: about 3 s more for its four
+  searches.
+- **De4-1 — `checkMeets` reads the constraint's words first.** A `meets`
+  entry is matched against each constraint, whole or as searched
+  (`constraintTerms`, so "a saltine crumb coating" and "potatoes" are
+  constraints C and B). Only then is it read as a letter, and a letter only
+  stands alone or before `.`, `)`, `:` or `]`. Before, "a saltine crumb
+  coating" read as letter A.
+- **De4-2 — No `meets` list is no judgement.** A pick whose `meets` is
+  missing or not a list has no `meets` / `misses`. It is unjudged, so
+  there is no "Misses …" and no "None of them meets …". Before, it read as
+  meeting nothing.
+- Test 7: the no-constraint test now checks that the pick's system prompt
+  is `ONLINE_PICK_SYSTEM` itself.
+
 ### Results (53e)
 
 - **Code:**
-  - `common/util/closeRecipeName.ts`: `closeDishName`.
+  - `common/util/closeRecipeName.ts`: `closeDishName`, and `closeDishTitle`
+    (review, De1-1).
   - `editor/controller/agent/intents/online.ts`:
     - the constraints split (`splitConstraints`, `asksForVariety`);
     - the searches (`constraintTerms`, a search per constraint,
@@ -904,7 +964,13 @@ coating recipe`. With one constraint or none, the single query is as
       `ONLINE_PICK_VARIETY_LINE`, `ingredientSummary`, `checkMeets`,
       `checkPicks(…, constraints)`, the check when not choosing);
     - `proposed[].meets` / `misses`, `outcome.constraints`;
-    - the answer's lines and Heads up.
+    - the answer's lines and Heads up;
+    - review: `closeDishTitle` before a read (De1-1), the asides with
+      their twins, the stand-in and `alike` beside proposed twins only
+      (De1-2), `asksForVariety` about the recipes (De2-1),
+      `negatedConstraint` (De3-1), `ONLINE_SEARCH_GAP_MS` /
+      `RECIPE_SEARCH_GAP_MS` (De3-2), `checkMeets` by words first and
+      `undefined` for no list (De4-1, De4-2).
   - `intents/text.ts`: `notRecipeFile`.
   - `held.ts`: `meetsWords`.
   - `src/curator/ResultCards.tsx`: the card's meets line
@@ -956,6 +1022,23 @@ coating recipe`. With one constraint or none, the single query is as
     a card the pick did not judge, and the same-dish list with its link.
   - `test/curatorAutoApprove.test.ts` (De8): +1, and the same-slug test
     moved to filler-only names.
+  - Review fixes (each failed before its fix; 9 tests failed with the
+    fixes stashed):
+    - `test/curatorOnlinePicks.test.ts` (+6, 18 in all):
+      - variety about the recipes (De2-1);
+      - negated constraints and the gap setting (De3-1, De3-2);
+      - `checkMeets` on "a saltine crumb coating", and no list (De4-1,
+        De4-2);
+      - a pick with no meets left unjudged, end to end (De4-2);
+      - a twin whose dry run fails, and a page of its dish that stands in
+        (De1-2);
+      - a title sharing only a kept name's prefix, read (De1-1);
+      - no search for "no dairy", and searches ≥ 140 ms apart at a 150 ms
+        gap (De3);
+      - the first end-to-end test lists no "same dish" beside the
+        unproposed ham page (De1-2), and the no-constraint test checks
+        `ONLINE_PICK_SYSTEM` (7).
+    - `test/curatorCases.test.ts` (+1): `closeDishTitle` (De1-1).
 
 #### Gates (53e)
 
@@ -990,5 +1073,15 @@ recipe-website exec tsc --noEmit`: clean.
 4. De6: case k's bar is potato in each import's ingredient lines, no two of
    one dish, one to three imports. The béchamel or roux, the saltine
    coating and the variety are said, not scored.
+5. De1-2: when a pick's dry run fails, a page of the same dish that was
+   left out stands in for it before the next pick. It is unjudged, so it
+   carries no "Meets" line. "The same dish as one above" lists only pages
+   beside a pick that is above.
+6. De3-1 / De3-2: a negated constraint ("no dairy") stays in the long
+   query but gets no search of its own. Open-web searches are at least 1 s
+   apart.
+7. De2-1: "a mix of cheeses", "assorted berries" and "various vegetables"
+   are constraints, not a wish for variety. Variety means the recipes
+   differ (in dish, method, style, mix-ins and so on).
 
 ## Close-out

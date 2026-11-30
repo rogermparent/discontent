@@ -30,6 +30,7 @@ import type { AgentMessage } from "../websites/recipe-website/editor/controller/
 import { wrapUntrusted } from "../websites/recipe-website/editor/controller/agent/loop";
 import {
   closeDishName,
+  closeDishTitle,
   closeRecipeName,
   nameWords,
 } from "../websites/recipe-website/common/util/closeRecipeName";
@@ -954,5 +955,20 @@ describe("closeDishName (53e, De1)", () => {
     expect(closeDishName("Potato Croquettes", "Ham Croquettes")).toBe(false);
     expect(closeDishName("Korokke (Croquettes)", "Croquettes")).toBe(false);
     expect(closeDishName("Pulled Pork", "Pulled Pork Tacos")).toBe(false);
+  });
+
+  it("reads an unread title one way: its parts, never the kept name's (De1-1)", () => {
+    /* The review's: a generic prefix of the kept name is no dish. */
+    const kept = "Thanksgiving Leftovers: Mashed Potato Croquettes";
+    expect(closeDishName(kept, "Thanksgiving Leftovers")).toBe(true);
+    expect(closeDishTitle("Thanksgiving Leftovers", kept)).toBe(false);
+    /* A title's own other name still finds the kept dish. */
+    expect(
+      closeDishTitle("Croquetas de Jamón (Ham Croquettes)", "Ham Croquettes"),
+    ).toBe(true);
+    expect(
+      closeDishTitle("Ham Croquettes", "Croquetas de Jamón (Ham Croquettes)"),
+    ).toBe(false);
+    expect(closeDishTitle("Ham Croquettes", "Ham Croquettes")).toBe(true);
   });
 });

@@ -73,14 +73,28 @@ const NAME_PART_CUTS = /\s*[()[\]|:]\s*|\s+[-–—]\s+/;
  * keeps `closeRecipeName`.
  */
 export function closeDishName(a: string, b: string): boolean {
-  if (closeRecipeName(a, b)) return true;
-  const partOf = (name: string, whole: string) =>
-    name
-      .split(NAME_PART_CUTS)
-      .map((part) => part.trim())
-      .filter((part) => part && part !== name.trim())
-      .some(
-        (part) => nameWords(part).length >= 2 && closeRecipeName(part, whole),
-      );
-  return partOf(a, b) || partOf(b, a);
+  return closeRecipeName(a, b) || partClose(a, b) || partClose(b, a);
+}
+
+/** Whether a part of `name` (of two words or more) is close to `whole`. */
+function partClose(name: string, whole: string): boolean {
+  return name
+    .split(NAME_PART_CUTS)
+    .map((part) => part.trim())
+    .filter((part) => part && part !== name.trim())
+    .some(
+      (part) => nameWords(part).length >= 2 && closeRecipeName(part, whole),
+    );
+}
+
+/**
+ * `closeDishName` one way, for a search title's dish before its page is
+ * read (53e review, De1-1): close as a whole, or a part of the title close
+ * to the read name whole — never a part of the read name. A kept
+ * "Thanksgiving Leftovers: Mashed Potato Croquettes" would otherwise make
+ * every "Thanksgiving Leftovers - …" title its dish, unread; a "Croquetas
+ * de Jamón (Ham Croquettes)" title is still a kept "Ham Croquettes".
+ */
+export function closeDishTitle(title: string, name: string): boolean {
+  return closeRecipeName(title, name) || partClose(title, name);
 }
