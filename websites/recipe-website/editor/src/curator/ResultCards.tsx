@@ -468,7 +468,10 @@ function OnlineResults({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <GroupHeading>
           {outcome.proposed.length === 0
-            ? `No new “${outcome.subject}” recipes`
+            ? /* 53f (Df2): not "none new" when the search found nothing. */
+              outcome.searchDown
+              ? "Web search returned nothing"
+              : `No new “${outcome.subject}” recipes`
             : written
               ? `Imported ${shown} new`
               : byCurator > 0

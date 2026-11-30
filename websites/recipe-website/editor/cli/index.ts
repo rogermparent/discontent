@@ -360,6 +360,13 @@ Environment:
                        a web_search with a local model; unset, a local
                        model has none (the Claude API brings its own).
                        Read from editor/.env too
+  RECIPE_SEARCH_ENGINES
+                       SearXNG engines sent with every web_search, comma
+                       separated (default: SearXNG's own); editor/.env too
+  RECIPE_SEARCH_FALLBACK_ENGINES
+                       When a search finds nothing and SearXNG says engines
+                       are down, it is asked once more on these (default
+                       bing,brave,yahoo; off for none); editor/.env too
   RECIPE_AGENT_MODEL   The local model \`agent\` runs (and /curator) use, on
                        RECIPE_LLM_URL's server (default RECIPE_LLM_MODEL),
                        so imports can keep another (qwen3.5:9b agent beside

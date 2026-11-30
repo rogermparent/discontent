@@ -30,7 +30,9 @@
  *   the job log's redaction already scrubs by its name (37-D2);
  * - `RECIPE_SEARCH_URL` — the SearXNG server a local model's `web_search`
  *   asks (epic 44, E6), so `recipes agent` searches as the editor's agent
- *   does: how to reach a service, like the model's URL;
+ *   does: how to reach a service, like the model's URL; so do
+ *   `RECIPE_SEARCH_ENGINES` and `RECIPE_SEARCH_FALLBACK_ENGINES` (53f), the
+ *   engines it asks by name;
  * - `RECIPE_AGENT_NUM_CTX` and `RECIPE_AGENT_THINK` — the context and the
  *   thinking a local model's agent run asks for (44e), so `recipes agent`
  *   runs the model as the editor's agent does: like the model's name, they
@@ -108,6 +110,8 @@ export const EDITOR_ENV_KEYS = [
   "RECIPE_LLM_CLAUDE_API_KEY",
   "RECIPE_LLM_CLAUDE_MODEL",
   "RECIPE_SEARCH_URL",
+  "RECIPE_SEARCH_ENGINES",
+  "RECIPE_SEARCH_FALLBACK_ENGINES",
   "RECIPE_AGENT_MODEL",
   "RECIPE_AGENT_NUM_CTX",
   "RECIPE_AGENT_THINK",

@@ -52,10 +52,14 @@ token**; the script keeps it off the command line.
 .claude/skills/curator-drive/drive.sh gpu
 ```
 
-Start a local run only with **VRAM in use under 2 GB**. Parakeet
-transcriptions (Roger's transcription session) hold ~8 GB: that lane is
-Roger's to hold — never pause, stop or message it yourself; tell Roger and
-wait. Claude runs need no GPU.
+Start a local run only when it says **free**: under 2 GB of VRAM in use
+_besides Ollama's own loaded models_. A model Ollama keeps resident after a
+run (qwen3.5:9b, ~5.6 GB, for ~10 minutes) is ours, not another user's: it
+answers "free for a local run (Ollama holds qwen3.5:9b 5618 MiB; …)". It
+says **BUSY** while parakeet-cli is transcribing, or when 2 GB or more is in
+use that Ollama's models don't explain. Parakeet transcriptions (Roger's
+transcription session) hold ~8 GB: that lane is Roger's to hold — never pause,
+stop or message it yourself; tell Roger and wait. Claude runs need no GPU.
 
 ## 3. Run the ask, writes held
 
@@ -85,6 +89,13 @@ CLI: `pnpm --silent recipes --remote http://localhost:3000 agent "<ask>"
 `answer` is the answer, the intent the run took and the plan's outcome;
 `review` lists each held write: its call id, state, tool, phrase, and the
 slug, name and URL its dry run found.
+
+**`SEARCH DOWN` (53f).** When every web search of an online run returned
+nothing, `answer` ends with `SEARCH DOWN: …` and the engines the search
+service named as down (SearXNG's DuckDuckGo CAPTCHA, a suspended Google).
+That is the search service's miss, not the curator's, and not "you have
+them all": note the run `rerun`, make no case of it, and tell Roger which
+engines were down (SearXNG's config is his).
 
 ## 5. Judge against the ask
 
@@ -171,7 +182,7 @@ tools), rerun every case in `curator-cases.json` before calling the change
 done.
 
 - **qwen3.5:9b first, when the GPU is free** (step 2: under 2 GB of VRAM in
-  use). Never pause, stop or message Roger's transcription lane
+  use besides Ollama's models). Never pause, stop or message Roger's transcription lane
   to free it: wait, or say the rerun is waiting for the GPU.
 - **Claude only up to $1 a run** (each run's line says its
   `costEstimateUsd`).
