@@ -332,8 +332,20 @@ reason.
   `test/shoppingTidy.test.ts` 33/33. Playwright in Docker, production:
   `cutoff-names.spec` 2/2 (offer, axe on it, Accept → Undo focused → Undo
   → Dismiss; Accept → Save → the recipe page → no offer on the saved
-  line). The dev-mode run (Docker) and the full vitest run were queued
-  behind the machine's heavy slot at review time.
+  line). **After the review's fixes** (3a949337 and on, origin/main still
+  a2094185): typecheck and export `tsc --noEmit` clean;
+  `cutoffNames.test.ts` + `shoppingTidy.test.ts` 38/38; Playwright in
+  Docker, production: `cutoff-names.spec` + `shopping-tidy.spec` +
+  `shopping-walkthrough.spec` 8/8 (the tidy and walkthrough cards
+  unmoved), and `cutoff-names.spec` once in dev mode (Docker) 2/2. The
+  full vitest run found two: `inventory.test.ts`'s guard (a comment in
+  `common/` said "on-hand"; reworded, 6fa07411) and `editFormRoundTrip`'s
+  "cleared and retyped" timing out at 5 s on a loaded machine (it passed
+  alone with and without the 53c edit-page code; given 46f's 20 s, as its
+  neighbours have). The full run again: 4,738/4,739, the one
+  `urlGuard.test.ts`'s source scan timing out at 5 s while other sessions'
+  jobs loaded the machine; alone it passes, 26/26 in 4 s, and 53c touches
+  nothing it reads.
 - **Roger to confirm:**
   1. The bar for a completion (Dc3–Dc5): one ingredient word in the
      steps, notes or other lines, written there as such; the title and

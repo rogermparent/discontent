@@ -605,33 +605,40 @@ describe(
   },
 );
 
-describe("a set's label typed key by key (45e2 review)", () => {
-  it("cleared and retyped, its headings follow once, on blur", async () => {
-    const { container } = renderForm(EVERYTHING_DOUGH, "everything-dough");
-    await settle();
-    const label = screen.getByLabelText("Choice label");
-    for (const value of ["Then mak", "T", "", "B", "Bake"]) {
+/* 20 s, as 46f gave the cases above: on a loaded machine (53c's full run
+ * beside another session's builds) five keystrokes and a blur took over
+ * the default 5 s; alone the case passes well inside it. */
+describe(
+  "a set's label typed key by key (45e2 review)",
+  { timeout: 20_000 },
+  () => {
+    it("cleared and retyped, its headings follow once, on blur", async () => {
+      const { container } = renderForm(EVERYTHING_DOUGH, "everything-dough");
+      await settle();
+      const label = screen.getByLabelText("Choice label");
+      for (const value of ["Then mak", "T", "", "B", "Bake"]) {
+        act(() => {
+          fireEvent.change(label, { target: { value } });
+        });
+      }
       act(() => {
-        fireEvent.change(label, { target: { value } });
+        fireEvent.blur(label);
       });
-    }
-    act(() => {
-      fireEvent.blur(label);
+      await settle();
+      const data = post(container);
+      expect(
+        data.ingredients
+          ?.filter((line) => line.type === "heading")
+          .map((line) => line.choice),
+      ).toEqual([undefined, "Bake", "Bake"]);
+      expect(
+        data.instructions?.map((entry) =>
+          "choice" in entry ? entry.choice : undefined,
+        ),
+      ).toEqual([undefined, "Bake", "Bake", undefined]);
     });
-    await settle();
-    const data = post(container);
-    expect(
-      data.ingredients
-        ?.filter((line) => line.type === "heading")
-        .map((line) => line.choice),
-    ).toEqual([undefined, "Bake", "Bake"]);
-    expect(
-      data.instructions?.map((entry) =>
-        "choice" in entry ? entry.choice : undefined,
-      ),
-    ).toEqual([undefined, "Bake", "Bake", undefined]);
-  });
-});
+  },
+);
 
 /* 46f: options with their own times, and a plain group with leftover ones. */
 const TIMED_DOUGH: Partial<ImportedRecipe> = {
