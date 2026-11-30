@@ -3092,41 +3092,83 @@ export async function shoppingListsForPlan(
  * its lock — so it neither locks nor commits: it writes each changed item
  * atomically and returns those paths (relative to the content directory)
  * for the rename's commit. Returns `[]` when no list names the recipe.
+ *
+ * Best-effort (Db6): a list it cannot read, or an item it cannot read or
+ * write, is skipped and said through `warn` — the rename and every item it
+ * did repoint still commit, and a skipped item keeps the old slug.
  */
 export async function repointShoppingRecipe(
   contentDirectory: string,
   previousSlug: string,
   slug: string,
+  warn: (message: string) => void = () => {},
 ): Promise<string[]> {
   if (previousSlug === slug) return [];
   const ctx: CurationContext = { contentDirectory };
-  const scopes: ShoppingListScope[] = [
-    MAIN_SCOPE,
-    ...(await readShoppingListRecords(ctx)).map((record) => ({
-      id: record.id,
-      record,
-      paths: shoppingListPaths(record.id),
-    })),
-  ];
+  const reason = (error: unknown) =>
+    error instanceof Error ? error.message : String(error);
+  const scopes: ShoppingListScope[] = [MAIN_SCOPE];
+  try {
+    for (const record of await readShoppingListRecords(ctx)) {
+      scopes.push({
+        id: record.id,
+        record,
+        paths: shoppingListPaths(record.id),
+      });
+    }
+  } catch (error) {
+    warn(
+      `Could not read the saved shopping lists, so only the main list's items now name ${slug}: ${reason(error)}`,
+    );
+  }
   const written: string[] = [];
   for (const scope of scopes) {
-    for (const item of await itemsOf(ctx, scope)) {
-      let moved = false;
-      const next: ShoppingItem = { ...item };
-      if (next.recipe === previousSlug) {
-        next.recipe = slug;
-        moved = true;
-      }
-      if (next.for?.some((step) => step.slug === previousSlug)) {
-        next.for = next.for.map((step) =>
-          step.slug === previousSlug ? { ...step, slug } : step,
+    const list = scope.record ? `"${scope.record.name}"` : "the main list";
+    let names: string[];
+    try {
+      names = await readdir(absolute(ctx, scope.paths.items));
+    } catch (error) {
+      if (isMissing(error)) continue;
+      warn(
+        `Could not read ${list}, so its items still name ${previousSlug}: ${reason(error)}`,
+      );
+      continue;
+    }
+    for (const name of names.sort()) {
+      const match = ITEM_FILE.exec(name);
+      if (!match) continue;
+      const relative = itemFile(scope, match[1]);
+      try {
+        let raw: unknown;
+        try {
+          raw = JSON.parse(await readFile(absolute(ctx, relative), "utf8"));
+        } catch (error) {
+          /* Skipped as `readShoppingItems` skips it: not an item. */
+          if (isMissing(error) || error instanceof SyntaxError) continue;
+          throw error;
+        }
+        const item = parseShoppingItem(raw, match[1]);
+        if (!item) continue;
+        let moved = false;
+        const next: ShoppingItem = { ...item, id: match[1] };
+        if (next.recipe === previousSlug) {
+          next.recipe = slug;
+          moved = true;
+        }
+        if (next.for?.some((step) => step.slug === previousSlug)) {
+          next.for = next.for.map((step) =>
+            step.slug === previousSlug ? { ...step, slug } : step,
+          );
+          moved = true;
+        }
+        if (!moved) continue;
+        await writeFileAtomic(absolute(ctx, relative), serializeItem(next));
+        written.push(relative);
+      } catch (error) {
+        warn(
+          `Could not repoint the item ${match[1]} on ${list}, so it still names ${previousSlug}: ${reason(error)}`,
         );
-        moved = true;
       }
-      if (!moved) continue;
-      const relative = itemFile(scope, item.id);
-      await writeFileAtomic(absolute(ctx, relative), serializeItem(next));
-      written.push(relative);
     }
   }
   return written;

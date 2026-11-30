@@ -69,6 +69,12 @@ export interface ContentWriteResult {
    * without one returns what it always did.
    */
   renamePaths?: string[];
+  /**
+   * What a rename's `onRename` could not do (52b, Db6): the messages it
+   * passed to `warn`, or the error it threw. The write still committed.
+   * Absent when there is nothing to say.
+   */
+  warnings?: string[];
 }
 
 /**
@@ -446,6 +452,10 @@ export interface UpdateContentOptions<
    * paths, relative to the content directory; they land in the write's own
    * commit (or its `touchedPaths`) and come back as `renamePaths`. It must
    * not commit. Not called on a write that keeps its slug.
+   *
+   * It should be best-effort, saying what it skipped through `warn`. If it
+   * throws anyway, the write does not fail: it commits what it did without
+   * the hook's paths and reports the error in `warnings` (Db6).
    */
   onRename?: (rename: RenameContext) => Promise<string[]>;
 }
@@ -457,6 +467,8 @@ export interface RenameContext {
   previousSlug: string;
   /** The slug it has now. */
   slug: string;
+  /** Says what the hook skipped; it lands in the write's `warnings`. */
+  warn: (message: string) => void;
 }
 
 /**

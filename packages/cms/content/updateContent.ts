@@ -242,15 +242,37 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
    *     between.
    */
   let renamePaths: string[] | undefined;
+  const warnings: string[] = [];
+  const warn = (message: string) => {
+    console.warn(`${config.contentType}/${slug}: ${message}`);
+    warnings.push(message);
+  };
   if (willRename && options.onRename) {
-    renamePaths = await options.onRename({
-      contentDirectory,
-      previousSlug: currentSlug,
-      slug,
-    });
-    touchedPaths.push(...renamePaths);
+    /*
+     * Never fatal (Db6): by now the item has moved and its dependents are
+     * rewritten on disk and in the indexes, so a hook that throws must not
+     * leave all of that uncommitted. Its error becomes a warning and the
+     * write commits what it did; whatever the hook wrote before it threw is
+     * not known here, so it stays in the working tree.
+     */
+    try {
+      renamePaths = await options.onRename({
+        contentDirectory,
+        previousSlug: currentSlug,
+        slug,
+        warn,
+      });
+      touchedPaths.push(...renamePaths);
+    } catch (error) {
+      warn(
+        `The rename's follow-through outside the content types failed, so it is not in this commit: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
-  const renameResult = renamePaths ? { renamePaths } : {};
+  const renameResult = {
+    ...(renamePaths ? { renamePaths } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
 
   // 7. Commit to git — unless the caller is batching (`commit: false`),
   //    in which case the paths go back to it instead.

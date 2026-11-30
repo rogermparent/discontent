@@ -76,18 +76,22 @@ export const NOTICE_RECIPES = 20;
 /**
  * The query string the edit form's redirect carries (`?renamed=…`), or `""`
  * when the rename rewrote nothing a reader would look for. Features are left
- * out: they always followed a rename silently, and still do.
+ * out: they always followed a rename silently, and still do. `warnings` is
+ * how many things the rename's shopping follow-through said it skipped
+ * (Db6, `ContentWriteResult.warnings`).
  */
 export function renameNoticeQuery(
   previousSlug: string,
   relinked: Relinked,
+  warnings = 0,
 ): string {
   const { recipes, groups = [], terms = [], shoppingItems = 0 } = relinked;
   if (
     recipes.length === 0 &&
     groups.length === 0 &&
     terms.length === 0 &&
-    shoppingItems === 0
+    shoppingItems === 0 &&
+    warnings === 0
   ) {
     return "";
   }
@@ -101,6 +105,7 @@ export function renameNoticeQuery(
   if (groups.length > 0) params.set("plans", String(groups.length));
   if (terms.length > 0) params.set("terms", String(terms.length));
   if (shoppingItems > 0) params.set("shopping", String(shoppingItems));
+  if (warnings > 0) params.set("skipped", String(warnings));
   return `?${params.toString()}`;
 }
 
@@ -113,6 +118,8 @@ export interface RenameNotice {
   plans: number;
   terms: number;
   shoppingItems: number;
+  /** How many warnings the follow-through gave: some items kept the old slug. */
+  skipped: number;
 }
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -146,11 +153,13 @@ export function parseRenameNotice(
     plans: count(params.plans),
     terms: count(params.terms),
     shoppingItems: count(params.shopping),
+    skipped: count(params.skipped),
   };
   return notice.recipeTotal +
     notice.plans +
     notice.terms +
-    notice.shoppingItems >
+    notice.shoppingItems +
+    notice.skipped >
     0
     ? notice
     : undefined;

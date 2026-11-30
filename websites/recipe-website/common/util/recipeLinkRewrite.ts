@@ -7,8 +7,9 @@
  * autolink, an HTML `href`, or bare in prose — with whatever follows it kept:
  * `#step-3`, `?scale=2`, `/cook`, a title. The slug must end there: `pie`
  * never touches `/recipe/pie-crust` or `/recipe/pie_2`. A path inside another
- * one (`/uploads/recipe/pie/…`, `/en/recipe/pie`) is not this site's recipe
- * page and is left alone.
+ * one (`/uploads/recipe/pie/…`, `/en/recipe/pie`), or anywhere in an absolute
+ * URL but right after its host (`https://ex.com/x?next=/recipe/pie`), is not
+ * this site's recipe page and is left alone.
  *
  * **Absolute links on this site's hosts only.** The readers take
  * `/recipe/<slug>` on any host as a recipe link (`recipeLinkSlugs`, because
@@ -54,10 +55,31 @@ const OPENS = String.raw`(?<![^\s(<\[{"'=|>*_,;])`;
 /** The slug ends: not followed by a slug character, `%`, `~`, or `.x`. */
 const ENDS = String.raw`(?![\w%~-]|\.[\w%~-])`;
 
+/**
+ * An absolute URL, taken whole so a path inside it is never read as a link
+ * of its own — `https://ex.com/x?next=/recipe/pie` and
+ * `https://ex.com/a,/recipe/pie` are that site's URLs (Db1). It ends at
+ * whitespace, at what closes an HTML attribute or an autolink, or before
+ * the next markdown link's `](`; a markdown target's `)` stays in it, which
+ * the slug's own check (`ENDS`) allows.
+ */
+const URL_TOKEN = String.raw`https?:\/\/(?:(?!\]\()[^\s<>"'\x60])+`;
+
+/**
+ * Either an absolute URL (group 1, checked whole by `absoluteLink`) or a
+ * bare `/recipe/<slug>` path where a URL starts.
+ */
 function linkPattern(slug: string): RegExp {
   return new RegExp(
-    String.raw`${OPENS}(https?:\/\/([^\/\s)>"'\]]+))?\/recipe\/${escapeRegExp(slug)}${ENDS}`,
+    String.raw`(${URL_TOKEN})|${OPENS}\/recipe\/${escapeRegExp(slug)}${ENDS}`,
     "g",
+  );
+}
+
+/** An absolute URL that is `<origin>/recipe/<slug>`, and its host. */
+function absoluteLink(slug: string): RegExp {
+  return new RegExp(
+    String.raw`^(https?:\/\/([^\/\s)>"'\]]+))\/recipe\/${escapeRegExp(slug)}${ENDS}`,
   );
 }
 
@@ -75,12 +97,19 @@ export function rewriteRecipeLinks(
     return { text, count: 0 };
   }
   let count = 0;
+  const absolute = absoluteLink(oldSlug);
   const rewritten = text.replace(
     linkPattern(oldSlug),
-    (match: string, origin: string | undefined, host: string | undefined) => {
-      if (origin && host && !isSiteHost(host)) return match;
+    (match: string, url: string | undefined) => {
+      if (url !== undefined) {
+        /* Only this site's recipe page itself, at the start of the URL. */
+        const link = absolute.exec(url);
+        if (!link || !isSiteHost(link[2])) return match;
+        count += 1;
+        return `${link[1]}/recipe/${newSlug}${url.slice(link[0].length)}`;
+      }
       count += 1;
-      return `${origin ?? ""}/recipe/${newSlug}`;
+      return `/recipe/${newSlug}`;
     },
   );
   return { text: count > 0 ? rewritten : text, count };

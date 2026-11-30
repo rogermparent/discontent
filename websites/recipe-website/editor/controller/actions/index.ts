@@ -270,8 +270,8 @@ const recipeEditorConfig: EditorContentConfig<
   extractFormData: formDataFromParsed,
 
   /* 52b: a rename repoints the shopping lists' items in its own commit. */
-  onRename: ({ contentDirectory, previousSlug, slug }) =>
-    repointShoppingRecipe(contentDirectory, previousSlug, slug),
+  onRename: ({ contentDirectory, previousSlug, slug, warn }) =>
+    repointShoppingRecipe(contentDirectory, previousSlug, slug, warn),
 
   async checkSlugConflict(slug, contentDirectory) {
     try {

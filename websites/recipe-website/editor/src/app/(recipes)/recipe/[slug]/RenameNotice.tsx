@@ -59,6 +59,12 @@ export async function RenameNotice({ notice }: { notice: Notice }) {
           </>
         )}
       </p>
+      {notice.skipped > 0 && (
+        <p className="mt-1">
+          Some shopping-list items could not be updated and still name{" "}
+          <code>{notice.previousSlug}</code>; the editor&apos;s log says which.
+        </p>
+      )}
     </div>
   );
 }

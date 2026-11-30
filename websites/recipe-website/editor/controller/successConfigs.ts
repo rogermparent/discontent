@@ -56,7 +56,11 @@ export const recipeSuccessConfig: ContentSuccessConfig = {
     if (!write?.previousSlug) return page;
     return (
       page +
-      renameNoticeQuery(write.previousSlug, relinkedOf(write.result, slug))
+      renameNoticeQuery(
+        write.previousSlug,
+        relinkedOf(write.result, slug),
+        write.result.warnings?.length,
+      )
     );
   },
   /*

@@ -556,11 +556,12 @@ export async function updateRecipe(
      * 52b: the shopping lists follow a rename, in its commit. Imported on
      * demand: the shopping seat is large and most writes never rename.
      */
-    onRename: async ({ contentDirectory, previousSlug, slug: to }) =>
+    onRename: async ({ contentDirectory, previousSlug, slug: to, warn }) =>
       (await import("./shopping")).repointShoppingRecipe(
         contentDirectory,
         previousSlug,
         to,
+        warn,
       ),
     ...batchOptions(ctx),
   });
@@ -582,7 +583,10 @@ export async function updateRecipe(
     ...(slug !== currentSlug
       ? { previousSlug: currentSlug, relinked: relinkedOf(result, slug) }
       : {}),
-    ...(warnings.length > 0 ? { warnings } : {}),
+    /* 52b (Db6): and what a rename's shopping follow-through skipped. */
+    ...(warnings.length + (result.warnings?.length ?? 0) > 0
+      ? { warnings: [...warnings, ...(result.warnings ?? [])] }
+      : {}),
   };
 }
 
