@@ -333,6 +333,11 @@ survives a cleared context.
   "search returned nothing" (53f), and four qwen regressions the case
   rerun caught (53g). Cases e–k pass on qwen3.5:9b; the confirm page is in
   the Close-out.
+- `websites/recipe-website/docs/agent-epic-54.md` — epic 54 (in progress,
+  2026-11-30): Roger's epic 53 answers — a taken slug offered, the
+  proactive suffix an advanced setting (54a); the open loop can't overwrite
+  a meal plan (54b); the homepage strip, the pantry and the shopping list
+  through `/curator` (54c).
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
