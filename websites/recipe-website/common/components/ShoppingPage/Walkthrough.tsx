@@ -26,6 +26,7 @@ import { cn } from "@discontent/component-library/lib/utils";
 import type { ShoppingProposal } from "../../util/shoppingConsolidate";
 import type { ShoppingLayerOp } from "../../util/shoppingLayers";
 import {
+  TIDY_BY_RECIPE_LABEL,
   TIDY_KIND_LABELS,
   TIDY_NOTE_MAX,
   type TidyOn,
@@ -291,7 +292,11 @@ function ModelCard({
             {warning}
           </Chip>
         ))}
-        <Chip tone="by">Suggested by {card.model}</Chip>
+        <Chip tone="by">
+          {suggestion.by === "recipe"
+            ? TIDY_BY_RECIPE_LABEL
+            : `Suggested by ${card.model}`}
+        </Chip>
       </div>
       <h3
         ref={titleRef}

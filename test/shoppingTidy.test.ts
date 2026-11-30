@@ -17,6 +17,7 @@ import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
 import { toErrorObject } from "../websites/recipe-website/editor/controller/curation/errors";
+import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
 import {
   SHOPPING_LIST_PATHS,
   addToShopping,
@@ -44,6 +45,7 @@ import {
   tidyPrompt,
   tidyThinks,
   trimSteps,
+  withRecipeRenames,
 } from "../websites/recipe-website/editor/controller/llm/shoppingTidy";
 import {
   STREAM_AFTER_MS,
@@ -53,10 +55,12 @@ import {
 } from "../websites/recipe-website/editor/controller/llm/client";
 import {
   PACKAGE_GUESS_WARNING,
+  TIDY_LIMITS,
   parseTidyRun,
   serializeTidyRun,
   tidyRunView,
   type TidyRun,
+  type TidySuggestion,
 } from "recipe-website-common/util/shoppingTidy";
 import {
   buildShoppingView,
@@ -796,5 +800,164 @@ describe("runs are kept (Db5)", () => {
     });
     raw.suggestions[0].ops.push({ op: "explode", ids: ["item00000004"] });
     expect(parseTidyRun(raw, RUN)?.suggestions).toEqual(run.suggestions);
+    /* 53c: a card found in the recipe reads back as one. */
+    const found = JSON.parse(serializeTidyRun(run));
+    found.suggestions[0].by = "recipe";
+    expect(parseTidyRun(found, RUN)?.suggestions[0].by).toBe("recipe");
+  });
+});
+
+// --- 53c: renames the recipe's own words settle ------------------------------------
+
+describe("renames from the recipe's own words (53c)", () => {
+  async function doughnuts() {
+    await createRecipe(ctx, {
+      name: "Maine Potato Doughnuts",
+      ingredients: [
+        "3 cups flour",
+        "1/4 cup butterm, at room temperature",
+        "2 eggs",
+      ],
+      instructions: [
+        { text: "Beat the eggs, then add the buttermilk." },
+        { text: "Fry in batches." },
+      ],
+    });
+    await addToShopping(ctx, { recipe: "maine-potato-doughnuts" });
+  }
+
+  it("offers butterm → buttermilk before the model, dedupes the model's own, and Accept is the person's", async () => {
+    await doughnuts();
+    const configs = tidyModels(LOCAL_ENV, ["qwen3:8b"]);
+    const spec = await storedTidySpec(ctx, {}, configs);
+    const milk = spec.rows.find((each) => each.name === "butterm")!;
+    expect(spec.found).toEqual([
+      {
+        kind: "rename",
+        title: "Rename butterm to buttermilk",
+        reason: "The recipe’s steps say buttermilk: “butterm” is cut off.",
+        ops: [{ op: "rename", rows: [milk.n], text: "buttermilk" }],
+        confidence: 1,
+      },
+    ]);
+    stubModel(
+      answer(
+        suggestion([{ op: "rename", rows: [milk.n], text: "Buttermilk" }], {
+          kind: "rename",
+          title: "Fix the buttermilk",
+        }),
+        suggestion([{ op: "rename", rows: [milk.n], text: "butter" }], {
+          kind: "rename",
+          title: "Fix the butter",
+        }),
+      ),
+    );
+    const result = await runShoppingTidy(spec, {
+      ctx,
+      configs,
+      env: LOCAL_ENV,
+    });
+    expect(result).toMatchObject({ task: "tidy", status: "done" });
+    const [run] = await readTidyRuns(ctx);
+    expect(
+      run.suggestions.map((each) => [
+        each.id,
+        each.title,
+        each.by,
+        each.warnings,
+      ]),
+    ).toEqual([
+      [`${run.id}-1`, "Rename butterm to buttermilk", "recipe", []],
+      [
+        `${run.id}-2`,
+        "Fix the butter",
+        undefined,
+        ["Found in the recipe: buttermilk"],
+      ],
+    ]);
+    expect(run.leftOut).toContain(
+      "“Fix the buttermilk” is the rename the recipe’s own words give, offered first.",
+    );
+
+    await decideTidySuggestion(ctx, `${run.id}-1`, "accept");
+    const [layer] = await readShoppingLayers(ctx);
+    expect(layer).toMatchObject({
+      from: `${run.id}-1`,
+      by: { kind: "you" },
+      ops: [{ op: "rename", ids: milk.ids, name: "buttermilk" }],
+    });
+    expect((await git.log()).latest?.message).toBe(
+      "Update shopping list: accept: Rename butterm to buttermilk (from the recipe)",
+    );
+    const { text } = await readShoppingView(ctx);
+    expect(text).toContain("buttermilk");
+    expect(text).not.toContain("butterm ");
+
+    /* Done already: the next run on the current list leaves it out. */
+    const next = await storedTidySpec(ctx, {}, configs);
+    stubModel(answer());
+    await runShoppingTidy(next, { ctx, configs, env: LOCAL_ENV });
+    const [second] = await readTidyRuns(ctx);
+    expect(second.suggestions).toEqual([]);
+  });
+
+  it("a skipped one is not offered again, and two candidate words offer nothing", async () => {
+    await doughnuts();
+    await createRecipe(ctx, {
+      name: "Biscuits",
+      ingredients: ["2 cups flour", "1/2 cup butte, cold"],
+      instructions: [
+        { text: "Cut the butter into the flour." },
+        { text: "Stir in the buttermilk." },
+      ],
+    });
+    await addToShopping(ctx, { recipe: "biscuits" });
+    const configs = tidyModels(LOCAL_ENV, ["qwen3:8b"]);
+    const spec = await storedTidySpec(ctx, {}, configs);
+    expect(spec.found?.map((each) => each.title)).toEqual([
+      "Rename butterm to buttermilk",
+    ]);
+    stubModel(answer());
+    await runShoppingTidy(spec, { ctx, configs, env: LOCAL_ENV });
+    const [run] = await readTidyRuns(ctx);
+    await decideTidySuggestion(ctx, run.suggestions[0].id, "skip");
+    const next = await storedTidySpec(ctx, {}, configs);
+    expect(tidyPrompt(next).user).toContain("Rename butterm to buttermilk");
+    await runShoppingTidy(next, { ctx, configs, env: LOCAL_ENV });
+    const runs = await readTidyRuns(ctx);
+    const latest = runs.find((each) => each.id !== run.id)!;
+    expect(latest.suggestions).toEqual([]);
+  });
+
+  it("the recipe's cards and the model's are capped together (the 53c review)", () => {
+    const card = (n: number): TidySuggestion => ({
+      id: `run-${n}`,
+      kind: "rename",
+      title: `Rename row ${n}`,
+      reason: "A reason.",
+      ops: [{ op: "rename", ids: [`item-${n}`], name: `name ${n}` }],
+      warnings: [],
+    });
+    const model = Array.from({ length: TIDY_LIMITS.suggestions }, (_, n) =>
+      card(n + 2),
+    );
+    const merged = withRecipeRenames(
+      { suggestions: [card(1)], leftOut: [] },
+      { suggestions: model, leftOut: [] },
+      "run",
+    );
+    expect(merged.suggestions).toHaveLength(TIDY_LIMITS.suggestions);
+    expect(merged.suggestions[0]).toMatchObject({
+      id: "run-1",
+      by: "recipe",
+      title: "Rename row 1",
+    });
+    expect(merged.suggestions.at(-1)).toMatchObject({
+      id: `run-${TIDY_LIMITS.suggestions}`,
+      title: `Rename row ${TIDY_LIMITS.suggestions}`,
+    });
+    expect(merged.leftOut).toEqual([
+      `1 more suggestions past the first ${TIDY_LIMITS.suggestions} were not shown.`,
+    ]);
   });
 });
