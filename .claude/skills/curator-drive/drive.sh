@@ -57,8 +57,21 @@ api() { # api <METHOD> <path> [json-body]: the body on stdout; fails on >= 400
   else
     status=$(curl "${args[@]}") || { rm -f "$out"; die "no answer from $BASE"; }
   fi
+  if [ "$status" -ge 400 ]; then
+    # 53e: say why, from the route's {error: {code, message, issues}} — a
+    # note with markup answered only "400" before. Nothing on stdout, so a
+    # caller's jq never prints a body of nulls.
+    local why
+    why=$(jq -r 'def issues: (.error.issues // []) | map("\(.path): \(.message)");
+      if (.error | type) == "object" then
+        ([([.error.code, .error.message] | map(select(. != null and . != "")) | join(": "))] + issues
+          | map(select(. != "")) | join(" — "))
+      elif (.error | type) == "string" then .error
+      else empty end' "$out" 2>/dev/null || true)
+    rm -f "$out"
+    die "$method $path answered $status${why:+: $why}"
+  fi
   cat "$out"; rm -f "$out"
-  [ "$status" -lt 400 ] || { printf '\n' >&2; die "$method $path answered $status"; }
 }
 
 check() {

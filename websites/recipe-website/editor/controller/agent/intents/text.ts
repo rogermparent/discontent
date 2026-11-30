@@ -135,6 +135,18 @@ export function notRecipeHost(url: string): boolean {
   );
 }
 
+/**
+ * Whether a URL is a file, not a page (53e): a PDF, a document, an e-book,
+ * a sheet or an archive. Roger's croquettes run read a 34 MB scan of a 1913
+ * cookbook for 15 s and found no recipe in it.
+ */
+export function notRecipeFile(url: string): boolean {
+  if (!URL.canParse(url)) return true;
+  return /\.(?:pdf|docx?|odt|rtf|epub|mobi|txt|xlsx?|csv|pptx?|zip)$/i.test(
+    new URL(url).pathname,
+  );
+}
+
 /** A recipe row as the plans read it. */
 export interface NamedRecipe {
   slug: string;

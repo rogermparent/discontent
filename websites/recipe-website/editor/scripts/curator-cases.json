@@ -57,6 +57,21 @@
       "count": 3,
       "maxVideos": 0,
       "good": "As e, and none of the three is a video: the web has recipe pages for pulled pork, so a YouTube or Vimeo result is never held while a page of its dish can be found (52e, De1). Stricter than e."
+    },
+    {
+      "id": "k",
+      "kind": "new-imports",
+      "ask": "Find new recipes for Thanksgiving croquettes, I'm interested in ones that use a bechamel or roux gravy, potatoes, and a variety of different mix ins and methods. I'm also interested in using saltine crumbs for the coating. Grab three different recipes if you can find them",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "mustUse": ["potato"],
+      "unscored": [
+        "a béchamel or roux (often a step, not an ingredient line)",
+        "a saltine-crumb coating (Roger's wish; a page with breadcrumbs is fine if the rest fits)",
+        "a variety of mix-ins and methods across the picks (beyond no two of one dish)"
+      ],
+      "good": "Roger's run 01M8NQHFVXWBG834E3ATGQNYHV (2026-11-30, Claude) held three ham croquetas, near-copies of each other, with no potato and a breadcrumb coating. Good: up to three held imports, as e (none you have by page or close name; plain \"Potato Croquettes\" pages are close to Roger's own and do not count), no two of one dish (closeDishName), and each with potato in its ingredient lines. Fewer than three is fine when the web has no more distinct ones, said in the answer (53e)."
     }
   ]
 }

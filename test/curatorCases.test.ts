@@ -19,6 +19,8 @@ import {
   checkNewImports,
   groupItemServings,
   groupItemSlug,
+  ingredientLines,
+  linesUse,
   mentionsSlug,
   parseCases,
   proposedImports,
@@ -27,6 +29,7 @@ import {
 import type { AgentMessage } from "../websites/recipe-website/editor/controller/agent/types";
 import { wrapUntrusted } from "../websites/recipe-website/editor/controller/agent/loop";
 import {
+  closeDishName,
   closeRecipeName,
   nameWords,
 } from "../websites/recipe-website/common/util/closeRecipeName";
@@ -62,7 +65,7 @@ describe("closeRecipeName (51a)", () => {
 describe("the case file (51a)", () => {
   const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
 
-  it("holds cases e, f, i, g, h and j, with Roger's own words for the first three", () => {
+  it("holds cases e, f, i, g, h, j and k, with Roger's own words for the first three", () => {
     expect(cases.map((entry) => [entry.id, entry.kind])).toEqual([
       ["e", "new-imports"],
       ["f", "answer"],
@@ -70,6 +73,7 @@ describe("the case file (51a)", () => {
       ["g", "plan"],
       ["h", "plan"],
       ["j", "new-imports"],
+      ["k", "new-imports"],
     ]);
     const ask = (id: string) => cases.find((entry) => entry.id === id)!.ask;
     expect(ask("e")).toBe("3 pulled pork recipes I don't already have");
@@ -116,6 +120,19 @@ describe("the case file (51a)", () => {
     expect(ask("j")).toBe(ask("e"));
     expect(cases[5]).toMatchObject({ count: 3, maxVideos: 0 });
     expect(cases[0]).not.toHaveProperty("maxVideos");
+    /* 53e: Roger's croquettes ask — up to three, no two of one dish, potato
+     * in each one's ingredients; the rest said in words, unscored. */
+    expect(ask("k")).toContain("Thanksgiving croquettes");
+    expect(ask("k")).toContain("saltine crumbs");
+    expect(cases[6]).toMatchObject({
+      count: 3,
+      minCount: 1,
+      distinct: true,
+      mustUse: ["potato"],
+    });
+    expect((cases[6] as { unscored?: string[] }).unscored).toHaveLength(3);
+    expect(cases[0]).not.toHaveProperty("distinct");
+    expect(cases[0]).not.toHaveProperty("minCount");
   });
 
   it("refuses a bad file in a sentence", () => {
@@ -743,5 +760,199 @@ describe("a wrapped answer (51a)", () => {
     expect(answerObject('{"a":1}')).toEqual({ a: 1 });
     expect(answerObject("[1]")).toBeUndefined();
     expect(answerObject("not json")).toBeUndefined();
+  });
+});
+
+describe("case k: distinct imports that meet the ask (53e)", () => {
+  const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
+  const k = cases.find((entry) => entry.id === "k")!;
+  if (k.kind !== "new-imports") throw new Error("case k is new-imports");
+
+  /** A held import whose dry run carries the recipe's ingredient lines. */
+  const withLines = (url: string, name: string, lines: string[]) => ({
+    name: "recipe_import",
+    input: { url },
+    result: wrapUntrusted(
+      "recipe_import",
+      JSON.stringify({
+        held: true,
+        note: "held",
+        dryRun: {
+          dryRun: true,
+          url,
+          slug: "x",
+          recipe: {
+            name,
+            ingredients: lines.map((ingredient) => ({ ingredient })),
+          },
+          draft: { name },
+        },
+      }),
+    ),
+  });
+  const n = (value: string) => `<Multiplyable baseNumber="${value}" />`;
+  /* Roger's run 01M8NQHFVXWBG834E3ATGQNYHV, as held (lines shortened). */
+  const croquetas = [
+    withLines(
+      "https://thenoshery.com/croquetas-jamon-ham-croquettes/",
+      "Croquetas de Jamón | Ham Croquettes",
+      [
+        `${n("3")} tbsp butter`,
+        `${n("8")} oz ham, finely diced`,
+        `${n("1")} sleeve saltine crackers`,
+      ],
+    ),
+    withLines(
+      "https://www.laylita.com/recipes/spanish-ham-croquettes-croquetas/",
+      "Spanish Ham Croquettes (Croquetas de Jamón)",
+      [`${n("1/2")} cup butter`, `${n("1/2")} cup breadcrumbs`],
+    ),
+    withLines(
+      "https://asassyspoon.com/ham-croquettes/",
+      "Croquetas de Jamón (Ham Croquettes)",
+      [`${n("1")} pound ground ham`, `${n("1")} cup bread crumbs`],
+    ),
+  ];
+  const ROGER_BANK = [
+    { slug: "potato-croquettes", name: "Potato Croquettes" },
+    { slug: "scalloped-potatoes", name: "Scalloped Potatoes" },
+  ];
+  const score = (calls: CallRecord[]) =>
+    checkNewImports({
+      calls,
+      count: k.count,
+      sourceKey: (url) => sourceUrlKey(url),
+      existing: NO_SOURCES,
+      bank: ROGER_BANK,
+      commits: 0,
+      ...(k.minCount !== undefined ? { minCount: k.minCount } : {}),
+      ...(k.distinct ? { distinct: true } : {}),
+      ...(k.mustUse ? { mustUse: k.mustUse } : {}),
+    });
+
+  it("fails Roger's run: three of one dish, and no potato in any", () => {
+    const result = score(transcript(croquetas));
+    expect(result.matched).toBe(false);
+    expect(result.notes).toEqual([
+      "Spanish Ham Croquettes (Croquetas de Jamón): the same dish as another import, Croquetas de Jamón | Ham Croquettes",
+      "Croquetas de Jamón (Ham Croquettes): the same dish as another import, Croquetas de Jamón | Ham Croquettes",
+      "Croquetas de Jamón | Ham Croquettes: its ingredients name no “potato”",
+      "Spanish Ham Croquettes (Croquetas de Jamón): its ingredients name no “potato”",
+      "Croquetas de Jamón (Ham Croquettes): its ingredients name no “potato”",
+    ]);
+  });
+
+  it("passes up to three different potato croquettes, and fewer when that is all", () => {
+    const good = [
+      withLines(
+        "https://a.test/mashed-potato-croquettes",
+        "Leftover Mashed Potato Croquettes",
+        [
+          `${n("2")} cups leftover mashed potatoes`,
+          "1 sleeve saltines, crushed",
+        ],
+      ),
+      withLines(
+        "https://b.test/turkey-potato-croquettes",
+        "Turkey and Gravy Croquettes",
+        [
+          `${n("1")} lb russet Potatoes`,
+          "2 cups turkey",
+          "1/4 cup flour (roux)",
+        ],
+      ),
+      withLines(
+        "https://c.test/sweet-potato-croquettes",
+        "Sweet Potato Croquettes with Pecans",
+        [`${n("2")} sweet potatoes`, "1/2 cup pecans"],
+      ),
+    ];
+    expect(score(transcript(good))).toEqual({ matched: true, notes: [] });
+    /* Fewer is fine (minCount 1): the web may not hold three. */
+    expect(score(transcript(good.slice(0, 1)))).toEqual({
+      matched: true,
+      notes: [],
+    });
+    expect(score(transcript([])).notes).toEqual([
+      "0 imports proposed (wanted 1 to 3)",
+    ]);
+  });
+
+  it("fails two of one dish, a name close to Roger's, and an answer with no lines", () => {
+    const result = score(
+      transcript([
+        withLines("https://a.test/1", "Loaded Potato Croquettes", [
+          "2 potatoes",
+        ]),
+        withLines(
+          "https://b.test/2",
+          "Croquetas de Papa (Loaded Potato Croquettes)",
+          ["3 potatoes"],
+        ),
+        withLines("https://c.test/3", "Easy Potato Croquettes", ["1 potato"]),
+        importCall("https://d.test/4", "Cheesy Potato Puffs"),
+      ]),
+    );
+    expect(result.matched).toBe(false);
+    expect(result.notes).toEqual([
+      "4 imports proposed (wanted 1 to 3)",
+      "Croquetas de Papa (Loaded Potato Croquettes): the same dish as another import, Loaded Potato Croquettes",
+      "Cheesy Potato Puffs: no ingredient lines to check (the answer was cut or had none)",
+      "Easy Potato Croquettes: close to yours, potato-croquettes (Potato Croquettes)",
+    ]);
+  });
+
+  it("reads ingredient lines whole-word, plural or not, markup gone", () => {
+    expect(
+      ingredientLines([
+        { ingredient: `${n("2")} lb <b>russet</b> potatoes` },
+        "1 cup milk",
+        { heading: "x" },
+      ]),
+    ).toEqual(["2 lb russet potatoes", "1 cup milk"]);
+    expect(linesUse(["2 lb Russet POTATOES"], "potato")).toBe(true);
+    expect(linesUse(["1 potato"], "potato")).toBe(true);
+    expect(linesUse(["potatoless mash"], "potato")).toBe(false);
+    expect(linesUse(["1 cup saltine crumbs"], "saltine crumb")).toBe(true);
+    expect(linesUse(["1 cup milk"], "potato")).toBe(false);
+  });
+
+  it("refuses a bad minCount, distinct, mustUse or unscored", () => {
+    const bad = (extra: Record<string, unknown>) => () =>
+      parseCases({
+        cases: [{ id: "k", ask: "x", kind: "new-imports", count: 3, ...extra }],
+      });
+    expect(bad({ minCount: 0 })).toThrow(/minCount/);
+    expect(bad({ minCount: 4 })).toThrow(/minCount/);
+    expect(bad({ distinct: "yes" })).toThrow(/distinct/);
+    expect(bad({ mustUse: [] })).toThrow(/mustUse/);
+    expect(bad({ mustUse: ["potato", ""] })).toThrow(/mustUse/);
+    expect(bad({ unscored: "words" })).toThrow(/unscored/);
+    expect(bad({ minCount: 2, distinct: false })()).toEqual([
+      { id: "k", ask: "x", kind: "new-imports", count: 3, minCount: 2 },
+    ]);
+  });
+});
+
+describe("closeDishName (53e, De1)", () => {
+  it("reads a name's other name for itself, never a part against a part", () => {
+    expect(
+      closeDishName("Ham Croquettes", "Croquetas de Jamón (Ham Croquettes)"),
+    ).toBe(true);
+    expect(
+      closeDishName(
+        "Croquetas de Jamón | Ham Croquettes",
+        "Spanish Ham Croquettes (Croquetas de Jamón)",
+      ),
+    ).toBe(true);
+    expect(
+      closeDishName(
+        "Pulled Pork Tacos (Slow Cooker)",
+        "Pulled Pork Sandwiches (Slow Cooker)",
+      ),
+    ).toBe(false);
+    expect(closeDishName("Potato Croquettes", "Ham Croquettes")).toBe(false);
+    expect(closeDishName("Korokke (Croquettes)", "Croquettes")).toBe(false);
+    expect(closeDishName("Pulled Pork", "Pulled Pork Tacos")).toBe(false);
   });
 });

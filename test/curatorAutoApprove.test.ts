@@ -1052,33 +1052,57 @@ describe("a taken slug (53b)", () => {
     return pages;
   }
 
-  it("holds a second pick of the same slug at <slug>-<site>, and both apply", async () => {
+  it("53e: never holds Roger's two croquetas of one slug — they are one dish (De1)", async () => {
     const [noshery, sassy] = await croquetas([
       "Croquetas de Jamón | Ham Croquettes",
       "Croquetas de Jamón (Ham Croquettes)",
+    ]);
+    const { result, records } = await run("2 croquetas recipes", {
+      chat: standInChat([], 2),
+      preferredSites: [],
+      autoApprove: false,
+    });
+    expect(heldCalls(records).map((call) => call.input)).toEqual([
+      { url: noshery },
+    ]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.alike).toMatchObject([
+      { url: sassy, like: { url: noshery } },
+    ]);
+  });
+
+  it("holds a second pick of the same slug at <slug>-<site>, and both apply", async () => {
+    /* 53e (De1) leaves out a second page of one dish, and one slug is
+     * nearly always one dish; names of filler words only ("the best
+     * recipe") are never close (`closeRecipeName`), so they still meet
+     * here — the reserved-slug path stays covered. */
+    const SAME = "the-best-recipe";
+    const [first, second] = await croquetas([
+      "The Best Recipe",
+      "The Best Recipe!",
     ]);
     const { job, result, records } = await run("2 croquetas recipes", {
       chat: standInChat([], 2),
       preferredSites: [],
       autoApprove: false,
     });
-    const suffixed = siteSuffixedSlugs(SLUG, sassy)[0];
-    expect(suffixed).toMatch(new RegExp(`^${SLUG}-.+`));
+    const suffixed = siteSuffixedSlugs(SAME, second)[0];
+    expect(suffixed).toMatch(new RegExp(`^${SAME}-.+`));
     const held = heldCalls(records);
     expect(held.map((call) => call.input)).toEqual([
-      { url: noshery },
-      { url: sassy, slug: suffixed },
+      { url: first },
+      { url: second, slug: suffixed },
     ]);
-    expect(held.map((call) => call.held.slug)).toEqual([SLUG, suffixed]);
+    expect(held.map((call) => call.held.slug)).toEqual([SAME, suffixed]);
     const outcome = result.outcome as OnlineOutcome;
     expect(outcome.proposed[0]).not.toHaveProperty("renamedFrom");
     expect(outcome.proposed[1]).toMatchObject({
       slug: suffixed,
-      renamedFrom: SLUG,
-      takenBy: { name: "Croquetas de Jamón | Ham Croquettes", pick: true },
+      renamedFrom: SAME,
+      takenBy: { name: "The Best Recipe", pick: true },
     });
     expect(result.text).toContain(
-      `would be saved as “${suffixed}” (“${SLUG}” is taken by Croquetas de Jamón | Ham Croquettes`,
+      `would be saved as “${suffixed}” (“${SAME}” is taken by The Best Recipe`,
     );
 
     const after = await applyReview(
@@ -1087,10 +1111,10 @@ describe("a taken slug (53b)", () => {
       { ctx, dir, testing: LOOPBACK },
     );
     expect(after.calls.map((call) => [call.state, call.appliedSlug])).toEqual([
-      ["applied", SLUG],
+      ["applied", SAME],
       ["applied", suffixed],
     ]);
-    expect(await exists(SLUG)).toBe(true);
+    expect(await exists(SAME)).toBe(true);
     expect(await exists(suffixed)).toBe(true);
   });
 
