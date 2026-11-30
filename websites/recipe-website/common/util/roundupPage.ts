@@ -203,12 +203,30 @@ export function paceKey(raw: string): string | undefined {
 }
 
 /**
- * A bare host name's registrable domain by the public-suffix list's ICANN
- * section, or `undefined` for an IP address, a single label or a public
- * suffix itself (51g: the preferred-sources check).
+ * Blog platforms whose every subdomain is someone's own blog, beyond what
+ * the public-suffix list's private section says (`SHARED_HOSTS` and
+ * Substack): `registrableDomain` keeps such a host whole.
+ */
+const BLOG_PLATFORMS = new Set([...SHARED_HOSTS, "substack.com"]);
+
+/**
+ * A bare host name's registrable domain by the whole public-suffix list,
+ * its private section too, or `undefined` for an IP address, a single label
+ * or a public suffix itself (51g: the preferred-sources check). 53b review:
+ * one hosted blog is its own site — `myblog.blogspot.com` and `x.github.io`
+ * by the list, `x.wordpress.com` and `x.substack.com` by `BLOG_PLATFORMS`
+ * (less a leading `www.`) — so a preferred blog never trusts every blog of
+ * its platform, and a bare platform (`blogspot.com`, `wordpress.com`) is no
+ * site at all.
  */
 export function registrableDomain(host: string): string | undefined {
-  return getDomain(host, { extractHostname: false }) ?? undefined;
+  const domain = getDomain(host, {
+    allowPrivateDomains: true,
+    extractHostname: false,
+  });
+  if (!domain || !BLOG_PLATFORMS.has(domain)) return domain ?? undefined;
+  const own = host.replace(/^www\./, "");
+  return own === domain ? undefined : own;
 }
 
 /** Path segments that name an archive, an account page or a utility, not a recipe. */

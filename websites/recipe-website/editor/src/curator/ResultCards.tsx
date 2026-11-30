@@ -19,6 +19,10 @@ import {
 } from "recipe-website-common/components/ShoppingPage/AddToShopping";
 import type { ShoppingListSummary } from "recipe-website-common/util/shoppingLists";
 import { siteOf } from "recipe-editor/controller/agent/conversation";
+import {
+  AUTO_APPROVED_WORDS,
+  renamedWords,
+} from "recipe-editor/controller/agent/held";
 import type { IntentOutcome } from "recipe-editor/controller/agent/intents";
 import type { MineOutcome } from "recipe-editor/controller/agent/intents/mine";
 import type { OnlineOutcome } from "recipe-editor/controller/agent/intents/online";
@@ -165,7 +169,12 @@ function useDecide(
 ): {
   busy?: string;
   errors: Record<string, string>;
-  decide: (call: string, apply: boolean, focusId: string) => Promise<void>;
+  decide: (
+    call: string,
+    apply: boolean,
+    focusId: string,
+    retry?: boolean,
+  ) => Promise<void>;
   /** The state line to focus once its call shows decided. */
   focus?: string;
   focused: () => void;
@@ -174,11 +183,18 @@ function useDecide(
   const [focus, setFocus] = useState<string>();
   const focused = useCallback(() => setFocus(undefined), []);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const decide = async (call: string, apply: boolean, focusId: string) => {
+  const decide = async (
+    call: string,
+    apply: boolean,
+    focusId: string,
+    retry = false,
+  ) => {
     setBusy(call);
     onBusy?.(true);
     setErrors(({ [call]: _gone, ...rest }) => rest);
-    const answer = await postReview(id, [{ call, apply }]);
+    const answer = await postReview(id, [
+      { call, apply, ...(retry ? { retry: true } : {}) },
+    ]);
     setBusy(undefined);
     onBusy?.(false);
     if ("error" in answer) {
@@ -224,6 +240,7 @@ function HeldActions({
   applyWords,
   appliedWords,
   opened,
+  commit,
   live,
   loaded,
   written,
@@ -237,6 +254,8 @@ function HeldActions({
   appliedWords: string;
   /** Where the applied change is ("Open it"). */
   opened?: { href: string; words: string };
+  /** 53b: the commit an import the curator approved wrote (Undo in Git). */
+  commit?: string;
   live: boolean;
   /** The review has been read (a card with no call then holds nothing). */
   loaded: boolean;
@@ -275,6 +294,24 @@ function HeldActions({
                 {opened.words}
               </Link>
             ) : null}
+            {call?.state === "applied" && commit ? (
+              <>
+                {" · "}
+                <span className="text-muted-foreground">
+                  commit{" "}
+                  <code className="font-mono text-xs">
+                    {commit.slice(0, 7)}
+                  </code>
+                </span>
+                {" · "}
+                <Link href="/git" className="underline underline-offset-2">
+                  Undo in Git
+                  <span className="sr-only">
+                    : revert commit {commit.slice(0, 7)}
+                  </span>
+                </Link>
+              </>
+            ) : null}
           </>
         ) : call?.state === "discarded" ? (
           <span className="text-muted-foreground">
@@ -284,6 +321,9 @@ function HeldActions({
           <span>
             <span className="font-semibold">Failed</span>
             {call.error ? `: ${call.error}` : ""}
+            {call.retrySlug
+              ? ` — another recipe has its slug; it can be saved as “${call.retrySlug}”.`
+              : ""}
           </span>
         ) : call?.state === "expired" ? (
           <span className="text-muted-foreground">
@@ -304,6 +344,22 @@ function HeldActions({
         <p role="alert" className="border-l-2 border-destructive pl-2 text-sm">
           {error}
         </p>
+      )}
+      {call?.state === "failed" && call.retrySlug && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button
+            type="button"
+            size="sm"
+            className="min-h-9"
+            disabled={live || blocked || decider.busy !== undefined}
+            onClick={() => void decider.decide(call.id, true, stateId, true)}
+          >
+            {decider.busy === call.id
+              ? "Saving…"
+              : `Import as ${call.retrySlug}`}
+            <span className="sr-only">: {name}</span>
+          </Button>
+        </div>
       )}
       {call?.state === "pending" && (
         <div className="flex flex-wrap gap-2 pt-1">
@@ -398,7 +454,14 @@ function OnlineResults({
   const decided = calls.filter(
     (call) => call && call.state !== "pending",
   ).length;
+  /* 53b: what the curator imported itself, from a preferred source. */
+  const byCurator = calls.filter(
+    (call) => call?.state === "applied" && call.auto,
+  ).length;
   const short = outcome.proposed.length < outcome.count;
+  const shown = short
+    ? `${outcome.proposed.length} of ${outcome.count}`
+    : `${outcome.proposed.length}`;
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid="curator-online">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -406,8 +469,10 @@ function OnlineResults({
           {outcome.proposed.length === 0
             ? `No new “${outcome.subject}” recipes`
             : written
-              ? `Imported ${short ? `${outcome.proposed.length} of ${outcome.count}` : outcome.proposed.length} new`
-              : `${short ? `${outcome.proposed.length} of ${outcome.count}` : outcome.proposed.length} new, held for your OK · ${decided} decided`}
+              ? `Imported ${shown} new`
+              : byCurator > 0
+                ? `${shown} new · ${byCurator} approved by the curator · ${outcome.proposed.length - byCurator} held for your OK · ${decided - byCurator} decided`
+                : `${shown} new, held for your OK · ${decided} decided`}
         </GroupHeading>
         {outcome.proposed.length > 0 && <SuggestedBy model={model} />}
       </div>
@@ -415,18 +480,33 @@ function OnlineResults({
         <ul className="flex flex-col gap-2.5" aria-label="New recipes, held">
           {outcome.proposed.map((item, index) => {
             const call = calls[index];
-            const state = call
-              ? decidedWords(call, "Imported")
-              : written
-                ? { tone: "done" as const, words: "Imported" }
-                : undefined;
-            const slug = call?.held.slug ?? item.slug;
+            const curator = call?.state === "applied" ? call.auto : undefined;
+            /* 53b: the curator tried and the import failed: it waits. */
+            const tried = outcome.auto?.find(
+              (auto) =>
+                auto.state === "failed" &&
+                (auto.call === call?.id || auto.url === item.url),
+            );
+            const state = curator
+              ? { tone: "done" as const, words: "Approved by the curator" }
+              : call
+                ? decidedWords(call, "Imported")
+                : written
+                  ? { tone: "done" as const, words: "Imported" }
+                  : undefined;
+            /* 53b: where it landed, if a taken slug moved it on apply. */
+            const slug = call?.appliedSlug ?? call?.held.slug ?? item.slug;
             const detail = call ? detailLine(call) : undefined;
+            const renamed =
+              call?.state === "applied" && call.renamedFrom
+                ? `Imported as “${slug}” (“${call.renamedFrom}” was taken by then)`
+                : undefined;
             return (
               <li
                 key={item.url}
                 data-testid="curator-online-card"
                 data-state={call?.state ?? (written ? "written" : "none")}
+                {...(curator ? { "data-approved-by": "curator" } : {})}
                 /* Not dimmed once decided: opacity took its muted lines
                  * under AA (axe); the chip and state line say it. */
                 className={card}
@@ -450,14 +530,39 @@ function OnlineResults({
                     {detail}
                   </p>
                 )}
+                {item.renamedFrom && item.takenBy && item.slug && (
+                  <p
+                    data-testid="curator-renamed"
+                    className="text-sm text-muted-foreground [overflow-wrap:anywhere]"
+                  >
+                    {renamedWords(item.slug, item.renamedFrom, item.takenBy, {
+                      held: call?.state !== "applied" && !written,
+                    })}
+                  </p>
+                )}
+                {tried && call?.state === "pending" && (
+                  <p
+                    data-testid="curator-auto-failed"
+                    className="border-l-2 border-warning pl-2 text-sm"
+                  >
+                    The curator tried to import it from {tried.site}, a
+                    preferred source, and it failed
+                    {tried.error ? `: ${tried.error}` : ""}. It waits for you.
+                  </p>
+                )}
                 <HeldActions
                   call={call}
                   name={item.name}
                   applyWords="Import"
-                  appliedWords="Imported"
+                  appliedWords={
+                    curator
+                      ? `${AUTO_APPROVED_WORDS}${renamed ? ` — ${renamed.replace(/^Imported/, "saved")}` : ""}`
+                      : (renamed ?? "Imported")
+                  }
                   {...(slug
                     ? { opened: { href: `/recipe/${slug}`, words: "Open it" } }
                     : {})}
+                  {...(curator && call?.commit ? { commit: call.commit } : {})}
                   live={live}
                   loaded={review !== undefined || held !== "held"}
                   written={written}
@@ -859,7 +964,11 @@ function PlanResult({
  * The result of an intent's plan as cards (51d), per outcome kind: online's
  * held imports, mine's judged groups, plan's held plan. Every change a card
  * makes goes through the review API, one call at a time, marked as the
- * model's — nothing applies on its own.
+ * model's — nothing applies on its own, but for the one exception Roger
+ * approved (53b, w02): an online pick from a preferred source the curator
+ * imported itself at the end of its run, which its card marks "Imported —
+ * preferred source, approved by the curator", with its commit and Undo in
+ * Git.
  */
 export function ResultCards({
   id,

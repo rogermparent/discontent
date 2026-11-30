@@ -454,6 +454,9 @@ async function measure(
           job,
           dir: settings.jobsDir,
           testing: { allowHosts: ["127.0.0.1"] },
+          /* 53b: the scorers count held imports; the curator's own approval
+           * of preferred sources would write them. */
+          autoApprove: false,
         }),
       { dir: settings.jobsDir, ...(settings.verbose ? {} : { mirror: null }) },
     );

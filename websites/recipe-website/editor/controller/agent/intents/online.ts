@@ -30,6 +30,11 @@
  * 7. **Held imports** — `recipe_import` × N through the bridge's held branch
  *    (D3), each dry run without notes learning (Db4); a page whose dry run
  *    fails gives way to the next.
+ * 8. **The preferred sources' picks** (53b, w02) — when `job.ts` hands
+ *    `run.autoApprove` (a held run, Settings' "Import from these without
+ *    asking" on), a held import the model picked from a preferred source is
+ *    approved by the curator itself through the review's own path, marked
+ *    so (`autoApprove.ts`); the rest stay held.
  */
 import {
   closeRecipeName,
@@ -40,7 +45,11 @@ import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import { withoutNotesLearning } from "../../llm/agentContext";
 import { existingBySource } from "../../curation/importList";
-import { readAllRecipeRows } from "../../curation/recipes";
+import { placeLinkedSlug } from "../../curation/linkedImport";
+import { readAllRecipeRows, resolveCreateSlug } from "../../curation/recipes";
+import type { RecipeInput } from "../../curation/schema";
+import type { OnlineAutoImport } from "../autoApprove";
+import { renamedWords } from "../held";
 import type { IntentRun } from "./runner";
 import {
   askedCount,
@@ -123,9 +132,13 @@ export interface OnlineCandidate {
   name?: string;
   /** Its summary for the pick: time, yield, ingredients. */
   facts?: string;
+  /** 53b: the slug its read name makes (`resolveCreateSlug`, the importer's). */
+  wanted?: string;
   description?: string;
   /** On a video site (YouTube, Vimeo): read only when pages fall short. */
   video?: true;
+  /** 53b review: where its page ended up after redirects, as read. */
+  finalUrl?: string;
 }
 
 /** Whether an ask wants a video ("a video", "on YouTube"). */
@@ -208,11 +221,44 @@ export interface OnlineOutcome {
   kind: "online";
   subject: string;
   count: number;
-  proposed: { url: string; name: string; slug?: string; why?: string }[];
+  proposed: {
+    url: string;
+    name: string;
+    slug?: string;
+    /** The model's reason: set only on a page it picked (53b, Db1). */
+    why?: string;
+    /**
+     * 53b: the slug its name makes, when another recipe — yours, or an
+     * earlier pick of this run — holds it, so it is held as `slug` (e06's
+     * `<slug>-<site>`).
+     */
+    renamedFrom?: string;
+    /** …and what holds it. */
+    takenBy?: { name: string; site?: string; pick?: true };
+    /** 53b: the held call that proposes it. */
+    call?: string;
+    /**
+     * 53b review: where its page ended up after redirects when it was read
+     * (`page_inspect`'s `finalUrl`): the curator approves an import only
+     * when this is on the preferred source too.
+     */
+    finalUrl?: string;
+    /**
+     * 53b review: how many recipes its page links to that the import would
+     * import too (the dry run's linked `would-import`, 50e): the curator
+     * approves only an import that writes one recipe.
+     */
+    linksToImport?: number;
+  }[];
   close: { url: string; name: string; like: { slug: string; name: string } }[];
   had: { url: string; slug: string; name?: string }[];
   /** 51d (Dd1): your recipes the bank search found for the subject ("You have"). */
   yours?: { slug: string; name: string }[];
+  /**
+   * 53b (w02): the held imports from preferred sources the curator approved
+   * itself at the end of the run — applied, or failed and still held.
+   */
+  auto?: OnlineAutoImport[];
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -234,6 +280,15 @@ export function fallbackSubject(prompt: string): string {
     .replace(/\s+/g, " ")
     .trim();
   return words || prompt.trim().slice(0, 80);
+}
+
+/** 53b: the slug a page's recipe name makes, as the importer derives it. */
+function wantedSlug(name: string): string | undefined {
+  try {
+    return resolveCreateSlug({ name } as RecipeInput);
+  } catch {
+    return undefined;
+  }
 }
 
 /** A page's facts for the pick: time, yield, how many ingredients. */
@@ -466,7 +521,9 @@ export async function runOnline(run: IntentRun): Promise<{
     }
     good.push({
       ...candidate,
+      ...(finalUrl ? { finalUrl } : {}),
       name: name.slice(0, 120),
+      ...(wantedSlug(name) ? { wanted: wantedSlug(name) } : {}),
       facts: draftFacts(draft),
       ...(str(draft.description)
         ? { description: String(draft.description).slice(0, 200) }
@@ -570,11 +627,39 @@ export async function runOnline(run: IntentRun): Promise<{
   }
 
   /* 7. Held imports (D3), a failed dry run giving way to the next. */
+  /* 53b: the slugs this run's proposals will write, and whose they are. */
+  const reserved = new Map<string, { name: string; site?: string }>();
   const propose = async (candidate: OnlineCandidate, why?: string) => {
+    /* 53b (e06's rule): a slug another recipe holds — yours, or an earlier
+     * pick's — is held as `<slug>-<site>` instead, and said. */
+    let slugged: string | undefined;
+    let taken:
+      { from: string; name: string; site?: string; pick?: true } | undefined;
+    if (candidate.wanted) {
+      const placed = await placeLinkedSlug(
+        run.ctx,
+        candidate.wanted,
+        candidate.url,
+        reserved,
+      );
+      if ("slug" in placed && placed.taken) {
+        slugged = placed.slug;
+        taken = {
+          from: candidate.wanted,
+          name: placed.taken.name,
+          ...(placed.taken.site ? { site: placed.taken.site } : {}),
+          ...(reserved.has(candidate.wanted) ? { pick: true as const } : {}),
+        };
+      }
+    }
     run.say(
       `${run.hold ? "Holding" : "Importing"} “${candidate.name}” from ${candidate.site}${why ? `: ${why}` : "."}`,
     );
-    const importing = () => run.tool("recipe_import", { url: candidate.url });
+    const importing = () =>
+      run.tool("recipe_import", {
+        url: candidate.url,
+        ...(slugged ? { slug: slugged } : {}),
+      });
     const imported = run.hold
       ? await withoutNotesLearning(importing)
       : await importing();
@@ -591,11 +676,38 @@ export async function runOnline(run: IntentRun): Promise<{
           ? imported.raw
           : {};
     const slug = str(dry.slug);
+    const linked = isObject(dry.linked) ? dry.linked.recipes : undefined;
+    const linksToImport = Array.isArray(linked)
+      ? linked.filter(
+          (item) =>
+            isObject(item) &&
+            (item.status === "would-import" || item.status === "imported"),
+        ).length
+      : 0;
+    if (slug) {
+      reserved.set(slug, {
+        name: candidate.name ?? candidate.title,
+        site: candidate.site,
+      });
+    }
     outcome.proposed.push({
       url: candidate.url,
       name: candidate.name ?? candidate.title,
       ...(slug ? { slug } : {}),
       ...(why ? { why } : {}),
+      ...(imported.held ? { call: imported.call } : {}),
+      ...(candidate.finalUrl ? { finalUrl: candidate.finalUrl } : {}),
+      ...(linksToImport > 0 ? { linksToImport } : {}),
+      ...(taken && slug && slug !== taken.from
+        ? {
+            renamedFrom: taken.from,
+            takenBy: {
+              name: taken.name,
+              ...(taken.site ? { site: taken.site } : {}),
+              ...(taken.pick ? { pick: true as const } : {}),
+            },
+          }
+        : {}),
     });
   };
   for (const { candidate, why } of order) {
@@ -611,6 +723,21 @@ export async function runOnline(run: IntentRun): Promise<{
     );
     if (await readPage(video, { counted: false })) {
       await propose(good[good.length - 1]);
+    }
+  }
+
+  /* 8. 53b (w02): the preferred sources' picks, approved by the curator
+   * itself when the setting is on (`autoApprove.ts` checks each again). */
+  if (run.hold && run.autoApprove && outcome.proposed.length > 0) {
+    run.check();
+    const auto = await run.autoApprove(outcome.proposed);
+    if (auto.length > 0) outcome.auto = auto;
+    for (const item of auto) {
+      if (item.state === "failed") {
+        notes.push(
+          `${item.site}'s page would not import, so it waits for you (${item.error ?? "no answer"})`,
+        );
+      }
     }
   }
 
@@ -650,16 +777,28 @@ export function onlineAnswer(
   if (proposed.length === 0) {
     lines.push(`I found no new “${subject}” recipes to import.`);
   } else {
+    /* 53b: what the curator imported itself, by call. */
+    const applied = new Map(
+      (outcome.auto ?? [])
+        .filter((item) => item.state === "applied")
+        .map((item) => [item.call, item]),
+    );
+    const shown = `${proposed.length === count ? `${count}` : `${proposed.length} of ${count}`} new “${subject}” recipe${proposed.length === 1 ? "" : "s"}`;
     lines.push(
-      hold
-        ? `${proposed.length === count ? `${count}` : `${proposed.length} of ${count}`} new “${subject}” recipe${proposed.length === 1 ? "" : "s"}, held for your OK:`
-        : `Imported ${proposed.length} new “${subject}” recipe${proposed.length === 1 ? "" : "s"}:`,
+      !hold
+        ? `Imported ${proposed.length} new “${subject}” recipe${proposed.length === 1 ? "" : "s"}:`
+        : applied.size === 0
+          ? `${shown}, held for your OK:`
+          : applied.size === proposed.length
+            ? `${shown}, all from your preferred sources: imported, approved by the curator.`
+            : `${shown}: ${applied.size} from your preferred sources imported, approved by the curator; ${proposed.length - applied.size} held for your OK:`,
     );
     lines.push("");
     proposed.forEach((item, index) => {
       const site = hostOf(item.url) ?? "";
+      const auto = item.call ? applied.get(item.call) : undefined;
       lines.push(
-        `${index + 1}. ${webLink(item.name, item.url, site)}${item.why ? `. ${item.why}` : ""}`,
+        `${index + 1}. ${webLink(item.name, item.url, site)}${item.why ? `. ${item.why}` : ""}${auto ? ` **Imported — preferred source, approved by the curator**${auto.slug ? `: [${item.name.replace(/[[\]]/g, "")}](/recipe/${auto.slug})` : ""}.` : ""}${item.renamedFrom && item.takenBy && item.slug && !auto ? ` (${renamedWords(item.slug, item.renamedFrom, item.takenBy, { held: hold })})` : ""}`,
       );
     });
   }

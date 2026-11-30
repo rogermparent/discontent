@@ -7,6 +7,7 @@ import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import { cn } from "@discontent/component-library/lib/utils";
 import { missedParts } from "recipe-editor/controller/agent/changes";
 import { siteOf } from "recipe-editor/controller/agent/conversation";
+import { AUTO_APPROVED_WORDS } from "recipe-editor/controller/agent/held";
 import type {
   CuratorReview,
   CuratorReviewCall,
@@ -106,6 +107,8 @@ export async function postReview(
     apply: boolean;
     add?: string[];
     remove?: string[];
+    /** 53b: try a held import again after it failed on a taken slug. */
+    retry?: boolean;
   }[],
 ): Promise<{ review: CuratorReview } | { error: string }> {
   try {
@@ -209,7 +212,14 @@ function Decided({ call }: { call: CuratorReviewCall }) {
         call.state === "failed" ? "text-foreground" : "text-muted-foreground",
       )}
     >
-      <span className="font-semibold">{STATE_WORDS[call.state]}</span>
+      <span className="font-semibold">
+        {call.state === "applied" && call.auto
+          ? AUTO_APPROVED_WORDS
+          : STATE_WORDS[call.state]}
+      </span>
+      {call.state === "applied" && call.auto && call.commit
+        ? ` (commit ${call.commit.slice(0, 7)})`
+        : ""}
       {call.state === "failed" && call.error ? `: ${call.error}` : ""}
       {call.state === "applied" && call.appliedAdd
         ? ` (${call.appliedAdd.length} of ${(call.recipes ?? []).length})`

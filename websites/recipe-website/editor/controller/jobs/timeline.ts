@@ -247,6 +247,9 @@ export function stepTitle(node: Pick<StepNode, "step" | "data">): string {
       return `Model turn${typeof data.turn === "number" ? ` ${data.turn}` : ""}`;
     case "agent.tool":
       return `Unknown tool${typeof data.tool === "string" ? ` “${data.tool}”` : ""}`;
+    /* 53b: the curator imports a preferred source's pick itself. */
+    case "agent.autoapprove":
+      return `Import from a preferred source, approved by the curator${typeof data.site === "string" ? ` (${data.site})` : ""}`;
     default:
       if (step.startsWith("reindex.")) {
         return `Rebuild ${step.slice("reindex.".length)}`;

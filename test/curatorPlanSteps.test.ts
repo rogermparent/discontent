@@ -6,6 +6,7 @@ import type { JobLine } from "../websites/recipe-website/editor/controller/jobs/
 import {
   currentStep,
   hasLivePlan,
+  planLines,
   planPreview,
   planProgress,
 } from "../websites/recipe-website/editor/controller/agent/planSteps";
@@ -107,6 +108,61 @@ describe("an intent's plan as steps (51d)", () => {
       "1 page read",
     );
     expect(currentStep(steps)?.title).toBe("Read the best pages");
+  });
+
+  it("reads a real job's steps under its root, not an import's own (53b fix)", () => {
+    /* `runJob` opens a `job` step that encloses the run: every plan step's
+     * parent is it. An import's fetch inside a tool call is a level down. */
+    const root = 900;
+    const under = (lines: JobLine[], parent: number) =>
+      lines.map((line) => ({ ...line, parent }));
+    const job: JobLine = {
+      t: T,
+      step: "job",
+      phase: "start",
+      level: "info",
+      n: root,
+      data: { kind: "agent" },
+    };
+    const importStep = step("recipe_import", { id: "call_plan_6" });
+    const fetch = under(
+      step("fetch", { host: "example.com" }),
+      importStep[0].n!,
+    );
+    const auto = step("agent.autoapprove", { site: "example.com" });
+    const lines = [
+      job,
+      ...under(step("llm.intent", { task: "read the ask" }), root),
+      ...under(step("recipe_search"), root),
+      ...under(step("web_search"), root),
+      ...under(step("page_inspect"), root),
+      ...under(importStep, root),
+      ...fetch,
+      ...under(auto, root),
+    ];
+    const steps = planProgress("online", lines, { ended: true, done: true });
+    expect(states(steps)).toMatchObject({
+      read: "done",
+      have: "done",
+      web: "done",
+      pages: "done",
+      hold: "done",
+      auto: "done",
+    });
+    expect(steps.find((each) => each.key === "hold")?.detail).toBe("1 held");
+    expect(steps.find((each) => each.key === "auto")?.detail).toBe(
+      "1 imported",
+    );
+    /* Read in parts, the root from the first part still counts. */
+    expect(planLines(lines.slice(3), lines.slice(0, 3))).toHaveLength(
+      lines.length - 3 - fetch.length,
+    );
+    /* The quiet step is left out of a run that never ran it. */
+    expect(
+      planProgress("online", lines.slice(0, -2), { ended: true, done: true })
+        .map((each) => each.key)
+        .includes("auto"),
+    ).toBe(false);
   });
 
   it("marks a step the plan didn't need as skipped once a later one ran, and a finished run done", () => {

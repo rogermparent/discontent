@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentRunView } from "recipe-editor/controller/agent/follow";
 import type { ReviewNote } from "recipe-editor/controller/agent/reviewNotes";
 import type { TranscriptRecord } from "recipe-editor/controller/agent/transcript";
+import { planLines } from "recipe-editor/controller/agent/planSteps";
 import type { JobLine } from "recipe-editor/controller/jobs/log";
 import type { JobRecord } from "recipe-editor/controller/jobs/views";
 
@@ -59,9 +60,16 @@ interface State {
   error?: string;
 }
 
-/** The lines a plan's steps are read from: the top level only (51d). */
-function topLevel(lines: readonly JobLine[]): JobLine[] {
-  return lines.filter((line) => line.parent === undefined);
+/**
+ * The lines a plan's steps are read from: the job's top level (51d), which
+ * in a real job is the children of its `job` root step (53b's fix,
+ * `planLines`). `earlier` is what was kept before: the root comes first.
+ */
+function topLevel(
+  lines: readonly JobLine[],
+  earlier: readonly JobLine[] = [],
+): JobLine[] {
+  return planLines(lines, earlier);
 }
 
 /**
@@ -140,7 +148,7 @@ export function useAgentRun(
           reset || before.id !== id
             ? topLevel(view.lines)
             : view.lines.length
-              ? [...before.lines, ...topLevel(view.lines)]
+              ? [...before.lines, ...topLevel(view.lines, before.lines)]
               : before.lines,
         /* Whole on every read: the last answer's, none when absent. */
         reviewNotes: view.reviewNotes ?? [],
