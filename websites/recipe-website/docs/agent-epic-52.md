@@ -158,7 +158,7 @@ links — the rest of the video note stays on hold in `backlog.md`.
 `recipe-website` `tsc --noEmit` clean; `vitest run` 220 files / 4,660
 tests passed. Playwright: `youtube-video.spec` (the spec that imports a
 JSON-LD video, `youtube-recipe.html`'s YouTube `contentUrl`) in Docker,
-production build — started; result in the PR body.
+production build — 10 passed (2.3 min).
 
 ## 52d — Refresh a shopping list
 
