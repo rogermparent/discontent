@@ -87,6 +87,7 @@ import type {
   ShoppingAddResult,
   ShoppingAskResult,
   ShoppingClearResult,
+  ShoppingRefreshResult,
   ShoppingLayerListing,
   ShoppingTidyAnswer,
   TidyDecisionResult,
@@ -760,6 +761,17 @@ export function createHttpBackend({
           query: { scope },
         })
       );
+    },
+    refreshShopping(raw) {
+      const { dryRun, list } =
+        (raw as { dryRun?: boolean; list?: string } | undefined) ?? {};
+      return dryRun
+        ? call<ShoppingRefreshResult>("GET", "/api/shopping/refresh", {
+            query: list ? { list } : {},
+          })
+        : call<ShoppingRefreshResult>("POST", "/api/shopping/refresh", {
+            body: list ? { list } : {},
+          });
     },
     getShoppingSettings() {
       return call<ShoppingSettingsResult>("GET", "/api/shopping/settings");

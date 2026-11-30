@@ -417,6 +417,166 @@ each recipe-sourced item from its recipe at its scale, keeping item ids
 where the line still exists so ticks and layer ops survive; a line gone
 from its recipe drops its item; one commit; a report of what changed.
 
+### Decisions (52d)
+
+- **Dd1 — How an item finds its line.** An item stores `recipe`, `line`
+  (its index in the ingredient list it was written in: the recipe's, or for
+  a sub-recipe line the last `for` step's), the text at 1×, `scale` and
+  `for[]` — no line id. Position alone is unsafe (a line inserted above
+  would move "1 cup butterm" onto the eggs), so each stored (position,
+  text) is matched against the recipe's lines now — every alternative's,
+  since the list holds whichever option was picked: (1) same position,
+  same text (case and spacing aside); (2) the same text elsewhere, nearest
+  first — moved; (3) the line where it should be now (the stored position
+  shifted as its nearest found neighbour's was, then the stored position
+  itself) when it names the same ingredient — edited; (4) else gone.
+  "The same ingredient" compares the two lines' ingredient names
+  (`shoppingNameOf`'s key, the amount left out; an unparsed line's whole
+  folded text), never the whole lines: the same key ("1 cup sugar" → "3/4
+  cup sugar"), a name the other ends with, a word put in front ("1 cup
+  syrup" → "1 cup maple syrup", "1/2 cup water" → "1/2 cup hot water"), or
+  character-pair Dice over the names ≥ 0.75 ("butterm" → "buttermilk"
+  0.80). Whole-line Dice (the first cut, ≥ 0.6) let a shared amount carry
+  it: deleting "1/2 teaspoon ground cinnamon" rewrote it into "1/2 teaspoon
+  ground nutmeg" sliding up into its place (0.73), and "2 cups chicken
+  broth" → "2 cups chicken thighs" (0.77), "1/2 teaspoon salt" → "1/2
+  teaspoon pepper" (0.71) read as edits. Over names those are 0, 0.67
+  ("chicken broth" / "chicken thigh") and 0: gone. A recipe line takes one old line, except two lots of one position
+  (added before and after an edit) share it. An item with no `line` is
+  matched by name alone: the line whose name is most alike, if it names
+  the same ingredient. `common/util/shoppingRefresh.ts`
+  (`matchStoredLines`, `sameIngredient`).
+- **Dd2 — What is rewritten, what stays.** Rewritten: `text`, `line`,
+  `optional` (the line's, or its path's linking lines all optional, as an
+  add works it out), `recipeName` and each `for[].name`. Kept: the id (so
+  ticks, layers by id, on-hand `need`, a store pin stay), `scale`, `via`,
+  `for[].slug` and `for[].called`. The scale is not re-derived for a
+  sub-recipe line whose batch count changed ("1 batch" → "2 batches"): the
+  item stores only the product of the two, so the old count is unknown.
+- **Dd3 — Sub-recipe paths.** An item with `for: [A, B]` from recipe R is
+  still on its path when R has an ingredient line linking A and A one
+  linking B (any `/recipe/<slug>` link, not only the shape an add expands);
+  otherwise its line is gone. A recipe on the path that no longer exists
+  counts as missing: its items stay as they were, reported under that slug.
+- **Dd4 — Drops, layers, OR lines.** A gone line's item is removed, and a
+  layer left with no items goes in the same commit (50a's Da4, as Clear
+  does). An `OR:` line is matched on its own like any line; it is not
+  dropped with its parent.
+- **Dd5 — No MCP tool (D2).** No existing shopping tool fits: `shopping_get`
+  is a pre-approved read, and a write option on `shopping_check` would hide
+  a list-wide rewrite behind "tick". The curator keeps `shopping_*` as it
+  was (59 / 45); the CLI and API carry refresh.
+- **Dd6 — The hint is a dry run after hydration, not in the render.** The
+  dry run reads each recipe on the list (and its sub-recipes) and parses
+  their lines — no index needed, nothing written. Measured on a copy of the
+  real corpus (20 recipes, 198 items, a spread of every 37th recipe; the
+  workstation at load average ~36): 58–110 ms, of which the recipe reads
+  are 3–7 ms and `recipeLines` 22–35 ms. Too much to add to every render
+  of `/shopping`, so the page renders as before and, once hydrated, asks
+  the same server action with `dryRun` once; the hint appears when it
+  answers. A failure, or a write that lands first, shows no hint.
+
+### Results (52d)
+
+- **New:** `common/util/shoppingRefresh.ts` (`planShoppingRefresh`,
+  `matchStoredLines`, `sameIngredient`, `refreshSummary`), the seat's
+  `refreshShopping` (`curation/shopping.ts`, `ShoppingRefreshSchema`), the
+  server action `refreshShoppingList`, `GET`/`POST /api/shopping/refresh`
+  (`?list=`; GET is the dry run, read scope), CLI `pnpm recipes shopping
+refresh [--dry-run] [--list <id|name>] [--json]` (both backends; a dry
+  run needs no git identity), the page's `RefreshFromRecipes`
+  (`common/components/ShoppingPage/Refresh.tsx`) at the foot of What's on
+  it, `test/shoppingRefresh.test.ts`,
+  `playwright/tests/shopping-refresh.spec.ts`.
+- **The write:** one `withWriteLock` scope, refused mid-merge and on a
+  deleted list, the items written atomically through `applyItems` (the
+  "(partial)" and restore rules of 35c), one commit "Refresh shopping list:
+  2 lines updated, 1 gone" (a saved list's names it), none when nothing
+  changed. A line whose only change is its position or a recipe's new name
+  is rewritten too, but counted as updated only when its words changed.
+- **The report:** `summary` ("N lines updated, M gone[, K recipes
+  missing]"), `updated` [{id, recipe, from, to}], `removed` [{id, recipe,
+  text}], `missing` [{recipe, name?, ids}], `rewritten`, `removedLayers`,
+  `sourced`. The page's notice says it and lists each updated line "Updated:
+  from → to", the gone lines and missing recipes; the CLI prints a line
+  each and "Lines new in the recipes are not added."; `--json` is the
+  object. The page flushes waiting ticks first and forgets the held ticks
+  of dropped lines.
+- **The page:** "Refresh from the recipes" (outline `Button`, `RefreshCw`)
+  under What's on it, with a line saying ticks and changes stay and new
+  lines are not added; the quiet hint ("Some lines changed in their recipes
+  since they were added.") shows when the after-hydration dry run (Dd6)
+  found any, and goes once a refresh answers.
+- **Confirm before drops (review fix).** A click on Refresh runs the dry
+  run first. When it would drop lines, nothing is written: an in-page
+  question appears under the button ("1 line will leave the list: its
+  recipe no longer has it." / "N lines will leave the list: …", the lines
+  listed), a `role="group"` labelled by the question and described by the
+  list, with "Refresh and remove it/them" (destructive) and Cancel (ghost);
+  focus moves to Cancel, as 39c's "Remove these" does, and back to the
+  Refresh button once answered and the refresh (if any) is done. The
+  question is not a live region — focus carries it; the done notice stays
+  the one `role="status"`. A refresh with no drops is one click, as
+  before. No `window.confirm`. (The real refresh re-plans: a write landing
+  between the question and the yes can change what it drops; the notice
+  names what it did.)
+- **Review fixes** (after 4a7e2cc8): the matcher compares names (Dd1, the
+  blocker: cinnamon → nutmeg on a deleted line, spelled-out units), the
+  notice names updates from → to, and the confirm above.
+  `test/shoppingRefresh.test.ts` gains the subset-list deletion case
+  (flour, cinnamon, salt on the list; cinnamon deleted, nutmeg slides up →
+  gone), broth → thighs and salt → pepper gone, the no-position fallback
+  not taking nutmeg for cinnamon, and `sameIngredient` with spelled-out
+  units both ways. The e2e now asks first (the eggs), checks Cancel writes
+  nothing and keeps focus, then "Refresh and remove it", the "Updated: 2
+  tablespoons sugar → 3 tablespoons sugar" line, axe on the question; and a
+  second test: a refresh that drops nothing is one click.
+- **Known edges, recorded (review finding 4, no fix).** Step 2 (same text
+  elsewhere, nearest first) can hop into another alternative's identical
+  line, or swap two identical "1 egg" lines between their items — the same
+  words either way, so harmless. An `OR:` line kept after its parent line
+  was dropped (Dd4 matches it on its own) then reads as an alternative of
+  whatever row sits above it. A layer `amount` or `rename` op by id keeps
+  overriding a refreshed line, so the row is counted "updated" but reads
+  the same on the page until the layer is removed. `merges` keyed by the
+  old name key go dormant when a refresh changes the name (harmless: the
+  rows simply stop merging under it).
+- **Gates** (after the review fixes): `recipe-editor` typecheck and export
+  `tsc --noEmit` clean; `test/shoppingRefresh.test.ts` 13/13, the 16
+  shopping test files 321/321 (before the last four `sameIngredient`
+  assertions), full vitest 222 files / 4,702 tests. Playwright in Docker,
+  production: `shopping-refresh`, `shopping`, `shopping-layers`,
+  `shopping-lists`, `shopping-modes`, `shopping-merge` 45/46 — the one
+  failure `shopping-modes`' at-home view snapshot, moved by the new
+  Refresh block (+111 px, nothing else); regenerated in Docker
+  (`shopping-plan-e2e.png`, its own commit; opened and checked), then
+  `shopping-modes` 15/15. The new spec once in dev mode (Docker): 2/2.
+  (At head 4a7e2cc8, before the review: typecheck and tsc clean, the
+  refresh tests 10/10, full vitest 222 / 4,699.)
+- **Roger to confirm:**
+  1. How alike an edited line must read to count as the same line (Dd1):
+     its ingredient name only, never the amount — the same name, a word
+     put in front ("syrup" → "maple syrup"), or names ≥ 0.75 alike
+     ("butterm" → "buttermilk"). "1/2 teaspoon salt" → "1/2 teaspoon
+     pepper" and "2 cups chicken broth" → "2 cups chicken thighs" are other
+     lines (gone). Words put in front stay edits ("1 cup chocolate chips"
+     → "1 cup semi-sweet chocolate chips", "olive oil" → "extra-virgin
+     olive oil"), and so do synonyms the name keys already join ("chicken
+     broth" → "chicken stock"). The cost: a transposed-letter typo fix
+     ("1 cup mlik" → "1 cup milk", names 0) reads as gone — the confirm
+     names it before it leaves.
+  2. A replaced line ("2 eggs" → "½ cup applesauce" in the same place) is
+     dropped as gone, and the applesauce is not added (new lines never
+     are) — rather than rewritten in place.
+  3. A sub-recipe line keeps its scale when the batch count linking it
+     changes ("1 batch" → "2 batches"): the item stores only the product,
+     so the old count is unknown (Dd2). Remove and re-add the recipe to
+     pick up the new count.
+  4. Refresh asks first, in the page, when it would drop lines (named,
+     "Refresh and remove them" / Cancel); with no drops it is one click.
+     The CLI and API do not ask (`--dry-run` / `GET` show the drops), and
+     `git_revert` of the one commit undoes a refresh.
+
 ## 52e — The curator on Claude
 
 Scope: cases e–i, 3× each, Claude Sonnet 5 beside qwen3.5:9b on a scratch

@@ -124,6 +124,13 @@ import {
   type ShoppingListRecord,
   type ShoppingListSummary,
 } from "recipe-website-common/util/shoppingLists";
+import {
+  planShoppingRefresh,
+  refreshSummary,
+  type RefreshMissing,
+  type RefreshRemoval,
+  type RefreshUpdate,
+} from "recipe-website-common/util/shoppingRefresh";
 import type { CurationContext } from "./context";
 import {
   NotFoundError,
@@ -153,6 +160,7 @@ import {
   TidyAcceptEditSchema,
   ShoppingMergeSchema,
   ShoppingPatchSchema,
+  ShoppingRefreshSchema,
   ShoppingSettingsPatchSchema,
   ShoppingSplitSchema,
   parseInput,
@@ -545,7 +553,7 @@ function listSubject(scope: ShoppingListScope, message: string): string {
   if (!scope.record) return message;
   const name = JSON.stringify(scope.record.name);
   return message.replace(
-    /^(Update|Clear) shopping list(?=:)/,
+    /^(Update|Clear|Refresh) shopping list(?=:)/,
     (_match, verb: string) => `${verb} shopping list ${name}`,
   );
 }
@@ -1557,6 +1565,88 @@ export async function clearShopping(
         ? { removedLayers: removeLayers }
         : {}),
     };
+  });
+}
+
+// --- refresh from the recipes (52d) -------------------------------------------
+
+/** What `shopping refresh` answers. */
+export interface ShoppingRefreshResult {
+  items: ShoppingItem[];
+  /** False when nothing changed, or on a dry run: nothing written. */
+  changed: boolean;
+  /** Worked out, not written. */
+  dryRun?: true;
+  /** Lines whose words changed in their recipes. */
+  updated: RefreshUpdate[];
+  /** Lines gone from their recipes: their items dropped. */
+  removed: RefreshRemoval[];
+  /** Recipes that no longer exist: their items kept as they were. */
+  missing: RefreshMissing[];
+  /** Ids of every item rewritten (words, position, names or optional). */
+  rewritten: string[];
+  /** 50a: layers dropped with their last items (Da4). */
+  removedLayers?: string[];
+  /** Recipe-sourced items read again. */
+  sourced: number;
+  /** "3 lines updated, 1 gone" — the page's notice and the CLI's line. */
+  summary: string;
+}
+
+/**
+ * 52d: "Refresh from the recipes" — every recipe-sourced item of one list
+ * read again from its recipe as it is now (`planShoppingRefresh`): words
+ * that changed are rewritten under the same id, at the same scale, so
+ * ticks and layers by id stay; a line gone from its recipe drops its item
+ * (and a layer left with no items, Da4); a recipe that no longer exists
+ * keeps its items. Typed lines are not touched, and lines new in a recipe
+ * are not added. One commit, or none; `dryRun` writes nothing.
+ */
+export async function refreshShopping(
+  ctx: CurationContext,
+  raw: unknown = {},
+): Promise<ShoppingRefreshResult> {
+  const { list: listRef, dryRun } = parseInput(ShoppingRefreshSchema, raw);
+  const scope = await resolveShoppingList(onList(ctx, listRef));
+  const work = async (write: boolean): Promise<ShoppingRefreshResult> => {
+    const items = await itemsOf(ctx, scope);
+    const plan = await planShoppingRefresh(items, (slug) =>
+      readRecipe(ctx, slug),
+    );
+    const summary = refreshSummary(plan);
+    const answer = {
+      updated: plan.updated,
+      removed: plan.removed,
+      missing: plan.missing,
+      rewritten: plan.rewrite.map((item) => item.id),
+      sourced: plan.sourced,
+      summary,
+    };
+    if (!write) {
+      return { items, changed: false, dryRun: true, ...answer };
+    }
+    const gone = new Set(plan.removed.map((entry) => entry.id));
+    const removeLayers = await layersGoingWith(ctx, scope, items, gone);
+    const changed = await applyItems(
+      ctx,
+      scope,
+      { write: plan.rewrite, remove: [...gone], removeLayers },
+      `Refresh shopping list: ${summary}`,
+    );
+    return {
+      items: changed ? await itemsOf(ctx, scope) : items,
+      changed,
+      ...answer,
+      ...(changed && removeLayers.length > 0
+        ? { removedLayers: removeLayers }
+        : {}),
+    };
+  };
+  if (dryRun) return work(false);
+  return withWriteLock(ctx.contentDirectory, "shopping: refresh", async () => {
+    await assertNoMergeInProgress(ctx.contentDirectory);
+    await assertListWritable(ctx, scope);
+    return work(true);
   });
 }
 

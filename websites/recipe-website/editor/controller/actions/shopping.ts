@@ -16,6 +16,7 @@ import {
   promoteShoppingLayer,
   readShopping,
   readShoppingPlanNames,
+  refreshShopping,
   removeShoppingLayer,
   removeShoppingRule,
   setShoppingLayer,
@@ -30,6 +31,7 @@ import {
   type ShoppingListResult,
   type ShoppingMergeResult,
   type ShoppingPatchResult,
+  type ShoppingRefreshResult,
   type ShoppingRuleResult,
   type ShoppingRulesResult,
   type ShoppingSettingsResult,
@@ -144,6 +146,19 @@ export async function clearShoppingList(
   scope: "checked" | "all" = "checked",
 ): Promise<ShoppingActionResult<ShoppingClearResult>> {
   return signedIn((email) => clearShopping(on(email, list), { scope }));
+}
+
+/**
+ * 52d: "Refresh from the recipes" — the list's recipe lines read again, one
+ * commit; `dryRun` (the page's quiet hint) writes nothing.
+ */
+export async function refreshShoppingList(
+  list: string,
+  dryRun = false,
+): Promise<ShoppingActionResult<ShoppingRefreshResult>> {
+  return signedIn((email) =>
+    refreshShopping(on(email, list), dryRun === true ? { dryRun: true } : {}),
+  );
 }
 
 /** 50d: the lists, the main list first; `all` with the deleted ones. */

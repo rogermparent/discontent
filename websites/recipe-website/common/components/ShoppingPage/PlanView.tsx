@@ -22,6 +22,7 @@ import type {
   ShoppingView,
 } from "../../util/shoppingView";
 import { AsWrittenSwitch, ChangesPanel, LeftOffPanel } from "./Layers";
+import { RefreshFromRecipes } from "./Refresh";
 import type { ShoppingTidySurface } from "./Tidy";
 import { Walkthrough } from "./Walkthrough";
 import {
@@ -159,6 +160,10 @@ function Origins({
           );
         })}
       </ul>
+      {list.canRefresh &&
+        list.items.some((item) => item.recipe && !item.manual) && (
+          <RefreshFromRecipes list={list} />
+        )}
     </section>
   );
 }

@@ -93,6 +93,7 @@ import type {
 import type {
   ShoppingAddResult,
   ShoppingClearResult,
+  ShoppingRefreshResult,
   ShoppingLayerResult,
   ShoppingListResult,
   ShoppingMergeResult,
@@ -201,6 +202,7 @@ export type {
   SearchResult,
   ShoppingAddResult,
   ShoppingClearResult,
+  ShoppingRefreshResult,
   ShoppingLayerResult,
   ShoppingLayerListing,
   ShoppingListResult,
@@ -608,6 +610,11 @@ export interface CuratorBackend {
   patchShopping(raw: unknown): Promise<ShoppingPatchResult>;
   /** `{scope: "checked" | "all"}`, checked by default. */
   clearShopping(raw?: unknown): Promise<ShoppingClearResult>;
+  /**
+   * 52d: "Refresh from the recipes" — each recipe-sourced line read again
+   * from its recipe, ids and scale kept; `{dryRun: true}` writes nothing.
+   */
+  refreshShopping(raw?: unknown): Promise<ShoppingRefreshResult>;
   getShoppingSettings(): Promise<ShoppingSettingsResult>;
   updateShoppingSettings(raw: unknown): Promise<ShoppingSettingsResult>;
   /**

@@ -13,6 +13,7 @@ import {
   editSavedShoppingList,
   loadShoppingList,
   promoteShoppingListLayer,
+  refreshShoppingList,
   removeShoppingListLayer,
   removeShoppingListRule,
   setShoppingListLayer,
@@ -138,6 +139,7 @@ export default async function ShoppingListPage({
             setRule: setShoppingListRule.bind(null, listId),
             removeRule: removeShoppingListRule.bind(null, listId),
             promoteLayer: promoteShoppingListLayer.bind(null, listId),
+            refresh: refreshShoppingList.bind(null, listId),
           }}
           patchUrl={
             listId === "main"

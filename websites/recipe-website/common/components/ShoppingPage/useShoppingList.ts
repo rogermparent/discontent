@@ -12,6 +12,11 @@ import type { ShoppingMerge } from "../../util/shoppingMerges";
 import type { GramsBankEntry } from "../../util/gramsBank";
 import type { ShoppingLayer, ShoppingRule } from "../../util/shoppingLayers";
 import type { ShoppingItem, ShoppingSettings } from "../../util/shoppingTypes";
+import type {
+  RefreshMissing,
+  RefreshRemoval,
+  RefreshUpdate,
+} from "../../util/shoppingRefresh";
 import { MAIN_SHOPPING_LIST, listStorageKey } from "../../util/shoppingLists";
 
 export type { SyncStatus };
@@ -57,6 +62,18 @@ export interface ShoppingListState {
    * the page; no list action changes it.
    */
   grams?: GramsBankEntry[];
+}
+
+/** 52d: what "Refresh from the recipes" answers. */
+export interface ShoppingRefreshAnswer {
+  items: ShoppingItem[];
+  changed: boolean;
+  updated: RefreshUpdate[];
+  removed: RefreshRemoval[];
+  missing: RefreshMissing[];
+  removedLayers?: string[];
+  /** "3 lines updated, 1 gone". */
+  summary: string;
 }
 
 /** 50a: what a layer write answers. */
@@ -136,6 +153,15 @@ export interface ShoppingPageActions {
     input: unknown,
   ): Promise<ShoppingActionResult<ShoppingRulesAnswer>>;
   promoteLayer?(id: string): Promise<ShoppingActionResult<ShoppingRulesAnswer>>;
+  /**
+   * 52d: "Refresh from the recipes" — each recipe line read again from its
+   * recipe, one commit. `dryRun` writes nothing: the page asks it once,
+   * after it has hydrated, for the quiet "some lines changed" hint (Dd6).
+   * Without it the page offers no refresh.
+   */
+  refresh?(
+    dryRun?: boolean,
+  ): Promise<ShoppingActionResult<ShoppingRefreshAnswer>>;
 }
 
 /** 50c: what a rules-tier write answers: everything a rule can touch. */
@@ -253,6 +279,15 @@ export function useShoppingList({
   /* A tick refusal the person dismissed stays dismissed until a new one. */
   const [dismissedSync, setDismissedSync] = useState<string | undefined>();
   const [working, setWorking] = useState(false);
+  /* 52d: lines the dry run found changed in their recipes; a refresh's answer. */
+  const [stale, setStale] = useState(0);
+  const [refreshed, setRefreshed] = useState<
+    ShoppingRefreshAnswer | undefined
+  >();
+  /* 52d: the lines a refresh would drop, waiting on the person's yes. */
+  const [refreshDrops, setRefreshDrops] = useState<
+    RefreshRemoval[] | undefined
+  >();
   /*
    * Bumped by every applied write answer; a read started before one is
    * stale. A counter object, not a ref: `TickSync`'s `onItems`, made once
@@ -310,6 +345,27 @@ export function useShoppingList({
   useEffect(() => {
     reloadRef.current = reload;
   }, [reload]);
+
+  /*
+   * 52d (Dd6): once mounted, a dry run of Refresh — one read of each recipe
+   * on the list, off the page's render — for the quiet hint. A failure, or
+   * a write landing first, shows none.
+   */
+  useEffect(() => {
+    if (!actions.refresh) return;
+    let live = true;
+    const started = writes.value;
+    actions.refresh(true).then(
+      (result) => {
+        if (!live || isActionError(result) || writes.value !== started) return;
+        setStale(result.updated.length + result.removed.length);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [actions, writes]);
 
   /*
    * Mounted: pick up stored ticks. Hidden (phone locked, tab switched):
@@ -435,6 +491,22 @@ export function useShoppingList({
     });
   const unavailable = () =>
     Promise.resolve({ error: "Not available here", code: "usage" });
+  /*
+   * 52d: the refresh itself — ticks waiting to be sent go first, so the
+   * files it rewrites carry them; ticks for dropped lines go.
+   */
+  const refreshNow = async () => {
+    await ticks.flush();
+    const result = await run(
+      () => (actions.refresh ? actions.refresh() : unavailable()),
+      setItems,
+    );
+    if (result) {
+      ticks.forget(result.removed.map((entry) => entry.id));
+      setRefreshed(result);
+      setStale(0);
+    }
+  };
   const setLayers = (answer: ShoppingLayerAnswer) =>
     setState((current) => ({ ...current, layers: answer.layers }));
   const setRules = (answer: ShoppingRulesAnswer) =>
@@ -656,6 +728,53 @@ export function useShoppingList({
         () => (actions.promoteLayer ? actions.promoteLayer(id) : unavailable()),
         setRules,
       ),
+    /** 52d: the page can refresh from the recipes (the editor passed it). */
+    canRefresh: Boolean(actions.refresh),
+    /** 52d: lines that read differently in their recipes (the page's dry run). */
+    stale,
+    /** 52d: the last refresh's answer, for its notice. */
+    refreshed,
+    /** 52d: the lines a refresh would drop, while it asks to go ahead. */
+    refreshDrops,
+    /**
+     * 52d: "Refresh from the recipes". A dry run first: when it would drop
+     * lines, nothing is written until the person says yes
+     * (`confirmRefresh`); otherwise it refreshes at once.
+     */
+    refresh: async () => {
+      if (!actions.refresh) {
+        setActionError("Not available here");
+        return;
+      }
+      setRefreshed(undefined);
+      setWorking(true);
+      let dry: ShoppingActionResult<ShoppingRefreshAnswer>;
+      try {
+        dry = await actions.refresh(true);
+      } catch {
+        setActionError(UNREACHABLE);
+        return;
+      } finally {
+        setWorking(false);
+      }
+      if (isActionError(dry)) {
+        setActionError(dry.error);
+        return;
+      }
+      setActionError(undefined);
+      if (dry.removed.length > 0) {
+        setRefreshDrops(dry.removed);
+        return;
+      }
+      await refreshNow();
+    },
+    /** 52d: "Refresh and remove them": the drops the person saw, agreed. */
+    confirmRefresh: async () => {
+      setRefreshDrops(undefined);
+      await refreshNow();
+    },
+    /** 52d: "Cancel": no refresh, nothing written. */
+    cancelRefresh: () => setRefreshDrops(undefined),
     /** 49a: Split a merged row back into its names, one change. */
     splitMerge: (id: string) =>
       run(

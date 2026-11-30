@@ -10,6 +10,7 @@
  *   shopping remove <id…> | --recipe <slug> | --group <slug> | --for <slug>
  *                                       --for: what a sub-recipe's expansion added (39c)
  *   shopping clear [--all] [--yes]      the ticked items (or everything)
+ *   shopping refresh [--dry-run]        52d: each recipe line read again from its recipe
  *   shopping settings [set <key> <value…>]
  *   shopping merges                     "same thing, different names": proposals and decisions (49a)
  *   shopping merge <id> [--name …] [--amount …] [--note …]
@@ -78,6 +79,7 @@ import type {
   TidyDecisionResult,
   TidyModels,
   ShoppingClearResult,
+  ShoppingRefreshResult,
   ShoppingLayerListing,
   ShoppingLayerResult,
   ShoppingRuleResult,
@@ -306,6 +308,40 @@ const clearCommand: CommandDef<ShoppingClearResult> = {
     return result.changed
       ? `Cleared ${plural(result.removed.length, "item")}; ${plural(result.items.length, "item")} left`
       : "Nothing to clear.";
+  },
+};
+
+/**
+ * 52d: `shopping refresh` — "Refresh from the recipes": each line a recipe
+ * put on the list read again from that recipe as it is now, its id, tick
+ * and scale kept. `--dry-run` says what would change and writes nothing.
+ */
+const refreshCommand: CommandDef<ShoppingRefreshResult> = {
+  name: "shopping refresh",
+  usage:
+    "recipes shopping refresh [--dry-run]   each recipe line read again from its recipe (ticks and changes kept)",
+  options: { "dry-run": { type: "boolean" } },
+  run: ({ backend, options }) =>
+    backend.refreshShopping(
+      booleanOption(options, "dry-run") ? { dryRun: true } : {},
+    ),
+  format(result) {
+    const lines = [
+      result.dryRun ? `Would refresh: ${result.summary}` : result.summary,
+      ...result.updated.map(
+        (entry) => `  updated: ${entry.from} → ${entry.to} (${entry.recipe})`,
+      ),
+      ...result.removed.map(
+        (entry) => `  gone: ${entry.text} (${entry.recipe})`,
+      ),
+      ...result.missing.map(
+        (entry) =>
+          `  missing: ${entry.name ? `${entry.name} (${entry.recipe})` : entry.recipe} — ${plural(entry.ids.length, "item")} kept as they were`,
+      ),
+    ];
+    if (!result.dryRun && !result.changed) lines.push("No change.");
+    lines.push("Lines new in the recipes are not added.");
+    return lines.join("\n");
   },
 };
 
@@ -1077,6 +1113,7 @@ const commands: Record<string, CommandDef<unknown>> = {
   uncheck: checkCommand("uncheck"),
   remove: removeCommand,
   clear: clearCommand,
+  refresh: refreshCommand,
   settings: settingsCommand,
   merges: mergesCommand,
   merge: mergeCommand,

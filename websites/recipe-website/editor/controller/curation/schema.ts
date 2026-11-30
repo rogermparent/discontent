@@ -1123,6 +1123,15 @@ export const ShoppingClearSchema = z.strictObject({
   list: ShoppingListRefSchema.optional(),
 });
 
+/**
+ * 52d: "Refresh from the recipes" — each recipe-sourced line read again;
+ * `dryRun` says what would change and writes nothing.
+ */
+export const ShoppingRefreshSchema = z.strictObject({
+  list: ShoppingListRefSchema.optional(),
+  dryRun: z.boolean().optional(),
+});
+
 /** 50d: a saved list's name, as typed (one line). */
 const ShoppingListNameSchema = oneLine(80, "A list's name");
 
