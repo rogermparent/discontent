@@ -857,7 +857,7 @@ Closed 2026-11-29. All of 52a–52e merged (#381 52a, #383 52b, #382 52c,
   `/curator`, w02 preferred-source imports skip the hold, w03 case reruns
   after curator changes unasked, w04 a shorter prompt for Claude) and the
   phases' Roger to confirm items (a01–a03, b01–b04, c01–c02, d01–d04,
-  e01–e04). Unanswered at close.
+  e01–e04). Unanswered at close; answered 2026-11-30 (below).
 - **Housekeeping:** every epic 52 worktree and branch removed.
 - **Roger's own steps:** `pnpm deploy:pi` when convenient; answer the
   confirm page; optionally pre-approve
@@ -865,3 +865,19 @@ Closed 2026-11-29. All of 52a–52e merged (#381 52a, #383 52b, #382 52c,
   `.claude/settings.local.json` (with
   `Bash(.claude/skills/curator-drive/drive.sh approve:*)` under `ask` to
   keep approvals prompting).
+
+### Roger's answers (2026-11-30)
+
+All 21 rows OK.
+
+- **e02 (a question), yes:** "for N" after a dish's name scales the whole
+  plan. Built in epic 53 (53a).
+- **e04 (a question), yes:** the scorer counts a held `recipe_create` with a
+  source URL. 53a.
+- **w01, w02, w03, w04 approved:** every curation ask goes through
+  `/curator` (w01, the skill and CLAUDE.md in 53a); imports from preferred
+  sources skip the hold (w02, 53b); case reruns after curator code changes,
+  unasked (w03, a working rule); a shorter prompt for Claude (w04, 53d).
+- **d01, OK with a note:** "Ideally, something like butterm could look into
+  instructions to distinguish if it means butter or buttermilk." 53c.
+- Every other row: OK, no notes.
