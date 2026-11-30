@@ -114,6 +114,23 @@ describe("matchStoredLines (Dd1)", () => {
     expect(sameIngredient("1 cup butterm", "1 cup buttermilk")).toBe(true);
     expect(sameIngredient("1 cup syrup", "1 cup maple syrup")).toBe(true);
     expect(sameIngredient("1/2 cup water", "1/2 cup hot water")).toBe(true);
+    expect(
+      sameIngredient(
+        "1 cup chocolate chips",
+        "1 cup semi-sweet chocolate chips",
+      ),
+    ).toBe(true);
+    expect(
+      sameIngredient(
+        "2 tablespoons olive oil",
+        "2 tablespoons extra-virgin olive oil",
+      ),
+    ).toBe(true);
+    expect(sameIngredient("4 cups chicken broth", "4 cups chicken stock")).toBe(
+      true,
+    );
+    /* The cost (Roger to confirm 1): a transposed typo reads as gone. */
+    expect(sameIngredient("1 cup mlik", "1 cup milk")).toBe(false);
     expect(sameIngredient("1 tsp salt", "1 tsp pepper")).toBe(false);
     expect(sameIngredient("2 eggs", "1/2 cup applesauce")).toBe(false);
   });
