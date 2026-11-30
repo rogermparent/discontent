@@ -294,7 +294,20 @@ reason.
   butt" → "butter" and "pork mince" → "minced". Maine Potato Doughnuts is
   already fixed in the real repo, so the "butterm" case lives in the tests.
   Every Playwright fixture recipe: 0 completions (no existing tidy or edit
-  spec moves).
+  spec moves). **Re-measured after the review's fixes** (a fresh copy,
+  deleted after): still **1 completion** (white vin); known 9,654 (the
+  bar's names), in-recipe 309, no-match 180, the rest unchanged; no
+  `extends-name` refusal on the corpus.
+- **Review fixes** (3a949337; the review of 68f77994 had no blockers):
+  the bar's names (`CUTOFF_DRINK_NAMES`, Dc1) and the on-hand list in the
+  tidy — gin / ginger beer, rum / RumChata, port / portobello offer
+  nothing; the recipe's spelling kept ("gruy" → "Gruyère", "jalap" →
+  "jalapeño"), every place the line writes the cut-off completed, the
+  singular preferred (Dc3); the edit page's accepted and dismissed state
+  keyed by row, focus to Accept after Undo and to the row's line after
+  Dismiss, the bank entries saved this visit known (Dc7); Dc9 (never past
+  a known name: "brisket flat"); recipe + model cards capped at
+  `TIDY_LIMITS.suggestions` (Dc6).
 - **Tests:** `test/cutoffNames.test.ts` 14 (butterm; the two-word refusal
   and its reason; an inflection still two; a known name, the bank's names,
   pork butt and pork mince untouched; plurals; title and description not
@@ -306,6 +319,14 @@ reason.
   and warned, Accept a layer `by: you`, the commit "(from the recipe)",
   the view, the next run offering nothing; skipped not offered again and
   "butte" with butter and buttermilk offering nothing) and a parse case.
+  After the review: `cutoffNames.test.ts` 18 (+4: the bar's names; the
+  recipe's spelling, a sentence-opening capital lowered; the twice-written
+  word; Dc9 with brisket flat and green oni; the plural cases moved to the
+  singular — "pota" → "potato", "crea" → "cream", "blueberries" kept,
+  "quenepa"), `shoppingTidy.test.ts` +1 (the cap), and
+  `cutoff-names.spec` now writes a fifth line already reading what Accept
+  writes on line 2 (one note, no Undo of its own) and checks focus after
+  Undo and Dismiss.
 - **Gates** (at 64ceeaf1): `recipe-editor` typecheck and export
   `tsc --noEmit` clean; `test/cutoffNames.test.ts` +
   `test/shoppingTidy.test.ts` 33/33. Playwright in Docker, production:
@@ -327,6 +348,17 @@ reason.
      dropped (Dc6).
   4. No import rule (Dc8): the import's draft opens in the edit form, so
      the same offer appears there before Save.
+  5. The singular wins (Dc3, the review): "2 lb pota" with "the potatoes"
+     becomes "2 lb potato", not "potatoes"; the shopping name is the same
+     either way. Keep, or keep the plural when the line counts more than
+     one?
+  6. The bar's names are a built-in list (`CUTOFF_DRINK_NAMES`), not the
+     live `spirit` term tree (the edit page has no terms to read); a new
+     spirit term needs a line there. The tidy also reads the on-hand list.
+  7. Dc9: a line that already names something ("brisket flat") is
+     completed only into another known name, so a real cut-off after a
+     known word ("chicken stoc" when "chicken stock" is not in the lists)
+     is offered nothing.
 
 ## 53b — Preferred-source imports approved by the curator
 

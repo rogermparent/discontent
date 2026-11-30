@@ -174,7 +174,7 @@ export const CUTOFF_KNOWN_EXTRA: readonly string[] = [
  * "port" beside "portobello" likewise. The drink `spirit` term's children
  * (beer, brandy, cider, coffee, gin, liqueur, rum, sake, tea, tequila,
  * vermouth, vodka, whiskey, wine), what they hold, and the bar's mixers.
- * The shopping tidy adds the on-hand list's own names too.
+ * The shopping tidy adds the bar inventory's own names too.
  */
 export const CUTOFF_DRINK_NAMES: readonly string[] = [
   /* spirits */
@@ -327,7 +327,7 @@ export function builtInVocabulary(): CutoffVocabulary {
 
 /**
  * The built-in vocabulary with the caller's names added (a bank's keys, the
- * on-hand list).
+ * bar inventory).
  */
 export function cutoffVocabulary(
   extra: Iterable<string> = [],
