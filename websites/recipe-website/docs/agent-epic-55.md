@@ -187,6 +187,58 @@ the named plan and the dish in code, then hold one `group_remove_item`
 run (server clock ≠ browser clock) and passes on the real date. Find why
 focus depends on time; fix it if it's real, else record why it's harmless.
 
+### Results
+
+**Cause: the same race as 55a, on the page's Split handler.** The test
+clicks "Split all-purpose flour back into its lines" and expects focus on
+the first row the merge became (`2 cups all purpose flour`'s checkbox).
+`split` in `ShoppingPage/index.tsx` awaited `list.splitMerge(id)`, set the
+status text, and queued `requestAnimationFrame` to focus
+`[data-key="name:<key>"] input`. The rows it became exist only after React
+renders the new `merges`, and an update after an `await` renders in a later
+Scheduler task. If the frame comes first, `querySelector` finds nothing,
+`focus()` is never called and nothing retries. The status text still
+arrives, so `toHaveText` on `shopping-split-status` passed and
+`toBeFocused` failed on every poll.
+
+**Why the forced date failed it 3/3.** Not a date on the page: nothing here
+reads one. With the server's clock two months ahead of the browser's, what
+changes is timing and state: the action's response and its commit land
+differently against the frame. I have not been able to run the forced-date
+Docker run tonight (override: no local Playwright), so this is the fit to
+the evidence, not a measured proof: the race is real in the code, the
+unit test below fails on it with no frame at all, and 54d's note shows the
+skew-only run as the only one that failed. **Roger to confirm** by rerunning
+54d's forced-date `shopping-merge` run after this merges.
+
+**Fix.** `split` bumps a `splitFocus` counter (with the decision's keys) in
+the same batch as the status text; a `useEffect` on it focuses the first
+row that exists, after React has committed. The same change in
+`LeftOffPanel.restore` (`Layers.tsx`): its focus (the summary, or the
+restored row once the last is back) also followed an `await` and a rAF; it
+is now a `restored` counter and an effect.
+
+**Left alone, on purpose.** `ChangesPanel.said` focuses the `<h2>`, which
+is always mounted and focusable (`tabIndex=-1`), so an early frame is
+harmless. The four `Walkthrough.tsx` handlers (`toggleEdit` x2, "Tell the
+model…" x2) run synchronously inside a click, and React flushes a discrete
+event's updates before the next frame, so the edit field / note box is
+there when the frame fires (the Edit test's `toBeFocused` has no await in
+its path and was green in the forced-date run).
+
+**Test.** `test/shoppingFocusAfterAwait.test.tsx` stubs
+`requestAnimationFrame` so no frame comes, and checks Split (the whole
+`ShoppingPage`, a stubbed `splitMerge` that answers after 20 ms) and
+Restore (`LeftOffPanel` in a harness that removes the entry after an
+await). Both fail on the old code and pass on the new.
+
+**Gates:** `vitest run test/shoppingFocusAfterAwait.test.tsx` through
+`heavy.sh`: 2/2 on the fix, 2 failed of 2 on the old components. The
+`recipe-editor` typecheck sat in the heavy queue for over 40 minutes behind
+other lanes and had not started when this was committed (the change is two
+hooks and a state pair; CI runs it, with the full vitest run). No Playwright locally (tonight's
+override); CI's Playwright shards are the gate for `shopping-merge.spec`.
+
 ## Close-out
 
 (Orchestrator: merges, reruns, Roger to confirm.)
