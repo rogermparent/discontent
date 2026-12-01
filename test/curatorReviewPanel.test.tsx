@@ -222,3 +222,23 @@ describe("a taken slug in the review panel (54a review, finding 1)", () => {
     );
   });
 });
+
+describe("the status line after Save (55a)", () => {
+  it("focuses the status line once it says what Save did, frame or no frame", async () => {
+    const applied: CuratorReviewCall = {
+      ...PLAIN,
+      state: "applied",
+      decidedAt: 2,
+    };
+    stubEditor(reviewOf([applied]));
+    /* No animation frame ever comes (a backgrounded tab; or, as on a busy
+     * runner, not before React commits): focus must not wait on one. */
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    const onSaved = panel(reviewOf([PLAIN]));
+    const status = screen.getByTestId("curator-review-status");
+    fireEvent.click(screen.getByRole("button", { name: "Save 1 change" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.activeElement).toBe(status));
+    expect(status.textContent).toBe("Saved 1.");
+  });
+});
