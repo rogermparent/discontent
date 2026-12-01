@@ -189,6 +189,16 @@ const PLANS: Readonly<Record<AgentIntent, readonly StepDef[]>> = {
     },
   ],
   plan: [
+    /* 55c: "take the pernil off my Christmas plan", 56c: "replace my
+     * Christmas plan with …" — shown once run, first, as it runs first. */
+    {
+      key: "named",
+      title: "Read the plan you named",
+      about: "its dishes as they are now",
+      who: "code",
+      match: tool("group_get"),
+      quiet: true,
+    },
     {
       key: "read",
       title: "Read the ask",
@@ -225,6 +235,16 @@ const PLANS: Readonly<Record<AgentIntent, readonly StepDef[]>> = {
       optional: true,
       detail: (stats) => stats.tally,
     },
+    /* 56c: "replace my Christmas plan with …" — shown once run, before the
+     * plan's own hold, as Replace is held before Save as a new plan. */
+    {
+      key: "replace",
+      title: "Hold the replacement for your OK",
+      about: "Replace the plan, or save the new list as a plan of its own",
+      who: "code",
+      match: tool("group_set_items"),
+      quiet: true,
+    },
     {
       key: "hold",
       title: "Hold the plan for your OK",
@@ -232,30 +252,12 @@ const PLANS: Readonly<Record<AgentIntent, readonly StepDef[]>> = {
       who: "code",
       match: tool("group_create"),
     },
-    /* 55c: "take the pernil off my Christmas plan" — shown once run. */
-    {
-      key: "named",
-      title: "Read the plan you named",
-      about: "its dishes, to find the one to take off",
-      who: "code",
-      match: tool("group_get"),
-      quiet: true,
-    },
     {
       key: "remove",
       title: "Hold the change for your OK",
       about: "the dish off the plan waits as a card: Save, or Skip",
       who: "code",
       match: tool("group_remove_item"),
-      quiet: true,
-    },
-    /* 56c: "replace my Christmas plan with …" — shown once run. */
-    {
-      key: "replace",
-      title: "Hold the replacement for your OK",
-      about: "Replace the plan, or save the new list as a plan of its own",
-      who: "code",
-      match: tool("group_set_items"),
       quiet: true,
     },
   ],

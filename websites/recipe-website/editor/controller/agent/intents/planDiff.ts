@@ -63,3 +63,28 @@ export function diffWords(diff: {
   ].filter(Boolean);
   return parts.length ? parts.join(", ") : "nothing changes";
 }
+
+/**
+ * 56c review 1: a plan's items as keys, in order — a recipe's slug, a
+ * nested plan's `group:<slug>` — from `group_get`'s `items` (or a group's
+ * own). What Replace held against, and what the review reads again.
+ */
+export function planItemKeys(items: unknown): string[] {
+  if (!Array.isArray(items)) return [];
+  return items.flatMap((each): string[] => {
+    if (!each || typeof each !== "object") return [];
+    const item = each as Record<string, unknown>;
+    if (typeof item.group === "string" && item.group) {
+      return [`group:${item.group}`];
+    }
+    return typeof item.recipe === "string" && item.recipe ? [item.recipe] : [];
+  });
+}
+
+/** Whether two key lists are the same items in the same order. */
+export function sameItemKeys(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
+  return a.length === b.length && a.every((key, index) => key === b[index]);
+}

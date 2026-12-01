@@ -36,9 +36,17 @@ import {
 } from "../websites/recipe-website/editor/controller/agent/intents/planDiff";
 import { removalAsk } from "../websites/recipe-website/editor/controller/agent/intents/planRemove";
 import {
+  carryKept,
   replaceAsk,
   rowsNow,
 } from "../websites/recipe-website/editor/controller/agent/intents/planReplace";
+import {
+  planItemKeys,
+  sameItemKeys,
+} from "../websites/recipe-website/editor/controller/agent/intents/planDiff";
+import { planName } from "../websites/recipe-website/editor/controller/agent/intents/shopping";
+import { planProgress } from "../websites/recipe-website/editor/controller/agent/planSteps";
+import { readJobLog } from "../websites/recipe-website/editor/controller/jobs/store";
 import {
   alternativePairs,
   heldCalls,
@@ -55,6 +63,7 @@ import {
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
 import {
+  addItem,
   createGroup,
   getGroup,
   listGroups,
@@ -115,8 +124,28 @@ describe("a replace ask, read in code (56c)", () => {
         { plan: "the christmas plan", list: "the pernil" },
       ],
       [
-        "make my Christmas plan the pernil and a pie instead",
+        "make my Christmas plan just the pernil and a pie instead",
         { plan: "my christmas plan", list: "the pernil and a pie" },
+      ],
+      [
+        "make my Christmas plan only the pernil",
+        { plan: "my christmas plan", list: "the pernil" },
+      ],
+      [
+        "redo my Thanksgiving plan from scratch with the turkey and two pies",
+        { plan: "my thanksgiving plan", list: "the turkey and two pies" },
+      ],
+      [
+        "make my Christmas plan from scratch with the pernil",
+        { plan: "my christmas plan", list: "the pernil" },
+      ],
+      [
+        "replace that Christmas plan with the pernil",
+        { plan: "that christmas plan", list: "the pernil" },
+      ],
+      [
+        "replace my Christmas plan with mac and cheese and a salad",
+        { plan: "my christmas plan", list: "mac and cheese and a salad" },
       ],
       [
         "replace this week's plan with five vegetarian dinners",
@@ -153,9 +182,141 @@ describe("a replace ask, read in code (56c)", () => {
       "take the pernil off my Christmas plan",
       "replace my Christmas plan",
       "what should replace the turkey on my Thanksgiving plan?",
+      /* Review 4: "redo" and "make … instead" with one tweak are no
+       * replace — only their whole-list forms are. */
+      "redo my Christmas menu with a lighter dessert",
+      "rework my Christmas plan with a lighter dessert",
+      "make my Christmas menu a lighter dessert instead",
+      "make my Christmas plan the pernil and a pie instead",
+      "redo my Christmas plan from scratch",
     ]) {
       expect(replaceAsk(ask), ask).toBeUndefined();
     }
+  });
+
+  it("reads a new list that goes on as going on, so nothing is held (review 2)", () => {
+    const cases: [string, { list: string; rest: string }][] = [
+      [
+        "replace my Christmas plan with the pernil but drop the cookies",
+        { list: "the pernil", rest: "but drop the cookies" },
+      ],
+      [
+        "replace my Christmas plan with the pernil and take the turkey off my Thanksgiving plan",
+        {
+          list: "the pernil",
+          rest: "and take the turkey off my thanksgiving plan",
+        },
+      ],
+      [
+        "replace my Christmas plan with everything except the gingerbread cookies",
+        { list: "everything", rest: "except the gingerbread cookies" },
+      ],
+      [
+        "replace my Christmas plan with the same but without the gingerbread",
+        { list: "the same", rest: "but without the gingerbread" },
+      ],
+      [
+        "replace my Christmas plan with the pernil, then add it to the shopping list",
+        { list: "the pernil", rest: "then add it to the shopping list" },
+      ],
+      [
+        "replace my Christmas plan with the ham instead of the pernil",
+        { list: "the ham", rest: "instead of the pernil" },
+      ],
+      [
+        "swap out my Christmas plan for the pernil and remove the cookies",
+        { list: "the pernil", rest: "and remove the cookies" },
+      ],
+    ];
+    for (const [ask, read] of cases) {
+      expect(replaceAsk(ask), ask).toEqual({
+        plan: "my christmas plan",
+        ...read,
+      });
+    }
+  });
+
+  it("keys a plan's items in order, a nested plan's as group: (review 1)", () => {
+    const keys = planItemKeys([
+      { recipe: "pernil", label: "Main" },
+      { group: "cookie-plate" },
+      { note: "no slug" },
+      "junk",
+    ]);
+    expect(keys).toEqual(["pernil", "group:cookie-plate"]);
+    expect(planItemKeys(undefined)).toEqual([]);
+    expect(sameItemKeys(keys, ["pernil", "group:cookie-plate"])).toBe(true);
+    expect(sameItemKeys(keys, ["group:cookie-plate", "pernil"])).toBe(false);
+    expect(sameItemKeys(keys, ["pernil"])).toBe(false);
+  });
+
+  it("strips every word a plan phrase starts with from its name (review 5)", () => {
+    expect(planName("that Christmas plan")).toBe("Christmas");
+    expect(planName("this Christmas menu")).toBe("Christmas");
+    expect(planName("your Christmas plan")).toBe("Christmas");
+    expect(planName("that meal plan for Christmas")).toBe("Christmas");
+    /* A week stays a week: `weekAsked` reads it. */
+    expect(planName("this week's plan")).toBe("this week");
+    expect(planName("that plan")).toBe("");
+  });
+
+  it("carries a kept dish's label, scale and note; the ask's servings win (review 3)", () => {
+    expect(
+      carryKept(
+        [
+          { slug: "pernil", name: "Pernil", label: "Main", how: "named" },
+          {
+            slug: "gingerbread-cookies",
+            name: "G",
+            label: "Dish",
+            how: "named",
+          },
+          {
+            slug: "sugar-cookies",
+            name: "S",
+            label: "Dessert",
+            how: "named",
+            servings: 8,
+            scale: "2",
+          },
+        ],
+        [
+          {
+            slug: "gingerbread-cookies",
+            name: "G",
+            label: "Cookie",
+            note: "bake ahead",
+            scale: "2",
+          },
+          {
+            slug: "sugar-cookies",
+            name: "S",
+            label: "Cookie",
+            scale: "3",
+            note: "x",
+          },
+          { slug: "pernil", name: "Pernil plate", sub: true },
+        ],
+      ),
+    ).toEqual([
+      { slug: "pernil", name: "Pernil", label: "Main", how: "named" },
+      {
+        slug: "gingerbread-cookies",
+        name: "G",
+        label: "Cookie",
+        how: "named",
+        scale: "2",
+        note: "bake ahead",
+      },
+      {
+        slug: "sugar-cookies",
+        name: "S",
+        label: "Cookie",
+        how: "named",
+        servings: 8,
+        scale: "2",
+      },
+    ]);
   });
 
   it("is a plan's ask by the rules, and no removal (55c runs first)", () => {
@@ -164,7 +325,7 @@ describe("a replace ask, read in code (56c)", () => {
       "redo the Thanksgiving plan as a vegetarian menu for 6",
       "swap out my Christmas plan for the pernil",
       "start the Christmas plan over with the pernil",
-      "make my Christmas plan the pernil and a pie instead",
+      "make my Christmas plan just the pernil and a pie instead",
     ]) {
       expect(guessIntent(ask)?.id, ask).toBe("plan");
       expect(removalAsk(ask), ask).toBeUndefined();
@@ -197,14 +358,26 @@ describe("a replace ask, read in code (56c)", () => {
     expect(
       rowsNow({
         items: [
-          { recipe: "pernil", name: "Pernil", label: "Main", scale: "2" },
+          {
+            recipe: "pernil",
+            name: "Pernil",
+            label: "Main",
+            scale: "2",
+            note: "slice thin",
+          },
           { recipe: "ghost", label: "Wed", missing: true },
           { group: "cookie-plate", name: "Cookie Plate" },
           { note: "no slug" },
         ],
       }),
     ).toEqual([
-      { slug: "pernil", name: "Pernil", label: "Main", scale: "2" },
+      {
+        slug: "pernil",
+        name: "Pernil",
+        label: "Main",
+        scale: "2",
+        note: "slice thin",
+      },
       { slug: "ghost", name: "ghost", label: "Wed", missing: true },
       { slug: "cookie-plate", name: "Cookie Plate", sub: true },
     ]);
@@ -448,7 +621,7 @@ describe("the plan intent replaces a named plan, held two ways (56c)", () => {
     await seed();
     await christmasBaking();
     const before = await groupCount();
-    const { result, records, calls } = await run(
+    const { result, records, calls, job } = await run(
       "replace my Christmas plan with the pernil",
       readOf("the pernil"),
     );
@@ -493,7 +666,14 @@ describe("the plan intent replaces a named plan, held two ways (56c)", () => {
         { name: heldNow[0].tool, input: heldNow[0].input },
         heldNow[0].held,
       ),
-    ).toBe("Replace the dishes of the plan christmas-baking");
+    ).toBe("Replace the dishes of the plan “Christmas Baking”");
+    /* Review 1: Replace is held against the plan's items as they stood. */
+    expect(heldNow[0].held.expectItems).toEqual([
+      "my-favorite-spritz-cookies",
+      "gingerbread-cookies",
+      "double-chocolate-crinkle-cookies",
+    ]);
+    expect(heldNow[1].held.expectItems).toBeUndefined();
 
     const outcome = planOf(result)!;
     expect(outcome).toMatchObject({
@@ -537,6 +717,19 @@ describe("the plan intent replaces a named plan, held two ways (56c)", () => {
     ]);
     expect(await groupCount()).toBe(before);
     expect(score(records, result, caseT())).toMatchObject({ matched: true });
+
+    /* Review 7: /curator's steps in the order they ran — the plan read,
+     * then the new list, then Replace held before Save as a new plan. */
+    const { lines: log } = await readJobLog(dir, job);
+    const steps = planProgress("plan", log, { ended: true, done: true });
+    const ran = steps
+      .filter((step) => step.state === "done")
+      .map((step) => step.key);
+    expect(ran[0]).toBe("named");
+    expect(ran.indexOf("replace")).toBeLessThan(ran.indexOf("hold"));
+    expect(steps.find((step) => step.key === "named")?.about).toBe(
+      "its dishes as they are now",
+    );
   });
 
   it("Replace: the review runs the held group_set_items and skips the new plan", async () => {
@@ -642,6 +835,174 @@ describe("the plan intent replaces a named plan, held two ways (56c)", () => {
       "applied",
       "discarded",
     ]);
+  });
+
+  it("fails Replace, writing nothing, when the plan changed since the run (review 1)", async () => {
+    await seed();
+    await christmasBaking();
+    const { records, job } = await run(
+      "replace my Christmas plan with the pernil",
+      readOf("the pernil"),
+    );
+    const [set, create] = heldCalls(records);
+    /* Between the run and the review, a dish goes on the plan. */
+    await addItem(ctx, "christmas-baking", { recipe: "sugar-cookies" });
+    const review = await applyReview(
+      job,
+      [
+        { call: set.id, apply: true },
+        { call: create.id, apply: false },
+      ],
+      { ctx, dir, testing: { allowHosts: ["127.0.0.1"] } },
+    );
+    const replaced = review.calls.find((call) => call.id === set.id)!;
+    expect(replaced.state).toBe("failed");
+    expect(replaced.error).toMatch(
+      /^The plan changed since this run \(now: .*Sugar Cookies\), so nothing was written; ask again\.$/,
+    );
+    /* The plan is as the person left it. */
+    expect(await itemsOf("christmas-baking")).toEqual([
+      "my-favorite-spritz-cookies",
+      "gingerbread-cookies",
+      "double-chocolate-crinkle-cookies",
+      "sugar-cookies",
+    ]);
+  });
+
+  it("runs Replace when the plan is as it was held, even after a reorder elsewhere", async () => {
+    await seed();
+    await christmasBaking();
+    await createGroup(ctx, {
+      name: "Weeknights",
+      kind: "meal-plan",
+      items: ["roast-turkey"],
+    });
+    const { records, job } = await run(
+      "replace my Christmas plan with the pernil",
+      readOf("the pernil"),
+    );
+    const [set] = heldCalls(records);
+    /* Another plan changing is no reason to refuse this one. */
+    await addItem(ctx, "weeknights", { recipe: "pernil" });
+    const review = await applyReview(job, [{ call: set.id, apply: true }], {
+      ctx,
+      dir,
+      testing: { allowHosts: ["127.0.0.1"] },
+    });
+    expect(review.calls.find((call) => call.id === set.id)?.state).toBe(
+      "applied",
+    );
+    expect(await itemsOf("christmas-baking")).toEqual(["pernil"]);
+  });
+
+  it("holds nothing, and reads no model, when the new list goes on (review 2)", async () => {
+    await seed();
+    await christmasBaking();
+    const before = await groupCount();
+    for (const ask of [
+      "replace my Christmas plan with the pernil but drop the cookies",
+      "replace my Christmas plan with the pernil and take the turkey off my Thanksgiving plan",
+      "replace my Christmas plan with everything except the gingerbread cookies",
+      "replace my Christmas plan with the same but without the gingerbread",
+    ]) {
+      const { result, records, calls } = await run(ask, readOf("the pernil"));
+      expect(calls, ask).toEqual([]);
+      expect(held(records), ask).toEqual([]);
+      expect(result.outcome, ask).toMatchObject({ kind: "plan", changes: [] });
+      expect(result.text, ask).toContain(
+        "I read this as replacing “my christmas plan” with “",
+      );
+      expect(result.text, ask).toContain(
+        "so I changed nothing and made no plan",
+      );
+      expect(result.text, ask).toContain(
+        "One card for each part of an ask is coming",
+      );
+    }
+    expect(await itemsOf("christmas-baking")).toHaveLength(3);
+    expect(await groupCount()).toBe(before);
+  });
+
+  it("keeps a kept dish's label, scale and note, and shows them (review 3)", async () => {
+    await seed();
+    await createGroup(ctx, {
+      name: "Christmas Dinner",
+      kind: "meal-plan",
+      items: [
+        { recipe: "roast-turkey", label: "Main" },
+        {
+          recipe: "gingerbread-cookies",
+          label: "Cookie tray",
+          scale: "2",
+          note: "bake the day before",
+        },
+      ],
+      tags: ["christmas"],
+    });
+    const { result, records } = await run(
+      "replace my Christmas Dinner plan with the pernil and the gingerbread cookies",
+      readOf("the pernil", "the gingerbread cookies"),
+    );
+    const [set, create] = held(records);
+    const kept = {
+      recipe: "gingerbread-cookies",
+      label: "Cookie tray",
+      scale: "2",
+      note: "bake the day before",
+    };
+    expect(set).toMatchObject({
+      tool: "group_set_items",
+      input: {
+        group: "christmas-dinner",
+        items: [{ recipe: "pernil", label: "Dish" }, kept],
+      },
+    });
+    expect(create).toMatchObject({
+      tool: "group_create",
+      input: { group: { items: [{ recipe: "pernil", label: "Dish" }, kept] } },
+    });
+    const outcome = planOf(result)!;
+    expect(outcome.items[1]).toMatchObject({
+      slug: "gingerbread-cookies",
+      label: "Cookie tray",
+      scale: "2",
+      note: "bake the day before",
+    });
+    expect(outcome.replaces?.before[1]).toMatchObject({
+      slug: "gingerbread-cookies",
+      note: "bake the day before",
+    });
+    expect(result.text).toContain(
+      "Cookie tray: Gingerbread Cookies ×2 (“bake the day before”)",
+    );
+    expect(result.text).toContain("1 kept, 1 added, 1 dropped");
+  });
+
+  it("makes an ordinary new plan of “redo my Christmas menu with a lighter dessert” (review 4)", async () => {
+    await seed();
+    await christmasBaking();
+    const { result, records } = await run(
+      "redo my Christmas menu with a lighter dessert",
+      readOf("sugar cookies"),
+      { intent: "plan" },
+    );
+    expect(held(records).map((call) => call.tool)).toEqual(["group_create"]);
+    expect(planOf(result)?.replaces).toBeUndefined();
+    expect(await itemsOf("christmas-baking")).toHaveLength(3);
+  });
+
+  it("finds “that Christmas plan” by its name's words (review 5)", async () => {
+    await seed();
+    await christmasBaking();
+    const { result, records } = await run(
+      "replace that Christmas plan with the pernil",
+      readOf("the pernil"),
+    );
+    expect(held(records).map((call) => call.tool)).toEqual([
+      "group_set_items",
+      "group_create",
+    ]);
+    expect(planOf(result)?.replaces?.slug).toBe("christmas-baking");
   });
 
   it("makes an ordinary new plan when no plan has that name, and says so", async () => {

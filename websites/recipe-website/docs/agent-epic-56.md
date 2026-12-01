@@ -155,10 +155,15 @@ changed yet, and what Replace, Save as a new plan and Skip each do.
   in `cardCallIds` (both held calls belong to the card, so no review panel
   shows beside it), and one branch in `ResultCards`.
 - `planSteps.ts`: a quiet "replace" step ("Hold the replacement for your
-  OK") on `group_set_items`.
+  OK") on `group_set_items`. Since the review fixes the plan's steps are
+  listed in the order a run takes them: "Read the plan you named" ("its
+  dishes as they are now", for 55c's removal too) first, then the new
+  list's steps, then Replace before the plan's own hold.
 - `held.ts` `heldPhrase`: a held `group_set_items` now reads "Replace the
-  dishes of the plan <slug>". Before, it read "Change a plan", because it
-  looked for `input.slug`, which the tool doesn't have.
+  dishes of the plan “Christmas Baking”" (the plan's name, which the
+  plan's code stamps on the held call; a slug when no name was stamped).
+  Before, it read "Change a plan", because it looked for `input.slug`,
+  which the tool doesn't have.
 - Case runner: `ChangeCase` takes `alsoHeld` (tools each held exactly once
   beside `tool`) and `onlyHeld` (no other held write), in `agentMeasure.ts`
   and `agent-measure.ts`. **Case t**: "replace my Christmas plan with the
@@ -170,9 +175,11 @@ changed yet, and what Replace, Save as a new plan and Skip each do.
 **Decisions.**
 
 - **Dc1 — the replace ask, read in code (D3).** The verbs are "replace
-  <plan> with", "redo / re-do / remake / rework / rebuild <plan> as / with
-  / into", "swap (out) <plan> (out) for", "start <plan> over with / as",
-  "start over (on) <plan> with", and "make <plan> … instead". The plan
+  <plan> with", "redo / re-do / remake / rework / rebuild <plan> as / from
+  scratch with", "swap (out) <plan> (out) for", "start <plan> over with /
+  as", "start over (on) <plan> with", and "make <plan> just / only …
+  (instead)" or "make <plan> from scratch with" (Dc1-1 narrowed "redo" and
+  "make"). The plan
   phrase needs "my", "the", "our", "this", "that" or "your", up to five
   name words, then "plan" or "menu" (or "the plan for X"). No name word
   may be on, in, from, off, with, into or onto, so "replace the pernil on
@@ -229,6 +236,70 @@ changed yet, and what Replace, Save as a new plan and Skip each do.
   focus through a counter and a `useEffect`, once the decided words have
   rendered. There is no rAF.
 
+**Review fixes** (on `ff289170`; the decisions they add or amend).
+
+- **Dc1-1 — "redo" and "make … instead" only in their whole-list forms**
+  (review 4, the orchestrator's call). "Redo my Christmas menu with a
+  lighter dessert" read as a replace, and the whole plan became one
+  dessert. Now "redo / rework / remake / rebuild <plan>" counts only with
+  "as …" or "from scratch (with / as / :) …", and "make <plan> …" only
+  with "just" / "only" ("make my Christmas plan just the pernil and a
+  pie instead") or "from scratch with …". "Redo X with <one tweak>",
+  "make my Christmas menu a lighter dessert instead" and "make my
+  Christmas plan the pernil and a pie instead" go the ordinary plan way:
+  one held `group_create`, the old plan untouched. "Replace", "swap out"
+  and "start over" are unchanged.
+- **Dc1-2 — every word a plan phrase starts with is stripped from its
+  name** (review 5). `planName` (`shopping.ts`) stripped "the", "my" and
+  "our" only, so "replace that Christmas plan with …" looked for a plan
+  called "that christmas". It now strips "this", "that" and "your" too —
+  but "this week's plan" stays "this week", which `weekAsked` reads. 55c's
+  removal and 54c's shopping list use the same `planName`.
+- **Dc7-1 — a kept dish keeps its row** (review 3). `planGroupItems` wrote
+  a kept dish as `{recipe, label: "Dish"}`, so Replace lost the row's
+  label, note and scale. `carryKept` (`planReplace.ts`) now gives a dish
+  on both lists the old row's label (every label a plan's code gives is a
+  default: "Dish", "Main"…), and its scale and note unless the ask said
+  how many it serves (then the ask's scale and "8 servings" note win). The
+  same list goes to Replace and to Save as a new plan. `PlanItem` and
+  `PlanRowNow` gain `note`; the card shows "Note: …" under a row in Before
+  and After, and the answer's Now and As you asked lines show "×2 (“bake
+  the day before”)". Dc7 (Kept by recipe) is unchanged.
+- **Dc10 — Replace never overwrites a plan that changed since the run**
+  (review 1). The held `group_set_items` carries `held.expectItems`: the
+  plan's items as they stood when it was held, in order (a recipe's slug,
+  a nested plan's `group:<slug>`; `planItemKeys`, `planDiff.ts`), stamped
+  by `IntentRun.tool` as `alternativeTo` is. `applyReview` reads the plan
+  again (`group_get`) just before it runs the call
+  (`replacedPlanChanged`); if the keys differ, or the plan can't be read,
+  the call fails — "The plan changed since this run (now: …), so nothing
+  was written; ask again." — and nothing is written. The card shows it as
+  Failed with those words. A label or note changed in between is not
+  caught (the keys are the dishes). A write landing between the re-read
+  and the set is not caught either: the window is one Save's two tool
+  calls.
+- **Dc11 — a new list that goes on holds nothing** (review 2; 55c's
+  Dc2-2, until 56b). `replaceAsk` ran before the removal backstop, so
+  "replace my Christmas plan with the pernil but drop the cookies" was a
+  replace, and the read could pick the very dish to leave out. Now a list
+  with "but", "except", "without", "minus", "other than", "apart from",
+  "instead of", "leave out", "not the", a second clause ("and / then /
+  also / , / ;" before a verb such as take, add, put, remove, drop, make,
+  plan, keep) or a removal's words (55c's `REMOVAL_WORDS`) is split into
+  `list` and `rest`, and `runPlanReplace` holds nothing, makes no model
+  call, and answers "I read this as replacing “my christmas plan” with “the
+  pernil”, but the ask goes on (“but drop the cookies”), so I changed
+  nothing and made no plan … One card for each part of an ask is coming;
+  for now, ask for the whole new list …, then the rest." A dish name
+  holding "drop" ("lemon drop martinis") is caught too: safe, if wordy.
+- **Dc5-1 — a follow-up run's panel ticks one of the pair** (review 6).
+  The card takes both calls only on the replace run's own page; on a
+  follow-up run the review panel listed both ticked, and Save was refused
+  whole. Now the panel ticks the first and leaves the call whose
+  `alternativeTo` names it unticked; ticking one unticks the other. Each
+  of the two says "One of two choices for one change, with “…”: one of
+  them is saved at most.", and whether it is ticked.
+
 **Tests.**
 
 - `test/curatorPlanReplace.test.ts` (new, 16 tests). The replace ask is
@@ -260,6 +331,30 @@ changed yet, and what Replace, Save as a new plan and Skip each do.
   focused. A second run's Save as a new plan makes `week-of-may-4-new` and
   leaves the old plan's three items.
 
+- Review fixes (`test/curatorPlanReplace.test.ts`, now 26 tests;
+  `test/curatorReviewPanel.test.tsx`, 3 more):
+  - Dc1-1: the whole-list forms read (5 more phrasings), the tweak forms
+    don't (5 more), and "redo my Christmas menu with a lighter dessert"
+    holds one `group_create` and leaves Christmas Baking as it was.
+  - Dc1-2: `planName` for this / that / your and a week; "replace that
+    Christmas plan with the pernil" holds the pair on Christmas Baking.
+  - Dc7-1: `carryKept` (label, scale and note kept; the ask's servings
+    win; a nested plan's row ignored), `rowsNow` reads a note, and end to
+    end a kept row's label, scale and note go to both held calls, the
+    outcome and the answer.
+  - Dc10: `planItemKeys` and `sameItemKeys`; Replace's `expectItems` is
+    the plan's three cookies; a dish added between the run and the review
+    fails Replace with "The plan changed since this run (now: … Sugar
+    Cookies) …" and the plan keeps all four; another plan changing doesn't
+    stop it.
+  - Dc11: seven asks that go on split into list and rest; four end to end
+    make no model call, hold nothing, write nothing and say so.
+  - Review 7: case t's run lists "Read the plan you named" first and
+    Replace before the plan's hold, and the phrase names the plan.
+  - Dc5-1 (panel): the pair starts ticked / unticked with the note,
+    ticking the other unticks the first and Save sends one, and left as
+    it starts Save sends Replace alone.
+
 **Gates: CI.** One local `heavy.sh pnpm --filter recipe-editor typecheck`
 ran and found two errors in `buildPlan`: a default `ask = ask` left by
 renaming `run.prompt`. Both are fixed, and the fix was not re-run locally.
@@ -270,7 +365,10 @@ and was stopped unrun when the machine ran short of memory (2026-12-01,
 the orchestrator's call). So CI's Checks (typecheck, full vitest) and its
 four Recipe shards (`curator-replace.spec`) are the gate. No local
 Playwright. Case t isn't run on a real model here: the orchestrator's
-w03 rerun scores it on qwen3.5:9b.
+w03 rerun scores it on qwen3.5:9b. The review fixes weren't run locally
+either (no heavy runs while memory is short): only `tsx` checks of
+`replaceAsk`, `planName`, `carryKept`, `planItemLine` and the steps' order,
+and a parse of every changed module. CI is the gate.
 
 **Roger to confirm.**
 
@@ -286,6 +384,18 @@ w03 rerun scores it on qwen3.5:9b.
 - c4: Before and After match by recipe, so a dish whose label or scale
   changes reads Kept (Dc7).
 - c5: replacing a shopping list waits in the backlog (Dc6).
+- c6: "redo my Christmas menu with a lighter dessert" makes a new plan of
+  the dessert, beside the old one; only "redo … as / from scratch" and
+  "make … just / only …" replace (Dc1-1).
+- c7: a replace ask that goes on ("… but drop the cookies", "… except the
+  gingerbread") holds nothing and asks for the whole new list, until 56b
+  splits compound asks (Dc11).
+- c8: a dish on both lists keeps the old row's label, scale and note,
+  unless the ask says how many it serves (Dc7-1).
+- c9: if the plan changed between the run and your click, Replace fails
+  and says to ask again, rather than writing over the change (Dc10).
+- c10: on a follow-up run's panel, Replace starts ticked and Save as a new
+  plan unticked; tick one to untick the other (Dc5-1).
 
 ## 56d — Small items
 

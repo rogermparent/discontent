@@ -48,6 +48,7 @@ import {
   type CallOutcome,
 } from "../loop";
 import type {
+  AgentHeld,
   AgentMessage,
   AgentStopReason,
   AgentTool,
@@ -274,10 +275,13 @@ export class IntentRun {
     name: string,
     input: Record<string, unknown>,
     /**
-     * 56c: a held write that is the other choice to an earlier held call
-     * (its `call` id): the review saves one of the two at most.
+     * 56c: what the intent's code stamps on a held write (never a model's
+     * call): `alternativeTo`, the earlier held call it is the other choice
+     * to (the review saves one of the two at most); `expectItems`, a held
+     * `group_set_items`' plan as it stood (review 1: the review refuses it
+     * once the plan has changed); `name`, the plan's name for its phrase.
      */
-    { alternativeTo }: { alternativeTo?: string } = {},
+    stamp: Pick<AgentHeld, "alternativeTo" | "expectItems" | "name"> = {},
   ): Promise<ToolAnswer> {
     this.check();
     this.calls += 1;
@@ -325,8 +329,17 @@ export class IntentRun {
         isError: true,
       };
     }
-    if (alternativeTo && outcome.held) {
-      outcome = { ...outcome, held: { ...outcome.held, alternativeTo } };
+    const { alternativeTo, expectItems, name: heldName } = stamp;
+    if (outcome.held && (alternativeTo || expectItems || heldName)) {
+      outcome = {
+        ...outcome,
+        held: {
+          ...outcome.held,
+          ...(alternativeTo ? { alternativeTo } : {}),
+          ...(expectItems ? { expectItems } : {}),
+          ...(heldName ? { name: heldName } : {}),
+        },
+      };
     }
     this.result(call, outcome);
     const error = outcome.isError ? outcome.content : errorOf(outcome.raw);

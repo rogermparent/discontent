@@ -338,6 +338,11 @@ export function ReplacePlanResult({
                           ×{row.scale}
                         </span>
                       ) : null}
+                      {row.note ? (
+                        <span className="block text-xs text-muted-foreground">
+                          Note: {row.note}
+                        </span>
+                      ) : null}
                     </Row>
                   ))}
                 </ol>
@@ -371,6 +376,11 @@ export function ReplacePlanResult({
                     {item.scale ? (
                       <span className="ml-1.5 font-mono text-xs">
                         ×{item.scale}
+                      </span>
+                    ) : null}
+                    {item.note ? (
+                      <span className="block text-xs text-muted-foreground">
+                        Note: {item.note}
                       </span>
                     ) : null}
                     {item.why ? (

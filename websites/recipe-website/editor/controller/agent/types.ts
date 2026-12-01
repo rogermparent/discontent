@@ -215,6 +215,14 @@ export interface AgentHeld {
    * by an intent's code (`IntentRun.tool`), never by a model's call.
    */
   alternativeTo?: string;
+  /**
+   * 56c review 1: a held `group_set_items` (Replace)'s plan as it stood when
+   * it was held — each item's key in order, a recipe's slug or
+   * `group:<slug>` (`planItemKeys`). The review reads the plan again and
+   * fails the call, writing nothing, when they differ. Set only by an
+   * intent's code.
+   */
+  expectItems?: string[];
 }
 
 /** One `recipe_search` answer, as the tagging post-check reads it (48a). */

@@ -165,6 +165,11 @@ export interface PlanItem {
   yieldEstimate?: true;
   /** Its yield as written, when that is not a count of servings. */
   yieldText?: string;
+  /**
+   * 56c review 3: a replaced plan's own note on a dish it keeps (the row's,
+   * carried by `carryKept`); the group item's note when no servings are.
+   */
+  note?: string;
 }
 
 /** What a plan run proposed (the job's `outcome`). */
@@ -190,6 +195,7 @@ export interface PlanOutcome {
       | "yieldText"
       | "yieldHow"
       | "yieldEstimate"
+      | "note"
     >
   >)[];
   /** 51d (Dd1): the date the plan is held for (the holiday's next one). */
@@ -220,6 +226,8 @@ export interface PlanRowNow {
   name: string;
   label?: string;
   scale?: string;
+  /** 56c review 3: the row's note ("make the day before"). */
+  note?: string;
   /** A nested plan's row, not a recipe's. */
   sub?: true;
   /** Its slug names nothing now. */
@@ -1017,7 +1025,9 @@ export function planGroupItems(items: readonly PlanItem[]) {
       ? {
           note: `${item.servings} serving${item.servings === 1 ? "" : "s"}`,
         }
-      : {}),
+      : item.note
+        ? { note: item.note }
+        : {}),
   }));
 }
 
@@ -1108,11 +1118,19 @@ export function planAnswer(
 
 /** One dish of the plan as the answer lists it (a Markdown list item). */
 export function planItemLine(item: PlanItem): string {
-  const scaled = item.scale
-    ? ` ×${item.scale} (${item.servings} servings${item.yieldHow ? `; ${item.yieldHow}${item.yieldEstimate ? ", an estimate" : ""}` : item.yields ? `; it makes ${item.yields}` : ""})`
-    : item.servings
-      ? ` (${item.servings} servings${item.yieldHow ? `; ${item.yieldHow}${item.yieldEstimate ? ", an estimate" : ""}` : item.yields ? "" : item.yieldText ? `; its yield, “${item.yieldText}”, isn't in servings` : "; its yield doesn't say how many"})`
-      : "";
+  /* 56c review 3: a kept row's own scale and note, with no servings. */
+  const kept =
+    !item.servings && (item.scale || item.note)
+      ? `${item.scale ? ` ×${item.scale}` : ""}${item.note ? ` (“${item.note}”)` : ""}`
+      : undefined;
+  const scaled =
+    kept !== undefined
+      ? kept
+      : item.scale
+        ? ` ×${item.scale} (${item.servings} servings${item.yieldHow ? `; ${item.yieldHow}${item.yieldEstimate ? ", an estimate" : ""}` : item.yields ? `; it makes ${item.yields}` : ""})`
+        : item.servings
+          ? ` (${item.servings} servings${item.yieldHow ? `; ${item.yieldHow}${item.yieldEstimate ? ", an estimate" : ""}` : item.yields ? "" : item.yieldText ? `; its yield, “${item.yieldText}”, isn't in servings` : "; its yield doesn't say how many"})`
+          : "";
   return `- ${item.label}: [${item.name.replace(/[[\]]/g, "")}](/recipe/${item.slug})${scaled}${item.why ? ` — ${item.why}` : ""}`;
 }
 

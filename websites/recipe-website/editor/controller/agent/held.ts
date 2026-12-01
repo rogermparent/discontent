@@ -304,9 +304,10 @@ export function heldPhrase(
       const named = str(group.name);
       return named ? `Make the plan ${quoted(named)}` : "Make a plan";
     }
-    /* 56c: Replace — the whole list, so said so. */
+    /* 56c: Replace — the whole list, so said so; the plan by its name when
+     * the plan's code held it (review 7), else its slug. */
     case "group_set_items": {
-      const group = str(input.group);
+      const group = held.name ? quoted(held.name) : str(input.group);
       return group
         ? `Replace the dishes of the plan ${group}`
         : "Replace a plan's dishes";
