@@ -15,7 +15,12 @@ import { runMine, type MineOutcome } from "./mine";
 import { runOnline, type OnlineOutcome } from "./online";
 import { runPantry } from "./pantry";
 import { runPlan, type PlanOutcome } from "./plan";
-import { removalAsk, runPlanRemove } from "./planRemove";
+import {
+  looksLikeRemoval,
+  removalAsk,
+  runPlanRemove,
+  runRemovalUnclear,
+} from "./planRemove";
 import { runShopping } from "./shopping";
 import { IntentRun, IntentStop, type IntentRunOptions } from "./runner";
 
@@ -50,7 +55,11 @@ const PLANS: Record<
    * plan (one held `group_remove_item`); every other ask makes a plan. */
   plan: (run) => {
     const removal = removalAsk(run.prompt);
-    return removal ? runPlanRemove(run, removal) : runPlan(run);
+    if (removal) return runPlanRemove(run, removal);
+    /* Review 1: a removal it can't read holds nothing — never a new plan
+     * with the dish on it, the opposite of the ask. */
+    if (looksLikeRemoval(run.prompt)) return runRemovalUnclear(run);
+    return runPlan(run);
   },
   homepage: runHomepage,
   pantry: runPantry,

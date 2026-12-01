@@ -131,8 +131,8 @@ the named plan and the dish in code, then hold one `group_remove_item`
     and B. Name the one to take off."
   - **"X and Y", where the whole isn't one dish on the plan.** "I take one
     dish off a plan at a time".
-  - **An ask that goes on** ("… and add the ham"). The removal is still
-    held, and the answer says the rest was not done.
+  - **An ask that goes on** ("… and add the ham"). Dc2-2 below replaces
+    this: the removal is no longer held.
 - **Dc6 — Cases q and q2.**
   - **q** is Roger's ask, "take the pernil off my Christmas plan". On the
     content repo as it stands, the only Christmas plan is Christmas Baking
@@ -147,6 +147,56 @@ gingerbread-cookies}`, with the same three tools forbidden.
   - The case runner needed no change, since 54c's `change` kind and
     `checkHeldChange` score both cases. Its check on the case file's slugs
     (`caseFileFaults`) checks q2's recipe.
+
+Amendments from the review (findings 1–4, at `a8ed54c8`):
+
+- **Dc1-1 — More removal shapes, and a backstop so a removal never makes
+  a plan.**
+  - **The shapes.** `removalAsk` now also reads:
+    - "take off / take out X from (of, on, in) <plan>";
+    - "remove / drop / … / get rid of X on (in) <plan>". This is tried
+      only after the "from / off / out of" shape, so "remove the chicken
+      in mushroom sauce from my plan" keeps its whole dish;
+    - "I / we don't want X on (in) <plan>".
+  - **Why.** "Take off the pernil from my Christmas plan", "remove the
+    pernil on …", "get rid of the pernil on …" and "I don't want the
+    pernil on …" each fell through to `runPlan` and held a new plan with
+    the pernil on it.
+  - **The backstop** (`looksLikeRemoval`, in the dispatch). An ask
+    `removalAsk` can't read, but which has a removal's words and a plan's,
+    holds nothing and makes no plan. The removal's words are: "take …
+    off/out", "remove", "drop" (not "drop-in"), "delete", "get rid of",
+    "don't want". The plan's are "plan" and "menu". Its answer is "I
+    couldn't tell which dish comes off which plan … Say it as “take the
+    pernil off the Christmas plan”", with no model call. g, h, "plan
+    Christmas without the pernil", "plan a take-out night menu" and "a
+    menu for a drop-in party" still make plans.
+- **Dc2-1 — A holiday's tag answers only for the holiday's words.**
+  `plansNamed` takes the plans tagged with a holiday only when the name
+  adds nothing to the holiday but a plan's words ("dinner", "menu",
+  "baking", "feast", …). So "christmas dinner" finds them, and "christmas
+  cookie swap" doesn't. "The thanksgiving menu and give me a plan for 8"
+  found a tagged plan and held a removal from it before.
+- **Dc2-2 — An ask that goes on holds nothing** (replaces Dc5's last
+  bullet).
+  - **What counts as a clause.** Any clause after a phrase that says
+    "plan", "menu" or "week": ", and …", "and then …", "then …", "but …",
+    "also …". Before, it was only a list of verbs, so "give" was missed.
+    An "and" before any plan word is the plan's own name ("my soup and
+    salad plan").
+  - **The answer.** It names the rest: "That ask does more than take
+    “turkey” off a plan (“and give me a plan for 8”), so I changed nothing
+    and made no plan. Ask for one thing at a time".
+  - **Why not fall back to `runPlan`?** It would hold a Thanksgiving plan,
+    likely with the turkey on its menu: half the ask, and the wrong half.
+- **Dc2-3 — A plan not found by its own name is named first.** When the
+  plan came from its name's words or a holiday's tag, the answer's first
+  sentence says which plan it took: "I took “christmas” to be the plan
+  Christmas Baking.", or "… Holiday Dinner (tagged Christmas)." It says
+  this for a held removal and for a single plan that lacks the dish. An
+  exact name and a week's plan don't get the sentence.
+- **Dc3-1 — A recipe and a nested plan of one slug are ambiguous.** In
+  `dishOnPlan`, a slug that two rows share is said, not picked.
 
 ### Results (55c)
 
@@ -198,6 +248,31 @@ gingerbread-cookies}`, with the same three tools forbidden.
       walking the source tree under load. It touches no 55c path, and its
       file rerun alone passed 26 / 26.
     - **The new file** (`curatorPlanRemove.test.ts`) has 16 tests.
+- **Review fixes** (Dc1-1, Dc2-1, Dc2-2, Dc2-3, Dc3-1).
+  - **Code.** `planRemove.ts`:
+    - `REMOVALS` (the shapes);
+    - `splitClause`;
+    - `looksLikeRemoval`, `REMOVAL_UNCLEAR`, `runRemovalUnclear`;
+    - `plansNamed`'s `how` and its holiday-words guard;
+    - `tookWords`;
+    - the same-slug case in `dishOnPlan`.
+
+    `intents/index.ts` adds the backstop to the plan dispatch.
+
+  - **Tests.** `curatorPlanRemove.test.ts` goes from 16 to 20 tests:
+    - **Readings.** The four phrasings, the two compound asks, "my soup
+      and salad plan" and "the chicken in mushroom sauce" read right. The
+      backstop knows three unreadable removals, and eight plan asks
+      (g's, h's, take-out, drop-in) aren't taken for one. A shared slug
+      is ambiguous. `plansNamed` reports how each plan was found, and the
+      holiday-words guard applies.
+    - **End to end.** The four phrasings each hold the removal with no
+      model call and no new plan. The backstop holds nothing. Both
+      compound asks hold nothing and name the rest. The first sentence
+      names the plan found by words or tag, but not this week's.
+- **Gates after the fixes** (host heavy slot, under load, targeted as
+  asked): the six curator test files 167 / 167;
+  `pnpm --filter recipe-editor typecheck` clean.
 - **Real model:** none (the GPU is parakeet's tonight). Cases q and q2 are
   in the file for the orchestrator's w03 rerun on qwen3.5:9b. Both make no
   model call, so they should pass alike on any model.
@@ -214,7 +289,15 @@ gingerbread-cookies}`, with the same three tools forbidden.
 2. Dc5: one dish per ask. "Take the pernil and the ham off …" says to ask
    for each, rather than holding one removal per dish.
 3. Dc2: with several plans that match by name, the one that has the dish
-   is taken without asking. When two or more have it, nothing is held.
+   is taken without asking, and the answer's first sentence names it
+   (Dc2-3). When two or more have it, nothing is held.
+4. Dc2-2: "take the turkey off the Thanksgiving plan and give me a plan for
+   8" holds nothing and asks for one thing at a time, rather than taking
+   the turkey off or making the new plan.
+5. Dc1-1: an ask with a removal's words and a plan's that the curator
+   can't read ("I really don't want the pernil anywhere near my Christmas
+   plan") holds nothing and asks you to say it plainly. It never makes a
+   plan.
 
 ## 55d — Split's focus under clock skew
 

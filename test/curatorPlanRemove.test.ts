@@ -27,7 +27,9 @@ import {
 } from "../websites/recipe-website/editor/controller/agent/intents/guess";
 import type { ChangesOutcome } from "../websites/recipe-website/editor/controller/agent/intents/lists";
 import {
+  REMOVAL_UNCLEAR,
   dishOnPlan,
+  looksLikeRemoval,
   plansNamed,
   removalAsk,
 } from "../websites/recipe-website/editor/controller/agent/intents/planRemove";
@@ -100,6 +102,50 @@ describe("a removal ask, read in code", () => {
         "remove the pernil from the Christmas plan and add the ham",
         { dish: "pernil", plan: "the christmas plan", rest: "and add the ham" },
       ],
+      /* Review 1: phrasings that fell through to a new plan. */
+      [
+        "take off the pernil from my Christmas plan",
+        { dish: "pernil", plan: "my christmas plan" },
+      ],
+      [
+        "remove the pernil on my Christmas plan",
+        { dish: "pernil", plan: "my christmas plan" },
+      ],
+      [
+        "get rid of the pernil on my Christmas plan",
+        { dish: "pernil", plan: "my christmas plan" },
+      ],
+      [
+        "I don't want the pernil on my Christmas plan",
+        { dish: "pernil", plan: "my christmas plan" },
+      ],
+      /* Review 2: any clause after the plan is the rest. */
+      [
+        "take the turkey out of the Thanksgiving menu and give me a plan for 8",
+        {
+          dish: "turkey",
+          plan: "the thanksgiving menu",
+          rest: "and give me a plan for 8",
+        },
+      ],
+      [
+        "remove the pernil from the Christmas plan and then remove the ham",
+        {
+          dish: "pernil",
+          plan: "the christmas plan",
+          rest: "and then remove the ham",
+        },
+      ],
+      /* An "and" before the plan's word is its own name. */
+      [
+        "drop the pernil from my soup and salad plan",
+        { dish: "pernil", plan: "my soup and salad plan" },
+      ],
+      /* "From" before "in": "the chicken in mushroom sauce" is the dish. */
+      [
+        "remove the chicken in mushroom sauce from my plan",
+        { dish: "chicken in mushroom sauce", plan: "my plan" },
+      ],
     ];
     for (const [ask, read] of cases) {
       expect(removalAsk(ask), ask).toEqual(read);
@@ -118,6 +164,29 @@ describe("a removal ask, read in code", () => {
       "take the pernil",
     ]) {
       expect(removalAsk(ask), ask).toBeUndefined();
+    }
+  });
+
+  it("knows a removal it can't read, and never a plan ask, as one (review 1's backstop)", () => {
+    for (const ask of [
+      "I really don't want the pernil anywhere near my Christmas plan",
+      "the pernil has to come off, remove it from the plan",
+      "Christmas plan: take that pernil thing off",
+    ]) {
+      expect(removalAsk(ask), ask).toBeUndefined();
+      expect(looksLikeRemoval(ask), ask).toBe(true);
+    }
+    for (const ask of [
+      "plan Christmas with the pernil",
+      "Plan Christmas from its menu as a meal plan tagged christmas; we're making the pernil for 6, plus a breakfast and a dessert",
+      "Plan Thanksgiving from its menu as a meal plan tagged thanksgiving; we bring 2 servings of the cranberry curd tart plus a simple side",
+      "plan Christmas without the pernil",
+      "take dishes from the Thanksgiving menu and make a plan",
+      "plan dinners for next week, but take it easy on the pork",
+      "plan a take-out night menu",
+      "plan a menu for a drop-in party",
+    ]) {
+      expect(looksLikeRemoval(ask), ask).toBe(false);
     }
   });
 
@@ -154,6 +223,12 @@ describe("a removal ask, read in code", () => {
       ambiguous: expect.arrayContaining([rows[1], rows[2]]),
     });
     expect(dishOnPlan("ham", rows)).toBeUndefined();
+    /* Review 4: a recipe and a nested plan of one slug. */
+    const both = [
+      { slug: "cookies", name: "Cookies", sub: false },
+      { slug: "cookies", name: "Cookie Plate", sub: true },
+    ];
+    expect(dishOnPlan("cookies", both)).toEqual({ ambiguous: both });
   });
 
   it("names a plan by its name, its words, or a holiday's alias", () => {
@@ -191,6 +266,24 @@ describe("a removal ask, read in code", () => {
     expect(slugs("xmas")).toEqual(["christmas-baking", "holiday-dinner"]);
     expect(slugs("christmas baking")).toEqual(["christmas-baking"]);
     expect(slugs("easter")).toEqual([]);
+    /* How each was found, for the answer's first sentence (review 3). */
+    expect(
+      plansNamed("christmas", bank, holidays).map((plan) => [
+        plan.slug,
+        plan.how,
+        plan.holiday,
+      ]),
+    ).toEqual([
+      ["christmas-baking", "words", undefined],
+      ["holiday-dinner", "holiday", "Christmas"],
+    ]);
+    expect(slugs("christmas dinner")).toEqual([
+      "christmas-baking",
+      "holiday-dinner",
+    ]);
+    /* Review 2: words beyond the holiday's and a plan's are no holiday plan. */
+    expect(slugs("thanksgiving menu and give me a plan for 8")).toEqual([]);
+    expect(slugs("christmas cookie swap")).toEqual([]);
   });
 });
 
@@ -412,6 +505,10 @@ describe("the plan intent takes a dish off a named plan (55c)", () => {
     });
     expect(outcome.changes[0].call).toBe(heldCalls(records)[0].id);
     expect(result.text).toContain("Held for your OK:");
+    /* Review 3: found by its name's words, so named first. */
+    expect(result.text.split("\n")[0]).toBe(
+      "I took “christmas” to be the plan [Christmas Dinner](/group/christmas-dinner).",
+    );
     /* Held: nothing written, and no plan made. */
     expect(
       (await getGroup(ctx, "christmas-dinner")).items.map(
@@ -493,6 +590,84 @@ describe("the plan intent takes a dish off a named plan (55c)", () => {
         input: { group: "holiday-dinner", recipe: "sugar-cookies" },
       },
     ]);
+    /* Review 3: a plan found by the holiday's tag is named first. */
+    expect(aliased.result.text.split("\n")[0]).toBe(
+      "I took “xmas” to be the plan [Holiday Dinner](/group/holiday-dinner) (tagged Christmas).",
+    );
+    /* This week's plan is found by its week: no such sentence. */
+    expect(weekly.result.text).not.toContain("I took");
+  });
+
+  it("reads review 1's phrasings as removals, never a new plan", async () => {
+    await seed();
+    await createGroup(ctx, {
+      name: "Christmas Dinner",
+      kind: "meal-plan",
+      items: ["pernil", "gingerbread-cookies"],
+      tags: ["christmas"],
+      date: 3_000,
+    });
+    const before = await groupCount();
+    for (const ask of [
+      "take off the pernil from my Christmas plan",
+      "remove the pernil on my Christmas plan",
+      "get rid of the pernil on my Christmas plan",
+      "I don't want the pernil on my Christmas plan",
+    ]) {
+      const { result, records, calls } = await run(ask);
+      expect(result.intent, ask).toMatchObject({ id: "plan", by: "rules" });
+      expect(calls, ask).toEqual([]);
+      expect(held(records), ask).toEqual([
+        {
+          tool: "group_remove_item",
+          input: { group: "christmas-dinner", recipe: "pernil" },
+        },
+      ]);
+    }
+    expect(await groupCount()).toBe(before);
+  });
+
+  it("holds nothing, and makes no plan, for a removal it can't read (review 1's backstop)", async () => {
+    await seed();
+    await christmasBaking();
+    const before = await groupCount();
+    const { result, records, calls } = await run(
+      "I really don't want the pernil anywhere near my Christmas plan",
+    );
+    expect(result.intent).toMatchObject({ id: "plan", by: "rules" });
+    expect(calls).toEqual([]);
+    expect(held(records)).toEqual([]);
+    expect(changesOf(result)).toMatchObject({ kind: "plan", changes: [] });
+    expect(result.text).toContain(REMOVAL_UNCLEAR);
+    expect(await groupCount()).toBe(before);
+  });
+
+  it("holds nothing for a removal that goes on to ask for more (review 2)", async () => {
+    await seed();
+    await createGroup(ctx, {
+      name: "Thanksgiving Dinner",
+      kind: "meal-plan",
+      items: ["roast-turkey"],
+      tags: ["thanksgiving"],
+    });
+    await christmasBaking();
+    const before = await groupCount();
+    for (const [ask, rest] of [
+      [
+        "take the turkey out of the Thanksgiving menu and give me a plan for 8",
+        "and give me a plan for 8",
+      ],
+      [
+        "remove the gingerbread cookies from the Christmas plan and then remove the ham",
+        "and then remove the ham",
+      ],
+    ]) {
+      const { result, records, calls } = await run(ask);
+      expect(calls, ask).toEqual([]);
+      expect(held(records), ask).toEqual([]);
+      expect(result.text, ask).toContain(`(“${rest}”), so I changed nothing`);
+    }
+    expect(await groupCount()).toBe(before);
   });
 
   it("holds nothing when the plan isn't found, and names the plans there are", async () => {
@@ -538,6 +713,9 @@ describe("the plan intent takes a dish off a named plan (55c)", () => {
       target: { slug: "christmas-baking" },
       changes: [],
     });
+    expect(result.text.split("\n")[0]).toBe(
+      "I took “christmas” to be the plan [Christmas Baking](/group/christmas-baking).",
+    );
     expect(result.text).toContain(
       "[Christmas Baking](/group/christmas-baking) has no “pernil”, so I changed nothing. It has: My Favorite Spritz Cookies, Gingerbread Cookies, Double Chocolate Crinkle Cookies.",
     );
