@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import { listLayers } from "../../util/shoppingChanges";
@@ -40,6 +40,19 @@ export function LeftOffPanel({
 }) {
   const [status, setStatus] = useState("");
   const summaryRef = useRef<HTMLElement>(null);
+  /*
+   * 55d: focus waits for the commit, not for a frame. After the `await` the
+   * restored row (or the summary) is only there once React has rendered the
+   * new list, and a frame could come first.
+   */
+  const [restored, setRestored] = useState({ n: 0, key: "" });
+  useEffect(() => {
+    if (restored.n === 0) return;
+    const row = document.querySelector<HTMLInputElement>(
+      `[data-testid="shopping-row"][data-key="${CSS.escape(restored.key)}"] input[type="checkbox"]`,
+    );
+    (summaryRef.current ?? row)?.focus();
+  }, [restored]);
   if (entries.length === 0 && !status) return null;
   const restore = async (entry: ShoppingLeftOff) => {
     /* A rule's row by the key it matched, never its label (49a, canned). */
@@ -56,12 +69,7 @@ export function LeftOffPanel({
      * The button is gone with its row: focus goes to the panel's summary,
      * or — the last one restored — to the row now back on the list.
      */
-    requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLInputElement>(
-        `[data-testid="shopping-row"][data-key="${CSS.escape(entry.row.key)}"] input[type="checkbox"]`,
-      );
-      (summaryRef.current ?? row)?.focus();
-    });
+    setRestored((before) => ({ n: before.n + 1, key: entry.row.key }));
   };
   return (
     <section
