@@ -830,9 +830,9 @@ Amendments from the review (`dd75ed81`, findings 1–6; the finisher):
   typecheck clean; export `tsc --noEmit` clean; the curator test files
   125 / 125 (`curatorLists`, `curatorIntents`, `curatorCases`); full
   `vitest run` 4,886 / 4,886, 230 files. Playwright `curator-intents.spec`
-  - `curator.spec`, Docker production with `--update-snapshots=all`
-    (after the merge): queued in the heavy slot, waiting for memory at the
-    time of writing.
+  and `curator.spec`, Docker production with `--update-snapshots=all`
+  (after the merge): 21 / 21 passed in 3.6 min, no flakes, and no
+  baseline moved (the merge's cards and the fixes change no screenshot).
 
 #### Roger to confirm (54c)
 
