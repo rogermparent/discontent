@@ -208,6 +208,13 @@ export interface AgentHeld {
   wouldAdd?: string[];
   alreadyTagged?: string[];
   missing?: string[];
+  /**
+   * 56c: this held call and the one named (its id in the conversation) are
+   * alternatives — "Replace Christmas Baking" or "Save as a new plan" — so
+   * a review saves one at most (`applyReview` refuses the second). Set only
+   * by an intent's code (`IntentRun.tool`), never by a model's call.
+   */
+  alternativeTo?: string;
 }
 
 /** One `recipe_search` answer, as the tagging post-check reads it (48a). */

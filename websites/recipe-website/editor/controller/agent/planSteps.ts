@@ -249,6 +249,15 @@ const PLANS: Readonly<Record<AgentIntent, readonly StepDef[]>> = {
       match: tool("group_remove_item"),
       quiet: true,
     },
+    /* 56c: "replace my Christmas plan with …" — shown once run. */
+    {
+      key: "replace",
+      title: "Hold the replacement for your OK",
+      about: "Replace the plan, or save the new list as a plan of its own",
+      who: "code",
+      match: tool("group_set_items"),
+      quiet: true,
+    },
   ],
   /* 54c: the homepage, what's on hand and the shopping list (`homepage.ts`,
    * `pantry.ts`, `shopping.ts`). */

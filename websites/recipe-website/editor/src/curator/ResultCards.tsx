@@ -39,6 +39,11 @@ import type {
   CuratorReviewCall,
 } from "recipe-editor/controller/agent/review";
 import type { LinkKnown } from "./links";
+import {
+  isReplaceOutcome,
+  ReplacePlanResult,
+  replaceCallIds,
+} from "./ReplacePlanCard";
 import { detailLine, postReview } from "./ReviewPanel";
 import { HeadsUpCallout } from "./RunParts";
 
@@ -100,6 +105,10 @@ export function cardCallIds(
   } else if (outcome.kind === "plan") {
     const call = planCallFor(review, outcome);
     if (call) ids.add(call.id);
+    /* 56c: Replace's held group_set_items is the card's too. */
+    if (isReplaceOutcome(outcome)) {
+      for (const each of replaceCallIds(outcome, review)) ids.add(each);
+    }
   }
   return ids;
 }
@@ -1432,6 +1441,19 @@ export function ResultCards({
         />
       ) : outcome.kind === "mine" ? (
         <MineResults outcome={outcome} {...(shopping ? { shopping } : {})} />
+      ) : isReplaceOutcome(outcome) ? (
+        /* 56c: "replace my X plan with …": Before/After, two choices. */
+        <ReplacePlanResult
+          id={id}
+          outcome={outcome}
+          {...(review ? { review } : {})}
+          cardReview={cardReview}
+          held={held}
+          model={model}
+          live={live}
+          headsUps={headsUps}
+          known={known}
+        />
       ) : (
         <PlanResult
           id={id}

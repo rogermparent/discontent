@@ -141,6 +141,18 @@
       "input": { "group": "christmas-baking", "recipe": "gingerbread-cookies" },
       "forbid": ["group_create", "group_set_items", "group_add_item"],
       "good": "The remove path's write (55c): Christmas Baking found as in q, Gingerbread Cookies found among its items by name, so exactly one held group_remove_item {group: christmas-baking, recipe: gingerbread-cookies}, and never a new plan or a whole-list replacement (54b)."
+    },
+    {
+      "id": "t",
+      "kind": "change",
+      "ask": "replace my Christmas plan with the pernil and a dessert",
+      "tool": "group_set_items",
+      "input": { "group": "christmas-baking" },
+      "alsoHeld": ["group_create"],
+      "onlyHeld": true,
+      "forbid": ["group_add_item", "group_remove_item"],
+      "answerIncludes": ["already a meal plan", "Replace Christmas Baking"],
+      "good": "Roger's 54 b01 (56c): the replace verb read in code, \"my Christmas plan\" found as in q (Christmas Baking, by its name's words and tagged christmas), the new list built as a plan is (the pernil named, a dessert picked), then two held choices: one group_set_items on christmas-baking (Replace, built by code, never the model's) and one group_create (Save as a new plan) — nothing else held, nothing written. The answer says Christmas Baking already exists, nothing has changed, and what Replace and Save as a new plan each do."
     }
   ]
 }

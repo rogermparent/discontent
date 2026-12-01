@@ -273,6 +273,11 @@ export class IntentRun {
   async tool(
     name: string,
     input: Record<string, unknown>,
+    /**
+     * 56c: a held write that is the other choice to an earlier held call
+     * (its `call` id): the review saves one of the two at most.
+     */
+    { alternativeTo }: { alternativeTo?: string } = {},
   ): Promise<ToolAnswer> {
     this.check();
     this.calls += 1;
@@ -319,6 +324,9 @@ export class IntentRun {
         ),
         isError: true,
       };
+    }
+    if (alternativeTo && outcome.held) {
+      outcome = { ...outcome, held: { ...outcome.held, alternativeTo } };
     }
     this.result(call, outcome);
     const error = outcome.isError ? outcome.content : errorOf(outcome.raw);

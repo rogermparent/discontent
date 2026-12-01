@@ -26,6 +26,11 @@
  *   and offers the same (`retrySlug`). Only Settings › Tools › Advanced's
  *   "Rename taken slugs automatically" renames one without asking (53b's
  *   Db13, `renameTaken`).
+ * - **Two choices for one change** (56c): a replace ask holds "Replace X"
+ *   (a `group_set_items` the plan's code built — the model's loop never has
+ *   the tool, 54b) and "Save as a new plan" (a `group_create`), the second
+ *   marked `alternativeTo` the first. A Save that would apply both, or one
+ *   whose other is already applied, is refused before anything runs.
  */
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
@@ -47,6 +52,7 @@ import { readRenameTakenSlugs } from "./takenSlugs";
 import { tagMisses, writeSummary } from "./changes";
 import { recipeNames } from "./conversation";
 import {
+  alternativePairs,
   heldCalls,
   heldPhrase,
   narrowedList,
@@ -819,6 +825,24 @@ export async function applyReview(
         ...(renamedFrom ? { renamedFrom } : {}),
         ...(renamedFrom && takenBy ? { takenBy } : {}),
       });
+    }
+
+    /* 56c: two held choices — "Replace X" or "Save as a new plan" — save
+     * one at most, in this Save or across Saves; nothing runs otherwise. */
+    const pairs = alternativePairs(calls);
+    for (const decision of decisions) {
+      const other = pairs.get(decision.call);
+      if (!decision.apply || !other) continue;
+      if (
+        asks.get(other)?.apply === true ||
+        decided.get(other)?.state === "applied"
+      ) {
+        const call = byId.get(decision.call)!;
+        const pair = byId.get(other)!;
+        throw new ValidationError(
+          `${heldPhrase({ name: call.tool, input: call.input }, call.held)} and ${heldPhrase({ name: pair.tool, input: pair.input }, pair.held)} are two choices for one change: save one of them, not both.`,
+        );
+      }
     }
 
     const tools = heldCallTools(ctx, testing);

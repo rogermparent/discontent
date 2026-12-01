@@ -304,8 +304,14 @@ export function heldPhrase(
       const named = str(group.name);
       return named ? `Make the plan ${quoted(named)}` : "Make a plan";
     }
+    /* 56c: Replace — the whole list, so said so. */
+    case "group_set_items": {
+      const group = str(input.group);
+      return group
+        ? `Replace the dishes of the plan ${group}`
+        : "Replace a plan's dishes";
+    }
     case "group_update":
-    case "group_set_items":
     case "group_add_item":
     case "group_remove_item":
       return slug ? `Change the plan ${slug}` : "Change a plan";
@@ -556,6 +562,25 @@ export function heldCalls(records: readonly TranscriptRecord[]): HeldCall[] {
     });
   }
   return out;
+}
+
+/**
+ * 56c: each held call's other choice, both ways ("Replace Christmas
+ * Baking" ↔ "Save as a new plan"), from the later call's `alternativeTo`.
+ * A review saves one of a pair at most.
+ */
+export function alternativePairs(
+  calls: readonly Pick<HeldCall, "id" | "held">[],
+): Map<string, string> {
+  const ids = new Set(calls.map((call) => call.id));
+  const pairs = new Map<string, string>();
+  for (const call of calls) {
+    const other = call.held.alternativeTo;
+    if (!other || other === call.id || !ids.has(other)) continue;
+    pairs.set(call.id, other);
+    pairs.set(other, call.id);
+  }
+  return pairs;
 }
 
 /** Whether a tool result message is a held write's answer. */
