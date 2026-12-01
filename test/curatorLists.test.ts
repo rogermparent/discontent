@@ -99,6 +99,7 @@ import type {
 import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
 import {
   callRecords,
+  caseSlugs,
   checkHeldChange,
   parseCases,
 } from "../websites/recipe-website/editor/scripts/agentMeasure";
@@ -1129,7 +1130,7 @@ describe("shopping: the list", () => {
 });
 
 describe("the case file's change cases", () => {
-  it("parses l–p (and 55c's q, q2) as change cases", () => {
+  it("parses l–p (and 55c's q, q2, 56a's r) as change cases", () => {
     const cases = parseCases(caseFile);
     const change = cases.filter((each) => each.kind === "change");
     expect(change.map((each) => each.id)).toEqual([
@@ -1140,6 +1141,7 @@ describe("the case file's change cases", () => {
       "p",
       "q",
       "q2",
+      "r",
     ]);
     expect(() =>
       parseCases({
@@ -1158,5 +1160,27 @@ describe("the case file's change cases", () => {
     expect(() =>
       parseCases({ cases: [{ id: "x", kind: "change", ask: "a" }] }),
     ).toThrow("tool is missing");
+    /* 56a: `inputs`, a list of objects, and not with `input`. */
+    const inputsCase = (extra: Record<string, unknown>) =>
+      parseCases({
+        cases: [
+          { id: "x", kind: "change", ask: "a", tool: "feature", ...extra },
+        ],
+      });
+    expect(() => inputsCase({ inputs: [] })).toThrow(
+      "inputs takes a list of objects",
+    );
+    expect(() => inputsCase({ inputs: ["a"] })).toThrow(
+      "inputs takes a list of objects",
+    );
+    expect(() =>
+      inputsCase({ inputs: [{ recipe: "a" }], input: { recipe: "a" } }),
+    ).toThrow("input or inputs, not both");
+    expect(() => inputsCase({ inputs: [{ recipe: "a" }], none: true })).toThrow(
+      "none takes no input or names",
+    );
+    expect(
+      caseSlugs(inputsCase({ inputs: [{ recipe: "a" }, { recipe: "b" }] })[0]),
+    ).toEqual(["a", "b"]);
   });
 });

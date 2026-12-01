@@ -23,15 +23,21 @@
  * 3. **The dish, among that plan's items** (`group_get`): its slug, else
  *    `resolveDish` over the items' names (the name, every word of it, a
  *    close name). Two or more that answer it equally are said, not picked.
- * 4. **One held `group_remove_item`** — never `group_set_items` (54b) — as
- *    a card to Save or Skip.
+ *    56a: several dishes ("the turkey, the stuffing and the rolls") are
+ *    split in code (`dishList`, `dishesOnPlan`) unless the whole is one
+ *    dish on the plan ("mac and cheese").
+ * 4. **One held `group_remove_item` per dish** — never `group_set_items`
+ *    (54b) — each a card to Save or Skip (56a: and "Save all").
  *
  * When the plan isn't found, the dish isn't on it, or the dish could be
  * more than one, nothing is held and the answer says what was found ("“Christmas
- * Baking” has no “pernil”. It has: …").
+ * Baking” has no “pernil”. It has: …"). Of several dishes, one that isn't
+ * on the plan or could be more than one is said the same way, and the
+ * others are still held (56a).
  */
 import slugify from "@sindresorhus/slugify";
 import { nameWords } from "recipe-website-common/util/closeRecipeName";
+import { fold } from "recipe-website-common/util/fold";
 import { holidayList, type HolidayListRow } from "../../curation/holidays";
 import { holidayIn } from "./plan";
 import type { IntentRun } from "./runner";
@@ -43,7 +49,6 @@ import {
   rawObject,
   readThingBank,
   resolveThing,
-  splitNames,
   thingLink,
   type ChangesOutcome,
   type ThingBank,
@@ -212,34 +217,313 @@ function planRows(raw: unknown): PlanRow[] {
   return [...rows.values()];
 }
 
+/** What `dishOnPlan` finds: one row, several that answer it, or none. */
+export type DishFound = { row: PlanRow } | { ambiguous: PlanRow[] } | undefined;
+
+/**
+ * How a dish answered its row (56a review): its slug, its exact name
+ * (`nameWords` alike), every word of it in the row's name, or a close name.
+ * The last two are loose: a list is not read as one of them, and a held
+ * removal they found says the words it was found by.
+ */
+export type DishHow = "slug" | "name" | "words" | "close";
+
+/** `dishOnPlan`'s answer, and how it was found (56a review). */
+export function matchDish(
+  dish: string,
+  rows: readonly PlanRow[],
+): { found: DishFound; how?: DishHow } {
+  const slug = slugify(dish);
+  const bySlug = rows.filter((row) => row.slug === slug);
+  if (bySlug.length === 1) return { found: { row: bySlug[0] }, how: "slug" };
+  /* Review 4: a recipe and a nested plan of one slug. */
+  if (bySlug.length > 1) return { found: { ambiguous: bySlug }, how: "slug" };
+  const found = resolveDish(dish, rows);
+  if (!found) return { found: undefined };
+  const pick = rows.find((row) => row.slug === found.slug)!;
+  if (found.others?.length) {
+    return {
+      found: {
+        ambiguous: [
+          pick,
+          ...found.others.flatMap(
+            (other) => rows.find((row) => row.slug === other.slug) ?? [],
+          ),
+        ],
+      },
+      how: found.how,
+    };
+  }
+  return { found: { row: pick }, how: found.how };
+}
+
 /**
  * The row of `rows` that `dish` is (55c): its slug, else `resolveDish`
  * over the rows' names. `ambiguous` when two or more answer it and nothing
  * settles which.
  */
-export function dishOnPlan(
+export function dishOnPlan(dish: string, rows: readonly PlanRow[]): DishFound {
+  return matchDish(dish, rows).found;
+}
+
+/** One row, found by its slug or exact name: a sure match (56a review). */
+const sure = (match: { found: DishFound; how?: DishHow }): boolean =>
+  !!match.found &&
+  "row" in match.found &&
+  (match.how === "slug" || match.how === "name");
+
+/**
+ * A name's words with its "and"s kept (56a re-review): "and", "&", "+",
+ * "plus", a comma and a semicolon each one "and", every run between them
+ * read by `nameWords`. "the turkey and the gravy" is "turkey and gravy";
+ * "Turkey Gravy" is "turkey gravy"; "Chicken & Dumplings" is "chicken and
+ * dumpling".
+ */
+export function andWords(name: string): string {
+  return fold(name)
+    .split(/\s*(?:[,;&+]|\band\b|\bplus\b)\s*/)
+    .map((part) => nameWords(part).join(" "))
+    .filter(Boolean)
+    .join(" and ");
+}
+
+/**
+ * Whether several dishes' words (`text`, joined by "and" or a comma) are
+ * one row whole (56a re-review): by its slug, a comma read as "and"
+ * ("turkey, gravy" is never `turkey-gravy`), or by its exact name with the
+ * "and"s kept, so "the chicken and the dumplings" is Chicken and Dumplings
+ * but "the turkey and the gravy" is never Turkey Gravy.
+ */
+const sureWhole = (
+  text: string,
+  match: { found: DishFound; how?: DishHow },
+): boolean => {
+  if (!sure(match)) return false;
+  const { row } = match.found as { row: PlanRow };
+  return match.how === "slug"
+    ? slugify(text.replace(/\s*[,;]\s*/g, " and ")) === row.slug
+    : andWords(text) === andWords(row.name);
+};
+
+/** What may lead one dish of a list and is no part of it ("both the …"). */
+const LIST_LEAD = /^(?:both|either)\s+/;
+
+/**
+ * A dish's own article after "and": "the turkey and **the** stuffing" is a
+ * list's "and"; "fish and chips" may be one dish's name.
+ */
+const PIECE_LEAD =
+  /^["“”']*(?:the|my|our|a|an|that|this|those|these|both|either)\s/i;
+
+/** "and", "&", "plus" between two dishes (kept by `split`). */
+const AND = /(\s+(?:and|plus)\s+|\s*[&+]\s*)/i;
+
+/** One piece of a list, its quotes and leading words gone. */
+const cleanPiece = (piece: string): string =>
+  piece
+    .replace(/^["“”']+|["“”']+$/g, "")
+    .trim()
+    .replace(LIST_LEAD, "")
+    .replace(DISH_LEAD, "")
+    .trim();
+
+/**
+ * The dishes a removal names (56a), read in code (D3), as **segments**:
+ * each one dish or, when its pieces are joined by a bare "and", maybe one
+ * dish's name ("fish and chips", "mac and cheese").
+ *
+ * - A list splits at commas (an Oxford comma's "and" dropped), and at an
+ *   "and", "&" or "plus" whose dish has its own article ("the turkey and
+ *   the stuffing").
+ * - In "X, Y and Z" the last part's first "and" is the list's too.
+ * - Any other "and" is weak: its pieces stay one segment, to be read as
+ *   one dish unless each piece is a dish by its slug or exact name
+ *   (`dishesOnPlan`).
+ *
+ * "turkey and the stuffing" is `[["turkey"], ["stuffing"]]`; "fish and
+ * chips" is `[["fish", "chips"]]`; "turkey, stuffing and rolls" is
+ * `[["turkey"], ["stuffing"], ["rolls"]]`.
+ */
+export function dishList(dish: string): string[][] {
+  const parts = dish
+    .split(/\s*[,;]\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const segments: string[][] = [];
+  parts.forEach((raw, index) => {
+    const bits = raw.replace(/^(?:and|&|plus)\s+/i, "").split(AND);
+    const listEnd = parts.length > 1 && index === parts.length - 1;
+    let current: string[] = [];
+    for (let at = 0; at < bits.length; at += 2) {
+      const piece = bits[at];
+      const strong =
+        at > 0 && (PIECE_LEAD.test(piece) || (listEnd && at === 2));
+      if (strong && current.length > 0) {
+        segments.push(current);
+        current = [];
+      }
+      const clean = cleanPiece(piece);
+      if (clean) current.push(clean);
+    }
+    if (current.length > 0) segments.push(current);
+  });
+  return segments;
+}
+
+/** A dish as the ask named it, the plan's row it is, and how it was found. */
+export interface DishReading {
+  dish: string;
+  found: DishFound;
+  how?: DishHow;
+  /**
+   * A bare-"and" dish the whole matched loosely while its pieces found
+   * other rows (56a re-review): the pieces' own reading. `found` is then
+   * `ambiguous` over every row either reading names, and nothing is held.
+   */
+  twoWays?: DishReading[];
+}
+
+/** A row's key: a recipe and a nested plan of one slug are two rows. */
+const rowKey = (row: PlanRow) => `${row.sub ? "group" : "recipe"}:${row.slug}`;
+
+/**
+ * Readings settled by each other: a dish that could be more than one row,
+ * of which every row but one is another dish's, is the one left ("the
+ * turkey and the gravy" with Roast Turkey and Turkey Gravy). A reading
+ * with `twoWays` is never settled so.
+ */
+function settled(readings: readonly DishReading[]): DishReading[] {
+  const claimed = new Set(
+    readings.flatMap((reading) =>
+      reading.found && "row" in reading.found
+        ? [rowKey(reading.found.row)]
+        : [],
+    ),
+  );
+  return readings.map((reading) => {
+    if (!reading.found || !("ambiguous" in reading.found) || reading.twoWays)
+      return reading;
+    const left = reading.found.ambiguous.filter(
+      (row) => !claimed.has(rowKey(row)),
+    );
+    return left.length === 1
+      ? { dish: reading.dish, found: { row: left[0] }, how: "words" }
+      : reading;
+  });
+}
+
+/** Every row a reading names: its row, or each it could be. */
+const rowsOf = (reading: DishReading): PlanRow[] =>
+  !reading.found
+    ? []
+    : "row" in reading.found
+      ? [reading.found.row]
+      : reading.found.ambiguous;
+
+/**
+ * One segment's dishes: the whole segment when it is one row by its slug
+ * or exact name (its "and"s kept, `sureWhole`); else, of several pieces,
+ * each run of them that is a row so ("mac and cheese and rolls"), when
+ * every piece is covered so; else the whole segment as one dish, as 55c
+ * read it — found loosely, ambiguous, or not there ("fish and chips" is
+ * never "Fish Tacos" and "Chocolate Chip Cookies").
+ *
+ * The 56a re-review's one exception: a whole found loosely (by its words or
+ * a close name, or by a name without its "and") whose pieces find other
+ * rows could be either, so it holds nothing and says both readings
+ * (`twoWays`): "turkey and gravy" with Roast Turkey and Make-Ahead Turkey
+ * Gravy is never the gravy alone.
+ */
+function readSegment(
+  pieces: readonly string[],
+  rows: readonly PlanRow[],
+  named = pieces.join(" and "),
+): DishReading[] {
+  const whole: DishReading = { dish: named, ...matchDish(named, rows) };
+  if (pieces.length <= 1 || sureWhole(named, whole)) return [whole];
+  const cover: DishReading[] = [];
+  let at = 0;
+  while (at < pieces.length) {
+    let got: DishReading | undefined;
+    for (let end = pieces.length; end > at; end -= 1) {
+      const run = pieces.slice(at, end).join(" and ");
+      const match = matchDish(run, rows);
+      if (sureWhole(run, match)) {
+        got = { dish: run, ...match };
+        at = end;
+        break;
+      }
+    }
+    if (!got) return [eitherWay(whole, pieces, rows)];
+    cover.push(got);
+  }
+  return cover;
+}
+
+/**
+ * A whole found as one row loosely, against its pieces read one by one
+ * (56a re-review): when the pieces find a row the whole didn't, the
+ * reading is `twoWays`, ambiguous over both readings' rows; otherwise the
+ * whole as it was ("chicken and rice" for a Chicken Rice Bowl alone).
+ */
+function eitherWay(
+  whole: DishReading,
+  pieces: readonly string[],
+  rows: readonly PlanRow[],
+): DishReading {
+  if (!whole.found || !("row" in whole.found)) return whole;
+  const one = whole.found.row;
+  const split = settled(
+    pieces.map((piece) => ({ dish: piece, ...matchDish(piece, rows) })),
+  );
+  const others = new Map<string, PlanRow>();
+  for (const row of split.flatMap(rowsOf)) {
+    if (rowKey(row) !== rowKey(one)) others.set(rowKey(row), row);
+  }
+  if (others.size === 0) return whole;
+  return {
+    dish: whole.dish,
+    found: { ambiguous: [one, ...others.values()] },
+    how: whole.how,
+    twoWays: split,
+  };
+}
+
+/**
+ * The dishes a removal names, each with its row of the plan (56a).
+ *
+ * - One segment (`dishList`) — one dish, or pieces joined by a bare "and"
+ *   — is read by `readSegment` against the ask's own words, so every 55c
+ *   ask reads as it did, and "fish and chips" stays one dish.
+ * - A whole that is one row by its slug or exact name, its "and"s kept, is
+ *   that row ("the chicken and the dumplings" for Chicken and Dumplings,
+ *   never "the turkey and the gravy" for Turkey Gravy: `sureWhole`).
+ * - Otherwise each segment is read on its own. A dish that could be more
+ *   than one row, of which every row but one is another dish the ask
+ *   named, is the one left ("the turkey and the gravy" with Roast Turkey
+ *   and Turkey Gravy).
+ */
+export function dishesOnPlan(
   dish: string,
   rows: readonly PlanRow[],
-): { row: PlanRow } | { ambiguous: PlanRow[] } | undefined {
-  const slug = slugify(dish);
-  const bySlug = rows.filter((row) => row.slug === slug);
-  if (bySlug.length === 1) return { row: bySlug[0] };
-  /* Review 4: a recipe and a nested plan of one slug. */
-  if (bySlug.length > 1) return { ambiguous: bySlug };
-  const found = resolveDish(dish, rows);
-  if (!found) return undefined;
-  const pick = rows.find((row) => row.slug === found.slug)!;
-  if (found.others?.length) {
-    return {
-      ambiguous: [
-        pick,
-        ...found.others.flatMap(
-          (other) => rows.find((row) => row.slug === other.slug) ?? [],
-        ),
-      ],
-    };
-  }
-  return { row: pick };
+): DishReading[] {
+  const segments = dishList(dish);
+  if (segments.length <= 1)
+    return readSegment(segments[0] ?? [dish], rows, dish);
+  const whole = matchDish(dish, rows);
+  if (sureWhole(dish, whole)) return [{ dish, ...whole }];
+  return settled(segments.flatMap((pieces) => readSegment(pieces, rows)));
+}
+
+/**
+ * A hint for a dish not on the plan that a bare "and" kept whole: "If you
+ * meant 2 dishes, name each: “the fish and the chips”." (56a review).
+ */
+export function splitHint(dish: string): string | undefined {
+  const segments = dishList(dish);
+  if (segments.length !== 1 || segments[0].length < 2) return undefined;
+  const each = segments[0].map((piece) => `the ${piece}`);
+  return `If you meant ${each.length} dishes, name each: “${namesWords(each)}”.`;
 }
 
 /** The most dishes or plans a note names before "and N more". */
@@ -423,19 +707,27 @@ export async function runPlanRemove(
     );
     return done();
   }
+  /* 56a: "the turkey and the stuffing" is read as each dish on each plan,
+   * unless the whole is one dish there ("mac and cheese"). */
   const answers = read.map((each) => ({
     ...each,
-    found: dishOnPlan(dish, each.rows),
+    dishes: dishesOnPlan(dish, each.rows),
   }));
-  const having = answers.filter((each) => each.found !== undefined);
+  const has = (each: (typeof answers)[number]) =>
+    each.dishes.some((reading) => reading.found !== undefined);
+  const having = answers.filter(has);
+  /* What the ask named, for a note: the dish, or each of a list's. */
+  const named = answers
+    .reduce((most, each) =>
+      each.dishes.length > most.dishes.length ? each : most,
+    )
+    .dishes.map((reading) => reading.dish);
+  const asked = quotedOr(named);
+  /* 56a review: "fish and chips" kept whole may have meant two dishes. */
+  const hint = hintsFor(named);
 
   if (having.length === 0) {
-    /* Not on the plan: say so, and what it has. "X and Y" is two dishes. */
-    if (splitNames(dish).length > 1) {
-      outcome.notes.push(
-        `I take one dish off a plan at a time, and “${dish}” isn't one dish on it: ask for each ${NAME_IT}.`,
-      );
-    }
+    /* Not on the plan: say so, and what it has. */
     if (answers.length === 1) {
       const { plan, rows } = answers[0];
       outcome.target = refOf(plan);
@@ -443,38 +735,59 @@ export async function runPlanRemove(
       outcome.notes.push(
         rows.length === 0
           ? `${thingLink(plan)} has no dishes, so there's nothing to take off.`
-          : `${thingLink(plan)} has no “${dish}”, so I changed nothing. It has: ${listed(rows.map((row) => row.name))}.`,
+          : `${thingLink(plan)} has no ${asked}, so I changed nothing. It has: ${listed(rows.map((row) => row.name))}.${hint}`,
       );
     } else {
       outcome.notes.push(
-        `None of the plans called “${called}” has “${dish}”, so I changed nothing: ${answers
+        `None of the plans called “${called}” has ${asked}, so I changed nothing: ${answers
           .map(
             ({ plan, rows }) =>
               `${thingLink(plan)} has ${rows.length ? listed(rows.map((row) => row.name)) : "no dishes"}`,
           )
-          .join("; ")}.`,
+          .join("; ")}.${hint}`,
       );
     }
     return done();
   }
-  if (having.length > 1) {
+  /* 56a: of several plans with some of the dishes, the one plan that has
+   * every one of them; else it's said, never picked. */
+  const whole = having.filter((each) =>
+    each.dishes.every((reading) => reading.found !== undefined),
+  );
+  const taken =
+    having.length === 1 ? having[0] : whole.length === 1 ? whole[0] : undefined;
+  if (!taken) {
     outcome.notes.push(
-      `“${dish}” is on more than one plan called “${called}”: ${namesWords(having.map(({ plan }) => thingLink(plan)))}. Name the one to change; I changed nothing.`,
+      `${having.some((each) => each.dishes.length > 1) ? `The dishes you named are` : `“${dish}” is`} on more than one plan called “${called}”: ${namesWords(having.map(({ plan }) => thingLink(plan)))}. Name the one to change; I changed nothing.`,
     );
     return done();
   }
-  const [{ plan, found }] = having;
+  const { plan, rows, dishes } = taken;
   outcome.target = refOf(plan);
   lead = tookWords(called, plan);
-  if (found && "ambiguous" in found) {
-    outcome.notes.push(
-      `“${dish}” could be more than one dish on ${thingLink(plan)}: ${namesWords(found.ambiguous.map((row) => row.name))}. Name the one to take off; I changed nothing.`,
-    );
+  if (dishes.length > 1) {
+    await holdRemovals(run, outcome, plan, rows, dishes);
     return done();
   }
-  const row = found!.row;
-
+  const [{ found }] = dishes;
+  if (found && "ambiguous" in found) {
+    outcome.notes.push(unclearNote(dishes[0], plan, "I changed nothing."));
+    return done();
+  }
   /* 4. One held group_remove_item. */
+  await holdRemoval(run, outcome, plan, found!.row, saidFor(dishes[0]));
+  return done();
+}
+
+/** One held `group_remove_item` for `row` off `plan`, as a change card. */
+async function holdRemoval(
+  run: IntentRun,
+  outcome: PlanChangesOutcome,
+  plan: NamedPlan,
+  row: PlanRow,
+  /** The ask's words, when they found the row loosely (56a review). */
+  said?: string,
+): Promise<void> {
   run.say(
     `${run.hold ? "Holding" : "Making"} the change: ${row.name} off “${plan.name}”.`,
   );
@@ -485,13 +798,106 @@ export async function runPlanRemove(
   outcome.changes.push(
     changeOf(removed, {
       tool: "group_remove_item",
-      words: `Take ${row.name} off the plan “${plan.name}”`,
+      words: `Take ${row.name}${said ? ` (you said “${said}”)` : ""} off the plan “${plan.name}”`,
       items: [row.name],
       href: `/group/${plan.slug}`,
       hrefWords: "Open the plan",
     }),
   );
-  return done();
+}
+
+/**
+ * Several dishes off one plan (56a): one held `group_remove_item` per row
+ * found, in the ask's order, a row named twice held once. A dish the plan
+ * hasn't got, or that could be more than one of its rows, is said and
+ * never guessed; the rest are still held.
+ */
+async function holdRemovals(
+  run: IntentRun,
+  outcome: PlanChangesOutcome,
+  plan: NamedPlan,
+  rows: readonly PlanRow[],
+  dishes: readonly DishReading[],
+): Promise<void> {
+  const found = new Map<string, { row: PlanRow; said?: string }>();
+  const missing: string[] = [];
+  const unclear: DishReading[] = [];
+  for (const reading of dishes) {
+    const { dish, found: answer } = reading;
+    if (!answer) missing.push(dish);
+    else if ("ambiguous" in answer) {
+      unclear.push(reading);
+    } else {
+      const at = rowKey(answer.row);
+      if (!found.has(at)) {
+        found.set(at, { row: answer.row, said: saidFor(reading) });
+      }
+    }
+  }
+  for (const { row, said } of found.values()) {
+    await holdRemoval(run, outcome, plan, row, said);
+  }
+  if (missing.length > 0) {
+    outcome.notes.push(
+      `${thingLink(plan)} has no ${quotedOr(missing)}, so there was nothing to take off for ${missing.length === 1 ? "it" : "them"}. It has: ${listed(rows.map((row) => row.name))}.${hintsFor(missing)}`,
+    );
+  }
+  for (const reading of unclear) {
+    outcome.notes.push(unclearNote(reading, plan, "I held nothing for it."));
+  }
+}
+
+/**
+ * The note for a dish that could be more than one row: each it could be,
+ * or, for a `twoWays` reading, both readings (56a re-review): "“turkey and
+ * gravy” could be Make-Ahead Turkey Gravy, or 2 dishes: Roast Turkey and
+ * Make-Ahead Turkey Gravy. Say which (for 2, name each: “the turkey and
+ * the gravy”); I changed nothing.", led by "On <the plan>,".
+ */
+function unclearNote(
+  reading: DishReading,
+  plan: NamedPlan,
+  tail: string,
+): string {
+  const could =
+    reading.found && "ambiguous" in reading.found
+      ? reading.found.ambiguous
+      : [];
+  if (!reading.twoWays) {
+    return `“${reading.dish}” could be more than one dish on ${thingLink(plan)}: ${namesWords(could.map((row) => row.name))}. Name the one to take off; ${tail}`;
+  }
+  const split = reading.twoWays;
+  const each = split.map((piece) =>
+    !piece.found
+      ? `“${piece.dish}” (not on the plan)`
+      : "row" in piece.found
+        ? piece.found.row.name
+        : `“${piece.dish}” (${piece.found.ambiguous.map((row) => row.name).join(" or ")})`,
+  );
+  const named = split.map((piece) => `the ${piece.dish}`);
+  return `On ${thingLink(plan)}, “${reading.dish}” could be ${could[0].name}, or ${split.length} dishes: ${namesWords(each)}. Say which (for ${split.length}, name each: “${namesWords(named)}”); ${tail}`;
+}
+
+/** The ask's words for a row they found loosely (every word, a close name). */
+function saidFor(reading: DishReading): string | undefined {
+  return reading.how === "words" || reading.how === "close"
+    ? reading.dish
+    : undefined;
+}
+
+/** `splitHint` for each dish that has one, as a note's last sentences. */
+function hintsFor(dishes: readonly string[]): string {
+  return dishes
+    .flatMap((dish) => splitHint(dish) ?? [])
+    .map((hint) => ` ${hint}`)
+    .join("");
+}
+
+/** “a”, “b” or “c”: the names, quoted, for a note. */
+function quotedOr(names: readonly string[]): string {
+  const quoted = names.map((name) => `“${name}”`);
+  if (quoted.length <= 1) return quoted[0] ?? "";
+  return `${quoted.slice(0, -1).join(", ")} or ${quoted[quoted.length - 1]}`;
 }
 
 /** A plan as the outcome names it. */
