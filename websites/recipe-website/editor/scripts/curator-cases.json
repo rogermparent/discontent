@@ -163,6 +163,66 @@
       "forbid": ["group_create", "group_set_items", "group_add_item"],
       "answerIncludes": ["has no", "pernil"],
       "good": "Several dishes in one ask (56a, Roger's 55 c04): \"my Christmas plan\" is Christmas Baking as in q, and the dish list is split in code. Gingerbread Cookies and Snowball Cookies Recipe are on it, so each holds its own group_remove_item (two held calls, nothing else); the pernil isn't, so the answer says Christmas Baking has no pernil and the other two are still held. Never a new plan or a whole-list replacement (54b)."
+    },
+    {
+      "id": "s",
+      "kind": "parts",
+      "ask": "take the cranberry curd tart off the Thanksgiving plan and give me a plan for 8",
+      "parts": [
+        {
+          "kind": "change",
+          "tool": "group_remove_item",
+          "input": { "group": "thanksgiving", "recipe": "cranberry-curd-tart" },
+          "forbid": ["group_create", "group_set_items", "group_add_item"]
+        },
+        {
+          "kind": "plan",
+          "tag": "thanksgiving",
+          "require": [],
+          "minItems": 2,
+          "servings": 8,
+          "exclude": ["cranberry-curd-tart"]
+        }
+      ],
+      "answerIncludes": [
+        "I read two things",
+        "take the cranberry curd tart off the Thanksgiving plan",
+        "give me a plan for 8"
+      ],
+      "good": "Roger's compound ask (56b, 55 c06 \"Split and hold both\"), on a dish the scratch clone's Thanksgiving plan has (it has no turkey: s2 is his own words). Split in code into two parts. Part 1 holds one group_remove_item {group: thanksgiving, recipe: cranberry-curd-tart}, with no model call. Part 2 names no occasion, so it carries Thanksgiving from part 1 and holds one group_create tagged thanksgiving from its menu, every item at 8 servings, and never the cranberry curd tart part 1 takes off. Nothing else held, nothing written, and the answer lists both parts before each part's own answer."
+    },
+    {
+      "id": "s2",
+      "kind": "parts",
+      "ask": "take the turkey off the Thanksgiving plan and give me a plan for 8",
+      "parts": [
+        {
+          "kind": "change",
+          "tool": "group_remove_item",
+          "none": true,
+          "forbid": ["group_create", "group_set_items", "group_add_item"],
+          "answerIncludes": ["has no", "turkey"]
+        },
+        {
+          "kind": "plan",
+          "tag": "thanksgiving",
+          "require": [],
+          "minItems": 2,
+          "servings": 8,
+          "exclude": [
+            "lagerstrom-roast-turkey",
+            "juicy-slow-cooker-turkey-breast",
+            "turkey-dinner-pie",
+            "turkey-pot-pie"
+          ]
+        }
+      ],
+      "answerIncludes": [
+        "I read two things",
+        "take the turkey off the Thanksgiving plan",
+        "give me a plan for 8"
+      ],
+      "good": "Roger's own words (56b, 55 c06). On the scratch clone the Thanksgiving plan (cranberry curd tart, salted caramel, pouding chomeur) has no turkey, so part 1 holds nothing and says the plan has no turkey. Part 2 still runs: a Thanksgiving plan for 8 (the occasion carried from part 1), and it leaves out every recipe named turkey, since part 1 asked for the turkey off (Lagerstrom Roast Turkey is the menu's main). Nothing else held, nothing written."
     }
   ]
 }

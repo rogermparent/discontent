@@ -1848,6 +1848,236 @@ test.describe("Curator by intent", () => {
     await expect(changes.getByRole("button")).toHaveCount(0);
   });
 
+  test("56b: a compound ask as two part cards: Save all in part 1, Skip part 2, and part 2 writes nothing", async ({
+    page,
+  }) => {
+    const removals = [
+      ["call_plan_3", "roast-turkey", "Roast Turkey"],
+      ["call_plan_4", "turkey-gravy", "Turkey Gravy"],
+    ] as const;
+    const words = (name: string) =>
+      `Take ${name} off the plan “Thanksgiving Dinner”`;
+    const planItems = [
+      ["glazed-ham", "Main", "Glazed Ham"],
+      ["green-beans", "Side", "Green Beans"],
+      ["pumpkin-pie", "Dessert", "Pumpkin Pie"],
+    ] as const;
+    const create = {
+      id: "call_plan_8",
+      tool: "group_create",
+      phrase: "Make the meal plan “Thanksgiving 2026”",
+      input: {
+        group: {
+          name: "Thanksgiving 2026",
+          slug: "thanksgiving-2026",
+          kind: "meal-plan",
+          tags: ["thanksgiving"],
+          date: "2026-11-26",
+          items: planItems.map(([recipe, label]) => ({
+            recipe,
+            label,
+            note: "8 servings",
+          })),
+        },
+      },
+      held: {},
+    };
+    const part1 = [
+      "Held for your OK:",
+      ...removals.map(([, , name]) => `- ${words(name)}.`),
+    ].join("\n");
+    const part2 = [
+      "A meal plan, held for your OK: **Thanksgiving 2026** (tagged thanksgiving).",
+      "",
+      ...planItems.map(
+        ([slug, label, name]) =>
+          `- ${label}: [${name}](/recipe/${slug}) (8 servings; its yield doesn't say how many)`,
+      ),
+    ].join("\n");
+    const carried = [
+      "for Thanksgiving, from part 1",
+      "leaving out anything named “turkey” or “gravy” (Roast Turkey, Turkey Gravy), which part 1 takes off",
+    ];
+    const run: RunStub = {
+      id: "01JD56B0COMPOUND000000001",
+      prompt:
+        "take the turkey and the gravy off the Thanksgiving Dinner plan and give me a plan for 8",
+      intent: { id: "plan", by: "rules", why: "it sounds like a plan" },
+      held: [
+        ...removals.map(([id, recipe, name]) => ({
+          id,
+          tool: "group_remove_item",
+          phrase: words(name),
+          input: { group: "thanksgiving-dinner", recipe },
+          held: {},
+        })),
+        create,
+      ],
+      outcome: {
+        kind: "parts",
+        parts: [
+          {
+            ask: "take the turkey and the gravy off the Thanksgiving Dinner plan",
+            intent: "plan",
+            text: part1,
+            calls: ["call_plan_2", "call_plan_3", "call_plan_4"],
+            outcome: {
+              kind: "plan",
+              target: {
+                type: "group",
+                slug: "thanksgiving-dinner",
+                name: "Thanksgiving Dinner",
+              },
+              changes: removals.map(([call, , name]) => ({
+                call,
+                tool: "group_remove_item",
+                words: words(name),
+                items: [name],
+                href: "/group/thanksgiving-dinner",
+                hrefWords: "Open the plan",
+                proposed: true,
+              })),
+              notes: [],
+            },
+          },
+          {
+            ask: "give me a plan for 8",
+            intent: "plan",
+            carried,
+            text: part2,
+            calls: ["call_plan_5", "call_plan_6", "call_plan_7", "call_plan_8"],
+            outcome: {
+              kind: "plan",
+              holiday: "thanksgiving",
+              name: "Thanksgiving 2026",
+              slug: "thanksgiving-2026",
+              tags: ["thanksgiving"],
+              date: "2026-11-26",
+              items: planItems.map(([slug, label, name]) => ({
+                slug,
+                label,
+                name,
+                how: label === "Side" ? "picked" : "first",
+                servings: 8,
+              })),
+              unresolved: [],
+              ambiguous: [],
+              empty: [],
+              proposed: true,
+            },
+          },
+        ],
+      },
+      answer: [
+        "I read two things in your ask. Each is held on its own, to save or skip by itself:",
+        "",
+        "1. take the turkey and the gravy off the Thanksgiving Dinner plan",
+        `2. give me a plan for 8 (${carried.join("; ")})`,
+        "",
+        "**1. Take the turkey and the gravy off the Thanksgiving Dinner plan**",
+        "",
+        part1,
+        "",
+        "**2. Give me a plan for 8**",
+        "",
+        part2,
+      ].join("\n"),
+      lines: [
+        { step: "intent.split", data: { parts: 2, intents: ["plan", "plan"] } },
+        { step: "group_get", data: { id: "call_plan_2", plan: true } },
+        ...removals.map(([id]) => ({
+          step: "group_remove_item",
+          data: { id, plan: true },
+        })),
+        { step: "llm.intent", data: { task: "read the ask" } },
+        { step: "holiday_get", data: { plan: true } },
+        { step: "llm.judge", data: { recipes: 2 } },
+        { step: "group_create", data: { plan: true } },
+      ],
+    };
+    const { posted } = await stubRun(page, run);
+    await signInAndOpen(page, `/curator?run=${run.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+
+    await expect(page.getByTestId("curator-results")).toHaveAttribute(
+      "data-kind",
+      "parts",
+    );
+    const parts = page.getByTestId("curator-part");
+    await expect(parts).toHaveCount(2);
+    const [first, second] = [parts.nth(0), parts.nth(1)];
+    await expect(
+      first.getByRole("heading", {
+        name: "Part 1 · Plan meals Take the turkey and the gravy off the Thanksgiving Dinner plan",
+      }),
+    ).toBeVisible();
+    await expect(
+      second.getByRole("heading", {
+        name: "Part 2 · Plan meals Give me a plan for 8",
+      }),
+    ).toBeVisible();
+    await expect(second.getByTestId("curator-part-carried")).toHaveText(
+      `From earlier in your ask: ${carried.join("; ")}.`,
+    );
+    /* Part 1: 56a's list, its Save all only its own. */
+    const cards = first.getByTestId("curator-change-card");
+    await expect(cards).toHaveCount(2);
+    const saveAll = first.getByRole("button", {
+      name: "Save all in this part",
+      exact: true,
+    });
+    await expect(first.getByTestId("curator-save-all")).toContainText(
+      "Saves the 2 changes still held in this part.",
+    );
+    /* Part 2: the plan's own card. */
+    const planCard = second.getByTestId("curator-plan-card");
+    await expect(planCard.getByTestId("curator-plan-item")).toHaveCount(3);
+    await expect(planCard).not.toContainText("Turkey");
+    /* The cards hold the run's three calls: the review panel has none. */
+    await expect(page.getByTestId("curator-review")).toHaveCount(0);
+    await expect(page.locator('[data-step="split"]')).toHaveAttribute(
+      "data-state",
+      "done",
+    );
+    await axeClean(page);
+
+    /* Save part 1: both its removals, in one review, and nothing of part 2. */
+    await expectHydrated(saveAll);
+    await saveAll.click();
+    const said = first.getByTestId("curator-save-all-status");
+    await expect(said).toHaveText("Saved 2.");
+    await expect(said).toBeFocused();
+    for (const index of [0, 1]) {
+      await expect(
+        cards.nth(index).getByTestId("curator-card-state"),
+      ).toHaveText("Saved. Open the plan");
+    }
+    await expect(planCard).toHaveAttribute("data-state", "pending");
+    await expect(
+      planCard.getByRole("button", { name: "Approve Thanksgiving 2026" }),
+    ).toBeEnabled();
+
+    /* Skip part 2: the new plan is never made. */
+    await planCard
+      .getByRole("button", { name: "Skip Thanksgiving 2026", exact: true })
+      .click();
+    await expect(planCard.getByTestId("curator-card-state")).toHaveText(
+      "Skipped by you — nothing written.",
+    );
+    expect(posted).toEqual([
+      {
+        decisions: [
+          { call: "call_plan_3", apply: true },
+          { call: "call_plan_4", apply: true },
+        ],
+      },
+      { decisions: [{ call: "call_plan_8", apply: false }] },
+    ]);
+    await expect(
+      page.getByTestId("curator-results").getByRole("button"),
+    ).toHaveCount(0);
+  });
+
   test("a live plan: its steps move as the job logs them, said in the one status line", async ({
     page,
   }) => {

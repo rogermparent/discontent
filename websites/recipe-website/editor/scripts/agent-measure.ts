@@ -117,6 +117,7 @@ import {
   checkGochujang,
   checkHeldChange,
   checkHeldGroup,
+  checkParts,
   checkImport,
   checkNewImports,
   callUrls,
@@ -536,6 +537,18 @@ async function measure(
           ? { answerIncludes: curatorCase.answerIncludes }
           : {}),
       });
+    } else if (curatorCase.kind === "parts") {
+      /* 56b: each part on its own calls and answer. */
+      scored = checkParts({
+        calls,
+        outcome: outcome?.result.outcome,
+        parts: curatorCase.parts,
+        text,
+        commits: facts.commits,
+        ...(curatorCase.answerIncludes
+          ? { answerIncludes: curatorCase.answerIncludes }
+          : {}),
+      });
     } else {
       scored = checkHeldGroup({
         calls,
@@ -543,11 +556,16 @@ async function measure(
         require: curatorCase.require,
         minItems: curatorCase.minItems,
         commits: facts.commits,
+        text,
         ...(curatorCase.servings !== undefined
           ? { servings: curatorCase.servings }
           : {}),
         ...(curatorCase.dishServings !== undefined
           ? { dishServings: curatorCase.dishServings }
+          : {}),
+        ...(curatorCase.exclude ? { exclude: curatorCase.exclude } : {}),
+        ...(curatorCase.answerIncludes
+          ? { answerIncludes: curatorCase.answerIncludes }
           : {}),
       });
     }

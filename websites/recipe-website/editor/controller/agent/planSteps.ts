@@ -82,6 +82,35 @@ const CLASSIFY: StepDef = {
 };
 
 /**
+ * 56b: a compound ask read as parts, before the parts run: only when the
+ * ask was split (`intent.split`, logged by `runCompound`).
+ */
+const SPLIT: StepDef = {
+  key: "split",
+  title: "Read the ask as its parts",
+  about: "each part runs through its own plan, held on its own",
+  who: "code",
+  match: tool("intent.split"),
+};
+
+/**
+ * The intents a compound ask's parts take, from its `intent.split` step
+ * (56b): none when it wasn't split.
+ */
+function splitIntents(
+  started: Iterable<{ step: string; data: Record<string, unknown> }>,
+): AgentIntent[] | undefined {
+  for (const { step, data } of started) {
+    if (step !== "intent.split" || !Array.isArray(data.intents)) continue;
+    return data.intents.filter(
+      (each): each is AgentIntent =>
+        typeof each === "string" && PLANNED_INTENTS.has(each as AgentIntent),
+    );
+  }
+  return undefined;
+}
+
+/**
  * The plans, step by step (the mock-up's "What it will do", true to
  * `online.ts`, `mine.ts` and `plan.ts`). `organize` and `any` are the open
  * loop: the model chooses its tools, so their steps are a preview only.
@@ -497,13 +526,23 @@ export function planProgress(
       tallies.push(line.msg);
     }
   }
+  /* 56b: a compound ask's parts may take other intents: each one's steps
+   * once, in the parts' order, a step of another intent than the run's
+   * keyed by its intent. */
+  const parts = splitIntents(started.values());
+  const order = parts?.length ? [...new Set(parts)] : [intent];
   const defs = [
     ...([...started.values()].some(({ step, data }) =>
       CLASSIFY.match?.(step, data),
     )
       ? [CLASSIFY]
       : []),
-    ...PLANS[intent],
+    ...(parts ? [SPLIT] : []),
+    ...order.flatMap((each) =>
+      each === intent
+        ? PLANS[each]
+        : PLANS[each].map((def) => ({ ...def, key: `${each}-${def.key}` })),
+    ),
   ];
   /* Each started step goes to the first of the list's steps it matches. */
   const stats: StepStats[] = defs.map(() => ({

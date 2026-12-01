@@ -156,11 +156,22 @@ export class IntentRun {
   readonly ctx: CurationContext;
   /** The preferred sites the online plan asks first, in order (51g). */
   readonly preferredSites: readonly string[];
-  /** 53b: the curator's own approval of preferred-source imports, if on. */
-  readonly autoApprove?: IntentRunOptions["autoApprove"];
+  /**
+   * 53b: the curator's own approval of preferred-source imports, if on.
+   * 56b: never while a compound ask's parts run (`asPart`).
+   */
+  get autoApprove(): IntentRunOptions["autoApprove"] {
+    return this.part === undefined ? this.options.autoApprove : undefined;
+  }
   /** 54a: the advanced setting, "Rename taken slugs automatically". */
   readonly renameTaken: boolean;
-  readonly prompt: string;
+  /**
+   * The ask the plan reads: the person's, or (56b) while a compound ask's
+   * part runs, that part's words (`asPart`).
+   */
+  get prompt(): string {
+    return this.part ?? this.options.prompt;
+  }
   readonly config: LlmConfig;
   readonly job: JobContext;
   readonly hold: boolean;
@@ -181,12 +192,13 @@ export class IntentRun {
   private readonly timer: ReturnType<typeof setTimeout>;
   private pending: string[] = [];
   private calls = 0;
+  /** 56b: the words of the compound ask's part running now. */
+  private part?: string;
   private readonly started = Date.now();
 
   constructor(options: IntentRunOptions) {
     this.options = options;
     this.ctx = options.ctx;
-    this.prompt = options.prompt;
     this.config = options.config;
     this.job = options.job;
     this.hold = options.hold;
@@ -196,7 +208,6 @@ export class IntentRun {
     this.tools = new Map(options.tools.map((tool) => [tool.name, tool]));
     this.chat = options.chat ?? chatJson;
     this.preferredSites = options.preferredSites ?? [];
-    if (options.autoApprove) this.autoApprove = options.autoApprove;
     this.renameTaken = options.renameTaken === true;
     this.resultCap = Math.max(
       TOOL_RESULT_MIN_CHARS,
@@ -211,6 +222,28 @@ export class IntentRun {
     this.signal = options.job.signal
       ? AbortSignal.any([options.job.signal, this.wall.signal])
       : this.wall.signal;
+  }
+
+  /**
+   * 56b: run `fn` as one part of a compound ask — `prompt` is `words`, and
+   * the curator approves nothing itself (D2) — and the ids of the tool calls
+   * it made (`call_plan_<n>`), in order, with its result.
+   */
+  async asPart<T>(
+    words: string,
+    fn: () => Promise<T>,
+  ): Promise<{ result: T; calls: string[] }> {
+    const first = this.calls + 1;
+    const before = this.part;
+    this.part = words;
+    try {
+      const result = await fn();
+      const calls: string[] = [];
+      for (let n = first; n <= this.calls; n++) calls.push(`call_plan_${n}`);
+      return { result, calls };
+    } finally {
+      this.part = before;
+    }
   }
 
   /** The tool names the plan may call. */

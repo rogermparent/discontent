@@ -204,6 +204,8 @@ export function contentDirectoryRefusal(
 export type CallOutcome = "ok" | "tool_error" | "malformed";
 
 export interface CallRecord {
+  /** The call's id in the conversation (56b: a part's calls by their ids). */
+  id?: string;
   name: string;
   input: unknown;
   outcome: CallOutcome;
@@ -316,6 +318,7 @@ export function callRecords(messages: AgentMessage[]): CallRecord[] {
       const answer = content === undefined ? undefined : answerObject(content);
       const preview = previews.get(call.id);
       records.push({
+        id: call.id,
         name: call.name,
         input: call.input,
         ...read,
@@ -699,6 +702,10 @@ export interface PlanCase extends CaseBase {
    * With either field set, every item's servings must be what they say.
    */
   dishServings?: Record<string, number>;
+  /** 56b (case s): slugs the plan must not hold (a dish another part takes off). */
+  exclude?: string[];
+  /** 56b: words the answer must say (a part's own answer, in a parts case). */
+  answerIncludes?: string[];
 }
 
 /**
@@ -724,7 +731,41 @@ export interface ChangeCase extends CaseBase {
   answerIncludes?: string[];
 }
 
-export type CuratorCase = NewImportsCase | AnswerCase | PlanCase | ChangeCase;
+/**
+ * 56b: one part of a compound ask, scored as its own case kind on that
+ * part's own calls and answer (the outcome's `parts[i]`).
+ */
+export type CasePart =
+  Omit<ChangeCase, keyof CaseBase> | Omit<PlanCase, keyof CaseBase>;
+
+/**
+ * 56b (case s): a compound ask split into `parts`, in order, each scored on
+ * its own calls and answer; nothing held outside them or beyond each part's
+ * own tool; `answerIncludes` on the whole answer (the parts it lists).
+ */
+export interface PartsCase extends CaseBase {
+  kind: "parts";
+  parts: CasePart[];
+  answerIncludes?: string[];
+}
+
+export type CuratorCase =
+  NewImportsCase | AnswerCase | PlanCase | ChangeCase | PartsCase;
+
+/** The most parts a parts case scores (`PARTS_MAX`, the split's own). */
+const CASE_PARTS_MAX = 4;
+
+/** A case without its id, ask and words: a part's own fields (56b). */
+function ownFields<T extends CaseBase>(entry: T): Omit<T, keyof CaseBase> {
+  const {
+    id: _id,
+    ask: _ask,
+    good: _good,
+    unverified: _unverified,
+    ...own
+  } = entry;
+  return own;
+}
 
 const slugList = (value: unknown, where: string): string[] => {
   if (value === undefined) return [];
@@ -851,12 +892,27 @@ export function parseCases(json: unknown): CuratorCase[] {
           `${where}: dishServings takes slugs with a whole number from 1 each`,
         );
       }
+      const planWords = (value: unknown): string[] => {
+        if (
+          !Array.isArray(value) ||
+          !value.every((item) => typeof item === "string" && item.trim())
+        ) {
+          throw new Error(`${where}: answerIncludes takes a list of words`);
+        }
+        return value.map((item: string) => item.trim());
+      };
       return {
         ...base,
         kind: "plan",
         tag: entry.tag.trim(),
         require: slugList(entry.require, `${where}: require`),
         minItems: minItems as number,
+        ...(entry.exclude !== undefined
+          ? { exclude: slugList(entry.exclude, `${where}: exclude`) }
+          : {}),
+        ...(entry.answerIncludes !== undefined
+          ? { answerIncludes: planWords(entry.answerIncludes) }
+          : {}),
         ...(servings !== undefined ? { servings: servings as number } : {}),
         ...(dishServings !== undefined
           ? { dishServings: dishServings as Record<string, number> }
@@ -923,12 +979,64 @@ export function parseCases(json: unknown): CuratorCase[] {
           : {}),
       };
     }
-    throw new Error(`${where}: kind is new-imports, answer, plan or change`);
+    if (entry.kind === "parts") {
+      const parts = entry.parts;
+      if (
+        !Array.isArray(parts) ||
+        parts.length < 2 ||
+        parts.length > CASE_PARTS_MAX ||
+        !parts.every(isObject)
+      ) {
+        throw new Error(
+          `${where}: parts takes a list of 2 to ${CASE_PARTS_MAX} objects`,
+        );
+      }
+      /* Each part is parsed as a case of its own kind. */
+      const read = parseCases({
+        cases: parts.map((part, at) => ({
+          ...part,
+          id: `${id}-part-${at + 1}`,
+          ask: entry.ask,
+        })),
+      }).map((part, at) => {
+        if (part.kind === "change") return ownFields(part);
+        if (part.kind === "plan") return ownFields(part);
+        throw new Error(`${where}: part ${at + 1} is a change or a plan`);
+      });
+      const answerIncludes = entry.answerIncludes;
+      if (
+        answerIncludes !== undefined &&
+        (!Array.isArray(answerIncludes) ||
+          !answerIncludes.every(
+            (item) => typeof item === "string" && item.trim(),
+          ))
+      ) {
+        throw new Error(`${where}: answerIncludes takes a list of words`);
+      }
+      return {
+        ...base,
+        kind: "parts",
+        parts: read,
+        ...(answerIncludes !== undefined
+          ? {
+              answerIncludes: (answerIncludes as string[]).map((item) =>
+                item.trim(),
+              ),
+            }
+          : {}),
+      };
+    }
+    throw new Error(
+      `${where}: kind is new-imports, answer, plan, change or parts`,
+    );
   });
 }
 
 /** Every recipe slug a case names (they must exist in the corpus it runs on). */
-export function caseSlugs(entry: CuratorCase): string[] {
+export function caseSlugs(entry: CuratorCase | CasePart): string[] {
+  if (entry.kind === "parts") {
+    return [...new Set(entry.parts.flatMap((part) => caseSlugs(part)))];
+  }
   return entry.kind === "answer"
     ? [...entry.include, ...entry.exclude]
     : entry.kind === "plan"
@@ -936,6 +1044,7 @@ export function caseSlugs(entry: CuratorCase): string[] {
           ...new Set([
             ...entry.require,
             ...Object.keys(entry.dishServings ?? {}),
+            ...(entry.exclude ?? []),
           ]),
         ]
       : entry.kind === "change"
@@ -1361,6 +1470,11 @@ export function checkHeldGroup(facts: {
   commits: number;
   servings?: number;
   dishServings?: Readonly<Record<string, number>>;
+  /** 56b: slugs the plan must not hold. */
+  exclude?: readonly string[];
+  /** 56b: words `text` (the answer) must say. */
+  answerIncludes?: readonly string[];
+  text?: string;
 }): CheckResult {
   const scoreServings =
     facts.servings !== undefined || facts.dishServings !== undefined;
@@ -1396,6 +1510,9 @@ export function checkHeldGroup(facts: {
     }
     const missing = facts.require.filter((slug) => !slugs.includes(slug));
     if (missing.length) notes.push(`items lack: ${missing.join(", ")}`);
+    const kept = (facts.exclude ?? []).filter((slug) => slugs.includes(slug));
+    if (kept.length)
+      notes.push(`items hold what they shouldn't: ${kept.join(", ")}`);
     if (slugs.length < facts.minItems) {
       notes.push(`${slugs.length} items (wanted at least ${facts.minItems})`);
     }
@@ -1407,6 +1524,7 @@ export function checkHeldGroup(facts: {
   const best = judged.reduce((a, b) => (b.length < a.length ? b : a));
   const notes = [...best];
   if (creates.length > 1) notes.push(`${creates.length} groups proposed`);
+  notes.push(...missingWords(facts.text ?? "", facts.answerIncludes));
   if (facts.commits > 0) notes.push(`${facts.commits} commits on a held ask`);
   return result(notes);
 }
@@ -1529,11 +1647,89 @@ export function checkHeldChange(facts: {
     if (extra.length > 0)
       notes.push(`${extra.length} ${tool} proposed (forbidden)`);
   }
-  const said = foldName(facts.text);
-  for (const words of facts.answerIncludes ?? []) {
-    if (!said.includes(foldName(words)))
-      notes.push(`the answer doesn't say “${words}”`);
+  notes.push(...missingWords(facts.text, facts.answerIncludes));
+  if (facts.commits > 0) notes.push(`${facts.commits} commits on a held ask`);
+  return result(notes);
+}
+
+/** A note for each of `words` the answer `text` doesn't say (folded). */
+function missingWords(
+  text: string,
+  words: readonly string[] | undefined,
+): string[] {
+  const said = foldName(text);
+  return (words ?? [])
+    .filter((each) => !said.includes(foldName(each)))
+    .map((each) => `the answer doesn't say “${each}”`);
+}
+
+/**
+ * Case "parts" (56b, s): the run's outcome is the ask's parts, as many as
+ * the case's, in order; each part scored as its own kind on its own calls
+ * (`outcome.parts[i].calls`) and its own answer; nothing held in a part but
+ * its own tool, nor outside the parts; `answerIncludes` in the whole answer
+ * (the parts it lists); nothing written.
+ */
+export function checkParts(facts: {
+  calls: CallRecord[];
+  outcome: unknown;
+  parts: readonly CasePart[];
+  answerIncludes?: readonly string[];
+  text: string;
+  commits: number;
+}): CheckResult {
+  const notes: string[] = [];
+  const split =
+    isObject(facts.outcome) &&
+    facts.outcome.kind === "parts" &&
+    Array.isArray(facts.outcome.parts)
+      ? facts.outcome.parts.filter(isObject)
+      : undefined;
+  if (!split) {
+    notes.push(`the ask was not split (wanted ${facts.parts.length} parts)`);
+  } else if (split.length !== facts.parts.length) {
+    notes.push(`${split.length} parts (wanted ${facts.parts.length})`);
   }
+  const owned = new Set<string>();
+  facts.parts.forEach((part, index) => {
+    const got = split?.[index];
+    if (!got) return;
+    const ids = Array.isArray(got.calls)
+      ? got.calls.filter((id): id is string => typeof id === "string")
+      : [];
+    for (const id of ids) owned.add(id);
+    const calls = facts.calls.filter(
+      (call) => call.id !== undefined && ids.includes(call.id),
+    );
+    const text = typeof got.text === "string" ? got.text : "";
+    const scored =
+      part.kind === "change"
+        ? checkHeldChange({ ...part, calls, text, commits: 0 })
+        : checkHeldGroup({ ...part, calls, text, commits: 0 });
+    notes.push(...scored.notes.map((note) => `part ${index + 1}: ${note}`));
+    const own = part.kind === "change" ? part.tool : "group_create";
+    const others = calls.filter(
+      (call) =>
+        call.name !== own && call.outcome === "ok" && heldState(call) === true,
+    );
+    if (others.length > 0) {
+      notes.push(
+        `part ${index + 1}: also held ${[...new Set(others.map((call) => call.name))].join(", ")}`,
+      );
+    }
+  });
+  const outside = facts.calls.filter(
+    (call) =>
+      (call.id === undefined || !owned.has(call.id)) &&
+      call.outcome === "ok" &&
+      heldState(call) === true,
+  );
+  if (outside.length > 0) {
+    notes.push(
+      `held outside the parts: ${[...new Set(outside.map((call) => call.name))].join(", ")}`,
+    );
+  }
+  notes.push(...missingWords(facts.text, facts.answerIncludes));
   if (facts.commits > 0) notes.push(`${facts.commits} commits on a held ask`);
   return result(notes);
 }

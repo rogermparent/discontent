@@ -650,6 +650,9 @@ describe("the plan intent takes a dish off a named plan (55c)", () => {
     expect(await groupCount()).toBe(before);
   });
 
+  /* 56b: an ask that goes on with an ask of its own is split into parts
+   * (curatorCompound.test.ts); one whose rest the split can't read still
+   * holds nothing (Dc2-2), and says what it couldn't read. */
   it("holds nothing for a removal that goes on to ask for more (review 2)", async () => {
     await seed();
     await createGroup(ctx, {
@@ -662,8 +665,8 @@ describe("the plan intent takes a dish off a named plan (55c)", () => {
     const before = await groupCount();
     for (const [ask, rest] of [
       [
-        "take the turkey out of the Thanksgiving menu and give me a plan for 8",
-        "and give me a plan for 8",
+        "take the turkey out of the Thanksgiving menu and add the ham",
+        "and add the ham",
       ],
       [
         "remove the gingerbread cookies from the Christmas plan and then remove the ham",
@@ -1356,18 +1359,29 @@ describe("the plan intent takes several dishes off a plan (56a)", () => {
     );
   });
 
-  it("keeps Dc2-2 for a dish list that goes on to ask for more", async () => {
+  /* 56b replaces Dc2-2 here: the dish list is part 1's own, and "give me
+   * a plan for 8" is part 2 (curatorCompound.test.ts). */
+  it("keeps a dish list whole in part 1 of an ask that goes on (56b)", async () => {
     await seed();
     await thanksgivingDinner();
     const before = await groupCount();
-    const { result, records, calls } = await run(
+    const { result, records } = await run(
       "take the turkey and the stuffing off the Thanksgiving Dinner menu and give me a plan for 8",
     );
-    expect(calls).toEqual([]);
-    expect(held(records)).toEqual([]);
-    expect(result.text).toContain(
-      "That ask does more than take “turkey and the stuffing” off a plan (“and give me a plan for 8”), so I changed nothing",
+    expect(held(records).slice(0, 2)).toEqual(
+      removing("thanksgiving-dinner", "roast-turkey", "cornbread-stuffing"),
     );
+    expect(result.outcome).toMatchObject({
+      kind: "parts",
+      parts: [
+        {
+          ask: "take the turkey and the stuffing off the Thanksgiving Dinner menu",
+          intent: "plan",
+        },
+        { ask: "give me a plan for 8", intent: "plan" },
+      ],
+    });
+    expect(result.text).not.toContain("That ask does more than");
     expect(await groupCount()).toBe(before);
   });
 

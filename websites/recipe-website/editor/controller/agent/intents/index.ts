@@ -8,6 +8,14 @@
 import { recipeIndexExists } from "../../curation/importList";
 import { LlmError } from "../../llm/client";
 import type { AgentStopReason, AgentUsage } from "../types";
+import {
+  runCompound,
+  splitAsk,
+  type AskPart,
+  type PartContext,
+  type PartRun,
+  type PartsOutcome,
+} from "./compound";
 import type { AgentIntent } from "./guess";
 import { runHomepage } from "./homepage";
 import type { ChangesOutcome } from "./lists";
@@ -25,7 +33,7 @@ import { runShopping } from "./shopping";
 import { IntentRun, IntentStop, type IntentRunOptions } from "./runner";
 
 export type IntentOutcome =
-  OnlineOutcome | MineOutcome | PlanOutcome | ChangesOutcome;
+  OnlineOutcome | MineOutcome | PlanOutcome | ChangesOutcome | PartsOutcome;
 
 export type PlannedIntent = Extract<
   AgentIntent,
@@ -66,6 +74,63 @@ const PLANS: Record<
   shopping: runShopping,
 };
 
+/** The web search an online part needs, and isn't here (56b). */
+const NO_WEB_SEARCH =
+  "it finds recipes on the web, and there is no web search here (RECIPE_SEARCH_URL)";
+
+/**
+ * One part of a compound ask (56b), through its own intent: a removal by
+ * 55c's path; a new plan with what an earlier part carried; any other by
+ * its intent's plan, reading the part's words (`IntentRun.asPart`).
+ */
+async function runPart(
+  run: IntentRun,
+  part: AskPart,
+  context: PartContext,
+): Promise<PartRun> {
+  if (part.removal) return runPlanRemove(run, part.removal);
+  if (part.intent === "plan") {
+    return runPlan(run, context);
+  }
+  return (await PLANS[part.intent](run)) as PartRun;
+}
+
+/**
+ * The plan for `intent`'s ask — 56b first: a removal that goes on is split
+ * into parts, each run through its own intent and held on its own, whatever
+ * intent the whole ask guessed ("…, then put the pernil on the shopping
+ * list" guesses the list's). One the split can't read holds nothing and
+ * says what it couldn't (55c's Dc2-2).
+ */
+async function runAsked(
+  intent: PlannedIntent,
+  run: IntentRun,
+): Promise<{ text: string; outcome: IntentOutcome }> {
+  const split = splitAsk(run.prompt);
+  if (split) {
+    const first = removalAsk(run.prompt)!;
+    if ("unsure" in split) {
+      return runPlanRemove(run, {
+        ...first,
+        unread: { text: split.unsure.unread },
+      });
+    }
+    const offline = split.parts.find(
+      (part) => part.intent === "online" && !run.has("web_search"),
+    );
+    if (offline) {
+      return runPlanRemove(run, {
+        ...first,
+        unread: { text: offline.text, why: NO_WEB_SEARCH },
+      });
+    }
+    return runCompound(run, split.parts, (part, context) =>
+      runPart(run, part, context),
+    );
+  }
+  return PLANS[intent](run);
+}
+
 /**
  * The answer when the recipe index is not built (51b review 3): every plan
  * reads it to know what you have, and an unbuilt one reads as empty — so
@@ -102,7 +167,7 @@ export async function runIntentPlan(
       run.answer(NO_INDEX_ANSWER);
       return ended("done", { text: NO_INDEX_ANSWER });
     }
-    const { text, outcome } = await PLANS[intent](run);
+    const { text, outcome } = await runAsked(intent, run);
     run.answer(text);
     return ended("done", { text, outcome });
   } catch (error) {

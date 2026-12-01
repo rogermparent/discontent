@@ -37,6 +37,7 @@
 import slugify from "@sindresorhus/slugify";
 import { MENU_COURSE_ORDER } from "recipe-website-common/controller/holidaysPage";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
+import { nameWords } from "recipe-website-common/util/closeRecipeName";
 import { fold } from "recipe-website-common/util/fold";
 import { getGroup } from "../../curation/groups";
 import {
@@ -634,7 +635,46 @@ async function freeGroupSlug(run: IntentRun, name: string): Promise<string> {
   return `${base}-${Date.now()}`;
 }
 
-export async function runPlan(run: IntentRun): Promise<{
+/**
+ * What a new plan leaves out (56b): a compound ask's earlier part takes
+ * these off a plan, so the new plan doesn't put them back — the recipes
+ * held to come off, and any recipe whose name has every word of a dish the
+ * ask took off ("turkey" leaves out Roast Turkey and Slow Cooker Turkey
+ * Breast). A dish the plan's own ask names is still taken.
+ */
+export interface LeaveOut {
+  slugs: string[];
+  /** Each dish's words (`nameWords`), as the ask said it. */
+  words: string[][];
+  /** Each as the answer says it ("Roast Turkey", "“turkey”"). */
+  said: string[];
+}
+
+/** Whether `recipe` is one `leave` leaves out (56b). */
+export function leftOut(
+  leave: LeaveOut | undefined,
+  recipe: { slug: string; name?: string },
+): boolean {
+  if (!leave) return false;
+  if (leave.slugs.includes(recipe.slug)) return true;
+  if (!recipe.name) return false;
+  const own = new Set(nameWords(recipe.name));
+  return leave.words.some(
+    (words) => words.length > 0 && words.every((word) => own.has(word)),
+  );
+}
+
+/** What a compound ask's earlier part hands a new plan (56b). */
+export interface PlanCarried {
+  /** The holiday it is for, when the plan's own ask names none. */
+  holiday?: string;
+  leaveOut?: LeaveOut;
+}
+
+export async function runPlan(
+  run: IntentRun,
+  carried: PlanCarried = {},
+): Promise<{
   text: string;
   outcome: PlanOutcome;
 }> {
@@ -643,7 +683,8 @@ export async function runPlan(run: IntentRun): Promise<{
     (list) => list.holidays,
     () => [] as HolidayListRow[],
   );
-  let holidaySlug = holidayIn(run.prompt, holidays);
+  /* 56b: else the one an earlier part of the ask named. */
+  let holidaySlug = holidayIn(run.prompt, holidays) ?? carried.holiday;
 
   /* 2. The ask. */
   run.say("Reading what the plan needs.");
@@ -708,6 +749,12 @@ export async function runPlan(run: IntentRun): Promise<{
     name: row.name,
     ...(row.tags ? { tags: row.tags } : {}),
   }));
+  /* 56b: what an earlier part of the ask takes off; never picked again. */
+  const leaving = new Set(
+    bank
+      .filter((recipe) => leftOut(carried.leaveOut, recipe))
+      .map((recipe) => recipe.slug),
+  );
   const items: PlanItem[] = [];
   const unresolved: string[] = [];
   const ambiguous: PlanOutcome["ambiguous"] = [];
@@ -803,7 +850,8 @@ export async function runPlan(run: IntentRun): Promise<{
     )
       .map((recipe) => recipe.slug)
       .filter(
-        (slug, index, all) => !taken.has(slug) && all.indexOf(slug) === index,
+        (slug, index, all) =>
+          !taken.has(slug) && !leaving.has(slug) && all.indexOf(slug) === index,
       );
     if (candidates.length === 0) {
       run.say(
@@ -817,7 +865,7 @@ export async function runPlan(run: IntentRun): Promise<{
       });
       candidates = rowsOf(searched.raw)
         .map((row) => row.slug)
-        .filter((slug) => !taken.has(slug));
+        .filter((slug) => !taken.has(slug) && !leaving.has(slug));
     }
     candidates = candidates.slice(0, PLAN_COURSE_CANDIDATES);
     if (candidates.length === 0) {
@@ -857,7 +905,9 @@ export async function runPlan(run: IntentRun): Promise<{
       deep: true,
       limit: 30,
     });
-    const candidates = rowsOf(searched.raw).map((row) => row.slug);
+    const candidates = rowsOf(searched.raw)
+      .map((row) => row.slug)
+      .filter((slug) => !leaving.has(slug));
     if (candidates.length > 0) {
       const judged = await run.judge(run.prompt, candidates);
       const ranked = [
