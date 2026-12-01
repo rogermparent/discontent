@@ -231,7 +231,7 @@ changed yet, and what Replace, Save as a new plan and Skip each do.
 
 **Tests.**
 
-- `test/curatorPlanReplace.test.ts` (new, XX tests). The replace ask is
+- `test/curatorPlanReplace.test.ts` (new, 16 tests). The replace ask is
   read for 11 phrasings, and 11 non-replace asks (plain plan asks, dish
   swaps, a bare "replace my plan") are not. Each is a plan ask by the rules
   and no removal. The diff and `rowsNow` are checked. `group_set_items` is
@@ -260,14 +260,17 @@ changed yet, and what Replace, Save as a new plan and Skip each do.
   focused. A second run's Save as a new plan makes `week-of-may-4-new` and
   leaves the old plan's three items.
 
-**Gates (local, per D7).** `heavy.sh pnpm --filter recipe-editor
-typecheck`: XX. `heavy.sh pnpm exec vitest run test/curatorPlanReplace.test.ts
-test/curatorPlanRemove.test.ts test/curatorCases.test.ts
-test/curatorIntents.test.ts test/curatorResultCards.test.tsx
-test/curatorPlanSteps.test.ts test/curatorHeld.test.ts`: XX. No local
-Playwright; CI's four Recipe shards run `curator-replace.spec`. Case t
-isn't run on a real model here: the orchestrator's w03 rerun scores it
-on qwen3.5:9b.
+**Gates: CI.** One local `heavy.sh pnpm --filter recipe-editor typecheck`
+ran and found two errors in `buildPlan`: a default `ask = ask` left by
+renaming `run.prompt`. Both are fixed, and the fix was not re-run locally.
+The targeted vitest (`curatorPlanReplace`, `curatorPlanRemove`,
+`curatorCases`, `curatorIntents`, `curatorResultCards`,
+`curatorPlanSteps`, `curatorHeld`) waited 41 minutes for the heavy slot
+and was stopped unrun when the machine ran short of memory (2026-12-01,
+the orchestrator's call). So CI's Checks (typecheck, full vitest) and its
+four Recipe shards (`curator-replace.spec`) are the gate. No local
+Playwright. Case t isn't run on a real model here: the orchestrator's
+w03 rerun scores it on qwen3.5:9b.
 
 **Roger to confirm.**
 
