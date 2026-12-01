@@ -216,113 +216,220 @@ function planRows(raw: unknown): PlanRow[] {
   return [...rows.values()];
 }
 
+/** What `dishOnPlan` finds: one row, several that answer it, or none. */
+export type DishFound = { row: PlanRow } | { ambiguous: PlanRow[] } | undefined;
+
+/**
+ * How a dish answered its row (56a review): its slug, its exact name
+ * (`nameWords` alike), every word of it in the row's name, or a close name.
+ * The last two are loose: a list is not read as one of them, and a held
+ * removal they found says the words it was found by.
+ */
+export type DishHow = "slug" | "name" | "words" | "close";
+
+/** `dishOnPlan`'s answer, and how it was found (56a review). */
+export function matchDish(
+  dish: string,
+  rows: readonly PlanRow[],
+): { found: DishFound; how?: DishHow } {
+  const slug = slugify(dish);
+  const bySlug = rows.filter((row) => row.slug === slug);
+  if (bySlug.length === 1) return { found: { row: bySlug[0] }, how: "slug" };
+  /* Review 4: a recipe and a nested plan of one slug. */
+  if (bySlug.length > 1) return { found: { ambiguous: bySlug }, how: "slug" };
+  const found = resolveDish(dish, rows);
+  if (!found) return { found: undefined };
+  const pick = rows.find((row) => row.slug === found.slug)!;
+  if (found.others?.length) {
+    return {
+      found: {
+        ambiguous: [
+          pick,
+          ...found.others.flatMap(
+            (other) => rows.find((row) => row.slug === other.slug) ?? [],
+          ),
+        ],
+      },
+      how: found.how,
+    };
+  }
+  return { found: { row: pick }, how: found.how };
+}
+
 /**
  * The row of `rows` that `dish` is (55c): its slug, else `resolveDish`
  * over the rows' names. `ambiguous` when two or more answer it and nothing
  * settles which.
  */
-export function dishOnPlan(
-  dish: string,
-  rows: readonly PlanRow[],
-): { row: PlanRow } | { ambiguous: PlanRow[] } | undefined {
-  const slug = slugify(dish);
-  const bySlug = rows.filter((row) => row.slug === slug);
-  if (bySlug.length === 1) return { row: bySlug[0] };
-  /* Review 4: a recipe and a nested plan of one slug. */
-  if (bySlug.length > 1) return { ambiguous: bySlug };
-  const found = resolveDish(dish, rows);
-  if (!found) return undefined;
-  const pick = rows.find((row) => row.slug === found.slug)!;
-  if (found.others?.length) {
-    return {
-      ambiguous: [
-        pick,
-        ...found.others.flatMap(
-          (other) => rows.find((row) => row.slug === other.slug) ?? [],
-        ),
-      ],
-    };
-  }
-  return { row: pick };
+export function dishOnPlan(dish: string, rows: readonly PlanRow[]): DishFound {
+  return matchDish(dish, rows).found;
 }
+
+/** One row, found by its slug or exact name: a sure match (56a review). */
+const sure = (match: { found: DishFound; how?: DishHow }): boolean =>
+  !!match.found &&
+  "row" in match.found &&
+  (match.how === "slug" || match.how === "name");
 
 /** What may lead one dish of a list and is no part of it ("both the …"). */
 const LIST_LEAD = /^(?:both|either)\s+/;
 
 /**
- * The dishes a removal names (56a), read in code (D3): split at commas (an
- * Oxford comma's "and" too), then each part at "and", "&" and "plus".
- * Each comma's part is a list of its "and" pieces, so a run of them can be
- * read again as one dish ("mac and cheese"). "Turkey and the stuffing" is
- * `[["turkey", "stuffing"]]`; "rolls, the gravy, and the pie" is
- * `[["rolls"], ["gravy"], ["pie"]]`.
+ * A dish's own article after "and": "the turkey and **the** stuffing" is a
+ * list's "and"; "fish and chips" may be one dish's name.
+ */
+const PIECE_LEAD =
+  /^["“”']*(?:the|my|our|a|an|that|this|those|these|both|either)\s/i;
+
+/** "and", "&", "plus" between two dishes (kept by `split`). */
+const AND = /(\s+(?:and|plus)\s+|\s*[&+]\s*)/i;
+
+/** One piece of a list, its quotes and leading words gone. */
+const cleanPiece = (piece: string): string =>
+  piece
+    .replace(/^["“”']+|["“”']+$/g, "")
+    .trim()
+    .replace(LIST_LEAD, "")
+    .replace(DISH_LEAD, "")
+    .trim();
+
+/**
+ * The dishes a removal names (56a), read in code (D3), as **segments**:
+ * each one dish or, when its pieces are joined by a bare "and", maybe one
+ * dish's name ("fish and chips", "mac and cheese").
+ *
+ * - A list splits at commas (an Oxford comma's "and" dropped), and at an
+ *   "and", "&" or "plus" whose dish has its own article ("the turkey and
+ *   the stuffing").
+ * - In "X, Y and Z" the last part's first "and" is the list's too.
+ * - Any other "and" is weak: its pieces stay one segment, to be read as
+ *   one dish unless each piece is a dish by its slug or exact name
+ *   (`dishesOnPlan`).
+ *
+ * "turkey and the stuffing" is `[["turkey"], ["stuffing"]]`; "fish and
+ * chips" is `[["fish", "chips"]]`; "turkey, stuffing and rolls" is
+ * `[["turkey"], ["stuffing"], ["rolls"]]`.
  */
 export function dishList(dish: string): string[][] {
-  return dish
+  const parts = dish
     .split(/\s*[,;]\s*/)
-    .map((part) =>
-      part
-        .replace(/^(?:and|&|plus)\s+/, "")
-        .split(/\s+(?:and|plus)\s+|\s*[&+]\s*/)
-        .map((piece) =>
-          piece
-            .replace(/^["“”']+|["“”']+$/g, "")
-            .trim()
-            .replace(LIST_LEAD, "")
-            .replace(DISH_LEAD, "")
-            .trim(),
-        )
-        .filter(Boolean),
-    )
-    .filter((part) => part.length > 0);
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const segments: string[][] = [];
+  parts.forEach((raw, index) => {
+    const bits = raw.replace(/^(?:and|&|plus)\s+/i, "").split(AND);
+    const listEnd = parts.length > 1 && index === parts.length - 1;
+    let current: string[] = [];
+    for (let at = 0; at < bits.length; at += 2) {
+      const piece = bits[at];
+      const strong =
+        at > 0 && (PIECE_LEAD.test(piece) || (listEnd && at === 2));
+      if (strong && current.length > 0) {
+        segments.push(current);
+        current = [];
+      }
+      const clean = cleanPiece(piece);
+      if (clean) current.push(clean);
+    }
+    if (current.length > 0) segments.push(current);
+  });
+  return segments;
 }
 
-/** A dish as the ask named it, and the plan's row it is, if any. */
+/** A dish as the ask named it, the plan's row it is, and how it was found. */
 export interface DishReading {
   dish: string;
-  found: ReturnType<typeof dishOnPlan>;
+  found: DishFound;
+  how?: DishHow;
+}
+
+/** A row's key: a recipe and a nested plan of one slug are two rows. */
+const rowKey = (row: PlanRow) => `${row.sub ? "group" : "recipe"}:${row.slug}`;
+
+/**
+ * One segment's dishes: the whole segment when it is one row by its slug
+ * or exact name; else, of several pieces, each run of them that is a row by
+ * its slug or exact name ("mac and cheese and rolls"), when every piece is
+ * covered so; else the whole segment as one dish, as 55c read it — found
+ * loosely, ambiguous, or not there ("fish and chips" is never "Fish Tacos"
+ * and "Chocolate Chip Cookies").
+ */
+function readSegment(
+  pieces: readonly string[],
+  rows: readonly PlanRow[],
+  named = pieces.join(" and "),
+): DishReading[] {
+  const whole = { dish: named, ...matchDish(named, rows) };
+  if (pieces.length <= 1 || sure(whole)) return [whole];
+  const cover: DishReading[] = [];
+  let at = 0;
+  while (at < pieces.length) {
+    let got: DishReading | undefined;
+    for (let end = pieces.length; end > at; end -= 1) {
+      const run = pieces.slice(at, end).join(" and ");
+      const match = matchDish(run, rows);
+      if (sure(match)) {
+        got = { dish: run, ...match };
+        at = end;
+        break;
+      }
+    }
+    if (!got) return [whole];
+    cover.push(got);
+  }
+  return cover;
 }
 
 /**
- * The dishes a removal names, each with its row of the plan (56a). One
- * dish, or a whole that is one row of the plan ("mac and cheese", 55c's
- * reading), is one reading. Otherwise the ask's list (`dishList`) is read
- * piece by piece: the longest run of "and" pieces that is one row of the
- * plan is that dish ("the mac and cheese and the rolls" is two), and a
- * piece that is none is read on its own (found, ambiguous or not there).
+ * The dishes a removal names, each with its row of the plan (56a).
+ *
+ * - One segment (`dishList`) — one dish, or pieces joined by a bare "and"
+ *   — is read by `readSegment` against the ask's own words, so every 55c
+ *   ask reads as it did, and "fish and chips" stays one dish.
+ * - A whole that is one row by its slug or exact name is that row ("the
+ *   chicken and the dumplings" for Chicken and Dumplings).
+ * - Otherwise each segment is read on its own. A dish that could be more
+ *   than one row, of which every row but one is another dish the ask
+ *   named, is the one left ("the turkey and the gravy" with Roast Turkey
+ *   and Turkey Gravy).
  */
 export function dishesOnPlan(
   dish: string,
   rows: readonly PlanRow[],
 ): DishReading[] {
-  const whole = dishOnPlan(dish, rows);
-  const parts = dishList(dish);
-  if (parts.flat().length <= 1 || (whole && "row" in whole)) {
-    return [{ dish, found: whole }];
-  }
-  const out: DishReading[] = [];
-  for (const pieces of parts) {
-    let at = 0;
-    while (at < pieces.length) {
-      let reading: DishReading | undefined;
-      let end = pieces.length;
-      for (; end > at + 1; end -= 1) {
-        const run = pieces.slice(at, end).join(" and ");
-        const found = dishOnPlan(run, rows);
-        if (found && "row" in found) {
-          reading = { dish: run, found };
-          break;
-        }
-      }
-      if (!reading) {
-        end = at + 1;
-        reading = { dish: pieces[at], found: dishOnPlan(pieces[at], rows) };
-      }
-      out.push(reading);
-      at = end;
-    }
-  }
-  return out;
+  const segments = dishList(dish);
+  if (segments.length <= 1)
+    return readSegment(segments[0] ?? [dish], rows, dish);
+  const whole = matchDish(dish, rows);
+  if (sure(whole)) return [{ dish, ...whole }];
+  const readings = segments.flatMap((pieces) => readSegment(pieces, rows));
+  const claimed = new Set(
+    readings.flatMap((reading) =>
+      reading.found && "row" in reading.found
+        ? [rowKey(reading.found.row)]
+        : [],
+    ),
+  );
+  return readings.map((reading) => {
+    if (!reading.found || !("ambiguous" in reading.found)) return reading;
+    const left = reading.found.ambiguous.filter(
+      (row) => !claimed.has(rowKey(row)),
+    );
+    return left.length === 1
+      ? { dish: reading.dish, found: { row: left[0] }, how: "words" }
+      : reading;
+  });
+}
+
+/**
+ * A hint for a dish not on the plan that a bare "and" kept whole: "If you
+ * meant 2 dishes, name each: “the fish and the chips”." (56a review).
+ */
+export function splitHint(dish: string): string | undefined {
+  const segments = dishList(dish);
+  if (segments.length !== 1 || segments[0].length < 2) return undefined;
+  const each = segments[0].map((piece) => `the ${piece}`);
+  return `If you meant ${each.length} dishes, name each: “${namesWords(each)}”.`;
 }
 
 /** The most dishes or plans a note names before "and N more". */
@@ -516,13 +623,14 @@ export async function runPlanRemove(
     each.dishes.some((reading) => reading.found !== undefined);
   const having = answers.filter(has);
   /* What the ask named, for a note: the dish, or each of a list's. */
-  const asked = quotedOr(
-    answers.reduce((most, each) =>
+  const named = answers
+    .reduce((most, each) =>
       each.dishes.length > most.dishes.length ? each : most,
-    ).dishes.length > 1
-      ? dishList(dish).flat()
-      : [dish],
-  );
+    )
+    .dishes.map((reading) => reading.dish);
+  const asked = quotedOr(named);
+  /* 56a review: "fish and chips" kept whole may have meant two dishes. */
+  const hint = hintsFor(named);
 
   if (having.length === 0) {
     /* Not on the plan: say so, and what it has. */
@@ -533,7 +641,7 @@ export async function runPlanRemove(
       outcome.notes.push(
         rows.length === 0
           ? `${thingLink(plan)} has no dishes, so there's nothing to take off.`
-          : `${thingLink(plan)} has no ${asked}, so I changed nothing. It has: ${listed(rows.map((row) => row.name))}.`,
+          : `${thingLink(plan)} has no ${asked}, so I changed nothing. It has: ${listed(rows.map((row) => row.name))}.${hint}`,
       );
     } else {
       outcome.notes.push(
@@ -542,7 +650,7 @@ export async function runPlanRemove(
             ({ plan, rows }) =>
               `${thingLink(plan)} has ${rows.length ? listed(rows.map((row) => row.name)) : "no dishes"}`,
           )
-          .join("; ")}.`,
+          .join("; ")}.${hint}`,
       );
     }
     return done();
@@ -575,7 +683,7 @@ export async function runPlanRemove(
     return done();
   }
   /* 4. One held group_remove_item. */
-  await holdRemoval(run, outcome, plan, found!.row);
+  await holdRemoval(run, outcome, plan, found!.row, saidFor(dishes[0]));
   return done();
 }
 
@@ -585,6 +693,8 @@ async function holdRemoval(
   outcome: PlanChangesOutcome,
   plan: NamedPlan,
   row: PlanRow,
+  /** The ask's words, when they found the row loosely (56a review). */
+  said?: string,
 ): Promise<void> {
   run.say(
     `${run.hold ? "Holding" : "Making"} the change: ${row.name} off “${plan.name}”.`,
@@ -596,7 +706,7 @@ async function holdRemoval(
   outcome.changes.push(
     changeOf(removed, {
       tool: "group_remove_item",
-      words: `Take ${row.name} off the plan “${plan.name}”`,
+      words: `Take ${row.name}${said ? ` (you said “${said}”)` : ""} off the plan “${plan.name}”`,
       items: [row.name],
       href: `/group/${plan.slug}`,
       hrefWords: "Open the plan",
@@ -617,24 +727,27 @@ async function holdRemovals(
   rows: readonly PlanRow[],
   dishes: readonly DishReading[],
 ): Promise<void> {
-  const found = new Map<string, PlanRow>();
+  const found = new Map<string, { row: PlanRow; said?: string }>();
   const missing: string[] = [];
   const unclear: { dish: string; rows: PlanRow[] }[] = [];
-  for (const { dish, found: answer } of dishes) {
+  for (const reading of dishes) {
+    const { dish, found: answer } = reading;
     if (!answer) missing.push(dish);
     else if ("ambiguous" in answer) {
       unclear.push({ dish, rows: answer.ambiguous });
     } else {
-      const at = `${answer.row.sub ? "group" : "recipe"}:${answer.row.slug}`;
-      if (!found.has(at)) found.set(at, answer.row);
+      const at = rowKey(answer.row);
+      if (!found.has(at)) {
+        found.set(at, { row: answer.row, said: saidFor(reading) });
+      }
     }
   }
-  for (const row of found.values()) {
-    await holdRemoval(run, outcome, plan, row);
+  for (const { row, said } of found.values()) {
+    await holdRemoval(run, outcome, plan, row, said);
   }
   if (missing.length > 0) {
     outcome.notes.push(
-      `${thingLink(plan)} has no ${quotedOr(missing)}, so there was nothing to take off for ${missing.length === 1 ? "it" : "them"}. It has: ${listed(rows.map((row) => row.name))}.`,
+      `${thingLink(plan)} has no ${quotedOr(missing)}, so there was nothing to take off for ${missing.length === 1 ? "it" : "them"}. It has: ${listed(rows.map((row) => row.name))}.${hintsFor(missing)}`,
     );
   }
   for (const { dish, rows: could } of unclear) {
@@ -642,6 +755,21 @@ async function holdRemovals(
       `“${dish}” could be more than one dish on ${thingLink(plan)}: ${namesWords(could.map((row) => row.name))}. Name the one to take off; I held nothing for it.`,
     );
   }
+}
+
+/** The ask's words for a row they found loosely (every word, a close name). */
+function saidFor(reading: DishReading): string | undefined {
+  return reading.how === "words" || reading.how === "close"
+    ? reading.dish
+    : undefined;
+}
+
+/** `splitHint` for each dish that has one, as a note's last sentences. */
+function hintsFor(dishes: readonly string[]): string {
+  return dishes
+    .flatMap((dish) => splitHint(dish) ?? [])
+    .map((hint) => ` ${hint}`)
+    .join("");
 }
 
 /** “a”, “b” or “c”: the names, quoted, for a note. */

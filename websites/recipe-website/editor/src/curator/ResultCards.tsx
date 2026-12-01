@@ -1252,15 +1252,14 @@ function useSaveAll(
       );
       const count = (state: CuratorReviewCall["state"]) =>
         decided.filter((call) => call.state === state).length;
-      setSaid(
-        [
-          count("applied") ? `Saved ${count("applied")}` : "",
-          count("failed") ? `${count("failed")} failed` : "",
-        ]
-          .filter(Boolean)
-          .join(", ")
-          .replace(/^./, (letter) => letter.toUpperCase()) + ".",
-      );
+      const words = [
+        count("applied") ? `Saved ${count("applied")}` : "",
+        count("failed") ? `${count("failed")} failed` : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      /* 56a review: a reply that decided none of them still says so. */
+      setSaid(words ? `${words}.` : "Nothing saved.");
       setAnswered((before) => before + 1);
       onReviewed(answer.review);
     } finally {
@@ -1289,6 +1288,9 @@ function SaveAll({
   live: boolean;
 }) {
   const left = all.pending.length;
+  /* 56a review: one page may show several runs' "Save all"; each says
+   * which changes it saves. */
+  const describedBy = useId();
   const statusRef = useRef<HTMLParagraphElement>(null);
   const { answered } = all;
   useEffect(() => {
@@ -1316,11 +1318,15 @@ function SaveAll({
             type="button"
             className="min-h-11"
             disabled={live || all.busy}
+            aria-describedby={describedBy}
             onClick={() => void all.saveAll()}
           >
             {all.saving ? "Saving…" : "Save all"}
           </Button>
-          <span className="min-w-0 flex-1 basis-60 text-xs text-muted-foreground">
+          <span
+            id={describedBy}
+            className="min-w-0 flex-1 basis-60 text-xs text-muted-foreground"
+          >
             {left === 1
               ? "Saves the one change still held."
               : `Saves the ${left} changes still held.`}{" "}

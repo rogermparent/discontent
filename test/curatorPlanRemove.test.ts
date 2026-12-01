@@ -865,23 +865,43 @@ describe("several dishes in one removal, read in code (56a)", () => {
     });
   });
 
-  it("splits a list at commas, an Oxford comma, “and”, “&” and “plus”", () => {
+  it("splits a list at commas, an Oxford comma, and an “and”, “&” or “plus” before a dish's own article", () => {
     expect(dishList("turkey and the stuffing")).toEqual([
-      ["turkey", "stuffing"],
+      ["turkey"],
+      ["stuffing"],
     ]);
     expect(dishList("rolls, the gravy and the pie")).toEqual([
       ["rolls"],
-      ["gravy", "pie"],
+      ["gravy"],
+      ["pie"],
     ]);
     expect(dishList("turkey, stuffing, and rolls")).toEqual([
       ["turkey"],
       ["stuffing"],
       ["rolls"],
     ]);
+    /* "X, Y and Z": the last part's "and" is the list's. */
+    expect(dishList("turkey, stuffing and rolls")).toEqual([
+      ["turkey"],
+      ["stuffing"],
+      ["rolls"],
+    ]);
     expect(dishList("both the turkey & the gravy plus the pie")).toEqual([
-      ["turkey", "gravy", "pie"],
+      ["turkey"],
+      ["gravy"],
+      ["pie"],
     ]);
     expect(dishList("pernil")).toEqual([["pernil"]]);
+    /* Review: a bare "and" may be one dish's name — kept together. */
+    expect(dishList("fish and chips")).toEqual([["fish", "chips"]]);
+    expect(dishList("mac and cheese and the rolls")).toEqual([
+      ["mac", "cheese"],
+      ["rolls"],
+    ]);
+    expect(dishList("fish and chips, the rolls")).toEqual([
+      ["fish", "chips"],
+      ["rolls"],
+    ]);
   });
 
   it("reads each dish against the plan's rows, keeping a whole dish and a run of pieces that is one", () => {
@@ -928,6 +948,106 @@ describe("several dishes in one removal, read in code (56a)", () => {
       ["pernil", null],
       ["cookies", ["sugar-cookies", "gingerbread-cookies"]],
     ]);
+    /* With bare "and"s, a cover by exact names only. */
+    expect(read("mac and cheese and dinner rolls")).toEqual([
+      ["mac and cheese", "mac-and-cheese"],
+      ["dinner rolls", "dinner-rolls"],
+    ]);
+  });
+
+  /* 56a review, finding 1: a whole that matches a row loosely never
+   * swallows a list. */
+  it("never reads a list as one dish the whole matched loosely", () => {
+    const row = (slug: string, name: string) => ({ slug, name, sub: false });
+    const read = (dish: string, rows: ReturnType<typeof row>[]) =>
+      dishesOnPlan(dish, rows).map(({ dish: named, found }) => [
+        named,
+        !found
+          ? null
+          : "row" in found
+            ? found.row.slug
+            : found.ambiguous.map((each) => each.slug),
+      ]);
+    /* The gravy is named, so "turkey" is the other turkey row. */
+    expect(
+      read("turkey and the gravy", [
+        row("roast-turkey", "Roast Turkey"),
+        row("make-ahead-turkey-gravy", "Make-Ahead Turkey Gravy"),
+      ]),
+    ).toEqual([
+      ["turkey", "roast-turkey"],
+      ["gravy", "make-ahead-turkey-gravy"],
+    ]);
+    /* Never Ham and Cheese Rolls for the two: each is said as unclear. */
+    expect(
+      read("ham and the rolls", [
+        row("glazed-ham", "Glazed Ham"),
+        row("ham-and-cheese-rolls", "Ham and Cheese Rolls"),
+        row("dinner-rolls", "Dinner Rolls"),
+      ]),
+    ).toEqual([
+      ["ham", ["glazed-ham", "ham-and-cheese-rolls"]],
+      ["rolls", ["dinner-rolls", "ham-and-cheese-rolls"]],
+    ]);
+    expect(
+      read("turkey and the stuffing", [
+        row("roast-turkey", "Roast Turkey"),
+        row("turkey-stuffing-bake", "Turkey Stuffing Bake"),
+      ]),
+    ).toEqual([
+      ["turkey", "roast-turkey"],
+      ["stuffing", "turkey-stuffing-bake"],
+    ]);
+    /* An exact name is still one dish, articles or not. */
+    expect(
+      read("the chicken and the dumplings", [
+        row("chicken-and-dumplings", "Chicken and Dumplings"),
+        row("roast-chicken", "Roast Chicken"),
+      ]),
+    ).toEqual([["the chicken and the dumplings", "chicken-and-dumplings"]]);
+  });
+
+  /* 56a review, finding 2: a dish's own name that isn't on the plan is
+   * never split into other dishes; a whole that is several rows stays
+   * 55c's answer. */
+  it("keeps a dish name with a bare “and” whole, as 55c read it", () => {
+    const row = (slug: string, name: string) => ({ slug, name, sub: false });
+    const read = (dish: string, rows: ReturnType<typeof row>[]) =>
+      dishesOnPlan(dish, rows).map(({ dish: named, found }) => [
+        named,
+        !found
+          ? null
+          : "row" in found
+            ? found.row.slug
+            : found.ambiguous.map((each) => each.slug),
+      ]);
+    const party = [
+      row("fish-tacos", "Fish Tacos"),
+      row("chocolate-chip-cookies", "Chocolate Chip Cookies"),
+      row("cream-pie", "Cream Pie"),
+      row("bread-pudding", "Bread Pudding"),
+    ];
+    expect(read("fish and chips", party)).toEqual([["fish and chips", null]]);
+    expect(read("cookies and cream pie", party)).toEqual([
+      ["cookies and cream pie", null],
+    ]);
+    expect(read("bread and butter pudding", party)).toEqual([
+      ["bread and butter pudding", null],
+    ]);
+    expect(
+      read("mac and cheese", [
+        row("baked-mac-and-cheese", "Baked Mac and Cheese"),
+        row("mac-and-cheese-bites", "Mac and Cheese Bites"),
+        row("cheese-board", "Cheese Board"),
+      ]),
+    ).toEqual([
+      ["mac and cheese", ["baked-mac-and-cheese", "mac-and-cheese-bites"]],
+    ]);
+    /* Each piece by its exact name: then it is two dishes. */
+    expect(read("fish tacos and cream pie", party)).toEqual([
+      ["fish tacos", "fish-tacos"],
+      ["cream pie", "cream-pie"],
+    ]);
   });
 });
 
@@ -973,9 +1093,10 @@ describe("the plan intent takes several dishes off a plan (56a)", () => {
       target: { slug: "thanksgiving-dinner" },
       notes: [],
     });
+    /* Found by their words, not their names: the words are said. */
     expect(outcome.changes.map((change) => change.words)).toEqual([
-      "Take Roast Turkey off the plan “Thanksgiving Dinner”",
-      "Take Cornbread Stuffing off the plan “Thanksgiving Dinner”",
+      "Take Roast Turkey (you said “turkey”) off the plan “Thanksgiving Dinner”",
+      "Take Cornbread Stuffing (you said “stuffing”) off the plan “Thanksgiving Dinner”",
     ]);
     /* Each card's call is its own held call. */
     expect(outcome.changes.map((change) => change.call)).toEqual(
@@ -985,8 +1106,8 @@ describe("the plan intent takes several dishes off a plan (56a)", () => {
     expect(two.result.text).toBe(
       [
         "Held for your OK:",
-        "- Take Roast Turkey off the plan “Thanksgiving Dinner”.",
-        "- Take Cornbread Stuffing off the plan “Thanksgiving Dinner”.",
+        "- Take Roast Turkey (you said “turkey”) off the plan “Thanksgiving Dinner”.",
+        "- Take Cornbread Stuffing (you said “stuffing”) off the plan “Thanksgiving Dinner”.",
       ].join("\n"),
     );
 
@@ -1031,7 +1152,7 @@ describe("the plan intent takes several dishes off a plan (56a)", () => {
       removing("christmas-baking", "my-favorite-spritz-cookies"),
     );
     expect(result.text).toContain(
-      "- Take My Favorite Spritz Cookies off the plan “Christmas Baking”.",
+      "- Take My Favorite Spritz Cookies (you said “spritz cookies”) off the plan “Christmas Baking”.",
     );
     expect(result.text).toContain(
       "[Christmas Baking](/group/christmas-baking) has no “pernil”, so there was nothing to take off for it. It has: Gingerbread Cookies, Sugar Cookies, My Favorite Spritz Cookies.",
@@ -1199,10 +1320,82 @@ describe("the plan intent takes several dishes off a plan (56a)", () => {
     expect(score(records, result, caseFacts("r"))).toMatchObject({
       matched: true,
     });
-    /* The scorer misses a run that held only one of the two. */
-    const q2 = await run("take the gingerbread cookies off my Christmas plan");
-    expect(score(q2.records, q2.result, caseFacts("r"))).toMatchObject({
-      matched: false,
+  });
+
+  /* 56a review, finding 3: `inputs` itself catches a missing, wrong,
+   * extra or doubled removal — each answer says "pernil", so only the
+   * held calls can fail it. */
+  it("scores case r's held calls: one per entry, none missing, wrong, extra or twice", () => {
+    const removal = (recipe: string) => ({
+      name: "group_remove_item",
+      input: { group: "christmas-baking", recipe },
+      outcome: "ok" as const,
+      answer: { held: true },
     });
+    const text =
+      "Held for your OK:\n- …\n\n**Heads up:** Christmas Baking has no “pernil”, so there was nothing to take off for it.";
+    const check = (recipes: string[]) =>
+      checkHeldChange({
+        calls: recipes.map(removal),
+        text,
+        commits: 0,
+        ...caseFacts("r"),
+      });
+    expect(
+      check(["gingerbread-cookies", "snowball-cookies-recipe"]),
+    ).toMatchObject({ matched: true });
+    /* One missing. */
+    const missing = check(["gingerbread-cookies"]);
+    expect(missing.matched).toBe(false);
+    expect(missing.notes.join(" ")).toContain(
+      'no group_remove_item holds {"group":"christmas-baking","recipe":"snowball-cookies-recipe"}',
+    );
+    /* A wrong one in its place. */
+    const wrong = check(["gingerbread-cookies", "my-favorite-spritz-cookies"]);
+    expect(wrong.matched).toBe(false);
+    expect(wrong.notes.join(" ")).toContain("1 other group_remove_item");
+    /* One extra. */
+    const extra = check([
+      "gingerbread-cookies",
+      "snowball-cookies-recipe",
+      "my-favorite-spritz-cookies",
+    ]);
+    expect(extra.matched).toBe(false);
+    expect(extra.notes.join(" ")).toContain("1 other group_remove_item");
+    /* One held twice. */
+    const twice = check([
+      "gingerbread-cookies",
+      "gingerbread-cookies",
+      "snowball-cookies-recipe",
+    ]);
+    expect(twice.matched).toBe(false);
+    expect(twice.notes.join(" ")).toContain("(wanted one)");
+  });
+
+  /* 56a review, finding 2, end to end: a dish's own name isn't split. */
+  it("holds nothing for “fish and chips” when the plan has Fish Tacos and Chocolate Chip Cookies, and says how to name two", async () => {
+    for (const name of ["Fish Tacos", "Chocolate Chip Cookies"]) {
+      await createRecipe(ctx, { name, ingredients: ["1 cup something"] });
+    }
+    await createGroup(ctx, {
+      name: "Party",
+      kind: "meal-plan",
+      items: ["fish-tacos", "chocolate-chip-cookies"],
+    });
+    const { result, records, calls } = await run(
+      "take the fish and chips off the Party plan",
+    );
+    expect(calls).toEqual([]);
+    expect(held(records)).toEqual([]);
+    expect(result.text).toContain(
+      "[Party](/group/party) has no “fish and chips”, so I changed nothing. It has: Fish Tacos, Chocolate Chip Cookies. If you meant 2 dishes, name each: “the fish and the chips”.",
+    );
+    /* Named with their own articles, they are two dishes. */
+    const two = await run(
+      "take the fish tacos and the chocolate chip cookies off the Party plan",
+    );
+    expect(held(two.records)).toEqual(
+      removing("party", "fish-tacos", "chocolate-chip-cookies"),
+    );
   });
 });

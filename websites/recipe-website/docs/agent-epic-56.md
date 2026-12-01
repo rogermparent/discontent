@@ -95,16 +95,46 @@ than one item, is named in the answer and never guessed. Case r.
   (`splitClause`, Dc2-2) looks only after the plan's words. A dish list is
   therefore never read as an ask that goes on, and "… off the Thanksgiving
   menu and give me a plan for 8" still holds nothing (56b changes that).
-  `dishList` splits the dish at commas (an Oxford comma's "and" dropped),
-  then at "and", "&" and "plus", and drops a leading "the / my / both …".
-- **Da2 — A whole dish first, then a run of pieces.** `dishesOnPlan`
-  reads, per plan:
-  - one dish, or a whole that is one row of the plan ("mac and cheese"),
-    as 55c's single reading — so every 55c ask reads as before;
-  - otherwise each comma's part, taking the longest run of its "and"
-    pieces that is one row ("the mac and cheese and the rolls" is two
-    dishes), and a piece that is none on its own: found, ambiguous, or not
-    there.
+  `dishList` (Da1-1, after the review) reads the dish as **segments**:
+  - it splits at commas (an Oxford comma's "and" dropped);
+  - it splits at an "and", "&" or "plus" whose dish has its own article
+    ("the turkey and **the** stuffing"), and at the first "and" of the
+    last part of "X, Y and Z";
+  - any other "and" is weak: "fish and chips", "mac and cheese" and
+    "turkey and stuffing" stay one segment, since a dish's own name may
+    hold an "and".
+- **Da2 — Sure matches before loose ones** (Da2-1, after the review: the
+  first version let a loose whole swallow a list, and split a dish's own
+  name into other dishes). `matchDish` says how a dish found its row: its
+  slug, its exact name (`nameWords` alike), every word of it, or a close
+  name — the last two are **loose**. `dishesOnPlan`, per plan:
+  - **One segment** is read against the ask's own words, as 55c read it:
+    one row (by any match), several (ambiguous), or none. The one
+    exception: when every piece of a bare-"and" segment is a row by its
+    slug or exact name ("fish tacos and cream pie", "mac and cheese and
+    dinner rolls"), they are those rows. So "fish and chips", "cookies and
+    cream pie" and "bread and butter pudding" are never split into Fish
+    Tacos and Chocolate Chip Cookies, and a whole that answers several
+    rows ("mac and cheese" with Baked Mac and Cheese and Mac and Cheese
+    Bites) is 55c's ambiguous answer.
+  - **Several segments.** A whole that is one row by its slug or exact
+    name is that row ("the chicken and the dumplings"). A loose whole is
+    never taken ("the turkey and the gravy" is not Make-Ahead Turkey
+    Gravy alone). Each segment is read as above.
+  - **A dish that could be more than one row**, when every row but one is
+    another dish the ask named, is the one left: "the turkey and the
+    gravy" with Roast Turkey and Make-Ahead Turkey Gravy is both. Two that
+    are still unclear ("the ham and the rolls" with Glazed Ham, Ham and
+    Cheese Rolls and Dinner Rolls) are each named, and nothing is held for
+    them.
+  - **A dish kept whole and not on the plan** gets a hint: "If you meant 2
+    dishes, name each: “the fish and the chips”."
+- **Da2-2 — A loose match says its words.** A removal found by every word
+  or a close name says what it was found by, on its card and in the
+  answer: "Take Roast Turkey (you said “turkey”) off the plan “Thanksgiving
+  Dinner”", so a loose match is seen before Save or Save all. A slug or
+  exact-name match reads as 55c's did ("Take Pernil (Puerto Rican Roast
+  Pork) off …").
 - **Da3 — One held `group_remove_item` per row found**, in the ask's order;
   a row named twice ("the turkey, the roast turkey and …") is held once.
   Never `group_set_items` (D4), never a new plan.
@@ -131,11 +161,14 @@ than one item, is named in the answer and never guessed. Case r.
   call still pending (`apply: true`); rows decided first are left out, and
   the button goes once none is pending. While it saves, the rows wait, and
   while a row saves, it waits. Its status line (`curator-save-all-status`,
-  `role="status"`) says "Saved 2." (or "Saved 1, 1 failed.") and takes
+  `role="status"`) says "Saved 2." (or "Saved 1, 1 failed.", or "Nothing
+  saved." when the reply decided none of them) and takes
   focus by 55a's pattern — a counter in the same batch as the text and a
   `useEffect`, never a frame after the await. A row's decision still
   focuses that row's own state line ("Saved. Open the plan", 54c). One
-  held change looks as before. The labels follow the existing card's
+  held change looks as before. Save all is described by its "Saves the N
+  changes…" line (`aria-describedby`), so two runs' buttons on one page
+  are told apart. The labels follow the existing card's
   "Save", so the bulk button is "Save all", not Roger's "Accept all" (to
   confirm).
 - **Da8 — The server: nothing new**, as the brief expected. A test runs a
@@ -163,10 +196,11 @@ than one item, is named in the answer and never guessed. Case r.
 
 **Code** (editor):
 
-- `controller/agent/intents/planRemove.ts`: `dishList`, `dishesOnPlan`,
-  `DishReading`; `runPlanRemove` reads each plan's dishes, picks the plan
+- `controller/agent/intents/planRemove.ts`: `matchDish` (`DishHow`) under
+  `dishOnPlan`, `dishList`, `readSegment`, `dishesOnPlan`, `DishReading`,
+  `splitHint`; `runPlanRemove` reads each plan's dishes, picks the plan
   (Da5) and, for several, `holdRemovals` (Da3, Da4); `holdRemoval` is the
-  one hold both paths share.
+  one hold both paths share, with the words of a loose match (Da2-2).
 - `src/curator/ResultCards.tsx`: `useSaveAll`, `SaveAll`, and
   `ChangesResult` using them for two or more held changes.
 - `scripts/agentMeasure.ts` (`ChangeCase.inputs`, `parseCases`,
@@ -175,11 +209,17 @@ than one item, is named in the answer and never guessed. Case r.
 
 **Tests** (stand-in model only, D5; no model call is made by any removal):
 
-- `test/curatorPlanRemove.test.ts`, 20 → 31 tests:
+- `test/curatorPlanRemove.test.ts`, 20 → 35 tests:
   - **Readings.** Four dish-list asks read with no `rest`, and the compound
-    one still has its `rest`; `dishList`'s splits; `dishesOnPlan` on one
-    dish, a whole "mac and cheese", two and three dishes, a run kept whole,
-    and not-there / ambiguous pieces.
+    one still has its `rest`; `dishList`'s segments (articles, "X, Y and
+    Z", bare "and"s kept together); `dishesOnPlan` on one dish, a whole
+    "mac and cheese", two and three dishes, a cover by exact names, and
+    not-there / ambiguous pieces.
+  - **The review's negatives** (findings 1 and 2): "the turkey and the
+    gravy", "the ham and the rolls", "the turkey and the stuffing" with a
+    Turkey Stuffing Bake, "the chicken and the dumplings"; "fish and
+    chips", "cookies and cream pie", "bread and butter pudding", "mac and
+    cheese" over two mac rows, and "fish tacos and cream pie".
   - **End to end through `runAgentJob`.** Two and three dishes hold that
     many removals, each card's call its held call, the answer one line per
     dish, nothing written and no plan made; a dish not on the plan and an
@@ -187,8 +227,13 @@ than one item, is named in the answer and never guessed. Case r.
     once; none on the plan held nothing and named; of two plans, the one
     with every dish taken and neither asked about; the dish list with
     "and give me a plan for 8" holding nothing (Dc2-2); the review subset
-    (Da8); case r scored as the case file has it, and a run holding only
-    one of the two missed.
+    (Da8); case r scored as the case file has it; "fish and chips" off a
+    plan with Fish Tacos and Chocolate Chip Cookies holds nothing and
+    gives the hint, and "the fish tacos and the chocolate chip cookies"
+    holds both.
+  - **The scorer** (finding 3), straight through `checkHeldChange` with
+    answers that all say "pernil": a removal missing, a wrong one, an
+    extra one and one held twice each miss case r.
 - `test/curatorLists.test.ts`: the change-case list gains r, and `inputs`'
   parse errors and `caseSlugs`. `test/curatorCases.test.ts`: the pinned
   case list gains r.
@@ -202,9 +247,10 @@ than one item, is named in the answer and never guessed. Case r.
 **Gates** (host heavy slot, foreground, targeted as asked):
 
 - `pnpm exec vitest run test/curatorPlanRemove.test.ts
-test/curatorLists.test.ts test/curatorCases.test.ts`: 107 / 107, first
-  run.
-- `pnpm --filter recipe-editor typecheck`: clean.
+test/curatorLists.test.ts test/curatorCases.test.ts`: 107 / 107 at
+  `91b9ea56`; after the review fixes VITEST_AFTER.
+- `pnpm --filter recipe-editor typecheck`: clean at `91b9ea56`'s parent
+  code; after the review fixes TYPECHECK_AFTER.
 - **Real model:** none. Case r makes no model call, so it should pass alike
   on qwen3.5:9b and Claude in the orchestrator's w03 rerun.
 
@@ -219,9 +265,15 @@ test/curatorLists.test.ts test/curatorCases.test.ts`: 107 / 107, first
 4. Da4: a dish that isn't on the plan, or could be more than one of its
    dishes, is named and the others are still held, rather than holding
    nothing until the ask is put right.
-5. Da2: "the mac and cheese and the rolls" is two dishes when the plan has
-   a "Mac and Cheese"; with no such row, "mac" and "cheese" are read as
-   two dishes and each is looked for.
+5. Da1-1 / Da2-1: a bare "and" keeps a dish's name whole ("fish and
+   chips", "turkey and stuffing"). It is read as two dishes only when each
+   is a dish on the plan by its exact name; otherwise the answer says the
+   plan has no “turkey and stuffing” and suggests “the turkey and the
+   stuffing”. With articles ("the turkey and the stuffing") or commas, it
+   is a list.
+6. Da2-1: when a dish could be two rows and the ask named the other one
+   ("the turkey and the gravy"), the one left is taken and held, its card
+   saying “you said turkey”.
 
 ## 56b — A compound ask, split and held (55 c06)
 
