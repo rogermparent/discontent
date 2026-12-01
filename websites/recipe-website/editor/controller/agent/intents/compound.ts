@@ -335,7 +335,7 @@ async function removalHoliday(
   const target = "changes" in outcome ? outcome.target : undefined;
   if (!target || target.type !== "group") return undefined;
   const tags = await getGroup(run.ctx, target.slug).then(
-    (group) => group.tags ?? [],
+    (detail) => detail.group.tags ?? [],
     () => [] as string[],
   );
   return holidays.find((holiday) => tags.includes(holiday.slug))?.slug;
