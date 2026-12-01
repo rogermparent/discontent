@@ -280,6 +280,10 @@ export function ShoppingPage({
    * on the first of the rows it became.
    */
   const [splitNote, setSplitNote] = useState("");
+  const [splitFocus, setSplitFocus] = useState<{ n: number; keys: string[] }>({
+    n: 0,
+    keys: [],
+  });
   const split = async (id: string) => {
     const decision = list.merges.find((merge) => merge.id === id);
     const result = await list.splitMerge(id);
@@ -287,18 +291,26 @@ export function ShoppingPage({
     setSplitNote(
       `Split back into its own lines: ${decision.name ?? decision.keys.join(", ")}.`,
     );
-    requestAnimationFrame(() => {
-      for (const key of decision.keys) {
-        const box = document.querySelector<HTMLInputElement>(
-          `[data-testid="shopping-row"][data-key="${CSS.escape(`name:${key}`)}"] input[type="checkbox"]`,
-        );
-        if (box) {
-          box.focus();
-          return;
-        }
-      }
-    });
+    setSplitFocus((before) => ({ n: before.n + 1, keys: decision.keys }));
   };
+  /*
+   * 55d: the rows it became exist only once React has committed the new
+   * merges, and an update after an `await` renders in a later task than the
+   * one that set it. A requestAnimationFrame could run first and find no
+   * row to focus, so focus waits for the commit instead of for a frame.
+   */
+  useEffect(() => {
+    if (splitFocus.n === 0) return;
+    for (const key of splitFocus.keys) {
+      const box = document.querySelector<HTMLInputElement>(
+        `[data-testid="shopping-row"][data-key="${CSS.escape(`name:${key}`)}"] input[type="checkbox"]`,
+      );
+      if (box) {
+        box.focus();
+        return;
+      }
+    }
+  }, [splitFocus]);
 
   const handlers: RowHandlers = {
     tick: list.tick,
