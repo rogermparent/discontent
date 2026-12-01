@@ -31,6 +31,15 @@
  * later page of the same query (`pageno`): the online plan's next results
  * when the first page left it short. Page 1 is the default and sends no
  * `pageno`. The field is not in the schema a model sees (`CallSchema`).
+ *
+ * **Rows no page can be read from (56e, De1).** Since bing and brave were
+ * turned on (2026-12-01), SearXNG answers redirect rows like
+ * `http://go/v1/AUC8…`: a host with no dot, which never resolves. Each cost
+ * the online plan a read (ENOTFOUND), and all of them shared the host "go",
+ * so one-page-a-site dropped a real page behind them. Such a row
+ * (`unreachableHost`) is left out here, before `maxResults` is counted, so
+ * the plan and the open loop never see it. An IP literal stays: the fetch
+ * guard judges it (a private one is refused, 46a).
  */
 import { z } from "zod";
 import type { AgentTool, AgentToolContext } from "../types";
@@ -198,6 +207,16 @@ interface SearxngAnswer {
   unresponsive: UnresponsiveEngine[];
 }
 
+/**
+ * Whether a result's host can never be a public page (56e, De1): a name with
+ * no dot (`go`, `localhost`, an intranet name) that is not an IP literal.
+ */
+export function unreachableHost(url: URL): boolean {
+  const host = url.hostname.replace(/\.$/, "");
+  if (host.startsWith("[")) return false;
+  return !host.includes(".");
+}
+
 /** One request to SearXNG (on `engines`, when named): its rows, or the error. */
 async function askSearxng(
   query: string,
@@ -264,6 +283,7 @@ async function askSearxng(
     if (!link || !URL.canParse(link)) continue;
     const parsed = new URL(link);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") continue;
+    if (unreachableHost(parsed)) continue;
     if (seen.has(parsed.href)) continue;
     seen.add(parsed.href);
     const snippet = clean(row.content)?.slice(0, SNIPPET_CHARS);

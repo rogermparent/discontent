@@ -41,7 +41,13 @@
  *    answers with an HTTP error does not count against the cap (Dg3, up to
  *    `ONLINE_REFUSED_FREE`), and when every page found was read and they
  *    gave fewer than asked, the web is searched for more — the open query's
- *    next results page, then the second query's (Dg4).
+ *    next results page, then the second query's (Dg4). 56e (De2): a read
+ *    that fetched nothing — a name that did not resolve, a site dropped for
+ *    now, a refused connection (`fetchedNothing`) — is forgiven the same
+ *    way, under the same cap. 56e (De3): with constraints read in code (a
+ *    one-word ingredient, Dg5), only the pages that name them count towards
+ *    "enough" (`fitsAsked`): reading and the searches for more go on until N
+ *    pages fit, or the reads run out.
  * 6. **The model picks N** with a one-line reason each, from the pages read;
  *    its answer is checked (a number it was shown, once each, at most N).
  *    53e (De4): when the ask names constraints, the model gets them,
@@ -50,8 +56,8 @@
  *    no `why`, so 53b's Db1 still holds those); the answer names what each
  *    meets and misses. 53g (Dg5): a constraint that names an ingredient
  *    pages list ("potatoes") is read from each page's name and ingredient
- *    lines, not the model's word, and when choosing, a page that names more
- *    of them goes first.
+ *    lines, not the model's word, and a page that names more of them goes
+ *    first (56e, De3: also when the pick only checks, not chooses).
  * 7. **Held imports** — `recipe_import` × N through the bridge's held branch
  *    (D3), each dry run without notes learning (Db4); a page whose dry run
  *    fails gives way to a page of its dish that was set aside (53e review,
@@ -118,6 +124,35 @@ export const ONLINE_DEFAULT_COUNT = 3;
  * `ONLINE_INSPECT_MAX + ONLINE_REFUSED_FREE` pages.
  */
 export const ONLINE_REFUSED_FREE = 3;
+
+/**
+ * 56e (De2): the words of a `page_inspect` error that fetched nothing —
+ * `inspect`'s "Could not fetch …" (the request itself failed: a name that
+ * did not resolve, a site `SitePacer` dropped for now, a refused or reset
+ * connection, a timeout) and the resolver's and socket's own codes.
+ */
+const FETCHED_NOTHING =
+  /^Could not fetch\b|\bis dropped for now\b|\bCould not resolve\b|\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH)\b/;
+
+/**
+ * Whether a failed read fetched nothing (56e, De2), so it is forgiven like a
+ * site's HTTP error (Dg3): `FETCHED_NOTHING`'s words, or the fetch guard's
+ * refusal (`url_refused`). A stopped run (`cancelled`), a busy write lock or
+ * an error after the page came back is no such read.
+ */
+export function fetchedNothing(
+  error: string | undefined,
+  raw?: unknown,
+): boolean {
+  if (
+    isObject(raw) &&
+    isObject(raw.error) &&
+    raw.error.code === "url_refused"
+  ) {
+    return true;
+  }
+  return !!error && FETCHED_NOTHING.test(error);
+}
 
 /**
  * 53g (Dg4): searches for more pages when every page found was read, under
@@ -540,6 +575,22 @@ export function checkedConstraints(
     }
   });
   return out;
+}
+
+/**
+ * Whether a page read fits the constraints read in code (56e, De3): its name
+ * or ingredient lines name each one-word ingredient constraint
+ * (`constraintIngredients`, Dg5) — whether or not another page lists it, so
+ * three croquettes without potatoes are not enough for "includes
+ * potatoes". A page with no ingredient lines fits: the code never marks a
+ * miss it cannot see (Dg5 review), the pick judges it.
+ */
+export function fitsAsked(
+  page: { name?: string; lines?: readonly string[] },
+  ingredients: readonly (readonly string[])[],
+): boolean {
+  if ((page.lines?.length ?? 0) === 0) return true;
+  return ingredients.every((alternatives) => pageUses(page, alternatives));
 }
 
 /** A web result considered, and what became of it. */
@@ -998,8 +1049,38 @@ export async function runOnline(run: IntentRun): Promise<{
     );
   }
   let readCount = 0;
-  /* 53g (Dg3): reads a site refused, not counted against the cap. */
+  /* 53g (Dg3): reads a site refused, not counted against the cap — and
+   * 56e (De2) reads that fetched nothing, under the same cap. */
   let refused = 0;
+  const forgive = (counted: boolean) => {
+    if (counted && refused < ONLINE_REFUSED_FREE) {
+      refused += 1;
+      readCount -= 1;
+    }
+  };
+  /* 56e (De3): the one-word ingredients the ask names ("includes
+   * potatoes"), each as its alternatives: a page read must name them all to
+   * count towards enough. */
+  const ingredientAsks = must.flatMap((constraint) => {
+    const alternatives = constraintIngredients(constraint);
+    return alternatives ? [{ constraint, alternatives }] : [];
+  });
+  const fitting = () =>
+    good.filter((page) =>
+      fitsAsked(
+        page,
+        ingredientAsks.map(({ alternatives }) => alternatives),
+      ),
+    );
+  /** Whether the pages read give the count — the count that fit (De3). */
+  const enough = () => fitting().length >= count;
+  /** "The pages gave 2 of 3", or "… 1 of 3 that name “includes potatoes”". */
+  const gaveWords = () => {
+    const fit = fitting().length;
+    return fit < good.length
+      ? `The pages gave ${fit} of ${count} that name ${ingredientAsks.map(({ constraint }) => `“${constraint}”`).join(" and ")}`
+      : `The pages gave ${good.length} of ${count}`;
+  };
   /**
    * 53e (De1): pages set aside as the same dish as a page kept (its twin),
    * with the page as read when it was. Listed as `alike` only beside a
@@ -1056,6 +1137,9 @@ export async function runOnline(run: IntentRun): Promise<{
       llm: "off",
     });
     if (inspected.isError || !isObject(inspected.raw)) {
+      /* 56e (De2): nothing was fetched — a name that did not resolve, a
+       * site dropped for now — so it leaves the cap as an HTTP error does. */
+      if (fetchedNothing(inspected.error, inspected.raw)) forgive(counted);
       notes.push(
         `${candidate.site} could not be read (${inspected.error ?? "no answer"})`,
       );
@@ -1066,10 +1150,7 @@ export async function runOnline(run: IntentRun): Promise<{
      * Eats answer 402 to every read — so it leaves the cap for one that is,
      * up to `ONLINE_REFUSED_FREE` of them. */
     if (typeof page.status === "number" && page.status >= 400) {
-      if (counted && refused < ONLINE_REFUSED_FREE) {
-        refused += 1;
-        readCount -= 1;
-      }
+      forgive(counted);
       run.say(
         `${candidate.site} would not let me read it (HTTP ${page.status}).`,
       );
@@ -1166,16 +1247,16 @@ export async function runOnline(run: IntentRun): Promise<{
         ? { query: bestQuery, page: 2 }
         : { query: bestQuery, page: 1 },
     ]) {
-      if (good.length >= count || readCount >= ONLINE_INSPECT_MAX) return;
+      if (enough() || readCount >= ONLINE_INSPECT_MAX) return;
       /* No later page of searches that found nothing (53f's search down). */
       if (moreSearches >= ONLINE_MORE_SEARCHES || searchesFound === 0) return;
       if (asked.has(searchKey(next.query, next.page))) continue;
       moreSearches += 1;
       run.say(
-        `The pages gave ${good.length} of ${count}: searching for more${next.page > 1 ? ` (“${next.query}”, page ${next.page})` : ` (“${next.query}”)`}.`,
+        `${gaveWords()}: searching for more${next.page > 1 ? ` (“${next.query}”, page ${next.page})` : ` (“${next.query}”)`}.`,
       );
       for (const candidate of await pagesFor(next.query, next.page)) {
-        if (good.length >= count || readCount >= ONLINE_INSPECT_MAX) break;
+        if (enough() || readCount >= ONLINE_INSPECT_MAX) break;
         if (
           setAsideAlike(candidate, titleDish(candidate.title), {
             byTitle: true,
@@ -1194,10 +1275,10 @@ export async function runOnline(run: IntentRun): Promise<{
     if (readCount >= ONLINE_INSPECT_MAX) break;
     /* A video only when the pages leave fewer than asked for (Db12)… */
     if (candidate.video && !wantsVideo) {
-      if (good.length >= count) break;
+      if (enough()) break;
       /* 53g review: more of the pages' own results before any video. */
       await searchForMore();
-      if (good.length >= count || readCount >= ONLINE_INSPECT_MAX) break;
+      if (enough() || readCount >= ONLINE_INSPECT_MAX) break;
       /* …and no page gives its dish (52e, De1). */
       const dish = videoDish(candidate.title);
       const given = good.find((page) => closeRecipeName(page.name ?? "", dish));
@@ -1208,7 +1289,7 @@ export async function runOnline(run: IntentRun): Promise<{
         continue;
       }
       run.say(
-        `The pages gave ${good.length} of ${count}: looking for “${dish}” as a recipe page before the video on ${candidate.site}.`,
+        `${gaveWords()}: looking for “${dish}” as a recipe page before the video on ${candidate.site}.`,
       );
       if (await pageInPlaceOf(dish)) {
         stoodIn.push(candidate);
@@ -1329,10 +1410,11 @@ export async function runOnline(run: IntentRun): Promise<{
         .filter(({ index }) => !chosen.has(index + 1))
         .map(({ candidate }) => ({ candidate })),
     ];
-    /* 53g (Dg5): when choosing, a page that names more of them goes first,
-     * the model's order kept among equals — a page it left that names one
-     * comes before a pick that does not (unjudged: no reason, no meets). */
-    if (choosing && checked.size > 0) {
+    /* 53g (Dg5): a page that names more of them goes first, the model's
+     * order kept among equals — a page it left that names one comes before a
+     * pick that does not (unjudged: no reason, no meets). 56e (De3): when
+     * weighing too, not only when choosing — a check orders its pages. */
+    if (checked.size > 0) {
       const named = (candidate: OnlineCandidate) =>
         [...checked.values()].filter((alternatives) =>
           pageUses(candidate, alternatives),

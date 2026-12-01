@@ -25,6 +25,7 @@ import {
 } from "../websites/recipe-website/editor/controller/curation/sitePacing";
 import {
   searchEndpoint,
+  unreachableHost,
   webSearchTool,
 } from "../websites/recipe-website/editor/controller/agent/tools/webSearch";
 
@@ -523,6 +524,38 @@ describe("web_search (SearXNG)", () => {
       searchUrl: "http://127.0.0.1:9/",
     })?.run({ query: "pie" }, ctx())) as { error: { code: string } };
     expect(down.error.code).toBe("search_failed");
+  });
+
+  it("leaves out rows whose host has no dot, before counting (56e, De1)", async () => {
+    answer = {
+      status: 200,
+      body: {
+        results: [
+          { url: "http://go/v1/AUC8EY2T4upHaw8c8AFGZ0dp", title: "Burnt Ends" },
+          { url: "https://www.recipetineats.com/pulled-pork/", title: "One" },
+          { url: "http://go/v1/AW0x0xRLH7xXaw8dpAFyFVlX37", title: "Tacos" },
+          { url: "http://localhost:3000/recipe/x", title: "Local" },
+          { url: "https://cookthestory.com/pulled-pork/", title: "Two" },
+          { url: "https://www.delish.com/pulled-pork/", title: "Three" },
+        ],
+      },
+    };
+    const result = (await webSearchTool({
+      searchUrl: base,
+      maxResults: 2,
+    })?.run({ query: "pulled pork recipe" }, ctx())) as {
+      results: { url: string }[];
+    };
+    expect(result.results.map((row) => row.url)).toEqual([
+      "https://www.recipetineats.com/pulled-pork/",
+      "https://cookthestory.com/pulled-pork/",
+    ]);
+    expect(unreachableHost(new URL("http://go/v1/x"))).toBe(true);
+    expect(unreachableHost(new URL("http://intranet./x"))).toBe(true);
+    /* An IP literal is the fetch guard's to judge (46a). */
+    expect(unreachableHost(new URL("http://127.0.0.1:9/x"))).toBe(false);
+    expect(unreachableHost(new URL("http://[::1]/x"))).toBe(false);
+    expect(unreachableHost(new URL("https://example.com/x"))).toBe(false);
   });
 
   it("finds /search under the base URL", () => {

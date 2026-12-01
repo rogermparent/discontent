@@ -38,6 +38,7 @@ import {
   constraintIngredients,
   constraintTerms,
   draftIngredientLines,
+  fetchedNothing,
   ingredientSummary,
   pageUses,
   interleaveRows,
@@ -1490,18 +1491,20 @@ describe("the constraints read in code (53g, Dg5)", () => {
     });
     const { result } = await run(ASK, chat);
     const outcome = result.outcome as OnlineOutcome;
+    /* 56e (De3): a check orders its pages too — the page whose lines name
+     * potatoes first. */
     expect(
       outcome.proposed.map((item) => [item.name, item.meets, item.misses]),
     ).toEqual([
       [
-        "Diner Style Turkey Croquettes",
-        ["bechamel or roux gravy"],
-        ["potatoes", "saltine crumbs coating"],
-      ],
-      [
         "Turkey Croquettes",
         ["potatoes"],
         ["bechamel or roux gravy", "saltine crumbs coating"],
+      ],
+      [
+        "Diner Style Turkey Croquettes",
+        ["bechamel or roux gravy"],
+        ["potatoes", "saltine crumbs coating"],
       ],
     ]);
   });
@@ -1814,5 +1817,285 @@ describe("online: more pages when the first fall short (53g, Dg3, Dg4)", () => {
     /* The cap was reached: no search for more. */
     expect(asked).toEqual(["pulled pork recipe", "best pulled pork recipe"]);
     expect(heldUrls(records)).toEqual([]);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 56e: the read budget (the w03 misses j and k, 2026-12-01)           */
+/* ------------------------------------------------------------------ */
+
+/** A loopback URL nothing listens on: a read of it fetches nothing. */
+async function closedSite(key: string): Promise<string> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((resolve) => server.close(resolve));
+  return `http://127.0.0.1:${port}/${key}`;
+}
+
+/** A page that answers with content but no recipe: a shop's. */
+async function shopSite(key: string): Promise<string> {
+  const origin = await serve({
+    [`/${key}`]: () => ({
+      type: "text/html",
+      body: '<!doctype html><html><head><title>Pulled Pork Rub - Shop</title><meta property="og:title" content="Pulled Pork Rub"></head><body><h1>Pulled Pork Rub</h1><p>Add to cart. $12.99</p></body></html>',
+    }),
+  });
+  return `${origin}/${key}`;
+}
+
+describe("the read budget (56e)", () => {
+  it("forgives a read that fetched nothing, and no other error (De2)", () => {
+    /* The w03 transcripts' words, as `page_inspect` answered them. */
+    expect(
+      fetchedNothing(
+        "Could not fetch http://go/v1/AUC8EY2T4upHaw8c8AFGZ0dp: Could not resolve go: getaddrinfo ENOTFOUND go",
+      ),
+    ).toBe(true);
+    expect(
+      fetchedNothing(
+        "Could not fetch https://www.britannica.com/topic/Thanksgiving-Day: britannica.com is dropped for now: refused twice (HTTP 403) at https://www.britannica.com/topic/Thanksgiving-Day",
+      ),
+    ).toBe(true);
+    expect(
+      fetchedNothing("Could not fetch http://127.0.0.1:9/x: fetch failed"),
+    ).toBe(true);
+    expect(fetchedNothing("connect ECONNREFUSED 127.0.0.1:9")).toBe(true);
+    expect(
+      fetchedNothing("Refused http://10.0.0.1/: a local or private address", {
+        error: { code: "url_refused", message: "Refused" },
+      }),
+    ).toBe(true);
+    for (const error of [
+      undefined,
+      "The run was stopped",
+      "busy: another write holds the lock",
+      "page_inspect failed: Cannot read properties of undefined",
+    ]) {
+      expect(fetchedNothing(error), String(error)).toBe(false);
+    }
+  });
+
+  it("reads every page found when the search also gave rows that resolve nowhere (De1)", async () => {
+    const at = await sitesOf({
+      tin: [
+        "Easy Slow Cooker BBQ Pulled Pork",
+        ["2 kg pork shoulder", "1 cup BBQ sauce"],
+      ],
+      dennis: [
+        "Easy Oven Cooked Pulled Pork",
+        ["4 lb pork shoulder", "1/4 cup brown sugar"],
+      ],
+      bayless: ["Red Chile Pulled Pork Tacos", ["3 lb pork shoulder"]],
+    });
+    /* Bing's redirect rows since 2026-12-01: host "go", no dot. */
+    const asked = await pagedSearchOf({
+      "pulled pork recipe": [
+        {
+          title: "Burnt Ends - Food City",
+          url: "http://go/v1/AUC8EY2T4upHaw8c8AFGZ0dp_rE5",
+        },
+        { title: "Easy Slow Cooker BBQ Pulled Pork", url: at.tin },
+        {
+          title: "Red Chile Pulled Pork Tacos | Rick Bayless",
+          url: "http://go/v1/AW0x0xRLH7xXaw8dpAFyFVlX37",
+        },
+        { title: "Easy Oven Cooked Pulled Pork - Chef Dennis", url: at.dennis },
+        {
+          title: "Red Chile Pulled Pork Tacos | Rick Bayless",
+          url: at.bayless,
+        },
+      ],
+    });
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 3, constraints: [] },
+    });
+    const { result, records } = await run(
+      "3 pulled pork recipes I don't already have",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    expect(asked[0]).toBe("pulled pork recipe");
+    /* No read of a `go` row, and no `go` host standing in Bayless's way. */
+    expect(inspected(records)).toEqual([at.tin, at.dennis, at.bayless]);
+    expect(heldUrls(records)).toEqual([at.tin, at.dennis, at.bayless]);
+    expect(result.text).not.toContain("go/v1");
+  });
+
+  it("forgives reads that fetched nothing up to the cap; a shop page counts (De2)", async () => {
+    const closed = await Promise.all(
+      ["c1", "c2", "c3", "c4"].map((key) => closedSite(key)),
+    );
+    const shop = await shopSite("rub");
+    const at = await sitesOf({
+      a: ["Smoked Pulled Pork Shoulder", ["8 lb pork butt", "1 cup rub"]],
+      b: ["Carolina Vinegar Pulled Pork", ["4 lb pork shoulder", "vinegar"]],
+      c: ["Instant Pot Pulled Pork", ["3 lb pork shoulder", "1 cup stock"]],
+      d: ["Hawaiian Kalua Pork", ["5 lb pork butt", "sea salt"]],
+      e: ["Cuban Mojo Pork", ["4 lb pork shoulder", "sour orange"]],
+    });
+    const asked = await pagedSearchOf({
+      "pulled pork recipe": [
+        ...closed.map((url, index) => ({
+          title: `Pulled Pork Gone ${index}`,
+          url,
+        })),
+        { title: "Pulled Pork Rub - Shop", url: shop },
+        { title: "Smoked Pulled Pork Shoulder", url: at.a },
+        { title: "Carolina Vinegar Pulled Pork", url: at.b },
+        { title: "Instant Pot Pulled Pork", url: at.c },
+      ],
+      "best pulled pork recipe": [
+        { title: "Hawaiian Kalua Pork", url: at.d },
+        { title: "Cuban Mojo Pork", url: at.e },
+      ],
+    });
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 5, constraints: [] },
+    });
+    const { result, records } = await run(
+      "5 pulled pork recipes I don't already have",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    /* Three of the four that fetched nothing are forgiven; the fourth and
+     * the shop page count, so the cap stops before Cuban Mojo Pork. */
+    expect(inspected(records)).toEqual([
+      ...closed,
+      shop,
+      at.a,
+      at.b,
+      at.c,
+      at.d,
+    ]);
+    expect(inspected(records)).toHaveLength(
+      ONLINE_INSPECT_MAX + ONLINE_REFUSED_FREE,
+    );
+    expect(asked).toEqual([
+      "pulled pork recipe",
+      "pulled pork recipe#2",
+      "best pulled pork recipe",
+    ]);
+    expect(heldUrls(records)).toEqual([at.a, at.b, at.c, at.d]);
+  });
+
+  /** Croquettes that miss "potatoes": no potato in their lines. */
+  const PARTIAL: Record<string, [string, string[]]> = {
+    dennis: K_PAGES.dennis,
+    stuffing: K_PAGES.stuffing,
+    ham: ["Croquetas de Jamón", HAM],
+  };
+  const partialRows = (at: Record<string, string>) => [
+    {
+      title: "Diner Style Turkey Croquettes Recipe | Chef Dennis",
+      url: at.dennis,
+    },
+    { title: "Crispy Gluten-Free Stuffing Croquettes", url: at.stuffing },
+    { title: "Croquetas de Jamón - The Noshery", url: at.ham },
+  ];
+  /* The model's pick (a choice or a check): the three partial pages, said
+   * to meet nothing. */
+  const pickPartials = {
+    picks: [
+      { n: 1, why: "turkey and stuffing", meets: [] },
+      { n: 2, why: "stuffing and cheese", meets: [] },
+      { n: 3, why: "ham", meets: [] },
+    ],
+  };
+
+  it("reads on past three pages that miss an ingredient, and picks the fits (case k, De3)", async () => {
+    const at = await sitesOf({
+      ...PARTIAL,
+      skinny: K_PAGES.skinny,
+      pioneer: K_PAGES.pioneer,
+      cheap: K_PAGES.cheap,
+    });
+    const best = "best Thanksgiving croquettes recipe";
+    const asked = await pagedSearchOf({
+      [K_MAIN]: partialRows(at),
+      [`${K_MAIN}#2`]: [
+        {
+          title: "Baked Leftover Turkey Croquettes - Skinnytaste",
+          url: at.skinny,
+        },
+        {
+          title: "Turkey Croquettes Recipe - The Pioneer Woman",
+          url: at.pioneer,
+        },
+      ],
+      [`${best}#2`]: [
+        { title: "Thanksgiving Croquettes - Cheap Recipe Blog", url: at.cheap },
+      ],
+    });
+    const { chat, calls } = standInChat({
+      intent_online_ask: K_READ,
+      intent_online_pick: pickPartials,
+    });
+    const { result, records } = await run(ASK, chat);
+    expect(result.stopReason).toBe("done");
+    /* Before 56e reading stopped at three pages read. */
+    expect(asked).toContain(`${K_MAIN}#2`);
+    expect(asked).toContain(`${best}#2`);
+    expect(inspected(records)).toEqual([
+      at.dennis,
+      at.stuffing,
+      at.ham,
+      at.skinny,
+      at.pioneer,
+      at.cheap,
+    ]);
+    const said = JSON.stringify(historyOf(records));
+    expect(said).toContain(
+      "The pages gave 0 of 3 that name “potatoes”: searching for more",
+    );
+    /* Six read for three: a choice, and the potato pages go first. */
+    expect(calls.at(-1)?.user).toContain("Pick: 3");
+    expect(heldUrls(records)).toEqual([at.skinny, at.pioneer, at.cheap]);
+    const outcome = result.outcome as OnlineOutcome;
+    for (const item of outcome.proposed) {
+      expect(item.misses ?? []).not.toContain("potatoes");
+    }
+  });
+
+  it("offers the partial pages, fits first and marked, when no more fit (De3)", async () => {
+    const at = await sitesOf({ ...PARTIAL, loaded: K_PAGES.loaded });
+    const asked = await pagedSearchOf({
+      [K_MAIN]: [
+        ...partialRows(at).slice(0, 2),
+        { title: "Loaded Potato Croquettes Recipe", url: at.loaded },
+      ],
+    });
+    const { chat, calls } = standInChat({
+      intent_online_ask: K_READ,
+      intent_online_pick: pickPartials,
+    });
+    const { result, records } = await run(ASK, chat);
+    expect(result.stopReason).toBe("done");
+    /* It searched for more, found none, and checked the three it had. */
+    expect(asked).toContain(`${K_MAIN}#2`);
+    expect(inspected(records)).toEqual([at.dennis, at.stuffing, at.loaded]);
+    expect(calls.at(-1)?.user).toContain("Pick: 3");
+    /* A check orders its pages too (De3): the potato page first. */
+    expect(heldUrls(records)).toEqual([at.loaded, at.dennis, at.stuffing]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(
+      outcome.proposed.map((item) => [item.name, item.meets, item.misses]),
+    ).toEqual([
+      [
+        "Loaded Potato Croquettes",
+        ["potatoes"],
+        ["bechamel or roux gravy", "saltine crumbs coating"],
+      ],
+      [
+        "Diner Style Turkey Croquettes",
+        [],
+        ["bechamel or roux gravy", "potatoes", "saltine crumbs coating"],
+      ],
+      [
+        "Crispy Gluten-Free Stuffing Croquettes with Gooey Cheese Centers",
+        [],
+        ["bechamel or roux gravy", "potatoes", "saltine crumbs coating"],
+      ],
+    ]);
   });
 });

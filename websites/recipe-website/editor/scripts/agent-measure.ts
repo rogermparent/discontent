@@ -10,6 +10,7 @@
  *     [--think] [--num-ctx 12288|16384] [--asks a,b,c,d,e,f,g,h] [--cases file.json] [--repeat N] \
  *     [--max-turns N] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto]
  *     [--jobs-dir DIR] [--out runs.jsonl] [--summary scores.json] [--verbose]
+ *     [--keep-site-drops]
  *
  * `--model a,b` (or `--models a,b`; 51e) runs every ask on each model in
  * turn, on the configured server. When any case of the case file ran, the
@@ -52,6 +53,15 @@
  * started at, `git clean -fd`, and a reindex — so every run starts from the
  * same corpus. The clone must be a git repository with a clean tree.
  *
+ * **Site drops (56e, De4).** A site that refuses twice is dropped for an hour
+ * (`sitePacing.ts`), in this process and on the machine's queue. Back to
+ * back, run 2 then met run 1's drops ("dropped for now") and lost reads run
+ * 1 had. So before every run but the first, the runner forgets the drops
+ * its own runs made: this process's (`forgetProcessSiteDrops`) and the drop
+ * files written to the queue since it started (`removeSiteDropsSince`); a
+ * drop that was there before it started stays, and the last run's stay for
+ * the machine. `--keep-site-drops` keeps them all, as before.
+ *
  * A line: `{model, api, think, numCtx, ask, run, job, stopReason, error?,
  * turns, toolCalls: {total, valid, malformed, toolErrors, names}, calls,
  * wallMs, elapsedMs, tokens: {in, out}, trimmed, written, commits, changed,
@@ -92,6 +102,11 @@ import type { CurationContext } from "../controller/curation/context";
 import { freshIndexes, reindex } from "../controller/curation/reindex";
 import { jobLabel, jobResources, jobTier } from "../controller/jobs/kinds";
 import { runJob } from "../controller/jobs/run";
+import {
+  removeSiteDropsSince,
+  siteDropSnapshot,
+} from "../controller/jobs/queue";
+import { forgetProcessSiteDrops } from "../controller/curation/sitePacing";
 import { llmConfig } from "../controller/llm/client";
 import { setFetchGuardTesting } from "../controller/urlGuard";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
@@ -673,7 +688,7 @@ async function main() {
   const models = modelList(flag("model"), flag("models"));
   if (!given || models.length === 0) {
     fail(
-      "usage: tsx scripts/agent-measure.ts --content-dir <clone> --model <name>[,<name>…] [--think] [--num-ctx N] [--asks a,b,c,d] [--cases file.json] [--repeat N] [--max-turns N] [--newer-web-tools] [--intent <id|auto>] [--jobs-dir DIR] [--out file.jsonl] [--summary file.json] [--verbose]",
+      "usage: tsx scripts/agent-measure.ts --content-dir <clone> --model <name>[,<name>…] [--think] [--num-ctx N] [--asks a,b,c,d] [--cases file.json] [--repeat N] [--max-turns N] [--newer-web-tools] [--intent <id|auto>] [--jobs-dir DIR] [--out file.jsonl] [--summary file.json] [--verbose] [--keep-site-drops]",
     );
   }
   const contentDirectory = await checkedContentDirectory(given);
@@ -801,6 +816,11 @@ async function main() {
   };
   /* 51e: every line, for the score summary at the end. */
   const lines: RunLine[] = [];
+  /* 56e (De4): the machine's site drops before any run, kept; the ones the
+   * runs write are forgotten before the next run. */
+  const keepSiteDrops = has("keep-site-drops");
+  const dropsBefore = keepSiteDrops ? undefined : await siteDropSnapshot();
+  let runsDone = 0;
   try {
     for (const model of models) {
       selectModel(model);
@@ -827,6 +847,16 @@ async function main() {
             console.error(
               `agent-measure: ${config.model}, ask ${ask}, run ${index + 1}…`,
             );
+            if (dropsBefore && runsDone > 0) {
+              forgetProcessSiteDrops();
+              const forgotten = await removeSiteDropsSince(dropsBefore);
+              if (forgotten.length > 0) {
+                console.error(
+                  `agent-measure: forgot ${forgotten.length} site drop${forgotten.length === 1 ? "" : "s"} from the runs before`,
+                );
+              }
+            }
+            runsDone += 1;
             line = await measure(ask, index, settings);
             if (await putBack(settings)) {
               console.error(

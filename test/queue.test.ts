@@ -36,7 +36,9 @@ import {
   acquire,
   queueSnapshot,
   readSiteDrop,
+  removeSiteDropsSince,
   resourceDirectory,
+  siteDropSnapshot,
   sweepQueue,
   withResource,
   writeSiteDrop,
@@ -46,6 +48,7 @@ import {
   SiteDroppedError,
   SitePacer,
   SiteState,
+  forgetProcessSiteDrops,
   realPacing,
 } from "../websites/recipe-website/editor/controller/curation/sitePacing";
 import type { ForbiddenRetry } from "../websites/recipe-website/common/util/politeFetch";
@@ -871,6 +874,41 @@ describe("a site's line and its drop (38b)", () => {
     expect(
       await pacerOf().request("https://example.com/a/", async () => "page"),
     ).toBe("page");
+  });
+
+  it("lets the case runner forget the drops its runs made, and only those (56e, De4)", async () => {
+    await writeSiteDrop(
+      "site:before.example.com",
+      { until: Date.now() + 60_000, reason: "refused before the runs" },
+      queue,
+    );
+    const before = await siteDropSnapshot(queue);
+    expect([...before.keys()]).toEqual([
+      resourceDirectory("site:before.example.com", queue).split("/").pop(),
+    ]);
+    /* A run: this process's own pacer (no state of its own) is refused. */
+    const pacer = new SitePacer({ ...realPacing(), gapMs: 0 });
+    try {
+      await pacer.request("https://www.example.com/a", refusedTwice);
+      expect(await pacer.droppedReason("https://example.com/b")).toMatch(
+        /refused twice/,
+      );
+
+      /* Between runs. */
+      forgetProcessSiteDrops();
+      expect(await removeSiteDropsSince(before, queue)).toEqual([
+        resourceDirectory("site:example.com", queue).split("/").pop(),
+      ]);
+      const next = new SitePacer({ ...realPacing(), gapMs: 0 });
+      expect(await next.droppedReason("https://example.com/b")).toBe(undefined);
+      /* The drop from before the runs stands. */
+      expect(await next.droppedReason("https://before.example.com/x")).toMatch(
+        /refused before the runs/,
+      );
+      expect(await removeSiteDropsSince(before, queue)).toEqual([]);
+    } finally {
+      forgetProcessSiteDrops();
+    }
   });
 
   it("keeps the first drop, and forgets one that has run out", async () => {
