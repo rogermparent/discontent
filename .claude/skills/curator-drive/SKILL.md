@@ -1,6 +1,6 @@
 ---
 name: curator-drive
-description: The way every recipe curation ask is done — importing, finding, planning or organizing recipes ("3 pulled pork recipes I don't already have", "import this recipe", "which of my recipes suit a milk frother", "plan Christmas with the pernil", "tag my soups as winter") — by running it through the recipe editor's own curator (/curator, the local model on the workstation), then judging its held writes, approving the sure ones, leaving the rest for Roger, writing a review note, and turning each miss into a test case and a fix. Also "run it through /curator", "drive the curator", "see how the curator does on …", "rerun the curator cases", and rerunning the cases after any change to the curator's code. Not for what the curator can't do — editing a recipe's text, a one-field fix, git — which stays with the recipes MCP tools (recipe-curator).
+description: The way every recipe curation ask is done — importing, finding, planning or organizing recipes ("3 pulled pork recipes I don't already have", "import this recipe", "which of my recipes suit a milk frother", "plan Christmas with the pernil", "tag my soups as winter"), and the homepage strip, what's on hand and the shopping list ("feature the Christmas cookies", "I bought Gnista", "what can I make?", "put the pernil on the shopping list", "I bought eggs") — by running it through the recipe editor's own curator (/curator, the local model on the workstation), then judging its held writes, approving the sure ones, leaving the rest for Roger, writing a review note, and turning each miss into a test case and a fix. Also "run it through /curator", "drive the curator", "see how the curator does on …", "rerun the curator cases", and rerunning the cases after any change to the curator's code. Not for what the curator can't do — editing a recipe's text, a one-field fix, git — which stays with the recipes MCP tools (recipe-curator).
 ---
 
 # Drive the curator
@@ -15,9 +15,16 @@ The run shows in `/curator` history with your note on it.
 
 **Every curation ask goes through here** (Roger, 2026-11-30, epic 52's
 w01): importing recipes, finding them (on the web or among his own),
-planning meals, and organizing (tags, collections). Don't do these yourself
-with the `recipes` MCP tools, even when it would be quicker: running them
-through `/curator` is how its misses are found and fixed.
+planning meals, and organizing (tags, collections) — and since epic 54
+(54c, a03) the homepage strip ("put the pernil on the homepage", "feature
+the Christmas cookies"), what's on hand ("I bought Gnista", "I'm out of
+eggs", "what can I make?") and the shopping list ("put this week's plan on
+the list", "add the pernil", "I bought eggs", "take off the simple syrup
+lines"). Don't do these yourself with the `recipes` MCP tools, even when it
+would be quicker: running them through `/curator` is how its misses are
+found and fixed. Taking something off the homepage (`unfeature`),
+replacing the whole on-hand list and clearing the shopping list stay
+Roger's: the curator says so and holds nothing.
 
 Direct `recipes` tool calls (the `recipe-curator` skill) stay for what the
 curator can't do: editing a recipe's text (a step, a note, an ingredient
@@ -66,7 +73,10 @@ stop or message it yourself; tell Roger and wait. Claude runs need no GPU.
 Pick the intent from the words (or `auto` for the editor's guess):
 `online` (new recipes from the web), `mine` (which of Roger's fit), `plan`
 (a meal plan from a holiday's menu and named dishes), `organize` (tags),
-`any` (the open loop: lists, pantry, homepage, a URL).
+`homepage` (put a recipe, plan or collection on the homepage strip),
+`pantry` (what's on hand: bought, run out of, what can I make), `shopping`
+(the shopping list: add, tick, take off), `any` (the open loop: a URL, a
+change to one recipe).
 
 ```
 .claude/skills/curator-drive/drive.sh start auto "3 pulled pork recipes I don't already have"
@@ -111,6 +121,13 @@ http://localhost:3000 search "<dish>" --json`, and `search
 - **A plan is complete**: tagged as asked, every named dish resolved (to the
   right recipe), a dish per course asked, servings scaled from a yield in
   servings.
+- **A homepage, pantry or shopping change is the one asked** (54c): the
+  recipe, plan or collection found is the one Roger named (`answer`'s
+  outcome names its `target` and each change's `items`), nothing already
+  so is held again (already featured, already on hand, already on the
+  list), and "I bought X" ticked X when it was on the shopping list and
+  added it to what's on hand only when it wasn't. These are low-stakes and
+  undoable in Git, but approve them as any other: only when plainly right.
 
 ## 6. Approve only what you are sure of
 

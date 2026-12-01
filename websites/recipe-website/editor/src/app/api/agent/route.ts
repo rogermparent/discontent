@@ -7,8 +7,9 @@
  * **`model`** (48b, Db5) picks `claude` or `local` where the editor has
  * both — or `import` (51d, Dd2), the import model, where the curator has a
  * local model of its own; a follow-up keeps its conversation's. **`intent`** (51b, D1) is
- * `online`, `mine`, `plan`, `organize`, `any` or `auto` (a guess): the
- * first three run as plans in code, the answer carries the intent as it
+ * `online`, `mine`, `plan`, `organize`, `homepage`, `pantry`, `shopping`,
+ * `any` or `auto` (a guess): all but `organize` and `any` run as plans in
+ * code (54c added the middle three), the answer carries the intent as it
  * stands (`intent`, or `intentPending` when the model will classify it);
  * unset is the open loop, as before. A follow-up takes `any` or `auto`.
  * `newerWebTools: true` (46d) gives a Claude run the newer server web tools

@@ -1584,6 +1584,135 @@ test.describe("Curator by intent", () => {
     await expect(card.getByRole("button")).toHaveCount(0);
   });
 
+  test("54c: the pantry's changes as cards, Save and Skip through the review, the guess on the row", async ({
+    page,
+  }) => {
+    const tick = {
+      id: "call_plan_2",
+      tool: "shopping_check",
+      phrase: "Tick the shopping list",
+      input: { names: ["eggs"] },
+      held: {},
+    };
+    const add = {
+      id: "call_plan_4",
+      tool: "inventory_add",
+      phrase: "Add to what's on hand",
+      input: { items: ["Campari"] },
+      held: {},
+    };
+    const run: RunStub = {
+      id: "01JD54C0PANTRY00000000001",
+      prompt: "I bought eggs and a bottle of Campari",
+      intent: { id: "pantry", by: "rules", why: "it's about what's on hand" },
+      held: [tick, add],
+      outcome: {
+        kind: "pantry",
+        changes: [
+          {
+            call: "call_plan_2",
+            tool: "shopping_check",
+            words: "Tick eggs on the shopping list",
+            items: ["3 large eggs", "1 egg (room temperature)"],
+            href: "/shopping",
+            hrefWords: "Open the shopping list",
+            proposed: true,
+          },
+          {
+            call: "call_plan_4",
+            tool: "inventory_add",
+            words: "Add Campari to what's on hand",
+            items: ["Campari"],
+            href: "/make",
+            hrefWords: "Open What can I make?",
+            proposed: true,
+          },
+        ],
+        notes: ["Gnista is already on hand."],
+      },
+      answer: [
+        "Held for your OK:",
+        "- Tick eggs on the shopping list.",
+        "- Add Campari to what's on hand.",
+        "",
+        "**Heads up:** Gnista is already on hand.",
+      ].join("\n"),
+      lines: [
+        { step: "llm.intent", data: { task: "read the ask" } },
+        { step: "inventory_get", data: { plan: true } },
+        { step: "shopping_check", data: { plan: true } },
+        { step: "inventory_add", data: { plan: true } },
+      ],
+    };
+    const { posted } = await stubRun(page, run);
+    await signInAndOpen(page, `/curator?run=${run.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+
+    /* The run's intent, named in the site's words. */
+    await expect(
+      intentButton(runIntents(page), "What's on hand"),
+    ).toHaveAttribute("aria-pressed", "true");
+    const changes = page.getByTestId("curator-changes");
+    await expect(changes).toHaveAttribute("data-kind", "pantry");
+    await expect(changes).toContainText("What's on hand, held for your OK");
+    await expect(changes.getByTestId("curator-suggested")).toBeVisible();
+    const cards = page.getByTestId("curator-change-card");
+    await expect(cards).toHaveCount(2);
+    await expect(cards.nth(0)).toContainText("Tick eggs on the shopping list");
+    await expect(
+      cards.nth(0).getByTestId("curator-change-items"),
+    ).toContainText("3 large eggs");
+    await expect(cards.nth(1)).toContainText("Add Campari to what's on hand");
+    await expect(page.getByTestId("curator-heads-up")).toContainText(
+      "Gnista is already on hand.",
+    );
+    /* The cards hold the run's two calls: the review panel has none left. */
+    await expect(page.getByTestId("curator-review")).toHaveCount(0);
+    await axeClean(page);
+
+    const save = cards.nth(0).getByRole("button", {
+      name: "Save Tick eggs on the shopping list",
+    });
+    await expectHydrated(save);
+    await save.click();
+    const state = cards.nth(0).getByTestId("curator-card-state");
+    await expect(state).toHaveText("Saved. Open the shopping list");
+    await expect(state).toBeFocused();
+    await expect(
+      state.getByRole("link", { name: "Open the shopping list" }),
+    ).toHaveAttribute("href", "/shopping");
+
+    await cards
+      .nth(1)
+      .getByRole("button", { name: "Skip Add Campari to what's on hand" })
+      .click();
+    await expect(cards.nth(1).getByTestId("curator-card-state")).toHaveText(
+      "Skipped by you — nothing written.",
+    );
+    expect(posted).toEqual([
+      { decisions: [{ call: "call_plan_2", apply: true }] },
+      { decisions: [{ call: "call_plan_4", apply: false }] },
+    ]);
+    await expect(cards.getByRole("button")).toHaveCount(0);
+
+    /* A new ask: the row guesses the three new intents from their words. */
+    await page.goto("/curator");
+    const box = askBox(page);
+    await expectHydrated(box);
+    const row = intents(page);
+    for (const [ask, intent] of [
+      ["put the pernil on the homepage", "Feature on the homepage"],
+      ["put this week's plan on the shopping list", "Shopping list"],
+      ["I'm out of eggs", "What's on hand"],
+    ] as const) {
+      await box.fill(ask);
+      await expect(intentButton(row, intent)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    }
+  });
+
   test("a live plan: its steps move as the job logs them, said in the one status line", async ({
     page,
   }) => {

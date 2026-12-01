@@ -350,6 +350,16 @@ export function ReviewPanel({
   const [error, setError] = useState<string>();
   const [said, setSaid] = useState("");
   const statusRef = useRef<HTMLParagraphElement>(null);
+  /* 55a: each answered Save counts up, and the status line takes focus
+   * once React has committed what it says. A requestAnimationFrame from
+   * `submit` raced that commit: an update after an `await` renders in a
+   * later task, a frame could come first, and the line was still empty —
+   * `empty:hidden`, so `display: none` and not focusable — so focus stayed
+   * on the body the unmounted Save button left it on. */
+  const [answered, setAnswered] = useState(0);
+  useEffect(() => {
+    if (answered > 0) statusRef.current?.focus();
+  }, [answered]);
 
   if (review.calls.length === 0) return null;
 
@@ -465,8 +475,8 @@ export function ReviewPanel({
           .join(", ")
           .replace(/^./, (letter) => letter.toUpperCase()) + ".",
       );
+      setAnswered((before) => before + 1);
       onSaved(body);
-      requestAnimationFrame(() => statusRef.current?.focus());
     } finally {
       setSaving(false);
       onBusy?.(false);

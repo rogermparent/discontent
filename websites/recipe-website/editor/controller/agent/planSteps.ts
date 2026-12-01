@@ -14,7 +14,7 @@
  * Pure and browser-safe (types only from the job log).
  */
 import type { JobLine } from "../jobs/log";
-import type { AgentIntent } from "./intents/guess";
+import { PLANNED_INTENTS, type AgentIntent } from "./intents/guess";
 
 /** Who does a step: code, the model, or a web search. */
 export type PlanStepWho = "code" | "model" | "web";
@@ -55,9 +55,9 @@ export interface StepStats {
 }
 
 const tool =
-  (name: string) =>
+  (...names: string[]) =>
   (step: string): boolean =>
-    step === name;
+    names.includes(step);
 const task =
   (name: string) =>
   (step: string, data: Record<string, unknown>): boolean =>
@@ -233,6 +233,112 @@ const PLANS: Readonly<Record<AgentIntent, readonly StepDef[]>> = {
       match: tool("group_create"),
     },
   ],
+  /* 54c: the homepage, what's on hand and the shopping list (`homepage.ts`,
+   * `pantry.ts`, `shopping.ts`). */
+  homepage: [
+    {
+      key: "read",
+      title: "Read the ask",
+      about: "what to put on the homepage",
+      who: "model",
+      match: task("read the ask"),
+    },
+    {
+      key: "find",
+      title: "Find it",
+      about: "a collection, a meal plan or a recipe, by its name",
+      who: "code",
+    },
+    {
+      key: "strip",
+      title: "Check the homepage",
+      about: "what's already there is left as it is",
+      who: "code",
+      match: tool("featured_list"),
+      optional: true,
+    },
+    {
+      key: "hold",
+      title: "Hold it for your OK",
+      about: "the feature waits as a card: Save, or Skip",
+      who: "code",
+      match: tool("feature"),
+      optional: true,
+    },
+  ],
+  pantry: [
+    {
+      key: "read",
+      title: "Read the ask",
+      about: "bought, run out of, or what you can make — and the items",
+      who: "model",
+      match: task("read the ask"),
+    },
+    {
+      key: "hand",
+      title: "Read what's on hand",
+      about: "the shared list, so nothing is added twice",
+      who: "code",
+      match: tool("inventory_get"),
+      optional: true,
+    },
+    {
+      key: "make",
+      title: "Judge what you can make",
+      about: "the same rules as What can I make?",
+      who: "code",
+      match: tool("inventory_makeable"),
+      optional: true,
+    },
+    {
+      key: "hold",
+      title: "Hold the change for your OK",
+      about:
+        "what you bought is ticked on the shopping list, or added to what's on hand: Save, or Skip",
+      who: "code",
+      match: tool("inventory_add", "inventory_remove", "shopping_check"),
+      optional: true,
+      detail: (stats) =>
+        stats.started > 1 ? withFailed(`${stats.ok} held`, stats) : undefined,
+    },
+  ],
+  shopping: [
+    {
+      key: "read",
+      title: "Read the ask",
+      about: "add, tick or take off — and the recipes, plans or things",
+      who: "model",
+      match: task("read the ask"),
+    },
+    {
+      key: "list",
+      title: "Read the shopping list",
+      about: "its lists, and what's on it already",
+      who: "code",
+      match: tool("shopping_get"),
+    },
+    {
+      key: "find",
+      title: "Find each one",
+      about: "a recipe or a meal plan by its name; what came from it",
+      who: "code",
+    },
+    {
+      key: "hold",
+      title: "Hold the changes for your OK",
+      about: "each waits as a card: Save, or Skip",
+      who: "code",
+      match: tool(
+        "shopping_add",
+        "shopping_check",
+        "shopping_remove",
+        "inventory_add",
+      ),
+      optional: true,
+      detail: (stats) =>
+        stats.started > 0 ? withFailed(`${stats.ok} held`, stats) : undefined,
+    },
+  ],
   organize: [
     {
       key: "find",
@@ -300,7 +406,7 @@ export function planPreview(intent: AgentIntent): PlanStepView[] {
 
 /** Whether an intent's run follows a plan in code (and logs its steps). */
 export function hasLivePlan(intent: AgentIntent): boolean {
-  return intent === "online" || intent === "mine" || intent === "plan";
+  return PLANNED_INTENTS.has(intent);
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
