@@ -128,16 +128,20 @@ export function weekAsked(ask: string): "this" | "next" | "last" | undefined {
 }
 
 /**
- * A plan's own name in what the ask calls it: "the meal plan for Christmas"
- * and "my Christmas plan" are "Christmas"; "my meal plan" is "" (which one?).
+ * A plan's own name in what the ask calls it: "the meal plan for Christmas",
+ * "my Christmas plan" and "that Christmas plan" are "Christmas"; "my meal
+ * plan" is "" (which one?).
  */
 export function planName(name: string): string {
+  /* 56c review 5: every word a plan phrase may start with (`PLAN` in
+   * `planReplace.ts`): "that Christmas plan" is "Christmas" — but "this
+   * week" stays a week (`weekAsked` reads it). */
   return name
     .replace(
-      /^(?:(?:the|my|our)\s+)?(?:meal\s+)?(?:plan|menu)\s+(?:for|of)\s+/i,
+      /^(?:(?:the|my|our|this|that|your)\s+)?(?:meal\s+)?(?:plan|menu)\s+(?:for|of)\s+/i,
       "",
     )
-    .replace(/^(?:the|my|our)\s+/i, "")
+    .replace(/^(?:the|my|our|your|(?:this|that)(?!\s+week\b))\s+/i, "")
     .replace(/(?:'s)?\s*(?:meal\s+)?(?:plan|menu)$/i, "")
     .replace(/^(?:meal\s+)?(?:plan|menu)$/i, "")
     .trim();

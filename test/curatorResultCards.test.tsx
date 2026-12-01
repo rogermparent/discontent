@@ -37,6 +37,8 @@ const { CuratorApp } =
   await import("../websites/recipe-website/editor/src/curator/CuratorApp");
 const { keepDecided } =
   await import("../websites/recipe-website/editor/src/curator/ReviewPanel");
+const { saveAllCalls } =
+  await import("../websites/recipe-website/editor/src/curator/ResultCards");
 type CuratorReview =
   import("../websites/recipe-website/editor/controller/agent/review").CuratorReview;
 
@@ -576,5 +578,47 @@ describe("asking again with another intent (51d review 4)", () => {
       intent: "organize",
       hold: true,
     });
+  });
+});
+
+describe("Save all never sends both of a pair (56a × 56c)", () => {
+  type Call = CuratorReview["calls"][number];
+  const call = (id: string, extra: Partial<Call> = {}): Call => ({
+    id,
+    job: "01JD56CSAVEALL000000000001",
+    tool: "group_remove_item",
+    phrase: id,
+    input: {},
+    held: {},
+    state: "pending",
+    ...extra,
+  });
+  const change = (id: string) =>
+    ({ call: id, proposed: true }) as unknown as Parameters<
+      typeof saveAllCalls
+    >[0][number];
+
+  it("leaves out the other choice of a pair, and what is decided", () => {
+    const review: CuratorReview = {
+      calls: [
+        call("a"),
+        call("set", { tool: "group_set_items" }),
+        call("create", {
+          tool: "group_create",
+          held: { alternativeTo: "set" },
+        }),
+        call("done", { state: "applied" }),
+      ],
+      pending: 3,
+      live: false,
+    };
+    expect(
+      saveAllCalls(["a", "set", "create", "done"].map(change), review),
+    ).toEqual(["a", "set"]);
+    /* With its first already decided, the other is the row's to save. */
+    expect(saveAllCalls(["a", "create"].map(change), review)).toEqual([
+      "a",
+      "create",
+    ]);
   });
 });

@@ -242,3 +242,73 @@ describe("the status line after Save (55a)", () => {
     expect(status.textContent).toBe("Saved 1.");
   });
 });
+
+describe("two held choices for one change in the panel (56c review 6)", () => {
+  /* A follow-up run's panel lists a replace run's pair: "Replace X" and
+   * "Save as a new plan", the second `alternativeTo` the first. */
+  const REPLACE: CuratorReviewCall = {
+    id: "call_plan_3",
+    job: RUN,
+    tool: "group_set_items",
+    phrase: "Replace the dishes of the plan “Christmas Baking”",
+    input: { group: "christmas-baking", items: [{ recipe: "pernil" }] },
+    held: { name: "Christmas Baking", expectItems: ["gingerbread-cookies"] },
+    state: "pending",
+  };
+  const AS_NEW: CuratorReviewCall = {
+    id: "call_plan_4",
+    job: RUN,
+    tool: "group_create",
+    phrase: "Make the plan “Christmas Baking (new)”",
+    input: { group: { name: "Christmas Baking (new)" } },
+    held: { alternativeTo: REPLACE.id },
+    state: "pending",
+  };
+
+  it("ticks the first, leaves the other unticked, and says why", () => {
+    panel(reviewOf([REPLACE, AS_NEW, PLAIN]));
+    const box = (name: string) =>
+      screen.getByRole("checkbox", { name }).getAttribute("aria-checked");
+    expect(box(REPLACE.phrase)).toBe("true");
+    expect(box(AS_NEW.phrase)).toBe("false");
+    expect(box(PLAIN.phrase)).toBe("true");
+    const notes = screen.getAllByTestId("curator-review-alternative");
+    expect(notes).toHaveLength(2);
+    expect(notes[1].textContent).toContain(
+      `One of two choices for one change, with “${REPLACE.phrase}”: one of them is saved at most.`,
+    );
+    expect(notes[1].textContent).toContain(
+      "Unticked: tick it to save this one instead.",
+    );
+    expect(screen.getByText("2 of 3 ticked")).toBeTruthy();
+  });
+
+  it("saves one of the two: ticking the other unticks the first", async () => {
+    const posted = stubEditor(reviewOf([REPLACE, AS_NEW, PLAIN]));
+    panel(reviewOf([REPLACE, AS_NEW, PLAIN]));
+    fireEvent.click(screen.getByRole("checkbox", { name: AS_NEW.phrase }));
+    expect(
+      screen
+        .getByRole("checkbox", { name: REPLACE.phrase })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Save 2 changes" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toEqual([
+      { call: REPLACE.id, apply: false },
+      { call: AS_NEW.id, apply: true },
+      { call: PLAIN.id, apply: true },
+    ]);
+  });
+
+  it("sends Replace alone when left as it starts", async () => {
+    const posted = stubEditor(reviewOf([REPLACE, AS_NEW]));
+    panel(reviewOf([REPLACE, AS_NEW]));
+    fireEvent.click(screen.getByRole("button", { name: "Save 1 change" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toEqual([
+      { call: REPLACE.id, apply: true },
+      { call: AS_NEW.id, apply: false },
+    ]);
+  });
+});

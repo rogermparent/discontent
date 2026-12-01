@@ -66,7 +66,7 @@ describe("closeRecipeName (51a)", () => {
 describe("the case file (51a)", () => {
   const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
 
-  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r and 56b's s, s2, with Roger's own words for the first three", () => {
+  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t and 56b's s, s2, with Roger's own words for the first three", () => {
     expect(cases.map((entry) => [entry.id, entry.kind])).toEqual([
       ["e", "new-imports"],
       ["f", "answer"],
@@ -83,6 +83,7 @@ describe("the case file (51a)", () => {
       ["q", "change"],
       ["q2", "change"],
       ["r", "change"],
+      ["t", "change"],
       ["s", "parts"],
       ["s2", "parts"],
     ]);

@@ -4,9 +4,12 @@
  * 8" is two asks. 55c's Dc2-2 held nothing for it; now:
  *
  * 1. **The split, in code** (D3, no model call: `splitAsk`). Only an ask
- *    that starts by taking a dish off a plan (`removalAsk` with a `rest`)
- *    is split, so every other ask runs as before. The rest is read part by
- *    part: another removal ("… and take the ham off the Christmas plan"),
+ *    that starts by taking a dish off a plan (`removalAsk` with a `rest`),
+ *    or by replacing a plan whose new list goes on with a clause of its
+ *    own (56c's `replaceAsk`: "… and take the turkey off my Thanksgiving
+ *    plan", never "but drop the cookies"), is split (`leadOf`), so every
+ *    other ask runs as before. The rest is read part by part: another
+ *    removal ("… and take the ham off the Christmas plan") or replace,
  *    or a clause that leads with an ask's own word ("give", "put", "I
  *    bought" …: `ASK_LEAD`) and that the rules place in an intent run as a
  *    plan (`guessIntent`, `PLANNED_INTENTS`). An "and" that leads with no
@@ -16,8 +19,8 @@
  * 2. **Unsure is 55c's answer.** A part the rules can't place, one that
  *    points back at another ("put it on the shopping list"), a removal they
  *    can't read, or more than `PARTS_MAX` parts: the whole ask holds
- *    nothing and the answer names what it couldn't read (`runPlanRemove`
- *    with `rest` and `unread`).
+ *    nothing and the answer names what it couldn't read (`runPlanRemove`,
+ *    or `runPlanReplace` for a replace, with `rest` and `unread`).
  * 3. **Context carried** (`runCompound`). A later part that makes a new
  *    plan and names no occasion takes the one an earlier part named (the
  *    plan's holiday by its words, else the plan's holiday tag): "a plan for
@@ -55,6 +58,7 @@ import {
   type PlanRow,
   type RemovalAsk,
 } from "./planRemove";
+import { replaceAsk, type ReplaceAsk } from "./planReplace";
 import type { IntentRun } from "./runner";
 
 /** The intents a part may take: those a plan in code runs. */
@@ -71,6 +75,8 @@ export interface AskPart {
   intent: PartIntent;
   /** A removal part's dish and plan (55c's reading, with no rest). */
   removal?: RemovalAsk;
+  /** A replace part's plan and new list (56c's reading, with no rest). */
+  replace?: ReplaceAsk;
 }
 
 /**
@@ -79,7 +85,15 @@ export interface AskPart {
  * as an ask of its own.
  */
 export type AskSplit =
-  { parts: AskPart[] } | { unsure: { rest: string; unread: string } };
+  | { parts: AskPart[] }
+  | {
+      unsure: {
+        /** What the ask starts with: a removal (55c) or a replace (56c). */
+        lead: "removal" | "replace";
+        rest: string;
+        unread: string;
+      };
+    };
 
 /**
  * The words a part may lead with: an ask's own ("give me", "put", "I
@@ -130,6 +144,14 @@ function readOne(piece: string): AskPart | { unread: string } {
         ? unread
         : { text: piece, intent: "plan", removal: { ...removal } };
     }
+    /* 56c: "replace my Christmas plan with …" is a replace, never a new
+     * plan beside it. */
+    const replace = replaceAsk(piece);
+    if (replace) {
+      return replace.rest
+        ? unread
+        : { text: piece, intent: "plan", replace: { ...replace } };
+    }
     /* Review 1's backstop: a removal it can't read is no new plan. */
     if (looksLikeRemoval(piece)) return unread;
   }
@@ -179,24 +201,57 @@ function readParts(text: string): AskPart[] | { unread: string } {
 }
 
 /**
+ * A new list's tail that is no new ask but the list's own exception (56c's
+ * Dc11 keeps holding nothing for it): "but drop the cookies", "except the
+ * gingerbread", "instead of the pernil".
+ */
+const EXCEPTION =
+  /^(?:but|except|without|minus|other\s+than|apart\s+from|aside\s+from|instead\s+of|leaving\s+out|leave\s+out|not\s+the)\b/;
+
+/**
+ * What a compound ask starts with, and where its rest begins: a removal
+ * that goes on (55c's `removalAsk` with a `rest`, its head a plan's ask),
+ * or (56c) a replace whose new list goes on with a clause of its own ("…
+ * and take the turkey off my Thanksgiving plan") — never with an exception
+ * to the list, which 56c's Dc11 still answers.
+ */
+function leadOf(
+  prompt: string,
+  words: string,
+): { lead: "removal" | "replace"; rest: string } | undefined {
+  const removal = removalAsk(prompt);
+  if (removal?.rest) {
+    const head = trimEnd(words.slice(0, words.length - removal.rest.length));
+    return guessIntent(head)?.id === "plan"
+      ? { lead: "removal", rest: removal.rest }
+      : undefined;
+  }
+  const replace = replaceAsk(prompt);
+  if (!replace?.rest || EXCEPTION.test(replace.rest)) return undefined;
+  const at = words.toLowerCase().lastIndexOf(replace.rest);
+  if (at < 0) return undefined;
+  const clause =
+    LEAD_WORD.test(replace.rest) || /[,;]\s*$/.test(words.slice(0, at));
+  return clause ? { lead: "replace", rest: replace.rest } : undefined;
+}
+
+/**
  * The parts of a compound ask (56b), read in code: `undefined` when the ask
- * is no removal that goes on (it runs as before), its parts when each reads
- * as an ask the curator runs, else `unsure`.
+ * is no removal or replace that goes on (it runs as before), its parts when
+ * each reads as an ask the curator runs, else `unsure`.
  */
 export function splitAsk(prompt: string): AskSplit | undefined {
-  const first = removalAsk(prompt);
-  if (!first?.rest) return undefined;
   const words = askWords(prompt);
-  const head = trimEnd(words.slice(0, words.length - first.rest.length));
-  if (guessIntent(head)?.id !== "plan") return undefined;
+  const lead = leadOf(prompt, words);
+  if (!lead) return undefined;
   const parts = readParts(words);
   if (!Array.isArray(parts)) {
-    return { unsure: { rest: first.rest, unread: parts.unread } };
+    return { unsure: { ...lead, unread: parts.unread } };
   }
   if (parts.length > PARTS_MAX) {
     return {
       unsure: {
-        rest: first.rest,
+        ...lead,
         unread: parts
           .slice(PARTS_MAX)
           .map((part) => part.text)
@@ -313,7 +368,8 @@ export async function runCompound(
     const number = index + 1;
     const context: PartContext = {};
     const carried: string[] = [];
-    const newPlan = part.intent === "plan" && !part.removal;
+    /* A new plan only: a removal or a replace names its own plan. */
+    const newPlan = part.intent === "plan" && !part.removal && !part.replace;
     const own = holidayIn(part.text, holidays);
     if (newPlan && !own && occasion) {
       context.holiday = occasion.slug;

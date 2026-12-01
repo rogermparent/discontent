@@ -46,6 +46,11 @@ import type {
 } from "recipe-editor/controller/agent/review";
 import { splitHeadsUp } from "recipe-editor/controller/agent/runSummary";
 import type { LinkKnown } from "./links";
+import {
+  isReplaceOutcome,
+  ReplacePlanResult,
+  replaceCallIds,
+} from "./ReplacePlanCard";
 import { detailLine, postReview } from "./ReviewPanel";
 import { HeadsUpCallout } from "./RunParts";
 
@@ -112,6 +117,10 @@ export function cardCallIds(
   } else if (outcome.kind === "plan") {
     const call = planCallFor(review, outcome);
     if (call) ids.add(call.id);
+    /* 56c: Replace's held group_set_items is the card's too. */
+    if (isReplaceOutcome(outcome)) {
+      for (const each of replaceCallIds(outcome, review)) ids.add(each);
+    }
   }
   return ids;
 }
@@ -1211,6 +1220,29 @@ function ChangeCard({
 }
 
 /**
+ * The calls "Save all" applies (56a): each change's call still pending —
+ * but never both of 56c's two choices for one change ("Replace X" or "Save
+ * as a new plan"), which `applyReview` refuses whole: a call whose
+ * `alternativeTo` is also in the batch is left for its row to decide.
+ */
+export function saveAllCalls(
+  changes: readonly HeldChange[],
+  review: CuratorReview | undefined,
+): string[] {
+  const pending = changes.flatMap((change) => {
+    const call = changeCallFor(review, change);
+    return call?.state === "pending" ? [call] : [];
+  });
+  const ids = new Set(pending.map((call) => call.id));
+  return pending
+    .filter((call) => {
+      const first = call.held.alternativeTo;
+      return !first || first === call.id || !ids.has(first);
+    })
+    .map((call) => call.id);
+}
+
+/**
  * 56a: "Save all" for a list of held changes — one review POST with every
  * call still pending (`applyReview` takes a subset: what a row decided
  * first is left out). While it saves the rows wait, and while a row saves
@@ -1229,10 +1261,7 @@ function useSaveAll(
   const [error, setError] = useState<string>();
   const [said, setSaid] = useState("");
   const [answered, setAnswered] = useState(0);
-  const pending = changes.flatMap((change) => {
-    const call = changeCallFor(review, change);
-    return call?.state === "pending" ? [call.id] : [];
-  });
+  const pending = saveAllCalls(changes, review);
   const { onReviewed, onFailed, onBusy, blocked } = cardReview;
   const rowReview: CardReview = {
     onReviewed,
@@ -1595,6 +1624,19 @@ function OneResult({
         />
       ) : outcome.kind === "mine" ? (
         <MineResults outcome={outcome} {...(shopping ? { shopping } : {})} />
+      ) : isReplaceOutcome(outcome) ? (
+        /* 56c: "replace my X plan with …": Before/After, two choices. */
+        <ReplacePlanResult
+          id={id}
+          outcome={outcome}
+          {...(review ? { review } : {})}
+          cardReview={cardReview}
+          held={held}
+          model={model}
+          live={live}
+          headsUps={headsUps}
+          known={known}
+        />
       ) : (
         <PlanResult
           id={id}

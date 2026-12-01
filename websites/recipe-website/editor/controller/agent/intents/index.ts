@@ -29,6 +29,7 @@ import {
   runPlanRemove,
   runRemovalUnclear,
 } from "./planRemove";
+import { replaceAsk, runPlanReplace } from "./planReplace";
 import { runShopping } from "./shopping";
 import { IntentRun, IntentStop, type IntentRunOptions } from "./runner";
 
@@ -61,9 +62,13 @@ const PLANS: Record<
   mine: runMine,
   /* 55c: "take the pernil off my Christmas plan" takes a dish off a named
    * plan (one held `group_remove_item`); every other ask makes a plan. */
-  plan: (run) => {
+  plan: (run): Promise<{ text: string; outcome: IntentOutcome }> => {
     const removal = removalAsk(run.prompt);
     if (removal) return runPlanRemove(run, removal);
+    /* 56c: "replace my Christmas plan with …" holds Replace (one
+     * `group_set_items`, built here) and Save as a new plan, as choices. */
+    const replace = replaceAsk(run.prompt);
+    if (replace) return runPlanReplace(run, replace);
     /* Review 1: a removal it can't read holds nothing — never a new plan
      * with the dish on it, the opposite of the ask. */
     if (looksLikeRemoval(run.prompt)) return runRemovalUnclear(run);
@@ -89,6 +94,8 @@ async function runPart(
   context: PartContext,
 ): Promise<PartRun> {
   if (part.removal) return runPlanRemove(run, part.removal);
+  /* 56c's replace, as a part: Replace or Save as a new plan, held. */
+  if (part.replace) return runPlanReplace(run, part.replace);
   if (part.intent === "plan") {
     return runPlan(run, context);
   }
@@ -96,11 +103,12 @@ async function runPart(
 }
 
 /**
- * The plan for `intent`'s ask — 56b first: a removal that goes on is split
- * into parts, each run through its own intent and held on its own, whatever
- * intent the whole ask guessed ("…, then put the pernil on the shopping
- * list" guesses the list's). One the split can't read holds nothing and
- * says what it couldn't (55c's Dc2-2).
+ * The plan for `intent`'s ask — 56b first: a removal (or 56c's replace)
+ * that goes on is split into parts, each run through its own intent and
+ * held on its own, whatever intent the whole ask guessed ("…, then put the
+ * pernil on the shopping list" guesses the list's). One the split can't
+ * read holds nothing and says what it couldn't: 55c's Dc2-2 for a removal,
+ * 56c's Dc11 for a replace.
  */
 async function runAsked(
   intent: PlannedIntent,
@@ -108,22 +116,25 @@ async function runAsked(
 ): Promise<{ text: string; outcome: IntentOutcome }> {
   const split = splitAsk(run.prompt);
   if (split) {
-    const first = removalAsk(run.prompt)!;
-    if ("unsure" in split) {
-      return runPlanRemove(run, {
-        ...first,
-        unread: { text: split.unsure.unread },
+    /* Nothing held: what it couldn't read, or run here, said. */
+    const unread = (text: string, why?: string) => {
+      const removal = removalAsk(run.prompt);
+      if (removal) {
+        return runPlanRemove(run, {
+          ...removal,
+          unread: { text, ...(why ? { why } : {}) },
+        });
+      }
+      return runPlanReplace(run, {
+        ...replaceAsk(run.prompt)!,
+        unread: { text, ...(why ? { why } : {}) },
       });
-    }
+    };
+    if ("unsure" in split) return unread(split.unsure.unread);
     const offline = split.parts.find(
       (part) => part.intent === "online" && !run.has("web_search"),
     );
-    if (offline) {
-      return runPlanRemove(run, {
-        ...first,
-        unread: { text: offline.text, why: NO_WEB_SEARCH },
-      });
-    }
+    if (offline) return unread(offline.text, NO_WEB_SEARCH);
     return runCompound(run, split.parts, (part, context) =>
       runPart(run, part, context),
     );

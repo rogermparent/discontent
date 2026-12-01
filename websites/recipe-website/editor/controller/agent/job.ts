@@ -66,7 +66,7 @@ import {
   claudeSystemPrompt,
   localSystemPrompt,
 } from "./prompt";
-import { agentTools } from "./tools";
+import { agentTools, recipeAgentTools } from "./tools";
 import type { AgentToolName } from "./tools/names";
 import {
   PLANNED_INTENTS,
@@ -463,10 +463,22 @@ export const INTENT_PLAN_TOOLS = [
 ] as const satisfies readonly AgentToolName[];
 
 /**
+ * 56c: the tools an intent's plan holds that the open loop is never given
+ * (`AGENT_LOOP_HELD_BACK`, 54b): "Replace Christmas Baking" is one
+ * `group_set_items` the replace path's code builds (`planReplace.ts`), on a
+ * held run only, so it runs on a person's click and never as the run goes.
+ * No model calls a plan's tools: the plan's code does.
+ */
+export const INTENT_HELD_ONLY_TOOLS = [
+  "group_set_items",
+] as const satisfies readonly AgentToolName[];
+
+/**
  * The tools an intent's plan runs (51b): `INTENT_PLAN_TOOLS` through the
  * same bridge — held when the run holds (48b) — and SearXNG's `web_search`
  * when `RECIPE_SEARCH_URL` is set, for every model (the plan calls it, not
  * Claude's server search). No `web_fetch`: no step reads a page as text.
+ * A held run adds `INTENT_HELD_ONLY_TOOLS` (56c), held.
  */
 export function intentToolset(
   ctx: CurationContext,
@@ -474,12 +486,24 @@ export function intentToolset(
   { hold = false }: { hold?: boolean } = {},
 ): ReturnType<typeof agentTools> {
   const backend = createLocalBackend({ ...ctx, inProcess: true });
-  return agentTools(backend, {
+  const guard = testing
+    ? { guard: { allowHosts: [...testing.allowHosts] } }
+    : {};
+  const tools = agentTools(backend, {
     only: INTENT_PLAN_TOOLS,
     hold,
     webFetch: false,
-    ...(testing ? { guard: { allowHosts: [...testing.allowHosts] } } : {}),
+    ...guard,
   });
+  if (!hold) return tools;
+  return [
+    ...recipeAgentTools(backend, {
+      only: INTENT_HELD_ONLY_TOOLS,
+      hold: true,
+      ...guard,
+    }),
+    ...tools,
+  ];
 }
 
 /** The system prompt a run's model gets (E4): Claude's condensed skill (53d), or the local one. */

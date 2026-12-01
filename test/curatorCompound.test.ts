@@ -131,6 +131,62 @@ describe("a compound ask, read in code (56b)", () => {
     ]);
   });
 
+  it("splits a replace whose new list goes on with an ask of its own (56c's Dc11)", () => {
+    const replaced = (ask: string) => {
+      const split = splitAsk(ask);
+      return split && "parts" in split
+        ? split.parts.map((part) => [
+            part.text,
+            part.replace?.list ?? part.removal?.dish,
+          ])
+        : split;
+    };
+    expect(
+      replaced(
+        "replace my Christmas plan with the pernil and take the turkey off my Thanksgiving plan",
+      ),
+    ).toEqual([
+      ["replace my Christmas plan with the pernil", "the pernil"],
+      ["take the turkey off my Thanksgiving plan", "turkey"],
+    ]);
+    expect(
+      replaced(
+        "take the turkey off the Thanksgiving plan and replace my Christmas plan with the pernil",
+      ),
+    ).toEqual([
+      ["take the turkey off the Thanksgiving plan", "turkey"],
+      ["replace my Christmas plan with the pernil", "the pernil"],
+    ]);
+    expect(
+      replaced(
+        "replace my Christmas plan with the pernil, then put the ham on the shopping list",
+      ),
+    ).toEqual([
+      ["replace my Christmas plan with the pernil", "the pernil"],
+      ["put the ham on the shopping list", undefined],
+    ]);
+    /* An exception to the new list is no ask of its own: 56c's Dc11. */
+    for (const ask of [
+      "replace my Christmas plan with the pernil but drop the cookies",
+      "replace my Christmas plan with everything except the gingerbread cookies",
+      "replace my Christmas plan with the ham instead of the pernil",
+      "replace my Christmas plan with the pernil and a dessert",
+    ]) {
+      expect(splitAsk(ask), ask).toBeUndefined();
+    }
+    expect(
+      splitAsk(
+        "swap out my Christmas plan for the pernil and remove the cookies",
+      ),
+    ).toEqual({
+      unsure: {
+        lead: "replace",
+        rest: "and remove the cookies",
+        unread: "remove the cookies",
+      },
+    });
+  });
+
   it("keeps a dish list, a plan's own “and” and a new plan's dishes whole", () => {
     /* 56a's dish list is the removal's own. */
     expect(
@@ -749,6 +805,43 @@ describe("a compound ask, run as parts and held (56b)", () => {
       "for Thanksgiving, from part 1",
       "leaving out anything named “stuffing”, which part 1 takes off",
     ]);
+  });
+
+  it("holds a replace and a removal as two parts (56c's Dc11 replaced)", async () => {
+    await seed();
+    const before = await groupCount();
+    const { result, records, calls } = await run(
+      "replace my Christmas plan with the pernil and take the turkey off the Thanksgiving plan",
+      {
+        answers: {
+          intent_plan_ask: {
+            ...PLAN_FOR_8.intent_plan_ask,
+            servings: 0,
+            dishes: [{ name: "the pernil", servings: 0, course: "" }],
+          },
+        },
+      },
+    );
+    /* Only the replace's new list reads the model; the removal doesn't. */
+    expect(calls.map((call) => call.schemaName)).toEqual(["intent_plan_ask"]);
+    expect(held(records).map((call) => call.tool)).toEqual([
+      "group_set_items",
+      "group_create",
+      "group_remove_item",
+    ]);
+    const outcome = partsOutcome(result);
+    expect(outcome.parts[0].outcome).toMatchObject({
+      kind: "plan",
+      replaces: { slug: "christmas-baking" },
+    });
+    expect(outcome.parts[1].outcome).toMatchObject({
+      kind: "plan",
+      changes: [{ tool: "group_remove_item" }],
+    });
+    /* A removal after a replace carries nothing. */
+    expect(outcome.parts[1].carried).toBeUndefined();
+    expect(await groupCount()).toBe(before);
+    expect(await itemsOf("christmas-baking")).toEqual(["gingerbread-cookies"]);
   });
 
   it("holds nothing, and says what it couldn't read, when the split is unsure (55c's answer)", async () => {

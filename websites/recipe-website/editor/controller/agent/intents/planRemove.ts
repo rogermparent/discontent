@@ -174,8 +174,11 @@ export function removalWords(prompt: string): string {
   return plainAsk(prompt).replace(CLOSE, "");
 }
 
-/** A removal's words anywhere in an ask (the backstop, review 1). */
-const REMOVAL_WORDS =
+/**
+ * A removal's words anywhere in an ask (the backstop, review 1; 56c review
+ * 2 reads a replace ask's new list with it too).
+ */
+export const REMOVAL_WORDS =
   /\btake\s+(?:\S+\s+){0,6}?(?:off|out)\b|\bremove\b|\bdrop\b(?!-)|\bdelete\b|\bget\s+rid\s+of\b|\b(?:don'?t|do\s+not)\s+want\b/;
 
 /**
