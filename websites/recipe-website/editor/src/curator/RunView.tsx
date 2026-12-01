@@ -597,8 +597,12 @@ export function RunView({
     !followUpRun
       ? runIntent.id
       : undefined;
+  /* 56b: a compound ask's outcome is its parts, whatever the run's intent. */
   const outcome: IntentOutcome | undefined =
-    plannedIntent && ended && result?.outcome?.kind === plannedIntent
+    plannedIntent &&
+    ended &&
+    (result?.outcome?.kind === plannedIntent ||
+      result?.outcome?.kind === "parts")
       ? result.outcome
       : undefined;
   const steps = useMemo(

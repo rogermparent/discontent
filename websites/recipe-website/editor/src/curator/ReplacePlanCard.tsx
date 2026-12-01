@@ -20,7 +20,7 @@ import type {
 import type { LinkKnown } from "./links";
 import type { CardReview, Held } from "./ResultCards";
 import { postReview } from "./ReviewPanel";
-import { HeadsUpCallout } from "./RunParts";
+import { CardHeading, HeadsUpCallout } from "./RunParts";
 
 /**
  * 56c (Roger's 54 b01): "replace my Christmas plan with …" as one card —
@@ -240,9 +240,9 @@ export function ReplacePlanResult({
         className="flex min-w-0 flex-col gap-3"
         data-testid="curator-replace-result"
       >
-        <h3 className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">
+        <CardHeading className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">
           Nothing to put in place of “{replaced.name}”
-        </h3>
+        </CardHeading>
         <HeadsUpCallout notes={headsUps} model={model} known={known} />
       </div>
     );
@@ -254,11 +254,11 @@ export function ReplacePlanResult({
       data-testid="curator-replace-result"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h3 className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">
+        <CardHeading className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">
           {held === "written"
             ? `Replace “${replaced.name}”? Nothing was held`
             : `Replace “${replaced.name}”, held for your OK`}
-        </h3>
+        </CardHeading>
         <span
           data-testid="curator-suggested"
           className="rounded-full bg-accent px-2 text-xs leading-6 text-accent-foreground"

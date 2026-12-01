@@ -73,6 +73,11 @@ export interface ReplaceAsk {
    * cookies", "except the gingerbread"): nothing is held.
    */
   rest?: string;
+  /**
+   * 56b: the part of `rest` the split couldn't read as an ask of its own,
+   * or (with `why`) couldn't run here, said in the answer.
+   */
+  unread?: { text: string; why?: string };
 }
 
 /** Words that may lead an ask and are no part of it (as 55c's). */
@@ -182,7 +187,7 @@ const NAME_IT = "(“replace my Christmas plan with the pernil and a dessert”)
 
 /** 56c review 2: what a replace ask that goes on says, holding nothing. */
 export function goesOnWords(ask: ReplaceAsk): string {
-  return `I read this as replacing “${ask.plan}” with “${ask.list}”, but the ask goes on (“${ask.rest}”), so I changed nothing and made no plan: the list could take in the very dish you want left out. One card for each part of an ask is coming; for now, ask for the whole new list ${NAME_IT}, then the rest.`;
+  return `I read this as replacing “${ask.plan}” with “${ask.list}”, but the ask goes on (“${ask.rest}”), so I changed nothing and made no plan${ask.unread ? (ask.unread.why ? `: “${ask.unread.text}” can't run here, as ${ask.unread.why}.` : `: I couldn't tell what “${ask.unread.text}” asks for on its own.`) : ": the list could take in the very dish you want left out."} Ask for the whole new list ${NAME_IT}, then the rest.`;
 }
 
 /**

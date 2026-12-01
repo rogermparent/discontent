@@ -8,10 +8,12 @@
  *    <plan>", "take off X from <plan>", "remove / drop / delete / get rid
  *    of X from (off, on) <plan>" or "I don't want X on <plan>". "Plan
  *    Christmas without the pernil" still makes a plan. An ask that goes on
- *    ("… and give me a plan for 8") holds nothing and asks for one thing at
- *    a time; one that has a removal's words and a plan's but none of these
- *    shapes holds nothing either (`looksLikeRemoval`, the dispatch in
- *    `index.ts`): a removal ask never makes a plan. No model call.
+ *    ("… and give me a plan for 8") is split into its parts (56b,
+ *    `compound.ts`); one whose rest the split can't read holds nothing and
+ *    asks for one thing at a time. One that has a removal's words and a
+ *    plan's but none of these shapes holds nothing either
+ *    (`looksLikeRemoval`, the dispatch in `index.ts`): a removal ask never
+ *    makes a plan. No model call.
  * 2. **The plan, in code**, by 54c's rules (Dc7-2): this, next or last
  *    week's plan by its week's date (`weekAsked`, `weekPlan`); any other by
  *    its own name (`planName`: "my Christmas plan" is "Christmas"), found
@@ -65,6 +67,12 @@ export interface RemovalAsk {
   plan: string;
   /** What the ask goes on to say after the plan ("and add the ham"). */
   rest?: string;
+  /**
+   * 56b: the part of `rest` the split couldn't read as an ask of its own
+   * ("add the ham"), said in the answer — or, with `why`, couldn't run
+   * here.
+   */
+  unread?: { text: string; why?: string };
 }
 
 /** Words that may lead an ask and are no part of it. */
@@ -106,8 +114,11 @@ const CLOSE = /[\s,]*(?:please|thanks|thank you)?[\s.!?]*$/;
  * …", "but …", "also …" (review 2: any clause, not a list of verbs, so
  * "… and give me a plan for 8" is one).
  */
-const CLAUSE =
+export const CLAUSE =
   /(?:\s*[,;]\s*|\s+)(?:and\s+(?:then\s+)?|then\s+|but\s+|also\s+)(?=\S)/g;
+
+/** A clause's own lead word at the start of its words (56b). */
+export const CLAUSE_LEAD = /^(?:and\s+(?:then\s+)?|then\s+|but\s+|also\s+)/;
 
 /** A plan's words: what the plan phrase before a clause must say. */
 const PLAN_WORD = /\b(?:plan|menu)s?\b|\bweek\b/;
@@ -142,7 +153,7 @@ const DISH_LEAD = /^(?:the|my|our|a|an|that|this|those|these)\s+/;
  * from the Thanksgiving menu and make a plan" is no removal.
  */
 export function removalAsk(prompt: string): RemovalAsk | undefined {
-  const words = plainAsk(prompt).replace(CLOSE, "");
+  const words = removalWords(prompt);
   let match: RegExpExecArray | null = null;
   for (const shape of REMOVALS) {
     match = shape.exec(words);
@@ -153,6 +164,14 @@ export function removalAsk(prompt: string): RemovalAsk | undefined {
   const { plan, rest } = splitClause(match[2].trim());
   if (!dish || !plan) return undefined;
   return { dish, plan, ...(rest ? { rest } : {}) };
+}
+
+/**
+ * The words `removalAsk` reads: the ask made plain, its closing "please"
+ * and punctuation gone. A removal's `rest` is always their tail (56b).
+ */
+export function removalWords(prompt: string): string {
+  return plainAsk(prompt).replace(CLOSE, "");
 }
 
 /**
@@ -633,22 +652,32 @@ export function plansNamed(
 export async function runPlanRemove(
   run: IntentRun,
   ask: RemovalAsk,
-): Promise<{ text: string; outcome: PlanChangesOutcome }> {
+): Promise<{
+  text: string;
+  outcome: PlanChangesOutcome;
+  /** 56b: the rows held to come off, for a later part's new plan. */
+  removed: PlanRow[];
+}> {
   const outcome: PlanChangesOutcome = { kind: "plan", changes: [], notes: [] };
+  const removed: PlanRow[] = [];
   /* Review 3: a plan not found by its own name is named first. */
   let lead: string | undefined;
   const done = () => ({
     text: changesAnswer(outcome, run.hold, lead),
     outcome,
+    removed,
   });
   const dish = ask.dish;
 
   /* Review 2: an ask that goes on ("… and give me a plan for 8") does two
    * things. Taking the dish off and dropping the rest, or making a plan
-   * with it, would each do only half: hold nothing and ask for each. */
+   * with it, would each do only half: hold nothing and ask for each. 56b
+   * splits the asks it can read into parts (`compound.ts`); one that
+   * reaches here is one it couldn't, and `unread` is the part it couldn't
+   * read as an ask of its own. */
   if (ask.rest) {
     outcome.notes.push(
-      `That ask does more than take “${dish}” off a plan (“${ask.rest}”), so I changed nothing and made no plan. Ask for one thing at a time: ${NAME_IT.slice(1, -1)}, then the rest.`,
+      `That ask does more than take “${dish}” off a plan (“${ask.rest}”), so I changed nothing and made no plan.${ask.unread ? (ask.unread.why ? ` “${ask.unread.text}” can't run here: ${ask.unread.why}.` : ` I couldn't tell what “${ask.unread.text}” asks for on its own.`) : ""} Ask for one thing at a time: ${NAME_IT.slice(1, -1)}, then the rest.`,
     );
     return done();
   }
@@ -769,7 +798,7 @@ export async function runPlanRemove(
   outcome.target = refOf(plan);
   lead = tookWords(called, plan);
   if (dishes.length > 1) {
-    await holdRemovals(run, outcome, plan, rows, dishes);
+    removed.push(...(await holdRemovals(run, outcome, plan, rows, dishes)));
     return done();
   }
   const [{ found }] = dishes;
@@ -778,11 +807,16 @@ export async function runPlanRemove(
     return done();
   }
   /* 4. One held group_remove_item. */
-  await holdRemoval(run, outcome, plan, found!.row, saidFor(dishes[0]));
+  if (await holdRemoval(run, outcome, plan, found!.row, saidFor(dishes[0]))) {
+    removed.push(found!.row);
+  }
   return done();
 }
 
-/** One held `group_remove_item` for `row` off `plan`, as a change card. */
+/**
+ * One held `group_remove_item` for `row` off `plan`, as a change card;
+ * whether it was held (56b: a later part leaves the row out).
+ */
 async function holdRemoval(
   run: IntentRun,
   outcome: PlanChangesOutcome,
@@ -790,7 +824,7 @@ async function holdRemoval(
   row: PlanRow,
   /** The ask's words, when they found the row loosely (56a review). */
   said?: string,
-): Promise<void> {
+): Promise<boolean> {
   run.say(
     `${run.hold ? "Holding" : "Making"} the change: ${row.name} off “${plan.name}”.`,
   );
@@ -798,15 +832,15 @@ async function holdRemoval(
     group: plan.slug,
     ...(row.sub ? { subgroup: row.slug } : { recipe: row.slug }),
   });
-  outcome.changes.push(
-    changeOf(removed, {
-      tool: "group_remove_item",
-      words: `Take ${row.name}${said ? ` (you said “${said}”)` : ""} off the plan “${plan.name}”`,
-      items: [row.name],
-      href: `/group/${plan.slug}`,
-      hrefWords: "Open the plan",
-    }),
-  );
+  const change = changeOf(removed, {
+    tool: "group_remove_item",
+    words: `Take ${row.name}${said ? ` (you said “${said}”)` : ""} off the plan “${plan.name}”`,
+    items: [row.name],
+    href: `/group/${plan.slug}`,
+    hrefWords: "Open the plan",
+  });
+  outcome.changes.push(change);
+  return change.proposed;
 }
 
 /**
@@ -821,7 +855,8 @@ async function holdRemovals(
   plan: NamedPlan,
   rows: readonly PlanRow[],
   dishes: readonly DishReading[],
-): Promise<void> {
+): Promise<PlanRow[]> {
+  const held: PlanRow[] = [];
   const found = new Map<string, { row: PlanRow; said?: string }>();
   const missing: string[] = [];
   const unclear: DishReading[] = [];
@@ -838,7 +873,7 @@ async function holdRemovals(
     }
   }
   for (const { row, said } of found.values()) {
-    await holdRemoval(run, outcome, plan, row, said);
+    if (await holdRemoval(run, outcome, plan, row, said)) held.push(row);
   }
   if (missing.length > 0) {
     outcome.notes.push(
@@ -848,6 +883,7 @@ async function holdRemovals(
   for (const reading of unclear) {
     outcome.notes.push(unclearNote(reading, plan, "I held nothing for it."));
   }
+  return held;
 }
 
 /**

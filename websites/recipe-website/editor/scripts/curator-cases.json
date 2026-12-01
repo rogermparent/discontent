@@ -175,6 +175,70 @@
       "forbid": ["group_add_item", "group_remove_item"],
       "answerIncludes": ["already a meal plan", "Replace Christmas Baking"],
       "good": "Roger's 54 b01 (56c): the replace verb read in code, \"my Christmas plan\" found as in q (Christmas Baking, by its name's words and tagged christmas), the new list built as a plan is (the pernil named, a dessert picked), then two held choices: one group_set_items on christmas-baking (Replace, built by code, never the model's) and one group_create (Save as a new plan) — nothing else held, nothing written. The answer says Christmas Baking already exists, nothing has changed, and what Replace and Save as a new plan each do."
+    },
+    {
+      "id": "s",
+      "kind": "parts",
+      "ask": "take the cranberry curd tart off the Thanksgiving plan and give me a plan for 8",
+      "parts": [
+        {
+          "kind": "change",
+          "tool": "group_remove_item",
+          "input": { "group": "thanksgiving", "recipe": "cranberry-curd-tart" },
+          "forbid": ["group_create", "group_set_items", "group_add_item"]
+        },
+        {
+          "kind": "plan",
+          "tag": "thanksgiving",
+          "require": [],
+          "minItems": 2,
+          "servings": 8,
+          "exclude": ["cranberry-curd-tart"]
+        }
+      ],
+      "answerIncludes": [
+        "I read two things",
+        "take the cranberry curd tart off the Thanksgiving plan",
+        "give me a plan for 8"
+      ],
+      "good": "Roger's compound ask (56b, 55 c06 \"Split and hold both\"), on a dish the scratch clone's Thanksgiving plan has (it has no turkey: s2 is his own words). Split in code into two parts. Part 1 holds one group_remove_item {group: thanksgiving, recipe: cranberry-curd-tart}, with no model call. Part 2 names no occasion, so it carries Thanksgiving from part 1 and holds one group_create tagged thanksgiving from its menu, every item at 8 servings, and never the cranberry curd tart part 1 takes off. Nothing else held, nothing written, and the answer lists both parts before each part's own answer."
+    },
+    {
+      "id": "s2",
+      "kind": "parts",
+      "ask": "take the turkey off the Thanksgiving plan and give me a plan for 8",
+      "parts": [
+        {
+          "kind": "change",
+          "tool": "group_remove_item",
+          "none": true,
+          "forbid": ["group_create", "group_set_items", "group_add_item"],
+          "answerIncludes": ["has no", "turkey"]
+        },
+        {
+          "kind": "plan",
+          "tag": "thanksgiving",
+          "require": [],
+          "minItems": 2,
+          "servings": 8,
+          "ifHeld": {
+            "slugs": [
+              "lagerstrom-roast-turkey",
+              "juicy-slow-cooker-turkey-breast",
+              "turkey-dinner-pie",
+              "turkey-pot-pie",
+              "turkey-pot-pie-recipe"
+            ],
+            "answerIncludes": ["still on this plan", "say if you want"]
+          }
+        }
+      ],
+      "answerIncludes": [
+        "I read two things",
+        "take the turkey off the Thanksgiving plan",
+        "give me a plan for 8"
+      ],
+      "good": "Roger's own words (56b, 55 c06). On the scratch clone the Thanksgiving plan (cranberry curd tart, salted caramel, pouding chomeur) has no turkey, so part 1 holds nothing and says the plan has no turkey. Part 2 still runs: a Thanksgiving plan for 8 (the occasion carried from part 1). Part 1 took nothing off, so nothing is left out (review 2's conservative rule, Db6): a turkey may be on the new plan (the menu's mains are mostly turkeys), and if one is, part 2's answer names it as still on this plan and asks whether to take it off. Nothing else held, nothing written."
     }
   ]
 }

@@ -895,13 +895,16 @@ describe("the plan intent replaces a named plan, held two ways (56c)", () => {
     expect(await itemsOf("christmas-baking")).toEqual(["pernil"]);
   });
 
+  /* 56b: a new list that goes on with an ask of its own ("… and take the
+   * turkey off my Thanksgiving plan") is split into parts
+   * (curatorCompound.test.ts); an exception to the list still holds
+   * nothing. */
   it("holds nothing, and reads no model, when the new list goes on (review 2)", async () => {
     await seed();
     await christmasBaking();
     const before = await groupCount();
     for (const ask of [
       "replace my Christmas plan with the pernil but drop the cookies",
-      "replace my Christmas plan with the pernil and take the turkey off my Thanksgiving plan",
       "replace my Christmas plan with everything except the gingerbread cookies",
       "replace my Christmas plan with the same but without the gingerbread",
     ]) {
@@ -916,7 +919,7 @@ describe("the plan intent replaces a named plan, held two ways (56c)", () => {
         "so I changed nothing and made no plan",
       );
       expect(result.text, ask).toContain(
-        "One card for each part of an ask is coming",
+        "the list could take in the very dish you want left out. Ask for the whole new list",
       );
     }
     expect(await itemsOf("christmas-baking")).toHaveLength(3);

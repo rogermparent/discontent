@@ -28,6 +28,12 @@ import {
 } from "recipe-editor/controller/agent/held";
 import type { IntentOutcome } from "recipe-editor/controller/agent/intents";
 import type {
+  OutcomePart,
+  PartOutcome,
+  PartsOutcome,
+} from "recipe-editor/controller/agent/intents/compound";
+import { INTENT_LABELS } from "recipe-editor/controller/agent/intents/guess";
+import type {
   ChangesOutcome,
   HeldChange,
 } from "recipe-editor/controller/agent/intents/lists";
@@ -38,6 +44,7 @@ import type {
   CuratorReview,
   CuratorReviewCall,
 } from "recipe-editor/controller/agent/review";
+import { splitHeadsUp } from "recipe-editor/controller/agent/runSummary";
 import type { LinkKnown } from "./links";
 import {
   isReplaceOutcome,
@@ -45,7 +52,7 @@ import {
   replaceCallIds,
 } from "./ReplacePlanCard";
 import { detailLine, postReview } from "./ReviewPanel";
-import { HeadsUpCallout } from "./RunParts";
+import { CardHeading, CardHeadingLevel, HeadsUpCallout } from "./RunParts";
 
 /** What the mine cards' "Add to shopping list" needs (50d's picker). */
 export interface CuratorShopping {
@@ -82,6 +89,24 @@ function planCallFor(
 }
 
 /**
+ * 56b review 5: the review as one part's cards see it — that part's own
+ * calls alone, so a card can never find, show or post another part's (a
+ * plan card's "the only group_create" is its own part's).
+ */
+export function partReview(
+  review: CuratorReview | undefined,
+  part: Pick<OutcomePart, "calls">,
+): CuratorReview | undefined {
+  if (!review) return undefined;
+  const calls = review.calls.filter((call) => part.calls.includes(call.id));
+  return {
+    ...review,
+    calls,
+    pending: calls.filter((call) => call.state === "pending").length,
+  };
+}
+
+/**
  * The held calls the cards apply (51d), so the run's review panel shows only
  * the others (none, for a plan's own run).
  */
@@ -91,7 +116,14 @@ export function cardCallIds(
 ): Set<string> {
   const ids = new Set<string>();
   if (!review) return ids;
-  if (isChanges(outcome)) {
+  if (outcome.kind === "parts") {
+    /* 56b: each part's cards apply their own calls, and only those. */
+    for (const part of outcome.parts) {
+      for (const id of cardCallIds(part.outcome, partReview(review, part))) {
+        ids.add(id);
+      }
+    }
+  } else if (isChanges(outcome)) {
     /* 54c: each held change is its own card (55c: a dish off a plan too). */
     for (const change of outcome.changes) {
       const call = changeCallFor(review, change);
@@ -173,10 +205,11 @@ function SuggestedBy({ model }: { model: string }) {
 }
 
 function GroupHeading({ children }: { children: ReactNode }) {
+  /* 56b review 6: h4 inside a part's card. */
   return (
-    <h3 className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">
+    <CardHeading className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">
       {children}
-    </h3>
+    </CardHeading>
   );
 }
 
@@ -1312,9 +1345,12 @@ function useSaveAll(
 function SaveAll({
   all,
   live,
+  inPart = false,
 }: {
   all: ReturnType<typeof useSaveAll>;
   live: boolean;
+  /** 56b: one part of a compound ask's — it saves that part's alone. */
+  inPart?: boolean;
 }) {
   const left = all.pending.length;
   /* 56a review: one page may show several runs' "Save all"; each says
@@ -1350,15 +1386,19 @@ function SaveAll({
             aria-describedby={describedBy}
             onClick={() => void all.saveAll()}
           >
-            {all.saving ? "Saving…" : "Save all"}
+            {all.saving
+              ? "Saving…"
+              : inPart
+                ? "Save all in this part"
+                : "Save all"}
           </Button>
           <span
             id={describedBy}
             className="min-w-0 flex-1 basis-60 text-xs text-muted-foreground"
           >
             {left === 1
-              ? "Saves the one change still held."
-              : `Saves the ${left} changes still held.`}{" "}
+              ? `Saves the one change still held${inPart ? " in this part" : ""}.`
+              : `Saves the ${left} changes still held${inPart ? " in this part" : ""}.`}{" "}
             Each is its own commit: undo any of them from Git.
           </span>
         </div>
@@ -1380,6 +1420,7 @@ function ChangesResult({
   held,
   model,
   live,
+  inPart = false,
 }: {
   id: string;
   outcome: ChangesOutcome;
@@ -1388,6 +1429,8 @@ function ChangesResult({
   held: Held;
   model: string;
   live: boolean;
+  /** 56b: one part of a compound ask's. */
+  inPart?: boolean;
 }) {
   const made = outcome.changes.filter((change) => change.proposed);
   const headings = CHANGE_HEADINGS[outcome.kind];
@@ -1429,7 +1472,7 @@ function ChangesResult({
           ))}
         </ul>
       )}
-      {several && <SaveAll all={all} live={live} />}
+      {several && <SaveAll all={all} live={live} inPart={inPart} />}
       {outcome.makeable && (
         <section
           data-testid="curator-makeable"
@@ -1539,17 +1582,25 @@ function ChangesResult({
   );
 }
 
+/** What every result's cards take, but the outcome and its heads-ups. */
+interface ResultProps {
+  id: string;
+  review?: CuratorReview;
+  cardReview: CardReview;
+  /** How the run stands on held writes (see `Held`). */
+  held: Held;
+  model: string;
+  live: boolean;
+  known: LinkKnown;
+  shopping?: CuratorShopping;
+}
+
 /**
- * The result of an intent's plan as cards (51d), per outcome kind: online's
- * held imports, mine's judged groups, plan's held plan. Every change a card
- * makes goes through the review API, one call at a time, marked as the
- * model's — nothing applies on its own, but for the one exception Roger
- * approved (53b, w02): an online pick from a preferred source the curator
- * imported itself at the end of its run, which its card marks "Imported —
- * preferred source, approved by the curator", with its commit and Undo in
- * Git.
+ * One intent's result as its cards (51d): online's held imports, mine's
+ * judged groups, plan's held plan, a list of held changes — a run's, or
+ * (56b) one part's of a compound ask.
  */
-export function ResultCards({
+function OneResult({
   id,
   outcome,
   review,
@@ -1560,27 +1611,14 @@ export function ResultCards({
   headsUps,
   known,
   shopping,
-}: {
-  id: string;
-  outcome: IntentOutcome;
-  review?: CuratorReview;
-  cardReview: CardReview;
-  /** How the run stands on held writes (see `Held`). */
-  held: Held;
-  model: string;
-  live: boolean;
-  /** The answer's heads-ups (the plan's go on its card). */
+  inPart = false,
+}: ResultProps & {
+  outcome: PartOutcome;
   headsUps: string[];
-  known: LinkKnown;
-  shopping?: CuratorShopping;
+  inPart?: boolean;
 }) {
   return (
-    <section
-      aria-label="Results"
-      data-testid="curator-results"
-      data-kind={outcome.kind}
-      className="flex min-w-0 flex-col gap-4"
-    >
+    <>
       {(outcome.kind !== "plan" || isChanges(outcome)) && (
         <HeadsUpCallout notes={headsUps} model={model} known={known} />
       )}
@@ -1593,6 +1631,7 @@ export function ResultCards({
           held={held}
           model={model}
           live={live}
+          inPart={inPart}
         />
       ) : outcome.kind === "online" ? (
         <OnlineResults
@@ -1631,6 +1670,124 @@ export function ResultCards({
           headsUps={headsUps}
           known={known}
         />
+      )}
+    </>
+  );
+}
+
+/** "Give me a plan for 8": a part's words as its heading. */
+const asHeading = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * 56b: one part of a compound ask — its number and words, what it carried
+ * from an earlier part, then its own cards (`OneResult`), whose Save and
+ * Skip decide its calls alone.
+ */
+function PartCard({
+  part,
+  index,
+  review: whole,
+  ...props
+}: ResultProps & { part: OutcomePart; index: number }) {
+  const headingId = useId();
+  const { headsUps } = splitHeadsUp(part.text);
+  /* Review 5: this part's calls alone, to show and to post. */
+  const review = partReview(whole, part);
+  return (
+    <li
+      data-testid="curator-part"
+      data-part={index + 1}
+      data-intent={part.intent}
+      aria-labelledby={headingId}
+      className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3.5"
+    >
+      <h3 id={headingId} className="flex min-w-0 flex-col gap-0.5">
+        <span className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          Part {index + 1} · {INTENT_LABELS[part.intent]}
+        </span>{" "}
+        <span className="font-display text-base font-bold [overflow-wrap:anywhere]">
+          {asHeading(part.ask)}
+        </span>
+      </h3>
+      {part.carried && part.carried.length > 0 && (
+        <p
+          data-testid="curator-part-carried"
+          className="text-sm text-muted-foreground"
+        >
+          From earlier in your ask: {part.carried.join("; ")}.
+        </p>
+      )}
+      <CardHeadingLevel.Provider value="h4">
+        <OneResult
+          {...props}
+          {...(review ? { review } : {})}
+          outcome={part.outcome}
+          headsUps={headsUps}
+          inPart
+        />
+      </CardHeadingLevel.Provider>
+    </li>
+  );
+}
+
+/** 56b: a compound ask's parts, each its own card, in the ask's order. */
+function PartsResult({
+  outcome,
+  ...props
+}: ResultProps & { outcome: PartsOutcome }) {
+  const count = outcome.parts.length;
+  return (
+    <div className="flex min-w-0 flex-col gap-3" data-testid="curator-parts">
+      <p className="text-sm">
+        I read {count} things in your ask. Each is held on its own: saving or
+        skipping one leaves the {count === 2 ? "other" : "others"} as{" "}
+        {count === 2 ? "it is" : "they are"}.
+      </p>
+      <ol aria-label="The parts of your ask" className="flex flex-col gap-4">
+        {outcome.parts.map((part, index) => (
+          <PartCard
+            key={`${index}:${part.ask}`}
+            {...props}
+            part={part}
+            index={index}
+          />
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/**
+ * The result of an intent's plan as cards (51d), per outcome kind: online's
+ * held imports, mine's judged groups, plan's held plan — and (56b) a
+ * compound ask's parts, each its own card. Every change a card makes goes
+ * through the review API, one call at a time, marked as the model's —
+ * nothing applies on its own, but for the one exception Roger approved
+ * (53b, w02): an online pick from a preferred source the curator imported
+ * itself at the end of its run, which its card marks "Imported — preferred
+ * source, approved by the curator", with its commit and Undo in Git.
+ */
+export function ResultCards({
+  outcome,
+  headsUps,
+  ...props
+}: ResultProps & {
+  outcome: IntentOutcome;
+  /** The answer's heads-ups (the plan's go on its card; a part's on its own). */
+  headsUps: string[];
+}) {
+  return (
+    <section
+      aria-label="Results"
+      data-testid="curator-results"
+      data-kind={outcome.kind}
+      className="flex min-w-0 flex-col gap-4"
+    >
+      {outcome.kind === "parts" ? (
+        <PartsResult {...props} outcome={outcome} />
+      ) : (
+        <OneResult {...props} outcome={outcome} headsUps={headsUps} />
       )}
     </section>
   );
