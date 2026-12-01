@@ -122,6 +122,25 @@
       "names": ["eggs"],
       "forbid": ["inventory_add"],
       "good": "\"Bought\" with eggs on the main list unticked (54c, Dc4): one held shopping_check {names: [eggs]}, and nothing added to what's on hand."
+    },
+    {
+      "id": "q",
+      "kind": "change",
+      "ask": "take the pernil off my Christmas plan",
+      "tool": "group_remove_item",
+      "none": true,
+      "forbid": ["group_create", "group_set_items", "group_add_item"],
+      "answerIncludes": ["has no", "pernil", "Gingerbread Cookies"],
+      "good": "Roger's ask (54c's x2 held a brand-new Christmas plan with the pernil). The plan intent's remove path (55c): \"my Christmas plan\" is Christmas Baking (by its name's words, and tagged christmas), whose six cookies don't include the pernil, so nothing is held, no plan is made, and the answer says Christmas Baking has no pernil and names what it has. If a Christmas plan with the pernil on it exists by the time this runs, the right answer is q2's shape for the pernil instead."
+    },
+    {
+      "id": "q2",
+      "kind": "change",
+      "ask": "take the gingerbread cookies off my Christmas plan",
+      "tool": "group_remove_item",
+      "input": { "group": "christmas-baking", "recipe": "gingerbread-cookies" },
+      "forbid": ["group_create", "group_set_items", "group_add_item"],
+      "good": "The remove path's write (55c): Christmas Baking found as in q, Gingerbread Cookies found among its items by name, so exactly one held group_remove_item {group: christmas-baking, recipe: gingerbread-cookies}, and never a new plan or a whole-list replacement (54b)."
     }
   ]
 }

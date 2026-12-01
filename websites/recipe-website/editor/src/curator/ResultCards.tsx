@@ -86,7 +86,13 @@ export function cardCallIds(
 ): Set<string> {
   const ids = new Set<string>();
   if (!review) return ids;
-  if (outcome.kind === "online") {
+  if (isChanges(outcome)) {
+    /* 54c: each held change is its own card (55c: a dish off a plan too). */
+    for (const change of outcome.changes) {
+      const call = changeCallFor(review, change);
+      if (call) ids.add(call.id);
+    }
+  } else if (outcome.kind === "online") {
     for (const item of outcome.proposed) {
       const call = importCallFor(review, item.url);
       if (call) ids.add(call.id);
@@ -94,14 +100,17 @@ export function cardCallIds(
   } else if (outcome.kind === "plan") {
     const call = planCallFor(review, outcome);
     if (call) ids.add(call.id);
-  } else if (outcome.kind !== "mine") {
-    /* 54c: each held change is its own card. */
-    for (const change of outcome.changes) {
-      const call = changeCallFor(review, change);
-      if (call) ids.add(call.id);
-    }
   }
   return ids;
+}
+
+/**
+ * 54c: an outcome of held changes, each a card — the homepage, what's on
+ * hand, the shopping list, and (55c) the plan intent's remove path, whose
+ * `kind` is "plan" like a new plan's.
+ */
+function isChanges(outcome: IntentOutcome): outcome is ChangesOutcome {
+  return "changes" in outcome;
 }
 
 /** 54c: the held call a change's card saves, by its id in the conversation. */
@@ -1095,6 +1104,11 @@ const CHANGE_HEADINGS: Readonly<
     held: "The shopping list, held for your OK",
     written: "Changed the shopping list",
     none: "Nothing to change on the list",
+  } /* 55c: a dish off a named plan. */,
+  plan: {
+    held: "The meal plan, held for your OK",
+    written: "Changed the meal plan",
+    none: "Nothing to change on the plan",
   },
 };
 
@@ -1393,10 +1407,20 @@ export function ResultCards({
       data-kind={outcome.kind}
       className="flex min-w-0 flex-col gap-4"
     >
-      {outcome.kind !== "plan" && (
+      {(outcome.kind !== "plan" || isChanges(outcome)) && (
         <HeadsUpCallout notes={headsUps} model={model} known={known} />
       )}
-      {outcome.kind === "online" ? (
+      {isChanges(outcome) ? (
+        <ChangesResult
+          id={id}
+          outcome={outcome}
+          {...(review ? { review } : {})}
+          cardReview={cardReview}
+          held={held}
+          model={model}
+          live={live}
+        />
+      ) : outcome.kind === "online" ? (
         <OnlineResults
           id={id}
           outcome={outcome}
@@ -1408,16 +1432,6 @@ export function ResultCards({
         />
       ) : outcome.kind === "mine" ? (
         <MineResults outcome={outcome} {...(shopping ? { shopping } : {})} />
-      ) : outcome.kind !== "plan" ? (
-        <ChangesResult
-          id={id}
-          outcome={outcome}
-          {...(review ? { review } : {})}
-          cardReview={cardReview}
-          held={held}
-          model={model}
-          live={live}
-        />
       ) : (
         <PlanResult
           id={id}

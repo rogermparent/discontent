@@ -33,8 +33,11 @@ import { listTerms } from "../../curation/terms";
 import type { IntentRun } from "./runner";
 import { cleanText, resolveDish, type NamedRecipe } from "./text";
 
-/** The intents these plans run. */
-export type ChangeIntent = "homepage" | "pantry" | "shopping";
+/**
+ * The intents these plans run — and the plan intent's remove path (55c,
+ * `planRemove.ts`), whose one held change is a card like theirs.
+ */
+export type ChangeIntent = "homepage" | "pantry" | "shopping" | "plan";
 
 /** One held write a card saves (or the CLI's run wrote). */
 export interface HeldChange {
@@ -46,7 +49,8 @@ export interface HeldChange {
     | "inventory_remove"
     | "shopping_add"
     | "shopping_check"
-    | "shopping_remove";
+    | "shopping_remove"
+    | "group_remove_item";
   /** The change in words: "Add Campari to what's on hand". */
   words: string;
   /** What it names, as the card lists it (items, lines). */
@@ -85,7 +89,7 @@ export interface ChangesOutcome {
   changes: HeldChange[];
   /** Said, nothing held: already on the homepage, not on the list. */
   notes: string[];
-  /** The homepage plan's target. */
+  /** The homepage plan's target; the plan a dish comes off (55c). */
   target?: ThingRef & { featuredSince?: number };
   /** The pantry's "what can I make?". */
   makeable?: MakeableView;
@@ -130,6 +134,8 @@ interface Candidate extends ThingRef {
   names: string[];
   /** A meal plan's date (this week's plan is found by it). */
   date?: number;
+  /** A meal plan's tags (55c: a holiday's plans are found by its tag). */
+  tags?: string[];
 }
 
 /** The candidates a plan may name, read once per run. */
@@ -179,6 +185,7 @@ export async function readThingBank(
       name: group.name || group.slug,
       names: [group.name, group.slug].filter(Boolean),
       ...(typeof group.date === "number" ? { date: group.date } : {}),
+      ...(group.tags?.length ? { tags: group.tags } : {}),
     })),
     terms: termRows.map((term) => ({
       type: "term",
