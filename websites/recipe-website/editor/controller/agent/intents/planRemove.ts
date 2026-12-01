@@ -23,12 +23,17 @@
  * 3. **The dish, among that plan's items** (`group_get`): its slug, else
  *    `resolveDish` over the items' names (the name, every word of it, a
  *    close name). Two or more that answer it equally are said, not picked.
- * 4. **One held `group_remove_item`** — never `group_set_items` (54b) — as
- *    a card to Save or Skip.
+ *    56a: several dishes ("the turkey, the stuffing and the rolls") are
+ *    split in code (`dishList`, `dishesOnPlan`) unless the whole is one
+ *    dish on the plan ("mac and cheese").
+ * 4. **One held `group_remove_item` per dish** — never `group_set_items`
+ *    (54b) — each a card to Save or Skip (56a: and "Save all").
  *
  * When the plan isn't found, the dish isn't on it, or the dish could be
  * more than one, nothing is held and the answer says what was found ("“Christmas
- * Baking” has no “pernil”. It has: …").
+ * Baking” has no “pernil”. It has: …"). Of several dishes, one that isn't
+ * on the plan or could be more than one is said the same way, and the
+ * others are still held (56a).
  */
 import slugify from "@sindresorhus/slugify";
 import { nameWords } from "recipe-website-common/util/closeRecipeName";
@@ -43,7 +48,6 @@ import {
   rawObject,
   readThingBank,
   resolveThing,
-  splitNames,
   thingLink,
   type ChangesOutcome,
   type ThingBank,
@@ -242,6 +246,85 @@ export function dishOnPlan(
   return { row: pick };
 }
 
+/** What may lead one dish of a list and is no part of it ("both the …"). */
+const LIST_LEAD = /^(?:both|either)\s+/;
+
+/**
+ * The dishes a removal names (56a), read in code (D3): split at commas (an
+ * Oxford comma's "and" too), then each part at "and", "&" and "plus".
+ * Each comma's part is a list of its "and" pieces, so a run of them can be
+ * read again as one dish ("mac and cheese"). "Turkey and the stuffing" is
+ * `[["turkey", "stuffing"]]`; "rolls, the gravy, and the pie" is
+ * `[["rolls"], ["gravy"], ["pie"]]`.
+ */
+export function dishList(dish: string): string[][] {
+  return dish
+    .split(/\s*[,;]\s*/)
+    .map((part) =>
+      part
+        .replace(/^(?:and|&|plus)\s+/, "")
+        .split(/\s+(?:and|plus)\s+|\s*[&+]\s*/)
+        .map((piece) =>
+          piece
+            .replace(/^["“”']+|["“”']+$/g, "")
+            .trim()
+            .replace(LIST_LEAD, "")
+            .replace(DISH_LEAD, "")
+            .trim(),
+        )
+        .filter(Boolean),
+    )
+    .filter((part) => part.length > 0);
+}
+
+/** A dish as the ask named it, and the plan's row it is, if any. */
+export interface DishReading {
+  dish: string;
+  found: ReturnType<typeof dishOnPlan>;
+}
+
+/**
+ * The dishes a removal names, each with its row of the plan (56a). One
+ * dish, or a whole that is one row of the plan ("mac and cheese", 55c's
+ * reading), is one reading. Otherwise the ask's list (`dishList`) is read
+ * piece by piece: the longest run of "and" pieces that is one row of the
+ * plan is that dish ("the mac and cheese and the rolls" is two), and a
+ * piece that is none is read on its own (found, ambiguous or not there).
+ */
+export function dishesOnPlan(
+  dish: string,
+  rows: readonly PlanRow[],
+): DishReading[] {
+  const whole = dishOnPlan(dish, rows);
+  const parts = dishList(dish);
+  if (parts.flat().length <= 1 || (whole && "row" in whole)) {
+    return [{ dish, found: whole }];
+  }
+  const out: DishReading[] = [];
+  for (const pieces of parts) {
+    let at = 0;
+    while (at < pieces.length) {
+      let reading: DishReading | undefined;
+      let end = pieces.length;
+      for (; end > at + 1; end -= 1) {
+        const run = pieces.slice(at, end).join(" and ");
+        const found = dishOnPlan(run, rows);
+        if (found && "row" in found) {
+          reading = { dish: run, found };
+          break;
+        }
+      }
+      if (!reading) {
+        end = at + 1;
+        reading = { dish: pieces[at], found: dishOnPlan(pieces[at], rows) };
+      }
+      out.push(reading);
+      at = end;
+    }
+  }
+  return out;
+}
+
 /** The most dishes or plans a note names before "and N more". */
 const LISTED_MAX = 12;
 
@@ -423,19 +506,26 @@ export async function runPlanRemove(
     );
     return done();
   }
+  /* 56a: "the turkey and the stuffing" is read as each dish on each plan,
+   * unless the whole is one dish there ("mac and cheese"). */
   const answers = read.map((each) => ({
     ...each,
-    found: dishOnPlan(dish, each.rows),
+    dishes: dishesOnPlan(dish, each.rows),
   }));
-  const having = answers.filter((each) => each.found !== undefined);
+  const has = (each: (typeof answers)[number]) =>
+    each.dishes.some((reading) => reading.found !== undefined);
+  const having = answers.filter(has);
+  /* What the ask named, for a note: the dish, or each of a list's. */
+  const asked = quotedOr(
+    answers.reduce((most, each) =>
+      each.dishes.length > most.dishes.length ? each : most,
+    ).dishes.length > 1
+      ? dishList(dish).flat()
+      : [dish],
+  );
 
   if (having.length === 0) {
-    /* Not on the plan: say so, and what it has. "X and Y" is two dishes. */
-    if (splitNames(dish).length > 1) {
-      outcome.notes.push(
-        `I take one dish off a plan at a time, and “${dish}” isn't one dish on it: ask for each ${NAME_IT}.`,
-      );
-    }
+    /* Not on the plan: say so, and what it has. */
     if (answers.length === 1) {
       const { plan, rows } = answers[0];
       outcome.target = refOf(plan);
@@ -443,11 +533,11 @@ export async function runPlanRemove(
       outcome.notes.push(
         rows.length === 0
           ? `${thingLink(plan)} has no dishes, so there's nothing to take off.`
-          : `${thingLink(plan)} has no “${dish}”, so I changed nothing. It has: ${listed(rows.map((row) => row.name))}.`,
+          : `${thingLink(plan)} has no ${asked}, so I changed nothing. It has: ${listed(rows.map((row) => row.name))}.`,
       );
     } else {
       outcome.notes.push(
-        `None of the plans called “${called}” has “${dish}”, so I changed nothing: ${answers
+        `None of the plans called “${called}” has ${asked}, so I changed nothing: ${answers
           .map(
             ({ plan, rows }) =>
               `${thingLink(plan)} has ${rows.length ? listed(rows.map((row) => row.name)) : "no dishes"}`,
@@ -457,24 +547,45 @@ export async function runPlanRemove(
     }
     return done();
   }
-  if (having.length > 1) {
+  /* 56a: of several plans with some of the dishes, the one plan that has
+   * every one of them; else it's said, never picked. */
+  const whole = having.filter((each) =>
+    each.dishes.every((reading) => reading.found !== undefined),
+  );
+  const taken =
+    having.length === 1 ? having[0] : whole.length === 1 ? whole[0] : undefined;
+  if (!taken) {
     outcome.notes.push(
-      `“${dish}” is on more than one plan called “${called}”: ${namesWords(having.map(({ plan }) => thingLink(plan)))}. Name the one to change; I changed nothing.`,
+      `${having.some((each) => each.dishes.length > 1) ? `The dishes you named are` : `“${dish}” is`} on more than one plan called “${called}”: ${namesWords(having.map(({ plan }) => thingLink(plan)))}. Name the one to change; I changed nothing.`,
     );
     return done();
   }
-  const [{ plan, found }] = having;
+  const { plan, rows, dishes } = taken;
   outcome.target = refOf(plan);
   lead = tookWords(called, plan);
+  if (dishes.length > 1) {
+    await holdRemovals(run, outcome, plan, rows, dishes);
+    return done();
+  }
+  const [{ found }] = dishes;
   if (found && "ambiguous" in found) {
     outcome.notes.push(
       `“${dish}” could be more than one dish on ${thingLink(plan)}: ${namesWords(found.ambiguous.map((row) => row.name))}. Name the one to take off; I changed nothing.`,
     );
     return done();
   }
-  const row = found!.row;
-
   /* 4. One held group_remove_item. */
+  await holdRemoval(run, outcome, plan, found!.row);
+  return done();
+}
+
+/** One held `group_remove_item` for `row` off `plan`, as a change card. */
+async function holdRemoval(
+  run: IntentRun,
+  outcome: PlanChangesOutcome,
+  plan: NamedPlan,
+  row: PlanRow,
+): Promise<void> {
   run.say(
     `${run.hold ? "Holding" : "Making"} the change: ${row.name} off “${plan.name}”.`,
   );
@@ -491,7 +602,53 @@ export async function runPlanRemove(
       hrefWords: "Open the plan",
     }),
   );
-  return done();
+}
+
+/**
+ * Several dishes off one plan (56a): one held `group_remove_item` per row
+ * found, in the ask's order, a row named twice held once. A dish the plan
+ * hasn't got, or that could be more than one of its rows, is said and
+ * never guessed; the rest are still held.
+ */
+async function holdRemovals(
+  run: IntentRun,
+  outcome: PlanChangesOutcome,
+  plan: NamedPlan,
+  rows: readonly PlanRow[],
+  dishes: readonly DishReading[],
+): Promise<void> {
+  const found = new Map<string, PlanRow>();
+  const missing: string[] = [];
+  const unclear: { dish: string; rows: PlanRow[] }[] = [];
+  for (const { dish, found: answer } of dishes) {
+    if (!answer) missing.push(dish);
+    else if ("ambiguous" in answer) {
+      unclear.push({ dish, rows: answer.ambiguous });
+    } else {
+      const at = `${answer.row.sub ? "group" : "recipe"}:${answer.row.slug}`;
+      if (!found.has(at)) found.set(at, answer.row);
+    }
+  }
+  for (const row of found.values()) {
+    await holdRemoval(run, outcome, plan, row);
+  }
+  if (missing.length > 0) {
+    outcome.notes.push(
+      `${thingLink(plan)} has no ${quotedOr(missing)}, so there was nothing to take off for ${missing.length === 1 ? "it" : "them"}. It has: ${listed(rows.map((row) => row.name))}.`,
+    );
+  }
+  for (const { dish, rows: could } of unclear) {
+    outcome.notes.push(
+      `“${dish}” could be more than one dish on ${thingLink(plan)}: ${namesWords(could.map((row) => row.name))}. Name the one to take off; I held nothing for it.`,
+    );
+  }
+}
+
+/** “a”, “b” or “c”: the names, quoted, for a note. */
+function quotedOr(names: readonly string[]): string {
+  const quoted = names.map((name) => `“${name}”`);
+  if (quoted.length <= 1) return quoted[0] ?? "";
+  return `${quoted.slice(0, -1).join(", ")} or ${quoted[quoted.length - 1]}`;
 }
 
 /** A plan as the outcome names it. */

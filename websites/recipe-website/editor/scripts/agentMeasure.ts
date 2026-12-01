@@ -712,6 +712,12 @@ export interface ChangeCase extends CaseBase {
   kind: "change";
   tool: string;
   input?: Record<string, unknown>;
+  /**
+   * 56a: several held calls of `tool`, one per entry, each holding that
+   * entry's fields — and no other call of `tool` (case r: one removal per
+   * dish).
+   */
+  inputs?: Record<string, unknown>[];
   names?: string[];
   none?: boolean;
   forbid?: string[];
@@ -864,6 +870,17 @@ export function parseCases(json: unknown): CuratorCase[] {
       if (entry.input !== undefined && !isObject(entry.input)) {
         throw new Error(`${where}: input takes an object`);
       }
+      if (
+        entry.inputs !== undefined &&
+        (!Array.isArray(entry.inputs) ||
+          entry.inputs.length === 0 ||
+          !entry.inputs.every(isObject))
+      ) {
+        throw new Error(`${where}: inputs takes a list of objects`);
+      }
+      if (entry.inputs !== undefined && entry.input !== undefined) {
+        throw new Error(`${where}: input or inputs, not both`);
+      }
       const texts = (value: unknown, field: string): string[] => {
         if (
           !Array.isArray(value) ||
@@ -878,7 +895,9 @@ export function parseCases(json: unknown): CuratorCase[] {
       }
       if (
         entry.none === true &&
-        (entry.input !== undefined || entry.names !== undefined)
+        (entry.input !== undefined ||
+          entry.inputs !== undefined ||
+          entry.names !== undefined)
       ) {
         throw new Error(`${where}: none takes no input or names`);
       }
@@ -888,6 +907,9 @@ export function parseCases(json: unknown): CuratorCase[] {
         tool: entry.tool.trim(),
         ...(entry.input !== undefined
           ? { input: entry.input as Record<string, unknown> }
+          : {}),
+        ...(entry.inputs !== undefined
+          ? { inputs: entry.inputs as Record<string, unknown>[] }
           : {}),
         ...(entry.names !== undefined
           ? { names: texts(entry.names, "names") }
@@ -916,8 +938,10 @@ export function caseSlugs(entry: CuratorCase): string[] {
             ...Object.keys(entry.dishServings ?? {}),
           ]),
         ]
-      : entry.kind === "change" && typeof entry.input?.recipe === "string"
-        ? [entry.input.recipe]
+      : entry.kind === "change"
+        ? [entry.input, ...(entry.inputs ?? [])].flatMap((each) =>
+            typeof each?.recipe === "string" ? [each.recipe] : [],
+          )
         : [];
 }
 
@@ -1411,11 +1435,14 @@ export function changeNames(input: unknown): string[] {
  * and names every one of `names`; or, with `none`, none at all. No tool in
  * `forbid` held; every one of `answerIncludes` in the answer; nothing
  * written. Of several calls of `tool` the one that misses least is judged.
+ * 56a: with `inputs`, one held call of `tool` per entry, holding its
+ * fields, and no other.
  */
 export function checkHeldChange(facts: {
   calls: CallRecord[];
   tool: string;
   input?: Readonly<Record<string, unknown>>;
+  inputs?: readonly Readonly<Record<string, unknown>>[];
   names?: readonly string[];
   none?: boolean;
   forbid?: readonly string[];
@@ -1431,6 +1458,44 @@ export function checkHeldChange(facts: {
     }
   } else if (made.length === 0) {
     notes.push(`no ${facts.tool} proposed`);
+  } else if (facts.inputs) {
+    /* 56a: each wanted call once, held; none besides. */
+    const holds = (
+      call: CallRecord,
+      wanted: Readonly<Record<string, unknown>>,
+    ) => {
+      const input = isObject(call.input) ? call.input : {};
+      return Object.entries(wanted).every(
+        ([field, value]) =>
+          JSON.stringify(input[field]) === JSON.stringify(value),
+      );
+    };
+    const matched = new Set<CallRecord>();
+    for (const wanted of facts.inputs) {
+      const these = made.filter((call) => holds(call, wanted));
+      if (these.length === 0) {
+        notes.push(`no ${facts.tool} holds ${JSON.stringify(wanted)}`);
+      } else if (these.length > 1) {
+        notes.push(
+          `${these.length} ${facts.tool} hold ${JSON.stringify(wanted)} (wanted one)`,
+        );
+      }
+      for (const call of these) {
+        matched.add(call);
+        const held = heldState(call);
+        if (held === false)
+          notes.push(`${JSON.stringify(wanted)}: written, not held`);
+        if (held === undefined) notes.push(HELD_UNSCORED);
+      }
+    }
+    const others = made.filter((call) => !matched.has(call));
+    if (others.length > 0) {
+      notes.push(
+        `${others.length} other ${facts.tool} proposed: ${others
+          .map((call) => JSON.stringify(call.input))
+          .join(", ")}`,
+      );
+    }
   } else {
     const judged = made.map((call) => {
       const own: string[] = [];

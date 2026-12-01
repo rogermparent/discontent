@@ -1713,6 +1713,141 @@ test.describe("Curator by intent", () => {
     }
   });
 
+  /* 56a (Roger's 55 c04): several dishes off a plan hold one removal each,
+   * shown as one list — each row its own Save and Skip, and "Save all" for
+   * the rows still pending, in one review. */
+  test("56a: several removals as one list: save one, skip one, then Save all for the rest", async ({
+    page,
+  }) => {
+    const dishes = [
+      ["call_plan_3", "roast-turkey", "Roast Turkey"],
+      ["call_plan_4", "cornbread-stuffing", "Cornbread Stuffing"],
+      ["call_plan_5", "dinner-rolls", "Dinner Rolls"],
+      ["call_plan_6", "turkey-gravy", "Turkey Gravy"],
+    ] as const;
+    const words = (name: string) =>
+      `Take ${name} off the plan “Thanksgiving Dinner”`;
+    const run: RunStub = {
+      id: "01JD56A0REMOVE00000000001",
+      prompt:
+        "take the turkey, the stuffing, the rolls, the gravy and the pie off the Thanksgiving Dinner plan",
+      intent: { id: "plan", by: "rules", why: "it sounds like a plan" },
+      held: dishes.map(([id, recipe, name]) => ({
+        id,
+        tool: "group_remove_item",
+        phrase: words(name),
+        input: { group: "thanksgiving-dinner", recipe },
+        held: {},
+      })),
+      outcome: {
+        kind: "plan",
+        target: {
+          type: "group",
+          slug: "thanksgiving-dinner",
+          name: "Thanksgiving Dinner",
+        },
+        changes: dishes.map(([call, , name]) => ({
+          call,
+          tool: "group_remove_item",
+          words: words(name),
+          items: [name],
+          href: "/group/thanksgiving-dinner",
+          hrefWords: "Open the plan",
+          proposed: true,
+        })),
+        notes: [
+          "[Thanksgiving Dinner](/group/thanksgiving-dinner) has no “pie”, so there was nothing to take off for it. It has: Roast Turkey, Cornbread Stuffing, Dinner Rolls, Turkey Gravy.",
+        ],
+      },
+      answer: [
+        "Held for your OK:",
+        ...dishes.map(([, , name]) => `- ${words(name)}.`),
+        "",
+        "**Heads up:** [Thanksgiving Dinner](/group/thanksgiving-dinner) has no “pie”, so there was nothing to take off for it. It has: Roast Turkey, Cornbread Stuffing, Dinner Rolls, Turkey Gravy.",
+      ].join("\n"),
+      lines: [
+        { step: "group_get", data: { id: "call_plan_2", plan: true } },
+        ...dishes.map(([id]) => ({
+          step: "group_remove_item",
+          data: { id, plan: true },
+        })),
+      ],
+    };
+    const { posted } = await stubRun(page, run);
+    await signInAndOpen(page, `/curator?run=${run.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+
+    const changes = page.getByTestId("curator-changes");
+    await expect(changes).toHaveAttribute("data-kind", "plan");
+    await expect(changes).toContainText("The meal plan, held for your OK");
+    const cards = page.getByTestId("curator-change-card");
+    await expect(cards).toHaveCount(4);
+    for (const [index, [, , name]] of dishes.entries()) {
+      await expect(cards.nth(index)).toContainText(words(name));
+    }
+    await expect(page.getByTestId("curator-heads-up")).toContainText(
+      "has no “pie”",
+    );
+    /* The cards hold the run's four calls: the review panel has none. */
+    await expect(page.getByTestId("curator-review")).toHaveCount(0);
+    const saveAll = page.getByRole("button", { name: "Save all", exact: true });
+    await expect(saveAll).toBeVisible();
+    await expect(page.getByTestId("curator-save-all")).toContainText(
+      "Saves the 4 changes still held.",
+    );
+    await axeClean(page);
+
+    /* One row saved: that row says so and takes focus. */
+    const save = cards.nth(0).getByRole("button", {
+      name: `Save ${words("Roast Turkey")}`,
+      exact: true,
+    });
+    await expectHydrated(save);
+    await save.click();
+    const first = cards.nth(0).getByTestId("curator-card-state");
+    await expect(first).toHaveText("Saved. Open the plan");
+    await expect(first).toBeFocused();
+    await expect(page.getByTestId("curator-save-all")).toContainText(
+      "Saves the 3 changes still held.",
+    );
+
+    /* One row skipped. */
+    await cards
+      .nth(1)
+      .getByRole("button", {
+        name: `Skip ${words("Cornbread Stuffing")}`,
+        exact: true,
+      })
+      .click();
+    await expect(cards.nth(1).getByTestId("curator-card-state")).toHaveText(
+      "Skipped by you — nothing written.",
+    );
+
+    /* Save all: only the two rows still pending, in one review. */
+    await saveAll.click();
+    const said = page.getByTestId("curator-save-all-status");
+    await expect(said).toHaveText("Saved 2.");
+    await expect(said).toBeFocused();
+    for (const index of [2, 3]) {
+      await expect(
+        cards.nth(index).getByTestId("curator-card-state"),
+      ).toHaveText("Saved. Open the plan");
+    }
+    expect(posted).toEqual([
+      { decisions: [{ call: "call_plan_3", apply: true }] },
+      { decisions: [{ call: "call_plan_4", apply: false }] },
+      {
+        decisions: [
+          { call: "call_plan_5", apply: true },
+          { call: "call_plan_6", apply: true },
+        ],
+      },
+    ]);
+    /* Nothing pending: Save all is gone, and every row's buttons too. */
+    await expect(saveAll).toHaveCount(0);
+    await expect(changes.getByRole("button")).toHaveCount(0);
+  });
+
   test("a live plan: its steps move as the job logs them, said in the one status line", async ({
     page,
   }) => {
