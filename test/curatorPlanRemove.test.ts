@@ -1287,7 +1287,9 @@ describe("the plan intent takes several dishes off a plan (56a)", () => {
       removing("christmas-baking", "my-favorite-spritz-cookies"),
     );
     expect(result.text).toContain(
-      "- Take My Favorite Spritz Cookies (you said “spritz cookies”) off the plan “Christmas Baking”.",
+      /* "My" and "Favorite" are filler, so "spritz cookies" is the row's
+         exact name: a sure match, with no "(you said …)". */
+      "- Take My Favorite Spritz Cookies off the plan “Christmas Baking”.",
     );
     expect(result.text).toContain(
       "[Christmas Baking](/group/christmas-baking) has no “pernil”, so there was nothing to take off for it. It has: Gingerbread Cookies, Sugar Cookies, My Favorite Spritz Cookies.",
