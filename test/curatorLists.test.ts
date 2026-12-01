@@ -1130,7 +1130,7 @@ describe("shopping: the list", () => {
 });
 
 describe("the case file's change cases", () => {
-  it("parses l–p (and 55c's q, q2, 56a's r) as change cases", () => {
+  it("parses l–p (and 55c's q, q2, 56a's r, 56c's t) as change cases", () => {
     const cases = parseCases(caseFile);
     const change = cases.filter((each) => each.kind === "change");
     expect(change.map((each) => each.id)).toEqual([
@@ -1142,6 +1142,7 @@ describe("the case file's change cases", () => {
       "q",
       "q2",
       "r",
+      "t",
     ]);
     expect(() =>
       parseCases({

@@ -722,6 +722,14 @@ export interface ChangeCase extends CaseBase {
   none?: boolean;
   forbid?: string[];
   answerIncludes?: string[];
+  /**
+   * 56c (case t): other tools each held exactly once beside `tool` (a
+   * replace holds Replace's `group_set_items` and Save as a new plan's
+   * `group_create`).
+   */
+  alsoHeld?: string[];
+  /** 56c: no held write but `tool` and `alsoHeld`. */
+  onlyHeld?: boolean;
 }
 
 export type CuratorCase = NewImportsCase | AnswerCase | PlanCase | ChangeCase;
@@ -901,6 +909,9 @@ export function parseCases(json: unknown): CuratorCase[] {
       ) {
         throw new Error(`${where}: none takes no input or names`);
       }
+      if (entry.onlyHeld !== undefined && typeof entry.onlyHeld !== "boolean") {
+        throw new Error(`${where}: onlyHeld is true or false`);
+      }
       return {
         ...base,
         kind: "change",
@@ -921,6 +932,10 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(entry.answerIncludes !== undefined
           ? { answerIncludes: texts(entry.answerIncludes, "answerIncludes") }
           : {}),
+        ...(entry.alsoHeld !== undefined
+          ? { alsoHeld: texts(entry.alsoHeld, "alsoHeld") }
+          : {}),
+        ...(entry.onlyHeld === true ? { onlyHeld: true } : {}),
       };
     }
     throw new Error(`${where}: kind is new-imports, answer, plan or change`);
@@ -1447,11 +1462,37 @@ export function checkHeldChange(facts: {
   none?: boolean;
   forbid?: readonly string[];
   answerIncludes?: readonly string[];
+  /** 56c: other tools each held exactly once beside `tool`. */
+  alsoHeld?: readonly string[];
+  /** 56c: no held write but `tool` and `alsoHeld`. */
+  onlyHeld?: boolean;
   text: string;
   commits: number;
 }): CheckResult {
   const notes: string[] = [];
   const made = proposals(facts.calls, facts.tool);
+  for (const tool of facts.alsoHeld ?? []) {
+    const also = proposals(facts.calls, tool);
+    if (also.length !== 1) {
+      notes.push(`${also.length} ${tool} proposed (wanted 1)`);
+    } else if (heldState(also[0]) === false) {
+      notes.push(`${tool}: written, not held`);
+    }
+  }
+  if (facts.onlyHeld) {
+    const allowed = new Set([facts.tool, ...(facts.alsoHeld ?? [])]);
+    const others = facts.calls.filter(
+      (call) =>
+        !allowed.has(call.name) &&
+        call.outcome === "ok" &&
+        heldState(call) === true,
+    );
+    if (others.length > 0) {
+      notes.push(
+        `also held: ${[...new Set(others.map((call) => call.name))].join(", ")}`,
+      );
+    }
+  }
   if (facts.none) {
     if (made.length > 0) {
       notes.push(`${made.length} ${facts.tool} proposed (wanted none)`);

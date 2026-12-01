@@ -48,6 +48,7 @@ import {
   type CallOutcome,
 } from "../loop";
 import type {
+  AgentHeld,
   AgentMessage,
   AgentStopReason,
   AgentTool,
@@ -273,6 +274,14 @@ export class IntentRun {
   async tool(
     name: string,
     input: Record<string, unknown>,
+    /**
+     * 56c: what the intent's code stamps on a held write (never a model's
+     * call): `alternativeTo`, the earlier held call it is the other choice
+     * to (the review saves one of the two at most); `expectItems`, a held
+     * `group_set_items`' plan as it stood (review 1: the review refuses it
+     * once the plan has changed); `name`, the plan's name for its phrase.
+     */
+    stamp: Pick<AgentHeld, "alternativeTo" | "expectItems" | "name"> = {},
   ): Promise<ToolAnswer> {
     this.check();
     this.calls += 1;
@@ -318,6 +327,18 @@ export class IntentRun {
           `${name} failed: ${(error as Error)?.message ?? String(error)}`,
         ),
         isError: true,
+      };
+    }
+    const { alternativeTo, expectItems, name: heldName } = stamp;
+    if (outcome.held && (alternativeTo || expectItems || heldName)) {
+      outcome = {
+        ...outcome,
+        held: {
+          ...outcome.held,
+          ...(alternativeTo ? { alternativeTo } : {}),
+          ...(expectItems ? { expectItems } : {}),
+          ...(heldName ? { name: heldName } : {}),
+        },
       };
     }
     this.result(call, outcome);

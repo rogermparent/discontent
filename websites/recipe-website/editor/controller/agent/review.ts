@@ -26,6 +26,11 @@
  *   and offers the same (`retrySlug`). Only Settings › Tools › Advanced's
  *   "Rename taken slugs automatically" renames one without asking (53b's
  *   Db13, `renameTaken`).
+ * - **Two choices for one change** (56c): a replace ask holds "Replace X"
+ *   (a `group_set_items` the plan's code built — the model's loop never has
+ *   the tool, 54b) and "Save as a new plan" (a `group_create`), the second
+ *   marked `alternativeTo` the first. A Save that would apply both, or one
+ *   whose other is already applied, is refused before anything runs.
  */
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
@@ -44,9 +49,11 @@ import { jobsDirectory } from "../jobs/location";
 import { LIVE_STATUSES, listJobs, settleOrphanedJob } from "../jobs/store";
 import { requireJob } from "../jobs/views";
 import { readRenameTakenSlugs } from "./takenSlugs";
+import { planItemKeys, sameItemKeys } from "./intents/planDiff";
 import { tagMisses, writeSummary } from "./changes";
 import { recipeNames } from "./conversation";
 import {
+  alternativePairs,
   heldCalls,
   heldPhrase,
   narrowedList,
@@ -643,6 +650,63 @@ export async function runHeldCall(
 }
 
 /**
+ * 56c review 1: why a held Replace (`group_set_items` stamped with
+ * `expectItems`) must not run — the plan's items differ from those it was
+ * held against, or the plan can't be read — or `undefined` to run it.
+ */
+export async function replacedPlanChanged(
+  call: Pick<HeldCall, "tool" | "held">,
+  input: unknown,
+  tools: Map<string, AgentTool>,
+): Promise<string | undefined> {
+  const expected = call.held.expectItems;
+  if (call.tool !== "group_set_items" || !expected) return undefined;
+  const slug = isObject(input) ? input.group : undefined;
+  const read = tools.get("group_get");
+  if (typeof slug !== "string" || !read) {
+    return "The plan to replace could not be read again, so nothing was written; ask again.";
+  }
+  let result: unknown;
+  try {
+    result = await read.run(
+      { slug },
+      { signal: AbortSignal.timeout(REVIEW_CALL_TIMEOUT_MS) },
+    );
+  } catch (error) {
+    result = {
+      error: {
+        message: error instanceof Error ? error.message : String(error),
+      },
+    };
+  }
+  const failure = errorMessage(result);
+  if (failure) {
+    return `The plan ${slug} could not be read again (${failure}), so nothing was written; ask again.`;
+  }
+  const items = isObject(result) ? result.items : undefined;
+  const now = planItemKeys(items);
+  if (sameItemKeys(now, expected)) return undefined;
+  const names = Array.isArray(items)
+    ? items.flatMap((each): string[] => {
+        if (!isObject(each)) return [];
+        const slugOf =
+          typeof each.group === "string" ? each.group : each.recipe;
+        if (typeof slugOf !== "string") return [];
+        return [
+          typeof each.name === "string" && each.name ? each.name : slugOf,
+        ];
+      })
+    : [];
+  const shown =
+    names.length === 0
+      ? "no dishes"
+      : names.length > 8
+        ? `${names.slice(0, 8).join(", ")} and ${names.length - 8} more`
+        : names.join(", ");
+  return `The plan changed since this run (now: ${shown}), so nothing was written; ask again.`;
+}
+
+/**
  * Save (Db1–Db3): apply the ticked held calls of run `id`'s conversation in
  * the order the model made them, skip the unticked, and record each
  * decision. A call already decided, or not a held call of this
@@ -821,6 +885,24 @@ export async function applyReview(
       });
     }
 
+    /* 56c: two held choices — "Replace X" or "Save as a new plan" — save
+     * one at most, in this Save or across Saves; nothing runs otherwise. */
+    const pairs = alternativePairs(calls);
+    for (const decision of decisions) {
+      const other = pairs.get(decision.call);
+      if (!decision.apply || !other) continue;
+      if (
+        asks.get(other)?.apply === true ||
+        decided.get(other)?.state === "applied"
+      ) {
+        const call = byId.get(decision.call)!;
+        const pair = byId.get(other)!;
+        throw new ValidationError(
+          `${heldPhrase({ name: call.tool, input: call.input }, call.held)} and ${heldPhrase({ name: pair.tool, input: pair.input }, pair.held)} are two choices for one change: save one of them, not both.`,
+        );
+      }
+    }
+
     const tools = heldCallTools(ctx, testing);
     const by = ctx.author?.email;
     /* Each decision is recorded as soon as its call returns (48b review):
@@ -862,6 +944,14 @@ export async function applyReview(
           });
           continue;
         }
+      }
+      /* 56c review 1: Replace was held against the plan as it stood; a
+       * plan changed since (an item added, taken off, moved) is not
+       * overwritten — the call fails and nothing is written. */
+      const stale = await replacedPlanChanged(call, input, tools);
+      if (stale) {
+        await record(call, { state: "failed", ...stamp, error: stale });
+        continue;
       }
       const ran = await runHeldCall(call, input, { tools, ctx, place });
       const renamedFrom = ran.ok
