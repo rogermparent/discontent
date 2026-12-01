@@ -714,6 +714,22 @@ scaled.
 
 <!-- /claude-condensed-cut -->
 
+<!-- claude-code-only -->
+
+**A plan is never replaced whole** (54b, 56d). `group_set_items` replaces a
+group's entire item list, so don't use it on a meal plan. A plan is always a
+new `group_create`, even when one for the same holiday or week exists. Change
+an existing plan's items only when the ask names that plan, one item at a
+time (`group_add_item`, `group_remove_item`); no tool in the editor's curator
+replaces a plan's whole item list, and this guide follows the same rule
+(`PLAN_RULE`, `controller/agent/prompt.ts`). Replacing a plan on purpose is
+the curator's "Replace" path (epic 56c): the curator builds the replacement,
+shows before and after, and it takes Roger's click. If he asks you
+to replace a plan, offer a new plan with `group_create` or send him there;
+don't call `group_set_items` yourself.
+
+<!-- /claude-code-only -->
+
 Set `scale` only when the ask names a batch size. `kind` is always `meal-plan` — a new
 `collection` is refused, because a collection is a term now; older
 collection groups still read and update.
