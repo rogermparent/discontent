@@ -129,6 +129,34 @@ than one item, is named in the answer and never guessed. Case r.
     them.
   - **A dish kept whole and not on the plan** gets a hint: "If you meant 2
     dishes, name each: “the fish and the chips”."
+- **Da2-3 — A list is one row only by its slug or its name with the "and"
+  kept** (after the re-review: `nameWords` drops "the" and "and", so "the
+  turkey and the gravy" was Turkey Gravy's exact name, and only the gravy
+  was held). `sureWhole` reads several dishes as one row only when the
+  slug matches (a comma read as "and": "turkey, gravy" is never
+  `turkey-gravy`) or `andWords` — the name's words with "and", "&", "+",
+  "plus", commas and semicolons kept as "and" — is the row's own: "the
+  chicken and the dumplings" is still Chicken & Dumplings. It applies to
+  the whole of a list, to a bare-"and" segment and to each run of a
+  cover. So "the turkey and the gravy" with Roast Turkey and Turkey Gravy
+  holds both, and "the apple and the pie" with Apple Pie and Baked Apples
+  holds Baked Apples and Apple Pie, each saying "(you said …)".
+- **Da2-4 — A loose whole against its pieces: both readings, nothing held**
+  (after the re-review; the orchestrator's call, fail safe). When a
+  bare-"and" segment's whole is one row only loosely (its words, a close
+  name, or a name without its "and") and its pieces, read one by one and
+  settled by each other, find a row the whole didn't, the dish is
+  ambiguous over both readings (`DishReading.twoWays`) and nothing is held
+  for it: "On Turkey Day, “turkey and gravy” could be Make-Ahead Turkey
+  Gravy, or 2 dishes: Roast Turkey and Make-Ahead Turkey Gravy. Say which
+  (for 2, name each: “the turkey and the gravy”); I changed nothing." A
+  piece that is still unclear is said with its rows ("“ham” (Glazed Ham or
+  Ham and Cheese Rolls)"). So "turkey and gravy", "ham and rolls" and
+  "turkey and stuffing" (with a Turkey Stuffing Bake) never silently leave
+  the turkey or the ham on the plan. When the pieces find no other row
+  ("chicken and rice" with a Chicken Rice Bowl alone), the loose whole is
+  held as before, saying "(you said …)". In a list, the other dishes are
+  still held. A `twoWays` reading is never settled as "the one left".
 - **Da2-2 — A loose match says its words.** A removal found by every word
   or a close name says what it was found by, on its card and in the
   answer: "Take Roast Turkey (you said “turkey”) off the plan “Thanksgiving
@@ -198,7 +226,8 @@ than one item, is named in the answer and never guessed. Case r.
 
 - `controller/agent/intents/planRemove.ts`: `matchDish` (`DishHow`) under
   `dishOnPlan`, `dishList`, `readSegment`, `dishesOnPlan`, `DishReading`,
-  `splitHint`; `runPlanRemove` reads each plan's dishes, picks the plan
+  `splitHint`; after the re-review `andWords`, `sureWhole`, `settled`,
+  `eitherWay` (Da2-3, Da2-4) and `unclearNote`; `runPlanRemove` reads each plan's dishes, picks the plan
   (Da5) and, for several, `holdRemovals` (Da3, Da4); `holdRemoval` is the
   one hold both paths share, with the words of a loose match (Da2-2).
 - `src/curator/ResultCards.tsx`: `useSaveAll`, `SaveAll`, and
@@ -209,7 +238,7 @@ than one item, is named in the answer and never guessed. Case r.
 
 **Tests** (stand-in model only, D5; no model call is made by any removal):
 
-- `test/curatorPlanRemove.test.ts`, 20 → 35 tests:
+- `test/curatorPlanRemove.test.ts`, 20 → 38 tests:
   - **Readings.** Four dish-list asks read with no `rest`, and the compound
     one still has its `rest`; `dishList`'s segments (articles, "X, Y and
     Z", bare "and"s kept together); `dishesOnPlan` on one dish, a whole
@@ -220,6 +249,14 @@ than one item, is named in the answer and never guessed. Case r.
     Turkey Stuffing Bake, "the chicken and the dumplings"; "fish and
     chips", "cookies and cream pie", "bread and butter pudding", "mac and
     cheese" over two mac rows, and "fish tacos and cream pie".
+  - **The re-review's negatives.** Da2-3: `andWords`; "the turkey and the
+    gravy", "turkey and the gravy" and "turkey, gravy" with Turkey Gravy
+    hold both; "the apple and the pie"; "chicken and dumplings" and "the
+    chicken and the dumplings" still Chicken & Dumplings. Da2-4: "turkey
+    and gravy" (Make-Ahead and plain), "ham and rolls" and "turkey and
+    stuffing" with a Turkey Stuffing Bake each read both ways; "chicken
+    and rice" kept whole; and finding 3 kept, "turkey and stuffing" with
+    Roast Turkey and Cornbread Stuffing found as nothing.
   - **End to end through `runAgentJob`.** Two and three dishes hold that
     many removals, each card's call its held call, the answer one line per
     dish, nothing written and no plan made; a dish not on the plan and an
@@ -230,7 +267,9 @@ than one item, is named in the answer and never guessed. Case r.
     (Da8); case r scored as the case file has it; "fish and chips" off a
     plan with Fish Tacos and Chocolate Chip Cookies holds nothing and
     gives the hint, and "the fish tacos and the chocolate chip cookies"
-    holds both.
+    holds both; "turkey and gravy" holds nothing and says both readings,
+    "turkey and gravy, and the rolls" holds only the rolls, and "the
+    turkey and the gravy" holds both (Da2-4).
   - **The scorer** (finding 3), straight through `checkHeldChange` with
     answers that all say "pernil": a removal missing, a wrong one, an
     extra one and one held twice each miss case r.
@@ -248,9 +287,11 @@ than one item, is named in the answer and never guessed. Case r.
 
 - `pnpm exec vitest run test/curatorPlanRemove.test.ts
 test/curatorLists.test.ts test/curatorCases.test.ts`: 107 / 107 at
-  `91b9ea56`; after the review fixes VITEST_AFTER.
+  `91b9ea56`; after the review and re-review fixes CI (the heavy slot
+  had too little free memory to admit a local run). The re-review's
+  readings were checked by hand on `dishesOnPlan` before the push.
 - `pnpm --filter recipe-editor typecheck`: clean at `91b9ea56`'s parent
-  code; after the review fixes TYPECHECK_AFTER.
+  code; after the review and re-review fixes CI.
 - **Real model:** none. Case r makes no model call, so it should pass alike
   on qwen3.5:9b and Claude in the orchestrator's w03 rerun.
 
@@ -274,6 +315,16 @@ test/curatorLists.test.ts test/curatorCases.test.ts`: 107 / 107 at
 6. Da2-1: when a dish could be two rows and the ask named the other one
    ("the turkey and the gravy"), the one left is taken and held, its card
    saying “you said turkey”.
+7. Re-review finding 3, kept as is (fails safe): a bare "and" between two
+   dishes that are on the plan but not by their exact names ("turkey and
+   stuffing" with Roast Turkey and Cornbread Stuffing) holds nothing; the
+   answer says the plan has no “turkey and stuffing” and hints “the turkey
+   and the stuffing”.
+8. Da2-4: a bare-"and" dish found only loosely whose pieces find other
+   rows holds nothing and says both readings. This also changes one 55c
+   answer: "the mac and cheese" with Baked Mac and Cheese and a Cheese
+   Board now asks (Baked Mac and Cheese, or Baked Mac and Cheese and Cheese
+   Board) where 55c held Baked Mac and Cheese.
 
 ## 56b — A compound ask, split and held (55 c06)
 

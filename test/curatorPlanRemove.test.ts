@@ -28,6 +28,7 @@ import {
 import type { ChangesOutcome } from "../websites/recipe-website/editor/controller/agent/intents/lists";
 import {
   REMOVAL_UNCLEAR,
+  andWords,
   dishList,
   dishOnPlan,
   dishesOnPlan,
@@ -1007,6 +1008,140 @@ describe("several dishes in one removal, read in code (56a)", () => {
     ).toEqual([["the chicken and the dumplings", "chicken-and-dumplings"]]);
   });
 
+  /* 56a re-review, finding 1: a row's exact name without the ask's "and"
+   * (`nameWords` drops it) never swallows a list. */
+  it("never reads a list as one row whose name lacks the list's “and”", () => {
+    const row = (slug: string, name: string) => ({ slug, name, sub: false });
+    const read = (dish: string, rows: ReturnType<typeof row>[]) =>
+      dishesOnPlan(dish, rows).map(({ dish: named, found }) => [
+        named,
+        !found
+          ? null
+          : "row" in found
+            ? found.row.slug
+            : found.ambiguous.map((each) => each.slug),
+      ]);
+    expect(andWords("the turkey and the gravy")).toBe("turkey and gravy");
+    expect(andWords("Turkey Gravy")).toBe("turkey gravy");
+    expect(andWords("Chicken & Dumplings")).toBe("chicken and dumpling");
+    expect(andWords("turkey, gravy")).toBe("turkey and gravy");
+    const gravy = [
+      row("roast-turkey", "Roast Turkey"),
+      row("turkey-gravy", "Turkey Gravy"),
+    ];
+    for (const ask of ["the turkey and the gravy", "turkey and the gravy"]) {
+      expect(read(ask, gravy)).toEqual([
+        ["turkey", "roast-turkey"],
+        ["gravy", "turkey-gravy"],
+      ]);
+    }
+    expect(read("turkey, gravy", gravy)).toEqual([
+      ["turkey", "roast-turkey"],
+      ["gravy", "turkey-gravy"],
+    ]);
+    expect(
+      read("the apple and the pie", [
+        row("apple-pie", "Apple Pie"),
+        row("baked-apples", "Baked Apples"),
+      ]),
+    ).toEqual([
+      ["apple", "baked-apples"],
+      ["pie", "apple-pie"],
+    ]);
+    /* A bare "and": never the gravy alone (finding 2's rule). */
+    expect(read("turkey and gravy", gravy)).toEqual([
+      ["turkey and gravy", ["turkey-gravy", "roast-turkey"]],
+    ]);
+    /* A row whose own name has the "and" is still one dish. */
+    const dumplings = [
+      row("chicken-and-dumplings", "Chicken & Dumplings"),
+      row("roast-chicken", "Roast Chicken"),
+    ];
+    expect(read("chicken and dumplings", dumplings)).toEqual([
+      ["chicken and dumplings", "chicken-and-dumplings"],
+    ]);
+    expect(read("the chicken and the dumplings", dumplings)).toEqual([
+      ["the chicken and the dumplings", "chicken-and-dumplings"],
+    ]);
+  });
+
+  /* 56a re-review, finding 2: a bare-"and" whole found only loosely, whose
+   * pieces find other rows, holds nothing and keeps both readings. */
+  it("says both readings when a bare-“and” whole matches loosely and its pieces find other rows", () => {
+    const row = (slug: string, name: string) => ({ slug, name, sub: false });
+    const read = (dish: string, rows: ReturnType<typeof row>[]) =>
+      dishesOnPlan(dish, rows).map(({ dish: named, found, twoWays }) => [
+        named,
+        !found
+          ? null
+          : "row" in found
+            ? found.row.slug
+            : found.ambiguous.map((each) => each.slug),
+        twoWays?.map((piece) =>
+          !piece.found
+            ? null
+            : "row" in piece.found
+              ? piece.found.row.slug
+              : piece.found.ambiguous.map((each) => each.slug),
+        ),
+      ]);
+    expect(
+      read("turkey and gravy", [
+        row("roast-turkey", "Roast Turkey"),
+        row("make-ahead-turkey-gravy", "Make-Ahead Turkey Gravy"),
+      ]),
+    ).toEqual([
+      [
+        "turkey and gravy",
+        ["make-ahead-turkey-gravy", "roast-turkey"],
+        ["roast-turkey", "make-ahead-turkey-gravy"],
+      ],
+    ]);
+    expect(
+      read("ham and rolls", [
+        row("glazed-ham", "Glazed Ham"),
+        row("ham-and-cheese-rolls", "Ham and Cheese Rolls"),
+        row("dinner-rolls", "Dinner Rolls"),
+      ]),
+    ).toEqual([
+      [
+        "ham and rolls",
+        ["ham-and-cheese-rolls", "glazed-ham", "dinner-rolls"],
+        [
+          ["glazed-ham", "ham-and-cheese-rolls"],
+          ["dinner-rolls", "ham-and-cheese-rolls"],
+        ],
+      ],
+    ]);
+    expect(
+      read("turkey and stuffing", [
+        row("roast-turkey", "Roast Turkey"),
+        row("turkey-stuffing-bake", "Turkey Stuffing Bake"),
+      ]),
+    ).toEqual([
+      [
+        "turkey and stuffing",
+        ["turkey-stuffing-bake", "roast-turkey"],
+        ["roast-turkey", "turkey-stuffing-bake"],
+      ],
+    ]);
+    /* Pieces that find no other row: the loose whole stays, as 55c read it. */
+    expect(
+      read("chicken and rice", [
+        row("chicken-rice-bowl", "Chicken Rice Bowl"),
+        row("green-salad", "Green Salad"),
+      ]),
+    ).toEqual([["chicken and rice", "chicken-rice-bowl", undefined]]);
+    /* Finding 3, kept: two rows that aren't exact names, no loose whole —
+     * nothing found, so the answer hints "name each". */
+    expect(
+      read("turkey and stuffing", [
+        row("roast-turkey", "Roast Turkey"),
+        row("cornbread-stuffing", "Cornbread Stuffing"),
+      ]),
+    ).toEqual([["turkey and stuffing", null, undefined]]);
+  });
+
   /* 56a review, finding 2: a dish's own name that isn't on the plan is
    * never split into other dishes; a whole that is several rows stays
    * 55c's answer. */
@@ -1396,6 +1531,42 @@ describe("the plan intent takes several dishes off a plan (56a)", () => {
     );
     expect(held(two.records)).toEqual(
       removing("party", "fish-tacos", "chocolate-chip-cookies"),
+    );
+  });
+
+  /* 56a re-review, finding 2, end to end: "turkey and gravy" is never the
+   * gravy alone, and a list's other dishes are still held. */
+  it("holds nothing for “turkey and gravy” that could be one dish or two, and says both", async () => {
+    await seed();
+    await thanksgivingDinner();
+    await createRecipe(ctx, {
+      name: "Make-Ahead Turkey Gravy",
+      ingredients: ["1 cup something"],
+    });
+    await createGroup(ctx, {
+      name: "Turkey Day",
+      kind: "meal-plan",
+      items: ["roast-turkey", "make-ahead-turkey-gravy", "dinner-rolls"],
+    });
+    const note =
+      "On [Turkey Day](/group/turkey-day), “turkey and gravy” could be Make-Ahead Turkey Gravy, or 2 dishes: Roast Turkey and Make-Ahead Turkey Gravy. Say which (for 2, name each: “the turkey and the gravy”);";
+    const one = await run("take the turkey and gravy off the Turkey Day plan");
+    expect(one.calls).toEqual([]);
+    expect(held(one.records)).toEqual([]);
+    expect(one.result.text).toContain(`${note} I changed nothing.`);
+
+    const list = await run(
+      "take the turkey and gravy, and the rolls off the Turkey Day plan",
+    );
+    expect(held(list.records)).toEqual(removing("turkey-day", "dinner-rolls"));
+    expect(list.result.text).toContain(`${note} I held nothing for it.`);
+
+    /* Named each with its article: both held. */
+    const both = await run(
+      "take the turkey and the gravy off the Turkey Day plan",
+    );
+    expect(held(both.records)).toEqual(
+      removing("turkey-day", "roast-turkey", "make-ahead-turkey-gravy"),
     );
   });
 });
