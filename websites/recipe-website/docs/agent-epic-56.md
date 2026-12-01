@@ -275,8 +275,16 @@ The fixes are rules, with no model calls added (D3, D5).
       search for a video's dish, only the two searches for more (the
       review's gate).
 
-    The existing "a check" test now expects the page whose lines name
-    potatoes first (De3).
+    Two existing tests changed with De3, and in both the code is right, not
+    the old expectation. "A check" now expects the page whose lines name
+    potatoes first. 53e's "lets a page of the same dish stand in" (De1-2)
+    now holds the turkey croquettes, which list mashed potatoes, before
+    Laylita's ham croquettes, which stand in for The Noshery's. Before 56e
+    that check kept the model's order. The stand-in path it pins is
+    unchanged. The first CI run of the new tests found nothing searched.
+    They ran on an empty content directory, which has no indexes (F30),
+    while every other run test in the file seeds a recipe first; now they
+    seed one too.
 
   - `test/agentWebTools.test.ts`: dotless rows dropped before `maxResults`;
     `unreachableHost` keeps IP literals.

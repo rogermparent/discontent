@@ -939,15 +939,17 @@ describe("online: distinct picks that meet the ask (53e)", () => {
     const { result, records } = await run(ASK, chat);
 
     /* Laylita is read only once The Noshery's dry run failed, and held in
-     * its place, unjudged; A Sassy Spoon stays left out, beside Laylita. */
+     * its place, unjudged; A Sassy Spoon stays left out, beside Laylita.
+     * 56e (De3): the check orders its pages, so the turkey page, whose
+     * lines name potatoes, is held first. */
     expect(inspected(records)).toEqual([noshery, at.turkey, at.laylita]);
-    expect(heldUrls(records)).toEqual([at.laylita, at.turkey]);
+    expect(heldUrls(records)).toEqual([at.turkey, at.laylita]);
     const outcome = result.outcome as OnlineOutcome;
     expect(outcome.proposed.map((item) => item.url)).toEqual([
-      at.laylita,
       at.turkey,
+      at.laylita,
     ]);
-    expect(outcome.proposed[0]).not.toHaveProperty("meets");
+    expect(outcome.proposed[1]).not.toHaveProperty("meets");
     expect(outcome.alike).toEqual([
       {
         url: at.sassy,
@@ -1889,6 +1891,8 @@ describe("the read budget (56e)", () => {
   });
 
   it("reads every page found when the search also gave rows that resolve nowhere (De1)", async () => {
+    /* A corpus with indexes: an empty content directory has none (F30). */
+    await createRecipe(ctx, { name: "Lemon Bars", date: 1_000 });
     const at = await sitesOf({
       tin: [
         "Easy Slow Cooker BBQ Pulled Pork",
@@ -1935,6 +1939,8 @@ describe("the read budget (56e)", () => {
   });
 
   it("forgives reads that fetched nothing up to the cap; a shop page counts (De2)", async () => {
+    /* A corpus with indexes: an empty content directory has none (F30). */
+    await createRecipe(ctx, { name: "Lemon Bars", date: 1_000 });
     const closed = await Promise.all(
       ["c1", "c2", "c3", "c4"].map((key) => hangUpSite(key)),
     );
@@ -2016,6 +2022,8 @@ describe("the read budget (56e)", () => {
   };
 
   it("reads on past three pages that miss an ingredient, and picks the fits (case k, De3)", async () => {
+    /* A corpus with indexes: an empty content directory has none (F30). */
+    await createRecipe(ctx, { name: "Lemon Bars", date: 1_000 });
     const at = await sitesOf({
       ...PARTIAL,
       skinny: K_PAGES.skinny,
@@ -2070,6 +2078,8 @@ describe("the read budget (56e)", () => {
   });
 
   it("offers the partial pages, fits first and marked, when no more fit (De3)", async () => {
+    /* A corpus with indexes: an empty content directory has none (F30). */
+    await createRecipe(ctx, { name: "Lemon Bars", date: 1_000 });
     const at = await sitesOf({ ...PARTIAL, loaded: K_PAGES.loaded });
     const asked = await pagedSearchOf({
       [K_MAIN]: [
@@ -2112,6 +2122,8 @@ describe("the read budget (56e)", () => {
   });
 
   it("reads no video past partial pages that make N, and stays in the cap (56e review)", async () => {
+    /* A corpus with indexes: an empty content directory has none (F30). */
+    await createRecipe(ctx, { name: "Lemon Bars", date: 1_000 });
     const at = await sitesOf(PARTIAL);
     const asked = await pagedSearchOf({
       [K_MAIN]: [
