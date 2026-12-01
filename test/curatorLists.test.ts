@@ -82,6 +82,7 @@ import {
 import {
   addToShopping,
   createShoppingList,
+  patchShopping,
   readShoppingItems,
 } from "../websites/recipe-website/editor/controller/curation/shopping";
 import { createGroup } from "../websites/recipe-website/editor/controller/curation/groups";
@@ -836,9 +837,30 @@ describe("pantry: the review's fixes (54c review 4, 6)", () => {
         input: { names: ["Campari"], list: party.list.id },
       },
     ]);
-    expect(changesOf(result)!.changes[0].words).toBe(
-      "Tick Campari on the shopping list “Party”",
+    const change = changesOf(result)!.changes[0];
+    expect(change.words).toBe(
+      "Tick Campari on the saved list “Party”, not added to what's on hand",
     );
+    expect(change.href).toBe(`/shopping?list=${party.list.id}`);
+    expect(change.hrefWords).toBe("Open the saved list “Party”");
+    expect(result.text).toContain(`(/shopping?list=${party.list.id})`);
+    expect(result.text).toContain("not added to what's on hand");
+  });
+
+  it("names the saved list when what was bought is already ticked there (56d)", async () => {
+    await seed();
+    const party = await createShoppingList(ctx, { name: "Party" });
+    const listCtx = { ...ctx, shoppingList: party.list.id };
+    await addToShopping(listCtx, { items: ["Campari"] });
+    const [item] = await readShoppingItems(listCtx);
+    await patchShopping(listCtx, { check: [item.id] });
+    const { records, result } = await run("we got Campari", "pantry", {
+      intent_pantry_ask: { action: "add", items: ["Campari"] },
+    });
+    expect(held(records)).toEqual([]);
+    expect(changesOf(result)!.notes).toEqual([
+      "Campari is already ticked on the saved list “Party”.",
+    ]);
   });
 
   it("says a pattern on hand covers what was bought, and holds nothing", async () => {

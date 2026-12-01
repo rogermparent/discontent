@@ -66,6 +66,17 @@ function defaultMasks(page: Page): Locator[] {
   ];
 }
 
+/**
+ * The homepage's date line fills in after hydration (the reader's own day),
+ * so a snapshot taken first sees an empty `<time>` (55 b02, 56d). Wait for
+ * its text; the `<time>` itself stays masked in the screenshot.
+ */
+export async function waitForTodayLine(page: Page): Promise<void> {
+  await expect(page.getByTestId("today-line").locator("time")).not.toHaveText(
+    /^\s*$/,
+  );
+}
+
 export async function snapshotPage(
   page: Page,
   name: string,

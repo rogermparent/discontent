@@ -6,7 +6,12 @@ import {
   searchFor,
   signIn,
 } from "../support/helpers";
-import { BASELINE_DAY, snapshotLocator, snapshotPage } from "../support/visual";
+import {
+  BASELINE_DAY,
+  snapshotLocator,
+  snapshotPage,
+  waitForTodayLine,
+} from "../support/visual";
 
 /*
  * The edit form's preview of Recipe 6's image is a downscaled raster, and
@@ -24,6 +29,7 @@ test.describe("Visual baselines @visual", () => {
     await page.clock.setFixedTime(BASELINE_DAY);
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await waitForTodayLine(page);
     await snapshotPage(page, "homepage-three-recipes.png");
   });
 
@@ -37,6 +43,7 @@ test.describe("Visual baselines @visual", () => {
     await expect(
       page.getByRole("link", { name: "All 7 recipes", exact: true }),
     ).toBeVisible();
+    await waitForTodayLine(page);
     await snapshotPage(page, "homepage-two-pages.png");
   });
 
@@ -72,6 +79,7 @@ test.describe("Visual baselines @visual", () => {
     await expect(
       page.getByRole("region", { name: "Featured", exact: true }),
     ).toContainText("Daiquiri");
+    await waitForTodayLine(page);
     await snapshotPage(page, "homepage-season-rail.png");
   });
 
@@ -241,6 +249,7 @@ test.describe("Visual baselines @visual", () => {
     await expect(
       page.getByRole("button", { name: "Sign In", exact: true }),
     ).toBeVisible();
+    await waitForTodayLine(page);
     await snapshotPage(page, "layout-footer-signed-out.png");
   });
 
@@ -252,6 +261,7 @@ test.describe("Visual baselines @visual", () => {
     await expect(
       page.getByRole("button", { name: "Sign Out", exact: true }),
     ).toBeVisible({ timeout: 10_000 });
+    await waitForTodayLine(page);
     await snapshotPage(page, "layout-footer-signed-in.png");
   });
 

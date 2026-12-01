@@ -19,7 +19,10 @@ import {
   sameMatcher,
   type IngredientMatcher,
 } from "recipe-website-common/util/matchers";
-import { MAIN_SHOPPING_LIST } from "recipe-website-common/util/shoppingLists";
+import {
+  MAIN_SHOPPING_LIST,
+  shoppingListHref,
+} from "recipe-website-common/util/shoppingLists";
 import { shoppingNameOf } from "recipe-website-common/util/shoppingView";
 import type { ShoppingItem } from "recipe-website-common/util/shoppingTypes";
 import { listGroups } from "../../curation/groups";
@@ -521,7 +524,15 @@ export async function boughtChanges(
   const changes: HeldChange[] = [];
   const notes: string[] = [];
   const lists: { id?: string; name?: string; items: ShoppingItem[] }[] = list
-    ? [{ id: list, items: await readListItems(run, list) }]
+    ? [
+        {
+          id: list,
+          name: (await readShoppingLists(run.ctx).catch(() => [])).find(
+            (each) => each.id === list,
+          )?.name,
+          items: await readListItems(run, list),
+        },
+      ]
     : [
         { items: await readListItems(run) },
         ...(await Promise.all(
@@ -535,21 +546,33 @@ export async function boughtChanges(
         )),
       ];
   const tick = new Map<number, string[]>();
-  const ticked: string[] = [];
+  /* Already ticked, by the list that says so (56d, 54 c08). */
+  const ticked = new Map<number, string[]>();
   const rest: string[] = [];
   for (const name of names) {
     const at = lists.findIndex((each) =>
       itemsNamed(name, each.items).some((item) => !item.checked),
     );
     if (at >= 0) tick.set(at, [...(tick.get(at) ?? []), name]);
-    else if (lists.some((each) => itemsNamed(name, each.items).length > 0))
-      ticked.push(name);
-    else rest.push(name);
+    else {
+      const on = lists.findIndex(
+        (each) => itemsNamed(name, each.items).length > 0,
+      );
+      if (on >= 0) ticked.set(on, [...(ticked.get(on) ?? []), name]);
+      else rest.push(name);
+    }
   }
   for (const [at, ticking] of tick) {
     const { id, name: listName, items } = lists[at];
-    const where = listName ? ` “${listName}”` : "";
-    run.say(`Ticking ${namesWords(ticking)} on the shopping list${where}.`);
+    /* 56d (54 c08): a saved list is named and linked, and the words say
+       plainly that nothing goes on hand. */
+    const saved = Boolean(id && id !== MAIN_SHOPPING_LIST);
+    const where = saved ? ` “${listName ?? id}”` : "";
+    run.say(
+      saved
+        ? `Ticking ${namesWords(ticking)} on the saved list${where}, not adding to what's on hand.`
+        : `Ticking ${namesWords(ticking)} on the shopping list.`,
+    );
     const answer = await run.tool("shopping_check", {
       names: ticking,
       ...(id ? { list: id } : {}),
@@ -557,20 +580,29 @@ export async function boughtChanges(
     changes.push(
       changeOf(answer, {
         tool: "shopping_check",
-        words: `Tick ${namesWords(ticking)} on the shopping list${where}`,
+        words: saved
+          ? `Tick ${namesWords(ticking)} on the saved list${where}, not added to what's on hand`
+          : `Tick ${namesWords(ticking)} on the shopping list`,
         items: ticking.flatMap((name) =>
           itemsNamed(name, items)
             .filter((item) => !item.checked)
             .map((item) => item.text),
         ),
-        href: "/shopping",
-        hrefWords: "Open the shopping list",
+        href: saved && id ? shoppingListHref(id) : "/shopping",
+        hrefWords: saved
+          ? `Open the saved list${where}`
+          : "Open the shopping list",
       }),
     );
   }
-  if (ticked.length > 0) {
+  for (const [at, done] of ticked) {
+    const { id, name: listName } = lists[at];
+    const where =
+      id && id !== MAIN_SHOPPING_LIST
+        ? `the saved list “${listName ?? id}”`
+        : "the shopping list";
     notes.push(
-      `${namesWords(ticked)} ${ticked.length === 1 ? "is" : "are"} already ticked on the shopping list.`,
+      `${namesWords(done)} ${done.length === 1 ? "is" : "are"} already ticked on ${where}.`,
     );
   }
   if (rest.length > 0) {
@@ -607,7 +639,13 @@ export function changesAnswer(
   if (made.length > 0) {
     if (lines.length > 0) lines.push("");
     lines.push(hold ? "Held for your OK:" : "Done:");
-    for (const change of made) lines.push(`- ${change.words}.`);
+    for (const change of made) {
+      /* 56d: a saved list's change links the list it ticks on. */
+      const link = change.href?.startsWith("/shopping?list=")
+        ? ` ([${change.hrefWords ?? "Open it"}](${change.href}))`
+        : "";
+      lines.push(`- ${change.words}.${link}`);
+    }
   }
   const heads = [
     ...failed.map(
