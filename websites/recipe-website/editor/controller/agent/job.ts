@@ -446,6 +446,10 @@ export const INTENT_PLAN_TOOLS = [
   "recipe_import",
   "holiday_get",
   "group_create",
+  /* 55c: the plan intent's remove path reads the plan it names and takes
+   * one dish off it — never `group_set_items` (54b). */
+  "group_get",
+  "group_remove_item",
   "featured_list",
   "feature",
   "inventory_get",

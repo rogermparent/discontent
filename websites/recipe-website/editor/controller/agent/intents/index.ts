@@ -15,6 +15,7 @@ import { runMine, type MineOutcome } from "./mine";
 import { runOnline, type OnlineOutcome } from "./online";
 import { runPantry } from "./pantry";
 import { runPlan, type PlanOutcome } from "./plan";
+import { removalAsk, runPlanRemove } from "./planRemove";
 import { runShopping } from "./shopping";
 import { IntentRun, IntentStop, type IntentRunOptions } from "./runner";
 
@@ -45,7 +46,12 @@ const PLANS: Record<
 > = {
   online: runOnline,
   mine: runMine,
-  plan: runPlan,
+  /* 55c: "take the pernil off my Christmas plan" takes a dish off a named
+   * plan (one held `group_remove_item`); every other ask makes a plan. */
+  plan: (run) => {
+    const removal = removalAsk(run.prompt);
+    return removal ? runPlanRemove(run, removal) : runPlan(run);
+  },
   homepage: runHomepage,
   pantry: runPantry,
   shopping: runShopping,

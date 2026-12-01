@@ -232,6 +232,23 @@ const PLANS: Readonly<Record<AgentIntent, readonly StepDef[]>> = {
       who: "code",
       match: tool("group_create"),
     },
+    /* 55c: "take the pernil off my Christmas plan" — shown once run. */
+    {
+      key: "named",
+      title: "Read the plan you named",
+      about: "its dishes, to find the one to take off",
+      who: "code",
+      match: tool("group_get"),
+      quiet: true,
+    },
+    {
+      key: "remove",
+      title: "Hold the change for your OK",
+      about: "the dish off the plan waits as a card: Save, or Skip",
+      who: "code",
+      match: tool("group_remove_item"),
+      quiet: true,
+    },
   ],
   /* 54c: the homepage, what's on hand and the shopping list (`homepage.ts`,
    * `pantry.ts`, `shopping.ts`). */
