@@ -1,6 +1,10 @@
 import { test, expect } from "../support/test";
 import { searchFor } from "../support/helpers";
-import { BASELINE_DAY, snapshotPage } from "../support/visual";
+import {
+  BASELINE_DAY,
+  snapshotPage,
+  waitForTodayLine,
+} from "../support/visual";
 
 test.describe("Mobile @mobile", () => {
   test.beforeEach(async ({ resetData }) => {
@@ -11,6 +15,7 @@ test.describe("Mobile @mobile", () => {
     await page.clock.setFixedTime(BASELINE_DAY);
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await waitForTodayLine(page);
     await snapshotPage(page, "homepage-mobile.png");
   });
 
@@ -25,6 +30,7 @@ test.describe("Mobile @mobile", () => {
     /* 48e: Halloween next up, Christmas then — both counted down. */
     await expect(page.getByTestId("next-countdown")).toHaveText("in 13 days");
     await expect(page.getByTestId("then-countdown")).toHaveText("in 68 days");
+    await waitForTodayLine(page);
     await snapshotPage(page, "homepage-season-mobile.png");
   });
 
