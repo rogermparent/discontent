@@ -868,6 +868,25 @@ Amendments from the review (`dd75ed81`, findings 1–6; the finisher):
     last seven days; with none, the curator asks for the plan's name
     rather than taking the newest one.
 
+#### After the 54d merge (54c)
+
+Merged origin/main (`e0bd1c00`, 54d) into the branch. Conflicts: this doc
+(both phases kept) and the three curator PNGs (taken from main, then redrawn).
+The specs merged without conflict: 54c's tests and 54d's `fixWidth` calls
+both stay. Baselines redrawn in Docker, production mode,
+`--update-snapshots=all`, `curator.spec` + `curator-intents.spec` (21 passed):
+`curator-finished`, `curator-phone` (curator.spec) and `curator-online-cards`
+(curator-intents.spec) moved, and nothing else. Each was opened: the intent
+row has eight buttons and wraps (two rows on desktop, four on the phone,
+nothing clipped), and 54d's fixed-width time box is masked. Confirm run in
+Docker production: `curator`, `curator-intents`, `plan-page`, `visual`,
+`shopping-merge` specs, 81 passed, 1 flaky (the review status's focus check in
+"holds a run's writes for review", green on retry; the known split-focus
+flake). Typecheck (recipe-editor) clean; full `vitest run` through the heavy
+slot: 229 of 230 files passed on the first run (4885 of 4886 tests; the
+failing test was not named in the tail kept), and a second full run showed no
+failure.
+
 ## 54d — Tests that broke at the month's turn
 
 A rerun of main's last green CI (run 46523265273, `43d43018`) at
