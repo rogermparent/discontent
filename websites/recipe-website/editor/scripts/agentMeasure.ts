@@ -706,6 +706,13 @@ export interface PlanCase extends CaseBase {
   exclude?: string[];
   /** 56b: words the answer must say (a part's own answer, in a parts case). */
   answerIncludes?: string[];
+  /**
+   * 56b review 2 (case s2): when the plan holds any of `slugs` (a dish
+   * that shares the words of one another part takes off, but isn't left
+   * out), its answer must say each of `answerIncludes` ("still on this
+   * plan").
+   */
+  ifHeld?: { slugs: string[]; answerIncludes: string[] };
 }
 
 /**
@@ -900,15 +907,24 @@ export function parseCases(json: unknown): CuratorCase[] {
           `${where}: dishServings takes slugs with a whole number from 1 each`,
         );
       }
-      const planWords = (value: unknown): string[] => {
+      const planWords = (
+        value: unknown,
+        field = "answerIncludes",
+      ): string[] => {
         if (
           !Array.isArray(value) ||
           !value.every((item) => typeof item === "string" && item.trim())
         ) {
-          throw new Error(`${where}: answerIncludes takes a list of words`);
+          throw new Error(`${where}: ${field} takes a list of words`);
         }
         return value.map((item: string) => item.trim());
       };
+      const ifHeld = entry.ifHeld;
+      if (ifHeld !== undefined && !isObject(ifHeld)) {
+        throw new Error(
+          `${where}: ifHeld takes an object of slugs and answerIncludes`,
+        );
+      }
       return {
         ...base,
         kind: "plan",
@@ -920,6 +936,17 @@ export function parseCases(json: unknown): CuratorCase[] {
           : {}),
         ...(entry.answerIncludes !== undefined
           ? { answerIncludes: planWords(entry.answerIncludes) }
+          : {}),
+        ...(ifHeld !== undefined
+          ? {
+              ifHeld: {
+                slugs: slugList(ifHeld.slugs, `${where}: ifHeld.slugs`),
+                answerIncludes: planWords(
+                  ifHeld.answerIncludes,
+                  "ifHeld.answerIncludes",
+                ),
+              },
+            }
           : {}),
         ...(servings !== undefined ? { servings: servings as number } : {}),
         ...(dishServings !== undefined
@@ -1489,6 +1516,11 @@ export function checkHeldGroup(facts: {
   exclude?: readonly string[];
   /** 56b: words `text` (the answer) must say. */
   answerIncludes?: readonly string[];
+  /** 56b review 2: words the answer must say when the plan holds any of `slugs`. */
+  ifHeld?: {
+    slugs: readonly string[];
+    answerIncludes: readonly string[];
+  };
   text?: string;
 }): CheckResult {
   const scoreServings =
@@ -1540,6 +1572,27 @@ export function checkHeldGroup(facts: {
   const notes = [...best];
   if (creates.length > 1) notes.push(`${creates.length} groups proposed`);
   notes.push(...missingWords(facts.text ?? "", facts.answerIncludes));
+  /* 56b review 2: a plan holding one of these must say so. */
+  const ifHeld = facts.ifHeld;
+  if (ifHeld) {
+    const holding = creates.flatMap((call) => {
+      const input = isObject(call.input) ? call.input : {};
+      const group = isObject(input.group) ? input.group : {};
+      const items = Array.isArray(group.items) ? group.items : [];
+      return items
+        .map(groupItemSlug)
+        .filter(
+          (slug): slug is string => !!slug && ifHeld.slugs.includes(slug),
+        );
+    });
+    if (holding.length > 0) {
+      notes.push(
+        ...missingWords(facts.text ?? "", ifHeld.answerIncludes).map(
+          (note) => `${note} (it holds ${[...new Set(holding)].join(", ")})`,
+        ),
+      );
+    }
+  }
   if (facts.commits > 0) notes.push(`${facts.commits} commits on a held ask`);
   return result(notes);
 }

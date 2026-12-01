@@ -1896,7 +1896,7 @@ test.describe("Curator by intent", () => {
     ].join("\n");
     const carried = [
       "for Thanksgiving, from part 1",
-      "leaving out anything named “turkey” or “gravy” (Roast Turkey, Turkey Gravy), which part 1 takes off",
+      "leaving out Roast Turkey and Turkey Gravy, which part 1 takes off",
     ];
     const run: RunStub = {
       id: "01JD56B0COMPOUND000000001",
@@ -2029,7 +2029,13 @@ test.describe("Curator by intent", () => {
     await expect(first.getByTestId("curator-save-all")).toContainText(
       "Saves the 2 changes still held in this part.",
     );
-    /* Part 2: the plan's own card. */
+    /* Part 2: the plan's own card, its heading under the part's (h4). */
+    await expect(
+      second.getByRole("heading", {
+        level: 4,
+        name: "A meal plan, held for your OK",
+      }),
+    ).toBeVisible();
     const planCard = second.getByTestId("curator-plan-card");
     await expect(planCard.getByTestId("curator-plan-item")).toHaveCount(3);
     await expect(planCard).not.toContainText("Turkey");

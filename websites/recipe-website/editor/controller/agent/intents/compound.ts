@@ -24,10 +24,11 @@
  * 3. **Context carried** (`runCompound`). A later part that makes a new
  *    plan and names no occasion takes the one an earlier part named (the
  *    plan's holiday by its words, else the plan's holiday tag): "a plan for
- *    8" after "the Thanksgiving plan" is a Thanksgiving plan for 8. And it
- *    leaves out what an earlier part takes off: the rows held to come off,
- *    and any recipe whose name has every word the ask used for the dish,
- *    so "the turkey" isn't put back on the new plan by another turkey.
+ *    8" after "the Thanksgiving plan" is a Thanksgiving plan for 8. A new
+ *    plan for that same occasion leaves out what an earlier part took off
+ *    (review 2): the rows held to come off and a recipe named exactly as
+ *    the dish, nothing when the part found no row; others that share the
+ *    dish's words ("Turkey Gravy") are named in its answer, never dropped.
  *    The answer says what was carried.
  * 4. **Each part through its own intent, in one job** (`IntentRun.asPart`):
  *    its writes held, its calls its own, the curator's own approval off
@@ -44,6 +45,7 @@ import type { MineOutcome } from "./mine";
 import type { OnlineOutcome } from "./online";
 import {
   holidayIn,
+  leftOut,
   type LeaveOut,
   type PlanCarried,
   type PlanOutcome,
@@ -106,10 +108,11 @@ const ASK_LEAD =
 
 /**
  * Words that point back at another part ("put it on the shopping list",
- * "make the new plan for 8"): such a part can't run on its own.
+ * "make the new plan for 8", review 4: "make that plan for 8", "make the
+ * plan for 8"): such a part can't run on its own. "A plan for 8" is new.
  */
 const BACK =
-  /\b(?:it|them|those|these|that one|this one|the same|the new (?:plan|one|list|menu))\b/i;
+  /\b(?:it|them|those|these|that one|this one|the same|the new (?:plan|one|list|menu)|(?:that|this|the|same) (?:plan|menu)s?)\b/i;
 
 const isPartIntent = (id: string): id is PartIntent =>
   PLANNED_INTENTS.has(id as PartIntent);
@@ -128,8 +131,16 @@ function askWords(prompt: string): string {
   return kept.toLowerCase() === plain ? kept : plain;
 }
 
-/** A piece's trailing comma, semicolon and spaces, gone. */
-const trimEnd = (text: string) => text.replace(/[\s,;]+$/, "");
+/**
+ * A piece's closing words gone: a trailing comma, semicolon, full stop and
+ * spaces, and a "please" or "thanks" before them (review 1: "… plan.
+ * Then …", "… plan, please, and …").
+ */
+const trimEnd = (text: string) =>
+  text
+    .replace(/[\s,;.!?]+$/, "")
+    .replace(/(?:^|[\s,;]+)(?:please|pls|thanks|thank you)$/i, "")
+    .replace(/[\s,;.!?]+$/, "");
 
 /** One part from one clause, or the clause the rules couldn't read. */
 function readOne(piece: string): AskPart | { unread: string } {
@@ -183,9 +194,12 @@ function readParts(text: string): AskPart[] | { unread: string } {
     const at = words.length - removal.rest.length;
     const head = trimEnd(words.slice(0, at));
     if (guessIntent(head)?.id === "plan") {
+      /* Review 1: the part read from its own words, so its plan phrase
+       * never keeps the ask's "." or ", please". */
+      const own = removalAsk(head);
+      if (!own || own.rest) return { unread: head };
       const rest = readParts(words.slice(at).replace(LEAD_WORD, ""));
       if (!Array.isArray(rest)) return rest;
-      const { rest: _rest, ...own } = removal;
       return [{ text: head, intent: "plan", removal: own }, ...rest];
     }
   }
@@ -303,13 +317,6 @@ export interface PartRun {
 
 const COUNT_WORDS = ["", "one", "two", "three", "four"];
 
-/** "“a”, “b” or “c”" */
-function quotedOr(names: readonly string[]): string {
-  const quoted = names.map((name) => `“${name}”`);
-  if (quoted.length <= 1) return quoted[0] ?? "";
-  return `${quoted.slice(0, -1).join(", ")} or ${quoted[quoted.length - 1]}`;
-}
-
 /** "Give me a plan for 8": a part's words as a heading. */
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -332,6 +339,68 @@ async function removalHoliday(
     () => [] as string[],
   );
   return holidays.find((holiday) => tags.includes(holiday.slug))?.slug;
+}
+
+/** What a removal part took off, for a later new plan (56b). */
+interface TakenOff {
+  from: number;
+  /** The holiday of the plan it took a dish off, if any. */
+  holiday?: string;
+  /** The rows held to come off (none when the plan didn't have the dish). */
+  rows: PlanRow[];
+  /** Each dish's words, as the ask said it. */
+  words: string[][];
+}
+
+/**
+ * What a later new plan leaves out (review 2, the conservative rule): the
+ * rows the earlier parts actually took off, and a recipe named exactly as
+ * such a part's dish. A part that found no row carries nothing.
+ */
+function leaveOutOf(removals: readonly TakenOff[]): LeaveOut | undefined {
+  const found = removals.filter((each) => each.rows.length > 0);
+  if (found.length === 0) return undefined;
+  const rows = [
+    ...new Map(
+      found.flatMap((each) => each.rows).map((row) => [row.slug, row]),
+    ).values(),
+  ];
+  return {
+    slugs: rows.map((row) => row.slug),
+    words: found.flatMap((each) => each.words),
+    said: [joinNames(rows.map((row) => row.name))],
+  };
+}
+
+/**
+ * The new plan's recipes that share every word of a dish an earlier part
+ * took off and that it didn't leave out (review 2): "Turkey Gravy", after
+ * "take the turkey off". The answer names them; it never drops them.
+ */
+function stillOn(
+  removals: readonly TakenOff[],
+  outcome: PartOutcome,
+  leave: LeaveOut | undefined,
+): string[] {
+  if (outcome.kind !== "plan" || !("items" in outcome)) return [];
+  const words = removals.flatMap((each) => each.words);
+  if (words.length === 0) return [];
+  const names: string[] = [];
+  for (const item of outcome.items) {
+    const name = item.name ?? item.slug;
+    if (leftOut(leave, { slug: item.slug, name })) continue;
+    const own = new Set(nameWords(name));
+    if (words.some((dish) => dish.every((word) => own.has(word)))) {
+      if (!names.includes(name)) names.push(name);
+    }
+  }
+  return names;
+}
+
+/** "a", "a and b", "a, b and c" */
+function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 /**
@@ -357,12 +426,7 @@ export async function runCompound(
   const labelOf = (slug: string) =>
     holidays.find((holiday) => holiday.slug === slug)?.label ?? slug;
   let occasion: { slug: string; from: number } | undefined;
-  const leave: LeaveOut & { from: number[] } = {
-    slugs: [],
-    words: [],
-    said: [],
-    from: [],
-  };
+  const removals: TakenOff[] = [];
   const done: OutcomePart[] = [];
   for (const [index, part] of parts.entries()) {
     const number = index + 1;
@@ -375,13 +439,19 @@ export async function runCompound(
       context.holiday = occasion.slug;
       carried.push(`for ${labelOf(occasion.slug)}, from part ${occasion.from}`);
     }
-    if (newPlan && leave.said.length > 0) {
-      context.leaveOut = {
-        slugs: [...leave.slugs],
-        words: [...leave.words],
-        said: [...leave.said],
-      };
-      const from = [...new Set(leave.from)];
+    /* Review 3: only what was taken off a plan for this plan's occasion. */
+    const holiday = own ?? context.holiday;
+    const same = newPlan
+      ? removals.filter((each) => holiday && each.holiday === holiday)
+      : [];
+    const leave = leaveOutOf(same);
+    if (leave) {
+      context.leaveOut = leave;
+      const from = [
+        ...new Set(
+          same.filter((each) => each.rows.length > 0).map((each) => each.from),
+        ),
+      ];
       carried.push(
         `leaving out ${leave.said.join(", ")}, which part${from.length === 1 ? "" : "s"} ${from.join(" and ")} take${from.length === 1 ? "s" : ""} off`,
       );
@@ -390,35 +460,35 @@ export async function runCompound(
     const { result, calls } = await run.asPart(part.text, () =>
       runPart(part, context),
     );
+    /* Review 2: others that share a dish's words are named, not left out. */
+    const still = newPlan ? stillOn(same, result.outcome, leave) : [];
+    const text =
+      still.length > 0
+        ? `${result.text}\n\n**Heads up:** ${joinNames(still)} ${still.length === 1 ? "is" : "are"} still on this plan; say if you want ${still.length === 1 ? "it" : "them"} off.`
+        : result.text;
     done.push({
       ask: part.text,
       intent: part.intent,
       ...(carried.length > 0 ? { carried } : {}),
-      text: result.text,
+      text,
       outcome: result.outcome,
       calls,
     });
     /* What a later part carries. */
     if (part.removal) {
-      const holiday = await removalHoliday(run, part, result.outcome, holidays);
-      if (holiday) occasion = { slug: holiday, from: number };
-      const rows = (result.removed ?? []).filter((row) => !row.sub);
-      for (const row of rows) {
-        if (!leave.slugs.includes(row.slug)) leave.slugs.push(row.slug);
-      }
+      const its = await removalHoliday(run, part, result.outcome, holidays);
+      if (its) occasion = { slug: its, from: number };
       const dishes = dishList(part.removal.dish).map((segment) =>
         segment.join(" and "),
       );
-      for (const dish of dishes) {
-        const words = nameWords(dish);
-        if (words.length > 0) leave.words.push(words);
-      }
-      /* "anything named “turkey” (Roast Turkey)": the words leave out more
-       * than the row held, and say so. */
-      leave.said.push(
-        `anything named ${quotedOr(dishes)}${rows.length > 0 ? ` (${rows.map((row) => row.name).join(", ")})` : ""}`,
-      );
-      leave.from.push(number);
+      removals.push({
+        from: number,
+        ...(its ? { holiday: its } : {}),
+        rows: (result.removed ?? []).filter((row) => !row.sub),
+        words: dishes
+          .map((dish) => nameWords(dish))
+          .filter((words) => words.length > 0),
+      });
     } else if (own) {
       occasion = { slug: own, from: number };
     }

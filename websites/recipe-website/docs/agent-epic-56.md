@@ -389,7 +389,10 @@ merges, because it builds on 56a's card for several changes.
 - **Db5 — The occasion is carried into a later new plan that names
   none.** A removal part's occasion is the holiday its plan phrase names
   ("the Thanksgiving plan"), else the holiday the plan it took a dish off
-  is tagged with; a new-plan part's is the one its own words name. A later
+  is tagged with; a new-plan part's is the one its own words name. The
+  removal part is read from its own words (review 1), so "… plan. Then …"
+  and "… plan, please, and …" give the plan phrase "the thanksgiving plan",
+  never "the thanksgiving plan." or "… plan please". A later
   part that makes a new plan and names no holiday takes the nearest earlier
   one (`runPlan`'s `PlanCarried.holiday`), so "a plan for 8" after "the
   Thanksgiving plan" is a Thanksgiving plan for 8 from its menu, tagged
@@ -397,20 +400,34 @@ merges, because it builds on 56a's card for several changes.
   the homepage, and nothing when the earlier plan has no holiday (a week's
   plan, "Connor's Birthday"): then "give me a plan for 8" is planned as it
   would be on its own.
-- **Db6 — A later new plan leaves out what an earlier part takes off.**
-  The rows held to come off, and any recipe whose name has every word the
-  ask used for the dish (`leftOut`, `nameWords`): "the turkey" leaves out
-  Roast Turkey and Slow Cooker Turkey Breast, so the new plan never puts a
-  turkey back by another recipe. This holds even when the dish wasn't on
-  the plan (the person still asked for it gone). It applies to what the
-  plan picks — the menu's dishes per course and a search's — never to a
-  dish the later part names itself ("… and give me a plan with the turkey
-  breast" keeps it).
+- **Db6 — A later new plan for the same occasion leaves out only what an
+  earlier part actually took off** (amended on review 2 and 3, the
+  orchestrator's call: the conservative rule; `leftOut`, `leaveOutOf`,
+  `stillOn`).
+  - Left out: the recipes of the rows held to come off, and a recipe whose
+    name is exactly the dish's words ("turkey" leaves out a recipe called
+    Turkey). Not Turkey Gravy, Turkey Stuffing Bake, Turkey Chili or
+    Not-Turkey Roast, and "pie" no longer drops every pie (the first cut
+    left out any recipe whose name had every word of the dish).
+  - When the earlier part found no row (s2: "has no turkey"), nothing is
+    carried into the new plan's leave-out.
+  - Only into a new plan for the earlier part's occasion: the holiday it
+    inherits, or the same holiday named again ("… and give me a
+    Thanksgiving plan for 8"). "… and give me a Christmas plan for 8"
+    carries nothing, and a removal from a plan with no holiday carries
+    nothing.
+  - The answer names the new plan's other recipes that share the dish's
+    words, as a heads-up on that part: "**Heads up:** Slow Cooker Turkey
+    Breast is still on this plan; say if you want it off." This also
+    applies when the earlier part found no row, so s2's plan names any
+    turkey it holds.
+  - It applies to what the plan picks — the menu's dishes per course and a
+    search's — never to a dish the later part names itself.
 - **Db7 — The answer lists the parts, then each part's answer.** "I read
   two things in your ask. Each is held on its own, to save or skip by
   itself:", the numbered parts in the ask's words with what each carried
   ("2. give me a plan for 8 (for Thanksgiving, from part 1; leaving out
-  anything named “turkey” (Roast Turkey), which part 1 takes off)"), then
+  Roast Turkey, which part 1 takes off)"), then
   "**1. Take the turkey off the Thanksgiving plan**" and part 1's own
   answer, and so on.
 - **Db8 — The outcome is the parts** (`PartsOutcome`, `kind: "parts"`):
@@ -425,10 +442,18 @@ merges, because it builds on 56a's card for several changes.
   answer. A part with two or more held changes keeps 56a's per-row Save
   and Skip and its bulk button, which says **"Save all in this part"** and
   "Saves the 2 changes still held in this part." There is no run-level
-  Save all: deciding one part never decides another.
+  Save all: deciding one part never decides another. Each part's cards
+  get a review filtered to that part's own calls (`partReview`, review 5),
+  so a card can't find, show or post another part's call: a plan card's
+  "the only `group_create`" fallback is its own part's. Inside a part the
+  cards' own headings are `h4` under the part's `h3` (`CardHeadingLevel`,
+  review 6).
 - **Db10 — The curator approves nothing itself in a compound ask.** 53b's
   preferred-source self-approval is off while parts run (`asPart`): every
-  write of every part waits for Roger (D2).
+  write of every part waits for Roger (D2). That is for held runs: an
+  unheld run (the CLI's `pnpm recipes agent` without `--hold`) writes each
+  part as it runs, as a single intent does; D2's "nothing changes until
+  accepted" is about held runs (review 8).
 - **Db11 — The case runner: a `parts` kind; cases s and s2.** A `parts`
   case lists 2–4 parts, each a `change` or `plan` case's fields (parsed as
   one), scored by `checkParts` on that part's own calls (the outcome's
@@ -446,8 +471,12 @@ cranberry-curd-tart}`; part 2: one held `group_create` tagged
     tart; nothing else held; the answer names both parts.
   - **s2** is Roger's own words, "take the turkey off the Thanksgiving plan
     and give me a plan for 8": part 1 holds nothing and says the plan has
-    no turkey; part 2 is the Thanksgiving plan for 8 without any of the
-    scratch clone's turkeys (Lagerstrom Roast Turkey is its menu's main).
+    no turkey; part 2 is the Thanksgiving plan for 8. Since review 2 part 1
+    found no row, so nothing is left out: part 2 need not exclude the
+    turkeys. Instead a plan case's `ifHeld` scores the answer: when the
+    plan holds one of the scratch clone's turkeys (most of its menu's
+    mains are), part 2's answer must say "still on this plan" and "say if
+    you want".
 - **Db12 — A replace that goes on with an ask of its own is split too**
   (56c merged as `b1d88cd6`; amends its Dc11). `leadOf` takes 56c's
   `replaceAsk` with a `rest` when the rest is a clause ("and / then / also
@@ -462,6 +491,19 @@ cranberry-curd-tart}`; part 2: one held `group_create` tagged
   couldn't read. Dc11's "One card for each part of an ask is coming; for
   now," is gone from its answer. Nothing is carried into a replace part:
   it names its own plan and its own new list.
+
+- **Db13 — A part that points back at a plan is unsure** (review 4).
+  `BACK` gains "that / this / the / same plan" and "… menu": "… and make
+  that plan for 8" and "… and make the plan for 8" mean the plan part 1
+  changed, not a new one, so the whole ask holds nothing and says it
+  couldn't read that part (Db3). "… and give me a plan for 8" and "… a new
+  plan for 8" still split.
+
+**Known limit (review 7).** One part's error ends the whole run, as an
+intent's error does: the later parts don't run. The earlier parts' held
+calls stay in the run's review and can be saved or skipped from the
+generic review panel (there are no part cards without the parts
+outcome). That is acceptable for now: nothing is written unasked.
 
 **Code** (editor):
 
@@ -482,44 +524,61 @@ cranberry-curd-tart}`; part 2: one held `group_create` tagged
   note says what the split couldn't read (`RemovalAsk.unread`).
 - `planSteps.ts`: the `SPLIT` step and each part's intent's steps.
 - `src/curator/ResultCards.tsx`: `OneResult` (the old switch, shared),
-  `PartsResult`, `PartCard`, `cardCallIds` over parts, `SaveAll`'s
-  `inPart`. `src/curator/RunView.tsx`: a `parts` outcome is shown.
+  `PartsResult`, `PartCard`, `partReview` (each part's own calls),
+  `cardCallIds` over parts, `SaveAll`'s `inPart`.
+  `src/curator/RunParts.tsx`: `CardHeadingLevel` and `CardHeading`, used
+  by `GroupHeading` and `ReplacePlanCard`'s headings.
+  `src/curator/RunView.tsx`: a `parts` outcome is shown.
 - `scripts/agentMeasure.ts` (`PartsCase`, `CasePart`, `checkParts`,
-  `PlanCase.exclude` / `answerIncludes`, `CallRecord.id`),
+  `PlanCase.exclude` / `answerIncludes` / `ifHeld`, `CallRecord.id`),
   `scripts/agent-measure.ts` (scores `parts`), `scripts/curator-cases.json`
   (s, s2).
 
 **Tests** (stand-in model only, D5):
 
-- `test/curatorCompound.test.ts` (new, 18 tests):
+- `test/curatorCompound.test.ts` (new, 21 tests):
   - **The split.** Six compound asks read as parts (removal + plan, +
     list, + pantry, + homepage, two removals, three parts); a dish list, a
     new plan's "the ham and the rolls", Dc2-2's plan name, two other
     single removals and three asks that don't start with a removal are not
     split; six unsure asks name what they
-    couldn't read (no rule, organize, no ask's word, a back-reference).
-    `leftOut` by slug and by every word. A replace that goes on with an
+    couldn't read (no rule, organize, no ask's word, a back-reference,
+    and review 4's "make that plan / the plan / this menu for 8", while "a
+    plan" and "a new plan" still split). Review 1: "… plan. Then …", "…
+    plan, please, and …" and "… plan please and …" read the plan phrase
+    as "the thanksgiving plan". `leftOut` by slug and by the exact name
+    only (Turkey Gravy, Turkey Chili, Not-Turkey Roast and Pumpkin Pie are
+    not left out). A replace that goes on with an
     ask is split (either order, and before a list part); its exceptions are
     not, and "… and remove the cookies" is unsure with `lead: "replace"`.
   - **End to end through `runAgentJob`.** Case s's shape: one held
     `group_remove_item` and one held `group_create` (Thanksgiving, 8
-    servings, Glazed Ham / Green Beans / Pumpkin Pie: neither turkey),
+    servings, Glazed Ham / Green Beans / Pumpkin Pie; the judge never sees
+    Roast Turkey but does see Slow Cooker Turkey Breast),
     part 1 with no model call, part 2's read given its own words, each
     part its own calls, the answer's list and headings, nothing written,
     case s's scorer passing, and the split step first in the live steps.
     Review subsets: save part 1 alone (the turkey comes off, the create
     stays pending), then skip part 2 (no new plan); save part 2 alone (the
     old plan keeps its turkey). A list part under the list's guess, a
-    pantry part, two removals with no model call, a part naming its own
-    holiday (no occasion carried, the turkey still left out), a dish not
-    on the plan (nothing held for it, still left out by its words), a
+    pantry part, two removals with no model call; review 2: another turkey
+    picked for the new plan is named in part 2's heads-up and the scorer's
+    `ifHeld` passes it (and misses an answer that doesn't name it); review
+    3: a Christmas plan carries nothing, a Thanksgiving plan named again
+    still leaves the turkey out; a dish not on the plan (nothing held for
+    it, nothing carried to leave out), a
     replace and a removal (Replace's `group_set_items` and Save as a new
     plan's `group_create`, then the removal; nothing carried), the unsure
     answer, and an online part with no web search.
   - **The scorer.** s and s2 parse as `parts`; a single part and an
     `answer` part are refused; a run not split, a wrong removal, a plan
     holding an excluded slug, a held call in the wrong part and one no
-    part owns each miss.
+    part owns each miss; s2's part 2 scores `ifHeld`, not `exclude`.
+- `test/curatorResultCards.test.tsx` (review 5–6): `partReview` filters to
+  a part's calls; two new-plan parts where only part 2's create is held —
+  part 1's card has no button, part 2's has "Approve Christmas 2026", and
+  `cardCallIds` gives it once; the part's heading is the one `h3`, its
+  cards' headings `h4`.
 - `test/curatorPlanRemove.test.ts`: two tests pinned Dc2-2 for asks the
   split now understands, and are updated (D-amendment of Dc2-2):
   - "holds nothing for a removal that goes on to ask for more (review 2)"
@@ -537,7 +596,7 @@ cranberry-curd-tart}`; part 2: one held `group_create` tagged
 - **Playwright** (`curator-intents.spec`, "56b: a compound ask as two part
   cards …"): two part cards with their headings and what part 2 carried;
   part 1's two removals with "Save all in this part"; part 2's plan card
-  with no turkey; the split step done; axe clean. "Save all in this part"
+  with no turkey and its heading an `h4`; the split step done; axe clean. "Save all in this part"
   posts only part 1's two calls ("Saved 2.", focused) and leaves the plan
   card pending; Skip on part 2 posts only its create, as `apply: false`,
   and no button is left. Not run locally (D7); CI's Recipe shards run it.
@@ -548,7 +607,12 @@ typecheck and no vitest here; ESLint and Prettier ran in the commit hook,
 and CI is the gate. Pure checks with `tsx`: `splitAsk` on 17 asks (as the
 tests pin them) and `parseCases` on the case file (s, s2, their slugs, a
 bad part refused). The scratch clone's slugs for s and s2 exist
-(`cranberry-curd-tart`, the four turkeys).
+(`cranberry-curd-tart`, the four turkeys). The review fixes (1–6, a
+fresh finisher, same rules): again no local typecheck, vitest or
+Playwright; `tsx` checks of `splitAsk` on 15 asks (review 1's and 4's
+phrasings), `leftOut`'s exact-name rule, and `parseCases` with s2's
+`ifHeld` (a bad one refused). The real repo's Thanksgiving mains were read
+(read-only) to set s2's `ifHeld` slugs: five of its six are turkeys.
 
 **Real model:** none. Part 1 of s and s2 makes no model call; part 2 reads
 the ask on the model, so the orchestrator scores s and s2 on qwen3.5:9b in
@@ -564,9 +628,12 @@ the w03 rerun.
 3. Db5: "a plan for 8" after "the Thanksgiving plan" is a **Thanksgiving**
    plan for 8, from its menu — not a copy of the Thanksgiving plan for 8
    people.
-4. Db6: the new plan leaves out anything named with the words you used
-   ("the turkey" leaves out every turkey recipe, Turkey Gravy too), even
-   when the dish wasn't on the plan you named.
+4. Db6 (amended on review): the new plan leaves out only what part 1
+   actually took off (Roast Turkey), and a recipe named just "Turkey" —
+   not Turkey Gravy or Slow Cooker Turkey Breast, which it names instead
+   ("Slow Cooker Turkey Breast is still on this plan; say if you want it
+   off"). Nothing is left out when the dish wasn't on the plan, or when the
+   new plan is for another occasion ("… and give me a Christmas plan").
 5. Db9: each part's bulk button is "Save all in this part"; there is no
    button that saves every part at once.
 6. Db10: in a compound ask the curator never imports from a preferred

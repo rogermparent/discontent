@@ -569,6 +569,7 @@ async function measure(
         ...(curatorCase.answerIncludes
           ? { answerIncludes: curatorCase.answerIncludes }
           : {}),
+        ...(curatorCase.ifHeld ? { ifHeld: curatorCase.ifHeld } : {}),
       });
     }
     check = {

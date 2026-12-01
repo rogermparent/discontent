@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import { PureRecipeImage } from "recipe-website-common/components/RecipeImage/PureRecipeImage";
@@ -27,6 +27,28 @@ import { costText } from "recipe-editor/controller/agent/conversation";
 import { dollarText } from "recipe-editor/controller/llm/cost";
 import { CuratorMarkdown } from "./CuratorMarkdown";
 import type { LinkKnown } from "./links";
+
+/**
+ * 56b review 6: the level a result card's own headings take — h3 under the
+ * run's results, h4 inside a compound ask's part (whose heading is the h3).
+ */
+export const CardHeadingLevel = createContext<"h3" | "h4">("h3");
+
+/** A result card's own heading, at `CardHeadingLevel`'s level. */
+export function CardHeading({
+  className,
+  children,
+}: {
+  className?: string;
+  children: ReactNode;
+}) {
+  const level = useContext(CardHeadingLevel);
+  return level === "h4" ? (
+    <h4 className={className}>{children}</h4>
+  ) : (
+    <h3 className={className}>{children}</h3>
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* Ask → Working → Review                                               */

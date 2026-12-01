@@ -131,6 +131,29 @@ describe("a compound ask, read in code (56b)", () => {
     ]);
   });
 
+  it("reads the removal part from its own words: no full stop or “please” in its plan (review 1)", () => {
+    for (const ask of [
+      "Take the turkey off the Thanksgiving plan. Then give me a plan for 8.",
+      "take the turkey off the Thanksgiving plan, please, and give me a plan for 8",
+      "take the turkey off the Thanksgiving plan please and give me a plan for 8",
+    ]) {
+      const split = splitAsk(ask);
+      expect(split && "parts" in split, ask).toBe(true);
+      const parts = split && "parts" in split ? split.parts : [];
+      expect(
+        parts.map((part) => [part.text.toLowerCase(), part.intent]),
+        ask,
+      ).toEqual([
+        ["take the turkey off the thanksgiving plan", "plan"],
+        ["give me a plan for 8", "plan"],
+      ]);
+      expect(parts[0].removal, ask).toEqual({
+        dish: "turkey",
+        plan: "the thanksgiving plan",
+      });
+    }
+  });
+
   it("splits a replace whose new list goes on with an ask of its own (56c's Dc11)", () => {
     const replaced = (ask: string) => {
       const split = splitAsk(ask);
@@ -259,32 +282,62 @@ describe("a compound ask, read in code (56b)", () => {
         "take the turkey off the Thanksgiving plan and give me a plan for 8, then put it on the shopping list",
       ),
     ).toBe("put it on the shopping list");
+    /* Review 4: "that plan", "the plan", "this menu" point back too. */
+    for (const [ask, unread] of [
+      [
+        "take the turkey off the Thanksgiving plan and make that plan for 8",
+        "make that plan for 8",
+      ],
+      [
+        "take the turkey off the Thanksgiving plan and make the plan for 8",
+        "make the plan for 8",
+      ],
+      [
+        "take the turkey off the Thanksgiving plan and make this menu for 8",
+        "make this menu for 8",
+      ],
+    ]) {
+      expect(unsure(ask), ask).toBe(unread);
+    }
+    /* A plan that is new still splits. */
+    for (const ask of [
+      "take the turkey off the Thanksgiving plan and give me a plan for 8",
+      "take the turkey off the Thanksgiving plan and give me a new plan for 8",
+    ]) {
+      const split = splitAsk(ask);
+      expect(split && "parts" in split, ask).toBe(true);
+    }
   });
 
-  it("leaves out the rows held and anything named for the dish, by its words", () => {
+  it("leaves out the rows held and a recipe named exactly as the dish, no more (review 2)", () => {
     const leave = {
       slugs: ["roast-turkey"],
       words: [["turkey"]],
-      said: ["anything named “turkey” (Roast Turkey)"],
+      said: ["Roast Turkey"],
     };
     expect(leftOut(leave, { slug: "roast-turkey" })).toBe(true);
+    /* Named exactly as the dish (a plural folds to its singular). */
+    expect(leftOut(leave, { slug: "turkey", name: "Turkey" })).toBe(true);
+    expect(leftOut(leave, { slug: "turkeys", name: "Turkeys" })).toBe(true);
+    /* Sharing the word is not enough: these are named in the answer. */
+    for (const name of [
+      "Slow Cooker Turkey Breast",
+      "Turkey Gravy",
+      "Turkey Chili",
+      "Not-Turkey Roast",
+    ]) {
+      expect(leftOut(leave, { slug: "other", name }), name).toBe(false);
+    }
     expect(
-      leftOut(leave, {
-        slug: "slow-cooker-turkey-breast",
-        name: "Slow Cooker Turkey Breast",
-      }),
-    ).toBe(true);
+      leftOut(
+        { slugs: [], words: [["pie"]], said: [] },
+        { slug: "pumpkin-pie", name: "Pumpkin Pie" },
+      ),
+    ).toBe(false);
     expect(leftOut(leave, { slug: "glazed-ham", name: "Glazed Ham" })).toBe(
       false,
     );
     expect(leftOut(undefined, { slug: "roast-turkey" })).toBe(false);
-    /* Every word of the dish, not one of them. */
-    expect(
-      leftOut(
-        { slugs: [], words: [["cranberry", "curd", "tart"]], said: [] },
-        { slug: "cranberry-sauce", name: "Cranberry Sauce" },
-      ),
-    ).toBe(false);
   });
 });
 
@@ -491,6 +544,12 @@ const PLAN_FOR_8 = {
   },
 };
 
+/**
+ * The judge's picks: the beans of the sides, and (review 2) the ham of the
+ * mains — Slow Cooker Turkey Breast is no longer left out by its word.
+ */
+const VERDICTS = { "green-beans": "fit", "glazed-ham": "fit" } as const;
+
 /** Case s's parts, on this file's shape (the turkey is on the plan here). */
 const CASE_S_HERE: CasePart[] = [
   {
@@ -505,7 +564,7 @@ const CASE_S_HERE: CasePart[] = [
     require: [],
     minItems: 2,
     servings: 8,
-    exclude: ["roast-turkey", "slow-cooker-turkey-breast"],
+    exclude: ["roast-turkey"],
   },
 ];
 
@@ -517,15 +576,19 @@ describe("a compound ask, run as parts and held (56b)", () => {
       "take the turkey off the Thanksgiving plan and give me a plan for 8";
     const { result, records, calls, job } = await run(ask, {
       answers: PLAN_FOR_8,
-      verdicts: { "green-beans": "fit" },
+      verdicts: VERDICTS,
     });
     expect(result.stopReason).toBe("done");
     expect(result.intent).toMatchObject({ id: "plan", by: "rules" });
-    /* Part 1 makes no model call; part 2 reads its own words. */
+    /* Part 1 makes no model call; part 2 reads its own words, then judges
+     * the mains (the turkey taken off isn't one) and the sides. */
     expect(calls.map((call) => call.schemaName)).toEqual([
       "intent_plan_ask",
       "recipe_judge",
+      "recipe_judge",
     ]);
+    expect(calls[1].user).not.toContain("## roast-turkey");
+    expect(calls[1].user).toContain("## slow-cooker-turkey-breast");
     expect(calls[0].user).toBe("give me a plan for 8");
 
     const heldNow = held(records);
@@ -543,7 +606,7 @@ describe("a compound ask, run as parts and held (56b)", () => {
       }
     ).group;
     expect(group.tags).toEqual(["thanksgiving"]);
-    /* No turkey put back: neither the one taken off nor another. */
+    /* The turkey taken off isn't put back. */
     expect(group.items.map((item) => item.recipe)).toEqual([
       "glazed-ham",
       "green-beans",
@@ -574,8 +637,10 @@ describe("a compound ask, run as parts and held (56b)", () => {
     });
     expect(outcome.parts[1].carried).toEqual([
       "for Thanksgiving, from part 1",
-      "leaving out anything named “turkey” (Roast Turkey), which part 1 takes off",
+      "leaving out Roast Turkey, which part 1 takes off",
     ]);
+    /* No other turkey on the plan, so none is named. */
+    expect(outcome.parts[1].text).not.toContain("still on this plan");
     const [first, second] = outcome.parts.map((part) => part.calls);
     expect(first.length).toBeGreaterThan(0);
     expect(second.some((id) => first.includes(id))).toBe(false);
@@ -586,7 +651,7 @@ describe("a compound ask, run as parts and held (56b)", () => {
       "I read two things in your ask. Each is held on its own, to save or skip by itself:",
     );
     expect(result.text).toContain(
-      "1. take the turkey off the Thanksgiving plan\n2. give me a plan for 8 (for Thanksgiving, from part 1; leaving out anything named “turkey” (Roast Turkey), which part 1 takes off)",
+      "1. take the turkey off the Thanksgiving plan\n2. give me a plan for 8 (for Thanksgiving, from part 1; leaving out Roast Turkey, which part 1 takes off)",
     );
     expect(result.text).toContain(
       "**1. Take the turkey off the Thanksgiving plan**",
@@ -630,7 +695,7 @@ describe("a compound ask, run as parts and held (56b)", () => {
     const before = await groupCount();
     const { job } = await run(
       "take the turkey off the Thanksgiving plan and give me a plan for 8",
-      { answers: PLAN_FOR_8, verdicts: { "green-beans": "fit" } },
+      { answers: PLAN_FOR_8, verdicts: VERDICTS },
     );
     const review = await curatorReview(job, { dir, contentDirectory });
     expect(review.calls.map((call) => call.tool)).toEqual([
@@ -672,7 +737,7 @@ describe("a compound ask, run as parts and held (56b)", () => {
     const before = await groupCount();
     const { job } = await run(
       "take the turkey off the Thanksgiving plan and give me a plan for 8",
-      { answers: PLAN_FOR_8, verdicts: { "green-beans": "fit" } },
+      { answers: PLAN_FOR_8, verdicts: VERDICTS },
     );
     const review = await curatorReview(job, { dir, contentDirectory });
     const [, create] = review.calls.map((call) => call.id);
@@ -772,7 +837,71 @@ describe("a compound ask, run as parts and held (56b)", () => {
     expect(partsOutcome(result).parts[1].carried).toBeUndefined();
   });
 
-  it("carries no occasion into a part that names its own, but still leaves out what was taken off", async () => {
+  it("names another turkey that is still on the new plan, and leaves only the one taken off out (review 2)", async () => {
+    await seed();
+    const { result, records } = await run(
+      "take the turkey off the Thanksgiving plan and give me a plan for 8",
+      {
+        answers: PLAN_FOR_8,
+        verdicts: { "green-beans": "fit", "slow-cooker-turkey-breast": "fit" },
+      },
+    );
+    const create = held(records).find((call) => call.tool === "group_create");
+    expect(
+      (create?.input as { group: { items: { recipe: string }[] } }).group.items
+        .map((item) => item.recipe)
+        .sort(),
+    ).toEqual(["green-beans", "pumpkin-pie", "slow-cooker-turkey-breast"]);
+    const part = partsOutcome(result).parts[1];
+    expect(part.text).toContain(
+      "**Heads up:** Slow Cooker Turkey Breast is still on this plan; say if you want it off.",
+    );
+    expect(result.text).toContain(
+      "Slow Cooker Turkey Breast is still on this plan",
+    );
+    /* Case s2's scoring: a turkey held, and the answer says so. */
+    const s2 = {
+      kind: "plan" as const,
+      tag: "thanksgiving",
+      require: [],
+      minItems: 2,
+      servings: 8,
+      ifHeld: {
+        slugs: ["roast-turkey", "slow-cooker-turkey-breast"],
+        answerIncludes: ["still on this plan", "say if you want"],
+      },
+    };
+    const outcome = result.outcome as PartsOutcome;
+    const calls = callRecords(historyOf(records));
+    expect(
+      checkParts({
+        calls,
+        outcome,
+        parts: [CASE_S_HERE[0], s2],
+        text: result.text,
+        commits: 0,
+      }),
+    ).toEqual({ matched: true, notes: [] });
+    /* An answer that didn't name it misses. */
+    const silent = {
+      ...outcome,
+      parts: [outcome.parts[0], { ...part, text: "A meal plan." }],
+    };
+    expect(
+      checkParts({
+        calls,
+        outcome: silent,
+        parts: [CASE_S_HERE[0], s2],
+        text: result.text,
+        commits: 0,
+      }).notes,
+    ).toEqual([
+      "part 2: the answer doesn't say “still on this plan” (it holds slow-cooker-turkey-breast)",
+      "part 2: the answer doesn't say “say if you want” (it holds slow-cooker-turkey-breast)",
+    ]);
+  });
+
+  it("carries nothing into a plan for another occasion: no holiday, nothing left out (review 3)", async () => {
     await seed();
     const { result, records } = await run(
       "take the turkey off the Thanksgiving plan and give me a Christmas plan for 8",
@@ -783,28 +912,42 @@ describe("a compound ask, run as parts and held (56b)", () => {
       },
     );
     const outcome = partsOutcome(result);
-    expect(outcome.parts[1].carried).toEqual([
-      "leaving out anything named “turkey” (Roast Turkey), which part 1 takes off",
-    ]);
+    expect(outcome.parts[1].carried).toBeUndefined();
+    expect(outcome.parts[1].text).not.toContain("still on this plan");
     const create = held(records).find((call) => call.tool === "group_create");
     expect((create?.input as { group: { tags: string[] } }).group.tags).toEqual(
       ["christmas"],
     );
   });
 
-  it("still holds a part whose dish isn't on the plan, and the next part leaves the dish out by its words", async () => {
+  it("leaves out what was taken off when the later plan names the same holiday itself", async () => {
+    await seed();
+    const { result, calls } = await run(
+      "take the turkey off the Thanksgiving plan and give me a Thanksgiving plan for 8",
+      { answers: PLAN_FOR_8, verdicts: VERDICTS },
+    );
+    expect(partsOutcome(result).parts[1].carried).toEqual([
+      "leaving out Roast Turkey, which part 1 takes off",
+    ]);
+    expect(
+      calls.some(
+        (call) =>
+          call.schemaName === "recipe_judge" &&
+          call.user.includes("## roast-turkey"),
+      ),
+    ).toBe(false);
+  });
+
+  it("still holds the next part when the dish isn't on the plan, and carries nothing to leave out (review 2)", async () => {
     await seed();
     const { result, records } = await run(
       "take the stuffing off the Thanksgiving plan and give me a plan for 8",
-      { answers: PLAN_FOR_8, verdicts: { "green-beans": "fit" } },
+      { answers: PLAN_FOR_8, verdicts: VERDICTS },
     );
     const outcome = partsOutcome(result);
     expect(outcome.parts[0].text).toContain("has no “stuffing”");
     expect(held(records).map((call) => call.tool)).toEqual(["group_create"]);
-    expect(outcome.parts[1].carried).toEqual([
-      "for Thanksgiving, from part 1",
-      "leaving out anything named “stuffing”, which part 1 takes off",
-    ]);
+    expect(outcome.parts[1].carried).toEqual(["for Thanksgiving, from part 1"]);
   });
 
   it("holds a replace and a removal as two parts (56c's Dc11 replaced)", async () => {
@@ -897,8 +1040,24 @@ describe("the case runner scores a compound ask by its parts (56b)", () => {
     expect(cases.find((each) => each.id === "s2")).toMatchObject({
       kind: "parts",
       ask: "take the turkey off the Thanksgiving plan and give me a plan for 8",
-      parts: [{ kind: "change", none: true }, { kind: "plan" }],
+      parts: [
+        { kind: "change", none: true },
+        {
+          kind: "plan",
+          ifHeld: {
+            slugs: expect.arrayContaining(["lagerstrom-roast-turkey"]),
+            answerIncludes: ["still on this plan", "say if you want"],
+          },
+        },
+      ],
     });
+    /* Review 2: part 2 need not leave the turkeys out; its answer names them. */
+    const s2 = cases.find((each) => each.id === "s2");
+    expect(
+      s2?.kind === "parts" && "exclude" in s2.parts[1]
+        ? s2.parts[1].exclude
+        : undefined,
+    ).toBeUndefined();
     expect(() =>
       parseCases({
         cases: [
@@ -932,7 +1091,7 @@ describe("the case runner scores a compound ask by its parts (56b)", () => {
     await seed();
     const { result, records } = await run(
       "take the turkey off the Thanksgiving plan and give me a plan for 8",
-      { answers: PLAN_FOR_8, verdicts: { "green-beans": "fit" } },
+      { answers: PLAN_FOR_8, verdicts: VERDICTS },
     );
     const calls = callRecords(historyOf(records));
     const base = { calls, text: result.text, commits: 0 };

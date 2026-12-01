@@ -37,8 +37,10 @@ const { CuratorApp } =
   await import("../websites/recipe-website/editor/src/curator/CuratorApp");
 const { keepDecided } =
   await import("../websites/recipe-website/editor/src/curator/ReviewPanel");
-const { saveAllCalls } =
+const { saveAllCalls, ResultCards, cardCallIds, partReview } =
   await import("../websites/recipe-website/editor/src/curator/ResultCards");
+const { NOTHING_KNOWN } =
+  await import("../websites/recipe-website/editor/src/curator/links");
 type CuratorReview =
   import("../websites/recipe-website/editor/controller/agent/review").CuratorReview;
 
@@ -620,5 +622,107 @@ describe("Save all never sends both of a pair (56a × 56c)", () => {
       "a",
       "create",
     ]);
+  });
+});
+
+describe("a compound ask's part cards see only their own calls (56b review 5–6)", () => {
+  type Call = CuratorReview["calls"][number];
+  const JOB = "01JD56BPARTS0000000000001";
+  /* Part 1's create failed, so the review holds only part 2's: once, a
+   * plan card took "the only group_create" whatever part it was in. */
+  const create: Call = {
+    id: "call_plan_9",
+    job: JOB,
+    tool: "group_create",
+    phrase: "Create “Christmas 2026”",
+    input: { group: { slug: "christmas-2026", name: "Christmas 2026" } },
+    held: {},
+    state: "pending",
+  };
+  const review: CuratorReview = { calls: [create], pending: 1, live: false };
+  const plan = (name: string, slug: string) => ({
+    kind: "plan" as const,
+    name,
+    slug,
+    tags: [],
+    items: [{ slug: "glazed-ham", label: "Main", name: "Glazed Ham" }],
+    unresolved: [],
+    ambiguous: [],
+    empty: [],
+    proposed: true,
+  });
+  const outcome = {
+    kind: "parts" as const,
+    parts: [
+      {
+        ask: "give me a plan for 8",
+        intent: "plan" as const,
+        text: "A meal plan.",
+        calls: ["call_plan_2", "call_plan_5"],
+        /* Its held slug isn't the review's: no slug match either. */
+        outcome: plan("Thanksgiving 2026", "thanksgiving-2026"),
+      },
+      {
+        ask: "give me a Christmas plan for 6",
+        intent: "plan" as const,
+        text: "A meal plan.",
+        calls: ["call_plan_6", "call_plan_9"],
+        outcome: plan("Christmas 2026", "christmas-2026-x"),
+      },
+    ],
+  };
+
+  it("filters the review to the part's calls", () => {
+    expect(partReview(review, outcome.parts[0])).toEqual({
+      calls: [],
+      pending: 0,
+      live: false,
+    });
+    expect(partReview(review, outcome.parts[1])?.calls).toEqual([create]);
+    expect(partReview(undefined, outcome.parts[1])).toBeUndefined();
+    /* The run's cards apply part 2's create once, by part 2's card. */
+    expect([...cardCallIds(outcome, review)]).toEqual(["call_plan_9"]);
+  });
+
+  it("never lets one part's card show or post another part's call, and nests its headings", () => {
+    render(
+      <ResultCards
+        id={JOB}
+        outcome={outcome}
+        headsUps={[]}
+        review={review}
+        cardReview={{ onReviewed() {} }}
+        held="held"
+        model="qwen3.5:9b"
+        live={false}
+        known={NOTHING_KNOWN}
+      />,
+    );
+    const [first, second] = screen.getAllByTestId("curator-part");
+    expect(
+      within(first).queryByRole("button", {
+        name: "Approve Thanksgiving 2026",
+      }),
+    ).toBeNull();
+    expect(within(first).queryAllByRole("button")).toEqual([]);
+    expect(
+      within(second).getByRole("button", { name: "Approve Christmas 2026" }),
+    ).toBeTruthy();
+    /* The part's heading is an h3; its cards' own headings are h4s. */
+    expect(
+      within(second).getByRole("heading", {
+        level: 3,
+        name: /Give me a Christmas plan for 6/,
+      }),
+    ).toBeTruthy();
+    expect(
+      within(second).getByRole("heading", {
+        level: 4,
+        name: "A meal plan, held for your OK",
+      }),
+    ).toBeTruthy();
+    expect(within(second).queryAllByRole("heading", { level: 3 })).toHaveLength(
+      1,
+    );
   });
 });

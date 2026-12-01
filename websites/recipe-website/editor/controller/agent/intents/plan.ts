@@ -680,17 +680,19 @@ export async function freeGroupSlug(
 }
 
 /**
- * What a new plan leaves out (56b): a compound ask's earlier part takes
- * these off a plan, so the new plan doesn't put them back — the recipes
- * held to come off, and any recipe whose name has every word of a dish the
- * ask took off ("turkey" leaves out Roast Turkey and Slow Cooker Turkey
- * Breast). A dish the plan's own ask names is still taken.
+ * What a new plan leaves out (56b, review 2: the conservative rule): a
+ * compound ask's earlier part took these off a plan for the same occasion,
+ * so the new plan doesn't put them back — the recipes of the rows held to
+ * come off, and a recipe whose name is the dish's words exactly ("turkey"
+ * leaves out a recipe called Turkey, never Turkey Gravy). Others that share
+ * the dish's words are only named in the answer. A dish the plan's own ask
+ * names is still taken.
  */
 export interface LeaveOut {
   slugs: string[];
   /** Each dish's words (`nameWords`), as the ask said it. */
   words: string[][];
-  /** Each as the answer says it ("Roast Turkey", "“turkey”"). */
+  /** Each as the answer says it: the rows' names ("Roast Turkey"). */
   said: string[];
 }
 
@@ -703,9 +705,14 @@ export function leftOut(
   if (leave.slugs.includes(recipe.slug)) return true;
   if (!recipe.name) return false;
   const own = new Set(nameWords(recipe.name));
-  return leave.words.some(
-    (words) => words.length > 0 && words.every((word) => own.has(word)),
-  );
+  return leave.words.some((words) => {
+    const dish = new Set(words);
+    return (
+      dish.size > 0 &&
+      dish.size === own.size &&
+      [...dish].every((word) => own.has(word))
+    );
+  });
 }
 
 /** What a compound ask's earlier part hands a new plan (56b). */

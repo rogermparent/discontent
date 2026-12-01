@@ -221,12 +221,16 @@
           "require": [],
           "minItems": 2,
           "servings": 8,
-          "exclude": [
-            "lagerstrom-roast-turkey",
-            "juicy-slow-cooker-turkey-breast",
-            "turkey-dinner-pie",
-            "turkey-pot-pie"
-          ]
+          "ifHeld": {
+            "slugs": [
+              "lagerstrom-roast-turkey",
+              "juicy-slow-cooker-turkey-breast",
+              "turkey-dinner-pie",
+              "turkey-pot-pie",
+              "turkey-pot-pie-recipe"
+            ],
+            "answerIncludes": ["still on this plan", "say if you want"]
+          }
         }
       ],
       "answerIncludes": [
@@ -234,7 +238,7 @@
         "take the turkey off the Thanksgiving plan",
         "give me a plan for 8"
       ],
-      "good": "Roger's own words (56b, 55 c06). On the scratch clone the Thanksgiving plan (cranberry curd tart, salted caramel, pouding chomeur) has no turkey, so part 1 holds nothing and says the plan has no turkey. Part 2 still runs: a Thanksgiving plan for 8 (the occasion carried from part 1), and it leaves out every recipe named turkey, since part 1 asked for the turkey off (Lagerstrom Roast Turkey is the menu's main). Nothing else held, nothing written."
+      "good": "Roger's own words (56b, 55 c06). On the scratch clone the Thanksgiving plan (cranberry curd tart, salted caramel, pouding chomeur) has no turkey, so part 1 holds nothing and says the plan has no turkey. Part 2 still runs: a Thanksgiving plan for 8 (the occasion carried from part 1). Part 1 took nothing off, so nothing is left out (review 2's conservative rule, Db6): a turkey may be on the new plan (the menu's mains are mostly turkeys), and if one is, part 2's answer names it as still on this plan and asks whether to take it off. Nothing else held, nothing written."
     }
   ]
 }

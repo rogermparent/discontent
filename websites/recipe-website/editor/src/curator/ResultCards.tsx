@@ -52,7 +52,7 @@ import {
   replaceCallIds,
 } from "./ReplacePlanCard";
 import { detailLine, postReview } from "./ReviewPanel";
-import { HeadsUpCallout } from "./RunParts";
+import { CardHeading, CardHeadingLevel, HeadsUpCallout } from "./RunParts";
 
 /** What the mine cards' "Add to shopping list" needs (50d's picker). */
 export interface CuratorShopping {
@@ -89,6 +89,24 @@ function planCallFor(
 }
 
 /**
+ * 56b review 5: the review as one part's cards see it — that part's own
+ * calls alone, so a card can never find, show or post another part's (a
+ * plan card's "the only group_create" is its own part's).
+ */
+export function partReview(
+  review: CuratorReview | undefined,
+  part: Pick<OutcomePart, "calls">,
+): CuratorReview | undefined {
+  if (!review) return undefined;
+  const calls = review.calls.filter((call) => part.calls.includes(call.id));
+  return {
+    ...review,
+    calls,
+    pending: calls.filter((call) => call.state === "pending").length,
+  };
+}
+
+/**
  * The held calls the cards apply (51d), so the run's review panel shows only
  * the others (none, for a plan's own run).
  */
@@ -99,9 +117,11 @@ export function cardCallIds(
   const ids = new Set<string>();
   if (!review) return ids;
   if (outcome.kind === "parts") {
-    /* 56b: each part's cards apply their own calls. */
+    /* 56b: each part's cards apply their own calls, and only those. */
     for (const part of outcome.parts) {
-      for (const id of cardCallIds(part.outcome, review)) ids.add(id);
+      for (const id of cardCallIds(part.outcome, partReview(review, part))) {
+        ids.add(id);
+      }
     }
   } else if (isChanges(outcome)) {
     /* 54c: each held change is its own card (55c: a dish off a plan too). */
@@ -185,10 +205,11 @@ function SuggestedBy({ model }: { model: string }) {
 }
 
 function GroupHeading({ children }: { children: ReactNode }) {
+  /* 56b review 6: h4 inside a part's card. */
   return (
-    <h3 className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">
+    <CardHeading className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">
       {children}
-    </h3>
+    </CardHeading>
   );
 }
 
@@ -1666,10 +1687,13 @@ const asHeading = (text: string) =>
 function PartCard({
   part,
   index,
+  review: whole,
   ...props
 }: ResultProps & { part: OutcomePart; index: number }) {
   const headingId = useId();
   const { headsUps } = splitHeadsUp(part.text);
+  /* Review 5: this part's calls alone, to show and to post. */
+  const review = partReview(whole, part);
   return (
     <li
       data-testid="curator-part"
@@ -1694,7 +1718,15 @@ function PartCard({
           From earlier in your ask: {part.carried.join("; ")}.
         </p>
       )}
-      <OneResult {...props} outcome={part.outcome} headsUps={headsUps} inPart />
+      <CardHeadingLevel.Provider value="h4">
+        <OneResult
+          {...props}
+          {...(review ? { review } : {})}
+          outcome={part.outcome}
+          headsUps={headsUps}
+          inPart
+        />
+      </CardHeadingLevel.Provider>
     </li>
   );
 }
