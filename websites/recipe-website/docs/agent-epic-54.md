@@ -14,7 +14,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 54a and 54b in progress (2026-11-30).
+**Now:** closed 2026-12-01 (see Close-out).
 
 ## Context
 
@@ -32,12 +32,12 @@ folder belongs to the container's user. The rest is built here:
 
 ## Roadmap
 
-| Phase | What                                                                                              | Size | Branch                   | Status |
-| ----- | ------------------------------------------------------------------------------------------------- | ---- | ------------------------ | ------ |
-| 54a   | Taken slugs: an explicit "Import as …" offer by default; the proactive suffix an advanced setting | S    | `agent/54a-slug-offer`   | 🟡     |
-| 54b   | The open loop can't replace an existing meal plan's items                                         | S    | `agent/54b-no-overwrite` | 🟡     |
-| 54c   | The homepage strip, the pantry and the shopping list through `/curator`                           | M    | `agent/54c-curator-more` | 📝     |
-| 54d   | Tests that broke at the month's turn: dates pinned, masks a fixed width, an axe race              | S    | `agent/54d-date-proof`   | 🟡     |
+| Phase | What                                                                                              | Size | Branch                   | Status  |
+| ----- | ------------------------------------------------------------------------------------------------- | ---- | ------------------------ | ------- |
+| 54a   | Taken slugs: an explicit "Import as …" offer by default; the proactive suffix an advanced setting | S    | `agent/54a-slug-offer`   | ✅ #398 |
+| 54b   | The open loop can't replace an existing meal plan's items                                         | S    | `agent/54b-no-overwrite` | ✅ #397 |
+| 54c   | The homepage strip, the pantry and the shopping list through `/curator`                           | M    | `agent/54c-curator-more` | ✅ #399 |
+| 54d   | Tests that broke at the month's turn: dates pinned, masks a fixed width, an axe race              | S    | `agent/54d-date-proof`   | ✅ #400 |
 
 ## Decisions
 
@@ -975,3 +975,28 @@ exec tsc --noEmit`: clean. `pnpm exec vitest run`: 229 files, 4,846 tests passed
   `docker-pw-faketime.sh` in the 54d scratch.
 
 ## Close-out
+
+Closed 2026-12-01. Every phase merged: skeleton #396, 54b #397, 54a #398,
+54d #400, 54c #399 (main `2814b30e`).
+
+- **CI is the gate.** Roger briefly asked for local test runs timed with
+  the transcription session, then went back to GitHub CI because it leaves the
+  machine free. #399's Playwright shards had sat queued for about 10
+  minutes; that was the runner queue, not breakage. Local runs are only for
+  what CI can't do: Docker baselines and forced-date runs.
+- **54d's month rollover** turned main red on 1 December. It was fixed
+  test-only, and #399 was rebased onto that fix and redrew its curator
+  baselines.
+- **Cases:** l–p (54c) pass 3/3 on qwen3.5:9b before the merge. The w03
+  rerun of e–p after it wasn't done: parakeet held the GPU all night.
+- **Claude spent:** $0.
+- **Workstation:** updated 2026-12-01 to `2814b30e`, then again to epic 55's
+  `69c69ce4` (see `agent-epic-55.md`).
+- **Pi:** not deployed. `pnpm deploy:pi` is Roger's (epics 52–55 wait for
+  it). No index version changed.
+- **SearXNG:** enabling bing and brave is still Roger's (53 f04).
+- **Confirm page:** https://claude.ai/artifact/GkbBTyfv17yC2Q8EYpviq9
+  (source `orchestrator/confirm-54.html`, db `answers`: c01–c10, a01–a11,
+  b01–b03, 24 rows, six of them questions). Awaiting Roger's answers. Its
+  follow-up, taking a dish off a plan, was built as 55c.
+- **Housekeeping:** every epic 54 worktree and branch removed.

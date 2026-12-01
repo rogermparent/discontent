@@ -12,7 +12,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 55a, 55b in progress (2026-12-01, overnight).
+**Now:** closed 2026-12-01 (see Close-out).
 
 ## Context
 
@@ -23,12 +23,12 @@ for what CI can't do, such as the forced-date run.
 
 ## Roadmap
 
-| Phase | What                                                                                     | Size | Branch                   | Status |
-| ----- | ---------------------------------------------------------------------------------------- | ---- | ------------------------ | ------ |
-| 55a   | `curator.spec` "save one, skip one": the review status's focus after Save, at the root   | S    | `agent/55a-review-focus` | 🟡     |
-| 55b   | The footer's "© year" can't move full-page screenshots at 2027-01-01                     | S    | `agent/55b-year-turn`    | 🟡     |
-| 55c   | The plan intent takes a dish off a named plan (one held `group_remove_item`), case q     | S–M  | `agent/55c-plan-remove`  | 📝     |
-| 55d   | `shopping-merge` "Split takes it back" loses focus when server and browser clocks differ | S    | `agent/55d-split-focus`  | 📝     |
+| Phase | What                                                                                     | Size | Branch                   | Status  |
+| ----- | ---------------------------------------------------------------------------------------- | ---- | ------------------------ | ------- |
+| 55a   | `curator.spec` "save one, skip one": the review status's focus after Save, at the root   | S    | `agent/55a-review-focus` | ✅ #403 |
+| 55b   | The footer's "© year" can't move full-page screenshots at 2027-01-01                     | S    | `agent/55b-year-turn`    | ✅ #402 |
+| 55c   | The plan intent takes a dish off a named plan (one held `group_remove_item`), case q     | S–M  | `agent/55c-plan-remove`  | ✅ #405 |
+| 55d   | `shopping-merge` "Split takes it back" loses focus when server and browser clocks differ | S    | `agent/55d-split-focus`  | ✅ #404 |
 
 ## Decisions
 
@@ -479,4 +479,35 @@ override); CI's Playwright shards are the gate for `shopping-merge.spec`.
 
 ## Close-out
 
-(Orchestrator: merges, reruns, Roger to confirm.)
+Closed 2026-12-01, overnight. Every phase merged: skeleton #401, 55b #402,
+55a #403, 55d #404, 55c #405 (main `69c69ce4`).
+
+- **One cause, two flakes.** 55a's curator review status and 55d's shopping
+  Split and Restore all focused in a `requestAnimationFrame` after an
+  `await`. The frame could run before React committed the target, so focus
+  went nowhere. All three now focus from an effect after commit, and each
+  has a unit test that stubs the frame away. Pattern to avoid: set state
+  after an `await`, then rAF-focus something that only appears in that
+  render.
+- **55b's forced-2027 run** (libfaketime, Docker):
+  - The footer pin works.
+  - The run's 49 signed-in failures were the harness: the worktree had no
+    `.env.local`, so `AUTH_SECRET` was empty.
+  - The homepage date line flakes on the first attempt under faketime at
+    any date, and not on the real clock.
+  - Trap: copy `.env.local` into the worktree before a forced-date run.
+- **55c** was reviewed by a review agent. Its two detection gaps (removal
+  phrasings that fell through to a new plan; compound asks) and two edge
+  cases were fixed before the PR (Dc1-1 to Dc3-1).
+- **Cases:** q and q2 were added. No real-model run: parakeet held the GPU
+  all night (`drive.sh gpu` BUSY at every check). 55c's path makes no model
+  call. The w03 rerun of e–q on qwen3.5:9b is owed when the GPU is free.
+- **Claude spent:** $0.
+- **Workstation:** updated to `69c69ce4` (capped heavy slot; `BUILT_FROM`
+  checked, health OK).
+- **Pi:** not deployed. `pnpm deploy:pi` is Roger's. No index version
+  changed.
+- **Confirm page:** https://claude.ai/artifact/CrCji33z6bXunzQniJNj9L
+  (source `orchestrator/confirm-55.html`, db `answers`: c01–c07, a01, d01,
+  b01–b02, 11 rows, five of them questions). Awaiting Roger's answers.
+- **Housekeeping:** every epic 55 worktree and branch removed.
