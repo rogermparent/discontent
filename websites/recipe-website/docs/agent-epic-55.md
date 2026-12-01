@@ -54,6 +54,34 @@ unmasked in full-page baselines. 54d measured about 50 px of the 100 px
 allowance at 2027. Pin it under the test hooks 54d used, or mask it. Prove
 it with the forced-date Docker run (2027-01-02).
 
+### Results
+
+**Db1 — pin, don't mask.** `footerYear()` (new,
+`common/components/AppLayout/footerYear.ts`) returns the real year, except
+under `TEST_MODE` (set by `dev:test` / `start:test`, so every Playwright
+server) where it returns `BASELINE_YEAR = 2026`. `AppLayout` calls it. The
+same pattern as `getEditorRole`: read at call time, never set in production.
+Why not a mask: a mask paints a box over the year, which moves pixels at
+today's date and means regenerating every full-page baseline in Docker; the
+pin renders "© 2026" exactly as the baselines have it, so **no baseline
+moves**. Real readers see the real year. A date-fixed alternative
+(`page.clock`) would not help: the year is rendered on the server.
+
+- `test/footerYear.test.ts` (vitest, 2 tests): real year outside
+  `TEST_MODE`; pinned under it, across 2026-12-31 / 2027-01-01.
+- `footer.spec.ts` expected `new Date().getFullYear()`; it now expects 2026
+  (the pinned year), so it passes on 2027-01-01 too.
+- Gates: CI is the Playwright gate (Roger's override); no local Playwright.
+  The forced-date Docker proof (2027-01-02, `docker-pw-faketime.sh`) is for
+  Roger to schedule; the command is in the 55b report.
+- Open for 2027: when baselines are next redrawn at a later date, nothing
+  to do; `BASELINE_YEAR` only needs changing if someone wants the footer in a
+  redrawn baseline to read a different year (then redraw all).
+
+**Roger to confirm:** pinning the year in the test servers (rather than
+masking) is fine; export (`recipe-website`) has no visual specs, so it
+isn't pinned.
+
 ## 55c — Take a dish off a plan
 
 "Take the pernil off my Christmas plan" goes to Plan (54c), but Plan only

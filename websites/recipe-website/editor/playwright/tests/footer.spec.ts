@@ -86,7 +86,8 @@ test.describe("Site footer", () => {
   }) => {
     await page.goto("/");
     const footer = page.getByRole("contentinfo");
-    const year = new Date().getFullYear().toString();
+    /* 55b: the test servers pin the footer year to the baselines' (2026). */
+    const year = "2026";
     await expect(footer.getByText(new RegExp(`©\\s*${year}`))).toBeVisible();
     await expect(footer.getByText("Built on Content Engine")).toBeVisible();
   });
