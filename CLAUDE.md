@@ -45,12 +45,17 @@ names one to change (`AGENT_LOOP_HELD_BACK`) — the Claude API with all 44 (plu
 view of 8 of them plus `web_fetch` and SearXNG's `web_search`; both
 refuse a local `path` / `photos` argument. See `agent-epic-44.md`. Since
 epic 51 an ask can carry an intent (`online`, `mine`, `plan`, `organize`,
-`any`, or `auto` to guess), and the first three run as plans in code: "already
+`homepage`, `pantry`, `shopping`, `any`, or `auto` to guess), and all but
+`organize` and `any` run as plans in code: "already
 have" is checked by source and close name, search reads steps and notes, a
 judge sorts fits, and imports and plans are held for approval — except a
 picked import from a preferred source, which the curator approves itself
-(53b, a switch in Settings). The workstation
-curator runs `RECIPE_AGENT_MODEL` (qwen3.5:9b). See `agent-epic-51.md`.
+(53b, a switch in Settings). Since 54c the homepage strip, what's on hand
+and the shopping list are plans too: the thing named is found in code, what
+is already so is said, and each change is one held write with a Save card
+(`unfeature`, `inventory_set` and `shopping_clear` stay held back). The
+workstation curator runs `RECIPE_AGENT_MODEL` (qwen3.5:9b). See
+`agent-epic-51.md` and `agent-epic-54.md`.
 
 The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
 runs an ask through the workstation editor's `/curator` instead of doing the
@@ -58,7 +63,8 @@ curation itself, judges what the run holds, approves only the sure writes,
 leaves a review note on the run, and turns each miss into a case in
 `editor/scripts/curator-cases.json` plus a fix. **Every curation ask goes
 through it** (w01, 2026-11-30): importing, finding, planning and organizing
-recipes. The `recipes` tools directly (recipe-curator) stay for what the
+recipes, and since 54c (a03) the homepage, the pantry and the shopping list.
+The `recipes` tools directly (recipe-curator) stay for what the
 curator can't do: editing a recipe's text, a one-field fix, git — or when
 Roger says so. **After any change to the curator's code, rerun the cases
 unasked** (w03): qwen3.5:9b when the GPU is free, Claude only up to $1 a

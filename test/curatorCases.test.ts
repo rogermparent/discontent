@@ -66,7 +66,7 @@ describe("closeRecipeName (51a)", () => {
 describe("the case file (51a)", () => {
   const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
 
-  it("holds cases e, f, i, g, h, j and k, with Roger's own words for the first three", () => {
+  it("holds cases e, f, i, g, h, j, k and 54c's l–p, with Roger's own words for the first three", () => {
     expect(cases.map((entry) => [entry.id, entry.kind])).toEqual([
       ["e", "new-imports"],
       ["f", "answer"],
@@ -75,6 +75,11 @@ describe("the case file (51a)", () => {
       ["h", "plan"],
       ["j", "new-imports"],
       ["k", "new-imports"],
+      ["l", "change"],
+      ["m", "change"],
+      ["n", "change"],
+      ["o", "change"],
+      ["p", "change"],
     ]);
     const ask = (id: string) => cases.find((entry) => entry.id === id)!.ask;
     expect(ask("e")).toBe("3 pulled pork recipes I don't already have");

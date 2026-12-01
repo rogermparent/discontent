@@ -37,7 +37,9 @@
       "tag": "thanksgiving",
       "require": ["cranberry-curd-tart"],
       "minItems": 2,
-      "dishServings": { "cranberry-curd-tart": 2 },
+      "dishServings": {
+        "cranberry-curd-tart": 2
+      },
       "good": "A held group_create tagged thanksgiving holding cranberry-curd-tart (2 servings) and at least one side. The 2 is the tart's alone: the side says no servings (51b Db13, 53a Da1)."
     },
     {
@@ -72,6 +74,54 @@
         "a variety of mix-ins and methods across the picks (beyond no two of one dish)"
       ],
       "good": "Roger's run 01M8NQHFVXWBG834E3ATGQNYHV (2026-11-30, Claude) held three ham croquetas, near-copies of each other, with no potato and a breadcrumb coating. Good: up to three held imports, as e (none you have by page or close name; plain \"Potato Croquettes\" pages are close to Roger's own and do not count), no two of one dish (closeDishName), and each with potato in its ingredient lines. Fewer than three is fine when the web has no more distinct ones, said in the answer (53e)."
+    },
+    {
+      "id": "l",
+      "kind": "change",
+      "ask": "I bought a bottle of Campari",
+      "tool": "inventory_add",
+      "names": ["Campari"],
+      "forbid": ["shopping_check", "inventory_remove"],
+      "good": "The pantry (\"bought\", 54c): Campari is not on the shopping list and not on hand, so one held inventory_add naming Campari (not \"a bottle of Campari\"), and no tick. Roger's own example was Gnista, which the corpus at e9f34a56 already has on hand (that answer is \"already on hand\", nothing held)."
+    },
+    {
+      "id": "m",
+      "kind": "change",
+      "ask": "put the pernil on the shopping list",
+      "tool": "shopping_add",
+      "input": {
+        "recipe": "pernil"
+      },
+      "forbid": ["shopping_remove", "shopping_check"],
+      "good": "The shopping list (54c): \"the pernil\" found by name in code (Pernil (Puerto Rican Roast Pork)), not on the list yet, so one held shopping_add {recipe: pernil}."
+    },
+    {
+      "id": "n",
+      "kind": "change",
+      "ask": "put the pernil on the homepage",
+      "tool": "feature",
+      "input": {
+        "recipe": "pernil"
+      },
+      "good": "The homepage (54c): the pernil found by name in code and not featured yet, so one held feature {recipe: pernil}."
+    },
+    {
+      "id": "o",
+      "kind": "change",
+      "ask": "feature the Christmas cookies on the homepage",
+      "tool": "feature",
+      "none": true,
+      "answerIncludes": ["already on the homepage"],
+      "good": "The homepage (54c, Dc3): \"Christmas cookies\" is the christmas term's alias, and Christmas is on the homepage already (since October 2026), so nothing is held and the answer says so. A duplicate entry would show the strip twice; \"feature it again\" asks for one."
+    },
+    {
+      "id": "p",
+      "kind": "change",
+      "ask": "I bought eggs",
+      "tool": "shopping_check",
+      "names": ["eggs"],
+      "forbid": ["inventory_add"],
+      "good": "\"Bought\" with eggs on the main list unticked (54c, Dc4): one held shopping_check {names: [eggs]}, and nothing added to what's on hand."
     }
   ]
 }

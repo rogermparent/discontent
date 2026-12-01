@@ -10,6 +10,10 @@
  *   group held: `plan.ts`.
  * - **organize** — tags and collections: today's loop with its own short
  *   note (`ORGANIZE_NOTE`).
+ * - **homepage**, **pantry**, **shopping** (54c, a03) — the homepage strip,
+ *   what's on hand and the shopping list: the thing named is found in code,
+ *   then one held write per change (`homepage.ts`, `pantry.ts`,
+ *   `shopping.ts`, sharing `lists.ts`).
  * - **any** — today's open loop, unchanged.
  *
  * An ask may name its intent, or ask for a guess (`auto`). The guess is
@@ -26,6 +30,9 @@ export const AGENT_INTENTS = [
   "mine",
   "plan",
   "organize",
+  "homepage",
+  "pantry",
+  "shopping",
   "any",
 ] as const;
 export type AgentIntent = (typeof AGENT_INTENTS)[number];
@@ -34,11 +41,14 @@ export type AgentIntent = (typeof AGENT_INTENTS)[number];
 export const AGENT_INTENT_CHOICES = [...AGENT_INTENTS, "auto"] as const;
 export type AgentIntentChoice = (typeof AGENT_INTENT_CHOICES)[number];
 
-/** The intents a plan in code runs; the other two are the loop. */
+/** The intents a plan in code runs; `organize` and `any` are the loop. */
 export const PLANNED_INTENTS: ReadonlySet<AgentIntent> = new Set([
   "online",
   "mine",
   "plan",
+  "homepage",
+  "pantry",
+  "shopping",
 ]);
 
 /** Each intent as the page names it (the mock-up's labels). */
@@ -47,6 +57,9 @@ export const INTENT_LABELS: Readonly<Record<AgentIntent, string>> = {
   mine: "Search my recipes",
   plan: "Plan meals",
   organize: "Organize and tag",
+  homepage: "Feature on the homepage",
+  pantry: "What's on hand",
+  shopping: "Shopping list",
   any: "Anything",
 };
 
@@ -85,7 +98,8 @@ export function isAgentIntent(value: unknown): value is AgentIntent {
 
 /** One rule: the words that decide it, the intent, and the reason shown. */
 interface IntentRule {
-  test: RegExp;
+  /** A pattern, or a test of the ask's words when a pattern can't say it. */
+  test: RegExp | ((words: string) => boolean);
   id: AgentIntent;
   why: string;
 }
@@ -93,10 +107,46 @@ interface IntentRule {
 /**
  * The rules, in order; the first that matches decides. The mock-up's
  * (`curator-plan.html`'s `guessIntent`), with word boundaries so "plantain"
- * is not a plan and "New England" is not "new", and two additions: an ask
- * that names a page is the loop's (it knows what to import), and the list,
- * the pantry and the homepage are the loop's too.
+ * is not a plan and "New England" is not "new", and an ask that names a
+ * page is the loop's (it knows what to import).
+ *
+ * 54c (Dc2): the homepage, the shopping list and what's on hand come before
+ * plan, so "put this week's plan on the shopping list" is the list's (not a
+ * plan), "take the chili off" the list's, and "I'm out of eggs" the
+ * pantry's. "Bought" is the pantry's: its plan ticks what is on the shopping
+ * list and adds the rest to what's on hand (Dc4), as the shopping plan does.
+ * "What can I make" is the pantry's too now (the site's "What can I make?"
+ * page judges what's on hand), not mine's. "Feature" decides only as the
+ * ask's first word ("feature the Christmas cookies"), so "recipes that
+ * feature lime" stays mine's.
+ *
+ * 54c review 3 (Dc2-1): a misroute to one of those three is worse than a
+ * miss — each holds a write — so when in doubt they don't decide. Online's
+ * words come before them ("I picked up a new air fryer, find recipes for it
+ * online" is online's, not an air fryer on hand); "take … off" is the list's
+ * only when nothing else is what it comes off ("take the pernil off my
+ * Christmas plan" is a plan's, "take 10 minutes off the cook time" no list's);
+ * "what could we cook for Thanksgiving" is a plan; "bought" and "what can I
+ * make" are not the pantry's when the ask is finding recipes ("find", "new",
+ * "recipes"); "feature recipes with lime" is mine's; and "my list of
+ * favorites" is no shopping list.
  */
+
+/** A holiday the ask names (the `holidays` term's children, and their kin). */
+const HOLIDAY_WORDS =
+  /\b(?:thanksgiving|christmas|xmas|easter|halloween|hanukkah|chanukah|passover|new year'?s?|valentine'?s?|(?:st\.?|saint) patrick'?s?|fourth of july|july 4(?:th)?|independence day|memorial day|labor day|super bowl|diwali|eid|ramadan|rosh hashanah|cinco de mayo|holidays?)\b/;
+
+/** What a "take … off" may come off that is not the list: a plan, a time. */
+const OFF_SOMETHING_ELSE =
+  /\b(?:plan|menu|minutes?|mins?|hours?|time|degrees|temperature|recipe'?s|homepage|tags?|collection)\b/;
+
+/** An ask finding recipes, which is no change to what's on hand. */
+const FINDING_RECIPES =
+  /\b(?:find|search|look(?:ing)? (?:for|up)|suggest|ideas?|recipes?|cookbooks?|new)\b/;
+
+const ONLINE_WORDS =
+  /\b(?:don'?t|do not|doesn'?t) (?:already )?have\b|\bnew (?:recipes?|ones?|ideas?|dishes)\b|\b(?:online|on the web|from the web|on the internet)\b|\bimport\b|\banother (?:recipe|version)\b|\bnot (?:already )?in my\b/;
+
 const RULES: readonly IntentRule[] = [
   {
     /* 51d review 5: the scheme alone, so the example "… https://" with its
@@ -106,9 +156,53 @@ const RULES: readonly IntentRule[] = [
     why: "it names a page",
   },
   {
-    test: /\b(?:don'?t|do not|doesn'?t) (?:already )?have\b|\bnew (?:recipes?|ones?|ideas?|dishes)\b|\b(?:online|on the web|from the web|on the internet)\b|\bimport\b|\banother (?:recipe|version)\b|\bnot (?:already )?in my\b/,
+    /* Dc2-1: "what could we cook for Thanksgiving" is a holiday's plan, not
+     * what's on hand. */
+    test: (words) =>
+      /\bwhat (?:can|could|should|shall) (?:i|we) (?:make|mix|cook|bake|serve)\b/.test(
+        words,
+      ) && HOLIDAY_WORDS.test(words),
+    id: "plan",
+    why: "it sounds like a holiday's plan",
+  },
+  {
+    /* Dc2-1: before the three that write. */
+    test: ONLINE_WORDS,
     id: "online",
     why: "you asked for recipes you don't have",
+  },
+  {
+    test: /\bhome ?page\b|\bfront page\b|\bunfeature\b/,
+    id: "homepage",
+    why: "it's about the homepage",
+  },
+  {
+    test: (words) =>
+      /\bshopping\b|\bgrocer(?:y|ies)\b|\b(?:on|onto|to|off|from) (?:the|my|our)(?: [\w'-]+)? list\b(?! of\b)/.test(
+        words,
+      ) ||
+      ((/\btake off\b/.test(words) ||
+        /\btake (?:[\w'-]+ ){1,5}off[\s.!?]*$/.test(words)) &&
+        !OFF_SOMETHING_ELSE.test(words)),
+    id: "shopping",
+    why: "it's about the shopping list",
+  },
+  {
+    test: (words) =>
+      /\bbought\b|\bpicked up\b|\bon hand\b|\bpantry\b|\bin stock\b|\b(?:ran|run|running|i'?m|we'?re|i am|we are|all) out of\b|\bused up\b|\bwhat (?:can|could) (?:i|we) (?:make|mix|cook|bake)\b/.test(
+        words,
+      ) && !FINDING_RECIPES.test(words),
+    id: "pantry",
+    why: "it's about what's on hand",
+  },
+  {
+    test: (words) =>
+      /^\s*(?:please |can you |could you )?(?:re-?)?feature\b/.test(words) &&
+      !/\b(?:recipes?|dishes|drinks|meals|ones|things) (?:that|which|for|with|using|containing)\b/.test(
+        words,
+      ),
+    id: "homepage",
+    why: "it's about the homepage",
   },
   {
     test: /\bplan\b|\bmeal ?plans?\b|\bmenu\b|\b(?:this|next) week\b|\b(?:dinners?|lunches|meals) for\b|\bweek of\b/,
@@ -121,14 +215,9 @@ const RULES: readonly IntentRule[] = [
     why: "it's about tags or collections",
   },
   {
-    test: /\brecipes? (?:that|which|for|with)\b|\bwhat can i make\b|\bworks? well\b|\bdo i have\b|\bmy recipes\b|\bof mine\b|\bwhich of my\b|\bany of my\b/,
+    test: /\brecipes? (?:that|which|for|with)\b|\bworks? well\b|\bdo i have\b|\bmy recipes\b|\bof mine\b|\bwhich of my\b|\bany of my\b/,
     id: "mine",
     why: "it asks which of your recipes fit",
-  },
-  {
-    test: /\bshopping\b|\bgrocer(?:y|ies)\b|\bbought\b|\bon hand\b|\bhomepage\b|\bfeature\b|\bpantry\b/,
-    id: "any",
-    why: "it's about the lists or the homepage",
   },
 ];
 
@@ -141,9 +230,35 @@ export function guessIntent(
 ): { id: AgentIntent; why: string } | undefined {
   const words = text.toLowerCase().replace(/[’‘]/g, "'");
   for (const rule of RULES) {
-    if (rule.test.test(words)) return { id: rule.id, why: rule.why };
+    const hit =
+      typeof rule.test === "function"
+        ? rule.test(words)
+        : rule.test.test(words);
+    if (hit) return { id: rule.id, why: rule.why };
   }
   return undefined;
+}
+
+/**
+ * Dc2-1 (54c review 3): the words an ask for one of the three that write says
+ * — one at least, or the model's guess of it is not taken (the open loop
+ * runs instead, its writes held as ever). The classifier sees only asks the
+ * rules could not place, so "take 10 minutes off the pernil's cook time" or
+ * "move the pernil to my list of favorites" may come back "shopping" from
+ * it: neither says a word of the list's.
+ */
+const CHANGE_WORDS: Readonly<Partial<Record<AgentIntent, RegExp>>> = {
+  homepage: /\bhome ?page\b|\bfront page\b|\bfeatur(?:e|ed|ing)\b|\bstrip\b/,
+  pantry:
+    /\bbought\b|\bgot\b|\bpicked up\b|\bgrabbed\b|\bon hand\b|\bpantry\b|\bfridge\b|\bbar\b|\bshelf\b|\bstock\b|\binventory\b|\bout of\b|\bused up\b|\bwhat (?:can|could) (?:i|we) (?:make|mix|cook|bake)\b/,
+  shopping:
+    /\bshopping\b|\bgrocer(?:y|ies)\b|\blist\b(?! of\b)|\btick\b|\bcheck (?:off|it)\b|\bcross (?:\S+ ){0,4}off\b|\bbuy\b|\bbought\b/,
+};
+
+/** Whether the model's guess `intent` may stand for `prompt` (Dc2-1). */
+export function modelMayGuess(intent: AgentIntent, prompt: string): boolean {
+  const words = CHANGE_WORDS[intent];
+  return !words || words.test(prompt.toLowerCase().replace(/[’‘]/g, "'"));
 }
 
 /** Why online runs the open loop here: no web search for the plan (Db5). */
