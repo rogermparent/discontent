@@ -6,7 +6,7 @@ import { test, expect, type Page } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
 import { WCAG_TAGS } from "../support/a11y";
-import { snapshotLocator } from "../support/visual";
+import { fixWidth, snapshotLocator } from "../support/visual";
 
 /*
  * 51d: `/curator` by intent — the intent row and its guess, the picker's
@@ -1767,6 +1767,12 @@ async function snapshotMain(page: Page, name: string) {
     (document.activeElement as HTMLElement | null)?.blur();
     document.documentElement.dataset.stickyChrome = "off";
   });
+  /* 54d: the run line's time is the server's when the test ran; its mask
+   * keeps one width whatever the date (the stage strip's is time only). */
+  await fixWidth(
+    page,
+    "[data-testid='curator-time']:not([data-testid='curator-stages'] *)",
+  );
   await snapshotLocator(page.getByTestId("curator-main"), name, {
     mask: [
       page.getByTestId("curator-numbers"),

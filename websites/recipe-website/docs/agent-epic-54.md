@@ -37,6 +37,7 @@ folder belongs to the container's user. The rest is built here:
 | 54a   | Taken slugs: an explicit "Import as …" offer by default; the proactive suffix an advanced setting | S    | `agent/54a-slug-offer`   | 🟡     |
 | 54b   | The open loop can't replace an existing meal plan's items                                         | S    | `agent/54b-no-overwrite` | 🟡     |
 | 54c   | The homepage strip, the pantry and the shopping list through `/curator`                           | M    | `agent/54c-curator-more` | 📝     |
+| 54d   | Tests that broke at the month's turn: dates pinned, masks a fixed width, an axe race              | S    | `agent/54d-date-proof`   | 🟡     |
 
 ## Decisions
 
@@ -866,5 +867,92 @@ Amendments from the review (`dd75ed81`, findings 1–6; the finisher):
 10. Dc7-2: "this week's plan" is the "Week of …" plan that started in the
     last seven days; with none, the curator asks for the plan's name
     rather than taking the newest one.
+
+## 54d — Tests that broke at the month's turn
+
+A rerun of main's last green CI (run 46523265273, `43d43018`) at
+2026-12-01 02:30 UTC failed nine tests in Recipe shards 1, 3 and 4, and PR
+#399's run failed the same ones plus a `shopping-merge` axe check. Nothing
+in the app was wrong. Each visual failure was a **mask whose box followed a
+date's text**. A mask covers its element's box, and on the 1st the date
+was a character narrower: "30 Nov" became "1 Dec". The moved edge was
+111 px, over the 100 px allowance. Each date was stamped by the server
+while the test ran, so the frozen browser clock (`page.clock`) never
+reached it.
+
+| Test (baseline)                                                                    | The date                                                                                                                | Fix                                                                                                                      |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `plan-page` plans list, plan mode, run sheet, cook mode (phone), run sheet (phone) | the plan's `created` date: `/api/groups` used `Date.now()`                                                              | `writeTray` / `writeWeek` pass `date`, pinned to the frozen Sunday (the week a minute later)                             |
+| `visual` git page                                                                  | "Latest change": `initializeContentGit`'s commit time                                                                   | `initializeContentGit({ date })` sets `GIT_AUTHOR_DATE` / `GIT_COMMITTER_DATE`; the test pins `BASELINE_DAY`             |
+| `curator` finished, phone; `curator-intents` online cards                          | the run line's time (the job's start)                                                                                   | nothing can pin it, so `fixWidth` (new in `support/visual.ts`) gives that `<time>` a fixed 20ch box; 3 baselines redrawn |
+| `shopping-merge` "no WCAG 2.2 AA violations" (flaky, not the date)                 | none: axe scanned the Add button while it faded back in after Accept (`disabled:opacity-50` + `transition-all`, 3.29:1) | the test waits for the button to be enabled and fully opaque before the second scan                                      |
+
+### Results (54d)
+
+- **Test-only changes.** The app is unchanged. The one new hook is an
+  optional `date` on the `initializeContentGit` fixture. `fixWidth(page,
+selector, width = "20ch")` is the same move 48d made inline for the git
+  page's `commit-day`. Use it only for a time no fixture can pin; pin the
+  date itself wherever you can.
+- **Baselines.** Three were redrawn in Docker: `curator-finished`,
+  `curator-phone` and `curator-online-cards`. Only the run line's mask
+  moved, now a fixed ~140 px box, and it doesn't wrap on the phone. The
+  plan and git baselines didn't change: a pinned date with two-digit days
+  ("18 Oct", "Nov 18") gives the same mask box as the old ones.
+- **The rest of the server's dates are already safe.** The countdowns ("in
+  68 days"), Tonight and the homepage's date line follow the frozen
+  browser day. The git page's `commit-day` was a fixed width since 48d.
+- **The year's turn.** The footer's "© 2026" is the server's year
+  (`AppLayout`, `new Date().getFullYear()`) and isn't masked. On
+  2027-01-01 every full-page baseline shows "2027". Under the forced 2027
+  date, that one digit was about 50 px: within the allowance, and every
+  plan and git full page passed. It's left as is. If a page ever sits near
+  the allowance, the year is the first thing to look at.
+
+#### Gates (54d)
+
+- `pnpm --filter recipe-editor typecheck` and `pnpm --filter recipe-website
+exec tsc --noEmit`: clean. `pnpm exec vitest run`: 229 files, 4,846 tests passed.
+- Playwright, Docker, the five specs (`curator`, `curator-intents`,
+  `plan-page`, `visual`, `shopping-merge`; 81 tests):
+  - production, on 2026-12-01 UTC (CI's failing day), with
+    `--update-snapshots`: **81 passed**. Only the three curator baselines
+    above were rewritten.
+  - production, server clock forced to **2027-02-03** (libfaketime, the
+    browser's clock real): **79 passed, 1 flaky, 1 failed**. Every test
+    from CI's failure list passed. The flaky one is `curator-intents`
+    "guesses the intent…", whose click waited out on retry 1. The failure
+    is `shopping-merge` "Merge … Split takes it back": focus didn't reach
+    the first split row (`toBeFocused`), on all three tries. Neither is a
+    date shown on the page. Both appear only with a server clock two
+    months ahead of the browser's, which a real machine doesn't have, and
+    both pass on the real date. Left alone; see Traps.
+  - production, both clocks forced to 2027-02-03 (the first try): every
+    target passed. 7 others failed and 4 were flaky, all from the faked
+    Chromium: a blank page, lost focus, the homepage's date line drawn
+    before hydration.
+  - dev, real date: **80 passed, 1 flaky**. The flaky one is `curator`
+    "holds a run's writes…": a 10 s `page.request` timed out while
+    `next dev` compiled the recipe page on first visit. It's unchanged
+    here and passed on retry.
+
+#### Traps (54d)
+
+- **A server-stamped time under a mask drifts with the calendar.**
+  `page.clock` freezes only the browser. For a date the server writes while
+  the test runs (a plan's `date`, a commit, a run's start, a job), pin it
+  in the fixture call, or `fixWidth` the masked element. Otherwise the
+  test passes for the rest of the month and fails on the 1st.
+- **Forcing the date for a check:** `libfaketime` in a derived Playwright
+  image (`LD_PRELOAD`, `FAKETIME="@2027-02-03 15:00:00"`,
+  `FAKETIME_DONT_FAKE_MONOTONIC=1`). Keep it off Chromium
+  (`FAKETIME_SKIP_CMDS=chrome,chrome-headless-shell,chrome_crashpad_handler`).
+  A faked browser slowed the run 4.7× (33.7 min against 7.2), lost focus
+  assertions and raced hydration (the homepage's date line drawn before
+  the browser's day arrived). With only the server faked, its clock sits
+  two months ahead of the browser's. That skew alone made `shopping-merge`'s
+  Split focus check fail and the intent re-ask flaky. Read a failure there
+  as skew first, not as a date on the page. The script is
+  `docker-pw-faketime.sh` in the 54d scratch.
 
 ## Close-out

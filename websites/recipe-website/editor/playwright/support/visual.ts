@@ -37,6 +37,25 @@ async function waitForReady(page: Page): Promise<void> {
  */
 export const BASELINE_DAY = new Date(2026, 10, 18, 12);
 
+/**
+ * Give a masked, server-stamped time a fixed width (54d). A mask covers its
+ * element's box, so the box must not follow the text: "Nov 30, 09:40 PM"
+ * and "Dec 1, 02:40 AM" differ by a character, and on 1 December 2026 that
+ * moved the curator's run line past the tolerance. Use it for a time stamped
+ * when the test ran (a run, a commit made by the server) that no fixture or
+ * frozen browser clock can pin; pin the date itself wherever one can. The
+ * width must hold the longest form ("Sep 30, 12:40 PM" is 16 characters).
+ */
+export async function fixWidth(
+  page: Page,
+  selector: string,
+  width = "20ch",
+): Promise<void> {
+  await page.addStyleTag({
+    content: `${selector}{display:inline-block;width:${width}}`,
+  });
+}
+
 function defaultMasks(page: Page): Locator[] {
   return [
     page.locator("time"),

@@ -284,8 +284,22 @@ export async function getContentGitLog(): Promise<string[]> {
   return log.all.map((item) => item.message);
 }
 
-export async function initializeContentGit(): Promise<void> {
+/**
+ * `date` (an ISO instant) pins the initial commit's author and committer
+ * date (54d): a visual test whose page shows the latest change's time would
+ * otherwise draw today's, and its mask's width follows the date's text.
+ */
+export async function initializeContentGit({
+  date,
+}: { date?: string } = {}): Promise<void> {
   const git = simpleGit(testContentDir);
+  if (date) {
+    git.env({
+      ...process.env,
+      GIT_AUTHOR_DATE: date,
+      GIT_COMMITTER_DATE: date,
+    });
+  }
   await git.init();
   /*
    * Every derived directory, from the same source the production writer uses

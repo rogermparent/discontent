@@ -225,6 +225,17 @@ test.describe("Shopping list: same thing, different names", () => {
       .getByRole("button", { name: /^Accept as edited/ })
       .click();
     await expect(flourRows(page)).toHaveCount(1);
+    /* 54d: the accept's write disables the list's controls (`working`), and
+     * a Button's opacity eases back over 150 ms (`transition-all`): an axe
+     * pass inside that window measured the Add button half-faded (3.29:1,
+     * PR #399's run). Scan once it has settled. */
+    const add = page
+      .getByRole("region", { name: "Add" })
+      .getByRole("button", { name: "Add", exact: true });
+    await expect(add).toBeEnabled();
+    await expect
+      .poll(() => add.evaluate((element) => getComputedStyle(element).opacity))
+      .toBe("1");
     expect(
       (await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()).violations,
     ).toEqual([]);

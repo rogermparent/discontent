@@ -58,7 +58,7 @@ export async function withWritesHeld(
 type Fixtures = {
   resetData: (fixture?: string) => Promise<void>;
   loadGitFixture: (fixture: string) => Promise<void>;
-  initializeContentGit: () => Promise<void>;
+  initializeContentGit: (options?: { date?: string }) => Promise<void>;
   getContentGitLog: () => Promise<string[]>;
   copyFixtures: (fixtureName: string) => Promise<void>;
   createApiToken: (
@@ -120,8 +120,8 @@ export const test = base.extend<Fixtures>({
     );
   },
   initializeContentGit: async ({ request }, use) => {
-    await use(async () => {
-      await tasks.initializeContentGit();
+    await use(async (options) => {
+      await tasks.initializeContentGit(options);
       await request.get(CACHE_INVALIDATE_PATH);
     });
   },
