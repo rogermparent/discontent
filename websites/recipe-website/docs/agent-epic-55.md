@@ -1,0 +1,72 @@
+# Epic 55 — hygiene found in epics 53–54: a focus flake, the year's turn, taking a dish off a plan
+
+> **This is the durable source of truth for epic 55.** Read it before
+> touching `curator.spec`'s review focus, the footer's "© year" in
+> screenshots, the plan intent's handling of a named plan, or
+> `shopping-merge.spec`'s "Split takes it back". The orchestrator updates
+> the roadmap **Status** column and the **Now** line; workers add their
+> phase's **Results** and **Traps** under their own headings, with decision
+> amendments numbered by phase letter (`Da1`, `Db1`…). Background:
+> `agent-epic-54.md` (54c's intents, 54d's date-proof tests and the
+> forced-date Docker run), `agent-epic-51.md` (intents as plans).
+
+Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
+
+**Now:** 55a, 55b in progress (2026-12-01, overnight).
+
+## Context
+
+Small things found while building epics 53 and 54, done overnight on
+2026-12-01 without Roger. The gate is GitHub CI (Roger, 2026-12-01: "use CI
+since it frees resources for the transcription session"). Local Playwright runs are only
+for what CI can't do, such as the forced-date run.
+
+## Roadmap
+
+| Phase | What                                                                                     | Size | Branch                   | Status |
+| ----- | ---------------------------------------------------------------------------------------- | ---- | ------------------------ | ------ |
+| 55a   | `curator.spec` "save one, skip one": the review status's focus after Save, at the root   | S    | `agent/55a-review-focus` | 🟡     |
+| 55b   | The footer's "© year" can't move full-page screenshots at 2027-01-01                     | S    | `agent/55b-year-turn`    | 🟡     |
+| 55c   | The plan intent takes a dish off a named plan (one held `group_remove_item`), case q     | S–M  | `agent/55c-plan-remove`  | 📝     |
+| 55d   | `shopping-merge` "Split takes it back" loses focus when server and browser clocks differ | S    | `agent/55d-split-focus`  | 📝     |
+
+## Decisions
+
+- **D1 — Autonomy** as in epics 52–54: conservative, reversible choices,
+  recorded under **Roger to confirm**.
+- **D2 — Fix causes, not retries.** No retry bumps or longer timeouts to
+  hide a flake. A wait on the state the app really reaches is a fix.
+- **D3 — Never a real model in tests or CI**; w03 reruns follow merges of
+  curator changes (55c), on qwen3.5:9b only when the GPU is free.
+- **D4 — No new MCP tool**; the 59 / 45 counts stay.
+
+## 55a — The review status's focus after Save
+
+`curator.spec` "holds a run's writes for review: save one, skip one" fails
+`toBeFocused` on `curator-review-status` now and then (seen in runs for 53e,
+54a, 54c and 54d). Find why focus doesn't land, or lands and moves, and fix
+the app or the wait.
+
+## 55b — The year's turn
+
+The footer's "© <year>" (`AppLayout`, `new Date().getFullYear()`) is
+unmasked in full-page baselines. 54d measured about 50 px of the 100 px
+allowance at 2027. Pin it under the test hooks 54d used, or mask it. Prove
+it with the forced-date Docker run (2027-01-02).
+
+## 55c — Take a dish off a plan
+
+"Take the pernil off my Christmas plan" goes to Plan (54c), but Plan only
+creates, so it held a new plan. Give the plan intent a remove path: resolve
+the named plan and the dish in code, then hold one `group_remove_item`
+(never `group_set_items`, 54b). Case q in `curator-cases.json`.
+
+## 55d — Split's focus under clock skew
+
+`shopping-merge.spec` "Split takes it back" failed 3/3 in 54d's forced-date
+run (server clock ≠ browser clock) and passes on the real date. Find why
+focus depends on time; fix it if it's real, else record why it's harmless.
+
+## Close-out
+
+(Orchestrator: merges, reruns, Roger to confirm.)

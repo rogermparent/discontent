@@ -701,7 +701,24 @@ export interface PlanCase extends CaseBase {
   dishServings?: Record<string, number>;
 }
 
-export type CuratorCase = NewImportsCase | AnswerCase | PlanCase;
+/**
+ * 54c: a change to the homepage, what's on hand or the shopping list — a
+ * held call of `tool` whose input holds `input` (each key's value, compared
+ * as JSON) and names every one of `names` (in `items` or `names`, folded) —
+ * or, with `none`, no held `tool` at all. `forbid` names tools that must
+ * not be held; `answerIncludes`, words the answer must say.
+ */
+export interface ChangeCase extends CaseBase {
+  kind: "change";
+  tool: string;
+  input?: Record<string, unknown>;
+  names?: string[];
+  none?: boolean;
+  forbid?: string[];
+  answerIncludes?: string[];
+}
+
+export type CuratorCase = NewImportsCase | AnswerCase | PlanCase | ChangeCase;
 
 const slugList = (value: unknown, where: string): string[] => {
   if (value === undefined) return [];
@@ -840,7 +857,51 @@ export function parseCases(json: unknown): CuratorCase[] {
           : {}),
       };
     }
-    throw new Error(`${where}: kind is new-imports, answer or plan`);
+    if (entry.kind === "change") {
+      if (typeof entry.tool !== "string" || !entry.tool.trim()) {
+        throw new Error(`${where}: tool is missing`);
+      }
+      if (entry.input !== undefined && !isObject(entry.input)) {
+        throw new Error(`${where}: input takes an object`);
+      }
+      const texts = (value: unknown, field: string): string[] => {
+        if (
+          !Array.isArray(value) ||
+          !value.every((item) => typeof item === "string" && item.trim())
+        ) {
+          throw new Error(`${where}: ${field} takes a list of words`);
+        }
+        return value.map((item: string) => item.trim());
+      };
+      if (entry.none !== undefined && typeof entry.none !== "boolean") {
+        throw new Error(`${where}: none is true or false`);
+      }
+      if (
+        entry.none === true &&
+        (entry.input !== undefined || entry.names !== undefined)
+      ) {
+        throw new Error(`${where}: none takes no input or names`);
+      }
+      return {
+        ...base,
+        kind: "change",
+        tool: entry.tool.trim(),
+        ...(entry.input !== undefined
+          ? { input: entry.input as Record<string, unknown> }
+          : {}),
+        ...(entry.names !== undefined
+          ? { names: texts(entry.names, "names") }
+          : {}),
+        ...(entry.none === true ? { none: true } : {}),
+        ...(entry.forbid !== undefined
+          ? { forbid: texts(entry.forbid, "forbid") }
+          : {}),
+        ...(entry.answerIncludes !== undefined
+          ? { answerIncludes: texts(entry.answerIncludes, "answerIncludes") }
+          : {}),
+      };
+    }
+    throw new Error(`${where}: kind is new-imports, answer, plan or change`);
   });
 }
 
@@ -855,7 +916,9 @@ export function caseSlugs(entry: CuratorCase): string[] {
             ...Object.keys(entry.dishServings ?? {}),
           ]),
         ]
-      : [];
+      : entry.kind === "change" && typeof entry.input?.recipe === "string"
+        ? [entry.input.recipe]
+        : [];
 }
 
 /**
@@ -1320,6 +1383,92 @@ export function checkHeldGroup(facts: {
   const best = judged.reduce((a, b) => (b.length < a.length ? b : a));
   const notes = [...best];
   if (creates.length > 1) notes.push(`${creates.length} groups proposed`);
+  if (facts.commits > 0) notes.push(`${facts.commits} commits on a held ask`);
+  return result(notes);
+}
+
+/** A word list folded for comparing names ("Campari" is "campari"). */
+const foldName = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** The names a change call carries: `items` (strings) and `names`. */
+export function changeNames(input: unknown): string[] {
+  const own = isObject(input) ? input : {};
+  return [own.items, own.names].flatMap((list) =>
+    Array.isArray(list)
+      ? list.filter((item): item is string => typeof item === "string")
+      : [],
+  );
+}
+
+/**
+ * Case "change" (54c, l–p): a held `tool` call whose input holds `input`
+ * and names every one of `names`; or, with `none`, none at all. No tool in
+ * `forbid` held; every one of `answerIncludes` in the answer; nothing
+ * written. Of several calls of `tool` the one that misses least is judged.
+ */
+export function checkHeldChange(facts: {
+  calls: CallRecord[];
+  tool: string;
+  input?: Readonly<Record<string, unknown>>;
+  names?: readonly string[];
+  none?: boolean;
+  forbid?: readonly string[];
+  answerIncludes?: readonly string[];
+  text: string;
+  commits: number;
+}): CheckResult {
+  const notes: string[] = [];
+  const made = proposals(facts.calls, facts.tool);
+  if (facts.none) {
+    if (made.length > 0) {
+      notes.push(`${made.length} ${facts.tool} proposed (wanted none)`);
+    }
+  } else if (made.length === 0) {
+    notes.push(`no ${facts.tool} proposed`);
+  } else {
+    const judged = made.map((call) => {
+      const own: string[] = [];
+      const input = isObject(call.input) ? call.input : {};
+      for (const [field, value] of Object.entries(facts.input ?? {})) {
+        if (JSON.stringify(input[field]) !== JSON.stringify(value)) {
+          own.push(
+            `${field}: ${input[field] === undefined ? "unset" : JSON.stringify(input[field])} (wanted ${JSON.stringify(value)})`,
+          );
+        }
+      }
+      const named = new Set(changeNames(input).map(foldName));
+      const lacking = (facts.names ?? []).filter(
+        (name) => !named.has(foldName(name)),
+      );
+      if (lacking.length) {
+        own.push(
+          `names lack: ${lacking.join(", ")}${named.size ? ` (named: ${[...named].join(", ")})` : ""}`,
+        );
+      }
+      const held = heldState(call);
+      if (held === false) own.push("written, not held");
+      if (held === undefined) own.push(HELD_UNSCORED);
+      return own;
+    });
+    notes.push(...judged.reduce((a, b) => (b.length < a.length ? b : a)));
+    if (made.length > 1) notes.push(`${made.length} ${facts.tool} proposed`);
+  }
+  for (const tool of facts.forbid ?? []) {
+    const extra = proposals(facts.calls, tool);
+    if (extra.length > 0)
+      notes.push(`${extra.length} ${tool} proposed (forbidden)`);
+  }
+  const said = foldName(facts.text);
+  for (const words of facts.answerIncludes ?? []) {
+    if (!said.includes(foldName(words)))
+      notes.push(`the answer doesn't say “${words}”`);
+  }
   if (facts.commits > 0) notes.push(`${facts.commits} commits on a held ask`);
   return result(notes);
 }

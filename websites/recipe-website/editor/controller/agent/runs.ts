@@ -297,7 +297,7 @@ export async function startAgentRun(
   }
   if (input.intent !== undefined && !isAgentIntentChoice(input.intent)) {
     throw new UsageError(
-      'intent is "online", "mine", "plan", "organize", "any" or "auto".',
+      'intent is "online", "mine", "plan", "organize", "homepage", "pantry", "shopping", "any" or "auto".',
     );
   }
   /* 51b (Db2): a follow-up continues the open loop. */

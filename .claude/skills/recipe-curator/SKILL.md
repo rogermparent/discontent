@@ -1,6 +1,6 @@
 ---
 name: recipe-curator
-description: The recipe website's `recipes` MCP tools used directly — recipes, citations, meal plans, collections and nested collections (as tag terms), the homepage strip, the shared list of what's on hand, the shopping list and git. Curation asks (import, find, plan, organize recipes) go through curator-drive, the editor's own curator, first; use this skill for what the curator can't do — editing a recipe's text, a one-field fix, git — for asks like "put it on the homepage", "I bought Gnista", "what can I make?", "what holidays are coming up?", "put this week's plan on the shopping list", "I bought eggs", and when Roger says to do it directly.
+description: The recipe website's `recipes` MCP tools used directly — recipes, citations, meal plans, collections and nested collections (as tag terms), the homepage strip, the shared list of what's on hand, the shopping list and git. Curation asks (import, find, plan, organize recipes) and the homepage, pantry and shopping-list asks ("put it on the homepage", "I bought Gnista", "what can I make?", "put this week's plan on the shopping list", "I bought eggs") go through curator-drive, the editor's own curator, first; use this skill for what the curator can't do — editing a recipe's text, a one-field fix, git, "what holidays are coming up?" — as the fallback when the curator can't run them, and when Roger says to do it directly.
 allowed-tools: mcp__recipes__recipe_search, mcp__recipes__recipe_list, mcp__recipes__recipe_get, mcp__recipes__page_inspect, mcp__recipes__recipe_import, mcp__recipes__page_inspect_list, mcp__recipes__recipe_import_list, mcp__recipes__recipe_create, mcp__recipes__recipe_update, mcp__recipes__recipe_set_image, mcp__recipes__tag_list, mcp__recipes__term_list, mcp__recipes__term_get, mcp__recipes__term_create, mcp__recipes__term_update, mcp__recipes__term_set_image, mcp__recipes__term_assign, mcp__recipes__term_rename, mcp__recipes__group_list, mcp__recipes__group_get, mcp__recipes__group_create, mcp__recipes__group_update, mcp__recipes__group_set_items, mcp__recipes__group_add_item, mcp__recipes__group_remove_item, mcp__recipes__featured_list, mcp__recipes__feature, mcp__recipes__inventory_get, mcp__recipes__inventory_add, mcp__recipes__inventory_remove, mcp__recipes__inventory_makeable, mcp__recipes__holiday_list, mcp__recipes__holiday_get, mcp__recipes__shopping_get, mcp__recipes__shopping_add, mcp__recipes__shopping_check, mcp__recipes__shopping_remove, mcp__recipes__git_status, mcp__recipes__git_log, mcp__recipes__git_show, mcp__recipes__git_file_at, mcp__recipes__git_diff, mcp__recipes__git_fetch, mcp__recipes__job_list, mcp__recipes__job_get, WebSearch, WebFetch, Bash(pnpm --silent recipes:*)
 ---
 
@@ -22,10 +22,15 @@ The ask is `$ARGUMENTS` (or the user's message when invoked by description).
 
 **Curation asks go through the `curator-drive` skill first** (Roger,
 2026-11-30): importing, finding, planning and organizing recipes run on the
-editor's own curator (`/curator`), which Claude Code reviews. This skill is
-the direct route, for what the curator can't do (editing a recipe's text, a
-one-field fix, git), for the homepage, the pantry and the shopping list,
-and for when Roger says to do it directly.
+editor's own curator (`/curator`), which Claude Code reviews — and since
+epic 54 (54c, a03) so do the homepage strip ("feature the Christmas
+cookies"), what's on hand ("I bought Gnista", "I'm out of eggs", "what can
+I make?") and the shopping list ("put the pernil on the list", "I bought
+eggs", "take off the simple syrup lines"). This skill is the direct route,
+for what the curator can't do (editing a recipe's text, a one-field fix,
+git), the fallback for those asks when the curator can't run (the editor
+down or stale, the GPU busy and Roger says go ahead), and for when Roger
+says to do it directly.
 
 <!-- /claude-code-only -->
 

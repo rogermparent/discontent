@@ -1,6 +1,6 @@
 /**
- * An intent's plan, run (51b): `online`, `mine` or `plan` (`PLANNED_INTENTS`)
- * in code, through `IntentRun` — the prompt, each step's tool call and
+ * An intent's plan, run (51b): `online`, `mine` or `plan` — and since 54c
+ * `homepage`, `pantry` and `shopping` (`PLANNED_INTENTS`) — in code, through `IntentRun` — the prompt, each step's tool call and
  * result, each model call's numbers, the answer — and how it ended, in the
  * loop's own terms (`AgentStopReason`), so `runAgentJob` records it exactly
  * as it records a loop run. `organize` and `any` are the loop's.
@@ -9,14 +9,22 @@ import { recipeIndexExists } from "../../curation/importList";
 import { LlmError } from "../../llm/client";
 import type { AgentStopReason, AgentUsage } from "../types";
 import type { AgentIntent } from "./guess";
+import { runHomepage } from "./homepage";
+import type { ChangesOutcome } from "./lists";
 import { runMine, type MineOutcome } from "./mine";
 import { runOnline, type OnlineOutcome } from "./online";
+import { runPantry } from "./pantry";
 import { runPlan, type PlanOutcome } from "./plan";
+import { runShopping } from "./shopping";
 import { IntentRun, IntentStop, type IntentRunOptions } from "./runner";
 
-export type IntentOutcome = OnlineOutcome | MineOutcome | PlanOutcome;
+export type IntentOutcome =
+  OnlineOutcome | MineOutcome | PlanOutcome | ChangesOutcome;
 
-export type PlannedIntent = Extract<AgentIntent, "online" | "mine" | "plan">;
+export type PlannedIntent = Extract<
+  AgentIntent,
+  "online" | "mine" | "plan" | "homepage" | "pantry" | "shopping"
+>;
 
 export interface IntentPlanResult {
   text: string;
@@ -38,6 +46,9 @@ const PLANS: Record<
   online: runOnline,
   mine: runMine,
   plan: runPlan,
+  homepage: runHomepage,
+  pantry: runPantry,
+  shopping: runShopping,
 };
 
 /**

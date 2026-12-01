@@ -434,8 +434,11 @@ export function agentToolset(
 
 /**
  * The recipes tools an intent's plan calls (51b): the searches, a page's
- * read, the import, the holiday's menu, the plan. Their full view (not the
- * local one): the plan's code reads their answers, not a small model.
+ * read, the import, the holiday's menu, the plan — and since 54c the
+ * homepage strip, what's on hand and the shopping list (their reads, and
+ * the writes the curator may hold: never `unfeature`, `inventory_set`,
+ * `shopping_clear` or `shopping_settings_set`, E1). Their full view (not
+ * the local one): the plan's code reads their answers, not a small model.
  */
 export const INTENT_PLAN_TOOLS = [
   "recipe_search",
@@ -443,6 +446,16 @@ export const INTENT_PLAN_TOOLS = [
   "recipe_import",
   "holiday_get",
   "group_create",
+  "featured_list",
+  "feature",
+  "inventory_get",
+  "inventory_add",
+  "inventory_remove",
+  "inventory_makeable",
+  "shopping_get",
+  "shopping_add",
+  "shopping_check",
+  "shopping_remove",
 ] as const satisfies readonly AgentToolName[];
 
 /**

@@ -15,8 +15,9 @@
  * - `--newer-web-tools` (46d) gives a Claude run the newer server web
  *   tools (dynamic filtering) on a model that takes them; a follow-up keeps
  *   its conversation's, and any other model ignores it (the job log says so).
- * - `--intent online|mine|plan|organize|any|auto` (51b, D1): what the ask is
- *   for — the first three run as plans in code — or `auto` for a guess.
+ * - `--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto`
+ *   (51b, D1; 54c): what the ask is for — all but organize and any run as
+ *   plans in code — or `auto` for a guess.
  *   Unset: the open loop, as before.
  * - `--hold` (51e) holds the run's writes for review, as the curator page's
  *   runs do: they wait in `/curator` (and `/api/agent/<id>/review`) and
@@ -147,7 +148,7 @@ function usageLine(outcome: AgentRunOutcome): string | undefined {
 export const agentCommand: CommandDef<AgentRunOutcome> = {
   name: "agent",
   usage:
-    'recipes agent "<ask>" [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent online|mine|plan|organize|any|auto] [--hold] [--claude] [--verbose] [--json]\nrecipes agent note <run> --verdict approved|left-for-you|rerun|miss (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you] [--json]',
+    'recipes agent "<ask>" [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto] [--hold] [--claude] [--verbose] [--json]\nrecipes agent note <run> --verdict approved|left-for-you|rerun|miss (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you] [--json]',
   options: {
     run: { type: "string" },
     intent: { type: "string" },
