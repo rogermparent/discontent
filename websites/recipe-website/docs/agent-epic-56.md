@@ -691,6 +691,143 @@ and a parse of every changed module. CI is the gate.
 - **Roger to confirm.** A saved list's change now reads "…, not added to
   what's on hand": is that the wording he wants?
 
+## 56e — The w03 misses: the online plan's read budget
+
+The w03 rerun (2026-12-01, qwen3.5:9b, 27/30) missed j and k once each.
+Neither case was wrong; the online plan's read budget was. Roger turned on
+SearXNG's bing and brave the same day, and searches began returning
+`http://go/v1/…` redirect rows (the host "go", no dot: ENOTFOUND) and
+off-topic pages (britannica, calendardate). A read that failed still counted
+against `ONLINE_INSPECT_MAX` (6), so:
+
+- **j** held 2 of 3. Good pages were still unread when the budget ran out,
+  one of them lost to one-page-a-site because every `go/v1` row has the
+  host "go".
+- **k** (run 2) held two croquettes without potatoes. Fitting pages
+  (pioneerwoman, skinnytaste) were found but never read. Three pages read
+  as recipes made "enough", so the plan neither read on nor ranked the
+  pages that name potatoes first (Dg5's sort ran only when choosing).
+
+The fixes are rules, with no model calls added (D3, D5).
+
+### Results
+
+- **De1 — Rows no page can come from are dropped at the search.**
+  `unreachableHost` (`tools/webSearch.ts`) drops a result whose host has no
+  dot (`go`, `localhost`, an intranet name), where SearXNG's rows are
+  normalised and before `maxResults` is counted. It was chosen over
+  `notRecipeHost` (`intents/text.ts`) because the open loop's `web_search`
+  gets the same rows, and because a dropped row then leaves its place in the
+  8 for a real one. So the online plan and the model loop never see a `go`
+  row: no wasted read, and no `go` host taking one-page-a-site's slot. An IP
+  literal stays: the fetch guard already refuses a private one (46a), and
+  the tests' fixture pages are `127.0.0.1`. Special-use names with a dot
+  (`.local`, `.internal`) are left alone: the guard and the resolver deal
+  with them, and test fixtures use `.test` and `.example`.
+- **De2 — A read that fetched nothing is forgiven.** `fetchedNothing`
+  (`online.ts`) covers `inspect`'s "Could not fetch …" (a name that did not
+  resolve, a site `SitePacer` dropped for now, a refused or reset
+  connection, a timeout), the resolver's and socket's codes, and the fetch
+  guard's `url_refused`. It leaves the cap the way an HTTP error does (Dg3),
+  through one `forgive` under the same `ONLINE_REFUSED_FREE` (3). So a run
+  still reads at most 9 pages. A page that came back without a recipe (a
+  shop page, `partial`) still counts. A stopped run, a busy lock or an error
+  after the fetch is not forgiven. The match is on words, not a code
+  (review): `SiteDroppedError` and `inspect`'s fetch failure are both
+  `import_failed`, and a new code would change the tools' documented error
+  codes. A test drives the real dropped-site path (`inspectUrl` on a site
+  with a machine drop) and checks that its message is the one matched, so a
+  reworded message fails there. The risk: a new fetch failure worded
+  otherwise would count again, which is the behaviour before 56e.
+- **De3 — With an ingredient asked for, only pages that name it count
+  towards "enough".** The one-word ingredient constraints
+  (`constraintIngredients`, Dg5: "includes potatoes") are what code can
+  read. A page fits (`fitsAsked`) when its name or ingredient lines name
+  each of them. This holds even when no other page lists the ingredient, so
+  three croquettes without potatoes are not enough. A page with no
+  ingredient lines fits, because the code never marks a miss it cannot see
+  (Dg5's review). `searchForMore` and its loop now count fits, so the
+  searches for more and their reads (inside the cap) go on until N pages
+  fit or the reads run out. The video gate still counts the pages read
+  (review): a video past it searches for its dish and reads up to three
+  pages outside the cap, so partial pages making N must not let each video
+  spend them. A run still reads at most 9 pages, plus a video's stand-ins
+  only when fewer than N pages were read at all, as before. With more than
+  N read, the pick chooses. Dg5's "more of them first" sort now runs whenever
+  a constraint is checked, on a check as well as a choice. Partial pages
+  still fill in when there are too few fits, marked "misses …" as before.
+  The step line says why it searches: "The pages gave 0 of 3 that name
+  “potatoes”: searching for more …". A constraint the model judges ("a roux
+  gravy", "saltine crumbs coating", "dairy-free") does not hold reading
+  back. That stays the pick's call.
+- **De4 — The case runner keeps the site drops (brief item 6 not
+  built).** Back-to-back runs do carry run 1's drops into run 2 (the
+  diagnosis stands): a drop lives in the process (`SiteState`) and on the
+  machine's queue (`dropped.json`, 38b). A first version cleared both
+  between runs. The review turned it down. It would delete drops that other
+  processes (the workstation editor, the MCP server, a CLI import) wrote
+  during a long rerun, and it would ask every site that refused twice once
+  more per run, against 30-D5. After De2 the reset buys nothing: a "dropped
+  for now" read is forgiven under the same cap, so run 2 loses no read to
+  it. The runner and the queue are unchanged.
+- **Optional items, left out.**
+  - _Off-topic rows for the per-constraint searches_ (a title sharing no
+    word with the subject). The rule would not have caught the examples:
+    "Thanksgiving Day" on britannica shares "Thanksgiving" with the subject
+    "Thanksgiving croquettes", and a stricter all-words rule would drop real
+    dishes ("Leftover Turkey Croquettes"). Britannica is now forgiven by
+    De2. Calendardate (a partial page) still costs a read.
+  - _"damn" in FILLER._ It would not help. "Best Damn Oven Pulled Pork" and
+    cookthestory's "Classic Pulled Pork in the Oven" score 0.857 with
+    "damn" and 1.0 without it, so they are one dish either way. De1 of 53e
+    setting it aside was right. Against Roger's "Pulled Pork" it scores
+    0.67 or 0.8, never close.
+- **Cases.** j and k stay as they are. The k shape (three partial pages
+  read first, the fits on the next results page) is a unit test instead of
+  a new case. The orchestrator reruns j and k on qwen after merge.
+- **Tests.**
+  - `test/curatorOnlinePicks.test.ts`, "the read budget (56e)":
+    - `fetchedNothing` on the w03 transcripts' own error words;
+    - `go/v1` rows never read, with the Bayless-shaped page after them read;
+    - four reads that fetched nothing (loopback sites that hang up on
+      every connection, kept listening so no other fixture gets their
+      port), three forgiven, the fourth and a shop page counted, so 9 reads
+      and the cap;
+    - a dropped site's read through `inspectUrl`, whose real message
+      `fetchedNothing` matches;
+    - k's shape: three partial pages, then the fits on page 2, picked in
+      their place;
+    - no more fits: the partial pages offered, the fit first, misses
+      marked;
+    - partial pages making N with two videos after them: no video read, no
+      search for a video's dish, only the two searches for more (the
+      review's gate).
+
+    Two existing tests changed with De3, and in both the code is right, not
+    the old expectation. "A check" now expects the page whose lines name
+    potatoes first. 53e's "lets a page of the same dish stand in" (De1-2)
+    now holds the turkey croquettes, which list mashed potatoes, before
+    Laylita's ham croquettes, which stand in for The Noshery's. Before 56e
+    that check kept the model's order. The stand-in path it pins is
+    unchanged. The first CI run of the new tests found nothing searched.
+    They ran on an empty content directory, which has no indexes (F30),
+    while every other run test in the file seeds a recipe first; now they
+    seed one too.
+
+  - `test/agentWebTools.test.ts`: dotless rows dropped before `maxResults`;
+    `unreachableHost` keeps IP literals.
+- **Gates.** CI. Nothing ran locally: the machine was short on memory (about
+  2.4 GB free against the heavy slot's 6 GB floor), so the queued targeted
+  vitest was stopped before it started. No Playwright either, since no page
+  changed.
+- **Roger to confirm.**
+  - A read that fetched nothing now shares the 3 forgiven reads with HTTP
+    refusals (at most 9 pages a run). Is that cap still right with bing and
+    brave on?
+  - With "includes potatoes" asked, the plan keeps reading until 3 pages
+    name potatoes, or the reads run out. It may now read up to 6 (9) pages
+    where it stopped at 3. Is the extra time all right?
+
 ## w03 — The curator cases on qwen3.5:9b
 
 The rerun owed since 55c: cases e–q2, twice each, on main `69c69ce4` with
