@@ -28,6 +28,7 @@ import {
 } from "../../config/site";
 import { HeaderNav, FooterNav, PhoneTabBar, type FooterColumn } from "./nav";
 import { fontVariables } from "./fonts";
+import { footerYear } from "./footerYear";
 import { HOLIDAYS_HREF, SITE_NAV } from "./siteNav";
 import { recipePages } from "../../controller/data/readRecipePages";
 import { tagTermReads } from "../../controller/data/readTagTerms";
@@ -231,7 +232,7 @@ async function SiteFooter({ ownerLinks, footer }: SiteFooterProps) {
     footerMenu?.items || withHolidays(defaultFooterItems, hasHolidays);
   const columns = buildFooterColumns(footerItems);
   const { title, description } = getSiteConfig();
-  const year = new Date().getFullYear();
+  const year = footerYear();
 
   return (
     <footer className="mt-auto w-full border-t border-border bg-card print:hidden">
