@@ -337,6 +337,224 @@ merges, because it builds on 56a's card for several changes.
 
 ### Results
 
+**Decisions (56b)**
+
+- **Db1 — Only an ask that starts by taking a dish off a plan is split**
+  (`intents/compound.ts`, `splitAsk`, D3: no model call). That is 55c's
+  `removalAsk` with a `rest`, whose head the rules place in the plan intent
+  — exactly the asks Dc2-2 held nothing for. Every other ask runs as
+  before: "put the pernil on the shopping list and I bought eggs", "plan
+  Christmas with the pernil and the ham" and "take the eggs off the
+  shopping list and give me a plan for 8" are not split. Widening it is a
+  next step, not this phase's: a compound ask that leads with anything else
+  was never refused, so splitting it would change asks that work today.
+- **Db2 — What a part is.** The rest is read part by part:
+  - another removal ("… and take the pernil off my Christmas plan"), by
+    `removalAsk` again (its own rest read the same way);
+  - else a clause that leads with an ask's own word (`ASK_LEAD`: "give",
+    "put", "add", "feature", "find", "I bought", "what can I make" …) and
+    that `guessIntent`'s rules place in an intent a plan in code runs
+    (online, mine, plan, homepage, pantry, shopping). A new clause starts
+    only where `CLAUSE` (", and …", "and then …", "then …", "but …", "also
+    …") is followed by such a word, so an "and" before "the rolls" stays in
+    its part.
+
+  So 56a's dish list ("the turkey and the stuffing") is the removal's own
+  part, Dc2-2's "my soup and salad plan" is a plan's name, and "give me a
+  plan with the ham and the rolls" is one plan. At most four parts
+  (`PARTS_MAX`).
+
+- **Db3 — Unsure is 55c's answer, saying what it couldn't read.** When a
+  part reads as no ask of its own — no intent's rule places it ("add the
+  ham", "keep the gravy"), it is the loop's (organize: "tag the soups as
+  winter"), it leads with no ask's word ("and the pernil off the Christmas
+  plan": never a new plan with the pernil on it), it points back at another
+  part ("put **it** on the shopping list"), a removal the rules can't read,
+  or a fifth part — the whole ask holds nothing (D2) and Dc2-2's note adds
+  "I couldn't tell what “add the ham” asks for on its own." An online part
+  where there is no web search (the Pi) holds nothing too: "“find me 3 new
+  turkey recipes online” can't run here: it finds recipes on the web, and
+  there is no web search here (RECIPE_SEARCH_URL)."
+- **Db4 — Each part through its own intent, in one job, whatever the whole
+  ask guessed.** "…, then put the pernil on the shopping list" guesses the
+  list's (54c's rule order) and "… and I bought eggs" the pantry's; the
+  split runs first in `runIntentPlan` (`runAsked`), so part 1 is still the
+  removal. Each part runs under `IntentRun.asPart`: the plan reads the
+  part's words as its prompt (the model read, the judge's "The person
+  asked"), and the part's tool calls are its own (`call_plan_<n>` ids,
+  kept on the outcome). The run's intent row still shows the whole ask's
+  guess; the live steps add "Read the ask as its parts" (`intent.split`,
+  `planSteps.ts`'s `SPLIT`) and each part's intent's steps in the parts'
+  order.
+- **Db5 — The occasion is carried into a later new plan that names
+  none.** A removal part's occasion is the holiday its plan phrase names
+  ("the Thanksgiving plan"), else the holiday the plan it took a dish off
+  is tagged with; a new-plan part's is the one its own words name. A later
+  part that makes a new plan and names no holiday takes the nearest earlier
+  one (`runPlan`'s `PlanCarried.holiday`), so "a plan for 8" after "the
+  Thanksgiving plan" is a Thanksgiving plan for 8 from its menu, tagged
+  thanksgiving. Nothing is carried into a removal, the list, the pantry or
+  the homepage, and nothing when the earlier plan has no holiday (a week's
+  plan, "Connor's Birthday"): then "give me a plan for 8" is planned as it
+  would be on its own.
+- **Db6 — A later new plan leaves out what an earlier part takes off.**
+  The rows held to come off, and any recipe whose name has every word the
+  ask used for the dish (`leftOut`, `nameWords`): "the turkey" leaves out
+  Roast Turkey and Slow Cooker Turkey Breast, so the new plan never puts a
+  turkey back by another recipe. This holds even when the dish wasn't on
+  the plan (the person still asked for it gone). It applies to what the
+  plan picks — the menu's dishes per course and a search's — never to a
+  dish the later part names itself ("… and give me a plan with the turkey
+  breast" keeps it).
+- **Db7 — The answer lists the parts, then each part's answer.** "I read
+  two things in your ask. Each is held on its own, to save or skip by
+  itself:", the numbered parts in the ask's words with what each carried
+  ("2. give me a plan for 8 (for Thanksgiving, from part 1; leaving out
+  anything named “turkey” (Roast Turkey), which part 1 takes off)"), then
+  "**1. Take the turkey off the Thanksgiving plan**" and part 1's own
+  answer, and so on.
+- **Db8 — The outcome is the parts** (`PartsOutcome`, `kind: "parts"`):
+  each part's words, intent, what it carried, its own answer, its own
+  outcome (the same `ChangesOutcome`, `PlanOutcome` … a part run alone
+  gives) and its calls' ids. `RunView` takes it whatever the run's intent.
+- **Db9 — One card per part; no Save all across parts.** `ResultCards`
+  draws a "Part N · <intent>" card per part with its words as the heading,
+  "From earlier in your ask: …" when it carried something, and the part's
+  own cards inside (`OneResult`: 54c's change cards, 56a's list, the plan
+  card — reused, not forked), each with its own heads-up from its own
+  answer. A part with two or more held changes keeps 56a's per-row Save
+  and Skip and its bulk button, which says **"Save all in this part"** and
+  "Saves the 2 changes still held in this part." There is no run-level
+  Save all: deciding one part never decides another.
+- **Db10 — The curator approves nothing itself in a compound ask.** 53b's
+  preferred-source self-approval is off while parts run (`asPart`): every
+  write of every part waits for Roger (D2).
+- **Db11 — The case runner: a `parts` kind; cases s and s2.** A `parts`
+  case lists 2–4 parts, each a `change` or `plan` case's fields (parsed as
+  one), scored by `checkParts` on that part's own calls (the outcome's
+  `parts[i].calls`) and its own answer; a part holding anything but its
+  own tool, a held call no part owns, or a run that wasn't split misses;
+  `answerIncludes` reads the whole answer. A `plan` case gains `exclude`
+  (slugs the plan must not hold) and `answerIncludes`. `CallRecord` gains
+  the call's `id`.
+  - **s**, "take the cranberry curd tart off the Thanksgiving plan and give
+    me a plan for 8": the scratch clone's Thanksgiving plan (cranberry curd
+    tart, salted caramel, pouding chômeur) has no turkey, so case s takes
+    off a dish it has. Part 1: one held `group_remove_item {thanksgiving,
+cranberry-curd-tart}`; part 2: one held `group_create` tagged
+    thanksgiving, at least two items, every one at 8 servings, without the
+    tart; nothing else held; the answer names both parts.
+  - **s2** is Roger's own words, "take the turkey off the Thanksgiving plan
+    and give me a plan for 8": part 1 holds nothing and says the plan has
+    no turkey; part 2 is the Thanksgiving plan for 8 without any of the
+    scratch clone's turkeys (Lagerstrom Roast Turkey is its menu's main).
+- **Db12 — 56c's replace that goes on.** 56c (#411) was not merged when
+  56b was committed (`89f97bdc`), so a replace that goes on ("replace my
+  Christmas plan with the pernil and take the turkey off my Thanksgiving
+  plan") still holds nothing by its Dc11.
+
+**Code** (editor):
+
+- `controller/agent/intents/compound.ts` (new): `splitAsk` (`readParts`,
+  `readOne`, `askBoundary`, `ASK_LEAD`, `BACK`), `runCompound` (the carried
+  occasion and leave-out, the answer), `PartsOutcome`, `OutcomePart`.
+- `intents/index.ts`: `runAsked` (the split before any intent's plan, the
+  unsure and no-web-search answers) and `runPart`; `IntentOutcome` gains
+  `PartsOutcome`.
+- `intents/runner.ts`: `prompt` and `autoApprove` are getters;
+  `asPart(words, fn)` runs one part and returns its call ids.
+- `intents/plan.ts`: `runPlan(run, carried)` with `PlanCarried`
+  (`holiday`, `leaveOut`), `LeaveOut` and `leftOut`.
+- `intents/planRemove.ts`: `removalWords`, `CLAUSE` and `CLAUSE_LEAD`
+  exported; `runPlanRemove` returns the rows it held (`removed`); Dc2-2's
+  note says what the split couldn't read (`RemovalAsk.unread`).
+- `planSteps.ts`: the `SPLIT` step and each part's intent's steps.
+- `src/curator/ResultCards.tsx`: `OneResult` (the old switch, shared),
+  `PartsResult`, `PartCard`, `cardCallIds` over parts, `SaveAll`'s
+  `inPart`. `src/curator/RunView.tsx`: a `parts` outcome is shown.
+- `scripts/agentMeasure.ts` (`PartsCase`, `CasePart`, `checkParts`,
+  `PlanCase.exclude` / `answerIncludes`, `CallRecord.id`),
+  `scripts/agent-measure.ts` (scores `parts`), `scripts/curator-cases.json`
+  (s, s2).
+
+**Tests** (stand-in model only, D5):
+
+- `test/curatorCompound.test.ts` (new, 16 tests):
+  - **The split.** Six compound asks read as parts (removal + plan, +
+    list, + pantry, + homepage, two removals, three parts); a dish list, a
+    new plan's "the ham and the rolls", Dc2-2's plan name, two other
+    single removals and three asks that don't start with a removal are not
+    split; six unsure asks name what they
+    couldn't read (no rule, organize, no ask's word, a back-reference).
+    `leftOut` by slug and by every word.
+  - **End to end through `runAgentJob`.** Case s's shape: one held
+    `group_remove_item` and one held `group_create` (Thanksgiving, 8
+    servings, Glazed Ham / Green Beans / Pumpkin Pie: neither turkey),
+    part 1 with no model call, part 2's read given its own words, each
+    part its own calls, the answer's list and headings, nothing written,
+    case s's scorer passing, and the split step first in the live steps.
+    Review subsets: save part 1 alone (the turkey comes off, the create
+    stays pending), then skip part 2 (no new plan); save part 2 alone (the
+    old plan keeps its turkey). A list part under the list's guess, a
+    pantry part, two removals with no model call, a part naming its own
+    holiday (no occasion carried, the turkey still left out), a dish not
+    on the plan (nothing held for it, still left out by its words), the
+    unsure answer, and an online part with no web search.
+  - **The scorer.** s and s2 parse as `parts`; a single part and an
+    `answer` part are refused; a run not split, a wrong removal, a plan
+    holding an excluded slug, a held call in the wrong part and one no
+    part owns each miss.
+- `test/curatorPlanRemove.test.ts`: two tests pinned Dc2-2 for asks the
+  split now understands, and are updated (D-amendment of Dc2-2):
+  - "holds nothing for a removal that goes on to ask for more (review 2)"
+    now uses "take the turkey out of the Thanksgiving menu **and add the
+    ham**" (unsure) where it had "… and give me a plan for 8" (now split);
+    its "… and then remove the ham" is unchanged.
+  - 56a's "keeps Dc2-2 for a dish list that goes on to ask for more" is now
+    "keeps a dish list whole in part 1 of an ask that goes on (56b)": both
+    removals held in part 1, part 2 the plan.
+- `test/curatorCases.test.ts`: the pinned case list gains s and s2.
+- **Playwright** (`curator-intents.spec`, "56b: a compound ask as two part
+  cards …"): two part cards with their headings and what part 2 carried;
+  part 1's two removals with "Save all in this part"; part 2's plan card
+  with no turkey; the split step done; axe clean. "Save all in this part"
+  posts only part 1's two calls ("Saved 2.", focused) and leaves the plan
+  card pending; Skip on part 2 posts only its create, as `apply: false`,
+  and no button is left. Not run locally (D7); CI's Recipe shards run it.
+
+**Gates.** None run locally: the machine was short on memory and the heavy
+slot admitted no jobs, so on the orchestrator's word no `heavy.sh`, no
+typecheck and no vitest here; ESLint and Prettier ran in the commit hook,
+and CI is the gate. Pure checks with `tsx`: `splitAsk` on 17 asks (as the
+tests pin them) and `parseCases` on the case file (s, s2, their slugs, a
+bad part refused). The scratch clone's slugs for s and s2 exist
+(`cranberry-curd-tart`, the four turkeys).
+
+**Real model:** none. Part 1 of s and s2 makes no model call; part 2 reads
+the ask on the model, so the orchestrator scores s and s2 on qwen3.5:9b in
+the w03 rerun.
+
+#### Roger to confirm (56b)
+
+1. Db1: only an ask that **starts** by taking a dish off a plan is split.
+   "Put the pernil on the shopping list and I bought eggs" still runs as
+   one ask (the list's), as it did before 56b.
+2. Db3: when one part can't be read ("… and add the ham"), the whole ask
+   holds nothing — the readable part isn't held alone.
+3. Db5: "a plan for 8" after "the Thanksgiving plan" is a **Thanksgiving**
+   plan for 8, from its menu — not a copy of the Thanksgiving plan for 8
+   people.
+4. Db6: the new plan leaves out anything named with the words you used
+   ("the turkey" leaves out every turkey recipe, Turkey Gravy too), even
+   when the dish wasn't on the plan you named.
+5. Db9: each part's bulk button is "Save all in this part"; there is no
+   button that saves every part at once.
+6. Db10: in a compound ask the curator never imports from a preferred
+   source on its own, even with that setting on.
+7. Db11: case s takes the cranberry curd tart off (the scratch
+   Thanksgiving plan has no turkey); s2 keeps your turkey words and
+   expects nothing held for part 1.
+
 ## 56c — Replace a plan, with before and after (54 b01)
 
 "Replace my Christmas plan with …" is recognised in code. The new list is
