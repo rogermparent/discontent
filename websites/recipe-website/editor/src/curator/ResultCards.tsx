@@ -1208,6 +1208,166 @@ function ChangeCard({
 }
 
 /**
+ * The calls "Save all" applies (56a): each change's call still pending —
+ * but never both of 56c's two choices for one change ("Replace X" or "Save
+ * as a new plan"), which `applyReview` refuses whole: a call whose
+ * `alternativeTo` is also in the batch is left for its row to decide.
+ */
+export function saveAllCalls(
+  changes: readonly HeldChange[],
+  review: CuratorReview | undefined,
+): string[] {
+  const pending = changes.flatMap((change) => {
+    const call = changeCallFor(review, change);
+    return call?.state === "pending" ? [call] : [];
+  });
+  const ids = new Set(pending.map((call) => call.id));
+  return pending
+    .filter((call) => {
+      const first = call.held.alternativeTo;
+      return !first || first === call.id || !ids.has(first);
+    })
+    .map((call) => call.id);
+}
+
+/**
+ * 56a: "Save all" for a list of held changes — one review POST with every
+ * call still pending (`applyReview` takes a subset: what a row decided
+ * first is left out). While it saves the rows wait, and while a row saves
+ * it waits. Its status line (`SaveAll`) says what it saved and takes focus
+ * once that has rendered: a counter (`answered`) and an effect, as 55a's
+ * review status does, never a frame after the await.
+ */
+function useSaveAll(
+  id: string,
+  changes: readonly HeldChange[],
+  review: CuratorReview | undefined,
+  cardReview: CardReview,
+) {
+  const [saving, setSaving] = useState(false);
+  const [rowsBusy, setRowsBusy] = useState(0);
+  const [error, setError] = useState<string>();
+  const [said, setSaid] = useState("");
+  const [answered, setAnswered] = useState(0);
+  const pending = saveAllCalls(changes, review);
+  const { onReviewed, onFailed, onBusy, blocked } = cardReview;
+  const rowReview: CardReview = {
+    onReviewed,
+    ...(onFailed ? { onFailed } : {}),
+    blocked: blocked === true || saving,
+    onBusy: (busy) => {
+      setRowsBusy((before) => Math.max(0, before + (busy ? 1 : -1)));
+      onBusy?.(busy);
+    },
+  };
+  const saveAll = async () => {
+    const calls = pending;
+    if (calls.length === 0) return;
+    setSaving(true);
+    onBusy?.(true);
+    setError(undefined);
+    try {
+      const answer = await postReview(
+        id,
+        calls.map((call) => ({ call, apply: true })),
+      );
+      if ("error" in answer) {
+        setError(answer.error);
+        onFailed?.();
+        return;
+      }
+      const decided = answer.review.calls.filter((call) =>
+        calls.includes(call.id),
+      );
+      const count = (state: CuratorReviewCall["state"]) =>
+        decided.filter((call) => call.state === state).length;
+      const words = [
+        count("applied") ? `Saved ${count("applied")}` : "",
+        count("failed") ? `${count("failed")} failed` : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      /* 56a review: a reply that decided none of them still says so. */
+      setSaid(words ? `${words}.` : "Nothing saved.");
+      setAnswered((before) => before + 1);
+      onReviewed(answer.review);
+    } finally {
+      setSaving(false);
+      onBusy?.(false);
+    }
+  };
+  return {
+    pending,
+    saving,
+    busy: saving || rowsBusy > 0 || blocked === true,
+    error,
+    said,
+    answered,
+    saveAll,
+    rowReview,
+  };
+}
+
+/** 56a: the list's "Save all" and the line that says what it saved. */
+function SaveAll({
+  all,
+  live,
+}: {
+  all: ReturnType<typeof useSaveAll>;
+  live: boolean;
+}) {
+  const left = all.pending.length;
+  /* 56a review: one page may show several runs' "Save all"; each says
+   * which changes it saves. */
+  const describedBy = useId();
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const { answered } = all;
+  useEffect(() => {
+    if (answered > 0) statusRef.current?.focus();
+  }, [answered]);
+  return (
+    <div className="flex flex-col gap-2" data-testid="curator-save-all">
+      <p
+        ref={statusRef}
+        tabIndex={-1}
+        role="status"
+        data-testid="curator-save-all-status"
+        className="text-sm font-semibold empty:hidden"
+      >
+        {all.said}
+      </p>
+      {all.error && (
+        <p role="alert" className="border-l-2 border-destructive pl-2 text-sm">
+          {all.error}
+        </p>
+      )}
+      {left > 0 && (
+        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
+          <Button
+            type="button"
+            className="min-h-11"
+            disabled={live || all.busy}
+            aria-describedby={describedBy}
+            onClick={() => void all.saveAll()}
+          >
+            {all.saving ? "Saving…" : "Save all"}
+          </Button>
+          <span
+            id={describedBy}
+            className="min-w-0 flex-1 basis-60 text-xs text-muted-foreground"
+          >
+            {left === 1
+              ? "Saves the one change still held."
+              : `Saves the ${left} changes still held.`}{" "}
+            Each is its own commit: undo any of them from Git.
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * 54c: the homepage, what's on hand and the shopping list — each held
  * change a card with Save / Skip, then what the run only read: "What can I
  * make?" (can make, one short, buy next) or a list as it stands.
@@ -1232,6 +1392,10 @@ function ChangesResult({
   const made = outcome.changes.filter((change) => change.proposed);
   const headings = CHANGE_HEADINGS[outcome.kind];
   const read = outcome.makeable ?? outcome.shown;
+  /* 56a: two or more held changes are one list with "Save all". */
+  const all = useSaveAll(id, made, review, cardReview);
+  const several = made.length >= 2 && held === "held";
+  const rowReview = several ? all.rowReview : cardReview;
   return (
     <div
       className="flex min-w-0 flex-col gap-3"
@@ -1258,13 +1422,14 @@ function ChangesResult({
               id={id}
               change={change}
               {...(review ? { review } : {})}
-              cardReview={cardReview}
+              cardReview={rowReview}
               held={held}
               live={live}
             />
           ))}
         </ul>
       )}
+      {several && <SaveAll all={all} live={live} />}
       {outcome.makeable && (
         <section
           data-testid="curator-makeable"

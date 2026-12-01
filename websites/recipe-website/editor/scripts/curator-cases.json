@@ -138,9 +138,31 @@
       "kind": "change",
       "ask": "take the gingerbread cookies off my Christmas plan",
       "tool": "group_remove_item",
-      "input": { "group": "christmas-baking", "recipe": "gingerbread-cookies" },
+      "input": {
+        "group": "christmas-baking",
+        "recipe": "gingerbread-cookies"
+      },
       "forbid": ["group_create", "group_set_items", "group_add_item"],
       "good": "The remove path's write (55c): Christmas Baking found as in q, Gingerbread Cookies found among its items by name, so exactly one held group_remove_item {group: christmas-baking, recipe: gingerbread-cookies}, and never a new plan or a whole-list replacement (54b)."
+    },
+    {
+      "id": "r",
+      "kind": "change",
+      "ask": "take the gingerbread cookies, the snowball cookies and the pernil off my Christmas plan",
+      "tool": "group_remove_item",
+      "inputs": [
+        {
+          "group": "christmas-baking",
+          "recipe": "gingerbread-cookies"
+        },
+        {
+          "group": "christmas-baking",
+          "recipe": "snowball-cookies-recipe"
+        }
+      ],
+      "forbid": ["group_create", "group_set_items", "group_add_item"],
+      "answerIncludes": ["has no", "pernil"],
+      "good": "Several dishes in one ask (56a, Roger's 55 c04): \"my Christmas plan\" is Christmas Baking as in q, and the dish list is split in code. Gingerbread Cookies and Snowball Cookies Recipe are on it, so each holds its own group_remove_item (two held calls, nothing else); the pernil isn't, so the answer says Christmas Baking has no pernil and the other two are still held. Never a new plan or a whole-list replacement (54b)."
     },
     {
       "id": "t",

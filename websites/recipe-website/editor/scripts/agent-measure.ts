@@ -528,6 +528,7 @@ async function measure(
         text,
         commits: facts.commits,
         ...(curatorCase.input ? { input: curatorCase.input } : {}),
+        ...(curatorCase.inputs ? { inputs: curatorCase.inputs } : {}),
         ...(curatorCase.names ? { names: curatorCase.names } : {}),
         ...(curatorCase.none ? { none: true } : {}),
         ...(curatorCase.forbid ? { forbid: curatorCase.forbid } : {}),
