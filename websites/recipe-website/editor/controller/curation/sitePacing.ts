@@ -201,17 +201,6 @@ export class SiteState {
 
 const processState = new SiteState();
 
-/**
- * Forget this process's dropped sites (56e, De4) — for the case runner
- * (`scripts/agent-measure.ts`) between two runs, so a site the first run's
- * reads dropped does not skew the second. The clocks and lines stay (the
- * polite gap holds across runs); a machine drop still on disk is read again
- * on the next request. Nothing in the editor calls it.
- */
-export function forgetProcessSiteDrops(): void {
-  processState.droppedUntil.clear();
-}
-
 /** The clock pacing runs on: the real one, or a test's. */
 export interface Pacing {
   now(): number;

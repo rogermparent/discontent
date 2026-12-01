@@ -80,7 +80,12 @@ import {
   checkNewImports,
   parseCases,
 } from "../websites/recipe-website/editor/scripts/agentMeasure";
-import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
+import { paceKey, sourceUrlKey } from "recipe-website-common/util/roundupPage";
+import { inspectUrl } from "../websites/recipe-website/editor/controller/curation/inspect";
+import {
+  siteResource,
+  writeSiteDrop,
+} from "../websites/recipe-website/editor/controller/jobs/queue";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -501,6 +506,8 @@ const MAIN =
 const BY_ROUX = "Thanksgiving croquettes bechamel roux gravy recipe";
 const BY_POTATO = "Thanksgiving croquettes potatoes recipe";
 const BY_SALTINE = "Thanksgiving croquettes saltine crumb coating recipe";
+/* The saltine search for qwen's read of k (`K_READ`). */
+const BY_SALTINE_K = "Thanksgiving croquettes saltine crumbs coating recipe";
 
 const HAM = ["3 tbsp butter", "3/4 cup flour", "8 oz ham", "1 cup milk"];
 
@@ -1824,12 +1831,17 @@ describe("online: more pages when the first fall short (53g, Dg3, Dg4)", () => {
 /* 56e: the read budget (the w03 misses j and k, 2026-12-01)           */
 /* ------------------------------------------------------------------ */
 
-/** A loopback URL nothing listens on: a read of it fetches nothing. */
-async function closedSite(key: string): Promise<string> {
+/**
+ * A loopback site that hangs up on every connection: a read of it fetches
+ * nothing. It stays listening (closed with the rest), so its port is never
+ * handed to another server of the test (review).
+ */
+async function hangUpSite(key: string): Promise<string> {
   const server = createServer();
+  server.on("connection", (socket) => socket.destroy());
+  servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
   return `http://127.0.0.1:${port}/${key}`;
 }
 
@@ -1924,7 +1936,7 @@ describe("the read budget (56e)", () => {
 
   it("forgives reads that fetched nothing up to the cap; a shop page counts (De2)", async () => {
     const closed = await Promise.all(
-      ["c1", "c2", "c3", "c4"].map((key) => closedSite(key)),
+      ["c1", "c2", "c3", "c4"].map((key) => hangUpSite(key)),
     );
     const shop = await shopSite("rub");
     const at = await sitesOf({
@@ -2097,5 +2109,59 @@ describe("the read budget (56e)", () => {
         ["bechamel or roux gravy", "potatoes", "saltine crumbs coating"],
       ],
     ]);
+  });
+
+  it("reads no video past partial pages that make N, and stays in the cap (56e review)", async () => {
+    const at = await sitesOf(PARTIAL);
+    const asked = await pagedSearchOf({
+      [K_MAIN]: [
+        ...partialRows(at),
+        {
+          title: "Thanksgiving Leftover Croquettes (VIDEO)",
+          url: "https://www.youtube.com/watch?v=HLnkypjNtvg",
+        },
+        {
+          title: "Turkey and Potato Croquettes",
+          url: "https://vimeo.com/123456789",
+        },
+      ],
+    });
+    const { chat } = standInChat({
+      intent_online_ask: K_READ,
+      intent_online_pick: pickPartials,
+    });
+    const { result, records } = await run(ASK, chat);
+    expect(result.stopReason).toBe("done");
+    /* The three pages are read; no video, and no stand-in search for a
+     * video's dish (each would read up to three pages outside the cap).
+     * Only the searches for more pages, inside it. */
+    expect(inspected(records)).toEqual([at.dennis, at.stuffing, at.ham]);
+    expect(asked).toEqual([
+      K_MAIN,
+      BY_ROUX,
+      BY_POTATO,
+      BY_SALTINE_K,
+      "best Thanksgiving croquettes recipe",
+      `${K_MAIN}#2`,
+      "best Thanksgiving croquettes recipe#2",
+    ]);
+    expect(heldUrls(records)).toEqual([at.dennis, at.stuffing, at.ham]);
+  });
+
+  it("forgives a dropped site's read by what inspect really says (De2)", async () => {
+    /* A site another process dropped: the read stops before any fetch. */
+    const url = "https://www.dropped-56e.example/croquettes/";
+    await writeSiteDrop(siteResource(paceKey(url)!), {
+      until: Date.now() + 60_000,
+      reason: "refused twice (HTTP 403)",
+    });
+    const error = await inspectUrl(url, { llm: "off" }).then(
+      () => undefined,
+      (failed: unknown) => failed,
+    );
+    expect(error).toBeInstanceOf(Error);
+    const message = (error as Error).message;
+    expect(message).toMatch(/is dropped for now/);
+    expect(fetchedNothing(message)).toBe(true);
   });
 });

@@ -204,7 +204,13 @@ The fixes are rules, with no model calls added (D3, D5).
   through one `forgive` under the same `ONLINE_REFUSED_FREE` (3). So a run
   still reads at most 9 pages. A page that came back without a recipe (a
   shop page, `partial`) still counts. A stopped run, a busy lock or an error
-  after the fetch is not forgiven.
+  after the fetch is not forgiven. The match is on words, not a code
+  (review): `SiteDroppedError` and `inspect`'s fetch failure are both
+  `import_failed`, and a new code would change the tools' documented error
+  codes. A test drives the real dropped-site path (`inspectUrl` on a site
+  with a machine drop) and checks that its message is the one matched, so a
+  reworded message fails there. The risk: a new fetch failure worded
+  otherwise would count again, which is the behaviour before 56e.
 - **De3 — With an ingredient asked for, only pages that name it count
   towards "enough".** The one-word ingredient constraints
   (`constraintIngredients`, Dg5: "includes potatoes") are what code can
@@ -212,29 +218,30 @@ The fixes are rules, with no model calls added (D3, D5).
   each of them. This holds even when no other page lists the ingredient, so
   three croquettes without potatoes are not enough. A page with no
   ingredient lines fits, because the code never marks a miss it cannot see
-  (Dg5's review). The checks that ask "is that enough?" (`searchForMore`,
-  its loop, and the video gate) now count fits, so reading and the searches
-  for more go on until N pages fit or the reads run out. With more than N
-  read, the pick chooses. Dg5's "more of them first" sort now runs whenever
+  (Dg5's review). `searchForMore` and its loop now count fits, so the
+  searches for more and their reads (inside the cap) go on until N pages
+  fit or the reads run out. The video gate still counts the pages read
+  (review): a video past it searches for its dish and reads up to three
+  pages outside the cap, so partial pages making N must not let each video
+  spend them. A run still reads at most 9 pages, plus a video's stand-ins
+  only when fewer than N pages were read at all, as before. With more than
+  N read, the pick chooses. Dg5's "more of them first" sort now runs whenever
   a constraint is checked, on a check as well as a choice. Partial pages
   still fill in when there are too few fits, marked "misses …" as before.
   The step line says why it searches: "The pages gave 0 of 3 that name
   “potatoes”: searching for more …". A constraint the model judges ("a roux
   gravy", "saltine crumbs coating", "dairy-free") does not hold reading
   back. That stays the pick's call.
-- **De4 — The case runner forgets its own site drops between runs.** The
-  drops are both in-process (`SiteState`) and machine-wide (the queue's
-  `dropped.json`, 38b). So `agent-measure.ts` takes a snapshot of the
-  machine's drops at start (`siteDropSnapshot`, `jobs/queue.ts`). Before
-  every run but the first, it clears this process's
-  (`forgetProcessSiteDrops`, `sitePacing.ts`) and removes the drop files
-  written since (`removeSiteDropsSince`). A drop from before the runner
-  started stays. The last run's drops stay for the machine, so the
-  workstation editor still skips a site that just refused twice.
-  `--keep-site-drops` keeps the old behaviour. The runner keeps the
-  machine's queue directory (a per-run dir would have let qwen runs skip
-  the GPU line). Nothing in the editor calls the three new exports, so its
-  pacing is unchanged.
+- **De4 — The case runner keeps the site drops (brief item 6 not
+  built).** Back-to-back runs do carry run 1's drops into run 2 (the
+  diagnosis stands): a drop lives in the process (`SiteState`) and on the
+  machine's queue (`dropped.json`, 38b). A first version cleared both
+  between runs. The review turned it down. It would delete drops that other
+  processes (the workstation editor, the MCP server, a CLI import) wrote
+  during a long rerun, and it would ask every site that refused twice once
+  more per run, against 30-D5. After De2 the reset buys nothing: a "dropped
+  for now" read is forgiven under the same cap, so run 2 loses no read to
+  it. The runner and the queue are unchanged.
 - **Optional items, left out.**
   - _Off-topic rows for the per-constraint searches_ (a title sharing no
     word with the subject). The rule would not have caught the examples:
@@ -254,21 +261,25 @@ The fixes are rules, with no model calls added (D3, D5).
   - `test/curatorOnlinePicks.test.ts`, "the read budget (56e)":
     - `fetchedNothing` on the w03 transcripts' own error words;
     - `go/v1` rows never read, with the Bayless-shaped page after them read;
-    - four reads that fetched nothing (closed loopback ports), three
-      forgiven, the fourth and a shop page counted, so 9 reads and the
-      cap;
+    - four reads that fetched nothing (loopback sites that hang up on
+      every connection, kept listening so no other fixture gets their
+      port), three forgiven, the fourth and a shop page counted, so 9 reads
+      and the cap;
+    - a dropped site's read through `inspectUrl`, whose real message
+      `fetchedNothing` matches;
     - k's shape: three partial pages, then the fits on page 2, picked in
       their place;
     - no more fits: the partial pages offered, the fit first, misses
-      marked.
+      marked;
+    - partial pages making N with two videos after them: no video read, no
+      search for a video's dish, only the two searches for more (the
+      review's gate).
 
     The existing "a check" test now expects the page whose lines name
     potatoes first (De3).
 
   - `test/agentWebTools.test.ts`: dotless rows dropped before `maxResults`;
     `unreachableHost` keeps IP literals.
-  - `test/queue.test.ts`: the runner's forget keeps a drop from before and
-    removes only its own.
 - **Gates.** CI. Nothing ran locally: the machine was short on memory (about
   2.4 GB free against the heavy slot's 6 GB floor), so the queued targeted
   vitest was stopped before it started. No Playwright either, since no page
@@ -280,9 +291,6 @@ The fixes are rules, with no model calls added (D3, D5).
   - With "includes potatoes" asked, the plan keeps reading until 3 pages
     name potatoes, or the reads run out. It may now read up to 6 (9) pages
     where it stopped at 3. Is the extra time all right?
-  - The case runner now forgets its own site drops between runs (and
-    removes their `dropped.json` from the machine's queue), but keeps the
-    last run's. Is that all right, given 30-D5's politeness?
 
 ## w03 — The curator cases on qwen3.5:9b
 

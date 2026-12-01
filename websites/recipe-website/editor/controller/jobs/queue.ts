@@ -480,50 +480,6 @@ export async function writeSiteDrop(
   });
 }
 
-/**
- * The site drops written in `dir` (56e, De4): each drop file's text, by its
- * resource's directory name. For the case runner, which forgets the drops
- * its own runs wrote (`removeSiteDropsSince`); the editor never calls it.
- */
-export async function siteDropSnapshot(
-  dir: string = queueDirectory(),
-): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  let names: string[];
-  try {
-    names = await readdir(dir);
-  } catch {
-    return out;
-  }
-  for (const name of names) {
-    if (!name.startsWith("site")) continue;
-    try {
-      out.set(name, await readFile(path.join(dir, name, DROPPED), "utf8"));
-    } catch {
-      /* No drop here. */
-    }
-  }
-  return out;
-}
-
-/**
- * Remove the site drops in `dir` that `before` (a `siteDropSnapshot`) did not
- * hold as they are now (56e, De4): the ones written since. Answers the
- * directory names whose drop went. A drop that was there before stays.
- */
-export async function removeSiteDropsSince(
-  before: ReadonlyMap<string, string>,
-  dir: string = queueDirectory(),
-): Promise<string[]> {
-  const removed: string[] = [];
-  for (const [name, text] of await siteDropSnapshot(dir)) {
-    if (before.get(name) === text) continue;
-    await rm(path.join(dir, name, DROPPED), { force: true });
-    removed.push(name);
-  }
-  return removed;
-}
-
 export interface QueueSnapshot {
   resource: QueueResource;
   holder?: SlotRecord;

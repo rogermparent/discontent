@@ -46,8 +46,10 @@
  *    now, a refused connection (`fetchedNothing`) — is forgiven the same
  *    way, under the same cap. 56e (De3): with constraints read in code (a
  *    one-word ingredient, Dg5), only the pages that name them count towards
- *    "enough" (`fitsAsked`): reading and the searches for more go on until N
- *    pages fit, or the reads run out.
+ *    "enough" (`fitsAsked`): the searches for more and their reads go on
+ *    until N pages fit, or the reads run out; a video is still read only
+ *    while the pages read are fewer than N (review: its stand-in reads are
+ *    outside the cap).
  * 6. **The model picks N** with a one-line reason each, from the pages read;
  *    its answer is checked (a number it was shown, once each, at most N).
  *    53e (De4): when the ask names constraints, the model gets them,
@@ -1074,11 +1076,11 @@ export async function runOnline(run: IntentRun): Promise<{
     );
   /** Whether the pages read give the count — the count that fit (De3). */
   const enough = () => fitting().length >= count;
-  /** "The pages gave 2 of 3", or "… 1 of 3 that name “includes potatoes”". */
+  /** "The pages gave 2 of 3", or "… 1 of 3 that name “potatoes”". */
   const gaveWords = () => {
     const fit = fitting().length;
     return fit < good.length
-      ? `The pages gave ${fit} of ${count} that name ${ingredientAsks.map(({ constraint }) => `“${constraint}”`).join(" and ")}`
+      ? `The pages gave ${fit} of ${count} that name ${ingredientAsks.map(({ alternatives }) => `“${alternatives.join(" or ")}”`).join(" and ")}`
       : `The pages gave ${good.length} of ${count}`;
   };
   /**
@@ -1275,10 +1277,14 @@ export async function runOnline(run: IntentRun): Promise<{
     if (readCount >= ONLINE_INSPECT_MAX) break;
     /* A video only when the pages leave fewer than asked for (Db12)… */
     if (candidate.video && !wantsVideo) {
-      if (enough()) break;
+      /* 56e review: the gate stays the pages read, not the fits — a video
+       * past it runs a search for its dish and up to three reads outside the
+       * cap, so partial pages making N would let each video spend them.
+       * Reading on for fits is `searchForMore`'s, inside the cap. */
+      if (good.length >= count) break;
       /* 53g review: more of the pages' own results before any video. */
       await searchForMore();
-      if (enough() || readCount >= ONLINE_INSPECT_MAX) break;
+      if (good.length >= count || readCount >= ONLINE_INSPECT_MAX) break;
       /* …and no page gives its dish (52e, De1). */
       const dish = videoDish(candidate.title);
       const given = good.find((page) => closeRecipeName(page.name ?? "", dish));
