@@ -78,6 +78,29 @@ moves**. Real readers see the real year. A date-fixed alternative
   to do; `BASELINE_YEAR` only needs changing if someone wants the footer in a
   redrawn baseline to read a different year (then redraw all).
 
+**The 2027-01-02 forced-date run (53 failed) was two harness artifacts, not
+time bombs.**
+
+- _Signed-in tests to `/login`:_ the worktree had no `editor/.env.local`
+  (the log's first line: "No such file"), so `AUTH_SECRET` was empty and
+  every sign-in died with `BetterAuthError: You are using the default secret`
+  (159 hits). Sign-in is by the UI each test (no committed session, cookie
+  or storageState; the one user fixture is a bcrypt hash), so nothing in the
+  suite carries a date. With `.env.local` copied in, `footer.spec` "Sign Out
+  replaces Sign In" passes at 2027-01-02. Trap: `docker-pw-faketime.sh`
+  silently reads an empty secret; copy `.env.local` first (as CLAUDE.md says
+  for worktrees).
+- _Homepage visuals:_ the masked date eyebrow (`TodayLine`'s `<time>`, empty
+  until hydration) was measured at its empty 160 px box and the text
+  ("WEDNESDAY 18 NOVEMBER", ~187 px) filled in after. Under faketime the
+  first attempt of each homepage test fails this way and the retry passes
+  (2027-01-02: 3 flaky, rest pass). The same failure happens under faketime
+  at **2026-12-02**, and a real-clock Docker run of the same six specs passes
+  first try, so it is the faketime harness (a slow cold hydration), not the
+  year: on real CI at 2027-01-02 the browser is pinned to `BASELINE_DAY` and
+  the text is the same. No code change. If the race ever shows on CI, wait
+  for the eyebrow's text before `snapshotPage` (or `fixWidth` the eyebrow).
+
 **Roger to confirm:** pinning the year in the test servers (rather than
 masking) is fine; export (`recipe-website`) has no visual specs, so it
 isn't pinned.
