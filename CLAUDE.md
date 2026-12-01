@@ -53,9 +53,12 @@ picked import from a preferred source, which the curator approves itself
 (53b, a switch in Settings). Since 54c the homepage strip, what's on hand
 and the shopping list are plans too: the thing named is found in code, what
 is already so is said, and each change is one held write with a Save card
-(`unfeature`, `inventory_set` and `shopping_clear` stay held back). The
-workstation curator runs `RECIPE_AGENT_MODEL` (qwen3.5:9b). See
-`agent-epic-51.md` and `agent-epic-54.md`.
+(`unfeature`, `inventory_set` and `shopping_clear` stay held back). Since
+55c, "take X off my Y plan" finds the plan and the dish in code and holds
+one `group_remove_item`; it never makes a plan, and an ask it can't read
+holds nothing. The workstation curator runs `RECIPE_AGENT_MODEL`
+(qwen3.5:9b). See `agent-epic-51.md`, `agent-epic-54.md` and
+`agent-epic-55.md`.
 
 The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
 runs an ask through the workstation editor's `/curator` instead of doing the
@@ -341,11 +344,20 @@ survives a cleared context.
   "search returned nothing" (53f), and four qwen regressions the case
   rerun caught (53g). Cases e–k pass on qwen3.5:9b; the confirm page is in
   the Close-out.
-- `websites/recipe-website/docs/agent-epic-54.md` — epic 54 (in progress,
-  2026-11-30): Roger's epic 53 answers — a taken slug offered, the
-  proactive suffix an advanced setting (54a); the open loop can't overwrite
-  a meal plan (54b); the homepage strip, the pantry and the shopping list
-  through `/curator` (54c).
+- `websites/recipe-website/docs/agent-epic-54.md` — epic 54, closed
+  2026-12-01 (main `2814b30e`): Roger's epic 53 answers built — a taken
+  slug offered, the proactive suffix an advanced setting (54a); the open
+  loop can't overwrite a meal plan (54b); the homepage strip, the pantry
+  and the shopping list through `/curator`, with cases l–p (54c); tests
+  that broke at the month's turn (54d). The confirm page is in the
+  Close-out.
+- `websites/recipe-website/docs/agent-epic-55.md` — epic 55, closed
+  2026-12-01 overnight (main `69c69ce4`): taking a dish off a plan from
+  `/curator`, with cases q and q2 (55c); two focus flakes with one cause, a
+  `requestAnimationFrame` focus after an `await` that ran before React's
+  commit (55a curator review, 55d shopping Split and Restore); the footer
+  year pinned in the test servers for 2027 (55b). The forced-date trap
+  (copy `.env.local` first) and the confirm page are in the Close-out.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
