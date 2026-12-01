@@ -535,6 +535,8 @@ async function measure(
         ...(curatorCase.answerIncludes
           ? { answerIncludes: curatorCase.answerIncludes }
           : {}),
+        ...(curatorCase.alsoHeld ? { alsoHeld: curatorCase.alsoHeld } : {}),
+        ...(curatorCase.onlyHeld ? { onlyHeld: true } : {}),
       });
     } else {
       scored = checkHeldGroup({

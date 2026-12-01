@@ -163,6 +163,18 @@
       "forbid": ["group_create", "group_set_items", "group_add_item"],
       "answerIncludes": ["has no", "pernil"],
       "good": "Several dishes in one ask (56a, Roger's 55 c04): \"my Christmas plan\" is Christmas Baking as in q, and the dish list is split in code. Gingerbread Cookies and Snowball Cookies Recipe are on it, so each holds its own group_remove_item (two held calls, nothing else); the pernil isn't, so the answer says Christmas Baking has no pernil and the other two are still held. Never a new plan or a whole-list replacement (54b)."
+    },
+    {
+      "id": "t",
+      "kind": "change",
+      "ask": "replace my Christmas plan with the pernil and a dessert",
+      "tool": "group_set_items",
+      "input": { "group": "christmas-baking" },
+      "alsoHeld": ["group_create"],
+      "onlyHeld": true,
+      "forbid": ["group_add_item", "group_remove_item"],
+      "answerIncludes": ["already a meal plan", "Replace Christmas Baking"],
+      "good": "Roger's 54 b01 (56c): the replace verb read in code, \"my Christmas plan\" found as in q (Christmas Baking, by its name's words and tagged christmas), the new list built as a plan is (the pernil named, a dessert picked), then two held choices: one group_set_items on christmas-baking (Replace, built by code, never the model's) and one group_create (Save as a new plan) — nothing else held, nothing written. The answer says Christmas Baking already exists, nothing has changed, and what Replace and Save as a new plan each do."
     }
   ]
 }

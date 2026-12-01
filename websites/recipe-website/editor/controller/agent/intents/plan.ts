@@ -165,6 +165,11 @@ export interface PlanItem {
   yieldEstimate?: true;
   /** Its yield as written, when that is not a count of servings. */
   yieldText?: string;
+  /**
+   * 56c review 3: a replaced plan's own note on a dish it keeps (the row's,
+   * carried by `carryKept`); the group item's note when no servings are.
+   */
+  note?: string;
 }
 
 /** What a plan run proposed (the job's `outcome`). */
@@ -190,6 +195,7 @@ export interface PlanOutcome {
       | "yieldText"
       | "yieldHow"
       | "yieldEstimate"
+      | "note"
     >
   >)[];
   /** 51d (Dd1): the date the plan is held for (the holiday's next one). */
@@ -205,6 +211,41 @@ export interface PlanOutcome {
   empty: string[];
   /** The group was created (or held); false when there was nothing to plan. */
   proposed: boolean;
+  /**
+   * 56c: "replace my Christmas plan with …" — the plan this one would
+   * replace, its items now (the card's Before; `items` is the After), and
+   * the two held alternatives: Replace (`call`, a `group_set_items` on it)
+   * and Save as a new plan (`createCall`, the `group_create` at `slug`).
+   */
+  replaces?: PlanReplaced;
+}
+
+/** One row of a plan as it stands (56c's Before). */
+export interface PlanRowNow {
+  slug: string;
+  name: string;
+  label?: string;
+  scale?: string;
+  /** 56c review 3: the row's note ("make the day before"). */
+  note?: string;
+  /** A nested plan's row, not a recipe's. */
+  sub?: true;
+  /** Its slug names nothing now. */
+  missing?: true;
+}
+
+/** 56c: the plan a replace ask names, as `PlanOutcome.replaces` carries it. */
+export interface PlanReplaced {
+  slug: string;
+  name: string;
+  /** How the ask's name found it (55c's `NamedPlan`). */
+  how: "name" | "words" | "holiday";
+  holiday?: string;
+  before: PlanRowNow[];
+  /** The held `group_set_items` (Replace), when held. */
+  call?: string;
+  /** The held `group_create` (Save as a new plan), when held. */
+  createCall?: string;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -621,7 +662,10 @@ function rowsOf(raw: unknown): NamedRecipe[] {
 }
 
 /** A group slug no group has yet: the name's, else with -2, -3 … */
-async function freeGroupSlug(run: IntentRun, name: string): Promise<string> {
+export async function freeGroupSlug(
+  run: IntentRun,
+  name: string,
+): Promise<string> {
   const base = slugify(name) || "meal-plan";
   for (let index = 1; index < 20; index++) {
     const slug = index === 1 ? base : `${base}-${index}`;
@@ -634,22 +678,41 @@ async function freeGroupSlug(run: IntentRun, name: string): Promise<string> {
   return `${base}-${Date.now()}`;
 }
 
-export async function runPlan(run: IntentRun): Promise<{
-  text: string;
+/** A plan as `buildPlan` makes it, before it is held (56c). */
+export interface BuiltPlan {
+  /** Its slug is "" and `proposed` false until a write holds it. */
   outcome: PlanOutcome;
-}> {
+  items: PlanItem[];
+  /** Recipe names by slug, for the answer's Heads up. */
+  names: Map<string, string>;
+}
+
+/**
+ * Steps 1–6 and the plan's name and tags (56c: out of `runPlan`, so a
+ * replacement's list is built exactly as a new plan's is, then held two
+ * ways). `ask` is what the plan reads — the person's ask, or a replace
+ * ask's new list (`planReplace.ts`); `name` stands in for "Meal plan" when
+ * neither the model nor a holiday names it.
+ */
+export async function buildPlan(
+  run: IntentRun,
+  {
+    ask = run.prompt,
+    name: fallbackName,
+  }: { ask?: string; name?: string } = {},
+): Promise<BuiltPlan> {
   /* 1. The holiday, in code. */
   const holidays = await holidayList(run.ctx).then(
     (list) => list.holidays,
     () => [] as HolidayListRow[],
   );
-  let holidaySlug = holidayIn(run.prompt, holidays);
+  let holidaySlug = holidayIn(ask, holidays);
 
   /* 2. The ask. */
   run.say("Reading what the plan needs.");
   const read = await run.json("read the ask", {
     system: PLAN_READ_SYSTEM,
-    user: run.prompt,
+    user: ask,
     schema: PLAN_READ_SCHEMA as unknown as Record<string, unknown>,
     schemaName: "intent_plan_ask",
   });
@@ -659,7 +722,7 @@ export async function runPlan(run: IntentRun): Promise<{
   }
   /* 53a (Da1): servings from the ask's words over the model's. */
   const counted = planServings(
-    run.prompt,
+    ask,
     boundedCount(answer.servings, SERVINGS_MAX),
     checkDishes(answer.dishes),
   );
@@ -667,14 +730,14 @@ export async function runPlan(run: IntentRun): Promise<{
   const servings = counted.servings;
   const courses =
     read === undefined
-      ? coursesIn(run.prompt).map((course) => ({
+      ? coursesIn(ask).map((course) => ({
           course,
           note: undefined as string | undefined,
         }))
       : checkCourses([
           ...(Array.isArray(answer.courses) ? answer.courses : []),
           /* 53g (Dg2): a course the read gave as a dish with no name. */
-          ...namelessDishCourses(answer.dishes, coursesIn(run.prompt)),
+          ...namelessDishCourses(answer.dishes, coursesIn(ask)),
         ]);
 
   /* 3. The menu. */
@@ -829,7 +892,7 @@ export async function runPlan(run: IntentRun): Promise<{
       how: "first",
     };
     if (candidates.length > 1) {
-      const criterion = `A ${note ? `${note} ` : ""}${label.toLowerCase()} for ${holidayLabel ? `a ${holidayLabel} meal` : "this meal plan"}. The person asked: ${run.prompt}`;
+      const criterion = `A ${note ? `${note} ` : ""}${label.toLowerCase()} for ${holidayLabel ? `a ${holidayLabel} meal` : "this meal plan"}. The person asked: ${ask}`;
       const judged = await run.judge(criterion, candidates);
       const best = bestVerdict(judged.verdicts);
       if (best) pick = { slug: best.slug, why: best.why, how: "picked" };
@@ -848,10 +911,10 @@ export async function runPlan(run: IntentRun): Promise<{
   /* With nothing named: the ask's meals, judged from a deep search. */
   if (generic) {
     const count =
-      askedCount(run.prompt) ??
+      askedCount(ask) ??
       boundedCount(answer.count, INTENT_COUNT_MAX) ??
       PLAN_DEFAULT_COUNT;
-    const subject = cleanText(answer.subject, 60) ?? run.prompt.slice(0, 60);
+    const subject = cleanText(answer.subject, 60) ?? ask.slice(0, 60);
     const searched = await run.tool("recipe_search", {
       query: subject,
       deep: true,
@@ -859,7 +922,7 @@ export async function runPlan(run: IntentRun): Promise<{
     });
     const candidates = rowsOf(searched.raw).map((row) => row.slug);
     if (candidates.length > 0) {
-      const judged = await run.judge(run.prompt, candidates);
+      const judged = await run.judge(ask, candidates);
       const ranked = [
         ...judged.verdicts.filter((verdict) => verdict.verdict === "fit"),
         ...judged.verdicts.filter((verdict) => verdict.verdict === "maybe"),
@@ -912,14 +975,16 @@ export async function runPlan(run: IntentRun): Promise<{
 
   const names = new Map(bank.map((recipe) => [recipe.slug, recipe.name]));
 
-  /* 7. The held plan. */
+  /* 7. The plan, to hold. */
   const year = menu?.date?.slice(0, 4);
   const name =
     cleanText(answer.name, 80) ??
-    (holidayLabel ? `${holidayLabel}${year ? ` ${year}` : ""}` : "Meal plan");
+    (holidayLabel
+      ? `${holidayLabel}${year ? ` ${year}` : ""}`
+      : (fallbackName ?? "Meal plan"));
   const tags = [
     ...new Set(
-      [holidaySlug, askedTag(run.prompt)].filter((tag): tag is string => !!tag),
+      [holidaySlug, askedTag(ask)].filter((tag): tag is string => !!tag),
     ),
   ];
   const outcome: PlanOutcome = {
@@ -947,34 +1012,65 @@ export async function runPlan(run: IntentRun): Promise<{
     empty,
     proposed: false,
   };
+  return { outcome, items, names };
+}
+
+/** A plan's items as `group_create` and `group_set_items` take them. */
+export function planGroupItems(items: readonly PlanItem[]) {
+  return items.map((item) => ({
+    recipe: item.slug,
+    label: item.label,
+    ...(item.scale ? { scale: item.scale } : {}),
+    ...(item.servings
+      ? {
+          note: `${item.servings} serving${item.servings === 1 ? "" : "s"}`,
+        }
+      : item.note
+        ? { note: item.note }
+        : {}),
+  }));
+}
+
+/** The held `group_create`'s group: a meal plan of `items`, at `outcome.slug`. */
+export function planGroupInput(
+  outcome: PlanOutcome,
+  items: readonly PlanItem[],
+) {
+  return {
+    name: outcome.name,
+    slug: outcome.slug,
+    kind: "meal-plan",
+    ...(outcome.tags.length > 0 ? { tags: outcome.tags } : {}),
+    ...(outcome.date ? { date: outcome.date } : {}),
+    items: planGroupItems(items),
+  };
+}
+
+/**
+ * "Plan meals" (51b): the plan built (`buildPlan`), then one held
+ * `group_create` at a free slug. `lead` opens the answer (56c: "I couldn't
+ * find a meal plan called …").
+ */
+export async function runPlan(
+  run: IntentRun,
+  { ask, lead }: { ask?: string; lead?: string } = {},
+): Promise<{
+  text: string;
+  outcome: PlanOutcome;
+}> {
+  const { outcome, items, names } = await buildPlan(run, ask ? { ask } : {});
   if (items.length === 0) {
     return {
-      text: planAnswer(outcome, items, run.hold, undefined, names),
+      text: planAnswer(outcome, items, run.hold, undefined, names, lead),
       outcome,
     };
   }
-  outcome.slug = await freeGroupSlug(run, name);
+  outcome.slug = await freeGroupSlug(run, outcome.name);
   run.say(
-    `${run.hold ? "Holding" : "Making"} the plan “${name}” with ${items.length} dish${items.length === 1 ? "" : "es"}.`,
+    `${run.hold ? "Holding" : "Making"} the plan “${outcome.name}” with ${items.length} dish${items.length === 1 ? "" : "es"}.`,
   );
   const created = await run.tool("group_create", {
-    group: {
-      name,
-      slug: outcome.slug,
-      kind: "meal-plan",
-      ...(tags.length > 0 ? { tags } : {}),
-      ...(menu?.date ? { date: menu.date } : {}),
-      items: items.map((item) => ({
-        recipe: item.slug,
-        label: item.label,
-        ...(item.scale ? { scale: item.scale } : {}),
-        ...(item.servings
-          ? {
-              note: `${item.servings} serving${item.servings === 1 ? "" : "s"}`,
-            }
-          : {}),
-      })),
-    },
+    group: planGroupInput(outcome, items),
   });
   outcome.proposed = !created.isError;
   return {
@@ -984,6 +1080,7 @@ export async function runPlan(run: IntentRun): Promise<{
       run.hold,
       created.isError ? created.error : undefined,
       names,
+      lead,
     ),
     outcome,
   };
@@ -997,8 +1094,11 @@ export function planAnswer(
   failed?: string,
   /** Recipe names by slug, for the Heads up's other recipes. */
   names?: ReadonlyMap<string, string>,
+  /** 56c: the answer's first paragraph ("I couldn't find a meal plan called …"). */
+  lead?: string,
 ): string {
   const lines: string[] = [];
+  if (lead) lines.push(lead, "");
   if (items.length === 0) {
     lines.push("I found nothing to put in the plan.");
   } else if (failed) {
@@ -1009,18 +1109,38 @@ export function planAnswer(
     );
   }
   if (items.length > 0) {
-    lines.push("");
-    for (const item of items) {
-      const scaled = item.scale
+    lines.push("", ...items.map(planItemLine));
+  }
+  const heads = planHeads(outcome, items, failed, names);
+  if (heads.length > 0) lines.push("", `**Heads up:** ${heads.join(" ")}`);
+  return lines.join("\n");
+}
+
+/** One dish of the plan as the answer lists it (a Markdown list item). */
+export function planItemLine(item: PlanItem): string {
+  /* 56c review 3: a kept row's own scale and note, with no servings. */
+  const kept =
+    !item.servings && (item.scale || item.note)
+      ? `${item.scale ? ` ×${item.scale}` : ""}${item.note ? ` (“${item.note}”)` : ""}`
+      : undefined;
+  const scaled =
+    kept !== undefined
+      ? kept
+      : item.scale
         ? ` ×${item.scale} (${item.servings} servings${item.yieldHow ? `; ${item.yieldHow}${item.yieldEstimate ? ", an estimate" : ""}` : item.yields ? `; it makes ${item.yields}` : ""})`
         : item.servings
           ? ` (${item.servings} servings${item.yieldHow ? `; ${item.yieldHow}${item.yieldEstimate ? ", an estimate" : ""}` : item.yields ? "" : item.yieldText ? `; its yield, “${item.yieldText}”, isn't in servings` : "; its yield doesn't say how many"})`
           : "";
-      lines.push(
-        `- ${item.label}: [${item.name.replace(/[[\]]/g, "")}](/recipe/${item.slug})${scaled}${item.why ? ` — ${item.why}` : ""}`,
-      );
-    }
-  }
+  return `- ${item.label}: [${item.name.replace(/[[\]]/g, "")}](/recipe/${item.slug})${scaled}${item.why ? ` — ${item.why}` : ""}`;
+}
+
+/** What the plan's Heads up says: a failure, dishes not found or several, empty courses. */
+export function planHeads(
+  outcome: PlanOutcome,
+  items: readonly PlanItem[],
+  failed?: string,
+  names?: ReadonlyMap<string, string>,
+): string[] {
   const heads: string[] = [];
   if (failed) heads.push(failed);
   if (outcome.unresolved.length > 0) {
@@ -1042,6 +1162,5 @@ export function planAnswer(
   if (outcome.empty.length > 0) {
     heads.push(`No recipe found for: ${outcome.empty.join(", ")}.`);
   }
-  if (heads.length > 0) lines.push("", `**Heads up:** ${heads.join(" ")}`);
-  return lines.join("\n");
+  return heads;
 }

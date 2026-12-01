@@ -346,6 +346,21 @@ export function ReviewPanel({
   /* 54a: taken-slug imports ticked for "Import as …" (unticked to start:
    * never another slug without the person's choice). */
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
+  /* 56c review 6: two held choices for one change ("Replace X" or "Save as
+   * a new plan", a follow-up run's panel lists both): the first is ticked,
+   * the other — its `alternativeTo` names the first — unticked to start,
+   * and ticking one unticks the other, since a Save with both is refused. */
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  const alternates = new Map<string, string>();
+  for (const call of pending) {
+    const first = call.held.alternativeTo;
+    if (first && pending.some((other) => other.id === first)) {
+      alternates.set(call.id, first);
+    }
+  }
+  const firsts = new Map(
+    [...alternates].map(([alternate, first]) => [first, alternate]),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [said, setSaid] = useState("");
@@ -380,7 +395,41 @@ export function ReviewPanel({
     });
   /** Whether a (non-tagging) call is ticked. */
   const isOn = (call: CuratorReviewCall): boolean =>
-    isTaken(call) ? chosen.has(call.id) : !off.has(call.id);
+    alternates.has(call.id)
+      ? picked.has(call.id)
+      : isTaken(call)
+        ? chosen.has(call.id)
+        : !off.has(call.id);
+
+  /** 56c review 6: the other choice of a pending pair, if `call` has one. */
+  const pairOf = (call: CuratorReviewCall): CuratorReviewCall | undefined => {
+    const other = alternates.get(call.id) ?? firsts.get(call.id);
+    return other ? pending.find((each) => each.id === other) : undefined;
+  };
+
+  /** 56c review 6: tick one of two choices, and so untick the other. */
+  const pick = (key: string, on: boolean) => {
+    const first = alternates.get(key);
+    const alternate = firsts.get(key);
+    if (first !== undefined) {
+      setPicked((before) => {
+        const next = new Set(before);
+        if (on) next.add(key);
+        else next.delete(key);
+        return next;
+      });
+      if (on) toggle(first, false);
+      return;
+    }
+    if (alternate !== undefined && on) {
+      setPicked((before) => {
+        const next = new Set(before);
+        next.delete(alternate);
+        return next;
+      });
+    }
+    toggle(key, on);
+  };
 
   /** What Save would write: changes ticked (a tagging call's recipes each). */
   const tickedOf = (call: CuratorReviewCall): number => {
@@ -432,7 +481,7 @@ export function ReviewPanel({
             }
           : { call: call.id, apply: false };
       }
-      return { call: call.id, apply: !off.has(call.id) };
+      return { call: call.id, apply: isOn(call) };
     });
     await submit(decisions);
   };
@@ -669,7 +718,7 @@ export function ReviewPanel({
                     onCheckedChange={(value) =>
                       taken
                         ? choose(call.id, value === true)
-                        : toggle(call.id, value === true)
+                        : pick(call.id, value === true)
                     }
                     aria-label={
                       taken
@@ -718,7 +767,22 @@ export function ReviewPanel({
                     </span>
                   </p>
                 )}
-                {isPending && !on && !taken && (
+                {pairOf(call) && (
+                  /* 56c review 6: why one of the two starts unticked. */
+                  <p
+                    data-testid="curator-review-alternative"
+                    className="border-l-2 border-border pl-2 text-sm [overflow-wrap:anywhere]"
+                  >
+                    One of two choices for one change, with “
+                    {pairOf(call)!.phrase}”: one of them is saved at most.{" "}
+                    <span className="text-muted-foreground">
+                      {on
+                        ? "Ticked: this one is saved, the other skipped."
+                        : "Unticked: tick it to save this one instead."}
+                    </span>
+                  </p>
+                )}
+                {isPending && !on && !taken && !pairOf(call) && (
                   <p className="text-xs text-muted-foreground">
                     skipped by you — nothing is written
                   </p>
