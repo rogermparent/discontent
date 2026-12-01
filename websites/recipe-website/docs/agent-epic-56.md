@@ -17,8 +17,9 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 56a and 56d in progress (2026-12-01). The owed w03 qwen rerun
-(cases e–q2) runs at the same time.
+**Now:** closed 2026-12-01 (main `01fa0a45`; the workstation runs it). The
+w03 rerun of the new cases waits for a GPU window. The confirm page is
+linked in the Close-out.
 
 ## Context
 
@@ -45,12 +46,13 @@ Every other row stays as built.
 
 ## Roadmap
 
-| Phase | What                                                                                                     | Size | Branch                   | Status |
-| ----- | -------------------------------------------------------------------------------------------------------- | ---- | ------------------------ | ------ |
-| 56a   | Several removals in one ask: one held `group_remove_item` per dish, Accept per row or Accept all; case r | S–M  | `agent/56a-multi-remove` | 🟡     |
-| 56b   | A compound ask split into parts, each part held on its own card; case s (after 56a)                      | M    | `agent/56b-compound`     | 📝     |
-| 56c   | "Replace my X plan with …": before/after, then Replace X or Save as a new plan; case t                   | M    | `agent/56c-replace-plan` | 📝     |
-| 56d   | c08's wording, the skill's plan rule, homepage snapshots wait for the date line, c10 backlog row         | S    | `agent/56d-small`        | 🟡     |
+| Phase | What                                                                                                 | Size | Branch                   | Status  |
+| ----- | ---------------------------------------------------------------------------------------------------- | ---- | ------------------------ | ------- |
+| 56a   | Several removals in one ask: one held `group_remove_item` per dish, Save per row or Save all; case r | S–M  | `agent/56a-multi-remove` | ✅ #409 |
+| 56b   | A compound ask split into parts, each part held on its own card; cases s, s2 (after 56a)             | M    | `agent/56b-compound`     | ✅ #412 |
+| 56c   | "Replace my X plan with …": before/after, then Replace X or Save as a new plan; case t               | M    | `agent/56c-replace-plan` | ✅ #411 |
+| 56d   | c08's wording, the skill's plan rule, homepage snapshots wait for the date line, c10 backlog row     | S    | `agent/56d-small`        | ✅ #408 |
+| 56e   | The w03 misses j and k: unreachable search rows, forgiven failed reads, fits before enough           | S–M  | `agent/56e-read-budget`  | ✅ #410 |
 
 ## Decisions
 
@@ -1147,6 +1149,61 @@ a fix.
 
 ### Results
 
+**Run 1 (2026-12-01, cases e–q2 × 2, main `69c69ce4`): 27/30.** The model
+was unloaded after the run (VRAM 531 MiB) and the transcription session was told.
+
+- e, f, g, h, i, l, m, n, o, p, q, q2: 2/2 each. q is 55c's removal, with
+  no model call.
+- **j: 0/2.** "3 pulled pork recipes I don't already have" held 2 of 3.
+- **k: 1/2.** Run 2 picked two croquettes whose ingredients name no
+  potato.
+- **Cause, both (read-only diagnosis):** Roger had turned on bing and
+  brave that day. Search then returned `http://go/v1/…` rows that resolve
+  nowhere, all sharing the host "go", plus off-topic pages (britannica,
+  calendardate). Failed reads counted against `ONLINE_INSPECT_MAX` (6).
+  Separately, k stopped reading once three pages were read, whether or not
+  they fit. None of the "close to yours" demotions was wrong: the scratch
+  clone's `pulled-pork` is delish's recipe.
+- **Fixed in 56e** (#410): rows with a dotless host are dropped, a read
+  that fetched nothing is forgiven under the same cap, and with an
+  ingredient asked, only fits count as enough. j and k themselves stay
+  unchanged.
+
+**Run 2 (owed):** cases r, s, s2, t, g, h, j and k, twice each, on
+`01fa0a45`. The script is
+`$CLAUDE_JOB_DIR/tmp/56/w03/run-qwen.sh 2 r s s2 t g h j k`. It needs a
+GPU window from the transcription session; it was asked for at close-out.
+
 ## Close-out
 
-(Orchestrator: merges, reruns, workstation, Roger to confirm.)
+**Merged** (2026-12-01): skeleton #407, 56d #408, 56a #409, 56c #411, 56e
+#410 and 56b #412. Main is `01fa0a45`. Every PR was reviewed read-only
+before it was pushed (56a twice), and every one had real findings. CI was
+the gate throughout. The machine was short on memory all afternoon, so
+after 56d no local typecheck or vitest ran. CI caught a stale test in 56a,
+six miswired tests in 56e, a stale case list in 56c, and a type error in
+56b (`GroupDetail.group.tags`). Each was fixed on its branch.
+
+**Workstation:** `pnpm workstation update` ran through the heavy slot.
+`BUILT_FROM` is `01fa0a45` and `/api/health` returns 200. No
+`indexVersion` change, so no reindex. The Pi is still undeployed for epics
+52–56; that's Roger's.
+
+**No new MCP tool** (D6): the tool counts stay at 59 / 45.
+
+**Traps:**
+
+- A worker past ~300k tokens hands off to a fresh finisher with a findings
+  file. This happened for 56a, 56b and 56c, and each finisher landed its
+  phase in one pass.
+- When the heavy slot can't admit a job (MemAvailable under 6 GB for
+  hours), push and let CI test the branch. Queued jobs never ran and one
+  was SIGTERMed.
+- A run test of the online plan needs a corpus. An empty content
+  directory has no indexes (F30), so the plan searched nothing (56e's
+  first CI).
+
+**Roger to confirm:** each phase's list above, gathered into 31 rows on
+the confirm page, https://claude.ai/artifact/4CXi8emEuUoHXmdBPg87xL.
+Answers are in its `answers` collection (ArtifactData list). The page's
+source is `orchestrator/confirm-56.html`.

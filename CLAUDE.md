@@ -56,9 +56,15 @@ is already so is said, and each change is one held write with a Save card
 (`unfeature`, `inventory_set` and `shopping_clear` stay held back). Since
 55c, "take X off my Y plan" finds the plan and the dish in code and holds
 one `group_remove_item`; it never makes a plan, and an ask it can't read
-holds nothing. The workstation curator runs `RECIPE_AGENT_MODEL`
-(qwen3.5:9b). See `agent-epic-51.md`, `agent-epic-54.md` and
-`agent-epic-55.md`.
+holds nothing. Since 56a several dishes hold one removal each (Save per
+row, or Save all). Since 56b an ask that starts with a removal or replace
+and goes on ("… and give me a plan for 8") is split into parts, each held
+on its own card. Since 56c, "replace my X plan with …" holds a Before/After
+card. Its Replace is a `group_set_items` that code builds and only a click
+runs, and the click fails if the plan changed since the run; the
+alternative is Save as a new plan. The workstation curator runs
+`RECIPE_AGENT_MODEL` (qwen3.5:9b). See `agent-epic-51.md`,
+`agent-epic-54.md`, `agent-epic-55.md` and `agent-epic-56.md`.
 
 The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
 runs an ask through the workstation editor's `/curator` instead of doing the
@@ -358,6 +364,21 @@ survives a cleared context.
   commit (55a curator review, 55d shopping Split and Restore); the footer
   year pinned in the test servers for 2027 (55b). The forced-date trap
   (copy `.env.local` first) and the confirm page are in the Close-out.
+- `websites/recipe-website/docs/agent-epic-56.md` — epic 56, closed
+  2026-12-01 (main `01fa0a45`), Roger's answers on the 54 and 55 confirm
+  pages:
+  - several dishes off a plan, with Save all (56a, case r);
+  - an ask with several parts, split and held part by part (56b, cases s
+    and s2);
+  - replacing a plan, with Before/After and a held `group_set_items` that
+    fails if the plan changed (56c, case t);
+  - "I bought eggs" naming the saved list it ticks, the plan rule in the
+    recipe-curator skill, and the homepage date-line wait (56d);
+  - the online plan's read budget after SearXNG's bing and brave (56e:
+    `go/v1` rows dropped, failed reads forgiven, fits before enough).
+
+  The w03 results and the confirm page are in the Close-out.
+
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
