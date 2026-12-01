@@ -47,12 +47,132 @@ for what CI can't do, such as the forced-date run.
 54a, 54c and 54d). Find why focus doesn't land, or lands and moves, and fix
 the app or the wait.
 
+### Results
+
+**Cause: focus never landed.** `ReviewPanel`'s `submit` set the status
+text (`setSaid`) after `await postReview(…)` and then queued
+`requestAnimationFrame(() => statusRef.current?.focus())`. A state update
+after an `await` has no event around it, so React 19 gives it the default
+lane and renders it in a later Scheduler task (a `MessageChannel`
+message), not synchronously. Chromium can run a due frame's rAF callbacks
+before that task. When it did, the `<p>` was still empty, and its
+`empty:hidden` class made it `display: none`. Focusing an element that
+isn't rendered does nothing, so focus stayed on the body, where the
+unmounting Save button had left it. Nothing tries again. Then React
+committed "Saved 1, skipped 1.", which is why `toHaveText` passed and
+`toBeFocused` read "inactive" on all 14 polls for 5 s. On a busy runner
+(Docker, CI, a heavy machine) the frame wins the race more often. That
+fits the flake showing up only in loaded local Docker runs.
+
+Ruled out:
+
+- **A remount.** The text survived. A remounted panel would have said
+  nothing, because `said` is local state.
+- **`router.refresh()`.** `onReviewed` refreshes the server-rendered runs
+  list. It keeps client state, and the node is the same one.
+- **Something taking focus away.** I read every `.focus()` on the page:
+  RunView's heading/status-on-open effect (deps `focusOnOpen`, `id`), the
+  follow-up box's run-ended effect (it returns early for a run that was
+  already loaded and not running), ReviewNotes (only after a note is
+  added), ResultCards (only for a card's own decision) and CuratorApp's
+  example fill. None of them runs on a panel Save, and there's no
+  `autoFocus` on the page. The failure screenshot (`54c-pw-results/…`)
+  shows the view still scrolled to where Save was clicked and no focus
+  ring anywhere.
+- **Hydration.** The test waits with `expectHydrated` on the checkbox and
+  clicks it before Save.
+
+**Fix (app).** Each answered Save now bumps an `answered` counter in the
+same batch as `setSaid` and `onSaved`. A `useEffect` on `answered`
+focuses the status line after React has committed the text, as
+ResultCards' `lineRef` already did. There is no rAF anywhere in the path.
+The spec is unchanged: its wait (`toHaveText`, then `toBeFocused`) was
+always the right one. Retries and timeouts are unchanged (D2).
+
+**Test.** `test/curatorReviewPanel.test.tsx` adds "the status line after
+Save (55a)". It stubs `requestAnimationFrame` so that no frame ever
+comes, which is the extreme of "the frame comes at the wrong time", and
+also what a backgrounded tab does. Then it saves and expects the status
+line focused, reading "Saved 1.". It fails on the old code (focus stays on
+the body; 1 failed, 5 passed) and passes on the new (6/6).
+
+**Gates:** `vitest run test/curatorReviewPanel.test.tsx` through
+`heavy.sh`: 6/6, and red on the old code as above. Per tonight's override,
+no local Playwright, host or Docker. CI's Checks and Playwright workflows
+are the gate for typecheck, the full vitest run and `curator.spec`.
+
+**Evidence:**
+
+- The local Docker runs' `error-context.md` and `test-failed-1.png` under
+  `~/.cache/content-engine-pw/{54a-fix,54c-pw,54c-conf}-results/curator-Curator-holds-a-ru-…`.
+- The 53e and 54a Results.
+- GitHub's Playwright runs for 53e–54d never showed this test as flaky or
+  failed. Their flakes were `jobs`, `mirrors-card`, `term-edit` and
+  `shopping-merge`.
+
+**For 55d.** The shopping `ChangesPanel.said` (`Layers.tsx`) and three
+`Walkthrough.tsx` handlers use the same pattern: set state, then focus in
+a rAF. Where the target exists before the state lands, it is harmless.
+Where the target appears, or stops being `display: none`, only after the
+commit, it is the same race.
+
 ## 55b — The year's turn
 
 The footer's "© <year>" (`AppLayout`, `new Date().getFullYear()`) is
 unmasked in full-page baselines. 54d measured about 50 px of the 100 px
 allowance at 2027. Pin it under the test hooks 54d used, or mask it. Prove
 it with the forced-date Docker run (2027-01-02).
+
+### Results
+
+**Db1 — pin, don't mask.** `footerYear()` (new,
+`common/components/AppLayout/footerYear.ts`) returns the real year, except
+under `TEST_MODE` (set by `dev:test` / `start:test`, so every Playwright
+server) where it returns `BASELINE_YEAR = 2026`. `AppLayout` calls it. The
+same pattern as `getEditorRole`: read at call time, never set in production.
+Why not a mask: a mask paints a box over the year, which moves pixels at
+today's date and means regenerating every full-page baseline in Docker; the
+pin renders "© 2026" exactly as the baselines have it, so **no baseline
+moves**. Real readers see the real year. A date-fixed alternative
+(`page.clock`) would not help: the year is rendered on the server.
+
+- `test/footerYear.test.ts` (vitest, 2 tests): real year outside
+  `TEST_MODE`; pinned under it, across 2026-12-31 / 2027-01-01.
+- `footer.spec.ts` expected `new Date().getFullYear()`; it now expects 2026
+  (the pinned year), so it passes on 2027-01-01 too.
+- Gates: CI is the Playwright gate (Roger's override); no local Playwright.
+  The forced-date Docker proof (2027-01-02, `docker-pw-faketime.sh`) is for
+  Roger to schedule; the command is in the 55b report.
+- Open for 2027: when baselines are next redrawn at a later date, nothing
+  to do; `BASELINE_YEAR` only needs changing if someone wants the footer in a
+  redrawn baseline to read a different year (then redraw all).
+
+**The 2027-01-02 forced-date run (53 failed) was two harness artifacts, not
+time bombs.**
+
+- _Signed-in tests to `/login`:_ the worktree had no `editor/.env.local`
+  (the log's first line: "No such file"), so `AUTH_SECRET` was empty and
+  every sign-in died with `BetterAuthError: You are using the default secret`
+  (159 hits). Sign-in is by the UI each test (no committed session, cookie
+  or storageState; the one user fixture is a bcrypt hash), so nothing in the
+  suite carries a date. With `.env.local` copied in, `footer.spec` "Sign Out
+  replaces Sign In" passes at 2027-01-02. Trap: `docker-pw-faketime.sh`
+  silently reads an empty secret; copy `.env.local` first (as CLAUDE.md says
+  for worktrees).
+- _Homepage visuals:_ the masked date eyebrow (`TodayLine`'s `<time>`, empty
+  until hydration) was measured at its empty 160 px box and the text
+  ("WEDNESDAY 18 NOVEMBER", ~187 px) filled in after. Under faketime the
+  first attempt of each homepage test fails this way and the retry passes
+  (2027-01-02: 3 flaky, rest pass). The same failure happens under faketime
+  at **2026-12-02**, and a real-clock Docker run of the same six specs passes
+  first try, so it is the faketime harness (a slow cold hydration), not the
+  year: on real CI at 2027-01-02 the browser is pinned to `BASELINE_DAY` and
+  the text is the same. No code change. If the race ever shows on CI, wait
+  for the eyebrow's text before `snapshotPage` (or `fixWidth` the eyebrow).
+
+**Roger to confirm:** pinning the year in the test servers (rather than
+masking) is fine; export (`recipe-website`) has no visual specs, so it
+isn't pinned.
 
 ## 55c — Take a dish off a plan
 
