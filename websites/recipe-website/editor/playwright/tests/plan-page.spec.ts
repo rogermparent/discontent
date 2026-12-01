@@ -19,6 +19,14 @@ import { expectNoViolations } from "../support/a11y";
 
 const SUNDAY = new Date(2026, 9, 18, 12);
 const PLAN = "cookie-tray";
+/*
+ * 54d: the plans' stored dates, pinned to the frozen Sunday (the week a
+ * minute after the tray, so "newest first" holds). Left to the server's
+ * clock, "created 30 Nov" became "created 1 Dec" at the month's turn: one
+ * character narrower, and the masked date's box moved every plan baseline.
+ */
+const TRAY_DATE = Date.UTC(2026, 9, 18, 12);
+const WEEK_DATE = TRAY_DATE + 60_000;
 
 const COOKIES = [
   {
@@ -113,6 +121,7 @@ async function writeTray(request: APIRequestContext, token: string) {
     data: {
       name: "Cookie Tray",
       slug: PLAN,
+      date: TRAY_DATE,
       tags: ["christmas"],
       description: "A cookie-tray baking day.",
       items: COOKIES.map(({ slug }) => ({ recipe: slug })),
@@ -129,6 +138,7 @@ async function writeWeek(request: APIRequestContext, token: string) {
     data: {
       name: "Holiday Week",
       slug: "holiday-week",
+      date: WEEK_DATE,
       items: [
         { recipe: "plan-gingerbread", label: "Tue · bake ahead" },
         { recipe: "plan-sugar", label: "Wed · make ahead", scale: "2" },

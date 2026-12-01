@@ -200,7 +200,10 @@ test.describe("Visual baselines @visual", () => {
     initializeContentGit,
   }) => {
     await resetData();
-    await initializeContentGit();
+    /* 54d: the latest change's time (masked) is the commit's: pinned, so
+     * the mask keeps its width ("Dec 1" is a character narrower than "Nov
+     * 30", which moved this baseline on 1 December). */
+    await initializeContentGit({ date: BASELINE_DAY.toISOString() });
     await page.goto("/git");
     await fillSignInForm(page);
     /* 48d: Sync & upkeep, with Advanced's branches and remotes open. */
