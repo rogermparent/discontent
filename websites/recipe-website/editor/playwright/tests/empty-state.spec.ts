@@ -1,6 +1,10 @@
 import { test, expect } from "../support/test";
 import { searchFor } from "../support/helpers";
-import { BASELINE_DAY, snapshotPage } from "../support/visual";
+import {
+  BASELINE_DAY,
+  snapshotPage,
+  waitForTodayLine,
+} from "../support/visual";
 
 test.describe("Empty States", () => {
   test("homepage shows empty message when there are no recipes", async ({
@@ -12,6 +16,7 @@ test.describe("Empty States", () => {
     await page.goto("/");
 
     await expect(page.getByText("There are no recipes yet.")).toBeVisible();
+    await waitForTodayLine(page);
     await snapshotPage(page, "homepage-empty.png");
   });
 

@@ -414,6 +414,38 @@ and a parse of every changed module. CI is the gate.
 
 ### Results
 
+- **54 c08.** `boughtChanges` (`intents/lists.ts`): a tick on a saved list
+  now reads "Tick eggs on the saved list “Thanksgiving”, not added to what's
+  on hand", its card links `/shopping?list=<id>` ("Open the saved list
+  “Thanksgiving”", from `shoppingListHref`), the step line says the same,
+  and the run's answer adds the link after the line. "Already ticked" names
+  its list ("on the saved list “Thanksgiving”"; the main list keeps "the
+  shopping list"). The main list's wording is unchanged, so
+  `curator-intents.spec.ts` (a stubbed run on the main list) needed no
+  edit; no case in `curator-cases.json` pins the text. When `list` is
+  given (no scan), its name is looked up so it is never shown as an id.
+  Tests (`test/curatorLists.test.ts`): the saved-list case pins the words,
+  href and answer; a new case pins the already-ticked note.
+- **54 b03.** The recipe-curator skill's meal-plans section says a plan is
+  never replaced whole, that a new plan is `group_create`, that a named
+  plan changes one item at a time, and that replacing on purpose is 56c's
+  "Replace" path with Roger's click. It sits in a `claude-code-only` block:
+  the editor's Claude already has `PLAN_RULE`, so the generated skill text
+  and the prompt hashes are unchanged (no regeneration).
+- **55 b02.** `TodayLine`'s `<p>` has `data-testid="today-line"`. A
+  `waitForTodayLine(page)` helper in `playwright/support/visual.ts` waits for
+  its `<time>` to be non-blank; it runs before the homepage snapshots in
+  `visual.spec.ts` (three-recipes, two-pages, season rail, both footer
+  tests), `mobile.spec.ts` (both) and `empty-state.spec.ts`. The export site
+  renders the same `HomeIntro`, so the id is there too; no export test needs
+  it. The `<time>` stays masked and nothing else changes, so no baseline
+  moves (specs only, not run here: CI).
+- **54 c10.** A backlog row, "Planning a week with the curator", with
+  Roger's words and the open questions. Not built.
+- **Gates.** Targeted vitest and `recipe-editor` typecheck, see the PR.
+- **Roger to confirm.** A saved list's change now reads "…, not added to
+  what's on hand": is that the wording he wants?
+
 ## w03 — The curator cases on qwen3.5:9b
 
 The rerun owed since 55c: cases e–q2, twice each, on main `69c69ce4` with
