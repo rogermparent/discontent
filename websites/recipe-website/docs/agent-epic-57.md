@@ -19,7 +19,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 57a and 57c in progress (2026-12-02).
+**Now:** 57d and 57c in progress (2026-12-02); 57a next, then 57b.
 
 ## Context
 
@@ -36,8 +36,22 @@ His words, and what each asks for:
 | 56 b01 | change        | "Should it not split apart every distinct phase of the plan? If an alternative is better, explain to me why." | 57a   |
 | 56 b06 | change        | "Why not, if one part of the ask is an import, just have it behave like a standalone one would."              | 57b   |
 | 56 c02 | OK, with note | "Maybe prompt for a name pre-filled with a suggestion?"                                                       | 57c   |
+| chat   | new           | (below, 57d) a follow-up to "get new recipes online" should show a new selection to import                    | 57d   |
 
 Every other row stays as built.
+
+Later the same day, after a real run (ask `01M8TA6W1PG2JA3TCRSR2NG1PY`,
+"Find a new recipe for a pizza dough pinwheel…", then the follow-up
+`01M8TAW55MCBNQ0FTC6M06V7N2`, "I'd like ones that have you make the pizza
+dough…", both on Claude Sonnet 5), Roger wrote: "the follow-up looks like it
+made a weird generic UI that included all recipes in a checkbox with JSON
+info instead of links. Particularly this 'get new recipes online' flow will
+be used the most and use follow-ups the most: the model should show a new
+selection of recipes it found that turn to import rather than what it's
+doing now". The ask ran the `online` plan and got its result cards; the
+follow-up, by 51b's Db2, continued the open loop, so its three held
+`recipe_import` calls showed in the generic review panel
+(`src/curator/ReviewPanel.tsx`). That is 57d, and it runs first.
 
 On b01 we talked it through in chat the same day. Splitting every phase of
 a free-running sentence means guessing where one ask ends and the next
@@ -66,12 +80,13 @@ make explicit?", then "yes, go ahead".
 
 ## Roadmap
 
-| Phase | What                                                                                                     | Size | Branch                   | Status |
-| ----- | -------------------------------------------------------------------------------------------------------- | ---- | ------------------------ | ------ |
-| 57a   | One ask per line: each line a part, the hint, the CLI, the curator-drive skill; cases u and u2           | M    | `agent/57a-lines`        | 🟡     |
-| 57b   | An import inside a part behaves as a standalone one: preferred-source self-approval per part (after 57a) | S    | `agent/57b-part-imports` | 📝     |
-| 57c   | Name a new plan before it's saved: a name field pre-filled with the suggestion, checked on the server    | S–M  | `agent/57c-plan-name`    | 🟡     |
-| w03   | The curator cases on qwen3.5:9b after the merges: u, u2, s, s2, r, t, g, h                               | —    | —                        | 📝     |
+| Phase | What                                                                                                     | Size | Branch                    | Status |
+| ----- | -------------------------------------------------------------------------------------------------------- | ---- | ------------------------- | ------ |
+| 57d   | A follow-up to an online run runs the online plan again: a new selection, its own result cards; case v   | M    | `agent/57d-online-follow` | 🟡     |
+| 57a   | One ask per line: each line a part, the hint, the CLI, the curator-drive skill; cases u and u2           | M    | `agent/57a-lines`         | 📝     |
+| 57b   | An import inside a part behaves as a standalone one: preferred-source self-approval per part (after 57a) | S    | `agent/57b-part-imports`  | 📝     |
+| 57c   | Name a new plan before it's saved: a name field pre-filled with the suggestion, checked on the server    | S–M  | `agent/57c-plan-name`     | 🟡     |
+| w03   | The curator cases on qwen3.5:9b after the merges: v, u, u2, s, s2, r, t, g, h                            | —    | —                         | 📝     |
 
 ## Decisions
 
@@ -144,9 +159,29 @@ validates it and never trusts the client.
 
 ### Results
 
+## 57d — A follow-up to an online run shows a new selection (chat, 2026-12-02)
+
+Since 51b (Db2) a follow-up always continues the open loop, whatever the
+run it follows was. 57d replaces Db2 for one case: a follow-up to a run
+whose intent was `online` (directly, or through a chain of follow-ups whose
+root was) runs the online plan again. The plan reads the parent's ask and
+the follow-up together, so the follow-up's wishes ("make the pizza dough,
+not store-bought") become constraints the judge weighs, and the subject
+stays the parent's unless the follow-up names a new one. Recipes already
+proposed earlier in the chain are left out, so the answer is a new
+selection; "already have" is checked as today. The result is a fresh
+`online` outcome with the same result cards as a first search (links,
+meets and misses, one held import per pick, 53b's preferred-source
+approval). Every other follow-up keeps continuing the open loop. The
+follow-up row on `/curator` says it searched again. Case **v**: a follow-up
+to an online run, scored as an online case, with none of the parent's picks
+repeated.
+
+### Results
+
 ## w03 — The curator cases on qwen3.5:9b
 
-After 57a–57c merge: cases u, u2, s, s2, r and t, plus g and h, on
+After 57a–57d merge: cases v, u, u2, s, s2, r and t, plus g and h, on
 qwen3.5:9b in a GPU window agreed with the transcription session, on a scratch clone of
 the content repo. Each miss becomes a case and a fix.
 
