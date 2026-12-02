@@ -89,6 +89,7 @@ make explicit?", then "yes, go ahead".
 | 57b   | An import inside a part behaves as a standalone one: preferred-source self-approval per part (after 57a) | S    | `agent/57b-part-imports`  | ✅     |
 | 57c   | Name a new plan before it's saved: a name field pre-filled with the suggestion, checked on the server    | S–M  | `agent/57c-plan-name`     | ✅     |
 | w03   | The curator cases on qwen3.5:9b after the merges: v, u, u2, s, s2, r, t, g, h                            | —    | —                         | 📝     |
+| 57e   | w03's miss: a follow-up's picks meet its own wish — fewer than asked, or none, said, never a miss        | S    | `agent/57e-follow-fits`   | 🟡     |
 
 ## Decisions
 
@@ -929,6 +930,159 @@ qwen3.5:9b in a GPU window agreed with the transcription session, on a scratch c
 the content repo. Each miss becomes a case and a fix.
 
 ### Results
+
+Run on main `b0fb08c3`, scratch clone `e9f34a56`, qwen3.5:9b, in a shared
+GPU window from the transcription session (transcription held; the model unloaded after,
+VRAM 939 MiB). **16/18.** The runner stopped once before s's second run,
+when VRAM outside Ollama crept to 2,078 MiB (over the check's 2,048; the
+desktop, not transcription), and was resumed. Seconds per run:
+
+| Case | Run 1 | Run 2 | Result |
+| ---- | ----- | ----- | ------ |
+| v    | 96    | 70    | 0/2    |
+| u    | 8     | 7     | 2/2    |
+| u2   | 0     | 0     | 2/2    |
+| s    | 145   | 112   | 2/2    |
+| s2   | 107   | 112   | 2/2    |
+| r    | 0     | 0     | 2/2    |
+| t    | 61    | 49    | 2/2    |
+| g    | 66    | 53    | 2/2    |
+| h    | 115   | 92    | 2/2    |
+
+u2 and r make no model call. Script `$CLAUDE_JOB_DIR/tmp/57/w03/run-qwen.sh`,
+results `runs-qwen.jsonl` beside it.
+
+**v's miss** (both runs the same way; jobs `01M8VP8MDSCVY7XR5PQBCV296F` and
+`01M8VPGK8W5HQ7MVKBSC5RPVFS`, their parents in `parentJob` of
+`runs-qwen.jsonl`). The follow-up did what 57d built: it ran the online plan
+again (`intent {id: "online", by: "follow-up"}`), left out the parent's
+picks and read the wishes `["makes the pizza dough from scratch", "no
+store-bought dough"]`. Then it held two: "Pizza Pinwheels with Homemade
+Dough" (kayscleaneats.com, meets both) and "Pizza Pinwheels"
+(therecipecritic.com, **meets neither**, shown "Misses …"). The scorer:
+"Pizza Pinwheels: its ingredients name no “yeast” or “baking powder”". The
+cause: a pick its own judge said misses every constraint is still proposed,
+marked — 53e's honest "close" pick for a first search, but a follow-up
+exists to add its wish, so such a pick answers it wrongly. The fix is 57e.
+
+## 57e — The w03 miss: a follow-up's picks meet its wish
+
+w03's case v: a follow-up to an online ask held a page its own pick said
+missed both of the follow-up's wishes. In a follow-up's search, a page is
+proposed only if it meets every wish a follow-up added; the answer
+says so when fewer fit than asked, and when none fits it holds nothing and
+says what it read and why. A first search is unchanged.
+
+### Results
+
+**Built** (branch `agent/57e-follow-fits`, `controller/agent/intents/online.ts`):
+
+- **The follow-up's wishes** (`wishes`, De1, De6): the constraints the
+  follow-up added — Dd4's `added`, kept apart from the earlier run's by
+  `mergeFollowRead` — and the wishes earlier follow-ups in the conversation
+  added (`onlineChain` reads the newest run's `wishes` into `read.wishes`),
+  among `must` (a wish for variety is no one page's). The outcome carries
+  them as `wishes`, so the next follow-up carries them on.
+- **The check** (`fitsWishes`, De2, De3), in step 7 before each proposal:
+  the pick's pages, the backfill, a twin standing in for a failed dry run
+  and a video read after all. A page that misses a wish is not proposed;
+  it goes in the outcome's `unfit` (`{url, name, misses, judged?}`) and the
+  run's steps say "Leaving out … : it misses “…”, which your follow-up
+  asks for." The next page in order takes its place, if one fits. A page
+  left out is never read again in the conversation: `onlineChain` gathers
+  each run's `unfit` as `leftOut`, which step 4 leaves out beside `shown`
+  (not counted among "the N shown before", and no card).
+- **The answer** (`onlineAnswer`, De4, De7). Fewer: the heads-up says
+  "Only 1 of the pages I read meets what your follow-up asks (“…”); I left
+  out 1 that doesn't." in place of "I found 1 of the 3…", and a list
+  "**Left out: not what your follow-up asks**" names each page with what it
+  misses. None: the answer is that list, and the heads-up says it once —
+  "None of the 2 pages I read meets what your follow-up asks (“…”), so I
+  held nothing rather than a recipe that misses it." When a page that may
+  have fit was left out by its import (a failed dry run, a taken slug on
+  the CLI: `notImported`), neither "none" nor "only" is said: "I found 0 of
+  the 3 …" stays, then "1 of the pages I read misses what your follow-up
+  asks (“…”), so I left it out.", then the import's note. `/curator`
+  draws the heads-up beside the cards, so the shortfall is seen there
+  without opening the answer; the cards are unchanged. The held line's
+  noun now goes with the count asked: "1 of 3 new “X” recipes" (it said
+  "recipe").
+- **curator-drive** `SKILL.md`: a follow-up holds only pages meeting its own
+  wishes, so fewer (or none, said) is right, and a held pick marked
+  "Misses" one of them is a miss.
+
+**Decisions**
+
+- **De1 — Whose wishes.** A follow-up's: the read's constraints the
+  earlier run did not have (`added`), and those earlier follow-ups added
+  (De6). The first ask's keep 53e's rule (a close pick offered, marked),
+  also when a follow-up repeats one ("2 more" read with the first ask's
+  "made in the oven" adds nothing). A first search, and a follow-up to it
+  that adds none, is unchanged. A read that rephrases the first ask's wish
+  ("uses potatoes" for "includes potatoes") makes it the follow-up's own,
+  as Dd4 already does for the queries — so it binds strictly from then on.
+- **De2 — A judged page** meets what the pick said, as `meetsOf` reads it
+  (53g: an ingredient read in code is the page's lines, not the model's
+  word). A page that misses one wish is left out (`judged`).
+- **De3 — An unjudged page** (the backfill; a stand-in; a video; a pick the
+  model returned with no `meets`) is proposed only when its own ingredient
+  lines show every wish — each a one-word ingredient the code reads
+  (`constraintIngredients`, Dg5) and `pageUses` finds in the lines (not the
+  name). A wish the code can't read — case v's "makes the pizza dough from
+  scratch" (a "dough" is something the recipe makes) and "no store-bought
+  dough" (negated) — leaves every unjudged page out. Fewer picks beats a
+  wrong one.
+- **De4 — Fewer, or none, is said** with the wish named, and the pages
+  left out listed with why. None holds nothing — never a fallback to the
+  pages that miss.
+- **De5 — A left-out page gives way to no twin.** A page set aside as the
+  same dish (53e De1-2) stands in only for a failed dry run. A twin was
+  never judged, so for a wish the code can't read it would be read only to
+  be left out; for one it can, it might fit — a possible later step, not
+  taken (the twin's read is outside the cap).
+- **De6 — A wish binds the rest of the conversation** (review 1). A
+  follow-up's wishes carry to every later follow-up (the newest run's
+  `wishes`, matched to the constraints by their words), until one sets the
+  earlier constraints aside — a new dish (Dd2) or "… instead" (Dd4,
+  `liftsEarlier`). Without this, "2 more" after case v's follow-up read the
+  wish as an earlier constraint, added nothing, and the 53e close pick came
+  back. The pages a run left out (`unfit`) are left out of every later
+  search in the conversation, as its `leftOut`: a page judged to miss the
+  wish is not read again to be judged again. They are not "shown before"
+  (no card, not in that count).
+- **De7 — "None" and "only" only when true** (review 2). They are said only
+  when every page left out was left out for a wish; a page whose import
+  failed may have fit, so then the answer says how many miss the wish, and
+  the import's own note says why the other went. The none case is said
+  once, in the heads-up; the answer's body lists the pages and why.
+- **Roger to confirm:** a follow-up shows fewer than asked — or none, with
+  why — rather than a pick that misses its wish; and an unjudged page
+  (backfill) fills in only when its ingredient lines show the wish, so a
+  wish like "makes its own dough" is filled by the pick's judged pages
+  alone. And (De1): a follow-up whose read rewords the first ask's wish
+  ("uses potatoes" for "includes potatoes") makes it a strict wish — every
+  pick must then meet it, where the first ask offered a close pick marked.
+
+**Tests** (stand-in model only), `test/curatorOnlineFollow.test.ts`, "a
+follow-up's picks meet its wish (57e)", each end to end through
+`runAgentJob` on loopback pages: a follow-up whose pick judges one fit and
+one total miss holds only the fit, lists the miss in `unfit` and the answer
+names the shortfall; a backfill page whose lines don't show "includes
+bacon" is left out, and one whose lines do is held; none fits — nothing
+held, the answer lists what it read and why; a first search with a pick
+that misses still holds it marked, as does a follow-up ("2 more") that only
+repeats the earlier wish. Review fixes: a follow-up's wish still binds
+"2 more" after it, and the page it left out is never read again (end to
+end, plus `onlineChain`'s `read.wishes` and `leftOut`, and
+`mergeFollowRead` carrying, rewording and setting aside a wish); a fitting
+page whose dry run fails turns "none meets" into "1 of the pages I read
+misses …" (`notImported`); the none case said once; "1 of 3 new “pulled
+pork” recipes". 57d's end-to-end test now has its second pick
+meet the wish (the miss is pinned by 57e's). Case v and its scorer are
+unchanged (`curator-cases.json`, `curatorCases.test.ts`).
+
+**Gates run locally:** none (D7: MemAvailable 1.9–5.0 GB). A `tsx` check
+of `onlineAnswer` printed the wording the tests pin. CI is the gate.
 
 ## Close-out
 

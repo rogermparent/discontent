@@ -119,7 +119,10 @@ CLI: `pnpm --silent recipes --remote http://localhost:3000 agent "<ask>"
 with the earlier ask and the follow-up read together, leaving out every
 page the conversation was shown. Judge it as an online run (section 5) —
 each pick new, fitting the earlier ask and the follow-up's wishes — and
-none of the earlier picks repeated.
+none of the earlier picks repeated. Since 57e it holds only pages that meet
+the follow-up's own wishes, so fewer than asked (or none, said in the
+answer with what it read) is right; a held pick marked "Misses" one of
+them is a miss.
 
 ## 4. Read it
 
