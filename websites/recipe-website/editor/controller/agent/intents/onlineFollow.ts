@@ -211,9 +211,11 @@ export async function onlineChain(
   let id: string | undefined = runId;
   while (id && !seen.has(id) && seen.size < ONLINE_CHAIN_MAX) {
     seen.add(id);
-    const meta = await readJobMeta(dir, id).catch(() => undefined);
+    const meta: JobMeta | undefined = await readJobMeta(dir, id).catch(
+      () => undefined,
+    );
     if (!meta || meta.kind !== "agent") break;
-    const intent = await intentOf(dir, meta);
+    const intent: IntentChoice | undefined = await intentOf(dir, meta);
     if (searchedOnline(meta, intent)) {
       runs.push(meta);
       walked.push(meta.id);
