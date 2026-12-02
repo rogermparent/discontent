@@ -18,8 +18,8 @@
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
 **Now:** closed 2026-12-01 (main `01fa0a45`; the workstation runs it). The
-w03 rerun of the new cases waits for a GPU window. The confirm page is
-linked in the Close-out.
+w03 rerun of the new cases passed 16/16. The confirm page is linked in the
+Close-out.
 
 ## Context
 
@@ -1169,10 +1169,28 @@ was unloaded after the run (VRAM 531 MiB) and the transcription session was told
   ingredient asked, only fits count as enough. j and k themselves stay
   unchanged.
 
-**Run 2 (owed):** cases r, s, s2, t, g, h, j and k, twice each, on
-`01fa0a45`. The script is
-`$CLAUDE_JOB_DIR/tmp/56/w03/run-qwen.sh 2 r s s2 t g h j k`. It needs a
-GPU window from the transcription session; it was asked for at close-out.
+**Run 2 (2026-12-01 evening, cases r, s, s2, t, g, h, j and k × 2, main
+`01fa0a45`): 16/16.** The transcription session opened a shared GPU window, and the model
+was unloaded afterwards (VRAM 940 MiB). Seconds per run:
+
+| Case | Run 1 | Run 2 |
+| ---- | ----- | ----- |
+| r    | 0.1   | 0.1   |
+| s    | 187   | 133   |
+| s2   | 174   | 124   |
+| t    | 66    | 55    |
+| g    | 70    | 61    |
+| h    | 119   | 77    |
+| j    | 88    | 47    |
+| k    | 46    | 29    |
+
+- **r:** the removals make no model call.
+- **s and s2:** part 2 reads the ask on the model.
+- **j and k:** both pass again after 56e.
+
+No miss, so no new case. The script is
+`$CLAUDE_JOB_DIR/tmp/56/w03/run-qwen.sh`, with results in
+`runs-qwen.jsonl` beside it.
 
 ## Close-out
 
