@@ -57,6 +57,7 @@ import {
 import { readTranscript, readableRecord, transcriptSize } from "./transcript";
 import { readReviewNotes } from "./reviewNoteStore";
 import { intentAtStart, isAgentIntentChoice } from "./intents/guess";
+import { onlineChain } from "./intents/onlineFollow";
 import { webSearchConfigured } from "./tools/webSearch";
 
 export type {
@@ -300,22 +301,25 @@ export async function startAgentRun(
       'intent is "online", "mine", "plan", "organize", "homepage", "pantry", "shopping", "any" or "auto".',
     );
   }
-  /* 51b (Db2): a follow-up continues the open loop. */
+  /* 51b (Db2): a follow-up continues the open loop — or, 57d (Dd1), searches
+   * online again: asked (`online`), or after an online run. */
   if (
     input.runId !== undefined &&
     input.intent !== undefined &&
     input.intent !== "any" &&
-    input.intent !== "auto"
+    input.intent !== "auto" &&
+    input.intent !== "online"
   ) {
     throw new UsageError(
-      `A follow-up continues the conversation in the open loop: intent "${input.intent}" applies to a new ask (leave runId out).`,
+      `A follow-up continues the conversation in the open loop, or searches online again: intent "${input.intent}" applies to a new ask (leave runId out).`,
     );
   }
   /* 51b: the intent as it stands now, for the page; `auto` the rules guess. */
-  const intentNow = (followUp: boolean) =>
+  const intentNow = (followUp: boolean, followsOnline: boolean) =>
     intentAtStart(input.intent, prompt, {
       followUp,
       search: webSearchConfigured(),
+      followsOnline,
     });
 
   const start = async (
@@ -324,6 +328,8 @@ export async function startAgentRun(
     inheritedNewer = false,
     /** 48b: a follow-up keeps its conversation's model. */
     inheritedModel?: CuratorModelId,
+    /** 57d: the conversation searched online (`onlineChain`). */
+    followsOnline = false,
   ) => {
     const newerWebTools = inheritedNewer || input.newerWebTools === true;
     const model = inheritedModel ?? input.model;
@@ -348,7 +354,7 @@ export async function startAgentRun(
       job: started.job,
       status: "running" as const,
       ...(continues ? { continues } : {}),
-      ...intentNow(continues !== undefined),
+      ...intentNow(continues !== undefined, followsOnline),
       done: started.done,
     };
   };
@@ -369,11 +375,19 @@ export async function startAgentRun(
   try {
     return await withContinueLock(dir, runId, continueLockWaitMs, async () => {
       const earlier = await continuable(runId, dir, ctx);
+      /* 57d (Dd1): as the job will decide it (`runAgentJob`). */
+      const followsOnline =
+        input.intent === undefined ||
+        input.intent === "auto" ||
+        input.intent === "online"
+          ? (await onlineChain(dir, runId)) !== undefined
+          : false;
       return start(
         runId,
         (earlier.spec as { newerWebTools?: unknown } | undefined)
           ?.newerWebTools === true,
         conversationModel(earlier),
+        followsOnline,
       );
     });
   } finally {

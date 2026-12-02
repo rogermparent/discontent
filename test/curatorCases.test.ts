@@ -24,6 +24,7 @@ import {
   mentionsSlug,
   parseCases,
   proposedImports,
+  proposedUrls,
   type CallRecord,
 } from "../websites/recipe-website/editor/scripts/agentMeasure";
 import type { AgentMessage } from "../websites/recipe-website/editor/controller/agent/types";
@@ -66,7 +67,7 @@ describe("closeRecipeName (51a)", () => {
 describe("the case file (51a)", () => {
   const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
 
-  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t and 56b's s, s2, with Roger's own words for the first three", () => {
+  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2 and 57d's v, with Roger's own words for the first three", () => {
     expect(cases.map((entry) => [entry.id, entry.kind])).toEqual([
       ["e", "new-imports"],
       ["f", "answer"],
@@ -86,6 +87,7 @@ describe("the case file (51a)", () => {
       ["t", "change"],
       ["s", "parts"],
       ["s2", "parts"],
+      ["v", "new-imports"],
     ]);
     const ask = (id: string) => cases.find((entry) => entry.id === id)!.ask;
     expect(ask("e")).toBe("3 pulled pork recipes I don't already have");
@@ -981,5 +983,130 @@ describe("closeDishName (53e, De1)", () => {
       closeDishTitle("Ham Croquettes", "Croquetas de Jamón (Ham Croquettes)"),
     ).toBe(false);
     expect(closeDishTitle("Ham Croquettes", "Ham Croquettes")).toBe(true);
+  });
+});
+
+describe("case v: a follow-up to an online run searches again (57d)", () => {
+  const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
+  const v = cases.find((entry) => entry.id === "v")!;
+  if (v.kind !== "new-imports") throw new Error("case v is new-imports");
+
+  /** A held import whose dry run carries the recipe's ingredient lines. */
+  const withLines = (url: string, name: string, lines: string[]) => ({
+    name: "recipe_import",
+    input: { url },
+    result: wrapUntrusted(
+      "recipe_import",
+      JSON.stringify({
+        held: true,
+        note: "held",
+        dryRun: {
+          dryRun: true,
+          url,
+          slug: "x",
+          recipe: {
+            name,
+            ingredients: lines.map((ingredient) => ({ ingredient })),
+          },
+          draft: { name },
+        },
+      }),
+    ),
+  });
+  /* Roger's ask's own picks (01M8TA6W1PG2JA3TCRSR2NG1PY), shortened. */
+  const parent = {
+    kind: "online",
+    subject: "pizza dough pinwheels",
+    count: 3,
+    proposed: [
+      {
+        url: "https://www.plainchicken.com/pizza-pinwheels-football-friday/",
+        name: "Pepperoni Pizza Pinwheels",
+      },
+      {
+        url: "https://babyfoode.com/blog/easy-pizza-pinwheels-hidden-veggies/",
+        name: "Easy 35 Minute Veggie Pizza Pinwheels",
+      },
+    ],
+    close: [],
+    had: [],
+  };
+  const score = (calls: CallRecord[]) =>
+    checkNewImports({
+      calls,
+      count: v.count,
+      sourceKey: (url) => sourceUrlKey(url),
+      existing: NO_SOURCES,
+      bank: BANK,
+      commits: 0,
+      ...(v.minCount !== undefined ? { minCount: v.minCount } : {}),
+      ...(v.distinct ? { distinct: true } : {}),
+      ...(v.mustUse ? { mustUse: v.mustUse } : {}),
+      earlier: proposedUrls(parent),
+    });
+
+  it("is Roger's ask and its follow-up, scored as an online case", () => {
+    expect(v.ask).toContain("pizza pinwheel");
+    expect(v.follow).toContain("make the pizza dough");
+    expect(v).toMatchObject({
+      count: 3,
+      minCount: 1,
+      distinct: true,
+      mustUse: ["yeast", "baking powder"],
+    });
+    /* Only a follow-up case has the field. */
+    expect(cases.find((entry) => entry.id === "e")).not.toHaveProperty(
+      "follow",
+    );
+    expect(() =>
+      parseCases({
+        cases: [
+          { id: "x", ask: "x", kind: "new-imports", count: 1, follow: " " },
+        ],
+      }),
+    ).toThrow(/follow takes/);
+  });
+
+  it("reads the earlier run's picks from its outcome, and none from another kind", () => {
+    expect(proposedUrls(parent)).toEqual([
+      "https://www.plainchicken.com/pizza-pinwheels-football-friday/",
+      "https://babyfoode.com/blog/easy-pizza-pinwheels-hidden-veggies/",
+    ]);
+    expect(proposedUrls({ kind: "mine", proposed: [{ url: "x" }] })).toEqual(
+      [],
+    );
+    expect(proposedUrls(undefined)).toEqual([]);
+  });
+
+  it("passes new picks that make their dough, and fails a repeat of an earlier one", () => {
+    const fresh = [
+      withLines(
+        "https://www.bobsredmill.com/recipes/how-to-make/pizza-pinwheels",
+        "Pizza Pinwheels",
+        ["2 1/4 tsp active dry yeast", "3 cups flour", "1 cup mozzarella"],
+      ),
+      withLines(
+        "https://www.example.test/spinach-feta-pizza-rolls",
+        "Spinach Feta Pizza Rolls",
+        ["2 cups flour", "1 tbsp baking powder", "1 cup spinach"],
+      ),
+    ];
+    expect(score(transcript(fresh))).toEqual({ matched: true, notes: [] });
+    /* An earlier pick again, by its source key (no slash, a query). */
+    const again = score(
+      transcript([
+        fresh[1],
+        withLines(
+          "https://plainchicken.com/pizza-pinwheels-football-friday?utm=x",
+          "Pepperoni Pizza Pinwheels",
+          ["1 can refrigerated pizza dough", "pepperoni"],
+        ),
+      ]),
+    );
+    expect(again.matched).toBe(false);
+    expect(again.notes).toEqual([
+      "Pepperoni Pizza Pinwheels: its ingredients name no “yeast” or “baking powder”",
+      "Pepperoni Pizza Pinwheels: the earlier run proposed it already",
+    ]);
   });
 });

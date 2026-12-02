@@ -407,7 +407,8 @@ export function CuratorApp({
   };
 
   /* 51d (D1): the same ask again with another intent: a new run on the
-   * same model, not a follow-up (a follow-up is the loop, 51b Db2). */
+   * same model, not a follow-up (a follow-up is the loop, 51b Db2, or after
+   * an online run a new search, 57d Dd1). */
   const reask = async (text: string, next: AgentIntent): Promise<boolean> => {
     setReasking(true);
     setReaskError(undefined);

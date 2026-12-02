@@ -120,6 +120,7 @@ import {
   checkParts,
   checkImport,
   checkNewImports,
+  proposedUrls,
   callUrls,
   askSkipped,
   checkSallysList,
@@ -439,19 +440,17 @@ async function measure(
     ...(settings.intent ? { intent: settings.intent } : {}),
   };
   const began = Date.now();
-  let outcome: { job: string; result: AgentJobResult } | undefined;
-  let crashed: string | undefined;
-  try {
-    outcome = await runJob(
+  const runOne = (each: AgentJobSpec) =>
+    runJob(
       {
         kind: "agent",
-        label: jobLabel(spec),
-        spec,
-        tier: jobTier(spec),
-        resources: jobResources(spec),
+        label: jobLabel(each),
+        spec: each,
+        tier: jobTier(each),
+        resources: jobResources(each),
       },
       (job) =>
-        runAgentJob(spec, {
+        runAgentJob(each, {
           ctx,
           job,
           dir: settings.jobsDir,
@@ -461,7 +460,26 @@ async function measure(
           autoApprove: false,
         }),
       { dir: settings.jobsDir, ...(settings.verbose ? {} : { mirror: null }) },
-    );
+    ) as Promise<{ job: string; result: AgentJobResult }>;
+  let outcome: { job: string; result: AgentJobResult } | undefined;
+  /* 57d (case v): the ask's own run, when the case scores its follow-up. */
+  let parent: { job: string; result: AgentJobResult } | undefined;
+  let crashed: string | undefined;
+  const follow =
+    curatorCase?.kind === "new-imports" ? curatorCase.follow : undefined;
+  try {
+    if (follow) {
+      parent = await runOne(spec);
+      /* As the page sends a follow-up: its words, the run, no intent. */
+      const { intent: _intent, ...rest } = spec;
+      outcome = await runOne({
+        ...rest,
+        prompt: follow,
+        continues: parent.job,
+      });
+    } else {
+      outcome = await runOne(spec);
+    }
   } catch (error) {
     crashed = error instanceof Error ? error.message : String(error);
   }
@@ -470,7 +488,15 @@ async function measure(
   const transcript = outcome
     ? await readTranscriptText(settings.jobsDir, outcome.job)
     : undefined;
-  const messages = transcript ? historyOf(transcriptRecords(transcript)) : [];
+  /* A follow-up's transcript holds the conversation (Ec3): only its own
+   * records are scored. */
+  const messages = transcript
+    ? historyOf(
+        transcriptRecords(transcript).filter(
+          (record) => !parent || record.job === outcome?.job,
+        ),
+      )
+    : [];
   const calls = callRecords(messages);
   const written = writesOf(calls);
   const facts = await gitFacts(ctx.contentDirectory, settings.start);
@@ -503,9 +529,18 @@ async function measure(
           : {}),
         ...(curatorCase.distinct ? { distinct: true } : {}),
         ...(curatorCase.mustUse ? { mustUse: curatorCase.mustUse } : {}),
+        /* 57d (case v): none of the ask's own picks again. */
+        ...(parent ? { earlier: proposedUrls(parent.result.outcome) } : {}),
         /* 53f (Df3): "web search returned nothing" is its own reason. */
         outcome: outcome?.result.outcome,
       });
+      /* 57d (case v): the follow-up searched again, as an online run. */
+      if (parent && outcome?.result.intent?.id !== "online") {
+        scored.notes.push(
+          `the follow-up did not search again (intent ${outcome?.result.intent?.id ?? "none"})`,
+        );
+        scored.matched = false;
+      }
       /* What the scorer cannot check, said beside the score. */
       for (const item of curatorCase.unscored ?? []) {
         scored.notes.push(`not scored: ${item}`);
@@ -639,6 +674,7 @@ async function measure(
     ask,
     run: index + 1,
     job: outcome?.job,
+    ...(parent ? { parentJob: parent.job } : {}),
     stopReason: result?.stopReason ?? "crashed",
     ...(result?.error ? { error: result.error } : {}),
     turns: result?.turns ?? 0,

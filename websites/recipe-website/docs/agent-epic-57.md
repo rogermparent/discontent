@@ -333,6 +333,170 @@ repeated.
 
 ### Results
 
+**Built** (branch `agent/57d-online-follow`):
+
+- **Routing** (`intents/guess.ts` `followUpIntent`, `intents/classify.ts`
+  `settleIntent`, `job.ts`, `runs.ts`). A follow-up that names no intent (the
+  page's and the CLI's way) or `auto` runs the online plan when the
+  conversation it continues searched online; the run's intent is
+  `{id: "online", by: "follow-up", why: "a follow-up to a search online: a
+new selection"}`. `intent: "online"` with a `runId` is now accepted (by
+  `asked`); `any` keeps the loop; any other intent with a `runId` is still
+  refused (400). `intentAtStart` answers the same at the start, with
+  `fellBack` where there is no web search (the loop then runs, as for a first
+  online ask). The CLI (`recipes agent --run <id>`) goes through
+  `startAgentRun`, so it routes the same; its line says "searched again".
+- **The conversation** (`intents/onlineFollow.ts` `onlineChain`, read from
+  the job store). Walking up from the run continued, a follow-up that only
+  carried the conversation on (no intent, or Db2's `any`/`default`) is
+  passed over; the first run with an intent of its own decides (Dd1). From
+  the online runs met on the way: the first online ask, the newest run's
+  read (`subject`, `count`, `constraints` from its outcome) and every page
+  each proposed.
+- **Reading the follow-up** (`online.ts` `readFollowUp`,
+  `ONLINE_FOLLOW_READ_SYSTEM`, `followReadUser`, `mergeFollowRead`). One
+  schema-bound call (`intent_online_follow`, task "read the ask" so the plan
+  steps light as before) is shown three labelled lines — `Earlier ask:`,
+  `Read as:`, `Follow-up:` — never one ask joined by a newline. Code then
+  settles the dish (Dd2), the count (Dd3) and the constraints (Dd4). The
+  words the code reads for a video or variety, and the pick's `Ask:` line,
+  are both asks on one line: `<first ask> — then: <follow-up>`. The
+  queries carry the follow-up's own wishes (not negated), not every
+  constraint of the conversation.
+- **A new selection** (Dd5): every page shown before is left out by source
+  key in step 4 and again after a read's redirect; "already have" runs as
+  today.
+- **The result**: a fresh `online` outcome with `followUp: {after, shown}`;
+  the answer opens "Searched again, leaving out the N recipes shown
+  before." `/curator` (`RunView`, `ResultCards`) shows the plan's steps and
+  the online cards for a follow-up that searched again, a line "Searched
+  again: Find new recipes online, a new selection for your follow-up." in
+  place of the intent row, the cards' heading "Searched again · …", and a
+  "Shown before · left out of this search" list of the earlier picks as the
+  same cards (Import / Skip, their state), so no held import of the
+  conversation falls to the generic review panel. Only the newest ask's
+  answer folds behind the cards. `continues` stays on the spec: the chain,
+  history and review notes link as before.
+- **53b on a follow-up** (Dd7): the curator approves a follow-up's
+  preferred-source picks exactly as a first search's (the Settings switch);
+  never an earlier run's calls.
+- **Call ids** (Dd6): `IntentRun` counts its `call_plan_<n>` on from the
+  conversation's highest (`planCallsIn`, `IntentRunOptions.callsBefore`).
+- **Case v** (`curator-cases.json`, `agentMeasure.ts`, `agent-measure.ts`):
+  a `new-imports` case gains `follow`; the runner runs the ask, then the
+  follow-up as the page sends it (`continues`, no intent), scores only the
+  follow-up's own records, fails it when it did not search again, and
+  `checkNewImports` takes `earlier` (the ask's proposed URLs, by source key):
+  a repeat is a miss. v is Roger's pinwheel ask with his follow-up words;
+  scored as k is (up to 3, at least 1, distinct) plus "yeast" or "baking
+  powder" in each pick's ingredient lines (a dough made, not bought).
+- **curator-drive** `SKILL.md`: a follow-up to an online ask searches again
+  and is judged as an online run, none of the earlier picks repeated.
+
+**Decisions**
+
+- **Dd1 — Which follow-ups search again.** Db2 stands for every follow-up
+  but one: no intent (or `auto`) on a conversation whose deciding run — the
+  first, walking up, that took an intent of its own — searched online (not
+  fallen back, not a compound ask's parts). Roger's own chain (an online ask,
+  then a pre-57d loop follow-up) counts as online. `any` keeps the loop, so
+  "import the first one" can still be asked of the loop by name. A
+  follow-up to an online run is one new search, never split into parts
+  (`runAsked` returns early; 57a reworks splitting).
+- **Dd2 — The dish.** The earlier dish unless the read names one whose
+  **head noun** (`dishHead`: its last content word before any "with …",
+  de-pluralised) is not a word of the earlier dish **and** is a word the
+  follow-up says ("pizza rolls instead", "calzones instead" after "pizza
+  dough pinwheels"). Review 4: comparing any shared word kept "pizza
+  dough pinwheels" for "pizza rolls instead". A read that rephrases or
+  narrows it ("pizza dough", "homemade dough", "spinach pinwheels") keeps
+  the earlier one; a dish the follow-up never names is the model's drift
+  and is not taken. A new dish drops the earlier constraints.
+- **Dd3 — The count.** The follow-up's own number ("2 more", "five more",
+  "4 recipes"; `followUpCount` adds "N more/others" to `askedCount`, only
+  where a recipe noun, a joining word — "like", "please", "with" … — or
+  nothing follows: review 2, "one more vegetable" and "two different
+  cheeses" count nothing); else the read's count when it differs from the
+  earlier one and the follow-up says that number as digits or a word
+  (`saysCount`: review 1, "only 2 please", "just two"); else the earlier
+  run's, else the read's.
+- **Dd4 — The constraints.** The read's (up to 4, the follow-up's wishes
+  first by the prompt), then every earlier constraint it left out, at most
+  6 — unless the follow-up sets them aside in words the code reads
+  (`liftsEarlier`, kept tight: "instead", "rather than", "not … anymore",
+  "forget"; review 3): then only the read's ("something vegetarian
+  instead" after "filling includes pepperoni"). A read that failed sets
+  nothing aside. **Roger to confirm:** any other way of lifting one
+  ("dairy is fine now") is not read: code keeps the earlier ones, since
+  qwen dropping one is the likelier failure; ask afresh to drop one.
+- **Dd5 — What is left out.** Every page the conversation was shown: each
+  online run's `proposed` (url and the redirect it read) and every held
+  `recipe_import` in the transcript (a loop follow-up's too) — picked,
+  imported or skipped. A page an earlier run read but did not pick may come
+  back if it now fits (it was never shown). Review 5: only the held imports
+  of the runs the conversation walked (`OnlineFollowUp.jobs`, newest down
+  to its first online ask) — a loop run from before an online ask asked
+  by name is another conversation's.
+- **Dd6 — Call ids count on.** A follow-up's transcript holds the earlier
+  runs' `call_plan_<n>`; a plan restarting at 1 would collide (the review,
+  `heldCalls`' dedupe and 53b's approval all find a call by id).
+- **Dd7 — Self-approval.** As a first search's, behind the same switch; the
+  curator only ever approves its own run's calls (53b's rule), so an earlier
+  run's preferred pick that waits keeps waiting.
+- **Dd8 — A run that stored no result** (failed or cancelled; review 6).
+  Its intent is its transcript's start record's (the settled one, guessed
+  or asked), else its spec's by name (not `auto`). So a follow-up to an
+  online ask that stopped still searches again (with no read to carry: the
+  model reads the earlier ask alone), and Roger's complaint can't come
+  back through a stopped first run.
+- **Dd9 — A card claims every spelling of its page** (review 5).
+  `/curator`'s cards match held imports by `shownKey` (`sourceUrlKey`,
+  moved to its own light module `common/util/sourceUrlKey.ts` so a client
+  component can key as the server does; `roundupPage.ts` re-exports it),
+  not the exact URL: a loop follow-up's `?utm=…` spelling of a pick is
+  that pick's card's, never the generic panel's. The card shows a pending
+  call first (its exact URL before another spelling); deciding the card
+  skips its other pending spellings in the same Save — one page, one
+  decision, nothing left waiting unseen.
+
+**Tests** (stand-in model only): `test/curatorOnlineFollow.test.ts` (new —
+routing, `onlineChain` over crafted job metas, the merged read, the
+transcript helpers, the answer, and three runs end to end through
+`runAgentJob`: a follow-up that searches again with a new selection and its
+own held imports, a follow-up to that follow-up leaving out both, and a
+follow-up to an organize run / one asking `any` staying in the loop; plus
+`startAgentRun` taking `online` and refusing `plan` with a `runId`);
+`test/curatorAutoApprove.test.ts` (53b's "never on a follow-up" became: a
+follow-up's new search approves its own preferred pick, the earlier run's
+waits; a follow-up asking `any` approves nothing); `test/curatorCases.test.ts`
+(case v pinned, `follow` parsed, `earlier` scored);
+`playwright/tests/curator-intents.spec.ts` ("57d: a follow-up to an online
+run searched again", stubbed: new cards with links and meets, the earlier
+picks shown before, no generic panel, Import and Skip through the review).
+
+**Review fixes** (six findings, each with a unit test on a stand-in):
+the follow-up's own number in the read (1, Dd3), "N more" only before a
+recipe noun or nothing (2, Dd3), "…instead" sets the earlier constraints
+aside (3, Dd4), the dish by its head noun (4, Dd2), cards matched by page
+key and held imports kept to the conversation's runs (5, Dd5, Dd9), and a
+run with no stored result read by its transcript or spec (6, Dd8). Tests:
+`curatorOnlineFollow.test.ts` (counts, lifts, heads, `onlineChain`'s
+`jobs` and stopped runs, `heldImportsIn` by job) and
+`curatorResultCards.test.tsx` (`importCallsFor`, `cardCallIds` claiming a
+`?utm=` spelling, a card's Import skipping its pending duplicate).
+
+**Gates run locally:** none (D7: MemAvailable 1.2–2 GB). A `tsx` check of
+the pure readers (`mergeFollowRead`, `followUpCount`, `followSubject`,
+`mergeShown`) gave the values the tests pin. CI is the gate.
+
+**Traps**
+
+- `heldCalls` keeps the first call of an id and drops the rest: a second
+  plan run in one conversation that restarts `call_plan_1` silently loses
+  its held calls from the review (Dd6).
+- `sourceUrlKey` drops the port, so loopback test pages on several ports
+  key by their path alone: give each site's page its own path.
+
 ## w03 — The curator cases on qwen3.5:9b
 
 After 57a–57d merge: cases v, u, u2, s, s2, r and t, plus g and h, on
