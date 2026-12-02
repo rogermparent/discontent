@@ -57,7 +57,7 @@ import type {
 } from "../types";
 import type { OnlineAutoImport } from "../autoApprove";
 import type { OnlineOutcome } from "./online";
-import type { OnlineFollowUp } from "./onlineFollow";
+import type { OnlineFollowUp, OnlineShown } from "./onlineFollow";
 
 /** The model call a plan makes: `chatJson`, or a test's stand-in. */
 export type IntentChat = (request: ChatJsonRequest) => Promise<ChatJsonResult>;
@@ -103,6 +103,15 @@ export interface IntentRunOptions {
    * with the follow-up's words, leaving those pages out.
    */
   followUp?: OnlineFollowUp;
+  /**
+   * 57b (Db9): the pages a follow-up's conversation still holds (every
+   * held `recipe_import` of the runs it continues), left out of a new
+   * selection when the online plan runs with no `followUp` — a follow-up
+   * asking `online` of a conversation that never searched, or its online
+   * part — so it never picks (and imports itself) a page a card still
+   * offers.
+   */
+  leaveOut?: readonly OnlineShown[];
   /**
    * 57d (Dd6): the `call_plan_<n>` ids the conversation used already; the
    * plan's own calls count on from the next.
@@ -191,13 +200,26 @@ export class IntentRun {
     const approve = this.options.autoApprove;
     if (!approve || this.part === undefined) return approve;
     const from = this.partFrom;
-    return (proposed) =>
-      approve(proposed.filter((item) => planCallNumber(item.call) >= from));
+    return (proposed) => {
+      const own = proposed.filter((item) => planCallNumber(item.call) >= from);
+      /* The rest say why they wait, as a standalone run's do. */
+      for (const item of proposed) {
+        if (own.includes(item)) continue;
+        this.job.log.info(
+          "agent.autoapprove",
+          `held for you: ${item.name} (no held call of this part)`,
+          { url: item.url, ...(item.call ? { call: item.call } : {}) },
+        );
+      }
+      return approve(own);
+    };
   }
   /** 54a: the advanced setting, "Rename taken slugs automatically". */
   readonly renameTaken: boolean;
   /** 57d: the online conversation a follow-up searches again in. */
   readonly followUp?: OnlineFollowUp;
+  /** 57b (Db9): the conversation's held pages, left out of a new selection. */
+  readonly leaveOut: readonly OnlineShown[];
   /**
    * The ask the plan reads: the person's, or (56b) while a compound ask's
    * part runs, that part's words (`asPart`).
@@ -245,6 +267,7 @@ export class IntentRun {
     this.preferredSites = options.preferredSites ?? [];
     this.renameTaken = options.renameTaken === true;
     if (options.followUp) this.followUp = options.followUp;
+    this.leaveOut = options.leaveOut ?? [];
     this.calls = Math.max(0, Math.floor(options.callsBefore ?? 0));
     this.resultCap = Math.max(
       TOOL_RESULT_MIN_CHARS,

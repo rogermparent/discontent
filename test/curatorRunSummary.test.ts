@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  AUTO_IMPORTS_EXCEPT,
   askSegments,
   didLines,
   foundRecipes,
@@ -206,6 +207,51 @@ describe("a run as variant B reads it", () => {
     expect(didLines(segment.turns)[1].detail).toBe(
       "1 search. Searched the web for “tahini salad”.",
     );
+  });
+
+  it("57b (Db8): names the preferred-source exception when the run imports from them itself", () => {
+    const heldLine = (autoImports: boolean | undefined) => {
+      const start = records[0] as Extract<TranscriptRecord, { type: "start" }>;
+      const conversation = buildConversation(
+        [
+          autoImports ? { ...start, autoImports: true as const } : start,
+          ...records.slice(1),
+        ],
+        { live: true },
+      );
+      expect(conversation.start?.autoImports).toBe(autoImports);
+      const [segment] = askSegments(conversation);
+      expect(segment.ask.autoImports).toBe(autoImports);
+      return didLines(segment.turns, {
+        autoImports: segment.ask.autoImports === true,
+      }).find((line) => line.kind === "held")?.detail;
+    };
+    expect(heldLine(true)).toBe(
+      `Held for you to review — nothing is written yet, ${AUTO_IMPORTS_EXCEPT}.`,
+    );
+    expect(AUTO_IMPORTS_EXCEPT).toBe(
+      "except picks from your preferred sources, which the curator imports itself",
+    );
+    /* The switch off (or no plan run): the plain wording. */
+    expect(heldLine(undefined)).toBe(
+      "Held for you to review — nothing is written yet.",
+    );
+  });
+
+  it("57b (Db8): reads a follow-up's ask by its own run's start record", () => {
+    const start = records[0] as Extract<TranscriptRecord, { type: "start" }>;
+    const conversation = buildConversation(
+      [
+        { ...start, autoImports: true as const },
+        message("J1", { role: "user", text: "3 new pulled pork recipes" }),
+        { ...start, job: "J2", continues: "J1" },
+        message("J2", { role: "user", text: "and tag them" }),
+      ],
+      { live: true },
+    );
+    expect(
+      askSegments(conversation).map((segment) => segment.ask.autoImports),
+    ).toEqual([true, undefined]);
   });
 
   it("knows which pages its imports read", () => {

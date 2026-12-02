@@ -11,6 +11,8 @@
  * - comes from a site in Settings › Preferred sources — the call's URL and
  *   where its page landed after redirects when it was read (`finalUrl`),
  *   cut to their registrable domain as the setting is — and is no video;
+ * - is no page another held import of the conversation still offers,
+ *   undecided (57b, Db9: an earlier ask's card, by `shownKey`);
  * - passed "already have" again, now: no recipe of yours has its source
  *   page, and no name of yours is close to its name;
  * - would write one recipe at a free address (no `conflict`, not a page of
@@ -38,6 +40,7 @@
  */
 import { registrableDomain } from "recipe-website-common/util/roundupPage";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
+import { shownKey } from "recipe-website-common/util/sourceUrlKey";
 import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import type { CurationContext } from "../curation/context";
 import { gitLog } from "../curation/git";
@@ -153,11 +156,17 @@ export function autoApprovalCheck({
   sites,
   existing,
   bank,
+  waiting,
 }: {
   item: ProposedImport;
   call: HeldCall | undefined;
   /** It already has a decision. */
   decided: boolean;
+  /**
+   * 57b (Db9): the pages (`shownKey`) another held `recipe_import` of the
+   * conversation still offers, undecided — an earlier ask's card.
+   */
+  waiting?: ReadonlySet<string>;
   sites: readonly string[];
   /** Your recipes by source key (`existingBySource`), or `undefined` when unknown. */
   existing: ReadonlyMap<string, string> | undefined;
@@ -189,6 +198,18 @@ export function autoApprovalCheck({
   if (preferredSiteOf(item.finalUrl, sites) !== site) {
     return {
       problem: `its page lands on ${hostName(item.finalUrl)}, not ${site}`,
+    };
+  }
+  /* 57b (Db9): a card of this conversation still offers the page: the
+   * person decides it there, never the curator here (a second import, or
+   * that card's Import failing on the slug). */
+  if (
+    waiting &&
+    [asked, item.finalUrl].some((url) => url && waiting.has(shownKey(url)))
+  ) {
+    return {
+      problem:
+        "the same page waits for you on another card of this conversation",
     };
   }
   if (call.held.conflict) {
@@ -277,9 +298,12 @@ export async function autoApproveImports({
   if (!jobId || proposed.length === 0 || sites.length === 0) return [];
   const text = await readTranscriptText(dir, jobId);
   if (!text) return [];
-  const calls = heldCalls(transcriptRecords(text)).filter(
-    (call) => call.job === jobId,
-  );
+  const all = heldCalls(transcriptRecords(text));
+  const calls = all.filter((call) => call.job === jobId);
+  /* 57b (Db9): every held import of the conversation, the earlier runs'
+   * too (a follow-up's transcript holds them): one still undecided keeps
+   * its page from the curator. */
+  const imports = all.filter((call) => call.tool === "recipe_import");
   const byId = new Map(calls.map((call) => [call.id, call]));
   const out: OnlineAutoImport[] = [];
   /* What this step imported: yours now, whatever the index says yet. */
@@ -298,7 +322,22 @@ export async function autoApproveImports({
       continue;
     }
     await withReviewLock("curator-review", async () => {
+      const others = imports.filter(
+        (other) => other.id !== call.id || other.job !== call.job,
+      );
       const decisions = await readDecisions(dir, [call]);
+      /* Each read by its own run's review file, apart from this call's. */
+      const decided = await readDecisions(dir, others);
+      const waiting = new Set(
+        others
+          .filter((other) => !decided.has(other.id))
+          .flatMap((other) => {
+            const input = other.input as { url?: unknown } | undefined;
+            return [str(input?.url), other.held.url]
+              .filter((url): url is string => typeof url === "string")
+              .map((url) => shownKey(url));
+          }),
+      );
       const urls = [item.url, ...(item.finalUrl ? [item.finalUrl] : [])];
       const { found, warnings } = await existingBySource(ctx, urls);
       const bank: NamedRecipe[] = [
@@ -315,6 +354,7 @@ export async function autoApproveImports({
         sites,
         existing: warnings.length > 0 ? undefined : found,
         bank,
+        waiting,
       });
       if ("problem" in check) {
         held(check.problem);

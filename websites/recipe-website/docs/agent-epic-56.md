@@ -456,6 +456,8 @@ merges, because it builds on 56a's card for several changes.
   unheld run (the CLI's `pnpm recipes agent` without `--hold`) writes each
   part as it runs, as a single intent does; D2's "nothing changes until
   accepted" is about held runs (review 8).
+  **Superseded by 57b (`agent-epic-57.md`)**: an online part approves its
+  own preferred-source picks as a standalone online run does.
 - **Db11 — The case runner: a `parts` kind; cases s and s2.** A `parts`
   case lists 2–4 parts, each a `change` or `plan` case's fields (parsed as
   one), scored by `checkParts` on that part's own calls (the outcome's

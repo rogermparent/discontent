@@ -89,9 +89,10 @@ import type {
   ChatJsonRequest,
   ChatJsonResult,
 } from "../websites/recipe-website/editor/controller/llm/client";
-import type {
-  ChatToolsRequest,
-  ChatToolsResult,
+import {
+  emptyUsage,
+  type ChatToolsRequest,
+  type ChatToolsResult,
 } from "../websites/recipe-website/editor/controller/llm/tools";
 import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
@@ -361,6 +362,34 @@ const PICKS = [
 ];
 const ASK = "3 pulled pork recipes I don't already have";
 
+/** 57b: the open loop's stand-in, holding one import of `url` (call `id`). */
+function loopImports(url: string, id: string) {
+  const turn = (
+    message: ChatToolsResult["message"],
+    stop: ChatToolsResult["stop"],
+  ): ChatToolsResult => ({
+    message,
+    stop,
+    usage: emptyUsage(),
+    model: "scripted",
+    api: "ollama",
+    durationMs: 1,
+  });
+  const turns = [
+    turn(
+      {
+        role: "assistant",
+        text: "",
+        toolCalls: [{ id, name: "recipe_import", input: { url } }],
+      },
+      "tool_use",
+    ),
+    turn({ role: "assistant", text: "Held it.", toolCalls: [] }, "end"),
+  ];
+  let next = 0;
+  return async () => turns[Math.min(next++, turns.length - 1)];
+}
+
 describe("preferredSiteOf", () => {
   it("matches the host or its registrable domain, as the setting keeps it", () => {
     const sites = ["sallysbakingaddiction.com"];
@@ -454,6 +483,32 @@ describe("autoApprovalCheck (each condition)", () => {
     expect(autoApprovalCheck(ok)).toEqual({
       site: "sallysbakingaddiction.com",
     });
+  });
+
+  it("57b (Db9): holds a page another card of the conversation still offers, by any spelling", () => {
+    const waits = (...urls: string[]) =>
+      autoApprovalCheck({
+        ...ok,
+        waiting: new Set(urls.map((each) => sourceUrlKey(each) ?? each)),
+      });
+    expect(waits(`${url}?utm_source=feed`)).toEqual({
+      problem:
+        "the same page waits for you on another card of this conversation",
+    });
+    /* Where it landed counts too. */
+    expect(
+      autoApprovalCheck({
+        ...ok,
+        item: { ...item, finalUrl: "https://sallysbakingaddiction.com/pp/" },
+        waiting: new Set([
+          sourceUrlKey("https://sallysbakingaddiction.com/pp/")!,
+        ]),
+      }),
+    ).toMatchObject({ problem: expect.stringMatching(/waits for you/) });
+    expect(waits("https://sallysbakingaddiction.com/other/")).toEqual({
+      site: "sallysbakingaddiction.com",
+    });
+    expect(waits()).toEqual({ site: "sallysbakingaddiction.com" });
   });
 
   it("holds each failing one, saying why", () => {
@@ -1192,6 +1247,67 @@ describe("an online part approves its own preferred picks, as a standalone searc
     ]);
     expect((await getGroup(ctx, "thanksgiving")).items).toHaveLength(1);
   });
+
+  it("Db9: a follow-up asking online of a loop run, split by its lines, leaves out the page a card still offers", async () => {
+    const pages = await fourPages();
+    await addToShopping(ctx, { items: ["eggs"] });
+    const preferred = [hostOf(pages.carolina), hostOf(pages.oven)];
+    /* The loop held the carolina page; its card waits. */
+    const first = await run("import the carolina pulled pork", {
+      chat: standInChat(PICKS),
+      preferredSites: preferred,
+      autoApprove: true,
+      intent: "any",
+      model: loopImports(pages.carolina, "toolu_carolina"),
+    });
+    expect(heldCalls(first.records).map((call) => call.id)).toEqual([
+      "toolu_carolina",
+    ]);
+    const before = await commitCount();
+    /* Online, asked of a conversation that never searched: no 57d
+     * follow-up search, so its lines run as parts. */
+    const followUp = await run(
+      "2 pulled pork recipes I don't already have\nI bought eggs",
+      {
+        chat: withPantry(
+          standInChat(
+            [
+              { n: 1, why: "an overnight oven method" },
+              { n: 2, why: "a taco night" },
+            ],
+            2,
+          ),
+        ),
+        preferredSites: preferred,
+        autoApprove: true,
+        continues: first.job,
+        intent: "online",
+      },
+    );
+    expect(followUp.result.stopReason).toBe("done");
+    expect(followUp.result.outcome?.kind).toBe("parts");
+    const online = (followUp.result.outcome as PartsOutcome).parts.find(
+      (part) => part.intent === "online",
+    )!;
+    const outcome = online.outcome as OnlineOutcome;
+    /* The carolina page is left out, so the curator never imports it. */
+    expect(outcome.proposed.map((item) => item.url)).toEqual([
+      pages.oven,
+      pages.tacos,
+    ]);
+    expect(outcome.auto).toEqual([
+      expect.objectContaining({ url: pages.oven, state: "applied" }),
+    ]);
+    expect(await commitCount()).toBe(before + 1);
+    expect(await exists("carolina-pulled-pork")).toBe(false);
+    const review = await curatorReview(followUp.job, {
+      dir,
+      contentDirectory,
+    });
+    expect(
+      review.calls.find((call) => call.id === "toolu_carolina")?.state,
+    ).toBe("pending");
+  });
 });
 
 describe("IntentRun.autoApprove inside a part (57b, Db2)", () => {
@@ -1207,17 +1323,26 @@ describe("IntentRun.autoApprove inside a part (57b, Db2)", () => {
       ...(call ? { call } : {}),
     }) as ProposedImport;
 
-  it("hands the approval only the picks the running part held", async () => {
+  it("hands the approval only the picks the running part held, and says why the rest wait", async () => {
     const seen: (string | undefined)[][] = [];
     const approve = async (proposed: readonly ProposedImport[]) => {
       seen.push(proposed.map((item) => item.call));
       return [];
     };
+    const logged: [string, string][] = [];
     const intentRun = new IntentRun({
       ctx,
       prompt: `put the pernil on the shopping list\n${ASK}`,
       config,
-      job: NO_JOB,
+      job: {
+        ...NO_JOB,
+        log: {
+          ...NO_JOB.log,
+          info: (step: string, msg?: string) => {
+            logged.push([step, msg ?? ""]);
+          },
+        },
+      },
       tools: [],
       hold: true,
       autoApprove: approve,
@@ -1239,6 +1364,13 @@ describe("IntentRun.autoApprove inside a part (57b, Db2)", () => {
         ]);
       });
       expect(seen).toEqual([["call_plan_3", "call_plan_4"]]);
+      /* Each pick left out says why it waits, as a standalone run's do. */
+      expect(logged).toEqual(
+        ["call_plan_2", "none", "toolu_01"].map((name) => [
+          "agent.autoapprove",
+          `held for you: ${name} (no held call of this part)`,
+        ]),
+      );
       expect(intentRun.autoApprove).toBe(approve);
     } finally {
       intentRun.close();
@@ -1334,6 +1466,71 @@ describe("autoApproveImports, after a run held everything", () => {
       }),
     ]);
     expect(await commitCount()).toBe(before + 1);
+  });
+
+  it("57b (Db9): holds a pick whose page an earlier ask's card still offers, and imports it once that card is decided", async () => {
+    const { pages, job: first, records } = await heldRun();
+    const earlier = heldCalls(records).find(
+      (call) => (call.input as { url?: string }).url === pages.carolina,
+    )!;
+    expect(earlier.job).toBe(first);
+    /* A loop follow-up holds the same page again, as its own call. */
+    const second = await run("and import the carolina one", {
+      chat: standInChat(PICKS),
+      preferredSites: [hostOf(pages.carolina)],
+      autoApprove: false,
+      continues: first,
+      intent: "any",
+      model: loopImports(pages.carolina, "toolu_dup"),
+    });
+    expect(
+      heldCalls(second.records)
+        .filter((call) => call.job === second.job)
+        .map((call) => call.id),
+    ).toEqual(["toolu_dup"]);
+    const before = await commitCount();
+    const logged: string[] = [];
+    const args = {
+      ctx,
+      dir,
+      jobId: second.job,
+      job: {
+        ...NO_JOB,
+        log: {
+          ...NO_JOB.log,
+          info: (_step: string, msg?: string) => {
+            if (msg) logged.push(msg);
+          },
+        },
+      },
+      testing: { allowHosts: ["127.0.0.1"] },
+      sites: [hostOf(pages.carolina)],
+      proposed: [
+        {
+          url: pages.carolina,
+          name: "Carolina Pulled Pork",
+          why: "a vinegar sauce",
+          call: "toolu_dup",
+          finalUrl: pages.carolina,
+        },
+      ],
+    };
+    /* The first ask's card still offers it: the curator leaves it. */
+    expect(await autoApproveImports(args)).toEqual([]);
+    expect(await commitCount()).toBe(before);
+    expect(logged).toEqual([
+      "held for you: Carolina Pulled Pork (the same page waits for you on another card of this conversation)",
+    ]);
+    /* Skipped there, nothing waits: it imports as any preferred pick. */
+    await applyReview(first, [{ call: earlier.id, apply: false }], {
+      ctx,
+      dir,
+    });
+    expect(await autoApproveImports(args)).toEqual([
+      expect.objectContaining({ call: "toolu_dup", state: "applied" }),
+    ]);
+    expect(await commitCount()).toBe(before + 1);
+    expect(await exists("carolina-pulled-pork")).toBe(true);
   });
 
   it("leaves a failed import held, its error said", async () => {

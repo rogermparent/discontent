@@ -41,6 +41,7 @@ import {
   type PlanStepView,
 } from "recipe-editor/controller/agent/planSteps";
 import {
+  AUTO_IMPORTS_EXCEPT,
   askSegments,
   callCount,
   didLines,
@@ -239,7 +240,10 @@ function Segment({
 }) {
   const [open, setOpen] = useState(false);
   const callsId = useId();
-  const lines = didLines(segment.turns);
+  /* 57b (Db8): a run that imports from the preferred sources itself says so. */
+  const lines = didLines(segment.turns, {
+    autoImports: segment.ask.autoImports === true,
+  });
   const calls = callCount(segment.turns);
   const answer = segmentAnswer(segment);
   const { headsUps, rest } = splitHeadsUp(answer);
@@ -877,7 +881,11 @@ export function RunView({
               className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground"
             >
               The results show here as cards when it ends. Nothing is written
-              until you say so.
+              until you say so
+              {conversation.start?.autoImports
+                ? `, ${AUTO_IMPORTS_EXCEPT}`
+                : ""}
+              .
             </p>
           ) : null}
         </div>

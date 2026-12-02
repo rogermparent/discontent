@@ -379,11 +379,14 @@ branch was pushed, so the orchestrator runs it once the slot clears.
 
 56b's Db10 kept the `autoApprove` getter (`intents/runner.ts`) undefined
 while a part runs, so a preferred-source pick inside a part stayed held.
-57b lets it through: `autoApproveImports` (`controller/agent/autoApprove.ts`)
-finds the online parts inside a `PartsOutcome` and approves only those
-parts' picked imports, by their call ids, under the same rules as a
-standalone online run (53b, the Settings switch). Every other part's held
-calls stay held. 56b's tests that pinned "never in a part" change with it.
+57b lets it through: the getter now hands the online part the same
+approval a standalone online run gets, called at the end of that part on
+that part's own picks alone (by their `call_plan_<n>` ids), and
+`autoApproveImports` (`controller/agent/autoApprove.ts`) checks each under
+53b's rules and the Settings switch. Every other part's held calls stay
+held. While the switch is on, the page's "nothing is written" lines name
+the exception. A pick whose page another card of the conversation still
+offers is never the curator's to import.
 
 ### Results
 
@@ -418,7 +421,9 @@ and a compound ask on one line (56b). 56b's Db10 is gone.
   call, a call with no id and a loop call (`toolu_…`) are never passed,
   so one part can never approve another part's call. Today the online
   plan only proposes its own calls anyway; this is the guard that keeps
-  it that way.
+  it that way. Each pick it leaves out says so in the step log, as a
+  standalone run's do: "held for you: … (no held call of this part)"
+  (review 3).
 - **Db3 — `job.ts` hands the approval to any held plan run with the
   switch on, not only to an online one.** Under 57a, an ask of several
   lines takes the intent of its first line, so "I bought eggs / 3 new
@@ -454,11 +459,48 @@ and a compound ask on one line (56b). 56b's Db10 is gone.
   imports. So cases u, s and s2 still score every part's calls as held.
   The curator-drive skill now says an online part's preferred picks
   arrive already applied, as a standalone run's do.
+- **Db8 — "Nothing is written" names the exception (review 1).** With
+  approval handed out, a whole later part of a held run can be written
+  before anyone clicks, so the page's two plain promises were wrong:
+  the live line under the results ("Nothing is written until you say
+  so") and the held line in "What it did" ("Held for you to review —
+  nothing is written yet"). `job.ts` now settles the approval before the
+  run's start record and stamps `autoImports: true` on it when the run
+  hands approval out (a held plan run, preferred sources set, the switch
+  on). The conversation carries it onto each ask's `UserItem`, from that
+  ask's own run's start record. Both lines then go on ", except picks
+  from your preferred sources, which the curator imports itself"
+  (`AUTO_IMPORTS_EXCEPT`, `runSummary.ts`). With the switch off, on the
+  open loop, or in an unheld run they read as before. The wording is the
+  same for a standalone online run, whose promise was just as wrong
+  before.
+- **Db9 — A page a card of the conversation still offers is never the
+  curator's (review 2).** A follow-up that asks `online` of a
+  conversation that never searched gets no 57d follow-up search, so an
+  ask of several lines splits into parts with nothing left out. Its
+  online part could re-pick a page an earlier run still holds and import
+  it itself, and the earlier card's Import would then fail on the slug,
+  or import a duplicate when taken slugs are renamed. It is closed both
+  ways:
+  - **(a)** Such a run's online plan leaves out every page the
+    conversation holds (`IntentRunOptions.leaveOut`, from 57d's
+    `heldImportsIn` over the earlier records, keyed by `shownKey` with
+    57d's `shown`).
+  - **(b)** `autoApprovalCheck` refuses a pick whose page (its URL or
+    where it landed, by `shownKey`) any other held `recipe_import` in
+    the run's transcript still offers undecided, the earlier runs'
+    included: "the same page waits for you on another card of this
+    conversation". Once that card is decided, the pick goes through the
+    other checks as usual.
 
 **Code** (editor): `controller/agent/intents/runner.ts` (the getter,
-`partFrom`, `planCallNumber`, `asPart`); `controller/agent/job.ts` (the
-gate, Db3); `controller/agent/intents/compound.ts` (Db5, the header);
-`controller/agent/autoApprove.ts` (header comment);
+`partFrom`, `planCallNumber`, `asPart`, the dropped picks' log,
+`leaveOut`); `controller/agent/job.ts` (the gate, Db3; `autoImports` on
+the start record, Db8; `leaveOut`, Db9); `controller/agent/intents/compound.ts`
+(Db5, the header); `controller/agent/autoApprove.ts` (Db9's `waiting`
+check, the header); `controller/agent/intents/online.ts` (Db9's leave
+out); `controller/agent/transcript.ts`, `controller/agent/conversation.ts`,
+`controller/agent/runSummary.ts`, `src/curator/RunView.tsx` (Db8);
 `.claude/skills/curator-drive/SKILL.md`.
 
 **Tests** (stand-in model only, D5):
@@ -493,13 +535,25 @@ gate, Db3); `controller/agent/intents/compound.ts` (Db5, the header);
   cards. The applied one shows "Approved by the curator" and "Undo in Git"
   with no buttons, the pending one has its buttons, part 2 keeps its own
   Approve, and `cardCallIds` claims all three calls.
+- After review: Db2's log lines (`IntentRun` on a recording log);
+  `autoApprovalCheck` holding a page that waits on another card (by a
+  `?utm=` spelling and by where it landed) and passing another page;
+  end to end, a loop follow-up's own held import of a page the first
+  run's card still offers stays held, then imports once that card is
+  skipped (Db9 b); a follow-up asking `online` of a loop run, split by
+  its lines, leaves the loop's held page out of its picks and imports
+  only its own preferred one (Db9 a); `curatorRunSummary.test.ts`: the
+  held line with and without `autoImports`, and each ask of a follow-up
+  read by its own run's start record (Db8).
 
 No earlier test pinned Db10 (`curatorCompound.test.ts` and
 `curatorLines.test.ts` run with no preferred sites), so none had to change.
 
 **Gates.** None run locally (D7: MemAvailable 1.3–1.5 GB, under the 6 GB
-floor). A `tsx` check of the getter and `planCallNumber` gave the values
-the tests pin. CI is the gate. Prettier ran on every changed file.
+floor). `tsx` checks of the getter and `planCallNumber`, the held line
+with `autoImports` (Db8) and `autoApprovalCheck`'s `waiting` rule (Db9)
+gave the values the tests pin. CI is the gate. Prettier ran on every
+changed file.
 
 #### Roger to confirm (57b)
 
@@ -508,6 +562,10 @@ the tests pin. CI is the gate. Prettier ran on every changed file.
    written, as a standalone search's would. Undo each one in Git.
 2. Db5: the answer's list of parts says when the curator imported
    something itself. The part's own card says which ones.
+3. Db8: with "Import from these without asking" on, the page says
+   "Nothing is written until you say so, except picks from your
+   preferred sources, which the curator imports itself" (and the held
+   line likewise) on every held plan run, even one with no online search.
 
 ## 57c — Name a new plan before it's saved (56 c02)
 
