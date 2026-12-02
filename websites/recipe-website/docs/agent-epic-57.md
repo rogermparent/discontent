@@ -19,7 +19,9 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 57d and 57c in progress (2026-12-02); 57a next, then 57b.
+**Now:** closed 2026-12-02 (main `b0fb08c3`; the workstation runs it). The
+w03 qwen rerun waits on a GPU window the transcription session arranged overnight; its
+results land in a docs PR of their own.
 
 ## Context
 
@@ -82,10 +84,10 @@ make explicit?", then "yes, go ahead".
 
 | Phase | What                                                                                                     | Size | Branch                    | Status |
 | ----- | -------------------------------------------------------------------------------------------------------- | ---- | ------------------------- | ------ |
-| 57d   | A follow-up to an online run runs the online plan again: a new selection, its own result cards; case v   | M    | `agent/57d-online-follow` | 🟡     |
-| 57a   | One ask per line: each line a part, the hint, the CLI, the curator-drive skill; cases u and u2           | M    | `agent/57a-lines`         | 📝     |
-| 57b   | An import inside a part behaves as a standalone one: preferred-source self-approval per part (after 57a) | S    | `agent/57b-part-imports`  | 📝     |
-| 57c   | Name a new plan before it's saved: a name field pre-filled with the suggestion, checked on the server    | S–M  | `agent/57c-plan-name`     | 🟡     |
+| 57d   | A follow-up to an online run runs the online plan again: a new selection, its own result cards; case v   | M    | `agent/57d-online-follow` | ✅     |
+| 57a   | One ask per line: each line a part, the hint, the CLI, the curator-drive skill; cases u and u2           | M    | `agent/57a-lines`         | ✅     |
+| 57b   | An import inside a part behaves as a standalone one: preferred-source self-approval per part (after 57a) | S    | `agent/57b-part-imports`  | ✅     |
+| 57c   | Name a new plan before it's saved: a name field pre-filled with the suggestion, checked on the server    | S–M  | `agent/57c-plan-name`     | ✅     |
 | w03   | The curator cases on qwen3.5:9b after the merges: v, u, u2, s, s2, r, t, g, h                            | —    | —                         | 📝     |
 
 ## Decisions
@@ -930,4 +932,52 @@ the content repo. Each miss becomes a case and a fix.
 
 ## Close-out
 
-(Orchestrator: merges, reruns, workstation, Roger to confirm.)
+**Merged 2026-12-02**, in this order: skeleton #415, 57c #416, 57d #417,
+57a #418, 57b #419. Main is `b0fb08c3`. 57d ran first because Roger's
+pinwheel follow-up showed the flow he uses most at its worst; 57c ran
+beside it, then 57a, then 57b on 57a's branch.
+
+**Reviews.** Every phase had a read-only review agent before it pushed, and
+each found real bugs:
+
+- 57c: a long suggested name refused on an unchanged Save, a new plan
+  taking an existing plan's name (Dc6), Escape during a save, invisible
+  characters as a name.
+- 57d: a follow-up's own count ignored ("only 2 please"), ordinary text
+  read as a count, "instead" not lifting a wish, a shared word keeping the
+  old dish, held URL variants falling to the generic panel, a failed online
+  ask not counting as online.
+- 57a: multi-line asks that worked before holding nothing ("Import these:"
+  over addresses, a tagging list), so Da10's list and loop rules; the
+  unread note card dropped; one line splitting past `PARTS_MAX`.
+- 57b: the page's "nothing is written" wording, a re-picked page a part
+  could import twice, dropped picks not logged.
+
+**CI caught two more.** A TS7022 in `onlineChain`'s loop (57d), and a
+date-dependent test: the local prompt carries the weekday, and on a
+Wednesday it came to 3,501 tokens against a 3,500 budget, so main failed
+that day too (57c's Traps; the budget is now 3,550, measured on a
+Wednesday).
+
+**The 57a baseline** (`curator-idle-e2e.png`) was taken from CI's own
+render, since the heavy slot was held for the transcription session's landing: CI runs
+the same pinned Playwright image as the Docker regen, and its diff showed
+only the new hint.
+
+**Workers past ~300k tokens** (57d at 439k, 57a at 340k) handed off to
+fresh finishers with a findings file, as in epic 56.
+
+**Workstation.** `pnpm workstation update` ran through the heavy slot once
+the transcription session cleared it (one build withdrawn while the slot was congested);
+`BUILT_FROM` is `b0fb08c3` and `/api/health` answers 200. No
+`indexVersion` change, so no reindex. The Pi is undeployed for epics
+52–57 (Roger's).
+
+**w03** is owed: cases v, u, u2, s, s2, r, t, g and h twice each on
+qwen3.5:9b, in the overnight GPU window, with the script
+`$CLAUDE_JOB_DIR/tmp/57/w03/run-qwen.sh` on the 55 w03 scratch clone
+(`e9f34a56`, clean).
+
+**Confirm page:** https://claude.ai/artifact/F1ip4F3gAwUVkdmqazCMQg (12
+rows, the real choices only: d01–d02, a01–a05, b01–b02, c01–c03). Source:
+`orchestrator/confirm-57.html`.

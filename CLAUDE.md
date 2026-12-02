@@ -62,9 +62,16 @@ and goes on ("… and give me a plan for 8") is split into parts, each held
 on its own card. Since 56c, "replace my X plan with …" holds a Before/After
 card. Its Replace is a `group_set_items` that code builds and only a click
 runs, and the click fails if the plan changed since the run; the
-alternative is Save as a new plan. The workstation curator runs
-`RECIPE_AGENT_MODEL` (qwen3.5:9b). See `agent-epic-51.md`,
-`agent-epic-54.md`, `agent-epic-55.md` and `agent-epic-56.md`.
+alternative is Save as a new plan. Since 57a each line of an ask is its own
+part (list markers stripped; a line ending in ":" heads a list that is one
+ask; a line that is the open loop's sends the whole text to the loop), and
+a line it can't read holds the whole ask and is named. Since 57b an online
+part self-approves its preferred-source picks as a standalone search does.
+Since 57c saving a new plan asks for its name. Since 57d a follow-up to an
+online search runs the search again, leaving out what it showed. The
+workstation curator runs `RECIPE_AGENT_MODEL` (qwen3.5:9b). See
+`agent-epic-51.md`, `agent-epic-54.md`, `agent-epic-55.md`,
+`agent-epic-56.md` and `agent-epic-57.md`.
 
 The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
 runs an ask through the workstation editor's `/curator` instead of doing the
@@ -376,6 +383,19 @@ survives a cleared context.
     recipe-curator skill, and the homepage date-line wait (56d);
   - the online plan's read budget after SearXNG's bing and brave (56e:
     `go/v1` rows dropped, failed reads forgiven, fits before enough).
+
+  The w03 results and the confirm page are in the Close-out.
+
+- `websites/recipe-website/docs/agent-epic-57.md` — epic 57, closed
+  2026-12-02 (main `b0fb08c3`), Roger's answers on the 56 confirm page and
+  his pinwheel follow-up:
+  - a follow-up to an online search searches again with its wishes added
+    and what was shown left out, as online result cards (57d, case v);
+  - one ask per line, the hint, `recipes agent --ask-file`, `drive.sh
+start <intent> -` (57a, cases u and u2);
+  - an online part's preferred-source imports approved as standalone
+    (57b);
+  - a name field, pre-filled, when a new plan is saved (57c).
 
   The w03 results and the confirm page are in the Close-out.
 
