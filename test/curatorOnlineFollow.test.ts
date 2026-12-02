@@ -37,10 +37,12 @@ import {
 import { settleIntent } from "../websites/recipe-website/editor/controller/agent/intents/classify";
 import {
   FOLLOW_CONSTRAINTS_MAX,
+  dishHead,
   followReadUser,
   followSubject,
   followUpCount,
   heldImportsIn,
+  liftsEarlier,
   mergeFollowRead,
   mergeShown,
   onlineChain,
@@ -61,6 +63,7 @@ import { heldCalls } from "../websites/recipe-website/editor/controller/agent/he
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
 import { NO_JOB } from "../websites/recipe-website/editor/controller/jobs/context";
+import { transcriptPath } from "../websites/recipe-website/editor/controller/jobs/store";
 import {
   jobLabel,
   jobResources,
@@ -214,11 +217,17 @@ async function meta(
     continues,
     intent,
     outcome,
+    asked,
+    stored = true,
   }: {
     prompt: string;
     continues?: number;
     intent?: Record<string, unknown>;
     outcome?: Record<string, unknown>;
+    /** The spec's intent, as the request named it. */
+    asked?: string;
+    /** `false`: a run that failed or was cancelled, with no `result`. */
+    stored?: boolean;
   },
 ) {
   await writeFile(
@@ -227,19 +236,24 @@ async function meta(
       id: jobId(n),
       kind: "agent",
       label: `ask: ${prompt}`,
-      status: "done",
+      status: stored ? "done" : "failed",
       spec: {
         kind: "agent",
         contentDirectory,
         prompt,
         ...(continues ? { continues: jobId(continues) } : {}),
+        ...(asked ? { intent: asked } : {}),
       },
-      result: {
-        text: "done",
-        stopReason: "done",
-        ...(intent ? { intent } : {}),
-        ...(outcome ? { outcome } : {}),
-      },
+      ...(stored
+        ? {
+            result: {
+              text: "done",
+              stopReason: "done",
+              ...(intent ? { intent } : {}),
+              ...(outcome ? { outcome } : {}),
+            },
+          }
+        : {}),
     }),
   );
 }
@@ -281,6 +295,7 @@ describe("the online conversation a follow-up continues (onlineChain)", () => {
         { url: "https://a.test/1", name: "Pinwheels 1", slug: "pinwheels-1" },
         { url: "https://b.test/2/", name: "Pinwheels 2", slug: "pinwheels-2" },
       ],
+      jobs: [jobId(1)],
     });
     /* A follow-up that searched again: its read is the newest, and its
      * picks join the earlier ones (a page shown twice, once). */
@@ -303,6 +318,7 @@ describe("the online conversation a follow-up continues (onlineChain)", () => {
       "https://b.test/2/",
       "https://c.test/3",
     ]);
+    expect(chain?.jobs).toEqual([jobId(2), jobId(1)]);
   });
 
   it("passes over a follow-up that only carried it on (Roger's chain, before 57d)", async () => {
@@ -325,6 +341,73 @@ describe("the online conversation a follow-up continues (onlineChain)", () => {
     });
     for (const n of [2, 3]) {
       expect((await onlineChain(dir, jobId(n)))?.first).toBe(FIRST);
+    }
+    expect((await onlineChain(dir, jobId(3)))?.jobs).toEqual([
+      jobId(3),
+      jobId(2),
+      jobId(1),
+    ]);
+  });
+
+  it("walks no further than its first online ask (review 5)", async () => {
+    /* A loop conversation, then `online` asked by name on a follow-up,
+     * then a loop follow-up: the loop runs before the online ask held
+     * imports of another conversation. */
+    await meta(1, {
+      prompt: "tag my soups as winter",
+      intent: { id: "organize", by: "rules" },
+    });
+    await meta(2, { prompt: "and import a stew", continues: 1 });
+    await meta(3, {
+      prompt: FIRST,
+      continues: 2,
+      intent: { id: "online", by: "asked" },
+      outcome: online(["https://a.test/1"]),
+    });
+    await meta(4, { prompt: "ones that make the dough", continues: 3 });
+    const chain = await onlineChain(dir, jobId(4));
+    expect(chain?.first).toBe(FIRST);
+    expect(chain?.jobs).toEqual([jobId(4), jobId(3)]);
+  });
+
+  it("reads a run that stored no result by its transcript, or its spec (review 6)", async () => {
+    /* Cancelled while it searched: asked for `online` by name. */
+    await meta(1, { prompt: FIRST, asked: "online", stored: false });
+    expect(await onlineChain(dir, jobId(1))).toEqual({
+      first: FIRST,
+      shown: [],
+      jobs: [jobId(1)],
+    });
+    /* Failed after guessing online: its transcript's start says so. */
+    await meta(2, { prompt: FIRST, asked: "auto", stored: false });
+    await writeFile(
+      transcriptPath(dir, jobId(2)),
+      `${JSON.stringify({
+        t: "2026-12-02T10:00:00.000Z",
+        type: "start",
+        job: jobId(2),
+        model: "qwen3.5:9b",
+        api: "ollama",
+        tools: [],
+        intent: { id: "online", by: "rules" },
+      })}\n`,
+    );
+    expect((await onlineChain(dir, jobId(2)))?.first).toBe(FIRST);
+    /* A follow-up to one, carried on with no result of its own either. */
+    await meta(3, {
+      prompt: "ones that make the dough",
+      continues: 2,
+      stored: false,
+    });
+    expect((await onlineChain(dir, jobId(3)))?.jobs).toEqual([
+      jobId(3),
+      jobId(2),
+    ]);
+    /* Stopped with nothing to say what it was: no online conversation. */
+    await meta(4, { prompt: FIRST, asked: "auto", stored: false });
+    await meta(5, { prompt: "tag my soups", asked: "organize", stored: false });
+    for (const n of [4, 5]) {
+      expect(await onlineChain(dir, jobId(n)), `run ${n}`).toBeUndefined();
     }
   });
 
@@ -436,6 +519,13 @@ describe("the conversation's transcript (Dd5, Dd6)", () => {
     ).toEqual(["https://a.test/1/", "https://b.test/2"]);
   });
 
+  it("keeps to the runs the conversation walked (review 5)", () => {
+    expect(heldImportsIn(records, new Set(["B"]))).toEqual([
+      { url: "https://b.test/2", name: "Two" },
+    ]);
+    expect(heldImportsIn(records, new Set())).toEqual([]);
+  });
+
   it("counts a plan's calls on from the highest", () => {
     expect(planCallsIn(records)).toBe(17);
     expect(planCallsIn([])).toBe(0);
@@ -514,7 +604,83 @@ describe("the follow-up's read, settled in code (Dd2–Dd4)", () => {
       ).toBe(count);
     }
     expect(followUpCount("and two others")).toBe(2);
+    expect(followUpCount("two more ideas")).toBe(2);
     expect(followUpCount("more like that")).toBeUndefined();
+  });
+
+  it("takes the read's count when the follow-up says that number (review 1)", () => {
+    for (const words of ["only 2 please", "just two", "give me 2"]) {
+      expect(
+        mergeFollowRead(
+          { subject: "pinwheels", count: 2, constraints: [] },
+          follow,
+          words,
+        ).count,
+        words,
+      ).toBe(2);
+    }
+    /* A number the follow-up never says is the model's: the earlier 3. */
+    expect(
+      mergeFollowRead(
+        { subject: "pinwheels", count: 2, constraints: [] },
+        follow,
+        "ones with spinach",
+      ).count,
+    ).toBe(3);
+  });
+
+  it("reads no count from a number that counts something else (review 2)", () => {
+    for (const words of [
+      "ones with two different cheeses",
+      "one more vegetable in the filling",
+    ]) {
+      expect(followUpCount(words), words).toBeUndefined();
+      expect(
+        mergeFollowRead(
+          { subject: "pinwheels", count: 3, constraints: [] },
+          follow,
+          words,
+        ).count,
+        words,
+      ).toBe(3);
+    }
+  });
+
+  it("sets the earlier wishes aside when the follow-up says “instead” (review 3)", () => {
+    const pepperoni: OnlineFollowUp = {
+      ...follow,
+      read: { ...follow.read!, constraints: ["filling includes pepperoni"] },
+    };
+    expect(
+      mergeFollowRead(
+        {
+          subject: "pizza dough pinwheels",
+          count: 3,
+          constraints: ["vegetarian"],
+        },
+        pepperoni,
+        "something vegetarian instead",
+      ),
+    ).toEqual({
+      subject: "pizza dough pinwheels",
+      count: 3,
+      constraints: ["vegetarian"],
+      added: ["vegetarian"],
+      newDish: false,
+    });
+    /* A read that failed sets nothing aside. */
+    expect(
+      mergeFollowRead(undefined, pepperoni, "something vegetarian instead")
+        .constraints,
+    ).toEqual(["filling includes pepperoni"]);
+    for (const words of [
+      "rather than pepperoni, mushrooms",
+      "I don't want them spicy anymore",
+      "forget the greens",
+    ]) {
+      expect(liftsEarlier(words), words).toBe(true);
+    }
+    expect(liftsEarlier(ROGER)).toBe(false);
   });
 
   it("changes the dish only when the follow-up names another, dropping the old dish's wishes", () => {
@@ -536,6 +702,31 @@ describe("the follow-up's read, settled in code (Dd2–Dd4)", () => {
       "stromboli",
     );
     expect(followSubject("pinwheels", undefined, "x")).toBe("pinwheels");
+  });
+
+  it("tells a new dish by its head noun, not a shared word (review 4)", () => {
+    expect(dishHead("pizza dough pinwheels with greens")).toBe("pinwheel");
+    expect(dishHead("pizza rolls")).toBe("roll");
+    /* A dish that shares "pizza" with the earlier one, named. */
+    expect(
+      followSubject(
+        "pizza dough pinwheels",
+        "pizza rolls",
+        "pizza rolls instead",
+      ),
+    ).toBe("pizza rolls");
+    /* The earlier dish narrowed or a part of it: kept. */
+    for (const said of [
+      "homemade dough",
+      "pizza dough",
+      "pizza dough pinwheels with homemade dough",
+      "spinach pinwheels",
+    ]) {
+      expect(
+        followSubject("pizza dough pinwheels", said, "with homemade dough"),
+        said,
+      ).toBe("pizza dough pinwheels");
+    }
   });
 
   it("keeps the earlier read when the read fails, and bounds the constraints", () => {

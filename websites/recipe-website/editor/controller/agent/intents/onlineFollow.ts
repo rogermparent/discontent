@@ -29,10 +29,14 @@
  */
 import { nameWords } from "recipe-website-common/util/closeRecipeName";
 import { fold } from "recipe-website-common/util/fold";
-import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
+import { shownKey } from "recipe-website-common/util/sourceUrlKey";
 import { readJobMeta, type JobMeta } from "../../jobs/store";
-import type { TranscriptRecord } from "../transcript";
-import type { IntentChoice } from "./guess";
+import {
+  readTranscriptText,
+  transcriptRecords,
+  type TranscriptRecord,
+} from "../transcript";
+import { isAgentIntentChoice, type IntentChoice } from "./guess";
 import { askedCount, boundedCount, cleanList, cleanText } from "./text";
 
 /** A page the conversation was shown before (57d, Dd5). */
@@ -52,6 +56,12 @@ export interface OnlineFollowUp {
   read?: { subject: string; count: number; constraints: string[] };
   /** Every page it was shown, oldest first, once each. */
   shown: OnlineShown[];
+  /**
+   * The runs the conversation walked, newest first, down to its first
+   * online ask (57d review 5): whose held imports were shown in it. A loop
+   * run before that ask is another conversation's.
+   */
+  jobs?: string[];
 }
 
 /** How far up a conversation `onlineChain` walks. */
@@ -64,13 +74,22 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-function specOf(meta: JobMeta): { continues?: string; prompt?: string } {
-  const spec = (meta.spec ?? {}) as { continues?: unknown; prompt?: unknown };
+function specOf(meta: JobMeta): {
+  continues?: string;
+  prompt?: string;
+  intent?: string;
+} {
+  const spec = (meta.spec ?? {}) as {
+    continues?: unknown;
+    prompt?: unknown;
+    intent?: unknown;
+  };
   return {
     ...(typeof spec.continues === "string"
       ? { continues: spec.continues }
       : {}),
     ...(typeof spec.prompt === "string" ? { prompt: spec.prompt } : {}),
+    ...(typeof spec.intent === "string" ? { intent: spec.intent } : {}),
   };
 }
 
@@ -87,9 +106,35 @@ function resultOf(meta: JobMeta): {
   };
 }
 
+/**
+ * The intent a run took (57d review 6): its result's — or, for a run that
+ * stored none (it failed or was cancelled), the one its transcript's start
+ * record names, else the one its spec asked for by name.
+ */
+async function intentOf(
+  dir: string,
+  meta: JobMeta,
+): Promise<IntentChoice | undefined> {
+  if (isObject(meta.result)) return resultOf(meta).intent;
+  const text = await readTranscriptText(dir, meta.id).catch(() => undefined);
+  const start = text
+    ? transcriptRecords(text).find(
+        (record) => record.type === "start" && record.job === meta.id,
+      )
+    : undefined;
+  if (start?.type === "start" && start.intent) return start.intent;
+  const asked = specOf(meta).intent;
+  return isAgentIntentChoice(asked) && asked !== "auto"
+    ? { id: asked, by: "asked" }
+    : undefined;
+}
+
 /** A run that searched online: its intent online, run as the plan (not fallen back, not a part). */
-function searchedOnline(meta: JobMeta): boolean {
-  const { intent, outcome } = resultOf(meta);
+function searchedOnline(
+  meta: JobMeta,
+  intent: IntentChoice | undefined,
+): boolean {
+  const { outcome } = resultOf(meta);
   return (
     intent?.id === "online" &&
     !intent.fellBack &&
@@ -101,9 +146,8 @@ function searchedOnline(meta: JobMeta): boolean {
  * A follow-up that only carried the conversation on: no intent of its own
  * (the page and the CLI send none), or 51b's Db2 loop.
  */
-function carriedOn(meta: JobMeta): boolean {
+function carriedOn(meta: JobMeta, intent: IntentChoice | undefined): boolean {
   if (!specOf(meta).continues) return false;
-  const { intent } = resultOf(meta);
   return (
     intent === undefined ||
     (intent.id === "any" &&
@@ -133,9 +177,7 @@ function shownOf(outcome: Record<string, unknown>): OnlineShown[] {
 }
 
 /** A page's key, as "already have" keys it (`sourceUrlKey`), else the URL. */
-export function shownKey(url: string): string {
-  return (URL.canParse(url) ? sourceUrlKey(url) : undefined) ?? url;
-}
+export { shownKey };
 
 /** `lists` joined, oldest first, one per page (by `shownKey`). */
 export function mergeShown(
@@ -162,14 +204,22 @@ export async function onlineChain(
   runId: string,
 ): Promise<OnlineFollowUp | undefined> {
   const runs: JobMeta[] = [];
+  /* Every run walked, and how many of them reach the first online ask. */
+  const walked: string[] = [];
+  let reach = 0;
   const seen = new Set<string>();
   let id: string | undefined = runId;
   while (id && !seen.has(id) && seen.size < ONLINE_CHAIN_MAX) {
     seen.add(id);
     const meta = await readJobMeta(dir, id).catch(() => undefined);
     if (!meta || meta.kind !== "agent") break;
-    if (searchedOnline(meta)) runs.push(meta);
-    else if (!carriedOn(meta)) break;
+    const intent = await intentOf(dir, meta);
+    if (searchedOnline(meta, intent)) {
+      runs.push(meta);
+      walked.push(meta.id);
+      reach = walked.length;
+    } else if (carriedOn(meta, intent)) walked.push(meta.id);
+    else break;
     id = specOf(meta).continues;
   }
   if (runs.length === 0) return undefined;
@@ -198,20 +248,25 @@ export async function onlineChain(
         return own ? shownOf(own) : [];
       }),
     ),
+    jobs: walked.slice(0, reach),
   };
 }
 
 /**
  * Every held import in a conversation's transcript (57d, Dd5): the pages
- * a loop follow-up held, which no online outcome lists.
+ * a loop follow-up held, which no online outcome lists — only the runs in
+ * `jobs` when given (57d review 5: `OnlineFollowUp.jobs`, not a loop run's
+ * from before the online ask).
  */
 export function heldImportsIn(
   records: readonly TranscriptRecord[],
+  jobs?: ReadonlySet<string>,
 ): OnlineShown[] {
   const urls = new Map<string, string>();
   const out: OnlineShown[] = [];
   for (const record of records) {
     if (record.type !== "message") continue;
+    if (jobs && !jobs.has(record.job)) continue;
     const { message } = record;
     if (message.role === "assistant") {
       for (const call of message.toolCalls) {
@@ -275,9 +330,14 @@ export function followReadUser(follow: OnlineFollowUp, prompt: string): string {
   ].join("\n");
 }
 
-/** Words that count recipes in a follow-up: "two more", "3 others". */
+/**
+ * Words that count recipes in a follow-up: "two more", "3 others", "two
+ * more ideas", "2 more like that" — only where what follows "more" is a
+ * recipe noun, a joining word or nothing (57d review 2: "one more
+ * vegetable", "two different cheeses" count nothing).
+ */
 const MORE_COUNT =
-  /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:more|others?|else|different)\b/;
+  /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:more|others?)\b(?=\s*(?:$|[,.;:!?)]|(?:recipes?|ones?|options?|ideas?|picks?|dishes|dish|versions?|kinds?|choices?|suggestions?|like|please|with|without|that|which|but|and|for|from|using|of|to)\b))/;
 
 const COUNT_WORDS: Readonly<Record<string, number>> = {
   one: 1,
@@ -296,11 +356,37 @@ const COUNT_WORDS: Readonly<Record<string, number>> = {
 export function followUpCount(text: string): number | undefined {
   const asked = askedCount(text);
   if (asked !== undefined) return asked;
-  const match = MORE_COUNT.exec(fold(text));
+  const match = MORE_COUNT.exec(fold(text).trim());
   if (!match) return undefined;
   return boundedCount(
     /^\d+$/.test(match[1]) ? Number(match[1]) : COUNT_WORDS[match[1]],
   );
+}
+
+/**
+ * Whether `text` says the number `count`, as digits or a number word
+ * ("only 2 please", "just two") — 57d review 1: the read's count is taken
+ * only when the follow-up's own words hold it.
+ */
+export function saysCount(text: string, count: number): boolean {
+  return fold(text)
+    .split(/[^a-z0-9]+/)
+    .some((word) =>
+      /^\d+$/.test(word) ? Number(word) === count : COUNT_WORDS[word] === count,
+    );
+}
+
+/**
+ * Words by which a follow-up sets the earlier wishes aside ("something
+ * vegetarian instead", "rather than pepperoni", "not spicy anymore",
+ * "forget the greens") — kept tight (57d review 3, Dd4).
+ */
+const LIFTS =
+  /\binstead\b|\brather than\b|(?:\bnot\b|n['’]?t\b)[^.;!?]{0,40}?\bany ?more\b|\bforget\b/;
+
+/** Whether a follow-up sets the earlier run's constraints aside (Dd4). */
+export function liftsEarlier(text: string): boolean {
+  return LIFTS.test(fold(text));
 }
 
 /** A constraint as a key: folded words only. */
@@ -310,12 +396,27 @@ function constraintKey(text: string): string {
     .trim();
 }
 
+/** Where a dish's name goes on past its own noun: "pinwheels with greens". */
+const DISH_TAIL = /\s(?:with|without|for|in|from|using|on)\s/;
+
+/**
+ * A dish's head noun (57d review 4): the last content word of its name
+ * before any "with …", de-pluralised — "roll" for "pizza rolls",
+ * "pinwheel" for "pizza dough pinwheels with greens".
+ */
+export function dishHead(name: string): string | undefined {
+  const words = nameWords(fold(name).split(DISH_TAIL)[0] ?? name);
+  return words.at(-1) ?? nameWords(name).at(-1);
+}
+
 /**
  * The dish a follow-up searches for (Dd2): the earlier one, unless the read
- * names a dish that shares no word with it and that the follow-up's own
- * words name ("calzones instead" after "pizza pinwheels"). A read that
- * only rephrases or narrows the earlier dish ("pizza dough pinwheels") keeps
- * it, so the search stays on the dish the person asked for.
+ * names a dish whose head noun is not a word of the earlier dish and that
+ * the follow-up's own words name ("pizza rolls instead" or "calzones
+ * instead" after "pizza dough pinwheels"). A read that only rephrases or
+ * narrows the earlier dish ("pizza dough", "spinach pinwheels", "homemade
+ * dough") keeps it, so the search stays on the dish the person asked for;
+ * a dish the follow-up never names is the model's drift.
  */
 export function followSubject(
   earlier: string | undefined,
@@ -324,21 +425,21 @@ export function followSubject(
 ): string | undefined {
   if (!said) return earlier;
   if (!earlier) return said;
-  const saidWords = nameWords(said);
-  const earlierWords = new Set(nameWords(earlier));
-  if (saidWords.length === 0) return earlier;
-  if (saidWords.some((word) => earlierWords.has(word))) return earlier;
-  const asked = new Set(nameWords(prompt));
-  return saidWords.every((word) => asked.has(word)) ? said : earlier;
+  const head = dishHead(said);
+  if (!head) return earlier;
+  if (new Set(nameWords(earlier)).has(head)) return earlier;
+  return new Set(nameWords(prompt)).has(head) ? said : earlier;
 }
 
 /**
  * A follow-up's read, settled in code (Dd2–Dd4): `subject` (unset when
  * neither the read nor the earlier run gave one: the plan's fallback),
- * `count` (the follow-up's own number, else the earlier run's, else the
+ * `count` (the follow-up's own number — in words the code reads, or the
+ * read's when the follow-up says it — else the earlier run's, else the
  * read's), `constraints` (the read's first, then every earlier one it left
- * out — unless the dish changed — at most `FOLLOW_CONSTRAINTS_MAX`) and
- * `added`, the ones the earlier run did not have: the follow-up's wishes.
+ * out — unless the dish changed or the follow-up set them aside, "…
+ * instead" — at most `FOLLOW_CONSTRAINTS_MAX`) and `added`, the ones the
+ * earlier run did not have: the follow-up's wishes.
  */
 export function mergeFollowRead(
   answer: unknown,
@@ -358,10 +459,21 @@ export function mergeFollowRead(
   const earlier = follow.read;
   const subject = followSubject(earlier?.subject, said || undefined, prompt);
   const newDish = !!earlier && !!subject && subject !== earlier.subject;
-  const count =
-    followUpCount(prompt) ?? earlier?.count ?? boundedCount(read.count);
+  const readCount = boundedCount(read.count);
+  /* Review 1: "only 2 please" — the read's number, when the follow-up says it. */
+  const ownCount =
+    followUpCount(prompt) ??
+    (readCount !== undefined &&
+    readCount !== earlier?.count &&
+    saysCount(prompt, readCount)
+      ? readCount
+      : undefined);
+  const count = ownCount ?? earlier?.count ?? readCount;
   const fresh = cleanList(read.constraints, { count: 4, max: 60 });
-  const before = newDish ? [] : (earlier?.constraints ?? []);
+  /* Review 3: "…instead" sets the earlier wishes aside — when the read
+   * answered (a failed read keeps them). */
+  const lifted = isObject(answer) && liftsEarlier(prompt);
+  const before = newDish || lifted ? [] : (earlier?.constraints ?? []);
   const known = new Set(before.map(constraintKey));
   const constraints = [...fresh];
   const keys = new Set(fresh.map(constraintKey));

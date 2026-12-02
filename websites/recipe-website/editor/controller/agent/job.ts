@@ -820,12 +820,19 @@ export async function runAgentJob(
       (autoApprove ?? (await readPreferredSourcesAutoImport()));
     const renames = renameTaken ?? (await readRenameTakenSlugs());
     /* 57d (Dd5): the pages the conversation was shown — the online runs'
-     * picks, and any import a loop follow-up held. */
+     * picks, and any import a loop follow-up of it held (review 5: only
+     * the runs the chain walked, not a loop's from before the online ask). */
     const followUp =
       chain && planned === "online"
         ? {
             ...chain,
-            shown: mergeShown(chain.shown, heldImportsIn(earlierRecords)),
+            shown: mergeShown(
+              chain.shown,
+              heldImportsIn(
+                earlierRecords,
+                chain.jobs ? new Set(chain.jobs) : undefined,
+              ),
+            ),
           }
         : undefined;
     const ran = await runIntentPlan(planned!, {

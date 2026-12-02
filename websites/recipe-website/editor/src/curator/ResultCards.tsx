@@ -45,6 +45,7 @@ import type {
   CuratorReviewCall,
 } from "recipe-editor/controller/agent/review";
 import { splitHeadsUp } from "recipe-editor/controller/agent/runSummary";
+import { shownKey } from "recipe-website-common/util/sourceUrlKey";
 import type { LinkKnown } from "./links";
 import {
   isReplaceOutcome,
@@ -61,18 +62,40 @@ export interface CuratorShopping {
   lists?: ShoppingListSummary[];
 }
 
-/** The held call a card applies: an online pick's import, the plan's create. */
-function importCallFor(
+/**
+ * Every held import of a card's page (57d review 5), matched by its key
+ * (`shownKey`), so a loop follow-up's `?utm=…` spelling of a pick belongs
+ * to the pick's card, never the generic review panel. The card's own call
+ * comes first — a pending one before a decided one, the card's exact URL
+ * before another spelling — and the rest are its duplicates.
+ */
+export function importCallsFor(
   review: CuratorReview | undefined,
   url: string,
-): CuratorReviewCall | undefined {
-  return review?.calls.find((call) => {
-    if (call.tool !== "recipe_import") return false;
+): CuratorReviewCall[] {
+  const key = shownKey(url);
+  const urlsOf = (call: CuratorReviewCall) => {
     const input = call.input as { url?: unknown } | undefined;
-    return call.held.url === url || input?.url === url;
-  });
+    return [call.held.url, input?.url].filter(
+      (each): each is string => typeof each === "string",
+    );
+  };
+  const calls = (review?.calls ?? []).filter(
+    (call) =>
+      call.tool === "recipe_import" &&
+      urlsOf(call).some((each) => shownKey(each) === key),
+  );
+  const exact = (call: CuratorReviewCall) => urlsOf(call).includes(url);
+  const pending = (call: CuratorReviewCall) => call.state === "pending";
+  const own =
+    calls.find((call) => pending(call) && exact(call)) ??
+    calls.find(pending) ??
+    calls.find(exact) ??
+    calls[0];
+  return own ? [own, ...calls.filter((call) => call !== own)] : [];
 }
 
+/** The held call a plan card applies: the plan's create. */
 function planCallFor(
   review: CuratorReview | undefined,
   outcome: PlanOutcome,
@@ -135,8 +158,8 @@ export function cardCallIds(
       ...outcome.proposed,
       ...(outcome.followUp?.shown ?? []),
     ]) {
-      const call = importCallFor(review, item.url);
-      if (call) ids.add(call.id);
+      /* 57d review 5: every spelling of the page is the card's. */
+      for (const call of importCallsFor(review, item.url)) ids.add(call.id);
     }
   } else if (outcome.kind === "plan") {
     const call = planCallFor(review, outcome);
@@ -251,6 +274,8 @@ function useDecide(
     focusId: string,
     /** 53b `retry` (a failed taken slug), 54a `suffix` (a pending one). */
     choice?: { retry?: true; suffix?: true; slug?: string },
+    /** 57d review 5: the card's pending duplicates, skipped with it. */
+    skip?: readonly string[],
   ) => Promise<void>;
   /** The state line to focus once its call shows decided. */
   focus?: string;
@@ -265,11 +290,15 @@ function useDecide(
     apply: boolean,
     focusId: string,
     choice: { retry?: true; suffix?: true; slug?: string } = {},
+    skip: readonly string[] = [],
   ) => {
     setBusy(call);
     onBusy?.(true);
     setErrors(({ [call]: _gone, ...rest }) => rest);
-    const answer = await postReview(id, [{ call, apply, ...choice }]);
+    const answer = await postReview(id, [
+      { call, apply, ...choice },
+      ...skip.map((other) => ({ call: other, apply: false })),
+    ]);
     setBusy(undefined);
     onBusy?.(false);
     if ("error" in answer) {
@@ -573,7 +602,10 @@ function OnlineResults({
   const decider = useDecide(id, cardReview);
   const written = held === "written";
   const prefix = useId();
-  const calls = outcome.proposed.map((item) => importCallFor(review, item.url));
+  const found = outcome.proposed.map((item) =>
+    importCallsFor(review, item.url),
+  );
+  const calls: (CuratorReviewCall | undefined)[] = found.map((each) => each[0]);
   const decided = calls.filter(
     (call) => call && call.state !== "pending",
   ).length;
@@ -592,9 +624,24 @@ function OnlineResults({
    */
   const cardFor = (
     item: OnlineOutcome["proposed"][number],
-    call: CuratorReviewCall | undefined,
+    matched: readonly CuratorReviewCall[],
     stateId: string,
   ) => {
+    const call: CuratorReviewCall | undefined = matched[0];
+    const others = matched.slice(1);
+    /* 57d review 5: another spelling of the page still pending is decided
+     * with the card (skipped), so it never waits unseen. */
+    const skip = others
+      .filter((other) => other.state === "pending")
+      .map((other) => other.id);
+    const cardDecider: ReturnType<typeof useDecide> =
+      skip.length > 0
+        ? {
+            ...decider,
+            decide: (callId, apply, focusId, choice) =>
+              decider.decide(callId, apply, focusId, choice, skip),
+          }
+        : decider;
     const curator = call?.state === "applied" ? call.auto : undefined;
     /* 53b: the curator tried and the import failed: it waits. */
     const tried = outcome.auto?.find(
@@ -708,7 +755,7 @@ function OnlineResults({
           loaded={review !== undefined || held !== "held"}
           written={written}
           blocked={cardReview.blocked === true}
-          decider={decider}
+          decider={cardDecider}
           stateId={stateId}
         />
       </li>
@@ -737,7 +784,7 @@ function OnlineResults({
       {outcome.proposed.length > 0 && (
         <ul className="flex flex-col gap-2.5" aria-label="New recipes, held">
           {outcome.proposed.map((item, index) =>
-            cardFor(item, calls[index], `${prefix}-state-${index}`),
+            cardFor(item, found[index], `${prefix}-state-${index}`),
           )}
         </ul>
       )}
@@ -752,7 +799,7 @@ function OnlineResults({
             {again.shown.map((item, index) =>
               cardFor(
                 item,
-                importCallFor(review, item.url),
+                importCallsFor(review, item.url),
                 `${prefix}-shown-${index}`,
               ),
             )}

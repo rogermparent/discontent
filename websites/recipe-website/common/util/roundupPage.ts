@@ -30,7 +30,7 @@ import type { Element, Root } from "hast";
 import { getDomain } from "tldts";
 import { parseJsonLd } from "./pageMetadata";
 import { isPrivateHost } from "./privateHost";
-import { youTubeSourceKey } from "./videoUrl";
+import { COMMENT_PAGE, sourceUrlKey } from "./sourceUrlKey";
 import {
   articleRoot,
   attr,
@@ -70,8 +70,6 @@ export const MIN_LINK_ITEMS = 3;
 /* URLs                                                                */
 /* ------------------------------------------------------------------ */
 
-const COMMENT_PAGE = /\/comment-page-\d+(?=\/|$)/i;
-
 /**
  * The URL a list item is known by: absolute http(s), no query string, no
  * fragment and no `comment-page-N` segment. `undefined` for anything else
@@ -95,30 +93,9 @@ export function canonicalItemUrl(
   return url.href;
 }
 
-/**
- * Two URLs name the same page when their keys match: the host without `www.`,
- * the path without a trailing slash, the scheme, query and fragment ignored.
- * How `existing` matches a list item to a recipe's `source.url`.
- *
- * A YouTube video is the exception (46b): its id is in the query
- * (`watch?v=…`) or the path (`youtu.be/…`, `shorts/…`), so every spelling
- * keys as `youtube.com/watch/<id>` — dropping the query had keyed every
- * `watch?v=` link as `youtube.com/watch`, one duplicate of all the others.
- */
-export function sourceUrlKey(raw: string): string | undefined {
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    return;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return;
-  const video = youTubeSourceKey(url.href);
-  if (video) return video;
-  const host = url.hostname.toLowerCase().replace(/^www\./, "");
-  const path = url.pathname.replace(COMMENT_PAGE, "").replace(/\/+$/, "");
-  return `${host}${path}`;
-}
+/* `sourceUrlKey` (with `COMMENT_PAGE`) lives in `./sourceUrlKey`, light
+ * enough for a client component (57d); re-exported here. */
+export { sourceUrlKey };
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 

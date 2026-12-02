@@ -249,30 +249,61 @@ new selection"}`. `intent: "online"` with a `runId` is now accepted (by
   "import the first one" can still be asked of the loop by name. A
   follow-up to an online run is one new search, never split into parts
   (`runAsked` returns early; 57a reworks splitting).
-- **Dd2 — The dish.** The earlier dish unless the read names one that
-  shares no word with it **and** whose every word the follow-up says
-  ("calzones instead"). A read that rephrases or narrows it ("pizza dough"
-  for "pizza dough pinwheels") keeps the earlier one; a dish the follow-up
-  never names is the model's drift and is not taken. A new dish drops the
-  earlier constraints.
+- **Dd2 — The dish.** The earlier dish unless the read names one whose
+  **head noun** (`dishHead`: its last content word before any "with …",
+  de-pluralised) is not a word of the earlier dish **and** is a word the
+  follow-up says ("pizza rolls instead", "calzones instead" after "pizza
+  dough pinwheels"). Review 4: comparing any shared word kept "pizza
+  dough pinwheels" for "pizza rolls instead". A read that rephrases or
+  narrows it ("pizza dough", "homemade dough", "spinach pinwheels") keeps
+  the earlier one; a dish the follow-up never names is the model's drift
+  and is not taken. A new dish drops the earlier constraints.
 - **Dd3 — The count.** The follow-up's own number ("2 more", "five more",
-  "4 recipes"; `followUpCount` adds "N more/others" to `askedCount`), else
-  the earlier run's, else the read's.
+  "4 recipes"; `followUpCount` adds "N more/others" to `askedCount`, only
+  where a recipe noun, a joining word — "like", "please", "with" … — or
+  nothing follows: review 2, "one more vegetable" and "two different
+  cheeses" count nothing); else the read's count when it differs from the
+  earlier one and the follow-up says that number as digits or a word
+  (`saysCount`: review 1, "only 2 please", "just two"); else the earlier
+  run's, else the read's.
 - **Dd4 — The constraints.** The read's (up to 4, the follow-up's wishes
-  first by the prompt), then every earlier constraint it left out, at most 6. **Roger to confirm:** a follow-up cannot lift an earlier constraint
-  ("dairy is fine now"): code keeps them, since qwen dropping one is the
-  likelier failure; ask afresh to drop one.
+  first by the prompt), then every earlier constraint it left out, at most
+  6 — unless the follow-up sets them aside in words the code reads
+  (`liftsEarlier`, kept tight: "instead", "rather than", "not … anymore",
+  "forget"; review 3): then only the read's ("something vegetarian
+  instead" after "filling includes pepperoni"). A read that failed sets
+  nothing aside. **Roger to confirm:** any other way of lifting one
+  ("dairy is fine now") is not read: code keeps the earlier ones, since
+  qwen dropping one is the likelier failure; ask afresh to drop one.
 - **Dd5 — What is left out.** Every page the conversation was shown: each
   online run's `proposed` (url and the redirect it read) and every held
   `recipe_import` in the transcript (a loop follow-up's too) — picked,
   imported or skipped. A page an earlier run read but did not pick may come
-  back if it now fits (it was never shown).
+  back if it now fits (it was never shown). Review 5: only the held imports
+  of the runs the conversation walked (`OnlineFollowUp.jobs`, newest down
+  to its first online ask) — a loop run from before an online ask asked
+  by name is another conversation's.
 - **Dd6 — Call ids count on.** A follow-up's transcript holds the earlier
   runs' `call_plan_<n>`; a plan restarting at 1 would collide (the review,
   `heldCalls`' dedupe and 53b's approval all find a call by id).
 - **Dd7 — Self-approval.** As a first search's, behind the same switch; the
   curator only ever approves its own run's calls (53b's rule), so an earlier
   run's preferred pick that waits keeps waiting.
+- **Dd8 — A run that stored no result** (failed or cancelled; review 6).
+  Its intent is its transcript's start record's (the settled one, guessed
+  or asked), else its spec's by name (not `auto`). So a follow-up to an
+  online ask that stopped still searches again (with no read to carry: the
+  model reads the earlier ask alone), and Roger's complaint can't come
+  back through a stopped first run.
+- **Dd9 — A card claims every spelling of its page** (review 5).
+  `/curator`'s cards match held imports by `shownKey` (`sourceUrlKey`,
+  moved to its own light module `common/util/sourceUrlKey.ts` so a client
+  component can key as the server does; `roundupPage.ts` re-exports it),
+  not the exact URL: a loop follow-up's `?utm=…` spelling of a pick is
+  that pick's card's, never the generic panel's. The card shows a pending
+  call first (its exact URL before another spelling); deciding the card
+  skips its other pending spellings in the same Save — one page, one
+  decision, nothing left waiting unseen.
 
 **Tests** (stand-in model only): `test/curatorOnlineFollow.test.ts` (new —
 routing, `onlineChain` over crafted job metas, the merged read, the
@@ -288,6 +319,17 @@ waits; a follow-up asking `any` approves nothing); `test/curatorCases.test.ts`
 `playwright/tests/curator-intents.spec.ts` ("57d: a follow-up to an online
 run searched again", stubbed: new cards with links and meets, the earlier
 picks shown before, no generic panel, Import and Skip through the review).
+
+**Review fixes** (six findings, each with a unit test on a stand-in):
+the follow-up's own number in the read (1, Dd3), "N more" only before a
+recipe noun or nothing (2, Dd3), "…instead" sets the earlier constraints
+aside (3, Dd4), the dish by its head noun (4, Dd2), cards matched by page
+key and held imports kept to the conversation's runs (5, Dd5, Dd9), and a
+run with no stored result read by its transcript or spec (6, Dd8). Tests:
+`curatorOnlineFollow.test.ts` (counts, lifts, heads, `onlineChain`'s
+`jobs` and stopped runs, `heldImportsIn` by job) and
+`curatorResultCards.test.tsx` (`importCallsFor`, `cardCallIds` claiming a
+`?utm=` spelling, a card's Import skipping its pending duplicate).
 
 **Gates run locally:** none (D7: MemAvailable 1.2–2 GB). A `tsx` check of
 the pure readers (`mergeFollowRead`, `followUpCount`, `followSubject`,
