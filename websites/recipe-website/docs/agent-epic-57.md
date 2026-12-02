@@ -159,6 +159,110 @@ validates it and never trusts the client.
 
 ### Results
 
+Branch `agent/57c-plan-name`. Built as specified; no MCP tool, no
+`indexVersion` change, nothing written to the real repo.
+
+- **The field** (`src/curator/PlanNameSave.tsx`, one component for all
+  three cards). The plan card's "Approve" (`PlanResult` in
+  `ResultCards.tsx`, which is also a part's plan card, 56b) and the replace
+  card's "Save as a new plan" (`ReplacePlanCard.tsx`) now open an inline
+  form in place of the button: a labelled field ("Name the new plan")
+  pre-filled with the suggested name, Save and Cancel, and a hint ("Its
+  address follows the name. Left blank, it is saved as “…”"). Opening
+  focuses the field with its text selected; Enter saves; Escape or Cancel
+  closes it and gives focus back to the button that opened it (a counter
+  per open/close and an effect, as 55a). After Save the cards' existing
+  state-line focus runs unchanged (`HeldActions`' effect; the replace
+  card's `answered` counter). Buttons are `min-h-9`; the field is the
+  library's `Input`, `maxLength` `PLAN_NAME_MAX`. A refused Save keeps the
+  field open with the name typed, the card's alert beside it. The
+  `ResultCards.tsx` edit is small: a `named` prop on `HeldActions` that
+  swaps its apply button for the field, `name` on `useDecide`'s choice, and
+  `PlanResult` reading `savedAs`.
+- **The server** (`controller/agent/review.ts`). `ReviewDecisionInput.name`
+  (the route's schema takes `name`, bounded there only as a body's size).
+  `planNameOf` checks it with every other decision, before anything runs:
+  refused (400 `validation`) on a call that isn't a held `group_create`, on
+  a skip, when not a string, or when longer than `PLAN_NAME_MAX` after
+  trimming (control characters and runs of whitespace become one space).
+  Blank keeps the suggestion. At apply time `namedPlanInput` sets the
+  group's `name` and a slug from `freeGroupSlug` (its parameter widened to
+  `Pick<IntentRun, "ctx">`), so a taken slug gets `-2`, `-3`… and the
+  plan there is untouched. The slug is found in the apply loop, after any
+  plan the same Save made before it. The same name at the same slug runs
+  the held input as it was, so no other input is recorded.
+- **Saying where it went.** A review row for an applied `group_create`
+  carries `savedAs: {name, slug}` (`savedPlan` in `held.ts`: the
+  decision's input, else the call's; the slug its write reported). Its
+  `phrase` uses the saved name. The plan card shows the saved name in its
+  title, "Saved as “X”. Open the plan" when the name changed ("Saved. Open
+  the plan" when it didn't), and the link goes to the saved slug. The
+  replace card's "Open “X”" does the same. A reopened run reads the same
+  review, so it shows the same. `decisionsNote` tells a follow-up's model
+  "approved and written as the plan “X” (slug x)" when the person renamed
+  it.
+- **Decisions.**
+  - **Dc1 — the bound is 80 characters** (`PLAN_NAME_MAX` in `held.ts`).
+    The group form has no limit of its own (`GroupFormSchema` and
+    `GroupInputSchema` only need a non-empty name), so the bound is the
+    one the plan's read already puts on a model-given name
+    (`cleanText(answer.name, 80)` in `buildPlan`). It is the same as the
+    shopping list names' `maxLength={80}`.
+  - **Dc2 — the slug follows any name given, even the suggestion.** When
+    `name` is sent, the slug is `freeGroupSlug(name)` at apply time.
+    Unchanged, that is the held slug if it is still free. If another plan
+    took it since the run, it is the next free one, where before 57c the
+    write failed as a conflict. Without `name` (an older client, Save all,
+    the generic review panel, the curator-drive skill's API posts) the held
+    input runs exactly as before.
+  - **Dc3 — 54a's slug choices don't combine with a name.** `slug`,
+    `suffix` and `retry` were already refused on anything but a held import,
+    and `name` only goes with a `group_create`, so one decision can never
+    carry both. A `group_create` that failed stays failed, with no retry,
+    as before.
+  - **Dc4 — a name on a skip is refused**, not ignored: the cards never
+    send one, so it would be a client bug.
+  - **Dc5 — the field replaces the button in its row** (`basis-full`, so
+    it takes its own line). The card's other buttons (Skip, Replace) stay
+    usable while it is open, and either one decides the card as before.
+- **Tests (stand-in model; none run locally).**
+  - `test/curatorPlanName.test.ts` (new) runs 56c's replace ask end to end
+    and checks the review:
+    - a new name saves the plan under that name, at a slug from it, with
+      `savedAs`, the phrase, a reopened review and the follow-up note;
+    - a blank name keeps the suggestion;
+    - an unchanged name records no other input;
+    - the existing plan's own name lands at `christmas-baking-2`, and the
+      plan already there is untouched;
+    - a slug taken after the run is suffixed;
+    - `name` on the `group_set_items`, on a skip, over the bound, or not a
+      string is refused, nothing written, and a refusal in one decision
+      stops the whole Save;
+    - exactly 80 characters is accepted;
+    - `savedPlan` and `decisionsNote` as units.
+  - Playwright: `curator-intents.spec.ts` has a new stubbed test, "57c:
+    Approve opens a name field…". It checks that the field is pre-filled,
+    focused and selected; that Cancel and Escape save nothing and give
+    focus back to Approve; and that a new name is posted, the state line
+    takes focus and says "Saved as “…”", and the link and title change. The
+    stub answers a named decision with `savedAs`. The existing plan-card
+    test now saves through the field (Enter), with `name` in the POST.
+  - `curator-replace.spec.ts` (real server, stand-in Ollama): "Save as a new
+    plan" goes through the field. A new test cancels first, then saves
+    under the name of the plan being replaced. It lands at
+    `week-of-may-4-2`, the old plan is unchanged, and the suggestion's slug
+    is never made.
+- **Gates.** Memory stayed under 6 GB (1.3–2.2 GB available), so no
+  typecheck, vitest or Playwright ran locally, per D7; CI is the gate.
+  ESLint ran on the changed files (clean), and a `tsx` check covered
+  `savedPlan`, `decisionsNote` and the name clean-up. No screenshot moves:
+  no spec takes a `toHaveScreenshot` of `/curator`.
+- **Roger to confirm.**
+  - The 80-character bound (Dc1).
+  - Whether a renamed plan should also say its address (the slug) on the
+    card, beyond the link. Today it says the name, and the link goes to the
+    slug.
+
 ## 57d — A follow-up to an online run shows a new selection (chat, 2026-12-02)
 
 Since 51b (Db2) a follow-up always continues the open loop, whatever the

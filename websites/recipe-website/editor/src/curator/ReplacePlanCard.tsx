@@ -18,6 +18,7 @@ import type {
   CuratorReviewCall,
 } from "recipe-editor/controller/agent/review";
 import type { LinkKnown } from "./links";
+import { PlanNameSave } from "./PlanNameSave";
 import type { CardReview, Held } from "./ResultCards";
 import { postReview } from "./ReviewPanel";
 import { CardHeading, HeadsUpCallout } from "./RunParts";
@@ -30,7 +31,10 @@ import { CardHeading, HeadsUpCallout } from "./RunParts";
  * as a new plan** (the `group_create` a plan holds). Choosing one saves it
  * and skips the other in a single review; Skip skips both; the server
  * refuses both (`applyReview`). After a decision the state line takes focus
- * once it has rendered (55a: a counter and an effect, no frame).
+ * once it has rendered (55a: a counter and an effect, no frame). 57c: Save
+ * as a new plan opens a name field pre-filled with the suggestion first
+ * (`PlanNameSave`); the plan is saved under that name, and the state line
+ * links to where it went (the review's `savedAs`).
  */
 
 type OutcomeWithReplace = PlanOutcome & { replaces: PlanReplaced };
@@ -200,18 +204,23 @@ export function ReplacePlanResult({
   );
   const disabled = live || cardReview.blocked === true || busy !== undefined;
 
-  const decide = async (choice: "replace" | "new" | "skip") => {
+  const decide = async (choice: "replace" | "new" | "skip", name?: string) => {
     setBusy(choice);
     setError(undefined);
     cardReview.onBusy?.(true);
     const answer = await postReview(
       id,
-      pending.map((call) => ({
-        call: call.id,
-        apply:
+      pending.map((call) => {
+        const apply =
           (choice === "replace" && call.id === replaced.call) ||
-          (choice === "new" && call.id === replaced.createCall),
-      })),
+          (choice === "new" && call.id === replaced.createCall);
+        /* 57c: the name goes with the new plan's own decision only. */
+        return {
+          call: call.id,
+          apply,
+          ...(apply && choice === "new" && name !== undefined ? { name } : {}),
+        };
+      }),
     );
     setBusy(undefined);
     cardReview.onBusy?.(false);
@@ -233,6 +242,10 @@ export function ReplacePlanResult({
     </Link>
   );
   const chip = CHIPS[now];
+  /* 57c: where the new plan went, under the name the person gave. */
+  const saved = create?.savedAs;
+  const savedName = saved?.name ?? outcome.name;
+  const savedSlug = saved?.slug ?? outcome.slug;
 
   if (outcome.items.length === 0) {
     return (
@@ -414,12 +427,12 @@ export function ReplacePlanResult({
           ) : now === "saved" ? (
             <>
               <span className="font-semibold">Saved as a new plan.</span>{" "}
-              {outcome.slug ? (
+              {savedSlug ? (
                 <Link
-                  href={`/group/${outcome.slug}`}
+                  href={`/group/${savedSlug}`}
                   className="underline underline-offset-2"
                 >
-                  Open “{outcome.name}”
+                  Open “{savedName}”
                 </Link>
               ) : null}
               {" · "}
@@ -499,17 +512,17 @@ export function ReplacePlanResult({
               </Button>
             )}
             {create?.state === "pending" && (
-              <Button
-                type="button"
-                size="sm"
-                variant={set?.state === "pending" ? "outline" : undefined}
-                className="min-h-9"
+              <PlanNameSave
+                suggested={outcome.name}
+                words="Save as a new plan"
+                {...(set?.state === "pending"
+                  ? { variant: "outline" as const }
+                  : {})}
                 disabled={disabled}
-                aria-describedby={stateId}
-                onClick={() => void decide("new")}
-              >
-                {busy === "new" ? "Saving…" : "Save as a new plan"}
-              </Button>
+                busy={busy === "new"}
+                describedBy={stateId}
+                onSave={(name) => decide("new", name)}
+              />
             )}
             <Button
               type="button"

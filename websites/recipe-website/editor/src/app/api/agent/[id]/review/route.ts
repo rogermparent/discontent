@@ -22,7 +22,10 @@
  *   fetched, unless Settings › Tools › Advanced renames taken slugs
  *   automatically. `slug` (with `suffix` / `retry`) is the slug the card
  *   showed: 409 `slug_conflict`, nothing written, when it would land
- *   elsewhere now.
+ *   elsewhere now. 57c: `name` saves a held new plan (`group_create`)
+ *   under that name, at a slug of its own found free then (the review's
+ *   `savedAs` says where); blank keeps the suggestion; over
+ *   `PLAN_NAME_MAX` characters, on a skip, or on any other call, 400.
  *
  * `<id>` as `GET /api/agent/<id>` takes it. Not an agent run is 404.
  */
@@ -56,6 +59,10 @@ const ReviewRequestSchema = z.strictObject({
         /* 54a: with `suffix` / `retry`, the slug the card showed; 409
          * `slug_conflict` when it would land elsewhere now. */
         slug: z.string().min(1).max(200).optional(),
+        /* 57c: a held new plan saved under this name; `applyReview`
+         * trims and bounds it (`PLAN_NAME_MAX`) and refuses it on any
+         * other call. Bounded here only as a body's size. */
+        name: z.string().max(2000).optional(),
       }),
     )
     .min(1)

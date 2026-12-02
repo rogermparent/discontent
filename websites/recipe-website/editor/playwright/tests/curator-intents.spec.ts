@@ -362,6 +362,7 @@ async function stubRun(
               retry?: boolean;
               suffix?: boolean;
               slug?: string;
+              name?: string;
             }[];
           };
           posted.push(body);
@@ -397,6 +398,21 @@ async function stubRun(
           }
           for (const decision of body.decisions) {
             states.set(decision.call, decision.apply ? "applied" : "discarded");
+            const named = decision.name?.trim();
+            if (decision.apply && named) {
+              /* 57c: as `applyReview` answers a named new plan — saved
+               * under the name, at a slug that follows it (`savedAs`). */
+              decided[decision.call] = {
+                ...decided[decision.call],
+                savedAs: {
+                  name: named,
+                  slug: named
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/^-|-$/g, ""),
+                },
+              };
+            }
             if (decision.retry || decision.suffix) {
               /* As `applyReview` answers a retry (saved at its retrySlug)
                * or 54a's offer (at its offerSlug). */
@@ -1572,6 +1588,13 @@ test.describe("Curator by intent", () => {
     });
     await expectHydrated(approve);
     await approve.click();
+    /* 57c: Approve names the plan first: the field, pre-filled and
+     * focused; Enter saves it under the suggestion. */
+    const field = card.getByLabel("Name the new plan", { exact: true });
+    await expect(field).toHaveValue("Thanksgiving 2027");
+    await expect(field).toBeFocused();
+    await axeClean(page);
+    await field.press("Enter");
     const state = card.getByTestId("curator-card-state");
     await expect(state).toHaveText("Saved. Open the plan");
     await expect(state).toBeFocused();
@@ -1579,7 +1602,123 @@ test.describe("Curator by intent", () => {
       state.getByRole("link", { name: "Open the plan" }),
     ).toHaveAttribute("href", "/group/thanksgiving-2027");
     expect(posted).toEqual([
-      { decisions: [{ call: "call_plan_3", apply: true }] },
+      {
+        decisions: [
+          { call: "call_plan_3", apply: true, name: "Thanksgiving 2027" },
+        ],
+      },
+    ]);
+    await expect(card.getByRole("button")).toHaveCount(0);
+  });
+
+  test("57c: Approve opens a name field pre-filled with the suggestion; Cancel and Escape give focus back; a new name is saved", async ({
+    page,
+  }) => {
+    const create = {
+      id: "call_plan_name",
+      tool: "group_create",
+      phrase: "Make the plan “Sunday Supper”",
+      input: {
+        group: {
+          name: "Sunday Supper",
+          slug: "sunday-supper",
+          kind: "meal-plan",
+          items: [{ recipe: "green-beans", label: "Side" }],
+        },
+      },
+      held: {},
+    };
+    const run: RunStub = {
+      id: "01JD57C0PLANNAME000000001",
+      prompt: "plan Sunday supper with the green beans",
+      intent: { id: "plan", by: "rules", why: "it sounds like a plan" },
+      held: [create],
+      outcome: {
+        kind: "plan",
+        name: "Sunday Supper",
+        slug: "sunday-supper",
+        tags: [],
+        items: [
+          {
+            slug: "green-beans",
+            label: "Side",
+            name: "Green Beans",
+            how: "named",
+          },
+        ],
+        unresolved: [],
+        ambiguous: [],
+        empty: [],
+        proposed: true,
+      },
+      answer:
+        "A meal plan, held for your OK: **Sunday Supper**.\n\n- Side: [Green Beans](/recipe/green-beans)",
+      lines: [
+        { step: "llm.intent", data: { task: "read the ask" } },
+        { step: "group_create", data: { plan: true } },
+      ],
+    };
+    const { posted } = await stubRun(page, run);
+    await signInAndOpen(page, `/curator?run=${run.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    const card = page.getByTestId("curator-plan-card");
+    const approve = card.getByRole("button", {
+      name: "Approve Sunday Supper",
+      exact: true,
+    });
+    await expectHydrated(approve);
+
+    /* Open: the field, labelled, pre-filled, focused with its text selected. */
+    await approve.click();
+    const field = card.getByLabel("Name the new plan", { exact: true });
+    await expect(field).toHaveValue("Sunday Supper");
+    await expect(field).toBeFocused();
+    expect(
+      await field.evaluate(
+        (input: HTMLInputElement) =>
+          input.selectionEnd! - input.selectionStart!,
+      ),
+    ).toBe("Sunday Supper".length);
+    await expect(approve).toHaveCount(0);
+
+    /* Cancel: closed, nothing posted, focus back on Approve. */
+    await field.fill("Not this one");
+    await card.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(field).toHaveCount(0);
+    await expect(approve).toBeFocused();
+    /* Escape: the same, and it opens pre-filled again. */
+    await approve.click();
+    await expect(field).toHaveValue("Sunday Supper");
+    await field.press("Escape");
+    await expect(field).toHaveCount(0);
+    await expect(approve).toBeFocused();
+    expect(posted).toEqual([]);
+
+    /* A new name, saved: posted with the decision, the card says it. */
+    await approve.click();
+    await field.fill("  Lazy Sunday Supper  ");
+    await card.getByRole("button", { name: "Save", exact: true }).click();
+    const state = card.getByTestId("curator-card-state");
+    await expect(state).toHaveText(
+      "Saved as “Lazy Sunday Supper”. Open the plan",
+    );
+    await expect(state).toBeFocused();
+    await expect(
+      state.getByRole("link", { name: "Open the plan" }),
+    ).toHaveAttribute("href", "/group/lazy-sunday-supper");
+    await expect(card.getByTestId("curator-plan-title")).toHaveText(
+      "Lazy Sunday Supper",
+    );
+    expect(posted).toEqual([
+      {
+        decisions: [
+          {
+            call: "call_plan_name",
+            apply: true,
+            name: "  Lazy Sunday Supper  ",
+          },
+        ],
+      },
     ]);
     await expect(card.getByRole("button")).toHaveCount(0);
   });

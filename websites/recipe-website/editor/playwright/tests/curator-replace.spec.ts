@@ -198,6 +198,12 @@ test.describe("Curator: replace a plan (56c)", () => {
     const save = card.getByRole("button", { name: "Save as a new plan" });
     await expectHydrated(save);
     await save.click();
+    /* 57c: the name field first, pre-filled with the suggestion; Enter
+     * saves under it. */
+    const field = card.getByLabel("Name the new plan", { exact: true });
+    await expect(field).toHaveValue("Week of May 4 (new)");
+    await expect(field).toBeFocused();
+    await field.press("Enter");
     const state = card.getByTestId("curator-replace-state");
     await expect(state).toContainText("Saved as a new plan.");
     await expect(state).toBeFocused();
@@ -214,5 +220,50 @@ test.describe("Curator: replace a plan (56c)", () => {
       "second-recipe",
       "missing-recipe",
     ]);
+  });
+
+  test("57c: Save as a new plan under a name of your own — the slug follows it, never a plan's that exists; Cancel saves nothing", async ({
+    page,
+    request,
+  }) => {
+    const card = await ask(page);
+    const save = card.getByRole("button", { name: "Save as a new plan" });
+    await expectHydrated(save);
+
+    /* Cancel: nothing written, focus back on the button. */
+    await save.click();
+    const field = card.getByLabel("Name the new plan", { exact: true });
+    await expect(field).toBeFocused();
+    await card.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(field).toHaveCount(0);
+    await expect(save).toBeFocused();
+    await expect(card.getByTestId("curator-chip")).toHaveText("Held");
+
+    /* The name of the plan it replaces: saved beside it at a slug of its
+     * own, the old plan untouched. */
+    await save.click();
+    await expect(field).toHaveValue("Week of May 4 (new)");
+    await field.fill("Week of May 4");
+    await card.getByRole("button", { name: "Save", exact: true }).click();
+    const state = card.getByTestId("curator-replace-state");
+    await expect(state).toContainText("Saved as a new plan.");
+    await expect(state).toBeFocused();
+    await expect(
+      state.getByRole("link", { name: "Open “Week of May 4”" }),
+    ).toHaveAttribute("href", "/group/week-of-may-4-2");
+
+    const made = await planItems(request, "week-of-may-4-2");
+    expect(made.group.name).toBe("Week of May 4");
+    expect(made.items.map((item) => item.recipe)).toEqual(["third-recipe"]);
+    const old = await planItems(request, "week-of-may-4");
+    expect(old.group.name).toBe("Week of May 4");
+    expect(old.items.map((item) => item.recipe)).toEqual([
+      "first-recipe",
+      "second-recipe",
+      "missing-recipe",
+    ]);
+    /* The suggestion's slug was never used. */
+    const suggested = await request.get("/api/group/week-of-may-4-new");
+    expect(suggested.status()).toBe(404);
   });
 });
