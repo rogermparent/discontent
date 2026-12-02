@@ -351,7 +351,9 @@ server (stdin lines, words, empty stdin).
 **Visual baseline.** The hint moves `curator-idle` (`curator.spec`, the
 start box in the main column); the side column's box is outside every
 snapshot's `curator-main`. It needs a Docker regen
-(`--update-snapshots` on `curator.spec.ts`), not done here (memory).
+(`--update-snapshots` on `curator.spec.ts`, `curator-idle-e2e.png`),
+not done here: the heavy slot was held clear for the transcription session when the
+branch was pushed, so the orchestrator runs it once the slot clears.
 
 #### Roger to confirm (57a)
 
