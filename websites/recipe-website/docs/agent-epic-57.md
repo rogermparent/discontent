@@ -295,6 +295,24 @@ Branch `agent/57c-plan-name`. Built as specified; no MCP tool, no
   - No slug on the card: a renamed plan says its name, and the link goes to
     the slug (the orchestrator's call).
 
+### Traps
+
+- **The local prompt budget test was date-dependent.** The local system
+  prompt carries `agentToday()` ("2026-12-02 (Wednesday)"). On a
+  Wednesday, the longest weekday name, `test/agentLocal.test.ts`'s
+  on-the-wire check ("reach every Ollama turn…") came to 3,501 tokens,
+  one over `LOCAL_PROMPT_BUDGET_TOKENS` (3,500). PR #416's CI ran on
+  2026-12-02 and failed on it; `main` failed the same way that day. Now:
+  - That test fakes only `Date` to Wednesday 2026-12-02, noon
+    (`vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true })`,
+    real timers restored after). Fetch and timers stay real, and its
+    `agentSystemPrompt(…, { now: new Date() })` check reads the same faked
+    day.
+  - The other budget test already used Wednesday 2026-10-21; it now asserts
+    that it does.
+  - The budget is 3,550, measured on a Wednesday. That still leaves at least
+    5k of the 8,704-token line.
+
 ## 57d — A follow-up to an online run shows a new selection (chat, 2026-12-02)
 
 Since 51b (Db2) a follow-up always continues the open loop, whatever the

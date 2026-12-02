@@ -28,6 +28,7 @@ import {
   runAgentJob,
 } from "../websites/recipe-website/editor/controller/agent/job";
 import {
+  agentToday,
   LOCAL_AGENT_TOOLS,
   LOCAL_PROMPT_BUDGET_TOKENS,
   LOCAL_SKILL_BUDGET_TOKENS,
@@ -91,6 +92,8 @@ describe("the local prompt and tools fit", () => {
       "web_fetch",
       "web_search",
     ]);
+    /* 57c's Trap: measured on a Wednesday, the longest weekday name. */
+    expect(agentToday(new Date(2026, 9, 21))).toBe("2026-10-21 (Wednesday)");
     const prompt = estimateTokens(
       localSystemPrompt({ now: new Date(2026, 9, 21), search: true }),
     );
@@ -350,7 +353,16 @@ describe("RECIPE_AGENT_NUM_CTX and RECIPE_AGENT_THINK", () => {
       }),
     );
     const dir = await mkdtemp(join(tmpdir(), "agent-local-jobs-"));
+    /* 57c's Trap: the prompt carries today's date and weekday, so the
+     * budget is measured at its worst — a Wednesday, the longest name.
+     * Only Date is faked (fetch and timers stay real); it ticks on. */
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date(2026, 11, 2, 12),
+      shouldAdvanceTime: true,
+    });
     try {
+      expect(agentToday()).toBe("2026-12-02 (Wednesday)");
       const { log } = memoryJobLog();
       const result = await runAgentJob(
         { kind: "agent", contentDirectory, prompt: "anything with tahini?" },
@@ -377,6 +389,7 @@ describe("RECIPE_AGENT_NUM_CTX and RECIPE_AGENT_THINK", () => {
         estimateTokens(JSON.stringify(bodies[0].tools));
       expect(wire).toBeLessThanOrEqual(LOCAL_PROMPT_BUDGET_TOKENS);
     } finally {
+      vi.useRealTimers();
       await rm(dir, { recursive: true, force: true });
     }
   });
