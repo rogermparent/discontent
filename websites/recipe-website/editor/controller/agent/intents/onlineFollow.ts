@@ -52,8 +52,23 @@ export interface OnlineShown {
 export interface OnlineFollowUp {
   /** The conversation's first online ask, as the person put it. */
   first: string;
-  /** How the newest online run of it read the ask, if one did. */
-  read?: { subject: string; count: number; constraints: string[] };
+  /**
+   * How the newest online run of it read the ask, if one did — 57e: with
+   * the wishes its follow-ups added (`wishes`), which a later follow-up
+   * still holds every pick to.
+   */
+  read?: {
+    subject: string;
+    count: number;
+    constraints: string[];
+    wishes?: string[];
+  };
+  /**
+   * 57e: the pages a follow-up read and left out for missing its wish
+   * (each run's `unfit`), oldest first: never read again in the
+   * conversation, nor counted as shown.
+   */
+  leftOut?: OnlineShown[];
   /** Every page it was shown, oldest first, once each. */
   shown: OnlineShown[];
   /**
@@ -156,23 +171,26 @@ function carriedOn(meta: JobMeta, intent: IntentChoice | undefined): boolean {
   );
 }
 
-function shownOf(outcome: Record<string, unknown>): OnlineShown[] {
-  return (Array.isArray(outcome.proposed) ? outcome.proposed : []).flatMap(
-    (item) =>
-      isObject(item) &&
-      typeof item.url === "string" &&
-      typeof item.name === "string"
-        ? [
-            {
-              url: item.url,
-              name: item.name,
-              ...(typeof item.slug === "string" ? { slug: item.slug } : {}),
-              ...(typeof item.finalUrl === "string"
-                ? { finalUrl: item.finalUrl }
-                : {}),
-            },
-          ]
-        : [],
+function shownOf(
+  outcome: Record<string, unknown>,
+  field: "proposed" | "unfit" = "proposed",
+): OnlineShown[] {
+  const list = outcome[field];
+  return (Array.isArray(list) ? list : []).flatMap((item) =>
+    isObject(item) &&
+    typeof item.url === "string" &&
+    typeof item.name === "string"
+      ? [
+          {
+            url: item.url,
+            name: item.name,
+            ...(typeof item.slug === "string" ? { slug: item.slug } : {}),
+            ...(typeof item.finalUrl === "string"
+              ? { finalUrl: item.finalUrl }
+              : {}),
+          },
+        ]
+      : [],
   );
 }
 
@@ -230,6 +248,9 @@ export async function onlineChain(
   const outcome = runs
     .map((meta) => resultOf(meta).outcome)
     .find((each) => each !== undefined);
+  const wishes = outcome
+    ? cleanList(outcome.wishes, { count: FOLLOW_CONSTRAINTS_MAX, max: 60 })
+    : [];
   const read =
     outcome && typeof outcome.subject === "string"
       ? {
@@ -239,17 +260,20 @@ export async function onlineChain(
             count: FOLLOW_CONSTRAINTS_MAX,
             max: 60,
           }),
+          ...(wishes.length > 0 ? { wishes } : {}),
         }
       : undefined;
+  const oldestFirst = (field: "proposed" | "unfit") =>
+    [...runs].reverse().map((meta) => {
+      const own = resultOf(meta).outcome;
+      return own ? shownOf(own, field) : [];
+    });
+  const leftOut = mergeShown(...oldestFirst("unfit"));
   return {
     first,
     ...(read ? { read } : {}),
-    shown: mergeShown(
-      ...[...runs].reverse().map((meta) => {
-        const own = resultOf(meta).outcome;
-        return own ? shownOf(own) : [];
-      }),
-    ),
+    shown: mergeShown(...oldestFirst("proposed")),
+    ...(leftOut.length > 0 ? { leftOut } : {}),
     jobs: walked.slice(0, reach),
   };
 }
@@ -441,7 +465,10 @@ export function followSubject(
  * read's), `constraints` (the read's first, then every earlier one it left
  * out — unless the dish changed or the follow-up set them aside, "…
  * instead" — at most `FOLLOW_CONSTRAINTS_MAX`) and `added`, the ones the
- * earlier run did not have: the follow-up's wishes.
+ * earlier run did not have: the follow-up's wishes. 57e: `wishes`, the
+ * constraints every pick must meet — `added`, and the wishes earlier
+ * follow-ups added (`read.wishes`) unless this one sets them aside with
+ * the rest — as they stand in `constraints`.
  */
 export function mergeFollowRead(
   answer: unknown,
@@ -452,6 +479,7 @@ export function mergeFollowRead(
   count?: number;
   constraints: string[];
   added: string[];
+  wishes: string[];
   newDish: boolean;
 } {
   const read = isObject(answer) ? answer : {};
@@ -484,11 +512,25 @@ export function mergeFollowRead(
     keys.add(constraintKey(constraint));
     constraints.push(constraint);
   }
+  const added = fresh.filter(
+    (constraint) => !known.has(constraintKey(constraint)),
+  );
+  const kept = constraints.slice(0, FOLLOW_CONSTRAINTS_MAX);
+  /* 57e: the wishes earlier follow-ups added go on binding, unless this
+   * one sets the earlier constraints aside (a new dish, "… instead"). */
+  const wishKeys = new Set(
+    [...added, ...(newDish || lifted ? [] : (earlier?.wishes ?? []))].map(
+      constraintKey,
+    ),
+  );
   return {
     ...(subject ? { subject } : {}),
     ...(count !== undefined ? { count } : {}),
-    constraints: constraints.slice(0, FOLLOW_CONSTRAINTS_MAX),
-    added: fresh.filter((constraint) => !known.has(constraintKey(constraint))),
+    constraints: kept,
+    added,
+    wishes: kept.filter((constraint) =>
+      wishKeys.has(constraintKey(constraint)),
+    ),
     newDish,
   };
 }
