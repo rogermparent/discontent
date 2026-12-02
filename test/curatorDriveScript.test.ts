@@ -251,3 +251,77 @@ describe.skipIf(!tools)("drive.sh answer when search is down (53f)", () => {
     );
   });
 });
+
+/*
+ * 57a: one ask per line. `drive.sh start <intent> -` reads the ask from
+ * stdin with its lines kept, so each line runs as its own part; words given
+ * as several arguments stay one line.
+ */
+describe.skipIf(!tools)("drive.sh start with one ask per line (57a)", () => {
+  async function recording() {
+    const bodies: unknown[] = [];
+    server = createServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk) => (body += chunk));
+      request.on("end", () => {
+        bodies.push(JSON.parse(body));
+        response
+          .writeHead(201, { "content-type": "application/json" })
+          .end(JSON.stringify({ job: "01J", intent: { id: "plan" } }));
+      });
+    });
+    await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done));
+    return {
+      bodies,
+      origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    };
+  }
+
+  function piped(
+    origin: string,
+    args: string[],
+    input: string,
+  ): Promise<{ code: number; stderr: string }> {
+    return new Promise((done) => {
+      const child = execFile(
+        "bash",
+        [DRIVE, ...args],
+        {
+          env: {
+            ...process.env,
+            HOME: dir,
+            RECIPE_API_URL: origin,
+            RECIPE_API_TOKEN: "test-token",
+          },
+        },
+        (error, _stdout, stderr) =>
+          done({
+            code: error ? ((error as { code?: number }).code ?? 1) : 0,
+            stderr,
+          }),
+      );
+      child.stdin?.end(input);
+    });
+  }
+
+  it("posts the lines from stdin as one ask, and several words as one line", async () => {
+    const { bodies, origin } = await recording();
+    const lines =
+      "take the turkey off the Thanksgiving plan\nput the pernil on the shopping list\nI bought eggs\n";
+    expect((await piped(origin, ["start", "auto", "-"], lines)).code).toBe(0);
+    expect(bodies[0]).toEqual({
+      prompt:
+        "take the turkey off the Thanksgiving plan\nput the pernil on the shopping list\nI bought eggs",
+      intent: "auto",
+      hold: true,
+    });
+    expect(
+      (await drive(origin, ["start", "auto", "I bought", "eggs"])).code,
+    ).toBe(0);
+    expect(bodies[1]).toMatchObject({ prompt: "I bought eggs" });
+    const empty = await piped(origin, ["start", "auto", "-"], " \n");
+    expect(empty.code).not.toBe(0);
+    expect(empty.stderr).toBe("drive.sh: no ask arrived on stdin\n");
+    expect(bodies).toHaveLength(2);
+  });
+});

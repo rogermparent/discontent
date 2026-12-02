@@ -17,7 +17,8 @@ import type {
   CuratorSetup,
 } from "recipe-editor/controller/agent/curator";
 import {
-  guessIntent,
+  guessAsk,
+  PLANNED_INTENTS,
   type AgentIntent,
   type AgentIntentChoice,
 } from "recipe-editor/controller/agent/intents/guess";
@@ -102,7 +103,7 @@ export async function startRun(
  */
 function guessLine(
   picked: AgentIntent | undefined,
-  guess: { id: AgentIntent; why: string } | undefined,
+  guess: { id: AgentIntent; why: string; asks?: number } | undefined,
   onUseGuess: () => void,
   typed: boolean,
 ): { line: ReactNode; action?: ReactNode } {
@@ -118,6 +119,38 @@ function guessLine(
       {guess ? "Use the guess" : "Let it guess"}
     </Button>
   );
+  /* 57a: one ask per line — the same line rule the server splits by. */
+  if (guess?.asks) {
+    const asks = (
+      <strong className="font-semibold text-foreground">
+        {guess.asks} asks
+      </strong>
+    );
+    if (!picked) {
+      return {
+        line: (
+          <>
+            Looks like {asks}, one per line: each runs on its own, read by its
+            own words.
+          </>
+        ),
+      };
+    }
+    return {
+      line: PLANNED_INTENTS.has(picked) ? (
+        <>
+          You picked <IntentName id={picked} />. Your lines still run as {asks},
+          each read by its own words.
+        </>
+      ) : (
+        <>
+          You picked <IntentName id={picked} />: the open loop reads all{" "}
+          {guess.asks} lines as one ask.
+        </>
+      ),
+      action: back,
+    };
+  }
   if (picked) {
     return guess && guess.id !== picked
       ? {
@@ -198,7 +231,7 @@ function AskPanel({
   const chosen =
     setup.models?.find((option) => option.id === model) ?? setup.models?.[0];
   const newer = chosen ? chosen.newerWebTools : setup.newerWebTools;
-  const guess = draft.trim() ? guessIntent(draft) : undefined;
+  const guess = draft.trim() ? guessAsk(draft) : undefined;
   return (
     <section
       aria-label={compact ? "New ask" : undefined}
@@ -220,10 +253,11 @@ function AskPanel({
         inputRef={inputRef}
         rows={compact ? 3 : 4}
         placeholder="Find, fetch, import, tag — in plain words"
+        linesHint
         {...(startError ? { error: startError } : {})}
         beforeForm={
           <IntentRow
-            value={intent ?? guess?.id}
+            value={intent ?? (guess?.asks ? undefined : guess?.id)}
             onPick={onPickIntent}
             {...guessLine(intent, guess, onUseGuess, draft.trim() !== "")}
             testId={compact ? "curator-side-intents" : "curator-intents"}
@@ -529,7 +563,7 @@ export function CuratorApp({
             <PlanSteps
               steps={planPreview(
                 intent ??
-                  (draft.trim() ? guessIntent(draft)?.id : undefined) ??
+                  (draft.trim() ? guessAsk(draft)?.id : undefined) ??
                   "any",
               )}
               heading="What it will do"

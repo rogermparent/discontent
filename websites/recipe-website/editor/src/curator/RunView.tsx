@@ -407,12 +407,14 @@ function RunIntent({
         : "It ended before deciding what kind of ask it was."}
     </span>
   );
+  /* 57a: an ask of several lines took no one intent: none is pressed. */
+  const lines = choice?.asks !== undefined && choice.by === "rules";
   return (
     <div className="flex flex-col gap-1">
       <IntentRow
-        value={choice?.id}
+        value={lines ? undefined : choice?.id}
         onPick={(intent) => {
-          if (intent !== choice?.id) onPick?.(intent);
+          if (lines || intent !== choice?.id) onPick?.(intent);
         }}
         line={line}
         label="This run's kind of ask"

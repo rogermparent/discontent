@@ -12,7 +12,7 @@ import type { LlmConfig } from "../../llm/client";
 import {
   AGENT_INTENTS,
   INTENT_LABELS,
-  guessIntent,
+  guessAsk,
   isAgentIntent,
   modelMayGuess,
   type AgentIntentChoice,
@@ -78,8 +78,17 @@ export async function settleIntent(
     };
   }
   if (asked !== "auto") return { id: asked, by: "asked" };
-  const ruled = guessIntent(prompt);
-  if (ruled) return { id: ruled.id, by: "rules", why: ruled.why };
+  /* 57a: an ask of several lines is settled by the rules, never the model:
+   * each line is then read by its own words (`compound.ts`). */
+  const ruled = guessAsk(prompt);
+  if (ruled) {
+    return {
+      id: ruled.id,
+      by: "rules",
+      why: ruled.why,
+      ...(ruled.asks ? { asks: ruled.asks } : {}),
+    };
+  }
   try {
     const answer = await job.log.step(
       "llm.intent",

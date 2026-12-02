@@ -663,6 +663,9 @@ export async function runAgentJob(
   if (
     intent &&
     planned === "online" &&
+    /* 57a: an ask of several lines runs as parts; an online line with no
+     * web search holds nothing and says so (56b's answer), never the loop. */
+    !intent.asks &&
     !planTools?.some((tool) => tool.name === "web_search")
   ) {
     /* No SearXNG here (the Pi): the loop, with Claude's own search. */

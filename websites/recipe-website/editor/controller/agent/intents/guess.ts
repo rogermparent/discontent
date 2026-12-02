@@ -23,6 +23,7 @@
  *
  * Pure and browser-safe: 51d's intent row reads the labels and the guess.
  */
+import { askLines } from "./lines";
 
 /** The intents a run can take (D1). */
 export const AGENT_INTENTS = [
@@ -78,6 +79,12 @@ export interface IntentChoice {
    * with no web search): why.
    */
   fellBack?: string;
+  /**
+   * 57a: an ask of several lines, one ask per line — how many. `id` is
+   * then the first line's intent that a plan runs (each line runs by its
+   * own words, `compound.ts`).
+   */
+  asks?: number;
 }
 
 export function isAgentIntentChoice(
@@ -240,6 +247,32 @@ export function guessIntent(
 }
 
 /**
+ * The guess for a whole ask (57a): `guessIntent`'s for a single line; for
+ * an ask of several lines (one ask per line, `askLines`), the rules decide
+ * in code with no model call (D3) — the first line's intent that a plan
+ * runs, else `plan` — so the run reaches the split, which reads each line
+ * by its own words and holds nothing when one can't be read (D4). `asks`
+ * says how many lines.
+ */
+export function guessAsk(
+  text: string,
+): { id: AgentIntent; why: string; asks?: number } | undefined {
+  const lines = askLines(text);
+  if (lines.length < 2) return guessIntent(text);
+  const id =
+    lines
+      .map((line) => guessIntent(line)?.id)
+      .find(
+        (each): each is AgentIntent =>
+          each !== undefined && PLANNED_INTENTS.has(each),
+      ) ?? "plan";
+  return { id, why: linesWhy(lines.length), asks: lines.length };
+}
+
+/** "3 asks, one per line" (57a). */
+export const linesWhy = (asks: number) => `${asks} asks, one per line`;
+
+/**
  * Dc2-1 (54c review 3): the words an ask for one of the three that write says
  * — one at least, or the model's guess of it is not taken (the open loop
  * runs instead, its writes held as ever). The classifier sees only asks the
@@ -294,15 +327,23 @@ export function intentAtStart(
     asked !== "auto"
       ? { id: asked, by: "asked" }
       : (() => {
-          const ruled = guessIntent(prompt);
+          /* 57a: an ask of several lines is settled here, in code. */
+          const ruled = guessAsk(prompt);
           return ruled
-            ? { id: ruled.id, by: "rules" as const, why: ruled.why }
+            ? {
+                id: ruled.id,
+                by: "rules" as const,
+                why: ruled.why,
+                ...(ruled.asks ? { asks: ruled.asks } : {}),
+              }
             : undefined;
         })();
   if (!choice) return { intentPending: true };
   return {
     intent:
-      choice.id === "online" && !search
+      /* 57a: an ask of several lines runs its parts; an online line with
+       * no web search holds nothing and says so (56b), never the loop. */
+      choice.id === "online" && !search && !choice.asks
         ? { ...choice, fellBack: ONLINE_NO_SEARCH }
         : choice,
   };

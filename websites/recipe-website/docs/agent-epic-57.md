@@ -132,6 +132,155 @@ that points back holds nothing and names the line).
 
 ### Results
 
+An ask of two or more non-empty lines is now split by its lines, always
+(`splitAsk` → `splitLines`), before any intent's plan runs; a single line
+takes exactly 56b's path. The line rule lives in a light, browser-safe
+module (`intents/lines.ts`: `askLines`, `ASK_LINES_MAX`, `quoteLine`) that
+the server's split and `/curator`'s intent row both read.
+
+**Decisions (57a)**
+
+- **Da1 — Explicit lines get their own cap, 8** (`ASK_LINES_MAX`); 56b's
+  `PARTS_MAX` (4) stays for a split the curator infers within one line.
+  The cap counts parts, so eight lines of which one goes on ("take the
+  turkey off … and give me a plan for 8") is nine and over. Over the cap
+  the whole ask holds nothing and says so: "I read 9 asks, one per line,
+  and I take at most 8 at once, so I changed nothing. Send them as two
+  asks." Nothing is silently dropped.
+- **Da2 — Each line is read by 56b's rules, as the person's own ask.** A
+  line that leads with a removal or a replace and goes on is split further
+  by `readParts` (`leadOf`, unchanged); any other line goes through
+  `readOne` with `wholeLine`: no `ASK_LEAD` needed ("the pernil on the
+  shopping list" is a part on a line of its own, though it would be no new
+  part after an "and"), but `BACK`, the part intents (`isPartIntent`) and
+  55c's removal backstop (`looksLikeRemoval`) all stand. No model call per
+  line (D3): a line the rules can't place is unread.
+- **Da3 — A line it can't read holds nothing, and the answer says which
+  and why** (D4; `LineUnread`, `linesAnswer`). The general form is "I read
+  3 asks; line 2 (“the gravy”) I couldn't read, so I changed nothing. Say
+  it as one plain ask, like “put the pernil on the shopping list”." with
+  the line quoted (one line, at most 80 characters). The reasons the rules
+  know are said: a line that points back ("… points back at another line,
+  so I changed nothing: one line can't use what another one does yet"), a
+  line for the open loop (tags, collections, a page's address: "… can't
+  run with the others … Ask it by itself"), an online line with no web
+  search here (56b's Db3, per line), and the piece of a line that goes on
+  ("I couldn't tell what “add the ham” asks for on its own"). The outcome
+  is 55c's shape for an unread ask: an empty `plan` change list with the
+  answer as its note. A single-line ask keeps 55c's and 56c's answers.
+- **Da4 — An ask of several lines settles its intent in code**
+  (`guessAsk` in `guess.ts`, used by `settleIntent`, `intentAtStart` and
+  the intent row). With `auto` the rules decide, never the classifier: the
+  run must reach the split, which only a plan's intent does (`runAsked`),
+  and a model's "organize" would send every line to the open loop. The
+  intent is the first line's that a plan runs, else `plan`; `IntentChoice`
+  gains `asks` (how many lines) and `why` says "3 asks, one per line". An
+  online first line on a machine with no web search never falls back to
+  the open loop (`job.ts`, `intentAtStart`): the split answers for it
+  (Da3).
+- **Da5 — A picked intent.** A plan's intent picked on the row still runs
+  the lines as parts, each by its own words (56b's split runs first,
+  whatever the intent). `organize` or `any` picked — or no intent at all
+  (the CLI without `--intent`) — is the open loop, which reads the whole
+  text as one ask, as before: the person asked for the loop.
+- **Da6 — A follow-up is never split.** A follow-up runs the open loop
+  (51b's Db2), so its lines never reach `runAsked`; 57d's follow-up to an
+  online run is one new search even with several lines (57d's early return
+  at the top of `runAsked` stays first when the branches meet).
+- **Da7 — Context carries down the lines as down 56b's parts**: the
+  occasion and what a removal took off reach a later new plan ("- take the
+  turkey off the Thanksgiving plan / - give me a plan for 8" is 56b's case
+  s shape over two lines). A line that points back holds nothing for now:
+  chaining one line's result into the next is a backlog row
+  (`backlog.md`, "Chain one line's result into the next"). The answer's
+  list says "I read three things in your ask" as 56b's does, and parts
+  are numbered as parts (a line that goes on is two).
+- **Da8 — The page.** The new-ask boxes (the start box and the side
+  column's "New ask") say "Ctrl+Enter sends. One ask per line to do
+  several at once." (`PromptForm`'s `linesHint`); the follow-up box doesn't
+  (a follow-up is the loop's, Da6). Typing two or more lines, the intent
+  row presses no one intent and says "Looks like **3 asks**, one per line:
+  each runs on its own, read by its own words."; a picked intent says
+  whether the lines still run as asks (Da5). A run of lines shows "**3
+  asks**, one per line, each read by its own words." with no intent
+  pressed, then 56b's part cards, one per part.
+- **Da9 — The CLI and the skill.** `pnpm recipes agent` keeps the ask as
+  its words (a quoted argument carries newlines) and adds `--ask-file
+<file|->` (one of the two, `agentAsk`), in `--help` too. `drive.sh start
+<intent> -` reads the ask from stdin with its lines kept; several words
+  as arguments stay one line. The curator-drive skill says to send several
+  asks as one run, one per line, with `auto`.
+
+**Code** (editor): `controller/agent/intents/lines.ts` (new);
+`intents/compound.ts` (`splitLines`, `readLine`, `whyUnread`,
+`linesAnswer`, `LineUnread`, `AskPart.line`, `readOne`'s `wholeLine`);
+`intents/index.ts` (`linesUnread`, the offline line); `intents/guess.ts`
+(`guessAsk`, `IntentChoice.asks`, `intentAtStart`); `intents/classify.ts`;
+`job.ts` (no loop fallback for lines); `src/curator/PromptForm.tsx`,
+`CuratorApp.tsx`, `IntentRow.tsx`, `RunView.tsx`; `cli/commands/agent.ts`,
+`cli/index.ts`; `scripts/curator-cases.json` (u, u2);
+`.claude/skills/curator-drive/SKILL.md` and `drive.sh`.
+
+**Cases.** **u**, three lines — "take the cranberry curd tart off the
+Thanksgiving plan", "put the pernil on the shopping list", "I bought eggs"
+— a `parts` case scored by `checkParts`: s's removal, m's `shopping_add
+{recipe: pernil}`, p's `shopping_check {names: [eggs]}`, nothing else
+held. **u2**, "take the cranberry curd tart off the Thanksgiving plan" /
+"put them on the shopping list" — a `change` case with `none` and
+`onlyHeld`: nothing held at all (not even line 1's removal), and the
+answer names line 2, quotes it and says it points back.
+
+**Tests** (stand-in model only, D5):
+
+- `test/curatorLines.test.ts` (new): the lines (markers `1.` `2)` `-` `*`
+  `•` stripped, blank lines and `\r\n`, a number that is no marker); a
+  three-line split, each part its line and intent; a line with no ask's
+  word; a line that goes on split further; a single line exactly as before
+  (56b's split, and the asks it never split); unread lines named (no rule,
+  a piece of a line, `BACK`, the loop's, a removal it can't read); the cap
+  (nine lines; eight lines that come to nine parts); `linesAnswer`'s
+  wording; `guessAsk`, `settleIntent` (no model call) and `intentAtStart`
+  (no loop fallback for an online line); `agentAsk` (words, `-`, both,
+  neither, empty). End to end through `runAgentJob`: case u's shape (three
+  parts, three held calls, only each line's own read sent to the model, the
+  answer's list, nothing written, case u's scorer passing); the occasion
+  carried from line 1 into line 2's plan for 8; case u2's shape (nothing
+  held, no model call, u2's scorer passing); an unreadable middle line;
+  an online first line with no web search.
+- `test/curatorDriveScript.test.ts`: `drive.sh start auto -` posts the
+  lines as one ask; several words stay one line; empty stdin is refused.
+- `test/curatorCases.test.ts` and `test/curatorLists.test.ts`: the pinned
+  case lists gain u (parts) and u2 (change).
+- **Playwright** (`curator-intents.spec`, "57a: one ask per line …"): the
+  hint beside Ctrl+Enter, read with the box; three numbered lines on the
+  row as "3 asks" with no intent pressed (one line guesses as before); Start
+  posts the lines as one ask (the start stubbed); the run's row says 3
+  asks; three part cards, each one change; Save on part 2 posts only its
+  call; axe clean.
+
+**Gates.** None run locally (D7): MemAvailable was 3.0–4.9 GB, under the
+6 GB floor, so no typecheck, vitest or Playwright here; CI is the gate.
+Prettier ran on every changed file; `tsx` checks of `splitAsk`,
+`guessAsk` and `linesAnswer` on 13 asks; `drive.sh start` against a stub
+server (stdin lines, words, empty stdin).
+
+**Visual baseline.** The hint moves `curator-idle` (`curator.spec`, the
+start box in the main column); the side column's box is outside every
+snapshot's `curator-main`. It needs a Docker regen
+(`--update-snapshots` on `curator.spec.ts`), not done here (memory).
+
+#### Roger to confirm (57a)
+
+1. Da1: at most 8 asks at once; a ninth line holds the whole ask and says
+   to send two asks.
+2. Da2: a line of its own needs no ask's word ("the pernil on the shopping
+   list" runs as the list's), but a line the rules can't place is never
+   sent to the model to guess: it holds the whole ask.
+3. Da5: picking "Organize and tag" or "Anything" for an ask of several
+   lines gives the open loop the whole text as one ask (no parts).
+4. Da7: "put **them** on the shopping list" after a plan line holds
+   nothing yet; chaining is a backlog row.
+
 ## 57b — An import inside a part behaves standalone (56 b06)
 
 56b's Db10 kept the `autoApprove` getter (`intents/runner.ts`) undefined

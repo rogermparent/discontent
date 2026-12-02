@@ -14,7 +14,8 @@ export const COUNTER_FROM = 500;
  * button, a character counter near the cap (44c's 4,000, Ec7) — announced
  * only when the ask goes over it — and the failure, if the editor refused
  * it. The start box and the follow-up box
- * are both this.
+ * are both this. 57a: a new ask's box (`linesHint`) adds "One ask per line
+ * to do several at once." to the hint — plain Enter already adds a line.
  */
 export function PromptForm({
   label,
@@ -32,6 +33,7 @@ export function PromptForm({
   rows = 3,
   beforeForm,
   beforeSubmit,
+  linesHint = false,
   children,
 }: {
   label: string;
@@ -51,6 +53,8 @@ export function PromptForm({
   beforeForm?: ReactNode;
   /** Between the box and its button (48b: who answers). */
   beforeSubmit?: ReactNode;
+  /** 57a: one ask per line does several (a new ask's box, not a follow-up's). */
+  linesHint?: boolean;
   /** Below the box, beside the button: the examples. */
   children?: ReactNode;
 }) {
@@ -112,6 +116,7 @@ export function PromptForm({
         </Button>
         <span id={`${id}-hint`} className="text-xs text-muted-foreground">
           {modifier === "⌘" ? "⌘" : "Ctrl"}+Enter sends
+          {linesHint ? ". One ask per line to do several at once." : ""}
         </span>
         {showCount && (
           <span

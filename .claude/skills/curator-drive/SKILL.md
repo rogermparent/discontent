@@ -83,6 +83,26 @@ change to one recipe).
 .claude/skills/curator-drive/drive.sh wait <job>
 ```
 
+**One ask per line** (57a). When Roger asks for several things at once,
+put each on its own line and send them as one run: each line runs as its
+own part, through its own intent, held on its own card (list markers like
+`1.` or `-` are dropped). Pass the lines on stdin with `-`, or as one
+quoted argument (`$'…\n…'`); words given as several arguments are one line.
+
+```
+printf '%s\n' "take the turkey off the Thanksgiving plan" \
+  "put the pernil on the shopping list" "I bought eggs" |
+  .claude/skills/curator-drive/drive.sh start auto -
+```
+
+Use `auto` (or a plan's intent) for a run of lines: `organize` and `any`
+give the open loop the whole text as one ask. Every line must read as an
+ask of its own: when one doesn't — it points back at another ("put
+**them** on the list"), it's the loop's (tags, a URL), or the rules can't
+place it — the run holds nothing and its answer names the line; say each
+line in full, or send that one on its own. A single line runs as one ask,
+as before. From the CLI: `--ask-file <file|->` takes the lines.
+
 The local model is the default. Use `start-claude` only when Roger says
 so (a Claude run costs up to $1). `wait` follows the run to its end (up to
 25 min; run it in the background for a long one). The same run from the

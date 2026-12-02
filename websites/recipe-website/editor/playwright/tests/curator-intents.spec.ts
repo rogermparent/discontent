@@ -120,7 +120,8 @@ interface HeldStub {
 interface RunStub {
   id: string;
   prompt: string;
-  intent: { id: string; by: string; why?: string };
+  /** 57a: `asks`, an ask of several lines. */
+  intent: { id: string; by: string; why?: string; asks?: number };
   outcome?: unknown;
   held: HeldStub[];
   answer: string;
@@ -2082,6 +2083,262 @@ test.describe("Curator by intent", () => {
     await expect(
       page.getByTestId("curator-results").getByRole("button"),
     ).toHaveCount(0);
+  });
+
+  /* 57a (Roger's 56 b01): one ask per line. The box says so beside
+   * Ctrl+Enter; the row counts the lines as asks (the server's own line
+   * rule, `lines.ts`), and the run shows one part card per line. */
+  test("57a: one ask per line — the hint, “3 asks” on the row, and a part card per line", async ({
+    page,
+  }) => {
+    const remove = {
+      id: "call_plan_2",
+      tool: "group_remove_item",
+      phrase: "Take Roast Turkey off the plan “Thanksgiving”",
+      input: { group: "thanksgiving", recipe: "roast-turkey" },
+      held: {},
+    };
+    const add = {
+      id: "call_plan_4",
+      tool: "shopping_add",
+      phrase: "Put a recipe on the shopping list",
+      input: { recipe: "pernil" },
+      held: {},
+    };
+    const tick = {
+      id: "call_plan_6",
+      tool: "shopping_check",
+      phrase: "Tick the shopping list",
+      input: { names: ["eggs"] },
+      held: {},
+    };
+    const lines = [
+      "take the turkey off the Thanksgiving plan",
+      "put the pernil on the shopping list",
+      "I bought eggs",
+    ];
+    const answers = [
+      "Held for your OK:\n- Take Roast Turkey (you said “turkey”) off the plan “Thanksgiving”.",
+      "Held for your OK:\n- Put Pernil on the shopping list.",
+      "Held for your OK:\n- Tick eggs on the shopping list.",
+    ];
+    const change = (
+      call: string,
+      tool: string,
+      words: string,
+      items: string[],
+      href: string,
+      hrefWords: string,
+    ) => ({ call, tool, words, items, href, hrefWords, proposed: true });
+    const run: RunStub = {
+      id: "01JD57A0L1NES000000000001",
+      prompt: lines.join("\n"),
+      intent: {
+        id: "plan",
+        by: "rules",
+        why: "3 asks, one per line",
+        asks: 3,
+      },
+      held: [remove, add, tick],
+      outcome: {
+        kind: "parts",
+        parts: [
+          {
+            ask: lines[0],
+            intent: "plan",
+            text: answers[0],
+            calls: ["call_plan_1", "call_plan_2"],
+            outcome: {
+              kind: "plan",
+              target: {
+                type: "group",
+                slug: "thanksgiving",
+                name: "Thanksgiving",
+              },
+              changes: [
+                change(
+                  "call_plan_2",
+                  "group_remove_item",
+                  "Take Roast Turkey (you said “turkey”) off the plan “Thanksgiving”",
+                  ["Roast Turkey"],
+                  "/group/thanksgiving",
+                  "Open the plan",
+                ),
+              ],
+              notes: [],
+            },
+          },
+          {
+            ask: lines[1],
+            intent: "shopping",
+            text: answers[1],
+            calls: ["call_plan_3", "call_plan_4"],
+            outcome: {
+              kind: "shopping",
+              changes: [
+                change(
+                  "call_plan_4",
+                  "shopping_add",
+                  "Put Pernil on the shopping list",
+                  ["Pernil (Puerto Rican Roast Pork)"],
+                  "/shopping",
+                  "Open the shopping list",
+                ),
+              ],
+              notes: [],
+            },
+          },
+          {
+            ask: lines[2],
+            intent: "pantry",
+            text: answers[2],
+            calls: ["call_plan_5", "call_plan_6"],
+            outcome: {
+              kind: "pantry",
+              changes: [
+                change(
+                  "call_plan_6",
+                  "shopping_check",
+                  "Tick eggs on the shopping list",
+                  ["3 large eggs"],
+                  "/shopping",
+                  "Open the shopping list",
+                ),
+              ],
+              notes: [],
+            },
+          },
+        ],
+      },
+      answer: [
+        "I read three things in your ask. Each is held on its own, to save or skip by itself:",
+        "",
+        ...lines.map((line, index) => `${index + 1}. ${line}`),
+        ...lines.flatMap((line, index) => [
+          "",
+          `**${index + 1}. ${line.charAt(0).toUpperCase()}${line.slice(1)}**`,
+          "",
+          answers[index],
+        ]),
+      ].join("\n"),
+      lines: [
+        {
+          step: "intent.split",
+          data: { parts: 3, intents: ["plan", "shopping", "pantry"] },
+        },
+        { step: "group_get", data: { id: "call_plan_1", plan: true } },
+        { step: "group_remove_item", data: { id: "call_plan_2", plan: true } },
+        { step: "llm.intent", data: { task: "read the ask" } },
+        { step: "shopping_add", data: { id: "call_plan_4", plan: true } },
+        { step: "llm.intent", data: { task: "read the ask" } },
+        { step: "shopping_check", data: { id: "call_plan_6", plan: true } },
+      ],
+    };
+    const { posted } = await stubRun(page, run);
+    /* The start is the stub's: the page posts the lines as one ask. */
+    const sent: unknown[] = [];
+    await page.route(
+      (url) => url.pathname === "/api/agent",
+      async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        sent.push(route.request().postDataJSON());
+        await route.fulfill({
+          status: 202,
+          json: { job: run.id, intent: run.intent },
+        });
+      },
+    );
+    await signInAndOpen(page);
+
+    /* The hint beside Ctrl+Enter, read with the box. */
+    const box = askBox(page);
+    await expectHydrated(box);
+    await expect(page.getByTestId("curator-ask-form")).toContainText(
+      "One ask per line to do several at once.",
+    );
+    await expect(box).toHaveAccessibleDescription(
+      /\+Enter sends\. One ask per line to do several at once\./,
+    );
+
+    /* Three lines: three asks on the row, no one intent pressed. */
+    await box.fill(`1. ${lines[0]}\n\n2. ${lines[1]}\n3. ${lines[2]}`);
+    const row = intents(page);
+    await expect(page.getByTestId("curator-intents-why")).toHaveText(
+      "Looks like 3 asks, one per line: each runs on its own, read by its own words.",
+    );
+    await expect(row.getByRole("button", { pressed: true })).toHaveCount(0);
+    /* One line again: the guess as before. */
+    await box.fill(lines[1]);
+    await expect(intentButton(row, "Shopping list")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await box.fill(lines.join("\n"));
+    await expect(page.getByTestId("curator-intents-why")).toContainText(
+      "3 asks",
+    );
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/curator\\?run=${run.id}$`), {
+      timeout: FIRST_VISIT,
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      prompt: lines.join("\n"),
+      intent: "auto",
+      hold: true,
+    });
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+
+    /* The run: three asks, no one intent pressed. */
+    await expect(page.getByTestId("curator-run-intents-why")).toContainText(
+      "3 asks, one per line, each read by its own words.",
+    );
+    await expect(
+      runIntents(page).getByRole("button", { pressed: true }),
+    ).toHaveCount(0);
+
+    /* One part card per line, each its own change, saved by itself. */
+    await expect(page.getByTestId("curator-results")).toHaveAttribute(
+      "data-kind",
+      "parts",
+    );
+    const parts = page.getByTestId("curator-part");
+    await expect(parts).toHaveCount(3);
+    await expect(
+      parts.nth(1).getByRole("heading", {
+        name: "Part 2 · Shopping list Put the pernil on the shopping list",
+      }),
+    ).toBeVisible();
+    await expect(
+      parts.nth(2).getByRole("heading", {
+        name: "Part 3 · What's on hand I bought eggs",
+      }),
+    ).toBeVisible();
+    for (const index of [0, 1, 2]) {
+      await expect(
+        parts.nth(index).getByTestId("curator-change-card"),
+      ).toHaveCount(1);
+    }
+    await expect(page.getByTestId("curator-review")).toHaveCount(0);
+    await axeClean(page);
+
+    const save = parts
+      .nth(1)
+      .getByRole("button", { name: "Save Put Pernil on the shopping list" });
+    await expectHydrated(save);
+    await save.click();
+    await expect(parts.nth(1).getByTestId("curator-card-state")).toHaveText(
+      "Saved. Open the shopping list",
+    );
+    expect(posted).toEqual([
+      { decisions: [{ call: "call_plan_4", apply: true }] },
+    ]);
+    /* The other lines' changes are still held. */
+    for (const index of [0, 2]) {
+      await expect(
+        parts.nth(index).getByRole("button", { name: /^Save / }),
+      ).toBeEnabled();
+    }
   });
 
   test("a live plan: its steps move as the job logs them, said in the one status line", async ({
