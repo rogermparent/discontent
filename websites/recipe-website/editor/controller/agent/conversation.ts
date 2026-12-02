@@ -64,6 +64,11 @@ export interface UserItem {
   key: string;
   text: string;
   t: string;
+  /**
+   * 57b (Db8): the run this ask started may import picks from the
+   * preferred sources itself (its start record's `autoImports`).
+   */
+  autoImports?: true;
 }
 
 export interface AssistantItem {
@@ -175,7 +180,16 @@ export function buildConversation(
     if (message.role === "user") {
       asks += 1;
       firstAsk ??= message.text;
-      items.push({ kind: "user", key, text: message.text, t: record.t });
+      items.push({
+        kind: "user",
+        key,
+        text: message.text,
+        t: record.t,
+        /* 57b (Db8): the ask's own run's start record says. */
+        ...(start?.autoImports && record.job === start.job
+          ? { autoImports: true as const }
+          : {}),
+      });
       return;
     }
     if (message.role === "assistant") {

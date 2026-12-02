@@ -710,6 +710,22 @@ export async function runAgentJob(
   const newerWebTools =
     spec.newerWebTools === true && serverTools.length > 0 && newerTaken;
 
+  const preferredSites = planned
+    ? (standIn?.preferredSites ?? (await readPreferredSources()))
+    : [];
+  /* 53b (w02): only a held run, and only with the switch on — 57d (Dd7):
+   * a follow-up's new search too, exactly as a first one. 57b (Db3): any
+   * plan's intent, since an ask of several lines or a compound ask may
+   * hold an online part whatever its first part guessed ("I bought eggs /
+   * 3 new pulled pork recipes" runs as the pantry's); only the online
+   * plan ever calls it, standalone or as a part, on its own picks. Read
+   * before the start record, which says so for the page (Db8). */
+  const approves =
+    planned !== undefined &&
+    hold &&
+    preferredSites.length > 0 &&
+    (autoApprove ?? (await readPreferredSourcesAutoImport()));
+
   writer.write({
     type: "start",
     job: jobId ?? "",
@@ -723,6 +739,7 @@ export async function runAgentJob(
     ...(newerWebTools ? { newerWebTools: true as const } : {}),
     ...(cost.maxCostUsd !== undefined ? { maxCostUsd: cost.maxCostUsd } : {}),
     ...(hold ? { hold: true as const } : {}),
+    ...(approves ? { autoImports: true as const } : {}),
     ...(intent ? { intent } : {}),
   });
   if (beforeTurns > 0) {
@@ -812,15 +829,6 @@ export async function runAgentJob(
   /* 51b: an intent's plan, in code, writing the same records. */
   const plan = async () => {
     const { runIntentPlan } = await import("./intents");
-    const preferredSites =
-      standIn?.preferredSites ?? (await readPreferredSources());
-    /* 53b (w02): only a held online run, and only with the switch on — 57d
-     * (Dd7): a follow-up's new search too, exactly as a first one. */
-    const approves =
-      planned === "online" &&
-      hold &&
-      preferredSites.length > 0 &&
-      (autoApprove ?? (await readPreferredSourcesAutoImport()));
     const renames = renameTaken ?? (await readRenameTakenSlugs());
     /* 57d (Dd5): the pages the conversation was shown — the online runs'
      * picks, and any import a loop follow-up of it held (review 5: only
@@ -849,6 +857,13 @@ export async function runAgentJob(
       preferredSites,
       renameTaken: renames,
       ...(followUp ? { followUp } : {}),
+      /* 57b (Db9): a follow-up that is no new search of its conversation
+       * (it asked `online` of one that never searched: one ask, or its
+       * lines as parts) still leaves out every page the conversation
+       * holds. */
+      ...(!followUp && earlierRecords.length > 0
+        ? { leaveOut: heldImportsIn(earlierRecords) }
+        : {}),
       /* 57d (Dd6): the plan's call ids count on from the conversation's. */
       ...(earlierRecords.length > 0
         ? { callsBefore: planCallsIn(earlierRecords) }

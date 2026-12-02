@@ -168,13 +168,31 @@ function sitesOf(rows: ToolRow[], uses: ServerToolUse[]): string[] {
 }
 
 /**
+ * 57b (Db8): what a run that may import from the preferred sources itself
+ * adds to "nothing is written" (the page's waiting line and the held line).
+ */
+export const AUTO_IMPORTS_EXCEPT =
+  "except picks from your preferred sources, which the curator imports itself";
+
+/**
  * What an ask's run did, grouped by kind in plain words (variant B): the
  * corpus it read, the web it read (searches and pages, with their sites),
  * pages that read nothing (47h's outcome), the writes it holds for the
  * person (48b) or wrote, calls that failed or never ran, and what runs now.
  * The raw calls are one click away on the page.
  */
-export function didLines(turns: readonly AssistantItem[]): DidLine[] {
+export function didLines(
+  turns: readonly AssistantItem[],
+  {
+    autoImports = false,
+  }: {
+    /**
+     * 57b (Db8): the run may import picks from the preferred sources itself
+     * (Settings' switch on): "nothing is written yet" says the exception.
+     */
+    autoImports?: boolean;
+  } = {},
+): DidLine[] {
   const rows = turns.flatMap((turn) => turn.tools);
   const uses = turns.flatMap((turn) => turn.serverTools);
   const lines: DidLine[] = [];
@@ -245,7 +263,9 @@ export function didLines(turns: readonly AssistantItem[]): DidLine[] {
     lines.push({
       kind: "held",
       title: `Wants to make ${plural(held.length, "change")}.`,
-      detail: "Held for you to review — nothing is written yet.",
+      detail: autoImports
+        ? `Held for you to review — nothing is written yet, ${AUTO_IMPORTS_EXCEPT}.`
+        : "Held for you to review — nothing is written yet.",
     });
   }
 

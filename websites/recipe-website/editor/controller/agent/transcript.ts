@@ -60,6 +60,12 @@ export interface TranscriptStart {
   /** The run's writes were held for the person's review (48b, Db1). */
   hold?: true;
   /**
+   * 57b (Db8): this held plan run may import picks from the preferred
+   * sources itself (53b, Settings' switch on) — standalone or in an online
+   * part — so the page never says "nothing is written" outright.
+   */
+  autoImports?: true;
+  /**
    * 51b: the intent the run took and how it was settled (asked, the rules,
    * the model, or the default), and a plan that fell back to the loop.
    */

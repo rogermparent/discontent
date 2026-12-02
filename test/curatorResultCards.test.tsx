@@ -727,6 +727,160 @@ describe("a compound ask's part cards see only their own calls (56b review 5–6
   });
 });
 
+describe("an online part's cards show the curator's import as a standalone search's (57b)", () => {
+  type Call = CuratorReview["calls"][number];
+  const JOB = "01JD57BPARTS0000000000001";
+  const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+  const imported = (id: string, page: typeof PIE, extra: Partial<Call> = {}) =>
+    ({
+      id,
+      job: JOB,
+      tool: "recipe_import",
+      phrase: `Import ${page.url}`,
+      input: { url: page.url },
+      held: { url: page.url, slug: page.slug, name: page.name },
+      state: "pending",
+      ...extra,
+    }) as Call;
+  /* The curator imported the pie itself (a preferred source); the tart waits. */
+  const pie = imported("call_plan_3", PIE, {
+    state: "applied",
+    auto: { by: "curator", rule: "preferred-source", site: "example.com" },
+    commit: COMMIT,
+  } as Partial<Call>);
+  const tart = imported("call_plan_4", TART);
+  /* Part 2's own held write: a plan's create. */
+  const create = {
+    id: "call_plan_6",
+    job: JOB,
+    tool: "group_create",
+    phrase: "Create “Christmas 2026”",
+    input: { group: { slug: "christmas-2026", name: "Christmas 2026" } },
+    held: {},
+    state: "pending",
+  } as Call;
+  const online = {
+    kind: "online" as const,
+    subject: "fruit desserts",
+    count: 2,
+    proposed: [
+      { ...PIE, call: "call_plan_3", why: "a classic" },
+      { ...TART, call: "call_plan_4", why: "pears in season" },
+    ],
+    close: [],
+    had: [],
+    auto: [
+      {
+        call: "call_plan_3",
+        url: PIE.url,
+        site: "example.com",
+        state: "applied" as const,
+        slug: PIE.slug,
+        commit: COMMIT,
+      },
+    ],
+  };
+  const outcome = {
+    kind: "parts" as const,
+    parts: [
+      {
+        ask: "2 fruit desserts I don't already have",
+        intent: "online" as const,
+        text: "2 new “fruit desserts” recipes.",
+        calls: ["call_plan_1", "call_plan_2", "call_plan_3", "call_plan_4"],
+        outcome: online,
+      },
+      {
+        ask: "give me a Christmas plan for 6",
+        intent: "plan" as const,
+        text: "A meal plan.",
+        calls: ["call_plan_5", "call_plan_6"],
+        outcome: {
+          kind: "plan" as const,
+          name: "Christmas 2026",
+          slug: "christmas-2026",
+          tags: [],
+          items: [{ slug: "glazed-ham", label: "Main", name: "Glazed Ham" }],
+          unresolved: [],
+          ambiguous: [],
+          empty: [],
+          proposed: true,
+        },
+      },
+    ],
+  };
+  const cardsOf = (root: HTMLElement) =>
+    within(root)
+      .getAllByTestId("curator-online-card")
+      .map((card) => ({
+        state: card.getAttribute("data-state"),
+        by: card.getAttribute("data-approved-by"),
+        text: card.textContent,
+        buttons: within(card)
+          .queryAllByRole("button")
+          .map((button) => button.textContent),
+      }));
+  const props = {
+    id: JOB,
+    headsUps: [],
+    cardReview: { onReviewed() {} },
+    held: "held" as const,
+    model: "qwen3.5:9b",
+    live: false,
+    known: NOTHING_KNOWN,
+  };
+
+  it("draws the part's online cards exactly as the same search's on its own", () => {
+    const alone = render(
+      <ResultCards
+        {...props}
+        outcome={online}
+        review={{ calls: [pie, tart], pending: 1, live: false }}
+      />,
+    );
+    const standalone = cardsOf(alone.container);
+    alone.unmount();
+    expect(standalone.map((card) => [card.state, card.by])).toEqual([
+      ["applied", "curator"],
+      ["pending", null],
+    ]);
+    expect(standalone[0].text).toContain("Approved by the curator");
+    expect(standalone[0].text).toContain("Undo in Git");
+    expect(standalone[0].buttons).toEqual([]);
+    expect(standalone[1].buttons.length).toBeGreaterThan(0);
+
+    const both = render(
+      <ResultCards
+        {...props}
+        outcome={outcome}
+        review={{ calls: [pie, tart, create], pending: 2, live: false }}
+      />,
+    );
+    try {
+      const [first, second] = within(both.container).getAllByTestId(
+        "curator-part",
+      );
+      expect(cardsOf(first)).toEqual(standalone);
+      /* Part 2 keeps its own held write, to save or skip by itself. */
+      expect(
+        within(second).getByRole("button", { name: "Approve Christmas 2026" }),
+      ).toBeTruthy();
+      /* The curator's import is its card's, never the review panel's. */
+      expect(
+        [
+          ...cardCallIds(outcome, {
+            calls: [pie, tart, create],
+            pending: 2,
+            live: false,
+          }),
+        ].sort(),
+      ).toEqual(["call_plan_3", "call_plan_4", "call_plan_6"]);
+    } finally {
+      both.unmount();
+    }
+  });
+});
+
 describe("a follow-up's held imports find their page's card (57d review 5)", () => {
   type Call = CuratorReview["calls"][number];
   const JOB = "01JD57DCARDS0000000000001";

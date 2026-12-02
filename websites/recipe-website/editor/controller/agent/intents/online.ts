@@ -937,9 +937,10 @@ export async function runOnline(run: IntentRun): Promise<{
     .map(constraintTerms);
   const queryTerms = ownTerms.length > 0 ? ownTerms : terms;
   const subjectWords = nameWords(subject);
-  /* 57d (Dd5): the pages the conversation was shown, left out. */
+  /* 57d (Dd5): the pages the conversation was shown, left out — 57b
+   * (Db9): and those it still holds, when this is no follow-up search. */
   const shownKeys = new Set(
-    (follow?.shown ?? []).flatMap((item) => [
+    [...(follow?.shown ?? []), ...run.leaveOut].flatMap((item) => [
       shownKey(item.url),
       ...(item.finalUrl ? [shownKey(item.finalUrl)] : []),
     ]),

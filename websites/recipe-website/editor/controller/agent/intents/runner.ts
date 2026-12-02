@@ -57,7 +57,7 @@ import type {
 } from "../types";
 import type { OnlineAutoImport } from "../autoApprove";
 import type { OnlineOutcome } from "./online";
-import type { OnlineFollowUp } from "./onlineFollow";
+import type { OnlineFollowUp, OnlineShown } from "./onlineFollow";
 
 /** The model call a plan makes: `chatJson`, or a test's stand-in. */
 export type IntentChat = (request: ChatJsonRequest) => Promise<ChatJsonResult>;
@@ -84,7 +84,9 @@ export interface IntentRunOptions {
   /**
    * 53b (w02): approve the online plan's held imports from the preferred
    * sources itself, at the end of the run (`autoApprove.ts`). Handed only to
-   * a held online run with the setting on; absent, everything stays held.
+   * a held plan run with the setting on, and called only by the online
+   * plan — 57b (Db1): standalone, or as one part of an ask (`asPart`), at
+   * the end of that part; absent, everything stays held.
    */
   autoApprove?: (
     proposed: OnlineOutcome["proposed"],
@@ -101,6 +103,15 @@ export interface IntentRunOptions {
    * with the follow-up's words, leaving those pages out.
    */
   followUp?: OnlineFollowUp;
+  /**
+   * 57b (Db9): the pages a follow-up's conversation still holds (every
+   * held `recipe_import` of the runs it continues), left out of a new
+   * selection when the online plan runs with no `followUp` — a follow-up
+   * asking `online` of a conversation that never searched, or its online
+   * part — so it never picks (and imports itself) a page a card still
+   * offers.
+   */
+  leaveOut?: readonly OnlineShown[];
   /**
    * 57d (Dd6): the `call_plan_<n>` ids the conversation used already; the
    * plan's own calls count on from the next.
@@ -152,6 +163,15 @@ function errorOf(raw: unknown): string | undefined {
     : String(raw.error.code ?? "error");
 }
 
+/**
+ * 57b: the `<n>` of a plan's call id (`call_plan_<n>`), or 0 for no id or
+ * another kind of id (never one of a part's own).
+ */
+export function planCallNumber(id: string | undefined): number {
+  const match = id ? /^call_plan_(\d+)$/.exec(id) : null;
+  return match ? Number(match[1]) : 0;
+}
+
 /** A model call that failed or answered nothing usable: the plan goes on. */
 export interface IntentProblem {
   task: string;
@@ -171,15 +191,35 @@ export class IntentRun {
   readonly preferredSites: readonly string[];
   /**
    * 53b: the curator's own approval of preferred-source imports, if on.
-   * 56b: never while a compound ask's parts run (`asPart`).
+   * 57b (Db1, Roger's 56 b06, in place of 56b's Db10): while a part runs
+   * (`asPart`) too, as a standalone run's — but handed only the imports
+   * that part held itself (Db2: its own `call_plan_<n>`, from the part's
+   * first call on), so no other part's call is ever approved.
    */
   get autoApprove(): IntentRunOptions["autoApprove"] {
-    return this.part === undefined ? this.options.autoApprove : undefined;
+    const approve = this.options.autoApprove;
+    if (!approve || this.part === undefined) return approve;
+    const from = this.partFrom;
+    return (proposed) => {
+      const own = proposed.filter((item) => planCallNumber(item.call) >= from);
+      /* The rest say why they wait, as a standalone run's do. */
+      for (const item of proposed) {
+        if (own.includes(item)) continue;
+        this.job.log.info(
+          "agent.autoapprove",
+          `held for you: ${item.name} (no held call of this part)`,
+          { url: item.url, ...(item.call ? { call: item.call } : {}) },
+        );
+      }
+      return approve(own);
+    };
   }
   /** 54a: the advanced setting, "Rename taken slugs automatically". */
   readonly renameTaken: boolean;
   /** 57d: the online conversation a follow-up searches again in. */
   readonly followUp?: OnlineFollowUp;
+  /** 57b (Db9): the conversation's held pages, left out of a new selection. */
+  readonly leaveOut: readonly OnlineShown[];
   /**
    * The ask the plan reads: the person's, or (56b) while a compound ask's
    * part runs, that part's words (`asPart`).
@@ -209,6 +249,8 @@ export class IntentRun {
   private calls = 0;
   /** 56b: the words of the compound ask's part running now. */
   private part?: string;
+  /** 57b: the number of the running part's first call (`call_plan_<n>`). */
+  private partFrom = 0;
   private readonly started = Date.now();
 
   constructor(options: IntentRunOptions) {
@@ -225,6 +267,7 @@ export class IntentRun {
     this.preferredSites = options.preferredSites ?? [];
     this.renameTaken = options.renameTaken === true;
     if (options.followUp) this.followUp = options.followUp;
+    this.leaveOut = options.leaveOut ?? [];
     this.calls = Math.max(0, Math.floor(options.callsBefore ?? 0));
     this.resultCap = Math.max(
       TOOL_RESULT_MIN_CHARS,
@@ -243,8 +286,9 @@ export class IntentRun {
 
   /**
    * 56b: run `fn` as one part of a compound ask — `prompt` is `words`, and
-   * the curator approves nothing itself (D2) — and the ids of the tool calls
-   * it made (`call_plan_<n>`), in order, with its result.
+   * (57b, Db1) the curator approves only what an online part held itself,
+   * as a standalone run does (D2) — and the ids of the tool calls it made
+   * (`call_plan_<n>`), in order, with its result.
    */
   async asPart<T>(
     words: string,
@@ -252,7 +296,9 @@ export class IntentRun {
   ): Promise<{ result: T; calls: string[] }> {
     const first = this.calls + 1;
     const before = this.part;
+    const beforeFrom = this.partFrom;
     this.part = words;
+    this.partFrom = first;
     try {
       const result = await fn();
       const calls: string[] = [];
@@ -260,6 +306,7 @@ export class IntentRun {
       return { result, calls };
     } finally {
       this.part = before;
+      this.partFrom = beforeFrom;
     }
   }
 

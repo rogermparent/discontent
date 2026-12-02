@@ -180,7 +180,9 @@ the note what you would skip and why. When in doubt, approve nothing.
 "Import from these without asking" on (the default), an online run imports
 its picks from a preferred source itself at the end of the run: `review`
 shows them `applied` with `[applied by the curator: preferred source …,
-commit …]`. They are written already. Judge them as you would a held one,
+commit …]`. Since 57b the same goes for an online part of an ask of
+several lines or a compound ask, at the end of that part; every other
+part's calls stay held. They are written already. Judge them as you would a held one,
 and when one is wrong, say so in the note (verdict `miss`) with its commit,
 for Roger to revert in Git. Never revert it yourself.
 
