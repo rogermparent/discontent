@@ -40,9 +40,11 @@
  */
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
+import { fold } from "recipe-website-common/util/fold";
 import { createLocalBackend } from "../../cli/backend/local";
 import { placeLinkedSlug } from "../curation/linkedImport";
 import type { CurationContext } from "../curation/context";
+import { listGroups } from "../curation/groups";
 import {
   CurationError,
   JobLiveError,
@@ -311,7 +313,8 @@ export async function curatorReview(
   for (const call of calls) {
     const decision = decisions.get(call.id);
     const input = isObject(call.input) ? call.input : {};
-    /* 57c: a plan saved under the person's name is said by that name. */
+    /* 57c: a plan saved — or tried — under the person's name is said by
+     * that name. */
     const saved = savedPlan(call, decision);
     const row: CuratorReviewCall = {
       id: call.id,
@@ -320,7 +323,10 @@ export async function curatorReview(
       phrase: heldPhrase(
         {
           name: call.tool,
-          input: saved && decision?.input ? decision.input : call.input,
+          input:
+            call.tool === "group_create" && isObject(decision?.input)
+              ? decision.input
+              : call.input,
         },
         call.held,
         names,
@@ -464,16 +470,60 @@ function planNameOf(
   if (!decision.apply) {
     throw new ValidationError(`A name is given only when ${what} is saved.`);
   }
+  /* Invisible format characters (zero-width, bidi) go; control
+   * characters and runs of whitespace become one space. */
   const name = given
+    .replace(/\p{Cf}+/gu, "")
     .replace(/\p{Cc}+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (name.length > PLAN_NAME_MAX) {
+  /* Review 1: the bound is the person's — a held suggestion saved as it
+   * is (one made before 57c capped it) is never refused for its length. */
+  if (name !== heldPlanName(call) && name.length > PLAN_NAME_MAX) {
     throw new ValidationError(
       `Keep the plan's name to ${PLAN_NAME_MAX} characters or fewer.`,
     );
   }
   return name || undefined;
+}
+
+/** 57c: a held `group_create`'s suggested name, as held. */
+function heldPlanName(call: Pick<HeldCall, "input">): string | undefined {
+  const input = isObject(call.input) ? call.input : {};
+  const group = isObject(input.group) ? input.group : {};
+  return typeof group.name === "string" ? group.name : undefined;
+}
+
+/**
+ * 57c (Dc6): a new plan never takes the name of a plan you have — two
+ * plans of one name would make "my X plan" ambiguous (55c, and 56c's
+ * "(new)"). Folded as the plan finders fold (case, accents). A listing
+ * that can't be read refuses nothing: the slug check still never
+ * overwrites a group.
+ */
+async function refuseTakenPlanName(
+  ctx: CurationContext,
+  name: string,
+): Promise<void> {
+  const wanted = fold(name.trim());
+  for (let offset = 0; ;) {
+    const page = await listGroups(ctx, { limit: 500, offset }).catch(
+      () => undefined,
+    );
+    if (!page) return;
+    const hit = page.groups.find(
+      (group) => fold((group.name ?? "").trim()) === wanted,
+    );
+    if (hit) {
+      throw new CurationError(
+        "slug_conflict",
+        `You already have a plan called “${hit.name}”; pick another name.`,
+        { groups: [hit.slug] },
+      );
+    }
+    if (!page.more || page.groups.length === 0) return;
+    offset += page.groups.length;
+  }
 }
 
 /**
@@ -904,8 +954,13 @@ export async function applyReview(
           "A slug is chosen only with suffix or retry (“Import as …”).",
         );
       }
-      /* 57c: checked before anything runs, like every other choice. */
+      /* 57c: checked before anything runs, like every other choice — a
+       * name sent (blank: the suggestion's) that another plan has is 409. */
       const name = planNameOf(call, decision);
+      if (decision.name !== undefined) {
+        const named = name ?? heldPlanName(call);
+        if (named) await refuseTakenPlanName(ctx, named);
+      }
       let input = call.input;
       let renamedFrom: string | undefined;
       let takenBy: TakenSlug | undefined;

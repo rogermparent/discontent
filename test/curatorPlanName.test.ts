@@ -4,7 +4,8 @@
 // suggestion?"): a held new plan (`group_create`) is saved under the name
 // the person gives in the card's name field. `applyReview` checks the name
 // — never trusting the client — trims it, bounds it (`PLAN_NAME_MAX`), keeps
-// the suggestion for a blank one, and saves the plan at a slug that follows
+// the suggestion for a blank one, refuses the name of a plan you have (Dc6,
+// 409), and saves the plan at a slug that follows
 // the name and is free at apply time, so it never overwrites a group; the
 // review says where it went (`savedAs`). A held plan comes from 56c's
 // replace ask, run end to end through `runAgentJob` on a stand-in model
@@ -35,6 +36,7 @@ import {
   applyReview,
   curatorReview,
 } from "../websites/recipe-website/editor/controller/agent/review";
+import { newPlanName } from "../websites/recipe-website/editor/controller/agent/intents/planReplace";
 import { readDecisions } from "../websites/recipe-website/editor/controller/agent/reviewStore";
 import {
   readTranscriptText,
@@ -268,18 +270,86 @@ describe("a new plan named before it is saved (57c)", () => {
     expect(savedPlan(create, decision)).toEqual(SUGGESTED);
   });
 
-  it("never overwrites a plan: a taken slug is suffixed and the plan there is untouched", async () => {
+  it("refuses the name of a plan you have (Dc6), folded, before anything runs — 409", async () => {
     const { job, create } = await holdPlan();
-    /* The name the person gives is the existing plan's own. */
+    const before = await slugs();
+    for (const name of ["Christmas Baking", "  christmas BAKING "]) {
+      const refused = applyReview(
+        job,
+        [{ call: create.id, apply: true, name }],
+        options(),
+      );
+      await expect(refused).rejects.toThrow(
+        "You already have a plan called “Christmas Baking”; pick another name.",
+      );
+      await expect(refused).rejects.toMatchObject({
+        code: "slug_conflict",
+        details: { groups: ["christmas-baking"] },
+      });
+    }
+    /* A blank name keeps the suggestion — refused too once a plan has it. */
+    await createGroup(ctx, {
+      name: SUGGESTED.name,
+      kind: "meal-plan",
+      items: ["sugar-cookies"],
+    });
+    await expect(
+      applyReview(
+        job,
+        [{ call: create.id, apply: true, name: " " }],
+        options(),
+      ),
+    ).rejects.toThrow(`a plan called “${SUGGESTED.name}”`);
+    expect(await slugs()).toEqual([...before, SUGGESTED.slug].sort());
+    const review = await curatorReview(job, { dir, contentDirectory });
+    expect(review.calls.map((call) => call.state)).toEqual([
+      "pending",
+      "pending",
+    ]);
+  });
+
+  it("drops invisible format characters and turns control characters into spaces", async () => {
+    const { job, create } = await holdPlan();
     const review = await applyReview(
       job,
-      [{ call: create.id, apply: true, name: "Christmas Baking" }],
+      [
+        {
+          call: create.id,
+          apply: true,
+          name: "​Pernil‍\tNight‮\u0007Feast﻿",
+        },
+      ],
+      options(),
+    );
+    expect(review.calls.find((call) => call.id === create.id)?.savedAs).toEqual(
+      { name: "Pernil Night Feast", slug: "pernil-night-feast" },
+    );
+  });
+
+  it("keeps the suggestion for a name of invisible characters only", async () => {
+    const { job, create } = await holdPlan();
+    const review = await applyReview(
+      job,
+      [{ call: create.id, apply: true, name: "​⁠‎" }],
+      options(),
+    );
+    expect(review.calls.find((call) => call.id === create.id)?.savedAs).toEqual(
+      SUGGESTED,
+    );
+  });
+
+  it("never overwrites a plan: a taken slug is suffixed and the plan there is untouched", async () => {
+    const { job, create } = await holdPlan();
+    /* Another name, but the existing plan's slug. */
+    const review = await applyReview(
+      job,
+      [{ call: create.id, apply: true, name: "Christmas Baking." }],
       options(),
     );
     const saved = review.calls.find((call) => call.id === create.id)!;
     expect(saved.state).toBe("applied");
     expect(saved.savedAs).toEqual({
-      name: "Christmas Baking",
+      name: "Christmas Baking.",
       slug: "christmas-baking-2",
     });
     const old = await getGroup(ctx, "christmas-baking");
@@ -303,7 +373,7 @@ describe("a new plan named before it is saved (57c)", () => {
     const { job, create } = await holdPlan();
     /* Between the run and the Save, a plan takes the name's slug. */
     await createGroup(ctx, {
-      name: "Pernil Night",
+      name: "Pernil Night!",
       kind: "meal-plan",
       items: ["sugar-cookies"],
     });
@@ -379,6 +449,16 @@ describe("a new plan named before it is saved (57c)", () => {
       name: long,
       slug: long,
     });
+  });
+});
+
+describe("the suggestion fits the name field (57c review 1)", () => {
+  it("shortens a long plan's name so “ (new)” still shows within the bound", () => {
+    expect(newPlanName("Christmas Baking")).toBe("Christmas Baking (new)");
+    const long = newPlanName(`Christmas ${"really ".repeat(20)}big dinner`);
+    expect(long.length).toBeLessThanOrEqual(PLAN_NAME_MAX);
+    expect(long.endsWith("… (new)")).toBe(true);
+    expect(long.startsWith("Christmas really")).toBe(true);
   });
 });
 

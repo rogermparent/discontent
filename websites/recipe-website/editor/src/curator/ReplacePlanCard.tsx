@@ -491,6 +491,7 @@ export function ReplacePlanResult({
         </p>
         {error && (
           <p
+            id={`${stateId}-error`}
             role="alert"
             className="border-l-2 border-destructive pl-2 text-sm"
           >
@@ -521,6 +522,7 @@ export function ReplacePlanResult({
                 disabled={disabled}
                 busy={busy === "new"}
                 describedBy={stateId}
+                {...(error ? { error, errorId: `${stateId}-error` } : {})}
                 onSave={(name) => decide("new", name)}
               />
             )}

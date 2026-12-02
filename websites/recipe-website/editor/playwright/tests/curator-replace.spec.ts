@@ -222,7 +222,7 @@ test.describe("Curator: replace a plan (56c)", () => {
     ]);
   });
 
-  test("57c: Save as a new plan under a name of your own — the slug follows it, never a plan's that exists; Cancel saves nothing", async ({
+  test("57c: Save as a new plan under a name of your own — never one of your plans' names, the slug follows it, never a plan's that exists; Cancel saves nothing", async ({
     page,
     request,
   }) => {
@@ -239,21 +239,33 @@ test.describe("Curator: replace a plan (56c)", () => {
     await expect(save).toBeFocused();
     await expect(card.getByTestId("curator-chip")).toHaveText("Held");
 
-    /* The name of the plan it replaces: saved beside it at a slug of its
-     * own, the old plan untouched. */
+    /* Dc6: the name of a plan you have is refused — the field stays open
+     * with the name typed, the reason shown, focus back on the field. */
     await save.click();
     await expect(field).toHaveValue("Week of May 4 (new)");
-    await field.fill("Week of May 4");
+    await field.fill("week of MAY 4");
     await card.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(card.getByRole("alert")).toHaveText(
+      "You already have a plan called “Week of May 4”; pick another name.",
+    );
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("week of MAY 4");
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(card.getByTestId("curator-chip")).toHaveText("Held");
+
+    /* Another name whose slug is the old plan's: saved beside it at a
+     * slug of its own, the old plan untouched. */
+    await field.fill("Week of May 4.");
+    await field.press("Enter");
     const state = card.getByTestId("curator-replace-state");
     await expect(state).toContainText("Saved as a new plan.");
     await expect(state).toBeFocused();
     await expect(
-      state.getByRole("link", { name: "Open “Week of May 4”" }),
+      state.getByRole("link", { name: "Open “Week of May 4.”" }),
     ).toHaveAttribute("href", "/group/week-of-may-4-2");
 
     const made = await planItems(request, "week-of-may-4-2");
-    expect(made.group.name).toBe("Week of May 4");
+    expect(made.group.name).toBe("Week of May 4.");
     expect(made.items.map((item) => item.recipe)).toEqual(["third-recipe"]);
     const old = await planItems(request, "week-of-may-4");
     expect(old.group.name).toBe("Week of May 4");

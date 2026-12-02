@@ -25,7 +25,8 @@
  *   elsewhere now. 57c: `name` saves a held new plan (`group_create`)
  *   under that name, at a slug of its own found free then (the review's
  *   `savedAs` says where); blank keeps the suggestion; over
- *   `PLAN_NAME_MAX` characters, on a skip, or on any other call, 400.
+ *   `PLAN_NAME_MAX` characters, on a skip, or on any other call, 400; the
+ *   name of a plan that exists (folded), 409 `slug_conflict`.
  *
  * `<id>` as `GET /api/agent/<id>` takes it. Not an agent run is 404.
  */

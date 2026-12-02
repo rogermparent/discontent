@@ -419,7 +419,11 @@ function HeldActions({
         ) : null}
       </p>
       {error && (
-        <p role="alert" className="border-l-2 border-destructive pl-2 text-sm">
+        <p
+          id={`${stateId}-error`}
+          role="alert"
+          className="border-l-2 border-destructive pl-2 text-sm"
+        >
           {error}
         </p>
       )}
@@ -483,6 +487,7 @@ function HeldActions({
               label={`${applyWords} ${name}`}
               disabled={live || blocked || decider.busy !== undefined}
               busy={decider.busy === call.id}
+              {...(error ? { error, errorId: `${stateId}-error` } : {})}
               onSave={(given) =>
                 decider.decide(call.id, true, stateId, { name: given })
               }

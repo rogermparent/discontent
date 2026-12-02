@@ -181,26 +181,40 @@ Branch `agent/57c-plan-name`. Built as specified; no MCP tool, no
   `PlanResult` reading `savedAs`.
 - **The server** (`controller/agent/review.ts`). `ReviewDecisionInput.name`
   (the route's schema takes `name`, bounded there only as a body's size).
-  `planNameOf` checks it with every other decision, before anything runs:
-  refused (400 `validation`) on a call that isn't a held `group_create`, on
-  a skip, when not a string, or when longer than `PLAN_NAME_MAX` after
-  trimming (control characters and runs of whitespace become one space).
-  Blank keeps the suggestion. At apply time `namedPlanInput` sets the
-  group's `name` and a slug from `freeGroupSlug` (its parameter widened to
-  `Pick<IntentRun, "ctx">`), so a taken slug gets `-2`, `-3`… and the
-  plan there is untouched. The slug is found in the apply loop, after any
-  plan the same Save made before it. The same name at the same slug runs
-  the held input as it was, so no other input is recorded.
+  `planNameOf` checks it with every other decision, before anything runs.
+  It is refused (400 `validation`) on a call that isn't a held
+  `group_create`, on a skip, or when it isn't a string. Invisible format
+  characters (`\p{Cf}`: zero-width, bidi) are dropped; control characters
+  and runs of whitespace become one space; then it is trimmed. A name that
+  differs from the held suggestion and is longer than `PLAN_NAME_MAX` is
+  refused; the suggestion itself never is (review 1). Blank keeps the
+  suggestion. A name of a plan you already have (Dc6) is refused with a 409
+  `slug_conflict`. At apply time `namedPlanInput` sets the group's `name`
+  and a slug from `freeGroupSlug` (its parameter widened to
+  `Pick<IntentRun, "ctx">`), so a taken slug gets `-2`, `-3`… and the plan
+  there is untouched. The slug is found in the apply loop, after any plan
+  the same Save made before it. The same name at the same slug runs the
+  held input as it was, so no other input is recorded.
+- **The suggestion fits the field** (review 1). 56c's "<plan> (new)" was
+  uncapped and could pass 80. `newPlanName` in `planReplace.ts` now
+  shortens the plan's part (`cleanText`, with an ellipsis), so the whole
+  name stays within `PLAN_NAME_MAX` and " (new)" still shows.
 - **Saying where it went.** A review row for an applied `group_create`
   carries `savedAs: {name, slug}` (`savedPlan` in `held.ts`: the
-  decision's input, else the call's; the slug its write reported). Its
-  `phrase` uses the saved name. The plan card shows the saved name in its
-  title, "Saved as “X”. Open the plan" when the name changed ("Saved. Open
-  the plan" when it didn't), and the link goes to the saved slug. The
-  replace card's "Open “X”" does the same. A reopened run reads the same
-  review, so it shows the same. `decisionsNote` tells a follow-up's model
-  "approved and written as the plan “X” (slug x)" when the person renamed
-  it.
+  decision's input, else the call's; the slug its write reported). The
+  row's `phrase` uses the name the person sent whenever the decision
+  recorded one, so a named create that failed is said by that name too
+  (review 5). The plan card shows the saved name in its title, "Saved as
+  “X”. Open the plan" when the name changed ("Saved. Open the plan" when
+  it didn't), and the link goes to the saved slug. The replace card's
+  "Open “X”" does the same. A reopened run reads the same review, so it
+  shows the same. `decisionsNote` tells a follow-up's model "approved and
+  written as the plan “X” (slug x)" when the person renamed it.
+- **A refused Save** (a taken name, or any other refusal) keeps the field
+  open with the name typed. The card's alert says why, and the field is
+  `aria-invalid`, described by the alert, and focused again once the alert
+  has rendered (an effect on the error). Escape does nothing while a Save
+  is in flight, as Cancel is disabled then (review 3).
 - **Decisions.**
   - **Dc1 — the bound is 80 characters** (`PLAN_NAME_MAX` in `held.ts`).
     The group form has no limit of its own (`GroupFormSchema` and
@@ -225,6 +239,15 @@ Branch `agent/57c-plan-name`. Built as specified; no MCP tool, no
   - **Dc5 — the field replaces the button in its row** (`basis-full`, so
     it takes its own line). The card's other buttons (Skip, Replace) stay
     usable while it is open, and either one decides the card as before.
+  - **Dc6 — a new plan never takes the name of a plan you have.** Two plans
+    of one name would make "my X plan" ambiguous (55c's finder; the reason
+    56c names its suggestion "… (new)"). Whenever `name` is sent (blank
+    counts as the suggestion's name), it is folded (case, accents) and
+    compared with every group's name. A match is a 409 `slug_conflict`,
+    "You already have a plan called “X”; pick another name.", with nothing
+    written. A listing that can't be read refuses nothing, and the slug
+    check still never overwrites a group. A Save without `name` is not
+    checked, so it behaves as before 57c.
 - **Tests (stand-in model; none run locally).**
   - `test/curatorPlanName.test.ts` (new) runs 56c's replace ask end to end
     and checks the review:
@@ -232,13 +255,19 @@ Branch `agent/57c-plan-name`. Built as specified; no MCP tool, no
       `savedAs`, the phrase, a reopened review and the follow-up note;
     - a blank name keeps the suggestion;
     - an unchanged name records no other input;
-    - the existing plan's own name lands at `christmas-baking-2`, and the
-      plan already there is untouched;
+    - the name of an existing plan, in any case, is refused with a 409,
+      and so is a blank once a plan has the suggestion's name; nothing is
+      written (Dc6);
+    - format and control characters are dropped or turned into spaces,
+      and a name of invisible characters only keeps the suggestion;
+    - another name with the existing plan's slug lands at
+      `christmas-baking-2`, and the plan already there is untouched;
     - a slug taken after the run is suffixed;
     - `name` on the `group_set_items`, on a skip, over the bound, or not a
       string is refused, nothing written, and a refusal in one decision
       stops the whole Save;
     - exactly 80 characters is accepted;
+    - `newPlanName` keeps a long plan's suggestion within the bound;
     - `savedPlan` and `decisionsNote` as units.
   - Playwright: `curator-intents.spec.ts` has a new stubbed test, "57c:
     Approve opens a name field…". It checks that the field is pre-filled,
@@ -248,10 +277,12 @@ Branch `agent/57c-plan-name`. Built as specified; no MCP tool, no
     stub answers a named decision with `savedAs`. The existing plan-card
     test now saves through the field (Enter), with `name` in the POST.
   - `curator-replace.spec.ts` (real server, stand-in Ollama): "Save as a new
-    plan" goes through the field. A new test cancels first, then saves
-    under the name of the plan being replaced. It lands at
-    `week-of-may-4-2`, the old plan is unchanged, and the suggestion's slug
-    is never made.
+    plan" goes through the field. A new test cancels first, then tries the
+    replaced plan's own name in another case. That is refused: the alert
+    names the plan, the field stays open, focused and `aria-invalid`, and
+    the chip still says Held. It then saves as "Week of May 4.", which
+    lands at `week-of-may-4-2`; the old plan is unchanged and the
+    suggestion's slug is never made.
 - **Gates.** Memory stayed under 6 GB (1.3–2.2 GB available), so no
   typecheck, vitest or Playwright ran locally, per D7; CI is the gate.
   ESLint ran on the changed files (clean), and a `tsx` check covered
@@ -259,9 +290,10 @@ Branch `agent/57c-plan-name`. Built as specified; no MCP tool, no
   no spec takes a `toHaveScreenshot` of `/curator`.
 - **Roger to confirm.**
   - The 80-character bound (Dc1).
-  - Whether a renamed plan should also say its address (the slug) on the
-    card, beyond the link. Today it says the name, and the link goes to the
-    slug.
+  - A new plan is refused the name of any plan you have (Dc6), so it is
+    never saved under a duplicate name.
+  - No slug on the card: a renamed plan says its name, and the link goes to
+    the slug (the orchestrator's call).
 
 ## 57d — A follow-up to an online run shows a new selection (chat, 2026-12-02)
 

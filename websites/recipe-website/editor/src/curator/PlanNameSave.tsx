@@ -17,7 +17,10 @@ import { PLAN_NAME_MAX } from "recipe-editor/controller/agent/held";
  * `await`); this field only hands the name up.
  *
  * The server checks the name again (`applyReview`): trimmed, at most
- * `PLAN_NAME_MAX`, blank keeping the suggestion, the slug following it.
+ * `PLAN_NAME_MAX`, blank keeping the suggestion, the slug following it,
+ * and a name another plan has refused (Dc6). A refused Save keeps the
+ * field open with the name typed: the card's alert (`errorId`) describes
+ * it, and the field takes focus once that alert has rendered.
  */
 export function PlanNameSave({
   suggested,
@@ -27,6 +30,8 @@ export function PlanNameSave({
   disabled,
   busy,
   describedBy,
+  error,
+  errorId,
   onSave,
 }: {
   suggested: string;
@@ -39,6 +44,9 @@ export function PlanNameSave({
   /** This card is saving. */
   busy: boolean;
   describedBy?: string;
+  /** Why the last Save was refused (the card shows it, at `errorId`). */
+  error?: string;
+  errorId?: string;
   onSave: (name: string) => void | Promise<void>;
 }) {
   const fieldId = useId();
@@ -58,6 +66,12 @@ export function PlanNameSave({
     fieldRef.current?.focus();
     fieldRef.current?.select();
   }, [open, opened]);
+  /* A refusal (each one: the card clears it as a Save starts): back to
+   * the field, to change the name. */
+  useEffect(() => {
+    if (!open || !error) return;
+    fieldRef.current?.focus();
+  }, [open, error]);
   useEffect(() => {
     if (open || closed === focusedClose.current) return;
     focusedClose.current = closed;
@@ -103,6 +117,8 @@ export function PlanNameSave({
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
+        /* Review 3: not while saving (Cancel is disabled then too). */
+        if (busy) return;
         close();
       }}
       className="flex basis-full flex-col gap-1.5 rounded-md border border-border bg-background p-3"
@@ -118,7 +134,10 @@ export function PlanNameSave({
           onChange={(event) => setName(event.target.value)}
           maxLength={PLAN_NAME_MAX}
           autoComplete="off"
-          aria-describedby={`${fieldId}-hint`}
+          aria-describedby={
+            error && errorId ? `${errorId} ${fieldId}-hint` : `${fieldId}-hint`
+          }
+          {...(error ? { "aria-invalid": true } : {})}
           className="min-h-9 flex-1 basis-48"
         />
         <Button type="submit" size="sm" className="min-h-9" disabled={disabled}>
