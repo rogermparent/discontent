@@ -387,7 +387,7 @@ survives a cleared context.
   The w03 results and the confirm page are in the Close-out.
 
 - `websites/recipe-website/docs/agent-epic-57.md` — epic 57, closed
-  2026-12-02 (main `b0fb08c3`), Roger's answers on the 56 confirm page and
+  2026-12-02 (main `bc60abf3`), Roger's answers on the 56 confirm page and
   his pinwheel follow-up:
   - a follow-up to an online search searches again with its wishes added
     and what was shown left out, as online result cards (57d, case v);
@@ -395,7 +395,10 @@ survives a cleared context.
 start <intent> -` (57a, cases u and u2);
   - an online part's preferred-source imports approved as standalone
     (57b);
-  - a name field, pre-filled, when a new plan is saved (57c).
+  - a name field, pre-filled, when a new plan is saved (57c);
+  - a follow-up's picks meet its own wishes, fewer or none said rather than
+    a miss, and a wish carries down later follow-ups (57e, from w03's
+    case v).
 
   The w03 results and the confirm page are in the Close-out.
 

@@ -19,9 +19,8 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** closed 2026-12-02 (main `b0fb08c3`; the workstation runs it). The
-w03 qwen rerun waits on a GPU window the transcription session arranged overnight; its
-results land in a docs PR of their own.
+**Now:** closed 2026-12-02 (main `bc60abf3`; the workstation runs it). w03
+done: 16/18, then v 2/2 after 57e. Nothing owed.
 
 ## Context
 
@@ -88,8 +87,8 @@ make explicit?", then "yes, go ahead".
 | 57a   | One ask per line: each line a part, the hint, the CLI, the curator-drive skill; cases u and u2           | M    | `agent/57a-lines`         | ✅     |
 | 57b   | An import inside a part behaves as a standalone one: preferred-source self-approval per part (after 57a) | S    | `agent/57b-part-imports`  | ✅     |
 | 57c   | Name a new plan before it's saved: a name field pre-filled with the suggestion, checked on the server    | S–M  | `agent/57c-plan-name`     | ✅     |
-| w03   | The curator cases on qwen3.5:9b after the merges: v, u, u2, s, s2, r, t, g, h                            | —    | —                         | 📝     |
-| 57e   | w03's miss: a follow-up's picks meet its own wish — fewer than asked, or none, said, never a miss        | S    | `agent/57e-follow-fits`   | 🟡     |
+| w03   | The curator cases on qwen3.5:9b after the merges: v, u, u2, s, s2, r, t, g, h                            | —    | —                         | ✅     |
+| 57e   | w03's miss: a follow-up's picks meet its own wish — fewer than asked, or none, said, never a miss        | S    | `agent/57e-follow-fits`   | ✅     |
 
 ## Decisions
 
@@ -965,6 +964,12 @@ cause: a pick its own judge said misses every constraint is still proposed,
 marked — 53e's honest "close" pick for a first search, but a follow-up
 exists to add its wish, so such a pick answers it wrongly. The fix is 57e.
 
+**v after 57e (2026-12-02, main `bc60abf3`): 2/2** (29 s and 26 s), in a
+short slot the transcription session gave after its own run; the model was unloaded after
+(VRAM 1,026 MiB). Both runs held only "Pizza Pinwheels with Homemade Dough"
+and left out therecipecritic's "Pizza Pinwheels" as `unfit`, saying so in
+the answer. With that, every w03 case passes.
+
 ## 57e — The w03 miss: a follow-up's picks meet its wish
 
 w03's case v: a follow-up to an online ask held a page its own pick said
@@ -1122,16 +1127,20 @@ only the new hint.
 fresh finishers with a findings file, as in epic 56.
 
 **Workstation.** `pnpm workstation update` ran through the heavy slot once
-the transcription session cleared it (one build withdrawn while the slot was congested);
-`BUILT_FROM` is `b0fb08c3` and `/api/health` answers 200. No
+the transcription session cleared it (one build withdrawn while the slot was congested),
+and again after 57e (#421); `BUILT_FROM` is `bc60abf3` and `/api/health`
+answers 200. No
 `indexVersion` change, so no reindex. The Pi is undeployed for epics
 52–57 (Roger's).
 
-**w03** is owed: cases v, u, u2, s, s2, r, t, g and h twice each on
-qwen3.5:9b, in the overnight GPU window, with the script
+**w03** ran in the transcription session's overnight GPU window: 16/18, every case 2/2
+but v (0/2, a follow-up pick that missed its wish). 57e (#421, reviewed:
+a follow-up to a follow-up had stopped enforcing the middle wish, fixed as
+De6) fixed it, and v passed 2/2 on `bc60abf3`. Script
 `$CLAUDE_JOB_DIR/tmp/57/w03/run-qwen.sh` on the 55 w03 scratch clone
-(`e9f34a56`, clean).
+(`e9f34a56`, clean before and after).
 
-**Confirm page:** https://claude.ai/artifact/F1ip4F3gAwUVkdmqazCMQg (12
-rows, the real choices only: d01–d02, a01–a05, b01–b02, c01–c03). Source:
+**Confirm page:** https://claude.ai/artifact/F1ip4F3gAwUVkdmqazCMQg (14
+rows, the real choices only: d01–d02, a01–a05, b01–b02, e01–e02, c01–c03;
+version 2 added 57e and the w03 results). Source:
 `orchestrator/confirm-57.html`.
