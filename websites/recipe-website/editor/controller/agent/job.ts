@@ -814,10 +814,13 @@ export async function runAgentJob(
     const { runIntentPlan } = await import("./intents");
     const preferredSites =
       standIn?.preferredSites ?? (await readPreferredSources());
-    /* 53b (w02): only a held online run, and only with the switch on — 57d
-     * (Dd7): a follow-up's new search too, exactly as a first one. */
+    /* 53b (w02): only a held run, and only with the switch on — 57d (Dd7):
+     * a follow-up's new search too, exactly as a first one. 57b (Db3): any
+     * plan's intent, since an ask of several lines or a compound ask may
+     * hold an online part whatever its first part guessed ("I bought eggs /
+     * 3 new pulled pork recipes" runs as the pantry's); only the online
+     * plan ever calls it, standalone or as a part, on its own picks. */
     const approves =
-      planned === "online" &&
       hold &&
       preferredSites.length > 0 &&
       (autoApprove ?? (await readPreferredSourcesAutoImport()));

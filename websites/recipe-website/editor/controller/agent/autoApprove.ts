@@ -26,9 +26,13 @@
  * now lands off that source. A failed import leaves the call held, its
  * error said in the outcome and the step log.
  * Everything else stays held for a person. Never for another tool, the open
- * loop, a follow-up, or a run that does not hold (the CLI writes as it
+ * loop, a loop follow-up, or a run that does not hold (the CLI writes as it
  * goes): only the online plan calls this, and only when `job.ts` hands it
- * (a held online run, the setting on).
+ * (a held plan run, the setting on) — a first search, 57d's follow-up that
+ * searches again, and (57b, Db1) an online part of an ask of several lines
+ * or a compound ask, at the end of that part and with that part's own
+ * picks alone (`IntentRun.autoApprove`), so every other part's calls stay
+ * held.
  *
  * Each decision is a step of the run's log, `agent.autoapprove`.
  */

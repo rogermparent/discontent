@@ -31,9 +31,11 @@
  *    dish's words ("Turkey Gravy") are named in its answer, never dropped.
  *    The answer says what was carried.
  * 4. **Each part through its own intent, in one job** (`IntentRun.asPart`):
- *    its writes held, its calls its own, the curator's own approval off
- *    (D2). The answer lists the parts, then each part's own answer under
- *    its number; the outcome (`PartsOutcome`) is one entry per part, each
+ *    its writes held, its calls its own (D2) — but for 53b's one exception:
+ *    an online part approves its own preferred-source picks as a
+ *    standalone search does (57b, Db1, Roger's 56 b06; 56b's Db10 kept
+ *    them held). The answer lists the parts, then each part's own answer
+ *    under its number; the outcome (`PartsOutcome`) is one entry per part, each
  *    its own card (`ResultCards`), saved or skipped by itself.
  * 5. **One ask per line** (57a, Roger's 56 b01). An ask of two or more
  *    non-empty lines (`askLines`, list markers stripped) is split by its
@@ -733,9 +735,15 @@ export async function runCompound(
   }
 
   const count = COUNT_WORDS[done.length] ?? String(done.length);
+  /* 57b (Db5): an online part's picks the curator imported itself. */
+  const byCurator = done.some(
+    (part) =>
+      part.outcome.kind === "online" &&
+      (part.outcome.auto ?? []).some((item) => item.state === "applied"),
+  );
   const lines = [
     run.hold
-      ? `I read ${count} things in your ask. Each is held on its own, to save or skip by itself:`
+      ? `I read ${count} things in your ask. Each is held on its own, to save or skip by itself${byCurator ? ", but for what the curator imported itself from your preferred sources, said in its part" : ""}:`
       : `I read ${count} things in your ask, and did each in turn:`,
     "",
     ...done.map(

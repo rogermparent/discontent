@@ -84,7 +84,9 @@ export interface IntentRunOptions {
   /**
    * 53b (w02): approve the online plan's held imports from the preferred
    * sources itself, at the end of the run (`autoApprove.ts`). Handed only to
-   * a held online run with the setting on; absent, everything stays held.
+   * a held plan run with the setting on, and called only by the online
+   * plan — 57b (Db1): standalone, or as one part of an ask (`asPart`), at
+   * the end of that part; absent, everything stays held.
    */
   autoApprove?: (
     proposed: OnlineOutcome["proposed"],
@@ -152,6 +154,15 @@ function errorOf(raw: unknown): string | undefined {
     : String(raw.error.code ?? "error");
 }
 
+/**
+ * 57b: the `<n>` of a plan's call id (`call_plan_<n>`), or 0 for no id or
+ * another kind of id (never one of a part's own).
+ */
+export function planCallNumber(id: string | undefined): number {
+  const match = id ? /^call_plan_(\d+)$/.exec(id) : null;
+  return match ? Number(match[1]) : 0;
+}
+
 /** A model call that failed or answered nothing usable: the plan goes on. */
 export interface IntentProblem {
   task: string;
@@ -171,10 +182,17 @@ export class IntentRun {
   readonly preferredSites: readonly string[];
   /**
    * 53b: the curator's own approval of preferred-source imports, if on.
-   * 56b: never while a compound ask's parts run (`asPart`).
+   * 57b (Db1, Roger's 56 b06, in place of 56b's Db10): while a part runs
+   * (`asPart`) too, as a standalone run's — but handed only the imports
+   * that part held itself (Db2: its own `call_plan_<n>`, from the part's
+   * first call on), so no other part's call is ever approved.
    */
   get autoApprove(): IntentRunOptions["autoApprove"] {
-    return this.part === undefined ? this.options.autoApprove : undefined;
+    const approve = this.options.autoApprove;
+    if (!approve || this.part === undefined) return approve;
+    const from = this.partFrom;
+    return (proposed) =>
+      approve(proposed.filter((item) => planCallNumber(item.call) >= from));
   }
   /** 54a: the advanced setting, "Rename taken slugs automatically". */
   readonly renameTaken: boolean;
@@ -209,6 +227,8 @@ export class IntentRun {
   private calls = 0;
   /** 56b: the words of the compound ask's part running now. */
   private part?: string;
+  /** 57b: the number of the running part's first call (`call_plan_<n>`). */
+  private partFrom = 0;
   private readonly started = Date.now();
 
   constructor(options: IntentRunOptions) {
@@ -243,8 +263,9 @@ export class IntentRun {
 
   /**
    * 56b: run `fn` as one part of a compound ask — `prompt` is `words`, and
-   * the curator approves nothing itself (D2) — and the ids of the tool calls
-   * it made (`call_plan_<n>`), in order, with its result.
+   * (57b, Db1) the curator approves only what an online part held itself,
+   * as a standalone run does (D2) — and the ids of the tool calls it made
+   * (`call_plan_<n>`), in order, with its result.
    */
   async asPart<T>(
     words: string,
@@ -252,7 +273,9 @@ export class IntentRun {
   ): Promise<{ result: T; calls: string[] }> {
     const first = this.calls + 1;
     const before = this.part;
+    const beforeFrom = this.partFrom;
     this.part = words;
+    this.partFrom = first;
     try {
       const result = await fn();
       const calls: string[] = [];
@@ -260,6 +283,7 @@ export class IntentRun {
       return { result, calls };
     } finally {
       this.part = before;
+      this.partFrom = beforeFrom;
     }
   }
 

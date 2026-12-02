@@ -387,6 +387,128 @@ calls stay held. 56b's tests that pinned "never in a part" change with it.
 
 ### Results
 
+An online part of an ask now behaves as a standalone online run: at the
+end of that part, the curator imports its picks from a preferred source
+itself, under 53b's rules and behind the same Settings switch, and the
+part's card shows them as a standalone search's card does ("Approved by
+the curator", its commit, Undo in Git). Every other part's held calls stay
+held (D2). This covers both kinds of parts: an ask of several lines (57a)
+and a compound ask on one line (56b). 56b's Db10 is gone.
+
+**Decisions (57b)**
+
+- **Db1 — The approval runs inside the online part, through 53b's own
+  hook.** The `autoApprove` getter (`IntentRun`, `intents/runner.ts`) no
+  longer goes blank while a part runs. The online plan's step 8 calls it
+  at the end of its part with that part's `proposed`, exactly as at the
+  end of a standalone run, so the part's `OnlineOutcome` carries `auto`
+  and its answer says what was imported ("2 from your preferred sources
+  imported, approved by the curator; 1 held for your OK"). The brief
+  suggested a pass over the finished `PartsOutcome` instead. That would
+  give the same writes, but the part's answer would be written before its
+  imports and would have to be patched afterwards. This way the hook is
+  the same code a standalone run uses, with nothing to keep in step.
+  `autoApproveImports` is unchanged: it still checks each call against
+  this run's held calls (`call.job === jobId`) and re-runs every 53b
+  check (Db3 there).
+- **Db2 — A part approves only the calls it held itself, by id.** Inside
+  a part, the getter hands the approval only the picks whose call is the
+  part's own: a `call_plan_<n>` numbered from the part's first call on
+  (`partFrom`, set by `asPart`; `planCallNumber`). An earlier part's
+  call, a call with no id and a loop call (`toolu_…`) are never passed,
+  so one part can never approve another part's call. Today the online
+  plan only proposes its own calls anyway; this is the guard that keeps
+  it that way.
+- **Db3 — `job.ts` hands the approval to any held plan run with the
+  switch on, not only to an online one.** Under 57a, an ask of several
+  lines takes the intent of its first line, so "I bought eggs / 3 new
+  pulled pork recipes" runs as the pantry's. A single-line compound ask
+  can likewise take another intent's guess. Gating on `planned ===
+"online"` would have kept such an online part held. Only the online
+  plan ever calls the hook, so a plan with no online part approves
+  nothing, and nothing changes for the open loop, an unheld run (the CLI
+  without `--hold`) or the switch off. Settings' switch is read once per
+  plan run.
+- **Db4 — When it runs: at the end of its part, before the next part.**
+  As a standalone run's approval does at the end of the run. Imports a
+  part approved stay written if a later part fails or the run is
+  stopped. A later part reads them as recipes you have, just as it would
+  if you had asked twice. Today no line can use another line's result
+  (`BACK` holds the whole ask), so no later part depends on them.
+- **Db5 — The whole answer says so.** When an online part's pick was
+  imported, the list of parts opens "I read two things in your ask. Each
+  is held on its own, to save or skip by itself, but for what the curator
+  imported itself from your preferred sources, said in its part:".
+  Otherwise the wording is unchanged, so 56b's and 57a's pinned answers
+  still hold.
+- **Db6 — The page needs no change.** `PartCard` already draws an online
+  part with the same `OnlineResults` cards a standalone search uses, on a
+  review filtered to that part's calls (`partReview`). An applied call
+  with `auto` is drawn as "Approved by the curator" and counted among the
+  card's own calls (`cardCallIds`), never the generic review panel's. A
+  unit render pins this: the part's online cards match the standalone
+  ones attribute for attribute and text for text. So there is no
+  Playwright spec and no baseline change.
+- **Db7 — The case runner and the cases are unchanged.** The runner
+  passes `autoApprove: false` (53b), because its scorers count held
+  imports. So cases u, s and s2 still score every part's calls as held.
+  The curator-drive skill now says an online part's preferred picks
+  arrive already applied, as a standalone run's do.
+
+**Code** (editor): `controller/agent/intents/runner.ts` (the getter,
+`partFrom`, `planCallNumber`, `asPart`); `controller/agent/job.ts` (the
+gate, Db3); `controller/agent/intents/compound.ts` (Db5, the header);
+`controller/agent/autoApprove.ts` (header comment);
+`.claude/skills/curator-drive/SKILL.md`.
+
+**Tests** (stand-in model only, D5):
+
+- `test/curatorAutoApprove.test.ts`, "an online part approves its own
+  preferred picks, as a standalone search (57b)", end to end through
+  `runAgentJob`:
+  - Two lines (an online find, then "I bought eggs" with eggs on the
+    list), switch on: the two preferred picks are imported (two commits,
+    `auto` on the part's outcome, their call ids among the online part's
+    and none of the pantry part's). The third pick and the pantry's
+    `shopping_check` stay pending. The answers are as in Db5.
+  - The same with the switch off: nothing approved, four pending, no
+    `agent.autoapprove` step, the answer as before.
+  - The lines swapped, so the run's intent is the pantry's (Db3): the
+    preferred pick is still imported.
+  - An online part with no pick from a preferred source: all held, each
+    "not from a preferred source" in the step log.
+  - A compound ask on one line ("take the turkey off the Thanksgiving
+    plan and find 3 pulled pork recipes I don't already have"): the
+    removal stays pending and the plan keeps the turkey. The online
+    part's preferred pick is imported.
+- The same file, "IntentRun.autoApprove inside a part (57b, Db2)": inside
+  a part started after two calls, the approval gets only
+  `call_plan_3`/`call_plan_4` (not `call_plan_2`, a call with no id or
+  `toolu_01`). Outside a part the hook is handed through unchanged, and
+  with no approval set it is absent inside a part as well as outside.
+  Plus `planCallNumber`.
+- `test/curatorResultCards.test.tsx`, "an online part's cards show the
+  curator's import as a standalone search's (57b)": the same online
+  outcome and review, drawn alone and as part 1 of two, gives identical
+  cards. The applied one shows "Approved by the curator" and "Undo in Git"
+  with no buttons, the pending one has its buttons, part 2 keeps its own
+  Approve, and `cardCallIds` claims all three calls.
+
+No earlier test pinned Db10 (`curatorCompound.test.ts` and
+`curatorLines.test.ts` run with no preferred sites), so none had to change.
+
+**Gates.** None run locally (D7: MemAvailable 1.3–1.5 GB, under the 6 GB
+floor). A `tsx` check of the getter and `planCallNumber` gave the values
+the tests pin. CI is the gate. Prettier ran on every changed file.
+
+#### Roger to confirm (57b)
+
+1. Db4: an online part's preferred-source imports are written at the end
+   of that part. If a later part fails, or you stop the run, they stay
+   written, as a standalone search's would. Undo each one in Git.
+2. Db5: the answer's list of parts says when the curator imported
+   something itself. The part's own card says which ones.
+
 ## 57c — Name a new plan before it's saved (56 c02)
 
 A held `group_create`'s Save — the plan card's "Approve …", the replace

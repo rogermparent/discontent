@@ -45,6 +45,11 @@ import {
   type HeldCall,
 } from "../websites/recipe-website/editor/controller/agent/held";
 import type { OnlineOutcome } from "../websites/recipe-website/editor/controller/agent/intents/online";
+import type { PartsOutcome } from "../websites/recipe-website/editor/controller/agent/intents/compound";
+import {
+  IntentRun,
+  planCallNumber,
+} from "../websites/recipe-website/editor/controller/agent/intents/runner";
 import type { ProposedImport } from "../websites/recipe-website/editor/controller/agent/autoApprove";
 import {
   planLines,
@@ -67,6 +72,11 @@ import {
 } from "../websites/recipe-website/editor/controller/agent/transcript";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
+import {
+  createGroup,
+  getGroup,
+} from "../websites/recipe-website/editor/controller/curation/groups";
+import { addToShopping } from "../websites/recipe-website/editor/controller/curation/shopping";
 import { NO_JOB } from "../websites/recipe-website/editor/controller/jobs/context";
 import {
   jobLabel,
@@ -963,6 +973,304 @@ describe("a held online run approves its preferred sources' picks (53b)", () => 
     expect(await commitCount()).toBe(before + 3);
     const { lines } = await readJobLog(dir, job);
     expect(lines.some((line) => line.step === "agent.autoapprove")).toBe(false);
+  });
+});
+
+/* 57b (Roger's 56 b06, in place of 56b's Db10): an online part of an ask of
+ * several lines (57a) or of a compound ask (56b) approves its own
+ * preferred-source picks exactly as a standalone search does; every other
+ * part's held calls stay held. */
+describe("an online part approves its own preferred picks, as a standalone search (57b)", () => {
+  /** The pantry's read of "I bought eggs", beside the online plan's two. */
+  function withPantry(
+    chat: ReturnType<typeof standInChat>,
+  ): ReturnType<typeof standInChat> {
+    return async (request) =>
+      request.schemaName === "intent_pantry_ask"
+        ? {
+            data: { action: "add", items: ["eggs"] },
+            model: "qwen3.5:9b",
+            durationMs: 2,
+            promptTokens: 50,
+            outputTokens: 10,
+          }
+        : chat(request);
+  }
+
+  async function partsRun(
+    prompt: string,
+    {
+      preferredSites,
+      autoApprove,
+    }: { preferredSites: string[]; autoApprove: boolean },
+  ) {
+    const ran = await run(prompt, {
+      chat: withPantry(standInChat(PICKS)),
+      preferredSites,
+      autoApprove,
+      intent: "auto",
+    });
+    expect(ran.result.stopReason).toBe("done");
+    expect(ran.result.outcome?.kind).toBe("parts");
+    const outcome = ran.result.outcome as PartsOutcome;
+    const online = outcome.parts.find((part) => part.intent === "online")!;
+    const review = await curatorReview(ran.job, { dir, contentDirectory });
+    const { lines } = await readJobLog(dir, ran.job);
+    return {
+      ...ran,
+      outcome,
+      online,
+      onlineOutcome: online.outcome as OnlineOutcome,
+      review,
+      /** Each part's held calls: tool, state, who decided. */
+      statesOf: (calls: readonly string[]) =>
+        review.calls
+          .filter((call) => calls.includes(call.id))
+          .map((call) => [call.tool, call.state, call.auto?.by]),
+      approveSteps: planLines(lines)
+        .filter(
+          (line) => line.step === "agent.autoapprove" && line.phase === "start",
+        )
+        .map((line) => line.data?.url),
+      heldFor: lines
+        .filter((line) => line.step === "agent.autoapprove")
+        .flatMap((line) =>
+          line.msg?.startsWith("held for you:") ? [line.msg] : [],
+        ),
+    };
+  }
+
+  it("two lines: the online line's preferred picks are imported by the curator; the pantry line's tick stays held", async () => {
+    const pages = await fourPages();
+    await addToShopping(ctx, { items: ["eggs"] });
+    const before = await commitCount();
+    const preferred = [hostOf(pages.carolina), hostOf(pages.oven)];
+    const ran = await partsRun(`${ASK}\nI bought eggs`, {
+      preferredSites: preferred,
+      autoApprove: true,
+    });
+    expect(ran.result.intent).toMatchObject({ id: "online", asks: 2 });
+    const [online, pantry] = ran.outcome.parts;
+    expect([online.intent, pantry.intent]).toEqual(["online", "pantry"]);
+
+    /* As a standalone search: two imports, one commit each, the curator's. */
+    expect(await commitCount()).toBe(before + 2);
+    expect(await exists("carolina-pulled-pork")).toBe(true);
+    expect(await exists("oven-pulled-pork-shoulder")).toBe(true);
+    expect(await exists("pulled-pork-tacos")).toBe(false);
+    const auto = ran.onlineOutcome.auto ?? [];
+    expect(auto).toEqual([
+      expect.objectContaining({
+        url: pages.carolina,
+        site: preferred[0],
+        state: "applied",
+        slug: "carolina-pulled-pork",
+      }),
+      expect.objectContaining({
+        url: pages.oven,
+        site: preferred[1],
+        state: "applied",
+        slug: "oven-pulled-pork-shoulder",
+      }),
+    ]);
+    /* Its own part's calls, by id: none of the pantry part's. */
+    for (const item of auto) {
+      expect(online.calls).toContain(item.call);
+      expect(pantry.calls).not.toContain(item.call);
+    }
+    expect(ran.approveSteps).toEqual([pages.carolina, pages.oven]);
+
+    /* The review: the online part's third pick and the pantry's tick wait. */
+    expect(ran.statesOf(online.calls)).toEqual([
+      ["recipe_import", "applied", "curator"],
+      ["recipe_import", "applied", "curator"],
+      ["recipe_import", "pending", undefined],
+    ]);
+    expect(ran.statesOf(pantry.calls)).toEqual([
+      ["shopping_check", "pending", undefined],
+    ]);
+    expect(ran.review.pending).toBe(2);
+
+    /* The part's answer as a standalone one's; the whole answer says so. */
+    expect(online.text).toContain(
+      "2 from your preferred sources imported, approved by the curator; 1 held for your OK",
+    );
+    expect(online.text).toContain(AUTO_APPROVED_WORDS);
+    expect(ran.result.text.split("\n")[0]).toBe(
+      "I read two things in your ask. Each is held on its own, to save or skip by itself, but for what the curator imported itself from your preferred sources, said in its part:",
+    );
+  });
+
+  it("the same with the switch off: nothing approved, every call held", async () => {
+    const pages = await fourPages();
+    await addToShopping(ctx, { items: ["eggs"] });
+    const before = await commitCount();
+    const ran = await partsRun(`${ASK}\nI bought eggs`, {
+      preferredSites: [hostOf(pages.carolina), hostOf(pages.oven)],
+      autoApprove: false,
+    });
+    expect(ran.onlineOutcome.auto).toBeUndefined();
+    expect(await commitCount()).toBe(before);
+    expect(ran.review.pending).toBe(4);
+    expect(ran.review.calls.some((call) => call.auto)).toBe(false);
+    expect(ran.approveSteps).toEqual([]);
+    expect(ran.heldFor).toEqual([]);
+    expect(ran.result.text.split("\n")[0]).toBe(
+      "I read two things in your ask. Each is held on its own, to save or skip by itself:",
+    );
+  });
+
+  it("an online line after another intent's: approved all the same (the run's intent is the pantry's)", async () => {
+    const pages = await fourPages();
+    await addToShopping(ctx, { items: ["eggs"] });
+    const before = await commitCount();
+    const ran = await partsRun(`I bought eggs\n${ASK}`, {
+      preferredSites: [hostOf(pages.carolina)],
+      autoApprove: true,
+    });
+    expect(ran.result.intent).toMatchObject({ id: "pantry", asks: 2 });
+    const [pantry, online] = ran.outcome.parts;
+    expect(pantry.intent).toBe("pantry");
+    expect(await commitCount()).toBe(before + 1);
+    expect(ran.onlineOutcome.auto).toEqual([
+      expect.objectContaining({ url: pages.carolina, state: "applied" }),
+    ]);
+    expect(ran.statesOf(pantry.calls)).toEqual([
+      ["shopping_check", "pending", undefined],
+    ]);
+    expect(ran.statesOf(online.calls)).toEqual([
+      ["recipe_import", "applied", "curator"],
+      ["recipe_import", "pending", undefined],
+      ["recipe_import", "pending", undefined],
+    ]);
+  });
+
+  it("an online part whose picks are from no preferred source: all held", async () => {
+    await fourPages();
+    await addToShopping(ctx, { items: ["eggs"] });
+    const before = await commitCount();
+    const ran = await partsRun(`${ASK}\nI bought eggs`, {
+      preferredSites: ["sallysbakingaddiction.com"],
+      autoApprove: true,
+    });
+    expect(ran.onlineOutcome.auto).toBeUndefined();
+    expect(await commitCount()).toBe(before);
+    expect(ran.review.pending).toBe(4);
+    expect(ran.heldFor).toEqual([
+      "held for you: Carolina Pulled Pork (not from a preferred source)",
+      "held for you: Oven Pulled Pork Shoulder (not from a preferred source)",
+      "held for you: Pulled Pork Tacos (not from a preferred source)",
+    ]);
+  });
+
+  it("a compound ask (56b, one line): the online part approves its own; the removal stays held", async () => {
+    const pages = await fourPages();
+    await createRecipe(ctx, { name: "Roast Turkey", date: 2_000 });
+    await createGroup(ctx, {
+      name: "Thanksgiving",
+      slug: "thanksgiving",
+      kind: "meal-plan",
+      items: ["roast-turkey"],
+      date: 1_000,
+    });
+    const before = await commitCount();
+    const ran = await partsRun(
+      "take the turkey off the Thanksgiving plan and find 3 pulled pork recipes I don't already have",
+      { preferredSites: [hostOf(pages.carolina)], autoApprove: true },
+    );
+    const [removal, online] = ran.outcome.parts;
+    expect([removal.intent, online.intent]).toEqual(["plan", "online"]);
+    expect(await commitCount()).toBe(before + 1);
+    expect(await exists("carolina-pulled-pork")).toBe(true);
+    expect(ran.statesOf(removal.calls)).toEqual([
+      ["group_remove_item", "pending", undefined],
+    ]);
+    expect(ran.statesOf(online.calls)).toEqual([
+      ["recipe_import", "applied", "curator"],
+      ["recipe_import", "pending", undefined],
+      ["recipe_import", "pending", undefined],
+    ]);
+    expect((await getGroup(ctx, "thanksgiving")).items).toHaveLength(1);
+  });
+});
+
+describe("IntentRun.autoApprove inside a part (57b, Db2)", () => {
+  const config = {
+    url: MODEL_URL,
+    model: "qwen3.5:9b",
+    api: "ollama" as const,
+  };
+  const pick = (call?: string): ProposedImport =>
+    ({
+      url: `https://example.com/${call ?? "none"}`,
+      name: call ?? "none",
+      ...(call ? { call } : {}),
+    }) as ProposedImport;
+
+  it("hands the approval only the picks the running part held", async () => {
+    const seen: (string | undefined)[][] = [];
+    const approve = async (proposed: readonly ProposedImport[]) => {
+      seen.push(proposed.map((item) => item.call));
+      return [];
+    };
+    const intentRun = new IntentRun({
+      ctx,
+      prompt: `put the pernil on the shopping list\n${ASK}`,
+      config,
+      job: NO_JOB,
+      tools: [],
+      hold: true,
+      autoApprove: approve,
+      /* An earlier part made calls 1 and 2. */
+      callsBefore: 2,
+      onMessage() {},
+      onTurn() {},
+    });
+    try {
+      /* A standalone run: the approval as handed. */
+      expect(intentRun.autoApprove).toBe(approve);
+      await intentRun.asPart(ASK, async () => {
+        await intentRun.autoApprove!([
+          pick("call_plan_2"),
+          pick("call_plan_3"),
+          pick("call_plan_4"),
+          pick(),
+          pick("toolu_01"),
+        ]);
+      });
+      expect(seen).toEqual([["call_plan_3", "call_plan_4"]]);
+      expect(intentRun.autoApprove).toBe(approve);
+    } finally {
+      intentRun.close();
+    }
+  });
+
+  it("is absent in a part as outside one when the run has none (the switch off)", async () => {
+    const intentRun = new IntentRun({
+      ctx,
+      prompt: ASK,
+      config,
+      job: NO_JOB,
+      tools: [],
+      hold: true,
+      onMessage() {},
+      onTurn() {},
+    });
+    try {
+      expect(intentRun.autoApprove).toBeUndefined();
+      await intentRun.asPart(ASK, async () => {
+        expect(intentRun.autoApprove).toBeUndefined();
+      });
+    } finally {
+      intentRun.close();
+    }
+  });
+
+  it("reads a plan call's number, 0 for anything else", () => {
+    expect(planCallNumber("call_plan_12")).toBe(12);
+    expect(planCallNumber("toolu_01")).toBe(0);
+    expect(planCallNumber("call_plan_")).toBe(0);
+    expect(planCallNumber(undefined)).toBe(0);
   });
 });
 
