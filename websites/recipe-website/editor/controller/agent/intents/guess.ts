@@ -65,12 +65,13 @@ export const INTENT_LABELS: Readonly<Record<AgentIntent, string>> = {
 
 /**
  * How a run's intent was settled: named by the ask (`asked`), guessed by
- * the rules (`rules`) or the model (`model`), or `default` — nothing
- * decided it, so the open loop.
+ * the rules (`rules`) or the model (`model`), `default` — nothing decided
+ * it, so the open loop — or `follow-up` (57d, Dd1): a follow-up to an
+ * online run, which searches again.
  */
 export interface IntentChoice {
   id: AgentIntent;
-  by: "asked" | "rules" | "model" | "default";
+  by: "asked" | "rules" | "model" | "default" | "follow-up";
   /** Why, in a few words ("you said “don't already have”"). */
   why?: string;
   /**
@@ -265,18 +266,50 @@ export function modelMayGuess(intent: AgentIntent, prompt: string): boolean {
 export const ONLINE_NO_SEARCH =
   "there is no web search for the plan here (RECIPE_SEARCH_URL): the open loop runs instead";
 
+/** 57d (Dd1): why a follow-up to an online run searches again. */
+export const FOLLOW_UP_ONLINE_WHY =
+  "a follow-up to a search online: a new selection";
+
+/**
+ * 57d (Dd1): the intent a follow-up takes before 51b's Db2 — online when
+ * it asks for it, or when the conversation it continues searched online
+ * (`followsOnline`) and it named no intent (or `auto`); else `undefined`,
+ * and Db2 stands: the loop (`any` asks for it by name).
+ */
+export function followUpIntent(
+  asked: AgentIntentChoice | undefined,
+  followsOnline: boolean,
+): IntentChoice | undefined {
+  if (asked === "online") return { id: "online", by: "asked" };
+  if (followsOnline && (asked === undefined || asked === "auto")) {
+    return { id: "online", by: "follow-up", why: FOLLOW_UP_ONLINE_WHY };
+  }
+  return undefined;
+}
+
 /**
  * The intent as the start answer says it (51b), before the job runs: the
  * asked one, the rules' guess for `auto` (or `pending` when the model will
- * decide), the loop on a follow-up (Db2) — and, for online with no web
- * search here, the same `fellBack` the job's result will carry (51b
- * review 5), so the page never names a plan the run won't take.
+ * decide), the loop on a follow-up (Db2) — online again on a follow-up to
+ * an online run (57d, Dd1) — and, for online with no web search here, the
+ * same `fellBack` the job's result will carry (51b review 5), so the page
+ * never names a plan the run won't take.
  */
 export function intentAtStart(
   asked: AgentIntentChoice | undefined,
   prompt: string,
-  { followUp, search }: { followUp: boolean; search: boolean },
+  {
+    followUp,
+    search,
+    followsOnline = false,
+  }: { followUp: boolean; search: boolean; followsOnline?: boolean },
 ): { intent?: IntentChoice; intentPending?: true } {
+  const again = followUp ? followUpIntent(asked, followsOnline) : undefined;
+  if (again) {
+    return {
+      intent: search ? again : { ...again, fellBack: ONLINE_NO_SEARCH },
+    };
+  }
   if (asked === undefined) return {};
   if (followUp) {
     return {

@@ -202,8 +202,11 @@ async function run(
     continues,
     model,
     renameTaken,
+    intent = "online",
   }: {
     chat: ReturnType<typeof standInChat>;
+    /** 57d: a follow-up's intent (`any` keeps the open loop; `null`, none). */
+    intent?: AgentJobSpec["intent"] | null;
     preferredSites: string[];
     /** Unset: the editor's setting decides (53b review, finding 4). */
     autoApprove: boolean | undefined;
@@ -223,7 +226,7 @@ async function run(
     kind: "agent",
     contentDirectory,
     prompt,
-    intent: "online",
+    ...(intent ? { intent } : {}),
     ...(hold ? { hold: true } : {}),
     ...(continues ? { continues } : {}),
   };
@@ -791,7 +794,91 @@ describe("a held online run approves its preferred sources' picks (53b)", () => 
     });
   });
 
-  it("never approves on a follow-up, the switch on", async () => {
+  it("approves a follow-up's new search as a first search, its earlier picks left held (57d, Dd7)", async () => {
+    const pages = {
+      ...(await fourPages()),
+      bbq: await site("bbq", "Texas BBQ Pulled Pork"),
+      smoked: await site("smoked", "Smoked Pulled Pork Butt"),
+    };
+    await searxng([
+      { title: "Carolina Pulled Pork", url: pages.carolina },
+      { title: "Oven Pulled Pork Shoulder", url: pages.oven },
+      { title: "Pulled Pork Tacos", url: pages.tacos },
+      { title: "Slow Cooker Pulled Pork Sandwiches", url: pages.sandwiches },
+      { title: "Texas BBQ Pulled Pork", url: pages.bbq },
+      { title: "Smoked Pulled Pork Butt", url: pages.smoked },
+    ]);
+    const first = await run(ASK, {
+      chat: standInChat(PICKS),
+      preferredSites: [hostOf(pages.carolina), hostOf(pages.bbq)],
+      autoApprove: false,
+    });
+    expect((first.result.outcome as OnlineOutcome).proposed).toHaveLength(3);
+    const before = await commitCount();
+    /* The follow-up's read, then its pick of two from the three left. */
+    const picks = standInChat(
+      [
+        { n: 2, why: "a Texas smoke ring" },
+        { n: 1, why: "a slow cooker version" },
+      ],
+      2,
+    );
+    const followUp = await run("2 more pulled pork recipes like those", {
+      chat: async (request) =>
+        request.schemaName === "intent_online_follow"
+          ? {
+              data: { subject: "pulled pork", count: 2, constraints: [] },
+              model: "qwen3.5:9b",
+              durationMs: 2,
+            }
+          : picks(request),
+      preferredSites: [hostOf(pages.carolina), hostOf(pages.bbq)],
+      autoApprove: true,
+      continues: first.job,
+      /* None, as the page sends it: the follow-up searches again because
+       * the run it follows did. */
+      intent: null,
+    });
+    expect(followUp.result.stopReason).toBe("done");
+    expect(followUp.result.intent).toMatchObject({
+      id: "online",
+      by: "follow-up",
+    });
+    const outcome = followUp.result.outcome as OnlineOutcome;
+    /* A new selection: none of the first run's picks. */
+    expect(outcome.proposed.map((item) => item.url)).toEqual([
+      pages.bbq,
+      pages.sandwiches,
+    ]);
+    expect(outcome.followUp?.shown.map((item) => item.url)).toEqual([
+      pages.carolina,
+      pages.oven,
+      pages.tacos,
+    ]);
+    /* The preferred pick imported by the curator, as a first search's… */
+    expect(await commitCount()).toBe(before + 1);
+    expect(await exists("texas-bbq-pulled-pork")).toBe(true);
+    expect(outcome.auto).toEqual([
+      expect.objectContaining({ url: pages.bbq, state: "applied" }),
+    ]);
+    /* …and the first run's preferred pick (carolina) still waits for you:
+     * the curator approves only this run's own calls. */
+    expect(await exists("carolina-pulled-pork")).toBe(false);
+    const review = await curatorReview(followUp.job, { dir, contentDirectory });
+    expect(review.pending).toBe(4);
+    /* Every held call of the conversation has its own id (Dd6): the
+     * follow-up's plan counts on from the first run's `call_plan_<n>`. */
+    const held = heldCalls(followUp.records);
+    const own = held.filter((call) => call.job === followUp.job);
+    const earlier = held.filter((call) => call.job === first.job);
+    expect(own).toHaveLength(2);
+    expect(earlier).toHaveLength(3);
+    expect(
+      own.some((call) => earlier.some((each) => each.id === call.id)),
+    ).toBe(false);
+  });
+
+  it("never approves on a follow-up that continues the open loop, the switch on", async () => {
     const pages = await fourPages();
     const first = await run(ASK, {
       chat: standInChat(PICKS),
@@ -805,6 +892,8 @@ describe("a held online run approves its preferred sources' picks (53b)", () => 
       preferredSites: [hostOf(pages.carolina)],
       autoApprove: true,
       continues: first.job,
+      /* 57d (Dd1): `any` keeps a follow-up to an online run in the loop. */
+      intent: "any",
       model: async (request) => {
         requests.push(request);
         return {

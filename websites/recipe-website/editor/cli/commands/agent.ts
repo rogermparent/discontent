@@ -11,6 +11,9 @@
  * - `--json`: one object at the end (`AgentRunOutcome`): `job`, `status`,
  *   `text`, `stopReason`, `error?`, `usage`, `turns`, `toolCalls`, `model`…
  * - `--run <id>` follows up on a run: its conversation is the history.
+ *   A follow-up to an online ask searches again (57d, Dd1): a new
+ *   selection, what it was shown before left out (`--intent any` keeps the
+ *   open loop instead).
  * - `--max-turns N` lowers E3's 40.
  * - `--newer-web-tools` (46d) gives a Claude run the newer server web
  *   tools (dynamic filtering) on a model that takes them; a follow-up keeps
@@ -234,7 +237,9 @@ export const agentCommand: CommandDef<AgentRunOutcome> = {
           ? "as asked"
           : outcome.intent.by === "default"
             ? "the default"
-            : `guessed by the ${outcome.intent.by === "model" ? "model" : "rules"}`;
+            : outcome.intent.by === "follow-up"
+              ? "searched again"
+              : `guessed by the ${outcome.intent.by === "model" ? "model" : "rules"}`;
       lines.push(
         `intent: ${INTENT_LABELS[outcome.intent.id]} (${how}${outcome.intent.why ? `: ${outcome.intent.why}` : ""})${outcome.intent.fellBack ? ` — ${outcome.intent.fellBack}` : ""}`,
       );

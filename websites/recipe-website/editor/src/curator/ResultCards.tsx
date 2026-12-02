@@ -130,7 +130,11 @@ export function cardCallIds(
       if (call) ids.add(call.id);
     }
   } else if (outcome.kind === "online") {
-    for (const item of outcome.proposed) {
+    /* 57d: a follow-up's cards hold the picks shown before, too. */
+    for (const item of [
+      ...outcome.proposed,
+      ...(outcome.followUp?.shown ?? []),
+    ]) {
       const call = importCallFor(review, item.url);
       if (call) ids.add(call.id);
     }
@@ -581,10 +585,142 @@ function OnlineResults({
   const shown = short
     ? `${outcome.proposed.length} of ${outcome.count}`
     : `${outcome.proposed.length}`;
+  /**
+   * One pick's card (51d): New, its page, the reason, what it meets, and
+   * Import / Skip — 57d: for this search's picks, and for those a
+   * follow-up's conversation was shown before.
+   */
+  const cardFor = (
+    item: OnlineOutcome["proposed"][number],
+    call: CuratorReviewCall | undefined,
+    stateId: string,
+  ) => {
+    const curator = call?.state === "applied" ? call.auto : undefined;
+    /* 53b: the curator tried and the import failed: it waits. */
+    const tried = outcome.auto?.find(
+      (auto) =>
+        auto.state === "failed" &&
+        (auto.call === call?.id || auto.url === item.url),
+    );
+    const state = curator
+      ? { tone: "done" as const, words: "Approved by the curator" }
+      : call
+        ? decidedWords(call, "Imported")
+        : written
+          ? { tone: "done" as const, words: "Imported" }
+          : undefined;
+    /* 53b: where it landed, if a taken slug moved it on apply. */
+    const slug = call?.appliedSlug ?? call?.held.slug ?? item.slug;
+    const detail = call ? detailLine(call) : undefined;
+    const renamed =
+      call?.state === "applied" && call.renamedFrom
+        ? call.chosen && slug
+          ? /* 54a (finding 4): what the person chose. */
+            chosenWords(slug, call.renamedFrom, call.taken)
+          : `Imported as “${slug}” (“${call.renamedFrom}” was taken by then)`
+        : undefined;
+    return (
+      <li
+        key={item.url}
+        data-testid="curator-online-card"
+        data-state={call?.state ?? (written ? "written" : "none")}
+        {...(curator ? { "data-approved-by": "curator" } : {})}
+        /* Not dimmed once decided: opacity took its muted lines
+         * under AA (axe); the chip and state line say it. */
+        className={card}
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="font-display font-semibold [overflow-wrap:anywhere]">
+            {item.name}
+          </p>
+          {state ? (
+            <Chip tone={state.tone}>{state.words}</Chip>
+          ) : (
+            <Chip tone="good">New</Chip>
+          )}
+        </div>
+        <PageLink url={item.url} name={item.name} />
+        {item.why && (
+          <p className="text-sm text-muted-foreground">{item.why}</p>
+        )}
+        {/* 53e (De4): what the pick said it meets of the ask. */}
+        {meetsWords(item.meets, item.misses) && (
+          <p
+            data-testid="curator-meets"
+            className="text-sm text-muted-foreground"
+          >
+            {meetsWords(item.meets, item.misses)}
+          </p>
+        )}
+        {detail && (
+          <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {detail}
+          </p>
+        )}
+        {/* 54a: held under its own slug, taken — said on the
+         * card's actions once the review is read. */}
+        {item.offerSlug &&
+          item.takenBy &&
+          item.slug &&
+          !item.renamedFrom &&
+          !call && (
+            <p
+              data-testid="curator-taken"
+              className="text-sm text-muted-foreground [overflow-wrap:anywhere]"
+            >
+              {takenWords(item.slug, item.takenBy, item.offerSlug)}
+            </p>
+          )}
+        {item.renamedFrom && item.takenBy && item.slug && (
+          <p
+            data-testid="curator-renamed"
+            className="text-sm text-muted-foreground [overflow-wrap:anywhere]"
+          >
+            {renamedWords(item.slug, item.renamedFrom, item.takenBy, {
+              held: call?.state !== "applied" && !written,
+            })}
+          </p>
+        )}
+        {tried && call?.state === "pending" && (
+          <p
+            data-testid="curator-auto-failed"
+            className="border-l-2 border-warning pl-2 text-sm"
+          >
+            The curator tried to import it from {tried.site}, a preferred
+            source, and it failed
+            {tried.error ? `: ${tried.error}` : ""}. It waits for you.
+          </p>
+        )}
+        <HeldActions
+          call={call}
+          name={item.name}
+          applyWords="Import"
+          appliedWords={
+            curator
+              ? `${AUTO_APPROVED_WORDS}${renamed ? ` — ${renamed.replace(/^Imported/, "saved")}` : ""}`
+              : (renamed ?? "Imported")
+          }
+          {...(slug
+            ? { opened: { href: `/recipe/${slug}`, words: "Open it" } }
+            : {})}
+          {...(curator && call?.commit ? { commit: call.commit } : {})}
+          live={live}
+          loaded={review !== undefined || held !== "held"}
+          written={written}
+          blocked={cardReview.blocked === true}
+          decider={decider}
+          stateId={stateId}
+        />
+      </li>
+    );
+  };
+  /* 57d (Dd1): a follow-up's new search, and what it was shown before. */
+  const again = outcome.followUp;
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid="curator-online">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <GroupHeading>
+          {again ? "Searched again · " : ""}
           {outcome.proposed.length === 0
             ? /* 53f (Df2): not "none new" when the search found nothing. */
               outcome.searchDown
@@ -600,128 +736,28 @@ function OnlineResults({
       </div>
       {outcome.proposed.length > 0 && (
         <ul className="flex flex-col gap-2.5" aria-label="New recipes, held">
-          {outcome.proposed.map((item, index) => {
-            const call = calls[index];
-            const curator = call?.state === "applied" ? call.auto : undefined;
-            /* 53b: the curator tried and the import failed: it waits. */
-            const tried = outcome.auto?.find(
-              (auto) =>
-                auto.state === "failed" &&
-                (auto.call === call?.id || auto.url === item.url),
-            );
-            const state = curator
-              ? { tone: "done" as const, words: "Approved by the curator" }
-              : call
-                ? decidedWords(call, "Imported")
-                : written
-                  ? { tone: "done" as const, words: "Imported" }
-                  : undefined;
-            /* 53b: where it landed, if a taken slug moved it on apply. */
-            const slug = call?.appliedSlug ?? call?.held.slug ?? item.slug;
-            const detail = call ? detailLine(call) : undefined;
-            const renamed =
-              call?.state === "applied" && call.renamedFrom
-                ? call.chosen && slug
-                  ? /* 54a (finding 4): what the person chose. */
-                    chosenWords(slug, call.renamedFrom, call.taken)
-                  : `Imported as “${slug}” (“${call.renamedFrom}” was taken by then)`
-                : undefined;
-            return (
-              <li
-                key={item.url}
-                data-testid="curator-online-card"
-                data-state={call?.state ?? (written ? "written" : "none")}
-                {...(curator ? { "data-approved-by": "curator" } : {})}
-                /* Not dimmed once decided: opacity took its muted lines
-                 * under AA (axe); the chip and state line say it. */
-                className={card}
-              >
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="font-display font-semibold [overflow-wrap:anywhere]">
-                    {item.name}
-                  </p>
-                  {state ? (
-                    <Chip tone={state.tone}>{state.words}</Chip>
-                  ) : (
-                    <Chip tone="good">New</Chip>
-                  )}
-                </div>
-                <PageLink url={item.url} name={item.name} />
-                {item.why && (
-                  <p className="text-sm text-muted-foreground">{item.why}</p>
-                )}
-                {/* 53e (De4): what the pick said it meets of the ask. */}
-                {meetsWords(item.meets, item.misses) && (
-                  <p
-                    data-testid="curator-meets"
-                    className="text-sm text-muted-foreground"
-                  >
-                    {meetsWords(item.meets, item.misses)}
-                  </p>
-                )}
-                {detail && (
-                  <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                    {detail}
-                  </p>
-                )}
-                {/* 54a: held under its own slug, taken — said on the
-                 * card's actions once the review is read. */}
-                {item.offerSlug &&
-                  item.takenBy &&
-                  item.slug &&
-                  !item.renamedFrom &&
-                  !call && (
-                    <p
-                      data-testid="curator-taken"
-                      className="text-sm text-muted-foreground [overflow-wrap:anywhere]"
-                    >
-                      {takenWords(item.slug, item.takenBy, item.offerSlug)}
-                    </p>
-                  )}
-                {item.renamedFrom && item.takenBy && item.slug && (
-                  <p
-                    data-testid="curator-renamed"
-                    className="text-sm text-muted-foreground [overflow-wrap:anywhere]"
-                  >
-                    {renamedWords(item.slug, item.renamedFrom, item.takenBy, {
-                      held: call?.state !== "applied" && !written,
-                    })}
-                  </p>
-                )}
-                {tried && call?.state === "pending" && (
-                  <p
-                    data-testid="curator-auto-failed"
-                    className="border-l-2 border-warning pl-2 text-sm"
-                  >
-                    The curator tried to import it from {tried.site}, a
-                    preferred source, and it failed
-                    {tried.error ? `: ${tried.error}` : ""}. It waits for you.
-                  </p>
-                )}
-                <HeldActions
-                  call={call}
-                  name={item.name}
-                  applyWords="Import"
-                  appliedWords={
-                    curator
-                      ? `${AUTO_APPROVED_WORDS}${renamed ? ` — ${renamed.replace(/^Imported/, "saved")}` : ""}`
-                      : (renamed ?? "Imported")
-                  }
-                  {...(slug
-                    ? { opened: { href: `/recipe/${slug}`, words: "Open it" } }
-                    : {})}
-                  {...(curator && call?.commit ? { commit: call.commit } : {})}
-                  live={live}
-                  loaded={review !== undefined || held !== "held"}
-                  written={written}
-                  blocked={cardReview.blocked === true}
-                  decider={decider}
-                  stateId={`${prefix}-state-${index}`}
-                />
-              </li>
-            );
-          })}
+          {outcome.proposed.map((item, index) =>
+            cardFor(item, calls[index], `${prefix}-state-${index}`),
+          )}
         </ul>
+      )}
+      {again && again.shown.length > 0 && (
+        /* 57d (Dd5): left out of this search; still yours to decide. */
+        <div
+          className="flex flex-col gap-2.5"
+          data-testid="curator-shown-before"
+        >
+          <GroupHeading>Shown before · left out of this search</GroupHeading>
+          <ul className="flex flex-col gap-2.5" aria-label="Shown before">
+            {again.shown.map((item, index) =>
+              cardFor(
+                item,
+                importCallFor(review, item.url),
+                `${prefix}-shown-${index}`,
+              ),
+            )}
+          </ul>
+        </div>
       )}
       {outcome.close.length > 0 && (
         <>

@@ -1,0 +1,1016 @@
+// @vitest-environment node
+//
+// 57d: a follow-up to an online run searches again (Dd1) — on a stand-in
+// model, never a real one (D5). Pinned: which follow-ups route online
+// (`followUpIntent`, `intentAtStart`, `settleIntent`, `startAgentRun`), the
+// conversation read from the job store (`onlineChain`), the follow-up's ask
+// read beside the earlier one and settled in code (`mergeFollowRead`,
+// Dd2–Dd4), the pages shown before left out (Dd5), the plan's call ids
+// counted on (Dd6), and the whole run end to end through `runAgentJob`: a
+// fresh `online` outcome, its held imports, none of the earlier picks. The
+// pages and the web search are served on 127.0.0.1, as
+// `curatorIntents.test.ts` serves them. 53b's self-approval on a follow-up
+// (Dd7) is pinned in `curatorAutoApprove.test.ts`.
+
+import { mkdtemp, rm, writeFile } from "fs-extra";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "os";
+import { join } from "path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
+
+import {
+  runAgentJob,
+  type AgentJobResult,
+  type AgentJobSpec,
+} from "../websites/recipe-website/editor/controller/agent/job";
+import { startAgentRun } from "../websites/recipe-website/editor/controller/agent/runs";
+import {
+  FOLLOW_UP_ONLINE_WHY,
+  ONLINE_NO_SEARCH,
+  followUpIntent,
+  intentAtStart,
+  type AgentIntentChoice,
+} from "../websites/recipe-website/editor/controller/agent/intents/guess";
+import { settleIntent } from "../websites/recipe-website/editor/controller/agent/intents/classify";
+import {
+  FOLLOW_CONSTRAINTS_MAX,
+  followReadUser,
+  followSubject,
+  followUpCount,
+  heldImportsIn,
+  mergeFollowRead,
+  mergeShown,
+  onlineChain,
+  planCallsIn,
+  type OnlineFollowUp,
+} from "../websites/recipe-website/editor/controller/agent/intents/onlineFollow";
+import {
+  onlineAnswer,
+  type OnlineOutcome,
+} from "../websites/recipe-website/editor/controller/agent/intents/online";
+import {
+  historyOf,
+  readTranscriptText,
+  transcriptRecords,
+  type TranscriptRecord,
+} from "../websites/recipe-website/editor/controller/agent/transcript";
+import { heldCalls } from "../websites/recipe-website/editor/controller/agent/held";
+import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
+import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
+import { NO_JOB } from "../websites/recipe-website/editor/controller/jobs/context";
+import {
+  jobLabel,
+  jobResources,
+  jobTier,
+} from "../websites/recipe-website/editor/controller/jobs/kinds";
+import { runJob } from "../websites/recipe-website/editor/controller/jobs/run";
+import type {
+  ChatJsonRequest,
+  ChatJsonResult,
+} from "../websites/recipe-website/editor/controller/llm/client";
+import type {
+  ChatToolsRequest,
+  ChatToolsResult,
+} from "../websites/recipe-website/editor/controller/llm/tools";
+import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
+
+const MODEL_URL = "http://model.test:11434";
+
+/* ------------------------------------------------------------------ */
+/* Which follow-ups search again                                       */
+/* ------------------------------------------------------------------ */
+
+describe("which follow-ups search again (Dd1)", () => {
+  it("takes online when asked or after an online run, and leaves the rest to Db2", () => {
+    expect(followUpIntent("online", false)).toEqual({
+      id: "online",
+      by: "asked",
+    });
+    for (const asked of [undefined, "auto"] as const) {
+      expect(followUpIntent(asked, true)).toEqual({
+        id: "online",
+        by: "follow-up",
+        why: FOLLOW_UP_ONLINE_WHY,
+      });
+      expect(followUpIntent(asked, false)).toBeUndefined();
+    }
+    /* `any` asks for the loop by name; the rest are refused at the start. */
+    expect(followUpIntent("any", true)).toBeUndefined();
+    expect(followUpIntent("plan", true)).toBeUndefined();
+  });
+
+  it("says so in the start answer, falling back where there is no web search", () => {
+    const ask = "I'd like ones that make the dough";
+    expect(
+      intentAtStart(undefined, ask, {
+        followUp: true,
+        search: true,
+        followsOnline: true,
+      }),
+    ).toEqual({
+      intent: { id: "online", by: "follow-up", why: FOLLOW_UP_ONLINE_WHY },
+    });
+    expect(
+      intentAtStart("online", ask, { followUp: true, search: false }),
+    ).toEqual({
+      intent: { id: "online", by: "asked", fellBack: ONLINE_NO_SEARCH },
+    });
+    /* A follow-up to anything else: the loop, as before (Db2). */
+    expect(
+      intentAtStart(undefined, ask, {
+        followUp: true,
+        search: true,
+        followsOnline: false,
+      }),
+    ).toEqual({});
+    expect(
+      intentAtStart("any", ask, {
+        followUp: true,
+        search: true,
+        followsOnline: true,
+      }),
+    ).toEqual({ intent: { id: "any", by: "asked" } });
+  });
+
+  it("settles the same in the job, before the rules", async () => {
+    const chat = vi.fn(async (): Promise<ChatJsonResult> => {
+      throw new Error("no classify call on a follow-up");
+    });
+    const config = {
+      url: MODEL_URL,
+      model: "qwen3.5:9b",
+      api: "ollama" as const,
+    };
+    const options = { config, job: NO_JOB, chat, followUp: true };
+    expect(
+      await settleIntent(undefined, "ones made in the oven", {
+        ...options,
+        followsOnline: true,
+      }),
+    ).toMatchObject({ id: "online", by: "follow-up" });
+    expect(
+      await settleIntent("auto", "ones made in the oven", {
+        ...options,
+        followsOnline: false,
+      }),
+    ).toMatchObject({ id: "any", by: "default" });
+    expect(
+      await settleIntent(undefined, "ones made in the oven", options),
+    ).toBeUndefined();
+    expect(chat).not.toHaveBeenCalled();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The conversation, from the job store                                */
+/* ------------------------------------------------------------------ */
+
+let dir: string;
+let contentDirectory: string;
+let ctx: CurationContext;
+const servers: Server[] = [];
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "onlinefollow-jobs-"));
+  contentDirectory = await mkdtemp(join(tmpdir(), "onlinefollow-content-"));
+  ctx = { contentDirectory };
+  vi.stubEnv("RECIPE_JOBS_DIR", dir);
+  vi.stubEnv("CONTENT_DIRECTORY", contentDirectory);
+  vi.stubEnv("RECIPE_LLM_API", "");
+  vi.stubEnv("RECIPE_LLM_URL", MODEL_URL);
+  vi.stubEnv("RECIPE_LLM_MODEL", "qwen3.5:9b");
+  vi.stubEnv("RECIPE_AGENT_MODEL", "");
+  vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "");
+  vi.stubEnv("RECIPE_SEARCH_URL", "");
+  vi.stubEnv("RECIPE_POLITE_GAP_MS", "0");
+  setFetchGuardTesting({ allowHosts: ["127.0.0.1"] });
+});
+
+afterEach(async () => {
+  setFetchGuardTesting(undefined);
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  await Promise.all(
+    servers
+      .splice(0)
+      .map((server) => new Promise((resolve) => server.close(resolve))),
+  );
+  await closeCachedEnvironments();
+  await rm(dir, { recursive: true, force: true });
+  await rm(contentDirectory, { recursive: true, force: true });
+});
+
+/** A run's id: a ULID-shaped name, `n` from 1 to 9. */
+const jobId = (n: number) => `01JD57D000000000000000000${n}`;
+
+/** An agent run's meta in the job store, as `runJob` would leave it. */
+async function meta(
+  n: number,
+  {
+    prompt,
+    continues,
+    intent,
+    outcome,
+  }: {
+    prompt: string;
+    continues?: number;
+    intent?: Record<string, unknown>;
+    outcome?: Record<string, unknown>;
+  },
+) {
+  await writeFile(
+    join(dir, `${jobId(n)}.meta.json`),
+    JSON.stringify({
+      id: jobId(n),
+      kind: "agent",
+      label: `ask: ${prompt}`,
+      status: "done",
+      spec: {
+        kind: "agent",
+        contentDirectory,
+        prompt,
+        ...(continues ? { continues: jobId(continues) } : {}),
+      },
+      result: {
+        text: "done",
+        stopReason: "done",
+        ...(intent ? { intent } : {}),
+        ...(outcome ? { outcome } : {}),
+      },
+    }),
+  );
+}
+
+const online = (urls: string[], extra: Record<string, unknown> = {}) => ({
+  kind: "online",
+  subject: "pizza dough pinwheels",
+  count: 3,
+  proposed: urls.map((url, index) => ({
+    url,
+    name: `Pinwheels ${index + 1}`,
+    slug: `pinwheels-${index + 1}`,
+  })),
+  close: [],
+  had: [],
+  ...extra,
+});
+
+describe("the online conversation a follow-up continues (onlineChain)", () => {
+  const FIRST =
+    "Find a new recipe for a pizza dough pinwheel, maybe with greens";
+
+  it("reads the first ask, the newest read and every page shown", async () => {
+    await meta(1, {
+      prompt: FIRST,
+      intent: { id: "online", by: "asked" },
+      outcome: online(["https://a.test/1", "https://b.test/2/"], {
+        constraints: ["includes greens"],
+      }),
+    });
+    expect(await onlineChain(dir, jobId(1))).toEqual({
+      first: FIRST,
+      read: {
+        subject: "pizza dough pinwheels",
+        count: 3,
+        constraints: ["includes greens"],
+      },
+      shown: [
+        { url: "https://a.test/1", name: "Pinwheels 1", slug: "pinwheels-1" },
+        { url: "https://b.test/2/", name: "Pinwheels 2", slug: "pinwheels-2" },
+      ],
+    });
+    /* A follow-up that searched again: its read is the newest, and its
+     * picks join the earlier ones (a page shown twice, once). */
+    await meta(2, {
+      prompt: "ones that make the dough",
+      continues: 1,
+      intent: { id: "online", by: "follow-up" },
+      outcome: online(["https://c.test/3", "https://b.test/2"], {
+        constraints: ["makes the dough", "includes greens"],
+      }),
+    });
+    const chain = await onlineChain(dir, jobId(2));
+    expect(chain?.first).toBe(FIRST);
+    expect(chain?.read?.constraints).toEqual([
+      "makes the dough",
+      "includes greens",
+    ]);
+    expect(chain?.shown.map((item) => item.url)).toEqual([
+      "https://a.test/1",
+      "https://b.test/2/",
+      "https://c.test/3",
+    ]);
+  });
+
+  it("passes over a follow-up that only carried it on (Roger's chain, before 57d)", async () => {
+    await meta(1, {
+      prompt: FIRST,
+      intent: { id: "online", by: "asked" },
+      outcome: online(["https://a.test/1"]),
+    });
+    /* 01M8TAW55MCBNQ0FTC6M06V7N2: no intent of its own, the open loop. */
+    await meta(2, { prompt: "ones that make the dough", continues: 1 });
+    /* …or Db2's loop, when it said `auto`. */
+    await meta(3, {
+      prompt: "and with spinach",
+      continues: 2,
+      intent: {
+        id: "any",
+        by: "default",
+        why: "a follow-up continues the conversation",
+      },
+    });
+    for (const n of [2, 3]) {
+      expect((await onlineChain(dir, jobId(n)))?.first).toBe(FIRST);
+    }
+  });
+
+  it("is no online conversation when the first run that decided was not online", async () => {
+    /* Organize, then a follow-up. */
+    await meta(1, {
+      prompt: "tag my soups as winter",
+      intent: { id: "organize", by: "rules" },
+    });
+    await meta(2, { prompt: "and the stews", continues: 1 });
+    /* Online, then a follow-up that asked for the loop by name. */
+    await meta(3, {
+      prompt: FIRST,
+      intent: { id: "online", by: "asked" },
+      outcome: online(["https://a.test/1"]),
+    });
+    await meta(4, {
+      prompt: "import the first",
+      continues: 3,
+      intent: { id: "any", by: "asked" },
+    });
+    /* Online that fell back to the loop (no web search), and a compound
+     * ask whose intent guessed online. */
+    await meta(5, {
+      prompt: FIRST,
+      intent: { id: "online", by: "asked", fellBack: ONLINE_NO_SEARCH },
+    });
+    await meta(6, {
+      prompt: FIRST,
+      intent: { id: "online", by: "rules" },
+      outcome: { kind: "parts", parts: [] },
+    });
+    for (const n of [1, 2, 4, 5, 6]) {
+      expect(await onlineChain(dir, jobId(n)), `run ${n}`).toBeUndefined();
+    }
+    /* A run that is not there, or no ULID. */
+    expect(await onlineChain(dir, jobId(9))).toBeUndefined();
+    expect(await onlineChain(dir, "x")).toBeUndefined();
+  });
+});
+
+describe("the conversation's transcript (Dd5, Dd6)", () => {
+  const record = (job: string, message: unknown) =>
+    ({
+      t: "2026-12-02T10:00:00.000Z",
+      type: "message",
+      job,
+      message,
+    }) as unknown as TranscriptRecord;
+  const records = [
+    record("A", {
+      role: "assistant",
+      text: "",
+      toolCalls: [
+        {
+          id: "call_plan_17",
+          name: "recipe_import",
+          input: { url: "https://a.test/1" },
+        },
+      ],
+    }),
+    record("A", {
+      role: "tool",
+      toolCallId: "call_plan_17",
+      name: "recipe_import",
+      content: "{}",
+      held: { url: "https://a.test/1", name: "One", slug: "one" },
+    }),
+    /* A loop follow-up's own import: its id is the model's. */
+    record("B", {
+      role: "assistant",
+      text: "",
+      toolCalls: [
+        {
+          id: "toolu_01",
+          name: "recipe_import",
+          input: { url: "https://b.test/2" },
+        },
+        { id: "call_plan_3", name: "page_inspect", input: { url: "x" } },
+      ],
+    }),
+    record("B", {
+      role: "tool",
+      toolCallId: "toolu_01",
+      name: "recipe_import",
+      content: "{}",
+      held: { name: "Two" },
+    }),
+    /* A read, not held: never "shown". */
+    record("B", {
+      role: "tool",
+      toolCallId: "call_plan_3",
+      name: "page_inspect",
+      content: "{}",
+    }),
+  ];
+
+  it("finds every held import, a loop's too", () => {
+    expect(heldImportsIn(records)).toEqual([
+      { url: "https://a.test/1", name: "One", slug: "one" },
+      { url: "https://b.test/2", name: "Two" },
+    ]);
+    /* Joined with an outcome's picks, a page once (by its source key). */
+    expect(
+      mergeShown(
+        [{ url: "https://a.test/1/", name: "One" }],
+        heldImportsIn(records),
+      ).map((item) => item.url),
+    ).toEqual(["https://a.test/1/", "https://b.test/2"]);
+  });
+
+  it("counts a plan's calls on from the highest", () => {
+    expect(planCallsIn(records)).toBe(17);
+    expect(planCallsIn([])).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The follow-up's ask, read with the earlier one                      */
+/* ------------------------------------------------------------------ */
+
+describe("the follow-up's read, settled in code (Dd2–Dd4)", () => {
+  const follow: OnlineFollowUp = {
+    first:
+      "Find a new recipe for a pizza dough pinwheel that I can integrate a quick spicy mayo dressing I made into the filling of, maybe with greens",
+    read: {
+      subject: "pizza dough pinwheels",
+      count: 3,
+      constraints: ["filling includes spicy mayo dressing", "includes greens"],
+    },
+    shown: [],
+  };
+  const ROGER =
+    "I'd like ones that have you make the pizza dough, not ones that just have pizza dough as an ingredient";
+
+  it("labels the earlier ask, its read and the follow-up, each on its own line", () => {
+    const user = followReadUser(follow, ROGER);
+    expect(user.split("\n")).toEqual([
+      `Earlier ask: ${follow.first}`,
+      "Read as: the dish “pizza dough pinwheels”, 3 recipes, each must meet: filling includes spicy mayo dressing; includes greens",
+      `Follow-up: ${ROGER}`,
+    ]);
+  });
+
+  it("keeps the earlier dish and count, and puts the follow-up's wishes first", () => {
+    const merged = mergeFollowRead(
+      {
+        subject: "pizza dough",
+        count: 5,
+        constraints: [
+          "makes the pizza dough from scratch",
+          "not store-bought dough",
+          "Includes greens",
+        ],
+      },
+      follow,
+      ROGER,
+    );
+    expect(merged).toEqual({
+      subject: "pizza dough pinwheels",
+      count: 3,
+      constraints: [
+        "makes the pizza dough from scratch",
+        "not store-bought dough",
+        "Includes greens",
+        "filling includes spicy mayo dressing",
+      ],
+      added: ["makes the pizza dough from scratch", "not store-bought dough"],
+      newDish: false,
+    });
+  });
+
+  it("takes the follow-up's own count", () => {
+    for (const [words, count] of [
+      ["2 more like that", 2],
+      ["five more please", 5],
+      ["give me 4 recipes with spinach", 4],
+      ["ones with spinach", 3],
+    ] as const) {
+      expect(
+        mergeFollowRead(
+          { subject: "pinwheels", count: 7, constraints: [] },
+          follow,
+          words,
+        ).count,
+        words,
+      ).toBe(count);
+    }
+    expect(followUpCount("and two others")).toBe(2);
+    expect(followUpCount("more like that")).toBeUndefined();
+  });
+
+  it("changes the dish only when the follow-up names another, dropping the old dish's wishes", () => {
+    const calzones = mergeFollowRead(
+      { subject: "calzones", count: 3, constraints: ["with spinach"] },
+      follow,
+      "actually, find me calzones instead",
+    );
+    expect(calzones).toMatchObject({
+      subject: "calzones",
+      newDish: true,
+      constraints: ["with spinach"],
+    });
+    /* A dish the follow-up never names is the model's drift: kept. */
+    expect(followSubject("pizza dough pinwheels", "stromboli", ROGER)).toBe(
+      "pizza dough pinwheels",
+    );
+    expect(followSubject(undefined, "stromboli", "stromboli")).toBe(
+      "stromboli",
+    );
+    expect(followSubject("pinwheels", undefined, "x")).toBe("pinwheels");
+  });
+
+  it("keeps the earlier read when the read fails, and bounds the constraints", () => {
+    expect(mergeFollowRead(undefined, follow, ROGER)).toEqual({
+      subject: "pizza dough pinwheels",
+      count: 3,
+      constraints: follow.read!.constraints,
+      added: [],
+      newDish: false,
+    });
+    const many = mergeFollowRead(
+      {
+        subject: "pinwheels",
+        count: 3,
+        constraints: ["a", "b", "c", "d", "e"],
+      },
+      {
+        ...follow,
+        read: { ...follow.read!, constraints: ["f", "g", "h"] },
+      },
+      "x",
+    );
+    /* At most four from the read, then the earlier ones, to the cap. */
+    expect(many.constraints).toEqual(["a", "b", "c", "d", "f", "g"]);
+    expect(many.constraints).toHaveLength(FOLLOW_CONSTRAINTS_MAX);
+  });
+
+  it("says it searched again, and what it left out", () => {
+    const outcome: OnlineOutcome = {
+      kind: "online",
+      subject: "pizza dough pinwheels",
+      count: 3,
+      proposed: [],
+      close: [],
+      had: [],
+      followUp: {
+        after: follow.first,
+        shown: [
+          { url: "https://a.test/1", name: "One" },
+          { url: "https://b.test/2", name: "Two" },
+        ],
+      },
+    };
+    expect(onlineAnswer(outcome, [], [], true).split("\n")).toEqual([
+      "Searched again, leaving out the 2 recipes shown before.",
+      "",
+      "I found no other new “pizza dough pinwheels” recipes to import.",
+      "",
+      "**Heads up:** I found 0 of the 3 you asked for that you don't already have.",
+    ]);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* End to end                                                          */
+/* ------------------------------------------------------------------ */
+
+/** A JSON-LD recipe page. */
+function recipePage(name: string): string {
+  const node = {
+    "@context": "https://schema.org",
+    "@type": "Recipe",
+    name,
+    description: `${name}, done well.`,
+    recipeYield: "6 servings",
+    totalTime: "PT4H",
+    recipeIngredient: ["4 lb pork shoulder", "1 tbsp salt", "1 cup sauce"],
+    recipeInstructions: [
+      { "@type": "HowToStep", text: "Season the pork." },
+      { "@type": "HowToStep", text: "Cook it low and slow, then shred." },
+    ],
+  };
+  return `<!doctype html><html><head><title>${name}</title><script type="application/ld+json">${JSON.stringify(node)}</script></head><body><h1>${name}</h1></body></html>`;
+}
+
+/** One server a site (several sites on loopback), a page at `/<name>`; its URL. */
+async function site(name: string, title: string): Promise<string> {
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname !== `/${name}`) {
+      response.writeHead(404).end("not found");
+      return;
+    }
+    response
+      .writeHead(200, { "content-type": "text/html" })
+      .end(recipePage(title));
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/${name}`;
+}
+
+/** SearXNG's stand-in: every open-web query answers `pages`; the queries asked. */
+async function searxng(pages: { title: string; url: string }[]) {
+  const queries: string[] = [];
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const q = url.searchParams.get("q") ?? "";
+    queries.push(q);
+    const results = q.includes("site:") ? [] : pages;
+    response.writeHead(200, { "content-type": "application/json" }).end(
+      JSON.stringify({
+        results: results.map((row) => ({ ...row, content: "pork" })),
+      }),
+    );
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  vi.stubEnv(
+    "RECIPE_SEARCH_URL",
+    `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+  );
+  return queries;
+}
+
+/** The stand-in's answers by schema name; the requests it saw. */
+function standInChat(answers: Record<string, unknown>) {
+  const calls: ChatJsonRequest[] = [];
+  const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
+    calls.push(request);
+    if (!(request.schemaName! in answers)) {
+      throw new Error(`no stand-in answer for ${request.schemaName}`);
+    }
+    return {
+      data: answers[request.schemaName!],
+      model: "qwen3.5:9b",
+      durationMs: 2,
+      promptTokens: 50,
+      outputTokens: 10,
+    };
+  };
+  return { chat, calls };
+}
+
+/** The loop's stand-in: one answer, no tools; the requests it saw. */
+function standInLoop(text = "Done in the loop.") {
+  const requests: ChatToolsRequest[] = [];
+  const model = async (request: ChatToolsRequest): Promise<ChatToolsResult> => {
+    requests.push(request);
+    return {
+      message: { role: "assistant", text, toolCalls: [] },
+      usage: {
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        webSearchRequests: 0,
+        webFetchRequests: 0,
+      },
+      stop: "end",
+      durationMs: 1,
+    } as ChatToolsResult;
+  };
+  return { model, requests };
+}
+
+async function run(
+  prompt: string,
+  intent: AgentIntentChoice | undefined,
+  standIn: NonNullable<Parameters<typeof runAgentJob>[1]["standIn"]>,
+  extra: Partial<AgentJobSpec> = {},
+): Promise<{
+  job: string;
+  result: AgentJobResult;
+  records: TranscriptRecord[];
+}> {
+  const spec: AgentJobSpec = {
+    kind: "agent",
+    contentDirectory,
+    prompt,
+    hold: true,
+    ...(intent ? { intent } : {}),
+    ...extra,
+  };
+  const outcome = await runJob(
+    {
+      kind: "agent",
+      label: jobLabel(spec),
+      spec,
+      tier: jobTier(spec),
+      resources: jobResources(spec),
+    },
+    (job) =>
+      runAgentJob(spec, {
+        ctx,
+        job,
+        dir,
+        testing: { allowHosts: ["127.0.0.1"] },
+        /* Never the real settings: no preferred site. */
+        standIn: { preferredSites: [], ...standIn },
+      }),
+    { dir, mirror: null },
+  );
+  const text = (await readTranscriptText(dir, outcome.job)) ?? "";
+  return {
+    job: outcome.job,
+    result: outcome.result as AgentJobResult,
+    records: transcriptRecords(text),
+  };
+}
+
+/** The URLs a run's own `tool` calls named. */
+function urlsCalled(records: TranscriptRecord[], job: string, tool: string) {
+  return historyOf(records.filter((record) => record.job === job)).flatMap(
+    (message) =>
+      message.role === "assistant"
+        ? message.toolCalls
+            .filter((call) => call.name === tool)
+            .map((call) => (call.input as { url: string }).url)
+        : [],
+  );
+}
+
+describe("a follow-up to an online run, end to end", () => {
+  const ASK = "3 pulled pork recipes I don't already have";
+
+  async function fivePages() {
+    const pages = {
+      carolina: await site("carolina", "Carolina Pulled Pork"),
+      oven: await site("oven", "Oven Pulled Pork Shoulder"),
+      tacos: await site("tacos", "Pulled Pork Tacos"),
+      sandwiches: await site("sandwiches", "Oven Pulled Pork Sandwiches"),
+      smoked: await site("smoked", "Smoked Pulled Pork Butt"),
+    };
+    const queries = await searxng([
+      { title: "Carolina Pulled Pork", url: pages.carolina },
+      { title: "Oven Pulled Pork Shoulder", url: pages.oven },
+      { title: "Pulled Pork Tacos", url: pages.tacos },
+      { title: "Oven Pulled Pork Sandwiches", url: pages.sandwiches },
+      { title: "Smoked Pulled Pork Butt", url: pages.smoked },
+    ]);
+    /* A recipe of yours, so the index exists (F30), close to none of them. */
+    await createRecipe(ctx, { name: "Beef Stew", date: 1_000 });
+    return { pages, queries };
+  }
+
+  it("searches again: the earlier ask read beside it, a new selection, its own held imports", async () => {
+    const { pages, queries } = await fivePages();
+    const first = await run(ASK, "auto", {
+      chat: standInChat({
+        intent_online_ask: {
+          subject: "pulled pork",
+          count: 3,
+          constraints: [],
+        },
+        intent_online_pick: {
+          picks: [
+            { n: 1, why: "a vinegar sauce" },
+            { n: 2, why: "an overnight oven method" },
+            { n: 3, why: "a taco night" },
+          ],
+        },
+      }).chat,
+    });
+    const earlier = (first.result.outcome as OnlineOutcome).proposed.map(
+      (item) => item.url,
+    );
+    expect(earlier).toEqual([pages.carolina, pages.oven, pages.tacos]);
+    const asked = queries.length;
+
+    /* As the page sends a follow-up: its words and the run, no intent. */
+    const { chat, calls } = standInChat({
+      intent_online_follow: {
+        subject: "oven pulled pork",
+        count: 3,
+        constraints: ["made in the oven"],
+      },
+      intent_online_pick: {
+        picks: [
+          { n: 1, why: "oven-braised", meets: ["A"] },
+          { n: 2, why: "smoked", meets: [] },
+        ],
+      },
+    });
+    const ROGER = "I'd like ones made in the oven";
+    const { job, result, records } = await run(
+      ROGER,
+      undefined,
+      { chat },
+      { continues: first.job },
+    );
+    expect(result.stopReason).toBe("done");
+    expect(result.intent).toEqual({
+      id: "online",
+      by: "follow-up",
+      why: FOLLOW_UP_ONLINE_WHY,
+    });
+    expect(
+      records.find((record) => record.type === "start" && record.job === job),
+    ).toMatchObject({ intent: { id: "online", by: "follow-up" } });
+
+    /* One read of both asks, labelled; the pick sees both on one line. */
+    expect(calls.map((call) => call.schemaName)).toEqual([
+      "intent_online_follow",
+      "intent_online_pick",
+    ]);
+    expect(calls[0].user.split("\n")).toEqual([
+      `Earlier ask: ${ASK}`,
+      "Read as: the dish “pulled pork”, 3 recipes",
+      `Follow-up: ${ROGER}`,
+    ]);
+    expect(calls[1].user).toContain(`Ask: ${ASK} — then: ${ROGER}\n`);
+    expect(calls[1].user).toContain("A. made in the oven");
+    /* The earlier dish kept (the read only narrowed it); the queries carry
+     * the follow-up's wish. */
+    expect(queries.slice(asked)).toContain("pulled pork recipe oven");
+
+    /* A new selection: the earlier picks never read, never held again. */
+    for (const url of earlier) {
+      expect(urlsCalled(records, job, "page_inspect")).not.toContain(url);
+      expect(urlsCalled(records, job, "recipe_import")).not.toContain(url);
+    }
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome).toMatchObject({
+      kind: "online",
+      subject: "pulled pork",
+      count: 3,
+      constraints: ["made in the oven"],
+      followUp: { after: ASK },
+    });
+    expect(outcome.followUp?.shown.map((item) => item.url)).toEqual(earlier);
+    expect(outcome.proposed.map((item) => item.url)).toEqual([
+      pages.sandwiches,
+      pages.smoked,
+    ]);
+    expect(outcome.proposed[0]).toMatchObject({
+      meets: ["made in the oven"],
+      misses: [],
+    });
+    expect(result.text.split("\n")[0]).toBe(
+      "Searched again, leaving out the 3 recipes shown before.",
+    );
+
+    /* Its imports held, each its own call: the plan counted on from the
+     * first run's call ids (Dd6). */
+    const held = heldCalls(records);
+    const own = held.filter((call) => call.job === job);
+    expect(own.map((call) => (call.input as { url: string }).url)).toEqual([
+      pages.sandwiches,
+      pages.smoked,
+    ]);
+    expect(held.filter((call) => call.job === first.job)).toHaveLength(3);
+    expect(new Set(held.map((call) => call.id)).size).toBe(5);
+    for (const call of own) {
+      expect(call.id).toMatch(/^call_plan_\d+$/);
+      expect(call.held.url).toBeDefined();
+    }
+  });
+
+  it("a follow-up to a follow-up that searched again searches again, leaving out both", async () => {
+    const { pages } = await fivePages();
+    /* No number in the words: the read's 2 stands. */
+    const TWO = "pulled pork recipes I don't already have";
+    const first = await run(TWO, "online", {
+      chat: standInChat({
+        intent_online_ask: {
+          subject: "pulled pork",
+          count: 2,
+          constraints: [],
+        },
+        intent_online_pick: {
+          picks: [
+            { n: 1, why: "a" },
+            { n: 2, why: "b" },
+          ],
+        },
+      }).chat,
+    });
+    const second = await run(
+      "2 more",
+      undefined,
+      {
+        chat: standInChat({
+          intent_online_follow: {
+            subject: "pulled pork",
+            count: 2,
+            constraints: [],
+          },
+          intent_online_pick: {
+            picks: [
+              { n: 1, why: "c" },
+              { n: 2, why: "d" },
+            ],
+          },
+        }).chat,
+      },
+      { continues: first.job },
+    );
+    expect((second.result.outcome as OnlineOutcome).proposed).toHaveLength(2);
+    const third = await run(
+      "and one more",
+      undefined,
+      {
+        chat: standInChat({
+          intent_online_follow: {
+            subject: "pulled pork",
+            count: 1,
+            constraints: [],
+          },
+        }).chat,
+      },
+      { continues: second.job },
+    );
+    expect(third.result.intent).toMatchObject({ by: "follow-up" });
+    const outcome = third.result.outcome as OnlineOutcome;
+    expect(outcome.followUp?.shown.map((item) => item.url)).toEqual([
+      pages.carolina,
+      pages.oven,
+      pages.tacos,
+      pages.sandwiches,
+    ]);
+    expect(outcome.followUp?.after).toBe(TWO);
+    /* Only the fifth page is left. */
+    expect(outcome.proposed.map((item) => item.url)).toEqual([pages.smoked]);
+  });
+
+  it("a follow-up to a loop run, or one that asks for the loop, continues the loop", async () => {
+    await fivePages();
+    const loop = standInLoop();
+    const organize = await run("tag my soups as winter", "auto", {
+      model: loop.model,
+    });
+    expect(organize.result.intent).toMatchObject({ id: "organize" });
+    const next = standInLoop("More tags.");
+    const followUp = await run(
+      "and the stews",
+      undefined,
+      { model: next.model },
+      { continues: organize.job },
+    );
+    expect(next.requests).toHaveLength(1);
+    expect(followUp.result.intent).toBeUndefined();
+    expect(followUp.result.outcome).toBeUndefined();
+
+    /* After an online run, `any` keeps the loop. */
+    const first = await run(ASK, "online", {
+      chat: standInChat({
+        intent_online_ask: {
+          subject: "pulled pork",
+          count: 3,
+          constraints: [],
+        },
+        intent_online_pick: { picks: [{ n: 1, why: "a" }] },
+      }).chat,
+    });
+    const anyLoop = standInLoop("As you like.");
+    const asked = await run(
+      "import the first",
+      "any",
+      { model: anyLoop.model },
+      { continues: first.job },
+    );
+    expect(anyLoop.requests).toHaveLength(1);
+    expect(asked.result.intent).toEqual({ id: "any", by: "asked" });
+    expect(asked.result.outcome).toBeUndefined();
+  });
+
+  it("takes online by name on a follow-up, and refuses another intent", async () => {
+    const refused = await startAgentRun(ctx, {
+      prompt: "more",
+      runId: "x",
+      intent: "plan",
+    }).catch((error: unknown) => error);
+    expect(String((refused as Error).message)).toMatch(
+      /follow-up continues the conversation/,
+    );
+    /* `online` passes the check (and then finds no run "x"). */
+    const taken = await startAgentRun(ctx, {
+      prompt: "more",
+      runId: "x",
+      intent: "online",
+    }).catch((error: unknown) => error);
+    expect(taken).toBeInstanceOf(Error);
+    expect(String((taken as Error).message)).not.toMatch(
+      /follow-up continues the conversation/,
+    );
+  });
+});

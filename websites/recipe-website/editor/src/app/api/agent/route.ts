@@ -11,7 +11,9 @@
  * `any` or `auto` (a guess): all but `organize` and `any` run as plans in
  * code (54c added the middle three), the answer carries the intent as it
  * stands (`intent`, or `intentPending` when the model will classify it);
- * unset is the open loop, as before. A follow-up takes `any` or `auto`.
+ * unset is the open loop, as before. A follow-up takes `any`, `auto` or
+ * (57d, Dd1) `online`; one to an online run searches again unless it says
+ * `any`.
  * `newerWebTools: true` (46d) gives a Claude run the newer server web tools
  * (dynamic filtering) on a model that takes them (`takesNewerWebTools`); a
  * follow-up of such a run keeps them, and any other model — a Haiku, a

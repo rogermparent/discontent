@@ -128,6 +128,11 @@ interface RunStub {
   reviewNotes?: Record<string, unknown>[];
   /** The job's top-level step lines, in order. */
   lines: { step: string; data?: Record<string, unknown>; ok?: boolean }[];
+  /**
+   * 57d: the run this one follows up (ended): its records come first in
+   * this one's transcript (Ec3), and its held calls are in the review.
+   */
+  continues?: RunStub;
 }
 
 const USAGE = {
@@ -165,12 +170,15 @@ function jobLines(run: RunStub, upTo = run.lines.length, openLast = false) {
   return out;
 }
 
-function transcript(run: RunStub, ended: boolean) {
+function transcript(run: RunStub, ended: boolean): Record<string, unknown>[] {
   const records: Record<string, unknown>[] = [
+    /* 57d: a follow-up's transcript is the whole conversation (Ec3). */
+    ...(run.continues ? transcript(run.continues, true) : []),
     {
       t: iso(0),
       type: "start",
       job: run.id,
+      ...(run.continues ? { continues: run.continues.id } : {}),
       model: "qwen3.5:9b",
       api: "ollama",
       tools: ["recipe_search", "web_search", "page_inspect", "recipe_import"],
@@ -250,7 +258,15 @@ function meta(run: RunStub, ended: boolean) {
     queuedAt: T0,
     startedAt: T0,
     ...(ended ? { endedAt: T0 + 30_000 } : {}),
-    spec: { kind: "agent", prompt: run.prompt, hold: true, intent: "auto" },
+    /* 57d: a follow-up is sent with no intent, as the page sends it. */
+    spec: run.continues
+      ? {
+          kind: "agent",
+          prompt: run.prompt,
+          hold: true,
+          continues: run.continues.id,
+        }
+      : { kind: "agent", prompt: run.prompt, hold: true, intent: "auto" },
     ...(ended
       ? {
           result: {
@@ -299,8 +315,17 @@ async function stubRun(
   } = {},
 ) {
   const refusing = new Set(refuseOnce);
+  /* 57d: a follow-up's review holds the conversation's held calls, each
+   * with the run it was made in (48b, Db2). */
+  const heldIn = [
+    ...(run.continues?.held ?? []).map((call) => ({
+      call,
+      job: run.continues!.id,
+    })),
+    ...run.held.map((call) => ({ call, job: run.id })),
+  ];
   const states = new Map<string, string>(
-    run.held.map((call) => [
+    heldIn.map(({ call }) => [
       call.id,
       String(decided[call.id]?.state ?? "pending"),
     ]),
@@ -311,9 +336,9 @@ async function stubRun(
   let reads = 0;
   let reviewReads = 0;
   const review = (live: boolean) => ({
-    calls: run.held.map((call) => ({
+    calls: heldIn.map(({ call, job }) => ({
       id: call.id,
-      job: run.id,
+      job,
       tool: call.tool,
       phrase: call.phrase,
       input: call.input,
@@ -531,6 +556,112 @@ const ONLINE: RunStub = {
     { step: "page_inspect", data: { id: "call_plan_5", plan: true } },
     { step: "recipe_import", data: { id: "call_plan_6", plan: true } },
     { step: "recipe_import", data: { id: "call_plan_7", plan: true } },
+  ],
+};
+
+/*
+ * 57d: a follow-up to ONLINE ("I'd like ones made in the oven", sent with no
+ * intent) searched again: a fresh online outcome — two new picks held, the
+ * two ONLINE showed left out and listed as shown before.
+ */
+const FOLLOW: RunStub = {
+  id: "01JD57D0FOLLOW000000000001",
+  prompt: "I'd like ones made in the oven",
+  intent: {
+    id: "online",
+    by: "follow-up",
+    why: "a follow-up to a search online: a new selection",
+  },
+  continues: ONLINE,
+  held: [
+    {
+      id: "call_plan_14",
+      tool: "recipe_import",
+      phrase: "Import a recipe from simplyrecipes.com",
+      input: { url: "https://www.simplyrecipes.com/oven-pulled-pork/" },
+      held: {
+        url: "https://www.simplyrecipes.com/oven-pulled-pork/",
+        slug: "oven-pulled-pork",
+        name: "Oven Pulled Pork",
+      },
+    },
+    {
+      id: "call_plan_15",
+      tool: "recipe_import",
+      phrase: "Import a recipe from budgetbytes.com",
+      input: { url: "https://www.budgetbytes.com/smoky-oven-pulled-pork/" },
+      held: {
+        url: "https://www.budgetbytes.com/smoky-oven-pulled-pork/",
+        slug: "smoky-oven-pulled-pork",
+        name: "Smoky Oven Pulled Pork",
+      },
+    },
+  ],
+  outcome: {
+    kind: "online",
+    subject: "pulled pork",
+    count: 3,
+    constraints: ["made in the oven"],
+    proposed: [
+      {
+        url: "https://www.simplyrecipes.com/oven-pulled-pork/",
+        name: "Oven Pulled Pork",
+        slug: "oven-pulled-pork",
+        call: "call_plan_14",
+        meets: ["made in the oven"],
+        misses: [],
+      },
+      {
+        url: "https://www.budgetbytes.com/smoky-oven-pulled-pork/",
+        name: "Smoky Oven Pulled Pork",
+        slug: "smoky-oven-pulled-pork",
+        call: "call_plan_15",
+        meets: ["made in the oven"],
+        misses: [],
+      },
+    ],
+    close: [],
+    had: [],
+    followUp: {
+      after: ONLINE.prompt,
+      shown: [
+        {
+          url: "https://www.recipetineats.com/pulled-pork/",
+          name: "Easy slow cooker BBQ pulled pork",
+          slug: "easy-slow-cooker-bbq-pulled-pork",
+        },
+        {
+          url: "https://www.seriouseats.com/easy-oven-pulled-pork-recipe",
+          name: "Easy Oven Pulled Pork",
+          slug: "easy-oven-pulled-pork",
+        },
+      ],
+    },
+  },
+  answer: [
+    "Searched again, leaving out the 2 recipes shown before.",
+    "",
+    "2 of 3 new “pulled pork” recipes, held for your OK:",
+    "",
+    "1. [Oven Pulled Pork](https://www.simplyrecipes.com/oven-pulled-pork/) — simplyrecipes.com. Meets “made in the oven”.",
+    "2. [Smoky Oven Pulled Pork](https://www.budgetbytes.com/smoky-oven-pulled-pork/) — budgetbytes.com. Meets “made in the oven”.",
+    "",
+    "**Heads up:** I found 2 of the 3 you asked for that you don't already have.",
+  ].join("\n"),
+  lines: [
+    { step: "agent.start" },
+    { step: "llm.intent", data: { task: "read the ask", model: "qwen3.5:9b" } },
+    { step: "recipe_search", data: { id: "call_plan_8", plan: true } },
+    { step: "web_search", data: { id: "call_plan_9", plan: true } },
+    { step: "web_search", data: { id: "call_plan_10", plan: true } },
+    { step: "page_inspect", data: { id: "call_plan_11", plan: true } },
+    { step: "page_inspect", data: { id: "call_plan_12", plan: true } },
+    {
+      step: "llm.intent",
+      data: { task: "check the recipes against the ask", model: "qwen3.5:9b" },
+    },
+    { step: "recipe_import", data: { id: "call_plan_14", plan: true } },
+    { step: "recipe_import", data: { id: "call_plan_15", plan: true } },
   ],
 };
 
@@ -795,6 +926,90 @@ test.describe("Curator by intent", () => {
     await expect(results).toContainText("2 decided");
     await expect(cards.getByRole("button")).toHaveCount(0);
     await axeClean(page);
+  });
+
+  test("57d: a follow-up to an online run searched again — new cards with links, the earlier picks shown before, no generic panel", async ({
+    page,
+  }) => {
+    /* The first search's first pick was imported already; its second waits. */
+    const { posted } = await stubRun(page, FOLLOW, {
+      decided: { call_plan_6: { state: "applied" } },
+    });
+    await signInAndOpen(page, `/curator?run=${FOLLOW.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+
+    /* Said as a new search; no intent row to ask again with. */
+    await expect(page.getByTestId("curator-searched-again")).toHaveText(
+      "Searched again: Find new recipes online, a new selection for your follow-up.",
+    );
+    await expect(runIntents(page)).toHaveCount(0);
+    /* Both asks in the conversation, the follow-up as its own. */
+    await expect(page.getByTestId("curator-segment")).toHaveCount(2);
+    await expect(page.getByTestId("curator-ask").nth(1)).toContainText(
+      "I'd like ones made in the oven",
+    );
+    /* The plan's steps, as a first search's. */
+    await expect(page.getByTestId("curator-plan-step")).toHaveCount(7);
+
+    /* The new selection as online cards: links, what each meets. */
+    const results = page.getByTestId("curator-results");
+    await expect(results).toHaveAttribute("data-kind", "online");
+    await expect(results).toContainText(
+      "Searched again · 2 of 3 new, held for your OK · 0 decided",
+    );
+    const fresh = results
+      .getByRole("list", { name: "New recipes, held" })
+      .getByTestId("curator-online-card");
+    await expect(fresh).toHaveCount(2);
+    await expect(fresh.nth(0)).toContainText("Oven Pulled Pork");
+    await expect(fresh.nth(0)).toContainText(
+      "simplyrecipes.com/oven-pulled-pork",
+    );
+    await expect(fresh.nth(0).getByTestId("curator-meets")).toContainText(
+      "made in the oven",
+    );
+
+    /* What the first search showed: left out, still yours to decide. */
+    const before = results.getByTestId("curator-shown-before");
+    await expect(before).toContainText(
+      "Shown before · left out of this search",
+    );
+    const shown = before.getByTestId("curator-online-card");
+    await expect(shown).toHaveCount(2);
+    await expect(shown.nth(0)).toContainText(
+      "Easy slow cooker BBQ pulled pork",
+    );
+    await expect(shown.nth(0)).toHaveAttribute("data-state", "applied");
+    await expect(shown.nth(1)).toContainText("Easy Oven Pulled Pork");
+    await expect(shown.nth(1)).toHaveAttribute("data-state", "pending");
+
+    /* Every held import is a card's: no generic review panel. */
+    await expect(page.getByTestId("curator-review")).toHaveCount(0);
+    /* Only the follow-up's answer is folded behind the cards. */
+    await expect(page.getByTestId("curator-answer-words")).toHaveCount(1);
+    await axeClean(page);
+
+    /* Import a new one: its own call, held until this click. */
+    const importIt = fresh
+      .nth(0)
+      .getByRole("button", { name: "Import Oven Pulled Pork" });
+    await expectHydrated(importIt);
+    await importIt.click();
+    await expect(fresh.nth(0).getByTestId("curator-card-state")).toHaveText(
+      "Imported. Open it",
+    );
+    /* And skip the earlier one that waited. */
+    await shown
+      .nth(1)
+      .getByRole("button", { name: "Skip Easy Oven Pulled Pork" })
+      .click();
+    await expect(shown.nth(1).getByTestId("curator-card-state")).toHaveText(
+      "Skipped by you — nothing written.",
+    );
+    expect(posted).toEqual([
+      { decisions: [{ call: "call_plan_14", apply: true }] },
+      { decisions: [{ call: "call_plan_7", apply: false }] },
+    ]);
   });
 
   test("a run with review notes: Reviewed by Claude Code, newest first, as plain text", async ({
