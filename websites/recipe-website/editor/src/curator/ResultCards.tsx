@@ -1559,13 +1559,26 @@ function ChangesResult({
       {(made.length > 0 || !read) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <GroupHeading>
-            {made.length === 0
-              ? headings.none
-              : held === "written"
-                ? headings.written
-                : headings.held}
+            {outcome.lines !== undefined && made.length === 0
+              ? "Nothing changed"
+              : made.length === 0
+                ? headings.none
+                : held === "written"
+                  ? headings.written
+                  : headings.held}
           </GroupHeading>
           {made.length > 0 && <SuggestedBy model={model} />}
+        </div>
+      )}
+      {/* 57a (Da13): an ask of several lines that held nothing says why
+          here, where the cards are, not only in the folded answer. */}
+      {outcome.lines !== undefined && made.length === 0 && (
+        <div data-testid="curator-lines-note" className="flex flex-col gap-1">
+          {outcome.notes.map((note) => (
+            <p key={note} className="text-sm [overflow-wrap:anywhere]">
+              {note}
+            </p>
+          ))}
         </div>
       )}
       {made.length > 0 && (

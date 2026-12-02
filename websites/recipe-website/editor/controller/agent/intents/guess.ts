@@ -23,6 +23,7 @@
  *
  * Pure and browser-safe: 51d's intent row reads the labels and the guess.
  */
+import { readAskLines, type AskLine } from "./lines";
 
 /** The intents a run can take (D1). */
 export const AGENT_INTENTS = [
@@ -79,6 +80,12 @@ export interface IntentChoice {
    * with no web search): why.
    */
   fellBack?: string;
+  /**
+   * 57a: an ask of several lines, one ask per line — how many. `id` is
+   * then the first line's intent that a plan runs (each line runs by its
+   * own words, `compound.ts`).
+   */
+  asks?: number;
 }
 
 export function isAgentIntentChoice(
@@ -241,6 +248,68 @@ export function guessIntent(
 }
 
 /**
+ * The intents the open loop runs (Da10 b): a line that guesses one of them
+ * (a page's address, tagging) sends the whole ask down the loop's path.
+ */
+const LOOP_INTENTS: ReadonlySet<AgentIntent> = new Set(["any", "organize"]);
+
+/**
+ * The asks of an ask that runs one per line (57a), or `undefined` when it
+ * runs as one ask, as before 57a: a single line, a heading and its list
+ * (Da10 a, `askLines`), or (Da10 b) lines one of which the rules guess as
+ * the open loop's — parts can't hold the loop's work, and the loop read
+ * such asks whole before.
+ */
+export function lineAsks(text: string): AskLine[] | undefined {
+  const lines = readAskLines(text);
+  if (lines.length < 2) return undefined;
+  const loop = lines.some((line) => {
+    const guess = guessIntent(line.text);
+    return guess !== undefined && LOOP_INTENTS.has(guess.id);
+  });
+  return loop ? undefined : lines;
+}
+
+/**
+ * The guess for a whole ask (57a): `guessIntent`'s for one ask (a single
+ * line, or what `lineAsks` reads whole); for an ask of several lines (one
+ * ask per line), the rules decide in code with no model call (D3) — the
+ * first line's intent that a plan runs, else `plan` — so the run reaches
+ * the split, which reads each line by its own words and holds nothing when
+ * one can't be read (D4). `asks` says how many lines.
+ */
+export function guessAsk(
+  text: string,
+): { id: AgentIntent; why: string; asks?: number } | undefined {
+  const lines = lineAsks(text);
+  if (!lines) return guessIntent(text);
+  const id =
+    lines
+      .map((line) => guessIntent(line.text)?.id)
+      .find(
+        (each): each is AgentIntent =>
+          each !== undefined && PLANNED_INTENTS.has(each),
+      ) ?? "plan";
+  return { id, why: linesWhy(lines.length), asks: lines.length };
+}
+
+/**
+ * How many asks a picked intent's run splits into (57a, Da11): a plan's
+ * intent still splits by lines (`runAsked`), so its choice carries `asks`
+ * as the rules' guess does; the loop's never splits.
+ */
+export function pickedAsks(
+  picked: AgentIntent,
+  text: string,
+): { asks?: number } {
+  const asks = PLANNED_INTENTS.has(picked) ? lineAsks(text)?.length : undefined;
+  return asks ? { asks } : {};
+}
+
+/** "3 asks, one per line" (57a). */
+export const linesWhy = (asks: number) => `${asks} asks, one per line`;
+
+/**
  * Dc2-1 (54c review 3): the words an ask for one of the three that write says
  * — one at least, or the model's guess of it is not taken (the open loop
  * runs instead, its writes held as ever). The classifier sees only asks the
@@ -325,17 +394,25 @@ export function intentAtStart(
   }
   const choice: IntentChoice | undefined =
     asked !== "auto"
-      ? { id: asked, by: "asked" }
+      ? { id: asked, by: "asked", ...pickedAsks(asked, prompt) }
       : (() => {
-          const ruled = guessIntent(prompt);
+          /* 57a: an ask of several lines is settled here, in code. */
+          const ruled = guessAsk(prompt);
           return ruled
-            ? { id: ruled.id, by: "rules" as const, why: ruled.why }
+            ? {
+                id: ruled.id,
+                by: "rules" as const,
+                why: ruled.why,
+                ...(ruled.asks ? { asks: ruled.asks } : {}),
+              }
             : undefined;
         })();
   if (!choice) return { intentPending: true };
   return {
     intent:
-      choice.id === "online" && !search
+      /* 57a: an ask of several lines runs its parts; an online line with
+       * no web search holds nothing and says so (56b), never the loop. */
+      choice.id === "online" && !search && !choice.asks
         ? { ...choice, fellBack: ONLINE_NO_SEARCH }
         : choice,
   };

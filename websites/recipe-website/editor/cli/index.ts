@@ -291,8 +291,8 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   git revert <hash> [--yes]
   git restore <type> <slug> <rev> [--yes]
   git push [<remote>] [--set-upstream]
-  agent "<ask>" [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent <id>]
-        [--hold] [--claude] [--verbose]
+  agent ("<ask>" | --ask-file <file|->) [--run <id>] [--max-turns 1-40] [--intent <id>]
+        [--newer-web-tools] [--hold] [--claude] [--verbose]   (one ask per line: each its own part)
   agent note <run> --verdict approved|left-for-you|rerun|miss
         (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you]
 

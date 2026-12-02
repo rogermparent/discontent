@@ -407,12 +407,14 @@ function RunIntent({
         : "It ended before deciding what kind of ask it was."}
     </span>
   );
+  /* 57a: an ask of several lines took no one intent: none is pressed. */
+  const lines = choice?.asks !== undefined && choice.by === "rules";
   return (
     <div className="flex flex-col gap-1">
       <IntentRow
-        value={choice?.id}
+        value={lines ? undefined : choice?.id}
         onPick={(intent) => {
-          if (intent !== choice?.id) onPick?.(intent);
+          if (lines || intent !== choice?.id) onPick?.(intent);
         }}
         line={line}
         label="This run's kind of ask"
@@ -601,23 +603,29 @@ export function RunView({
     (!followUpRun || searchedAgain)
       ? runIntent.id
       : undefined;
+  /* 57a (Da13): an ask of several lines runs one part per line, so no one
+   * plan's steps are its own; its outcome — the parts, or the note on the
+   * line it couldn't read — is kept whatever its kind. */
+  const linesRun = plannedIntent !== undefined && runIntent?.asks !== undefined;
   /* 56b: a compound ask's outcome is its parts, whatever the run's intent. */
   const outcome: IntentOutcome | undefined =
     plannedIntent &&
     ended &&
-    (result?.outcome?.kind === plannedIntent ||
-      result?.outcome?.kind === "parts")
+    result?.outcome &&
+    (linesRun ||
+      result.outcome.kind === plannedIntent ||
+      result.outcome.kind === "parts")
       ? result.outcome
       : undefined;
   const steps = useMemo(
     () =>
-      plannedIntent
+      plannedIntent && !linesRun
         ? planProgress(plannedIntent, poll.lines, {
             ended,
             done: conversation.end?.stop === "done",
           })
         : undefined,
-    [plannedIntent, poll.lines, ended, conversation.end?.stop],
+    [plannedIntent, linesRun, poll.lines, ended, conversation.end?.stop],
   );
   const status = statusLine(
     poll,
@@ -835,12 +843,16 @@ export function RunView({
         live={live}
       />
 
-      {steps && (
+      {(steps || linesRun) && (
         <div
           data-testid="curator-plan-split"
-          className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]"
+          className={
+            steps
+              ? "grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]"
+              : "flex min-w-0 flex-col gap-4"
+          }
         >
-          <PlanSteps steps={steps} heading="The plan" />
+          {steps && <PlanSteps steps={steps} heading="The plan" />}
           {outcome ? (
             <ResultCards
               id={id}

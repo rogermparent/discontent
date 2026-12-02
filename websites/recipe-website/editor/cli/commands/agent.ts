@@ -10,6 +10,10 @@
  *   lines go to stderr as every job's do (a terminal, or `--verbose`).
  * - `--json`: one object at the end (`AgentRunOutcome`): `job`, `status`,
  *   `text`, `stopReason`, `error?`, `usage`, `turns`, `toolCalls`, `model`…
+ * - One ask per line (57a): an ask of several lines runs each line as its
+ *   own part, held on its own (with `--intent auto` or a plan's intent).
+ *   `--ask-file <file|->` reads the ask from a file or stdin, where lines
+ *   are easier than in a shell argument.
  * - `--run <id>` follows up on a run: its conversation is the history.
  *   A follow-up to an online ask searches again (57d, Dd1): a new
  *   selection, what it was shown before left out (`--intent any` keeps the
@@ -148,12 +152,44 @@ function usageLine(outcome: AgentRunOutcome): string | undefined {
   return `${outcome.turns ?? 0} turns, ${outcome.toolCalls ?? 0} tool calls, ${tokens}${cost}`;
 }
 
+/**
+ * The ask (57a): the words given, or `--ask-file <file|->`'s text — one
+ * ask per line runs each line as its own part, and a file or stdin carries
+ * lines where a shell argument is awkward. Exactly one of the two.
+ */
+export async function agentAsk(
+  positionals: readonly string[],
+  askFile: string | undefined,
+  read: (
+    fileOrDash: string,
+    options: { what: string },
+  ) => Promise<string> = readTextInput,
+): Promise<string> {
+  const given = positionals.join(" ").trim();
+  if (askFile !== undefined && given) {
+    throw new UsageError(
+      "Give the ask as words or as --ask-file (one of them), not both.",
+    );
+  }
+  const prompt =
+    askFile !== undefined
+      ? (await read(askFile, { what: "the ask, one per line" })).trim()
+      : given;
+  if (!prompt) {
+    throw new UsageError(
+      'recipes agent needs an ask: recipes agent "find three vegetarian dinners under 45 minutes"',
+    );
+  }
+  return prompt;
+}
+
 export const agentCommand: CommandDef<AgentRunOutcome> = {
   name: "agent",
   usage:
-    'recipes agent "<ask>" [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto] [--hold] [--claude] [--verbose] [--json]\nrecipes agent note <run> --verdict approved|left-for-you|rerun|miss (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you] [--json]',
+    'recipes agent ("<ask>" | --ask-file <file|->) [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto] [--hold] [--claude] [--verbose] [--json]\nrecipes agent note <run> --verdict approved|left-for-you|rerun|miss (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you] [--json]',
   options: {
     run: { type: "string" },
+    "ask-file": { type: "string" },
     intent: { type: "string" },
     "max-turns": { type: "string" },
     "newer-web-tools": { type: "boolean" },
@@ -163,12 +199,10 @@ export const agentCommand: CommandDef<AgentRunOutcome> = {
   },
   write: true,
   async run({ backend, positionals, options, json }) {
-    const prompt = positionals.join(" ").trim();
-    if (!prompt) {
-      throw new UsageError(
-        'recipes agent needs an ask: recipes agent "find three vegetarian dinners under 45 minutes"',
-      );
-    }
+    const prompt = await agentAsk(
+      positionals,
+      stringOption(options, "ask-file"),
+    );
     if (prompt.length > AGENT_PROMPT_MAX) {
       throw new UsageError(
         `The ask is ${prompt.length} characters, over the ${AGENT_PROMPT_MAX}-character cap.`,

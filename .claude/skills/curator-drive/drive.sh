@@ -4,7 +4,9 @@
 #
 #   drive.sh check                     editor up? token works? code current?
 #   drive.sh gpu                       VRAM in use and who holds it
-#   drive.sh start <intent> <ask…>     POST /api/agent, writes held (local model)
+#   drive.sh start <intent> <ask…>     POST /api/agent, writes held (local model);
+#                                      <ask> "-" reads it from stdin (57a: one
+#                                      ask per line, each line its own part)
 #   drive.sh start-claude <intent> <ask…>   the same on Claude (only when asked)
 #   drive.sh wait <run>                follow the run until it ends; its outcome
 #   drive.sh answer <run>              the answer, intent and plan outcome
@@ -170,11 +172,19 @@ gpu() {
   fi
 }
 
-start() { # start <model|""> <intent> <ask…>
+start() { # start <model|""> <intent> <ask…|->
   local model=$1 intent=$2; shift 2
   [ $# -gt 0 ] || die "start needs an ask"
+  # 57a: one ask per line. "-" reads the ask from stdin, lines kept; one
+  # quoted argument keeps its newlines too ($'…\n…'). Words given as
+  # several arguments are joined with spaces: one line.
+  local prompt="$*"
+  if [ "$#" -eq 1 ] && [ "$1" = - ]; then
+    prompt=$(cat)
+    [ -n "${prompt//[[:space:]]/}" ] || die "no ask arrived on stdin"
+  fi
   local body
-  body=$(jq -nc --arg prompt "$*" --arg intent "$intent" --arg model "$model" \
+  body=$(jq -nc --arg prompt "$prompt" --arg intent "$intent" --arg model "$model" \
     '{prompt: $prompt, intent: $intent, hold: true} + (if $model == "" then {} else {model: $model} end)')
   api POST /api/agent "$body" | jq '{job, intent, intentPending}'
 }
@@ -272,7 +282,7 @@ next_case() {
       // "case-\($taken | length + 1)"' "$CASES"
 }
 
-cmd=${1:-}; [ -n "$cmd" ] || { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+cmd=${1:-}; [ -n "$cmd" ] || { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 shift
 case "$cmd" in
   check) check ;;

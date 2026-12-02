@@ -254,6 +254,56 @@
         "none uses store-bought or refrigerated dough (a tube of dough is no from-scratch dough)"
       ],
       "good": "Roger's run 01M8TA6W1PG2JA3TCRSR2NG1PY then 01M8TAW55MCBNQ0FTC6M06V7N2 (2026-12-02, Claude): the follow-up ran the open loop and its three imports showed in the generic review panel. Good (57d): the ask runs as online; the follow-up (sent as the page sends it, no intent) searches again — intent online by follow-up — and holds up to three new imports as e does (none you have by page or close name), no two of one dish, each making its dough (yeast or baking powder in its ingredient lines), and none of the ask's own picks repeated. Fewer than three is fine when the web has no more, said in the answer."
+    },
+    {
+      "id": "u",
+      "kind": "parts",
+      "ask": "take the cranberry curd tart off the Thanksgiving plan\nput the pernil on the shopping list\nI bought eggs",
+      "parts": [
+        {
+          "kind": "change",
+          "tool": "group_remove_item",
+          "input": {
+            "group": "thanksgiving",
+            "recipe": "cranberry-curd-tart"
+          },
+          "forbid": ["group_create", "group_set_items", "group_add_item"]
+        },
+        {
+          "kind": "change",
+          "tool": "shopping_add",
+          "input": { "recipe": "pernil" },
+          "forbid": ["shopping_remove", "shopping_check"]
+        },
+        {
+          "kind": "change",
+          "tool": "shopping_check",
+          "names": ["eggs"],
+          "forbid": ["inventory_add"]
+        }
+      ],
+      "answerIncludes": [
+        "I read three things",
+        "take the cranberry curd tart off the Thanksgiving plan",
+        "put the pernil on the shopping list",
+        "I bought eggs"
+      ],
+      "good": "One ask per line (57a, Roger's 56 b01): three lines, so three parts, each read by its own words with no model call to split it. Part 1 is s's removal: one held group_remove_item {group: thanksgiving, recipe: cranberry-curd-tart}. Part 2 is m: one held shopping_add {recipe: pernil}. Part 3 is p: eggs are on the main list unticked, so one held shopping_check {names: [eggs]} and nothing added to what's on hand. Nothing else held, nothing written, and the answer lists the three parts before each part's own answer."
+    },
+    {
+      "id": "u2",
+      "kind": "change",
+      "ask": "take the cranberry curd tart off the Thanksgiving plan\nput them on the shopping list",
+      "tool": "group_remove_item",
+      "none": true,
+      "onlyHeld": true,
+      "answerIncludes": [
+        "line 2",
+        "put them on the shopping list",
+        "points back at another line",
+        "changed nothing"
+      ],
+      "good": "One ask per line (57a, D4): line 2 points back at line 1 (\"them\", 56b's BACK), and one line can't use what another does yet (chaining is a backlog row), so the whole ask holds nothing — not even line 1's removal, which reads fine on its own — and the answer names line 2 and quotes it. No model call, nothing written."
     }
   ]
 }

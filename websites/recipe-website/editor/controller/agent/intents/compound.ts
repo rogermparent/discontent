@@ -35,11 +35,26 @@
  *    (D2). The answer lists the parts, then each part's own answer under
  *    its number; the outcome (`PartsOutcome`) is one entry per part, each
  *    its own card (`ResultCards`), saved or skipped by itself.
+ * 5. **One ask per line** (57a, Roger's 56 b01). An ask of two or more
+ *    non-empty lines (`askLines`, list markers stripped) is split by its
+ *    lines, always: each line is a part. A line that itself leads with a
+ *    removal or a replace and goes on is split further, as above; any
+ *    other line is one part, read by `readOne` without `ASK_LEAD` (the
+ *    person said it's an ask) but with `BACK`, the part intents and (in
+ *    `runAsked`) the web-search check. One line it can't read holds
+ *    nothing and the answer names that line (`LineUnread`, `linesAnswer`);
+ *    more than `ASK_LINES_MAX` parts is said, never run. Context carries
+ *    down the lines as it does down an ask's parts. Its edges (Da10): a
+ *    heading ending in ":" and its list are one ask (`askLines`); a line
+ *    the rules guess as the open loop's sends the whole ask down the old
+ *    path (`lineAsks`); a line that goes on from the one before ("that use
+ *    a slow cooker") is the one named; and one line splits into at most
+ *    `PARTS_MAX` parts, as a single-line ask does.
  */
 import { nameWords } from "recipe-website-common/util/closeRecipeName";
 import { getGroup } from "../../curation/groups";
 import { holidayList, type HolidayListRow } from "../../curation/holidays";
-import { guessIntent, PLANNED_INTENTS } from "./guess";
+import { guessIntent, lineAsks, PLANNED_INTENTS } from "./guess";
 import type { ChangesOutcome } from "./lists";
 import type { MineOutcome } from "./mine";
 import type { OnlineOutcome } from "./online";
@@ -62,6 +77,7 @@ import {
 } from "./planRemove";
 import { replaceAsk, type ReplaceAsk } from "./planReplace";
 import type { IntentRun } from "./runner";
+import { ASK_LINES_MAX, quoteLine, type AskLine } from "./lines";
 
 /** The intents a part may take: those a plan in code runs. */
 export type PartIntent =
@@ -79,15 +95,47 @@ export interface AskPart {
   removal?: RemovalAsk;
   /** A replace part's plan and new list (56c's reading, with no rest). */
   replace?: ReplaceAsk;
+  /** 57a: the line it came from (1-based), in an ask of several lines. */
+  line?: number;
+}
+
+/**
+ * 57a: why an ask of several lines holds nothing — the line (1-based) it
+ * couldn't read or run, and why when the rules know; or, with no `line`,
+ * more parts than `ASK_LINES_MAX`.
+ */
+export interface LineUnread {
+  /** How many lines the ask had. */
+  lines: number;
+  line?: number;
+  /** That line's words, as asked (its list marker gone). */
+  text?: string;
+  /** The piece of that line not read, when the line itself goes on. */
+  piece?: string;
+  /**
+   * `back`: it points back at another line; `loop`: an intent the open
+   * loop runs (tags, a page's address); `offline`: it needs a web search
+   * there isn't; `continues`: it goes on from the line before (Da10 c);
+   * `cap`: more than `ASK_LINES_MAX` parts — or, with a `piece`, one line
+   * past `PARTS_MAX` (the piece is what's past it).
+   */
+  why?: "back" | "loop" | "offline" | "continues" | "cap";
+  /** With `cap`: how many parts the lines came to, when more than lines. */
+  parts?: number;
 }
 
 /**
  * How an ask splits: into two or more parts, or `unsure` — the ask goes on
  * past a removal (`rest`), and `unread` is the part the rules couldn't read
- * as an ask of its own.
+ * as an ask of its own — or (57a) `lineUnread`: an ask of several lines,
+ * one of which can't be read or run.
  */
 export type AskSplit =
-  | { parts: AskPart[] }
+  | {
+      parts: AskPart[];
+      /** 57a: the ask was split by its lines, this many. */
+      lines?: number;
+    }
   | {
       unsure: {
         /** What the ask starts with: a removal (55c) or a replace (56c). */
@@ -95,7 +143,8 @@ export type AskSplit =
         rest: string;
         unread: string;
       };
-    };
+    }
+  | { lineUnread: LineUnread };
 
 /**
  * The words a part may lead with: an ask's own ("give me", "put", "I
@@ -142,10 +191,30 @@ const trimEnd = (text: string) =>
     .replace(/(?:^|[\s,;]+)(?:please|pls|thanks|thank you)$/i, "")
     .replace(/[\s,;.!?]+$/, "");
 
-/** One part from one clause, or the clause the rules couldn't read. */
-function readOne(piece: string): AskPart | { unread: string } {
+/**
+ * One part from one clause, or the clause the rules couldn't read. A
+ * `wholeLine` (57a) needs no ask's word to lead it: the person put it on a
+ * line of its own.
+ */
+function readOne(
+  piece: string,
+  {
+    wholeLine = false,
+    list = false,
+  }: {
+    wholeLine?: boolean;
+    /** Da10 (a): a heading and its list, whose "these" is the list. */
+    list?: boolean;
+  } = {},
+): AskPart | { unread: string } {
   const unread = { unread: piece };
-  if (!piece || !ASK_LEAD.test(piece) || BACK.test(piece)) return unread;
+  if (
+    !piece ||
+    (!wholeLine && !ASK_LEAD.test(piece)) ||
+    (!list && BACK.test(piece))
+  ) {
+    return unread;
+  }
   const guess = guessIntent(piece);
   if (!guess || !isPartIntent(guess.id)) return unread;
   if (guess.id === "plan") {
@@ -250,11 +319,170 @@ function leadOf(
 }
 
 /**
+ * Why the rules couldn't read `text` as a part, when they know (57a): it
+ * points back at another part, or the open loop runs it.
+ */
+function whyUnread(text: string, list = false): "back" | "loop" | undefined {
+  if (!list && BACK.test(text)) return "back";
+  const guess = guessIntent(text);
+  return guess && !isPartIntent(guess.id) ? "loop" : undefined;
+}
+
+/**
+ * A line's opening words that go on from the line before (Da10 c): "that
+ * use a slow cooker", "and the stuffing", "for 8". Asked only of a line
+ * the rules couldn't read.
+ */
+const CONTINUES =
+  /^(?:that|which|who|whose|where|when|while|with|without|using|and|or|but|nor|plus|including|for|from|to|in|so|because|since|than|as|like|except|preferably|ideally)\b/i;
+
+/**
+ * One line of an ask of several (57a): split further when it leads with a
+ * removal or a replace and goes on (56b), at most `PARTS_MAX` parts as a
+ * single-line ask (Da12), else one part read without `ASK_LEAD`; or the
+ * piece the rules couldn't read, or the parts past the cap.
+ */
+function readLine({
+  text: line,
+  list,
+}: AskLine): AskPart[] | { unread: string; cap?: true } {
+  const words = askWords(line);
+  if (leadOf(line, words)) {
+    const parts = readParts(words);
+    if (Array.isArray(parts) && parts.length > PARTS_MAX) {
+      return {
+        unread: parts
+          .slice(PARTS_MAX)
+          .map((part) => part.text)
+          .join(", "),
+        cap: true,
+      };
+    }
+    return parts;
+  }
+  const one = readOne(words, { wholeLine: true, list: list === true });
+  return "intent" in one ? [one] : one;
+}
+
+/** An ask of several lines, each read as its own part or parts (57a). */
+function splitLines(lines: readonly AskLine[]): AskSplit {
+  if (lines.length > ASK_LINES_MAX) {
+    return { lineUnread: { lines: lines.length, why: "cap" } };
+  }
+  const parts: AskPart[] = [];
+  for (const [index, line] of lines.entries()) {
+    const read = readLine(line);
+    if (!Array.isArray(read)) {
+      return { lineUnread: lineUnread(lines, index, read) };
+    }
+    parts.push(...read.map((part) => ({ ...part, line: index + 1 })));
+  }
+  if (parts.length > ASK_LINES_MAX) {
+    return {
+      lineUnread: { lines: lines.length, why: "cap", parts: parts.length },
+    };
+  }
+  return { parts, lines: lines.length };
+}
+
+/**
+ * The line to name for line `index` (0-based) the rules couldn't read
+ * (57a). Da10 (c): when the next line goes on from this one and can't be
+ * read either ("Find 3 pulled pork recipes" / "that use a slow cooker"),
+ * the next line is named — the person broke one ask over two lines — and
+ * a line that itself goes on from the one before is named as such.
+ */
+function lineUnread(
+  lines: readonly AskLine[],
+  index: number,
+  read: { unread: string; cap?: true },
+): LineUnread {
+  const line = lines[index].text;
+  const next = lines[index + 1];
+  const piece = read.unread !== askWords(line) ? read.unread : undefined;
+  if (
+    !read.cap &&
+    !piece &&
+    whyUnread(line, lines[index].list) === undefined &&
+    next !== undefined &&
+    CONTINUES.test(next.text) &&
+    !Array.isArray(readLine(next))
+  ) {
+    return {
+      lines: lines.length,
+      line: index + 2,
+      text: next.text,
+      why: "continues",
+    };
+  }
+  const why: LineUnread["why"] = read.cap
+    ? "cap"
+    : !piece && index > 0 && CONTINUES.test(line)
+      ? "continues"
+      : whyUnread(piece ?? line, !piece && lines[index].list);
+  return {
+    lines: lines.length,
+    line: index + 1,
+    text: line,
+    ...(piece ? { piece } : {}),
+    ...(why ? { why } : {}),
+  };
+}
+
+/**
+ * What an ask of several lines answers when it holds nothing (57a, D4):
+ * how many asks it read, and the line it couldn't — quoted — and why.
+ */
+export function linesAnswer(unread: LineUnread): string {
+  if (unread.line === undefined) {
+    const came =
+      unread.parts !== undefined && unread.parts > unread.lines
+        ? ` (${unread.parts} things in all)`
+        : "";
+    return `I read ${unread.lines} asks, one per line${came}, and I take at most ${ASK_LINES_MAX} at once, so I changed nothing. Send them as two asks.`;
+  }
+  const head = `I read ${unread.lines} asks; line ${unread.line} (“${quoteLine(unread.text ?? "")}”)`;
+  if (unread.piece) {
+    /* A line that goes on (56b's split within it): the piece it couldn't. */
+    const piece = `“${quoteLine(unread.piece)}”`;
+    if (unread.why === "cap") {
+      /* Da12: one line past `PARTS_MAX`, as a single-line ask is. */
+      return `${head} goes on past ${PARTS_MAX} things, the most one line takes, so I changed nothing: ${piece} is past them. Put each ask on a line of its own.`;
+    }
+    const why =
+      unread.why === "back"
+        ? `${piece} points back at another part, and one part can't use what another one does yet`
+        : unread.why === "loop"
+          ? `${piece} is for the open loop (tags, collections, a page's address), which runs only as an ask of its own`
+          : `I couldn't tell what ${piece} asks for on its own`;
+    return `${head} I couldn't read, so I changed nothing: ${why}. Put each ask on a line of its own.`;
+  }
+  switch (unread.why) {
+    case "back":
+      return `${head} points back at another line, so I changed nothing: one line can't use what another one does yet. Say what it means (“put the pernil on the shopping list”), or ask it once the rest is done.`;
+    case "loop":
+      return `${head} can't run with the others, so I changed nothing: it's for the open loop (tags, collections, a page's address), which runs only as an ask of its own. Ask it by itself.`;
+    case "continues":
+      return `${head} goes on from the line before, so I changed nothing: put one whole ask on each line.`;
+    case "offline":
+      return `${head} can't run here, so I changed nothing: it finds recipes on the web, and there is no web search here (RECIPE_SEARCH_URL).`;
+    default:
+      return `${head} I couldn't read, so I changed nothing. Put one whole ask on each line, in plain words, like “put the pernil on the shopping list”.`;
+  }
+}
+
+/**
  * The parts of a compound ask (56b), read in code: `undefined` when the ask
  * is no removal or replace that goes on (it runs as before), its parts when
- * each reads as an ask the curator runs, else `unsure`.
+ * each reads as an ask the curator runs, else `unsure`. 57a: an ask of two
+ * or more lines is split by its lines (`splitLines`): its parts, or
+ * `lineUnread`. One ask — a single line, a heading and its list, or lines
+ * one of which is the open loop's (`lineAsks`, Da10) — is read exactly as
+ * before.
  */
 export function splitAsk(prompt: string): AskSplit | undefined {
+  const lines = lineAsks(prompt);
+  if (lines) return splitLines(lines);
   const words = askWords(prompt);
   const lead = leadOf(prompt, words);
   if (!lead) return undefined;
@@ -315,7 +543,17 @@ export interface PartRun {
   removed?: PlanRow[];
 }
 
-const COUNT_WORDS = ["", "one", "two", "three", "four"];
+const COUNT_WORDS = [
+  "",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+];
 
 /** "Give me a plan for 8": a part's words as a heading. */
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

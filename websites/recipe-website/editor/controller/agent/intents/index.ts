@@ -9,16 +9,18 @@ import { recipeIndexExists } from "../../curation/importList";
 import { LlmError } from "../../llm/client";
 import type { AgentStopReason, AgentUsage } from "../types";
 import {
+  linesAnswer,
   runCompound,
   splitAsk,
   type AskPart,
+  type LineUnread,
   type PartContext,
   type PartRun,
   type PartsOutcome,
 } from "./compound";
 import type { AgentIntent } from "./guess";
 import { runHomepage } from "./homepage";
-import type { ChangesOutcome } from "./lists";
+import { changesAnswer, type ChangesOutcome } from "./lists";
 import { runMine, type MineOutcome } from "./mine";
 import { runOnline, type OnlineOutcome } from "./online";
 import { runPantry } from "./pantry";
@@ -103,12 +105,32 @@ async function runPart(
 }
 
 /**
+ * 57a (D4): an ask of several lines that holds nothing — a line it couldn't
+ * read or run, or too many — answered in general terms ("I read 3 asks;
+ * line 2 (“…”) I couldn't read, so I changed nothing"), as a note on an
+ * empty change list, as 55c's unclear removal is.
+ */
+function linesUnread(
+  run: IntentRun,
+  unread: LineUnread,
+): { text: string; outcome: ChangesOutcome } {
+  const outcome: ChangesOutcome = {
+    kind: "plan",
+    changes: [],
+    notes: [linesAnswer(unread)],
+    lines: unread.lines,
+  };
+  return { text: changesAnswer(outcome, run.hold), outcome };
+}
+
+/**
  * The plan for `intent`'s ask — 56b first: a removal (or 56c's replace)
  * that goes on is split into parts, each run through its own intent and
  * held on its own, whatever intent the whole ask guessed ("…, then put the
  * pernil on the shopping list" guesses the list's). One the split can't
  * read holds nothing and says what it couldn't: 55c's Dc2-2 for a removal,
- * 56c's Dc11 for a replace.
+ * 56c's Dc11 for a replace. 57a: an ask of several lines is split by its
+ * lines; one line it can't read holds nothing and is named (`linesUnread`).
  */
 async function runAsked(
   intent: PlannedIntent,
@@ -118,6 +140,9 @@ async function runAsked(
   if (run.followUp) return PLANS[intent](run);
   const split = splitAsk(run.prompt);
   if (split) {
+    /* 57a (D4): an ask of several lines, one of them unread: nothing held,
+     * the line named. */
+    if ("lineUnread" in split) return linesUnread(run, split.lineUnread);
     /* Nothing held: what it couldn't read, or run here, said. */
     const unread = (text: string, why?: string) => {
       const removal = removalAsk(run.prompt);
@@ -136,7 +161,16 @@ async function runAsked(
     const offline = split.parts.find(
       (part) => part.intent === "online" && !run.has("web_search"),
     );
-    if (offline) return unread(offline.text, NO_WEB_SEARCH);
+    if (offline) {
+      return split.lines !== undefined && offline.line !== undefined
+        ? linesUnread(run, {
+            lines: split.lines,
+            line: offline.line,
+            text: offline.text,
+            why: "offline",
+          })
+        : unread(offline.text, NO_WEB_SEARCH);
+    }
     return runCompound(run, split.parts, (part, context) =>
       runPart(run, part, context),
     );

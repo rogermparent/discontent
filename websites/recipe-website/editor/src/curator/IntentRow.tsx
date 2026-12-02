@@ -95,13 +95,32 @@ export function IntentName({ id }: { id: AgentIntent }) {
 /**
  * How a run's intent was settled, in a line (51b's `IntentChoice`): picked,
  * guessed by the rules or the model, the default, or a plan that fell back
- * to the open loop.
+ * to the open loop — or (57a) an ask of several lines, one ask per line.
  */
 export function settledLine(choice: IntentChoice): ReactNode {
   const name = <IntentName id={choice.id} />;
   const base =
-    choice.by === "asked" ? (
-      <>You picked {name}.</>
+    choice.asks && choice.by === "rules" ? (
+      /* 57a: one ask per line, each read by its own words. */
+      <>
+        <strong className="font-semibold text-foreground">
+          {choice.asks} asks
+        </strong>
+        , one per line, each read by its own words.
+      </>
+    ) : choice.by === "asked" ? (
+      choice.asks ? (
+        /* Da11: a plan's intent picked still runs one part per line. */
+        <>
+          You picked {name}. Your lines run as{" "}
+          <strong className="font-semibold text-foreground">
+            {choice.asks} asks
+          </strong>
+          , each read by its own words.
+        </>
+      ) : (
+        <>You picked {name}.</>
+      )
     ) : choice.by === "rules" ? (
       <>
         {name}, guessed from your words{choice.why ? `: ${choice.why}` : ""}.
