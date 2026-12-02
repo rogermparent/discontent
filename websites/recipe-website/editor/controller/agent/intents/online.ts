@@ -77,7 +77,12 @@
  * earlier ask, its read and the follow-up together (`readFollowUp`), the
  * queries carry the follow-up's own wishes, and every page the
  * conversation was shown is left out in step 4 and after a read's
- * redirect (`shownKeys`); the outcome's `followUp` lists them.
+ * redirect (`shownKeys`); the outcome's `followUp` lists them. 57e: every
+ * proposal of a follow-up meets each of its own wishes (`wishes`, the
+ * constraints it added): a page the pick judged missing one, or an unjudged
+ * page whose ingredient lines don't show one, is left out (`unfit`), and
+ * the answer says how many fit and names the wish — fewer than asked, or
+ * none, rather than a pick that misses it.
  */
 import {
   closeDishName,
@@ -785,6 +790,17 @@ export interface OnlineOutcome {
    * this one and shown as "Shown before" beneath its cards.
    */
   followUp?: { after: string; shown: OnlineShown[] };
+  /**
+   * 57e (De1): a follow-up's own wishes (the constraints it added, `must`
+   * only) — every proposal meets each of them.
+   */
+  wishes?: string[];
+  /**
+   * 57e (De2): pages read and left out because they miss one of `wishes`:
+   * the pick judged it so (`judged`), or, unjudged, its ingredient lines do
+   * not show it.
+   */
+  unfit?: { url: string; name: string; misses: string[]; judged?: true }[];
 }
 
 /** "duckduckgo (CAPTCHA), google cse (Suspended: too many requests)". */
@@ -936,6 +952,13 @@ export async function runOnline(run: IntentRun): Promise<{
     )
     .map(constraintTerms);
   const queryTerms = ownTerms.length > 0 ? ownTerms : terms;
+  /* 57e (De1): a follow-up's own wishes, as indexes into `must` — a
+   * proposal meets every one (`fitsWishes`). A first search has none. */
+  const wishes = follow
+    ? must.flatMap((constraint, index) =>
+        addedKeys.has(fold(constraint)) ? [index] : [],
+      )
+    : [];
   const subjectWords = nameWords(subject);
   /* 57d (Dd5): the pages the conversation was shown, left out — 57b
    * (Db9): and those it still holds, when this is no follow-up search. */
@@ -955,6 +978,9 @@ export async function runOnline(run: IntentRun): Promise<{
     ...(must.length > 0 ? { constraints: must } : {}),
     ...(follow
       ? { followUp: { after: follow.first, shown: follow.shown } }
+      : {}),
+    ...(wishes.length > 0
+      ? { wishes: wishes.map((index) => must[index]) }
       : {}),
   };
   const notes: string[] = [];
@@ -1540,6 +1566,39 @@ export async function runOnline(run: IntentRun): Promise<{
     }
   }
 
+  /* 57e (De1–De3): a follow-up exists to add its wishes, so a page that
+   * misses one answers it wrongly: it is left out, never proposed with its
+   * misses (a first search still offers a close pick: 53e). A page the pick
+   * judged meets what it said (as `meetsOf` read it); an unjudged one — the
+   * backfill, a stand-in, a video — only what its own ingredient lines
+   * show of a wish read in code (`constraintIngredients`, Dg5), so a wish
+   * the code can't read ("makes the dough from scratch") leaves it out. */
+  const unfit: NonNullable<OnlineOutcome["unfit"]> = [];
+  const fitsWishes = (candidate: OnlineCandidate, meets?: number[]) => {
+    const missing = wishes.filter((index) => {
+      if (meets) return !meets.includes(index);
+      const alternatives = constraintIngredients(must[index]);
+      return !(
+        alternatives &&
+        (candidate.lines?.length ?? 0) > 0 &&
+        pageUses({ lines: candidate.lines }, alternatives)
+      );
+    });
+    if (missing.length === 0) return true;
+    if (!unfit.some((item) => item.url === candidate.url)) {
+      unfit.push({
+        url: candidate.url,
+        name: candidate.name ?? candidate.title,
+        misses: missing.map((index) => must[index]),
+        ...(meets ? { judged: true as const } : {}),
+      });
+      run.say(
+        `Leaving out “${candidate.name ?? candidate.title}” from ${candidate.site}: ${meets ? "it misses" : "its page doesn't show"} ${missing.map((index) => `“${must[index]}”`).join(" or ")}, which your follow-up asks for.`,
+      );
+    }
+    return false;
+  };
+
   /* 7. Held imports (D3), a failed dry run giving way to the next. */
   /* 53b: the slugs this run's proposals will write, and whose they are. */
   const reserved = new Map<string, { name: string; site?: string }>();
@@ -1685,6 +1744,8 @@ export async function runOnline(run: IntentRun): Promise<{
         }
         page = good[good.length - 1];
       }
+      /* 57e: a stand-in was never judged: its lines must show the wishes. */
+      if (!fitsWishes(page)) continue;
       if (await propose(page)) {
         standIns.set(twin.url, page);
         return;
@@ -1693,6 +1754,9 @@ export async function runOnline(run: IntentRun): Promise<{
   };
   for (const { candidate, why, meets } of order) {
     if (outcome.proposed.length >= count) break;
+    /* 57e (De2): a page that misses a follow-up's wish is left out, and
+     * gives way to no twin (De5). */
+    if (!fitsWishes(candidate, meets)) continue;
     if (!(await propose(candidate, why, meets))) await giveWay(candidate);
   }
   /* 52e (De1): a page stood in for a video and would not import — the
@@ -1703,9 +1767,11 @@ export async function runOnline(run: IntentRun): Promise<{
       `A page would not import: reading the video on ${video.site} after all.`,
     );
     if (await readPage(video, { counted: false })) {
-      await propose(good[good.length - 1]);
+      const page = good[good.length - 1];
+      if (fitsWishes(page)) await propose(page);
     }
   }
+  if (unfit.length > 0) outcome.unfit = unfit;
   /* 53e review (De1-2): "the same dish as one above" only beside a page
    * that is above — a twin the pick left, or whose dry run failed with no
    * stand-in, lists none. */
@@ -1827,7 +1893,25 @@ export function onlineAnswer(
       "",
     );
   }
-  if (proposed.length === 0) {
+  /* 57e (De4): the pages left out for missing a follow-up's wish. */
+  const unfit = outcome.unfit ?? [];
+  const asked = (outcome.wishes ?? []).map((item) => `“${item}”`).join(", ");
+  const unfitLines = unfit.map(
+    (item) =>
+      `- ${webLink(item.name, item.url, hostOf(item.url) ?? "")}: ${item.judged ? "misses" : "its page doesn't show"} ${item.misses.map((wish) => `“${wish}”`).join(item.judged ? ", " : " or ")}`,
+  );
+  /* "None of the 2 new “X” pages I read meets", "The one page … doesn't meet". */
+  const noneMeet = (what: string) =>
+    unfit.length === 1
+      ? `The one ${what} I read doesn't meet`
+      : `None of the ${unfit.length} ${what}s I read meets`;
+  if (proposed.length === 0 && unfit.length > 0) {
+    lines.push(
+      `${noneMeet(`new “${subject}” page`)} what your follow-up asks (${asked}), so I ${hold ? "held" : "imported"} none:`,
+      "",
+      ...unfitLines,
+    );
+  } else if (proposed.length === 0) {
     lines.push(
       outcome.searchDown
         ? `Web search returned nothing for “${subject}”, so I could not look for new recipes. That is not “you have them all”: no page was found to compare with yours.`
@@ -1859,6 +1943,13 @@ export function onlineAnswer(
         `${index + 1}. ${webLink(item.name, item.url, site)}${item.why ? `. ${item.why}` : ""}${meets ? `${item.why && /[.!?]$/.test(item.why) ? " " : ". "}${meets}` : ""}${auto ? ` **Imported — preferred source, approved by the curator**${auto.slug ? `: [${item.name.replace(/[[\]]/g, "")}](/recipe/${auto.slug})` : ""}.` : ""}${item.renamedFrom && item.takenBy && item.slug && !auto ? ` (${renamedWords(item.slug, item.renamedFrom, item.takenBy, { held: hold })})` : ""}${item.offerSlug && item.takenBy && item.slug && !item.renamedFrom && !auto ? ` (${takenWords(item.slug, item.takenBy, item.offerSlug)}, or skipped)` : ""}`,
       );
     });
+    if (unfit.length > 0) {
+      lines.push(
+        "",
+        "**Left out: not what your follow-up asks**",
+        ...unfitLines,
+      );
+    }
   }
   if (outcome.close.length > 0) {
     lines.push("", "**Close to yours** (not counted; ask if you want one):");
@@ -1917,7 +2008,15 @@ export function onlineAnswer(
               `Every web search returned nothing${unresponsive.length > 0 ? `; the search service says these engines did not answer: ${engineWords(unresponsive)}` : ""}. Ask again later.`,
             ]
           : []),
-        ...(short
+        /* 57e (De4): a follow-up's shortfall names its wish. */
+        ...(short && unfit.length > 0
+          ? [
+              proposed.length === 0
+                ? `${noneMeet("page")} what your follow-up asks (${asked}), so I ${hold ? "held" : "imported"} nothing rather than a recipe that misses it.`
+                : `Only ${proposed.length} of the pages I read ${proposed.length === 1 ? "meets" : "meet"} what your follow-up asks (${asked}); I left out ${unfit.length} that ${unfit.length === 1 ? "doesn't" : "don't"}.`,
+            ]
+          : []),
+        ...(short && unfit.length === 0
           ? [
               `I found ${proposed.length} of the ${count} you asked for that you don't already have${alike.length > 0 ? `, each a different dish: ${alike.length} more ${alike.length === 1 ? "page was" : "pages were"} the same dish as one of these` : ""}.`,
             ]

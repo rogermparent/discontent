@@ -784,8 +784,10 @@ describe("the follow-up's read, settled in code (Dd2–Dd4)", () => {
 /* End to end                                                          */
 /* ------------------------------------------------------------------ */
 
+const PORK = ["4 lb pork shoulder", "1 tbsp salt", "1 cup sauce"];
+
 /** A JSON-LD recipe page. */
-function recipePage(name: string): string {
+function recipePage(name: string, ingredients: string[] = PORK): string {
   const node = {
     "@context": "https://schema.org",
     "@type": "Recipe",
@@ -793,7 +795,7 @@ function recipePage(name: string): string {
     description: `${name}, done well.`,
     recipeYield: "6 servings",
     totalTime: "PT4H",
-    recipeIngredient: ["4 lb pork shoulder", "1 tbsp salt", "1 cup sauce"],
+    recipeIngredient: ingredients,
     recipeInstructions: [
       { "@type": "HowToStep", text: "Season the pork." },
       { "@type": "HowToStep", text: "Cook it low and slow, then shred." },
@@ -803,7 +805,11 @@ function recipePage(name: string): string {
 }
 
 /** One server a site (several sites on loopback), a page at `/<name>`; its URL. */
-async function site(name: string, title: string): Promise<string> {
+async function site(
+  name: string,
+  title: string,
+  ingredients?: string[],
+): Promise<string> {
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (url.pathname !== `/${name}`) {
@@ -812,7 +818,7 @@ async function site(name: string, title: string): Promise<string> {
     }
     response
       .writeHead(200, { "content-type": "text/html" })
-      .end(recipePage(title));
+      .end(recipePage(title, ingredients));
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -943,13 +949,20 @@ function urlsCalled(records: TranscriptRecord[], job: string, tool: string) {
 describe("a follow-up to an online run, end to end", () => {
   const ASK = "3 pulled pork recipes I don't already have";
 
-  async function fivePages() {
+  /** 57e: the last two pages' ingredient lines may be given. */
+  async function fivePages(
+    lines: { sandwiches?: string[]; smoked?: string[] } = {},
+  ) {
     const pages = {
       carolina: await site("carolina", "Carolina Pulled Pork"),
       oven: await site("oven", "Oven Pulled Pork Shoulder"),
       tacos: await site("tacos", "Pulled Pork Tacos"),
-      sandwiches: await site("sandwiches", "Oven Pulled Pork Sandwiches"),
-      smoked: await site("smoked", "Smoked Pulled Pork Butt"),
+      sandwiches: await site(
+        "sandwiches",
+        "Oven Pulled Pork Sandwiches",
+        lines.sandwiches,
+      ),
+      smoked: await site("smoked", "Smoked Pulled Pork Butt", lines.smoked),
     };
     const queries = await searxng([
       { title: "Carolina Pulled Pork", url: pages.carolina },
@@ -997,7 +1010,9 @@ describe("a follow-up to an online run, end to end", () => {
       intent_online_pick: {
         picks: [
           { n: 1, why: "oven-braised", meets: ["A"] },
-          { n: 2, why: "smoked", meets: [] },
+          /* 57e: a pick that misses the follow-up's wish is left out
+           * (pinned in "a follow-up's picks meet its wish" below). */
+          { n: 2, why: "smoked, then finished in the oven", meets: ["A"] },
         ],
       },
     });
@@ -1203,5 +1218,225 @@ describe("a follow-up to an online run, end to end", () => {
     expect(String((taken as Error).message)).not.toMatch(
       /follow-up continues the conversation/,
     );
+  });
+
+  /* 57e: w03's case v — a follow-up held a pick its own judge said missed
+   * both of the follow-up's wishes. */
+  describe("a follow-up's picks meet its wish (57e)", () => {
+    const OVEN = "I'd like ones made in the oven";
+
+    /** The first ask: carolina, oven and tacos picked, with `constraints`. */
+    async function firstRun(constraints: string[] = []) {
+      return run(ASK, "auto", {
+        chat: standInChat({
+          intent_online_ask: { subject: "pulled pork", count: 3, constraints },
+          intent_online_pick: {
+            picks: [
+              { n: 1, why: "a vinegar sauce", meets: ["A"] },
+              { n: 2, why: "an overnight oven method", meets: [] },
+              { n: 3, why: "a taco night", meets: [] },
+            ],
+          },
+        }).chat,
+      });
+    }
+
+    /** A follow-up to `parent`, read with `constraints`, and its picks. */
+    async function followUp(
+      parent: string,
+      prompt: string,
+      constraints: string[],
+      picks: unknown[],
+      count = 3,
+    ) {
+      return run(
+        prompt,
+        undefined,
+        {
+          chat: standInChat({
+            intent_online_follow: {
+              subject: "pulled pork",
+              count,
+              constraints,
+            },
+            intent_online_pick: { picks },
+          }).chat,
+        },
+        { continues: parent },
+      );
+    }
+
+    const ownHeld = (records: TranscriptRecord[], job: string) =>
+      heldCalls(records)
+        .filter((call) => call.job === job)
+        .map((call) => (call.input as { url: string }).url);
+
+    it("holds only the pick that meets it, and names the shortfall (De1, De2, De4)", async () => {
+      const { pages } = await fivePages();
+      const first = await firstRun();
+      const { job, result, records } = await followUp(
+        first.job,
+        OVEN,
+        ["made in the oven"],
+        [
+          { n: 1, why: "oven-braised", meets: ["A"] },
+          { n: 2, why: "smoked", meets: [] },
+        ],
+      );
+      const outcome = result.outcome as OnlineOutcome;
+      expect(outcome.wishes).toEqual(["made in the oven"]);
+      expect(outcome.proposed.map((item) => item.url)).toEqual([
+        pages.sandwiches,
+      ]);
+      expect(outcome.unfit).toEqual([
+        {
+          url: pages.smoked,
+          name: "Smoked Pulled Pork Butt",
+          misses: ["made in the oven"],
+          judged: true,
+        },
+      ]);
+      expect(ownHeld(records, job)).toEqual([pages.sandwiches]);
+      expect(result.text).toContain(
+        "**Heads up:** Only 1 of the pages I read meets what your follow-up asks (“made in the oven”); I left out 1 that doesn't.",
+      );
+      expect(result.text).not.toContain("I found 1 of the 3");
+      expect(result.text).toContain(
+        "\n**Left out: not what your follow-up asks**\n",
+      );
+      expect(result.text).toMatch(
+        /\n- \[Smoked Pulled Pork Butt\]\([^)]*\/smoked\) — [^\n]*: misses “made in the oven”\n/,
+      );
+    });
+
+    it("leaves out a backfill page whose lines don't show the wish (De3)", async () => {
+      const { pages } = await fivePages({
+        sandwiches: [...PORK, "6 slices bacon"],
+      });
+      const first = await firstRun();
+      /* The pick judges only the first page: the second is backfill. */
+      const { job, result, records } = await followUp(
+        first.job,
+        "I'd like ones with bacon",
+        ["includes bacon"],
+        [{ n: 1, why: "bacon on top", meets: ["A"] }],
+      );
+      const outcome = result.outcome as OnlineOutcome;
+      expect(outcome.proposed.map((item) => item.url)).toEqual([
+        pages.sandwiches,
+      ]);
+      expect(outcome.unfit).toEqual([
+        {
+          url: pages.smoked,
+          name: "Smoked Pulled Pork Butt",
+          misses: ["includes bacon"],
+        },
+      ]);
+      expect(ownHeld(records, job)).toEqual([pages.sandwiches]);
+      expect(result.text).toMatch(
+        /\n- \[Smoked Pulled Pork Butt\]\([^)]*\) — [^\n]*: its page doesn't show “includes bacon”\n/,
+      );
+    });
+
+    it("holds a backfill page whose lines show the wish (De3)", async () => {
+      const { pages } = await fivePages({
+        sandwiches: [...PORK, "6 slices bacon"],
+        smoked: [...PORK, "4 oz thick-cut bacon"],
+      });
+      const first = await firstRun();
+      const { job, result, records } = await followUp(
+        first.job,
+        "I'd like ones with bacon",
+        ["includes bacon"],
+        [{ n: 1, why: "bacon on top", meets: ["A"] }],
+      );
+      const outcome = result.outcome as OnlineOutcome;
+      expect(outcome.proposed.map((item) => item.url)).toEqual([
+        pages.sandwiches,
+        pages.smoked,
+      ]);
+      expect(outcome.unfit).toBeUndefined();
+      expect(ownHeld(records, job)).toEqual([pages.sandwiches, pages.smoked]);
+    });
+
+    it("holds nothing when none fits, and says what it read and why (De2, De4)", async () => {
+      const { pages } = await fivePages();
+      const first = await firstRun();
+      const { job, result, records } = await followUp(
+        first.job,
+        OVEN,
+        ["made in the oven"],
+        [
+          { n: 1, why: "sandwiches", meets: [] },
+          { n: 2, why: "smoked", meets: [] },
+        ],
+      );
+      const outcome = result.outcome as OnlineOutcome;
+      expect(outcome.proposed).toEqual([]);
+      expect(outcome.unfit?.map((item) => item.url)).toEqual([
+        pages.sandwiches,
+        pages.smoked,
+      ]);
+      expect(ownHeld(records, job)).toEqual([]);
+      const lines = result.text.split("\n");
+      expect(lines.slice(0, 4)).toEqual([
+        "Searched again, leaving out the 3 recipes shown before.",
+        "",
+        "None of the 2 new “pulled pork” pages I read meets what your follow-up asks (“made in the oven”), so I held none:",
+        "",
+      ]);
+      expect(lines[4]).toMatch(
+        /^- \[Oven Pulled Pork Sandwiches\]\([^)]*\/sandwiches\) — .*: misses “made in the oven”$/,
+      );
+      expect(lines[5]).toMatch(
+        /^- \[Smoked Pulled Pork Butt\]\([^)]*\/smoked\) — .*: misses “made in the oven”$/,
+      );
+      expect(result.text).toContain(
+        "**Heads up:** None of the 2 pages I read meets what your follow-up asks (“made in the oven”), so I held nothing rather than a recipe that misses it.",
+      );
+      expect(result.text).not.toContain("I found no other new");
+    });
+
+    it("keeps a first search's close pick, and an earlier wish the follow-up repeats (De1)", async () => {
+      const { pages } = await fivePages();
+      const first = await firstRun(["made in the oven"]);
+      const ask = first.result.outcome as OnlineOutcome;
+      /* A first search is unchanged (53e): a pick that misses is offered,
+       * marked. */
+      expect(ask.proposed.map((item) => item.url)).toEqual([
+        pages.carolina,
+        pages.oven,
+        pages.tacos,
+      ]);
+      expect(ask.proposed[1]).toMatchObject({
+        meets: [],
+        misses: ["made in the oven"],
+      });
+      expect(ask.wishes).toBeUndefined();
+      expect(ask.unfit).toBeUndefined();
+
+      /* "2 more" adds no wish of its own: the earlier one is weighed as
+       * before, a miss still offered. */
+      const { result } = await followUp(
+        first.job,
+        "2 more",
+        ["made in the oven"],
+        [
+          { n: 1, why: "sandwiches", meets: ["A"] },
+          { n: 2, why: "smoked", meets: [] },
+        ],
+        2,
+      );
+      const outcome = result.outcome as OnlineOutcome;
+      expect(outcome.wishes).toBeUndefined();
+      expect(outcome.unfit).toBeUndefined();
+      expect(outcome.proposed.map((item) => item.url)).toEqual([
+        pages.sandwiches,
+        pages.smoked,
+      ]);
+      expect(outcome.proposed[1]).toMatchObject({
+        misses: ["made in the oven"],
+      });
+    });
   });
 });
