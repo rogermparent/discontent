@@ -117,6 +117,8 @@ export async function postReview(
     suffix?: boolean;
     /** 54a: with `suffix` / `retry`, the slug shown (refused if it moved). */
     slug?: string;
+    /** 57c: a held new plan saved under this name. */
+    name?: string;
   }[],
 ): Promise<{ review: CuratorReview } | { error: string }> {
   try {
