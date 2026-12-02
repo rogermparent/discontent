@@ -52,6 +52,7 @@ import {
   ReplacePlanResult,
   replaceCallIds,
 } from "./ReplacePlanCard";
+import { PlanNameSave } from "./PlanNameSave";
 import { detailLine, postReview } from "./ReviewPanel";
 import { CardHeading, CardHeadingLevel, HeadsUpCallout } from "./RunParts";
 
@@ -272,8 +273,9 @@ function useDecide(
     call: string,
     apply: boolean,
     focusId: string,
-    /** 53b `retry` (a failed taken slug), 54a `suffix` (a pending one). */
-    choice?: { retry?: true; suffix?: true; slug?: string },
+    /** 53b `retry` (a failed taken slug), 54a `suffix` (a pending one),
+     * 57c `name` (a new plan's, from its name field). */
+    choice?: { retry?: true; suffix?: true; slug?: string; name?: string },
     /** 57d review 5: the card's pending duplicates, skipped with it. */
     skip?: readonly string[],
   ) => Promise<void>;
@@ -289,7 +291,7 @@ function useDecide(
     call: string,
     apply: boolean,
     focusId: string,
-    choice: { retry?: true; suffix?: true; slug?: string } = {},
+    choice: { retry?: true; suffix?: true; slug?: string; name?: string } = {},
     skip: readonly string[] = [],
   ) => {
     setBusy(call);
@@ -351,6 +353,7 @@ function HeldActions({
   blocked,
   decider,
   stateId,
+  named,
 }: {
   call: CuratorReviewCall | undefined;
   name: string;
@@ -369,6 +372,8 @@ function HeldActions({
   blocked: boolean;
   decider: ReturnType<typeof useDecide>;
   stateId: string;
+  /** 57c: a held new plan — the apply button opens its name field first. */
+  named?: { suggested: string };
 }) {
   const error = call ? decider.errors[call.id] : undefined;
   const lineRef = useRef<HTMLParagraphElement>(null);
@@ -447,7 +452,11 @@ function HeldActions({
         ) : null}
       </p>
       {error && (
-        <p role="alert" className="border-l-2 border-destructive pl-2 text-sm">
+        <p
+          id={`${stateId}-error`}
+          role="alert"
+          className="border-l-2 border-destructive pl-2 text-sm"
+        >
           {error}
         </p>
       )}
@@ -504,27 +513,41 @@ function HeldActions({
               <span className="sr-only">: {name}</span>
             </Button>
           )}
-          <Button
-            type="button"
-            size="sm"
-            className="min-h-9"
-            variant={call.offerSlug && call.taken ? "outline" : undefined}
-            disabled={
-              live ||
-              blocked ||
-              decider.busy !== undefined ||
-              (call.offerSlug !== undefined && call.taken !== undefined)
-            }
-            aria-label={`${applyWords} ${name}`}
-            {...(call.offerSlug && call.taken
-              ? { "aria-describedby": `${stateId}-taken` }
-              : {})}
-            onClick={() => void decider.decide(call.id, true, stateId)}
-          >
-            {decider.busy === call.id && !(call.offerSlug && call.taken)
-              ? "Saving…"
-              : applyWords}
-          </Button>
+          {named ? (
+            <PlanNameSave
+              suggested={named.suggested}
+              words={applyWords}
+              label={`${applyWords} ${name}`}
+              disabled={live || blocked || decider.busy !== undefined}
+              busy={decider.busy === call.id}
+              {...(error ? { error, errorId: `${stateId}-error` } : {})}
+              onSave={(given) =>
+                decider.decide(call.id, true, stateId, { name: given })
+              }
+            />
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-9"
+              variant={call.offerSlug && call.taken ? "outline" : undefined}
+              disabled={
+                live ||
+                blocked ||
+                decider.busy !== undefined ||
+                (call.offerSlug !== undefined && call.taken !== undefined)
+              }
+              aria-label={`${applyWords} ${name}`}
+              {...(call.offerSlug && call.taken
+                ? { "aria-describedby": `${stateId}-taken` }
+                : {})}
+              onClick={() => void decider.decide(call.id, true, stateId)}
+            >
+              {decider.busy === call.id && !(call.offerSlug && call.taken)
+                ? "Saving…"
+                : applyWords}
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"
@@ -1083,6 +1106,9 @@ function PlanResult({
       ? { tone: "done" as const, words: "Saved" }
       : undefined;
   const date = planDate(outcome.date);
+  /* 57c: saved under a name the person gave, it is said by that name. */
+  const saved = call?.savedAs;
+  const renamed = saved !== undefined && saved.name !== outcome.name;
   if (!outcome.proposed) {
     return (
       <div
@@ -1114,9 +1140,10 @@ function PlanResult({
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p
             id={`${stateId}-name`}
+            data-testid="curator-plan-title"
             className="font-display text-lg font-bold [overflow-wrap:anywhere]"
           >
-            {outcome.name}
+            {saved?.name ?? outcome.name}
           </p>
           {state ? (
             <Chip tone={state.tone}>{state.words}</Chip>
@@ -1187,15 +1214,16 @@ function PlanResult({
           call={call}
           name={outcome.name}
           applyWords="Approve"
-          appliedWords="Saved"
-          {...(outcome.slug
+          appliedWords={renamed ? `Saved as “${saved.name}”` : "Saved"}
+          {...((saved?.slug ?? outcome.slug)
             ? {
                 opened: {
-                  href: `/group/${outcome.slug}`,
+                  href: `/group/${saved?.slug ?? outcome.slug}`,
                   words: "Open the plan",
                 },
               }
             : {})}
+          named={{ suggested: outcome.name }}
           live={live}
           loaded={review !== undefined || held !== "held"}
           written={written}

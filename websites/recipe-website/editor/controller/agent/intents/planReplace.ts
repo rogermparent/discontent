@@ -62,6 +62,19 @@ import {
   type PlanChangesOutcome,
 } from "./planRemove";
 import { planName, weekAsked, weekPlan } from "./shopping";
+import { cleanText } from "./text";
+import { PLAN_NAME_MAX } from "../held";
+
+/**
+ * "<plan> (new)", the suggested name of Save as a new plan — its plan's
+ * name shortened so the whole stays within `PLAN_NAME_MAX` (57c review 1:
+ * the name field's bound) with " (new)" still showing.
+ */
+export function newPlanName(name: string): string {
+  const suffix = " (new)";
+  const base = cleanText(name, PLAN_NAME_MAX - suffix.length) ?? name;
+  return `${base}${suffix}`;
+}
 
 /** What a replace ask names: the plan, in its words, and the new list. */
 export interface ReplaceAsk {
@@ -332,7 +345,7 @@ export async function runPlanReplace(
   /* 4. The new list, as a new plan is built. */
   const built = await buildPlan(run, {
     ask: reading,
-    name: `${plan.name} (new)`,
+    name: newPlanName(plan.name),
   });
   const { names } = built;
   const outcome: PlanOutcome = built.outcome;
@@ -349,7 +362,7 @@ export async function runPlanReplace(
   });
   /* Two plans of one name would answer "my X plan" twice. */
   if (fold(outcome.name) === fold(plan.name)) {
-    outcome.name = `${plan.name} (new)`;
+    outcome.name = newPlanName(plan.name);
   }
   const replaces: PlanReplaced = {
     slug: plan.slug,

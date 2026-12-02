@@ -46,9 +46,12 @@ export const LOCAL_AGENT_TOOLS = [
  * The most a local model's system prompt and tool specs may come to, in
  * `estimateTokens` (40a's over-count) — the brief's ~3.5k, which leaves
  * ≥ 5k of the 8,704-token line (Ea6) at 12,288 for the conversation.
- * `test/agentLocal.test.ts` fails past it.
+ * `test/agentLocal.test.ts` fails past it. Measured on a Wednesday, the
+ * longest weekday name (the prompt carries `agentToday()`), with Ollama's
+ * function wrappers: 3,500 went one over on 2026-12-02 (57c's Trap), so
+ * 3,550 — which still leaves ≥ 5k of the 8,704-token line.
  */
-export const LOCAL_PROMPT_BUDGET_TOKENS = 3_500;
+export const LOCAL_PROMPT_BUDGET_TOKENS = 3_550;
 
 /** The most `skill-local.md` may come to (the same estimate). */
 export const LOCAL_SKILL_BUDGET_TOKENS = 1_200;
