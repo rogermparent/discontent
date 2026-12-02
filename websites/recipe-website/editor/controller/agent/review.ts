@@ -31,12 +31,20 @@
  *   the tool, 54b) and "Save as a new plan" (a `group_create`), the second
  *   marked `alternativeTo` the first. A Save that would apply both, or one
  *   whose other is already applied, is refused before anything runs.
+ * - **A new plan named before it is saved** (57c, Roger's 56 c02): a held
+ *   `group_create`'s decision may carry `name` — trimmed, at most
+ *   `PLAN_NAME_MAX`, blank keeping the suggestion — and the plan is saved
+ *   under it at a slug of its own, found free at apply time
+ *   (`freeGroupSlug`), so it never overwrites a group. The review says
+ *   where it went (`savedAs`). `name` on any other call is refused.
  */
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
+import { fold } from "recipe-website-common/util/fold";
 import { createLocalBackend } from "../../cli/backend/local";
 import { placeLinkedSlug } from "../curation/linkedImport";
 import type { CurationContext } from "../curation/context";
+import { listGroups } from "../curation/groups";
 import {
   CurationError,
   JobLiveError,
@@ -49,6 +57,7 @@ import { jobsDirectory } from "../jobs/location";
 import { LIVE_STATUSES, listJobs, settleOrphanedJob } from "../jobs/store";
 import { requireJob } from "../jobs/views";
 import { readRenameTakenSlugs } from "./takenSlugs";
+import { freeGroupSlug } from "./intents/plan";
 import { planItemKeys, sameItemKeys } from "./intents/planDiff";
 import { tagMisses, writeSummary } from "./changes";
 import { recipeNames } from "./conversation";
@@ -57,10 +66,13 @@ import {
   heldCalls,
   heldPhrase,
   narrowedList,
+  PLAN_NAME_MAX,
+  savedPlan,
   type HeldAutoApproval,
   type HeldCall,
   type HeldDecision,
   type HeldState,
+  type SavedPlan,
 } from "./held";
 import { readDecisions, recordDecisions, withReviewLock } from "./reviewStore";
 import { AGENT_TOOL_NAMES, recipeAgentTools } from "./tools";
@@ -129,6 +141,11 @@ export interface CuratorReviewCall {
   offerSlug?: string;
   /** The `add` it ran with, when the person narrowed it. */
   appliedAdd?: string[];
+  /**
+   * 57c: an applied `group_create` — the name and slug the plan was saved
+   * under (the person's name, when they gave one before saving).
+   */
+  savedAs?: SavedPlan;
   /** A `term_assign`: each recipe it adds, read now. */
   recipes?: CuratorReviewRecipe[];
   /** A `recipe_update` / `recipe_set_image`: the recipe it changes. */
@@ -296,12 +313,21 @@ export async function curatorReview(
   for (const call of calls) {
     const decision = decisions.get(call.id);
     const input = isObject(call.input) ? call.input : {};
+    /* 57c: a plan saved — or tried — under the person's name is said by
+     * that name. */
+    const saved = savedPlan(call, decision);
     const row: CuratorReviewCall = {
       id: call.id,
       job: call.job,
       tool: call.tool,
       phrase: heldPhrase(
-        { name: call.tool, input: call.input },
+        {
+          name: call.tool,
+          input:
+            call.tool === "group_create" && isObject(decision?.input)
+              ? decision.input
+              : call.input,
+        },
         call.held,
         names,
       ),
@@ -322,6 +348,7 @@ export async function curatorReview(
       ...(decision?.state === "applied" && decision.summary?.recipes?.[0]?.slug
         ? { appliedSlug: decision.summary.recipes[0].slug }
         : {}),
+      ...(saved ? { savedAs: saved } : {}),
     };
     if (
       decision?.state === "failed" &&
@@ -412,6 +439,107 @@ export interface ReviewDecisionInput {
    * and nothing is written: read the review again for the new offer.
    */
   slug?: string;
+  /**
+   * 57c: a held `group_create` saved under this name (the card's name
+   * field, pre-filled with the suggestion): trimmed, at most
+   * `PLAN_NAME_MAX`; blank keeps the suggestion. Its slug follows the name,
+   * free at apply time. Refused on any other call, and on a skip.
+   */
+  name?: string;
+}
+
+/**
+ * 57c: the name a decision gives a new plan, checked — never trusting the
+ * client — or `undefined` for none (or blank: the suggestion stands).
+ */
+function planNameOf(
+  call: HeldCall,
+  decision: ReviewDecisionInput,
+): string | undefined {
+  const given: unknown = decision.name;
+  if (given === undefined) return undefined;
+  const what = heldPhrase({ name: call.tool, input: call.input }, call.held);
+  if (call.tool !== "group_create") {
+    throw new ValidationError(
+      `Only a new plan is named before it is saved; ${what} takes no name.`,
+    );
+  }
+  if (typeof given !== "string") {
+    throw new ValidationError("A plan's name is text.");
+  }
+  if (!decision.apply) {
+    throw new ValidationError(`A name is given only when ${what} is saved.`);
+  }
+  /* Invisible format characters (zero-width, bidi) go; control
+   * characters and runs of whitespace become one space. */
+  const name = given
+    .replace(/\p{Cf}+/gu, "")
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  /* Review 1: the bound is the person's — a held suggestion saved as it
+   * is (one made before 57c capped it) is never refused for its length. */
+  if (name !== heldPlanName(call) && name.length > PLAN_NAME_MAX) {
+    throw new ValidationError(
+      `Keep the plan's name to ${PLAN_NAME_MAX} characters or fewer.`,
+    );
+  }
+  return name || undefined;
+}
+
+/** 57c: a held `group_create`'s suggested name, as held. */
+function heldPlanName(call: Pick<HeldCall, "input">): string | undefined {
+  const input = isObject(call.input) ? call.input : {};
+  const group = isObject(input.group) ? input.group : {};
+  return typeof group.name === "string" ? group.name : undefined;
+}
+
+/**
+ * 57c (Dc6): a new plan never takes the name of a plan you have — two
+ * plans of one name would make "my X plan" ambiguous (55c, and 56c's
+ * "(new)"). Folded as the plan finders fold (case, accents). A listing
+ * that can't be read refuses nothing: the slug check still never
+ * overwrites a group.
+ */
+async function refuseTakenPlanName(
+  ctx: CurationContext,
+  name: string,
+): Promise<void> {
+  const wanted = fold(name.trim());
+  for (let offset = 0; ;) {
+    const page = await listGroups(ctx, { limit: 500, offset }).catch(
+      () => undefined,
+    );
+    if (!page) return;
+    const hit = page.groups.find(
+      (group) => fold((group.name ?? "").trim()) === wanted,
+    );
+    if (hit) {
+      throw new CurationError(
+        "slug_conflict",
+        `You already have a plan called “${hit.name}”; pick another name.`,
+        { groups: [hit.slug] },
+      );
+    }
+    if (!page.more || page.groups.length === 0) return;
+    offset += page.groups.length;
+  }
+}
+
+/**
+ * 57c: a held `group_create`'s input under the name a person gave it — the
+ * slug the name's own, free now (`freeGroupSlug`: never a group that
+ * exists), the rest as held. The same name at the same slug: as held.
+ */
+export async function namedPlanInput(
+  ctx: CurationContext,
+  input: unknown,
+  name: string,
+): Promise<unknown> {
+  if (!isObject(input) || !isObject(input.group)) return input;
+  const slug = await freeGroupSlug({ ctx }, name);
+  if (input.group.name === name && input.group.slug === slug) return input;
+  return { ...input, group: { ...input.group, name, slug } };
 }
 
 /** The longest one applied call may take (an import with its page and images). */
@@ -779,6 +907,8 @@ export async function applyReview(
         renamedFrom?: string;
         /** 54a: what held it, when the person chose the other slug. */
         takenBy?: TakenSlug;
+        /** 57c: the name a new plan is saved under (checked). */
+        name?: string;
       }
     >();
     for (const decision of decisions) {
@@ -823,6 +953,13 @@ export async function applyReview(
         throw new ValidationError(
           "A slug is chosen only with suffix or retry (“Import as …”).",
         );
+      }
+      /* 57c: checked before anything runs, like every other choice — a
+       * name sent (blank: the suggestion's) that another plan has is 409. */
+      const name = planNameOf(call, decision);
+      if (decision.name !== undefined) {
+        const named = name ?? heldPlanName(call);
+        if (named) await refuseTakenPlanName(ctx, named);
       }
       let input = call.input;
       let renamedFrom: string | undefined;
@@ -882,6 +1019,7 @@ export async function applyReview(
         place: renames,
         ...(renamedFrom ? { renamedFrom } : {}),
         ...(renamedFrom && takenBy ? { takenBy } : {}),
+        ...(name ? { name } : {}),
       });
     }
 
@@ -915,7 +1053,12 @@ export async function applyReview(
     for (const call of calls) {
       const entry = asked.get(call.id);
       if (!entry) continue;
-      const { decision, input, place } = entry;
+      const { decision, place } = entry;
+      /* 57c: the slug follows the name, found free now — after any plan
+       * this Save made before it — so it never overwrites a group. */
+      const input = entry.name
+        ? await namedPlanInput(ctx, entry.input, entry.name)
+        : entry.input;
       const stamp = { at: Date.now(), ...(by ? { by } : {}) };
       if (!decision.apply) {
         await record(call, { state: "discarded", ...stamp });

@@ -662,9 +662,12 @@ function rowsOf(raw: unknown): NamedRecipe[] {
     : [];
 }
 
-/** A group slug no group has yet: the name's, else with -2, -3 … */
+/**
+ * A group slug no group has yet: the name's, else with -2, -3 … — when a
+ * plan is held, and again (57c) when a person names it before it is saved.
+ */
 export async function freeGroupSlug(
-  run: IntentRun,
+  run: Pick<IntentRun, "ctx">,
   name: string,
 ): Promise<string> {
   const base = slugify(name) || "meal-plan";

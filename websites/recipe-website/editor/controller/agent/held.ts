@@ -584,6 +584,39 @@ export function alternativePairs(
   return pairs;
 }
 
+/**
+ * 57c (Roger's 56 c02): the longest name a new plan is saved under from
+ * `/curator`'s name field — the bound the plan's own read puts on a name
+ * (`buildPlan`'s `cleanText(…, 80)`); the group form has none of its own.
+ */
+export const PLAN_NAME_MAX = 80;
+
+/** 57c: the name and slug a held `group_create` was saved under. */
+export interface SavedPlan {
+  name: string;
+  slug: string;
+}
+
+/**
+ * 57c: where an applied held `group_create` landed — its decision's input
+ * (a name the person gave, the slug that followed it), else the call's own;
+ * the slug its write reported, when it did. `undefined` for anything else.
+ */
+export function savedPlan(
+  call: Pick<HeldCall, "tool" | "input">,
+  decision: HeldDecision | undefined,
+): SavedPlan | undefined {
+  if (call.tool !== "group_create" || decision?.state !== "applied") {
+    return undefined;
+  }
+  const ran = isObject(decision.input) ? decision.input : call.input;
+  const group: Record<string, unknown> =
+    isObject(ran) && isObject(ran.group) ? ran.group : {};
+  const slug = decision.summary?.groups?.[0] ?? str(group.slug);
+  const name = str(group.name);
+  return name && slug ? { name, slug } : undefined;
+}
+
 /** Whether a tool result message is a held write's answer. */
 export function isHeldResult(
   message: Pick<AgentToolResultMessage, "held">,
@@ -640,11 +673,18 @@ export function decisionsNote(
       { name: call.tool, input: call.input },
       call.held,
     );
+    /* 57c: a new plan the person named before saving says where it went. */
+    const saved = savedPlan(call, decision);
+    /* A decision records `input` only when it ran with another. */
+    const renamed =
+      saved && isObject(decision.input)
+        ? ` as the plan ${quoted(saved.name, 80)} (slug ${saved.slug})`
+        : "";
     const words =
       decision.state === "applied"
         ? decision.auto
           ? `approved by the curator itself (a preferred source, ${decision.auto.site}) and written`
-          : "approved and written"
+          : `approved and written${renamed}`
         : decision.state === "discarded"
           ? "skipped by the person: not written"
           : decision.state === "expired"

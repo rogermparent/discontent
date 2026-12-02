@@ -673,6 +673,12 @@ export interface NewImportsCase extends CaseBase {
    * words (printed with the score, never scored).
    */
   unscored?: string[];
+  /**
+   * 57d (case v): a follow-up — `ask` runs first, then this is sent as its
+   * follow-up (`continues`, no intent: the page's way), and the follow-up
+   * is scored: as above, and none of `ask`'s picks again.
+   */
+  follow?: string;
 }
 
 /** A read whose answer must name some recipes and not others. */
@@ -858,10 +864,17 @@ export function parseCases(json: unknown): CuratorCase[] {
         }
         return value.map((item: string) => item.trim());
       };
+      if (
+        entry.follow !== undefined &&
+        (typeof entry.follow !== "string" || !entry.follow.trim())
+      ) {
+        throw new Error(`${where}: follow takes the follow-up's words`);
+      }
       return {
         ...base,
         kind: "new-imports",
         count: count as number,
+        ...(typeof entry.follow === "string" ? { follow: entry.follow } : {}),
         ...(maxVideos !== undefined ? { maxVideos: maxVideos as number } : {}),
         ...(minCount !== undefined ? { minCount: minCount as number } : {}),
         ...(entry.distinct === true ? { distinct: true } : {}),
@@ -1301,6 +1314,15 @@ export function linesUse(lines: readonly string[], word: string): boolean {
   return lines.some((line) => pattern.test(fold(line)));
 }
 
+/** 57d (case v): the pages an online run's outcome proposed, in order. */
+export function proposedUrls(outcome: unknown): string[] {
+  if (!isObject(outcome) || outcome.kind !== "online") return [];
+  return (Array.isArray(outcome.proposed) ? outcome.proposed : []).flatMap(
+    (item) =>
+      isObject(item) && typeof item.url === "string" ? [item.url] : [],
+  );
+}
+
 /**
  * 53f (Df3): a case's reason when the online plan's web searches all
  * returned nothing (`outcome.searchDown`) — "web search returned nothing",
@@ -1345,6 +1367,11 @@ export function checkNewImports(facts: {
   distinct?: boolean;
   /** 53e (case k): each import's ingredient lines name one of these. */
   mustUse?: readonly string[];
+  /**
+   * 57d (case v): the pages the conversation's earlier run proposed: a
+   * follow-up's import of one of them (by `sourceKey`) is a repeat.
+   */
+  earlier?: readonly string[];
   /**
    * 53f (Df3): the run's plan outcome. One whose web searches all returned
    * nothing (`searchDown`) fails with that as its reason, not as "0
@@ -1400,8 +1427,15 @@ export function checkNewImports(facts: {
       }
     }
   }
+  /* 57d (case v): a new selection — none of the earlier run's picks. */
+  const earlier = new Set(
+    (facts.earlier ?? []).map((url) => facts.sourceKey(url) ?? url),
+  );
   for (const item of imports) {
     const label = item.name ?? item.url ?? "(an import)";
+    if (item.url && earlier.has(facts.sourceKey(item.url) ?? item.url)) {
+      notes.push(`${label}: the earlier run proposed it already`);
+    }
     if (item.held === false) notes.push(`${label}: written, not held`);
     if (item.held === undefined) notes.push(`${label}: ${HELD_UNSCORED}`);
     const key = item.url ? facts.sourceKey(item.url) : undefined;

@@ -12,6 +12,7 @@ import type { LlmConfig } from "../../llm/client";
 import {
   AGENT_INTENTS,
   INTENT_LABELS,
+  followUpIntent,
   guessAsk,
   isAgentIntent,
   modelMayGuess,
@@ -54,14 +55,20 @@ export async function settleIntent(
     chat,
     numCtx,
     followUp = false,
+    followsOnline = false,
     onUsage,
   }: {
     config: LlmConfig;
     job: JobContext;
     chat: IntentChat;
     numCtx?: number;
-    /** A follow-up continues the open loop whatever was asked (Db2). */
+    /**
+     * A follow-up continues the open loop whatever was asked (Db2) — but
+     * one to an online run (`followsOnline`), or one that asks for online,
+     * searches again (57d, Dd1).
+     */
     followUp?: boolean;
+    followsOnline?: boolean;
     /** The classify call's numbers, for the run's usage. */
     onUsage?: (usage: {
       promptTokens?: number;
@@ -70,6 +77,8 @@ export async function settleIntent(
     }) => void;
   },
 ): Promise<IntentChoice | undefined> {
+  const again = followUp ? followUpIntent(asked, followsOnline) : undefined;
+  if (again) return again;
   if (asked === undefined) return undefined;
   if (followUp && asked !== "any") {
     return {

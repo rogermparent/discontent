@@ -75,6 +75,12 @@ import {
   type IntentChoice,
 } from "./intents/guess";
 import { settleIntent } from "./intents/classify";
+import {
+  heldImportsIn,
+  mergeShown,
+  onlineChain,
+  planCallsIn,
+} from "./intents/onlineFollow";
 import type { IntentChat } from "./intents/runner";
 import type { IntentOutcome, PlannedIntent } from "./intents";
 import { readDecisions } from "./reviewStore";
@@ -83,6 +89,7 @@ import {
   readTranscriptText,
   transcriptRecords,
   transcriptWriter,
+  type TranscriptRecord,
 } from "./transcript";
 import type {
   AgentMessage,
@@ -126,7 +133,9 @@ export interface AgentJobSpec {
    * What the ask is for (51b, D1): a plan in code (`online`, `mine`,
    * `plan`), the loop with a short note (`organize`), or the loop (`any`);
    * `auto` guesses it (the rules, then one small model call). Unset: the
-   * loop, exactly as before. A follow-up runs the loop whatever it says.
+   * loop, exactly as before. A follow-up runs the loop (Db2) — but one to
+   * an online run, unset or `auto` (or one that says `online`), runs the
+   * online plan again (57d, Dd1).
    */
   intent?: AgentIntentChoice;
 }
@@ -589,6 +598,8 @@ export async function runAgentJob(
   let history: AgentMessage[] = [];
   /* 48b (Db4): what the person decided on held writes since, for the model. */
   let reviewed: string | undefined;
+  /* 57d: the conversation so far, for a follow-up's new search. */
+  let earlierRecords: TranscriptRecord[] = [];
   if (spec.continues) {
     const earlier = await readTranscriptText(dir, spec.continues);
     if (earlier === undefined) {
@@ -597,6 +608,7 @@ export async function runAgentJob(
       );
     }
     const records = transcriptRecords(earlier);
+    earlierRecords = records;
     /* 52a: the earlier run's page text as stubs — the first turn need not
      * re-send every page it read. */
     const carried = stubCarried(historyOf(records));
@@ -628,12 +640,22 @@ export async function runAgentJob(
   let before = emptyUsage();
   let beforeTurns = 0;
   let beforeMs = 0;
+  /* 57d (Dd1): a follow-up to an online run searches again — unless it
+   * asked for the open loop (`any`). */
+  const chain =
+    spec.continues &&
+    (spec.intent === undefined ||
+      spec.intent === "auto" ||
+      spec.intent === "online")
+      ? await onlineChain(dir, spec.continues)
+      : undefined;
   const intent = await settleIntent(spec.intent, prompt, {
     config,
     job,
     chat,
     ...(local ? { numCtx: local.numCtx } : {}),
     followUp: spec.continues !== undefined,
+    followsOnline: chain !== undefined,
     onUsage: ({ promptTokens = 0, outputTokens = 0, durationMs }) => {
       const priced =
         config.api === "anthropic"
@@ -792,15 +814,30 @@ export async function runAgentJob(
     const { runIntentPlan } = await import("./intents");
     const preferredSites =
       standIn?.preferredSites ?? (await readPreferredSources());
-    /* 53b (w02): only a held online run of its own ask (a plan never runs
-     * on a follow-up, Db2), and only with the switch on. */
+    /* 53b (w02): only a held online run, and only with the switch on — 57d
+     * (Dd7): a follow-up's new search too, exactly as a first one. */
     const approves =
       planned === "online" &&
       hold &&
-      !spec.continues &&
       preferredSites.length > 0 &&
       (autoApprove ?? (await readPreferredSourcesAutoImport()));
     const renames = renameTaken ?? (await readRenameTakenSlugs());
+    /* 57d (Dd5): the pages the conversation was shown — the online runs'
+     * picks, and any import a loop follow-up of it held (review 5: only
+     * the runs the chain walked, not a loop's from before the online ask). */
+    const followUp =
+      chain && planned === "online"
+        ? {
+            ...chain,
+            shown: mergeShown(
+              chain.shown,
+              heldImportsIn(
+                earlierRecords,
+                chain.jobs ? new Set(chain.jobs) : undefined,
+              ),
+            ),
+          }
+        : undefined;
     const ran = await runIntentPlan(planned!, {
       ctx,
       prompt,
@@ -811,6 +848,11 @@ export async function runAgentJob(
       chat,
       preferredSites,
       renameTaken: renames,
+      ...(followUp ? { followUp } : {}),
+      /* 57d (Dd6): the plan's call ids count on from the conversation's. */
+      ...(earlierRecords.length > 0
+        ? { callsBefore: planCallsIn(earlierRecords) }
+        : {}),
       ...(approves
         ? {
             autoApprove: async (proposed) => {

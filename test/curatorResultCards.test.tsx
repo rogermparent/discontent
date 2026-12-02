@@ -37,7 +37,7 @@ const { CuratorApp } =
   await import("../websites/recipe-website/editor/src/curator/CuratorApp");
 const { keepDecided } =
   await import("../websites/recipe-website/editor/src/curator/ReviewPanel");
-const { saveAllCalls, ResultCards, cardCallIds, partReview } =
+const { saveAllCalls, ResultCards, cardCallIds, partReview, importCallsFor } =
   await import("../websites/recipe-website/editor/src/curator/ResultCards");
 const { NOTHING_KNOWN } =
   await import("../websites/recipe-website/editor/src/curator/links");
@@ -724,5 +724,97 @@ describe("a compound ask's part cards see only their own calls (56b review 5–6
     expect(within(second).queryAllByRole("heading", { level: 3 })).toHaveLength(
       1,
     );
+  });
+});
+
+describe("a follow-up's held imports find their page's card (57d review 5)", () => {
+  type Call = CuratorReview["calls"][number];
+  const JOB = "01JD57DCARDS0000000000001";
+  const call = (id: string, url: string, extra: Partial<Call> = {}): Call => ({
+    id,
+    job: JOB,
+    tool: "recipe_import",
+    phrase: `Import ${url}`,
+    input: { url },
+    held: { url, name: url.includes("pie") ? PIE.name : TART.name },
+    state: "pending",
+    ...extra,
+  });
+  /* A pick shown before, and a loop follow-up's `?utm=…` spelling of it. */
+  const UTM = `${PIE.url}/?utm_source=feed`;
+  const outcome = {
+    kind: "online" as const,
+    subject: "fruit desserts",
+    count: 1,
+    proposed: [TART],
+    close: [],
+    had: [],
+    followUp: { after: "2 fruit desserts", shown: [PIE] },
+  };
+
+  it("claims every spelling of a page, its pending one first", () => {
+    const review: CuratorReview = {
+      calls: [
+        call("call_plan_2", PIE.url, { state: "discarded" }),
+        call("toolu_01", UTM),
+        call("call_plan_5", TART.url),
+      ],
+      pending: 2,
+      live: false,
+    };
+    expect([...cardCallIds(outcome, review)].sort()).toEqual([
+      "call_plan_2",
+      "call_plan_5",
+      "toolu_01",
+    ]);
+    expect(importCallsFor(review, PIE.url).map((each) => each.id)).toEqual([
+      "toolu_01",
+      "call_plan_2",
+    ]);
+    expect(importCallsFor(review, "https://example.com/plum-cake")).toEqual([]);
+  });
+
+  it("skips a pending duplicate with the card's own decision", async () => {
+    const review: CuratorReview = {
+      calls: [
+        call("call_plan_2", PIE.url),
+        call("toolu_01", UTM),
+        call("call_plan_5", TART.url),
+      ],
+      pending: 3,
+      live: false,
+    };
+    const posts: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: unknown, init?: RequestInit) => {
+        posts.push(JSON.parse(String(init?.body)));
+        return Response.json(review);
+      }),
+    );
+    render(
+      <ResultCards
+        id={JOB}
+        outcome={outcome}
+        headsUps={[]}
+        review={review}
+        cardReview={{ onReviewed() {} }}
+        held="held"
+        model="qwen3.5:9b"
+        live={false}
+        known={NOTHING_KNOWN}
+      />,
+    );
+    const before = screen.getByTestId("curator-shown-before");
+    fireEvent.click(
+      within(before).getByRole("button", { name: `Import ${PIE.name}` }),
+    );
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toEqual({
+      decisions: [
+        { call: "call_plan_2", apply: true },
+        { call: "toolu_01", apply: false },
+      ],
+    });
   });
 });

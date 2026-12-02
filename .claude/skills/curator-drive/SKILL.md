@@ -114,6 +114,13 @@ so (a Claude run costs up to $1). `wait` follows the run to its end (up to
 CLI: `pnpm --silent recipes --remote http://localhost:3000 agent "<ask>"
 --intent auto --hold --json` (add `--claude` only when asked).
 
+**A follow-up to an online ask searches again** (57d): `… agent --run <job>
+"<follow-up>" --hold --json` (no `--intent`) runs the online plan once more
+with the earlier ask and the follow-up read together, leaving out every
+page the conversation was shown. Judge it as an online run (section 5) —
+each pick new, fitting the earlier ask and the follow-up's wishes — and
+none of the earlier picks repeated.
+
 ## 4. Read it
 
 ```

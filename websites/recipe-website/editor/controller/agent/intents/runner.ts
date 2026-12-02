@@ -57,6 +57,7 @@ import type {
 } from "../types";
 import type { OnlineAutoImport } from "../autoApprove";
 import type { OnlineOutcome } from "./online";
+import type { OnlineFollowUp } from "./onlineFollow";
 
 /** The model call a plan makes: `chatJson`, or a test's stand-in. */
 export type IntentChat = (request: ChatJsonRequest) => Promise<ChatJsonResult>;
@@ -94,6 +95,17 @@ export interface IntentRunOptions {
    * and the card offers "Import as …".
    */
   renameTaken?: boolean;
+  /**
+   * 57d (Dd1): a follow-up to an online run — the conversation's first ask,
+   * how it was read, the pages it was shown — which the online plan reads
+   * with the follow-up's words, leaving those pages out.
+   */
+  followUp?: OnlineFollowUp;
+  /**
+   * 57d (Dd6): the `call_plan_<n>` ids the conversation used already; the
+   * plan's own calls count on from the next.
+   */
+  callsBefore?: number;
   now?: Date;
   /** The wall-time budget (the loop's default). */
   maxWallMs?: number;
@@ -166,6 +178,8 @@ export class IntentRun {
   }
   /** 54a: the advanced setting, "Rename taken slugs automatically". */
   readonly renameTaken: boolean;
+  /** 57d: the online conversation a follow-up searches again in. */
+  readonly followUp?: OnlineFollowUp;
   /**
    * The ask the plan reads: the person's, or (56b) while a compound ask's
    * part runs, that part's words (`asPart`).
@@ -210,6 +224,8 @@ export class IntentRun {
     this.chat = options.chat ?? chatJson;
     this.preferredSites = options.preferredSites ?? [];
     this.renameTaken = options.renameTaken === true;
+    if (options.followUp) this.followUp = options.followUp;
+    this.calls = Math.max(0, Math.floor(options.callsBefore ?? 0));
     this.resultCap = Math.max(
       TOOL_RESULT_MIN_CHARS,
       Math.floor(

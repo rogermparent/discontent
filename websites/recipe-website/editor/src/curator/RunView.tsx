@@ -592,11 +592,15 @@ export function RunView({
   const specIntent = (meta?.spec as { intent?: unknown } | undefined)?.intent;
   const followUpRun =
     conversation.start?.continues !== undefined || segments.length > 1;
+  /* 57d (Dd1): a follow-up to an online run searched again — its plan's
+   * steps and result cards, as a first search's. */
+  const searchedAgain =
+    followUpRun && runIntent?.id === "online" && !runIntent.fellBack;
   const plannedIntent =
     runIntent &&
     !runIntent.fellBack &&
     hasLivePlan(runIntent.id) &&
-    !followUpRun
+    (!followUpRun || searchedAgain)
       ? runIntent.id
       : undefined;
   /* 57a (Da13): an ask of several lines runs one part per line, so no one
@@ -759,7 +763,9 @@ export function RunView({
           ).length,
         }
       : review;
-  const answerText = segments.length > 0 ? segmentAnswer(segments[0]) : "";
+  /* The cards' answer is this run's: the newest ask's (57d: a follow-up's). */
+  const answerText =
+    segments.length > 0 ? segmentAnswer(segments[segments.length - 1]) : "";
   const headsUps = outcome ? splitHeadsUp(answerText).headsUps : [];
 
   return (
@@ -816,6 +822,16 @@ export function RunView({
           busy={reasking}
           {...(reaskError ? { error: reaskError } : {})}
         />
+      )}
+
+      {/* 57d (Dd1): the follow-up searched again; its kind isn't re-asked. */}
+      {searchedAgain && runIntent && (
+        <p
+          data-testid="curator-searched-again"
+          className="text-sm text-muted-foreground"
+        >
+          {settledLine(runIntent)}
+        </p>
       )}
 
       <StageStrip stages={stages} />
@@ -887,7 +903,8 @@ export function RunView({
             {...(origin ? { origin } : {})}
             conversation={conversation}
             following={following}
-            cards={outcome !== undefined}
+            /* Only this run's ask has the cards (57d: not the asks before). */
+            cards={outcome !== undefined && index === segments.length - 1}
             onImportAll={(urls) =>
               void onFollowUp(
                 `Import these recipes:\n${urls.map((url) => `- ${url}`).join("\n")}`,

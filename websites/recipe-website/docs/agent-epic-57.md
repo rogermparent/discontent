@@ -400,6 +400,160 @@ validates it and never trusts the client.
 
 ### Results
 
+Branch `agent/57c-plan-name`. Built as specified; no MCP tool, no
+`indexVersion` change, nothing written to the real repo.
+
+- **The field** (`src/curator/PlanNameSave.tsx`, one component for all
+  three cards). The plan card's "Approve" (`PlanResult` in
+  `ResultCards.tsx`, which is also a part's plan card, 56b) and the replace
+  card's "Save as a new plan" (`ReplacePlanCard.tsx`) now open an inline
+  form in place of the button: a labelled field ("Name the new plan")
+  pre-filled with the suggested name, Save and Cancel, and a hint ("Its
+  address follows the name. Left blank, it is saved as “…”"). Opening
+  focuses the field with its text selected; Enter saves; Escape or Cancel
+  closes it and gives focus back to the button that opened it (a counter
+  per open/close and an effect, as 55a). After Save the cards' existing
+  state-line focus runs unchanged (`HeldActions`' effect; the replace
+  card's `answered` counter). Buttons are `min-h-9`; the field is the
+  library's `Input`, `maxLength` `PLAN_NAME_MAX`. A refused Save keeps the
+  field open with the name typed, the card's alert beside it. The
+  `ResultCards.tsx` edit is small: a `named` prop on `HeldActions` that
+  swaps its apply button for the field, `name` on `useDecide`'s choice, and
+  `PlanResult` reading `savedAs`.
+- **The server** (`controller/agent/review.ts`). `ReviewDecisionInput.name`
+  (the route's schema takes `name`, bounded there only as a body's size).
+  `planNameOf` checks it with every other decision, before anything runs.
+  It is refused (400 `validation`) on a call that isn't a held
+  `group_create`, on a skip, or when it isn't a string. Invisible format
+  characters (`\p{Cf}`: zero-width, bidi) are dropped; control characters
+  and runs of whitespace become one space; then it is trimmed. A name that
+  differs from the held suggestion and is longer than `PLAN_NAME_MAX` is
+  refused; the suggestion itself never is (review 1). Blank keeps the
+  suggestion. A name of a plan you already have (Dc6) is refused with a 409
+  `slug_conflict`. At apply time `namedPlanInput` sets the group's `name`
+  and a slug from `freeGroupSlug` (its parameter widened to
+  `Pick<IntentRun, "ctx">`), so a taken slug gets `-2`, `-3`… and the plan
+  there is untouched. The slug is found in the apply loop, after any plan
+  the same Save made before it. The same name at the same slug runs the
+  held input as it was, so no other input is recorded.
+- **The suggestion fits the field** (review 1). 56c's "<plan> (new)" was
+  uncapped and could pass 80. `newPlanName` in `planReplace.ts` now
+  shortens the plan's part (`cleanText`, with an ellipsis), so the whole
+  name stays within `PLAN_NAME_MAX` and " (new)" still shows.
+- **Saying where it went.** A review row for an applied `group_create`
+  carries `savedAs: {name, slug}` (`savedPlan` in `held.ts`: the
+  decision's input, else the call's; the slug its write reported). The
+  row's `phrase` uses the name the person sent whenever the decision
+  recorded one, so a named create that failed is said by that name too
+  (review 5). The plan card shows the saved name in its title, "Saved as
+  “X”. Open the plan" when the name changed ("Saved. Open the plan" when
+  it didn't), and the link goes to the saved slug. The replace card's
+  "Open “X”" does the same. A reopened run reads the same review, so it
+  shows the same. `decisionsNote` tells a follow-up's model "approved and
+  written as the plan “X” (slug x)" when the person renamed it.
+- **A refused Save** (a taken name, or any other refusal) keeps the field
+  open with the name typed. The card's alert says why, and the field is
+  `aria-invalid`, described by the alert, and focused again once the alert
+  has rendered (an effect on the error). Escape does nothing while a Save
+  is in flight, as Cancel is disabled then (review 3).
+- **Decisions.**
+  - **Dc1 — the bound is 80 characters** (`PLAN_NAME_MAX` in `held.ts`).
+    The group form has no limit of its own (`GroupFormSchema` and
+    `GroupInputSchema` only need a non-empty name), so the bound is the
+    one the plan's read already puts on a model-given name
+    (`cleanText(answer.name, 80)` in `buildPlan`). It is the same as the
+    shopping list names' `maxLength={80}`.
+  - **Dc2 — the slug follows any name given, even the suggestion.** When
+    `name` is sent, the slug is `freeGroupSlug(name)` at apply time.
+    Unchanged, that is the held slug if it is still free. If another plan
+    took it since the run, it is the next free one, where before 57c the
+    write failed as a conflict. Without `name` (an older client, Save all,
+    the generic review panel, the curator-drive skill's API posts) the held
+    input runs exactly as before.
+  - **Dc3 — 54a's slug choices don't combine with a name.** `slug`,
+    `suffix` and `retry` were already refused on anything but a held import,
+    and `name` only goes with a `group_create`, so one decision can never
+    carry both. A `group_create` that failed stays failed, with no retry,
+    as before.
+  - **Dc4 — a name on a skip is refused**, not ignored: the cards never
+    send one, so it would be a client bug.
+  - **Dc5 — the field replaces the button in its row** (`basis-full`, so
+    it takes its own line). The card's other buttons (Skip, Replace) stay
+    usable while it is open, and either one decides the card as before.
+  - **Dc6 — a new plan never takes the name of a plan you have.** Two plans
+    of one name would make "my X plan" ambiguous (55c's finder; the reason
+    56c names its suggestion "… (new)"). Whenever `name` is sent (blank
+    counts as the suggestion's name), it is folded (case, accents) and
+    compared with every group's name. A match is a 409 `slug_conflict`,
+    "You already have a plan called “X”; pick another name.", with nothing
+    written. A listing that can't be read refuses nothing, and the slug
+    check still never overwrites a group. A Save without `name` is not
+    checked, so it behaves as before 57c.
+- **Tests (stand-in model; none run locally).**
+  - `test/curatorPlanName.test.ts` (new) runs 56c's replace ask end to end
+    and checks the review:
+    - a new name saves the plan under that name, at a slug from it, with
+      `savedAs`, the phrase, a reopened review and the follow-up note;
+    - a blank name keeps the suggestion;
+    - an unchanged name records no other input;
+    - the name of an existing plan, in any case, is refused with a 409,
+      and so is a blank once a plan has the suggestion's name; nothing is
+      written (Dc6);
+    - format and control characters are dropped or turned into spaces,
+      and a name of invisible characters only keeps the suggestion;
+    - another name with the existing plan's slug lands at
+      `christmas-baking-2`, and the plan already there is untouched;
+    - a slug taken after the run is suffixed;
+    - `name` on the `group_set_items`, on a skip, over the bound, or not a
+      string is refused, nothing written, and a refusal in one decision
+      stops the whole Save;
+    - exactly 80 characters is accepted;
+    - `newPlanName` keeps a long plan's suggestion within the bound;
+    - `savedPlan` and `decisionsNote` as units.
+  - Playwright: `curator-intents.spec.ts` has a new stubbed test, "57c:
+    Approve opens a name field…". It checks that the field is pre-filled,
+    focused and selected; that Cancel and Escape save nothing and give
+    focus back to Approve; and that a new name is posted, the state line
+    takes focus and says "Saved as “…”", and the link and title change. The
+    stub answers a named decision with `savedAs`. The existing plan-card
+    test now saves through the field (Enter), with `name` in the POST.
+  - `curator-replace.spec.ts` (real server, stand-in Ollama): "Save as a new
+    plan" goes through the field. A new test cancels first, then tries the
+    replaced plan's own name in another case. That is refused: the alert
+    names the plan, the field stays open, focused and `aria-invalid`, and
+    the chip still says Held. It then saves as "Week of May 4.", which
+    lands at `week-of-may-4-2`; the old plan is unchanged and the
+    suggestion's slug is never made.
+- **Gates.** Memory stayed under 6 GB (1.3–2.2 GB available), so no
+  typecheck, vitest or Playwright ran locally, per D7; CI is the gate.
+  ESLint ran on the changed files (clean), and a `tsx` check covered
+  `savedPlan`, `decisionsNote` and the name clean-up. No screenshot moves:
+  no spec takes a `toHaveScreenshot` of `/curator`.
+- **Roger to confirm.**
+  - The 80-character bound (Dc1).
+  - A new plan is refused the name of any plan you have (Dc6), so it is
+    never saved under a duplicate name.
+  - No slug on the card: a renamed plan says its name, and the link goes to
+    the slug (the orchestrator's call).
+
+### Traps
+
+- **The local prompt budget test was date-dependent.** The local system
+  prompt carries `agentToday()` ("2026-12-02 (Wednesday)"). On a
+  Wednesday, the longest weekday name, `test/agentLocal.test.ts`'s
+  on-the-wire check ("reach every Ollama turn…") came to 3,501 tokens,
+  one over `LOCAL_PROMPT_BUDGET_TOKENS` (3,500). PR #416's CI ran on
+  2026-12-02 and failed on it; `main` failed the same way that day. Now:
+  - That test fakes only `Date` to Wednesday 2026-12-02, noon
+    (`vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true })`,
+    real timers restored after). Fetch and timers stay real, and its
+    `agentSystemPrompt(…, { now: new Date() })` check reads the same faked
+    day.
+  - The other budget test already used Wednesday 2026-10-21; it now asserts
+    that it does.
+  - The budget is 3,550, measured on a Wednesday. That still leaves at least
+    5k of the 8,704-token line.
+
 ## 57d — A follow-up to an online run shows a new selection (chat, 2026-12-02)
 
 Since 51b (Db2) a follow-up always continues the open loop, whatever the
@@ -419,6 +573,170 @@ to an online run, scored as an online case, with none of the parent's picks
 repeated.
 
 ### Results
+
+**Built** (branch `agent/57d-online-follow`):
+
+- **Routing** (`intents/guess.ts` `followUpIntent`, `intents/classify.ts`
+  `settleIntent`, `job.ts`, `runs.ts`). A follow-up that names no intent (the
+  page's and the CLI's way) or `auto` runs the online plan when the
+  conversation it continues searched online; the run's intent is
+  `{id: "online", by: "follow-up", why: "a follow-up to a search online: a
+new selection"}`. `intent: "online"` with a `runId` is now accepted (by
+  `asked`); `any` keeps the loop; any other intent with a `runId` is still
+  refused (400). `intentAtStart` answers the same at the start, with
+  `fellBack` where there is no web search (the loop then runs, as for a first
+  online ask). The CLI (`recipes agent --run <id>`) goes through
+  `startAgentRun`, so it routes the same; its line says "searched again".
+- **The conversation** (`intents/onlineFollow.ts` `onlineChain`, read from
+  the job store). Walking up from the run continued, a follow-up that only
+  carried the conversation on (no intent, or Db2's `any`/`default`) is
+  passed over; the first run with an intent of its own decides (Dd1). From
+  the online runs met on the way: the first online ask, the newest run's
+  read (`subject`, `count`, `constraints` from its outcome) and every page
+  each proposed.
+- **Reading the follow-up** (`online.ts` `readFollowUp`,
+  `ONLINE_FOLLOW_READ_SYSTEM`, `followReadUser`, `mergeFollowRead`). One
+  schema-bound call (`intent_online_follow`, task "read the ask" so the plan
+  steps light as before) is shown three labelled lines — `Earlier ask:`,
+  `Read as:`, `Follow-up:` — never one ask joined by a newline. Code then
+  settles the dish (Dd2), the count (Dd3) and the constraints (Dd4). The
+  words the code reads for a video or variety, and the pick's `Ask:` line,
+  are both asks on one line: `<first ask> — then: <follow-up>`. The
+  queries carry the follow-up's own wishes (not negated), not every
+  constraint of the conversation.
+- **A new selection** (Dd5): every page shown before is left out by source
+  key in step 4 and again after a read's redirect; "already have" runs as
+  today.
+- **The result**: a fresh `online` outcome with `followUp: {after, shown}`;
+  the answer opens "Searched again, leaving out the N recipes shown
+  before." `/curator` (`RunView`, `ResultCards`) shows the plan's steps and
+  the online cards for a follow-up that searched again, a line "Searched
+  again: Find new recipes online, a new selection for your follow-up." in
+  place of the intent row, the cards' heading "Searched again · …", and a
+  "Shown before · left out of this search" list of the earlier picks as the
+  same cards (Import / Skip, their state), so no held import of the
+  conversation falls to the generic review panel. Only the newest ask's
+  answer folds behind the cards. `continues` stays on the spec: the chain,
+  history and review notes link as before.
+- **53b on a follow-up** (Dd7): the curator approves a follow-up's
+  preferred-source picks exactly as a first search's (the Settings switch);
+  never an earlier run's calls.
+- **Call ids** (Dd6): `IntentRun` counts its `call_plan_<n>` on from the
+  conversation's highest (`planCallsIn`, `IntentRunOptions.callsBefore`).
+- **Case v** (`curator-cases.json`, `agentMeasure.ts`, `agent-measure.ts`):
+  a `new-imports` case gains `follow`; the runner runs the ask, then the
+  follow-up as the page sends it (`continues`, no intent), scores only the
+  follow-up's own records, fails it when it did not search again, and
+  `checkNewImports` takes `earlier` (the ask's proposed URLs, by source key):
+  a repeat is a miss. v is Roger's pinwheel ask with his follow-up words;
+  scored as k is (up to 3, at least 1, distinct) plus "yeast" or "baking
+  powder" in each pick's ingredient lines (a dough made, not bought).
+- **curator-drive** `SKILL.md`: a follow-up to an online ask searches again
+  and is judged as an online run, none of the earlier picks repeated.
+
+**Decisions**
+
+- **Dd1 — Which follow-ups search again.** Db2 stands for every follow-up
+  but one: no intent (or `auto`) on a conversation whose deciding run — the
+  first, walking up, that took an intent of its own — searched online (not
+  fallen back, not a compound ask's parts). Roger's own chain (an online ask,
+  then a pre-57d loop follow-up) counts as online. `any` keeps the loop, so
+  "import the first one" can still be asked of the loop by name. A
+  follow-up to an online run is one new search, never split into parts
+  (`runAsked` returns early; 57a reworks splitting).
+- **Dd2 — The dish.** The earlier dish unless the read names one whose
+  **head noun** (`dishHead`: its last content word before any "with …",
+  de-pluralised) is not a word of the earlier dish **and** is a word the
+  follow-up says ("pizza rolls instead", "calzones instead" after "pizza
+  dough pinwheels"). Review 4: comparing any shared word kept "pizza
+  dough pinwheels" for "pizza rolls instead". A read that rephrases or
+  narrows it ("pizza dough", "homemade dough", "spinach pinwheels") keeps
+  the earlier one; a dish the follow-up never names is the model's drift
+  and is not taken. A new dish drops the earlier constraints.
+- **Dd3 — The count.** The follow-up's own number ("2 more", "five more",
+  "4 recipes"; `followUpCount` adds "N more/others" to `askedCount`, only
+  where a recipe noun, a joining word — "like", "please", "with" … — or
+  nothing follows: review 2, "one more vegetable" and "two different
+  cheeses" count nothing); else the read's count when it differs from the
+  earlier one and the follow-up says that number as digits or a word
+  (`saysCount`: review 1, "only 2 please", "just two"); else the earlier
+  run's, else the read's.
+- **Dd4 — The constraints.** The read's (up to 4, the follow-up's wishes
+  first by the prompt), then every earlier constraint it left out, at most
+  6 — unless the follow-up sets them aside in words the code reads
+  (`liftsEarlier`, kept tight: "instead", "rather than", "not … anymore",
+  "forget"; review 3): then only the read's ("something vegetarian
+  instead" after "filling includes pepperoni"). A read that failed sets
+  nothing aside. **Roger to confirm:** any other way of lifting one
+  ("dairy is fine now") is not read: code keeps the earlier ones, since
+  qwen dropping one is the likelier failure; ask afresh to drop one.
+- **Dd5 — What is left out.** Every page the conversation was shown: each
+  online run's `proposed` (url and the redirect it read) and every held
+  `recipe_import` in the transcript (a loop follow-up's too) — picked,
+  imported or skipped. A page an earlier run read but did not pick may come
+  back if it now fits (it was never shown). Review 5: only the held imports
+  of the runs the conversation walked (`OnlineFollowUp.jobs`, newest down
+  to its first online ask) — a loop run from before an online ask asked
+  by name is another conversation's.
+- **Dd6 — Call ids count on.** A follow-up's transcript holds the earlier
+  runs' `call_plan_<n>`; a plan restarting at 1 would collide (the review,
+  `heldCalls`' dedupe and 53b's approval all find a call by id).
+- **Dd7 — Self-approval.** As a first search's, behind the same switch; the
+  curator only ever approves its own run's calls (53b's rule), so an earlier
+  run's preferred pick that waits keeps waiting.
+- **Dd8 — A run that stored no result** (failed or cancelled; review 6).
+  Its intent is its transcript's start record's (the settled one, guessed
+  or asked), else its spec's by name (not `auto`). So a follow-up to an
+  online ask that stopped still searches again (with no read to carry: the
+  model reads the earlier ask alone), and Roger's complaint can't come
+  back through a stopped first run.
+- **Dd9 — A card claims every spelling of its page** (review 5).
+  `/curator`'s cards match held imports by `shownKey` (`sourceUrlKey`,
+  moved to its own light module `common/util/sourceUrlKey.ts` so a client
+  component can key as the server does; `roundupPage.ts` re-exports it),
+  not the exact URL: a loop follow-up's `?utm=…` spelling of a pick is
+  that pick's card's, never the generic panel's. The card shows a pending
+  call first (its exact URL before another spelling); deciding the card
+  skips its other pending spellings in the same Save — one page, one
+  decision, nothing left waiting unseen.
+
+**Tests** (stand-in model only): `test/curatorOnlineFollow.test.ts` (new —
+routing, `onlineChain` over crafted job metas, the merged read, the
+transcript helpers, the answer, and three runs end to end through
+`runAgentJob`: a follow-up that searches again with a new selection and its
+own held imports, a follow-up to that follow-up leaving out both, and a
+follow-up to an organize run / one asking `any` staying in the loop; plus
+`startAgentRun` taking `online` and refusing `plan` with a `runId`);
+`test/curatorAutoApprove.test.ts` (53b's "never on a follow-up" became: a
+follow-up's new search approves its own preferred pick, the earlier run's
+waits; a follow-up asking `any` approves nothing); `test/curatorCases.test.ts`
+(case v pinned, `follow` parsed, `earlier` scored);
+`playwright/tests/curator-intents.spec.ts` ("57d: a follow-up to an online
+run searched again", stubbed: new cards with links and meets, the earlier
+picks shown before, no generic panel, Import and Skip through the review).
+
+**Review fixes** (six findings, each with a unit test on a stand-in):
+the follow-up's own number in the read (1, Dd3), "N more" only before a
+recipe noun or nothing (2, Dd3), "…instead" sets the earlier constraints
+aside (3, Dd4), the dish by its head noun (4, Dd2), cards matched by page
+key and held imports kept to the conversation's runs (5, Dd5, Dd9), and a
+run with no stored result read by its transcript or spec (6, Dd8). Tests:
+`curatorOnlineFollow.test.ts` (counts, lifts, heads, `onlineChain`'s
+`jobs` and stopped runs, `heldImportsIn` by job) and
+`curatorResultCards.test.tsx` (`importCallsFor`, `cardCallIds` claiming a
+`?utm=` spelling, a card's Import skipping its pending duplicate).
+
+**Gates run locally:** none (D7: MemAvailable 1.2–2 GB). A `tsx` check of
+the pure readers (`mergeFollowRead`, `followUpCount`, `followSubject`,
+`mergeShown`) gave the values the tests pin. CI is the gate.
+
+**Traps**
+
+- `heldCalls` keeps the first call of an id and drops the rest: a second
+  plan run in one conversation that restarts `call_plan_1` silently loses
+  its held calls from the review (Dd6).
+- `sourceUrlKey` drops the port, so loopback test pages on several ports
+  key by their path alone: give each site's page its own path.
 
 ## w03 — The curator cases on qwen3.5:9b
 

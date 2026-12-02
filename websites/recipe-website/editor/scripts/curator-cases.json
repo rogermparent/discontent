@@ -241,6 +241,21 @@
       "good": "Roger's own words (56b, 55 c06). On the scratch clone the Thanksgiving plan (cranberry curd tart, salted caramel, pouding chomeur) has no turkey, so part 1 holds nothing and says the plan has no turkey. Part 2 still runs: a Thanksgiving plan for 8 (the occasion carried from part 1). Part 1 took nothing off, so nothing is left out (review 2's conservative rule, Db6): a turkey may be on the new plan (the menu's mains are mostly turkeys), and if one is, part 2's answer names it as still on this plan and asks whether to take it off. Nothing else held, nothing written."
     },
     {
+      "id": "v",
+      "kind": "new-imports",
+      "ask": "Find 3 new pizza pinwheel recipes I don't already have",
+      "follow": "I'd like ones that have you make the pizza dough, not ones that just have pizza dough as an ingredient",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "mustUse": ["yeast", "baking powder"],
+      "unscored": [
+        "each pick is a pizza pinwheel (the earlier dish kept), not a plain pizza dough",
+        "none uses store-bought or refrigerated dough (a tube of dough is no from-scratch dough)"
+      ],
+      "good": "Roger's run 01M8TA6W1PG2JA3TCRSR2NG1PY then 01M8TAW55MCBNQ0FTC6M06V7N2 (2026-12-02, Claude): the follow-up ran the open loop and its three imports showed in the generic review panel. Good (57d): the ask runs as online; the follow-up (sent as the page sends it, no intent) searches again — intent online by follow-up — and holds up to three new imports as e does (none you have by page or close name), no two of one dish, each making its dough (yeast or baking powder in its ingredient lines), and none of the ask's own picks repeated. Fewer than three is fine when the web has no more, said in the answer."
+    },
+    {
       "id": "u",
       "kind": "parts",
       "ask": "take the cranberry curd tart off the Thanksgiving plan\nput the pernil on the shopping list\nI bought eggs",

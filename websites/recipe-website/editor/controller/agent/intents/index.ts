@@ -136,6 +136,8 @@ async function runAsked(
   intent: PlannedIntent,
   run: IntentRun,
 ): Promise<{ text: string; outcome: IntentOutcome }> {
+  /* 57d (Dd1): a follow-up to an online run is one new search, unsplit. */
+  if (run.followUp) return PLANS[intent](run);
   const split = splitAsk(run.prompt);
   if (split) {
     /* 57a (D4): an ask of several lines, one of them unread: nothing held,

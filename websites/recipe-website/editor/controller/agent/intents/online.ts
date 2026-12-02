@@ -72,6 +72,12 @@
  *    asking" on), a held import the model picked from a preferred source is
  *    approved by the curator itself through the review's own path, marked
  *    so (`autoApprove.ts`); the rest stay held.
+ *
+ * **A follow-up searches again** (57d, `onlineFollow.ts`): step 1 reads the
+ * earlier ask, its read and the follow-up together (`readFollowUp`), the
+ * queries carry the follow-up's own wishes, and every page the
+ * conversation was shown is left out in step 4 and after a read's
+ * redirect (`shownKeys`); the outcome's `followUp` lists them.
  */
 import {
   closeDishName,
@@ -90,6 +96,14 @@ import type { RecipeInput } from "../../curation/schema";
 import type { OnlineAutoImport } from "../autoApprove";
 import type { UnresponsiveEngine } from "../tools/webSearch";
 import { meetsWords, renamedWords, takenWords } from "../held";
+import {
+  ONLINE_FOLLOW_READ_SYSTEM,
+  followReadUser,
+  mergeFollowRead,
+  shownKey,
+  type OnlineFollowUp,
+  type OnlineShown,
+} from "./onlineFollow";
 import type { IntentRun } from "./runner";
 import {
   askedCount,
@@ -765,6 +779,12 @@ export interface OnlineOutcome {
   searchDown?: true;
   /** 53f: the engines the search service said did not answer, and why. */
   unresponsive?: UnresponsiveEngine[];
+  /**
+   * 57d (Dd1): a follow-up's new search — the conversation's first ask
+   * (`after`), and the pages it was shown before (`shown`), left out of
+   * this one and shown as "Shown before" beneath its cards.
+   */
+  followUp?: { after: string; shown: OnlineShown[] };
 }
 
 /** "duckduckgo (CAPTCHA), google cse (Suspended: too many requests)". */
@@ -822,11 +842,20 @@ function webLink(name: string, url: string, site: string): string {
   return `[${name.replace(/[[\]]/g, "")}](${url}) — ${site}`;
 }
 
-export async function runOnline(run: IntentRun): Promise<{
-  text: string;
-  outcome: OnlineOutcome;
-}> {
-  /* 1. The ask. */
+/** An ask as the plan reads it (step 1). */
+interface OnlineRead {
+  subject: string;
+  count: number;
+  /** What the recipes must meet, cleaned, before the framing is dropped. */
+  constraints: string[];
+  /** 57d (Dd4): a follow-up's own wishes, the earlier run's left out. */
+  added?: string[];
+  /** The ask's words for what the code reads of them (video, variety) and the pick. */
+  askText: string;
+}
+
+/** Step 1 of a first search: one call, the count in code first. */
+async function readAsk(run: IntentRun): Promise<OnlineRead> {
   run.say("Reading what you asked for.");
   const read = await run.json("read the ask", {
     system: ONLINE_READ_SYSTEM,
@@ -835,22 +864,86 @@ export async function runOnline(run: IntentRun): Promise<{
     schemaName: "intent_online_ask",
   });
   const answer = isObject(read) ? read : {};
-  const subject =
-    cleanText(answer.subject, 80)
-      ?.replace(/\brecipes?\b/gi, "")
-      .trim() || fallbackSubject(run.prompt);
-  const count =
-    askedCount(run.prompt) ??
-    boundedCount(answer.count) ??
-    ONLINE_DEFAULT_COUNT;
+  return {
+    subject:
+      cleanText(answer.subject, 80)
+        ?.replace(/\brecipes?\b/gi, "")
+        .trim() || fallbackSubject(run.prompt),
+    count:
+      askedCount(run.prompt) ??
+      boundedCount(answer.count) ??
+      ONLINE_DEFAULT_COUNT,
+    constraints: cleanList(answer.constraints, { count: 4, max: 60 }),
+    askText: run.prompt,
+  };
+}
+
+/**
+ * Step 1 of a follow-up's new search (57d): the earlier ask, its read and
+ * the follow-up, each labelled, in one call (`ONLINE_FOLLOW_READ_SYSTEM`),
+ * then settled in code (`mergeFollowRead`: Dd2–Dd4). The words the code
+ * reads (a video, variety) and the pick see are both asks on one line,
+ * never joined by a newline (57a splits lines).
+ */
+async function readFollowUp(
+  run: IntentRun,
+  follow: OnlineFollowUp,
+): Promise<OnlineRead> {
+  run.say("Reading your follow-up beside what you asked before.");
+  const read = await run.json("read the ask", {
+    system: ONLINE_FOLLOW_READ_SYSTEM,
+    user: followReadUser(follow, run.prompt),
+    schema: ONLINE_READ_SCHEMA as unknown as Record<string, unknown>,
+    schemaName: "intent_online_follow",
+  });
+  const merged = mergeFollowRead(read, follow, run.prompt);
+  const first = follow.first.replace(/\s+/g, " ").trim();
+  return {
+    subject: merged.subject ?? fallbackSubject(first || run.prompt),
+    count: merged.count ?? ONLINE_DEFAULT_COUNT,
+    constraints: merged.constraints,
+    added: merged.added,
+    askText: first
+      ? `${first} — then: ${run.prompt.replace(/\s+/g, " ").trim()}`
+      : run.prompt,
+  };
+}
+
+export async function runOnline(run: IntentRun): Promise<{
+  text: string;
+  outcome: OnlineOutcome;
+}> {
+  /* 1. The ask — 57d: a follow-up's beside the earlier one. */
+  const follow = run.followUp;
+  const { subject, count, constraints, added, askText } = follow
+    ? await readFollowUp(run, follow)
+    : await readAsk(run);
   /* 53e (De2): what each recipe must meet, and the wish for variety. */
   const { must, variety: varietyWords } = splitConstraints(
-    searchConstraints(cleanList(answer.constraints, { count: 4, max: 60 })),
+    searchConstraints(constraints),
   );
-  const variety = varietyWords.length > 0 || asksForVariety(run.prompt);
+  const variety = varietyWords.length > 0 || asksForVariety(askText);
   /* 53e (De3): the constraints as search words. */
   const terms = must.map(constraintTerms);
+  /* 57d (Dd4): a follow-up's queries carry its own wishes, not every
+   * constraint of the conversation (the croquettes' 19-word query, 53e); a
+   * wish it rules out (negated) is no search word. */
+  const addedKeys = new Set(added?.map((item) => fold(item)) ?? []);
+  const ownTerms = must
+    .filter(
+      (constraint) =>
+        addedKeys.has(fold(constraint)) && !negatedConstraint(constraint),
+    )
+    .map(constraintTerms);
+  const queryTerms = ownTerms.length > 0 ? ownTerms : terms;
   const subjectWords = nameWords(subject);
+  /* 57d (Dd5): the pages the conversation was shown, left out. */
+  const shownKeys = new Set(
+    (follow?.shown ?? []).flatMap((item) => [
+      shownKey(item.url),
+      ...(item.finalUrl ? [shownKey(item.finalUrl)] : []),
+    ]),
+  );
   const outcome: OnlineOutcome = {
     kind: "online",
     subject,
@@ -859,12 +952,17 @@ export async function runOnline(run: IntentRun): Promise<{
     close: [],
     had: [],
     ...(must.length > 0 ? { constraints: must } : {}),
+    ...(follow
+      ? { followUp: { after: follow.first, shown: follow.shown } }
+      : {}),
   };
   const notes: string[] = [];
 
   /* 2. What you have. */
   run.say(
-    `Looking for ${count} new “${subject}” recipes. First, what you have.`,
+    follow
+      ? `Searching again for ${count} new “${subject}” recipes${follow.shown.length > 0 ? `, leaving out the ${follow.shown.length} shown before` : ""}. First, what you have.`
+      : `Looking for ${count} new “${subject}” recipes. First, what you have.`,
   );
   const bankSearch = await run.tool("recipe_search", {
     query: subject,
@@ -892,7 +990,7 @@ export async function runOnline(run: IntentRun): Promise<{
   };
 
   /* 3. The web. */
-  const query = [subject, "recipe", ...terms].join(" ");
+  const query = [subject, "recipe", ...queryTerms].join(" ");
   type Row = { title: string; url: string; preferred: boolean };
   const results: Row[] = [];
   /* The open-web queries asked so far, folded (with a later results page,
@@ -961,7 +1059,7 @@ export async function runOnline(run: IntentRun): Promise<{
   for (const site of run.preferredSites) {
     firstRows.push(
       ...(await searchFor(
-        { query: [subject, ...terms].join(" "), site },
+        { query: [subject, ...queryTerms].join(" "), site },
         true,
       )),
     );
@@ -997,6 +1095,9 @@ export async function runOnline(run: IntentRun): Promise<{
     );
     for (const warning of warnings) notes.push(warning);
     for (const item of fresh) {
+      /* 57d (Dd5): a page the conversation was shown before — picked,
+       * imported or skipped — is no new selection. */
+      if (shownKeys.has(shownKey(item.url))) continue;
       const site = hostOf(item.url);
       if (
         !site ||
@@ -1031,7 +1132,7 @@ export async function runOnline(run: IntentRun): Promise<{
     }
   };
   await consider([...firstRows, ...interleaveRows(openLists)]);
-  const wantsVideo = asksForVideo(run.prompt);
+  const wantsVideo = asksForVideo(askText);
   const pages = () =>
     candidates.filter((candidate) => wantsVideo || !candidate.video).length;
   const bestQuery = `best ${subject} recipe`;
@@ -1171,6 +1272,8 @@ export async function runOnline(run: IntentRun): Promise<{
     }
     const finalUrl = str(page.finalUrl);
     if (finalUrl && finalUrl !== candidate.url) {
+      /* 57d (Dd5): a page shown before, reached by another address. */
+      if (shownKeys.has(shownKey(finalUrl))) return false;
       const { found } = await existingBySource(run.ctx, [finalUrl]);
       const had = found.get(sourceUrlKey(finalUrl) ?? "");
       if (had) {
@@ -1328,7 +1431,7 @@ export async function runOnline(run: IntentRun): Promise<{
     /* Ingredients only where they weigh: e and j's pick is as before. */
     const showIngredients = weighing || variety;
     const user = [
-      `Ask: ${run.prompt}`,
+      `Ask: ${askText}`,
       `Pick: ${choosing ? count : good.length}`,
       ...(weighing
         ? [
@@ -1715,11 +1818,19 @@ export function onlineAnswer(
 ): string {
   const lines: string[] = [];
   const { proposed, count, subject } = outcome;
+  /* 57d: a follow-up's new search says so, and what it left out. */
+  const shownBefore = outcome.followUp?.shown.length ?? 0;
+  if (outcome.followUp) {
+    lines.push(
+      `Searched again${shownBefore > 0 ? `, leaving out the ${shownBefore} ${shownBefore === 1 ? "recipe" : "recipes"} shown before` : ""}.`,
+      "",
+    );
+  }
   if (proposed.length === 0) {
     lines.push(
       outcome.searchDown
         ? `Web search returned nothing for “${subject}”, so I could not look for new recipes. That is not “you have them all”: no page was found to compare with yours.`
-        : `I found no new “${subject}” recipes to import.`,
+        : `I found no ${outcome.followUp ? "other " : ""}new “${subject}” recipes to import.`,
     );
   } else {
     /* 53b: what the curator imported itself, by call. */

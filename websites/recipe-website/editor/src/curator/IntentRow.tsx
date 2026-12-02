@@ -129,6 +129,9 @@ export function settledLine(choice: IntentChoice): ReactNode {
       <>
         {name}, picked by the model{choice.why ? `: ${choice.why}` : ""}.
       </>
+    ) : choice.by === "follow-up" ? (
+      /* 57d (Dd1): a follow-up to an online run. */
+      <>Searched again: {name}, a new selection for your follow-up.</>
     ) : (
       <>
         {name}: {choice.why ?? "nothing in it narrowed it down"}.
