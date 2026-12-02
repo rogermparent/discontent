@@ -118,6 +118,7 @@ function linesUnread(
     kind: "plan",
     changes: [],
     notes: [linesAnswer(unread)],
+    lines: unread.lines,
   };
   return { text: changesAnswer(outcome, run.hold), outcome };
 }

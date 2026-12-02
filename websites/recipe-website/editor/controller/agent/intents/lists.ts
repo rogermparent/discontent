@@ -98,6 +98,11 @@ export interface ChangesOutcome {
   makeable?: MakeableView;
   /** A read with no write: what's on hand, what's on the list. */
   shown?: { title: string; lines: string[]; link: string; more?: number };
+  /**
+   * 57a (Da13): an ask of this many lines that held nothing — a line it
+   * couldn't read or run, or too many; `notes` says which, on the card.
+   */
+  lines?: number;
 }
 
 /* ------------------------------------------------------------------ */

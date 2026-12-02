@@ -218,15 +218,16 @@ describe("one ask per line, read in code (57a)", () => {
       text: "put them on the shopping list",
       why: "back",
     });
-    /* The open loop's: tags, a page's address. */
+    /* A line the open loop runs (tags, a page's address) is no part:
+     * Da10 (b) reads the whole ask as before 57a, unsplit. */
     expect(
-      unreadOf(
+      splitAsk(
         "take the turkey off the Thanksgiving plan\ntag the soups as winter",
       ),
-    ).toMatchObject({ line: 2, why: "loop" });
+    ).toBeUndefined();
     expect(
-      unreadOf("import https://example.com/pie\nI bought eggs"),
-    ).toMatchObject({ line: 1, why: "loop" });
+      splitAsk("import https://example.com/pie\nI bought eggs"),
+    ).toBeUndefined();
     /* A removal it can't read is no new plan. */
     expect(
       unreadOf(
@@ -254,7 +255,28 @@ describe("one ask per line, read in code (57a)", () => {
 
   it("answers with how many asks it read and the line it couldn't", () => {
     expect(linesAnswer({ lines: 3, line: 2, text: "the gravy" })).toBe(
-      "I read 3 asks; line 2 (“the gravy”) I couldn't read, so I changed nothing. Say it as one plain ask, like “put the pernil on the shopping list”.",
+      "I read 3 asks; line 2 (“the gravy”) I couldn't read, so I changed nothing. Put one whole ask on each line, in plain words, like “put the pernil on the shopping list”.",
+    );
+    expect(
+      linesAnswer({
+        lines: 2,
+        line: 2,
+        text: "that use a slow cooker",
+        why: "continues",
+      }),
+    ).toBe(
+      "I read 2 asks; line 2 (“that use a slow cooker”) goes on from the line before, so I changed nothing: put one whole ask on each line.",
+    );
+    expect(
+      linesAnswer({
+        lines: 2,
+        line: 1,
+        text: "take the turkey off the Thanksgiving plan and give me a plan for 8 and put the pernil on the shopping list and feature the Christmas cookies and I bought eggs",
+        piece: "I bought eggs",
+        why: "cap",
+      }),
+    ).toContain(
+      "goes on past 4 things, the most one line takes, so I changed nothing: “I bought eggs” is past them. Put each ask on a line of its own.",
     );
     expect(
       linesAnswer({
@@ -307,9 +329,15 @@ describe("the intent of an ask of several lines (57a)", () => {
       asks: 2,
     });
     /* The first line's intent that a plan runs; `plan` when none has one. */
-    expect(guessAsk("tag the soups as winter\nI bought eggs")?.id).toBe(
-      "pantry",
+    expect(guessAsk("feature the Christmas cookies\nI bought eggs")?.id).toBe(
+      "homepage",
     );
+    expect(guessAsk("the gravy\nI bought eggs")?.id).toBe("pantry");
+    /* Da10 (b): a line the loop runs reads the whole ask as before. */
+    expect(guessAsk("tag the soups as winter\nI bought eggs")).toEqual({
+      id: "pantry",
+      why: "it's about what's on hand",
+    });
     expect(guessAsk("the gravy\nthe rolls")?.id).toBe("plan");
     /* A single line: `guessIntent`'s, no `asks`. */
     expect(guessAsk("I bought eggs")).toEqual({
@@ -330,8 +358,18 @@ describe("the intent of an ask of several lines (57a)", () => {
       { id: "plan", by: "rules", why: "2 asks, one per line", asks: 2 },
     );
     expect(chat).not.toHaveBeenCalled();
-    /* Asked for: as asked (the split still reads each line). */
+    /* Asked for: as asked — a plan's intent still splits by its lines,
+     * and says how many (Da11); the loop's reads them whole. */
     expect(await settleIntent("shopping", LINES, options)).toEqual({
+      id: "shopping",
+      by: "asked",
+      asks: 2,
+    });
+    expect(await settleIntent("organize", LINES, options)).toEqual({
+      id: "organize",
+      by: "asked",
+    });
+    expect(await settleIntent("shopping", "I bought eggs", options)).toEqual({
       id: "shopping",
       by: "asked",
     });
@@ -352,6 +390,11 @@ describe("the intent of an ask of several lines (57a)", () => {
       why: "2 asks, one per line",
       asks: 2,
     });
+    /* Picked online: its lines still run as parts, never the loop (Da11). */
+    expect(
+      intentAtStart("online", online, { followUp: false, search: false })
+        .intent,
+    ).toEqual({ id: "online", by: "asked", asks: 2 });
     /* One line of it alone still falls back, as before (51b). */
     expect(
       intentAtStart("auto", "find me 3 new turkey recipes online", {
@@ -359,6 +402,170 @@ describe("the intent of an ask of several lines (57a)", () => {
         search: false,
       }).intent?.fellBack,
     ).toBeDefined();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Da10: the edges of "each line is its own part" (57a review 1)        */
+/* ------------------------------------------------------------------ */
+
+describe("asks that read whole, as before 57a (Da10)", () => {
+  /** How the ask is read: one ask (as before 57a) or this many lines. */
+  const read = (ask: string) => {
+    const guess = guessAsk(ask);
+    const split = splitAsk(ask);
+    return {
+      guess: guess?.id,
+      asks: guess?.asks,
+      split:
+        split === undefined
+          ? undefined
+          : "parts" in split
+            ? `${split.parts.length} parts`
+            : "lineUnread" in split
+              ? "lineUnread"
+              : "unsure",
+    };
+  };
+
+  it("(a) reads a heading ending in “:” and its list as one ask", () => {
+    expect(
+      askLines("Import these:\nhttps://a.example/x\nhttps://b.example/y"),
+    ).toEqual(["Import these: https://a.example/x, https://b.example/y"]);
+    /* A list under a heading ends at a blank line or the next heading. */
+    expect(
+      askLines(
+        "Put these on the shopping list:\n- the pernil,\n- the stuffing\n\nI bought eggs\nTake off:\n- eggs",
+      ),
+    ).toEqual([
+      "Put these on the shopping list: the pernil, the stuffing",
+      "I bought eggs",
+      "Take off: eggs",
+    ]);
+    /* A heading with nothing under it is a line of its own. */
+    expect(askLines("I bought eggs\nAlso:\n\nfeature the cookies")).toEqual([
+      "I bought eggs",
+      "Also:",
+      "feature the cookies",
+    ]);
+    /* The loop's (any) as before: a page's address. */
+    expect(
+      read("Import these:\nhttps://a.example/x\nhttps://b.example/y"),
+    ).toEqual({ guess: "any", asks: undefined, split: undefined });
+    /* RunView's own follow-up words, typed as a new ask. */
+    expect(
+      read(
+        "Import these recipes:\n- https://a.example/x\n- https://b.example/y",
+      ),
+    ).toEqual({ guess: "any", asks: undefined, split: undefined });
+    /* The loop's (organize) as before: tagging. */
+    expect(read("Tag these as winter:\n- beef stew\n- chili")).toEqual({
+      guess: "organize",
+      asks: undefined,
+      split: undefined,
+    });
+    /* The pantry's plan, the whole ask its own, as before. */
+    expect(read("what can I make with:\n- eggs\n- flour")).toEqual({
+      guess: "pantry",
+      asks: undefined,
+      split: undefined,
+    });
+  });
+
+  it("(a) reads “these” in a heading as its list, not another line", () => {
+    expect(
+      partsOf(
+        "Put these on the shopping list:\n- the pernil\n- the stuffing\n\nI bought eggs",
+      ),
+    ).toEqual([
+      [
+        1,
+        "Put these on the shopping list: the pernil, the stuffing",
+        "shopping",
+      ],
+      [2, "I bought eggs", "pantry"],
+    ]);
+    /* A line of its own that says "these" still points back. */
+    expect(
+      unreadOf(
+        "take the turkey off the Thanksgiving plan\nput these on the list",
+      ),
+    ).toMatchObject({ line: 2, why: "back" });
+  });
+
+  it("(b) reads the whole ask as before when a line is the open loop's", () => {
+    /* A bare list of addresses: the loop imports them all. */
+    expect(read("https://a.example/x\nhttps://b.example/y")).toEqual({
+      guess: "any",
+      asks: undefined,
+      split: undefined,
+    });
+    expect(read("I bought eggs\ntag the soups as winter")).toEqual({
+      guess: "pantry",
+      asks: undefined,
+      split: undefined,
+    });
+    /* And at the start: the old guess, no "N asks". */
+    expect(
+      intentAtStart(
+        "auto",
+        "Import these:\nhttps://a.example/x\nhttps://b.example/y",
+        { followUp: false, search: true },
+      ),
+    ).toEqual({ intent: { id: "any", by: "rules", why: "it names a page" } });
+  });
+
+  it("(c) names the line that goes on from the one before, with the hint", () => {
+    const pork = "Find 3 pulled pork recipes\nthat use a slow cooker";
+    expect(unreadOf(pork)).toEqual({
+      lines: 2,
+      line: 2,
+      text: "that use a slow cooker",
+      why: "continues",
+    });
+    const split = splitAsk(pork);
+    expect(
+      split && "lineUnread" in split ? linesAnswer(split.lineUnread) : split,
+    ).toContain("put one whole ask on each line");
+    /* A line that reads fine, then one that goes on from it. */
+    expect(
+      unreadOf("put the pernil on the shopping list\nand the stuffing"),
+    ).toEqual({
+      lines: 2,
+      line: 2,
+      text: "and the stuffing",
+      why: "continues",
+    });
+    /* The next line reads on its own: the unread line is still named. */
+    expect(
+      unreadOf("the gravy\nwhich of my recipes use a slow cooker"),
+    ).toEqual({ lines: 2, line: 1, text: "the gravy" });
+    /* A line that points back is named for that, not the next line. */
+    expect(
+      unreadOf("put them on the shopping list\nand the gravy"),
+    ).toMatchObject({ line: 1, why: "back" });
+  });
+
+  it("splits one line into at most PARTS_MAX parts, as a single line (Da12)", () => {
+    const five =
+      "take the turkey off the Thanksgiving plan and give me a plan for 8 and put the pernil on the shopping list and feature the Christmas cookies and I bought eggs";
+    /* On a line of its own, as 56b: past the cap, unsure. */
+    expect(splitAsk(five)).toMatchObject({
+      unsure: { lead: "removal", unread: "I bought eggs" },
+    });
+    expect(unreadOf(`${five}\nI bought flour`)).toEqual({
+      lines: 2,
+      line: 1,
+      text: five,
+      piece: "I bought eggs",
+      why: "cap",
+    });
+    /* Four on a line is fine. */
+    expect(
+      partsOf(
+        "take the turkey off the Thanksgiving plan and give me a plan for 8 and put the pernil on the shopping list and feature the Christmas cookies\nI bought flour",
+      ),
+    ).toHaveLength(5);
   });
 });
 
@@ -710,7 +917,11 @@ describe("an ask of several lines, run as parts and held (57a)", () => {
     );
     expect(calls).toEqual([]);
     expect(held(records)).toEqual([]);
-    expect(result.outcome).toMatchObject({ kind: "plan", changes: [] });
+    expect(result.outcome).toMatchObject({
+      kind: "plan",
+      changes: [],
+      lines: 2,
+    });
     expect(result.text).toContain(
       "I read 2 asks; line 2 (“put them on the shopping list”) points back at another line, so I changed nothing",
     );
@@ -739,6 +950,50 @@ describe("an ask of several lines, run as parts and held (57a)", () => {
     expect(result.text).toContain(
       "I read 3 asks; line 2 (“the gravy”) I couldn't read, so I changed nothing.",
     );
+    /* Da13: the note is the outcome, whatever the first line's intent. */
+    expect(result.intent).toMatchObject({ id: "shopping", asks: 3 });
+    expect(result.outcome).toMatchObject({
+      kind: "plan",
+      changes: [],
+      lines: 3,
+    });
+  });
+
+  it("names the line that goes on from the one before, and holds nothing (Da10 c)", async () => {
+    await seed();
+    const { result, records, calls } = await run(
+      "Find 3 pulled pork recipes\nthat use a slow cooker",
+      { answers: LIST_AND_PANTRY },
+    );
+    expect(calls).toEqual([]);
+    expect(held(records)).toEqual([]);
+    expect(result.text).toContain(
+      "I read 2 asks; line 2 (“that use a slow cooker”) goes on from the line before, so I changed nothing: put one whole ask on each line.",
+    );
+  });
+
+  it("holds a heading's list as one part beside the other lines (Da10 a)", async () => {
+    await seed();
+    await addToShopping(ctx, { items: ["eggs"] });
+    const { result, records, calls } = await run(
+      "Put these on the shopping list:\n- the pernil\n\nI bought eggs",
+      { answers: LIST_AND_PANTRY },
+    );
+    expect(result.intent).toMatchObject({ id: "shopping", asks: 2 });
+    expect(calls.map((call) => call.schemaName)).toEqual([
+      "intent_shopping_ask",
+      "intent_pantry_ask",
+    ]);
+    expect(held(records)).toEqual([
+      { tool: "shopping_add", input: { recipe: "pernil" } },
+      { tool: "shopping_check", input: { names: ["eggs"] } },
+    ]);
+    expect(
+      partsOutcome(result).parts.map((part) => [part.ask, part.intent]),
+    ).toEqual([
+      ["Put these on the shopping list: the pernil", "shopping"],
+      ["I bought eggs", "pantry"],
+    ]);
   });
 
   it("holds nothing when a line needs a web search there isn't, even an online first line", async () => {

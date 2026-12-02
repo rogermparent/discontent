@@ -2289,10 +2289,14 @@ test.describe("Curator by intent", () => {
     });
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
 
-    /* The run: three asks, no one intent pressed. */
+    /* The run: three asks, no one intent pressed, and no one plan's steps
+     * (Da13). */
     await expect(page.getByTestId("curator-run-intents-why")).toContainText(
       "3 asks, one per line, each read by its own words.",
     );
+    await expect(
+      page.getByTestId("curator-run").getByTestId("curator-plan"),
+    ).toHaveCount(0);
     await expect(
       runIntents(page).getByRole("button", { pressed: true }),
     ).toHaveCount(0);
@@ -2339,6 +2343,46 @@ test.describe("Curator by intent", () => {
         parts.nth(index).getByRole("button", { name: /^Save / }),
       ).toBeEnabled();
     }
+  });
+
+  /* 57a review 2 (Da13): a lines run that held nothing keeps its note as
+   * the card — whatever its first line's intent — and shows no one plan's
+   * steps. */
+  test("57a: a line it couldn't read — the note on the card, no plan's steps", async ({
+    page,
+  }) => {
+    const note =
+      "I read 2 asks; line 2 (“that use a slow cooker”) goes on from the line before, so I changed nothing: put one whole ask on each line.";
+    const run: RunStub = {
+      id: "01JD57A0L1NES000000000002",
+      prompt: "put the pernil on the shopping list\nthat use a slow cooker",
+      intent: {
+        id: "shopping",
+        by: "rules",
+        why: "2 asks, one per line",
+        asks: 2,
+      },
+      held: [],
+      outcome: { kind: "plan", changes: [], notes: [note], lines: 2 },
+      answer: note,
+      lines: [],
+    };
+    await stubRun(page, run);
+    await signInAndOpen(page, `/curator?run=${run.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    await expect(page.getByTestId("curator-run-intents-why")).toContainText(
+      "2 asks, one per line, each read by its own words.",
+    );
+    const results = page.getByTestId("curator-results");
+    await expect(results).toHaveAttribute("data-kind", "plan");
+    await expect(results.getByTestId("curator-lines-note")).toHaveText(note);
+    await expect(results).toContainText("Nothing changed");
+    await expect(results).not.toContainText("Nothing to change");
+    await expect(
+      page.getByTestId("curator-run").getByTestId("curator-plan"),
+    ).toHaveCount(0);
+    await expect(page.getByTestId("curator-review")).toHaveCount(0);
+    await axeClean(page);
   });
 
   test("a live plan: its steps move as the job logs them, said in the one status line", async ({

@@ -109,7 +109,18 @@ export function settledLine(choice: IntentChoice): ReactNode {
         , one per line, each read by its own words.
       </>
     ) : choice.by === "asked" ? (
-      <>You picked {name}.</>
+      choice.asks ? (
+        /* Da11: a plan's intent picked still runs one part per line. */
+        <>
+          You picked {name}. Your lines run as{" "}
+          <strong className="font-semibold text-foreground">
+            {choice.asks} asks
+          </strong>
+          , each read by its own words.
+        </>
+      ) : (
+        <>You picked {name}.</>
+      )
     ) : choice.by === "rules" ? (
       <>
         {name}, guessed from your words{choice.why ? `: ${choice.why}` : ""}.

@@ -96,12 +96,17 @@ printf '%s\n' "take the turkey off the Thanksgiving plan" \
 ```
 
 Use `auto` (or a plan's intent) for a run of lines: `organize` and `any`
-give the open loop the whole text as one ask. Every line must read as an
-ask of its own: when one doesn't — it points back at another ("put
-**them** on the list"), it's the loop's (tags, a URL), or the rules can't
-place it — the run holds nothing and its answer names the line; say each
-line in full, or send that one on its own. A single line runs as one ask,
-as before. From the CLI: `--ask-file <file|->` takes the lines.
+give the open loop the whole text as one ask. A line ending in ":" heads a
+list — it and the lines under it, up to a blank line, are one ask ("Import
+these:" over addresses), so leave a blank line after a list. A line the
+open loop runs (tags, a URL) makes the whole text one ask for the loop, as
+before: send loop asks on their own. Every other line must read as an ask
+of its own: when one doesn't — it points back at another ("put **them** on
+the list"), it goes on from the line before ("that use a slow cooker"), or
+the rules can't place it — the run holds nothing and its answer names the
+line; say each line in full, or send that one on its own. A single line
+runs as one ask, as before. From the CLI: `--ask-file <file|->` takes the
+lines.
 
 The local model is the default. Use `start-claude` only when Roger says
 so (a Claude run costs up to $1). `wait` follows the run to its end (up to

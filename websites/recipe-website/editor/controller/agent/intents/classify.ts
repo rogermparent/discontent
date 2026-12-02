@@ -15,6 +15,7 @@ import {
   guessAsk,
   isAgentIntent,
   modelMayGuess,
+  pickedAsks,
   type AgentIntentChoice,
   type IntentChoice,
 } from "./guess";
@@ -77,7 +78,11 @@ export async function settleIntent(
       why: "a follow-up continues the conversation",
     };
   }
-  if (asked !== "auto") return { id: asked, by: "asked" };
+  /* Da11: a plan's intent picked for an ask of several lines still runs
+   * one part per line, and says so. */
+  if (asked !== "auto") {
+    return { id: asked, by: "asked", ...pickedAsks(asked, prompt) };
+  }
   /* 57a: an ask of several lines is settled by the rules, never the model:
    * each line is then read by its own words (`compound.ts`). */
   const ruled = guessAsk(prompt);
