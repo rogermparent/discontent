@@ -39,8 +39,8 @@ import { ViewGramsProvider } from "./Grams";
 import { gramsTableOf, type GramsBankEntry } from "../../util/gramsBank";
 import { viewGrams } from "../../util/suggestGrams";
 import {
-  nutritionTableOf,
-  type NutritionBankEntry,
+  nutritionTableOfBank,
+  type NutritionBank,
 } from "../../util/nutritionBank";
 import { nutritionPanelOf } from "../../util/nutritionPanel";
 import { NutritionPanel } from "./Nutrition";
@@ -81,11 +81,12 @@ export async function RecipeView({
    */
   gramsBank?: readonly GramsBankEntry[];
   /**
-   * 58b: the nutrition bank's entries (`readNutritionBankEntries`), for the
-   * Nutrition panel — worked out here, on the server, so the USDA seed
-   * never ships to the browser. Without it, the built-in seed alone.
+   * 58b: the nutrition bank (`readNutritionBankData`: the entries, and
+   * since 59a what plain names mean), for the Nutrition panel — worked out
+   * here, on the server, so the USDA seed never ships to the browser.
+   * Without it, the built-in seed alone.
    */
-  nutritionBank?: readonly NutritionBankEntry[];
+  nutritionBank?: NutritionBank;
   /**
    * Controls for the Ingredients header (35d: the editor's "Add to list"),
    * rendered inside `MultiplierProvider`. Only the editor passes them.
@@ -159,7 +160,7 @@ export async function RecipeView({
   /* 58b: the label, as numbers; none when no line counts. */
   const nutrition = safeNutritionPanel(recipe, slug, {
     grams: gramsTable,
-    nutrition: nutritionTableOf(nutritionBank ?? []),
+    nutrition: nutritionTableOfBank(nutritionBank ?? { entries: [] }),
   });
   /* 42c2: a drink's scaler counts drinks, from its yield's count. */
   const isDrink = isDrinkRecipe(recipe);

@@ -9,7 +9,7 @@ import {
 } from "recipe-website-common/controller/data/readGramsBank";
 import {
   nutritionBankOrSeed,
-  readNutritionBankEntries,
+  readNutritionBankData,
 } from "recipe-website-common/controller/data/readNutritionBank";
 import { recipesByDate } from "recipe-website-common/controller/paginationConfigs";
 import { staticSlugParams } from "../../../../staticSlugParams";
@@ -42,7 +42,7 @@ export default async function Recipe({
   /* 58b: the Nutrition panel from the nutrition bank, read at build time
      as the gram bank is (51f Df6). */
   const nutritionBank =
-    await readNutritionBankEntries().catch(nutritionBankOrSeed);
+    await readNutritionBankData().catch(nutritionBankOrSeed);
 
   return (
     <PageMain>

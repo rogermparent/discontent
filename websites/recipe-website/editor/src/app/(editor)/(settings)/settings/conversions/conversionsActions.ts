@@ -10,12 +10,15 @@ import { curationContextFor } from "recipe-editor/controller/apiContext";
 import {
   gramsBankRows,
   nutritionBankRows,
+  nutritionDefaultRows,
   resetGrams,
   resetNutrition,
   setGrams,
   setNutrition,
+  setNutritionDefault,
   type GramsBankRow,
   type NutritionBankRow,
+  type NutritionDefaultRow,
 } from "recipe-editor/controller/curation/conversions";
 import { CurationError } from "recipe-editor/controller/curation/errors";
 
@@ -94,6 +97,41 @@ export async function resetNutritionAction(
   try {
     const result = await resetNutrition(curationContextFor(email), key);
     return { rows: nutritionBankRows(result.entries), key: result.key };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export interface NutritionDefaultAnswer {
+  rows?: NutritionDefaultRow[];
+  /** The plain name set. */
+  name?: string;
+  /** False when it already meant that: nothing was committed. */
+  changed?: boolean;
+  message?: string;
+}
+
+/**
+ * 59a, Settings › Conversions › Nutrition › Plain names mean: what a line
+ * that names only "butter" (or milk, ground beef…) counts as — checked on
+ * the server by `setNutritionDefault`, one commit.
+ */
+export async function setNutritionDefaultAction(
+  name: string,
+  option: string,
+): Promise<NutritionDefaultAnswer> {
+  const email = await authenticateUser();
+  if (!email) return { message: "Sign in to change the bank." };
+  try {
+    const result = await setNutritionDefault(curationContextFor(email), {
+      name,
+      option,
+    });
+    return {
+      rows: nutritionDefaultRows(result.defaults),
+      name: result.name,
+      changed: result.changed,
+    };
   } catch (error) {
     return failure(error);
   }

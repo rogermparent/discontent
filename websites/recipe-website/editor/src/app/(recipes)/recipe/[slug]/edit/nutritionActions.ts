@@ -23,7 +23,7 @@ import {
 import { curationContextFor } from "recipe-editor/controller/apiContext";
 import {
   readGramsBank,
-  readNutritionBank,
+  readNutritionBankChecked,
   setNutrition,
 } from "recipe-editor/controller/curation/conversions";
 import { editModelFor } from "recipe-editor/controller/llm/askEdit";
@@ -38,13 +38,14 @@ import { gramsTableOf } from "recipe-website-common/util/gramsBank";
 import {
   checkEach,
   checkNutrients,
-  nutritionTableOf,
+  nutritionTableOfBank,
 } from "recipe-website-common/util/nutritionBank";
 import { recipeNutrition } from "recipe-website-common/util/nutrition";
 import {
   missingNutritionOf,
   modelEntryOf,
   panelOf,
+  withChoices,
   withModelValues,
   type ModelValues,
 } from "recipe-website-common/util/nutritionPanel";
@@ -64,6 +65,8 @@ const ValuesSchema = z.object({
       z.object({
         ingredient: z.string().max(LINE_MAX),
         type: z.string().max(40).optional(),
+        /* 59a: a heading's set of alternatives (45e), so its lines are an option's. */
+        choice: z.string().max(LINE_MAX).optional(),
       }),
     )
     .max(500),
@@ -143,12 +146,15 @@ export async function nutritionPreviewAction(
     const ctx = curationContextFor(email);
     const [grams, bank] = await Promise.all([
       readGramsBank(ctx),
-      readNutritionBank(ctx),
+      readNutritionBankChecked(ctx),
     ]);
     const recipe = {
       ingredients: read.data.ingredients.map((line) => ({
         ingredient: line.ingredient,
         ...(line.type === "heading" ? { type: "heading" as const } : {}),
+        ...(line.type === "heading" && line.choice?.trim()
+          ? { choice: line.choice.trim() }
+          : {}),
       })),
       instructions: read.data.instructions as Recipe["instructions"],
       recipeYield: read.data.recipeYield.trim() || undefined,
@@ -159,13 +165,19 @@ export async function nutritionPreviewAction(
       "ingredients" | "instructions" | "recipeYield" | "tags" | "drink"
     >;
     const model = withModelValues(bank, checkedValues(laid.data));
-    const result = recipeNutrition(recipe, {
+    const tables = {
       grams: gramsTableOf(grams),
       nutrition: model.nutrition,
       pending: model.pending,
-    });
+    };
+    const result = recipeNutrition(recipe, tables);
     return {
-      ...(result.coverage.of > 0 ? { label: panelOf(recipe, result) } : {}),
+      /* 59a: with each option's label, for Compare options. */
+      ...(result.coverage.of > 0
+        ? {
+            label: withChoices(panelOf(recipe, result), recipe, tables, result),
+          }
+        : {}),
       missing: missingNutritionOf(recipe, result),
     };
   } catch (error) {
@@ -249,7 +261,7 @@ export async function saveNutritionToBankAction(
   if (!parsed.success) return { message: "That entry can't be read." };
   try {
     const ctx = curationContextFor(email);
-    const table = nutritionTableOf(await readNutritionBank(ctx));
+    const table = nutritionTableOfBank(await readNutritionBankChecked(ctx));
     const entry = modelEntryOf(table, parsed.data as unknown as ModelValues);
     if (!entry) {
       return {

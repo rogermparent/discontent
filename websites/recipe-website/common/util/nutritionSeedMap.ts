@@ -1029,6 +1029,42 @@ export const NUTRITION_SEED_ROWS: readonly SeedRow[] = [
   food(173190, ["red wine", "dried red wine"]),
   food(168746, ["beer"]),
   food(167723, ["sake"]),
+
+  // --- 59a: the other kinds a plain name may mean (`nutritionPlainNames.ts`) --
+  // Each is a choice in Settings › Conversions › Nutrition, and the row a
+  // line naming it counts by. Keys only where a typed line reaches one;
+  // "2% milk" and "85/15 ground beef" key as the plain name, and their
+  // words pick the row (`namedOption`).
+  food(171267, ["reduced fat milk"], "2% milkfat"),
+  food(170872, ["low fat milk", "lowfat milk"], "1% milkfat"),
+  food(171269, ["skim milk", "nonfat milk", "fat free milk"]),
+  food(171796, [], "85% lean, raw"),
+  food(174030, [], "90% lean, raw"),
+  food(173110, [], "93% lean, raw"),
+  food(
+    169383,
+    ["yellow bell pepper", "orange bell pepper"],
+    "an orange bell pepper as yellow: SR Legacy has no orange row",
+  ),
+  food(
+    170272,
+    ["bittersweet chocolate", "bittersweet chocolate chip"],
+    "dark, 60–69% cacao: what bittersweet is sold as",
+  ),
+  food(170273, ["dark chocolate", "dark chocolate chip"], "dark, 70–85% cacao"),
+  food(167587, ["milk chocolate", "milk chocolate chip"]),
+  food(171474, [], "breast, meat and skin, raw"),
+  food(172385, [], "thigh, meat and skin, raw"),
+  food(170886, ["low fat yogurt"], "plain"),
+  food(170887, ["nonfat yogurt"], "plain, skim milk"),
+  food(170903, ["low fat greek yogurt"], "plain"),
+  food(170894, ["nonfat greek yogurt"], "plain"),
+  food(173443, ["light sour cream"]),
+  food(173444, ["fat free sour cream"]),
+  food(169079, ["low fat cream cheese", "light cream cheese"]),
+  food(172207, ["fat free cream cheese"]),
+  food(174493, [], "85% lean, raw"),
+  food(172847, [], "fat free, raw"),
 ];
 
 /** Every key the seed answers, to its USDA row or mix (`NUTRITION_SEED_ROWS`). */

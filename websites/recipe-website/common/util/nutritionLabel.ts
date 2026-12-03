@@ -72,6 +72,8 @@ export interface NutritionPanelLine {
   source?: string;
   /** Its sugars counted as added (a sweetener). */
   added?: boolean;
+  /** 59a: what its plain name was counted as: "plain “butter” is salted (built in)". */
+  plain?: string;
 }
 
 /** A line the label couldn't count, and why in a few words. */
@@ -130,11 +132,138 @@ export interface NutritionPanelData {
   addedFrom: string[];
   /** Some line's values are the model's, not yet in the bank. */
   modelEstimate: boolean;
-  /** A recipe with alternatives: counted with each set's first option. */
+  /**
+   * A recipe with alternatives: this label is counted with each set's
+   * first option (the server's default path; `choices` has the others).
+   */
   firstOptions: boolean;
   lines: NutritionPanelLine[];
   /** The page's own label, when the recipe was imported with one (58c). */
   page?: NutritionPagePanel;
+  /**
+   * 59a (Roger's b02): a recipe with alternatives, the label on each path
+   * of picks, so the panel follows the reader's pick and compares the
+   * options without the seed.
+   */
+  choices?: NutritionChoicesData;
+}
+
+/** The nutrients "Compare options" shows: calories and the three macros. */
+export const COMPARE_NUTRIENTS = ["kcal", "protein", "fat", "carbs"] as const;
+export type CompareNutrient = (typeof COMPARE_NUTRIENTS)[number];
+
+/** One option's own lines, a serving's worth on its path (59a). */
+export interface NutritionOptionShare {
+  /** Per serving, rounded as a label: kcal, protein, fat, carbs. */
+  perServing: Record<CompareNutrient, number>;
+  /** Its lines counted, of its ingredient lines. */
+  counted: number;
+  of: number;
+}
+
+/** The label on one path of picks (59a): what changes with the pick. */
+export interface NutritionPathLabel {
+  servings: NutritionPanelData["servings"];
+  /** By row key: one serving, rounded as a label. */
+  perServing: Record<string, number>;
+  /** By row key: the whole recipe at 1×, unrounded. */
+  total: Record<string, number>;
+  coverage: NutritionPanelData["coverage"];
+  addedFrom: string[];
+  modelEstimate: boolean;
+  /** The 1-based lines on this path, for "How this was worked out". */
+  lines: number[];
+  /** The page label's calorie comparison against this path's (58c). */
+  pageCompare?: NutritionPagePanel["compare"];
+  /** By set key: the picked option's own share. */
+  options: Record<string, NutritionOptionShare>;
+}
+
+/** A recipe's sets of alternatives as the panel needs them, and the label on each path. */
+export interface NutritionChoicesData {
+  sets: {
+    key: string;
+    label: string;
+    options: { slug: string; label: string }[];
+  }[];
+  /** By `nutritionPathKey`. */
+  paths: Record<string, NutritionPathLabel>;
+  /**
+   * Every combination of picks is worked out. When there are too many
+   * (`NUTRITION_PATHS_MAX`), each set's options are, with the other sets on
+   * their first option.
+   */
+  every: boolean;
+  /** The lines on no default path's details, so another path can show them. */
+  lines: NutritionPanelLine[];
+}
+
+/** The most paths a recipe's panel carries (59a): past it, one set at a time. */
+export const NUTRITION_PATHS_MAX = 32;
+
+/**
+ * A path's key: each set's pick, its first option where the pick is none,
+ * "All" or not one of its options (one path is counted, G2).
+ */
+export function nutritionPathKey(
+  sets: NutritionChoicesData["sets"],
+  picks: Readonly<Record<string, string>> = {},
+): string {
+  return sets
+    .map((set) => {
+      const pick = picks[set.key];
+      const slug = set.options.some((option) => option.slug === pick)
+        ? pick
+        : set.options[0].slug;
+      return `${set.key}=${slug}`;
+    })
+    .join("&");
+}
+
+/**
+ * The panel's data on the path `picks` choose (59a): the rows, servings,
+ * coverage and details of that path, from `data.choices`. The default
+ * path, or a recipe without choices, is `data` itself; a path not worked
+ * out (too many combinations) is `undefined`.
+ */
+export function panelForPicks(
+  data: NutritionPanelData,
+  picks: Readonly<Record<string, string>> | undefined,
+): NutritionPanelData | undefined {
+  const choices = data.choices;
+  if (!choices) return data;
+  const key = nutritionPathKey(choices.sets, picks);
+  if (key === nutritionPathKey(choices.sets)) return data;
+  const path = choices.paths[key];
+  if (!path) return undefined;
+  const shown = new Set(path.lines);
+  const lines = [...data.lines, ...choices.lines]
+    .filter((line) => shown.has(line.line))
+    .sort((a, b) => a.line - b.line);
+  const page = data.page;
+  return {
+    ...data,
+    servings: path.servings,
+    rows: data.rows.map((row) => ({
+      ...row,
+      perServing: path.perServing[row.key] ?? 0,
+      total: path.total[row.key] ?? 0,
+    })),
+    coverage: path.coverage,
+    addedFrom: path.addedFrom,
+    modelEstimate: path.modelEstimate,
+    firstOptions: false,
+    lines,
+    ...(page
+      ? {
+          page: {
+            ...(page.servingSize ? { servingSize: page.servingSize } : {}),
+            values: page.values,
+            ...(path.pageCompare ? { compare: path.pageCompare } : {}),
+          },
+        }
+      : {}),
+  };
 }
 
 /** "1 serving", "6 drinks". */

@@ -14,14 +14,14 @@ import { isDrinkRecipe } from "../../util/drinkCount";
 import { readPlanTimes } from "../../util/planTimes";
 import { recipeOnPath, timesOnPath } from "../../util/readChoices";
 import { gramsTableOf } from "../../util/gramsBank";
-import { nutritionTableOf } from "../../util/nutritionBank";
+import { nutritionTableOfBank } from "../../util/nutritionBank";
 import { recipeNutrition } from "../../util/nutrition";
 import { hasPlanDays } from "../../util/planDayItems";
 import { planDaysView, type PlanDishNutrition } from "../../util/planDayView";
 import { gramsBankOrSeed, readGramsBankEntries } from "./readGramsBank";
 import {
   nutritionBankOrSeed,
-  readNutritionBankEntries,
+  readNutritionBankData,
 } from "./readNutritionBank";
 import type {
   PlanHoliday,
@@ -150,13 +150,13 @@ export async function readPlanHoliday(
 async function planNutrition(
   items: ResolvedGroupItem[],
 ): Promise<Map<string, PlanDishNutrition>> {
-  const [gramsEntries, nutritionEntries] = await Promise.all([
+  const [gramsEntries, nutritionBank] = await Promise.all([
     readGramsBankEntries().catch(gramsBankOrSeed),
-    readNutritionBankEntries().catch(nutritionBankOrSeed),
+    readNutritionBankData().catch(nutritionBankOrSeed),
   ]);
   const tables = {
     grams: gramsTableOf(gramsEntries),
-    nutrition: nutritionTableOf(nutritionEntries),
+    nutrition: nutritionTableOfBank(nutritionBank),
   };
   const out = new Map<string, PlanDishNutrition>();
   for (const { item, recipe } of items) {

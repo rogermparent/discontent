@@ -24,14 +24,24 @@
  *   calories stay the worked-out value.
  * - **≈** marks a per-serving value when the servings are worked out from
  *   the calories (D4), and any value with the model's numbers in it.
+ * - **The reader's pick** (59a, Roger's b02): on a recipe with
+ *   alternatives the label, its coverage and its details follow the
+ *   options picked above (`useChoices`), from numbers the server worked
+ *   out for each path (`panelForPicks`); "All" counts each set's first.
+ *   "Compare options" sets each option's own share of a serving beside the
+ *   others, and the label's calories with it.
  */
 import { useId, useSyncExternalStore, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
 import { useMultiplier } from "../Multiplier/Provider";
+import { useChoices } from "../Choices";
 import {
   countOf,
+  nutritionPathKey,
+  panelForPicks,
   roundByUnit,
+  type NutritionChoicesData,
   type NutritionPagePanel,
   type NutritionPanelData,
   type NutritionPanelLine,
@@ -193,6 +203,7 @@ function LineStory({ line }: { line: NutritionPanelLine }) {
     notes.push(<span key="house">a house estimate of one piece</span>);
   }
   if (line.source) notes.push(<span key="source">{line.source}</span>);
+  if (line.plain) notes.push(<span key="plain">{line.plain}</span>);
   if (line.added) notes.push(<span key="added">sugars counted as added</span>);
   return (
     <li
@@ -276,23 +287,216 @@ function PageLabelNote({
   );
 }
 
+type Picked = Readonly<Record<string, string>> | undefined;
+
+/** A set's pick, as the label counts it: its first option for none, "All" or an unknown one. */
+function pickedOption(
+  set: NutritionChoicesData["sets"][number],
+  picks: Picked,
+) {
+  return (
+    set.options.find((option) => option.slug === picks?.[set.key]) ??
+    set.options[0]
+  );
+}
+
+/** "Counted with Bagels (Then make) and Cheese (Filling)." — the options the label counts. */
+function CountedWith({
+  choices,
+  picks,
+  fellBack,
+}: {
+  choices: NutritionChoicesData;
+  picks: Picked;
+  fellBack: boolean;
+}) {
+  const all = choices.sets.some((set) => picks?.[set.key] === "all");
+  const named = choices.sets.map(
+    (set) =>
+      `${pickedOption(set, fellBack ? undefined : picks).label} (${set.label})`,
+  );
+  const list =
+    named.length > 1
+      ? `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`
+      : named[0];
+  return (
+    <p
+      className="text-xs text-muted-foreground"
+      data-testid="nutrition-counted-with"
+    >
+      Counted with {list}
+      {fellBack
+        ? ": the first option of each choice, since this many combinations aren't worked out ahead"
+        : all
+          ? "; where all options show, the first is counted"
+          : ""}
+      .
+    </p>
+  );
+}
+
+const COMPARE_COLUMNS = [
+  { key: "kcal", label: "Calories", unit: "" },
+  { key: "protein", label: "Protein", unit: " g" },
+  { key: "fat", label: "Fat", unit: " g" },
+  { key: "carbs", label: "Carbohydrate", unit: " g" },
+] as const;
+
+/**
+ * "Compare options" (59a, Roger's b02): per set, each option's own lines
+ * as a serving's worth — calories, protein, fat, carbohydrate — and the
+ * label's calories a serving with it, the other sets as picked. Worked
+ * out on the server for each path; a path not worked out (too many
+ * combinations) compares with the other sets on their first option.
+ */
+function CompareOptions({
+  choices,
+  picks,
+  noun,
+}: {
+  choices: NutritionChoicesData;
+  picks: Picked;
+  noun: "serving" | "drink";
+}) {
+  return (
+    <details className="text-sm" data-testid="nutrition-compare">
+      <summary className="cursor-pointer font-medium">Compare options</summary>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Each option&apos;s own ingredient lines, a {noun}&apos;s worth, and the
+        whole label&apos;s calories a {noun} with that option. Estimated, like
+        the label.
+      </p>
+      {choices.sets.map((set) => {
+        const picked = pickedOption(set, picks);
+        return (
+          <div key={set.key} className="mt-2 overflow-x-auto">
+            <table
+              className="w-full text-sm"
+              data-testid="nutrition-compare-set"
+              data-set={set.key}
+            >
+              <caption className="text-left font-mono text-xs font-medium tracking-widest text-muted-foreground uppercase">
+                {set.label}
+              </caption>
+              <thead>
+                <tr className="border-b border-border text-xs text-muted-foreground">
+                  <th scope="col" className="py-1 pr-2 text-left font-medium">
+                    Option
+                  </th>
+                  {COMPARE_COLUMNS.map((column) => (
+                    <th
+                      key={column.key}
+                      scope="col"
+                      className="py-1 pl-2 text-right font-medium"
+                    >
+                      {column.label}
+                    </th>
+                  ))}
+                  <th scope="col" className="py-1 pl-2 text-right font-medium">
+                    Label, kcal
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {set.options.map((option) => {
+                  const asPicked = nutritionPathKey(choices.sets, {
+                    ...picks,
+                    [set.key]: option.slug,
+                  });
+                  const alone = nutritionPathKey(choices.sets, {
+                    [set.key]: option.slug,
+                  });
+                  const path = choices.paths[asPicked] ?? choices.paths[alone];
+                  const share = path?.options[set.key];
+                  const isPicked = option.slug === picked.slug;
+                  return (
+                    <tr
+                      key={option.slug}
+                      className={cn(
+                        "border-b border-border last:border-b-0",
+                        isPicked && "font-semibold",
+                      )}
+                      data-testid="nutrition-compare-row"
+                      data-option={option.slug}
+                      data-picked={isPicked ? "true" : undefined}
+                    >
+                      <th scope="row" className="py-1 pr-2 text-left">
+                        {option.label}
+                        {isPicked ? (
+                          <span className="font-normal text-muted-foreground">
+                            {" "}
+                            (counted)
+                          </span>
+                        ) : null}
+                        {share && share.counted < share.of ? (
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            {share.counted} of {share.of} lines counted
+                          </span>
+                        ) : null}
+                      </th>
+                      {COMPARE_COLUMNS.map((column) => (
+                        <td
+                          key={column.key}
+                          className="py-1 pl-2 text-right font-mono whitespace-nowrap tabular-nums"
+                        >
+                          {share ? (
+                            `${share.perServing[column.key]}${column.unit}`
+                          ) : (
+                            <>
+                              <span aria-hidden>–</span>
+                              <span className="sr-only">not worked out</span>
+                            </>
+                          )}
+                        </td>
+                      ))}
+                      <td
+                        className="py-1 pl-2 text-right font-mono whitespace-nowrap tabular-nums"
+                        data-testid="nutrition-compare-label"
+                      >
+                        {path ? (
+                          path.perServing.kcal
+                        ) : (
+                          <>
+                            <span aria-hidden>–</span>
+                            <span className="sr-only">not worked out</span>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        );
+      })}
+    </details>
+  );
+}
+
 /**
  * The label itself — the view toggle, the servings line, the 13 rows, the
  * coverage and "How this was worked out" — at `multiplier` × for the whole
- * recipe. The recipe page wraps it in its disclosure; the edit page shows
- * it in Add nutrition.
+ * recipe, on the path `picks` choose (59a). The recipe page wraps it in its
+ * disclosure; the edit page shows it in Add nutrition (the first options,
+ * with Compare options).
  */
 export function NutritionFacts({
-  data,
+  data: given,
+  picks,
   multiplier = 1,
   view,
   setView,
 }: {
   data: NutritionPanelData;
+  /** The reader's picks among the recipe's alternatives; none is each set's first. */
+  picks?: Picked;
   multiplier?: number;
   view: NutritionView;
   setView: (view: NutritionView) => void;
 }) {
+  const onPath = panelForPicks(given, picks);
+  const data = onPath ?? given;
   const id = useId();
   const whole = view === "whole";
   const approx = whole
@@ -451,7 +655,20 @@ export function NutritionFacts({
           {data.addedFrom.join(", ")}.
         </p>
       ) : null}
-      {data.firstOptions ? (
+      {given.choices ? (
+        <>
+          <CountedWith
+            choices={given.choices}
+            picks={picks}
+            fellBack={!onPath}
+          />
+          <CompareOptions
+            choices={given.choices}
+            picks={onPath ? picks : undefined}
+            noun={data.noun}
+          />
+        </>
+      ) : data.firstOptions ? (
         <p className="text-xs text-muted-foreground">
           Counted with the first option of each choice.
         </p>
@@ -484,8 +701,11 @@ export function NutritionPanel({ data }: { data: NutritionPanelData }) {
     OPEN_STATES,
     "closed",
   );
-  const kcal = data.rows.find((row) => row.key === "kcal");
-  const approx = data.servings.estimate || data.modelEstimate;
+  /* 59a: the reader's pick (the server's HTML and hydration have the default, U1). */
+  const picks = useChoices()?.picks;
+  const shownData = panelForPicks(data, picks) ?? data;
+  const kcal = shownData.rows.find((row) => row.key === "kcal");
+  const approx = shownData.servings.estimate || shownData.modelEstimate;
   const id = useId();
   const shown = open === "open";
   /* A heading beside a disclosure button, not a heading inside a
@@ -523,6 +743,7 @@ export function NutritionPanel({ data }: { data: NutritionPanelData }) {
         {shown ? (
           <NutritionFacts
             data={data}
+            picks={picks}
             multiplier={multiplier ? multiplier.valueOf() : 1}
             view={view}
             setView={setView}

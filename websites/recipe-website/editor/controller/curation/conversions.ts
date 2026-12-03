@@ -50,7 +50,14 @@ import {
   type NutritionBankEntry,
   type NutritionBankRead,
   type NutritionFrom,
+  NUTRITION_SEED,
 } from "recipe-website-common/util/nutritionBank";
+import {
+  PLAIN_NAMES,
+  chosenOption,
+  plainNameById,
+  plainOptionOf,
+} from "recipe-website-common/util/nutritionPlainNames";
 import type { CurationContext } from "./context";
 import { NotFoundError, ValidationError } from "./errors";
 import { parseInput } from "./schema";
@@ -270,7 +277,7 @@ export async function readNutritionBankChecked(
     );
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return { entries: [] };
+      return { entries: [], defaults: {} };
     }
     throw error;
   }
@@ -286,14 +293,14 @@ export async function readNutritionBank(
 
 async function readNutritionBankToWrite(
   ctx: CurationContext,
-): Promise<NutritionBankEntry[]> {
+): Promise<NutritionBankRead> {
   const read = await readNutritionBankChecked(ctx);
   if (read.problem) {
     throw new ValidationError(
       `${read.problem}. Fix it by hand (or restore it from git) before changing the bank here; nothing was written.`,
     );
   }
-  return read.entries;
+  return read;
 }
 
 /** One of a person's nutrition entries, as Settings › Conversions › Nutrition lists it. */
@@ -350,16 +357,30 @@ export interface NutritionWriteResult {
 
 const kcalText = (kcal: number) => `${kcal} kcal per 100 g`;
 
-/** Called under the write lock. */
+/**
+ * Called under the write lock. The plain-name choices (59a) go with every
+ * write, so an entry's write keeps them and a choice's keeps the entries;
+ * no `defaults` is written when there are none.
+ */
 async function writeNutritionBank(
   ctx: CurationContext,
-  entries: NutritionBankEntry[],
+  entries: readonly NutritionBankEntry[],
+  defaults: Readonly<Record<string, string>>,
   message: string,
 ): Promise<void> {
   const sorted = [...entries].sort((a, b) => a.key.localeCompare(b.key));
+  const choices = Object.fromEntries(
+    Object.entries(defaults).sort(([a], [b]) => a.localeCompare(b)),
+  );
   await writeFileAtomic(
     nutritionBankPath(ctx.contentDirectory),
-    `${JSON.stringify({ entries: sorted }, null, 2)}\n`,
+    `${JSON.stringify(
+      Object.keys(choices).length
+        ? { entries: sorted, defaults: choices }
+        : { entries: sorted },
+      null,
+      2,
+    )}\n`,
   );
   await commitContentChanges(
     message,
@@ -415,7 +436,7 @@ export async function setNutrition(
     "conversions: nutrition set",
     async () => {
       await assertNoMergeInProgress(ctx.contentDirectory);
-      const entries = await readNutritionBankToWrite(ctx);
+      const { entries, defaults } = await readNutritionBankToWrite(ctx);
       const old = entries.find((entry) => entry.key === key);
       const next: NutritionBankEntry = {
         key,
@@ -434,6 +455,7 @@ export async function setNutrition(
       await writeNutritionBank(
         ctx,
         written,
+        defaults,
         old || builtIn
           ? `Update nutrition: ${key}, ${was} → ${kcalText(next.per100g.kcal)}`
           : `Add nutrition: ${key}, ${kcalText(next.per100g.kcal)}`,
@@ -456,7 +478,7 @@ export async function resetNutrition(
     "conversions: nutrition reset",
     async () => {
       await assertNoMergeInProgress(ctx.contentDirectory);
-      const entries = await readNutritionBankToWrite(ctx);
+      const { entries, defaults } = await readNutritionBankToWrite(ctx);
       const old = entries.find((entry) => entry.key === key);
       if (!old) throw new NotFoundError(`No nutrition of yours for "${key}".`);
       const written = entries.filter((entry) => entry.key !== key);
@@ -464,11 +486,116 @@ export async function resetNutrition(
       await writeNutritionBank(
         ctx,
         written,
+        defaults,
         builtIn
           ? `Reset nutrition: ${key}, back to the built-in ${kcalText(builtIn.per100g.kcal)}`
           : `Remove nutrition: ${key}`,
       );
       return { entries: written, key, changed: true };
+    },
+  );
+}
+
+// --- "plain names mean" (59a) ----------------------------------------------
+
+/** One plain name as Settings › Conversions › Nutrition lists it: its kinds, the built-in one and the chosen one. */
+export interface NutritionDefaultRow {
+  /** The plain name: "butter". */
+  name: string;
+  label: string;
+  /** The keys that follow the choice ("butter"; "egg", "egg yolk"…). */
+  keys: string[];
+  builtIn: string;
+  /** The chosen option's id: the built-in one unless the person chose another. */
+  chosen: string;
+  options: { id: string; label: string; source?: string }[];
+}
+
+/** Every plain name, with the person's choice (`defaults`) over the built-in one. */
+export function nutritionDefaultRows(
+  defaults: Readonly<Record<string, string>> = {},
+): NutritionDefaultRow[] {
+  return PLAIN_NAMES.map((name) => ({
+    name: name.id,
+    label: name.label,
+    keys: [...name.keys],
+    builtIn: name.builtIn,
+    chosen: chosenOption(name, defaults).option.id,
+    options: name.options.map((option) => {
+      const food =
+        option.fdcId === undefined
+          ? undefined
+          : NUTRITION_SEED.foods[String(option.fdcId)];
+      return {
+        id: option.id,
+        label: option.label,
+        ...(food ? { source: `USDA: ${food.name}` } : {}),
+      };
+    }),
+  }));
+}
+
+export const NutritionDefaultSchema = z.strictObject({
+  name: z.string().trim().min(1).max(NUTRITION_NAME_MAX),
+  option: z.string().trim().min(1).max(NUTRITION_NAME_MAX),
+});
+
+export interface NutritionDefaultResult {
+  /** The choices that differ from the built-in, after the write. */
+  defaults: Record<string, string>;
+  /** The plain name set. */
+  name: string;
+  /** False when it already meant that: nothing written or committed. */
+  changed: boolean;
+}
+
+/**
+ * Choose what a plain name means (59a, Roger's a01): `{name: "butter",
+ * option: "unsalted"}`. Checked against `PLAIN_NAMES` on the server; the
+ * built-in option takes the choice out of the file. One commit —
+ * "Nutrition: plain “butter” is unsalted (built in: salted)" — or none when
+ * nothing moved. Under the write lock, as an entry's write is, and refused
+ * on a bank file with a hand edit gone wrong.
+ */
+export async function setNutritionDefault(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<NutritionDefaultResult> {
+  const input = parseInput(NutritionDefaultSchema, raw);
+  const name = plainNameById(input.name);
+  if (!name) {
+    throw new ValidationError(
+      `"${input.name}" isn't a plain name the bank knows (${PLAIN_NAMES.map((each) => each.id).join(", ")}). Nothing was written.`,
+    );
+  }
+  const option = plainOptionOf(name, input.option);
+  if (!option) {
+    throw new ValidationError(
+      `Plain “${name.id}” can mean ${name.options.map((each) => each.id).join(", ")}, not "${input.option}". Nothing was written.`,
+    );
+  }
+  return withWriteLock(
+    ctx.contentDirectory,
+    "conversions: nutrition default",
+    async () => {
+      await assertNoMergeInProgress(ctx.contentDirectory);
+      const { entries, defaults } = await readNutritionBankToWrite(ctx);
+      if (chosenOption(name, defaults).option.id === option.id) {
+        return { defaults, name: name.id, changed: false };
+      }
+      const next = { ...defaults };
+      if (option.id === name.builtIn) delete next[name.id];
+      else next[name.id] = option.id;
+      const builtIn = plainOptionOf(name, name.builtIn)!;
+      await writeNutritionBank(
+        ctx,
+        entries,
+        next,
+        option.id === name.builtIn
+          ? `Nutrition: plain “${name.id}” is ${option.label.toLowerCase()} again (built in)`
+          : `Nutrition: plain “${name.id}” is ${option.label.toLowerCase()} (built in: ${builtIn.label.toLowerCase()})`,
+      );
+      return { defaults: next, name: name.id, changed: true };
     },
   );
 }

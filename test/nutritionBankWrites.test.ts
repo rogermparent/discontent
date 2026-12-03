@@ -166,12 +166,16 @@ describe("the file read", () => {
   it("names a file that isn't JSON, or has no entries list", () => {
     expect(readNutritionBankText("{")).toEqual({
       entries: [],
+      defaults: {},
       problem: `${NUTRITION_BANK_FILE} isn't valid JSON`,
     });
     expect(readNutritionBankText("{}").problem).toBe(
       `${NUTRITION_BANK_FILE} has no "entries" list`,
     );
-    expect(readNutritionBankText('{"entries": []}')).toEqual({ entries: [] });
+    expect(readNutritionBankText('{"entries": []}')).toEqual({
+      entries: [],
+      defaults: {},
+    });
   });
 });
 
