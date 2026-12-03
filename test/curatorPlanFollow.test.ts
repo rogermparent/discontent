@@ -44,9 +44,12 @@ import {
   pinsOf,
   planDaysDiff,
   planWishChanges,
-  readPlanFollow,
   structureFrom,
 } from "../websites/recipe-website/editor/controller/agent/intents/planFollow";
+import {
+  followsPlanAsk,
+  readPlanFollow,
+} from "../websites/recipe-website/editor/controller/agent/intents/planFollowRead";
 import {
   cookBudgetFor,
   parseMyDays,
@@ -59,7 +62,14 @@ import {
   type Wish,
 } from "../websites/recipe-website/editor/controller/agent/wishes";
 import { heldCalls } from "../websites/recipe-website/editor/controller/agent/held";
-import { recordDecisions } from "../websites/recipe-website/editor/controller/agent/reviewStore";
+import {
+  applyReview,
+  curatorReview,
+} from "../websites/recipe-website/editor/controller/agent/review";
+import {
+  readDecisions,
+  recordDecisions,
+} from "../websites/recipe-website/editor/controller/agent/reviewStore";
 import {
   historyOf,
   readTranscriptText,
@@ -67,7 +77,10 @@ import {
   type TranscriptRecord,
 } from "../websites/recipe-website/editor/controller/agent/transcript";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
-import { createGroup } from "../websites/recipe-website/editor/controller/curation/groups";
+import {
+  createGroup,
+  removeItem,
+} from "../websites/recipe-website/editor/controller/curation/groups";
 import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
 import {
   jobLabel,
@@ -79,10 +92,15 @@ import type {
   ChatJsonRequest,
   ChatJsonResult,
 } from "../websites/recipe-website/editor/controller/llm/client";
+import type {
+  ChatToolsRequest,
+  ChatToolsResult,
+} from "../websites/recipe-website/editor/controller/llm/tools";
 import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
 import {
   callRecords,
   changedMeals,
+  editedOf,
 } from "../websites/recipe-website/editor/scripts/agentMeasure";
 
 /* A Thursday, as 58e1's tests are. */
@@ -151,11 +169,12 @@ const BASIS: DaysBasis = {
 function daysOf(
   input: DaysInput = INPUT,
   wishes: Wish[] = [],
+  pool: PoolDish[] = POOL,
 ): PlanDaysOutcome {
-  const plan = planDays(input, POOL);
+  const plan = planDays(input, pool);
   return daysOutcome({
     plan,
-    pool: POOL,
+    pool,
     read: input,
     wishes,
     targets: input.targets,
@@ -424,6 +443,118 @@ describe("a follow-up to a days plan, read in code (58e2)", () => {
         .join(" + ")} → skipped`,
     ]);
   });
+
+  /* A week from Monday Dec 7, with breakfasts, so a weekend is in it. */
+  const week = daysOf(
+    {
+      ...INPUT,
+      days: 7,
+      slots: ["breakfast", "lunch", "dinner"],
+      noRepeatDays: 7,
+    },
+    [],
+    [
+      ...POOL,
+      dish("oat-bowl", ["breakfast"], 350, 12),
+      dish("egg-cups", ["breakfast"], 300, 20),
+    ],
+  );
+  const dayOf = (weekday: string) =>
+    week.days.find((day) => day.weekday === weekday)!.day;
+
+  it("keeps a clause that names a day to that day, never the whole plan (review 4, 5)", () => {
+    const monday = dayOf("Mon");
+    const meat = readPlanFollow("No meat on Monday", week);
+    expect(meat.wishes).toEqual([]);
+    expect(meat.makes).toEqual([
+      {
+        cells: ["breakfast", "lunch", "dinner"].map((meal) => ({
+          day: monday,
+          meal,
+        })),
+        want: "made without meat",
+      },
+    ]);
+    expect(readPlanFollow("no fish on friday", week)).toMatchObject({
+      wishes: [],
+      makes: [{ want: "made without fish" }],
+    });
+    expect(readPlanFollow("no fish on friday", week).makes[0].cells).toEqual(
+      ["breakfast", "lunch", "dinner"].map((meal) => ({
+        day: dayOf("Fri"),
+        meal,
+      })),
+    );
+    /* A meal skipped on the weekend, not every day. */
+    expect(readPlanFollow("skip breakfast on weekends", week)).toMatchObject({
+      wishes: [],
+      skips: [
+        { day: dayOf("Sat"), meal: "breakfast" },
+        { day: dayOf("Sun"), meal: "breakfast" },
+      ],
+    });
+    /* Every day named, not the first. */
+    expect(
+      readPlanFollow("no lunch on Friday or Saturday", week).skips,
+    ).toEqual([
+      { day: dayOf("Fri"), meal: "lunch" },
+      { day: dayOf("Sat"), meal: "lunch" },
+    ]);
+    expect(
+      readPlanFollow("skip Friday lunch and Saturday dinner", week).skips,
+    ).toEqual([
+      { day: dayOf("Fri"), meal: "lunch" },
+      { day: dayOf("Sat"), meal: "dinner" },
+    ]);
+    /* A target for one day is no such thing: unread, and why. */
+    const sodium = readPlanFollow("less sodium on Friday", week);
+    expect(sodium.wishes).toEqual([]);
+    expect(sodium.unread).toEqual(["less sodium on friday"]);
+    expect(sodium.hints.join(" ")).toMatch(/holds for every day/);
+  });
+
+  it("refuses a day as what instead, and trades two named meals (review 6, 7)", () => {
+    const tuesday = readPlanFollow("change Tuesday to Thursday", week);
+    expect(tuesday.swaps).toEqual([]);
+    expect(tuesday.unread).toEqual(["change tuesday to thursday"]);
+    expect(tuesday.hints.join(" ")).toMatch(/can't move a day's meals/);
+    expect(
+      readPlanFollow("swap Tuesday's dinner for lunch", week).swaps,
+    ).toEqual([]);
+    const trade = {
+      a: { day: dayOf("Mon"), meal: "dinner" },
+      b: { day: dayOf("Tue"), meal: "dinner" },
+    };
+    expect(readPlanFollow("swap Mon and Tue dinners", week)).toMatchObject({
+      trades: [trade],
+      swaps: [],
+      unread: [],
+    });
+    expect(
+      readPlanFollow("swap Monday's dinner with Tuesday's", week).trades,
+    ).toEqual([trade]);
+    /* "Replace" both is two meals planned again, not a trade. */
+    expect(
+      readPlanFollow("replace Mon and Tue dinners", week).swaps[0].cells,
+    ).toEqual([trade.a, trade.b]);
+  });
+
+  it("plans again only when the follow-up asks something of the plan (review 1)", () => {
+    const ask = (text: string, intent?: string, wishes = false) =>
+      followsPlanAsk(text, week, { ...(intent ? { intent } : {}), wishes });
+    expect(ask("now find soups online")).toBe(false);
+    expect(ask("thanks")).toBe(false);
+    expect(ask("Thanks!", "auto")).toBe(false);
+    expect(ask("swap Tuesday's dinner")).toBe(true);
+    /* Asked by name, or its chips sent: always the plan. */
+    expect(ask("thanks", "plan")).toBe(true);
+    expect(ask("Plan my week", undefined, true)).toBe(true);
+    /* De2-2: one part read, one not, is the plan's — which holds nothing. */
+    expect(ask("less sodium and find soups online")).toBe(true);
+    expect(
+      readPlanFollow("less sodium and find soups online", week).unread,
+    ).toEqual(["find soups online"]);
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -519,11 +650,20 @@ describe("Settings › My days (58e2)", () => {
       kind: "must",
     });
     expect(targeted.fromMyDays).toContain("targets");
-    /* An ask that names a nutrient keeps its own. */
+    /* Review 8: an ask that names a nutrient keeps its own of that one;
+     * My days' other targets still apply. */
     const own = readDaysWords("plan my week, at least 100 g protein", THURSDAY);
-    expect(
-      withMyDaysTargets(own, ["about 2,000 calories a day"]).wishes,
-    ).toEqual(own.wishes);
+    const both = withMyDaysTargets(own, [
+      "about 2,000 calories a day",
+      "at least 120 g protein",
+    ]).wishes;
+    expect(both.map((wish) => [wish.text, wish.by])).toEqual([
+      ...own.wishes.map((wish) => [wish.text, wish.by]),
+      ["about 2,000 calories a day", "settings"],
+    ]);
+    expect(withMyDaysTargets(own, ["at least 120 g protein"]).wishes).toEqual(
+      own.wishes,
+    );
     expect(
       planChips(targeted, false).map((wish) => [wish.text, wish.by]),
     ).toEqual([
@@ -661,11 +801,45 @@ function standIn() {
   return { chat, calls };
 }
 
+/** The open loop's stand-in: answers in words, calls nothing. */
+function standInLoopModel(text: string) {
+  const requests: ChatToolsRequest[] = [];
+  const model = async (request: ChatToolsRequest): Promise<ChatToolsResult> => {
+    requests.push(request);
+    return {
+      message: { role: "assistant", text, toolCalls: [] },
+      usage: {
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        webSearchRequests: 0,
+        webFetchRequests: 0,
+      },
+      stop: "end",
+      durationMs: 1,
+    } as ChatToolsResult;
+  };
+  return { model, requests };
+}
+
 async function run(
   prompt: string,
   intent: AgentIntentChoice | undefined,
   chat: ReturnType<typeof standIn>["chat"],
   extra: Partial<AgentJobSpec> = {},
+  {
+    model,
+    preferredSites = [],
+    autoApprove,
+  }: {
+    /** The open loop's stand-in (never a real model). */
+    model?: NonNullable<
+      NonNullable<Parameters<typeof runAgentJob>[1]["standIn"]>["model"]
+    >;
+    preferredSites?: string[];
+    autoApprove?: boolean;
+  } = {},
 ): Promise<{
   job: string;
   result: AgentJobResult;
@@ -693,7 +867,8 @@ async function run(
         job,
         dir,
         testing: { allowHosts: ["127.0.0.1"] },
-        standIn: { preferredSites: [], chat },
+        standIn: { preferredSites, chat, ...(model ? { model } : {}) },
+        ...(autoApprove !== undefined ? { autoApprove } : {}),
       }),
     { dir, mirror: null },
   );
@@ -757,12 +932,15 @@ describe("a follow-up plans the days again (58e2, cases w4 and w5's shapes)", ()
     const label = `${weekday} · Dinner`;
     const before = firstItems.items.find((item) => item.label === label)!;
 
-    /* As the page sends a follow-up: its words, the run, no intent. */
+    /* As the page sends a follow-up: its words, the run, no intent — with
+     * a preferred site and the curator's own approval on, which only ever
+     * approves an import: never a plan. */
     const follow = await run(
       `Swap ${weekday}'s dinner for something vegetarian`,
       undefined,
       chat,
       { continues: first.job },
+      { preferredSites: ["example.com"], autoApprove: true },
     );
     expect(follow.result.stopReason).toBe("done");
     expect(follow.result.intent).toMatchObject({ id: "plan", by: "follow-up" });
@@ -772,32 +950,229 @@ describe("a follow-up plans the days again (58e2, cases w4 and w5's shapes)", ()
     const after = group.items.find((item) => item.label === label)!;
     expect(after.recipe).not.toBe(before.recipe);
     expect(["lentil-curry", "tofu-stir-fry"]).toContain(after.recipe);
-    /* Case w4's scorer: only that dinner (and what eats it) changed. */
-    expect(
-      changedMeals(callRecords(historyOf(first.records)), group.items, [label]),
-    ).toEqual([]);
+    /* Case w4's scorer: only that dinner (and what eats it) changed, to a
+     * dish the stand-in judge calls vegetarian (lentils or tofu). */
     const outcome = follow.result.outcome as PlanOutcome;
+    const edited = editedOf(outcome);
+    expect(edited).toEqual([
+      expect.objectContaining({ day: 2, meal: "dinner", want: "vegetarian" }),
+    ]);
+    expect(edited![0].slugs.every((slug) => /lentil|tofu/.test(slug))).toBe(
+      true,
+    );
+    expect(
+      changedMeals(
+        callRecords(historyOf(first.records)),
+        group.items,
+        [label],
+        edited,
+      ),
+    ).toEqual([]);
+    /* …and says so when the new dish isn't one of them. */
+    expect(
+      changedMeals(
+        callRecords(historyOf(first.records)),
+        group.items.map((item) =>
+          item.label === label ? { ...item, recipe: "beef-bowls" } : item,
+        ),
+        [label],
+        edited,
+      ),
+    ).toContainEqual(
+      expect.stringMatching(/not one the judge called vegetarian/),
+    );
     expect(outcome.days!.changes).toContainEqual(
       expect.stringMatching(new RegExp(`^${weekday} dinner: .+ → .+$`)),
     );
     expect(follow.result.text).toContain("**What changed:**");
     /* Nothing written; one new held plan, never approved by the curator. */
-    expect(heldCalls(follow.records).map((call) => call.tool)).toEqual([
-      "group_create",
-    ]);
+    const held = heldCalls(follow.records);
+    expect(held.map((call) => call.tool)).toEqual(["group_create"]);
+    expect((await readDecisions(dir, held)).size).toBe(0);
+    /* Review 2: a newer version of the plan still held, under its slug. */
+    const [older] = heldCalls(first.records);
+    expect(held[0].held.supersedes).toEqual({
+      job: first.job,
+      call: older.id,
+    });
+    expect((held[0].input as { group: { slug: string } }).group.slug).toBe(
+      (older.input as { group: { slug: string } }).group.slug,
+    );
   });
 
-  it("holds nothing for a follow-up it can't read, and says so", async () => {
+  it("saves one version of a plan planned again, never both (review 2)", async () => {
     await seedMeals();
     const { chat } = standIn();
     const first = await run(ASK, "auto", chat);
-    const follow = await run("make it fancier somehow", undefined, chat, {
-      continues: first.job,
+    const plan = first.result.outcome as PlanOutcome;
+    const follow = await run(
+      `I'm skipping lunch on ${plan.days!.days[2].weekday}`,
+      undefined,
+      chat,
+      { continues: first.job },
+    );
+    const [older] = heldCalls(first.records);
+    const [newer] = heldCalls(follow.records);
+    /* The review says which is older, and keeps its Save. */
+    const review = await curatorReview(follow.job, {
+      dir,
+      contentDirectory,
+      renameTaken: false,
     });
+    expect(
+      review.calls.map((call) => [call.id, call.state, call.supersededBy]),
+    ).toEqual([
+      [older.id, "pending", { job: follow.job, call: newer.id }],
+      [newer.id, "pending", undefined],
+    ]);
+    /* Both in one Save: refused whole, nothing written. */
+    await expect(
+      applyReview(
+        follow.job,
+        [
+          { call: older.id, apply: true },
+          { call: newer.id, apply: true },
+        ],
+        { ctx, dir },
+      ),
+    ).rejects.toThrow(/two versions of one plan/);
+    expect((await readDecisions(dir, [older, newer])).size).toBe(0);
+    /* The newer saved, the older after it is refused — from either run. */
+    const saved = await applyReview(
+      follow.job,
+      [{ call: newer.id, apply: true }],
+      { ctx, dir },
+    );
+    expect(saved.calls.find((call) => call.id === newer.id)?.state).toBe(
+      "applied",
+    );
+    await expect(
+      applyReview(follow.job, [{ call: older.id, apply: true }], {
+        ctx,
+        dir,
+      }),
+    ).rejects.toThrow(/two versions of one plan/);
+    await expect(
+      applyReview(first.job, [{ call: older.id, apply: true }], {
+        ctx,
+        dir,
+      }),
+    ).rejects.toThrow(/two versions of one plan/);
+    /* The earlier run's own review knows of the newer version too. */
+    const earlier = await curatorReview(first.job, {
+      dir,
+      contentDirectory,
+      renameTaken: false,
+    });
+    expect(earlier.calls[0].supersededBy).toEqual({
+      job: follow.job,
+      call: newer.id,
+    });
+  });
+
+  it("keeps a meal skipped on the next follow-up (review 3)", async () => {
+    await seedMeals();
+    const { chat } = standIn();
+    const first = await run(ASK, "auto", chat);
+    const plan = first.result.outcome as PlanOutcome;
+    const third = plan.days!.days[2];
+    const skip = await run(
+      `I'm skipping lunch on ${third.weekday}`,
+      undefined,
+      chat,
+      { continues: first.job },
+    );
+    const skipped = (skip.result.outcome as PlanOutcome).days!;
+    expect(skipped.days[2].meals.map((meal) => meal.meal)).not.toContain(
+      "lunch",
+    );
+    expect(skipped.basis?.skip).toEqual([{ day: 3, meal: "lunch" }]);
+    /* A second follow-up that says nothing of it: still skipped. */
+    const sodium = await run("less sodium", undefined, chat, {
+      continues: skip.job,
+    });
+    expect(sodium.result.intent).toMatchObject({ id: "plan", by: "follow-up" });
+    const now = (sodium.result.outcome as PlanOutcome).days!;
+    expect(now.days[2].meals.map((meal) => meal.meal)).not.toContain("lunch");
+    expect(now.basis?.skip).toEqual([{ day: 3, meal: "lunch" }]);
+    expect(
+      itemsOf(sodium.records).flatMap((group) =>
+        (group as unknown as { items: { day: number; meal: string }[] }).items
+          .filter((item) => item.day === 3)
+          .map((item) => item.meal),
+      ),
+    ).not.toContain("lunch");
+    /* The plan before it, still held, is the one it is a newer version of. */
+    const [held] = heldCalls(sodium.records);
+    expect(held.held.supersedes?.job).toBe(skip.job);
+  });
+
+  it("holds nothing for a follow-up only part of which it reads, and names that part (De2-2)", async () => {
+    await seedMeals();
+    const { chat } = standIn();
+    const first = await run(ASK, "auto", chat);
+    const follow = await run(
+      "Less sodium, and find soups online",
+      undefined,
+      chat,
+      { continues: first.job },
+    );
     expect(follow.result.intent).toMatchObject({ id: "plan", by: "follow-up" });
     expect(heldCalls(follow.records)).toEqual([]);
-    expect(follow.result.text).toContain("“make it fancier somehow”");
+    expect(follow.result.text).toContain("“find soups online”");
     expect(follow.result.text).toContain("changed nothing and held nothing");
+    expect(follow.result.text).toContain("on its own");
+  });
+
+  it("leaves a follow-up that asks nothing of the plan to the open loop (review 1)", async () => {
+    await seedMeals();
+    const { chat } = standIn();
+    const first = await run(ASK, "auto", chat);
+    for (const words of ["now find soups online", "thanks"]) {
+      const loop = standInLoopModel("In the loop.");
+      const follow = await run(
+        words,
+        undefined,
+        chat,
+        { continues: first.job },
+        { model: loop.model },
+      );
+      expect(loop.requests, words).toHaveLength(1);
+      expect(follow.result.intent?.id, words).not.toBe("plan");
+      expect(heldCalls(follow.records), words).toEqual([]);
+    }
+  });
+
+  it("fails a Replace whose plan changed since it was held (56c review 1)", async () => {
+    await seedMeals();
+    const { chat } = standIn();
+    const first = await run(ASK, "auto", chat);
+    const [held] = heldCalls(first.records);
+    const group = (held.input as { group: Record<string, unknown> }).group;
+    await createGroup(ctx, group);
+    await recordDecisions(dir, first.job, {
+      [held.id]: { state: "applied", at: Date.now() },
+    });
+    const plan = first.result.outcome as PlanOutcome;
+    const follow = await run(
+      `I'm skipping lunch on ${plan.days!.days[2].weekday}`,
+      undefined,
+      chat,
+      { continues: first.job },
+    );
+    const [set] = heldCalls(follow.records);
+    expect(set.tool).toBe("group_set_items");
+    /* The plan changes after it was held: a dish taken off. */
+    const items = (group as { items: { recipe: string }[] }).items;
+    await removeItem(ctx, String(group.slug), { recipe: items[0].recipe });
+    const review = await applyReview(
+      follow.job,
+      [{ call: set.id, apply: true }],
+      { ctx, dir },
+    );
+    const row = review.calls.find((call) => call.id === set.id)!;
+    expect(row.state).toBe("failed");
+    expect(row.error).toMatch(/The plan changed since this run/);
   });
 
   it("offers Replace when the plan before was saved, held against it as it is now", async () => {

@@ -1731,16 +1731,50 @@ export function checkHeldGroup(facts: {
   return result(notes);
 }
 
+/** 58e2 (w4): a days outcome's meals made something (`days.edited`), if any. */
+export function editedOf(
+  outcome: unknown,
+): { day: number; meal: string; want?: string; slugs: string[] }[] | undefined {
+  const days =
+    isObject(outcome) && isObject(outcome.days) ? outcome.days : undefined;
+  if (!days || !Array.isArray(days.edited)) return undefined;
+  return days.edited.filter(isObject).flatMap((each) =>
+    typeof each.day === "number" &&
+    typeof each.meal === "string" &&
+    Array.isArray(each.slugs)
+      ? [
+          {
+            day: each.day,
+            meal: each.meal,
+            ...(typeof each.want === "string" ? { want: each.want } : {}),
+            slugs: each.slugs.filter(
+              (slug): slug is string => typeof slug === "string",
+            ),
+          },
+        ]
+      : [],
+  );
+}
+
 /**
  * 58e2 (case w4): what a follow-up changed against the plan it followed
  * (the earlier run's held `group_create`), by meal label: each of `allowed`
  * must change, and no other — but a meal eating `from` the cook of one of
- * them (leftovers follow their dinner).
+ * them (leftovers follow their dinner). With `fits` (the outcome's
+ * `edited`: each meal made something, and the dishes the judge let it
+ * have), each such meal's new dish must be one of them — "for something
+ * vegetarian" is a meatless dish, not just another one.
  */
 export function changedMeals(
   earlier: CallRecord[],
   items: readonly Record<string, unknown>[],
   allowed: readonly string[],
+  fits?: readonly {
+    day: number;
+    meal: string;
+    want?: string;
+    slugs: readonly string[];
+  }[],
 ): string[] {
   const before = proposals(earlier, "group_create")[0];
   const group =
@@ -1783,6 +1817,23 @@ export function changedMeals(
   }
   for (const label of allowed) {
     if (a.get(label) === b.get(label)) notes.push(`${label} did not change`);
+  }
+  for (const fit of fits ?? []) {
+    const here = items.filter(
+      (item) =>
+        item.day === fit.day &&
+        String(item.meal ?? "").toLowerCase() === fit.meal.toLowerCase(),
+    );
+    const label = String(here[0]?.label ?? `day ${fit.day} ${fit.meal}`);
+    if (here.length === 0) {
+      notes.push(`${label}: nothing planned for “${fit.want ?? "its edit"}”`);
+      continue;
+    }
+    if (!here.some((item) => fit.slugs.includes(String(item.recipe ?? "")))) {
+      notes.push(
+        `${label}: ${here.map((item) => String(item.recipe ?? "")).join(", ")} is not one the judge called ${fit.want ?? "a fit"}`,
+      );
+    }
   }
   return notes;
 }
@@ -1893,8 +1944,16 @@ export function checkHeldDays(facts: {
       }
     }
   }
-  if (facts.changes)
-    notes.push(...changedMeals(facts.earlier ?? [], items, facts.changes));
+  if (facts.changes) {
+    notes.push(
+      ...changedMeals(
+        facts.earlier ?? [],
+        items,
+        facts.changes,
+        editedOf(facts.outcome),
+      ),
+    );
+  }
   const held = heldState(call);
   if (held === false) notes.push("written, not held");
   if (held === undefined) notes.push(HELD_UNSCORED);

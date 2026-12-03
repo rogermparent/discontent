@@ -30,14 +30,12 @@ import { fold } from "recipe-website-common/util/fold";
 import {
   DEFAULT_SLOTS,
   planDays,
-  sameDish,
   slotRoles,
   type DaysInput,
   type DaysPlan,
   type PlanCell,
   type PlanOnly,
   type PlanPin,
-  type PlanTarget,
   type PoolDish,
 } from "recipe-website-common/util/planDays";
 import type { SavedPlan } from "../held";
@@ -74,354 +72,22 @@ import type { IntentRun } from "./runner";
 import { readAllRecipeRows } from "../../curation/recipes";
 import { rawObject } from "./lists";
 
-/* ------------------------------------------------------------------ */
-/* Reading the follow-up, in code                                       */
-/* ------------------------------------------------------------------ */
+import {
+  cellOrder,
+  planFollowChanges,
+  readPlanFollow,
+  unreadAnswer,
+  type PlanFollowRead,
+} from "./planFollowRead";
 
-/** What a follow-up asks of the plan (58e2). */
-export interface PlanFollowRead {
-  /** Wish words to add, each replacing an earlier wish of its subject. */
-  wishes: string[];
-  /** Earlier wishes' ids dropped. */
-  drops: string[];
-  /** Meals to plan again, a dish swapped out (`want`: what instead). */
-  swaps: { cells: PlanCell[]; want?: string }[];
-  /** Meals made something ("make Thursday vegetarian"). */
-  makes: { cells: PlanCell[]; want: string }[];
-  /** Meals left out on their day. */
-  skips: PlanCell[];
-  /** A cook eaten at `meals` more meals. */
-  more: { cook: string; meals: number }[];
-  /** Clauses it couldn't read, as written. */
-  unread: string[];
-}
-
-const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const WEEKDAY_RE =
-  /\b(sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?(?:'?s)?\b/;
-const MEAL_WORDS: Readonly<Record<string, string>> = {
-  breakfast: "breakfast",
-  breakfasts: "breakfast",
-  brunch: "brunch",
-  lunch: "lunch",
-  lunches: "lunch",
-  dinner: "dinner",
-  dinners: "dinner",
-  supper: "dinner",
-  snack: "snack",
-  snacks: "snack",
-};
-const MEAL_RE = new RegExp(`\\b(${Object.keys(MEAL_WORDS).join("|")})\\b`);
-const NUMBERS: Readonly<Record<string, number>> = {
-  a: 1,
-  an: 1,
-  one: 1,
-  two: 2,
-  three: 3,
-  four: 4,
-  five: 5,
-  six: 6,
-};
-const numberOf = (word: string) =>
-  /^\d+$/.test(word) ? Number(word) : (NUMBERS[word] ?? 1);
-
-/** Words a follow-up says that ask nothing ("thanks", "looks good"). */
-const FILLER =
-  /^(?:thanks?(?: you)?|thx|great|perfect|nice|good|looks good|ok(?:ay)?|cool|awesome|love it|lovely|yes|yep|sure|please|hmm+)$/;
-
-/** A clause as the readers take it: folded, its lead-in and "please" off. */
-function cleanClause(raw: string): string {
-  return fold(raw)
-    .replace(/[’‘]/g, "'")
-    .replace(/[^a-z0-9%,.'\s-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[.,]+$/, "")
-    .replace(
-      /^(?:(?:please|pls|ok(?:ay)?|so|now|also|then|and|but|actually|hey|great|thanks|can you|could you|would you|will you|let'?s|i'?d like (?:to|you to)?|i want (?:to|you to)?|i'm|i am|we're|we are)\s+)+/,
-      "",
-    )
-    .replace(/\s+(?:please|instead|too|as well)$/, "")
-    .trim();
-}
-
-/** The follow-up cut into clauses (as the ask's are; "2,000" keeps its comma). */
-export function followClauses(text: string): string[] {
-  return text
-    .split(/[.;!?\n]+|,(?!\d{3})|\s+(?:and|but|also|plus|then)\s+/i)
-    .map(cleanClause)
-    .filter(Boolean);
-}
-
-/** The plan's days that fall on the weekday the words name. */
-function daysNamed(text: string, plan: PlanDaysOutcome): number[] {
-  const match = WEEKDAY_RE.exec(text);
-  if (!match) return [];
-  const short = WEEKDAY_SHORT.find((name) =>
-    name.toLowerCase().startsWith(match[1].slice(0, 3)),
-  );
-  return plan.days.filter((day) => day.weekday === short).map((d) => d.day);
-}
-
-/** The plan's meals the words name: a weekday and a meal, or a day's all. */
-function cellsNamed(text: string, plan: PlanDaysOutcome): PlanCell[] {
-  const days = daysNamed(text, plan);
-  if (days.length === 0) return [];
-  const meal = MEAL_RE.exec(text);
-  const slot = meal ? MEAL_WORDS[meal[1]] : undefined;
-  return plan.days
-    .filter((day) => days.includes(day.day))
-    .flatMap((day) =>
-      day.meals
-        .filter((each) => !slot || each.meal.toLowerCase() === slot)
-        .map((each) => ({ day: day.day, meal: each.meal })),
-    );
-}
-
-/** The meals a dish the words name is cooked at (its main or side). */
-function cellsCooking(text: string, plan: PlanDaysOutcome): PlanCell[] {
-  const words = text.replace(/^(?:the|my|that|this)\s+/, "");
-  if (!words) return [];
-  return plan.days.flatMap((day) =>
-    day.meals
-      .filter((meal) =>
-        meal.dishes.some(
-          (dish) =>
-            dish.cook !== undefined &&
-            (sameDish(dish.name, words) ||
-              fold(dish.name).includes(words) ||
-              (words.length > 3 && fold(dish.name).split(" ").includes(words))),
-        ),
-      )
-      .map((meal) => ({ day: day.day, meal: meal.meal })),
-  );
-}
-
-/** "something vegetarian" is "vegetarian"; "something else" is nothing. */
-function wantOf(words: string | undefined): string | undefined {
-  if (!words) return undefined;
-  const want = words
-    .replace(/^(?:something|anything|a|an|one|another|some)\s+/, "")
-    .replace(/\s*\belse\b\s*/, " ")
-    .replace(/^(?:different|new|other)\s*/, "")
-    .trim();
-  return want && want !== "something" ? want : undefined;
-}
-
-/** An earlier wish the words are about ("the protein target"), if one. */
-function wishNamed(words: string, wishes: readonly Wish[]): Wish | undefined {
-  const read = readWish(words);
-  const key = wishKey(words);
-  return (
-    (read.value?.nutrient
-      ? wishes.find(
-          (wish) =>
-            wish.about === "nutrient" &&
-            wish.value?.nutrient === read.value?.nutrient,
-        )
-      : undefined) ??
-    wishes.find((wish) => {
-      const each = wishKey(wish.text);
-      return key.length > 2 && (each.includes(key) || key.includes(each));
-    })
-  );
-}
-
-/**
- * "less sodium" → "at most 1,840 mg sodium" (a fifth under the target it
- * had) or "low sodium" (the label's daily value, De6); "more protein" →
- * "at least 144 g protein" or "high protein"; "fewer calories" moves a
- * calorie range a tenth down. `undefined` when the words are no such ask.
- */
-function nudgeWish(
-  words: string,
-  targets: readonly PlanTarget[],
-): string | undefined {
-  const match =
-    /^(?:(less|lower|fewer|reduce|reduced|cut(?: down)?(?: on)?(?: the)?|lighter on)|(more|higher|extra|increase|bump up|boost))\s+(.+)$/.exec(
-      words,
-    );
-  if (!match) return undefined;
-  const down = match[1] !== undefined;
-  const subject = match[3].replace(/^(?:the|my)\s+/, "");
-  const read = readWish(`high ${subject}`);
-  const nutrient = read.value?.nutrient;
-  if (read.about !== "nutrient" || !nutrient) return undefined;
-  const key =
-    nutrient === "sugar"
-      ? "sugars"
-      : nutrient === "addedSugar"
-        ? "addedSugars"
-        : nutrient;
-  const target = targets.find(
-    (each) => each.nutrient === key && each.per === "day",
-  );
-  const unit =
-    nutrient === "kcal"
-      ? "kcal"
-      : ["sodium", "cholesterol", "potassium", "calcium", "iron"].includes(
-            nutrient,
-          )
-        ? "mg"
-        : "g";
-  const amount = (value: number) =>
-    `${Math.round(value).toLocaleString("en-US")} ${unit} ${subject}`;
-  if (nutrient === "kcal" && target?.min !== undefined) {
-    const factor = down ? 0.9 : 1.1;
-    const low = Math.round((target.min * factor) / 10) * 10;
-    const high =
-      target.max !== undefined
-        ? Math.round((target.max * factor) / 10) * 10
-        : undefined;
-    return high !== undefined
-      ? `between ${low.toLocaleString("en-US")} and ${high.toLocaleString("en-US")} kcal a day`
-      : `at least ${low.toLocaleString("en-US")} kcal a day`;
-  }
-  if (down) {
-    if (target?.max !== undefined) return `at most ${amount(target.max * 0.8)}`;
-    if (target?.min !== undefined)
-      return `at least ${amount(target.min * 0.8)}`;
-    return `low ${subject}`;
-  }
-  if (target?.min !== undefined) return `at least ${amount(target.min * 1.2)}`;
-  if (target?.max !== undefined) return `at most ${amount(target.max * 1.2)}`;
-  return `high ${subject}`;
-}
-
-/**
- * A follow-up to a days plan, read in code (58e2): each clause a change to
- * the wishes or an edit of meals, else unread. Pure.
- */
-export function readPlanFollow(
-  text: string,
-  plan: PlanDaysOutcome,
-): PlanFollowRead {
-  const out: PlanFollowRead = {
-    wishes: [],
-    drops: [],
-    swaps: [],
-    makes: [],
-    skips: [],
-    more: [],
-    unread: [],
-  };
-  const wishes = activeWishes(plan.wishes);
-  const targets = plan.targets;
-  for (const clause of followClauses(text)) {
-    if (FILLER.test(clause)) continue;
-    /* "for 2 now", "it's 3 of us now". */
-    const people =
-      /^(?:make it |cook )?for (\d{1,2}|one|two|three|four|five|six)(?: (?:people|persons|of us|adults))?(?: now)?$/.exec(
-        clause,
-      ) ??
-      /^(?:it'?s|there are|there'?ll be|now) (\d{1,2}|one|two|three|four|five|six)(?: of us| people)?(?: now)?$/.exec(
-        clause,
-      );
-    if (people) {
-      out.wishes.push(`for ${numberOf(people[1])}`);
-      continue;
-    }
-    /* "drop the protein target", "forget the sodium". */
-    const drop =
-      /^(?:drop|forget|ignore|remove|never mind|no need for|scrap|lose)\s+(?:the\s+|my\s+|that\s+)?(.+?)(?:\s+(?:target|limit|goal|wish|rule))?$/.exec(
-        clause,
-      );
-    if (drop) {
-      const wish = wishNamed(drop[1], wishes);
-      if (wish) {
-        out.drops.push(wish.id);
-        continue;
-      }
-    }
-    /* "I'm skipping lunch on Friday", "no dinner on Saturday", "eating out
-     * Saturday night". */
-    if (
-      /\b(?:skip|skipping|skips|won'?t (?:need|have|eat)|don'?t need|eating out|eat out|out for|no|drop|remove)\b/.test(
-        clause,
-      ) &&
-      MEAL_RE.test(clause) &&
-      daysNamed(clause, plan).length > 0
-    ) {
-      const cells = cellsNamed(clause, plan);
-      if (cells.length > 0) {
-        out.skips.push(...cells);
-        continue;
-      }
-    }
-    /* "swap Tuesday's dinner (for something vegetarian)", "replace the bo ssam". */
-    const swap =
-      /^(?:swap|switch|change|replace|sub(?:stitute)?)(?:\s+out)?\s+(.+?)(?:\s+(?:for|with|to|into)\s+(.+))?$/.exec(
-        clause,
-      );
-    if (swap) {
-      const cells = cellsNamed(swap[1], plan);
-      const found = cells.length > 0 ? cells : cellsCooking(swap[1], plan);
-      if (found.length > 0) {
-        const want = wantOf(swap[2]);
-        out.swaps.push({ cells: found, ...(want ? { want } : {}) });
-        continue;
-      }
-    }
-    /* "make Thursday vegetarian", "make Friday's dinner lighter". */
-    const make =
-      /^make\s+(?:the\s+|my\s+)?((?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?(?:'?s)?(?:\s+(?:breakfast|brunch|lunch|dinner|supper|snack)s?)?)\s+(?:all\s+)?(.+)$/.exec(
-        clause,
-      );
-    if (make) {
-      const cells = cellsNamed(make[1], plan);
-      const want = wantOf(make[2]);
-      if (cells.length > 0 && want) {
-        out.makes.push({ cells, want });
-        continue;
-      }
-    }
-    /* "use the chili for one more meal", "stretch the chili to two more lunches". */
-    const more =
-      /^(?:use|stretch|eat|have)\s+(?:the\s+|my\s+|that\s+|up the\s+)?(.+?)\s+(?:for|in|across|to|over)\s+(\d|a|an|one|two|three)\s+more\s+(?:meals?|lunch(?:es)?|dinners?|days?|times?)$/.exec(
-        clause,
-      );
-    if (more) {
-      const words = more[1];
-      const cook = plan.cooks.find(
-        (each) => sameDish(each.name, words) || fold(each.name).includes(words),
-      );
-      if (cook) {
-        out.more.push({ cook: cook.id, meals: numberOf(more[2]) });
-        continue;
-      }
-    }
-    /* "add snacks", "give me breakfasts too". */
-    const add =
-      /^(?:add|include|put in|plus|give me|bring back|i want|i'?d like)\s+(?:back\s+)?(?:some\s+|a\s+|the\s+)?(breakfasts?|brunch(?:es)?|lunch(?:es)?|dinners?|snacks?)(?:\s+back)?(?:\s+(?:every day|each day|daily))?$/.exec(
-        clause,
-      );
-    if (add) {
-      const slot = MEAL_WORDS[add[1]] ?? add[1].replace(/e?s$/, "");
-      out.wishes.push(`${slot} every day`);
-      continue;
-    }
-    /* "less sodium", "more protein". */
-    const nudged = nudgeWish(clause, targets);
-    if (nudged) {
-      out.wishes.push(nudged);
-      continue;
-    }
-    /* Any other wish: a nutrient, a diet, an ingredient left out, a meal
-     * skipped every day, leftovers, the days, the people. */
-    const read = readWish(clause);
-    if (
-      ["nutrient", "diet", "slot", "leftovers", "days", "people"].includes(
-        read.about,
-      ) ||
-      (read.about === "ingredient" && read.value?.op === "not")
-    ) {
-      out.wishes.push(clause.slice(0, 80));
-      continue;
-    }
-    out.unread.push(clause);
-  }
-  return out;
-}
+export {
+  followClauses,
+  followsPlanAsk,
+  planFollowChanges,
+  readPlanFollow,
+  unreadAnswer,
+  type PlanFollowRead,
+} from "./planFollowRead";
 
 /** Whether `wish` and words of `about`/`value` say the same thing differently. */
 function sameSubject(wish: Wish, read: ReturnType<typeof readWish>): boolean {
@@ -754,17 +420,6 @@ export function planDaysDiff(
 /* The rerun                                                            */
 /* ------------------------------------------------------------------ */
 
-/** What to say for a follow-up it couldn't read (57a's rule: hold nothing). */
-export function unreadAnswer(unread: readonly string[]): string {
-  return [
-    unread.length > 0
-      ? `I couldn't read ${unread.map((clause) => `“${clause}”`).join(", ")} as a change to the plan, so I changed nothing and held nothing.`
-      : "I couldn't read a change to the plan in that, so I changed nothing and held nothing.",
-    "",
-    "Say what to change — “swap Tuesday's dinner”, “make Thursday vegetarian”, “no fish”, “less sodium”, “add snacks”, “I'm skipping lunch on Friday”, “use the chili for one more meal”, “for 2 now” — or change a wish on the plan and run it again.",
-  ].join("\n");
-}
-
 /** Judge `slugs` against `want`, keeping all but a "no" (bounded). */
 async function judged(
   run: IntentRun,
@@ -809,6 +464,17 @@ function cellCandidates(
   return [...new Set(out)];
 }
 
+/** Each meal once, in the order first said. */
+function uniqueCells(cells: readonly PlanCell[]): PlanCell[] {
+  const seen = new Set<string>();
+  return cells.filter((cell) => {
+    const key = cellKey(cell);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /**
  * Rerun a whole-day plan with a follow-up's changes (58e2): see the module
  * note. One held write (or two alternatives when the plan was saved).
@@ -833,15 +499,10 @@ export async function runPlanFollowUp(
   run.say("Reading what your follow-up changes.");
   const read = readPlanFollow(run.prompt, before);
   const given = run.wishes;
-  const nothing =
-    read.wishes.length +
-      read.drops.length +
-      read.swaps.length +
-      read.makes.length +
-      read.skips.length +
-      read.more.length ===
-      0 && !given;
-  if (read.unread.length > 0 || nothing) {
+  const changes = planFollowChanges(read);
+  /* 57a's rule, and De2-2: a clause it can't read — alone, or beside
+   * one it could — holds nothing, and is named. */
+  if (read.unread.length > 0 || (changes === 0 && !given)) {
     const outcome: PlanOutcome = {
       kind: "plan",
       name: earlier.name,
@@ -853,7 +514,10 @@ export async function runPlanFollowUp(
       empty: [],
       proposed: false,
     };
-    return { text: unreadAnswer(read.unread), outcome };
+    return {
+      text: unreadAnswer(read.unread, { read: changes, hints: read.hints }),
+      outcome,
+    };
   }
 
   /* The wishes: as given (Run again), else the follow-up's merged in. */
@@ -861,11 +525,17 @@ export async function runPlanFollowUp(
   const active = activeWishes(wishes);
   const shape = structureFrom(basis, before.wishes, active);
   const targets = wishTargets(active);
+  const weekdayOf = (day: number) =>
+    before.days.find((each) => each.day === day)?.weekday ?? `day ${day}`;
+  const said = (cell: PlanCell) => `${weekdayOf(cell.day)} ${cell.meal}`;
 
   /* The meals kept: every one the follow-up doesn't touch. */
   let pins = pinsOf(before).filter((pin) => pin.day <= shape.days);
   const touched = new Set<string>();
+  /* Kept out this run only: a dish a new diet rules out. */
   const exclude = new Set<string>();
+  /* 58e2 review 3: a dish swapped out stays out on every later follow-up. */
+  const swapped = new Set(basis.exclude ?? []);
   const cookAt = new Map(
     before.days.flatMap((day) =>
       day.meals.map((meal) => [
@@ -878,27 +548,92 @@ export async function runPlanFollowUp(
     for (const cell of swap.cells) {
       touched.add(cellKey(cell));
       for (const dish of cookAt.get(cellKey(cell)) ?? []) {
-        if (dish.cook) exclude.add(dish.slug);
+        if (dish.cook) swapped.add(dish.slug);
       }
     }
   }
   for (const make of read.makes) {
     for (const cell of make.cells) touched.add(cellKey(cell));
   }
+  /* 58e2 review 3: a meal skipped before stays skipped — the skips are
+   * the plan's (its basis), each follow-up's added to them. */
+  const skips = uniqueCells([...(basis.skip ?? []), ...read.skips]).filter(
+    (cell) => cell.day <= shape.days,
+  );
+  const skipped = new Set(skips.map(cellKey));
   for (const cell of read.skips) touched.add(cellKey(cell));
   if (!shape.leftovers) {
     pins = pins.filter((pin) => !("leftoverOf" in pin.main));
   }
   pins = pins.filter((pin) => !touched.has(cellKey(pin)));
   /* A meal that ate from one skipped is planned again. */
-  const skipped = new Set(read.skips.map(cellKey));
   pins = pins.filter((pin) => {
     const source = pinSource(pin);
     return !source || !skipped.has(cellKey(source));
   });
+  const heads: string[] = [];
+
+  /* 58e2 review 7: two meals traded ("swap Mon and Tue dinners"): each
+   * kept meal moved to the other's place, its side with it. */
+  const traded = new Set<string>();
+  for (const trade of read.trades) {
+    const a = cellKey(trade.a);
+    const b = cellKey(trade.b);
+    const pinA = pins.find((pin) => cellKey(pin) === a);
+    const pinB = pins.find((pin) => cellKey(pin) === b);
+    traded.add(a);
+    traded.add(b);
+    if (!pinA || !pinB) {
+      heads.push(
+        `${said(trade.a)} and ${said(trade.b)} could not be traded as they were, so both are planned again.`,
+      );
+      pins = pins.filter((pin) => cellKey(pin) !== a && cellKey(pin) !== b);
+      continue;
+    }
+    const fromA = pinSource(pinA);
+    const fromB = pinSource(pinB);
+    if ((fromA && cellKey(fromA) === b) || (fromB && cellKey(fromB) === a)) {
+      heads.push(
+        `${said(trade.a)} and ${said(trade.b)} are one cook eaten twice, so trading them changes nothing.`,
+      );
+      continue;
+    }
+    const movedA: PlanPin = { ...pinA, day: trade.b.day, meal: trade.b.meal };
+    const movedB: PlanPin = { ...pinB, day: trade.a.day, meal: trade.a.meal };
+    /* A meal that eats from another never comes before it. */
+    if (
+      (fromA && cellOrder(fromA, movedA) >= 0) ||
+      (fromB && cellOrder(fromB, movedB) >= 0)
+    ) {
+      heads.push(
+        `Traded, ${said(trade.a)} or ${said(trade.b)} would eat a meal before it is cooked, so both are planned again.`,
+      );
+      pins = pins.filter((pin) => cellKey(pin) !== a && cellKey(pin) !== b);
+      continue;
+    }
+    pins = [
+      ...pins.filter((pin) => cellKey(pin) !== a && cellKey(pin) !== b),
+      movedA,
+      movedB,
+    ];
+  }
+  if (traded.size > 0) {
+    /* A meal eating from a traded one follows what is cooked there now —
+     * planned again when nothing is (a meal of leftovers moved in). */
+    const cooked = new Set(
+      pins.filter((pin) => "cook" in pin.main).map(cellKey),
+    );
+    pins = pins.filter((pin) => {
+      const source = pinSource(pin);
+      if (!source || !traded.has(cellKey(source))) return true;
+      if (traded.has(cellKey(pin))) return true;
+      return cooked.has(cellKey(source));
+    });
+    for (const key of traded) touched.add(key);
+  }
+
   /* "Use the chili for one more meal": the next lunch or dinner after its
    * last meal, inside the window, eats it too. */
-  const heads: string[] = [];
   for (const more of read.more) {
     const cook = before.cooks.find((each) => each.id === more.cook);
     if (!cook) continue;
@@ -978,22 +713,41 @@ export async function runPlanFollowUp(
       ...basis.components.map((each) => each.slug),
     ]),
   );
+  const out = new Set([...exclude, ...swapped]);
 
-  /* A meal's own list: "for something vegetarian", "make Thursday …". */
+  /* A meal's own list: "for something vegetarian", "make Thursday …",
+   * "no meat on Monday". */
   const only: PlanOnly[] = [];
+  const edited: NonNullable<PlanDaysOutcome["edited"]> = [];
   for (const edit of [
     ...read.swaps.filter((swap) => swap.want),
     ...read.makes,
   ]) {
     for (const cell of edit.cells) {
-      const fits = await judged(
-        run,
-        edit.want!,
-        cellCandidates(cell, pool, seed, exclude),
-      );
-      only.push({ ...cell, slugs: [...fits] });
+      if (skipped.has(cellKey(cell))) continue;
+      const fits = [
+        ...(await judged(
+          run,
+          edit.want!,
+          cellCandidates(cell, pool, seed, out),
+        )),
+      ];
+      only.push({ ...cell, slugs: fits });
+      edited.push({ ...cell, want: edit.want!, slugs: fits });
     }
   }
+  /* 58e2 review 3: a meal made something before stays so when it is
+   * planned again; a new edit of it replaces that. */
+  const edits = new Set(only.map(cellKey));
+  const allOnly = [
+    ...(basis.only ?? []).filter(
+      (each) =>
+        each.day <= shape.days &&
+        !edits.has(cellKey(each)) &&
+        !skipped.has(cellKey(each)),
+    ),
+    ...only,
+  ];
 
   const input = (pinned: PlanPin[], iterations?: number): DaysInput => ({
     days: shape.days,
@@ -1010,9 +764,9 @@ export async function runPlanFollowUp(
     noRepeatDays: Math.min(7, shape.days),
     seed,
     pinned,
-    exclude: [...exclude],
-    only,
-    skip: read.skips,
+    exclude: [...out],
+    only: allOnly,
+    skip: skips,
     ...(iterations !== undefined ? { iterations } : {}),
   });
   /* A changed target: a day that would miss it with its kept meals is
@@ -1048,20 +802,38 @@ export async function runPlanFollowUp(
     targets,
     unresolved: [],
     assumed: [...heads, ...pool3.warnings],
-    basis: { ...basis, ...shape },
-    name: follow.saved?.name ?? earlier.name,
+    basis: {
+      ...basis,
+      ...shape,
+      ...(skips.length > 0 ? { skip: skips } : {}),
+      ...(swapped.size > 0 ? { exclude: [...swapped] } : {}),
+      ...(allOnly.length > 0 ? { only: allOnly } : {}),
+    },
+    name: follow.saved?.name ?? follow.pending?.name ?? earlier.name,
   });
   outcome.days.changes = planDaysDiff(before, outcome.days);
+  if (edited.length > 0) outcome.days.edited = edited;
 
   /* The plan before was saved: Replace it, or keep this beside it (56c). */
   if (follow.saved) return holdReplace(run, outcome, items, follow.saved);
+  /* 58e2 review 2: the plan before is still held — this is a newer
+   * version of it, under its name and slug; a review saves one of them. */
+  const older = follow.pending;
   return holdDaysPlan(
     run,
     outcome,
     items,
     plan.cooks.length,
     shape.days,
-    "I planned it again with your changes, keeping every other meal as it was.",
+    older
+      ? "I planned it again with your changes, keeping every other meal as it was. It is a newer version of the plan held before, under the same name: save one of them."
+      : "I planned it again with your changes, keeping every other meal as it was.",
+    older
+      ? {
+          slug: older.slug,
+          supersedes: { job: older.job, call: older.call },
+        }
+      : {},
   );
 }
 

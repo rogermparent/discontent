@@ -105,8 +105,10 @@ function planCallFor(
   const creates = (review?.calls ?? []).filter(
     (call) => call.tool === "group_create",
   );
+  /* 58e2 review 2: a plan planned again holds its newer version under the
+   * same slug — the card is the newest run's, the last one held. */
   return (
-    creates.find((call) => {
+    creates.findLast((call) => {
       const input = call.input as { group?: { slug?: unknown } } | undefined;
       return input?.group?.slug === outcome.slug;
     }) ?? (creates.length === 1 ? creates[0] : undefined)
@@ -1152,6 +1154,17 @@ function PlanResult({
             <Chip tone="good">Held</Chip>
           )}
         </div>
+        {call?.state === "pending" && call.supersededBy && (
+          /* 58e2 review 2: a follow-up planned it again; it keeps its Save,
+           * and a review saves one of the two. */
+          <p
+            data-testid="curator-plan-superseded"
+            className="border-l-2 border-border pl-2 text-sm [overflow-wrap:anywhere]"
+          >
+            Older version — planned again in a later follow-up. Save one of the
+            two: saving both is refused.
+          </p>
+        )}
         {(outcome.tags.length > 0 || date) && (
           <p className="text-sm text-muted-foreground">
             {outcome.tags.length > 0 ? `Tagged ${outcome.tags.join(", ")}` : ""}
@@ -1375,10 +1388,18 @@ export function saveAllCalls(
     return call?.state === "pending" ? [call] : [];
   });
   const ids = new Set(pending.map((call) => call.id));
+  /* 58e2 review 2: of two versions of one plan, the newer. */
+  const older = new Set(
+    pending.flatMap((call) =>
+      call.held.supersedes ? [call.held.supersedes.call] : [],
+    ),
+  );
   return pending
     .filter((call) => {
       const first = call.held.alternativeTo;
-      return !first || first === call.id || !ids.has(first);
+      return (
+        (!first || first === call.id || !ids.has(first)) && !older.has(call.id)
+      );
     })
     .map((call) => call.id);
 }

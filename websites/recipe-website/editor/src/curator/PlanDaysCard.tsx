@@ -215,7 +215,7 @@ export function PlanDaysCard({ days }: { days: PlanDaysOutcome }) {
                               >
                                 <Link
                                   href={`/recipe/${dish.slug}`}
-                                  className="font-semibold [overflow-wrap:anywhere] underline-offset-2 hover:underline"
+                                  className="inline-flex min-h-6 items-center font-semibold [overflow-wrap:anywhere] underline-offset-2 hover:underline"
                                 >
                                   {dish.name}
                                 </Link>

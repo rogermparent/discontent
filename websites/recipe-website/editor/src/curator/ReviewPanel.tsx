@@ -360,6 +360,28 @@ export function ReviewPanel({
       alternates.set(call.id, first);
     }
   }
+  /* 58e2 review 2: two versions of one plan (a follow-up planned it
+   * again): the newer is ticked, the older unticked to start — the same
+   * one-or-the-other as 56c's pair — even when the newer is a card's or a
+   * later run's, not this panel's. */
+  for (const call of pending) {
+    const newer =
+      call.supersededBy?.call ??
+      pending.find((other) => other.held.supersedes?.call === call.id)?.id;
+    if (newer && newer !== call.id && !alternates.has(call.id)) {
+      alternates.set(call.id, newer);
+    }
+  }
+  /** 58e2 review 2: which version of a plan a pending call is, if one. */
+  const versionOf = (
+    call: CuratorReviewCall,
+  ): "older" | "newer" | undefined => {
+    if (call.supersededBy) return "older";
+    const older = call.held.supersedes?.call;
+    return older && pending.some((other) => other.id === older)
+      ? "newer"
+      : undefined;
+  };
   const firsts = new Map(
     [...alternates].map(([alternate, first]) => [first, alternate]),
   );
@@ -769,7 +791,30 @@ export function ReviewPanel({
                     </span>
                   </p>
                 )}
-                {pairOf(call) && (
+                {isPending && versionOf(call) && (
+                  /* 58e2 review 2: a plan planned again — one version is
+                   * saved at most; the older keeps its tick box. */
+                  <p
+                    data-testid="curator-review-version"
+                    data-version={versionOf(call)}
+                    className="border-l-2 border-border pl-2 text-sm [overflow-wrap:anywhere]"
+                  >
+                    {versionOf(call) === "older"
+                      ? pending.some(
+                          (other) => other.id === call.supersededBy?.call,
+                        )
+                        ? "Older version — planned again below."
+                        : "Older version — planned again in a later follow-up."
+                      : "Newer version of the plan above."}{" "}
+                    One of the two is saved at most.{" "}
+                    <span className="text-muted-foreground">
+                      {on
+                        ? "Ticked: this one is saved."
+                        : "Unticked: tick it to save this one instead."}
+                    </span>
+                  </p>
+                )}
+                {pairOf(call) && !versionOf(call) && (
                   /* 56c review 6: why one of the two starts unticked. */
                   <p
                     data-testid="curator-review-alternative"
@@ -784,11 +829,15 @@ export function ReviewPanel({
                     </span>
                   </p>
                 )}
-                {isPending && !on && !taken && !pairOf(call) && (
-                  <p className="text-xs text-muted-foreground">
-                    skipped by you — nothing is written
-                  </p>
-                )}
+                {isPending &&
+                  !on &&
+                  !taken &&
+                  !pairOf(call) &&
+                  !versionOf(call) && (
+                    <p className="text-xs text-muted-foreground">
+                      skipped by you — nothing is written
+                    </p>
+                  )}
                 <Decided call={call} />
                 {call.state === "failed" && call.retrySlug && !review.live && (
                   <div className="flex flex-wrap gap-2 pt-1">

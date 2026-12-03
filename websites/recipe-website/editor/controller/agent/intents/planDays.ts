@@ -41,10 +41,12 @@ import {
   planDays,
   type DaysInput,
   type DaysPlan,
+  type PlanCell,
   type PlanComponent,
   type PlanFixedDish,
   type PlanNutrient,
   type PlanNutrients,
+  type PlanOnly,
   type PlanRole,
   type PlanTarget,
   type PoolDish,
@@ -55,6 +57,7 @@ import {
   type PoolComponent,
 } from "recipe-website-common/util/planPool";
 import { getRecipe, readAllRecipeRows } from "../../curation/recipes";
+import { getGroup } from "../../curation/groups";
 import {
   makeWish,
   readWish,
@@ -846,6 +849,12 @@ export interface PlanDaysOutcome {
    * a meal ("Tue dinner: Bo Ssam → Chicken Tinga").
    */
   changes?: string[];
+  /**
+   * 58e2: a follow-up's meals made something ("for something vegetarian",
+   * "no meat on Monday") — each meal, what it was asked to be, and the
+   * dishes the judge let it have (case w4's scorer reads them).
+   */
+  edited?: { day: number; meal: string; want: string; slugs: string[] }[];
 }
 
 /** 58e2: a days plan's read, kept on its outcome for a follow-up. */
@@ -868,6 +877,14 @@ export interface DaysBasis {
     day?: number;
     meal?: string;
   }[];
+  /**
+   * 58e2 review 3: what the follow-ups said of single meals, kept for the
+   * next one — meals skipped on their day, dishes swapped out, and meals
+   * made something (their judged lists) — each follow-up's merged in.
+   */
+  skip?: PlanCell[];
+  exclude?: string[];
+  only?: PlanOnly[];
 }
 
 /** How many of a role the judge reads for a diet, at most. */
@@ -1235,27 +1252,44 @@ export async function daysPool(
 
 /**
  * 58e2: Settings › My days' daily targets, as must wishes "from My days"
- * (`by: "settings"`), when the ask (and the model's read of it) named no
- * nutrient. Never on a run given its chips: they are used as written.
+ * (`by: "settings"`) — each but one of a nutrient the ask (or the model's
+ * read of it) names, which the ask's own stands in for. Never on a run
+ * given its chips: they are used as written.
  */
 export function withMyDaysTargets(
   read: DaysRead,
   targets: readonly string[],
 ): DaysRead {
   if (targets.length === 0) return read;
-  if (read.wishes.some((wish) => wish.about === "nutrient")) return read;
+  /* 58e2 review 8: a nutrient the ask names stands in for My days' target
+   * of that nutrient only; the rest of My days' still apply. */
+  const named = new Set(
+    read.wishes.flatMap((wish) =>
+      wish.about === "nutrient" && wish.value?.nutrient
+        ? [wish.value.nutrient]
+        : [],
+    ),
+  );
   const wishes = [...read.wishes];
   let next =
     wishes.reduce((most, wish) => {
       const match = /^w(\d+)$/.exec(wish.id);
       return match ? Math.max(most, Number(match[1])) : most;
     }, 0) + 1;
+  let added = 0;
   for (const text of targets) {
     if (wishes.length >= WISHES_MAX) break;
-    wishes.push(
-      makeWish(text, { id: `w${next++}`, kind: "must", by: "settings" }),
-    );
+    const wish = makeWish(text, {
+      id: `w${next}`,
+      kind: "must",
+      by: "settings",
+    });
+    if (wish.value?.nutrient && named.has(wish.value.nutrient)) continue;
+    next++;
+    added++;
+    wishes.push(wish);
   }
+  if (added === 0) return read;
   return {
     ...read,
     wishes,
@@ -1564,23 +1598,43 @@ export async function holdDaysPlan(
   cooks: number,
   days: number,
   lead?: string,
+  {
+    slug,
+    supersedes,
+  }: {
+    /** 58e2 review 2: the slug of the plan this is a newer version of. */
+    slug?: string;
+    /** 58e2 review 2: that plan's held `group_create`, never saved with this. */
+    supersedes?: { job: string; call: string };
+  } = {},
 ): Promise<{ text: string; outcome: PlanOutcome }> {
   if (items.length === 0) {
     return { text: daysAnswer(outcome, run.hold, undefined, lead), outcome };
   }
-  outcome.slug = await freeGroupSlug(run, outcome.name);
+  outcome.slug =
+    slug &&
+    !(await getGroup(run.ctx, slug).then(
+      () => true,
+      () => false,
+    ))
+      ? slug
+      : await freeGroupSlug(run, outcome.name);
   run.say(
     `${run.hold ? "Holding" : "Making"} the plan “${outcome.name}”: ${cooks} cook${cooks === 1 ? "" : "s"} over ${days} day${days === 1 ? "" : "s"}.`,
   );
-  const created = await run.tool("group_create", {
-    group: {
-      name: outcome.name,
-      slug: outcome.slug,
-      kind: "meal-plan",
-      date: outcome.date,
-      items,
+  const created = await run.tool(
+    "group_create",
+    {
+      group: {
+        name: outcome.name,
+        slug: outcome.slug,
+        kind: "meal-plan",
+        date: outcome.date,
+        items,
+      },
     },
-  });
+    supersedes ? { supersedes } : {},
+  );
   outcome.proposed = !created.isError;
   return {
     text: daysAnswer(

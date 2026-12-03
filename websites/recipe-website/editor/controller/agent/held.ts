@@ -585,6 +585,53 @@ export function alternativePairs(
 }
 
 /**
+ * 58e2 review 2: the versions of one plan — a held `group_create` and the
+ * earlier one it `supersedes` (a follow-up planned it again), and so on
+ * down the conversation — each call's id to the others of its versions. A
+ * review saves one of them at most, as 56c's `alternativePairs` across runs.
+ */
+export function supersedeGroups(
+  calls: readonly Pick<HeldCall, "id" | "job" | "held">[],
+): Map<string, string[]> {
+  const byId = new Map(calls.map((call) => [call.id, call]));
+  const parent = new Map<string, string>();
+  const find = (id: string): string => {
+    let at = id;
+    for (let step = 0; step < calls.length; step++) {
+      const up = parent.get(at);
+      if (up === undefined || up === at) break;
+      at = up;
+    }
+    return at;
+  };
+  for (const call of calls) {
+    const older = call.held.supersedes;
+    if (!older || older.call === call.id) continue;
+    const other = byId.get(older.call);
+    if (!other || other.job !== older.job) continue;
+    const a = find(call.id);
+    const b = find(other.id);
+    if (a !== b) parent.set(a, b);
+  }
+  const members = new Map<string, string[]>();
+  for (const call of calls) {
+    const root = find(call.id);
+    members.set(root, [...(members.get(root) ?? []), call.id]);
+  }
+  const out = new Map<string, string[]>();
+  for (const list of members.values()) {
+    if (list.length < 2) continue;
+    for (const id of list) {
+      out.set(
+        id,
+        list.filter((other) => other !== id),
+      );
+    }
+  }
+  return out;
+}
+
+/**
  * 57c (Roger's 56 c02): the longest name a new plan is saved under from
  * `/curator`'s name field — the bound the plan's own read puts on a name
  * (`buildPlan`'s `cleanText(…, 80)`); the group form has none of its own.

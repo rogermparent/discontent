@@ -37,6 +37,7 @@ import {
 import { readRenameTakenSlugs } from "./takenSlugs";
 import { readMyDays, type MyDays } from "./myDays";
 import { planChain } from "./intents/planChain";
+import { followsPlanAsk } from "./intents/planFollowRead";
 import { createLocalBackend } from "../../cli/backend/local";
 import type { CurationContext } from "../curation/context";
 import { UsageError } from "../curation/errors";
@@ -664,14 +665,25 @@ export async function runAgentJob(
       spec.intent === "online")
       ? await onlineChain(dir, spec.continues)
       : undefined;
-  /* 58e2: a follow-up to a whole-day plan plans it again. */
-  const planFollow =
+  /* 58e2: a follow-up to a whole-day plan plans it again — when it asks
+   * for the plan, carries its chips, or reads as a change to it (review
+   * 1); anything else goes on as before, to the open loop. `runs.ts`
+   * decides it the same way for the page. */
+  const planChained =
     spec.continues &&
     !chain &&
     (spec.intent === undefined ||
       spec.intent === "auto" ||
       spec.intent === "plan")
       ? await planChain(dir, spec.continues)
+      : undefined;
+  const planFollow =
+    planChained &&
+    followsPlanAsk(prompt, planChained.outcome.days, {
+      ...(spec.intent ? { intent: spec.intent } : {}),
+      wishes: spec.wishes !== undefined,
+    })
+      ? planChained
       : undefined;
   const intent = await settleIntent(spec.intent, prompt, {
     config,

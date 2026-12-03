@@ -59,6 +59,7 @@ import { readReviewNotes } from "./reviewNoteStore";
 import { intentAtStart, isAgentIntentChoice } from "./intents/guess";
 import { onlineChain } from "./intents/onlineFollow";
 import { planChain } from "./intents/planChain";
+import { followsPlanAsk } from "./intents/planFollowRead";
 import { checkWishes, type Wish } from "./wishes";
 import { webSearchConfigured } from "./tools/webSearch";
 
@@ -315,7 +316,7 @@ export async function startAgentRun(
     input.intent !== "plan"
   ) {
     throw new UsageError(
-      `A follow-up continues the conversation in the open loop, or searches online again: intent "${input.intent}" applies to a new ask (leave runId out).`,
+      `A follow-up continues the conversation in the open loop, searches online again, or plans a whole-day plan again (intent "plan"): intent "${input.intent}" applies to a new ask (leave runId out).`,
     );
   }
   /* 58d (Dd4): wishes to run with, checked (never trusted), for an online
@@ -409,14 +410,22 @@ export async function startAgentRun(
           : false;
       /* 58e2: a follow-up to a whole-day plan plans it again — "plan" asks
        * for it, and is refused on any other conversation. */
-      const followsPlan =
+      const planChained =
         !followsOnline &&
         (input.intent === undefined ||
           input.intent === "auto" ||
           input.intent === "plan")
-          ? (await planChain(dir, runId)) !== undefined
-          : false;
-      if (input.intent === "plan" && !followsPlan) {
+          ? await planChain(dir, runId)
+          : undefined;
+      /* Review 1: as the job decides it — asked by name, its chips sent, or
+       * a change to the plan read; else the open loop, said so now. */
+      const followsPlan =
+        planChained !== undefined &&
+        followsPlanAsk(prompt, planChained.outcome.days, {
+          ...(input.intent ? { intent: input.intent } : {}),
+          wishes: wishes !== undefined,
+        });
+      if (input.intent === "plan" && !planChained) {
         throw new UsageError(
           `A follow-up plans again only after a whole-day plan: intent "plan" applies to a new ask here (leave runId out).`,
         );

@@ -410,9 +410,14 @@ export class IntentRun {
      * call): `alternativeTo`, the earlier held call it is the other choice
      * to (the review saves one of the two at most); `expectItems`, a held
      * `group_set_items`' plan as it stood (review 1: the review refuses it
-     * once the plan has changed); `name`, the plan's name for its phrase.
+     * once the plan has changed); `name`, the plan's name for its phrase;
+     * (58e2) `supersedes`, the earlier run's held plan this is a newer
+     * version of.
      */
-    stamp: Pick<AgentHeld, "alternativeTo" | "expectItems" | "name"> = {},
+    stamp: Pick<
+      AgentHeld,
+      "alternativeTo" | "expectItems" | "name" | "supersedes"
+    > = {},
   ): Promise<ToolAnswer> {
     this.check();
     this.calls += 1;
@@ -460,8 +465,11 @@ export class IntentRun {
         isError: true,
       };
     }
-    const { alternativeTo, expectItems, name: heldName } = stamp;
-    if (outcome.held && (alternativeTo || expectItems || heldName)) {
+    const { alternativeTo, expectItems, name: heldName, supersedes } = stamp;
+    if (
+      outcome.held &&
+      (alternativeTo || expectItems || heldName || supersedes)
+    ) {
       outcome = {
         ...outcome,
         held: {
@@ -469,6 +477,7 @@ export class IntentRun {
           ...(alternativeTo ? { alternativeTo } : {}),
           ...(expectItems ? { expectItems } : {}),
           ...(heldName ? { name: heldName } : {}),
+          ...(supersedes ? { supersedes } : {}),
         },
       };
     }
