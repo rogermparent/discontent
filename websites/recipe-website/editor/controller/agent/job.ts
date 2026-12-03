@@ -84,6 +84,7 @@ import {
 import type { IntentChat } from "./intents/runner";
 import type { IntentOutcome, PlannedIntent } from "./intents";
 import { readDecisions } from "./reviewStore";
+import { checkWishes, type Wish } from "./wishes";
 import {
   historyOf,
   readTranscriptText,
@@ -138,6 +139,13 @@ export interface AgentJobSpec {
    * online plan again (57d, Dd1).
    */
   intent?: AgentIntentChoice;
+  /**
+   * 58d (D11, Dd4): the wishes to run with, as written — the page's chips
+   * ("Run again with these wishes") or the CLI's `--wish`: checked when the
+   * run starts (`checkWishes`), taken only by an online search (with
+   * `intent: "online"`), which then reads no wishes from the words.
+   */
+  wishes?: Wish[];
 }
 
 /**
@@ -713,6 +721,22 @@ export async function runAgentJob(
   const preferredSites = planned
     ? (standIn?.preferredSites ?? (await readPreferredSources()))
     : [];
+  /* 58d (Dd4): the wishes given, checked again (the spec is read back from
+   * the store); only an online search takes them. */
+  let wishes: Wish[] | undefined;
+  if (spec.wishes !== undefined) {
+    const checked = checkWishes(spec.wishes);
+    if (!checked.ok) {
+      job.log.warn("agent.wishes", `ignored the wishes: ${checked.error}`);
+    } else if (planned !== "online") {
+      job.log.warn(
+        "agent.wishes",
+        "ignored the wishes: only a search online takes them",
+      );
+    } else {
+      wishes = checked.wishes;
+    }
+  }
   /* 53b (w02): only a held run, and only with the switch on — 57d (Dd7):
    * a follow-up's new search too, exactly as a first one. 57b (Db3): any
    * plan's intent, since an ask of several lines or a compound ask may
@@ -857,6 +881,7 @@ export async function runAgentJob(
       preferredSites,
       renameTaken: renames,
       ...(followUp ? { followUp } : {}),
+      ...(wishes ? { wishes } : {}),
       /* 57b (Db9): a follow-up that is no new search of its conversation
        * (it asked `online` of one that never searched: one ask, or its
        * lines as parts) still leaves out every page the conversation

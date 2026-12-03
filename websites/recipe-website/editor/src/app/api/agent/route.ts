@@ -14,6 +14,11 @@
  * unset is the open loop, as before. A follow-up takes `any`, `auto` or
  * (57d, Dd1) `online`; one to an online run searches again unless it says
  * `any`.
+ * **`wishes`** (58d, D11) runs an online search (`intent: "online"`, a
+ * follow-up's too) with these wishes as written, never reading them from
+ * the words: at most 12 `{text, kind: "must" | "nice", by?, id?, …}`, each
+ * text 1–80 characters — checked on the server (`checkWishes`), a bad list
+ * 400 `usage`. `/curator`'s "Run again with these wishes" sends them.
  * `newerWebTools: true` (46d) gives a Claude run the newer server web tools
  * (dynamic filtering) on a model that takes them (`takesNewerWebTools`); a
  * follow-up of such a run keeps them, and any other model — a Haiku, a
@@ -84,6 +89,9 @@ const AgentRequestSchema = z.strictObject({
   model: z.enum(CURATOR_MODEL_IDS).optional(),
   /* 51b (D1): what the ask is for, or `auto` for a guess; unset is the loop. */
   intent: z.enum(AGENT_INTENT_CHOICES).optional(),
+  /* 58d (D11): the wishes to run with, as written; `checkWishes` reads
+   * them (never trusted), with intent "online" only. */
+  wishes: z.unknown().optional(),
 });
 
 /**

@@ -1,0 +1,521 @@
+"use client";
+
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { Button } from "@discontent/component-library/components/ui/button";
+import { Input } from "@discontent/component-library/components/ui/input";
+import { cn } from "@discontent/component-library/lib/utils";
+import {
+  activeWishes,
+  WISH_TEXT_MAX,
+  WISHES_MAX,
+  type Wish,
+  type WishKind,
+} from "recipe-editor/controller/agent/wishes";
+
+/** What "Run again" sends: each wish's words, kind, who set it and id. */
+export type WishToSend = Pick<Wish, "id" | "text" | "kind" | "by">;
+
+/** The wishes a run uses, as sent (the server reads the rest again). */
+export function wishesToSend(list: readonly Wish[]): WishToSend[] {
+  return activeWishes(list).map(({ id, text, kind, by }) => ({
+    id,
+    text,
+    kind,
+    by,
+  }));
+}
+
+/** Whether two lists ask for the same: the same words and kinds, in order. */
+export function sameWishes(a: readonly Wish[], b: readonly Wish[]): boolean {
+  const key = (list: readonly Wish[]) =>
+    JSON.stringify(
+      activeWishes(list).map((wish) => [wish.text.trim(), wish.kind]),
+    );
+  return key(a) === key(b);
+}
+
+const PROPOSED_WORDS: Readonly<
+  Record<NonNullable<Wish["state"]>, { tag: string; undo: string }>
+> = {
+  "proposed-add": { tag: "added by your follow-up", undo: "Take it out" },
+  "proposed-drop": { tag: "dropped by your follow-up", undo: "Keep it" },
+  "proposed-change": {
+    tag: "changed by your follow-up",
+    undo: "Change it back",
+  },
+};
+
+/** Where focus goes once React has committed the change (55a's rule). */
+type FocusAt =
+  { at: "field" | "edit"; id: string } | { at: "add" | "add-field" | "run" };
+
+/** The key of the element a focus move goes to (its id is `idFor(key)`). */
+const keyOf = (to: FocusAt) =>
+  to.at === "field" || to.at === "edit" ? `${to.at}-${to.id}` : to.at;
+
+/**
+ * 58d (D11; Roger's 57 d01 note): a run's wishes as chips the person can
+ * change, then run the same ask again with — on an online run's result,
+ * and built for 58e2's plan card.
+ *
+ * - A labelled list, one chip per wish: its words; a **Must** toggle
+ *   (`aria-pressed`: pressed is must, every pick meets it; not pressed is
+ *   nice to have, weighed and may be missed); Edit (an inline field: Enter
+ *   or Save keeps it, Escape or Cancel leaves it); Remove.
+ * - **Proposed chips** — a follow-up's changes, which the run already used
+ *   — are marked "added", "dropped" (struck through) or "changed" (was →
+ *   now), each with a way back; "Undo the follow-up's changes" puts them
+ *   all back.
+ * - **Add a wish**, then **Run again with these wishes** (`onRunAgain`,
+ *   once something changed): the same ask, its intent and — for a
+ *   follow-up — the run it followed, with these wishes as written.
+ *
+ * Focus: to the field when an edit opens, back to its Edit button when it
+ * closes, to the next chip's Edit (or Add a wish) after a remove — each by
+ * a counter and an effect once React has committed (55a: never a focus
+ * right after an `await` or a state change).
+ */
+export function WishChips({
+  wishes,
+  onRunAgain,
+  busy = false,
+  error,
+  given = false,
+  headingLevel = 3,
+}: {
+  /** The wishes as the run used them (and a follow-up's proposals). */
+  wishes: readonly Wish[];
+  /** Absent: the chips only show what the run used. */
+  onRunAgain?: (wishes: WishToSend[]) => void;
+  busy?: boolean;
+  /** Why the last Run again was refused. */
+  error?: string;
+  /** The run was given these wishes (a Run again), not read from the words. */
+  given?: boolean;
+  headingLevel?: 2 | 3 | 4;
+}) {
+  const prefix = useId();
+  const headingId = `${prefix}-heading`;
+  const legendId = `${prefix}-legend`;
+  const errorId = `${prefix}-error`;
+  const [draft, setDraft] = useState<Wish[]>(() => [...wishes]);
+  const [editing, setEditing] = useState<string>();
+  const [editText, setEditText] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addText, setAddText] = useState("");
+  const [addKind, setAddKind] = useState<WishKind>("must");
+  const [added, setAdded] = useState(0);
+  /* 55a: a counter the effect focuses once per move. */
+  const [focus, setFocus] = useState<{ to: FocusAt; n: number }>();
+  const focused = useRef(0);
+  /* Each focus target's id, so the effect finds it once committed. */
+  const idFor = (key: string) => `${prefix}-focus-${key}`;
+  useEffect(() => {
+    if (!focus || focus.n === focused.current) return;
+    focused.current = focus.n;
+    const element = document.getElementById(
+      `${prefix}-focus-${keyOf(focus.to)}`,
+    );
+    element?.focus();
+    if (element instanceof HTMLInputElement) element.select();
+  }, [focus, prefix]);
+  const moveFocus = (to: FocusAt) =>
+    setFocus((before) => ({ to, n: (before?.n ?? 0) + 1 }));
+
+  const Heading = `h${headingLevel}` as "h2" | "h3" | "h4";
+  const changed = !sameWishes(draft, wishes);
+  const proposals = draft.some((wish) => wish.state !== undefined);
+  const activeCount = activeWishes(draft).length;
+  const full = activeCount >= WISHES_MAX;
+
+  const update = (id: string, change: (wish: Wish) => Wish | undefined) =>
+    setDraft((list) =>
+      list.flatMap((wish) => {
+        if (wish.id !== id) return [wish];
+        const next = change(wish);
+        return next ? [next] : [];
+      }),
+    );
+  const withoutMark = ({ state: _state, was: _was, ...wish }: Wish): Wish =>
+    wish;
+
+  const startEdit = (wish: Wish) => {
+    setEditing(wish.id);
+    setEditText(wish.text);
+    moveFocus({ at: "field", id: wish.id });
+  };
+  const endEdit = (id: string) => {
+    setEditing(undefined);
+    moveFocus({ at: "edit", id });
+  };
+  const saveEdit = (event: FormEvent, id: string) => {
+    event.preventDefault();
+    const text = editText.replace(/\s+/g, " ").trim();
+    if (!text) return;
+    update(id, (wish) =>
+      text === wish.text
+        ? wish
+        : { ...withoutMark(wish), text, by: "you" as const },
+    );
+    endEdit(id);
+  };
+  const remove = (id: string) => {
+    const shown = draft.filter((wish) => wish.state !== "proposed-drop");
+    const index = shown.findIndex((wish) => wish.id === id);
+    const next = shown[index + 1] ?? shown[index - 1];
+    update(id, () => undefined);
+    moveFocus(next ? { at: "edit", id: next.id } : { at: "add" });
+  };
+  const undo = (wish: Wish) => {
+    if (wish.state === "proposed-add") {
+      remove(wish.id);
+      return;
+    }
+    update(wish.id, (each) =>
+      each.state === "proposed-change" && each.was
+        ? { ...withoutMark(each), text: each.was }
+        : withoutMark(each),
+    );
+    moveFocus({ at: "edit", id: wish.id });
+  };
+  const undoAll = () => {
+    setDraft((list) =>
+      list.flatMap((wish) =>
+        wish.state === "proposed-add"
+          ? []
+          : wish.state === "proposed-change" && wish.was
+            ? [{ ...withoutMark(wish), text: wish.was }]
+            : [withoutMark(wish)],
+      ),
+    );
+    moveFocus({ at: "run" });
+  };
+  const openAdd = () => {
+    setAdding(true);
+    setAddText("");
+    setAddKind("must");
+    moveFocus({ at: "add-field" });
+  };
+  const closeAdd = () => {
+    setAdding(false);
+    moveFocus({ at: "add" });
+  };
+  const saveAdd = (event: FormEvent) => {
+    event.preventDefault();
+    const text = addText.replace(/\s+/g, " ").trim();
+    if (!text || full) return;
+    const key = text.toLowerCase();
+    if (!activeWishes(draft).some((wish) => wish.text.toLowerCase() === key)) {
+      const id = `you-${added + 1}`;
+      setAdded((count) => count + 1);
+      setDraft((list) => [
+        ...list,
+        { id, text, kind: addKind, about: "other", by: "you" },
+      ]);
+    }
+    closeAdd();
+  };
+  const escape = (event: KeyboardEvent, close: () => void) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  };
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      data-testid="curator-wishes"
+      className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3.5"
+    >
+      <Heading
+        id={headingId}
+        className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground"
+      >
+        Wishes
+      </Heading>
+      <p id={legendId} className="text-sm text-muted-foreground">
+        {draft.length === 0
+          ? "None: each pick was judged by the dish alone."
+          : "Must: every pick meets it. Otherwise nice to have: weighed, and a pick may miss it."}
+        {given ? " This run used them as you set them." : ""}
+        {proposals
+          ? " Your follow-up changed the marked ones, and this run used them."
+          : ""}
+      </p>
+      {draft.length > 0 && (
+        <ul
+          aria-labelledby={headingId}
+          className="flex flex-wrap gap-2"
+          data-testid="curator-wish-list"
+        >
+          {draft.map((wish) => {
+            const dropped = wish.state === "proposed-drop";
+            const proposed = wish.state
+              ? PROPOSED_WORDS[wish.state]
+              : undefined;
+            const must = wish.kind === "must";
+            return (
+              <li
+                key={wish.id}
+                data-testid="curator-wish"
+                data-kind={wish.kind}
+                {...(wish.state ? { "data-state": wish.state } : {})}
+                className={cn(
+                  "flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border bg-background px-2 py-1",
+                  must && !dropped ? "border-primary" : "border-border",
+                  proposed && !dropped && "border-dashed",
+                )}
+              >
+                {editing === wish.id ? (
+                  <form
+                    className="flex min-w-0 flex-wrap items-center gap-1.5"
+                    onSubmit={(event) => saveEdit(event, wish.id)}
+                    onKeyDown={(event) => escape(event, () => endEdit(wish.id))}
+                  >
+                    <label
+                      htmlFor={idFor(`field-${wish.id}`)}
+                      className="sr-only"
+                    >
+                      Wish
+                    </label>
+                    <Input
+                      id={idFor(`field-${wish.id}`)}
+                      value={editText}
+                      onChange={(event) => setEditText(event.target.value)}
+                      maxLength={WISH_TEXT_MAX}
+                      autoComplete="off"
+                      className="h-8 min-h-8 w-56 max-w-full"
+                    />
+                    <Button type="submit" size="sm" className="h-8 min-h-8">
+                      Save
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 min-h-8"
+                      onClick={() => endEdit(wish.id)}
+                    >
+                      Cancel
+                    </Button>
+                  </form>
+                ) : (
+                  <>
+                    {!dropped && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={must ? "default" : "outline"}
+                        className="h-7 min-h-7 rounded-full px-2 text-xs"
+                        aria-pressed={must}
+                        aria-label={`Must: ${wish.text}`}
+                        aria-describedby={legendId}
+                        onClick={() =>
+                          update(wish.id, (each) => ({
+                            ...each,
+                            kind: each.kind === "must" ? "nice" : "must",
+                          }))
+                        }
+                      >
+                        Must
+                      </Button>
+                    )}
+                    <span
+                      data-testid="curator-wish-text"
+                      className="min-w-0 text-sm [overflow-wrap:anywhere]"
+                    >
+                      {wish.state === "proposed-change" && wish.was ? (
+                        <>
+                          <del className="text-muted-foreground">
+                            {wish.was}
+                          </del>
+                          <span aria-hidden="true"> → </span>
+                          <span className="sr-only"> now </span>
+                          <ins className="no-underline">{wish.text}</ins>
+                        </>
+                      ) : dropped ? (
+                        <del className="text-muted-foreground">{wish.text}</del>
+                      ) : (
+                        wish.text
+                      )}
+                    </span>
+                    {proposed && (
+                      <span
+                        data-testid="curator-wish-proposed"
+                        className="rounded-full bg-accent px-1.5 text-xs leading-5 text-accent-foreground"
+                      >
+                        {proposed.tag}
+                      </span>
+                    )}
+                    {!dropped && (
+                      <Button
+                        id={idFor(`edit-${wish.id}`)}
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 min-h-7 px-2 text-xs"
+                        aria-label={`Edit “${wish.text}”`}
+                        onClick={() => startEdit(wish)}
+                      >
+                        Edit
+                      </Button>
+                    )}
+                    {proposed && (
+                      <Button
+                        {...(dropped ? { id: idFor(`edit-${wish.id}`) } : {})}
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 min-h-7 px-2 text-xs"
+                        aria-label={`${proposed.undo}: “${wish.state === "proposed-change" && wish.was ? wish.was : wish.text}”`}
+                        onClick={() => undo(wish)}
+                      >
+                        {proposed.undo}
+                      </Button>
+                    )}
+                    {!dropped && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 min-h-7 px-2 text-xs"
+                        aria-label={`Remove “${wish.text}”`}
+                        onClick={() => remove(wish.id)}
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {adding ? (
+        <form
+          data-testid="curator-wish-add"
+          onSubmit={saveAdd}
+          onKeyDown={(event) => escape(event, closeAdd)}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <label htmlFor={idFor("add-field")} className="text-sm font-semibold">
+            New wish
+          </label>
+          <Input
+            id={idFor("add-field")}
+            value={addText}
+            onChange={(event) => setAddText(event.target.value)}
+            maxLength={WISH_TEXT_MAX}
+            autoComplete="off"
+            placeholder="no dairy"
+            className="h-9 min-h-9 flex-1 basis-48"
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant={addKind === "must" ? "default" : "outline"}
+            className="min-h-9 rounded-full"
+            aria-pressed={addKind === "must"}
+            aria-describedby={legendId}
+            onClick={() =>
+              setAddKind((kind) => (kind === "must" ? "nice" : "must"))
+            }
+          >
+            Must
+          </Button>
+          <Button type="submit" size="sm" className="min-h-9">
+            Add
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-9"
+            onClick={closeAdd}
+          >
+            Cancel
+          </Button>
+        </form>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        {!adding && (
+          <Button
+            id={idFor("add")}
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-9"
+            disabled={full}
+            onClick={openAdd}
+          >
+            Add a wish
+          </Button>
+        )}
+        {proposals && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-9"
+            onClick={undoAll}
+          >
+            Undo the follow-up&apos;s changes
+          </Button>
+        )}
+        {onRunAgain && (
+          <Button
+            id={idFor("run")}
+            type="button"
+            size="sm"
+            className="min-h-9"
+            disabled={!changed || busy}
+            aria-describedby={error ? errorId : `${prefix}-run-hint`}
+            onClick={() => onRunAgain(wishesToSend(draft))}
+          >
+            {busy ? "Starting…" : "Run again with these wishes"}
+          </Button>
+        )}
+        {changed && !busy && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="min-h-9"
+            onClick={() => {
+              setDraft([...wishes]);
+              setEditing(undefined);
+              moveFocus({ at: "add" });
+            }}
+          >
+            Reset
+          </Button>
+        )}
+      </div>
+      {onRunAgain && !error && (
+        <p id={`${prefix}-run-hint`} className="text-xs text-muted-foreground">
+          {changed
+            ? "Runs the same ask again with these wishes as written: a new run, nothing saved until you say so."
+            : "Change a wish to run the ask again with it."}
+        </p>
+      )}
+      {error && (
+        <p
+          id={errorId}
+          role="alert"
+          className="border-l-2 border-destructive pl-2 text-sm"
+        >
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}

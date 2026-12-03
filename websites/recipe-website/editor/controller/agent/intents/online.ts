@@ -103,6 +103,14 @@ import type { OnlineAutoImport } from "../autoApprove";
 import type { UnresponsiveEngine } from "../tools/webSearch";
 import { meetsWords, renamedWords, takenWords } from "../held";
 import {
+  activeWishes,
+  mergeWishes,
+  mustTexts,
+  readWishes,
+  wishKey,
+  type Wish,
+} from "../wishes";
+import {
   ONLINE_FOLLOW_READ_SYSTEM,
   followReadUser,
   mergeFollowRead,
@@ -792,11 +800,16 @@ export interface OnlineOutcome {
    */
   followUp?: { after: string; shown: OnlineShown[] };
   /**
-   * 57e (De1, De6): a follow-up's wishes (the constraints it and earlier
-   * follow-ups added, `must` only) — every proposal meets each of them, and
-   * the next follow-up carries them on.
+   * 58d (D11): the run's wishes as Wish objects — every one it used (`must`:
+   * each proposal meets it; `nice`: weighed, may be missed) and, on a
+   * follow-up, the earlier ones it dropped (`proposed-drop`), each change
+   * marked. The next follow-up carries them on (57e's De6). Before 58d this
+   * was the words of the must ones alone (57e), and `outcomeWishes` still
+   * reads that.
    */
-  wishes?: string[];
+  wishes?: Wish[];
+  /** 58d: the run was given its wishes (`spec.wishes`), used as written. */
+  wishesGiven?: true;
   /**
    * 57e (De2): pages read and left out because they miss one of `wishes`:
    * the pick judged it so (`judged`), or, unjudged, its ingredient lines do
@@ -876,8 +889,34 @@ interface OnlineRead {
   added?: string[];
   /** 57e (De1): what every pick must meet — `added` and the chain's wishes. */
   wishes?: string[];
+  /**
+   * 58d (D11): every wish as an object — the run's (`constraints` are their
+   * words, none dropped), a follow-up's proposals marked.
+   */
+  wishList: Wish[];
+  /** 58d: given by the run (`spec.wishes`), not read from the words. */
+  given?: true;
   /** The ask's words for what the code reads of them (video, variety) and the pick. */
   askText: string;
+}
+
+/**
+ * 58d (Dd4): a run given its wishes uses them as written — the words of
+ * every one, the must ones' as what each pick meets.
+ */
+function givenRead(given: readonly Wish[]): {
+  constraints: string[];
+  wishes: string[];
+  wishList: Wish[];
+  given: true;
+} {
+  const wishList = activeWishes(given);
+  return {
+    constraints: wishList.map((wish) => wish.text),
+    wishes: mustTexts(wishList),
+    wishList,
+    given: true,
+  };
 }
 
 /** Step 1 of a first search: one call, the count in code first. */
@@ -890,16 +929,25 @@ async function readAsk(run: IntentRun): Promise<OnlineRead> {
     schemaName: "intent_online_ask",
   });
   const answer = isObject(read) ? read : {};
+  const subject =
+    cleanText(answer.subject, 80)
+      ?.replace(/\brecipes?\b/gi, "")
+      .trim() || fallbackSubject(run.prompt);
+  const count =
+    askedCount(run.prompt) ??
+    boundedCount(answer.count) ??
+    ONLINE_DEFAULT_COUNT;
+  /* 58d (Dd4): wishes given are used as written; the read's are not. */
+  if (run.wishes) {
+    return { subject, count, ...givenRead(run.wishes), askText: run.prompt };
+  }
+  const constraints = cleanList(answer.constraints, { count: 4, max: 60 });
+  /* 58d (Dd1): a first search's wishes are weighed, not required (53e). */
   return {
-    subject:
-      cleanText(answer.subject, 80)
-        ?.replace(/\brecipes?\b/gi, "")
-        .trim() || fallbackSubject(run.prompt),
-    count:
-      askedCount(run.prompt) ??
-      boundedCount(answer.count) ??
-      ONLINE_DEFAULT_COUNT,
-    constraints: cleanList(answer.constraints, { count: 4, max: 60 }),
+    subject,
+    count,
+    constraints,
+    wishList: readWishes(constraints, { by: "ask", kind: "nice" }),
     askText: run.prompt,
   };
 }
@@ -924,15 +972,37 @@ async function readFollowUp(
   });
   const merged = mergeFollowRead(read, follow, run.prompt);
   const first = follow.first.replace(/\s+/g, " ").trim();
-  return {
+  const base = {
     subject: merged.subject ?? fallbackSubject(first || run.prompt),
     count: merged.count ?? ONLINE_DEFAULT_COUNT,
-    constraints: merged.constraints,
-    added: merged.added,
-    wishes: merged.wishes,
     askText: first
       ? `${first} — then: ${run.prompt.replace(/\s+/g, " ").trim()}`
       : run.prompt,
+  };
+  /* 58d (Dd4): wishes given (Run again on a follow-up) are used as
+   * written; the follow-up's words still settle the dish and the count.
+   * The queries carry the ones the person or a follow-up set. */
+  if (run.wishes) {
+    const given = givenRead(run.wishes);
+    return {
+      ...base,
+      ...given,
+      added: given.wishList
+        .filter((wish) => wish.by !== "ask")
+        .map((wish) => wish.text),
+    };
+  }
+  /* 58d (Dd3): the follow-up's changes as proposals beside the earlier
+   * wishes; a reworded one replaces its earlier words. */
+  const wishList = mergeWishes(follow.read?.wishList ?? [], merged);
+  const active = activeWishes(wishList);
+  const kept = new Set(active.map((wish) => wishKey(wish.text)));
+  return {
+    ...base,
+    constraints: active.map((wish) => wish.text),
+    added: merged.added.filter((text) => kept.has(wishKey(text))),
+    wishes: mustTexts(active),
+    wishList,
   };
 }
 
@@ -948,6 +1018,8 @@ export async function runOnline(run: IntentRun): Promise<{
     constraints,
     added,
     wishes: bound,
+    wishList,
+    given: wishesGiven,
     askText,
   } = follow ? await readFollowUp(run, follow) : await readAsk(run);
   /* 53e (De2): what each recipe must meet, and the wish for variety. */
@@ -970,13 +1042,25 @@ export async function runOnline(run: IntentRun): Promise<{
   const queryTerms = ownTerms.length > 0 ? ownTerms : terms;
   /* 57e (De1): a follow-up's wishes — its own and those earlier
    * follow-ups added — as indexes into `must`: a proposal meets every one
-   * (`fitsWishes`). A first search has none. */
+   * (`fitsWishes`). 58d (Dd1): every must wish, so a first search given a
+   * must chip holds to it too; a first search read from its words has none. */
   const wishKeys = new Set(bound?.map((item) => fold(item)) ?? []);
-  const wishes = follow
-    ? must.flatMap((constraint, index) =>
-        wishKeys.has(fold(constraint)) ? [index] : [],
-      )
-    : [];
+  const wishes = must.flatMap((constraint, index) =>
+    wishKeys.has(fold(constraint)) ? [index] : [],
+  );
+  /* 58d (D11): the wishes as the run used them — the ask's framing gone
+   * (`searchConstraints`), a wish for variety nice (no one page meets it),
+   * a follow-up's dropped ones kept for the chips. */
+  const usedKeys = new Set(
+    [...must, ...varietyWords].map((item) => wishKey(item)),
+  );
+  const varietyKeys = new Set(varietyWords.map((item) => wishKey(item)));
+  const runWishes = wishList.flatMap((wish): Wish[] => {
+    if (wish.state === "proposed-drop") return [wish];
+    const key = wishKey(wish.text);
+    if (!usedKeys.has(key)) return [];
+    return [varietyKeys.has(key) ? { ...wish, kind: "nice" } : wish];
+  });
   const subjectWords = nameWords(subject);
   /* 57d (Dd5): the pages the conversation was shown, left out — 57b
    * (Db9): and those it still holds, when this is no follow-up search. */
@@ -1002,10 +1086,11 @@ export async function runOnline(run: IntentRun): Promise<{
     ...(follow
       ? { followUp: { after: follow.first, shown: follow.shown } }
       : {}),
-    ...(wishes.length > 0
-      ? { wishes: wishes.map((index) => must[index]) }
-      : {}),
+    ...(runWishes.length > 0 ? { wishes: runWishes } : {}),
+    ...(wishesGiven ? { wishesGiven: true as const } : {}),
   };
+  /* 57e/58d: the words a page that misses a must wish is left out for. */
+  const mustWords = mustWordsOf(outcome);
   const notes: string[] = [];
 
   /* 2. What you have. */
@@ -1616,7 +1701,7 @@ export async function runOnline(run: IntentRun): Promise<{
         ...(meets ? { judged: true as const } : {}),
       });
       run.say(
-        `Leaving out “${candidate.name ?? candidate.title}” from ${candidate.site}: ${meets ? "it misses" : "its page doesn't show"} ${missing.map((index) => `“${must[index]}”`).join(" or ")}, which your follow-up asks for.`,
+        `Leaving out “${candidate.name ?? candidate.title}” from ${candidate.site}: ${meets ? "it misses" : "its page doesn't show"} ${missing.map((index) => `“${must[index]}”`).join(" or ")}, which ${mustWords.which}.`,
       );
     }
     return false;
@@ -1906,6 +1991,31 @@ export function checkMeets(
   return [...found].sort((a, b) => a - b);
 }
 
+/**
+ * How the answer names the wishes a page must meet (57e; 58d): a
+ * follow-up's read from its words are "what your follow-up asks"; wishes
+ * the run was given are the ones "you marked must".
+ */
+function mustWordsOf(
+  outcome: Pick<OnlineOutcome, "followUp" | "wishesGiven">,
+): {
+  what: string;
+  which: string;
+  heading: string;
+} {
+  return outcome.followUp && !outcome.wishesGiven
+    ? {
+        what: "what your follow-up asks",
+        which: "your follow-up asks for",
+        heading: "not what your follow-up asks",
+      }
+    : {
+        what: "what you marked must",
+        which: "you marked must",
+        heading: "misses what you marked must",
+      };
+}
+
 /** The run's answer, in the page's Markdown. */
 export function onlineAnswer(
   outcome: OnlineOutcome,
@@ -1923,14 +2033,18 @@ export function onlineAnswer(
       "",
     );
   }
-  /* 57e (De4): the pages left out for missing a follow-up's wish. */
+  /* 57e (De4): the pages left out for missing a follow-up's wish — 58d:
+   * any must wish. */
   const unfit = outcome.unfit ?? [];
-  const asked = (outcome.wishes ?? []).map((item) => `“${item}”`).join(", ");
+  const { what, heading } = mustWordsOf(outcome);
+  const asked = mustTexts(outcome.wishes)
+    .map((item) => `“${item}”`)
+    .join(", ");
   const unfitLines = unfit.map(
     (item) =>
       `- ${webLink(item.name, item.url, hostOf(item.url) ?? "")}: ${item.judged ? "misses" : "its page doesn't show"} ${item.misses.map((wish) => `“${wish}”`).join(item.judged ? ", " : " or ")}`,
   );
-  const leftOutHeading = "**Left out: not what your follow-up asks**";
+  const leftOutHeading = `**Left out: ${heading}**`;
   /* 57e review: "none" or "only" only when every page left out missed a
    * wish — a page whose import failed may have met it. */
   const allUnfit = (outcome.notImported ?? 0) === 0;
@@ -1938,10 +2052,10 @@ export function onlineAnswer(
     unfit.length === 0
       ? undefined
       : !allUnfit
-        ? `${unfit.length} of the pages I read ${unfit.length === 1 ? "misses" : "miss"} what your follow-up asks (${asked}), so I left ${unfit.length === 1 ? "it" : "them"} out.`
+        ? `${unfit.length} of the pages I read ${unfit.length === 1 ? "misses" : "miss"} ${what} (${asked}), so I left ${unfit.length === 1 ? "it" : "them"} out.`
         : proposed.length === 0
-          ? `${unfit.length === 1 ? "The one page I read doesn't meet" : `None of the ${unfit.length} pages I read meets`} what your follow-up asks (${asked}), so I ${hold ? "held" : "imported"} nothing rather than a recipe that misses it.`
-          : `Only ${proposed.length} of the pages I read ${proposed.length === 1 ? "meets" : "meet"} what your follow-up asks (${asked}); I left out ${unfit.length} that ${unfit.length === 1 ? "doesn't" : "don't"}.`;
+          ? `${unfit.length === 1 ? "The one page I read doesn't meet" : `None of the ${unfit.length} pages I read meets`} ${what} (${asked}), so I ${hold ? "held" : "imported"} nothing rather than a recipe that misses it.`
+          : `Only ${proposed.length} of the pages I read ${proposed.length === 1 ? "meets" : "meet"} ${what} (${asked}); I left out ${unfit.length} that ${unfit.length === 1 ? "doesn't" : "don't"}.`;
   if (proposed.length === 0 && unfit.length > 0) {
     /* Said once, in the heads-up (`wishShort`); here, the pages and why. */
     lines.push(leftOutHeading, ...unfitLines);
