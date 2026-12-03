@@ -132,6 +132,281 @@ Scope: plan phase 1. A pure-code phase with unit tests.
 
 ### Results
 
+Branch `agent/58a-nutrition`. Pure code and unit tests; no UI, no MCP tool,
+no job kind, no schema change.
+
+**What landed** (paths under `websites/recipe-website/`):
+
+- **The seed** — `common/util/nutritionSeed.json`, built by
+  `editor/scripts/build-nutrition-seed.ts <SR Legacy CSV dir>` from USDA
+  FoodData Central's SR Legacy CSV (April 2018, public domain; downloaded to
+  scratch, never committed).
+  - **401 foods, 757 keys, 126.6 KB.** One line a food and one a key
+    (`.prettierignore` keeps it that way), so a rebuild's diff says what
+    moved.
+  - Which row each key is: the curated `common/util/nutritionSeedMap.ts`, a
+    note on every non-obvious pick.
+  - Per 100 g: the 12 label nutrients (kcal, g, mg), plus `alcohol` where
+    there is some.
+  - `each`: piece weights from `food_portion` ("1 large", "3 cloves = 9 g",
+    "stalk, medium").
+  - `cup`: USDA's grams in a cup.
+  - `none`: the nutrients SR Legacy leaves blank, counted as 0 (sugars 38
+    foods, cholesterol 11, fibre 6, saturated fat 3, potassium 1).
+- **The bank** — `common/util/nutritionBank.ts`:
+  - `NUTRITION_BANK_FILE = "conversions/nutrition.json"`;
+  - `readNutritionBankText` (bad JSON or bad entries named, good entries kept);
+  - `nutritionTableOf` (the seed, with yours laid over it: built-in / yours /
+    changed);
+  - `nutritionOf` (by `gramsKeyOf`, then loosely, Da3);
+  - `checkNutrients` / `checkEach` (D7).
+- **A line's grams** — `common/util/lineGrams.ts`: `lineGrams(stored,
+gramsTable, nutritionTable)` →
+  - `{grams, how: stored | volume | weight | each, why}`, or
+  - `{status: as-needed | no-amount | no-weight | heading}`.
+- **The label** — `common/util/nutrition.ts`: `recipeNutrition(recipe,
+{grams, nutrition})` →
+  - `total` and `perServing`, rounded as a label;
+  - `exact`, unrounded, for 58e1;
+  - `servings`, `lines` (each with its status, grams, how and why) and
+    `coverage {counted, of, byWeight}`;
+  - `addedSugars.keys`.
+  - Also `isSweetenerKey` and `roundLabel`.
+- **Servings** — `common/util/servings.ts`:
+  - `yieldReading` / `yieldCount` / `WHOLE_SERVINGS` / `PAN_SERVINGS` moved
+    here from `intents/text.ts`, which re-exports them.
+  - It now strips a stored yield's markup first: `<Multiplyable
+baseNumber="6" /> servings` is 6, so the plan intent scales those
+    recipes (the bug the brief named).
+  - New `servingsOf(recipe, totalKcal?)` (D4).
+- **The editor** — `editor/controller/curation/conversions.ts`:
+  - `readNutritionBankChecked` / `readNutritionBank`, and `setNutrition(ctx,
+{name, per100g, each?, from})` / `resetNutrition(ctx, key)`, mirroring
+    grams: write lock, atomic write, one commit each.
+  - The commits: "Add nutrition: gochujang, 195 kcal per 100 g", "Update
+    nutrition: tahini, 595 → 600 kcal per 100 g", "Reset nutrition: tahini,
+    back to the built-in 595 kcal per 100 g", "Remove nutrition: …".
+  - A seed key counts as an update, as grams' does.
+- **Server and export reader** — `common/controller/data/readNutritionBank.ts`.
+- **The coverage script** — `editor/scripts/nutrition-coverage.ts
+--content-dir <dir> [--json] [--top N]`. Read-only; it opens no index.
+
+**Decisions** (amendments to D1–D7):
+
+- **Da1 — the seed's file holds foods once, keyed by FDC id, and a `keys`
+  map points at them** (the brief sketched one row per key). Many keys share
+  a food: 757 keys, 401 foods. The loader gives the per-key view.
+- **Da2 — a few house things USDA has no row for are mixes of rows by
+  weight.**
+  - Simple syrup (and elderflower, ginger and cucumber syrup) is sugar and
+    water 1:1 by volume. Honey syrup is honey and water.
+  - Cinnamon sugar, Italian seasoning, and a 100% sourdough starter.
+- **Da3 — a line the bank lacks is tried loosely, and says so (`loose`).**
+  - First its shopping name key (no preparation words).
+  - Then that key less leading colour, size or "fresh"-type words: "1 sweet
+    onion" is onion, "2 baby potatoes" is potato, "brown rice" is rice.
+- **Da4 — a linked line (38d's sub-recipe form) is `linked`: named, not
+  counted.** Its nutrients are the linked recipe's. 58b may choose to fold
+  them in; this phase doesn't.
+  - Other options' lines (45e) and `OR:` lines are `choice-skipped`.
+- **Da5 — a volume line the grams bank can't weigh uses USDA's own cup
+  weight** (`cup` in the seed: "1 cup", else a tablespoon × 16, a fluid
+  ounce × 8 or a teaspoon × 48). Its why says "(USDA)".
+  - 1,670 counted lines go this way: broth, juices, spices…
+  - The grams bank still wins where it has a density.
+  - A whipped cup is skipped (review fix): heavy cream's first USDA cup is
+    "cup, whipped" at 120 g, now the spoons' 240 g. Rebuilt from the CSV, it
+    is the only food that changed: keys `cream`, `creme fraiche`, `heavy
+cream`, `whipping cream` (cup 120 → 240). Chopped, sliced and packed
+    cups stay: I tried skipping them and walnuts (117 → 80), brown sugar
+    (220 → 145), carrots, pecans and others moved the wrong way, since
+    "1 cup chopped walnuts" is what the key means.
+- **Da6 — a container with its size written ("1 (15-ounce) can") weighs its
+  count × that size** (`how: weight`). A container without one goes by the
+  food's `each[unit]` ("3 cloves", "2 sticks", "3 slices").
+  - Canned beans are USDA's "solids and liquids", so a can's printed net
+    weight is the right weight for them.
+  - Grams or millilitres between the count and the container word ("2
+    (400 g) cans", "2 x 400g tins", "3 (100 g) bars") are one container's
+    size, so the line is the count times it (**Da12**, review fix); they
+    were read as the line's total (400, not 800). The house form after the unit
+    (`2 cups (<M 400/>g) sugar`, `2 eggs (<M/>g)`) is still the line's total.
+  - A millilitre size ("1 (750 ml) bottle wine") counts one gram a
+    millilitre, density 1: right for wine and milk, a few percent off for
+    syrups.
+- **Da7 — a count with no size word is the food's usual size, else medium,
+  else its first whole piece.**
+  - Eggs (and yolks and whites) are large, as US recipes mean them; the
+    brief's default was medium.
+  - A word the food has a weight for also counts: "juice of 1 lemon" is
+    `lemon` (48 g of juice), and "2 chicken breasts" is `breast`.
+  - A few house piece weights USDA lacks are in the map, each marked an
+    estimate: a bay leaf 0.2 g, a cinnamon stick 2.6 g, a lime wedge 8 g,
+    one lemon's or orange's zest, a head of garlic, a celery rib, a
+    boneless breast half, a medium shallot, butternut and spaghetti squash.
+- **Da11 — a range counts at its low end, as a yield does.** "2-3 eggs" is 2
+  (it was 3). `parseAmount` keeps its high end for shopping, which must buy
+  enough, so `lineGrams` scales the parts by low over high. Why not the
+  midpoint: a label that leans low is the honest side for a range, and one
+  rule for yields and ingredients is easier to explain. Roger to confirm.
+- **Da13 — only the name picks a piece weight.** The words after the first
+  comma, " - " or bracket ("cut into wedges", "sliced into slices") never do,
+  and a part word (wedge, slice, ring, strip, sprig, leaf) weighs only as
+  the line's unit or its last word ("1 lime wedge" is 8 g; "2 limes, cut into
+  wedges" is 134 g, not 16).
+- **Da14 — a bracketed weight after a volume wins.** "1 cup (6 oz) shredded
+  cheddar" is 170 g, not 113 by the density, as "weight anywhere wins" said
+  (`how: weight`). The bracket is the whole line's, not per cup.
+- **Da8 — servings with no yield** are worked out from the course (D4's
+  table), with these choices:
+  - The first course tag in the order dessert, breakfast, snack, soup,
+    bread, sauce, pizza, side, salad (as a side), sandwich (as a main),
+    main wins. With none, the recipe is taken as a main.
+  - Bread, sauce and pizza are epic 33's other course terms (review fix):
+    bread ~200 a serving (a serving is a slice, homemade and buttered, ~150
+    kcal bare), sauce ~80 (a ladle or a few tablespoons), pizza ~600 (two
+    big slices or a small whole pie). Banana bread is still a dessert.
+  - A drink whose yield counts no drinks ("1 pitcher") is ~150 kcal a drink.
+  - With no calories to go by, it is 1 serving, marked ≈.
+- **Da9 — the checks (D7), concretely:**
+  - Energy within 20% of the _stated_ kcal, of 4·protein + 4·(carbohydrate − fibre) + 2·fibre +
+    9·fat + 7·alcohol, or within 10 kcal for near-zero foods. Fibre at 2
+    kcal is the label convention; without it spices fail.
+  - Ranges per nutrient (`NUTRIENT_MAX`), kcal ≤ 900, none negative.
+  - Saturated fat ≤ fat; sugars and fibre ≤ carbohydrate + 0.5 g.
+  - Macros ≤ 100 g.
+  - The seed builder caps USDA's sugars and fibre at the carbohydrate
+    (buttermilk's 5.4 g of 4.8 g).
+  - The check divides by the stated kcal, not the larger of the two (review
+    fix): macros 25% over the label used to pass. Fibre stays at 2 kcal a
+    gram, alcohol 7, and the 10 kcal allowance.
+  - Seed rows outside the energy check, by nature, 14 of 401: vinegars
+    (acetic acid), cocoa, oat and wheat bran, allspice, ground cloves, dried
+    dill weed, baking powder, limes. Cloves and dill weed are new with the
+    stricter check; the other 12 are the old list less none. Lard's 902 kcal
+    is USDA's own, over D7's 900 for an entry.
+- **Da10 — added sugars:** a key naming a sugar or a syrup ("granulated
+  sugar", "maple syrup", "simple syrup", "cinnamon sugar"), plus honey,
+  molasses, agave and grenadine. Never "sugar snap pea". Jam and sweetened
+  condensed milk are left out.
+
+**Keys.** All of the 50 most-used keys are in, and all of the top 100.
+
+| Top N most-used keys | Mapped |
+| -------------------- | ------ |
+| 50                   | 50     |
+| 100                  | 100    |
+| 200                  | 194    |
+| 500                  | 473    |
+| 600                  | 506    |
+
+- 82.5% of all ingredient lines key to a mapped key.
+- Every grams-chart key is in but seven SR Legacy has nothing close to:
+  blueberry juice, coconut flour, cookie butter, guava paste, lemon curd,
+  mascarpone, matcha.
+- The frequency list was counted read-only from the real repo (2,143
+  distinct keys over 10,336 lines). Only the derived keys are committed:
+  the map, and the top 50 in `test/nutritionSeed.test.ts`.
+- A second batch, after the first coverage run, added the heaviest gaps by
+  weight: mains (wings, brisket, tenderloin, pork belly, cod, salmon,
+  tofu…) and sides.
+
+**Coverage on the real repo** (`nutrition-coverage.ts`, read-only,
+2026-12-02, rerun after the review fixes below; 753 recipes that are not drinks; 263 drinks left out):
+
+| By weight (counted lines' share of the grams known) | Recipes | Share |
+| --------------------------------------------------- | ------- | ----- |
+| Full                                                | 482     | 64.0% |
+| At least 80%                                        | 123     | 16.3% |
+| Under 80%                                           | 142     | 18.9% |
+| Nothing counted                                     | 6       | 0.8%  |
+
+- Every line counted (as-needed and linked lines aside): 233 recipes
+  (30.9%).
+- Lines (9,589):
+
+  | Status         | Lines | Share |
+  | -------------- | ----- | ----- |
+  | counted        | 7,159 | 74.7% |
+  | no-grams       | 782   | 8.2%  |
+  | as-needed      | 726   | 7.6%  |
+  | heading        | 467   | 4.9%  |
+  | not-in-bank    | 414   | 4.3%  |
+  | choice-skipped | 29    | 0.3%  |
+  | linked         | 12    | 0.1%  |
+
+- Counted lines, by how their grams were found:
+  - stored, 2,362;
+  - the grams bank, 1,848;
+  - USDA's cup, 1,669;
+  - per piece, 978;
+  - weight, 302.
+- No grams: 763 with no way to weigh them, and 19 with no amount the reader
+  can read.
+  - Most of the no-way lines are keys the bank lacks, a long tail.
+  - Others are herb sprigs, bunches, heads and handfuls.
+- The top keys not in the bank are a long tail: mirin 13 lines, garam masala
+  5, vanilla bean 5, dashi 4, gochujang 4, sambal oelek 3, msg 3, then 2
+  each. By weight the gaps are oxtail and soup bones, "cooked beans", odd
+  cuts, and unparseable keys ("inch thick apple slice", "total yield").
+- Servings:
+  - 265 read from the yield;
+  - 12 a whole item's estimate;
+  - 476 worked out from calories (D4's ≈).
+
+  Many yields don't read ("1 pot", "about 4 cups").
+
+- The median is 292 kcal a serving (recipes with any line counted).
+- Run time: ~7 s for the whole repo.
+
+**Review fixes** (seven, each with a unit test in `test/nutrition*.test.ts`
+and a `tsx` check): the prep note picking a weight (Da13), a metric container
+size read as the total (Da12), heavy cream's whipped cup (Da5), a bracketed
+weight ignored (Da14), ranges (Da11), bread/sauce/pizza servings (Da8), and
+the energy check against the stated kcal plus millilitre containers (Da9,
+Da12). Effect on the real repo: stored lines 2,364 → 2,362, weight 298 →
+302, median 309 → 292 kcal a serving.
+
+**Gates.** None ran locally: MemAvailable was 1.0–1.9 GB all session, under
+the worker contract's 6 GB floor. CI is the gate.
+
+- The seed's own checks ran as small `tsx` checks of the pure functions,
+  and every expectation in `test/nutrition*.test.ts` was checked the same
+  way: `checkNutrients` over all 401 foods, the rekey of every map key, the
+  fixture recipe's lines and totals, servings, and the bank's messages.
+- New tests:
+  - `test/nutritionSeed.test.ts`: the seed against its map, the top 50,
+    the grams chart, sane values, energy outliers named.
+  - `test/nutrition.test.ts`: `lineGrams` per path, `nutritionOf`, a
+    fixture with a choice, as-needed, linked, not-in-bank and counted egg
+    and weight lines, rounding, servings, the `yieldReading` markup fix.
+  - `test/nutritionBankWrites.test.ts`: the checks, the file read, and
+    set/reset in a scratch git repo. F30: reading creates nothing.
+
+**Roger to confirm:**
+
+- **Generic names.** "butter" is salted, "milk" whole, "ground beef" 80/20,
+  "cream" heavy, "bell pepper" red, "chocolate" semisweet, a chicken breast
+  a boneless half (174 g).
+- **Eggs count as large** when the line gives no size (the brief said
+  medium).
+- **Spirits.** Tequila, gin and pisco are taken as 80-proof vodka, cognac as
+  86-proof whiskey, and the sweet liqueurs as crème de menthe.
+- **Linked lines aren't counted** (Da4).
+
+### Traps (58a)
+
+- **The SR Legacy CSV is 6 MB zipped.** Download it to scratch. The builder
+  reads only the rows the map names (`food.csv`, `food_nutrient.csv`,
+  `food_portion.csv`) and takes ~5 s.
+- **`gramsKeyOf` folds a few keys.** "whole milk" is milk, "whipping cream"
+  heavy cream, "brussels sprout" brussel sprout, and a curly-apostrophe
+  "confectioners’ sugar" keys differently from a straight one. The seed test
+  re-keys every map key as `1 cup <key>`, so a key no typed line reaches
+  fails it.
+- **Prettier expands the seed JSON to 8,500 lines.** It is in
+  `.prettierignore`; rebuild it with the script, never format it.
+
 ## 58d — Wishes as chips (57 d01)
 
 Scope: plan phase 2.
