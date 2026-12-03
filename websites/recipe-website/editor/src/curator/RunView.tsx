@@ -619,7 +619,11 @@ export function RunView({
   /* 57d (Dd1): a follow-up to an online run searched again — its plan's
    * steps and result cards, as a first search's. */
   const searchedAgain =
-    followUpRun && runIntent?.id === "online" && !runIntent.fellBack;
+    followUpRun &&
+    ((runIntent?.id === "online" && !runIntent.fellBack) ||
+      /* 58e2: a follow-up to a whole-day plan planned it again — its
+       * steps, chips and day grid, as a first plan's. */
+      (runIntent?.id === "plan" && runIntent.by === "follow-up"));
   const plannedIntent =
     runIntent &&
     !runIntent.fellBack &&

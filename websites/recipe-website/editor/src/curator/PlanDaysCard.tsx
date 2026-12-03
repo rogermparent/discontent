@@ -377,14 +377,15 @@ export function withoutDaysNotes(
   days: PlanDaysOutcome | undefined,
 ): string[] {
   if (!days) return [...headsUps];
-  const shown = new Set(
-    [...days.shortfalls, ...days.assumed].map((line) => `- ${line}`),
-  );
+  const shown = new Set([...days.shortfalls, ...days.assumed]);
+  /* A line as listed ("- …"), or the first, whose dash `splitHeadsUp`'s
+   * label takes with "**Heads up:**\n- ". */
+  const said = (line: string) => line.trim().replace(/^[-*•]\s+/, "");
   return headsUps
     .map((body) =>
       body
         .split("\n")
-        .filter((line) => !shown.has(line.trim()))
+        .filter((line) => !shown.has(said(line)))
         .join("\n")
         .trim(),
     )
