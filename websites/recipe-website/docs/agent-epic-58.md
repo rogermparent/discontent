@@ -2431,3 +2431,7 @@ unasked. qwen3.5:9b was unloaded and the transcription session told "done, unloa
 ### Confirm page
 
 https://claude.ai/artifact/CdEDFcGR9LrrsLCG3APkMq: 45 rows across 58a–58h.
+
+**Roger's answers (2026-12-03): 40 of 45 OK, 5 changed** (b02, c01, c03,
+e07, f04), with notes on a01, c04, c05, e03, e05 and h05. They are epic 59;
+see `agent-epic-59.md`.
