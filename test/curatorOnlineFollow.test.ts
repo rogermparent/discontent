@@ -1836,7 +1836,7 @@ describe("a follow-up to an online run, end to end", () => {
       });
       const { result } = await run(ASK, "online", { chat }, { wishes: [] });
       const outcome = result.outcome as OnlineOutcome;
-      expect(outcome.wishes).toBeUndefined();
+      expect(outcome.wishes).toEqual([]);
       expect(outcome.constraints).toBeUndefined();
       expect(calls.every((call) => !call.user.includes("hickory"))).toBe(true);
       expect(queries.some((query) => query.includes("hickory"))).toBe(false);

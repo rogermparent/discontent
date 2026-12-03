@@ -87,6 +87,7 @@ export function WishChips({
   onRunAgain,
   busy = false,
   error,
+  onResetError,
   given = false,
   headingLevel = 3,
 }: {
@@ -97,6 +98,8 @@ export function WishChips({
   busy?: boolean;
   /** Why the last Run again was refused. */
   error?: string;
+  /** Called when Reset is pressed, so the parent can clear `error`. */
+  onResetError?: () => void;
   /** The run was given these wishes (a Run again), not read from the words. */
   given?: boolean;
   headingLevel?: 2 | 3 | 4;
@@ -111,7 +114,6 @@ export function WishChips({
   const [adding, setAdding] = useState(false);
   const [addText, setAddText] = useState("");
   const [addKind, setAddKind] = useState<WishKind>("must");
-  const [added, setAdded] = useState(0);
   /* 55a: a counter the effect focuses once per move. */
   const [focus, setFocus] = useState<{ to: FocusAt; n: number }>();
   const focused = useRef(0);
@@ -195,7 +197,7 @@ export function WishChips({
             : [withoutMark(wish)],
       ),
     );
-    moveFocus({ at: "run" });
+    moveFocus({ at: onRunAgain ? "run" : "add" });
   };
   const openAdd = () => {
     setAdding(true);
@@ -213,8 +215,13 @@ export function WishChips({
     if (!text || full) return;
     const key = text.toLowerCase();
     if (!activeWishes(draft).some((wish) => wish.text.toLowerCase() === key)) {
-      const id = `you-${added + 1}`;
-      setAdded((count) => count + 1);
+      /* One past the highest you-N in the draft, so a second mount (Run
+       * again) never repeats an id. */
+      const top = draft.reduce((most, wish) => {
+        const match = /^you-(\d+)$/.exec(wish.id);
+        return match ? Math.max(most, Number(match[1])) : most;
+      }, 0);
+      const id = `you-${top + 1}`;
       setDraft((list) => [
         ...list,
         { id, text, kind: addKind, about: "other", by: "you" },
@@ -493,6 +500,8 @@ export function WishChips({
             onClick={() => {
               setDraft([...wishes]);
               setEditing(undefined);
+              setAdding(false);
+              onResetError?.();
               moveFocus({ at: "add" });
             }}
           >

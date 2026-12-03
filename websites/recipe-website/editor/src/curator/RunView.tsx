@@ -468,6 +468,7 @@ export function RunView({
   onRunAgain,
   runningAgain = false,
   runAgainError,
+  onClearRunAgainError,
 }: {
   id: string;
   /** Where focus goes when this run opens (a run or follow-up just started here). */
@@ -502,6 +503,7 @@ export function RunView({
   ) => Promise<boolean>;
   runningAgain?: boolean;
   runAgainError?: string;
+  onClearRunAgainError?: () => void;
 }) {
   const router = useRouter();
   const { meta, live, loaded, records } = poll;
@@ -799,6 +801,9 @@ export function RunView({
         given={outcome.wishesGiven === true}
         busy={runningAgain}
         {...(runAgainError ? { error: runAgainError } : {})}
+        {...(onClearRunAgainError
+          ? { onResetError: onClearRunAgainError }
+          : {})}
         {...(onRunAgain && newestAsk
           ? {
               onRunAgain: (wishes: WishToSend[]) =>

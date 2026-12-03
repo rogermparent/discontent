@@ -601,6 +601,7 @@ export function CuratorApp({
             reasking={reasking}
             onRunAgain={runAgain}
             runningAgain={againBusy}
+            onClearRunAgainError={() => setAgainError(undefined)}
             {...(againError && againError.run === run
               ? { runAgainError: againError.error }
               : {})}

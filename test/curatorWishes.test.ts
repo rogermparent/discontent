@@ -435,6 +435,31 @@ describe("outcomes from before 58d still read (the migration)", () => {
     );
     expect(mustTexts(outcomeWishes({ wishes: stored }))).toEqual(["smoked"]);
   });
+
+  it("reads a stored outcome past the run's cap (6 used + 7 dropped), and an empty one as none", () => {
+    const stored: Wish[] = Array.from({ length: WISHES_MAX + 1 }, (_, n) => ({
+      id: `w${n + 1}`,
+      text: `wish number ${String.fromCharCode(97 + n)}`,
+      kind: "must" as const,
+      about: "other" as const,
+      by: "ask" as const,
+      ...(n >= 6 ? { state: "proposed-drop" as const } : {}),
+    }));
+    expect(outcomeWishes({ wishes: stored })).toHaveLength(WISHES_MAX + 1);
+    expect(mustTexts(outcomeWishes({ wishes: stored }))).toHaveLength(6);
+    /* A client's list is still capped. */
+    expect(checkWishes(stored).ok).toBe(false);
+    /* A run that used none (all framing) stores [] and shows no chips. */
+    expect(outcomeWishes({ wishes: [], constraints: ["recipes"] })).toEqual([]);
+  });
+
+  it("makes duplicate ids unique", () => {
+    const checked = checkWishes([
+      { id: "you-1", text: "no dairy", kind: "must" },
+      { id: "you-1", text: "smoked", kind: "nice" },
+    ]);
+    expect(checked.ok && new Set(checked.wishes.map((w) => w.id)).size).toBe(2);
+  });
 });
 
 describe("the CLI's --wish", () => {

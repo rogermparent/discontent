@@ -545,7 +545,9 @@ export function outcomeWishes(outcome: {
   wishes?: unknown;
 }): Wish[] {
   const list = outcome.wishes;
-  if (Array.isArray(list) && list.length > 0 && list.every(isObject)) {
+  /* An empty list is a run that used none (58d review): its `constraints`
+   * were all framing, not chips. Before 58d it was never stored empty. */
+  if (Array.isArray(list) && list.every(isObject)) {
     const checked = checkWishes(list, { keepStates: true });
     return checked.ok ? checked.wishes : [];
   }
@@ -752,10 +754,13 @@ export function checkWishes(
       error: `wishes is a list of at most ${WISHES_MAX} wishes.`,
     };
   }
-  if (input.length > WISHES_MAX) {
+  /* A stored outcome also holds a follow-up's dropped proposals, so it may
+   * pass the cap of the wishes a run takes (58d review). */
+  const cap = keepStates ? WISHES_MAX * 2 : WISHES_MAX;
+  if (input.length > cap) {
     return {
       ok: false,
-      error: `wishes has ${input.length} wishes, over the ${WISHES_MAX} a run takes.`,
+      error: `wishes has ${input.length} wishes, over the ${cap} a run takes.`,
     };
   }
   const out: Wish[] = [];

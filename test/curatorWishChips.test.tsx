@@ -172,6 +172,54 @@ describe("WishChips (58d)", () => {
     ).toBeNull();
   });
 
+  it("a new wish never repeats an id after Run again (a second mount)", () => {
+    const first: Wish[] = [
+      {
+        id: "you-1",
+        text: "no dairy",
+        kind: "must",
+        about: "other",
+        by: "you",
+      },
+    ];
+    const sent = vi.fn();
+    render(<WishChips wishes={first} onRunAgain={sent} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a wish" }));
+    const field = screen.getByRole("textbox", { name: "New wish" });
+    fireEvent.change(field, { target: { value: "smoked" } });
+    fireEvent.submit(field.closest("form")!);
+    fireEvent.click(runAgain());
+    expect(
+      sent.mock.calls[0][0].map((wish: { id: string }) => wish.id),
+    ).toEqual(["you-1", "you-2"]);
+  });
+
+  it("Reset closes the add form and clears the refused run's error; no Run button: focus goes to Add", () => {
+    const cleared = vi.fn();
+    render(
+      <WishChips
+        wishes={ASKED}
+        onRunAgain={vi.fn()}
+        error="refused"
+        onResetError={cleared}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove “no dairy”" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a wish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(cleared).toHaveBeenCalled();
+    expect(screen.queryByTestId("curator-wish-add")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add a wish" })).toHaveFocus();
+  });
+
+  it("without Run again, undoing the follow-up's changes focuses Add a wish", () => {
+    render(<WishChips wishes={ASKED} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Undo the follow-up's changes" }),
+    );
+    expect(screen.getByRole("button", { name: "Add a wish" })).toHaveFocus();
+  });
+
   it("an outcome from before 58d shows its words as chips (the migration)", () => {
     render(
       <WishChips

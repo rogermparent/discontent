@@ -262,6 +262,20 @@ nutrient?, item?}`: the brief's shape plus `upTo` (between's upper
   a 58d outcome, their words as `read.constraints`, a wish for variety
   included (it was dropped before, and would now show as dropped).
   Older outcomes are read as before, bounded 12 × 80 (was 6 × 60).
+- **Review fixes** (a new commit after the first review):
+  - a chip's id is one past the highest `you-N` in the draft (a Run again
+    remounts the chips, and a counter from 0 repeated `you-1`);
+    `checkWishes` already re-ids duplicates;
+  - `checkWishes` with `keepStates` (a stored outcome read back) takes up
+    to 2 × `WISHES_MAX`: a follow-up's outcome keeps its dropped
+    proposals, so 6 used + 7 dropped is 13 and was read as none; a
+    client's list stays at 12;
+  - Reset closes the add form and clears a refused Run again's error
+    (`onResetError`); undoing the follow-up's changes focuses Add a wish
+    when there is no Run button;
+  - an online outcome now stores `wishes: []` when the run used none (all
+    framing), so `outcomeWishes` no longer falls back to its `constraints`
+    as nice chips; before 58d an empty list was never stored.
 - **Roger to confirm:**
   - a must chip binds a first search too (fewer or none said rather than
     a pick that misses it);

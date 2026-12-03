@@ -1086,7 +1086,7 @@ export async function runOnline(run: IntentRun): Promise<{
     ...(follow
       ? { followUp: { after: follow.first, shown: follow.shown } }
       : {}),
-    ...(runWishes.length > 0 ? { wishes: runWishes } : {}),
+    wishes: runWishes,
     ...(wishesGiven ? { wishesGiven: true as const } : {}),
   };
   /* 57e/58d: the words a page that misses a must wish is left out for. */
