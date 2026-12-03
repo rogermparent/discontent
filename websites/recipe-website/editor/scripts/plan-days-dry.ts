@@ -4,6 +4,7 @@
  *
  *   pnpm exec tsx ./scripts/plan-days-dry.ts --content-dir <dir> --ask "…" [--json]
  *     [--days N] [--people N] [--slots lunch,dinner] [--start YYYY-MM-DD] [--seed N]
+ *     [--no-calorie-default]
  *
  * **Read-only, and it opens no index**: it reads
  * `recipes/data/<slug>/recipe.json` straight off disk and the gram and
@@ -14,7 +15,9 @@
  * own first read); the flags override what it read. A component the ask
  * names is found by name in code (`resolveDish`), and its users by their
  * lines (`lineUsesDish`). A diet wish is not judged here (that is the
- * model's): it is listed as unjudged.
+ * model's): it is listed as unjudged. 59c: a whole-day plan with no
+ * calorie target takes the default's (`withCalorieDefault`, as the run
+ * does with no My days saved) unless `--no-calorie-default`.
  *
  * Prints each day (meals, a person's totals against the targets), the
  * cooks, the shortfalls, and the pool's size by role and how much of it
@@ -45,6 +48,7 @@ import {
   daysPlanName,
   dietWishes,
   readDaysWords,
+  withCalorieDefault,
   wishTargets,
 } from "../controller/agent/intents/planDays";
 import { resolveDish } from "../controller/agent/intents/text";
@@ -83,6 +87,7 @@ function planMeasures(plan: DaysPlan) {
     });
   }
   const targeted = plan.days.filter((day) => Object.keys(day.meets).length > 0);
+  const kcal = plan.days.map((day) => day.totals.kcal ?? 0);
   return {
     mainCooks: cooked.filter(({ dish }) => dish.part !== "side").length,
     sideCooks: cooked.filter(({ dish }) => dish.part === "side").length,
@@ -94,6 +99,9 @@ function planMeasures(plan: DaysPlan) {
     repeats,
     sameDay,
     shortfalls: plan.shortfalls.length,
+    /* 59c: a day's calories a person, lowest to highest, and nice misses said. */
+    kcal: `${Math.min(...kcal)}–${Math.max(...kcal)}`,
+    unmet: plan.unmet?.length ?? 0,
   };
 }
 
@@ -146,6 +154,11 @@ async function main() {
   if (slots) read.slots = slots.split(",").map((slot) => slot.trim());
   const start = flag(args, "start");
   if (start && /^\d{4}-\d{2}-\d{2}$/.test(start)) read.start = start;
+  /* 59c (Dc3): the default calories, as a run with no My days takes them. */
+  const withDefault = args.includes("--no-calorie-default")
+    ? read
+    : withCalorieDefault(read);
+  read.wishes = withDefault.wishes;
   const seedFlag = Number(flag(args, "seed"));
   const seed =
     Number.isFinite(seedFlag) && seedFlag > 0 ? seedFlag : askSeed(ask);
@@ -226,7 +239,7 @@ async function main() {
         slug,
         dishes: asked.dishes,
       })),
-      wishes: read.wishes.map((wish) => wish.text),
+      wishes: read.wishes.map((wish) => `${wish.text} (${wish.kind})`),
       unjudged: dietWishes(read.wishes).map((wish) => wish.text),
     },
     targets,
@@ -266,6 +279,7 @@ async function main() {
   console.log(
     `read: ${read.days} days from ${read.start}, ${read.people} ${read.people === 1 ? "person" : "people"}, ${read.slots.join(", ")}${read.leftovers ? ", leftovers" : ""}`,
   );
+  console.log(`wishes: ${report.read.wishes.join("; ") || "none"}`);
   console.log(
     `pool: ${roles.map((role) => `${role} ${poolByRole[role].counted}/${poolByRole[role].all}`).join(" · ")} (counted/all)`,
   );
@@ -288,6 +302,7 @@ async function main() {
   console.log(`\n${plan.cooks.length} cooks; score ${plan.score}`);
   console.log(`measures: ${JSON.stringify(report.measures)}`);
   for (const line of plan.shortfalls) console.log(`- ${line}`);
+  for (const line of plan.unmet ?? []) console.log(`~ ${line}`);
   console.log(`(${report.ms} ms)`);
 }
 

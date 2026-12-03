@@ -254,3 +254,97 @@ describe("WishChips (58d)", () => {
     ]);
   });
 });
+
+describe("WishChips on a plan (59c, Dc7)", () => {
+  const PLAN: Wish[] = [
+    {
+      id: "w1",
+      text: "about 2,000 calories a day",
+      kind: "nice",
+      about: "nutrient",
+      value: { op: "is", amount: 2000, unit: "kcal", nutrient: "kcal" },
+      by: "default",
+    },
+    {
+      id: "w2",
+      text: "vegetarian",
+      kind: "must",
+      about: "diet",
+      value: { op: "is", item: "vegetarian" },
+      by: "ask",
+    },
+    {
+      id: "w3",
+      text: "I skip breakfast",
+      kind: "must",
+      about: "slot",
+      value: { op: "not", item: "breakfast" },
+      by: "ask",
+    },
+    {
+      id: "w4",
+      text: "for 2",
+      kind: "must",
+      about: "people",
+      value: { op: "is", amount: 2 },
+      by: "ask",
+    },
+  ];
+
+  it("gives a target and a diet the Must toggle; the meals and people shape the plan, said", () => {
+    render(<WishChips mode="plan" wishes={PLAN} onRunAgain={() => {}} />);
+    expect(
+      screen.getByRole("button", { name: "Must: about 2,000 calories a day" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.getByRole("button", { name: "Must: vegetarian" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    for (const words of ["I skip breakfast", "for 2"]) {
+      const chip = chips().find((each) => each.textContent?.includes(words))!;
+      expect(within(chip).queryByRole("button", { name: /^Must:/ })).toBeNull();
+      expect(within(chip).getByTestId("curator-wish-shapes")).toHaveTextContent(
+        "shapes the plan",
+      );
+      expect(chip.dataset.kind).toBe("plan");
+    }
+    /* The default calories say so. */
+    expect(
+      within(chips()[0]).getByTestId("curator-wish-default"),
+    ).toHaveTextContent("default");
+    expect(screen.getByTestId("curator-wishes")).toHaveTextContent(
+      "Otherwise nice to have: weighed, and said when the plan misses it.",
+    );
+  });
+
+  it("toggles a plan chip's Must, and sends it as the person's", () => {
+    const sent = vi.fn();
+    render(<WishChips mode="plan" wishes={PLAN} onRunAgain={sent} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Must: about 2,000 calories a day" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Must: vegetarian" }));
+    fireEvent.click(runAgain());
+    expect(sent.mock.calls[0][0]).toEqual([
+      {
+        id: "w1",
+        text: "about 2,000 calories a day",
+        kind: "must",
+        by: "you",
+      },
+      { id: "w2", text: "vegetarian", kind: "nice", by: "you" },
+      { id: "w3", text: "I skip breakfast", kind: "must", by: "ask" },
+      { id: "w4", text: "for 2", kind: "must", by: "ask" },
+    ]);
+  });
+
+  it("offers Must when adding a wish, but not for one that shapes the plan", () => {
+    render(<WishChips mode="plan" wishes={PLAN} onRunAgain={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a wish" }));
+    const add = screen.getByTestId("curator-wish-add");
+    const field = within(add).getByRole("textbox", { name: "New wish" });
+    fireEvent.change(field, { target: { value: "no fish" } });
+    expect(within(add).getByRole("button", { name: "Must" })).toBeVisible();
+    fireEvent.change(field, { target: { value: "no snacks" } });
+    expect(within(add).queryByRole("button", { name: "Must" })).toBeNull();
+  });
+});

@@ -8,6 +8,10 @@
 import { describe, expect, it } from "vitest";
 import {
   BATCH_DAYS_MAX,
+  BIG_COOK_MEALS_MAX,
+  DINNER_MEALS_MAX,
+  PLAN_RESTARTS,
+  PLAN_RESTARTS_MIN,
   dishWords,
   planDays,
   sameDish,
@@ -146,21 +150,25 @@ describe("planDays (58e1)", () => {
       );
       expect(cook.portions).toBe(2 * eaters.length);
     }
-    /* Day 1's lunch comes before any dinner: cooked. The rest eat the dinner
-     * before, within the window. */
+    /* Day 1's lunch comes before any dinner: cooked. 59c (Dc1): the rest
+     * eat an earlier lunch's or dinner's cook where that scores better —
+     * no more cooks than "each lunch the dinner before" (six), each inside
+     * the window. */
     const lunches = plan.days.map(
       (day) => day.meals.find((meal) => meal.meal === "lunch")!.dishes[0],
     );
     expect(lunches[0].cook).toBeDefined();
-    expect(lunches.slice(1).every((lunch) => lunch.from !== undefined)).toBe(
-      true,
-    );
-    const dinnerCook = (day: number) =>
-      plan.days[day - 1].meals.find((meal) => meal.meal === "dinner")!.dishes[0]
-        .cook;
-    for (let day = 2; day <= 5; day++) {
-      expect(lunches[day - 1].from).toBe(dinnerCook(day - 1));
-    }
+    const mains = dishes.filter((each) => each.part !== "side");
+    expect(mains.filter((each) => each.cook).length).toBeLessThanOrEqual(6);
+    plan.days.forEach((day) => {
+      for (const meal of day.meals) {
+        const main = meal.dishes[0];
+        if (!main.from) continue;
+        const cook = plan.cooks.find((each) => each.id === main.from)!;
+        expect(cook.day).toBeLessThan(day.day);
+        expect(day.day - cook.day).toBeLessThanOrEqual(WEEK.leftoverDays);
+      }
+    });
   });
 
   it("keeps leftovers in the window, and not past it", () => {
@@ -445,9 +453,16 @@ describe("planDays (58e1)", () => {
             each.dishes.filter((d) => d.cook && d.part !== "side"),
           ),
       ).length;
-    /* Each lunch after Monday's is the dinner before. */
-    expect(cookedMains("lunch", plan)).toBe(1);
-    expect(cookedMains("dinner", plan)).toBe(7);
+    /* 59c (Dc1): a lunch or dinner eats any earlier one's leftovers, the
+     * planner choosing by score — 14 lunches and dinners, each cook
+     * feeding two, or three (`BIG_COOK_MEALS_MAX`: a recipe of 4 servings
+     * feeds three meals for one): at most eight cooks, at least five. */
+    const mainCooks = cookedMains("lunch", plan) + cookedMains("dinner", plan);
+    expect(mainCooks).toBeLessThanOrEqual(8);
+    expect(mainCooks).toBeGreaterThanOrEqual(5);
+    for (const cook of plan.cooks.filter((each) => each.meal !== "breakfast")) {
+      expect(cook.meals, cook.slug).toBeLessThanOrEqual(BIG_COOK_MEALS_MAX);
+    }
     /* A batch breakfast covers more than its own morning. */
     expect(cookedMains("breakfast", plan)).toBeLessThan(7);
     const batch = plan.cooks.filter((cook) => cook.batch);
@@ -542,16 +557,38 @@ describe("planDays (58e1)", () => {
       dish("stew", ["dinner"], 700, 40, { servings: 8 }),
       dish("roast", ["dinner"], 720, 45, { servings: 8 }),
     ];
+    /* For three (8 servings, under three meals' worth): each cook feeds
+     * two (59c, Dc1: a dinner now eats an earlier dinner); five dinners of
+     * two dishes need a third cook, which comes back — said, as a thin
+     * pool. */
     const plan = planDays(
-      { ...WEEK, days: 5, slots: ["dinner"], leftovers: true, leftoverDays: 4 },
+      {
+        ...WEEK,
+        days: 5,
+        slots: ["dinner"],
+        people: 3,
+        leftovers: true,
+        leftoverDays: 4,
+      },
       pool,
     );
-    const cooked = plan.cooks.map((cook) => cook.slug);
-    expect(new Set(cooked).size).toBe(cooked.length);
     const again = plan.days.flatMap((day) =>
       day.meals.flatMap((meal) => meal.dishes.filter((each) => each.from)),
     );
-    expect(again.length).toBe(3);
+    expect(again.length).toBe(2);
+    expect(plan.cooks).toHaveLength(3);
+    expect(plan.shortfalls).toEqual([
+      expect.stringMatching(/^Only 2 dinner recipes to choose from/),
+    ]);
+    /* For one, 8 servings feed three dinners (59c, `BIG_COOK_MEALS_MAX`):
+     * two cooks, no repeat. */
+    const one = planDays(
+      { ...WEEK, days: 5, slots: ["dinner"], leftovers: true, leftoverDays: 4 },
+      pool,
+    );
+    expect(one.cooks).toHaveLength(2);
+    expect(one.cooks.map((cook) => cook.meals).sort()).toEqual([2, 3]);
+    expect(one.shortfalls).toEqual([]);
   });
 
   it("places a named dish on its day and meal", () => {
@@ -592,7 +629,8 @@ describe("the pool (58e1)", () => {
     expect(planRoles(["breakfast"])).toEqual(["breakfast"]);
     expect(planRoles(["main"])).toEqual(["lunch", "dinner"]);
     expect(planRoles(["salad"])).toEqual(["lunch", "side"]);
-    expect(planRoles(["eggs"])).toEqual(["breakfast"]);
+    /* 59c (Dc2): an egg dish that is no main is a dinner too, at a cost. */
+    expect(planRoles(["eggs"])).toEqual(["breakfast", "dinner"]);
     expect(planRoles(["eggs", "main"])).toEqual(["lunch", "dinner"]);
     expect(planRoles(["dessert"])).toEqual([]);
     expect(planRoles(["dessert"], { desserts: true })).toEqual(["snack"]);
@@ -735,5 +773,309 @@ describe("a day plan's rows (58e1, D10)", () => {
         names: new Map(),
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("planDays (59c)", () => {
+  const KCAL = {
+    id: "w1",
+    text: "about 2,000 calories a day",
+    nutrient: "kcal" as const,
+    min: 1900,
+    max: 2100,
+    per: "day" as const,
+  };
+
+  it("lets a dinner eat an earlier dinner when the plan has no lunch, by score (Dc1)", () => {
+    const plan = planDays(
+      { ...WEEK, days: 4, slots: ["dinner"], leftovers: true },
+      widePool(),
+    );
+    const dinners = plan.days.map((day) => day.meals[0].dishes[0]);
+    const eaten = dinners.filter((each) => each.from && !each.cook);
+    expect(eaten.length).toBe(2);
+    for (const each of eaten) {
+      const cook = plan.cooks.find((c) => c.id === each.from)!;
+      expect(cook.meal).toBe("dinner");
+      expect(cook.slug).toBe(each.slug);
+    }
+    /* Each cook feeds two dinners at most. */
+    expect(plan.cooks.every((cook) => cook.meals <= 2)).toBe(true);
+    /* "No leftovers" still cooks every dinner. */
+    const fresh = planDays(
+      { ...WEEK, days: 4, slots: ["dinner"], leftovers: false },
+      widePool(),
+    );
+    expect(
+      fresh.days.every((day) => day.meals[0].dishes[0].cook !== undefined),
+    ).toBe(true);
+  });
+
+  it("never gives a dinner a lunch dish's leftovers (Dc1)", () => {
+    const pool = [
+      dish("salad-a", ["lunch"], 500, 30),
+      dish("salad-b", ["lunch"], 520, 31),
+      dish("salad-c", ["lunch"], 540, 32),
+      dish("stew", ["dinner", "lunch"], 700, 40),
+      dish("roast", ["dinner", "lunch"], 720, 42),
+      dish("curry", ["dinner", "lunch"], 680, 38),
+    ];
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const plan = planDays(
+        {
+          ...WEEK,
+          days: 5,
+          slots: ["lunch", "dinner"],
+          leftovers: true,
+          seed,
+        },
+        pool,
+      );
+      for (const day of plan.days) {
+        const dinner = day.meals.find((m) => m.meal === "dinner")!.dishes[0];
+        expect(dinner.slug.startsWith("salad"), `seed ${seed}`).toBe(false);
+      }
+    }
+  });
+
+  it("takes an egg dish as a dinner only when no main does better (Dc2)", () => {
+    const eggs = dish("frittata", ["breakfast", "dinner"], 640, 40, {
+      eggs: true,
+    });
+    const withMains = planDays(
+      { ...WEEK, days: 4, slots: ["dinner"], leftovers: false },
+      [...widePool(), eggs],
+    );
+    expect(
+      withMains.days.some((day) =>
+        day.meals[0].dishes.some((each) => each.slug === "frittata"),
+      ),
+    ).toBe(false);
+    /* Too few mains: the egg dish fills a dinner rather than a repeat. */
+    const fewMains = planDays(
+      { ...WEEK, days: 3, slots: ["dinner"], leftovers: false },
+      [
+        dish("stew", ["dinner"], 700, 40),
+        dish("roast", ["dinner"], 700, 42),
+        eggs,
+      ],
+    );
+    expect(
+      fewMains.days.filter((day) =>
+        day.meals[0].dishes.some((each) => each.slug === "frittata"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("says a must target's miss as a shortfall, and a nice one's as unmet (Dc4)", () => {
+    const thin = [
+      dish("toast", ["breakfast"], 200, 6),
+      dish("soup", ["lunch"], 250, 8),
+      dish("pasta", ["dinner", "lunch"], 500, 15),
+      dish("apple", ["snack"], 90, 0),
+    ];
+    const must = planDays({ ...WEEK, days: 2, targets: [KCAL] }, thin);
+    expect(must.shortfalls.filter((line) => /floor/.test(line))).toHaveLength(
+      2,
+    );
+    /* 59c review 1d: how far under, as the amounts are shown. */
+    for (const day of must.days) {
+      const kcal = must.shortfalls.find((line) =>
+        line.startsWith(`${day.weekday}:`),
+      )!;
+      const [, shown, gap] =
+        /^\w{3}: ([\d,]+) kcal, ([\d,]+) kcal under the 1,900 kcal floor \(about 2,000 calories a day\)\.$/.exec(
+          kcal,
+        )!;
+      const number = (text: string) => Number(text.replace(/,/g, ""));
+      expect(number(gap)).toBe(1900 - number(shown));
+    }
+    expect(must.unmet).toBeUndefined();
+    const nice = planDays(
+      { ...WEEK, days: 2, targets: [{ ...KCAL, kind: "nice" }] },
+      thin,
+    );
+    expect(nice.shortfalls.filter((line) => /floor/.test(line))).toEqual([]);
+    expect(nice.unmet).toEqual([
+      expect.stringMatching(
+        /^“about 2,000 calories a day” \(nice to have\) isn't met on Mon \([\d,]+ kcal, [\d,]+ kcal under\) and Tue \([\d,]+ kcal, [\d,]+ kcal under\)\.$/,
+      ),
+    ]);
+    /* The day's mark is the same fact either way. */
+    expect(nice.days.every((day) => day.meets.w1 === false)).toBe(true);
+  });
+
+  it("still aims for a nice target where the pool allows it (Dc4)", () => {
+    const plan = planDays(
+      { ...WEEK, targets: [{ ...KCAL, kind: "nice" }] },
+      widePool(),
+    );
+    for (const day of plan.days) expect(day.meets.w1, day.weekday).toBe(true);
+    expect(plan.unmet).toBeUndefined();
+  });
+
+  it("weighs a nice wish: a dish that misses it comes only when nothing else will, said (Dc5)", () => {
+    const nice = [{ id: "w9", text: "vegetarian" }];
+    const pool = [
+      dish("lentils", ["dinner"], 700, 40),
+      dish("beans", ["dinner"], 700, 40),
+      dish("pork", ["dinner"], 700, 40, { misses: ["w9"] }),
+    ];
+    const two = planDays(
+      { ...WEEK, days: 2, slots: ["dinner"], leftovers: false, nice },
+      pool,
+    );
+    expect(
+      two.days.flatMap((day) => day.meals[0].dishes.map((each) => each.slug)),
+    ).not.toContain("pork");
+    expect(two.unmet).toBeUndefined();
+    /* Three dinners, no leftovers: a repeat costs more than the miss. */
+    const three = planDays(
+      { ...WEEK, days: 3, slots: ["dinner"], leftovers: false, nice },
+      pool,
+    );
+    expect(three.unmet).toEqual([
+      expect.stringMatching(
+        /^“vegetarian” \(nice to have\) isn't met by pork \((Mon|Tue|Wed) dinner\)\.$/,
+      ),
+    ]);
+  });
+  it("lets a cook feed a third meal when its recipe makes three meals' servings, at a cost (59c review 2)", () => {
+    /* The same dinner a third night never beats a cook (0.1 + 0.15). */
+    const dinners = planDays(
+      { ...WEEK, slots: ["dinner"], leftovers: true },
+      widePool(),
+    );
+    for (const cook of dinners.cooks) {
+      expect(cook.meals, cook.slug).toBeLessThanOrEqual(DINNER_MEALS_MAX);
+    }
+    /* A dinner the next lunch and a later one: three meals of one cook. */
+    const days = planDays(
+      { ...WEEK, slots: ["lunch", "dinner"], leftovers: true },
+      widePool(),
+    );
+    expect(days.cooks.some((cook) => cook.meals === BIG_COOK_MEALS_MAX)).toBe(
+      true,
+    );
+    /* For two, 4 servings are two meals: never a third. */
+    const two = planDays(
+      { ...WEEK, slots: ["lunch", "dinner"], people: 2, leftovers: true },
+      widePool(),
+    );
+    for (const cook of two.cooks) {
+      expect(cook.meals, cook.slug).toBeLessThanOrEqual(DINNER_MEALS_MAX);
+    }
+  });
+
+  it("never merges a second cook into a first with no room left (De16, 59c review 2)", () => {
+    /* 2 servings for one: a cook feeds two meals. Wednesday's stew is no
+     * repeat (a 2-day window) and stays its own cook. */
+    const plan = planDays(
+      {
+        ...WEEK,
+        days: 3,
+        slots: ["dinner"],
+        leftovers: true,
+        noRepeatDays: 2,
+      },
+      [dish("stew", ["dinner"], 700, 40, { servings: 2 })],
+    );
+    expect(plan.cooks).toHaveLength(2);
+    for (const cook of plan.cooks) {
+      expect(cook.meals).toBeLessThanOrEqual(DINNER_MEALS_MAX);
+    }
+  });
+
+  it("holds a per-meal must on every meal, a miss costing as a day's does (Dc4, 59c review 6)", () => {
+    /* Muffins keep for four mornings but have 24.9 g protein, a hair under
+     * the floor; seven breakfasts meet it. */
+    const pool = [
+      dish("muffins", ["breakfast"], 420, 24.9, { servings: 12, batch: true }),
+      ...Array.from({ length: 7 }, (_, i) =>
+        dish(`eggs-${i}`, ["breakfast"], 400, 30 + i),
+      ),
+    ];
+    const target = {
+      id: "w1",
+      text: "breakfasts with at least 25 g protein",
+      nutrient: "protein" as const,
+      min: 25,
+      per: "meal" as const,
+      meal: "breakfast",
+    };
+    const ate = (plan: ReturnType<typeof planDays>) =>
+      plan.days.filter((day) =>
+        day.meals[0].dishes.some((each) => each.slug === "muffins"),
+      ).length;
+    const input = { ...WEEK, slots: ["breakfast"], leftovers: true };
+    /* A must: never the muffins, though they would save three cooks. */
+    expect(ate(planDays({ ...input, targets: [target] }, pool))).toBe(0);
+    /* Nice to have: the 0.4% miss weighs less than the cooks it saves. */
+    expect(
+      ate(planDays({ ...input, targets: [{ ...target, kind: "nice" }] }, pool)),
+    ).toBeGreaterThan(1);
+  });
+
+  it("gives a leftover dinner a fresh side when the targets want one (59c review 1a)", () => {
+    const plan = planDays(
+      {
+        ...WEEK,
+        days: 2,
+        slots: ["dinner"],
+        leftovers: true,
+        targets: [
+          {
+            id: "w1",
+            text: "at least 750 calories a day",
+            nutrient: "kcal",
+            min: 750,
+            per: "day",
+          },
+        ],
+      },
+      [
+        dish("stew", ["dinner"], 500, 30),
+        dish("salad-a", ["side"], 300, 5),
+        dish("salad-b", ["side"], 300, 5),
+      ],
+    );
+    for (const day of plan.days) expect(day.meets.w1, day.weekday).toBe(true);
+    const tuesday = plan.days[1].meals[0].dishes;
+    expect(tuesday.find((each) => each.part === "main")?.from).toBeDefined();
+    expect(tuesday.some((each) => each.part === "side" && each.cook)).toBe(
+      true,
+    );
+  });
+
+  it("plans the same days from the same seed, in 2 to 6 runs, stopping at a clean plan (59c review 1b)", () => {
+    const input = { ...WEEK, slots: ["lunch", "dinner"], leftovers: true };
+    const plan = planDays(input, widePool());
+    expect(planDays(input, widePool())).toEqual(plan);
+    /* No targets, no repeats: clean after the first two runs. */
+    expect(plan.runs).toBe(PLAN_RESTARTS_MIN);
+    /* A must the pool can't meet: every run is made, the best kept. */
+    const thin = planDays(
+      {
+        ...input,
+        days: 2,
+        targets: [
+          {
+            id: "w1",
+            text: "about 2,000 calories a day",
+            nutrient: "kcal",
+            min: 1900,
+            max: 2100,
+            per: "day",
+          },
+        ],
+      },
+      [
+        dish("soup", ["lunch", "dinner"], 300, 10),
+        dish("toast", ["lunch"], 200, 5),
+      ],
+    );
+    expect(thin.runs).toBe(PLAN_RESTARTS);
+    /* A trial run (no search) is one run. */
+    expect(planDays({ ...input, iterations: 0 }, widePool()).runs).toBe(1);
   });
 });

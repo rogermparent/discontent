@@ -7,7 +7,8 @@ import { expectNoViolations } from "../support/a11y";
  * 58e2: Settings › My days — what a whole-day plan from the curator starts
  * from when its ask doesn't say. It starts at the planner's own defaults,
  * refuses a target that names no nutrient, saves and loads what you set,
- * and goes back to the defaults (which the test leaves it at).
+ * and goes back to the defaults (which the test leaves it at). 59c: its
+ * targets as musts (off by default) and the 2,000 kcal default (on).
  */
 
 test.describe("My days", () => {
@@ -32,6 +33,14 @@ test.describe("My days", () => {
     await expect(meal("Breakfast")).toBeChecked();
     await expect(meal("Brunch")).not.toBeChecked();
     await expect(form.getByLabel("People", { exact: true })).toHaveValue("1");
+    const targetsMust = form.getByRole("checkbox", {
+      name: "Hold these targets as musts",
+    });
+    const calorieDefault = form.getByRole("checkbox", {
+      name: "Aim for about 2,000 kcal a day when nothing says",
+    });
+    await expect(targetsMust).not.toBeChecked();
+    await expect(calorieDefault).toBeChecked();
     await expect(save).toBeDisabled();
     await expectNoViolations(page);
 
@@ -51,6 +60,8 @@ test.describe("My days", () => {
     await targets.fill("about 2,000 calories a day\nat least 120 g protein");
     await form.getByLabel("Leftovers keep for (days)").fill("3");
     await form.getByLabel("Cooks a week (blank: no limit)").fill("4");
+    await targetsMust.click();
+    await calorieDefault.click();
     await save.click();
     await expect(page.getByTestId("my-days-status")).toHaveText(
       "Saved: lunch, dinner, pre-workout; for 2; 2 daily targets.",
@@ -75,6 +86,8 @@ test.describe("My days", () => {
     await expect(form.getByLabel("Cooks a week (blank: no limit)")).toHaveValue(
       "4",
     );
+    await expect(targetsMust).toBeChecked();
+    await expect(calorieDefault).not.toBeChecked();
 
     /* Back to the defaults, kept too. */
     await form.getByRole("button", { name: "Use the defaults" }).click();
@@ -86,5 +99,7 @@ test.describe("My days", () => {
     await expectHydrated(form.getByRole("button", { name: "Save" }));
     await expect(form).toContainText("Nothing saved yet");
     await expect(form.getByLabel("People", { exact: true })).toHaveValue("1");
+    await expect(targetsMust).not.toBeChecked();
+    await expect(calorieDefault).toBeChecked();
   });
 });

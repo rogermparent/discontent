@@ -241,6 +241,418 @@ the contract's 6 GB floor. CI is the gate.
 
 ### Results
 
+Branch `agent/59c-planner`. No new MCP tool (59 / 45 stay), no job kind, no
+`indexVersion` change, no content-repo write.
+
+**What landed** (paths under `websites/recipe-website/`):
+
+- **Leftovers to any later meal** (e03, Dc1) — `common/util/planDays.ts`.
+  - A lunch or dinner may eat any earlier lunch's or dinner's cook inside
+    the window, while the cook has room and its dish fits the meal: a
+    lunch-only salad is never a dinner (`fitsMeal`). A breakfast or snack
+    still eats only an earlier batch cook of the same meal (De14).
+  - A cook has room for its own meal and one more (`DINNER_MEALS_MAX` 2),
+    or two more when its recipe makes three meals' servings (servings ≥ 3
+    × people, `BIG_COOK_MEALS_MAX` 3; review 2). Each meal past the second
+    costs `LEFTOVER_THIRD_MEAL_COST` 0.15.
+  - The fixed "each lunch eats the latest dinner before it" step is gone.
+    In its place, a pass over lunches and dinners in the plan's order tries
+    each cook a meal may eat and keeps the best score. An open lunch always
+    eats one when one has room. A cooked dinner switches only when that
+    scores better. Lunches come before dinners in a day, so a plan with
+    lunches still mostly has dinner → next lunch, and a plan of dinners
+    gets dinner → a later dinner.
+  - The search gains a move that reassigns a leftover meal to another cook
+    it may eat. A swap (one dish, or two meals' dishes) is refused when a
+    meal eating its leftovers couldn't eat the new dish (`eatersFit`).
+  - Two weights break ties (`mealCosts`):
+    - `LEFTOVER_SAME_MEAL_COST` 0.1: a leftover eaten at the meal it was
+      cooked for (the same dinner two nights), for variety;
+    - `LEFTOVER_AGE_COST` 0.02 for each day past the next.
+      Both are under `COOK_COST` (0.25), so a leftover that saves a cook still
+      wins.
+  - After the search, a **polish** (`POLISH_ROUNDS` 3) tries each meal with
+    every dish of its pool's first `GREEDY_CANDIDATES` and every cook it may
+    eat, and (review 1a) each dinner's side added, swapped or taken off,
+    keeping the best.
+  - A leftover dinner may take a fresh side (review 1a): the search's side
+    move and the polish no longer skip it. Without that, a dinner that ate
+    an earlier one's was one main and nothing else, and a day of two
+    leftovers fell under its calories with nothing the search could add.
+  - **Multi-start** (review 1b, `planDays` over `planOnce`): up to
+    `PLAN_RESTARTS` 6 runs, each from its own greedy start on a seed
+    derived from the ask's (`restartSeed`: run 0 the ask's own, run k
+    `seed × 31 + k`), each searched and polished; the lowest score is
+    kept. After `PLAN_RESTARTS_MIN` 2 runs, the first clean plan stops the
+    rest: every daily target met (must and nice) and no dish cooked twice
+    inside the no-repeat window. No clock decides anything (the same ask
+    plans the same days); a run over `PLAN_SLOW_MS` 3 s is logged
+    (`console.warn`), never cut. A trial run (`iterations: 0`, the
+    follow-up's check) is one run. `DaysPlan.runs` says how many ran.
+  - De16's merge (a second cook of the same dish in the window becomes
+    leftovers of the first) now also needs room on the first cook
+    (review 2); it still skips a cook others eat from.
+  - A must's miss says how far off (review 1d): "Thu: 1,886 kcal, 14 kcal
+    under the 1,900 kcal floor (about 2,000 calories a day)"; a nice one's
+    `unmet` line too ("Fri (1,885 kcal, 15 kcal under)"). The tolerance
+    stays `PLAN_ABOUT`'s 5%.
+  - "No leftovers", the window and a cook budget work as before.
+- **Egg dishes at dinner** (e05, Dc2) — `planPool.ts`.
+  - An `eggs` dish that is no main, side or dessert (De9) is now a dinner
+    too: `isEggDish`, and `PoolDish.eggs`.
+  - As a dinner it costs `EGG_DINNER_COST` 0.5, which is more than a cook,
+    so a main comes first. It is taken only when the targets or a thin pool
+    make it the better plan.
+  - A light one gets a side, as any light main does.
+  - The answer's Assumed names each egg dinner ("An egg dish can be a
+    dinner too, though a main comes first: Shakshuka (Tue)"). The
+    breakfasts line says egg dishes may also be a dinner.
+- **About 2,000 kcal by default** (e07, Dc3) — `intents/planDays.ts`.
+  - `withCalorieDefault` adds "about 2,000 calories a day" (1,900–2,100 a
+    person) as a **nice** wish `by: "default"` (a new `WISH_BY` value). It
+    applies when nothing else sets a daily calorie target: not the ask, not
+    the model's read, not My days.
+  - It applies only when the plan's meals are a day's eating: dinner and at
+    least one other main meal — breakfast, brunch or lunch
+    (`plansWholeDays`; review 3: "I skip lunch" gets it too). A plan of
+    dinners alone, with snacks or not, gets none.
+  - It is not added to a run given its chips. A default chip the person
+    removed stays removed.
+  - The chip says **default**.
+  - The answer's Assumed says: "Nothing set a calorie target, so I aimed
+    for about 2,000 kcal a day a person, as a nice-to-have: change it on its
+    chip (or mark it Must), or set your own in Settings › My days, where the
+    default can be switched off."
+  - A calorie target in My days stands in for the default (58e2's rule,
+    nutrient by nutrient).
+- **Must on plan chips** (f04, Dc4–Dc7).
+  - **Nutrient targets.** `PlanTarget.kind` is `"must"` (or absent) or
+    `"nice"`.
+    - A must is scored as before: `MISS_COST` + 10 × the deviation, and a
+      miss is a shortfall.
+    - A nice target weighs its deviation alone (`NICE_WEIGHT` 10 × it). A
+      miss is said in `DaysPlan.unmet`, not in the shortfalls: "“about
+      2,000 calories a day” (nice to have) isn't met on Fri (1,885 kcal,
+      15 kcal under)."
+    - A per-meal target ("breakfasts with at least 25 g protein") weighs
+      each meal as a daily one weighs a day (review 6): a must's miss
+      `MISS_COST` + 10 × the deviation, a nice one's 10 × it. Per-meal
+      musts predate 59c (58e1); until now a must's miss weighed its
+      deviation alone (1×, less than a cook for a small miss), so a batch
+      breakfast a hair under the floor beat three cooks.
+    - The grid still marks the day ✗, muted, as "misses “…” (nice to
+      have)".
+  - **Diet and ingredient wishes.**
+    - A must filters, as before: `dietPool` keeps what the judge passes.
+    - A nice one is judged on its own over the same bounded lists. A dish it
+      rules out stays in the pool marked `misses`, and each meal eating it
+      costs `NICE_MISS_COST` 1. At most `NICE_DIETS_JUDGED_MAX` 3 nice
+      diet or ingredient wishes are judged (review 7): each is a judge call
+      a role. The rest are not weighed at all, and Assumed says so: "A
+      plan weighs at most 3 nice-to-have diet or ingredient wishes, so “no
+      mushrooms” wasn't weighed at all: mark it Must to hold it."
+    - With only nice diets, the pool is what was judged, so an unjudged
+      dish can't read as meeting the wish.
+    - The answer says which dishes miss it: "“vegetarian” (nice to have)
+      isn't met by Bo Ssam (Tue dinner, Wed lunch)."
+    - A follow-up's new diet rules kept dishes out only when it is a must.
+    - A follow-up's new or changed words take the ask's kinds
+      (`planWishChanges`, review 5): "make it high protein" is nice, "at
+      most 1,840 mg sodium" and "vegetarian" musts.
+  - **Defaults** (`wordsKind`, `withMyDaysTargets`):
+    - a nutrient read from the ask's words is a must when it carries a
+      number (Dh1), else nice ("high protein");
+    - a diet, an ingredient left out, a slot, leftovers or a component is a
+      must;
+    - My days' targets are nice unless **Hold these targets as musts** is
+      on — and a My days saved before 59c, with targets and no flag, reads
+      as on (review 8): its targets were musts and stay musts;
+    - the default calories are nice.
+  - A chip the person toggles becomes theirs (`toggledWishKind`, 58h): a
+    toggled default chip is `by: "you"`, while a My days chip stays
+    `settings`.
+  - **`WishChips` in plan mode** (`shapesPlan`).
+    - A nutrient, diet or ingredient chip has the Must toggle. So does Add
+      a wish's field, unless the words shape the plan.
+    - The meals, days, people, leftovers and a component **shape the
+      plan**: no toggle, and the chip says so. The legend says what must
+      and nice mean on a plan.
+    - The card adds a **Nice to have, not met** list between Shortfalls and
+      Assumed.
+- **Settings › My days** (`myDaysCheck.ts`, `MyDaysForm.tsx`): two
+  checkboxes, both checked by `parseMyDays`.
+  - **Hold these targets as musts** (`targetsMust`, off for targets saved
+    with it; a saved My days with targets and no flag reads as on).
+  - **Aim for about 2,000 kcal a day when nothing says** (`calorieDefault`,
+    on).
+  - The leftovers hint now says a lunch or dinner may eat an earlier one's.
+- **Cases w6 and w7** (`curator-cases.json`, pinned in
+  `curatorCases.test.ts`):
+  - **w6**: "Plan 4 days of dinners, leftovers welcome". Four days, dinner
+    only, no lunch, breakfast or snack, and at least one item eating `from`
+    a cook (a dinner's).
+  - **w7**: "Plan my week". `targets` and a new `defaultKcal`: the outcome
+    holds a daily kcal wish `by: "default"`, every day meets it, and the
+    answer says "2,000" (`defaultKcalNotes`). Its `good` says it depends on
+    the workstation's My days: a saved calorie target, or the default
+    switched off, fails it.
+  - `checkHeldDays`' targets check (review 4) goes target by target: a
+    must's miss needs a shortfall on its day naming the target; a nice
+    one's an `unmet` line naming the target and the day. An `unmet` line
+    never excuses a must.
+- **The dry run** (`scripts/plan-days-dry.ts`) applies the default as a run
+  with no My days does, unless `--no-calorie-default`. It prints the wishes
+  with their kinds and the `unmet` lines (`~`), and its measures gain the
+  day's kcal range and `unmet`.
+
+**Decisions**
+
+- **Dc1 — Leftovers go to any later lunch or dinner, by score** (amends
+  De13).
+  - A cook feeds its own meal and one more (`DINNER_MEALS_MAX`), or two
+    more when its recipe makes three meals' servings (`BIG_COOK_MEALS_MAX`,
+    review 2), unless a cook budget lifts the cap. Never a pot eaten all
+    week.
+  - The dish must fit the meal it is eaten at.
+  - Ties go to variety (0.1 for the same meal again) and freshness (0.02 a
+    day past the next).
+  - Breakfasts and snacks keep De14's batch rule.
+  - De16's merge (a second cook of the same dish in the window becomes
+    leftovers of the first) still skips a cook others eat from (its eaters
+    may sit past the first cook's window), and now also needs room on the
+    first cook: with a cap of 3 it would otherwise make a fourth meal.
+- **Dc2 — An egg dish is a dinner at a cost of 0.5.** That is twice a
+  cook's cost, so the planner picks a main whenever one fits as well, and
+  an egg dish when the targets or too few mains call for it. It is said in
+  Assumed. A ranking rule (mains first, eggs only when no main is left)
+  would ignore the targets.
+- **Dc3 — The calorie default applies to a day's eating only.**
+  - Dinner and at least one other main meal (breakfast, brunch or lunch)
+    must be planned (review 3). A 2,000 kcal day can't be met by dinners
+    alone, and holding dinners to it would fill the plan with misses.
+  - It is nice to have, `by: "default"`.
+  - It is not added to a run given its chips, so removing the chip turns it
+    off for that run. My days' checkbox turns it off for every plan.
+  - A My days calorie target, or one the ask names, stands in for it.
+- **Dc4 — Must or nice on a target.**
+  - Must: as before (`MISS_COST` 2 + 10 × the deviation; a shortfall).
+  - Nice: 10 × the deviation with no `MISS_COST`, said in `unmet`.
+  - A 1% nice miss costs 0.1; a cook's 0.25 is a 2.5% miss, about 50 kcal
+    on a 2,000 kcal day. So a plan takes a nice miss of up to ~50 kcal to
+    save a cook, and cooks again for more. A must never makes that trade:
+    any miss costs 2 first.
+  - Per-meal targets weigh each meal as a daily target weighs a day
+    (review 6): a must's miss `MISS_COST` + 10 × the deviation, a nice
+    one's 10 × it. Per-meal musts predate 59c (58e1); they weighed the
+    deviation alone (1×), so a small miss cost less than a cook.
+- **Dc5 — A nice diet is judged, kept and costed.** Each nice diet or
+  ingredient wish is judged on its own (one judge call per role and wish,
+  the same ≤ 24 lists as a must). A "no" marks the dish's `misses`; 1 a
+  meal eaten. With must and nice diets together, the must filters first
+  and the nice is judged on what passed. At most 3 nice ones are judged
+  (`NICE_DIETS_JUDGED_MAX`, review 7: at most 15 calls, 5 roles × 3); a
+  fourth and on are **not weighed at all** — not by words either, since
+  a dish's words can't tell "vegetarian" — and Assumed names them with
+  "mark it Must to hold it" (a must is one combined call a role).
+- **Dc6 — The defaults of a kind** (f04).
+  - From the ask's words: a nutrient with a number is a must (Dh1), one
+    without is nice; every other wish is a must.
+  - My days' targets are nice unless Settings says must.
+  - The default calories are nice.
+  - A chip the person toggled is theirs.
+  - The same wish read by the model (`settleDaysRead`) takes the same
+    kinds.
+- **Dc7 — Amends 58e2's De2-6: plan chips have the Must toggle,** except
+  the chips that shape the plan: meals, days, people, leftovers and a
+  component. Those say "shapes the plan" in place of the toggle. A plan
+  is built to them; there is nothing to weigh.
+- **Dc8 — Deterministic multi-start** (review 1b). Six runs at most, each
+  its own greedy start on `restartSeed(seed, k)`, the best score kept;
+  stop after two once one is clean (every daily target, must and nice,
+  met and no repeat). "Clean" counts nice targets too, a deliberate
+  widening of the review's "every must met": a nice miss is said, and
+  more runs often find a plan that meets it (w7's default) for a few
+  hundred ms. No wall-clock budget: a clock would make the same ask plan
+  different days on a busy machine. Over 3 s is logged only.
+- **Dc9 — A third meal from one cook** (review 2): only when the recipe
+  makes three meals' servings, and each meal past the second costs 0.15.
+  That is more than `LEFTOVER_SAME_MEAL_COST` 0.1, so the same dinner a
+  third night (0.1 + 0.15 = a cook's 0.25) never wins on its own; a
+  dinner eaten at the next lunch and a later one does when it saves a
+  cook. This is "could just be multiple dinners etc" with a limit.
+- **Dc10 — A leftover dinner may take a side** (review 1a). It had none
+  (58e1 put a side only on a cooked dinner), which made a day of
+  leftovers short of its calories with no move to fix it — the cause of
+  most of ask 1's misses once dinners could eat dinners. A side is its own
+  small cook, as on any dinner.
+- **Dc11 — My days saved before 59c keep their musts** (review 8): no
+  `targetsMust` flag and some targets reads as on; the form then saves
+  the flag, so only targets saved with it off are nice.
+
+**Dry run on the real repo** (read only, `plan-days-dry.ts`, 2026-12-03,
+after the review's fixes). Before is main's planner (58e1–58h), after is
+this branch. Asks 1–2 and 4–7 used `--start 2026-12-07`. Ask 3 was run
+from its own Sunday: with `--start` its chili lands on the last day and no
+dish can use it, before and after alike. Cooks are main + side; "met" is
+days meeting every daily target; "kcal" is a person's lowest–highest day.
+The planner took 0.24–0.99 s (main's: 0.05–0.43 s); every ask stopped
+after two runs.
+
+| Ask                                                          | Cooks before → after | Leftover meals | Met       | kcal before → after       | Notes after                                      |
+| ------------------------------------------------------------ | -------------------- | -------------- | --------- | ------------------------- | ------------------------------------------------ |
+| 1. A week, about 2,000 kcal, ≥ 120 g protein, skip breakfast | 10+7 → 9+7           | 11 → 12        | 7/7 → 7/7 | 1,920–2,020 → 1,950–2,090 | the first build's Thu miss (1,886) is gone       |
+| 2. A week of dinners for 4, lunches from the leftovers       | 8+4 → 7+7            | 6 → 7          | — → 7/7   | 250–1,730 → 1,940–2,080   | default applied and met every day                |
+| 3. Chili on Sunday, in three dishes                          | 13+4 → 12+3          | 15 → 16        | — → 7/7   | 870–2,090 → 1,910–2,050   | default applied                                  |
+| 4. Plan five high-protein dinners                            | 5+3 → 3+0            | 0 → 2          | 5/5 → 5/5 | 320–980 → 480–580         | dinners eat dinners; "high-protein" now nice     |
+| 5. A week for 2, no snacks, about 1,800 kcal each            | 10+3 → 9+3           | 11 → 12        | 7/7 → 7/7 | 1,720–1,880 → 1,720–1,890 |                                                  |
+| 6. Plan 4 days of dinners, leftovers welcome (w6)            | 4+3 → 2+2            | 0 → 2          | —         | —                         | Tue and Thu are the dinner before; no lunch rows |
+| 7. Plan my week (w7)                                         | 14+3 → 11+6          | 14 → 17        | — → 7/7   | 870–1,790 → 1,910–2,080   | default applied and met every day                |
+
+**Ask 1 over 30 seeds** (review 1c; seeds 1–30, `--start 2026-12-07`,
+each planner with its own pool code; main's planner was copied out of the
+repo for this and deleted after). "Both" is days meeting the kcal and the
+protein target; "clean" is all seven met with no repeat or same-day dish.
+
+| Planner                              | Days meeting both | Seeds 7/7 | Clean | Main cooks (avg) | ms avg (max) | Runs (avg) |
+| ------------------------------------ | ----------------- | --------- | ----- | ---------------- | ------------ | ---------- |
+| 58 (origin/main)                     | 198/210           | 20/30     | 17/30 | 11.0             | 169 (249)    | 1          |
+| 59c's first build (2 runs + polish)  | 201/210           | 21/30     | 18/30 | 10.1             | 342 (526)    | 1          |
+| 59c after review (multi-start, Dc10) | 210/210           | 30/30     | 30/30 | 8.9              | 481 (655)    | 2.0        |
+
+Dc10 is what lets the cap of 3 (Dc9) in: in a synthetic week (lunch,
+dinner, snack; about 2,000 kcal and ≥ 120 g protein; 20 seeds), the cap
+of 3 without sides on leftover dinners met 7/7 on 4 seeds, with them on
+all 20 (and in 2 runs each).
+
+**Tests** (stand-ins only, never a real model):
+
+- `test/planDays.test.ts`:
+  - De13's test: 14 lunches and dinners take 5–8 cooks, none feeding more
+    than three. "Cooks for two" no longer pins "each lunch the dinner
+    before": no more than six cooks, each leftover inside the window.
+  - De16's: for three (8 servings, a cap of 2), five dinners of two dishes
+    give two leftovers, three cooks and the thin-pool shortfall; for one
+    (a cap of 3), two cooks feeding two and three, no shortfall.
+  - `planRoles(["eggs"])` is breakfast and dinner.
+  - "planDays (59c)" tests:
+    - dinners eating dinners with no lunch slot, each cook feeding two at
+      most, and "no leftovers" cooking every one;
+    - a lunch-only dish never a dinner's leftovers, over five seeds;
+    - an egg dish not taken at dinner beside mains, and taken once when
+      only two mains are left;
+    - a must target's miss as a shortfall, with how far under, and a nice
+      one's as `unmet`, with the same day marks;
+    - a nice target still met where the pool allows;
+    - a nice wish's `misses`: avoided over two dinners, and said when a
+      third dinner can only repeat a dish or miss the wish;
+    - review 2: the same dinner never three nights, a cook feeding three
+      meals in a lunch-and-dinner week, never three for two people; a
+      merge never into a cook with no room;
+    - review 6: a per-meal must never takes a batch breakfast 0.1 g under
+      it, a nice one does;
+    - review 1a: a leftover dinner takes a fresh side to meet a target;
+    - review 1b: the same seed plans the same days, two runs when clean,
+      six when a must can't be met, one on a trial run.
+- `test/curatorPlanDays.test.ts`:
+  - w3's shape: at most one later lunch or dinner eats the chili itself
+    (with users that feed three meals, maybe none).
+  - `wordsKind` and the read's kinds.
+  - `withCalorieDefault`: a day's eating only — dinner and breakfast,
+    brunch or lunch, so "I skip lunch" gets it (review 3) — a named
+    target or My days' calories stand in, switched off, and a per-meal
+    limit not counting.
+  - `withMyDaysTargets` nice or must, and `plansWholeDays`.
+  - Review 7: four nice diets, three judged (one call each), the fourth
+    named in Assumed.
+  - End to end through `runAgentJob`:
+    - w6's shape, scored by `checkHeldDays`;
+    - w7's shape: the default chip, its target nice, Assumed's words, the
+      light seed's misses in `unmet` and none in the shortfalls, the
+      targets scorer passing and `defaultKcal` naming the misses; and
+      (review 4) the same outcome with the target made a must, or the
+      `unmet` line not naming it, failing the scorer;
+    - a run given a nice "vegetarian": the judge's "no" dishes kept, the
+      meatless one (2 servings, two dinners at most) planned, and the miss
+      said.
+  - `defaultKcalNotes`.
+- `test/curatorPlanFollow.test.ts`: `parseMyDays`' defaults and the two new
+  fields with their refusals; My days' targets are nice; a settings file
+  as 58e2 wrote it (targets, no flags) read through `readMyDays` as musts,
+  saved again as musts, and nice once saved with the flag off (review 8);
+  a follow-up's "high protein" nice and its number and diet musts
+  (review 5).
+- `test/curatorCases.test.ts`: w6 and w7 pinned, and `defaultKcal`'s
+  refusal.
+- `test/curatorWishChips.test.tsx` (jsdom), "WishChips on a plan":
+  - the Must toggle on a target and a diet, none on a slot or people,
+    which say "shapes the plan", and the default chip marked;
+  - toggling both and Run again's payload (`by: "you"`);
+  - Add a wish's Must offered for "no fish" and not for "no snacks".
+- Playwright:
+  - `curator-intents.spec.ts` "58e2: a whole-day plan as a day grid" now
+    expects two Must toggles; "I skip breakfast" and "2 days" shaping the
+    plan; the protein chip (My days') toggled to nice, with axe; and Run
+    again's `POST /api/agent` (route intercept) carrying `kind: "nice"`
+    for it.
+  - `my-days.spec.ts`: the two checkboxes' defaults, saved toggled, kept
+    across a reload and reset.
+
+**Gates run locally:** none of the suite runners (D7: MemAvailable was
+3.9–4.2 GB at each check; two early single-file vitest runs of
+`planDays.test.ts` went through `heavy.sh` before the gate was scripted).
+Each touched vitest file except the jsdom one ran under `tsx` with a
+`describe` / `it` / `expect` shim (vitest's own `expect` matchers on
+chai), all passing:
+
+- `planDays` 34/34;
+- `curatorPlanDays` 18/18, end to end through `runAgentJob` on a scratch
+  content directory;
+- `curatorPlanFollow` 25/25;
+- `curatorCases` 44/44; `agentMeasure` 17/17;
+- `curatorCompound` 21/21, `curatorPlanReplace` 26/26,
+  `curatorPlanRemove` 38/38.
+
+`curatorWishChips` (jsdom), typecheck, Playwright and any baseline are
+CI's. No screenshot is expected to move: the day grid's spec takes no
+screenshot, and My days' page has none.
+
+**Roger to confirm:**
+
+- Dc1/Dc9: a cook feeds two meals, or three when its recipe makes three
+  meals' servings (a 6-serving chili for two). The same dinner a third
+  night only when the targets call for it; dinner, the next lunch and a
+  later lunch when it saves a cook. A cook budget lifts the cap, as
+  before.
+- Dc1: with lunches in the plan, the planner mostly gives a dinner to the
+  next lunch, and sometimes a lunch's main to a later dinner, when that
+  saves a cook.
+- Dc10: a leftover dinner may get a fresh side (a salad with Tuesday's
+  stew), as a cooked dinner may. It had none before.
+- Dc2: an egg dish at dinner costs twice a cook, so it shows up only when
+  the mains can't do as well.
+- Dc3: the 2,000 kcal default is for a day's eating: dinner and another
+  main meal (breakfast, brunch or lunch). A plan of dinners alone gets
+  none — should it get a nice dinner share instead, about 600–800 kcal a
+  dinner?
+- Dc3: the default is nice to have. A day 15 kcal off is said ("15 kcal
+  under"), not held.
+- Dc4: a nice target trades against cooks: a miss up to about 50 kcal on
+  2,000 weighs less than one more cook.
+- Dc4: per-meal musts ("breakfasts with at least 25 g protein") now hold
+  each meal as a daily must holds a day; before, a small miss cost less
+  than a cook.
+- Dc5: a nice diet costs 1 a meal: the planner prefers a dish that meets it
+  even at the price of up to four more cooks, but not of a must target.
+  At most three nice diet wishes are weighed; a fourth is named in
+  Assumed and not weighed.
+- Dc6: "high protein" (no number) is nice on a plan now, from the ask or
+  a follow-up; it was must. A number is still must.
+- Dc11: My days' targets are nice unless you tick **Hold these targets as
+  musts** — except a My days you saved before 59c, which keeps them as
+  musts (the box shows ticked).
+- Dc8: up to six runs, stopping after two at a clean plan; 0.24–0.99 s of
+  planning on the real repo where main's took 0.05–0.43 s.
+
 ## 59b — Page labels (58 c01, c03, c04)
 
 ### Results

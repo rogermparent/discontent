@@ -69,7 +69,7 @@ describe("closeRecipeName (51a)", () => {
 describe("the case file (51a)", () => {
   const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
 
-  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2, 57d's v, 57a's u, u2, 58e1's w, w2, w3 and 58g's x, with Roger's own words for the first three", () => {
+  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2, 57d's v, 57a's u, u2, 58e1's w, w2, w3, 58e2's w4, w5, 59c's w6, w7 and 58g's x, with Roger's own words for the first three", () => {
     expect(cases.map((entry) => [entry.id, entry.kind])).toEqual([
       ["e", "new-imports"],
       ["f", "answer"],
@@ -97,6 +97,8 @@ describe("the case file (51a)", () => {
       ["w3", "days"],
       ["w4", "days"],
       ["w5", "days"],
+      ["w6", "days"],
+      ["w7", "days"],
       ["x", "new-imports"],
     ]);
     const ask = (id: string) => cases.find((entry) => entry.id === id)!.ask;
@@ -231,8 +233,26 @@ describe("the case file (51a)", () => {
       addWishes: ["no snacks"],
       noSlots: ["snack", "breakfast"],
     });
+    /* 59c: dinners eating dinners, and the default calories. */
+    expect(cases.find((entry) => entry.id === "w6")).toMatchObject({
+      kind: "days",
+      ask: "Plan 4 days of dinners, leftovers welcome",
+      days: 4,
+      slots: ["dinner"],
+      noSlots: ["lunch", "breakfast", "snack"],
+      fromItems: 1,
+    });
+    expect(cases.find((entry) => entry.id === "w7")).toMatchObject({
+      kind: "days",
+      ask: "Plan my week",
+      targets: true,
+      defaultKcal: true,
+    });
     const days = (extra: Record<string, unknown>) => () =>
       parseCases({ cases: [{ id: "x", ask: "x", kind: "days", ...extra }] });
+    expect(days({ defaultKcal: "yes" })).toThrow(
+      /defaultKcal is true or false/,
+    );
     expect(days({ follow: " " })).toThrow(/follow takes/);
     expect(days({ changes: ["Tue · Dinner"] })).toThrow(
       /goes with a follow-up/,
