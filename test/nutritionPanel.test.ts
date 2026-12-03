@@ -424,4 +424,29 @@ describe("the source page's own label beside the worked-out one (58c)", () => {
       nutritionPanelOf({ ...CAKE, nutrition: label({}) }, tables)!.page,
     ).toBeUndefined();
   });
+
+  it('names the page\'s bounds ("<1 g"), counted as half of them (59b)', () => {
+    const panel = nutritionPanelOf(
+      {
+        ...CAKE,
+        nutrition: {
+          ...label({ kcal: workedKcal, fat: 0.5, sugars: 12 }),
+          /* A mark on a nutrient the label lacks is not carried. */
+          lessThan: { fat: true, sodium: true },
+        },
+      },
+      tables,
+    )!;
+    expect(panel.page).toMatchObject({
+      values: { kcal: workedKcal, fat: 0.5, sugars: 12 },
+      lessThan: ["fat"],
+    });
+    /* The bound's half is what is compared. */
+    expect(panel.page!.compare).toMatchObject({ differs: false });
+    const plain = nutritionPanelOf(
+      { ...CAKE, nutrition: label({ kcal: 300 }) },
+      tables,
+    )!;
+    expect(plain.page).not.toHaveProperty("lessThan");
+  });
 });

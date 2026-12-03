@@ -64,6 +64,10 @@ import type {
   NutritionRecipeResult,
 } from "../../controller/curation/nutritionRecipe";
 import type { LinkedMode } from "../../controller/curation/linkedMode";
+import type {
+  NutritionBackfillOptions,
+  NutritionBackfillResult,
+} from "../../controller/curation/nutritionBackfill";
 import type { JobContext } from "../../controller/jobs/context";
 import type { EditResult } from "../../controller/llm/askEdit";
 import type {
@@ -435,6 +439,17 @@ export interface CuratorBackend {
     options?: LinkedScanOptions,
     run?: SeatRun,
   ): Promise<LinkedScanResult>;
+  /**
+   * `recipes nutrition-backfill` (59b): the source pages' own nutrition
+   * labels for the recipes with none — 58c's dry run, or with `apply`
+   * written (one commit per 25, resumable with `resume`). Over HTTP the
+   * editor runs the job and this follows it (`onStarted` names it), so a
+   * long apply never fights the editor's write lock.
+   */
+  nutritionBackfill(
+    options?: NutritionBackfillOptions,
+    run?: SeatRun & { onStarted?: (job: string) => void },
+  ): Promise<NutritionBackfillResult>;
   /**
    * "Edit with AI" over the stored recipe (47i), written nowhere: the
    * request answered by the local model (or the Claude API, `claude`),

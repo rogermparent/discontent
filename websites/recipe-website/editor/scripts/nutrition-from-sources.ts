@@ -1,8 +1,10 @@
 /*
  * How many of a collection's source pages carry their own nutrition label,
  * and how far it is from the worked-out one (58c). **A dry run only: it
- * never writes** — not a recipe, not an index, not a file. Applying a
- * backfill is Roger's call.
+ * never writes** — not a recipe, not an index, not a file. Since 59b the
+ * same dry run, and its apply, is `recipes nutrition-backfill`
+ * (`controller/curation/nutritionBackfill.ts`), which picks the page's
+ * node by the recipe's name as a label write does.
  *
  *   pnpm --filter recipe-editor exec tsx scripts/nutrition-from-sources.ts \
  *     --content-dir <dir> [--limit 40] [--seed 58] [--json]

@@ -79,7 +79,15 @@ export const LOCAL_TOOL_TEXT: Partial<Record<LocalToolName, LocalToolText>> = {
   recipe_create: {
     description:
       "Write a new recipe: {slug, url}. `dryRun: true` checks it and writes nothing ({slug, conflict}). Ingredients and instructions are lists of strings; keep `source` as the draft has it.",
-    omit: ["overwrite", "recipe.timelines", "recipe.date", "recipe.videoUrl"],
+    /* 59b: a page label is the importer's for a local run, so its
+     * verified `nutrition` stays out of qwen's view (and its token line). */
+    omit: [
+      "overwrite",
+      "recipe.timelines",
+      "recipe.date",
+      "recipe.videoUrl",
+      "recipe.nutrition",
+    ],
     refuse: [{ arg: "overwrite" }],
   },
   tag_list: {
@@ -234,10 +242,21 @@ export function localResult(name: string, result: unknown): unknown {
         isObject(recipe) ? without(recipe, ["recipe", "draft"]) : recipe,
       );
     }
-    return out;
+    return withoutDraftLabel(out);
   }
   if (name === "recipe_import" && result.dryRun === true && "draft" in result) {
-    return without(result, ["recipe"]);
+    return withoutDraftLabel(without(result, ["recipe"]));
   }
   return result;
+}
+
+/**
+ * 59b: the draft's page label left out of a local model's answer — its
+ * `recipe_create` view has no `nutrition` (`LOCAL_TOOL_TEXT`), and the
+ * numbers would only cost its token line.
+ */
+function withoutDraftLabel(out: Schema): Schema {
+  return isObject(out.draft) && "nutrition" in out.draft
+    ? { ...out, draft: without(out.draft, ["nutrition"]) }
+    : out;
 }

@@ -657,4 +657,243 @@ screenshot, and My days' page has none.
 
 ### Results
 
+Branch `agent/59b-page-labels`. No new MCP tool (59 / 45 stay), no
+`indexVersion` change; one new job kind (`nutrition-backfill`, 22 kinds)
+and one new route (`/api/nutrition-backfill`).
+
+**What landed** (paths under `websites/recipe-website/`):
+
+- **Verified page-label writes (c01, D2)** —
+  `editor/controller/curation/pageLabel.ts`.
+  - `RecipeInputSchema` and `RecipePatchSchema` take `nutrition`
+    (`PageLabelInputSchema`): `{source?: "page", perServing, servingSize?,
+readAt?, lessThan?}`, strict, at least one nutrient, no `null`. So
+    `recipe_create` / `recipe_update` (MCP and the curator's tools),
+    `/api/recipes` and `/api/recipe/<slug>`, and `create` / `update
+--file` all accept one. Both MCP descriptions say it is verified
+    against the source page; a patch's also says a move to another page
+    drops the old page's label.
+  - **What a write stores** is never what it sent. `verifyPageLabel`
+    reads the recipe's `source.url` again — `pacedRequest` (the site's
+    polite queue), `fetchPageStep` (the SSRF guard), `parsePage` — picks
+    the page's node as an import maps it (`pageNodeLabels`, 58c's Dc3),
+    and stores that node's label with `readAt` the time it was read. The
+    sent values are only compared (`labelDifferences`: ±5 kcal, ±1 g or
+    mg).
+  - **Refused, nothing written:**
+    - values beyond rounding, or a nutrient the page doesn't state:
+      `validation`, each named ("calories 260 kcal against the page's 200
+      kcal; iron 2 mg: the page states none");
+    - no source, a source that isn't a web page, or a video: `validation`;
+    - a page with no label, no recipe, or several recipes none of which is
+      this one: `validation`;
+    - a page that couldn't be read: `import_failed`, "…Nothing was
+      written; try again."
+  - Dry runs (`previewCreateRecipe` / `previewUpdateRecipe`) check it as
+    the write would.
+  - **An update** (`labelForWrite`): none sent keeps the stored label; the
+    stored label sent back (`recipe_get`'s, or within rounding of it) is
+    kept with no request; new values are checked; a patch that moves
+    `source` to another page (by `sourceUrlKey`) and sends none drops the
+    old page's label.
+  - **The page's reading stands for half an hour** in the process that read
+    it (`pageLabelMemo.ts`, on `globalThis`). `parsePage` remembers every
+    page an import, a dry run, `inspect`, a roundup or the form's import
+    reads; the check reads that before asking the site. So the form's Save
+    of an imported recipe, and inspect → create in the editor's curator,
+    ask the site once.
+  - **Drafts carry the label's values** (`toDraft`: `{source, perServing,
+servingSize}`), so `inspect --out draft.json` → `create --file`
+    keeps it — verified. A local model's view leaves it out: `recipe_create`
+    omits `recipe.nutrition` (`LOCAL_TOOL_TEXT`), and `page_inspect` /
+    an import dry run's `draft` drop it (`localResult`), so qwen's token
+    line is unchanged.
+  - **The edit form** (`actions/index.ts`, `savedLabel`): a create checks
+    the hidden field's label against the page (the import's own reading,
+    by the memo) and stores the page's; one that doesn't check is left
+    out and the recipe saved. An update keeps the stored label (the hidden
+    field carries it back, no request), drops it when the source moved to
+    another page, and checks a field made to say something else (kept as
+    stored when it doesn't check).
+  - **The picker's "Import N selected"** (the `form-batch` job): its picks
+    come back from the browser with their readings, a label included —
+    a door 58c's review didn't name. `checkedPickLabels` checks each against
+    the page (the memo) and drops, with a job-log warning, one that isn't
+    the page's.
+- **"1.200" and "<1 g" (c03)** — `common/util/pageNutrition.ts`.
+  - `readNutrientReading` reads a value as an amount, a bound ("<1 g",
+    "&lt;1 g", "< 1 g", "less than 1 g", "under 1g": half the bound,
+    `lessThan`), or a "1.200" both ways (`ambiguous`, in the nutrient's
+    unit, kJ and g → mg converted first).
+  - `resolveAmbiguous` keeps the one reading a serving can hold (Db7);
+    `pageNutritionOf` settles calories first, then the mg nutrients with
+    the label's other values as context (`isDish`).
+  - `PageNutrition.lessThan` marks each bound;
+    `checkPageNutrition` keeps the marks of the nutrients it keeps.
+  - The panel (`pagePanelOf` → `NutritionPagePanel.lessThan`, through
+    `panelForPicks`) shows "<1 g" in the page column, read as "less than
+    1 g"; the value counted and compared is 0.5.
+  - "1,5 g" reads 1.5 as before; "1.200 g" is still 1.2 g.
+- **The backfill's apply (c04)** —
+  `editor/controller/curation/nutritionBackfill.ts`, the
+  `nutrition-backfill` job, `recipes nutrition-backfill [--apply]
+[--limit N] [--resume] [--seed S]` (`cli/commands/nutritionBackfill.ts`)
+  and `/api/nutrition-backfill`.
+  - Without `--apply`, 58c's dry run (seeded sample, `--limit` 40, the
+    same report, `dryRun: true`, nothing written); its pages are now read
+    with the label check's node choice (by name), a page of several with
+    none named "which".
+  - With `--apply`: every candidate (58c's `candidatesOf`: food, a
+    source page, not a video, no label), one site at a time in turn
+    (`inTurnByHost`, slug order within a site), each page read on the
+    site's queue at the `batch` tier and its label picked as a write's is
+    (`readSourceLabel`).
+  - A label found is stored with `setPageLabel` (`recipes.ts`): the
+    stored record with `nutrition` laid on, no uploads, no text normalised
+    — the commit's diff is the label alone. A recipe that changed while its
+    page was read (gone, labelled, moved) is left and recorded `changed`.
+  - **One commit per 25 labels** (`BACKFILL_BATCH`), after their pages
+    are read, never while one is: "Add page nutrition labels: 25 recipes
+    (sallysbakingaddiction.com 9, kingarthurbaking.com 4, 6 more sites)".
+  - **The record**: `<jobs dir>/nutrition-backfill/<hash of the content
+dir>.json` holds each recipe's outcome (`written`, `no-label`,
+    `no-recipe`, `which`, `failed`, `changed`), saved as each is decided.
+    `--resume` skips what it holds except `failed`; without it an apply
+    starts a fresh record. `--limit` caps the pages read; the answer says
+    how many are left.
+  - **Cancel** (the job's Cancel, `recipes jobs cancel <id>`) ends the
+    wait for the next page; the labels already read are written and
+    committed on the way out, and the record kept.
+  - Through the editor: `POST /api/nutrition-backfill` starts the job
+    (202, `{job}`; `--apply` needs a write token), `GET ?job=` follows it.
+    The HTTP backend follows every 3 s; Ctrl-C stops following only. The
+    local backend runs it in-process (`--content-dir`).
+
+**Decisions** (amendments, 59b):
+
+- **Db1 — A page label is verified against a fresh reading of its page**
+  (D2): ±5 kcal and ±1 g or mg is the label's own rounding; what is
+  stored is the page's, read now. The client's `servingSize`, `readAt`
+  and `lessThan` are taken (so `recipe_get`'s label can be sent back) and
+  ignored.
+- **Db2 — The process's own reading stands for 30 minutes**
+  (`PAGE_LABEL_MEMO_MS`, 200 pages): what code read off the page, never
+  what a client sent, so the stored label is still the page's. Another
+  process asks the site.
+- **Db3 — The form never fails a save over a label.** A create's label
+  that doesn't check is left out (the backfill can add it later); an
+  update keeps the stored one. Nobody typed it, and a site that is down
+  must not stop a recipe being saved.
+- **Db4 — A label goes with its page.** A patch (or a form save) that moves
+  `source` to another page drops the stored label unless it sends one,
+  which is checked against the new page. `nutrition: null` stays refused.
+- **Db5 — A draft carries the label's values** (amends 58c's Dc1: "a
+  create takes none"). The local model's view drops them.
+- **Db6 — On a page of several recipes** the label is the node named as
+  the recipe (letters and digits, "recipe" dropped); with values sent and
+  no name match, the node they match; else refused (`which`).
+- **Db7 — Amends Dc5.**
+  - "<1 g" (and "< 1 g", "less than 1 g", "under 1g", any unit) reads as
+    half the bound, `lessThan`; shown as the page wrote it, counted as the
+    half. A bound of 0, or a bound on a "1.200", doesn't read.
+  - A "1.200" (a dot, three digits, a non-zero lead) for kcal or mg is read
+    both ways, converted to the nutrient's unit, and a reading is held
+    when it is within the nutrient's cap and, for the decimal one, not
+    under 5: always for calories, and for sodium, potassium, calcium and
+    cholesterol when the label is a dish's (≥ 50 kcal, or ≥ 10 g of fat,
+    carbohydrate and protein). Exactly one held is the value; both or
+    neither is dropped, as before.
+  - So "1.200 kcal" is 1,200, "5.021 kJ" 1,200 kcal, "12.500 kcal" 12.5
+    (12,500 is past the cap), "1.200 mg" of iron 1.2, of sodium on a dish
+    1,200, of sodium alone on a label that says nothing else dropped; "1.200
+    g" of sodium 1,200 mg; "5.000 kcal" dropped.
+  - The brief's "< 1 mg" can't apply as written: the decimal reading of a
+    "1.200" is at least 1. The floor is 5, the calories'.
+- **Db8 — The picker's batch checks its picks' labels** (the door above),
+  as the form's create does: dropped when they aren't the page's.
+- **Db9 — The apply reads first and commits after**, 25 to a commit, so
+  the write lock is held for the writes alone (`withBatchCommit`'s rule).
+  A batch of fewer is committed at the end, at a cancel, or after a
+  failure. Its job is `batch` tier on the `site` resource, so a person's
+  import goes first.
+- **Db10 — `--resume` asks failed pages again**, not the rest it decided;
+  a recipe labelled since is no candidate either way, so an apply run
+  twice writes nothing the second time.
+
+**Dry run on the real repo** (read only, 2026-12-03,
+`recipes nutrition-backfill --limit 5 --content-dir <the content repo>`,
+the CLI in-process; the content repo's HEAD `cb40dda4` and its clean tree
+were the same after; the job record went to a scratch `RECIPE_JOBS_DIR`):
+
+- Candidates 580 (skipped: drink 263, no source 164, video 9, has a label
+  5 — imports since 58c).
+- 5 pages on 4 sites, 1 failed (carrot-ginger-soup: fetch failed); a
+  Recipe node 4; a label 2 (ultimate-egg-salad-sandwich 369 kcal against
+  484 worked out, servings ≈; croque-monsieur 658 against 531); no label 2
+  (Sally's christmas-sugar-cookies, peppermint-bark).
+
+**Tests** (stubbed `fetch`, no network, no model):
+
+- New `test/pageLabelWrites.test.ts` (a scratch git repository):
+  - a create stores the page's label (not the sent one, within rounding),
+    `readAt` now, one request;
+  - refusals: values beyond rounding (named), no source / not a page / a
+    video (no request), no label, no recipe, HTTP 500 and a thrown fetch
+    ("try again"); nothing written;
+  - a dry run checks; import dry run → create from its draft asks once
+    (the memo);
+  - an update sending the stored label back asks nothing; new values are
+    checked; a move to another page drops it, another spelling of the
+    same page keeps it;
+  - `pickPageLabel` (by name, by values, `which`, `no-label`,
+    `no-recipe`), `labelDifferences`, `labelForWrite`,
+    `checkedPickLabels`;
+  - the apply: two commits for three labels at a batch of 2, their
+    messages, `nutrition` the only change, the record; a cancel during the
+    first page commits it, `--resume` writes the rest, a second
+    `--resume` asks only the failed page and commits nothing; `--limit`
+    and `left`; a recipe moved while its page was read is `changed`; the
+    dry run writes nothing and no record; the commit message's sites.
+- `test/pageNutrition.test.ts`: the bounds and the "1.200" cases read
+  (and the ones that still don't); the block settling sodium, potassium,
+  iron, cholesterol and grams of sodium; `lessThan` kept by
+  `checkPageNutrition`; the draft's label and the schemas' new field (and
+  what they still refuse).
+- `test/pageNutritionWrites.test.ts`: the drafts now carry the label; the
+  made-up label is refused for its missing source.
+- `test/nutritionPanel.test.ts`: the panel's `lessThan`, the half compared.
+- `test/jobs.test.ts`: the new kind, its label, `batch` tier and `site`.
+- No Playwright: the form shows nothing new, and the panel's "<1 g" is a
+  data-level change (`nutrition.spec.ts`'s naan states "1g").
+
+**Gates run locally:** none of the suite runners — MemAvailable was
+2.4–5.7 GB at every check, under the 6 GB floor. ESLint and Prettier on
+the changed files. The touched vitest files ran under `tsx` with a
+`describe` / `it` / `expect` shim (vitest's own matchers on chai):
+`pageLabelWrites` 19/19, `pageNutrition` 85/85, `pageNutritionWrites`
+6/6, `nutritionPanel`'s page-label block 5/5, `jobs`' kind test 1/1,
+`linkedImport` 13/13; `curation` 90/105, `agentTools` 11/12, `mcp` 39/40
+and `agentLocal` 14/15 with every failure the shim's (spies and fake
+timers it lacks) — `curation`'s D8 import boundary among the passes. The
+agent tools now measure 21,539 schema chars + 31,844 description chars.
+Typecheck, vitest and Playwright are CI's.
+
+**For the run after merge** (the orchestrator's, after the workstation
+update): `RECIPE_API_URL=<the workstation editor> RECIPE_API_TOKEN=<a write
+token> pnpm --silent recipes nutrition-backfill --apply` (about 580 pages;
+Sally's ~1 h at 15 s). `recipes jobs log <job> --follow` shows each page;
+`--apply --resume` carries on after a cancel.
+
+**Roger to confirm:**
+
+- Db3: a label on the form that doesn't check is dropped without a word
+  (create), or the stored one kept (update) — never a failed save.
+- Db4: moving a recipe's source to another page drops its page label.
+- Db5: `inspect` drafts carry the label, so a create from one reads the
+  page again (once a half hour in the editor).
+- Db7: "<1 g" stored as 0.5 and shown "<1 g"; a "1.200" settled by what a
+  serving can hold, with 5 as the floor for calories and the dish mg
+  nutrients; "12.500 kcal" reads 12.5.
+- Db10: `--resume` asks failed pages again.
+
 ## Close-out

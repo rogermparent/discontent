@@ -27,6 +27,7 @@ import type {
   InstructionGroup,
 } from "recipe-website-common/controller/types";
 import { AISLES } from "recipe-website-common/util/aisles";
+import type { PageNutrient } from "recipe-website-common/util/pageNutrition";
 import { SCALE_MESSAGE, isValidScale } from "recipe-website-common/util/scale";
 import {
   PLAN_COOK_ID,
@@ -257,6 +258,50 @@ export const NotesSchema = z
   .max(NOTES_MAX, { error: `At most ${NOTES_MAX} notes` })
   .transform((notes) => cleanNotes(notes));
 
+/** One nutrient a serving, in the label's unit (kcal, g or mg). */
+const nutrientAmount = () => z.number().nonnegative().optional();
+
+/**
+ * A page label sent with a write (59b, Roger's c01): verified, never stored
+ * as sent — the write reads the recipe's source page again and stores what
+ * it publishes (`labelForWrite`, D2), refusing values that differ beyond
+ * the label's rounding. `readAt` and `lessThan` are taken so `recipe_get`'s
+ * label can be sent back, and ignored: the page's reading sets them.
+ */
+export const PageLabelInputSchema = z
+  .strictObject({
+    source: z.literal("page").optional(),
+    perServing: z
+      .strictObject({
+        kcal: nutrientAmount(),
+        fat: nutrientAmount(),
+        satFat: nutrientAmount(),
+        transFat: nutrientAmount(),
+        unsatFat: nutrientAmount(),
+        cholesterol: nutrientAmount(),
+        sodium: nutrientAmount(),
+        carbs: nutrientAmount(),
+        fiber: nutrientAmount(),
+        sugars: nutrientAmount(),
+        protein: nutrientAmount(),
+        potassium: nutrientAmount(),
+        calcium: nutrientAmount(),
+        iron: nutrientAmount(),
+      } satisfies Record<PageNutrient, unknown>)
+      .refine(
+        (values) => Object.values(values).some((value) => value !== undefined),
+        { error: "A page label states at least one nutrient" },
+      ),
+    servingSize: z.string().optional(),
+    readAt: z.number().optional(),
+    lessThan: z.record(z.string(), z.boolean()).optional(),
+  })
+  .describe(
+    "The source page's own nutrition label, a serving (kcal, g, mg). Checked: the write reads source.url again and stores what that page publishes.",
+  );
+
+export type PageLabelInput = z.infer<typeof PageLabelInputSchema>;
+
 export const RecipeInputSchema = z.strictObject({
   name: z.string().min(1, "A recipe needs a name"),
   slug: z.string().optional(),
@@ -277,6 +322,8 @@ export const RecipeInputSchema = z.strictObject({
   drink: DrinkSpecSchema.optional(),
   /** The recipe's own notes (47j), after the steps. */
   notes: NotesSchema.optional(),
+  /** The source page's label (59b): verified against the page, never stored as sent. */
+  nutrition: PageLabelInputSchema.optional(),
   /** Downloaded into the recipe's uploads directory, never stored verbatim. */
   imageImportUrl: z.string().optional(),
   /** A video the site links rather than hosts. */
@@ -352,6 +399,12 @@ export const RecipePatchSchema = z.strictObject({
   drink: DrinkSpecSchema.nullable().optional(),
   /** Replaces every note (47j); `null` or `[]` clears them. */
   notes: NotesSchema.nullable().optional(),
+  /**
+   * The source page's label (59b), verified against the page. Not
+   * nullable: a label goes only with its page (a patch that moves
+   * `source` to another page drops it).
+   */
+  nutrition: PageLabelInputSchema.optional(),
   /** A URL replaces the image; `null` clears it, as `clearImage` does (26a). */
   imageImportUrl: z.string().nullable().optional(),
   /** Remove the image. Loses to an `imageImportUrl` in the same patch. */

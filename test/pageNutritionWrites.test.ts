@@ -136,8 +136,9 @@ describe("an import keeps the page's own label (58c)", () => {
     });
     if (!("dryRun" in result)) throw new Error("expected a dry run");
     expect(result.recipe.nutrition?.perServing).toEqual(NAAN_PER_SERVING);
-    /* The draft is create-ready, and a create takes no label (Dc1). */
-    expect(result.draft).not.toHaveProperty("nutrition");
+    /* 59b: the draft is create-ready, its label's values included — a
+     * create checks them against the page (pageLabelWrites.test.ts). */
+    expect(result.draft.nutrition?.perServing).toEqual(NAAN_PER_SERVING);
   });
 
   it("stores none when the page states none", async () => {
@@ -163,7 +164,9 @@ describe("an import keeps the page's own label (58c)", () => {
     expect((await readRecipeFile("garlic-naan")).nutrition).toEqual(label);
   });
 
-  it("a create or an update by hand (a client, a model) can't write one", async () => {
+  it("a create or an update by hand (a client, a model) can't make one up (59b)", async () => {
+    /* No source page to read it off: refused (pageLabelWrites.test.ts has
+     * the rest of 59b's checks). */
     await expect(
       createRecipe(ctx, {
         name: "Made up",
@@ -183,12 +186,15 @@ describe("an import keeps the page's own label (58c)", () => {
   });
 });
 
-describe("inspect shows the page's label, read-only (58c)", () => {
-  it("in the mapped recipe, never in the draft", async () => {
+describe("inspect shows the page's label (58c)", () => {
+  it("in the mapped recipe, and since 59b its values in the draft", async () => {
     stubPage(naanHtml(NAAN_NUTRITION));
     const result = await inspectUrl(PAGE_URL, { llm: "off" });
     expect(result.recipe?.nutrition?.perServing).toEqual(NAAN_PER_SERVING);
-    expect(result.draft).toBeDefined();
-    expect(result.draft).not.toHaveProperty("nutrition");
+    expect(result.draft?.nutrition).toEqual({
+      source: "page",
+      perServing: NAAN_PER_SERVING,
+      servingSize: "1 piece (70g)",
+    });
   });
 });

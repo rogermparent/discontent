@@ -50,6 +50,8 @@ export const JOB_KIND_NAMES = [
   "shopping-tidy",
   /* 50e: recipes already here, read again for the recipes they link. */
   "linked-scan",
+  /* 59b: the source pages' own nutrition labels, read (and with apply, written). */
+  "nutrition-backfill",
 ] as const;
 
 /**

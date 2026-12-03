@@ -299,6 +299,22 @@ export function createLocalBackend({
         run,
       );
     },
+    /* 59b: a dry run reads pages and writes nothing — no identity then. */
+    async nutritionBackfill(options = {}, run) {
+      if (options.apply) await guard();
+      const { corpusOf } = await import("../../controller/jobs/kinds");
+      return runSeat(
+        {
+          kind: "nutrition-backfill",
+          ...corpusOf(ctx),
+          ...(options.apply ? { apply: true } : {}),
+          ...(options.limit !== undefined ? { limit: options.limit } : {}),
+          ...(options.resume ? { resume: true } : {}),
+          ...(options.seed !== undefined ? { seed: options.seed } : {}),
+        },
+        run,
+      );
+    },
     /* 51f: a dry run writes nothing — no identity then. */
     async gramsForRecipe(slug, options = {}) {
       if (!options.dryRun) await guard();

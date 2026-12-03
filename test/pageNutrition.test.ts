@@ -104,14 +104,31 @@ describe("readNutrientValue: schema.org strings in 58a's units", () => {
     ["1.25 g", "g", 1.25],
     ["450 mg", "g", 0.45],
     ["150mcg", "mg", 0.15],
+    /* 59b (c03): a bound is half of it — "<1 g" is 0.5 g. */
+    ["<1 g", "g", 0.5],
+    ["&lt;1 g", "g", 0.5],
+    ["< 1 g", "g", 0.5],
+    ["less than 1 g", "g", 0.5],
+    ["Less than 1g", "g", 0.5],
+    ["under 1g", "g", 0.5],
+    ["<5 mg", "mg", 2.5],
+    ["< 0.5 g", "g", 0.25],
+    /* 59b (c03): "1.200 kcal" can't be 1.2 a serving, so it is 1,200 —
+       in kJ too; one that can't be thousands (past the cap) is a decimal. */
+    ["1.200 kcal", "kcal", 1200],
+    ["1.250", "kcal", 1250],
+    ["5.021 kJ", "kcal", 1200],
+    ["12.500 kcal", "kcal", 12.5],
+    /* A decimal comma reads as before. */
+    ["1,5 g", "g", 1.5],
+    /* Grams were never ambiguous: "1.200 g" is 1.2 g. */
+    ["1.200 g", "g", 1.2],
   ] as const)("%j as %s is %d", (raw, unit, expected) => {
     expect(readNutrientValue(raw, unit)).toBe(expected);
   });
 
   it.each([
-    ["<1 g", "g"],
-    ["&lt;1 g", "g"],
-    ["less than 1 g", "g"],
+    ["<0 g", "g"],
     ["1/2 g", "g"],
     ["a pinch", "g"],
     ["-5 g", "g"],
@@ -121,10 +138,13 @@ describe("readNutrientValue: schema.org strings in 58a's units", () => {
     ["13 %DV", "g"],
     ["100 %", "g"],
     ["13 % DV", "mg"],
-    /* "1.200" is thousands in Europe, 1.2 elsewhere: dropped, not guessed
-       (kcal and mg only; "0.125 mg" and "1.5 mg" read). */
+    /* "1.200 mg" alone is either: only the block can settle it (59b,
+       `pageNutritionOf`), so a value by itself doesn't read. Nor do calories
+       both of whose readings could be a serving's ("5.000"), nor a bound
+       on an ambiguous number. */
     ["1.200 mg", "mg"],
-    ["1.250", "kcal"],
+    ["5.000 kcal", "kcal"],
+    ["<1.200 mg", "mg"],
     /* Grams of calories: another kind of unit. */
     ["9 g", "kcal"],
     ["250 kcal", "mg"],
@@ -157,9 +177,81 @@ describe("pageNutritionOf: a JSON-LD block, checked", () => {
       ),
     ).toEqual({
       source: "page",
-      perServing: { fat: 9, protein: 12 },
+      perServing: { fat: 9, sodium: 2.5, protein: 12 },
+      /* 59b: "<5 mg" is read, as half its bound, and marked. */
+      lessThan: { sodium: true },
       readAt: READ_AT,
     });
+  });
+
+  it('settles a European "1.200" by what a serving can hold (59b, c03)', () => {
+    expect(
+      pageNutritionOf(
+        {
+          calories: "1.200 kcal",
+          fatContent: "45 g",
+          carbohydrateContent: "80 g",
+          sodiumContent: "1.200 mg",
+          potassiumContent: "2.500 mg",
+          /* 1,200 mg of iron is past its cap: the decimal reading. */
+          ironContent: "1.200 mg",
+          /* 12,500 mg is past cholesterol's cap: 12.5 mg. */
+          cholesterolContent: "12.500 mg",
+        },
+        READ_AT,
+      )?.perServing,
+    ).toEqual({
+      kcal: 1200,
+      fat: 45,
+      carbs: 80,
+      sodium: 1200,
+      potassium: 2500,
+      iron: 1.2,
+      cholesterol: 12.5,
+    });
+    /* On a label that says nothing of a dish, 1.2 mg of sodium could be
+       right: it stays unread, as before. */
+    expect(
+      pageNutritionOf({ sodiumContent: "1.200 mg", fatContent: "1 g" }, READ_AT)
+        ?.perServing,
+    ).toEqual({ fat: 1 });
+    /* A dish by its macros alone (10 g of fat, carbohydrate and protein). */
+    expect(
+      pageNutritionOf(
+        { sodiumContent: "1.200 mg", proteinContent: "12 g" },
+        READ_AT,
+      )?.perServing,
+    ).toEqual({ sodium: 1200, protein: 12 });
+    /* Grams of sodium: 1.2 g is 1,200 mg; 1,200 g is past the cap. */
+    expect(
+      pageNutritionOf({ sodiumContent: "1.200 g", calories: "200" }, READ_AT)
+        ?.perServing,
+    ).toEqual({ kcal: 200, sodium: 1200 });
+  });
+
+  it('reads "<1 g" as 0.5, marked, and counts it as 0.5 (59b, c03)', () => {
+    const label = pageNutritionOf(
+      {
+        calories: "90",
+        fatContent: "<1 g",
+        sugarContent: "less than 1 g",
+        carbohydrateContent: "20 g",
+      },
+      READ_AT,
+    );
+    expect(label).toEqual({
+      source: "page",
+      perServing: { kcal: 90, fat: 0.5, carbs: 20, sugars: 0.5 },
+      lessThan: { fat: true, sugars: true },
+      readAt: READ_AT,
+    });
+    /* A stored label keeps its marks, for the nutrients it still has. */
+    expect(
+      checkPageNutrition({
+        ...label,
+        lessThan: { fat: true, sugars: "yes", sodium: true },
+      }),
+    ).toEqual({ ...label, lessThan: { fat: true } });
   });
 
   it("drops a value past its cap, and a part bigger than its whole", () => {
@@ -423,24 +515,38 @@ describe("the import keeps the page's label (mapRecipePage)", () => {
     expect(merged).not.toHaveProperty("nutrition");
   });
 
-  it("a draft carries none, and the write schemas take none (Dc1)", () => {
+  it("a draft carries the label's values, and the write schemas take them to check (59b)", () => {
     const mapped = mapRecipePage(
       URL_,
       parseRecipePage(pageHtml([KATSUDON_NODE]), URL_),
     )!;
-    expect(toDraft(mapped)).not.toHaveProperty("nutrition");
+    const draft = toDraft(mapped);
+    expect(draft.nutrition).toEqual({
+      source: "page",
+      perServing: KATSUDON_LABEL.perServing,
+      servingSize: "1 serving",
+    });
+    /* The draft is create-ready. */
     expect(
-      RecipeInputSchema.safeParse({
-        name: "Katsudon",
-        nutrition: KATSUDON_LABEL,
+      RecipeInputSchema.safeParse({ ...draft, name: "Katsudon" }).success,
+    ).toBe(true);
+    /* `recipe_get`'s label can be sent back as it is. */
+    expect(
+      RecipePatchSchema.safeParse({
+        nutrition: { ...KATSUDON_LABEL, lessThan: { fat: true } },
       }).success,
-    ).toBe(false);
-    expect(
-      RecipePatchSchema.safeParse({ nutrition: KATSUDON_LABEL }).success,
-    ).toBe(false);
-    expect(RecipePatchSchema.safeParse({ nutrition: null }).success).toBe(
-      false,
-    );
+    ).toBe(true);
+    /* Strict otherwise: no empty label, no unknown nutrient, no null. */
+    for (const nutrition of [
+      null,
+      { perServing: {} },
+      { perServing: { kcal: 100, zinc: 3 } },
+      { perServing: { kcal: -1 } },
+      { source: "model", perServing: { kcal: 100 } },
+      { perServing: { kcal: 100 }, extra: true },
+    ]) {
+      expect(RecipePatchSchema.safeParse({ nutrition }).success).toBe(false);
+    }
   });
 });
 

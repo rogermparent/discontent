@@ -195,9 +195,14 @@ export function pagePanelOf(
   if (Object.keys(values).length === 0) return undefined;
   const worked = rows.find((row) => row.key === "kcal")?.perServing;
   const diff = labelDifference(values.kcal, worked);
+  /* 59b: "<1 g" — counted as 0.5, shown as the page wrote it. */
+  const lessThan = PAGE_NUTRIENTS.filter(
+    (key) => page.lessThan?.[key] === true && key in values,
+  );
   return {
     ...(page.servingSize ? { servingSize: page.servingSize } : {}),
     values,
+    ...(lessThan.length > 0 ? { lessThan } : {}),
     ...(diff
       ? {
           compare: {

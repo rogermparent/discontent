@@ -10,7 +10,7 @@ import type { LinkedLineMark } from "./linkedLines";
 import { createIngredient, normalizeIngredientText } from "./parseIngredients";
 import { dropBlankSteps } from "./blankRows";
 import { dropsBareYield, siteLabel } from "./siteNames";
-import { pageNutritionOf } from "./pageNutrition";
+import { pageNutritionOf, type PageNutrition } from "./pageNutrition";
 import { parseDurationToMinutes } from "./isoDuration";
 import { normalizeTags } from "../controller/normalizeTags";
 import {
@@ -666,6 +666,36 @@ export function mapRecipeNodes(
       { ok },
     );
     return recipe ? [recipe] : [];
+  });
+}
+
+/** One Recipe node of a page: its name, and its label when it has one (59b). */
+export interface PageNodeLabel {
+  name?: string;
+  nutrition?: PageNutrition;
+}
+
+/**
+ * A page's recipes and their labels, as an import maps them (59b, for a
+ * label write's check): each of the page's own Recipe nodes when it
+ * publishes several (38c, `pageRecipeNodes`), else its first, as
+ * `mapRecipePage` reads it.
+ */
+export function pageNodeLabels(
+  url: string,
+  page: ParsedRecipePage,
+  readAt: number,
+): PageNodeLabel[] {
+  const own = pageRecipeNodes(url, page);
+  const nodes = own.length >= 2 ? own : page.recipeNodes.slice(0, 1);
+  return nodes.map((node) => {
+    const { name, nutrition: raw } = node as RecipeLD;
+    const named = typeof name === "string" ? decodeName(name) : undefined;
+    const nutrition = pageNutritionOf(raw, readAt);
+    return {
+      ...(named ? { name: named } : {}),
+      ...(nutrition ? { nutrition } : {}),
+    };
   });
 }
 

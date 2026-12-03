@@ -93,6 +93,11 @@ export interface NutritionPagePanel {
   /** Per serving as the page states it, by row key (`kcal`, `fat`…); a nutrient it didn't state is absent. */
   values: Record<string, number>;
   /**
+   * The row keys the page gave as a bound, "<1 g" (59b): the value is half
+   * the bound, and the column shows the bound as the page wrote it.
+   */
+  lessThan?: string[];
+  /**
    * Calories a serving, the page's against the worked-out label's. None
    * when either side has none to compare.
    */
@@ -283,6 +288,7 @@ export function panelForPicks(
           page: {
             ...(page.servingSize ? { servingSize: page.servingSize } : {}),
             values: page.values,
+            ...(page.lessThan ? { lessThan: page.lessThan } : {}),
             ...(path.pageCompare ? { compare: path.pageCompare } : {}),
           },
         }

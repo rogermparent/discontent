@@ -59,6 +59,7 @@ const KIND_WORDS: Record<string, [string, string]> = {
   "shopping-merge": ["shopping list ask", "shopping list asks"],
   "shopping-tidy": ["shopping list tidy", "shopping list tidies"],
   "linked-scan": ["linked-recipe scan", "linked-recipe scans"],
+  "nutrition-backfill": ["page-label backfill", "page-label backfills"],
 };
 
 /** "URL import", "3 inspects". */
