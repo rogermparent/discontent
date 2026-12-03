@@ -798,7 +798,10 @@ function OnlineResults({
             ? /* 53f (Df2): not "none new" when the search found nothing. */
               outcome.searchDown
               ? "Web search returned nothing"
-              : `No new “${outcome.subject}” recipes`
+              : /* 58g (Dg2): results that were mostly no recipe. */
+                outcome.searchJunk
+                ? "Web search returned no recipe pages"
+                : `No new “${outcome.subject}” recipes`
             : written
               ? `Imported ${shown} new`
               : byCurator > 0

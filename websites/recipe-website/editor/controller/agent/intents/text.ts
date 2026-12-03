@@ -130,8 +130,10 @@ export function hostOf(url: string): string | undefined {
 export function notRecipeHost(url: string): boolean {
   const host = hostOf(url);
   if (!host) return true;
-  return NOT_RECIPE_HOSTS.some(
-    (skip) => host === skip.replace(/\.$/, "") || host.includes(skip),
+  return NOT_RECIPE_HOSTS.some((skip) =>
+    skip === "x.com"
+      ? host === skip || host.endsWith(`.${skip}`)
+      : host === skip.replace(/\.$/, "") || host.includes(skip),
   );
 }
 

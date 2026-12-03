@@ -1829,4 +1829,229 @@ Scope: plan phase 7.
 
 ### Results
 
+## 58g — The online search on a degraded engine
+
+Scope: from 58f's three real runs (2026-12-03, claude-sonnet-5 through
+`drive.sh start-claude`). SearXNG's DuckDuckGo was on a CAPTCHA and its
+Brave suspended; Bing answered, but matched only the first word of a long
+query.
+
+- `01M8XFVPZ8GQ6CSDYT382VB16B`, "Find 4 high-protein breakfast recipes I
+  don't already have, at least 25 g protein a serving; make-ahead friendly
+  is a plus": the queries ("high-protein breakfast recipe at least 25g
+  protein per serving make-ahead friendly") found Merriam-Webster's "high",
+  Cambridge, Wiktionary, a dispensary and a school. The plan read six of
+  them, held nothing, and said "I found 0 of the 4".
+- `01M8XFZ79XKXHNAJAMQ1K620XK` (high-protein snacks): the same.
+- `01M8XG0RQBZQFPA5VS8FY5FAWR`, "Find 3 recipes that use leftover chili as
+  an ingredient, like chili mac, chili-stuffed baked potatoes or Frito
+  pie": dictionaries and IMDb's _The Leftovers_ for "leftover"; it held 1,
+  never searched the dishes named, and skipped Kitchen Treaty's and
+  LeelaLicious' leftover-chili roundups unread.
+
+### Results
+
+**Built** (branch `agent/58g-online-search`):
+
+- **Junk dropped before any read** (`intents/onlineSearch.ts`, pure).
+  - `junkUrl`: dictionaries (any host with "dictionar", Merriam-Webster,
+    Wiktionary, thesaurus.com, vocabulary.com, Britannica), films and
+    lyrics (IMDb, Rotten Tomatoes, Genius), grammar pages, shops and
+    delivery (Walmart, Target, eBay, Etsy, Instacart, Kroger, Costco,
+    DoorDash, Uber Eats, Grubhub), maps and listings (`maps.*`,
+    Tripadvisor, Yellow Pages, MapQuest, OpenTable), and paths that are
+    never a recipe (`/dictionary/`, `/thesaurus/`, `/definition/`,
+    `/lyrics/`, `/maps/`, `/dp/`, `/product(s)/`, `/listing/`,
+    `/title/tt…`). `notRecipeHost`'s forums, pins and Wikipedia count too.
+  - `junkResult`: a row whose title, snippet and path hold no food word of
+    the ask (`foodWords`: the subject's words less kind words like "high",
+    "quick", "leftover", plus the named dishes' words) and no recipe word
+    (cooking words and ~70 common foods: "pork", "cheese", "flour", so
+    "Croquetas de Jamón" is kept by its snippet).
+  - In `searchFor`, before the preferred-site filter: a junk row is counted
+    and never becomes a candidate, so it spends no read. The run says it
+    once per batch: "Left out 6 search results that are not a recipe page,
+    unread: merriam-webster.com, dictionary.cambridge.org, imdb.com,
+    en.wikipedia.org, …". `outcome.junk` is how many (by page).
+- **A search of junk is a failed search** (`outcome.searchJunk`, Dg2): the
+  searches answered, junk rows outnumber the recipe-looking ones, those are
+  fewer than `ONLINE_RECIPE_ROWS_PER_SEARCH` (2) per search, and the run
+  found fewer than asked.
+  - The answer, in 53f's words: "Web search returned no recipe pages for
+    “leftover chili” (6 of its results were dictionaries, shops and other
+    pages that are not recipes), so I could not look for new recipes. That
+    is not “you have them all”: no recipe page was found to compare with
+    yours." The Heads up: "Most web search results were not recipe pages (I
+    left out 6 unread), so the search engines may be struggling; the search
+    service says these engines did not answer: …. Ask again later."
+  - With some found, "I found 1 of the 3 …" stays beside it.
+  - `/curator`'s card heading: "Web search returned no recipe pages".
+  - The case runner's reason (`searchDownReason`): "web search returned no
+    recipe pages (6 results were not recipes) (down: …)".
+- **Short queries** (`queryTerm` in `online.ts`, Dg3). Every query is the
+  subject and "recipe" with at most one modifier of at most three words.
+  - Never a modifier: a nutrient number (`nutrientNumber`: a digit and
+    `readWish`'s nutrient, or a label unit — "at least 25 g protein a
+    serving", "under 500 calories"); a soft wish (`softWish`: the ask's
+    clause that holds it says "is a plus", "would be nice", "ideally",
+    "preferably", "if possible", "optional", "not required"); a negation
+    (53e's De3-1); one with nothing left once its framing ("as an
+    ingredient", "friendly", "style") and the subject's own words go
+    ("uses leftover chili as an ingredient" of "leftover chili").
+  - They still reach the judge as lettered constraints and stay wishes
+    (58d): only the search words changed.
+  - One constraint: the subject's query carries its modifier ("pulled pork
+    recipe slow cooker", as before). Two or more: the subject's query is
+    bare ("Thanksgiving croquettes recipe") and each searchable constraint
+    keeps its own search (53e's De3), so 53e's distinct picks are as they
+    were. A follow-up's query carries its own first wish (57d).
+  - 58f's breakfast ask now searches "high-protein breakfast recipe" (and
+    "best high-protein breakfast recipe").
+- **The dishes an ask names** (`namedDishes`, Dg4): after "like", "such
+  as", "e.g.", "for example", "for instance" or "including", to the end of
+  the sentence, split on commas, "or" and "/", each one to five words. At
+  most `ONLINE_NAMED_DISHES_MAX` (4), each searched as "<dish> recipe" and
+  taken in turn with the subject's results. "chili mac", "chili-stuffed
+  baked potatoes", "frito pie" for 58f's ask.
+- **A roundup followed when the reads come up short** (Dg5). A result that
+  looks like a roundup (`looksLikeRoundup`) was skipped; now it is kept
+  aside. After the reads and 53g's searches for more, while fewer pages
+  fit than asked (`enough()`):
+  - up to `ONLINE_ROUNDUPS_MAX` (2) roundups whose title names every food
+    word of the subject (`roundupsToFollow`: "10 Leftover Chili Recipes",
+    never "25 Best Thanksgiving Leftover Ideas") are read with
+    `page_inspect_list`;
+  - each one's links go through the checks a search result meets (the
+    conversation's pages, the junk sites, files, videos, "already yours" by
+    the list's `existing` and by close name, the same dish as a page kept
+    by title), then `page_inspect` as any page;
+  - at most `ONLINE_ROUNDUP_LINKS_MAX` (8) reads each, outside the 6-read
+    cap, stopping once enough fit. The pages read go to the same judge,
+    `fitsWishes` and held imports.
+- `page_inspect_list` joins `INTENT_PLAN_TOOLS` (read only; no new MCP
+  tool, 59 / 45 unchanged).
+- **Case x** (`curator-cases.json`): 58f's leftover-chili ask, new-imports,
+  count 3, minCount 1, distinct, mustUse "chili". Pinned in
+  `curatorCases.test.ts`.
+
+**Decisions**
+
+- **Dg1 — Junk is dropped by its site or its words, before any read.**
+  - The word check needs neither a food word of the ask nor a recipe word
+    to keep a row: either is enough. Kind words ("high", "leftover",
+    "quick") never count as food words, since a dictionary's entry for
+    them names them too. A subject of kind words alone uses all of them.
+  - A preferred site's rows go through it too (the engine ignored
+    `site:` on 2026-12-03 and answered Merriam-Webster).
+  - PDFs and roundups are not junk: a PDF is a file of recipes, skipped as
+    before (53e), and a roundup is kept for Dg5.
+- **Dg2 — A failed search is `searchJunk`, beside 53f's `searchDown`.**
+  - `searchDown` keeps its meaning (every search returned nothing).
+  - `searchJunk` needs junk to outnumber the recipe-looking rows as well as
+    fewer than two of those a search: a sparse but clean search (most of
+    the stand-in tests) is never junk.
+  - Only when the run is short: a run that found what was asked says
+    nothing of the junk beyond its step.
+- **Dg3 — One modifier, and the bare subject when there are several.**
+  Before, the subject's query joined every constraint's words (19 words
+  for the croquettes, 53e). With two or more, each searchable constraint
+  already had its own search, so the subject's query now carries none.
+  Modifiers over three words are left to the judge rather than cut.
+- **Dg4 — Named dishes are read in code, not by the model.** The read's
+  schema is unchanged (stand-ins and 58e2's plan intent read it). "I'd
+  like", "would like", "looks like", "more like that" and "like those"
+  name no dish, and lists are not split on "and" ("mac and cheese").
+- **Dg5 — A roundup is read through `page_inspect_list`, not 34f's
+  `recipe_import_list`.** The picker and settle code (`roundupPicker.ts`,
+  `roundupSettle.ts`) is the `/new-recipe` form's chunked import of ticked
+  items; the curator only needs the list, then each link read and held as
+  one `recipe_import` (D12: one held write per recipe, 53b's preferred
+  source self-approval unchanged). `inspectList` is the same reading the
+  picker shows: one request, the site's polite queue, the fetch guard.
+  Links on the roundup's own site may be read even after a page of that
+  site was (one page a site is the search results' rule): the site's
+  queue spaces them.
+
+**Review fixes** (Dg6–Dg10, after the first review):
+
+- **Dg6 — `junkResult` keeps what it once dropped.** Drink words (cocktail,
+  gin, rum, vodka, whiskey, tequila, syrup, juice, tea, coffee, punch, nog,
+  spritz…), bun / dumpling / bao and receta / ricetta / recette / rezept are
+  recipe words; a food or recipe word matches by its first five letters too
+  ("croqueta" for "croquette"); a title with no Latin word (Hangul…) is
+  judged by its site alone.
+- **Dg7 — `namedDishes`.** A "like" that is a verb or a comparison (taste,
+  smell, nothing, who, kids, people…) is skipped and the scan resumes just
+  after it ("dinners we'd like, e.g. tacos" → tacos; "I'd really like, like
+  hummus" → hummus); a list ends at the next marker, which starts its own
+  ("like a Negroni, such as a Boulevardier" → both), and at an em or en dash.
+- **Dg8 — an honest "search failed".** `searchJunk` needs nothing had and
+  nothing close; with recipe-looking rows it says "few recipe pages"
+  (`outcome.recipePages`), never "no recipe page was found". An errored
+  search is not counted in `searches`. `notRecipeHost` matches `x.com` and
+  its subdomains only (not "box.com").
+- **Dg9 — a roundup's already-yours are capped** at 8 per list
+  (`ONLINE_ROUNDUP_LINKS_MAX`) and the run says "…and N more on that list
+  you already have."
+- **Dg10 — `nutrientNumber`** needs a nutrient word with the number ("2 g of
+  saffron" is an amount of a spice, not a nutrient).
+
+**Roger to confirm** (review additions): the recipe words now include the
+drinks, so a cocktail page for a food ask is read, not dropped.
+
+**Roger to confirm:**
+
+- a roundup's links may be read up to 8 per list beyond the 6-read cap,
+  which on one slow site is about two minutes of polite reads;
+- with two constraints or more the subject's query carries none of them
+  (each has its own search);
+- a constraint of four words or more is judged but never searched;
+- the junk words: kind words ("high", "leftover", "quick", "easy", "best",
+  "healthy") never make a result look like food.
+
+**Tests** (stand-in model and search only):
+
+- `test/curatorOnlineSearch.test.ts` (new):
+  - `junkUrl` and `junkResult` on 58f's own rows (Merriam-Webster,
+    Cambridge, IMDb, Wikipedia, Writing Explained, the dispensary, the
+    school, the Chainsmokers' lyrics) and on rows to keep (Sally's, Forks
+    Over Knives, a dish's other name);
+  - `foodWords`, `nutrientNumber`, `softWish`, `queryTerm` (53e's searches
+    unchanged), `namedDishes` (and the "like" that is a wish),
+    `roundupsToFollow`;
+  - the answer and the runner's reason for `searchJunk`;
+  - case x end to end: junk for the subject's query, a page and a roundup
+    (a schema.org ItemList on 127.0.0.1) for "chili mac recipe"; the junk
+    never read and said, a search per named dish, the roundup followed
+    until three fit, three held, case x's scorer matched;
+  - every search junk: nothing read, `searchJunk` with the engines, the
+    failed-search wording, the scorer's reason;
+  - 58f's breakfast read: "high-protein breakfast recipe" first, no number
+    or soft wish in any query, the four junk rows unread, both wishes
+    lettered for the judge.
+- `test/curatorOnlinePicks.test.ts`: the croquettes' subject query
+  (`MAIN`, `K_MAIN`) and the no-dairy and cheese/slow-cooker queries are
+  now bare (Dg3); every other assertion stands.
+- `test/curatorCases.test.ts`: case x in the case list, and its fields.
+
+**Gates run locally:** none (D7: MemAvailable 1.0–1.5 GB). Prettier on the
+changed files; ESLint in the commit hook. `tsx` checks of `queryTerm`,
+`nutrientNumber`, `softWish`, `namedDishes`, `foodWords`, `junkResult`,
+`roundupsToFollow`, `onlineAnswer` and `searchDownReason` on 58f's own rows
+printed the values the tests pin. CI is the gate.
+
+### Traps (58g)
+
+- The case stand-ins' searches put a word of the food in every row's
+  snippet (`content: "pork"`, `"croquettes"`). A new stand-in whose rows
+  have neither a food word of the ask nor a recipe word in title, snippet
+  or path now drops them as junk (Dg1).
+- A stand-in SearXNG that names engines as down answers a query that found
+  nothing twice (53f's fallback retry). The 58g tests set
+  `RECIPE_SEARCH_FALLBACK_ENGINES=off`, so each query is asked once.
+- `nameWords` takes only a final "s" off ("dishes" → "dishe"), and
+  `onlineSearch.ts` stems its own way ("dishes" → "dish", "potatoes" →
+  "potato"): compare a row's words only with `foodWords`' output, never
+  with `nameWords`'.
+
 ## Close-out

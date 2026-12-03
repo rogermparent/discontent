@@ -68,7 +68,7 @@ describe("closeRecipeName (51a)", () => {
 describe("the case file (51a)", () => {
   const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
 
-  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2, 57d's v, 57a's u, u2 and 58e1's w, w2, w3, with Roger's own words for the first three", () => {
+  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2, 57d's v, 57a's u, u2, 58e1's w, w2, w3 and 58g's x, with Roger's own words for the first three", () => {
     expect(cases.map((entry) => [entry.id, entry.kind])).toEqual([
       ["e", "new-imports"],
       ["f", "answer"],
@@ -96,6 +96,7 @@ describe("the case file (51a)", () => {
       ["w3", "days"],
       ["w4", "days"],
       ["w5", "days"],
+      ["x", "new-imports"],
     ]);
     const ask = (id: string) => cases.find((entry) => entry.id === id)!.ask;
     expect(ask("e")).toBe("3 pulled pork recipes I don't already have");
@@ -1115,6 +1116,24 @@ describe("closeDishName (53e, De1)", () => {
       closeDishTitle("Ham Croquettes", "Croquetas de Jamón (Ham Croquettes)"),
     ).toBe(false);
     expect(closeDishTitle("Ham Croquettes", "Ham Croquettes")).toBe(true);
+  });
+});
+
+describe("case x: the online search on a degraded engine (58g)", () => {
+  const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
+
+  it("is 58f's leftover-chili ask: up to three, no two of one dish, chili in each", () => {
+    const x = cases.find((entry) => entry.id === "x");
+    expect(x).toMatchObject({
+      kind: "new-imports",
+      count: 3,
+      minCount: 1,
+      distinct: true,
+      mustUse: ["chili"],
+    });
+    expect(x?.ask).toContain("leftover chili");
+    expect(x?.ask).toContain("like chili mac");
+    expect((x as { unscored?: string[] }).unscored).toHaveLength(2);
   });
 });
 

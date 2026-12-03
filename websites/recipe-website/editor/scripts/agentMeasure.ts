@@ -1427,9 +1427,13 @@ export function proposedUrls(outcome: unknown): string[] {
  * 53f (Df3): a case's reason when the online plan's web searches all
  * returned nothing (`outcome.searchDown`) — "web search returned nothing",
  * with the engines the search service said were down — else `undefined`.
+ * 58g (Dg2): or when its searches answered mostly with pages that are no
+ * recipe (`outcome.searchJunk`) — "web search returned no recipe pages".
  */
 export function searchDownReason(outcome: unknown): string | undefined {
-  if (!isObject(outcome) || outcome.searchDown !== true) return undefined;
+  if (!isObject(outcome)) return undefined;
+  const junk = outcome.searchJunk === true && outcome.searchDown !== true;
+  if (outcome.searchDown !== true && !junk) return undefined;
   const engines = (
     Array.isArray(outcome.unresponsive) ? outcome.unresponsive : []
   ).flatMap((item) =>
@@ -1439,7 +1443,7 @@ export function searchDownReason(outcome: unknown): string | undefined {
         ]
       : [],
   );
-  return `web search returned nothing${engines.length > 0 ? ` (down: ${engines.join(", ")})` : ""}`;
+  return `web search returned ${junk ? `no recipe pages${typeof outcome.junk === "number" ? ` (${outcome.junk} results were not recipes)` : ""}` : "nothing"}${engines.length > 0 ? ` (down: ${engines.join(", ")})` : ""}`;
 }
 
 /**

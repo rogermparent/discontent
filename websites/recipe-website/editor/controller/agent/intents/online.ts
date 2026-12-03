@@ -84,6 +84,25 @@
  * don't show one, is left out (`unfit`), and the answer says how many fit and names the wish — fewer than asked, or
  * none, rather than a pick that misses it; a page left out so is never
  * read again in the conversation (`leftOut`).
+ *
+ * **A degraded search engine** (58g, from 58f's three runs: Bing matching
+ * only a long query's first word, DuckDuckGo and Brave down):
+ * - every query is the subject and "recipe" with at most one modifier
+ *   (`queryTerm`, Dg3): a nutrient number ("at least 25 g protein") or a
+ *   soft wish ("make-ahead friendly is a plus") is never searched for, only
+ *   judged; with two constraints or more the subject's query is bare and
+ *   each searchable one gets its own (53e's De3);
+ * - a result that is plainly not a recipe — a dictionary, a film, a shop, or
+ *   a title, snippet and path with no food word and no recipe word — is
+ *   dropped before any read, never spending the budget, and said
+ *   (`junkResult`, Dg1);
+ * - the dishes the ask names ("like chili mac … or Frito pie") get a search
+ *   each (`namedDishes`, Dg4);
+ * - a roundup ("10 Leftover Chili Recipes") is followed when the pages read
+ *   give fewer fits than asked: its links through 34f's `page_inspect_list`,
+ *   each read and checked as a search result is (Dg5);
+ * - results that were mostly junk are `searchJunk`, said as a search that
+ *   failed, never "none new" (Dg2).
  */
 import {
   closeDishName,
@@ -106,6 +125,7 @@ import {
   activeWishes,
   mergeWishes,
   mustTexts,
+  readWish,
   readWishes,
   wishKey,
   type Wish,
@@ -118,6 +138,15 @@ import {
   type OnlineFollowUp,
   type OnlineShown,
 } from "./onlineFollow";
+import {
+  ONLINE_RECIPE_ROWS_PER_SEARCH,
+  ONLINE_ROUNDUP_LINKS_MAX,
+  foodWords,
+  junkResult,
+  junkUrl,
+  namedDishes,
+  roundupsToFollow,
+} from "./onlineSearch";
 import type { IntentRun } from "./runner";
 import {
   askedCount,
@@ -381,6 +410,117 @@ const NEGATION =
  */
 export function negatedConstraint(constraint: string): boolean {
   return NEGATION.test(fold(constraint));
+}
+
+/** 58g (Dg3): a query's one modifier has at most this many words. */
+export const ONLINE_MODIFIER_WORDS_MAX = 3;
+
+/** A nutrient a label gives. */
+const NUTRIENT_WORD =
+  /\b(?:protein|carbs?|carbohydrates?|fat|fats|fiber|fibre|sugars?|sodium|salt|cholesterol|calories?|cals?|kcal|saturated)\b/;
+
+/**
+ * A number with a unit a label gives ("25 g", "25g", "500 calories",
+ * "300 mg"): a nutrient number when a nutrient word is with it ("2 g of
+ * saffron" is an amount of a spice), even when `readWish` names none.
+ */
+const NUTRIENT_AMOUNT =
+  /\d\s*(?:g|grams?|mg|milligrams?|kcal|cals?|calories)\b|\bper serving\b/;
+
+/**
+ * Whether a constraint is a nutrient number ("at least 25 g protein per
+ * serving", "under 500 calories"): searched for, it is words no recipe page
+ * names in its title — so it is never searched, only judged (58g, Dg3).
+ * "High protein", with no number, is a modifier a page does name.
+ */
+export function nutrientNumber(constraint: string): boolean {
+  const words = fold(constraint);
+  if (!/\d/.test(words)) return false;
+  return (
+    readWish(constraint).about === "nutrient" ||
+    (NUTRIENT_AMOUNT.test(words) && NUTRIENT_WORD.test(words))
+  );
+}
+
+/**
+ * What makes a wish soft in the ask's words (58g, Dg3): "is a plus", "a
+ * bonus", "would be nice", "ideally", "preferably", "if possible",
+ * "optional", "not required".
+ */
+const SOFT_WISH =
+  /\b(?:(?:is|are|be|would be)\s+(?:a\s+)?(?:plus|bonus|nice|great)|nice to have|a plus|bonus|ideally|preferably|if possible|optional(?:ly)?|not (?:a must|required|necessary|essential)|(?:doesn'?t|don'?t) have to)\b/;
+
+/**
+ * Whether the ask says a constraint is only nice to have (58g, Dg3): its own
+ * words say so, or the clause of the ask that holds most of its words does
+ * ("make-ahead friendly is a plus"). The read drops that framing, so the
+ * ask's words are read again here. A soft wish is weighed by the pick, never
+ * searched for.
+ */
+export function softWish(constraint: string, ask = ""): boolean {
+  if (SOFT_WISH.test(fold(constraint))) return true;
+  const words = (
+    fold(constraintTerms(constraint)).match(/[a-z0-9]+/g) ?? []
+  ).filter((word) => word.length > 2);
+  if (words.length === 0) return false;
+  const clauses = fold(ask)
+    .replace(/[‘’]/g, "'")
+    .split(/[.,;!?\n]|\bbut\b/);
+  return clauses.some(
+    (clause) =>
+      SOFT_WISH.test(clause) &&
+      words.filter((word) => new RegExp(`\\b${word}`).test(clause)).length >=
+        Math.ceil(words.length / 2),
+  );
+}
+
+/**
+ * Words a query's modifier never needs (58g, Dg3): the ask's framing of an
+ * ingredient ("as an ingredient") and of a style ("kid friendly", "Texas
+ * style"), beside `constraintTerms`' filler.
+ */
+const QUERY_FILLER = new Set(
+  (
+    "as from into onto by at per that which is are be makes make making " +
+    "ingredient ingredients recipe recipes dish dishes one ones friendly style"
+  ).split(" "),
+);
+
+/**
+ * A constraint as a query's one modifier (58g, Dg3), or `undefined` when it
+ * is none: negated ("no dairy", De3-1), a nutrient number
+ * (`nutrientNumber`), soft in the ask (`softWish`), or, once its framing and
+ * the subject's own words are gone, nothing or more than
+ * `ONLINE_MODIFIER_WORDS_MAX` words. "uses leftover chili as an ingredient"
+ * of "leftover chili" is none; "includes potatoes" is "potatoes", "made in
+ * the oven" is "oven", "uses bechamel or roux gravy" is "bechamel roux
+ * gravy". A constraint that is none is still judged by the pick.
+ */
+export function queryTerm(
+  constraint: string,
+  subject: string,
+  ask = "",
+): string | undefined {
+  if (
+    negatedConstraint(constraint) ||
+    nutrientNumber(constraint) ||
+    softWish(constraint, ask)
+  ) {
+    return undefined;
+  }
+  const own = new Set(nameWords(subject));
+  const words = constraintTerms(constraint)
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((word) => {
+      if (QUERY_FILLER.has(fold(word))) return false;
+      const named = nameWords(word);
+      return !(named.length > 0 && named.every((each) => own.has(each)));
+    });
+  if (words.length === 0 || words.length > ONLINE_MODIFIER_WORDS_MAX) {
+    return undefined;
+  }
+  return words.join(" ");
 }
 
 /**
@@ -791,6 +931,18 @@ export interface OnlineOutcome {
    * so "none found" says nothing about what you have.
    */
   searchDown?: true;
+  /**
+   * 58g (Dg2): the searches answered, but mostly with pages that are no
+   * recipe (`junk` of them, dropped unread) — fewer than
+   * `ONLINE_RECIPE_ROWS_PER_SEARCH` recipe-looking rows a search — and the
+   * run found fewer than asked: a search that failed, so "none new" says
+   * nothing about what you have. Set only beside no `searchDown`.
+   */
+  searchJunk?: true;
+  /** 58g review: with `searchJunk`, how many recipe-looking rows there were. */
+  recipePages?: number;
+  /** 58g (Dg1): how many search results were dropped as no recipe, unread. */
+  junk?: number;
   /** 53f: the engines the search service said did not answer, and why. */
   unresponsive?: UnresponsiveEngine[];
   /**
@@ -1027,19 +1179,27 @@ export async function runOnline(run: IntentRun): Promise<{
     searchConstraints(constraints),
   );
   const variety = varietyWords.length > 0 || asksForVariety(askText);
-  /* 53e (De3): the constraints as search words. */
-  const terms = must.map(constraintTerms);
+  /* 53e (De3): the constraints as search words — 58g (Dg3): each a query's
+   * one modifier, or none (a nutrient number, a soft wish, a negation). */
+  const terms = must.map((constraint) =>
+    queryTerm(constraint, subject, askText),
+  );
   /* 57d (Dd4): a follow-up's queries carry its own wishes, not every
    * constraint of the conversation (the croquettes' 19-word query, 53e); a
-   * wish it rules out (negated) is no search word. */
+   * wish it rules out (negated) is no search word. 58g (Dg3): its first. */
   const addedKeys = new Set(added?.map((item) => fold(item)) ?? []);
-  const ownTerms = must
-    .filter(
-      (constraint) =>
-        addedKeys.has(fold(constraint)) && !negatedConstraint(constraint),
-    )
-    .map(constraintTerms);
-  const queryTerms = ownTerms.length > 0 ? ownTerms : terms;
+  const ownTerms = must.flatMap((constraint, index) => {
+    const term = terms[index];
+    return addedKeys.has(fold(constraint)) && term ? [term] : [];
+  });
+  /* 58g (Dg3): the subject's query has at most one modifier: a follow-up's
+   * own wish, else the ask's one constraint. With two or more, each
+   * searchable one has its own search (De3) and the subject's is bare. */
+  const modifier = ownTerms[0] ?? (must.length === 1 ? terms[0] : undefined);
+  /* 58g (Dg4): the dishes the ask names, a search each. */
+  const dishes = namedDishes(askText, subject);
+  /* 58g (Dg1): the words a search result about this food holds. */
+  const food = foodWords(subject, dishes);
   /* 57e (De1): a follow-up's wishes — its own and those earlier
    * follow-ups added — as indexes into `must`: a proposal meets every one
    * (`fitsWishes`). 58d (Dd1): every must wish, so a first search given a
@@ -1125,7 +1285,7 @@ export async function runOnline(run: IntentRun): Promise<{
   };
 
   /* 3. The web. */
-  const query = [subject, "recipe", ...queryTerms].join(" ");
+  const query = [subject, "recipe", ...(modifier ? [modifier] : [])].join(" ");
   type Row = { title: string; url: string; preferred: boolean };
   const results: Row[] = [];
   /* The open-web queries asked so far, folded (with a later results page,
@@ -1140,6 +1300,23 @@ export async function runOnline(run: IntentRun): Promise<{
   let searches = 0;
   let searchesFound = 0;
   const down = new Map<string, UnresponsiveEngine>();
+  /* 58g (Dg1, Dg2): the rows that were plainly no recipe and those that
+   * may be one, over every search; the junk by page (its site), and how
+   * many of them were said. */
+  let junkRows = 0;
+  let recipeRows = 0;
+  const junk = new Map<string, string>();
+  let junkSaid = 0;
+  /** 58g (Dg1): the junk dropped since it was last said, said once. */
+  const sayJunk = () => {
+    const fresh = [...junk.values()].slice(junkSaid);
+    if (fresh.length === 0) return;
+    junkSaid = junk.size;
+    const sites = [...new Set(fresh)];
+    run.say(
+      `Left out ${fresh.length} search result${fresh.length === 1 ? " that is" : "s that are"} not a recipe page, unread: ${sites.slice(0, 4).join(", ")}${sites.length > 4 ? ", …" : ""}.`,
+    );
+  };
   const searchFor = async (
     input: { query: string; site?: string; page?: number },
     preferred: boolean,
@@ -1152,11 +1329,11 @@ export async function runOnline(run: IntentRun): Promise<{
       lastOpenSearch = Date.now();
     }
     const found = await run.tool("web_search", input);
-    searches += 1;
     if (found.isError) {
       notes.push(`a web search failed (${found.error ?? "no answer"})`);
       return [];
     }
+    searches += 1;
     const rows =
       isObject(found.raw) && Array.isArray(found.raw.results)
         ? found.raw.results.filter(isObject)
@@ -1176,6 +1353,17 @@ export async function runOnline(run: IntentRun): Promise<{
       const url = str(row.url);
       const title = str(row.title);
       if (!url || !title) continue;
+      /* 58g (Dg1): plainly no recipe — a forum, a dictionary, a shop, or no
+       * word of the food and none of cooking — is dropped here, unread. */
+      if (
+        notRecipeHost(url) ||
+        junkResult({ title, url, snippet: str(row.snippet) }, food)
+      ) {
+        junkRows += 1;
+        junk.set(sourceUrlKey(url) ?? url, hostOf(url) ?? url);
+        continue;
+      }
+      recipeRows += 1;
       if (preferred) {
         const words = new Set(nameWords(titleDish(title)));
         if (!subjectWords.every((word) => words.has(word))) continue;
@@ -1194,7 +1382,7 @@ export async function runOnline(run: IntentRun): Promise<{
   for (const site of run.preferredSites) {
     firstRows.push(
       ...(await searchFor(
-        { query: [subject, ...queryTerms].join(" "), site },
+        { query: [subject, ...(modifier ? [modifier] : [])].join(" "), site },
         true,
       )),
     );
@@ -1202,21 +1390,32 @@ export async function runOnline(run: IntentRun): Promise<{
   /* 53e (De3): with two constraints or more, each gets its own search too,
    * and the results are taken in turn — Roger's croquettes run asked one
    * 19-word query, and half of what it found was no recipe. A negated one
-   * ("no dairy") gets none: it would search for what it rules out (De3-1). */
+   * ("no dairy") gets none: it would search for what it rules out (De3-1);
+   * 58g (Dg3): nor does a nutrient number or a soft wish. */
   const openLists: Row[][] = [await searchFor({ query }, false)];
-  if (terms.length >= 2) {
-    for (const [index, term] of terms.entries()) {
-      if (negatedConstraint(must[index])) continue;
+  if (must.length >= 2) {
+    for (const term of terms) {
+      if (!term) continue;
       const each = `${subject} ${term} recipe`;
       if (asked.has(fold(each))) continue;
       openLists.push(await searchFor({ query: each }, false));
     }
+  }
+  /* 58g (Dg4): each dish the ask names — "like chili mac, chili-stuffed
+   * baked potatoes or Frito pie" — gets its own search, taken in turn. */
+  for (const dish of dishes) {
+    const each = `${dish} recipe`;
+    if (asked.has(fold(each))) continue;
+    openLists.push(await searchFor({ query: each }, false));
   }
 
   /* 4. What you have, by page and by name (D2). */
   const seen = new Set<string>();
   const hosts = new Set<string>();
   const candidates: OnlineCandidate[] = [];
+  /* 58g (Dg5): the roundups found, never read as a recipe — followed when
+   * the pages read give fewer fits than asked. */
+  const roundups: { url: string; title: string; site: string }[] = [];
   const consider = async (list: Row[]) => {
     const fresh = list.filter((item) => {
       const key = sourceUrlKey(item.url) ?? item.url;
@@ -1238,9 +1437,12 @@ export async function runOnline(run: IntentRun): Promise<{
         !site ||
         notRecipeHost(item.url) ||
         /* 53e: a PDF of a whole cookbook took 15 s to read and held none. */
-        notRecipeFile(item.url) ||
-        looksLikeRoundup(item.title)
+        notRecipeFile(item.url)
       ) {
+        continue;
+      }
+      if (looksLikeRoundup(item.title)) {
+        roundups.push({ url: item.url, title: item.title, site });
         continue;
       }
       const key = sourceUrlKey(item.url);
@@ -1276,6 +1478,7 @@ export async function runOnline(run: IntentRun): Promise<{
     await searchFor({ query: bestQuery }, false);
     await consider(results.slice(before));
   }
+  sayJunk();
 
   /* 5. Read the best pages, one at a time (30-D5), videos last. */
   const queue = readingOrder(candidates, wantsVideo);
@@ -1450,6 +1653,7 @@ export async function runOnline(run: IntentRun): Promise<{
     const known = candidates.length;
     await searchFor({ query, ...(page > 1 ? { page } : {}) }, false);
     await consider(results.slice(before));
+    sayJunk();
     return candidates.slice(known).filter((candidate) => !candidate.video);
   };
   /**
@@ -1551,6 +1755,82 @@ export async function runOnline(run: IntentRun): Promise<{
 
   /* 53g (Dg4): and once more after the last page, when no video came. */
   await searchForMore();
+
+  /* 58g (Dg5): the pages read give fewer fits than asked — follow a
+   * roundup of the subject ("10 Leftover Chili Recipes"): its list through
+   * 34f's `page_inspect_list` (one polite request, the fetch guard's), then
+   * its links, each through the checks a search result meets (the
+   * conversation's pages, what you have by page and close name, the same
+   * dish as a page kept) and read as one is, outside the cap: at most
+   * `ONLINE_ROUNDUPS_MAX` lists, `ONLINE_ROUNDUP_LINKS_MAX` reads each,
+   * until enough fit. */
+  if (!enough()) {
+    for (const roundup of roundupsToFollow(roundups, subject)) {
+      if (enough()) break;
+      run.say(
+        `${gaveWords()}: reading the list “${titleDish(roundup.title)}” on ${roundup.site} for its recipes.`,
+      );
+      const listed = await run.tool("page_inspect_list", { url: roundup.url });
+      const items =
+        !listed.isError &&
+        isObject(listed.raw) &&
+        Array.isArray(listed.raw.items)
+          ? listed.raw.items.filter(isObject)
+          : [];
+      if (items.length === 0) {
+        run.say(
+          `No recipes listed on ${roundup.site}${listed.isError ? ` (${listed.error ?? "no answer"})` : ""}.`,
+        );
+        continue;
+      }
+      let reads = 0;
+      let hadListed = 0;
+      let hadMore = 0;
+      for (const item of items) {
+        if (enough() || reads >= ONLINE_ROUNDUP_LINKS_MAX) break;
+        const url = str(item.url);
+        if (!url) continue;
+        const key = sourceUrlKey(url) ?? url;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (shownKeys.has(shownKey(url))) continue;
+        const site = hostOf(url);
+        if (
+          !site ||
+          notRecipeHost(url) ||
+          junkUrl(url) ||
+          notRecipeFile(url) ||
+          isVideoUrl(url)
+        ) {
+          continue;
+        }
+        const name = str(item.name) ?? site;
+        const existing = str(item.existing);
+        if (existing) {
+          /* 58g review: a list's "already yours" are capped as its reads are. */
+          if (hadListed >= ONLINE_ROUNDUP_LINKS_MAX) {
+            hadMore += 1;
+          } else {
+            hadListed += 1;
+            outcome.had.push({ url, slug: existing, ...nameOf(existing) });
+          }
+          continue;
+        }
+        const like = closeTo(name, bank);
+        if (like) {
+          outcome.close.push({ url, name, like });
+          continue;
+        }
+        const candidate: OnlineCandidate = { url, title: name, site };
+        if (setAsideAlike(candidate, name, { byTitle: true })) continue;
+        reads += 1;
+        await readPage(candidate, { counted: false });
+      }
+      if (hadMore > 0) {
+        run.say(`…and ${hadMore} more on that list you already have.`);
+      }
+    }
+  }
 
   /* 6. The model picks N. */
   let order: {
@@ -1926,7 +2206,20 @@ export async function runOnline(run: IntentRun): Promise<{
   if (searches > 0 && searchesFound === 0) {
     outcome.searchDown = true;
     if (down.size > 0) outcome.unresponsive = [...down.values()];
+  } else if (
+    /* 58g (Dg2): the searches answered, but mostly with pages that are no
+     * recipe, and too few that may be one to find what was asked. */
+    outcome.proposed.length < count &&
+    outcome.had.length === 0 &&
+    outcome.close.length === 0 &&
+    junkRows > recipeRows &&
+    recipeRows < ONLINE_RECIPE_ROWS_PER_SEARCH * searches
+  ) {
+    outcome.searchJunk = true;
+    if (recipeRows > 0) outcome.recipePages = recipeRows;
+    if (down.size > 0) outcome.unresponsive = [...down.values()];
   }
+  if (junk.size > 0) outcome.junk = junk.size;
 
   return { text: onlineAnswer(outcome, yours, notes, run.hold), outcome };
 }
@@ -2063,7 +2356,10 @@ export function onlineAnswer(
     lines.push(
       outcome.searchDown
         ? `Web search returned nothing for “${subject}”, so I could not look for new recipes. That is not “you have them all”: no page was found to compare with yours.`
-        : `I found no ${outcome.followUp ? "other " : ""}new “${subject}” recipes to import.`,
+        : outcome.searchJunk
+          ? /* 58g (Dg2): the search failed, in 53f's words. */
+            `Web search returned ${outcome.recipePages ? "few recipe pages" : "no recipe pages"} for “${subject}”${outcome.junk ? ` (${outcome.junk} of its results were dictionaries, shops and other pages that are not recipes)` : ""}, so I could not look for new recipes. That is not “you have them all”: ${outcome.recipePages ? "too few recipe pages were found" : "no recipe page was found"} to compare with yours.`
+          : `I found no ${outcome.followUp ? "other " : ""}new “${subject}” recipes to import.`,
     );
   } else {
     /* 53b: what the curator imported itself, by call. */
@@ -2133,7 +2429,13 @@ export function onlineAnswer(
   }
   /* 53f (Df2): search down is said instead of "I found 0 of the 3". */
   const searchDown = outcome.searchDown === true;
-  const short = proposed.length < count && !searchDown;
+  /* 58g (Dg2): results that were mostly no recipe are said as a search
+   * that failed — in place of "I found 0 of the 3" when it found none. */
+  const searchJunk = outcome.searchJunk === true;
+  const short =
+    proposed.length < count &&
+    !searchDown &&
+    !(searchJunk && proposed.length === 0);
   /* 53e (De4): a constraint no proposal meets, when the pick judged them all. */
   const judged =
     proposed.length > 0 && proposed.every((item) => item.meets !== undefined);
@@ -2143,7 +2445,13 @@ export function onlineAnswer(
           !proposed.some((item) => item.meets?.includes(constraint)),
       )
     : [];
-  if (searchDown || short || notes.length > 0 || unmet.length > 0) {
+  if (
+    searchDown ||
+    searchJunk ||
+    short ||
+    notes.length > 0 ||
+    unmet.length > 0
+  ) {
     const unresponsive = outcome.unresponsive ?? [];
     lines.push(
       "",
@@ -2151,6 +2459,11 @@ export function onlineAnswer(
         ...(searchDown
           ? [
               `Every web search returned nothing${unresponsive.length > 0 ? `; the search service says these engines did not answer: ${engineWords(unresponsive)}` : ""}. Ask again later.`,
+            ]
+          : []),
+        ...(searchJunk
+          ? [
+              `Most web search results were not recipe pages${outcome.junk ? ` (I left out ${outcome.junk} unread)` : ""}, so the search engines may be struggling${unresponsive.length > 0 ? `; the search service says these engines did not answer: ${engineWords(unresponsive)}` : ""}. Ask again later.`,
             ]
           : []),
         /* 57e (De4): a follow-up's shortfall names its wish — in place of

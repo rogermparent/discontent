@@ -360,6 +360,20 @@
       "noSlots": ["snack", "breakfast"],
       "targets": true,
       "good": "A chip edit (58e2): the plan's chips with \"no snacks\" added, run again as /curator's Run again sends it (a new run, intent plan, `wishes`). The run uses the chips as written: lunch and dinner only — no snack rows, no breakfast — seven days, both targets held or a shortfall naming the day. One held group_create; nothing written."
+    },
+    {
+      "id": "x",
+      "kind": "new-imports",
+      "ask": "Find 3 recipes that use leftover chili as an ingredient, like chili mac, chili-stuffed baked potatoes or Frito pie",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "mustUse": ["chili"],
+      "unscored": [
+        "each one uses chili as an ingredient, not a pot of chili itself",
+        "a search for each dish the ask names, and a roundup of leftover-chili recipes followed when the pages read give fewer than three"
+      ],
+      "good": "58f's run 01M8XG0RQBZQFPA5VS8FY5FAWR (2026-12-03, Claude, with SearXNG's Bing matching only a query's first word): it found dictionaries, IMDb's The Leftovers and Wikipedia for \"leftover\", held 1, never searched the dishes the ask names and never followed Kitchen Treaty's or LeelaLicious' leftover-chili roundups. Good (58g): the junk results dropped unread; one search per named dish; a roundup followed when the reads come up short; up to three held imports as e (none you have by page or close name), no two of one dish, each with chili in its ingredient lines. When the engines answer only junk, the answer says the search failed (searchJunk), never \"none new\", and the runner gives that as its reason."
     }
   ]
 }
