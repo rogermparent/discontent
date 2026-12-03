@@ -60,9 +60,11 @@ import { getRecipe, readAllRecipeRows } from "../../curation/recipes";
 import { getGroup } from "../../curation/groups";
 import {
   makeWish,
+  nutrientWithNumber,
   readWish,
   WISHES_MAX,
   type Wish,
+  type WishKind,
   type WishNutrient,
 } from "../wishes";
 import type { IntentRun } from "./runner";
@@ -405,6 +407,19 @@ export interface DaysDefaults {
   cooksPerWeek?: number;
 }
 
+/**
+ * 59c (Dc6, f04): the kind of a wish read from the ask's words — a
+ * nutrient is a must when it carries a number (58h's Dh1: "at least 120 g
+ * protein", "about 2,000 calories"), else nice to have ("high protein");
+ * every other wish (a diet, an ingredient left out, a slot, leftovers, a
+ * component) is a must, as before.
+ */
+export function wordsKind(text: string): WishKind {
+  const read = readWish(text);
+  if (read.about !== "nutrient") return "must";
+  return nutrientWithNumber(read) ? "must" : "nice";
+}
+
 /** "No leftovers", "without leftovers", "cook every meal fresh". */
 const NO_LEFTOVERS =
   /\b(?:no|without|skip(?:ping)?|hate|don'?t (?:do|want|like|eat)) left ?overs?\b|\bcook (?:every|each) (?:meal|day) fresh\b/;
@@ -495,7 +510,7 @@ export function readDaysWords(
         .map((clause, index) =>
           makeWish(clause.slice(0, 80), {
             id: `w${index + 1}`,
-            kind: "must",
+            kind: wordsKind(clause),
             by: "ask",
           }),
         );
@@ -688,7 +703,7 @@ export function settleDaysRead(
       wishes.push(
         makeWish(text, {
           id: `w${wishes.length + 1}`,
-          kind: "must",
+          kind: wordsKind(text),
           by: "ask",
         }),
       );
@@ -779,6 +794,8 @@ export function wishTargets(wishes: readonly Wish[]): PlanTarget[] {
       ...(max !== undefined ? { max } : {}),
       per: perMeal ? "meal" : "day",
       ...(perMeal && slot ? { meal: slot } : {}),
+      /* 59c (Dc4): a nice one is weighed; a must's miss is a shortfall. */
+      ...(wish.kind === "nice" ? { kind: "nice" as const } : {}),
     });
   }
   return out;
@@ -837,6 +854,11 @@ export interface PlanDaysOutcome {
   /** Each target as the planner held it (`wishTargets`). */
   targets: PlanTarget[];
   shortfalls: string[];
+  /**
+   * 59c: the nice-to-have targets and wishes the plan doesn't meet, said
+   * (a must's miss is a shortfall).
+   */
+  unmet?: string[];
   /** What the plan took as said when the ask didn't (people 1, the start). */
   assumed: string[];
   /**
@@ -889,6 +911,12 @@ export interface DaysBasis {
 
 /** How many of a role the judge reads for a diet, at most. */
 export const PLAN_DAYS_JUDGE_MAX = 24;
+/**
+ * 59c (Dc5, review 7): how many nice-to-have diet and ingredient wishes a
+ * plan judges, at most — each is its own judge call a role. The rest are
+ * not weighed at all, and the answer says so (`unweighedNiceWords`).
+ */
+export const NICE_DIETS_JUDGED_MAX = 3;
 
 /** A seed from the ask's words: the same ask, the same plan. */
 export function askSeed(ask: string): number {
@@ -1080,7 +1108,14 @@ export async function readDaysPool(
   };
 }
 
-/** Judge each role's pool against the diet wishes (step 3), bounded. */
+/**
+ * Judge each role's pool against the diet wishes (step 3), bounded. A
+ * must diet filters: only what the judge passes stays (with `keep`). 59c
+ * (Dc5): a nice one weighs — each nice wish judged on its own over the
+ * same lists, and a dish it rules out stays, marked `misses` (the planner
+ * costs it and the answer says it). With only nice diets, the pool is
+ * what was judged (and `keep`): an unjudged dish would read as meeting.
+ */
 export async function dietPool(
   run: IntentRun,
   pool: PoolDish[],
@@ -1089,31 +1124,87 @@ export async function dietPool(
   keep: ReadonlySet<string>,
 ): Promise<PoolDish[]> {
   if (diets.length === 0) return pool;
-  const criterion = `A dish that is ${diets.map((wish) => wish.text).join(" and ")}.`;
+  const must = diets.filter((wish) => wish.kind !== "nice");
+  const nice = diets
+    .filter((wish) => wish.kind === "nice")
+    .slice(0, NICE_DIETS_JUDGED_MAX);
   const kept = new Set<string>(keep);
+  const misses = new Map<string, string[]>();
   const roles: PlanRole[] = ["breakfast", "lunch", "dinner", "side", "snack"];
   for (const role of roles) {
-    const list = pool
+    let list = pool
       .filter((dish) => dish.roles.includes(role) && dish.counted)
       .sort(
         (a, b) =>
           (askSeed(`${seed}${a.slug}`) % 1000) -
             (askSeed(`${seed}${b.slug}`) % 1000) || (a.slug < b.slug ? -1 : 1),
       )
-      .slice(0, PLAN_DAYS_JUDGE_MAX);
+      .slice(0, PLAN_DAYS_JUDGE_MAX)
+      .map((dish) => dish.slug);
     if (list.length === 0) continue;
-    run.say(
-      `Checking ${role}s against ${diets.map((w) => `“${w.text}”`).join(", ")}.`,
-    );
-    const judged = await run.judge(
-      criterion,
-      list.map((dish) => dish.slug),
-    );
-    for (const verdict of judged.verdicts) {
-      if (verdict.verdict !== "no") kept.add(verdict.slug);
+    if (must.length > 0) {
+      run.say(
+        `Checking ${role}s against ${must.map((w) => `“${w.text}”`).join(", ")}.`,
+      );
+      const judged = await run.judge(
+        `A dish that is ${must.map((wish) => wish.text).join(" and ")}.`,
+        list,
+      );
+      const passed = new Set(
+        judged.verdicts
+          .filter((verdict) => verdict.verdict !== "no")
+          .map((verdict) => verdict.slug),
+      );
+      list = list.filter((slug) => passed.has(slug));
+    }
+    for (const slug of list) kept.add(slug);
+    for (const wish of nice) {
+      if (list.length === 0) break;
+      run.say(`Weighing ${role}s against “${wish.text}” (nice to have).`);
+      const judged = await run.judge(`A dish that is ${wish.text}.`, list);
+      for (const verdict of judged.verdicts) {
+        if (verdict.verdict !== "no" || !list.includes(verdict.slug)) continue;
+        misses.set(verdict.slug, [
+          ...new Set([...(misses.get(verdict.slug) ?? []), wish.id]),
+        ]);
+      }
     }
   }
-  return pool.filter((dish) => kept.has(dish.slug));
+  return pool
+    .filter((dish) => kept.has(dish.slug))
+    .map((dish) => {
+      const missed = misses.get(dish.slug);
+      return missed && !keep.has(dish.slug)
+        ? { ...dish, misses: missed }
+        : dish;
+    });
+}
+
+/**
+ * 59c (Dc5): the nice-to-have diet wishes the plan weighs, as the planner
+ * names them — the first `NICE_DIETS_JUDGED_MAX`.
+ */
+export function niceDiets(
+  wishes: readonly Wish[],
+): { id: string; text: string }[] {
+  return dietWishes(wishes)
+    .filter((wish) => wish.kind === "nice")
+    .slice(0, NICE_DIETS_JUDGED_MAX)
+    .map((wish) => ({ id: wish.id, text: wish.text }));
+}
+
+/**
+ * 59c (review 7): the nice-to-have diet wishes past `NICE_DIETS_JUDGED_MAX`
+ * — not weighed — said in Assumed, with how to hold one.
+ */
+export function unweighedNiceWords(wishes: readonly Wish[]): string[] {
+  const rest = dietWishes(wishes)
+    .filter((wish) => wish.kind === "nice")
+    .slice(NICE_DIETS_JUDGED_MAX);
+  if (rest.length === 0) return [];
+  return [
+    `A plan weighs at most ${NICE_DIETS_JUDGED_MAX} nice-to-have diet or ingredient wishes, so ${rest.map((wish) => `“${wish.text}”`).join(", ")} ${rest.length === 1 ? "wasn't" : "weren't"} weighed at all: mark ${rest.length === 1 ? "it" : "one"} Must to hold it.`,
+  ];
 }
 
 /**
@@ -1251,14 +1342,16 @@ export async function daysPool(
 }
 
 /**
- * 58e2: Settings › My days' daily targets, as must wishes "from My days"
- * (`by: "settings"`) — each but one of a nutrient the ask (or the model's
- * read of it) names, which the ask's own stands in for. Never on a run
- * given its chips: they are used as written.
+ * 58e2: Settings › My days' daily targets, as wishes "from My days" (`by:
+ * "settings"`) — each but one of a nutrient the ask (or the model's read
+ * of it) names, which the ask's own stands in for. Never on a run given
+ * its chips: they are used as written. 59c (Dc6): nice to have, unless My
+ * days holds them as musts (`must`).
  */
 export function withMyDaysTargets(
   read: DaysRead,
   targets: readonly string[],
+  { must = false }: { must?: boolean } = {},
 ): DaysRead {
   if (targets.length === 0) return read;
   /* 58e2 review 8: a nutrient the ask names stands in for My days' target
@@ -1281,7 +1374,7 @@ export function withMyDaysTargets(
     if (wishes.length >= WISHES_MAX) break;
     const wish = makeWish(text, {
       id: `w${next}`,
-      kind: "must",
+      kind: must ? "must" : "nice",
       by: "settings",
     });
     if (wish.value?.nutrient && named.has(wish.value.nutrient)) continue;
@@ -1294,6 +1387,61 @@ export function withMyDaysTargets(
     ...read,
     wishes,
     fromMyDays: [...(read.fromMyDays ?? []), "targets"],
+  };
+}
+
+/** 59c (Dc3): the planner's own daily calories, a person, when nothing sets one. */
+export const DEFAULT_DAY_KCAL = 2000;
+/** The default's words, as its chip shows them ("about" is ±5%: 1,900–2,100). */
+export const DEFAULT_KCAL_WISH = "about 2,000 calories a day";
+
+/**
+ * 59c (Dc3): whether a plan's meals are a day's eating, so a daily calorie
+ * target means something — dinner and at least one other main meal
+ * (breakfast, brunch or lunch), so "I skip lunch" and "I skip breakfast"
+ * both count; a plan of dinners alone (with snacks or not) does not.
+ */
+export function plansWholeDays(slots: readonly string[]): boolean {
+  const has = new Set(slots.map((slot) => slot.toLowerCase()));
+  return (
+    (has.has("dinner") || has.has("supper")) &&
+    (has.has("breakfast") || has.has("brunch") || has.has("lunch"))
+  );
+}
+
+/**
+ * 59c (Dc3, Roger's e07: "Around 2000 is a good default"): with no daily
+ * calorie target from the ask, the model's read or My days, a whole-day
+ * plan aims for about 2,000 kcal a day a person — a nice-to-have chip
+ * marked "default" (`by: "default"`), which the answer says was assumed.
+ * Not on a run given its chips (a removed default chip stays removed),
+ * nor when My days switches it off.
+ */
+export function withCalorieDefault(
+  read: DaysRead,
+  { calorieDefault = true }: { calorieDefault?: boolean } = {},
+): DaysRead {
+  if (!calorieDefault || !plansWholeDays(read.slots)) return read;
+  if (read.wishes.length >= WISHES_MAX) return read;
+  const daily = wishTargets(read.wishes).some(
+    (target) => target.nutrient === "kcal" && target.per === "day",
+  );
+  if (daily) return read;
+  const next =
+    read.wishes.reduce((most, wish) => {
+      const match = /^w(\d+)$/.exec(wish.id);
+      return match ? Math.max(most, Number(match[1])) : most;
+    }, 0) + 1;
+  return {
+    ...read,
+    wishes: [
+      ...read.wishes,
+      makeWish(DEFAULT_KCAL_WISH, {
+        id: `w${next}`,
+        kind: "nice",
+        by: "default",
+      }),
+    ],
   };
 }
 
@@ -1359,7 +1507,7 @@ export function daysAssumed(
   pool: readonly PoolDish[],
   warnings: readonly string[],
 ): string[] {
-  const assumed: string[] = [...warnings];
+  const assumed: string[] = [...warnings, ...unweighedNiceWords(read.wishes)];
   const mine = myDaysWords(read);
   if (mine) assumed.push(mine);
   if (!read.peopleSaid && !read.fromMyDays?.includes("people")) {
@@ -1377,7 +1525,36 @@ export function daysAssumed(
     )
   ) {
     assumed.push(
-      "Some meals are leftovers: a dinner covers the next day's lunch, and a breakfast or snack that keeps is made once for a few days (say “no leftovers” to cook every meal).",
+      `Some meals are leftovers: a lunch or dinner may eat an earlier one's, within ${read.leftoverDays} day${read.leftoverDays === 1 ? "" : "s"} of its cook, and a breakfast or snack that keeps is made once for a few days (say “no leftovers” to cook every meal).`,
+    );
+  }
+  /* 59c (Dc3): the default calories, said with how to change them. */
+  if (
+    read.wishes.some(
+      (wish) => wish.by === "default" && wish.state !== "proposed-drop",
+    )
+  ) {
+    assumed.push(
+      `Nothing set a calorie target, so I aimed for about ${DEFAULT_DAY_KCAL.toLocaleString("en-US")} kcal a day a person, as a nice-to-have: change it on its chip (or mark it Must), or set your own in Settings › My days, where the default can be switched off.`,
+    );
+  }
+  /* 59c (Dc2): an egg dish at dinner — said, since a main comes first. */
+  const eggDinners = plan.days.flatMap((day) =>
+    day.meals.flatMap((meal) =>
+      meal.meal.toLowerCase() === "dinner"
+        ? meal.dishes
+            .filter(
+              (dish) =>
+                dish.part === "main" &&
+                pool.find((each) => each.slug === dish.slug)?.eggs,
+            )
+            .map((dish) => `${dish.name} (${day.weekday})`)
+        : [],
+    ),
+  );
+  if (eggDinners.length > 0) {
+    assumed.push(
+      `An egg dish can be a dinner too, though a main comes first: ${eggDinners.join(", ")}.`,
     );
   }
   if (
@@ -1385,7 +1562,7 @@ export function daysAssumed(
     read.slots.includes("breakfast")
   ) {
     assumed.push(
-      "Breakfasts come from recipes tagged breakfast, and egg dishes that aren't a main, side or dessert.",
+      "Breakfasts come from recipes tagged breakfast, and egg dishes that aren't a main, side or dessert (which may also be a dinner, less often than a main).",
     );
   }
   return assumed;
@@ -1499,6 +1676,7 @@ export function daysOutcome({
       wishes,
       targets,
       shortfalls: plan.shortfalls,
+      ...(plan.unmet && plan.unmet.length > 0 ? { unmet: plan.unmet } : {}),
       assumed,
       basis,
     },
@@ -1523,8 +1701,18 @@ export async function runPlanDays(
     schemaName: "intent_plan_days",
   });
   read = settleDaysRead(read, answer, { given: given !== undefined });
-  /* 58e2: no target in the ask: My days' (never over given chips). */
-  if (!given && myDays) read = withMyDaysTargets(read, myDays.targets);
+  /* 58e2: no target in the ask: My days' (never over given chips); 59c:
+   * then, with no calorie target at all, the default's (Dc3). */
+  if (!given && myDays) {
+    read = withMyDaysTargets(read, myDays.targets, {
+      must: myDays.targetsMust,
+    });
+  }
+  if (!given) {
+    read = withCalorieDefault(read, {
+      calorieDefault: myDays?.calorieDefault ?? true,
+    });
+  }
 
   /* Named dishes and the component, by name in code; the component's users. */
   const { components, fixed, unresolved, rows } = await resolveDaysRead(
@@ -1569,6 +1757,7 @@ export async function runPlanDays(
     ...(read.cookBudget ? { cookBudget: read.cookBudget } : {}),
     noRepeatDays: Math.min(7, read.days),
     seed,
+    nice: niceDiets(read.wishes),
   };
   run.say(
     `Planning ${read.days} day${read.days === 1 ? "" : "s"}: ${read.slots.join(", ")}${read.weekendSlots ? `; ${read.weekendSlots.join(", ")} on weekends` : ""}.`,
@@ -1754,7 +1943,11 @@ export function daysAnswer(
       `I couldn't find ${outcome.unresolved.map((dish) => `“${dish}”`).join(", ")} in your recipes.`,
     );
   }
-  heads.push(...(days?.shortfalls ?? []), ...(days?.assumed ?? []));
+  heads.push(
+    ...(days?.shortfalls ?? []),
+    ...(days?.unmet ?? []),
+    ...(days?.assumed ?? []),
+  );
   if (heads.length > 0) {
     lines.push("", "**Heads up:**", ...heads.map((head) => `- ${head}`));
   }

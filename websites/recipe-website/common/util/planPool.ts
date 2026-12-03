@@ -7,9 +7,10 @@
  *
  * **Roles by tag** (there is no lunch or dinner tag):
  * - breakfast: `breakfast`, and an `eggs` dish that is not a main, side or
- *   dessert (frittatas, egg bites — breakfast-adjacent; De-decision);
+ *   dessert (frittatas, egg bites — breakfast-adjacent; De9);
  * - lunch: `salad`, `soup`, `sandwich` and `main`;
- * - dinner: `main`;
+ * - dinner: `main`, and (59c, Dc2) that egg dish too — marked `eggs`, so the
+ *   planner takes it at a cost and a main comes first;
  * - side: `side` and `salad`;
  * - snack: `snack`.
  * Drinks and desserts are left out unless asked (`include`).
@@ -86,6 +87,17 @@ export function lineUsesDish(line: string, component: PoolComponent): boolean {
   });
 }
 
+/** An egg dish that is no main, side or dessert (De9): a breakfast, and a dinner at a cost (59c). */
+export function isEggDish(tags: readonly string[] | undefined): boolean {
+  const has = new Set((tags ?? []).map((tag) => tag.toLowerCase()));
+  return (
+    has.has("eggs") &&
+    !has.has("main") &&
+    !has.has("side") &&
+    !has.has("dessert")
+  );
+}
+
 /** The roles a recipe's tags give it (see the module note). */
 export function planRoles(
   tags: readonly string[] | undefined,
@@ -95,13 +107,9 @@ export function planRoles(
   if (has.has("dessert") && !include.desserts) return [];
   const roles = new Set<PlanRole>();
   if (has.has("breakfast")) roles.add("breakfast");
-  if (
-    has.has("eggs") &&
-    !has.has("main") &&
-    !has.has("side") &&
-    !has.has("dessert")
-  ) {
+  if (isEggDish(tags)) {
     roles.add("breakfast");
+    roles.add("dinner");
   }
   if (["salad", "soup", "sandwich", "main"].some((tag) => has.has(tag))) {
     roles.add("lunch");
@@ -171,5 +179,8 @@ export function planPoolDish(
     servings,
     ...(uses.length > 0 ? { uses } : {}),
     ...(batch ? { batch: true as const } : {}),
+    ...(roles.includes("dinner") && isEggDish(recipe.tags)
+      ? { eggs: true as const }
+      : {}),
   };
 }

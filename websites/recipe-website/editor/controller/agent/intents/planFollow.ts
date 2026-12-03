@@ -61,8 +61,11 @@ import {
   dietPool,
   dietWishes,
   holdDaysPlan,
+  niceDiets,
   PLAN_DAYS_JUDGE_MAX,
   wishTargets,
+  unweighedNiceWords,
+  wordsKind,
   type DaysBasis,
   type PlanDaysOutcome,
 } from "./planDays";
@@ -166,10 +169,12 @@ export function planWishChanges(
     ...changedTexts,
     ...added,
   ];
+  /* 59c review 5 (Dc6): a follow-up's new words take the kind the ask's
+   * would — a nutrient with a number a must (Dh1), "make it high protein"
+   * nice to have, every other wish a must. */
   const must = [
     ...kept.filter((wish) => wish.kind === "must").map((wish) => wish.text),
-    ...changedTexts,
-    ...added,
+    ...[...changedTexts, ...added].filter((text) => wordsKind(text) === "must"),
   ];
   const merged = mergeWishes(before, {
     constraints,
@@ -685,9 +690,11 @@ export async function runPlanFollowUp(
   });
   const seed = askSeed(`${basis.ask}\n${run.prompt}`);
 
-  /* A new diet judges the kept dishes: one it rules out is planned again. */
+  /* A new must diet judges the kept dishes: one it rules out is planned
+   * again (59c: a nice one only weighs the meals planned again). */
   const newDiets = dietWishes(active).filter(
     (wish) =>
+      wish.kind !== "nice" &&
       !activeWishes(before.wishes).some(
         (old) => wishKey(old.text) === wishKey(wish.text),
       ),
@@ -763,6 +770,7 @@ export async function runPlanFollowUp(
     ...(basis.cookBudget ? { cookBudget: basis.cookBudget } : {}),
     noRepeatDays: Math.min(7, shape.days),
     seed,
+    nice: niceDiets(active),
     pinned,
     exclude: [...out],
     only: allOnly,
@@ -801,7 +809,7 @@ export async function runPlanFollowUp(
     wishes,
     targets,
     unresolved: [],
-    assumed: [...heads, ...pool3.warnings],
+    assumed: [...heads, ...pool3.warnings, ...unweighedNiceWords(wishes)],
     basis: {
       ...basis,
       ...shape,

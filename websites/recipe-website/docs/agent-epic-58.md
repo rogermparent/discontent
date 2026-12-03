@@ -493,7 +493,8 @@ was?}` and its enums; `WISHES_MAX` 12, `WISH_TEXT_MAX` 80.
     checked against it in code. Under the rule above, 58h's breakfast run
     held a 12 g pick for a 25 g floor.
   - **Plan chips have no Must toggle** (58e2, De2-6), and nutrient numbers
-    are musts (58h, Dh1).
+    are musts (58h, Dh1). Amended by 59c (Dc7): a plan's target, diet and
+    ingredient chips have the toggle.
 - **Dd2 — Code reads a wish, not the client.** `about` and `value` are
   read from the words by `readWish`, wherever a wish comes from: the
   model, a chip or the CLI. A client's `about` and `value` are checked
@@ -1071,7 +1072,9 @@ YYYY-MM-DD] [--seed N]`. It is read only, opens no index and uses no
 After review, for Roger's "flexible, real-life plans" (the first dry run
 cooked 28 times in 7 days):
 
-- **De13 — leftovers are on unless the ask says "no leftovers".** A dinner
+- **De13 — leftovers are on unless the ask says "no leftovers".** (Amended
+  by 59c's Dc1: a lunch or dinner may eat any earlier lunch's or dinner's
+  cook, by score.) A dinner
   feeds its own meal and the next day's lunch (`from` its cook), inside
   the window counted from the cook's day. A lunch may also eat an earlier
   lunch's cook. A dinner eats an earlier dinner only under a cook budget.
@@ -1482,6 +1485,10 @@ kind, no `indexVersion` change, no content-repo write.
   wish as a target or a filter and says a shortfall; there is no "nice to
   have" for it to weigh. The chips keep 58d's Edit, Remove, Add, Run
   again and proposals.
+  - **Amended by 59c (Dc7, Roger's f04):** a target, diet or ingredient
+    chip has the Must toggle — nice is weighed and said when missed — and
+    the meals, days, people, leftovers and a component "shape the plan"
+    with no toggle. See `agent-epic-59.md`.
 - **De2-7 — a run given chips.** The chips say the skipped meals, how
   many meals a day, leftovers, the days, the people and the component; the
   words say the meals named, the start, a leftovers window and a budget.

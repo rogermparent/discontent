@@ -25,6 +25,8 @@ interface Draft {
   other: string;
   people: string;
   targets: string;
+  targetsMust: boolean;
+  calorieDefault: boolean;
   leftovers: boolean;
   leftoverDays: string;
   cooksPerWeek: string;
@@ -40,6 +42,8 @@ function draftOf(value: MyDays): Draft {
       .join(", "),
     people: String(value.people),
     targets: value.targets.join("\n"),
+    targetsMust: value.targetsMust,
+    calorieDefault: value.calorieDefault,
     leftovers: value.leftovers,
     leftoverDays: String(value.leftoverDays),
     cooksPerWeek:
@@ -58,6 +62,8 @@ function valueOf(draft: Draft): Record<string, unknown> {
     ].filter(Boolean),
     people: number(draft.people),
     targets: draft.targets.split("\n"),
+    targetsMust: draft.targetsMust,
+    calorieDefault: draft.calorieDefault,
     leftovers: draft.leftovers,
     leftoverDays: number(draft.leftoverDays),
     ...(draft.cooksPerWeek.trim()
@@ -68,8 +74,9 @@ function valueOf(draft: Draft): Record<string, unknown> {
 
 /**
  * Settings › My days (58e2): the meals in a day (and your own, "pre-workout"),
- * how many people, daily targets as wishes, leftovers and how long they
- * keep, and a cook budget. Checked as typed would be on the server
+ * how many people, daily targets as wishes — and (59c) whether they are
+ * musts, and whether a plan with no calorie target aims for about 2,000
+ * kcal a day — leftovers and how long they keep, and a cook budget. Checked as typed would be on the server
  * (`parseMyDays`); nothing is saved until Save.
  */
 export function MyDaysForm({
@@ -196,7 +203,7 @@ export function MyDaysForm({
         <p id={id("targets-hint")} className="text-xs text-muted-foreground">
           One a line, as you would say it: “about 2,000 calories a day”, “at
           least 120 g protein”, “at most 2,300 mg sodium”, “high fiber”. A plan
-          uses them when its ask names no nutrient.
+          uses each one whose nutrient its ask doesn&apos;t name.
         </p>
         <Textarea
           id={id("targets")}
@@ -206,6 +213,51 @@ export function MyDaysForm({
           rows={4}
           className="max-w-xl"
         />
+        <div className="mt-2 flex items-start gap-2">
+          <Checkbox
+            id={id("targets-must")}
+            className="mt-0.5"
+            checked={draft.targetsMust}
+            onCheckedChange={(value) => set("targetsMust", value === true)}
+            aria-describedby={id("targets-must-hint")}
+          />
+          <div className="flex flex-col gap-0.5">
+            <label htmlFor={id("targets-must")} className="text-sm">
+              Hold these targets as musts
+            </label>
+            <p
+              id={id("targets-must-hint")}
+              className="text-xs text-muted-foreground"
+            >
+              On: a plan holds to them where your recipes allow, and names each
+              day that falls short. Off: nice to have — weighed, and said when
+              missed. A plan&apos;s chip can change either.
+            </p>
+          </div>
+        </div>
+        <div className="mt-2 flex items-start gap-2">
+          <Checkbox
+            id={id("calorie-default")}
+            className="mt-0.5"
+            checked={draft.calorieDefault}
+            onCheckedChange={(value) => set("calorieDefault", value === true)}
+            aria-describedby={id("calorie-default-hint")}
+          />
+          <div className="flex flex-col gap-0.5">
+            <label htmlFor={id("calorie-default")} className="text-sm">
+              Aim for about 2,000 kcal a day when nothing says
+            </label>
+            <p
+              id={id("calorie-default-hint")}
+              className="text-xs text-muted-foreground"
+            >
+              A plan with dinner and another meal (breakfast, brunch or lunch)
+              and no calorie target from its ask or these targets aims for
+              1,900–2,100 kcal a person, nice to have, on a chip marked
+              “default”. A calorie target above takes its place.
+            </p>
+          </div>
+        </div>
       </div>
 
       <fieldset className="flex flex-col gap-3">
@@ -226,7 +278,8 @@ export function MyDaysForm({
               id={id("leftovers-hint")}
               className="text-xs text-muted-foreground"
             >
-              A dinner covers the next day&apos;s lunch, and a breakfast or
+              A lunch or dinner may be an earlier one&apos;s leftovers — the
+              next day&apos;s lunch, or another dinner — and a breakfast or
               snack that keeps is made once for a few days. Off: every meal is
               cooked.
             </p>

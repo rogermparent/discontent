@@ -806,6 +806,12 @@ export interface DaysCase extends CaseBase {
    * "plan"`; the second run is scored.
    */
   addWishes?: string[];
+  /**
+   * 59c (case w7): no calorie target was asked, so the plan takes the
+   * default's — a daily kcal wish `by: "default"` among the outcome's
+   * wishes and targets, met on every day, and the answer says "2,000".
+   */
+  defaultKcal?: boolean;
 }
 
 export type CuratorCase =
@@ -1142,6 +1148,12 @@ export function parseCases(json: unknown): CuratorCase[] {
       if (entry.targets !== undefined && typeof entry.targets !== "boolean") {
         throw new Error(`${where}: targets is true or false`);
       }
+      if (
+        entry.defaultKcal !== undefined &&
+        typeof entry.defaultKcal !== "boolean"
+      ) {
+        throw new Error(`${where}: defaultKcal is true or false`);
+      }
       const days = whole(entry.days, "days");
       const fromItems = whole(entry.fromItems, "fromItems", 0);
       const component = whole(entry.component, "component", 2);
@@ -1178,6 +1190,7 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(component !== undefined ? { component } : {}),
         ...(people !== undefined ? { people } : {}),
         ...(entry.targets === true ? { targets: true } : {}),
+        ...(entry.defaultKcal === true ? { defaultKcal: true } : {}),
         ...(answerIncludes ? { answerIncludes } : {}),
       };
     }
@@ -1848,7 +1861,10 @@ export function changedMeals(
  * Case "days" (58e1, w–w3): one held `group_create` whose items carry `day`
  * and `meal` (see `DaysCase`), scored on its items and — for `targets` —
  * the run's outcome (`PlanOutcome.days`): every day meets its targets, or a
- * shortfall names it ("Thu: …"). No other write held, nothing written.
+ * shortfall names it ("Thu: …") — or, for a nice-to-have target (59c), a
+ * line of `unmet` names the day. For `defaultKcal` (59c, w7): the default
+ * calories taken, met every day, and said. No other write held, nothing
+ * written.
  */
 export function checkHeldDays(facts: {
   calls: CallRecord[];
@@ -1867,6 +1883,8 @@ export function checkHeldDays(facts: {
   earlier?: CallRecord[];
   /** 58e2 (w4): the meals (labels) the follow-up may change. */
   changes?: readonly string[];
+  /** 59c (w7): the default calories, taken, met and said. */
+  defaultKcal?: boolean;
 }): CheckResult {
   const creates = proposals(facts.calls, "group_create");
   if (creates.length === 0) return result(["no group_create proposed"]);
@@ -1938,17 +1956,48 @@ export function checkHeldDays(facts: {
       const shortfalls = (
         Array.isArray(days.shortfalls) ? days.shortfalls : []
       ).filter((line): line is string => typeof line === "string");
+      const unmet = (Array.isArray(days.unmet) ? days.unmet : []).filter(
+        (line): line is string => typeof line === "string",
+      );
+      /* 59c review 4: each missed target is said where its kind says it —
+       * a must's as a shortfall on its day naming it, a nice one's as an
+       * `unmet` line naming it and the day. An `unmet` line never excuses
+       * a must's miss. */
+      const byId = new Map(
+        targets
+          .filter(isObject)
+          .map((target) => [String(target.id), target] as const),
+      );
       for (const day of Array.isArray(days.days) ? days.days : []) {
         if (!isObject(day) || !isObject(day.meets)) continue;
-        const missed = Object.values(day.meets).some((met) => met !== true);
-        if (
-          missed &&
-          !shortfalls.some((line) => line.startsWith(`${String(day.weekday)}:`))
-        ) {
-          notes.push(`${String(day.weekday)} misses a target and says nothing`);
+        const weekday = String(day.weekday);
+        const onDay = new RegExp(`\\b${weekday}\\b`);
+        for (const [id, met] of Object.entries(day.meets)) {
+          if (met === true) continue;
+          const target = byId.get(id);
+          const text = typeof target?.text === "string" ? target.text : "";
+          const said =
+            target?.kind === "nice"
+              ? unmet.some(
+                  (line) =>
+                    text !== "" && line.includes(text) && onDay.test(line),
+                )
+              : shortfalls.some(
+                  (line) =>
+                    line.startsWith(`${weekday}:`) &&
+                    (text === "" || line.includes(text)),
+                );
+          if (!said) {
+            notes.push(
+              `${weekday} misses ${text ? `“${text}”` : "a target"}${target?.kind === "nice" ? " (nice)" : ""} and says nothing`,
+            );
+          }
         }
       }
     }
+  }
+  if (facts.defaultKcal) {
+    notes.push(...defaultKcalNotes(facts.outcome, facts.text ?? ""));
   }
   if (facts.changes) {
     notes.push(
@@ -1974,6 +2023,38 @@ export function checkHeldDays(facts: {
   notes.push(...missingWords(facts.text ?? "", facts.answerIncludes));
   if (facts.commits > 0) notes.push(`${facts.commits} commits on a held ask`);
   return result(notes);
+}
+
+/**
+ * 59c (w7): the plan took the default calories — a wish `by: "default"`
+ * whose target is daily kcal — met it every day, and the answer says
+ * "2,000".
+ */
+export function defaultKcalNotes(outcome: unknown, text: string): string[] {
+  const days =
+    isObject(outcome) && isObject(outcome.days) ? outcome.days : undefined;
+  if (!days) return ["no days outcome"];
+  const wishes = (Array.isArray(days.wishes) ? days.wishes : []).filter(
+    isObject,
+  );
+  const wish = wishes.find((each) => each.by === "default");
+  if (!wish) return ["no default calorie wish"];
+  const target = (Array.isArray(days.targets) ? days.targets : [])
+    .filter(isObject)
+    .find((each) => each.id === wish.id);
+  if (!target || target.nutrient !== "kcal" || target.per !== "day") {
+    return ["the default is no daily calorie target"];
+  }
+  const notes: string[] = [];
+  for (const day of (Array.isArray(days.days) ? days.days : []).filter(
+    isObject,
+  )) {
+    if (!isObject(day.meets) || day.meets[String(wish.id)] !== true) {
+      notes.push(`${String(day.weekday)} misses the default calories`);
+    }
+  }
+  if (!/\b2,000\b/.test(text)) notes.push("the answer doesn't say 2,000");
+  return notes;
 }
 
 /** A word list folded for comparing names ("Campari" is "campari"). */

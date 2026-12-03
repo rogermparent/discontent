@@ -1552,18 +1552,36 @@ test.describe("Curator by intent", () => {
     await expect(page.getByLabel("Heads up")).toHaveCount(0);
     await axeClean(page);
 
-    /* The chips: no Must toggle on a plan; My days' target says so. */
+    /* The chips: 59c (Dc7) — a target has its Must toggle; the meals and
+     * the days shape the plan and have none, said; My days' target says
+     * so. */
     const wishes = page.getByTestId("curator-wishes");
     await expect(wishes.getByTestId("curator-wish")).toHaveCount(4);
-    await expect(wishes.getByRole("button", { name: /^Must:/ })).toHaveCount(0);
-    await expect(
-      wishes
+    await expect(wishes.getByRole("button", { name: /^Must:/ })).toHaveCount(2);
+    const protein120 = wishes
+      .getByTestId("curator-wish")
+      .filter({ hasText: "at least 120 g protein" });
+    await expect(protein120).toContainText("from My days");
+    for (const words of ["I skip breakfast", "2 days"]) {
+      const chip = wishes
         .getByTestId("curator-wish")
-        .filter({ hasText: "at least 120 g protein" }),
-    ).toContainText("from My days");
+        .filter({ hasText: words });
+      await expect(chip.getByTestId("curator-wish-shapes")).toHaveText(
+        "shapes the plan",
+      );
+      await expect(chip.getByRole("button", { name: /^Must:/ })).toHaveCount(0);
+    }
+    /* The protein floor made nice to have: weighed, not held. */
+    const mustProtein = wishes.getByRole("button", {
+      name: "Must: at least 120 g protein",
+    });
+    await expectHydrated(mustProtein);
+    await expect(mustProtein).toHaveAttribute("aria-pressed", "true");
+    await mustProtein.click();
+    await expect(mustProtein).toHaveAttribute("aria-pressed", "false");
+    await axeClean(page);
     /* A chip edit, then Run again: the same ask, planned again. */
     const add = wishes.getByRole("button", { name: "Add a wish" });
-    await expectHydrated(add);
     await add.click();
     const field = wishes.getByRole("textbox", { name: "New wish" });
     await expect(field).toBeFocused();
@@ -1581,7 +1599,8 @@ test.describe("Curator by intent", () => {
           ...DAYS_WISHES.map(({ id, text, kind, by }) => ({
             id,
             text,
-            kind,
+            /* 59c: the toggled chip, nice — My days' still. */
+            kind: id === "w2" ? "nice" : kind,
             by,
           })),
           { id: "you-1", text: "no fish", kind: "must", by: "you" },

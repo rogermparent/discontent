@@ -630,6 +630,8 @@ async function measure(
           ? { people: curatorCase.people }
           : {}),
         ...(curatorCase.targets ? { targets: true } : {}),
+        /* 59c (w7): the default calories, taken, met and said. */
+        ...(curatorCase.defaultKcal ? { defaultKcal: true } : {}),
         ...(curatorCase.answerIncludes
           ? { answerIncludes: curatorCase.answerIncludes }
           : {}),
