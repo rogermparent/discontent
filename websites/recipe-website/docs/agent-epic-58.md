@@ -538,11 +538,13 @@ Branch `agent/58b-nutrition-ui`. No recipe schema change, no MCP tool (59 /
   down and left out when every gram it could find counted (salt to taste
   has no weight to share). No panel when no line counts.
 
-**Gates.** None ran locally: MemAvailable was 0.9 GB, under the contract's
-6 GB floor. CI is the gate. The shaping, the asks, the model step's checks
-and the CLI's numbers were run as small `tsx` checks of the pure functions,
-and the tests' expected numbers come from those runs (450 / 1,790 / 3,580
-kcal for the spec's cake).
+**Gates.** Run locally through the heavy slot when memory allowed:
+`pnpm --filter recipe-editor typecheck` and `pnpm --filter recipe-website
+exec tsc --noEmit` clean; vitest on the six touched files (the four new
+ones, `jobs.test.ts`, `nutrition.test.ts`) 100/100. The full vitest suite,
+Playwright and the baselines are CI's. The tests' expected numbers came
+from `tsx` runs of the pure functions (450 / 1,790 / 3,580 kcal for the
+spec's cake).
 
 - vitest: `test/nutritionPanel.test.ts` (the data, the asks, laid values),
   `test/nutritionModel.test.ts` (`askNutrition` on a stand-in: good,
