@@ -859,8 +859,14 @@ async function readSeveral({
 
   const extract = await import("./extractRecipe");
   const { capsName } = await import("./tidyReading");
-  const { description: _description, ...base } = mapped ?? {};
+  /* 58c: nor the page's nutrition label: it is one dish's, not each part's. */
+  const {
+    description: _description,
+    nutrition: _nutrition,
+    ...base
+  } = mapped ?? {};
   void _description;
+  void _nutrition;
   const slices = split.sliceText(capped, starts);
   log.info("split", `cut into ${slices.length} recipes`, {
     names,

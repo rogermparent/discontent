@@ -38,8 +38,10 @@ import {
   type NutritionTables,
   type RecipeNutrition,
 } from "./nutrition";
+import { labelDifference, PAGE_NUTRIENTS } from "./pageNutrition";
 import type {
   NotCounted,
+  NutritionPagePanel,
   NutritionPanelData,
   NutritionPanelLine,
   NutritionPanelRow,
@@ -48,7 +50,8 @@ import type {
 type PanelRecipe = Pick<
   Recipe,
   "ingredients" | "instructions" | "recipeYield" | "tags" | "drink"
->;
+> &
+  Partial<Pick<Recipe, "nutrition">>;
 
 /** The label's rows, in label order (D2): what sits under what. */
 const LABEL_ORDER: readonly {
@@ -154,6 +157,42 @@ export function coverageText(
   return `From ${counted} of ${of} lines (${percent}% by weight).`;
 }
 
+/**
+ * The source page's label as the panel shows it (58c), with the calorie
+ * comparison (Dc6) against the worked-out row. None without a label.
+ */
+export function pagePanelOf(
+  page: PanelRecipe["nutrition"],
+  rows: readonly NutritionPanelRow[],
+): NutritionPagePanel | undefined {
+  if (!page) return undefined;
+  const values: Record<string, number> = {};
+  for (const key of PAGE_NUTRIENTS) {
+    const value = page.perServing[key];
+    if (typeof value === "number" && Number.isFinite(value)) {
+      values[key] = value;
+    }
+  }
+  if (Object.keys(values).length === 0) return undefined;
+  const worked = rows.find((row) => row.key === "kcal")?.perServing;
+  const diff = labelDifference(values.kcal, worked);
+  return {
+    ...(page.servingSize ? { servingSize: page.servingSize } : {}),
+    values,
+    ...(diff
+      ? {
+          compare: {
+            page: diff.page,
+            worked: diff.worked,
+            percent: Math.round(Math.abs(diff.ratio) * 100),
+            higher: diff.ratio > 0,
+            differs: diff.differs,
+          },
+        }
+      : {}),
+  };
+}
+
 /** The panel's data from a worked-out label. */
 export function panelOf(
   recipe: PanelRecipe,
@@ -186,6 +225,7 @@ export function panelOf(
     ...(line.added ? { added: true } : {}),
   }));
   const percent = Math.floor(result.coverage.byWeight * 100 + 1e-9);
+  const page = pagePanelOf(recipe.nutrition, rows);
   return {
     noun: isDrinkRecipe(recipe) ? "drink" : "serving",
     servings: { ...result.servings },
@@ -204,6 +244,7 @@ export function panelOf(
     modelEstimate: shown.some((line) => line.estimate),
     firstOptions: readChoices(recipe).sets.length > 0,
     lines,
+    ...(page ? { page } : {}),
   };
 }
 

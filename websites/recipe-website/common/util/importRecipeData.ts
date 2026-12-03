@@ -10,6 +10,7 @@ import type { LinkedLineMark } from "./linkedLines";
 import { createIngredient, normalizeIngredientText } from "./parseIngredients";
 import { dropBlankSteps } from "./blankRows";
 import { dropsBareYield, siteLabel } from "./siteNames";
+import { pageNutritionOf } from "./pageNutrition";
 import { parseDurationToMinutes } from "./isoDuration";
 import { normalizeTags } from "../controller/normalizeTags";
 import {
@@ -71,6 +72,8 @@ interface RecipeLD {
   recipeCuisine?: unknown;
   cookingMethod?: unknown;
   keywords?: unknown;
+  /** schema.org `NutritionInformation`, read by `pageNutritionOf` (58c). */
+  nutrition?: unknown;
 }
 
 /** Entities only — the value is rendered as plain text, never as markdown. */
@@ -463,7 +466,14 @@ function seoName(meta: PageMeta): string | undefined {
 export function mapRecipePage(
   url: string,
   page: ParsedRecipePage,
-  { ok = true }: { ok?: boolean } = {},
+  {
+    ok = true,
+    now = Date.now(),
+  }: {
+    ok?: boolean;
+    /** When the page was read: a page label's `readAt` (58c). */
+    now?: number;
+  } = {},
 ): Partial<ImportedRecipe> | undefined {
   const { recipeNodes, meta, images } = page;
   const recipeObject = recipeNodes[0] as RecipeLD | undefined;
@@ -507,6 +517,8 @@ export function mapRecipePage(
     publisher,
   } = recipeObject;
   const suggestedTags = suggestTags(recipeObject);
+  /* 58c: the page's own nutrition label, per serving, checked. */
+  const nutrition = pageNutritionOf(recipeObject.nutrition, now);
 
   const videoURL = video ? getVideoUrl(video, url) : undefined;
 
@@ -541,6 +553,7 @@ export function mapRecipePage(
           .filter(Boolean) as Ingredient[])
       : undefined,
     instructions: mapInstructions(recipeInstructions),
+    ...(nutrition ? { nutrition } : {}),
     ...(suggestedTags.length > 0 ? { suggestedTags } : {}),
   };
 }

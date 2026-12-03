@@ -732,6 +732,8 @@ async function importItem(
       {
         ...(file ? { fetchImage: async () => file } : {}),
         ...(usedModel(llm) ? { commitNote: readerNote(llm) } : {}),
+        /* 58c: the page's own nutrition label, as a single import keeps it. */
+        pageNutrition: imported.nutrition,
       },
     );
     step.set({

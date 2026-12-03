@@ -639,6 +639,18 @@ export default function RecipeFields({
           </form.Field>
         </div>
         <AddAnyway />
+        {/*
+          58c: the source page's own nutrition label rides along unseen, as
+          the import's picture URL does — read by code, never edited here. A
+          create stores it; an update keeps the stored one whatever this says.
+        */}
+        {recipe?.nutrition ? (
+          <input
+            type="hidden"
+            name="nutrition"
+            value={JSON.stringify(recipe.nutrition)}
+          />
+        ) : null}
       </FormSection>
     </VideoPlayerProvider>
   );

@@ -35,6 +35,10 @@ import type { MassagedRecipeEntry } from "recipe-website-common/controller/data/
 import { normalizeTags } from "recipe-website-common/controller/normalizeTags";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { normalizeRecipeText } from "recipe-website-common/util/recipeText";
+import {
+  checkPageNutrition,
+  type PageNutrition,
+} from "recipe-website-common/util/pageNutrition";
 import type {
   Recipe,
   RecipeEntryKey,
@@ -268,12 +272,20 @@ export async function buildRecipeWrite(
     probe = false,
     fetchImage = fetchImageFilePaced,
     probeImage = probeImageFilePaced,
+    pageNutrition,
   }: {
     date: number;
     current?: Recipe | null;
     probe?: boolean;
     fetchImage?: ImageFetcher;
     probeImage?: (url: string) => Promise<ImageProbe>;
+    /**
+     * The source page's own nutrition label (58c), read off its JSON-LD by
+     * the importer. An option, never a field of the input: the write
+     * schemas every client and model reaches don't take one (Dc1), and an
+     * update without it keeps the stored label.
+     */
+    pageNutrition?: PageNutrition;
   },
 ): Promise<{
   data: Recipe;
@@ -301,6 +313,8 @@ export async function buildRecipeWrite(
   put("timelines", input.timelines);
   /* 47j: no notes is no `notes` key, never `[]`. */
   put("notes", input.notes?.length === 0 ? null : input.notes);
+  /* 58c: checked again here, whoever read it. */
+  put("nutrition", checkPageNutrition(pageNutrition));
 
   if (input.tags === null) {
     delete data.tags;
@@ -444,11 +458,14 @@ export async function createRecipe(
     overwrite = false,
     fetchImage,
     commitNote,
+    pageNutrition,
   }: {
     overwrite?: boolean;
     fetchImage?: ImageFetcher;
     /** Said after the commit message, in parentheses: "local model" (36-D5). */
     commitNote?: string;
+    /** The importer's page label (58c, `buildRecipeWrite`'s). */
+    pageNutrition?: PageNutrition;
   } = {},
 ): Promise<RecipeWriteResult> {
   const input = parseInput(RecipeInputSchema, noneForNull(raw));
@@ -457,6 +474,7 @@ export async function createRecipe(
   const { data, uploads, warnings } = await buildRecipeWrite(input, {
     date,
     ...(fetchImage ? { fetchImage } : {}),
+    ...(pageNutrition ? { pageNutrition } : {}),
   });
 
   if (overwrite) {
