@@ -42,6 +42,7 @@ import {
 } from "./commands/featured";
 import { fillCommand } from "./commands/fill";
 import { gramsCommand } from "./commands/grams";
+import { nutritionCommand } from "./commands/nutrition";
 import { linkedCommand } from "./commands/linked";
 import { reviseCommand } from "./commands/revise";
 import { gitCommands } from "./commands/git";
@@ -98,6 +99,8 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   fill: fillCommand,
   /* A recipe's lines given grams (51f). */
   grams: gramsCommand,
+  /* A recipe's nutrition label, written nowhere (58b). */
+  nutrition: nutritionCommand,
   /* "Edit with AI" from the command line, written nowhere (47i). */
   revise: reviseCommand,
   /* The recipes existing recipes' pages link to (50e). */
@@ -209,6 +212,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
        [--out patch.json] [--verbose]
   revise <slug> "<request>" [--claude] [--out patch.json] [--verbose]
   grams <slug> [--paste file] [--model] [--dry-run]
+  nutrition <slug> [--model]
   linked --scan [--slug s …] [--limit n] [--dry-run] [--llm auto|force|off]
   notes migrate [--dry-run]
   image <slug> (--url <image-url> | --file <path> | --clear)
@@ -473,6 +477,15 @@ commit; --dry-run says what it would write. --model asks the configured
 model for the rest, one line at a time, and only shows its grams: they are
 never written here (keep them on the edit page, Add grams, where each is
 marked until you keep it). Over --remote, --model needs a write token.
+
+Nutrition: \`nutrition <slug>\` prints the recipe's label per serving, as the
+recipe page's Nutrition panel works it out (USDA's SR Legacy built in, your
+Settings › Conversions › Nutrition entries over it), what it counted and
+what it couldn't. It never writes. --model asks the configured model about
+what the bank lacks (an ingredient's nutrients per 100 g, what one piece
+weighs), one ingredient at a time, and only shows its checked answers: keep
+them on the edit page (Add nutrition: Keep, then Save to the bank). Over
+--remote, --model needs a write token.
 
 Filling gaps: \`fill <slug>\` reads the recipe's source link (or its video) as
 \`import --dry-run\` would and fills only what is empty — the description,

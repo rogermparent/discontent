@@ -25,6 +25,10 @@ import {
   gramsBankOrSeed,
   readGramsBankEntries,
 } from "recipe-website-common/controller/data/readGramsBank";
+import {
+  nutritionBankOrSeed,
+  readNutritionBankEntries,
+} from "recipe-website-common/controller/data/readNutritionBank";
 
 import { parseRenameNotice } from "recipe-editor/controller/renameFollow";
 import { RenameNotice } from "./RenameNotice";
@@ -74,6 +78,9 @@ export default async function RecipePage({
 
   /* 51f: "Show grams" works its estimates out from the gram bank. */
   const gramsBank = await readGramsBankEntries().catch(gramsBankOrSeed);
+  /* 58b: the Nutrition panel works its label out from the nutrition bank. */
+  const nutritionBank =
+    await readNutritionBankEntries().catch(nutritionBankOrSeed);
 
   return (
     <PageMain>
@@ -87,6 +94,7 @@ export default async function RecipePage({
           recipe={recipe}
           slug={slug}
           gramsBank={gramsBank}
+          nutritionBank={nutritionBank}
           ingredientActions={
             signedIn ? (
               <AddRecipeToShopping

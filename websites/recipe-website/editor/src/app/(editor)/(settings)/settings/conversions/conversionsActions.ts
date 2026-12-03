@@ -9,9 +9,13 @@ import { authenticateUser } from "recipe-editor/controller/actions/shared";
 import { curationContextFor } from "recipe-editor/controller/apiContext";
 import {
   gramsBankRows,
+  nutritionBankRows,
   resetGrams,
+  resetNutrition,
   setGrams,
+  setNutrition,
   type GramsBankRow,
+  type NutritionBankRow,
 } from "recipe-editor/controller/curation/conversions";
 import { CurationError } from "recipe-editor/controller/curation/errors";
 
@@ -22,7 +26,7 @@ export interface ConversionsAnswer {
   message?: string;
 }
 
-function failure(error: unknown): ConversionsAnswer {
+function failure(error: unknown): { message: string } {
   if (error instanceof CurationError) {
     const issue = error.details.issues?.[0];
     return {
@@ -44,6 +48,52 @@ export async function setGramsAction(
       gramsPerCup,
     });
     return { rows: gramsBankRows(result.entries), key: result.key };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export interface NutritionAnswer {
+  rows?: NutritionBankRow[];
+  /** The key written or reset. */
+  key?: string;
+  message?: string;
+}
+
+/**
+ * 58b, Settings › Conversions › Nutrition: add (or change) a name's
+ * nutrients per 100 g — checked on the server by `setNutrition` (D7: in
+ * range, adding up to their calories) — one commit, as yours.
+ */
+export async function setNutritionAction(input: {
+  name: string;
+  per100g: Record<string, number>;
+  each?: Record<string, number>;
+}): Promise<NutritionAnswer> {
+  const email = await authenticateUser();
+  if (!email) return { message: "Sign in to change the bank." };
+  try {
+    const result = await setNutrition(curationContextFor(email), {
+      name: input?.name,
+      per100g: input?.per100g,
+      ...(input?.each ? { each: input.each } : {}),
+      from: "you",
+    });
+    return { rows: nutritionBankRows(result.entries), key: result.key };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Reset a changed built-in, or remove a name of yours: one commit. */
+export async function resetNutritionAction(
+  key: string,
+): Promise<NutritionAnswer> {
+  const email = await authenticateUser();
+  if (!email) return { message: "Sign in to change the bank." };
+  try {
+    const result = await resetNutrition(curationContextFor(email), key);
+    return { rows: nutritionBankRows(result.entries), key: result.key };
   } catch (error) {
     return failure(error);
   }

@@ -58,6 +58,8 @@ export interface StandInOptions {
   tidy?: unknown;
   /** A line's grams answer (51f) in place of the stand-in's own. */
   grams?: unknown;
+  /** An ingredient's nutrition answer (58b) in place of the stand-in's own. */
+  nutrition?: unknown;
 }
 
 /**
@@ -459,6 +461,38 @@ function gramsAnswer(user: string): { grams: number | null; why: string } {
     : { grams: null, why: "Nothing to weigh." };
 }
 
+/**
+ * An ingredient's nutrition (58b, `NUTRITION_SYSTEM_PROMPT`), by rule on
+ * the ingredient: gochujang has USDA-like values per 100 g (195 kcal
+ * against the macros' 200, so the check passes) and a tub weighs 500 g;
+ * anything else is not known. Never a real model.
+ */
+function nutritionAnswer(user: string): Record<string, unknown> {
+  const key = /^Ingredient: "(.*)"/m.exec(user)?.[1] ?? "";
+  if (key === "gochujang") {
+    return {
+      per100g: {
+        kcal: 195,
+        fat: 1.6,
+        satFat: 0.3,
+        cholesterol: 0,
+        sodium: 2400,
+        carbs: 43,
+        fiber: 2,
+        sugars: 21,
+        protein: 4.4,
+        potassium: 300,
+        calcium: 30,
+        iron: 2,
+        alcohol: 0,
+      },
+      grams_each: 500,
+      why: "A fermented chili paste, like miso with sugar.",
+    };
+  }
+  return { per100g: null, grams_each: null, why: "Not known." };
+}
+
 export function standInChat(
   body: {
     model?: string;
@@ -516,6 +550,18 @@ export function standInChat(
       done: true,
       prompt_eval_count: 120,
       eval_count: 20,
+    };
+  }
+  if (system.startsWith("You give one ingredient's nutrition facts")) {
+    return {
+      model: body.model ?? "qwen3:8b",
+      message: {
+        role: "assistant",
+        content: JSON.stringify(options.nutrition ?? nutritionAnswer(user)),
+      },
+      done: true,
+      prompt_eval_count: 400,
+      eval_count: 80,
     };
   }
   if (system.startsWith("You change a recipe the way a person asks")) {
