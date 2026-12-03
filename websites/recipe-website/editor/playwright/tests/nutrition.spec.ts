@@ -179,6 +179,94 @@ test.describe("The Nutrition panel on the recipe page (58b)", () => {
   });
 });
 
+test.describe("The source page's own label on the recipe page (58c)", () => {
+  test("an imported label shows beside the worked-out one, marked when they differ", async ({
+    page,
+    resetData,
+    baseURL,
+  }) => {
+    /* The naan page in the fixtures carries a JSON-LD NutritionInformation:
+       200 calories, "1 piece (70g)". Import it the way a person would. */
+    await resetData("importable-uploads");
+    await page.goto("/new-recipe");
+    await fillSignInForm(page);
+    await markdownEditorReady(page, "description");
+    const importButton = page.getByRole("button", {
+      name: "Import",
+      exact: true,
+    });
+    await expectHydrated(importButton);
+    await page
+      .getByLabel("Import from URL", { exact: true })
+      .fill(new URL("/uploads/naan.html", baseURL!).href);
+    await importButton.click();
+    await expect(page.locator('#recipe-form [name="name"]')).toHaveValue(
+      "Naan",
+    );
+    await page
+      .getByRole("button", { name: "Create recipe", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/recipe\/naan$/, { timeout: 15_000 });
+
+    const toggle = page.getByTestId("nutrition-toggle");
+    await expectHydrated(toggle);
+    /* Closed by default; its calories stay the worked-out value. */
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("nutrition-page-kcal")).toHaveCount(0);
+    await toggle.click();
+
+    const heading = page.getByRole("columnheader", {
+      name: "From the source page",
+    });
+    await expect(heading).toBeVisible();
+    await expect(
+      page.getByRole("columnheader", { name: "Worked out" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("nutrition-page-kcal")).toHaveText("200");
+    await expect(page.getByTestId("nutrition-page-fat")).toHaveText("8 g");
+    await expect(page.getByTestId("nutrition-page-sodium")).toHaveText(
+      "300 mg",
+    );
+    /* A nutrient the page didn't state is a dash, said as "not stated". */
+    await expect(page.getByTestId("nutrition-page-calcium")).toContainText(
+      "not stated",
+    );
+    await expect(page.getByTestId("nutrition-page-serving")).toHaveText(
+      "1 piece (70g)",
+    );
+
+    /* More than 25% apart is said; within it, nothing is. */
+    const text = (await page.getByTestId("nutrition-row-kcal").innerText())
+      .match(/\d[\d,]*/g)
+      ?.pop();
+    const kcal = Number((text ?? "").replace(/,/g, ""));
+    expect(Number.isFinite(kcal)).toBe(true);
+    const differs = Math.abs(kcal - 200) / 200 > 0.25;
+    await expect(page.getByTestId("nutrition-differ")).toHaveCount(
+      differs ? 1 : 0,
+    );
+    if (differs) {
+      await expect(page.getByTestId("nutrition-differ")).toContainText(
+        "The page and the worked-out label differ.",
+      );
+    }
+
+    /* The page's label is per serving: the whole recipe says so. */
+    await page
+      .getByRole("group", { name: "Nutrition for" })
+      .getByRole("button", { name: "Whole recipe" })
+      .click();
+    await expect(page.getByTestId("nutrition-page-kcal")).toHaveCount(0);
+    await expect(page.getByTestId("nutrition-page-whole")).toBeVisible();
+    await page
+      .getByRole("group", { name: "Nutrition for" })
+      .getByRole("button", { name: "Per serving" })
+      .click();
+    await expect(page.getByTestId("nutrition-page-kcal")).toHaveText("200");
+    await axeClean(page);
+  });
+});
+
 test.describe("Add nutrition on the edit page (58b)", () => {
   test.beforeEach(async ({ resetData }) => {
     await resetData("three-recipes");

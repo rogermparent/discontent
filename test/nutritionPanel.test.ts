@@ -27,6 +27,7 @@ import {
   panelOf,
   withModelValues,
 } from "recipe-website-common/util/nutritionPanel";
+import type { PageNutrient } from "recipe-website-common/util/pageNutrition";
 import {
   countOf,
   roundByUnit,
@@ -344,5 +345,83 @@ describe("a model's values over the bank (≈, never saved here)", () => {
       status: "counted",
       source: "the model's, kept",
     });
+  });
+});
+
+describe("the source page's own label beside the worked-out one (58c)", () => {
+  const CAKE = {
+    recipeYield: "4 servings",
+    tags: ["dessert"],
+    ingredients: [
+      { ingredient: stored("2 cups all-purpose flour") },
+      { ingredient: stored("1 cup granulated sugar") },
+      { ingredient: stored("2 eggs") },
+    ],
+  };
+  const label = (
+    perServing: Partial<Record<PageNutrient, number>>,
+    servingSize?: string,
+  ) => ({
+    source: "page" as const,
+    perServing,
+    ...(servingSize ? { servingSize } : {}),
+    readAt: 1,
+  });
+  const workedKcal = nutritionPanelOf(CAKE, tables)!.rows.find(
+    (row) => row.key === "kcal",
+  )!.perServing;
+
+  it("is absent without a label, and carries the page's values and serving size with one", () => {
+    expect(nutritionPanelOf(CAKE, tables)!.page).toBeUndefined();
+    const panel = nutritionPanelOf(
+      { ...CAKE, nutrition: label({ kcal: 430, fat: 8.5 }, "1 slice") },
+      tables,
+    )!;
+    expect(panel.page).toMatchObject({
+      servingSize: "1 slice",
+      values: { kcal: 430, fat: 8.5 },
+    });
+    /* Only what the page stated: no zero for a nutrient it left out. */
+    expect(panel.page!.values).not.toHaveProperty("protein");
+    /* The worked-out rows are untouched by it. */
+    expect(panel.rows.find((row) => row.key === "kcal")!.perServing).toBe(
+      workedKcal,
+    );
+  });
+
+  it("does not say they differ within 25%, and says how far apart, either way", () => {
+    const near = nutritionPanelOf(
+      { ...CAKE, nutrition: label({ kcal: Math.round(workedKcal * 1.1) }) },
+      tables,
+    )!.page!.compare!;
+    expect(near.differs).toBe(false);
+    expect(near.worked).toBe(workedKcal);
+
+    const low = nutritionPanelOf(
+      { ...CAKE, nutrition: label({ kcal: Math.round(workedKcal / 2) }) },
+      tables,
+    )!.page!.compare!;
+    expect(low).toMatchObject({ differs: true, higher: true });
+    expect(low.percent).toBeGreaterThan(90);
+
+    const high = nutritionPanelOf(
+      { ...CAKE, nutrition: label({ kcal: workedKcal * 2 }) },
+      tables,
+    )!.page!.compare!;
+    expect(high).toMatchObject({ differs: true, higher: false, percent: 50 });
+  });
+
+  it("has nothing to compare when the page states no calories", () => {
+    const panel = nutritionPanelOf(
+      { ...CAKE, nutrition: label({ fat: 8 }) },
+      tables,
+    )!;
+    expect(panel.page!.compare).toBeUndefined();
+  });
+
+  it("is dropped when it holds no value", () => {
+    expect(
+      nutritionPanelOf({ ...CAKE, nutrition: label({}) }, tables)!.page,
+    ).toBeUndefined();
   });
 });

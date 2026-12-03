@@ -81,6 +81,31 @@ export interface NotCounted {
   why?: string;
 }
 
+/**
+ * The source page's own label beside the worked-out one (58c): numbers
+ * and words only, as the rest of the panel.
+ */
+export interface NutritionPagePanel {
+  /** The page's own words for a serving ("1 piece (70g)"). */
+  servingSize?: string;
+  /** Per serving as the page states it, by row key (`kcal`, `fat`…); a nutrient it didn't state is absent. */
+  values: Record<string, number>;
+  /**
+   * Calories a serving, the page's against the worked-out label's. None
+   * when either side has none to compare.
+   */
+  compare?: {
+    page: number;
+    worked: number;
+    /** A whole percent of the page's, the size of the gap. */
+    percent: number;
+    /** The worked-out label is the higher. */
+    higher: boolean;
+    /** More than 25% apart (Dc6): said, never settled for one. */
+    differs: boolean;
+  };
+}
+
 export interface NutritionPanelData {
   /** "serving", or "drink" on a drink. */
   noun: "serving" | "drink";
@@ -108,6 +133,8 @@ export interface NutritionPanelData {
   /** A recipe with alternatives: counted with each set's first option. */
   firstOptions: boolean;
   lines: NutritionPanelLine[];
+  /** The page's own label, when the recipe was imported with one (58c). */
+  page?: NutritionPagePanel;
 }
 
 /** "1 serving", "6 drinks". */

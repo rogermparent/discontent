@@ -831,9 +831,38 @@ Scope: plan phase 6.
 
 ### Results
 
-Branch `agent/58c-page-label`. The data path, the import, the form and the
-backfill report have landed. **The display ("From the source page" beside
-58b's panel) waits for 58b to merge.**
+Branch `agent/58c-page-label`. The data path, the import, the form, the
+backfill report and the display ("From the source page" beside 58b's panel)
+have landed.
+
+**The display** (`nutritionPanel.ts` `pagePanelOf`, `View/Nutrition`):
+
+- **Server side:** `panelOf` reads `recipe.nutrition` and adds `page` to the
+  panel's data: the page's values by row key, its serving size, and the
+  calorie comparison (`labelDifference` against the worked-out row, Dc6).
+  Numbers and words only, so the seed stays out of the client bundle. A
+  label with no value, or a recipe without one, adds nothing.
+- **Per serving:** a "From the source page" column beside "Worked out" (a
+  real `<thead>` with column headers; a nutrient the page didn't state is a
+  dash read as "not stated"). Colours are tokens.
+- **The whole recipe:** the page's numbers are per its serving, so that view
+  hides the column and says so.
+- **The serving size** and "read off the page when it was imported; not
+  checked" sit under the table, in both views.
+- **Differ:** calories more than 25% apart show "The page and the
+  worked-out label differ." with both numbers, the gap, and (when the
+  servings are D4's ≈) that this can account for it. Neither is preferred.
+- **The closed button** keeps the worked-out calories ("450 kcal a
+  serving"). The page's calories show only once the reader opens the panel.
+- **Not done:** a recipe where no ingredient line counts still shows no
+  panel, though it has a page label. A page-only panel is a small follow-up.
+- **Tests:** `test/nutritionPanel.test.ts` (no label, values and serving
+  size, within and past 25% both ways, no calories to compare, an empty
+  label) and a Playwright check in `nutrition.spec.ts` that imports the
+  fixtures' naan page (200 calories, "1 piece (70g)"), opens the panel,
+  checks the column, the serving, the differ note against the displayed
+  numbers, the whole-recipe line, and axe. Not run locally (memory); CI is
+  the gate.
 
 **What landed** (paths under `websites/recipe-website/`):
 
@@ -1017,6 +1046,16 @@ is the gate.
 - **A backfill:** apply it, a confirm-page row? It would be about 220
   recipes at 15 s a request per site (Sally's alone ~1 h). It would write
   only `nutrition`, one commit per run, with `readAt` the run's time.
+
+**Roger to confirm:**
+
+- Run the backfill (about 220 of the 580 candidates would gain a label,
+  fewer from Sally's)? It is a separate, polite, one-site-at-a-time apply
+  step that does not exist yet; the dry run only reports.
+- The recipe page shows the page's label only once the panel is open, and
+  the closed button stays on the worked-out calories. Show both on the
+  button?
+- The edit form still shows no page label (Dc4), so it moves no baseline.
 
 ## 58f — Content for whole-day plans
 
