@@ -880,6 +880,13 @@ export async function runPlanDays(
     ...(row.tags ? { tags: row.tags } : {}),
   }));
   const unresolved: string[] = [];
+  /* Days relative to the start: a named weekday is that day of the plan. */
+  const startWeekday = new Date(`${read.start}T00:00:00Z`).getUTCDay();
+  const dayOf = (weekday: number | undefined) => {
+    if (weekday === undefined) return undefined;
+    const day = ((weekday - startWeekday + 7) % 7) + 1;
+    return day <= read.days ? day : undefined;
+  };
   const components: (PlanComponent & { names: string[] })[] = [];
   for (const component of read.components) {
     const found = resolveDish(component.name, bank, {
@@ -895,6 +902,9 @@ export async function runPlanDays(
       names: [component.name, found.name],
       dishes: component.dishes,
       ...(component.meal ? { meal: component.meal } : {}),
+      ...(dayOf(component.weekday) !== undefined
+        ? { day: dayOf(component.weekday) }
+        : {}),
     });
   }
   const fixed: PlanFixedDish[] = [];
@@ -904,7 +914,13 @@ export async function runPlanDays(
       unresolved.push(dish.name);
       continue;
     }
-    fixed.push({ slug: found.slug, ...(dish.meal ? { meal: dish.meal } : {}) });
+    fixed.push({
+      slug: found.slug,
+      ...(dish.meal ? { meal: dish.meal } : {}),
+      ...(dayOf(dish.weekday) !== undefined
+        ? { day: dayOf(dish.weekday) }
+        : {}),
+    });
   }
 
   /* Dishes that use the component: a search over ingredients, checked in
@@ -937,21 +953,6 @@ export async function runPlanDays(
     new Set([...components.map((c) => c.slug), ...fixed.map((f) => f.slug)]),
   );
   const targets = wishTargets(read.wishes);
-
-  /* Days relative to the start: a named weekday is that day of the plan. */
-  const startWeekday = new Date(`${read.start}T00:00:00Z`).getUTCDay();
-  const dayOf = (weekday: number | undefined) =>
-    weekday === undefined ? undefined : ((weekday - startWeekday + 7) % 7) + 1;
-  read.components.forEach((asked, index) => {
-    const component = components[index];
-    const day = dayOf(asked.weekday);
-    if (component && day !== undefined && day <= read.days) component.day = day;
-  });
-  read.dishes.forEach((asked, index) => {
-    const dish = fixed[index];
-    const day = dayOf(asked.weekday);
-    if (dish && day !== undefined && day <= read.days) dish.day = day;
-  });
 
   /* 4. The planner. */
   const input: DaysInput = {

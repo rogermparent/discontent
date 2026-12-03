@@ -458,8 +458,14 @@ describe("plan: whole days (58e1)", () => {
     });
     const { result } = await run("plan 2 days of dinners", "plan", chat, {
       wishes: [
-        { text: "at least 60 g protein", kind: "must" },
-        { text: "no snacks", kind: "must" },
+        {
+          id: "w1",
+          text: "at least 60 g protein",
+          kind: "must",
+          about: "nutrient",
+          by: "you",
+        },
+        { id: "w2", text: "no snacks", kind: "must", about: "slot", by: "you" },
       ],
     });
     expect(result.stopReason).toBe("done");
