@@ -1144,3 +1144,10 @@ De6) fixed it, and v passed 2/2 on `bc60abf3`. Script
 rows, the real choices only: d01–d02, a01–a05, b01–b02, e01–e02, c01–c03;
 version 2 added 57e and the w03 results). Source:
 `orchestrator/confirm-57.html`.
+
+**Roger's answers (2026-12-03 UTC): all 14 OK.** One note, on d01 (a
+follow-up can't take back an earlier wish in its own words): "Maybe we put
+"wishes" as a defined construct that the user can fill and model can propose
+changes to, such that we can adapt to flexible language but let the user
+know what the result is clearly?" That is epic 58's 58d (wish chips); see
+`agent-epic-58.md`.
