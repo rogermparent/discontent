@@ -348,13 +348,25 @@ export const FOLLOW_UP_ONLINE_WHY =
 export function followUpIntent(
   asked: AgentIntentChoice | undefined,
   followsOnline: boolean,
+  followsPlan = false,
 ): IntentChoice | undefined {
   if (asked === "online") return { id: "online", by: "asked" };
   if (followsOnline && (asked === undefined || asked === "auto")) {
     return { id: "online", by: "follow-up", why: FOLLOW_UP_ONLINE_WHY };
   }
+  /* 58e2: a follow-up to a whole-day plan plans it again. */
+  if (
+    followsPlan &&
+    (asked === undefined || asked === "auto" || asked === "plan")
+  ) {
+    return { id: "plan", by: "follow-up", why: FOLLOW_UP_PLAN_WHY };
+  }
   return undefined;
 }
+
+/** 58e2: why a follow-up to a whole-day plan plans it again. */
+export const FOLLOW_UP_PLAN_WHY =
+  "a follow-up to a whole-day plan: the plan again, with your changes";
 
 /**
  * The intent as the start answer says it (51b), before the job runs: the
@@ -371,12 +383,24 @@ export function intentAtStart(
     followUp,
     search,
     followsOnline = false,
-  }: { followUp: boolean; search: boolean; followsOnline?: boolean },
+    followsPlan = false,
+  }: {
+    followUp: boolean;
+    search: boolean;
+    followsOnline?: boolean;
+    /** 58e2: the conversation made a whole-day plan (`planChain`). */
+    followsPlan?: boolean;
+  },
 ): { intent?: IntentChoice; intentPending?: true } {
-  const again = followUp ? followUpIntent(asked, followsOnline) : undefined;
+  const again = followUp
+    ? followUpIntent(asked, followsOnline, followsPlan)
+    : undefined;
   if (again) {
     return {
-      intent: search ? again : { ...again, fellBack: ONLINE_NO_SEARCH },
+      intent:
+        search || again.id !== "online"
+          ? again
+          : { ...again, fellBack: ONLINE_NO_SEARCH },
     };
   }
   if (asked === undefined) return {};

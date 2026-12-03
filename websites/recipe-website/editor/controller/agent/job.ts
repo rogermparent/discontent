@@ -35,6 +35,8 @@ import {
   readPreferredSourcesAutoImport,
 } from "./preferredSources";
 import { readRenameTakenSlugs } from "./takenSlugs";
+import { readMyDays, type MyDays } from "./myDays";
+import { planChain } from "./intents/planChain";
 import { createLocalBackend } from "../../cli/backend/local";
 import type { CurationContext } from "../curation/context";
 import { UsageError } from "../curation/errors";
@@ -592,6 +594,11 @@ export async function runAgentJob(
       chat?: IntentChat;
       /** The online plan's preferred sites, in place of the saved setting. */
       preferredSites?: readonly string[];
+      /**
+       * 58e2: My days in place of the saved setting — absent, none saved
+       * (a test never reads the editor's settings for it).
+       */
+      myDays?: MyDays;
     };
   },
 ): Promise<AgentJobResult> {
@@ -657,6 +664,15 @@ export async function runAgentJob(
       spec.intent === "online")
       ? await onlineChain(dir, spec.continues)
       : undefined;
+  /* 58e2: a follow-up to a whole-day plan plans it again. */
+  const planFollow =
+    spec.continues &&
+    !chain &&
+    (spec.intent === undefined ||
+      spec.intent === "auto" ||
+      spec.intent === "plan")
+      ? await planChain(dir, spec.continues)
+      : undefined;
   const intent = await settleIntent(spec.intent, prompt, {
     config,
     job,
@@ -664,6 +680,7 @@ export async function runAgentJob(
     ...(local ? { numCtx: local.numCtx } : {}),
     followUp: spec.continues !== undefined,
     followsOnline: chain !== undefined,
+    followsPlan: planFollow !== undefined,
     onUsage: ({ promptTokens = 0, outputTokens = 0, durationMs }) => {
       const priced =
         config.api === "anthropic"
@@ -721,6 +738,14 @@ export async function runAgentJob(
   const preferredSites = planned
     ? (standIn?.preferredSites ?? (await readPreferredSources()))
     : [];
+  /* 58e2: Settings › My days, when saved, for a whole-day plan. */
+  const myDays = planned
+    ? standIn
+      ? standIn.myDays
+      : await readMyDays().then((read) =>
+          read.saved ? read.myDays : undefined,
+        )
+    : undefined;
   /* 58d (Dd4): the wishes given, checked again (the spec is read back from
    * the store); only an online search takes them — and (58e1, De7) a plan. */
   let wishes: Wish[] | undefined;
@@ -881,6 +906,9 @@ export async function runAgentJob(
       preferredSites,
       renameTaken: renames,
       ...(followUp ? { followUp } : {}),
+      /* 58e2: the whole-day plan a follow-up plans again. */
+      ...(planFollow && planned === "plan" ? { planFollowUp: planFollow } : {}),
+      ...(myDays ? { myDays } : {}),
       ...(wishes ? { wishes } : {}),
       /* 57b (Db9): a follow-up that is no new search of its conversation
        * (it asked `online` of one that never searched: one ask, or its

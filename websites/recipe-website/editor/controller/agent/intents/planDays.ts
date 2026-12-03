@@ -55,7 +55,13 @@ import {
   type PoolComponent,
 } from "recipe-website-common/util/planPool";
 import { getRecipe, readAllRecipeRows } from "../../curation/recipes";
-import { makeWish, readWish, type Wish, type WishNutrient } from "../wishes";
+import {
+  makeWish,
+  readWish,
+  WISHES_MAX,
+  type Wish,
+  type WishNutrient,
+} from "../wishes";
 import type { IntentRun } from "./runner";
 import {
   freeGroupSlug,
@@ -245,6 +251,11 @@ export interface DaysRead {
   components: DaysComponentAsked[];
   wishes: Wish[];
   desserts: boolean;
+  /**
+   * 58e2: what came from Settings › My days ("slots", "people",
+   * "leftovers", "budget", "targets"), said in the answer.
+   */
+  fromMyDays?: string[];
 }
 
 const NUMBERS: Readonly<Record<string, number>> = {
@@ -378,16 +389,55 @@ export function peopleIn(ask: string): number | undefined {
 }
 
 /**
+ * 58e2: what Settings › My days lays under a days plan when its ask
+ * doesn't say — and, when saved, what the answer and the chips say came
+ * from there ("from My days").
+ */
+export interface DaysDefaults {
+  slots?: readonly string[];
+  people?: number;
+  leftovers?: boolean;
+  leftoverDays?: number;
+  /** A week's cooks; a plan of N days takes N/7 of it, rounded up. */
+  cooksPerWeek?: number;
+}
+
+/** "No leftovers", "without leftovers", "cook every meal fresh". */
+const NO_LEFTOVERS =
+  /\b(?:no|without|skip(?:ping)?|hate|don'?t (?:do|want|like|eat)) left ?overs?\b|\bcook (?:every|each) (?:meal|day) fresh\b/;
+
+/** The slots of "N meals a day". */
+function mealsADay(n: number, base: readonly string[]): string[] {
+  return n <= 1
+    ? ["dinner"]
+    : n === 2
+      ? ["lunch", "dinner"]
+      : n === 3
+        ? ["breakfast", "lunch", "dinner"]
+        : [...base];
+}
+
+/**
  * What the ask's words say of the days, in code (step 2): the model's read
  * only adds to it (`settleDaysRead`). `wishes` given (a run given its
- * chips) are used as written: none are read from the words.
+ * chips) are used as written: none are read from the words — and (58e2)
+ * the chips, not the words, say which meals are skipped, how many meals a
+ * day, leftovers, the days, the people and a component; the words still
+ * say the meals named, the start, a leftovers window and a cook budget.
+ * `defaults` (58e2, My days) stand in for what neither says.
  */
 export function readDaysWords(
   ask: string,
   now: Date,
   given?: readonly Wish[],
+  defaults: DaysDefaults = {},
 ): DaysRead {
   const text = fold(ask).replace(/[’‘]/g, "'");
+  const fromMyDays: string[] = [];
+  const givenOf = (about: Wish["about"]) =>
+    (given ?? []).filter(
+      (wish) => wish.about === about && wish.state !== "proposed-drop",
+    );
   /* The days. */
   let days = 7;
   let startWeekday: number | undefined;
@@ -409,7 +459,14 @@ export function readDaysWords(
     days = 7;
     startWeekday = 1;
   }
-  days = Math.max(1, Math.min(PLAN_DAYS_MAX, days));
+  /* 58e2: a days chip ("5 days", "weekdays") over the words. */
+  const daysChip = givenOf("days")[0]?.value;
+  if (daysChip?.amount !== undefined) {
+    days = daysChip.amount;
+    if (daysChip.item === "weekdays") startWeekday = 1;
+    if (daysChip.item === "weekend") startWeekday = 6;
+  }
+  days = Math.max(1, Math.min(PLAN_DAYS_MAX, Math.floor(days)));
 
   /* The wishes: each clause read in code. */
   const clauses = askClauses(ask);
@@ -440,18 +497,29 @@ export function readDaysWords(
           }),
         );
 
-  /* The slots: the meals the ask names to plan, else the day's less those
-   * it skips; "two meals a day"; brunch on weekends. */
+  /* The slots: the meals the ask names to plan, else the day's (My days',
+   * 58e2) less those it skips; "two meals a day"; brunch on weekends. */
+  const base: readonly string[] =
+    defaults.slots && defaults.slots.length > 0
+      ? defaults.slots
+      : DEFAULT_SLOTS;
   const positive = new Set<string>();
   const negative = new Set<string>();
   for (const match of text.matchAll(SLOT_RE)) {
     const slot = SLOT_OF[match[1]];
     const before = text.slice(Math.max(0, match.index - 30), match.index);
-    if (NEGATED.test(before)) negative.add(slot);
-    else positive.add(slot);
+    /* 58e2: given chips, a skipped meal is the chips' to say. */
+    if (NEGATED.test(before)) {
+      if (!given) negative.add(slot);
+    } else positive.add(slot);
   }
-  for (const wish of given ?? []) {
-    if (wish.about !== "slot" || !wish.value?.item) continue;
+  let mealsChip: number | undefined;
+  for (const wish of givenOf("slot")) {
+    if (wish.value?.unit === "meals" && wish.value.amount !== undefined) {
+      mealsChip = wish.value.amount;
+      continue;
+    }
+    if (!wish.value?.item) continue;
     if (wish.value.op === "not") negative.add(wish.value.item);
     else positive.add(wish.value.item);
   }
@@ -462,35 +530,33 @@ export function readDaysWords(
   );
   if (weekendBrunch) positive.delete("brunch");
   let slots: string[];
-  const meals = new RegExp(`\\b${NUMBER_RE} meals? (?:a|per) day\\b`).exec(
-    text,
-  );
-  if (meals) {
-    const n = numberOf(meals[1]);
-    slots =
-      n <= 1
-        ? ["dinner"]
-        : n === 2
-          ? ["lunch", "dinner"]
-          : n === 3
-            ? ["breakfast", "lunch", "dinner"]
-            : [...DEFAULT_SLOTS];
+  const meals = given
+    ? mealsChip
+    : (() => {
+        const said = new RegExp(`\\b${NUMBER_RE} meals? (?:a|per) day\\b`).exec(
+          text,
+        );
+        return said ? numberOf(said[1]) : undefined;
+      })();
+  const named = [...positive].filter((slot) => !negative.has(slot));
+  /* "snack" said alone ("no snacks") is not a meal the ask plans. */
+  const planned = named.filter((slot) => slot !== "snack" || named.length > 1);
+  if (meals !== undefined) {
+    slots = mealsADay(meals, base);
   } else {
-    /* "snack" said alone ("no snacks") is not a meal the ask plans. */
-    const named = [...positive].filter((slot) => !negative.has(slot));
-    const planned = named.filter(
-      (slot) => slot !== "snack" || named.length > 1,
-    );
     slots =
       planned.length > 0
         ? SLOT_ORDER.filter((slot) => planned.includes(slot))
-        : DEFAULT_SLOTS.filter((slot) => !negative.has(slot));
+        : base.filter((slot) => !negative.has(slot));
     if (planned.length > 0 && positive.has("snack") && !negative.has("snack")) {
       if (!slots.includes("snack")) slots.push("snack");
     }
   }
   slots = slots.filter((slot) => !negative.has(slot));
   if (slots.length === 0) slots = ["dinner"];
+  if (meals === undefined && planned.length === 0 && defaults.slots) {
+    fromMyDays.push("slots");
+  }
   const weekendSlots = weekendBrunch
     ? [
         "brunch",
@@ -498,46 +564,68 @@ export function readDaysWords(
       ]
     : undefined;
 
-  /* Leftovers, their window, a cook budget. */
-  /* De13: leftovers unless the ask says none. */
-  const noLeftovers =
-    /\b(?:no|without|skip(?:ping)?|hate|don'?t (?:do|want|like|eat)) left ?overs?\b|\bcook (?:every|each) (?:meal|day) fresh\b/.test(
-      text,
-    );
-  const leftovers = !noLeftovers;
+  /* Leftovers (De13: unless the ask says none), their window, a budget. */
+  let leftovers: boolean;
+  let leftoversSaid: boolean;
+  if (given) {
+    const chips = givenOf("leftovers");
+    leftoversSaid = chips.length > 0;
+    leftovers = leftoversSaid
+      ? !chips.some((wish) => NO_LEFTOVERS.test(fold(wish.text)))
+      : (defaults.leftovers ?? true);
+  } else {
+    const noLeftovers = NO_LEFTOVERS.test(text);
+    leftoversSaid = noLeftovers || LEFTOVER_WORDS.test(text);
+    leftovers = leftoversSaid ? !noLeftovers : (defaults.leftovers ?? true);
+  }
+  if (!leftoversSaid && defaults.leftovers !== undefined) {
+    fromMyDays.push("leftovers");
+  }
   const window = new RegExp(
     `\\bleft ?overs?\\b[^.]{0,40}?\\b(?:within|up to|for)\\s+${NUMBER_RE}\\s+days?\\b`,
   ).exec(text);
   const budget = new RegExp(
     `\\bcook(?:ing)? (?:only |just )?${NUMBER_RE} times\\b|\\b(?:only |just )?${NUMBER_RE} cooks?\\b`,
   ).exec(text);
-  const component = componentIn(ask);
+  const cookBudget = budget
+    ? Math.max(1, numberOf(budget[1] ?? budget[2]))
+    : defaults.cooksPerWeek !== undefined
+      ? Math.max(1, Math.ceil((defaults.cooksPerWeek * days) / 7))
+      : undefined;
+  if (!budget && cookBudget !== undefined) fromMyDays.push("budget");
+  /* 58e2: given chips, a component only while its chip stands. */
+  const component =
+    given && givenOf("component").length === 0 ? undefined : componentIn(ask);
 
   /* The start: the component's day, a week's Monday, else tomorrow. */
   const startDay = component?.weekday ?? startWeekday;
   const start =
     startDay !== undefined ? nextWeekday(now, startDay) : tomorrow(now);
-  const people = peopleIn(ask);
+  const peopleChip = givenOf("people")[0]?.value?.amount;
+  const people = peopleChip ?? peopleIn(ask);
+  if (people === undefined && defaults.people !== undefined) {
+    fromMyDays.push("people");
+  }
   return {
     days,
     start,
-    people: people ?? 1,
+    people: people ?? defaults.people ?? 1,
     peopleSaid: people !== undefined,
     slots,
     ...(weekendSlots ? { weekendSlots } : {}),
     leftovers,
-    leftoversSaid: noLeftovers || LEFTOVER_WORDS.test(text),
-    leftoverDays: window ? Math.max(1, numberOf(window[1])) : 4,
-    ...(budget
-      ? { cookBudget: Math.max(1, numberOf(budget[1] ?? budget[2])) }
-      : {}),
+    leftoversSaid,
+    leftoverDays: window
+      ? Math.max(1, numberOf(window[1]))
+      : (defaults.leftoverDays ?? 4),
+    ...(cookBudget !== undefined ? { cookBudget } : {}),
     dishes: [],
     components: component ? [component] : [],
     wishes,
     desserts: /\bdesserts?\b/.test(text) && !/\bno desserts?\b/.test(text),
+    ...(fromMyDays.length > 0 ? { fromMyDays } : {}),
   };
 }
-
 /** The model's read laid over the words' (step 2): dishes, a component, wishes the words missed. */
 export function settleDaysRead(
   read: DaysRead,
@@ -725,6 +813,8 @@ export interface PlanDaysOutcome {
         cook?: string;
         from?: string;
         uncounted?: true;
+        /** 58e2: a dinner's main or side, or a slot's one dish. */
+        part?: "main" | "side" | "dish";
       }[];
     }[];
     totals: PlanNutrients;
@@ -746,6 +836,38 @@ export interface PlanDaysOutcome {
   shortfalls: string[];
   /** What the plan took as said when the ask didn't (people 1, the start). */
   assumed: string[];
+  /**
+   * 58e2: how the plan was read — what a follow-up reruns it from (the
+   * days, slots, leftovers, a budget, the components) beside its meals.
+   */
+  basis?: DaysBasis;
+  /**
+   * 58e2: a follow-up's rerun — what changed from the plan before, a line
+   * a meal ("Tue dinner: Bo Ssam → Chicken Tinga").
+   */
+  changes?: string[];
+}
+
+/** 58e2: a days plan's read, kept on its outcome for a follow-up. */
+export interface DaysBasis {
+  /** The words it was read from (a follow-up's: the first ask's). */
+  ask: string;
+  days: number;
+  start: string;
+  slots: string[];
+  weekendSlots?: string[];
+  people: number;
+  leftovers: boolean;
+  leftoverDays: number;
+  cookBudget?: number;
+  desserts: boolean;
+  components: {
+    slug: string;
+    names: string[];
+    dishes: number;
+    day?: number;
+    meal?: string;
+  }[];
 }
 
 /** How many of a role the judge reads for a diet, at most. */
@@ -942,7 +1064,7 @@ export async function readDaysPool(
 }
 
 /** Judge each role's pool against the diet wishes (step 3), bounded. */
-async function dietPool(
+export async function dietPool(
   run: IntentRun,
   pool: PoolDish[],
   diets: readonly Wish[],
@@ -988,24 +1110,16 @@ export function componentCourse(recipe: {
   return tags.includes("main") || tags.includes("soup") ? "main" : undefined;
 }
 
-/** Run the days mode (steps 2–6): one held `group_create`. */
-export async function runPlanDays(
+/** The read's component and named dishes, found by name in code (step 2's end). */
+export async function resolveDaysRead(
   run: IntentRun,
-  { ask = run.prompt }: { ask?: string } = {},
-): Promise<{ text: string; outcome: PlanOutcome }> {
-  /* 2. The read: the words, then the model's. */
-  const given = run.wishes;
-  let read = readDaysWords(ask, run.now, given);
-  run.say("Reading what the days need.");
-  const answer = await run.json("read the days", {
-    system: PLAN_DAYS_READ_SYSTEM,
-    user: ask,
-    schema: PLAN_DAYS_READ_SCHEMA as unknown as Record<string, unknown>,
-    schemaName: "intent_plan_days",
-  });
-  read = settleDaysRead(read, answer, { given: given !== undefined });
-
-  /* Named dishes and the component, by name in code. */
+  read: DaysRead,
+): Promise<{
+  components: (PlanComponent & { names: string[] })[];
+  fixed: PlanFixedDish[];
+  unresolved: string[];
+  rows: Awaited<ReturnType<typeof readAllRecipeRows>>;
+}> {
   const rows = await readAllRecipeRows(run.ctx);
   const bank: NamedRecipe[] = rows.map((row) => ({
     slug: row.slug,
@@ -1055,10 +1169,18 @@ export async function runPlanDays(
         : {}),
     });
   }
+  return { components, fixed, unresolved, rows };
+}
 
-  /* Dishes that use the component: a search over ingredients, its hits
-   * read into the pool whatever their tags (an untagged chili mac), and
-   * checked in code there (`lineUsesDish`). */
+/**
+ * The dishes that use each component: a search over ingredients, its hits
+ * read into the pool whatever their tags (an untagged chili mac), and
+ * checked in code there (`lineUsesDish`).
+ */
+export async function componentUsers(
+  run: IntentRun,
+  components: readonly { names: string[] }[],
+): Promise<string[]> {
   const found: string[] = [];
   for (const component of components) {
     run.say(`Looking for dishes that use ${component.names[0]}.`);
@@ -1069,73 +1191,151 @@ export async function runPlanDays(
     });
     found.push(...rowsOf(searched.raw).map((row) => row.slug));
   }
+  return found;
+}
 
-  /* 3. Candidates. */
+/**
+ * The pool (step 3): every recipe a role takes with its nutrition, the
+ * kept ones whatever their tags; a search hit that names the component
+ * nowhere in its lines is not a user.
+ */
+export async function daysPool(
+  run: IntentRun,
+  {
+    components,
+    found,
+    keep,
+    rows,
+    desserts,
+  }: {
+    components: readonly PoolComponent[];
+    found: readonly string[];
+    keep: readonly string[];
+    rows: Awaited<ReturnType<typeof readAllRecipeRows>>;
+    desserts: boolean;
+  },
+): Promise<{ pool: PoolDish[]; warnings: string[] }> {
   run.say("Reading your recipes' nutrition.");
-  const poolComponents: PoolComponent[] = components.map((each) => ({
-    slug: each.slug,
-    names: each.names,
-  }));
-  const read3 = await readDaysPool(run, poolComponents, {
-    desserts: read.desserts,
-    keep: [...found, ...fixed.map((dish) => dish.slug)],
+  const read = await readDaysPool(run, components, {
+    desserts,
+    keep: [...found, ...keep],
   });
-  /* A search hit that names the component nowhere in its lines is not a
-   * user; only a named dish or the component stays whatever it is. */
-  const named = new Set([
-    ...fixed.map((dish) => dish.slug),
-    ...components.map((each) => each.slug),
-  ]);
-  let pool = read3.pool.filter(
+  const named = new Set([...keep, ...components.map((each) => each.slug)]);
+  const pool = read.pool.filter(
     (dish) =>
       named.has(dish.slug) ||
       !found.includes(dish.slug) ||
       (dish.uses ?? []).length > 0 ||
       planRoles(rows.find((row) => row.slug === dish.slug)?.tags, {
-        desserts: read.desserts,
+        desserts,
       }).length > 0,
   );
-  const seed = askSeed(ask);
-  const diets = dietWishes(read.wishes);
-  pool = await dietPool(
-    run,
-    pool,
-    diets,
-    seed,
-    new Set([...components.map((c) => c.slug), ...fixed.map((f) => f.slug)]),
-  );
-  const targets = wishTargets(read.wishes);
+  return { pool, warnings: read.warnings };
+}
 
-  /* 4. The planner. */
-  const input: DaysInput = {
-    days: read.days,
-    start: read.start,
-    slots: read.slots,
-    ...(read.weekendSlots ? { weekendSlots: read.weekendSlots } : {}),
-    people: read.people,
-    targets,
-    fixed,
-    components: components.map(({ names: _names, ...rest }) => rest),
-    leftovers: read.leftovers,
-    leftoverDays: read.leftoverDays,
-    ...(read.cookBudget ? { cookBudget: read.cookBudget } : {}),
-    noRepeatDays: Math.min(7, read.days),
-    seed,
+/**
+ * 58e2: Settings › My days' daily targets, as must wishes "from My days"
+ * (`by: "settings"`), when the ask (and the model's read of it) named no
+ * nutrient. Never on a run given its chips: they are used as written.
+ */
+export function withMyDaysTargets(
+  read: DaysRead,
+  targets: readonly string[],
+): DaysRead {
+  if (targets.length === 0) return read;
+  if (read.wishes.some((wish) => wish.about === "nutrient")) return read;
+  const wishes = [...read.wishes];
+  let next =
+    wishes.reduce((most, wish) => {
+      const match = /^w(\d+)$/.exec(wish.id);
+      return match ? Math.max(most, Number(match[1])) : most;
+    }, 0) + 1;
+  for (const text of targets) {
+    if (wishes.length >= WISHES_MAX) break;
+    wishes.push(
+      makeWish(text, { id: `w${next++}`, kind: "must", by: "settings" }),
+    );
+  }
+  return {
+    ...read,
+    wishes,
+    fromMyDays: [...(read.fromMyDays ?? []), "targets"],
   };
-  run.say(
-    `Planning ${read.days} day${read.days === 1 ? "" : "s"}: ${read.slots.join(", ")}${read.weekendSlots ? `; ${read.weekendSlots.join(", ")} on weekends` : ""}.`,
-  );
-  const plan = planDays(input, pool);
-  const poolBySlug = new Map(pool.map((dish) => [dish.slug, dish]));
+}
 
-  /* 5. The held group. */
-  const { items, scales } = daysGroupItems(plan, poolBySlug);
-  const assumed: string[] = [...read3.warnings];
-  if (!read.peopleSaid) {
-    assumed.push("I planned for 1 person (say “for 2” to change it).");
+/**
+ * 58e2: the chips a days plan shows (and Run again sends back): the read's
+ * wishes, then the days ("7 days") and — said, or from My days — the
+ * people ("for 2") and leftovers off. A run given its chips shows them as
+ * given.
+ */
+export function planChips(read: DaysRead, given: boolean): Wish[] {
+  if (given) return [...read.wishes];
+  const out = [...read.wishes];
+  let next =
+    out.reduce((most, wish) => {
+      const match = /^w(\d+)$/.exec(wish.id);
+      return match ? Math.max(most, Number(match[1])) : most;
+    }, 0) + 1;
+  const from = new Set(read.fromMyDays ?? []);
+  const push = (text: string, by: Wish["by"]) => {
+    if (out.length >= WISHES_MAX) return;
+    if (out.some((wish) => fold(wish.text) === fold(text))) return;
+    out.push(makeWish(text, { id: `w${next++}`, kind: "must", by }));
+  };
+  if (!out.some((wish) => wish.about === "days")) {
+    push(`${read.days} day${read.days === 1 ? "" : "s"}`, "ask");
+  }
+  if (!out.some((wish) => wish.about === "people")) {
+    if (read.peopleSaid) push(`for ${read.people}`, "ask");
+    else if (from.has("people")) push(`for ${read.people}`, "settings");
+  }
+  if (
+    !read.leftovers &&
+    from.has("leftovers") &&
+    !out.some((wish) => wish.about === "leftovers")
+  ) {
+    push("no leftovers", "settings");
+  }
+  return out;
+}
+
+/** 58e2: what My days stood in for, in words ("Lunch, dinner; for 2"). */
+function myDaysWords(read: DaysRead): string | undefined {
+  const from = new Set(read.fromMyDays ?? []);
+  const parts: string[] = [];
+  if (from.has("slots")) parts.push(read.slots.join(", "));
+  if (from.has("people")) parts.push(`for ${read.people}`);
+  if (from.has("leftovers")) {
+    parts.push(read.leftovers ? "leftovers on" : "no leftovers");
+  }
+  if (from.has("budget") && read.cookBudget !== undefined) {
+    parts.push(`at most ${read.cookBudget} cooks`);
+  }
+  if (from.has("targets")) parts.push("your daily targets");
+  return parts.length > 0
+    ? `From your days (Settings › My days): ${parts.join("; ")}.`
+    : undefined;
+}
+
+/** What the plan took as said (De5, De13, De9; 58e2: My days). */
+export function daysAssumed(
+  read: DaysRead,
+  plan: DaysPlan,
+  pool: readonly PoolDish[],
+  warnings: readonly string[],
+): string[] {
+  const assumed: string[] = [...warnings];
+  const mine = myDaysWords(read);
+  if (mine) assumed.push(mine);
+  if (!read.peopleSaid && !read.fromMyDays?.includes("people")) {
+    assumed.push(
+      `I planned for ${read.people} ${read.people === 1 ? "person" : "people"} (say “for 2” to change it).`,
+    );
   }
   if (
     !read.leftoversSaid &&
+    !read.fromMyDays?.includes("leftovers") &&
     plan.days.some((day) =>
       day.meals.some((meal) =>
         meal.dishes.some((dish) => dish.from && !dish.cook),
@@ -1154,8 +1354,64 @@ export async function runPlanDays(
       "Breakfasts come from recipes tagged breakfast, and egg dishes that aren't a main, side or dessert.",
     );
   }
-  const name = daysPlanName(read);
-  const outcome: PlanOutcome = {
+  return assumed;
+}
+
+/** The read as a follow-up reruns it from (58e2). */
+export function daysBasis(
+  ask: string,
+  read: DaysRead,
+  components: readonly (PlanComponent & { names: string[] })[],
+): DaysBasis {
+  return {
+    ask,
+    days: read.days,
+    start: read.start,
+    slots: read.slots,
+    ...(read.weekendSlots ? { weekendSlots: read.weekendSlots } : {}),
+    people: read.people,
+    leftovers: read.leftovers,
+    leftoverDays: read.leftoverDays,
+    ...(read.cookBudget !== undefined ? { cookBudget: read.cookBudget } : {}),
+    desserts: read.desserts,
+    components: components.map((each) => ({
+      slug: each.slug,
+      names: each.names,
+      dishes: each.dishes,
+      ...(each.day !== undefined ? { day: each.day } : {}),
+      ...(each.meal ? { meal: each.meal } : {}),
+    })),
+  };
+}
+
+/** A planned days plan as `PlanOutcome` (steps 5–6, before the write). */
+export function daysOutcome({
+  plan,
+  pool,
+  read,
+  wishes,
+  targets,
+  unresolved,
+  assumed,
+  basis,
+  name,
+}: {
+  plan: DaysPlan;
+  pool: readonly PoolDish[];
+  read: Pick<DaysRead, "start" | "people" | "slots">;
+  wishes: Wish[];
+  targets: PlanTarget[];
+  unresolved: string[];
+  assumed: string[];
+  basis: DaysBasis;
+  name: string;
+}): {
+  outcome: PlanOutcome & { days: PlanDaysOutcome };
+  items: ReturnType<typeof daysGroupItems>["items"];
+} {
+  const poolBySlug = new Map(pool.map((dish) => [dish.slug, dish]));
+  const { items, scales } = daysGroupItems(plan, poolBySlug);
+  const outcome: PlanOutcome & { days: PlanDaysOutcome } = {
     kind: "plan",
     name,
     slug: "",
@@ -1190,6 +1446,7 @@ export async function runPlanDays(
             ...(dish.cook ? { cook: dish.cook } : {}),
             ...(dish.from ? { from: dish.from } : {}),
             ...(dish.uncounted ? { uncounted: true as const } : {}),
+            part: dish.part,
           })),
         })),
         totals: day.totals,
@@ -1205,25 +1462,122 @@ export async function runPlanDays(
         ...(scales.get(cook.id) ? { scale: scales.get(cook.id)! } : {}),
         ...(cook.component ? { component: true as const } : {}),
       })),
-      wishes: read.wishes,
+      wishes,
       targets,
       shortfalls: plan.shortfalls,
       assumed,
+      basis,
     },
   };
-  if (items.length === 0) {
-    return { text: daysAnswer(outcome, run.hold), outcome };
-  }
-  outcome.slug = await freeGroupSlug(run, name);
+  return { outcome, items };
+}
+
+/** Run the days mode (steps 2–6): one held `group_create`. */
+export async function runPlanDays(
+  run: IntentRun,
+  { ask = run.prompt }: { ask?: string } = {},
+): Promise<{ text: string; outcome: PlanOutcome }> {
+  /* 2. The read: the words (over My days, 58e2), then the model's. */
+  const given = run.wishes;
+  const myDays = run.myDays;
+  let read = readDaysWords(ask, run.now, given, myDays ?? {});
+  run.say("Reading what the days need.");
+  const answer = await run.json("read the days", {
+    system: PLAN_DAYS_READ_SYSTEM,
+    user: ask,
+    schema: PLAN_DAYS_READ_SCHEMA as unknown as Record<string, unknown>,
+    schemaName: "intent_plan_days",
+  });
+  read = settleDaysRead(read, answer, { given: given !== undefined });
+  /* 58e2: no target in the ask: My days' (never over given chips). */
+  if (!given && myDays) read = withMyDaysTargets(read, myDays.targets);
+
+  /* Named dishes and the component, by name in code; the component's users. */
+  const { components, fixed, unresolved, rows } = await resolveDaysRead(
+    run,
+    read,
+  );
+  const found = await componentUsers(run, components);
+
+  /* 3. Candidates. */
+  const read3 = await daysPool(run, {
+    components: components.map((each) => ({
+      slug: each.slug,
+      names: each.names,
+    })),
+    found,
+    keep: fixed.map((dish) => dish.slug),
+    rows,
+    desserts: read.desserts,
+  });
+  const seed = askSeed(ask);
+  const pool = await dietPool(
+    run,
+    read3.pool,
+    dietWishes(read.wishes),
+    seed,
+    new Set([...components.map((c) => c.slug), ...fixed.map((f) => f.slug)]),
+  );
+  const targets = wishTargets(read.wishes);
+
+  /* 4. The planner. */
+  const input: DaysInput = {
+    days: read.days,
+    start: read.start,
+    slots: read.slots,
+    ...(read.weekendSlots ? { weekendSlots: read.weekendSlots } : {}),
+    people: read.people,
+    targets,
+    fixed,
+    components: components.map(({ names: _names, ...rest }) => rest),
+    leftovers: read.leftovers,
+    leftoverDays: read.leftoverDays,
+    ...(read.cookBudget ? { cookBudget: read.cookBudget } : {}),
+    noRepeatDays: Math.min(7, read.days),
+    seed,
+  };
   run.say(
-    `${run.hold ? "Holding" : "Making"} the plan “${name}”: ${plan.cooks.length} cook${plan.cooks.length === 1 ? "" : "s"} over ${read.days} day${read.days === 1 ? "" : "s"}.`,
+    `Planning ${read.days} day${read.days === 1 ? "" : "s"}: ${read.slots.join(", ")}${read.weekendSlots ? `; ${read.weekendSlots.join(", ")} on weekends` : ""}.`,
+  );
+  const plan = planDays(input, pool);
+
+  /* 5. The held group. */
+  const { outcome, items } = daysOutcome({
+    plan,
+    pool,
+    read,
+    wishes: planChips(read, given !== undefined),
+    targets,
+    unresolved,
+    assumed: daysAssumed(read, plan, pool, read3.warnings),
+    basis: daysBasis(ask, read, components),
+    name: daysPlanName(read),
+  });
+  return holdDaysPlan(run, outcome, items, plan.cooks.length, read.days);
+}
+
+/** One held `group_create` of a days plan (step 5), and the answer. */
+export async function holdDaysPlan(
+  run: IntentRun,
+  outcome: PlanOutcome & { days: PlanDaysOutcome },
+  items: ReturnType<typeof daysGroupItems>["items"],
+  cooks: number,
+  days: number,
+  lead?: string,
+): Promise<{ text: string; outcome: PlanOutcome }> {
+  if (items.length === 0) {
+    return { text: daysAnswer(outcome, run.hold, undefined, lead), outcome };
+  }
+  outcome.slug = await freeGroupSlug(run, outcome.name);
+  run.say(
+    `${run.hold ? "Holding" : "Making"} the plan “${outcome.name}”: ${cooks} cook${cooks === 1 ? "" : "s"} over ${days} day${days === 1 ? "" : "s"}.`,
   );
   const created = await run.tool("group_create", {
     group: {
-      name,
+      name: outcome.name,
       slug: outcome.slug,
       kind: "meal-plan",
-      date: read.start,
+      date: outcome.date,
       items,
     },
   });
@@ -1233,6 +1587,7 @@ export async function runPlanDays(
       outcome,
       run.hold,
       created.isError ? created.error : undefined,
+      lead,
     ),
     outcome,
   };
@@ -1264,9 +1619,12 @@ export function daysAnswer(
   outcome: PlanOutcome,
   hold: boolean,
   failed?: string,
+  /** 58e2: what opens the answer (a follow-up's "I kept …"). */
+  lead?: string,
 ): string {
   const days = outcome.days;
   const lines: string[] = [];
+  if (lead) lines.push(lead, "");
   if (!days || outcome.items.length === 0) {
     lines.push("I found nothing to put in the plan.");
   } else if (failed) {
@@ -1274,6 +1632,16 @@ export function daysAnswer(
   } else {
     lines.push(
       `${hold ? "A meal plan, held for your OK" : "Made the meal plan"}: **${outcome.name}** — ${days.days.length} day${days.days.length === 1 ? "" : "s"}, ${days.slots.join(", ")}, for ${days.people}.`,
+    );
+  }
+  /* 58e2: a follow-up's rerun says what changed, a line a meal. */
+  if (days?.changes && outcome.items.length > 0) {
+    lines.push(
+      "",
+      "**What changed:**",
+      ...(days.changes.length > 0
+        ? days.changes.map((change) => `- ${change}`)
+        : ["- Nothing: every meal is as it was."]),
     );
   }
   if (days && outcome.items.length > 0) {

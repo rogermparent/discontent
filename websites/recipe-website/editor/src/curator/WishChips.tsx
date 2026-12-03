@@ -90,7 +90,14 @@ export function WishChips({
   onResetError,
   given = false,
   headingLevel = 3,
+  mode = "online",
 }: {
+  /**
+   * 58e2: a whole-day plan's chips — the plan holds to every one (or says
+   * where it can't), so there is no Must toggle; a chip from Settings › My
+   * days says so.
+   */
+  mode?: "online" | "plan";
   /** The wishes as the run used them (and a follow-up's proposals). */
   wishes: readonly Wish[];
   /** Absent: the chips only show what the run used. */
@@ -249,9 +256,13 @@ export function WishChips({
         Wishes
       </Heading>
       <p id={legendId} className="text-sm text-muted-foreground">
-        {draft.length === 0
-          ? "None: each pick was judged by the dish alone."
-          : "Must: every pick meets it. Otherwise nice to have: weighed, and a pick may miss it."}
+        {mode === "plan"
+          ? draft.length === 0
+            ? "None: the plan follows your days as asked."
+            : "The plan holds to each one, or says where it falls short."
+          : draft.length === 0
+            ? "None: each pick was judged by the dish alone."
+            : "Must: every pick meets it. Otherwise nice to have: weighed, and a pick may miss it."}
         {given ? " This run used them as you set them." : ""}
         {proposals
           ? " Your follow-up changed the marked ones, and this run used them."
@@ -316,7 +327,7 @@ export function WishChips({
                   </form>
                 ) : (
                   <>
-                    {!dropped && (
+                    {!dropped && mode !== "plan" && (
                       <Button
                         type="button"
                         size="sm"
@@ -360,6 +371,14 @@ export function WishChips({
                         className="rounded-full bg-accent px-1.5 text-xs leading-5 text-accent-foreground"
                       >
                         {proposed.tag}
+                      </span>
+                    )}
+                    {!proposed && wish.by === "settings" && (
+                      <span
+                        data-testid="curator-wish-settings"
+                        className="rounded-full bg-muted px-1.5 text-xs leading-5 text-muted-foreground"
+                      >
+                        from My days
                       </span>
                     )}
                     {!dropped && (
@@ -423,22 +442,24 @@ export function WishChips({
             onChange={(event) => setAddText(event.target.value)}
             maxLength={WISH_TEXT_MAX}
             autoComplete="off"
-            placeholder="no dairy"
+            placeholder={mode === "plan" ? "no fish" : "no dairy"}
             className="h-9 min-h-9 flex-1 basis-48"
           />
-          <Button
-            type="button"
-            size="sm"
-            variant={addKind === "must" ? "default" : "outline"}
-            className="min-h-9 rounded-full"
-            aria-pressed={addKind === "must"}
-            aria-describedby={legendId}
-            onClick={() =>
-              setAddKind((kind) => (kind === "must" ? "nice" : "must"))
-            }
-          >
-            Must
-          </Button>
+          {mode !== "plan" && (
+            <Button
+              type="button"
+              size="sm"
+              variant={addKind === "must" ? "default" : "outline"}
+              className="min-h-9 rounded-full"
+              aria-pressed={addKind === "must"}
+              aria-describedby={legendId}
+              onClick={() =>
+                setAddKind((kind) => (kind === "must" ? "nice" : "must"))
+              }
+            >
+              Must
+            </Button>
+          )}
           <Button type="submit" size="sm" className="min-h-9">
             Add
           </Button>
@@ -512,7 +533,9 @@ export function WishChips({
       {onRunAgain && !error && (
         <p id={`${prefix}-run-hint`} className="text-xs text-muted-foreground">
           {changed
-            ? "Runs the same ask again with these wishes as written: a new run, nothing saved until you say so."
+            ? mode === "plan"
+              ? "Plans the same ask again with these wishes as written: a new plan, nothing saved until you say so."
+              : "Runs the same ask again with these wishes as written: a new run, nothing saved until you say so."
             : "Change a wish to run the ask again with it."}
         </p>
       )}

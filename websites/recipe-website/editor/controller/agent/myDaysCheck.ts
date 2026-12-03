@@ -1,0 +1,254 @@
+/**
+ * Settings › My days (58e2, D8; Roger's "flexible, real-life plans"): the
+ * days a whole-day plan starts from when its ask doesn't say — the meal
+ * slots (custom ones too: "pre-workout"), how many people, daily targets
+ * as wishes ("about 2,000 calories a day", "at least 120 g protein", "at
+ * most 2,300 mg sodium"), leftovers on or off, how many days a leftover
+ * keeps, and a cook budget.
+ *
+ * Pure (the settings form imports it): the shape, the defaults — the
+ * planner's own (D8, De5, De13) — and the check a saved value passes
+ * (`parseMyDays`), on the server and in the browser alike.
+ */
+import { fold } from "recipe-website-common/util/fold";
+import { readWish, WISH_TEXT_MAX } from "./wishes";
+
+export interface MyDays {
+  /** A day's meal slots, in a day's order. */
+  slots: string[];
+  /** How many people a plan feeds. */
+  people: number;
+  /**
+   * Daily targets, each a wish's words; laid on a days plan whose ask
+   * names no nutrient, as must wishes "from My days" (`by: "settings"`).
+   */
+  targets: string[];
+  /** De13: a dinner covers the next day's lunch, and so on. */
+  leftovers: boolean;
+  /** At most this many days after its cook a leftover is eaten. */
+  leftoverDays: number;
+  /** At most this many cooks a week (a plan of N days: N/7 of it, up). */
+  cooksPerWeek?: number;
+}
+
+export const MY_DAYS_DEFAULTS: Readonly<MyDays> = Object.freeze({
+  slots: ["breakfast", "lunch", "dinner", "snack"],
+  people: 1,
+  targets: [],
+  leftovers: true,
+  leftoverDays: 4,
+});
+
+export const MY_DAYS_SLOTS_MAX = 6;
+/** A group item's `meal` is at most 24 characters (58e1, D10). */
+export const MY_DAYS_SLOT_MAX = 24;
+export const MY_DAYS_PEOPLE_MAX = 12;
+export const MY_DAYS_TARGETS_MAX = 8;
+export const MY_DAYS_LEFTOVER_DAYS_MAX = 7;
+export const MY_DAYS_COOKS_MAX = 21;
+
+export class MyDaysError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MyDaysError";
+  }
+}
+
+/** A meal's own word: "Breakfasts" is "breakfast", "supper" "dinner". */
+const SLOT_WORDS: Readonly<Record<string, string>> = {
+  breakfasts: "breakfast",
+  brunches: "brunch",
+  lunches: "lunch",
+  dinners: "dinner",
+  supper: "dinner",
+  suppers: "dinner",
+  snacks: "snack",
+};
+
+/** Nutrients whose bound with no number is the label's daily value (De6). */
+const DAILY_VALUED = new Set([
+  "sodium",
+  "fiber",
+  "satFat",
+  "addedSugar",
+  "cholesterol",
+  "protein",
+  "fat",
+  "carbs",
+]);
+
+/**
+ * Why `text` is no daily target the planner can hold, or `undefined` when
+ * it is one: a nutrient, and a bound — a number, or "low" / "high" for a
+ * nutrient with a daily value ("low sodium" is at most 2,300 mg).
+ */
+export function targetProblem(text: string): string | undefined {
+  const read = readWish(text);
+  const value = read.value;
+  if (read.about !== "nutrient" || !value?.nutrient) {
+    return `“${text}” names no nutrient (calories, protein, sodium, fiber …).`;
+  }
+  if (value.op === "not" || value.op === "between") return undefined;
+  if (value.amount !== undefined) return undefined;
+  if (value.op === "is" || !DAILY_VALUED.has(value.nutrient)) {
+    return `“${text}” says no amount: say how much (“at least 25 g fiber”).`;
+  }
+  return undefined;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+const whole = (
+  value: unknown,
+  name: string,
+  min: number,
+  max: number,
+): number => {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < min ||
+    value > max
+  ) {
+    throw new MyDaysError(`${name} is a whole number from ${min} to ${max}.`);
+  }
+  return value;
+};
+
+/**
+ * A My days value, checked (never trusted): every field optional, the
+ * defaults filling what is left out. Throws `MyDaysError` naming the field
+ * and why.
+ */
+export function parseMyDays(input: unknown): MyDays {
+  if (!isObject(input)) throw new MyDaysError("My days is an object.");
+  const known = new Set([
+    "slots",
+    "people",
+    "targets",
+    "leftovers",
+    "leftoverDays",
+    "cooksPerWeek",
+  ]);
+  for (const key of Object.keys(input)) {
+    if (!known.has(key)) throw new MyDaysError(`Unknown setting “${key}”.`);
+  }
+  let slots = [...MY_DAYS_DEFAULTS.slots];
+  if (input.slots !== undefined) {
+    if (!Array.isArray(input.slots)) {
+      throw new MyDaysError("Meals is a list of meal names.");
+    }
+    const seen = new Set<string>();
+    slots = [];
+    for (const raw of input.slots) {
+      if (typeof raw !== "string") {
+        throw new MyDaysError("Each meal is a name.");
+      }
+      const name = fold(raw).replace(/\s+/g, " ").trim();
+      if (!name) continue;
+      if (name.length > MY_DAYS_SLOT_MAX) {
+        throw new MyDaysError(
+          `“${raw.trim()}” is over ${MY_DAYS_SLOT_MAX} characters.`,
+        );
+      }
+      if (!/^[a-z][a-z0-9' -]*$/.test(name)) {
+        throw new MyDaysError(
+          `“${raw.trim()}”: a meal's name is letters, digits, spaces, ' and -.`,
+        );
+      }
+      const slot = SLOT_WORDS[name] ?? name;
+      if (seen.has(slot)) continue;
+      seen.add(slot);
+      slots.push(slot);
+    }
+    if (slots.length === 0) throw new MyDaysError("Name at least one meal.");
+    if (slots.length > MY_DAYS_SLOTS_MAX) {
+      throw new MyDaysError(`At most ${MY_DAYS_SLOTS_MAX} meals a day.`);
+    }
+  }
+  const people =
+    input.people === undefined
+      ? MY_DAYS_DEFAULTS.people
+      : whole(input.people, "People", 1, MY_DAYS_PEOPLE_MAX);
+  let targets: string[] = [];
+  if (input.targets !== undefined) {
+    if (!Array.isArray(input.targets)) {
+      throw new MyDaysError("Daily targets is a list of wishes.");
+    }
+    const seen = new Set<string>();
+    for (const raw of input.targets) {
+      if (typeof raw !== "string") {
+        throw new MyDaysError("Each daily target is words.");
+      }
+      if (/[\u0000-\u001f\u007f]/.test(raw)) {
+        throw new MyDaysError("A daily target has a control character.");
+      }
+      const text = raw.replace(/\s+/g, " ").trim();
+      if (!text) continue;
+      if (text.length > WISH_TEXT_MAX) {
+        throw new MyDaysError(
+          `“${text.slice(0, 30)}…” is over ${WISH_TEXT_MAX} characters.`,
+        );
+      }
+      const problem = targetProblem(text);
+      if (problem) throw new MyDaysError(problem);
+      const key = fold(text);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      targets.push(text);
+    }
+    if (targets.length > MY_DAYS_TARGETS_MAX) {
+      throw new MyDaysError(
+        `At most ${MY_DAYS_TARGETS_MAX} daily targets (a plan takes 12 wishes in all).`,
+      );
+    }
+  } else targets = [...MY_DAYS_DEFAULTS.targets];
+  if (input.leftovers !== undefined && typeof input.leftovers !== "boolean") {
+    throw new MyDaysError("Leftovers is on or off (true or false).");
+  }
+  const leftovers =
+    input.leftovers === undefined
+      ? MY_DAYS_DEFAULTS.leftovers
+      : (input.leftovers as boolean);
+  const leftoverDays =
+    input.leftoverDays === undefined
+      ? MY_DAYS_DEFAULTS.leftoverDays
+      : whole(
+          input.leftoverDays,
+          "Leftovers keep for",
+          1,
+          MY_DAYS_LEFTOVER_DAYS_MAX,
+        );
+  const cooksPerWeek =
+    input.cooksPerWeek === undefined || input.cooksPerWeek === null
+      ? undefined
+      : whole(input.cooksPerWeek, "Cooks a week", 1, MY_DAYS_COOKS_MAX);
+  return {
+    slots,
+    people,
+    targets,
+    leftovers,
+    leftoverDays,
+    ...(cooksPerWeek !== undefined ? { cooksPerWeek } : {}),
+  };
+}
+
+/** A plan of `days` days' share of a weekly cook budget, rounded up. */
+export function cookBudgetFor(
+  myDays: Pick<MyDays, "cooksPerWeek">,
+  days: number,
+): number | undefined {
+  return myDays.cooksPerWeek === undefined
+    ? undefined
+    : Math.max(1, Math.ceil((myDays.cooksPerWeek * days) / 7));
+}
+
+/** Whether `value` is the defaults (nothing of yours). */
+export function isDefaultMyDays(value: MyDays): boolean {
+  return (
+    JSON.stringify(value) ===
+    JSON.stringify(parseMyDays({ ...MY_DAYS_DEFAULTS }))
+  );
+}

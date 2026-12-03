@@ -1,0 +1,90 @@
+import { test, expect } from "../support/test";
+import { signIn } from "../support/helpers";
+import { expectHydrated } from "../support/hydration";
+import { expectNoViolations } from "../support/a11y";
+
+/*
+ * 58e2: Settings › My days — what a whole-day plan from the curator starts
+ * from when its ask doesn't say. It starts at the planner's own defaults,
+ * refuses a target that names no nutrient, saves and loads what you set,
+ * and goes back to the defaults (which the test leaves it at).
+ */
+
+test.describe("My days", () => {
+  test.beforeEach(async ({ resetData }) => {
+    await resetData("three-recipes");
+  });
+
+  test("save and load; a target with no nutrient is refused; back to the defaults", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await signIn(page);
+    await page.goto("/settings/my-days");
+    const form = page.getByTestId("my-days-form");
+    const save = form.getByRole("button", { name: "Save" });
+    await expectHydrated(save);
+    await expect(
+      page.getByRole("link", { name: "My days" }).first(),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(form).toContainText("Nothing saved yet");
+    const meal = (name: string) => form.getByRole("checkbox", { name });
+    await expect(meal("Breakfast")).toBeChecked();
+    await expect(meal("Brunch")).not.toBeChecked();
+    await expect(form.getByLabel("People", { exact: true })).toHaveValue("1");
+    await expect(save).toBeDisabled();
+    await expectNoViolations(page);
+
+    /* Your days: no breakfast or snack, a meal of your own, for 2. */
+    await meal("Breakfast").click();
+    await meal("Snack").click();
+    await form
+      .getByLabel("Other meals (your own names, with commas)")
+      .fill("pre-workout");
+    await form.getByLabel("People", { exact: true }).fill("2");
+    const targets = form.getByLabel("Daily targets");
+    await targets.fill("vegetarian");
+    await save.click();
+    await expect(page.getByTestId("my-days-status")).toContainText(
+      "names no nutrient",
+    );
+    await targets.fill("about 2,000 calories a day\nat least 120 g protein");
+    await form.getByLabel("Leftovers keep for (days)").fill("3");
+    await form.getByLabel("Cooks a week (blank: no limit)").fill("4");
+    await save.click();
+    await expect(page.getByTestId("my-days-status")).toHaveText(
+      "Saved: lunch, dinner, pre-workout; for 2; 2 daily targets.",
+    );
+    await expect(save).toBeDisabled();
+    await expectNoViolations(page);
+
+    /* Kept across a reload. */
+    await page.reload();
+    await expectHydrated(form.getByRole("button", { name: "Save" }));
+    await expect(meal("Breakfast")).not.toBeChecked();
+    await expect(meal("Lunch")).toBeChecked();
+    await expect(meal("Snack")).not.toBeChecked();
+    await expect(
+      form.getByLabel("Other meals (your own names, with commas)"),
+    ).toHaveValue("pre-workout");
+    await expect(form.getByLabel("People", { exact: true })).toHaveValue("2");
+    await expect(form.getByLabel("Daily targets")).toHaveValue(
+      "about 2,000 calories a day\nat least 120 g protein",
+    );
+    await expect(form.getByLabel("Leftovers keep for (days)")).toHaveValue("3");
+    await expect(form.getByLabel("Cooks a week (blank: no limit)")).toHaveValue(
+      "4",
+    );
+
+    /* Back to the defaults, kept too. */
+    await form.getByRole("button", { name: "Use the defaults" }).click();
+    await expect(page.getByTestId("my-days-status")).toHaveText(
+      "Back to the defaults: nothing of yours is saved.",
+    );
+    await expect(meal("Breakfast")).toBeChecked();
+    await page.reload();
+    await expectHydrated(form.getByRole("button", { name: "Save" }));
+    await expect(form).toContainText("Nothing saved yet");
+    await expect(form.getByLabel("People", { exact: true })).toHaveValue("1");
+  });
+});

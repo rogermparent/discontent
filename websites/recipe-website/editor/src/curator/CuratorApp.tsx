@@ -490,6 +490,8 @@ export function CuratorApp({
     text: string,
     wishes: readonly WishToSend[],
     after?: string,
+    /** 58e2: a whole-day plan's chips run the plan again. */
+    intent: "online" | "plan" = "online",
   ): Promise<boolean> => {
     const from = run;
     setAgainBusy(true);
@@ -503,7 +505,7 @@ export function CuratorApp({
         ? spec.model
         : undefined;
     const answer = await startRun(text.trim(), {
-      intent: "online",
+      intent,
       wishes,
       ...(after ? { runId: after } : {}),
       ...(spec?.newerWebTools === true ? { newerWebTools: true } : {}),

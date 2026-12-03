@@ -97,6 +97,7 @@ import { setFetchGuardTesting } from "../controller/urlGuard";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { existingBySource } from "../controller/curation/importList";
+import { checkWishes } from "../controller/agent/wishes";
 import {
   AGENT_INTENT_CHOICES,
   isAgentIntentChoice,
@@ -467,9 +468,43 @@ async function measure(
   let parent: { job: string; result: AgentJobResult } | undefined;
   let crashed: string | undefined;
   const follow =
-    curatorCase?.kind === "new-imports" ? curatorCase.follow : undefined;
+    curatorCase?.kind === "new-imports" || curatorCase?.kind === "days"
+      ? curatorCase.follow
+      : undefined;
+  /* 58e2 (case w5): a chip edit, as Run again sends it. */
+  const addWishes =
+    curatorCase?.kind === "days" ? curatorCase.addWishes : undefined;
   try {
-    if (follow) {
+    if (addWishes) {
+      parent = await runOne(spec);
+      const days = (
+        parent.result.outcome as { days?: { wishes?: unknown } } | undefined
+      )?.days;
+      const chips = Array.isArray(days?.wishes)
+        ? (days.wishes as Record<string, unknown>[]).map((wish) => ({
+            id: String(wish.id),
+            text: String(wish.text),
+            kind: wish.kind === "nice" ? "nice" : "must",
+            by: String(wish.by ?? "ask"),
+          }))
+        : [];
+      /* As the page sends them, checked as the server checks them. */
+      const checked = checkWishes([
+        ...chips,
+        ...addWishes.map((text, index) => ({
+          id: `you-${index + 1}`,
+          text,
+          kind: "must",
+          by: "you",
+        })),
+      ]);
+      if (!checked.ok) throw new Error(`the chips: ${checked.error}`);
+      outcome = await runOne({
+        ...spec,
+        intent: "plan",
+        wishes: checked.wishes,
+      });
+    } else if (follow) {
       parent = await runOne(spec);
       /* As the page sends a follow-up: its words, the run, no intent. */
       const { intent: _intent, ...rest } = spec;
@@ -598,7 +633,31 @@ async function measure(
         ...(curatorCase.answerIncludes
           ? { answerIncludes: curatorCase.answerIncludes }
           : {}),
+        /* 58e2 (w4): only the meals the follow-up names change. */
+        ...(curatorCase.changes ? { changes: curatorCase.changes } : {}),
+        ...(curatorCase.changes && parent && transcript
+          ? {
+              earlier: callRecords(
+                historyOf(
+                  transcriptRecords(transcript).filter(
+                    (record) => record.job === parent?.job,
+                  ),
+                ),
+              ),
+            }
+          : {}),
       });
+      /* 58e2 (w4): the follow-up planned again, as a plan run. */
+      if (
+        curatorCase.follow &&
+        (outcome?.result.intent?.id !== "plan" ||
+          outcome.result.intent.by !== "follow-up")
+      ) {
+        scored.notes.push(
+          `the follow-up did not plan again (intent ${outcome?.result.intent?.id ?? "none"})`,
+        );
+        scored.matched = false;
+      }
     } else if (curatorCase.kind === "parts") {
       /* 56b: each part on its own calls and answer. */
       scored = checkParts({

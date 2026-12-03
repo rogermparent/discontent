@@ -49,6 +49,12 @@ export interface Settings extends ThemedSettings {
    * own slug and its card offers "Import as <slug>-<site>".
    */
   curatorRenameTakenSlugs?: boolean;
+  /**
+   * 58e2: Settings › My days — the slots, people, daily targets, leftovers
+   * and cook budget a whole-day plan starts from when its ask doesn't say.
+   * Absent: the planner's defaults. Checked when read (`myDaysCheck.ts`).
+   */
+  myDays?: unknown;
   /** Optional owner footer note, shown in the footer colophon (PR 13). */
   footerNote?: string;
   /** Owner social/contact links rendered in the footer brand block (PR 13). */

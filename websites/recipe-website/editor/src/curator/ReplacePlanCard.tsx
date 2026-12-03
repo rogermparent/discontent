@@ -19,6 +19,7 @@ import type {
 } from "recipe-editor/controller/agent/review";
 import type { LinkKnown } from "./links";
 import { PlanNameSave } from "./PlanNameSave";
+import { PlanDaysCard, withoutDaysNotes } from "./PlanDaysCard";
 import type { CardReview, Held } from "./ResultCards";
 import { postReview } from "./ReviewPanel";
 import { CardHeading, HeadsUpCallout } from "./RunParts";
@@ -410,7 +411,13 @@ export function ReplacePlanResult({
         <p data-testid="curator-replace-summary" className="text-sm">
           {diffWords(diff).replace(/^./, (first) => first.toUpperCase())}.
         </p>
-        <HeadsUpCallout notes={headsUps} model={model} known={known} />
+        {/* 58e2: a whole-day plan's follow-up: the After as its day grid. */}
+        {outcome.days && <PlanDaysCard days={outcome.days} />}
+        <HeadsUpCallout
+          notes={withoutDaysNotes(headsUps, outcome.days)}
+          model={model}
+          known={known}
+        />
         <p
           ref={lineRef}
           id={stateId}

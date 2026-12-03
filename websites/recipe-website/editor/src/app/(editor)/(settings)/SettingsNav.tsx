@@ -14,6 +14,7 @@ import {
   ListChecks,
   UserRound,
   Weight,
+  CalendarDays,
 } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { EditorRole } from "recipe-website-common/config/role";
@@ -81,6 +82,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
         href: "/settings/account",
         icon: UserRound,
       },
+      /* 58e2: what a whole-day plan starts from. */
+      { name: "My days", href: "/settings/my-days", icon: CalendarDays },
     ],
   },
 ];

@@ -32,6 +32,7 @@ import {
   runRemovalUnclear,
 } from "./planRemove";
 import { replaceAsk, runPlanReplace } from "./planReplace";
+import { runPlanFollowUp } from "./planFollow";
 import { runShopping } from "./shopping";
 import { IntentRun, IntentStop, type IntentRunOptions } from "./runner";
 
@@ -71,6 +72,10 @@ const PLANS: Record<
      * `group_set_items`, built here) and Save as a new plan, as choices. */
     const replace = replaceAsk(run.prompt);
     if (replace) return runPlanReplace(run, replace);
+    /* 58e2: a follow-up to a whole-day plan plans it again with its
+     * changes, keeping every meal they don't touch. */
+    const follow = run.planFollowUp;
+    if (follow) return runPlanFollowUp(run, follow);
     /* Review 1: a removal it can't read holds nothing — never a new plan
      * with the dish on it, the opposite of the ask. */
     if (looksLikeRemoval(run.prompt)) return runRemovalUnclear(run);
@@ -141,6 +146,8 @@ async function runAsked(
    * (58e1, De7) a plan ask given them. */
   if (
     run.followUp ||
+    /* 58e2: a follow-up to a whole-day plan, one rerun. */
+    (intent === "plan" && run.planFollowUp) ||
     ((intent === "online" || intent === "plan") && run.wishes)
   ) {
     return PLANS[intent](run);
