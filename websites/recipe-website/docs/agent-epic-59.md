@@ -12,7 +12,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** closed 2026-12-03 (main `d20d941d`; the workstation runs it). The backfill ran (271 labels). Owed: the rest of the qwen w03 rerun, in a GPU window from the transcription session.
+**Now:** closed 2026-12-03 (main `d20d941d`; the workstation runs it). The backfill ran (271 labels); qwen w03 10 of 11 (k is confirm k01).
 
 ## Context
 
@@ -58,7 +58,7 @@ Every other row stays as built.
 | 59a   | `agent/59a-nutrition-pick` | M    | ✅     | "Plain names mean" in Settings (a01); the label follows the reader's choice picks, with Compare options (b02).         |
 | 59c   | `agent/59c-planner`        | M    | ✅     | Leftovers to any later meal (e03), egg dishes at dinner (e05), ~2,000 kcal by default (e07), Must on plan chips (f04). |
 | 59b   | `agent/59b-page-labels`    | M    | ✅     | Verified page-label writes (c01), "1.200" and "<1 g" read (c03), the backfill's apply step and its run (c04).          |
-| w03   | —                          | —    | 🟡     | The rest of 58's qwen rerun (v; e, j, k, g, h, s, t) in a GPU window; Claude runs of w–w5, x after 59c.                |
+| w03   | —                          | —    | ✅     | The rest of 58's qwen rerun (v; e, j, k, g, h, s, t) in a GPU window; Claude runs of w–w5, x after 59c.                |
 
 Order: **59a ∥ 59c** → **59b** → the workstation update, the backfill run,
 w03, the close-out.
@@ -1040,13 +1040,36 @@ Closed 2026-12-03 (main `d20d941d`).
   run").
 - **Claude cases** (claude-sonnet-5, after 59c, scratch clone `e9f34a56`
   clean after each): w, w2–w7 and x, 8 of 8, $0.08 in all.
-- **qwen w03:** owed. the transcription holds the GPU; a window
-  was asked for. To run: v ×2, then e, j, k, g, h, s, t, w6 and w7 ×1 on
-  qwen3.5:9b, the results appended here.
+- **qwen w03** (qwen3.5:9b, think off, 12,288, main `d20d941d`, scratch
+  clone `e9f34a56` clean after every run; the transcription session's window, 2026-12-03
+  18:37–18:52 UTC, then "done, unloaded"): **10 of 11**, plus k twice more.
 
-**Confirm page:** https://claude.ai/artifact/4fEcLF9QEC1vUTcpLuyGCb (20
-rows; three ask a question: a dinners-only plan's share of the default,
-whole-batch page labels, and retrying the 52 refused pages).
+  | Case | Runs | Passed | Median |
+  | ---- | ---- | ------ | ------ |
+  | v    | 2    | 2      | 33 s   |
+  | e    | 1    | 1      | 60 s   |
+  | j    | 1    | 1      | 54 s   |
+  | k    | 3    | 0      | 26 s   |
+  | g    | 1    | 1      | 41 s   |
+  | h    | 1    | 1      | 69 s   |
+  | s    | 1    | 1      | 93 s   |
+  | t    | 1    | 1      | 40 s   |
+  | w6   | 1    | 1      | 8.1 s  |
+  | w7   | 1    | 1      | 5.1 s  |
+  - **k (the croquettes) is not a 59 regression.** Every run held three
+    picks, one of them Bird's Thanksgiving Leftover Croquettes (food.com),
+    which has no potato; the answer says it misses "potatoes". The three
+    wishes ("bechamel or roux gravy", "potatoes", "saltine crumbs
+    coating") are nice, as the constraints were before 58d, and a nice
+    wish has always let a partial fit fill the count. k passed when search
+    found enough potato croquettes (56: 2/2) and failed when it didn't
+    (53's rerun; 55: 1/2, a ham croqueta). So it is a question for Roger
+    (confirm k01): should an ingredient the ask says to _use_ be a must,
+    so the answer says "2 of 3", as a follow-up's own wish is (57e)?
+
+**Confirm page:** https://claude.ai/artifact/4fEcLF9QEC1vUTcpLuyGCb (21
+rows; four ask a question: a dinners-only plan's share of the default,
+whole-batch page labels, retrying the 52 refused pages, and k01 above).
 
 **Roger's steps:** the Pi deploy when he likes (`pnpm deploy:pi`); nothing
 else.
