@@ -1081,8 +1081,11 @@ export async function runPlanDays(
     keep: [...found, ...fixed.map((dish) => dish.slug)],
   });
   /* A search hit that names the component nowhere in its lines is not a
-   * user; only a named dish stays whatever it is. */
-  const named = new Set(fixed.map((dish) => dish.slug));
+   * user; only a named dish or the component stays whatever it is. */
+  const named = new Set([
+    ...fixed.map((dish) => dish.slug),
+    ...components.map((each) => each.slug),
+  ]);
   let pool = read3.pool.filter(
     (dish) =>
       named.has(dish.slug) ||

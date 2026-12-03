@@ -34,6 +34,7 @@ import {
   planDays,
   sameDish,
   type DaysPlan,
+  type PlanNutrient,
   type PlanRole,
   type PoolDish,
 } from "recipe-website-common/util/planDays";
@@ -271,7 +272,7 @@ async function main() {
   for (const day of plan.days) {
     console.log(
       `\n${day.weekday} ${day.date}: ${[
-        "kcal",
+        "kcal" as PlanNutrient,
         ...targets.map((t) => t.nutrient).filter((n) => n !== "kcal"),
       ]
         .filter((n, i, all) => all.indexOf(n) === i)

@@ -44,7 +44,9 @@ export function PlanDays({
       <Link
         href={`/recipe/${row.recipe.slug}`}
         className={cn(
-          "font-semibold underline-offset-2 hover:underline",
+          /* 24 px tall at least: stacked dishes are touch targets (WCAG
+           * 2.2's target size, axe's `target-size`). */
+          "inline-flex min-h-6 items-center font-semibold underline-offset-2 hover:underline",
           FOCUS,
         )}
       >
