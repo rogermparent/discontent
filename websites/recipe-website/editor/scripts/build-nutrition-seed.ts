@@ -189,19 +189,40 @@ function eachOf(portions: readonly Portion[]): Record<string, number> {
   );
 }
 
+/**
+ * A cup's weight (Da5): a plain "cup", then a fluid one ("cup (8 fl oz)"),
+ * then any other cup but a whipped one, then tablespoons, fluid ounces and
+ * teaspoons scaled up, and a whipped cup only if that is all there is. A
+ * whipped cup is air: heavy cream's first cup is "cup, whipped" at 120 g,
+ * where by the spoon it is 240 g. (Chopped, sliced and packed cups stay:
+ * they are what a recipe means by "1 cup chopped walnuts" or "packed brown
+ * sugar", and the keys that name them are mapped on purpose.)
+ */
+const WHIPPED = /\bwhipped\b/i;
+
 function cupOf(portions: readonly Portion[]): number | undefined {
-  const per = (re: RegExp, cups: number) => {
+  const per = (
+    re: RegExp,
+    cups: number,
+    keep: (modifier: string) => boolean = () => true,
+  ) => {
     const hit = portions.find(
-      (portion) => portion.amount > 0 && re.test(portion.modifier.trim()),
+      (portion) =>
+        portion.amount > 0 &&
+        re.test(portion.modifier.trim()) &&
+        keep(portion.modifier),
     );
     return hit ? round(hit.grams / hit.amount / cups, 1) : undefined;
   };
+  const notWhipped = (modifier: string) => !WHIPPED.test(modifier);
   return (
     per(/^cups?$/i, 1) ??
-    per(/^cups?\b/i, 1) ??
+    per(/^cups?\s*\(?\s*(?:8\s*)?fl(?:uid)?\.?\s*oz\b/i, 1) ??
+    per(/^cups?\b/i, 1, notWhipped) ??
     per(/^(?:tbsp|tablespoons?)\b/i, 1 / 16) ??
     per(/^fl oz\b/i, 1 / 8) ??
-    per(/^(?:tsp|teaspoons?)\b/i, 1 / 48)
+    per(/^(?:tsp|teaspoons?)\b/i, 1 / 48) ??
+    per(/^cups?\b/i, 1)
   );
 }
 

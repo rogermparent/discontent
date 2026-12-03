@@ -10,6 +10,7 @@ import { createIngredient } from "recipe-website-common/util/parseIngredients";
 import { gramsTableOf } from "recipe-website-common/util/gramsBank";
 import {
   builtInNutritionOf,
+  energyAgrees,
   nutritionOf,
   nutritionTableOf,
   type Per100g,
@@ -101,6 +102,67 @@ describe("lineGrams (D1)", () => {
     });
     expect(weigh("2 sticks unsalted butter")).toMatchObject({ grams: 226 });
     expect(weigh("3 slices bacon")).toMatchObject({ grams: 84 });
+  });
+
+  it("lets only the name pick a piece weight, not the prep note (Da13)", () => {
+    /* A lime is 67 g whole; "wedges" after the comma used to give 8 g each. */
+    expect(weigh("2 limes, cut into wedges")).toMatchObject({ grams: 134 });
+    expect(weigh("1 lemon, cut into wedges")).toMatchObject({ grams: 58 });
+    expect(weigh("1 onion, cut into rings")).toMatchObject({ grams: 110 });
+    expect(weigh("1 lemon, cut into slices")).toMatchObject({ grams: 58 });
+    expect(weigh("1 tomato, sliced into slices")).toMatchObject({ grams: 123 });
+    /* A part as the line's own unit or head noun still weighs as that part. */
+    expect(weigh("1 lime wedge")).toMatchObject({ grams: 8 });
+    expect(weigh("3 slices bacon")).toMatchObject({ grams: 84 });
+  });
+
+  it("reads grams between the count and a container as one container's (Da12)", () => {
+    expect(weigh("2 (400 g) cans chickpeas")).toMatchObject({
+      grams: 800,
+      how: "weight",
+    });
+    expect(weigh("2 x 400g tins chickpeas")).toMatchObject({ grams: 800 });
+    expect(weigh("3 (100 g) bars dark chocolate")).toMatchObject({
+      grams: 300,
+    });
+    expect(weigh("2 (15-ounce) cans black beans")).toMatchObject({
+      grams: 850.5,
+    });
+    expect(storedGramsOf("2 (400 g) cans chickpeas")).toBeUndefined();
+    /* The house form after the unit, and a count's, are the line's total. */
+    expect(
+      weigh('2 cups (<Multiplyable baseNumber="400" />g) sugar'),
+    ).toMatchObject({ grams: 400, how: "stored" });
+    expect(weigh('2 eggs (<Multiplyable baseNumber="100" />g)')).toMatchObject({
+      grams: 100,
+      how: "stored",
+    });
+    expect(weigh("1 lb (454 g) beef")).toMatchObject({ grams: 454 });
+    /* A millilitre size counts at a gram each (density 1). */
+    expect(weigh("1 (750 ml) bottle wine")).toMatchObject({
+      grams: 750,
+      how: "weight",
+    });
+  });
+
+  it("lets a bracketed weight beat the volume's density (Da14)", () => {
+    expect(weigh("1 cup (6 oz) shredded cheddar")).toMatchObject({
+      grams: expect.closeTo(170.1, 1),
+      how: "weight",
+    });
+    expect(weigh("1 cup (8 oz) cream cheese")).toMatchObject({
+      grams: expect.closeTo(226.8, 1),
+    });
+    /* No bracket: the density, as before. */
+    expect(weigh("1 cup all-purpose flour")).toMatchObject({ how: "volume" });
+  });
+
+  it("takes a range at its low end, as a yield does (Da11)", () => {
+    expect(weigh("2-3 eggs")).toMatchObject({ grams: 100 });
+    expect(weigh("2 to 3 eggs")).toMatchObject({ grams: 100 });
+    expect(weigh("1-2 cups all-purpose flour")).toMatchObject({ grams: 120 });
+    expect(weigh("1/2-1 cup all-purpose flour")).toMatchObject({ grams: 60 });
+    expect(weigh("2 eggs")).toMatchObject({ grams: 100 });
   });
 
   it("says why it can't weigh a line", () => {
@@ -301,6 +363,23 @@ describe("recipeNutrition", () => {
   });
 });
 
+describe("the energy check (Da9)", () => {
+  const macros = (protein: number): Per100g =>
+    ({ protein, carbs: 0, fat: 0, fiber: 0 }) as Per100g;
+
+  it("compares the macros' energy with the stated kcal, within 20% of it", () => {
+    expect(energyAgrees({ ...macros(25), kcal: 100 })).toBe(true);
+    expect(energyAgrees({ ...macros(29), kcal: 100 })).toBe(true);
+    /* Macros 25% over the stated 100 used to pass, against the larger. */
+    expect(energyAgrees({ ...macros(31.25), kcal: 100 })).toBe(false);
+    expect(energyAgrees({ ...macros(20), kcal: 100 })).toBe(true);
+    expect(energyAgrees({ ...macros(19), kcal: 100 })).toBe(false);
+    /* Near-zero foods: within 10 kcal either way. */
+    expect(energyAgrees({ ...macros(2), kcal: 0 })).toBe(true);
+    expect(energyAgrees({ ...macros(5), kcal: 0 })).toBe(false);
+  });
+});
+
 describe("label rounding", () => {
   it("rounds calories to 5 under 50 and 10 above, grams to halves under 5", () => {
     expect(roundLabel("kcal", 4)).toBe(0);
@@ -369,6 +448,21 @@ describe("servings (D4)", () => {
       count: 1,
       how: "≈ 1 serving: no yield, and no calories to work one out from",
       estimate: true,
+    });
+  });
+
+  it("has bread, sauce and pizza in the course table (Da8)", () => {
+    expect(servingsOf({ tags: ["bread"] }, 2400)).toMatchObject({
+      count: 12,
+      how: "≈ 12 servings, worked out from 2,400 kcal at ~200 a slice",
+    });
+    expect(servingsOf({ tags: ["sauce"] }, 800)).toMatchObject({ count: 10 });
+    expect(servingsOf({ tags: ["pizza", "main"] }, 2400)).toMatchObject({
+      count: 4,
+    });
+    /* Dessert still comes first: banana bread is a dessert. */
+    expect(servingsOf({ tags: ["bread", "dessert"] }, 2400)).toMatchObject({
+      count: 8,
     });
   });
 

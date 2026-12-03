@@ -177,13 +177,17 @@ describe("the seed's values", () => {
 
   it("agrees with 4P + 4C + 9F for most rows; the outliers are vinegars, cocoa, bran", () => {
     const outliers = foods.filter((food) => !energyAgrees(food.per100g));
-    /* Acetic acid, the fibre of cocoa and bran, and baking powder's
-     * leavening salts carry energy (or none) the 4/4/9 sum doesn't see. */
+    /* Acetic acid, the fibre of cocoa, bran and the dried spices, and baking
+     * powder's leavening salts carry energy (or none) the 4/4/9 sum doesn't
+     * see. Judged against the stated kcal (Da9): 14 of 401 rows, cloves and
+     * dill weed among them since 58a's review. */
     for (const food of outliers) {
       expect(
         food.name,
         `${food.per100g.kcal} vs ${energyOfMacros(food.per100g)}`,
-      ).toMatch(/Vinegar|Cocoa|bran|allspice|baking powder|Lime/);
+      ).toMatch(
+        /Vinegar|Cocoa|bran|allspice|cloves|dill weed|baking powder|Lime/,
+      );
     }
     expect(outliers.length / foods.length).toBeLessThan(0.05);
   });
@@ -198,6 +202,10 @@ describe("the seed's values", () => {
       stick: 113,
     });
     expect(builtInNutritionOf("chicken broth")?.cup).toBe(249);
+    /* Heavy cream's first USDA cup is "cup, whipped" (120 g): a whipped cup
+     * is skipped for the spoons' 240 g (58a's review). */
+    expect(builtInNutritionOf("heavy cream")?.cup).toBe(240);
+    expect(builtInNutritionOf("cream")?.cup).toBe(240);
   });
 
   it("gives each piece a weight within reason", () => {

@@ -235,7 +235,7 @@ export function yieldCount(text: string | undefined): number | undefined {
  * Calories one serving of each course is taken to hold (D4), for a recipe
  * with no yield to read: its total calories over this is its servings,
  * marked as an estimate. The first tag in this order that a recipe has
- * wins. A salad counts as a side, a sandwich as a main, and a drink whose
+ * wins (bread, sauce and pizza are epic 33's course terms). A salad counts as a side, a sandwich as a main, and a drink whose
  * yield counts no drinks ("1 pitcher") at 150 (58a Da8). Change the
  * numbers here.
  */
@@ -249,6 +249,10 @@ export const COURSE_SERVING_KCAL: readonly {
   { tag: "breakfast", kcal: 400, name: "a breakfast" },
   { tag: "snack", kcal: 200, name: "a snack" },
   { tag: "soup", kcal: 300, name: "a soup" },
+  /* A slice of homemade bread, buttered: ~200 (Da8). */
+  { tag: "bread", kcal: 200, name: "a slice" },
+  { tag: "sauce", kcal: 80, name: "a sauce" },
+  { tag: "pizza", kcal: 600, name: "a pizza serving" },
   { tag: "side", kcal: 200, name: "a side" },
   { tag: "salad", kcal: 200, name: "a side" },
   { tag: "sandwich", kcal: 550, name: "a main" },

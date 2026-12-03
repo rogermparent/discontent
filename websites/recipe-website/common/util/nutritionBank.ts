@@ -321,14 +321,15 @@ export const ENERGY_TOLERANCE = 0.2;
 /** …or this many kcal, for foods with next to none (water, salt, coffee). */
 const ENERGY_SLACK_KCAL = 10;
 
-/** Does the stated energy agree with the macros, within 20%? */
+/**
+ * Does the macros' energy sit within 20% of the energy stated (Da9)? Against
+ * the stated kcal, not the larger of the two, so macros 25% over the
+ * label don't pass.
+ */
 export function energyAgrees(per100g: Per100g): boolean {
   const macros = energyOfMacros(per100g);
   const diff = Math.abs(per100g.kcal - macros);
-  return (
-    diff <= ENERGY_SLACK_KCAL ||
-    diff <= ENERGY_TOLERANCE * Math.max(per100g.kcal, macros)
-  );
+  return diff <= ENERGY_SLACK_KCAL || diff <= ENERGY_TOLERANCE * per100g.kcal;
 }
 
 export type NutrientsCheck =

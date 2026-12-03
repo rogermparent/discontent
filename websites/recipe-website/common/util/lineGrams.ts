@@ -69,6 +69,8 @@ const isVolume = (family: string) =>
 
 /** The grams a stored line gives itself, or none. */
 export function storedGramsOf(stored: string): number | undefined {
+  /* "2 (400 g) cans": the grams are one can's, not the line's (Da12). */
+  if (sizeBeforeContainer(plainLine(stored))) return undefined;
   const house =
     /\(\s*<Multiplyable\s+baseNumber="(\d+(?:\.\d+)?)"\s*\/>\s*(kg|g|grams?)\s*\)/i.exec(
       stored,
@@ -79,6 +81,25 @@ export function storedGramsOf(stored: string): number | undefined {
   }
   if (!hasStoredGrams(stored)) return undefined;
   return pastedGrams(plainLine(stored));
+}
+
+/**
+ * Grams (or ounces) written between the count and a container word — "2
+ * (400 g) cans", "2 x 400g tins", "3 (100 g) bars" — are one container's
+ * size, so the line is the count times it (Da12).
+ */
+const CONTAINER_WORD_RE =
+  /^(?:[a-z-]+\s+)?(?:cans?|tins?|jars?|bars?|packages?|packets?|pkgs?|bottles?|boxes|box|bags?|cartons?|tubs?|sticks?|blocks?|containers?|pouch(?:es)?|sleeves?|tubes?)\b/i;
+
+function sizeBeforeContainer(plain: string): boolean {
+  const match = CONTAINER_SIZE_RE.exec(plain);
+  if (!match) return false;
+  return (
+    /^[\s\d./,x×-]*\(?\s*$/i.test(plain.slice(0, match.index)) &&
+    CONTAINER_WORD_RE.test(
+      plain.slice(match.index + match[0].length).replace(/^[\s)]+/, ""),
+    )
+  );
 }
 
 /** Size words a count may carry, the most specific first. */
@@ -113,14 +134,36 @@ function singular(word: string): string {
   return word;
 }
 
-/** The line's words, singular, lower case: what a size may be named by. */
+/**
+ * The line's words, singular, lower case: what a size may be named by. Only
+ * the name counts — up to the first comma, " - " or bracket — so a prep
+ * note ("cut into wedges", "sliced into slices") never picks a weight (Da13).
+ */
 function lineWords(stored: string): string[] {
-  return fold(readableLine(stored))
+  const name = fold(readableLine(stored)).split(/,|\s[-–—]\s|\s\(/)[0];
+  return name
     .toLowerCase()
     .split(/[^a-z]+/)
     .filter(Boolean)
     .map(singular);
 }
+
+/** Words that sit between the count and its unit: not the unit themselves. */
+const BEFORE_UNIT = new Set([
+  ...SIZE_WORDS.flatMap((size) => size.split(" ")),
+  "a",
+  "an",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "about",
+  "half",
+  "each",
+  "x",
+]);
 
 /** One piece's weight for a count line, and the word it went by. */
 function pieceWeight(
@@ -136,10 +179,18 @@ function pieceWeight(
       return { word: size, grams: each[size] };
     }
   }
+  /* A part ("wedge", "slice") counts only as the line's unit or its last word: "1 lime wedge". */
+  const unit = words.find((word) => !BEFORE_UNIT.has(word));
   for (const word of words) {
-    if (!SIZE_WORDS.includes(word) && each[word]) {
-      return { word, grams: each[word] };
+    if (SIZE_WORDS.includes(word) || !each[word]) continue;
+    if (
+      PART_WORDS.has(word) &&
+      word !== unit &&
+      word !== words[words.length - 1]
+    ) {
+      continue;
     }
+    return { word, grams: each[word] };
   }
   const usual = match.usual;
   if (usual && each[usual]) return { word: usual, grams: each[usual] };
@@ -150,7 +201,7 @@ function pieceWeight(
 
 /** "1 (15-ounce) can", "2 14.5 oz cans": the size of one container, in grams. */
 const CONTAINER_SIZE_RE =
-  /(\d+(?:\.\d+)?)\s*-?\s*(ounces?|oz|pounds?|lbs?|grams?|g|kg|kilograms?)\b(?!\s*(?:fl|fluid))/i;
+  /(\d+(?:\.\d+)?)\s*-?\s*(ounces?|oz|pounds?|lbs?|grams?|g|kg|kilograms?|millilit(?:er|re)s?|ml)\b(?!\s*(?:fl|fluid))/i;
 
 function containerSize(stored: string): number | undefined {
   const plain = readableLine(stored);
@@ -161,12 +212,51 @@ function containerSize(stored: string): number | undefined {
   const unit = match[2].toLowerCase();
   const per = unit.startsWith("k")
     ? 1000
-    : unit.startsWith("g")
+    : /^(?:g|ml|milli)/.test(unit)
       ? 1
       : /^(?:lb|pound)/.test(unit)
         ? GRAMS_PER_UNIT.lb
         : GRAMS_PER_UNIT.oz;
   return value > 0 ? value * per : undefined;
+}
+
+/**
+ * A range reads as its low end, as a yield does (Da11): "2-3 eggs" is 2.
+ * `parseAmount` takes the high end (shopping buys enough), so the label
+ * scales the parts back by low over high.
+ */
+const RANGE_RE =
+  /^\s*(\d+(?:\.\d+)?(?:\s+\d+\/\d+)?|\d+\/\d+)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?(?:\s+\d+\/\d+)?|\d+\/\d+)(?!\s*\/)/i;
+
+function numberOf(text: string): number {
+  const mixed = /^(\d+)\s+(\d+)\/(\d+)$/.exec(text);
+  if (mixed) return Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]);
+  const fraction = /^(\d+)\/(\d+)$/.exec(text);
+  if (fraction) return Number(fraction[1]) / Number(fraction[2]);
+  return Number(text);
+}
+
+/** Low end over high end of a leading range, else 1. */
+function rangeScale(stored: string): number {
+  const range = RANGE_RE.exec(readableLine(stored));
+  if (!range) return 1;
+  const low = numberOf(range[1]);
+  const high = numberOf(range[2]);
+  return low > 0 && high > low ? low / high : 1;
+}
+
+/** "(6 oz)" after a volume: what the measured amount weighs, in grams (Da14). */
+const BRACKET_WEIGHT_RE =
+  /\(\s*(\d+(?:\.\d+)?)\s*-?\s*(ounces?|oz|pounds?|lbs?)\s*\)(?!\s*fl)/i;
+
+function bracketWeight(stored: string): number | undefined {
+  const match = BRACKET_WEIGHT_RE.exec(readableLine(stored));
+  if (!match) return undefined;
+  const per = /^(?:lb|pound)/i.test(match[2])
+    ? GRAMS_PER_UNIT.lb
+    : GRAMS_PER_UNIT.oz;
+  const grams = Number(match[1]) * per;
+  return grams > 0 ? grams : undefined;
 }
 
 const gramsText = (grams: number) =>
@@ -230,7 +320,10 @@ export function lineGrams(
   }
   const amount = read.amount ?? parseAmount(stored);
   if (!amount) return { status: "no-amount" };
-  const parts = amount.parts.filter((part) => part.qty > 0);
+  const scale = rangeScale(stored);
+  const parts = amount.parts
+    .filter((part) => part.qty > 0)
+    .map((part) => (scale === 1 ? part : { ...part, qty: part.qty * scale }));
   if (parts.length === 0) return { status: "as-needed" };
   const found = match ?? nutritionOf(nutritionTable, stored);
 
@@ -250,6 +343,15 @@ export function lineGrams(
     }
   }
   if (parts.every((part) => isVolume(part.family))) {
+    /* "1 cup (6 oz) shredded cheddar": the bracket was weighed, so it wins. */
+    const weighed = bracketWeight(stored);
+    if (weighed !== undefined) {
+      return {
+        grams: weighed,
+        how: "weight",
+        why: `${formatAmount({ parts })} weighed ${gramsText(weighed)}`,
+      };
+    }
     return volumeGrams(stored, { parts }, gramsTable, found);
   }
   if (parts.some((part) => isVolume(part.family))) {
