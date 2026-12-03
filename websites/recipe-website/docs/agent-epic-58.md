@@ -16,7 +16,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** closed 2026-12-03 (main `8aedc261`; the workstation runs it). Owed: the w03 qwen3.5:9b rerun in a GPU window, and case x's judge miss.
+**Now:** closed 2026-12-03 (main `8aedc261`; the workstation runs it). w03 on qwen3.5:9b: w–w5 and x 12/12 (2026-12-03); owed: v and the older e, j, k, g, h, s, t on qwen, and case x's judge miss on Claude.
 
 ## Context
 
@@ -67,7 +67,7 @@ His answers to three scoping questions the same evening:
 | 58f   | (curator runs)            | —    | ✅      | Content via /curator, on Claude: fill the plan's gaps (breakfasts, snacks, leftover chili).             |
 | 58g   | `agent/58g-online-search` | M    | ✅ #430 | The online search survives a degraded engine.                                                           |
 | 58h   | `agent/58h-real-runs`     | S–M  | ✅ #431 | Nutrient floors are musts; Claude runs stay off the GPU.                                                |
-| w03   | —                         | —    | 📝      | Owed: qwen3.5:9b rerun in a GPU window.                                                                 |
+| w03   | —                         | —    | 🟡      | qwen3.5:9b: w–w5, x 12/12; v and e, j, k, g, h, s, t owed.                                              |
 
 Order: **58a ∥ 58d** → **58b ∥ 58e1** → **58e2** → **58f**, w03 and the
 close-out. **58c** takes any free slot.
@@ -2391,10 +2391,32 @@ claude-sonnet-5, scratch clone `e9f34a56`, `--intent auto`.
 | x (after 58h)     | fail   | 3 picks (Frito Pie, One Pot Chili Mac and Cheese, Chili Mac and Cheese); the runner flagged One Pot Chili Mac, whose ingredients name no chili (it makes chili from scratch, not from leftovers). A real miss: the judge accepts a dish named for chili that doesn't use leftover chili. |
 | v (after 58h)     | fail   | The follow-up found nothing new on a degraded search night.                                                                                                                                                                                                                              |
 
+### w03 on qwen3.5:9b (2026-12-03, 07:19–07:34)
+
+the transcription session's operator held transcription for one window. Cases twice each,
+`--intent auto`, scratch clone `e9f34a56` (clean after every run), script
+`$CLAUDE_JOB_DIR/tmp/58/w03/run-qwen.sh`, results `runs-qwen-58.jsonl`:
+
+| Case | Run 1 | Run 2 | Seconds              |
+| ---- | ----- | ----- | -------------------- |
+| w    | pass  | pass  | 16 / 5               |
+| w2   | pass  | pass  | 5 / 5                |
+| w3   | pass  | pass  | 253 / 190 (16 turns) |
+| w4   | pass  | pass  | 67 / 47              |
+| w5   | pass  | pass  | 10 / 9               |
+| x    | pass  | pass  | 60 / 59              |
+
+12/12, every run `done`, nothing written. x passed both runs on qwen, where
+it missed once on Claude. The rerun stopped at v's first run: Claude Code's
+memory guard killed the runner when free RAM fell to 159 MB (an unrelated
+process and the editor; ~8 GB free a minute later), and it is not restarted
+unasked. qwen3.5:9b was unloaded and the transcription session told "done, unloaded".
+
 ### Owed
 
-- **w03 on qwen3.5:9b:** v, w–w5, x and the older e–u, in a GPU window from
-  the transcription session.
+- **w03 on qwen3.5:9b, the rest:** v twice, and e, j, k, g, h, s, t once
+  (`DEADLINE=<epoch> run-qwen.sh 2 v`, then `… run-qwen.sh 1 e j k g h s t`),
+  in a GPU window from the transcription session.
 - **Case x's judge miss:** a dish named for chili that doesn't use leftover
   chili.
 - **Backlog:** a pre-load VRAM check before a local model loads.
