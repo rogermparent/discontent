@@ -599,7 +599,20 @@ hold}`.
 **Gates run locally:** none (D7: MemAvailable 1.6–1.8 GB). Prettier and
 ESLint on the changed files. A `tsx` check of `readWish`, `mergeWishes`
 (through `mergeFollowRead`), `checkWishes` and `outcomeWishes` printed
-the values the tests pin. CI is the gate.
+the values the tests pin. CI is the gate. Review fixes (memory freed up,
+through `heavy.sh`): `vitest run` of the 16 test files the changes touch
+(curatorWishes, curatorOnlineFollow, curatorOnlineSearch, jobSurfaces,
+curatorCases, llmContext, the plan, compound, intent, auto-approve, picks
+and search-fallback files) — 550 passed; `pnpm --filter recipe-editor
+typecheck` clean; ESLint on the changed files clean. Also `tsx` assertions
+of `readWish`, `nutrientNumbersMust`, `toggledWishKind` and
+`labelNotPerServing` on the tests' phrases.
+
+CI on `55cdcb14` (before the review fixes): lint, typecheck, unit tests and
+the main-checkout build passed — so the Dh2 end-to-end test's assumptions
+held (a bodiless Recipe node inspects without `partial`, Claude's stubbed
+reading passes the grounding guard and Save ends `applied`, the fetch
+stub's pass-through reaches the 127.0.0.1 pages and the SearXNG stand-in).
 
 **Traps**
 
@@ -2118,7 +2131,7 @@ workstation on main `b75b0ecf`):
     under the floor; and 53b's preferred-source approval never takes a pick
     the label shows missing (`missesChecked`).
   - The chips show it as **Must** (the outcome's wish is `kind: "must"`);
-    `WishChips` needed no change.
+    a chip the person toggles becomes theirs (`toggledWishKind`, below).
 - **A Claude run's imports never load a local model** (Dh2).
   - **How an import picked its model before:** `applyLlm`,
     `readPastedText`, `assertLlmMode`, `videoFetchOptions` and the kept
@@ -2164,11 +2177,54 @@ model")`, so a path this phase missed fails loudly instead of loading
   don't already have that use leftover chili as an ingredient, like chili
   mac, …", as 58f's real ask said it; `--intent auto` now guesses `online`
   (pinned in `curatorCases.test.ts`). Otherwise unchanged.
-- **Case v**: `mustUse` gains "self-rising flour", "self-raising flour"
-  and "yogurt dough"; the unscored notes stay. The scorer's `linesUse`
+- **Case v**: `mustUse` gains "self-rising flour" and "self-raising
+  flour"; the unscored notes stay. (A first draft also had "yogurt dough",
+  dropped in review: no ingredient line says it.) The scorer's `linesUse`
   reads a hyphen as a space either side, so "self-rising flour" matches
   "1 cup self-rising flour" and "self rising flour" (before, it folded the
   hyphen away and matched neither).
+
+**Review fixes** (the orchestrator's review of `55cdcb14`):
+
+- **A stray number is no nutrient's** (`readWish`, medium). It took the
+  first number in the words, so "low calorie, ready in 30 minutes" and
+  "low-calorie 30-minute dinner" became "at most 30 kcal", "high protein,
+  5 ingredients or fewer" "at most 5 g protein" (inverted by "or fewer"),
+  and "high-protein for 4 people" "at least 4 g" — each then an enforced
+  must. Now a number counts only beside its nutrient (`nutrientNumberAt`):
+  a unit after it ("25 g", "400 calories", "1,800-calorie"), a nutrient's
+  words after it ("25 protein") or before it ("protein of 25 g", "calories
+  under 400"), and never when a count of something else follows it
+  (minutes, hours, ingredients, people, persons, servings, days, recipes,
+  meals, weeks, items; "20-30 minutes" as a range too). With no such
+  number, "low" / "high" decide before "or fewer" / "under", and the wish
+  is the non-numeric one it was before 58h: nice on a first search.
+- **The person's chip stays theirs** (medium). Ticking or unticking Must
+  changed only `kind` and left `by: "ask"`, so a typed follow-up's
+  `nutrientNumbersMust` lifted an unticked floor back to must.
+  `toggledWishKind` (used by `WishChips`) now makes the chip `by: "you"`,
+  as an edit already did (a Settings wish stays `settings`); the lift then
+  touches only wishes read from words — a follow-up's new ones, and an
+  earlier run's `ask` ones (a pre-58h outcome's nice floor).
+- **A Claude run's job, retried from /jobs, stays off the local model**
+  (minor). `retryJob` ran outside `withClaudeRun`, so a failed import of a
+  Claude run, retried, read with the local model. `startSpec` now marks a
+  job started inside a Claude run (`claudeRun: true` on the recorded spec,
+  `CLAUDE_RUN_KEY`; no handler reads it), and `retryJob` runs a marked
+  job's retry inside `withClaudeRun` with this editor's
+  `editModels().claude`, or none.
+- **A label that is the whole recipe's is not checked** (minor).
+  `labelNotPerServing`: a serving size that says the whole recipe ("1
+  recipe", "whole batch", "1 pan", "entire loaf", "total" — but not "1 slice
+  (1/12 of the cake)" or "1 whole egg"), a serving size that is the
+  recipe's whole yield ("12 cookies" of a recipe that makes 12), or kcal ×
+  the yield's servings over `WHOLE_RECIPE_KCAL_MAX` (20,000 kcal). Such a
+  label is left off the candidate, so no nutrient number is checked against
+  it and the judge decides, as for a page with no label; the judge's facts
+  say "the page's label may be the whole recipe's (…), not a serving's",
+  and the run says "Not checking “X”'s nutrition label against what you
+  asked: …" when a wish names a nutrient.
+- Case v's "yogurt dough" `mustUse` entry dropped (above).
 
 **Decisions**
 
@@ -2178,18 +2234,23 @@ model")`, so a path this phase missed fails loudly instead of loading
   25 g protein". Where the page states its nutrition the code decides,
   either way; where it doesn't, the judge does. A chip's kind stays the
   person's, so flipping the chip to nice and running again still offers a
-  close pick, marked.
+  close pick, marked. A number counts only beside its nutrient (the review
+  fix above): a stray count ("30 minutes", "for 4 people") never makes a
+  "low calorie" or "high protein" a must.
 - **Dh2 — A Claude run's work never loads a local model.** Its imports read
   with its Claude API config (the run's own; at a later Save, this
   editor's `editModels().claude`), or with no model. A Claude run is chosen
   to stay off the GPU, and the GPU may be someone else's. The Claude
   reading costs a little outside the run's $1 budget (46d counts the run's
   own turns); it is logged on the import's `llm.*` step as any Claude
-  reading is.
+  reading is. A Retry from /jobs of a job the run started reads the same
+  way (the spec's `claudeRun` mark).
 - **Dh3 — A whole-number ask is met by a label's rounding**: "at least 25 g"
   takes a label's 24.6 g (printed as 25 g) and not 24.4 g; a decimal ask
   compares exactly. An "is" ("25 g protein"), a share ("10%") and added
-  sugars are the judge's.
+  sugars are the judge's. A label is a serving's unless it says otherwise
+  (the whole-recipe check above); a label that may be the whole recipe's is
+  the judge's too.
 
 **Roger to confirm:**
 
@@ -2201,7 +2262,9 @@ model")`, so a path this phase missed fails loudly instead of loading
 - Dh2: a Save of a Claude run's held import, days later, also stays off the
   local model, even when the GPU is free.
 - The placement guard: a pre-load VRAM check (refuse and fall back rather
-  than run on the CPU) as a backlog row?
+  than run on the CPU) — added as a backlog row (`backlog.md`).
+- The whole-recipe label check's limit, 20,000 kcal for a recipe's
+  servings together, and its serving-size words.
 
 **Tests** (stand-in model, stubbed `fetch`; never a real model):
 
@@ -2228,6 +2291,17 @@ model")`, so a path this phase missed fails loudly instead of loading
   any request.
 - `test/curatorCases.test.ts`: case x's ask and its `online` guess, case
   v's `mustUse`, a self-rising flour dough passing, `linesUse` with hyphens.
+- Review fixes: `test/curatorWishes.test.ts` — the four review phrases and
+  three more read with no number (and stay nice), numbers beside their
+  nutrient kept ("protein of 25 g", "calories under 400", "a 1,800-calorie
+  day", "between 20 g and 30 g protein"), a number with no nutrient beside
+  it an ingredient's; `toggledWishKind` (by "you", Settings kept, no lift);
+  `labelNotPerServing` over whole-recipe sizes, the whole yield, the
+  calorie limit and real servings. `test/curatorOnlineFollow.test.ts` —
+  a first search reads the floor must, the person unticks it and runs
+  again, and a typed follow-up keeps it nice. `test/jobSurfaces.test.ts` —
+  a job started in a Claude run is marked (and no other), and a marked
+  import retried through `/api/jobs/<id>/retry` asks no local model.
 
 **Gates run locally:** none (D7: MemAvailable 3.9–4.1 GB). Prettier and
 ESLint in the commit hook. `tsx` checks of `readWish` / `pageMeetsNutrient`
@@ -2249,5 +2323,11 @@ the values the tests pin. CI is the gate.
   config always names the real API.
 - The kept reading (38c) is keyed by the model: a Claude run's import and a
   local import of the same page keep separate readings.
+- **`by` is who set a wish's kind.** Any UI change to a chip's kind or
+  words must make it `by: "you"` (`toggledWishKind`, the edit), or a later
+  reading of words (`nutrientNumbersMust`) may overrule the person.
+- **A number in a wish's words is not its nutrient's by default.** Read it
+  only beside the nutrient (`nutrientNumberAt`); a phrase the model didn't
+  split ("high protein, 5 ingredients or fewer") carries other counts.
 
 ## Close-out

@@ -81,6 +81,7 @@ import type {
 import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
 import {
   mustTexts,
+  toggledWishKind,
   type Wish,
 } from "../websites/recipe-website/editor/controller/agent/wishes";
 
@@ -1948,6 +1949,85 @@ describe("a follow-up to an online run, end to end", () => {
       ).toEqual([["made in the oven", "must", undefined]]);
       expect(outcome.wishesGiven).toBe(true);
       expect(outcome.count).toBe(2);
+    });
+
+    it("a nutrient number the person unticked stays nice on a typed follow-up (58h review)", async () => {
+      /* A wish's own search beside the dish's: no gap between them here. */
+      vi.stubEnv("RECIPE_SEARCH_GAP_MS", "0");
+      await fivePages();
+      const PROTEIN = "at least 25 g protein a serving";
+      /* The first search reads the floor as a must (Dh1). */
+      const first = await run(ASK, "online", {
+        chat: standInChat({
+          intent_online_ask: {
+            subject: "pulled pork",
+            count: 3,
+            constraints: [PROTEIN],
+          },
+          intent_online_pick: {
+            picks: [
+              { n: 1, why: "a", meets: ["A"] },
+              { n: 2, why: "b", meets: ["A"] },
+              { n: 3, why: "c", meets: ["A"] },
+            ],
+          },
+        }).chat,
+      });
+      const [read] = (first.result.outcome as OnlineOutcome).wishes ?? [];
+      expect(read).toMatchObject({ text: PROTEIN, kind: "must", by: "ask" });
+      /* The person unticks Must, and runs again with the chips. */
+      const unticked = toggledWishKind(read);
+      expect(unticked).toMatchObject({ kind: "nice", by: "you" });
+      const again = await run(
+        ASK,
+        "online",
+        {
+          chat: standInChat({
+            intent_online_ask: {
+              subject: "pulled pork",
+              count: 3,
+              constraints: [],
+            },
+            intent_online_pick: {
+              picks: [{ n: 1, why: "a" }],
+            },
+          }).chat,
+        },
+        { wishes: [unticked] },
+      );
+      expect(
+        (again.result.outcome as OnlineOutcome).wishes?.map((item) => [
+          item.text,
+          item.kind,
+          item.by,
+        ]),
+      ).toEqual([[PROTEIN, "nice", "you"]]);
+      /* A typed follow-up reads its own words; the person's chip stays
+       * nice — no reading lifts it back to must. */
+      const { result } = await run(
+        "only smoked ones",
+        undefined,
+        {
+          chat: standInChat({
+            intent_online_follow: {
+              subject: "pulled pork",
+              count: 3,
+              constraints: ["smoked"],
+            },
+            intent_online_pick: {
+              picks: [{ n: 1, why: "smoked", meets: ["A"] }],
+            },
+          }).chat,
+        },
+        { continues: again.job },
+      );
+      const outcome = result.outcome as OnlineOutcome;
+      expect(
+        outcome.wishes
+          ?.filter((item) => item.text === PROTEIN)
+          .map((item) => [item.kind, item.by]),
+      ).toEqual([["nice", "you"]]);
+      expect(mustTexts(outcome.wishes ?? [])).not.toContain(PROTEIN);
     });
 
     it("refuses wishes without intent online, or wishes it can't check (Dd5)", async () => {

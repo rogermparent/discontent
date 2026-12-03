@@ -9,6 +9,7 @@ import {
   activeWishes,
   checkWishes,
   labelFacts,
+  labelNotPerServing,
   mergeWishes,
   mustTexts,
   nutrientNumbersMust,
@@ -17,10 +18,12 @@ import {
   pageMeetsNutrient,
   readWish,
   readWishes,
+  toggledWishKind,
   wishesFromStrings,
   wishFromFlag,
   WISH_TEXT_MAX,
   WISHES_MAX,
+  WHOLE_RECIPE_KCAL_MAX,
   type Wish,
 } from "../websites/recipe-website/editor/controller/agent/wishes";
 import {
@@ -641,5 +644,116 @@ describe("58h (Dh1): a nutrient number is a must", () => {
     );
     expect(labelFacts(label, ["make-ahead friendly"])).toBe("");
     expect(labelFacts(label, ["at least 5 g fiber"])).toBe("");
+  });
+});
+
+describe("58h review: a nutrient number only beside its nutrient", () => {
+  it.each([
+    /* A stray number never becomes the nutrient's: the wish stays "low"
+     * or "high", nice on a first search as before 58h. */
+    ["low calorie, ready in 30 minutes", { op: "at most", nutrient: "kcal" }],
+    ["low-calorie 30-minute dinner", { op: "at most", nutrient: "kcal" }],
+    /* Not "at most 5 g protein": "or fewer" is the ingredients'. */
+    [
+      "high protein, 5 ingredients or fewer",
+      { op: "at least", nutrient: "protein" },
+    ],
+    ["high-protein for 4 people", { op: "at least", nutrient: "protein" }],
+    ["high protein 20-30 minutes", { op: "at least", nutrient: "protein" }],
+    ["low calorie for 2 to 4 servings", { op: "at most", nutrient: "kcal" }],
+    ["sugar-free, under 30 minutes", { op: "not", nutrient: "sugar" }],
+  ])("%s has no number", (text, value) => {
+    const read = readWish(text);
+    expect(read).toEqual({ about: "nutrient", value });
+    expect(nutrientWithNumber(read)).toBe(false);
+    expect(
+      nutrientNumbersMust(readWishes([text], { by: "ask", kind: "nice" }))[0]
+        .kind,
+    ).toBe("nice");
+  });
+
+  it.each([
+    ["protein of 25 g", { op: "is", amount: 25, unit: "g" }],
+    ["calories under 400", { op: "at most", amount: 400, unit: "kcal" }],
+    ["25+ g protein", { op: "at least", amount: 25, unit: "g" }],
+    ["a 1,800-calorie day", { op: "is", amount: 1800, unit: "kcal" }],
+    ["high protein, 30 g a serving", { op: "at least", amount: 30, unit: "g" }],
+    [
+      "between 20 g and 30 g protein",
+      { op: "between", amount: 20, upTo: 30, unit: "g" },
+    ],
+  ])("%s keeps the number beside its nutrient", (text, value) => {
+    expect(readWish(text).value).toMatchObject(value);
+    expect(nutrientWithNumber(readWish(text))).toBe(true);
+  });
+
+  it("reads a number with no nutrient beside it as an ingredient's", () => {
+    expect(readWish("with 2 cups sugar")).toEqual({
+      about: "ingredient",
+      value: { op: "is", item: "2 cups sugar" },
+    });
+  });
+});
+
+describe("58h review: a chip the person set stays theirs", () => {
+  it("toggling Must makes the chip theirs, so no reading lifts it again", () => {
+    const [read] = nutrientNumbersMust(
+      readWishes(["at least 25 g protein a serving"], {
+        by: "ask",
+        kind: "nice",
+      }),
+    );
+    expect([read.kind, read.by]).toEqual(["must", "ask"]);
+    const unticked = toggledWishKind(read);
+    expect([unticked.kind, unticked.by]).toEqual(["nice", "you"]);
+    expect(nutrientNumbersMust([unticked])[0].kind).toBe("nice");
+    /* Ticked again: must, still theirs. */
+    expect(toggledWishKind(unticked)).toMatchObject({
+      kind: "must",
+      by: "you",
+    });
+    /* A Settings wish stays Settings'. */
+    expect(toggledWishKind({ ...read, by: "settings" }).by).toBe("settings");
+  });
+});
+
+describe("58h review: a label that is the whole recipe's", () => {
+  const label = (servingSize?: string, kcal = 450) => ({
+    perServing: { kcal, protein: 30 },
+    ...(servingSize ? { servingSize } : {}),
+  });
+
+  it.each([
+    ["1 recipe", "4 servings"],
+    ["whole recipe", undefined],
+    ["1 batch", "24 cookies"],
+    ["Entire Pan", undefined],
+    ["per recipe", undefined],
+    ["total", undefined],
+  ])("“%s” is no serving", (size, yielded) => {
+    expect(labelNotPerServing(label(size), yielded)).toBe(
+      `its serving size is “${size}”`,
+    );
+  });
+
+  it("knows the whole yield, and more calories than a recipe holds", () => {
+    expect(labelNotPerServing(label("12 cookies"), "12 cookies")).toBe(
+      "its serving size is the whole recipe (“12 cookies”)",
+    );
+    expect(WHOLE_RECIPE_KCAL_MAX).toBe(20_000);
+    expect(labelNotPerServing(label(undefined, 3_000), "8 servings")).toBe(
+      "3000 kcal a serving for 8 servings is more than a recipe holds",
+    );
+  });
+
+  it.each([
+    ["1 slice (1/12 of the cake)", "12 slices"],
+    ["1 whole egg", "6 eggs"],
+    ["2 cookies", "24 cookies"],
+    ["1 serving", "4 servings"],
+    [undefined, "4 servings"],
+    [undefined, undefined],
+  ])("“%s” is a serving", (size, yielded) => {
+    expect(labelNotPerServing(label(size), yielded)).toBeUndefined();
   });
 });

@@ -60,6 +60,7 @@ import type { AgentIntentChoice } from "../agent/intents/guess";
 import type { Wish } from "../agent/wishes";
 import type { LlmMode } from "../llm/mode";
 import type { JobContext } from "./context";
+import { localModelBarred, withClaudeRun } from "../llm/agentContext";
 import { NOT_RETRIED_KINDS, type JOB_KIND_NAMES } from "./listing";
 import { jobsDirectory } from "./location";
 import { redactUrlText } from "./log";
@@ -978,7 +979,9 @@ export async function startSpec<S extends JobSpec>(
     {
       kind: spec.kind,
       label: jobLabel(spec),
-      spec,
+      /* 58h review (Dh2): a job a curator run on the Claude API started
+       * says so, so a Retry from /jobs reads as the run did (`retryJob`). */
+      spec: localModelBarred() ? { ...spec, [CLAUDE_RUN_KEY]: true } : spec,
       tier: tier ?? jobTier(spec),
       resources: jobResources(spec),
       ...(retryOf ? { retryOf } : {}),
@@ -1178,12 +1181,37 @@ export async function retryJob(
   { dir, fresh = false }: { dir?: string; fresh?: boolean } = {},
 ): Promise<{ job: string; retryOf: string; done: Promise<unknown> }> {
   const spec = await retrySpecFor(meta, ctx, { fresh });
-  const started = await startSpec(spec, {
-    ctx,
-    retryOf: meta.id,
-    ...(dir ? { dir } : {}),
-  });
+  const start = () =>
+    startSpec(spec, {
+      ctx,
+      retryOf: meta.id,
+      ...(dir ? { dir } : {}),
+    });
+  /* 58h review (Dh2): a job a Claude run started is retried as one — its
+   * imports read with Claude or with none, never a local model. */
+  const started = startedInClaudeRun(meta.spec)
+    ? await withClaudeRun(
+        (await import("../llm/askEdit")).editModels().claude,
+        start,
+      )
+    : await start();
   return { job: started.job, retryOf: meta.id, done: started.done };
+}
+
+/**
+ * The key `startSpec` marks a recorded spec with when a curator run on the
+ * Claude API started the job (58h review, Dh2). Not part of any `JobSpec`:
+ * no handler reads it, and a retry's spec carries it on.
+ */
+export const CLAUDE_RUN_KEY = "claudeRun";
+
+/** Whether a recorded job's spec says a Claude run started it. */
+export function startedInClaudeRun(spec: unknown): boolean {
+  return (
+    !!spec &&
+    typeof spec === "object" &&
+    (spec as Record<string, unknown>)[CLAUDE_RUN_KEY] === true
+  );
 }
 
 /** A corpus spec's `contentDirectory` and `author`, from the caller's context. */

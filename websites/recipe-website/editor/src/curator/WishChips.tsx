@@ -13,6 +13,7 @@ import { Input } from "@discontent/component-library/components/ui/input";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
   activeWishes,
+  toggledWishKind,
   WISH_TEXT_MAX,
   WISHES_MAX,
   type Wish,
@@ -337,10 +338,8 @@ export function WishChips({
                         aria-label={`Must: ${wish.text}`}
                         aria-describedby={legendId}
                         onClick={() =>
-                          update(wish.id, (each) => ({
-                            ...each,
-                            kind: each.kind === "must" ? "nice" : "must",
-                          }))
+                          /* 58h review: the person's from now on. */
+                          update(wish.id, toggledWishKind)
                         }
                       >
                         Must

@@ -192,11 +192,41 @@ const HIGH = /\b(?:high|rich|packed|loaded)\b/;
 const LOW = /\b(?:low|light|reduced)\b/;
 const NONE = /\b(?:no|zero|without|free)\b/;
 
-/** "30 g", "600 calories", "2,300mg", "10%": the number and its unit. */
-const AMOUNT =
-  /(\d+(?:[.,]\d+)*)\s*(k?cal(?:orie)?s?|kcals?|calories?|g\b|grams?|gr\b|mg\b|milligrams?|%)?/;
+/** A nutrient's unit right after a number: "30 g", "600 calories", "10%". */
+const UNIT_SOURCE = String.raw`(k?cal(?:orie)?s?|kcals?|calories?|g\b|grams?|gr\b|mg\b|milligrams?|%)`;
+const UNIT_AFTER = new RegExp(String.raw`^\s*-?\s*${UNIT_SOURCE}`);
+/** Any nutrient's words (`NUTRIENT_WORDS`), for a number beside one. */
+const NUTRIENT_WORD_SOURCE = NUTRIENT_WORDS.map(
+  ([, pattern]) => `(?:${pattern.source})`,
+).join("|");
+/** "25 protein": a nutrient's words right after a number. */
+const NUTRIENT_AFTER = new RegExp(
+  String.raw`^\s*-?\s*(?:${NUTRIENT_WORD_SOURCE})`,
+);
+/**
+ * "protein of 25 g", "calories under 400", "protein: 25": a nutrient's
+ * words, then at most a few linking words, right before a number.
+ */
+const NUTRIENT_BEFORE = new RegExp(
+  String.raw`(?:${NUTRIENT_WORD_SOURCE})(?:\s*(?:of|at|is|under|over|below|above|least|most|less|more|than|no|max|min|maximum|minimum|up|to|around|about|approx|approximately|[<>=≤≥~]+)){0,4}\s*$`,
+);
+/**
+ * 58h review: a number that counts something else — "30 minutes",
+ * "5 ingredients", "4 people", "2 servings", "3 days", "4 recipes" — is
+ * never a nutrient's, though the wish names one ("low calorie, ready in 30
+ * minutes").
+ */
+const NOT_NUTRIENT_AFTER =
+  /^\s*-?\s*(?:minutes?|mins?\b|hours?|hrs?\b|ingredients?|people|persons?|servings?|serves|days?|recipes?|meals?|weeks?|items?)\b/;
+/** The rest of a range after its first number: "-30", " to 30". */
+const RANGE_REST = /^\s*(?:-|–|to)\s*\d+(?:[.,]\d+)*\+?/;
+/** A nutrient's unit after a range's first number ("20 g and 30 g"). */
+const UNIT_INSIDE = new RegExp(String.raw`\d\s*${UNIT_SOURCE}`);
+/** A number: "30", "2,300", "1.5". */
+const NUTRIENT_NUMBER = /(\d+(?:[.,]\d+)*)\+?/g;
+/** "between 20 and 30", "20-30", "20 to 30" (a unit may follow the first). */
 const BETWEEN =
-  /\bbetween\s+(\d+(?:[.,]\d+)?)\s*[a-z%]*\s+and\s+(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*(?:-|–|to)\s*(\d+(?:[.,]\d+)?)/;
+  /\bbetween\s+(\d+(?:[.,]\d+)?)\s*[a-z%]*\s+and\s+(\d+(?:[.,]\d+)?)\+?|(\d+(?:[.,]\d+)?)\s*(?:-|–|to)\s*(\d+(?:[.,]\d+)?)\+?/g;
 
 function unitOf(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
@@ -208,58 +238,132 @@ function unitOf(raw: string | undefined): string | undefined {
 
 const amountNumber = (raw: string) => Number(raw.replace(/,/g, ""));
 
-/** A nutrient wish's value, if the words name a nutrient and say how much. */
+/**
+ * Whether the number at `start`–`end` of `words` is a nutrient's (58h
+ * review): a unit or a nutrient's words right after it ("25 g", "400
+ * calories", "25 protein"), or a nutrient's words right before it
+ * ("protein of 25 g") — never one a count of something else follows ("30
+ * minutes", "5 ingredients", "4 people"). The unit after it, if any.
+ */
+function nutrientNumberAt(
+  words: string,
+  start: number,
+  end: number,
+): { unit?: string } | undefined {
+  const after = words.slice(end);
+  if (NOT_NUTRIENT_AFTER.test(after)) return undefined;
+  /* A range's first number goes with what follows the range: "20-30 minutes". */
+  const range = RANGE_REST.exec(after);
+  if (range && NOT_NUTRIENT_AFTER.test(after.slice(range[0].length))) {
+    return undefined;
+  }
+  const unit = UNIT_AFTER.exec(after);
+  if (unit) return { unit: unit[1] };
+  if (NUTRIENT_AFTER.test(after)) return {};
+  if (NUTRIENT_BEFORE.test(words.slice(0, start))) return {};
+  return undefined;
+}
+
+/** The first number in `words` that is a nutrient's (`nutrientNumberAt`). */
+function nutrientAmount(
+  words: string,
+): { amount: number; unit?: string } | undefined {
+  for (const match of words.matchAll(NUTRIENT_NUMBER)) {
+    const start = match.index ?? 0;
+    const at = nutrientNumberAt(words, start, start + match[0].length);
+    if (at) return { amount: amountNumber(match[1]), ...at };
+  }
+  return undefined;
+}
+
+/** The first range in `words` that is a nutrient's: "between 20 and 30 g protein". */
+function nutrientRange(
+  words: string,
+): { low: number; high: number; unit?: string } | undefined {
+  for (const match of words.matchAll(BETWEEN)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    /* A unit after the first number counts too: "between 20 g and 30 g". */
+    const inside = UNIT_INSIDE.exec(match[0]);
+    const at =
+      nutrientNumberAt(words, start, end) ??
+      (inside && !NOT_NUTRIENT_AFTER.test(words.slice(end)) ? {} : undefined);
+    if (!at) continue;
+    const low = amountNumber(match[1] ?? match[3]);
+    const high = amountNumber(match[2] ?? match[4]);
+    const unit = at.unit ?? inside?.[1];
+    return {
+      low: Math.min(low, high),
+      high: Math.max(low, high),
+      ...(unit ? { unit } : {}),
+    };
+  }
+  return undefined;
+}
+
+/**
+ * A nutrient wish's value, if the words name a nutrient and say how much.
+ * 58h review: a number counts only beside a nutrient's unit or words
+ * (`nutrientNumberAt`) — "low calorie, ready in 30 minutes" is "low
+ * calorie", never "at most 30 kcal" — and with none, the words' "low" or
+ * "high" decide before "or fewer" ("high protein, 5 ingredients or fewer"
+ * is high protein).
+ */
 function nutrientValue(words: string): WishValue | undefined {
   const found = NUTRIENT_WORDS.find(([, pattern]) => pattern.test(words));
   if (!found) return undefined;
   const nutrient = found[0];
-  const between = BETWEEN.exec(words);
-  const amount = AMOUNT.exec(words.replace(/\b(\d+)\s*(?:-|–)\s*day\b/g, ""));
+  const plain = words.replace(/\b(\d+)\s*(?:-|–)\s*day\b/g, "");
+  const between = nutrientRange(plain);
+  const amount = between ? undefined : nutrientAmount(plain);
   /* "-free" and "no …" say none of it ("no added sugar", "sugar-free"). */
   if (
     !amount &&
+    !between &&
     (/\bfree\b/.test(words) || /^(?:no|zero|without)\b/.test(words))
   ) {
     return { op: "not", nutrient };
   }
   if (between) {
-    const low = amountNumber(between[1] ?? between[3]);
-    const high = amountNumber(between[2] ?? between[4]);
-    /* The unit said last: "between 20 and 30 g protein". */
-    const unit = unitOf(
-      [
-        ...words.matchAll(
-          /\d\s*(k?cal(?:orie)?s?|kcals?|g\b|grams?|mg\b|milligrams?|%)/g,
-        ),
-      ].at(-1)?.[1],
-    );
+    const unit = unitOf(between.unit);
     return {
       op: "between",
-      amount: Math.min(low, high),
-      upTo: Math.max(low, high),
+      amount: between.low,
+      upTo: between.high,
       ...(unit ? { unit } : nutrient === "kcal" ? { unit: "kcal" } : {}),
       nutrient,
     };
   }
-  const op: WishOp | undefined = AT_MOST.test(words)
-    ? "at most"
-    : AT_LEAST.test(words)
-      ? "at least"
-      : LOW.test(words)
-        ? "at most"
-        : HIGH.test(words)
-          ? "at least"
-          : NONE.test(words)
-            ? "not"
-            : amount
-              ? "is"
+  const op: WishOp | undefined = amount
+    ? AT_MOST.test(words)
+      ? "at most"
+      : AT_LEAST.test(words)
+        ? "at least"
+        : LOW.test(words)
+          ? "at most"
+          : HIGH.test(words)
+            ? "at least"
+            : NONE.test(words)
+              ? "not"
+              : "is"
+    : LOW.test(words)
+      ? "at most"
+      : HIGH.test(words)
+        ? "at least"
+        : NONE.test(words)
+          ? "not"
+          : AT_MOST.test(words)
+            ? "at most"
+            : AT_LEAST.test(words)
+              ? "at least"
               : undefined;
   if (!op) return undefined;
   const unit =
-    unitOf(amount?.[2]) ?? (amount && nutrient === "kcal" ? "kcal" : undefined);
+    unitOf(amount?.unit) ??
+    (amount && nutrient === "kcal" ? "kcal" : undefined);
   return {
     op,
-    ...(amount ? { amount: amountNumber(amount[1]) } : {}),
+    ...(amount ? { amount: amount.amount } : {}),
     ...(unit ? { unit } : {}),
     nutrient,
   };
@@ -442,8 +546,12 @@ export function readWish(text: string): {
     .trim()
     .replace(/[.,]+$/, "");
   const nutrient = nutrientValue(words);
-  /* "uses brown sugar" is an ingredient; "with at least 30 g protein" not. */
-  if (nutrient && !(INGREDIENT_WITH.test(words) && !/\d/.test(words))) {
+  /* "uses brown sugar" is an ingredient; "with at least 30 g protein" not
+   * (58h review: a number only when it is the nutrient's). */
+  if (
+    nutrient &&
+    !(INGREDIENT_WITH.test(words) && nutrient.amount === undefined)
+  ) {
     return { about: "nutrient", value: nutrient };
   }
   const diet = dietValue(words);
@@ -508,6 +616,20 @@ export function nutrientNumbersMust(list: readonly Wish[]): Wish[] {
       ? { ...wish, kind: "must" }
       : wish,
   );
+}
+
+/**
+ * A chip's Must toggled by the person (58h review): its kind flipped, and
+ * the chip theirs from then on (`by: "you"`, as an edit makes it), so a
+ * later follow-up's reading never lifts it back (`nutrientNumbersMust`
+ * leaves "you" alone). A Settings wish stays Settings'.
+ */
+export function toggledWishKind<W extends Wish>(wish: W): W {
+  return {
+    ...wish,
+    kind: wish.kind === "must" ? "nice" : "must",
+    by: wish.by === "settings" ? "settings" : "you",
+  };
 }
 
 /** A nutrient's unit on a label (58a's ids; the page's label keeps them). */
@@ -623,6 +745,56 @@ function statedWords(nutrient: WishNutrient, found: number): string {
   return unit === "kcal"
     ? `${shown} kcal`
     : `${shown} ${unit}${words ? ` ${words}` : ""}`;
+}
+
+/**
+ * A serving size that is the whole recipe (58h review): "1 recipe", "whole
+ * batch", "1 pan", "entire loaf", "total" — never "1 slice (1/12 of the
+ * cake)" or "1 whole egg", which name a serving first.
+ */
+const WHOLE_RECIPE =
+  /^(?:per\s+)?(?:the\s+)?(?:1|one|a|an)?\s*(?:(?:whole|entire|full|total)\s+)?(?:recipes?|batch(?:es)?|pans?|loaf|loaves|pies?|pots?|trays?|casseroles?|yield)\b|^(?:whole|entire|total|all|everything)$/;
+
+/** Calories a whole recipe holds at most: past this, a label is no serving's. */
+export const WHOLE_RECIPE_KCAL_MAX = 20_000;
+
+/**
+ * Why a page's label can't be taken as one serving's (58h review), or
+ * `undefined` when it can. A label is read as a serving's (58c), but a page
+ * may state the whole recipe's: its serving size says so ("1 recipe",
+ * "whole batch"), or is the recipe's whole yield ("12 cookies" of a recipe
+ * that makes 12), or its calories times the recipe's servings pass
+ * `WHOLE_RECIPE_KCAL_MAX`. Such a label is not checked against a nutrient
+ * number — the judge decides, as for a page with none — and the run says so.
+ */
+export function labelNotPerServing(
+  label: {
+    perServing: Readonly<Record<string, number | undefined>>;
+    servingSize?: string;
+  },
+  recipeYield?: string,
+): string | undefined {
+  const size = fold(label.servingSize ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (size && WHOLE_RECIPE.test(size)) {
+    return `its serving size is “${label.servingSize}”`;
+  }
+  const yielded = Number(/\d+/.exec(recipeYield ?? "")?.[0] ?? NaN);
+  const servings = Number.isInteger(yielded) && yielded >= 2 ? yielded : 0;
+  const sized = Number(/^\d+(?=\s|$)/.exec(size)?.[0] ?? NaN);
+  if (servings > 0 && sized === servings) {
+    return `its serving size is the whole recipe (“${label.servingSize}”)`;
+  }
+  const kcal = label.perServing.kcal;
+  if (
+    servings > 0 &&
+    typeof kcal === "number" &&
+    kcal * servings > WHOLE_RECIPE_KCAL_MAX
+  ) {
+    return `${Math.round(kcal)} kcal a serving for ${servings} servings is more than a recipe holds`;
+  }
+  return undefined;
 }
 
 /**

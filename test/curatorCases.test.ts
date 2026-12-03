@@ -1226,7 +1226,6 @@ describe("case v: a follow-up to an online run searches again (57d)", () => {
         "baking powder",
         "self-rising flour",
         "self-raising flour",
-        "yogurt dough",
       ],
     });
     /* Only a follow-up case has the field. */
@@ -1280,7 +1279,7 @@ describe("case v: a follow-up to an online run searches again (57d)", () => {
     );
     expect(again.matched).toBe(false);
     expect(again.notes).toEqual([
-      "Pepperoni Pizza Pinwheels: its ingredients name no “yeast” or “baking powder” or “self-rising flour” or “self-raising flour” or “yogurt dough”",
+      "Pepperoni Pizza Pinwheels: its ingredients name no “yeast” or “baking powder” or “self-rising flour” or “self-raising flour”",
       "Pepperoni Pizza Pinwheels: the earlier run proposed it already",
     ]);
   });

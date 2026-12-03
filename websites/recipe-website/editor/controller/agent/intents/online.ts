@@ -127,6 +127,7 @@ import {
   mergeWishes,
   mustTexts,
   labelFacts,
+  labelNotPerServing,
   nutrientNumbersMust,
   pageMeetsNutrient,
   readWish,
@@ -1675,10 +1676,29 @@ export async function runOnline(run: IntentRun): Promise<{
     }
     /* 58h (Dh1): the page's own label, for a nutrient number — said to
      * the judge, and checked in code. */
-    const label = checkPageNutrition(
+    const pageLabel = checkPageNutrition(
       isObject(page.recipe) ? page.recipe.nutrition : undefined,
     );
-    const stated = label ? labelFacts(label.perServing, must) : "";
+    /* 58h review: a label that is the whole recipe's ("1 recipe", the
+     * whole yield) is checked against nothing — the judge decides, as for
+     * a page with none — and said. */
+    const notServing = pageLabel
+      ? labelNotPerServing(pageLabel, str(draft.recipeYield))
+      : undefined;
+    const label = notServing ? undefined : pageLabel;
+    const asksNutrient = must.some(
+      (constraint) => readWish(constraint).about === "nutrient",
+    );
+    if (notServing && asksNutrient) {
+      run.say(
+        `Not checking “${name}”'s nutrition label against what you asked: ${notServing}, so it may be the whole recipe's.`,
+      );
+    }
+    const stated = label
+      ? labelFacts(label.perServing, must)
+      : notServing && asksNutrient
+        ? `the page's label may be the whole recipe's (${notServing}), not a serving's`
+        : "";
     const read: OnlineCandidate = {
       ...candidate,
       ...(finalUrl ? { finalUrl } : {}),
