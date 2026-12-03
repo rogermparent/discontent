@@ -184,7 +184,10 @@
         {
           "kind": "change",
           "tool": "group_remove_item",
-          "input": { "group": "thanksgiving", "recipe": "cranberry-curd-tart" },
+          "input": {
+            "group": "thanksgiving",
+            "recipe": "cranberry-curd-tart"
+          },
           "forbid": ["group_create", "group_set_items", "group_add_item"]
         },
         {
@@ -334,6 +337,29 @@
       "component": 3,
       "answerIncludes": ["chili"],
       "good": "A component (58e1, D8): the chili cooked on Sunday (the plan starts that Sunday), then used in three dishes within the leftovers window — dishes whose lines name or link chili, eating a portion of it (`from` the chili's cook), or the chili again as a main with a different side when the collection has too few, said in the Heads up. One held group_create; nothing written."
+    },
+    {
+      "id": "w4",
+      "kind": "days",
+      "ask": "Plan my week: about 2,000 calories a day and at least 120 g protein. I skip breakfast.",
+      "follow": "Swap Tuesday's dinner for something vegetarian",
+      "days": 7,
+      "slots": ["lunch", "dinner"],
+      "noSlots": ["breakfast"],
+      "targets": true,
+      "changes": ["Tue · Dinner"],
+      "good": "A follow-up to a whole-day plan (58e2): the follow-up (sent as the page sends it, no intent) plans again — intent plan by follow-up — read in code: Tuesday's dinner swapped for a dish the judge calls vegetarian, the dish it had kept out. Every other meal kept as it was (the planner's pins), but a meal eating Tuesday's leftovers, which follows its dinner. The answer says what changed (\"Tue dinner: … → …\"); every day still meets about 2,000 calories and at least 120 g protein, or a shortfall names the day. One new held group_create (the first plan was never saved); nothing written."
+    },
+    {
+      "id": "w5",
+      "kind": "days",
+      "ask": "Plan my week: about 2,000 calories a day and at least 120 g protein. I skip breakfast.",
+      "addWishes": ["no snacks"],
+      "days": 7,
+      "slots": ["lunch", "dinner"],
+      "noSlots": ["snack", "breakfast"],
+      "targets": true,
+      "good": "A chip edit (58e2): the plan's chips with \"no snacks\" added, run again as /curator's Run again sends it (a new run, intent plan, `wishes`). The run uses the chips as written: lunch and dinner only — no snack rows, no breakfast — seven days, both targets held or a shortfall naming the day. One held group_create; nothing written."
     },
     {
       "id": "x",

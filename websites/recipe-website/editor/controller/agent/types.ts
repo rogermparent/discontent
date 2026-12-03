@@ -216,6 +216,14 @@ export interface AgentHeld {
    */
   alternativeTo?: string;
   /**
+   * 58e2 review 2: this held `group_create` is a newer version of a plan
+   * an earlier run of the conversation holds still (a follow-up planned it
+   * again): that run and its call. A review saves one of the versions at
+   * most, in one Save or across Saves (`supersedeGroups`). Set only by an
+   * intent's code.
+   */
+  supersedes?: { job: string; call: string };
+  /**
    * 56c review 1: a held `group_set_items` (Replace)'s plan as it stood when
    * it was held — each item's key in order, a recipe's slug or
    * `group:<slug>` (`planItemKeys`). The review reads the plan again and

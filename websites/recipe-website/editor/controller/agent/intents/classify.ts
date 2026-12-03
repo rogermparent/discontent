@@ -56,6 +56,7 @@ export async function settleIntent(
     numCtx,
     followUp = false,
     followsOnline = false,
+    followsPlan = false,
     onUsage,
   }: {
     config: LlmConfig;
@@ -69,6 +70,8 @@ export async function settleIntent(
      */
     followUp?: boolean;
     followsOnline?: boolean;
+    /** 58e2: one to a whole-day plan plans it again (`planChain`). */
+    followsPlan?: boolean;
     /** The classify call's numbers, for the run's usage. */
     onUsage?: (usage: {
       promptTokens?: number;
@@ -77,7 +80,9 @@ export async function settleIntent(
     }) => void;
   },
 ): Promise<IntentChoice | undefined> {
-  const again = followUp ? followUpIntent(asked, followsOnline) : undefined;
+  const again = followUp
+    ? followUpIntent(asked, followsOnline, followsPlan)
+    : undefined;
   if (again) return again;
   if (asked === undefined) return undefined;
   if (followUp && asked !== "any") {

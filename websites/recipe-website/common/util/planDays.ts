@@ -47,10 +47,19 @@
  * over a target, a slot with too few recipes (so some repeat), a dish
  * that uses the component missing, a slot nothing fills.
  *
+ * **A follow-up's rerun** (58e2): `pinned` meals (kept from the earlier
+ * plan) are placed before step 1 and never moved — a kept leftover eats
+ * whatever is cooked at its meal now, so "swap Tuesday's dinner" carries
+ * Wednesday's lunch along; `exclude` keeps a swapped dish out; `only`
+ * limits a meal to a list (the judge's "vegetarian" for that meal); `skip`
+ * leaves a meal out on its day.
+ *
  * Pure, and safe in the browser.
  */
-import { fold } from "./fold";
 import { amountWords, type PlanNutrient } from "./planAmounts";
+import { dishWords, sameDish } from "./dishNames";
+
+export { SAME_DISH_JACCARD, dishWords, sameDish } from "./dishNames";
 
 export { amountWords, type PlanNutrient };
 
@@ -87,6 +96,32 @@ export interface PlanComponent {
   dishes: number;
 }
 
+/** One meal of a plan: its day (1-based) and slot. */
+export interface PlanCell {
+  day: number;
+  meal: string;
+}
+
+/**
+ * 58e2: a meal kept from an earlier plan (a follow-up reruns the plan with
+ * every meal it doesn't touch pinned), placed as it was and never moved:
+ * a cook of `cook` (a component's when `component`), leftovers of the
+ * meal at `leftoverOf` — whatever is cooked there now — or `user`, a dish
+ * cooked that eats a portion of the component cooked at `of`.
+ */
+export interface PlanPin extends PlanCell {
+  main:
+    | { cook: string; component?: true }
+    | { leftoverOf: PlanCell }
+    | { user: string; of: PlanCell };
+  side?: string;
+}
+
+/** 58e2: a meal whose dishes come only from `slugs` ("make Thursday vegetarian"). */
+export interface PlanOnly extends PlanCell {
+  slugs: string[];
+}
+
 export interface DaysInput {
   /** How many days, 1–14. */
   days: number;
@@ -117,6 +152,14 @@ export interface DaysInput {
   seed: number;
   /** The local search's moves, at most (`PLAN_ITERATIONS`). */
   iterations?: number;
+  /** 58e2: meals kept from an earlier plan, as they were. */
+  pinned?: PlanPin[];
+  /** 58e2: recipes no other meal may take (a dish swapped out). */
+  exclude?: string[];
+  /** 58e2: meals whose dishes come only from a list (a swap "for something vegetarian"). */
+  only?: PlanOnly[];
+  /** 58e2: meals left out on their day ("I'm skipping lunch on Friday"). */
+  skip?: PlanCell[];
 }
 
 /** The roles a pool dish can fill. */
@@ -227,8 +270,6 @@ export const OVER_CAP_COST = 3;
 export const DINNER_MEALS_MAX = 2;
 /** A batch breakfast or snack covers at most this many days (De14). */
 export const BATCH_DAYS_MAX = 4;
-/** Two names are the same dish when their word sets overlap this much (De17). */
-export const SAME_DISH_JACCARD = 0.6;
 /** The default slots (D8). */
 export const DEFAULT_SLOTS = ["breakfast", "lunch", "dinner", "snack"];
 
@@ -283,65 +324,6 @@ function shuffled<T>(list: readonly T[], random: () => number): T[] {
 /* ------------------------------------------------------------------ */
 /* Same dish (De17)                                                     */
 /* ------------------------------------------------------------------ */
-
-/** Words a recipe's name carries that don't make it another dish. */
-const NAME_NOISE = new Set([
-  "a",
-  "an",
-  "and",
-  "authentic",
-  "best",
-  "classic",
-  "easy",
-  "favorite",
-  "favourite",
-  "homemade",
-  "my",
-  "of",
-  "perfect",
-  "quick",
-  "recipe",
-  "simple",
-  "the",
-  "ultimate",
-  "with",
-]);
-
-/**
- * A name's words for `sameDish`: folded, the parentheses dropped ("Gyudon
- * (Japanese Beef Rice Bowl)" is "gyudon"), the noise words off, a plural's
- * "s" off.
- */
-export function dishWords(name: string): Set<string> {
-  const text = fold(name)
-    .replace(/\([^)]*\)/g, " ")
-    .replace(/[^a-z0-9]+/g, " ");
-  return new Set(
-    text
-      .split(" ")
-      .filter((word) => word && !NAME_NOISE.has(word))
-      .map((word) =>
-        word.length > 3 && word.endsWith("s") && !word.endsWith("ss")
-          ? word.slice(0, -1)
-          : word,
-      ),
-  );
-}
-
-/**
- * Two recipes' names the same dish (De17): their word sets equal, or a
- * Jaccard overlap of at least `SAME_DISH_JACCARD` — so "Gyudon" and
- * "Gyudon (Japanese Beef Rice Bowl)" are one dish, "Chicken Tacos" and
- * "Fish Tacos" two.
- */
-export function sameDish(a: string, b: string): boolean {
-  const x = dishWords(a);
-  const y = dishWords(b);
-  if (x.size === 0 || y.size === 0) return fold(a).trim() === fold(b).trim();
-  let both = 0;
-  for (const word of x) if (y.has(word)) both++;
-  return both / (x.size + y.size - both) >= SAME_DISH_JACCARD;
-}
 
 /** Each pool dish's same-dish key: the first slug (sorted) of its dish. */
 function dishKeys(pool: readonly PoolDish[]): Map<string, string> {
@@ -405,7 +387,14 @@ interface Slot {
   fixed?: boolean;
   /** The main is a component's cook. */
   component?: boolean;
+  /** 58e2: kept from an earlier plan: its main and side never change. */
+  pinned?: boolean;
+  /** 58e2: its dishes come only from these. */
+  only?: Set<string>;
 }
+
+const sameCell = (slot: Slot, cell: PlanCell) =>
+  slot.day === cell.day && slot.meal.toLowerCase() === cell.meal.toLowerCase();
 
 interface Built {
   slots: Slot[];
@@ -423,6 +412,14 @@ function emptySlots(input: DaysInput): Built {
         : input.slots;
     byDay.push([]);
     for (const meal of names) {
+      if (
+        input.skip?.some(
+          (cell) =>
+            cell.day === day && cell.meal.toLowerCase() === meal.toLowerCase(),
+        )
+      ) {
+        continue;
+      }
       byDay[day - 1].push(slots.length);
       slots.push({ day, meal, roles: slotRoles(meal) });
     }
@@ -709,13 +706,51 @@ export function planDays(
   const window = Math.max(0, plan.leftoverDays);
   const leftovers = plan.leftovers || plan.cookBudget !== undefined;
 
+  /* 58e2: the meals kept from an earlier plan, placed first and never
+   * moved; a meal's own list (`only`). A pin whose recipe or meal is gone
+   * is left out (that meal is planned again). */
+  const cellIndex = (cell: PlanCell) =>
+    slots.findIndex((slot) => sameCell(slot, cell));
+  for (const only of plan.only ?? []) {
+    const at = cellIndex(only);
+    if (at >= 0) slots[at].only = new Set(only.slugs);
+  }
+  for (const pin of plan.pinned ?? []) {
+    const at = cellIndex(pin);
+    if (at < 0 || slots[at].main) continue;
+    const main = pin.main;
+    let entry: Entry | undefined;
+    if ("cook" in main) {
+      if (pool.has(main.cook)) {
+        entry = { kind: "cook", slug: main.cook, fixed: true };
+      }
+    } else if ("leftoverOf" in main) {
+      const of = cellIndex(main.leftoverOf);
+      if (of >= 0 && of !== at) entry = { kind: "leftover", of };
+    } else {
+      const of = cellIndex(main.of);
+      if (of >= 0 && of !== at && pool.has(main.user)) {
+        entry = { kind: "user", slug: main.user, of };
+      }
+    }
+    if (!entry) continue;
+    slots[at].main = entry;
+    slots[at].fixed = true;
+    slots[at].pinned = true;
+    if ("cook" in main && main.component) slots[at].component = true;
+    if (pin.side && pool.has(pin.side)) slots[at].side = pin.side;
+  }
+
   /* A dish that uses a component is placed only as its user (step 1a),
-   * never on its own: a chili dog without the chili. */
+   * never on its own: a chili dog without the chili. 58e2: nor a dish
+   * swapped out. */
   const componentSlugs = new Set(plan.components.map((each) => each.slug));
+  const excluded = new Set(plan.exclude ?? []);
   const free = sortedPool.filter(
     (dish) =>
       !(dish.uses ?? []).some((slug) => componentSlugs.has(slug)) &&
-      !componentSlugs.has(dish.slug),
+      !componentSlugs.has(dish.slug) &&
+      !excluded.has(dish.slug),
   );
   const pools: Record<PlanRole, PoolDish[]> = {
     breakfast: shuffled(rolePool(plan, free, "breakfast"), random),
@@ -730,6 +765,7 @@ export function planDays(
     for (const role of slot.roles) {
       for (const dish of pools[role]) {
         if (seen.has(dish.slug)) continue;
+        if (slot.only && !slot.only.has(dish.slug)) continue;
         seen.add(dish.slug);
         out.push(dish);
       }
@@ -752,8 +788,23 @@ export function planDays(
   };
   const nameOf = (slug: string) => pool.get(slug)?.name ?? slug;
 
+  /** A side for slot `slot` may be `dish` (58e2: its own list, if any). */
+  const sideFits = (slot: Slot, dish: PoolDish) =>
+    !slot.only || slot.only.has(dish.slug);
+
   /* 1a. The components: their cook, then the dishes that use them. */
   for (const component of plan.components) {
+    /* 58e2: a component kept from an earlier plan is placed, with its users. */
+    if (
+      slots.some(
+        (slot) =>
+          slot.component &&
+          slot.main?.kind === "cook" &&
+          slot.main.slug === component.slug,
+      )
+    ) {
+      continue;
+    }
     const at =
       firstSlot(component.day, component.meal) ??
       firstSlot(component.day, undefined) ??
@@ -885,7 +936,7 @@ export function planDays(
     if (main && !slot.side && lightMain(main)) {
       const side = pick(
         index,
-        pools.side.filter((dish) => dish.slug !== main),
+        pools.side.filter((dish) => dish.slug !== main && sideFits(slot, dish)),
         "side",
       );
       if (side) slot.side = side;
@@ -916,6 +967,8 @@ export function planDays(
       if (at === index || !other.main || other.main.kind === "leftover") return;
       if (other.day >= slot.day || slot.day - other.day > window) return;
       if ((meals.get(at) ?? 0) >= capOf(ctx, at)) return;
+      /* 58e2: a meal with its own list eats only leftovers on it. */
+      if (slot.only && !slot.only.has(mainSlug(ctx, at) ?? "")) return;
       if (isDinner(slot)) {
         if (plan.cookBudget === undefined || !isDinner(other)) return;
       } else if (slot.meal.toLowerCase() === "lunch") {
@@ -966,10 +1019,29 @@ export function planDays(
     if (slug) slot.main = { kind: "cook", slug };
     else {
       shortfalls.push(
-        `No ${slot.meal} recipes to choose from, so ${dayDate(plan.start, slot.day).weekday}'s ${slot.meal} is empty.`,
+        slot.only
+          ? `None of your ${slot.meal} recipes fits what you asked for ${dayDate(plan.start, slot.day).weekday}'s ${slot.meal}, so it is empty.`
+          : `No ${slot.meal} recipes to choose from, so ${dayDate(plan.start, slot.day).weekday}'s ${slot.meal} is empty.`,
       );
     }
   }
+  /* 58e2: a kept meal that eats from one nothing could be cooked in is
+   * left empty, never pointing at nothing. */
+  for (let changed = true; changed;) {
+    changed = false;
+    slots.forEach((slot, index) => {
+      const entry = slot.main;
+      if (!entry || entry.kind === "cook") return;
+      if (
+        mainSlug(ctx, index) === undefined ||
+        (entry.kind === "user" && mainSlug(ctx, entry.of) === undefined)
+      ) {
+        slot.main = undefined;
+        changed = true;
+      }
+    });
+  }
+
   /* 4b. A batch breakfast or snack covers the same meal on the next days
    * (De14), as far as it keeps for. */
   if (leftovers) {
@@ -985,6 +1057,7 @@ export function planDays(
           later.day - slot.day > window ||
           later.fixed ||
           later.main?.kind !== "cook" ||
+          (later.only !== undefined && !later.only.has(slot.main.slug)) ||
           eatenFrom(next)
         ) {
           continue;
@@ -1041,6 +1114,12 @@ export function planDays(
         continue;
       }
       if (!a.roles.some((role) => b.roles.includes(role))) continue;
+      if (
+        (a.only && !a.only.has(b.main.slug)) ||
+        (b.only && !b.only.has(a.main.slug))
+      ) {
+        continue;
+      }
       [a.main, b.main] = [b.main, a.main];
       undo = () => {
         [a.main, b.main] = [b.main, a.main];
@@ -1075,9 +1154,12 @@ export function planDays(
       if (dinners.length === 0 || pools.side.length === 0) continue;
       const { slot, index } = dinners[Math.floor(random() * dinners.length)];
       if (slot.main?.kind === "leftover" && !slot.fixed) continue;
+      if (slot.pinned) continue;
       const before = slot.side;
       const main = mainSlug(ctx, index);
-      const options = pools.side.filter((dish) => dish.slug !== main);
+      const options = pools.side.filter(
+        (dish) => dish.slug !== main && sideFits(slot, dish),
+      );
       slot.side =
         random() < 0.3 || options.length === 0
           ? undefined
@@ -1125,6 +1207,7 @@ export function planDays(
     if (
       slot.main?.kind === "leftover" &&
       slot.fixed &&
+      !slot.pinned &&
       !slot.side &&
       pools.side.length > 0
     ) {

@@ -59,6 +59,8 @@ import type { OnlineAutoImport } from "../autoApprove";
 import type { OnlineOutcome } from "./online";
 import type { OnlineFollowUp, OnlineShown } from "./onlineFollow";
 import type { Wish } from "../wishes";
+import type { MyDays } from "../myDaysCheck";
+import type { PlanFollowUp } from "./planChain";
 
 /** The model call a plan makes: `chatJson`, or a test's stand-in. */
 export type IntentChat = (request: ChatJsonRequest) => Promise<ChatJsonResult>;
@@ -104,6 +106,17 @@ export interface IntentRunOptions {
    * with the follow-up's words, leaving those pages out.
    */
   followUp?: OnlineFollowUp;
+  /**
+   * 58e2: a follow-up to a whole-day plan — the plan before and where it
+   * stands (saved or not) — which the plan intent reruns with the
+   * follow-up's changes, keeping every meal they don't touch.
+   */
+  planFollowUp?: PlanFollowUp;
+  /**
+   * 58e2: Settings › My days, when saved — what a days plan starts from
+   * where its ask doesn't say. Absent: the planner's own defaults.
+   */
+  myDays?: MyDays;
   /**
    * 57b (Db9): the pages a follow-up's conversation still holds (every
    * held `recipe_import` of the runs it continues), left out of a new
@@ -233,6 +246,14 @@ export class IntentRun {
    */
   get wishes(): readonly Wish[] | undefined {
     return this.part === undefined ? this.options.wishes : undefined;
+  }
+  /** 58e2: the whole-day plan a follow-up reruns (never while a part runs). */
+  get planFollowUp(): PlanFollowUp | undefined {
+    return this.part === undefined ? this.options.planFollowUp : undefined;
+  }
+  /** 58e2: Settings › My days, when saved. */
+  get myDays(): MyDays | undefined {
+    return this.options.myDays;
   }
   /**
    * The ask the plan reads: the person's, or (56b) while a compound ask's
@@ -389,9 +410,14 @@ export class IntentRun {
      * call): `alternativeTo`, the earlier held call it is the other choice
      * to (the review saves one of the two at most); `expectItems`, a held
      * `group_set_items`' plan as it stood (review 1: the review refuses it
-     * once the plan has changed); `name`, the plan's name for its phrase.
+     * once the plan has changed); `name`, the plan's name for its phrase;
+     * (58e2) `supersedes`, the earlier run's held plan this is a newer
+     * version of.
      */
-    stamp: Pick<AgentHeld, "alternativeTo" | "expectItems" | "name"> = {},
+    stamp: Pick<
+      AgentHeld,
+      "alternativeTo" | "expectItems" | "name" | "supersedes"
+    > = {},
   ): Promise<ToolAnswer> {
     this.check();
     this.calls += 1;
@@ -439,8 +465,11 @@ export class IntentRun {
         isError: true,
       };
     }
-    const { alternativeTo, expectItems, name: heldName } = stamp;
-    if (outcome.held && (alternativeTo || expectItems || heldName)) {
+    const { alternativeTo, expectItems, name: heldName, supersedes } = stamp;
+    if (
+      outcome.held &&
+      (alternativeTo || expectItems || heldName || supersedes)
+    ) {
       outcome = {
         ...outcome,
         held: {
@@ -448,6 +477,7 @@ export class IntentRun {
           ...(alternativeTo ? { alternativeTo } : {}),
           ...(expectItems ? { expectItems } : {}),
           ...(heldName ? { name: heldName } : {}),
+          ...(supersedes ? { supersedes } : {}),
         },
       };
     }

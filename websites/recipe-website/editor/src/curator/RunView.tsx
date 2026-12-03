@@ -500,6 +500,8 @@ export function RunView({
     prompt: string,
     wishes: readonly WishToSend[],
     after?: string,
+    /** 58e2: a whole-day plan's chips run the plan again. */
+    intent?: "online" | "plan",
   ) => Promise<boolean>;
   runningAgain?: boolean;
   runAgainError?: string;
@@ -617,7 +619,11 @@ export function RunView({
   /* 57d (Dd1): a follow-up to an online run searched again — its plan's
    * steps and result cards, as a first search's. */
   const searchedAgain =
-    followUpRun && runIntent?.id === "online" && !runIntent.fellBack;
+    followUpRun &&
+    ((runIntent?.id === "online" && !runIntent.fellBack) ||
+      /* 58e2: a follow-up to a whole-day plan planned it again — its
+       * steps, chips and day grid, as a first plan's. */
+      (runIntent?.id === "plan" && runIntent.by === "follow-up"));
   const plannedIntent =
     runIntent &&
     !runIntent.fellBack &&
@@ -793,29 +799,46 @@ export function RunView({
    * (a follow-up's own words), run again after the run it followed. */
   const newestAsk =
     segments.length > 0 ? segments[segments.length - 1].ask.text : askText;
-  const wishChips =
-    outcome?.kind === "online" ? (
-      <WishChips
-        key={id}
-        wishes={outcomeWishes(outcome)}
-        given={outcome.wishesGiven === true}
-        busy={runningAgain}
-        {...(runAgainError ? { error: runAgainError } : {})}
-        {...(onClearRunAgainError
-          ? { onResetError: onClearRunAgainError }
-          : {})}
-        {...(onRunAgain && newestAsk
-          ? {
-              onRunAgain: (wishes: WishToSend[]) =>
-                void onRunAgain(
-                  newestAsk,
-                  wishes,
-                  conversation.start?.continues,
-                ),
-            }
-          : {})}
-      />
-    ) : null;
+  /* 58e2: a whole-day plan's chips (targets, meals, diet, people, days,
+   * leftovers, a component) — Run again plans the same ask again. */
+  const planDays =
+    outcome?.kind === "plan" && "days" in outcome ? outcome.days : undefined;
+  const wishChips = planDays ? (
+    <WishChips
+      key={id}
+      mode="plan"
+      wishes={outcomeWishes(planDays)}
+      busy={runningAgain}
+      {...(runAgainError ? { error: runAgainError } : {})}
+      {...(onClearRunAgainError ? { onResetError: onClearRunAgainError } : {})}
+      {...(onRunAgain && newestAsk
+        ? {
+            onRunAgain: (wishes: WishToSend[]) =>
+              void onRunAgain(
+                newestAsk,
+                wishes,
+                conversation.start?.continues,
+                "plan",
+              ),
+          }
+        : {})}
+    />
+  ) : outcome?.kind === "online" ? (
+    <WishChips
+      key={id}
+      wishes={outcomeWishes(outcome)}
+      given={outcome.wishesGiven === true}
+      busy={runningAgain}
+      {...(runAgainError ? { error: runAgainError } : {})}
+      {...(onClearRunAgainError ? { onResetError: onClearRunAgainError } : {})}
+      {...(onRunAgain && newestAsk
+        ? {
+            onRunAgain: (wishes: WishToSend[]) =>
+              void onRunAgain(newestAsk, wishes, conversation.start?.continues),
+          }
+        : {})}
+    />
+  ) : null;
 
   return (
     <section

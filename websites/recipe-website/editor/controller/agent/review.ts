@@ -64,6 +64,7 @@ import { recipeNames } from "./conversation";
 import {
   alternativePairs,
   heldCalls,
+  supersedeGroups,
   heldPhrase,
   narrowedList,
   PLAN_NAME_MAX,
@@ -159,6 +160,12 @@ export interface CuratorReviewCall {
   missed?: { slug: string; name?: string }[];
   missedCount?: number;
   unseen?: number;
+  /**
+   * 58e2 review 2: a held plan a later follow-up planned again — the run
+   * and call of its newer version ("Older version — planned again below").
+   * It keeps its Save; a review saves one of the two.
+   */
+  supersededBy?: { job: string; call: string };
 }
 
 export interface CuratorReview {
@@ -244,6 +251,49 @@ async function agentRecords(
   return { id: meta.id, records: text ? transcriptRecords(text) : [] };
 }
 
+/**
+ * 58e2 review 2: the held calls of later runs continuing run `runId` (its
+ * follow-ups, and theirs) that are newer versions of a plan — read when the
+ * review of an earlier run must know of them (its Save of a plan whose
+ * newer version is saved is refused). Bounded: `LATER_RUNS_MAX` runs.
+ */
+async function laterVersions(
+  dir: string,
+  runId: string,
+  known: ReadonlySet<string>,
+): Promise<HeldCall[]> {
+  const metas = await listJobs(dir).catch(() => []);
+  const children = new Map<string, string[]>();
+  for (const meta of metas) {
+    if (meta.kind !== "agent") continue;
+    const parent = (meta.spec as { continues?: unknown } | undefined)
+      ?.continues;
+    if (typeof parent !== "string") continue;
+    children.set(parent, [...(children.get(parent) ?? []), meta.id]);
+  }
+  const out: HeldCall[] = [];
+  const queue = [...(children.get(runId) ?? [])];
+  const seen = new Set<string>();
+  while (queue.length > 0 && seen.size < LATER_RUNS_MAX) {
+    const id = queue.shift()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    queue.push(...(children.get(id) ?? []));
+    const text = await readTranscriptText(dir, id).catch(() => undefined);
+    if (!text) continue;
+    for (const call of heldCalls(transcriptRecords(text))) {
+      if (call.job !== id || known.has(call.id) || !call.held.supersedes) {
+        continue;
+      }
+      out.push(call);
+    }
+  }
+  return out;
+}
+
+/** How many later runs `laterVersions` reads, at most. */
+const LATER_RUNS_MAX = 50;
+
 /** The review of run `id`'s conversation: its held calls and how each stands. */
 export async function curatorReview(
   id: string,
@@ -275,6 +325,17 @@ export async function curatorReview(
         (call) => !decisions.has(call.id),
       );
   const names = recipeNames(records);
+  /* 58e2 review 2: a plan planned again — here, or in a later run. */
+  const later = calls.some(
+    (call) => call.tool === "group_create" && !decisions.has(call.id),
+  )
+    ? await laterVersions(dir, runId, new Set(calls.map((call) => call.id)))
+    : [];
+  const newer = new Map<string, { job: string; call: string }>();
+  for (const call of [...calls, ...later]) {
+    const older = call.held.supersedes;
+    if (older) newer.set(older.call, { job: call.job, call: call.id });
+  }
   const misses = new Map(
     tagMisses(historyOf(records)).map((miss) => [miss.term, miss]),
   );
@@ -349,6 +410,7 @@ export async function curatorReview(
         ? { appliedSlug: decision.summary.recipes[0].slug }
         : {}),
       ...(saved ? { savedAs: saved } : {}),
+      ...(newer.has(call.id) ? { supersededBy: newer.get(call.id)! } : {}),
     };
     if (
       decision?.state === "failed" &&
@@ -1037,6 +1099,44 @@ export async function applyReview(
         const pair = byId.get(other)!;
         throw new ValidationError(
           `${heldPhrase({ name: call.tool, input: call.input }, call.held)} and ${heldPhrase({ name: pair.tool, input: pair.input }, pair.held)} are two choices for one change: save one of them, not both.`,
+        );
+      }
+    }
+
+    /* 58e2 review 2: two versions of one plan (a follow-up planned it
+     * again) — here, or one in a later run — save one at most, in this
+     * Save or across Saves; nothing runs otherwise. */
+    if (
+      decisions.some(
+        (decision) =>
+          decision.apply && byId.get(decision.call)?.tool === "group_create",
+      )
+    ) {
+      const later = await laterVersions(
+        dir,
+        runId,
+        new Set(calls.map((call) => call.id)),
+      );
+      const all = [...calls, ...later];
+      const laterDecided =
+        later.length > 0
+          ? await readDecisions(dir, later)
+          : new Map<string, HeldDecision>();
+      const versions = supersedeGroups(all);
+      for (const decision of decisions) {
+        const others = versions.get(decision.call);
+        if (!decision.apply || !others) continue;
+        const savedOne = others.find(
+          (other) =>
+            asks.get(other)?.apply === true ||
+            decided.get(other)?.state === "applied" ||
+            laterDecided.get(other)?.state === "applied",
+        );
+        if (!savedOne) continue;
+        const call = byId.get(decision.call)!;
+        const other = all.find((each) => each.id === savedOne)!;
+        throw new ValidationError(
+          `${heldPhrase({ name: call.tool, input: call.input }, call.held)} and ${heldPhrase({ name: other.tool, input: other.input }, other.held)} are two versions of one plan (a follow-up planned it again): save one of them, not both.`,
         );
       }
     }

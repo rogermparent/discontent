@@ -713,6 +713,330 @@ const WISHED: RunStub = {
   },
 };
 
+/*
+ * 58e2: a whole-day plan as 58e1 stores it, with 58e2's `part` and
+ * `basis`: two days of lunch and dinner for one person, Tuesday's lunch
+ * Monday's chili, against two daily targets (Tuesday misses protein).
+ */
+const DAYS_WISHES = [
+  {
+    id: "w1",
+    text: "about 2,000 calories a day",
+    kind: "must",
+    about: "nutrient",
+    value: { op: "is", amount: 2000, unit: "kcal", nutrient: "kcal" },
+    by: "ask",
+  },
+  {
+    id: "w2",
+    text: "at least 120 g protein",
+    kind: "must",
+    about: "nutrient",
+    value: { op: "at least", amount: 120, unit: "g", nutrient: "protein" },
+    by: "settings",
+  },
+  {
+    id: "w3",
+    text: "I skip breakfast",
+    kind: "must",
+    about: "slot",
+    value: { op: "not", item: "breakfast" },
+    by: "ask",
+  },
+  {
+    id: "w4",
+    text: "2 days",
+    kind: "must",
+    about: "days",
+    value: { op: "is", amount: 2, unit: "days" },
+    by: "ask",
+  },
+];
+
+const daysOutcome = (dinner2: { slug: string; name: string }) => ({
+  start: "2026-12-07",
+  people: 1,
+  slots: ["lunch", "dinner"],
+  days: [
+    {
+      day: 1,
+      date: "2026-12-07",
+      weekday: "Mon",
+      meals: [
+        {
+          meal: "lunch",
+          dishes: [
+            {
+              slug: "beef-bowls",
+              name: "Beef Bowls",
+              portions: 1,
+              cook: "c1",
+              part: "dish",
+            },
+          ],
+        },
+        {
+          meal: "dinner",
+          dishes: [
+            {
+              slug: "chili",
+              name: "Chili",
+              portions: 1,
+              cook: "c2",
+              part: "main",
+            },
+            {
+              slug: "cornbread",
+              name: "Cornbread",
+              portions: 1,
+              cook: "c3",
+              part: "side",
+            },
+          ],
+        },
+      ],
+      totals: { kcal: 1950, protein: 124 },
+      meets: { w1: true, w2: true },
+    },
+    {
+      day: 2,
+      date: "2026-12-08",
+      weekday: "Tue",
+      meals: [
+        {
+          meal: "lunch",
+          dishes: [
+            {
+              slug: "chili",
+              name: "Chili",
+              portions: 1,
+              from: "c2",
+              part: "dish",
+            },
+          ],
+        },
+        {
+          meal: "dinner",
+          dishes: [{ ...dinner2, portions: 1, cook: "c4", part: "main" }],
+        },
+      ],
+      totals: { kcal: 1980, protein: 98 },
+      meets: { w1: true, w2: false },
+    },
+  ],
+  cooks: [
+    {
+      id: "c1",
+      slug: "beef-bowls",
+      name: "Beef Bowls",
+      day: 1,
+      meal: "lunch",
+      portions: 1,
+      scale: "1/4",
+    },
+    {
+      id: "c2",
+      slug: "chili",
+      name: "Chili",
+      day: 1,
+      meal: "dinner",
+      portions: 2,
+      scale: "1/3",
+    },
+    {
+      id: "c3",
+      slug: "cornbread",
+      name: "Cornbread",
+      day: 1,
+      meal: "dinner",
+      portions: 1,
+    },
+    { id: "c4", ...dinner2, day: 2, meal: "dinner", portions: 1 },
+  ],
+  wishes: DAYS_WISHES,
+  targets: [
+    {
+      id: "w1",
+      text: "about 2,000 calories a day",
+      nutrient: "kcal",
+      min: 1900,
+      max: 2100,
+      per: "day",
+    },
+    {
+      id: "w2",
+      text: "at least 120 g protein",
+      nutrient: "protein",
+      min: 120,
+      per: "day",
+    },
+  ],
+  shortfalls: [
+    "Tue: 98 g protein, under the 120 g protein floor (at least 120 g protein).",
+  ],
+  assumed: ["I planned for 1 person (say “for 2” to change it)."],
+  basis: {
+    ask: "Plan 2 days: about 2,000 calories a day. I skip breakfast.",
+    days: 2,
+    start: "2026-12-07",
+    slots: ["lunch", "dinner"],
+    people: 1,
+    leftovers: true,
+    leftoverDays: 4,
+    desserts: false,
+    components: [],
+  },
+});
+
+const daysItems = (dinner2: string) => [
+  {
+    recipe: "beef-bowls",
+    label: "Mon · Lunch",
+    day: 1,
+    meal: "lunch",
+    portions: 1,
+    cook: "c1",
+    scale: "1/4",
+  },
+  {
+    recipe: "chili",
+    label: "Mon · Dinner",
+    day: 1,
+    meal: "dinner",
+    portions: 1,
+    cook: "c2",
+    scale: "1/3",
+    note: "Cook 2 portions",
+  },
+  {
+    recipe: "cornbread",
+    label: "Mon · Dinner",
+    day: 1,
+    meal: "dinner",
+    portions: 1,
+    cook: "c3",
+  },
+  {
+    recipe: "chili",
+    label: "Tue · Lunch",
+    day: 2,
+    meal: "lunch",
+    portions: 1,
+    from: "c2",
+    note: "Leftovers from Mon",
+  },
+  {
+    recipe: dinner2,
+    label: "Tue · Dinner",
+    day: 2,
+    meal: "dinner",
+    portions: 1,
+    cook: "c4",
+  },
+];
+
+const DAYS: RunStub = {
+  id: "01JD58E2DAYS0000000000001",
+  prompt: "Plan 2 days: about 2,000 calories a day. I skip breakfast.",
+  intent: { id: "plan", by: "rules", why: "it sounds like a plan" },
+  held: [
+    {
+      id: "call_plan_2",
+      tool: "group_create",
+      phrase: "Make the meal plan “2 days from Dec 7”",
+      input: {
+        group: {
+          name: "2 days from Dec 7",
+          slug: "2-days-from-dec-7",
+          kind: "meal-plan",
+          date: "2026-12-07",
+          items: daysItems("bo-ssam"),
+        },
+      },
+      held: {},
+    },
+  ],
+  outcome: {
+    kind: "plan",
+    name: "2 days from Dec 7",
+    slug: "2-days-from-dec-7",
+    tags: [],
+    date: "2026-12-07",
+    items: daysItems("bo-ssam").map((item) => ({
+      slug: item.recipe,
+      label: item.label,
+      name: item.recipe,
+      how: "picked",
+    })),
+    unresolved: [],
+    ambiguous: [],
+    empty: [],
+    proposed: true,
+    days: daysOutcome({ slug: "bo-ssam", name: "Bo Ssam" }),
+  },
+  answer: [
+    "A meal plan, held for your OK: **2 days from Dec 7** — 2 days, lunch, dinner, for 1.",
+    "",
+    "**Heads up:**",
+    "- Tue: 98 g protein, under the 120 g protein floor (at least 120 g protein).",
+    "- I planned for 1 person (say “for 2” to change it).",
+  ].join("\n"),
+  lines: [
+    { step: "llm.intent", data: { task: "read the days" } },
+    { step: "group_create", data: { plan: true } },
+  ],
+};
+
+/* 58e2: a follow-up to DAYS, planned again: Tuesday's dinner swapped. */
+const DAYS_FOLLOW: RunStub = {
+  id: "01JD58E2DAYSF000000000001",
+  prompt: "Swap Tuesday's dinner for something vegetarian",
+  intent: {
+    id: "plan",
+    by: "follow-up",
+    why: "a follow-up to a whole-day plan: the plan again, with your changes",
+  },
+  continues: DAYS,
+  held: [
+    {
+      id: "call_plan_3",
+      tool: "group_create",
+      phrase: "Make the meal plan “2 days from Dec 7”",
+      input: {
+        group: {
+          name: "2 days from Dec 7",
+          slug: "2-days-from-dec-7",
+          kind: "meal-plan",
+          date: "2026-12-07",
+          items: daysItems("lentil-curry"),
+        },
+      },
+      held: {},
+    },
+  ],
+  outcome: {
+    ...(DAYS.outcome as Record<string, unknown>),
+    items: daysItems("lentil-curry").map((item) => ({
+      slug: item.recipe,
+      label: item.label,
+      name: item.recipe,
+      how: "picked",
+    })),
+    days: {
+      ...daysOutcome({ slug: "lentil-curry", name: "Lentil Curry" }),
+      changes: ["Tue dinner: Bo Ssam → Lentil Curry"],
+    },
+  },
+  answer: [
+    "I planned it again with your changes, keeping every other meal as it was.",
+    "",
+    "A meal plan, held for your OK: **2 days from Dec 7** — 2 days, lunch, dinner, for 1.",
+    "",
+    "**What changed:**",
+    "- Tue dinner: Bo Ssam → Lentil Curry",
+  ].join("\n"),
+  lines: [{ step: "group_create", data: { plan: true } }],
+};
 test.describe("Curator by intent", () => {
   test.beforeEach(async ({ request, resetData }) => {
     await resetData("one-recipe");
@@ -1161,6 +1485,166 @@ test.describe("Curator by intent", () => {
     ]);
   });
 
+  test("58e2: a whole-day plan as a day grid — headers, cells, totals marked, chips from My days, and Run again plans again", async ({
+    page,
+  }) => {
+    await stubRun(page, DAYS);
+    const started: Record<string, unknown>[] = [];
+    await page.route(
+      (url) => url.pathname === "/api/agent",
+      async (route: Route) => {
+        if (route.request().method() !== "POST") {
+          await route.fallback();
+          return;
+        }
+        started.push(route.request().postDataJSON() as Record<string, unknown>);
+        await route.fulfill({
+          status: 409,
+          json: { error: { code: "job_live", message: "Stub: not started." } },
+        });
+      },
+    );
+    await signInAndOpen(page, `/curator?run=${DAYS.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+
+    const card = page.getByTestId("curator-plan-card");
+    const grid = card.getByRole("table");
+    /* A real table: days across, meals down, the totals in its footer. */
+    await expect(
+      grid.getByRole("columnheader", { name: /^Mon/ }),
+    ).toBeVisible();
+    await expect(
+      grid.getByRole("columnheader", { name: /^Tue/ }),
+    ).toBeVisible();
+    await expect(grid.getByRole("rowheader", { name: "Lunch" })).toBeVisible();
+    await expect(grid.getByRole("rowheader", { name: "Dinner" })).toBeVisible();
+    const cell = (day: number, meal: string) =>
+      card.locator(
+        `[data-testid="curator-plan-cell"][data-day="${day}"][data-meal="${meal}"]`,
+      );
+    await expect(cell(1, "dinner")).toContainText("Chili");
+    await expect(cell(1, "dinner")).toContainText("×2 portions");
+    await expect(cell(1, "dinner")).toContainText("Cornbread");
+    await expect(cell(2, "lunch")).toContainText("from Mon's Chili");
+    await expect(
+      cell(2, "dinner").getByRole("link", { name: "Bo Ssam" }),
+    ).toHaveAttribute("href", "/recipe/bo-ssam");
+    /* Each targeted nutrient marked, by shape and words, not colour alone. */
+    const protein = card.locator(
+      '[data-testid="curator-plan-total"][data-nutrient="protein"]',
+    );
+    await expect(protein.getByRole("rowheader")).toHaveText("Protein");
+    const marks = protein.getByTestId("curator-plan-meets");
+    await expect(marks.nth(0)).toHaveAttribute("data-met", "true");
+    await expect(marks.nth(0)).toContainText("meets “at least 120 g protein”");
+    await expect(marks.nth(1)).toHaveAttribute("data-met", "false");
+    await expect(marks.nth(1)).toContainText("misses “at least 120 g protein”");
+    /* Below: the cooking, the shortfall and what was assumed — said once. */
+    await expect(card.getByTestId("curator-plan-cooking")).toContainText(
+      "Mon: Beef Bowls ×1 portion (scale 1/4); Chili ×2 portions (scale 1/3)",
+    );
+    await expect(card.getByTestId("curator-plan-shortfalls")).toContainText(
+      "Tue: 98 g protein",
+    );
+    await expect(card.getByTestId("curator-plan-assumed")).toContainText(
+      "I planned for 1 person",
+    );
+    await expect(page.getByLabel("Heads up")).toHaveCount(0);
+    await axeClean(page);
+
+    /* The chips: no Must toggle on a plan; My days' target says so. */
+    const wishes = page.getByTestId("curator-wishes");
+    await expect(wishes.getByTestId("curator-wish")).toHaveCount(4);
+    await expect(wishes.getByRole("button", { name: /^Must:/ })).toHaveCount(0);
+    await expect(
+      wishes
+        .getByTestId("curator-wish")
+        .filter({ hasText: "at least 120 g protein" }),
+    ).toContainText("from My days");
+    /* A chip edit, then Run again: the same ask, planned again. */
+    const add = wishes.getByRole("button", { name: "Add a wish" });
+    await expectHydrated(add);
+    await add.click();
+    const field = wishes.getByRole("textbox", { name: "New wish" });
+    await expect(field).toBeFocused();
+    await field.fill("no fish");
+    await field.press("Enter");
+    await wishes
+      .getByRole("button", { name: "Run again with these wishes" })
+      .click();
+    await expect(wishes.getByRole("alert")).toHaveText("Stub: not started.");
+    expect(started).toEqual([
+      {
+        prompt: DAYS.prompt,
+        intent: "plan",
+        wishes: [
+          ...DAYS_WISHES.map(({ id, text, kind, by }) => ({
+            id,
+            text,
+            kind,
+            by,
+          })),
+          { id: "you-1", text: "no fish", kind: "must", by: "you" },
+        ],
+        hold: true,
+      },
+    ]);
+  });
+
+  test("58e2: a follow-up planned again says what changed, and its Run again follows the plan before", async ({
+    page,
+  }) => {
+    await stubRun(page, DAYS_FOLLOW);
+    const started: Record<string, unknown>[] = [];
+    await page.route(
+      (url) => url.pathname === "/api/agent",
+      async (route: Route) => {
+        if (route.request().method() !== "POST") {
+          await route.fallback();
+          return;
+        }
+        started.push(route.request().postDataJSON() as Record<string, unknown>);
+        await route.fulfill({
+          status: 409,
+          json: { error: { code: "job_live", message: "Stub: not started." } },
+        });
+      },
+    );
+    await signInAndOpen(page, `/curator?run=${DAYS_FOLLOW.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    const changes = page.getByTestId("curator-plan-changes");
+    await expect(
+      changes.getByRole("heading", { name: "What changed" }),
+    ).toBeVisible();
+    await expect(changes.getByTestId("curator-plan-change")).toHaveText([
+      "Tue dinner: Bo Ssam → Lentil Curry",
+    ]);
+    await expect(
+      page.locator(
+        '[data-testid="curator-plan-cell"][data-day="2"][data-meal="dinner"]',
+      ),
+    ).toContainText("Lentil Curry");
+    await axeClean(page);
+    const wishes = page.getByTestId("curator-wishes");
+    const remove = wishes.getByRole("button", { name: "Remove “2 days”" });
+    await expectHydrated(remove);
+    await remove.click();
+    await wishes
+      .getByRole("button", { name: "Run again with these wishes" })
+      .click();
+    await expect(wishes.getByRole("alert")).toHaveText("Stub: not started.");
+    expect(started).toEqual([
+      {
+        prompt: DAYS_FOLLOW.prompt,
+        runId: DAYS.id,
+        intent: "plan",
+        wishes: DAYS_WISHES.filter((wish) => wish.id !== "w4").map(
+          ({ id, text, kind, by }) => ({ id, text, kind, by }),
+        ),
+        hold: true,
+      },
+    ]);
+  });
   test("a run with review notes: Reviewed by Claude Code, newest first, as plain text", async ({
     page,
   }) => {

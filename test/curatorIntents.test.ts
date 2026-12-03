@@ -1996,7 +1996,7 @@ describe("the loop's intents", () => {
 
   it("a follow-up takes no plan's intent", async () => {
     await expect(
-      startAgentRun(ctx, { prompt: "more", runId: "x", intent: "plan" }),
+      startAgentRun(ctx, { prompt: "more", runId: "x", intent: "mine" }),
     ).rejects.toThrow(/follow-up continues the conversation/);
     await expect(
       startAgentRun(ctx, { prompt: "more", intent: "soon" as never }),

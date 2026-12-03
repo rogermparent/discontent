@@ -46,7 +46,6 @@ import type {
 } from "recipe-editor/controller/agent/review";
 import { splitHeadsUp } from "recipe-editor/controller/agent/runSummary";
 import { shownKey } from "recipe-website-common/util/sourceUrlKey";
-import { amountWords } from "recipe-website-common/util/planAmounts";
 import type { LinkKnown } from "./links";
 import {
   isReplaceOutcome,
@@ -54,6 +53,7 @@ import {
   replaceCallIds,
 } from "./ReplacePlanCard";
 import { PlanNameSave } from "./PlanNameSave";
+import { PlanDaysCard, withoutDaysNotes } from "./PlanDaysCard";
 import { detailLine, postReview } from "./ReviewPanel";
 import { CardHeading, CardHeadingLevel, HeadsUpCallout } from "./RunParts";
 
@@ -105,8 +105,10 @@ function planCallFor(
   const creates = (review?.calls ?? []).filter(
     (call) => call.tool === "group_create",
   );
+  /* 58e2 review 2: a plan planned again holds its newer version under the
+   * same slug — the card is the newest run's, the last one held. */
   return (
-    creates.find((call) => {
+    creates.findLast((call) => {
       const input = call.input as { group?: { slug?: unknown } } | undefined;
       return input?.group?.slug === outcome.slug;
     }) ?? (creates.length === 1 ? creates[0] : undefined)
@@ -1155,6 +1157,17 @@ function PlanResult({
             <Chip tone="good">Held</Chip>
           )}
         </div>
+        {call?.state === "pending" && call.supersededBy && (
+          /* 58e2 review 2: a follow-up planned it again; it keeps its Save,
+           * and a review saves one of the two. */
+          <p
+            data-testid="curator-plan-superseded"
+            className="border-l-2 border-border pl-2 text-sm [overflow-wrap:anywhere]"
+          >
+            Older version — planned again in a later follow-up. Save one of the
+            two: saving both is refused.
+          </p>
+        )}
         {(outcome.tags.length > 0 || date) && (
           <p className="text-sm text-muted-foreground">
             {outcome.tags.length > 0 ? `Tagged ${outcome.tags.join(", ")}` : ""}
@@ -1162,59 +1175,66 @@ function PlanResult({
             {date ? `for ${date}` : ""}
           </p>
         )}
-        {outcome.days && <PlanDaysList days={outcome.days} />}
-        <ol
-          className="flex flex-col divide-y divide-border"
-          aria-label="Its dishes"
-        >
-          {outcome.items.map((item) => {
-            const notes = itemNotes(item);
-            return (
-              <li
-                key={`${item.label}:${item.slug}`}
-                data-testid="curator-plan-item"
-                data-slug={item.slug}
-                className="grid grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)] gap-x-3 py-2 first:pt-0 last:pb-0"
-              >
-                <span className="font-mono text-xs leading-6 uppercase tracking-wider text-muted-foreground">
-                  {item.label}
-                </span>
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-sm">
-                    <Link
-                      href={`/recipe/${item.slug}`}
-                      className="font-semibold underline-offset-2 hover:underline"
-                    >
-                      {item.name ?? item.slug}
-                    </Link>
-                    {item.scale ? (
-                      <span
-                        data-testid="curator-plan-scale"
-                        className="ml-1.5 font-mono text-xs"
-                      >
-                        ×{item.scale}
-                      </span>
-                    ) : null}
+        {outcome.days ? (
+          <PlanDaysCard days={outcome.days} />
+        ) : (
+          <ol
+            className="flex flex-col divide-y divide-border"
+            aria-label="Its dishes"
+          >
+            {outcome.items.map((item) => {
+              const notes = itemNotes(item);
+              return (
+                <li
+                  key={`${item.label}:${item.slug}`}
+                  data-testid="curator-plan-item"
+                  data-slug={item.slug}
+                  className="grid grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)] gap-x-3 py-2 first:pt-0 last:pb-0"
+                >
+                  <span className="font-mono text-xs leading-6 uppercase tracking-wider text-muted-foreground">
+                    {item.label}
                   </span>
-                  {notes.length > 0 && (
-                    <span
-                      data-testid="curator-plan-notes"
-                      className="text-xs text-muted-foreground"
-                    >
-                      {notes.join(" · ")}
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-sm">
+                      <Link
+                        href={`/recipe/${item.slug}`}
+                        className="font-semibold underline-offset-2 hover:underline"
+                      >
+                        {item.name ?? item.slug}
+                      </Link>
+                      {item.scale ? (
+                        <span
+                          data-testid="curator-plan-scale"
+                          className="ml-1.5 font-mono text-xs"
+                        >
+                          ×{item.scale}
+                        </span>
+                      ) : null}
                     </span>
-                  )}
-                  {item.why && (
-                    <span className="text-xs text-muted-foreground">
-                      {item.why}
-                    </span>
-                  )}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-        <HeadsUpCallout notes={headsUps} model={model} known={known} />
+                    {notes.length > 0 && (
+                      <span
+                        data-testid="curator-plan-notes"
+                        className="text-xs text-muted-foreground"
+                      >
+                        {notes.join(" · ")}
+                      </span>
+                    )}
+                    {item.why && (
+                      <span className="text-xs text-muted-foreground">
+                        {item.why}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        <HeadsUpCallout
+          notes={withoutDaysNotes(headsUps, outcome.days)}
+          model={model}
+          known={known}
+        />
         <HeldActions
           call={call}
           name={outcome.name}
@@ -1238,57 +1258,6 @@ function PlanResult({
         />
       </article>
     </div>
-  );
-}
-
-/**
- * 58e1: a whole-day plan's days, plainly — each day's totals a person
- * against its targets. 58e2 builds the grid; the rows below still list
- * every dish by its "Sun · Dinner" label.
- */
-function PlanDaysList({ days }: { days: NonNullable<PlanOutcome["days"]> }) {
-  const dayTargets = days.targets.filter((target) => target.per === "day");
-  const shown = [
-    "kcal" as const,
-    ...dayTargets
-      .map((target) => target.nutrient)
-      .filter((nutrient) => nutrient !== "kcal"),
-  ].filter((nutrient, index, all) => all.indexOf(nutrient) === index);
-  return (
-    <ul
-      aria-label="Each day, a person"
-      data-testid="curator-plan-days"
-      className="flex flex-col gap-1 text-sm"
-    >
-      {days.days.map((day) => {
-        const met = dayTargets.filter((target) => day.meets[target.id]);
-        return (
-          <li
-            key={day.day}
-            data-testid="curator-plan-day"
-            className="flex flex-wrap gap-x-2"
-          >
-            <span className="font-mono text-xs leading-5 uppercase tracking-wider text-muted-foreground">
-              {day.weekday} {day.date.slice(5)}
-            </span>
-            <span className="tabular-nums">
-              {shown
-                .map((nutrient) =>
-                  amountWords(nutrient, day.totals[nutrient] ?? 0),
-                )
-                .join(" · ")}
-            </span>
-            {dayTargets.length > 0 && (
-              <span className="text-muted-foreground">
-                {met.length === dayTargets.length
-                  ? "meets every target"
-                  : `meets ${met.length} of ${dayTargets.length} targets`}
-              </span>
-            )}
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
@@ -1422,10 +1391,18 @@ export function saveAllCalls(
     return call?.state === "pending" ? [call] : [];
   });
   const ids = new Set(pending.map((call) => call.id));
+  /* 58e2 review 2: of two versions of one plan, the newer. */
+  const older = new Set(
+    pending.flatMap((call) =>
+      call.held.supersedes ? [call.held.supersedes.call] : [],
+    ),
+  );
   return pending
     .filter((call) => {
       const first = call.held.alternativeTo;
-      return !first || first === call.id || !ids.has(first);
+      return (
+        (!first || first === call.id || !ids.has(first)) && !older.has(call.id)
+      );
     })
     .map((call) => call.id);
 }

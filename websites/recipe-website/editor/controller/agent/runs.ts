@@ -58,6 +58,8 @@ import { readTranscript, readableRecord, transcriptSize } from "./transcript";
 import { readReviewNotes } from "./reviewNoteStore";
 import { intentAtStart, isAgentIntentChoice } from "./intents/guess";
 import { onlineChain } from "./intents/onlineFollow";
+import { planChain } from "./intents/planChain";
+import { followsPlanAsk } from "./intents/planFollowRead";
 import { checkWishes, type Wish } from "./wishes";
 import { webSearchConfigured } from "./tools/webSearch";
 
@@ -309,10 +311,12 @@ export async function startAgentRun(
     input.intent !== undefined &&
     input.intent !== "any" &&
     input.intent !== "auto" &&
-    input.intent !== "online"
+    input.intent !== "online" &&
+    /* 58e2: "plan" continues a whole-day plan (checked below). */
+    input.intent !== "plan"
   ) {
     throw new UsageError(
-      `A follow-up continues the conversation in the open loop, or searches online again: intent "${input.intent}" applies to a new ask (leave runId out).`,
+      `A follow-up continues the conversation in the open loop, searches online again, or plans a whole-day plan again (intent "plan"): intent "${input.intent}" applies to a new ask (leave runId out).`,
     );
   }
   /* 58d (Dd4): wishes to run with, checked (never trusted), for an online
@@ -329,11 +333,16 @@ export async function startAgentRun(
     wishes = checked.wishes;
   }
   /* 51b: the intent as it stands now, for the page; `auto` the rules guess. */
-  const intentNow = (followUp: boolean, followsOnline: boolean) =>
+  const intentNow = (
+    followUp: boolean,
+    followsOnline: boolean,
+    followsPlan: boolean,
+  ) =>
     intentAtStart(input.intent, prompt, {
       followUp,
       search: webSearchConfigured(),
       followsOnline,
+      followsPlan,
     });
 
   const start = async (
@@ -344,6 +353,8 @@ export async function startAgentRun(
     inheritedModel?: CuratorModelId,
     /** 57d: the conversation searched online (`onlineChain`). */
     followsOnline = false,
+    /** 58e2: the conversation made a whole-day plan (`planChain`). */
+    followsPlan = false,
   ) => {
     const newerWebTools = inheritedNewer || input.newerWebTools === true;
     const model = inheritedModel ?? input.model;
@@ -369,7 +380,7 @@ export async function startAgentRun(
       job: started.job,
       status: "running" as const,
       ...(continues ? { continues } : {}),
-      ...intentNow(continues !== undefined, followsOnline),
+      ...intentNow(continues !== undefined, followsOnline, followsPlan),
       done: started.done,
     };
   };
@@ -397,12 +408,35 @@ export async function startAgentRun(
         input.intent === "online"
           ? (await onlineChain(dir, runId)) !== undefined
           : false;
+      /* 58e2: a follow-up to a whole-day plan plans it again — "plan" asks
+       * for it, and is refused on any other conversation. */
+      const planChained =
+        !followsOnline &&
+        (input.intent === undefined ||
+          input.intent === "auto" ||
+          input.intent === "plan")
+          ? await planChain(dir, runId)
+          : undefined;
+      /* Review 1: as the job decides it — asked by name, its chips sent, or
+       * a change to the plan read; else the open loop, said so now. */
+      const followsPlan =
+        planChained !== undefined &&
+        followsPlanAsk(prompt, planChained.outcome.days, {
+          ...(input.intent ? { intent: input.intent } : {}),
+          wishes: wishes !== undefined,
+        });
+      if (input.intent === "plan" && !planChained) {
+        throw new UsageError(
+          `A follow-up plans again only after a whole-day plan: intent "plan" applies to a new ask here (leave runId out).`,
+        );
+      }
       return start(
         runId,
         (earlier.spec as { newerWebTools?: unknown } | undefined)
           ?.newerWebTools === true,
         conversationModel(earlier),
         followsOnline,
+        followsPlan,
       );
     });
   } finally {

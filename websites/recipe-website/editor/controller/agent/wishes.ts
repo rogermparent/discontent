@@ -39,6 +39,8 @@ export const WISH_ABOUTS = [
   "leftovers",
   "component",
   "count",
+  /** 58e2: how many people a whole-day plan is for ("for 2"). */
+  "people",
   "other",
 ] as const;
 export type WishAbout = (typeof WISH_ABOUTS)[number];
@@ -52,7 +54,11 @@ export const WISH_OPS = [
 ] as const;
 export type WishOp = (typeof WISH_OPS)[number];
 
-export const WISH_BY = ["ask", "you", "follow-up"] as const;
+/**
+ * Who set a wish. 58e2: `settings` — Settings › My days, laid on a
+ * whole-day plan whose ask didn't say ("from My days").
+ */
+export const WISH_BY = ["ask", "you", "follow-up", "settings"] as const;
 export type WishBy = (typeof WISH_BY)[number];
 
 export const WISH_STATES = [
@@ -376,6 +382,23 @@ function daysValue(words: string): WishValue | undefined {
   return undefined;
 }
 
+/**
+ * 58e2: a people count said alone — "for 2", "for 2 people", "for four of
+ * us", "2 people", "serves 4", "for 2 now" — never "for 2 days" (a span).
+ */
+function peopleValue(words: string): WishValue | undefined {
+  const match =
+    new RegExp(
+      `^(?:for|serves?|feeds?|cook for)\\s+${NUMBER}(?:\\s+(?:people|persons|of us|adults|servings))?(?:\\s+now)?$`,
+    ).exec(words) ??
+    new RegExp(`^${NUMBER}\\s+(?:people|persons|adults)$`).exec(words);
+  if (!match) return undefined;
+  const amount = numberOf(match[1]);
+  return Number.isInteger(amount) && amount >= 1
+    ? { op: "is", amount, unit: "people" }
+    : undefined;
+}
+
 function countValue(words: string): WishValue | undefined {
   const match = new RegExp(
     `^(?:(at least|at most|no more than|up to|under)\\s+)?${NUMBER}\\s+(recipes?|dishes|dish|cooks?|meals?|picks?)\\b`,
@@ -428,6 +451,8 @@ export function readWish(text: string): {
   if (COMPONENT.test(words)) return { about: "component" };
   const days = daysValue(words);
   if (days) return { about: "days", value: days };
+  const people = peopleValue(words);
+  if (people) return { about: "people", value: people };
   const count = countValue(words);
   if (count) return { about: "count", value: count };
   const course = COURSE_WORD.exec(words);

@@ -14,6 +14,7 @@ import {
   callRecords,
   callUrls,
   caseFileFaults,
+  changedMeals,
   checkAnswerSlugs,
   checkHeldGroup,
   checkNewImports,
@@ -93,6 +94,8 @@ describe("the case file (51a)", () => {
       ["w", "days"],
       ["w2", "days"],
       ["w3", "days"],
+      ["w4", "days"],
+      ["w5", "days"],
       ["x", "new-imports"],
     ]);
     const ask = (id: string) => cases.find((entry) => entry.id === id)!.ask;
@@ -213,6 +216,103 @@ describe("the case file (51a)", () => {
       kind: "days",
       component: 3,
     });
+    /* 58e2: a follow-up that swaps one meal, and a chip edit. */
+    expect(cases.find((entry) => entry.id === "w4")).toMatchObject({
+      kind: "days",
+      ask: cases.find((entry) => entry.id === "w")!.ask,
+      follow: "Swap Tuesday's dinner for something vegetarian",
+      changes: ["Tue · Dinner"],
+      targets: true,
+    });
+    expect(cases.find((entry) => entry.id === "w5")).toMatchObject({
+      kind: "days",
+      ask: cases.find((entry) => entry.id === "w")!.ask,
+      addWishes: ["no snacks"],
+      noSlots: ["snack", "breakfast"],
+    });
+    const days = (extra: Record<string, unknown>) => () =>
+      parseCases({ cases: [{ id: "x", ask: "x", kind: "days", ...extra }] });
+    expect(days({ follow: " " })).toThrow(/follow takes/);
+    expect(days({ changes: ["Tue · Dinner"] })).toThrow(
+      /goes with a follow-up/,
+    );
+    expect(days({ follow: "more", addWishes: ["no snacks"] })).toThrow(
+      /a follow-up or a chip edit/,
+    );
+    expect(days({ addWishes: [3] })).toThrow(/addWishes takes a list/);
+  });
+
+  it("58e2: scores the meals a follow-up changed against the plan before (w4)", () => {
+    const create = (items: Record<string, unknown>[]) =>
+      transcript([
+        {
+          name: "group_create",
+          input: { group: { name: "Week", items } },
+          result: JSON.stringify({ held: true }),
+        },
+      ]);
+    const before = [
+      {
+        recipe: "bo-ssam",
+        label: "Tue · Dinner",
+        day: 2,
+        meal: "dinner",
+        cook: "c1",
+      },
+      {
+        recipe: "bo-ssam",
+        label: "Wed · Lunch",
+        day: 3,
+        meal: "lunch",
+        from: "c1",
+      },
+      {
+        recipe: "beef-bowls",
+        label: "Wed · Dinner",
+        day: 3,
+        meal: "dinner",
+        cook: "c2",
+      },
+    ];
+    const swapped = [
+      {
+        recipe: "lentil-curry",
+        label: "Tue · Dinner",
+        day: 2,
+        meal: "dinner",
+        cook: "c1",
+      },
+      {
+        recipe: "lentil-curry",
+        label: "Wed · Lunch",
+        day: 3,
+        meal: "lunch",
+        from: "c1",
+      },
+      {
+        recipe: "beef-bowls",
+        label: "Wed · Dinner",
+        day: 3,
+        meal: "dinner",
+        cook: "c2",
+      },
+    ];
+    expect(changedMeals(create(before), swapped, ["Tue · Dinner"])).toEqual([]);
+    expect(
+      changedMeals(
+        create(before),
+        swapped.map((item) =>
+          item.label === "Wed · Dinner" ? { ...item, recipe: "salmon" } : item,
+        ),
+        ["Tue · Dinner"],
+      ),
+    ).toEqual(["Wed · Dinner changed (only Tue · Dinner was asked)"]);
+    expect(changedMeals(create(before), before, ["Tue · Dinner"])).toEqual([
+      "Tue · Dinner did not change",
+    ]);
+    expect(changedMeals([], swapped, ["Tue · Dinner"])).toEqual([
+      "no earlier plan to compare with",
+    ]);
   });
 
   it("says when a case names slugs the corpus lacks", () => {

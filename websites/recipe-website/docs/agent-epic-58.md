@@ -1268,6 +1268,322 @@ Scope: plan phase 5.
 
 ### Results
 
+Branch `agent/58e2-plan-curator`. No new MCP tool (59 / 45 stay), no job
+kind, no `indexVersion` change, no content-repo write.
+
+**What landed** (paths under `websites/recipe-website/`):
+
+- **The day grid** — `editor/src/curator/PlanDaysCard.tsx`, in place of
+  58e1's plain list and the plan card's rows for a days outcome:
+  - a real table (`<caption>`, a column header a day, a row header a
+    meal, the day totals in its `<tfoot>`), scrolling sideways in its own
+    focusable region on a phone with the meal names held at its left edge
+    (De2-1);
+  - each cell: the dish, linked; "×N portions" on a cook; "from Mon's
+    Chili" on leftovers; "uses Sun's Chili" on a component's user; "side";
+    "not counted"; an empty meal is "—" with "nothing planned" for a
+    screen reader;
+  - the totals a person: calories, protein and every daily target's
+    nutrient, each marked meets (✓) or misses (✗) by shape, colour and
+    words ("misses “at least 120 g protein”", screen-reader text and a
+    title), with a legend;
+  - below it, what to cook each day, the shortfalls and what was assumed
+    (taken out of the card's Heads up so nothing is said twice); above
+    it, on a follow-up, **What changed**, a line a meal.
+  - A follow-up of a saved plan shows the same grid inside 56c's
+    Before/After card (`ReplacePlanCard`).
+- **Chips for the plan** — `WishChips` with `mode="plan"` above a days
+  plan (`RunView`): targets, skipped meals, diet, people, days, leftovers,
+  a component. No Must toggle (De2-6); a chip from My days says "from My
+  days". **Run again** sends the same ask with `intent: "plan"` and the
+  chips (a follow-up's: after the run it followed, Dd6).
+  - The outcome's chips (`planChips`) are the ask's wishes, then "7 days"
+    and — said, or from My days — "for 2", and "no leftovers" from My days.
+  - `readWish` reads a people count ("for 2", "for 2 now", "serves 4") as
+    a new `about: "people"`; `WISH_BY` gains `settings`.
+  - A run given chips (De2-7) takes the days, the people, leftovers, the
+    skipped meals and a component from the chips; the words still give the
+    meals named, the start, a leftovers window and a cook budget.
+- **Plan follow-ups plan again** — `intents/planChain.ts` (which
+  conversation; light) and `intents/planFollow.ts` (the rerun):
+  - `planChain` walks up as 57d's `onlineChain` does; the first run with
+    an intent of its own decides: a days plan (or a follow-up of one that
+    read nothing). Where it stands: saved (its `group_create` applied, by
+    57c's `savedPlan`, or a follow-up's Replace applied) or held.
+  - `followUpIntent` (and `intentAtStart`, `settleIntent`, `runAgentJob`,
+    `startAgentRun`) gives a follow-up the plan intent `by: "follow-up"`
+    ("Planned again" on the page, "planned again" in the CLI) only when it
+    asks something of the plan (De2-10): `intent: "plan"`, the plan's
+    chips sent, or at least one change read (`followsPlanAsk`, in the
+    light `intents/planFollowRead.ts`, asked the same way by `job.ts` and
+    `runs.ts`). "Thanks" or "now find soups online" go on as before 58e2:
+    the open loop (Db2). `intent: "plan"` on a follow-up of anything else
+    is refused (400). Online still comes first.
+  - `readPlanFollow` reads the follow-up in code, clause by clause
+    (De2-2): "swap Tuesday's dinner (for something vegetarian)", "replace
+    the bo ssam", "make Thursday vegetarian", "I'm skipping lunch on
+    Friday", "use the chili for one more meal", "add snacks", "drop the
+    protein target", "less sodium" / "more protein" / "fewer calories"
+    (De2-4), "no fish", "for 2 now", any other wish `readWish` reads; "thanks"
+    and the like are passed over.
+    - A clause naming a day is about that day (De2-11): "no meat on
+      Monday" makes Monday's meals "made without meat" (judged), "skip
+      breakfast on weekends" skips Saturday's and Sunday's, and every day
+      named counts ("no lunch on Friday or Saturday", "skip Friday lunch
+      and Saturday dinner"; days named together stay one clause). One no
+      meal-level rule reads is unread, with why ("a target holds for every
+      day") — never a wish for the whole plan.
+    - "Swap Mon and Tue dinners" / "swap Monday's dinner with Tuesday's"
+      trades the two meals (De2-12); "change Tuesday to Thursday" or "…
+      for lunch" is unread with a hint — a weekday or a meal is never what
+      a dish is swapped for.
+  - `planWishChanges` sets them beside the earlier chips through
+    `mergeWishes`: a wish replacing one of its subject (the same nutrient,
+    people, days, leftovers, or meal) is `proposed-change` (was → now),
+    a new one `proposed-add`, a dropped one `proposed-drop`; "add snacks"
+    drops "no snacks". `structureFrom` turns the chip changes into the
+    plan's days, meals, people and leftovers.
+  - **The rerun** (De2-3): every meal the follow-up doesn't touch is
+    pinned (`pinsOf` → `planDays`' new `pinned`); a swapped dish is kept out
+    (`exclude`); a swap's "for something vegetarian" and "make Thursday
+    vegetarian" limit those meals to what the judge passes (`only`, ≤ 24 a
+    role); a skipped meal is left out on its day (`skip`); one more meal of
+    a cook pins the next free lunch or dinner in its window to it. A new
+    diet judges the kept dishes and plans again the meals it rules out; a
+    changed target plans again the days that would miss it with their kept
+    meals (a trial run with no search). Seeded by the first ask and the
+    follow-up.
+  - **The answer**: "I planned it again with your changes, keeping every
+    other meal as it was", **What changed** (`planDaysDiff`: "Tue dinner:
+    Bo Ssam → Chicken Tinga", "Fri lunch: Bo Ssam → skipped", "For 2 now
+    (was 1): …"), then the days as 58e1 says them.
+  - **The write** (De2-5): one new held `group_create`, never
+    auto-approved; when the plan before was saved, 56c's two alternatives
+    instead — **Replace** (a `group_set_items` of the new days, built in
+    code and held against the plan's items as they are now) or **Save as
+    a new plan**. A run that writes as it goes (the CLI) holds neither and
+    says so.
+  - A follow-up it can't read holds nothing and names the words, with
+    examples of what it reads (57a's rule); one part read and one not
+    (De2-2) holds nothing too, names the unread part and says to send it
+    on its own.
+  - **What the follow-ups said of single meals is kept** (De2-13): the
+    meals skipped, the dishes swapped out and the meals made something
+    (their judged lists) are stored in the plan's `basis` and merged each
+    time, so "skip Friday lunch" then "less sodium" keeps Friday's lunch
+    skipped.
+  - **An earlier plan still held is superseded** (De2-5): the rerun's
+    `group_create` takes its name and slug and is stamped `supersedes:
+{job, call}` (`planChain` reads the earlier run's pending create).
+    The review saves one version at most — in one Save or across Saves,
+    and from the earlier run's own review too (`supersedeGroups`, a
+    cross-run `alternativePairs`; `laterVersions` reads the follow-ups of
+    the run reviewed). The review marks the older `supersededBy`: the
+    panel says "Older version — planned again below" (or "in a later
+    follow-up") and starts it unticked, its card says so, and both keep
+    their Save.
+- **The planner** (`common/util/planDays.ts`): `DaysInput` gains `pinned`
+  (`PlanPin`: a cook, a component's cook, leftovers of a meal, a
+  component's user; and its side), `exclude`, `only` and `skip`. A pinned
+  meal is placed first and never moved (its side neither); a kept leftover
+  eats whatever is cooked at its meal now; a pinned component is not
+  placed again; a meal with its own list takes only leftovers on it; a
+  leftover whose meal is gone is left empty, never pointing at nothing.
+  58e1's tests are unchanged and pass.
+- **`PlanDaysOutcome`** gains each dish's `part` (main / side / dish),
+  `basis` (how the plan was read: the days, start, slots, people,
+  leftovers, window, budget, desserts, components — what a follow-up
+  reruns from) and, on a rerun, `changes`. `runPlanDays` is now its
+  steps as exported functions (`resolveDaysRead`, `componentUsers`,
+  `daysPool`, `daysOutcome`, `daysAssumed`, `holdDaysPlan`), shared with
+  the rerun.
+- **Settings › My days** (`/settings/my-days`, under You in the settings
+  nav, on every role): the meals in a day (and your own, "pre-workout"),
+  people, daily targets as wishes (one a line), leftovers on or off, how
+  many days they keep, cooks a week; Save, and **Use the defaults**.
+  - `controller/agent/myDaysCheck.ts` (pure: `parseMyDays`,
+    `targetProblem`, `cookBudgetFor`) and `myDays.ts` (`readMyDays`,
+    `writeMyDays`, `clearMyDays`): `settings.json`'s `myDays`, as 53b's
+    preferred sources are; checked when read (De2-8).
+  - A days ask: My days' meals, people, leftovers, window and budget stand
+    in for what the words don't say, and its targets for a nutrient they
+    don't name — never over a run's given chips. The chips say "from My
+    days", and the answer's Assumed says what came from there. A nutrient
+    the ask names stands in for My days' target of that nutrient only
+    (review 8); the others still apply.
+- **The grid's dish links** are `inline-flex min-h-6` (24 px, WCAG 2.2's
+  target size); `sameDish` moved to `common/util/dishNames.ts` (re-exported
+  by the planner) so the follow-up reader needs no planner.
+- **Cases** w4 and w5 (`curator-cases.json`, pinned in
+  `curatorCases.test.ts`), the days kind taking `follow` + `changes` (w4)
+  and `addWishes` (w5):
+  - **w4**: case w, then "Swap Tuesday's dinner for something
+    vegetarian" as a follow-up: intent plan by follow-up; Tue · Dinner
+    changed, to a dish the judge passed as vegetarian (the outcome's
+    `days.edited`, read by `editedOf`), and no other meal but one eating
+    from it (`changedMeals`, against the first run's held plan); targets
+    met or said.
+  - **w5**: case w, then its chips with "no snacks" added, run again as
+    the page sends it: lunch and dinner only.
+
+**Decisions** (amendments, 58e2):
+
+- **De2-1 — the grid scrolls, it doesn't stack.** Under ~600 px the table
+  scrolls sideways inside its own labelled, focusable region, the meal
+  names sticky at its left. Stacking by day would need a second DOM or
+  `display: block` on the table's parts, which drops the row and column
+  headers for a screen reader; one real table serves every reader.
+- **De2-2 — a follow-up is read in code, with no model call.** Each
+  clause is a wish change or a meal edit. A clause it can't read holds
+  nothing and is named, as 57a's unread line does — never a guess. A
+  mixed follow-up (one part read, one not) holds nothing either, names the
+  unread part and says to send it on its own line or ask.
+- **De2-3 — what a follow-up keeps.** Every meal it doesn't touch is
+  pinned. A kept leftover follows its meal, so "swap Tuesday's dinner"
+  also changes Wednesday's lunch that ate it. A swapped dish stays out of
+  the rest of the plan. A new diet replans only the meals whose dishes the
+  judge rules out; a changed target replans only the days that would miss
+  it (their component's cook stays).
+- **De2-4 — "less" and "more".** With a target, a fifth less or more
+  ("at most 2,300 mg sodium" → "at most 1,840 mg sodium"; "at least 120 g
+  protein" → "at least 144 g"); calories move their range a tenth. With
+  none, "low X" / "high X" (the label's daily value, De6). Either replaces
+  the earlier wish, shown as changed.
+- **De2-5 — the write.** Unsaved: one new held `group_create` under the
+  earlier plan's name and slug, stamped `supersedes` the earlier held
+  call; the review saves one of the versions at most (a free slug would
+  let both save under near-identical names and break 55c's "my X plan").
+  The older keeps its Save, marked "Older version". Saved: Replace (held
+  against the items as they are now) or Save as a new plan, 56c's card.
+  Never auto-approved (53b approves only online imports).
+- **De2-6 — no Must toggle on a plan's chips.** The planner holds every
+  wish as a target or a filter and says a shortfall; there is no "nice to
+  have" for it to weigh. The chips keep 58d's Edit, Remove, Add, Run
+  again and proposals.
+- **De2-7 — a run given chips.** The chips say the skipped meals, how
+  many meals a day, leftovers, the days, the people and the component; the
+  words say the meals named, the start, a leftovers window and a budget.
+  Removing a days or people chip falls back to the words.
+- **De2-8 — My days is the editor's, not the content's.** `settings.json`
+  (`myDays`), checked when read; nothing saved (or a value that no longer
+  passes) is the planner's own defaults, so a plan is as 58e1 made it. Its
+  targets are laid on as must chips `by: "settings"`, each but one of a
+  nutrient the ask names (that one the ask's); a run's chips win over all. The cook budget is a week's; a plan of N days takes
+  N/7 of it, rounded up.
+- **De2-9 — `planChain` is light.** `job.ts` and `runs.ts` read it before
+  any plan runs, so it holds no planner and no nutrition seed; the rerun
+  (`planFollow.ts`) is loaded with the intents. So is the reader
+  (`planFollowRead.ts`), which they ask too (De2-10).
+- **De2-10 — a follow-up plans again only when it asks something of the
+  plan**: `intent: "plan"`, chips sent, or at least one change read.
+  Anything else — "thanks", "now find soups online" — is the open loop, as
+  before 58e2; the page's start answer uses the same rule, so it never
+  says "Planned again" while the loop runs.
+- **De2-11 — a clause naming a day is that day's.** A meal-level rule
+  (skip, swap, trade, make, one more meal) reads it, or it becomes a
+  `makes` for the days and meals it names (a diet, or something left out:
+  "made without meat"), or it is unread. Never a whole-plan wish.
+- **De2-12 — "swap A and B" trades two named meals** (each kept meal
+  moved, its side with it; a meal eating from a traded one follows what
+  is cooked there now). "Replace A and B" plans both again. A trade that
+  would eat a meal before it is cooked plans both again, said in Assumed.
+  A weekday or a meal is never the dish wanted ("change Tuesday to
+  Thursday" is unread: moving a day is not supported).
+- **De2-13 — the follow-ups' meal edits are the plan's.** Skips, dishes
+  swapped out and meals' judged lists live in `basis` and carry to every
+  later follow-up; a new edit of a meal replaces its old list. A new
+  diet's judged-out dishes are not kept (the diet chip says it).
+
+**Tests** (stand-ins only, never a real model):
+
+- `test/curatorPlanFollow.test.ts` (new, 24):
+  - the planner's pins: every kept meal kept, the swapped meal planned
+    again without its dish and its leftover following; `only`; `skip`; a
+    kept leftover of a meal that is gone;
+  - `readPlanFollow` over the brief's follow-ups, a dish by name, a
+    dropped target, "more protein", "fewer calories", an unread clause;
+  - `planWishChanges` (a change, an add, a drop, My days' kept),
+    `structureFrom`, `planDaysDiff`;
+  - `parseMyDays` (defaults, normalising, 13 refusals), `targetProblem`,
+    `cookBudgetFor`; `readDaysWords` over My days and over given chips;
+    `withMyDaysTargets`, `planChips`; `readWish` for people;
+    `checkWishes` taking `by: "settings"`;
+  - `followUpIntent` / `intentAtStart` for a plan's follow-up;
+  - end to end through `runAgentJob`: a follow-up swapping one dinner for
+    something vegetarian (the judge's stand-in passes only the meatless;
+    w4's scorer `changedMeals` finds nothing else changed and the new dish
+    one the judge passed; What changed; never approved by the curator, with
+    a preferred site and its approval on); a mixed follow-up holding
+    nothing and naming its unread part; "now find soups online" and
+    "thanks" going to the open loop; a saved plan offered Replace
+    (`group_set_items` with `expectItems`, then `group_create`) and that
+    Replace failing once the plan changed; an unsaved plan superseded —
+    `supersededBy` in both runs' reviews, both versions refused in one
+    Save and across Saves; a skipped meal kept through a second
+    follow-up; a chip edit with "no snacks" (w5's shape);
+  - review 1–8's reader: a day-scoped clause ("no meat on Monday", "no
+    fish on friday", "skip breakfast on weekends", every day named, a
+    day's target unread), "change Tuesday to Thursday" refused, trades,
+    `followsPlanAsk`; `withMyDaysTargets` per nutrient.
+- `test/curatorCases.test.ts`: w4 and w5 pinned, the days kind's new
+  refusals, `changedMeals`.
+- `test/curatorIntents.test.ts` and `test/curatorOnlineFollow.test.ts`: a
+  follow-up's refused intent is now shown with `mine` (`plan` continues a
+  days plan); the refusal names the plan.
+- Playwright, `curator-intents.spec.ts`: "58e2: a whole-day plan as a day
+  grid" (stubbed run: headers, cells, the footer's marks, cooking,
+  shortfalls and assumed said once, axe; chips with no Must and "from My
+  days"; add "no fish", Run again's `POST /api/agent` as `{prompt, intent:
+"plan", wishes, hold}`) and "58e2: a follow-up planned again" (What
+  changed, the new cell, axe; remove "2 days", Run again with `runId` the
+  plan before). `my-days.spec.ts` (new): defaults, a refused target, save,
+  reload, Use the defaults, axe.
+
+**Gates run locally** — review round (MemAvailable 1.2 GB, so none:
+CI is the gate, D7; the reader checked by a `tsx` probe of the pure
+functions). First round (MemAvailable 6.2–8.7 GB at the time, through
+`heavy.sh`): `pnpm --filter recipe-editor typecheck` clean; vitest on the
+five touched files 155/155 (`curatorPlanFollow` 17/17,
+`curatorPlanDays`, `curatorCases`, `curatorWishes`, `planDays`).
+The full vitest suite is CI's (the local run waited on memory). The export's `tsc`, Playwright and any baseline are CI's.
+Screenshots: the settings nav gains "My days", so a settings page's
+baseline may move; taken from CI's render if one does.
+
+**Roger to confirm:**
+
+- A follow-up's words it can't read hold nothing (De2-2), rather than a
+  rerun with the rest.
+- Swapping a dinner also changes the lunch that ate its leftovers (De2-3).
+- "Less sodium" is a fifth under the target (De2-4); calories a tenth.
+- A plan's chips have no Must toggle (De2-6).
+- An unsaved plan followed up is superseded: two held versions under one
+  name, the newer ticked, one saved at most (De2-5).
+- My days sits under You in the settings nav, on the Pi too.
+- A follow-up that asks nothing of the plan goes to the open loop, not a
+  "couldn't read" answer (De2-10).
+- "No meat on Monday" is judged "made without meat" for Monday's meals,
+  breakfast included (De2-11).
+- "Swap A and B" trades; "replace A and B" replans both (De2-12).
+- A dish swapped out stays out of every later follow-up's plan (De2-13).
+
+**Traps (58e2)**
+
+- **A dish's `part`** is new in 58e2; an outcome from 58e1 has none, and
+  `pinsOf` reads a meal's first dish as its main and the next as its
+  side.
+- **Given chips, the words' skipped meals are not read** ("I skip
+  breakfast" in the ask, its chip removed, puts breakfast back). A test of
+  a run given chips must send the slot chips it means.
+- **`onlineChain` is asked first**; `planChain` only when the
+  conversation is no online search. A follow-up that names a plan to take
+  a dish off or to replace still takes 55c's and 56c's paths.
+- **Two versions share a slug.** `planCallFor` takes the last matching
+  `group_create`, so a follow-up's card is its own call and not the older
+  one; a test that looks a plan's call up by slug must do the same.
+- **"and" between days** is joined before the follow-up is cut into
+  clauses ("Friday or Saturday" → "friday & saturday"); a reader rule that
+  splits on "&" sees the parts (`partCells`).
+
 ## 58c — The page's own nutrition label
 
 Scope: plan phase 6.

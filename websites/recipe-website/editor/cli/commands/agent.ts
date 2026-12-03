@@ -297,7 +297,9 @@ export const agentCommand: CommandDef<AgentRunOutcome> = {
           : outcome.intent.by === "default"
             ? "the default"
             : outcome.intent.by === "follow-up"
-              ? "searched again"
+              ? outcome.intent.id === "plan"
+                ? "planned again"
+                : "searched again"
               : `guessed by the ${outcome.intent.by === "model" ? "model" : "rules"}`;
       lines.push(
         `intent: ${INTENT_LABELS[outcome.intent.id]} (${how}${outcome.intent.why ? `: ${outcome.intent.why}` : ""})${outcome.intent.fellBack ? ` — ${outcome.intent.fellBack}` : ""}`,

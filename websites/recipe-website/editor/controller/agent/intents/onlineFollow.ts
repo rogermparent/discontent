@@ -103,7 +103,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-function specOf(meta: JobMeta): {
+export function specOf(meta: JobMeta): {
   continues?: string;
   prompt?: string;
   intent?: string;
@@ -122,7 +122,7 @@ function specOf(meta: JobMeta): {
   };
 }
 
-function resultOf(meta: JobMeta): {
+export function resultOf(meta: JobMeta): {
   intent?: IntentChoice;
   outcome?: Record<string, unknown>;
 } {
@@ -140,7 +140,7 @@ function resultOf(meta: JobMeta): {
  * stored none (it failed or was cancelled), the one its transcript's start
  * record names, else the one its spec asked for by name.
  */
-async function intentOf(
+export async function intentOf(
   dir: string,
   meta: JobMeta,
 ): Promise<IntentChoice | undefined> {
@@ -175,7 +175,10 @@ function searchedOnline(
  * A follow-up that only carried the conversation on: no intent of its own
  * (the page and the CLI send none), or 51b's Db2 loop.
  */
-function carriedOn(meta: JobMeta, intent: IntentChoice | undefined): boolean {
+export function carriedOn(
+  meta: JobMeta,
+  intent: IntentChoice | undefined,
+): boolean {
   if (!specOf(meta).continues) return false;
   return (
     intent === undefined ||

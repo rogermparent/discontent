@@ -1314,10 +1314,11 @@ describe("a follow-up to an online run, end to end", () => {
   });
 
   it("takes online by name on a follow-up, and refuses another intent", async () => {
+    /* 58e2: `plan` continues a whole-day plan, so `mine` is the refused one. */
     const refused = await startAgentRun(ctx, {
       prompt: "more",
       runId: "x",
-      intent: "plan",
+      intent: "mine",
     }).catch((error: unknown) => error);
     expect(String((refused as Error).message)).toMatch(
       /follow-up continues the conversation/,
