@@ -47,6 +47,10 @@ import {
 import { notRecipeHost } from "../websites/recipe-website/editor/controller/agent/intents/text";
 import { heldCalls } from "../websites/recipe-website/editor/controller/agent/held";
 import {
+  applyReview,
+  claudeRunsIn,
+} from "../websites/recipe-website/editor/controller/agent/review";
+import {
   historyOf,
   readTranscriptText,
   transcriptRecords,
@@ -540,6 +544,8 @@ function standInChat(answers: Record<string, unknown>) {
 async function run(
   prompt: string,
   chat: ReturnType<typeof standInChat>["chat"],
+  /** 58h: more of the spec (`model: "claude"`). */
+  extra: Partial<AgentJobSpec> = {},
 ): Promise<{ result: AgentJobResult; records: TranscriptRecord[] }> {
   const spec: AgentJobSpec = {
     kind: "agent",
@@ -547,6 +553,7 @@ async function run(
     prompt,
     hold: true,
     intent: "online",
+    ...extra,
   };
   const outcome = await runJob(
     {
@@ -867,10 +874,174 @@ describe("58f's breakfast run: short queries, the junk unread (Dg1, Dg3)", () =>
     /* …and the wishes still go to the judge. */
     expect(calls[1].user).toContain("A. at least 25g protein per serving");
     expect(calls[1].user).toContain("B. make-ahead friendly");
-    expect(heldUrls(records)).toEqual(pages);
+    /* 58h (Dh1): the protein floor is a must, so the two picks the judge
+     * says miss it are left out (58h's breakfast run held a 12 g pick);
+     * "make-ahead friendly" stays nice. */
+    expect(heldUrls(records)).toEqual(pages.slice(0, 2));
     const outcome = result.outcome as OnlineOutcome;
+    expect(
+      outcome.wishes?.map((wish) => [wish.text, wish.kind, wish.by]),
+    ).toEqual([
+      ["at least 25g protein per serving", "must", "ask"],
+      ["make-ahead friendly", "nice", "ask"],
+    ]);
+    expect(outcome.unfit?.map((item) => item.url)).toEqual(pages.slice(2));
+    expect(result.text).toContain("**Left out: misses what you asked for**");
+    expect(result.text).toContain(
+      "Only 2 of the pages I read meet what you asked for (“at least 25g protein per serving”); I left out 2 that don't.",
+    );
     expect(outcome.junk).toBe(4);
     expect(outcome.searchJunk).toBeUndefined();
+  });
+});
+
+/** A JSON-LD recipe page that states its own nutrition (58c's label). */
+function labelPage(
+  name: string,
+  ingredients: string[],
+  nutrition: Record<string, string>,
+): string {
+  const node = {
+    "@context": "https://schema.org",
+    "@type": "Recipe",
+    name,
+    description: `${name}, a make-ahead breakfast.`,
+    recipeYield: "4 servings",
+    totalTime: "PT30M",
+    recipeIngredient: ingredients,
+    recipeInstructions: [{ "@type": "HowToStep", text: "Bake and serve." }],
+    nutrition: { "@type": "NutritionInformation", ...nutrition },
+  };
+  return `<!doctype html><html><head><title>${name}</title><script type="application/ld+json">${JSON.stringify(node)}</script></head><body><h1>${name}</h1></body></html>`;
+}
+
+describe("58h (Dh1): a nutrient floor in a first search is a must", () => {
+  it("reads the page's own label over the judge's word, and leaves out a pick under the floor", async () => {
+    /* 58h's breakfast run: Cottage Cheese Breakfast Rounds at 12 g. */
+    const rounds = await page(
+      "rounds",
+      labelPage(
+        "Cottage Cheese Breakfast Rounds",
+        ["1 cup cottage cheese", "2 eggs"],
+        { calories: "180 kcal", proteinContent: "12 g" },
+      ),
+    );
+    const bites = await page(
+      "bites",
+      labelPage("Egg White Bites", ["12 egg whites", "1 cup cottage cheese"], {
+        calories: "220 kcal",
+        proteinContent: "30 g",
+      }),
+    );
+    const burritos = await page(
+      "burritos",
+      labelPage("Turkey Breakfast Burritos", ["8 eggs", "1 lb turkey"], {
+        calories: "410 kcal",
+        proteinContent: "28 g",
+      }),
+    );
+    await searchOf({
+      "high-protein breakfast recipe": [rounds, bites, burritos].map(
+        (url, index) => ({
+          title: [
+            "Cottage Cheese Breakfast Rounds",
+            "Egg White Bites",
+            "Turkey Breakfast Burritos",
+          ][index],
+          url,
+          snippet: "A high-protein breakfast with eggs.",
+        }),
+      ),
+    });
+    const { chat, calls } = standInChat({
+      intent_online_ask: {
+        subject: "high-protein breakfast",
+        count: 2,
+        constraints: ["at least 25 g protein a serving"],
+      },
+      /* The judge is wrong both ways: the rounds "meet" it, the burritos
+       * don't — each page's label says otherwise. */
+      intent_online_pick: {
+        picks: [
+          { n: 1, why: "cottage cheese rounds", meets: ["A"] },
+          { n: 3, why: "turkey burritos", meets: [] },
+        ],
+      },
+    });
+    const { result, records } = await run(
+      "Find 2 high-protein breakfast recipes I don't already have, at least 25 g protein a serving",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    /* The judge sees each page's label for the nutrient asked about. */
+    const pick = calls.find((call) => call.schemaName === "intent_online_pick");
+    expect(pick?.user).toContain("A. at least 25 g protein a serving");
+    expect(pick?.user).toContain("the page's label: 12 g protein a serving");
+    expect(pick?.user).toContain("the page's label: 30 g protein a serving");
+    /* The label decides: the burritos (28 g) and the bites (30 g) held,
+     * the rounds (12 g) left out. */
+    expect(heldUrls(records)).toEqual([burritos, bites]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.wishes).toEqual([
+      expect.objectContaining({
+        text: "at least 25 g protein a serving",
+        kind: "must",
+        about: "nutrient",
+      }),
+    ]);
+    expect(outcome.unfit).toEqual([
+      {
+        url: rounds,
+        name: "Cottage Cheese Breakfast Rounds",
+        misses: ["at least 25 g protein a serving"],
+        judged: true,
+        stated: { "at least 25 g protein a serving": "12 g protein" },
+      },
+    ]);
+    expect(result.text).toContain(
+      "misses “at least 25 g protein a serving” (12 g protein a serving)",
+    );
+    expect(said(records)).toMatch(
+      /Leaving out “Cottage Cheese Breakfast Rounds” from \S+: it misses “at least 25 g protein a serving” \(12 g protein a serving\), which you asked for\./,
+    );
+  });
+
+  it("holds none rather than a pick under the floor, and says so", async () => {
+    const rounds = await page(
+      "rounds",
+      labelPage(
+        "Cottage Cheese Breakfast Rounds",
+        ["1 cup cottage cheese", "2 eggs"],
+        { calories: "180 kcal", proteinContent: "12 g" },
+      ),
+    );
+    await searchOf({
+      "high-protein breakfast recipe": [
+        {
+          title: "Cottage Cheese Breakfast Rounds",
+          url: rounds,
+          snippet: "A high-protein breakfast with eggs.",
+        },
+      ],
+    });
+    const { chat } = standInChat({
+      intent_online_ask: {
+        subject: "high-protein breakfast",
+        count: 1,
+        constraints: ["at least 25 g protein a serving"],
+      },
+      intent_online_pick: {
+        picks: [{ n: 1, why: "cottage cheese rounds", meets: ["A"] }],
+      },
+    });
+    const { result, records } = await run(
+      "Find a high-protein breakfast recipe I don't already have, at least 25 g protein a serving",
+      chat,
+    );
+    expect(heldUrls(records)).toEqual([]);
+    expect(result.text).toContain(
+      "The one page I read doesn't meet what you asked for (“at least 25 g protein a serving”), so I held nothing rather than a recipe that misses it.",
+    );
   });
 });
 
@@ -1018,5 +1189,147 @@ describe("58g review: the readings' edges", () => {
     expect(said(records)).toContain(
       "…and 4 more on that list you already have.",
     );
+  });
+});
+
+describe("58h (Dh2): a Claude run's imports never load a local model", () => {
+  /* 58h's snacks run: a held pick's import asked the workstation's qwen3:8b,
+   * though the run was on Claude. Here the editor's own model is the local
+   * one (MODEL_URL) and Claude is beside it, as on the workstation. */
+  const CLAUDE_MESSAGES = "https://api.anthropic.com/v1/messages";
+  const LINES = ["1 cup peanut butter", "2 scoops vanilla protein powder"];
+  const STEPS = ["Stir everything together.", "Chill until firm."];
+
+  /**
+   * `fetch` as it was, but the Claude API answers one recipe and the local
+   * model refuses: what each was asked, and the Claude model named.
+   */
+  function stubModels() {
+    const real = globalThis.fetch;
+    const asked = { claude: [] as string[], local: 0 };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url =
+          typeof input === "string" || input instanceof URL
+            ? String(input)
+            : input.url;
+        if (url === CLAUDE_MESSAGES) {
+          const body = JSON.parse(String(init?.body)) as { model: string };
+          asked.claude.push(body.model);
+          return Response.json({
+            id: "msg_test",
+            type: "message",
+            role: "assistant",
+            model: body.model,
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  found: true,
+                  name: "Peanut Butter Protein Cups",
+                  ingredients: LINES,
+                  instructions: STEPS,
+                }),
+              },
+            ],
+            stop_reason: "end_turn",
+            usage: { input_tokens: 100, output_tokens: 50 },
+          });
+        }
+        if (url.startsWith(MODEL_URL)) {
+          asked.local += 1;
+          return new Response("no local model in a Claude run", {
+            status: 500,
+          });
+        }
+        return real(input, init);
+      }),
+    );
+    return asked;
+  }
+
+  /** A Recipe node with a name and no body: `auto` asks a model to read it. */
+  function bodilessPage(name: string): string {
+    const node = {
+      "@context": "https://schema.org",
+      "@type": "Recipe",
+      name,
+      description: `${name}, a high-protein snack.`,
+    };
+    return `<!doctype html><html><head><title>${name}</title><script type="application/ld+json">${JSON.stringify(node)}</script></head><body><h1>${name}</h1><h2>Ingredients</h2><ul>${LINES.map((line) => `<li>${line}</li>`).join("")}</ul><h2>Instructions</h2><ol>${STEPS.map((step) => `<li>${step}</li>`).join("")}</ol></body></html>`;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads a held pick with the run's Claude, then saves it with Claude too", async () => {
+    vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "sk-ant-test-58h");
+    vi.stubEnv("RECIPE_LLM_CLAUDE_MODEL", "");
+    const cups = await page(
+      "protein-cups",
+      bodilessPage("Peanut Butter Protein Cups"),
+    );
+    await searchOf({
+      "protein snack recipe": [
+        {
+          title: "Peanut Butter Protein Cups",
+          url: cups,
+          snippet: "A no-bake protein snack.",
+        },
+      ],
+    });
+    const asked = stubModels();
+    const { chat } = standInChat({
+      intent_online_ask: {
+        subject: "protein snack",
+        count: 1,
+        constraints: [],
+      },
+      intent_online_pick: { picks: [{ n: 1, why: "peanut butter cups" }] },
+    });
+    const { result, records } = await run(
+      "Find a protein snack recipe I don't already have",
+      chat,
+      { model: "claude" },
+    );
+    expect(result.stopReason).toBe("done");
+    /* The run was on Claude, and said so in its start record. */
+    expect(claudeRunsIn(records)).toEqual(new Set([records[0].job]));
+    /* The held dry run read the page with Claude, never the local model. */
+    expect(heldUrls(records)).toEqual([cups]);
+    expect(asked.local).toBe(0);
+    expect(asked.claude.length).toBeGreaterThan(0);
+    expect(new Set(asked.claude)).toEqual(new Set(["claude-sonnet-5"]));
+
+    /* Save: the person's approval runs the import as the run would. */
+    const [held] = heldCalls(records);
+    const after = await applyReview(
+      records[0].job,
+      [{ call: held.id, apply: true }],
+      { ctx, dir, testing: { allowHosts: ["127.0.0.1"] } },
+    );
+    expect(after.calls.map((call) => call.state)).toEqual(["applied"]);
+    /* Its reading is Claude's — read again, or the dry run's kept one (38c,
+     * keyed by the model: a local key would have missed it and asked
+     * MODEL_URL) — and the local model is still never asked. */
+    expect(asked.local).toBe(0);
+    expect(new Set(asked.claude)).toEqual(new Set(["claude-sonnet-5"]));
+  });
+
+  it("knows a local run's records from a Claude run's", () => {
+    const start = (job: string, api: "anthropic" | "ollama") =>
+      ({
+        t: "2026-12-03T10:00:00.000Z",
+        type: "start",
+        job,
+        model: api === "anthropic" ? "claude-sonnet-5" : "qwen3.5:9b",
+        api,
+        tools: [],
+      }) as TranscriptRecord;
+    expect(
+      claudeRunsIn([start("01A", "ollama"), start("01B", "anthropic")]),
+    ).toEqual(new Set(["01B"]));
   });
 });

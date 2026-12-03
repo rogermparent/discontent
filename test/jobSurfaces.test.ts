@@ -25,9 +25,11 @@ import { errorResponse } from "../websites/recipe-website/editor/controller/cura
 import {
   retrySpecFor,
   runSpec,
+  startedInClaudeRun,
   syncWorthRecording,
   type JobSpec,
 } from "../websites/recipe-website/editor/controller/jobs/kinds";
+import { withClaudeRun } from "../websites/recipe-website/editor/controller/llm/agentContext";
 import type { SyncResult } from "../websites/recipe-website/editor/controller/curation/sync";
 import {
   cancelJob,
@@ -767,6 +769,74 @@ describe("POST /api/jobs/<id>/retry", () => {
     /* Nothing was started. */
     const listed = await (await listRoute.GET(get("/api/jobs"))).json();
     expect(listed.jobs).toHaveLength(1);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* A Claude run's job, retried (58h review, Dh2)                         */
+/* ------------------------------------------------------------------ */
+
+describe("a Claude run's job, retried from /jobs (58h review, Dh2)", () => {
+  /** A local model configured, as on the workstation; no Claude key. */
+  function localOnly(): string[] {
+    vi.stubEnv("RECIPE_LLM_API", "");
+    vi.stubEnv("RECIPE_LLM_URL", "http://model.test:11434");
+    vi.stubEnv("RECIPE_LLM_MODEL", "qwen3:8b");
+    vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "");
+    const asked: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        asked.push(String(input instanceof Request ? input.url : input));
+        return new Response("no model here", { status: 500 });
+      }),
+    );
+    return asked;
+  }
+
+  it("marks a job a Claude run started, and no other", async () => {
+    const inRun = await withClaudeRun(undefined, () =>
+      runSpec({ kind: "form-text", text: "1 egg" }),
+    );
+    expect(startedInClaudeRun((await readJobMeta(dir, inRun.job))?.spec)).toBe(
+      true,
+    );
+    /* Its paste needed a model, and none local was asked. */
+    expect(inRun).toMatchObject({
+      message: expect.stringMatching(/never asks a local model/),
+    });
+    const outside = await runSpec({ kind: "form-text", text: "1 egg" });
+    expect(
+      startedInClaudeRun((await readJobMeta(dir, outside.job))?.spec),
+    ).toBe(false);
+  });
+
+  it("retries a Claude run's import as one: never the local model", async () => {
+    const asked = localOnly();
+    const meta = await plant({
+      spec: {
+        kind: "import-text",
+        contentDirectory,
+        text: "Pancakes\n\n1 cup flour\n1 egg\n\nWhisk and fry.",
+        options: { dryRun: true },
+        claudeRun: true,
+      },
+      kind: "import-text",
+      status: "failed",
+    });
+    const response = await retryRoute.POST(
+      post(`/api/jobs/${meta.id}/retry`),
+      params(meta.id),
+    );
+    expect(response.status).toBe(202);
+    const { job } = await response.json();
+    await Promise.all(afterTasks);
+    const again = await settled(job);
+    /* Read as the run would have: with no Claude for it, no model at all. */
+    expect(asked).toEqual([]);
+    expect(again.status).toBe("failed");
+    expect(again.error?.message).toMatch(/never asks a local model/);
+    expect(startedInClaudeRun(again.spec)).toBe(true);
   });
 });
 

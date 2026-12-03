@@ -485,6 +485,11 @@ was?}` and its enums; `WISHES_MAX` 12, `WISH_TEXT_MAX` 80.
   person's, and a must chip binds a first search too: a page that misses
   it is left out, and fewer (or none) is said, as 57e does for a
   follow-up. A wish for variety is always nice (no one page meets it).
+  - **Amended by 58h (Dh1):** a nutrient with a number ("at least 25 g
+    protein a serving", "under 400 calories") is **must** wherever it is
+    read from words, a first search's included, and a page's own label is
+    checked against it in code. Under the rule above, 58h's breakfast run
+    held a 12 g pick for a 25 g floor.
 - **Dd2 — Code reads a wish, not the client.** `about` and `value` are
   read from the words by `readWish`, wherever a wish comes from: the
   model, a chip or the CLI. A client's `about` and `value` are checked
@@ -594,7 +599,20 @@ hold}`.
 **Gates run locally:** none (D7: MemAvailable 1.6–1.8 GB). Prettier and
 ESLint on the changed files. A `tsx` check of `readWish`, `mergeWishes`
 (through `mergeFollowRead`), `checkWishes` and `outcomeWishes` printed
-the values the tests pin. CI is the gate.
+the values the tests pin. CI is the gate. Review fixes (memory freed up,
+through `heavy.sh`): `vitest run` of the 16 test files the changes touch
+(curatorWishes, curatorOnlineFollow, curatorOnlineSearch, jobSurfaces,
+curatorCases, llmContext, the plan, compound, intent, auto-approve, picks
+and search-fallback files) — 550 passed; `pnpm --filter recipe-editor
+typecheck` clean; ESLint on the changed files clean. Also `tsx` assertions
+of `readWish`, `nutrientNumbersMust`, `toggledWishKind` and
+`labelNotPerServing` on the tests' phrases.
+
+CI on `55cdcb14` (before the review fixes): lint, typecheck, unit tests and
+the main-checkout build passed — so the Dh2 end-to-end test's assumptions
+held (a bodiless Recipe node inspects without `partial`, Claude's stubbed
+reading passes the grounding guard and Save ends `applied`, the fetch
+stub's pass-through reaches the 127.0.0.1 pages and the SearXNG stand-in).
 
 **Traps**
 
@@ -2053,5 +2071,263 @@ printed the values the tests pin. CI is the gate.
   `onlineSearch.ts` stems its own way ("dishes" → "dish", "potatoes" →
   "potato"): compare a row's words only with `foodWords`' output, never
   with `nameWords`'.
+
+## 58h — What the real runs found
+
+Scope: from the real Claude runs of 2026-12-03 (claude-sonnet-5, the
+workstation on main `b75b0ecf`):
+
+- breakfast run `01M8XQ08FW94ZFKCT0W3B7SGRC` ("… at least 25 g protein a
+  serving") held Cottage Cheese Breakfast Rounds at 12 g, unmarked: the
+  floor was read as a nice wish (Dd1);
+- snacks run `01M8XQ08NEZESB9MYGRQT77T1F`: importing a held pick, the
+  workstation's extractor loaded the local qwen3:8b although the run was on
+  Claude. A transcription held the GPU, so the model ran on the CPU at
+  1 tok/s and the run was cancelled by hand. Its Peanut Butter Protein Cups
+  (7 g, under a 15 g floor) had the breakfast run's cause;
+- w03 on Claude: case x failed "0 imports proposed" (its stored ask lacked
+  58f's "that I don't already have", so `--intent auto` guessed `mine`), and
+  case v failed Air Fryer Pizza Rolls, a scratch dough of self-rising flour
+  and Greek yogurt, on a `mustUse` of yeast or baking powder.
+
+### Results
+
+**Built** (branch `agent/58h-real-runs`):
+
+- **A nutrient number is a must** (Dh1, `wishes.ts`, `intents/online.ts`).
+  - `nutrientWithNumber`: a wish `readWish` reads as a nutrient with an
+    amount ("at least 25 g protein a serving", "under 400 calories",
+    "between 20 and 30 g protein", "25 g protein"). "High protein" has no
+    number and stays as it was.
+  - `nutrientNumbersMust` makes those **must** wherever wishes are read from
+    words: a first search's read (`readAsk`), and a follow-up's merged list
+    (`readFollowUp`), which also lifts a nice one an outcome from before 58h
+    stored. A chip's kind (`by: "you"`, `settings`) is the person's and
+    stays; a run given its wishes still uses them as written (Dd4).
+  - **The page's own label decides where it speaks.** `readPage` keeps the
+    page's label (58c's `recipe.nutrition.perServing`, read off its JSON-LD
+    by `page_inspect`) on the candidate. `pageMeetsNutrient` checks "at
+    least", "at most" and "between" against it in code, units converted
+    (g ↔ mg; "sugar" is the page's "sugars"; added sugars no page states).
+    `meetsOf` takes the label's verdict over the judge's word, both ways;
+    an unjudged page (the backfill, a stand-in) fits a nutrient number only
+    when its label meets it. A page with no label, or none for that
+    nutrient, keeps the judge's word (as Dg5 does for a page without
+    ingredient lines).
+  - **The judge sees the label**: a page's facts gain "the page's label:
+    12 g protein a serving" for the nutrients the wishes name
+    (`labelFacts`); with no nutrient wish the prompt is unchanged.
+  - **"Enough" counts it**: a page whose label misses a must number doesn't
+    count towards the reads' "enough" (`fitting`), so the reads go on for
+    one that meets it; "The pages gave 1 of 3 that meet “at least 25 g
+    protein a serving”" says so.
+  - **Said with its number**: a page left out keeps `stated` (wish → "12 g
+    protein") on `outcome.unfit`, and the answer reads "misses “at least
+    25 g protein a serving” (12 g protein a serving)" — "misses", not "its
+    page doesn't show", when the label showed it. A first search's musts
+    read from words are "what you asked for" (heading "Left out: misses
+    what you asked for"); a follow-up's and a given chip's keep 57e's and
+    58d's words. Following 57e's rule: fewer, or none, said, never a pick
+    under the floor; and 53b's preferred-source approval never takes a pick
+    the label shows missing (`missesChecked`).
+  - The chips show it as **Must** (the outcome's wish is `kind: "must"`);
+    a chip the person toggles becomes theirs (`toggledWishKind`, below).
+- **A Claude run's imports never load a local model** (Dh2).
+  - **How an import picked its model before:** `applyLlm`,
+    `readPastedText`, `assertLlmMode`, `videoFetchOptions` and the kept
+    reading's key (`importReadingCache`) each defaulted to `llmConfig()`,
+    the editor's own `RECIPE_LLM_*` — qwen3:8b on the workstation, whatever
+    model the curator ran on; notes learning (47j) asked 47i's
+    `editModels()`, local first. The online plan reads with `llm: "off"`,
+    but a held pick's dry run, its Save and 53b's self-approval import with
+    the default `auto`, which asks the model when the page's Recipe node
+    has no body.
+  - **Now** `runAgentJob` runs a Claude run's work inside `withClaudeRun`
+    (`llm/agentContext.ts`, an `AsyncLocalStorage` beside 51a's
+    `withAgentModel`). Inside it `importConfigIn` swaps any local config
+    (Ollama or OpenAI-style) for the run's own Claude API config — or for
+    none, which reads as `off` does (JSON-LD and the parsers; `force` is not
+    refused, a paste is refused and says why). `importLlmConfig()` is the
+    new default of every import entry point above; `applyLlm` and
+    `readPastedText` apply the swap to a config handed in too.
+    `notesModels()` gives notes learning the Claude API alone.
+  - **A Save later** (`applyReview`) runs a held call from a Claude run
+    (its transcript's start record, `claudeRunsIn`) the same way, with
+    `editModels().claude` (`RECIPE_LLM_CLAUDE_API_KEY`, or the Pi's own
+    Claude), or none.
+  - **The backstop:** `onGpuLine` (every local call: `chat`, `chatTools`)
+    refuses inside a Claude run before the GPU line is taken, `LlmError
+("unconfigured", "a curator run on the Claude API never loads a local
+model")`, so a path this phase missed fails loudly instead of loading
+    a model.
+- **The GPU placement guard today** (epic 37's D6, 40a), as asked, not
+  changed: a local call takes the machine's `gpu` line (and its hooks),
+  makes the call, and only **after** the answer — or after the call's
+  180 s timeout — reads where the model sat (`/api/ps`, the amdgpu VRAM
+  counters). Below 100% on the GPU, with a GPU hook that ran, it unloads and
+  reloads once and asks again; otherwise it surfaces "the local model is
+  running on the CPU" (with why: the desktop, or another program holding
+  VRAM). Nothing reads free VRAM before the load, so a load while another
+  program holds the card runs on the CPU until the timeout. Refusing before
+  the load needs a VRAM check ahead of every local call and a fallback for
+  each caller (an import's `off`, Edit with AI's Claude, the curator's
+  loop): not small, so left for a backlog row. Dh2 keeps Claude runs off
+  that path entirely.
+- **Case x** (`curator-cases.json`): the ask is "Find 3 recipes that I
+  don't already have that use leftover chili as an ingredient, like chili
+  mac, …", as 58f's real ask said it; `--intent auto` now guesses `online`
+  (pinned in `curatorCases.test.ts`). Otherwise unchanged.
+- **Case v**: `mustUse` gains "self-rising flour" and "self-raising
+  flour"; the unscored notes stay. (A first draft also had "yogurt dough",
+  dropped in review: no ingredient line says it.) The scorer's `linesUse`
+  reads a hyphen as a space either side, so "self-rising flour" matches
+  "1 cup self-rising flour" and "self rising flour" (before, it folded the
+  hyphen away and matched neither).
+
+**Review fixes** (the orchestrator's review of `55cdcb14`):
+
+- **A stray number is no nutrient's** (`readWish`, medium). It took the
+  first number in the words, so "low calorie, ready in 30 minutes" and
+  "low-calorie 30-minute dinner" became "at most 30 kcal", "high protein,
+  5 ingredients or fewer" "at most 5 g protein" (inverted by "or fewer"),
+  and "high-protein for 4 people" "at least 4 g" — each then an enforced
+  must. Now a number counts only beside its nutrient (`nutrientNumberAt`):
+  a unit after it ("25 g", "400 calories", "1,800-calorie"), a nutrient's
+  words after it ("25 protein") or before it ("protein of 25 g", "calories
+  under 400"), and never when a count of something else follows it
+  (minutes, hours, ingredients, people, persons, servings, days, recipes,
+  meals, weeks, items; "20-30 minutes" as a range too). With no such
+  number, "low" / "high" decide before "or fewer" / "under", and the wish
+  is the non-numeric one it was before 58h: nice on a first search.
+- **The person's chip stays theirs** (medium). Ticking or unticking Must
+  changed only `kind` and left `by: "ask"`, so a typed follow-up's
+  `nutrientNumbersMust` lifted an unticked floor back to must.
+  `toggledWishKind` (used by `WishChips`) now makes the chip `by: "you"`,
+  as an edit already did (a Settings wish stays `settings`); the lift then
+  touches only wishes read from words — a follow-up's new ones, and an
+  earlier run's `ask` ones (a pre-58h outcome's nice floor).
+- **A Claude run's job, retried from /jobs, stays off the local model**
+  (minor). `retryJob` ran outside `withClaudeRun`, so a failed import of a
+  Claude run, retried, read with the local model. `startSpec` now marks a
+  job started inside a Claude run (`claudeRun: true` on the recorded spec,
+  `CLAUDE_RUN_KEY`; no handler reads it), and `retryJob` runs a marked
+  job's retry inside `withClaudeRun` with this editor's
+  `editModels().claude`, or none.
+- **A label that is the whole recipe's is not checked** (minor).
+  `labelNotPerServing`: a serving size that says the whole recipe ("1
+  recipe", "whole batch", "1 pan", "entire loaf", "total" — but not "1 slice
+  (1/12 of the cake)" or "1 whole egg"), a serving size that is the
+  recipe's whole yield ("12 cookies" of a recipe that makes 12), or kcal ×
+  the yield's servings over `WHOLE_RECIPE_KCAL_MAX` (20,000 kcal). Such a
+  label is left off the candidate, so no nutrient number is checked against
+  it and the judge decides, as for a page with no label; the judge's facts
+  say "the page's label may be the whole recipe's (…), not a serving's",
+  and the run says "Not checking “X”'s nutrition label against what you
+  asked: …" when a wish names a nutrient.
+- Case v's "yogurt dough" `mustUse` entry dropped (above).
+
+**Decisions**
+
+- **Dh1 — A nutrient with a number is a must, wherever it is read from
+  words** (amends Dd1). A number is a floor or a ceiling the person set,
+  not a nice-to-have: 58h's breakfast run held a 12 g pick for "at least
+  25 g protein". Where the page states its nutrition the code decides,
+  either way; where it doesn't, the judge does. A chip's kind stays the
+  person's, so flipping the chip to nice and running again still offers a
+  close pick, marked. A number counts only beside its nutrient (the review
+  fix above): a stray count ("30 minutes", "for 4 people") never makes a
+  "low calorie" or "high protein" a must.
+- **Dh2 — A Claude run's work never loads a local model.** Its imports read
+  with its Claude API config (the run's own; at a later Save, this
+  editor's `editModels().claude`), or with no model. A Claude run is chosen
+  to stay off the GPU, and the GPU may be someone else's. The Claude
+  reading costs a little outside the run's $1 budget (46d counts the run's
+  own turns); it is logged on the import's `llm.*` step as any Claude
+  reading is. A Retry from /jobs of a job the run started reads the same
+  way (the spec's `claudeRun` mark).
+- **Dh3 — A whole-number ask is met by a label's rounding**: "at least 25 g"
+  takes a label's 24.6 g (printed as 25 g) and not 24.4 g; a decimal ask
+  compares exactly. An "is" ("25 g protein"), a share ("10%") and added
+  sugars are the judge's. A label is a serving's unless it says otherwise
+  (the whole-recipe check above); a label that may be the whole recipe's is
+  the judge's too.
+
+**Roger to confirm:**
+
+- Dh1: "25 g protein" with no "at least" is a must too, judged by the
+  model only (the code checks floors, ceilings and ranges).
+- Dh2: a Claude run's import reads a bodiless page with Claude (a few cents
+  a page, outside the run's budget) rather than not at all. The other
+  choice is `off` always.
+- Dh2: a Save of a Claude run's held import, days later, also stays off the
+  local model, even when the GPU is free.
+- The placement guard: a pre-load VRAM check (refuse and fall back rather
+  than run on the CPU) — added as a backlog row (`backlog.md`).
+- The whole-recipe label check's limit, 20,000 kcal for a recipe's
+  servings together, and its serving-size words.
+
+**Tests** (stand-in model, stubbed `fetch`; never a real model):
+
+- `test/curatorWishes.test.ts`: `nutrientWithNumber` over numbers and not;
+  `nutrientNumbersMust` (the words' must, a chip's nice kept);
+  `pageMeetsNutrient` (floors, ceilings, ranges, g ↔ mg, sugars, the
+  rounding, and when it can't tell); `labelFacts`.
+- `test/curatorOnlineSearch.test.ts`:
+  - 58g's breakfast run now holds the two picks the judge says meet the
+    floor and leaves out the two that miss it, with the floor `must` and
+    "make-ahead friendly" `nice`, and "what you asked for";
+  - pages with JSON-LD labels (12, 30 and 28 g protein): the judge is
+    wrong both ways and the labels decide; the judge's prompt shows each
+    label; the 12 g page left out with "(12 g protein a serving)";
+  - one page under the floor: nothing held, said;
+  - a Claude run (`model: "claude"`, a local `RECIPE_LLM_URL` beside
+    `RECIPE_LLM_CLAUDE_API_KEY`): a bodiless page's held dry run reads with
+    Claude (a stubbed `api.anthropic.com`), and its Save too, the local
+    model never asked; `claudeRunsIn`.
+- `test/llmContext.test.ts`: `applyLlm` handed the local model reads with
+  the run's Claude; with no Claude it reads as `off` (and says so), `force`
+  isn't refused, a paste is; `importLlmConfig` and `notesModels` by the
+  run, the Pi's own Claude kept; the `onGpuLine` backstop refuses before
+  any request.
+- `test/curatorCases.test.ts`: case x's ask and its `online` guess, case
+  v's `mustUse`, a self-rising flour dough passing, `linesUse` with hyphens.
+- Review fixes: `test/curatorWishes.test.ts` — the four review phrases and
+  three more read with no number (and stay nice), numbers beside their
+  nutrient kept ("protein of 25 g", "calories under 400", "a 1,800-calorie
+  day", "between 20 g and 30 g protein"), a number with no nutrient beside
+  it an ingredient's; `toggledWishKind` (by "you", Settings kept, no lift);
+  `labelNotPerServing` over whole-recipe sizes, the whole yield, the
+  calorie limit and real servings. `test/curatorOnlineFollow.test.ts` —
+  a first search reads the floor must, the person unticks it and runs
+  again, and a typed follow-up keeps it nice. `test/jobSurfaces.test.ts` —
+  a job started in a Claude run is marked (and no other), and a marked
+  import retried through `/api/jobs/<id>/retry` asks no local model.
+
+**Gates run locally:** none (D7: MemAvailable 3.9–4.1 GB). Prettier and
+ESLint in the commit hook. `tsx` checks of `readWish` / `pageMeetsNutrient`
+/ `labelFacts` on the test's phrases, and of `applyLlm`, `assertLlmMode`,
+`readPastedText`, `importLlmConfig`, `notesModels` and the `chatJson`
+backstop inside and outside `withClaudeRun` (with `fetch` stubbed), printed
+the values the tests pin. CI is the gate.
+
+### Traps (58h)
+
+- **`AsyncLocalStorage` is the rule's carrier.** Work a Claude run starts
+  outside its async chain (a timer, a queue consumer in another process)
+  would not see `withClaudeRun`; the import seats run in-process and in
+  the chain today (51a's `withAgentModel` relies on the same). The
+  `onGpuLine` backstop only catches what runs inside the chain too.
+- A test that runs a Claude run end to end must stub `fetch` for
+  `https://api.anthropic.com` and pass every other request to the real
+  `fetch` (the 127.0.0.1 pages, the SearXNG stand-in): the curator's Claude
+  config always names the real API.
+- The kept reading (38c) is keyed by the model: a Claude run's import and a
+  local import of the same page keep separate readings.
+- **`by` is who set a wish's kind.** Any UI change to a chip's kind or
+  words must make it `by: "you"` (`toggledWishKind`, the edit), or a later
+  reading of words (`nutrientNumbersMust`) may overrule the person.
+- **A number in a wish's words is not its nutrient's by default.** Read it
+  only beside the nutrient (`nutrientNumberAt`); a phrase the model didn't
+  split ("high protein, 5 ingredients or fewer") carries other counts.
 
 ## Close-out

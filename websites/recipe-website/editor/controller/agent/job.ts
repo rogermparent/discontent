@@ -52,7 +52,7 @@ import {
   type LlmApi,
   type LlmConfig,
 } from "../llm/client";
-import { withAgentModel } from "../llm/agentContext";
+import { withAgentModel, withClaudeRun } from "../llm/agentContext";
 import {
   DEFAULT_AGENT_MAX_COST_USD,
   claudeCostEstimate,
@@ -987,10 +987,13 @@ export async function runAgentJob(
       | "durationMs"
     > & { outcome?: IntentOutcome }
   > = planned ? plan : loop;
-  /* 51a (Da2): an import a tool starts asks for this run's `num_ctx`. */
+  /* 51a (Da2): an import a tool starts asks for this run's `num_ctx`.
+   * 58h (Dh2): a run on the Claude API never loads a local model — its
+   * imports (held dry runs, the preferred-source approvals) read with its
+   * Claude, or with none. */
   const ran = local
     ? await withAgentModel({ model: config.model, numCtx: local.numCtx }, work)
-    : await work();
+    : await withClaudeRun(config, work);
   const outcome = ran.outcome;
   const result = {
     ...ran,

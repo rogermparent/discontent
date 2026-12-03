@@ -24,6 +24,11 @@ import path from "node:path";
 import { jobContext, type JobRun } from "../jobs/context";
 import type { JobLog, StepHandle } from "../jobs/log";
 import { withResource } from "../jobs/queue";
+import { localModelBarred } from "./agentContext";
+
+/** 58h (Dh2): why a local model call inside a Claude run was refused. */
+export const CLAUDE_RUN_NO_LOCAL_MODEL =
+  "a curator run on the Claude API never loads a local model";
 
 export type LlmApi = "ollama" | "openai" | "anthropic";
 
@@ -1013,6 +1018,12 @@ export async function onGpuLine<T>(
   },
   call: (surface: boolean) => Promise<{ result: T; gpu?: number }>,
 ): Promise<T> {
+  /* 58h (Dh2): a curator run on the Claude API never loads a local model —
+   * the imports it starts read with its Claude or with none
+   * (`importConfigIn`); this refuses any other path before the queue. */
+  if (config.api !== "anthropic" && localModelBarred()) {
+    throw new LlmError("unconfigured", CLAUDE_RUN_NO_LOCAL_MODEL);
+  }
   /* 40a (Da5): Ollama behind its `/v1` runs none of the native machinery. */
   if (config.api === "openai" && step?.log.live) {
     await warnOllamaBehindV1(config, step.log, signal);

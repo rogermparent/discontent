@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   CHARS_PER_TOKEN,
+  CLAUDE_RUN_NO_LOCAL_MODEL,
   CONTEXT_FULL_SHARE,
   DESKTOP_VRAM_BYTES,
   LLM_CONTEXT_STEPS,
@@ -21,6 +22,7 @@ import {
   OLLAMA_PROBE_RETRY_MS,
   OLLAMA_V1_WARNING_KIND,
   RELOAD_HEADROOM_BYTES,
+  chatJson,
   contextStep,
   estimateTokens,
   ollamaBehindOpenAi,
@@ -39,9 +41,18 @@ import {
 } from "../websites/recipe-website/editor/controller/llm/extractRecipe";
 import {
   agentNumCtxFor,
+  localModelBarred,
   withAgentModel,
+  withClaudeRun,
 } from "../websites/recipe-website/editor/controller/llm/agentContext";
-import { applyLlm } from "../websites/recipe-website/editor/controller/llm/importWithLlm";
+import {
+  CLAUDE_RUN_NO_MODEL,
+  applyLlm,
+  assertLlmMode,
+  importLlmConfig,
+  readPastedText,
+} from "../websites/recipe-website/editor/controller/llm/importWithLlm";
+import { notesModels } from "../websites/recipe-website/editor/controller/llm/notesSelector";
 import { memoryJobLog } from "../websites/recipe-website/editor/controller/jobs/log";
 import {
   PAGE_TEXT_MAX_CHARS,
@@ -763,5 +774,156 @@ describe("an import inside an agent run (51a, Da2)", () => {
         agentNumCtxFor({ model: "qwen3:8b", api: "anthropic" }),
       ).toBeUndefined();
     });
+  });
+});
+
+describe("a Claude run's imports never ask a local model (58h, Dh2)", () => {
+  /* The run's Claude: `fetch` is stubbed, so nothing leaves the test. */
+  const CLAUDE: LlmConfig = {
+    url: "https://api.anthropic.com",
+    model: "claude-sonnet-5",
+    api: "anthropic",
+    apiKey: "sk-ant-test-58h",
+  };
+  const force = {
+    source: { text: TEXT },
+    mapped: undefined,
+    mode: "force" as const,
+    /* The local model handed in, as an import's default would be. */
+    config: LOCAL,
+  };
+
+  /** The Claude API answering one recipe; anything else refused. Every URL asked. */
+  function stubClaudeOnly() {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL) => {
+        const url = String(input);
+        urls.push(url);
+        if (url !== "https://api.anthropic.com/v1/messages") {
+          return new Response("no local model in a Claude run", {
+            status: 500,
+          });
+        }
+        return Response.json({
+          id: "msg_test",
+          type: "message",
+          role: "assistant",
+          model: "claude-sonnet-5",
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                found: true,
+                name: "Pancakes",
+                ingredients: LINES,
+                instructions: ["Whisk everything and fry."],
+              }),
+            },
+          ],
+          stop_reason: "end_turn",
+          usage: { input_tokens: 100, output_tokens: 50 },
+        });
+      }),
+    );
+    return urls;
+  }
+
+  it("reads with the run's Claude, even when handed the local model", async () => {
+    const urls = stubClaudeOnly();
+    const result = await withClaudeRun(CLAUDE, () => applyLlm(force));
+    expect(urls).toEqual(["https://api.anthropic.com/v1/messages"]);
+    expect(result.llm).toMatchObject({
+      api: "anthropic",
+      model: "claude-sonnet-5",
+    });
+    /* Outside a Claude run the local model is asked, as before. */
+    const { bodies } = stubOllama();
+    await applyLlm(force);
+    expect(bodies).toHaveLength(1);
+  });
+
+  it("reads with none (off's path) when the run has no Claude for its imports", async () => {
+    vi.stubEnv("RECIPE_LLM_API", "");
+    vi.stubEnv("RECIPE_LLM_URL", "");
+    const urls = stubClaudeOnly();
+    const { log, lines } = memoryJobLog();
+    const result = await withClaudeRun(undefined, () =>
+      applyLlm({ ...force, mode: "auto", job: { log } }),
+    );
+    expect(urls).toEqual([]);
+    expect(result).toEqual({ recipe: undefined, warnings: [] });
+    expect(lines).toContainEqual(
+      expect.objectContaining({ step: "llm", msg: CLAUDE_RUN_NO_MODEL }),
+    );
+    /* `force` is never refused there: it reads as `off` would. */
+    expect(() =>
+      withClaudeRun(undefined, () => assertLlmMode("force", undefined)),
+    ).not.toThrow();
+    expect(() => assertLlmMode("force", undefined)).toThrow();
+    await expect(
+      withClaudeRun(undefined, () => applyLlm(force)),
+    ).resolves.toEqual({ recipe: undefined, warnings: [] });
+    expect(urls).toEqual([]);
+    /* A paste needs a model: refused, and said why. */
+    await expect(
+      withClaudeRun(undefined, () =>
+        readPastedText({ text: TEXT, config: LOCAL }),
+      ),
+    ).rejects.toThrow(/never asks a local model/);
+  });
+
+  it("picks an import's model, and a notes learning's, by the run", () => {
+    vi.stubEnv("RECIPE_LLM_API", "");
+    vi.stubEnv("RECIPE_LLM_URL", "http://model.test:11434");
+    vi.stubEnv("RECIPE_LLM_MODEL", "qwen3:8b");
+    vi.stubEnv("RECIPE_LLM_EDIT_MODEL", "");
+    vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "sk-ant-test-58h");
+    vi.stubEnv("RECIPE_LLM_CLAUDE_MODEL", "");
+    expect(importLlmConfig()?.api).toBe("ollama");
+    expect(localModelBarred()).toBe(false);
+    expect(withClaudeRun(CLAUDE, () => importLlmConfig())).toBe(CLAUDE);
+    expect(withClaudeRun(CLAUDE, () => localModelBarred())).toBe(true);
+    expect(withClaudeRun(undefined, () => importLlmConfig())).toBeUndefined();
+    /* A local config is no Claude: barred, and none to read with. */
+    expect(withClaudeRun(LOCAL, () => importLlmConfig())).toBeUndefined();
+    /* Notes: local then Claude outside; Claude alone inside. */
+    expect(Object.keys(notesModels()).sort()).toEqual(["claude", "local"]);
+    expect(Object.keys(withClaudeRun(CLAUDE, () => notesModels()))).toEqual([
+      "claude",
+    ]);
+    vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "");
+    expect(withClaudeRun(CLAUDE, () => notesModels())).toEqual({
+      claude: CLAUDE,
+    });
+    expect(withClaudeRun(undefined, () => notesModels())).toEqual({});
+    /* The Pi: the environment's own model is the Claude API, and stays. */
+    vi.stubEnv("RECIPE_LLM_API", "anthropic");
+    vi.stubEnv("RECIPE_LLM_API_KEY", "sk-ant-pi");
+    vi.stubEnv("RECIPE_LLM_URL", "");
+    vi.stubEnv("RECIPE_LLM_MODEL", "");
+    expect(withClaudeRun(undefined, () => importLlmConfig())).toMatchObject({
+      api: "anthropic",
+      url: "https://api.anthropic.com",
+    });
+  });
+
+  it("refuses any local call in a Claude run before the GPU line", async () => {
+    const urls = stubClaudeOnly();
+    await expect(
+      withClaudeRun(CLAUDE, () =>
+        chatJson({
+          config: LOCAL,
+          system: "Answer JSON.",
+          user: "Hello",
+          schema: { type: "object" },
+        }),
+      ),
+    ).rejects.toMatchObject({
+      kind: "unconfigured",
+      message: CLAUDE_RUN_NO_LOCAL_MODEL,
+    });
+    expect(urls).toEqual([]);
   });
 });

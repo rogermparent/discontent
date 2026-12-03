@@ -30,6 +30,7 @@ import {
 } from "../websites/recipe-website/editor/scripts/agentMeasure";
 import type { AgentMessage } from "../websites/recipe-website/editor/controller/agent/types";
 import { wrapUntrusted } from "../websites/recipe-website/editor/controller/agent/loop";
+import { guessIntent } from "../websites/recipe-website/editor/controller/agent/intents/guess";
 import {
   closeDishName,
   closeDishTitle,
@@ -1062,6 +1063,19 @@ describe("case k: distinct imports that meet the ask (53e)", () => {
     expect(linesUse(["potatoless mash"], "potato")).toBe(false);
     expect(linesUse(["1 cup saltine crumbs"], "saltine crumb")).toBe(true);
     expect(linesUse(["1 cup milk"], "potato")).toBe(false);
+    /* 58h: a hyphen is a space either side. */
+    expect(linesUse(["1 cup self-rising flour"], "self-rising flour")).toBe(
+      true,
+    );
+    expect(linesUse(["1 cup self rising flour"], "self-rising flour")).toBe(
+      true,
+    );
+    expect(linesUse(["1 cup self-rising flour"], "self rising flour")).toBe(
+      true,
+    );
+    expect(linesUse(["1 cup all-purpose flour"], "self-rising flour")).toBe(
+      false,
+    );
   });
 
   it("refuses a bad minCount, distinct, mustUse or unscored", () => {
@@ -1133,6 +1147,10 @@ describe("case x: the online search on a degraded engine (58g)", () => {
     });
     expect(x?.ask).toContain("leftover chili");
     expect(x?.ask).toContain("like chili mac");
+    /* 58h: as 58f's real ask said it — without it `--intent auto` guessed
+     * mine, and nothing was proposed. */
+    expect(x?.ask).toContain("that I don't already have");
+    expect(guessIntent(x!.ask)?.id).toBe("online");
     expect((x as { unscored?: string[] }).unscored).toHaveLength(2);
   });
 });
@@ -1203,7 +1221,12 @@ describe("case v: a follow-up to an online run searches again (57d)", () => {
       count: 3,
       minCount: 1,
       distinct: true,
-      mustUse: ["yeast", "baking powder"],
+      mustUse: [
+        "yeast",
+        "baking powder",
+        "self-rising flour",
+        "self-raising flour",
+      ],
     });
     /* Only a follow-up case has the field. */
     expect(cases.find((entry) => entry.id === "e")).not.toHaveProperty(
@@ -1256,8 +1279,27 @@ describe("case v: a follow-up to an online run searches again (57d)", () => {
     );
     expect(again.matched).toBe(false);
     expect(again.notes).toEqual([
-      "Pepperoni Pizza Pinwheels: its ingredients name no “yeast” or “baking powder”",
+      "Pepperoni Pizza Pinwheels: its ingredients name no “yeast” or “baking powder” or “self-rising flour” or “self-raising flour”",
       "Pepperoni Pizza Pinwheels: the earlier run proposed it already",
     ]);
+  });
+
+  it("passes a scratch dough of self-rising flour and yogurt (58h, w03's miss)", () => {
+    /* w03 on Claude, 2026-12-03: Air Fryer Pizza Rolls makes its dough from
+     * self-rising flour and Greek yogurt, and was scored a miss. */
+    const rolls = withLines(
+      "https://www.example.test/air-fryer-pizza-rolls",
+      "Air Fryer Pizza Rolls",
+      ["1 cup self-rising flour", "1 cup plain Greek yogurt", "pepperoni"],
+    );
+    const raising = withLines(
+      "https://www.example.test/cheese-pinwheels",
+      "Cheese Pinwheels",
+      ["200 g self-raising flour", "150 g natural yogurt", "cheddar"],
+    );
+    expect(score(transcript([rolls, raising]))).toEqual({
+      matched: true,
+      notes: [],
+    });
   });
 });

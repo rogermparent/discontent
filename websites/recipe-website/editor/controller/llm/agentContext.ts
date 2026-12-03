@@ -10,6 +10,7 @@
  * or a test sizes its context as before.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { LlmConfig } from "./client";
 
 interface AgentModel {
   model: string;
@@ -25,6 +26,13 @@ interface AgentModel {
 interface AgentContextGlobal {
   __discontentAgentModel?: AsyncLocalStorage<AgentModel>;
   __discontentNotesLearningHeld?: AsyncLocalStorage<NotesHold>;
+  __discontentClaudeRun?: AsyncLocalStorage<ClaudeRun>;
+}
+
+/** 58h (Dh2): a run on the Claude API, and the Claude its imports may ask. */
+interface ClaudeRun {
+  /** The Claude API config an import reads with; none: the model is off. */
+  config?: LlmConfig;
 }
 
 function contextGlobal(): AgentContextGlobal {
@@ -95,4 +103,44 @@ export function markNotesHeldBack(): void {
 /** Whether this held dry run held a notes learning back. */
 export function notesHeldBack(): boolean {
   return notesStore().getStore()?.heldBack === true;
+}
+
+function claudeRunStore(): AsyncLocalStorage<ClaudeRun> {
+  return (contextGlobal().__discontentClaudeRun ??= new AsyncLocalStorage());
+}
+
+/**
+ * 58h (Dh2): run `work` as a curator run on the Claude API. Everything it
+ * starts — a held import's dry run, the preferred-source approvals at its
+ * end, a Save of its held import later (`review.ts`) — never loads a local
+ * model: a Claude run is chosen to stay off the GPU, and the GPU may be
+ * someone else's (58h's snacks run loaded qwen3:8b on the CPU at 1 tok/s
+ * while a transcription held the card). An import reads with `claude` (the
+ * run's own Claude API config) where the page needs a model, or with none
+ * (`llm: "off"`'s path: the JSON-LD and the parsers) when there is none.
+ */
+export function withClaudeRun<T>(
+  claude: LlmConfig | undefined,
+  work: () => T,
+): T {
+  const config = claude?.api === "anthropic" ? claude : undefined;
+  return claudeRunStore().run(config ? { config } : {}, work);
+}
+
+/** Whether this is a Claude run's work (58h, Dh2): no local model at all. */
+export function localModelBarred(): boolean {
+  return claudeRunStore().getStore() !== undefined;
+}
+
+/**
+ * The model an import may read with (58h, Dh2): `config` as given outside
+ * a Claude run, or when it is the Claude API itself; inside one, a local
+ * (Ollama or OpenAI-style) config is swapped for the run's Claude, or none.
+ */
+export function importConfigIn(
+  config: LlmConfig | undefined,
+): LlmConfig | undefined {
+  const run = claudeRunStore().getStore();
+  if (!run || config?.api === "anthropic") return config;
+  return run.config;
 }

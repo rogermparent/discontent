@@ -1400,15 +1400,17 @@ export function ingredientLines(value: unknown): string[] {
 /**
  * Whether ingredient lines name `word` as a word of its own, folded, a
  * plural counting ("potato" in "2 lb russet potatoes"; whole words only).
- * A word, not a meaning: "sweet potato" counts for "potato".
+ * A word, not a meaning: "sweet potato" counts for "potato". 58h: a hyphen
+ * is a space either side ("self-rising flour" names "self rising flour").
  */
 export function linesUse(lines: readonly string[], word: string): boolean {
   const wanted = fold(word)
     .trim()
+    .replace(/-/g, " ")
     .replace(/[^a-z0-9 ]+/g, "")
     .split(/\s+/)
     .filter(Boolean)
-    .join("\\s+");
+    .join("[\\s-]+");
   if (!wanted) return false;
   const pattern = new RegExp(`\\b${wanted}(?:e?s)?\\b`);
   return lines.some((line) => pattern.test(fold(line)));
