@@ -375,7 +375,13 @@ function CompareOptions({
       {choices.sets.map((set) => {
         const picked = pickedOption(set, picks);
         return (
-          <div key={set.key} className="mt-2 overflow-x-auto">
+          <div
+            key={set.key}
+            className="mt-2 overflow-x-auto"
+            role="region"
+            aria-label={`${set.label}: compare options`}
+            tabIndex={0}
+          >
             <table
               className="w-full text-sm"
               data-testid="nutrition-compare-set"
