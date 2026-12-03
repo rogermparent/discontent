@@ -17,7 +17,10 @@ import type {
   GroupItem,
 } from "recipe-website-common/controller/types";
 import { z } from "zod";
-import parseGroupFormData, { ParsedGroupFormData } from "../parseGroupFormData";
+import parseGroupFormData, {
+  ParsedGroupFormData,
+  planLinkFormError,
+} from "../parseGroupFormData";
 import type { UploadSpec } from "@discontent/cms/content/types";
 import type { EditorContentConfig } from "@discontent/cms/content/editorContentConfig";
 import { createGenericActions } from "@discontent/cms/content/genericActions";
@@ -228,12 +231,23 @@ async function groupCycleError(
   return null;
 }
 
+/**
+ * 58e1 (D10): the form carries a day plan's `cook` / `from` through, so a
+ * save is held to the seat's rule (`planLinkFormError`). `null` when the
+ * links hold.
+ */
+function planLinkError(formData: FormData): GroupFormState | null {
+  const parsed = parseGroupFormData(formData);
+  return parsed.success ? planLinkFormError(parsed.data.items) : null;
+}
+
 export async function createGroup(
   prevState: GroupFormState | null,
   formData: FormData,
 ): Promise<GroupFormState> {
   if (formData.get("kind") === "collection") return refuseCollection();
   return (
+    planLinkError(formData) ??
     (await groupCycleError(formData)) ??
     groupActions.create(prevState, formData)
   );
@@ -258,6 +272,7 @@ export async function updateGroup(
     if (current?.kind !== "collection") return refuseCollection();
   }
   return (
+    planLinkError(formData) ??
     (await groupCycleError(formData, currentSlug)) ??
     groupActions.update(currentDate, currentSlug, prevState, formData)
   );

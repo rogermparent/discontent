@@ -116,6 +116,7 @@ import {
   checkAnswerSlugs,
   checkGochujang,
   checkHeldChange,
+  checkHeldDays,
   checkHeldGroup,
   checkParts,
   checkImport,
@@ -573,6 +574,30 @@ async function measure(
           : {}),
         ...(curatorCase.alsoHeld ? { alsoHeld: curatorCase.alsoHeld } : {}),
         ...(curatorCase.onlyHeld ? { onlyHeld: true } : {}),
+      });
+    } else if (curatorCase.kind === "days") {
+      /* 58e1: a whole-day plan, held. */
+      scored = checkHeldDays({
+        calls,
+        commits: facts.commits,
+        text,
+        outcome: outcome?.result.outcome,
+        ...(curatorCase.days !== undefined ? { days: curatorCase.days } : {}),
+        ...(curatorCase.slots ? { slots: curatorCase.slots } : {}),
+        ...(curatorCase.noSlots ? { noSlots: curatorCase.noSlots } : {}),
+        ...(curatorCase.fromItems !== undefined
+          ? { fromItems: curatorCase.fromItems }
+          : {}),
+        ...(curatorCase.component !== undefined
+          ? { component: curatorCase.component }
+          : {}),
+        ...(curatorCase.people !== undefined
+          ? { people: curatorCase.people }
+          : {}),
+        ...(curatorCase.targets ? { targets: true } : {}),
+        ...(curatorCase.answerIncludes
+          ? { answerIncludes: curatorCase.answerIncludes }
+          : {}),
       });
     } else if (curatorCase.kind === "parts") {
       /* 56b: each part on its own calls and answer. */

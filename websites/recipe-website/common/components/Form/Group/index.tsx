@@ -103,6 +103,9 @@ function UpcomingHolidayChips({
  * `isGroup` says which picker the row shows. It cannot be read off `group`: a
  * fresh "Add group" row has `group: ""`, as falsy as a recipe row's absent one.
  */
+/** 58e1: the day plan's fields a row carries through unedited. */
+const PLAN_ROW_FIELDS = ["day", "meal", "portions", "cook", "from"] as const;
+
 type ItemRow = GroupItem & {
   id: number;
   isGroup: boolean;
@@ -361,6 +364,22 @@ export default function GroupFields({
                 defaultValue={row.scale}
                 placeholder="1"
               />
+            )}
+            {/*
+              58e1 (D10): a day plan's structure, carried through as it was
+              written (the curator's planner writes it; this form edits the
+              rest). A row whose cook is removed here eats from nothing, and
+              the save drops that link (`withoutDanglingFrom`).
+            */}
+            {PLAN_ROW_FIELDS.map((field) =>
+              row[field] === undefined ? null : (
+                <input
+                  key={field}
+                  type="hidden"
+                  name={`items[${index}].${field}`}
+                  value={String(row[field])}
+                />
+              ),
             )}
           </div>
         ))}

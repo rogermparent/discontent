@@ -2,7 +2,9 @@
 
 import { useMemo } from "react";
 import { hasRunSheet } from "../../util/planSheet";
+import { isLeftoverRow } from "../../util/planDayItems";
 import { CookList } from "./CookList";
+import { PlanDays } from "./PlanDays";
 import { PlanHead } from "./PlanHead";
 import { PlanList } from "./PlanList";
 import {
@@ -40,6 +42,16 @@ export function PlanPage({
   second,
   serverMode,
 }: PlanPageProps) {
+  /* 58e1: in a plan by day, the run sheet and Cook go through the cooks
+   * only — a leftover lunch is eaten, not made again. */
+  const cooking = useMemo(() => {
+    if (!data.days) return data;
+    const items = data.rows.map((row) => row.item);
+    return {
+      ...data,
+      rows: data.rows.filter((row) => !isLeftoverRow(row.item, items)),
+    };
+  }, [data]);
   const sheet = useMemo(() => hasRunSheet(data.rows), [data.rows]);
   const [mode, setMode] = usePlanMode(serverMode, sheet);
   const shelf = usePlanShelf(data.slug, second);
@@ -60,6 +72,12 @@ export function PlanPage({
       />
       {mode === "plan" ? (
         <div className="flex flex-wrap items-start gap-8">
+          {/* 58e1: a plan by day leads with its days, a whole line. */}
+          {data.days && (
+            <div className="w-full min-w-0">
+              <PlanDays data={{ ...data, days: data.days }} />
+            </div>
+          )}
           <PlanList
             slug={data.slug}
             rows={data.rows}
@@ -77,7 +95,7 @@ export function PlanPage({
         </div>
       ) : mode === "sheet" ? (
         <RunSheet
-          data={data}
+          data={cooking}
           images={images}
           editor={editor}
           shelf={shelf}
@@ -87,7 +105,7 @@ export function PlanPage({
         <div className="w-full max-w-xl">
           <CookList
             slug={data.slug}
-            rows={data.rows}
+            rows={cooking.rows}
             images={images}
             editor={editor}
             shelf={shelf}

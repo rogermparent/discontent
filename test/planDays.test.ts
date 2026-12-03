@@ -1,0 +1,739 @@
+// @vitest-environment node
+//
+// 58e1 (D8–D10): the whole-day planner (`planDays`), its pool
+// (`planPoolDish`, `lineUsesDish`, `planRoles`), the group items' links
+// (`planLinkProblem`, `withoutDanglingFrom`) and the plan page by day
+// (`planDaysView`). Pure: synthetic pools, no content, no model.
+
+import { describe, expect, it } from "vitest";
+import {
+  BATCH_DAYS_MAX,
+  dishWords,
+  planDays,
+  sameDish,
+  slotRoles,
+  dayDate,
+  type DaysInput,
+  type PlanRole,
+  type PoolDish,
+} from "../websites/recipe-website/common/util/planDays";
+import {
+  lineUsesDish,
+  planRoles,
+} from "../websites/recipe-website/common/util/planPool";
+import {
+  isLeftoverRow,
+  planLinkProblem,
+  withoutDanglingFrom,
+} from "../websites/recipe-website/common/util/planDayItems";
+import { planDaysView } from "../websites/recipe-website/common/util/planDayView";
+import {
+  draftItems,
+  tickKeys,
+} from "../websites/recipe-website/common/util/planPage";
+import type { GroupItem } from "../websites/recipe-website/common/controller/types";
+
+function dish(
+  slug: string,
+  roles: PlanRole[],
+  kcal: number,
+  protein: number,
+  extra: Partial<PoolDish> = {},
+): PoolDish {
+  return {
+    slug,
+    name: slug.replace(/-/g, " "),
+    roles,
+    per: { kcal, protein },
+    counted: true,
+    coverage: 1,
+    servings: 4,
+    ...extra,
+  };
+}
+
+/** Enough of each, near a 2,000 kcal / 120 g protein day: targets can be met. */
+function widePool(): PoolDish[] {
+  const out: PoolDish[] = [];
+  for (let i = 0; i < 10; i++) {
+    out.push(dish(`breakfast-${i}`, ["breakfast"], 380 + i * 10, 25 + i));
+    out.push(dish(`lunch-${i}`, ["lunch"], 520 + i * 12, 32 + i));
+    out.push(dish(`main-${i}`, ["dinner", "lunch"], 640 + i * 15, 42 + i));
+    out.push(dish(`side-${i}`, ["side"], 150 + i * 10, 4 + i));
+    out.push(dish(`snack-${i}`, ["snack"], 220 + i * 8, 10 + i));
+  }
+  return out;
+}
+
+const WEEK: DaysInput = {
+  days: 7,
+  start: "2026-12-07",
+  slots: ["breakfast", "lunch", "dinner", "snack"],
+  people: 1,
+  targets: [],
+  fixed: [],
+  components: [],
+  leftovers: false,
+  leftoverDays: 4,
+  noRepeatDays: 7,
+  seed: 7,
+};
+
+const meals = (plan: ReturnType<typeof planDays>) =>
+  new Set(plan.days.flatMap((day) => day.meals.map((meal) => meal.meal)));
+
+describe("planDays (58e1)", () => {
+  it("dates each day from the start, a Monday", () => {
+    expect(dayDate("2026-12-07", 1)).toEqual({
+      date: "2026-12-07",
+      weekday: "Mon",
+    });
+    expect(dayDate("2026-12-07", 7)).toEqual({
+      date: "2026-12-13",
+      weekday: "Sun",
+    });
+    expect(slotRoles("brunch")).toEqual(["breakfast", "lunch"]);
+    expect(slotRoles("pre-workout")).toEqual(["snack"]);
+  });
+
+  it("plans only the slots asked: I skip breakfast, and no snacks", () => {
+    const plan = planDays({ ...WEEK, slots: ["lunch", "dinner"] }, widePool());
+    expect(plan.days).toHaveLength(7);
+    expect(meals(plan)).toEqual(new Set(["lunch", "dinner"]));
+    for (const day of plan.days) {
+      expect(day.meals.map((meal) => meal.meal)).toEqual(["lunch", "dinner"]);
+      expect(day.meals.every((meal) => meal.dishes.length > 0)).toBe(true);
+    }
+  });
+
+  it("gives Saturday and Sunday their own slots (brunch on weekends)", () => {
+    const plan = planDays(
+      {
+        ...WEEK,
+        slots: ["breakfast", "lunch", "dinner"],
+        weekendSlots: ["brunch", "dinner"],
+      },
+      widePool(),
+    );
+    const sat = plan.days.find((day) => day.weekday === "Sat")!;
+    expect(sat.meals.map((meal) => meal.meal)).toEqual(["brunch", "dinner"]);
+    const mon = plan.days.find((day) => day.weekday === "Mon")!;
+    expect(mon.meals.map((meal) => meal.meal)).toEqual([
+      "breakfast",
+      "lunch",
+      "dinner",
+    ]);
+  });
+
+  it("cooks for two: every meal eats 2 portions, a cook makes what it feeds", () => {
+    const plan = planDays(
+      {
+        ...WEEK,
+        days: 5,
+        slots: ["lunch", "dinner"],
+        people: 2,
+        leftovers: true,
+      },
+      widePool(),
+    );
+    const dishes = plan.days.flatMap((day) =>
+      day.meals.flatMap((meal) => meal.dishes),
+    );
+    expect(dishes.every((each) => each.portions === 2)).toBe(true);
+    for (const cook of plan.cooks) {
+      const eaters = dishes.filter(
+        (each) => each.cook === cook.id || each.from === cook.id,
+      );
+      expect(cook.portions).toBe(2 * eaters.length);
+    }
+    /* Day 1's lunch comes before any dinner: cooked. The rest eat the dinner
+     * before, within the window. */
+    const lunches = plan.days.map(
+      (day) => day.meals.find((meal) => meal.meal === "lunch")!.dishes[0],
+    );
+    expect(lunches[0].cook).toBeDefined();
+    expect(lunches.slice(1).every((lunch) => lunch.from !== undefined)).toBe(
+      true,
+    );
+    const dinnerCook = (day: number) =>
+      plan.days[day - 1].meals.find((meal) => meal.meal === "dinner")!.dishes[0]
+        .cook;
+    for (let day = 2; day <= 5; day++) {
+      expect(lunches[day - 1].from).toBe(dinnerCook(day - 1));
+    }
+  });
+
+  it("keeps leftovers in the window, and not past it", () => {
+    const pool = widePool();
+    const within = planDays(
+      { ...WEEK, slots: ["lunch", "dinner"], leftovers: true, leftoverDays: 1 },
+      pool,
+    );
+    const byId = new Map(within.cooks.map((cook) => [cook.id, cook]));
+    /* Leftovers there are: each lunch after the first eats a dinner. */
+    expect(
+      within.days.flatMap((day) =>
+        day.meals.flatMap((meal) => meal.dishes.filter((each) => each.from)),
+      ).length,
+    ).toBeGreaterThan(0);
+    for (const day of within.days) {
+      for (const meal of day.meals) {
+        for (const each of meal.dishes) {
+          if (!each.from) continue;
+          const cook = byId.get(each.from)!;
+          expect(day.day - cook.day).toBeGreaterThanOrEqual(0);
+          expect(day.day - cook.day).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+    /* A window of 0: nothing is eaten another day. */
+    const none = planDays(
+      { ...WEEK, slots: ["lunch", "dinner"], leftovers: true, leftoverDays: 0 },
+      pool,
+    );
+    expect(
+      none.days.every((day) =>
+        day.meals.every((meal) => meal.dishes.every((each) => !each.from)),
+      ),
+    ).toBe(true);
+  });
+
+  it("uses a component three ways: cooked on its day, then in the dishes that use it", () => {
+    const pool = [
+      ...widePool(),
+      dish("chili", ["dinner", "lunch"], 600, 40),
+      dish("chili-mac", ["dinner", "lunch"], 650, 30, { uses: ["chili"] }),
+      dish("chili-dogs", ["dinner", "lunch"], 600, 25, { uses: ["chili"] }),
+    ];
+    const plan = planDays(
+      {
+        ...WEEK,
+        start: "2026-12-06",
+        components: [{ slug: "chili", day: 1, dishes: 3 }],
+      },
+      pool,
+    );
+    const chili = plan.cooks.find((cook) => cook.slug === "chili")!;
+    expect(chili).toMatchObject({ day: 1, meal: "dinner", component: true });
+    const dinners = plan.days.map(
+      (day) => day.meals.find((meal) => meal.meal === "dinner")!.dishes[0],
+    );
+    expect(dinners[0]).toMatchObject({ slug: "chili", cook: chili.id });
+    const users = dinners.filter((each) => each.from === chili.id);
+    expect(users.map((each) => each.slug).sort()).toEqual([
+      "chili-dogs",
+      "chili-mac",
+    ]);
+    /* Each user is cooked itself and eats a portion of the chili. */
+    expect(users.every((each) => each.cook !== undefined)).toBe(true);
+    expect(chili.portions).toBe(3);
+    /* Never on its own: a chili dog without the chili. */
+    const all = plan.days.flatMap((day) =>
+      day.meals.flatMap((meal) => meal.dishes),
+    );
+    expect(
+      all.filter((each) => each.slug === "chili-mac" && !each.from),
+    ).toEqual([]);
+    expect(plan.shortfalls).toEqual(
+      expect.not.arrayContaining([expect.stringMatching(/use chili/)]),
+    );
+  });
+
+  it("says when too few dishes use the component, and eats it again as a main", () => {
+    const pool = [...widePool(), dish("chili", ["dinner", "lunch"], 600, 40)];
+    const plan = planDays(
+      {
+        ...WEEK,
+        start: "2026-12-06",
+        components: [{ slug: "chili", day: 1, dishes: 3 }],
+      },
+      pool,
+    );
+    const chili = plan.cooks.find((cook) => cook.slug === "chili")!;
+    const again = plan.days.flatMap((day) =>
+      day.meals.flatMap((meal) =>
+        meal.dishes.filter((each) => each.from === chili.id),
+      ),
+    );
+    expect(again).toHaveLength(2);
+    expect(again.every((each) => each.slug === "chili")).toBe(true);
+    expect(plan.shortfalls).toContain(
+      "None of your recipes use chili, so it comes back as a main with a different side.",
+    );
+  });
+
+  it("meets daily targets on a pool that allows it", () => {
+    const plan = planDays(
+      {
+        ...WEEK,
+        targets: [
+          {
+            id: "w1",
+            text: "about 2,000 calories a day",
+            nutrient: "kcal",
+            min: 1900,
+            max: 2100,
+            per: "day",
+          },
+          {
+            id: "w2",
+            text: "at least 120 g protein",
+            nutrient: "protein",
+            min: 120,
+            per: "day",
+          },
+        ],
+      },
+      widePool(),
+    );
+    for (const day of plan.days) {
+      expect(day.meets, day.weekday).toEqual({ w1: true, w2: true });
+      expect(day.totals.kcal).toBeGreaterThanOrEqual(1900);
+      expect(day.totals.kcal).toBeLessThanOrEqual(2100);
+    }
+    expect(
+      plan.shortfalls.filter((line) => /floor|ceiling/.test(line)),
+    ).toEqual([]);
+  });
+
+  it("says a shortfall on a thin pool, never hides it", () => {
+    const thin = [
+      dish("toast", ["breakfast"], 200, 6),
+      dish("soup", ["lunch"], 250, 8),
+      dish("pasta", ["dinner", "lunch"], 500, 15),
+      dish("apple", ["snack"], 90, 0),
+    ];
+    const plan = planDays(
+      {
+        ...WEEK,
+        days: 3,
+        targets: [
+          {
+            id: "w2",
+            text: "at least 120 g protein",
+            nutrient: "protein",
+            min: 120,
+            per: "day",
+          },
+        ],
+      },
+      thin,
+    );
+    expect(plan.days.every((day) => day.meets.w2 === false)).toBe(true);
+    for (const day of plan.days) {
+      expect(
+        plan.shortfalls.some(
+          (line) =>
+            line.startsWith(`${day.weekday}: `) &&
+            /under the 120 g protein floor/.test(line),
+        ),
+        day.weekday,
+      ).toBe(true);
+    }
+    /* One of each: they repeat, and it says so. */
+    expect(
+      plan.shortfalls.some((line) => /^Only 1 breakfast recipe/.test(line)),
+    ).toBe(true);
+  });
+
+  it("plans the same days for the same seed", () => {
+    const input = {
+      ...WEEK,
+      targets: [
+        {
+          id: "w1",
+          text: "about 2,000 calories",
+          nutrient: "kcal" as const,
+          min: 1900,
+          max: 2100,
+          per: "day" as const,
+        },
+      ],
+    };
+    const a = planDays(input, widePool());
+    const b = planDays(input, [...widePool()].reverse());
+    expect(b).toEqual(a);
+    const c = planDays({ ...input, seed: 8 }, widePool());
+    expect(JSON.stringify(c.days)).not.toBe(JSON.stringify(a.days));
+  });
+
+  it("measures a leftover's window from its cook's day, not the meal it follows (a cook budget)", () => {
+    const plan = planDays(
+      {
+        ...WEEK,
+        days: 6,
+        slots: ["lunch", "dinner"],
+        leftovers: true,
+        leftoverDays: 2,
+        cookBudget: 3,
+      },
+      widePool(),
+    );
+    const byId = new Map(plan.cooks.map((cook) => [cook.id, cook]));
+    let eaten = 0;
+    for (const day of plan.days) {
+      for (const meal of day.meals) {
+        for (const each of meal.dishes) {
+          if (!each.from || each.cook) continue;
+          eaten++;
+          expect(
+            day.day - byId.get(each.from)!.day,
+            day.weekday,
+          ).toBeLessThanOrEqual(2);
+        }
+      }
+    }
+    expect(eaten).toBeGreaterThan(0);
+  });
+
+  it("counts the component in leftovers of a dish that uses it (De2)", () => {
+    const pool = [
+      ...widePool(),
+      dish("chili", ["dinner", "lunch"], 600, 40),
+      dish("chili-mac", ["dinner", "lunch"], 650, 30, { uses: ["chili"] }),
+    ];
+    const plan = planDays(
+      {
+        ...WEEK,
+        days: 3,
+        start: "2026-12-06",
+        slots: ["lunch", "dinner"],
+        leftovers: true,
+        components: [{ slug: "chili", day: 1, dishes: 2 }],
+      },
+      pool,
+    );
+    const chili = plan.cooks.find((cook) => cook.slug === "chili")!;
+    const mac = plan.cooks.find((cook) => cook.slug === "chili-mac")!;
+    expect(mac.day).toBe(2);
+    /* Tuesday's lunch is Monday's chili mac, and carries the chili. */
+    const tuesdayLunch = plan.days[2].meals.find((m) => m.meal === "lunch")!;
+    expect(tuesdayLunch.dishes[0]).toMatchObject({
+      slug: "chili-mac",
+      from: mac.id,
+    });
+    expect(tuesdayLunch.dishes[0].cook).toBeUndefined();
+    const tuesday = plan.days[2];
+    const dinner = tuesday.meals.find((m) => m.meal === "dinner")!.dishes;
+    const dinnerKcal = dinner.reduce(
+      (sum, each) =>
+        sum + (pool.find((d) => d.slug === each.slug)!.per.kcal ?? 0),
+      0,
+    );
+    expect(tuesday.totals.kcal).toBe(
+      Math.round((650 + 600 + dinnerKcal) / 10) * 10,
+    );
+    /* The chili feeds Sunday, Monday's lunch, the mac and the mac's leftovers. */
+    expect(chili.portions).toBe(4);
+    expect(mac.portions).toBe(2);
+  });
+
+  it("makes a dinner the next day's lunch, and a batch breakfast cover the next days (De13, De14)", () => {
+    const pool = [
+      ...widePool(),
+      dish("muffins", ["breakfast"], 420, 30, { servings: 12, batch: true }),
+    ];
+    const plan = planDays(
+      { ...WEEK, slots: ["breakfast", "lunch", "dinner"], leftovers: true },
+      pool,
+    );
+    const cookedMains = (meal: string, from: typeof plan) =>
+      from.days.flatMap((day) =>
+        day.meals
+          .filter((each) => each.meal === meal)
+          .flatMap((each) =>
+            each.dishes.filter((d) => d.cook && d.part !== "side"),
+          ),
+      ).length;
+    /* Each lunch after Monday's is the dinner before. */
+    expect(cookedMains("lunch", plan)).toBe(1);
+    expect(cookedMains("dinner", plan)).toBe(7);
+    /* A batch breakfast covers more than its own morning. */
+    expect(cookedMains("breakfast", plan)).toBeLessThan(7);
+    const batch = plan.cooks.filter((cook) => cook.batch);
+    for (const cook of batch) {
+      expect(cook.meal).toBe("breakfast");
+      expect(cook.meals).toBeLessThanOrEqual(BATCH_DAYS_MAX);
+    }
+    /* No breakfast that isn't a batch cook is eaten twice. */
+    for (const cook of plan.cooks.filter((each) => each.meal === "breakfast")) {
+      if (!cook.batch) expect(cook.meals).toBe(1);
+    }
+    /* Said "no leftovers": a cook a meal. */
+    const fresh = planDays(
+      { ...WEEK, slots: ["breakfast", "lunch", "dinner"], leftovers: false },
+      pool,
+    );
+    for (const meal of ["breakfast", "lunch", "dinner"]) {
+      expect(cookedMains(meal, fresh), meal).toBe(7);
+    }
+  });
+
+  it("still meets the targets with leftovers on (De15)", () => {
+    const plan = planDays(
+      {
+        ...WEEK,
+        slots: ["lunch", "dinner", "snack"],
+        leftovers: true,
+        targets: [
+          {
+            id: "w1",
+            text: "about 2,000 calories a day",
+            nutrient: "kcal",
+            min: 1900,
+            max: 2100,
+            per: "day",
+          },
+          {
+            id: "w2",
+            text: "at least 120 g protein",
+            nutrient: "protein",
+            min: 120,
+            per: "day",
+          },
+        ],
+      },
+      widePool(),
+    );
+    for (const day of plan.days) {
+      expect(day.meets, day.weekday).toEqual({ w1: true, w2: true });
+    }
+    /* Lunches are leftovers where the targets allow. */
+    const leftovers = plan.days.flatMap((day) =>
+      day.meals.flatMap((meal) =>
+        meal.dishes.filter((each) => each.from && !each.cook),
+      ),
+    );
+    expect(leftovers.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("knows the same dish by its name, and never serves it twice in a day (De16, De17)", () => {
+    expect([...dishWords("Gyudon (Japanese Beef Rice Bowl)")]).toEqual([
+      "gyudon",
+    ]);
+    expect(sameDish("Gyudon", "Gyudon (Japanese Beef Rice Bowl)")).toBe(true);
+    expect(sameDish("The Best Easy Beef Tacos", "Beef Tacos")).toBe(true);
+    expect(sameDish("Chicken Tacos", "Fish Tacos")).toBe(false);
+    const pool = [
+      dish("gyudon", ["dinner", "lunch"], 700, 40, { name: "Gyudon" }),
+      dish("gyudon-bowl", ["dinner", "lunch"], 700, 40, {
+        name: "Gyudon (Japanese Beef Rice Bowl)",
+      }),
+      dish("pasta", ["dinner", "lunch"], 650, 25),
+      dish("tacos", ["dinner", "lunch"], 680, 30),
+      dish("salad", ["lunch"], 400, 15),
+    ];
+    const plan = planDays(
+      { ...WEEK, days: 2, slots: ["lunch", "dinner"], leftovers: false },
+      pool,
+    );
+    for (const day of plan.days) {
+      const names = day.meals.flatMap((meal) =>
+        meal.dishes.map((each) => each.name),
+      );
+      const gyudon = names.filter((name) => /gyudon/i.test(name));
+      expect(gyudon.length, day.weekday).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("turns a second cook of the same dish in the window into leftovers of the first (De16)", () => {
+    /* Two dinners to choose from for five days: some come back. */
+    const pool = [
+      dish("stew", ["dinner"], 700, 40, { servings: 8 }),
+      dish("roast", ["dinner"], 720, 45, { servings: 8 }),
+    ];
+    const plan = planDays(
+      { ...WEEK, days: 5, slots: ["dinner"], leftovers: true, leftoverDays: 4 },
+      pool,
+    );
+    const cooked = plan.cooks.map((cook) => cook.slug);
+    expect(new Set(cooked).size).toBe(cooked.length);
+    const again = plan.days.flatMap((day) =>
+      day.meals.flatMap((meal) => meal.dishes.filter((each) => each.from)),
+    );
+    expect(again.length).toBe(3);
+  });
+
+  it("places a named dish on its day and meal", () => {
+    const plan = planDays(
+      { ...WEEK, fixed: [{ slug: "main-3", day: 4, meal: "dinner" }] },
+      widePool(),
+    );
+    const thursday = plan.days[3].meals.find((meal) => meal.meal === "dinner")!;
+    expect(thursday.dishes[0].slug).toBe("main-3");
+  });
+});
+
+describe("a day plan's ticks (58e1)", () => {
+  it("keys a row the same in the whole plan and in the cooks only", () => {
+    const rows: GroupItem[] = [
+      { recipe: "chili", day: 1, meal: "dinner", portions: 2, cook: "c1" },
+      { recipe: "chili", day: 2, meal: "lunch", portions: 2, from: "c1" },
+      { recipe: "chili", day: 4, meal: "dinner", portions: 2, cook: "c2" },
+      { recipe: "toast", day: 2, meal: "breakfast" },
+      { recipe: "toast", day: 3, meal: "breakfast" },
+    ];
+    const all = tickKeys(rows);
+    const cooks = rows.filter((row) => !isLeftoverRow(row, rows));
+    const kept = all.filter((_, index) => !isLeftoverRow(rows[index], rows));
+    expect(tickKeys(cooks)).toEqual(kept);
+    expect(all).toEqual([
+      "cook:c1",
+      "recipe:chili@c1",
+      "cook:c2",
+      "recipe:toast",
+      "recipe:toast#1",
+    ]);
+  });
+});
+
+describe("the pool (58e1)", () => {
+  it("reads roles from course tags", () => {
+    expect(planRoles(["breakfast"])).toEqual(["breakfast"]);
+    expect(planRoles(["main"])).toEqual(["lunch", "dinner"]);
+    expect(planRoles(["salad"])).toEqual(["lunch", "side"]);
+    expect(planRoles(["eggs"])).toEqual(["breakfast"]);
+    expect(planRoles(["eggs", "main"])).toEqual(["lunch", "dinner"]);
+    expect(planRoles(["dessert"])).toEqual([]);
+    expect(planRoles(["dessert"], { desserts: true })).toEqual(["snack"]);
+    expect(planRoles(["sauce"])).toEqual([]);
+  });
+
+  it("finds a line that uses the dish, not a spice named like it", () => {
+    const chili = { slug: "white-chili", names: ["chili", "White Chili"] };
+    expect(lineUsesDish("2 cups leftover chili", chili)).toBe(true);
+    expect(
+      lineUsesDish("1 batch [White Chili](/recipe/white-chili)", chili),
+    ).toBe(true);
+    expect(lineUsesDish("1 batch [Chili](/recipe/other-chili)", chili)).toBe(
+      false,
+    );
+    expect(lineUsesDish("1 tablespoon chili powder", chili)).toBe(false);
+    expect(lineUsesDish("1/2 teaspoon red chili flakes", chili)).toBe(false);
+    expect(lineUsesDish("1 red chili, sliced", chili)).toBe(false);
+    expect(lineUsesDish("1 chipotle chili in adobo", chili)).toBe(false);
+    expect(lineUsesDish("2 tablespoons sweet chili sauce", chili)).toBe(false);
+  });
+});
+
+describe("a day plan's rows (58e1, D10)", () => {
+  const rows: GroupItem[] = [
+    {
+      recipe: "chili",
+      day: 1,
+      meal: "dinner",
+      portions: 2,
+      cook: "c1",
+      scale: "2",
+    },
+    { recipe: "chili", day: 2, meal: "lunch", portions: 2, from: "c1" },
+    {
+      recipe: "chili-mac",
+      day: 3,
+      meal: "dinner",
+      portions: 2,
+      cook: "c2",
+      from: "c1",
+    },
+  ];
+
+  it("checks a plan's cook links", () => {
+    expect(planLinkProblem(rows)).toBeUndefined();
+    expect(
+      planLinkProblem([...rows, { recipe: "x", cook: "c1" }])?.message,
+    ).toMatch(/both say `cook: "c1"`/);
+    expect(planLinkProblem([{ recipe: "x", from: "c9" }])?.message).toBe(
+      'Item 1 eats `from: "c9"`, but no item in this plan says `cook: "c9"`.',
+    );
+    expect(
+      planLinkProblem([
+        { recipe: "chili", day: 3, cook: "c1" },
+        { recipe: "chili", day: 2, from: "c1" },
+      ])?.field,
+    ).toBe("from");
+  });
+
+  it("drops a from whose cook is gone, and tells leftovers from a component", () => {
+    expect(withoutDanglingFrom(rows.slice(1))).toEqual([
+      { recipe: "chili", day: 2, meal: "lunch", portions: 2 },
+      { recipe: "chili-mac", day: 3, meal: "dinner", portions: 2, cook: "c2" },
+    ]);
+    expect(isLeftoverRow(rows[1], rows)).toBe(true);
+    expect(isLeftoverRow(rows[2], rows)).toBe(false);
+    /* The plan page's Save takes the cook off and keeps no dangling link. */
+    const saved = draftItems({ order: [1, 2], scales: {} }, rows);
+    expect(saved.every((item) => item.from === undefined)).toBe(true);
+  });
+
+  it("reads the plan by day: meals, lines, a person's totals, the Cooking list", () => {
+    const view = planDaysView(rows, {
+      date: Date.parse("2026-12-06T00:00:00Z"),
+      names: new Map([
+        ["chili", "Chili"],
+        ["chili-mac", "Chili Mac"],
+      ]),
+      nutrition: new Map([
+        ["chili", { per: { kcal: 500, protein: 30 }, coverage: 1 }],
+        ["chili-mac", { per: { kcal: 400, protein: 20 }, coverage: 0.4 }],
+      ]),
+    })!;
+    expect(view.days.map((day) => day.label)).toEqual([
+      "Sun, Dec 6",
+      "Mon, Dec 7",
+      "Tue, Dec 8",
+    ]);
+    expect(view.lines).toEqual({
+      0: "Cook ×6 portions",
+      1: "From Sun's Chili",
+      2: "Uses Sun's Chili",
+    });
+    expect(view.days[0].totals).toEqual({ kcal: 500, protein: 30 });
+    /* Tuesday: the chili mac isn't counted (40%), the chili it uses is. */
+    expect(view.days[2]).toMatchObject({
+      totals: { kcal: 500, protein: 30 },
+      uncounted: ["Chili Mac"],
+    });
+    expect(view.cooking).toEqual([
+      {
+        day: 1,
+        label: "Sun, Dec 6",
+        cooks: [
+          { row: 0, slug: "chili", name: "Chili", portions: 6, scale: "2" },
+        ],
+      },
+      {
+        day: 3,
+        label: "Tue, Dec 8",
+        cooks: [{ row: 2, slug: "chili-mac", name: "Chili Mac", portions: 2 }],
+      },
+    ]);
+    /* Leftovers of the chili mac carry the chili (De2): a day's totals and
+     * the chili's portions. */
+    const more: GroupItem[] = [
+      ...rows,
+      { recipe: "chili-mac", day: 4, meal: "lunch", portions: 2, from: "c2" },
+    ];
+    const after = planDaysView(more, {
+      date: Date.parse("2026-12-06T00:00:00Z"),
+      names: new Map([
+        ["chili", "Chili"],
+        ["chili-mac", "Chili Mac"],
+      ]),
+      nutrition: new Map([
+        ["chili", { per: { kcal: 500, protein: 30 }, coverage: 1 }],
+        ["chili-mac", { per: { kcal: 400, protein: 20 }, coverage: 1 }],
+      ]),
+    })!;
+    expect(after.days[3].totals).toEqual({ kcal: 900, protein: 50 });
+    expect(after.lines[0]).toBe("Cook ×8 portions");
+    expect(after.lines[2]).toBe("Uses Sun's Chili · Cook ×4 portions");
+    expect(after.lines[3]).toBe("From Tue's Chili Mac");
+    /* A plan of labels only reads as before. */
+    expect(
+      planDaysView([{ recipe: "chili", label: "Mon · Dinner" }], {
+        date: 0,
+        names: new Map(),
+      }),
+    ).toBeUndefined();
+  });
+});

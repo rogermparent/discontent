@@ -49,6 +49,14 @@ import { getRecipe, readAllRecipeRows } from "../../curation/recipes";
 import type { JudgeVerdict } from "../../llm/judge";
 import type { IntentRun } from "./runner";
 import {
+  asksHoliday,
+  dishNutrientWishes,
+  isDaysAsk,
+  runPlanDays,
+  spanSaid,
+  type PlanDaysOutcome,
+} from "./planDays";
+import {
   INTENT_COUNT_MAX,
   SERVINGS_MAX,
   askedCount,
@@ -219,6 +227,12 @@ export interface PlanOutcome {
    * and Save as a new plan (`createCall`, the `group_create` at `slug`).
    */
   replaces?: PlanReplaced;
+  /**
+   * 58e1 (D8–D10): a whole-day plan — its days, meals, cooks, totals per
+   * person against the targets, wishes and shortfalls (`planDays.ts`).
+   * `items` still lists every row plainly, labelled "Sun · Dinner".
+   */
+  days?: PlanDaysOutcome;
 }
 
 /** One row of a plan as it stands (56c's Before). */
@@ -650,7 +664,8 @@ export function bestVerdict(
   );
 }
 
-function rowsOf(raw: unknown): NamedRecipe[] {
+/** A `recipe_search` answer's rows, by slug and name. */
+export function rowsOf(raw: unknown): NamedRecipe[] {
   return isObject(raw) && Array.isArray(raw.recipes)
     ? raw.recipes
         .filter(isObject)
@@ -980,7 +995,15 @@ export async function buildPlan(
       .map((row) => row.slug)
       .filter((slug) => !leaving.has(slug));
     if (candidates.length > 0) {
-      const judged = await run.judge(ask, candidates);
+      /* 58e1 (De18): "five high-protein dinners" — the nutrient, said to
+       * the judge as each dish's (a count ask isn't a days plan). */
+      const nutrients = dishNutrientWishes(ask);
+      const judged = await run.judge(
+        nutrients.length > 0
+          ? `${ask}\nEach dish: ${nutrients.join("; ")}.`
+          : ask,
+        candidates,
+      );
       const ranked = [
         ...judged.verdicts.filter((verdict) => verdict.verdict === "fit"),
         ...judged.verdicts.filter((verdict) => verdict.verdict === "maybe"),
@@ -1116,6 +1139,17 @@ export async function runPlan(
   text: string;
   outcome: PlanOutcome;
 }> {
+  /* 58e1: a whole-day plan (a week, daily targets, slots, leftovers, a
+   * component) — unless it is a holiday's menu with no span of days, or a
+   * compound ask's part that carries what an earlier part took off. */
+  const words = ask ?? run.prompt;
+  if (
+    !carried.leaveOut &&
+    isDaysAsk(words, { wishes: run.wishes }) &&
+    (spanSaid(words) || !(await asksHoliday(run, words)))
+  ) {
+    return runPlanDays(run, { ask: words });
+  }
   /* 56b: what an earlier part of a compound ask hands it (`carried`). */
   const { outcome, items, names } = await buildPlan(run, {
     ...(ask ? { ask } : {}),

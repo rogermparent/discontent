@@ -13,6 +13,16 @@ import { walkGroupRecipes } from "../../util/groupShoppingWalk";
 import { isDrinkRecipe } from "../../util/drinkCount";
 import { readPlanTimes } from "../../util/planTimes";
 import { recipeOnPath, timesOnPath } from "../../util/readChoices";
+import { gramsTableOf } from "../../util/gramsBank";
+import { nutritionTableOf } from "../../util/nutritionBank";
+import { recipeNutrition } from "../../util/nutrition";
+import { hasPlanDays } from "../../util/planDayItems";
+import { planDaysView, type PlanDishNutrition } from "../../util/planDayView";
+import { gramsBankOrSeed, readGramsBankEntries } from "./readGramsBank";
+import {
+  nutritionBankOrSeed,
+  readNutritionBankEntries,
+} from "./readNutritionBank";
 import type {
   PlanHoliday,
   PlanPageData,
@@ -132,12 +142,51 @@ export async function readPlanHoliday(
   return undefined;
 }
 
+/**
+ * 58e1: each recipe's nutrition a serving, for a plan by day — read on the
+ * server (the banks never ship to the browser), only when a row carries a
+ * `day`. A bank that can't be read is the seed alone, said in the log.
+ */
+async function planNutrition(
+  items: ResolvedGroupItem[],
+): Promise<Map<string, PlanDishNutrition>> {
+  const [gramsEntries, nutritionEntries] = await Promise.all([
+    readGramsBankEntries().catch(gramsBankOrSeed),
+    readNutritionBankEntries().catch(nutritionBankOrSeed),
+  ]);
+  const tables = {
+    grams: gramsTableOf(gramsEntries),
+    nutrition: nutritionTableOf(nutritionEntries),
+  };
+  const out = new Map<string, PlanDishNutrition>();
+  for (const { item, recipe } of items) {
+    if (item.recipe === undefined || !recipe || out.has(item.recipe)) continue;
+    const label = recipeNutrition(recipe, tables);
+    out.set(item.recipe, {
+      per: { ...label.exact.perServing },
+      coverage: label.coverage.counted > 0 ? label.coverage.byWeight : 0,
+    });
+  }
+  return out;
+}
+
 /** The page's data, from the group and the rows `resolveGroupItems` read. */
 export async function readPlanPage(
   group: Group,
   slug: string,
   items: ResolvedGroupItem[],
 ): Promise<PlanPageData> {
+  const stored = items.map(({ item }) => item);
+  const byDay = hasPlanDays(stored);
+  const nutrition = byDay ? await planNutrition(items) : undefined;
+  const names = new Map<string, string>();
+  for (const { item, recipe } of items) {
+    if (item.recipe !== undefined && recipe)
+      names.set(item.recipe, recipe.name);
+  }
+  const days = byDay
+    ? planDaysView(stored, { date: group.date, names, nutrition })
+    : undefined;
   const [rows, holiday] = await Promise.all([
     Promise.all(
       items.map(
@@ -162,6 +211,11 @@ export async function readPlanPage(
     date: group.date,
     ...(group.tags?.length ? { tags: group.tags } : {}),
     ...(holiday ? { holiday } : {}),
-    rows,
+    rows: days
+      ? rows.map((row, index) =>
+          days.lines[index] ? { ...row, portion: days.lines[index] } : row,
+        )
+      : rows,
+    ...(days ? { days: { days: days.days, cooking: days.cooking } } : {}),
   };
 }

@@ -316,14 +316,14 @@ export async function startAgentRun(
     );
   }
   /* 58d (Dd4): wishes to run with, checked (never trusted), for an online
-   * search only. */
+   * search — and (58e1, De7) a plan. */
   let wishes: Wish[] | undefined;
   if (input.wishes !== undefined) {
     const checked = checkWishes(input.wishes);
     if (!checked.ok) throw new UsageError(checked.error);
-    if (input.intent !== "online") {
+    if (input.intent !== "online" && input.intent !== "plan") {
       throw new UsageError(
-        'wishes go with a search online: send intent "online" with them.',
+        'wishes go with a search online or a plan: send intent "online" or "plan" with them.',
       );
     }
     wishes = checked.wishes;

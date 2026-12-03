@@ -67,7 +67,7 @@ describe("closeRecipeName (51a)", () => {
 describe("the case file (51a)", () => {
   const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
 
-  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2, 57d's v and 57a's u, u2, with Roger's own words for the first three", () => {
+  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2, 57d's v, 57a's u, u2 and 58e1's w, w2, w3, with Roger's own words for the first three", () => {
     expect(cases.map((entry) => [entry.id, entry.kind])).toEqual([
       ["e", "new-imports"],
       ["f", "answer"],
@@ -90,6 +90,9 @@ describe("the case file (51a)", () => {
       ["v", "new-imports"],
       ["u", "parts"],
       ["u2", "change"],
+      ["w", "days"],
+      ["w2", "days"],
+      ["w3", "days"],
     ]);
     const ask = (id: string) => cases.find((entry) => entry.id === id)!.ask;
     expect(ask("e")).toBe("3 pulled pork recipes I don't already have");
@@ -182,6 +185,33 @@ describe("the case file (51a)", () => {
     expect(
       bad([{ id: "e", ask: "x", kind: "answer", include: "slug" }]),
     ).toThrow(/list of slugs/);
+    /* 58e1: a days case. */
+    const days = { id: "e", ask: "x", kind: "days" };
+    expect(bad([{ ...days, days: 0 }])).toThrow(/days takes/);
+    expect(bad([{ ...days, component: 1 }])).toThrow(/component takes/);
+    expect(bad([{ ...days, slots: "lunch" }])).toThrow(/slots takes/);
+    expect(bad([{ ...days, targets: "yes" }])).toThrow(/targets is/);
+  });
+
+  it("reads 58e1's days cases w, w2 and w3", () => {
+    expect(cases.find((entry) => entry.id === "w")).toMatchObject({
+      kind: "days",
+      days: 7,
+      slots: ["lunch", "dinner"],
+      noSlots: ["breakfast"],
+      targets: true,
+    });
+    expect(cases.find((entry) => entry.id === "w2")).toMatchObject({
+      kind: "days",
+      days: 5,
+      fromItems: 3,
+      people: 2,
+      noSlots: ["snack", "breakfast"],
+    });
+    expect(cases.find((entry) => entry.id === "w3")).toMatchObject({
+      kind: "days",
+      component: 3,
+    });
   });
 
   it("says when a case names slugs the corpus lacks", () => {

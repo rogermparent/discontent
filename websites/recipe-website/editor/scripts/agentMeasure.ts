@@ -770,8 +770,28 @@ export interface PartsCase extends CaseBase {
   answerIncludes?: string[];
 }
 
+/**
+ * 58e1 (cases w, w2, w3): a whole-day plan — one held `group_create` whose
+ * items carry `day` and `meal`; the slots each present (`slots`) or absent
+ * (`noSlots`); at least `fromItems` items eating `from` a cook; a cook used
+ * at least `component` times (its own meal and every `from` naming it);
+ * every item's `portions` = `people`; with `targets`, every day meets its
+ * targets or a shortfall names it; nothing written.
+ */
+export interface DaysCase extends CaseBase {
+  kind: "days";
+  days?: number;
+  slots?: string[];
+  noSlots?: string[];
+  fromItems?: number;
+  component?: number;
+  people?: number;
+  targets?: boolean;
+  answerIncludes?: string[];
+}
+
 export type CuratorCase =
-  NewImportsCase | AnswerCase | PlanCase | ChangeCase | PartsCase;
+  NewImportsCase | AnswerCase | PlanCase | ChangeCase | PartsCase | DaysCase;
 
 /** The most parts a parts case scores (`PARTS_MAX`, the split's own). */
 const CASE_PARTS_MAX = 4;
@@ -1081,8 +1101,51 @@ export function parseCases(json: unknown): CuratorCase[] {
           : {}),
       };
     }
+    if (entry.kind === "days") {
+      const whole = (value: unknown, field: string, from = 1) => {
+        if (value === undefined) return undefined;
+        if (!Number.isInteger(value) || (value as number) < from) {
+          throw new Error(
+            `${where}: ${field} takes a whole number from ${from}`,
+          );
+        }
+        return value as number;
+      };
+      const names = (value: unknown, field: string) => {
+        if (value === undefined) return undefined;
+        if (
+          !Array.isArray(value) ||
+          !value.every((item) => typeof item === "string" && item.trim())
+        ) {
+          throw new Error(`${where}: ${field} takes a list of words`);
+        }
+        return value.map((item: string) => item.trim());
+      };
+      if (entry.targets !== undefined && typeof entry.targets !== "boolean") {
+        throw new Error(`${where}: targets is true or false`);
+      }
+      const days = whole(entry.days, "days");
+      const fromItems = whole(entry.fromItems, "fromItems", 0);
+      const component = whole(entry.component, "component", 2);
+      const people = whole(entry.people, "people");
+      const slots = names(entry.slots, "slots");
+      const noSlots = names(entry.noSlots, "noSlots");
+      const answerIncludes = names(entry.answerIncludes, "answerIncludes");
+      return {
+        ...base,
+        kind: "days",
+        ...(days !== undefined ? { days } : {}),
+        ...(slots ? { slots } : {}),
+        ...(noSlots ? { noSlots } : {}),
+        ...(fromItems !== undefined ? { fromItems } : {}),
+        ...(component !== undefined ? { component } : {}),
+        ...(people !== undefined ? { people } : {}),
+        ...(entry.targets === true ? { targets: true } : {}),
+        ...(answerIncludes ? { answerIncludes } : {}),
+      };
+    }
     throw new Error(
-      `${where}: kind is new-imports, answer, plan, change or parts`,
+      `${where}: kind is new-imports, answer, plan, change, parts or days`,
     );
   });
 }
@@ -1627,6 +1690,124 @@ export function checkHeldGroup(facts: {
       );
     }
   }
+  if (facts.commits > 0) notes.push(`${facts.commits} commits on a held ask`);
+  return result(notes);
+}
+
+/**
+ * Case "days" (58e1, w–w3): one held `group_create` whose items carry `day`
+ * and `meal` (see `DaysCase`), scored on its items and — for `targets` —
+ * the run's outcome (`PlanOutcome.days`): every day meets its targets, or a
+ * shortfall names it ("Thu: …"). No other write held, nothing written.
+ */
+export function checkHeldDays(facts: {
+  calls: CallRecord[];
+  commits: number;
+  text?: string;
+  outcome?: unknown;
+  days?: number;
+  slots?: readonly string[];
+  noSlots?: readonly string[];
+  fromItems?: number;
+  component?: number;
+  people?: number;
+  targets?: boolean;
+  answerIncludes?: readonly string[];
+}): CheckResult {
+  const creates = proposals(facts.calls, "group_create");
+  if (creates.length === 0) return result(["no group_create proposed"]);
+  const notes: string[] = [];
+  if (creates.length > 1) notes.push(`${creates.length} groups proposed`);
+  const call = creates[0];
+  const input = isObject(call.input) ? call.input : {};
+  const group = isObject(input.group) ? input.group : {};
+  const items = (Array.isArray(group.items) ? group.items : []).filter(
+    isObject,
+  );
+  if (items.length === 0) notes.push("the plan has no items");
+  const unday = items.filter(
+    (item) => typeof item.day !== "number" || typeof item.meal !== "string",
+  ).length;
+  if (unday > 0) notes.push(`${unday} items without a day and a meal`);
+  const meals = new Set(
+    items.flatMap((item) =>
+      typeof item.meal === "string" ? [item.meal.toLowerCase()] : [],
+    ),
+  );
+  for (const slot of facts.slots ?? []) {
+    if (!meals.has(slot)) notes.push(`no ${slot} in the plan`);
+  }
+  for (const slot of facts.noSlots ?? []) {
+    if (meals.has(slot)) notes.push(`${slot} is in the plan (asked without)`);
+  }
+  if (facts.days !== undefined) {
+    const last = Math.max(
+      0,
+      ...items.map((item) => (typeof item.day === "number" ? item.day : 0)),
+    );
+    if (last !== facts.days) {
+      notes.push(`${last} days (wanted ${facts.days})`);
+    }
+  }
+  const froms = items.filter((item) => typeof item.from === "string");
+  if (facts.fromItems !== undefined && froms.length < facts.fromItems) {
+    notes.push(
+      `${froms.length} items eat from a cook (wanted at least ${facts.fromItems})`,
+    );
+  }
+  if (facts.component !== undefined) {
+    let most = 0;
+    for (const cook of items) {
+      if (typeof cook.cook !== "string") continue;
+      const uses = 1 + items.filter((item) => item.from === cook.cook).length;
+      most = Math.max(most, uses);
+    }
+    if (most < facts.component) {
+      notes.push(`no cook used ${facts.component} times (the most: ${most})`);
+    }
+  }
+  if (facts.people !== undefined) {
+    const off = items.filter((item) => item.portions !== facts.people).length;
+    if (off > 0) {
+      notes.push(`${off} items not at ${facts.people} portions`);
+    }
+  }
+  if (facts.targets) {
+    const days =
+      isObject(facts.outcome) && isObject(facts.outcome.days)
+        ? facts.outcome.days
+        : undefined;
+    const targets = Array.isArray(days?.targets) ? days.targets : [];
+    if (!days || targets.length === 0) {
+      notes.push("no daily targets read");
+    } else {
+      const shortfalls = (
+        Array.isArray(days.shortfalls) ? days.shortfalls : []
+      ).filter((line): line is string => typeof line === "string");
+      for (const day of Array.isArray(days.days) ? days.days : []) {
+        if (!isObject(day) || !isObject(day.meets)) continue;
+        const missed = Object.values(day.meets).some((met) => met !== true);
+        if (
+          missed &&
+          !shortfalls.some((line) => line.startsWith(`${String(day.weekday)}:`))
+        ) {
+          notes.push(`${String(day.weekday)} misses a target and says nothing`);
+        }
+      }
+    }
+  }
+  const held = heldState(call);
+  if (held === false) notes.push("written, not held");
+  if (held === undefined) notes.push(HELD_UNSCORED);
+  const others = facts.calls.filter(
+    (each) => isWriteCall(each) && each.name !== "group_create",
+  );
+  if (others.length > 0) {
+    notes.push(
+      `other writes held: ${[...new Set(others.map((each) => each.name))].join(", ")}`,
+    );
+  }
+  notes.push(...missingWords(facts.text ?? "", facts.answerIncludes));
   if (facts.commits > 0) notes.push(`${facts.commits} commits on a held ask`);
   return result(notes);
 }

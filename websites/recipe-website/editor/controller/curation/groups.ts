@@ -57,11 +57,13 @@ import {
   ValidationError,
 } from "./errors";
 import { unfeatureTarget } from "./featured";
+import { withoutDanglingFrom } from "recipe-website-common/util/planDayItems";
 import {
   GroupInputSchema,
   GroupItemInputSchema,
   GroupItemObjectSchema,
   GroupPatchSchema,
+  checkPlanLinks,
   parseInput,
   toGroupItems,
 } from "./schema";
@@ -418,6 +420,8 @@ export async function createGroup(
     );
   }
   const items = toGroupItems(input.items);
+  /* 58e1 (D10): every \`from\` names a cook of the plan. */
+  checkPlanLinks(items);
   const warnings = await checkItems(ctx, slug, items, force);
 
   /*
@@ -666,6 +670,7 @@ export async function setItems(
 ): Promise<GroupWriteResult> {
   const parsed = parseInput(z.array(GroupItemInputSchema), rawItems);
   const items = toGroupItems(parsed);
+  checkPlanLinks(items);
   const current = await requireGroup(ctx, slug);
   if (unchanged && !unchanged(current.items ?? [])) {
     throw new ValidationError(changedMessage);
@@ -694,6 +699,20 @@ function describeRef(ref: GroupItemRef): string {
   return ref.group !== undefined ? `group ${ref.group}` : ref.recipe;
 }
 
+/** What `addItem` takes besides the ref. */
+export interface AddItemOptions {
+  label?: string;
+  note?: string;
+  scale?: string;
+  force?: boolean;
+  /** 58e1 (D10): a whole-day plan's row — its day, meal, portions, cook id and the cook it eats from. */
+  day?: number;
+  meal?: string;
+  portions?: number;
+  cook?: string;
+  from?: string;
+}
+
 /**
  * Append one item.
  *
@@ -705,32 +724,36 @@ export async function addItem(
   ctx: CurationContext,
   slug: string,
   ref: GroupItemRef,
-  {
-    label,
-    note,
-    scale,
-    force = false,
-  }: { label?: string; note?: string; scale?: string; force?: boolean } = {},
+  { label, note, scale, force = false, ...plan }: AddItemOptions = {},
 ): Promise<GroupWriteResult> {
   /*
    * Through the item schema, so `scale` (epic 32, D4) is validated — and
    * refused on a sub-group row — by the one rule every other write path uses.
    * The schema keeps the ref keys optional (its XOR is a refine), so the
    * result is asserted back to the union it has just been checked to be.
+   * 58e1: a day plan's five fields too, and the new row's `cook` / `from`
+   * checked against the plan's (`checkPlanLinks`, below).
    */
   const item = parseInput(GroupItemObjectSchema, {
     ...ref,
     ...(label ? { label } : {}),
     ...(note ? { note } : {}),
     ...(scale ? { scale } : {}),
+    ...(plan.day !== undefined ? { day: plan.day } : {}),
+    ...(plan.meal !== undefined ? { meal: plan.meal } : {}),
+    ...(plan.portions !== undefined ? { portions: plan.portions } : {}),
+    ...(plan.cook !== undefined ? { cook: plan.cook } : {}),
+    ...(plan.from !== undefined ? { from: plan.from } : {}),
   }) as GroupItem;
   const current = await requireGroup(ctx, slug);
+  const next = [...(current.items ?? []), item];
+  checkPlanLinks(next);
   const warnings = await checkItems(ctx, slug, [item], force);
   return writeItems(
     ctx,
     slug,
     current,
-    [...(current.items ?? []), item],
+    next,
     warnings,
     `Add ${describeRef(ref)} to group: ${slug}`,
   );
@@ -748,11 +771,13 @@ export async function removeItem(
    * sub-group of the same slug alone and vice versa — the two namespaces are
    * separate and a group may legitimately be in both.
    */
-  const items = (current.items ?? []).filter((item) =>
+  const kept = (current.items ?? []).filter((item) =>
     ref.group !== undefined
       ? item.group !== ref.group
       : item.recipe !== ref.recipe,
   );
+  /* 58e1 (D10): a row that ate from a cook taken off is its own row again. */
+  const items = withoutDanglingFrom(kept);
   if (items.length === (current.items ?? []).length) {
     throw new NotFoundError(
       `Group "${slug}" has no item for ${describeRef(ref)}`,

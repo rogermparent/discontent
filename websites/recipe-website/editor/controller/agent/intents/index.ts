@@ -137,8 +137,12 @@ async function runAsked(
   run: IntentRun,
 ): Promise<{ text: string; outcome: IntentOutcome }> {
   /* 57d (Dd1): a follow-up to an online run is one new search, unsplit —
-   * 58d (Dd4): and so is an online ask given its wishes (Run again). */
-  if (run.followUp || (intent === "online" && run.wishes)) {
+   * 58d (Dd4): and so is an online ask given its wishes (Run again), and
+   * (58e1, De7) a plan ask given them. */
+  if (
+    run.followUp ||
+    ((intent === "online" || intent === "plan") && run.wishes)
+  ) {
     return PLANS[intent](run);
   }
   const split = splitAsk(run.prompt);

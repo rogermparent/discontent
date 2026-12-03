@@ -1,0 +1,603 @@
+// @vitest-environment node
+//
+// 58e1 (D8–D12): the plan intent's days mode end to end, through
+// `runAgentJob` with a stand-in model (never a real one): the read in
+// code, the candidates and their nutrition, the planner, one held
+// `group_create` whose items carry day / meal / portions / cook / from,
+// `PlanOutcome.days`, and cases w2 and w3's scorer on what it held. And
+// the reads in code alone: `isDaysAsk`, `readDaysWords`, `wishTargets`.
+
+import { mkdtemp, rm } from "fs-extra";
+import { tmpdir } from "os";
+import { join } from "path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
+
+import {
+  runAgentJob,
+  type AgentJobResult,
+  type AgentJobSpec,
+} from "../websites/recipe-website/editor/controller/agent/job";
+import type { AgentIntentChoice } from "../websites/recipe-website/editor/controller/agent/intents/guess";
+import type { PlanOutcome } from "../websites/recipe-website/editor/controller/agent/intents/plan";
+import {
+  daysPlanName,
+  dishNutrientWishes,
+  isDaysAsk,
+  labelKeyOf,
+  readDaysWords,
+  wishTargets,
+} from "../websites/recipe-website/editor/controller/agent/intents/planDays";
+import {
+  historyOf,
+  readTranscriptText,
+  transcriptRecords,
+  type TranscriptRecord,
+} from "../websites/recipe-website/editor/controller/agent/transcript";
+import { heldCalls } from "../websites/recipe-website/editor/controller/agent/held";
+import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
+import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
+import {
+  jobLabel,
+  jobResources,
+  jobTier,
+} from "../websites/recipe-website/editor/controller/jobs/kinds";
+import { runJob } from "../websites/recipe-website/editor/controller/jobs/run";
+import type {
+  ChatJsonRequest,
+  ChatJsonResult,
+} from "../websites/recipe-website/editor/controller/llm/client";
+import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
+import {
+  callRecords,
+  checkHeldDays,
+} from "../websites/recipe-website/editor/scripts/agentMeasure";
+
+const MODEL_URL = "http://model.test:11434";
+/* A Thursday, as the doc's dry run was. */
+const THURSDAY = new Date(2026, 11, 3, 10);
+
+describe("the days mode's reads in code (58e1)", () => {
+  it("knows a whole-day ask, and leaves the others to the plan as before", () => {
+    for (const ask of [
+      "Plan my week: about 2,000 calories a day and at least 120 g protein. I skip breakfast.",
+      "Plan 5 days for 2 of us: dinners, with lunches from the leftovers, no snacks.",
+      "Make a big pot of chili on Sunday and use it in three different dishes this week.",
+      "two meals a day, brunch on weekends",
+    ]) {
+      expect(isDaysAsk(ask), ask).toBe(true);
+    }
+    for (const ask of [
+      "plan five vegetarian dinners",
+      "Plan Thanksgiving from its menu as a meal plan tagged thanksgiving; we bring 2 servings of the cranberry curd tart plus a simple side",
+      "plan Christmas with the pernil",
+      /* Cases h, s and t stay on their paths too. */
+      "Plan Christmas from its menu as a meal plan tagged christmas; we're making the pernil for 6, plus a breakfast and a dessert",
+      "take the cranberry curd tart off the Thanksgiving plan and give me a plan for 8",
+      "replace my Christmas plan with the pernil and a dessert",
+      /* De18: a nutrient or leftovers without a span or "a day" is a count
+       * ask or one dish, on the plan's own path. */
+      "plan five high-protein dinners",
+      "plan three low-carb dinners for 4",
+      "plan a dinner with my leftover ham",
+    ]) {
+      expect(isDaysAsk(ask), ask).toBe(false);
+    }
+    for (const ask of [
+      "about 2,000 calories a day",
+      "plan dinners with 40 g protein each day",
+      "five high-protein dinners this week",
+      "leftovers for lunch every day",
+    ]) {
+      expect(isDaysAsk(ask), ask).toBe(true);
+    }
+  });
+
+  it("reads a count of meals as that many days of that meal, and a people count as people (De18)", () => {
+    const five = readDaysWords("five high-protein dinners this week", THURSDAY);
+    expect(five).toMatchObject({ days: 5, slots: ["dinner"] });
+    expect(wishTargets(five.wishes)).toEqual([
+      expect.objectContaining({ nutrient: "protein", min: 50, per: "day" }),
+    ]);
+    const lowCarb = readDaysWords(
+      "plan three low-carb dinners for 4 this week",
+      THURSDAY,
+    );
+    expect(lowCarb).toMatchObject({ days: 3, people: 4, slots: ["dinner"] });
+    /* "For 4" is people, not at most 4 g of carbohydrate. */
+    expect(wishTargets(lowCarb.wishes)).toEqual([
+      expect.objectContaining({ nutrient: "carbs", max: 275 }),
+    ]);
+    expect(readDaysWords("two meals a day for 4 days", THURSDAY)).toMatchObject(
+      { days: 4, slots: ["lunch", "dinner"] },
+    );
+    expect(
+      readDaysWords("a week for 2, no snacks, no leftovers", THURSDAY),
+    ).toMatchObject({
+      days: 7,
+      people: 2,
+      leftovers: false,
+      leftoversSaid: true,
+    });
+    expect(dishNutrientWishes("plan five high-protein dinners")).toEqual([
+      "high in protein",
+    ]);
+    expect(dishNutrientWishes("plan three low-carb dinners for 4")).toEqual([
+      "low in carbohydrate",
+    ]);
+    expect(dishNutrientWishes("plan five vegetarian dinners")).toEqual([]);
+  });
+
+  it("reads case w: a week from Monday, no breakfast, two targets", () => {
+    const read = readDaysWords(
+      "Plan my week: about 2,000 calories a day and at least 120 g protein. I skip breakfast.",
+      THURSDAY,
+    );
+    expect(read).toMatchObject({
+      days: 7,
+      start: "2026-12-07",
+      people: 1,
+      peopleSaid: false,
+      slots: ["lunch", "dinner", "snack"],
+      /* De13: leftovers unless the ask says none. */
+      leftovers: true,
+      leftoversSaid: false,
+      components: [],
+    });
+    expect(daysPlanName(read)).toBe("Week of Dec 7");
+    expect(
+      read.wishes.map((wish) => [wish.text, wish.about, wish.kind]),
+    ).toEqual([
+      ["about 2,000 calories a day", "nutrient", "must"],
+      ["at least 120 g protein", "nutrient", "must"],
+      ["I skip breakfast", "slot", "must"],
+    ]);
+    /* "About" is ±5% (D9); "at least" a floor. */
+    expect(wishTargets(read.wishes)).toEqual([
+      {
+        id: "w1",
+        text: "about 2,000 calories a day",
+        nutrient: "kcal",
+        min: 1900,
+        max: 2100,
+        per: "day",
+      },
+      {
+        id: "w2",
+        text: "at least 120 g protein",
+        nutrient: "protein",
+        min: 120,
+        per: "day",
+      },
+    ]);
+  });
+
+  it("reads case w2: 5 days from tomorrow for 2, lunch and dinner, leftovers", () => {
+    const read = readDaysWords(
+      "Plan 5 days for 2 of us: dinners, with lunches from the leftovers, no snacks.",
+      THURSDAY,
+    );
+    expect(read).toMatchObject({
+      days: 5,
+      start: "2026-12-04",
+      people: 2,
+      peopleSaid: true,
+      slots: ["lunch", "dinner"],
+      leftovers: true,
+      leftoverDays: 4,
+    });
+    expect(daysPlanName(read)).toBe("5 days from Dec 4");
+  });
+
+  it("reads case w3: the chili on Sunday, in three dishes, the plan from that Sunday", () => {
+    const read = readDaysWords(
+      "Make a big pot of chili on Sunday and use it in three different dishes this week.",
+      THURSDAY,
+    );
+    expect(read).toMatchObject({
+      days: 7,
+      start: "2026-12-06",
+      slots: ["breakfast", "lunch", "dinner", "snack"],
+      components: [{ name: "chili", weekday: 0, dishes: 3 }],
+    });
+  });
+
+  it("reads slots, a span and limits", () => {
+    const read = readDaysWords(
+      "two meals a day for 4 days, brunch on weekends, under 2,300 mg sodium, under 700 calories per meal",
+      THURSDAY,
+    );
+    expect(read).toMatchObject({
+      days: 4,
+      slots: ["lunch", "dinner"],
+      weekendSlots: ["brunch", "dinner"],
+    });
+    expect(
+      wishTargets(read.wishes).map(({ nutrient, max, per }) => ({
+        nutrient,
+        max,
+        per,
+      })),
+    ).toEqual([
+      { nutrient: "sodium", max: 2300, per: "day" },
+      { nutrient: "kcal", max: 700, per: "meal" },
+    ]);
+    /* 58d's nutrient ids meet 58a's label keys in one place. */
+    expect(labelKeyOf("sugar")).toBe("sugars");
+    expect(labelKeyOf("addedSugar")).toBe("addedSugars");
+    expect(labelKeyOf("protein")).toBe("protein");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* End to end                                                           */
+/* ------------------------------------------------------------------ */
+
+let dir: string;
+let contentDirectory: string;
+let ctx: CurationContext;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "plan-days-jobs-"));
+  contentDirectory = await mkdtemp(join(tmpdir(), "plan-days-content-"));
+  ctx = { contentDirectory };
+  vi.stubEnv("RECIPE_JOBS_DIR", dir);
+  vi.stubEnv("CONTENT_DIRECTORY", contentDirectory);
+  vi.stubEnv("RECIPE_LLM_API", "");
+  vi.stubEnv("RECIPE_LLM_URL", MODEL_URL);
+  vi.stubEnv("RECIPE_LLM_MODEL", "qwen3.5:9b");
+  vi.stubEnv("RECIPE_AGENT_MODEL", "");
+  vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "");
+  vi.stubEnv("RECIPE_SEARCH_URL", "");
+  setFetchGuardTesting({ allowHosts: ["127.0.0.1"] });
+});
+
+afterEach(async () => {
+  setFetchGuardTesting(undefined);
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  await closeCachedEnvironments();
+  await rm(dir, { recursive: true, force: true });
+  await rm(contentDirectory, { recursive: true, force: true });
+});
+
+/** The stand-in: the days read's answer, and every judge's verdicts. */
+function standIn(answer: Record<string, unknown>) {
+  const calls: ChatJsonRequest[] = [];
+  const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
+    calls.push(request);
+    if (request.schemaName === "recipe_judge") {
+      const slugs = [...request.user.matchAll(/^## (\S+)$/gm)].map(
+        (match) => match[1],
+      );
+      return {
+        data: {
+          verdicts: slugs.map((slug) => ({
+            slug,
+            why: "fits",
+            verdict: "fit",
+          })),
+        },
+        model: "qwen3.5:9b",
+        durationMs: 3,
+        promptTokens: 100,
+        outputTokens: 20,
+      };
+    }
+    if (request.schemaName !== "intent_plan_days") {
+      throw new Error(`no stand-in answer for ${request.schemaName}`);
+    }
+    return {
+      data: answer,
+      model: "qwen3.5:9b",
+      durationMs: 2,
+      promptTokens: 50,
+      outputTokens: 10,
+    };
+  };
+  return { chat, calls };
+}
+
+async function run(
+  prompt: string,
+  intent: AgentIntentChoice,
+  chat: ReturnType<typeof standIn>["chat"],
+  extra: Partial<AgentJobSpec> = {},
+): Promise<{ result: AgentJobResult; records: TranscriptRecord[] }> {
+  const spec: AgentJobSpec = {
+    kind: "agent",
+    contentDirectory,
+    prompt,
+    hold: true,
+    intent,
+    ...extra,
+  };
+  const outcome = await runJob(
+    {
+      kind: "agent",
+      label: jobLabel(spec),
+      spec,
+      tier: jobTier(spec),
+      resources: jobResources(spec),
+    },
+    (job) =>
+      runAgentJob(spec, {
+        ctx,
+        job,
+        dir,
+        testing: { allowHosts: ["127.0.0.1"] },
+        standIn: { preferredSites: [], chat },
+      }),
+    { dir, mirror: null },
+  );
+  const text = (await readTranscriptText(dir, outcome.job)) ?? "";
+  return {
+    result: outcome.result as AgentJobResult,
+    records: transcriptRecords(text),
+  };
+}
+
+function toolNames(records: TranscriptRecord[]): string[] {
+  return historyOf(records).flatMap((message) =>
+    message.role === "assistant"
+      ? message.toolCalls.map((call) => call.name)
+      : [],
+  );
+}
+
+/** Mains and sides whose lines weigh, so 58a counts every one. */
+async function seedMeals() {
+  const mains: [string, string[]][] = [
+    ["Beef Bowls", ["500 g ground beef", "300 g rice"]],
+    ["Roast Chicken", ["800 g chicken breast", "400 g potato"]],
+    ["Salmon Bake", ["600 g salmon", "400 g potato"]],
+    ["Chicken Rice", ["600 g chicken breast", "400 g rice"]],
+    ["Tomato Beef", ["500 g ground beef", "400 g tomato"]],
+  ];
+  for (const [name, ingredients] of mains) {
+    await createRecipe(ctx, {
+      name,
+      tags: ["main"],
+      recipeYield: "4 servings",
+      ingredients,
+    });
+  }
+  await createRecipe(ctx, {
+    name: "Buttered Toast",
+    tags: ["side"],
+    recipeYield: "4 servings",
+    ingredients: ["200 g bread", "40 g butter"],
+  });
+}
+
+const DAYS_ANSWER = { wishes: [], dishes: [], component: "" };
+
+describe("plan: whole days (58e1)", () => {
+  it("holds a plan of dinners for 2 with lunches from the leftovers (case w2's shape)", async () => {
+    await seedMeals();
+    const { chat, calls } = standIn(DAYS_ANSWER);
+    const ask =
+      "Plan 3 days for 2 of us: dinners, with lunches from the leftovers, no snacks.";
+    const { result, records } = await run(ask, "auto", chat);
+    expect(result.stopReason).toBe("done");
+    expect(result.intent).toMatchObject({ id: "plan" });
+    /* One model call (the read); no judge (no diet); one held write. */
+    expect(calls.map((call) => call.schemaName)).toEqual(["intent_plan_days"]);
+    expect(toolNames(records)).toEqual(["group_create"]);
+    const [held] = heldCalls(records);
+    const group = (held.input as { group: Record<string, unknown> }).group;
+    expect(group).toMatchObject({ kind: "meal-plan" });
+    expect(String(group.name)).toMatch(/^3 days from /);
+    expect(typeof group.date).toBe("string");
+    const items = group.items as Record<string, unknown>[];
+    expect(items.every((item) => item.portions === 2)).toBe(true);
+    expect(new Set(items.map((item) => item.meal))).toEqual(
+      new Set(["lunch", "dinner"]),
+    );
+    /* Day 1's lunch is cooked; days 2 and 3 eat the dinner before. */
+    const lunches = items.filter((item) => item.meal === "lunch");
+    expect(lunches.filter((item) => item.from !== undefined)).toHaveLength(2);
+    const dinnerOf = (day: number) =>
+      items.find(
+        (item) => item.day === day && item.meal === "dinner" && item.cook,
+      )!;
+    for (const day of [2, 3]) {
+      const lunch = lunches.find((item) => item.day === day)!;
+      expect(lunch.from).toBe(dinnerOf(day - 1).cook);
+      expect(lunch.recipe).toBe(dinnerOf(day - 1).recipe);
+      expect(String(lunch.label)).toMatch(/ · Lunch$/);
+    }
+    /* A dinner eaten again is cooked for 4 portions: twice its 4-serving
+     * yield is 1×, so no scale; a 2-portion cook is ×1/2. */
+    expect(dinnerOf(1).scale).toBeUndefined();
+    expect(dinnerOf(3).scale).toBe("1/2");
+    /* Case w2's scorer, on this plan. */
+    expect(
+      checkHeldDays({
+        calls: callRecords(historyOf(records)),
+        commits: 0,
+        text: result.text,
+        outcome: result.outcome,
+        days: 3,
+        slots: ["lunch", "dinner"],
+        noSlots: ["snack", "breakfast"],
+        fromItems: 2,
+        people: 2,
+      }),
+    ).toEqual({ matched: true, notes: [] });
+    const outcome = result.outcome as PlanOutcome;
+    expect(outcome.days).toMatchObject({
+      people: 2,
+      slots: ["lunch", "dinner"],
+    });
+    expect(outcome.days!.days).toHaveLength(3);
+    expect(outcome.days!.days[0].totals.kcal).toBeGreaterThan(0);
+    expect(result.text).toContain("held for your OK");
+    expect(result.text).toContain("**Cooking:**");
+    expect(result.text).toMatch(/from \w{3}'s\)/);
+  });
+
+  it("uses a component three ways (case w3's shape)", async () => {
+    await seedMeals();
+    await createRecipe(ctx, {
+      name: "Chili",
+      tags: ["soup"],
+      recipeYield: "6 servings",
+      ingredients: [
+        "700 g ground beef",
+        "800 g tomato",
+        "1 tablespoon chili powder",
+      ],
+    });
+    await createRecipe(ctx, {
+      name: "Chili Mac",
+      tags: ["main"],
+      recipeYield: "4 servings",
+      ingredients: ["2 cups leftover chili", "300 g rice"],
+    });
+    await createRecipe(ctx, {
+      name: "Chili Rice Bowls",
+      tags: ["main"],
+      recipeYield: "4 servings",
+      ingredients: ["1 batch [Chili](/recipe/chili)", "300 g rice"],
+    });
+    /* Not a user: the spice. */
+    await createRecipe(ctx, {
+      name: "Spiced Chicken",
+      tags: ["main"],
+      recipeYield: "4 servings",
+      ingredients: ["600 g chicken breast", "1 tablespoon chili powder"],
+    });
+    const { chat } = standIn({ ...DAYS_ANSWER, component: "chili" });
+    const { result, records } = await run(
+      "Make a big pot of chili on Sunday and use it in three different dishes this week.",
+      "auto",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    expect(toolNames(records)).toEqual(["recipe_search", "group_create"]);
+    const [held] = heldCalls(records);
+    const items = (
+      held.input as { group: { items: Record<string, unknown>[] } }
+    ).group.items;
+    const chili = items.find((item) => item.recipe === "chili" && item.cook)!;
+    expect(chili).toMatchObject({ day: 1, meal: "dinner" });
+    /* Its users, cooked; and (De13) the lunch after it eats the chili. */
+    const users = items.filter(
+      (item) => item.from === chili.cook && item.cook !== undefined,
+    );
+    expect(users.map((item) => item.recipe).sort()).toEqual([
+      "chili-mac",
+      "chili-rice-bowls",
+    ]);
+    expect(
+      items.filter((item) => item.from === chili.cook && !item.cook),
+    ).toEqual([
+      expect.objectContaining({ recipe: "chili", day: 2, meal: "lunch" }),
+    ]);
+    expect(
+      items.some(
+        (item) => item.recipe === "spiced-chicken" && item.from === chili.cook,
+      ),
+    ).toBe(false);
+    expect(
+      checkHeldDays({
+        calls: callRecords(historyOf(records)),
+        commits: 0,
+        text: result.text,
+        days: 7,
+        component: 3,
+        answerIncludes: ["chili"],
+      }),
+    ).toEqual({ matched: true, notes: [] });
+    expect(result.text).toContain("uses Sun's Chili");
+  });
+
+  it("reads an untagged user from the component's search, and a named dish no course tag takes", async () => {
+    await seedMeals();
+    await createRecipe(ctx, {
+      name: "Chili",
+      tags: ["soup"],
+      recipeYield: "6 servings",
+      ingredients: ["700 g ground beef", "800 g tomato"],
+    });
+    /* No course tag: found only by the search over ingredients. */
+    await createRecipe(ctx, {
+      name: "Chili Nachos",
+      recipeYield: "4 servings",
+      ingredients: ["2 cups leftover chili", "200 g tortilla chips"],
+    });
+    /* No course tag, and named by the ask. */
+    await createRecipe(ctx, {
+      name: "Grandma's Meatloaf",
+      recipeYield: "6 servings",
+      ingredients: ["900 g ground beef", "100 g bread"],
+    });
+    const { chat } = standIn({
+      ...DAYS_ANSWER,
+      component: "chili",
+      dishes: [
+        { name: "Grandma's Meatloaf", day: "wednesday", meal: "dinner" },
+      ],
+    });
+    const { result, records } = await run(
+      "Make a big pot of chili on Sunday and use it in two dishes this week, and Grandma's Meatloaf on Wednesday.",
+      "plan",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    const [held] = heldCalls(records);
+    const items = (
+      held.input as { group: { items: Record<string, unknown>[] } }
+    ).group.items;
+    const chili = items.find((item) => item.recipe === "chili" && item.cook)!;
+    expect(
+      items.filter((item) => item.from === chili.cook && item.cook),
+    ).toEqual([expect.objectContaining({ recipe: "chili-nachos" })]);
+    /* Sunday is day 1: Wednesday is day 4. */
+    const meatloaf = items.find((item) => item.recipe === "grandmas-meatloaf")!;
+    expect(meatloaf).toMatchObject({ day: 4, meal: "dinner", portions: 1 });
+    const outcome = result.outcome as PlanOutcome;
+    expect(
+      outcome.items.find((item) => item.slug === "grandmas-meatloaf")?.name,
+    ).toBe("Grandma's Meatloaf");
+    /* Counted: Wednesday's totals carry the meatloaf's beef. */
+    expect(outcome.days!.days[3].totals.protein).toBeGreaterThan(30);
+  });
+
+  it("runs with the wishes it was given, read from no words (Dd4, extended to plan)", async () => {
+    await seedMeals();
+    const { chat } = standIn({
+      ...DAYS_ANSWER,
+      /* The words' own wishes: ignored when given chips. */
+      wishes: ["at most 1,000 calories a day"],
+    });
+    const { result } = await run("plan 2 days of dinners", "plan", chat, {
+      wishes: [
+        {
+          id: "w1",
+          text: "at least 60 g protein",
+          kind: "must",
+          about: "nutrient",
+          by: "you",
+        },
+        { id: "w2", text: "no snacks", kind: "must", about: "slot", by: "you" },
+      ],
+    });
+    expect(result.stopReason).toBe("done");
+    const outcome = result.outcome as PlanOutcome;
+    expect(outcome.days!.wishes.map((wish) => wish.text)).toEqual([
+      "at least 60 g protein",
+      "no snacks",
+    ]);
+    expect(outcome.days!.targets).toEqual([
+      expect.objectContaining({ nutrient: "protein", min: 60, per: "day" }),
+    ]);
+    expect(outcome.days!.slots).toEqual(["dinner"]);
+    /* Every day's protein a person is said against the target. */
+    for (const day of outcome.days!.days) {
+      expect(typeof day.meets[outcome.days!.targets[0].id]).toBe("boolean");
+    }
+  });
+});

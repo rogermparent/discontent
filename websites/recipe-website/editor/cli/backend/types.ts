@@ -488,6 +488,12 @@ export interface CuratorBackend {
       /** A recipe row's multiplier, `"2"` or `"1/2"` (epic 32, D4). */
       scale?: string;
       force?: boolean;
+      /** 58e1 (D10): a whole-day plan's row. */
+      day?: number;
+      meal?: string;
+      portions?: number;
+      cook?: string;
+      from?: string;
     },
   ): Promise<GroupWriteResult>;
   removeGroupItem(group: string, ref: GroupItemRef): Promise<GroupWriteResult>;

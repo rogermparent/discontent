@@ -504,8 +504,13 @@ describe("the CLI's --wish", () => {
     expect(await asked({ wish: "vegetarian", intent: "online" })).toMatchObject(
       { intent: "online", wishes: [{ text: "vegetarian", kind: "must" }] },
     );
-    await expect(asked({ wish: "vegetarian", intent: "plan" })).rejects.toThrow(
-      /--wish goes with a search online/,
+    /* 58e1 (De7): a plan takes them too; another intent doesn't. */
+    expect(await asked({ wish: "vegetarian", intent: "plan" })).toMatchObject({
+      intent: "plan",
+      wishes: [{ text: "vegetarian", kind: "must" }],
+    });
+    await expect(asked({ wish: "vegetarian", intent: "mine" })).rejects.toThrow(
+      /--wish goes with a search online or a plan/,
     );
   });
 });

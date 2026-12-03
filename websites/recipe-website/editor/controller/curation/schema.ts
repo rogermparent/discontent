@@ -28,6 +28,14 @@ import type {
 } from "recipe-website-common/controller/types";
 import { AISLES } from "recipe-website-common/util/aisles";
 import { SCALE_MESSAGE, isValidScale } from "recipe-website-common/util/scale";
+import {
+  PLAN_COOK_ID,
+  PLAN_COOK_ID_MAX,
+  PLAN_DAY_MAX,
+  PLAN_MEAL_MAX,
+  PLAN_PORTIONS_MAX,
+  planLinkProblem,
+} from "recipe-website-common/util/planDayItems";
 import { STORE_ID_PATTERN } from "recipe-website-common/util/shoppingTypes";
 import {
   ASKABLE_UNITS,
@@ -363,6 +371,67 @@ export function ScaleSchema() {
   return z.string().trim().refine(isValidScale, { message: SCALE_MESSAGE });
 }
 
+/** 58e1 (D10): a `cook` or `from` id — a word, at most 24 characters. */
+function PlanCookIdSchema(field: "cook" | "from") {
+  return z
+    .string()
+    .trim()
+    .min(1, `\`${field}\` names a cook id`)
+    .max(
+      PLAN_COOK_ID_MAX,
+      `\`${field}\` is at most ${PLAN_COOK_ID_MAX} characters`,
+    )
+    .regex(
+      PLAN_COOK_ID,
+      `\`${field}\` is a word of letters, digits, "-" and "_"`,
+    );
+}
+
+/**
+ * 58e1 (D10): a list's `cook` / `from` links checked as a whole — a cook id
+ * once, every `from` naming a cook of the list, never before its day
+ * (`planLinkProblem`) — or the layer's own `ValidationError` at the row.
+ */
+export function checkPlanLinks(items: readonly GroupItem[]): void {
+  const problem = planLinkProblem(items);
+  if (!problem) return;
+  throw new ValidationError(problem.message, [
+    {
+      path: `items.${problem.index}.${problem.field}`,
+      message: problem.message,
+    },
+  ]);
+}
+
+/**
+ * 58e1 (D10): a whole-day plan row's five optional fields — `day`, `meal`,
+ * `portions`, `cook`, `from` — as one shape, so the item schema and
+ * `group_add_item`'s input check them by the same rules.
+ */
+export function PlanItemFields() {
+  return {
+    day: z
+      .number()
+      .int("`day` is a whole number")
+      .min(1, "`day` counts from 1")
+      .max(PLAN_DAY_MAX, `\`day\` is at most ${PLAN_DAY_MAX}`)
+      .optional(),
+    meal: z
+      .string()
+      .trim()
+      .min(1, "`meal` names a meal")
+      .max(PLAN_MEAL_MAX, `\`meal\` is at most ${PLAN_MEAL_MAX} characters`)
+      .optional(),
+    portions: z
+      .number()
+      .positive("`portions` is more than 0")
+      .max(PLAN_PORTIONS_MAX, `\`portions\` is at most ${PLAN_PORTIONS_MAX}`)
+      .optional(),
+    cook: PlanCookIdSchema("cook").optional(),
+    from: PlanCookIdSchema("from").optional(),
+  };
+}
+
 /**
  * One item, as JSON: a recipe **or** a group, the two free-text fields, and
  * a recipe row's `scale`.
@@ -390,6 +459,8 @@ export const GroupItemObjectSchema = z
     label: z.string().optional(),
     note: z.string().optional(),
     scale: ScaleSchema().optional(),
+    /* 58e1 (D10): a whole-day plan's structure (`GroupItem`'s note). */
+    ...PlanItemFields(),
   })
   .refine((data) => Boolean(data.recipe) !== Boolean(data.group), {
     message: "Name exactly one of `recipe` or `group`",
@@ -398,6 +469,24 @@ export const GroupItemObjectSchema = z
   .refine((data) => !(data.group && data.scale !== undefined), {
     message: "`scale` applies to recipe items only, not to a `group` item",
     path: ["scale"],
+  })
+  .refine(
+    (data) =>
+      !(
+        data.group &&
+        (data.portions !== undefined ||
+          data.cook !== undefined ||
+          data.from !== undefined)
+      ),
+    {
+      message:
+        "`portions`, `cook` and `from` apply to recipe items only, not to a `group` item",
+      path: ["group"],
+    },
+  )
+  .refine((data) => !(data.cook && data.from && data.cook === data.from), {
+    message: "An item can't eat from its own `cook`",
+    path: ["from"],
   });
 
 /**

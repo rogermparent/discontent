@@ -413,6 +413,30 @@ type WithItemText<TRef> = TRef extends unknown
        * page reads it, and that page reads the data file.
        */
       scale?: string;
+      /*
+       * 58e1 (D8, D10): a whole-day plan's structure, all optional. A plan
+       * without them reads exactly as before, by its labels — which a
+       * day plan still writes ("Sun · Dinner"), so every page keeps
+       * working. Off the index like `note`: the detail page reads them.
+       */
+      /** The plan's day, 1-based from the group's `date` (≤ 31). */
+      day?: number;
+      /** The meal slot ("breakfast", "lunch", "dinner", "pre-workout"; ≤ 24 characters). */
+      meal?: string;
+      /**
+       * The portions this row eats at its meal (the people at it; > 0,
+       * ≤ 48). A cook's amount made is its own portions plus every
+       * `from` row's, and its `scale` cooks that much.
+       */
+      portions?: number;
+      /** An id this row's cooking goes by, unique in the group (≤ 24 characters). */
+      cook?: string;
+      /**
+       * The `cook` this row eats from: leftovers when it names the same
+       * recipe, a component when it names another (the chili in the
+       * chili mac). Always a `cook` id of the same group.
+       */
+      from?: string;
     }
   : never;
 

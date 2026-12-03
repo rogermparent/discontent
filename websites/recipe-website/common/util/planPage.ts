@@ -9,6 +9,8 @@
  */
 import type { GroupItem, GroupKind } from "../controller/types";
 import { formatScale, parseScale } from "./scale";
+import { withoutDanglingFrom } from "./planDayItems";
+import type { PlanDaysView } from "./planDayView";
 import {
   formatBake,
   formatChill,
@@ -59,6 +61,8 @@ export interface PlanRowView {
   item: GroupItem;
   recipe?: PlanRecipeView;
   group?: PlanSubPlanView;
+  /** 58e1: "Cook ×8 portions", "From Sun's Chili" — a day plan's row. */
+  portion?: string;
   /** "Recipe not found: x" — a dangling row keeps its slot. */
   missing?: string;
 }
@@ -78,6 +82,8 @@ export interface PlanPageData {
   date: number;
   tags?: string[];
   holiday?: PlanHoliday;
+  /** 58e1: the plan by day, when its rows carry `day` (`planDaysView`). */
+  days?: Pick<PlanDaysView, "days" | "cooking">;
   rows: PlanRowView[];
 }
 
@@ -303,28 +309,34 @@ function sameScale(a: string | undefined, b: string | undefined): boolean {
   return scaleNumber(a) === scaleNumber(b);
 }
 
-/** The items a Save writes: the new order, each with its draft scale. */
+/**
+ * The items a Save writes: the new order, each with its draft scale — and
+ * (58e1) a row that ate from a cook taken off is its own row again
+ * (`withoutDanglingFrom`), so a Save never writes a dangling `from`.
+ */
 export function draftItems(
   draft: PlanDraft,
   items: readonly GroupItem[],
 ): GroupItem[] {
-  return draft.order.map((index) => {
-    const item = items[index];
-    const changed = draft.scales[index];
-    /* Untouched, or set back to what it was: the item exactly as stored. */
-    if (
-      item.recipe === undefined ||
-      changed === undefined ||
-      sameScale(changed || undefined, item.scale)
-    ) {
-      return item;
-    }
-    const { scale: _old, ...rest } = item;
-    void _old;
-    return changed && scaleNumber(changed) !== 1
-      ? ({ ...rest, scale: changed } as GroupItem)
-      : (rest as GroupItem);
-  });
+  return withoutDanglingFrom(
+    draft.order.map((index) => {
+      const item = items[index];
+      const changed = draft.scales[index];
+      /* Untouched, or set back to what it was: the item exactly as stored. */
+      if (
+        item.recipe === undefined ||
+        changed === undefined ||
+        sameScale(changed || undefined, item.scale)
+      ) {
+        return item;
+      }
+      const { scale: _old, ...rest } = item;
+      void _old;
+      return changed && scaleNumber(changed) !== 1
+        ? ({ ...rest, scale: changed } as GroupItem)
+        : (rest as GroupItem);
+    }),
+  );
 }
 
 /** What a Save answers when the stored rows are not the ones it was made over. */
@@ -420,14 +432,24 @@ export function madeStorageKey(slug: string): string {
  * Each row's tick key: `recipe:<slug>` or `group:<slug>`, with `#n` for its
  * n-th appearance — so a plan that cooks the same thing twice ticks each
  * once, and a reorder keeps a tick on its recipe rather than its slot.
+ *
+ * 58e1: a day plan's cook row is `cook:<id>`, and a row eating from a cook
+ * counts among `recipe:<slug>@<from>` only — so a list without its
+ * leftover rows (Cook mode and the run sheet go through the cooks only)
+ * gives every row the same key the whole plan does.
  */
 export function tickKeys(items: readonly GroupItem[]): string[] {
   const seen = new Map<string, number>();
   return items.map((item) => {
+    if (item.cook !== undefined && item.group === undefined) {
+      return `cook:${item.cook}`;
+    }
     const base =
       item.group !== undefined
         ? `group:${item.group}`
-        : `recipe:${item.recipe}`;
+        : item.from !== undefined
+          ? `recipe:${item.recipe}@${item.from}`
+          : `recipe:${item.recipe}`;
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     return n === 0 ? base : `${base}#${n}`;

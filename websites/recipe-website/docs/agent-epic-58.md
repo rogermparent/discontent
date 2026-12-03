@@ -810,6 +810,452 @@ Scope: plan phase 4.
 
 ### Results
 
+Branch `agent/58e1-days`. No new MCP tool (59 / 45 stay), no job kind, no
+`indexVersion` change.
+
+**What landed** (paths under `websites/recipe-website/`):
+
+- **Group items** (D10) — `GroupItem` gains optional `day` (1–31, whole),
+  `meal` (≤ 24 characters), `portions` (> 0, ≤ 48), `cook` and `from` (a
+  word of letters, digits, `-`, `_`, ≤ 24 characters).
+  - The rules and readers live in `common/util/planDayItems.ts`:
+    `planLinkProblem`, `withoutDanglingFrom`, `isLeftoverRow`,
+    `hasPlanDays`.
+  - `GroupItemObjectSchema` checks each field. `portions`, `cook` and
+    `from` are refused on a `{group}` row, and so is an item that eats
+    from its own cook.
+  - `checkPlanLinks` runs on `createGroup`, `setItems` and `addItem`: a
+    cook id is used once, and every `from` names a cook of the plan, on
+    its day or later. A failure is `validation` at `items.<n>.from`, e.g.
+    "Item 1 eats `from: "c9"`, but no item in this plan says `cook:
+"c9"`."
+  - A removal that takes a cook off also drops the `from` links to it, in
+    the same write: `removeItem` (`group_remove_item`), the plan page's
+    Save (`draftItems`) and the group form.
+  - The group form carries the five fields through as hidden inputs, so a
+    save keeps them. `parseGroupFormData` reads them leniently: a bad
+    value is left off. The form's create and update run the same link
+    rule (`planLinkFormError`) and refuse a duplicate cook id or a row
+    eating before its cook, as a field error on Items.
+  - `group_add_item` (MCP, `POST /api/group/<slug>/items`, the CLI's
+    backends) takes the five fields too, by the item schema's own
+    `PlanItemFields`, and `addItem` checks the new row against the plan's
+    cooks.
+  - **Shopping buys each cook once** (`groupShoppingWalk`): a leftover row
+    is skipped, since its cook's `scale` already buys its portions. A row
+    that uses a component is its own recipe; the component is bought by
+    its cook's row only.
+  - **Ticks follow the row** (`tickKeys`): a cook row is `cook:<id>` and a
+    row eating from a cook counts among `recipe:<slug>@<from>`, so Cook
+    mode and the run sheet (the cooks only) and the whole plan give a row
+    the same key.
+- **The planner** — `common/util/planDays.ts`: `planDays(input, pool)`
+  returns `{days, cooks, shortfalls, score}`. It is pure and seeded. The
+  algorithm, in order:
+  1. Components first. Each is cooked on its day (dinner unless said),
+     then its users go on the next dinners inside the leftovers window.
+     When there are too few users, the component itself comes back as a
+     main with a different side. Then the named dishes go on their day
+     and meal.
+  2. Dinners: the best of the first 40 of the pool, each scored in place,
+     a tie to the least used. A light main (under 450 kcal, or not
+     counted) gets a side.
+  3. Leftovers (on unless the ask says "no leftovers", De13). A cook
+     budget turns later dinners into an earlier dinner's leftovers. Then
+     each lunch eats the latest dinner cooked before it, inside the window
+     counted from that dinner's **cook** (not from a leftover meal it
+     follows), while the cook has room (a dinner feeds its own meal and
+     one more).
+  4. Breakfasts, the lunches still open and snacks, the same way as
+     dinners. Then a batch breakfast or snack (De14) covers the same meal
+     on the next days: min(servings ÷ people, 4) days in all, inside the
+     window.
+  5. Local search for 3,000 moves: one dish swapped for another of its
+     pool, two meals' dishes swapped, a side added, changed or taken off,
+     or a meal switched between cooked and leftovers (De15).
+     - A move is kept when the score drops. Early on, a small rise is
+       sometimes kept too (a seeded cooling schedule). The best plan seen
+       is the result.
+     - The score adds up: each day's deviation from its targets as a
+       share of the bound (×10) **plus 2 for a target missed at all**;
+       each meal's from its limits; **0.25 a main cooked**; **3 for the
+       same dish cooked twice inside the no-repeat window, 5 for one eaten
+       twice in a day** (same dish by name, De17); 3 for each meal a cook
+       feeds past what it keeps for; 0.5 for each cook over a budget; and
+       0.05 for each dish nothing counts.
+  6. A second cook of the same dish inside the window becomes leftovers of
+     the first (De16). Each cook's portions are its own meal's plus every
+     meal's that eats from it — leftovers of a component's user carry the
+     component too (De2). The intent scales the cook to them
+     (`servingsScale`), except a batch breakfast or snack, made whole.
+- **Shortfalls** come back as words:
+  - "Thu: 1,610 kcal, under the 1,900 kcal floor (about 2,000 calories a
+    day)."
+  - "Only 1 breakfast recipe to choose from …, so … comes back."
+  - "Bo Ssam comes back within 7 days: it fits the targets better than
+    the other dinner recipes."
+  - "None of your recipes use chili, so it comes back as a main with a
+    different side."
+  - A day's uncounted dishes.
+- **The pool** — `common/util/planPool.ts`: `planPoolDish` gives a
+  recipe's roles by tag, its `exact.perServing` from 58a, its coverage by
+  weight, its servings and the components it `uses`.
+  - `lineUsesDish`: a line that links the component's recipe, or names it
+    as a dish.
+  - Not "chili powder", "red chili flakes", "1 red chili", "chipotle chili
+    in adobo" or "sweet chili sauce".
+  - `batch` (De14), and `keep`: a dish the ask names or a component's
+    search found is in the pool whatever its tags (a main and a lunch when
+    no tag says).
+- **The days mode** — `editor/controller/agent/intents/planDays.ts`.
+  - **Routing.** `runPlan` sends an ask to `runPlanDays` when
+    `isDaysAsk` holds and it is not a holiday's menu with no span of days.
+    A compound part that carries a leave-out stays on the menu path. A
+    nutrient or leftovers make a days plan only with a span or "a day" /
+    "daily" (De18): "plan five high-protein dinners" stays on the generic
+    path, whose judge is told "Each dish: high in protein"
+    (`dishNutrientWishes`).
+  - **The read.** `readDaysWords` reads the ask in code: the span, the
+    start, the people, the slots, a chip for each clause `readWish` reads
+    as a nutrient, diet, slot, leftovers or component, leftovers and
+    their window, a cook budget and a component. "Five dinners" is five
+    days of dinner; a people count ("for 4") is taken out of a clause
+    before `readWish` reads it (De18). Then one model call,
+    `intent_plan_days`, adds the named dishes (with their day and meal), a
+    component the words missed, and nutrient or diet wishes the words
+    missed (`settleDaysRead`).
+  - **Candidates.** `readDaysPool` reads every recipe a role takes, with
+    the gram and nutrition banks, 8 at a time (De19). A bank that can't be
+    read is said in the answer's Heads up. A component's users come from a
+    `recipe_search` over its name: its hits are read into the pool
+    whatever their tags, and checked in code (`lineUsesDish`). The dishes
+    the ask names are read the same way, so a named dish outside the
+    course tags has its name, scale and nutrition. A diet goes through the
+    judge, at most 24 per role.
+  - **The write.** The planner, then one held `group_create`: kind
+    meal-plan, named "Week of Dec 7" or "5 days from Dec 4", dated on its
+    first day, at a `freeGroupSlug`.
+    - Each item carries `label` ("Sun · Dinner"), `day`, `meal`,
+      `portions`, and `cook`, `from` and `scale` where they apply.
+    - A note says "Leftovers from Sun" or "Cook 6 portions".
+  - **The answer.** Each day's totals a person against its targets ("meets
+    / misses “…”"), its meals with "from Sun's" or "uses Sun's Chili", a
+    **Cooking** list, then the shortfalls and what was assumed.
+  - **`PlanOutcome.days`** is `{start, people, slots, days[{day, date,
+weekday, meals[{meal, dishes[{slug, name, portions, cook?, from?,
+uncounted?}]}], totals, meets}], cooks[{id, slug, name, day, meal,
+portions, scale?, component?}], wishes, targets, shortfalls, assumed}`.
+    `items` still lists every row.
+  - **The card.** `/curator`'s `PlanResult` adds a plain list of the days
+    ("MON 12-07 1,930 kcal · 125 g protein · meets every target") above
+    its rows. 58e2 builds the grid.
+- **Wishes with plan (Dd4 extended).** `spec.wishes` is taken with
+  `intent: "plan"` in `startAgentRun`, `runAgentJob` and `recipes agent
+--wish … --intent plan`. Such a run is never split into parts, and its
+  wishes are used as written: no wish is read from the words.
+- **The plan page by day** — `common/util/planDayView.ts` and
+  `GroupDetailPage/PlanDays.tsx`.
+  - When a row carries `day`, Plan mode opens with a **By day** panel:
+    each day ("Sun, Dec 6") with its meals and dishes, each dish's line
+    ("Cook ×6 portions", "From Sun's Chili", "Uses Sun's Chili"), and a
+    person's totals ("≈ 520 kcal · 26 g protein … a person; not counted:
+    …").
+  - Then a **Cooking** panel: what to make each day, with its portions
+    and scale.
+  - The nutrition is read on the server (`readPlanPage`, only for a day
+    plan).
+  - The rows below keep their labels and gain the same line
+    (`plan-row-portion`).
+  - Cook mode and the run sheet go through the cooks only: a leftover row
+    is eaten, not cooked again. A plan of labels only reads as before.
+- **The dry run** — `editor/scripts/plan-days-dry.ts --content-dir <dir>
+--ask "…" [--json] [--days N] [--people N] [--slots a,b] [--start
+YYYY-MM-DD] [--seed N]`. It is read only, opens no index and uses no
+  model (the ask is read in code).
+- **Cases** w, w2 and w3 (`kind: "days"`) and their scorer
+  `checkHeldDays`:
+  - slots present or absent;
+  - the days;
+  - at least N items eating `from` a cook;
+  - a cook used N times;
+  - every item at N portions;
+  - every day meeting its targets, or a shortfall naming it;
+  - nothing else held, nothing written.
+
+**Decisions**
+
+- **De1 — `portions` is what a row eats; a cook's amount made is worked
+  out.** A cook makes its own portions plus those of every row whose
+  `from` names it, and its `scale` cooks that much. The page and the
+  answer say it ("Cook ×6 portions"). Storing "makes" as well would be a
+  second number that can disagree.
+- **De2 — `from` naming another recipe's cook is a component.** That row
+  is cooked itself and also eats a portion of the component: one portion
+  of the component per portion of the dish. A day's totals count both. A
+  `from` naming the same recipe's cook is leftovers. `cook` and `from` may
+  sit on one row (the chili mac uses the chili, and is made).
+- **De3 — no `indexVersion` bump.** The group index and aggregates project
+  only `label` (`groupsByRecipe`) and the refs. The new fields are off the
+  index like `note` and `scale`: only the detail page reads them, from the
+  data file.
+- **De4 — a removal drops a dangling `from`, never refuses.** Taking a
+  cook off a plan (MCP, the page's Save, the form) leaves the rows that
+  ate from it as rows of their own, in the same write. Writes that _add_
+  a dangling link are refused.
+- **De5 — people default to 1, said.** With no "for N", the plan is for 1
+  and the answer says "I planned for 1 person (say “for 2” to change it)".
+  58e2's My days can make it a setting.
+- **De6 — "about" is ±5%; a bare amount bounds the natural side.**
+  - "About 2,000 calories" is 1,900–2,100.
+  - "120 g protein" (fibre, potassium, calcium, iron) is at least.
+  - Sodium, sugars and fats are at most.
+  - "Low sodium" or "high fiber" with no number is the label's daily
+    value (sodium 2,300 mg, fibre 28 g, saturated fat 20 g, added sugars
+    50 g …).
+  - "No added sugar" is at most 0.
+  - Words like "per meal", "each meal" or "breakfasts with …" make it a
+    per-meal limit (on that slot).
+- **De7 — wishes go with plan too** (Dd4 extended): through the API, the
+  job and the CLI (`--wish` with `--intent plan`; without an intent it
+  still means online). A plan run given wishes is never split into parts.
+- **De8 — the slots are the meals the ask names to plan, else the day
+  less those it skips.**
+  - "Dinners, with lunches from the leftovers, no snacks" is lunch and
+    dinner.
+  - "I skip breakfast" is lunch, dinner and snack.
+  - "Two meals a day" is lunch and dinner.
+  - "Brunch on weekends" gives Saturday and Sunday brunch in place of
+    breakfast and lunch.
+  - A custom slot ("pre-workout") is filled from snacks.
+- **De9 — breakfast-adjacent** means an `eggs` dish that is not a main,
+  side or dessert (egg bites, frittatas), beside `tag:breakfast`. Breads
+  are not breakfasts (most are loaves). The answer says so when a plan
+  has breakfasts.
+- **De10 — the start.**
+  - A named component's weekday comes first: "chili on Sunday" starts the
+    plan that Sunday.
+  - Then a week's Monday ("my week", "next week": Week of Dec 7), the
+    weekdays' Monday or the weekend's Saturday.
+  - Else tomorrow.
+  - Dates are UTC, as the group's date is.
+- **De11 — a dish that uses the component is placed only as its user.**
+  A chili dog never shows up without the chili. A component is found
+  among mains and soups ("chili" is filed under soups & stews).
+- **De12 — under 60% counted by weight stays out of the target maths.**
+  With targets, a slot's pool is its counted dishes when it has any (all
+  of them otherwise). A dish nothing counts is named on its day and in the
+  shortfalls. With no targets any dish may be picked.
+
+After review, for Roger's "flexible, real-life plans" (the first dry run
+cooked 28 times in 7 days):
+
+- **De13 — leftovers are on unless the ask says "no leftovers".** A dinner
+  feeds its own meal and the next day's lunch (`from` its cook), inside
+  the window counted from the cook's day. A lunch may also eat an earlier
+  lunch's cook. A dinner eats an earlier dinner only under a cook budget.
+  When the ask didn't speak of leftovers, the answer says they were
+  assumed. "No leftovers" (or "without", "skip", "cook every meal fresh")
+  turns all of it off.
+- **De14 — a batch breakfast or snack** is one whose recipe makes at
+  least 6 servings, or a bread (muffins, loaves, scones). There is no
+  make-ahead tag in the collection to read instead. It covers the same
+  meal on the next days: min(servings ÷ people, 4) days in all, inside the
+  window. It is made whole, not scaled down to the days it covers.
+- **De15 — a main cooked costs 0.25 in the score, and targets still win.**
+  A daily target missed at all costs 2 on top of its deviation (×10), so
+  the search saves a cook only where the targets hold. The search can
+  switch a meal between cooked and leftovers. Tuned on the dry run: with a
+  miss costing 1, ask 1 kept a Friday 89 kcal under its floor to save one
+  cook; at 2 every day meets both targets.
+- **De16 — repeats cost 3, the same dish twice in a day 5** (was 1). After
+  the search, a second cook of the same dish inside the window becomes
+  leftovers of the first: one bigger cook. Not for a breakfast or snack
+  that isn't a batch dish, and never when the ask said "no leftovers".
+- **De17 — the same dish is found by name.** Fold case and accents, drop
+  what's in parentheses and the words easy, best, homemade, the, my,
+  classic, recipe, simple, quick, perfect, ultimate, favorite, authentic,
+  a, an, and, with, of; drop a plural's "s". Two names whose word sets are
+  equal or overlap by a Jaccard of at least 0.6 are one dish. "Gyudon" and
+  "Gyudon (Japanese Beef Rice Bowl)" are one; "Chicken Tacos" and "Fish
+  Tacos" are two.
+- **De18 — a count ask is not a days plan.** A nutrient ("high-protein",
+  "low-carb") or leftovers route to the days mode only with a span ("this
+  week", "5 days") or "a day" / "per day" / "each day" / "daily". Without
+  one, "plan five high-protein dinners" stays on the generic plan path
+  and its judge reads the nutrient as each dish's. In the days mode, "N
+  dinners / lunches / meals" is N days of that meal ("meals" is dinner),
+  and "for N" (people) is taken out of a clause before `readWish`, so
+  "low-carb dinners for 4" is not "at most 4 g of carbohydrate".
+- **De19 — the pool reads 8 recipes at a time**, and says an unreadable
+  bank rather than swallowing it.
+
+**Dry run on the real repo** (read only, `plan-days-dry.ts`, 2026-12-03,
+seeded by the ask). The pool, counted/all:
+
+| Breakfast | Lunch   | Dinner  | Side    | Snack |
+| --------- | ------- | ------- | ------- | ----- |
+| 58/61     | 274/316 | 165/186 | 109/127 | 33/39 |
+
+Before (the first build) and after (De13–De19), each ask once. Cooks are
+main + side; leftovers are meals eaten from an earlier cook; repeats are a
+dish cooked again within 7 days and the same dish twice in a day (both by
+De17's names); time is the planner alone (the whole run, reading 1,016
+recipes off disk, takes 4–9 s).
+
+| Ask                                                          | Cooks before → after | Leftover meals | Targets met | Repeats / same day | Shortfalls | Planner ms |
+| ------------------------------------------------------------ | -------------------- | -------------- | ----------- | ------------------ | ---------- | ---------- |
+| 1. A week, about 2,000 kcal, ≥ 120 g protein, skip breakfast | 21+7 → 10+7          | 0 → 11         | 7/7 → 7/7   | 2/0 → 0/0          | 1 → 0      | 312 → 430  |
+| 2. A week of dinners for 4, lunches from the leftovers       | 8+4 → 8+4            | 6 → 6          | —           | 0/0 → 0/0          | 0 → 0      | 48 → 277   |
+| 3. Chili on Sunday, in three dishes                          | 27+5 → 13+7          | 1 → 15         | —           | 3/1 → 0/0          | 1 → 1      | 61 → 342   |
+| 4. Plan five high-protein dinners                            | 7+5 → 5+3            | 0 → 0          | 7/7 → 5/5   | 0/0 → 0/0          | 0 → 0      | 84 → 289   |
+| 5. A week for 2, no snacks, about 1,800 kcal each            | 21+1 → 10+3          | 0 → 11         | 7/7 → 7/7   | 0/0 → 0/0          | 0 → 0      | 213 → 601  |
+
+- Ask 1 now: each lunch after Monday's is the dinner before; Spider
+  Deviled Eggs and Colombian cheese fritters are batch snacks over 3–4
+  days; every day 1,920–2,020 kcal and 120–159 g protein.
+- Ask 3 now: White Chili on Sunday (with Monday's lunch), the St. Louis
+  Slinger on Monday (its leftovers on Thursday carry the chili), the chili
+  again as Tuesday's main with another side. Before, Gyudon and Gyudon
+  (Japanese Beef Rice Bowl) landed on one Friday; that is gone.
+- Ask 4 read as five days (it was seven, the review's finding). On
+  `/curator` it now takes the generic path (De18); the row shows what the
+  days planner would make of it.
+- Ask 5: "each" is per person; Soft Gingerbread Cinnamon Rolls cover four
+  breakfasts.
+
+**Gaps for 58f:**
+
+- Dishes that use a chili: only 1. The Best Chili Dog links its own Chili
+  Dog Chili, a different recipe.
+- High-protein snacks: 33 can be counted.
+- Breakfasts: 58 can be counted; no recipe says it is make-ahead, so batch
+  is read from the yield (De14).
+- With no targets, light days go unnoticed (ask 3's Sunday is 930 kcal). A
+  default daily range is 58e2's (My days).
+
+**Tests** (all with stand-ins; none is a real model):
+
+- `test/planDays.test.ts`, the planner:
+  - skip breakfast and no snacks;
+  - weekend slots;
+  - two people;
+  - leftovers within the window and not past it;
+  - a component used three ways, and one with no users;
+  - targets met on a pool that allows them;
+  - a thin pool's shortfalls;
+  - the same plan for the same seed, from either order of the pool;
+  - a named dish on its day;
+  - a leftover's window counted from its cook under a cook budget;
+  - leftovers of a component's user carrying the component (totals and
+    portions);
+  - a dinner as the next lunch and a batch breakfast (De13, De14), and a
+    cook a meal with "no leftovers";
+  - targets still met with leftovers on (De15);
+  - `sameDish` / `dishWords` and no dish twice in a day (De16, De17);
+  - a second cook of a dish in the window turned into leftovers (De16).
+- `test/planDays.test.ts`, the rest:
+  - the pool's roles and `lineUsesDish`;
+  - `planLinkProblem` and `withoutDanglingFrom`;
+  - the page's Save dropping a dangling `from`;
+  - `planDaysView` (labels, lines, a person's totals with an uncounted
+    dish, the Cooking list, a plan of labels only, leftovers of the chili
+    mac counting the chili);
+  - `tickKeys` the same over the whole plan and the cooks only.
+- `test/curatorPlanDays.test.ts`:
+  - `isDaysAsk`, with cases g, h, s, t, "plan five vegetarian dinners"
+    and De18's count asks on their old paths;
+  - counts, people and "no leftovers" (De18, De13); `dishNutrientWishes`;
+  - `readDaysWords` on w, w2 and w3 (on a fixed Thursday) and on slots,
+    span and limits;
+  - `wishTargets`;
+  - `labelKeyOf`.
+- `test/curatorPlanDays.test.ts`, end to end through `runAgentJob`:
+  - w2's shape, scored by `checkHeldDays`;
+  - w3's shape (the component, a linked user, the chili-powder dish left
+    out);
+  - a run given its wishes;
+  - an untagged user found by the component's search, and a named dish no
+    course tag takes, with its name, day and nutrition.
+- `test/curation.test.ts`: the fields stored, a dangling `from` refused at
+  its row, field bounds, a duplicate cook, a removal leaving no dangling
+  link, and `addItem` carrying the five fields and refusing a bad link.
+- `test/groups.test.ts`: the form carries the fields and drops what's
+  bad; `planLinkFormError` on a duplicate cook and an early `from`.
+- `test/groupShoppingWalk.test.ts`: a w2-like plan buys each cook once.
+- `test/curatorCases.test.ts`: w, w2 and w3 pinned in the case list, and
+  the days kind's refusals.
+- `test/curatorWishes.test.ts`: `--wish` with `--intent plan`.
+- `playwright/tests/plan-days.spec.ts`, a day plan written through the
+  API:
+  - By day with its lines and a person's totals;
+  - the Cooking list;
+  - the rows' lines;
+  - axe;
+  - Cook mode counting 3 cooks of 4 rows.
+
+**Gates run locally:** none of the suite runners (D7: MemAvailable was
+1.2–2.1 GB). ESLint and Prettier ran in the commit hook. Each new vitest
+file's assertions ran under `tsx` with a small `describe` / `it` /
+`expect` shim (vitest's own `expect` matchers on chai), all passing:
+
+- `planDays` 23/23 (after the review);
+- `curatorPlanDays` 10/10, end to end through `runAgentJob` on a scratch
+  content directory;
+- `groupShoppingWalk` 10/10, `planPage` 19/19, `groups` 40/40 and the
+  new test in `curation`.
+
+The Playwright spec has not run. CI is the gate.
+
+**Roger to confirm:**
+
+- A plan is for 1 person unless the ask says (De5).
+- "About" is ±5%, and a bare amount reads as at least for protein and
+  fibre, and at most for sodium and sugars (De6).
+- A component's user eats one portion of the component per portion of
+  itself (De2).
+- Egg dishes that aren't a main, side or dessert count as breakfasts
+  (De9).
+- "My week" starts on the coming Monday; a component's day starts the
+  plan (De10).
+- With no daily target, the plan doesn't balance calories (dry run 2).
+  Should a default range apply? (58e2's My days.)
+- Leftovers by default (De13): a dinner is also the next day's lunch
+  unless the ask says "no leftovers".
+- Batch breakfasts and snacks (De14): 6+ servings or a bread covers up to
+  4 days, and is made whole (a dozen muffins, not four). Deviled eggs
+  for four days came up in the dry run: should eggs be left out?
+- The weights (De15, De16): 0.25 a cook, 2 a missed target, 3 a repeat, 5
+  the same dish twice in a day.
+- "Plan five high-protein dinners" stays a list of five dinners (the
+  generic path), not five days with a protein floor (De18).
+
+### Traps (58e1)
+
+- **`portions` is eaten, not made** (De1). Read a cook's amount through
+  `planDaysView`'s `makes` (the page) or `DaysCook.portions` (the
+  planner), never off the row.
+- **A recipe with too little counted** is left out of the target maths
+  but still shown. With targets, the planner keeps to counted dishes
+  where a slot has any.
+- **Removing a cook drops `from` links** (De4) in `removeItem`,
+  `draftItems` and the form. A new write path must call
+  `withoutDanglingFrom` or `checkPlanLinks`.
+- **The days mode reads the ask in code before the model.** A stand-in's
+  `intent_plan_days` answer only adds dishes, a component and wishes the
+  words missed. A test of the read needs no model.
+- **`plan.ts` ↔ `planDays.ts` import each other.** The functions are used
+  only at run time, so the cycle is safe; keep it that way, with no
+  top-level use.
+- **A leftover row is not a cook** anywhere that counts or buys: the
+  shopping walk, Cook mode and the run sheet skip it. A row with both
+  `cook` and `from` (a component's user) is a cook.
+- **The client imports `planAmounts.ts`**, not `planDays.ts`, for
+  `amountWords`: the plan page and `/curator`'s cards stay free of the
+  planner.
+- **The search's weights trade cooks against targets.** Raising
+  `COOK_COST` past about half of `MISS_COST` lets the search drop a target
+  to save a cook; rerun the dry run's five asks after any change.
+
 ## 58e2 — The plan on /curator, and plan follow-ups
 
 Scope: plan phase 5.
