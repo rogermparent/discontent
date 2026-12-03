@@ -565,6 +565,8 @@ describe("the registry", () => {
         "shopping-merge",
         /* 50e: recipes already here, read again for the recipes they link. */
         "linked-scan",
+        /* 59b: the source pages' own nutrition labels. */
+        "nutrition-backfill",
       ].sort(),
     );
     const outline = [
@@ -631,6 +633,22 @@ describe("the registry", () => {
         triggers: ["change", "ping"],
       }),
     ).toBe("sync with uraninite (change, ping)");
+    /* 59b: the page-label backfill — a batch job on the sites' line. */
+    const backfill = {
+      kind: "nutrition-backfill" as const,
+      contentDirectory: "/c",
+      apply: true,
+      limit: 100,
+      resume: true,
+    };
+    expect(jobLabel(backfill)).toBe(
+      "add the source pages' nutrition labels (at most 100 pages), resumed",
+    );
+    expect(
+      jobLabel({ kind: "nutrition-backfill", contentDirectory: "/c" }),
+    ).toBe("read 40 source pages' nutrition labels (dry run)");
+    expect(jobTier(backfill)).toBe("batch");
+    expect(jobResources(backfill)).toEqual(["site"]);
     expect(
       jobTier({
         kind: "git-sync",

@@ -5,18 +5,25 @@
  * imported and shown beside the worked-out label (58a's `recipeNutrition`)
  * as "From the source page".
  *
- * - **Only code writes it** (58c Dc1). The importer reads it off the page's
- *   JSON-LD; the local model's reading never makes one (36's extractor
- *   drops "nutrition facts" on purpose), and the recipe write schemas the
- *   MCP tools, the API and the curator advertise don't take it.
+ * - **Only ever the page's own** (58c Dc1, 59b's D2). The importer reads it
+ *   off the page's JSON-LD; the local model's reading never makes one (36's
+ *   extractor drops "nutrition facts" on purpose). Since 59b a write may
+ *   send one (`recipe_create` / `recipe_update`, the API, the CLI, the
+ *   form), and the editor reads the source page again and stores what it
+ *   publishes (`editor/controller/curation/pageLabel.ts`).
  * - **Per serving, in 58a's units** (kcal, g, mg) and 58a's nutrient ids,
  *   plus the two fats a page may state that the worked-out label doesn't
  *   count (`transFat`, `unsatFat`).
- * - **Bounded and checked**: a value that doesn't read ("<1 g", "a pinch",
- *   a unit that isn't the nutrient's), is negative, or passes the nutrient's
- *   cap is dropped, field by field; a part larger than its whole (saturated
- *   fat over fat, sugars over carbohydrate) is dropped too. A block with no
+ * - **Bounded and checked**: a value that doesn't read ("a pinch", a unit
+ *   that isn't the nutrient's), is negative, or passes the nutrient's cap is
+ *   dropped, field by field; a part larger than its whole (saturated fat
+ *   over fat, sugars over carbohydrate) is dropped too. A block with no
  *   value left is no block.
+ * - **"<1 g" and "1.200 kcal" read** (59b, Roger's c03; amends Dc5): a
+ *   "less than" is half its bound, marked `lessThan`, and shown as written;
+ *   a European thousands dot is read by the label's other values: calories
+ *   by the reading nearest its macros, mg nutrients by the one a serving
+ *   can hold (`resolveAmbiguous`).
  * - **Never preferred silently** (D3's honesty): the panel shows both, and
  *   calories more than `LABELS_DIFFER` apart are said to differ.
  *
@@ -118,6 +125,11 @@ export interface PageNutrition {
   perServing: Partial<Record<PageNutrient, number>>;
   /** The page's own words for a serving ("1 slice"), when it gave them. */
   servingSize?: string;
+  /**
+   * The nutrients the page gave as a bound, "<1 g" (59b): each stored as
+   * half of it (0.5), counted as that, and shown as the page wrote it.
+   */
+  lessThan?: Partial<Record<PageNutrient, true>>;
   /** When it was read off the page (ms since the epoch). */
   readAt: number;
 }
@@ -134,17 +146,18 @@ export const LABELS_DIFFER = 0.25;
 
 /**
  * A number as pages write it: "1,200" (a thousands comma: exactly three
- * digits after it), "2,5" (a decimal comma), "0.5", ".5".
+ * digits after it), "2,5" (a decimal comma), "0.5", ".5". "1.200" — a dot,
+ * exactly three digits, a non-zero lead — is 1,200 in much of Europe and
+ * 1.2 here: for kcal and mg it is answered as both (`ambiguous`), and the
+ * block decides by what a serving can hold (`resolveAmbiguous`, 59b).
+ * Grams are unaffected: "1.200 g" is 1.2 g.
  */
 function readNumber(
   text: string,
   unit: "kcal" | "g" | "mg",
-): number | undefined {
-  /* "1.200" is 1,200 in much of Europe and 1.2 here: for kcal and mg, a
-     dot and exactly three digits after a non-zero lead is ambiguous, and
-     the value is dropped rather than guessed (Dc5). */
+): number | { ambiguous: [decimal: number, thousands: number] } | undefined {
   if (unit !== "g" && /^[1-9]\d{0,2}\.\d{3}$/.test(text)) {
-    return undefined;
+    return { ambiguous: [Number(text), Number(text.replace(".", ""))] };
   }
   if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(text)) {
     return Number(text.replaceAll(",", ""));
@@ -194,33 +207,152 @@ function tidy(value: number, unit: "kcal" | "g" | "mg"): number {
 }
 
 /**
+ * "<1 g", "< 1 g", "less than 1 g", "under 1g" (59b): a bound, not an
+ * amount. The words before the number.
+ */
+const LESS_THAN = /^(?:<|less\s+than|fewer\s+than|under)\s*/;
+
+/**
+ * One value as read, before the block decides what an ambiguous one is:
+ * an amount in `unit` (`lessThan` when the page gave a bound — the amount
+ * is then half of it), or a "1.200" read both ways (in `unit`).
+ */
+export type NutrientReading =
+  | { value: number; lessThan?: true }
+  | { ambiguous: [decimal: number, thousands: number] };
+
+/**
+ * One schema.org value in `unit`, as read: `readNutrientValue`'s, with
+ * what it can't settle alone left for the block (59b).
+ */
+export function readNutrientReading(
+  raw: unknown,
+  unit: "kcal" | "g" | "mg",
+): NutrientReading | undefined {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw >= 0
+      ? { value: tidy(raw, unit) }
+      : undefined;
+  }
+  if (typeof raw !== "string") return undefined;
+  let text = decodeHTML(raw).trim().toLowerCase().replace(/\s+/g, " ");
+  const bound = LESS_THAN.exec(text);
+  if (bound) text = text.slice(bound[0].length);
+  const match = VALUE.exec(text);
+  if (!match) return undefined;
+  /* "13 %DV", "100 %": a share, not an amount. */
+  if (/^\s*%/.test(text.slice(match[0].length))) return undefined;
+  const number = readNumber(match[1], unit);
+  const factor = unitFactor(match[2], unit);
+  if (number === undefined || factor === undefined) return undefined;
+  if (typeof number !== "number") {
+    /* "< 1.200 mg" is no amount anyone writes: dropped. */
+    if (bound) return undefined;
+    const [decimal, thousands] = number.ambiguous;
+    return {
+      ambiguous: [tidy(decimal * factor, unit), tidy(thousands * factor, unit)],
+    };
+  }
+  const value = number * factor;
+  if (!Number.isFinite(value) || value < 0) return undefined;
+  /* A bound counts as half of it: "<1 g" is 0.5 g (59b, c03). */
+  if (bound) {
+    return value > 0
+      ? { value: tidy(value / 2, unit), lessThan: true }
+      : undefined;
+  }
+  return { value: tidy(value, unit) };
+}
+
+/**
+ * Below this, a "1.200"'s decimal reading can't be a serving's: 1.2 mg of
+ * sodium in a dish (59b, c03).
+ */
+export const AMBIGUOUS_FLOOR = 5;
+
+/**
+ * The mg nutrients a real dish has more than a few milligrams of.
+ * Cholesterol isn't one (59b review): a dish without eggs, meat or dairy
+ * has next to none, and one with 1,200 mg a serving is past six eggs, so a
+ * "1.200 mg" of cholesterol is neither surely and is dropped.
+ */
+const DISH_MG: readonly PageNutrient[] = ["sodium", "potassium", "calcium"];
+
+/**
+ * How far a "1.200 kcal" reading may be from the label's own macros
+ * (`atwaterKcal`) and still be taken: 30% of the estimate (59b review).
+ */
+export const ATWATER_TOLERANCE = 0.3;
+
+/**
+ * The calories a label's macros come to (Atwater's 4·carbohydrate +
+ * 4·protein + 9·fat), when it states all three; `undefined` otherwise, or
+ * when they come to nothing.
+ */
+export function atwaterKcal(
+  values: Partial<Record<PageNutrient, number>>,
+): number | undefined {
+  const { fat, carbs, protein } = values;
+  if (fat === undefined || carbs === undefined || protein === undefined) {
+    return undefined;
+  }
+  const kcal = 4 * carbs + 4 * protein + 9 * fat;
+  return kcal > 0 ? kcal : undefined;
+}
+
+/**
+ * A "1.200" settled (59b, Roger's c03; the review's rule):
+ *
+ * - **Calories**: the reading closest to the label's macros
+ *   (`estimate`, `atwaterKcal`), when it is within `ATWATER_TOLERANCE` of
+ *   them and under the cap. A label without all three macros says nothing
+ *   either way, so its "1.200 kcal" is dropped, as before (58c's Dc5).
+ * - **mg nutrients**: the one reading a serving can hold. A reading can't
+ *   be held when it passes the nutrient's cap, or — the decimal one — when
+ *   it is under `AMBIGUOUS_FLOOR` for sodium, potassium or calcium on a
+ *   label whose other values say it is a dish (`dish`). Exactly one left is
+ *   the value; both or neither is no value.
+ */
+export function resolveAmbiguous(
+  nutrient: PageNutrient,
+  [decimal, thousands]: [number, number],
+  { dish = false, estimate }: { dish?: boolean; estimate?: number } = {},
+): number | undefined {
+  const max = PAGE_NUTRIENT_MAX[nutrient];
+  if (nutrient === "kcal") {
+    if (estimate === undefined || !(estimate > 0)) return undefined;
+    const near = [decimal, thousands]
+      .filter(
+        (value) =>
+          value <= max &&
+          Math.abs(value - estimate) <= ATWATER_TOLERANCE * estimate,
+      )
+      .sort((a, b) => Math.abs(a - estimate) - Math.abs(b - estimate));
+    return near[0];
+  }
+  const tooSmall =
+    dish && DISH_MG.includes(nutrient) ? decimal < AMBIGUOUS_FLOOR : false;
+  const decimalFits = decimal <= max && !tooSmall;
+  const thousandsFits = thousands <= max;
+  if (decimalFits === thousandsFits) return undefined;
+  return decimalFits ? decimal : thousands;
+}
+
+/**
  * One schema.org value in `unit`: "250 kcal", "250 calories", "9 g",
  * "320mg", "1,200 mg", "0.4 g" of sodium (400 mg), "1046 kJ", a bare number
- * (the nutrient's own unit). `undefined` for what doesn't read: "<1 g", "a
- * pinch", "1/2 g", a unit of another kind ("9 g" of calories).
+ * (the nutrient's own unit); "<1 g" as 0.5 (59b). `undefined` for what
+ * doesn't read: "a pinch", "1/2 g", a unit of another kind ("9 g" of
+ * calories), and a "1.200 kcal" or "1.200 mg" — which only the block can
+ * settle, by the label's other values (`pageNutritionOf`).
  */
 export function readNutrientValue(
   raw: unknown,
   unit: "kcal" | "g" | "mg",
 ): number | undefined {
-  let value: number | undefined;
-  if (typeof raw === "number") {
-    value = raw;
-  } else if (typeof raw === "string") {
-    const text = decodeHTML(raw).trim().toLowerCase().replace(/\s+/g, " ");
-    const match = VALUE.exec(text);
-    if (!match) return undefined;
-    /* "13 %DV", "100 %": a share, not an amount. */
-    if (/^\s*%/.test(text.slice(match[0].length))) return undefined;
-    const number = readNumber(match[1], unit);
-    const factor = unitFactor(match[2], unit);
-    if (number === undefined || factor === undefined) return undefined;
-    value = number * factor;
-  } else {
-    return undefined;
-  }
-  if (!Number.isFinite(value) || value < 0) return undefined;
-  return tidy(value, unit);
+  const reading = readNutrientReading(raw, unit);
+  if (!reading) return undefined;
+  return "value" in reading ? reading.value : undefined;
 }
 
 /* ------------------------------------------------------------------ */
@@ -306,20 +438,71 @@ export function pageNutritionOf(
   }
   if (!isRecord(raw)) return undefined;
   const values: Partial<Record<PageNutrient, number>> = {};
+  const lessThan: Partial<Record<PageNutrient, true>> = {};
+  const ambiguous: [PageNutrient, [number, number]][] = [];
   for (const nutrient of PAGE_NUTRIENTS) {
-    const value = readNutrientValue(
+    const reading = readNutrientReading(
       raw[PAGE_NUTRIENT_PROPERTIES[nutrient]],
       PAGE_NUTRIENT_UNITS[nutrient],
     );
-    if (value !== undefined) values[nutrient] = value;
+    if (!reading) continue;
+    if ("ambiguous" in reading) {
+      ambiguous.push([nutrient, reading.ambiguous]);
+      continue;
+    }
+    values[nutrient] = reading.value;
+    if (reading.lessThan) lessThan[nutrient] = true;
   }
+  /* 59b: a "1.200" settled — calories first, by the label's macros (grams
+     are never ambiguous), since they say whether the label is a dish's,
+     which settles sodium and the like. */
+  const settle = (nutrient: PageNutrient, pair: [number, number]) => {
+    const value = resolveAmbiguous(nutrient, pair, {
+      dish: isDish(values),
+      estimate: atwaterKcal(bounded(values)),
+    });
+    if (value !== undefined) values[nutrient] = value;
+  };
+  for (const [nutrient, pair] of ambiguous) {
+    if (nutrient === "kcal") settle(nutrient, pair);
+  }
+  for (const [nutrient, pair] of ambiguous) {
+    if (nutrient !== "kcal") settle(nutrient, pair);
+  }
+  return labelOf(values, lessThan, raw.servingSize, readAt);
+}
+
+/**
+ * A label's other values say it is a dish (59b): 50 kcal or more, or 10 g
+ * of fat, carbohydrate and protein together — so a "1.200 mg" of sodium on
+ * it is 1,200 mg, not 1.2.
+ */
+function isDish(values: Partial<Record<PageNutrient, number>>): boolean {
+  if ((values.kcal ?? 0) >= 50) return true;
+  return (values.fat ?? 0) + (values.carbs ?? 0) + (values.protein ?? 0) >= 10;
+}
+
+/** A label from values: bounded, and its bounds kept for what is left. */
+function labelOf(
+  values: Partial<Record<PageNutrient, number>>,
+  lessThan: Partial<Record<PageNutrient, true>>,
+  rawServingSize: unknown,
+  readAt: number,
+): PageNutrition | undefined {
   const perServing = bounded(values);
   if (Object.keys(perServing).length === 0) return undefined;
-  const servingSize = servingSizeOf(raw.servingSize);
+  const bounds: Partial<Record<PageNutrient, true>> = {};
+  for (const nutrient of PAGE_NUTRIENTS) {
+    if (lessThan[nutrient] && perServing[nutrient] !== undefined) {
+      bounds[nutrient] = true;
+    }
+  }
+  const servingSize = servingSizeOf(rawServingSize);
   return {
     source: "page",
     perServing,
     ...(servingSize ? { servingSize } : {}),
+    ...(Object.keys(bounds).length > 0 ? { lessThan: bounds } : {}),
     readAt,
   };
 }
@@ -348,18 +531,18 @@ export function checkPageNutrition(raw: unknown): PageNutrition | undefined {
     const value = given[nutrient];
     if (typeof value === "number") values[nutrient] = value;
   }
-  const perServing = bounded(values);
-  if (Object.keys(perServing).length === 0) return undefined;
-  const servingSize =
-    typeof raw.servingSize === "string"
-      ? servingSizeOf(raw.servingSize)
-      : undefined;
-  return {
-    source: "page",
-    perServing,
-    ...(servingSize ? { servingSize } : {}),
+  const lessThan: Partial<Record<PageNutrient, true>> = {};
+  if (isRecord(raw.lessThan)) {
+    for (const nutrient of PAGE_NUTRIENTS) {
+      if (raw.lessThan[nutrient] === true) lessThan[nutrient] = true;
+    }
+  }
+  return labelOf(
+    values,
+    lessThan,
+    typeof raw.servingSize === "string" ? raw.servingSize : undefined,
     readAt,
-  };
+  );
 }
 
 /** The form's hidden field: the label as JSON text, `""` for none. */
@@ -372,22 +555,6 @@ export function pageNutritionFromText(
   } catch {
     return undefined;
   }
-}
-
-/**
- * What a form save stores (58c): a create takes the posted label (the
- * import's, from the hidden field); an update keeps the stored one, so the
- * form never changes it and a tab opened before it was stored can't drop
- * it.
- */
-export function savedPageNutrition(
-  save:
-    | { kind: "create"; posted: PageNutrition | undefined }
-    | { kind: "update"; stored: unknown },
-): PageNutrition | undefined {
-  return save.kind === "create"
-    ? checkPageNutrition(save.posted)
-    : checkPageNutrition(save.stored);
 }
 
 /* ------------------------------------------------------------------ */

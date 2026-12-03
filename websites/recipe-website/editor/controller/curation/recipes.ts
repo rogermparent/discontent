@@ -59,6 +59,9 @@ import {
 } from "./context";
 import { readTagResolver } from "./tagResolver";
 import { relinkedOf, type Relinked } from "../renameFollow";
+import { labelForWrite, othersCiting, verifyPageLabel } from "./pageLabel";
+import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
+import { isDrinkRecipe } from "recipe-website-common/util/drinkCount";
 import { NotFoundError, SlugConflictError, ValidationError } from "./errors";
 import {
   RecipeInputSchema,
@@ -281,11 +284,12 @@ export async function buildRecipeWrite(
     probeImage?: (url: string) => Promise<ImageProbe>;
     /**
      * The source page's own nutrition label (58c), read off its JSON-LD by
-     * the importer. An option, never a field of the input: the write
-     * schemas every client and model reaches don't take one (Dc1), and an
-     * update without it keeps the stored label.
+     * the importer or by the label check (59b, `labelForWrite`) — never the
+     * input's `nutrition` as sent, which this never reads. `null` drops the
+     * stored one (the write moved the recipe off its page); an update
+     * without it keeps the stored label.
      */
-    pageNutrition?: PageNutrition;
+    pageNutrition?: PageNutrition | null;
   },
 ): Promise<{
   data: Recipe;
@@ -313,8 +317,11 @@ export async function buildRecipeWrite(
   put("timelines", input.timelines);
   /* 47j: no notes is no `notes` key, never `[]`. */
   put("notes", input.notes?.length === 0 ? null : input.notes);
-  /* 58c: checked again here, whoever read it. */
-  put("nutrition", checkPageNutrition(pageNutrition));
+  /* 58c: checked again here, whoever read it; 59b: `null` drops it. */
+  put(
+    "nutrition",
+    pageNutrition === null ? null : checkPageNutrition(pageNutrition),
+  );
 
   if (input.tags === null) {
     delete data.tags;
@@ -396,6 +403,47 @@ export async function buildRecipeWrite(
   };
 }
 
+/**
+ * A create's sent label, checked against its source page (59b): stored only
+ * when the page's recipe is this one (`pickPageLabel`) — named as it, or the
+ * page's only one with no other recipe in the repo citing the page (the
+ * slug created aside: an overwrite replaces it).
+ */
+function createLabel(
+  ctx: CurationContext,
+  input: RecipeInput,
+  slug: string,
+): Promise<PageNutrition | undefined> {
+  if (!input.nutrition) return Promise.resolve(undefined);
+  return verifyPageLabel(input.nutrition, {
+    source: input.source,
+    name: input.name,
+    others: othersCiting(ctx.contentDirectory, { except: [slug] }),
+  });
+}
+
+/**
+ * An update's label (59b, `labelForWrite`): a sent one checked against the
+ * source page the recipe will have; none sent keeps the stored one, unless
+ * the patch moves the recipe to another source page (then it is dropped).
+ */
+function updateLabel(
+  ctx: CurationContext,
+  currentSlug: string,
+  current: Recipe,
+  patch: RecipePatch,
+): Promise<PageNutrition | null | undefined> {
+  return labelForWrite({
+    posted: patch.nutrition,
+    stored: checkPageNutrition(current.nutrition),
+    storedSource: current.source,
+    source:
+      patch.source === null ? undefined : (patch.source ?? current.source),
+    name: patch.name ?? current.name,
+    others: othersCiting(ctx.contentDirectory, { except: [currentSlug] }),
+  });
+}
+
 export function resolveCreateSlug(input: RecipeInput): string {
   const slug = slugify(input.slug || createDefaultSlug({ name: input.name }));
   if (!slug) {
@@ -471,10 +519,12 @@ export async function createRecipe(
   const input = parseInput(RecipeInputSchema, noneForNull(raw));
   const slug = resolveCreateSlug(input);
   const date = input.date ?? Date.now();
+  /* 59b: a sent label is the source page's, read again — or refused. */
+  const label = pageNutrition ?? (await createLabel(ctx, input, slug));
   const { data, uploads, warnings } = await buildRecipeWrite(input, {
     date,
     ...(fetchImage ? { fetchImage } : {}),
-    ...(pageNutrition ? { pageNutrition } : {}),
+    ...(label ? { pageNutrition: label } : {}),
   });
 
   if (overwrite) {
@@ -564,9 +614,14 @@ export async function updateRecipe(
   }
 
   const date = patch.date ?? current.date ?? Date.now();
+  /* 59b: a sent label is the source page's, read again — or refused; a
+   * patch that moves the recipe off its page drops the old page's. The
+   * page is read here, before the write lock is taken. */
+  const label = await updateLabel(ctx, currentSlug, current, patch);
   const { data, uploads, warnings } = await buildRecipeWrite(patch, {
     date,
     current,
+    ...(label !== undefined ? { pageNutrition: label } : {}),
   });
 
   const result = await updateContent<Recipe, RecipeEntryValue, RecipeEntryKey>({
@@ -617,6 +672,75 @@ export async function updateRecipe(
   };
 }
 
+/** What `setPageLabel` did: wrote it, or found the recipe changed under it. */
+export type SetPageLabelOutcome =
+  | "written"
+  /** The recipe is gone. */
+  | "gone"
+  /** It has a label already (written since its page was read). */
+  | "has-label"
+  /** Its source is another page now. */
+  | "moved"
+  /** Its name changed: the page's recipe was picked by the old one. */
+  | "renamed"
+  /** It is a drink now, which takes no page label (the backfill's food). */
+  | "drink";
+
+/**
+ * Store a label code read off a recipe's source page (59b, the backfill's
+ * apply): `nutrition` and nothing else — the stored record as it is, with
+ * the label laid on, no uploads, no text normalised — so the commit's diff
+ * is the label alone. The page was read before this is called (never under
+ * the write lock); a recipe that changed meanwhile — gone, labelled, moved
+ * to another source page, renamed (its page's node was picked by its name),
+ * or made a drink — is left as it is and said.
+ */
+export async function setPageLabel(
+  ctx: CurationContext,
+  slug: string,
+  label: PageNutrition,
+  { sourceUrl, name }: { sourceUrl: string; name: string | undefined },
+): Promise<SetPageLabelOutcome> {
+  const checked = checkPageNutrition(label);
+  if (!checked) {
+    throw new ValidationError(`No label to store on "${slug}".`);
+  }
+  const current = await readContentFileOrNull<
+    Recipe,
+    RecipeEntryValue,
+    RecipeEntryKey
+  >({
+    config: recipeContentConfig,
+    slug,
+    contentDirectory: ctx.contentDirectory,
+  });
+  if (!current) return "gone";
+  if (current.nutrition) return "has-label";
+  const now = sourceUrlKey(current.source?.url ?? "");
+  if (!now || now !== sourceUrlKey(sourceUrl)) return "moved";
+  if ((current.name ?? "") !== (name ?? "")) return "renamed";
+  if (isDrinkRecipe(current)) return "drink";
+  const result = await updateContent<Recipe, RecipeEntryValue, RecipeEntryKey>({
+    config: recipeContentConfig,
+    slug,
+    currentSlug: slug,
+    currentIndexKey: [current.date, slug],
+    data: { ...current, nutrition: checked },
+    contentDirectory: ctx.contentDirectory,
+    author: ctx.author,
+    commitMessage: `Add page nutrition label: ${slug}`,
+    ...batchOptions(ctx),
+  });
+  collectBatch(ctx, result);
+  ctx.onWrite?.({
+    contentType: recipeContentConfig.contentType,
+    kind: "update",
+    result,
+    slug,
+  });
+  return "written";
+}
+
 /**
  * What a create or update would write, and nothing written (26b).
  *
@@ -656,9 +780,12 @@ export async function previewCreateRecipe(
   const input = parseInput(RecipeInputSchema, noneForNull(raw));
   const slug = resolveCreateSlug(input);
   const date = input.date ?? Date.now();
+  /* 59b: a dry run checks a sent label as the write would. */
+  const label = await createLabel(ctx, input, slug);
   const { data, image, warnings } = await buildRecipeWrite(input, {
     date,
     probe: true,
+    ...(label ? { pageNutrition: label } : {}),
   });
   return {
     dryRun: true,
@@ -693,10 +820,12 @@ export async function previewUpdateRecipe(
     throw new ValidationError(`"${patch.slug}" does not slugify to anything.`);
   }
   const date = patch.date ?? current.date ?? Date.now();
+  const label = await updateLabel(ctx, currentSlug, current, patch);
   const { data, image, warnings } = await buildRecipeWrite(patch, {
     date,
     current,
     probe: true,
+    ...(label !== undefined ? { pageNutrition: label } : {}),
   });
   return {
     dryRun: true,

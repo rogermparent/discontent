@@ -43,6 +43,7 @@ import {
 import { fillCommand } from "./commands/fill";
 import { gramsCommand } from "./commands/grams";
 import { nutritionCommand } from "./commands/nutrition";
+import { nutritionBackfillCommand } from "./commands/nutritionBackfill";
 import { linkedCommand } from "./commands/linked";
 import { reviseCommand } from "./commands/revise";
 import { gitCommands } from "./commands/git";
@@ -101,6 +102,8 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   grams: gramsCommand,
   /* A recipe's nutrition label, written nowhere (58b). */
   nutrition: nutritionCommand,
+  /* The source pages' own labels for the recipes with none (59b). */
+  "nutrition-backfill": nutritionBackfillCommand,
   /* "Edit with AI" from the command line, written nowhere (47i). */
   revise: reviseCommand,
   /* The recipes existing recipes' pages link to (50e). */
@@ -213,6 +216,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   revise <slug> "<request>" [--claude] [--out patch.json] [--verbose]
   grams <slug> [--paste file] [--model] [--dry-run]
   nutrition <slug> [--model]
+  nutrition-backfill [--apply] [--limit N] [--resume] [--seed S]
   linked --scan [--slug s …] [--limit n] [--dry-run] [--llm auto|force|off]
   notes migrate [--dry-run]
   image <slug> (--url <image-url> | --file <path> | --clear)
@@ -486,6 +490,18 @@ what the bank lacks (an ingredient's nutrients per 100 g, what one piece
 weighs), one ingredient at a time, and only shows its checked answers: keep
 them on the edit page (Add nutrition: Keep, then Save to the bank). Over
 --remote, --model needs a write token.
+
+Page labels: a recipe's \`nutrition\` is its source page's own label. An
+import keeps it; \`create\` / \`update\` (and an inspect draft) may carry one,
+and the write reads source.url again and stores what that page publishes —
+refused when the values differ beyond rounding (±5 kcal, ±1 g or mg), there
+is no source page, or the page has none. \`nutrition-backfill\` reads the
+labels for the recipes with none: alone, 58c's dry run over a seeded sample
+(--limit 40); with --apply it writes every label it finds, \`nutrition\` only,
+one commit per 25, on each site's polite queue (15 s apart), and keeps a
+record so --resume carries on. Run it through the editor (--remote, or
+RECIPE_API_URL with a write token): jobs log <job> --follow shows each page,
+jobs cancel <job> stops it after committing what was read.
 
 Filling gaps: \`fill <slug>\` reads the recipe's source link (or its video) as
 \`import --dry-run\` would and fills only what is empty — the description,

@@ -16,7 +16,7 @@ import type { CurationContext } from "../../controller/curation/context";
 import * as featured from "../../controller/curation/featured";
 import * as git from "../../controller/curation/git";
 import { gitSync } from "../../controller/curation/sync";
-import { CurationError } from "../../controller/curation/errors";
+import { CurationError, UsageError } from "../../controller/curation/errors";
 import { LockBusyError, withRepoLock } from "../../controller/instance/lock";
 import * as groups from "../../controller/curation/groups";
 import * as holidays from "../../controller/curation/holidays";
@@ -100,6 +100,15 @@ export interface LocalBackendOptions extends CurationContext {
    * stdio server are untouched.
    */
   inProcess?: boolean;
+  /**
+   * The CLI was told the content directory (`--content-dir` or
+   * `CONTENT_DIRECTORY`), rather than falling back to the engine's default —
+   * which beside the workstation is the real content repo, through the
+   * `editor/content` symlink (59b review). A long in-process write over it
+   * would fight the workstation editor's write lock (epic 33's trap), so
+   * `nutrition-backfill --apply` refuses without it.
+   */
+  contentDirectoryNamed?: boolean;
 }
 
 /**
@@ -127,6 +136,7 @@ async function notifyEditor({ url, token }: NotifyTarget): Promise<string> {
 export function createLocalBackend({
   notify,
   inProcess = false,
+  contentDirectoryNamed = false,
   ...ctx
 }: LocalBackendOptions): CuratorBackend {
   const guard = inProcess
@@ -295,6 +305,29 @@ export function createLocalBackend({
           ...(options.limit !== undefined ? { limit: options.limit } : {}),
           ...(options.dryRun ? { dryRun: true } : {}),
           ...(options.llm ? { llm: options.llm } : {}),
+        },
+        run,
+      );
+    },
+    /* 59b: a dry run reads pages and writes nothing — no identity then. */
+    async nutritionBackfill(options = {}, run) {
+      /* 59b review: an apply in the CLI's own process against the default
+       * directory is the real repo beside the running workstation. */
+      if (options.apply && !inProcess && !contentDirectoryNamed) {
+        throw new UsageError(
+          "nutrition-backfill --apply runs through the editor: set RECIPE_API_URL (and RECIPE_API_TOKEN, a write token) or pass --remote, so the editor's job takes its own write lock. To apply to a content directory in this process instead, name it with --content-dir or CONTENT_DIRECTORY.",
+        );
+      }
+      if (options.apply) await guard();
+      const { corpusOf } = await import("../../controller/jobs/kinds");
+      return runSeat(
+        {
+          kind: "nutrition-backfill",
+          ...corpusOf(ctx),
+          ...(options.apply ? { apply: true } : {}),
+          ...(options.limit !== undefined ? { limit: options.limit } : {}),
+          ...(options.resume ? { resume: true } : {}),
+          ...(options.seed !== undefined ? { seed: options.seed } : {}),
         },
         run,
       );

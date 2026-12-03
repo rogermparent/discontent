@@ -109,9 +109,17 @@ export function sampleCandidates(
     const other = Math.floor(random() * (index + 1));
     [pool[index], pool[other]] = [pool[other], pool[index]];
   }
-  const drawn = pool.slice(0, Math.max(0, limit));
+  return inTurnByHost(pool.slice(0, Math.max(0, limit)));
+}
+
+/**
+ * Candidates one host at a time in turn — sites with the most first, each
+ * site's in the order given — so a host's polite gap passes while the
+ * others are asked (the sample's order, and 59b's apply over them all).
+ */
+export function inTurnByHost(candidates: readonly Candidate[]): Candidate[] {
   const byHost = new Map<string, Candidate[]>();
-  for (const candidate of drawn) {
+  for (const candidate of candidates) {
     const list = byHost.get(candidate.host) ?? [];
     list.push(candidate);
     byHost.set(candidate.host, list);
@@ -120,7 +128,7 @@ export function sampleCandidates(
     (a, b) => b.length - a.length || a[0].host.localeCompare(b[0].host),
   );
   const ordered: Candidate[] = [];
-  while (ordered.length < drawn.length) {
+  while (ordered.length < candidates.length) {
     for (const queue of queues) {
       const next = queue.shift();
       if (next) ordered.push(next);
@@ -134,6 +142,11 @@ export type PageReading =
   | { status: "failed"; why: string }
   | { status: "no-recipe" }
   | { status: "no-label" }
+  /**
+   * 59b: several recipes on the page, none named as this one — or its
+   * recipe can't be told to be this one (others cite the page).
+   */
+  | { status: "which"; why: string }
   | { status: "label"; nutrition: PageNutrition };
 
 export interface Row {
@@ -173,7 +186,9 @@ export function compareRow(
     url: candidate.url,
     status: reading.status,
   };
-  if (reading.status === "failed") return { ...row, why: reading.why };
+  if (reading.status === "failed" || reading.status === "which") {
+    return { ...row, why: reading.why };
+  }
   if (reading.status !== "label") return row;
   const { perServing, servingSize } = reading.nutrition;
   row.pageKcal = perServing.kcal;
@@ -284,7 +299,10 @@ export function summarize(rows: readonly Row[]): Summary {
     asked: rows.length,
     failed: rows.filter((row) => row.status === "failed").length,
     recipeNode: rows.filter(
-      (row) => row.status === "label" || row.status === "no-label",
+      (row) =>
+        row.status === "label" ||
+        row.status === "no-label" ||
+        row.status === "which",
     ).length,
     label: rows.filter((row) => row.status === "label").length,
     kcal: rows.filter((row) => row.pageKcal !== undefined).length,

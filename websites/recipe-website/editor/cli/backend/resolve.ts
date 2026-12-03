@@ -50,6 +50,12 @@ export type BackendConfig =
   | {
       kind: "local";
       contentDirectory: string;
+      /**
+       * `--content-dir` or `CONTENT_DIRECTORY` named it (59b): left out, the
+       * directory is the engine's default — beside the workstation, the
+       * real content repo through the `editor/content` symlink.
+       */
+      contentDirectoryNamed?: true;
       author?: Author;
       notify?: NotifyTarget;
     };
@@ -118,9 +124,11 @@ export function resolveBackendConfig(
 
   if (remote) return { kind: "http", baseUrl: remote, token };
 
+  const named = !!(overrides.contentDir || envValue(env, "CONTENT_DIRECTORY"));
   return {
     kind: "local",
     contentDirectory: resolveContentDirectory(overrides.contentDir, env),
+    ...(named ? { contentDirectoryNamed: true as const } : {}),
     author: resolveAuthor(overrides.author, env),
     notify: resolveNotify(
       overrides.notify === true,
@@ -147,6 +155,7 @@ export async function createBackend(
   const { createLocalBackend } = await import("./local");
   return createLocalBackend({
     contentDirectory: config.contentDirectory,
+    ...(config.contentDirectoryNamed ? { contentDirectoryNamed: true } : {}),
     author: config.author,
     notify: config.notify,
   });

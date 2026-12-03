@@ -642,7 +642,8 @@ export default function RecipeFields({
         {/*
           58c: the source page's own nutrition label rides along unseen, as
           the import's picture URL does — read by code, never edited here. A
-          create stores it; an update keeps the stored one whatever this says.
+          create stores the page's own once the save checks it against the
+          source page (59b); an update keeps the stored one.
         */}
         {recipe?.nutrition ? (
           <input

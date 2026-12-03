@@ -45,6 +45,7 @@ import type {
 import type { AddReviewNoteResult } from "../../controller/agent/reviewNoteStore";
 import type { GramsRecipeResult } from "../../controller/curation/gramsRecipe";
 import type { NutritionRecipeResult } from "../../controller/curation/nutritionRecipe";
+import type { NutritionBackfillResult } from "../../controller/curation/nutritionBackfill";
 import type {
   CuratorBackend,
   DeleteResult,
@@ -197,6 +198,9 @@ function codeForStatus(status: number): CurationErrorCode {
  * undici's 300 s headers timeout, as `import-list` does, and fail clearly.
  */
 export const IMPORT_HTTP_TIMEOUT_MS = 285_000;
+
+/** How often `nutrition-backfill --remote` asks after its job (59b). */
+const BACKFILL_FOLLOW_MS = 3_000;
 
 function predatesBatch(error: unknown, root: string): unknown {
   if (!(error instanceof CurationError) || error.code !== "validation") {
@@ -529,6 +533,41 @@ export function createHttpBackend({
         `/api/recipe/${encodeURIComponent(slug)}/nutrition`,
         { body: options },
       );
+    },
+    /*
+     * 59b: the editor runs the job (its write lock, its queue) and this
+     * follows it every few seconds until it ends. Ctrl-C stops following
+     * only: the job goes on — `recipes jobs cancel <job>` stops it.
+     */
+    async nutritionBackfill(options = {}, run) {
+      const { interruptibleSleep } = await import("../interrupt");
+      const started = await call<{ job: string; stored: boolean }>(
+        "POST",
+        "/api/nutrition-backfill",
+        { body: options },
+      );
+      run?.onStarted?.(started.job);
+      for (;;) {
+        const view = await call<{
+          job: string;
+          live: boolean;
+          status: string;
+          result?: NutritionBackfillResult;
+          error?: { code?: string; message?: string };
+        }>("GET", "/api/nutrition-backfill", { query: { job: started.job } });
+        if (!view.live) {
+          if (view.result) return { ...view.result, job: view.job };
+          throw new CurationError(
+            view.status === "cancelled" ? "cancelled" : "internal",
+            `Job ${view.job} ended ${view.status}${view.error?.message ? `: ${view.error.message}` : ""}.`,
+          );
+        }
+        if (!(await interruptibleSleep(BACKFILL_FOLLOW_MS))) {
+          throw new UsageError(
+            `Stopped following job ${started.job}; it goes on in the editor (recipes jobs show ${started.job}; recipes jobs cancel ${started.job} stops it).`,
+          );
+        }
+      }
     },
     /* 50e: a long, polite crawl of the corpus's pages — run it where the
      * content is, not over a request. */

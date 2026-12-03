@@ -39,6 +39,7 @@ import type {
 } from "../curation/importList";
 import type { FillResult } from "../curation/fillRecipe";
 import type { LinkedMode, LinkedScanResult } from "../curation/linkedImport";
+import type { NutritionBackfillResult } from "../curation/nutritionBackfill";
 import type { DetectChoicesResult } from "../llm/detectChoices";
 import type { GramsModelLine, GramsModelResult } from "../llm/gramsModel";
 import type {
@@ -305,6 +306,18 @@ export type JobSpec =
       limit?: number;
       dryRun?: boolean;
       llm?: LlmMode;
+    })
+  /**
+   * 59b (Roger's c04): `recipes nutrition-backfill`, `/api/nutrition-backfill`
+   * — the source pages' own labels for recipes with none: 58c's dry run, or
+   * with `apply` written, one commit per 25, resumable from its record.
+   */
+  | (CorpusSpec & {
+      kind: "nutrition-backfill";
+      apply?: boolean;
+      limit?: number;
+      resume?: boolean;
+      seed?: number;
     });
 
 /** Who asked for a rebuild — the label says it. */
@@ -355,6 +368,7 @@ export interface JobResults {
   "shopping-merge": ShoppingAskResult;
   "shopping-tidy": ShoppingTidyResult;
   "linked-scan": LinkedScanResult;
+  "nutrition-backfill": NutritionBackfillResult;
 }
 
 /** What "Import N selected" answers: one row per pick. */
@@ -482,10 +496,17 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
   },
   async "form-batch"(spec, { ctx, job, dir }) {
     const { importBatchPicks } = await import("../curation/importRecipe");
+    const { checkedPickLabels } = await import("../curation/pageLabel");
     const corpus = contextFor(spec, ctx);
     const recipes = await importBatchPicks(
       corpus,
-      spec.picks,
+      /* 59b: the picks come from the browser, so a label is checked
+       * against its page (the form's own reading of it) before it is kept. */
+      await checkedPickLabels(spec.picks, {
+        url: spec.url,
+        contentDirectory: corpus.contentDirectory,
+        job,
+      }),
       {
         total: spec.total,
         ...(spec.siblings ? { siblings: spec.siblings } : {}),
@@ -578,6 +599,19 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
         ...(spec.limit !== undefined ? { limit: spec.limit } : {}),
         ...(spec.dryRun ? { dryRun: true } : {}),
         ...(spec.llm ? { llm: spec.llm } : {}),
+      },
+      job,
+    );
+  },
+  async "nutrition-backfill"(spec, { ctx, job }) {
+    const { nutritionBackfill } = await import("../curation/nutritionBackfill");
+    return nutritionBackfill(
+      contextFor(spec, ctx),
+      {
+        ...(spec.apply ? { apply: true } : {}),
+        ...(spec.limit !== undefined ? { limit: spec.limit } : {}),
+        ...(spec.resume ? { resume: true } : {}),
+        ...(spec.seed !== undefined ? { seed: spec.seed } : {}),
       },
       job,
     );
@@ -820,6 +854,10 @@ export function jobLabel(spec: JobSpec): string {
       return agentLabel(spec.prompt, spec.continues !== undefined);
     case "linked-scan":
       return `scan ${spec.slugs?.length ? spec.slugs.join(", ") : "every recipe"} for linked recipes${spec.dryRun ? " (dry run)" : ""}`;
+    case "nutrition-backfill":
+      return spec.apply
+        ? `add the source pages' nutrition labels${spec.limit !== undefined ? ` (at most ${spec.limit} pages)` : ""}${spec.resume ? ", resumed" : ""}`
+        : `read ${spec.limit ?? 40} source pages' nutrition labels (dry run)`;
     case "fill":
       return `fill ${spec.slug} from its source${spec.estimate === false ? " (no estimate)" : ""}${spec.uses === false ? " (no uses)" : ""}`;
     case "choices":
@@ -880,6 +918,8 @@ export function jobTier(spec: JobSpec): JobTier {
   /* 39b: what nobody is waiting on — a sync, the instance's own rebuild. */
   if (spec.kind === "git-sync") return "batch";
   if (spec.kind === "reindex" && spec.trigger === "instance") return "batch";
+  /* 59b: an hour of pages nobody is waiting on — a person's import first. */
+  if (spec.kind === "nutrition-backfill") return "batch";
   if (
     (spec.kind === "import-url" ||
       spec.kind === "import-text" ||
@@ -918,6 +958,8 @@ export function jobResources(spec: JobSpec): string[] {
     case "inspect-list":
     /* The picks' pictures: the readings are in hand. */
     case "form-batch":
+    /* 59b: source pages, one site at a time; no model, no video. */
+    case "nutrition-backfill":
       return ["site"];
     /* 39b: the repository's line, held for the whole job. */
     case "reindex":
@@ -1058,6 +1100,9 @@ export function specWrites(spec: JobSpec): boolean {
       return !spec.options.dryRun;
     case "linked-scan":
       return !spec.dryRun;
+    /* 59b: only `apply` writes. */
+    case "nutrition-backfill":
+      return spec.apply === true;
     /* 50e: the recipes its page links to, unless the switch is off. */
     case "form-url":
       return !!spec.contentDirectory && spec.linked !== "off";

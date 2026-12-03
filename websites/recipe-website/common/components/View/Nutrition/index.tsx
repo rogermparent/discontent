@@ -130,6 +130,20 @@ const unitText = (row: NutritionPanelRow) =>
 const pageValueText = (row: NutritionPanelRow, value: number) =>
   `${Math.round(value * 10) / 10}${unitText(row)}`;
 
+/**
+ * A page's bound as it printed it, "<1 g" (59b): the stored value is half
+ * the bound. Read out as "less than 1 g".
+ */
+function PageBound({ row, value }: { row: NutritionPanelRow; value: number }) {
+  return (
+    <>
+      <span aria-hidden>&lt;</span>
+      <span className="sr-only">less than </span>
+      {pageValueText(row, value * 2)}
+    </>
+  );
+}
+
 function ViewToggle({
   view,
   setView,
@@ -637,6 +651,8 @@ export function NutritionFacts({
                         <span aria-hidden>–</span>
                         <span className="sr-only">not stated</span>
                       </>
+                    ) : page?.lessThan?.includes(row.key) ? (
+                      <PageBound row={row} value={pageValue} />
                     ) : (
                       pageValueText(row, pageValue)
                     )}

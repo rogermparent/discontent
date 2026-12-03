@@ -3,7 +3,11 @@
 import { lockedRebuild } from "../lockedRebuild";
 import { isMirror, mirrorRefusal } from "recipe-website-common/config/role";
 import { normalizeRecipeText } from "recipe-website-common/util/recipeText";
-import { savedPageNutrition } from "recipe-website-common/util/pageNutrition";
+import {
+  checkPageNutrition,
+  type PageNutrition,
+} from "recipe-website-common/util/pageNutrition";
+import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
 import { auth } from "@/auth";
 import slugify from "@sindresorhus/slugify";
 import { deleteContent } from "@discontent/cms/content/deleteContent";
@@ -38,7 +42,12 @@ import { z } from "zod";
 import parseRecipeFormData, { ParsedRecipeFormData } from "../parseFormData";
 import { recipeFormFailure } from "../recipeFormErrors";
 import { recipeContentTypes } from "../contentTypes";
-import { ImportError, UrlRefusedError } from "../curation/errors";
+import {
+  CurationError,
+  ImportError,
+  UrlRefusedError,
+} from "../curation/errors";
+import { labelForWrite, othersCiting } from "../curation/pageLabel";
 import { repointShoppingRecipe } from "../curation/shopping";
 import { fetchImageFilePaced } from "../imageImport";
 import { currentIndexVersion } from "../indexVersion";
@@ -105,10 +114,81 @@ function importedImage(
   return pending;
 }
 
+/**
+ * The page label a form save stores (59b, D2), memoized per parsed
+ * submission as the image is (the generic actions build the data twice).
+ *
+ * - **A create** carries the import's label in the hidden field: it is
+ *   checked against the source page (`verifyPageLabel` — the import's own
+ *   reading of the page when it was this editor's, in the last half hour,
+ *   else the page read again), and the page's is stored. A label that
+ *   doesn't check (crafted, the page changed or unreadable) is left out and
+ *   the recipe saved without it: the form never fails a save over a label
+ *   nobody typed, and the backfill can add it later.
+ * - **An update** keeps the stored label (58c's Dc4: the hidden field
+ *   carries it back), unless the source page changed — then the old page's
+ *   is dropped — or the field was made to say something else, which is
+ *   checked as a create's is and kept as stored when it doesn't check.
+ */
+const savedLabels = new WeakMap<
+  ParsedRecipeFormData,
+  Promise<PageNutrition | undefined>
+>();
+
+function savedLabel(
+  parsed: ParsedRecipeFormData,
+  currentRecipeData: Recipe | null | undefined,
+  { contentDirectory, currentSlug }: FormWhere,
+): Promise<PageNutrition | undefined> {
+  let pending = savedLabels.get(parsed);
+  if (!pending) {
+    pending = (async () => {
+      const stored =
+        currentRecipeData === undefined
+          ? undefined
+          : checkPageNutrition(currentRecipeData?.nutrition);
+      try {
+        const label = await labelForWrite({
+          posted: parsed.nutrition,
+          ...(currentRecipeData
+            ? { stored, storedSource: currentRecipeData.source }
+            : {}),
+          source: parsed.source,
+          name: parsed.name,
+          /* Stored only when the page's recipe is this one: named as it, or
+           * the page's only one and no other recipe cites the page. */
+          others: othersCiting(contentDirectory ?? getContentDirectory(), {
+            except: currentSlug ? [currentSlug] : [],
+          }),
+        });
+        return label === null ? undefined : (label ?? stored);
+      } catch (error) {
+        if (!(error instanceof CurationError)) throw error;
+        /* Not the page's: none on a create; on an update the stored one,
+         * unless the recipe moved off that page. */
+        return stored &&
+          sourceUrlKey(currentRecipeData?.source?.url ?? "") ===
+            sourceUrlKey(parsed.source?.url ?? "")
+          ? stored
+          : undefined;
+      }
+    })();
+    savedLabels.set(parsed, pending);
+  }
+  return pending;
+}
+
+/** Where a form save lands: the content directory, the slug it updates. */
+interface FormWhere {
+  contentDirectory?: string;
+  currentSlug?: string;
+}
+
 async function buildRecipeData(
   parsed: ParsedRecipeFormData,
   date: number,
   currentRecipeData?: Recipe | null,
+  where: FormWhere = {},
 ): Promise<{
   data: Recipe;
   uploads: Record<string, UploadSpec>;
@@ -197,12 +277,9 @@ async function buildRecipeData(
     source,
     drink,
     notes,
-    /* 58c: the page's label — a create's from the import, an update's kept. */
-    nutrition: savedPageNutrition(
-      currentRecipeData === undefined
-        ? { kind: "create", posted: parsed.nutrition }
-        : { kind: "update", stored: currentRecipeData?.nutrition },
-    ),
+    /* 58c: the page's label — a create's from the import, an update's
+     * kept; 59b: either checked against the source page (`savedLabel`). */
+    nutrition: await savedLabel(parsed, currentRecipeData, where),
   };
 
   /* A textarea submits `\r\n`; store `\n` (28d). */
@@ -253,7 +330,10 @@ const recipeEditorConfig: EditorContentConfig<
     });
     const slug = slugify(parsed.slug || createDefaultSlug(parsed));
     const date = parsed.date || currentDate || Date.now();
-    const { data } = await buildRecipeData(parsed, date, currentRecipeData);
+    const { data } = await buildRecipeData(parsed, date, currentRecipeData, {
+      contentDirectory,
+      currentSlug,
+    });
     return { slug, data };
   },
 
@@ -267,7 +347,10 @@ const recipeEditorConfig: EditorContentConfig<
       slug: currentSlug,
       contentDirectory,
     });
-    const { uploads } = await buildRecipeData(parsed, 0, currentRecipeData);
+    const { uploads } = await buildRecipeData(parsed, 0, currentRecipeData, {
+      contentDirectory,
+      currentSlug,
+    });
     return uploads;
   },
 

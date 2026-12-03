@@ -378,6 +378,14 @@ const NOTES_DESCRIPTION =
   '"(Note 2)" links to the second). Notes are not steps: never put them in an ' +
   'instruction group named "Notes". In a patch `notes` replaces them all; `[]` or ' +
   "`null` clears them.";
+/* 59b (Roger's c01, D2): a page label is only ever the page's own. */
+const NUTRITION_DESCRIPTION =
+  "`nutrition` is the source page's own label a serving (page_inspect shows it " +
+  "under recipe.nutrition): it is verified against the source page — the write " +
+  "reads source.url again and stores what that page publishes — and refused when " +
+  "the values differ beyond rounding (±5 kcal, ±1 g or mg), there is no source " +
+  "page, the page has no label, or its recipe isn't this one (named as it, or " +
+  "the page's only one with no other recipe citing the page).";
 const IDEMPOTENT_WRITE = { readOnlyHint: false, idempotentHint: true } as const;
 const DESTRUCTIVE_WRITE = {
   readOnlyHint: false,
@@ -775,6 +783,8 @@ export function recipeToolDefinitions(
         USES_DESCRIPTION +
         " " +
         NOTES_DESCRIPTION +
+        " " +
+        NUTRITION_DESCRIPTION +
         " `overwrite` replaces an existing recipe at the same slug. " +
         "`dryRun` validates and returns the resolved slug, whether it is taken, the " +
         "record that would be stored and the image's filename — writing nothing.",
@@ -812,6 +822,9 @@ export function recipeToolDefinitions(
         USES_DESCRIPTION +
         " " +
         NOTES_DESCRIPTION +
+        " " +
+        NUTRITION_DESCRIPTION +
+        " A patch that moves `source` to another page drops the old page's label." +
         " A patch's `instructions` (or `ingredients`) replaces the whole list.",
       inputSchema: z.strictObject({
         slug: Slug,

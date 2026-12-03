@@ -15,6 +15,7 @@ import {
   type ParsedRecipePage,
 } from "recipe-website-common/util/importRecipeData";
 import { namePagePictures } from "../curation/sitePacing";
+import { pageNodeLabels, rememberPageLabels } from "../curation/pageLabelMemo";
 import { importerFetch } from "../guardedFetch";
 import { jobContext, type JobRun } from "./context";
 import type { StepHandle } from "./log";
@@ -108,6 +109,13 @@ export function parsePage(
         url,
         parsed.images.map((candidate) => candidate.url),
       );
+      /* 59b: its labels, so a label written soon after is checked
+       * against this reading rather than a second request. */
+      const readAt = Date.now();
+      rememberPageLabels([url, page.finalUrl], {
+        readAt,
+        nodes: pageNodeLabels(url, parsed, readAt),
+      });
     }
     const mapped = mapRecipePage(url, parsed, { ok: page.ok });
     step.set({

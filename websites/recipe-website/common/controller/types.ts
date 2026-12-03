@@ -150,10 +150,11 @@ export interface Recipe {
   /**
    * The source page's own nutrition label (58c): its JSON-LD
    * `NutritionInformation` per serving, read by the importer and shown
-   * beside the worked-out label (`pageNutrition.ts`). Only code writes it —
-   * the import, and the form's create carrying an import's — never a model
-   * or a hand-written write; an update keeps it. On the data file only, as
-   * `source` is, so it needed no index change.
+   * beside the worked-out label (`pageNutrition.ts`). Only ever the page's
+   * own: the import reads it, and any other write that sends one has the
+   * source page read again and stores what it publishes (59b, D2); an
+   * update keeps it unless the recipe moves to another source page. On the
+   * data file only, as `source` is, so it needed no index change.
    */
   nutrition?: PageNutrition;
   [key: string]: unknown;

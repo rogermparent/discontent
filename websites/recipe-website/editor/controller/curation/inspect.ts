@@ -160,8 +160,10 @@ export function stripMultiplyable(text: string): string {
  * name is flattened, since the schema's groups need one. `drink`, `tags` and
  * `slug` are the curator's to add.
  *
- * The page's nutrition label (58c) is in `recipe`, read-only, and never in
- * the draft: a create takes none (Dc1), and only an import stores one.
+ * The page's nutrition label (58c) is in `recipe`, and since 59b in the
+ * draft too, as its values (`{source, perServing, servingSize}`): a create
+ * from the draft reads the source page again and stores the page's own
+ * (`verifyPageLabel`, D2), so `inspect` → `create --file` keeps it.
  */
 export function toDraft(imported: Partial<ImportedRecipe>): RecipeDraft {
   const draft: RecipeDraft = {};
@@ -212,6 +214,15 @@ export function toDraft(imported: Partial<ImportedRecipe>): RecipeDraft {
   }
   /* 47j: the page's own notes. */
   if (imported.notes?.length) draft.notes = [...imported.notes];
+  /* 59b: the page's label, which a create verifies against the page. */
+  if (imported.nutrition) {
+    const { perServing, servingSize } = imported.nutrition;
+    draft.nutrition = {
+      source: "page",
+      perServing: { ...perServing },
+      ...(servingSize ? { servingSize } : {}),
+    };
+  }
   if (imported.imageImportUrl) draft.imageImportUrl = imported.imageImportUrl;
   if (imported.videoImportUrl) draft.videoImportUrl = imported.videoImportUrl;
   return draft;
