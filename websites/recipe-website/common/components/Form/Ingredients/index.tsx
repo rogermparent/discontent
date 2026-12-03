@@ -15,6 +15,8 @@ import { useHoldSave } from "../saveHold";
 import { useGramsSurface } from "./gramsContext";
 import { GramsPanel } from "./GramsPanel";
 import { nextGramMarkId, useGramMarks } from "./gramMarks";
+import { useNutrition } from "./nutritionContext";
+import { NutritionAddPanel } from "./NutritionAddPanel";
 import { LineMarkNote } from "./LineMarkNote";
 import { CutoffNote } from "./CutoffNote";
 import {
@@ -762,6 +764,8 @@ export function IngredientsSection({
    * a remount keeps them and Save's hold (review finding 2); each has its
    * own id, so identical lines keep their own (finding 3). */
   const gramsSurface = useGramsSurface();
+  /* 58b: "Add nutrition" (the edit page's), beside Add grams. */
+  const nutrition = useNutrition();
   const {
     marks: gramMarks,
     setMarks: setGramMarks,
@@ -1124,6 +1128,11 @@ export function IngredientsSection({
               />
             </div>
           ) : null}
+          {nutrition?.open ? (
+            <div id="recipe-form-nutrition">
+              <NutritionAddPanel state={nutrition} />
+            </div>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
@@ -1154,6 +1163,19 @@ export function IngredientsSection({
                 onClick={() => setGramsOpen((open) => !open)}
               >
                 {gramsOpen ? "Hide Add grams" : "Add grams"}
+              </Button>
+            ) : null}
+            {nutrition ? (
+              <Button
+                variant="ghost"
+                className="max-sm:h-11"
+                aria-expanded={nutrition.open}
+                aria-controls={
+                  nutrition.open ? "recipe-form-nutrition" : undefined
+                }
+                onClick={() => nutrition.setOpen((open) => !open)}
+              >
+                {nutrition.open ? "Hide Add nutrition" : "Add nutrition"}
               </Button>
             ) : null}
           </div>

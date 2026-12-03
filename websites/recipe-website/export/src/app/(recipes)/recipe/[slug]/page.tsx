@@ -7,6 +7,10 @@ import {
   gramsBankOrSeed,
   readGramsBankEntries,
 } from "recipe-website-common/controller/data/readGramsBank";
+import {
+  nutritionBankOrSeed,
+  readNutritionBankEntries,
+} from "recipe-website-common/controller/data/readNutritionBank";
 import { recipesByDate } from "recipe-website-common/controller/paginationConfigs";
 import { staticSlugParams } from "../../../../staticSlugParams";
 import {
@@ -35,11 +39,20 @@ export default async function Recipe({
   if (!recipe) notFound();
   /* 51f: "Show grams" from the gram bank, read at build time (Df6). */
   const gramsBank = await readGramsBankEntries().catch(gramsBankOrSeed);
+  /* 58b: the Nutrition panel from the nutrition bank, read at build time
+     as the gram bank is (51f Df6). */
+  const nutritionBank =
+    await readNutritionBankEntries().catch(nutritionBankOrSeed);
 
   return (
     <PageMain>
       <PageSection maxWidth="none" className="py-0" grow>
-        <RecipeView recipe={recipe} slug={slug} gramsBank={gramsBank} />
+        <RecipeView
+          recipe={recipe}
+          slug={slug}
+          gramsBank={gramsBank}
+          nutritionBank={nutritionBank}
+        />
       </PageSection>
     </PageMain>
   );

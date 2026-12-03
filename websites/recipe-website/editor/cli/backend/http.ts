@@ -44,6 +44,7 @@ import type {
 } from "../../controller/agent/follow";
 import type { AddReviewNoteResult } from "../../controller/agent/reviewNoteStore";
 import type { GramsRecipeResult } from "../../controller/curation/gramsRecipe";
+import type { NutritionRecipeResult } from "../../controller/curation/nutritionRecipe";
 import type {
   CuratorBackend,
   DeleteResult,
@@ -519,6 +520,13 @@ export function createHttpBackend({
       return call<GramsRecipeResult>(
         "POST",
         `/api/recipe/${encodeURIComponent(slug)}/grams`,
+        { body: options },
+      );
+    },
+    nutritionForRecipe(slug, options = {}) {
+      return call<NutritionRecipeResult>(
+        "POST",
+        `/api/recipe/${encodeURIComponent(slug)}/nutrition`,
         { body: options },
       );
     },

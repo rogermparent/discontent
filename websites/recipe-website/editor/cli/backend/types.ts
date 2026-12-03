@@ -59,6 +59,10 @@ import type {
   GramsRecipeOptions,
   GramsRecipeResult,
 } from "../../controller/curation/gramsRecipe";
+import type {
+  NutritionRecipeOptions,
+  NutritionRecipeResult,
+} from "../../controller/curation/nutritionRecipe";
 import type { LinkedMode } from "../../controller/curation/linkedMode";
 import type { JobContext } from "../../controller/jobs/context";
 import type { EditResult } from "../../controller/llm/askEdit";
@@ -412,6 +416,15 @@ export interface CuratorBackend {
     slug: string,
     options?: GramsRecipeOptions,
   ): Promise<GramsRecipeResult>;
+  /**
+   * 58b: the recipe's nutrition label, its coverage and what the bank
+   * lacks. With `model` the model is asked about the missing ingredients,
+   * and its answers come back as `suggested`, never written.
+   */
+  nutritionForRecipe(
+    slug: string,
+    options?: NutritionRecipeOptions,
+  ): Promise<NutritionRecipeResult>;
   /**
    * `recipes linked --scan` (50e): recipes already here, their source pages
    * read again for the recipes they link — imported or linked, the lines

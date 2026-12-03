@@ -79,6 +79,16 @@ import {
   gramsStartAction,
   saveGramsToBankAction,
 } from "./gramsActions";
+import {
+  NutritionProvider,
+  type NutritionSurface,
+} from "recipe-website-common/components/Form/Ingredients/nutritionContext";
+import {
+  nutritionPreviewAction,
+  nutritionResultAction,
+  nutritionStartAction,
+  saveNutritionToBankAction,
+} from "./nutritionActions";
 
 /** A fill the form holds (45b): what it was remounted with, and its marks. */
 interface AppliedFill {
@@ -172,6 +182,7 @@ export default function EditRecipeForm({
   editModels,
   usesAsk,
   grams,
+  nutrition,
 }: {
   slug: string;
   recipe: Recipe;
@@ -203,6 +214,11 @@ export default function EditRecipeForm({
     model?: string;
     unavailable?: string;
   };
+  /** 58b: "Add nutrition" — who the model step asks (or why nobody can be). */
+  nutrition?: {
+    model?: string;
+    unavailable?: string;
+  };
 }) {
   /* 46f: the Steps section's model action, bound to this recipe. */
   const modelChoices = useMemo<ModelChoices>(
@@ -228,6 +244,23 @@ export default function EditRecipeForm({
           }
         : undefined,
     [grams, slug],
+  );
+  /* 58b: "Add nutrition", bound to this recipe. */
+  const nutritionSurface = useMemo<NutritionSurface | undefined>(
+    () =>
+      nutrition
+        ? {
+            ...(nutrition.model ? { model: nutrition.model } : {}),
+            ...(nutrition.unavailable
+              ? { unavailable: nutrition.unavailable }
+              : {}),
+            preview: (input, pending) => nutritionPreviewAction(input, pending),
+            ask: (asks) => nutritionStartAction(slug, asks),
+            result: (job) => nutritionResultAction(job),
+            saveToBank: (input) => saveNutritionToBankAction(input),
+          }
+        : undefined,
+    [nutrition, slug],
   );
   const { date } = recipe;
   const initialState = { message: "", errors: {} } as RecipeFormState;
@@ -565,47 +598,50 @@ export default function EditRecipeForm({
           {/* 51f review finding 2: the gram marks outlive the shell's
               remounts (a fill, Edit with AI, an Undo of either). */}
           <GramMarksProvider>
-            <RecipeFormShell
-              key={failed ? failed.message : (fill?.key ?? undoKey)}
-              action={dispatch}
-              recipe={effectiveRecipe}
-              slug={effectiveSlug}
-              tagPicker={tagPicker}
-              className="flex w-full flex-col gap-7"
-            >
-              <ValuesProbe readRef={readForm} />
-              <UpdateRecipeFields
+            {/* 58b: Add nutrition's marks and kept yield, above the shell too. */}
+            <NutritionProvider surface={nutritionSurface}>
+              <RecipeFormShell
+                key={failed ? failed.message : (fill?.key ?? undoKey)}
+                action={dispatch}
                 recipe={effectiveRecipe}
                 slug={effectiveSlug}
-                state={withSlugConflict(shown)}
-                defaultImage={defaultImage}
-                fill={fill?.marks}
-                pictures={fill?.pictures}
-              />
-              {/* Last: on a phone its save bar ends the form, sticky above the tab bar. */}
-              <RecipeFormRail
-                mode="edit"
-                eyebrow="Editing"
-                picture={
-                  fill?.pictures
-                    ? "new"
-                    : fill?.recipe.imageImportUrl &&
-                        fill.marks.filled.includes("image")
-                      ? "page"
-                      : defaultImage
-                        ? "saved"
-                        : "none"
-                }
-                errors={withSlugConflict(shown).errors}
-                saveLabel="Save"
-                cancelHref={`/recipe/${slug}`}
-                message={shown.message || undefined}
-                overwrite={shown.slugConflict ? overwriteDispatch : undefined}
-                baseline={baseline}
-                fill={fill?.marks}
-                extraChanges={fill?.extraChanges}
-              />
-            </RecipeFormShell>
+                tagPicker={tagPicker}
+                className="flex w-full flex-col gap-7"
+              >
+                <ValuesProbe readRef={readForm} />
+                <UpdateRecipeFields
+                  recipe={effectiveRecipe}
+                  slug={effectiveSlug}
+                  state={withSlugConflict(shown)}
+                  defaultImage={defaultImage}
+                  fill={fill?.marks}
+                  pictures={fill?.pictures}
+                />
+                {/* Last: on a phone its save bar ends the form, sticky above the tab bar. */}
+                <RecipeFormRail
+                  mode="edit"
+                  eyebrow="Editing"
+                  picture={
+                    fill?.pictures
+                      ? "new"
+                      : fill?.recipe.imageImportUrl &&
+                          fill.marks.filled.includes("image")
+                        ? "page"
+                        : defaultImage
+                          ? "saved"
+                          : "none"
+                  }
+                  errors={withSlugConflict(shown).errors}
+                  saveLabel="Save"
+                  cancelHref={`/recipe/${slug}`}
+                  message={shown.message || undefined}
+                  overwrite={shown.slugConflict ? overwriteDispatch : undefined}
+                  baseline={baseline}
+                  fill={fill?.marks}
+                  extraChanges={fill?.extraChanges}
+                />
+              </RecipeFormShell>
+            </NutritionProvider>
           </GramMarksProvider>
         </GramsProvider>
       </ModelChoicesProvider>

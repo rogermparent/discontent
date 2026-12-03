@@ -429,6 +429,159 @@ Scope: plan phase 3.
 
 ### Results
 
+Branch `agent/58b-nutrition-ui`. No recipe schema change, no MCP tool (59 /
+45 stay), no `indexVersion` change.
+
+**What landed** (paths under `websites/recipe-website/`):
+
+- **The panel's data, on the server** — `common/util/nutritionPanel.ts`:
+  - `nutritionPanelOf(recipe, tables)` / `panelOf(recipe, result)`: the 13
+    rows in label order (saturated fat under fat; fibre, total sugars and
+    added sugars under carbohydrate), per serving rounded as a label and
+    the whole recipe unrounded for the scaler; the servings; the coverage
+    line and what wasn't counted (D3); each line's story (grams, how, key,
+    loose, house piece weight, source, status). None when no line counts.
+  - `missingNutritionOf`: what the model could be asked, one ask a key
+    (`nutrients`, `each` or `both`, with the piece word), and the lines
+    nothing here counts (no amount; a volume with no grams a cup).
+  - `withModelValues` / `modelEntryOf`: a model's values laid over the
+    bank as ≈ (unsaved), and the entry a kept value saves.
+- **Seed-free types** — `common/util/nutritionLabel.ts`
+  (`NutritionPanelData`, `roundByUnit`). Client components import only it
+  and `import type` from the bank's modules, so the 127 KB seed stays on
+  the server. 58a's `roundLabel` now calls `roundByUnit`.
+- **58a's label** — `NutritionTables.pending` (Db3) and each line's `from`.
+- **The recipe page** — `common/components/View/Nutrition/` (`NutritionPanel`,
+  `NutritionFacts`), last in the ingredients rail (`Ingredients`' new
+  `footer`), on the editor and the export. `RecipeView` takes
+  `nutritionBank`; both recipe pages read it (`readNutritionBankEntries`,
+  the export at build, as Df6 reads the gram bank).
+- **The edit page** — "Add nutrition" beside "Add grams":
+  `common/components/Form/Ingredients/NutritionAddPanel.tsx`, its state and
+  surface in `nutritionContext.tsx` (`NutritionProvider`, mounted above the
+  form's keyed shell in `edit/form.tsx`), the actions in
+  `edit/nutritionActions.ts` (preview, start, result, save to the bank).
+- **The model step** — `editor/controller/llm/nutritionModel.ts`
+  (`askNutrition`): one `chatJson` call per key, a JSON schema for what it
+  lacks (the 12 label nutrients and alcohol per 100 g, `grams_each`, `why`),
+  up to 8 reference rows (the bank's foods sharing a word, then flour,
+  butter, egg and sugar), every answer through `checkNutrients` /
+  `checkEach`. The `nutrition` job kind (spec, result, runner, label "look
+  up nutrition for N ingredients of <slug>", the GPU line on a local model
+  and none on Claude, listing, attention "nutrition lookup", /jobs' icon),
+  on `editModelFor` as grams is (qwen3.5:9b on the workstation, Claude
+  without a local model).
+- **Settings › Conversions › Nutrition** — `NutritionEditor.tsx`, a second
+  card: your entries (Yours / Changed (was N kcal), with their source),
+  Reset / Remove, and Add (a name, the 12 values, optionally one piece's
+  weight), checked by `setNutrition` on the server. `nutritionBankRows` in
+  `conversions.ts`; `setNutritionAction` / `resetNutritionAction`.
+- **CLI and route** — `recipes nutrition <slug> [--model]` (`--json` is the
+  global flag) and `POST /api/recipe/<slug>/nutrition {model?}`, one seat
+  (`controller/curation/nutritionRecipe.ts`). The label alone is
+  read-scoped; `model` needs a write token. Never writes: with `model` the
+  answers come back as `suggested`, with the label they would make
+  (`withSuggested`, ≈).
+
+**Decisions** (amendments, 58b):
+
+- **Db1 — the panel is last in the ingredients rail**, under the list it
+  counts. From `lg` the rail is sticky and scrolls itself (42c1), so an
+  open label never pushes the steps down or out of reach; below `lg` it
+  follows the ingredients. One DOM for every layout; print hides it.
+- **Db2 — "opt-in like Show grams" is the reader's opt-in**: a `Nutrition`
+  heading and a button that says the calories ("450 kcal a serving",
+  `aria-expanded`), closed until the reader opens it, on the editor and
+  the export alike (Df6: the bank reaches the export with no site switch).
+  Open or closed (`recipe-nutrition-open`) and per serving or the whole
+  recipe (`recipe-nutrition-view`) are kept in the browser and read after
+  mount (U1). Not a `<summary>` with a heading in it: a summary is a
+  button, and the heading is lost to a screen reader.
+- **Db3 — ≈ Model marks only values not in the bank yet.** A bank entry is
+  written only by a click (D6, D12), so `from: "model"` in the bank means
+  the model's, kept: no ≈, and the details say "the model's, kept". 58a's
+  line `estimate` (every `from: "model"`) is now `tables.pending`, the keys
+  the edit page or the CLI lay in unsaved.
+- **Db4 — where ≈ shows**: a per-serving value when the servings are worked
+  out (D4) or any model value counts; a whole-recipe value only with a
+  model value in it. The summary button carries the same ≈.
+- **Db5 — alternatives count each set's first option** (58a), and the panel
+  says so ("Counted with the first option of each choice"); it doesn't
+  follow the reader's picks.
+- **Db6 — linked lines stay not counted** (Da4), named "a linked recipe".
+- **Db7 — the model is asked once a key**, for what the key lacks:
+  nutrients (not in the bank), a piece's weight (in the bank, a counted
+  line with no weight for it), or both. The piece word is the line's
+  container ("bunch"), else the size it names, else `medium` — what
+  `lineGrams` looks up. A `both` answer whose nutrients are refused makes
+  no mark: a piece's weight with nothing to weigh it by counts nothing.
+- **Db8 — "Save to the bank" writes the kept answer with `from: "model"`**
+  for its nutrients. A piece's weight alone is saved with the bank's own
+  nutrients and source (`usda:<id>`), its other piece weights merged in
+  (an entry's `each` replaces the seed's whole, so they must be carried).
+- **Db9 — the model's marks don't hold the recipe's Save**: they change no
+  recipe text (grams' do). "Keep as the yield" writes `recipeYield` into
+  the form — saved with Save, undoable on the panel until then. The Yield
+  editor (Lexical) reads its value once, so the panel bumps its `key` to
+  show what it wrote.
+- **Db10 — the edit page's label is worked out on the server**
+  (`nutritionPreviewAction`, 400 ms after the form rests), with the marked
+  values laid in; they are checked again there (`checkNutrients`,
+  `checkEach`) and a bad one is dropped, never laid.
+- **Db11 — Settings lists your entries only.** The seed's 757 keys would
+  ship to the browser; the recipe page's details and `recipes nutrition`
+  show a built-in's values. Add with a name you have changes it (one
+  commit, "Update nutrition: …"); there is no per-row edit.
+- **Db12 — `recipes nutrition` has no `--dry-run`**: it never writes.
+- **Db13 — coverage wording**: "From all N lines." when everything counted;
+  "From 14 of 16 lines (97% by weight)." otherwise, the percent rounded
+  down and left out when every gram it could find counted (salt to taste
+  has no weight to share). No panel when no line counts.
+
+**Gates.** None ran locally: MemAvailable was 0.9 GB, under the contract's
+6 GB floor. CI is the gate. The shaping, the asks, the model step's checks
+and the CLI's numbers were run as small `tsx` checks of the pure functions,
+and the tests' expected numbers come from those runs (450 / 1,790 / 3,580
+kcal for the spec's cake).
+
+- vitest: `test/nutritionPanel.test.ts` (the data, the asks, laid values),
+  `test/nutritionModel.test.ts` (`askNutrition` on a stand-in: good,
+  out-of-range, energy mismatch, null, failed call, shape, piece; the job
+  kind), `test/nutritionRoute.test.ts` (the route's scopes, suggestions
+  never written, the CLI's text and JSON), `test/nutritionActions.test.ts`
+  (Settings' add / refuse / reset / remove; the edit page's preview and
+  Save to the bank); `test/jobs.test.ts`' kind list.
+- Playwright: `nutrition.spec.ts` (the panel per serving and scaled, the
+  details, the choices kept on reload; Add nutrition with the stand-in
+  model, Keep, Save to the bank, Keep as the yield; Settings add, refuse,
+  remove; axe on each). The stand-in answers the new system prompt.
+- Visual baselines: the edit form's (`edit-form-populated`,
+  `edit-form-overwrite`, `markdown-source-mode`) gain the "Add nutrition"
+  button, and the recipe pages' (`recipe-detail-signed-in`,
+  `-signed-out`, `featured-recipe-detail-signed-in`) the closed panel
+  (recipe-6's salt and water count: "≈ 0 kcal a serving"). Taken from
+  CI's render.
+
+### Traps (58b)
+
+- **Lexical reads a controlled value once.** `form.setFieldValue` changes
+  the posted value (the hidden input) but not what the editor shows; remount
+  it (`key`) to show a value written from outside.
+- **Keep the seed out of the browser.** A client component imports only
+  `nutritionLabel.ts` and types (`import type`) from `nutritionBank.ts`,
+  `nutritionPanel.ts` and `nutrition.ts`; a value import of any of those
+  ships the seed.
+
+**Roger to confirm:**
+
+- **Closed by default** (Db2): the panel opens on a click and remembers it
+  per browser. The other reading: open on the editor, opt-in on the export.
+- **The first option of each choice** (Db5), not the reader's picks.
+- **Linked lines** (Da4, Db6): fold in the linked recipe's label, scaled by
+  the line's amount, or keep naming them?
+- **A kept model value is saved as the model's** (Db8), shown as "the
+  model's, kept" in Settings and the details, without ≈.
+
 ## 58e1 — Whole-day plans
 
 Scope: plan phase 4.

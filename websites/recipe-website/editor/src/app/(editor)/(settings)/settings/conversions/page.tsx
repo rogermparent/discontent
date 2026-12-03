@@ -7,10 +7,13 @@ import {
 import { curationContextFor } from "recipe-editor/controller/apiContext";
 import {
   gramsBankRows,
+  nutritionBankRows,
   readGramsBankChecked,
+  readNutritionBankChecked,
 } from "recipe-editor/controller/curation/conversions";
 import { SettingsCard } from "../../SettingsCard";
 import { ConversionsEditor } from "./ConversionsEditor";
+import { NutritionEditor } from "./NutritionEditor";
 
 export const dynamic = "force-dynamic";
 
@@ -29,9 +32,10 @@ export default async function ConversionsPage() {
   if (!email) return redirectToLogin("/settings/conversions");
   /* A hand edit gone wrong is said here, where it can be fixed: the good
    * entries still list, and every change refuses until the file is fixed. */
-  const { entries, problem } = await readGramsBankChecked(
-    curationContextFor(email),
-  );
+  const ctx = curationContextFor(email);
+  const { entries, problem } = await readGramsBankChecked(ctx);
+  /* 58b: the nutrition bank, its own card. */
+  const nutrition = await readNutritionBankChecked(ctx);
   return (
     <PageMain>
       <PageSection maxWidth="4xl" grow>
@@ -51,6 +55,22 @@ export default async function ConversionsPage() {
             </p>
           ) : null}
           <ConversionsEditor initialRows={gramsBankRows(entries)} />
+        </SettingsCard>
+        <SettingsCard
+          title="Nutrition"
+          description="Nutrients in 100 g of each ingredient, for the recipe page's Nutrition panel and Add nutrition on the edit page: USDA FoodData Central (SR Legacy) is built in, and your entries go over it. Values are checked: in range, and adding up to their calories. Each change is one commit to conversions/nutrition.json."
+        >
+          {nutrition.problem ? (
+            <p
+              role="alert"
+              data-testid="nutrition-bank-problem"
+              className="mb-3 border-l-2 border-destructive pl-2 text-sm text-foreground"
+            >
+              {nutrition.problem}. The rest of the bank is read; fix the file by
+              hand (or restore it from git) before changing anything here.
+            </p>
+          ) : null}
+          <NutritionEditor initialRows={nutritionBankRows(nutrition.entries)} />
         </SettingsCard>
       </PageSection>
     </PageMain>
