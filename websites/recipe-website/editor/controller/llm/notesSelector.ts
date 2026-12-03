@@ -26,7 +26,20 @@ import {
   type LlmConfig,
 } from "./client";
 import { editModels, type EditModels } from "./askEdit";
+import { importConfigIn, localModelBarred } from "./agentContext";
 import { readerLabel } from "./readerLabel";
+
+/**
+ * Who may learn a site's notes selector: 47i's `editModels` — but in a
+ * curator run on the Claude API (58h, Dh2) the Claude API alone, never the
+ * local model.
+ */
+export function notesModels(): EditModels {
+  if (!localModelBarred()) return editModels();
+  const { claude } = editModels();
+  const config = importConfigIn(claude);
+  return config ? { claude: config } : {};
+}
 
 export const NOTES_SELECTOR_SYSTEM_PROMPT = `You find where a recipe web page keeps the recipe's notes. Return JSON.
 
@@ -131,7 +144,7 @@ export async function learnNotesSelector(
   page: NotesPage,
   {
     job: run,
-    models = editModels(),
+    models = notesModels(),
     only,
   }: {
     job?: JobRun;

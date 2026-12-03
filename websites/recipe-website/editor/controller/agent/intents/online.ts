@@ -121,10 +121,14 @@ import type { RecipeInput } from "../../curation/schema";
 import type { OnlineAutoImport } from "../autoApprove";
 import type { UnresponsiveEngine } from "../tools/webSearch";
 import { meetsWords, renamedWords, takenWords } from "../held";
+import { checkPageNutrition } from "recipe-website-common/util/pageNutrition";
 import {
   activeWishes,
   mergeWishes,
   mustTexts,
+  labelFacts,
+  nutrientNumbersMust,
+  pageMeetsNutrient,
   readWish,
   readWishes,
   wishKey,
@@ -783,6 +787,12 @@ export interface OnlineCandidate {
   ingredients?: string;
   /** 53g (Dg5): every ingredient line, for the constraints read in code. */
   lines?: string[];
+  /**
+   * 58h (Dh1): the page's own nutrition label a serving (58c's
+   * `perServing`, read off its JSON-LD), for a nutrient number checked in
+   * code (`pageMeetsNutrient`).
+   */
+  nutrition?: Partial<Record<string, number>>;
 }
 
 /** Whether an ask wants a video ("a video", "on YouTube"). */
@@ -967,7 +977,18 @@ export interface OnlineOutcome {
    * the pick judged it so (`judged`), or, unjudged, its ingredient lines do
    * not show it.
    */
-  unfit?: { url: string; name: string; misses: string[]; judged?: true }[];
+  unfit?: {
+    url: string;
+    name: string;
+    misses: string[];
+    judged?: true;
+    /**
+     * 58h (Dh1): what the page's own label says of a nutrient number it
+     * misses, by the wish's words ("at least 25 g protein a serving" →
+     * "12 g protein").
+     */
+    stated?: Record<string, string>;
+  }[];
   /**
    * 57e review: beside `unfit`, how many pages this run tried to propose
    * whose import (its dry run, or a taken slug) left them out — so the
@@ -1094,12 +1115,18 @@ async function readAsk(run: IntentRun): Promise<OnlineRead> {
     return { subject, count, ...givenRead(run.wishes), askText: run.prompt };
   }
   const constraints = cleanList(answer.constraints, { count: 4, max: 60 });
-  /* 58d (Dd1): a first search's wishes are weighed, not required (53e). */
+  /* 58d (Dd1): a first search's wishes are weighed, not required (53e) —
+   * 58h (Dh1): but a nutrient with a number is a must. */
+  const wishList = nutrientNumbersMust(
+    readWishes(constraints, { by: "ask", kind: "nice" }),
+  );
+  const musts = mustTexts(wishList);
   return {
     subject,
     count,
     constraints,
-    wishList: readWishes(constraints, { by: "ask", kind: "nice" }),
+    ...(musts.length > 0 ? { wishes: musts } : {}),
+    wishList,
     askText: run.prompt,
   };
 }
@@ -1146,7 +1173,11 @@ async function readFollowUp(
   }
   /* 58d (Dd3): the follow-up's changes as proposals beside the earlier
    * wishes; a reworded one replaces its earlier words. */
-  const wishList = mergeWishes(follow.read?.wishList ?? [], merged);
+  /* 58h (Dh1): a nutrient number read from words is a must, an earlier
+   * one's too (a run before 58h stored it nice); a chip's kind stays. */
+  const wishList = nutrientNumbersMust(
+    mergeWishes(follow.read?.wishList ?? [], merged),
+  );
   const active = activeWishes(wishList);
   const kept = new Set(active.map((wish) => wishKey(wish.text)));
   return {
@@ -1251,6 +1282,14 @@ export async function runOnline(run: IntentRun): Promise<{
   };
   /* 57e/58d: the words a page that misses a must wish is left out for. */
   const mustWords = mustWordsOf(outcome);
+  /* 58h (Dh1): a nutrient number ("at least 25 g protein") against a
+   * page's own label, read in code — none when the page states no label,
+   * or not that nutrient: then the judge's word stands. */
+  const mustRead = must.map((constraint) => readWish(constraint));
+  const labelVerdict = (index: number, candidate: OnlineCandidate) =>
+    candidate.nutrition
+      ? pageMeetsNutrient(mustRead[index], candidate.nutrition)
+      : undefined;
   const notes: string[] = [];
 
   /* 2. What you have. */
@@ -1507,20 +1546,35 @@ export async function runOnline(run: IntentRun): Promise<{
     return alternatives ? [{ constraint, alternatives }] : [];
   });
   const fitting = () =>
-    good.filter((page) =>
-      fitsAsked(
-        page,
-        ingredientAsks.map(({ alternatives }) => alternatives),
-      ),
+    good.filter(
+      (page) =>
+        fitsAsked(
+          page,
+          ingredientAsks.map(({ alternatives }) => alternatives),
+        ) &&
+        /* 58h (Dh1): nor a page whose own label misses a must nutrient
+         * number — the reads go on for one that meets it. */
+        !wishes.some((index) => labelVerdict(index, page)?.meets === false),
     );
   /** Whether the pages read give the count — the count that fit (De3). */
   const enough = () => fitting().length >= count;
   /** "The pages gave 2 of 3", or "… 1 of 3 that name “potatoes”". */
   const gaveWords = () => {
     const fit = fitting().length;
-    return fit < good.length
-      ? `The pages gave ${fit} of ${count} that name ${ingredientAsks.map(({ alternatives }) => `“${alternatives.join(" or ")}”`).join(" and ")}`
-      : `The pages gave ${good.length} of ${count}`;
+    if (fit >= good.length) return `The pages gave ${good.length} of ${count}`;
+    /* 58h (Dh1): the must nutrient numbers a label was checked against. */
+    const numbers = wishes
+      .filter((index) => good.some((page) => labelVerdict(index, page)))
+      .map((index) => `“${must[index]}”`);
+    const that = [
+      ...(ingredientAsks.length > 0
+        ? [
+            `name ${ingredientAsks.map(({ alternatives }) => `“${alternatives.join(" or ")}”`).join(" and ")}`,
+          ]
+        : []),
+      ...(numbers.length > 0 ? [`meet ${numbers.join(" and ")}`] : []),
+    ];
+    return `The pages gave ${fit} of ${count}${that.length > 0 ? ` that ${that.join(" and ")}` : ""}`;
   };
   /**
    * 53e (De1): pages set aside as the same dish as a page kept (its twin),
@@ -1619,12 +1673,19 @@ export async function runOnline(run: IntentRun): Promise<{
         return false;
       }
     }
+    /* 58h (Dh1): the page's own label, for a nutrient number — said to
+     * the judge, and checked in code. */
+    const label = checkPageNutrition(
+      isObject(page.recipe) ? page.recipe.nutrition : undefined,
+    );
+    const stated = label ? labelFacts(label.perServing, must) : "";
     const read: OnlineCandidate = {
       ...candidate,
       ...(finalUrl ? { finalUrl } : {}),
       name: name.slice(0, 120),
       ...(wantedSlug(name) ? { wanted: wantedSlug(name) } : {}),
-      facts: draftFacts(draft),
+      facts: [draftFacts(draft), stated].filter(Boolean).join("; "),
+      ...(label ? { nutrition: { ...label.perServing } } : {}),
       ...(ingredientSummary(draft)
         ? { ingredients: ingredientSummary(draft) }
         : {}),
@@ -1902,8 +1963,8 @@ export async function runOnline(run: IntentRun): Promise<{
       : new Map<number, string[]>();
     const readable = (candidate: OnlineCandidate) =>
       (candidate.lines?.length ?? 0) > 0;
-    const meetsOf = (candidate: OnlineCandidate, meets: number[]) =>
-      readable(candidate)
+    const meetsOf = (candidate: OnlineCandidate, meets: number[]) => {
+      const base = readable(candidate)
         ? [
             ...meets.filter((index) => !checked.has(index)),
             ...[...checked]
@@ -1911,14 +1972,25 @@ export async function runOnline(run: IntentRun): Promise<{
               .map(([index]) => index),
           ].sort((a, b) => a - b)
         : meets;
+      /* 58h (Dh1): a nutrient number the page's own label states is read
+       * from the label, not the model's word. */
+      const verdicts = must.map((_, index) => labelVerdict(index, candidate));
+      if (verdicts.every((verdict) => !verdict)) return base;
+      return must.flatMap((_, index) => {
+        const verdict = verdicts[index];
+        return (verdict ? verdict.meets : base.includes(index)) ? [index] : [];
+      });
+    };
     /* 53g review: a pick its own lines show missing a checked constraint
      * keeps no reason — the model's reason said it met it — so 53b's Db1
-     * never approves it from a preferred source. */
+     * never approves it from a preferred source. 58h: nor one its own
+     * label shows missing a nutrient number. */
     const missesChecked = (candidate: OnlineCandidate) =>
-      readable(candidate) &&
-      [...checked.values()].some(
-        (alternatives) => !pageUses(candidate, alternatives),
-      );
+      (readable(candidate) &&
+        [...checked.values()].some(
+          (alternatives) => !pageUses(candidate, alternatives),
+        )) ||
+      must.some((_, index) => labelVerdict(index, candidate)?.meets === false);
     order = [
       ...picks.map((pick) => ({
         candidate: good[pick.n - 1],
@@ -1965,6 +2037,8 @@ export async function runOnline(run: IntentRun): Promise<{
   const fitsWishes = (candidate: OnlineCandidate, meets?: number[]) => {
     const missing = wishes.filter((index) => {
       if (meets) return !meets.includes(index);
+      /* 58h (Dh1): a nutrient number the page's own label meets. */
+      if (labelVerdict(index, candidate)?.meets) return false;
       const alternatives = constraintIngredients(must[index]);
       return !(
         alternatives &&
@@ -1974,14 +2048,28 @@ export async function runOnline(run: IntentRun): Promise<{
     });
     if (missing.length === 0) return true;
     if (!unfit.some((item) => item.url === candidate.url)) {
+      /* 58h (Dh1): what the page's label says of a nutrient number it
+       * misses ("at least 25 g protein" — 12 g protein). */
+      const stated = Object.fromEntries(
+        missing.flatMap((index): [string, string][] => {
+          const verdict = labelVerdict(index, candidate);
+          return verdict && !verdict.meets
+            ? [[must[index], verdict.stated]]
+            : [];
+        }),
+      );
+      const shown = Object.keys(stated).length > 0;
+      const sure =
+        !!meets || (shown && missing.every((index) => stated[must[index]]));
       unfit.push({
         url: candidate.url,
         name: candidate.name ?? candidate.title,
         misses: missing.map((index) => must[index]),
         ...(meets ? { judged: true as const } : {}),
+        ...(shown ? { stated } : {}),
       });
       run.say(
-        `Leaving out “${candidate.name ?? candidate.title}” from ${candidate.site}: ${meets ? "it misses" : "its page doesn't show"} ${missing.map((index) => `“${must[index]}”`).join(" or ")}, which ${mustWords.which}.`,
+        `Leaving out “${candidate.name ?? candidate.title}” from ${candidate.site}: ${sure ? "it misses" : "its page doesn't show"} ${missing.map((index) => `“${must[index]}”${stated[must[index]] ? ` (${stated[must[index]]} a serving)` : ""}`).join(" or ")}, which ${mustWords.which}.`,
       );
     }
     return false;
@@ -2287,7 +2375,9 @@ export function checkMeets(
 /**
  * How the answer names the wishes a page must meet (57e; 58d): a
  * follow-up's read from its words are "what your follow-up asks"; wishes
- * the run was given are the ones "you marked must".
+ * the run was given are the ones "you marked must". 58h (Dh1): a first
+ * search's musts read from its words are its nutrient numbers — "what you
+ * asked for".
  */
 function mustWordsOf(
   outcome: Pick<OnlineOutcome, "followUp" | "wishesGiven">,
@@ -2296,6 +2386,13 @@ function mustWordsOf(
   which: string;
   heading: string;
 } {
+  if (!outcome.followUp && !outcome.wishesGiven) {
+    return {
+      what: "what you asked for",
+      which: "you asked for",
+      heading: "misses what you asked for",
+    };
+  }
   return outcome.followUp && !outcome.wishesGiven
     ? {
         what: "what your follow-up asks",
@@ -2333,10 +2430,15 @@ export function onlineAnswer(
   const asked = mustTexts(outcome.wishes)
     .map((item) => `“${item}”`)
     .join(", ");
-  const unfitLines = unfit.map(
-    (item) =>
-      `- ${webLink(item.name, item.url, hostOf(item.url) ?? "")}: ${item.judged ? "misses" : "its page doesn't show"} ${item.misses.map((wish) => `“${wish}”`).join(item.judged ? ", " : " or ")}`,
-  );
+  const unfitLines = unfit.map((item) => {
+    /* 58h (Dh1): a miss the page's own label shows is a miss, with its
+     * number: "misses “at least 25 g protein” (12 g protein a serving)". */
+    const stated = item.stated ?? {};
+    const sure =
+      item.judged === true ||
+      (item.misses.length > 0 && item.misses.every((wish) => stated[wish]));
+    return `- ${webLink(item.name, item.url, hostOf(item.url) ?? "")}: ${sure ? "misses" : "its page doesn't show"} ${item.misses.map((wish) => `“${wish}”${stated[wish] ? ` (${stated[wish]} a serving)` : ""}`).join(sure ? ", " : " or ")}`;
+  });
   const leftOutHeading = `**Left out: ${heading}**`;
   /* 57e review: "none" or "only" only when every page left out missed a
    * wish — a page whose import failed may have met it. */

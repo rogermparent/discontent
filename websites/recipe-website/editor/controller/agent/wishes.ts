@@ -7,7 +7,10 @@
  *   a page that misses one is left out and said.
  * - **nice** — weighed by the pick, and may be missed (53e's close pick,
  *   marked with what it misses). A first search's wishes are nice, a
- *   follow-up's own are must (Dd1, as 53e and 57e had it).
+ *   follow-up's own are must (Dd1, as 53e and 57e had it) — but a nutrient
+ *   with a number ("at least 25 g protein", "under 400 calories") is must
+ *   wherever it is read from words (58h, Dh1: `nutrientNumbersMust`), and a
+ *   page's own label is checked against it in code (`pageMeetsNutrient`).
  *
  * The model reads an ask's wishes as short phrases; code settles the rest:
  * what each is about and, where it can read one, its value (`readWish`:
@@ -468,6 +471,187 @@ export function readWish(text: string): {
     return { about: "ingredient", value: { op: "is", item: withIt[1] } };
   }
   return { about: "other" };
+}
+
+/* ------------------------------------------------------------------ */
+/* Nutrient numbers (58h, Dh1)                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Whether a wish names a nutrient with a number — "at least 25 g protein a
+ * serving", "under 400 calories", "between 20 and 30 g protein", "25 g
+ * protein" (58h, Dh1). Read from an ask's words, such a wish is a **must**
+ * even in a first search: a number is not a nice-to-have (58h's breakfast
+ * run held a 12 g pick for "at least 25 g protein").
+ */
+export function nutrientWithNumber(wish: {
+  about: WishAbout;
+  value?: WishValue;
+}): boolean {
+  return (
+    wish.about === "nutrient" &&
+    wish.value?.nutrient !== undefined &&
+    wish.value.amount !== undefined
+  );
+}
+
+/**
+ * 58h (Dh1): wishes read from words (`by` ask or follow-up), each nutrient
+ * number made a must (`nutrientWithNumber`). A chip's kind is the person's
+ * (`by: "you"`, and Settings' `settings`), so those are left as they are.
+ */
+export function nutrientNumbersMust(list: readonly Wish[]): Wish[] {
+  return list.map((wish): Wish =>
+    wish.kind === "nice" &&
+    (wish.by === "ask" || wish.by === "follow-up") &&
+    nutrientWithNumber(wish)
+      ? { ...wish, kind: "must" }
+      : wish,
+  );
+}
+
+/** A nutrient's unit on a label (58a's ids; the page's label keeps them). */
+const NUTRIENT_UNIT: Readonly<Record<WishNutrient, "kcal" | "g" | "mg">> = {
+  kcal: "kcal",
+  fat: "g",
+  satFat: "g",
+  cholesterol: "mg",
+  sodium: "mg",
+  carbs: "g",
+  fiber: "g",
+  sugar: "g",
+  addedSugar: "g",
+  protein: "g",
+  potassium: "mg",
+  calcium: "mg",
+  iron: "mg",
+};
+
+/** A nutrient in words, for "12 g protein". */
+const NUTRIENT_WORDS_SHORT: Readonly<Record<WishNutrient, string>> = {
+  kcal: "",
+  fat: "fat",
+  satFat: "saturated fat",
+  cholesterol: "cholesterol",
+  sodium: "sodium",
+  carbs: "carbohydrate",
+  fiber: "fiber",
+  sugar: "sugars",
+  addedSugar: "added sugars",
+  protein: "protein",
+  potassium: "potassium",
+  calcium: "calcium",
+  iron: "iron",
+};
+
+/**
+ * The key a page's own label (58c's `PageNutrition.perServing`) holds a
+ * wish's nutrient under, or none: the page states "sugars", never added
+ * sugars.
+ */
+const PAGE_KEY: Readonly<Partial<Record<WishNutrient, string>>> = {
+  kcal: "kcal",
+  fat: "fat",
+  satFat: "satFat",
+  cholesterol: "cholesterol",
+  sodium: "sodium",
+  carbs: "carbs",
+  fiber: "fiber",
+  sugar: "sugars",
+  protein: "protein",
+  potassium: "potassium",
+  calcium: "calcium",
+  iron: "iron",
+};
+
+/** `amount` in `unit` as the nutrient's own unit, or none (a % or kcal of a gram). */
+function inNutrientUnit(
+  amount: number,
+  unit: string | undefined,
+  nutrient: WishNutrient,
+): number | undefined {
+  const own = NUTRIENT_UNIT[nutrient];
+  if (!unit || unit === own) return amount;
+  if (own === "mg" && unit === "g") return amount * 1000;
+  if (own === "g" && unit === "mg") return amount / 1000;
+  return undefined;
+}
+
+/**
+ * Whether a page's own label meets a nutrient number (58h, Dh1), checked in
+ * code: "at least", "at most" or "between" a number, against the page's
+ * value a serving (`perServing`, 58c). `undefined` — the judge's word
+ * stands — when the wish is no such number (an "is", a %), or the page
+ * states no value for its nutrient. A whole-number ask is compared with the
+ * value rounded, as labels print it (24.6 g is "25 g"). `stated` is the
+ * page's value in words ("12 g protein", "520 kcal").
+ */
+export function pageMeetsNutrient(
+  wish: { about: WishAbout; value?: WishValue },
+  perServing: Readonly<Record<string, number | undefined>> | undefined,
+): { meets: boolean; stated: string } | undefined {
+  const value = wish.value;
+  if (!nutrientWithNumber(wish) || !value?.nutrient || !perServing) {
+    return undefined;
+  }
+  const nutrient = value.nutrient;
+  const key = PAGE_KEY[nutrient];
+  const found = key ? perServing[key] : undefined;
+  if (typeof found !== "number" || !Number.isFinite(found)) return undefined;
+  const low = inNutrientUnit(value.amount!, value.unit, nutrient);
+  const high =
+    value.upTo !== undefined
+      ? inNutrientUnit(value.upTo, value.unit, nutrient)
+      : undefined;
+  if (low === undefined) return undefined;
+  const near = (limit: number) =>
+    Number.isInteger(limit) ? Math.round(found) : found;
+  let meets: boolean;
+  if (value.op === "at least") meets = near(low) >= low;
+  else if (value.op === "at most") meets = near(low) <= low;
+  else if (value.op === "between" && high !== undefined) {
+    meets = near(low) >= low && near(high) <= high;
+  } else return undefined;
+  return { meets, stated: statedWords(nutrient, found) };
+}
+
+/** "12 g protein", "520 kcal", "380 mg sodium". */
+function statedWords(nutrient: WishNutrient, found: number): string {
+  const unit = NUTRIENT_UNIT[nutrient];
+  const shown = Math.round(found * 10) / 10;
+  const words = NUTRIENT_WORDS_SHORT[nutrient];
+  return unit === "kcal"
+    ? `${shown} kcal`
+    : `${shown} ${unit}${words ? ` ${words}` : ""}`;
+}
+
+/**
+ * 58h (Dh1): what a page's own label says of the nutrients `wishes` name
+ * ("high protein", "at least 25 g protein", "under 400 calories"), for the
+ * judge: "the page's label: 12 g protein, 250 kcal a serving". `""` when
+ * no wish names a nutrient, or the label states none of them.
+ */
+export function labelFacts(
+  perServing: Readonly<Record<string, number | undefined>>,
+  wishes: readonly string[],
+): string {
+  const parts: string[] = [];
+  const seen = new Set<WishNutrient>();
+  for (const text of wishes) {
+    const read = readWish(text);
+    const nutrient =
+      read.about === "nutrient" ? read.value?.nutrient : undefined;
+    if (!nutrient || seen.has(nutrient)) continue;
+    seen.add(nutrient);
+    const key = PAGE_KEY[nutrient];
+    const found = key ? perServing[key] : undefined;
+    if (typeof found === "number" && Number.isFinite(found)) {
+      parts.push(statedWords(nutrient, found));
+    }
+  }
+  return parts.length > 0
+    ? `the page's label: ${parts.join(", ")} a serving`
+    : "";
 }
 
 /** The next free id of `list` ("w4" after "w1"–"w3"). */

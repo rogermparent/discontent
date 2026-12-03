@@ -70,7 +70,11 @@ import {
 } from "./client";
 import type { YtdlpComment, YtdlpMetadata } from "../ytdlp";
 import type { ExtractMeta, LlmExtraction, LlmStats } from "./extractRecipe";
-import { agentNumCtxFor } from "./agentContext";
+import {
+  agentNumCtxFor,
+  importConfigIn,
+  localModelBarred,
+} from "./agentContext";
 import { DEFAULT_LLM_MODE, type LlmMode } from "./mode";
 import { readerLabel, readerNoun } from "./readerLabel";
 import type { ChapterRef } from "./chapterTime";
@@ -213,6 +217,21 @@ export function videoSource(meta: YtdlpMetadata): LlmSource {
   };
 }
 
+/** 58h (Dh2): the step's words when a Claude run's import asks no model. */
+export const CLAUDE_RUN_NO_MODEL =
+  "a Claude run's import never asks a local model, and no Claude API is set up for it — not asked";
+
+/**
+ * The model an import reads with (D1): the environment's (`llmConfig`) —
+ * but inside a curator run on the Claude API (58h, Dh2) the run's Claude,
+ * or none, never a local model (`importConfigIn`).
+ */
+export function importLlmConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): LlmConfig | undefined {
+  return importConfigIn(llmConfig(env));
+}
+
 /**
  * The yt-dlp fetch for an import (36d): comments only when the local model
  * will read the video — with no model, or `off`, the extra time buys nothing.
@@ -220,7 +239,7 @@ export function videoSource(meta: YtdlpMetadata): LlmSource {
  */
 export function videoFetchOptions(
   mode: LlmMode = DEFAULT_LLM_MODE,
-  config: LlmConfig | undefined = llmConfig(),
+  config: LlmConfig | undefined = importLlmConfig(),
 ): { comments: boolean } {
   return { comments: mode !== "off" && !!config };
 }
@@ -232,7 +251,7 @@ export interface ApplyLlmInput {
   /** The mapper's recipe: `mapRecipePage`, `ytdlpToRecipe`, or none. */
   mapped: Partial<ImportedRecipe> | undefined;
   mode?: LlmMode;
-  /** Defaults to `llmConfig()` (the environment, D1). */
+  /** Defaults to `importLlmConfig()` (the environment, D1; 58h: never a local model in a Claude run). */
   config?: LlmConfig;
   signal?: AbortSignal;
   /**
@@ -410,7 +429,7 @@ export async function applyLlm({
   source,
   mapped,
   mode = DEFAULT_LLM_MODE,
-  config = llmConfig(),
+  config: given = importLlmConfig(),
   signal: ownSignal,
   split = false,
   splitDeadlineMs = SPLIT_DEADLINE_MS,
@@ -421,9 +440,17 @@ export async function applyLlm({
   const signal = ownSignal ?? job.signal;
   const unchanged: ApplyLlmResult = { recipe: mapped, warnings: [] };
   if (mode === "off") return unchanged;
+  /* 58h (Dh2): a Claude run's import never asks a local model — even one
+   * handed in: the run's Claude reads it, or nothing does (`off`'s path). */
+  const config = importConfigIn(given);
   assertLlmMode(mode, config);
   if (!config) {
-    log.info("llm", "no local model configured — not asked");
+    log.info(
+      "llm",
+      localModelBarred()
+        ? CLAUDE_RUN_NO_MODEL
+        : "no local model configured — not asked",
+    );
     return unchanged;
   }
   if (mode === "auto" && !autoWantsModel(mapped)) {
@@ -1131,13 +1158,14 @@ const NO_TEXT = "no text to read";
 /**
  * `force` with no model configured is refused before anything is fetched
  * (a roundup would otherwise fail every item the same way). `auto` and `off`
- * always pass.
+ * always pass. 58h (Dh2): so does `force` in a Claude run with no Claude
+ * API for its imports — it reads as `off` would, never a local model.
  */
 export function assertLlmMode(
   mode: LlmMode | undefined,
-  config: LlmConfig | undefined = llmConfig(),
+  config: LlmConfig | undefined = importLlmConfig(),
 ): void {
-  if (mode === "force" && !config) {
+  if (mode === "force" && !config && !localModelBarred()) {
     throw new ImportError(llmUnconfiguredMessage());
   }
 }
@@ -1159,7 +1187,7 @@ export interface PastedTextInput {
    * (`isVideoUrl`) also sets `video`. Never fetched.
    */
   source?: string;
-  /** Defaults to `llmConfig()` (the environment, D1). */
+  /** Defaults to `importLlmConfig()` (the environment, D1; 58h: never a local model in a Claude run). */
   config?: LlmConfig;
   signal?: AbortSignal;
   /** Look for several recipes (36e); `false` reads the text as one. */
@@ -1232,12 +1260,14 @@ export function pastedTextCutNote(
 export async function readPastedText({
   text,
   source,
-  config = llmConfig(),
+  config: given = importLlmConfig(),
   signal,
   split = true,
   job,
   label,
 }: PastedTextInput): Promise<PastedTextReading> {
+  /* 58h (Dh2): never a local model in a Claude run. */
+  const config = importConfigIn(given);
   const normalised = normalisePastedText(text);
   jobContext(job).log.info("text", label ?? "pasted text", {
     chars: normalised.length,
@@ -1252,7 +1282,13 @@ export async function readPastedText({
     );
   }
   const url = pastedSourceUrl(source);
-  if (!config) throw new ImportError(llmUnconfiguredMessage());
+  if (!config) {
+    throw new ImportError(
+      localModelBarred()
+        ? "A pasted text needs a model to read it, and a Claude run's import never asks a local model: no Claude API is set up for it."
+        : llmUnconfiguredMessage(),
+    );
+  }
   /* The extractor caps the text the same way; this only says so. */
   const { capText } = await import("recipe-website-common/util/pageText");
   const { kept } = capText(normalised);

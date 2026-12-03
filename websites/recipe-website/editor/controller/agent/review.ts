@@ -84,6 +84,23 @@ import {
   type TranscriptRecord,
 } from "./transcript";
 import type { AgentHeld, AgentTool, AgentWriteSummary } from "./types";
+import { withClaudeRun } from "../llm/agentContext";
+import { editModels } from "../llm/askEdit";
+
+/**
+ * 58h (Dh2): the runs of `records` that ran on the Claude API, by job id
+ * (their start records): a Save of their held imports never loads a local
+ * model either.
+ */
+export function claudeRunsIn(
+  records: readonly TranscriptRecord[],
+): Set<string> {
+  return new Set(
+    records.flatMap((record) =>
+      record.type === "start" && record.api === "anthropic" ? [record.job] : [],
+    ),
+  );
+}
 
 /** A recipe a held call names, as the content stands now. */
 export interface CuratorReviewRecipe {
@@ -1142,6 +1159,7 @@ export async function applyReview(
     }
 
     const tools = heldCallTools(ctx, testing);
+    const claudeRuns = claudeRunsIn(records);
     const by = ctx.author?.email;
     /* Each decision is recorded as soon as its call returns (48b review):
      * a Save cut short — an error, a restart — never leaves a write that
@@ -1196,7 +1214,11 @@ export async function applyReview(
         await record(call, { state: "failed", ...stamp, error: stale });
         continue;
       }
-      const ran = await runHeldCall(call, input, { tools, ctx, place });
+      /* 58h (Dh2): a Claude run's import reads with Claude, or with none. */
+      const running = () => runHeldCall(call, input, { tools, ctx, place });
+      const ran = claudeRuns.has(call.job)
+        ? await withClaudeRun(editModels().claude, running)
+        : await running();
       const renamedFrom = ran.ok
         ? (entry.renamedFrom ?? ran.renamedFrom)
         : undefined;

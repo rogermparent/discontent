@@ -666,8 +666,10 @@ async function importReadingCache(
   const mode =
     spec.kind === "import-url" ? (spec.options.llm ?? "auto") : "force";
   if (!dir || mode === "off") return undefined;
-  const { llmConfig } = await import("../llm/client");
-  const config = llmConfig();
+  /* 58h (Dh2): the model that will read — a Claude run's Claude, never a
+   * local model's reading kept from another import. */
+  const { importLlmConfig } = await import("../llm/importWithLlm");
+  const config = importLlmConfig();
   if (!config) return undefined;
   const { readingCache, readingKey, readingVersion } =
     await import("./readingCache");

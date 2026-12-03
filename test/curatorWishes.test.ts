@@ -8,9 +8,13 @@ import { describe, expect, it } from "vitest";
 import {
   activeWishes,
   checkWishes,
+  labelFacts,
   mergeWishes,
   mustTexts,
+  nutrientNumbersMust,
+  nutrientWithNumber,
   outcomeWishes,
+  pageMeetsNutrient,
   readWish,
   readWishes,
   wishesFromStrings,
@@ -512,5 +516,130 @@ describe("the CLI's --wish", () => {
     await expect(asked({ wish: "vegetarian", intent: "mine" })).rejects.toThrow(
       /--wish goes with a search online or a plan/,
     );
+  });
+});
+
+describe("58h (Dh1): a nutrient number is a must", () => {
+  const wish = (text: string) => readWish(text);
+
+  it("knows a nutrient with a number from one without", () => {
+    for (const text of [
+      "at least 25 g protein a serving",
+      "at least 25g protein per serving",
+      "under 400 calories",
+      "less than 600 mg sodium",
+      "between 20 and 30 g protein",
+      "25 g protein",
+    ]) {
+      expect(nutrientWithNumber(wish(text)), text).toBe(true);
+    }
+    for (const text of [
+      "high protein",
+      "low sodium",
+      "no added sugar",
+      "make-ahead friendly",
+      "uses brown sugar",
+    ]) {
+      expect(nutrientWithNumber(wish(text)), text).toBe(false);
+    }
+  });
+
+  it("makes the words' nutrient numbers must, and leaves a chip's kind alone", () => {
+    const read = readWishes(
+      ["at least 25 g protein a serving", "make-ahead friendly"],
+      { by: "ask", kind: "nice" },
+    );
+    expect(
+      nutrientNumbersMust(read).map((each) => [each.text, each.kind]),
+    ).toEqual([
+      ["at least 25 g protein a serving", "must"],
+      ["make-ahead friendly", "nice"],
+    ]);
+    /* A follow-up's words too; the person's nice chip stays nice. */
+    const mine: Wish = {
+      ...read[0],
+      id: "w3",
+      by: "you",
+      kind: "nice",
+    };
+    const follow: Wish = { ...read[0], id: "w4", by: "follow-up" };
+    expect(
+      nutrientNumbersMust([mine, follow]).map((each) => each.kind),
+    ).toEqual(["nice", "must"]);
+  });
+
+  it("checks a page's own label against the number, in code", () => {
+    const label = { kcal: 250, protein: 12, sodium: 480, sugars: 9 };
+    expect(
+      pageMeetsNutrient(wish("at least 25 g protein a serving"), label),
+    ).toEqual({ meets: false, stated: "12 g protein" });
+    expect(pageMeetsNutrient(wish("at least 10 g protein"), label)).toEqual({
+      meets: true,
+      stated: "12 g protein",
+    });
+    expect(pageMeetsNutrient(wish("under 400 calories"), label)).toEqual({
+      meets: true,
+      stated: "250 kcal",
+    });
+    expect(pageMeetsNutrient(wish("under 200 calories"), label)?.meets).toBe(
+      false,
+    );
+    /* Units: "2 g sodium" is 2,000 mg. */
+    expect(pageMeetsNutrient(wish("under 2 g sodium"), label)).toEqual({
+      meets: true,
+      stated: "480 mg sodium",
+    });
+    expect(pageMeetsNutrient(wish("under 400 mg sodium"), label)?.meets).toBe(
+      false,
+    );
+    /* "sugar" is the page's "sugars". */
+    expect(pageMeetsNutrient(wish("at most 10 g sugar"), label)?.meets).toBe(
+      true,
+    );
+    expect(
+      pageMeetsNutrient(wish("between 10 and 15 g protein"), label)?.meets,
+    ).toBe(true);
+    expect(
+      pageMeetsNutrient(wish("between 20 and 30 g protein"), label)?.meets,
+    ).toBe(false);
+    /* A whole-number ask is met by a label's rounding: 24.6 g is "25 g". */
+    expect(
+      pageMeetsNutrient(wish("at least 25 g protein"), { protein: 24.6 })
+        ?.meets,
+    ).toBe(true);
+    expect(
+      pageMeetsNutrient(wish("at least 25 g protein"), { protein: 24.4 })
+        ?.meets,
+    ).toBe(false);
+  });
+
+  it("leaves the judge's word when the code can't tell", () => {
+    const label = { kcal: 250, protein: 12 };
+    /* No label, or not that nutrient. */
+    expect(
+      pageMeetsNutrient(wish("at least 25 g protein"), undefined),
+    ).toBeUndefined();
+    expect(
+      pageMeetsNutrient(wish("at least 5 g fiber"), label),
+    ).toBeUndefined();
+    /* Not a floor, a ceiling or a range; no number; added sugars, which no
+     * page states. */
+    expect(pageMeetsNutrient(wish("25 g protein"), label)).toBeUndefined();
+    expect(pageMeetsNutrient(wish("high protein"), label)).toBeUndefined();
+    expect(
+      pageMeetsNutrient(wish("under 10 g added sugar"), { sugars: 4 }),
+    ).toBeUndefined();
+  });
+
+  it("tells the judge the label's numbers for the nutrients the wishes name", () => {
+    const label = { kcal: 250, protein: 12.04, fat: 9 };
+    expect(
+      labelFacts(label, ["at least 25 g protein", "make-ahead friendly"]),
+    ).toBe("the page's label: 12 g protein a serving");
+    expect(labelFacts(label, ["high protein", "under 400 calories"])).toBe(
+      "the page's label: 12 g protein, 250 kcal a serving",
+    );
+    expect(labelFacts(label, ["make-ahead friendly"])).toBe("");
+    expect(labelFacts(label, ["at least 5 g fiber"])).toBe("");
   });
 });
