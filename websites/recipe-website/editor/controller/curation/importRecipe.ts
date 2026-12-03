@@ -837,6 +837,8 @@ async function finishImport(
           job,
           { image: true },
         ),
+      /* 58c: the page's own label, as the create would store it. */
+      pageNutrition: imported.nutrition,
     });
     const draft = {
       ...toDraft(imported),
@@ -889,6 +891,8 @@ async function finishImport(
             { image: true },
           ),
         ...(commitNote ? { commitNote } : {}),
+        /* 58c: the page's own nutrition label, code-read from its JSON-LD. */
+        pageNutrition: imported.nutrition,
       }),
     job,
   );
@@ -1362,6 +1366,7 @@ export async function importBatchPicks(
           date,
           probe: true,
           probeImage: probeOnce,
+          pageNutrition: recipe.nutrition,
         });
         if (await slugIsTaken(ctx, plan.slug)) {
           writeWarnings.push(
@@ -1418,6 +1423,9 @@ export async function importBatchPicks(
               commitNote: commitNote
                 .replace("{n}", String(pick.n))
                 .replace("{total}", String(total)),
+              /* 58c: a page's own Recipe node's label (38c); a model's
+               * split reading carries none. */
+              pageNutrition: recipe.nutrition,
             },
           ),
         job,

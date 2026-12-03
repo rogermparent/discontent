@@ -13,6 +13,7 @@ import {
   NOTE_MAX_CHARS,
   cleanNotes,
 } from "recipe-website-common/util/recipeNotes";
+import { pageNutritionFromText } from "recipe-website-common/util/pageNutrition";
 import {
   DRINK_METHODS,
   type DrinkSpec,
@@ -521,6 +522,15 @@ const RecipeFormSchema = z.object({
   ingredients: ingredientsSchema,
   instructions: instructionsSchema,
   notes: notesSchema,
+  /*
+   * 58c: the source page's nutrition label, a hidden field holding the
+   * import's as JSON. Checked as a stored one is (`checkPageNutrition`);
+   * what doesn't check is no label rather than an error no field can show.
+   */
+  nutrition: z
+    .string()
+    .optional()
+    .transform((text) => pageNutritionFromText(text)),
   timelines: z
     .array(
       z.object({

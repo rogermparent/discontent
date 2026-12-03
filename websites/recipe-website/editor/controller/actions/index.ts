@@ -3,6 +3,7 @@
 import { lockedRebuild } from "../lockedRebuild";
 import { isMirror, mirrorRefusal } from "recipe-website-common/config/role";
 import { normalizeRecipeText } from "recipe-website-common/util/recipeText";
+import { savedPageNutrition } from "recipe-website-common/util/pageNutrition";
 import { auth } from "@/auth";
 import slugify from "@sindresorhus/slugify";
 import { deleteContent } from "@discontent/cms/content/deleteContent";
@@ -68,6 +69,7 @@ function formDataFromParsed(parsed: ParsedRecipeFormData): RecipeFormData {
     tags: parsed.tags,
     source: parsed.source,
     drink: parsed.drink,
+    nutrition: parsed.nutrition,
     videoUrl: parsed.videoUrl || undefined,
   };
 }
@@ -195,6 +197,12 @@ async function buildRecipeData(
     source,
     drink,
     notes,
+    /* 58c: the page's label — a create's from the import, an update's kept. */
+    nutrition: savedPageNutrition(
+      currentRecipeData === undefined
+        ? { kind: "create", posted: parsed.nutrition }
+        : { kind: "update", stored: currentRecipeData?.nutrition },
+    ),
   };
 
   /* A textarea submits `\r\n`; store `\n` (28d). */
