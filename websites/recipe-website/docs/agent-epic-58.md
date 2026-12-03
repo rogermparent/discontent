@@ -16,7 +16,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** started 2026-12-02 (evening). 58a and 58d run first, in parallel.
+**Now:** closed 2026-12-03 (main `8aedc261`; the workstation runs it). Owed: the w03 qwen3.5:9b rerun in a GPU window, and case x's judge miss.
 
 ## Context
 
@@ -56,16 +56,18 @@ His answers to three scoping questions the same evening:
 
 ## Roadmap
 
-| Phase | Branch                    | Size | Status | What                                                                                                    |
-| ----- | ------------------------- | ---- | ------ | ------------------------------------------------------------------------------------------------------- |
-| 58a   | `agent/58a-nutrition`     | L    | 🟡     | The nutrition core: a USDA seed, the bank, a line's grams, a recipe's label per serving, servings.      |
-| 58d   | `agent/58d-wishes`        | L    | 🟡     | Wishes as a construct: the `Wish` type, chips on /curator, Run again, proposed changes from follow-ups. |
-| 58b   | `agent/58b-nutrition-ui`  | L    | 📝     | The recipe page's Nutrition panel, the edit page's Add nutrition (bank → model), Settings, CLI, route.  |
-| 58e1  | `agent/58e1-days`         | XL   | 📝     | Whole-day plans: days and meal slots, cooks and portions, leftovers, components, daily targets.         |
-| 58e2  | `agent/58e2-plan-curator` | L    | 📝     | The plan's day grid on /curator, plan follow-ups that rerun the plan, Settings › My days.               |
-| 58c   | `agent/58c-page-label`    | S    | 📝     | Imports keep the page's own nutrition label; a backfill report.                                         |
-| 58f   | (curator runs)            | —    | 📝     | Content: fill the plan's gaps (breakfasts, lunches, snacks) through /curator.                           |
-| w03   | —                         | —    | 📝     | Curator cases on qwen3.5:9b after the curator merges.                                                   |
+| Phase | Branch                    | Size | Status  | What                                                                                                    |
+| ----- | ------------------------- | ---- | ------- | ------------------------------------------------------------------------------------------------------- |
+| 58a   | `agent/58a-nutrition`     | L    | ✅ #425 | The nutrition core: a USDA seed, the bank, a line's grams, a recipe's label per serving, servings.      |
+| 58d   | `agent/58d-wishes`        | L    | ✅ #424 | Wishes as a construct: the `Wish` type, chips on /curator, Run again, proposed changes from follow-ups. |
+| 58b   | `agent/58b-nutrition-ui`  | L    | ✅ #426 | The recipe page's Nutrition panel, the edit page's Add nutrition (bank → model), Settings, CLI, route.  |
+| 58e1  | `agent/58e1-days`         | XL   | ✅ #427 | Whole-day plans: days and meal slots, cooks and portions, leftovers, components, daily targets.         |
+| 58e2  | `agent/58e2-plan-curator` | L    | ✅ #429 | The plan's day grid on /curator, plan follow-ups that rerun the plan, Settings › My days.               |
+| 58c   | `agent/58c-page-label`    | S    | ✅ #428 | Imports keep the page's own nutrition label; a backfill report.                                         |
+| 58f   | (curator runs)            | —    | ✅      | Content via /curator, on Claude: fill the plan's gaps (breakfasts, snacks, leftover chili).             |
+| 58g   | `agent/58g-online-search` | M    | ✅ #430 | The online search survives a degraded engine.                                                           |
+| 58h   | `agent/58h-real-runs`     | S–M  | ✅ #431 | Nutrient floors are musts; Claude runs stay off the GPU.                                                |
+| w03   | —                         | —    | 📝      | Owed: qwen3.5:9b rerun in a GPU window.                                                                 |
 
 Order: **58a ∥ 58d** → **58b ∥ 58e1** → **58e2** → **58f**, w03 and the
 close-out. **58c** takes any free slot.
@@ -490,6 +492,8 @@ was?}` and its enums; `WISHES_MAX` 12, `WISH_TEXT_MAX` 80.
     read from words, a first search's included, and a page's own label is
     checked against it in code. Under the rule above, 58h's breakfast run
     held a 12 g pick for a 25 g floor.
+  - **Plan chips have no Must toggle** (58e2, De2-6), and nutrient numbers
+    are musts (58h, Dh1).
 - **Dd2 — Code reads a wish, not the client.** `about` and `value` are
   read from the words by `readWish`, wherever a wish comes from: the
   model, a chip or the CLI. A client's `about` and `value` are checked
@@ -1723,8 +1727,8 @@ servingSize?, readAt}`, per serving. It lives on the data file only, as
   - an update keeps the stored one, whatever the form posts. The form never
     changes it, and a tab opened before the label was stored can't drop it.
   - The label is unseen on the form: a visible line would move the
-    `new-recipe-imported.png` baseline. It shows on the recipe page once the
-    display lands.
+    `new-recipe-imported.png` baseline. It shows on the recipe page (58c's
+    display has landed).
 - **Dc5 — What reads, what's dropped:**
   - "<1 g", "less than", fractions, ounces and a unit of the wrong kind are
     dropped, field by field.
@@ -1846,6 +1850,30 @@ Scope: plan phase 7.
 - Preferred-source picks approve themselves; the rest stay held for Roger.
 
 ### Results
+
+Run through /curator (curator-drive) on Claude (claude-sonnet-5). No GPU
+window came: the transcription held the GPU all night, so no run
+used the local model. Claude spend for all of epic 58's real runs: well
+under $1.
+
+- **2026-12-03, first round**
+  - Leftover chili, run `01M8XG0RQBZQFPA5VS8FY5FAWR`: approved Leftover
+    Chili With Cornbread Topping.
+  - Breakfasts (`01M8XFVPZ8GQ6CSDYT382VB16B`) and snacks
+    (`01M8XFZ79XKXHNAJAMQ1K620XK`) found nothing: SearXNG's DuckDuckGo was on
+    a CAPTCHA, Brave was suspended, and Bing matched only a query's first
+    word. That led to 58g.
+- **After 58g**
+  - Breakfasts, `01M8XQ08FW94ZFKCT0W3B7SGRC`: approved Cottage Cheese Egg
+    Bake (29 g protein) and Breakfast Burrito Bowls (32 g); held Cottage
+    Cheese Breakfast Rounds (12 g, under the floor), which led to 58h's Dh1.
+  - Snacks, `01M8XQ08NEZESB9MYGRQT77T1F`: cancelled. Its import loaded
+    qwen3:8b on the CPU during a Claude run, which led to 58h's Dh2.
+- **After 58h**
+  - Snacks, `01M8XWM6ARQMCR354XGZPWQZW5`: approved Protein Snack Pack (34 g)
+    and Greek Yogurt Parfait (32 g); held Strawberry Watermelon Protein
+    Shake (27 g, a drink); left out a kids' snack gallery as missing the
+    15 g floor. No local model was touched.
 
 ## 58g — The online search on a degraded engine
 
@@ -2331,3 +2359,53 @@ the values the tests pin. CI is the gate.
   split ("high protein, 5 ingredients or fewer") carries other counts.
 
 ## Close-out
+
+Closed 2026-12-03 (main `8aedc261`).
+
+### Deployment
+
+- **Workstation:** runs `8aedc261` (`BUILT_FROM` matches, health 200); it
+  was updated three times through the heavy slot.
+- **Pi:** not deployed (Roger's): `pnpm deploy:pi`. No reindex needed: no
+  phase changed `indexVersion`.
+
+### Merged
+
+Skeleton #423; 58d #424; 58a #425; 58b #426; 58e1 #427; 58c #428; 58e2
+#429; 58g #430; 58h #431.
+
+### Real runs (58f)
+
+See 58f's Results: one approved leftover-chili import, three approved
+breakfast and four snack picks after 58g and 58h, two runs that found
+nothing on a degraded search night, one cancelled for loading the local
+model. Spend well under $1.
+
+### Cases on Claude
+
+claude-sonnet-5, scratch clone `e9f34a56`, `--intent auto`.
+
+| Case              | Result | Note                                                                                                                                                                                                                                                                                     |
+| ----------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| w, w2, w3, w4, w5 | pass   |                                                                                                                                                                                                                                                                                          |
+| x (after 58h)     | fail   | 3 picks (Frito Pie, One Pot Chili Mac and Cheese, Chili Mac and Cheese); the runner flagged One Pot Chili Mac, whose ingredients name no chili (it makes chili from scratch, not from leftovers). A real miss: the judge accepts a dish named for chili that doesn't use leftover chili. |
+| v (after 58h)     | fail   | The follow-up found nothing new on a degraded search night.                                                                                                                                                                                                                              |
+
+### Owed
+
+- **w03 on qwen3.5:9b:** v, w–w5, x and the older e–u, in a GPU window from
+  the transcription session.
+- **Case x's judge miss:** a dish named for chili that doesn't use leftover
+  chili.
+- **Backlog:** a pre-load VRAM check before a local model loads.
+
+### Roger's steps
+
+1. Look at the confirm page.
+2. Optionally run the 58c backfill (dry-run only so far).
+3. Set My days in Settings.
+4. Deploy the Pi (`pnpm deploy:pi`).
+
+### Confirm page
+
+https://claude.ai/artifact/CdEDFcGR9LrrsLCG3APkMq: 45 rows across 58a–58h.

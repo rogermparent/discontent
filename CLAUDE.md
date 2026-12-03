@@ -68,10 +68,16 @@ ask; a line that is the open loop's sends the whole text to the loop), and
 a line it can't read holds the whole ask and is named. Since 57b an online
 part self-approves its preferred-source picks as a standalone search does.
 Since 57c saving a new plan asks for its name. Since 57d a follow-up to an
-online search runs the search again, leaving out what it showed. The
+online search runs the search again, leaving out what it showed. Since 58d
+an online search's wishes are chips you can edit and Run again. Since
+58e1/58e2 a plan can be whole days (meals, cooks and leftovers, components,
+daily nutrition targets from wishes or Settings › My days) shown as a day
+grid, and its follow-ups plan again. Since 58g the online search drops junk
+results, searches named dishes and follows roundups. Since 58h a nutrient
+number in an ask is a must, and a Claude run never loads the local model. The
 workstation curator runs `RECIPE_AGENT_MODEL` (qwen3.5:9b). See
 `agent-epic-51.md`, `agent-epic-54.md`, `agent-epic-55.md`,
-`agent-epic-56.md` and `agent-epic-57.md`.
+`agent-epic-56.md`, `agent-epic-57.md` and `agent-epic-58.md`.
 
 The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
 runs an ask through the workstation editor's `/curator` instead of doing the
@@ -399,6 +405,17 @@ start <intent> -` (57a, cases u and u2);
   - a follow-up's picks meet its own wishes, fewer or none said rather than
     a miss, and a wish carries down later follow-ups (57e, from w03's
     case v).
+
+  The w03 results and the confirm page are in the Close-out.
+
+- `websites/recipe-website/docs/agent-epic-58.md` — epic 58, closed
+  2026-12-03 (main `8aedc261`):
+  - nutrition: a USDA seed, the bank and a recipe's label (58a), the panel
+    and Add nutrition (58b), the page's own labels (58c);
+  - wishes as chips (58d);
+  - whole-day plans and their day grid (58e1, 58e2);
+  - the online search on a bad night (58g);
+  - real-run fixes (58h).
 
   The w03 results and the confirm page are in the Close-out.
 
