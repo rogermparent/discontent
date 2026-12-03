@@ -61,6 +61,7 @@ import {
   dietPool,
   dietWishes,
   holdDaysPlan,
+  niceDiets,
   PLAN_DAYS_JUDGE_MAX,
   wishTargets,
   type DaysBasis,
@@ -685,9 +686,11 @@ export async function runPlanFollowUp(
   });
   const seed = askSeed(`${basis.ask}\n${run.prompt}`);
 
-  /* A new diet judges the kept dishes: one it rules out is planned again. */
+  /* A new must diet judges the kept dishes: one it rules out is planned
+   * again (59c: a nice one only weighs the meals planned again). */
   const newDiets = dietWishes(active).filter(
     (wish) =>
+      wish.kind !== "nice" &&
       !activeWishes(before.wishes).some(
         (old) => wishKey(old.text) === wishKey(wish.text),
       ),
@@ -763,6 +766,7 @@ export async function runPlanFollowUp(
     ...(basis.cookBudget ? { cookBudget: basis.cookBudget } : {}),
     noRepeatDays: Math.min(7, shape.days),
     seed,
+    nice: niceDiets(active),
     pinned,
     exclude: [...out],
     only: allOnly,

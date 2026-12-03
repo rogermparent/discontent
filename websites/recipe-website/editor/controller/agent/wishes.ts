@@ -59,9 +59,17 @@ export type WishOp = (typeof WISH_OPS)[number];
 
 /**
  * Who set a wish. 58e2: `settings` — Settings › My days, laid on a
- * whole-day plan whose ask didn't say ("from My days").
+ * whole-day plan whose ask didn't say ("from My days"). 59c: `default` —
+ * the planner's own "about 2,000 calories a day", laid on a whole-day plan
+ * when nothing else sets a calorie target (a chip marked "default").
  */
-export const WISH_BY = ["ask", "you", "follow-up", "settings"] as const;
+export const WISH_BY = [
+  "ask",
+  "you",
+  "follow-up",
+  "settings",
+  "default",
+] as const;
 export type WishBy = (typeof WISH_BY)[number];
 
 export const WISH_STATES = [
@@ -622,7 +630,8 @@ export function nutrientNumbersMust(list: readonly Wish[]): Wish[] {
  * A chip's Must toggled by the person (58h review): its kind flipped, and
  * the chip theirs from then on (`by: "you"`, as an edit makes it), so a
  * later follow-up's reading never lifts it back (`nutrientNumbersMust`
- * leaves "you" alone). A Settings wish stays Settings'.
+ * leaves "you" alone). A Settings wish stays Settings'; 59c: the default
+ * calorie chip, toggled, is the person's (no longer the default).
  */
 export function toggledWishKind<W extends Wish>(wish: W): W {
   return {

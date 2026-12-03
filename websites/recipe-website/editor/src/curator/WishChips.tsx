@@ -13,12 +13,33 @@ import { Input } from "@discontent/component-library/components/ui/input";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
   activeWishes,
+  readWish,
   toggledWishKind,
   WISH_TEXT_MAX,
   WISHES_MAX,
   type Wish,
+  type WishAbout,
   type WishKind,
 } from "recipe-editor/controller/agent/wishes";
+
+/**
+ * 59c (Dc7, Roger's f04): on a plan, what shapes the plan itself — its
+ * meals, days, people, leftovers and a dish cooked once for several — has
+ * no Must: the plan is built that way. Every other chip (a nutrient, a
+ * diet, an ingredient) has the toggle.
+ */
+const STRUCTURAL: ReadonlySet<WishAbout> = new Set([
+  "slot",
+  "days",
+  "people",
+  "leftovers",
+  "component",
+]);
+
+/** Whether a plan's chip shapes the plan (no Must toggle), read from its words. */
+export function shapesPlan(wish: Pick<Wish, "text">): boolean {
+  return STRUCTURAL.has(readWish(wish.text).about);
+}
 
 /** What "Run again" sends: each wish's words, kind, who set it and id. */
 export type WishToSend = Pick<Wish, "id" | "text" | "kind" | "by">;
@@ -94,9 +115,12 @@ export function WishChips({
   mode = "online",
 }: {
   /**
-   * 58e2: a whole-day plan's chips — the plan holds to every one (or says
-   * where it can't), so there is no Must toggle; a chip from Settings › My
-   * days says so.
+   * 58e2: a whole-day plan's chips; a chip from Settings › My days says
+   * so. 59c (Dc7, amends De2-6): a target, diet or ingredient chip has the
+   * Must toggle — must: the plan holds to it or names the shortfall; nice:
+   * weighed, and said when missed — while the meals, days, people,
+   * leftovers and a component shape the plan and have none ("shapes the
+   * plan"). The default calories say "default".
    */
   mode?: "online" | "plan";
   /** The wishes as the run used them (and a follow-up's proposals). */
@@ -260,7 +284,7 @@ export function WishChips({
         {mode === "plan"
           ? draft.length === 0
             ? "None: the plan follows your days as asked."
-            : "The plan holds to each one, or says where it falls short."
+            : "Must: the plan holds to it, or says where it falls short. Otherwise nice to have: weighed, and said when the plan misses it. Meals, days, people, leftovers and a dish cooked once shape the plan itself, so they have no Must."
           : draft.length === 0
             ? "None: each pick was judged by the dish alone."
             : "Must: every pick meets it. Otherwise nice to have: weighed, and a pick may miss it."}
@@ -281,15 +305,19 @@ export function WishChips({
               ? PROPOSED_WORDS[wish.state]
               : undefined;
             const must = wish.kind === "must";
+            /* 59c: a plan's meals, days, people … have no Must. */
+            const structural = mode === "plan" && shapesPlan(wish);
             return (
               <li
                 key={wish.id}
                 data-testid="curator-wish"
-                data-kind={wish.kind}
+                data-kind={structural ? "plan" : wish.kind}
                 {...(wish.state ? { "data-state": wish.state } : {})}
                 className={cn(
                   "flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border bg-background px-2 py-1",
-                  must && !dropped ? "border-primary" : "border-border",
+                  must && !dropped && !structural
+                    ? "border-primary"
+                    : "border-border",
                   proposed && !dropped && "border-dashed",
                 )}
               >
@@ -328,7 +356,7 @@ export function WishChips({
                   </form>
                 ) : (
                   <>
-                    {!dropped && mode !== "plan" && (
+                    {!dropped && !structural && (
                       <Button
                         type="button"
                         size="sm"
@@ -378,6 +406,22 @@ export function WishChips({
                         className="rounded-full bg-muted px-1.5 text-xs leading-5 text-muted-foreground"
                       >
                         from My days
+                      </span>
+                    )}
+                    {!proposed && wish.by === "default" && (
+                      <span
+                        data-testid="curator-wish-default"
+                        className="rounded-full bg-muted px-1.5 text-xs leading-5 text-muted-foreground"
+                      >
+                        default
+                      </span>
+                    )}
+                    {structural && !dropped && (
+                      <span
+                        data-testid="curator-wish-shapes"
+                        className="text-xs text-muted-foreground"
+                      >
+                        shapes the plan
                       </span>
                     )}
                     {!dropped && (
@@ -444,7 +488,7 @@ export function WishChips({
             placeholder={mode === "plan" ? "no fish" : "no dairy"}
             className="h-9 min-h-9 flex-1 basis-48"
           />
-          {mode !== "plan" && (
+          {(mode !== "plan" || !shapesPlan({ text: addText })) && (
             <Button
               type="button"
               size="sm"

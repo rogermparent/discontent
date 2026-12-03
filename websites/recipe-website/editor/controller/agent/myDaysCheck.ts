@@ -3,8 +3,9 @@
  * days a whole-day plan starts from when its ask doesn't say — the meal
  * slots (custom ones too: "pre-workout"), how many people, daily targets
  * as wishes ("about 2,000 calories a day", "at least 120 g protein", "at
- * most 2,300 mg sodium"), leftovers on or off, how many days a leftover
- * keeps, and a cook budget.
+ * most 2,300 mg sodium") and (59c) whether they are musts, leftovers on or
+ * off, how many days a leftover keeps, a cook budget, and (59c) whether a
+ * whole-day plan with no calorie target assumes about 2,000 kcal a day.
  *
  * Pure (the settings form imports it): the shape, the defaults — the
  * planner's own (D8, De5, De13) — and the check a saved value passes
@@ -19,10 +20,19 @@ export interface MyDays {
   /** How many people a plan feeds. */
   people: number;
   /**
-   * Daily targets, each a wish's words; laid on a days plan whose ask
-   * names no nutrient, as must wishes "from My days" (`by: "settings"`).
+   * Daily targets, each a wish's words; laid on a days plan for each
+   * nutrient its ask doesn't name, as wishes "from My days" (`by:
+   * "settings"`) — nice to have unless `targetsMust` (59c, Dc6).
    */
   targets: string[];
+  /** 59c (Dc6): My days' targets are musts (a miss is a shortfall), not nice to have. */
+  targetsMust: boolean;
+  /**
+   * 59c (Dc3): with no calorie target from the ask, the chips or these
+   * targets, a whole-day plan aims for about 2,000 kcal a day a person
+   * (nice to have, a chip marked "default"). Off: no calorie target.
+   */
+  calorieDefault: boolean;
   /** De13: a dinner covers the next day's lunch, and so on. */
   leftovers: boolean;
   /** At most this many days after its cook a leftover is eaten. */
@@ -35,6 +45,8 @@ export const MY_DAYS_DEFAULTS: Readonly<MyDays> = Object.freeze({
   slots: ["breakfast", "lunch", "dinner", "snack"],
   people: 1,
   targets: [],
+  targetsMust: false,
+  calorieDefault: true,
   leftovers: true,
   leftoverDays: 4,
 });
@@ -128,6 +140,8 @@ export function parseMyDays(input: unknown): MyDays {
     "slots",
     "people",
     "targets",
+    "targetsMust",
+    "calorieDefault",
     "leftovers",
     "leftoverDays",
     "cooksPerWeek",
@@ -205,6 +219,23 @@ export function parseMyDays(input: unknown): MyDays {
       );
     }
   } else targets = [...MY_DAYS_DEFAULTS.targets];
+  const onOff = (value: unknown, name: string, fallback: boolean): boolean => {
+    if (value === undefined) return fallback;
+    if (typeof value !== "boolean") {
+      throw new MyDaysError(`${name} is on or off (true or false).`);
+    }
+    return value;
+  };
+  const targetsMust = onOff(
+    input.targetsMust,
+    "Targets as musts",
+    MY_DAYS_DEFAULTS.targetsMust,
+  );
+  const calorieDefault = onOff(
+    input.calorieDefault,
+    "About 2,000 kcal by default",
+    MY_DAYS_DEFAULTS.calorieDefault,
+  );
   if (input.leftovers !== undefined && typeof input.leftovers !== "boolean") {
     throw new MyDaysError("Leftovers is on or off (true or false).");
   }
@@ -229,6 +260,8 @@ export function parseMyDays(input: unknown): MyDays {
     slots,
     people,
     targets,
+    targetsMust,
+    calorieDefault,
     leftovers,
     leftoverDays,
     ...(cooksPerWeek !== undefined ? { cooksPerWeek } : {}),

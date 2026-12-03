@@ -367,6 +367,26 @@
       "good": "A chip edit (58e2): the plan's chips with \"no snacks\" added, run again as /curator's Run again sends it (a new run, intent plan, `wishes`). The run uses the chips as written: lunch and dinner only — no snack rows, no breakfast — seven days, both targets held or a shortfall naming the day. One held group_create; nothing written."
     },
     {
+      "id": "w6",
+      "kind": "days",
+      "ask": "Plan 4 days of dinners, leftovers welcome",
+      "days": 4,
+      "slots": ["dinner"],
+      "noSlots": ["lunch", "breakfast", "snack"],
+      "fromItems": 1,
+      "good": "Leftovers to any later meal (59c, Roger's 58 e03: \"Doesn't have to be so strict as to always be dinner into lunch, could just be multiple dinners etc\"): four days of dinners and nothing else — no lunch rows — where a dinner eats an earlier dinner's leftovers (a `from` naming its cook, inside the window) because that saves a cook; the planner chooses by score, not a dinner-into-lunch rule. No calorie default (dinners alone are not a whole day). One held group_create; nothing written."
+    },
+    {
+      "id": "w7",
+      "kind": "days",
+      "ask": "Plan my week",
+      "days": 7,
+      "slots": ["lunch", "dinner"],
+      "targets": true,
+      "defaultKcal": true,
+      "good": "The default calories (59c, Roger's 58 e07: \"Around 2000 is a good default\"): a week of whole days with no calorie target in the ask (and no My days target) aims for about 2,000 kcal a day a person — a nice-to-have chip marked default (`by: \"default\"`), each day 1,900–2,100 — and the answer says it was assumed and how to change it (its chip, or Settings › My days). One held group_create; nothing written."
+    },
+    {
       "id": "x",
       "kind": "new-imports",
       "ask": "Find 3 recipes that I don't already have that use leftover chili as an ingredient, like chili mac, chili-stuffed baked potatoes or Frito pie",

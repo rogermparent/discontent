@@ -445,9 +445,10 @@ describe("planDays (58e1)", () => {
             each.dishes.filter((d) => d.cook && d.part !== "side"),
           ),
       ).length;
-    /* Each lunch after Monday's is the dinner before. */
-    expect(cookedMains("lunch", plan)).toBe(1);
-    expect(cookedMains("dinner", plan)).toBe(7);
+    /* 59c (Dc1): a lunch or dinner eats any earlier one's leftovers, the
+     * planner choosing by score — 14 lunches and dinners, each cook
+     * feeding two (`DINNER_MEALS_MAX`): seven cooks. */
+    expect(cookedMains("lunch", plan) + cookedMains("dinner", plan)).toBe(7);
     /* A batch breakfast covers more than its own morning. */
     expect(cookedMains("breakfast", plan)).toBeLessThan(7);
     const batch = plan.cooks.filter((cook) => cook.batch);
@@ -546,12 +547,17 @@ describe("planDays (58e1)", () => {
       { ...WEEK, days: 5, slots: ["dinner"], leftovers: true, leftoverDays: 4 },
       pool,
     );
-    const cooked = plan.cooks.map((cook) => cook.slug);
-    expect(new Set(cooked).size).toBe(cooked.length);
+    /* 59c (Dc1): a dinner now eats an earlier dinner, so each cook feeds
+     * two; five dinners of two dishes need a third cook, which comes back
+     * — said, as a thin pool. */
     const again = plan.days.flatMap((day) =>
       day.meals.flatMap((meal) => meal.dishes.filter((each) => each.from)),
     );
-    expect(again.length).toBe(3);
+    expect(again.length).toBe(2);
+    expect(plan.cooks).toHaveLength(3);
+    expect(plan.shortfalls).toEqual([
+      expect.stringMatching(/^Only 2 dinner recipes to choose from/),
+    ]);
   });
 
   it("places a named dish on its day and meal", () => {
@@ -592,7 +598,8 @@ describe("the pool (58e1)", () => {
     expect(planRoles(["breakfast"])).toEqual(["breakfast"]);
     expect(planRoles(["main"])).toEqual(["lunch", "dinner"]);
     expect(planRoles(["salad"])).toEqual(["lunch", "side"]);
-    expect(planRoles(["eggs"])).toEqual(["breakfast"]);
+    /* 59c (Dc2): an egg dish that is no main is a dinner too, at a cost. */
+    expect(planRoles(["eggs"])).toEqual(["breakfast", "dinner"]);
     expect(planRoles(["eggs", "main"])).toEqual(["lunch", "dinner"]);
     expect(planRoles(["dessert"])).toEqual([]);
     expect(planRoles(["dessert"], { desserts: true })).toEqual(["snack"]);
@@ -735,5 +742,159 @@ describe("a day plan's rows (58e1, D10)", () => {
         names: new Map(),
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("planDays (59c)", () => {
+  const KCAL = {
+    id: "w1",
+    text: "about 2,000 calories a day",
+    nutrient: "kcal" as const,
+    min: 1900,
+    max: 2100,
+    per: "day" as const,
+  };
+
+  it("lets a dinner eat an earlier dinner when the plan has no lunch, by score (Dc1)", () => {
+    const plan = planDays(
+      { ...WEEK, days: 4, slots: ["dinner"], leftovers: true },
+      widePool(),
+    );
+    const dinners = plan.days.map((day) => day.meals[0].dishes[0]);
+    const eaten = dinners.filter((each) => each.from && !each.cook);
+    expect(eaten.length).toBe(2);
+    for (const each of eaten) {
+      const cook = plan.cooks.find((c) => c.id === each.from)!;
+      expect(cook.meal).toBe("dinner");
+      expect(cook.slug).toBe(each.slug);
+    }
+    /* Each cook feeds two dinners at most. */
+    expect(plan.cooks.every((cook) => cook.meals <= 2)).toBe(true);
+    /* "No leftovers" still cooks every dinner. */
+    const fresh = planDays(
+      { ...WEEK, days: 4, slots: ["dinner"], leftovers: false },
+      widePool(),
+    );
+    expect(
+      fresh.days.every((day) => day.meals[0].dishes[0].cook !== undefined),
+    ).toBe(true);
+  });
+
+  it("never gives a dinner a lunch dish's leftovers (Dc1)", () => {
+    const pool = [
+      dish("salad-a", ["lunch"], 500, 30),
+      dish("salad-b", ["lunch"], 520, 31),
+      dish("salad-c", ["lunch"], 540, 32),
+      dish("stew", ["dinner", "lunch"], 700, 40),
+      dish("roast", ["dinner", "lunch"], 720, 42),
+      dish("curry", ["dinner", "lunch"], 680, 38),
+    ];
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const plan = planDays(
+        {
+          ...WEEK,
+          days: 5,
+          slots: ["lunch", "dinner"],
+          leftovers: true,
+          seed,
+        },
+        pool,
+      );
+      for (const day of plan.days) {
+        const dinner = day.meals.find((m) => m.meal === "dinner")!.dishes[0];
+        expect(dinner.slug.startsWith("salad"), `seed ${seed}`).toBe(false);
+      }
+    }
+  });
+
+  it("takes an egg dish as a dinner only when no main does better (Dc2)", () => {
+    const eggs = dish("frittata", ["breakfast", "dinner"], 640, 40, {
+      eggs: true,
+    });
+    const withMains = planDays(
+      { ...WEEK, days: 4, slots: ["dinner"], leftovers: false },
+      [...widePool(), eggs],
+    );
+    expect(
+      withMains.days.some((day) =>
+        day.meals[0].dishes.some((each) => each.slug === "frittata"),
+      ),
+    ).toBe(false);
+    /* Too few mains: the egg dish fills a dinner rather than a repeat. */
+    const fewMains = planDays(
+      { ...WEEK, days: 3, slots: ["dinner"], leftovers: false },
+      [
+        dish("stew", ["dinner"], 700, 40),
+        dish("roast", ["dinner"], 700, 42),
+        eggs,
+      ],
+    );
+    expect(
+      fewMains.days.filter((day) =>
+        day.meals[0].dishes.some((each) => each.slug === "frittata"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("says a must target's miss as a shortfall, and a nice one's as unmet (Dc4)", () => {
+    const thin = [
+      dish("toast", ["breakfast"], 200, 6),
+      dish("soup", ["lunch"], 250, 8),
+      dish("pasta", ["dinner", "lunch"], 500, 15),
+      dish("apple", ["snack"], 90, 0),
+    ];
+    const must = planDays({ ...WEEK, days: 2, targets: [KCAL] }, thin);
+    expect(must.shortfalls.filter((line) => /floor/.test(line))).toHaveLength(
+      2,
+    );
+    expect(must.unmet).toBeUndefined();
+    const nice = planDays(
+      { ...WEEK, days: 2, targets: [{ ...KCAL, kind: "nice" }] },
+      thin,
+    );
+    expect(nice.shortfalls.filter((line) => /floor/.test(line))).toEqual([]);
+    expect(nice.unmet).toEqual([
+      expect.stringMatching(
+        /^“about 2,000 calories a day” \(nice to have\) isn't met on Mon \([\d,]+ kcal\) and Tue \([\d,]+ kcal\)\.$/,
+      ),
+    ]);
+    /* The day's mark is the same fact either way. */
+    expect(nice.days.every((day) => day.meets.w1 === false)).toBe(true);
+  });
+
+  it("still aims for a nice target where the pool allows it (Dc4)", () => {
+    const plan = planDays(
+      { ...WEEK, targets: [{ ...KCAL, kind: "nice" }] },
+      widePool(),
+    );
+    for (const day of plan.days) expect(day.meets.w1, day.weekday).toBe(true);
+    expect(plan.unmet).toBeUndefined();
+  });
+
+  it("weighs a nice wish: a dish that misses it comes only when nothing else will, said (Dc5)", () => {
+    const nice = [{ id: "w9", text: "vegetarian" }];
+    const pool = [
+      dish("lentils", ["dinner"], 700, 40),
+      dish("beans", ["dinner"], 700, 40),
+      dish("pork", ["dinner"], 700, 40, { misses: ["w9"] }),
+    ];
+    const two = planDays(
+      { ...WEEK, days: 2, slots: ["dinner"], leftovers: false, nice },
+      pool,
+    );
+    expect(
+      two.days.flatMap((day) => day.meals[0].dishes.map((each) => each.slug)),
+    ).not.toContain("pork");
+    expect(two.unmet).toBeUndefined();
+    /* Three dinners, no leftovers: a repeat costs more than the miss. */
+    const three = planDays(
+      { ...WEEK, days: 3, slots: ["dinner"], leftovers: false, nice },
+      pool,
+    );
+    expect(three.unmet).toEqual([
+      expect.stringMatching(
+        /^“vegetarian” \(nice to have\) isn't met by pork \((Mon|Tue|Wed) dinner\)\.$/,
+      ),
+    ]);
   });
 });

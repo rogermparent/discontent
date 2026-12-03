@@ -70,8 +70,8 @@ export function totalsRows(days: PlanDaysOutcome): PlanNutrient[] {
  * cell: the dish (linked), "×N portions" on a cook, "from Sun's Chili" on
  * leftovers, "uses Sun's Chili" on a component's user. Each day's totals
  * a person, every targeted nutrient marked meets or misses by shape and
- * words, never colour alone. Then what to cook each day, the shortfalls
- * and what was assumed.
+ * words, never colour alone. Then what to cook each day, the shortfalls,
+ * (59c) the nice-to-have wishes not met, and what was assumed.
  *
  * On a narrow screen the table scrolls sideways inside its own region,
  * the meal names held at its left edge (58e2's De2-1): one table for every
@@ -262,7 +262,9 @@ export function PlanDaysCard({ days }: { days: PlanDaysOutcome }) {
                         {shortAmount(nutrient, day.totals[nutrient] ?? 0)}
                         {targets.map((target) => {
                           const met = day.meets[target.id] === true;
-                          const words = `${met ? "meets" : "misses"} “${target.text}”`;
+                          /* 59c: a nice one's miss is said as such, muted. */
+                          const nice = target.kind === "nice";
+                          const words = `${met ? "meets" : "misses"} “${target.text}”${nice ? " (nice to have)" : ""}`;
                           return (
                             <span
                               key={target.id}
@@ -271,7 +273,11 @@ export function PlanDaysCard({ days }: { days: PlanDaysOutcome }) {
                               title={words}
                               className={cn(
                                 "inline-flex items-center",
-                                met ? "text-success" : "text-destructive",
+                                met
+                                  ? "text-success"
+                                  : nice
+                                    ? "text-muted-foreground"
+                                    : "text-destructive",
                               )}
                             >
                               {met ? (
@@ -351,6 +357,22 @@ export function PlanDaysCard({ days }: { days: PlanDaysOutcome }) {
           </ul>
         </section>
       )}
+      {(days.unmet ?? []).length > 0 && (
+        <section
+          aria-labelledby={`${prefix}-unmet`}
+          className="flex flex-col gap-1"
+          data-testid="curator-plan-unmet"
+        >
+          <h4 id={`${prefix}-unmet`} className="text-sm font-semibold">
+            Nice to have, not met
+          </h4>
+          <ul className="flex list-disc flex-col gap-0.5 pl-5 text-sm">
+            {(days.unmet ?? []).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       {days.assumed.length > 0 && (
         <section
           aria-labelledby={`${prefix}-assumed`}
@@ -377,7 +399,11 @@ export function withoutDaysNotes(
   days: PlanDaysOutcome | undefined,
 ): string[] {
   if (!days) return [...headsUps];
-  const shown = new Set([...days.shortfalls, ...days.assumed]);
+  const shown = new Set([
+    ...days.shortfalls,
+    ...(days.unmet ?? []),
+    ...days.assumed,
+  ]);
   /* A line as listed ("- …"), or the first, whose dash `splitHeadsUp`'s
    * label takes with "**Heads up:**\n- ". */
   const said = (line: string) => line.trim().replace(/^[-*•]\s+/, "");

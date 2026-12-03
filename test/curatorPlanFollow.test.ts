@@ -567,6 +567,9 @@ describe("Settings › My days (58e2)", () => {
       slots: ["breakfast", "lunch", "dinner", "snack"],
       people: 1,
       targets: [],
+      /* 59c (Dc6, Dc3): targets nice, and the 2,000 kcal default on. */
+      targetsMust: false,
+      calorieDefault: true,
       leftovers: true,
       leftoverDays: 4,
     });
@@ -575,6 +578,8 @@ describe("Settings › My days (58e2)", () => {
         slots: ["Lunches", "dinner", "Pre-workout", "supper"],
         people: 2,
         targets: ["about 2,000 calories a day", "  ", "high fiber"],
+        targetsMust: true,
+        calorieDefault: false,
         leftovers: false,
         leftoverDays: 3,
         cooksPerWeek: 4,
@@ -583,6 +588,8 @@ describe("Settings › My days (58e2)", () => {
       slots: ["lunch", "dinner", "pre-workout"],
       people: 2,
       targets: ["about 2,000 calories a day", "high fiber"],
+      targetsMust: true,
+      calorieDefault: false,
       leftovers: false,
       leftoverDays: 3,
       cooksPerWeek: 4,
@@ -604,6 +611,8 @@ describe("Settings › My days (58e2)", () => {
       [{ targets: ["high iron"] }, /says no amount/],
       [{ targets: ["a\u0007b"] }, /control character/],
       [{ leftovers: "yes" }, /on or off/],
+      [{ targetsMust: "yes" }, /Targets as musts is on or off/],
+      [{ calorieDefault: 1 }, /About 2,000 kcal by default is on or off/],
       [{ leftoverDays: 9 }, /from 1 to 7/],
       [{ cooksPerWeek: 0 }, /Cooks a week/],
     ];
@@ -643,11 +652,12 @@ describe("Settings › My days (58e2)", () => {
       ),
     ).toMatchObject({ people: 3, slots: ["dinner"] });
     const targeted = withMyDaysTargets(read, ["about 2,000 calories a day"]);
+    /* 59c (Dc6): nice to have, unless My days holds them as musts. */
     expect(targeted.wishes.at(-1)).toMatchObject({
       text: "about 2,000 calories a day",
       about: "nutrient",
       by: "settings",
-      kind: "must",
+      kind: "nice",
     });
     expect(targeted.fromMyDays).toContain("targets");
     /* Review 8: an ask that names a nutrient keeps its own of that one;
