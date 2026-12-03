@@ -540,12 +540,20 @@ export function planDays(
   const shortfalls: string[] = [];
   const window = Math.max(0, plan.leftoverDays);
 
+  /* A dish that uses a component is placed only as its user (step 1a),
+   * never on its own: a chili dog without the chili. */
+  const componentSlugs = new Set(plan.components.map((each) => each.slug));
+  const free = sortedPool.filter(
+    (dish) =>
+      !(dish.uses ?? []).some((slug) => componentSlugs.has(slug)) &&
+      !componentSlugs.has(dish.slug),
+  );
   const pools: Record<PlanRole, PoolDish[]> = {
-    breakfast: shuffled(rolePool(plan, sortedPool, "breakfast"), random),
-    lunch: shuffled(rolePool(plan, sortedPool, "lunch"), random),
-    dinner: shuffled(rolePool(plan, sortedPool, "dinner"), random),
-    side: shuffled(rolePool(plan, sortedPool, "side"), random),
-    snack: shuffled(rolePool(plan, sortedPool, "snack"), random),
+    breakfast: shuffled(rolePool(plan, free, "breakfast"), random),
+    lunch: shuffled(rolePool(plan, free, "lunch"), random),
+    dinner: shuffled(rolePool(plan, free, "dinner"), random),
+    side: shuffled(rolePool(plan, free, "side"), random),
+    snack: shuffled(rolePool(plan, free, "snack"), random),
   };
   const slotPool = (slot: Slot): PoolDish[] => {
     const seen = new Set<string>();
@@ -1055,13 +1063,19 @@ function render(
     }
     seen.set(key, slot.day);
   }
+  const slotsOf = (meal: string) =>
+    slots.filter((slot) => slot.meal === meal).length;
   for (const [meal, slugs] of repeatsByMeal) {
     const roles = slotRoles(meal);
     const size = new Set(
       roles.flatMap((role) => pools[role].map((d) => d.slug)),
     ).size;
+    const names = [...slugs].map(nameOf).join(", ");
+    const come = slugs.size === 1 ? "comes" : "come";
     shortfalls.push(
-      `${size} ${meal} recipe${size === 1 ? "" : "s"} to choose from${input.targets.length > 0 ? " that can be counted" : ""}, so ${[...slugs].map(nameOf).join(", ")} ${slugs.size === 1 ? "comes" : "come"} back.`,
+      size < slotsOf(meal)
+        ? `Only ${size} ${meal} recipe${size === 1 ? "" : "s"} to choose from${input.targets.length > 0 ? " that can be counted" : ""}, so ${names} ${come} back.`
+        : `${names} ${come} back within ${input.noRepeatDays} days: ${slugs.size === 1 ? "it fits" : "they fit"} the targets better than the other ${meal} recipes.`,
     );
   }
   return {

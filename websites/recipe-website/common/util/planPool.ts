@@ -40,11 +40,11 @@ export interface PoolComponent {
 
 /** Words after a dish's name that make it something else ("chili powder"). */
 const NOT_THE_DISH =
-  /^(?:powder|flakes?|peppers?|sauce|oil|paste|crisp|seasoning|spice|blend|garlic|lime|salt|threads|de arbol|verde|colorado)\b/;
+  /^(?:powder|flakes?|peppers?|sauce|oil|paste|crisp|seasoning|spice|blend|garlic|lime|salt|threads|de arbol|verde|colorado|in adobo)\b/;
 
 /** Words before it that make it the pepper ("1 red chili", "2 dried chilies"). */
 const A_FRESH_ONE =
-  / (?:red|green|fresh|dried|thai|serrano|birds eye|bird s eye|hot)\s$/;
+  / (?:red|green|fresh|dried|thai|serrano|birds eye|bird s eye|hot|chipotle|ancho|guajillo|pasilla|poblano|jalapeno|sweet)\s$/;
 
 function words(text: string): string {
   return ` ${fold(text)

@@ -1677,6 +1677,93 @@ describe("groups", () => {
     await createRecipe(ctx, { name: "Salad" });
   });
 
+  /* 58e1 (D10): a whole-day plan's rows. */
+  it("stores day, meal, portions, cook and from, and checks the links", async () => {
+    const items = [
+      {
+        recipe: "stew",
+        label: "Sun · Dinner",
+        day: 1,
+        meal: "dinner",
+        portions: 2,
+        cook: "c1",
+        scale: "2",
+      },
+      {
+        recipe: "stew",
+        label: "Mon · Lunch",
+        day: 2,
+        meal: "lunch",
+        portions: 2,
+        from: "c1",
+      },
+      {
+        recipe: "salad",
+        label: "Tue · Dinner",
+        day: 3,
+        meal: "dinner",
+        portions: 2,
+        cook: "c2",
+        from: "c1",
+      },
+    ];
+    const created = await groups.createGroup(ctx, {
+      name: "Week of Dec 6",
+      kind: "meal-plan",
+      date: "2026-12-06",
+      items,
+    });
+    const stored = await groups.getGroup(ctx, created.slug);
+    expect(stored.group.items).toEqual(items);
+
+    /* A `from` that names no cook is refused, at the row, and nothing is written. */
+    await expect(
+      groups.createGroup(ctx, {
+        name: "Bad plan",
+        kind: "meal-plan",
+        items: [{ recipe: "stew", day: 2, meal: "lunch", from: "c9" }],
+      }),
+    ).rejects.toMatchObject({
+      code: "validation",
+      message:
+        'Item 1 eats `from: "c9"`, but no item in this plan says `cook: "c9"`.',
+      details: { issues: [{ path: "items.0.from" }] },
+    });
+    await expect(groups.getGroup(ctx, "bad-plan")).rejects.toMatchObject({
+      code: "not_found",
+    });
+    /* A cook id twice, and the field bounds. */
+    await expect(
+      groups.setItems(ctx, created.slug, [
+        { recipe: "stew", cook: "c1" },
+        { recipe: "salad", cook: "c1" },
+      ]),
+    ).rejects.toMatchObject({ code: "validation" });
+    for (const bad of [
+      { recipe: "stew", day: 0 },
+      { recipe: "stew", day: 32 },
+      { recipe: "stew", day: 1.5 },
+      { recipe: "stew", meal: "x".repeat(25) },
+      { recipe: "stew", portions: 0 },
+      { recipe: "stew", portions: 49 },
+      { recipe: "stew", cook: "has space" },
+      { recipe: "stew", cook: "c1", from: "c1" },
+      { group: "week-of-dec-6", portions: 2 },
+    ]) {
+      await expect(
+        groups.setItems(ctx, created.slug, [bad]),
+        JSON.stringify(bad),
+      ).rejects.toMatchObject({ code: "validation" });
+    }
+
+    /* Taking the stew off leaves the salad that used it as a row of its
+     * own: no dangling from. */
+    await groups.removeItem(ctx, created.slug, { recipe: "stew" });
+    expect((await groups.getGroup(ctx, created.slug)).group.items).toEqual([
+      { ...items[2], from: undefined },
+    ]);
+  });
+
   it("parses string items, refuses unknown recipes, and forces past them", async () => {
     await expect(
       groups.createGroup(ctx, {

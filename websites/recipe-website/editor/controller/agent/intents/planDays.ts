@@ -844,6 +844,17 @@ async function dietPool(
   return pool.filter((dish) => kept.has(dish.slug));
 }
 
+/**
+ * A component's course, for `resolveDish`'s tie-break: a main or a soup
+ * ("chili" is filed under soups & stews) is a dish to cook in a batch.
+ */
+export function componentCourse(recipe: {
+  tags?: readonly string[];
+}): "main" | undefined {
+  const tags = (recipe.tags ?? []).map(tagSlug);
+  return tags.includes("main") || tags.includes("soup") ? "main" : undefined;
+}
+
 /** Run the days mode (steps 2–6): one held `group_create`. */
 export async function runPlanDays(
   run: IntentRun,
@@ -872,8 +883,7 @@ export async function runPlanDays(
   const components: (PlanComponent & { names: string[] })[] = [];
   for (const component of read.components) {
     const found = resolveDish(component.name, bank, {
-      courseOf: (recipe) =>
-        (recipe.tags ?? []).map(tagSlug).includes("main") ? "main" : undefined,
+      courseOf: componentCourse,
       course: "main",
     });
     if (!found) {

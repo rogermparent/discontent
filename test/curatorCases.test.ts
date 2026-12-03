@@ -185,6 +185,33 @@ describe("the case file (51a)", () => {
     expect(
       bad([{ id: "e", ask: "x", kind: "answer", include: "slug" }]),
     ).toThrow(/list of slugs/);
+    /* 58e1: a days case. */
+    const days = { id: "e", ask: "x", kind: "days" };
+    expect(bad([{ ...days, days: 0 }])).toThrow(/days takes/);
+    expect(bad([{ ...days, component: 1 }])).toThrow(/component takes/);
+    expect(bad([{ ...days, slots: "lunch" }])).toThrow(/slots takes/);
+    expect(bad([{ ...days, targets: "yes" }])).toThrow(/targets is/);
+  });
+
+  it("reads 58e1's days cases w, w2 and w3", () => {
+    expect(cases.find((entry) => entry.id === "w")).toMatchObject({
+      kind: "days",
+      days: 7,
+      slots: ["lunch", "dinner"],
+      noSlots: ["breakfast"],
+      targets: true,
+    });
+    expect(cases.find((entry) => entry.id === "w2")).toMatchObject({
+      kind: "days",
+      days: 5,
+      fromItems: 3,
+      people: 2,
+      noSlots: ["snack", "breakfast"],
+    });
+    expect(cases.find((entry) => entry.id === "w3")).toMatchObject({
+      kind: "days",
+      component: 3,
+    });
   });
 
   it("says when a case names slugs the corpus lacks", () => {
