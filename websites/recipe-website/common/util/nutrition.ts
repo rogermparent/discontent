@@ -48,6 +48,7 @@ import {
 } from "./nutritionBank";
 import { servingsOf, type Servings } from "./servings";
 import { roundGrams } from "./suggestGrams";
+import { roundByUnit } from "./nutritionLabel";
 
 /** The label: every nutrient, and added sugars (g). */
 export type Label = Record<Nutrient, number> & { addedSugars: number };
@@ -79,8 +80,10 @@ export interface NutritionLine {
   reason?: Exclude<LineGramsStatus, "heading" | "as-needed">;
   /** For `linked`: the recipe it links. */
   linked?: string;
-  /** Its facts are the model's, not yet kept (≈ Model). */
+  /** Its facts are the model's, not yet in the bank (≈ Model; 58b: `tables.pending`). */
   estimate?: boolean;
+  /** Where its facts came from: "usda:173430", "usda:mix", "you", "model". */
+  from?: string;
   /** Its sugars count as added (a sweetener). */
   added?: boolean;
 }
@@ -133,24 +136,15 @@ const zeroLabel = (): Label =>
     [...NUTRIENTS, "addedSugars"].map((key) => [key, 0]),
   ) as Label;
 
-/** One value as a label prints it. */
+/** One value as a label prints it (`roundByUnit`, which the browser may import). */
 export function roundLabel(
   nutrient: Nutrient | "addedSugars",
   value: number,
 ): number {
-  if (!(value > 0)) return 0;
-  if (nutrient === "kcal") {
-    if (value < 5) return 0;
-    return value <= 50
-      ? Math.round(value / 5) * 5
-      : Math.round(value / 10) * 10;
-  }
-  const unit = nutrient === "addedSugars" ? "g" : NUTRIENT_UNITS[nutrient];
-  if (unit === "g") {
-    if (value < 0.5) return 0;
-    return value < 5 ? Math.round(value * 2) / 2 : Math.round(value);
-  }
-  return Math.round(value);
+  return roundByUnit(
+    nutrient === "addedSugars" ? "g" : NUTRIENT_UNITS[nutrient],
+    value,
+  );
 }
 
 function rounded(label: Label): Label {
@@ -182,6 +176,13 @@ function firstPicks(recipe: Pick<Recipe, "ingredients" | "instructions">) {
 export interface NutritionTables {
   grams: GramsTable;
   nutrition: NutritionTable;
+  /**
+   * 58b: keys whose facts in `nutrition` are the model's, laid over the
+   * bank on the edit page and not saved to it yet: their lines are marked
+   * `estimate` (≈ Model). An entry in the bank was kept by a click (D6),
+   * whatever its `from`, so it is not an estimate.
+   */
+  pending?: ReadonlySet<string>;
 }
 
 /**
@@ -232,7 +233,8 @@ export function recipeNutrition(
       ? {
           key: match.key,
           ...(match.loose ? { loose: true } : {}),
-          ...(match.from === "model" ? { estimate: true } : {}),
+          from: match.from,
+          ...(tables.pending?.has(match.key) ? { estimate: true } : {}),
         }
       : {};
     if ("status" in weighed) {

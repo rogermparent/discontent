@@ -15,6 +15,7 @@ import { resolveRecipeVideoSrc } from "recipe-website-common/controller/recipeVi
 import { RecipeFormState } from "recipe-website-common/controller/formState";
 import createDefaultSlug from "recipe-website-common/controller/createSlug";
 import { useRecipeForm } from "./formContext";
+import { useYieldVersion } from "./Ingredients/nutritionContext";
 import { mergeFieldErrors } from "./fieldErrors";
 import {
   ChosenTags,
@@ -291,6 +292,8 @@ export default function RecipeFields({
   pictures?: PictureInputs;
 }) {
   const form = useRecipeForm();
+  /* 58b: bumped when Add nutrition writes the yield. */
+  const yieldVersion = useYieldVersion();
   // Read the live name reactively (drives the slug placeholder) without nesting
   // the slug field inside a form.Subscribe, which broke the slug field's
   // controlled value at submit time.
@@ -386,6 +389,9 @@ export default function RecipeFields({
         <form.Field name="recipeYield">
           {(field) => (
             <LexicalMarkdownInput
+              /* 58b: the editor reads its value once; Add nutrition's "Keep
+                 as the yield" bumps this to show what it wrote. */
+              key={yieldVersion}
               dialect={RECIPE_MARKDOWN}
               label="Yield"
               name="recipeYield"

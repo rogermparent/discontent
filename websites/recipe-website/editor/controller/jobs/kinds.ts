@@ -41,6 +41,10 @@ import type { FillResult } from "../curation/fillRecipe";
 import type { LinkedMode, LinkedScanResult } from "../curation/linkedImport";
 import type { DetectChoicesResult } from "../llm/detectChoices";
 import type { GramsModelLine, GramsModelResult } from "../llm/gramsModel";
+import type {
+  NutritionModelAsk,
+  NutritionModelResult,
+} from "../llm/nutritionModel";
 import type { EditResult, EditSpec } from "../llm/askEdit";
 import type { ShoppingAskSpec } from "../llm/shoppingAsk";
 import type { ShoppingTidySpec } from "../llm/shoppingTidy";
@@ -253,6 +257,21 @@ export type JobSpec =
       backend?: "local" | "claude";
     })
   /**
+   * 58b: the edit page's "Ask the model for the missing", and `recipes
+   * nutrition --model` — nutrients per 100 g for an ingredient the
+   * nutrition bank lacks, and a piece's weight for a counted line with
+   * none, one model call an ingredient with the bank's nearest foods as its
+   * reference table. Reads the bank, writes nothing: the edit page marks
+   * each answer "≈ Model" until it is kept and saved by a click (D12).
+   */
+  | (CorpusSpec & {
+      kind: "nutrition";
+      slug: string;
+      asks: NutritionModelAsk[];
+      /** 47i's choice: the local model (Claude without one), or Claude. */
+      backend?: "local" | "claude";
+    })
+  /**
    * "Edit with AI" on the edit page (47i), and `recipes revise`: a request
    * ("remove the parentheses from the ingredients") or "Suggest step uses",
    * over the form's values as the spec holds them — one model call with no
@@ -330,6 +349,7 @@ export interface JobResults {
   fill: FillResult;
   choices: DetectChoicesResult;
   grams: GramsModelResult;
+  nutrition: NutritionModelResult;
   edit: EditResult;
   "shopping-merge": ShoppingAskResult;
   "shopping-tidy": ShoppingTidyResult;
@@ -592,6 +612,22 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
       job,
     });
   },
+  async nutrition(spec, { ctx, job }) {
+    const { askNutrition } = await import("../llm/nutritionModel");
+    const { editModelFor } = await import("../llm/askEdit");
+    const { readNutritionBank } = await import("../curation/conversions");
+    const { nutritionTableOf } =
+      await import("recipe-website-common/util/nutritionBank");
+    const chosen = editModelFor(spec.backend);
+    const table = nutritionTableOf(
+      await readNutritionBank(contextFor(spec, ctx)),
+    );
+    return askNutrition(spec.asks, {
+      ...("config" in chosen ? { config: chosen.config } : {}),
+      table,
+      job,
+    });
+  },
   async edit(spec, { job }) {
     const { runEdit } = await import("../llm/askEdit");
     return runEdit(spec, { job });
@@ -786,6 +822,8 @@ export function jobLabel(spec: JobSpec): string {
       return `look for alternatives in ${spec.slug}`;
     case "grams":
       return `weigh ${spec.lines.length} line${spec.lines.length === 1 ? "" : "s"} of ${spec.slug} in grams${spec.backend === "claude" ? " (Claude)" : ""}`;
+    case "nutrition":
+      return `look up nutrition for ${spec.asks.length} ingredient${spec.asks.length === 1 ? "" : "s"} of ${spec.slug}${spec.backend === "claude" ? " (Claude)" : ""}`;
     case "edit":
       return spec.task === "uses"
         ? `suggest what each step of ${spec.slug} uses`
@@ -865,6 +903,8 @@ export function jobResources(spec: JobSpec): string[] {
     case "edit":
     /* 51f: the same, for a line's grams. */
     case "grams":
+    /* 58b: the same, for an ingredient's nutrition. */
+    case "nutrition":
     /* 49b: the same, for the shopping list's asks. */
     case "shopping-merge":
       return spec.backend === "claude" ? [] : ["gpu"];

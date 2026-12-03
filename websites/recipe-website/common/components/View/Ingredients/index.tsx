@@ -137,6 +137,7 @@ export function Ingredients({
   ingredients,
   drink,
   actions,
+  footer,
   className,
 }: {
   ingredients?: Ingredient[];
@@ -149,6 +150,8 @@ export function Ingredients({
    * scale the reader set. The export passes none.
    */
   actions?: React.ReactNode;
+  /** 58b: the Nutrition panel, last in the rail, under the list it counts. */
+  footer?: React.ReactNode;
 }) {
   // Reset clears the checklist by remounting the list (the checkboxes are
   // uncontrolled, so remounting returns them to their default unchecked state).
@@ -243,6 +246,7 @@ export function Ingredients({
         {/* Below the list, not in the sticky header: a result line there
             would ride along over the recipe. */}
         {actions && <div className="my-2 print:hidden">{actions}</div>}
+        {footer}
       </section>
     )
   );

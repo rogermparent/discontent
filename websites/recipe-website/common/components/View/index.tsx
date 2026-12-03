@@ -38,12 +38,39 @@ import { RecipeNotes } from "./Notes";
 import { ViewGramsProvider } from "./Grams";
 import { gramsTableOf, type GramsBankEntry } from "../../util/gramsBank";
 import { viewGrams } from "../../util/suggestGrams";
+import {
+  nutritionTableOf,
+  type NutritionBankEntry,
+} from "../../util/nutritionBank";
+import { nutritionPanelOf } from "../../util/nutritionPanel";
+import { NutritionPanel } from "./Nutrition";
+
+/* An odd recipe makes no panel rather than a broken page or export build; said once per recipe. */
+const nutritionWarned = new Set<string>();
+function safeNutritionPanel(
+  recipe: Recipe,
+  slug: string,
+  tables: Parameters<typeof nutritionPanelOf>[1],
+): ReturnType<typeof nutritionPanelOf> {
+  try {
+    return nutritionPanelOf(recipe, tables);
+  } catch (error) {
+    if (!nutritionWarned.has(slug)) {
+      nutritionWarned.add(slug);
+      console.warn(
+        `Nutrition panel skipped for ${slug}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    return undefined;
+  }
+}
 
 export async function RecipeView({
   recipe,
   slug,
   ingredientActions,
   gramsBank,
+  nutritionBank,
 }: {
   recipe?: Recipe;
   slug: string;
@@ -53,6 +80,12 @@ export async function RecipeView({
    * built-in seed alone.
    */
   gramsBank?: readonly GramsBankEntry[];
+  /**
+   * 58b: the nutrition bank's entries (`readNutritionBankEntries`), for the
+   * Nutrition panel — worked out here, on the server, so the USDA seed
+   * never ships to the browser. Without it, the built-in seed alone.
+   */
+  nutritionBank?: readonly NutritionBankEntry[];
   /**
    * Controls for the Ingredients header (35d: the editor's "Add to list"),
    * rendered inside `MultiplierProvider`. Only the editor passes them.
@@ -119,10 +152,15 @@ export async function RecipeView({
         ]
       : [];
   /* 51f: "Show grams" — each measured line's bank grams, or null. */
-  const gramsShown = viewGrams(
-    ingredients ?? [],
-    gramsTableOf(gramsBank ?? []),
-  ).map((grams) => grams ?? null);
+  const gramsTable = gramsTableOf(gramsBank ?? []);
+  const gramsShown = viewGrams(ingredients ?? [], gramsTable).map(
+    (grams) => grams ?? null,
+  );
+  /* 58b: the label, as numbers; none when no line counts. */
+  const nutrition = safeNutritionPanel(recipe, slug, {
+    grams: gramsTable,
+    nutrition: nutritionTableOf(nutritionBank ?? []),
+  });
   /* 42c2: a drink's scaler counts drinks, from its yield's count. */
   const isDrink = isDrinkRecipe(recipe);
   const drinkBase = isDrink ? drinkYieldBase(recipe.recipeYield) : undefined;
@@ -304,6 +342,9 @@ export async function RecipeView({
                       ingredients={ingredients}
                       drink={recipe.drink}
                       actions={ingredientActions}
+                      footer={
+                        nutrition ? <NutritionPanel data={nutrition} /> : null
+                      }
                       className="recipe-area-ingredients"
                     />
                     {/* 47j: the notes follow the steps in their column; a

@@ -332,6 +332,30 @@ export function energyAgrees(per100g: Per100g): boolean {
   return diff <= ENERGY_SLACK_KCAL || diff <= ENERGY_TOLERANCE * per100g.kcal;
 }
 
+/**
+ * Are these the seed's own values for the key, from USDA? The seed's rows
+ * for lime, lard, cocoa, vinegar, clove and baking powder fail the energy
+ * check by nature (Da9's named exceptions), so a bank entry that only adds
+ * a piece's weight to them is not re-checked on energy. Anything a person
+ * or model supplies that differs is.
+ */
+export function isBuiltInPer100g(
+  key: string,
+  per100g: unknown,
+  from?: string,
+): boolean {
+  if (from !== undefined && !from.startsWith("usda:")) return false;
+  const seed = builtInNutritionOf(key);
+  if (!seed || typeof per100g !== "object" || per100g === null) return false;
+  const given = per100g as Record<string, unknown>;
+  const own = seed.per100g as unknown as Record<string, unknown>;
+  const names = new Set([...Object.keys(given), ...Object.keys(own)]);
+  for (const name of names) {
+    if ((given[name] ?? 0) !== (own[name] ?? 0)) return false;
+  }
+  return true;
+}
+
 export type NutrientsCheck =
   { ok: true; per100g: Per100g } | { ok: false; problems: string[] };
 
@@ -348,7 +372,10 @@ const round = (value: number, places: number) => {
  * problem; extra fields are dropped. Values come back rounded: kcal and
  * mg whole (iron to 0.1), grams to 0.1.
  */
-export function checkNutrients(raw: unknown): NutrientsCheck {
+export function checkNutrients(
+  raw: unknown,
+  options: { skipEnergy?: boolean } = {},
+): NutrientsCheck {
   const problems: string[] = [];
   const value = (raw ?? {}) as Record<string, unknown>;
   if (typeof raw !== "object" || raw === null) {
@@ -401,7 +428,7 @@ export function checkNutrients(raw: unknown): NutrientsCheck {
   if (out.fat + out.carbs + out.protein + (out.alcohol ?? 0) > 101) {
     problems.push("fat, carbohydrate and protein come to more than 100 g");
   }
-  if (!problems.length && !energyAgrees(out)) {
+  if (!problems.length && !options.skipEnergy && !energyAgrees(out)) {
     problems.push(
       `${out.kcal} kcal is not within 20% of the ${Math.round(energyOfMacros(out))} kcal its fat, carbohydrate and protein give`,
     );
@@ -448,7 +475,9 @@ function readEntry(value: unknown): NutritionBankEntry | undefined {
   ) {
     return undefined;
   }
-  const checked = checkNutrients(entry.per100g);
+  const checked = checkNutrients(entry.per100g, {
+    skipEnergy: isBuiltInPer100g(entry.key, entry.per100g, entry.from),
+  });
   if (!checked.ok) return undefined;
   let each: EachGrams | undefined;
   try {

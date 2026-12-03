@@ -109,6 +109,13 @@ export default async function Recipe({
                 unavailable: `No model is set up in this editor, so none can be asked (${gramsModel.problem}).`,
               }),
         }}
+        nutrition={
+          "config" in gramsModel
+            ? { model: readerLabel(gramsModel.config) }
+            : {
+                unavailable: `No model is set up in this editor, so none can be asked (${gramsModel.problem}).`,
+              }
+        }
         usesAsk={
           "config" in uses
             ? { model: readerLabel(uses.config) }

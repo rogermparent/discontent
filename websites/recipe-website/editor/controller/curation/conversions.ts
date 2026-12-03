@@ -45,6 +45,7 @@ import {
   builtInNutritionOf,
   checkEach,
   checkNutrients,
+  isBuiltInPer100g,
   readNutritionBankText,
   type NutritionBankEntry,
   type NutritionBankRead,
@@ -295,6 +296,39 @@ async function readNutritionBankToWrite(
   return read.entries;
 }
 
+/** One of a person's nutrition entries, as Settings › Conversions › Nutrition lists it. */
+export interface NutritionBankRow {
+  key: string;
+  name: string;
+  per100g: NutritionBankEntry["per100g"];
+  each?: NutritionBankEntry["each"];
+  from: string;
+  /** "yours": a name the seed lacks; "changed": over a built-in (Reset). */
+  origin: "yours" | "changed";
+  /** The built-in calories under a change. */
+  builtInKcal?: number;
+}
+
+/** The person's entries, by key: what Settings lists (the seed's 757 keys stay built in). */
+export function nutritionBankRows(
+  entries: readonly NutritionBankEntry[],
+): NutritionBankRow[] {
+  return [...entries]
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .map((entry) => {
+      const builtIn = builtInNutritionOf(entry.key);
+      return {
+        key: entry.key,
+        name: entry.name,
+        per100g: entry.per100g,
+        ...(entry.each ? { each: entry.each } : {}),
+        from: entry.from,
+        origin: builtIn ? ("changed" as const) : ("yours" as const),
+        ...(builtIn ? { builtInKcal: builtIn.per100g.kcal } : {}),
+      };
+    });
+}
+
 export const NutritionSetSchema = z.strictObject({
   name: z.string().trim().min(1).max(NUTRITION_NAME_MAX),
   /* Shape only here: the values are checked by `checkNutrients` (D7). */
@@ -359,7 +393,9 @@ export async function setNutrition(
       `"${input.name}" doesn't read as an ingredient's name.`,
     );
   }
-  const checked = checkNutrients(input.per100g);
+  const checked = checkNutrients(input.per100g, {
+    skipEnergy: isBuiltInPer100g(key, input.per100g, input.from),
+  });
   if (!checked.ok) {
     throw new ValidationError(
       `Those nutrients don't add up: ${checked.problems.join("; ")}. Nothing was written.`,
