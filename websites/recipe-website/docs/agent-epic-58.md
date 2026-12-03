@@ -914,15 +914,19 @@ servingSize?, readAt}`, per serving. It lives on the data file only, as
 
 **Decisions**
 
-- **Dc1 — Only code writes a page label.**
+- **Dc1 — Only code writes a page label (through the tools).**
   - `RecipeInputSchema` and `RecipePatchSchema` don't take `nutrition`
     (they are strict, so it is a `validation` error). Those are the schemas
     behind `recipe_create` / `recipe_update`, the API, `create --file` and
     the curator's tools.
   - The import seats pass it as an option, never as an input field.
-  - So no model and no hand-written write can make or change one, and the
-    MCP tool schemas, the agent's tool view and the 59/45 tool counts don't
+  - So no model and no write through those seats can make or change one,
+    and the MCP tool schemas, the agent's tool view and the 59/45 tool counts don't
     change.
+  - One door remains: a signed-in client's crafted form create can post a
+    label in the hidden field. It goes through `checkPageNutrition`: the
+    same caps and parts-within-wholes, and a `readAt` in the past or at most
+    a day ahead.
   - The cost: `inspect` → edit the draft → `create --file` loses the label.
     Only `import` keeps it.
 - **Dc2 — No `indexVersion` bump.** Nothing indexes `nutrition`:
@@ -948,6 +952,14 @@ servingSize?, readAt}`, per serving. It lives on the data file only, as
     500 g fat, 20,000 mg sodium…), and a part bigger than its whole (by more
     than 0.5 g): saturated, trans or unsaturated fat over fat; sugars or
     fibre over carbohydrate.
+  - A share ("13 %DV", "100 %") is not an amount: dropped.
+  - "1.200" (a dot, exactly three digits, a non-zero lead) is thousands in
+    Europe and 1.2 elsewhere: for kcal and mg it is **dropped, not
+    guessed**. "0.125" and "1.5" read; grams are unaffected.
+  - Saturated, trans and unsaturated fat together over the fat (a gram of
+    slack): the parts go, the fat stays.
+  - An array of blocks is read one level deep; a nested array is no block
+    (and cannot overflow the stack).
   - The serving size is kept as written, up to 80 characters.
   - Precision: kcal to 0.1; g and mg to 0.01.
 - **Dc6 — "Differ" compares calories a serving, as a share of the page's**
@@ -1028,30 +1040,19 @@ reader against the e2e fixtures (naan, katsudon, carnitas, nachos), the
 form parse, `compareRow` and `paceKey` printed the values the tests pin. CI
 is the gate.
 
-**Pending: the display.** Once 58b is on `origin/main`:
-
-- a "From the source page" column beside the worked-out values per serving,
-  with the page's serving size;
-- "the page and the worked-out label differ" past 25% kcal;
-- a Playwright check that imports `naan.html` through the form, saves, and
-  sees the page's column.
-
 **Roger to confirm:**
 
-- **Dc1:** a page label is only ever the importer's. Neither a model nor a
-  hand-written create can set one, and `inspect` → `create --file` drops it.
+- **Dc1:** a page label is the importer's. No model and no write through
+  the API, CLI or MCP can set one, and `inspect` → `create --file` drops it.
+  A crafted form create can post one, bounded by the same checks.
 - **Dc4:** the form never changes a stored label, and it doesn't show the
   page's label before Save.
 - `<1 g` is dropped, not read as 0 or 0.5.
 - **A backfill:** apply it, a confirm-page row? It would be about 220
   recipes at 15 s a request per site (Sally's alone ~1 h). It would write
-  only `nutrition`, one commit per run, with `readAt` the run's time.
-
-**Roger to confirm:**
-
-- Run the backfill (about 220 of the 580 candidates would gain a label,
-  fewer from Sally's)? It is a separate, polite, one-site-at-a-time apply
-  step that does not exist yet; the dry run only reports.
+  only `nutrition`, one commit per run, with `readAt` the run's time. The
+  dry run says about 220 of the 580 candidates would gain a label, fewer
+  from Sally's; no apply step exists yet.
 - The recipe page shows the page's label only once the panel is open, and
   the closed button stays on the worked-out calories. Show both on the
   button?

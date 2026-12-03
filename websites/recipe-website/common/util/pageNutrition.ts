@@ -122,6 +122,9 @@ export interface PageNutrition {
   readAt: number;
 }
 
+/** A label may be read at most this far ahead of now (a clock's drift). */
+const READ_AT_SLACK = 24 * 60 * 60 * 1000;
+
 /** Calories this far apart (a share of the page's) are said to differ. */
 export const LABELS_DIFFER = 0.25;
 
@@ -133,7 +136,16 @@ export const LABELS_DIFFER = 0.25;
  * A number as pages write it: "1,200" (a thousands comma: exactly three
  * digits after it), "2,5" (a decimal comma), "0.5", ".5".
  */
-function readNumber(text: string): number | undefined {
+function readNumber(
+  text: string,
+  unit: "kcal" | "g" | "mg",
+): number | undefined {
+  /* "1.200" is 1,200 in much of Europe and 1.2 here: for kcal and mg, a
+     dot and exactly three digits after a non-zero lead is ambiguous, and
+     the value is dropped rather than guessed (Dc5). */
+  if (unit !== "g" && /^[1-9]\d{0,2}\.\d{3}$/.test(text)) {
+    return undefined;
+  }
   if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(text)) {
     return Number(text.replaceAll(",", ""));
   }
@@ -198,7 +210,9 @@ export function readNutrientValue(
     const text = decodeHTML(raw).trim().toLowerCase().replace(/\s+/g, " ");
     const match = VALUE.exec(text);
     if (!match) return undefined;
-    const number = readNumber(match[1]);
+    /* "13 %DV", "100 %": a share, not an amount. */
+    if (/^\s*%/.test(text.slice(match[0].length))) return undefined;
+    const number = readNumber(match[1], unit);
     const factor = unitFactor(match[2], unit);
     if (number === undefined || factor === undefined) return undefined;
     value = number * factor;
@@ -232,6 +246,18 @@ function bounded(
     if (typeof value !== "number" || !Number.isFinite(value)) continue;
     if (value < 0 || value > PAGE_NUTRIENT_MAX[nutrient]) continue;
     kept[nutrient] = value;
+  }
+  /* Saturated, trans and unsaturated fat together can't pass the fat
+     (a gram of slack): when they do, the parts go and the fat stays. */
+  const fat = kept.fat;
+  if (fat !== undefined) {
+    const parts =
+      (kept.satFat ?? 0) + (kept.transFat ?? 0) + (kept.unsatFat ?? 0);
+    if (parts > fat + 1) {
+      delete kept.satFat;
+      delete kept.transFat;
+      delete kept.unsatFat;
+    }
   }
   for (const [part, whole] of PARTS) {
     const value = kept[part];
@@ -269,7 +295,10 @@ export function pageNutritionOf(
   readAt: number,
 ): PageNutrition | undefined {
   if (Array.isArray(raw)) {
+    /* One level only: a nested array is not a block (and a deep one must
+       not overflow the stack). */
     for (const entry of raw) {
+      if (!isRecord(entry)) continue;
       const read = pageNutritionOf(entry, readAt);
       if (read) return read;
     }
@@ -305,7 +334,12 @@ export function checkPageNutrition(raw: unknown): PageNutrition | undefined {
     return undefined;
   }
   const readAt = raw.readAt;
-  if (typeof readAt !== "number" || !Number.isFinite(readAt) || readAt <= 0) {
+  if (
+    typeof readAt !== "number" ||
+    !Number.isFinite(readAt) ||
+    readAt <= 0 ||
+    readAt > Date.now() + READ_AT_SLACK
+  ) {
     return undefined;
   }
   const given = raw.perServing;

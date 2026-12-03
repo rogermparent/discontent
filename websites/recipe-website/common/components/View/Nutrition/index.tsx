@@ -390,6 +390,8 @@ export function NutritionFacts({
                     "py-1 text-right font-mono whitespace-nowrap tabular-nums",
                     big && "text-2xl font-bold",
                   )}
+
+                  data-testid={`nutrition-worked-${row.key}`}
                 >
                   {approx ? (
                     <>

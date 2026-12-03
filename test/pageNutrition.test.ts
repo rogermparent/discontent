@@ -99,6 +99,9 @@ describe("readNutrientValue: schema.org strings in 58a's units", () => {
     ["1,200 mg", "mg", 1200],
     /* A unit of the same kind is converted. */
     ["0.4 g", "mg", 400],
+    ["0.125 mg", "mg", 0.13],
+    ["1.5 mg", "mg", 1.5],
+    ["1.25 g", "g", 1.25],
     ["450 mg", "g", 0.45],
     ["150mcg", "mg", 0.15],
   ] as const)("%j as %s is %d", (raw, unit, expected) => {
@@ -114,6 +117,14 @@ describe("readNutrientValue: schema.org strings in 58a's units", () => {
     ["-5 g", "g"],
     ["", "g"],
     ["10 oz", "g"],
+    /* A share of the daily value, not an amount. */
+    ["13 %DV", "g"],
+    ["100 %", "g"],
+    ["13 % DV", "mg"],
+    /* "1.200" is thousands in Europe, 1.2 elsewhere: dropped, not guessed
+       (kcal and mg only; "0.125 mg" and "1.5 mg" read). */
+    ["1.200 mg", "mg"],
+    ["1.250", "kcal"],
     /* Grams of calories: another kind of unit. */
     ["9 g", "kcal"],
     ["250 kcal", "mg"],
@@ -186,6 +197,37 @@ describe("pageNutritionOf: a JSON-LD block, checked", () => {
     });
   });
 
+  it("reads one level of array: a deeply nested one is no block, and no overflow", () => {
+    let deep: unknown[] = [{ calories: 100 }];
+    for (let i = 0; i < 20_000; i++) deep = [deep];
+    expect(pageNutritionOf(deep, READ_AT)).toBeUndefined();
+    expect(pageNutritionOf([[{ calories: 100 }]], READ_AT)).toBeUndefined();
+  });
+
+  it("drops the fat's parts when together they pass the fat", () => {
+    expect(
+      pageNutritionOf(
+        {
+          fatContent: "10 g",
+          saturatedFatContent: "6 g",
+          transFatContent: "3 g",
+          unsaturatedFatContent: "6 g",
+        },
+        READ_AT,
+      )?.perServing,
+    ).toEqual({ fat: 10 });
+    expect(
+      pageNutritionOf(
+        {
+          fatContent: "10 g",
+          saturatedFatContent: "4 g",
+          unsaturatedFatContent: "6 g",
+        },
+        READ_AT,
+      )?.perServing,
+    ).toEqual({ fat: 10, satFat: 4, unsatFat: 6 });
+  });
+
   it("drops a serving size too long to be one", () => {
     const read = pageNutritionOf(
       { calories: "100", servingSize: "x".repeat(81) },
@@ -225,6 +267,8 @@ describe("checkPageNutrition: a stored or posted label", () => {
       { ...KATSUDON_LABEL, source: "model" },
       { ...KATSUDON_LABEL, readAt: undefined },
       { ...KATSUDON_LABEL, readAt: -1 },
+      { ...KATSUDON_LABEL, readAt: 1e308 },
+      { ...KATSUDON_LABEL, readAt: Date.now() + 2 * 24 * 3600 * 1000 },
       { ...KATSUDON_LABEL, perServing: [] },
       { ...KATSUDON_LABEL, perServing: { kcal: -5 } },
     ]) {

@@ -236,10 +236,12 @@ test.describe("The source page's own label on the recipe page (58c)", () => {
     );
 
     /* More than 25% apart is said; within it, nothing is. */
-    const text = (await page.getByTestId("nutrition-row-kcal").innerText())
-      .match(/\d[\d,]*/g)
-      ?.pop();
-    const kcal = Number((text ?? "").replace(/,/g, ""));
+    const workedText = await page
+      .getByTestId("nutrition-worked-kcal")
+      .innerText();
+    const kcal = Number(
+      (workedText.match(/\d[\d,]*/g) ?? []).pop()?.replace(/,/g, ""),
+    );
     expect(Number.isFinite(kcal)).toBe(true);
     const differs = Math.abs(kcal - 200) / 200 > 0.25;
     await expect(page.getByTestId("nutrition-differ")).toHaveCount(
@@ -248,6 +250,9 @@ test.describe("The source page's own label on the recipe page (58c)", () => {
     if (differs) {
       await expect(page.getByTestId("nutrition-differ")).toContainText(
         "The page and the worked-out label differ.",
+      );
+      await expect(page.getByTestId("nutrition-differ")).toContainText(
+        `The page says 200 kcal a serving; the worked-out label ${kcal}`,
       );
     }
 
