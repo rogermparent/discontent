@@ -21,6 +21,7 @@ import {
   NUTRITION_SEED_SKIPPED,
   seedKeyMap,
 } from "recipe-website-common/util/nutritionSeedMap";
+import { PLAIN_NAMES } from "recipe-website-common/util/nutritionPlainNames";
 
 /**
  * The 50 most-used ingredient keys of Roger's collection (counted read-only
@@ -110,11 +111,20 @@ describe("the seed file", () => {
     }
   });
 
-  it("has no food no key points at", () => {
-    const used = new Set(Object.values(NUTRITION_SEED.keys));
+  it("has no food no key points at but a plain name's kind (59a)", () => {
+    const used = new Set([
+      ...Object.values(NUTRITION_SEED.keys),
+      ...PLAIN_NAMES.flatMap((name) =>
+        name.options.flatMap((option) =>
+          option.fdcId ? [String(option.fdcId)] : [],
+        ),
+      ),
+    ]);
     expect(
       Object.keys(NUTRITION_SEED.foods).filter((id) => !used.has(id)),
     ).toEqual([]);
+    /* 85/15 ground beef has no key of its own: "85/15 ground beef" keys as the plain name. */
+    expect(NUTRITION_SEED.foods["171796"]?.name).toMatch(/85% lean/);
   });
 
   it("has the 400–600 most-used keys' worth, and all of the top 50", () => {

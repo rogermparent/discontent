@@ -616,12 +616,13 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
   async nutrition(spec, { ctx, job }) {
     const { askNutrition } = await import("../llm/nutritionModel");
     const { editModelFor } = await import("../llm/askEdit");
-    const { readNutritionBank } = await import("../curation/conversions");
-    const { nutritionTableOf } =
+    const { readNutritionBankChecked } =
+      await import("../curation/conversions");
+    const { nutritionTableOfBank } =
       await import("recipe-website-common/util/nutritionBank");
     const chosen = editModelFor(spec.backend);
-    const table = nutritionTableOf(
-      await readNutritionBank(contextFor(spec, ctx)),
+    const table = nutritionTableOfBank(
+      await readNutritionBankChecked(contextFor(spec, ctx)),
     );
     return askNutrition(spec.asks, {
       ...("config" in chosen ? { config: chosen.config } : {}),

@@ -22,7 +22,7 @@ import {
   type NutritionLeft,
 } from "recipe-website-common/util/nutritionPanel";
 import type { NutritionPanelData } from "recipe-website-common/util/nutritionLabel";
-import { nutritionTableOf } from "recipe-website-common/util/nutritionBank";
+import { nutritionTableOfBank } from "recipe-website-common/util/nutritionBank";
 import { gramsTableOf } from "recipe-website-common/util/gramsBank";
 import type {
   NutritionModelAnswer,
@@ -91,7 +91,7 @@ export async function nutritionForRecipe(
   const gramsTable = gramsTableOf(grams.entries);
   const result = recipeNutrition(recipe, {
     grams: gramsTable,
-    nutrition: nutritionTableOf(bank.entries),
+    nutrition: nutritionTableOfBank(bank),
   });
   const missing = missingNutritionOf(recipe, result);
   const base = {
@@ -123,7 +123,7 @@ export async function nutritionForRecipe(
   const landed = answer.answers.filter((each) => each.per100g || each.each);
   let withSuggested: NutritionPanelData | undefined;
   if (landed.length) {
-    const laid = withModelValues(bank.entries, landed);
+    const laid = withModelValues(bank, landed);
     withSuggested = panelOf(
       recipe,
       recipeNutrition(recipe, {

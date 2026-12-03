@@ -27,7 +27,7 @@ import {
 } from "recipe-website-common/controller/data/readGramsBank";
 import {
   nutritionBankOrSeed,
-  readNutritionBankEntries,
+  readNutritionBankData,
 } from "recipe-website-common/controller/data/readNutritionBank";
 
 import { parseRenameNotice } from "recipe-editor/controller/renameFollow";
@@ -80,7 +80,7 @@ export default async function RecipePage({
   const gramsBank = await readGramsBankEntries().catch(gramsBankOrSeed);
   /* 58b: the Nutrition panel works its label out from the nutrition bank. */
   const nutritionBank =
-    await readNutritionBankEntries().catch(nutritionBankOrSeed);
+    await readNutritionBankData().catch(nutritionBankOrSeed);
 
   return (
     <PageMain>

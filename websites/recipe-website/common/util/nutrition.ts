@@ -4,8 +4,10 @@
  * nutrition bank (`nutritionBank.ts`), never stored in the recipe.
  *
  * **Which lines count.**
- * - On a recipe with alternatives (45e), the first option of each set:
- *   the other options' lines are `choice-skipped`, as an `OR:` line is.
+ * - On a recipe with alternatives (45e), the options `picks` choose — the
+ *   first of each set when it names none, or "All" (59a; 58b counted only
+ *   the first): the other options' lines are `choice-skipped`, as an `OR:`
+ *   line is.
  * - A line that links another recipe (38d's sub-recipe form, `[pie
  *   crust](/recipe/…)`) is `linked`: named, not counted, since its
  *   nutrients are that recipe's (58a Da4).
@@ -29,7 +31,7 @@
  * size).
  */
 import type { Recipe } from "../controller/types";
-import { shownPath, type Picks } from "./alternatives";
+import { cookPicks, shownPath, type Picks } from "./alternatives";
 import { readChoices } from "./readChoices";
 import { stripMarkup, stripOrLabel } from "./ingredientNames";
 import { subRecipeLink } from "./shoppingLines";
@@ -86,6 +88,10 @@ export interface NutritionLine {
   from?: string;
   /** Its sugars count as added (a sweetener). */
   added?: boolean;
+  /** 59a: a counted line's own nutrients, unrounded (an option's share of the label). */
+  amounts?: Label;
+  /** 59a: counted as a plain name's kind ("butter" as unsalted), the choice or the line's own word. */
+  plain?: { name: string; option: string; yours: boolean; named?: boolean };
 }
 
 export interface Coverage {
@@ -163,14 +169,17 @@ function divided(label: Label, by: number): Label {
   return out;
 }
 
-/** Every set's first option (G2's default), never "All". */
-function firstPicks(recipe: Pick<Recipe, "ingredients" | "instructions">) {
+/**
+ * The one path `picks` choose: each set's pick, its first option where it
+ * names none or "All" (G2's default; one path is counted).
+ */
+function pathOf(
+  recipe: Pick<Recipe, "ingredients" | "instructions">,
+  picks?: Picks,
+) {
   const choices = readChoices(recipe);
   if (choices.sets.length === 0) return undefined;
-  const picks: Picks = Object.fromEntries(
-    choices.sets.map((set) => [set.key, set.options[0].slug]),
-  );
-  return shownPath(choices, picks);
+  return shownPath(choices, cookPicks(choices, picks));
 }
 
 export interface NutritionTables {
@@ -188,7 +197,8 @@ export interface NutritionTables {
 /**
  * The label for `recipe` (see the module note): each line read, the
  * counted ones summed, divided by its servings (`servingsOf`, the chosen
- * options' yield first).
+ * options' yield first). `picks` choose among its alternatives (59a); none
+ * is each set's first option.
  */
 export function recipeNutrition(
   recipe: Pick<
@@ -196,8 +206,9 @@ export function recipeNutrition(
     "ingredients" | "instructions" | "recipeYield" | "tags" | "drink"
   >,
   tables: NutritionTables,
+  picks?: Picks,
 ): RecipeNutrition {
-  const path = firstPicks(recipe);
+  const path = pathOf(recipe, picks);
   const total = zeroLabel();
   const lines: NutritionLine[] = [];
   const addedKeys = new Set<string>();
@@ -235,6 +246,7 @@ export function recipeNutrition(
           ...(match.loose ? { loose: true } : {}),
           from: match.from,
           ...(tables.pending?.has(match.key) ? { estimate: true } : {}),
+          ...(match.plain ? { plain: match.plain } : {}),
         }
       : {};
     if ("status" in weighed) {
@@ -265,12 +277,15 @@ export function recipeNutrition(
     }
     countedGrams += grams;
     const share = grams / 100;
+    const amounts = zeroLabel();
     for (const nutrient of NUTRIENTS) {
-      total[nutrient] += share * match.per100g[nutrient];
+      amounts[nutrient] = share * match.per100g[nutrient];
+      total[nutrient] += amounts[nutrient];
     }
     const added = isSweetenerKey(match.key);
     if (added) {
-      total.addedSugars += share * match.per100g.sugars;
+      amounts.addedSugars = share * match.per100g.sugars;
+      total.addedSugars += amounts.addedSugars;
       addedKeys.add(match.key);
     }
     lines.push({
@@ -279,6 +294,7 @@ export function recipeNutrition(
       ...shown,
       status: "counted",
       ...(added ? { added: true } : {}),
+      amounts,
     });
   });
 

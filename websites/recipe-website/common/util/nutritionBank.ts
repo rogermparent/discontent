@@ -13,6 +13,11 @@
  *   (`controller/curation/conversions.ts`). An entry whose key the seed
  *   has overrides it ("Changed"); Reset deletes it. Written only by a
  *   click (D6, D12).
+ * - **What plain names mean** (59a): the same file's `defaults`
+ *   (`{"butter": "unsalted"}`), a person's choice of kind for "butter",
+ *   "milk", "ground beef"… (`nutritionPlainNames.ts`), laid over the seed
+ *   before their entries; a line that names its kind ("2% milk") is that
+ *   kind whatever the choice.
  * - **Keyed as the grams bank is** (`gramsKeyOf`), so one key reaches a
  *   line's grams and its nutrients. A line whose exact key the bank lacks
  *   is tried without its preparation words and then without a leading
@@ -32,6 +37,19 @@ import { fold } from "./fold";
 import { gramsKeyOf } from "./gramsBank";
 import { shoppingNameOf } from "./shoppingView";
 import seedJson from "./nutritionSeed.json";
+import {
+  PLAIN_NAMES,
+  chosenOption,
+  namedOption,
+  plainNameForWords,
+  plainNameOfKey,
+  readNutritionDefaults,
+  type NutritionDefaults,
+  type PlainName,
+  type PlainNameOption,
+} from "./nutritionPlainNames";
+
+export type { NutritionDefaults } from "./nutritionPlainNames";
 
 /** Where the bank lives, relative to the content directory. */
 export const NUTRITION_BANK_FILE = "conversions/nutrition.json";
@@ -137,6 +155,14 @@ export interface NutritionBankEntry {
 /** `conversions/nutrition.json`. */
 export interface NutritionBankFile {
   entries: NutritionBankEntry[];
+  /** 59a: what plain names mean, where it isn't the built-in (`nutritionPlainNames.ts`). */
+  defaults?: Record<string, string>;
+}
+
+/** The bank as a reader lays it over the seed: a person's entries and their plain-name choices. */
+export interface NutritionBank {
+  entries: readonly NutritionBankEntry[];
+  defaults?: NutritionDefaults;
 }
 
 /** One food of the built-in seed. */
@@ -192,6 +218,12 @@ export interface NutritionFacts {
   builtIn?: Per100g;
   none?: readonly Nutrient[];
   note?: string;
+  /**
+   * 59a: a plain name ("butter") and the kind it was counted as — the
+   * built-in one or a person's choice (`yours`) — or a kind the line names
+   * itself ("2% milk", `named`).
+   */
+  plain?: { name: string; option: string; yours: boolean; named?: boolean };
 }
 
 export type NutritionTable = ReadonlyMap<string, NutritionFacts>;
@@ -210,14 +242,74 @@ function seedFacts(food: SeedFoodFacts): NutritionFacts {
   };
 }
 
-/** The seed with a person's entries laid over it. */
+/**
+ * A plain name's facts as `option` (59a): a food option's nutrients per
+ * 100 g with the plain name's own piece and cup weights (a chicken breast
+ * weighs the same either way; the option's own when the plain name has
+ * none), or a size option's usual size — a white's or yolk's weight scaled
+ * by the whole egg's when USDA gives it only one size.
+ */
+function optionFacts(
+  base: NutritionFacts,
+  name: PlainName,
+  option: PlainNameOption,
+  plain: NonNullable<NutritionFacts["plain"]>,
+): NutritionFacts {
+  if (option.size) {
+    const size = option.size;
+    let each = base.each;
+    const from = base.usual;
+    if (each && !each[size] && from && each[from]) {
+      const whole = builtInNutritionOf(name.keys[0])?.each;
+      const ratio =
+        whole?.[size] && whole[from] ? whole[size] / whole[from] : undefined;
+      if (ratio) {
+        each = { ...each, [size]: Math.round(each[from] * ratio * 10) / 10 };
+      }
+    }
+    return { ...base, ...(each ? { each } : {}), usual: size, plain };
+  }
+  const food =
+    option.fdcId === undefined
+      ? undefined
+      : NUTRITION_SEED.foods[String(option.fdcId)];
+  if (!food) return { ...base, plain };
+  const facts = seedFacts(food);
+  return {
+    ...facts,
+    ...(base.each
+      ? { each: base.each, ...(base.usual ? { usual: base.usual } : {}) }
+      : {}),
+    ...(base.cup ? { cup: base.cup } : {}),
+    plain,
+  };
+}
+
+/**
+ * The seed, with a person's plain-name choices (59a) and then their
+ * entries laid over it: an entry of theirs for a plain name's key wins
+ * over the choice.
+ */
 export function nutritionTableOf(
   entries: readonly NutritionBankEntry[] = [],
+  defaults: NutritionDefaults = {},
 ): NutritionTable {
   const table = new Map<string, NutritionFacts>();
   for (const [key, id] of Object.entries(NUTRITION_SEED.keys)) {
     const food = NUTRITION_SEED.foods[id];
     if (food) table.set(key, seedFacts(food));
+  }
+  for (const name of PLAIN_NAMES) {
+    const { option, yours } = chosenOption(name, defaults);
+    const plain = { name: name.id, option: option.label, yours };
+    for (const key of name.keys) {
+      const base = table.get(key);
+      if (!base) continue;
+      table.set(
+        key,
+        yours ? optionFacts(base, name, option, plain) : { ...base, plain },
+      );
+    }
   }
   for (const entry of entries) {
     const seed = builtInNutritionOf(entry.key);
@@ -237,6 +329,11 @@ export function nutritionTableOf(
     });
   }
   return table;
+}
+
+/** `nutritionTableOf` for a bank read whole (`readNutritionBankData`): its entries and choices. */
+export function nutritionTableOfBank(bank: NutritionBank): NutritionTable {
+  return nutritionTableOf(bank.entries, bank.defaults);
 }
 
 /** Leading words that don't change a food's nutrients enough to tell apart. */
@@ -283,7 +380,7 @@ export function nutritionOf(
   const exact = gramsKeyOf(text);
   if (exact === undefined) return undefined;
   const found = table.get(exact);
-  if (found) return { key: exact, loose: false, ...found };
+  if (found) return { key: exact, loose: false, ...named(found, exact, text) };
   const base = shoppingNameOf(text).key;
   const tries = [base];
   const words = base.split(" ");
@@ -293,9 +390,38 @@ export function nutritionOf(
   }
   for (const key of tries) {
     const facts = key === exact ? undefined : table.get(key);
-    if (facts) return { key, loose: true, ...facts };
+    if (facts) return { key, loose: true, ...named(facts, key, text) };
   }
   return undefined;
+}
+
+/**
+ * A plain name's line that names its kind ("2% milk", "skin-on chicken
+ * breasts": 59a) counts as that kind, whatever the choice — unless the
+ * key is a person's own entry, which always wins. A size is left to the
+ * line's own size word (`lineGrams`).
+ */
+function named(
+  facts: NutritionFacts,
+  key: string,
+  text: string,
+): NutritionFacts {
+  if (facts.origin !== "built-in") return facts;
+  const name = plainNameForWords(key);
+  if (!name) return facts;
+  const option = namedOption(name, text);
+  if (!option?.fdcId) return facts;
+  const plain = {
+    name: name.id,
+    option: option.label,
+    yours: false,
+    named: true,
+  };
+  /* Already that row: the choice, or a word key's own ("lean ground turkey" named 93%). */
+  if (facts.from === `usda:${option.fdcId}`) {
+    return plainNameOfKey(key) ? { ...facts, plain } : facts;
+  }
+  return optionFacts(facts, name, option, plain);
 }
 
 // --- the checks (D7) -------------------------------------------------------
@@ -497,9 +623,11 @@ function readEntry(value: unknown): NutritionBankEntry | undefined {
   };
 }
 
-/** A bank file read: its good entries, and what was wrong with it, if anything. */
+/** A bank file read: its good entries and plain-name choices, and what was wrong with it, if anything. */
 export interface NutritionBankRead {
   entries: NutritionBankEntry[];
+  /** 59a: the plain-name choices that differ from the built-in. */
+  defaults: Record<string, string>;
   /** A hand edit gone wrong: not JSON, no `entries` list, or bad entries left out. */
   problem?: string;
 }
@@ -516,12 +644,18 @@ export function readNutritionBankText(text: string): NutritionBankRead {
   try {
     raw = JSON.parse(text);
   } catch {
-    return { entries: [], problem: `${NUTRITION_BANK_FILE} isn't valid JSON` };
+    return {
+      entries: [],
+      defaults: {},
+      problem: `${NUTRITION_BANK_FILE} isn't valid JSON`,
+    };
   }
-  const list = (raw as NutritionBankFile | undefined)?.entries;
+  const file = raw as Partial<NutritionBankFile> | null | undefined;
+  const list = file?.entries;
   if (!Array.isArray(list)) {
     return {
       entries: [],
+      defaults: {},
       problem: `${NUTRITION_BANK_FILE} has no "entries" list`,
     };
   }
@@ -529,11 +663,21 @@ export function readNutritionBankText(text: string): NutritionBankRead {
     const entry = readEntry(value);
     return entry ? [entry] : [];
   });
+  const choices = readNutritionDefaults(file?.defaults);
   const bad = list.length - entries.length;
-  return bad
-    ? {
-        entries,
-        problem: `${bad} entr${bad === 1 ? "y" : "ies"} in ${NUTRITION_BANK_FILE} ${bad === 1 ? "isn't" : "aren't"} a name with sane nutrients per 100 g, and ${bad === 1 ? "is" : "are"} left out`,
-      }
-    : { entries };
+  const problems = [
+    ...(bad
+      ? [
+          `${bad} entr${bad === 1 ? "y" : "ies"} in ${NUTRITION_BANK_FILE} ${bad === 1 ? "isn't" : "aren't"} a name with sane nutrients per 100 g, and ${bad === 1 ? "is" : "are"} left out`,
+        ]
+      : []),
+    ...(choices.bad
+      ? [
+          `${choices.bad} of the plain-name choices in ${NUTRITION_BANK_FILE} ${choices.bad === 1 ? "isn't" : "aren't"} a known name and kind, and ${choices.bad === 1 ? "is" : "are"} left out`,
+        ]
+      : []),
+  ];
+  return problems.length
+    ? { entries, defaults: choices.defaults, problem: problems.join("; ") }
+    : { entries, defaults: choices.defaults };
 }

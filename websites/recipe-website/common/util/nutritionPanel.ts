@@ -15,6 +15,7 @@
  */
 import type { Recipe } from "../controller/types";
 import { readChoices } from "./readChoices";
+import type { Choices, Picks } from "./alternatives";
 import { isDrinkRecipe } from "./drinkCount";
 import { gramsKeyOf } from "./gramsBank";
 import { parseAmount } from "./ingredientAmount";
@@ -26,6 +27,7 @@ import {
   nutritionTableOf,
   type EachGrams,
   type Nutrient,
+  type NutritionBank,
   type NutritionBankEntry,
   type NutritionFrom,
   type NutritionTable,
@@ -39,12 +41,20 @@ import {
   type RecipeNutrition,
 } from "./nutrition";
 import { labelDifference, PAGE_NUTRIENTS } from "./pageNutrition";
-import type {
-  NotCounted,
-  NutritionPagePanel,
-  NutritionPanelData,
-  NutritionPanelLine,
-  NutritionPanelRow,
+import {
+  COMPARE_NUTRIENTS,
+  NUTRITION_PATHS_MAX,
+  nutritionPathKey,
+  roundByUnit,
+  type CompareNutrient,
+  type NotCounted,
+  type NutritionChoicesData,
+  type NutritionOptionShare,
+  type NutritionPagePanel,
+  type NutritionPanelData,
+  type NutritionPanelLine,
+  type NutritionPanelRow,
+  type NutritionPathLabel,
 } from "./nutritionLabel";
 
 type PanelRecipe = Pick<
@@ -105,6 +115,15 @@ function sourceText(line: NutritionLine): string | undefined {
   if (from.startsWith("usda:")) return "USDA (built in)";
   if (from === "model") return "the model's, kept";
   return "yours";
+}
+
+/** "plain “butter” is unsalted (your choice)", "“2% milk”: the line says so" (59a). */
+function plainText(line: NutritionLine): string | undefined {
+  const plain = line.plain;
+  if (!plain) return undefined;
+  const kind = plain.option.toLowerCase();
+  if (plain.named) return `${kind} ${plain.name}, as the line says`;
+  return `plain “${plain.name}” is ${kind} (${plain.yours ? "your choice" : "built in"})`;
 }
 
 function statusText(line: NutritionLine): string {
@@ -223,6 +242,7 @@ export function panelOf(
     ...(line.estimate ? { estimate: true } : {}),
     ...(sourceText(line) ? { source: sourceText(line) } : {}),
     ...(line.added ? { added: true } : {}),
+    ...(plainText(line) ? { plain: plainText(line) } : {}),
   }));
   const percent = Math.floor(result.coverage.byWeight * 100 + 1e-9);
   const page = pagePanelOf(recipe.nutrition, rows);
@@ -250,7 +270,9 @@ export function panelOf(
 
 /**
  * The recipe page's Nutrition panel, or none when no line counts (a label
- * of zeros would say something false).
+ * of zeros would say something false). A recipe with alternatives carries
+ * the label on each path of picks (59a, `choices`): the default path's is
+ * the panel itself.
  */
 export function nutritionPanelOf(
   recipe: PanelRecipe,
@@ -259,7 +281,143 @@ export function nutritionPanelOf(
   if (!recipe.ingredients?.length) return undefined;
   const result = recipeNutrition(recipe, tables);
   if (result.coverage.counted === 0) return undefined;
-  return panelOf(recipe, result);
+  return withChoices(panelOf(recipe, result), recipe, tables, result);
+}
+
+// --- the label on each path of picks (59a, Roger's b02) --------------------
+
+/**
+ * Every combination of picks, when there are at most `NUTRITION_PATHS_MAX`;
+ * else the default and each set's other options with the rest on their
+ * first. The default path first.
+ */
+function pathPicks(choices: Choices): { picks: Picks[]; every: boolean } {
+  const count = choices.sets.reduce(
+    (product, set) => product * set.options.length,
+    1,
+  );
+  const first: Picks = Object.fromEntries(
+    choices.sets.map((set) => [set.key, set.options[0].slug]),
+  );
+  if (count <= NUTRITION_PATHS_MAX) {
+    let all: Picks[] = [{}];
+    for (const set of choices.sets) {
+      all = all.flatMap((picks) =>
+        set.options.map((option) => ({ ...picks, [set.key]: option.slug })),
+      );
+    }
+    return { picks: all, every: true };
+  }
+  const picks: Picks[] = [first];
+  for (const set of choices.sets) {
+    for (const option of set.options.slice(1)) {
+      picks.push({ ...first, [set.key]: option.slug });
+    }
+  }
+  return { picks, every: false };
+}
+
+/** What one option's own lines add to a serving on a path. */
+function optionShare(
+  result: RecipeNutrition,
+  lines: readonly number[],
+): NutritionOptionShare {
+  const own = new Set(lines);
+  const sum = Object.fromEntries(
+    COMPARE_NUTRIENTS.map((nutrient) => [nutrient, 0]),
+  ) as Record<CompareNutrient, number>;
+  let counted = 0;
+  let of = 0;
+  for (const line of result.lines) {
+    if (!own.has(line.index) || line.status === "heading") continue;
+    if (line.status === "choice-skipped") continue;
+    of++;
+    if (line.status !== "counted" || !line.amounts) continue;
+    counted++;
+    for (const nutrient of COMPARE_NUTRIENTS) {
+      sum[nutrient] += line.amounts[nutrient];
+    }
+  }
+  const perServing = Object.fromEntries(
+    COMPARE_NUTRIENTS.map((nutrient) => [
+      nutrient,
+      roundByUnit(
+        NUTRIENT_UNITS[nutrient],
+        sum[nutrient] / result.servings.count,
+      ),
+    ]),
+  ) as Record<CompareNutrient, number>;
+  return { perServing, counted, of };
+}
+
+/**
+ * `data` with the label on each path of `recipe`'s picks (59a): worked out
+ * here, on the server, so the client swaps numbers when the reader picks,
+ * and "Compare options" reads each option's share, without the seed.
+ * `result` is the default path's, already worked out.
+ */
+export function withChoices(
+  data: NutritionPanelData,
+  recipe: PanelRecipe,
+  tables: NutritionTables,
+  result: RecipeNutrition,
+): NutritionPanelData {
+  const choices = readChoices(recipe);
+  if (choices.sets.length === 0) return data;
+  const sets: NutritionChoicesData["sets"] = choices.sets.map((set) => ({
+    key: set.key,
+    label: set.label,
+    options: set.options.map((option) => ({
+      slug: option.slug,
+      label: option.label,
+    })),
+  }));
+  const { picks, every } = pathPicks(choices);
+  const defaultKey = nutritionPathKey(sets);
+  const shownLines = new Set(data.lines.map((line) => line.line));
+  const extra = new Map<number, NutritionPanelLine>();
+  const paths: Record<string, NutritionPathLabel> = {};
+  for (const pick of picks) {
+    const key = nutritionPathKey(sets, pick);
+    const onPath =
+      key === defaultKey ? result : recipeNutrition(recipe, tables, pick);
+    const panel = key === defaultKey ? data : panelOf(recipe, onPath);
+    for (const line of panel.lines) {
+      if (!shownLines.has(line.line)) extra.set(line.line, line);
+    }
+    const options: Record<string, NutritionOptionShare> = {};
+    for (const set of choices.sets) {
+      const option =
+        set.options.find((each) => each.slug === pick[set.key]) ??
+        set.options[0];
+      options[set.key] = optionShare(onPath, option.ingredientLines);
+    }
+    paths[key] = {
+      servings: panel.servings,
+      perServing: Object.fromEntries(
+        panel.rows.map((row) => [row.key, row.perServing]),
+      ),
+      /* To a hundredth: the scaler rounds again, and the page stays small. */
+      total: Object.fromEntries(
+        panel.rows.map((row) => [row.key, Math.round(row.total * 100) / 100]),
+      ),
+      coverage: panel.coverage,
+      addedFrom: panel.addedFrom,
+      modelEstimate: panel.modelEstimate,
+      lines: panel.lines.map((line) => line.line),
+      ...(panel.page?.compare ? { pageCompare: panel.page.compare } : {}),
+      options,
+    };
+  }
+  return {
+    ...data,
+    choices: {
+      sets,
+      paths,
+      every,
+      lines: [...extra.values()].sort((a, b) => a.line - b.line),
+    },
+  };
 }
 
 // --- the model's values, laid over the bank (the edit page, the CLI) ------
@@ -305,20 +463,25 @@ export function modelEntryOf(
  * ≈ Model (`NutritionTables.pending`).
  */
 export function withModelValues(
-  entries: readonly NutritionBankEntry[],
+  stored: NutritionBank | readonly NutritionBankEntry[],
   values: readonly ModelValues[],
 ): { nutrition: NutritionTable; pending: Set<string> } {
-  const bank = nutritionTableOf(entries);
+  const read: NutritionBank = Array.isArray(stored)
+    ? { entries: stored as readonly NutritionBankEntry[] }
+    : (stored as NutritionBank);
+  const entries = read.entries;
+  const defaults = read.defaults ?? {};
+  const bank = nutritionTableOf(entries, defaults);
   const laid = values.flatMap((each) => {
     const entry = modelEntryOf(bank, each);
     return entry ? [entry] : [];
   });
   const pending = new Set(laid.map((entry) => entry.key));
   return {
-    nutrition: nutritionTableOf([
-      ...entries.filter((entry) => !pending.has(entry.key)),
-      ...laid,
-    ]),
+    nutrition: nutritionTableOf(
+      [...entries.filter((entry) => !pending.has(entry.key)), ...laid],
+      defaults,
+    ),
     pending,
   };
 }

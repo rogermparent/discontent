@@ -8,12 +8,14 @@ import { curationContextFor } from "recipe-editor/controller/apiContext";
 import {
   gramsBankRows,
   nutritionBankRows,
+  nutritionDefaultRows,
   readGramsBankChecked,
   readNutritionBankChecked,
 } from "recipe-editor/controller/curation/conversions";
 import { SettingsCard } from "../../SettingsCard";
 import { ConversionsEditor } from "./ConversionsEditor";
 import { NutritionEditor } from "./NutritionEditor";
+import { PlainNamesEditor } from "./PlainNamesEditor";
 
 export const dynamic = "force-dynamic";
 
@@ -70,7 +72,15 @@ export default async function ConversionsPage() {
               hand (or restore it from git) before changing anything here.
             </p>
           ) : null}
-          <NutritionEditor initialRows={nutritionBankRows(nutrition.entries)} />
+          <div className="flex flex-col gap-6">
+            {/* 59a: what a plain "butter" or "milk" counts as. */}
+            <PlainNamesEditor
+              initialRows={nutritionDefaultRows(nutrition.defaults)}
+            />
+            <NutritionEditor
+              initialRows={nutritionBankRows(nutrition.entries)}
+            />
+          </div>
         </SettingsCard>
       </PageSection>
     </PageMain>

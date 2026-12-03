@@ -17,7 +17,9 @@ import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import {
   NUTRITION_BANK_FILE,
   readNutritionBankText,
+  type NutritionBank,
   type NutritionBankEntry,
+  type NutritionBankRead,
 } from "../../util/nutritionBank";
 
 export function nutritionBankPath(contentDirectory: string): string {
@@ -28,10 +30,7 @@ export function nutritionBankPath(contentDirectory: string): string {
   );
 }
 
-/** The person's entries, or none. */
-export async function readNutritionBankEntries(
-  contentDirectory: string = getContentDirectory(),
-): Promise<NutritionBankEntry[]> {
+async function readBank(contentDirectory: string): Promise<NutritionBankRead> {
   try {
     const raw = await readFile(
       /*turbopackIgnore: true*/ nutritionBankPath(contentDirectory),
@@ -41,18 +40,40 @@ export async function readNutritionBankEntries(
     if (read.problem) {
       console.warn(`The nutrition bank: ${read.problem}; the rest is read.`);
     }
-    return read.entries;
+    return read;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { entries: [], defaults: {} };
+    }
     throw error;
   }
 }
 
-/** For a page: the entries, or none (the seed alone) when the file can't be read, said in the log. */
-export function nutritionBankOrSeed(error: unknown): NutritionBankEntry[] {
+/**
+ * The person's entries and plain-name choices (59a), or none: what
+ * `nutritionTableOf(bank.entries, bank.defaults)` lays over the seed. A
+ * label reads this, never the entries alone, or a choice in Settings ›
+ * Conversions › Nutrition would be missed.
+ */
+export async function readNutritionBankData(
+  contentDirectory: string = getContentDirectory(),
+): Promise<NutritionBank> {
+  const read = await readBank(contentDirectory);
+  return { entries: read.entries, defaults: read.defaults };
+}
+
+/** The person's entries alone, or none (Settings' list; a label reads `readNutritionBankData`). */
+export async function readNutritionBankEntries(
+  contentDirectory: string = getContentDirectory(),
+): Promise<NutritionBankEntry[]> {
+  return (await readBank(contentDirectory)).entries;
+}
+
+/** For a page: an empty bank (the seed alone) when the file can't be read, said in the log. */
+export function nutritionBankOrSeed(error: unknown): NutritionBank {
   console.error(
     "The nutrition bank could not be read; the built-in seed stands in.",
     error,
   );
-  return [];
+  return { entries: [], defaults: {} };
 }

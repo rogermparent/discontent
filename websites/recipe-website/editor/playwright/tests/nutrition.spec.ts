@@ -437,3 +437,192 @@ test.describe("Settings › Conversions › Nutrition (58b)", () => {
     await expect(page.getByTestId("nutrition-bank-row")).toHaveCount(0);
   });
 });
+
+/** 59a: a crust of butter or of oil, a set the reader picks from. */
+const CRUST = {
+  slug: "butter-or-oil-crust",
+  name: "Butter or Oil Crust",
+  recipeYield: "4 servings",
+  tags: ["side"],
+  ingredients: [
+    "2 cups all-purpose flour",
+    { ingredient: "For the butter crust", type: "heading", choice: "Fat" },
+    "1/2 cup butter",
+    { ingredient: "For the oil crust", type: "heading", choice: "Fat" },
+    "1/4 cup olive oil",
+  ],
+  instructions: [
+    { text: "Mix the flour with a pinch of salt." },
+    {
+      name: "Butter crust",
+      choice: "Fat",
+      instructions: [{ text: "Cut in the butter." }],
+    },
+    {
+      name: "Oil crust",
+      choice: "Fat",
+      instructions: [{ text: "Stir in the oil." }],
+    },
+    { text: "Roll out and bake." },
+  ],
+};
+
+async function writeCrust(request: APIRequestContext, token: string) {
+  const response = await request.post("/api/recipes", {
+    headers: { authorization: `Bearer ${token}` },
+    data: CRUST,
+  });
+  expect(response.status()).toBe(201);
+}
+
+test.describe("Nutrition choices (59a)", () => {
+  test.beforeEach(async ({ resetData }) => {
+    await resetData("three-recipes");
+  });
+
+  test("the label follows the reader's pick, and Compare options sets the options side by side", async ({
+    page,
+    request,
+    createApiToken,
+  }) => {
+    await writeCrust(request, await createApiToken());
+    await page.goto(`/recipe/${CRUST.slug}`);
+    const fat = page.getByRole("group", { name: "Fat", exact: true });
+    const oil = fat.getByRole("radio", { name: "Oil crust", exact: true });
+    await expectHydrated(oil);
+    const toggle = page.getByTestId("nutrition-toggle");
+    /* The default path: the butter crust. */
+    await expect(toggle).toHaveText("420 kcal a serving");
+    await toggle.click();
+    await expect(page.getByTestId("nutrition-worked-kcal")).toHaveText("420");
+    await expect(page.getByTestId("nutrition-counted-with")).toHaveText(
+      "Counted with Butter crust (Fat).",
+    );
+
+    /* Pick the oil crust: the label, its details and the button follow. */
+    await oil.click();
+    await expect(toggle).toHaveText("330 kcal a serving");
+    await expect(page.getByTestId("nutrition-worked-kcal")).toHaveText("330");
+    await expect(page.getByTestId("nutrition-worked-cholesterol")).toHaveText(
+      "0 mg",
+    );
+    await expect(page.getByTestId("nutrition-counted-with")).toHaveText(
+      "Counted with Oil crust (Fat).",
+    );
+    await page.getByText("How this was worked out").click();
+    const lines = page.getByTestId("nutrition-line");
+    await expect(lines).toHaveCount(2);
+    await expect(lines.nth(1)).toContainText("1/4 cup olive oil");
+
+    /* Compare options: each option's own share of a serving, and the label with it. */
+    await page.getByText("Compare options", { exact: true }).click();
+    const compare = page.getByRole("table", { name: "Fat", exact: true });
+    await expect(
+      compare.getByRole("columnheader", { name: "Protein" }),
+    ).toBeVisible();
+    const butterRow = compare.getByRole("row", { name: /^Butter crust/ });
+    const oilRow = compare.getByRole("row", { name: /^Oil crust/ });
+    await expect(butterRow.getByRole("cell")).toHaveText([
+      "200",
+      "0 g",
+      "23 g",
+      "0 g",
+      "420",
+    ]);
+    await expect(oilRow.getByRole("cell")).toHaveText([
+      "110",
+      "0 g",
+      "13 g",
+      "0 g",
+      "330",
+    ]);
+    await expect(oilRow).toHaveAttribute("data-picked", "true");
+    await axeClean(page);
+
+    /* Back to butter: the label follows again. */
+    await fat.getByRole("radio", { name: "Butter crust", exact: true }).click();
+    await expect(page.getByTestId("nutrition-worked-kcal")).toHaveText("420");
+    await expect(butterRow).toHaveAttribute("data-picked", "true");
+  });
+
+  test("Settings › Plain names mean: a select saves, and the label counts it", async ({
+    page,
+    request,
+    createApiToken,
+  }) => {
+    await writeCrust(request, await createApiToken());
+    await page.goto("/");
+    await signIn(page);
+    await page.goto(`/recipe/${CRUST.slug}`);
+    const toggle = page.getByTestId("nutrition-toggle");
+    await expectHydrated(toggle);
+    await toggle.click();
+    await expect(page.getByTestId("nutrition-worked-sodium")).toHaveText(
+      "184 mg",
+    );
+
+    await page.goto("/settings/conversions");
+    const butter = page.getByRole("combobox", { name: "Butter", exact: true });
+    await expectHydrated(butter);
+    await expect(butter).toHaveText("Salted (built in)");
+    await axeClean(page);
+    await butter.click();
+    await page.getByRole("option", { name: "Unsalted", exact: true }).click();
+    const status = page.getByTestId("plain-names").getByRole("status");
+    await expect(status).toHaveText("Plain “butter” now counts as unsalted.");
+    await expect(butter).toHaveText("Unsalted");
+    await expect(page.getByText("USDA: Butter, without salt")).toBeVisible();
+
+    /* Kept: the page reads it back, and the recipe's label counts it. */
+    await page.reload();
+    await expect(
+      page.getByRole("combobox", { name: "Butter", exact: true }),
+    ).toHaveText("Unsalted");
+    await page.goto(`/recipe/${CRUST.slug}`);
+    await expectHydrated(page.getByTestId("nutrition-toggle"));
+    await expect(page.getByTestId("nutrition-worked-sodium")).toHaveText(
+      "4 mg",
+    );
+    await page.getByText("How this was worked out").click();
+    await expect(page.getByTestId("nutrition-line").nth(1)).toContainText(
+      "plain “butter” is unsalted (your choice)",
+    );
+  });
+
+  test("Compare options on the edit page's Add nutrition panel", async ({
+    page,
+    request,
+    createApiToken,
+  }) => {
+    await writeCrust(request, await createApiToken());
+    await page.goto(`/recipe/${CRUST.slug}/edit`);
+    await fillSignInForm(page);
+    await markdownEditorReady(page, "description");
+    const open = page.getByRole("button", {
+      name: "Add nutrition",
+      exact: true,
+    });
+    await expectHydrated(open);
+    await open.click();
+    const panel = page.getByTestId("nutrition-add-panel");
+    await expect(panel).toBeVisible();
+    await panel.getByText("Compare options", { exact: true }).click({
+      timeout: 30_000,
+    });
+    const compare = panel.getByRole("table", { name: "Fat", exact: true });
+    await expect(
+      compare.getByRole("columnheader", { name: "Protein" }),
+    ).toBeVisible();
+    await expect(
+      compare.getByRole("row", { name: /^Butter crust/ }).getByRole("cell"),
+    ).toHaveText(["200", "0 g", "23 g", "0 g", "420"]);
+    await expect(
+      compare.getByRole("row", { name: /^Oil crust/ }).getByRole("cell"),
+    ).toHaveText(["110", "0 g", "13 g", "0 g", "330"]);
+    /* Every combination is worked out here: no first-options note. */
+    await expect(panel.getByTestId("nutrition-compare-fallback")).toHaveCount(
+      0,
+    );
+    await axeClean(page);
+  });
+});

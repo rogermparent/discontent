@@ -29,9 +29,9 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { Recipe } from "recipe-website-common/controller/types";
 import { readGramsBankEntries } from "recipe-website-common/controller/data/readGramsBank";
-import { readNutritionBankEntries } from "recipe-website-common/controller/data/readNutritionBank";
+import { readNutritionBankData } from "recipe-website-common/controller/data/readNutritionBank";
 import { gramsTableOf } from "recipe-website-common/util/gramsBank";
-import { nutritionTableOf } from "recipe-website-common/util/nutritionBank";
+import { nutritionTableOfBank } from "recipe-website-common/util/nutritionBank";
 import {
   amountWords,
   planDays,
@@ -125,8 +125,8 @@ async function main() {
   const started = Date.now();
   const tables = {
     grams: gramsTableOf(await readGramsBankEntries(contentDirectory)),
-    nutrition: nutritionTableOf(
-      await readNutritionBankEntries(contentDirectory),
+    nutrition: nutritionTableOfBank(
+      await readNutritionBankData(contentDirectory),
     ),
   };
 

@@ -28,10 +28,10 @@
  */
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import { readGramsBankEntries } from "recipe-website-common/controller/data/readGramsBank";
-import { readNutritionBankEntries } from "recipe-website-common/controller/data/readNutritionBank";
+import { readNutritionBankData } from "recipe-website-common/controller/data/readNutritionBank";
 import { fold } from "recipe-website-common/util/fold";
 import { gramsTableOf } from "recipe-website-common/util/gramsBank";
-import { nutritionTableOf } from "recipe-website-common/util/nutritionBank";
+import { nutritionTableOfBank } from "recipe-website-common/util/nutritionBank";
 import {
   DEFAULT_SLOTS,
   PLAN_ABOUT,
@@ -1068,15 +1068,15 @@ export async function readDaysPool(
     );
     return [];
   };
-  const [gramsEntries, nutritionEntries] = await Promise.all([
+  const [gramsEntries, nutritionBank] = await Promise.all([
     readGramsBankEntries(run.ctx.contentDirectory).catch(unread("grams")),
-    readNutritionBankEntries(run.ctx.contentDirectory).catch(
-      unread("nutrition"),
-    ),
+    readNutritionBankData(run.ctx.contentDirectory).catch((error) => ({
+      entries: unread("nutrition")(error),
+    })),
   ]);
   const tables = {
     grams: gramsTableOf(gramsEntries),
-    nutrition: nutritionTableOf(nutritionEntries),
+    nutrition: nutritionTableOfBank(nutritionBank),
   };
   const kept = new Set([...keep, ...components.map((each) => each.slug)]);
   const tags = new Set([...POOL_TAGS, ...(desserts ? ["dessert"] : [])]);
