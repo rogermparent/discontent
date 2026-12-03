@@ -26,6 +26,12 @@
  *   (51b, D1; 54c): what the ask is for — all but organize and any run as
  *   plans in code — or `auto` for a guess.
  *   Unset: the open loop, as before.
+ * - `--wish "must: no dairy"` / `--wish "nice: under 30 minutes"`
+ *   (58d, D11; repeatable, bare words are must) runs an online search with
+ *   these wishes as written, as `/curator`'s "Run again with these wishes"
+ *   does: no wish is read from the words. It implies `--intent online`
+ *   (another intent is refused); with `--run` the follow-up searches again
+ *   with them. The editor checks them (at most 12, each 1–80 characters).
  * - `--hold` (51e) holds the run's writes for review, as the curator page's
  *   runs do: they wait in `/curator` (and `/api/agent/<id>/review`) and
  *   nothing is written until they are approved. Without it the CLI writes
@@ -68,6 +74,7 @@ import {
   type ReviewNoteVerdict,
 } from "../../controller/agent/reviewNotes";
 import type { AddReviewNoteResult } from "../../controller/agent/reviewNoteStore";
+import { wishFromFlag } from "../../controller/agent/wishes";
 import { readTextInput } from "../input";
 import {
   VERBOSE_OPTION,
@@ -186,9 +193,10 @@ export async function agentAsk(
 export const agentCommand: CommandDef<AgentRunOutcome> = {
   name: "agent",
   usage:
-    'recipes agent ("<ask>" | --ask-file <file|->) [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto] [--hold] [--claude] [--verbose] [--json]\nrecipes agent note <run> --verdict approved|left-for-you|rerun|miss (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you] [--json]',
+    'recipes agent ("<ask>" | --ask-file <file|->) [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto] [--wish "must: <wish>" | "nice: <wish>" …] [--hold] [--claude] [--verbose] [--json]\nrecipes agent note <run> --verdict approved|left-for-you|rerun|miss (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you] [--json]',
   options: {
     run: { type: "string" },
+    wish: { type: "string", multiple: true },
     "ask-file": { type: "string" },
     intent: { type: "string" },
     "max-turns": { type: "string" },
@@ -217,12 +225,20 @@ export const agentCommand: CommandDef<AgentRunOutcome> = {
       throw new UsageError("--max-turns takes a whole number from 1 to 40.");
     }
     const runId = stringOption(options, "run");
-    const intent = stringOption(options, "intent");
-    if (intent !== undefined && !isAgentIntentChoice(intent)) {
+    const asked = stringOption(options, "intent");
+    if (asked !== undefined && !isAgentIntentChoice(asked)) {
       throw new UsageError(
-        `--intent takes ${AGENT_INTENT_CHOICES.join(", ")} — not "${intent}".`,
+        `--intent takes ${AGENT_INTENT_CHOICES.join(", ")} — not "${asked}".`,
       );
     }
+    /* 58d: wishes as written, for an online search (the editor checks them). */
+    const wishes = stringListOption(options, "wish").map(wishFromFlag);
+    if (wishes.length > 0 && asked !== undefined && asked !== "online") {
+      throw new UsageError(
+        `--wish goes with a search online: leave --intent out, or say --intent online (not "${asked}").`,
+      );
+    }
+    const intent = wishes.length > 0 ? "online" : asked;
     return backend.runAgent(
       {
         prompt,
@@ -232,6 +248,7 @@ export const agentCommand: CommandDef<AgentRunOutcome> = {
           ? { newerWebTools: true }
           : {}),
         ...(intent ? { intent } : {}),
+        ...(wishes.length > 0 ? { wishes } : {}),
         /* 51e: hold its writes for the review (the curator page's way). */
         ...(booleanOption(options, "hold") ? { hold: true } : {}),
         /* 51e: Claude where the editor has it beside a local model. */

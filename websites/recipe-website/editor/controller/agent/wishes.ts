@@ -1,0 +1,883 @@
+/**
+ * Wishes as a construct (58d, D11; Roger's 57 d01 note): what an ask wants
+ * of its recipes, each a `Wish` the person can see, edit and run again with
+ * — chips on `/curator` (`src/curator/WishChips.tsx`).
+ *
+ * - **must** — every pick meets it (57e's rule for a follow-up's wishes);
+ *   a page that misses one is left out and said.
+ * - **nice** — weighed by the pick, and may be missed (53e's close pick,
+ *   marked with what it misses). A first search's wishes are nice, a
+ *   follow-up's own are must (Dd1, as 53e and 57e had it).
+ *
+ * The model reads an ask's wishes as short phrases; code settles the rest:
+ * what each is about and, where it can read one, its value (`readWish`:
+ * "at least 30 g protein", "under 600 calories", "no dairy", "vegetarian",
+ * "skip breakfast"). Nutrients are read for 58e1's planner; the online
+ * judge gets the text. `slot`, `days`, `leftovers` and `component` are for
+ * 58e1's whole-day plans: online keeps them as text criteria.
+ *
+ * A follow-up's changes are proposals (`mergeWishes`): added, dropped
+ * (struck through) or changed (was → now). The run already used them; the
+ * person can flip one back and run again. A run given wishes
+ * (`spec.wishes`, checked by `checkWishes` — never trusted) uses them as
+ * written, without reading the ask's words for them again.
+ *
+ * Pure: the page imports it too.
+ */
+import { fold } from "recipe-website-common/util/fold";
+
+export const WISH_KINDS = ["must", "nice"] as const;
+export type WishKind = (typeof WISH_KINDS)[number];
+
+export const WISH_ABOUTS = [
+  "ingredient",
+  "diet",
+  "course",
+  "nutrient",
+  "slot",
+  "days",
+  "leftovers",
+  "component",
+  "count",
+  "other",
+] as const;
+export type WishAbout = (typeof WISH_ABOUTS)[number];
+
+export const WISH_OPS = [
+  "at least",
+  "at most",
+  "between",
+  "is",
+  "not",
+] as const;
+export type WishOp = (typeof WISH_OPS)[number];
+
+export const WISH_BY = ["ask", "you", "follow-up"] as const;
+export type WishBy = (typeof WISH_BY)[number];
+
+export const WISH_STATES = [
+  "proposed-add",
+  "proposed-drop",
+  "proposed-change",
+] as const;
+export type WishState = (typeof WISH_STATES)[number];
+
+/**
+ * The nutrients a wish can name (D2's full label), as 58a's label keys
+ * them.
+ */
+export const WISH_NUTRIENTS = [
+  "kcal",
+  "fat",
+  "satFat",
+  "cholesterol",
+  "sodium",
+  "carbs",
+  "fiber",
+  "sugar",
+  "addedSugar",
+  "protein",
+  "potassium",
+  "calcium",
+  "iron",
+] as const;
+export type WishNutrient = (typeof WISH_NUTRIENTS)[number];
+
+/** What code read of a wish's words (Dd2). */
+export interface WishValue {
+  op: WishOp;
+  /** The number ("30" of "at least 30 g protein"); the lower one of `between`. */
+  amount?: number;
+  /** `between`'s upper number. */
+  upTo?: number;
+  /** "g", "mg", "kcal", "%", "days", "meals"… */
+  unit?: string;
+  nutrient?: WishNutrient;
+  /** The thing it is about: "dairy", "breakfast", "vegetarian", "potatoes". */
+  item?: string;
+}
+
+export interface Wish {
+  /** Unique within its list ("w1", "w2", …). */
+  id: string;
+  text: string;
+  kind: WishKind;
+  about: WishAbout;
+  value?: WishValue;
+  /** Who set it: read from the ask, yours on a chip, or a follow-up's. */
+  by: WishBy;
+  /** A follow-up's change (Dd3), shown marked; the run used it. */
+  state?: WishState;
+  /** A changed wish's earlier words. */
+  was?: string;
+}
+
+/** At most this many wishes a run takes. */
+export const WISHES_MAX = 12;
+/** At most this many characters a wish's words are. */
+export const WISH_TEXT_MAX = 80;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/** A wish's words, whitespace collapsed, or `undefined` when empty. */
+function cleanWords(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.replace(/\s+/g, " ").trim();
+  return text || undefined;
+}
+
+/** A wish's text as a key: folded words only ("No dairy." = "no dairy"). */
+export function wishKey(text: string): string {
+  return fold(text)
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/* ------------------------------------------------------------------ */
+/* Reading a wish's words in code                                       */
+/* ------------------------------------------------------------------ */
+
+const NUMBER_WORDS: Readonly<Record<string, number>> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+};
+const NUMBER =
+  "(\\d+(?:\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)";
+
+function numberOf(word: string): number {
+  return /^\d/.test(word) ? Number(word) : NUMBER_WORDS[word];
+}
+
+/** Each nutrient's words, most specific first (added sugar before sugar). */
+const NUTRIENT_WORDS: readonly [WishNutrient, RegExp][] = [
+  ["addedSugar", /\badded sugars?\b/],
+  ["satFat", /\bsat(?:urated)?\.? fats?\b/],
+  ["kcal", /\b(?:k?cals?|calories?|energy)\b/],
+  ["protein", /\bproteins?\b/],
+  ["carbs", /\b(?:carbs?|carbohydrates?)\b/],
+  ["fiber", /\bfib(?:er|re)s?\b/],
+  ["sugar", /\bsugars?\b/],
+  ["sodium", /\b(?:sodium|salt)\b/],
+  ["cholesterol", /\bcholesterol\b/],
+  ["potassium", /\bpotassium\b/],
+  ["calcium", /\bcalcium\b/],
+  ["iron", /(?<!cast[- ])\biron\b/],
+  ["fat", /\bfats?\b/],
+];
+
+const AT_LEAST =
+  /\b(?:at least|min(?:imum)?|over|more than|above|no less than|or more|plus)\b|>=?|≥|\d\s*\+/;
+const AT_MOST =
+  /\b(?:at most|max(?:imum)?|under|less than|below|no more than|up to|fewer than|or less|or fewer|tops)\b|<=?|≤/;
+const HIGH = /\b(?:high|rich|packed|loaded)\b/;
+const LOW = /\b(?:low|light|reduced)\b/;
+const NONE = /\b(?:no|zero|without|free)\b/;
+
+/** "30 g", "600 calories", "2,300mg", "10%": the number and its unit. */
+const AMOUNT =
+  /(\d+(?:[.,]\d+)*)\s*(k?cal(?:orie)?s?|kcals?|calories?|g\b|grams?|gr\b|mg\b|milligrams?|%)?/;
+const BETWEEN =
+  /\bbetween\s+(\d+(?:[.,]\d+)?)\s*[a-z%]*\s+and\s+(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*(?:-|–|to)\s*(\d+(?:[.,]\d+)?)/;
+
+function unitOf(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  if (/^(?:k?cal|calor)/.test(raw)) return "kcal";
+  if (/^(?:mg|milli)/.test(raw)) return "mg";
+  if (raw === "%") return "%";
+  return "g";
+}
+
+const amountNumber = (raw: string) => Number(raw.replace(/,/g, ""));
+
+/** A nutrient wish's value, if the words name a nutrient and say how much. */
+function nutrientValue(words: string): WishValue | undefined {
+  const found = NUTRIENT_WORDS.find(([, pattern]) => pattern.test(words));
+  if (!found) return undefined;
+  const nutrient = found[0];
+  const between = BETWEEN.exec(words);
+  const amount = AMOUNT.exec(words.replace(/\b(\d+)\s*(?:-|–)\s*day\b/g, ""));
+  /* "-free" and "no …" say none of it ("no added sugar", "sugar-free"). */
+  if (
+    !amount &&
+    (/\bfree\b/.test(words) || /^(?:no|zero|without)\b/.test(words))
+  ) {
+    return { op: "not", nutrient };
+  }
+  if (between) {
+    const low = amountNumber(between[1] ?? between[3]);
+    const high = amountNumber(between[2] ?? between[4]);
+    /* The unit said last: "between 20 and 30 g protein". */
+    const unit = unitOf(
+      [
+        ...words.matchAll(
+          /\d\s*(k?cal(?:orie)?s?|kcals?|g\b|grams?|mg\b|milligrams?|%)/g,
+        ),
+      ].at(-1)?.[1],
+    );
+    return {
+      op: "between",
+      amount: Math.min(low, high),
+      upTo: Math.max(low, high),
+      ...(unit ? { unit } : nutrient === "kcal" ? { unit: "kcal" } : {}),
+      nutrient,
+    };
+  }
+  const op: WishOp | undefined = AT_MOST.test(words)
+    ? "at most"
+    : AT_LEAST.test(words)
+      ? "at least"
+      : LOW.test(words)
+        ? "at most"
+        : HIGH.test(words)
+          ? "at least"
+          : NONE.test(words)
+            ? "not"
+            : amount
+              ? "is"
+              : undefined;
+  if (!op) return undefined;
+  const unit =
+    unitOf(amount?.[2]) ?? (amount && nutrient === "kcal" ? "kcal" : undefined);
+  return {
+    op,
+    ...(amount ? { amount: amountNumber(amount[1]) } : {}),
+    ...(unit ? { unit } : {}),
+    nutrient,
+  };
+}
+
+/** Diets, and the words that say each. */
+const DIETS: readonly [string, RegExp][] = [
+  ["vegan", /\b(?:vegan|plant[- ]based)\b/],
+  ["vegetarian", /\b(?:vegetarian|veggie|meatless|meat[- ]free)\b/],
+  ["pescatarian", /\bpesc[ae]tarian\b/],
+  ["keto", /\bketo(?:genic)?\b/],
+  ["paleo", /\bpaleo\b/],
+  ["whole30", /\bwhole ?30\b/],
+  ["kosher", /\bkosher\b/],
+  ["halal", /\bhalal\b/],
+];
+
+/** What a "free" or "no …" diet leaves out, as its singular. */
+const FREE_OF: Readonly<Record<string, string>> = {
+  dairy: "dairy",
+  gluten: "gluten",
+  nut: "nuts",
+  nuts: "nuts",
+  peanut: "peanuts",
+  peanuts: "peanuts",
+  egg: "eggs",
+  eggs: "eggs",
+  soy: "soy",
+  shellfish: "shellfish",
+  meat: "meat",
+  pork: "pork",
+  alcohol: "alcohol",
+  lactose: "lactose",
+  grain: "grains",
+  grains: "grains",
+};
+
+function dietValue(words: string): WishValue | undefined {
+  const free = /\b([a-z]+)[- ]free\b/.exec(words);
+  if (free && FREE_OF[free[1]]) return { op: "not", item: FREE_OF[free[1]] };
+  const no = /^(?:no|without|avoid|not?|zero)\s+([a-z]+)$/.exec(words);
+  if (no && FREE_OF[no[1]]) return { op: "not", item: FREE_OF[no[1]] };
+  const diet = DIETS.find(([, pattern]) => pattern.test(words));
+  return diet ? { op: "is", item: diet[0] } : undefined;
+}
+
+/** Meals and courses, singular. */
+const COURSES: Readonly<Record<string, string>> = {
+  breakfast: "breakfast",
+  breakfasts: "breakfast",
+  brunch: "brunch",
+  brunches: "brunch",
+  lunch: "lunch",
+  lunches: "lunch",
+  dinner: "dinner",
+  dinners: "dinner",
+  supper: "dinner",
+  suppers: "dinner",
+  snack: "snack",
+  snacks: "snack",
+  dessert: "dessert",
+  desserts: "dessert",
+  side: "side",
+  sides: "side",
+  main: "main",
+  mains: "main",
+  entree: "main",
+  entrees: "main",
+  appetizer: "appetizer",
+  appetizers: "appetizer",
+  starter: "appetizer",
+  starters: "appetizer",
+  soup: "soup",
+  soups: "soup",
+  salad: "salad",
+  salads: "salad",
+  drink: "drink",
+  drinks: "drink",
+};
+const COURSE_WORD = new RegExp(`\\b(${Object.keys(COURSES).join("|")})\\b`);
+const MEAL_SLOTS = new Set(["breakfast", "brunch", "lunch", "dinner", "snack"]);
+
+function slotValue(words: string): WishValue | undefined {
+  const meals = new RegExp(`\\b${NUMBER} meals? (?:a|per) day\\b`).exec(words);
+  if (meals) return { op: "is", amount: numberOf(meals[1]), unit: "meals" };
+  const course = COURSE_WORD.exec(words);
+  const slot = course ? COURSES[course[1]] : undefined;
+  if (!slot || !MEAL_SLOTS.has(slot)) return undefined;
+  if (
+    /\b(?:skip|skips|skipping|no|without|never|don'?t (?:eat|have|want))\b/.test(
+      words,
+    )
+  ) {
+    return { op: "not", item: slot };
+  }
+  if (
+    /\b(?:only|just|on weekends?|on weekdays?|every day|daily)\b/.test(words)
+  ) {
+    return { op: "is", item: slot };
+  }
+  return undefined;
+}
+
+const LEFTOVERS =
+  /\bleft ?overs?\b|\bcook once\b|\beat (?:it )?twice\b|\bbatch[- ]cook|\bmeal[- ]prep\b/;
+const COMPONENT =
+  /\bcomponents?\b|\bbig batch\b|\bbase (?:for|recipe)\b|\buse (?:it|that|them|the [a-z]+) (?:in|for|as)\b|\bin (?:two|three|four|several|multiple|\d+) (?:dishes|meals|recipes)\b/;
+
+function daysValue(words: string): WishValue | undefined {
+  const days = new RegExp(`\\b${NUMBER}[- ]days?\\b`).exec(words);
+  if (days) return { op: "is", amount: numberOf(days[1]), unit: "days" };
+  if (
+    /\b(?:a|the|this|next|whole|full) week\b|\bweekly\b|\b7 days\b/.test(words)
+  ) {
+    return { op: "is", amount: 7, unit: "days" };
+  }
+  if (/\bweekdays?\b|\bwork ?week\b/.test(words)) {
+    return { op: "is", amount: 5, unit: "days", item: "weekdays" };
+  }
+  if (/\bweekends?\b/.test(words)) {
+    return { op: "is", amount: 2, unit: "days", item: "weekend" };
+  }
+  return undefined;
+}
+
+function countValue(words: string): WishValue | undefined {
+  const match = new RegExp(
+    `^(?:(at least|at most|no more than|up to|under)\\s+)?${NUMBER}\\s+(recipes?|dishes|dish|cooks?|meals?|picks?)\\b`,
+  ).exec(words);
+  if (!match) return undefined;
+  const op: WishOp = !match[1]
+    ? "is"
+    : match[1] === "at least"
+      ? "at least"
+      : "at most";
+  return {
+    op,
+    amount: numberOf(match[2]),
+    unit: match[3] === "dishes" ? "dish" : match[3].replace(/s$/, ""),
+  };
+}
+
+const INGREDIENT_WITH =
+  /^(?:uses?|using|includes?|including|with|made with|contains?|has|have|featuring|features?)\s+(.+)$/;
+const INGREDIENT_WITHOUT =
+  /^(?:no|without|avoids?|not?|skip|skips|hold the)\s+(.+)$/;
+
+/**
+ * What a wish's words are about, and the value code reads of them (D11;
+ * 58d's Dd2). Nutrients first ("no added sugar", "under 600 calories",
+ * "high protein"), then diets ("vegetarian", "dairy-free", "no dairy"),
+ * meal slots ("skip breakfast", "two meals a day"), leftovers and
+ * components, days, counts, courses, ingredients ("uses chicken thighs",
+ * "no mushrooms"); anything else is `other`, its text the criterion.
+ */
+export function readWish(text: string): {
+  about: WishAbout;
+  value?: WishValue;
+} {
+  const words = fold(text)
+    .replace(/[^a-z0-9%.,+<>=≤≥'\s-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[.,]+$/, "");
+  const nutrient = nutrientValue(words);
+  /* "uses brown sugar" is an ingredient; "with at least 30 g protein" not. */
+  if (nutrient && !(INGREDIENT_WITH.test(words) && !/\d/.test(words))) {
+    return { about: "nutrient", value: nutrient };
+  }
+  const diet = dietValue(words);
+  if (diet) return { about: "diet", value: diet };
+  const slot = slotValue(words);
+  if (slot) return { about: "slot", value: slot };
+  if (LEFTOVERS.test(words)) return { about: "leftovers" };
+  if (COMPONENT.test(words)) return { about: "component" };
+  const days = daysValue(words);
+  if (days) return { about: "days", value: days };
+  const count = countValue(words);
+  if (count) return { about: "count", value: count };
+  const course = COURSE_WORD.exec(words);
+  if (course && words.split(" ").length <= 4) {
+    return { about: "course", value: { op: "is", item: COURSES[course[1]] } };
+  }
+  const without = INGREDIENT_WITHOUT.exec(words);
+  if (without) {
+    return { about: "ingredient", value: { op: "not", item: without[1] } };
+  }
+  const withIt = INGREDIENT_WITH.exec(words);
+  if (withIt) {
+    return { about: "ingredient", value: { op: "is", item: withIt[1] } };
+  }
+  return { about: "other" };
+}
+
+/** The next free id of `list` ("w4" after "w1"–"w3"). */
+function idMaker(list: readonly { id: string }[]): () => string {
+  let most = 0;
+  for (const wish of list) {
+    const match = /^w(\d+)$/.exec(wish.id);
+    if (match) most = Math.max(most, Number(match[1]));
+  }
+  return () => `w${++most}`;
+}
+
+/** A wish from words, its `about` and `value` read in code. */
+export function makeWish(
+  text: string,
+  { id, kind, by }: { id: string; kind: WishKind; by: WishBy },
+): Wish {
+  const read = readWish(text);
+  return {
+    id,
+    text,
+    kind,
+    about: read.about,
+    ...(read.value ? { value: read.value } : {}),
+    by,
+  };
+}
+
+/**
+ * The model's wishes (its `constraints`) as Wish objects (D11): words
+ * cleaned, deduped, at most `WISHES_MAX` of `WISH_TEXT_MAX` characters,
+ * each read in code (`readWish`).
+ */
+export function readWishes(
+  texts: unknown,
+  { by, kind }: { by: WishBy; kind: WishKind },
+): Wish[] {
+  if (!Array.isArray(texts)) return [];
+  const out: Wish[] = [];
+  const seen = new Set<string>();
+  for (const item of texts) {
+    let text = cleanWords(item);
+    if (!text) continue;
+    if (text.length > WISH_TEXT_MAX) {
+      text = `${text.slice(0, WISH_TEXT_MAX - 1).trimEnd()}…`;
+    }
+    const key = wishKey(text);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(makeWish(text, { id: `w${out.length + 1}`, kind, by }));
+    if (out.length >= WISHES_MAX) break;
+  }
+  return out;
+}
+
+/**
+ * Before 58d, wishes were words (the migration): an online outcome's
+ * `constraints` were weighed — nice, from the ask — and its `wishes` (57e)
+ * were the follow-up's, which every pick met — must.
+ */
+export function wishesFromStrings({
+  constraints,
+  wishes,
+}: {
+  constraints?: unknown;
+  wishes?: unknown;
+}): Wish[] {
+  const strings = (value: unknown) =>
+    (Array.isArray(value) ? value : []).flatMap((item) => {
+      const text = cleanWords(item);
+      return text ? [text.slice(0, WISH_TEXT_MAX)] : [];
+    });
+  const must = new Set(strings(wishes).map(wishKey));
+  const out: Wish[] = [];
+  const seen = new Set<string>();
+  for (const text of [...strings(constraints), ...strings(wishes)]) {
+    const key = wishKey(text);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const binds = must.has(key);
+    out.push(
+      makeWish(text, {
+        id: `w${out.length + 1}`,
+        kind: binds ? "must" : "nice",
+        by: binds ? "follow-up" : "ask",
+      }),
+    );
+    if (out.length >= WISHES_MAX) break;
+  }
+  return out;
+}
+
+/**
+ * A stored outcome's wishes, whichever shape it has: 58d's Wish objects
+ * (each checked — a run's own record, but read back), or the words before
+ * it (`wishesFromStrings`). Old runs still read.
+ */
+export function outcomeWishes(outcome: {
+  constraints?: unknown;
+  wishes?: unknown;
+}): Wish[] {
+  const list = outcome.wishes;
+  /* An empty list is a run that used none (58d review): its `constraints`
+   * were all framing, not chips. Before 58d it was never stored empty. */
+  if (Array.isArray(list) && list.every(isObject)) {
+    const checked = checkWishes(list, { keepStates: true });
+    return checked.ok ? checked.wishes : [];
+  }
+  return wishesFromStrings(outcome);
+}
+
+/** The wishes a run uses: none dropped, no proposal marks. */
+export function activeWishes(list: readonly Wish[]): Wish[] {
+  return list
+    .filter((wish) => wish.state !== "proposed-drop")
+    .map(({ state: _state, was: _was, ...wish }) => wish);
+}
+
+/** The words of the wishes every pick must meet. */
+export function mustTexts(list: readonly Wish[] | undefined): string[] {
+  return activeWishes(list ?? [])
+    .filter((wish) => wish.kind === "must")
+    .map((wish) => wish.text);
+}
+
+/** Words that only frame a wish's own ("uses", "with"), and plurals, gone. */
+const CORE_FILLER = new Set(
+  (
+    "uses use using used includes include including included with made " +
+    "contains contain containing has have having the a an of in on and its " +
+    "their some that which is are be"
+  ).split(" "),
+);
+
+/** A wish's own words, as a set to compare (Dd3: "uses potatoes" = "includes potatoes"). */
+function wishCore(text: string): string {
+  return [
+    ...new Set(
+      wishKey(text)
+        .split(" ")
+        .filter((word) => word && !CORE_FILLER.has(word))
+        .map((word) =>
+          word.length > 3 && /[^s]s$/.test(word) ? word.slice(0, -1) : word,
+        ),
+    ),
+  ]
+    .sort()
+    .join(" ");
+}
+
+/**
+ * A follow-up's wishes as proposals beside the earlier ones (D11; 58d's
+ * Dd3), from what `mergeFollowRead` settled (57d's Dd4, 57e's De1/De6):
+ *
+ * - `constraints` are what the run uses, in order; each is **must** when it
+ *   is in `wishes` (the follow-up's own, and those earlier follow-ups
+ *   added), else **nice** (the first ask's, weighed).
+ * - One the earlier wishes did not have (`added`) is **proposed-add** — or,
+ *   when it rewords an earlier one ("uses potatoes" for "includes
+ *   potatoes": the same words but for framing), **proposed-change** with the
+ *   earlier words as `was`, in its place: the run uses the new words alone.
+ * - An earlier wish the run no longer uses ("… instead", a new dish, the
+ *   cap) is **proposed-drop**, listed after the rest.
+ * - The rest keep their id and who set them; "dairy is fine now" is not
+ *   read as a drop (57d's Dd4), so "no dairy" stays — the chip is where to
+ *   remove it.
+ */
+export function mergeWishes(
+  earlier: readonly Wish[],
+  merged: {
+    constraints: readonly string[];
+    added: readonly string[];
+    wishes: readonly string[];
+  },
+): Wish[] {
+  const before = activeWishes(earlier);
+  const byKey = new Map(before.map((wish) => [wishKey(wish.text), wish]));
+  const addedKeys = new Set(merged.added.map(wishKey));
+  const mustKeys = new Set(merged.wishes.map(wishKey));
+  const used = new Set<string>();
+  /* A reworded earlier wish is replaced by its new words (`was`). */
+  const changed = new Map<string, Wish>();
+  for (const text of merged.added) {
+    const core = wishCore(text);
+    if (!core) continue;
+    const old = before.find(
+      (wish) =>
+        wishCore(wish.text) === core &&
+        wishKey(wish.text) !== wishKey(text) &&
+        ![...changed.values()].includes(wish),
+    );
+    if (old) changed.set(wishKey(text), old);
+  }
+  const replaced = new Set([...changed.values()].map((wish) => wish.id));
+  const nextId = idMaker(before);
+  const out: Wish[] = [];
+  for (const text of merged.constraints) {
+    const key = wishKey(text);
+    if (used.has(key)) continue;
+    const old = byKey.get(key);
+    if (old && replaced.has(old.id)) continue;
+    used.add(key);
+    const kind: WishKind = mustKeys.has(key) ? "must" : "nice";
+    const was = changed.get(key);
+    if (was) {
+      out.push({
+        ...makeWish(text, { id: was.id, kind, by: "follow-up" }),
+        state: "proposed-change",
+        was: was.text,
+      });
+    } else if (addedKeys.has(key) || !old) {
+      out.push({
+        ...makeWish(text, {
+          id: nextId(),
+          kind,
+          by: addedKeys.has(key) ? "follow-up" : "ask",
+        }),
+        ...(addedKeys.has(key) ? { state: "proposed-add" as const } : {}),
+      });
+    } else {
+      out.push({ ...old, kind });
+    }
+  }
+  for (const wish of before) {
+    if (used.has(wishKey(wish.text)) || replaced.has(wish.id)) continue;
+    out.push({ ...wish, state: "proposed-drop" });
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Checking wishes sent by a client                                     */
+/* ------------------------------------------------------------------ */
+
+const WISH_KEYS = new Set([
+  "id",
+  "text",
+  "kind",
+  "about",
+  "value",
+  "by",
+  "state",
+  "was",
+]);
+const VALUE_KEYS = new Set([
+  "op",
+  "amount",
+  "upTo",
+  "unit",
+  "nutrient",
+  "item",
+]);
+
+const among = <T extends string>(
+  list: readonly T[],
+  value: unknown,
+): value is T =>
+  typeof value === "string" && (list as readonly string[]).includes(value);
+
+/** Why a sent value is not a wish's `value`, or `undefined` when it is one. */
+function valueProblem(value: unknown): string | undefined {
+  if (!isObject(value)) return "is not an object";
+  for (const key of Object.keys(value)) {
+    if (!VALUE_KEYS.has(key)) return `has an unknown key "${key}"`;
+  }
+  if (!among(WISH_OPS, value.op)) {
+    return `op is ${WISH_OPS.map((op) => `"${op}"`).join(", ")}`;
+  }
+  for (const key of ["amount", "upTo"] as const) {
+    const number = value[key];
+    if (
+      number !== undefined &&
+      (typeof number !== "number" || !Number.isFinite(number) || number < 0)
+    ) {
+      return `${key} is a number, 0 or more`;
+    }
+  }
+  if (value.nutrient !== undefined && !among(WISH_NUTRIENTS, value.nutrient)) {
+    return `nutrient is one of ${WISH_NUTRIENTS.join(", ")}`;
+  }
+  for (const key of ["unit", "item"] as const) {
+    const text = value[key];
+    if (text !== undefined && (typeof text !== "string" || text.length > 40)) {
+      return `${key} is text of at most 40 characters`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Wishes sent by a client (`spec.wishes`, the page's chips, the CLI's
+ * `--wish`), checked on the server — never trusted (D11; 58d's Dd5): a list
+ * of at most `WISHES_MAX`, each an object of known keys with `text` (1–80
+ * characters, no control characters) and `kind` (`must` | `nice`); `by`,
+ * `about`, `value`, `state`, `id` and `was`, when sent, of the known
+ * shapes. Then code reads each wish's `about` and `value` again from its
+ * words (the client's are not used), a dropped proposal (`proposed-drop`)
+ * is left out — the run does not use it — the other marks are cleared
+ * (`keepStates` keeps them: a stored outcome read back), duplicate words go,
+ * and ids are made unique.
+ */
+export function checkWishes(
+  input: unknown,
+  { keepStates = false }: { keepStates?: boolean } = {},
+): { ok: true; wishes: Wish[] } | { ok: false; error: string } {
+  if (!Array.isArray(input)) {
+    return {
+      ok: false,
+      error: `wishes is a list of at most ${WISHES_MAX} wishes.`,
+    };
+  }
+  /* A stored outcome also holds a follow-up's dropped proposals, so it may
+   * pass the cap of the wishes a run takes (58d review). */
+  const cap = keepStates ? WISHES_MAX * 2 : WISHES_MAX;
+  if (input.length > cap) {
+    return {
+      ok: false,
+      error: `wishes has ${input.length} wishes, over the ${cap} a run takes.`,
+    };
+  }
+  const out: Wish[] = [];
+  const seenText = new Set<string>();
+  const seenIds = new Set<string>();
+  const pending: { wish: Wish; id?: string }[] = [];
+  for (const [index, item] of input.entries()) {
+    const where = `wish ${index + 1}`;
+    if (!isObject(item))
+      return { ok: false, error: `${where} is not an object.` };
+    for (const key of Object.keys(item)) {
+      if (!WISH_KEYS.has(key)) {
+        return { ok: false, error: `${where} has an unknown key "${key}".` };
+      }
+    }
+    if (typeof item.text !== "string") {
+      return { ok: false, error: `${where} has no text.` };
+    }
+    if (/[\u0000-\u001f\u007f]/.test(item.text.replace(/[\t\n\r]/g, " "))) {
+      return { ok: false, error: `${where} has a control character.` };
+    }
+    const text = cleanWords(item.text);
+    if (!text) return { ok: false, error: `${where} is empty.` };
+    if (text.length > WISH_TEXT_MAX) {
+      return {
+        ok: false,
+        error: `${where} is ${text.length} characters, over the ${WISH_TEXT_MAX}-character cap.`,
+      };
+    }
+    if (!among(WISH_KINDS, item.kind)) {
+      return { ok: false, error: `${where}'s kind is "must" or "nice".` };
+    }
+    if (item.by !== undefined && !among(WISH_BY, item.by)) {
+      return {
+        ok: false,
+        error: `${where}'s by is ${WISH_BY.map((by) => `"${by}"`).join(", ")}.`,
+      };
+    }
+    if (item.about !== undefined && !among(WISH_ABOUTS, item.about)) {
+      return {
+        ok: false,
+        error: `${where}'s about is one of ${WISH_ABOUTS.join(", ")}.`,
+      };
+    }
+    if (item.value !== undefined) {
+      const problem = valueProblem(item.value);
+      if (problem) return { ok: false, error: `${where}'s value ${problem}.` };
+    }
+    if (item.state !== undefined && !among(WISH_STATES, item.state)) {
+      return {
+        ok: false,
+        error: `${where}'s state is one of ${WISH_STATES.join(", ")}.`,
+      };
+    }
+    if (
+      item.was !== undefined &&
+      (typeof item.was !== "string" || item.was.length > WISH_TEXT_MAX)
+    ) {
+      return {
+        ok: false,
+        error: `${where}'s was is text of at most ${WISH_TEXT_MAX} characters.`,
+      };
+    }
+    if (
+      item.id !== undefined &&
+      (typeof item.id !== "string" || !/^[A-Za-z0-9_-]{1,32}$/.test(item.id))
+    ) {
+      return {
+        ok: false,
+        error: `${where}'s id is 1–32 letters, digits, "-" or "_".`,
+      };
+    }
+    if (item.state === "proposed-drop" && !keepStates) continue;
+    const key = wishKey(text);
+    if (!key || seenText.has(key)) continue;
+    seenText.add(key);
+    const wish = makeWish(text, {
+      id: "",
+      kind: item.kind,
+      by: among(WISH_BY, item.by) ? item.by : "you",
+    });
+    if (keepStates && among(WISH_STATES, item.state)) {
+      wish.state = item.state;
+      const was = cleanWords(item.was);
+      if (item.state === "proposed-change" && was) wish.was = was;
+    }
+    pending.push({
+      wish,
+      ...(typeof item.id === "string" ? { id: item.id } : {}),
+    });
+  }
+  for (const { wish, id } of pending) {
+    if (id && !seenIds.has(id)) {
+      wish.id = id;
+      seenIds.add(id);
+    }
+  }
+  const nextId = idMaker(pending.map(({ wish }) => wish));
+  for (const { wish } of pending) {
+    if (!wish.id) {
+      let id = nextId();
+      while (seenIds.has(id)) id = nextId();
+      wish.id = id;
+      seenIds.add(id);
+    }
+    out.push(wish);
+  }
+  return { ok: true, wishes: out };
+}
+
+/**
+ * A `--wish` as the CLI takes it: "must: no dairy", "nice: under 30
+ * minutes", or bare words (must: a wish you name is one you mean).
+ */
+export function wishFromFlag(flag: string): { text: string; kind: WishKind } {
+  const match = /^\s*(must|nice)\s*:\s*(.*)$/is.exec(flag);
+  return match
+    ? { text: match[2].trim(), kind: match[1].toLowerCase() as WishKind }
+    : { text: flag.trim(), kind: "must" };
+}

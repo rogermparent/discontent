@@ -682,6 +682,37 @@ const FOLLOW: RunStub = {
   ],
 };
 
+/*
+ * 58d (D11): FOLLOW as 58d stores it — its wishes as objects: the
+ * follow-up's own added (must), the first ask's "no dairy" dropped by it.
+ */
+const WISHED: RunStub = {
+  ...FOLLOW,
+  id: "01JD58D0W1SHES000000000001",
+  outcome: {
+    ...(FOLLOW.outcome as Record<string, unknown>),
+    wishes: [
+      {
+        id: "w2",
+        text: "made in the oven",
+        kind: "must",
+        about: "other",
+        by: "follow-up",
+        state: "proposed-add",
+      },
+      {
+        id: "w1",
+        text: "no dairy",
+        kind: "nice",
+        about: "diet",
+        value: { op: "not", item: "dairy" },
+        by: "ask",
+        state: "proposed-drop",
+      },
+    ],
+  },
+};
+
 test.describe("Curator by intent", () => {
   test.beforeEach(async ({ request, resetData }) => {
     await resetData("one-recipe");
@@ -1026,6 +1057,107 @@ test.describe("Curator by intent", () => {
     expect(posted).toEqual([
       { decisions: [{ call: "call_plan_14", apply: true }] },
       { decisions: [{ call: "call_plan_7", apply: false }] },
+    ]);
+  });
+
+  test("58d: the wishes as chips — a follow-up's proposals marked, edit, keep, add, and Run again sends them", async ({
+    page,
+  }) => {
+    await stubRun(page, WISHED, {
+      decided: { call_plan_6: { state: "applied" } },
+    });
+    /* Run again's POST: kept, and refused, so the page stays on this run. */
+    const started: Record<string, unknown>[] = [];
+    await page.route(
+      (url) => url.pathname === "/api/agent",
+      async (route: Route) => {
+        if (route.request().method() !== "POST") {
+          await route.fallback();
+          return;
+        }
+        started.push(route.request().postDataJSON() as Record<string, unknown>);
+        await route.fulfill({
+          status: 409,
+          json: { error: { code: "job_live", message: "Stub: not started." } },
+        });
+      },
+    );
+    await signInAndOpen(page, `/curator?run=${WISHED.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+
+    const wishes = page.getByTestId("curator-wishes");
+    await expect(wishes.getByRole("heading", { name: "Wishes" })).toBeVisible();
+    const chips = wishes.getByTestId("curator-wish");
+    await expect(chips).toHaveCount(2);
+    /* The follow-up's own wish: added, must, the run used it. */
+    await expect(chips.nth(0)).toHaveAttribute("data-state", "proposed-add");
+    await expect(chips.nth(0)).toContainText("added by your follow-up");
+    await expect(
+      wishes.getByRole("button", { name: "Must: made in the oven" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    /* The first ask's, dropped: struck through, one click from coming back. */
+    await expect(chips.nth(1)).toHaveAttribute("data-state", "proposed-drop");
+    await expect(chips.nth(1).locator("del")).toHaveText("no dairy");
+    const run = wishes.getByRole("button", {
+      name: "Run again with these wishes",
+    });
+    await expect(run).toBeDisabled();
+    /* Each card still says what it meets. */
+    await expect(
+      page
+        .getByTestId("curator-online-card")
+        .first()
+        .getByTestId("curator-meets"),
+    ).toContainText("made in the oven");
+    await axeClean(page);
+
+    /* Edit in place: the field takes focus, Enter keeps it, focus returns. */
+    const edit = wishes.getByRole("button", {
+      name: "Edit “made in the oven”",
+    });
+    await expectHydrated(edit);
+    await edit.click();
+    const field = wishes.getByRole("textbox", { name: "Wish", exact: true });
+    await expect(field).toBeFocused();
+    await field.fill("made in a dutch oven");
+    await field.press("Enter");
+    await expect(
+      wishes.getByRole("button", { name: "Edit “made in a dutch oven”" }),
+    ).toBeFocused();
+    /* Keep the dropped one; add a nice-to-have. */
+    await wishes.getByRole("button", { name: "Keep it: “no dairy”" }).click();
+    await wishes.getByRole("button", { name: "Add a wish" }).click();
+    const added = wishes.getByRole("textbox", { name: "New wish" });
+    await expect(added).toBeFocused();
+    await added.fill("under 30 minutes");
+    await wishes
+      .getByTestId("curator-wish-add")
+      .getByRole("button", { name: "Must", exact: true })
+      .click();
+    await added.press("Enter");
+    await expect(chips).toHaveCount(3);
+    await expect(
+      wishes.getByRole("button", { name: "Must: under 30 minutes" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    await axeClean(page);
+
+    /* Run again: the follow-up's ask after the run it followed, an online
+     * search with these wishes as written. */
+    await expect(run).toBeEnabled();
+    await run.click();
+    await expect(wishes.getByRole("alert")).toHaveText("Stub: not started.");
+    expect(started).toEqual([
+      {
+        prompt: FOLLOW.prompt,
+        runId: ONLINE.id,
+        intent: "online",
+        wishes: [
+          { id: "w2", text: "made in a dutch oven", kind: "must", by: "you" },
+          { id: "w1", text: "no dairy", kind: "nice", by: "ask" },
+          { id: "you-1", text: "under 30 minutes", kind: "nice", by: "you" },
+        ],
+        hold: true,
+      },
     ]);
   });
 

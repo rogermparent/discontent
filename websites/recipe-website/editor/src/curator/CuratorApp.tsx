@@ -32,6 +32,7 @@ import { RecentRuns, type RunFilter } from "./RecentRuns";
 import { RunView } from "./RunView";
 import { StageStrip } from "./RunParts";
 import { useAgentRun } from "./useAgentRun";
+import type { WishToSend } from "./WishChips";
 
 /**
  * Asks that show what the curator does, one per intent (51d, the mock-up's
@@ -59,6 +60,7 @@ export async function startRun(
     newerWebTools,
     model,
     intent,
+    wishes,
   }: {
     runId?: string;
     /** 46d: Claude's newer web tools for this run (a follow-up keeps its own). */
@@ -67,6 +69,8 @@ export async function startRun(
     model?: CuratorModelOption["id"];
     /** 51d (D1): the intent picked, or `auto` for the guess; a follow-up none. */
     intent?: AgentIntentChoice;
+    /** 58d (D11): the wishes to run with, as written (with `online`). */
+    wishes?: readonly WishToSend[];
   } = {},
 ): Promise<{ job: string } | { error: string }> {
   try {
@@ -79,6 +83,7 @@ export async function startRun(
         ...(newerWebTools ? { newerWebTools: true } : {}),
         ...(model ? { model } : {}),
         ...(intent ? { intent } : {}),
+        ...(wishes ? { wishes } : {}),
         hold: true,
       }),
     });
@@ -472,6 +477,50 @@ export function CuratorApp({
     return true;
   };
 
+  /* 58d (D11): the same ask again with the chips' wishes as written — an
+   * online search, on the run's model; a follow-up's again after the run
+   * it followed (so its earlier picks stay left out), not after itself. */
+  /* The refusal is the run's it was asked from, not the next one's. */
+  const [againError, setAgainError] = useState<{
+    run: string;
+    error: string;
+  }>();
+  const [againBusy, setAgainBusy] = useState(false);
+  const runAgain = async (
+    text: string,
+    wishes: readonly WishToSend[],
+    after?: string,
+  ): Promise<boolean> => {
+    const from = run;
+    setAgainBusy(true);
+    setAgainError(undefined);
+    const spec = poll.meta?.spec as
+      { model?: unknown; newerWebTools?: unknown } | undefined;
+    const runModel =
+      spec?.model === "local" ||
+      spec?.model === "import" ||
+      spec?.model === "claude"
+        ? spec.model
+        : undefined;
+    const answer = await startRun(text.trim(), {
+      intent: "online",
+      wishes,
+      ...(after ? { runId: after } : {}),
+      ...(spec?.newerWebTools === true ? { newerWebTools: true } : {}),
+      ...(runModel && (setup.models?.length ?? 0) > 1 && !after
+        ? { model: runModel }
+        : {}),
+    });
+    setAgainBusy(false);
+    if ("error" in answer) {
+      if (from) setAgainError({ run: from, error: answer.error });
+      return false;
+    }
+    setFocusFor({ id: answer.job, where: "heading" });
+    router.push(`/curator?run=${answer.job}`);
+    return true;
+  };
+
   const fill = (example: string) => {
     setDraft(example);
     /* 51d: an example is guessed afresh, as the mock-up does. */
@@ -550,6 +599,12 @@ export function CuratorApp({
             {...(followError ? { followError } : {})}
             onReask={reask}
             reasking={reasking}
+            onRunAgain={runAgain}
+            runningAgain={againBusy}
+            onClearRunAgainError={() => setAgainError(undefined)}
+            {...(againError && againError.run === run
+              ? { runAgainError: againError.error }
+              : {})}
             {...(reaskError ? { reaskError } : {})}
             {...(shopping ? { shopping } : {})}
             newAsk={

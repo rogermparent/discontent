@@ -58,6 +58,7 @@ import type {
 import type { OnlineAutoImport } from "../autoApprove";
 import type { OnlineOutcome } from "./online";
 import type { OnlineFollowUp, OnlineShown } from "./onlineFollow";
+import type { Wish } from "../wishes";
 
 /** The model call a plan makes: `chatJson`, or a test's stand-in. */
 export type IntentChat = (request: ChatJsonRequest) => Promise<ChatJsonResult>;
@@ -112,6 +113,12 @@ export interface IntentRunOptions {
    * offers.
    */
   leaveOut?: readonly OnlineShown[];
+  /**
+   * 58d (D11, Dd4): the wishes the run was given (`spec.wishes`, checked):
+   * the online plan uses them as written, never reading the ask's words for
+   * them. Absent: read from the words.
+   */
+  wishes?: readonly Wish[];
   /**
    * 57d (Dd6): the `call_plan_<n>` ids the conversation used already; the
    * plan's own calls count on from the next.
@@ -220,6 +227,13 @@ export class IntentRun {
   readonly followUp?: OnlineFollowUp;
   /** 57b (Db9): the conversation's held pages, left out of a new selection. */
   readonly leaveOut: readonly OnlineShown[];
+  /**
+   * 58d: the wishes the run was given — the whole ask's, so never while a
+   * compound ask's part runs (a run given wishes is never split).
+   */
+  get wishes(): readonly Wish[] | undefined {
+    return this.part === undefined ? this.options.wishes : undefined;
+  }
   /**
    * The ask the plan reads: the person's, or (56b) while a compound ask's
    * part runs, that part's words (`asPart`).

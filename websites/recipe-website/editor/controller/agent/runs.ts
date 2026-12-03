@@ -58,6 +58,7 @@ import { readTranscript, readableRecord, transcriptSize } from "./transcript";
 import { readReviewNotes } from "./reviewNoteStore";
 import { intentAtStart, isAgentIntentChoice } from "./intents/guess";
 import { onlineChain } from "./intents/onlineFollow";
+import { checkWishes, type Wish } from "./wishes";
 import { webSearchConfigured } from "./tools/webSearch";
 
 export type {
@@ -314,6 +315,19 @@ export async function startAgentRun(
       `A follow-up continues the conversation in the open loop, or searches online again: intent "${input.intent}" applies to a new ask (leave runId out).`,
     );
   }
+  /* 58d (Dd4): wishes to run with, checked (never trusted), for an online
+   * search only. */
+  let wishes: Wish[] | undefined;
+  if (input.wishes !== undefined) {
+    const checked = checkWishes(input.wishes);
+    if (!checked.ok) throw new UsageError(checked.error);
+    if (input.intent !== "online") {
+      throw new UsageError(
+        'wishes go with a search online: send intent "online" with them.',
+      );
+    }
+    wishes = checked.wishes;
+  }
   /* 51b: the intent as it stands now, for the page; `auto` the rules guess. */
   const intentNow = (followUp: boolean, followsOnline: boolean) =>
     intentAtStart(input.intent, prompt, {
@@ -346,6 +360,7 @@ export async function startAgentRun(
         ...(input.hold === true ? { hold: true } : {}),
         ...(model ? { model } : {}),
         ...(input.intent !== undefined ? { intent: input.intent } : {}),
+        ...(wishes ? { wishes } : {}),
       },
       { ctx, dir },
     );

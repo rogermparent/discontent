@@ -293,6 +293,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   git push [<remote>] [--set-upstream]
   agent ("<ask>" | --ask-file <file|->) [--run <id>] [--max-turns 1-40] [--intent <id>]
         [--newer-web-tools] [--hold] [--claude] [--verbose]   (one ask per line: each its own part)
+        [--wish "must: <wish>" | "nice: <wish>" …]   (an online search with these wishes as written)
   agent note <run> --verdict approved|left-for-you|rerun|miss
         (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you]
 

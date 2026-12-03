@@ -53,6 +53,7 @@ import type { SyncResult } from "../curation/sync";
 import type { RecipeActionState } from "../formImport";
 import type { AgentJobResult } from "../agent/job";
 import type { AgentIntentChoice } from "../agent/intents/guess";
+import type { Wish } from "../agent/wishes";
 import type { LlmMode } from "../llm/mode";
 import type { JobContext } from "./context";
 import { NOT_RETRIED_KINDS, type JOB_KIND_NAMES } from "./listing";
@@ -203,6 +204,8 @@ export type JobSpec =
       intent?: AgentIntentChoice;
       /** 48b: who answers, where the editor has both (`curatorModels`). */
       model?: "local" | "import" | "claude";
+      /** 58d (D11): the wishes to run with, as written (`AgentJobSpec.wishes`). */
+      wishes?: Wish[];
     })
   /**
    * A recipe's gaps filled from its source (45b): the edit page's "Fill gaps
