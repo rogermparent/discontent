@@ -466,9 +466,11 @@ export function withModelValues(
   stored: NutritionBank | readonly NutritionBankEntry[],
   values: readonly ModelValues[],
 ): { nutrition: NutritionTable; pending: Set<string> } {
-  const { entries, defaults } = Array.isArray(stored)
-    ? { entries: stored as readonly NutritionBankEntry[], defaults: {} }
+  const read: NutritionBank = Array.isArray(stored)
+    ? { entries: stored as readonly NutritionBankEntry[] }
     : (stored as NutritionBank);
+  const entries = read.entries;
+  const defaults = read.defaults ?? {};
   const bank = nutritionTableOf(entries, defaults);
   const laid = values.flatMap((each) => {
     const entry = modelEntryOf(bank, each);
