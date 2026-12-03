@@ -86,7 +86,10 @@ const AsksSchema = z
   .array(
     z.strictObject({
       key: z.string().min(1).max(NUTRITION_TEXT_MAX),
-      text: z.string().max(NUTRITION_TEXT_MAX * 4),
+      /* Cut, not refused: the model reads at most NUTRITION_TEXT_MAX of it anyway. */
+      text: z
+        .string()
+        .transform((text) => text.slice(0, NUTRITION_TEXT_MAX * 4)),
       lines: z.array(z.number().int().min(1).max(500)).max(500).optional(),
       need: z.enum(["nutrients", "each", "both"]),
       word: z.string().max(40).optional(),

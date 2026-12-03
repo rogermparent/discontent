@@ -45,6 +45,26 @@ import {
 import { nutritionPanelOf } from "../../util/nutritionPanel";
 import { NutritionPanel } from "./Nutrition";
 
+/* An odd recipe makes no panel rather than a broken page or export build; said once per recipe. */
+const nutritionWarned = new Set<string>();
+function safeNutritionPanel(
+  recipe: Recipe,
+  slug: string,
+  tables: Parameters<typeof nutritionPanelOf>[1],
+): ReturnType<typeof nutritionPanelOf> {
+  try {
+    return nutritionPanelOf(recipe, tables);
+  } catch (error) {
+    if (!nutritionWarned.has(slug)) {
+      nutritionWarned.add(slug);
+      console.warn(
+        `Nutrition panel skipped for ${slug}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    return undefined;
+  }
+}
+
 export async function RecipeView({
   recipe,
   slug,
@@ -137,7 +157,7 @@ export async function RecipeView({
     (grams) => grams ?? null,
   );
   /* 58b: the label, as numbers; none when no line counts. */
-  const nutrition = nutritionPanelOf(recipe, {
+  const nutrition = safeNutritionPanel(recipe, slug, {
     grams: gramsTable,
     nutrition: nutritionTableOf(nutritionBank ?? []),
   });

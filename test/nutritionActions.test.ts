@@ -199,14 +199,23 @@ describe("Add nutrition on the edit page", () => {
   });
 
   it("lays the model's marked values in as ≈, and drops one that doesn't add up", async () => {
+    const bad = await edit.nutritionPreviewAction(FORM, [
+      { key: "gochujang", per100g: { ...GOCHUJANG, kcal: 900 } },
+    ]);
+    /* The bad set is dropped: the counted line stays uncounted, nothing laid. */
+    expect(bad.label?.coverage.counted).toBe(1);
+    expect(bad.label?.modelEstimate).toBeFalsy();
+    const dropped = bad.label?.lines.find((each) => each.line === 2);
+    expect(dropped?.status).not.toBe("counted");
+    expect(dropped?.estimate).toBeUndefined();
     const preview = await edit.nutritionPreviewAction(FORM, [
       { key: "gochujang", per100g: GOCHUJANG },
-      { key: "salt", per100g: { ...GOCHUJANG, kcal: 900 } },
     ]);
     expect(preview.label?.coverage.counted).toBe(2);
     expect(preview.label?.modelEstimate).toBe(true);
     const line = preview.label?.lines.find((each) => each.line === 2);
     expect(line).toMatchObject({ status: "counted", estimate: true });
+    /* "salt to taste" is as-needed: never counted, with or without values. */
     const salt = preview.label?.lines.find((each) => each.line === 3);
     expect(salt?.estimate).toBeUndefined();
     /* Nothing written: a preview never touches the bank. */
@@ -246,6 +255,26 @@ describe("Add nutrition on the edit page", () => {
     );
     expect(egg.from).toMatch(/^usda:/);
     expect(egg.each).toMatchObject({ large: 50, jumbo: 70 });
+    /* A piece's weight alone for a seed row that fails the energy check by nature (lime). */
+    const lime = await edit.saveNutritionToBankAction({
+      key: "lime",
+      each: { medium: 67 },
+    });
+    expect(lime.message).toBeUndefined();
+    expect(lime.key).toBe("lime");
+    expect(lime.said).toMatch(/one medium 67 g$/);
+    const limeEntry = JSON.parse(await bankFile()).entries.find(
+      (entry: { key: string }) => entry.key === "lime",
+    );
+    expect(limeEntry.per100g).toEqual(builtInNutritionOf("lime")!.per100g);
+    expect(limeEntry.each).toMatchObject({ medium: 67 });
+    /* Changed nutrients on that row are still checked. */
+    const limeKcal = builtInNutritionOf("lime")!.per100g;
+    const changedBad = await edit.saveNutritionToBankAction({
+      key: "lime",
+      per100g: { ...limeKcal, kcal: limeKcal.kcal + 400 },
+    });
+    expect(changedBad.message).toMatch(/don't add up/);
     /* Refused by the bank's checks: nothing written. */
     const before = await messages();
     const refused = await edit.saveNutritionToBankAction({

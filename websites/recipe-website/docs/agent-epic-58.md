@@ -564,8 +564,35 @@ spec's cake).
   (recipe-6's salt and water count: "≈ 0 kcal a serving"). Taken from
   CI's render.
 
+**Review fixes (58b).**
+
+- **A piece weight alone saves for the seed's odd rows.** 28 seed foods
+  (lime and its wedge / juice / sliced forms, lard, cocoa, the vinegars,
+  clove, baking powder) fail the energy check by nature (Da9's named
+  exceptions), so "Save to the bank" of just a weight was refused when the
+  built-in nutrients went back through `setNutrition`, and `readEntry`
+  would have dropped the saved entry on the next read. `isBuiltInPer100g`
+  (from `usda:*`, equal to `builtInNutritionOf(key)`) skips only the energy
+  check in both; every range, fat-share and sum check stays, and anything a
+  person or model supplies that differs is checked in full (tests: `lime`
+  saves, a changed lime is refused).
+- **The "drops one that doesn't add up" test could fail.** It used `salt`,
+  which the form lists as "salt to taste" (never counted). It now drops a bad
+  `gochujang` set (counted line stays uncounted, nothing laid) and counts it
+  with a good one.
+- **Over 30 ingredients, or a long line, no longer refuses the ask.** The
+  panel asks the first 30 and says how many were left for a second ask; the
+  server cuts a line's text instead of refusing.
+- **The panel's heading is an h3**, under the Ingredients section's h2.
+- **An odd recipe makes no panel** (`safeNutritionPanel` in the recipe
+  view: logged once per slug) rather than breaking the page or the export
+  build.
+
 ### Traps (58b)
 
+- **A bank entry is checked again when read.** `readEntry` runs
+  `checkNutrients`, so a saved row that fails is dropped silently; any
+  exception to a check must be made on both the write and the read.
 - **Lexical reads a controlled value once.** `form.setFieldValue` changes
   the posted value (the hidden input) but not what the editor shows; remount
   it (`key`) to show a value written from outside.

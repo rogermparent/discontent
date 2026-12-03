@@ -36,6 +36,9 @@ import {
 /** How long the panel keeps asking for a model's answers. */
 const ASK_POLLS = 40;
 
+/** The most ingredients one ask carries (the server's `NUTRITION_MAX_ASKS`); the rest wait for a second ask. */
+const ASK_MAX = 30;
+
 /** How long the form rests before the label is worked out again. */
 const PREVIEW_DELAY_MS = 400;
 
@@ -233,7 +236,9 @@ export function NutritionAddPanel({ state }: { state: NutritionState }) {
       setModelNote("Nothing left to ask.");
       return;
     }
-    const start = await surface.ask(asks);
+    const batch = asks.slice(0, ASK_MAX);
+    const left = asks.length - batch.length;
+    const start = await surface.ask(batch);
     if (!start.job) {
       setModelNote(start.message ?? "The model wasn't asked.");
       return;
@@ -251,7 +256,7 @@ export function NutritionAddPanel({ state }: { state: NutritionState }) {
         const made: NutritionMark[] = [];
         const problems: string[] = [];
         for (const answer of outcome.answers) {
-          const asked = asks.find((ask) => ask.key === answer.key);
+          const asked = batch.find((ask) => ask.key === answer.key);
           if (!asked) continue;
           if (answer.problem)
             problems.push(`${answer.key} (${answer.problem})`);
@@ -277,6 +282,9 @@ export function NutritionAddPanel({ state }: { state: NutritionState }) {
             `${made.length} estimated by ${outcome.model ?? "the model"}.`,
             problems.length ? ` Not answered: ${problems.join("; ")}.` : "",
             ...(outcome.warnings ?? []).map((warning) => ` ${warning}`),
+            left
+              ? ` ${left} ingredient${left === 1 ? " was" : "s were"} left for a second ask.`
+              : "",
           ].join(""),
         );
         return;

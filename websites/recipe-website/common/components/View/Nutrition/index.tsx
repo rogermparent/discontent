@@ -383,9 +383,9 @@ export function NutritionPanel({ data }: { data: NutritionPanelData }) {
       data-testid="nutrition-panel"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-2">
-        <h2 id={`${id}-heading`} className="text-xl font-bold">
+        <h3 id={`${id}-heading`} className="text-xl font-bold">
           Nutrition
-        </h2>
+        </h3>
         <button
           type="button"
           aria-expanded={shown}

@@ -45,6 +45,7 @@ import {
   builtInNutritionOf,
   checkEach,
   checkNutrients,
+  isBuiltInPer100g,
   readNutritionBankText,
   type NutritionBankEntry,
   type NutritionBankRead,
@@ -392,7 +393,9 @@ export async function setNutrition(
       `"${input.name}" doesn't read as an ingredient's name.`,
     );
   }
-  const checked = checkNutrients(input.per100g);
+  const checked = checkNutrients(input.per100g, {
+    skipEnergy: isBuiltInPer100g(key, input.per100g, input.from),
+  });
   if (!checked.ok) {
     throw new ValidationError(
       `Those nutrients don't add up: ${checked.problems.join("; ")}. Nothing was written.`,
