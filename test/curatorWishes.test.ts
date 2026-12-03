@@ -1,0 +1,511 @@
+import { describe, expect, it } from "vitest";
+
+/*
+ * 58d (D11; Roger's 57 d01 note): wishes as a construct — read in code from
+ * their words, merged with a follow-up's as proposals, checked when a
+ * client sends them, and read back from outcomes made before 58d.
+ */
+import {
+  activeWishes,
+  checkWishes,
+  mergeWishes,
+  mustTexts,
+  outcomeWishes,
+  readWish,
+  readWishes,
+  wishesFromStrings,
+  wishFromFlag,
+  WISH_TEXT_MAX,
+  WISHES_MAX,
+  type Wish,
+} from "../websites/recipe-website/editor/controller/agent/wishes";
+import {
+  mergeFollowRead,
+  type OnlineFollowUp,
+} from "../websites/recipe-website/editor/controller/agent/intents/onlineFollow";
+import { agentCommand } from "../websites/recipe-website/editor/cli/commands/agent";
+import type { CommandRunContext } from "../websites/recipe-website/editor/cli/commands/types";
+
+describe("a wish's words, read in code (readWish)", () => {
+  it.each([
+    [
+      "at least 30 g protein",
+      {
+        about: "nutrient",
+        value: { op: "at least", amount: 30, unit: "g", nutrient: "protein" },
+      },
+    ],
+    [
+      "with at least 30g protein",
+      {
+        about: "nutrient",
+        value: { op: "at least", amount: 30, unit: "g", nutrient: "protein" },
+      },
+    ],
+    [
+      "under 600 calories",
+      {
+        about: "nutrient",
+        value: { op: "at most", amount: 600, unit: "kcal", nutrient: "kcal" },
+      },
+    ],
+    [
+      "between 400 and 600 calories",
+      {
+        about: "nutrient",
+        value: {
+          op: "between",
+          amount: 400,
+          upTo: 600,
+          unit: "kcal",
+          nutrient: "kcal",
+        },
+      },
+    ],
+    [
+      "less than 2,300 mg sodium",
+      {
+        about: "nutrient",
+        value: { op: "at most", amount: 2300, unit: "mg", nutrient: "sodium" },
+      },
+    ],
+    [
+      "low sodium",
+      { about: "nutrient", value: { op: "at most", nutrient: "sodium" } },
+    ],
+    [
+      "high-protein",
+      { about: "nutrient", value: { op: "at least", nutrient: "protein" } },
+    ],
+    [
+      "no added sugar",
+      { about: "nutrient", value: { op: "not", nutrient: "addedSugar" } },
+    ],
+    [
+      "sugar-free",
+      { about: "nutrient", value: { op: "not", nutrient: "sugar" } },
+    ],
+    [
+      "low saturated fat",
+      { about: "nutrient", value: { op: "at most", nutrient: "satFat" } },
+    ],
+    [
+      "high fiber",
+      { about: "nutrient", value: { op: "at least", nutrient: "fiber" } },
+    ],
+    ["vegetarian", { about: "diet", value: { op: "is", item: "vegetarian" } }],
+    ["vegan", { about: "diet", value: { op: "is", item: "vegan" } }],
+    ["no dairy", { about: "diet", value: { op: "not", item: "dairy" } }],
+    ["dairy-free", { about: "diet", value: { op: "not", item: "dairy" } }],
+    ["gluten free", { about: "diet", value: { op: "not", item: "gluten" } }],
+    [
+      "skip breakfast",
+      { about: "slot", value: { op: "not", item: "breakfast" } },
+    ],
+    ["no snacks", { about: "slot", value: { op: "not", item: "snack" } }],
+    [
+      "two meals a day",
+      { about: "slot", value: { op: "is", amount: 2, unit: "meals" } },
+    ],
+    ["5 days", { about: "days", value: { op: "is", amount: 5, unit: "days" } }],
+    ["use leftovers for lunch", { about: "leftovers" }],
+    ["make a big batch of chili", { about: "component" }],
+    [
+      "3 recipes",
+      { about: "count", value: { op: "is", amount: 3, unit: "recipe" } },
+    ],
+    [
+      "for breakfast",
+      { about: "course", value: { op: "is", item: "breakfast" } },
+    ],
+    [
+      "includes potatoes",
+      { about: "ingredient", value: { op: "is", item: "potatoes" } },
+    ],
+    /* A sweetener named as an ingredient is not a nutrient wish. */
+    [
+      "uses brown sugar",
+      { about: "ingredient", value: { op: "is", item: "brown sugar" } },
+    ],
+    [
+      "no mushrooms",
+      { about: "ingredient", value: { op: "not", item: "mushrooms" } },
+    ],
+    ["made in the oven", { about: "other" }],
+    ["makes the pizza dough from scratch", { about: "other" }],
+    /* Not iron the nutrient. */
+    ["cast-iron skillet", { about: "other" }],
+  ])("%s", (text, expected) => {
+    expect(readWish(text)).toEqual(expected);
+  });
+});
+
+describe("the model's wishes as objects (readWishes)", () => {
+  it("cleans, dedupes and caps them, each read in code", () => {
+    const wishes = readWishes(
+      ["  no   dairy ", "No dairy.", "", 7, "x".repeat(WISH_TEXT_MAX + 10)],
+      { by: "ask", kind: "nice" },
+    );
+    expect(wishes.map((wish) => wish.text)).toEqual([
+      "no dairy",
+      `${"x".repeat(WISH_TEXT_MAX - 1)}…`,
+    ]);
+    expect(wishes[0]).toEqual({
+      id: "w1",
+      text: "no dairy",
+      kind: "nice",
+      about: "diet",
+      value: { op: "not", item: "dairy" },
+      by: "ask",
+    });
+    expect(
+      readWishes(
+        Array.from({ length: 20 }, (_, n) => `wish ${n}`),
+        { by: "ask", kind: "nice" },
+      ),
+    ).toHaveLength(WISHES_MAX);
+    expect(readWishes("no dairy", { by: "ask", kind: "nice" })).toEqual([]);
+  });
+});
+
+/** A follow-up's conversation whose newest run read `wishes`. */
+function followOf(wishes: Wish[]): OnlineFollowUp {
+  return {
+    first: "3 pulled pork recipes",
+    read: {
+      subject: "pulled pork",
+      count: 3,
+      constraints: wishes.map((wish) => wish.text),
+      ...(mustTexts(wishes).length > 0 ? { wishes: mustTexts(wishes) } : {}),
+      wishList: wishes,
+    },
+    shown: [],
+  };
+}
+
+/** The follow-up `prompt`, read as `constraints`, merged as the run does. */
+function merged(earlier: Wish[], prompt: string, constraints: string[]) {
+  const follow = followOf(earlier);
+  return mergeWishes(
+    earlier,
+    mergeFollowRead(
+      { subject: "pulled pork", count: 3, constraints },
+      follow,
+      prompt,
+    ),
+  );
+}
+
+const states = (list: Wish[]) =>
+  list.map((wish) => [wish.text, wish.kind, wish.state ?? ""]);
+
+describe("a follow-up's wishes as proposals (mergeWishes, 57e's rules)", () => {
+  const nice = (texts: string[]) =>
+    readWishes(texts, { by: "ask", kind: "nice" });
+
+  it("adds the follow-up's own as must, keeping the earlier ones as they were", () => {
+    const list = merged(nice(["no dairy"]), "ones made in the oven", [
+      "made in the oven",
+    ]);
+    expect(states(list)).toEqual([
+      ["made in the oven", "must", "proposed-add"],
+      ["no dairy", "nice", ""],
+    ]);
+    expect(list[0]).toMatchObject({ by: "follow-up", id: "w2" });
+    expect(list[1]).toMatchObject({ by: "ask", id: "w1" });
+  });
+
+  it("drops the earlier ones when the follow-up says “instead”", () => {
+    const list = merged(
+      nice(["no dairy", "includes potatoes"]),
+      "something smoked instead",
+      ["smoked"],
+    );
+    expect(states(list)).toEqual([
+      ["smoked", "must", "proposed-add"],
+      ["no dairy", "nice", "proposed-drop"],
+      ["includes potatoes", "nice", "proposed-drop"],
+    ]);
+    expect(activeWishes(list).map((wish) => wish.text)).toEqual(["smoked"]);
+  });
+
+  it("keeps “no dairy” when the follow-up says dairy is fine now (57d's Dd4: the chip is where to drop it)", () => {
+    const list = merged(nice(["no dairy"]), "dairy is fine now", []);
+    expect(states(list)).toEqual([["no dairy", "nice", ""]]);
+  });
+
+  it("makes a reworded earlier wish must, a change from its earlier words (57e's De1)", () => {
+    const list = merged(nice(["includes potatoes"]), "ones that use potatoes", [
+      "uses potatoes",
+    ]);
+    expect(states(list)).toEqual([
+      ["uses potatoes", "must", "proposed-change"],
+    ]);
+    expect(list[0]).toMatchObject({ was: "includes potatoes", id: "w1" });
+    /* The run uses the new words alone. */
+    expect(activeWishes(list).map((wish) => wish.text)).toEqual([
+      "uses potatoes",
+    ]);
+  });
+
+  it("keeps an earlier follow-up's must wish binding, and an earlier nice one nice (57e's De6)", () => {
+    const earlier: Wish[] = [
+      ...nice(["no dairy"]),
+      {
+        id: "w2",
+        text: "makes the dough from scratch",
+        kind: "must",
+        about: "other",
+        by: "follow-up",
+      },
+    ];
+    const list = merged(earlier, "2 more", ["makes the dough from scratch"]);
+    expect(states(list)).toEqual([
+      ["makes the dough from scratch", "must", ""],
+      ["no dairy", "nice", ""],
+    ]);
+  });
+
+  it("drops what a new dish leaves behind", () => {
+    const list = merged(nice(["no dairy"]), "calzones instead", []);
+    expect(states(list)).toEqual([["no dairy", "nice", "proposed-drop"]]);
+  });
+});
+
+describe("wishes a client sends (checkWishes: never trusted)", () => {
+  it("takes known shapes, reads about and value again, drops a dropped proposal and duplicates", () => {
+    const checked = checkWishes([
+      {
+        id: "w1",
+        text: "  no   dairy ",
+        kind: "must",
+        about: "other",
+        value: { op: "at least", amount: 9 },
+        by: "ask",
+      },
+      { text: "includes potatoes", kind: "nice", state: "proposed-drop" },
+      { text: "No dairy.", kind: "nice" },
+      {
+        id: "w1",
+        text: "under 600 calories",
+        kind: "nice",
+        state: "proposed-add",
+      },
+      { text: "smoked", kind: "must" },
+    ]);
+    expect(checked).toEqual({
+      ok: true,
+      wishes: [
+        {
+          id: "w1",
+          text: "no dairy",
+          kind: "must",
+          about: "diet",
+          value: { op: "not", item: "dairy" },
+          by: "ask",
+        },
+        {
+          id: "w2",
+          text: "under 600 calories",
+          kind: "nice",
+          about: "nutrient",
+          value: { op: "at most", amount: 600, unit: "kcal", nutrient: "kcal" },
+          by: "you",
+        },
+        { id: "w3", text: "smoked", kind: "must", about: "other", by: "you" },
+      ],
+    });
+    expect(checkWishes([])).toEqual({ ok: true, wishes: [] });
+  });
+
+  it.each([
+    ["not a list", { text: "a", kind: "must" }, /a list of at most 12/],
+    [
+      "too many",
+      Array.from({ length: WISHES_MAX + 1 }, (_, n) => ({
+        text: `w ${n}`,
+        kind: "nice",
+      })),
+      /13 wishes, over the 12/,
+    ],
+    ["not an object", ["no dairy"], /wish 1 is not an object/],
+    ["no text", [{ kind: "must" }], /wish 1 has no text/],
+    ["empty", [{ text: "   ", kind: "must" }], /wish 1 is empty/],
+    [
+      "too long",
+      [{ text: "x".repeat(81), kind: "must" }],
+      /81 characters, over the 80/,
+    ],
+    ["control", [{ text: "no\u0000dairy", kind: "must" }], /control character/],
+    ["kind", [{ text: "a", kind: "maybe" }], /kind is "must" or "nice"/],
+    ["by", [{ text: "a", kind: "must", by: "model" }], /by is/],
+    ["about", [{ text: "a", kind: "must", about: "mood" }], /about is one of/],
+    [
+      "value",
+      [{ text: "a", kind: "must", value: { op: "around" } }],
+      /value op is/,
+    ],
+    [
+      "amount",
+      [{ text: "a", kind: "must", value: { op: "is", amount: -1 } }],
+      /amount is a number/,
+    ],
+    [
+      "nutrient",
+      [{ text: "a", kind: "must", value: { op: "is", nutrient: "vibes" } }],
+      /nutrient is one of/,
+    ],
+    ["state", [{ text: "a", kind: "must", state: "maybe" }], /state is one of/],
+    ["id", [{ text: "a", kind: "must", id: "<b>" }], /id is 1–32/],
+    [
+      "unknown key",
+      [{ text: "a", kind: "must", html: "<b>" }],
+      /unknown key "html"/,
+    ],
+  ])("refuses %s", (_name, input, words) => {
+    const checked = checkWishes(input);
+    expect(checked.ok).toBe(false);
+    expect(checked.ok ? "" : checked.error).toMatch(words);
+  });
+
+  it("keeps the marks of a stored outcome read back", () => {
+    const checked = checkWishes(
+      [
+        {
+          id: "w1",
+          text: "uses potatoes",
+          kind: "must",
+          state: "proposed-change",
+          was: "includes potatoes",
+        },
+        { id: "w2", text: "no dairy", kind: "nice", state: "proposed-drop" },
+      ],
+      { keepStates: true },
+    );
+    expect(checked.ok && states(checked.wishes)).toEqual([
+      ["uses potatoes", "must", "proposed-change"],
+      ["no dairy", "nice", "proposed-drop"],
+    ]);
+    expect(checked.ok && checked.wishes[0].was).toBe("includes potatoes");
+  });
+});
+
+describe("outcomes from before 58d still read (the migration)", () => {
+  it("reads words as wishes: the constraints nice, a follow-up's (57e) must", () => {
+    expect(
+      states(
+        wishesFromStrings({
+          constraints: ["made in the oven", "no dairy"],
+          wishes: ["made in the oven"],
+        }),
+      ),
+    ).toEqual([
+      ["made in the oven", "must", ""],
+      ["no dairy", "nice", ""],
+    ]);
+    /* 53e's first search: constraints, no wishes. */
+    expect(states(outcomeWishes({ constraints: ["includes greens"] }))).toEqual(
+      [["includes greens", "nice", ""]],
+    );
+    expect(outcomeWishes({})).toEqual([]);
+  });
+
+  it("reads 58d's objects as stored, marks and all", () => {
+    const stored: Wish[] = [
+      {
+        id: "w1",
+        text: "smoked",
+        kind: "must",
+        about: "other",
+        by: "follow-up",
+        state: "proposed-add",
+      },
+      {
+        id: "w2",
+        text: "no dairy",
+        kind: "nice",
+        about: "diet",
+        value: { op: "not", item: "dairy" },
+        by: "ask",
+        state: "proposed-drop",
+      },
+    ];
+    expect(outcomeWishes({ wishes: stored, constraints: ["smoked"] })).toEqual(
+      stored,
+    );
+    expect(mustTexts(outcomeWishes({ wishes: stored }))).toEqual(["smoked"]);
+  });
+
+  it("reads a stored outcome past the run's cap (6 used + 7 dropped), and an empty one as none", () => {
+    const stored: Wish[] = Array.from({ length: WISHES_MAX + 1 }, (_, n) => ({
+      id: `w${n + 1}`,
+      text: `wish number ${String.fromCharCode(97 + n)}`,
+      kind: "must" as const,
+      about: "other" as const,
+      by: "ask" as const,
+      ...(n >= 6 ? { state: "proposed-drop" as const } : {}),
+    }));
+    expect(outcomeWishes({ wishes: stored })).toHaveLength(WISHES_MAX + 1);
+    expect(mustTexts(outcomeWishes({ wishes: stored }))).toHaveLength(6);
+    /* A client's list is still capped. */
+    expect(checkWishes(stored).ok).toBe(false);
+    /* A run that used none (all framing) stores [] and shows no chips. */
+    expect(outcomeWishes({ wishes: [], constraints: ["recipes"] })).toEqual([]);
+  });
+
+  it("makes duplicate ids unique", () => {
+    const checked = checkWishes([
+      { id: "you-1", text: "no dairy", kind: "must" },
+      { id: "you-1", text: "smoked", kind: "nice" },
+    ]);
+    expect(checked.ok && new Set(checked.wishes.map((w) => w.id)).size).toBe(2);
+  });
+});
+
+describe("the CLI's --wish", () => {
+  it.each([
+    ["must: no dairy", { text: "no dairy", kind: "must" }],
+    ["NICE:under 30 minutes", { text: "under 30 minutes", kind: "nice" }],
+    ["vegetarian", { text: "vegetarian", kind: "must" }],
+  ])("%s", (flag, expected) => {
+    expect(wishFromFlag(flag)).toEqual(expected);
+  });
+
+  /** `recipes agent` with a backend that keeps what it was asked. */
+  async function asked(options: Record<string, string | string[]>) {
+    const inputs: unknown[] = [];
+    const backend = {
+      kind: "local",
+      runAgent: async (input: unknown) => {
+        inputs.push(input);
+        return { job: "j", status: "done" };
+      },
+    } as unknown as CommandRunContext["backend"];
+    await agentCommand.run({
+      backend,
+      positionals: ["3 pulled pork recipes"],
+      options,
+      json: true,
+    });
+    return inputs[0];
+  }
+
+  it("sends --wish as wishes on an online search, implying --intent online", async () => {
+    expect(
+      await asked({ wish: ["must: no dairy", "nice: under 30 minutes"] }),
+    ).toEqual({
+      prompt: "3 pulled pork recipes",
+      intent: "online",
+      wishes: [
+        { text: "no dairy", kind: "must" },
+        { text: "under 30 minutes", kind: "nice" },
+      ],
+    });
+    expect(await asked({ wish: "vegetarian", intent: "online" })).toMatchObject(
+      { intent: "online", wishes: [{ text: "vegetarian", kind: "must" }] },
+    );
+    await expect(asked({ wish: "vegetarian", intent: "plan" })).rejects.toThrow(
+      /--wish goes with a search online/,
+    );
+  });
+});

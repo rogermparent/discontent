@@ -1085,6 +1085,8 @@ export function createHttpBackend({
           ...(input.maxTurns ? { maxTurns: input.maxTurns } : {}),
           ...(input.newerWebTools ? { newerWebTools: true } : {}),
           ...(input.intent ? { intent: input.intent } : {}),
+          /* 58d: the wishes as written; the editor checks them. */
+          ...(input.wishes !== undefined ? { wishes: input.wishes } : {}),
           /* 48b (Db9): the CLI writes as Claude Code does; the editor's
            * route holds a run's writes unless told not to. 51e: `--hold`
            * asks for the route's way. */

@@ -79,6 +79,10 @@ import type {
   ChatToolsResult,
 } from "../websites/recipe-website/editor/controller/llm/tools";
 import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
+import {
+  mustTexts,
+  type Wish,
+} from "../websites/recipe-website/editor/controller/agent/wishes";
 
 const MODEL_URL = "http://model.test:11434";
 
@@ -290,6 +294,15 @@ describe("the online conversation a follow-up continues (onlineChain)", () => {
         subject: "pizza dough pinwheels",
         count: 3,
         constraints: ["includes greens"],
+        /* 58d: as Wish objects too — a first search's, nice. */
+        wishList: [
+          expect.objectContaining({
+            text: "includes greens",
+            kind: "nice",
+            by: "ask",
+            about: "ingredient",
+          }),
+        ],
       },
       shown: [
         { url: "https://a.test/1", name: "Pinwheels 1", slug: "pinwheels-1" },
@@ -1385,7 +1398,16 @@ describe("a follow-up to an online run, end to end", () => {
         ],
       );
       const outcome = result.outcome as OnlineOutcome;
-      expect(outcome.wishes).toEqual(["made in the oven"]);
+      expect(mustTexts(outcome.wishes)).toEqual(["made in the oven"]);
+      /* 58d: the follow-up's own wish, a proposal the run used. */
+      expect(outcome.wishes).toEqual([
+        expect.objectContaining({
+          text: "made in the oven",
+          kind: "must",
+          by: "follow-up",
+          state: "proposed-add",
+        }),
+      ]);
       expect(outcome.proposed.map((item) => item.url)).toEqual([
         pages.sandwiches,
       ]);
@@ -1519,7 +1541,11 @@ describe("a follow-up to an online run, end to end", () => {
         meets: [],
         misses: ["made in the oven"],
       });
-      expect(ask.wishes).toBeUndefined();
+      /* 58d (Dd1): a first search's wish is nice: weighed, not required. */
+      expect(ask.wishes?.map((wish) => [wish.text, wish.kind])).toEqual([
+        ["made in the oven", "nice"],
+      ]);
+      expect(mustTexts(ask.wishes)).toEqual([]);
       expect(ask.unfit).toBeUndefined();
 
       /* "2 more" adds no wish of its own: the earlier one is weighed as
@@ -1535,7 +1561,8 @@ describe("a follow-up to an online run, end to end", () => {
         2,
       );
       const outcome = result.outcome as OnlineOutcome;
-      expect(outcome.wishes).toBeUndefined();
+      expect(mustTexts(outcome.wishes)).toEqual([]);
+      expect(outcome.wishes?.[0]?.state).toBeUndefined();
       expect(outcome.unfit).toBeUndefined();
       expect(outcome.proposed.map((item) => item.url)).toEqual([
         pages.sandwiches,
@@ -1628,7 +1655,9 @@ describe("a follow-up to an online run, end to end", () => {
         2,
       );
       const outcome = result.outcome as OnlineOutcome;
-      expect(outcome.wishes).toEqual(["made in the oven"]);
+      expect(mustTexts(outcome.wishes)).toEqual(["made in the oven"]);
+      /* 58d: carried from the earlier follow-up — no longer a proposal. */
+      expect(outcome.wishes?.[0]?.state).toBeUndefined();
       expect(outcome.proposed.map((item) => item.url)).toEqual([carnitas]);
       expect(outcome.unfit?.map((item) => item.url)).toEqual([cider]);
       expect(ownHeld(records, job)).toEqual([carnitas]);
@@ -1678,6 +1707,277 @@ describe("a follow-up to an online run, end to end", () => {
         "1 of the pages I read misses what your follow-up asks (“made in the oven”), so I left it out.",
       );
       expect(result.text).toContain("would not import");
+    });
+  });
+
+  /* 58d (D11): wishes as Wish objects — given as written, or proposed. */
+  describe("wishes as chips (58d)", () => {
+    const wish = (
+      text: string,
+      kind: Wish["kind"],
+      extra: Partial<Wish> = {},
+    ) => ({ text, kind, ...extra });
+
+    it("a run given its wishes uses them as written: no wish read from the words, a must one binding a first search (Dd4)", async () => {
+      /* Two wishes: two open-web searches, with no gap between them here. */
+      vi.stubEnv("RECIPE_SEARCH_GAP_MS", "0");
+      const { pages, queries } = await fivePages();
+      const { chat, calls } = standInChat({
+        /* The read's own constraints are not used: the chips are. */
+        intent_online_ask: {
+          subject: "pulled pork",
+          count: 3,
+          constraints: ["smoked over hickory"],
+        },
+        intent_online_pick: {
+          picks: [
+            { n: 1, why: "a vinegar sauce", meets: ["A", "B"] },
+            { n: 2, why: "an overnight oven method", meets: ["B"] },
+            { n: 3, why: "a taco night", meets: ["A"] },
+          ],
+        },
+      });
+      const { job, result, records } = await run(
+        ASK,
+        "online",
+        { chat },
+        {
+          wishes: [
+            {
+              id: "w1",
+              text: "made in the oven",
+              kind: "must",
+              about: "other",
+              by: "you",
+            },
+            {
+              id: "w2",
+              text: "no dairy",
+              kind: "nice",
+              about: "diet",
+              by: "ask",
+            },
+          ],
+        },
+      );
+      expect(result.stopReason).toBe("done");
+      /* The subject and count still read; the pick sees the chips alone. */
+      expect(calls.map((call) => call.schemaName)).toEqual([
+        "intent_online_ask",
+        "intent_online_pick",
+      ]);
+      expect(calls[1].user).toContain("A. made in the oven");
+      expect(calls[1].user).toContain("B. no dairy");
+      expect(calls[1].user).not.toContain("hickory");
+      /* Searched with the chips' words, never the read's. */
+      expect(queries.some((query) => query.includes("hickory"))).toBe(false);
+      expect(queries).toContain("pulled pork oven recipe");
+      const outcome = result.outcome as OnlineOutcome;
+      expect(outcome.wishesGiven).toBe(true);
+      expect(
+        outcome.wishes?.map((item) => [item.text, item.kind, item.by]),
+      ).toEqual([
+        ["made in the oven", "must", "you"],
+        ["no dairy", "nice", "ask"],
+      ]);
+      /* Code read the wish again, whatever the client said. */
+      expect(outcome.wishes?.[1]).toMatchObject({
+        about: "diet",
+        value: { op: "not", item: "dairy" },
+      });
+      /* Must binds a first search too: a page the pick says misses it is
+       * left out, and so is an unjudged one whose lines can't show it (57e's
+       * De3); nice may be missed (the third pick misses "no dairy" and is
+       * held, marked). */
+      expect(outcome.proposed.map((item) => item.url)).toEqual([
+        pages.carolina,
+        pages.tacos,
+      ]);
+      expect(outcome.proposed[1]).toMatchObject({
+        meets: ["made in the oven"],
+        misses: ["no dairy"],
+      });
+      expect(outcome.unfit?.map((item) => item.url)).toEqual([
+        pages.oven,
+        pages.sandwiches,
+        pages.smoked,
+      ]);
+      expect(result.text).toContain(
+        "**Left out: misses what you marked must**",
+      );
+      expect(result.text).toContain(
+        "**Heads up:** Only 2 of the pages I read meet what you marked must (“made in the oven”); I left out 3 that don't.",
+      );
+      const held = heldCalls(records).filter((call) => call.job === job);
+      expect(held.map((call) => (call.input as { url: string }).url)).toEqual([
+        pages.carolina,
+        pages.tacos,
+      ]);
+      /* Stored on the run, for its follow-ups. */
+      expect(
+        (await onlineChain(dir, job))?.read?.wishList?.map((item) => item.text),
+      ).toEqual(["made in the oven", "no dairy"]);
+    });
+
+    it("a run given no wishes at all reads none: an empty list is as written", async () => {
+      const { queries } = await fivePages();
+      const { chat, calls } = standInChat({
+        intent_online_ask: {
+          subject: "pulled pork",
+          count: 2,
+          constraints: ["smoked over hickory"],
+        },
+        intent_online_pick: {
+          picks: [
+            { n: 1, why: "a" },
+            { n: 2, why: "b" },
+          ],
+        },
+      });
+      const { result } = await run(ASK, "online", { chat }, { wishes: [] });
+      const outcome = result.outcome as OnlineOutcome;
+      expect(outcome.wishes).toEqual([]);
+      expect(outcome.constraints).toBeUndefined();
+      expect(calls.every((call) => !call.user.includes("hickory"))).toBe(true);
+      expect(queries.some((query) => query.includes("hickory"))).toBe(false);
+    });
+
+    it("a follow-up's changes are proposals: added must, the earlier ones dropped by “instead” (Dd3)", async () => {
+      await fivePages();
+      const first = await run(ASK, "auto", {
+        chat: standInChat({
+          intent_online_ask: {
+            subject: "pulled pork",
+            count: 3,
+            constraints: ["no dairy"],
+          },
+          intent_online_pick: {
+            picks: [
+              { n: 1, why: "a", meets: ["A"] },
+              { n: 2, why: "b", meets: ["A"] },
+              { n: 3, why: "c", meets: ["A"] },
+            ],
+          },
+        }).chat,
+      });
+      const { result } = await run(
+        "something smoked instead",
+        undefined,
+        {
+          chat: standInChat({
+            intent_online_follow: {
+              subject: "pulled pork",
+              count: 3,
+              constraints: ["smoked"],
+            },
+            intent_online_pick: {
+              picks: [{ n: 1, why: "smoked", meets: ["A"] }],
+            },
+          }).chat,
+        },
+        { continues: first.job },
+      );
+      const outcome = result.outcome as OnlineOutcome;
+      expect(
+        outcome.wishes?.map((item) => [item.text, item.kind, item.state]),
+      ).toEqual([
+        ["smoked", "must", "proposed-add"],
+        ["no dairy", "nice", "proposed-drop"],
+      ]);
+      /* The run used only what it did not drop. */
+      expect(outcome.constraints).toEqual(["smoked"]);
+    });
+
+    it("a follow-up given wishes searches again with them as written, the earlier picks still left out", async () => {
+      const { pages } = await fivePages();
+      const first = await run(ASK, "auto", {
+        chat: standInChat({
+          intent_online_ask: {
+            subject: "pulled pork",
+            count: 3,
+            constraints: [],
+          },
+          intent_online_pick: {
+            picks: [
+              { n: 1, why: "a" },
+              { n: 2, why: "b" },
+              { n: 3, why: "c" },
+            ],
+          },
+        }).chat,
+      });
+      const { chat, calls } = standInChat({
+        intent_online_follow: {
+          subject: "pulled pork",
+          count: 2,
+          constraints: ["smoked over hickory"],
+        },
+        intent_online_pick: {
+          picks: [
+            { n: 1, why: "oven", meets: ["A"] },
+            { n: 2, why: "smoked", meets: ["A"] },
+          ],
+        },
+      });
+      const { result } = await run(
+        "only 2, made in the oven",
+        "online",
+        { chat },
+        {
+          continues: first.job,
+          wishes: [
+            wish("made in the oven", "must", {
+              id: "w1",
+              about: "other",
+              by: "follow-up",
+            }),
+          ] as Wish[],
+        },
+      );
+      const outcome = result.outcome as OnlineOutcome;
+      expect(outcome.followUp?.shown.map((item) => item.url)).toEqual([
+        pages.carolina,
+        pages.oven,
+        pages.tacos,
+      ]);
+      expect(calls[1].user).toContain("A. made in the oven");
+      expect(calls[1].user).not.toContain("hickory");
+      expect(
+        outcome.wishes?.map((item) => [item.text, item.kind, item.state]),
+      ).toEqual([["made in the oven", "must", undefined]]);
+      expect(outcome.wishesGiven).toBe(true);
+      expect(outcome.count).toBe(2);
+    });
+
+    it("refuses wishes without intent online, or wishes it can't check (Dd5)", async () => {
+      const without = await startAgentRun(ctx, {
+        prompt: "3 pulled pork recipes",
+        intent: "auto",
+        wishes: [{ text: "no dairy", kind: "must" }],
+      }).catch((error: unknown) => error);
+      expect(String((without as Error).message)).toMatch(
+        /wishes go with a search online/,
+      );
+      for (const [wishes, words] of [
+        [{ text: "no dairy", kind: "must" }, /a list/],
+        [[{ text: "no dairy", kind: "maybe" }], /kind is "must" or "nice"/],
+        [[{ text: "x".repeat(81), kind: "must" }], /81 characters/],
+        [
+          Array.from({ length: 13 }, (_, n) => ({
+            text: `wish ${n}`,
+            kind: "nice",
+          })),
+          /13 wishes/,
+        ],
+        [[{ text: "no dairy", kind: "must", html: "<b>" }], /unknown key/],
+      ] as const) {
+        const refused = await startAgentRun(ctx, {
+          prompt: "3 pulled pork recipes",
+          intent: "online",
+          wishes,
+        }).catch((error: unknown) => error);
+        expect(String((refused as Error).message)).toMatch(words);
+      }
     });
   });
 });

@@ -45,6 +45,13 @@ export interface AgentRunInput {
    * follow-up takes `any` or `auto` only (it continues the loop).
    */
   intent?: AgentIntentChoice;
+  /**
+   * 58d (D11, Dd4): the wishes to run with, as written (the page's chips,
+   * the CLI's `--wish`) — with `intent: "online"` only. Checked by
+   * `checkWishes` (never trusted): a bad list is refused (`usage`, 400).
+   * A follow-up (`runId`) given wishes searches again with them.
+   */
+  wishes?: unknown;
 }
 
 export interface AgentStartResult {

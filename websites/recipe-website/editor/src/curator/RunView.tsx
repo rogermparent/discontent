@@ -84,6 +84,8 @@ import {
 import { useHydrated, When } from "./time";
 import { ToolRows } from "./ToolRows";
 import { ReviewNotes } from "./ReviewNotes";
+import { WishChips, type WishToSend } from "./WishChips";
+import { outcomeWishes } from "recipe-editor/controller/agent/wishes";
 import type { AgentRunPoll } from "./useAgentRun";
 
 function capitalized(text: string): string {
@@ -463,6 +465,10 @@ export function RunView({
   reasking = false,
   reaskError,
   shopping,
+  onRunAgain,
+  runningAgain = false,
+  runAgainError,
+  onClearRunAgainError,
 }: {
   id: string;
   /** Where focus goes when this run opens (a run or follow-up just started here). */
@@ -486,6 +492,18 @@ export function RunView({
   reaskError?: string;
   /** 51d: a mine card's "Add to shopping list" (50d's picker). */
   shopping?: CuratorShopping;
+  /**
+   * 58d (D11): run this run's ask again with the chips' wishes — after
+   * `after` (the run a follow-up followed), or as a new ask.
+   */
+  onRunAgain?: (
+    prompt: string,
+    wishes: readonly WishToSend[],
+    after?: string,
+  ) => Promise<boolean>;
+  runningAgain?: boolean;
+  runAgainError?: string;
+  onClearRunAgainError?: () => void;
 }) {
   const router = useRouter();
   const { meta, live, loaded, records } = poll;
@@ -771,6 +789,33 @@ export function RunView({
   const answerText =
     segments.length > 0 ? segmentAnswer(segments[segments.length - 1]) : "";
   const headsUps = outcome ? splitHeadsUp(answerText).headsUps : [];
+  /* 58d (D11): an online search's wishes as chips — its ask is the newest
+   * (a follow-up's own words), run again after the run it followed. */
+  const newestAsk =
+    segments.length > 0 ? segments[segments.length - 1].ask.text : askText;
+  const wishChips =
+    outcome?.kind === "online" ? (
+      <WishChips
+        key={id}
+        wishes={outcomeWishes(outcome)}
+        given={outcome.wishesGiven === true}
+        busy={runningAgain}
+        {...(runAgainError ? { error: runAgainError } : {})}
+        {...(onClearRunAgainError
+          ? { onResetError: onClearRunAgainError }
+          : {})}
+        {...(onRunAgain && newestAsk
+          ? {
+              onRunAgain: (wishes: WishToSend[]) =>
+                void onRunAgain(
+                  newestAsk,
+                  wishes,
+                  conversation.start?.continues,
+                ),
+            }
+          : {})}
+      />
+    ) : null;
 
   return (
     <section
@@ -857,7 +902,28 @@ export function RunView({
           }
         >
           {steps && <PlanSteps steps={steps} heading="The plan" />}
-          {outcome ? (
+          {outcome && wishChips ? (
+            <div className="flex min-w-0 flex-col gap-4">
+              {wishChips}
+              <ResultCards
+                id={id}
+                outcome={outcome}
+                {...(review ? { review } : {})}
+                cardReview={{
+                  onReviewed,
+                  onFailed: reviewState.reload,
+                  blocked: deciding === "panel",
+                  onBusy: (busy) => setDeciding(busy ? "cards" : undefined),
+                }}
+                held={held}
+                model={model}
+                live={live}
+                headsUps={headsUps}
+                known={known}
+                {...(shopping ? { shopping } : {})}
+              />
+            </div>
+          ) : outcome ? (
             <ResultCards
               id={id}
               outcome={outcome}

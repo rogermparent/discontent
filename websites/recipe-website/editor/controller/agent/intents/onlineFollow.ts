@@ -36,6 +36,14 @@ import {
   transcriptRecords,
   type TranscriptRecord,
 } from "../transcript";
+import {
+  activeWishes,
+  mustTexts,
+  outcomeWishes,
+  WISH_TEXT_MAX,
+  WISHES_MAX,
+  type Wish,
+} from "../wishes";
 import { isAgentIntentChoice, type IntentChoice } from "./guess";
 import { askedCount, boundedCount, cleanList, cleanText } from "./text";
 
@@ -62,6 +70,12 @@ export interface OnlineFollowUp {
     count: number;
     constraints: string[];
     wishes?: string[];
+    /**
+     * 58d (D11): the newest run's wishes as Wish objects (none dropped, no
+     * marks) — what a follow-up's proposals are set beside (`mergeWishes`).
+     * An outcome from before 58d is read by `outcomeWishes`.
+     */
+    wishList?: Wish[];
   };
   /**
    * 57e: the pages a follow-up read and left out for missing its wish
@@ -248,19 +262,27 @@ export async function onlineChain(
   const outcome = runs
     .map((meta) => resultOf(meta).outcome)
     .find((each) => each !== undefined);
-  const wishes = outcome
-    ? cleanList(outcome.wishes, { count: FOLLOW_CONSTRAINTS_MAX, max: 60 })
-    : [];
+  /* 58d: its wishes, as objects — or read from the words before them. */
+  const wishList = outcome ? activeWishes(outcomeWishes(outcome)) : [];
+  const stored: unknown = outcome?.wishes;
+  const objects =
+    Array.isArray(stored) && stored.length > 0 && isObject(stored[0]);
+  const wishes = mustTexts(wishList);
   const read =
     outcome && typeof outcome.subject === "string"
       ? {
           subject: outcome.subject,
           count: boundedCount(outcome.count) ?? 3,
-          constraints: cleanList(outcome.constraints, {
-            count: FOLLOW_CONSTRAINTS_MAX,
-            max: 60,
-          }),
+          /* 58d: a run with Wish objects carries every one it used (a wish
+           * for variety too, so a follow-up never shows it dropped). */
+          constraints: objects
+            ? wishList.map((wish) => wish.text)
+            : cleanList(outcome.constraints, {
+                count: WISHES_MAX,
+                max: WISH_TEXT_MAX,
+              }),
           ...(wishes.length > 0 ? { wishes } : {}),
+          ...(wishList.length > 0 ? { wishList } : {}),
         }
       : undefined;
   const oldestFirst = (field: "proposed" | "unfit") =>

@@ -1,0 +1,256 @@
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+
+/*
+ * 58d (D11): `/curator`'s wish chips — must/nice as a pressed toggle, edit
+ * in place (focus to the field, back to Edit after), remove (focus to the
+ * next chip), add, a follow-up's proposals marked with a way back, and Run
+ * again sending the wishes as written. An outcome from before 58d (words,
+ * not objects) still shows its chips.
+ */
+const { WishChips, wishesToSend } =
+  await import("../websites/recipe-website/editor/src/curator/WishChips");
+const { outcomeWishes } =
+  await import("../websites/recipe-website/editor/controller/agent/wishes");
+type Wish =
+  import("../websites/recipe-website/editor/controller/agent/wishes").Wish;
+
+const ASKED: Wish[] = [
+  {
+    id: "w1",
+    text: "no dairy",
+    kind: "nice",
+    about: "diet",
+    value: { op: "not", item: "dairy" },
+    by: "ask",
+  },
+  {
+    id: "w2",
+    text: "made in the oven",
+    kind: "must",
+    about: "other",
+    by: "follow-up",
+    state: "proposed-add",
+  },
+  {
+    id: "w3",
+    text: "uses potatoes",
+    kind: "must",
+    about: "ingredient",
+    by: "follow-up",
+    state: "proposed-change",
+    was: "includes potatoes",
+  },
+  {
+    id: "w4",
+    text: "slow cooker",
+    kind: "nice",
+    about: "other",
+    by: "ask",
+    state: "proposed-drop",
+  },
+];
+
+const chips = () => screen.getAllByTestId("curator-wish");
+const runAgain = () =>
+  screen.getByRole("button", { name: "Run again with these wishes" });
+
+describe("WishChips (58d)", () => {
+  it("shows each wish with its kind and the follow-up's proposals marked", () => {
+    render(<WishChips wishes={ASKED} onRunAgain={() => {}} />);
+    const list = screen.getByRole("list", { name: "Wishes" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
+    expect(
+      screen.getByRole("button", { name: "Must: no dairy" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.getByRole("button", { name: "Must: made in the oven" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(chips()[1]).toHaveAttribute("data-state", "proposed-add");
+    expect(chips()[1]).toHaveTextContent("added by your follow-up");
+    expect(chips()[2]).toHaveTextContent("includes potatoes");
+    expect(chips()[2]).toHaveTextContent("uses potatoes");
+    expect(chips()[2].querySelector("del")).toHaveTextContent(
+      "includes potatoes",
+    );
+    /* Dropped: struck through, no toggle or edit, a way back. */
+    expect(chips()[3].querySelector("del")).toHaveTextContent("slow cooker");
+    expect(
+      within(chips()[3]).queryByRole("button", { name: /^Edit/ }),
+    ).toBeNull();
+    expect(
+      within(chips()[3]).getByRole("button", {
+        name: "Keep it: “slow cooker”",
+      }),
+    ).toBeEnabled();
+    /* Nothing changed yet: nothing to run again with. */
+    expect(runAgain()).toBeDisabled();
+  });
+
+  it("edits in place: focus to the field, back to Edit after; Run again sends the wishes as written", () => {
+    const sent = vi.fn();
+    render(<WishChips wishes={ASKED} onRunAgain={sent} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit “no dairy”" }));
+    const field = screen.getByRole("textbox", { name: "Wish" });
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute("maxLength", "80");
+    fireEvent.change(field, { target: { value: "no cheese" } });
+    fireEvent.submit(field.closest("form")!);
+    const edit = screen.getByRole("button", { name: "Edit “no cheese”" });
+    expect(edit).toHaveFocus();
+    /* Flip it to must. */
+    fireEvent.click(screen.getByRole("button", { name: "Must: no cheese" }));
+    expect(
+      screen.getByRole("button", { name: "Must: no cheese" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(runAgain());
+    expect(sent).toHaveBeenCalledWith([
+      { id: "w1", text: "no cheese", kind: "must", by: "you" },
+      { id: "w2", text: "made in the oven", kind: "must", by: "follow-up" },
+      { id: "w3", text: "uses potatoes", kind: "must", by: "follow-up" },
+    ]);
+  });
+
+  it("Escape leaves an edit as it was, focus back on Edit", () => {
+    render(<WishChips wishes={ASKED} onRunAgain={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit “no dairy”" }));
+    const field = screen.getByRole("textbox", { name: "Wish" });
+    fireEvent.change(field, { target: { value: "anything" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(
+      screen.getByRole("button", { name: "Edit “no dairy”" }),
+    ).toHaveFocus();
+    expect(runAgain()).toBeDisabled();
+  });
+
+  it("removes a wish (focus to the next chip), adds one, and undoes the follow-up's changes", () => {
+    const sent = vi.fn();
+    render(<WishChips wishes={ASKED} onRunAgain={sent} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove “no dairy”" }));
+    expect(
+      screen.getByRole("button", { name: "Edit “made in the oven”" }),
+    ).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Add a wish" }));
+    const field = screen.getByRole("textbox", { name: "New wish" });
+    expect(field).toHaveFocus();
+    fireEvent.change(field, { target: { value: "  under 30   minutes " } });
+    /* Nice to have, not must. */
+    fireEvent.click(
+      within(screen.getByTestId("curator-wish-add")).getByRole("button", {
+        name: "Must",
+      }),
+    );
+    fireEvent.submit(field.closest("form")!);
+    expect(screen.getByRole("button", { name: "Add a wish" })).toHaveFocus();
+    /* The changed wish back to its earlier words; the dropped one kept. */
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Change it back: “includes potatoes”",
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Keep it: “slow cooker”" }),
+    );
+    fireEvent.click(runAgain());
+    expect(sent).toHaveBeenLastCalledWith([
+      { id: "w2", text: "made in the oven", kind: "must", by: "follow-up" },
+      { id: "w3", text: "includes potatoes", kind: "must", by: "follow-up" },
+      { id: "w4", text: "slow cooker", kind: "nice", by: "ask" },
+      { id: "you-1", text: "under 30 minutes", kind: "nice", by: "you" },
+    ]);
+    /* Undo all: the follow-up's added wish out, the rest as they were. */
+    fireEvent.click(
+      screen.getByRole("button", { name: "Undo the follow-up's changes" }),
+    );
+    expect(chips().map((chip) => chip.dataset.state ?? "")).toEqual([
+      "",
+      "",
+      "",
+    ]);
+    expect(
+      screen.queryByRole("button", { name: "Must: made in the oven" }),
+    ).toBeNull();
+  });
+
+  it("a new wish never repeats an id after Run again (a second mount)", () => {
+    const first: Wish[] = [
+      {
+        id: "you-1",
+        text: "no dairy",
+        kind: "must",
+        about: "other",
+        by: "you",
+      },
+    ];
+    const sent = vi.fn();
+    render(<WishChips wishes={first} onRunAgain={sent} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a wish" }));
+    const field = screen.getByRole("textbox", { name: "New wish" });
+    fireEvent.change(field, { target: { value: "smoked" } });
+    fireEvent.submit(field.closest("form")!);
+    fireEvent.click(runAgain());
+    expect(
+      sent.mock.calls[0][0].map((wish: { id: string }) => wish.id),
+    ).toEqual(["you-1", "you-2"]);
+  });
+
+  it("Reset closes the add form and clears the refused run's error; no Run button: focus goes to Add", () => {
+    const cleared = vi.fn();
+    render(
+      <WishChips
+        wishes={ASKED}
+        onRunAgain={vi.fn()}
+        error="refused"
+        onResetError={cleared}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove “no dairy”" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a wish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(cleared).toHaveBeenCalled();
+    expect(screen.queryByTestId("curator-wish-add")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add a wish" })).toHaveFocus();
+  });
+
+  it("without Run again, undoing the follow-up's changes focuses Add a wish", () => {
+    render(<WishChips wishes={ASKED} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Undo the follow-up's changes" }),
+    );
+    expect(screen.getByRole("button", { name: "Add a wish" })).toHaveFocus();
+  });
+
+  it("an outcome from before 58d shows its words as chips (the migration)", () => {
+    render(
+      <WishChips
+        wishes={outcomeWishes({
+          constraints: ["made in the oven", "no dairy"],
+          wishes: ["made in the oven"],
+        })}
+      />,
+    );
+    expect(chips().map((chip) => chip.dataset.kind)).toEqual(["must", "nice"]);
+    expect(chips()[0]).toHaveTextContent("made in the oven");
+    /* No Run again without a way to run. */
+    expect(
+      screen.queryByRole("button", { name: "Run again with these wishes" }),
+    ).toBeNull();
+  });
+
+  it("with no wishes says so, and offers Add a wish", () => {
+    render(<WishChips wishes={[]} onRunAgain={() => {}} />);
+    expect(screen.getByTestId("curator-wishes")).toHaveTextContent(
+      "None: each pick was judged by the dish alone.",
+    );
+    expect(screen.queryByRole("list", { name: "Wishes" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add a wish" })).toBeEnabled();
+  });
+
+  it("sends only the wishes the run would use", () => {
+    expect(wishesToSend(ASKED).map((wish) => wish.text)).toEqual([
+      "no dairy",
+      "made in the oven",
+      "uses potatoes",
+    ]);
+  });
+});

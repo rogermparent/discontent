@@ -419,6 +419,194 @@ Scope: plan phase 2.
 
 ### Results
 
+**Built** (branch `agent/58d-wishes`):
+
+- **The construct** (`controller/agent/wishes.ts`, pure, the page imports
+  it too). `Wish {id, text, kind: must | nice, about, value?, by: ask |
+you | follow-up, state?: proposed-add | proposed-drop | proposed-change,
+was?}` and its enums; `WISHES_MAX` 12, `WISH_TEXT_MAX` 80.
+  - `readWish` reads `about` and `value` in code (Dd2): nutrients (the
+    full label, `WISH_NUTRIENTS`), diets, meal slots, leftovers,
+    components, days, counts, courses, ingredients, else `other`.
+  - `readWishes` (the model's words as objects), `wishesFromStrings` and
+    `outcomeWishes` (the migration), `activeWishes`, `mustTexts`,
+    `mergeWishes` (a follow-up's proposals, Dd3), `checkWishes` (Dd5) and
+    `wishFromFlag` (the CLI).
+- **The online intent on Wish objects** (`intents/online.ts`).
+  - `OnlineOutcome.wishes` is `Wish[]`: every wish the run used and, on a
+    follow-up, the earlier ones it dropped. `wishesGiven` marks a run given
+    its wishes. `constraints` stays (the criteria's words).
+  - A first search reads its wishes as nice. A follow-up's are settled by
+    57d/57e's `mergeFollowRead`, then set beside the earlier objects by
+    `mergeWishes`. `fitsWishes` binds every must wish, a first search's
+    too when it was given one (Dd1).
+  - `onlineChain` carries the newest run's objects as `read.wishList`
+    (Dd9). An outcome from before 58d is read from its words.
+- **`spec.wishes`** (Dd4, Dd5): `POST /api/agent` and `startAgentRun` take
+  `wishes` with `intent: "online"` (a follow-up's too), checked by
+  `checkWishes`, stored on the job's spec and passed to the plan
+  (`IntentRunOptions.wishes`). The run uses them as written: the read
+  still settles the dish and the count, its constraints are dropped. An
+  ask given wishes is never split into parts.
+- **The CLI**: `recipes agent --wish "must: no dairy" --wish "nice: under
+30 minutes"` (repeatable; bare words are must) implies `--intent online`
+  and refuses another intent; `--remote` sends them to the editor.
+- **`/curator`** (`src/curator/WishChips.tsx`, in `RunView` above an
+  online run's cards; built to take 58e2's plan card).
+  - A labelled list of chips. Each has its words, a **Must** toggle
+    (`aria-pressed`; not pressed is nice to have), Edit (an inline field:
+    Enter or Save keeps it, Escape or Cancel leaves it) and Remove.
+  - Then **Add a wish** (must by default; its own toggle) and **Run again
+    with these wishes**, enabled once something changed, with Reset.
+  - A follow-up's proposals are marked "added by your follow-up",
+    "dropped by your follow-up" (struck through) or "changed by your
+    follow-up" (was → now), each with its way back (Take it out, Keep it,
+    Change it back), and "Undo the follow-up's changes" for all of them.
+  - Focus goes to the field when an edit opens and back to its Edit when
+    it closes, to the next chip after a remove, and to the field when
+    adding. Each move is a counter and an effect after React commits
+    (55a), finding its target by id.
+  - Run again (`CuratorApp.runAgain`, Dd6) starts the same ask with
+    `intent: "online"` and the wishes. A refusal shows on the chips of
+    the run it came from.
+  - The cards' "Meets …; misses …" line (53e's `meetsWords`) is
+    unchanged: it is the judge's verdict on the run's wishes.
+- **The answer** names a must wish the run was given as "what you marked
+  must" ("**Left out: misses what you marked must**"). A follow-up's
+  words keep 57e's "what your follow-up asks" (Dd7).
+
+**Decisions**
+
+- **Dd1 — Must or nice, by where a wish came from.** Today's behaviour,
+  kept: a first search's wishes, read from its words, are **nice**
+  (weighed; a close pick is offered, marked: 53e). A follow-up's own
+  (57e's `added`) are **must**, and so is an earlier follow-up's carried
+  on (De6). An earlier nice wish stays nice. A chip's kind is the
+  person's, and a must chip binds a first search too: a page that misses
+  it is left out, and fewer (or none) is said, as 57e does for a
+  follow-up. A wish for variety is always nice (no one page meets it).
+- **Dd2 — Code reads a wish, not the client.** `about` and `value` are
+  read from the words by `readWish`, wherever a wish comes from: the
+  model, a chip or the CLI. A client's `about` and `value` are checked
+  for shape, then read again. `value` is `{op, amount?, upTo?, unit?,
+nutrient?, item?}`: the brief's shape plus `upTo` (between's upper
+  number) and `item` (what it is about: "dairy", "breakfast",
+  "potatoes"), for 58e1's planner. Nutrient ids are `kcal`, `fat`,
+  `satFat`, `cholesterol`, `sodium`, `carbs`, `fiber`, `sugar`,
+  `addedSugar`, `protein`, `potassium`, `calcium` and `iron`. Online
+  ignores `about`; the judge gets the words.
+- **Dd3 — A follow-up's changes are proposals the run used.**
+  `mergeWishes` works on what `mergeFollowRead` settled (57d's Dd4,
+  57e's De1 and De6):
+  - a wish the follow-up added is `proposed-add`;
+  - an earlier one the run no longer uses ("… instead", a new dish, the
+    6-wish cap) is `proposed-drop`, listed last;
+  - a wish that rewords an earlier one (the same words but for framing:
+    "uses potatoes" for "includes potatoes") is `proposed-change` with
+    the earlier words as `was`. It replaces them: the run uses the new
+    words alone, where 57e weighed both.
+    "Dairy is fine now" is still not read as a drop (57d's Dd4, Roger's
+    d01): "no dairy" stays, and its chip is now where to remove it.
+- **Dd4 — A run given wishes uses them as written.** `spec.wishes`
+  (with `intent: "online"` only, else 400; a job given them otherwise
+  ignores them and says so in its log) skips every reading of wishes.
+  The same read call still runs for the dish and the count, and its
+  constraints are dropped. An empty list means no wishes at all. Such an
+  ask is one search, never split into parts (57a).
+- **Dd5 — `checkWishes`, never trusting the client.** A list of at most 12. Each wish is an object of known keys with `text` (1–80 characters
+  once whitespace is collapsed, no control characters) and `kind`; `by`,
+  `about`, `value`, `state`, `id` and `was` must have known shapes when
+  sent. A `proposed-drop` is left out, other marks are cleared, a
+  repeated wish (folded words) goes, and ids are made unique. A bad list
+  is `usage`, 400, naming the wish and why.
+- **Dd6 — Run again is a new run of the same ask, not a follow-up of the
+  run shown.** Changing a wish and running again should be able to bring
+  back a page the person saw. For a first search it is a new ask on the
+  run's model. For a follow-up it is a follow-up of the run _that_ one
+  followed, with the follow-up's own words (so the conversation's
+  earlier picks stay left out, 57d's Dd5). It keeps the run's newer web
+  tools. Nothing is written until a click (D12).
+- **Dd7 — How a must miss is said.** A follow-up read from its words
+  keeps 57e's wording ("what your follow-up asks"). A run given its
+  wishes says "what you marked must".
+- **Dd8 — Chips on every online result**, also with no wishes ("None:
+  each pick was judged by the dish alone." and Add a wish), so a wish can
+  be added to any search. This moves `curator-online-cards-e2e.png`.
+- **Dd9 — The chain carries objects.** `onlineChain` reads the newest
+  outcome's wishes (none dropped, no marks) as `read.wishList`, and, for
+  a 58d outcome, their words as `read.constraints`, a wish for variety
+  included (it was dropped before, and would now show as dropped).
+  Older outcomes are read as before, bounded 12 × 80 (was 6 × 60).
+- **Review fixes** (a new commit after the first review):
+  - a chip's id is one past the highest `you-N` in the draft (a Run again
+    remounts the chips, and a counter from 0 repeated `you-1`);
+    `checkWishes` already re-ids duplicates;
+  - `checkWishes` with `keepStates` (a stored outcome read back) takes up
+    to 2 × `WISHES_MAX`: a follow-up's outcome keeps its dropped
+    proposals, so 6 used + 7 dropped is 13 and was read as none; a
+    client's list stays at 12;
+  - Reset closes the add form and clears a refused Run again's error
+    (`onResetError`); undoing the follow-up's changes focuses Add a wish
+    when there is no Run button;
+  - an online outcome now stores `wishes: []` when the run used none (all
+    framing), so `outcomeWishes` no longer falls back to its `constraints`
+    as nice chips; before 58d an empty list was never stored.
+- **Roger to confirm:**
+  - a must chip binds a first search too (fewer or none said rather than
+    a pick that misses it);
+  - a reworded wish replaces its earlier words, where 57e weighed both;
+  - Run again is a new run of the ask (or of the follow-up after the run
+    it followed), not a follow-up of the run on screen;
+  - `--wish` with bare words is must.
+
+**Tests** (stand-in model only):
+
+- `test/curatorWishes.test.ts` (new):
+  - `readWish` over nutrient phrases, diets, negatives, slots, days,
+    counts, courses and ingredients;
+  - `readWishes`, and `mergeWishes` over 57e's cases: an added wish, "…
+    instead" dropping, "dairy is fine now" keeping, a rewording becoming
+    a must change, De6's carried wish, a new dish;
+  - `checkWishes`' sixteen refusals, its re-reading and marks;
+  - the migration from words, and `--wish` through `agentCommand`.
+- `test/curatorWishChips.test.tsx` (new, jsdom): the chips and their
+  marks, editing with focus there and back, Escape, removing with focus
+  to the next chip, adding, the ways back, Run again's payload, an old
+  outcome's words as chips, and no wishes.
+- `test/curatorOnlineFollow.test.ts`: 57e's assertions on
+  `outcome.wishes` now read `mustTexts` and the marks. New end to end
+  through `runAgentJob`:
+  - a first search given wishes (no hickory from the read in any query
+    or pick, a must binding, a nice missed and marked, the wording);
+  - an empty list;
+  - a follow-up's proposals under "instead";
+  - a follow-up given wishes;
+  - `startAgentRun` refusing wishes without `online`, or that fail
+    `checkWishes`.
+- `playwright/tests/curator-intents.spec.ts`, "58d: the wishes as chips"
+  (a stubbed follow-up run): the marks, edit, keep, add with must off,
+  axe twice, and Run again's `POST /api/agent` (route intercept) as
+  `{prompt, runId: <the run it followed>, intent: "online", wishes,
+hold}`.
+- Case v and its scorer are unchanged: `agentMeasure.ts` and the cases
+  read no `wishes`.
+
+**Gates run locally:** none (D7: MemAvailable 1.6–1.8 GB). Prettier and
+ESLint on the changed files. A `tsx` check of `readWish`, `mergeWishes`
+(through `mergeFollowRead`), `checkWishes` and `outcomeWishes` printed
+the values the tests pin. CI is the gate.
+
+**Traps**
+
+- `OnlineOutcome.wishes` changed shape (words → objects, and must only →
+  all). Read it through `outcomeWishes` / `mustTexts`, never as strings.
+- The React compiler's lint (`react-hooks/refs`) refuses a callback-ref
+  factory that writes `ref.current` during render, so `WishChips` gives
+  each focus target an id and the effect finds it with
+  `document.getElementById`.
+- A follow-up still caps its constraints at `FOLLOW_CONSTRAINTS_MAX` (6).
+  A chip run with more wishes, followed up, shows the rest as dropped.
+
 ## 58b — Nutrition on the recipe and edit pages
 
 Scope: plan phase 3.
