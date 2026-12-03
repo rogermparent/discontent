@@ -74,10 +74,14 @@ an online search's wishes are chips you can edit and Run again. Since
 daily nutrition targets from wishes or Settings › My days) shown as a day
 grid, and its follow-ups plan again. Since 58g the online search drops junk
 results, searches named dishes and follows roundups. Since 58h a nutrient
-number in an ask is a must, and a Claude run never loads the local model. The
+number in an ask is a must, and a Claude run never loads the local model.
+Since 59c a whole-day plan's leftovers go to any later meal, an egg dish can
+be dinner, a day with no target aims at about 2,000 kcal (a default chip),
+and plan chips have the Must toggle (nice weighs, must holds). The
 workstation curator runs `RECIPE_AGENT_MODEL` (qwen3.5:9b). See
 `agent-epic-51.md`, `agent-epic-54.md`, `agent-epic-55.md`,
-`agent-epic-56.md`, `agent-epic-57.md` and `agent-epic-58.md`.
+`agent-epic-56.md`, `agent-epic-57.md`, `agent-epic-58.md` and
+`agent-epic-59.md`.
 
 The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
 runs an ask through the workstation editor's `/curator` instead of doing the
@@ -418,6 +422,20 @@ start <intent> -` (57a, cases u and u2);
   - real-run fixes (58h).
 
   The w03 results and the confirm page are in the Close-out.
+
+- `websites/recipe-website/docs/agent-epic-59.md` — epic 59, closed
+  2026-12-03 (main `d20d941d`), Roger's answers on the 58 confirm page:
+  - "Plain names mean" in Settings › Conversions › Nutrition, and a label
+    that follows the reader's choice pick with Compare options (59a);
+  - the planner: leftovers to any later meal, egg dinners, a ~2,000 kcal
+    default, Must on plan chips (59c);
+  - page labels written only as the source page states them (any create
+    or update re-reads it), "1.200 kcal" and "<1 g" read, and `recipes
+nutrition-backfill [--apply] [--resume]` through a running editor —
+    run on the real repo: 271 labels (59b).
+
+  The backfill's numbers, the w03 results and the confirm page are in the
+  Close-out.
 
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,

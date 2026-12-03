@@ -12,7 +12,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** started 2026-12-03. 59a and 59c run first; 59b follows 59a.
+**Now:** closed 2026-12-03 (main `d20d941d`; the workstation runs it). The backfill ran (271 labels). Owed: the rest of the qwen w03 rerun, in a GPU window from the transcription session.
 
 ## Context
 
@@ -55,10 +55,10 @@ Every other row stays as built.
 
 | Phase | Branch                     | Size | Status | What                                                                                                                   |
 | ----- | -------------------------- | ---- | ------ | ---------------------------------------------------------------------------------------------------------------------- |
-| 59a   | `agent/59a-nutrition-pick` | M    | 🟡     | "Plain names mean" in Settings (a01); the label follows the reader's choice picks, with Compare options (b02).         |
-| 59c   | `agent/59c-planner`        | M    | 🟡     | Leftovers to any later meal (e03), egg dishes at dinner (e05), ~2,000 kcal by default (e07), Must on plan chips (f04). |
-| 59b   | `agent/59b-page-labels`    | M    | 📝     | Verified page-label writes (c01), "1.200" and "<1 g" read (c03), the backfill's apply step and its run (c04).          |
-| w03   | —                          | —    | 📝     | The rest of 58's qwen rerun (v; e, j, k, g, h, s, t) in a GPU window; Claude runs of w–w5, x after 59c.                |
+| 59a   | `agent/59a-nutrition-pick` | M    | ✅     | "Plain names mean" in Settings (a01); the label follows the reader's choice picks, with Compare options (b02).         |
+| 59c   | `agent/59c-planner`        | M    | ✅     | Leftovers to any later meal (e03), egg dishes at dinner (e05), ~2,000 kcal by default (e07), Must on plan chips (f04). |
+| 59b   | `agent/59b-page-labels`    | M    | ✅     | Verified page-label writes (c01), "1.200" and "<1 g" read (c03), the backfill's apply step and its run (c04).          |
+| w03   | —                          | —    | 🟡     | The rest of 58's qwen rerun (v; e, j, k, g, h, s, t) in a GPU window; Claude runs of w–w5, x after 59c.                |
 
 Order: **59a ∥ 59c** → **59b** → the workstation update, the backfill run,
 w03, the close-out.
@@ -883,6 +883,42 @@ were the same after; the job record went to a scratch `RECIPE_JOBS_DIR`):
   484 worked out, servings ≈; croque-monsieur 658 against 531); no label 2
   (Sally's christmas-sugar-cookies, peppermint-bark).
 
+**The run (orchestrator, after merge, 2026-12-03).** The workstation was
+updated to `d20d941d` (`BUILT_FROM`, `/api/health` 200), then the dry run
+and the apply went through the running editor (`recipes --remote
+http://localhost:3000 nutrition-backfill [--apply] --json`), so the write
+lock was the editor's own (epic 33's trap never came up).
+
+- **Dry run** (job `01M8YC3CJRWWKQZFKED2HE36W3`, seed 58, 40 pages): a
+  label 15, no label 19, no recipe 2, failed 4 (HTTP 403 ×2, 402, fetch
+  failed); no `ambiguous`. Of the 15, the page's kcal against the
+  worked-out one: median −15%, middle half −27% to +23%.
+- **Apply** (job `01M8YCAV7KS853ZVH2D9CKVC35`, all 580 candidates, 0
+  resumed, 0 left):
+
+  | Outcome   | Recipes |
+  | --------- | ------- |
+  | written   | 271     |
+  | no label  | 244     |
+  | failed    | 52      |
+  | no recipe | 13      |
+  - 11 commits in the content repo, `07a5aa7d`..`144f8ee3` ("Add page
+    nutrition labels: 25 recipes (…)", the last 21), on top of
+    `cb40dda4`; the workstation synced them to the Pi's remote.
+  - **Checked after:** the 11 commits touch exactly 271 `recipe.json`
+    files; in every one `nutrition` is the only key that changed, its
+    `source` is `page`, and none is a drink.
+  - **Failures** are sites that refuse a script: HTTP 402 (allrecipes,
+    seriouseats) and 403 (cookieandkate, thekitchn and cookingwithria,
+    each dropped for the run after two refusals, 38's polite rule).
+    `--apply --resume` asks them again; most will refuse again.
+  - **What the pages say, stored as said:** a few labels are a whole
+    batch, not a serving — pasta-roller-phyllo 3,870 kcal,
+    four-ingredient-flour-tortillas 2,160 (both within 2% of their own
+    macros, so not misreads); prime-rib 2,174 kcal is the page's "1 of 6
+    servings". pumpkin-bread-pudding's page states no calories. No
+    `lessThan` came up.
+
 **Tests** (stubbed `fetch`, no network, no model):
 
 - New `test/pageLabelWrites.test.ts` (a scratch git repository):
@@ -979,3 +1015,38 @@ Sally's ~1 h at 15 s). `recipes jobs log <job> --follow` shows each page;
 - A read token's dry run reads at most 200 pages.
 
 ## Close-out
+
+Closed 2026-12-03 (main `d20d941d`).
+
+| PR   | What                                                                          |
+| ---- | ----------------------------------------------------------------------------- |
+| #434 | Skeleton: Roger's 58 answers and the roadmap                                  |
+| #436 | 59c: the planner — leftovers to any meal, egg dinners, 2,000 kcal, Must chips |
+| #435 | 59a: plain-name defaults, the label follows the pick, Compare options         |
+| #437 | 59b: verified page-label writes, "1.200" and "<1 g", the backfill's apply     |
+
+- **Reviews.** Each phase had a read-only review before merge; its
+  blockers were fixed by a fresh finisher. 59c: 20 of 30 seeded plans met
+  every day's targets → 30 of 30 (multi-start, Dc8), and a scorer hole.
+  59a: a Select's swallowed failure. 59b: a one-recipe page's label could
+  reach every recipe citing that page (Db6), the memo ignored the query,
+  "12.500 kcal" read as 12.5 (Db7), and a local `--apply` could write the
+  real repo through the symlink.
+- **Workstation:** updated to `d20d941d` through the heavy slot
+  (`BUILT_FROM` matches, `/api/health` 200). Not deployed to the Pi
+  (Roger's); no `indexVersion` change, so no reindex.
+- **The backfill (c04):** run on the real repo through the running editor,
+  271 page labels in 11 commits that changed only `nutrition` (59b's "The
+  run").
+- **Claude cases** (claude-sonnet-5, after 59c, scratch clone `e9f34a56`
+  clean after each): w, w2–w7 and x, 8 of 8, $0.08 in all.
+- **qwen w03:** owed. the transcription holds the GPU; a window
+  was asked for. To run: v ×2, then e, j, k, g, h, s, t, w6 and w7 ×1 on
+  qwen3.5:9b, the results appended here.
+
+**Confirm page:** https://claude.ai/artifact/4fEcLF9QEC1vUTcpLuyGCb (20
+rows; three ask a question: a dinners-only plan's share of the default,
+whole-batch page labels, and retrying the 52 refused pages).
+
+**Roger's steps:** the Pi deploy when he likes (`pnpm deploy:pi`); nothing
+else.
