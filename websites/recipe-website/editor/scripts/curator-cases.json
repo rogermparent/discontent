@@ -334,6 +334,20 @@
       "component": 3,
       "answerIncludes": ["chili"],
       "good": "A component (58e1, D8): the chili cooked on Sunday (the plan starts that Sunday), then used in three dishes within the leftovers window — dishes whose lines name or link chili, eating a portion of it (`from` the chili's cook), or the chili again as a main with a different side when the collection has too few, said in the Heads up. One held group_create; nothing written."
+    },
+    {
+      "id": "x",
+      "kind": "new-imports",
+      "ask": "Find 3 recipes that use leftover chili as an ingredient, like chili mac, chili-stuffed baked potatoes or Frito pie",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "mustUse": ["chili"],
+      "unscored": [
+        "each one uses chili as an ingredient, not a pot of chili itself",
+        "a search for each dish the ask names, and a roundup of leftover-chili recipes followed when the pages read give fewer than three"
+      ],
+      "good": "58f's run 01M8XG0RQBZQFPA5VS8FY5FAWR (2026-12-03, Claude, with SearXNG's Bing matching only a query's first word): it found dictionaries, IMDb's The Leftovers and Wikipedia for \"leftover\", held 1, never searched the dishes the ask names and never followed Kitchen Treaty's or LeelaLicious' leftover-chili roundups. Good (58g): the junk results dropped unread; one search per named dish; a roundup followed when the reads come up short; up to three held imports as e (none you have by page or close name), no two of one dish, each with chili in its ingredient lines. When the engines answer only junk, the answer says the search failed (searchJunk), never \"none new\", and the runner gives that as its reason."
     }
   ]
 }

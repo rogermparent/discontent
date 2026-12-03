@@ -501,8 +501,11 @@ const READ = {
     "variety of mix-ins and methods",
   ],
 };
-const MAIN =
-  "Thanksgiving croquettes recipe bechamel roux gravy potatoes saltine crumb coating";
+/* 58g (Dg3): with two constraints or more, the subject's query is bare
+ * (before: "Thanksgiving croquettes recipe bechamel roux gravy potatoes
+ * saltine crumb coating", the 19-word kind a degraded engine reads by its
+ * first word); each constraint keeps its own search. */
+const MAIN = "Thanksgiving croquettes recipe";
 const BY_ROUX = "Thanksgiving croquettes bechamel roux gravy recipe";
 const BY_POTATO = "Thanksgiving croquettes potatoes recipe";
 const BY_SALTINE = "Thanksgiving croquettes saltine crumb coating recipe";
@@ -581,7 +584,7 @@ describe("online: distinct picks that meet the ask (53e)", () => {
       ],
     });
     const queries = await searchOf({
-      /* The long query: what Roger's run found — three ham croquetas. */
+      /* The subject's query: what Roger's run found — three ham croquetas. */
       [MAIN]: [
         {
           title: "Croquetas de Jamon - Ham Croquettes | The Noshery",
@@ -623,7 +626,8 @@ describe("online: distinct picks that meet the ask (53e)", () => {
     const { result, records } = await run(ASK, chat);
     expect(result.stopReason).toBe("done");
 
-    /* De3: the long query, then one per constraint; never the variety. */
+    /* De3: the subject's query (bare since 58g), then one per constraint;
+     * never the variety. */
     expect(queries).toEqual([MAIN, BY_ROUX, BY_POTATO, BY_SALTINE]);
     expect(queries.some((query) => /variety|mix/.test(query))).toBe(false);
 
@@ -1020,7 +1024,8 @@ describe("online: distinct picks that meet the ask (53e)", () => {
     );
     expect(result.stopReason).toBe("done");
     expect(queries).toEqual([
-      "Thanksgiving croquettes recipe no dairy potatoes saltine crumb coating",
+      /* 58g (Dg3): bare with two constraints or more. */
+      "Thanksgiving croquettes recipe",
       "Thanksgiving croquettes potatoes recipe",
       "Thanksgiving croquettes saltine crumb coating recipe",
       "best Thanksgiving croquettes recipe",
@@ -1293,8 +1298,8 @@ const K_READ = {
   count: 3,
   constraints: ["bechamel or roux gravy", "potatoes", "saltine crumbs coating"],
 };
-const K_MAIN =
-  "Thanksgiving croquettes recipe bechamel roux gravy potatoes saltine crumbs coating";
+/* 58g (Dg3): bare, as `MAIN`. */
+const K_MAIN = "Thanksgiving croquettes recipe";
 
 describe("the constraints read in code (53g, Dg5)", () => {
   it("reads an ingredient's constraint from the page's own lines", () => {
@@ -1535,7 +1540,8 @@ describe("the constraints read in code (53g, Dg5)", () => {
     });
     await createRecipe(ctx, { name: "Pulled Pork", date: 1_000 });
     await searchOf({
-      "pulled pork recipe cheese slow cooker": [
+      /* 58g (Dg3): bare with two constraints; each has its own search. */
+      "pulled pork recipe": [
         { title: "Crock Pot Pulled Pork Carnitas", url: at.crock },
         { title: "Slow Cooker Cuban Mojo Pulled Pork", url: at.mojo },
         { title: "Oven Pulled Pork Melts", url: at.melt },
