@@ -16,6 +16,12 @@
  *   and hydration both use the defaults, so they agree: U1).
  * - **Per serving doesn't scale**: a serving is a serving at any batch
  *   size. The whole recipe's values follow the scaler.
+ * - **The page's own label** (58c): a recipe imported with its source
+ *   page's JSON-LD `nutrition` shows it as a "From the source page" column
+ *   beside the worked-out values (per serving only: the page's numbers are
+ *   per its serving), with the page's serving size. Calories more than 25%
+ *   apart are said to differ; neither is preferred. The closed button's
+ *   calories stay the worked-out value.
  * - **≈** marks a per-serving value when the servings are worked out from
  *   the calories (D4), and any value with the model's numbers in it.
  */
@@ -26,6 +32,7 @@ import { useMultiplier } from "../Multiplier/Provider";
 import {
   countOf,
   roundByUnit,
+  type NutritionPagePanel,
   type NutritionPanelData,
   type NutritionPanelLine,
   type NutritionPanelRow,
@@ -108,6 +115,10 @@ export function useNutritionView(): [
 
 const unitText = (row: NutritionPanelRow) =>
   row.unit === "kcal" ? "" : ` ${row.unit}`;
+
+/** A page's value as it printed it: grams and milligrams to a tenth. */
+const pageValueText = (row: NutritionPanelRow, value: number) =>
+  `${Math.round(value * 10) / 10}${unitText(row)}`;
 
 function ViewToggle({
   view,
@@ -217,6 +228,55 @@ function LineStory({ line }: { line: NutritionPanelLine }) {
 }
 
 /**
+ * What the page's label is, its serving, and — when its calories and the
+ * worked-out ones are more than 25% apart — that they differ (Dc6). Never
+ * a quiet pick of one.
+ */
+function PageLabelNote({
+  page,
+  noun,
+  data,
+}: {
+  page: NutritionPagePanel;
+  noun: "serving" | "drink";
+  data: NutritionPanelData;
+}) {
+  const compare = page.compare;
+  return (
+    <div className="flex flex-col gap-1 text-sm" data-testid="nutrition-page">
+      <p className="text-xs text-muted-foreground">
+        The source page&apos;s own label
+        {page.servingSize ? (
+          <>
+            {" "}
+            · its {noun} is{" "}
+            <span data-testid="nutrition-page-serving">{page.servingSize}</span>
+          </>
+        ) : null}
+        . Read off the page when it was imported; not checked.
+      </p>
+      {compare?.differs ? (
+        <p
+          className="border-l-4 border-foreground bg-muted px-2 py-1"
+          data-testid="nutrition-differ"
+        >
+          <span className="font-semibold">
+            The page and the worked-out label differ.
+          </span>{" "}
+          The page says {compare.page} kcal a {noun}; the worked-out label{" "}
+          {compare.worked}, {compare.percent}%{" "}
+          {compare.higher ? "more" : "less"}.
+          {data.servings.estimate
+            ? " The servings here are worked out, not the recipe's own, which can account for it."
+            : ""}{" "}
+          Neither is preferred.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * The label itself — the view toggle, the servings line, the 13 rows, the
  * coverage and "How this was worked out" — at `multiplier` × for the whole
  * recipe. The recipe page wraps it in its disclosure; the edit page shows
@@ -246,6 +306,10 @@ export function NutritionFacts({
       ? `The whole recipe, scaled ×${Math.round(multiplier * 100) / 100}`
       : "The whole recipe"
     : `Per ${data.noun}`;
+  const page = data.page;
+  /* The page's numbers are per its serving: beside the whole recipe's
+     they would mislead, so that view says so instead. */
+  const showPage = page !== undefined && !whole;
   const servingsLine = data.servings.estimate
     ? data.servings.how
     : countOf(data.servings.count, data.noun);
@@ -261,6 +325,15 @@ export function NutritionFacts({
           {servingsLine}
         </span>
       </p>
+      {page && whole ? (
+        <p
+          className="text-xs text-muted-foreground"
+          data-testid="nutrition-page-whole"
+        >
+          The source page&apos;s label is per serving; choose Per {data.noun} to
+          see it beside this one.
+        </p>
+      ) : null}
       <table
         className="w-full border-y-2 border-foreground text-sm"
         aria-describedby={`${id}-coverage`}
@@ -269,9 +342,29 @@ export function NutritionFacts({
           Nutrition: {caption.toLowerCase()}
           {approx ? ", estimated" : ""}
         </caption>
+        {showPage ? (
+          <thead>
+            <tr className="border-b border-border text-xs text-muted-foreground">
+              <th scope="col" className="py-1 pr-2 text-left font-normal">
+                <span className="sr-only">Nutrient</span>
+              </th>
+              <th scope="col" className="py-1 text-right font-semibold">
+                Worked out
+              </th>
+              <th
+                scope="col"
+                className="py-1 pl-3 text-right font-semibold"
+                data-testid="nutrition-page-heading"
+              >
+                From the source page
+              </th>
+            </tr>
+          </thead>
+        ) : null}
         <tbody>
           {data.rows.map((row) => {
             const big = row.key === "kcal";
+            const pageValue = page?.values[row.key];
             return (
               <tr
                 key={row.key}
@@ -297,6 +390,8 @@ export function NutritionFacts({
                     "py-1 text-right font-mono whitespace-nowrap tabular-nums",
                     big && "text-2xl font-bold",
                   )}
+
+                  data-testid={`nutrition-worked-${row.key}`}
                 >
                   {approx ? (
                     <>
@@ -307,11 +402,30 @@ export function NutritionFacts({
                   {value(row)}
                   {unitText(row)}
                 </td>
+                {showPage ? (
+                  <td
+                    className={cn(
+                      "py-1 pl-3 text-right font-mono whitespace-nowrap text-muted-foreground tabular-nums",
+                      big && "text-lg font-bold text-foreground",
+                    )}
+                    data-testid={`nutrition-page-${row.key}`}
+                  >
+                    {pageValue === undefined ? (
+                      <>
+                        <span aria-hidden>–</span>
+                        <span className="sr-only">not stated</span>
+                      </>
+                    ) : (
+                      pageValueText(row, pageValue)
+                    )}
+                  </td>
+                ) : null}
               </tr>
             );
           })}
         </tbody>
       </table>
+      {page ? <PageLabelNote page={page} noun={data.noun} data={data} /> : null}
       <p
         id={`${id}-coverage`}
         className="text-sm text-muted-foreground"

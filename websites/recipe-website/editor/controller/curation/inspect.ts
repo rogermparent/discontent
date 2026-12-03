@@ -159,6 +159,9 @@ export function stripMultiplyable(text: string): string {
  * way. Instructions stay objects only where they carry a name; a group with no
  * name is flattened, since the schema's groups need one. `drink`, `tags` and
  * `slug` are the curator's to add.
+ *
+ * The page's nutrition label (58c) is in `recipe`, read-only, and never in
+ * the draft: a create takes none (Dc1), and only an import stores one.
  */
 export function toDraft(imported: Partial<ImportedRecipe>): RecipeDraft {
   const draft: RecipeDraft = {};

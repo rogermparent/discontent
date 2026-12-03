@@ -1277,6 +1277,233 @@ Scope: plan phase 6.
 
 ### Results
 
+Branch `agent/58c-page-label`. The data path, the import, the form, the
+backfill report and the display ("From the source page" beside 58b's panel)
+have landed.
+
+**The display** (`nutritionPanel.ts` `pagePanelOf`, `View/Nutrition`):
+
+- **Server side:** `panelOf` reads `recipe.nutrition` and adds `page` to the
+  panel's data: the page's values by row key, its serving size, and the
+  calorie comparison (`labelDifference` against the worked-out row, Dc6).
+  Numbers and words only, so the seed stays out of the client bundle. A
+  label with no value, or a recipe without one, adds nothing.
+- **Per serving:** a "From the source page" column beside "Worked out" (a
+  real `<thead>` with column headers; a nutrient the page didn't state is a
+  dash read as "not stated"). Colours are tokens.
+- **The whole recipe:** the page's numbers are per its serving, so that view
+  hides the column and says so.
+- **The serving size** and "read off the page when it was imported; not
+  checked" sit under the table, in both views.
+- **Differ:** calories more than 25% apart show "The page and the
+  worked-out label differ." with both numbers, the gap, and (when the
+  servings are D4's ≈) that this can account for it. Neither is preferred.
+- **The closed button** keeps the worked-out calories ("450 kcal a
+  serving"). The page's calories show only once the reader opens the panel.
+- **Not done:** a recipe where no ingredient line counts still shows no
+  panel, though it has a page label. A page-only panel is a small follow-up.
+- **Tests:** `test/nutritionPanel.test.ts` (no label, values and serving
+  size, within and past 25% both ways, no calories to compare, an empty
+  label) and a Playwright check in `nutrition.spec.ts` that imports the
+  fixtures' naan page (200 calories, "1 piece (70g)"), opens the panel,
+  checks the column, the serving, the differ note against the displayed
+  numbers, the whole-recipe line, and axe. Not run locally (memory); CI is
+  the gate.
+
+**What landed** (paths under `websites/recipe-website/`):
+
+- **The reader:** `common/util/pageNutrition.ts`.
+  - `readNutrientValue` reads schema.org strings in 58a's units: "250 kcal",
+    "250 calories", "1046 kJ", "9 g", "320mg", "1,200 mg", "2,5 g", "0.4 g"
+    of sodium (400 mg), and a bare number in the nutrient's own unit.
+  - `pageNutritionOf` reads a JSON-LD `nutrition` block, or an array's first
+    block that has a value. Ids are 58a's, plus `transFat` and `unsatFat`
+    (pages state them; the worked-out label doesn't count them), and
+    potassium, calcium and iron where a plugin publishes them.
+  - `checkPageNutrition` checks a stored or posted label again.
+  - `labelDifference` says how far apart the two calorie counts are, and
+    whether that is more than 25% (`LABELS_DIFFER`).
+  - `savedPageNutrition` is the form save's rule (Dc4).
+- **The schema:** `Recipe.nutrition?: {source: "page", perServing,
+servingSize?, readAt}`, per serving. It lives on the data file only, as
+  `source` does (Dc2).
+- **The import:** `mapRecipePage` maps a Recipe node's `nutrition`. When a
+  page has several of its own nodes (38c), each node gets its own label.
+  - The single, batch, list (`importList`) and linked (50e) imports pass it
+    to `createRecipe` / `buildRecipeWrite` as the `pageNutrition` option.
+  - A dry run's `recipe` shows it. `inspect` / `page_inspect` show it in
+    `recipe`, read-only; it is never in `draft`.
+  - The model's paths (Dc3):
+    - a model reading on top of a page's JSON-LD (`mergeExtraction`) keeps
+      the page's label and never takes one from the reading;
+    - a model's split reading (36e) carries none;
+    - "Import as one" (`mergeReadings`) carries none.
+- **The form:** an import's label rides to the create in a hidden
+  `nutrition` field (JSON), the way the picture URL does. `parseFormData`
+  checks it; an unreadable value is no label, not an error. `RecipeFormData`
+  carries it, so a failed save keeps it.
+- **The backfill report:** `editor/scripts/nutrition-from-sources.ts
+--content-dir <dir> [--limit 40] [--seed 58] [--json]`. The pure parts are
+  in `scripts/nutritionFromSources.ts`. **A dry run: it never writes.**
+  - Candidates are food recipes (drinks left out, as in 58a's coverage)
+    whose source link is a web page (not a video host) and that hold no page
+    label.
+  - It draws a seeded random sample, then orders it one site at a time in
+    turn.
+  - It asks one page at a time, through the importer's own path:
+    `pacedRequest` (15 s between requests to a site, machine-wide; a site
+    that refuses twice is dropped), `fetchPageStep` (the SSRF guard) and
+    `mapRecipePage`. A label it finds is the one an import would keep.
+  - It compares calories a serving with `recipeNutrition`'s, for every row
+    and for a "well counted" subset: servings read from the yield, and at
+    least 80% of the known grams counted.
+
+**Decisions**
+
+- **Dc1 — Only code writes a page label (through the tools).**
+  - `RecipeInputSchema` and `RecipePatchSchema` don't take `nutrition`
+    (they are strict, so it is a `validation` error). Those are the schemas
+    behind `recipe_create` / `recipe_update`, the API, `create --file` and
+    the curator's tools.
+  - The import seats pass it as an option, never as an input field.
+  - So no model and no write through those seats can make or change one,
+    and the MCP tool schemas, the agent's tool view and the 59/45 tool counts don't
+    change.
+  - One door remains: a signed-in client's crafted form create can post a
+    label in the hidden field. It goes through `checkPageNutrition`: the
+    same caps and parts-within-wholes, and a `readAt` in the past or at most
+    a day ahead.
+  - The cost: `inspect` → edit the draft → `create --file` loses the label.
+    Only `import` keeps it.
+- **Dc2 — No `indexVersion` bump.** Nothing indexes `nutrition`:
+  `buildIndexValue` picks its fields by name, and the label is read from the
+  data file when shown. So nothing is reindexed, and recipes without a label
+  are untouched on disk.
+- **Dc3 — A label belongs to one Recipe node.**
+  - A model's reading over the page keeps the page's label: it is the same
+    page's.
+  - A text the model split into several recipes is not one node's, so it
+    carries none. Neither does "Import as one".
+- **Dc4 — A form save:**
+  - a create takes the posted label (the import's);
+  - an update keeps the stored one, whatever the form posts. The form never
+    changes it, and a tab opened before the label was stored can't drop it.
+  - The label is unseen on the form: a visible line would move the
+    `new-recipe-imported.png` baseline. It shows on the recipe page once the
+    display lands.
+- **Dc5 — What reads, what's dropped:**
+  - "<1 g", "less than", fractions, ounces and a unit of the wrong kind are
+    dropped, field by field.
+  - So is a value past its per-serving cap (`PAGE_NUTRIENT_MAX`: 5,000 kcal,
+    500 g fat, 20,000 mg sodium…), and a part bigger than its whole (by more
+    than 0.5 g): saturated, trans or unsaturated fat over fat; sugars or
+    fibre over carbohydrate.
+  - A share ("13 %DV", "100 %") is not an amount: dropped.
+  - "1.200" (a dot, exactly three digits, a non-zero lead) is thousands in
+    Europe and 1.2 elsewhere: for kcal and mg it is **dropped, not
+    guessed**. "0.125" and "1.5" read; grams are unaffected.
+  - Saturated, trans and unsaturated fat together over the fat (a gram of
+    slack): the parts go, the fat stays.
+  - An array of blocks is read one level deep; a nested array is no block
+    (and cannot overflow the stack).
+  - The serving size is kept as written, up to 80 characters.
+  - Precision: kcal to 0.1; g and mg to 0.01.
+- **Dc6 — "Differ" compares calories a serving, as a share of the page's**
+  (`(worked − page) / page`, more than 25% either way). It is per serving
+  on both sides, so a page whose servings differ from the worked-out ones
+  differs for that reason alone. The report flags the rows whose servings
+  are D4's ≈.
+
+**The backfill report on the real repo** (read-only, 2026-12-03, `--limit
+40 --seed 58`, ~5 minutes). The content repo's HEAD and working tree were
+unchanged after the run.
+
+- **Candidates:** 580 food recipes with a source page and no label.
+  Skipped: 263 drinks, 164 with no source, 9 video sources.
+- **The 40 pages asked** (21 sites; Sally's 14, King Arthur 3):
+
+  | Outcome                                                         | Pages |
+  | --------------------------------------------------------------- | ----- |
+  | Failed (two 403s, one 402 from Serious Eats, one fetch failure) | 4     |
+  | No Recipe node (both newengland.com)                            | 2     |
+  | A Recipe node but no nutrition                                  | 19    |
+  | A nutrition label (every one states calories)                   | 15    |
+  - **Sally's mostly publishes none:** 2 of her 14 pages had a label.
+  - Overall, 15 of the 40 pages had a label (38%); outside Sally's, 13 of
+    26 (half).
+
+- **Worked-out vs the page,** calories a serving, `(worked − page) / page`:
+
+  | Rows                                                   | n   | Median | Quartiles    | Median gap either way | kcal median (quartiles) | > 25% apart |
+  | ------------------------------------------------------ | --- | ------ | ------------ | --------------------- | ----------------------- | ----------- |
+  | All compared                                           | 15  | −15%   | −27% to +23% | 31%                   | −22 (−123 to +53)       | 8           |
+  | Well counted (servings from the yield, ≥ 80% of grams) | 5   | −15%   | −20% to +14% | 20%                   | −22 (−48 to +35)        | 2           |
+  - The widest gaps go with estimated servings: pistachio cream +64% (a
+    "28 g" serving), 1-bowl baked oatmeal +50%, white chocolate macadamia
+    tart −35%.
+  - Where the servings are the yield's and most grams are counted, the
+    labels mostly sit within 20%: turkey gravy −15%, turkey sweet potato
+    chili +14%, pumpkin cheese ball −20%, Mediterranean dense bean salad
+    −2%.
+  - The two well-counted rows that differ are Moroccan lentil salad (−42%,
+    "1 cup" servings) and black bean quinoa salad (+34%).
+
+- **What it says for a backfill:** about 220 of the 580 candidates (~38%)
+  would gain a label, fewer from Sally's. The page's and the worked-out
+  labels disagree by more than 25% about half the time, mostly where the
+  servings are estimated, so showing both, marked, is the right default.
+
+**Tests** (stand-ins only; no network, no model):
+
+- `test/pageNutrition.test.ts`:
+  - the reader over 18 strings that read and 14 that don't;
+  - the block: every nutrient, junk dropped, caps, parts over wholes,
+    arrays, serving sizes;
+  - `checkPageNutrition`, the hidden field's text and the save rule;
+  - `labelDifference`;
+  - the mapping on a JSON-LD fixture, with none and with junk;
+  - two Recipe nodes, two labels;
+  - `mergeExtraction` keeps the page's and never the reading's;
+    `mergeReadings` carries none;
+  - `toDraft` carries none, and both write schemas refuse `nutrition`;
+  - `parseRecipeFormData` with the hidden field;
+  - the report's candidates, sample (seeded, order-free, round-robin), row
+    and summary.
+- `test/pageNutritionWrites.test.ts` (the curation harness):
+  - an import stores the label; its dry run shows it, with none in the
+    draft;
+  - a page with none stores none;
+  - an update and a rename keep it;
+  - `createRecipe` / `updateRecipe` with `nutrition` are `validation`;
+  - `inspectUrl` shows it in `recipe` and not in `draft`.
+- `test/pageNutritionForm.test.tsx` (jsdom): the form renders the hidden
+  field from an imported recipe, and the posted FormData parses back to the
+  same label. No field without one.
+
+**Gates run locally:** none. MemAvailable was 0.8–6.9 GB and mostly under
+the 6 GB floor. Prettier and ESLint ran (commit hook). `tsx` checks of the
+reader against the e2e fixtures (naan, katsudon, carnitas, nachos), the
+form parse, `compareRow` and `paceKey` printed the values the tests pin. CI
+is the gate.
+
+**Roger to confirm:**
+
+- **Dc1:** a page label is the importer's. No model and no write through
+  the API, CLI or MCP can set one, and `inspect` → `create --file` drops it.
+  A crafted form create can post one, bounded by the same checks.
+- **Dc4:** the form never changes a stored label, and it doesn't show the
+  page's label before Save.
+- `<1 g` is dropped, not read as 0 or 0.5.
+- **A backfill:** apply it, a confirm-page row? It would be about 220
+  recipes at 15 s a request per site (Sally's alone ~1 h). It would write
+  only `nutrition`, one commit per run, with `readAt` the run's time. The
+  dry run says about 220 of the 580 candidates would gain a label, fewer
+  from Sally's; no apply step exists yet.
+- The recipe page shows the page's label only once the panel is open, and
+  the closed button stays on the worked-out calories. Show both on the
+  button?
+- The edit form still shows no page label (Dc4), so it moves no baseline.
+
 ## 58f — Content for whole-day plans
 
 Scope: plan phase 7.

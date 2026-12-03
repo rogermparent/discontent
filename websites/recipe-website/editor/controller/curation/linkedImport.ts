@@ -464,6 +464,8 @@ export async function followLinked(
                 { image: true },
               ),
             commitNote: from ? `linked from ${from}` : "linked recipe",
+            /* 58c: the linked page's own nutrition label. */
+            pageNutrition: linked.nutrition,
           });
           step.set({ status: "imported", slug: written.slug, ...renamed });
           return {

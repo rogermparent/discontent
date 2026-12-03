@@ -75,7 +75,10 @@ export function mergeReadings(
   name?: string,
 ): Partial<ImportedRecipe> {
   const [first] = parts;
-  const base = first?.recipe ?? {};
+  /* 58c: the first part's page label (a page's own Recipe node) is that
+   * part's, not the whole's: the merged recipe carries none. */
+  const { nutrition: _nutrition, ...base } = first?.recipe ?? {};
+  void _nutrition;
   return {
     ...base,
     name: name || base.name,

@@ -5,6 +5,7 @@ import type {
   RecipeSource,
   Timeline,
 } from "recipe-website-common/controller/types";
+import type { PageNutrition } from "recipe-website-common/util/pageNutrition";
 
 // Promoted to @discontent/cms (portfolio rebuild PR 01d). That one import was
 // the only thing tying createGenericActions to this site; re-exported here so
@@ -38,6 +39,8 @@ export type RecipeFormData = {
   source?: RecipeSource;
   drink?: DrinkSpec;
   notes?: string[];
+  /** The source page's nutrition label (58c), from the form's hidden field. */
+  nutrition?: PageNutrition;
 };
 
 export type RecipeFormState = ContentFormState<

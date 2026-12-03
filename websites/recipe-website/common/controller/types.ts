@@ -3,6 +3,7 @@ import type {
   TermIndexKey,
   TermIndexValue,
 } from "@discontent/cms/taxonomies/termContentType";
+import type { PageNutrition } from "../util/pageNutrition";
 
 export type Ingredient = {
   ingredient: string;
@@ -146,6 +147,15 @@ export interface Recipe {
    * index, as the steps' text is not.
    */
   notes?: string[];
+  /**
+   * The source page's own nutrition label (58c): its JSON-LD
+   * `NutritionInformation` per serving, read by the importer and shown
+   * beside the worked-out label (`pageNutrition.ts`). Only code writes it —
+   * the import, and the form's create carrying an import's — never a model
+   * or a hand-written write; an update keeps it. On the data file only, as
+   * `source` is, so it needed no index change.
+   */
+  nutrition?: PageNutrition;
   [key: string]: unknown;
 }
 
