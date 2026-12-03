@@ -38,7 +38,7 @@ import { useMultiplier } from "../Multiplier/Provider";
 import { useChoices } from "../Choices";
 import {
   countOf,
-  nutritionPathKey,
+  comparePathOf,
   panelForPicks,
   roundByUnit,
   type NutritionChoicesData,
@@ -358,6 +358,12 @@ function CompareOptions({
   picks: Picked;
   noun: "serving" | "drink";
 }) {
+  const usedFirstOptions = choices.sets.some((set) =>
+    set.options.some(
+      (option) =>
+        comparePathOf(choices, picks, set.key, option.slug).onFirstOptions,
+    ),
+  );
   return (
     <details className="text-sm" data-testid="nutrition-compare">
       <summary className="cursor-pointer font-medium">Compare options</summary>
@@ -399,14 +405,12 @@ function CompareOptions({
               </thead>
               <tbody>
                 {set.options.map((option) => {
-                  const asPicked = nutritionPathKey(choices.sets, {
-                    ...picks,
-                    [set.key]: option.slug,
-                  });
-                  const alone = nutritionPathKey(choices.sets, {
-                    [set.key]: option.slug,
-                  });
-                  const path = choices.paths[asPicked] ?? choices.paths[alone];
+                  const { path } = comparePathOf(
+                    choices,
+                    picks,
+                    set.key,
+                    option.slug,
+                  );
                   const share = path?.options[set.key];
                   const isPicked = option.slug === picked.slug;
                   return (
@@ -470,6 +474,14 @@ function CompareOptions({
           </div>
         );
       })}
+      {usedFirstOptions ? (
+        <p
+          className="mt-2 text-xs text-muted-foreground"
+          data-testid="nutrition-compare-fallback"
+        >
+          Worked out with the other choices on their first option.
+        </p>
+      ) : null}
     </details>
   );
 }

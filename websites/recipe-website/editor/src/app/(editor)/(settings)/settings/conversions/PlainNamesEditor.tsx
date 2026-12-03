@@ -48,6 +48,10 @@ export function PlainNamesEditor({
       } else {
         setStatus(answer.message ?? "Nothing changed.");
       }
+    } catch (error) {
+      setStatus(
+        `Couldn\u2019t save: ${error instanceof Error ? error.message : "the change did not go through"}.`,
+      );
     } finally {
       setBusy(false);
     }

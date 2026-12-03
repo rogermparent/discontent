@@ -588,4 +588,41 @@ test.describe("Nutrition choices (59a)", () => {
       "plain “butter” is unsalted (your choice)",
     );
   });
+
+  test("Compare options on the edit page's Add nutrition panel", async ({
+    page,
+    request,
+    createApiToken,
+  }) => {
+    await writeCrust(request, await createApiToken());
+    await page.goto(`/recipe/${CRUST.slug}/edit`);
+    await fillSignInForm(page);
+    await markdownEditorReady(page, "description");
+    const open = page.getByRole("button", {
+      name: "Add nutrition",
+      exact: true,
+    });
+    await expectHydrated(open);
+    await open.click();
+    const panel = page.getByTestId("nutrition-add-panel");
+    await expect(panel).toBeVisible();
+    await panel.getByText("Compare options", { exact: true }).click({
+      timeout: 30_000,
+    });
+    const compare = panel.getByRole("table", { name: "Fat", exact: true });
+    await expect(
+      compare.getByRole("columnheader", { name: "Protein" }),
+    ).toBeVisible();
+    await expect(
+      compare.getByRole("row", { name: /^Butter crust/ }).getByRole("cell"),
+    ).toHaveText(["200", "0 g", "23 g", "0 g", "420"]);
+    await expect(
+      compare.getByRole("row", { name: /^Oil crust/ }).getByRole("cell"),
+    ).toHaveText(["110", "0 g", "13 g", "0 g", "330"]);
+    /* Every combination is worked out here: no first-options note. */
+    await expect(panel.getByTestId("nutrition-compare-fallback")).toHaveCount(
+      0,
+    );
+    await axeClean(page);
+  });
 });

@@ -43,6 +43,7 @@ import { recipeNutrition } from "recipe-website-common/util/nutrition";
 import { nutritionPanelOf } from "recipe-website-common/util/nutritionPanel";
 import {
   NUTRITION_PATHS_MAX,
+  comparePathOf,
   nutritionPathKey,
   panelForPicks,
 } from "recipe-website-common/util/nutritionLabel";
@@ -397,6 +398,54 @@ describe("the label follows the pick (b02)", () => {
     expect(
       panelForPicks(panel, { base: "base-b", filling: "filling-c" }),
     ).toBeUndefined();
+  });
+
+  it("compares an option with the other sets as picked, and says when it fell back", () => {
+    const sets = ["Base", "Filling", "Top"];
+    const recipe = {
+      recipeYield: "4 servings",
+      instructions: sets.flatMap((set) =>
+        ["A", "B", "C", "D"].map((name) => ({
+          name: `${set} ${name}`,
+          choice: set,
+          instructions: [{ text: "Make." }],
+        })),
+      ),
+      ingredients: [
+        { ingredient: stored("2 cups all-purpose flour") },
+        ...sets.flatMap((set) =>
+          ["A", "B", "C", "D"].flatMap((name) => [
+            {
+              ingredient: `${set} ${name}`,
+              type: "heading" as const,
+              choice: set,
+            },
+            { ingredient: stored("1 tbsp butter") },
+          ]),
+        ),
+      ],
+    };
+    const choices = nutritionPanelOf(recipe, tables)!.choices!;
+    /* Nothing else picked: the option's own path, no fall back. */
+    const plain = comparePathOf(choices, undefined, "base", "base-b");
+    expect(plain.path).toBeDefined();
+    expect(plain.onFirstOptions).toBe(false);
+    /* Another set on a non-first pick, past the cap: the path isn't there. */
+    const fell = comparePathOf(
+      choices,
+      { filling: "filling-c" },
+      "base",
+      "base-b",
+    );
+    expect(fell.path).toBe(
+      choices.paths[nutritionPathKey(choices.sets, { base: "base-b" })],
+    );
+    expect(fell.onFirstOptions).toBe(true);
+    /* The picked set's own pick doesn't count as another set. */
+    expect(
+      comparePathOf(choices, { base: "base-c" }, "base", "base-b")
+        .onFirstOptions,
+    ).toBe(false);
   });
 
   it("makes no choices for a recipe without alternatives", () => {

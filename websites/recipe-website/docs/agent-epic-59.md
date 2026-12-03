@@ -219,8 +219,14 @@ the contract's 6 GB floor. CI is the gate.
 - Playwright, `nutrition.spec.ts`: the label follows the pick and back,
   Compare options' cells, axe; Settings' Butter select saves, reads back,
   and the recipe's sodium and details follow, axe.
-- Visual baselines: none should move (the closed panel shows the default
-  path's calories, as before).
+- Review fixes: the Settings select now catches a rejected action and says
+  "Couldn't save: …"; past the cap, Compare options says "Worked out with
+  the other choices on their first option." when a row's label came from
+  that path (`comparePathOf`, a vitest on the panel data); a Playwright
+  check of Compare options on the edit page's Add nutrition panel.
+- Visual baselines: `alternatives.spec.ts`'s `?pick=pretzels` full-page
+  snapshot may move (the closed button's kcal follows the pick); replaced
+  only from CI's render after reading the diff, if at all.
 
 **Roger to confirm:**
 

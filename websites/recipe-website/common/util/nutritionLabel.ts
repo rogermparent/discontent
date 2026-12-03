@@ -221,6 +221,30 @@ export function nutritionPathKey(
 }
 
 /**
+ * The path "Compare options" reads a row's label from (59a): `optionSlug` of
+ * set `setKey`, the other sets as picked. Past the combination cap that
+ * path may not be worked out; the row then reads the option with the other
+ * sets on their first option, and `onFirstOptions` says so only when that
+ * differs from what the reader picked (so the panel can say it).
+ */
+export function comparePathOf(
+  choices: Pick<NutritionChoicesData, "sets" | "paths">,
+  picks: Readonly<Record<string, string>> | undefined,
+  setKey: string,
+  optionSlug: string,
+): { path?: NutritionPathLabel; onFirstOptions: boolean } {
+  const asPicked = nutritionPathKey(choices.sets, {
+    ...picks,
+    [setKey]: optionSlug,
+  });
+  const found = choices.paths[asPicked];
+  if (found) return { path: found, onFirstOptions: false };
+  const alone = nutritionPathKey(choices.sets, { [setKey]: optionSlug });
+  const path = choices.paths[alone];
+  return { path, onFirstOptions: !!path && alone !== asPicked };
+}
+
+/**
  * The panel's data on the path `picks` choose (59a): the rows, servings,
  * coverage and details of that path, from `data.choices`. The default
  * path, or a recipe without choices, is `data` itself; a path not worked
