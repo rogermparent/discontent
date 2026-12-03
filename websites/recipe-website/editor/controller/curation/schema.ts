@@ -404,6 +404,35 @@ export function checkPlanLinks(items: readonly GroupItem[]): void {
 }
 
 /**
+ * 58e1 (D10): a whole-day plan row's five optional fields — `day`, `meal`,
+ * `portions`, `cook`, `from` — as one shape, so the item schema and
+ * `group_add_item`'s input check them by the same rules.
+ */
+export function PlanItemFields() {
+  return {
+    day: z
+      .number()
+      .int("`day` is a whole number")
+      .min(1, "`day` counts from 1")
+      .max(PLAN_DAY_MAX, `\`day\` is at most ${PLAN_DAY_MAX}`)
+      .optional(),
+    meal: z
+      .string()
+      .trim()
+      .min(1, "`meal` names a meal")
+      .max(PLAN_MEAL_MAX, `\`meal\` is at most ${PLAN_MEAL_MAX} characters`)
+      .optional(),
+    portions: z
+      .number()
+      .positive("`portions` is more than 0")
+      .max(PLAN_PORTIONS_MAX, `\`portions\` is at most ${PLAN_PORTIONS_MAX}`)
+      .optional(),
+    cook: PlanCookIdSchema("cook").optional(),
+    from: PlanCookIdSchema("from").optional(),
+  };
+}
+
+/**
  * One item, as JSON: a recipe **or** a group, the two free-text fields, and
  * a recipe row's `scale`.
  *
@@ -431,25 +460,7 @@ export const GroupItemObjectSchema = z
     note: z.string().optional(),
     scale: ScaleSchema().optional(),
     /* 58e1 (D10): a whole-day plan's structure (`GroupItem`'s note). */
-    day: z
-      .number()
-      .int("`day` is a whole number")
-      .min(1, "`day` counts from 1")
-      .max(PLAN_DAY_MAX, `\`day\` is at most ${PLAN_DAY_MAX}`)
-      .optional(),
-    meal: z
-      .string()
-      .trim()
-      .min(1, "`meal` names a meal")
-      .max(PLAN_MEAL_MAX, `\`meal\` is at most ${PLAN_MEAL_MAX} characters`)
-      .optional(),
-    portions: z
-      .number()
-      .positive("`portions` is more than 0")
-      .max(PLAN_PORTIONS_MAX, `\`portions\` is at most ${PLAN_PORTIONS_MAX}`)
-      .optional(),
-    cook: PlanCookIdSchema("cook").optional(),
-    from: PlanCookIdSchema("from").optional(),
+    ...PlanItemFields(),
   })
   .refine((data) => Boolean(data.recipe) !== Boolean(data.group), {
     message: "Name exactly one of `recipe` or `group`",

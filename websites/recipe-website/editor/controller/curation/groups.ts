@@ -699,6 +699,20 @@ function describeRef(ref: GroupItemRef): string {
   return ref.group !== undefined ? `group ${ref.group}` : ref.recipe;
 }
 
+/** What `addItem` takes besides the ref. */
+export interface AddItemOptions {
+  label?: string;
+  note?: string;
+  scale?: string;
+  force?: boolean;
+  /** 58e1 (D10): a whole-day plan's row — its day, meal, portions, cook id and the cook it eats from. */
+  day?: number;
+  meal?: string;
+  portions?: number;
+  cook?: string;
+  from?: string;
+}
+
 /**
  * Append one item.
  *
@@ -710,24 +724,26 @@ export async function addItem(
   ctx: CurationContext,
   slug: string,
   ref: GroupItemRef,
-  {
-    label,
-    note,
-    scale,
-    force = false,
-  }: { label?: string; note?: string; scale?: string; force?: boolean } = {},
+  { label, note, scale, force = false, ...plan }: AddItemOptions = {},
 ): Promise<GroupWriteResult> {
   /*
    * Through the item schema, so `scale` (epic 32, D4) is validated — and
    * refused on a sub-group row — by the one rule every other write path uses.
    * The schema keeps the ref keys optional (its XOR is a refine), so the
    * result is asserted back to the union it has just been checked to be.
+   * 58e1: a day plan's five fields too, and the new row's `cook` / `from`
+   * checked against the plan's (`checkPlanLinks`, below).
    */
   const item = parseInput(GroupItemObjectSchema, {
     ...ref,
     ...(label ? { label } : {}),
     ...(note ? { note } : {}),
     ...(scale ? { scale } : {}),
+    ...(plan.day !== undefined ? { day: plan.day } : {}),
+    ...(plan.meal !== undefined ? { meal: plan.meal } : {}),
+    ...(plan.portions !== undefined ? { portions: plan.portions } : {}),
+    ...(plan.cook !== undefined ? { cook: plan.cook } : {}),
+    ...(plan.from !== undefined ? { from: plan.from } : {}),
   }) as GroupItem;
   const current = await requireGroup(ctx, slug);
   const next = [...(current.items ?? []), item];

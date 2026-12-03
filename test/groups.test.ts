@@ -68,7 +68,9 @@ import {
   formatScale,
   parseScale,
 } from "../websites/recipe-website/common/util/scale";
-import parseGroupFormData from "../websites/recipe-website/editor/controller/parseGroupFormData";
+import parseGroupFormData, {
+  planLinkFormError,
+} from "../websites/recipe-website/editor/controller/parseGroupFormData";
 import type {
   FeaturedRecipe,
   FeaturedRecipeEntryKey,
@@ -1274,6 +1276,45 @@ describe("parseGroupFormData's scale", () => {
       { recipe: "chili", day: 2, meal: "lunch", portions: 2, from: "c1" },
       { recipe: "soup" },
     ]);
+  });
+
+  it("holds a form save to the plan's cook links (58e1)", () => {
+    const twice = parseGroupFormData(
+      form({
+        "items[0].recipe": "chili",
+        "items[0].day": "1",
+        "items[0].cook": "c1",
+        "items[1].recipe": "soup",
+        "items[1].day": "2",
+        "items[1].cook": "c1",
+      }),
+    );
+    expect(planLinkFormError(twice.data!.items)).toEqual({
+      message:
+        'Items 1 and 2 both say `cook: "c1"`: a cook id is used once in a plan.',
+      errors: {
+        items: [
+          'Items 1 and 2 both say `cook: "c1"`: a cook id is used once in a plan.',
+        ],
+      },
+    });
+    const early = parseGroupFormData(
+      form({
+        "items[0].recipe": "chili",
+        "items[0].day": "3",
+        "items[0].cook": "c1",
+        "items[1].recipe": "chili",
+        "items[1].day": "2",
+        "items[1].from": "c1",
+      }),
+    );
+    expect(planLinkFormError(early.data!.items)?.message).toMatch(
+      /before it is cooked/,
+    );
+    const fine = parseGroupFormData(
+      form({ "items[0].recipe": "chili", "items[0].cook": "c1" }),
+    );
+    expect(planLinkFormError(fine.data!.items)).toBeNull();
   });
 
   it("refuses a scale of zero or junk, on items", () => {

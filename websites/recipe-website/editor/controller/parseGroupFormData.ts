@@ -11,6 +11,7 @@ import {
   PLAN_DAY_MAX,
   PLAN_MEAL_MAX,
   PLAN_PORTIONS_MAX,
+  planLinkProblem,
   withoutDanglingFrom,
 } from "recipe-website-common/util/planDayItems";
 
@@ -197,4 +198,19 @@ export default function parseGroupFormData(
   formData: FormData,
 ): ZodSafeParseResult<ParsedGroupFormData> {
   return parseFormData(formData, GroupFormSchema);
+}
+
+/**
+ * 58e1 (D10): a parsed form's rows held to the seat's link rule
+ * (`checkPlanLinks`): a cook id once, and no row eating from a cook before
+ * its day — as the form's field error on Items, or `null` when they hold.
+ * (A `from` naming no cook was already dropped by the parse.)
+ */
+export function planLinkFormError(
+  items: readonly GroupItem[],
+): { message: string; errors: { items: string[] } } | null {
+  const problem = planLinkProblem(items);
+  return problem
+    ? { message: problem.message, errors: { items: [problem.message] } }
+    : null;
 }

@@ -135,18 +135,34 @@ export function planDaysView(
     return typeof day === "number" ? dayDate(start, day).weekday : undefined;
   };
 
+  /* The cook row a row eats: its cook when it is leftovers, else itself. */
+  const sourceRow = (index: number): number => {
+    const item = items[index];
+    if (!isLeftoverRow(item, items)) return index;
+    return cookRow.get(item.from!) ?? index;
+  };
+  /* The component a row's dish uses — leftovers of the chili mac carry
+   * the chili too (De2): its cook row's `from` naming another recipe. */
+  const componentRow = (index: number): number | undefined => {
+    const source = items[sourceRow(index)];
+    if (source.from === undefined) return undefined;
+    const at = cookRow.get(source.from);
+    return at !== undefined && items[at].recipe !== source.recipe
+      ? at
+      : undefined;
+  };
+
   /* What each cook makes: its own portions and every row's that eats from it. */
   const makes = new Map<number, number>();
   items.forEach((item, index) => {
     if (item.recipe === undefined) return;
-    if (isLeftoverRow(item, items)) return;
-    makes.set(index, (makes.get(index) ?? 0) + (item.portions ?? 0));
-  });
-  items.forEach((item) => {
-    if (item.from === undefined) return;
-    const at = cookRow.get(item.from);
-    if (at === undefined) return;
-    makes.set(at, (makes.get(at) ?? 0) + (item.portions ?? 0));
+    const portions = item.portions ?? 0;
+    const source = sourceRow(index);
+    makes.set(source, (makes.get(source) ?? 0) + portions);
+    const component = componentRow(index);
+    if (component !== undefined) {
+      makes.set(component, (makes.get(component) ?? 0) + portions);
+    }
   });
 
   const lines: Record<number, string> = {};
@@ -212,14 +228,10 @@ export function planDaysView(
         const item = items[index];
         if (item.recipe === undefined) continue;
         count(item.recipe);
-        const at = item.from !== undefined ? cookRow.get(item.from) : undefined;
-        const component = at !== undefined ? items[at] : undefined;
-        if (
-          component?.recipe !== undefined &&
-          component.recipe !== item.recipe
-        ) {
-          count(component.recipe);
-        }
+        const component = componentRow(index);
+        const uses =
+          component !== undefined ? items[component].recipe : undefined;
+        if (uses !== undefined) count(uses);
       }
     }
     return {

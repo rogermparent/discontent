@@ -46,7 +46,7 @@ import type {
 } from "recipe-editor/controller/agent/review";
 import { splitHeadsUp } from "recipe-editor/controller/agent/runSummary";
 import { shownKey } from "recipe-website-common/util/sourceUrlKey";
-import { amountWords } from "recipe-website-common/util/planDays";
+import { amountWords } from "recipe-website-common/util/planAmounts";
 import type { LinkKnown } from "./links";
 import {
   isReplaceOutcome,

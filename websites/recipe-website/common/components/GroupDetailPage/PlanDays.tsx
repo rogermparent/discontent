@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { CalendarDays, CookingPot } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
-import { amountWords, type PlanNutrient } from "../../util/planDays";
+import { amountWords, type PlanNutrient } from "../../util/planAmounts";
 import type { PlanPageData, PlanRowView } from "../../util/planPage";
 import { panelClass } from "./PlanRail";
 

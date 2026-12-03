@@ -259,3 +259,48 @@ describe("walkGroupRecipes", () => {
     expect(small.truncated).toBeUndefined();
   });
 });
+
+describe("walkGroupRecipes over a whole-day plan (58e1)", () => {
+  it("buys each cook once: leftovers are skipped, a component's user is its own recipe", async () => {
+    /* Case w2's shape: 3 days for 2, each dinner eaten again at the next
+     * lunch; and a chili mac that uses Sunday's chili, eaten again too. */
+    const plan = group([
+      {
+        recipe: "lunch-a",
+        day: 1,
+        meal: "lunch",
+        portions: 2,
+        cook: "c1",
+        scale: "1/2",
+      },
+      { recipe: "beef-bowls", day: 1, meal: "dinner", portions: 2, cook: "c2" },
+      { recipe: "beef-bowls", day: 2, meal: "lunch", portions: 2, from: "c2" },
+      {
+        recipe: "chili",
+        day: 2,
+        meal: "dinner",
+        portions: 2,
+        cook: "c3",
+        scale: "2/3",
+      },
+      {
+        recipe: "chili-mac",
+        day: 3,
+        meal: "dinner",
+        portions: 2,
+        cook: "c4",
+        from: "c3",
+      },
+      { recipe: "chili-mac", day: 4, meal: "lunch", portions: 2, from: "c4" },
+    ]);
+    const walk = await walkGroupRecipes("w2", reader({ w2: plan }).read);
+    expect(plain(walk).recipes.map(({ slug, scale }) => [slug, scale])).toEqual(
+      [
+        ["lunch-a", "1/2"],
+        ["beef-bowls", "1"],
+        ["chili", "2/3"],
+        ["chili-mac", "1"],
+      ],
+    );
+  });
+});

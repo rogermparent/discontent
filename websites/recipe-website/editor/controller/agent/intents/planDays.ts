@@ -51,6 +51,7 @@ import {
 } from "recipe-website-common/util/planDays";
 import {
   planPoolDish,
+  planRoles,
   type PoolComponent,
 } from "recipe-website-common/util/planPool";
 import { getRecipe, readAllRecipeRows } from "../../curation/recipes";
@@ -59,6 +60,7 @@ import type { IntentRun } from "./runner";
 import {
   freeGroupSlug,
   holidayIn,
+  rowsOf,
   servingsFor,
   type PlanOutcome,
 } from "./plan";
@@ -97,6 +99,9 @@ const LEFTOVER_WORDS =
 const COMPONENT_WORDS =
   /\b(?:big|large|huge|double)\s+(?:pot|batch|pan|tray)\s+of\b|\b(?:pot|batch) of [a-z]+ (?:on|this|and)\b|\buse (?:it|that|them) in\b|\bin (?:two|three|four|several|multiple|\d+) (?:different |other )?(?:dishes|meals|recipes|ways)\b/;
 
+/** Words that make a nutrient or leftovers a matter of whole days. */
+const DAILY_WORDS = /\b(?:a|per|each|every) day\b|\bdaily\b/;
+
 /** Does the ask name a span of days or a week ("my week", "5 days")? */
 export function spanSaid(ask: string): boolean {
   return SPAN_WORDS.test(fold(ask).replace(/[’‘]/g, "'"));
@@ -105,8 +110,11 @@ export function spanSaid(ask: string): boolean {
 /**
  * Whether a plan ask is a whole-day plan (step 1). A holiday's menu keeps
  * its own path ("plan Thanksgiving"), unless the ask also names a span of
- * days. `wishes`: a run given its chips is a days plan when any of them is
- * a nutrient, a slot, days, leftovers or a component.
+ * days. A nutrient or leftovers make a days plan only with a span or "a
+ * day" / "daily" (De18): "plan five high-protein dinners" and "a dinner
+ * with my leftover ham" stay on the plan's own path. `wishes`: a run given
+ * its chips is a days plan when any is a slot, days, leftovers or a
+ * component — or a nutrient said for a span or a day.
  */
 export function isDaysAsk(
   ask: string,
@@ -118,22 +126,57 @@ export function isDaysAsk(
   const text = fold(ask).replace(/[’‘]/g, "'");
   const span = SPAN_WORDS.test(text);
   if (holiday && !span) return false;
+  const daily = span || DAILY_WORDS.test(text);
   if (
-    wishes?.some((wish) =>
-      ["nutrient", "slot", "days", "leftovers", "component"].includes(
-        wish.about,
-      ),
+    wishes?.some(
+      (wish) =>
+        ["slot", "days", "leftovers", "component"].includes(wish.about) ||
+        (wish.about === "nutrient" &&
+          (daily || DAILY_WORDS.test(fold(wish.text)))),
     )
   ) {
     return true;
   }
   return (
     span ||
-    TARGET_WORDS.test(text) ||
     SLOT_WORDS.test(text) ||
-    LEFTOVER_WORDS.test(text) ||
-    COMPONENT_WORDS.test(text)
+    COMPONENT_WORDS.test(text) ||
+    (daily && (TARGET_WORDS.test(text) || LEFTOVER_WORDS.test(text)))
   );
+}
+
+/**
+ * A generic plan's nutrient wishes, for its judge (De18): "plan five
+ * high-protein dinners" asks each dish to be high in protein. Read by
+ * `readWish` from the ask's clauses, a people count left out first.
+ */
+export function dishNutrientWishes(ask: string): string[] {
+  const out: string[] = [];
+  for (const clause of askClauses(ask)) {
+    const read = readWish(withoutPeople(clause));
+    const value = read.value;
+    if (read.about !== "nutrient" || !value?.nutrient) continue;
+    const nutrient = labelKeyOf(value.nutrient);
+    const name =
+      nutrient === "kcal"
+        ? "calories"
+        : amountWords(nutrient, 0).replace(/^0 \S+ /, "");
+    const amount = value.amount;
+    out.push(
+      value.op === "at least"
+        ? amount !== undefined
+          ? `at least ${amountWords(nutrient, amount)}`
+          : `high in ${name}`
+        : value.op === "at most" || value.op === "not"
+          ? amount !== undefined
+            ? `at most ${amountWords(nutrient, amount)}`
+            : `low in ${name}`
+          : amount !== undefined
+            ? `about ${amountWords(nutrient, amount)}`
+            : `mindful of ${name}`,
+    );
+  }
+  return [...new Set(out)];
 }
 
 /* ------------------------------------------------------------------ */
@@ -192,7 +235,10 @@ export interface DaysRead {
   peopleSaid: boolean;
   slots: string[];
   weekendSlots?: string[];
+  /** De13: on unless the ask says "no leftovers". */
   leftovers: boolean;
+  /** The ask spoke of leftovers (else the answer says they're assumed). */
+  leftoversSaid: boolean;
   leftoverDays: number;
   cookBudget?: number;
   dishes: DaysDishAsked[];
@@ -221,6 +267,23 @@ const numberOf = (word: string) =>
   /^\d+$/.test(word) ? Number(word) : NUMBERS[word];
 const NUMBER_RE =
   "(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen)";
+
+/**
+ * A clause without its people count ("for 4", "for 2 of us"), so
+ * `readWish` doesn't read "low-carb dinners for 4" as at most 4 g of
+ * carbohydrate (De18). "For 4 days" stays.
+ */
+export function withoutPeople(clause: string): string {
+  return clause
+    .replace(
+      new RegExp(
+        `\\s*\\bfor\\s+${NUMBER_RE}(?:\\s+(?:of us|people|persons|adults|servings))?\\b(?!\\s*(?:-|days?|weeks?|nights?|meals?|dinners?|lunch))`,
+        "gi",
+      ),
+      "",
+    )
+    .trim();
+}
 
 /** The ask cut into clauses for `readWish` ("2,000" keeps its comma). */
 export function askClauses(ask: string): string[] {
@@ -329,7 +392,13 @@ export function readDaysWords(
   let days = 7;
   let startWeekday: number | undefined;
   const span = new RegExp(`\\b${NUMBER_RE}[- ]days?\\b`).exec(text);
+  /* "Five dinners", "3 high-protein lunches": that many days of that meal
+   * (De18); "two meals a day" is the day's meals, not a count. */
+  const count = new RegExp(
+    `\\b${NUMBER_RE}\\s+(?:[a-z-]+\\s+){0,3}?(dinners|suppers|lunches|breakfasts|meals)\\b(?!\\s+(?:a|per) day)`,
+  ).exec(text);
   if (span) days = numberOf(span[1]);
+  else if (count) days = numberOf(count[1]);
   else if (/\bweekdays?\b|\bwork ?week\b/.test(text)) {
     days = 5;
     startWeekday = 1;
@@ -360,13 +429,16 @@ export function readDaysWords(
   };
   const wishes: Wish[] = given
     ? [...given]
-    : clauses.filter(chip).map((clause, index) =>
-        makeWish(clause.slice(0, 80), {
-          id: `w${index + 1}`,
-          kind: "must",
-          by: "ask",
-        }),
-      );
+    : clauses
+        .map(withoutPeople)
+        .filter((clause) => clause && chip(clause))
+        .map((clause, index) =>
+          makeWish(clause.slice(0, 80), {
+            id: `w${index + 1}`,
+            kind: "must",
+            by: "ask",
+          }),
+        );
 
   /* The slots: the meals the ask names to plan, else the day's less those
    * it skips; "two meals a day"; brunch on weekends. */
@@ -383,6 +455,8 @@ export function readDaysWords(
     if (wish.value.op === "not") negative.add(wish.value.item);
     else positive.add(wish.value.item);
   }
+  /* "Five meals": dinners, unless the ask names its meals. */
+  if (count?.[2] === "meals" && positive.size === 0) positive.add("dinner");
   const weekendBrunch = /\bbrunch (?:on|at|for) (?:the )?weekends?\b/.test(
     text,
   );
@@ -425,8 +499,12 @@ export function readDaysWords(
     : undefined;
 
   /* Leftovers, their window, a cook budget. */
-  const leftovers =
-    LEFTOVER_WORDS.test(text) && !/\bno left ?overs?\b/.test(text);
+  /* De13: leftovers unless the ask says none. */
+  const noLeftovers =
+    /\b(?:no|without|skip(?:ping)?|hate|don'?t (?:do|want|like|eat)) left ?overs?\b|\bcook (?:every|each) (?:meal|day) fresh\b/.test(
+      text,
+    );
+  const leftovers = !noLeftovers;
   const window = new RegExp(
     `\\bleft ?overs?\\b[^.]{0,40}?\\b(?:within|up to|for)\\s+${NUMBER_RE}\\s+days?\\b`,
   ).exec(text);
@@ -448,6 +526,7 @@ export function readDaysWords(
     slots,
     ...(weekendSlots ? { weekendSlots } : {}),
     leftovers,
+    leftoversSaid: noLeftovers || LEFTOVER_WORDS.test(text),
     leftoverDays: window ? Math.max(1, numberOf(window[1])) : 4,
     ...(budget
       ? { cookBudget: Math.max(1, numberOf(budget[1] ?? budget[2])) }
@@ -722,7 +801,11 @@ export function daysGroupItems(
 } {
   const scales = new Map<string, string>();
   for (const cook of plan.cooks) {
-    const scale = servingsScale(cook.portions, pool.get(cook.slug)?.servings);
+    const servings = pool.get(cook.slug)?.servings;
+    /* A batch breakfast or snack is made whole, never scaled down (De14):
+     * a dozen muffins, not four. */
+    if (cook.batch && servings && cook.portions <= servings) continue;
+    const scale = servingsScale(cook.portions, servings);
     if (scale) scales.set(cook.id, scale);
   }
   const cookDay = new Map(plan.cooks.map((cook) => [cook.id, cook]));
@@ -760,52 +843,102 @@ export function daysGroupItems(
 /* The run                                                              */
 /* ------------------------------------------------------------------ */
 
-/** Read the candidates (step 3): every recipe a role takes, with its nutrition. */
+/** How many recipes the pool reads at once (De19). */
+export const POOL_READ_CONCURRENCY = 8;
+
+/** `fn` over `list`, at most `limit` at once, the answers in `list`'s order. */
+async function mapLimit<T, R>(
+  list: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(list.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const at = next++;
+      out[at] = await fn(list[at]);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, list.length) }, worker),
+  );
+  return out;
+}
+
+/** The course tags the pool reads (step 3). */
+const POOL_TAGS = [
+  "breakfast",
+  "eggs",
+  "salad",
+  "soup",
+  "sandwich",
+  "main",
+  "side",
+  "snack",
+];
+
+/**
+ * Read the candidates (step 3): every recipe a role takes, with its
+ * nutrition — and `keep`, whatever its tags: the dishes the ask names and
+ * those a component's search found (each a main and a lunch when no tag
+ * says), so they have a name, a scale and nutrition too. Read
+ * `POOL_READ_CONCURRENCY` at a time. A bank that can't be read is said in
+ * `warnings`, not swallowed (the counts fall back to the seed).
+ */
 export async function readDaysPool(
   run: IntentRun,
   components: readonly PoolComponent[],
-  { desserts = false }: { desserts?: boolean } = {},
-): Promise<PoolDish[]> {
+  {
+    desserts = false,
+    keep = [],
+  }: { desserts?: boolean; keep?: readonly string[] } = {},
+): Promise<{ pool: PoolDish[]; warnings: string[] }> {
+  const warnings: string[] = [];
+  const unread = (bank: string) => (error: unknown) => {
+    warnings.push(
+      `I couldn't read your ${bank} bank (${error instanceof Error ? error.message : String(error)}), so the counts use the built-in one alone.`,
+    );
+    return [];
+  };
   const [gramsEntries, nutritionEntries] = await Promise.all([
-    readGramsBankEntries(run.ctx.contentDirectory).catch(() => []),
-    readNutritionBankEntries(run.ctx.contentDirectory).catch(() => []),
+    readGramsBankEntries(run.ctx.contentDirectory).catch(unread("grams")),
+    readNutritionBankEntries(run.ctx.contentDirectory).catch(
+      unread("nutrition"),
+    ),
   ]);
   const tables = {
     grams: gramsTableOf(gramsEntries),
     nutrition: nutritionTableOf(nutritionEntries),
   };
+  const kept = new Set([...keep, ...components.map((each) => each.slug)]);
+  const tags = new Set([...POOL_TAGS, ...(desserts ? ["dessert"] : [])]);
   const rows = await readAllRecipeRows(run.ctx);
   const wanted = rows.filter(
     (row) =>
-      components.some((each) => each.slug === row.slug) ||
-      (row.tags ?? []).some((tag) =>
-        [
-          "breakfast",
-          "eggs",
-          "salad",
-          "soup",
-          "sandwich",
-          "main",
-          "side",
-          "snack",
-          ...(desserts ? ["dessert"] : []),
-        ].includes(tagSlug(tag)),
-      ),
+      kept.has(row.slug) ||
+      (row.tags ?? []).some((tag) => tags.has(tagSlug(tag))),
   );
-  const pool: PoolDish[] = [];
-  for (const row of wanted) {
-    const recipe = await getRecipe(run.ctx, row.slug).then(
-      (detail) => detail.recipe,
-      () => undefined,
-    );
-    if (!recipe) continue;
-    const dish = planPoolDish(row.slug, recipe, tables, {
-      components,
-      desserts,
-    });
-    if (dish) pool.push(dish);
-  }
-  return pool;
+  const dishes = await mapLimit(
+    wanted,
+    POOL_READ_CONCURRENCY,
+    async (row): Promise<PoolDish | undefined> => {
+      const recipe = await getRecipe(run.ctx, row.slug).then(
+        (detail) => detail.recipe,
+        () => undefined,
+      );
+      if (!recipe) return undefined;
+      return planPoolDish(row.slug, recipe, tables, {
+        components,
+        desserts,
+        keep: kept.has(row.slug),
+      });
+    },
+  );
+  return {
+    pool: dishes.filter((dish): dish is PoolDish => dish !== undefined),
+    warnings,
+  };
 }
 
 /** Judge each role's pool against the diet wishes (step 3), bounded. */
@@ -923,15 +1056,18 @@ export async function runPlanDays(
     });
   }
 
-  /* Dishes that use the component: a search over ingredients, checked in
-   * code by the pool (`lineUsesDish`). */
+  /* Dishes that use the component: a search over ingredients, its hits
+   * read into the pool whatever their tags (an untagged chili mac), and
+   * checked in code there (`lineUsesDish`). */
+  const found: string[] = [];
   for (const component of components) {
     run.say(`Looking for dishes that use ${component.names[0]}.`);
-    await run.tool("recipe_search", {
+    const searched = await run.tool("recipe_search", {
       query: component.names[0],
       fields: ["ingredients"],
       limit: 30,
     });
+    found.push(...rowsOf(searched.raw).map((row) => row.slug));
   }
 
   /* 3. Candidates. */
@@ -940,9 +1076,22 @@ export async function runPlanDays(
     slug: each.slug,
     names: each.names,
   }));
-  let pool = await readDaysPool(run, poolComponents, {
+  const read3 = await readDaysPool(run, poolComponents, {
     desserts: read.desserts,
+    keep: [...found, ...fixed.map((dish) => dish.slug)],
   });
+  /* A search hit that names the component nowhere in its lines is not a
+   * user; only a named dish stays whatever it is. */
+  const named = new Set(fixed.map((dish) => dish.slug));
+  let pool = read3.pool.filter(
+    (dish) =>
+      named.has(dish.slug) ||
+      !found.includes(dish.slug) ||
+      (dish.uses ?? []).length > 0 ||
+      planRoles(rows.find((row) => row.slug === dish.slug)?.tags, {
+        desserts: read.desserts,
+      }).length > 0,
+  );
   const seed = askSeed(ask);
   const diets = dietWishes(read.wishes);
   pool = await dietPool(
@@ -978,9 +1127,21 @@ export async function runPlanDays(
 
   /* 5. The held group. */
   const { items, scales } = daysGroupItems(plan, poolBySlug);
-  const assumed: string[] = [];
+  const assumed: string[] = [...read3.warnings];
   if (!read.peopleSaid) {
     assumed.push("I planned for 1 person (say “for 2” to change it).");
+  }
+  if (
+    !read.leftoversSaid &&
+    plan.days.some((day) =>
+      day.meals.some((meal) =>
+        meal.dishes.some((dish) => dish.from && !dish.cook),
+      ),
+    )
+  ) {
+    assumed.push(
+      "Some meals are leftovers: a dinner covers the next day's lunch, and a breakfast or snack that keeps is made once for a few days (say “no leftovers” to cook every meal).",
+    );
   }
   if (
     pool.some((dish) => dish.roles.includes("breakfast")) &&

@@ -18,7 +18,9 @@
  *
  * Prints each day (meals, a person's totals against the targets), the
  * cooks, the shortfalls, and the pool's size by role and how much of it
- * can be counted — the gaps 58f fills.
+ * can be counted — the gaps 58f fills — and one line of measures
+ * (`planMeasures`): cooks, leftover meals, days meeting every target,
+ * repeats and same-day repeats (by `sameDish`), shortfalls, time.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -30,6 +32,8 @@ import { nutritionTableOf } from "recipe-website-common/util/nutritionBank";
 import {
   amountWords,
   planDays,
+  sameDish,
+  type DaysPlan,
   type PlanRole,
   type PoolDish,
 } from "recipe-website-common/util/planDays";
@@ -43,6 +47,54 @@ import {
   wishTargets,
 } from "../controller/agent/intents/planDays";
 import { resolveDish } from "../controller/agent/intents/text";
+
+/**
+ * One plan's measures (58e1's before/after): main cooks and side cooks,
+ * meals eaten as leftovers, days meeting every daily target, a dish cooked
+ * again within 7 days and one eaten twice in a day (by `sameDish`), and the
+ * shortfalls said.
+ */
+function planMeasures(plan: DaysPlan) {
+  const dishes = plan.days.flatMap((day) =>
+    day.meals.flatMap((meal) => meal.dishes.map((dish) => ({ day, dish }))),
+  );
+  const cooked = dishes.filter(({ dish }) => dish.cook);
+  let repeats = 0;
+  cooked.forEach(({ day, dish }, index) => {
+    if (
+      cooked
+        .slice(0, index)
+        .some(
+          (other) =>
+            day.day - other.day.day < 7 && sameDish(other.dish.name, dish.name),
+        )
+    ) {
+      repeats++;
+    }
+  });
+  let sameDay = 0;
+  for (const day of plan.days) {
+    const names = day.meals.flatMap((meal) => meal.dishes.map((d) => d.name));
+    names.forEach((name, index) => {
+      if (names.slice(0, index).some((other) => sameDish(other, name))) {
+        sameDay++;
+      }
+    });
+  }
+  const targeted = plan.days.filter((day) => Object.keys(day.meets).length > 0);
+  return {
+    mainCooks: cooked.filter(({ dish }) => dish.part !== "side").length,
+    sideCooks: cooked.filter(({ dish }) => dish.part === "side").length,
+    leftoverMeals: dishes.filter(({ dish }) => dish.from && !dish.cook).length,
+    targetsMet:
+      targeted.length > 0
+        ? `${targeted.filter((day) => Object.values(day.meets).every(Boolean)).length}/${targeted.length}`
+        : "—",
+    repeats,
+    sameDay,
+    shortfalls: plan.shortfalls.length,
+  };
+}
 
 function flag(args: string[], name: string): string | undefined {
   const at = args.indexOf(`--${name}`);
@@ -121,6 +173,7 @@ async function main() {
   }
   const startWeekday = new Date(`${read.start}T00:00:00Z`).getUTCDay();
   const targets = wishTargets(read.wishes);
+  const planning = Date.now();
   const plan = planDays(
     {
       days: read.days,
@@ -199,6 +252,7 @@ async function main() {
       meets: day.meets,
     })),
     cooks: plan.cooks.length,
+    measures: { ...planMeasures(plan), planMs: Date.now() - planning },
     shortfalls: plan.shortfalls,
     score: plan.score,
     ms: Date.now() - started,
@@ -231,6 +285,7 @@ async function main() {
     }
   }
   console.log(`\n${plan.cooks.length} cooks; score ${plan.score}`);
+  console.log(`measures: ${JSON.stringify(report.measures)}`);
   for (const line of plan.shortfalls) console.log(`- ${line}`);
   console.log(`(${report.ms} ms)`);
 }

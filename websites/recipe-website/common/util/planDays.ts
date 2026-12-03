@@ -23,17 +23,25 @@
  *    that use them on the next dinners in the leftovers window).
  * 2. Fill the dinners: a main, and a side when the main is light (under
  *    `LIGHT_MAIN_KCAL`, or with no counted nutrition).
- * 3. Push leftovers to later lunches (when asked, or when a cook budget
- *    needs it): day N's lunch eats day N−1's dinner, within the window; a
- *    cook budget also turns later dinners into leftovers of an earlier one.
- * 4. Fill breakfasts, lunches left and snacks from their pools.
+ * 3. Push leftovers (De13: on unless the ask says "no leftovers"): a cook
+ *    budget turns later dinners into an earlier one's; then each lunch eats
+ *    the latest dinner cooked before it, inside the window counted from
+ *    that dinner's cook, while the cook has room (`DINNER_MEALS_MAX`).
+ * 4. Fill breakfasts, lunches left and snacks from their pools; then a
+ *    batch-friendly breakfast or snack (`PoolDish.batch`) covers the same
+ *    meal on the next days, min(servings ÷ people, `BATCH_DAYS_MAX`) in all.
  * 5. Local search: for a bounded number of iterations, try one move — a
- *    dish swapped for another of its slot's pool, two days' dinners
- *    swapped, a side added or taken off — and keep it when the score drops.
- *    The score is each day's normalised deviation from its targets (and
- *    each meal's from its limits), plus a repeat inside the no-repeat
- *    window, plus a cook over the budget.
- * 6. Scale each cook to the portions it feeds (`DaysCook.portions`).
+ *    dish swapped for another of its slot's pool, two meals' dishes
+ *    swapped, a side added, changed or taken off, a meal switched between
+ *    cooked and leftovers — and keep it when the score drops (early on a
+ *    small rise too, seeded). The score (`score`): each day's normalised
+ *    deviation from its targets ×10 plus `MISS_COST` a target missed at
+ *    all, each meal's from its limits, `COOK_COST` a main cooked,
+ *    `REPEAT_COST` the same dish (`sameDish`) cooked twice inside the
+ *    no-repeat window and `SAME_DAY_COST` eaten twice in a day, a cook
+ *    feeding more meals than it keeps for, and cooks over the budget.
+ * 6. A second cook of the same dish inside the window becomes leftovers of
+ *    the first, then each cook is scaled to the portions it feeds.
  *
  * **Shortfalls** come back as words, never hidden (D9): a day under or
  * over a target, a slot with too few recipes (so some repeat), a dish
@@ -41,10 +49,10 @@
  *
  * Pure, and safe in the browser.
  */
-import type { Nutrient } from "./nutritionBank";
+import { fold } from "./fold";
+import { amountWords, type PlanNutrient } from "./planAmounts";
 
-/** What a target counts: 58a's label keys (added sugars included). */
-export type PlanNutrient = Nutrient | "addedSugars";
+export { amountWords, type PlanNutrient };
 
 /** Per person, per serving: the nutrients a dish brings. */
 export type PlanNutrients = Partial<Record<PlanNutrient, number>>;
@@ -93,7 +101,12 @@ export interface DaysInput {
   targets: PlanTarget[];
   fixed: PlanFixedDish[];
   components: PlanComponent[];
-  /** Lunches eat the dinner before (D8's multi-day meals). */
+  /**
+   * Leftovers (D8's multi-day meals; De13: on unless the ask says "no
+   * leftovers"): a lunch eats the dinner before, a batch breakfast or snack
+   * covers the next days' same meal, and the search may switch a meal
+   * between cooked and leftovers.
+   */
   leftovers: boolean;
   /** At most this many days after its cook a leftover is eaten (4). */
   leftoverDays: number;
@@ -123,6 +136,11 @@ export interface PoolDish {
   servings: number;
   /** The component slugs its lines name or link. */
   uses?: string[];
+  /**
+   * Keeps for days and is good again (De14): a breakfast or snack made once
+   * can cover the same meal on the next days (`planPoolDish` decides).
+   */
+  batch?: true;
 }
 
 export interface DaysDish {
@@ -172,6 +190,8 @@ export interface DaysCook {
   meals: number;
   /** Used as a component by other dishes. */
   component?: true;
+  /** A batch breakfast or snack (De14): made whole, eaten over several days. */
+  batch?: true;
 }
 
 export interface DaysPlan {
@@ -193,6 +213,22 @@ export const PLAN_ITERATIONS = 3000;
 export const GREEDY_CANDIDATES = 40;
 /** The most days a plan spans. */
 export const PLAN_DAYS_MAX = 14;
+/** A main cooked costs this much in the score (De15): fewer cooks, real life. */
+export const COOK_COST = 0.25;
+/** The same dish cooked twice inside the no-repeat window (De16). */
+export const REPEAT_COST = 3;
+/** The same dish eaten twice in one day (De16). */
+export const SAME_DAY_COST = 5;
+/** A day's target missed at all, on top of its deviation: targets win (De15). */
+export const MISS_COST = 2;
+/** Each meal a cook feeds past what it keeps for. */
+export const OVER_CAP_COST = 3;
+/** A dinner (or lunch) cook feeds its own meal and one more: the next lunch. */
+export const DINNER_MEALS_MAX = 2;
+/** A batch breakfast or snack covers at most this many days (De14). */
+export const BATCH_DAYS_MAX = 4;
+/** Two names are the same dish when their word sets overlap this much (De17). */
+export const SAME_DISH_JACCARD = 0.6;
 /** The default slots (D8). */
 export const DEFAULT_SLOTS = ["breakfast", "lunch", "dinner", "snack"];
 
@@ -244,38 +280,106 @@ function shuffled<T>(list: readonly T[], random: () => number): T[] {
   return out;
 }
 
-const thousands = (value: number) => Math.round(value).toLocaleString("en-US");
+/* ------------------------------------------------------------------ */
+/* Same dish (De17)                                                     */
+/* ------------------------------------------------------------------ */
 
-/** "1,610 kcal", "92 g protein", "2,450 mg sodium". */
-export function amountWords(nutrient: PlanNutrient, value: number): string {
-  const unit =
-    nutrient === "kcal"
-      ? "kcal"
-      : ["cholesterol", "sodium", "potassium", "calcium", "iron"].includes(
-            nutrient,
-          )
-        ? "mg"
-        : "g";
-  const name: Record<PlanNutrient, string> = {
-    kcal: "",
-    fat: "fat",
-    satFat: "saturated fat",
-    cholesterol: "cholesterol",
-    sodium: "sodium",
-    carbs: "carbohydrate",
-    fiber: "fiber",
-    sugars: "sugars",
-    addedSugars: "added sugars",
-    protein: "protein",
-    potassium: "potassium",
-    calcium: "calcium",
-    iron: "iron",
+/** Words a recipe's name carries that don't make it another dish. */
+const NAME_NOISE = new Set([
+  "a",
+  "an",
+  "and",
+  "authentic",
+  "best",
+  "classic",
+  "easy",
+  "favorite",
+  "favourite",
+  "homemade",
+  "my",
+  "of",
+  "perfect",
+  "quick",
+  "recipe",
+  "simple",
+  "the",
+  "ultimate",
+  "with",
+]);
+
+/**
+ * A name's words for `sameDish`: folded, the parentheses dropped ("Gyudon
+ * (Japanese Beef Rice Bowl)" is "gyudon"), the noise words off, a plural's
+ * "s" off.
+ */
+export function dishWords(name: string): Set<string> {
+  const text = fold(name)
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[^a-z0-9]+/g, " ");
+  return new Set(
+    text
+      .split(" ")
+      .filter((word) => word && !NAME_NOISE.has(word))
+      .map((word) =>
+        word.length > 3 && word.endsWith("s") && !word.endsWith("ss")
+          ? word.slice(0, -1)
+          : word,
+      ),
+  );
+}
+
+/**
+ * Two recipes' names the same dish (De17): their word sets equal, or a
+ * Jaccard overlap of at least `SAME_DISH_JACCARD` — so "Gyudon" and
+ * "Gyudon (Japanese Beef Rice Bowl)" are one dish, "Chicken Tacos" and
+ * "Fish Tacos" two.
+ */
+export function sameDish(a: string, b: string): boolean {
+  const x = dishWords(a);
+  const y = dishWords(b);
+  if (x.size === 0 || y.size === 0) return fold(a).trim() === fold(b).trim();
+  let both = 0;
+  for (const word of x) if (y.has(word)) both++;
+  return both / (x.size + y.size - both) >= SAME_DISH_JACCARD;
+}
+
+/** Each pool dish's same-dish key: the first slug (sorted) of its dish. */
+function dishKeys(pool: readonly PoolDish[]): Map<string, string> {
+  const words = pool.map((dish) => dishWords(dish.name));
+  const parent = pool.map((_, index) => index);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
   };
-  const shown =
-    nutrient === "iron"
-      ? String(Math.round(value * 10) / 10)
-      : thousands(value);
-  return `${shown} ${unit}${name[nutrient] ? ` ${name[nutrient]}` : ""}`;
+  /* Only names that share a word can match: an index by word. */
+  const byWord = new Map<string, number[]>();
+  words.forEach((set, index) => {
+    for (const word of set) {
+      byWord.set(word, [...(byWord.get(word) ?? []), index]);
+    }
+  });
+  const tried = new Set<string>();
+  for (const list of byWord.values()) {
+    if (list.length > 60) continue; /* "chicken": too common to decide alone. */
+    for (let a = 0; a < list.length; a++) {
+      for (let b = a + 1; b < list.length; b++) {
+        const pair = `${list[a]}:${list[b]}`;
+        if (tried.has(pair)) continue;
+        tried.add(pair);
+        if (sameDish(pool[list[a]].name, pool[list[b]].name)) {
+          const ra = find(list[a]);
+          const rb = find(list[b]);
+          if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
+        }
+      }
+    }
+  }
+  return new Map(
+    pool.map((dish, index) => [dish.slug, pool[find(index)].slug]),
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -337,14 +441,33 @@ interface Ctx {
   byDay: number[][];
   /** Each counted dish's targets' nutrients, in `input.targets` order. */
   vectors: Map<string, number[]>;
+  /** Each dish's same-dish key (De17). */
+  keys: Map<string, string>;
+}
+
+/** The slot whose cook a slot's main eats: itself, or its leftover's root. */
+function rootIndex(ctx: Ctx, index: number, depth = 0): number | undefined {
+  const entry = ctx.slots[index].main;
+  if (!entry || depth > ctx.slots.length) return undefined;
+  if (entry.kind === "leftover") return rootIndex(ctx, entry.of, depth + 1);
+  return index;
 }
 
 /** The slug a slot's main serves (following a leftover to its cook). */
-function mainSlug(ctx: Ctx, index: number, depth = 0): string | undefined {
-  const entry = ctx.slots[index].main;
-  if (!entry || depth > ctx.slots.length) return undefined;
-  if (entry.kind === "leftover") return mainSlug(ctx, entry.of, depth + 1);
-  return entry.slug;
+function mainSlug(ctx: Ctx, index: number): string | undefined {
+  const root = rootIndex(ctx, index);
+  const entry = root === undefined ? undefined : ctx.slots[root].main;
+  return entry && entry.kind !== "leftover" ? entry.slug : undefined;
+}
+
+/**
+ * The component a slot's main uses, when its cook is a component's user —
+ * leftovers of the chili mac carry the chili too (De2).
+ */
+function componentSlug(ctx: Ctx, index: number): string | undefined {
+  const root = rootIndex(ctx, index);
+  const entry = root === undefined ? undefined : ctx.slots[root].main;
+  return entry?.kind === "user" ? mainSlug(ctx, entry.of) : undefined;
 }
 
 function add(into: PlanNutrients, from: PlanNutrients | undefined): void {
@@ -370,10 +493,9 @@ function slotNutrients(
     }
     add(totals, dish.per);
   };
-  const slot = ctx.slots[index];
   count(mainSlug(ctx, index));
-  if (slot.main?.kind === "user") count(mainSlug(ctx, slot.main.of));
-  count(slot.side);
+  count(componentSlug(ctx, index));
+  count(ctx.slots[index].side);
   return { totals, uncounted };
 }
 
@@ -402,24 +524,53 @@ function deviation(target: PlanTarget, value: number): number {
   return 0;
 }
 
-/** The cooks: each slot's cooked main and side, with how many meals eat each. */
-function cookSlugs(ctx: Ctx): { slug: string; day: number }[] {
-  const out: { slug: string; day: number }[] = [];
-  for (const slot of ctx.slots) {
-    if (slot.main && slot.main.kind !== "leftover") {
-      out.push({ slug: slot.main.slug, day: slot.day });
-    }
-    if (slot.side) out.push({ slug: slot.side, day: slot.day });
+const isBatchMeal = (slot: Slot) =>
+  !slot.roles.includes("dinner") && slot.meal.toLowerCase() !== "lunch";
+
+/**
+ * How many meals the cook at slot `index` keeps for: under a cook budget,
+ * every meal in the window; a component's, the mains the ask placed it in
+ * and one lunch more; a dinner or lunch, its own and one more
+ * (`DINNER_MEALS_MAX`); a batch breakfast or snack, min(servings ÷ people,
+ * `BATCH_DAYS_MAX`) (De14); else just its own.
+ */
+function capOf(ctx: Ctx, index: number): number {
+  const slot = ctx.slots[index];
+  if (ctx.input.cookBudget !== undefined) return Number.POSITIVE_INFINITY;
+  if (slot.component) {
+    const again = ctx.slots.filter(
+      (other) =>
+        other.fixed &&
+        other.main?.kind === "leftover" &&
+        other.main.of === index,
+    ).length;
+    return DINNER_MEALS_MAX + again;
   }
+  if (!isBatchMeal(slot)) return DINNER_MEALS_MAX;
+  const entry = slot.main;
+  const dish =
+    entry && entry.kind !== "leftover" ? ctx.pool.get(entry.slug) : undefined;
+  if (!dish?.batch) return 1;
+  return Math.max(
+    1,
+    Math.min(BATCH_DAYS_MAX, Math.floor(dish.servings / ctx.input.people)),
+  );
+}
+
+/** How many meals eat each cook slot's main (its own included). */
+function mealsByRoot(ctx: Ctx): Map<number, number> {
+  const out = new Map<number, number>();
+  ctx.slots.forEach((slot, index) => {
+    if (!slot.main) return;
+    const root = rootIndex(ctx, index);
+    if (root !== undefined) out.set(root, (out.get(root) ?? 0) + 1);
+  });
   return out;
 }
 
 /**
- * The score (lower is better), on vectors of the targets' nutrients only:
- * each day's deviation from its targets (×10), each meal's from its limits,
- * a recipe cooked again inside the no-repeat window, cooks over the
- * budget, and (where there are targets) a little for each dish nothing
- * counts.
+ * The score (lower is better), on vectors of the targets' nutrients only
+ * (see the module note's step 5).
  */
 function score(ctx: Ctx): number {
   const { input, slots } = ctx;
@@ -437,56 +588,72 @@ function score(ctx: Ctx): number {
       }
       for (let k = 0; k < width; k++) v[k] += vec[k];
     };
-    const slot = slots[index];
     count(mainSlug(ctx, index));
-    if (slot.main?.kind === "user") count(mainSlug(ctx, slot.main.of));
-    count(slot.side);
+    count(componentSlug(ctx, index));
+    count(slots[index].side);
     return { v, uncounted };
   };
-  if (width > 0) {
-    for (const indexes of ctx.byDay) {
-      const day = new Array<number>(width).fill(0);
-      for (const index of indexes) {
-        const { v, uncounted } = slotVec(index);
-        total += 0.05 * uncounted;
-        for (let k = 0; k < width; k++) {
-          day[k] += v[k];
-          const target = input.targets[k];
-          if (
-            target.per === "meal" &&
-            slots[index].main &&
-            (!target.meal || target.meal === slots[index].meal)
-          ) {
-            total += deviation(target, v[k]);
-          }
+  const keyOf = (slug: string) => ctx.keys.get(slug) ?? slug;
+  for (const indexes of ctx.byDay) {
+    const day = new Array<number>(width).fill(0);
+    const eaten = new Set<string>();
+    for (const index of indexes) {
+      /* The same dish twice in one day (De16). */
+      for (const slug of [mainSlug(ctx, index), slots[index].side]) {
+        if (!slug) continue;
+        const key = keyOf(slug);
+        if (eaten.has(key)) total += SAME_DAY_COST;
+        eaten.add(key);
+      }
+      if (width === 0) continue;
+      const { v, uncounted } = slotVec(index);
+      total += 0.05 * uncounted;
+      for (let k = 0; k < width; k++) {
+        day[k] += v[k];
+        const target = input.targets[k];
+        if (
+          target.per === "meal" &&
+          slots[index].main &&
+          (!target.meal || target.meal === slots[index].meal)
+        ) {
+          total += deviation(target, v[k]);
         }
       }
-      for (let k = 0; k < width; k++) {
-        const target = input.targets[k];
-        if (target.per === "day") total += 10 * deviation(target, day[k]);
-      }
+    }
+    for (let k = 0; k < width; k++) {
+      const target = input.targets[k];
+      if (target.per !== "day") continue;
+      const off = deviation(target, day[k]);
+      if (off > 0) total += MISS_COST + 10 * off;
     }
   }
-  /* Repeats inside the window: a cooked recipe again within noRepeatDays. */
-  const lastDay = new Map<string, number[]>();
+  /* Repeats inside the window: a dish cooked again within noRepeatDays. */
+  const cookedOn = new Map<string, number[]>();
   let cooks = 0;
   const cooked = (slug: string, day: number) => {
-    cooks++;
-    const days = lastDay.get(slug);
+    const key = keyOf(slug);
+    const days = cookedOn.get(key);
     if (!days) {
-      lastDay.set(slug, [day]);
+      cookedOn.set(key, [day]);
       return;
     }
     for (const other of days) {
-      if (Math.abs(day - other) < input.noRepeatDays) total += 1;
+      if (Math.abs(day - other) < input.noRepeatDays) total += REPEAT_COST;
     }
     days.push(day);
   };
   for (const slot of slots) {
     if (slot.main && slot.main.kind !== "leftover") {
       cooked(slot.main.slug, slot.day);
+      cooks++;
+      total += COOK_COST;
     }
     if (slot.side) cooked(slot.side, slot.day);
+  }
+  /* A cook feeding more meals than it keeps for. */
+  for (const [root, meals] of mealsByRoot(ctx)) {
+    const cap = capOf(ctx, root);
+    if (meals > cap) total += OVER_CAP_COST * (meals - cap);
   }
   if (input.cookBudget !== undefined && cooks > input.cookBudget) {
     total += 0.5 * (cooks - input.cookBudget);
@@ -536,9 +703,11 @@ export function planDays(
       plan.targets.map((target) => dish.per[target.nutrient] ?? 0),
     );
   }
-  const ctx: Ctx = { input: plan, pool, slots, byDay, vectors };
+  const keys = dishKeys(sortedPool);
+  const ctx: Ctx = { input: plan, pool, slots, byDay, vectors, keys };
   const shortfalls: string[] = [];
   const window = Math.max(0, plan.leftoverDays);
+  const leftovers = plan.leftovers || plan.cookBudget !== undefined;
 
   /* A dish that uses a component is placed only as its user (step 1a),
    * never on its own: a chili dog without the chili. */
@@ -664,8 +833,8 @@ export function planDays(
     }
   }
   /**
-   * The best of `list` for slot \`index\`'s main or side: each of the first
-   * \`GREEDY_CANDIDATES\` tried in place and scored, the lowest kept (a tie
+   * The best of `list` for slot `index`'s main or side: each of the first
+   * `GREEDY_CANDIDATES` tried in place and scored, the lowest kept (a tie
    * to the least used, then the pool's seeded order).
    */
   const pick = (
@@ -723,52 +892,72 @@ export function planDays(
     }
   }
 
+  /** Does any other slot eat from slot `at`? */
+  const eatenFrom = (at: number) =>
+    slots.some(
+      (other, index) =>
+        index !== at &&
+        other.main !== undefined &&
+        other.main.kind !== "cook" &&
+        other.main.of === at,
+    );
+  /**
+   * The cooks slot `index` may eat leftovers of, latest first: a lunch eats
+   * a dinner (or an earlier lunch) cooked before it; a breakfast or snack an
+   * earlier batch cook of the same meal; a dinner an earlier dinner only
+   * under a cook budget. Each inside the window counted from that cook's
+   * day, and with room left (`capOf`).
+   */
+  const sources = (index: number): number[] => {
+    const slot = slots[index];
+    const meals = mealsByRoot(ctx);
+    const out: number[] = [];
+    slots.forEach((other, at) => {
+      if (at === index || !other.main || other.main.kind === "leftover") return;
+      if (other.day >= slot.day || slot.day - other.day > window) return;
+      if ((meals.get(at) ?? 0) >= capOf(ctx, at)) return;
+      if (isDinner(slot)) {
+        if (plan.cookBudget === undefined || !isDinner(other)) return;
+      } else if (slot.meal.toLowerCase() === "lunch") {
+        if (!isDinner(other) && other.meal.toLowerCase() !== "lunch") return;
+      } else if (other.meal !== slot.meal) {
+        return;
+      }
+      out.push(at);
+    });
+    return out.sort((a, b) => slots[b].day - slots[a].day || b - a);
+  };
+
   /* 3. Leftovers: a cook budget turns later dinners into an earlier one's. */
   if (plan.cookBudget !== undefined) {
     const free = dinners.filter(({ slot }) => !slot.fixed);
-    let cooks = cookSlugs(ctx).length;
+    let cooks = slots.filter(
+      (slot) => slot.main && slot.main.kind !== "leftover",
+    ).length;
     for (let k = free.length - 1; k >= 0 && cooks > plan.cookBudget; k--) {
       const { slot, index: at } = free[k];
       /* A dinner others already eat from stays a cook. */
-      if (
-        slots.some(
-          (other) => other.main?.kind === "leftover" && other.main.of === at,
-        )
-      ) {
-        continue;
-      }
+      if (eatenFrom(at)) continue;
       const earlier = dinners.find(
         ({ slot: other, index }) =>
           other.day < slot.day &&
           slot.day - other.day <= window &&
           other.main?.kind === "cook" &&
-          !dinners.some(
-            ({ slot: third }) =>
-              third.main?.kind === "leftover" && third.main.of === index,
-          ),
+          !eatenFrom(index),
       );
       if (!earlier) continue;
-      cooks -= 1 + (slot.side ? 1 : 0);
+      cooks -= 1;
       slot.main = { kind: "leftover", of: earlier.index };
       slot.side = undefined;
     }
   }
-  const lunches = slots
-    .map((slot, index) => ({ slot, index }))
-    .filter(({ slot }) => slot.meal.toLowerCase() === "lunch");
-  if (plan.leftovers || plan.cookBudget !== undefined) {
-    for (const { slot } of lunches) {
-      if (slot.main) continue;
-      const before = dinners
-        .filter(
-          ({ slot: dinner }) =>
-            dinner.day < slot.day &&
-            slot.day - dinner.day <= window &&
-            dinner.main !== undefined,
-        )
-        .at(-1);
-      if (before) slot.main = { kind: "leftover", of: before.index };
-    }
+  /* Lunches eat the latest dinner before them with room (De13). */
+  if (leftovers) {
+    slots.forEach((slot, index) => {
+      if (slot.main || slot.meal.toLowerCase() !== "lunch") return;
+      const from = sources(index).find((at) => isDinner(slots[at]));
+      if (from !== undefined) slot.main = { kind: "leftover", of: from };
+    });
   }
   for (const [index, slot] of slots.entries()) {
     if (slot.main) continue;
@@ -780,6 +969,30 @@ export function planDays(
         `No ${slot.meal} recipes to choose from, so ${dayDate(plan.start, slot.day).weekday}'s ${slot.meal} is empty.`,
       );
     }
+  }
+  /* 4b. A batch breakfast or snack covers the same meal on the next days
+   * (De14), as far as it keeps for. */
+  if (leftovers) {
+    slots.forEach((slot, index) => {
+      if (!isBatchMeal(slot) || slot.main?.kind !== "cook") return;
+      if (eatenFrom(index)) return;
+      let room = capOf(ctx, index) - 1;
+      for (const [next, later] of slots.entries()) {
+        if (room <= 0) break;
+        if (
+          later.meal !== slot.meal ||
+          later.day <= slot.day ||
+          later.day - slot.day > window ||
+          later.fixed ||
+          later.main?.kind !== "cook" ||
+          eatenFrom(next)
+        ) {
+          continue;
+        }
+        later.main = { kind: "leftover", of: index };
+        room--;
+      }
+    });
   }
 
   /* 5. Local search: one move at a time, kept when the score drops — and,
@@ -798,7 +1011,7 @@ export function planDays(
   let bestState = snapshot();
   const movable = slots
     .map((slot, index) => ({ slot, index }))
-    .filter(({ slot }) => slot.main?.kind === "cook" && !slot.fixed);
+    .filter(({ slot }) => slot.main !== undefined && !slot.fixed);
   const iterations = Math.max(0, plan.iterations ?? PLAN_ITERATIONS);
   const accept = (now: number, step: number): boolean => {
     if (now <= current) return true;
@@ -808,7 +1021,7 @@ export function planDays(
   for (let step = 0; step < iterations && best > 0; step++) {
     const move = random();
     let undo: () => void;
-    if (move < 0.55 && movable.length > 0) {
+    if (move < 0.45 && movable.length > 0) {
       /* Swap one dish for another of its pool. */
       const { slot } = movable[Math.floor(random() * movable.length)];
       const list = slotPool(slot);
@@ -820,14 +1033,42 @@ export function planDays(
       undo = () => {
         slot.main = before;
       };
-    } else if (move < 0.75 && movable.length > 1) {
+    } else if (move < 0.6 && movable.length > 1) {
       /* Two meals that share a role swap their dishes (leftovers follow). */
       const a = movable[Math.floor(random() * movable.length)].slot;
       const b = movable[Math.floor(random() * movable.length)].slot;
-      if (a === b || !a.roles.some((role) => b.roles.includes(role))) continue;
+      if (a === b || a.main?.kind !== "cook" || b.main?.kind !== "cook") {
+        continue;
+      }
+      if (!a.roles.some((role) => b.roles.includes(role))) continue;
       [a.main, b.main] = [b.main, a.main];
       undo = () => {
         [a.main, b.main] = [b.main, a.main];
+      };
+    } else if (move < 0.8 && leftovers && movable.length > 0) {
+      /* A meal switched between cooked and leftovers (De15). */
+      const { slot, index } = movable[Math.floor(random() * movable.length)];
+      const before = slot.main;
+      if (before?.kind === "leftover") {
+        const list = slotPool(slot);
+        if (list.length === 0) continue;
+        slot.main = {
+          kind: "cook",
+          slug: list[Math.floor(random() * list.length)].slug,
+        };
+      } else if (before?.kind === "cook") {
+        if (eatenFrom(index)) continue;
+        const from = sources(index);
+        if (from.length === 0) continue;
+        slot.main = {
+          kind: "leftover",
+          of: from[Math.floor(random() * Math.min(2, from.length))],
+        };
+      } else {
+        continue;
+      }
+      undo = () => {
+        slot.main = before;
       };
     } else {
       /* A side on or off, or another side. */
@@ -858,6 +1099,26 @@ export function planDays(
     }
   }
   restore(bestState);
+
+  /* 6a. A second cook of the same dish inside the window is leftovers of
+   * the first (De16): one bigger cook, not two. */
+  const keyOf = (slug: string) => keys.get(slug) ?? slug;
+  slots.forEach((slot, index) => {
+    if (!leftovers) return;
+    if (slot.fixed || slot.main?.kind !== "cook" || eatenFrom(index)) return;
+    const key = keyOf(slot.main.slug);
+    const first = slots.findIndex(
+      (other, at) =>
+        at !== index &&
+        other.main?.kind === "cook" &&
+        isBatchMeal(other) === isBatchMeal(slot) &&
+        (!isBatchMeal(other) || pool.get(other.main.slug)?.batch === true) &&
+        keyOf(other.main.slug) === key &&
+        other.day < slot.day &&
+        slot.day - other.day <= window,
+    );
+    if (first >= 0) slot.main = { kind: "leftover", of: first };
+  });
 
   /* A component eaten again as a main gets a side of its own. */
   for (const { slot } of dinners) {
@@ -896,6 +1157,7 @@ function render(
   const { input, slots, pool } = ctx;
   const people = input.people;
   const nameOf = (slug: string) => pool.get(slug)?.name ?? slug;
+  const keyOf = (slug: string) => ctx.keys.get(slug) ?? slug;
 
   /* Cook ids, in the plan's order: "c1", "c2", … */
   const cookIds = new Map<string, string>();
@@ -927,11 +1189,15 @@ function render(
     return cook;
   };
   /* The cook a slot's main eats: its own, or its leftover's. */
-  const mainCook = (index: number, depth = 0): DaysCook | undefined => {
-    const entry = slots[index].main;
-    if (!entry || depth > slots.length) return undefined;
-    if (entry.kind === "leftover") return mainCook(entry.of, depth + 1);
-    return cookOf(index, "main");
+  const mainCook = (index: number): DaysCook | undefined => {
+    const root = rootIndex(ctx, index);
+    return root === undefined ? undefined : cookOf(root, "main");
+  };
+  /* The component cook a slot's main uses (its root a user), if any. */
+  const componentCook = (index: number): DaysCook | undefined => {
+    const root = rootIndex(ctx, index);
+    const entry = root === undefined ? undefined : slots[root].main;
+    return entry?.kind === "user" ? mainCook(entry.of) : undefined;
   };
 
   const days: DaysDay[] = [];
@@ -945,10 +1211,13 @@ function render(
       const entry = slot.main;
       if (entry) {
         const part = slot.roles.includes("dinner") ? "main" : "dish";
+        const cook = mainCook(index)!;
+        cook.portions += people;
+        cook.meals += 1;
+        /* Leftovers of a component's user carry the component too (De2). */
+        const component = componentCook(index);
+        if (component) component.portions += people;
         if (entry.kind === "leftover") {
-          const cook = mainCook(index)!;
-          cook.portions += people;
-          cook.meals += 1;
           dishes.push({
             slug: cook.slug,
             name: cook.name,
@@ -958,25 +1227,15 @@ function render(
             ...(counted(cook.slug) ? {} : { uncounted: true as const }),
           });
         } else {
-          const cook = cookOf(index, "main");
-          cook.portions += people;
-          cook.meals += 1;
-          const dish: DaysDish = {
+          dishes.push({
             slug: entry.slug,
             name: nameOf(entry.slug),
             portions: people,
             cook: cook.id,
             part,
+            ...(component ? { from: component.id } : {}),
             ...(counted(entry.slug) ? {} : { uncounted: true as const }),
-          };
-          if (entry.kind === "user") {
-            const component = mainCook(entry.of);
-            if (component) {
-              component.portions += people;
-              dish.from = component.id;
-            }
-          }
-          dishes.push(dish);
+          });
         }
       }
       if (slot.side) {
@@ -1010,6 +1269,13 @@ function render(
       uncounted: [...new Set(uncounted)],
     });
   }
+  /* A batch breakfast or snack, made whole (De14). */
+  slots.forEach((slot, index) => {
+    if (!isBatchMeal(slot) || slot.main?.kind !== "cook") return;
+    if (!pool.get(slot.main.slug)?.batch) return;
+    const cook = cooks.find((each) => each.id === cookIds.get(`${index}:main`));
+    if (cook && cook.meals > 1) cook.batch = true;
+  });
 
   /* Shortfalls: each day's targets, then thin pools. */
   for (const day of days) {
@@ -1049,16 +1315,16 @@ function render(
       );
     }
   }
-  /* A slot's pool smaller than its slots: some repeat. */
+  /* A dish cooked again inside the window: a thin pool, or the targets. */
   const repeatsByMeal = new Map<string, Set<string>>();
   const seen = new Map<string, number>();
   for (const slot of slots) {
     if (slot.main?.kind !== "cook") continue;
-    const key = slot.main.slug;
+    const key = keyOf(slot.main.slug);
     const before = seen.get(key);
     if (before !== undefined && slot.day - before < input.noRepeatDays) {
       const set = repeatsByMeal.get(slot.meal) ?? new Set<string>();
-      set.add(key);
+      set.add(slot.main.slug);
       repeatsByMeal.set(slot.meal, set);
     }
     seen.set(key, slot.day);
@@ -1068,7 +1334,7 @@ function render(
   for (const [meal, slugs] of repeatsByMeal) {
     const roles = slotRoles(meal);
     const size = new Set(
-      roles.flatMap((role) => pools[role].map((d) => d.slug)),
+      roles.flatMap((role) => pools[role].map((d) => keyOf(d.slug))),
     ).size;
     const names = [...slugs].map(nameOf).join(", ");
     const come = slugs.size === 1 ? "comes" : "come";

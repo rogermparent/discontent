@@ -432,14 +432,24 @@ export function madeStorageKey(slug: string): string {
  * Each row's tick key: `recipe:<slug>` or `group:<slug>`, with `#n` for its
  * n-th appearance — so a plan that cooks the same thing twice ticks each
  * once, and a reorder keeps a tick on its recipe rather than its slot.
+ *
+ * 58e1: a day plan's cook row is `cook:<id>`, and a row eating from a cook
+ * counts among `recipe:<slug>@<from>` only — so a list without its
+ * leftover rows (Cook mode and the run sheet go through the cooks only)
+ * gives every row the same key the whole plan does.
  */
 export function tickKeys(items: readonly GroupItem[]): string[] {
   const seen = new Map<string, number>();
   return items.map((item) => {
+    if (item.cook !== undefined && item.group === undefined) {
+      return `cook:${item.cook}`;
+    }
     const base =
       item.group !== undefined
         ? `group:${item.group}`
-        : `recipe:${item.recipe}`;
+        : item.from !== undefined
+          ? `recipe:${item.recipe}@${item.from}`
+          : `recipe:${item.recipe}`;
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     return n === 0 ? base : `${base}#${n}`;

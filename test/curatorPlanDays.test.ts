@@ -23,6 +23,7 @@ import type { AgentIntentChoice } from "../websites/recipe-website/editor/contro
 import type { PlanOutcome } from "../websites/recipe-website/editor/controller/agent/intents/plan";
 import {
   daysPlanName,
+  dishNutrientWishes,
   isDaysAsk,
   labelKeyOf,
   readDaysWords,
@@ -71,9 +72,61 @@ describe("the days mode's reads in code (58e1)", () => {
       "plan five vegetarian dinners",
       "Plan Thanksgiving from its menu as a meal plan tagged thanksgiving; we bring 2 servings of the cranberry curd tart plus a simple side",
       "plan Christmas with the pernil",
+      /* Cases h, s and t stay on their paths too. */
+      "Plan Christmas from its menu as a meal plan tagged christmas; we're making the pernil for 6, plus a breakfast and a dessert",
+      "take the cranberry curd tart off the Thanksgiving plan and give me a plan for 8",
+      "replace my Christmas plan with the pernil and a dessert",
+      /* De18: a nutrient or leftovers without a span or "a day" is a count
+       * ask or one dish, on the plan's own path. */
+      "plan five high-protein dinners",
+      "plan three low-carb dinners for 4",
+      "plan a dinner with my leftover ham",
     ]) {
       expect(isDaysAsk(ask), ask).toBe(false);
     }
+    for (const ask of [
+      "about 2,000 calories a day",
+      "plan dinners with 40 g protein each day",
+      "five high-protein dinners this week",
+      "leftovers for lunch every day",
+    ]) {
+      expect(isDaysAsk(ask), ask).toBe(true);
+    }
+  });
+
+  it("reads a count of meals as that many days of that meal, and a people count as people (De18)", () => {
+    const five = readDaysWords("five high-protein dinners this week", THURSDAY);
+    expect(five).toMatchObject({ days: 5, slots: ["dinner"] });
+    expect(wishTargets(five.wishes)).toEqual([
+      expect.objectContaining({ nutrient: "protein", min: 50, per: "day" }),
+    ]);
+    const lowCarb = readDaysWords(
+      "plan three low-carb dinners for 4 this week",
+      THURSDAY,
+    );
+    expect(lowCarb).toMatchObject({ days: 3, people: 4, slots: ["dinner"] });
+    /* "For 4" is people, not at most 4 g of carbohydrate. */
+    expect(wishTargets(lowCarb.wishes)).toEqual([
+      expect.objectContaining({ nutrient: "carbs", max: 275 }),
+    ]);
+    expect(readDaysWords("two meals a day for 4 days", THURSDAY)).toMatchObject(
+      { days: 4, slots: ["lunch", "dinner"] },
+    );
+    expect(
+      readDaysWords("a week for 2, no snacks, no leftovers", THURSDAY),
+    ).toMatchObject({
+      days: 7,
+      people: 2,
+      leftovers: false,
+      leftoversSaid: true,
+    });
+    expect(dishNutrientWishes("plan five high-protein dinners")).toEqual([
+      "high in protein",
+    ]);
+    expect(dishNutrientWishes("plan three low-carb dinners for 4")).toEqual([
+      "low in carbohydrate",
+    ]);
+    expect(dishNutrientWishes("plan five vegetarian dinners")).toEqual([]);
   });
 
   it("reads case w: a week from Monday, no breakfast, two targets", () => {
@@ -87,7 +140,9 @@ describe("the days mode's reads in code (58e1)", () => {
       people: 1,
       peopleSaid: false,
       slots: ["lunch", "dinner", "snack"],
-      leftovers: false,
+      /* De13: leftovers unless the ask says none. */
+      leftovers: true,
+      leftoversSaid: false,
       components: [],
     });
     expect(daysPlanName(read)).toBe("Week of Dec 7");
@@ -428,13 +483,23 @@ describe("plan: whole days (58e1)", () => {
     ).group.items;
     const chili = items.find((item) => item.recipe === "chili" && item.cook)!;
     expect(chili).toMatchObject({ day: 1, meal: "dinner" });
-    const users = items.filter((item) => item.from === chili.cook);
+    /* Its users, cooked; and (De13) the lunch after it eats the chili. */
+    const users = items.filter(
+      (item) => item.from === chili.cook && item.cook !== undefined,
+    );
     expect(users.map((item) => item.recipe).sort()).toEqual([
       "chili-mac",
       "chili-rice-bowls",
     ]);
     expect(
-      items.some((item) => item.recipe === "spiced-chicken" && item.from),
+      items.filter((item) => item.from === chili.cook && !item.cook),
+    ).toEqual([
+      expect.objectContaining({ recipe: "chili", day: 2, meal: "lunch" }),
+    ]);
+    expect(
+      items.some(
+        (item) => item.recipe === "spiced-chicken" && item.from === chili.cook,
+      ),
     ).toBe(false);
     expect(
       checkHeldDays({
@@ -447,6 +512,58 @@ describe("plan: whole days (58e1)", () => {
       }),
     ).toEqual({ matched: true, notes: [] });
     expect(result.text).toContain("uses Sun's Chili");
+  });
+
+  it("reads an untagged user from the component's search, and a named dish no course tag takes", async () => {
+    await seedMeals();
+    await createRecipe(ctx, {
+      name: "Chili",
+      tags: ["soup"],
+      recipeYield: "6 servings",
+      ingredients: ["700 g ground beef", "800 g tomato"],
+    });
+    /* No course tag: found only by the search over ingredients. */
+    await createRecipe(ctx, {
+      name: "Chili Nachos",
+      recipeYield: "4 servings",
+      ingredients: ["2 cups leftover chili", "200 g tortilla chips"],
+    });
+    /* No course tag, and named by the ask. */
+    await createRecipe(ctx, {
+      name: "Grandma's Meatloaf",
+      recipeYield: "6 servings",
+      ingredients: ["900 g ground beef", "100 g bread"],
+    });
+    const { chat } = standIn({
+      ...DAYS_ANSWER,
+      component: "chili",
+      dishes: [
+        { name: "Grandma's Meatloaf", day: "wednesday", meal: "dinner" },
+      ],
+    });
+    const { result, records } = await run(
+      "Make a big pot of chili on Sunday and use it in two dishes this week, and Grandma's Meatloaf on Wednesday.",
+      "plan",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    const [held] = heldCalls(records);
+    const items = (
+      held.input as { group: { items: Record<string, unknown>[] } }
+    ).group.items;
+    const chili = items.find((item) => item.recipe === "chili" && item.cook)!;
+    expect(
+      items.filter((item) => item.from === chili.cook && item.cook),
+    ).toEqual([expect.objectContaining({ recipe: "chili-nachos" })]);
+    /* Sunday is day 1: Wednesday is day 4. */
+    const meatloaf = items.find((item) => item.recipe === "grandmas-meatloaf")!;
+    expect(meatloaf).toMatchObject({ day: 4, meal: "dinner", portions: 1 });
+    const outcome = result.outcome as PlanOutcome;
+    expect(
+      outcome.items.find((item) => item.slug === "grandmas-meatloaf")?.name,
+    ).toBe("Grandma's Meatloaf");
+    /* Counted: Wednesday's totals carry the meatloaf's beef. */
+    expect(outcome.days!.days[3].totals.protein).toBeGreaterThan(30);
   });
 
   it("runs with the wishes it was given, read from no words (Dd4, extended to plan)", async () => {

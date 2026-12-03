@@ -30,10 +30,18 @@ export async function POST(
     const { slug } = await params;
     const url = new URL(request.url);
     const ctx = await requireCurationContext(request);
-    const { recipe, group, label, note, scale } = parseInput(
-      GroupItemObjectSchema,
-      await readJsonBody(request),
-    );
+    const {
+      recipe,
+      group,
+      label,
+      note,
+      scale,
+      day,
+      meal,
+      portions,
+      cook,
+      from,
+    } = parseInput(GroupItemObjectSchema, await readJsonBody(request));
     /*
      * The schema's refine has already established that exactly one is set; zod
      * cannot narrow a type through a refine, so the ref is built here rather
@@ -45,6 +53,12 @@ export async function POST(
         label,
         note,
         scale,
+        /* 58e1 (D10): a day plan's row, checked against the plan's cooks. */
+        day,
+        meal,
+        portions,
+        cook,
+        from,
         force: boolParam(url, "force"),
       }),
     );

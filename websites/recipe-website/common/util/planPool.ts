@@ -14,6 +14,11 @@
  * - snack: `snack`.
  * Drinks and desserts are left out unless asked (`include`).
  *
+ * **Batch** (De14): a breakfast or snack whose recipe makes at least
+ * `BATCH_SERVINGS_MIN` servings, or is a bread (muffins, loaves, scones),
+ * keeps for days: the planner may make it once for the same meal on the
+ * next days. The collection has no make-ahead tag to read instead.
+ *
  * Pure, and safe in the browser (but see `nutritionBank.ts` on the seed).
  */
 import type { Recipe } from "../controller/types";
@@ -28,6 +33,9 @@ import {
   type PoolDish,
 } from "./planDays";
 import { subRecipeLink } from "./shoppingLines";
+
+/** A breakfast or snack making this many servings is a batch cook (De14). */
+export const BATCH_SERVINGS_MIN = 6;
 
 /**
  * A component the pool checks every line for: its slug, and the names a
@@ -118,16 +126,20 @@ export function planPoolDish(
   {
     components = [],
     desserts = false,
-  }: { components?: readonly PoolComponent[]; desserts?: boolean } = {},
+    keep = false,
+  }: {
+    components?: readonly PoolComponent[];
+    desserts?: boolean;
+    /**
+     * In the pool whatever its tags: a dish the ask names, or one a
+     * component's search found (a main and a lunch when no tag says).
+     */
+    keep?: boolean;
+  } = {},
 ): PoolDish | undefined {
-  const isComponent = components.some((each) => each.slug === slug);
+  const isComponent = keep || components.some((each) => each.slug === slug);
   if (isDrinkRecipe(recipe) && !isComponent) return undefined;
   const roles = planRoles(recipe.tags, { desserts });
-  if (roles.length === 0 && !isComponent) return undefined;
-  const label = recipeNutrition(recipe, tables);
-  const per: PlanNutrients = { ...label.exact.perServing };
-  const counted =
-    label.coverage.counted > 0 && label.coverage.byWeight >= PLAN_COVERAGE_MIN;
   const uses = components
     .filter(
       (component) =>
@@ -139,6 +151,16 @@ export function planPoolDish(
         ),
     )
     .map((component) => component.slug);
+  if (roles.length === 0 && !isComponent && uses.length === 0) return undefined;
+  const label = recipeNutrition(recipe, tables);
+  const per: PlanNutrients = { ...label.exact.perServing };
+  const counted =
+    label.coverage.counted > 0 && label.coverage.byWeight >= PLAN_COVERAGE_MIN;
+  const servings = label.servings.count;
+  const batch =
+    (roles.includes("breakfast") || roles.includes("snack")) &&
+    (servings >= BATCH_SERVINGS_MIN ||
+      (recipe.tags ?? []).some((tag) => tag.toLowerCase() === "bread"));
   return {
     slug,
     name: recipe.name,
@@ -146,7 +168,8 @@ export function planPoolDish(
     per,
     counted,
     coverage: label.coverage.byWeight,
-    servings: label.servings.count,
+    servings,
     ...(uses.length > 0 ? { uses } : {}),
+    ...(batch ? { batch: true as const } : {}),
   };
 }

@@ -11,12 +11,18 @@
  *   skipped and reported.
  * - **Scale multiplies down the path.** A recipe row's `scale` (epic 32) times
  *   the scale of every row that led to it, as exact fractions.
+ * - **Leftovers are not cooked again** (58e1): a whole-day plan's row whose
+ *   `from` names a cook of its own recipe eats that cook's portions, which
+ *   the cook's `scale` already buys, so the walk skips it. A row that uses
+ *   another recipe's cook (a component, De2) is still its own recipe; the
+ *   component is bought once, by its cook's row.
  *
  * Pure: `readGroup` is injected — `groupItems.read` on the server, a fixture
  * in a test — and the walk does nothing else that touches the world.
  */
 import Fraction from "fraction.js";
 import type { Group } from "../controller/types";
+import { isLeftoverRow } from "./planDayItems";
 import { parseScale } from "./scale";
 
 /** How deep a plan may nest, counting the root as 1. */
@@ -135,6 +141,8 @@ export async function walkGroupRecipes(
           await visit(item.group, via, itemScale);
         }
       } else if (item.recipe) {
+        /* 58e1: leftovers are eaten, not bought again. */
+        if (isLeftoverRow(item, group.items ?? [])) continue;
         if (walk.recipes.length >= maxRecipes) {
           stopped = true;
           return;

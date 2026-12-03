@@ -90,6 +90,7 @@ import {
   InventorySetSchema,
   RecipeInputSchema,
   RecipePatchSchema,
+  PlanItemFields,
   ScaleSchema,
   ShoppingAddSchema,
   ShoppingClearSchema,
@@ -1199,12 +1200,16 @@ export function recipeToolDefinitions(
         "for the week): the group page badges it and links to the recipe scaled. Name " +
         "exactly one of `recipe` and `subgroup`. `force` allows a slug that names nothing yet; nothing " +
         "allows a cycle (group_cycle). Renaming or deleting a sub-group later leaves " +
-        "this row pointing at the old slug, and the page says so.",
+        "this row pointing at the old slug, and the page says so. A whole-day plan's " +
+        "row may also take `day` (1-based), `meal`, `portions`, `cook` (an id, once " +
+        "per plan) and `from` (the id of a cook in the plan it eats from); a `from` " +
+        "naming no cook is refused.",
       inputSchema: GroupItemRefSchema.extend({
         group: Slug,
         label: z.string().optional(),
         note: z.string().optional(),
         scale: ScaleSchema().optional(),
+        ...PlanItemFields(),
         force: z.boolean().optional(),
       }).refine(exactlyOneRef, REF_REFINEMENT),
       annotations: WRITES,

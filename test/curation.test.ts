@@ -1756,6 +1756,35 @@ describe("groups", () => {
       ).rejects.toMatchObject({ code: "validation" });
     }
 
+    /* group_add_item's seat carries the five fields, checked against the
+     * plan's cooks. */
+    await groups.addItem(
+      ctx,
+      created.slug,
+      { recipe: "salad" },
+      { label: "Wed · Lunch", day: 4, meal: "lunch", portions: 2, from: "c2" },
+    );
+    expect(
+      (await groups.getGroup(ctx, created.slug)).group.items?.at(-1),
+    ).toEqual({
+      recipe: "salad",
+      label: "Wed · Lunch",
+      day: 4,
+      meal: "lunch",
+      portions: 2,
+      from: "c2",
+    });
+    await expect(
+      groups.addItem(ctx, created.slug, { recipe: "salad" }, { from: "c9" }),
+    ).rejects.toMatchObject({
+      code: "validation",
+      details: { issues: [{ path: "items.4.from" }] },
+    });
+    await expect(
+      groups.addItem(ctx, created.slug, { recipe: "salad" }, { cook: "c1" }),
+    ).rejects.toMatchObject({ code: "validation" });
+    await groups.setItems(ctx, created.slug, items);
+
     /* Taking the stew off leaves the salad that used it as a row of its
      * own: no dangling from. */
     await groups.removeItem(ctx, created.slug, { recipe: "stew" });

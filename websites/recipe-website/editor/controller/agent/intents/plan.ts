@@ -50,6 +50,7 @@ import type { JudgeVerdict } from "../../llm/judge";
 import type { IntentRun } from "./runner";
 import {
   asksHoliday,
+  dishNutrientWishes,
   isDaysAsk,
   runPlanDays,
   spanSaid,
@@ -663,7 +664,8 @@ export function bestVerdict(
   );
 }
 
-function rowsOf(raw: unknown): NamedRecipe[] {
+/** A `recipe_search` answer's rows, by slug and name. */
+export function rowsOf(raw: unknown): NamedRecipe[] {
   return isObject(raw) && Array.isArray(raw.recipes)
     ? raw.recipes
         .filter(isObject)
@@ -993,7 +995,15 @@ export async function buildPlan(
       .map((row) => row.slug)
       .filter((slug) => !leaving.has(slug));
     if (candidates.length > 0) {
-      const judged = await run.judge(ask, candidates);
+      /* 58e1 (De18): "five high-protein dinners" — the nutrient, said to
+       * the judge as each dish's (a count ask isn't a days plan). */
+      const nutrients = dishNutrientWishes(ask);
+      const judged = await run.judge(
+        nutrients.length > 0
+          ? `${ask}\nEach dish: ${nutrients.join("; ")}.`
+          : ask,
+        candidates,
+      );
       const ranked = [
         ...judged.verdicts.filter((verdict) => verdict.verdict === "fit"),
         ...judged.verdicts.filter((verdict) => verdict.verdict === "maybe"),
