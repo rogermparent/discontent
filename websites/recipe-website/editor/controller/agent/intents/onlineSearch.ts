@@ -1,0 +1,343 @@
+/**
+ * 58g: the online plan's readings for a degraded search engine, pure.
+ *
+ * 58f's three real runs (2026-12-03, claude-sonnet-5) met a SearXNG whose
+ * DuckDuckGo was on a CAPTCHA and whose Brave was suspended, while Bing
+ * matched only the first word of a long query: "high-protein breakfast
+ * recipe at least 25g protein per serving make-ahead friendly" found
+ * Merriam-Webster's "high", a dispensary and a school, and the plan spent
+ * its whole read budget on them. These readings let the plan
+ *
+ * - drop a search result that is plainly not a recipe before any read
+ *   (`junkResult`: a dictionary, an encyclopedia, a film, a shop, a map; or
+ *   a title, snippet and path with no food word of the ask and no recipe
+ *   word), so it never spends the read budget (Dg1);
+ * - search for the dishes the ask names ("like chili mac, chili-stuffed
+ *   baked potatoes or Frito pie": `namedDishes`, Dg4);
+ * - pick the roundups ("10 Leftover Chili Recipes") worth following when
+ *   the pages read come up short (`roundupsToFollow`, Dg5).
+ *
+ * The query words themselves (Dg3) are read in `online.ts`
+ * (`queryTerm`), beside the constraint readings they build on.
+ */
+import { nameWords } from "recipe-website-common/util/closeRecipeName";
+import { fold } from "recipe-website-common/util/fold";
+import { hostOf } from "./text";
+
+/** Dg4: at most this many dishes the ask names get a search of their own. */
+export const ONLINE_NAMED_DISHES_MAX = 4;
+
+/** Dg5: at most this many roundups are followed in one run… */
+export const ONLINE_ROUNDUPS_MAX = 2;
+/** …and at most this many of each one's links are read. */
+export const ONLINE_ROUNDUP_LINKS_MAX = 8;
+
+/**
+ * Dg2: fewer recipe-looking rows than this per search, across every search
+ * of the run (and more junk than recipe rows), is a search that failed.
+ */
+export const ONLINE_RECIPE_ROWS_PER_SEARCH = 2;
+
+/**
+ * Dg1: sites whose pages are never a recipe, beside `notRecipeHost`'s
+ * (forums, pins, shops, Wikipedia): dictionaries and thesauruses, films
+ * and lyrics, grammar pages, shops and delivery, maps and local listings.
+ * A host matches itself and its subdomains.
+ */
+const JUNK_HOSTS = [
+  "merriam-webster.com",
+  "wiktionary.org",
+  "thesaurus.com",
+  "vocabulary.com",
+  "britannica.com",
+  "imdb.com",
+  "rottentomatoes.com",
+  "genius.com",
+  "azlyrics.com",
+  "writingexplained.org",
+  "grammarly.com",
+  "walmart.com",
+  "target.com",
+  "ebay.com",
+  "etsy.com",
+  "instacart.com",
+  "kroger.com",
+  "costco.com",
+  "samsclub.com",
+  "doordash.com",
+  "ubereats.com",
+  "grubhub.com",
+  "seamless.com",
+  "opentable.com",
+  "tripadvisor.com",
+  "yellowpages.com",
+  "mapquest.com",
+  "linkedin.com",
+  "spotify.com",
+  "threads.net",
+];
+
+/**
+ * Dg1: paths that are never a recipe on any site: a dictionary's entry, a
+ * thesaurus's, lyrics, a map, a shop's product or listing, a film's title.
+ */
+const JUNK_PATH =
+  /\/(?:dictionary|thesaurus|definition|define|lyrics|maps|dp|gp\/product|products?|listing|title\/tt\d+)(?:\/|$)/i;
+
+/**
+ * Whether a URL is on a site, or at a path, whose pages are never a recipe
+ * (Dg1): `JUNK_HOSTS`, any host that is a dictionary ("dictionary.com",
+ * "dictionary.cambridge.org", "thefreedictionary.com",
+ * "collinsdictionary.com"), a maps host, or `JUNK_PATH`.
+ */
+export function junkUrl(url: string): boolean {
+  const host = hostOf(url);
+  if (!host) return true;
+  if (/dictionar/.test(host) || /^maps\./.test(host)) return true;
+  if (JUNK_HOSTS.some((junk) => host === junk || host.endsWith(`.${junk}`))) {
+    return true;
+  }
+  return JUNK_PATH.test(new URL(url).pathname);
+}
+
+/**
+ * Words of an ask's subject that say what kind of dish, not what food
+ * ("high", "quick", "leftover"): a dictionary's page for "high" or
+ * "leftover" names them too, so they never make a row look like food (Dg1).
+ * Stemmed as `rowWords` gives them.
+ */
+const NOT_FOOD_WORDS = new Set(
+  (
+    "high low quick fast easy simple best healthy healthier leftovers new " +
+    "fresh good great classic favorite favourite perfect ultimate light " +
+    "lighter big small mini little hot cold free friendly ahead make " +
+    "homemade one two three four five six seven eight nine ten"
+  )
+    .split(" ")
+    .map(stem),
+);
+
+/**
+ * Words that say a row is about cooking or food (Dg1), as `rowWords` gives
+ * them: "recipe", "ingredients", "dinner", "baked", "casserole", and the
+ * foods pages are made of ("pork", "cheese", "flour"), so a page whose title
+ * is a dish's other name ("Croquetas de Jamón") is kept by its snippet. A
+ * dictionary's entry, a film, a school or a shop names none of them.
+ */
+const RECIPE_WORDS = new Set(
+  (
+    "recipe ingredient cook cooking cooked bake baked baking meal dinner " +
+    "lunch breakfast brunch dessert snack dish kitchen food foodie eat " +
+    "eating menu delicious tasty yummy flavor flavour serve serving prep " +
+    "homemade casserole soup stew salad sauce chili curry taco burger " +
+    "sandwich pizza pasta noodle rice bread tortilla flour sugar butter " +
+    "cheese milk cream yogurt egg pork beef chicken turkey ham bacon " +
+    "sausage lamb steak fish salmon tuna shrimp tofu bean lentil potato " +
+    "tomato onion garlic carrot spinach mushroom corn apple banana berry " +
+    "lemon lime chocolate cookie cookies cake pie muffin pancake waffle " +
+    "biscuit brownie brownies smoothie smoothies oat oatmeal granola " +
+    "cocktail drink gin rum vodka whiskey whisky tequila bourbon liqueur " +
+    "syrup juice tea coffee punch nog spritz bun dumpling bao receta " +
+    "ricetta recette rezept"
+  )
+    .split(" ")
+    .map(stem),
+);
+
+/**
+ * A word, folded, with a plural's ending off ("dishes" → "dish",
+ * "potatoes" → "potato", "berries" → "berry").
+ */
+function stem(word: string): string {
+  if (/oes$/.test(word) && word.length > 4) return word.slice(0, -2);
+  if (/(?:ch|sh|x|ss)es$/.test(word)) return word.slice(0, -2);
+  if (/ies$/.test(word) && word.length > 4) return `${word.slice(0, -3)}y`;
+  if (/[^s]s$/.test(word) && word.length > 3) return word.slice(0, -1);
+  return word;
+}
+
+/** A text's words, folded and stemmed. */
+function rowWords(text: string): string[] {
+  return (fold(text).match(/[a-z0-9]+/g) ?? []).map(stem);
+}
+
+/**
+ * The food words of an ask (Dg1): the subject's words that name a food —
+ * "chili" of "leftover chili", "protein" and "breakfast" of
+ * "high-protein breakfast" — and those of the dishes it names. When the
+ * subject has none but kind words, all of its words.
+ */
+export function foodWords(
+  subject: string,
+  dishes: readonly string[] = [],
+): string[] {
+  /* A name's words without its filler ("the", "recipe": `nameWords`'s),
+   * stemmed as a row's are (`rowWords`). */
+  const contentWords = (text: string) =>
+    (fold(text).match(/[a-z0-9]+/g) ?? [])
+      .filter((word) => nameWords(word).length > 0)
+      .map(stem);
+  const words = contentWords(subject);
+  const food = words.filter((word) => !NOT_FOOD_WORDS.has(word));
+  const dishWords = dishes
+    .flatMap(contentWords)
+    .filter((word) => !NOT_FOOD_WORDS.has(word));
+  return [...new Set([...(food.length > 0 ? food : words), ...dishWords])];
+}
+
+/**
+ * The first five letters of a word of five or more, else the word: a
+ * recipe word matches its other forms ("croqueta" for "croquette", "dumpling"
+ * for "dumplings") by this (Dg1).
+ */
+function stemKey(word: string): string {
+  return word.length >= 5 ? word.slice(0, 5) : word;
+}
+
+const RECIPE_KEYS = new Set([...RECIPE_WORDS].map(stemKey));
+
+/** A search result row as the junk check reads it. */
+export interface SearchRow {
+  title: string;
+  url: string;
+  snippet?: string;
+}
+
+/**
+ * Whether a search result is plainly not a recipe (Dg1), and why: its site
+ * or path never is one (`junkUrl`: "site"), or its title, snippet and
+ * path hold no food word of the ask (`foodWords`) and no recipe word
+ * ("words"). `undefined` when it may be a recipe. With no food words at
+ * all, only the site is checked.
+ */
+export function junkResult(
+  row: SearchRow,
+  food: readonly string[],
+): "site" | "words" | undefined {
+  if (junkUrl(row.url)) return "site";
+  if (food.length === 0) return undefined;
+  /* A title in another script (Hangul, kana, Cyrillic…) says nothing to
+   * words of ours: only its site was checked. */
+  if (rowWords(row.title).length === 0) return undefined;
+  const path = URL.canParse(row.url) ? new URL(row.url).pathname : "";
+  const words = new Set(rowWords(`${row.title} ${row.snippet ?? ""} ${path}`));
+  const wanted = new Set(food);
+  const wantedKeys = new Set(food.map(stemKey));
+  for (const word of words) {
+    if (wanted.has(word) || RECIPE_WORDS.has(word)) return undefined;
+    if (word.length >= 5) {
+      const key = stemKey(word);
+      if (wantedKeys.has(key) || RECIPE_KEYS.has(key)) return undefined;
+    }
+  }
+  return "words";
+}
+
+/**
+ * A marker that starts a list of dishes: "like", "such as", "e.g.",
+ * "for example", "for instance", "including".
+ */
+const LIST_MARKER =
+  "(?:\\b(?:like|such as|eg|for example|for instance|including)\\b|\\be\\.\\s?g\\.)";
+
+/**
+ * Where an ask starts naming dishes (group 1 the marker, group 2 the list):
+ * to the end of the sentence (". ; ! ? ( ) newline, em and en dash), or the
+ * next marker, which starts its own list.
+ */
+const DISH_LIST = new RegExp(
+  `(${LIST_MARKER})[\\s:,]*((?:(?!${LIST_MARKER})[^.;!?()\\n\u2014\u2013])+)`,
+  "g",
+);
+
+/** A "like" that is a wish, not a list: "I'd like", "would like", "looks like". */
+const LIKE_VERB =
+  /\b(?:i|we|you|they|he|she|i'd|we'd|you'd|they'd|id|would|do|don't|dont|also|really|just|might|may|feel|feels|look|looks|sound|sounds|seem|seems|more|much|anything|something|taste|tastes|tasted|smell|smells|smelled|nothing|who|kid|kids|people|folks|friends|family|everyone|everybody|guys|nobody|anyone|someone|looked|felt)\s+$/;
+
+/** Words a dish never has: the ask's own framing, verbs, pronouns. */
+const NOT_DISH_WORDS = new Set(
+  (
+    "i me my we our you your it its they them their this that these those " +
+    "what which who ones one is are was were be been can could would will " +
+    "do does did have has had used use uses make makes made want get find " +
+    "etc so on similar something anything"
+  ).split(" "),
+);
+
+/**
+ * Leading words a dish is said with: "a", "the", "some", "maybe", and the
+ * last item's "and" ("…, and Frito pie").
+ */
+const DISH_LEAD = /^(?:(?:and|a|an|the|some|maybe|perhaps|even|also)\s+)+/;
+
+/**
+ * The dishes an ask names as examples (Dg4): "recipes that use leftover
+ * chili, like chili mac, chili-stuffed baked potatoes or Frito pie" →
+ * "chili mac", "chili-stuffed baked potatoes", "frito pie". Read after
+ * "like", "such as", "e.g.", "for example", "for instance" or "including"
+ * to the end of the sentence, split on commas, "or" and "/" — never "and",
+ * which dishes hold ("mac and cheese"), though the last item's leading
+ * "and" goes; each one to five words, none a pronoun, a verb or the ask's framing, and
+ * none the subject itself. "I'd like ones…", "more like that" and "looks
+ * like" name none. At most `ONLINE_NAMED_DISHES_MAX`, each once.
+ */
+export function namedDishes(ask: string, subject = ""): string[] {
+  const text = fold(ask)
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, " ");
+  const own = nameWords(subject).join(" ");
+  const out: string[] = [];
+  const list = new RegExp(DISH_LIST);
+  for (let match = list.exec(text); match; match = list.exec(text)) {
+    const before = text.slice(0, match.index);
+    if (match[1] === "like" && LIKE_VERB.test(before)) {
+      /* Not a list: look again just after this "like" ("I'd really like,
+       * like hummus", "dinners we'd like, e.g. tacos"). */
+      list.lastIndex = match.index + match[1].length;
+      continue;
+    }
+    for (const part of match[2].split(/\s*(?:,|\bor\b|\/)\s*/)) {
+      const dish = part
+        .replace(/[^a-z0-9'&\s-]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(DISH_LEAD, "")
+        .trim();
+      const words = dish.split(" ").filter(Boolean);
+      if (
+        words.length === 0 ||
+        words.length > 5 ||
+        words.every((word) => /^\d+$/.test(word)) ||
+        words.some((word) => NOT_DISH_WORDS.has(word)) ||
+        nameWords(dish).length === 0 ||
+        nameWords(dish).join(" ") === own ||
+        out.includes(dish)
+      ) {
+        continue;
+      }
+      out.push(dish);
+      if (out.length >= ONLINE_NAMED_DISHES_MAX) return out;
+    }
+  }
+  return out;
+}
+
+/**
+ * The roundups worth following (Dg5), in search order: those whose title
+ * names every food word of the subject (`foodWords(subject)`: "10 Leftover
+ * Chili Recipes" for "leftover chili", never "25 Best Thanksgiving Leftover
+ * Ideas"), at most `ONLINE_ROUNDUPS_MAX`.
+ */
+export function roundupsToFollow<T extends { title: string }>(
+  rows: readonly T[],
+  subject: string,
+): T[] {
+  const food = foodWords(subject);
+  if (food.length === 0) return [];
+  return rows
+    .filter((row) => {
+      const words = new Set(rowWords(row.title));
+      return food.every((word) => words.has(word));
+    })
+    .slice(0, ONLINE_ROUNDUPS_MAX);
+}

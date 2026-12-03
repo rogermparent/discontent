@@ -460,6 +460,8 @@ export function agentToolset(
 export const INTENT_PLAN_TOOLS = [
   "recipe_search",
   "page_inspect",
+  /* 58g (Dg5): the online plan follows a roundup's list (read only). */
+  "page_inspect_list",
   "recipe_import",
   "holiday_get",
   "group_create",
