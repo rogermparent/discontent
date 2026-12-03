@@ -415,9 +415,14 @@ export function negatedConstraint(constraint: string): boolean {
 /** 58g (Dg3): a query's one modifier has at most this many words. */
 export const ONLINE_MODIFIER_WORDS_MAX = 3;
 
+/** A nutrient a label gives. */
+const NUTRIENT_WORD =
+  /\b(?:protein|carbs?|carbohydrates?|fat|fats|fiber|fibre|sugars?|sodium|salt|cholesterol|calories?|cals?|kcal|saturated)\b/;
+
 /**
  * A number with a unit a label gives ("25 g", "25g", "500 calories",
- * "300 mg"): a nutrient number even when `readWish` names no nutrient.
+ * "300 mg"): a nutrient number when a nutrient word is with it ("2 g of
+ * saffron" is an amount of a spice), even when `readWish` names none.
  */
 const NUTRIENT_AMOUNT =
   /\d\s*(?:g|grams?|mg|milligrams?|kcal|cals?|calories)\b|\bper serving\b/;
@@ -432,7 +437,8 @@ export function nutrientNumber(constraint: string): boolean {
   const words = fold(constraint);
   if (!/\d/.test(words)) return false;
   return (
-    readWish(constraint).about === "nutrient" || NUTRIENT_AMOUNT.test(words)
+    readWish(constraint).about === "nutrient" ||
+    (NUTRIENT_AMOUNT.test(words) && NUTRIENT_WORD.test(words))
   );
 }
 
@@ -933,6 +939,8 @@ export interface OnlineOutcome {
    * nothing about what you have. Set only beside no `searchDown`.
    */
   searchJunk?: true;
+  /** 58g review: with `searchJunk`, how many recipe-looking rows there were. */
+  recipePages?: number;
   /** 58g (Dg1): how many search results were dropped as no recipe, unread. */
   junk?: number;
   /** 53f: the engines the search service said did not answer, and why. */
@@ -1321,11 +1329,11 @@ export async function runOnline(run: IntentRun): Promise<{
       lastOpenSearch = Date.now();
     }
     const found = await run.tool("web_search", input);
-    searches += 1;
     if (found.isError) {
       notes.push(`a web search failed (${found.error ?? "no answer"})`);
       return [];
     }
+    searches += 1;
     const rows =
       isObject(found.raw) && Array.isArray(found.raw.results)
         ? found.raw.results.filter(isObject)
@@ -1776,6 +1784,8 @@ export async function runOnline(run: IntentRun): Promise<{
         continue;
       }
       let reads = 0;
+      let hadListed = 0;
+      let hadMore = 0;
       for (const item of items) {
         if (enough() || reads >= ONLINE_ROUNDUP_LINKS_MAX) break;
         const url = str(item.url);
@@ -1797,7 +1807,13 @@ export async function runOnline(run: IntentRun): Promise<{
         const name = str(item.name) ?? site;
         const existing = str(item.existing);
         if (existing) {
-          outcome.had.push({ url, slug: existing, ...nameOf(existing) });
+          /* 58g review: a list's "already yours" are capped as its reads are. */
+          if (hadListed >= ONLINE_ROUNDUP_LINKS_MAX) {
+            hadMore += 1;
+          } else {
+            hadListed += 1;
+            outcome.had.push({ url, slug: existing, ...nameOf(existing) });
+          }
           continue;
         }
         const like = closeTo(name, bank);
@@ -1809,6 +1825,9 @@ export async function runOnline(run: IntentRun): Promise<{
         if (setAsideAlike(candidate, name, { byTitle: true })) continue;
         reads += 1;
         await readPage(candidate, { counted: false });
+      }
+      if (hadMore > 0) {
+        run.say(`…and ${hadMore} more on that list you already have.`);
       }
     }
   }
@@ -2191,10 +2210,13 @@ export async function runOnline(run: IntentRun): Promise<{
     /* 58g (Dg2): the searches answered, but mostly with pages that are no
      * recipe, and too few that may be one to find what was asked. */
     outcome.proposed.length < count &&
+    outcome.had.length === 0 &&
+    outcome.close.length === 0 &&
     junkRows > recipeRows &&
     recipeRows < ONLINE_RECIPE_ROWS_PER_SEARCH * searches
   ) {
     outcome.searchJunk = true;
+    if (recipeRows > 0) outcome.recipePages = recipeRows;
     if (down.size > 0) outcome.unresponsive = [...down.values()];
   }
   if (junk.size > 0) outcome.junk = junk.size;
@@ -2336,7 +2358,7 @@ export function onlineAnswer(
         ? `Web search returned nothing for “${subject}”, so I could not look for new recipes. That is not “you have them all”: no page was found to compare with yours.`
         : outcome.searchJunk
           ? /* 58g (Dg2): the search failed, in 53f's words. */
-            `Web search returned no recipe pages for “${subject}”${outcome.junk ? ` (${outcome.junk} of its results were dictionaries, shops and other pages that are not recipes)` : ""}, so I could not look for new recipes. That is not “you have them all”: no recipe page was found to compare with yours.`
+            `Web search returned ${outcome.recipePages ? "few recipe pages" : "no recipe pages"} for “${subject}”${outcome.junk ? ` (${outcome.junk} of its results were dictionaries, shops and other pages that are not recipes)` : ""}, so I could not look for new recipes. That is not “you have them all”: ${outcome.recipePages ? "too few recipe pages were found" : "no recipe page was found"} to compare with yours.`
           : `I found no ${outcome.followUp ? "other " : ""}new “${subject}” recipes to import.`,
     );
   } else {

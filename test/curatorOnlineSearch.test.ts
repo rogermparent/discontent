@@ -44,6 +44,7 @@ import {
   namedDishes,
   roundupsToFollow,
 } from "../websites/recipe-website/editor/controller/agent/intents/onlineSearch";
+import { notRecipeHost } from "../websites/recipe-website/editor/controller/agent/intents/text";
 import { heldCalls } from "../websites/recipe-website/editor/controller/agent/held";
 import {
   historyOf,
@@ -870,5 +871,152 @@ describe("58f's breakfast run: short queries, the junk unread (Dg1, Dg3)", () =>
     const outcome = result.outcome as OnlineOutcome;
     expect(outcome.junk).toBe(4);
     expect(outcome.searchJunk).toBeUndefined();
+  });
+});
+
+describe("58g review: the readings' edges", () => {
+  it("keeps real recipe rows the words check once dropped", () => {
+    const keep = (
+      row: { title: string; url: string; snippet?: string },
+      subject: string,
+    ) => expect(junkResult(row, foodWords(subject)), row.title).toBeUndefined();
+    keep(
+      {
+        title: "Croquetas de Jamón",
+        url: "https://a.example/croquetas",
+        snippet: "creamy bechamel",
+      },
+      "croquettes",
+    );
+    keep(
+      { title: "Steamed Buns", url: "https://a.example/steamed-buns" },
+      "bao",
+    );
+    keep(
+      {
+        title: "Holiday Nog",
+        url: "https://a.example/holiday",
+        snippet: "rum, nutmeg",
+      },
+      "eggnog",
+    );
+    keep(
+      { title: "Negroni", url: "https://a.example/negroni", snippet: "gin" },
+      "boulevardier",
+    );
+    keep({ title: "Receta de flan", url: "https://a.example/flan" }, "custard");
+    /* A title in another script: only its site is read. */
+    keep({ title: "김치찌개", url: "https://a.example/kimchi" }, "kimchi stew");
+    expect(
+      junkResult(
+        {
+          title: "김치찌개",
+          url: "https://www.merriam-webster.com/dictionary/x",
+        },
+        foodWords("kimchi stew"),
+      ),
+    ).toBe("site");
+    /* Still junk. */
+    expect(junkResult(SCHOOL, foodWords("croquettes"))).toBe("words");
+  });
+
+  it("reads a like as a list only where it is one", () => {
+    for (const ask of [
+      "it tastes like home",
+      "dishes that smell like fall",
+      "people who like spicy food",
+      "nothing like a pie",
+      "my kids like pasta",
+    ]) {
+      expect(namedDishes(ask), ask).toEqual([]);
+    }
+    /* A skipped "like" does not swallow what follows. */
+    expect(namedDishes("dinners we'd like, e.g. tacos, enchiladas")).toEqual([
+      "tacos",
+      "enchiladas",
+    ]);
+    expect(namedDishes("I'd really like, like hummus")).toEqual(["hummus"]);
+    /* A nested marker starts its own list. */
+    expect(
+      namedDishes("drinks like a Negroni, such as a Boulevardier"),
+    ).toEqual(["negroni", "boulevardier"]);
+    /* A dash ends the sentence. */
+    expect(
+      namedDishes(
+        "3 recipes that use leftover chili, like chili mac or Frito pie \u2014 then: 2 more without cheese",
+        "leftover chili",
+      ),
+    ).toEqual(["chili mac", "frito pie"]);
+  });
+
+  it("reads a nutrient number only with a nutrient", () => {
+    expect(nutrientNumber("2 g of saffron")).toBe(false);
+    expect(nutrientNumber("300 mg of vanilla")).toBe(false);
+    expect(nutrientNumber("at least 25 g protein")).toBe(true);
+    expect(nutrientNumber("under 10 g sugar")).toBe(true);
+    expect(nutrientNumber("under 500 kcal")).toBe(true);
+  });
+
+  it("skips x.com and its subdomains only", () => {
+    expect(notRecipeHost("https://x.com/a")).toBe(true);
+    expect(notRecipeHost("https://mobile.x.com/a")).toBe(true);
+    expect(notRecipeHost("https://www.netflix.com/a")).toBe(false);
+    expect(notRecipeHost("https://box.com/recipes")).toBe(false);
+    expect(notRecipeHost("https://foodbox.com/recipes")).toBe(false);
+  });
+
+  it("says few recipe pages when some were found, none when none", () => {
+    const base: OnlineOutcome = {
+      kind: "online",
+      subject: "leftover chili",
+      count: 3,
+      proposed: [],
+      close: [],
+      had: [],
+      searchJunk: true,
+      junk: 7,
+    };
+    const some = onlineAnswer({ ...base, recipePages: 1 }, [], [], true);
+    expect(some).toContain("Web search returned few recipe pages");
+    expect(some).toContain("too few recipe pages were found");
+    expect(some).not.toContain("no recipe page was found");
+    expect(onlineAnswer(base, [], [], true)).toContain(
+      "no recipe page was found",
+    );
+  });
+
+  it("caps a followed roundup's already-yours, and says how many more", async () => {
+    const links: { url: string; name: string }[] = [];
+    for (let n = 1; n <= 12; n += 1) {
+      const url = `http://127.0.0.1:9/chili-${n}`;
+      links.push({ url, name: `Chili Number ${n}` });
+      await createRecipe(ctx, {
+        name: `Chili Number ${n}`,
+        date: 2_000 + n,
+        source: { url },
+      });
+    }
+    const list = await page(
+      "leftover-chili-recipes",
+      roundupPage("10 Leftover Chili Recipes", links),
+    );
+    await searchOf({
+      "leftover chili recipe": [
+        {
+          title: "10 Leftover Chili Recipes - Kitchen Treaty",
+          url: list,
+          snippet: "Ten ways to use up a pot of chili.",
+        },
+      ],
+    });
+    const { chat } = standInChat({ intent_online_ask: CHILI_READ });
+    const { result, records } = await run(CHILI_ASK, chat);
+    expect(result.stopReason).toBe("done");
+    expect(urlsOf(records, "page_inspect_list")).toEqual([list]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.had).toHaveLength(8);
+    expect(said(records)).toContain(
+      "…and 4 more on that list you already have.",
+    );
   });
 });

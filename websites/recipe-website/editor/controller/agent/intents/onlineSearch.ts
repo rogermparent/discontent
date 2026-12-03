@@ -135,7 +135,10 @@ const RECIPE_WORDS = new Set(
     "sausage lamb steak fish salmon tuna shrimp tofu bean lentil potato " +
     "tomato onion garlic carrot spinach mushroom corn apple banana berry " +
     "lemon lime chocolate cookie cookies cake pie muffin pancake waffle " +
-    "biscuit brownie brownies smoothie smoothies oat oatmeal granola"
+    "biscuit brownie brownies smoothie smoothies oat oatmeal granola " +
+    "cocktail drink gin rum vodka whiskey whisky tequila bourbon liqueur " +
+    "syrup juice tea coffee punch nog spritz bun dumpling bao receta " +
+    "ricetta recette rezept"
   )
     .split(" ")
     .map(stem),
@@ -182,6 +185,17 @@ export function foodWords(
   return [...new Set([...(food.length > 0 ? food : words), ...dishWords])];
 }
 
+/**
+ * The first five letters of a word of five or more, else the word: a
+ * recipe word matches its other forms ("croqueta" for "croquette", "dumpling"
+ * for "dumplings") by this (Dg1).
+ */
+function stemKey(word: string): string {
+  return word.length >= 5 ? word.slice(0, 5) : word;
+}
+
+const RECIPE_KEYS = new Set([...RECIPE_WORDS].map(stemKey));
+
 /** A search result row as the junk check reads it. */
 export interface SearchRow {
   title: string;
@@ -202,22 +216,43 @@ export function junkResult(
 ): "site" | "words" | undefined {
   if (junkUrl(row.url)) return "site";
   if (food.length === 0) return undefined;
+  /* A title in another script (Hangul, kana, Cyrillic…) says nothing to
+   * words of ours: only its site was checked. */
+  if (rowWords(row.title).length === 0) return undefined;
   const path = URL.canParse(row.url) ? new URL(row.url).pathname : "";
   const words = new Set(rowWords(`${row.title} ${row.snippet ?? ""} ${path}`));
   const wanted = new Set(food);
+  const wantedKeys = new Set(food.map(stemKey));
   for (const word of words) {
     if (wanted.has(word) || RECIPE_WORDS.has(word)) return undefined;
+    if (word.length >= 5) {
+      const key = stemKey(word);
+      if (wantedKeys.has(key) || RECIPE_KEYS.has(key)) return undefined;
+    }
   }
   return "words";
 }
 
-/** Where an ask starts naming dishes: "like", "such as", "e.g.", "for example". */
-const DISH_LIST =
-  /(?:\b(?:like|such as|eg|for example|for instance|including)\b|\be\.\s?g\.)[\s:,]*([^.;!?()\n]+)/g;
+/**
+ * A marker that starts a list of dishes: "like", "such as", "e.g.",
+ * "for example", "for instance", "including".
+ */
+const LIST_MARKER =
+  "(?:\\b(?:like|such as|eg|for example|for instance|including)\\b|\\be\\.\\s?g\\.)";
+
+/**
+ * Where an ask starts naming dishes (group 1 the marker, group 2 the list):
+ * to the end of the sentence (". ; ! ? ( ) newline, em and en dash), or the
+ * next marker, which starts its own list.
+ */
+const DISH_LIST = new RegExp(
+  `(${LIST_MARKER})[\\s:,]*((?:(?!${LIST_MARKER})[^.;!?()\\n\u2014\u2013])+)`,
+  "g",
+);
 
 /** A "like" that is a wish, not a list: "I'd like", "would like", "looks like". */
 const LIKE_VERB =
-  /\b(?:i|we|you|they|he|she|i'd|we'd|you'd|they'd|id|would|do|don't|dont|also|really|just|might|may|feel|feels|look|looks|sound|sounds|seem|seems|more|much|anything|something)\s+$/;
+  /\b(?:i|we|you|they|he|she|i'd|we'd|you'd|they'd|id|would|do|don't|dont|also|really|just|might|may|feel|feels|look|looks|sound|sounds|seem|seems|more|much|anything|something|taste|tastes|tasted|smell|smells|smelled|nothing|who|kid|kids|people|folks|friends|family|everyone|everybody|guys|nobody|anyone|someone|looked|felt)\s+$/;
 
 /** Words a dish never has: the ask's own framing, verbs, pronouns. */
 const NOT_DISH_WORDS = new Set(
@@ -252,10 +287,16 @@ export function namedDishes(ask: string, subject = ""): string[] {
     .replace(/\s+/g, " ");
   const own = nameWords(subject).join(" ");
   const out: string[] = [];
-  for (const match of text.matchAll(DISH_LIST)) {
+  const list = new RegExp(DISH_LIST);
+  for (let match = list.exec(text); match; match = list.exec(text)) {
     const before = text.slice(0, match.index);
-    if (/^like\b/.test(match[0]) && LIKE_VERB.test(before)) continue;
-    for (const part of match[1].split(/\s*(?:,|\bor\b|\/)\s*/)) {
+    if (match[1] === "like" && LIKE_VERB.test(before)) {
+      /* Not a list: look again just after this "like" ("I'd really like,
+       * like hummus", "dinners we'd like, e.g. tacos"). */
+      list.lastIndex = match.index + match[1].length;
+      continue;
+    }
+    for (const part of match[2].split(/\s*(?:,|\bor\b|\/)\s*/)) {
       const dish = part
         .replace(/[^a-z0-9'&\s-]+/g, " ")
         .replace(/\s+/g, " ")

@@ -1656,6 +1656,33 @@ query.
   site was (one page a site is the search results' rule): the site's
   queue spaces them.
 
+**Review fixes** (Dg6–Dg10, after the first review):
+
+- **Dg6 — `junkResult` keeps what it once dropped.** Drink words (cocktail,
+  gin, rum, vodka, whiskey, tequila, syrup, juice, tea, coffee, punch, nog,
+  spritz…), bun / dumpling / bao and receta / ricetta / recette / rezept are
+  recipe words; a food or recipe word matches by its first five letters too
+  ("croqueta" for "croquette"); a title with no Latin word (Hangul…) is
+  judged by its site alone.
+- **Dg7 — `namedDishes`.** A "like" that is a verb or a comparison (taste,
+  smell, nothing, who, kids, people…) is skipped and the scan resumes just
+  after it ("dinners we'd like, e.g. tacos" → tacos; "I'd really like, like
+  hummus" → hummus); a list ends at the next marker, which starts its own
+  ("like a Negroni, such as a Boulevardier" → both), and at an em or en dash.
+- **Dg8 — an honest "search failed".** `searchJunk` needs nothing had and
+  nothing close; with recipe-looking rows it says "few recipe pages"
+  (`outcome.recipePages`), never "no recipe page was found". An errored
+  search is not counted in `searches`. `notRecipeHost` matches `x.com` and
+  its subdomains only (not "box.com").
+- **Dg9 — a roundup's already-yours are capped** at 8 per list
+  (`ONLINE_ROUNDUP_LINKS_MAX`) and the run says "…and N more on that list
+  you already have."
+- **Dg10 — `nutrientNumber`** needs a nutrient word with the number ("2 g of
+  saffron" is an amount of a spice, not a nutrient).
+
+**Roger to confirm** (review additions): the recipe words now include the
+drinks, so a cocktail page for a food ask is read, not dropped.
+
 **Roger to confirm:**
 
 - a roundup's links may be read up to 8 per list beyond the 6-read cap,
