@@ -1,0 +1,509 @@
+/**
+ * The nutrition bank (58a, D5–D7): nutrients in 100 g of an ingredient,
+ * and what one of it weighs, by name.
+ *
+ * - **The seed is built in** (D5): USDA FoodData Central's SR Legacy
+ *   (public domain), written by `editor/scripts/build-nutrition-seed.ts`
+ *   into `nutritionSeed.json` from the curated map in
+ *   `nutritionSeedMap.ts`. Each food is there once; each key points at
+ *   one. It shows as "Built in".
+ * - **A person's entries** live in the content repo,
+ *   `conversions/nutrition.json` (`{"entries": [{key, name, per100g,
+ *   each?, from, updatedAt?}]}`), one commit a change
+ *   (`controller/curation/conversions.ts`). An entry whose key the seed
+ *   has overrides it ("Changed"); Reset deletes it. Written only by a
+ *   click (D6, D12).
+ * - **Keyed as the grams bank is** (`gramsKeyOf`), so one key reaches a
+ *   line's grams and its nutrients. A line whose exact key the bank lacks
+ *   is tried without its preparation words and then without a leading
+ *   colour or size word ("a sweet onion" is onion), and the match
+ *   says it was loose (58a Da3).
+ * - **Checked in code** (D7, `checkNutrients`): every value in range and
+ *   non-negative, at most 900 kcal a 100 g, saturated fat within fat,
+ *   sugars and fibre within carbohydrate, and the energy within 20% of
+ *   what the macros give (4 / 4 / 9, fibre at 2 and alcohol at 7, the
+ *   label convention).
+ *
+ * Pure, and safe in the browser — but the seed is ~100 KB of JSON, so a
+ * client component should be handed what it shows, not this module (the
+ * recipe page computes nutrition on the server, as grams).
+ */
+import { fold } from "./fold";
+import { gramsKeyOf } from "./gramsBank";
+import { shoppingNameOf } from "./shoppingView";
+import seedJson from "./nutritionSeed.json";
+
+/** Where the bank lives, relative to the content directory. */
+export const NUTRITION_BANK_FILE = "conversions/nutrition.json";
+
+/** The full label's nutrients (D2), less added sugars (worked out per recipe). */
+export const NUTRIENTS = [
+  "kcal",
+  "fat",
+  "satFat",
+  "cholesterol",
+  "sodium",
+  "carbs",
+  "fiber",
+  "sugars",
+  "protein",
+  "potassium",
+  "calcium",
+  "iron",
+] as const;
+
+export type Nutrient = (typeof NUTRIENTS)[number];
+
+export const NUTRIENT_UNITS: Readonly<Record<Nutrient, "kcal" | "g" | "mg">> = {
+  kcal: "kcal",
+  fat: "g",
+  satFat: "g",
+  cholesterol: "mg",
+  sodium: "mg",
+  carbs: "g",
+  fiber: "g",
+  sugars: "g",
+  protein: "g",
+  potassium: "mg",
+  calcium: "mg",
+  iron: "mg",
+};
+
+export const NUTRIENT_LABELS: Readonly<Record<Nutrient, string>> = {
+  kcal: "Calories",
+  fat: "Fat",
+  satFat: "Saturated fat",
+  cholesterol: "Cholesterol",
+  sodium: "Sodium",
+  carbs: "Carbohydrate",
+  fiber: "Fiber",
+  sugars: "Total sugars",
+  protein: "Protein",
+  potassium: "Potassium",
+  calcium: "Calcium",
+  iron: "Iron",
+};
+
+/**
+ * The most 100 g of anything holds of each (D7's ranges): kcal at 900
+ * (pure fat is 884–902), sodium past table salt's 38,758 mg, potassium
+ * past cream of tartar's 16,500 mg, calcium past baking powder's 5,900 mg,
+ * iron past dried thyme's 124 mg. Sugars and fibre may pass the
+ * carbohydrate by half a gram: USDA's milk does (carbohydrate is "by
+ * difference").
+ */
+export const NUTRIENT_MAX: Readonly<Record<Nutrient, number>> = {
+  kcal: 900,
+  fat: 100,
+  satFat: 100,
+  cholesterol: 3500,
+  sodium: 40000,
+  carbs: 100,
+  fiber: 100,
+  sugars: 100,
+  protein: 100,
+  potassium: 20000,
+  calcium: 8000,
+  iron: 150,
+};
+
+/** Nutrients in 100 g. `alcohol` (g) only where there is some: it carries energy. */
+export type Per100g = Record<Nutrient, number> & { alcohol?: number };
+
+/** What one of a counted thing weighs, by size or unit word: `{large: 50, medium: 44}`. */
+export type EachGrams = Readonly<Record<string, number>>;
+
+/** The most one piece may weigh: a whole turkey is under this. */
+export const EACH_MAX_GRAMS = 10_000;
+
+/** A name, as typed into the bank: at most this many characters. */
+export const NUTRITION_NAME_MAX = 80;
+
+/** Where a person's entry came from: USDA's row, their own numbers, or the model (≈ until kept). */
+export type NutritionFrom = `usda:${string}` | "you" | "model";
+
+/** One of a person's entries. */
+export interface NutritionBankEntry {
+  /** `gramsKeyOf(name)`. */
+  key: string;
+  name: string;
+  per100g: Per100g;
+  each?: EachGrams;
+  from: NutritionFrom;
+  /** ISO time of the last change. */
+  updatedAt?: string;
+}
+
+/** `conversions/nutrition.json`. */
+export interface NutritionBankFile {
+  entries: NutritionBankEntry[];
+}
+
+/** One food of the built-in seed. */
+export interface SeedFoodFacts {
+  /** USDA's description, or the mix's name. */
+  name: string;
+  /** SR Legacy's id; absent on a mix. */
+  fdcId?: number;
+  /** A mix's rows, by weight. */
+  mix?: readonly (readonly [number, number])[];
+  per100g: Per100g;
+  each?: EachGrams;
+  /** The size a count without one means, when not medium: eggs are large (Da7). */
+  usual?: string;
+  /** USDA's grams in a US cup, when it gives one (a volume line's fallback). */
+  cup?: number;
+  /** Nutrients USDA leaves blank for this food: counted as 0. */
+  none?: readonly Nutrient[];
+  note?: string;
+}
+
+/** `nutritionSeed.json`. */
+export interface NutritionSeedFile {
+  source: string;
+  foods: Readonly<Record<string, SeedFoodFacts>>;
+  keys: Readonly<Record<string, string>>;
+}
+
+export const NUTRITION_SEED = seedJson as unknown as NutritionSeedFile;
+
+/** The seed's food for a key, if it has one. */
+export function builtInNutritionOf(key: string): SeedFoodFacts | undefined {
+  const id = Object.hasOwn(NUTRITION_SEED.keys, key)
+    ? NUTRITION_SEED.keys[key]
+    : undefined;
+  return id === undefined ? undefined : NUTRITION_SEED.foods[id];
+}
+
+/** One key's facts, and where they come from. */
+export interface NutritionFacts {
+  name: string;
+  per100g: Per100g;
+  each?: EachGrams;
+  /** The size a count without one means, when not medium (Da7). */
+  usual?: string;
+  /** USDA's grams in a cup (the seed's only). */
+  cup?: number;
+  /** "built-in" (the seed), "yours" (a person's own), "changed" (yours over the seed). */
+  origin: "built-in" | "yours" | "changed";
+  /** "usda:173430", "usda:mix", "you", "model". */
+  from: string;
+  /** The seed's values under a change. */
+  builtIn?: Per100g;
+  none?: readonly Nutrient[];
+  note?: string;
+}
+
+export type NutritionTable = ReadonlyMap<string, NutritionFacts>;
+
+function seedFacts(food: SeedFoodFacts): NutritionFacts {
+  return {
+    name: food.name,
+    per100g: food.per100g,
+    ...(food.each ? { each: food.each } : {}),
+    ...(food.usual ? { usual: food.usual } : {}),
+    ...(food.cup ? { cup: food.cup } : {}),
+    origin: "built-in",
+    from: food.fdcId ? `usda:${food.fdcId}` : "usda:mix",
+    ...(food.none?.length ? { none: food.none } : {}),
+    ...(food.note ? { note: food.note } : {}),
+  };
+}
+
+/** The seed with a person's entries laid over it. */
+export function nutritionTableOf(
+  entries: readonly NutritionBankEntry[] = [],
+): NutritionTable {
+  const table = new Map<string, NutritionFacts>();
+  for (const [key, id] of Object.entries(NUTRITION_SEED.keys)) {
+    const food = NUTRITION_SEED.foods[id];
+    if (food) table.set(key, seedFacts(food));
+  }
+  for (const entry of entries) {
+    const seed = builtInNutritionOf(entry.key);
+    table.set(entry.key, {
+      name: entry.name,
+      per100g: entry.per100g,
+      /* A person's entry without per-piece weights keeps the seed's. */
+      ...(entry.each
+        ? { each: entry.each }
+        : seed?.each
+          ? { each: seed.each, ...(seed.usual ? { usual: seed.usual } : {}) }
+          : {}),
+      ...(seed?.cup ? { cup: seed.cup } : {}),
+      origin: seed ? "changed" : "yours",
+      from: entry.from,
+      ...(seed ? { builtIn: seed.per100g } : {}),
+    });
+  }
+  return table;
+}
+
+/** Leading words that don't change a food's nutrients enough to tell apart. */
+const LOOSE_WORDS = new Set([
+  "brown",
+  "sweet",
+  "baby",
+  "unsalted",
+  "salted",
+  "yellow",
+  "white",
+  "red",
+  "green",
+  "purple",
+  "fresh",
+  "organic",
+  "large",
+  "small",
+  "medium",
+  "ripe",
+  "raw",
+  "whole",
+  "boneless",
+  "skinless",
+  "plain",
+  "extra",
+  "good",
+  "quality",
+]);
+
+/** A line's facts in the bank, the key that found them, and how close the match was. */
+export type NutritionMatch = { key: string; loose: boolean } & NutritionFacts;
+
+/**
+ * A line's (or a typed name's) facts (Da3): its grams key, else its
+ * shopping name key (no preparation words), else that key less leading
+ * colour, size or "fresh" words — "1 sweet onion" is `onion`,
+ * `loose`. None when nothing is in the bank.
+ */
+export function nutritionOf(
+  table: NutritionTable,
+  text: string,
+): NutritionMatch | undefined {
+  const exact = gramsKeyOf(text);
+  if (exact === undefined) return undefined;
+  const found = table.get(exact);
+  if (found) return { key: exact, loose: false, ...found };
+  const base = shoppingNameOf(text).key;
+  const tries = [base];
+  const words = base.split(" ");
+  while (words.length > 1 && LOOSE_WORDS.has(words[0])) {
+    words.shift();
+    tries.push(words.join(" "));
+  }
+  for (const key of tries) {
+    const facts = key === exact ? undefined : table.get(key);
+    if (facts) return { key, loose: true, ...facts };
+  }
+  return undefined;
+}
+
+// --- the checks (D7) -------------------------------------------------------
+
+/**
+ * The energy the macros give, as a label works it out: protein and
+ * digestible carbohydrate at 4 kcal a gram, fibre at 2, fat at 9, alcohol
+ * at 7.
+ */
+export function energyOfMacros(per100g: Per100g): number {
+  const fiber = Math.min(per100g.fiber, per100g.carbs);
+  return (
+    4 * per100g.protein +
+    4 * (per100g.carbs - fiber) +
+    2 * fiber +
+    9 * per100g.fat +
+    7 * (per100g.alcohol ?? 0)
+  );
+}
+
+/** How far the stated energy may sit from the macros' (D7). */
+export const ENERGY_TOLERANCE = 0.2;
+/** …or this many kcal, for foods with next to none (water, salt, coffee). */
+const ENERGY_SLACK_KCAL = 10;
+
+/** Does the stated energy agree with the macros, within 20%? */
+export function energyAgrees(per100g: Per100g): boolean {
+  const macros = energyOfMacros(per100g);
+  const diff = Math.abs(per100g.kcal - macros);
+  return (
+    diff <= ENERGY_SLACK_KCAL ||
+    diff <= ENERGY_TOLERANCE * Math.max(per100g.kcal, macros)
+  );
+}
+
+export type NutrientsCheck =
+  { ok: true; per100g: Per100g } | { ok: false; problems: string[] };
+
+const round = (value: number, places: number) => {
+  const factor = 10 ** places;
+  return Math.round(value * factor) / factor;
+};
+
+/**
+ * Nutrients per 100 g, checked (D7): each a finite number, none negative,
+ * each within `NUTRIENT_MAX`, saturated fat within fat, sugars and fibre
+ * within carbohydrate, fat + carbohydrate + protein (+ alcohol) within
+ * 100 g, and the energy within 20% of the macros'. A missing nutrient is a
+ * problem; extra fields are dropped. Values come back rounded: kcal and
+ * mg whole (iron to 0.1), grams to 0.1.
+ */
+export function checkNutrients(raw: unknown): NutrientsCheck {
+  const problems: string[] = [];
+  const value = (raw ?? {}) as Record<string, unknown>;
+  if (typeof raw !== "object" || raw === null) {
+    return { ok: false, problems: ["no nutrients given"] };
+  }
+  const out = {} as Per100g;
+  for (const nutrient of NUTRIENTS) {
+    const given = value[nutrient];
+    if (typeof given !== "number" || !Number.isFinite(given)) {
+      problems.push(`${NUTRIENT_LABELS[nutrient].toLowerCase()} is missing`);
+      continue;
+    }
+    if (given < 0) {
+      problems.push(`${NUTRIENT_LABELS[nutrient].toLowerCase()} is negative`);
+      continue;
+    }
+    if (given > NUTRIENT_MAX[nutrient]) {
+      problems.push(
+        `${NUTRIENT_LABELS[nutrient].toLowerCase()} over ${NUTRIENT_MAX[nutrient]} ${NUTRIENT_UNITS[nutrient]} a 100 g`,
+      );
+      continue;
+    }
+    const unit = NUTRIENT_UNITS[nutrient];
+    out[nutrient] =
+      nutrient === "iron" || unit === "g" ? round(given, 1) : Math.round(given);
+  }
+  const alcohol = value.alcohol;
+  if (alcohol !== undefined) {
+    if (
+      typeof alcohol !== "number" ||
+      !Number.isFinite(alcohol) ||
+      alcohol < 0 ||
+      alcohol > 100
+    ) {
+      problems.push("alcohol is not 0–100 g");
+    } else if (alcohol > 0) {
+      out.alcohol = round(alcohol, 1);
+    }
+  }
+  if (problems.length) return { ok: false, problems };
+  if (out.satFat > out.fat + 0.05) {
+    problems.push("saturated fat is more than the fat");
+  }
+  if (out.sugars > out.carbs + 0.5) {
+    problems.push("sugars are more than the carbohydrate");
+  }
+  if (out.fiber > out.carbs + 0.5) {
+    problems.push("fibre is more than the carbohydrate");
+  }
+  if (out.fat + out.carbs + out.protein + (out.alcohol ?? 0) > 101) {
+    problems.push("fat, carbohydrate and protein come to more than 100 g");
+  }
+  if (!problems.length && !energyAgrees(out)) {
+    problems.push(
+      `${out.kcal} kcal is not within 20% of the ${Math.round(energyOfMacros(out))} kcal its fat, carbohydrate and protein give`,
+    );
+  }
+  return problems.length ? { ok: false, problems } : { ok: true, per100g: out };
+}
+
+/** Per-piece weights, checked: each word a short lower-case name, each weight 0–10 kg. */
+export function checkEach(raw: unknown): EachGrams | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error("per-piece weights are not a list of sizes");
+  }
+  const out: Record<string, number> = {};
+  for (const [word, grams] of Object.entries(raw)) {
+    const size = fold(word).toLowerCase().trim();
+    if (!/^[a-z][a-z ]{0,23}$/.test(size)) {
+      throw new Error(`"${word}" is not a size word`);
+    }
+    if (
+      typeof grams !== "number" ||
+      !Number.isFinite(grams) ||
+      grams <= 0 ||
+      grams > EACH_MAX_GRAMS
+    ) {
+      throw new Error(`one ${size} must weigh between 0 and 10 kg`);
+    }
+    out[size] = round(grams, 1);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+const FROM_RE = /^(?:usda:[\w:+.-]{1,40}|you|model)$/;
+
+function readEntry(value: unknown): NutritionBankEntry | undefined {
+  const entry = value as NutritionBankEntry;
+  if (
+    !entry ||
+    typeof entry.key !== "string" ||
+    !entry.key ||
+    typeof entry.name !== "string" ||
+    typeof entry.from !== "string" ||
+    !FROM_RE.test(entry.from)
+  ) {
+    return undefined;
+  }
+  const checked = checkNutrients(entry.per100g);
+  if (!checked.ok) return undefined;
+  let each: EachGrams | undefined;
+  try {
+    each = checkEach(entry.each);
+  } catch {
+    return undefined;
+  }
+  return {
+    key: entry.key,
+    name: entry.name,
+    per100g: checked.per100g,
+    ...(each ? { each } : {}),
+    from: entry.from,
+    ...(typeof entry.updatedAt === "string"
+      ? { updatedAt: entry.updatedAt }
+      : {}),
+  };
+}
+
+/** A bank file read: its good entries, and what was wrong with it, if anything. */
+export interface NutritionBankRead {
+  entries: NutritionBankEntry[];
+  /** A hand edit gone wrong: not JSON, no `entries` list, or bad entries left out. */
+  problem?: string;
+}
+
+/**
+ * `conversions/nutrition.json`'s text, checked as the grams bank's is: the
+ * good entries, and the problem when it isn't JSON, has no `entries`
+ * list, or holds entries that fail the checks. A reader goes on with the
+ * good entries (the seed under them); a write refuses the file, so a hand
+ * edit is never overwritten.
+ */
+export function readNutritionBankText(text: string): NutritionBankRead {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { entries: [], problem: `${NUTRITION_BANK_FILE} isn't valid JSON` };
+  }
+  const list = (raw as NutritionBankFile | undefined)?.entries;
+  if (!Array.isArray(list)) {
+    return {
+      entries: [],
+      problem: `${NUTRITION_BANK_FILE} has no "entries" list`,
+    };
+  }
+  const entries = list.flatMap((value) => {
+    const entry = readEntry(value);
+    return entry ? [entry] : [];
+  });
+  const bad = list.length - entries.length;
+  return bad
+    ? {
+        entries,
+        problem: `${bad} entr${bad === 1 ? "y" : "ies"} in ${NUTRITION_BANK_FILE} ${bad === 1 ? "isn't" : "aren't"} a name with sane nutrients per 100 g, and ${bad === 1 ? "is" : "are"} left out`,
+      }
+    : { entries };
+}

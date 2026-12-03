@@ -11,6 +11,11 @@
  * the edit page's "Save to the bank" write it: a model's or a paste's grams
  * are never saved here on their own (Roger's answer 5). No MCP tool reads
  * or writes it (59 / 45 stay).
+ *
+ * The nutrition bank (58a, D6) sits beside it, `conversions/nutrition.json`,
+ * written the same way: `setNutrition` / `resetNutrition`, one commit each,
+ * the values checked in code first (D7, `checkNutrients`), and only by a
+ * click (D12).
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -34,6 +39,17 @@ import {
   type GramsBankRead,
   type GramsDensity,
 } from "recipe-website-common/util/gramsBank";
+import {
+  NUTRITION_BANK_FILE,
+  NUTRITION_NAME_MAX,
+  builtInNutritionOf,
+  checkEach,
+  checkNutrients,
+  readNutritionBankText,
+  type NutritionBankEntry,
+  type NutritionBankRead,
+  type NutritionFrom,
+} from "recipe-website-common/util/nutritionBank";
 import type { CurationContext } from "./context";
 import { NotFoundError, ValidationError } from "./errors";
 import { parseInput } from "./schema";
@@ -224,4 +240,199 @@ export async function resetGrams(
     );
     return { entries: written, key, changed: true };
   });
+}
+
+// --- the nutrition bank (58a) -----------------------------------------------
+
+/** Relative to the content directory — the path `git add` is given. */
+export const NUTRITION_FILE = path.join(...NUTRITION_BANK_FILE.split("/"));
+
+function nutritionBankPath(contentDirectory: string): string {
+  /* A runtime content-repo path, never a build input (#269). */
+  return path.join(/*turbopackIgnore: true*/ contentDirectory, NUTRITION_FILE);
+}
+
+/**
+ * The nutrition bank file, checked as the gram bank's is: none for a
+ * missing file; the good entries and the problem for a hand edit gone
+ * wrong; any other read error thrown. The recipe pages read the same file
+ * through `common/controller/data/readNutritionBank`.
+ */
+export async function readNutritionBankChecked(
+  ctx: CurationContext,
+): Promise<NutritionBankRead> {
+  let raw: string;
+  try {
+    raw = await readFile(
+      /*turbopackIgnore: true*/ nutritionBankPath(ctx.contentDirectory),
+      "utf8",
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { entries: [] };
+    }
+    throw error;
+  }
+  return readNutritionBankText(raw);
+}
+
+/** The person's good entries (a reader: a bad hand edit's problem is dropped). */
+export async function readNutritionBank(
+  ctx: CurationContext,
+): Promise<NutritionBankEntry[]> {
+  return (await readNutritionBankChecked(ctx)).entries;
+}
+
+async function readNutritionBankToWrite(
+  ctx: CurationContext,
+): Promise<NutritionBankEntry[]> {
+  const read = await readNutritionBankChecked(ctx);
+  if (read.problem) {
+    throw new ValidationError(
+      `${read.problem}. Fix it by hand (or restore it from git) before changing the bank here; nothing was written.`,
+    );
+  }
+  return read.entries;
+}
+
+export const NutritionSetSchema = z.strictObject({
+  name: z.string().trim().min(1).max(NUTRITION_NAME_MAX),
+  /* Shape only here: the values are checked by `checkNutrients` (D7). */
+  per100g: z.record(z.string(), z.unknown()),
+  each: z.record(z.string(), z.unknown()).optional(),
+  from: z
+    .string()
+    .regex(/^(?:usda:[\w:+.-]{1,40}|you|model)$/)
+    .default("you"),
+});
+
+export interface NutritionWriteResult {
+  entries: NutritionBankEntry[];
+  /** The key written or reset. */
+  key: string;
+  /** False when the bank was already so: nothing written or committed. */
+  changed: boolean;
+}
+
+const kcalText = (kcal: number) => `${kcal} kcal per 100 g`;
+
+/** Called under the write lock. */
+async function writeNutritionBank(
+  ctx: CurationContext,
+  entries: NutritionBankEntry[],
+  message: string,
+): Promise<void> {
+  const sorted = [...entries].sort((a, b) => a.key.localeCompare(b.key));
+  await writeFileAtomic(
+    nutritionBankPath(ctx.contentDirectory),
+    `${JSON.stringify({ entries: sorted }, null, 2)}\n`,
+  );
+  await commitContentChanges(
+    message,
+    ctx.author,
+    [NUTRITION_FILE],
+    ctx.contentDirectory,
+  );
+}
+
+const sameEntry = (a: NutritionBankEntry, b: NutritionBankEntry) =>
+  a.name === b.name &&
+  a.from === b.from &&
+  JSON.stringify(a.per100g) === JSON.stringify(b.per100g) &&
+  JSON.stringify(a.each ?? null) === JSON.stringify(b.each ?? null);
+
+/**
+ * Set a name's nutrients per 100 g (and per-piece weights): add it, or
+ * change it (over the built-in seed too). Keyed as a recipe line is
+ * (`gramsKeyOf`). The values are checked in code (D7): in range, energy
+ * within 20% of the macros'. One commit — "Add nutrition: tahini, 595 kcal
+ * per 100 g" — or none when nothing moved.
+ */
+export async function setNutrition(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<NutritionWriteResult> {
+  const input = parseInput(NutritionSetSchema, raw);
+  const key = gramsKeyOf(input.name);
+  if (!key) {
+    throw new ValidationError(
+      `"${input.name}" doesn't read as an ingredient's name.`,
+    );
+  }
+  const checked = checkNutrients(input.per100g);
+  if (!checked.ok) {
+    throw new ValidationError(
+      `Those nutrients don't add up: ${checked.problems.join("; ")}. Nothing was written.`,
+    );
+  }
+  const per100g = checked.per100g;
+  let each: NutritionBankEntry["each"];
+  try {
+    each = checkEach(input.each);
+  } catch (error) {
+    throw new ValidationError(
+      `${(error as Error).message}. Nothing was written.`,
+    );
+  }
+  return withWriteLock(
+    ctx.contentDirectory,
+    "conversions: nutrition set",
+    async () => {
+      await assertNoMergeInProgress(ctx.contentDirectory);
+      const entries = await readNutritionBankToWrite(ctx);
+      const old = entries.find((entry) => entry.key === key);
+      const next: NutritionBankEntry = {
+        key,
+        name: input.name,
+        per100g,
+        ...(each ? { each } : {}),
+        from: input.from as NutritionFrom,
+        updatedAt: new Date().toISOString(),
+      };
+      if (old && sameEntry(old, next)) {
+        return { entries, key, changed: false };
+      }
+      const builtIn = builtInNutritionOf(key);
+      const written = [...entries.filter((entry) => entry.key !== key), next];
+      const was = old?.per100g.kcal ?? builtIn?.per100g.kcal;
+      await writeNutritionBank(
+        ctx,
+        written,
+        old || builtIn
+          ? `Update nutrition: ${key}, ${was} → ${kcalText(next.per100g.kcal)}`
+          : `Add nutrition: ${key}, ${kcalText(next.per100g.kcal)}`,
+      );
+      return { entries: written, key, changed: true };
+    },
+  );
+}
+
+/**
+ * Reset a key: the person's entry goes, and the built-in values (if any)
+ * are back. One commit; `not_found` when the key has no entry.
+ */
+export async function resetNutrition(
+  ctx: CurationContext,
+  key: string,
+): Promise<NutritionWriteResult> {
+  return withWriteLock(
+    ctx.contentDirectory,
+    "conversions: nutrition reset",
+    async () => {
+      await assertNoMergeInProgress(ctx.contentDirectory);
+      const entries = await readNutritionBankToWrite(ctx);
+      const old = entries.find((entry) => entry.key === key);
+      if (!old) throw new NotFoundError(`No nutrition of yours for "${key}".`);
+      const written = entries.filter((entry) => entry.key !== key);
+      const builtIn = builtInNutritionOf(key);
+      await writeNutritionBank(
+        ctx,
+        written,
+        builtIn
+          ? `Reset nutrition: ${key}, back to the built-in ${kcalText(builtIn.per100g.kcal)}`
+          : `Remove nutrition: ${key}`,
+      );
+      return { entries: written, key, changed: true };
+    },
+  );
 }
