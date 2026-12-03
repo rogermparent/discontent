@@ -5,6 +5,14 @@ import dateEpochSchema from "@discontent/cms/forms/schema/dateEpoch";
 import { normalizeTags } from "recipe-website-common/controller/normalizeTags";
 import type { GroupItem } from "recipe-website-common/controller/types";
 import { SCALE_MESSAGE, isValidScale } from "recipe-website-common/util/scale";
+import {
+  PLAN_COOK_ID,
+  PLAN_COOK_ID_MAX,
+  PLAN_DAY_MAX,
+  PLAN_MEAL_MAX,
+  PLAN_PORTIONS_MAX,
+  withoutDanglingFrom,
+} from "recipe-website-common/util/planDayItems";
 
 /** Blank text is absent text — the form always submits the input, empty or not. */
 const optionalText = z
@@ -36,7 +44,37 @@ const GroupItemSchema = z.object({
    * list below, not here, so only a row that is kept can fail on it.
    */
   scale: optionalText,
+  /*
+   * 58e1 (D10): a day plan's structure, carried through as hidden inputs
+   * (`Form/Group`): the form doesn't edit it, and a save must not drop it.
+   * Read leniently, as the rest of the form is: a value out of bounds is
+   * left off, never a 400 on a form nobody can submit wrong.
+   */
+  day: optionalText,
+  meal: optionalText,
+  portions: optionalText,
+  cook: optionalText,
+  from: optionalText,
 });
+
+/** A carried `day` or `portions`: a number in bounds, else none. */
+function planNumber(
+  text: string | undefined,
+  { whole, max }: { whole: boolean; max: number },
+): number | undefined {
+  if (text === undefined) return undefined;
+  const value = Number(text);
+  if (!Number.isFinite(value) || value <= 0 || value > max) return undefined;
+  if (whole && !Number.isInteger(value)) return undefined;
+  return value;
+}
+
+/** A carried `cook` or `from` id, else none. */
+function planId(text: string | undefined): string | undefined {
+  return text && text.length <= PLAN_COOK_ID_MAX && PLAN_COOK_ID.test(text)
+    ? text
+    : undefined;
+}
 
 const GroupFormSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -117,12 +155,39 @@ const GroupFormSchema = z.object({
      * that no longer matches `GroupItem`'s union.
      */
     .transform((items): GroupItem[] =>
-      items.map(({ recipe, group, label, note, scale }) => ({
-        ...(group ? { group } : { recipe: recipe as string }),
-        ...(label ? { label } : {}),
-        ...(note ? { note } : {}),
-        ...(scale && !group ? { scale } : {}),
-      })),
+      withoutDanglingFrom(
+        items.map(
+          ({ recipe, group, label, note, scale, ...plan }): GroupItem => {
+            const day = planNumber(plan.day, {
+              whole: true,
+              max: PLAN_DAY_MAX,
+            });
+            const meal =
+              plan.meal && plan.meal.length <= PLAN_MEAL_MAX
+                ? plan.meal
+                : undefined;
+            const portions = group
+              ? undefined
+              : planNumber(plan.portions, {
+                  whole: false,
+                  max: PLAN_PORTIONS_MAX,
+                });
+            const cook = group ? undefined : planId(plan.cook);
+            const from = group ? undefined : planId(plan.from);
+            return {
+              ...(group ? { group } : { recipe: recipe as string }),
+              ...(label ? { label } : {}),
+              ...(note ? { note } : {}),
+              ...(scale && !group ? { scale } : {}),
+              ...(day !== undefined ? { day } : {}),
+              ...(meal ? { meal } : {}),
+              ...(portions !== undefined ? { portions } : {}),
+              ...(cook ? { cook } : {}),
+              ...(from && from !== cook ? { from } : {}),
+            } as GroupItem;
+          },
+        ),
+      ),
     ),
 });
 

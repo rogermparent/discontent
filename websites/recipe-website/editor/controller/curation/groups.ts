@@ -57,11 +57,13 @@ import {
   ValidationError,
 } from "./errors";
 import { unfeatureTarget } from "./featured";
+import { withoutDanglingFrom } from "recipe-website-common/util/planDayItems";
 import {
   GroupInputSchema,
   GroupItemInputSchema,
   GroupItemObjectSchema,
   GroupPatchSchema,
+  checkPlanLinks,
   parseInput,
   toGroupItems,
 } from "./schema";
@@ -418,6 +420,8 @@ export async function createGroup(
     );
   }
   const items = toGroupItems(input.items);
+  /* 58e1 (D10): every \`from\` names a cook of the plan. */
+  checkPlanLinks(items);
   const warnings = await checkItems(ctx, slug, items, force);
 
   /*
@@ -666,6 +670,7 @@ export async function setItems(
 ): Promise<GroupWriteResult> {
   const parsed = parseInput(z.array(GroupItemInputSchema), rawItems);
   const items = toGroupItems(parsed);
+  checkPlanLinks(items);
   const current = await requireGroup(ctx, slug);
   if (unchanged && !unchanged(current.items ?? [])) {
     throw new ValidationError(changedMessage);
@@ -725,12 +730,14 @@ export async function addItem(
     ...(scale ? { scale } : {}),
   }) as GroupItem;
   const current = await requireGroup(ctx, slug);
+  const next = [...(current.items ?? []), item];
+  checkPlanLinks(next);
   const warnings = await checkItems(ctx, slug, [item], force);
   return writeItems(
     ctx,
     slug,
     current,
-    [...(current.items ?? []), item],
+    next,
     warnings,
     `Add ${describeRef(ref)} to group: ${slug}`,
   );
@@ -748,11 +755,13 @@ export async function removeItem(
    * sub-group of the same slug alone and vice versa — the two namespaces are
    * separate and a group may legitimately be in both.
    */
-  const items = (current.items ?? []).filter((item) =>
+  const kept = (current.items ?? []).filter((item) =>
     ref.group !== undefined
       ? item.group !== ref.group
       : item.recipe !== ref.recipe,
   );
+  /* 58e1 (D10): a row that ate from a cook taken off is its own row again. */
+  const items = withoutDanglingFrom(kept);
   if (items.length === (current.items ?? []).length) {
     throw new NotFoundError(
       `Group "${slug}" has no item for ${describeRef(ref)}`,

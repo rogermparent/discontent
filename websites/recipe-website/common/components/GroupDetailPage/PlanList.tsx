@@ -323,6 +323,11 @@ function RowBody({
       <p className="font-mono text-xs text-muted-foreground tabular-nums">
         {rowCaption(recipe, scale)}
       </p>
+      {row.portion && (
+        <p className="text-sm font-medium" data-testid="plan-row-portion">
+          {row.portion}
+        </p>
+      )}
       <HeadsUp row={row} />
       {row.item.note && (
         <p className="text-sm text-muted-foreground">{row.item.note}</p>

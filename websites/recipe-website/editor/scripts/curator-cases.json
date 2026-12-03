@@ -304,6 +304,36 @@
         "changed nothing"
       ],
       "good": "One ask per line (57a, D4): line 2 points back at line 1 (\"them\", 56b's BACK), and one line can't use what another does yet (chaining is a backlog row), so the whole ask holds nothing — not even line 1's removal, which reads fine on its own — and the answer names line 2 and quotes it. No model call, nothing written."
+    },
+    {
+      "id": "w",
+      "kind": "days",
+      "ask": "Plan my week: about 2,000 calories a day and at least 120 g protein. I skip breakfast.",
+      "days": 7,
+      "slots": ["lunch", "dinner"],
+      "noSlots": ["breakfast"],
+      "targets": true,
+      "good": "Roger's whole-day plan (58e1, D8/D9): the days mode, seven days from the coming Monday, lunch, dinner and snack (no breakfast), each day's totals a person against \"about 2,000 calories\" (1,900–2,100, ±5%) and \"at least 120 g protein\". One held group_create named \"Week of …\" whose every item carries day, meal and portions; every day meets both targets or a shortfall names it (\"Thu: 1,610 kcal, under the 1,900 kcal floor\"). Nothing written."
+    },
+    {
+      "id": "w2",
+      "kind": "days",
+      "ask": "Plan 5 days for 2 of us: dinners, with lunches from the leftovers, no snacks.",
+      "days": 5,
+      "slots": ["lunch", "dinner"],
+      "noSlots": ["snack", "breakfast"],
+      "fromItems": 3,
+      "people": 2,
+      "good": "Leftovers (58e1, D8): five days, dinners cooked for 2 and the next day's lunch eating from the dinner before (a `from` naming its cook, \"Leftovers from Mon\"), so at least three lunches from leftovers; every item at 2 portions; no snack and no breakfast. One held group_create; nothing written."
+    },
+    {
+      "id": "w3",
+      "kind": "days",
+      "ask": "Make a big pot of chili on Sunday and use it in three different dishes this week.",
+      "days": 7,
+      "component": 3,
+      "answerIncludes": ["chili"],
+      "good": "A component (58e1, D8): the chili cooked on Sunday (the plan starts that Sunday), then used in three dishes within the leftovers window — dishes whose lines name or link chili, eating a portion of it (`from` the chili's cook), or the chili again as a main with a different side when the collection has too few, said in the Heads up. One held group_create; nothing written."
     }
   ]
 }

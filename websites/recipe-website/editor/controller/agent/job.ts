@@ -722,16 +722,16 @@ export async function runAgentJob(
     ? (standIn?.preferredSites ?? (await readPreferredSources()))
     : [];
   /* 58d (Dd4): the wishes given, checked again (the spec is read back from
-   * the store); only an online search takes them. */
+   * the store); only an online search takes them — and (58e1, De7) a plan. */
   let wishes: Wish[] | undefined;
   if (spec.wishes !== undefined) {
     const checked = checkWishes(spec.wishes);
     if (!checked.ok) {
       job.log.warn("agent.wishes", `ignored the wishes: ${checked.error}`);
-    } else if (planned !== "online") {
+    } else if (planned !== "online" && planned !== "plan") {
       job.log.warn(
         "agent.wishes",
-        "ignored the wishes: only a search online takes them",
+        "ignored the wishes: only a search online or a plan takes them",
       );
     } else {
       wishes = checked.wishes;

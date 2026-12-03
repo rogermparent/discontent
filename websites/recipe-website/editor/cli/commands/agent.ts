@@ -30,8 +30,9 @@
  *   (58d, D11; repeatable, bare words are must) runs an online search with
  *   these wishes as written, as `/curator`'s "Run again with these wishes"
  *   does: no wish is read from the words. It implies `--intent online`
- *   (another intent is refused); with `--run` the follow-up searches again
- *   with them. The editor checks them (at most 12, each 1–80 characters).
+ *   unless `--intent plan` is said (58e1: a whole-day plan's targets and
+ *   slots); another intent is refused. With `--run` the follow-up searches
+ *   again with them. The editor checks them (at most 12, each 1–80 characters).
  * - `--hold` (51e) holds the run's writes for review, as the curator page's
  *   runs do: they wait in `/curator` (and `/api/agent/<id>/review`) and
  *   nothing is written until they are approved. Without it the CLI writes
@@ -231,14 +232,21 @@ export const agentCommand: CommandDef<AgentRunOutcome> = {
         `--intent takes ${AGENT_INTENT_CHOICES.join(", ")} — not "${asked}".`,
       );
     }
-    /* 58d: wishes as written, for an online search (the editor checks them). */
+    /* 58d: wishes as written, for an online search (the editor checks them);
+     * 58e1 (De7): or a plan, with --intent plan. */
     const wishes = stringListOption(options, "wish").map(wishFromFlag);
-    if (wishes.length > 0 && asked !== undefined && asked !== "online") {
+    if (
+      wishes.length > 0 &&
+      asked !== undefined &&
+      asked !== "online" &&
+      asked !== "plan"
+    ) {
       throw new UsageError(
-        `--wish goes with a search online: leave --intent out, or say --intent online (not "${asked}").`,
+        `--wish goes with a search online or a plan: leave --intent out, or say --intent online or plan (not "${asked}").`,
       );
     }
-    const intent = wishes.length > 0 ? "online" : asked;
+    const intent =
+      wishes.length > 0 ? (asked === "plan" ? "plan" : "online") : asked;
     return backend.runAgent(
       {
         prompt,

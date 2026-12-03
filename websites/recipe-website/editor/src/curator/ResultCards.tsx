@@ -46,6 +46,7 @@ import type {
 } from "recipe-editor/controller/agent/review";
 import { splitHeadsUp } from "recipe-editor/controller/agent/runSummary";
 import { shownKey } from "recipe-website-common/util/sourceUrlKey";
+import { amountWords } from "recipe-website-common/util/planDays";
 import type { LinkKnown } from "./links";
 import {
   isReplaceOutcome,
@@ -1158,6 +1159,7 @@ function PlanResult({
             {date ? `for ${date}` : ""}
           </p>
         )}
+        {outcome.days && <PlanDaysList days={outcome.days} />}
         <ol
           className="flex flex-col divide-y divide-border"
           aria-label="Its dishes"
@@ -1233,6 +1235,57 @@ function PlanResult({
         />
       </article>
     </div>
+  );
+}
+
+/**
+ * 58e1: a whole-day plan's days, plainly — each day's totals a person
+ * against its targets. 58e2 builds the grid; the rows below still list
+ * every dish by its "Sun · Dinner" label.
+ */
+function PlanDaysList({ days }: { days: NonNullable<PlanOutcome["days"]> }) {
+  const dayTargets = days.targets.filter((target) => target.per === "day");
+  const shown = [
+    "kcal" as const,
+    ...dayTargets
+      .map((target) => target.nutrient)
+      .filter((nutrient) => nutrient !== "kcal"),
+  ].filter((nutrient, index, all) => all.indexOf(nutrient) === index);
+  return (
+    <ul
+      aria-label="Each day, a person"
+      data-testid="curator-plan-days"
+      className="flex flex-col gap-1 text-sm"
+    >
+      {days.days.map((day) => {
+        const met = dayTargets.filter((target) => day.meets[target.id]);
+        return (
+          <li
+            key={day.day}
+            data-testid="curator-plan-day"
+            className="flex flex-wrap gap-x-2"
+          >
+            <span className="font-mono text-xs leading-5 uppercase tracking-wider text-muted-foreground">
+              {day.weekday} {day.date.slice(5)}
+            </span>
+            <span className="tabular-nums">
+              {shown
+                .map((nutrient) =>
+                  amountWords(nutrient, day.totals[nutrient] ?? 0),
+                )
+                .join(" · ")}
+            </span>
+            {dayTargets.length > 0 && (
+              <span className="text-muted-foreground">
+                {met.length === dayTargets.length
+                  ? "meets every target"
+                  : `meets ${met.length} of ${dayTargets.length} targets`}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
