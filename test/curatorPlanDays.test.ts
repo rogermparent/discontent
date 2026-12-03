@@ -23,7 +23,11 @@ import type { AgentIntentChoice } from "../websites/recipe-website/editor/contro
 import type { PlanOutcome } from "../websites/recipe-website/editor/controller/agent/intents/plan";
 import {
   DEFAULT_KCAL_WISH,
+  NICE_DIETS_JUDGED_MAX,
+  daysAssumed,
   daysPlanName,
+  dietPool,
+  niceDiets,
   dishNutrientWishes,
   isDaysAsk,
   labelKeyOf,
@@ -34,6 +38,9 @@ import {
   wishTargets,
   wordsKind,
 } from "../websites/recipe-website/editor/controller/agent/intents/planDays";
+import type { IntentRun } from "../websites/recipe-website/editor/controller/agent/intents/runner";
+import { makeWish } from "../websites/recipe-website/editor/controller/agent/wishes";
+import type { PoolDish } from "../websites/recipe-website/common/util/planDays";
 import {
   historyOf,
   readTranscriptText,
@@ -489,8 +496,9 @@ describe("plan: whole days (58e1)", () => {
     ).group.items;
     const chili = items.find((item) => item.recipe === "chili" && item.cook)!;
     expect(chili).toMatchObject({ day: 1, meal: "dinner" });
-    /* Its users, cooked; and (De13, 59c Dc1) one later lunch or dinner,
-     * inside the window, eats the chili itself. */
+    /* Its users, cooked; and (De13, 59c Dc1) at most one later lunch or
+     * dinner, inside the window, eats the chili itself — by score: with
+     * users that feed three meals (59c review 2) it may be none. */
     const users = items.filter(
       (item) => item.from === chili.cook && item.cook !== undefined,
     );
@@ -501,10 +509,13 @@ describe("plan: whole days (58e1)", () => {
     const again = items.filter(
       (item) => item.from === chili.cook && !item.cook,
     );
-    expect(again).toEqual([expect.objectContaining({ recipe: "chili" })]);
-    expect(["lunch", "dinner"]).toContain(again[0].meal);
-    expect(again[0].day as number).toBeGreaterThan(1);
-    expect(again[0].day as number).toBeLessThanOrEqual(5);
+    expect(again.length).toBeLessThanOrEqual(1);
+    for (const meal of again) {
+      expect(meal).toMatchObject({ recipe: "chili" });
+      expect(["lunch", "dinner"]).toContain(meal.meal);
+      expect(meal.day as number).toBeGreaterThan(1);
+      expect(meal.day as number).toBeLessThanOrEqual(5);
+    }
     expect(
       items.some(
         (item) => item.recipe === "spiced-chicken" && item.from === chili.cook,
@@ -668,10 +679,61 @@ describe("plan: 59c's whole days (Dc1–Dc6)", () => {
       THURSDAY,
     );
     expect(withCalorieDefault(perMeal).wishes.at(-1)?.by).toBe("default");
+    /* 59c review 3: dinner and any other main meal — "I skip lunch" too. */
     expect(plansWholeDays(["lunch", "dinner"])).toBe(true);
     expect(plansWholeDays(["brunch", "dinner"])).toBe(true);
-    expect(plansWholeDays(["breakfast", "dinner"])).toBe(false);
+    expect(plansWholeDays(["breakfast", "dinner"])).toBe(true);
+    expect(plansWholeDays(["breakfast", "dinner", "snack"])).toBe(true);
     expect(plansWholeDays(["dinner"])).toBe(false);
+    expect(plansWholeDays(["dinner", "snack"])).toBe(false);
+    expect(plansWholeDays(["breakfast", "lunch"])).toBe(false);
+    const skipLunch = readDaysWords("plan my week, I skip lunch", THURSDAY);
+    expect(skipLunch.slots).not.toContain("lunch");
+    expect(withCalorieDefault(skipLunch).wishes.at(-1)?.by).toBe("default");
+  });
+
+  it("judges at most three nice diet wishes, and says the rest weren't weighed (59c review 7)", async () => {
+    const texts = ["vegetarian", "no pork", "no fish", "no mushrooms"];
+    const wishes = texts.map((text, i) =>
+      makeWish(text, { id: `w${i + 1}`, kind: "nice", by: "ask" }),
+    );
+    const pool: PoolDish[] = ["a", "b"].map((slug) => ({
+      slug,
+      name: slug,
+      roles: ["dinner"],
+      per: { kcal: 600 },
+      counted: true,
+      coverage: 1,
+      servings: 4,
+    }));
+    const criteria: string[] = [];
+    const stand = {
+      say: () => {},
+      judge: async (criterion: string) => {
+        criteria.push(criterion);
+        return { verdicts: [] };
+      },
+    } as unknown as IntentRun;
+    const out = await dietPool(stand, pool, wishes, 1, new Set());
+    expect(NICE_DIETS_JUDGED_MAX).toBe(3);
+    /* One role with dishes: one call a judged wish, the fourth none. */
+    expect(criteria).toEqual(
+      texts.slice(0, 3).map((text) => `A dish that is ${text}.`),
+    );
+    expect(out.map((dish) => dish.slug)).toEqual(["a", "b"]);
+    expect(niceDiets(wishes).map((wish) => wish.text)).toEqual(
+      texts.slice(0, 3),
+    );
+    const read = readDaysWords("plan my week", THURSDAY);
+    const assumed = daysAssumed(
+      { ...read, wishes },
+      { days: [], cooks: [], shortfalls: [], score: 0 },
+      pool,
+      [],
+    );
+    expect(assumed).toContain(
+      "A plan weighs at most 3 nice-to-have diet or ingredient wishes, so “no mushrooms” wasn't weighed at all: mark it Must to hold it.",
+    );
   });
 
   it("lays My days' targets on as nice, or as musts when Settings says so (Dc6)", () => {
@@ -772,14 +834,51 @@ describe("plan: 59c's whole days (Dc1–Dc6)", () => {
     expect(scored(false)).toEqual({ matched: true, notes: [] });
     expect(scored(true).matched).toBe(false);
     expect(scored(true).notes[0]).toMatch(/misses the default calories/);
+    /* 59c review 4: an unmet line excuses a nice target's miss only, and
+     * only when it names the target and the day; a must's never. */
+    const scoredWith = (outcome: unknown) =>
+      checkHeldDays({
+        calls: callRecords(historyOf(records)),
+        commits: 0,
+        text: result.text,
+        outcome,
+        days: 7,
+        targets: true,
+      });
+    const asMust = {
+      ...result.outcome,
+      days: {
+        ...days,
+        targets: days.targets.map((target) => ({ ...target, kind: undefined })),
+      },
+    };
+    expect(scoredWith(asMust).notes).toContainEqual(
+      expect.stringMatching(
+        /^\w{3} misses “about 2,000 calories a day” and says nothing$/,
+      ),
+    );
+    const vague = {
+      ...result.outcome,
+      days: {
+        ...days,
+        unmet: days.unmet!.map((line) =>
+          line.replace("about 2,000 calories a day", "a goal"),
+        ),
+      },
+    };
+    expect(scoredWith(vague).notes).toContainEqual(
+      expect.stringMatching(/\(nice\) and says nothing$/),
+    );
   });
 
   it("weighs a nice diet: the judge's no is kept in the pool, costed and said (Dc5)", async () => {
     await seedMeals();
+    /* Two servings: two dinners at most (59c review 2), so a third dinner
+     * is another dish or a repeat. */
     await createRecipe(ctx, {
       name: "Potato Stew",
       tags: ["main"],
-      recipeYield: "4 servings",
+      recipeYield: "2 servings",
       ingredients: ["600 g potato", "400 g tomato"],
     });
     const judged: string[] = [];

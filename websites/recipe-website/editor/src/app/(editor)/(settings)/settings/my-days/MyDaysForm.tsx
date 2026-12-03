@@ -251,10 +251,10 @@ export function MyDaysForm({
               id={id("calorie-default-hint")}
               className="text-xs text-muted-foreground"
             >
-              A plan of whole days (lunch and dinner at least) with no calorie
-              target from its ask or these targets aims for 1,900–2,100 kcal a
-              person, nice to have, on a chip marked “default”. A calorie target
-              above takes its place.
+              A plan with dinner and another meal (breakfast, brunch or lunch)
+              and no calorie target from its ask or these targets aims for
+              1,900–2,100 kcal a person, nice to have, on a chip marked
+              “default”. A calorie target above takes its place.
             </p>
           </div>
         </div>

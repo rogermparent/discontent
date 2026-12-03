@@ -9,7 +9,7 @@
 // (never a real one): only the meal it names changes, and a saved plan is
 // offered Replace.
 
-import { mkdtemp, rm } from "fs-extra";
+import { mkdtemp, rm, writeFile } from "fs-extra";
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,6 +55,10 @@ import {
   parseMyDays,
   targetProblem,
 } from "../websites/recipe-website/editor/controller/agent/myDaysCheck";
+import {
+  readMyDays,
+  writeMyDays,
+} from "../websites/recipe-website/editor/controller/agent/myDays";
 import {
   checkWishes,
   makeWish,
@@ -399,6 +403,17 @@ describe("a follow-up to a days plan, read in code (58e2)", () => {
     });
     expect(by("about 2,000 calories a day")).toMatchObject({ by: "ask" });
     expect(by("about 2,000 calories a day")?.state).toBeUndefined();
+    /* 59c review 5 (Dc6): a follow-up's words take the ask's kinds — a
+     * number a must (Dh1), "high protein" nice to have, a diet a must. */
+    const kinds = planWishChanges(W_WISHES, {
+      wishes: ["high protein", "at most 1,840 mg sodium", "vegetarian"],
+      drops: [],
+    });
+    const kindOf = (text: string) =>
+      kinds.find((wish) => wish.text === text)?.kind;
+    expect(kindOf("high protein")).toBe("nice");
+    expect(kindOf("at most 1,840 mg sodium")).toBe("must");
+    expect(kindOf("vegetarian")).toBe("must");
   });
 
   it("works out the plan's meals, people and leftovers from the wishes as they now stand", () => {
@@ -621,6 +636,57 @@ describe("Settings › My days (58e2)", () => {
     }
     expect(targetProblem("low sodium")).toBeUndefined();
     expect(targetProblem("between 1,800 and 2,000 calories")).toBeUndefined();
+  });
+
+  it("reads a My days saved before 59c — targets, no musts flag — as musts, as they were (59c review 8)", async () => {
+    /* No flag and no targets: off, the new default. */
+    expect(parseMyDays({ slots: ["lunch", "dinner"] }).targetsMust).toBe(false);
+    expect(
+      parseMyDays({ targets: ["at least 120 g protein"] }).targetsMust,
+    ).toBe(true);
+    const settings = await mkdtemp(join(tmpdir(), "my-days-old-"));
+    vi.stubEnv("SETTINGS_DIRECTORY", settings);
+    try {
+      /* A settings file as 58e2 wrote it: no `targetsMust`, no `calorieDefault`. */
+      await writeFile(
+        join(settings, "settings.json"),
+        JSON.stringify({
+          myDays: {
+            slots: ["lunch", "dinner"],
+            people: 2,
+            targets: ["at least 120 g protein"],
+            leftovers: true,
+            leftoverDays: 4,
+          },
+        }),
+      );
+      const old = await readMyDays();
+      expect(old.saved).toBe(true);
+      expect(old.myDays).toMatchObject({
+        targets: ["at least 120 g protein"],
+        targetsMust: true,
+        calorieDefault: true,
+      });
+      /* Its targets are chips as musts, as 58e2 laid them on. */
+      const read = readDaysWords(
+        "plan my week",
+        THURSDAY,
+        undefined,
+        old.myDays,
+      );
+      expect(
+        withMyDaysTargets(read, old.myDays.targets, {
+          must: old.myDays.targetsMust,
+        }).wishes.at(-1),
+      ).toMatchObject({ kind: "must", by: "settings" });
+      /* Saved again as the form saves (the flag written), it stays must;
+       * targets saved with the flag off are nice from then on. */
+      expect((await writeMyDays(old.myDays)).targetsMust).toBe(true);
+      await writeMyDays({ ...old.myDays, targetsMust: false });
+      expect((await readMyDays()).myDays.targetsMust).toBe(false);
+    } finally {
+      await rm(settings, { recursive: true, force: true });
+    }
   });
 
   it("stands in for what the ask doesn't say, and its targets are chips from My days", () => {

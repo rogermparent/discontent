@@ -25,7 +25,11 @@ export interface MyDays {
    * "settings"`) — nice to have unless `targetsMust` (59c, Dc6).
    */
   targets: string[];
-  /** 59c (Dc6): My days' targets are musts (a miss is a shortfall), not nice to have. */
+  /**
+   * 59c (Dc6): My days' targets are musts (a miss is a shortfall), not nice
+   * to have. Off by default — but a saved My days with targets and no flag
+   * (saved before 59c, when they were musts) reads as on.
+   */
   targetsMust: boolean;
   /**
    * 59c (Dc3): with no calorie target from the ask, the chips or these
@@ -226,10 +230,15 @@ export function parseMyDays(input: unknown): MyDays {
     }
     return value;
   };
+  /* 59c review 8: My days saved before 59c held its targets as musts and
+   * has no flag — read as must, as it was; the flag is off (nice to have)
+   * only for targets saved with it. */
   const targetsMust = onOff(
     input.targetsMust,
     "Targets as musts",
-    MY_DAYS_DEFAULTS.targetsMust,
+    input.targetsMust === undefined && targets.length > 0
+      ? true
+      : MY_DAYS_DEFAULTS.targetsMust,
   );
   const calorieDefault = onOff(
     input.calorieDefault,

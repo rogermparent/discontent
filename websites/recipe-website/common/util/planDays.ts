@@ -28,7 +28,7 @@
  *    lunch and dinner, in the plan's order, may eat any earlier lunch's or
  *    dinner's cook — a dinner the next lunch, or a later dinner, a lunch a
  *    later lunch — inside the window counted from that cook's day, while
- *    the cook has room (`DINNER_MEALS_MAX`) and its dish fits the meal: the
+ *    the cook has room (`capOf`) and its dish fits the meal: the
  *    one that scores best, or none when cooking scores better.
  * 4. Fill breakfasts, lunches left and snacks from their pools; then a
  *    batch-friendly breakfast or snack (`PoolDish.batch`) covers the same
@@ -49,10 +49,15 @@
  *    `LEFTOVER_SAME_MEAL_COST` (the same meal again) and
  *    `LEFTOVER_AGE_COST` (each day past the next).
  *    Then (59c) a polish: each meal tried with every dish of its pool's
- *    first `GREEDY_CANDIDATES` and every cook it may eat, the best kept,
- *    for up to `POLISH_ROUNDS` rounds.
+ *    first `GREEDY_CANDIDATES` and every cook it may eat, and each dinner's
+ *    side added, swapped or taken off, the best kept, for up to
+ *    `POLISH_ROUNDS` rounds.
  * 6. A second cook of the same dish inside the window becomes leftovers of
- *    the first, then each cook is scaled to the portions it feeds.
+ *    the first (while it has room), then each cook is scaled to the
+ *    portions it feeds.
+ * 7. (59c) Steps 1–6 run again from a new greedy start on a derived seed
+ *    (`restartSeed`), up to `PLAN_RESTARTS` runs, and the lowest score is
+ *    kept; after `PLAN_RESTARTS_MIN` runs a clean plan stops the rest.
  *
  * **Shortfalls** come back as words, never hidden (D9): a day under or
  * over a target, a slot with too few recipes (so some repeat), a dish
@@ -280,6 +285,8 @@ export interface DaysPlan {
   /** 59c: a nice-to-have target or wish the plan doesn't meet, said. */
   unmet?: string[];
   score: number;
+  /** 59c: how many runs the planner made (`PLAN_RESTARTS`, stopped when clean). */
+  runs?: number;
 }
 
 /** A dish under this many kcal a serving is a light main: it gets a side. */
@@ -290,8 +297,16 @@ export const PLAN_COVERAGE_MIN = 0.6;
 export const PLAN_ABOUT = 0.05;
 /** The local search's moves, a run. */
 export const PLAN_ITERATIONS = 3000;
-/** 59c: the local search's runs from the greedy start; the best is kept. */
-export const PLAN_RESTARTS = 2;
+/**
+ * 59c: the planner's runs at most — each from its own greedy start, on a
+ * seed derived from the ask's (`restartSeed`), searched and polished; the
+ * best score is kept. Deterministic: no clock decides how many run.
+ */
+export const PLAN_RESTARTS = 6;
+/** 59c: the runs always made before a clean plan (`clean`) stops the rest. */
+export const PLAN_RESTARTS_MIN = 2;
+/** 59c: past this many ms the planner says so in the log (it never stops for time). */
+export const PLAN_SLOW_MS = 3000;
 /** How many of a pool the greedy start scores for each slot. */
 export const GREEDY_CANDIDATES = 40;
 /** 59c: the polish after the search, at most this many rounds. */
@@ -309,9 +324,9 @@ export const MISS_COST = 2;
 /** Each meal a cook feeds past what it keeps for. */
 export const OVER_CAP_COST = 3;
 /**
- * 59c (Dc4): a nice-to-have daily target's deviation weighs this much — as
- * a must's does, but with no `MISS_COST` on top; a per-meal one, half of a
- * must's.
+ * 59c (Dc4): a nice-to-have target's deviation (a day's, or a meal's for a
+ * per-meal one) weighs this much — as a must's does, but with no
+ * `MISS_COST` on top.
  */
 export const NICE_WEIGHT = 10;
 /** 59c (Dc5): each meal eating a dish that misses a nice-to-have wish. */
@@ -329,6 +344,18 @@ export const LEFTOVER_SAME_MEAL_COST = 0.1;
 export const LEFTOVER_AGE_COST = 0.02;
 /** A dinner (or lunch) cook feeds its own meal and one more: a later lunch or dinner (59c). */
 export const DINNER_MEALS_MAX = 2;
+/**
+ * 59c: a lunch or dinner cook whose recipe makes at least this many meals'
+ * servings (`servings` ≥ 3 × people) may feed this many meals.
+ */
+export const BIG_COOK_MEALS_MAX = 3;
+/**
+ * 59c: each meal a lunch or dinner cook feeds past `DINNER_MEALS_MAX` —
+ * more than `LEFTOVER_SAME_MEAL_COST`, so the same dinner a third night
+ * (0.1 + 0.15) never beats a cook (0.25) on its own, while a third meal
+ * elsewhere (dinner, lunch, a later lunch) does when it saves one.
+ */
+export const LEFTOVER_THIRD_MEAL_COST = 0.15;
 /** A batch breakfast or snack covers at most this many days (De14). */
 export const BATCH_DAYS_MAX = 4;
 /** The default slots (D8). */
@@ -589,8 +616,9 @@ const isBatchMeal = (slot: Slot) =>
  * How many meals the cook at slot `index` keeps for: under a cook budget,
  * every meal in the window; a component's, the mains the ask placed it in
  * and one lunch more; a dinner or lunch, its own and one more
- * (`DINNER_MEALS_MAX`); a batch breakfast or snack, min(servings ÷ people,
- * `BATCH_DAYS_MAX`) (De14); else just its own.
+ * (`DINNER_MEALS_MAX`), or (59c) two more when its recipe makes three
+ * meals' servings (`BIG_COOK_MEALS_MAX`); a batch breakfast or snack,
+ * min(servings ÷ people, `BATCH_DAYS_MAX`) (De14); else just its own.
  */
 function capOf(ctx: Ctx, index: number): number {
   const slot = ctx.slots[index];
@@ -604,10 +632,14 @@ function capOf(ctx: Ctx, index: number): number {
     ).length;
     return DINNER_MEALS_MAX + again;
   }
-  if (!isBatchMeal(slot)) return DINNER_MEALS_MAX;
   const entry = slot.main;
   const dish =
     entry && entry.kind !== "leftover" ? ctx.pool.get(entry.slug) : undefined;
+  if (!isBatchMeal(slot)) {
+    return dish && dish.servings >= BIG_COOK_MEALS_MAX * ctx.input.people
+      ? BIG_COOK_MEALS_MAX
+      : DINNER_MEALS_MAX;
+  }
   if (!dish?.batch) return 1;
   return Math.max(
     1,
@@ -708,7 +740,14 @@ function score(ctx: Ctx): number {
           slots[index].main &&
           (!target.meal || target.meal === slots[index].meal)
         ) {
-          total += (target.kind === "nice" ? 0.5 : 1) * deviation(target, v[k]);
+          /* 59c (Dc4): a per-meal target weighs each meal as a daily one
+           * weighs a day — a must's miss `MISS_COST` on top. Before 59c a
+           * per-meal must weighed its deviation alone (1×), under a cook. */
+          const off = deviation(target, v[k]);
+          if (off > 0) {
+            total +=
+              target.kind === "nice" ? NICE_WEIGHT * off : MISS_COST + 10 * off;
+          }
         }
       }
     }
@@ -745,10 +784,18 @@ function score(ctx: Ctx): number {
     }
     if (slot.side) cooked(slot.side, slot.day);
   }
-  /* A cook feeding more meals than it keeps for. */
+  /* A cook feeding more meals than it keeps for; (59c) a lunch or dinner
+   * cook's third meal and on. */
   for (const [root, meals] of mealsByRoot(ctx)) {
     const cap = capOf(ctx, root);
     if (meals > cap) total += OVER_CAP_COST * (meals - cap);
+    if (
+      meals > DINNER_MEALS_MAX &&
+      isMainMeal(slots[root]) &&
+      !slots[root].component
+    ) {
+      total += LEFTOVER_THIRD_MEAL_COST * (meals - DINNER_MEALS_MAX);
+    }
   }
   if (input.cookBudget !== undefined && cooks > input.cookBudget) {
     total += 0.5 * (cooks - input.cookBudget);
@@ -776,20 +823,49 @@ function rolePool(
 /* The planner                                                          */
 /* ------------------------------------------------------------------ */
 
-/** Plan the days (see the module note). */
+/** 59c: run `k`'s seed, from the ask's: run 0 is the ask's own. */
+export function restartSeed(seed: number, k: number): number {
+  return k === 0 ? seed : (Math.imul(seed >>> 0, 31) + k) >>> 0;
+}
+
+/** What every run of one plan shares: the input as planned, the pool, its maths. */
+interface Shared {
+  plan: DaysInput;
+  sortedPool: PoolDish[];
+  pool: Map<string, PoolDish>;
+  vectors: Map<string, number[]>;
+  keys: Map<string, string>;
+}
+
+/** One run's plan, its score, and whether it is clean (`planOnce`). */
+interface Attempt {
+  plan: DaysPlan;
+  score: number;
+  clean: boolean;
+}
+
+const clock = (): number =>
+  typeof performance !== "undefined" ? performance.now() : Date.now();
+
+/**
+ * Plan the days (see the module note). 59c: up to `PLAN_RESTARTS` runs,
+ * each from its own greedy start on `restartSeed(seed, k)`, searched and
+ * polished; the lowest score is kept. After `PLAN_RESTARTS_MIN` runs, the
+ * first clean plan (every daily target met, must and nice, and no dish
+ * cooked twice inside the no-repeat window) stops the rest. A trial run
+ * (`iterations: 0`, no search) is one run.
+ */
 export function planDays(
   input: DaysInput,
   poolList: readonly PoolDish[],
 ): DaysPlan {
-  const random = prng(input.seed);
+  const began = clock();
   const days = Math.max(1, Math.min(PLAN_DAYS_MAX, Math.floor(input.days)));
   const people = Math.max(1, input.people);
   const plan: DaysInput = { ...input, days, people };
   const sortedPool = [...poolList].sort((a, b) =>
     a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0,
   );
-  const pool = new Map(sortedPool.map((dish) => [dish.slug, dish]));
-  const { slots, byDay } = emptySlots(plan);
   const vectors = new Map<string, number[]>();
   for (const dish of sortedPool) {
     if (!dish.counted) continue;
@@ -798,7 +874,36 @@ export function planDays(
       plan.targets.map((target) => dish.per[target.nutrient] ?? 0),
     );
   }
-  const keys = dishKeys(sortedPool);
+  const shared: Shared = {
+    plan,
+    sortedPool,
+    pool: new Map(sortedPool.map((dish) => [dish.slug, dish])),
+    vectors,
+    keys: dishKeys(sortedPool),
+  };
+  const runs = (plan.iterations ?? PLAN_ITERATIONS) > 0 ? PLAN_RESTARTS : 1;
+  let best: Attempt | undefined;
+  let made = 0;
+  for (let k = 0; k < runs; k++) {
+    const attempt = planOnce(shared, restartSeed(plan.seed, k));
+    made++;
+    if (!best || attempt.score < best.score - 1e-9) best = attempt;
+    if (made >= PLAN_RESTARTS_MIN && (attempt.clean || best.clean)) break;
+  }
+  const ms = clock() - began;
+  if (ms > PLAN_SLOW_MS) {
+    console.warn(
+      `planDays: ${made} run${made === 1 ? "" : "s"} took ${Math.round(ms)} ms (over ${PLAN_SLOW_MS} ms).`,
+    );
+  }
+  return { ...best!.plan, runs: made };
+}
+
+/** One run of the planner on `seed` (steps 1–6 of the module note). */
+function planOnce(shared: Shared, seed: number): Attempt {
+  const { plan, sortedPool, pool, vectors, keys } = shared;
+  const random = prng(seed);
+  const { slots, byDay } = emptySlots(plan);
   const ctx: Ctx = { input: plan, pool, slots, byDay, vectors, keys };
   const shortfalls: string[] = [];
   const window = Math.max(0, plan.leftoverDays);
@@ -1232,127 +1337,115 @@ export function planDays(
     const heat = 0.3 * (1 - step / Math.max(1, iterations));
     return heat > 0 && random() < Math.exp(-(now - current) / heat);
   };
-  /* 59c: the search runs `PLAN_RESTARTS` times from the same start, one
-   * seeded stream, and the best plan of all is kept — leftovers that may go
-   * to any later meal make the landscape rougher, and one run lands in a
-   * day it can't fix more often (Dc1). */
-  const start = snapshot();
-  const startScore = current;
-  for (let run = 0; run < PLAN_RESTARTS && best > 0; run++) {
-    if (run > 0) {
-      restore(start);
-      current = startScore;
-    }
-    for (let step = 0; step < iterations && best > 0; step++) {
-      const move = random();
-      let undo: () => void;
-      if (move < 0.45 && movable.length > 0) {
-        /* Swap one dish for another of its pool. */
-        const { slot, index } = movable[Math.floor(random() * movable.length)];
-        const list = slotPool(slot);
-        if (list.length < 2 || slot.main?.kind !== "cook") continue;
-        const next = list[Math.floor(random() * list.length)].slug;
-        const before = slot.main;
-        if (next === before.slug || !eatersFit(index, next)) continue;
-        slot.main = { kind: "cook", slug: next };
-        undo = () => {
-          slot.main = before;
-        };
-      } else if (move < 0.6 && movable.length > 1) {
-        /* Two meals that share a role swap their dishes (leftovers follow). */
-        const pickA = movable[Math.floor(random() * movable.length)];
-        const pickB = movable[Math.floor(random() * movable.length)];
-        const a = pickA.slot;
-        const b = pickB.slot;
-        if (a === b || a.main?.kind !== "cook" || b.main?.kind !== "cook") {
-          continue;
-        }
-        if (!a.roles.some((role) => b.roles.includes(role))) continue;
-        if (
-          !eatersFit(pickA.index, b.main.slug) ||
-          !eatersFit(pickB.index, a.main.slug)
-        ) {
-          continue;
-        }
-        if (
-          (a.only && !a.only.has(b.main.slug)) ||
-          (b.only && !b.only.has(a.main.slug))
-        ) {
-          continue;
-        }
+  for (let step = 0; step < iterations && best > 0; step++) {
+    const move = random();
+    let undo: () => void;
+    if (move < 0.45 && movable.length > 0) {
+      /* Swap one dish for another of its pool. */
+      const { slot, index } = movable[Math.floor(random() * movable.length)];
+      const list = slotPool(slot);
+      if (list.length < 2 || slot.main?.kind !== "cook") continue;
+      const next = list[Math.floor(random() * list.length)].slug;
+      const before = slot.main;
+      if (next === before.slug || !eatersFit(index, next)) continue;
+      slot.main = { kind: "cook", slug: next };
+      undo = () => {
+        slot.main = before;
+      };
+    } else if (move < 0.6 && movable.length > 1) {
+      /* Two meals that share a role swap their dishes (leftovers follow). */
+      const pickA = movable[Math.floor(random() * movable.length)];
+      const pickB = movable[Math.floor(random() * movable.length)];
+      const a = pickA.slot;
+      const b = pickB.slot;
+      if (a === b || a.main?.kind !== "cook" || b.main?.kind !== "cook") {
+        continue;
+      }
+      if (!a.roles.some((role) => b.roles.includes(role))) continue;
+      if (
+        !eatersFit(pickA.index, b.main.slug) ||
+        !eatersFit(pickB.index, a.main.slug)
+      ) {
+        continue;
+      }
+      if (
+        (a.only && !a.only.has(b.main.slug)) ||
+        (b.only && !b.only.has(a.main.slug))
+      ) {
+        continue;
+      }
+      [a.main, b.main] = [b.main, a.main];
+      undo = () => {
         [a.main, b.main] = [b.main, a.main];
-        undo = () => {
-          [a.main, b.main] = [b.main, a.main];
+      };
+    } else if (move < 0.75 && leftovers && movable.length > 0) {
+      /* A meal switched between cooked and leftovers (De15). */
+      const { slot, index } = movable[Math.floor(random() * movable.length)];
+      const before = slot.main;
+      if (before?.kind === "leftover") {
+        const list = slotPool(slot);
+        if (list.length === 0) continue;
+        slot.main = {
+          kind: "cook",
+          slug: list[Math.floor(random() * list.length)].slug,
         };
-      } else if (move < 0.75 && leftovers && movable.length > 0) {
-        /* A meal switched between cooked and leftovers (De15). */
-        const { slot, index } = movable[Math.floor(random() * movable.length)];
-        const before = slot.main;
-        if (before?.kind === "leftover") {
-          const list = slotPool(slot);
-          if (list.length === 0) continue;
-          slot.main = {
-            kind: "cook",
-            slug: list[Math.floor(random() * list.length)].slug,
-          };
-        } else if (before?.kind === "cook") {
-          if (eatenFrom(index)) continue;
-          const from = sources(index);
-          if (from.length === 0) continue;
-          slot.main = {
-            kind: "leftover",
-            of: from[Math.floor(random() * Math.min(2, from.length))],
-          };
-        } else {
-          continue;
-        }
-        undo = () => {
-          slot.main = before;
-        };
-      } else if (move < 0.85 && leftovers && movable.length > 0) {
-        /* 59c (Dc1): a leftover meal moved to another cook it may eat. */
-        const { slot, index } = movable[Math.floor(random() * movable.length)];
-        const before = slot.main;
-        if (before?.kind !== "leftover") continue;
-        const from = sources(index).filter((at) => at !== before.of);
+      } else if (before?.kind === "cook") {
+        if (eatenFrom(index)) continue;
+        const from = sources(index);
         if (from.length === 0) continue;
         slot.main = {
           kind: "leftover",
-          of: from[Math.floor(random() * from.length)],
-        };
-        undo = () => {
-          slot.main = before;
+          of: from[Math.floor(random() * Math.min(2, from.length))],
         };
       } else {
-        /* A side on or off, or another side. */
-        if (dinners.length === 0 || pools.side.length === 0) continue;
-        const { slot, index } = dinners[Math.floor(random() * dinners.length)];
-        if (slot.main?.kind === "leftover" && !slot.fixed) continue;
-        if (slot.pinned) continue;
-        const before = slot.side;
-        const main = mainSlug(ctx, index);
-        const options = pools.side.filter(
-          (dish) => dish.slug !== main && sideFits(slot, dish),
-        );
-        slot.side =
-          random() < 0.3 || options.length === 0
-            ? undefined
-            : options[Math.floor(random() * options.length)].slug;
-        if (slot.side === before) continue;
-        undo = () => {
-          slot.side = before;
-        };
+        continue;
       }
-      const now = score(ctx);
-      if (accept(now, step)) {
-        current = now;
-        if (now < best - 1e-9) {
-          best = now;
-          bestState = snapshot();
-        }
-      } else {
-        undo();
+      undo = () => {
+        slot.main = before;
+      };
+    } else if (move < 0.85 && leftovers && movable.length > 0) {
+      /* 59c (Dc1): a leftover meal moved to another cook it may eat. */
+      const { slot, index } = movable[Math.floor(random() * movable.length)];
+      const before = slot.main;
+      if (before?.kind !== "leftover") continue;
+      const from = sources(index).filter((at) => at !== before.of);
+      if (from.length === 0) continue;
+      slot.main = {
+        kind: "leftover",
+        of: from[Math.floor(random() * from.length)],
+      };
+      undo = () => {
+        slot.main = before;
+      };
+    } else {
+      /* A side on or off, or another side — (59c) a leftover dinner's
+       * too: a dinner eating an earlier one's may want a fresh side. */
+      if (dinners.length === 0 || pools.side.length === 0) continue;
+      const { slot, index } = dinners[Math.floor(random() * dinners.length)];
+      if (!slot.main || slot.pinned) continue;
+      const before = slot.side;
+      const main = mainSlug(ctx, index);
+      const options = pools.side.filter(
+        (dish) => dish.slug !== main && sideFits(slot, dish),
+      );
+      slot.side =
+        random() < 0.3 || options.length === 0
+          ? undefined
+          : options[Math.floor(random() * options.length)].slug;
+      if (slot.side === before) continue;
+      undo = () => {
+        slot.side = before;
+      };
+    }
+    const now = score(ctx);
+    if (accept(now, step)) {
+      current = now;
+      if (now < best - 1e-9) {
+        best = now;
+        bestState = snapshot();
       }
+    } else {
+      undo();
     }
   }
   restore(bestState);
@@ -1393,16 +1486,47 @@ export function planDays(
       slot.main = chosen ?? before;
       if (chosen) improved = true;
     }
+    /* 59c: each dinner's side — added, swapped or taken off — as the
+     * search's side move may (never a pinned meal's). */
+    for (const { slot, index } of dinners) {
+      if (!slot.main || slot.pinned) continue;
+      const before = slot.side;
+      const main = mainSlug(ctx, index);
+      const options: (string | undefined)[] =
+        before === undefined ? [] : [undefined];
+      for (const dish of pools.side) {
+        if (options.length >= GREEDY_CANDIDATES) break;
+        if (dish.slug === main || dish.slug === before) continue;
+        if (!sideFits(slot, dish)) continue;
+        options.push(dish.slug);
+      }
+      let found = false;
+      let chosen: string | undefined;
+      for (const option of options) {
+        slot.side = option;
+        const tried = score(ctx);
+        if (tried < now - 1e-9) {
+          now = tried;
+          chosen = option;
+          found = true;
+        }
+      }
+      slot.side = found ? chosen : before;
+      if (found) improved = true;
+    }
     if (!improved) break;
   }
 
   /* 6a. A second cook of the same dish inside the window is leftovers of
-   * the first (De16): one bigger cook, not two. */
+   * the first (De16): one bigger cook, not two — never a cook others eat
+   * from (its eaters may fall outside the first's window), and (59c) only
+   * while the first has room (`capOf`). */
   const keyOf = (slug: string) => keys.get(slug) ?? slug;
   slots.forEach((slot, index) => {
     if (!leftovers) return;
     if (slot.fixed || slot.main?.kind !== "cook" || eatenFrom(index)) return;
     const key = keyOf(slot.main.slug);
+    const meals = mealsByRoot(ctx);
     const first = slots.findIndex(
       (other, at) =>
         at !== index &&
@@ -1411,7 +1535,8 @@ export function planDays(
         (!isBatchMeal(other) || pool.get(other.main.slug)?.batch === true) &&
         keyOf(other.main.slug) === key &&
         other.day < slot.day &&
-        slot.day - other.day <= window,
+        slot.day - other.day <= window &&
+        (meals.get(at) ?? 0) < capOf(ctx, at),
     );
     if (first >= 0) slot.main = { kind: "leftover", of: first };
   });
@@ -1438,7 +1563,30 @@ export function planDays(
   }
   best = score(ctx);
 
-  return render(ctx, best, shortfalls, pools);
+  /* 59c: clean — every day meets every daily target and no dish is cooked
+   * twice inside the no-repeat window — stops the runs (`planDays`). */
+  let clean = true;
+  for (let day = 1; clean && day <= plan.days; day++) {
+    const { totals } = dayNutrients(ctx, day);
+    clean = plan.targets.every(
+      (target) =>
+        target.per !== "day" ||
+        deviation(target, totals[target.nutrient] ?? 0) === 0,
+    );
+  }
+  const cookedOn = new Map<string, number>();
+  for (const slot of slots) {
+    if (!clean) break;
+    if (slot.main?.kind !== "cook") continue;
+    const key = keyOf(slot.main.slug);
+    const before = cookedOn.get(key);
+    if (before !== undefined && slot.day - before < plan.noRepeatDays) {
+      clean = false;
+    }
+    cookedOn.set(key, slot.day);
+  }
+
+  return { plan: render(ctx, best, shortfalls, pools), score: best, clean };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1583,17 +1731,19 @@ function render(
     for (const target of input.targets) {
       if (target.per !== "day" || day.meets[target.id]) continue;
       const value = exact[target.nutrient] ?? 0;
+      const under = target.min !== undefined && value < target.min;
+      const bound = under ? target.min! : target.max!;
+      /* 59c: how far off, in the bound's own rounding ("14 kcal under"). */
+      const gap = gapWords(target.nutrient, value, bound);
       if (target.kind === "nice") {
         niceMissed.set(target.id, [
           ...(niceMissed.get(target.id) ?? []),
-          `${day.weekday} (${amountWords(target.nutrient, value)})`,
+          `${day.weekday} (${amountWords(target.nutrient, value)}, ${gap} ${under ? "under" : "over"})`,
         ]);
         continue;
       }
-      const under = target.min !== undefined && value < target.min;
-      const bound = under ? target.min! : target.max!;
       shortfalls.push(
-        `${day.weekday}: ${amountWords(target.nutrient, value)}, ${under ? "under" : "over"} the ${amountWords(target.nutrient, bound)} ${under ? "floor" : "ceiling"} (${target.text}).`,
+        `${day.weekday}: ${amountWords(target.nutrient, value)}, ${gap} ${under ? "under" : "over"} the ${amountWords(target.nutrient, bound)} ${under ? "floor" : "ceiling"} (${target.text}).`,
       );
     }
     if (day.uncounted.length > 0 && input.targets.length > 0) {
@@ -1689,6 +1839,21 @@ function render(
     ...(unmet.length > 0 ? { unmet: [...new Set(unmet)] } : {}),
     score: Math.round(finalScore * 1000) / 1000,
   };
+}
+
+/**
+ * 59c: a day's distance from its bound, as the two amounts are shown
+ * ("1,886 kcal" and "1,900 kcal": "14 kcal"; never "0" for a miss).
+ */
+function gapWords(
+  nutrient: PlanNutrient,
+  value: number,
+  bound: number,
+): string {
+  const step = nutrient === "iron" ? 0.1 : 1;
+  const shown = (n: number) => Math.round(n / step) * step;
+  const gap = Math.max(step, Math.abs(shown(bound) - shown(value)));
+  return amountWords(nutrient, Math.round(gap / step) * step);
 }
 
 /** "Tue", "Tue and Thu", "Tue, Wed and Thu". */

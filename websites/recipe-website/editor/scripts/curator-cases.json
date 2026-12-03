@@ -384,7 +384,7 @@
       "slots": ["lunch", "dinner"],
       "targets": true,
       "defaultKcal": true,
-      "good": "The default calories (59c, Roger's 58 e07: \"Around 2000 is a good default\"): a week of whole days with no calorie target in the ask (and no My days target) aims for about 2,000 kcal a day a person — a nice-to-have chip marked default (`by: \"default\"`), each day 1,900–2,100 — and the answer says it was assumed and how to change it (its chip, or Settings › My days). One held group_create; nothing written."
+      "good": "The default calories (59c, Roger's 58 e07: \"Around 2000 is a good default\"): a week of whole days with no calorie target in the ask (and no My days target) aims for about 2,000 kcal a day a person — a nice-to-have chip marked default (`by: \"default\"`), each day 1,900–2,100 — and the answer says it was assumed and how to change it (its chip, or Settings › My days). It depends on the workstation's My days: a saved daily calorie target stands in for the default (no `by: \"default\"` chip), and the default switched off there leaves no calorie target at all — either fails this case, so it is scored on a My days with neither (none saved, or slots and people only). One held group_create; nothing written."
     },
     {
       "id": "x",

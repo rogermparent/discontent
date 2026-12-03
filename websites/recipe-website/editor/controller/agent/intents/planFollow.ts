@@ -64,6 +64,8 @@ import {
   niceDiets,
   PLAN_DAYS_JUDGE_MAX,
   wishTargets,
+  unweighedNiceWords,
+  wordsKind,
   type DaysBasis,
   type PlanDaysOutcome,
 } from "./planDays";
@@ -167,10 +169,12 @@ export function planWishChanges(
     ...changedTexts,
     ...added,
   ];
+  /* 59c review 5 (Dc6): a follow-up's new words take the kind the ask's
+   * would — a nutrient with a number a must (Dh1), "make it high protein"
+   * nice to have, every other wish a must. */
   const must = [
     ...kept.filter((wish) => wish.kind === "must").map((wish) => wish.text),
-    ...changedTexts,
-    ...added,
+    ...[...changedTexts, ...added].filter((text) => wordsKind(text) === "must"),
   ];
   const merged = mergeWishes(before, {
     constraints,
@@ -805,7 +809,7 @@ export async function runPlanFollowUp(
     wishes,
     targets,
     unresolved: [],
-    assumed: [...heads, ...pool3.warnings],
+    assumed: [...heads, ...pool3.warnings, ...unweighedNiceWords(wishes)],
     basis: {
       ...basis,
       ...shape,

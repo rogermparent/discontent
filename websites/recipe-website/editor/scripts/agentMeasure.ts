@@ -1959,16 +1959,39 @@ export function checkHeldDays(facts: {
       const unmet = (Array.isArray(days.unmet) ? days.unmet : []).filter(
         (line): line is string => typeof line === "string",
       );
+      /* 59c review 4: each missed target is said where its kind says it —
+       * a must's as a shortfall on its day naming it, a nice one's as an
+       * `unmet` line naming it and the day. An `unmet` line never excuses
+       * a must's miss. */
+      const byId = new Map(
+        targets
+          .filter(isObject)
+          .map((target) => [String(target.id), target] as const),
+      );
       for (const day of Array.isArray(days.days) ? days.days : []) {
         if (!isObject(day) || !isObject(day.meets)) continue;
-        const missed = Object.values(day.meets).some((met) => met !== true);
         const weekday = String(day.weekday);
-        if (
-          missed &&
-          !shortfalls.some((line) => line.startsWith(`${weekday}:`)) &&
-          !unmet.some((line) => new RegExp(`\\b${weekday}\\b`).test(line))
-        ) {
-          notes.push(`${weekday} misses a target and says nothing`);
+        const onDay = new RegExp(`\\b${weekday}\\b`);
+        for (const [id, met] of Object.entries(day.meets)) {
+          if (met === true) continue;
+          const target = byId.get(id);
+          const text = typeof target?.text === "string" ? target.text : "";
+          const said =
+            target?.kind === "nice"
+              ? unmet.some(
+                  (line) =>
+                    text !== "" && line.includes(text) && onDay.test(line),
+                )
+              : shortfalls.some(
+                  (line) =>
+                    line.startsWith(`${weekday}:`) &&
+                    (text === "" || line.includes(text)),
+                );
+          if (!said) {
+            notes.push(
+              `${weekday} misses ${text ? `“${text}”` : "a target"}${target?.kind === "nice" ? " (nice)" : ""} and says nothing`,
+            );
+          }
         }
       }
     }
