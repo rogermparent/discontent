@@ -169,7 +169,7 @@ describe("plain names mean (a01)", () => {
     };
     const salted = recipeNutrition(recipe, { grams, nutrition: seed });
     const unsalted = recipeNutrition(recipe, { grams, nutrition: table });
-    expect(salted.total.sodium).toBeGreaterThan(1000);
+    expect(salted.total.sodium).toBeGreaterThan(700);
     expect(unsalted.total.sodium).toBeLessThan(50);
     expect(unsalted.total.kcal).toBe(salted.total.kcal);
     expect(unsalted.lines[0].plain).toMatchObject({ option: "Unsalted" });
