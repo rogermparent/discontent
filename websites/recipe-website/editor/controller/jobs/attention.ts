@@ -54,6 +54,7 @@ const KIND_WORDS: Record<string, [string, string]> = {
   fill: ["fill from the source", "fills from the source"],
   choices: ["look for alternatives", "looks for alternatives"],
   grams: ["weigh in grams", "weighs in grams"],
+  nutrition: ["nutrition lookup", "nutrition lookups"],
   edit: ["edit with AI", "edits with AI"],
   "shopping-merge": ["shopping list ask", "shopping list asks"],
   "shopping-tidy": ["shopping list tidy", "shopping list tidies"],
@@ -84,6 +85,7 @@ export function kindGroup(kind: string): Exclude<KindFilter, "all"> {
     kind === "fill" ||
     kind === "choices" ||
     kind === "grams" ||
+    kind === "nutrition" ||
     kind === "edit" ||
     kind === "shopping-merge" ||
     kind === "shopping-tidy"

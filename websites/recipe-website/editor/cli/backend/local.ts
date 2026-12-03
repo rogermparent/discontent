@@ -306,6 +306,12 @@ export function createLocalBackend({
         await import("../../controller/curation/gramsRecipe");
       return gramsForRecipe(ctx, slug, options);
     },
+    /* 58b: reads, may ask a model, never writes — no identity. */
+    async nutritionForRecipe(slug, options = {}) {
+      const { nutritionForRecipe } =
+        await import("../../controller/curation/nutritionRecipe");
+      return nutritionForRecipe(ctx, slug, options);
+    },
     /* 47i: reads the recipe, asks a model, writes nothing — no identity. */
     async reviseRecipe(slug, options, run) {
       const { storedEditSpec } = await import("../../controller/llm/askEdit");
