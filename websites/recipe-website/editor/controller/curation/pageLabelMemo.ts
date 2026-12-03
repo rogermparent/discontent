@@ -5,9 +5,9 @@
  *
  * Every page the importer parses (`parsePage`: an import, its dry run,
  * `inspect`, a roundup's pages, the form's import) and every page a label
- * check reads leaves its Recipe nodes' labels here, by the page's address
- * (`sourceUrlKey`: no scheme, `www.`, query or end `/`), for
- * `PAGE_LABEL_MEMO_MS`. Then:
+ * check reads leaves its Recipe nodes' labels here, by the exact address
+ * it was fetched at (`memoKey`: host, path and query — so `?id=1` and
+ * `?id=2` are two pages), for `PAGE_LABEL_MEMO_MS`. Then:
  *
  * - the form's Save of an imported recipe checks the label its hidden field
  *   carries against the import's own reading, with no second request (and
@@ -22,7 +22,6 @@
  * and server actions share one.
  */
 import type { PageNodeLabel } from "recipe-website-common/util/importRecipeData";
-import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
 
 export {
   pageNodeLabels,
@@ -34,6 +33,29 @@ export const PAGE_LABEL_MEMO_MS = 30 * 60 * 1000;
 
 /** At most this many pages are remembered; the oldest go first. */
 export const PAGE_LABEL_MEMO_MAX = 200;
+
+/**
+ * A fetched address as the memo keys it (59b review): the host (lower
+ * case, no `www.`), the path (no end `/`) and the query, its parameters in
+ * order — the scheme and fragment aside. Not `sourceUrlKey`, which drops
+ * the query: a site that serves recipes as `?id=1` and `?id=2` must never
+ * have one's reading stand for the other's. `undefined` for no http(s) URL.
+ */
+export function memoKey(raw: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  const port = url.port ? `:${url.port}` : "";
+  const path = url.pathname.replace(/\/+$/, "");
+  url.searchParams.sort();
+  const query = url.searchParams.toString();
+  return `${host}${port}${path}${query ? `?${query}` : ""}`;
+}
 
 /** A page's Recipe nodes' labels, read at `readAt`. */
 export interface PageLabels {
@@ -58,7 +80,7 @@ export function rememberPageLabels(
 ): void {
   const map = memo();
   for (const url of urls) {
-    const key = url ? sourceUrlKey(url) : undefined;
+    const key = url ? memoKey(url) : undefined;
     if (!key) continue;
     map.delete(key);
     map.set(key, labels);
@@ -75,7 +97,7 @@ export function recentPageLabels(
   url: string,
   now: number = Date.now(),
 ): PageLabels | undefined {
-  const key = sourceUrlKey(url);
+  const key = memoKey(url);
   if (!key) return undefined;
   const found = memo().get(key);
   if (!found) return undefined;

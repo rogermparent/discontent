@@ -47,7 +47,7 @@ import {
   ImportError,
   UrlRefusedError,
 } from "../curation/errors";
-import { labelForWrite } from "../curation/pageLabel";
+import { labelForWrite, othersCiting } from "../curation/pageLabel";
 import { repointShoppingRecipe } from "../curation/shopping";
 import { fetchImageFilePaced } from "../imageImport";
 import { currentIndexVersion } from "../indexVersion";
@@ -138,6 +138,7 @@ const savedLabels = new WeakMap<
 function savedLabel(
   parsed: ParsedRecipeFormData,
   currentRecipeData: Recipe | null | undefined,
+  { contentDirectory, currentSlug }: FormWhere,
 ): Promise<PageNutrition | undefined> {
   let pending = savedLabels.get(parsed);
   if (!pending) {
@@ -154,6 +155,11 @@ function savedLabel(
             : {}),
           source: parsed.source,
           name: parsed.name,
+          /* Stored only when the page's recipe is this one: named as it, or
+           * the page's only one and no other recipe cites the page. */
+          others: othersCiting(contentDirectory ?? getContentDirectory(), {
+            except: currentSlug ? [currentSlug] : [],
+          }),
         });
         return label === null ? undefined : (label ?? stored);
       } catch (error) {
@@ -172,10 +178,17 @@ function savedLabel(
   return pending;
 }
 
+/** Where a form save lands: the content directory, the slug it updates. */
+interface FormWhere {
+  contentDirectory?: string;
+  currentSlug?: string;
+}
+
 async function buildRecipeData(
   parsed: ParsedRecipeFormData,
   date: number,
   currentRecipeData?: Recipe | null,
+  where: FormWhere = {},
 ): Promise<{
   data: Recipe;
   uploads: Record<string, UploadSpec>;
@@ -266,7 +279,7 @@ async function buildRecipeData(
     notes,
     /* 58c: the page's label — a create's from the import, an update's
      * kept; 59b: either checked against the source page (`savedLabel`). */
-    nutrition: await savedLabel(parsed, currentRecipeData),
+    nutrition: await savedLabel(parsed, currentRecipeData, where),
   };
 
   /* A textarea submits `\r\n`; store `\n` (28d). */
@@ -317,7 +330,10 @@ const recipeEditorConfig: EditorContentConfig<
     });
     const slug = slugify(parsed.slug || createDefaultSlug(parsed));
     const date = parsed.date || currentDate || Date.now();
-    const { data } = await buildRecipeData(parsed, date, currentRecipeData);
+    const { data } = await buildRecipeData(parsed, date, currentRecipeData, {
+      contentDirectory,
+      currentSlug,
+    });
     return { slug, data };
   },
 
@@ -331,7 +347,10 @@ const recipeEditorConfig: EditorContentConfig<
       slug: currentSlug,
       contentDirectory,
     });
-    const { uploads } = await buildRecipeData(parsed, 0, currentRecipeData);
+    const { uploads } = await buildRecipeData(parsed, 0, currentRecipeData, {
+      contentDirectory,
+      currentSlug,
+    });
     return uploads;
   },
 

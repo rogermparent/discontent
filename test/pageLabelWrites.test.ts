@@ -34,7 +34,14 @@ import {
   labelForWrite,
   pickPageLabel,
 } from "../websites/recipe-website/editor/controller/curation/pageLabel";
-import { forgetPageLabels } from "../websites/recipe-website/editor/controller/curation/pageLabelMemo";
+import {
+  forgetPageLabels,
+  memoKey,
+  recentPageLabels,
+  rememberPageLabels,
+} from "../websites/recipe-website/editor/controller/curation/pageLabelMemo";
+import { createLocalBackend } from "../websites/recipe-website/editor/cli/backend/local";
+import { resolveBackendConfig } from "../websites/recipe-website/editor/cli/backend/resolve";
 import {
   createRecipe,
   previewCreateRecipe,
@@ -326,31 +333,186 @@ describe("a page label sent with a write is the page's own (59b, D2)", () => {
     expect(await readRecipeFile("naan")).not.toHaveProperty("nutrition");
   });
 
-  it("on a page of several recipes, takes this one's by name, else by its values", () => {
+  it("on a page of several recipes, takes this one's by name — never by values alone", () => {
     const nodes = [
       { name: "Katsudon", nutrition: label({ kcal: 855 }) },
       { name: "Katsu Sauce", nutrition: label({ kcal: 40 }) },
       { name: "Pickles" },
     ];
-    expect(pickPageLabel(nodes, { name: "Katsu sauce recipe" })).toEqual({
+    expect(
+      pickPageLabel(nodes, { name: "Katsu sauce recipe", others: [] }),
+    ).toEqual({
       status: "label",
       nutrition: nodes[1].nutrition,
     });
+    /* 59b review: values that match a node no longer pick it — a crafted
+     * write could copy any node's label. */
     expect(
       pickPageLabel(nodes, {
         name: "Pork bowl",
         posted: { perServing: { kcal: 852 } },
+        others: [],
       }),
-    ).toEqual({ status: "label", nutrition: nodes[0].nutrition });
-    expect(pickPageLabel(nodes, { name: "Pork bowl" })).toEqual({
+    ).toEqual({
       status: "which",
       names: ["Katsudon", "Katsu Sauce", "Pickles"],
     });
-    expect(pickPageLabel(nodes, { name: "Pickles" })).toEqual({
+    expect(pickPageLabel(nodes, { name: "Pickles", others: [] })).toEqual({
       status: "no-label",
     });
     expect(pickPageLabel([], { name: "Naan" })).toEqual({
       status: "no-recipe",
+    });
+    /* Two named alike: the sent values tell which, among those. */
+    const twins = [
+      { name: "Brownies", nutrition: label({ kcal: 300 }) },
+      { name: "Brownies", nutrition: label({ kcal: 180 }) },
+    ];
+    expect(
+      pickPageLabel(twins, {
+        name: "Brownies",
+        posted: { perServing: { kcal: 182 } },
+        others: [],
+      }),
+    ).toEqual({ status: "label", nutrition: twins[1].nutrition });
+    expect(pickPageLabel(twins, { name: "Brownies", others: [] })).toEqual({
+      status: "which",
+      names: ["Brownies", "Brownies"],
+    });
+  });
+
+  it("a one-recipe page's label is only for that recipe: by name, or as the page's only citer (59b review)", () => {
+    const cake = [{ name: "Lemon Cake", nutrition: label({ kcal: 410 }) }];
+    /* The importer split the glaze off as its own recipe: both cite the
+     * page, and the page's label is the cake's. */
+    expect(
+      pickPageLabel(cake, { name: "Lemon Cake", others: ["Lemon Glaze"] }),
+    ).toEqual({ status: "label", nutrition: cake[0].nutrition });
+    expect(
+      pickPageLabel(cake, { name: "Lemon Glaze", others: ["Lemon Cake"] }),
+    ).toMatchObject({
+      status: "ambiguous",
+      node: "Lemon Cake",
+      others: ["Lemon Cake"],
+      why: expect.stringMatching(
+        /isn't named as this one, and another recipe cites the page \(Lemon Cake\)/,
+      ),
+    });
+    /* Renamed, but the page's only citer: its only node is this one. */
+    expect(
+      pickPageLabel(cake, { name: "Sunday Citrus Loaf", others: [] }),
+    ).toEqual({ status: "label", nutrition: cake[0].nutrition });
+    /* Who else cites it not known: a name match only. */
+    expect(pickPageLabel(cake, { name: "Sunday Citrus Loaf" })).toMatchObject({
+      status: "ambiguous",
+      others: [],
+    });
+    /* A node both recipes are named like, as closely: neither. */
+    const both = [
+      {
+        name: "Lemon Cake with Lemon Glaze",
+        nutrition: label({ kcal: 450 }),
+      },
+    ];
+    for (const [name, other] of [
+      ["Lemon Cake", "Lemon Glaze"],
+      ["Lemon Glaze", "Lemon Cake"],
+    ]) {
+      expect(pickPageLabel(both, { name, others: [other] })).toMatchObject({
+        status: "ambiguous",
+        others: [other],
+        why: expect.stringMatching(
+          /named as another recipe citing the page too/,
+        ),
+      });
+    }
+    /* The same words beat the same dish: "Chocolate Chip Cookie Dough"
+     * citing the page too is no rival for "Chocolate Chip Cookies". */
+    const cookies = [
+      { name: "Chocolate Chip Cookies", nutrition: label({ kcal: 190 }) },
+    ];
+    expect(
+      pickPageLabel(cookies, {
+        name: "The Best Chocolate Chip Cookies",
+        others: ["Chocolate Chip Cookie Dough"],
+      }),
+    ).toEqual({ status: "label", nutrition: cookies[0].nutrition });
+    /* No label on the node: nothing to store either way. */
+    expect(
+      pickPageLabel([{ name: "Lemon Cake" }], {
+        name: "Lemon Glaze",
+        others: ["Lemon Cake"],
+      }),
+    ).toEqual({ status: "no-label" });
+  });
+
+  it("a write refuses a one-recipe page's label for a recipe split off it", async () => {
+    const url = "https://bake.example.com/lemon-cake";
+    pages.set(
+      url,
+      pageHtml([{ name: "Lemon Cake", nutrition: { calories: "410" } }]),
+    );
+    await createRecipe(ctx, { name: "Lemon Cake", source: { url } });
+    const refused = createRecipe(ctx, {
+      name: "Lemon Glaze",
+      source: { url },
+      nutrition: { perServing: { kcal: 410 } },
+    });
+    await expect(refused).rejects.toMatchObject({ code: "validation" });
+    await expect(refused).rejects.toThrow(
+      /can't be told to be this recipe's: the page's recipe "Lemon Cake" isn't named as this one, and another recipe cites the page \(Lemon Cake\)/,
+    );
+    expect(await recipeExists("lemon-glaze")).toBe(false);
+    /* The cake itself, named as the page's recipe, takes it. */
+    await updateRecipe(ctx, "lemon-cake", {
+      nutrition: { perServing: { kcal: 410 } },
+    });
+    expect((await readRecipeFile("lemon-cake")).nutrition?.perServing).toEqual({
+      kcal: 410,
+    });
+    /* A renamed recipe that is the page's only citer takes its only node's. */
+    const loaf = "https://bake.example.com/loaf";
+    pages.set(
+      loaf,
+      pageHtml([{ name: "Lemon Loaf", nutrition: { calories: "300" } }]),
+    );
+    await createRecipe(ctx, {
+      name: "Sunday Citrus Bread",
+      source: { url: loaf },
+      nutrition: { perServing: { kcal: 300 } },
+    });
+    expect(
+      (await readRecipeFile("sunday-citrus-bread")).nutrition?.perServing,
+    ).toEqual({ kcal: 300 });
+  });
+
+  it("the memo keys on the fetched address with its query: ?id=1 never stands for ?id=2", async () => {
+    expect(memoKey("https://www.Example.com/r/?b=2&id=1#top")).toBe(
+      "example.com/r?b=2&id=1",
+    );
+    expect(memoKey("http://example.com/r?id=1&b=2")).toBe(
+      "example.com/r?b=2&id=1",
+    );
+    expect(memoKey("Grandma's card")).toBeUndefined();
+    rememberPageLabels(["https://example.com/r?id=1"], {
+      readAt: Date.now(),
+      nodes: [{ name: "One", nutrition: label({ kcal: 100 }) }],
+    });
+    expect(recentPageLabels("https://example.com/r?id=1")).toBeDefined();
+    expect(recentPageLabels("https://example.com/r?id=2")).toBeUndefined();
+    expect(recentPageLabels("https://example.com/r")).toBeUndefined();
+
+    /* A write citing ?id=2 reads its own page, not ?id=1's reading. */
+    const two = "https://example.com/r?id=2";
+    pages.set(two, pageHtml([{ name: "Two", nutrition: { calories: "200" } }]));
+    await createRecipe(ctx, {
+      name: "Two",
+      source: { url: two },
+      nutrition: { perServing: { kcal: 200 } },
+    });
+    expect(timesAsked(two)).toBe(1);
+    expect((await readRecipeFile("two")).nutrition?.perServing).toEqual({
+      kcal: 200,
     });
   });
 
@@ -429,7 +591,7 @@ describe("a page label sent with a write is the page's own (59b, D2)", () => {
         },
         { n: 3, recipe: { name: "Chutney" } },
       ],
-      { url: NAAN_URL },
+      { url: NAAN_URL, contentDirectory },
     );
     expect(checked[0].recipe.nutrition).toMatchObject({
       perServing: NAAN_PER_SERVING,
@@ -487,7 +649,18 @@ async function seedCorpus() {
   );
   pages.set(
     `${A}/two`,
-    pageHtml([{ name: "A Two", nutrition: { calories: "1.200 kcal" } }]),
+    pageHtml([
+      {
+        name: "A Two",
+        /* 59b review: a "1.200 kcal" settled by the label's macros (1,130). */
+        nutrition: {
+          calories: "1.200 kcal",
+          fatContent: "50 g",
+          carbohydrateContent: "130 g",
+          proteinContent: "40 g",
+        },
+      },
+    ]),
   );
   pages.set(`${A}/three`, pageHtml([{ name: "A Three" }]));
   pages.set(
@@ -658,6 +831,111 @@ describe("the backfill's apply (59b, c04)", () => {
     const bOne = result.apply!.recipes.find((each) => each.slug === "b-one");
     expect(bOne).toMatchObject({ outcome: "changed" });
     expect(await readRecipeFile("b-one")).not.toHaveProperty("nutrition");
+  });
+
+  it("leaves a recipe renamed or made a drink while its page was read", async () => {
+    await seedCorpus();
+    afterServe = async (url) => {
+      if (url === `${A}/one`) {
+        afterServe = undefined;
+        await updateRecipe(ctx, "b-one", { name: "B One Renamed" });
+        await updateRecipe(ctx, "a-three", { tags: ["drink"] });
+      }
+    };
+    pages.set(
+      `${A}/three`,
+      pageHtml([{ name: "A Three", nutrition: { calories: "90" } }]),
+    );
+    const result = await nutritionBackfill(ctx, { apply: true, limit: 3 });
+    expect(
+      result.apply!.recipes.map((each) => [each.slug, each.outcome, each.why]),
+    ).toEqual([
+      ["a-one", "written", undefined],
+      ["b-one", "changed", "it was renamed"],
+      ["a-three", "changed", "it is a drink now"],
+    ]);
+    expect(await readRecipeFile("b-one")).not.toHaveProperty("nutrition");
+    expect(await readRecipeFile("a-three")).not.toHaveProperty("nutrition");
+  });
+
+  it("writes a shared page's label only for the recipe it names; the rest is ambiguous", async () => {
+    const cake = "https://bake.example.com/lemon-cake";
+    const bars = "https://bake.example.com/bars";
+    const recipe = (name: string, url: string, extra = {}) =>
+      createRecipe(ctx, {
+        name,
+        source: { url },
+        ingredients: ["1 lemon"],
+        ...extra,
+      });
+    /* lemon-glaze split off lemon-cake's one-recipe page; a drink cites
+     * the bars page beside a food recipe named otherwise. */
+    await recipe("Lemon Cake", cake);
+    await recipe("Lemon Glaze", cake);
+    await recipe("Weeknight Bars", bars);
+    await recipe("Bar Cart Lemonade", bars, { tags: ["drink"] });
+    await recipe("Sunday Citrus Bread", `${A}/loaf`);
+    pages.set(
+      cake,
+      pageHtml([{ name: "Lemon Cake", nutrition: { calories: "410" } }]),
+    );
+    pages.set(
+      bars,
+      pageHtml([{ name: "Lemon Bars", nutrition: { calories: "220" } }]),
+    );
+    pages.set(
+      `${A}/loaf`,
+      pageHtml([{ name: "Lemon Loaf", nutrition: { calories: "300" } }]),
+    );
+    forgetPageLabels();
+    const result = await nutritionBackfill(ctx, { apply: true });
+    const outcomes = Object.fromEntries(
+      result.apply!.recipes.map((each) => [each.slug, each.outcome]),
+    );
+    expect(outcomes).toEqual({
+      "lemon-cake": "written",
+      "lemon-glaze": "ambiguous",
+      "weeknight-bars": "ambiguous",
+      "sunday-citrus-bread": "written",
+    });
+    expect(
+      result.apply!.recipes.find((each) => each.slug === "weeknight-bars")?.why,
+    ).toMatch(/another recipe cites the page \(Bar Cart Lemonade\)/);
+    expect(await readRecipeFile("lemon-glaze")).not.toHaveProperty("nutrition");
+    expect(await readRecipeFile("weeknight-bars")).not.toHaveProperty(
+      "nutrition",
+    );
+    expect((await readState()).recipes["lemon-glaze"]).toMatchObject({
+      outcome: "ambiguous",
+    });
+    /* The page was read once for both recipes citing it (the memo). */
+    expect(timesAsked(cake)).toBe(1);
+  });
+
+  it("a local --apply needs a named content directory (the real repo's trap)", async () => {
+    const unnamed = createLocalBackend({
+      contentDirectory,
+      author: ctx.author,
+    });
+    await expect(
+      unnamed.nutritionBackfill({ apply: true }),
+    ).rejects.toMatchObject({
+      code: "usage",
+      message: expect.stringMatching(/RECIPE_API_URL/),
+    });
+    /* A dry run reads only: it runs. */
+    await expect(
+      unnamed.nutritionBackfill({ limit: 1 }),
+    ).resolves.toMatchObject({ dryRun: true });
+    expect(resolveBackendConfig({}, {})).not.toHaveProperty(
+      "contentDirectoryNamed",
+    );
+    expect(
+      resolveBackendConfig({ contentDir: "/flag/content" }, {}),
+    ).toMatchObject({ contentDirectoryNamed: true });
+    expect(
+      resolveBackendConfig({}, { CONTENT_DIRECTORY: "/env/content" }),
+    ).toMatchObject({ contentDirectoryNamed: true });
   });
 
   it("without --apply is 58c's dry run: a report, nothing written", async () => {

@@ -32,11 +32,9 @@
  * nothing at all.
  */
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { writeJsonAtomic } from "@discontent/cms/fs/atomicWrite";
-import type { Recipe } from "recipe-website-common/controller/types";
-import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { gramsTableOf } from "recipe-website-common/util/gramsBank";
 import { nutritionTableOfBank } from "recipe-website-common/util/nutritionBank";
 import type { PageNutrition } from "recipe-website-common/util/pageNutrition";
@@ -61,7 +59,13 @@ import { withBatchCommit } from "./batch";
 import type { CurationContext } from "./context";
 import { readGramsBankChecked, readNutritionBankChecked } from "./conversions";
 import { UrlRefusedError } from "./errors";
-import { readSourceLabel, type SourceLabelReading } from "./pageLabel";
+import {
+  citersByPage,
+  readRecipeFiles,
+  readSourceLabel,
+  type SourceLabelReading,
+} from "./pageLabel";
+import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
 import { setPageLabel, type SetPageLabelOutcome } from "./recipes";
 
 /** Labels written per commit. */
@@ -87,8 +91,16 @@ export type BackfillOutcome =
   | "no-label"
   | "no-recipe"
   | "which"
+  /**
+   * The page's recipe can't be told to be this one: not named as it, and
+   * other recipes cite the page (or one of them is named as it too).
+   */
+  | "ambiguous"
   | "failed"
-  /** It changed while its page was read: gone, labelled or moved. */
+  /**
+   * It changed while its page was read: gone, labelled, moved, renamed or
+   * made a drink.
+   */
   | "changed";
 
 export interface BackfillRecipe {
@@ -179,44 +191,6 @@ async function readState(
   return fresh;
 }
 
-/** Every recipe's data file, read off disk (no index opened). */
-async function readRecipeFiles(
-  contentDirectory: string,
-): Promise<{ slug: string; recipe: Recipe }[]> {
-  const dataDir = path.join(
-    contentDirectory,
-    recipeContentConfig.dataDirectory,
-  );
-  let slugs: string[];
-  try {
-    slugs = (await readdir(/*turbopackIgnore: true*/ dataDir)).sort();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
-  const recipes: { slug: string; recipe: Recipe }[] = [];
-  for (const slug of slugs) {
-    try {
-      recipes.push({
-        slug,
-        recipe: JSON.parse(
-          await readFile(
-            /*turbopackIgnore: true*/ path.join(
-              dataDir,
-              slug,
-              recipeContentConfig.dataFilename,
-            ),
-            "utf8",
-          ),
-        ) as Recipe,
-      });
-    } catch {
-      /* Not a recipe directory. */
-    }
-  }
-  return recipes;
-}
-
 /** A label check's reading as the report reads it. */
 function asPageReading(reading: SourceLabelReading): PageReading {
   switch (reading.status) {
@@ -225,6 +199,8 @@ function asPageReading(reading: SourceLabelReading): PageReading {
         status: "which",
         why: `several recipes on the page (${reading.names.join(", ")}), none named as this one`,
       };
+    case "ambiguous":
+      return { status: "which", why: reading.why };
     case "label":
       return { status: "label", nutrition: reading.nutrition };
     case "failed":
@@ -233,6 +209,15 @@ function asPageReading(reading: SourceLabelReading): PageReading {
       return reading;
   }
 }
+
+/** Why a recipe read for a label was left: it changed meanwhile. */
+const CHANGED_WHY: Record<Exclude<SetPageLabelOutcome, "written">, string> = {
+  gone: "the recipe is gone",
+  "has-label": "it has a label now",
+  moved: "its source is another page now",
+  renamed: "it was renamed",
+  drink: "it is a drink now",
+};
 
 /** "(sallysbakingaddiction.com 9, kingarthurbaking.com 4, 6 more sites)". */
 export function backfillCommitMessage(
@@ -264,15 +249,27 @@ export async function nutritionBackfill(
 ): Promise<NutritionBackfillResult> {
   const recipes = await readRecipeFiles(ctx.contentDirectory);
   const { candidates, skipped } = candidatesOf(recipes);
+  /* Who cites each page, every recipe counted (a drink, a labelled one):
+   * a candidate's label is written only when the page's recipe is named as
+   * it, or it is the page's only citer (59b review, D2). */
+  const citers = citersByPage(recipes);
+  const othersOf: OthersOf = (candidate) =>
+    (citers.get(sourceUrlKey(candidate.url) ?? candidate.url) ?? [])
+      .filter((each) => each.slug !== candidate.slug)
+      .map((each) => each.name);
   return options.apply
-    ? applyBackfill(ctx, candidates, skipped, options, run, seams)
-    : dryRunBackfill(ctx, candidates, skipped, options, run);
+    ? applyBackfill(ctx, candidates, skipped, options, run, seams, othersOf)
+    : dryRunBackfill(ctx, candidates, skipped, options, run, othersOf);
 }
+
+/** The names of the other recipes citing a candidate's page. */
+type OthersOf = (candidate: Candidate) => string[];
 
 /** One page read, as the report and the apply both read it. */
 async function readCandidate(
   candidate: Candidate,
   run: JobRun | undefined,
+  othersOf: OthersOf,
 ): Promise<SourceLabelReading> {
   const job = jobContext(run);
   return job.log.step(
@@ -283,6 +280,7 @@ async function readCandidate(
       try {
         reading = await readSourceLabel(candidate.url, {
           name: candidate.recipe.name,
+          others: othersOf(candidate),
           job: run,
           tier: "batch",
         });
@@ -298,7 +296,9 @@ async function readCandidate(
         ...(reading.status === "label" && reading.nutrition.perServing.kcal
           ? { kcal: reading.nutrition.perServing.kcal }
           : {}),
-        ...(reading.status === "failed" ? { why: reading.why } : {}),
+        ...(reading.status === "failed" || reading.status === "ambiguous"
+          ? { why: reading.why }
+          : {}),
       });
       return reading;
     },
@@ -311,6 +311,7 @@ async function dryRunBackfill(
   skipped: Record<SkipReason, number>,
   { limit = DEFAULT_LIMIT, seed = DEFAULT_SEED }: NutritionBackfillOptions,
   run: JobRun | undefined,
+  othersOf: OthersOf,
 ): Promise<NutritionBackfillResult> {
   const job = jobContext(run);
   const tables = {
@@ -321,7 +322,7 @@ async function dryRunBackfill(
   const rows: Row[] = [];
   for (const candidate of sample) {
     if (job.signal?.aborted) throw job.signal.reason;
-    const reading = await readCandidate(candidate, run);
+    const reading = await readCandidate(candidate, run, othersOf);
     rows.push(compareRow(candidate, asPageReading(reading), tables));
   }
   const summary = summarize(rows);
@@ -347,6 +348,7 @@ async function applyBackfill(
   { limit, resume = false }: NutritionBackfillOptions,
   run: JobRun | undefined,
   { stateDir, batchSize = BACKFILL_BATCH }: NutritionBackfillSeams,
+  othersOf: OthersOf,
 ): Promise<NutritionBackfillResult> {
   const job = jobContext(run);
   const stateFile = backfillStatePath(ctx.contentDirectory, stateDir);
@@ -404,6 +406,7 @@ async function applyBackfill(
               label,
               {
                 sourceUrl: candidate.url,
+                name: candidate.recipe.name,
               },
             );
             outcomes.push([candidate, label, outcome]);
@@ -428,12 +431,7 @@ async function applyBackfill(
             }
           : {
               outcome: "changed" as const,
-              why:
-                outcome === "gone"
-                  ? "the recipe is gone"
-                  : outcome === "has-label"
-                    ? "it has a label now"
-                    : "its source is another page now",
+              why: CHANGED_WHY[outcome],
             }),
       });
     }
@@ -443,7 +441,7 @@ async function applyBackfill(
   try {
     for (const candidate of asked) {
       if (job.signal?.aborted) throw job.signal.reason;
-      const reading = await readCandidate(candidate, run);
+      const reading = await readCandidate(candidate, run, othersOf);
       read += 1;
       if (reading.status === "label") {
         pending.push({ candidate, label: reading.nutrition });
@@ -454,7 +452,9 @@ async function applyBackfill(
         slug: candidate.slug,
         host: candidate.host,
         outcome: reading.status,
-        ...(reading.status === "failed" ? { why: reading.why } : {}),
+        ...(reading.status === "failed" || reading.status === "ambiguous"
+          ? { why: reading.why }
+          : {}),
         ...(reading.status === "which"
           ? { why: `several recipes: ${reading.names.join(", ")}` }
           : {}),

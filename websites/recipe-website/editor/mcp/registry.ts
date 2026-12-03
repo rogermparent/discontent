@@ -384,7 +384,8 @@ const NUTRITION_DESCRIPTION =
   "under recipe.nutrition): it is verified against the source page — the write " +
   "reads source.url again and stores what that page publishes — and refused when " +
   "the values differ beyond rounding (±5 kcal, ±1 g or mg), there is no source " +
-  "page, or the page has no label.";
+  "page, the page has no label, or its recipe isn't this one (named as it, or " +
+  "the page's only one with no other recipe citing the page).";
 const IDEMPOTENT_WRITE = { readOnlyHint: false, idempotentHint: true } as const;
 const DESTRUCTIVE_WRITE = {
   readOnlyHint: false,

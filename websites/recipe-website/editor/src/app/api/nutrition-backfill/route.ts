@@ -7,8 +7,10 @@
  *
  * - `POST {apply?, limit?, resume?, seed?}` starts the job and answers
  *   `{job, stored}` at once (202). Without `apply` it is 58c's dry run and
- *   writes nothing (a read token will do); with it the labels found are
- *   written, one commit per 25 (a write token).
+ *   writes nothing (a read token will do, for at most
+ *   `READ_TOKEN_DRY_RUN_MAX` pages: each is a request to someone's site);
+ *   with it the labels found are written, one commit per 25 (a write
+ *   token).
  * - `GET ?job=<id>` follows one: `{job, status, live, result?, error?}`.
  */
 import { z } from "zod";
@@ -25,6 +27,14 @@ import { parseInput } from "recipe-editor/controller/curation/schema";
 import { corpusOf, startSpec } from "recipe-editor/controller/jobs/kinds";
 import { keepUnstored } from "recipe-editor/controller/jobs/unstored";
 import { getJobView } from "recipe-editor/controller/jobs/views";
+
+/**
+ * The most pages a dry run asked with a read-only token may read (59b
+ * review): a read token can't write, but each page is a request to someone's
+ * site, so it can't ask for thousands. A write token's dry run (or apply)
+ * may ask for up to the schema's 10,000.
+ */
+const READ_TOKEN_DRY_RUN_MAX = 200;
 
 const BackfillBodySchema = z.strictObject({
   apply: z.boolean().optional(),
@@ -43,6 +53,15 @@ export async function POST(request: Request) {
     if (body.apply && ctx.scope !== "write") {
       throw new ForbiddenError(
         "This API token is read-only, and --apply writes the labels. Use a write token.",
+      );
+    }
+    if (
+      !body.apply &&
+      ctx.scope !== "write" &&
+      (body.limit ?? 0) > READ_TOKEN_DRY_RUN_MAX
+    ) {
+      throw new ForbiddenError(
+        `A read-only token's dry run reads at most ${READ_TOKEN_DRY_RUN_MAX} pages (each one a request to someone's site); ask for fewer, or use a write token.`,
       );
     }
     if (body.resume && !body.apply) {

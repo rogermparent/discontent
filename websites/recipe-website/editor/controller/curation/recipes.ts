@@ -59,8 +59,9 @@ import {
 } from "./context";
 import { readTagResolver } from "./tagResolver";
 import { relinkedOf, type Relinked } from "../renameFollow";
-import { labelForWrite, verifyPageLabel } from "./pageLabel";
+import { labelForWrite, othersCiting, verifyPageLabel } from "./pageLabel";
 import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
+import { isDrinkRecipe } from "recipe-website-common/util/drinkCount";
 import { NotFoundError, SlugConflictError, ValidationError } from "./errors";
 import {
   RecipeInputSchema,
@@ -402,12 +403,22 @@ export async function buildRecipeWrite(
   };
 }
 
-/** A create's sent label, checked against its source page (59b). */
-function createLabel(input: RecipeInput): Promise<PageNutrition | undefined> {
+/**
+ * A create's sent label, checked against its source page (59b): stored only
+ * when the page's recipe is this one (`pickPageLabel`) — named as it, or the
+ * page's only one with no other recipe in the repo citing the page (the
+ * slug created aside: an overwrite replaces it).
+ */
+function createLabel(
+  ctx: CurationContext,
+  input: RecipeInput,
+  slug: string,
+): Promise<PageNutrition | undefined> {
   if (!input.nutrition) return Promise.resolve(undefined);
   return verifyPageLabel(input.nutrition, {
     source: input.source,
     name: input.name,
+    others: othersCiting(ctx.contentDirectory, { except: [slug] }),
   });
 }
 
@@ -417,6 +428,8 @@ function createLabel(input: RecipeInput): Promise<PageNutrition | undefined> {
  * the patch moves the recipe to another source page (then it is dropped).
  */
 function updateLabel(
+  ctx: CurationContext,
+  currentSlug: string,
   current: Recipe,
   patch: RecipePatch,
 ): Promise<PageNutrition | null | undefined> {
@@ -427,6 +440,7 @@ function updateLabel(
     source:
       patch.source === null ? undefined : (patch.source ?? current.source),
     name: patch.name ?? current.name,
+    others: othersCiting(ctx.contentDirectory, { except: [currentSlug] }),
   });
 }
 
@@ -506,7 +520,7 @@ export async function createRecipe(
   const slug = resolveCreateSlug(input);
   const date = input.date ?? Date.now();
   /* 59b: a sent label is the source page's, read again — or refused. */
-  const label = pageNutrition ?? (await createLabel(input));
+  const label = pageNutrition ?? (await createLabel(ctx, input, slug));
   const { data, uploads, warnings } = await buildRecipeWrite(input, {
     date,
     ...(fetchImage ? { fetchImage } : {}),
@@ -603,7 +617,7 @@ export async function updateRecipe(
   /* 59b: a sent label is the source page's, read again — or refused; a
    * patch that moves the recipe off its page drops the old page's. The
    * page is read here, before the write lock is taken. */
-  const label = await updateLabel(current, patch);
+  const label = await updateLabel(ctx, currentSlug, current, patch);
   const { data, uploads, warnings } = await buildRecipeWrite(patch, {
     date,
     current,
@@ -666,21 +680,26 @@ export type SetPageLabelOutcome =
   /** It has a label already (written since its page was read). */
   | "has-label"
   /** Its source is another page now. */
-  | "moved";
+  | "moved"
+  /** Its name changed: the page's recipe was picked by the old one. */
+  | "renamed"
+  /** It is a drink now, which takes no page label (the backfill's food). */
+  | "drink";
 
 /**
  * Store a label code read off a recipe's source page (59b, the backfill's
  * apply): `nutrition` and nothing else — the stored record as it is, with
  * the label laid on, no uploads, no text normalised — so the commit's diff
  * is the label alone. The page was read before this is called (never under
- * the write lock); a recipe that changed meanwhile — gone, labelled, or
- * moved to another source page — is left as it is and said.
+ * the write lock); a recipe that changed meanwhile — gone, labelled, moved
+ * to another source page, renamed (its page's node was picked by its name),
+ * or made a drink — is left as it is and said.
  */
 export async function setPageLabel(
   ctx: CurationContext,
   slug: string,
   label: PageNutrition,
-  { sourceUrl }: { sourceUrl: string },
+  { sourceUrl, name }: { sourceUrl: string; name: string | undefined },
 ): Promise<SetPageLabelOutcome> {
   const checked = checkPageNutrition(label);
   if (!checked) {
@@ -699,6 +718,8 @@ export async function setPageLabel(
   if (current.nutrition) return "has-label";
   const now = sourceUrlKey(current.source?.url ?? "");
   if (!now || now !== sourceUrlKey(sourceUrl)) return "moved";
+  if ((current.name ?? "") !== (name ?? "")) return "renamed";
+  if (isDrinkRecipe(current)) return "drink";
   const result = await updateContent<Recipe, RecipeEntryValue, RecipeEntryKey>({
     config: recipeContentConfig,
     slug,
@@ -760,7 +781,7 @@ export async function previewCreateRecipe(
   const slug = resolveCreateSlug(input);
   const date = input.date ?? Date.now();
   /* 59b: a dry run checks a sent label as the write would. */
-  const label = await createLabel(input);
+  const label = await createLabel(ctx, input, slug);
   const { data, image, warnings } = await buildRecipeWrite(input, {
     date,
     probe: true,
@@ -799,7 +820,7 @@ export async function previewUpdateRecipe(
     throw new ValidationError(`"${patch.slug}" does not slugify to anything.`);
   }
   const date = patch.date ?? current.date ?? Date.now();
-  const label = await updateLabel(current, patch);
+  const label = await updateLabel(ctx, currentSlug, current, patch);
   const { data, image, warnings } = await buildRecipeWrite(patch, {
     date,
     current,

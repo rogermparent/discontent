@@ -11,8 +11,9 @@ import {
   labelDifference,
   pageNutritionFromText,
   pageNutritionOf,
+  atwaterKcal,
   readNutrientValue,
-  savedPageNutrition,
+  resolveAmbiguous,
   type PageNutrition,
 } from "recipe-website-common/util/pageNutrition";
 import {
@@ -113,12 +114,6 @@ describe("readNutrientValue: schema.org strings in 58a's units", () => {
     ["under 1g", "g", 0.5],
     ["<5 mg", "mg", 2.5],
     ["< 0.5 g", "g", 0.25],
-    /* 59b (c03): "1.200 kcal" can't be 1.2 a serving, so it is 1,200 —
-       in kJ too; one that can't be thousands (past the cap) is a decimal. */
-    ["1.200 kcal", "kcal", 1200],
-    ["1.250", "kcal", 1250],
-    ["5.021 kJ", "kcal", 1200],
-    ["12.500 kcal", "kcal", 12.5],
     /* A decimal comma reads as before. */
     ["1,5 g", "g", 1.5],
     /* Grams were never ambiguous: "1.200 g" is 1.2 g. */
@@ -138,12 +133,15 @@ describe("readNutrientValue: schema.org strings in 58a's units", () => {
     ["13 %DV", "g"],
     ["100 %", "g"],
     ["13 % DV", "mg"],
-    /* "1.200 mg" alone is either: only the block can settle it (59b,
-       `pageNutritionOf`), so a value by itself doesn't read. Nor do calories
-       both of whose readings could be a serving's ("5.000"), nor a bound
-       on an ambiguous number. */
+    /* "1.200 mg" or "1.200 kcal" alone is either: only the block can
+       settle it, by the label's other values (59b, `pageNutritionOf`), so
+       a value by itself doesn't read. Nor does a bound on an ambiguous
+       number. */
     ["1.200 mg", "mg"],
-    ["5.000 kcal", "kcal"],
+    ["1.200 kcal", "kcal"],
+    ["1.250", "kcal"],
+    ["5.021 kJ", "kcal"],
+    ["12.500 kcal", "kcal"],
     ["<1.200 mg", "mg"],
     /* Grams of calories: another kind of unit. */
     ["9 g", "kcal"],
@@ -190,7 +188,8 @@ describe("pageNutritionOf: a JSON-LD block, checked", () => {
         {
           calories: "1.200 kcal",
           fatContent: "45 g",
-          carbohydrateContent: "80 g",
+          carbohydrateContent: "120 g",
+          proteinContent: "60 g",
           sodiumContent: "1.200 mg",
           potassiumContent: "2.500 mg",
           /* 1,200 mg of iron is past its cap: the decimal reading. */
@@ -201,9 +200,11 @@ describe("pageNutritionOf: a JSON-LD block, checked", () => {
         READ_AT,
       )?.perServing,
     ).toEqual({
+      /* The macros come to 4·120 + 4·60 + 9·45 = 1,125: 1,200 is 7% off. */
       kcal: 1200,
       fat: 45,
-      carbs: 80,
+      carbs: 120,
+      protein: 60,
       sodium: 1200,
       potassium: 2500,
       iron: 1.2,
@@ -227,6 +228,99 @@ describe("pageNutritionOf: a JSON-LD block, checked", () => {
       pageNutritionOf({ sodiumContent: "1.200 g", calories: "200" }, READ_AT)
         ?.perServing,
     ).toEqual({ kcal: 200, sodium: 1200 });
+  });
+
+  it('settles "1.200 kcal" by the label\'s macros, or drops it (59b review)', () => {
+    const MACROS = {
+      fatContent: "20 g",
+      carbohydrateContent: "40 g",
+      proteinContent: "10 g",
+    };
+    /* 20 g fat, 40 g carbohydrate, 10 g protein come to 380 kcal: neither
+       12.5 nor 12,500 is within 30% of it, so it is dropped. */
+    expect(atwaterKcal({ fat: 20, carbs: 40, protein: 10 })).toBe(380);
+    expect(
+      pageNutritionOf({ calories: "12.500 kcal", ...MACROS }, READ_AT)
+        ?.perServing,
+    ).toEqual({ fat: 20, carbs: 40, protein: 10 });
+    /* The closest reading within 30% is taken — a decimal one too. */
+    expect(
+      pageNutritionOf(
+        {
+          calories: "1.250 kcal",
+          fatContent: "50 g",
+          carbohydrateContent: "140 g",
+          proteinContent: "45 g",
+        },
+        READ_AT,
+      )?.perServing.kcal,
+    ).toBe(1250);
+    expect(
+      pageNutritionOf(
+        {
+          calories: "1.200 kcal",
+          fatContent: "0 g",
+          carbohydrateContent: "0.3 g",
+          proteinContent: "0 g",
+        },
+        READ_AT,
+      )?.perServing.kcal,
+    ).toBe(1.2);
+    /* kJ converted first: 5.021 kJ is 1.2 or 1,200 kcal. */
+    expect(
+      pageNutritionOf(
+        {
+          calories: "5.021 kJ",
+          fatContent: "50 g",
+          carbohydrateContent: "130 g",
+          proteinContent: "40 g",
+        },
+        READ_AT,
+      )?.perServing.kcal,
+    ).toBe(1200);
+    /* 31% off the macros is too far: dropped. */
+    expect(
+      resolveAmbiguous("kcal", [1.2, 1200], { estimate: 1200 / 1.31 }),
+    ).toBe(undefined);
+    expect(resolveAmbiguous("kcal", [1.2, 1200], { estimate: 1000 })).toBe(
+      1200,
+    );
+    /* Without all three macros a "1.200 kcal" says nothing either way:
+       dropped (Dc5 as before). */
+    expect(
+      pageNutritionOf({ calories: "1.200 kcal" }, READ_AT),
+    ).toBeUndefined();
+    expect(
+      pageNutritionOf(
+        {
+          calories: "1.200 kcal",
+          fatContent: "45 g",
+          carbohydrateContent: "80 g",
+        },
+        READ_AT,
+      )?.perServing,
+    ).toEqual({ fat: 45, carbs: 80 });
+    expect(resolveAmbiguous("kcal", [1.2, 1200])).toBe(undefined);
+  });
+
+  it('drops a "1.200 mg" of cholesterol: neither reading is sure (59b review)', () => {
+    /* 1.2 mg and 1,200 mg are both under the cap, and cholesterol is no
+       nutrient every dish has (a vegan one has none, six eggs 1,100 mg):
+       dropped, even on a dish. */
+    expect(
+      pageNutritionOf(
+        {
+          calories: "450",
+          fatContent: "20 g",
+          cholesterolContent: "1.200 mg",
+          sodiumContent: "1.200 mg",
+        },
+        READ_AT,
+      )?.perServing,
+    ).toEqual({ kcal: 450, fat: 20, sodium: 1200 });
+    expect(
+      resolveAmbiguous("cholesterol", [1.2, 1200], { dish: true }),
+    ).toBeUndefined();
   });
 
   it('reads "<1 g" as 0.5, marked, and counts it as 0.5 (59b, c03)', () => {
@@ -376,21 +470,6 @@ describe("checkPageNutrition: a stored or posted label", () => {
     expect(pageNutritionFromText(undefined)).toBeUndefined();
     expect(pageNutritionFromText("{not json")).toBeUndefined();
     expect(pageNutritionFromText('{"source":"model"}')).toBeUndefined();
-  });
-
-  it("a form's create takes the posted label; an update keeps the stored one", () => {
-    expect(
-      savedPageNutrition({ kind: "create", posted: KATSUDON_LABEL }),
-    ).toEqual(KATSUDON_LABEL);
-    expect(
-      savedPageNutrition({ kind: "create", posted: undefined }),
-    ).toBeUndefined();
-    expect(
-      savedPageNutrition({ kind: "update", stored: KATSUDON_LABEL }),
-    ).toEqual(KATSUDON_LABEL);
-    expect(savedPageNutrition({ kind: "update", stored: undefined })).toBe(
-      undefined,
-    );
   });
 });
 

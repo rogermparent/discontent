@@ -142,7 +142,10 @@ export type PageReading =
   | { status: "failed"; why: string }
   | { status: "no-recipe" }
   | { status: "no-label" }
-  /** 59b: several recipes on the page, none named as this one. */
+  /**
+   * 59b: several recipes on the page, none named as this one — or its
+   * recipe can't be told to be this one (others cite the page).
+   */
   | { status: "which"; why: string }
   | { status: "label"; nutrition: PageNutrition };
 

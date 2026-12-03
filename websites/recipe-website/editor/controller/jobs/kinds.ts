@@ -502,7 +502,11 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
       corpus,
       /* 59b: the picks come from the browser, so a label is checked
        * against its page (the form's own reading of it) before it is kept. */
-      await checkedPickLabels(spec.picks, { url: spec.url, job }),
+      await checkedPickLabels(spec.picks, {
+        url: spec.url,
+        contentDirectory: corpus.contentDirectory,
+        job,
+      }),
       {
         total: spec.total,
         ...(spec.siblings ? { siblings: spec.siblings } : {}),

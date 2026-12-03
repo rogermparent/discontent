@@ -16,13 +16,22 @@
  *
  * - the values differ beyond rounding, or name a nutrient the page doesn't;
  * - the recipe has no source page (none, not a web page, or a video);
- * - the page publishes no label (or no recipe, or several and none is this
- *   one);
+ * - the page publishes no label (or no recipe);
+ * - the page's recipe can't be told to be this one (`pickPageLabel`): a
+ *   label is stored only for a node named as this recipe, or for a page's
+ *   only node when no other recipe in the repo cites that page — so a
+ *   component split off a one-recipe page (lemon-glaze beside lemon-cake)
+ *   never takes the whole page's label;
  * - the page couldn't be read ("try again").
  *
  * A page read by this process in the last half hour is not asked again:
  * its reading stands (`pageLabelMemo.ts`).
  */
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import type { Recipe } from "recipe-website-common/controller/types";
+import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
+import { dishWords, sameDish } from "recipe-website-common/util/dishNames";
 import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import {
   PAGE_NUTRIENTS,
@@ -112,16 +121,22 @@ export function labelDifferences(
   return out;
 }
 
-/** A recipe's name as two are compared: letters and digits, no "recipe". */
-function nameKey(name: string | undefined): string {
-  return (name ?? "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .replace(/\brecipe\b/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+/**
+ * How closely a recipe's name is a page node's (`dishNames.ts`, De17):
+ * 2 the same words (noise words, a plural's "s" and parentheses aside), 1
+ * the same dish (`sameDish`), 0 another dish or no name.
+ */
+function nameCloseness(
+  recipe: string | undefined,
+  node: string | undefined,
+): 0 | 1 | 2 {
+  if (!recipe?.trim() || !node?.trim()) return 0;
+  const a = dishWords(recipe);
+  const b = dishWords(node);
+  if (a.size > 0 && a.size === b.size && [...a].every((word) => b.has(word))) {
+    return 2;
+  }
+  return sameDish(recipe, node) ? 1 : 0;
 }
 
 /** What a source page said about a recipe's label. */
@@ -131,45 +146,195 @@ export type SourceLabelReading =
   | { status: "no-recipe" }
   /** Several recipes on the page, and none is this one by name. */
   | { status: "which"; names: string[] }
+  /**
+   * The page's recipe (`node`) can't be told to be this one: its name isn't
+   * this recipe's and other recipes cite the page (or who cites it isn't
+   * known), or another recipe citing the page is named as it too.
+   */
+  | { status: "ambiguous"; node?: string; others: string[]; why: string }
   | { status: "failed"; why: string };
 
 /**
- * The page's recipe that is this one: the only one, or the one named as
- * this one; with values sent, else the one whose label they match.
+ * The page's recipe that is this one (59b review, D2). A node is this
+ * recipe's when:
+ *
+ * - its name is this recipe's (`nameCloseness`: the same words, else the
+ *   same dish) — the closest when several are; on a page of several named
+ *   alike, the one whose label the sent values match — and no other recipe
+ *   citing the page (`others`) is named as it as closely; or
+ * - it is the page's only Recipe node and no other recipe cites the page
+ *   (`others` known and empty).
+ *
+ * Else `which` (several nodes, none named as this one) or `ambiguous` (one
+ * that can't be told to be this one's). A node with no label is `no-label`
+ * either way: there is nothing to store. `others`: the names of the other
+ * recipes in the repo citing the same page; `undefined` when not known,
+ * which leaves only a name match.
  */
 export function pickPageLabel(
   nodes: readonly PageNodeLabel[],
   {
     name,
     posted,
-  }: { name?: string; posted?: Pick<PostedPageLabel, "perServing"> },
+    others,
+  }: {
+    name?: string;
+    posted?: Pick<PostedPageLabel, "perServing">;
+    others?: readonly string[];
+  },
 ): SourceLabelReading {
   if (nodes.length === 0) return { status: "no-recipe" };
-  let chosen: PageNodeLabel | undefined;
-  if (nodes.length === 1) {
-    chosen = nodes[0];
-  } else {
-    const key = nameKey(name);
-    const named = key ? nodes.filter((node) => nameKey(node.name) === key) : [];
-    if (named.length === 1) {
-      chosen = named[0];
-    } else if (posted) {
-      chosen = nodes.find(
-        (node) =>
+  const allNames = () =>
+    nodes.map((node, index) => node.name ?? `recipe ${index + 1}`);
+  const scored = nodes.map((node) => ({
+    node,
+    closeness: nameCloseness(name, node.name),
+  }));
+  const best = Math.max(...scored.map((each) => each.closeness));
+  let chosen: { node: PageNodeLabel; closeness: number } | undefined;
+  if (best > 0) {
+    let named = scored.filter((each) => each.closeness === best);
+    if (named.length > 1 && posted) {
+      named = named.filter(
+        ({ node }) =>
           node.nutrition &&
           labelDifferences(posted, node.nutrition).length === 0,
       );
     }
-    if (!chosen) {
-      return {
-        status: "which",
-        names: nodes.map((node, index) => node.name ?? `recipe ${index + 1}`),
-      };
+    if (named.length !== 1) return { status: "which", names: allNames() };
+    chosen = named[0];
+  } else if (nodes.length > 1) {
+    return { status: "which", names: allNames() };
+  }
+
+  const node = chosen?.node ?? nodes[0];
+  if (!node.nutrition) return { status: "no-label" };
+  if (chosen) {
+    /* Named as this one: unless another recipe citing the page is named as
+     * it as closely (lemon-cake and lemon-glaze against "Lemon Cake with
+     * Lemon Glaze"). */
+    const closeness = chosen.closeness;
+    const rivals = (others ?? []).filter(
+      (other) => nameCloseness(other, node.name) >= closeness,
+    );
+    if (rivals.length === 0) {
+      return { status: "label", nutrition: node.nutrition };
+    }
+    return {
+      status: "ambiguous",
+      ...(node.name ? { node: node.name } : {}),
+      others: rivals,
+      why: `the page's recipe "${node.name ?? ""}" is named as ${rivals.length === 1 ? "another recipe" : "other recipes"} citing the page too (${rivals.join(", ")})`,
+    };
+  }
+  /* The page's only node, not named as this one: this recipe's only when no
+   * other recipe cites the page. */
+  if (others !== undefined && others.length === 0) {
+    return { status: "label", nutrition: node.nutrition };
+  }
+  return {
+    status: "ambiguous",
+    ...(node.name ? { node: node.name } : {}),
+    others: [...(others ?? [])],
+    why:
+      others === undefined
+        ? `the page's recipe "${node.name ?? ""}" isn't named as this one`
+        : `the page's recipe "${node.name ?? ""}" isn't named as this one, and ${others.length === 1 ? "another recipe cites" : `${others.length} other recipes cite`} the page (${others.join(", ")})`,
+  };
+}
+
+/** A recipe as read off disk (no index opened, F30). */
+export interface RecipeFile {
+  slug: string;
+  recipe: Recipe;
+}
+
+/** Every recipe's data file, read off disk (no index opened, F30). */
+export async function readRecipeFiles(
+  contentDirectory: string,
+): Promise<RecipeFile[]> {
+  const dataDir = path.join(
+    contentDirectory,
+    recipeContentConfig.dataDirectory,
+  );
+  let slugs: string[];
+  try {
+    slugs = (await readdir(/*turbopackIgnore: true*/ dataDir)).sort();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const recipes: RecipeFile[] = [];
+  for (const slug of slugs) {
+    try {
+      recipes.push({
+        slug,
+        recipe: JSON.parse(
+          await readFile(
+            /*turbopackIgnore: true*/ path.join(
+              dataDir,
+              slug,
+              recipeContentConfig.dataFilename,
+            ),
+            "utf8",
+          ),
+        ) as Recipe,
+      });
+    } catch {
+      /* Not a recipe directory. */
     }
   }
-  return chosen.nutrition
-    ? { status: "label", nutrition: chosen.nutrition }
-    : { status: "no-label" };
+  return recipes;
+}
+
+/**
+ * The recipes citing each page (by `pageKey`): their slugs and names — who
+ * else a label's page belongs to.
+ */
+export function citersByPage(
+  recipes: readonly RecipeFile[],
+): Map<string, { slug: string; name: string }[]> {
+  const out = new Map<string, { slug: string; name: string }[]>();
+  for (const { slug, recipe } of recipes) {
+    const key = pageKey(recipe.source);
+    if (!key) continue;
+    const list = out.get(key) ?? [];
+    list.push({ slug, name: recipe.name ?? slug });
+    out.set(key, list);
+  }
+  return out;
+}
+
+/**
+ * Who else cites a page, as a label check asks it (`ReadSourceLabelOptions
+ * .others`): the names of the recipes in `contentDirectory` whose source is
+ * that page, but those in `except` (the recipe written, by its slugs), plus
+ * `extra` (recipes written alongside it, not yet on disk). Read only when
+ * the page has a label to give.
+ */
+export function othersCiting(
+  contentDirectory: string,
+  {
+    except = [],
+    extra = [],
+  }: {
+    except?: readonly string[];
+    extra?: readonly { url?: string; name?: string }[];
+  } = {},
+): (url: string) => Promise<string[]> {
+  return async (url) => {
+    const key = pageKey({ url });
+    const onDisk = (await readRecipeFiles(contentDirectory)).filter(
+      ({ slug, recipe }) =>
+        !except.includes(slug) && pageKey(recipe.source) === key,
+    );
+    return [
+      ...onDisk.map(({ slug, recipe }) => recipe.name ?? slug),
+      ...extra
+        .filter((each) => pageKey(each) === key)
+        .map((each) => each.name ?? "an unnamed recipe"),
+    ];
+  };
 }
 
 /** The page a recipe's source names, when it is one a label can come from. */
@@ -188,10 +353,16 @@ export function labelSourceUrl(
 }
 
 export interface ReadSourceLabelOptions {
-  /** The recipe's name: picks the node on a page of several. */
+  /** The recipe's name: picks the page's node (`pickPageLabel`). */
   name?: string;
-  /** The values sent: pick the node they match when names don't. */
+  /** The values sent: pick among nodes named alike. */
   posted?: Pick<PostedPageLabel, "perServing">;
+  /**
+   * The other recipes citing the page (`pickPageLabel`'s `others`), or how
+   * to find them (`othersCiting`), asked only when the page has a label.
+   * Left out, a node must be named as this recipe.
+   */
+  others?: readonly string[] | ((url: string) => Promise<readonly string[]>);
   job?: JobRun;
   /** A page read in the last half hour stands (`pageLabelMemo.ts`). */
   memo?: boolean;
@@ -208,15 +379,26 @@ export interface ReadSourceLabelOptions {
  */
 export async function readSourceLabel(
   url: string,
-  { name, posted, job, memo = true, tier }: ReadSourceLabelOptions = {},
+  { name, posted, others, job, memo = true, tier }: ReadSourceLabelOptions = {},
 ): Promise<SourceLabelReading> {
+  const pick = async (nodes: readonly PageNodeLabel[]) =>
+    pickPageLabel(nodes, {
+      name,
+      posted,
+      ...(others === undefined ||
+      !nodes.some((node) => node.nutrition !== undefined)
+        ? {}
+        : {
+            others: typeof others === "function" ? await others(url) : others,
+          }),
+    });
   const recent = memo ? recentPageLabels(url) : undefined;
   if (recent) {
     jobContext(job).log.info(
       "label.recent",
       `${url}: the page as read ${Math.round((Date.now() - recent.readAt) / 1000)} s ago`,
     );
-    return pickPageLabel(recent.nodes, { name, posted });
+    return pick(recent.nodes);
   }
   const [{ pacedRequest }, { fetchPageStep, parsePage }] = await Promise.all([
     import("./sitePacing"),
@@ -239,7 +421,7 @@ export async function readSourceLabel(
     const nodes = pageNodeLabels(url, parsed, readAt);
     /* `parsePage` remembered it too; with `memo: false` this is the read. */
     rememberPageLabels([url, page.finalUrl], { readAt, nodes });
-    return pickPageLabel(nodes, { name, posted });
+    return await pick(nodes);
   } catch (error) {
     if (run.signal?.aborted || error instanceof UrlRefusedError) throw error;
     return {
@@ -259,8 +441,14 @@ export async function verifyPageLabel(
   {
     source,
     name,
+    others,
     job,
-  }: { source?: { url?: string }; name?: string; job?: JobRun },
+  }: {
+    source?: { url?: string };
+    name?: string;
+    others?: ReadSourceLabelOptions["others"];
+    job?: JobRun;
+  },
 ): Promise<PageNutrition> {
   const where = labelSourceUrl(source);
   if ("refused" in where) {
@@ -268,7 +456,12 @@ export async function verifyPageLabel(
       `A page label is read off the recipe's source page, and ${where.refused}: nothing was written. Set source.url to the page that publishes the label, or leave nutrition out.`,
     );
   }
-  const reading = await readSourceLabel(where.url, { name, posted, job });
+  const reading = await readSourceLabel(where.url, {
+    name,
+    posted,
+    ...(others !== undefined ? { others } : {}),
+    job,
+  });
   switch (reading.status) {
     case "failed":
       throw new ImportError(
@@ -284,7 +477,11 @@ export async function verifyPageLabel(
       );
     case "which":
       throw new ValidationError(
-        `The source page ${where.url} has several recipes (${reading.names.join(", ")}), none named "${name ?? ""}" and none with these values: nothing was written.`,
+        `The source page ${where.url} has several recipes (${reading.names.join(", ")}), and none is named "${name ?? ""}" (or several are, and these values don't tell which): nothing was written.`,
+      );
+    case "ambiguous":
+      throw new ValidationError(
+        `The source page ${where.url}'s nutrition label can't be told to be this recipe's: ${reading.why}. A page label is stored only for the page's recipe named as this one, or for a page no other recipe cites: nothing was written.`,
       );
     case "label": {
       const differences = labelDifferences(posted, reading.nutrition);
@@ -316,6 +513,7 @@ export async function labelForWrite({
   storedSource,
   source,
   name,
+  others,
   job,
 }: {
   posted: PostedPageLabel | undefined;
@@ -326,6 +524,8 @@ export async function labelForWrite({
   /** The source page after the write. */
   source: { url?: string } | undefined;
   name?: string;
+  /** The other recipes citing the page (`ReadSourceLabelOptions.others`). */
+  others?: ReadSourceLabelOptions["others"];
   job?: JobRun;
 }): Promise<PageNutrition | null | undefined> {
   const before = stored ? checkPageNutrition(stored) : undefined;
@@ -335,7 +535,12 @@ export async function labelForWrite({
   if (before && !moved && labelDifferences(posted, before).length === 0) {
     return undefined;
   }
-  return verifyPageLabel(posted, { source, name, job });
+  return verifyPageLabel(posted, {
+    source,
+    name,
+    ...(others !== undefined ? { others } : {}),
+    job,
+  });
 }
 
 /**
@@ -347,9 +552,15 @@ export async function labelForWrite({
  */
 export async function checkedPickLabels(
   picks: readonly BatchPick[],
-  { url, job }: { url?: string; job?: JobRun },
+  {
+    url,
+    contentDirectory,
+    job,
+  }: { url?: string; contentDirectory?: string; job?: JobRun },
 ): Promise<BatchPick[]> {
   const out: BatchPick[] = [];
+  const sourceOf = (pick: BatchPick) =>
+    pick.recipe.source?.url ? pick.recipe.source : { url };
   for (const pick of picks) {
     const { nutrition, ...recipe } = pick.recipe;
     if (nutrition === undefined) {
@@ -360,9 +571,28 @@ export async function checkedPickLabels(
     let label: PageNutrition | undefined;
     if (posted) {
       try {
+        /* Who else cites the page: the repo's recipes and the batch's
+         * other picks (not yet on disk). Without the repo, a name match. */
+        const extra = picks
+          .filter((other) => other !== pick)
+          .map((other) => ({
+            url: sourceOf(other).url,
+            ...(other.recipe.name ? { name: other.recipe.name } : {}),
+          }));
         label = await verifyPageLabel(posted, {
-          source: recipe.source?.url ? recipe.source : { url },
+          source: sourceOf(pick),
           ...(recipe.name ? { name: recipe.name } : {}),
+          ...(contentDirectory
+            ? {
+                others: othersCiting(contentDirectory, {
+                  /* A pick's own slug (a retry's overwrite) is replaced. */
+                  except: picks.flatMap((each) =>
+                    each.slug ? [each.slug] : [],
+                  ),
+                  extra,
+                }),
+              }
+            : {}),
           job,
         });
       } catch (error) {
@@ -386,6 +616,7 @@ export async function checkedPickLabels(
   return out;
 }
 
+/** A source's page, as "the same page" is told (`sourceUrlKey`). */
 function pageKey(source: { url?: string } | undefined): string {
   const url = source?.url?.trim() ?? "";
   return sourceUrlKey(url) ?? url;

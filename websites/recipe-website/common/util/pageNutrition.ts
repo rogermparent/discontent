@@ -21,8 +21,9 @@
  *   value left is no block.
  * - **"<1 g" and "1.200 kcal" read** (59b, Roger's c03; amends Dc5): a
  *   "less than" is half its bound, marked `lessThan`, and shown as written;
- *   a European thousands dot is read as thousands when the decimal reading
- *   can't be a serving's (`resolveAmbiguous`).
+ *   a European thousands dot is read by the label's other values: calories
+ *   by the reading nearest its macros, mg nutrients by the one a serving
+ *   can hold (`resolveAmbiguous`).
  * - **Never preferred silently** (D3's honesty): the panel shows both, and
  *   calories more than `LABELS_DIFFER` apart are said to differ.
  *
@@ -264,37 +265,73 @@ export function readNutrientReading(
 }
 
 /**
- * Below this, a "1.200"'s decimal reading can't be a serving's: 1.2 kcal,
- * or 1.2 mg of sodium in a dish with calories (59b, c03).
+ * Below this, a "1.200"'s decimal reading can't be a serving's: 1.2 mg of
+ * sodium in a dish (59b, c03).
  */
 export const AMBIGUOUS_FLOOR = 5;
 
-/** The mg nutrients a real dish has more than a few milligrams of. */
-const DISH_MG: readonly PageNutrient[] = [
-  "sodium",
-  "potassium",
-  "calcium",
-  "cholesterol",
-];
+/**
+ * The mg nutrients a real dish has more than a few milligrams of.
+ * Cholesterol isn't one (59b review): a dish without eggs, meat or dairy
+ * has next to none, and one with 1,200 mg a serving is past six eggs, so a
+ * "1.200 mg" of cholesterol is neither surely and is dropped.
+ */
+const DISH_MG: readonly PageNutrient[] = ["sodium", "potassium", "calcium"];
 
 /**
- * A "1.200" settled (59b, Roger's c03): of its two readings, the one a
- * serving can hold. A reading can't be held when it passes the nutrient's
- * cap, or — the decimal one — when it is under `AMBIGUOUS_FLOOR` for
- * calories, or for sodium, potassium, calcium or cholesterol on a label
- * whose other values say it is a dish (`dish`). Exactly one left is the
- * value; both or neither is no value, as before.
+ * How far a "1.200 kcal" reading may be from the label's own macros
+ * (`atwaterKcal`) and still be taken: 30% of the estimate (59b review).
+ */
+export const ATWATER_TOLERANCE = 0.3;
+
+/**
+ * The calories a label's macros come to (Atwater's 4·carbohydrate +
+ * 4·protein + 9·fat), when it states all three; `undefined` otherwise, or
+ * when they come to nothing.
+ */
+export function atwaterKcal(
+  values: Partial<Record<PageNutrient, number>>,
+): number | undefined {
+  const { fat, carbs, protein } = values;
+  if (fat === undefined || carbs === undefined || protein === undefined) {
+    return undefined;
+  }
+  const kcal = 4 * carbs + 4 * protein + 9 * fat;
+  return kcal > 0 ? kcal : undefined;
+}
+
+/**
+ * A "1.200" settled (59b, Roger's c03; the review's rule):
+ *
+ * - **Calories**: the reading closest to the label's macros
+ *   (`estimate`, `atwaterKcal`), when it is within `ATWATER_TOLERANCE` of
+ *   them and under the cap. A label without all three macros says nothing
+ *   either way, so its "1.200 kcal" is dropped, as before (58c's Dc5).
+ * - **mg nutrients**: the one reading a serving can hold. A reading can't
+ *   be held when it passes the nutrient's cap, or — the decimal one — when
+ *   it is under `AMBIGUOUS_FLOOR` for sodium, potassium or calcium on a
+ *   label whose other values say it is a dish (`dish`). Exactly one left is
+ *   the value; both or neither is no value.
  */
 export function resolveAmbiguous(
   nutrient: PageNutrient,
   [decimal, thousands]: [number, number],
-  { dish = false }: { dish?: boolean } = {},
+  { dish = false, estimate }: { dish?: boolean; estimate?: number } = {},
 ): number | undefined {
   const max = PAGE_NUTRIENT_MAX[nutrient];
+  if (nutrient === "kcal") {
+    if (estimate === undefined || !(estimate > 0)) return undefined;
+    const near = [decimal, thousands]
+      .filter(
+        (value) =>
+          value <= max &&
+          Math.abs(value - estimate) <= ATWATER_TOLERANCE * estimate,
+      )
+      .sort((a, b) => Math.abs(a - estimate) - Math.abs(b - estimate));
+    return near[0];
+  }
   const tooSmall =
-    nutrient === "kcal" || (dish && DISH_MG.includes(nutrient))
-      ? decimal < AMBIGUOUS_FLOOR
-      : false;
+    dish && DISH_MG.includes(nutrient) ? decimal < AMBIGUOUS_FLOOR : false;
   const decimalFits = decimal <= max && !tooSmall;
   const thousandsFits = thousands <= max;
   if (decimalFits === thousandsFits) return undefined;
@@ -304,10 +341,10 @@ export function resolveAmbiguous(
 /**
  * One schema.org value in `unit`: "250 kcal", "250 calories", "9 g",
  * "320mg", "1,200 mg", "0.4 g" of sodium (400 mg), "1046 kJ", a bare number
- * (the nutrient's own unit); "<1 g" as 0.5 (59b), and "1.200 kcal" as
- * 1,200 (a serving's calories can't be 1.2). `undefined` for what doesn't
- * read: "a pinch", "1/2 g", a unit of another kind ("9 g" of calories), and
- * a "1.200 mg" — which only the block can settle (`pageNutritionOf`).
+ * (the nutrient's own unit); "<1 g" as 0.5 (59b). `undefined` for what
+ * doesn't read: "a pinch", "1/2 g", a unit of another kind ("9 g" of
+ * calories), and a "1.200 kcal" or "1.200 mg" — which only the block can
+ * settle, by the label's other values (`pageNutritionOf`).
  */
 export function readNutrientValue(
   raw: unknown,
@@ -315,10 +352,7 @@ export function readNutrientValue(
 ): number | undefined {
   const reading = readNutrientReading(raw, unit);
   if (!reading) return undefined;
-  if ("value" in reading) return reading.value;
-  return unit === "kcal"
-    ? resolveAmbiguous("kcal", reading.ambiguous)
-    : undefined;
+  return "value" in reading ? reading.value : undefined;
 }
 
 /* ------------------------------------------------------------------ */
@@ -419,10 +453,14 @@ export function pageNutritionOf(
     values[nutrient] = reading.value;
     if (reading.lessThan) lessThan[nutrient] = true;
   }
-  /* 59b: a "1.200" settled — calories first, since they say whether the
-     label is a dish's, which settles sodium and the like. */
+  /* 59b: a "1.200" settled — calories first, by the label's macros (grams
+     are never ambiguous), since they say whether the label is a dish's,
+     which settles sodium and the like. */
   const settle = (nutrient: PageNutrient, pair: [number, number]) => {
-    const value = resolveAmbiguous(nutrient, pair, { dish: isDish(values) });
+    const value = resolveAmbiguous(nutrient, pair, {
+      dish: isDish(values),
+      estimate: atwaterKcal(bounded(values)),
+    });
     if (value !== undefined) values[nutrient] = value;
   };
   for (const [nutrient, pair] of ambiguous) {
@@ -517,22 +555,6 @@ export function pageNutritionFromText(
   } catch {
     return undefined;
   }
-}
-
-/**
- * What a form save stores (58c): a create takes the posted label (the
- * import's, from the hidden field); an update keeps the stored one, so the
- * form never changes it and a tab opened before it was stored can't drop
- * it.
- */
-export function savedPageNutrition(
-  save:
-    | { kind: "create"; posted: PageNutrition | undefined }
-    | { kind: "update"; stored: unknown },
-): PageNutrition | undefined {
-  return save.kind === "create"
-    ? checkPageNutrition(save.posted)
-    : checkPageNutrition(save.stored);
 }
 
 /* ------------------------------------------------------------------ */
