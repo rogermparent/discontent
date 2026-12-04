@@ -1071,5 +1071,11 @@ Closed 2026-12-03 (main `d20d941d`).
 rows; four ask a question: a dinners-only plan's share of the default,
 whole-batch page labels, retrying the 52 refused pages, and k01 above).
 
+**Roger's answers (2026-12-04):** all 21 OK. Notes on a03 ("allow for
+overriding weights with variants") and c01 ("should be able to configure
+it"); yes to c04 (a dinners-only plan's 600–800 kcal a dinner) and k01
+("ones that use X" is a must); b05 and b06 stay as built. Built in epic 60
+(`agent-epic-60.md`).
+
 **Roger's steps:** the Pi deploy when he likes (`pnpm deploy:pi`); nothing
 else.
