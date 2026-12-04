@@ -22,6 +22,7 @@ import {
 } from "@discontent/component-library/components/ui/select";
 import type { NutritionDefaultRow } from "recipe-editor/controller/curation/conversions";
 import { setNutritionDefaultAction } from "./conversionsActions";
+import { KindWeightsEditor } from "./KindWeightsEditor";
 
 export function PlainNamesEditor({
   initialRows,
@@ -71,7 +72,8 @@ export function PlainNamesEditor({
           What a line counts as when it names only the food. A line that says
           its kind (&ldquo;unsalted butter&rdquo;, &ldquo;2% milk&rdquo;,
           &ldquo;85/15 ground beef&rdquo;) is that kind whatever you choose
-          here.
+          here. A kind weighs what the plain name does unless you give it its
+          own weights under Weights.
         </p>
       </div>
       <ul className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
@@ -116,6 +118,16 @@ export function PlainNamesEditor({
                   {chosen.source}
                 </span>
               ) : null}
+              {/* 60c: a kind's own piece and cup weights, closed by default. */}
+              <KindWeightsEditor
+                row={row}
+                busy={busy}
+                setBusy={setBusy}
+                onAnswer={(answer, text) => {
+                  if (answer.rows) setRows(answer.rows);
+                  setStatus(text);
+                }}
+              />
             </li>
           );
         })}

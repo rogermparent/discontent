@@ -626,3 +626,135 @@ test.describe("Nutrition choices (59a)", () => {
     await axeClean(page);
   });
 });
+
+/* 60c: a kind's own weights (Roger's a03). Two skin-on breasts weigh the
+ * plain name's 174 g each until a weight of yours for "with skin" is set. */
+const SKIN_ON = {
+  slug: "skin-on-breasts",
+  name: "Skin-on Breasts",
+  recipeYield: "2 servings",
+  tags: ["main"],
+  ingredients: ["2 skin-on chicken breasts", "1 tbsp olive oil"],
+};
+
+test.describe("Kind weights (60c)", () => {
+  test.beforeEach(async ({ resetData }) => {
+    await resetData("three-recipes");
+  });
+
+  test("Settings › Weights: a kind's own piece weight saves, refuses out of bounds, keeps the focus, and the label counts it", async ({
+    page,
+    request,
+    createApiToken,
+  }) => {
+    await writeRecipe(request, await createApiToken(), SKIN_ON);
+    await page.goto("/");
+    await signIn(page);
+    await page.goto(`/recipe/${SKIN_ON.slug}`);
+    const toggle = page.getByTestId("nutrition-toggle");
+    await expectHydrated(toggle);
+    await expect(toggle).toHaveText("350 kcal a serving");
+
+    await page.goto("/settings/conversions");
+    const chicken = page.locator(
+      '[data-testid="plain-name"][data-name="chicken breast"]',
+    );
+    await expectHydrated(
+      chicken.getByRole("combobox", { name: "Chicken breast", exact: true }),
+    );
+    /* Closed by default. */
+    const breast = chicken.getByLabel("One breast (g)", { exact: true });
+    await expect(breast.first()).toBeHidden();
+    const weights = chicken.getByTestId("kind-weights").locator("summary");
+    await expect(weights).toHaveText("Weights for Chicken breast");
+    await weights.click();
+    const withSkin = chicken.getByRole("group", { name: /^With skin/ });
+    const field = withSkin.getByLabel("One breast (g)", { exact: true });
+    await expect(field).toHaveAttribute("placeholder", "174");
+    await axeClean(page);
+
+    /* A negative cup reaches the server (the form is noValidate, so the
+     * browser's own tooltip for min=0 doesn't pre-empt it) and is said
+     * inline, the focus on the kind's first field (60c review). */
+    const save = withSkin.getByRole("button", { name: "Save", exact: true });
+    const cup = withSkin.getByLabel("A cup (g)", { exact: true });
+    await cup.fill("-5");
+    await save.click();
+    await expect(withSkin.getByRole("alert")).toContainText(
+      "a cup of with skin chicken breast must weigh 1–1,000 g",
+    );
+    await expect(field).toBeFocused();
+    await cup.fill("");
+
+    /* Out of bounds: said beside the kind, nothing written. */
+    await field.fill("20000");
+    await save.click();
+    await expect(withSkin.getByRole("alert")).toContainText(
+      "one breast must weigh between 0 and 10 kg",
+    );
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+
+    await field.fill("200");
+    await save.click();
+    const status = page.getByTestId("plain-names").getByRole("status");
+    await expect(status).toHaveText(
+      "Saved your weights for with skin chicken breast.",
+    );
+    await expect(withSkin.getByLabel("One breast (g)")).toHaveValue("200");
+    await expect(withSkin.getByRole("alert")).toHaveCount(0);
+    /* The row stays mounted: the focus is on its first field, not the body. */
+    await expect(field).toBeFocused();
+    await axeClean(page);
+
+    /* Clear keeps the focus too, and then says there is nothing to clear. */
+    const clear = withSkin.getByRole("button", {
+      name: "Clear your weights for with skin chicken breast",
+    });
+    await clear.click();
+    await expect(status).toHaveText(
+      "With skin chicken breast weighs as built in again.",
+    );
+    await expect(field).toHaveValue("");
+    await expect(field).toBeFocused();
+    await expect(clear).toHaveAttribute("aria-disabled", "true");
+
+    /* Enter in the field saves it again. */
+    await field.fill("200");
+    await field.press("Enter");
+    await expect(status).toHaveText(
+      "Saved your weights for with skin chicken breast.",
+    );
+    await expect(field).toBeFocused();
+    await expect(clear).not.toHaveAttribute("aria-disabled", "true");
+
+    /* Kept: the page reads it back. */
+    await page.reload();
+    const again = page.locator(
+      '[data-testid="plain-name"][data-name="chicken breast"]',
+    );
+    await expectHydrated(
+      again.getByRole("combobox", { name: "Chicken breast", exact: true }),
+    );
+    const kept = again.getByTestId("kind-weights").locator("summary");
+    await expect(kept).toHaveText("Weights for Chicken breast (yours set)");
+    await kept.click();
+    await expect(
+      again
+        .getByRole("group", { name: /^With skin/ })
+        .getByLabel("One breast (g)", { exact: true }),
+    ).toHaveValue("200");
+
+    /* The recipe's label counts it, and its details say so. */
+    await page.goto(`/recipe/${SKIN_ON.slug}`);
+    await expectHydrated(page.getByTestId("nutrition-toggle"));
+    await expect(page.getByTestId("nutrition-toggle")).toHaveText(
+      "400 kcal a serving",
+    );
+    await page.getByTestId("nutrition-toggle").click();
+    await page.getByText("How this was worked out").click();
+    await expect(page.getByTestId("nutrition-line").first()).toContainText(
+      "2 × breast, 200 g each (your weight)",
+    );
+    await axeClean(page);
+  });
+});
