@@ -48,6 +48,7 @@ import {
   splitConstraints,
   type OnlineOutcome,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
+import type { Wish } from "../websites/recipe-website/editor/controller/agent/wishes";
 import { notRecipeFile } from "../websites/recipe-website/editor/controller/agent/intents/text";
 import {
   heldCalls,
@@ -444,6 +445,7 @@ function standInChat(answers: Record<string, unknown>) {
 async function run(
   prompt: string,
   chat: ReturnType<typeof standInChat>["chat"],
+  extra: Pick<AgentJobSpec, "wishes"> = {},
 ): Promise<{ result: AgentJobResult; records: TranscriptRecord[] }> {
   const spec: AgentJobSpec = {
     kind: "agent",
@@ -451,6 +453,7 @@ async function run(
     prompt,
     hold: true,
     intent: "online",
+    ...extra,
   };
   const outcome = await runJob(
     {
@@ -490,6 +493,17 @@ const heldUrls = (records: TranscriptRecord[]) =>
 
 const ASK =
   "Find new recipes for Thanksgiving croquettes, I'm interested in ones that use a bechamel or roux gravy, potatoes, and a variety of different mix ins and methods. I'm also interested in using saltine crumbs for the coating. Grab three different recipes if you can find them";
+/**
+ * 60b (Db1): Roger's ask attaches its first three wishes to the recipe
+ * ("ones that use …"), so a first search holds every pick to the bechamel
+ * or roux and the potatoes. The 53e–56e pins below are about weighing
+ * wishes that are nice — close picks marked with what they miss — so they
+ * run the same ask in a preference's words; 60b's own pins run `ASK`.
+ */
+const NICE_ASK = ASK.replace(
+  "I'm interested in ones that use a bechamel",
+  "I'm interested in a bechamel",
+);
 /* Claude's read of the ask in Roger's run (its query shows it). */
 const READ = {
   subject: "Thanksgiving croquettes",
@@ -623,7 +637,7 @@ describe("online: distinct picks that meet the ask (53e)", () => {
         ],
       },
     });
-    const { result, records } = await run(ASK, chat);
+    const { result, records } = await run(NICE_ASK, chat);
     expect(result.stopReason).toBe("done");
 
     /* De3: the subject's query (bare since 58g), then one per constraint;
@@ -723,7 +737,7 @@ describe("online: distinct picks that meet the ask (53e)", () => {
         picks: [{ n: 1, why: "ham", meets: ["A", "C"] }],
       },
     });
-    const { result, records } = await run(ASK, chat);
+    const { result, records } = await run(NICE_ASK, chat);
 
     expect(inspected(records)).toEqual([at.noshery, at.laylita, at.sassy]);
     expect(heldUrls(records)).toEqual([at.noshery]);
@@ -940,7 +954,7 @@ describe("online: distinct picks that meet the ask (53e)", () => {
         ],
       },
     });
-    const { result, records } = await run(ASK, chat);
+    const { result, records } = await run(NICE_ASK, chat);
 
     /* Laylita is read only once The Noshery's dry run failed, and held in
      * its place, unjudged; A Sassy Spoon stays left out, beside Laylita.
@@ -1447,7 +1461,7 @@ describe("the constraints read in code (53g, Dg5)", () => {
         ],
       },
     });
-    const { result, records } = await run(ASK, chat);
+    const { result, records } = await run(NICE_ASK, chat);
     expect(result.stopReason).toBe("done");
     expect(inspected(records)).toEqual([
       at.pioneer,
@@ -1503,7 +1517,7 @@ describe("the constraints read in code (53g, Dg5)", () => {
         ],
       },
     });
-    const { result } = await run(ASK, chat);
+    const { result } = await run(NICE_ASK, chat);
     const outcome = result.outcome as OnlineOutcome;
     /* 56e (De3): a check orders its pages too — the page whose lines name
      * potatoes first. */
@@ -1615,7 +1629,7 @@ describe("the constraints read in code (53g, Dg5)", () => {
       },
     });
     const { result, records } = await run(
-      ASK.replace("Grab three", "Grab two"),
+      NICE_ASK.replace("Grab three", "Grab two"),
       chat,
     );
     expect(result.stopReason).toBe("done");
@@ -2057,7 +2071,7 @@ describe("the read budget (56e)", () => {
       intent_online_ask: K_READ,
       intent_online_pick: pickPartials,
     });
-    const { result, records } = await run(ASK, chat);
+    const { result, records } = await run(NICE_ASK, chat);
     expect(result.stopReason).toBe("done");
     /* Before 56e reading stopped at three pages read. */
     expect(asked).toContain(`${K_MAIN}#2`);
@@ -2097,7 +2111,7 @@ describe("the read budget (56e)", () => {
       intent_online_ask: K_READ,
       intent_online_pick: pickPartials,
     });
-    const { result, records } = await run(ASK, chat);
+    const { result, records } = await run(NICE_ASK, chat);
     expect(result.stopReason).toBe("done");
     /* It searched for more, found none, and checked the three it had. */
     expect(asked).toContain(`${K_MAIN}#2`);
@@ -2148,7 +2162,7 @@ describe("the read budget (56e)", () => {
       intent_online_ask: K_READ,
       intent_online_pick: pickPartials,
     });
-    const { result, records } = await run(ASK, chat);
+    const { result, records } = await run(NICE_ASK, chat);
     expect(result.stopReason).toBe("done");
     /* The three pages are read; no video, and no stand-in search for a
      * video's dish (each would read up to three pages outside the cap).
@@ -2181,5 +2195,115 @@ describe("the read budget (56e)", () => {
     const message = (error as Error).message;
     expect(message).toMatch(/is dropped for now/);
     expect(fetchedNothing(message)).toBe(true);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 60b: "ones that use X" in an ask is a must (Roger's 59 k01)          */
+/* ------------------------------------------------------------------ */
+
+describe("60b (Db1): what the ask attaches to the recipe is a must", () => {
+  /** Case k's three pages: two with potatoes, the Diner Style one without. */
+  async function kThree() {
+    await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
+    const at = await sitesOf({
+      pioneer: K_PAGES.pioneer,
+      dennis: K_PAGES.dennis,
+      cheap: K_PAGES.cheap,
+    });
+    await searchOf({
+      [K_MAIN]: [
+        {
+          title: "Turkey Croquettes Recipe - The Pioneer Woman",
+          url: at.pioneer,
+        },
+        {
+          title: "Diner Style Turkey Croquettes Recipe | Chef Dennis",
+          url: at.dennis,
+        },
+        { title: "Thanksgiving Croquettes - Cheap Recipe Blog", url: at.cheap },
+      ],
+    });
+    /* The judge says all three meet the gravy and the potatoes; the
+     * Diner Style page's own lines name no potato (53g, Dg5). */
+    const { chat } = standInChat({
+      intent_online_ask: K_READ,
+      intent_online_pick: {
+        picks: [
+          { n: 1, why: "turkey and potatoes", meets: ["A", "B"] },
+          { n: 2, why: "a roux", meets: ["A", "B"] },
+          { n: 3, why: "mashed potatoes", meets: ["A", "B"] },
+        ],
+      },
+    });
+    return { at, chat };
+  }
+
+  it("holds only the picks that meet every must, says 2 of 3, and leaves the third out", async () => {
+    const { at, chat } = await kThree();
+    const { result, records } = await run(ASK, chat);
+    expect(result.stopReason).toBe("done");
+    expect(heldUrls(records)).toEqual([at.pioneer, at.cheap]);
+    const outcome = result.outcome as OnlineOutcome;
+    /* The chips: the gravy and the potatoes must, read from the ask; the
+     * saltine coating nice (Db2). */
+    expect(
+      outcome.wishes?.map((wish) => [wish.text, wish.kind, wish.by]),
+    ).toEqual([
+      ["bechamel or roux gravy", "must", "ask"],
+      ["potatoes", "must", "ask"],
+      ["saltine crumbs coating", "nice", "ask"],
+    ]);
+    expect(outcome.unfit).toEqual([
+      {
+        url: at.dennis,
+        name: "Diner Style Turkey Croquettes",
+        misses: ["potatoes"],
+        judged: true,
+      },
+    ]);
+    expect(result.text).toContain(
+      "2 of 3 new “Thanksgiving croquettes” recipes, held for your OK:",
+    );
+    expect(result.text).toContain("**Left out: misses what you asked for**");
+    expect(result.text).toMatch(
+      /- \[Diner Style Turkey Croquettes\]\([^)]+\)[^\n]*: misses “potatoes”/,
+    );
+    expect(result.text).toContain(
+      "Only 2 of the pages I read meet what you asked for (“bechamel or roux gravy”, “potatoes”); I left out 1 that doesn't.",
+    );
+    expect(JSON.stringify(historyOf(records))).toMatch(
+      /Leaving out “Diner Style Turkey Croquettes” from [^:]+:\d+: it misses “potatoes”, which you asked for\./,
+    );
+    /* Case k's scorer: each held pick names potato. */
+    expect((await scoreK(records)).matched).toBe(true);
+  });
+
+  it("weighs the potatoes again once the chip is the person's, nice (by: you)", async () => {
+    const { at, chat } = await kThree();
+    const { result, records } = await run(ASK, chat, {
+      wishes: [
+        { id: "w1", text: "bechamel or roux gravy", kind: "must", by: "ask" },
+        { id: "w2", text: "potatoes", kind: "nice", by: "you" },
+        { id: "w3", text: "saltine crumbs coating", kind: "nice", by: "ask" },
+      ] as Wish[],
+    });
+    expect(result.stopReason).toBe("done");
+    /* Used as written: the Diner Style page held, marked with its miss. */
+    expect(heldUrls(records)).toEqual([at.pioneer, at.cheap, at.dennis]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(
+      outcome.wishes?.map((wish) => [wish.text, wish.kind, wish.by]),
+    ).toEqual([
+      ["bechamel or roux gravy", "must", "ask"],
+      ["potatoes", "nice", "you"],
+      ["saltine crumbs coating", "nice", "ask"],
+    ]);
+    expect(outcome.wishesGiven).toBe(true);
+    expect(outcome.unfit).toBeUndefined();
+    expect(outcome.proposed[2]).toMatchObject({
+      name: "Diner Style Turkey Croquettes",
+      misses: ["potatoes", "saltine crumbs coating"],
+    });
   });
 });

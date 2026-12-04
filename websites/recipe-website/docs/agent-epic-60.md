@@ -56,6 +56,125 @@ close-out.
 
 ## 60b — "Ones that use X" (59 k01)
 
+### Results
+
+- **The reading** (`controller/agent/wishes.ts`: `boundSpans`,
+  `boundInAsk`, `askBoundMust`), run in code after the read, beside 58h's
+  `nutrientNumbersMust` (online `readAsk` only). A wish read from the ask
+  (`by: "ask"`, nice) becomes **must** when every one of its own words
+  lies in a span the ask attaches to the recipe:
+  - "ones / recipes that (also) use / have / include / contain / feature /
+    call for X", "that are made with / based on X";
+  - "made / cooked / baked / prepared with / from / using X";
+  - "with X" — never after "serve / pair / go / help me / along / well" nor
+    before "my / our / friends / family / kids …";
+  - "using X" when it is the dish's ("croquettes using leftover turkey") —
+    never after "in / of / about / try / like / love / prefer / consider"
+    ("I'm also interested in using saltine crumbs");
+  - "X-based" (the X).
+
+  Each list goes on by commas, "and", "or" and "plus" to the end of its
+  sentence (or a "but"), and stops at a part that starts a new clause or
+  names examples ("I'd …", "we …", "it …", "if …", "ones that …", "like …",
+  "such as …", "something …") or holds a hedge. A trigger with a hedge
+  before it in its clause ("maybe with X", "ideally ones that use X") binds
+  nothing, nor a part with one ("with X if possible", "…, X would be a
+  bonus"). Matching folds, drops framing words ("uses", "includes", "the",
+  "or", 2-letter words) and stems plurals (potatoes = potato), so qwen's
+  "potatoes" and Claude's "includes potato" both match the ask's
+  "potatoes".
+
+- **Case k**: qwen3.5:9b's read ("bechamel or roux gravy", "potatoes",
+  "saltine crumbs coating") now gives the gravy and the potatoes **must**,
+  the coating nice; Claude's ("uses bechamel or roux gravy", "includes
+  potatoes", …) the same. The run then holds only picks meeting both and
+  says "2 of 3" with the rest under **Left out: misses what you asked for**
+  (58d/57e's machinery, unchanged). The chips show the two Must toggles on,
+  `by: "ask"`; nothing on the card is new, so no Playwright.
+- **Replaying 59's three k runs** (`tmp/59/w03/runs-qwen-59.jsonl`) by
+  their judged meets: run 1 would hold 1 (Williams-Sonoma's Turkey
+  Croquettes; cheaprecipeblog's missed the gravy, food.com's the potato),
+  runs 2–3 would hold 1 (cheaprecipeblog's; food.com's misses the potato)
+  — before 60b they held 3, 2 and 2 with misses. The reads go on looking
+  for more potato pages (56e's `fitting`), so a night with more of them
+  gives more; the orchestrator's w03 rerun measures it.
+- **Case x** ("Find 3 recipes that use leftover chili as an ingredient,
+  like chili mac …") reads its one wish as must too; the examples after
+  "like" are no part of it. Its pin holds as before (every pick meets it).
+- **Case k's `good` note** says the musts and "2 of 3"; `mustUse:
+["potato"]` and `minCount: 1` stay. No case k2 (Db6).
+- **Tests** (stand-in model only):
+  - `curatorWishes.test.ts` "60b (Db1–Db3)": both k sentences on both
+    reads (variety nice), 19 asks positive and negative, chips by
+    `you` / Settings / default / follow-up / a dropped one untouched (and a
+    chip unticked stays nice), a first search's must carried down a
+    follow-up and lifted by "… instead", a nutrient number still must.
+  - `curatorOnlinePicks.test.ts` "60b (Db1)": k's ask with a judge that
+    says all three pages meet the gravy and potatoes — the Diner Style
+    page's lines name no potato, so it is left out, two held, "2 of 3",
+    "Left out", "Only 2 of the pages I read meet what you asked for
+    (“bechamel or roux gravy”, “potatoes”)"; and the same run with the
+    potatoes chip the person's, nice (`by: "you"`, given): all three held,
+    the Diner Style one marked with its miss.
+  - The 53e–56e k pins run `NICE_ASK` (Db7).
+- **Gates run locally: none** — MemAvailable was 1.2–2.6 GB all session,
+  under the 6 GB floor. The reading was checked with `tsx` on the cases
+  above (all as pinned); CI runs typecheck, vitest and the shards.
+
+### Decisions
+
+- **Db1 — what the ask attaches to the recipe is a must**, read in code
+  after the model's read, only for a first search's `by: "ask"` wishes
+  (Roger's 59 k01: yes). A wish matches a span when every one of its own
+  words is in it; a paraphrase with a word the ask lacks stays nice
+  (conservative: a must the ask didn't say would drop good pages).
+- **Db2 — a preference stays nice**: "I'm (also) interested in using X",
+  "I'd like to try X", "thinking of using X", and anything hedged
+  ("maybe", "ideally", "preferably", "bonus", "if possible", "would be
+  nice", "optional"). "I'm interested in ones that use X" is a must: the
+  "ones that use" attaches X to the recipe, whatever leads the clause.
+- **Db3 — a variety wish stays nice** ("a variety of different mix ins
+  and methods": 53e's `asksForVariety`, passed as `aboutTheSet`). It is
+  about the set; 53e's De2 already keeps it out of each pick's checks and
+  the chips show it nice.
+- **Db4 — "a bechamel or roux gravy" is a must, judged as the judge
+  judges it** (the brief's recommendation). It is no ingredient line the
+  code can read (`constraintIngredients` is none), so a page the judge
+  never saw (a backfill, a stand-in) is left out for it ("its page doesn't
+  show"), as a follow-up's unreadable wish already is (57e).
+- **Db5 — follow-ups keep 57e**: a follow-up reads no first-ask words
+  again; a first search's must carries down through 57e's earlier wishes
+  (`read.wishes`), and "… instead" or a new dish lifts it as before. A
+  run from before 60b keeps its stored nice (no re-reading; Dh1 re-reads
+  nutrient numbers only).
+- **Db6 — no case k2.** k already holds the "I'm also interested in using
+  saltine crumbs" sentence, so a real run of k tests both sides; the
+  reading is pinned by unit tests instead of a GPU run.
+- **Db7 — the 53e–56e pins run k in a preference's words** (`NICE_ASK`:
+  "I'm interested in a bechamel or roux gravy, potatoes, …"): they pin
+  weighing nice wishes (close picks marked with their misses), which 60b
+  no longer does for Roger's own words; 60b's own pins run `ASK`.
+- **Db8 — "with X" binds** (the brief lists it): "2 pulled pork recipes
+  with cheese in the slow cooker" now makes both wishes must;
+  "Thanksgiving croquettes with potatoes and a saltine coating, no dairy"
+  makes the potatoes and "no dairy" must (the coating too when the read
+  says "saltine coating"; "saltine crumb coating" has a word the ask
+  lacks).
+
+### Roger to confirm
+
+- **k01** — "ones that use a bechamel or roux gravy, potatoes, …" makes the
+  gravy and the potatoes must, "I'm also interested in using saltine
+  crumbs for the coating" stays nice, the variety stays the set's. OK?
+- **Db4** — the gravy as a must: replaying 59's qwen runs, k would hold 1
+  of 3 on a night like that (two of the potato pages missed the gravy by
+  the judge). Keep the gravy must, or make only the potatoes must (an
+  ingredient line the code can check)?
+- **Db8** — "with X" counts as attaching ("pulled pork with cheese", "soup
+  with white beans"). Too broad, or right?
+- **Db2** — "I'd like ones that use X" is a must (the "ones that use"
+  decides), "I'd like to try X" is not. Right line?
+
 ## 60c — Kind weights (59 a03)
 
 ## Close-out
