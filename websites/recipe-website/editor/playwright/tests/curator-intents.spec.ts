@@ -83,6 +83,19 @@ const FIRST_VISIT = 30_000;
 const RUN = 30_000;
 
 async function axeClean(page: Page) {
+  /* 60a: a button just clicked keeps the pointer and focus, and its colour
+   * is still transitioning when axe reads it (contrast 3.83–4.48 across
+   * retries, never a settled colour). Let finite animations settle first. */
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          animation.playState !== "running" ||
+          animation.effect?.getTiming().iterations === Infinity,
+      ),
+  );
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(results.violations).toEqual([]);
 }
