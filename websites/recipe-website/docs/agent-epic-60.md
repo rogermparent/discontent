@@ -381,6 +381,37 @@ serving and its details "2 × breast, 200 g each (your weight)", axe. No
 screenshot is expected to move: Settings › Conversions has none, and the
 disclosure is closed.
 
+**Review fixes** (the read-only review, after `942f8c53`):
+
+- **Focus after Save and Clear** (the main one). A kind's row was keyed by
+  its saved weights, so an answered Save or Clear remounted it and the
+  focus fell to `<body>`; Clear also went `disabled` once nothing was set,
+  and every control was `disabled` while a save ran. Now the row is keyed
+  by its kind and resets its fields to what was kept during render; busy
+  is `aria-disabled` (a click or Enter then does nothing), as is Clear with
+  nothing to clear, and the fields are `readOnly` while busy. Each answer
+  — saved or refused — bumps a counter, and an effect focuses the kind's
+  first field after React commits it (55a's rule: no
+  `requestAnimationFrame` after an `await`).
+- **A negative weight said inline.** The form is `noValidate`, so the
+  browser's own tooltip for `min=0` no longer stops the submit before the
+  server's refusal ("a cup of with skin chicken breast must weigh 1–1,000
+  g") is said beside the kind.
+- **A kind's own cup as today's.** Settings' cup placeholder for a kind
+  with keys of its own (`kindKeysOf`) is what its own line counts — the
+  key that says the kind ("skim milk") first, then the shortest; the
+  grams bank's cup, else its USDA row's — so skim shows 245 g, as "1 cup
+  skim milk" counts, not plain milk's grams-bank 227 g. A kind with no
+  keys keeps the plain name's grams-bank cup, else its built-in one.
+- **The Weights summary** is a 24 px target (`min-h-6 py-1`).
+
+Tests added: the rows' skim (245 g) and fat-free cream cheese (288 g)
+cups and "1 cup skim milk" counted at 245 g (vitest); in "Kind weights
+(60c)", a −5 g cup refused inline with the focus on the first field,
+`toBeFocused` after Save, Clear and Enter, and Clear `aria-disabled` once
+nothing is set. No local gates: MemAvailable was under 2 GB, so CI is the
+gate (D7).
+
 **Roger to confirm:**
 
 - **Dc1**: no kind ships its own weight, though SR Legacy gives a skin-on
