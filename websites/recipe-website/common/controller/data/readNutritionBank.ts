@@ -50,8 +50,8 @@ async function readBank(contentDirectory: string): Promise<NutritionBankRead> {
 }
 
 /**
- * The person's entries and plain-name choices (59a), or none: what
- * `nutritionTableOf(bank.entries, bank.defaults)` lays over the seed. A
+ * The person's entries, plain-name choices (59a) and kinds' weights
+ * (60c), or none: what `nutritionTableOfBank(bank)` lays over the seed. A
  * label reads this, never the entries alone, or a choice in Settings ›
  * Conversions › Nutrition would be missed.
  */
@@ -59,7 +59,11 @@ export async function readNutritionBankData(
   contentDirectory: string = getContentDirectory(),
 ): Promise<NutritionBank> {
   const read = await readBank(contentDirectory);
-  return { entries: read.entries, defaults: read.defaults };
+  return {
+    entries: read.entries,
+    defaults: read.defaults,
+    ...(read.weights ? { weights: read.weights } : {}),
+  };
 }
 
 /** The person's entries alone, or none (Settings' list; a label reads `readNutritionBankData`). */

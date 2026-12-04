@@ -15,7 +15,9 @@
  * The nutrition bank (58a, D6) sits beside it, `conversions/nutrition.json`,
  * written the same way: `setNutrition` / `resetNutrition`, one commit each,
  * the values checked in code first (D7, `checkNutrients`), and only by a
- * click (D12).
+ * click (D12). What plain names mean (59a, `setNutritionDefault`) and a
+ * kind's own weights (60c, `setNutritionKindWeights`) are the same file,
+ * one commit each.
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -32,21 +34,30 @@ import {
   GRAMS_PER_CUP_MAX,
   GRAMS_PER_CUP_MIN,
   builtInGramsOf,
+  densityOf,
   gramsKeyOf,
   gramsTableOf,
   readGramsBankText,
   type GramsBankEntry,
   type GramsBankRead,
   type GramsDensity,
+  type GramsTable,
 } from "recipe-website-common/util/gramsBank";
 import {
   NUTRITION_BANK_FILE,
   NUTRITION_NAME_MAX,
   builtInNutritionOf,
   checkEach,
+  checkKindWeights,
   checkNutrients,
   isBuiltInPer100g,
+  kindPieceWords,
+  kindTakesCup,
+  kindText,
+  kindWeightKey,
+  kindWeightsBuiltIn,
   readNutritionBankText,
+  type KindWeights,
   type NutritionBankEntry,
   type NutritionBankRead,
   type NutritionFrom,
@@ -358,26 +369,35 @@ export interface NutritionWriteResult {
 const kcalText = (kcal: number) => `${kcal} kcal per 100 g`;
 
 /**
- * Called under the write lock. The plain-name choices (59a) go with every
- * write, so an entry's write keeps them and a choice's keeps the entries;
- * no `defaults` is written when there are none.
+ * Called under the write lock. The plain-name choices (59a) and the kinds'
+ * weights (60c) go with every write, so an entry's write keeps them and a
+ * choice's or a weight's keeps the rest; no `defaults` or `weights` is
+ * written when there are none (an old file stays as it was shaped).
  */
 async function writeNutritionBank(
   ctx: CurationContext,
-  entries: readonly NutritionBankEntry[],
-  defaults: Readonly<Record<string, string>>,
+  bank: {
+    entries: readonly NutritionBankEntry[];
+    defaults: Readonly<Record<string, string>>;
+    weights?: Readonly<Record<string, KindWeights>>;
+  },
   message: string,
 ): Promise<void> {
-  const sorted = [...entries].sort((a, b) => a.key.localeCompare(b.key));
-  const choices = Object.fromEntries(
-    Object.entries(defaults).sort(([a], [b]) => a.localeCompare(b)),
-  );
+  const byKey = <T>(record: Readonly<Record<string, T>>) =>
+    Object.fromEntries(
+      Object.entries(record).sort(([a], [b]) => a.localeCompare(b)),
+    );
+  const sorted = [...bank.entries].sort((a, b) => a.key.localeCompare(b.key));
+  const choices = byKey(bank.defaults);
+  const weights = byKey(bank.weights ?? {});
   await writeFileAtomic(
     nutritionBankPath(ctx.contentDirectory),
     `${JSON.stringify(
-      Object.keys(choices).length
-        ? { entries: sorted, defaults: choices }
-        : { entries: sorted },
+      {
+        entries: sorted,
+        ...(Object.keys(choices).length ? { defaults: choices } : {}),
+        ...(Object.keys(weights).length ? { weights } : {}),
+      },
       null,
       2,
     )}\n`,
@@ -436,7 +456,8 @@ export async function setNutrition(
     "conversions: nutrition set",
     async () => {
       await assertNoMergeInProgress(ctx.contentDirectory);
-      const { entries, defaults } = await readNutritionBankToWrite(ctx);
+      const read = await readNutritionBankToWrite(ctx);
+      const entries = read.entries;
       const old = entries.find((entry) => entry.key === key);
       const next: NutritionBankEntry = {
         key,
@@ -454,8 +475,7 @@ export async function setNutrition(
       const was = old?.per100g.kcal ?? builtIn?.per100g.kcal;
       await writeNutritionBank(
         ctx,
-        written,
-        defaults,
+        { ...read, entries: written },
         old || builtIn
           ? `Update nutrition: ${key}, ${was} → ${kcalText(next.per100g.kcal)}`
           : `Add nutrition: ${key}, ${kcalText(next.per100g.kcal)}`,
@@ -478,15 +498,14 @@ export async function resetNutrition(
     "conversions: nutrition reset",
     async () => {
       await assertNoMergeInProgress(ctx.contentDirectory);
-      const { entries, defaults } = await readNutritionBankToWrite(ctx);
-      const old = entries.find((entry) => entry.key === key);
+      const read = await readNutritionBankToWrite(ctx);
+      const old = read.entries.find((entry) => entry.key === key);
       if (!old) throw new NotFoundError(`No nutrition of yours for "${key}".`);
-      const written = entries.filter((entry) => entry.key !== key);
+      const written = read.entries.filter((entry) => entry.key !== key);
       const builtIn = builtInNutritionOf(key);
       await writeNutritionBank(
         ctx,
-        written,
-        defaults,
+        { ...read, entries: written },
         builtIn
           ? `Reset nutrition: ${key}, back to the built-in ${kcalText(builtIn.per100g.kcal)}`
           : `Remove nutrition: ${key}`,
@@ -509,30 +528,100 @@ export interface NutritionDefaultRow {
   /** The chosen option's id: the built-in one unless the person chose another. */
   chosen: string;
   options: { id: string; label: string; source?: string }[];
+  /** 60c: each kind's weights — today's and the person's — for the Weights disclosure. */
+  kinds: NutritionKindRow[];
 }
 
-/** Every plain name, with the person's choice (`defaults`) over the built-in one. */
+/** 60c: one kind's weights as Settings lists them. */
+export interface NutritionKindRow {
+  /** The kind's id: "with skin". */
+  id: string;
+  label: string;
+  /** One piece by word ("breast"; a size for eggs): today's weight (59a Da2) and the person's, if set. */
+  pieces: { word: string; today?: number; yours?: number }[];
+  /** A cup: what a plain line's cup weighs today and the person's, if set; absent for a size (eggs). */
+  cup?: { today?: number; yours?: number };
+}
+
+/**
+ * Every plain name, with the person's choice (`defaults`) over the built-in
+ * one, and each kind's weights (60c) — today's from the seed (a cup from
+ * the grams bank first, as a plain line's cup is weighed) and the person's
+ * from `weights`.
+ */
 export function nutritionDefaultRows(
   defaults: Readonly<Record<string, string>> = {},
+  weights: Readonly<Record<string, KindWeights>> = {},
+  grams?: GramsTable,
 ): NutritionDefaultRow[] {
-  return PLAIN_NAMES.map((name) => ({
-    name: name.id,
-    label: name.label,
-    keys: [...name.keys],
-    builtIn: name.builtIn,
-    chosen: chosenOption(name, defaults).option.id,
-    options: name.options.map((option) => {
-      const food =
-        option.fdcId === undefined
-          ? undefined
-          : NUTRITION_SEED.foods[String(option.fdcId)];
-      return {
-        id: option.id,
-        label: option.label,
-        ...(food ? { source: `USDA: ${food.name}` } : {}),
-      };
-    }),
-  }));
+  return PLAIN_NAMES.map((name) => {
+    const density = grams ? densityOf(grams, name.id) : undefined;
+    return {
+      name: name.id,
+      label: name.label,
+      keys: [...name.keys],
+      builtIn: name.builtIn,
+      chosen: chosenOption(name, defaults).option.id,
+      options: name.options.map((option) => {
+        const food =
+          option.fdcId === undefined
+            ? undefined
+            : NUTRITION_SEED.foods[String(option.fdcId)];
+        return {
+          id: option.id,
+          label: option.label,
+          ...(food ? { source: `USDA: ${food.name}` } : {}),
+        };
+      }),
+      kinds: name.options.map((option) => {
+        const today = kindWeightsBuiltIn(name, option);
+        const yours = Object.hasOwn(weights, kindWeightKey(name.id, option.id))
+          ? weights[kindWeightKey(name.id, option.id)]
+          : undefined;
+        const cupToday = density?.gramsPerCup ?? today.cup;
+        return {
+          id: option.id,
+          label: option.label,
+          pieces: kindPieceWords(name, option).map((word) => ({
+            word,
+            ...(today.each?.[word] !== undefined
+              ? { today: today.each[word] }
+              : {}),
+            ...(yours?.each?.[word] !== undefined
+              ? { yours: yours.each[word] }
+              : {}),
+          })),
+          ...(kindTakesCup(option)
+            ? {
+                cup: {
+                  ...(cupToday !== undefined ? { today: cupToday } : {}),
+                  ...(yours?.cup !== undefined ? { yours: yours.cup } : {}),
+                },
+              }
+            : {}),
+        };
+      }),
+    };
+  });
+}
+
+/**
+ * Settings' plain-name rows as the bank now is: its choices and kinds'
+ * weights, a cup's weight today from the grams bank (yours over King
+ * Arthur's). A hand edit gone wrong reads as its good parts.
+ */
+export async function readNutritionDefaultRows(
+  ctx: CurationContext,
+): Promise<NutritionDefaultRow[]> {
+  const [bank, grams] = await Promise.all([
+    readNutritionBankChecked(ctx),
+    readGramsBankChecked(ctx),
+  ]);
+  return nutritionDefaultRows(
+    bank.defaults,
+    bank.weights,
+    gramsTableOf(grams.entries),
+  );
 }
 
 export const NutritionDefaultSchema = z.strictObject({
@@ -579,7 +668,8 @@ export async function setNutritionDefault(
     "conversions: nutrition default",
     async () => {
       await assertNoMergeInProgress(ctx.contentDirectory);
-      const { entries, defaults } = await readNutritionBankToWrite(ctx);
+      const read = await readNutritionBankToWrite(ctx);
+      const defaults = read.defaults;
       if (chosenOption(name, defaults).option.id === option.id) {
         return { defaults, name: name.id, changed: false };
       }
@@ -589,13 +679,120 @@ export async function setNutritionDefault(
       const builtIn = plainOptionOf(name, name.builtIn)!;
       await writeNutritionBank(
         ctx,
-        entries,
-        next,
+        { ...read, defaults: next },
         option.id === name.builtIn
           ? `Nutrition: plain “${name.id}” is ${option.label.toLowerCase()} again (built in)`
           : `Nutrition: plain “${name.id}” is ${option.label.toLowerCase()} (built in: ${builtIn.label.toLowerCase()})`,
       );
       return { defaults: next, name: name.id, changed: true };
+    },
+  );
+}
+
+// --- a kind's own weights (60c) ----------------------------------------------
+
+export const NutritionKindWeightsSchema = z.strictObject({
+  name: z.string().trim().min(1).max(NUTRITION_NAME_MAX),
+  option: z.string().trim().min(1).max(NUTRITION_NAME_MAX),
+  /* Shape only here: the words and bounds are checked by `checkKindWeights`. */
+  each: z.record(z.string(), z.unknown()).optional(),
+  cup: z.unknown().optional(),
+});
+
+export interface NutritionKindWeightsResult {
+  /** Every kind's weights the person set, after the write. */
+  weights: Record<string, KindWeights>;
+  /** The kind set: "chicken breast/with skin". */
+  key: string;
+  /** False when it already weighed that: nothing written or committed. */
+  changed: boolean;
+}
+
+/** Equal weights, whatever order their words came in. */
+const sameWeights = (a: KindWeights | undefined, b: KindWeights) => {
+  const text = (weights: KindWeights | undefined) =>
+    JSON.stringify([
+      Object.entries(weights?.each ?? {}).sort(([x], [y]) =>
+        x.localeCompare(y),
+      ),
+      weights?.cup ?? null,
+    ]);
+  return text(a) === text(b);
+};
+
+/** "200 g a breast, 250 g a cup"; a size's "46 g each". */
+function weightsText(option: { size?: string }, weights: KindWeights): string {
+  return [
+    ...Object.entries(weights.each ?? {}).map(([word, grams]) =>
+      option.size ? `${grams} g each` : `${grams} g a ${word}`,
+    ),
+    ...(weights.cup !== undefined ? [`${weights.cup} g a cup`] : []),
+  ].join(", ");
+}
+
+/**
+ * Set what one of a plain name's kinds weighs (60c, Roger's a03: "we
+ * should probably allow for overriding weights with variants"): `{name:
+ * "chicken breast", option: "with skin", each: {breast: 200}, cup?}`.
+ * What is given replaces the kind's weights; nothing given clears them
+ * (the built-in weights again, 59a Da2). Checked on the server against
+ * `PLAIN_NAMES` and the bank's bounds (`checkKindWeights`): a piece by a
+ * word the kind is weighed by, 0–10 kg; a cup 1–1,000 g; no cup on a size.
+ * One commit — "Nutrition: with skin chicken breast weighs 200 g a breast
+ * (yours)" — or none when nothing moved. Under the write lock, and refused
+ * on a bank file with a hand edit gone wrong.
+ */
+export async function setNutritionKindWeights(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<NutritionKindWeightsResult> {
+  const input = parseInput(NutritionKindWeightsSchema, raw);
+  const name = plainNameById(input.name);
+  if (!name) {
+    throw new ValidationError(
+      `"${input.name}" isn't a plain name the bank knows (${PLAIN_NAMES.map((each) => each.id).join(", ")}). Nothing was written.`,
+    );
+  }
+  const option = plainOptionOf(name, input.option);
+  if (!option) {
+    throw new ValidationError(
+      `Plain “${name.id}” has the kinds ${name.options.map((each) => each.id).join(", ")}, not "${input.option}". Nothing was written.`,
+    );
+  }
+  let checked: KindWeights;
+  try {
+    checked = checkKindWeights(name, option, {
+      ...(input.each !== undefined ? { each: input.each } : {}),
+      ...(input.cup !== undefined ? { cup: input.cup } : {}),
+    });
+  } catch (error) {
+    throw new ValidationError(
+      `${(error as Error).message}. Nothing was written.`,
+    );
+  }
+  const key = kindWeightKey(name.id, option.id);
+  const clear = !checked.each && checked.cup === undefined;
+  return withWriteLock(
+    ctx.contentDirectory,
+    "conversions: nutrition weights",
+    async () => {
+      await assertNoMergeInProgress(ctx.contentDirectory);
+      const read = await readNutritionBankToWrite(ctx);
+      const weights = { ...(read.weights ?? {}) };
+      const old = Object.hasOwn(weights, key) ? weights[key] : undefined;
+      if (clear ? !old : sameWeights(old, checked)) {
+        return { weights, key, changed: false };
+      }
+      if (clear) delete weights[key];
+      else weights[key] = checked;
+      await writeNutritionBank(
+        ctx,
+        { ...read, weights },
+        clear
+          ? `Nutrition: ${kindText(name, option)} weighs as built in again`
+          : `Nutrition: ${kindText(name, option)} weighs ${weightsText(option, checked)} (yours)`,
+      );
+      return { weights, key, changed: true };
     },
   );
 }

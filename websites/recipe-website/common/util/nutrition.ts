@@ -92,6 +92,8 @@ export interface NutritionLine {
   amounts?: Label;
   /** 59a: counted as a plain name's kind ("butter" as unsalted), the choice or the line's own word. */
   plain?: { name: string; option: string; yours: boolean; named?: boolean };
+  /** 60c: weighed by the person's own weight for that kind (its `why` says "your weight"). */
+  yourWeight?: boolean;
 }
 
 export interface Coverage {
@@ -270,6 +272,7 @@ export function recipeNutrition(
       grams: roundGrams(grams),
       how: weighed.how,
       why: weighed.why,
+      ...(weighed.yours ? { yourWeight: true } : {}),
     };
     if (!match) {
       lines.push({ ...base, ...shown, status: "not-in-bank" });

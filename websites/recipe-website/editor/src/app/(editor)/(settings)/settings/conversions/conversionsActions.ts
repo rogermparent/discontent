@@ -10,12 +10,13 @@ import { curationContextFor } from "recipe-editor/controller/apiContext";
 import {
   gramsBankRows,
   nutritionBankRows,
-  nutritionDefaultRows,
+  readNutritionDefaultRows,
   resetGrams,
   resetNutrition,
   setGrams,
   setNutrition,
   setNutritionDefault,
+  setNutritionKindWeights,
   type GramsBankRow,
   type NutritionBankRow,
   type NutritionDefaultRow,
@@ -123,13 +124,42 @@ export async function setNutritionDefaultAction(
   const email = await authenticateUser();
   if (!email) return { message: "Sign in to change the bank." };
   try {
-    const result = await setNutritionDefault(curationContextFor(email), {
-      name,
-      option,
+    const ctx = curationContextFor(email);
+    const result = await setNutritionDefault(ctx, { name, option });
+    return {
+      rows: await readNutritionDefaultRows(ctx),
+      name: result.name,
+      changed: result.changed,
+    };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/**
+ * 60c, Settings › Conversions › Nutrition › Plain names mean › Weights:
+ * what one piece of a kind (or a cup of it) weighs, yours — checked on the
+ * server by `setNutritionKindWeights`, one commit. No weights clears them.
+ */
+export async function setNutritionKindWeightsAction(input: {
+  name: string;
+  option: string;
+  each?: Record<string, number>;
+  cup?: number;
+}): Promise<NutritionDefaultAnswer> {
+  const email = await authenticateUser();
+  if (!email) return { message: "Sign in to change the bank." };
+  try {
+    const ctx = curationContextFor(email);
+    const result = await setNutritionKindWeights(ctx, {
+      name: input?.name,
+      option: input?.option,
+      ...(input?.each ? { each: input.each } : {}),
+      ...(input?.cup !== undefined ? { cup: input.cup } : {}),
     });
     return {
-      rows: nutritionDefaultRows(result.defaults),
-      name: result.name,
+      rows: await readNutritionDefaultRows(ctx),
+      name: input.name,
       changed: result.changed,
     };
   } catch (error) {
