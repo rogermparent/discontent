@@ -7,6 +7,9 @@ import { describe, expect, it } from "vitest";
  */
 import {
   activeWishes,
+  askBoundMust,
+  boundInAsk,
+  boundSpans,
   checkWishes,
   labelFacts,
   labelNotPerServing,
@@ -26,6 +29,7 @@ import {
   WHOLE_RECIPE_KCAL_MAX,
   type Wish,
 } from "../websites/recipe-website/editor/controller/agent/wishes";
+import { asksForVariety } from "../websites/recipe-website/editor/controller/agent/intents/online";
 import {
   mergeFollowRead,
   type OnlineFollowUp,
@@ -755,5 +759,216 @@ describe("58h review: a label that is the whole recipe's", () => {
     [undefined, undefined],
   ])("“%s” is a serving", (size, yielded) => {
     expect(labelNotPerServing(label(size), yielded)).toBeUndefined();
+  });
+});
+
+describe("60b (Db1–Db3): what the ask attaches to the recipe is a must", () => {
+  /* Roger's croquettes ask (case k). */
+  const K =
+    "Find new recipes for Thanksgiving croquettes, I'm interested in ones that use a bechamel or roux gravy, potatoes, and a variety of different mix ins and methods. I'm also interested in using saltine crumbs for the coating. Grab three different recipes if you can find them";
+  const read = (constraints: string[]) =>
+    readWishes(constraints, { by: "ask", kind: "nice" });
+  const kinds = (list: Wish[]) => list.map((wish) => [wish.text, wish.kind]);
+
+  it("reads both of case k's sentences: the use list must, the coating nice, the variety the set's", () => {
+    expect(boundSpans(K)).toEqual([
+      "a bechamel or roux gravy, potatoes, and a variety of different mix ins and methods",
+    ]);
+    /* qwen3.5:9b's read of the ask (59's w03 runs). */
+    expect(
+      kinds(
+        askBoundMust(
+          read([
+            "bechamel or roux gravy",
+            "potatoes",
+            "saltine crumbs coating",
+            "variety of mix-ins and methods",
+          ]),
+          K,
+          { aboutTheSet: asksForVariety },
+        ),
+      ),
+    ).toEqual([
+      ["bechamel or roux gravy", "must"],
+      ["potatoes", "must"],
+      /* "I'm also interested in using …": what Roger means to do (Db2). */
+      ["saltine crumbs coating", "nice"],
+      /* About the set, not one recipe (Db3). */
+      ["variety of mix-ins and methods", "nice"],
+    ]);
+    /* Claude's read of the same ask: its framing words, and "potato". */
+    expect(
+      kinds(
+        askBoundMust(
+          read([
+            "uses bechamel or roux gravy",
+            "includes potato",
+            "saltine crumb coating",
+          ]),
+          K,
+          { aboutTheSet: asksForVariety },
+        ),
+      ),
+    ).toEqual([
+      ["uses bechamel or roux gravy", "must"],
+      ["includes potato", "must"],
+      ["saltine crumb coating", "nice"],
+    ]);
+  });
+
+  it.each<[string, string, boolean]>([
+    /* Attached to the recipe: must. */
+    ["Find 2 soups made with white beans and kale", "kale", true],
+    ["Find 2 soups made with white beans and kale", "white beans", true],
+    ["Find mac and cheese with a cracker topping", "cracker topping", true],
+    ["Find pinwheels using spinach", "spinach", true],
+    ["Find stews that have lentils and carrots", "carrots", true],
+    ["Find recipes which call for buttermilk", "buttermilk", true],
+    ["Find a tomato-based soup", "tomato", true],
+    [
+      "Find 3 recipes that use leftover chili as an ingredient, like chili mac or Frito pie",
+      "uses leftover chili as an ingredient",
+      true,
+    ],
+    /* Examples, what the person means to do, a preference or a hedge: nice. */
+    [
+      "Find 3 recipes that use leftover chili as an ingredient, like chili mac or Frito pie",
+      "chili mac",
+      false,
+    ],
+    [
+      "I'd like to try smoked paprika in some chili recipes",
+      "smoked paprika",
+      false,
+    ],
+    ["Find chili recipes, maybe with smoked paprika", "smoked paprika", false],
+    [
+      "Find chili recipes with beans, ideally with smoked paprika",
+      "smoked paprika",
+      false,
+    ],
+    ["Find chili recipes with beans if possible", "beans", false],
+    ["Find chili, I'm thinking of using chipotles", "chipotles", false],
+    [
+      "Find stews that have lentils, but I'd like to try fennel too",
+      "fennel",
+      false,
+    ],
+    ["Find stews that have lentils, and I'd love some fennel", "fennel", false],
+    /* A "with" that is not the recipe's. */
+    ["Find a side to serve with turkey", "turkey", false],
+    ["Find a dinner I can cook with my kids", "kids", false],
+    ["Find a soup with a side of bread, ones that are vegan", "vegan", false],
+  ])("“%s”: “%s” is bound: %s", (ask, wish, bound) => {
+    expect(boundInAsk(wish, ask)).toBe(bound);
+    expect(askBoundMust(read([wish]), ask)[0].kind).toBe(
+      bound ? "must" : "nice",
+    );
+  });
+
+  it("leaves a chip the person set, Settings', the default, a follow-up's and a dropped one as they are", () => {
+    const [potatoes] = read(["potatoes"]);
+    const list: Wish[] = [
+      { ...potatoes, id: "w1", by: "you" },
+      { ...potatoes, id: "w2", by: "settings" },
+      { ...potatoes, id: "w3", by: "default" },
+      { ...potatoes, id: "w4", by: "follow-up" },
+      { ...potatoes, id: "w5", state: "proposed-drop" },
+    ];
+    expect(askBoundMust(list, K)).toEqual(list);
+    /* A chip the person unticked is theirs: no reading lifts it again. */
+    const [lifted] = askBoundMust([potatoes], K);
+    expect([lifted.kind, lifted.by]).toEqual(["must", "ask"]);
+    const unticked = toggledWishKind(lifted);
+    expect(askBoundMust([unticked], K)[0]).toMatchObject({
+      kind: "nice",
+      by: "you",
+    });
+  });
+
+  it("carries a first search's must down a follow-up (57e), and “… instead” lifts it", () => {
+    const earlier = askBoundMust(
+      read(["potatoes", "saltine crumbs coating"]),
+      K,
+    );
+    expect(kinds(earlier)).toEqual([
+      ["potatoes", "must"],
+      ["saltine crumbs coating", "nice"],
+    ]);
+    const list = merged(earlier, "and no dairy", ["no dairy"]);
+    expect(states(list)).toEqual([
+      ["no dairy", "must", "proposed-add"],
+      ["potatoes", "must", ""],
+      ["saltine crumbs coating", "nice", ""],
+    ]);
+    expect(list[1]).toMatchObject({ by: "ask", id: "w1" });
+    expect(
+      states(merged(earlier, "something smoked instead", ["smoked"])),
+    ).toEqual([
+      ["smoked", "must", "proposed-add"],
+      ["potatoes", "must", "proposed-drop"],
+      ["saltine crumbs coating", "nice", "proposed-drop"],
+    ]);
+  });
+
+  it("keeps a nutrient number must, and binds no wish with no words of its own", () => {
+    const list = askBoundMust(
+      nutrientNumbersMust(
+        read(["at least 25 g protein a serving", "make-ahead friendly"]),
+      ),
+      "Find 4 high-protein breakfast recipes, at least 25 g protein a serving; make-ahead friendly is a plus",
+    );
+    expect(kinds(list)).toEqual([
+      ["at least 25 g protein a serving", "must"],
+      ["make-ahead friendly", "nice"],
+    ]);
+    expect(boundInAsk("uses the", "Find recipes that use the oven")).toBe(
+      false,
+    );
+  });
+});
+
+describe("60b review (Db9–Db11): a choice, a hedge after, and the set", () => {
+  const K =
+    "Find new recipes for Thanksgiving croquettes, I'm interested in ones that use a bechamel or roux gravy, potatoes, and a variety of different mix ins and methods. I'm also interested in using saltine crumbs for the coating. Grab three different recipes if you can find them";
+
+  it.each<[string, string, boolean]>([
+    /* Db9: one alternative of a choice is no must; the whole choice is. */
+    ["Find soups with beans or lentils", "beans", false],
+    ["Find soups with beans or lentils", "lentils", false],
+    ["Find soups with beans or lentils", "beans or lentils", true],
+    ["Find chili that uses either beef or turkey", "beef", false],
+    ["Find chili that uses either beef or turkey", "beef or turkey", true],
+    ["Find recipes that use pumpkin, cinnamon, or nutmeg", "pumpkin", false],
+    ["Find recipes that use pumpkin, cinnamon, or nutmeg", "nutmeg", false],
+    ["Find recipes that use pumpkin, cinnamon or nutmeg", "cinnamon", false],
+    [K, "bechamel", false],
+    [K, "roux gravy", false],
+    [K, "bechamel or roux gravy", true],
+    /* Db10: "with or without", "or not", a hedge after its item. */
+    ["Find soups with kale, with or without sausage", "sausage", false],
+    ["Find soups with kale, with or without sausage", "kale", true],
+    ["Find brownies with or without nuts", "nuts", false],
+    ["Find brownies with nuts or not", "nuts", false],
+    ["Find salsas with cilantro, if you have any", "cilantro", false],
+    ["Find salsas with tomatillos, cilantro, optional", "tomatillos", true],
+    ["Find salsas with tomatillos, cilantro, optional", "cilantro", false],
+    /* A side, and a relative clause that ends the list. */
+    ["Find sandwiches with a side of soup", "soup", false],
+    ["Find pastas with tomato sauce that are quick", "quick", false],
+    ["Find pastas with tomato sauce that are quick", "tomato sauce", true],
+    /* Db3: the item a wish matched is about the set. */
+    [K, "mix-ins", false],
+    [K, "mix-ins and methods", false],
+    [K, "methods", false],
+    /* Db11: a 57a ":" list is lines of their own. */
+    ["Find soups that use:\n- white beans\n- kale", "kale", false],
+  ])("“%s”: “%s” is bound: %s", (ask, wish, bound) => {
+    expect(boundInAsk(wish, ask, asksForVariety)).toBe(bound);
+    expect(
+      askBoundMust(readWishes([wish], { by: "ask", kind: "nice" }), ask, {
+        aboutTheSet: asksForVariety,
+      })[0].kind,
+    ).toBe(bound ? "must" : "nice");
   });
 });
