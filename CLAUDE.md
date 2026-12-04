@@ -77,11 +77,16 @@ results, searches named dishes and follows roundups. Since 58h a nutrient
 number in an ask is a must, and a Claude run never loads the local model.
 Since 59c a whole-day plan's leftovers go to any later meal, an egg dish can
 be dinner, a day with no target aims at about 2,000 kcal (a default chip),
-and plan chips have the Must toggle (nice weighs, must holds). The
-workstation curator runs `RECIPE_AGENT_MODEL` (qwen3.5:9b). See
-`agent-epic-51.md`, `agent-epic-54.md`, `agent-epic-55.md`,
-`agent-epic-56.md`, `agent-epic-57.md`, `agent-epic-58.md` and
-`agent-epic-59.md`.
+and plan chips have the Must toggle (nice weighs, must holds). Since 60a a
+plan of one meal (dinners alone) aims each at its share (600–800 kcal),
+and how many meals one cook feeds (2–4) is set in My days or the ask.
+Since 60b an online ask's "ones that use X" / "made with X" / "with X" is
+a must, while "I'd like to try X", hedges and "with or without" stay nice
+and an "or" is a choice. The workstation curator runs
+`RECIPE_AGENT_MODEL` (qwen3.5:9b). See `agent-epic-51.md`,
+`agent-epic-54.md`, `agent-epic-55.md`, `agent-epic-56.md`,
+`agent-epic-57.md`, `agent-epic-58.md`, `agent-epic-59.md` and
+`agent-epic-60.md`.
 
 The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
 runs an ask through the workstation editor's `/curator` instead of doing the
@@ -436,6 +441,18 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 
   The backfill's numbers, the w03 results and the confirm page are in the
   Close-out.
+
+- `websites/recipe-website/docs/agent-epic-60.md` — epic 60, closed
+  2026-12-04 (main `9bd11871`), Roger's answers on the 59 confirm page:
+  - the planner: a one-meal plan's calorie share and how many meals one
+    cook feeds, in My days or the ask (60a; a rollback past it resets My
+    days);
+  - "ones that use X" in a search ask is a must, with the "or", hedge and
+    "with or without" rules (60b);
+  - a plain name's kind can carry the person's own piece and cup weights
+    (60c).
+
+  The w03 results and the confirm page are in the Close-out.
 
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
