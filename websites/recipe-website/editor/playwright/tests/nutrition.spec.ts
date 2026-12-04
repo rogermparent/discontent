@@ -642,7 +642,7 @@ test.describe("Kind weights (60c)", () => {
     await resetData("three-recipes");
   });
 
-  test("Settings › Weights: a kind's own piece weight saves, refuses out of bounds, and the label counts it", async ({
+  test("Settings › Weights: a kind's own piece weight saves, refuses out of bounds, keeps the focus, and the label counts it", async ({
     page,
     request,
     createApiToken,
@@ -673,23 +673,59 @@ test.describe("Kind weights (60c)", () => {
     await expect(field).toHaveAttribute("placeholder", "174");
     await axeClean(page);
 
+    /* A negative cup reaches the server (the form is noValidate, so the
+     * browser's own tooltip for min=0 doesn't pre-empt it) and is said
+     * inline, the focus on the kind's first field (60c review). */
+    const save = withSkin.getByRole("button", { name: "Save", exact: true });
+    const cup = withSkin.getByLabel("A cup (g)", { exact: true });
+    await cup.fill("-5");
+    await save.click();
+    await expect(withSkin.getByRole("alert")).toContainText(
+      "a cup of with skin chicken breast must weigh 1–1,000 g",
+    );
+    await expect(field).toBeFocused();
+    await cup.fill("");
+
     /* Out of bounds: said beside the kind, nothing written. */
     await field.fill("20000");
-    await withSkin.getByRole("button", { name: "Save", exact: true }).click();
+    await save.click();
     await expect(withSkin.getByRole("alert")).toContainText(
       "one breast must weigh between 0 and 10 kg",
     );
     await expect(field).toHaveAttribute("aria-invalid", "true");
 
     await field.fill("200");
-    await withSkin.getByRole("button", { name: "Save", exact: true }).click();
+    await save.click();
     const status = page.getByTestId("plain-names").getByRole("status");
     await expect(status).toHaveText(
       "Saved your weights for with skin chicken breast.",
     );
     await expect(withSkin.getByLabel("One breast (g)")).toHaveValue("200");
     await expect(withSkin.getByRole("alert")).toHaveCount(0);
+    /* The row stays mounted: the focus is on its first field, not the body. */
+    await expect(field).toBeFocused();
     await axeClean(page);
+
+    /* Clear keeps the focus too, and then says there is nothing to clear. */
+    const clear = withSkin.getByRole("button", {
+      name: "Clear your weights for with skin chicken breast",
+    });
+    await clear.click();
+    await expect(status).toHaveText(
+      "With skin chicken breast weighs as built in again.",
+    );
+    await expect(field).toHaveValue("");
+    await expect(field).toBeFocused();
+    await expect(clear).toHaveAttribute("aria-disabled", "true");
+
+    /* Enter in the field saves it again. */
+    await field.fill("200");
+    await field.press("Enter");
+    await expect(status).toHaveText(
+      "Saved your weights for with skin chicken breast.",
+    );
+    await expect(field).toBeFocused();
+    await expect(clear).not.toHaveAttribute("aria-disabled", "true");
 
     /* Kept: the page reads it back. */
     await page.reload();

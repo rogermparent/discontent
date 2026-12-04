@@ -11,8 +11,15 @@
  * weights with what is filled in; Clear takes them out. Each is checked on
  * the server (`setNutritionKindWeights`) and is one commit; a refusal is
  * said beside the kind.
+ *
+ * Focus (60c review, 55a's rule): a row stays mounted across its answers —
+ * the kept weights reset its fields during render, not by a remount — and
+ * no button is disabled under the focus while a save runs (busy is
+ * `aria-disabled`, and a click then does nothing). Each answer bumps a
+ * counter, and an effect moves focus to the kind's first field once React
+ * has committed it; no `requestAnimationFrame` after an `await`.
  */
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@discontent/component-library/components/Button";
 import { Input } from "@discontent/component-library/components/ui/input";
 import type {
@@ -38,6 +45,9 @@ const pieceLabel = (row: NutritionDefaultRow, word: string) =>
   SIZE_WORDS.has(word) ? `One ${word} ${row.name}` : `One ${word}`;
 
 type Draft = Record<string, string>;
+
+/** Looks disabled without `disabled`, which would drop the focus to the body mid-save. */
+const DISABLED = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 /** The cup field's draft key: never a piece word (those are letters and spaces). */
 const CUP = "#cup";
@@ -73,13 +83,26 @@ function KindRow({
 }) {
   const id = useId();
   const [draft, setDraft] = useState<Draft>(() => draftOf(kind));
+  /* The kept weights the fields were last reset to: a Save or Clear that changed them resets the fields to what was kept. */
+  const kept = JSON.stringify(draftOf(kind));
+  const [shown, setShown] = useState(kept);
+  if (shown !== kept) {
+    setShown(kept);
+    setDraft(draftOf(kind));
+  }
   const [error, setError] = useState<string>();
+  const [answered, setAnswered] = useState(0);
+  const firstField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (answered) firstField.current?.focus();
+  }, [answered]);
   const errorId = `${id}-error`;
   const fieldProps = error
     ? { "aria-invalid": true, "aria-describedby": errorId }
     : {};
 
   const submit = async (clear: boolean) => {
+    if (busy || (clear && !hasYours(kind))) return;
     setError(undefined);
     const each: Record<string, number> = {};
     let cup: number | undefined;
@@ -102,6 +125,7 @@ function KindRow({
       ...(cup !== undefined ? { cup } : {}),
     });
     if (refused) setError(refused);
+    setAnswered((count) => count + 1);
   };
 
   const fields = [
@@ -118,7 +142,10 @@ function KindRow({
 
   return (
     <li data-testid="kind-weight" data-kind={kind.id}>
+      {/* noValidate: the browser's own tooltip for a negative number would
+          stop the submit before the server's refusal is said inline. */}
       <form
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void submit(false);
@@ -134,7 +161,7 @@ function KindRow({
             ) : null}
           </legend>
           <div className="flex flex-wrap items-end gap-2">
-            {fields.map((field) => (
+            {fields.map((field, index) => (
               <label
                 key={field.key}
                 className="flex flex-col gap-1 text-xs"
@@ -142,6 +169,7 @@ function KindRow({
               >
                 {field.label}
                 <Input
+                  ref={index === 0 ? firstField : undefined}
                   id={`${id}-${field.slug}`}
                   type="number"
                   inputMode="decimal"
@@ -151,7 +179,7 @@ function KindRow({
                     field.today === undefined ? "none" : String(field.today)
                   }
                   value={draft[field.key] ?? ""}
-                  disabled={busy}
+                  readOnly={busy}
                   onChange={(event) =>
                     setDraft((old) => ({
                       ...old,
@@ -163,13 +191,20 @@ function KindRow({
                 />
               </label>
             ))}
-            <Button type="submit" variant="outline" size="sm" disabled={busy}>
+            <Button
+              type="submit"
+              variant="outline"
+              size="sm"
+              aria-disabled={busy || undefined}
+              className={DISABLED}
+            >
               Save
             </Button>
             <Button
               variant="ghost"
               size="sm"
-              disabled={busy || !hasYours(kind)}
+              aria-disabled={busy || !hasYours(kind) || undefined}
+              className={DISABLED}
               aria-label={`Clear your weights for ${kind.label.toLowerCase()} ${row.name}`}
               onClick={() => void submit(true)}
             >
@@ -236,7 +271,7 @@ export function KindWeightsEditor({
   const anyYours = row.kinds.some(hasYours);
   return (
     <details className="text-sm" data-testid="kind-weights">
-      <summary className="cursor-pointer text-xs text-muted-foreground">
+      <summary className="min-h-6 cursor-pointer py-1 text-xs text-muted-foreground">
         Weights<span className="sr-only"> for {row.label}</span>
         {anyYours ? " (yours set)" : ""}
       </summary>
@@ -247,8 +282,7 @@ export function KindWeightsEditor({
       <ul className="mt-2 flex flex-col gap-3">
         {row.kinds.map((kind) => (
           <KindRow
-            /* Remount on a save, so the fields show what was kept. */
-            key={`${kind.id}:${JSON.stringify(draftOf(kind))}`}
+            key={kind.id}
             row={row}
             kind={kind}
             busy={busy}

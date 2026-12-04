@@ -51,6 +51,7 @@ import {
   checkKindWeights,
   checkNutrients,
   isBuiltInPer100g,
+  kindKeysOf,
   kindPieceWords,
   kindTakesCup,
   kindText,
@@ -68,6 +69,8 @@ import {
   chosenOption,
   plainNameById,
   plainOptionOf,
+  type PlainName,
+  type PlainNameOption,
 } from "recipe-website-common/util/nutritionPlainNames";
 import type { CurationContext } from "./context";
 import { NotFoundError, ValidationError } from "./errors";
@@ -544,10 +547,41 @@ export interface NutritionKindRow {
 }
 
 /**
+ * What a cup of a kind weighs today, as a line is weighed: a kind with
+ * keys of its own (`kindKeysOf`: "skim milk") by its own key — the grams
+ * bank's cup first, else its USDA row's ("1 cup skim milk" is 245 g, not
+ * plain milk's 227 g) — preferring the key that says the kind as a
+ * sentence does, then the shortest; else the plain name's grams-bank cup,
+ * else the kind's built-in one. The 60c review's fix.
+ */
+function kindCupToday(
+  name: PlainName,
+  option: PlainNameOption,
+  grams: GramsTable | undefined,
+  plainCup: number | undefined,
+  builtInCup: number | undefined,
+): number | undefined {
+  const said = kindText(name, option);
+  const keys = [...kindKeysOf(name, option)].sort(
+    (a, b) =>
+      Number(b === said) - Number(a === said) ||
+      a.length - b.length ||
+      a.localeCompare(b),
+  );
+  for (const key of keys) {
+    const cup =
+      (grams ? densityOf(grams, key)?.gramsPerCup : undefined) ??
+      builtInNutritionOf(key)?.cup;
+    if (cup !== undefined) return cup;
+  }
+  return plainCup ?? builtInCup;
+}
+
+/**
  * Every plain name, with the person's choice (`defaults`) over the built-in
- * one, and each kind's weights (60c) — today's from the seed (a cup from
- * the grams bank first, as a plain line's cup is weighed) and the person's
- * from `weights`.
+ * one, and each kind's weights (60c) — today's from the seed (a cup as a
+ * line of the kind is weighed: `kindCupToday`) and the person's from
+ * `weights`.
  */
 export function nutritionDefaultRows(
   defaults: Readonly<Record<string, string>> = {},
@@ -578,7 +612,13 @@ export function nutritionDefaultRows(
         const yours = Object.hasOwn(weights, kindWeightKey(name.id, option.id))
           ? weights[kindWeightKey(name.id, option.id)]
           : undefined;
-        const cupToday = density?.gramsPerCup ?? today.cup;
+        const cupToday = kindCupToday(
+          name,
+          option,
+          grams,
+          density?.gramsPerCup,
+          today.cup,
+        );
         return {
           id: option.id,
           label: option.label,

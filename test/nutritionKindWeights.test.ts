@@ -508,6 +508,17 @@ describe("setNutritionKindWeights (a03's writes)", () => {
     expect(
       nutritionDefaultRows().find((row) => row.name === "milk")!.kinds[0].cup,
     ).toEqual({ today: 244 });
+    /* 60c review: a kind with keys of its own shows the cup its own line
+     * counts — "1 cup skim milk" is skim's 245 g (USDA), not plain milk's
+     * grams-bank 227 g. */
+    expect(milk.kinds.find((kind) => kind.id === "skim")!.cup).toEqual({
+      today: 245,
+    });
+    expect(counted(seed, ["1 cup skim milk"])[0].grams).toBe(245);
+    const cheese = rows.find((row) => row.name === "cream cheese")!;
+    expect(cheese.kinds.find((kind) => kind.id === "fat free")!.cup).toEqual({
+      today: 288,
+    });
   });
 
   it("sets a kind's weights in one commit, keeps the entries and choices, and clears", async () => {
