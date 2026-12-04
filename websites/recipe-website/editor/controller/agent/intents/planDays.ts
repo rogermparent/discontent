@@ -34,6 +34,8 @@ import { gramsTableOf } from "recipe-website-common/util/gramsBank";
 import { nutritionTableOfBank } from "recipe-website-common/util/nutritionBank";
 import {
   DEFAULT_SLOTS,
+  MEALS_PER_COOK_DEFAULT,
+  MEALS_PER_COOK_MAX,
   PLAN_ABOUT,
   PLAN_DAYS_MAX,
   amountWords,
@@ -252,13 +254,22 @@ export interface DaysRead {
   leftoversSaid: boolean;
   leftoverDays: number;
   cookBudget?: number;
+  /**
+   * 60a (Da3, Da4): the most meals one lunch or dinner cook feeds (2–4),
+   * from the ask's words or chips, else My days; absent, the planner's
+   * own (3, when the recipe makes enough).
+   */
+  mealsPerCook?: number;
+  /** 60a: the number the ask said, when it said one (5 is held as 4). */
+  mealsPerCookSaid?: number;
   dishes: DaysDishAsked[];
   components: DaysComponentAsked[];
   wishes: Wish[];
   desserts: boolean;
   /**
    * 58e2: what came from Settings › My days ("slots", "people",
-   * "leftovers", "budget", "targets"), said in the answer.
+   * "leftovers", "budget", "targets"; 60a: "cap", a cap that isn't 3),
+   * said in the answer.
    */
   fromMyDays?: string[];
 }
@@ -405,6 +416,8 @@ export interface DaysDefaults {
   leftoverDays?: number;
   /** A week's cooks; a plan of N days takes N/7 of it, rounded up. */
   cooksPerWeek?: number;
+  /** 60a (Da3): the most meals one lunch or dinner cook feeds, 2–4. */
+  mealsPerCook?: number;
 }
 
 /**
@@ -423,6 +436,54 @@ export function wordsKind(text: string): WishKind {
 /** "No leftovers", "without leftovers", "cook every meal fresh". */
 const NO_LEFTOVERS =
   /\b(?:no|without|skip(?:ping)?|hate|don'?t (?:do|want|like|eat)) left ?overs?\b|\bcook (?:every|each) (?:meal|day) fresh\b/;
+
+const TIMES_RE = `(${NUMBER_RE.slice(1, -1)}|twice|thrice)`;
+/**
+ * 60a (Da4): the words that say how many meals one cook feeds — "cook
+ * once, eat three times", "leftovers for 3 days", "each cook should last 2
+ * meals", "no more than 2 meals from one pot". On folded text.
+ */
+const MEALS_PER_COOK_WORDS: readonly RegExp[] = [
+  new RegExp(
+    `\\bcook(?:ing)? once\\b[ ,;:-]*(?:and |to |then )?eat (?:it |them |each |every )?(?:up to |at most |no more than )?${TIMES_RE}(?: times)?\\b`,
+  ),
+  new RegExp(`\\bleft ?overs? for ${NUMBER_RE} days?\\b`),
+  new RegExp(
+    `\\b(?:each|every|one|a) (?:cook|pot|batch)(?: should| must| can| will| to| that)? (?:lasts?|feeds?|covers?|makes?|does|stretch(?:es)? (?:to|over|across)|goes? (?:for|over|to)) (?:up to |at most |no more than |for )?${NUMBER_RE} meals?\\b`,
+  ),
+  new RegExp(
+    `\\b(?:no more than|not more than|at most|up to|max(?:imum)?(?: of)?) ${NUMBER_RE} meals? (?:from|out of|per|a|each|of) (?:one |a |each |every |the same )?(?:cook|pot|batch|recipe)\\b`,
+  ),
+  new RegExp(
+    `\\b${NUMBER_RE} meals? (?:from|out of|per|a|each) (?:one |a |each |every |the same )?(?:cook|pot|batch)\\b`,
+  ),
+];
+
+/** 60a: the chip a cap read from the ask shows, and Run again reads back. */
+export function mealsPerCookWords(meals: number): string {
+  return `cook once, eat up to ${meals} times`;
+}
+
+/**
+ * 60a (Da4): how many meals one cook feeds, as `text` (folded) says it —
+ * the number said (2 or more; "eat twice" is 2) and the words that said
+ * it — or `undefined`. One meal a cook is "no leftovers", not a cap.
+ */
+export function mealsPerCookIn(
+  text: string,
+): { meals: number; words: string } | undefined {
+  const folded = fold(text).replace(/[’‘]/g, "'");
+  for (const pattern of MEALS_PER_COOK_WORDS) {
+    const match = pattern.exec(folded);
+    if (!match) continue;
+    const word = match[1];
+    const meals =
+      word === "twice" ? 2 : word === "thrice" ? 3 : numberOf(word ?? "");
+    if (meals === undefined || !Number.isFinite(meals) || meals < 2) continue;
+    return { meals, words: match[0] };
+  }
+  return undefined;
+}
 
 /** The slots of "N meals a day". */
 function mealsADay(n: number, base: readonly string[]): string[] {
@@ -450,7 +511,12 @@ export function readDaysWords(
   given?: readonly Wish[],
   defaults: DaysDefaults = {},
 ): DaysRead {
-  const text = fold(ask).replace(/[’‘]/g, "'");
+  const folded = fold(ask).replace(/[’‘]/g, "'");
+  /* 60a: how many meals a cook feeds ("each cook should last 3 meals") —
+   * its words left out of the rest of the read, so "3 meals" is no count
+   * of dinners. Given chips, the chips say it. */
+  const capWords = mealsPerCookIn(folded);
+  const text = capWords ? folded.replace(capWords.words, " ") : folded;
   const fromMyDays: string[] = [];
   const givenOf = (about: Wish["about"]) =>
     (given ?? []).filter(
@@ -514,6 +580,44 @@ export function readDaysWords(
             by: "ask",
           }),
         );
+  /* 60a (Da4): the cap as said — from the chips when given (a leftovers
+   * chip that says it), else the ask's words; its chip shapes the plan. */
+  const capSaid = given
+    ? givenOf("leftovers")
+        .map((wish) => mealsPerCookIn(wish.text)?.meals)
+        .find((meals) => meals !== undefined)
+    : capWords?.meals;
+  if (!given && capWords) {
+    const carried = wishes.some(
+      (wish) => mealsPerCookIn(wish.text)?.meals === capWords.meals,
+    );
+    if (!carried) {
+      /* "Cook once and eat three times" made a "cook once" chip: one chip
+       * that says the number stands in for it. */
+      const kept = wishes.filter(
+        (wish) =>
+          wish.about !== "leftovers" ||
+          !capWords.words.includes(fold(wish.text).trim()),
+      );
+      wishes.length = 0;
+      wishes.push(...kept);
+      if (wishes.length < WISHES_MAX) {
+        const next =
+          wishes.reduce((most, wish) => {
+            const match = /^w(\d+)$/.exec(wish.id);
+            return match ? Math.max(most, Number(match[1])) : most;
+          }, 0) + 1;
+        wishes.push(
+          makeWish(
+            mealsPerCookWords(
+              Math.min(MEALS_PER_COOK_MAX, Math.max(2, capWords.meals)),
+            ),
+            { id: `w${next}`, kind: "must", by: "ask" },
+          ),
+        );
+      }
+    }
+  }
 
   /* The slots: the meals the ask names to plan, else the day's (My days',
    * 58e2) less those it skips; "two meals a day"; brunch on weekends. */
@@ -593,11 +697,25 @@ export function readDaysWords(
       : (defaults.leftovers ?? true);
   } else {
     const noLeftovers = NO_LEFTOVERS.test(text);
-    leftoversSaid = noLeftovers || LEFTOVER_WORDS.test(text);
+    leftoversSaid =
+      noLeftovers || LEFTOVER_WORDS.test(text) || capWords !== undefined;
     leftovers = leftoversSaid ? !noLeftovers : (defaults.leftovers ?? true);
   }
   if (!leftoversSaid && defaults.leftovers !== undefined) {
     fromMyDays.push("leftovers");
+  }
+  /* 60a (Da3): the cap said, else My days' (said in the answer when it
+   * isn't the planner's own). */
+  const mealsPerCook =
+    capSaid !== undefined
+      ? Math.min(MEALS_PER_COOK_MAX, Math.max(2, capSaid))
+      : defaults.mealsPerCook;
+  if (
+    capSaid === undefined &&
+    defaults.mealsPerCook !== undefined &&
+    defaults.mealsPerCook !== MEALS_PER_COOK_DEFAULT
+  ) {
+    fromMyDays.push("cap");
   }
   const window = new RegExp(
     `\\bleft ?overs?\\b[^.]{0,40}?\\b(?:within|up to|for)\\s+${NUMBER_RE}\\s+days?\\b`,
@@ -637,6 +755,8 @@ export function readDaysWords(
       ? Math.max(1, numberOf(window[1]))
       : (defaults.leftoverDays ?? 4),
     ...(cookBudget !== undefined ? { cookBudget } : {}),
+    ...(mealsPerCook !== undefined ? { mealsPerCook } : {}),
+    ...(capSaid !== undefined ? { mealsPerCookSaid: capSaid } : {}),
     dishes: [],
     components: component ? [component] : [],
     wishes,
@@ -891,6 +1011,8 @@ export interface DaysBasis {
   leftovers: boolean;
   leftoverDays: number;
   cookBudget?: number;
+  /** 60a: the most meals one cook feeds, when the ask or My days set it. */
+  mealsPerCook?: number;
   desserts: boolean;
   components: {
     slug: string;
@@ -1410,6 +1532,38 @@ export function plansWholeDays(slots: readonly string[]): boolean {
 }
 
 /**
+ * 60a (Da1, Da2; Roger's c04): a plan of one main meal — dinners alone,
+ * lunches alone or breakfasts alone, with snacks or not — aims each of
+ * them at a share of a 2,000 kcal day, a person: a dinner 600–800, a lunch
+ * 400–700, a breakfast 300–500. Nice to have, on a chip marked "default",
+ * as 59c's daily default is. Brunch, or a meal of your own, has none.
+ */
+export const DEFAULT_MEAL_SHARES: Readonly<
+  Record<string, { min: number; max: number; words: string }>
+> = {
+  breakfast: { min: 300, max: 500, words: "breakfasts with 300–500 calories" },
+  lunch: { min: 400, max: 700, words: "lunches with 400–700 calories" },
+  dinner: { min: 600, max: 800, words: "dinners with 600–800 calories" },
+};
+
+/**
+ * 60a: the plan's one main meal (breakfast, brunch, lunch or dinner;
+ * supper is dinner) when it plans only one, snacks and meals of your own
+ * aside; else `undefined`.
+ */
+export function onlyMainMeal(slots: readonly string[]): string | undefined {
+  const mains = new Set<string>();
+  for (const slot of slots) {
+    const name = slot.toLowerCase();
+    const main = name === "supper" ? "dinner" : name;
+    if (["breakfast", "brunch", "lunch", "dinner"].includes(main)) {
+      mains.add(main);
+    }
+  }
+  return mains.size === 1 ? [...mains][0] : undefined;
+}
+
+/**
  * 59c (Dc3, Roger's e07: "Around 2000 is a good default"): with no daily
  * calorie target from the ask, the model's read or My days, a whole-day
  * plan aims for about 2,000 kcal a day a person — a nice-to-have chip
@@ -1421,12 +1575,21 @@ export function withCalorieDefault(
   read: DaysRead,
   { calorieDefault = true }: { calorieDefault?: boolean } = {},
 ): DaysRead {
-  if (!calorieDefault || !plansWholeDays(read.slots)) return read;
+  if (!calorieDefault) return read;
   if (read.wishes.length >= WISHES_MAX) return read;
-  const daily = wishTargets(read.wishes).some(
-    (target) => target.nutrient === "kcal" && target.per === "day",
+  const whole = plansWholeDays(read.slots);
+  /* 60a (Da1): a plan of one main meal gets that meal's share instead. */
+  const meal = whole
+    ? undefined
+    : onlyMainMeal([...read.slots, ...(read.weekendSlots ?? [])]);
+  const share = meal ? DEFAULT_MEAL_SHARES[meal] : undefined;
+  if (!whole && !share) return read;
+  /* A calorie target of the ask's, the chips' or My days' stands in: a
+   * day's for the 2,000 (59c); for a share, any (a day's or a meal's). */
+  const kcal = wishTargets(read.wishes).some(
+    (target) => target.nutrient === "kcal" && (!whole || target.per === "day"),
   );
-  if (daily) return read;
+  if (kcal) return read;
   const next =
     read.wishes.reduce((most, wish) => {
       const match = /^w(\d+)$/.exec(wish.id);
@@ -1436,7 +1599,7 @@ export function withCalorieDefault(
     ...read,
     wishes: [
       ...read.wishes,
-      makeWish(DEFAULT_KCAL_WISH, {
+      makeWish(share ? share.words : DEFAULT_KCAL_WISH, {
         id: `w${next}`,
         kind: "nice",
         by: "default",
@@ -1494,6 +1657,9 @@ function myDaysWords(read: DaysRead): string | undefined {
   if (from.has("budget") && read.cookBudget !== undefined) {
     parts.push(`at most ${read.cookBudget} cooks`);
   }
+  if (from.has("cap") && read.mealsPerCook !== undefined) {
+    parts.push(`one cook feeds up to ${read.mealsPerCook} meals`);
+  }
   if (from.has("targets")) parts.push("your daily targets");
   return parts.length > 0
     ? `From your days (Settings › My days): ${parts.join("; ")}.`
@@ -1528,14 +1694,33 @@ export function daysAssumed(
       `Some meals are leftovers: a lunch or dinner may eat an earlier one's, within ${read.leftoverDays} day${read.leftoverDays === 1 ? "" : "s"} of its cook, and a breakfast or snack that keeps is made once for a few days (say “no leftovers” to cook every meal).`,
     );
   }
-  /* 59c (Dc3): the default calories, said with how to change them. */
+  /* 59c (Dc3): the default calories, said with how to change them; 60a
+   * (Da1): a one-meal plan's share the same way. */
+  const defaults = read.wishes.filter(
+    (wish) => wish.by === "default" && wish.state !== "proposed-drop",
+  );
+  for (const target of wishTargets(defaults)) {
+    if (target.nutrient !== "kcal") continue;
+    if (target.per === "day") {
+      assumed.push(
+        `Nothing set a calorie target, so I aimed for about ${DEFAULT_DAY_KCAL.toLocaleString("en-US")} kcal a day a person, as a nice-to-have: change it on its chip (or mark it Must), or set your own in Settings › My days, where the default can be switched off.`,
+      );
+    } else {
+      const meal = target.meal ?? "meal";
+      const range = `${(target.min ?? 0).toLocaleString("en-US")}–${(target.max ?? 0).toLocaleString("en-US")} kcal`;
+      assumed.push(
+        `Nothing set a calorie target, and ${meal} is the only meal planned, so I aimed each ${meal} at ${range} a person — its share of a ${DEFAULT_DAY_KCAL.toLocaleString("en-US")} kcal day — as a nice-to-have: change it on its chip (or mark it Must), take the chip off for no target, or set your own in Settings › My days, where the default can be switched off.`,
+      );
+    }
+  }
+  /* 60a (Da4): a cap said past what the planner holds. */
   if (
-    read.wishes.some(
-      (wish) => wish.by === "default" && wish.state !== "proposed-drop",
-    )
+    read.mealsPerCookSaid !== undefined &&
+    read.mealsPerCook !== undefined &&
+    read.mealsPerCookSaid > read.mealsPerCook
   ) {
     assumed.push(
-      `Nothing set a calorie target, so I aimed for about ${DEFAULT_DAY_KCAL.toLocaleString("en-US")} kcal a day a person, as a nice-to-have: change it on its chip (or mark it Must), or set your own in Settings › My days, where the default can be switched off.`,
+      `A plan has one cook feed at most ${read.mealsPerCook} meals, so I held each to ${read.mealsPerCook}, not ${read.mealsPerCookSaid}.`,
     );
   }
   /* 59c (Dc2): an egg dish at dinner — said, since a main comes first. */
@@ -1584,6 +1769,9 @@ export function daysBasis(
     leftovers: read.leftovers,
     leftoverDays: read.leftoverDays,
     ...(read.cookBudget !== undefined ? { cookBudget: read.cookBudget } : {}),
+    ...(read.mealsPerCook !== undefined
+      ? { mealsPerCook: read.mealsPerCook }
+      : {}),
     desserts: read.desserts,
     components: components.map((each) => ({
       slug: each.slug,
@@ -1755,6 +1943,9 @@ export async function runPlanDays(
     leftovers: read.leftovers,
     leftoverDays: read.leftoverDays,
     ...(read.cookBudget ? { cookBudget: read.cookBudget } : {}),
+    ...(read.mealsPerCook !== undefined
+      ? { mealsPerCook: read.mealsPerCook }
+      : {}),
     noRepeatDays: Math.min(7, read.days),
     seed,
     nice: niceDiets(read.wishes),

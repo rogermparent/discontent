@@ -632,6 +632,11 @@ async function measure(
         ...(curatorCase.targets ? { targets: true } : {}),
         /* 59c (w7): the default calories, taken, met and said. */
         ...(curatorCase.defaultKcal ? { defaultKcal: true } : {}),
+        /* 60a (w8, w9): the dinner share; the meals a cook feeds. */
+        ...(curatorCase.defaultShare ? { defaultShare: true } : {}),
+        ...(curatorCase.mealsPerCook !== undefined
+          ? { mealsPerCook: curatorCase.mealsPerCook }
+          : {}),
         ...(curatorCase.answerIncludes
           ? { answerIncludes: curatorCase.answerIncludes }
           : {}),

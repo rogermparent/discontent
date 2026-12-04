@@ -987,6 +987,137 @@ const DAYS: RunStub = {
   ],
 };
 
+/* 60a: a plan of dinners alone — the dinner share as a default chip, and
+ * how many meals one cook feeds as a chip that shapes the plan. */
+const SHARE_WISHES = [
+  {
+    id: "w1",
+    text: "each cook should last 2 meals",
+    kind: "must",
+    about: "leftovers",
+    by: "ask",
+  },
+  {
+    id: "w2",
+    text: "dinners with 600–800 calories",
+    kind: "nice",
+    about: "nutrient",
+    value: {
+      op: "between",
+      amount: 600,
+      upTo: 800,
+      unit: "kcal",
+      nutrient: "kcal",
+    },
+    by: "default",
+  },
+  {
+    id: "w3",
+    text: "2 days",
+    kind: "must",
+    about: "days",
+    value: { op: "is", amount: 2, unit: "days" },
+    by: "ask",
+  },
+];
+
+const SHARE_ASSUMED =
+  "Nothing set a calorie target, and dinner is the only meal planned, so I aimed each dinner at 600–800 kcal a person — its share of a 2,000 kcal day — as a nice-to-have: change it on its chip (or mark it Must), take the chip off for no target, or set your own in Settings › My days, where the default can be switched off.";
+const SHARE_UNMET =
+  "“dinners with 600–800 calories” (nice to have) isn't met at Tue dinner (540 kcal, 60 kcal under).";
+
+const shareOutcome = () => {
+  const base = daysOutcome({ slug: "bo-ssam", name: "Bo Ssam" });
+  return {
+    ...base,
+    slots: ["dinner"],
+    days: base.days.map((day) => ({
+      ...day,
+      meals: day.meals.filter((meal) => meal.meal === "dinner"),
+      totals: { kcal: day.day === 1 ? 720 : 540 },
+      meets: {},
+    })),
+    cooks: base.cooks.filter((cook) => cook.meal === "dinner"),
+    wishes: SHARE_WISHES,
+    targets: [
+      {
+        id: "w2",
+        text: "dinners with 600–800 calories",
+        nutrient: "kcal",
+        min: 600,
+        max: 800,
+        per: "meal",
+        meal: "dinner",
+        kind: "nice",
+      },
+    ],
+    shortfalls: [],
+    unmet: [SHARE_UNMET],
+    assumed: [SHARE_ASSUMED],
+    basis: {
+      ...base.basis,
+      ask: "Plan 2 days of dinners, each cook should last 2 meals",
+      slots: ["dinner"],
+      mealsPerCook: 2,
+    },
+  };
+};
+
+const shareItems = () =>
+  daysItems("bo-ssam").filter((item) => item.meal === "dinner");
+
+const DAYS_SHARE: RunStub = {
+  id: "01JD60ASHARE0000000000001",
+  prompt: "Plan 2 days of dinners, each cook should last 2 meals",
+  intent: { id: "plan", by: "rules", why: "it sounds like a plan" },
+  held: [
+    {
+      id: "call_plan_60a",
+      tool: "group_create",
+      phrase: "Make the meal plan “2 days from Dec 7”",
+      input: {
+        group: {
+          name: "2 days from Dec 7",
+          slug: "2-days-from-dec-7",
+          kind: "meal-plan",
+          date: "2026-12-07",
+          items: shareItems(),
+        },
+      },
+      held: {},
+    },
+  ],
+  outcome: {
+    kind: "plan",
+    name: "2 days from Dec 7",
+    slug: "2-days-from-dec-7",
+    tags: [],
+    date: "2026-12-07",
+    items: shareItems().map((item) => ({
+      slug: item.recipe,
+      label: item.label,
+      name: item.recipe,
+      how: "picked",
+    })),
+    unresolved: [],
+    ambiguous: [],
+    empty: [],
+    proposed: true,
+    days: shareOutcome(),
+  },
+  answer: [
+    "A meal plan, held for your OK: **2 days from Dec 7** — 2 days, dinner, for 1.",
+    "",
+    "**Heads up:**",
+    `- ${SHARE_UNMET}`,
+    `- ${SHARE_ASSUMED}`,
+  ].join("\n"),
+  lines: [
+    { step: "llm.intent", data: { task: "read the days" } },
+    { step: "group_create", data: { plan: true } },
+  ],
+};
+
 /* 58e2: a follow-up to DAYS, planned again: Tuesday's dinner swapped. */
 const DAYS_FOLLOW: RunStub = {
   id: "01JD58E2DAYSF000000000001",
@@ -1608,6 +1739,96 @@ test.describe("Curator by intent", () => {
         hold: true,
       },
     ]);
+  });
+
+  test("60a: a dinners-only plan's share is a default chip with Must, its miss said; the meals a cook feeds shape the plan; Run again sends both", async ({
+    page,
+  }) => {
+    await stubRun(page, DAYS_SHARE);
+    const started: Record<string, unknown>[] = [];
+    await page.route(
+      (url) => url.pathname === "/api/agent",
+      async (route: Route) => {
+        if (route.request().method() !== "POST") {
+          await route.fallback();
+          return;
+        }
+        started.push(route.request().postDataJSON() as Record<string, unknown>);
+        await route.fulfill({
+          status: 409,
+          json: { error: { code: "job_live", message: "Stub: not started." } },
+        });
+      },
+    );
+    await signInAndOpen(page, `/curator?run=${DAYS_SHARE.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+
+    const card = page.getByTestId("curator-plan-card");
+    await expect(
+      card.getByRole("table").getByRole("rowheader", { name: "Dinner" }),
+    ).toBeVisible();
+    await expect(
+      card.getByRole("table").getByRole("rowheader", { name: "Lunch" }),
+    ).toHaveCount(0);
+    /* The dinner off its share, said as nice to have; the share, assumed. */
+    await expect(card.getByTestId("curator-plan-unmet")).toContainText(
+      "isn't met at Tue dinner (540 kcal, 60 kcal under)",
+    );
+    await expect(card.getByTestId("curator-plan-assumed")).toContainText(
+      "I aimed each dinner at 600–800 kcal a person",
+    );
+
+    const wishes = page.getByTestId("curator-wishes");
+    const chip = (words: string) =>
+      wishes.getByTestId("curator-wish").filter({ hasText: words });
+    /* The share: a target, so Must (off: nice), and marked default. */
+    await expect(
+      chip("dinners with 600–800 calories").getByTestId("curator-wish-default"),
+    ).toHaveText("default");
+    const mustShare = wishes.getByRole("button", {
+      name: "Must: dinners with 600–800 calories",
+    });
+    await expectHydrated(mustShare);
+    await expect(mustShare).toHaveAttribute("aria-pressed", "false");
+    /* The meals a cook feeds shape the plan: no Must, said. */
+    const cap = chip("each cook should last 2 meals");
+    await expect(cap.getByTestId("curator-wish-shapes")).toHaveText(
+      "shapes the plan",
+    );
+    await expect(cap.getByRole("button", { name: /^Must:/ })).toHaveCount(0);
+    await axeClean(page);
+
+    /* The share made a must, then Run again. */
+    await mustShare.click();
+    await expect(mustShare).toHaveAttribute("aria-pressed", "true");
+    await wishes
+      .getByRole("button", { name: "Run again with these wishes" })
+      .click();
+    await expect(wishes.getByRole("alert")).toHaveText("Stub: not started.");
+    expect(started).toEqual([
+      {
+        prompt: DAYS_SHARE.prompt,
+        intent: "plan",
+        wishes: [
+          {
+            id: "w1",
+            text: "each cook should last 2 meals",
+            kind: "must",
+            by: "ask",
+          },
+          /* 59c: a toggled default chip is the person's. */
+          {
+            id: "w2",
+            text: "dinners with 600–800 calories",
+            kind: "must",
+            by: "you",
+          },
+          { id: "w3", text: "2 days", kind: "must", by: "ask" },
+        ],
+        hold: true,
+      },
+    ]);
+    await axeClean(page);
   });
 
   test("58e2: a follow-up planned again says what changed, and its Run again follows the plan before", async ({

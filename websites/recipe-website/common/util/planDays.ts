@@ -175,6 +175,12 @@ export interface DaysInput {
   leftoverDays: number;
   /** At most this many cooks in the plan, when asked. */
   cookBudget?: number;
+  /**
+   * 60a (Da3): the most meals one lunch or dinner cook feeds, 2–4
+   * (`MEALS_PER_COOK_DEFAULT` 3 when absent); past two only when its
+   * recipe makes enough servings (`mainCookCap`). A cook budget lifts it.
+   */
+  mealsPerCook?: number;
   /** No recipe cooked twice within this many days (leftovers aside). */
   noRepeatDays: number;
   seed: number;
@@ -349,6 +355,15 @@ export const DINNER_MEALS_MAX = 2;
  * servings (`servings` ≥ 3 × people) may feed this many meals.
  */
 export const BIG_COOK_MEALS_MAX = 3;
+/**
+ * 60a (Da3, Roger's c01): how many meals one lunch or dinner cook may feed
+ * at most, from Settings › My days or the ask ("cook once, eat three
+ * times"): 2 to 4, and 3 when nothing says — 59c's cap, so a plan that
+ * sets nothing plans as before.
+ */
+export const MEALS_PER_COOK_MIN = 2;
+export const MEALS_PER_COOK_MAX = 4;
+export const MEALS_PER_COOK_DEFAULT = BIG_COOK_MEALS_MAX;
 /**
  * 59c: each meal a lunch or dinner cook feeds past `DINNER_MEALS_MAX` —
  * more than `LEFTOVER_SAME_MEAL_COST`, so the same dinner a third night
@@ -613,12 +628,42 @@ const isBatchMeal = (slot: Slot) =>
   !slot.roles.includes("dinner") && slot.meal.toLowerCase() !== "lunch";
 
 /**
+ * 60a (Da3): how many meals a lunch or dinner cook of `dish` may feed — at
+ * most `input.mealsPerCook` (2–4; `MEALS_PER_COOK_DEFAULT` 3 when unset),
+ * and past `DINNER_MEALS_MAX` only as many as its recipe makes servings
+ * for (servings ≥ meals × people: 59c's `BIG_COOK_MEALS_MAX` check, for any
+ * cap). The default plans as 59c did: two meals, or three when the recipe
+ * makes three meals' servings.
+ */
+export function mainCookCap(
+  input: Pick<DaysInput, "mealsPerCook" | "people">,
+  dish: Pick<PoolDish, "servings"> | undefined,
+): number {
+  const most = mealsPerCookOf(input.mealsPerCook);
+  if (most <= DINNER_MEALS_MAX || !dish)
+    return Math.min(most, DINNER_MEALS_MAX);
+  const people = Math.max(1, input.people);
+  const fed = Math.floor(dish.servings / people);
+  return Math.max(DINNER_MEALS_MAX, Math.min(most, fed));
+}
+
+/** 60a: a cap as the planner holds it — a whole number from 2 to 4, else the default 3. */
+export function mealsPerCookOf(value: number | undefined): number {
+  return value === undefined || !Number.isFinite(value)
+    ? MEALS_PER_COOK_DEFAULT
+    : Math.max(
+        MEALS_PER_COOK_MIN,
+        Math.min(MEALS_PER_COOK_MAX, Math.floor(value)),
+      );
+}
+
+/**
  * How many meals the cook at slot `index` keeps for: under a cook budget,
  * every meal in the window; a component's, the mains the ask placed it in
  * and one lunch more; a dinner or lunch, its own and one more
- * (`DINNER_MEALS_MAX`), or (59c) two more when its recipe makes three
- * meals' servings (`BIG_COOK_MEALS_MAX`); a batch breakfast or snack,
- * min(servings ÷ people, `BATCH_DAYS_MAX`) (De14); else just its own.
+ * (`DINNER_MEALS_MAX`), or (59c) more when its recipe makes those meals'
+ * servings, up to the plan's cap (60a, `mainCookCap`); a batch breakfast or
+ * snack, min(servings ÷ people, `BATCH_DAYS_MAX`) (De14); else just its own.
  */
 function capOf(ctx: Ctx, index: number): number {
   const slot = ctx.slots[index];
@@ -635,11 +680,7 @@ function capOf(ctx: Ctx, index: number): number {
   const entry = slot.main;
   const dish =
     entry && entry.kind !== "leftover" ? ctx.pool.get(entry.slug) : undefined;
-  if (!isBatchMeal(slot)) {
-    return dish && dish.servings >= BIG_COOK_MEALS_MAX * ctx.input.people
-      ? BIG_COOK_MEALS_MAX
-      : DINNER_MEALS_MAX;
-  }
+  if (!isBatchMeal(slot)) return mainCookCap(ctx.input, dish);
   if (!dish?.batch) return 1;
   return Math.max(
     1,
@@ -1758,6 +1799,31 @@ function render(
     unmet.push(
       `“${target.text}” (nice to have) isn't met on ${listWords(missed)}.`,
     );
+  }
+  /* 60a (Da1): a nice per-meal target (a dinners-only plan's share,
+   * "dinners with 600–800 calories"), each meal off it said with how far
+   * off, as a day's is ("Tue dinner (510 kcal, 90 kcal under)"). */
+  for (const target of input.targets) {
+    if (target.per !== "meal" || target.kind !== "nice") continue;
+    const missed: string[] = [];
+    for (const day of days) {
+      for (const index of ctx.byDay[day.day - 1]) {
+        const slot = slots[index];
+        if (!slot.main || (target.meal && target.meal !== slot.meal)) continue;
+        const value = slotNutrients(ctx, index).totals[target.nutrient] ?? 0;
+        if (deviation(target, value) === 0) continue;
+        const under = target.min !== undefined && value < target.min;
+        const bound = under ? target.min! : target.max!;
+        missed.push(
+          `${day.weekday} ${slot.meal} (${amountWords(target.nutrient, value)}, ${gapWords(target.nutrient, value, bound)} ${under ? "under" : "over"})`,
+        );
+      }
+    }
+    if (missed.length > 0) {
+      unmet.push(
+        `“${target.text}” (nice to have) isn't met at ${listWords(missed)}.`,
+      );
+    }
   }
   /* 59c (Dc5): a nice-to-have wish a dish eaten misses, by the judge. */
   for (const wish of input.nice ?? []) {

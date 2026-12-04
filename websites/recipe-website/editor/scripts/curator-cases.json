@@ -374,7 +374,7 @@
       "slots": ["dinner"],
       "noSlots": ["lunch", "breakfast", "snack"],
       "fromItems": 1,
-      "good": "Leftovers to any later meal (59c, Roger's 58 e03: \"Doesn't have to be so strict as to always be dinner into lunch, could just be multiple dinners etc\"): four days of dinners and nothing else — no lunch rows — where a dinner eats an earlier dinner's leftovers (a `from` naming its cook, inside the window) because that saves a cook; the planner chooses by score, not a dinner-into-lunch rule. No calorie default (dinners alone are not a whole day). One held group_create; nothing written."
+      "good": "Leftovers to any later meal (59c, Roger's 58 e03: \"Doesn't have to be so strict as to always be dinner into lunch, could just be multiple dinners etc\"): four days of dinners and nothing else — no lunch rows — where a dinner eats an earlier dinner's leftovers (a `from` naming its cook, inside the window) because that saves a cook; the planner chooses by score, not a dinner-into-lunch rule. No daily calorie default (dinners alone are not a whole day); since 60a each dinner aims at the dinner share, 600–800 kcal (w8). One held group_create; nothing written."
     },
     {
       "id": "w7",
@@ -385,6 +385,25 @@
       "targets": true,
       "defaultKcal": true,
       "good": "The default calories (59c, Roger's 58 e07: \"Around 2000 is a good default\"): a week of whole days with no calorie target in the ask (and no My days target) aims for about 2,000 kcal a day a person — a nice-to-have chip marked default (`by: \"default\"`), each day 1,900–2,100 — and the answer says it was assumed and how to change it (its chip, or Settings › My days). It depends on the workstation's My days: a saved daily calorie target stands in for the default (no `by: \"default\"` chip), and the default switched off there leaves no calorie target at all — either fails this case, so it is scored on a My days with neither (none saved, or slots and people only). One held group_create; nothing written."
+    },
+    {
+      "id": "w8",
+      "kind": "days",
+      "ask": "Plan 4 days of dinners",
+      "days": 4,
+      "slots": ["dinner"],
+      "noSlots": ["lunch", "breakfast", "snack"],
+      "defaultShare": true,
+      "good": "A dinners-only plan's share (60a, Roger's 59 c04: should a dinners-only plan aim at a share, about 600–800 kcal a dinner? \"Yes\"): four days of dinners and nothing else, with no calorie target asked, aims each dinner at 600–800 kcal a person — a nice-to-have chip marked default (`by: \"default\"`, \"dinners with 600–800 calories\"), each dinner inside it or named in Nice to have, not met (\"Tue dinner (540 kcal, 60 kcal under)\") — and the answer says it was assumed and how to change it. It depends on the workstation's My days as w7 does: a saved calorie target, or the default switched off, fails it. One held group_create; nothing written."
+    },
+    {
+      "id": "w9",
+      "kind": "days",
+      "ask": "Plan my week, each cook should last 3 meals",
+      "days": 7,
+      "slots": ["lunch", "dinner"],
+      "mealsPerCook": 3,
+      "good": "How many meals one cook feeds, from the ask (60a, Roger's 59 c01: \"This is a fine default but probably should be able to configure it\"): a week — seven days, not three (\"3 meals\" is no count of dinners) — where the plan holds a cap of 3 (a chip \"each cook should last 3 meals\" that shapes the plan) and no lunch or dinner cook feeds more than three meals; a third only when its recipe makes three meals' servings. One held group_create; nothing written."
     },
     {
       "id": "x",

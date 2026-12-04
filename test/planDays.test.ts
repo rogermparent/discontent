@@ -10,9 +10,14 @@ import {
   BATCH_DAYS_MAX,
   BIG_COOK_MEALS_MAX,
   DINNER_MEALS_MAX,
+  MEALS_PER_COOK_DEFAULT,
+  MEALS_PER_COOK_MAX,
+  MEALS_PER_COOK_MIN,
   PLAN_RESTARTS,
   PLAN_RESTARTS_MIN,
   dishWords,
+  mainCookCap,
+  mealsPerCookOf,
   planDays,
   sameDish,
   slotRoles,
@@ -1077,5 +1082,154 @@ describe("planDays (59c)", () => {
     expect(thin.runs).toBe(PLAN_RESTARTS);
     /* A trial run (no search) is one run. */
     expect(planDays({ ...input, iterations: 0 }, widePool()).runs).toBe(1);
+  });
+});
+
+describe("planDays (60a)", () => {
+  const lunchDinner = { ...WEEK, slots: ["lunch", "dinner"], leftovers: true };
+  /** The most meals any lunch or dinner cook feeds. */
+  const most = (plan: ReturnType<typeof planDays>) =>
+    Math.max(
+      0,
+      ...plan.cooks
+        .filter((cook) => cook.meal === "lunch" || cook.meal === "dinner")
+        .map((cook) => cook.meals),
+    );
+
+  it("caps a cook at 2 to 4 meals, past two only on the recipe's servings (Da3)", () => {
+    expect(MEALS_PER_COOK_DEFAULT).toBe(BIG_COOK_MEALS_MAX);
+    expect([MEALS_PER_COOK_MIN, MEALS_PER_COOK_MAX]).toEqual([2, 4]);
+    expect(mealsPerCookOf(undefined)).toBe(3);
+    expect(mealsPerCookOf(1)).toBe(2);
+    expect(mealsPerCookOf(9)).toBe(4);
+    const cap = (
+      mealsPerCook: number | undefined,
+      servings: number,
+      people = 1,
+    ) => mainCookCap({ mealsPerCook, people }, { servings });
+    /* Unset: 59c's cap — two, or three on three meals' servings. */
+    expect(cap(undefined, 2)).toBe(2);
+    expect(cap(undefined, 3)).toBe(3);
+    expect(cap(undefined, 8)).toBe(3);
+    /* Two: two, whatever the recipe makes. */
+    expect(cap(2, 8)).toBe(2);
+    expect(cap(2, 1)).toBe(2);
+    /* Four: as many as the servings feed, from two to four. */
+    expect(cap(4, 2)).toBe(2);
+    expect(cap(4, 3)).toBe(3);
+    expect(cap(4, 12)).toBe(4);
+    expect(cap(4, 6, 2)).toBe(3);
+    expect(cap(4, 8, 2)).toBe(4);
+    expect(mainCookCap({ mealsPerCook: 4, people: 1 }, undefined)).toBe(2);
+  });
+
+  it("holds the cap in a plan: 2 never a third meal, 4 a fourth on enough servings", () => {
+    /* Unset, a 4-serving cook feeds three (59c review 2's plan). */
+    expect(most(planDays(lunchDinner, widePool()))).toBe(BIG_COOK_MEALS_MAX);
+    expect(
+      most(planDays({ ...lunchDinner, mealsPerCook: 2 }, widePool())),
+    ).toBeLessThanOrEqual(2);
+    /* Two mains of 12 servings for a week of lunches and dinners: a fourth
+     * meal from one cook saves a cook (or a repeat), and 4 allows it. */
+    const big = [
+      dish("chili", ["dinner", "lunch"], 700, 40, { servings: 12 }),
+      dish("stew", ["dinner", "lunch"], 700, 40, { servings: 12 }),
+    ];
+    expect(most(planDays(lunchDinner, big))).toBeLessThanOrEqual(3);
+    const four = planDays({ ...lunchDinner, mealsPerCook: 4 }, big);
+    expect(most(four)).toBe(4);
+    /* The servings check, for any cap: 3 servings feed three meals at most. */
+    const three = planDays(
+      { ...lunchDinner, mealsPerCook: 4 },
+      big.map((each) => ({ ...each, servings: 3 })),
+    );
+    expect(most(three)).toBeLessThanOrEqual(3);
+  });
+
+  it("lifts the cap under a cook budget, as before", () => {
+    const plan = planDays(
+      {
+        ...WEEK,
+        days: 5,
+        slots: ["dinner"],
+        leftovers: true,
+        mealsPerCook: 2,
+        cookBudget: 2,
+      },
+      widePool(),
+    );
+    /* Two mains (a leftover dinner may take a side of its own, 59c). */
+    expect(
+      plan.cooks.filter((cook) => cook.slug.startsWith("main-")),
+    ).toHaveLength(2);
+    expect(most(plan)).toBeGreaterThan(2);
+  });
+
+  it("merges a second cook into the first only while the cap has room (De16)", () => {
+    /* One stew, 8 servings, three dinners, a 2-day no-repeat window: unset,
+     * Wednesday's cook merges into Monday's (three meals); with a cap of 2
+     * it stays its own cook. */
+    const input = {
+      ...WEEK,
+      days: 3,
+      slots: ["dinner"],
+      leftovers: true,
+      noRepeatDays: 2,
+    };
+    const stew = [dish("stew", ["dinner"], 700, 40, { servings: 8 })];
+    expect(planDays(input, stew).cooks).toHaveLength(1);
+    const capped = planDays({ ...input, mealsPerCook: 2 }, stew);
+    expect(capped.cooks).toHaveLength(2);
+    expect(most(capped)).toBe(2);
+  });
+
+  it("holds a nice per-meal share near, and says a dinner off it with how far (Da1)", () => {
+    const share = {
+      id: "w1",
+      text: "dinners with 600–800 calories",
+      nutrient: "kcal" as const,
+      min: 600,
+      max: 800,
+      per: "meal" as const,
+      meal: "dinner",
+      kind: "nice" as const,
+    };
+    const input = {
+      ...WEEK,
+      days: 4,
+      slots: ["dinner"],
+      leftovers: false,
+      targets: [share],
+    };
+    /* Light and heavy mains, no sides: the share picks the 700s. */
+    const pool = [
+      ...Array.from({ length: 4 }, (_, i) =>
+        dish(`light-${i}`, ["dinner"], 300 + i * 10, 20),
+      ),
+      ...Array.from({ length: 4 }, (_, i) =>
+        dish(`fit-${i}`, ["dinner"], 700 + i * 10, 40),
+      ),
+    ];
+    const plan = planDays(input, pool);
+    for (const day of plan.days) {
+      expect(day.meals[0].dishes[0].slug, day.weekday).toMatch(/^fit-/);
+    }
+    expect(plan.unmet).toBeUndefined();
+    expect(plan.shortfalls).toEqual([]);
+    /* One soup of 510 kcal: the dinner is planned, its miss said. */
+    const soup = planDays({ ...input, days: 1 }, [
+      dish("soup", ["dinner"], 510, 20),
+    ]);
+    expect(soup.unmet).toContain(
+      "“dinners with 600–800 calories” (nice to have) isn't met at Mon dinner (510 kcal, 90 kcal under).",
+    );
+    expect(soup.shortfalls.join(" ")).not.toContain("600–800");
+    /* Over, too. */
+    const roast = planDays({ ...input, days: 1 }, [
+      dish("roast", ["dinner"], 950, 60),
+    ]);
+    expect(roast.unmet).toContain(
+      "“dinners with 600–800 calories” (nice to have) isn't met at Mon dinner (950 kcal, 150 kcal over).",
+    );
   });
 });

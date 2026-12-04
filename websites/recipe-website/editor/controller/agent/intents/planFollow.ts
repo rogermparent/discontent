@@ -29,6 +29,7 @@
 import { fold } from "recipe-website-common/util/fold";
 import {
   DEFAULT_SLOTS,
+  MEALS_PER_COOK_MAX,
   planDays,
   slotRoles,
   type DaysInput,
@@ -61,6 +62,7 @@ import {
   dietPool,
   dietWishes,
   holdDaysPlan,
+  mealsPerCookIn,
   niceDiets,
   PLAN_DAYS_JUDGE_MAX,
   wishTargets,
@@ -238,7 +240,12 @@ export function structureFrom(
   basis: DaysBasis,
   earlier: readonly Wish[],
   now: readonly Wish[],
-): Pick<DaysBasis, "days" | "slots" | "weekendSlots" | "people" | "leftovers"> {
+  /** 60a: the cap when a chip that set one is gone (My days', else the planner's). */
+  myCap?: number,
+): Pick<
+  DaysBasis,
+  "days" | "slots" | "weekendSlots" | "people" | "leftovers" | "mealsPerCook"
+> {
   const key = (wish: Wish) => wishKey(wish.text);
   const was = activeWishes(earlier);
   const is = activeWishes(now);
@@ -266,9 +273,12 @@ export function structureFrom(
   let people = basis.people;
   let leftovers = basis.leftovers;
   let days = basis.days;
+  let mealsPerCook = basis.mealsPerCook;
   for (const wish of gone) {
     if (wish.about === "leftovers") {
       leftovers = NO_LEFTOVERS.test(fold(wish.text)) ? true : leftovers;
+      /* 60a: a cap's chip taken off — back to My days' (or the planner's). */
+      if (mealsPerCookIn(wish.text)) mealsPerCook = myCap;
     }
   }
   for (const wish of fresh) {
@@ -292,6 +302,11 @@ export function structureFrom(
       people = Math.max(1, Math.min(48, Math.floor(value.amount)));
     } else if (wish.about === "leftovers") {
       leftovers = !NO_LEFTOVERS.test(fold(wish.text));
+      /* 60a: "each cook should last 2 meals" sets the cap. */
+      const cap = mealsPerCookIn(wish.text)?.meals;
+      if (cap !== undefined) {
+        mealsPerCook = Math.min(MEALS_PER_COOK_MAX, Math.max(2, cap));
+      }
     } else if (wish.about === "days" && value?.amount) {
       days = Math.max(1, Math.min(14, Math.floor(value.amount)));
     }
@@ -303,6 +318,7 @@ export function structureFrom(
     ...(weekend && weekend.length > 0 ? { weekendSlots: weekend } : {}),
     people,
     leftovers,
+    ...(mealsPerCook !== undefined ? { mealsPerCook } : {}),
   };
 }
 
@@ -528,7 +544,12 @@ export async function runPlanFollowUp(
   /* The wishes: as given (Run again), else the follow-up's merged in. */
   const wishes = given ? [...given] : planWishChanges(before.wishes, read);
   const active = activeWishes(wishes);
-  const shape = structureFrom(basis, before.wishes, active);
+  const shape = structureFrom(
+    basis,
+    before.wishes,
+    active,
+    run.myDays?.mealsPerCook,
+  );
   const targets = wishTargets(active);
   const weekdayOf = (day: number) =>
     before.days.find((each) => each.day === day)?.weekday ?? `day ${day}`;
@@ -768,6 +789,9 @@ export async function runPlanFollowUp(
     leftovers: shape.leftovers,
     leftoverDays: basis.leftoverDays,
     ...(basis.cookBudget ? { cookBudget: basis.cookBudget } : {}),
+    ...(shape.mealsPerCook !== undefined
+      ? { mealsPerCook: shape.mealsPerCook }
+      : {}),
     noRepeatDays: Math.min(7, shape.days),
     seed,
     nice: niceDiets(active),

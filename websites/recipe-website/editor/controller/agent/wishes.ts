@@ -475,8 +475,10 @@ function slotValue(words: string): WishValue | undefined {
   return undefined;
 }
 
+/* 60a: how many meals one cook feeds is leftovers too ("each cook should
+ * last 3 meals", "no more than 2 meals from one pot"). */
 const LEFTOVERS =
-  /\bleft ?overs?\b|\bcook once\b|\beat (?:it )?twice\b|\bbatch[- ]cook|\bmeal[- ]prep\b/;
+  /\bleft ?overs?\b|\bcook once\b|\beat (?:it )?twice\b|\bbatch[- ]cook|\bmeal[- ]prep\b|\b(?:each|every|one|a) (?:cook|pot|batch)\b.{0,30}\bmeals?\b|\bmeals? (?:from|out of|per|a|each) (?:one |a |each |every |the same )?(?:cook|pot|batch)\b/;
 const COMPONENT =
   /\bcomponents?\b|\bbig batch\b|\bbase (?:for|recipe)\b|\buse (?:it|that|them|the [a-z]+) (?:in|for|as)\b|\bin (?:two|three|four|several|multiple|\d+) (?:dishes|meals|recipes)\b/;
 
@@ -549,6 +551,8 @@ export function readWish(text: string): {
   value?: WishValue;
 } {
   const words = fold(text)
+    /* 60a: "600–800 calories" is a range, as "600-800" is. */
+    .replace(/–/g, "-")
     .replace(/[^a-z0-9%.,+<>=≤≥'\s-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()

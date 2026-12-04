@@ -587,6 +587,8 @@ describe("Settings › My days (58e2)", () => {
       calorieDefault: true,
       leftovers: true,
       leftoverDays: 4,
+      /* 60a (Da3): one cook feeds up to 3 meals, the planner's own. */
+      mealsPerCook: 3,
     });
     expect(
       parseMyDays({
@@ -598,6 +600,7 @@ describe("Settings › My days (58e2)", () => {
         leftovers: false,
         leftoverDays: 3,
         cooksPerWeek: 4,
+        mealsPerCook: 2,
       }),
     ).toEqual({
       slots: ["lunch", "dinner", "pre-workout"],
@@ -608,6 +611,7 @@ describe("Settings › My days (58e2)", () => {
       leftovers: false,
       leftoverDays: 3,
       cooksPerWeek: 4,
+      mealsPerCook: 2,
     });
     expect(cookBudgetFor({ cooksPerWeek: 4 }, 5)).toBe(3);
     expect(cookBudgetFor({}, 5)).toBeUndefined();
@@ -630,6 +634,14 @@ describe("Settings › My days (58e2)", () => {
       [{ calorieDefault: 1 }, /About 2,000 kcal by default is on or off/],
       [{ leftoverDays: 9 }, /from 1 to 7/],
       [{ cooksPerWeek: 0 }, /Cooks a week/],
+      /* 60a: 2, 3 or 4 meals a cook, checked on the server too. */
+      [
+        { mealsPerCook: 1 },
+        /Meals one cook feeds is a whole number from 2 to 4/,
+      ],
+      [{ mealsPerCook: 5 }, /from 2 to 4/],
+      [{ mealsPerCook: 2.5 }, /Meals one cook feeds/],
+      [{ mealsPerCook: "3" }, /Meals one cook feeds/],
     ];
     for (const [value, error] of bad) {
       expect(() => parseMyDays(value), JSON.stringify(value)).toThrow(error);
@@ -666,6 +678,8 @@ describe("Settings › My days (58e2)", () => {
         targets: ["at least 120 g protein"],
         targetsMust: true,
         calorieDefault: true,
+        /* 60a: no cap saved reads as the planner's own 3. */
+        mealsPerCook: 3,
       });
       /* Its targets are chips as musts, as 58e2 laid them on. */
       const read = readDaysWords(
