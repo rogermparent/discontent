@@ -5,6 +5,7 @@ import {
   PageHeading,
 } from "recipe-website-common/components/PageLayout";
 import { curationContextFor } from "recipe-editor/controller/apiContext";
+import { gramsTableOf } from "recipe-website-common/util/gramsBank";
 import {
   gramsBankRows,
   nutritionBankRows,
@@ -75,7 +76,11 @@ export default async function ConversionsPage() {
           <div className="flex flex-col gap-6">
             {/* 59a: what a plain "butter" or "milk" counts as. */}
             <PlainNamesEditor
-              initialRows={nutritionDefaultRows(nutrition.defaults)}
+              initialRows={nutritionDefaultRows(
+                nutrition.defaults,
+                nutrition.weights,
+                gramsTableOf(entries),
+              )}
             />
             <NutritionEditor
               initialRows={nutritionBankRows(nutrition.entries)}

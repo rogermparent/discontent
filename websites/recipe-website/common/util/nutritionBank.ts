@@ -18,6 +18,11 @@
  *   "milk", "ground beef"… (`nutritionPlainNames.ts`), laid over the seed
  *   before their entries; a line that names its kind ("2% milk") is that
  *   kind whatever the choice.
+ * - **A kind's own weights** (60c, Roger's a03): the same file's `weights`
+ *   (`{"chicken breast/with skin": {"each": {"breast": 200}}}`), what one
+ *   piece of that kind or a cup of it weighs, the person's. Used when the
+ *   kind is counted — chosen, or named on the line — over the plain
+ *   name's (59a Da2 stays the default: none set, nothing moves).
  * - **Keyed as the grams bank is** (`gramsKeyOf`), so one key reaches a
  *   line's grams and its nutrients. A line whose exact key the bank lacks
  *   is tried without its preparation words and then without a leading
@@ -34,15 +39,17 @@
  * recipe page computes nutrition on the server, as grams).
  */
 import { fold } from "./fold";
-import { gramsKeyOf } from "./gramsBank";
+import { GRAMS_PER_CUP_MAX, GRAMS_PER_CUP_MIN, gramsKeyOf } from "./gramsBank";
 import { shoppingNameOf } from "./shoppingView";
 import seedJson from "./nutritionSeed.json";
 import {
   PLAIN_NAMES,
   chosenOption,
   namedOption,
+  plainNameById,
   plainNameForWords,
   plainNameOfKey,
+  plainOptionOf,
   readNutritionDefaults,
   type NutritionDefaults,
   type PlainName,
@@ -152,17 +159,30 @@ export interface NutritionBankEntry {
   updatedAt?: string;
 }
 
+/** 60c: a kind's own weights, the person's: one piece by word (a size, for eggs), and a cup. */
+export interface KindWeights {
+  each?: EachGrams;
+  cup?: number;
+}
+
+/** 60c: the bank file's `weights`, keyed `"<plain name>/<kind>"` (`kindWeightKey`). */
+export type NutritionKindWeights = Readonly<Record<string, KindWeights>>;
+
 /** `conversions/nutrition.json`. */
 export interface NutritionBankFile {
   entries: NutritionBankEntry[];
   /** 59a: what plain names mean, where it isn't the built-in (`nutritionPlainNames.ts`). */
   defaults?: Record<string, string>;
+  /** 60c: a kind's own weights, where the person set some. */
+  weights?: Record<string, KindWeights>;
 }
 
-/** The bank as a reader lays it over the seed: a person's entries and their plain-name choices. */
+/** The bank as a reader lays it over the seed: a person's entries, their plain-name choices and kinds' weights. */
 export interface NutritionBank {
   entries: readonly NutritionBankEntry[];
   defaults?: NutritionDefaults;
+  /** 60c: absent when none are set. */
+  weights?: NutritionKindWeights;
 }
 
 /** One food of the built-in seed. */
@@ -224,6 +244,13 @@ export interface NutritionFacts {
    * itself ("2% milk", `named`).
    */
   plain?: { name: string; option: string; yours: boolean; named?: boolean };
+  /**
+   * 60c: the person's weights for this plain name's kinds, by kind id —
+   * only when some are set — so a line naming another kind finds its own.
+   */
+  kinds?: Readonly<Record<string, KindWeights>>;
+  /** 60c: which of `each` (its words) and `cup` are the person's own for the kind counted. */
+  yourWeights?: { each?: readonly string[]; cup?: boolean };
 }
 
 export type NutritionTable = ReadonlyMap<string, NutritionFacts>;
@@ -285,14 +312,283 @@ function optionFacts(
   };
 }
 
+// --- a kind's own weights (60c) ----------------------------------------------
+
+/** The bank file's key for a kind's weights: "chicken breast/with skin", "ground beef/85/15". */
+export function kindWeightKey(name: string, option: string): string {
+  return `${name}/${option}`;
+}
+
 /**
- * The seed, with a person's plain-name choices (59a) and then their
- * entries laid over it: an entry of theirs for a plain name's key wins
- * over the choice.
+ * The plain name and kind a `weights` key names, if both are known. A
+ * plain name never holds a "/", so the first one splits it ("ground
+ * beef/85/15").
+ */
+export function kindOfWeightKey(
+  key: string,
+): { name: PlainName; option: PlainNameOption } | undefined {
+  const slash = key.indexOf("/");
+  if (slash <= 0) return undefined;
+  const name = plainNameById(key.slice(0, slash));
+  const option = name ? plainOptionOf(name, key.slice(slash + 1)) : undefined;
+  return name && option ? { name, option } : undefined;
+}
+
+/** "with skin chicken breast", "skim milk", "medium egg": a kind, as a sentence says it. */
+export function kindText(name: PlainName, option: PlainNameOption): string {
+  return `${option.label.toLowerCase()} ${name.id}`;
+}
+
+/**
+ * What one of a kind and a cup of it weigh before the person's own (59a
+ * Da2): a size option's whole egg of that size; a food option's piece
+ * and cup weights are the plain name's, or its own row's where the plain
+ * name has none. Seed only.
+ */
+export function kindWeightsBuiltIn(
+  name: PlainName,
+  option: PlainNameOption,
+): { each?: EachGrams; cup?: number } {
+  const base = builtInNutritionOf(name.keys[0]);
+  if (option.size) {
+    const grams = base?.each?.[option.size];
+    return grams ? { each: { [option.size]: grams } } : {};
+  }
+  const own =
+    option.fdcId === undefined
+      ? undefined
+      : NUTRITION_SEED.foods[String(option.fdcId)];
+  const each = base?.each ?? own?.each;
+  const cup = base?.cup ?? own?.cup;
+  return {
+    ...(each ? { each } : {}),
+    ...(cup ? { cup } : {}),
+  };
+}
+
+/** The words one piece of a kind may be weighed by: its size (eggs), else its piece words today. */
+export function kindPieceWords(
+  name: PlainName,
+  option: PlainNameOption,
+): string[] {
+  if (option.size) return [option.size];
+  return Object.keys(kindWeightsBuiltIn(name, option).each ?? {});
+}
+
+/** Whether a kind takes a cup weight: a food kind does, a size (eggs) doesn't. */
+export function kindTakesCup(option: PlainNameOption): boolean {
+  return !option.size;
+}
+
+const listText = (words: readonly string[]) =>
+  words.length < 2
+    ? words.join("")
+    : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
+
+/**
+ * A kind's weights, checked (60c): pieces by the words the kind is
+ * weighed by, each within `checkEach`'s bounds (0–10 kg); a cup within
+ * the grams bank's (1–1,000 g); no cup on a size. Throws what is wrong;
+ * `{}` is none.
+ */
+export function checkKindWeights(
+  name: PlainName,
+  option: PlainNameOption,
+  raw: unknown,
+): KindWeights {
+  const kind = kindText(name, option);
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`the weights for ${kind} are not a piece and a cup`);
+  }
+  const { each: rawEach, cup, ...rest } = raw as Record<string, unknown>;
+  if (Object.keys(rest).length) {
+    throw new Error(`${kind} takes a piece's weight and a cup's, nothing else`);
+  }
+  const each = checkEach(rawEach);
+  if (each) {
+    const words = kindPieceWords(name, option);
+    for (const word of Object.keys(each)) {
+      if (words.includes(word)) continue;
+      throw new Error(
+        words.length
+          ? `${kind} is weighed by the ${listText(words)}, not “${word}”`
+          : `${kind} has no piece weight to change`,
+      );
+    }
+  }
+  if (cup !== undefined) {
+    if (!kindTakesCup(option)) {
+      throw new Error(
+        `${kind} is a size: it takes one egg's weight, not a cup's`,
+      );
+    }
+    if (
+      typeof cup !== "number" ||
+      !Number.isFinite(cup) ||
+      cup < GRAMS_PER_CUP_MIN ||
+      cup > GRAMS_PER_CUP_MAX
+    ) {
+      throw new Error(
+        `a cup of ${kind} must weigh ${GRAMS_PER_CUP_MIN}–${GRAMS_PER_CUP_MAX.toLocaleString("en-US")} g`,
+      );
+    }
+  }
+  return {
+    ...(each ? { each } : {}),
+    ...(typeof cup === "number" ? { cup: round(cup, 1) } : {}),
+  };
+}
+
+/**
+ * A stored `weights` value, checked: the good kinds' weights (an empty one
+ * says nothing and is dropped) and how many were bad (an unknown plain
+ * name or kind, a word the kind isn't weighed by, a weight out of bounds).
+ */
+export function readKindWeights(raw: unknown): {
+  weights: Record<string, KindWeights>;
+  bad: number;
+} {
+  const weights: Record<string, KindWeights> = {};
+  if (raw === undefined) return { weights, bad: 0 };
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { weights, bad: 1 };
+  }
+  let bad = 0;
+  for (const [key, value] of Object.entries(raw)) {
+    const kind = kindOfWeightKey(key);
+    if (!kind) {
+      bad++;
+      continue;
+    }
+    try {
+      const checked = checkKindWeights(kind.name, kind.option, value);
+      if (checked.each || checked.cup !== undefined) {
+        weights[kindWeightKey(kind.name.id, kind.option.id)] = checked;
+      }
+    } catch {
+      bad++;
+    }
+  }
+  return { weights, bad };
+}
+
+let kindKeyCache: Map<string, readonly string[]> | undefined;
+
+/**
+ * The seed's own keys for a food kind ("skim milk", "nonfat milk",
+ * "yellow bell pepper", "light cream"): keys on the kind's row that name
+ * the kind — by its words, or by its label where it has none (cream's
+ * kinds) — so "1 cup skim milk", which keys as `skim milk`, takes skim's
+ * weights too. A stand-in on the same row ("poblano pepper" on green,
+ * "creme fraiche" on heavy cream) names no kind and is left alone. The
+ * plain name's own keys and word keys are not among them.
+ */
+export function kindKeysOf(
+  name: PlainName,
+  option: PlainNameOption,
+): readonly string[] {
+  if (option.fdcId === undefined) return [];
+  kindKeyCache ??= new Map();
+  const cacheKey = kindWeightKey(name.id, option.id);
+  const cached = kindKeyCache.get(cacheKey);
+  if (cached) return cached;
+  const own = new Set([...name.keys, ...(name.wordKeys ?? [])]);
+  const label = option.label.toLowerCase().replace(/-/g, " ");
+  const keys = Object.entries(NUTRITION_SEED.keys)
+    .filter(
+      ([key, id]) =>
+        id === String(option.fdcId) &&
+        !own.has(key) &&
+        (option.words
+          ? namedOption(name, key)?.id === option.id
+          : ` ${key} `.includes(` ${label} `)),
+    )
+    .map(([key]) => key)
+    .sort();
+  kindKeyCache.set(cacheKey, keys);
+  return keys;
+}
+
+/** A plain name's kinds that have weights of the person's, by kind id; none when none. */
+function kindsOf(
+  name: PlainName,
+  weights: NutritionKindWeights,
+): Record<string, KindWeights> | undefined {
+  const kinds: Record<string, KindWeights> = {};
+  for (const option of name.options) {
+    const key = kindWeightKey(name.id, option.id);
+    if (Object.hasOwn(weights, key)) kinds[option.id] = weights[key];
+  }
+  return Object.keys(kinds).length ? kinds : undefined;
+}
+
+/**
+ * `facts` (a plain name's key, counted as `option`) with the person's
+ * weights for it (60c), from `facts.kinds`:
+ *
+ * - a food kind's pieces and cup go over the plain name's, word by word;
+ * - a size (eggs, Da3) is every size's own, whatever the choice, as a
+ *   line's size word may name any: a whole egg's key takes the weight, a
+ *   yolk's or white's (USDA gives them only large) is its large weight
+ *   scaled by yours over USDA's large egg — replacing Da3's scaled weight
+ *   for that size only.
+ */
+function withKindWeights(
+  facts: NutritionFacts,
+  name: PlainName,
+  option: PlainNameOption,
+  key: string,
+): NutritionFacts {
+  const kinds = facts.kinds;
+  if (!kinds) return facts;
+  if (name.options.some((each) => each.size)) {
+    const own = builtInNutritionOf(key);
+    const egg = builtInNutritionOf(name.keys[0]);
+    const whole = egg?.each;
+    /* "egg", "egg wash": the whole egg's own row; a yolk or white is a part of one. */
+    const part = own !== egg;
+    const from = own?.usual ?? "large";
+    const each: Record<string, number> = { ...(facts.each ?? {}) };
+    const words: string[] = [];
+    for (const size of name.options) {
+      const grams = size.size ? kinds[size.id]?.each?.[size.size] : undefined;
+      if (!size.size || grams === undefined) continue;
+      if (!part) {
+        each[size.size] = grams;
+      } else if (own?.each?.[from] && whole?.[from]) {
+        each[size.size] = round((own.each[from] * grams) / whole[from], 1);
+      } else {
+        continue;
+      }
+      words.push(size.size);
+    }
+    return words.length
+      ? { ...facts, each, yourWeights: { each: words } }
+      : facts;
+  }
+  const own = kinds[option.id];
+  if (!own) return facts;
+  return {
+    ...facts,
+    ...(own.each ? { each: { ...(facts.each ?? {}), ...own.each } } : {}),
+    ...(own.cup !== undefined ? { cup: own.cup } : {}),
+    yourWeights: {
+      ...(own.each ? { each: Object.keys(own.each) } : {}),
+      ...(own.cup !== undefined ? { cup: true } : {}),
+    },
+  };
+}
+
+/**
+ * The seed, with a person's plain-name choices (59a) and their kinds'
+ * weights (60c), then their entries laid over it: an entry of theirs for
+ * a plain name's key wins over the choice and the weights.
  */
 export function nutritionTableOf(
   entries: readonly NutritionBankEntry[] = [],
   defaults: NutritionDefaults = {},
+  weights: NutritionKindWeights = {},
 ): NutritionTable {
   const table = new Map<string, NutritionFacts>();
   for (const [key, id] of Object.entries(NUTRITION_SEED.keys)) {
@@ -302,13 +598,34 @@ export function nutritionTableOf(
   for (const name of PLAIN_NAMES) {
     const { option, yours } = chosenOption(name, defaults);
     const plain = { name: name.id, option: option.label, yours };
+    const kinds = kindsOf(name, weights);
     for (const key of name.keys) {
       const base = table.get(key);
       if (!base) continue;
+      const counted = yours
+        ? optionFacts(base, name, option, plain)
+        : { ...base, plain };
       table.set(
         key,
-        yours ? optionFacts(base, name, option, plain) : { ...base, plain },
+        kinds
+          ? withKindWeights({ ...counted, kinds }, name, option, key)
+          : counted,
       );
+    }
+    if (!kinds) continue;
+    /* A word key ("lean ground turkey") is its own row, but a kind it names takes the kind's weights. */
+    for (const key of name.wordKeys ?? []) {
+      const facts = table.get(key);
+      if (facts) table.set(key, { ...facts, kinds });
+    }
+    /* A kind's own keys ("skim milk") take its weights over their row's. */
+    for (const kind of name.options) {
+      if (!kinds[kind.id]) continue;
+      for (const key of kindKeysOf(name, kind)) {
+        const facts = table.get(key);
+        if (!facts) continue;
+        table.set(key, withKindWeights({ ...facts, kinds }, name, kind, key));
+      }
     }
   }
   for (const entry of entries) {
@@ -331,9 +648,9 @@ export function nutritionTableOf(
   return table;
 }
 
-/** `nutritionTableOf` for a bank read whole (`readNutritionBankData`): its entries and choices. */
+/** `nutritionTableOf` for a bank read whole (`readNutritionBankData`): its entries, choices and kinds' weights. */
 export function nutritionTableOfBank(bank: NutritionBank): NutritionTable {
-  return nutritionTableOf(bank.entries, bank.defaults);
+  return nutritionTableOf(bank.entries, bank.defaults, bank.weights);
 }
 
 /** Leading words that don't change a food's nutrients enough to tell apart. */
@@ -399,7 +716,9 @@ export function nutritionOf(
  * A plain name's line that names its kind ("2% milk", "skin-on chicken
  * breasts": 59a) counts as that kind, whatever the choice — unless the
  * key is a person's own entry, which always wins. A size is left to the
- * line's own size word (`lineGrams`).
+ * line's own size word (`lineGrams`). The kind's weights are the plain
+ * name's (Da2), else its own row's — never the chosen kind's — with the
+ * person's own for that kind over them (60c).
  */
 function named(
   facts: NutritionFacts,
@@ -419,9 +738,20 @@ function named(
   };
   /* Already that row: the choice, or a word key's own ("lean ground turkey" named 93%). */
   if (facts.from === `usda:${option.fdcId}`) {
-    return plainNameOfKey(key) ? { ...facts, plain } : facts;
+    if (plainNameOfKey(key)) return { ...facts, plain };
+    return withKindWeights(facts, name, option, key);
   }
-  return optionFacts(facts, name, option, plain);
+  /* From the key's own seed row, so the chosen kind's weights stay behind. */
+  const seed = builtInNutritionOf(key);
+  const counted = optionFacts(
+    seed ? seedFacts(seed) : facts,
+    name,
+    option,
+    plain,
+  );
+  return facts.kinds
+    ? withKindWeights({ ...counted, kinds: facts.kinds }, name, option, key)
+    : counted;
 }
 
 // --- the checks (D7) -------------------------------------------------------
@@ -623,11 +953,13 @@ function readEntry(value: unknown): NutritionBankEntry | undefined {
   };
 }
 
-/** A bank file read: its good entries and plain-name choices, and what was wrong with it, if anything. */
+/** A bank file read: its good entries, plain-name choices and kinds' weights, and what was wrong with it, if anything. */
 export interface NutritionBankRead {
   entries: NutritionBankEntry[];
   /** 59a: the plain-name choices that differ from the built-in. */
   defaults: Record<string, string>;
+  /** 60c: the kinds' weights the person set; absent when none. */
+  weights?: Record<string, KindWeights>;
   /** A hand edit gone wrong: not JSON, no `entries` list, or bad entries left out. */
   problem?: string;
 }
@@ -664,6 +996,10 @@ export function readNutritionBankText(text: string): NutritionBankRead {
     return entry ? [entry] : [];
   });
   const choices = readNutritionDefaults(file?.defaults);
+  const kinds = readKindWeights(file?.weights);
+  const weights = Object.keys(kinds.weights).length
+    ? { weights: kinds.weights }
+    : {};
   const bad = list.length - entries.length;
   const problems = [
     ...(bad
@@ -676,8 +1012,18 @@ export function readNutritionBankText(text: string): NutritionBankRead {
           `${choices.bad} of the plain-name choices in ${NUTRITION_BANK_FILE} ${choices.bad === 1 ? "isn't" : "aren't"} a known name and kind, and ${choices.bad === 1 ? "is" : "are"} left out`,
         ]
       : []),
+    ...(kinds.bad
+      ? [
+          `${kinds.bad} of the kinds' weights in ${NUTRITION_BANK_FILE} ${kinds.bad === 1 ? "isn't" : "aren't"} a known name and kind with sane weights, and ${kinds.bad === 1 ? "is" : "are"} left out`,
+        ]
+      : []),
   ];
   return problems.length
-    ? { entries, defaults: choices.defaults, problem: problems.join("; ") }
-    : { entries, defaults: choices.defaults };
+    ? {
+        entries,
+        defaults: choices.defaults,
+        ...weights,
+        problem: problems.join("; "),
+      }
+    : { entries, defaults: choices.defaults, ...weights };
 }

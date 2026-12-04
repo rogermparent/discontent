@@ -97,9 +97,10 @@ function houseEachWords(): Map<string, ReadonlySet<string>> {
   return houseWords;
 }
 
-/** Whether a line's piece weight is one of the house's estimates. */
+/** Whether a line's piece weight is one of the house's estimates (not when it is the person's, 60c). */
 function isHouseWeight(line: NutritionLine): boolean {
   if (line.how !== "each" || !line.from || !line.why) return false;
+  if (line.yourWeight) return false;
   const words = houseEachWords().get(line.from);
   if (!words) return false;
   return [...words].some((word) =>
@@ -476,7 +477,8 @@ export function withModelValues(
     : (stored as NutritionBank);
   const entries = read.entries;
   const defaults = read.defaults ?? {};
-  const bank = nutritionTableOf(entries, defaults);
+  const weights = read.weights ?? {};
+  const bank = nutritionTableOf(entries, defaults, weights);
   const laid = values.flatMap((each) => {
     const entry = modelEntryOf(bank, each);
     return entry ? [entry] : [];
@@ -486,6 +488,7 @@ export function withModelValues(
     nutrition: nutritionTableOf(
       [...entries.filter((entry) => !pending.has(entry.key)), ...laid],
       defaults,
+      weights,
     ),
     pending,
   };

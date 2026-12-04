@@ -51,6 +51,8 @@ export type LineGrams =
       how: LineGramsHow;
       /** "213 g a cup × 2 cups (built in)", "2 large at 50 g". */
       why: string;
+      /** 60c: weighed by the person's own weight for the kind counted. */
+      yours?: true;
     }
   | { status: LineGramsStatus };
 
@@ -270,6 +272,18 @@ function volumeGrams(
   match: NutritionMatch | undefined,
 ): LineGrams {
   const cups = cupsOfVolume(amount);
+  /* 60c: a kind's own cup is the person's, for that kind: over the grams bank's. */
+  if (match?.yourWeights?.cup && match.cup && cups !== undefined) {
+    const grams = gramsOfVolume(amount, match.cup);
+    if (grams !== undefined && grams > 0) {
+      return {
+        grams,
+        how: "volume",
+        why: `${perCupText(match.cup)} × ${formatAmount(amount)} (your weight)`,
+        yours: true,
+      };
+    }
+  }
   const density = densityOf(gramsTable, stored);
   if (density) {
     const grams = gramsOfVolume(amount, density.gramsPerCup);
@@ -362,6 +376,13 @@ export function lineGrams(
   let total = 0;
   const whys: string[] = [];
   let how: LineGramsHow = "each";
+  let yours = false;
+  /* 60c: " (your weight)" after a piece the person weighed for the kind. */
+  const yourWord = (word: string) => {
+    const own = found?.yourWeights?.each?.includes(word) === true;
+    yours ||= own;
+    return own ? " (your weight)" : "";
+  };
   for (const part of parts) {
     if (part.family === "container") {
       const size = containerSize(stored);
@@ -374,15 +395,24 @@ export function lineGrams(
       const grams = found?.each?.[part.unit];
       if (!grams) return { status: "no-weight" };
       total += part.qty * grams;
-      whys.push(`${formatAmount({ parts: [part] })}, ${gramsText(grams)} each`);
+      whys.push(
+        `${formatAmount({ parts: [part] })}, ${gramsText(grams)} each${yourWord(part.unit)}`,
+      );
       continue;
     }
     const piece = found ? pieceWeight(stored, found) : undefined;
     if (!piece) return { status: "no-weight" };
     total += part.qty * piece.grams;
-    whys.push(`${part.qty} × ${piece.word}, ${gramsText(piece.grams)} each`);
+    whys.push(
+      `${part.qty} × ${piece.word}, ${gramsText(piece.grams)} each${yourWord(piece.word)}`,
+    );
   }
   return total > 0
-    ? { grams: total, how, why: whys.join(" + ") }
+    ? {
+        grams: total,
+        how,
+        why: whys.join(" + "),
+        ...(yours ? { yours: true as const } : {}),
+      }
     : { status: "no-weight" };
 }
