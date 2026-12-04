@@ -28,6 +28,13 @@ vi.mock(
   },
 );
 
+/* Radix's checkbox measures itself; jsdom has no ResizeObserver. */
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
+
 const { MyDaysForm } =
   await import("../websites/recipe-website/editor/src/app/(editor)/(settings)/settings/my-days/MyDaysForm");
 const { parseMyDays } =

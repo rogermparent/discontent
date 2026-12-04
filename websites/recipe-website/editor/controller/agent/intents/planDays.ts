@@ -479,7 +479,7 @@ export function mealsPerCookIn(
     const word = match[1];
     const meals =
       word === "twice" ? 2 : word === "thrice" ? 3 : numberOf(word ?? "");
-    if (meals === undefined || !Number.isFinite(meals) || meals < 2) continue;
+    if (!Number.isFinite(meals) || meals < 2) continue;
     return { meals, words: match[0] };
   }
   return undefined;

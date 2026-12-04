@@ -258,16 +258,18 @@ the same plan. The planner took 0.28–1.21 s, as before; the whole run
   - `my-days.spec.ts`: the radios' default, 2 saved, kept across a reload,
     and 3 again after Use the defaults.
 
-**Gates run locally:** none of the suite runners (D7: MemAvailable was
-1.2–1.7 GB at each check). Each touched node vitest file ran under `tsx`
-with 59c's `describe` / `it` / `expect` shim (vitest's own matchers on
-chai), all passing: `planDays` 39/39, `curatorPlanDays` 26/26,
-`curatorPlanFollow` 25/25, `curatorCases` 44/44, `agentMeasure` 17/17,
-`curatorWishes` 96/96, `curatorCompound` 21/21, `curatorPlanReplace` 26/26,
-`curatorPlanRemove` 38/38, `curatorPlanSteps` 10/10, `curatorPlanName`
-12/12. The jsdom files, typecheck, Playwright and any baseline are CI's.
-No screenshot is expected to move: My days' page has none, and the
-curator spec's new test takes none.
+**Gates run locally**, in the heavy slot once MemAvailable rose past 6 GB
+(it was 1.2–1.7 GB while building, when the touched node files ran under
+`tsx` with 59c's `describe` / `it` / `expect` shim):
+
+- `pnpm --filter recipe-editor typecheck` and `pnpm --filter recipe-website
+exec tsc --noEmit`: clean.
+- `pnpm exec vitest run`: 5,548 of 5,549 passed, 257 of 258 files. The one
+  failure was `urlGuard.test.ts`' whole-tree source walk timing out at 5 s
+  on a loaded machine (it reads every file, nothing of 60a's).
+- Playwright (`curator-intents.spec.ts`' new 60a test, `my-days.spec.ts`)
+  is CI's. No screenshot is expected to move: My days' page has none, and
+  the curator spec's new test takes none.
 
 **Roger to confirm:**
 
