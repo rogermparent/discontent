@@ -1232,4 +1232,68 @@ describe("planDays (60a)", () => {
       "“dinners with 600–800 calories” (nice to have) isn't met at Mon dinner (950 kcal, 150 kcal over).",
     );
   });
+
+  it("says an uncounted dinner once, never as a miss, and the share's misses without a thin-pool line (60a review)", () => {
+    const share = {
+      id: "w1",
+      text: "dinners with 600–800 calories",
+      nutrient: "kcal" as const,
+      min: 600,
+      max: 800,
+      per: "meal" as const,
+      meal: "dinner",
+      kind: "nice" as const,
+      by: "default" as const,
+    };
+    const input = {
+      ...WEEK,
+      days: 1,
+      slots: ["dinner"],
+      leftovers: false,
+      targets: [share],
+    };
+    const stew = [
+      dish("mystery-stew", ["dinner"], 700, 30, {
+        counted: false,
+        coverage: 0.3,
+      }),
+    ];
+    /* Only the planner's default: the uncounted dinner is said once, as a
+     * wish not met — not "0 kcal, 600 kcal under", never a shortfall. */
+    const plan = planDays(input, stew);
+    expect(plan.shortfalls).toEqual([]);
+    expect(plan.unmet).toEqual([
+      "Mon: mystery stew isn't counted (under 60% of its ingredients weighed), so its meal's totals leave it out.",
+    ]);
+    /* A target of someone's own beside it: a shortfall, as before 60a. */
+    const protein = planDays(
+      {
+        ...input,
+        targets: [
+          share,
+          {
+            id: "w2",
+            text: "at least 10 g protein",
+            nutrient: "protein",
+            min: 10,
+            per: "day",
+          },
+        ],
+      },
+      stew,
+    );
+    expect(protein.shortfalls).toContain(
+      "Mon: mystery stew isn't counted (under 60% of its ingredients weighed), so the day's totals leave it out.",
+    );
+    expect(protein.unmet).toBeUndefined();
+    /* The same share, not the default: a shortfall still. */
+    const { by: _by, ...asked } = share;
+    expect(
+      planDays({ ...input, targets: [asked] }, stew).shortfalls,
+    ).toHaveLength(1);
+    /* One soup off the share: its miss, and no "Only 0 dinners meet" too. */
+    expect(planDays(input, [dish("soup", ["dinner"], 510, 20)]).unmet).toEqual([
+      "“dinners with 600–800 calories” (nice to have) isn't met at Mon dinner (510 kcal, 90 kcal under).",
+    ]);
+  });
 });

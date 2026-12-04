@@ -803,11 +803,14 @@ export async function runPlanFollowUp(
   });
   /* A changed target: a day that would miss it with its kept meals is
    * planned again (its component's cook stays). */
+  /* 60a review: who set it (`by`) is no change to the target. */
   const targetsChanged =
     JSON.stringify(
-      before.targets.map(({ id: _id, text: _text, ...rest }) => rest),
+      before.targets.map(({ id: _id, text: _text, by: _by, ...rest }) => rest),
     ) !==
-    JSON.stringify(targets.map(({ id: _id, text: _text, ...rest }) => rest));
+    JSON.stringify(
+      targets.map(({ id: _id, text: _text, by: _by, ...rest }) => rest),
+    );
   if (targetsChanged && targets.length > 0) {
     const trial: DaysPlan = planDays(input(pins, 0), pool);
     const missing = new Set(

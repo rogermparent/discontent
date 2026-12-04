@@ -378,6 +378,11 @@ describe("a follow-up to a days plan, read in code (58e2)", () => {
     expect(readPlanFollow("make it spicier somehow", days).unread).toEqual([
       "make it spicier somehow",
     ]);
+    /* 60a review: "one pot meals" is no leftovers wish (no cap said), so
+     * it stays unread and is said, not a quiet no-op. */
+    const onePot = readPlanFollow("make them one pot meals", days);
+    expect(onePot.wishes).toEqual([]);
+    expect(onePot.unread).toEqual(["make them one pot meals"]);
   });
 
   it("merges the follow-up's wishes as proposals: a change, an add, a drop, My days' kept", () => {

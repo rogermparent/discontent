@@ -74,7 +74,8 @@ job kind, no `indexVersion` change, no content-repo write.
   - It is 59c's 2,000 in every other way: My days' **Aim for about 2,000
     kcal a day when nothing says** turns both off (its hint now says so);
     a run given its chips never adds it, so removing the chip turns it off
-    for that run; any calorie target — a day's or a meal's — stands in.
+    for that run; any calorie target — a day's or a meal's — stands in,
+    except (Da6, review) My days' for a day.
   - Assumed says it with how to change it: "Nothing set a calorie target,
     and dinner is the only meal planned, so I aimed each dinner at 600–800
     kcal a person — its share of a 2,000 kcal day — as a nice-to-have:
@@ -118,8 +119,10 @@ job kind, no `indexVersion` change, no content-repo write.
     number, else "cook once, eat up to 3 times" in place of the "cook once"
     the clause split made. It **shapes the plan**: no Must toggle (Da4).
     Run again reads the cap back from the chip; with the chip removed, My
-    days' cap applies. `readWish` reads "each cook … meals" and "meals
-    from one pot" as leftovers, so a typed chip shapes the plan too.
+    days' cap applies. `readWish` reads what `mealsPerCookIn` reads ("each
+    cook should last 3 meals", "no more than 2 meals from one pot") as
+    leftovers, so a typed chip shapes the plan too — the patterns live in
+    one module, `controller/agent/mealsPerCook.ts`, which both import.
   - A follow-up keeps the cap (`DaysBasis.mealsPerCook`;
     `structureFrom` sets it from a new chip and drops it with a removed one).
 - **The dry run** (`scripts/plan-days-dry.ts`) applies the share as a run
@@ -147,7 +150,7 @@ job kind, no `indexVersion` change, no content-repo write.
   side to reach it (Dc10). It is said as 59c's 2,000 is and switched off
   by the same checkbox and the same chip removal; any calorie target the
   ask, chips or My days name stands in, a meal's included (a dinner-only
-  plan has no use for both). 59c's clean-plan rule (Dc8: every daily
+  plan has no use for both) — but not My days' for a day (Da6). 59c's clean-plan rule (Dc8: every daily
   target) is unchanged: the share does not keep the planner running more
   runs. On the real repo every dinner of every one-meal ask met it.
 - **Da2 — a lunches-only plan aims at 400–700 kcal a lunch, a
@@ -172,7 +175,27 @@ job kind, no `indexVersion` change, no content-repo write.
   3 days" and "within 3 days" stay the window. One chip carries the
   number, so Run again reads the same cap.
 - **Da5 — 60b's `wishes.ts` touched twice, minimally:** the en dash read
-  as a range, and the cap's phrases read as leftovers.
+  as a range, and the cap's phrases read as leftovers (through
+  `mealsPerCookIn`, review fix 1).
+- **Da6 — on a plan of one main meal, My days' daily calories give way to
+  the meal's share** (review, the orchestrator's call from Roger's c04
+  reasoning: "the 2,000 kcal is for a day's eating, and dinner is only
+  part of it"). On a dinners-, lunches- or breakfasts-only plan
+  (`oneMealShare`), a My days calorie target **for the day** (nice or must)
+  is left out (`DaysRead.myDaysKcalAside`) and the meal's share applies in
+  its place — still nice, `by: "default"`, on its chip — and Assumed says
+  so: "Your My days calories (“about 2,000 calories a day”) are for a whole
+  day, and dinner is the only meal planned, so each dinner aims at 600–800
+  kcal a person instead — its share — as a nice-to-have: change it on its
+  chip (or mark it Must), or take the chip off for no target." A calorie
+  target in the ask or the chips still replaces the share (as before, and
+  then My days' is not set aside: the ask's stands in for it); My days'
+  per-meal calorie targets and its other nutrients apply unchanged. With
+  My days' default switched off, the day's calories are still left out and
+  no share is added: "… so this plan leaves them out." Brunch alone keeps
+  My days' calories (it has no share). The share is a fixed range, not
+  scaled from My days' number (1,800 a day still aims at 600–800). The dry
+  run applies no My days targets, so its table doesn't move.
 
 **Dry run on the real repo** (read only, `plan-days-dry.ts` on the
 content repository, 2026-12-04). Before is main's planner and read
@@ -271,8 +294,50 @@ exec tsc --noEmit`: clean.
   is CI's. No screenshot is expected to move: My days' page has none, and
   the curator spec's new test takes none.
 
+**Review fixes** (after the orchestrator's review; main's 60b merged in
+first):
+
+1. **The cap's words, one module.** 60a's wider `LEFTOVERS` alternative
+   (`(each|every|one|a) (cook|pot|batch) … meals`) read "one pot meals",
+   "a batch of soup for weekday meals", "one cook per day, simple meals"
+   and "a cook book recipe for meals" as leftovers — so "Plan 5 days of one
+   pot meals" got a Must leftovers chip, a typed "one pot meals" chip lost
+   its Must toggle, and the follow-up "make them one pot meals" became a
+   no-op wish instead of unread. `readWish` now reads only what
+   `mealsPerCookIn` reads (a verb — last, feed, cover, stretch — and N
+   meals; N meals from / per a cook, pot or batch; cook once, eat N times;
+   leftovers for N days), from `controller/agent/mealsPerCook.ts`, which
+   `intents/planDays.ts` imports (and re-exports) too. The five phrases
+   are pinned as negatives in `curatorWishes.test.ts`,
+   `curatorPlanDays.test.ts`, `curatorWishChips.test.tsx` and
+   `curatorPlanFollow.test.ts`.
+2. **An uncounted dinner, said once.** The share's miss loop now skips a
+   meal with an uncounted dish (it read "Mon dinner (0 kcal, 600 kcal
+   under)"); the day's "… isn't counted" line says it once, and goes under
+   `unmet`, not shortfalls, when every target is the planner's own default
+   (`PlanTarget.by: "default"`, set by `wishTargets`), and says "its meal's
+   totals" when no target is a day's. A target of anyone's own keeps it a
+   shortfall, as before. A nice per-meal target whose misses were said meal
+   by meal no longer adds the thin-pool "Only N dinners meet …" line too.
+   The w8 scorer counts an uncounted line for that day as said. A
+   follow-up's "targets changed" check ignores `by`, so a plan saved before
+   this doesn't replan.
+3. **Da6** (above): My days' daily calories give way to the share on a
+   one-meal plan.
+4. **Rollback** (below).
+
+**Rollback:** `parseMyDays` now always saves `mealsPerCook` with My days.
+Code before 60a refuses unknown keys, and `readMyDays` then falls back to
+all defaults — so rolling the editor back past 60a resets My days (slots,
+people, leftovers, targets, everything) until it is saved again there, or
+`mealsPerCook` is taken out of the settings file by hand.
+
 **Roger to confirm:**
 
+- Da6: on a plan of dinners (or lunches, or breakfasts) alone, your My
+  days calories for a day are set aside and each dinner aims at its share
+  (600–800) instead, said in Assumed; the ask's own calories still win.
+  With the default switched off, the plan has no calorie target at all.
 - Da1: a plan of dinners alone aims each dinner at 600–800 kcal a person,
   nice to have, on a chip marked default; a dinner off it is said ("Tue
   dinner (540 kcal, 60 kcal under)"), never held. My days' "about 2,000"

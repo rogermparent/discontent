@@ -69,6 +69,7 @@ import {
   type WishKind,
   type WishNutrient,
 } from "../wishes";
+import { mealsPerCookIn, mealsPerCookWords } from "../mealsPerCook";
 import type { IntentRun } from "./runner";
 import {
   freeGroupSlug,
@@ -272,6 +273,12 @@ export interface DaysRead {
    * said in the answer.
    */
   fromMyDays?: string[];
+  /**
+   * 60a review (Da6): My days' daily calorie targets left out of a plan of
+   * one main meal — they are a whole day's eating — and said in Assumed;
+   * the meal's share stands in (`withCalorieDefault`).
+   */
+  myDaysKcalAside?: string[];
 }
 
 const NUMBERS: Readonly<Record<string, number>> = {
@@ -437,53 +444,9 @@ export function wordsKind(text: string): WishKind {
 const NO_LEFTOVERS =
   /\b(?:no|without|skip(?:ping)?|hate|don'?t (?:do|want|like|eat)) left ?overs?\b|\bcook (?:every|each) (?:meal|day) fresh\b/;
 
-const TIMES_RE = `(${NUMBER_RE.slice(1, -1)}|twice|thrice)`;
-/**
- * 60a (Da4): the words that say how many meals one cook feeds — "cook
- * once, eat three times", "leftovers for 3 days", "each cook should last 2
- * meals", "no more than 2 meals from one pot". On folded text.
- */
-const MEALS_PER_COOK_WORDS: readonly RegExp[] = [
-  new RegExp(
-    `\\bcook(?:ing)? once\\b[ ,;:-]*(?:and |to |then )?eat (?:it |them |each |every )?(?:up to |at most |no more than )?${TIMES_RE}(?: times)?\\b`,
-  ),
-  new RegExp(`\\bleft ?overs? for ${NUMBER_RE} days?\\b`),
-  new RegExp(
-    `\\b(?:each|every|one|a) (?:cook|pot|batch)(?: should| must| can| will| to| that)? (?:lasts?|feeds?|covers?|makes?|does|stretch(?:es)? (?:to|over|across)|goes? (?:for|over|to)) (?:up to |at most |no more than |for )?${NUMBER_RE} meals?\\b`,
-  ),
-  new RegExp(
-    `\\b(?:no more than|not more than|at most|up to|max(?:imum)?(?: of)?) ${NUMBER_RE} meals? (?:from|out of|per|a|each|of) (?:one |a |each |every |the same )?(?:cook|pot|batch|recipe)\\b`,
-  ),
-  new RegExp(
-    `\\b${NUMBER_RE} meals? (?:from|out of|per|a|each) (?:one |a |each |every |the same )?(?:cook|pot|batch)\\b`,
-  ),
-];
-
-/** 60a: the chip a cap read from the ask shows, and Run again reads back. */
-export function mealsPerCookWords(meals: number): string {
-  return `cook once, eat up to ${meals} times`;
-}
-
-/**
- * 60a (Da4): how many meals one cook feeds, as `text` (folded) says it —
- * the number said (2 or more; "eat twice" is 2) and the words that said
- * it — or `undefined`. One meal a cook is "no leftovers", not a cap.
- */
-export function mealsPerCookIn(
-  text: string,
-): { meals: number; words: string } | undefined {
-  const folded = fold(text).replace(/[’‘]/g, "'");
-  for (const pattern of MEALS_PER_COOK_WORDS) {
-    const match = pattern.exec(folded);
-    if (!match) continue;
-    const word = match[1];
-    const meals =
-      word === "twice" ? 2 : word === "thrice" ? 3 : numberOf(word ?? "");
-    if (!Number.isFinite(meals) || meals < 2) continue;
-    return { meals, words: match[0] };
-  }
-  return undefined;
-}
+/* 60a (Da4): how many meals one cook feeds — the words live in
+ * `../mealsPerCook.ts`, which `readWish` shares. */
+export { mealsPerCookIn, mealsPerCookWords };
 
 /** The slots of "N meals a day". */
 function mealsADay(n: number, base: readonly string[]): string[] {
@@ -916,6 +879,8 @@ export function wishTargets(wishes: readonly Wish[]): PlanTarget[] {
       ...(perMeal && slot ? { meal: slot } : {}),
       /* 59c (Dc4): a nice one is weighed; a must's miss is a shortfall. */
       ...(wish.kind === "nice" ? { kind: "nice" as const } : {}),
+      /* 60a review: the planner's own default, said as one. */
+      ...(wish.by === "default" ? { by: "default" as const } : {}),
     });
   }
   return out;
@@ -1476,6 +1441,11 @@ export function withMyDaysTargets(
   { must = false }: { must?: boolean } = {},
 ): DaysRead {
   if (targets.length === 0) return read;
+  /* 60a review (Da6): a daily calorie target is a whole day's eating; a
+   * plan of one main meal with a share (dinners, lunches or breakfasts
+   * alone) leaves it out, and the share stands in. */
+  const oneMeal = oneMealShare(read) !== undefined;
+  const aside: string[] = [];
   /* 58e2 review 8: a nutrient the ask names stands in for My days' target
    * of that nutrient only; the rest of My days' still apply. */
   const named = new Set(
@@ -1500,13 +1470,24 @@ export function withMyDaysTargets(
       by: "settings",
     });
     if (wish.value?.nutrient && named.has(wish.value.nutrient)) continue;
+    if (
+      oneMeal &&
+      wishTargets([wish]).some(
+        (target) => target.nutrient === "kcal" && target.per === "day",
+      )
+    ) {
+      aside.push(wish.text);
+      continue;
+    }
     next++;
     added++;
     wishes.push(wish);
   }
-  if (added === 0) return read;
+  const withAside: DaysRead =
+    aside.length > 0 ? { ...read, myDaysKcalAside: aside } : read;
+  if (added === 0) return withAside;
   return {
-    ...read,
+    ...withAside,
     wishes,
     fromMyDays: [...(read.fromMyDays ?? []), "targets"],
   };
@@ -1564,6 +1545,20 @@ export function onlyMainMeal(slots: readonly string[]): string | undefined {
 }
 
 /**
+ * 60a: the share of a plan of one main meal that has one (dinners,
+ * lunches or breakfasts alone, snacks aside), else `undefined` — a whole
+ * day, brunch alone or a meal of your own.
+ */
+export function oneMealShare(
+  read: Pick<DaysRead, "slots" | "weekendSlots">,
+): { meal: string; min: number; max: number; words: string } | undefined {
+  if (plansWholeDays(read.slots)) return undefined;
+  const meal = onlyMainMeal([...read.slots, ...(read.weekendSlots ?? [])]);
+  const share = meal ? DEFAULT_MEAL_SHARES[meal] : undefined;
+  return meal && share ? { meal, ...share } : undefined;
+}
+
+/**
  * 59c (Dc3, Roger's e07: "Around 2000 is a good default"): with no daily
  * calorie target from the ask, the model's read or My days, a whole-day
  * plan aims for about 2,000 kcal a day a person — a nice-to-have chip
@@ -1579,10 +1574,7 @@ export function withCalorieDefault(
   if (read.wishes.length >= WISHES_MAX) return read;
   const whole = plansWholeDays(read.slots);
   /* 60a (Da1): a plan of one main meal gets that meal's share instead. */
-  const meal = whole
-    ? undefined
-    : onlyMainMeal([...read.slots, ...(read.weekendSlots ?? [])]);
-  const share = meal ? DEFAULT_MEAL_SHARES[meal] : undefined;
+  const share = oneMealShare(read);
   if (!whole && !share) return read;
   /* A calorie target of the ask's, the chips' or My days' stands in: a
    * day's for the 2,000 (59c); for a share, any (a day's or a meal's). */
@@ -1666,6 +1658,11 @@ function myDaysWords(read: DaysRead): string | undefined {
     : undefined;
 }
 
+/** 60a review: My days' calories set aside, quoted ("“about 2,000 calories a day”"). */
+function myDaysAsideWords(texts: readonly string[]): string {
+  return texts.map((text) => `“${text}”`).join(", ");
+}
+
 /** What the plan took as said (De5, De13, De9; 58e2: My days). */
 export function daysAssumed(
   read: DaysRead,
@@ -1709,9 +1706,24 @@ export function daysAssumed(
       const meal = target.meal ?? "meal";
       const range = `${(target.min ?? 0).toLocaleString("en-US")}–${(target.max ?? 0).toLocaleString("en-US")} kcal`;
       assumed.push(
-        `Nothing set a calorie target, and ${meal} is the only meal planned, so I aimed each ${meal} at ${range} a person — its share of a ${DEFAULT_DAY_KCAL.toLocaleString("en-US")} kcal day — as a nice-to-have: change it on its chip (or mark it Must), take the chip off for no target, or set your own in Settings › My days, where the default can be switched off.`,
+        read.myDaysKcalAside?.length
+          ? `Your My days calories (${myDaysAsideWords(read.myDaysKcalAside)}) are for a whole day, and ${meal} is the only meal planned, so each ${meal} aims at ${range} a person instead — its share — as a nice-to-have: change it on its chip (or mark it Must), or take the chip off for no target.`
+          : `Nothing set a calorie target, and ${meal} is the only meal planned, so I aimed each ${meal} at ${range} a person — its share of a ${DEFAULT_DAY_KCAL.toLocaleString("en-US")} kcal day — as a nice-to-have: change it on its chip (or mark it Must), take the chip off for no target, or set your own in Settings › My days, where the default can be switched off.`,
       );
     }
+  }
+  /* 60a review (Da6): My days' daily calories set aside with no share in
+   * their place (the default switched off, or a meal's target standing in). */
+  if (
+    read.myDaysKcalAside?.length &&
+    !wishTargets(defaults).some(
+      (target) => target.nutrient === "kcal" && target.per === "meal",
+    )
+  ) {
+    const meal = oneMealShare(read)?.meal ?? "one meal";
+    assumed.push(
+      `Your My days calories (${myDaysAsideWords(read.myDaysKcalAside)}) are for a whole day, and ${meal} is the only meal planned, so this plan leaves them out.`,
+    );
   }
   /* 60a (Da4): a cap said past what the planner holds. */
   if (

@@ -1010,6 +1010,7 @@ describe("plan: 60a's share and cap (Da1–Da5)", () => {
         per: "meal",
         meal: "dinner",
         kind: "nice",
+        by: "default",
       },
     ]);
     /* Snacks aside, as 59c's rule has them. */
@@ -1052,8 +1053,8 @@ describe("plan: 60a's share and cap (Da1–Da5)", () => {
       ).toBe(true);
       expect(withCalorieDefault(read), ask).toBe(read);
     }
-    /* My days' calories. */
-    const mine = withMyDaysTargets(dinners, ["about 1,800 calories a day"]);
+    /* My days' calories for a meal stand in; (Da6) a day's do not. */
+    const mine = withMyDaysTargets(dinners, ["dinners under 900 calories"]);
     expect(withCalorieDefault(mine)).toBe(mine);
     /* Another nutrient is no calorie target: the share still applies. */
     const protein = readDaysWords(
@@ -1061,6 +1062,75 @@ describe("plan: 60a's share and cap (Da1–Da5)", () => {
       THURSDAY,
     );
     expect(withCalorieDefault(protein).wishes.at(-1)?.by).toBe("default");
+  });
+
+  it("sets My days' daily calories aside on a one-meal plan, and aims at the share instead (Da6)", () => {
+    const dinners = readDaysWords("Plan 5 days of dinners", THURSDAY);
+    const mine = withMyDaysTargets(dinners, [
+      "about 2,000 calories a day",
+      "at least 120 g protein",
+    ]);
+    /* The protein stays; the day's calories are set aside, and said. */
+    expect(mine.wishes.map((wish) => [wish.text, wish.by])).toEqual([
+      ["at least 120 g protein", "settings"],
+    ]);
+    expect(mine.myDaysKcalAside).toEqual(["about 2,000 calories a day"]);
+    const shared = withCalorieDefault(mine);
+    expect(wishTargets(shared.wishes)).toEqual([
+      expect.objectContaining({ nutrient: "protein", per: "day" }),
+      expect.objectContaining({
+        nutrient: "kcal",
+        per: "meal",
+        meal: "dinner",
+        min: 600,
+        max: 800,
+        kind: "nice",
+        by: "default",
+      }),
+    ]);
+    const plan = { days: [], cooks: [], shortfalls: [], score: 0 };
+    const assumed = daysAssumed(shared, plan, [], []);
+    expect(assumed).toContain(
+      "Your My days calories (“about 2,000 calories a day”) are for a whole day, and dinner is the only meal planned, so each dinner aims at 600–800 kcal a person instead — its share — as a nice-to-have: change it on its chip (or mark it Must), or take the chip off for no target.",
+    );
+    expect(assumed.join(" ")).not.toContain("Nothing set a calorie target");
+    /* A must from My days is set aside the same way. */
+    expect(
+      withMyDaysTargets(dinners, ["about 1,800 calories a day"], {
+        must: true,
+      }).myDaysKcalAside,
+    ).toEqual(["about 1,800 calories a day"]);
+    /* Lunches alone and breakfasts alone too; brunch alone and a whole day
+     * keep them. */
+    for (const ask of ["Plan 5 days of lunches", "Plan 5 days of breakfasts"]) {
+      expect(
+        withMyDaysTargets(readDaysWords(ask, THURSDAY), [
+          "about 2,000 calories a day",
+        ]).myDaysKcalAside,
+        ask,
+      ).toEqual(["about 2,000 calories a day"]);
+    }
+    const week = withMyDaysTargets(readDaysWords("plan my week", THURSDAY), [
+      "about 2,000 calories a day",
+    ]);
+    expect(week.myDaysKcalAside).toBeUndefined();
+    expect(week.wishes.at(-1)).toMatchObject({
+      text: "about 2,000 calories a day",
+      by: "settings",
+    });
+    /* The ask's calories stand in for My days' as before: nothing aside. */
+    const asked = withMyDaysTargets(
+      readDaysWords("Plan 5 days of dinners under 900 calories each", THURSDAY),
+      ["about 2,000 calories a day"],
+    );
+    expect(asked.myDaysKcalAside).toBeUndefined();
+    /* The default switched off: no share, and Assumed says the day's
+     * calories were left out. */
+    const off = withCalorieDefault(mine, { calorieDefault: false });
+    expect(off.wishes.some((wish) => wish.by === "default")).toBe(false);
+    expect(daysAssumed(off, plan, [], [])).toContain(
+      "Your My days calories (“about 2,000 calories a day”) are for a whole day, and dinner is the only meal planned, so this plan leaves them out.",
+    );
   });
 
   it("says the share in Assumed with how to change it, and an over-cap ask held to 4", () => {
@@ -1129,6 +1199,24 @@ describe("plan: 60a's share and cap (Da1–Da5)", () => {
     expect(window.mealsPerCook).toBeUndefined();
     expect(mealsPerCookIn("each cook should last 1 meal")).toBeUndefined();
     expect(mealsPerCookIn("leftovers for lunch")).toBeUndefined();
+    /* 60a review: a pot or a batch beside "meals" is no cap, and no
+     * leftovers chip — "one pot meals" is the kind of dish. */
+    for (const text of [
+      "one pot meals",
+      "a batch of soup for weekday meals",
+      "one cook per day, simple meals",
+      "a cook book recipe for meals",
+      "make them one pot meals",
+    ]) {
+      expect(mealsPerCookIn(text), text).toBeUndefined();
+    }
+    const onePot = readDaysWords("Plan 5 days of one pot meals", THURSDAY);
+    expect(onePot.days).toBe(5);
+    expect(onePot.mealsPerCook).toBeUndefined();
+    expect(onePot.mealsPerCookSaid).toBeUndefined();
+    expect(onePot.wishes.filter((wish) => wish.about === "leftovers")).toEqual(
+      [],
+    );
     /* Not a cook budget: "one cook" is no count of cooks. */
     expect(
       readDaysWords("Plan my week, one cook feeds up to 3 meals", THURSDAY)
@@ -1297,6 +1385,15 @@ describe("plan: 60a's share and cap (Da1–Da5)", () => {
       defaultShareNotes(
         outcome(510, [
           "“dinners with 600–800 calories” (nice to have) isn't met at Tue dinner (510 kcal, 90 kcal under).",
+        ]),
+        said,
+      ),
+    ).toEqual([]);
+    /* 60a review: an uncounted dinner, said as such, is said. */
+    expect(
+      defaultShareNotes(
+        outcome(0, [
+          "Tue: mystery stew isn't counted (under 60% of its ingredients weighed), so its meal's totals leave it out.",
         ]),
         said,
       ),

@@ -378,6 +378,23 @@ describe("WishChips on a plan (59c, Dc7)", () => {
     }
   });
 
+  it("keeps a Must toggle on a typed “one pot meals”: it says no cap (60a review)", () => {
+    const wishes: Wish[] = [
+      {
+        id: "w1",
+        text: "one pot meals",
+        kind: "nice",
+        about: "other",
+        by: "you",
+      },
+    ];
+    render(<WishChips mode="plan" wishes={wishes} onRunAgain={() => {}} />);
+    expect(
+      screen.getByRole("button", { name: "Must: one pot meals" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(within(chips()[0]).queryByTestId("curator-wish-shapes")).toBeNull();
+  });
+
   it("offers Must when adding a wish, but not for one that shapes the plan", () => {
     render(<WishChips mode="plan" wishes={PLAN} onRunAgain={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Add a wish" }));

@@ -28,6 +28,7 @@
  * Pure: the page imports it too.
  */
 import { fold } from "recipe-website-common/util/fold";
+import { mealsPerCookIn } from "./mealsPerCook";
 
 export const WISH_KINDS = ["must", "nice"] as const;
 export type WishKind = (typeof WISH_KINDS)[number];
@@ -475,10 +476,8 @@ function slotValue(words: string): WishValue | undefined {
   return undefined;
 }
 
-/* 60a: how many meals one cook feeds is leftovers too ("each cook should
- * last 3 meals", "no more than 2 meals from one pot"). */
 const LEFTOVERS =
-  /\bleft ?overs?\b|\bcook once\b|\beat (?:it )?twice\b|\bbatch[- ]cook|\bmeal[- ]prep\b|\b(?:each|every|one|a) (?:cook|pot|batch)\b.{0,30}\bmeals?\b|\bmeals? (?:from|out of|per|a|each) (?:one |a |each |every |the same )?(?:cook|pot|batch)\b/;
+  /\bleft ?overs?\b|\bcook once\b|\beat (?:it )?twice\b|\bbatch[- ]cook|\bmeal[- ]prep\b/;
 const COMPONENT =
   /\bcomponents?\b|\bbig batch\b|\bbase (?:for|recipe)\b|\buse (?:it|that|them|the [a-z]+) (?:in|for|as)\b|\bin (?:two|three|four|several|multiple|\d+) (?:dishes|meals|recipes)\b/;
 
@@ -570,7 +569,12 @@ export function readWish(text: string): {
   if (diet) return { about: "diet", value: diet };
   const slot = slotValue(words);
   if (slot) return { about: "slot", value: slot };
-  if (LEFTOVERS.test(words)) return { about: "leftovers" };
+  /* 60a: how many meals one cook feeds is leftovers too ("each cook
+   * should last 3 meals", "no more than 2 meals from one pot") — only as
+   * the plan's read says it (`mealsPerCookIn`), so "one pot meals" is not. */
+  if (LEFTOVERS.test(words) || mealsPerCookIn(words)) {
+    return { about: "leftovers" };
+  }
   if (COMPONENT.test(words)) return { about: "component" };
   const days = daysValue(words);
   if (days) return { about: "days", value: days };

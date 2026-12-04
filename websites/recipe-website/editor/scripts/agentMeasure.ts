@@ -2133,8 +2133,11 @@ export function defaultShareNotes(outcome: unknown, text: string): string[] {
     const kcal = isObject(day.totals) ? Number(day.totals.kcal ?? 0) : 0;
     if (kcal >= min && kcal <= max) continue;
     const weekday = String(day.weekday);
-    const said = unmet.some((line) =>
-      new RegExp(`\\b${weekday} dinner\\b`).test(line),
+    /* Its miss said, or (60a review) its dish said as uncounted. */
+    const said = unmet.some(
+      (line) =>
+        new RegExp(`\\b${weekday} dinner\\b`).test(line) ||
+        new RegExp(`^${weekday}: .* (?:isn't|aren't) counted\\b`).test(line),
     );
     if (!said) {
       notes.push(
