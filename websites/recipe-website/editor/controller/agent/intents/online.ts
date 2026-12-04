@@ -124,6 +124,7 @@ import { meetsWords, renamedWords, takenWords } from "../held";
 import { checkPageNutrition } from "recipe-website-common/util/pageNutrition";
 import {
   activeWishes,
+  askBoundMust,
   mergeWishes,
   mustTexts,
   labelFacts,
@@ -1117,9 +1118,13 @@ async function readAsk(run: IntentRun): Promise<OnlineRead> {
   }
   const constraints = cleanList(answer.constraints, { count: 4, max: 60 });
   /* 58d (Dd1): a first search's wishes are weighed, not required (53e) —
-   * 58h (Dh1): but a nutrient with a number is a must. */
-  const wishList = nutrientNumbersMust(
-    readWishes(constraints, { by: "ask", kind: "nice" }),
+   * 58h (Dh1): but a nutrient with a number is a must, and 60b (Db1): so
+   * is one the ask attaches to the recipe ("ones that use potatoes"),
+   * unless it is about the set (Db3: "a variety of mix-ins"). */
+  const wishList = askBoundMust(
+    nutrientNumbersMust(readWishes(constraints, { by: "ask", kind: "nice" })),
+    run.prompt,
+    { aboutTheSet: asksForVariety },
   );
   const musts = mustTexts(wishList);
   return {
