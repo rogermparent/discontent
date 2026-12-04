@@ -12,7 +12,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** started 2026-12-04. 60a and 60b run first; 60c follows.
+**Now:** closed 2026-12-04 (main `9bd11871`; the workstation runs it). qwen w03 7 of 7; the confirm page is in the Close-out.
 
 ## Context
 
@@ -35,10 +35,10 @@ Every other row stays as built.
 
 | Phase | Branch                       | Size | Status | What                                                                                                              |
 | ----- | ---------------------------- | ---- | ------ | ----------------------------------------------------------------------------------------------------------------- |
-| 60a   | `agent/60a-planner-settings` | M    | 🟡     | A dinners-only plan's 600–800 kcal a dinner (c04); how many meals one cook feeds, in My days and the ask (c01).   |
-| 60b   | `agent/60b-use-is-must`      | S–M  | 🟡     | "Ones that use X" in an ask is a must; "I'd like to use X" stays nice (k01).                                      |
-| 60c   | `agent/60c-kind-weights`     | S–M  | 📝     | A plain name's kind can carry its own piece and cup weights (a03).                                                |
-| w03   | —                            | —    | 📝     | After the merges: qwen3.5:9b on k ×3, the new plan cases and w6/w7, in a GPU window from the transcription session; Claude ≤ $1. |
+| 60a   | `agent/60a-planner-settings` | M    | ✅     | A dinners-only plan's 600–800 kcal a dinner (c04); how many meals one cook feeds, in My days and the ask (c01).   |
+| 60b   | `agent/60b-use-is-must`      | S–M  | ✅     | "Ones that use X" in an ask is a must; "I'd like to use X" stays nice (k01).                                      |
+| 60c   | `agent/60c-kind-weights`     | S–M  | ✅     | A plain name's kind can carry its own piece and cup weights (a03).                                                |
+| w03   | —                            | —    | ✅     | After the merges: qwen3.5:9b on k ×3, the new plan cases and w6/w7, in a GPU window from the transcription session; Claude ≤ $1. |
 
 Order: **60a ∥ 60b** → **60c** → the workstation update, w03, the
 close-out.
@@ -729,3 +729,55 @@ gate (D7).
   small and ring; a chicken breast's breast, piece and package) and a cup.
 
 ## Close-out
+
+Closed 2026-12-04 (main `9bd11871`).
+
+| PR   | What                                                                    |
+| ---- | ----------------------------------------------------------------------- |
+| #440 | Skeleton: Roger's 59 answers and the roadmap                            |
+| #441 | 60b: "ones that use X" in an ask is a must                              |
+| #443 | 60c: a plain name's kind can carry its own weights                      |
+| #442 | 60a: a one-meal plan's calorie share, and how many meals one cook feeds |
+
+- **Reviews.** Each phase had a read-only review before merge, its fixes
+  made by the worker or a fresh finisher:
+  - 60b: an "or" read as "and" ("beans or lentils" made both must) and
+    "with or without X" made X must — both blockers; a variety wish
+    leaking through as must; the real k ask's must path untested.
+  - 60c: no blockers; it compared about 302,000 line-and-choice cases with
+    no weights set and found only Dc6's own line moved. Focus was lost
+    after Save or Clear; the browser's own check pre-empted the inline
+    error; a kind's cup placeholder; a 24 px target.
+  - 60a: "one pot meals" and the like read as a leftover cap; an uncounted
+    dinner shown as 0 kcal and a shortfall; My days' daily calories beat
+    the share on a one-meal plan (now Da6: the share takes over).
+  - The orchestrator fixed one CI failure on #442: the spec's last axe pass
+    read a button mid-transition (contrast 3.83–4.48 across retries), so
+    `axeClean` in `curator-intents.spec.ts` now moves the pointer away and
+    waits for finite animations.
+- **Workstation:** updated to `9bd11871` through the heavy slot
+  (`BUILT_FROM` matches, `/api/health` 200). Not deployed to the Pi
+  (Roger's). No `indexVersion` change, so no reindex. Rolling back past
+  60a resets My days (60a's rollback note).
+- **qwen w03** (qwen3.5:9b, think off, 12,288, main `9bd11871`, scratch
+  clone `e9f34a56` clean after every run; the transcription session's window, then "done,
+  unloaded"): **7 of 7**.
+
+  | Case | Runs | Passed | Median | Note                                                    |
+  | ---- | ---- | ------ | ------ | ------------------------------------------------------- |
+  | k    | 3    | 3      | 27 s   | each held 1 of 3: gravy and potatoes must, saltine nice |
+  | w6   | 1    | 1      | 12 s   |                                                         |
+  | w7   | 1    | 1      | 5.7 s  |                                                         |
+  | w8   | 1    | 1      | 5.2 s  | four dinners at 600–800                                 |
+  | w9   | 1    | 1      | 5.7 s  | each cook lasts 3 meals                                 |
+
+  59's k misses (a pick with no potato) are gone; the price is fewer
+  picks on a thin night (Db4, on the confirm page).
+
+**Confirm page:** https://claude.ai/artifact/R1UyYU6bjWNiAgwi8cxhpu (13
+rows; three ask a question: whether "cook once, eat three times" should be
+a goal, whether the gravy stays a must in k, and whether USDA's skin-on
+weights ship as built-ins).
+
+**Roger's steps:** the Pi deploy when he likes (`pnpm deploy:pi`); nothing
+else.
