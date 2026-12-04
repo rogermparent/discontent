@@ -192,15 +192,17 @@ write.
   Save stores what is filled in (an empty field is today's weight), and
   all empty is the same as Clear. One commit either way.
 
-**Gates.** CI is the gate (D7). Run locally, through `heavy.sh` (MemAvailable
-was 6.6–7.5 GB at those moments):
+**Gates.** CI is the gate (D7). Run locally, through `heavy.sh` (the slot
+admitted each at 6 GB free or more):
 
 - `vitest run test/nutritionKindWeights.test.ts test/nutritionPick.test.ts
 test/nutritionBankWrites.test.ts`: 3 files, 43 tests, all passing.
-- The rest of the nutrition, grams, page-label and planner tests: see
-  below.
-- Typecheck, the export's `tsc`, the whole vitest suite and Playwright are
-  CI's.
+- `vitest run test/nutrition test/gramsBankWrites test/gramsRoute
+test/pageNutrition test/planPage test/suggestGrams test/planDays
+test/curatorPlanDays`: 19 files, 340 tests, all passing.
+- `pnpm --filter recipe-editor typecheck`: clean.
+- The export's `tsc`, the whole vitest suite and Playwright (dev and
+  production) are CI's.
 
 New: `test/nutritionKindWeights.test.ts` — none set is today's table (key by
 key); a kind weight changes the grams, the label and the details named on
