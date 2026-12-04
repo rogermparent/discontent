@@ -394,7 +394,7 @@
       "slots": ["dinner"],
       "noSlots": ["lunch", "breakfast", "snack"],
       "defaultShare": true,
-      "good": "A dinners-only plan's share (60a, Roger's 59 c04: should a dinners-only plan aim at a share, about 600–800 kcal a dinner? \"Yes\"): four days of dinners and nothing else, with no calorie target asked, aims each dinner at 600–800 kcal a person — a nice-to-have chip marked default (`by: \"default\"`, \"dinners with 600–800 calories\"), each dinner inside it or named in Nice to have, not met (\"Tue dinner (540 kcal, 60 kcal under)\") — and the answer says it was assumed and how to change it. It depends on the workstation's My days as w7 does: a saved calorie target, or the default switched off, fails it. One held group_create; nothing written."
+      "good": "A dinners-only plan's share (60a, Roger's 59 c04: should a dinners-only plan aim at a share, about 600–800 kcal a dinner? \"Yes\"): four days of dinners and nothing else, with no calorie target asked, aims each dinner at 600–800 kcal a person — a nice-to-have chip marked default (`by: \"default\"`, \"dinners with 600–800 calories\"), each dinner inside it or named in Nice to have, not met (\"Tue dinner (540 kcal, 60 kcal under)\") — and the answer says it was assumed and how to change it. It depends on the workstation's My days as w7 does: a saved calorie target for a meal, or the default switched off, fails it; a saved daily one gives way to the share (Da6, 60a review). One held group_create; nothing written."
     },
     {
       "id": "w9",
