@@ -984,6 +984,85 @@ describe("online: distinct picks that meet the ask (53e)", () => {
     );
   });
 
+  it("leaves out a stand-in whose page can't show a must, on Roger's own words (60b, Db4)", async () => {
+    await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
+    const at = await sitesOf({
+      laylita: ["Spanish Ham Croquettes (Croquetas de Jamón)", HAM],
+      sassy: ["Croquetas de Jamón (Ham Croquettes)", HAM],
+      turkey: [
+        "Turkey and Gravy Croquettes",
+        ["2 cups mashed potatoes", "2 cups turkey", "1 cup gravy"],
+      ],
+    });
+    /* The Noshery's page, with potatoes here, reads once, then is gone. */
+    let nosheryHits = 0;
+    const noshery = `${await serve({
+      "/noshery": () =>
+        nosheryHits++ === 0
+          ? {
+              type: "text/html",
+              body: recipePage("Croquetas de Jamón | Ham Croquettes", [
+                ...HAM,
+                "2 cups mashed potatoes",
+                "1 sleeve saltine crackers",
+              ]),
+            }
+          : { type: "text/plain", body: "gone", status: 404 },
+    })}/noshery`;
+    await searchOf({
+      [MAIN]: [
+        {
+          title: "Croquetas de Jamon - Ham Croquettes | The Noshery",
+          url: noshery,
+        },
+        {
+          title: "Spanish Ham Croquettes (Croquetas de Jamón) - Laylita.com",
+          url: at.laylita,
+        },
+        {
+          title: "Croquetas de Jamón (Cuban Ham Croquettes) - A Sassy Spoon®",
+          url: at.sassy,
+        },
+        { title: "Turkey and Gravy Croquettes", url: at.turkey },
+      ],
+    });
+    const { chat } = standInChat({
+      intent_online_ask: READ,
+      intent_online_pick: {
+        picks: [
+          { n: 1, why: "ham and potatoes", meets: ["A", "B", "C"] },
+          { n: 2, why: "turkey", meets: ["A", "B"] },
+        ],
+      },
+    });
+    const { result, records } = await run(ASK, chat);
+    expect(result.stopReason).toBe("done");
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.wishes?.map((wish) => [wish.text, wish.kind])).toEqual([
+      ["uses bechamel or roux gravy", "must"],
+      ["includes potatoes", "must"],
+      ["saltine crumb coating", "nice"],
+      ["variety of mix-ins and methods", "nice"],
+    ]);
+    /* The Noshery's dry run fails; Laylita stands in, unjudged, and its
+     * lines show neither must (a roux is no line the code reads: Db4), so
+     * it is left out, never held. */
+    expect(inspected(records).slice(0, 3)).toEqual([
+      noshery,
+      at.turkey,
+      at.laylita,
+    ]);
+    expect(heldUrls(records)).toEqual([at.turkey]);
+    expect(outcome.unfit?.[0]).toEqual({
+      url: at.laylita,
+      name: "Spanish Ham Croquettes (Croquetas de Jamón)",
+      misses: ["uses bechamel or roux gravy", "includes potatoes"],
+    });
+    expect(result.text).toContain(
+      "its page doesn't show “uses bechamel or roux gravy” or “includes potatoes”",
+    );
+  });
+
   it("reads a page whose title shares only a kept name's prefix (review, De1-1)", async () => {
     await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
     const at = await sitesOf({
@@ -2095,6 +2174,76 @@ describe("the read budget (56e)", () => {
     for (const item of outcome.proposed) {
       expect(item.misses ?? []).not.toContain("potatoes");
     }
+  });
+
+  it("reads on the same way when the ask's own words make the potatoes must (60b, Db1)", async () => {
+    await createRecipe(ctx, { name: "Lemon Bars", date: 1_000 });
+    const at = await sitesOf({
+      ...PARTIAL,
+      skinny: K_PAGES.skinny,
+      pioneer: K_PAGES.pioneer,
+      cheap: K_PAGES.cheap,
+    });
+    const best = "best Thanksgiving croquettes recipe";
+    const asked = await pagedSearchOf({
+      [K_MAIN]: partialRows(at),
+      [`${K_MAIN}#2`]: [
+        {
+          title: "Baked Leftover Turkey Croquettes - Skinnytaste",
+          url: at.skinny,
+        },
+        {
+          title: "Turkey Croquettes Recipe - The Pioneer Woman",
+          url: at.pioneer,
+        },
+      ],
+      [`${best}#2`]: [
+        { title: "Thanksgiving Croquettes - Cheap Recipe Blog", url: at.cheap },
+      ],
+    });
+    /* The judge picks the three potato pages, each meeting the gravy and
+     * the potatoes. */
+    const { chat, calls } = standInChat({
+      intent_online_ask: K_READ,
+      intent_online_pick: {
+        picks: [
+          { n: 4, why: "baked, with potatoes", meets: ["A", "B"] },
+          { n: 5, why: "a roux and potatoes", meets: ["A", "B"] },
+          { n: 6, why: "mashed potatoes and gravy", meets: ["A", "B"] },
+        ],
+      },
+    });
+    const { result, records } = await run(ASK, chat);
+    expect(result.stopReason).toBe("done");
+    const outcome = result.outcome as OnlineOutcome;
+    expect(
+      outcome.wishes?.map((wish) => [wish.text, wish.kind, wish.by]),
+    ).toEqual([
+      ["bechamel or roux gravy", "must", "ask"],
+      ["potatoes", "must", "ask"],
+      ["saltine crumbs coating", "nice", "ask"],
+    ]);
+    /* 56e's `fitting` reads on as before: the musts change what is held,
+     * not how far the reads go. */
+    expect(asked).toContain(`${K_MAIN}#2`);
+    expect(asked).toContain(`${best}#2`);
+    expect(inspected(records)).toEqual([
+      at.dennis,
+      at.stuffing,
+      at.ham,
+      at.skinny,
+      at.pioneer,
+      at.cheap,
+    ]);
+    expect(JSON.stringify(historyOf(records))).toContain(
+      "The pages gave 0 of 3 that name “potatoes”: searching for more",
+    );
+    expect(calls.at(-1)?.user).toContain("Pick: 3");
+    expect(heldUrls(records)).toEqual([at.skinny, at.pioneer, at.cheap]);
+    expect(outcome.unfit).toBeUndefined();
+    expect(result.text).toContain(
+      "3 new “Thanksgiving croquettes” recipes, held for your OK:",
+    );
   });
 
   it("offers the partial pages, fits first and marked, when no more fit (De3)", async () => {

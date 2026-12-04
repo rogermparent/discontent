@@ -74,15 +74,23 @@ close-out.
   - "X-based" (the X).
 
   Each list goes on by commas, "and", "or" and "plus" to the end of its
-  sentence (or a "but"), and stops at a part that starts a new clause or
-  names examples ("I'd …", "we …", "it …", "if …", "ones that …", "like …",
-  "such as …", "something …") or holds a hedge. A trigger with a hedge
-  before it in its clause ("maybe with X", "ideally ones that use X") binds
-  nothing, nor a part with one ("with X if possible", "…, X would be a
-  bonus"). Matching folds, drops framing words ("uses", "includes", "the",
-  "or", 2-letter words) and stems plurals (potatoes = potato), so qwen's
-  "potatoes" and Claude's "includes potato" both match the ask's
-  "potatoes".
+  sentence (or a "but"), and stops at a relative clause ("with tomato
+  sauce that are quick"), a part that starts a new clause or names
+  examples ("I'd …", "we …", "it …", "if …", "ones that …", "with …",
+  "like …", "such as …", "something …") or holds a hedge. A trigger with a
+  hedge before it in its clause ("maybe with X", "ideally ones that use X")
+  binds nothing, nor a part with one ("with X if possible", "…, X would be
+  a bonus", "with nuts or not"); a part that is only a hedge ("…, if you
+  have any", "…, optional") takes the item before it too. `with` binds
+  nothing before "or without" or "a side of". The list is read into groups
+  (`boundLists`): each "and" item, its "or" alternatives one group; a list
+  ending ", or X" (or "A, B or C" with no "and") is one group (Db9).
+  Matching folds, drops framing words ("uses", "includes", "the", "or",
+  "either", 2-letter words) and stems plurals (potatoes = potato), so
+  qwen's "potatoes" and Claude's "includes potato" both match the ask's
+  "potatoes". A wish is bound when its words lie in the groups it touches,
+  it covers each touched group whole (every alternative), and no touched
+  item is about the set.
 
 - **Case k**: qwen3.5:9b's read ("bechamel or roux gravy", "potatoes",
   "saltine crumbs coating") now gives the gravy and the potatoes **must**,
@@ -116,7 +124,16 @@ close-out.
     (“bechamel or roux gravy”, “potatoes”)"; and the same run with the
     potatoes chip the person's, nice (`by: "you"`, given): all three held,
     the Diner Style one marked with its miss.
-  - The 53e–56e k pins run `NICE_ASK` (Db7).
+  - `curatorWishes.test.ts` "60b review (Db9–Db11)": 25 more — a choice
+    ("beans or lentils", "either beef or turkey", "pumpkin, cinnamon, or
+    nutmeg", k's "bechamel" alone), "with or without", "or not", "if you
+    have any", "optional", "a side of", "that are quick", "mix-ins" and
+    "methods" alone in k, and a 57a ":" list.
+  - The 53e–56e k pins run `NICE_ASK` (Db7), but two run `ASK` with the
+    must shape (review): 56e's read budget (the reads go as far as
+    before, the judge's three potato picks held) and the Laylita stand-in
+    (the Noshery's dry run fails; Laylita, unjudged, can't show the roux
+    or the potatoes and is left out — Db4).
 - **Gates run locally: none** — MemAvailable was 1.2–2.6 GB all session,
   under the 6 GB floor. The reading was checked with `tsx` on the cases
   above (all as pinned); CI runs typecheck, vitest and the shards.
@@ -136,7 +153,8 @@ close-out.
 - **Db3 — a variety wish stays nice** ("a variety of different mix ins
   and methods": 53e's `asksForVariety`, passed as `aboutTheSet`). It is
   about the set; 53e's De2 already keeps it out of each pick's checks and
-  the chips show it nice.
+  the chips show it nice. Review: read on the wish's words and on the list
+  item it matched, so a read of "mix-ins" or "methods" alone stays nice.
 - **Db4 — "a bechamel or roux gravy" is a must, judged as the judge
   judges it** (the brief's recommendation). It is no ingredient line the
   code can read (`constraintIngredients` is none), so a page the judge
@@ -160,6 +178,24 @@ close-out.
   makes the potatoes and "no dairy" must (the coating too when the read
   says "saltine coating"; "saltine crumb coating" has a word the ask
   lacks).
+- **Db9 — an "or" is a choice, never an "and"** (review): a wish that
+  names only some alternatives of a group stays nice — "beans" of "soups
+  with beans or lentils", "beef" of "either beef or turkey", "pumpkin" of
+  "pumpkin, cinnamon, or nutmeg", "bechamel" or "roux gravy" alone of k's
+  "a bechamel or roux gravy" — since the ask lets a recipe have the other.
+  The whole choice in one wish ("beans or lentils") may be must, as k's
+  "bechamel or roux gravy" is; the judge then judges the choice. A comma
+  list ending ", or X", or "A, B or C" with no "and" in it, is one choice
+  (conservative: an ambiguous list gives fewer musts).
+- **Db10 — a hedge after its item counts** (review): "with or without
+  X" and "with X or not" bind nothing; a part that is only a hedge ("if
+  you have any", "if you like", "optional") unbinds the item before it.
+  "With a side of X" binds nothing (a side dish, not the recipe's), and a
+  relative clause ends a list ("with tomato sauce that are quick").
+- **Db11 — a 57a ":" list binds nothing**: "soups that use:\n- white
+  beans\n- kale" is read line by line (each line its own sentence), so
+  its items stay nice. Low risk (57a splits such a list into one ask, and
+  the model's read still weighs them); left as is.
 
 ### Roger to confirm
 
@@ -174,6 +210,9 @@ close-out.
   with white beans"). Too broad, or right?
 - **Db2** — "I'd like ones that use X" is a must (the "ones that use"
   decides), "I'd like to try X" is not. Right line?
+- **Db9** — an "or" is a choice: "beans" alone of "soups with beans or
+  lentils" stays nice, "beans or lentils" as one wish is must; "pumpkin,
+  cinnamon or nutmeg" reads as one choice. OK?
 
 ## 60c — Kind weights (59 a03)
 

@@ -927,3 +927,48 @@ describe("60b (Db1–Db3): what the ask attaches to the recipe is a must", () =>
     );
   });
 });
+
+describe("60b review (Db9–Db11): a choice, a hedge after, and the set", () => {
+  const K =
+    "Find new recipes for Thanksgiving croquettes, I'm interested in ones that use a bechamel or roux gravy, potatoes, and a variety of different mix ins and methods. I'm also interested in using saltine crumbs for the coating. Grab three different recipes if you can find them";
+
+  it.each<[string, string, boolean]>([
+    /* Db9: one alternative of a choice is no must; the whole choice is. */
+    ["Find soups with beans or lentils", "beans", false],
+    ["Find soups with beans or lentils", "lentils", false],
+    ["Find soups with beans or lentils", "beans or lentils", true],
+    ["Find chili that uses either beef or turkey", "beef", false],
+    ["Find chili that uses either beef or turkey", "beef or turkey", true],
+    ["Find recipes that use pumpkin, cinnamon, or nutmeg", "pumpkin", false],
+    ["Find recipes that use pumpkin, cinnamon, or nutmeg", "nutmeg", false],
+    ["Find recipes that use pumpkin, cinnamon or nutmeg", "cinnamon", false],
+    [K, "bechamel", false],
+    [K, "roux gravy", false],
+    [K, "bechamel or roux gravy", true],
+    /* Db10: "with or without", "or not", a hedge after its item. */
+    ["Find soups with kale, with or without sausage", "sausage", false],
+    ["Find soups with kale, with or without sausage", "kale", true],
+    ["Find brownies with or without nuts", "nuts", false],
+    ["Find brownies with nuts or not", "nuts", false],
+    ["Find salsas with cilantro, if you have any", "cilantro", false],
+    ["Find salsas with tomatillos, cilantro, optional", "tomatillos", true],
+    ["Find salsas with tomatillos, cilantro, optional", "cilantro", false],
+    /* A side, and a relative clause that ends the list. */
+    ["Find sandwiches with a side of soup", "soup", false],
+    ["Find pastas with tomato sauce that are quick", "quick", false],
+    ["Find pastas with tomato sauce that are quick", "tomato sauce", true],
+    /* Db3: the item a wish matched is about the set. */
+    [K, "mix-ins", false],
+    [K, "mix-ins and methods", false],
+    [K, "methods", false],
+    /* Db11: a 57a ":" list is lines of their own. */
+    ["Find soups that use:\n- white beans\n- kale", "kale", false],
+  ])("“%s”: “%s” is bound: %s", (ask, wish, bound) => {
+    expect(boundInAsk(wish, ask, asksForVariety)).toBe(bound);
+    expect(
+      askBoundMust(readWishes([wish], { by: "ask", kind: "nice" }), ask, {
+        aboutTheSet: asksForVariety,
+      })[0].kind,
+    ).toBe(bound ? "must" : "nice");
+  });
+});

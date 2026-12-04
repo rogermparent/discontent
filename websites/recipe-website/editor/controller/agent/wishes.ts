@@ -648,9 +648,12 @@ const NOT_WITH_BEFORE = new Set(
     "share sharing eat eating"
   ).split(" "),
 );
-/** A word after `with` that is no ingredient: "with my family", "with friends". */
+/**
+ * What after `with` is no ingredient of the recipe: "with my family",
+ * "with friends", "with or without nuts", "with a side of soup".
+ */
 const NOT_WITH_AFTER =
-  /^\s*(?:my|our|your|me|us|them|him|her|friends?|family|kids|guests|company|someone|people|it|that|this|what)\b/;
+  /^\s*(?:my|our|your|me|us|them|him|her|friends?|family|kids|guests|company|someone|people|it|that|this|what|or without|or not|(?:an?\s+)?sides?\s+of)\b/;
 
 /** "using X" — the dish's ("croquettes using leftover turkey"). */
 const USING = /\busing\b/g;
@@ -673,18 +676,26 @@ const BASED = /\b([a-z0-9]+)[\s-]based\b/g;
 /**
  * A hedge (60b, Db2): a wish said beside one is a preference, never a must
  * — "maybe with X", "ideally ones that use X", "with X if possible", "with
- * X would be a bonus" (58g's soft words, read here too).
+ * X would be a bonus", "with nuts or not", "with or without sausage",
+ * "with cilantro, if you have any" (58g's soft words, read here too).
  */
 const HEDGE =
-  /\b(?:maybe|ideally|preferably|perhaps|possibly|optional(?:ly)?|bonus|if possible|nice to have|would be (?:nice|great|a plus)|is a plus|a plus|not (?:a must|required|necessary|essential)|(?:doesn'?t|don'?t) have to)\b/;
+  /\b(?:maybe|ideally|preferably|perhaps|possibly|optional(?:ly)?|bonus|if possible|if you (?:have any|like|want|prefer|can)|nice to have|would be (?:nice|great|a plus)|is a plus|a plus|or not|with or without|not (?:a must|required|necessary|essential)|(?:doesn'?t|don'?t) have to)\b/;
+
+/** Words a hedge may stand with and still be nothing but a hedge. */
+const HEDGE_ONLY =
+  /^(?:\s|\b(?:and|or|but|if|you|have|any|some|it|is|its|it's|are|they|them|would|be|of|course|ok|okay|fine|too|also|though)\b)*$/;
 
 /**
  * Where a list after the attaching words stops (60b, Db1): a part that
  * starts a new clause or names examples — "…, I'd like…", "…, but…",
- * "…, like chili mac" — or a hedge.
+ * "…, like chili mac", "…, with or without …" — or a hedge.
  */
 const LIST_STOP =
-  /^(?:but|i|i'm|im|i'd|id|i've|i'll|we|we're|we'd|you|it|it's|its|they|this|these|those|there|if|though|although|because|since|so|please|also|like|such as|e g|eg|for example|for instance|which|that|ones?|who|where|when|while|grab|find|get|give|show|make|need|want|something|anything|nothing|preferably|ideally|maybe|perhaps|possibly|optionally|bonus|as well as something)\b/;
+  /^(?:but|i|i'm|im|i'd|id|i've|i'll|we|we're|we'd|you|it|it's|its|they|this|these|those|there|if|though|although|because|since|so|please|also|like|such as|e g|eg|for example|for instance|which|that|ones?|who|where|when|while|with|without|grab|find|get|give|show|make|need|want|something|anything|nothing|preferably|ideally|maybe|perhaps|possibly|optionally|bonus)\b/;
+
+/** A relative clause ends a list: "with tomato sauce that are quick". */
+const RELATIVE = /\b(?:that|which|who)\b/;
 
 /** An ask's words folded for reading spans: lowercase, plain quotes. */
 function spanWords(text: string): string {
@@ -692,42 +703,108 @@ function spanWords(text: string): string {
 }
 
 /**
- * The list that follows attaching words, up to where it stops: split on
- * commas and "and"/"or" only to find a stop (`LIST_STOP`, a hedge), the
- * parts kept whole ("mac and cheese", "a bechamel or roux gravy").
+ * One thing the ask attaches to the recipe (60b, Db1): its alternatives
+ * ("a bechamel" | "roux gravy"; one when the ask names no "or"), and the
+ * list item it stands in ("and a variety of different mix ins and
+ * methods"), which `aboutTheSet` reads.
  */
-function listAfter(rest: string): string {
-  const kept: string[] = [];
-  /* The separators kept, so the parts join back as written. */
-  for (const part of rest.split(/(,|\band\b|\bor\b|\bplus\b)/)) {
-    if (/^(?:,|and|or|plus)$/.test(part)) {
-      kept.push(part);
-      continue;
-    }
-    const words = part.trim();
-    if (kept.length > 0 && (LIST_STOP.test(words) || HEDGE.test(words))) {
-      break;
-    }
-    if (kept.length === 0 && HEDGE.test(words)) break;
-    kept.push(part);
+export interface BoundGroup {
+  alternatives: string[];
+  item: string;
+}
+
+/** A list's items: and-parts of a comma part, each its "or" alternatives. */
+function groupsOf(parts: readonly string[]): BoundGroup[] {
+  const lead = /^\s*(?:and|or|plus)\b\s*/;
+  /* "pumpkin, cinnamon, or nutmeg" (or "pumpkin, cinnamon or nutmeg", with
+   * no "and" in the list): the whole list is one choice (Db9). */
+  const last = parts.at(-1)?.trim() ?? "";
+  const oneChoice =
+    parts.length > 1 &&
+    (/^or\b/.test(last) ||
+      (/\bor\b/.test(last) &&
+        !parts.some((part) => /\band\b/.test(part)) &&
+        !parts.slice(0, -1).some((part) => /\bor\b/.test(part))));
+  if (oneChoice) {
+    const item = parts.join(",").trim();
+    return [
+      {
+        alternatives: parts.flatMap((part) =>
+          part.replace(lead, "").split(/\bor\b/),
+        ),
+        item,
+      },
+    ];
   }
-  return kept
-    .join("")
-    .replace(/(?:,|\band\b|\bor\b|\bplus\b|\s)+$/, "")
-    .trim();
+  return parts.flatMap((part) =>
+    part
+      .replace(lead, "")
+      .split(/\b(?:and|plus)\b/)
+      .map((piece) => ({
+        alternatives: piece.split(/\bor\b/),
+        item: part.trim(),
+      })),
+  );
 }
 
 /**
- * The spans of an ask that say what the recipe itself has (60b, Db1): what
+ * The list that follows attaching words, up to where it stops (`LIST_STOP`,
+ * a relative clause, a hedge): its comma parts, each cut where an "and"
+ * starts a new clause ("lentils and I'd love fennel"). A part that is only
+ * a hedge ("…, if you have any", "…, optional") takes the part before it
+ * with it.
+ */
+function listAfter(rest: string): string[] {
+  const relative = RELATIVE.exec(rest);
+  const text = relative ? rest.slice(0, relative.index) : rest;
+  const kept: string[] = [];
+  for (const [index, raw] of text.split(",").entries()) {
+    const head = raw.trim().replace(/^(?:and|or|plus)\b\s*/, "");
+    if (!head) continue;
+    const hedge = HEDGE.test(raw);
+    if (hedge) {
+      const left = raw.replace(new RegExp(HEDGE.source, "g"), " ");
+      if (HEDGE_ONLY.test(left)) kept.pop();
+      break;
+    }
+    if (index > 0 && LIST_STOP.test(head)) break;
+    const pieces = raw.split(/(\band\b|\bplus\b)/);
+    let part = pieces[0];
+    let cut = false;
+    for (let at = 1; at < pieces.length; at += 2) {
+      if (LIST_STOP.test(pieces[at + 1]?.trim() ?? "")) {
+        cut = true;
+        break;
+      }
+      part += pieces[at] + (pieces[at + 1] ?? "");
+    }
+    if (part.trim()) kept.push(part);
+    if (cut) break;
+  }
+  return kept;
+}
+
+/**
+ * The lists of an ask that say what the recipe itself has (60b, Db1): what
  * follows "ones / recipes that use", "that have", "that call for", "made
  * with", "with", "using" when it is the dish's (not "interested in using",
  * Db2), and the X of "X-based" — each list continued by commas, "and" and
- * "or" to the end of its sentence, a new clause, examples ("like …") or a
- * hedge. A trigger with a hedge before it in its clause ("ideally ones that
- * use X", "maybe with X") gives none: that is a preference.
+ * "or" to the end of its sentence, a new clause, a relative clause,
+ * examples ("like …") or a hedge, and read into its groups (`BoundGroup`).
+ * A trigger with a hedge before it in its clause ("ideally ones that use
+ * X", "maybe with X") gives none: that is a preference. A 57a list after a
+ * ":" ("soups that use:\n- white beans") is lines of its own, so binds
+ * nothing (Db11).
  */
-export function boundSpans(ask: string): string[] {
-  const spans: string[] = [];
+export function boundLists(ask: string): BoundGroup[][] {
+  const lists: BoundGroup[][] = [];
+  const seen = new Set<string>();
+  const add = (parts: string[]) => {
+    const key = parts.join(",");
+    if (parts.length === 0 || seen.has(key)) return;
+    seen.add(key);
+    lists.push(groupsOf(parts));
+  };
   for (const sentence of spanWords(ask).split(/[.!?;\n]+|\bbut\b/)) {
     const starts: number[] = [];
     for (const match of sentence.matchAll(ATTACHES)) {
@@ -751,8 +828,7 @@ export function boundSpans(ask: string): string[] {
       /* The clause before the trigger: a hedge there makes it a preference. */
       const clause = sentence.slice(0, start).split(",").at(-1) ?? "";
       if (HEDGE.test(clause)) continue;
-      const span = listAfter(sentence.slice(start));
-      if (span) spans.push(span);
+      add(listAfter(sentence.slice(start)));
     }
     for (const match of sentence.matchAll(BASED)) {
       const clause = sentence
@@ -760,15 +836,22 @@ export function boundSpans(ask: string): string[] {
         .split(",")
         .at(-1);
       if (HEDGE.test(clause ?? "")) continue;
-      spans.push(match[1]);
+      add([match[1]]);
     }
   }
-  return [...new Set(spans)];
+  return lists;
+}
+
+/** Each list `boundLists` reads, as the ask's words: for a look. */
+export function boundSpans(ask: string): string[] {
+  return boundLists(ask).map((groups) =>
+    [...new Set(groups.map((group) => group.item))].join(", "),
+  );
 }
 
 /** Words of a wish that only frame it, beside `CORE_FILLER`'s. */
 const BOUND_FILLER = new Set(
-  "or based for into like such as all both each".split(" "),
+  "or either based for into like such as all both each".split(" "),
 );
 
 /** A word's stem for matching an ask's words: "potatoes" = "potato". */
@@ -797,16 +880,49 @@ function matchWords(text: string): string[] {
 
 /**
  * Whether a wish's words are what the ask attaches to the recipe (60b,
- * Db1): every one of its own words ("bechamel or roux gravy" → bechamel,
- * roux, gravy) inside one span `boundSpans` reads. A wish with no words of
- * its own is never bound.
+ * Db1, Db9, Db10), in one list `boundLists` reads:
+ *
+ * - every one of the wish's own words is in the groups it touches
+ *   ("bechamel or roux gravy" → bechamel, roux, gravy);
+ * - each group it touches is covered whole: a wish that names only some of
+ *   a choice ("beans" of "beans or lentils", "roux gravy" of "a bechamel or
+ *   roux gravy", "pumpkin" of "pumpkin, cinnamon, or nutmeg") is not bound
+ *   — the ask lets a recipe have the other (Db9);
+ * - no list item it touches is about the set (`aboutTheSet`: "a variety of
+ *   different mix ins and methods" — so "mix-ins" alone is not bound, Db3).
+ *
+ * A wish with no words of its own is never bound.
  */
-export function boundInAsk(text: string, ask: string): boolean {
-  const own = matchWords(text);
-  if (own.length === 0) return false;
-  return boundSpans(ask).some((span) => {
-    const words = new Set(matchWords(span));
-    return own.every((word) => words.has(word));
+export function boundInAsk(
+  text: string,
+  ask: string,
+  aboutTheSet?: (text: string) => boolean,
+): boolean {
+  const own = new Set(matchWords(text));
+  if (own.size === 0) return false;
+  return boundLists(ask).some((groups) => {
+    const read = groups.map((group) => ({
+      group,
+      alternatives: group.alternatives
+        .map((alternative) => matchWords(alternative))
+        .filter((words) => words.length > 0),
+    }));
+    const touched = read.filter(({ alternatives }) =>
+      alternatives.some((words) => words.some((word) => own.has(word))),
+    );
+    if (touched.length === 0) return false;
+    const words = new Set(
+      touched.flatMap(({ alternatives }) => alternatives.flat()),
+    );
+    return (
+      [...own].every((word) => words.has(word)) &&
+      touched.every(({ alternatives }) =>
+        alternatives.every((alternative) =>
+          alternative.some((word) => own.has(word)),
+        ),
+      ) &&
+      !touched.some(({ group }) => aboutTheSet?.(group.item))
+    );
   });
 }
 
@@ -817,11 +933,13 @@ export function boundInAsk(text: string, ask: string): boolean {
  * based" — is a **must**, as a follow-up's own wish is (57e): the answer
  * says "2 of 3" rather than hold a pick that misses it. One the person
  * means to do or would like ("I'm also interested in using saltine crumbs
- * for the coating", "I'd like to try X", "maybe X") stays nice (Db2). A
- * wish about the set (`aboutTheSet`: "a variety of different mix ins and
- * methods", 53e's De2) stays nice — no one recipe meets it (Db3). A chip's
- * kind (`by: "you"`, Settings', the default) and a follow-up's are left as
- * they are; so is a dropped proposal.
+ * for the coating", "I'd like to try X", "maybe X") stays nice (Db2), and
+ * so does one alternative of a choice (Db9). A wish about the set
+ * (`aboutTheSet`: "a variety of different mix ins and methods", 53e's De2)
+ * stays nice — no one recipe meets it (Db3) — read on its own words and on
+ * the list item it matched. A chip's kind (`by: "you"`, Settings', the
+ * default) and a follow-up's are left as they are; so is a dropped
+ * proposal.
  */
 export function askBoundMust(
   list: readonly Wish[],
@@ -833,7 +951,7 @@ export function askBoundMust(
     wish.by === "ask" &&
     wish.state !== "proposed-drop" &&
     !aboutTheSet?.(wish.text) &&
-    boundInAsk(wish.text, ask)
+    boundInAsk(wish.text, ask, aboutTheSet)
       ? { ...wish, kind: "must" }
       : wish,
   );
