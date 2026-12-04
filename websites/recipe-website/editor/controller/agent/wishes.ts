@@ -28,6 +28,7 @@
  * Pure: the page imports it too.
  */
 import { fold } from "recipe-website-common/util/fold";
+import { mealsPerCookIn } from "./mealsPerCook";
 
 export const WISH_KINDS = ["must", "nice"] as const;
 export type WishKind = (typeof WISH_KINDS)[number];
@@ -549,6 +550,8 @@ export function readWish(text: string): {
   value?: WishValue;
 } {
   const words = fold(text)
+    /* 60a: "600–800 calories" is a range, as "600-800" is. */
+    .replace(/–/g, "-")
     .replace(/[^a-z0-9%.,+<>=≤≥'\s-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -566,7 +569,12 @@ export function readWish(text: string): {
   if (diet) return { about: "diet", value: diet };
   const slot = slotValue(words);
   if (slot) return { about: "slot", value: slot };
-  if (LEFTOVERS.test(words)) return { about: "leftovers" };
+  /* 60a: how many meals one cook feeds is leftovers too ("each cook
+   * should last 3 meals", "no more than 2 meals from one pot") — only as
+   * the plan's read says it (`mealsPerCookIn`), so "one pot meals" is not. */
+  if (LEFTOVERS.test(words) || mealsPerCookIn(words)) {
+    return { about: "leftovers" };
+  }
   if (COMPONENT.test(words)) return { about: "component" };
   const days = daysValue(words);
   if (days) return { about: "days", value: days };

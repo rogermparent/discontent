@@ -8,7 +8,8 @@ import { expectNoViolations } from "../support/a11y";
  * from when its ask doesn't say. It starts at the planner's own defaults,
  * refuses a target that names no nutrient, saves and loads what you set,
  * and goes back to the defaults (which the test leaves it at). 59c: its
- * targets as musts (off by default) and the 2,000 kcal default (on).
+ * targets as musts (off by default) and the 2,000 kcal default (on). 60a:
+ * how many meals one cook feeds (3 by default), saved and kept.
  */
 
 test.describe("My days", () => {
@@ -41,6 +42,12 @@ test.describe("My days", () => {
     });
     await expect(targetsMust).not.toBeChecked();
     await expect(calorieDefault).toBeChecked();
+    const perCook = form.getByRole("group", { name: "One cook feeds up to" });
+    const cookMeals = (name: string) =>
+      perCook.getByRole("radio", { name, exact: true });
+    await expect(cookMeals("3 meals (the default)")).toBeChecked();
+    await expect(cookMeals("2 meals")).not.toBeChecked();
+    await expect(cookMeals("4 meals")).not.toBeChecked();
     await expect(save).toBeDisabled();
     await expectNoViolations(page);
 
@@ -62,6 +69,7 @@ test.describe("My days", () => {
     await form.getByLabel("Cooks a week (blank: no limit)").fill("4");
     await targetsMust.click();
     await calorieDefault.click();
+    await cookMeals("2 meals").check();
     await save.click();
     await expect(page.getByTestId("my-days-status")).toHaveText(
       "Saved: lunch, dinner, pre-workout; for 2; 2 daily targets.",
@@ -88,6 +96,8 @@ test.describe("My days", () => {
     );
     await expect(targetsMust).toBeChecked();
     await expect(calorieDefault).not.toBeChecked();
+    await expect(cookMeals("2 meals")).toBeChecked();
+    await expect(cookMeals("3 meals (the default)")).not.toBeChecked();
 
     /* Back to the defaults, kept too. */
     await form.getByRole("button", { name: "Use the defaults" }).click();
@@ -101,5 +111,6 @@ test.describe("My days", () => {
     await expect(form.getByLabel("People", { exact: true })).toHaveValue("1");
     await expect(targetsMust).not.toBeChecked();
     await expect(calorieDefault).toBeChecked();
+    await expect(cookMeals("3 meals (the default)")).toBeChecked();
   });
 });

@@ -69,7 +69,7 @@ describe("closeRecipeName (51a)", () => {
 describe("the case file (51a)", () => {
   const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
 
-  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2, 57d's v, 57a's u, u2, 58e1's w, w2, w3, 58e2's w4, w5, 59c's w6, w7 and 58g's x, with Roger's own words for the first three", () => {
+  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2, 57d's v, 57a's u, u2, 58e1's w, w2, w3, 58e2's w4, w5, 59c's w6, w7, 60a's w8, w9 and 58g's x, with Roger's own words for the first three", () => {
     expect(cases.map((entry) => [entry.id, entry.kind])).toEqual([
       ["e", "new-imports"],
       ["f", "answer"],
@@ -99,6 +99,8 @@ describe("the case file (51a)", () => {
       ["w5", "days"],
       ["w6", "days"],
       ["w7", "days"],
+      ["w8", "days"],
+      ["w9", "days"],
       ["x", "new-imports"],
     ]);
     const ask = (id: string) => cases.find((entry) => entry.id === id)!.ask;
@@ -248,10 +250,30 @@ describe("the case file (51a)", () => {
       targets: true,
       defaultKcal: true,
     });
+    /* 60a: a dinners-only plan's share, and the meals one cook feeds. */
+    expect(cases.find((entry) => entry.id === "w8")).toMatchObject({
+      kind: "days",
+      ask: "Plan 4 days of dinners",
+      days: 4,
+      slots: ["dinner"],
+      noSlots: ["lunch", "breakfast", "snack"],
+      defaultShare: true,
+    });
+    expect(cases.find((entry) => entry.id === "w9")).toMatchObject({
+      kind: "days",
+      ask: "Plan my week, each cook should last 3 meals",
+      days: 7,
+      slots: ["lunch", "dinner"],
+      mealsPerCook: 3,
+    });
     const days = (extra: Record<string, unknown>) => () =>
       parseCases({ cases: [{ id: "x", ask: "x", kind: "days", ...extra }] });
     expect(days({ defaultKcal: "yes" })).toThrow(
       /defaultKcal is true or false/,
+    );
+    expect(days({ defaultShare: 1 })).toThrow(/defaultShare is true or false/);
+    expect(days({ mealsPerCook: 1 })).toThrow(
+      /mealsPerCook takes a whole number from 2/,
     );
     expect(days({ follow: " " })).toThrow(/follow takes/);
     expect(days({ changes: ["Tue · Dinner"] })).toThrow(

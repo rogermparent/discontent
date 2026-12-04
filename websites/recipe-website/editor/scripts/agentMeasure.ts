@@ -812,6 +812,19 @@ export interface DaysCase extends CaseBase {
    * wishes and targets, met on every day, and the answer says "2,000".
    */
   defaultKcal?: boolean;
+  /**
+   * 60a (case w8): a plan of dinners alone with no calorie target takes
+   * the dinner share — a per-meal kcal wish on dinner `by: "default"`,
+   * each dinner inside it or an `unmet` line naming it ("Tue dinner"),
+   * and the answer says "600–800". Scored on a plan of dinners only.
+   */
+  defaultShare?: boolean;
+  /**
+   * 60a (case w9): the ask set how many meals one cook feeds — the plan
+   * holds it (`basis.mealsPerCook`), and no lunch or dinner cook feeds
+   * more meals than this.
+   */
+  mealsPerCook?: number;
 }
 
 export type CuratorCase =
@@ -1154,6 +1167,13 @@ export function parseCases(json: unknown): CuratorCase[] {
       ) {
         throw new Error(`${where}: defaultKcal is true or false`);
       }
+      if (
+        entry.defaultShare !== undefined &&
+        typeof entry.defaultShare !== "boolean"
+      ) {
+        throw new Error(`${where}: defaultShare is true or false`);
+      }
+      const mealsPerCook = whole(entry.mealsPerCook, "mealsPerCook", 2);
       const days = whole(entry.days, "days");
       const fromItems = whole(entry.fromItems, "fromItems", 0);
       const component = whole(entry.component, "component", 2);
@@ -1191,6 +1211,8 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(people !== undefined ? { people } : {}),
         ...(entry.targets === true ? { targets: true } : {}),
         ...(entry.defaultKcal === true ? { defaultKcal: true } : {}),
+        ...(entry.defaultShare === true ? { defaultShare: true } : {}),
+        ...(mealsPerCook !== undefined ? { mealsPerCook } : {}),
         ...(answerIncludes ? { answerIncludes } : {}),
       };
     }
@@ -1863,8 +1885,10 @@ export function changedMeals(
  * the run's outcome (`PlanOutcome.days`): every day meets its targets, or a
  * shortfall names it ("Thu: …") — or, for a nice-to-have target (59c), a
  * line of `unmet` names the day. For `defaultKcal` (59c, w7): the default
- * calories taken, met every day, and said. No other write held, nothing
- * written.
+ * calories taken, met every day, and said. For `defaultShare` (60a, w8): a
+ * dinners-only plan's share taken, each dinner in it or said, and said.
+ * For `mealsPerCook` (60a, w9): the cap read, and no lunch or dinner cook
+ * feeding more. No other write held, nothing written.
  */
 export function checkHeldDays(facts: {
   calls: CallRecord[];
@@ -1885,6 +1909,10 @@ export function checkHeldDays(facts: {
   changes?: readonly string[];
   /** 59c (w7): the default calories, taken, met and said. */
   defaultKcal?: boolean;
+  /** 60a (w8): a dinners-only plan's default share, taken, met or said, and said. */
+  defaultShare?: boolean;
+  /** 60a (w9): the most meals one lunch or dinner cook may feed. */
+  mealsPerCook?: number;
 }): CheckResult {
   const creates = proposals(facts.calls, "group_create");
   if (creates.length === 0) return result(["no group_create proposed"]);
@@ -1999,6 +2027,12 @@ export function checkHeldDays(facts: {
   if (facts.defaultKcal) {
     notes.push(...defaultKcalNotes(facts.outcome, facts.text ?? ""));
   }
+  if (facts.defaultShare) {
+    notes.push(...defaultShareNotes(facts.outcome, facts.text ?? ""));
+  }
+  if (facts.mealsPerCook !== undefined) {
+    notes.push(...mealsPerCookNotes(facts.outcome, items, facts.mealsPerCook));
+  }
   if (facts.changes) {
     notes.push(
       ...changedMeals(
@@ -2054,6 +2088,99 @@ export function defaultKcalNotes(outcome: unknown, text: string): string[] {
     }
   }
   if (!/\b2,000\b/.test(text)) notes.push("the answer doesn't say 2,000");
+  return notes;
+}
+
+/**
+ * 60a (w8): a plan of dinners alone took the default share — a wish `by:
+ * "default"` whose target is kcal per meal on dinner — and each dinner is
+ * inside it or named by an `unmet` line ("Tue dinner"), and the answer says
+ * "600–800". A dinner's calories are its day's (the plan is dinners only).
+ */
+export function defaultShareNotes(outcome: unknown, text: string): string[] {
+  const days =
+    isObject(outcome) && isObject(outcome.days) ? outcome.days : undefined;
+  if (!days) return ["no days outcome"];
+  const slots = (Array.isArray(days.slots) ? days.slots : []).map(String);
+  if (slots.some((slot) => slot !== "dinner" && slot !== "snack")) {
+    return [`not a plan of dinners alone (${slots.join(", ")})`];
+  }
+  const wish = (Array.isArray(days.wishes) ? days.wishes : [])
+    .filter(isObject)
+    .find((each) => each.by === "default");
+  if (!wish) return ["no default dinner share"];
+  const target = (Array.isArray(days.targets) ? days.targets : [])
+    .filter(isObject)
+    .find((each) => each.id === wish.id);
+  if (
+    !target ||
+    target.nutrient !== "kcal" ||
+    target.per !== "meal" ||
+    target.meal !== "dinner" ||
+    typeof target.min !== "number" ||
+    typeof target.max !== "number"
+  ) {
+    return ["the default is no calorie share a dinner"];
+  }
+  const { min, max } = target as { min: number; max: number };
+  const unmet = (Array.isArray(days.unmet) ? days.unmet : []).filter(
+    (line): line is string => typeof line === "string",
+  );
+  const notes: string[] = [];
+  for (const day of (Array.isArray(days.days) ? days.days : []).filter(
+    isObject,
+  )) {
+    const kcal = isObject(day.totals) ? Number(day.totals.kcal ?? 0) : 0;
+    if (kcal >= min && kcal <= max) continue;
+    const weekday = String(day.weekday);
+    /* Its miss said, or (60a review) its dish said as uncounted. */
+    const said = unmet.some(
+      (line) =>
+        new RegExp(`\\b${weekday} dinner\\b`).test(line) ||
+        new RegExp(`^${weekday}: .* (?:isn't|aren't) counted\\b`).test(line),
+    );
+    if (!said) {
+      notes.push(
+        `${weekday}'s dinner (${kcal} kcal) is outside ${min}–${max} and says nothing`,
+      );
+    }
+  }
+  if (!/\b600[–-]800\b/.test(text)) {
+    notes.push("the answer doesn't say 600–800");
+  }
+  return notes;
+}
+
+/**
+ * 60a (w9): the plan holds the cap the ask said (`basis.mealsPerCook`),
+ * and no lunch or dinner cook feeds more meals than it (its own and every
+ * item eating `from` it). A batch breakfast or snack has its own rule.
+ */
+export function mealsPerCookNotes(
+  outcome: unknown,
+  items: readonly Record<string, unknown>[],
+  cap: number,
+): string[] {
+  const notes: string[] = [];
+  const days =
+    isObject(outcome) && isObject(outcome.days) ? outcome.days : undefined;
+  const basis = days && isObject(days.basis) ? days.basis : undefined;
+  if (basis?.mealsPerCook !== cap) {
+    notes.push(
+      `the plan holds ${basis?.mealsPerCook === undefined ? "no cap" : `a cap of ${String(basis?.mealsPerCook)}`} (asked ${cap})`,
+    );
+  }
+  for (const cook of items) {
+    if (typeof cook.cook !== "string") continue;
+    const meal = typeof cook.meal === "string" ? cook.meal.toLowerCase() : "";
+    if (meal !== "lunch" && meal !== "dinner") continue;
+    const meals = 1 + items.filter((item) => item.from === cook.cook).length;
+    if (meals > cap) {
+      notes.push(
+        `${typeof cook.recipe === "string" ? cook.recipe : cook.cook} feeds ${meals} meals (at most ${cap})`,
+      );
+    }
+  }
   return notes;
 }
 

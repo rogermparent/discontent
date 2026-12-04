@@ -149,6 +149,28 @@ describe("a wish's words, read in code (readWish)", () => {
   ])("%s", (text, expected) => {
     expect(readWish(text)).toEqual(expected);
   });
+
+  /* 60a review: how many meals one cook feeds is leftovers only as the
+   * plan's read says it (`mealsPerCookIn`) — a pot, a batch or a cook
+   * beside "meals" says no number of meals a cook feeds. */
+  it.each([
+    "each cook should last 3 meals",
+    "no more than 2 meals from one pot",
+    "4 meals per cook",
+    "cook once, eat up to 3 times",
+    "leftovers for 3 days",
+  ])("%s is leftovers", (text) => {
+    expect(readWish(text).about).toBe("leftovers");
+  });
+  it.each([
+    "one pot meals",
+    "a batch of soup for weekday meals",
+    "one cook per day, simple meals",
+    "a cook book recipe for meals",
+    "make them one pot meals",
+  ])("%s is not leftovers", (text) => {
+    expect(readWish(text).about).not.toBe("leftovers");
+  });
 });
 
 describe("the model's wishes as objects (readWishes)", () => {

@@ -4,7 +4,7 @@
  *
  *   pnpm exec tsx ./scripts/plan-days-dry.ts --content-dir <dir> --ask "…" [--json]
  *     [--days N] [--people N] [--slots lunch,dinner] [--start YYYY-MM-DD] [--seed N]
- *     [--no-calorie-default]
+ *     [--no-calorie-default] [--meals-per-cook N]
  *
  * **Read-only, and it opens no index**: it reads
  * `recipes/data/<slug>/recipe.json` straight off disk and the gram and
@@ -17,7 +17,9 @@
  * lines (`lineUsesDish`). A diet wish is not judged here (that is the
  * model's): it is listed as unjudged. 59c: a whole-day plan with no
  * calorie target takes the default's (`withCalorieDefault`, as the run
- * does with no My days saved) unless `--no-calorie-default`.
+ * does with no My days saved) unless `--no-calorie-default` — and (60a) a
+ * plan of one main meal that meal's share. `--meals-per-cook` stands in
+ * for My days' cap (the ask's words win, as in a run).
  *
  * Prints each day (meals, a person's totals against the targets), the
  * cooks, the shortfalls, and the pool's size by role and how much of it
@@ -59,7 +61,7 @@ import { resolveDish } from "../controller/agent/intents/text";
  * again within 7 days and one eaten twice in a day (by `sameDish`), and the
  * shortfalls said.
  */
-function planMeasures(plan: DaysPlan) {
+function planMeasures(plan: DaysPlan, pool: readonly PoolDish[]) {
   const dishes = plan.days.flatMap((day) =>
     day.meals.flatMap((meal) => meal.dishes.map((dish) => ({ day, dish }))),
   );
@@ -88,6 +90,27 @@ function planMeasures(plan: DaysPlan) {
   }
   const targeted = plan.days.filter((day) => Object.keys(day.meets).length > 0);
   const kcal = plan.days.map((day) => day.totals.kcal ?? 0);
+  /* 60a: each dinner's calories a person (main and side), and the most
+   * meals one lunch or dinner cook feeds. */
+  const bySlug = new Map(pool.map((dish) => [dish.slug, dish]));
+  const dinners = plan.days.flatMap((day) =>
+    day.meals
+      .filter((meal) => meal.meal === "dinner")
+      .map((meal) =>
+        Math.round(
+          meal.dishes.reduce(
+            (sum, dish) => sum + (bySlug.get(dish.slug)?.per.kcal ?? 0),
+            0,
+          ),
+        ),
+      ),
+  );
+  const mainCooks = plan.cooks.filter(
+    (cook) =>
+      !cook.component &&
+      !cook.batch &&
+      (cook.meal === "dinner" || cook.meal === "lunch"),
+  );
   return {
     mainCooks: cooked.filter(({ dish }) => dish.part !== "side").length,
     sideCooks: cooked.filter(({ dish }) => dish.part === "side").length,
@@ -102,6 +125,12 @@ function planMeasures(plan: DaysPlan) {
     /* 59c: a day's calories a person, lowest to highest, and nice misses said. */
     kcal: `${Math.min(...kcal)}–${Math.max(...kcal)}`,
     unmet: plan.unmet?.length ?? 0,
+    dinnerKcal:
+      dinners.length > 0
+        ? `${Math.min(...dinners)}–${Math.max(...dinners)}`
+        : "—",
+    dinners600to800: `${dinners.filter((k) => k >= 600 && k <= 800).length}/${dinners.length}`,
+    mostMealsACook: Math.max(0, ...mainCooks.map((cook) => cook.meals)),
   };
 }
 
@@ -145,7 +174,13 @@ async function main() {
   }
 
   /* The ask, read in code; the flags over it. */
-  const read = readDaysWords(ask, new Date());
+  const capFlag = Number(flag(args, "meals-per-cook"));
+  const read = readDaysWords(
+    ask,
+    new Date(),
+    undefined,
+    capFlag > 0 ? { mealsPerCook: Math.floor(capFlag) } : {},
+  );
   const days = Number(flag(args, "days"));
   if (days > 0) read.days = Math.min(14, Math.floor(days));
   const people = Number(flag(args, "people"));
@@ -208,6 +243,9 @@ async function main() {
       leftovers: read.leftovers,
       leftoverDays: read.leftoverDays,
       ...(read.cookBudget ? { cookBudget: read.cookBudget } : {}),
+      ...(read.mealsPerCook !== undefined
+        ? { mealsPerCook: read.mealsPerCook }
+        : {}),
       noRepeatDays: Math.min(7, read.days),
       seed,
     },
@@ -234,6 +272,9 @@ async function main() {
       slots: read.slots,
       ...(read.weekendSlots ? { weekendSlots: read.weekendSlots } : {}),
       leftovers: read.leftovers,
+      ...(read.mealsPerCook !== undefined
+        ? { mealsPerCook: read.mealsPerCook }
+        : {}),
       components: components.map(({ asked, slug }) => ({
         name: asked.name,
         slug,
@@ -266,7 +307,7 @@ async function main() {
       meets: day.meets,
     })),
     cooks: plan.cooks.length,
-    measures: { ...planMeasures(plan), planMs: Date.now() - planning },
+    measures: { ...planMeasures(plan, pool), planMs: Date.now() - planning },
     shortfalls: plan.shortfalls,
     score: plan.score,
     ms: Date.now() - started,
@@ -277,7 +318,7 @@ async function main() {
   }
   console.log(`${report.name} — ${ask}`);
   console.log(
-    `read: ${read.days} days from ${read.start}, ${read.people} ${read.people === 1 ? "person" : "people"}, ${read.slots.join(", ")}${read.leftovers ? ", leftovers" : ""}`,
+    `read: ${read.days} days from ${read.start}, ${read.people} ${read.people === 1 ? "person" : "people"}, ${read.slots.join(", ")}${read.leftovers ? ", leftovers" : ""}${read.mealsPerCook !== undefined ? `, a cook feeds up to ${read.mealsPerCook}` : ""}`,
   );
   console.log(`wishes: ${report.read.wishes.join("; ") || "none"}`);
   console.log(

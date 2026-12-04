@@ -337,6 +337,64 @@ describe("WishChips on a plan (59c, Dc7)", () => {
     ]);
   });
 
+  it("gives the dinner share a Must and the default mark, and a cap chip none: it shapes the plan (60a)", () => {
+    const wishes: Wish[] = [
+      {
+        id: "w1",
+        text: "dinners with 600–800 calories",
+        kind: "nice",
+        about: "nutrient",
+        by: "default",
+      },
+      {
+        id: "w2",
+        text: "each cook should last 3 meals",
+        kind: "must",
+        about: "leftovers",
+        by: "ask",
+      },
+      {
+        id: "w3",
+        text: "cook once, eat up to 2 times",
+        kind: "must",
+        about: "leftovers",
+        by: "ask",
+      },
+    ];
+    render(<WishChips mode="plan" wishes={wishes} onRunAgain={() => {}} />);
+    expect(
+      screen.getByRole("button", {
+        name: "Must: dinners with 600–800 calories",
+      }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(
+      within(chips()[0]).getByTestId("curator-wish-default"),
+    ).toHaveTextContent("default");
+    for (const chip of chips().slice(1)) {
+      expect(within(chip).queryByRole("button", { name: /^Must:/ })).toBeNull();
+      expect(within(chip).getByTestId("curator-wish-shapes")).toHaveTextContent(
+        "shapes the plan",
+      );
+    }
+  });
+
+  it("keeps a Must toggle on a typed “one pot meals”: it says no cap (60a review)", () => {
+    const wishes: Wish[] = [
+      {
+        id: "w1",
+        text: "one pot meals",
+        kind: "nice",
+        about: "other",
+        by: "you",
+      },
+    ];
+    render(<WishChips mode="plan" wishes={wishes} onRunAgain={() => {}} />);
+    expect(
+      screen.getByRole("button", { name: "Must: one pot meals" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(within(chips()[0]).queryByTestId("curator-wish-shapes")).toBeNull();
+  });
+
   it("offers Must when adding a wish, but not for one that shapes the plan", () => {
     render(<WishChips mode="plan" wishes={PLAN} onRunAgain={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Add a wish" }));

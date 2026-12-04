@@ -4,8 +4,10 @@
  * slots (custom ones too: "pre-workout"), how many people, daily targets
  * as wishes ("about 2,000 calories a day", "at least 120 g protein", "at
  * most 2,300 mg sodium") and (59c) whether they are musts, leftovers on or
- * off, how many days a leftover keeps, a cook budget, and (59c) whether a
- * whole-day plan with no calorie target assumes about 2,000 kcal a day.
+ * off, how many days a leftover keeps, a cook budget, (59c) whether a
+ * whole-day plan with no calorie target assumes about 2,000 kcal a day
+ * (60a: and a one-meal plan its share), and (60a) how many meals one cook
+ * feeds.
  *
  * Pure (the settings form imports it): the shape, the defaults — the
  * planner's own (D8, De5, De13) — and the check a saved value passes
@@ -34,7 +36,8 @@ export interface MyDays {
   /**
    * 59c (Dc3): with no calorie target from the ask, the chips or these
    * targets, a whole-day plan aims for about 2,000 kcal a day a person
-   * (nice to have, a chip marked "default"). Off: no calorie target.
+   * (nice to have, a chip marked "default") — and (60a, Da1) a plan of one
+   * main meal that meal's share (600–800 kcal a dinner). Off: neither.
    */
   calorieDefault: boolean;
   /** De13: a dinner covers the next day's lunch, and so on. */
@@ -43,6 +46,12 @@ export interface MyDays {
   leftoverDays: number;
   /** At most this many cooks a week (a plan of N days: N/7 of it, up). */
   cooksPerWeek?: number;
+  /**
+   * 60a (Da3, Roger's c01): the most meals one lunch or dinner cook feeds,
+   * 2–4 — past two only when its recipe makes that many meals' servings.
+   * 3 by default (59c's cap); a My days saved before 60a reads as 3.
+   */
+  mealsPerCook: number;
 }
 
 export const MY_DAYS_DEFAULTS: Readonly<MyDays> = Object.freeze({
@@ -53,6 +62,7 @@ export const MY_DAYS_DEFAULTS: Readonly<MyDays> = Object.freeze({
   calorieDefault: true,
   leftovers: true,
   leftoverDays: 4,
+  mealsPerCook: 3,
 });
 
 export const MY_DAYS_SLOTS_MAX = 6;
@@ -62,6 +72,8 @@ export const MY_DAYS_PEOPLE_MAX = 12;
 export const MY_DAYS_TARGETS_MAX = 8;
 export const MY_DAYS_LEFTOVER_DAYS_MAX = 7;
 export const MY_DAYS_COOKS_MAX = 21;
+/** 60a: the choices for how many meals one cook feeds (the planner's 2–4). */
+export const MY_DAYS_MEALS_PER_COOK = [2, 3, 4] as const;
 
 export class MyDaysError extends Error {
   constructor(message: string) {
@@ -149,6 +161,7 @@ export function parseMyDays(input: unknown): MyDays {
     "leftovers",
     "leftoverDays",
     "cooksPerWeek",
+    "mealsPerCook",
   ]);
   for (const key of Object.keys(input)) {
     if (!known.has(key)) throw new MyDaysError(`Unknown setting “${key}”.`);
@@ -265,6 +278,16 @@ export function parseMyDays(input: unknown): MyDays {
     input.cooksPerWeek === undefined || input.cooksPerWeek === null
       ? undefined
       : whole(input.cooksPerWeek, "Cooks a week", 1, MY_DAYS_COOKS_MAX);
+  /* 60a: a My days saved before 60a has none — the planner's own 3. */
+  const mealsPerCook =
+    input.mealsPerCook === undefined
+      ? MY_DAYS_DEFAULTS.mealsPerCook
+      : whole(
+          input.mealsPerCook,
+          "Meals one cook feeds",
+          MY_DAYS_MEALS_PER_COOK[0],
+          MY_DAYS_MEALS_PER_COOK[MY_DAYS_MEALS_PER_COOK.length - 1],
+        );
   return {
     slots,
     people,
@@ -274,6 +297,7 @@ export function parseMyDays(input: unknown): MyDays {
     leftovers,
     leftoverDays,
     ...(cooksPerWeek !== undefined ? { cooksPerWeek } : {}),
+    mealsPerCook,
   };
 }
 

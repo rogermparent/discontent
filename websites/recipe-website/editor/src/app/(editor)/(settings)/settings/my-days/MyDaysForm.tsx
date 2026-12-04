@@ -8,6 +8,7 @@ import { Textarea } from "@discontent/component-library/components/ui/textarea";
 import {
   MY_DAYS_COOKS_MAX,
   MY_DAYS_LEFTOVER_DAYS_MAX,
+  MY_DAYS_MEALS_PER_COOK,
   MY_DAYS_PEOPLE_MAX,
   parseMyDays,
   type MyDays,
@@ -30,6 +31,7 @@ interface Draft {
   leftovers: boolean;
   leftoverDays: string;
   cooksPerWeek: string;
+  mealsPerCook: number;
 }
 
 function draftOf(value: MyDays): Draft {
@@ -48,6 +50,7 @@ function draftOf(value: MyDays): Draft {
     leftoverDays: String(value.leftoverDays),
     cooksPerWeek:
       value.cooksPerWeek === undefined ? "" : String(value.cooksPerWeek),
+    mealsPerCook: value.mealsPerCook,
   };
 }
 
@@ -69,14 +72,24 @@ function valueOf(draft: Draft): Record<string, unknown> {
     ...(draft.cooksPerWeek.trim()
       ? { cooksPerWeek: number(draft.cooksPerWeek) }
       : {}),
+    mealsPerCook: draft.mealsPerCook,
   };
 }
+
+/** 60a (Da3): how many meals one cook feeds, as the form offers them. */
+const MEALS_PER_COOK_WORDS: Readonly<Record<number, string>> = {
+  2: "2 meals",
+  3: "3 meals (the default)",
+  4: "4 meals",
+};
 
 /**
  * Settings › My days (58e2): the meals in a day (and your own, "pre-workout"),
  * how many people, daily targets as wishes — and (59c) whether they are
  * musts, and whether a plan with no calorie target aims for about 2,000
- * kcal a day — leftovers and how long they keep, and a cook budget. Checked as typed would be on the server
+ * kcal a day (60a: or a one-meal plan for its share) — leftovers, how long
+ * they keep, (60a) how many meals one cook feeds, and a cook budget.
+ * Checked as typed would be on the server
  * (`parseMyDays`); nothing is saved until Save.
  */
 export function MyDaysForm({
@@ -254,7 +267,9 @@ export function MyDaysForm({
               A plan with dinner and another meal (breakfast, brunch or lunch)
               and no calorie target from its ask or these targets aims for
               1,900–2,100 kcal a person, nice to have, on a chip marked
-              “default”. A calorie target above takes its place.
+              “default”. A plan of one meal aims each at its share: 600–800 kcal
+              a dinner, 400–700 a lunch, 300–500 a breakfast. A calorie target
+              above takes its place.
             </p>
           </div>
         </div>
@@ -317,6 +332,43 @@ export function MyDaysForm({
             />
           </div>
         </div>
+        <fieldset
+          className="flex flex-col gap-1"
+          aria-describedby={id("meals-per-cook-hint")}
+          data-testid="my-days-meals-per-cook"
+        >
+          <legend className="text-sm">One cook feeds up to</legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1">
+            {MY_DAYS_MEALS_PER_COOK.map((meals) => (
+              <div key={meals} className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  id={id(`meals-per-cook-${meals}`)}
+                  name={id("meals-per-cook")}
+                  value={meals}
+                  checked={draft.mealsPerCook === meals}
+                  onChange={() => set("mealsPerCook", meals)}
+                  className="size-4 shrink-0 accent-primary"
+                />
+                <label
+                  htmlFor={id(`meals-per-cook-${meals}`)}
+                  className="text-sm"
+                >
+                  {MEALS_PER_COOK_WORDS[meals]}
+                </label>
+              </div>
+            ))}
+          </div>
+          <p
+            id={id("meals-per-cook-hint")}
+            className="text-xs text-muted-foreground"
+          >
+            A lunch or dinner cooked once and eaten again later. Past two meals,
+            only when its recipe makes enough servings for each (a 6-serving
+            chili for two feeds three). An ask can say its own (“cook once, eat
+            three times”), and a cook budget lifts it.
+          </p>
+        </fieldset>
       </fieldset>
 
       <div className="flex flex-wrap items-center gap-3">
