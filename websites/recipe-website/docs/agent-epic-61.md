@@ -15,7 +15,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 61a in review.
+**Now:** code closed 2026-12-05 (main `b6d32f96`; 61a #1, 61b #2). The workstation update is waiting for memory; the real check and the import cases run after it.
 
 ## Context
 
@@ -41,8 +41,8 @@ models.
 
 | Phase      | Branch                   | Size | Status | What                                                                                                                                       |
 | ---------- | ------------------------ | ---- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 61a        | `agent/61a-import-model` | M–L  | 🟡     | One model registry (`aiModels`, `modelFor`), Auto's busy look in code, Settings' default, and every import (form, CLI, HTTP, MCP) on it.   |
-| 61b        | `agent/61b-task-models`  | M    | 📝     | The other AI tasks on the same registry and one "other AI tasks" default; the pickers that exist move onto the shared list.                |
+| 61a        | `agent/61a-import-model` | M–L  | ✅     | One model registry (`aiModels`, `modelFor`), Auto's busy look in code, Settings' default, and every import (form, CLI, HTTP, MCP) on it.   |
+| 61b        | `agent/61b-task-models`  | M    | ✅     | The other AI tasks on the same registry and one "other AI tasks" default; the pickers that exist move onto the shared list.                |
 | real check | —                        | —    | 📝     | After the merges: one import on Claude and one on Auto with the GPU held (never paused), Claude ≤ $0.20; the import cases (e, j, k) rerun. |
 | close-out  | —                        | —    | 📝     | Doc, CLAUDE.md, memory, the confirm page.                                                                                                  |
 
@@ -601,3 +601,45 @@ contract's 6 GB, so CI is the gate.
   or a signed-in browser is unchanged.
 
 ## Close-out
+
+Code closed 2026-12-05 (main `b6d32f96`). The repo was recreated on
+2026-12-04 with its history rewritten, so these are its first PRs.
+
+| PR  | What                                                                         |
+| --- | ---------------------------------------------------------------------------- |
+| #1  | 61a: pick the model for imports; Auto reads with Claude when the GPU is busy |
+| #2  | 61b: the other AI tasks pick their model too                                 |
+
+- **Reviews.** Each phase had a read-only review before it was pushed. A
+  fresh finisher made the fixes:
+  - **61a:**
+    - Claude calls in a curator run were counted twice.
+    - The notes selector inside an import loaded the local model while Auto
+      had chosen Claude. That broke D2, and it was the only such leak in the
+      import path.
+    - An unanswered `/api/ps` read as busy.
+    - Photo mode offered Local with no local vision model.
+    - On the Pi, the vision model setting was ignored.
+  - **61b:**
+    - A Playwright spec matched the exact status text.
+    - A read token could spend on Claude through Ask, fill and Edit with AI
+      (Db10).
+    - Ask's GPU probe ignored the request's signal.
+    - Tidy's starting choice wasn't checked.
+    - The pre-job check and the job disagreed on step uses.
+- **Still to run, after the workstation update:**
+  - The workstation update is queued in the heavy slot and has waited
+    hours for memory (under 4 GB free; it needs 6). The workstation runs
+    the pre-rewrite build until then.
+  - The real check: one import on Claude and one on Auto while
+    transcription holds the GPU, never pausing it, at Claude ≤ $0.20.
+  - The import cases e, j and k on qwen in a GPU window.
+
+**Confirm page:** https://claude.ai/artifact/9M5P9PYCuaq3zD6GrmitDo (10
+rows). Three of them ask a question:
+
+- a month's Claude ledger instead of the 14 days kept;
+- whether Auto with no key should never pause transcription;
+- read tokens on the Pi's Ask.
+
+**Roger's steps:** none required. The Pi deploy is his whenever he likes.
