@@ -121,6 +121,9 @@ export async function settleIntent(
           config,
           step,
           job,
+          /* 61a review: counted in the run's usage (`onUsage`), not again
+           * on the job's `meta.claude`. */
+          countedByRun: true,
           /* 51b review 4: a cancel reaches the classify call. */
           ...(job.signal ? { signal: job.signal } : {}),
           ...(config.api !== "anthropic" && numCtx ? { numCtx } : {}),

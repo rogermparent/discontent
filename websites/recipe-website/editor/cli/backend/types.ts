@@ -82,6 +82,7 @@ import type {
 import type { ReviewNoteInput } from "../../controller/agent/reviewNotes";
 import type { AddReviewNoteResult } from "../../controller/agent/reviewNoteStore";
 import type { LlmMode } from "../../controller/llm/mode";
+import type { ModelChoice } from "../../controller/llm/modelChoice";
 import type {
   ImportListOptions,
   ImportListResult,
@@ -272,6 +273,11 @@ export interface ImportOptions {
   /** The local model: `auto` (default), `force` or `off` (epic 36, D3). */
   llm?: LlmMode;
   /**
+   * 61a: which model reads it — `auto`, `local` or `claude`; unset, the
+   * editor's Settings default. Every kind of import takes it.
+   */
+  model?: ModelChoice;
+  /**
    * A video (or paste) holding several recipes (36e): import these, by
    * 1-based position, or `all`. With neither, such an import is `usage`.
    */
@@ -314,6 +320,8 @@ export interface ImportPhotoOptions extends ImportTextOptions {
 export interface InspectOptions {
   /** The local model: `auto` (default), `force` or `off` (epic 36, D3). */
   llm?: LlmMode;
+  /** 61a: which model reads it (`auto`, `local`, `claude`). */
+  model?: ModelChoice;
 }
 
 /**

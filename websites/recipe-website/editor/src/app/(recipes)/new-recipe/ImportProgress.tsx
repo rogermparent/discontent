@@ -260,6 +260,19 @@ export default function ImportProgress({
         </span>
       </div>
       {!live && status === "done" ? doneDetail : null}
+      {/* 61a: what reading it with Claude cost — tokens and the estimate. */}
+      {meta?.claude ? (
+        <p
+          className="mt-1 text-xs text-muted-foreground"
+          data-testid="import-claude-cost"
+        >
+          Claude: {meta.claude.inputTokens.toLocaleString("en-US")} tokens in,{" "}
+          {meta.claude.outputTokens.toLocaleString("en-US")} out
+          {meta.claude.costEstimateUsd !== undefined
+            ? ` · about $${meta.claude.costEstimateUsd.toFixed(3)}`
+            : ""}
+        </p>
+      ) : null}
       {unfollowed && (
         <p
           className="mt-1 text-sm text-muted-foreground"

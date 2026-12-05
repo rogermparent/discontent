@@ -75,7 +75,8 @@ export async function photoText(
     visionDigest,
     NO_DIGEST,
   } = await import("../llm/vision");
-  const { llmConfig } = await import("../llm/client");
+  /* 61a: the model that reads next is the job's chosen one. */
+  const { importLlmConfig } = await import("../llm/importWithLlm");
   const { loadTranscript, readStoredPhotos, saveTranscript } =
     await import("../jobs/photos");
   const vision = assertPhotoImport();
@@ -107,7 +108,7 @@ export async function photoText(
   const transcription = await transcribePhotos({
     photos: await readStoredPhotos(dir, photos),
     config: vision,
-    next: llmConfig()?.model,
+    next: importLlmConfig()?.model,
     job,
   });
   await saveTranscript(dir, photos, {

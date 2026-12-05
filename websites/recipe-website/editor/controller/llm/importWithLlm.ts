@@ -72,6 +72,7 @@ import type { YtdlpComment, YtdlpMetadata } from "../ytdlp";
 import type { ExtractMeta, LlmExtraction, LlmStats } from "./extractRecipe";
 import {
   agentNumCtxFor,
+  chosenModel,
   importConfigIn,
   localModelBarred,
 } from "./agentContext";
@@ -223,13 +224,16 @@ export const CLAUDE_RUN_NO_MODEL =
 
 /**
  * The model an import reads with (D1): the environment's (`llmConfig`) —
- * but inside a curator run on the Claude API (58h, Dh2) the run's Claude,
- * or none, never a local model (`importConfigIn`).
+ * or, inside an import job (61a), the one its `model.choose` step chose
+ * (`chosenModel`: Auto, Local or Claude) — but inside a curator run on the
+ * Claude API (58h, Dh2) the run's Claude, or none, never a local model
+ * (`importConfigIn`).
  */
 export function importLlmConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): LlmConfig | undefined {
-  return importConfigIn(llmConfig(env));
+  const chosen = chosenModel();
+  return importConfigIn(chosen ? chosen.config : llmConfig(env));
 }
 
 /**

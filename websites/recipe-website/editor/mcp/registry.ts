@@ -60,6 +60,7 @@ import {
   type ImportTarget,
 } from "../controller/curation/importRequest";
 import { LLM_MODES } from "../controller/llm/mode";
+import { MODEL_CHOICES } from "../controller/llm/modelChoice";
 import { DAY_KEY_PATTERN } from "../controller/curation/holidays";
 import { PANTRY_STAPLES } from "recipe-website-common/util/makeable";
 import {
@@ -347,7 +348,11 @@ const LLM_DESCRIPTION =
   "A result it touched carries `llm: {model, found, grounded, total, …}` — how many " +
   "of its ingredient lines were found on the page; under half and its reading is " +
   "dropped (`discarded`), under 90% the result stays `partial`. Spot-check it " +
-  "against the page. A model call takes ~5–45 s; `force` with no model is import_failed.";
+  "against the page. A model call takes ~5–45 s; `force` with no model is import_failed. " +
+  "`model` is which model reads: `auto` (the local model while the GPU is free, Claude " +
+  "when it is busy — transcription running, the model on the CPU, or a GPU queue past " +
+  "~30 s), `local` or `claude`; unset, the editor's Settings default. A `model` this " +
+  "server can't use is usage. The job's `model.choose` step says which read and why.";
 /** Alternatives on recipe_create / recipe_update (45e, G1). */
 const CHOICE_DESCRIPTION =
   "Alternatives: consecutive instruction groups with the same `choice` (the set's " +
@@ -613,6 +618,7 @@ export function recipeToolDefinitions(
       inputSchema: z.strictObject({
         url: z.string().min(1),
         llm: z.enum(LLM_MODES).optional(),
+        model: z.enum(MODEL_CHOICES).optional(),
       }),
       annotations: READ_ONLY,
     },
@@ -674,7 +680,8 @@ export function recipeToolDefinitions(
         "pages and writes nothing. " +
         "Photos instead of `url` or `text`: `photos` (1–4 local image paths, read by this " +
         "server's process — a recipe card, a cookbook page, the pages in order) are " +
-        "transcribed by the vision model, then read as pasted text is (a dryRun answers the " +
+        "transcribed by the vision model (or Claude, under `model`), then read as pasted text " +
+        "is (a dryRun answers the " +
         "`transcription`); `photoAsImage: true` also makes the first photo the recipe's " +
         "image (off by default). With no vision model configured it is usage. JPEG, PNG, " +
         "WebP, AVIF, TIFF, GIF; HEIC is refused.",
@@ -752,7 +759,8 @@ export function recipeToolDefinitions(
         "after: import_failed (the list page cannot be fetched). A write refused mid-call " +
         "(dirty_tree) fails that item. `llm` as for recipe_import, on each item: under " +
         "`auto` a page with no Recipe node is imported when a local model reads it " +
-        "trustworthily, and each such result carries `llm`.",
+        "trustworthily, and each such result carries `llm`. `model` as for recipe_import, " +
+        "chosen once for the call.",
       inputSchema: z.strictObject({
         url: z.string().min(1),
         pick: z.array(ListPickSchema).max(IMPORT_LIST_MAX_PICKS).optional(),
@@ -762,6 +770,7 @@ export function recipeToolDefinitions(
         dryRun: z.boolean().optional(),
         limit: z.number().int().min(1).max(IMPORT_LIST_MAX_LIMIT).optional(),
         llm: z.enum(LLM_MODES).optional(),
+        model: z.enum(MODEL_CHOICES).optional(),
       }),
       annotations: WRITES,
     },

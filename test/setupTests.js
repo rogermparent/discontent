@@ -46,6 +46,11 @@ delete process.env.RECIPE_GPU_RELEASE_CMD;
  */
 process.env.RECIPE_DRM_DIR = join(jobsDir, "no-drm");
 /*
+ * 61a: likewise Auto's look for a transcription process (`aiModels.ts`
+ * reads `/proc`): never this machine's processes from a test.
+ */
+process.env.RECIPE_PROC_DIR = join(jobsDir, "no-proc");
+/*
  * 46a: the importer's SSRF guard (`editor/controller/urlGuard.ts`) refuses
  * loopback and checks every name's addresses. The suites' fixture servers
  * listen on 127.0.0.1 (some reached as `localhost`), and their stubbed

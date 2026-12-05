@@ -68,6 +68,9 @@ import {
 } from "recipe-editor/controller/llm/mergeReadings";
 import type { ImportedRecipe } from "recipe-website-common/util/importRecipeData";
 import { MAX_PHOTOS, PHOTO_ACCEPT } from "recipe-editor/controller/photoLimits";
+import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
+import type { ModelChoice } from "recipe-editor/controller/llm/modelChoice";
+import { AiModelChoice, readerName, usableChoice } from "@/ai/AiModelChoice";
 
 /**
  * Start from's five ways in (43e1): a link, pasted text (36c), photos
@@ -224,8 +227,11 @@ export default function NewOrImportRecipeForm({
   initialImportUrl,
   tagPicker,
   terms = [],
-  llmModel,
-  visionModel,
+  llmModel: anyReader,
+  visionModel: anyVision,
+  aiModels,
+  modelDefault,
+  localVision,
 }: {
   slug?: string;
   initialState: RecipeActionState | null;
@@ -250,7 +256,43 @@ export default function NewOrImportRecipeForm({
    * configured, or no local model to read its transcription.
    */
   visionModel?: string;
+  /** 61a: the models this editor can read with (no keys, no configs). */
+  aiModels?: PublicAiModels;
+  /** 61a: Settings › Tools' "AI model for imports". */
+  modelDefault?: ModelChoice;
+  /**
+   * 61a review: whether a local vision model is set up here — without one,
+   * Photo mode's "Read with" turns Local off (it would fail as `usage`).
+   */
+  localVision?: boolean;
 }) {
+  /* Pasting the text (36c; a fallback since 36d): controlled, so a failed
+   * import keeps it. */
+  const [mode, setMode] = useState<StartMode>("url");
+  const textMode = mode === "text";
+  const photoMode = mode === "photo";
+  /*
+   * 61a: which model reads the import — Auto, Local or Claude, from
+   * Settings — posted as `model`. The hints below name the model it picks.
+   */
+  const [modelChoice, setModelChoice] = useState<ModelChoice>(() =>
+    aiModels ? usableChoice(modelDefault, aiModels) : "auto",
+  );
+  /* A photo import with no local vision model reads a Local choice as Auto
+   * (the control shows it off, and posts auto). */
+  const vision = photoMode ? localVision !== false : undefined;
+  const choice = aiModels
+    ? usableChoice(modelChoice, aiModels, vision)
+    : modelChoice;
+  const llmModel =
+    (aiModels ? readerName(choice, aiModels, vision) : undefined) ?? anyReader;
+  const visionModel =
+    choice === "claude" && aiModels?.claude.available
+      ? aiModels.claude.model
+      : anyVision;
+  /* Neither model is set up: no control (the form reads as before 61a). */
+  const showModelChoice =
+    !!aiModels && (aiModels.local.available || aiModels.claude.available);
   /* A roundup import is running (35r): Import and Create wait for it. */
   const [busy, setBusy] = useState(false);
   /* The roundup picker holds a typed URL or a read list (46h review). */
@@ -448,11 +490,6 @@ export default function NewOrImportRecipeForm({
   const [forceLlm, setForceLlm] = useState(false);
   /* 50e: follow the recipes the page links to (on by default). */
   const [followLinked, setFollowLinked] = useState(true);
-  /* Pasting the text (36c; a fallback since 36d): controlled, so a failed
-   * import keeps it. */
-  const [mode, setMode] = useState<StartMode>("url");
-  const textMode = mode === "text";
-  const photoMode = mode === "photo";
   const [pastedText, setPastedText] = useState("");
   const [photoAsImage, setPhotoAsImage] = useState(false);
   const [photoNote, setPhotoNote] = useState<string>();
@@ -588,7 +625,7 @@ export default function NewOrImportRecipeForm({
         : "from the page"
     : undefined;
   const how = llmLines
-    ? `read by ${llmModel ?? "the local model"}`
+    ? `read by ${llm?.model ?? llmModel ?? "the local model"}`
     : importedRecipe?.partial
       ? "no recipe data — its title, description and image"
       : importState?.fromPhotos || importState?.pastedText
@@ -920,6 +957,22 @@ export default function NewOrImportRecipeForm({
                 )}
               </>
             )}
+            {showModelChoice && aiModels ? (
+              <AiModelChoice
+                models={aiModels}
+                value={modelChoice}
+                onChange={setModelChoice}
+                name="model"
+                legend="Read with"
+                testId="import-model"
+                vision={vision}
+                hint={
+                  mode === "url"
+                    ? "This says which model reads; “Re-read with AI” says whether one reads a page that has recipe data (a page without it, a video, is always read)."
+                    : "Which model reads the text — and, for photos, the pictures too."
+                }
+              />
+            ) : null}
             {mode === "url" ? (
               <div className="my-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                 <label className="flex items-center gap-2">

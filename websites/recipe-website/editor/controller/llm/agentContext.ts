@@ -27,6 +27,17 @@ interface AgentContextGlobal {
   __discontentAgentModel?: AsyncLocalStorage<AgentModel>;
   __discontentNotesLearningHeld?: AsyncLocalStorage<NotesHold>;
   __discontentClaudeRun?: AsyncLocalStorage<ClaudeRun>;
+  __discontentChosenModel?: AsyncLocalStorage<ChosenModel>;
+}
+
+/**
+ * 61a: the model a job's imports read with, as `modelFor` chose it at the
+ * job's start (`model.choose`): the local model, the Claude API, or none.
+ */
+export interface ChosenModel {
+  use: "local" | "claude" | "none";
+  /** The config read with; none for `none`. */
+  config?: LlmConfig;
 }
 
 /** 58h (Dh2): a run on the Claude API, and the Claude its imports may ask. */
@@ -143,4 +154,23 @@ export function importConfigIn(
   const run = claudeRunStore().getStore();
   if (!run || config?.api === "anthropic") return config;
   return run.config;
+}
+
+function chosenModelStore(): AsyncLocalStorage<ChosenModel> {
+  return (contextGlobal().__discontentChosenModel ??= new AsyncLocalStorage());
+}
+
+/**
+ * 61a: run `work` — one job's import — reading with `chosen` (the job's
+ * `model.choose` step): `importLlmConfig` and `visionConfig` answer it
+ * instead of the environment's model. A Claude run's rule (58h) still
+ * holds over it: `importConfigIn` never lets a local model through there.
+ */
+export function withChosenModel<T>(chosen: ChosenModel, work: () => T): T {
+  return chosenModelStore().run(chosen, work);
+}
+
+/** The model this job's imports were given (61a), or none outside such a job. */
+export function chosenModel(): ChosenModel | undefined {
+  return chosenModelStore().getStore();
 }

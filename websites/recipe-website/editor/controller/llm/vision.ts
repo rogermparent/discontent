@@ -44,8 +44,10 @@ import type { Metadata } from "sharp";
 import { ImportError, UsageError, ValidationError } from "../curation/errors";
 import { jobContext, type JobRun } from "../jobs/context";
 import { HEIC_ADVICE } from "../photoLimits";
+import { chosenModel } from "./agentContext";
 import {
   chatText,
+  claudeApiConfig,
   LlmError,
   llmConfig,
   llmStatus,
@@ -108,7 +110,21 @@ export function setVisionModelOverride(model: string | undefined): void {
 export function visionConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): LlmConfig | undefined {
+  /* 61a: inside an import job, the model its `model.choose` step chose —
+   * the Claude API reads the photos itself; a local choice is the
+   * environment's vision model, as before. */
+  const chosen = chosenModel();
   const base = llmConfig(env);
+  if (chosen && chosen.use !== "local") {
+    const claude =
+      chosen.config?.api === "anthropic" ? chosen.config : undefined;
+    if (!claude) return undefined;
+    /* 61a review: the Pi's chosen Claude is the environment's own model
+     * (`RECIPE_LLM_API=anthropic`), whose `RECIPE_LLM_VISION_MODEL` still
+     * names the model that reads its photos (38g, Dg7) — read on below.
+     * Claude beside a local model reads them with its own model. */
+    if (!base || !sameModel(base, claude)) return claude;
+  }
   if (!base) return undefined;
   const override = env.TEST_MODE
     ? (globalThis as VisionGlobal).__discontentVisionModelOverride
@@ -120,6 +136,16 @@ export function visionConfig(
   return model ? { ...base, model } : undefined;
 }
 
+/** The same model on the same server with the same key. */
+function sameModel(a: LlmConfig, b: LlmConfig): boolean {
+  return (
+    a.api === b.api &&
+    a.url === b.url &&
+    a.model === b.model &&
+    a.apiKey === b.apiKey
+  );
+}
+
 /** How a photo is fitted for `config`'s server: 1024 px for a local GPU, 1568 px and ~1.15 MP for Claude (Dg7). */
 export function photoLimits(config?: LlmConfig): PhotoLimits {
   return config?.api === "anthropic"
@@ -127,9 +153,22 @@ export function photoLimits(config?: LlmConfig): PhotoLimits {
     : OLLAMA_PHOTO_LIMITS;
 }
 
+/**
+ * A model that can read a photo here (61a): inside an import job, the
+ * chosen one's (`visionConfig`); outside one — a surface checking before
+ * it stores the photos — the environment's vision model, or the Claude API
+ * beside a local model (`claudeApiConfig`), which reads pictures itself.
+ */
+export function photoReader(
+  env: NodeJS.ProcessEnv = process.env,
+): LlmConfig | undefined {
+  if (chosenModel()) return visionConfig(env);
+  return visionConfig(env) ?? claudeApiConfig(env);
+}
+
 /** Photo import's surfaces refuse (`usage`) when it is off. */
 export function assertPhotoImport(
-  config: LlmConfig | undefined = visionConfig(),
+  config: LlmConfig | undefined = photoReader(),
 ): LlmConfig {
   if (!config) throw new UsageError(PHOTO_UNCONFIGURED_MESSAGE);
   return config;

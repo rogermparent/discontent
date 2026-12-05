@@ -13,6 +13,7 @@ import {
 } from "recipe-editor/controller/jobs/unstored";
 import { authenticateUser } from "recipe-editor/controller/actions/shared";
 import type { RecipeActionState } from "recipe-editor/controller/formImport";
+import { isModelChoice } from "recipe-editor/controller/llm/modelChoice";
 
 /**
  * What the form's Import answers (37c, D7): the job it started, at once, or
@@ -126,6 +127,10 @@ export async function importRecipeAction(
   if (!email) {
     return { message: "Sign in to import.", at };
   }
+  /* 61a: the "Read with" control — Auto, Local or Claude; anything else
+   * (or none, an editor with no model) is Settings' default. */
+  const asked = formData.get("model");
+  const model = isModelChoice(asked) ? { model: asked } : {};
   /*
    * Photo mode (38e): the photos are checked and stored in the job store
    * here, before the job starts — the spec names them there, never their
@@ -145,7 +150,10 @@ export async function importRecipeAction(
       const { jobsDirectory } =
         await import("recipe-editor/controller/jobs/location");
       const photos = await storePhotos(jobsDirectory(), files);
-      return await startFormImport({ kind: "form-photo", photos }, at);
+      return await startFormImport(
+        { kind: "form-photo", photos, ...model },
+        at,
+      );
     } catch (error) {
       return {
         message: error instanceof Error ? error.message : String(error),
@@ -166,6 +174,7 @@ export async function importRecipeAction(
         kind: "form-text",
         text,
         ...(typeof source === "string" && source ? { source } : {}),
+        ...model,
       },
       at,
     );
@@ -187,6 +196,7 @@ export async function importRecipeAction(
       url,
       llm: mode,
       linked,
+      ...model,
       ...(linked === "off"
         ? {}
         : corpusOf(curationContextFor(email, getContentDirectory()))),

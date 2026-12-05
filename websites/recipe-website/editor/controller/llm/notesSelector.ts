@@ -26,19 +26,29 @@ import {
   type LlmConfig,
 } from "./client";
 import { editModels, type EditModels } from "./askEdit";
-import { importConfigIn, localModelBarred } from "./agentContext";
+import { chosenModel, importConfigIn, localModelBarred } from "./agentContext";
 import { readerLabel } from "./readerLabel";
 
 /**
  * Who may learn a site's notes selector: 47i's `editModels` — but in a
  * curator run on the Claude API (58h, Dh2) the Claude API alone, never the
- * local model.
+ * local model. Inside an import job (61a) the job's chosen model decides:
+ * Claude (asked for, or Auto with the GPU busy) is the only one asked — a
+ * local model there would load on the GPU Auto routed around (D2) — and
+ * none asks none. Local keeps 47i's order.
  */
 export function notesModels(): EditModels {
-  if (!localModelBarred()) return editModels();
-  const { claude } = editModels();
-  const config = importConfigIn(claude);
-  return config ? { claude: config } : {};
+  if (localModelBarred()) {
+    const { claude } = editModels();
+    const config = importConfigIn(claude);
+    return config ? { claude: config } : {};
+  }
+  const chosen = chosenModel();
+  if (chosen?.use === "claude") {
+    return chosen.config ? { claude: chosen.config } : {};
+  }
+  if (chosen?.use === "none") return {};
+  return editModels();
 }
 
 export const NOTES_SELECTOR_SYSTEM_PROMPT = `You find where a recipe web page keeps the recipe's notes. Return JSON.

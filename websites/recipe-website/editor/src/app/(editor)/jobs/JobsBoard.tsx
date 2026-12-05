@@ -730,7 +730,8 @@ function Stats({ jobs, more }: { jobs: BoardJob[]; more: boolean }) {
     [String(cancelled), "cancelled"],
     [
       cost > 0 ? costText(cost).replace("about ", "") : "$0",
-      `curator, ${runs.length} ${runs.length === 1 ? "run" : "runs"}`,
+      /* 61a: curator runs and Claude imports alike. */
+      `on Claude, ${runs.length} ${runs.length === 1 ? "job" : "jobs"}`,
     ],
   ];
   return (

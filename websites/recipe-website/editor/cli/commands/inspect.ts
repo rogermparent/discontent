@@ -18,6 +18,9 @@ import {
 } from "../output";
 import {
   LLM_OPTION,
+  MODEL_OPTION,
+  MODEL_USAGE,
+  modelOption,
   VERBOSE_OPTION,
   LLM_USAGE,
   llmOption,
@@ -35,17 +38,22 @@ export async function writeDraft(file: string, draft: unknown): Promise<void> {
 
 export const inspectCommand: CommandDef<InspectResult> = {
   name: "inspect",
-  usage: `recipes inspect <url> [--out draft.json] ${LLM_USAGE} [--verbose]`,
+  usage: `recipes inspect <url> [--out draft.json] ${LLM_USAGE} ${MODEL_USAGE} [--verbose]`,
   options: {
     out: { type: "string" },
     ...LLM_OPTION,
+    ...MODEL_OPTION,
     ...VERBOSE_OPTION,
   },
   async run({ backend, positionals, options }) {
     const url = positionals[0];
     if (!url) throw new UsageError("inspect needs a URL.");
     const llm = llmOption(options);
-    const result = await backend.inspect(url, llm ? { llm } : {});
+    const model = modelOption(options);
+    const result = await backend.inspect(url, {
+      ...(llm ? { llm } : {}),
+      ...(model ? { model } : {}),
+    });
     const out = stringOption(options, "out");
     if (out) {
       if (!result.draft) {

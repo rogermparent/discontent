@@ -43,6 +43,7 @@ import {
 import type { JobContext, JobWaiting } from "./context";
 import { jobsDirectory, queueDirectory } from "./location";
 import { sweepQueue } from "./queue";
+import { claudeUsageOf } from "./claudeUsage";
 import {
   createJobLog,
   defaultJobMirror,
@@ -381,8 +382,11 @@ export async function startJob<T>(
   });
   const record = async (patch: Partial<JobMeta>) => {
     if (!stored) return;
+    /* 61a: what its Claude calls cost, on the outcome (`claudeUsage.ts`). */
+    const claude = patch.endedAt !== undefined ? claudeUsageOf(log) : undefined;
     await updateJobMeta(dir, id, {
       ...patch,
+      ...(claude ? { claude } : {}),
       waiting: undefined,
       updatedAt: Date.now(),
     }).catch((error) => {

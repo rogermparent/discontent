@@ -360,7 +360,13 @@ Environment:
                        The Claude API's key beside a local model: \`revise
                        --claude\` and the edit page's "Use Claude" (never
                        ANTHROPIC_API_KEY); RECIPE_LLM_CLAUDE_MODEL picks the
-                       model (default claude-sonnet-5). Read from editor/.env
+                       model (default claude-sonnet-5). Read from editor/.env.
+                       Since 61a also import --model claude, and Auto's
+                       Claude when the GPU is busy
+  RECIPE_GPU_BUSY_PROCESSES
+                       Processes (comma separated) whose running makes the
+                       GPU busy for an Auto import (default parakeet-cli);
+                       read from editor/.env too
   RECIPE_LLM_API       ollama (default), openai (/v1/chat/completions) or
                        anthropic (the Claude API, /v1/messages)
   RECIPE_LLM_API_KEY   The Claude API's key (required with anthropic; never

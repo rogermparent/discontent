@@ -2,6 +2,11 @@ import type { ParseArgsOptionsConfig } from "node:util";
 import type { CuratorBackend } from "../backend/types";
 import { UsageError } from "../../controller/curation/errors";
 import { LLM_MODES, isLlmMode, type LlmMode } from "../../controller/llm/mode";
+import {
+  MODEL_CHOICES,
+  isModelChoice,
+  type ModelChoice,
+} from "../../controller/llm/modelChoice";
 
 export interface CommandRunContext {
   backend: CuratorBackend;
@@ -97,6 +102,29 @@ export const LLM_OPTION = { llm: { type: "string" } } as const;
 
 /** The usage text's spelling of `--llm`. */
 export const LLM_USAGE = `[--llm ${LLM_MODES.join("|")}]`;
+
+/**
+ * `--model auto|local|claude` (61a): which model reads an import — every
+ * kind (a URL, `--text`, `--photo`), `inspect` and `import-list`. Unset:
+ * the editor's Settings default ("AI model for imports"), else Auto.
+ */
+export const MODEL_OPTION = { model: { type: "string" } } as const;
+
+/** The usage text's spelling of `--model`. */
+export const MODEL_USAGE = `[--model ${MODEL_CHOICES.join("|")}]`;
+
+export function modelOption(
+  options: CommandRunContext["options"],
+): ModelChoice | undefined {
+  const value = stringOption(options, "model");
+  if (value === undefined) return undefined;
+  if (!isModelChoice(value)) {
+    throw new UsageError(
+      `--model takes ${MODEL_CHOICES.join(", ")} — not "${value}".`,
+    );
+  }
+  return value;
+}
 
 export function llmOption(
   options: CommandRunContext["options"],
