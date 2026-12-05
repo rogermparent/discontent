@@ -20,6 +20,7 @@ import {
   isEditResult,
   type EditResult,
 } from "recipe-editor/controller/llm/askEdit";
+import { readTaskModelSetting } from "recipe-editor/controller/llm/importModelSetting";
 import { MODEL_CHOICES } from "recipe-editor/controller/llm/modelChoice";
 import {
   taskModelLabel,
@@ -73,7 +74,10 @@ export async function editStartAction(
    * it is busy — and takes the GPU's line unless Claude was asked for. */
   const choice = model ?? (claude ? ("claude" as const) : undefined);
   const aiTask = task === "uses" ? "uses" : "edit";
-  const problem = taskModelProblem(aiTask, choice);
+  /* Db4 (61b review): the check reads Settings' default as the job will —
+   * step uses under a Settings Local ask the local model. */
+  const settings = choice ? undefined : await readTaskModelSetting();
+  const problem = taskModelProblem(aiTask, choice, undefined, settings);
   if (problem) return { message: `Nothing was asked: ${problem}.` };
   try {
     const { job, stored, done } = await startSpec({
@@ -89,7 +93,7 @@ export async function editStartAction(
     return {
       job,
       ...(stored ? {} : { stored: false }),
-      model: taskModelLabel(aiTask, choice),
+      model: taskModelLabel(aiTask, choice ?? settings),
     };
   } catch (error) {
     return { message: error instanceof Error ? error.message : String(error) };

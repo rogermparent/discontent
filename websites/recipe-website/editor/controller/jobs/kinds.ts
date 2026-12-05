@@ -251,6 +251,11 @@ export type JobSpec =
        * tasks" (`model.choose`, once for the job).
        */
       model?: ModelChoice;
+      /**
+       * 61b review (Db10): a read-scoped token asked — Auto and Settings'
+       * default never reach the Claude API.
+       */
+      noClaude?: true;
     })
   /**
    * The model looks for alternatives in a recipe's steps (46f): the edit
@@ -1109,7 +1114,7 @@ async function withImportModel<T>(
  */
 export function taskModelAsk(
   spec: JobSpec,
-): { task: AiTask; choice?: ModelChoice } | undefined {
+): { task: AiTask; choice?: ModelChoice; noClaude?: boolean } | undefined {
   const fromBackend = (
     model: ModelChoice | undefined,
     backend: "local" | "claude" | undefined,
@@ -1117,7 +1122,11 @@ export function taskModelAsk(
     model ?? (backend === "claude" ? "claude" : undefined);
   switch (spec.kind) {
     case "fill":
-      return { task: "fill", choice: spec.model };
+      return {
+        task: "fill",
+        choice: spec.model,
+        ...(spec.noClaude ? { noClaude: true } : {}),
+      };
     case "choices":
       return { task: "alternatives", choice: spec.model };
     case "grams":
@@ -1131,6 +1140,7 @@ export function taskModelAsk(
       return {
         task: spec.task === "uses" ? "uses" : "edit",
         choice: fromBackend(spec.model, spec.backend),
+        ...(spec.noClaude ? { noClaude: true } : {}),
       };
     case "shopping-merge":
       return {

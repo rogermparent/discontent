@@ -9,6 +9,9 @@
 // down both paths — the local model and Claude — with its `model.choose`
 // step and the result's `modelUsed`; and the seams the rest read through
 // (`taskModelAsk`, Tidy's ids, `taskLlmConfig`, `chosenEditModel`).
+// The review fixes: a read token never spends the Claude API (Db10), Auto's
+// probe stops with the caller's signal (Db6), step uses under a Settings
+// Local (Db4), and a page's control starting where it can (Tidy).
 
 import { mkdir, mkdtemp, rm, writeFile } from "fs-extra";
 import { tmpdir } from "os";
@@ -29,9 +32,17 @@ import {
   readJobMeta,
 } from "../websites/recipe-website/editor/controller/jobs/store";
 import {
+  READ_ONLY_CLAUDE_WHY,
   aiModels,
   modelsForTask,
+  publicAiModels,
 } from "../websites/recipe-website/editor/controller/llm/aiModels";
+import { ForbiddenError } from "../websites/recipe-website/editor/controller/curation/errors";
+import { startingChoice } from "../websites/recipe-website/editor/controller/llm/modelChoice";
+import {
+  addTokenToUser,
+  writeUser,
+} from "../websites/recipe-website/editor/src/users";
 import { withChosenModel } from "../websites/recipe-website/editor/controller/llm/agentContext";
 import { chosenEditModel } from "../websites/recipe-website/editor/controller/llm/askEdit";
 import { taskLlmConfig } from "../websites/recipe-website/editor/controller/llm/client";
@@ -44,6 +55,7 @@ import {
 import { tidyModelAsk } from "../websites/recipe-website/editor/controller/llm/shoppingTidy";
 import {
   USES_LOCAL_WHY,
+  claudeScopeRule,
   decideTaskModel,
   modelUsedOf,
   taskModelLabel,
@@ -149,6 +161,8 @@ beforeEach(async () => {
   contentDirectory = await mkdtemp(join(tmpdir(), "task-model-content-"));
   vi.stubEnv("SETTINGS_DIRECTORY", settingsDir);
   vi.stubEnv("RECIPE_PROC_DIR", procDir);
+  /* The VRAM rule's counters: none, never this machine's (61b review). */
+  vi.stubEnv("RECIPE_DRM_DIR", join(procDir, "no-drm"));
   vi.stubEnv("RECIPE_LLM_URL", MODEL_URL);
   vi.stubEnv("RECIPE_LLM_API", "");
   vi.stubEnv("RECIPE_LLM_MODEL", "");
@@ -244,6 +258,23 @@ describe("the registry per task (modelsForTask, decideTaskModel)", () => {
       use: "local",
       why: "gpu-free",
     });
+    /* Db4 (61b review): Settings' Local is Local — the job asks the local
+     * model, and the check before it agrees; only Auto keeps the gate. */
+    vi.stubEnv("RECIPE_LLM_USES", "");
+    await writeTaskModelSetting("local");
+    expect(await decideTaskModel({ task: "uses" })).toMatchObject({
+      choice: "local",
+      from: "settings",
+      use: "local",
+      why: "chosen",
+    });
+    expect(
+      taskModelProblem("uses", undefined, undefined, "local"),
+    ).toBeUndefined();
+    expect(taskModelProblem("uses", undefined, undefined, "auto")).toBe(
+      USES_LOCAL_WHY,
+    );
+    expect(taskModelLabel("uses", "local")).toBe("local model qwen3:8b");
   });
 
   it("a named model is strict, saying what can't answer; Settings' default falls back to Auto", async () => {
@@ -306,6 +337,159 @@ describe("the registry per task (modelsForTask, decideTaskModel)", () => {
     expect(modelUsedWords(used)).toBe(
       "Read with Claude (claude-sonnet-5) — GPU busy: the transcription lane is running (parakeet-cli)",
     );
+  });
+});
+
+describe("61b review: scopes, the probe's signal, a control's start", () => {
+  /** A token of `scope`, with `CONTENT_DIRECTORY` at this test's corpus. */
+  async function token(scope: "read" | "write"): Promise<string> {
+    vi.stubEnv("CONTENT_DIRECTORY", contentDirectory);
+    auth.mockResolvedValue(null);
+    await writeUser(contentDirectory, {
+      email: "admin@nextmail.com",
+      password: "hashed",
+    });
+    return addTokenToUser(
+      contentDirectory,
+      "admin@nextmail.com",
+      `task-${scope}`,
+      { scope },
+    );
+  }
+
+  it("claudeScopeRule: a read token naming Claude is refused, and its Auto is kept off Claude (Db10)", () => {
+    expect(claudeScopeRule(undefined, "claude")).toEqual({});
+    expect(claudeScopeRule("write", "claude")).toEqual({});
+    expect(claudeScopeRule("write", undefined)).toEqual({});
+    for (const choice of [undefined, "auto", "local"] as const) {
+      expect(claudeScopeRule("read", choice)).toEqual({ noClaude: true });
+    }
+    expect(() => claudeScopeRule("read", "claude")).toThrow(ForbiddenError);
+  });
+
+  it("a read token's Auto reads locally with the GPU busy, Settings' Claude falls back, and with no local model nothing answers (Db10)", async () => {
+    /* No local model (Claude only): Auto would be Claude — not for it. */
+    vi.stubEnv("RECIPE_LLM_URL", "");
+    expect(await decideTaskModel({ task: "ask" })).toMatchObject({
+      use: "claude",
+    });
+    expect(
+      await decideTaskModel({ task: "ask", noClaude: true }),
+    ).toMatchObject({
+      use: "none",
+      reason: `no local model here, and ${READ_ONLY_CLAUDE_WHY}`,
+    });
+    vi.stubEnv("RECIPE_LLM_URL", MODEL_URL);
+    await transcribing();
+    expect(
+      await decideTaskModel({ task: "fill", noClaude: true }),
+    ).toMatchObject({
+      use: "local",
+      why: "busy-no-claude",
+      reason: expect.stringContaining(
+        `, and ${READ_ONLY_CLAUDE_WHY} — reading locally`,
+      ),
+    });
+    /* Step uses' Claude first is not for it either. */
+    expect(
+      await decideTaskModel({ task: "uses", noClaude: true }),
+    ).toMatchObject({ use: "none", reason: USES_LOCAL_WHY });
+    await writeTaskModelSetting("claude");
+    expect(
+      await decideTaskModel({ task: "edit", noClaude: true }),
+    ).toMatchObject({
+      choice: "claude",
+      from: "settings",
+      use: "local",
+      why: "fallback",
+    });
+    /* The jobs carry it from the routes. */
+    const base = { contentDirectory: "/c", slug: "s" };
+    expect(taskModelAsk({ kind: "fill", ...base, noClaude: true })).toEqual({
+      task: "fill",
+      choice: undefined,
+      noClaude: true,
+    });
+    expect(
+      taskModelAsk({
+        kind: "edit",
+        slug: "s",
+        task: "request",
+        request: "less salt",
+        recipe: RECIPE,
+        noClaude: true,
+      }),
+    ).toEqual({ task: "edit", choice: undefined, noClaude: true });
+    expect(calls).toEqual([]);
+  });
+
+  it("the routes: a read token's Claude is 403 on /fill and /edit, before anything is read (Db10)", async () => {
+    const read = await token("read");
+    const { POST: fillRoute } =
+      await import("../websites/recipe-website/editor/src/app/api/recipe/[slug]/fill/route");
+    const { POST: editRoute } =
+      await import("../websites/recipe-website/editor/src/app/api/recipe/[slug]/edit/route");
+    const post = (path: string, body: unknown) =>
+      new Request(`http://editor/api/recipe/pancakes/${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${read}`,
+        },
+        body: JSON.stringify(body),
+      });
+    const params = { params: Promise.resolve({ slug: "pancakes" }) };
+    const fill = await fillRoute(post("fill", { model: "claude" }), params);
+    expect(fill.status).toBe(403);
+    expect((await fill.json()).error.code).toBe("forbidden");
+    for (const body of [
+      { request: "less salt", model: "claude" },
+      { request: "less salt", claude: true },
+    ]) {
+      const edit = await editRoute(post("edit", body), params);
+      expect(edit.status).toBe(403);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("Auto's /api/ps read stops with the caller's signal (Ask's dropped request, Db6)", async () => {
+    const seen: AbortSignal[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            if (init.signal) seen.push(init.signal);
+            init.signal?.addEventListener("abort", () =>
+              reject(init.signal?.reason),
+            );
+          }),
+      ),
+    );
+    const caller = new AbortController();
+    const started = Date.now();
+    const deciding = decideTaskModel(
+      { task: "ask" },
+      { signal: caller.signal },
+    );
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    caller.abort();
+    /* A probe that does not answer is not busy (Da2). */
+    expect(await deciding).toMatchObject({ use: "local", why: "gpu-free" });
+    expect(seen[0].aborted).toBe(true);
+    /* Well under `/api/ps`'s own 2 s bound: the caller's abort ended it. */
+    expect(Date.now() - started).toBeLessThan(1_500);
+  });
+
+  it("a page's control starts from Settings' choice only while it can be picked (Tidy)", () => {
+    expect(startingChoice("claude", publicAiModels())).toBe("claude");
+    expect(startingChoice("local", publicAiModels())).toBe("local");
+    /* Settings said Claude, and the key has gone since: Auto, as shown. */
+    vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "");
+    expect(startingChoice("claude", publicAiModels())).toBe("auto");
+    vi.stubEnv("RECIPE_LLM_URL", "");
+    expect(startingChoice("local", publicAiModels())).toBe("auto");
+    expect(startingChoice("auto", publicAiModels())).toBe("auto");
   });
 });
 

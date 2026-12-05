@@ -22,9 +22,11 @@
  */
 import type { ModelUsed } from "recipe-website-common/util/modelUsed";
 import type { JobRun } from "../jobs/context";
+import { ForbiddenError } from "../curation/errors";
 import { localModelBarred } from "./agentContext";
 import {
   AI_TASK_DOING,
+  READ_ONLY_CLAUDE_WHY,
   chooseModel,
   modelFor,
   modelsForTask,
@@ -47,6 +49,12 @@ export interface TaskModelAsk {
   local?: LlmConfig;
   /** The models, when the caller has them (tests, Tidy's list). */
   models?: AiModels;
+  /**
+   * 61b review (Db10): the caller may not spend the Claude API — a
+   * read-scoped API token. Auto and Settings' default read locally (or
+   * with no model); a named Claude is refused before this (403).
+   */
+  noClaude?: boolean;
 }
 
 /** Why the local model is not asked what each step uses (47g Dg2). */
@@ -66,7 +74,14 @@ export async function decideTaskModel(
     job,
     env = process.env,
     probes,
-  }: { job?: JobRun; env?: NodeJS.ProcessEnv; probes?: BusyProbes } = {},
+    signal,
+  }: {
+    job?: JobRun;
+    env?: NodeJS.ProcessEnv;
+    probes?: BusyProbes;
+    /** The caller's abort, for Auto's `/api/ps` read (Ask's request, Db6). */
+    signal?: AbortSignal;
+  } = {},
 ): Promise<ModelDecision | undefined> {
   let models =
     ask.models ??
@@ -82,6 +97,10 @@ export async function decideTaskModel(
   ) {
     return undefined;
   }
+  /* Db10: barred after the check above, so a Claude-only editor (the Pi)
+   * answers "no model" for a read token rather than running as before 61b
+   * — which would read with its own model, Claude. */
+  if (ask.noClaude) models = withoutClaude(models);
   const choice = ask.choice ?? (await taskModelDefault());
   if (ask.task === "uses" && choice === "auto") {
     models = usesGated(models, env);
@@ -92,6 +111,7 @@ export async function decideTaskModel(
     env,
     ...(ask.task === "uses" ? { claudeFirst: true } : {}),
     ...(probes ? { probes } : {}),
+    ...(signal ? { signal } : {}),
   };
   const decision = await (job
     ? chooseModel(ask.task, choice, { ...options, job })
@@ -118,6 +138,38 @@ function usesGated(models: AiModels, env: NodeJS.ProcessEnv): AiModels {
   };
 }
 
+/**
+ * Db10 (61b review): a route's model rule by the caller's scope, as
+ * `/grams` and `/nutrition` have it — spending the Claude API needs a
+ * write token. A read token that names Claude is refused (403); one that
+ * names Auto or nothing gets `noClaude` — Auto and Settings' default read
+ * locally (or with no model), never with Claude. A session or a write
+ * token: nothing.
+ */
+export function claudeScopeRule(
+  scope: "read" | "write" | undefined,
+  choice: ModelChoice | undefined,
+): { noClaude?: true } {
+  if (scope !== "read") return {};
+  if (choice === "claude") {
+    throw new ForbiddenError(
+      "This API token is read-only, and asking the Claude API spends money. Use a write token, or ask with auto or local.",
+    );
+  }
+  return { noClaude: true };
+}
+
+/** The models with Claude off for a caller that may not spend it (Db10). */
+export function withoutClaude(models: AiModels): AiModels {
+  if (!models.claude.available) return models;
+  const { config: _config, ...claude } = models.claude;
+  void _config;
+  return {
+    ...models,
+    claude: { ...claude, available: false, why: READ_ONLY_CLAUDE_WHY },
+  };
+}
+
 /** Settings' "AI model for other tasks", or Auto. */
 async function taskModelDefault(): Promise<ModelChoice> {
   const { readTaskModelSetting } = await import("./importModelSetting");
@@ -129,11 +181,16 @@ async function taskModelDefault(): Promise<ModelChoice> {
  * `choice` can't answer `task` here, or undefined when it can. A named
  * Local or Claude must be set up (Da3); Auto or Settings' default needs
  * some model. The job's `model.choose` step makes the real decision.
+ *
+ * `settings` is Settings' default when `choice` is unset: step uses under
+ * a Settings Local ask the local model, as the job does (61b review, Db4)
+ * — only Auto keeps the `RECIPE_LLM_USES` gate.
  */
 export function taskModelProblem(
   task: AiTask,
   choice: ModelChoice | undefined,
   models: AiModels = modelsForTask(task),
+  settings?: ModelChoice,
 ): string | undefined {
   if (choice === "local" || choice === "claude") {
     const entry = choice === "claude" ? models.claude : models.local;
@@ -142,7 +199,7 @@ export function taskModelProblem(
       : `${MODEL_CHOICE_WORDS[choice]} can't ${AI_TASK_DOING[task]}: ${entry.why ?? "it is not set up here"}`;
   }
   const gated =
-    task === "uses" && choice !== "local"
+    task === "uses" && (choice ?? settings ?? "auto") === "auto"
       ? usesGated(models, process.env)
       : models;
   if (gated.local.available || gated.claude.available) return undefined;

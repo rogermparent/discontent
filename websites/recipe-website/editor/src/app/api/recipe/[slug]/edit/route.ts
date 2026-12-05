@@ -10,6 +10,9 @@
  * /api/recipe/<slug>` takes.
  *
  * Authenticated although it writes nothing, as `/fill` is: it runs a model.
+ * A read token may not spend the Claude API (61b review, Db10): its
+ * `claude: true` or `model: "claude"` is 403, and its Auto or Settings'
+ * default never routes to Claude (`claudeScopeRule`).
  */
 import { requireCurationContext } from "recipe-editor/controller/apiContext";
 import {
@@ -21,6 +24,7 @@ import { parseInput } from "recipe-editor/controller/curation/schema";
 import { storedEditSpec } from "recipe-editor/controller/llm/askEdit";
 import { EDIT_REQUEST_MAX } from "recipe-website-common/util/editRequest";
 import { MODEL_CHOICES } from "recipe-editor/controller/llm/modelChoice";
+import { claudeScopeRule } from "recipe-editor/controller/llm/taskModel";
 import { z } from "zod";
 
 const EditBodySchema = z.strictObject({
@@ -37,13 +41,17 @@ export async function POST(
     const ctx = await requireCurationContext(request, { need: "read" });
     const { slug } = await params;
     const body = parseInput(EditBodySchema, await readJsonBody(request));
+    const scoped = claudeScopeRule(
+      ctx.scope,
+      body.model ?? (body.claude === true ? "claude" : undefined),
+    );
     const spec = await storedEditSpec(ctx, slug, {
       request: body.request,
       claude: body.claude === true,
       ...(body.model ? { model: body.model } : {}),
     });
     /* A job (epic 37): the answer carries its `job` id. */
-    return Response.json(await runSpec(spec, { ctx }));
+    return Response.json(await runSpec({ ...spec, ...scoped }, { ctx }));
   } catch (error) {
     return errorResponse(error);
   }

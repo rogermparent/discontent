@@ -478,16 +478,23 @@ contract's 6 GB, so CI is the gate.
   model" select names.
 - **Db4 — step uses stay Claude first (47g Dg2).** Auto reads them with
   Claude wherever it is set up, with no look at the GPU, and with a local
-  model only when `RECIPE_LLM_USES` opts it in; Local chosen asks the
-  local model. Inside a fill, uses read with the fill's choice, a local
-  model still only when opted in (`--uses`).
+  model only when `RECIPE_LLM_USES` opts it in. Local — named, or
+  Settings' default — asks the local model, opted in or not; only Auto
+  keeps the gate. The check before the job reads Settings' default the
+  same way (`taskModelProblem`'s `settings`, from `editStartAction`), so
+  the two never disagree (review fix). Inside a fill, uses read with the
+  fill's choice, a local model still only when opted in (`--uses`).
 - **Db5 — `backend` stays readable.** A stored or posted
   `backend: "claude"` is an explicit Claude; `backend: "local"` (47i's
   "the default") is Settings' default; `model` wins over both.
 - **Db6 — Ask decides per request, with no job and no step.** It is no
   job (43q); `/api/ask` calls `decideTaskModel` and answers `modelUsed`.
-  Auto's look is ~a `/api/ps` read on a loopback model, inside Ask's
-  own timeout.
+  Auto's look is ~a `/api/ps` read on a loopback model. It comes before
+  Ask's own timeout starts, so it is bounded on its own:
+  `PLACEMENT_TIMEOUT_MS` (2 s) for `/api/ps`, and the request's `signal`
+  (`decideTaskModel`'s `signal` → `modelFor` → `gpuBusy` →
+  `probes.loaded`) — a dropped request stops waiting at once (review
+  fix).
 - **Db7 — the curator keeps its own model.** Its picker (local / import /
   claude) and its loop, plan, judge and classify calls stay on the run's
   model (58h); only its Claude config moved onto `claudeApiConfig`. A
@@ -496,6 +503,17 @@ contract's 6 GB, so CI is the gate.
   flag that already means "ask the model" (51f, 58b) and the skills
   document it; `--with auto|local|claude` names the model and asks it.
   Their HTTP `model` takes `true` or a choice, so one field serves both.
+- **Db10 — spending the Claude API needs a write token (review fix).**
+  As `/grams` and `/nutrition` already have it: on `/api/ask`,
+  `/api/recipe/<slug>/fill` and `/edit` (`claudeScopeRule`), a read
+  token's `model: "claude"` (or `/edit`'s `claude: true`) is 403
+  `forbidden`, and its Auto or Settings' default runs with Claude barred
+  (`noClaude` on the ask and on the fill and edit specs; `withoutClaude`,
+  `READ_ONLY_CLAUDE_WHY`) — the local model, busy GPU or not, or no model
+  where there is none (a Claude-only editor: Ask falls back to its
+  search, a fill reads the page only). A session and a write token are
+  unchanged. Step uses' Claude first is barred too: a read token's fill
+  reads uses only with an opted-in local model.
 - **Db9 — Tidy's ids still work.** A run's `model` may be `auto`, `local`
   or `claude`, or one of Tidy's local models by name (a CLI run, a kept
   run's `choice`, a card's ask); a name is Local on that model. A run
@@ -503,6 +521,32 @@ contract's 6 GB, so CI is the gate.
   Settings as a default (Da3), not strictly. A caller that hands its own
   list (`storedTidySpec`'s `configs`, the tests, a measurement) keeps
   50b's rule.
+
+**Review fixes** (one commit after the review):
+
+- **CI blocker** — `alternatives-model.spec.ts` asserted the look's status
+  line exactly; the line now carries "Read with the local model
+  (qwen3:8b) — …". Both assertions match the whole line with the reason
+  as a wildcard (CI's "the GPU is free", a transcribing machine's busy
+  words), plus a `toContainText` of the "Read with" part. Every other
+  spec's status checks on these surfaces (grams, nutrition, fill, uses,
+  Edit with AI, Tidy, Ask) were read: they use `toContainText`, or a line
+  the "Read with" text is not in.
+- **Scopes** — Db10: a read token can no longer reach Claude through
+  `/fill`, `/edit` or `/api/ask` (tests in `taskModel.test.ts` and
+  `ask.test.ts`).
+- **Ask's probe** — Db6 corrected: the probe takes the request's signal
+  (`ask.test.ts`' dropped-request test now also asserts it ends in under
+  1.5 s, below `/api/ps`'s own 2 s bound; `taskModel.test.ts` pins the
+  probe stopping with its caller).
+- **Tidy's start** — `/shopping` resolves Settings' default on the server
+  (`startingChoice` in `modelChoice.ts`) before handing it to the
+  Walkthrough: a Settings Claude whose key has gone starts at Auto, as the
+  control shows, instead of posting `model: "claude"` and failing.
+- **Step uses** — Db4: the pre-job check and the job agree under a
+  Settings Local.
+- **Tests** — `taskModel.test.ts` points `RECIPE_DRM_DIR` at an empty dir
+  as it does `RECIPE_PROC_DIR`.
 
 ### Traps
 
@@ -541,5 +585,10 @@ contract's 6 GB, so CI is the gate.
   and a key, a question goes to Claude (slower than warm qwen, ~1–3 s).
 - **b08** — The shopping merges' "Use Claude" stays a checkbox (an
   explicit Claude), not three choices.
+- **b09** — A read-scoped API token never spends the Claude API on Ask,
+  fill or Edit with AI (Db10). Before 61b a read token's fill asked Claude
+  what each step uses, and on the Pi (Claude only) a read token's Ask was
+  answered by Claude; both now read locally or not at all. A write token
+  or a signed-in browser is unchanged.
 
 ## Close-out

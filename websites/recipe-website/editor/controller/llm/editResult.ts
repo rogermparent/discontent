@@ -62,6 +62,11 @@ export interface EditSpec {
    * "AI model for other tasks".
    */
   model?: ModelChoice;
+  /**
+   * 61b review (Db10): a read-scoped token asked (`/edit`) — Auto and
+   * Settings' default never reach the Claude API.
+   */
+  noClaude?: true;
 }
 
 /** Whether `result` is an `edit` job's (the `?edit=` link, the panel). */

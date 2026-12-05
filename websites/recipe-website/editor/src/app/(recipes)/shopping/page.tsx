@@ -49,6 +49,7 @@ import {
   publicAiModels,
 } from "recipe-editor/controller/llm/aiModels";
 import { readTaskModelSetting } from "recipe-editor/controller/llm/importModelSetting";
+import { startingChoice } from "recipe-editor/controller/llm/modelChoice";
 import { readerLabel } from "recipe-editor/controller/llm/readerLabel";
 import ShoppingWithModel from "./ShoppingWithModel";
 
@@ -116,12 +117,15 @@ export default async function ShoppingListPage({
     .filter((each) => each.api === "local")
     .sort((a, b) => Number(!!b.default) - Number(!!a.default))
     .map((each) => each.id);
+  const tidyRegistry = publicAiModels(
+    modelsForTask("tidy", tidyAsk.local ? { local: tidyAsk.local } : {}),
+  );
   const tidyChoice = {
-    registry: publicAiModels(
-      modelsForTask("tidy", tidyAsk.local ? { local: tidyAsk.local } : {}),
-    ),
+    registry: tidyRegistry,
     locals: tidyLocals,
-    initial: taskModel,
+    /* 61b review: Settings' choice only while it can be picked here — the
+     * Walkthrough posts this value as the run's model. */
+    initial: startingChoice(taskModel, tidyRegistry),
   };
   return (
     <PageMain>

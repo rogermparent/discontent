@@ -37,3 +37,19 @@ export const MODEL_CHOICE_WORDS: Readonly<Record<ModelChoice, string>> = {
  * an Auto import to Claude.
  */
 export const AUTO_BUSY_WAIT_MS = 30_000;
+
+/**
+ * 61b review: where a page's model control starts, resolved on the server —
+ * `choice` (Settings' default) while its model can be picked here, else
+ * Auto. A Settings Claude whose key has gone would otherwise show as Auto
+ * (the control's `usableChoice`) and still be posted as Claude.
+ */
+export function startingChoice(
+  choice: ModelChoice,
+  models: {
+    local: { available: boolean };
+    claude: { available: boolean };
+  },
+): ModelChoice {
+  return choice === "auto" || models[choice].available ? choice : "auto";
+}

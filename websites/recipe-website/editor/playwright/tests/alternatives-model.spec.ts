@@ -156,8 +156,14 @@ test.describe("Look for alternatives with the model (46f)", () => {
     await expect(
       card.getByRole("button", { name: "Make it a choice" }),
     ).toBeFocused();
-    await expect(page.getByTestId("model-choices-status")).toHaveText(
-      "Local model qwen3:8b suggested a choice: see the marked card above the steps. Dropped from the model's answer: 1 group number that did not fit the recipe.",
+    /* 61b: the line says who read and why ("Read with …"), whatever the
+     * reason — the GPU free here, busy on a machine transcribing. */
+    const status = page.getByTestId("model-choices-status");
+    await expect(status).toHaveText(
+      /^Local model qwen3:8b suggested a choice: see the marked card above the steps\. Read with the local model \(qwen3:8b\) — .+?\. Dropped from the model's answer: 1 group number that did not fit the recipe\.$/,
+    );
+    await expect(status).toContainText(
+      "Read with the local model (qwen3:8b) — ",
     );
     /* Nothing applied by itself. */
     await expect(page.getByTestId("choice-set")).toHaveCount(0);
@@ -207,7 +213,7 @@ test.describe("Look for alternatives with the model (46f)", () => {
     choicesAnswer = { sets: [{ label: "Stages", groups: [1, 4, 42] }] };
     await button.click();
     await expect(page.getByTestId("model-choices-status")).toHaveText(
-      "Nothing found: local model qwen3:8b saw no alternatives here. Dropped from the model's answer: 1 set and 2 group numbers that did not fit the recipe.",
+      /^Nothing found: local model qwen3:8b saw no alternatives here\. Read with the local model \(qwen3:8b\) — .+?\. Dropped from the model's answer: 1 set and 2 group numbers that did not fit the recipe\.$/,
       { timeout: 30_000 },
     );
     await expect(card).toHaveCount(0);

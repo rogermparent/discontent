@@ -155,6 +155,13 @@ export interface PublicAiModels {
 /** Why there is no Claude here (the form's and Settings' words). */
 export const NO_CLAUDE_WHY = `no Claude API key in this editor (${CLAUDE_BESIDE_KEY_ENV} in editor/.env)`;
 
+/**
+ * 61b review (Db10): why Claude is not asked for a caller that may not
+ * spend it — a read-scoped API token on `/api/ask`, `/fill` or `/edit`.
+ */
+export const READ_ONLY_CLAUDE_WHY =
+  "a read-only API token can't spend the Claude API";
+
 /** Why there is no local model on a Claude-only editor (the Pi). */
 export const CLAUDE_ONLY_WHY =
   "this editor reads with the Claude API only (RECIPE_LLM_API=anthropic)";
@@ -302,8 +309,14 @@ export interface BusyProbes {
   /** Names (`comm`) of this machine's running processes, stopped ones left out. */
   processes(): Promise<string[]>;
   vram(): Promise<VramReading | undefined>;
-  /** Ollama's loaded models, or undefined when it does not answer. */
-  loaded(config: LlmConfig): Promise<LoadedModel[] | undefined>;
+  /**
+   * Ollama's loaded models, or undefined when it does not answer — or when
+   * `signal` (the caller's: a dropped request, 61b review) aborts first.
+   */
+  loaded(
+    config: LlmConfig,
+    signal?: AbortSignal,
+  ): Promise<LoadedModel[] | undefined>;
   gpuQueue(): Promise<QueueSnapshot | undefined>;
   /** This async context holds the `gpu` slot already (a re-entrant call). */
   holdsGpu(): boolean;
@@ -348,11 +361,13 @@ export async function runningProcessNames(
 /** Ollama's `/api/ps`, or undefined (not Ollama, down, slow). */
 async function ollamaLoaded(
   config: LlmConfig,
+  signal?: AbortSignal,
 ): Promise<LoadedModel[] | undefined> {
   if (config.api !== "ollama") return undefined;
   try {
+    const timeout = AbortSignal.timeout(PLACEMENT_TIMEOUT_MS);
     const response = await fetch(`${config.url}/api/ps`, {
-      signal: AbortSignal.timeout(PLACEMENT_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!response.ok) return undefined;
     const body = (await response.json()) as { models?: LoadedModel[] };
@@ -445,10 +460,13 @@ export async function gpuBusy(
     probes = DEFAULT_BUSY_PROBES,
     tier = "interactive",
     env = process.env,
+    signal,
   }: {
     probes?: BusyProbes;
     tier?: JobTier;
     env?: NodeJS.ProcessEnv;
+    /** The caller's abort: the `/api/ps` read stops with it (61b review). */
+    signal?: AbortSignal;
   } = {},
 ): Promise<GpuBusy | undefined> {
   const here = onThisMachine(config);
@@ -465,7 +483,7 @@ export async function gpuBusy(
     }
   }
   const loaded = here
-    ? await probes.loaded(config).catch(() => undefined)
+    ? await probes.loaded(config, signal).catch(() => undefined)
     : undefined;
   /* 61a review (Da2: a failed probe is not busy): when Ollama's `/api/ps`
    * does not answer, what it holds is unknown — its own model would count
@@ -587,6 +605,11 @@ export interface ModelForOptions {
   probes?: BusyProbes;
   tier?: JobTier;
   env?: NodeJS.ProcessEnv;
+  /**
+   * The caller's abort, for Auto's `/api/ps` read (61b review): Ask's
+   * dropped request stops waiting on it.
+   */
+  signal?: AbortSignal;
 }
 
 /** Who is used, in a few words: "Claude (claude-sonnet-5)", "the local model (qwen3:8b)". */
@@ -701,7 +724,10 @@ async function autoDecision(
       ...base,
       use: "none",
       why: "none",
-      reason: "no model is set up in this editor",
+      reason:
+        claude.why === READ_ONLY_CLAUDE_WHY
+          ? `no local model here, and ${READ_ONLY_CLAUDE_WHY}`
+          : "no model is set up in this editor",
     };
   }
   if (options.claudeFirst && claude.available && claude.config) {
@@ -717,6 +743,7 @@ async function autoDecision(
     ...(options.probes ? { probes: options.probes } : {}),
     ...(options.tier ? { tier: options.tier } : {}),
     ...(options.env ? { env: options.env } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
   });
   if (!busy) {
     return {
@@ -743,7 +770,7 @@ async function autoDecision(
     config: local.config,
     why: "busy-no-claude",
     reason: capped(
-      `${busy.words}, and no Claude API key here — reading locally`,
+      `${busy.words}, and ${claude.why === READ_ONLY_CLAUDE_WHY ? READ_ONLY_CLAUDE_WHY : "no Claude API key here"} — reading locally`,
     ),
     busy,
   };

@@ -13,6 +13,10 @@
  * answers; unset, Settings' "AI model for other tasks". Auto is the local
  * model while the GPU is free and Claude when it is busy, decided per
  * request with no job (Db6); the answer's `modelUsed` says who and why.
+ * Auto's look at the GPU stops with the request (its `signal`), and its
+ * `/api/ps` read is bounded by `PLACEMENT_TIMEOUT_MS`. A read token may not
+ * spend the Claude API (Db10): its `model: "claude"` is 403, and its Auto
+ * never routes to Claude (`claudeScopeRule`).
  *
  * Thin, per T17: validate, call `controller/ask`, answer through
  * `errorResponse`.
@@ -28,6 +32,7 @@ import { ask } from "recipe-editor/controller/ask/ask";
 import { ASK_QUESTION_MAX } from "recipe-editor/controller/ask/answer";
 import { MODEL_CHOICES } from "recipe-editor/controller/llm/modelChoice";
 import {
+  claudeScopeRule,
   decideTaskModel,
   modelUsedOf,
 } from "recipe-editor/controller/llm/taskModel";
@@ -46,16 +51,23 @@ export async function POST(request: Request) {
       AskRequestSchema,
       await readJsonBody(request),
     );
-    const decision = await decideTaskModel({
-      task: "ask",
-      ...(model ? { choice: model } : {}),
-    });
+    const scoped = claudeScopeRule(ctx.scope, model);
+    const decision = await decideTaskModel(
+      {
+        task: "ask",
+        ...(model ? { choice: model } : {}),
+        ...scoped,
+      },
+      { signal: request.signal },
+    );
     const answer = await ask(
       { contentDirectory: ctx.contentDirectory },
       question,
       {
         signal: request.signal,
-        ...(decision?.config ? { config: decision.config } : {}),
+        /* A decision of no model (a read token on a Claude-only editor)
+         * asks none — not `llmConfig()`'s Claude (Db10). */
+        ...(decision ? { config: decision.config ?? null } : {}),
       },
     );
     return Response.json(

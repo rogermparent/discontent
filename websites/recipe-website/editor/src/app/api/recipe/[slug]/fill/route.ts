@@ -10,6 +10,11 @@
  *
  * Authenticated although it writes nothing, as `/api/inspect` is: it makes
  * this server fetch the recipe's source (and run yt-dlp, and a model).
+ *
+ * 61b review (Db10): a read token may fill with the local model only — its
+ * `model: "claude"` is 403, and its Auto or Settings' default never reaches
+ * the Claude API (`claudeScopeRule`), as `/grams` and `/nutrition` ask a
+ * write token to spend the model.
  */
 import { requireCurationContext } from "recipe-editor/controller/apiContext";
 import {
@@ -19,6 +24,7 @@ import {
 import { corpusOf, runSpec } from "recipe-editor/controller/jobs/kinds";
 import { parseInput } from "recipe-editor/controller/curation/schema";
 import { MODEL_CHOICES } from "recipe-editor/controller/llm/modelChoice";
+import { claudeScopeRule } from "recipe-editor/controller/llm/taskModel";
 import { z } from "zod";
 
 const FillBodySchema = z.strictObject({
@@ -40,6 +46,7 @@ export async function POST(
       FillBodySchema,
       (await readJsonBody(request, { optional: true })) ?? {},
     );
+    const scoped = claudeScopeRule(ctx.scope, model);
     /* A job (epic 37): the answer carries its `job` id. */
     return Response.json(
       await runSpec(
@@ -51,6 +58,7 @@ export async function POST(
           ...(typeof uses === "boolean" ? { uses } : {}),
           ...(usesAll === true ? { usesAll: true } : {}),
           ...(model ? { model } : {}),
+          ...scoped,
         },
         { ctx },
       ),
