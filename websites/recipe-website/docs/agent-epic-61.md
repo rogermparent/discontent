@@ -547,6 +547,13 @@ contract's 6 GB, so CI is the gate.
   Settings Local.
 - **Tests** — `taskModel.test.ts` points `RECIPE_DRM_DIR` at an empty dir
   as it does `RECIPE_PROC_DIR`.
+- **CI** — three more, found by the first run:
+  - Step uses under Auto with their local model gated off now say
+    `claude-first`, not `no-local`.
+  - `taskModel.test.ts`' recipe is in its stored shape.
+  - The job panel's "Job details" link is 24 px tall. `edit-with-ai`'s axe
+    pass flagged it (WCAG 2.5.8) once an edit job had two steps: the open
+    steps' summary sat 14 px away.
 
 ### Traps
 
