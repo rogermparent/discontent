@@ -249,11 +249,9 @@ export default function ImportProgress({
             </Button>
           )}
           {!unfollowed && (
-            /* 24 px tall (WCAG 2.5.8): the open steps' summary sits just
-             * below it once a job has two steps (61b's `model.choose`). */
             <Link
               href={`/jobs/${job}`}
-              className="inline-flex min-h-6 items-center text-sm underline underline-offset-2"
+              className="text-sm underline underline-offset-2"
             >
               Job details
             </Link>

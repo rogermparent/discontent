@@ -202,6 +202,13 @@ test.describe("Edit with AI (47i)", () => {
     await expect(
       rail.getByRole("link", { name: /^Ingredients/ }),
     ).not.toHaveText(/edited/);
+    /* 61b: the result's "Read with …" line moved the box down, and the
+     * Accept click's scroll left the job panel half under the sticky
+     * header — axe reads that as a small target (2.5.8). The first pass
+     * checked the panel in full view; check the rest with it there too. */
+    await panel.evaluate((element) =>
+      element.scrollIntoView({ block: "center" }),
+    );
     await axeClean(page);
 
     await page.getByRole("button", { name: "Save", exact: true }).click();

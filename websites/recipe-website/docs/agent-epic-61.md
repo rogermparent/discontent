@@ -547,13 +547,15 @@ contract's 6 GB, so CI is the gate.
   Settings Local.
 - **Tests** — `taskModel.test.ts` points `RECIPE_DRM_DIR` at an empty dir
   as it does `RECIPE_PROC_DIR`.
-- **CI** — three more, found by the first run:
+- **CI** — three more, found by CI:
   - Step uses under Auto with their local model gated off now say
     `claude-first`, not `no-local`.
   - `taskModel.test.ts`' recipe is in its stored shape.
-  - The job panel's "Job details" link is 24 px tall. `edit-with-ai`'s axe
-    pass flagged it (WCAG 2.5.8) once an edit job had two steps: the open
-    steps' summary sat 14 px away.
+  - `edit-with-ai`'s second axe pass now scrolls the job panel into view
+    first. The result's new "Read with …" line moves the box down, and the
+    Accept click's scroll left the panel's "Job details" link half under
+    the sticky header, which axe reads as a small target (WCAG 2.5.8). The
+    first pass checks the same panel in full view and passes.
 
 ### Traps
 
