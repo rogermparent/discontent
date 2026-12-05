@@ -82,11 +82,26 @@ plan of one meal (dinners alone) aims each at its share (600–800 kcal),
 and how many meals one cook feeds (2–4) is set in My days or the ask.
 Since 60b an online ask's "ones that use X" / "made with X" / "with X" is
 a must, while "I'd like to try X", hedges and "with or without" stay nice
-and an "or" is a choice. The workstation curator runs
-`RECIPE_AGENT_MODEL` (qwen3.5:9b). See `agent-epic-51.md`,
+and an "or" is a choice. Since 61a a local run's imports follow Settings'
+import model, so with the GPU busy they read with Claude. The workstation
+curator runs `RECIPE_AGENT_MODEL` (qwen3.5:9b). See `agent-epic-51.md`,
 `agent-epic-54.md`, `agent-epic-55.md`, `agent-epic-56.md`,
-`agent-epic-57.md`, `agent-epic-58.md`, `agent-epic-59.md` and
-`agent-epic-60.md`.
+`agent-epic-57.md`, `agent-epic-58.md`, `agent-epic-59.md`,
+`agent-epic-60.md` and `agent-epic-61.md`.
+
+**Model choice (epic 61).** Imports and the other AI tasks pick their
+model through one registry (`controller/llm/aiModels.ts`: `modelFor`,
+`gpuBusy`). Each takes `auto | local | claude`, from the request (`--model`,
+an optional `model` on HTTP and the MCP import tools) or else Settings ›
+Tools. Auto reads locally unless the GPU is busy (transcription running,
+others' VRAM ≥ 2 GiB, the model on the CPU, or a queue wait over 30 s), and
+then reads with Claude. It never pauses the transcription lane. A read
+token never spends on Claude.
+
+**The GitHub repo was recreated on 2026-12-04** with its history rewritten,
+so PR numbers restarted at #1. SHAs and PR numbers quoted in docs before
+then are the old repo's. Never name the GPU-sharing transcription project,
+its session or its repo path in anything committed.
 
 The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
 runs an ask through the workstation editor's `/curator` instead of doing the
@@ -453,6 +468,17 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
     (60c).
 
   The w03 results and the confirm page are in the Close-out.
+
+- `websites/recipe-website/docs/agent-epic-61.md` — epic 61, code closed
+  2026-12-05 (main `b6d32f96`; PRs #1 and #2 on the recreated repo):
+  - one model registry, Auto (Claude when the GPU is busy) and the import
+    model choice on the form, CLI, HTTP, MCP and Settings (61a);
+  - fill gaps, step uses, grams, nutrition, alternatives, Edit with AI,
+    Tidy and Ask on the same registry, with an "other AI tasks" default
+    (61b).
+
+  The reviews, what's still to run and the confirm page are in the
+  Close-out.
 
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
