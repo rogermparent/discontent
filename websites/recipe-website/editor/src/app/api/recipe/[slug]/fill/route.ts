@@ -18,12 +18,15 @@ import {
 } from "recipe-editor/controller/curation/http";
 import { corpusOf, runSpec } from "recipe-editor/controller/jobs/kinds";
 import { parseInput } from "recipe-editor/controller/curation/schema";
+import { MODEL_CHOICES } from "recipe-editor/controller/llm/modelChoice";
 import { z } from "zod";
 
 const FillBodySchema = z.strictObject({
   estimate: z.boolean().optional(),
   uses: z.boolean().optional(),
   usesAll: z.boolean().optional(),
+  /** 61b: Auto, Local or Claude; unset, Settings' "AI model for other tasks". */
+  model: z.enum(MODEL_CHOICES).optional(),
 });
 
 export async function POST(
@@ -33,7 +36,7 @@ export async function POST(
   try {
     const ctx = await requireCurationContext(request, { need: "read" });
     const { slug } = await params;
-    const { estimate, uses, usesAll } = parseInput(
+    const { estimate, uses, usesAll, model } = parseInput(
       FillBodySchema,
       (await readJsonBody(request, { optional: true })) ?? {},
     );
@@ -47,6 +50,7 @@ export async function POST(
           ...(estimate === false ? { estimate: false } : {}),
           ...(typeof uses === "boolean" ? { uses } : {}),
           ...(usesAll === true ? { usesAll: true } : {}),
+          ...(model ? { model } : {}),
         },
         { ctx },
       ),

@@ -38,9 +38,12 @@
  *
  * ## Tasks
  *
- * 61a has one task, `import` (every kind: a page, pasted text, a video, a
- * photo). 61b moves the other AI tasks (fill gaps, Add nutrition, step
- * uses, Edit with AI, Tidy, grams) onto this registry.
+ * 61a's task is `import` (every kind: a page, pasted text, a video, a
+ * photo). 61b moved the other AI tasks onto this registry (`AiTask`): fill
+ * gaps, step uses, Edit with AI, grams, Add nutrition, look for
+ * alternatives, the shopping list's Tidy and asks, and Ask. Each keeps its
+ * own local model (`modelsForTask`, 61b Db3) and reads Settings' "AI model
+ * for other tasks" when its request doesn't say (`taskModel.ts`).
  */
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
@@ -68,8 +71,57 @@ import {
 
 export { AUTO_BUSY_WAIT_MS } from "./modelChoice";
 
-/** What an AI task is (61a: imports; 61b adds the others). */
-export type AiTask = "import";
+/** What an AI task is (61a: imports; 61b the others). */
+export type AiTask =
+  | "import"
+  /** Fill gaps from the source (45b): the page re-read and the estimate. */
+  | "fill"
+  /** What each step uses (47g): the edit box's "Suggest step uses". */
+  | "uses"
+  /** Edit with AI (47i). */
+  | "edit"
+  /** Add grams' "Ask the model for the rest" (51f). */
+  | "grams"
+  /** Add nutrition's "Ask the model for the missing" (58b). */
+  | "nutrition"
+  /** Look for alternatives with the model (46f). */
+  | "alternatives"
+  /** The shopping list's "Tidy with the model" (50b). */
+  | "tidy"
+  /** The shopping list's asks about merges (49b). */
+  | "shopping"
+  /** Ask (43q): a question becomes a page. */
+  | "ask";
+
+/** What a task does, for "Claude can't …" (61b). */
+export const AI_TASK_DOING: Readonly<Record<AiTask, string>> = {
+  import: "read this import",
+  fill: "fill this recipe's gaps",
+  uses: "read what each step uses",
+  edit: "answer this request",
+  grams: "weigh these lines",
+  nutrition: "read these nutrients",
+  alternatives: "look for alternatives",
+  tidy: "tidy this list",
+  shopping: "answer about this list",
+  ask: "answer this question",
+};
+
+/**
+ * 47i's own local model for the small edit tasks (`RECIPE_LLM_EDIT_MODEL`
+ * on `RECIPE_LLM_URL`'s server, default `RECIPE_LLM_MODEL`): Edit with AI,
+ * step uses, grams, nutrition and the shopping list's asks (61b Db3).
+ */
+export const EDIT_MODEL_ENV = "RECIPE_LLM_EDIT_MODEL";
+
+/** The tasks whose local model is 47i's edit model (Db3). */
+export const EDIT_MODEL_TASKS: ReadonlySet<AiTask> = new Set<AiTask>([
+  "edit",
+  "uses",
+  "grams",
+  "nutrition",
+  "shopping",
+]);
 
 export type AiModelId = "local" | "claude";
 
@@ -154,6 +206,38 @@ export function publicAiModels(models: AiModels = aiModels()): PublicAiModels {
     local: strip(models.local),
     claude: strip(models.claude),
     claudeOnly: models.claudeOnly,
+  };
+}
+
+/**
+ * The models `task` reads with (61b Db3): the registry, its local entry
+ * swapped for the task's own local model — `local` when the caller names
+ * one (Tidy's picked model), else the edit model for `EDIT_MODEL_TASKS`,
+ * else the environment's. The Claude entry is the registry's, always.
+ */
+export function modelsForTask(
+  task: AiTask,
+  {
+    env = process.env,
+    local,
+    models = aiModels(env),
+  }: { env?: NodeJS.ProcessEnv; local?: LlmConfig; models?: AiModels } = {},
+): AiModels {
+  const base = models.local.config;
+  if (!models.local.available || !base) return models;
+  const edit = EDIT_MODEL_TASKS.has(task)
+    ? env[EDIT_MODEL_ENV]?.trim()
+    : undefined;
+  const config = local ?? (edit ? { ...base, model: edit } : base);
+  if (config === base) return models;
+  return {
+    ...models,
+    local: {
+      ...models.local,
+      label: `Local (${config.model})`,
+      model: config.model,
+      config,
+    },
   };
 }
 
@@ -467,6 +551,8 @@ export type DecisionWhy =
   | "gpu-busy"
   /** Auto, the GPU busy and no Claude: the local model anyway. */
   | "busy-no-claude"
+  /** Auto on a task read with Claude first where it is set up (61b Db4: step uses). */
+  | "claude-first"
   /** No model at all. */
   | "none";
 
@@ -491,6 +577,12 @@ export interface ModelForOptions {
   vision?: boolean;
   /** The local vision model, when `vision` (default `RECIPE_LLM_VISION_MODEL`'s). */
   localVision?: () => LlmConfig | undefined;
+  /**
+   * 61b (Db4): Auto reads with Claude wherever it is set up, with no look
+   * at the GPU — step uses, where 47g measured the local model no better
+   * than the automatic guess (Dg2).
+   */
+  claudeFirst?: boolean;
   models?: AiModels;
   probes?: BusyProbes;
   tier?: JobTier;
@@ -555,7 +647,7 @@ export async function modelFor(
     const why = entry.why ?? "it is not set up here";
     if (options.explicit) {
       throw new UsageError(
-        `${MODEL_CHOICE_WORDS[choice]} can't read this import: ${why}.`,
+        `${MODEL_CHOICE_WORDS[choice]} can't ${AI_TASK_DOING[task]}: ${why}.`,
       );
     }
     const auto = await autoDecision(base, local, claude, models, options);
@@ -610,6 +702,15 @@ async function autoDecision(
       use: "none",
       why: "none",
       reason: "no model is set up in this editor",
+    };
+  }
+  if (options.claudeFirst && claude.available && claude.config) {
+    return {
+      ...base,
+      use: "claude",
+      config: claude.config,
+      why: "claude-first",
+      reason: "this task reads with Claude where it is set up (47g)",
     };
   }
   const busy = await gpuBusy(local.config, {

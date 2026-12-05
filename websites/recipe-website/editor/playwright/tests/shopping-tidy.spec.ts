@@ -147,9 +147,15 @@ test.describe("Shopping list: tidy with the model (50b)", () => {
   }) => {
     test.slow();
     await openList(page);
+    /* 61b: the model is Auto / Local / Claude on the shared registry,
+     * from Settings' "AI model for other tasks" (Auto): the GPU free, the
+     * run reads with Tidy's local model. */
+    const models = panel(page).getByTestId("shopping-tidy-model-choice");
+    await expectHydrated(models.getByRole("radio", { name: /^Auto/ }));
+    await expect(models.getByRole("radio", { name: /^Auto/ })).toBeChecked();
     await expect(
-      panel(page).getByRole("radio", { name: /qwen3:8b/ }),
-    ).toBeChecked();
+      models.getByRole("radio", { name: /^Local.*qwen3:8b/ }),
+    ).toBeEnabled();
     await expect(
       panel(page).getByRole("radio", { name: /the current list/ }),
     ).toBeChecked();
@@ -236,11 +242,15 @@ test.describe("Shopping list: tidy with the model (50b)", () => {
         },
       ],
     });
-    const claude = panel(page).getByTestId(
-      "shopping-tidy-model-unavailable-claude",
-    );
-    await expect(claude).toContainText("Not set up here");
-    await expect(claude.getByRole("radio")).toBeDisabled();
+    /* 61b: Claude stays in view, off, saying why (the shared control). */
+    await expect(
+      panel(page).getByTestId("shopping-tidy-model-choice-why-claude"),
+    ).toContainText("RECIPE_LLM_CLAUDE_API_KEY");
+    await expect(
+      panel(page)
+        .getByTestId("shopping-tidy-model-choice")
+        .getByRole("radio", { name: /^Claude/ }),
+    ).toBeDisabled();
     await tidy(page);
     await skipFlour(page);
     await walk(page)

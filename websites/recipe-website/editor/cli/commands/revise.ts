@@ -20,9 +20,13 @@ import {
 import type { EditResult } from "../backend/types";
 import { formatJsonBlock, formatWarnings } from "../output";
 import { writeDraft } from "./inspect";
+import { modelUsedWords } from "recipe-website-common/util/modelUsed";
 import {
+  MODEL_OPTION,
+  MODEL_USAGE,
   VERBOSE_OPTION,
   booleanOption,
+  modelOption,
   stringOption,
   type CommandDef,
 } from "./types";
@@ -34,10 +38,10 @@ function requestOf(positionals: readonly string[]): string {
 
 export const reviseCommand: CommandDef<EditResult> = {
   name: "revise",
-  usage:
-    'recipes revise <slug> "<request>" [--claude] [--out patch.json] [--verbose]',
+  usage: `recipes revise <slug> "<request>" [--claude] ${MODEL_USAGE} [--out patch.json] [--verbose]`,
   options: {
     claude: { type: "boolean" },
+    ...MODEL_OPTION,
     out: { type: "string" },
     ...VERBOSE_OPTION,
   },
@@ -50,9 +54,17 @@ export const reviseCommand: CommandDef<EditResult> = {
         'revise needs a request: recipes revise <slug> "remove the parentheses from the ingredients"',
       );
     }
+    /* 61b: `--model auto|local|claude`; `--claude` is `--model claude`. */
+    const model = modelOption(options);
+    if (model && model !== "claude" && booleanOption(options, "claude")) {
+      throw new UsageError(
+        `revise takes --claude or --model ${model}, not both.`,
+      );
+    }
     const result = await backend.reviseRecipe(slug, {
       request,
       ...(booleanOption(options, "claude") ? { claude: true } : {}),
+      ...(model ? { model } : {}),
     });
     const out = stringOption(options, "out");
     if (out && result.task === "request" && result.status === "changed") {
@@ -65,6 +77,8 @@ export const reviseCommand: CommandDef<EditResult> = {
     const who = result.model ?? "the model";
     const lines: (string | undefined)[] = [
       `${result.slug}: “${result.request}”`,
+      /* 61b: which model the job chose, and why. */
+      result.modelUsed ? modelUsedWords(result.modelUsed) : undefined,
     ];
     switch (result.status) {
       case "changed": {

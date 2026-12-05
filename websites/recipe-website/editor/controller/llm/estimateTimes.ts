@@ -38,7 +38,7 @@ import {
   chatJson,
   contextStep,
   estimateTokens,
-  llmConfig,
+  taskLlmConfig,
   type LlmConfig,
 } from "./client";
 import { readerLabel } from "./readerLabel";
@@ -153,7 +153,7 @@ export interface EstimateTimesResult {
 export interface EstimateTimesOptions {
   /** The fields to estimate (default: all four). */
   want?: readonly EstimateField[];
-  /** Defaults to `llmConfig()`; none → nothing asked, a warning. */
+  /** Defaults to `taskLlmConfig()` (61b: the job's chosen model, else the environment's); none → nothing asked, a warning. */
   config?: LlmConfig;
   /** The job: the call is its `llm.estimate` step. */
   job?: JobRun;
@@ -311,7 +311,7 @@ export async function estimateTimes(
   recipe: Partial<ImportedRecipe>,
   {
     want = ESTIMATE_FIELDS,
-    config = llmConfig(),
+    config = taskLlmConfig(),
     job: run,
     signal: ownSignal,
     timeoutMs = ESTIMATE_TIMEOUT_MS,

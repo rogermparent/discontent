@@ -35,6 +35,8 @@ export interface ShoppingAskStart {
   keys?: string[];
   note: string;
   claude?: boolean;
+  /** 61b: Auto, Local or Claude (wins over `claude`); unset, Settings' default. */
+  model?: "auto" | "local" | "claude";
 }
 
 /**

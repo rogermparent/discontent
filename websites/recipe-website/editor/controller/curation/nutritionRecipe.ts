@@ -29,13 +29,19 @@ import type {
   NutritionModelAsk,
   NutritionModelResult,
 } from "../llm/nutritionModel";
+import type { ModelUsed } from "recipe-website-common/util/modelUsed";
+import type { ModelChoice } from "../llm/modelChoice";
 import type { CurationContext } from "./context";
 import { readGramsBankChecked, readNutritionBankChecked } from "./conversions";
 import { getRecipe } from "./recipes";
 
 export interface NutritionRecipeOptions {
-  /** Ask the model about what the bank lacks: suggested, never written. */
-  model?: boolean;
+  /**
+   * Ask the model about what the bank lacks: suggested, never written.
+   * 61b: `auto`, `local` or `claude` asks with that choice (the CLI's
+   * `--with`, the route's `model`); `true`, Settings' default.
+   */
+  model?: boolean | ModelChoice;
 }
 
 /** Who the model step asks, and its job (tests: a stand-in, never a real model). */
@@ -65,6 +71,8 @@ export interface NutritionRecipeResult {
   written: false;
   /** Who the model step asked. */
   model?: string;
+  /** 61b: which model the job chose, and why. */
+  modelUsed?: ModelUsed;
   /** The model step's job. */
   job?: string;
   warnings: string[];
@@ -114,7 +122,12 @@ export async function nutritionForRecipe(
   }));
   const answer = seams.askModel
     ? await seams.askModel(asks)
-    : await askTheModel(ctx, slug, asks);
+    : await askTheModel(
+        ctx,
+        slug,
+        asks,
+        typeof options.model === "string" ? options.model : undefined,
+      );
   if ("problem" in answer) {
     warnings.push(`The model wasn't asked: ${answer.problem}.`);
     return { ...base, suggested: [], warnings };
@@ -141,34 +154,41 @@ export async function nutritionForRecipe(
     suggested: answer.answers,
     ...(withSuggested ? { withSuggested } : {}),
     ...(answer.model ? { model: answer.model } : {}),
+    ...(answer.modelUsed ? { modelUsed: answer.modelUsed } : {}),
     ...(answer.job ? { job: answer.job } : {}),
     warnings,
   };
 }
 
-/** The `nutrition` job on the edit model (47i's choice), or why nobody is asked. */
+/**
+ * The `nutrition` job on `choice` (61b: unset, Settings' "AI model for
+ * other tasks"), the edit model the local one (47i's), or why nobody is
+ * asked.
+ */
 async function askTheModel(
   ctx: CurationContext,
   slug: string,
   asks: NutritionModelAsk[],
+  choice: ModelChoice | undefined,
 ): Promise<(NutritionModelResult & { job?: string }) | { problem: string }> {
   const { corpusOf, runSpec } = await import("../jobs/kinds");
-  const { editModelFor } = await import("../llm/askEdit");
-  const chosen = editModelFor(undefined);
-  if ("problem" in chosen) return { problem: chosen.problem };
+  const { taskModelProblem } = await import("../llm/taskModel");
+  const problem = taskModelProblem("nutrition", choice);
+  if (problem) return { problem };
   const answer = await runSpec(
     {
       kind: "nutrition",
       ...corpusOf(ctx),
       slug,
       asks,
-      backend: chosen.backend,
+      ...(choice ? { model: choice } : {}),
     },
     { ctx },
   );
   return {
     answers: answer.answers,
     ...(answer.model ? { model: answer.model } : {}),
+    ...(answer.modelUsed ? { modelUsed: answer.modelUsed } : {}),
     warnings: answer.warnings,
     ...(answer.job ? { job: answer.job } : {}),
   };

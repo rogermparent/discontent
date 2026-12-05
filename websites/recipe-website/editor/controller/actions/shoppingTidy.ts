@@ -33,6 +33,8 @@ export interface ShoppingTidyOutcome {
 
 const StartSchema = z.strictObject({
   model: z.string().trim().min(1).max(80).optional(),
+  /* 61b: with Auto or Local, which of Tidy's local models. */
+  localModel: z.string().trim().min(1).max(80).optional(),
   on: z.enum(["current", "original"]).optional(),
   /* 50d: the list to tidy (the main list without one). */
   list: z.string().trim().min(1).max(100).optional(),

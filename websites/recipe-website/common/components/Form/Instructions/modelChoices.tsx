@@ -21,6 +21,8 @@ export interface ModelChoicesOutcome {
   warnings?: string[];
   /** Who answered ("local model qwen3:8b"). */
   model?: string;
+  /** 61b: who read it and why ("Read with Claude (…) — GPU busy: …"). */
+  readWith?: string;
   message?: string;
 }
 

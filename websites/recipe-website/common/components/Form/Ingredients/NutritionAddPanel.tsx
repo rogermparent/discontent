@@ -280,6 +280,7 @@ export function NutritionAddPanel({ state }: { state: NutritionState }) {
         setModelNote(
           [
             `${made.length} estimated by ${outcome.model ?? "the model"}.`,
+            outcome.readWith ? ` ${outcome.readWith}.` : "",
             problems.length ? ` Not answered: ${problems.join("; ")}.` : "",
             ...(outcome.warnings ?? []).map((warning) => ` ${warning}`),
             left

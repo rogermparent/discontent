@@ -39,12 +39,15 @@ import { claudeCostEstimate, dollarText, modelPrice } from "./cost";
 import {
   EDIT_THINK_ENV,
   EDIT_TIMEOUT_MS,
+  chosenEditModel,
   editModelFor,
   editModels,
   type EditBackend,
   type EditModels,
 } from "./askEdit";
 import { readerLabel } from "./readerLabel";
+import { taskModelProblem } from "./taskModel";
+import type { ModelChoice } from "./modelChoice";
 import {
   REVISE_JSON_SCHEMA,
   checkReviseAnswer,
@@ -111,6 +114,8 @@ export interface ShoppingAskSpec {
   merges: ShoppingMerge[];
   /** `claude`: the Claude API was asked for; else the default. */
   backend?: EditBackend;
+  /** 61b: Auto, Local or Claude (wins over `backend`); unset, Settings' default. */
+  model?: ModelChoice;
 }
 
 export const REVISE_SYSTEM_PROMPT = `You decide how lines on a shopping list are bought. Return JSON.
@@ -205,15 +210,26 @@ export function shoppingAskSpecOf(
       "Merge is switched off on this list, so there is nothing to ask about (shopping settings set merge on).",
     );
   }
-  const chosen = editModelFor(input.claude ? "claude" : undefined, models);
-  if ("problem" in chosen) {
-    throw new UsageError(`Nothing was asked: ${chosen.problem}.`);
+  /* 61b: a named model is checked on the registry; the job decides Auto
+   * (`model.choose`). Without one, 47i's check as before. */
+  let backend: EditBackend;
+  if (input.model) {
+    const problem = taskModelProblem("shopping", input.model);
+    if (problem) throw new UsageError(`Nothing was asked: ${problem}.`);
+    backend = input.model === "claude" ? "claude" : "local";
+  } else {
+    const chosen = editModelFor(input.claude ? "claude" : undefined, models);
+    if ("problem" in chosen) {
+      throw new UsageError(`Nothing was asked: ${chosen.problem}.`);
+    }
+    backend = chosen.backend;
   }
   const base = {
     kind: "shopping-merge" as const,
     features: { ...settings.features },
     merges: [...merges],
-    backend: chosen.backend,
+    backend,
+    ...(input.model ? { model: input.model } : {}),
   };
   const note = input.note.trim();
   if (!note) throw new UsageError("Type a note for the model first.");
@@ -403,7 +419,8 @@ export async function runShoppingAsk(
   });
   /* Nothing named: a find job from before b06, retried, asks nothing. */
   if (!spec.target) return fail("nothing was named to ask about");
-  const chosen = editModelFor(spec.backend, models);
+  /* 61b: the job's `model.choose`, else 47i's rule as before. */
+  const chosen = chosenEditModel() ?? editModelFor(spec.backend, models);
   if ("problem" in chosen) return fail(chosen.problem);
   const { config, backend } = chosen;
   const who = readerLabel(config);

@@ -126,6 +126,30 @@ export function modelOption(
   return value;
 }
 
+/**
+ * 61b: `--with auto|local|claude` on `grams` and `nutrition`, whose
+ * `--model` already means "ask the model" (51f, 58b): which model is
+ * asked, and it asks the model as `--model` does. Unset: Settings' "AI
+ * model for other tasks".
+ */
+export const WITH_OPTION = { with: { type: "string" } } as const;
+
+/** The usage text's spelling of `--with`. */
+export const WITH_USAGE = `[--with ${MODEL_CHOICES.join("|")}]`;
+
+export function withOption(
+  options: CommandRunContext["options"],
+): ModelChoice | undefined {
+  const value = stringOption(options, "with");
+  if (value === undefined) return undefined;
+  if (!isModelChoice(value)) {
+    throw new UsageError(
+      `--with takes ${MODEL_CHOICES.join(", ")} — not "${value}".`,
+    );
+  }
+  return value;
+}
+
 export function llmOption(
   options: CommandRunContext["options"],
 ): LlmMode | undefined {

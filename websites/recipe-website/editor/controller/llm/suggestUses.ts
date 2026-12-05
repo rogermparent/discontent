@@ -42,7 +42,7 @@ import {
   chatJson,
   contextStep,
   estimateTokens,
-  llmConfig,
+  taskLlmConfig,
   type LlmConfig,
 } from "./client";
 import { readerLabel } from "./readerLabel";
@@ -149,7 +149,7 @@ export interface SuggestUsesResult {
 }
 
 export interface SuggestUsesOptions {
-  /** Defaults to `llmConfig()`; none → nothing asked. */
+  /** Defaults to `taskLlmConfig()` (61b: the job's chosen model, else the environment's); none → nothing asked. */
   config?: LlmConfig;
   /** Ask whatever model is configured, a local one included (`--uses`). */
   force?: boolean;
@@ -195,7 +195,7 @@ interface UsesRecipe {
 async function readUses(
   recipe: UsesRecipe,
   {
-    config = llmConfig(),
+    config = taskLlmConfig(),
     force = false,
     job: run,
     signal: ownSignal,

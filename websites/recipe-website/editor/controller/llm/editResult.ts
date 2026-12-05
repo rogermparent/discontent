@@ -6,7 +6,9 @@
  */
 import type { EditValues } from "recipe-website-common/util/editRequest";
 import type { StepUsesAnswer } from "recipe-website-common/util/usesSuggestions";
+import type { ModelUsed } from "recipe-website-common/util/modelUsed";
 import type { EditCheck } from "./editCheck";
+import type { ModelChoice } from "./modelChoice";
 
 /** Which of them a request asked for: the default, or Claude. */
 export type EditBackend = "local" | "claude";
@@ -26,6 +28,8 @@ export type EditResult = {
   costEstimateUsd?: number;
   /** Whether the Claude API is there to try instead (the panel's offer). */
   claudeAvailable?: boolean;
+  /** 61b: which model the job chose, and why (its `model.choose` step). */
+  modelUsed?: ModelUsed;
 } & (
   | ({ task: "request"; request: string } & (
       | EditCheck
@@ -53,6 +57,11 @@ export interface EditSpec {
   recipe: EditValues;
   /** `claude`: the Claude API was asked for; else the default. */
   backend?: EditBackend;
+  /**
+   * 61b: Auto, Local or Claude (wins over `backend`); unset, Settings'
+   * "AI model for other tasks".
+   */
+  model?: ModelChoice;
 }
 
 /** Whether `result` is an `edit` job's (the `?edit=` link, the panel). */

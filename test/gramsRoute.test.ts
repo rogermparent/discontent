@@ -26,6 +26,18 @@ vi.mock(
     runSpec,
   }),
 );
+/* 61b: the model is checked on the registry before the job (none set up
+ * in the suite), so the check stands in too. */
+const { taskModelProblem } = vi.hoisted(() => ({
+  taskModelProblem: vi.fn((): string | undefined => undefined),
+}));
+vi.mock(
+  "../websites/recipe-website/editor/controller/llm/taskModel",
+  async (original) => ({
+    ...(await original<object>()),
+    taskModelProblem,
+  }),
+);
 vi.mock(
   "../websites/recipe-website/editor/controller/llm/askEdit",
   async (original) => ({
@@ -160,6 +172,8 @@ describe("POST /api/recipe/<slug>/grams", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(runSpec).toHaveBeenCalledTimes(1);
+    /* 61b: `true` names no model — the job reads Settings' default. */
+    expect(runSpec.mock.calls[0][0]).not.toHaveProperty("model");
     expect(body).toMatchObject({
       written: true,
       lines: [{ line: 1, source: "bank" }],
@@ -171,5 +185,25 @@ describe("POST /api/recipe/<slug>/grams", () => {
       '<Multiplyable baseNumber="1" /> cup (<Multiplyable baseNumber="200" />g) sugar',
       '<Multiplyable baseNumber="2" /> eggs',
     ]);
+  });
+
+  /* 61b: `model` may name Auto, Local or Claude; a refused one asks nothing. */
+  it("passes a named model to the job, and says why one can't answer", async () => {
+    const write = await mint("write");
+    const named = await post({ model: "claude", dryRun: true }, write);
+    expect(named.status).toBe(200);
+    expect(runSpec.mock.calls[0][0]).toMatchObject({
+      kind: "grams",
+      model: "claude",
+    });
+    taskModelProblem.mockReturnValueOnce(
+      "Claude can't weigh these lines: no Claude API key in this editor",
+    );
+    const off = await post({ model: "claude", dryRun: true }, write);
+    expect(off.status).toBe(200);
+    expect((await off.json()).warnings.join(" ")).toContain(
+      "The model wasn't asked: Claude can't weigh these lines",
+    );
+    expect(runSpec).toHaveBeenCalledTimes(1);
   });
 });

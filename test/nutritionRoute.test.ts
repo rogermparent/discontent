@@ -26,6 +26,18 @@ vi.mock(
     runSpec,
   }),
 );
+/* 61b: the model is checked on the registry before the job (none set up
+ * in the suite), so the check stands in too. */
+const { taskModelProblem } = vi.hoisted(() => ({
+  taskModelProblem: vi.fn((): string | undefined => undefined),
+}));
+vi.mock(
+  "../websites/recipe-website/editor/controller/llm/taskModel",
+  async (original) => ({
+    ...(await original<object>()),
+    taskModelProblem,
+  }),
+);
 vi.mock(
   "../websites/recipe-website/editor/controller/llm/askEdit",
   async (original) => ({
@@ -181,8 +193,9 @@ describe("POST /api/recipe/<slug>/nutrition", () => {
       kind: "nutrition",
       slug: SLUG,
       asks: [{ key: "gochujang", need: "nutrients" }],
-      backend: "local",
     });
+    /* 61b: no `model` named — the job reads Settings' default. */
+    expect(runSpec.mock.calls[0][0]).not.toHaveProperty("model");
     expect(body).toMatchObject({
       written: false,
       suggested: [{ key: "gochujang", per100g: GOCHUJANG }],
@@ -194,6 +207,21 @@ describe("POST /api/recipe/<slug>/nutrition", () => {
     expect(body.warnings.join(" ")).toMatch(/suggestions only/);
     /* No commit: the model's values reach the bank only from the edit page. */
     expect(await commits()).toBe(before);
+  });
+
+  /* 61b: `model` names Auto, Local or Claude; the job decides Auto. */
+  it("passes a named model to the job, and refuses one it doesn't know", async () => {
+    const write = await mint("write");
+    const response = await post({ model: "claude" }, write);
+    expect(response.status).toBe(200);
+    expect(runSpec.mock.calls[0][0]).toMatchObject({
+      kind: "nutrition",
+      model: "claude",
+    });
+    expect(taskModelProblem).toHaveBeenCalledWith("nutrition", "claude");
+    const refused = await post({ model: "gpt" }, write);
+    expect(refused.status).toBe(400);
+    expect(runSpec).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a body it can't read", async () => {

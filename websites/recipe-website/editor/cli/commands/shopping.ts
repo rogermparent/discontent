@@ -55,6 +55,7 @@
  * nothing caches it, and the signed-in `/shopping` reads it on every request.
  */
 import { UsageError } from "../../controller/curation/errors";
+import { MODEL_CHOICES, isModelChoice } from "../../controller/llm/modelChoice";
 import { AISLES, isAisle } from "recipe-website-common/util/aisles";
 import {
   SHOPPING_FEATURES,
@@ -617,7 +618,7 @@ function formatAsk(answer: ShoppingAskAnswer): string {
 const askCommand: CommandDef<ShoppingAskAnswer | ShoppingTidyAnswer> = {
   name: "shopping ask",
   usage:
-    'recipes shopping ask <id> --note "use grams" [--claude] [--model m] [--wait]   ask the model about a proposal, a merge, or (50b) one tidy suggestion',
+    'recipes shopping ask <id> --note "use grams" [--claude] [--model auto|local|claude|m] [--wait]   ask the model about a proposal, a merge, or (50b) one tidy suggestion',
   options: {
     note: { type: "string" },
     claude: { type: "boolean" },
@@ -645,12 +646,22 @@ const askCommand: CommandDef<ShoppingAskAnswer | ShoppingTidyAnswer> = {
       );
     }
     const id = mergeId(positionals, "ask");
+    /* 61b: Auto, Local or Claude; a merge's ask takes no named model. */
+    const asked = stringOption(options, "model");
+    const model =
+      asked !== undefined && isModelChoice(asked) ? asked : undefined;
+    if (asked !== undefined && !model) {
+      throw new UsageError(
+        `A merge's ask takes --model ${MODEL_CHOICES.join(", ")} — not "${asked}" (a named model is for a tidy suggestion's ask).`,
+      );
+    }
     return backend.askShopping(
       {
         task: "revise",
         id,
         note,
         ...(booleanOption(options, "claude") ? { claude: true } : {}),
+        ...(model ? { model } : {}),
       },
       { wait: booleanOption(options, "wait") },
     );
@@ -763,7 +774,7 @@ function formatTidy(answer: ShoppingTidyAnswer): string {
 const tidyCommand: CommandDef<ShoppingTidyAnswer> = {
   name: "shopping tidy",
   usage:
-    "recipes shopping tidy [--model qwen3:14b|claude] [--original] [--wait] [--dry-run]   the model suggests judgement calls over the whole list; the run is kept",
+    "recipes shopping tidy [--model auto|local|claude|qwen3:14b] [--original] [--wait] [--dry-run]   the model suggests judgement calls over the whole list; the run is kept",
   options: {
     model: { type: "string" },
     original: { type: "boolean" },

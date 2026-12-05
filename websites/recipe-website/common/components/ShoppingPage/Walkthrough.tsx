@@ -825,7 +825,10 @@ export function Walkthrough({
   const [running, setRunning] = useState<TidyRunning>();
   const offered = tidy?.models.models ?? [];
   const [model, setModel] = useState(
-    offered.find((each) => each.default)?.id ?? offered[0]?.id ?? "",
+    tidy?.initialModel ??
+      offered.find((each) => each.default)?.id ??
+      offered[0]?.id ??
+      "",
   );
   const [on, setOn] = useState<TidyOn>("current");
   /* After an action, focus the next card's title (or the done state's). */
@@ -863,7 +866,9 @@ export function Walkthrough({
   );
 
   const words = (id: string) =>
-    offered.find((each) => each.id === id)?.name ?? id;
+    tidy?.modelWords?.(id) ??
+    offered.find((each) => each.id === id)?.name ??
+    id;
 
   const moved = (card: WalkCard, text: string) => {
     setViewing(undefined);
@@ -1286,6 +1291,7 @@ export function Walkthrough({
       {tidy && list.canLayer && (
         <TidyControls
           models={tidy.models}
+          {...(tidy.modelControl ? { modelControl: tidy.modelControl } : {})}
           model={model}
           setModel={setModel}
           on={on}

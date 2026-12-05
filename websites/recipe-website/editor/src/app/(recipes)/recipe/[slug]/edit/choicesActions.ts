@@ -24,6 +24,7 @@ import {
   outlineHasCandidates,
 } from "recipe-website-common/util/choiceOutline";
 import type { ModelChoicesOutcome } from "recipe-website-common/components/Form/Instructions/modelChoices";
+import { modelUsedWords } from "recipe-website-common/util/modelUsed";
 
 /** The outline as posted: bounded, so a spec stays small. */
 const OutlineSchema = z
@@ -89,7 +90,8 @@ export async function choicesResultAction(
     case "pending":
       return { pending: true };
     case "done": {
-      const { sets, warnings, model } = answer.value;
+      /* 61b: `modelUsed`, the job's `model.choose` (`withTaskModel`). */
+      const { sets, warnings, model, modelUsed } = answer.value;
       return {
         sets: sets.filter(
           (set) =>
@@ -97,6 +99,7 @@ export async function choicesResultAction(
         ),
         warnings,
         ...(model ? { model } : {}),
+        ...(modelUsed ? { readWith: modelUsedWords(modelUsed) } : {}),
       };
     }
     default: {

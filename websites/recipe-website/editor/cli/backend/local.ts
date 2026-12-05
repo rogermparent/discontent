@@ -290,6 +290,7 @@ export function createLocalBackend({
           ...(options.estimate === false ? { estimate: false } : {}),
           ...(typeof options.uses === "boolean" ? { uses: options.uses } : {}),
           ...(options.usesAll === true ? { usesAll: true } : {}),
+          ...(options.model ? { model: options.model } : {}),
         },
         run,
       );

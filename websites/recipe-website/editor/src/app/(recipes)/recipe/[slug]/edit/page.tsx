@@ -17,6 +17,11 @@ import {
   editModels as editModelsOf,
   usesModelFor,
 } from "recipe-editor/controller/llm/askEdit";
+import {
+  modelsForTask,
+  publicAiModels,
+} from "recipe-editor/controller/llm/aiModels";
+import { readTaskModelSetting } from "recipe-editor/controller/llm/importModelSetting";
 import { readGramsBank } from "recipe-editor/controller/curation/conversions";
 import { gramsBankOrSeed } from "recipe-website-common/controller/data/readGramsBank";
 import { curationContextFor } from "recipe-editor/controller/apiContext";
@@ -71,6 +76,8 @@ export default async function Recipe({
   /* 47i: who answers "Edit with AI", and who "Suggest step uses" asks. */
   const models = editModelsOf();
   const uses = usesModelFor(models);
+  /* 61b: Edit with AI's "Ask with", from Settings' "AI model for other tasks". */
+  const taskModel = await readTaskModelSetting();
   /* 51f: "Add grams" — the bank, and who the model step asks. */
   const email = user.user?.email;
   const gramsEntries = email
@@ -100,6 +107,8 @@ export default async function Recipe({
         editModels={{
           ...(models.local ? { local: readerLabel(models.local) } : {}),
           ...(models.claude ? { claude: readerLabel(models.claude) } : {}),
+          registry: publicAiModels(modelsForTask("edit")),
+          initial: taskModel,
         }}
         grams={{
           entries: gramsEntries,

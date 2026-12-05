@@ -33,6 +33,7 @@ import {
   type Per100g,
 } from "recipe-website-common/util/nutritionBank";
 import type { NutritionNeed } from "recipe-website-common/util/nutritionPanel";
+import type { ModelUsed } from "recipe-website-common/util/modelUsed";
 import { jobContext, type JobRun } from "../jobs/context";
 import {
   chatJson,
@@ -90,6 +91,8 @@ export interface NutritionModelResult {
   answers: NutritionModelAnswer[];
   /** Who answered: "qwen3.5:9b (local)". */
   model?: string;
+  /** 61b: which model the job chose, and why (`withTaskModel`). */
+  modelUsed?: ModelUsed;
   warnings: string[];
 }
 

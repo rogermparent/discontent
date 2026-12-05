@@ -41,6 +41,8 @@ const AskBodySchema = z.strictObject({
     .optional(),
   note: z.string().min(1).max(SHOPPING_ASK_NOTE_MAX),
   claude: z.boolean().optional(),
+  /* 61b: Auto, Local or Claude (wins over `claude`). */
+  model: z.enum(["auto", "local", "claude"]).optional(),
   wait: z.boolean().optional(),
   list: z.string().trim().min(1).max(100).optional(),
 });

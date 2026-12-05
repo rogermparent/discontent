@@ -15,7 +15,6 @@ import { curationContextFor } from "../apiContext";
 import { toErrorObject } from "../curation/errors";
 import { startSpec } from "../jobs/kinds";
 import { keepUnstored, waitUnstored } from "../jobs/unstored";
-import { readerLabel } from "../llm/readerLabel";
 import {
   SHOPPING_ASK_NOTE_MAX,
   isShoppingAskResult,
@@ -49,6 +48,8 @@ const StartSchema = z.strictObject({
     .optional(),
   note: z.string().max(SHOPPING_ASK_NOTE_MAX),
   claude: z.boolean().optional(),
+  /* 61b: Auto, Local or Claude (wins over `claude`). */
+  model: z.enum(["auto", "local", "claude"]).optional(),
   /* 50d: the list whose lines the ask reads. */
   list: z.string().trim().min(1).max(100).optional(),
 });
@@ -67,20 +68,22 @@ export async function startShoppingAsk(
   }
   try {
     const { storedShoppingAskSpec } = await import("../llm/shoppingAsk");
-    const { editModelFor } = await import("../llm/askEdit");
+    const { taskModelLabel } = await import("../llm/taskModel");
     const { list, ...ask } = parsed.data;
     const ctx = curationContextFor(email);
     const spec = await storedShoppingAskSpec(
       list ? { ...ctx, shoppingList: list } : ctx,
       ask,
     );
-    const chosen = editModelFor(spec.backend);
     const { job, stored, done } = await startSpec(spec);
     keepUnstored(job, done);
+    /* 61b: who is asked — the job decides Auto at its start. */
+    const choice =
+      spec.model ?? (spec.backend === "claude" ? "claude" : undefined);
     return {
       job,
       ...(stored ? {} : { stored: false }),
-      ...("config" in chosen ? { model: readerLabel(chosen.config) } : {}),
+      model: taskModelLabel("shopping", choice),
     };
   } catch (error) {
     return { message: toErrorObject(error).error.message };

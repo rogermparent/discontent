@@ -212,10 +212,11 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   create (--file recipe.json | --stdin) [--overwrite] [--dry-run]
   update <slug> (--file patch.json | --stdin) [--dry-run]
   fill <slug> [--no-estimate] [--uses | --no-uses] [--all-uses]
-       [--out patch.json] [--verbose]
-  revise <slug> "<request>" [--claude] [--out patch.json] [--verbose]
-  grams <slug> [--paste file] [--model] [--dry-run]
-  nutrition <slug> [--model]
+       [--model auto|local|claude] [--out patch.json] [--verbose]
+  revise <slug> "<request>" [--claude] [--model auto|local|claude]
+         [--out patch.json] [--verbose]
+  grams <slug> [--paste file] [--model] [--with auto|local|claude] [--dry-run]
+  nutrition <slug> [--model] [--with auto|local|claude]
   nutrition-backfill [--apply] [--limit N] [--resume] [--seed S]
   linked --scan [--slug s …] [--limit n] [--dry-run] [--llm auto|force|off]
   notes migrate [--dry-run]
@@ -273,8 +274,10 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   shopping merge <id> [--name <name>] [--amount <amount>] [--note <text>]
   shopping keep-apart <id> [--note <text>]
   shopping split <id>
-  shopping ask <id> --note "<note>" [--claude] [--model <m>] [--wait]
-  shopping tidy [--model <m>] [--original] [--wait] [--dry-run]
+  shopping ask <id> --note "<note>" [--claude]
+               [--model auto|local|claude|<m>] [--wait]
+  shopping tidy [--model auto|local|claude|<m>] [--original] [--wait]
+                [--dry-run]
   shopping tidy-models
   shopping suggestions [--run <id>] [--all]
   shopping accept <suggestion-id>
@@ -358,15 +361,17 @@ Environment:
                        first (default: it thinks — slower, measured better)
   RECIPE_LLM_CLAUDE_API_KEY
                        The Claude API's key beside a local model: \`revise
-                       --claude\` and the edit page's "Use Claude" (never
-                       ANTHROPIC_API_KEY); RECIPE_LLM_CLAUDE_MODEL picks the
-                       model (default claude-sonnet-5). Read from editor/.env.
-                       Since 61a also import --model claude, and Auto's
-                       Claude when the GPU is busy
+                       --claude\` (never ANTHROPIC_API_KEY);
+                       RECIPE_LLM_CLAUDE_MODEL picks the model (default
+                       claude-sonnet-5). Read from editor/.env. Since 61a
+                       also import --model claude, and Auto's Claude when
+                       the GPU is busy; since 61b every AI task's --model
+                       claude (fill, revise, grams/nutrition --with,
+                       shopping tidy/ask)
   RECIPE_GPU_BUSY_PROCESSES
                        Processes (comma separated) whose running makes the
-                       GPU busy for an Auto import (default parakeet-cli);
-                       read from editor/.env too
+                       GPU busy for Auto — an import, or (61b) another AI
+                       task (default parakeet-cli); read from editor/.env too
   RECIPE_LLM_API       ollama (default), openai (/v1/chat/completions) or
                        anthropic (the Claude API, /v1/messages)
   RECIPE_LLM_API_KEY   The Claude API's key (required with anthropic; never

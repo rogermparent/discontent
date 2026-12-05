@@ -343,4 +343,203 @@ transcription already follows the import's choice (61a).
 
 ### Results
 
+Branch `agent/61b-task-models`. No new MCP tool (59 / 45), no new job
+kind, no `indexVersion` change, no content-repo write.
+
+**What landed** (paths under `websites/recipe-website/editor/`):
+
+- **The tasks on the registry** — `AiTask` (`aiModels.ts`) is now
+  `import`, `fill`, `uses`, `edit`, `grams`, `nutrition`,
+  `alternatives`, `tidy`, `shopping` and `ask`. `modelsForTask(task)`
+  is the registry with the task's own local model (Db3);
+  `controller/llm/taskModel.ts` is the rest: `decideTaskModel` (the
+  request's `model`, else Settings' default, through `modelFor` — one
+  `model.choose` step in a job), `taskModelProblem` and `taskModelLabel`
+  (the checks and the "asking …" words before a job starts) and
+  `modelUsedOf`.
+- **Once per job** (Db2) — `kinds.ts`' `taskModelAsk(spec)` names each
+  task kind's task and choice, and `withTaskModel` (beside 61a's
+  `withImportModel`, both behind `withSpecModel`) decides at the job's
+  start and runs it inside `withChosenModel`. The task code reads the
+  choice: `chosenEditModel()` (Edit with AI, step uses, grams, nutrition,
+  the shopping asks), `taskLlmConfig()` (`client.ts`: fill's estimate and
+  uses, alternatives) and Tidy's own reading in `runShoppingTidy`; fill's
+  page re-read goes through `importLlmConfig`, which 61a already pointed
+  at the chosen model. The job's result carries `modelUsed` (use, model,
+  choice, from, why, reason; never a config or key).
+- **Every `chatJson` / `chatText` caller, audited:**
+
+  | Caller                                          | Task               | How it reads the model now                                |
+  | ----------------------------------------------- | ------------------ | --------------------------------------------------------- |
+  | `estimateTimes.ts` (fill's estimate)            | `fill`             | `taskLlmConfig()` in the fill job                         |
+  | `fillRecipe` → `importFromUrl` (re-read)        | `fill`             | `importLlmConfig()` → the job's choice                    |
+  | `suggestUses.ts` (fill's uses)                  | `fill`             | `taskLlmConfig()`; a local model still only when opted in |
+  | `suggestUses.ts` via `runUses`                  | `uses`             | `chosenEditModel()`, Claude first (Db4)                   |
+  | `askEdit.ts` `runEdit`                          | `edit`             | `chosenEditModel()`                                       |
+  | `gramsModel.ts`                                 | `grams`            | the handler's `chosenEditModel()`                         |
+  | `nutritionModel.ts`                             | `nutrition`        | the handler's `chosenEditModel()`                         |
+  | `detectChoices.ts`                              | `alternatives`     | `taskLlmConfig()`                                         |
+  | `shoppingTidy.ts`                               | `tidy`             | the job's choice (`tidyModelAsk` for its ids)             |
+  | `shoppingAsk.ts`                                | `shopping`         | `chosenEditModel()`                                       |
+  | `controller/ask/ask.ts`                         | `ask`              | the route's `decideTaskModel` (no job, Db6)               |
+  | `notesSelector.ts`                              | (inside an import) | the job's choice (61a review); inside a fill, the fill's  |
+  | `extractRecipe.ts`, `splitRecipes.ts`           | `import` (61a)     | `importLlmConfig()`                                       |
+  | `vision.ts` (`chatText`)                        | `import` (61a)     | `visionConfig()`                                          |
+  | `judge.ts`, intents `runner.ts`, `agent/job.ts` | the curator        | the run's own model (`curatorModelFor`) — unchanged (Db7) |
+
+  The measuring scripts (`scripts/measure-*.ts`, `agent-measure.ts`)
+  keep naming their model, as a measurement must.
+
+- **One Claude config** (Da7 done) — `editModels`, `curatorModels`,
+  `tidyModels` and so `notesSelector` take Claude from `claudeApiConfig`.
+  The curator's picker (local / import / claude) is unchanged and reads
+  it.
+- **Settings › Tools › "AI model for other tasks"** — `taskModel` in
+  editor settings beside `importModel`, read and written by
+  `importModelSetting.ts` (`readTaskModelSetting`,
+  `writeTaskModelSetting`, `taskModelProblem` — validated as imports'
+  is), saved by `saveTaskModelAction`; the card is `ImportModelSetting`
+  with `kind="task"` (test ids `task-model-*`), after "AI model for
+  imports". No per-task settings (Db1).
+- **The surfaces:**
+
+  | Surface                   | Control                                                                                                                     | Says who answered                                       |
+  | ------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+  | Edit with AI              | **Yes** — "Ask with" (`AiModelChoice`, from Settings) in place of "Use Claude", shown when both are here                    | the result line's "Read with … — why"; the job panel    |
+  | Shopping Tidy             | **Yes** — `TidyModelChoice` (Auto / Local / Claude, a "Local model" select when Tidy has several) in place of `ModelPicker` | the run's model, its `model.choose` step on `/jobs`     |
+  | Suggest step uses         | No (one button) — Settings, Claude first                                                                                    | the job panel's "Model: …" step                         |
+  | Fill gaps from the source | No (one button beside the fill strip)                                                                                       | the job panel's "Model: …" step and reason              |
+  | Add grams, Add nutrition  | No (one button in a crowded panel)                                                                                          | the status line: "… estimated by X. Read with … — why." |
+  | Look for alternatives     | No (one button above the steps)                                                                                             | the status line, the same words                         |
+  | Shopping merges' asks     | No (its "Use Claude" stays, an explicit Claude)                                                                             | the job                                                 |
+  | Ask (⌘K, `/search`)       | No (a question box)                                                                                                         | `modelUsed` on `/api/ask`'s answer                      |
+
+- **CLI** — `--model auto|local|claude` on `fill` and `revise` (`--claude`
+  stays, as `--model claude`); `--with auto|local|claude` on `grams` and
+  `nutrition`, whose `--model` already means "ask the model" (Db8);
+  `shopping tidy` and `shopping ask` take `auto|local|claude` beside
+  Tidy's named models. Each prints the "Read with … — why" line.
+- **HTTP** — an optional, strict `model` on `/api/recipe/<slug>/fill`,
+  `/edit` and `/api/ask`; `/grams` and `/nutrition`'s `model` takes `true`
+  (Settings' default, as before) or `auto|local|claude`;
+  `/api/shopping/tidy`'s `model` takes the three too, and the edit page's
+  and shopping page's actions take `model`. MCP: none of these tasks has a
+  tool, so nothing is new (59 / 45).
+- **Cost** — every Claude call in these jobs lands on its step and the
+  job's `meta.claude` (61a's `callClaude`), so Settings' spend line and
+  `/jobs`' tile count them; Edit with AI and the shopping asks also keep
+  their tokens and cost on the result. Ask (no job) keeps
+  `promptTokens` on its answer, as before.
+
+**Gates.** None run locally: MemAvailable was ~4.1–4.2 GB, under the
+contract's 6 GB, so CI is the gate.
+
+**Tests** (never a real model; stand-ins as 61a's are):
+
+- `test/taskModel.test.ts` — `modelsForTask` per task; `decideTaskModel`
+  for every task (Auto free / transcription running / no key), step uses
+  Claude first and the local model only opted in or chosen, a named model
+  strict with the task's words, Settings' Claude gone → fallback, nothing
+  set up → no decision; `taskModelLabel`; `modelUsedOf` and
+  `modelUsedWords`; Settings' field (read, write, refusals, the Save
+  action); `runSpec` of grams, nutrition, Edit with AI (the edit model;
+  a stored `backend: claude`), step uses, alternatives and a refused
+  Claude, each with its `model.choose` step or `modelUsed`; and the seams
+  (`taskModelAsk`, `tidyModelAsk`, `taskLlmConfig`, `chosenEditModel`).
+- `test/taskModelChoice.test.tsx` — jsdom: Edit with AI's "Ask with"
+  (from Settings, sends `model`, gone with one model), Tidy's control
+  (Auto / Local / Claude, the "Local model" select, disabled while a run
+  goes), `AiModelChoice`'s `disabled`.
+- `gramsRoute.test.ts`, `nutritionRoute.test.ts` — the model check stands
+  in (`taskModelProblem`); a named `model` reaches the job; `true` names
+  none.
+- Playwright — `shopping-tidy.spec.ts` reads the new control (Auto
+  checked, Local on qwen3:8b, Claude off with why; the walkthrough's axe
+  pass covers it); `import-model.spec.ts` adds Settings › Tools' "AI
+  model for other tasks" (Auto, Claude off with why, Save, a reload,
+  axe). Edit with AI's control needs both models, and the suite sets no
+  Claude key (Da8), so it is jsdom's.
+
+### Decisions
+
+- **Db1 — one default for the other tasks, no per-task settings.** One
+  card beside imports'. The pickers that existed moved onto
+  `AiModelChoice` and start from it: Edit with AI's "Use Claude" and
+  Tidy's model list. The shopping merges' "Use Claude" stays a plain
+  explicit Claude (no room for three choices in its note box).
+- **Db2 — once per job, as Da1.** Fill, step uses, Edit with AI, grams,
+  nutrition, alternatives, Tidy and the shopping asks decide at the
+  job's start, one `model.choose` step; a fill's re-read, estimate and
+  uses all read with it.
+- **Db3 — each task keeps its own local model.** Edit with AI, step uses,
+  grams, nutrition and the shopping asks: `RECIPE_LLM_EDIT_MODEL` (else
+  `RECIPE_LLM_MODEL`, 47i); fill, alternatives, Ask: `RECIPE_LLM_MODEL`;
+  Tidy: `RECIPE_LLM_TIDY_MODEL`'s local model, or the one its "Local
+  model" select names.
+- **Db4 — step uses stay Claude first (47g Dg2).** Auto reads them with
+  Claude wherever it is set up, with no look at the GPU, and with a local
+  model only when `RECIPE_LLM_USES` opts it in; Local chosen asks the
+  local model. Inside a fill, uses read with the fill's choice, a local
+  model still only when opted in (`--uses`).
+- **Db5 — `backend` stays readable.** A stored or posted
+  `backend: "claude"` is an explicit Claude; `backend: "local"` (47i's
+  "the default") is Settings' default; `model` wins over both.
+- **Db6 — Ask decides per request, with no job and no step.** It is no
+  job (43q); `/api/ask` calls `decideTaskModel` and answers `modelUsed`.
+  Auto's look is ~a `/api/ps` read on a loopback model, inside Ask's
+  own timeout.
+- **Db7 — the curator keeps its own model.** Its picker (local / import /
+  claude) and its loop, plan, judge and classify calls stay on the run's
+  model (58h); only its Claude config moved onto `claudeApiConfig`. A
+  local run's imports follow 61a's Da4.
+- **Db8 — `--with` on `grams` and `nutrition`.** Their `--model` is a
+  flag that already means "ask the model" (51f, 58b) and the skills
+  document it; `--with auto|local|claude` names the model and asks it.
+  Their HTTP `model` takes `true` or a choice, so one field serves both.
+- **Db9 — Tidy's ids still work.** A run's `model` may be `auto`, `local`
+  or `claude`, or one of Tidy's local models by name (a CLI run, a kept
+  run's `choice`, a card's ask); a name is Local on that model. A run
+  Settings started is marked `modelFrom: "settings"`, so its job reads
+  Settings as a default (Da3), not strictly. A caller that hands its own
+  list (`storedTidySpec`'s `configs`, the tests, a measurement) keeps
+  50b's rule.
+
+### Traps
+
+- **Tb1 — the task jobs ask `/api/ps` too (Ta4).** Auto reads the model
+  server before the first `/api/chat` in every task job now (and in
+  `/api/ask`); a stand-in that counts requests counts `/api/chat` only. A
+  stand-in that never answers `/api/ps` costs `PLACEMENT_TIMEOUT_MS`
+  (2 s) before the call.
+- **Tb2 — the routes' tests stand in `taskModelProblem`.** The suite has
+  no model, so the pre-job check refuses; `gramsRoute.test.ts` and
+  `nutritionRoute.test.ts` mock it as they mocked `editModelFor`.
+- **Tb3 — `storedTidySpec` with no `configs` reads the environment.** It
+  checks the choice on the registry (`process.env`), so a test that
+  passes its own `env` to `tidyModels` must pass `configs` too, as the
+  existing ones do.
+
+### Roger to confirm
+
+- **b01** — No per-task settings: one "AI model for other tasks" card;
+  Edit with AI and Tidy pick per run (Db1).
+- **b02** — Edit with AI's "Ask with" shows only where both the local
+  model and Claude are set up; "Try with Claude" after a refusal stays.
+- **b03** — Tidy's control is Auto / Local / Claude with a "Local model"
+  select where `RECIPE_LLM_TIDY_MODELS` offers more than one;
+  `RECIPE_LLM_TIDY_MODEL` now picks only which local model Local is —
+  the default choice is Settings' (Db9).
+- **b04** — Fill gaps, step uses, grams, nutrition, alternatives and Ask
+  have no control of their own; they follow Settings and say who read
+  ("Read with Claude (…) — GPU busy: …") in their status line or job
+  panel.
+- **b05** — Step uses stay Claude first under Auto (Db4), whatever the
+  GPU.
+- **b06** — `grams` and `nutrition` take `--with auto|local|claude`
+  rather than changing what their `--model` means (Db8).
+- **b07** — Ask looks at the GPU per question (Db6); with the GPU busy
+  and a key, a question goes to Claude (slower than warm qwen, ~1–3 s).
+- **b08** — The shopping merges' "Use Claude" stays a checkbox (an
+  explicit Claude), not three choices.
+
 ## Close-out

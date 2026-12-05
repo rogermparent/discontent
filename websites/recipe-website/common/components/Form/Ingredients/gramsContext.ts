@@ -28,6 +28,8 @@ export interface GramsAskOutcome {
   pending?: true;
   answers?: GramsAskAnswer[];
   model?: string;
+  /** 61b: who read it and why ("Read with Claude (…) — GPU busy: …"). */
+  readWith?: string;
   warnings?: string[];
   message?: string;
 }

@@ -19,11 +19,13 @@ import {
 import { gramsForRecipe } from "recipe-editor/controller/curation/gramsRecipe";
 import { ForbiddenError } from "recipe-editor/controller/curation/errors";
 import { parseInput } from "recipe-editor/controller/curation/schema";
+import { MODEL_CHOICES } from "recipe-editor/controller/llm/modelChoice";
 import { z } from "zod";
 
 const GramsBodySchema = z.strictObject({
   paste: z.string().max(20_000).optional(),
-  model: z.boolean().optional(),
+  /** 61b: `true`, Settings' default; or `auto`, `local`, `claude`. */
+  model: z.union([z.boolean(), z.enum(MODEL_CHOICES)]).optional(),
   dryRun: z.boolean().optional(),
 });
 

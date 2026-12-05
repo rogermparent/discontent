@@ -9,7 +9,10 @@ import {
   type ShoppingListState,
   type ShoppingPageActions,
   type ShoppingTidySurface,
+  type TidyModelControlProps,
 } from "recipe-website-common/components/ShoppingPage";
+import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
+import { TidyModelChoice, tidyChoiceWords } from "@/ai/TidyModelChoice";
 import {
   isShoppingTidyResult,
   type TidyModels,
@@ -186,6 +189,7 @@ export default function ShoppingWithModel({
   patchUrl,
   models,
   tidyModels,
+  tidyChoice,
   tidyRuns,
   list,
   listNamed,
@@ -199,6 +203,12 @@ export default function ShoppingWithModel({
   models: ShoppingModelsShown;
   /** 50b: the models a tidy run may pick (none: no "Tidy with the model"). */
   tidyModels?: TidyModels;
+  /**
+   * 61b: Tidy's model as Auto / Local / Claude on the shared registry —
+   * its local models by name and where the control starts (Settings'
+   * "AI model for other tasks").
+   */
+  tidyChoice?: { registry: PublicAiModels; locals: string[]; initial: string };
   /** 50c: the list's kept tidy runs, newest first, as the list reads them now. */
   tidyRuns?: TidyRunView[];
   /** 50d: the list's id — every ask and tidy run is about this list. */
@@ -230,6 +240,20 @@ export default function ShoppingWithModel({
       tidyModels && tidyModels.models.length > 0
         ? {
             models: tidyModels,
+            ...(tidyChoice
+              ? {
+                  initialModel: tidyChoice.initial,
+                  modelWords: (id: string) =>
+                    tidyChoiceWords(id, tidyChoice.registry),
+                  modelControl: (props: TidyModelControlProps) => (
+                    <TidyModelChoice
+                      registry={tidyChoice.registry}
+                      locals={tidyChoice.locals}
+                      {...props}
+                    />
+                  ),
+                }
+              : {}),
             ...(tidyRuns ? { runs: tidyRuns } : {}),
             start: (input) => startShoppingTidy({ ...(input as object), list }),
             follow: (job) => followTidy(job),
@@ -239,7 +263,7 @@ export default function ShoppingWithModel({
             ask: (input) => askShoppingTidy({ ...(input as object), list }),
           }
         : undefined,
-    [tidyModels, tidyRuns, list],
+    [tidyModels, tidyChoice, tidyRuns, list],
   );
   const surface = useMemo<ShoppingListsSurface>(
     () => ({

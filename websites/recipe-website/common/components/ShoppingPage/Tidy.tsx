@@ -7,7 +7,7 @@
  * original", the run's progress with its steps a click away, and the
  * earlier runs, one of which the walkthrough's cards come from.
  */
-import { useId, useSyncExternalStore } from "react";
+import { useId, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Cloud, Cpu } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
@@ -23,9 +23,26 @@ import type {
 import type { ShoppingLayerOp } from "../../util/shoppingLayers";
 import { runHistory } from "../../util/shoppingWalk";
 
+/** 61b: what the editor's model control is handed. */
+export interface TidyModelControlProps {
+  /** `auto`, `local`, `claude`, or one of Tidy's local models by name. */
+  value: string;
+  onChange(id: string): void;
+  disabled: boolean;
+}
+
 /** What the editor hands the page where it has a model (50b, 50c). */
 export interface ShoppingTidySurface {
   models: TidyModels;
+  /**
+   * 61b: the editor's own model control — Auto, Local or Claude, on the
+   * registry every AI task shares — in place of the list of models.
+   */
+  modelControl?: (props: TidyModelControlProps) => ReactNode;
+  /** 61b: where the control starts (Settings' "AI model for other tasks"). */
+  initialModel?: string;
+  /** 61b: a choice's words, for "Tidying with …". */
+  modelWords?: (id: string) => string;
   /** The kept runs when the page was read, newest first. */
   runs?: TidyRunView[];
   start(input: TidyStart): Promise<{ job?: string; message?: string }>;
@@ -168,6 +185,7 @@ function ModelPicker({
  */
 export function TidyControls({
   models,
+  modelControl,
   model,
   setModel,
   on,
@@ -179,6 +197,8 @@ export function TidyControls({
   pick,
 }: {
   models: TidyModels;
+  /** 61b: the editor's control, in place of `ModelPicker`. */
+  modelControl?: ShoppingTidySurface["modelControl"];
   model: string;
   setModel(id: string): void;
   on: TidyOn;
@@ -206,12 +226,16 @@ export function TidyControls({
         to leave off, combine or buy in store sizes. Nothing changes until you
         accept a card.
       </p>
-      <ModelPicker
-        models={models}
-        value={model}
-        onChange={setModel}
-        disabled={!!running}
-      />
+      {modelControl ? (
+        modelControl({ value: model, onChange: setModel, disabled: !!running })
+      ) : (
+        <ModelPicker
+          models={models}
+          value={model}
+          onChange={setModel}
+          disabled={!!running}
+        />
+      )}
       <fieldset className="flex flex-col gap-1">
         <legend className="text-xs font-semibold">Read</legend>
         {(

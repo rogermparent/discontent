@@ -45,7 +45,7 @@ export type {
   ShoppingAskProgressProps,
   ShoppingAskSurface,
 } from "./useShoppingAsk";
-export type { ShoppingTidySurface } from "./Tidy";
+export type { ShoppingTidySurface, TidyModelControlProps } from "./Tidy";
 export type { ShoppingListsSurface, ShoppingListAnswer } from "./ListSwitcher";
 
 const STORE_KEY = "shopping-store";

@@ -13,7 +13,14 @@ import { UsageError } from "../../controller/curation/errors";
 import type { NutritionRecipeResult } from "../../controller/curation/nutritionRecipe";
 import type { NutritionPanelData } from "recipe-website-common/util/nutritionLabel";
 import { formatWarnings } from "../output";
-import { booleanOption, type CommandDef } from "./types";
+import { modelUsedWords } from "recipe-website-common/util/modelUsed";
+import {
+  WITH_OPTION,
+  WITH_USAGE,
+  booleanOption,
+  withOption,
+  type CommandDef,
+} from "./types";
 
 /** The label as lines: "Calories  ≈ 420", indented as the panel indents. */
 export function labelLines(label: NutritionPanelData): string[] {
@@ -52,15 +59,21 @@ const NEED_TEXT = {
 
 export const nutritionCommand: CommandDef<NutritionRecipeResult> = {
   name: "nutrition",
-  usage: "recipes nutrition <slug> [--model]",
+  usage: `recipes nutrition <slug> [--model] ${WITH_USAGE}`,
   options: {
     model: { type: "boolean" },
+    ...WITH_OPTION,
   },
   async run({ backend, positionals, options }) {
     const slug = positionals[0];
     if (!slug) throw new UsageError("nutrition needs a slug.");
     return backend.nutritionForRecipe(slug, {
-      ...(booleanOption(options, "model") ? { model: true } : {}),
+      /* 61b: `--with` names the model and asks it, as `--model` does. */
+      ...(withOption(options)
+        ? { model: withOption(options) }
+        : booleanOption(options, "model")
+          ? { model: true }
+          : {}),
     });
   },
   format(result) {
@@ -80,6 +93,7 @@ export const nutritionCommand: CommandDef<NutritionRecipeResult> = {
             .map((line) => `${line.line}. ${line.text} (${line.why})`)
             .join("; ")}`
         : undefined,
+      result.modelUsed ? modelUsedWords(result.modelUsed) : undefined,
       result.suggested.length
         ? "the model suggests (not written; keep them on the edit page, Add nutrition):"
         : undefined,

@@ -24,6 +24,7 @@
  * `uses.steps`) and that as a patch `recipes update` takes. Nothing is written: the form's Save, or `update`, is the write.
  */
 import type { InstructionEntry } from "recipe-website-common/controller/types";
+import type { ModelUsed } from "recipe-website-common/util/modelUsed";
 import type { ImportedRecipe } from "recipe-website-common/util/importRecipeData";
 import {
   usesChanges,
@@ -99,6 +100,8 @@ export interface FillEstimate {
 export interface FillResult {
   /** The job that ran it: `recipes jobs show <job>` has its steps. */
   job?: string;
+  /** 61b: which model the job chose, and why (`withTaskModel`). */
+  modelUsed?: ModelUsed;
   slug: string;
   /** The link that was read. */
   url: string;
