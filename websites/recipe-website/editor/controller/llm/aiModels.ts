@@ -709,6 +709,22 @@ async function autoDecision(
   options: ModelForOptions,
 ): Promise<ModelDecision> {
   if (!local.available || !local.config) {
+    /* Db4: a Claude-first task (step uses) whose local model is gated off
+     * reads with Claude because it is Claude first, not for want of one. */
+    if (
+      options.claudeFirst &&
+      !models.claudeOnly &&
+      claude.available &&
+      claude.config
+    ) {
+      return {
+        ...base,
+        use: "claude",
+        config: claude.config,
+        why: "claude-first",
+        reason: "this task reads with Claude where it is set up (47g)",
+      };
+    }
     if (claude.available && claude.config) {
       return {
         ...base,

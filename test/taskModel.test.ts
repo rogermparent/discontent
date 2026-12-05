@@ -151,8 +151,15 @@ async function chosen(job: string) {
 
 const RECIPE = editValuesOfRecipe({
   name: "Pancakes",
-  ingredients: ["1 cup flour", "2 eggs", "1 cup milk"],
-  instructions: ["Whisk the eggs and milk.", "Stir in the flour."],
+  ingredients: [
+    { ingredient: "1 cup flour" },
+    { ingredient: "2 eggs" },
+    { ingredient: "1 cup milk" },
+  ],
+  instructions: [
+    { text: "Whisk the eggs and milk." },
+    { text: "Stir in the flour." },
+  ],
 });
 
 beforeEach(async () => {
