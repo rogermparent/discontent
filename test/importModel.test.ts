@@ -41,6 +41,16 @@ import { LOCAL_TOOL_TEXT } from "../websites/recipe-website/editor/controller/ag
 import type { CuratorBackend } from "../websites/recipe-website/editor/cli/backend/types";
 import { saveImportModelAction } from "../websites/recipe-website/editor/src/app/(editor)/(settings)/settings/tools/importModelActions";
 import { standInChat } from "../websites/recipe-website/editor/playwright/fixtures/llm/standInModel";
+import { runJob } from "../websites/recipe-website/editor/controller/jobs/run";
+import { runSpecInline } from "../websites/recipe-website/editor/controller/jobs/kinds";
+import { boardJob } from "../websites/recipe-website/editor/controller/jobs/views";
+import { IntentRun } from "../websites/recipe-website/editor/controller/agent/intents/runner";
+import {
+  CLASSIFY_SYSTEM,
+  settleIntent,
+} from "../websites/recipe-website/editor/controller/agent/intents/classify";
+import { chatJson } from "../websites/recipe-website/editor/controller/llm/client";
+import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 
 const MODEL_URL = "http://127.0.0.1:11434";
 const CLAUDE_URL = "https://api.anthropic.com/v1/messages";
@@ -263,6 +273,141 @@ describe("an import's model, end to end with stand-ins", () => {
     const result = await runSpec({ kind: "form-text", text: SCONES });
     expect(await stepData(result.job, "model.choose")).toBeUndefined();
     expect(calls).toEqual([]);
+  });
+});
+
+describe("a curator run on Claude: each call counted once (61a review)", () => {
+  const PLAN_SYSTEM = "61a review: a plan's schema-bound call.";
+
+  /* The plan's call answers `{"ok": true}`; the classify call an intent;
+   * the import's the stand-in's own answer. */
+  function stubClaudeRun() {
+    const fetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url !== CLAUDE_URL) {
+        return url.startsWith(MODEL_URL)
+          ? new Response(JSON.stringify({ models: [] }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            })
+          : new Response("not here", { status: 404 });
+      }
+      const body = JSON.parse(String(init?.body));
+      const answered =
+        body.system === PLAN_SYSTEM
+          ? { ok: true }
+          : body.system === CLASSIFY_SYSTEM
+            ? { intent: "mine", why: "a few words" }
+            : undefined;
+      calls.push("claude");
+      const reply = answered
+        ? {
+            type: "message",
+            role: "assistant",
+            model: body.model,
+            content: [{ type: "text", text: JSON.stringify(answered) }],
+            stop_reason: "end_turn",
+            usage: { input_tokens: IN_TOKENS, output_tokens: OUT_TOKENS },
+          }
+        : claudeAnswer(body);
+      return new Response(JSON.stringify(reply), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+
+  it("the run's plan and classify calls land in its usage, its import on meta.claude — /jobs adds them once", async () => {
+    stubClaudeRun();
+    const claude = aiModels().claude.config!;
+    const outcome = await runJob(
+      { kind: "agent", label: "61a review", spec: {}, tier: "interactive" },
+      async (job) => {
+        /* An ask no rule reads (`guessAsk`): one classify call. */
+        const ask = "something cozy for a rainy evening";
+        const classified = { calls: 0, usd: 0 };
+        await settleIntent("auto", ask, {
+          config: claude,
+          job,
+          chat: chatJson,
+          onUsage: ({ promptTokens = 0, outputTokens = 0 }) => {
+            classified.calls += 1;
+            classified.usd +=
+              (promptTokens * 2 + outputTokens * 10) / 1_000_000;
+          },
+        });
+        const run = new IntentRun({
+          ctx: { contentDirectory: "unused" } as CurationContext,
+          prompt: ask,
+          config: claude,
+          job,
+          tools: [],
+          hold: true,
+          onMessage: () => {},
+          onTurn: () => {},
+        });
+        try {
+          expect(
+            await run.json("plan", {
+              system: PLAN_SYSTEM,
+              user: "one plan call",
+              schema: { type: "object" },
+              schemaName: "plan",
+            }),
+          ).toEqual({ ok: true });
+        } finally {
+          run.close();
+        }
+        const before = calls.length;
+        const imported = await runSpecInline(
+          { kind: "form-text", text: SCONES, model: "claude" },
+          { job },
+        );
+        return {
+          imported,
+          importCalls: calls.length - before,
+          classified,
+          usage: {
+            ...run.usage,
+            costEstimateUsd:
+              Math.round(
+                ((run.usage.costEstimateUsd ?? 0) + classified.usd) * 1_000_000,
+              ) / 1_000_000,
+          },
+        };
+      },
+      { mirror: null },
+    );
+    const { imported, importCalls, classified, usage } = outcome.result;
+    expect(imported.recipe?.name).toBe("Model Scones");
+    expect(importCalls).toBeGreaterThan(0);
+    /* The classify call ran on Claude (no rule settled the ask). */
+    expect(classified.calls).toBe(1);
+    /* The plan's one call, in the run's usage. */
+    expect(usage).toMatchObject({
+      inputTokens: IN_TOKENS,
+      outputTokens: OUT_TOKENS,
+    });
+    /* meta.claude holds the import's calls only — not the plan's, not the
+     * classify call. */
+    const meta = await readJobMeta(jobsDirectory(), outcome.job);
+    expect(meta?.claude).toEqual({
+      calls: importCalls,
+      inputTokens: IN_TOKENS * importCalls,
+      outputTokens: OUT_TOKENS * importCalls,
+      costEstimateUsd:
+        Math.round(CALL_USD * importCalls * 1_000_000) / 1_000_000,
+    });
+    /* /jobs adds the run's usage (plan + classify) and the import's calls:
+     * every Claude call made, each once. */
+    const every = calls.length;
+    expect(every).toBe(importCalls + 2);
+    expect(boardJob({ ...meta!, result: { usage } }).costUsd).toBeCloseTo(
+      CALL_USD * every,
+      6,
+    );
   });
 });
 

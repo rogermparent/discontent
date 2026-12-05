@@ -7,8 +7,11 @@
  *
  * Per log, not per process: a curator run's imports run inside the run's
  * own job (`runSpecInline`), so their calls count on the run's meta. The
- * curator loop's own turns (`chatTools`) are not counted here — they are
- * the run's `usage` (44a), and the two never overlap.
+ * run's own model calls are not counted here — they are the run's `usage`
+ * (44a): the loop's turns go through `chatTools`, which never adds here,
+ * and a plan's classify, plan and judge calls go through `chatJson` with
+ * `countedByRun`, which `callClaude` leaves out of this total. `/jobs`
+ * adds the two (`boardJob`), so a call must land in exactly one of them.
  */
 import type { JobLog } from "./log";
 

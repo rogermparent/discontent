@@ -91,7 +91,11 @@ export default async function NewRecipe({
   /* 61a: a reader is the local model or Claude beside it (or the Pi's). */
   const models = aiModels();
   const anyReader = models.local.model ?? models.claude.model;
-  const anyVision = visionConfig()?.model ?? models.claude.model;
+  const envVision = visionConfig();
+  const anyVision = envVision?.model ?? models.claude.model;
+  /* 61a review: Photo mode offers Local only with a local vision model. */
+  const localVision =
+    models.local.available && !!envVision && envVision.api !== "anthropic";
 
   return (
     <PageMain>
@@ -107,6 +111,7 @@ export default async function NewRecipe({
         visionModel={anyVision}
         aiModels={publicAiModels(models)}
         modelDefault={modelDefault}
+        localVision={localVision}
       />
     </PageMain>
   );

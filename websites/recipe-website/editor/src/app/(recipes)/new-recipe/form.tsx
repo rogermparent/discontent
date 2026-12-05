@@ -231,6 +231,7 @@ export default function NewOrImportRecipeForm({
   visionModel: anyVision,
   aiModels,
   modelDefault,
+  localVision,
 }: {
   slug?: string;
   initialState: RecipeActionState | null;
@@ -259,7 +260,17 @@ export default function NewOrImportRecipeForm({
   aiModels?: PublicAiModels;
   /** 61a: Settings › Tools' "AI model for imports". */
   modelDefault?: ModelChoice;
+  /**
+   * 61a review: whether a local vision model is set up here — without one,
+   * Photo mode's "Read with" turns Local off (it would fail as `usage`).
+   */
+  localVision?: boolean;
 }) {
+  /* Pasting the text (36c; a fallback since 36d): controlled, so a failed
+   * import keeps it. */
+  const [mode, setMode] = useState<StartMode>("url");
+  const textMode = mode === "text";
+  const photoMode = mode === "photo";
   /*
    * 61a: which model reads the import — Auto, Local or Claude, from
    * Settings — posted as `model`. The hints below name the model it picks.
@@ -267,10 +278,16 @@ export default function NewOrImportRecipeForm({
   const [modelChoice, setModelChoice] = useState<ModelChoice>(() =>
     aiModels ? usableChoice(modelDefault, aiModels) : "auto",
   );
+  /* A photo import with no local vision model reads a Local choice as Auto
+   * (the control shows it off, and posts auto). */
+  const vision = photoMode ? localVision !== false : undefined;
+  const choice = aiModels
+    ? usableChoice(modelChoice, aiModels, vision)
+    : modelChoice;
   const llmModel =
-    (aiModels ? readerName(modelChoice, aiModels) : undefined) ?? anyReader;
+    (aiModels ? readerName(choice, aiModels, vision) : undefined) ?? anyReader;
   const visionModel =
-    modelChoice === "claude" && aiModels?.claude.available
+    choice === "claude" && aiModels?.claude.available
       ? aiModels.claude.model
       : anyVision;
   /* Neither model is set up: no control (the form reads as before 61a). */
@@ -473,11 +490,6 @@ export default function NewOrImportRecipeForm({
   const [forceLlm, setForceLlm] = useState(false);
   /* 50e: follow the recipes the page links to (on by default). */
   const [followLinked, setFollowLinked] = useState(true);
-  /* Pasting the text (36c; a fallback since 36d): controlled, so a failed
-   * import keeps it. */
-  const [mode, setMode] = useState<StartMode>("url");
-  const textMode = mode === "text";
-  const photoMode = mode === "photo";
   const [pastedText, setPastedText] = useState("");
   const [photoAsImage, setPhotoAsImage] = useState(false);
   const [photoNote, setPhotoNote] = useState<string>();
@@ -953,6 +965,7 @@ export default function NewOrImportRecipeForm({
                 name="model"
                 legend="Read with"
                 testId="import-model"
+                vision={vision}
                 hint={
                   mode === "url"
                     ? "This says which model reads; “Re-read with AI” says whether one reads a page that has recipe data (a page without it, a video, is always read)."

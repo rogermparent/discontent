@@ -124,6 +124,63 @@ describe("AiModelChoice", () => {
   });
 });
 
+describe("a photo import (61a review)", () => {
+  it("no local vision model: Local off with why, a Local choice posts as Auto, Auto is Claude", () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <form>
+        <AiModelChoice
+          models={BOTH}
+          value="local"
+          onChange={onChange}
+          name="model"
+          legend="Read with"
+          vision={false}
+        />
+      </form>,
+    );
+    const group = screen.getByRole("group", { name: "Read with" });
+    const local = within(group).getByRole("radio", { name: /^Local/ });
+    expect(local).toBeDisabled();
+    expect(local).not.toBeChecked();
+    expect(local).toHaveAccessibleDescription(
+      "Local is off: no local vision model here to read photos (RECIPE_LLM_VISION_MODEL in editor/.env).",
+    );
+    expect(within(group).getByRole("radio", { name: "Auto" })).toBeChecked();
+    expect(group).toHaveTextContent(
+      "Auto: Claude — no local vision model here to read photos.",
+    );
+    expect(new FormData(container.querySelector("form")!).get("model")).toBe(
+      "auto",
+    );
+    fireEvent.click(local);
+    expect(onChange).not.toHaveBeenCalledWith("local");
+  });
+
+  it("with a local vision model, Local stays on", () => {
+    render(
+      <AiModelChoice
+        models={BOTH}
+        value="local"
+        onChange={() => {}}
+        legend="Read with"
+        vision
+      />,
+    );
+    const local = screen.getByRole("radio", { name: /^Local/ });
+    expect(local).toBeEnabled();
+    expect(local).toBeChecked();
+  });
+
+  it("the helpers read `vision` the same way", () => {
+    expect(usableChoice("local", BOTH, false)).toBe("auto");
+    expect(usableChoice("local", BOTH, true)).toBe("local");
+    expect(usableChoice("local", BOTH)).toBe("local");
+    expect(readerName("auto", BOTH, false)).toBe("claude-sonnet-5");
+    expect(readerName("auto", BOTH, true)).toBe("qwen3:8b");
+  });
+});
+
 describe("the helpers", () => {
   it("usableChoice: a choice not set up here is Auto", () => {
     expect(usableChoice("claude", LOCAL_ONLY)).toBe("auto");

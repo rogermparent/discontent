@@ -33,6 +33,7 @@ import {
 } from "../websites/recipe-website/editor/controller/llm/agentContext";
 import type { LlmConfig } from "../websites/recipe-website/editor/controller/llm/client";
 import { importLlmConfig } from "../websites/recipe-website/editor/controller/llm/importWithLlm";
+import { notesModels } from "../websites/recipe-website/editor/controller/llm/notesSelector";
 import { memoryJobLog } from "../websites/recipe-website/editor/controller/jobs/log";
 import type { QueueSnapshot } from "../websites/recipe-website/editor/controller/jobs/queue";
 import {
@@ -343,6 +344,42 @@ describe("gpuBusy — Auto's look, in code", () => {
         }),
       }),
     ).toBeUndefined();
+  });
+
+  it("Ollama's /api/ps unanswered: its own VRAM is unknown, so the VRAM rule is not asked (61a review)", async () => {
+    let vramRead = false;
+    const full = {
+      vram: async () => {
+        vramRead = true;
+        return { usedBytes: 7_000_000_000, totalBytes: 8_573_157_376 };
+      },
+    };
+    /* 7 GB used, all of it maybe Ollama's own model: not busy. */
+    expect(
+      await gpuBusy(config, {
+        probes: probes({ ...full, loaded: async () => undefined }),
+      }),
+    ).toBeUndefined();
+    expect(vramRead).toBe(false);
+    /* A probe that throws reads the same. */
+    expect(
+      await gpuBusy(config, {
+        probes: probes({
+          ...full,
+          loaded: async () => {
+            throw new Error("ollama down");
+          },
+        }),
+      }),
+    ).toBeUndefined();
+    expect(vramRead).toBe(false);
+    /* Answered with nothing loaded: the 7 GB is another program's. */
+    expect(
+      await gpuBusy(config, {
+        probes: probes({ ...full, loaded: async () => [] }),
+      }),
+    ).toMatchObject({ cause: "vram" });
+    expect(vramRead).toBe(true);
   });
 });
 
@@ -658,6 +695,68 @@ describe("the chosen model, inside a job", () => {
         expect(visionConfig()?.model).toBe("qwen2.5vl:7b");
       },
     );
+  });
+
+  it("the notes selector asks only the chosen Claude, or none — never the local model Auto routed around (D2)", () => {
+    vi.stubEnv("RECIPE_LLM_API", "");
+    vi.stubEnv("RECIPE_LLM_URL", "http://127.0.0.1:11434");
+    vi.stubEnv("RECIPE_LLM_MODEL", "qwen3:8b");
+    vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "sk-ant-x");
+    const claude: LlmConfig = {
+      url: "https://api.anthropic.com",
+      model: "claude-sonnet-5",
+      api: "anthropic",
+      apiKey: "sk-ant-x",
+    };
+    /* Outside an import job: 47i's order, local then Claude. */
+    expect(Object.keys(notesModels()).sort()).toEqual(["claude", "local"]);
+    /* Auto chose Claude (the GPU busy), or Claude was asked for. */
+    expect(
+      withChosenModel({ use: "claude", config: claude }, () => notesModels()),
+    ).toEqual({ claude });
+    /* No model for this import: none for its notes either. */
+    expect(withChosenModel({ use: "none" }, () => notesModels())).toEqual({});
+    /* Local keeps 47i's order. */
+    expect(
+      Object.keys(
+        withChosenModel(
+          {
+            use: "local",
+            config: {
+              url: "http://127.0.0.1:11434",
+              model: "qwen3:8b",
+              api: "ollama",
+            },
+          },
+          () => notesModels(),
+        ),
+      ).sort(),
+    ).toEqual(["claude", "local"]);
+  });
+
+  it("on the Pi the chosen Claude is the environment's own: RECIPE_LLM_VISION_MODEL still reads the photos (61a review)", () => {
+    vi.stubEnv("RECIPE_LLM_API", "anthropic");
+    vi.stubEnv("RECIPE_LLM_API_KEY", "sk-ant-pi");
+    vi.stubEnv("RECIPE_LLM_URL", "");
+    vi.stubEnv("RECIPE_LLM_MODEL", "");
+    vi.stubEnv("RECIPE_LLM_VISION_MODEL", "claude-opus-5");
+    const pi = aiModels().claude.config!;
+    expect(pi.api).toBe("anthropic");
+    withChosenModel({ use: "claude", config: pi }, () => {
+      expect(visionConfig()).toEqual({ ...pi, model: "claude-opus-5" });
+    });
+    /* Unset, the Pi's photos read with its own model, as before. */
+    vi.stubEnv("RECIPE_LLM_VISION_MODEL", "");
+    withChosenModel({ use: "claude", config: pi }, () => {
+      expect(visionConfig()).toEqual(pi);
+    });
+    /* A Claude that is not the environment's own (another key) reads with
+     * its own model, whatever RECIPE_LLM_VISION_MODEL says. */
+    vi.stubEnv("RECIPE_LLM_VISION_MODEL", "claude-opus-5");
+    const other = { ...pi, apiKey: "sk-ant-other" };
+    withChosenModel({ use: "claude", config: other }, () => {
+      expect(visionConfig()).toBe(other);
+    });
   });
 
   it("a photo can be read before a job when only Claude reads pictures here", () => {

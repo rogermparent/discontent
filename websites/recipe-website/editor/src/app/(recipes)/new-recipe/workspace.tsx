@@ -25,6 +25,7 @@ export default function NewRecipeWorkspace({
   visionModel,
   aiModels,
   modelDefault,
+  localVision,
 }: {
   initialState: RecipeActionState | null;
   /** `/new-recipe?job=<id>` (37c): the form import to reopen or follow. */
@@ -41,6 +42,8 @@ export default function NewRecipeWorkspace({
   /** 61a: what the "Read with" control offers, and its default. */
   aiModels?: PublicAiModels;
   modelDefault?: ModelChoice;
+  /** 61a review: a local vision model is set up (Photo mode's Local). */
+  localVision?: boolean;
 }) {
   return (
     <RecipeFormFrame title="New recipe">
@@ -54,6 +57,7 @@ export default function NewRecipeWorkspace({
         visionModel={visionModel}
         aiModels={aiModels}
         modelDefault={modelDefault}
+        localVision={localVision}
       />
     </RecipeFormFrame>
   );

@@ -723,6 +723,14 @@ export interface ChatJsonRequest {
    * (`checkPlacement`, D6).
    */
   step?: StepHandle;
+  /**
+   * 61a review: the caller counts this call itself — a curator run's own
+   * plan, judge and classify calls land in the run's `usage` — so a Claude
+   * call leaves the job's `meta.claude` total alone, and the run's cost is
+   * never counted twice. An import inside the run passes nothing and counts
+   * on `meta.claude` as any import does.
+   */
+  countedByRun?: boolean;
 }
 
 /**
@@ -1586,15 +1594,17 @@ async function callClaude(
     ...(costEstimateUsd !== undefined ? { costEstimateUsd } : {}),
   });
   const log = request.step?.log ?? jobContext(request.job).log;
-  addClaudeUsage(log, {
-    ...(stats.promptTokens !== undefined
-      ? { inputTokens: stats.promptTokens }
-      : {}),
-    ...(stats.outputTokens !== undefined
-      ? { outputTokens: stats.outputTokens }
-      : {}),
-    ...(costEstimateUsd !== undefined ? { costEstimateUsd } : {}),
-  });
+  if (!request.countedByRun) {
+    addClaudeUsage(log, {
+      ...(stats.promptTokens !== undefined
+        ? { inputTokens: stats.promptTokens }
+        : {}),
+      ...(stats.outputTokens !== undefined
+        ? { outputTokens: stats.outputTokens }
+        : {}),
+      ...(costEstimateUsd !== undefined ? { costEstimateUsd } : {}),
+    });
+  }
   const stop = body.stop_reason;
   if (stop === "max_tokens") {
     throw new LlmError(

@@ -298,7 +298,10 @@ export class IntentRun {
     this.local = options.config.api !== "anthropic";
     if (this.local && options.numCtx) this.numCtx = options.numCtx;
     this.tools = new Map(options.tools.map((tool) => [tool.name, tool]));
-    this.chat = options.chat ?? chatJson;
+    /* 61a review: the run counts its own calls (`count`), so they stay out
+     * of the job's `meta.claude` — `/jobs` adds the two. */
+    const chat = options.chat ?? chatJson;
+    this.chat = (request) => chat({ ...request, countedByRun: true });
     this.preferredSites = options.preferredSites ?? [];
     this.renameTaken = options.renameTaken === true;
     if (options.followUp) this.followUp = options.followUp;

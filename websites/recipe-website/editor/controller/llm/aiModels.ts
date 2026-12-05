@@ -383,7 +383,11 @@ export async function gpuBusy(
   const loaded = here
     ? await probes.loaded(config).catch(() => undefined)
     : undefined;
-  if (here) {
+  /* 61a review (Da2: a failed probe is not busy): when Ollama's `/api/ps`
+   * does not answer, what it holds is unknown — its own model would count
+   * as another program's VRAM — so the VRAM rule is not asked at all. */
+  const ollamaUnread = config.api === "ollama" && loaded === undefined;
+  if (here && !ollamaUnread) {
     const vram = await probes.vram().catch(() => undefined);
     if (vram) {
       const ollamaHeld = (loaded ?? []).reduce(

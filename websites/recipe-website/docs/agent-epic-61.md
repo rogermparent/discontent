@@ -167,6 +167,55 @@ answered as `aiModels.test.ts` expects.
   Settings › Tools' card (Claude off, Save, the spend line, axe) and the
   form starting from the saved default.
 
+**Review fixes** (after the orchestrator's review, before push):
+
+- **Claude cost counted once.** A curator run's own plan, judge and
+  classify calls went through `chatJson` → `callClaude`, so they landed in
+  the run's `usage` **and** its `meta.claude`, and `/jobs` (`boardJob`,
+  which adds the two) counted them twice. `ChatJsonRequest.countedByRun`
+  now marks a call its caller counts itself: `IntentRun` passes it on every
+  call (its `json` and the judge), `settleIntent`'s classify call too, and
+  `callClaude` leaves such a call out of `meta.claude`. An import inside
+  the run passes nothing and counts there as any import does.
+  `jobs/claudeUsage.ts`' note now says which calls land where.
+- **The notes selector follows the job's model (D2).** `notesModels` —
+  reached from `withPageNotes` in every URL import — still asked
+  `editModels().local` first, so Auto → Claude with the GPU busy loaded
+  qwen on that GPU to learn a site's notes selector. Inside an import job
+  it now asks only the chosen Claude, none for `none`, and keeps 47i's
+  local-then-Claude order for Local.
+- **An unanswered `/api/ps` is not busy (Da2).** With Ollama not
+  answering, its own model's VRAM counted as another program's, so a
+  loaded model read as "busy". The VRAM rule is now skipped when an
+  Ollama `/api/ps` does not answer.
+- **Photo mode with no local vision model.** "Read with" took a `vision`
+  flag (the page's `localVision`): Local is off in Photo mode, saying why
+  ("no local vision model here to read photos"), a Local choice reads and
+  posts as Auto, and Auto's line says Claude reads the photos — instead of
+  the job failing as `usage`.
+- **The Pi's `RECIPE_LLM_VISION_MODEL`.** When the job's chosen Claude is
+  the environment's own (`RECIPE_LLM_API=anthropic`), `visionConfig` reads
+  on to `RECIPE_LLM_VISION_MODEL` as before 61a; a Claude beside a local
+  model reads photos with its own model.
+- **Audit: model calls inside an import job.** Every one now reads with
+  the job's chosen model: the extraction (`importLlmConfig`), a
+  several-recipe split and its one-dish question (handed the reading's
+  config), the photo transcription (`visionConfig`), the reading cache's
+  key and a video's comment fetch (`importLlmConfig`), and the notes
+  selector (fixed above). Linked recipes and a roundup's items are imports
+  in the same job. Fill gaps, step uses, grams, Add nutrition, look for
+  alternatives, Edit with AI and the shopping tasks are not reached from
+  an import (their own jobs, 61b's); the batch picker's commit note only
+  names the reader.
+
+New tests: `importModel.test.ts` (a Claude run's classify and plan calls
+in its `usage`, its import on `meta.claude`, `/jobs` adding each once),
+`aiModels.test.ts` (the notes selector's models per choice; `/api/ps`
+unanswered or throwing → the VRAM rule not asked; the Pi's vision model),
+`aiModelChoice.test.tsx` (Photo mode with and without a local vision
+model). No Playwright line: the suite sets no Claude key, so Photo mode
+with Claude and no local vision model can't be shown there (Da8).
+
 ### Decisions
 
 - **Da1 — decided once per job, at its start.** One `model.choose` step,
@@ -188,7 +237,8 @@ answered as `aiModels.test.ts` expects.
 
   1–3 only for a model on this machine (a loopback URL), as 40a's VRAM
   reading is; the queue whatever the host. A probe that fails is "not
-  busy".
+  busy" — and when Ollama's `/api/ps` does not answer, rule 2 is not
+  asked at all (its own model's VRAM is unknown).
 
 - **Da3 — explicit is strict, Settings falls back.** A `model` the request
   names that this editor can't use (Claude with no key, Local on the Pi, a
@@ -252,6 +302,9 @@ answered as `aiModels.test.ts` expects.
   own fields; hidden when no model is set up.
 - **a08** — The "AI model for imports" card sits right after "Local model"
   in Settings › Tools.
+- **a09** — Auto with no Claude key stays local, so the existing GPU
+  acquire hook (if configured) may still pause the transcription lane, as
+  before 61a.
 
 ### For 61b
 
@@ -270,7 +323,8 @@ The AI tasks still on their own model choice, to move onto `aiModels` /
   (50b), and its `ModelPicker`;
 - shopping merges — `llm/shoppingAsk.ts` (49b, `backend`);
 - look for alternatives — `llm/detectChoices.ts` (46f);
-- the notes selector — `llm/notesSelector.ts` (47j, its own Claude pick);
+- the notes selector — `llm/notesSelector.ts` (47j, its own Claude pick;
+  inside an import job it already follows the job's choice, 61a review);
 - Ask — `controller/ask/ask.ts` (43q);
 - the curator's own list — `curatorModels` (`agent/job.ts`), and the judge
   (`llm/judge.ts`) on the run's model.

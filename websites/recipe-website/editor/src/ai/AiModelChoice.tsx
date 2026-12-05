@@ -10,21 +10,43 @@ import {
   type ModelChoice,
 } from "recipe-editor/controller/llm/modelChoice";
 
+/** Why Local is off for photos (61a review): it has no vision model here. */
+export const NO_LOCAL_VISION_WHY =
+  "no local vision model here to read photos (RECIPE_LLM_VISION_MODEL in editor/.env)";
+
+/**
+ * The registry's entry for `choice` (none for Auto) — for a photo import
+ * (`vision` given), Local is off when no local vision model is set up, as
+ * `modelFor` would refuse it (`usage`).
+ */
+export function choiceEntry(
+  choice: ModelChoice,
+  models: PublicAiModels,
+  vision?: boolean,
+): PublicAiModels["local"] | undefined {
+  if (choice === "claude") return models.claude;
+  if (choice === "auto") return undefined;
+  return vision === false && models.local.available
+    ? { ...models.local, available: false, why: NO_LOCAL_VISION_WHY }
+    : models.local;
+}
+
 /** Whether `choice` can be picked here: Auto always, the others when set up. */
 export function choiceAvailable(
   choice: ModelChoice,
   models: PublicAiModels,
+  vision?: boolean,
 ): boolean {
-  if (choice === "auto") return true;
-  return (choice === "claude" ? models.claude : models.local).available;
+  return choiceEntry(choice, models, vision)?.available ?? true;
 }
 
 /** A choice that can be picked: `choice`, or Auto when it can't. */
 export function usableChoice(
   choice: ModelChoice | undefined,
   models: PublicAiModels,
+  vision?: boolean,
 ): ModelChoice {
-  return choice && choiceAvailable(choice, models) ? choice : "auto";
+  return choice && choiceAvailable(choice, models, vision) ? choice : "auto";
 }
 
 /**
@@ -32,8 +54,13 @@ export function usableChoice(
  * free and Claude when it is busy — or, where one of them is missing, what
  * it falls to.
  */
-export function autoWords(models: PublicAiModels): string {
+export function autoWords(models: PublicAiModels, vision?: boolean): string {
   if (models.claudeOnly) return "Claude — this editor has no local model";
+  if (vision === false && models.local.available) {
+    return models.claude.available
+      ? "Claude — no local vision model here to read photos"
+      : "no model here reads photos";
+  }
   if (!models.local.available) {
     return models.claude.available
       ? "Claude — no local model here"
@@ -48,9 +75,12 @@ export function autoWords(models: PublicAiModels): string {
 export function readerName(
   choice: ModelChoice,
   models: PublicAiModels,
+  vision?: boolean,
 ): string | undefined {
   if (choice === "claude") return models.claude.model;
   if (choice === "local") return models.local.model;
+  /* Auto on photos with no local vision model: Claude reads them. */
+  if (vision === false && models.local.available) return models.claude.model;
   return models.local.model ?? models.claude.model;
 }
 
@@ -65,6 +95,8 @@ const ICONS: Record<ModelChoice, typeof Cpu> = {
  * control beside "Re-read with AI", and Settings › Tools' default. Native
  * radios (one `name`, so a form posts the choice), a model that is not set
  * up here shown disabled with why, and what Auto does said under them.
+ * A photo import passes `vision`: without a local vision model, Local is
+ * off too, and a Local choice reads as Auto (61a review).
  */
 export function AiModelChoice({
   models,
@@ -73,6 +105,7 @@ export function AiModelChoice({
   name,
   legend,
   hint,
+  vision,
   testId = "ai-model-choice",
 }: {
   models: PublicAiModels;
@@ -83,13 +116,20 @@ export function AiModelChoice({
   legend: string;
   /** More under the options: how it reads with the form's other boxes. */
   hint?: ReactNode;
+  /**
+   * A photo import (61a review): whether a local vision model is set up
+   * here. `false` turns Local off, saying why. Absent: not a photo import.
+   */
+  vision?: boolean;
   testId?: string;
 }) {
   const id = useId();
   const groupName = name ?? `${id}-model`;
   const notes = MODEL_CHOICES.filter(
-    (choice) => !choiceAvailable(choice, models),
+    (choice) => !choiceAvailable(choice, models, vision),
   );
+  /* A choice that is off here reads (and posts) as Auto. */
+  const shown = usableChoice(value, models, vision);
   return (
     <fieldset
       className="my-1 flex flex-col gap-1 text-sm"
@@ -99,15 +139,10 @@ export function AiModelChoice({
       <legend className="mb-1 font-semibold">{legend}</legend>
       <div className="flex flex-wrap gap-2">
         {MODEL_CHOICES.map((choice) => {
-          const available = choiceAvailable(choice, models);
-          const checked = value === choice;
+          const entry = choiceEntry(choice, models, vision);
+          const available = entry?.available ?? true;
+          const checked = shown === choice;
           const Icon = ICONS[choice];
-          const entry =
-            choice === "claude"
-              ? models.claude
-              : choice === "local"
-                ? models.local
-                : undefined;
           return (
             <label
               key={choice}
@@ -146,10 +181,10 @@ export function AiModelChoice({
         })}
       </div>
       <p id={`${id}-auto`} className="text-muted-foreground">
-        Auto: {autoWords(models)}.
+        Auto: {autoWords(models, vision)}.
       </p>
       {notes.map((choice) => {
-        const entry = choice === "claude" ? models.claude : models.local;
+        const entry = choiceEntry(choice, models, vision);
         return (
           <p
             key={choice}
@@ -157,7 +192,7 @@ export function AiModelChoice({
             className="text-xs text-muted-foreground"
             data-testid={`${testId}-why-${choice}`}
           >
-            {MODEL_CHOICE_WORDS[choice]} is off: {entry.why}.
+            {MODEL_CHOICE_WORDS[choice]} is off: {entry?.why}.
           </p>
         );
       })}

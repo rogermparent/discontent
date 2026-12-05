@@ -114,10 +114,17 @@ export function visionConfig(
    * the Claude API reads the photos itself; a local choice is the
    * environment's vision model, as before. */
   const chosen = chosenModel();
-  if (chosen && chosen.use !== "local") {
-    return chosen.config?.api === "anthropic" ? chosen.config : undefined;
-  }
   const base = llmConfig(env);
+  if (chosen && chosen.use !== "local") {
+    const claude =
+      chosen.config?.api === "anthropic" ? chosen.config : undefined;
+    if (!claude) return undefined;
+    /* 61a review: the Pi's chosen Claude is the environment's own model
+     * (`RECIPE_LLM_API=anthropic`), whose `RECIPE_LLM_VISION_MODEL` still
+     * names the model that reads its photos (38g, Dg7) — read on below.
+     * Claude beside a local model reads them with its own model. */
+    if (!base || !sameModel(base, claude)) return claude;
+  }
   if (!base) return undefined;
   const override = env.TEST_MODE
     ? (globalThis as VisionGlobal).__discontentVisionModelOverride
@@ -127,6 +134,16 @@ export function visionConfig(
     envValue(env, VISION_MODEL_ENV) ??
     (base.api === "anthropic" ? base.model : undefined);
   return model ? { ...base, model } : undefined;
+}
+
+/** The same model on the same server with the same key. */
+function sameModel(a: LlmConfig, b: LlmConfig): boolean {
+  return (
+    a.api === b.api &&
+    a.url === b.url &&
+    a.model === b.model &&
+    a.apiKey === b.apiKey
+  );
 }
 
 /** How a photo is fitted for `config`'s server: 1024 px for a local GPU, 1568 px and ~1.15 MP for Claude (Dg7). */
