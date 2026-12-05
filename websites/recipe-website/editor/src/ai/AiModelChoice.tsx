@@ -165,7 +165,11 @@ export function AiModelChoice({
                 value={choice}
                 checked={checked && available}
                 disabled={!available}
-                onChange={() => onChange(choice)}
+                onChange={() => {
+                  /* A disabled radio never changes the choice, even when a
+                   * click reaches it (jsdom, an assistive tool). */
+                  if (available) onChange(choice);
+                }}
                 aria-describedby={available ? undefined : `${id}-${choice}-why`}
                 className="size-4 shrink-0 accent-primary"
               />

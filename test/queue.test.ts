@@ -1158,10 +1158,16 @@ describe("the GPU hooks (D6)", () => {
   });
 
   it("closes the spell and cancels the job when the CLI is interrupted (Ctrl-C)", async () => {
-    /* A model that takes the request and never answers. */
+    /* A model that takes the chat request and never answers. Anything
+     * else — Auto's look at `/api/ps` (61a) — is not Ollama here: a 404,
+     * read as "not busy". */
     let asked = 0;
-    const model = createServer(() => {
-      asked += 1;
+    const model = createServer((request, response) => {
+      if (request.url === "/api/chat") {
+        asked += 1;
+        return;
+      }
+      response.writeHead(404).end();
     });
     await new Promise<void>((done) => model.listen(0, "127.0.0.1", done));
     const { port } = model.address() as AddressInfo;

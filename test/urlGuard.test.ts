@@ -815,7 +815,10 @@ describe("the test allowance stays in tests", () => {
       if (outside) fetching.add(path);
     }
     /* `guardedFetch.ts` left the list in 47b: its `fetch` is the shared
-     * guard's now (`packages/url-guard/guardedFetch.ts`), which it wraps. */
+     * guard's now (`packages/url-guard/guardedFetch.ts`), which it wraps.
+     * `aiModels.ts` joined in 61a: Auto's look at Ollama's `/api/ps`, on
+     * the editor's own configured model server (as `client.ts`'s placement
+     * check), never a URL someone else chose. */
     expect([...fetching].sort()).toEqual(
       [
         "editor/cli/backend/http.ts",
@@ -826,6 +829,7 @@ describe("the test allowance stays in tests", () => {
         "editor/controller/instance/refresh.ts",
         "editor/controller/instance/siteSettings.ts",
         "editor/controller/instance/standing.ts",
+        "editor/controller/llm/aiModels.ts",
         "editor/controller/llm/client.ts",
       ].sort(),
     );

@@ -282,6 +282,12 @@ with Claude and no local vision model can't be shown there (Da8).
 - **Ta3 — the settings file is `resolve("settings")` from the process's
   cwd.** The editor and the CLI (`pnpm recipes` runs from `editor/`) share
   it; a test that names no `SETTINGS_DIRECTORY` reads none and gets Auto.
+- **Ta4 — Auto asks the model server first.** Before the `gpu` line, Auto
+  reads Ollama's `/api/ps` on a loopback model (`gpuBusy`), so a stand-in
+  server that counts every request sees one before the chat call — count
+  `/api/chat` only (`queue.test.ts`' Ctrl-C test). That fetch is on the
+  editor's own model server, so `aiModels.ts` joins `urlGuard.test.ts`'
+  list of files that call `fetch` directly.
 
 ### Roger to confirm
 
