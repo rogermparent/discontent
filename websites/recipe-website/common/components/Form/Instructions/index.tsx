@@ -1100,7 +1100,7 @@ export function InstructionsListInput({
         job: started.job,
         message: stale
           ? stale.trim()
-          : `Nothing found: ${outcome.model ?? "the model"} saw no alternatives here.${notes ? ` ${notes}` : ""}`,
+          : `Nothing found: ${outcome.model ?? "the model"} saw no alternatives here.${outcome.readWith ? ` ${outcome.readWith}.` : ""}${notes ? ` ${notes}` : ""}`,
       });
       return;
     }
@@ -1115,7 +1115,7 @@ export function InstructionsListInput({
       job: started.job,
       message: `${capitalized(outcome.model ?? "the model")} suggested ${
         found.length === 1 ? "a choice" : `${found.length} choices`
-      }: see the marked ${found.length === 1 ? "card" : "cards"} above the steps.${notes ? ` ${notes}` : ""}${stale}`,
+      }: see the marked ${found.length === 1 ? "card" : "cards"} above the steps.${outcome.readWith ? ` ${outcome.readWith}.` : ""}${notes ? ` ${notes}` : ""}${stale}`,
     });
     /* Focus moves to the card only from where the person left it: the look
      * button (disabled while it asked, so often `body`). Anywhere else they

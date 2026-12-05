@@ -175,4 +175,42 @@ test.describe("AI model for imports (61a)", () => {
         .getByRole("radio", { name: /^Local/ }),
     ).toBeChecked();
   });
+
+  /* 61b: the other AI tasks' default, beside imports', saved on its own. */
+  test("Settings › Tools › AI model for other tasks: Auto by default, Claude off with why, saved apart from imports'", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await signIn(page);
+    await page.goto("/settings/tools");
+    const card = page.getByTestId("task-model-setting");
+    const local = card.getByRole("radio", { name: /^Local/ });
+    await expectHydrated(local);
+    await expect(
+      card.getByRole("radio", { name: "Auto", exact: true }),
+    ).toBeChecked();
+    await expect(card.getByRole("radio", { name: /^Claude/ })).toBeDisabled();
+    await expect(
+      page.getByTestId("task-model-default-why-claude"),
+    ).toContainText("RECIPE_LLM_CLAUDE_API_KEY");
+    await expect(card.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    await local.check();
+    await card.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByTestId("task-model-status")).toHaveText(
+      "Saved: the other AI tasks use Local unless one asks otherwise.",
+    );
+    await expectNoViolations(page);
+
+    /* A reload keeps it; then Auto again, for the specs after this one. */
+    await page.goto("/settings/tools");
+    const again = page.getByTestId("task-model-setting");
+    await expectHydrated(again.getByRole("radio", { name: /^Local/ }));
+    await expect(again.getByRole("radio", { name: /^Local/ })).toBeChecked();
+    await again.getByRole("radio", { name: "Auto", exact: true }).check();
+    await again.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByTestId("task-model-status")).toHaveText(
+      "Saved: the other AI tasks use Auto unless one asks otherwise.",
+    );
+  });
 });

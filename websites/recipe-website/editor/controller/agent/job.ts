@@ -43,10 +43,9 @@ import type { CurationContext } from "../curation/context";
 import { UsageError } from "../curation/errors";
 import type { JobContext } from "../jobs/context";
 import {
-  ANTHROPIC_DEFAULT_URL,
-  DEFAULT_CLAUDE_MODEL,
   LLM_NUM_CTX,
   agentModelOverride,
+  claudeApiConfig,
   llmConfig,
   takesNewerWebTools,
   type LlmApi,
@@ -200,8 +199,8 @@ export function curatorModels(
   const base = llmConfig(env);
   if (!base) return {};
   if (base.api === "anthropic") return { claude: base, primary: "claude" };
-  const key = env[CURATOR_CLAUDE_KEY_ENV]?.trim();
-  const claudeModel = env[CURATOR_CLAUDE_MODEL_ENV]?.trim();
+  /* 61b: the registry's one Claude config (`claudeApiConfig`, 47i's key). */
+  const claude = claudeApiConfig(env);
   const agentModel =
     agentModelOverride(env) || env[CURATOR_LOCAL_MODEL_ENV]?.trim();
   return {
@@ -209,16 +208,7 @@ export function curatorModels(
     /* 51d (Dd2): the import model too, when the curator has its own. */
     ...(agentModel && agentModel !== base.model ? { import: base } : {}),
     primary: "local",
-    ...(key
-      ? {
-          claude: {
-            url: ANTHROPIC_DEFAULT_URL,
-            model: claudeModel || DEFAULT_CLAUDE_MODEL,
-            api: "anthropic" as const,
-            apiKey: key,
-          },
-        }
-      : {}),
+    ...(claude ? { claude } : {}),
   };
 }
 

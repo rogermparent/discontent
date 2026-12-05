@@ -75,6 +75,9 @@ import {
 } from "./client";
 import { claudeCostEstimate, dollarText, modelPrice } from "./cost";
 import { CLAUDE_KEY_ENV, editModels } from "./askEdit";
+import { chosenModel } from "./agentContext";
+import { isModelChoice } from "./modelChoice";
+import type { TaskModelAsk } from "./taskModel";
 import {
   TIDY_JSON_SCHEMA,
   checkTidyAnswer,
@@ -225,6 +228,59 @@ export async function readTidyModels(
   return tidyModels(env, await installedModels(env));
 }
 
+/**
+ * 61b: a run's `model` as the registry reads it (`withTaskModel`):
+ * `auto`, `local` or `claude` — Local being `localModel` when it names one
+ * of Tidy's models, else Tidy's default local one (`RECIPE_LLM_TIDY_MODEL`,
+ * else `RECIPE_LLM_MODEL`) — or a named local model as before (Local, that
+ * model). Unset: Settings' "AI model for other tasks". A name this editor
+ * doesn't offer is a Local that is not there (`usage`, Da3).
+ */
+export async function tidyModelAsk(
+  id: string | undefined,
+  localModel?: string,
+  env: NodeJS.ProcessEnv = process.env,
+  fromSettings = false,
+): Promise<TaskModelAsk> {
+  const configs = tidyModels(env);
+  const localOf = (name: string | undefined) => {
+    const config = name ? configs.configs.get(name) : undefined;
+    return config && config.api !== "anthropic" ? config : undefined;
+  };
+  const fallback = configs.choices.models.find(
+    (each) => each.api === "local" && each.default,
+  );
+  const defaultLocal =
+    localOf(localModel) ??
+    localOf(fallback?.id) ??
+    localOf(configs.choices.models.find((each) => each.api === "local")?.id);
+  if (id === undefined || isModelChoice(id)) {
+    return {
+      task: "tidy",
+      ...(id && !fromSettings ? { choice: id } : {}),
+      ...(defaultLocal ? { local: defaultLocal } : {}),
+    };
+  }
+  const named = localOf(id);
+  if (named) return { task: "tidy", choice: "local", local: named };
+  const { modelsForTask } = await import("./aiModels");
+  const models = modelsForTask("tidy", { env });
+  const found = tidyConfigFor(configs, id);
+  return {
+    task: "tidy",
+    choice: "local",
+    models: {
+      ...models,
+      local: {
+        ...models.local,
+        available: false,
+        why:
+          "problem" in found ? found.problem : `"${id}" is not a local model`,
+      },
+    },
+  };
+}
+
 /** The config a choice runs on, or why there is none. */
 export function tidyConfigFor(
   configs: TidyConfigs,
@@ -262,8 +318,18 @@ export interface ShoppingTidySpec {
   task: "tidy" | "revise";
   contentDirectory: string;
   author?: { name: string; email: string };
-  /** The choice's id. */
+  /**
+   * The choice's id: `auto`, `local` or `claude` (61b), or one of Tidy's
+   * local models by name (50b's ids, still taken).
+   */
   model: string;
+  /** 61b: with `auto` or `local`, which of Tidy's local models. */
+  localModel?: string;
+  /**
+   * 61b: `model` is Settings' "AI model for other tasks", as it was when
+   * the run started — the job reads Settings again, not strictly (Da3).
+   */
+  modelFrom?: "settings";
   on: TidyOn;
   rows: TidyPromptRow[];
   recipes: TidyRecipeSteps[];
@@ -450,10 +516,41 @@ export async function storedTidySpec(
 ): Promise<ShoppingTidySpec> {
   const { readShopping, readTidyRuns } = await import("../curation/shopping");
   const { readInventory } = await import("../curation/inventory");
-  const choices = configs ?? (await readTidyModels());
-  const chosen = tidyConfigFor(choices, input.model);
-  if ("problem" in chosen) {
-    throw new UsageError(`Nothing was asked: ${chosen.problem}.`);
+  /* 61b: Auto, Local or Claude — or none, Settings' "AI model for other
+   * tasks" — is checked here and decided by the job (`model.choose`); a
+   * named model (50b's ids) is checked as before. */
+  let chosen: { id: string; fromSettings?: true };
+  /* `configs` given (a test, a measurement): its own list decides, as before. */
+  if (
+    configs === undefined &&
+    (input.model === undefined || isModelChoice(input.model))
+  ) {
+    const [{ taskModelProblem }, { modelsForTask }, { readTaskModelSetting }] =
+      await Promise.all([
+        import("./taskModel"),
+        import("./aiModels"),
+        import("./importModelSetting"),
+      ]);
+    const ask = await tidyModelAsk(input.model, input.localModel);
+    const problem = taskModelProblem(
+      "tidy",
+      input.model,
+      ask.models ??
+        modelsForTask("tidy", ask.local ? { local: ask.local } : {}),
+    );
+    if (problem) throw new UsageError(`Nothing was asked: ${problem}.`);
+    chosen = input.model
+      ? { id: input.model }
+      : { id: await readTaskModelSetting(), fromSettings: true };
+  } else {
+    const named = tidyConfigFor(
+      configs ?? (await readTidyModels()),
+      input.model,
+    );
+    if ("problem" in named) {
+      throw new UsageError(`Nothing was asked: ${named.problem}.`);
+    }
+    chosen = { id: named.id };
   }
   const on = input.on ?? "current";
   const [list, inventory, runs] = await Promise.all([
@@ -498,6 +595,10 @@ export async function storedTidySpec(
     ...(ctx.author ? { author: ctx.author } : {}),
     ...(list.list.main ? {} : { list: list.list.id }),
     model: chosen.id,
+    ...(chosen.fromSettings ? { modelFrom: "settings" as const } : {}),
+    ...(input.localModel && isModelChoice(chosen.id)
+      ? { localModel: input.localModel }
+      : {}),
     on,
     rows,
     recipes: recipeStepsOf(recipes),
@@ -814,7 +915,16 @@ export async function runShoppingTidy(
       ...numbers,
       ...(leftOut?.length ? { leftOut } : {}),
     }) as ShoppingTidyResult;
-  const chosen = tidyConfigFor(configs ?? tidyModels(env), spec.model);
+  /* 61b: the job's `model.choose` (`withTaskModel`), else the id as before. */
+  const taken = chosenModel();
+  const chosen = taken
+    ? taken.config
+      ? {
+          id: taken.use === "claude" ? CLAUDE_CHOICE : taken.config.model,
+          config: taken.config,
+        }
+      : { problem: taken.reason ?? "no model is set up in this editor" }
+    : tidyConfigFor(configs ?? tidyModels(env), spec.model);
   if ("problem" in chosen) return fail(chosen.problem);
   const { config } = chosen;
   const label =

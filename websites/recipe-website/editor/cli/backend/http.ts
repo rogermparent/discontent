@@ -516,6 +516,7 @@ export function createHttpBackend({
               ? { uses: options.uses }
               : {}),
             ...(options.usesAll === true ? { usesAll: true } : {}),
+            ...(options.model ? { model: options.model } : {}),
           },
         },
       );
@@ -584,6 +585,7 @@ export function createHttpBackend({
           body: {
             request: options.request,
             ...(options.claude ? { claude: true } : {}),
+            ...(options.model ? { model: options.model } : {}),
           },
         },
       );

@@ -18,10 +18,12 @@ import {
 import { nutritionForRecipe } from "recipe-editor/controller/curation/nutritionRecipe";
 import { ForbiddenError } from "recipe-editor/controller/curation/errors";
 import { parseInput } from "recipe-editor/controller/curation/schema";
+import { MODEL_CHOICES } from "recipe-editor/controller/llm/modelChoice";
 import { z } from "zod";
 
 const NutritionBodySchema = z.strictObject({
-  model: z.boolean().optional(),
+  /** 61b: `true`, Settings' default; or `auto`, `local`, `claude`. */
+  model: z.union([z.boolean(), z.enum(MODEL_CHOICES)]).optional(),
 });
 
 export async function POST(

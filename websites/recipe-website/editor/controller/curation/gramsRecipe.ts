@@ -28,6 +28,8 @@ import {
 import { gramsTableOf } from "recipe-website-common/util/gramsBank";
 import { plainLine } from "recipe-website-common/components/Form/Ingredients/ingredientRows";
 import type { GramsModelLine, GramsModelResult } from "../llm/gramsModel";
+import type { ModelUsed } from "recipe-website-common/util/modelUsed";
+import type { ModelChoice } from "../llm/modelChoice";
 import type { CurationContext } from "./context";
 import { readGramsBankChecked } from "./conversions";
 import { getRecipe, updateRecipe } from "./recipes";
@@ -35,8 +37,12 @@ import { getRecipe, updateRecipe } from "./recipes";
 export interface GramsRecipeOptions {
   /** A pasted metric list (the CLI's `--paste file`). */
   paste?: string;
-  /** Ask the model for what the paste and the bank leave: suggested, never written. */
-  model?: boolean;
+  /**
+   * Ask the model for what the paste and the bank leave: suggested, never
+   * written. 61b: `auto`, `local` or `claude` asks with that choice (the
+   * CLI's `--with`, the route's `model`); `true`, Settings' default.
+   */
+  model?: boolean | ModelChoice;
   /** Say what would change; write nothing. */
   dryRun?: boolean;
 }
@@ -83,6 +89,8 @@ export interface GramsRecipeResult {
   dryRun?: true;
   /** Who the model step asked. */
   model?: string;
+  /** 61b: which model the job chose, and why. */
+  modelUsed?: ModelUsed;
   /** The model step's job. */
   job?: string;
   warnings: string[];
@@ -109,6 +117,7 @@ export async function gramsForRecipe(
     : [];
   const problems = new Map<number, string>();
   let model: string | undefined;
+  let modelUsed: ModelUsed | undefined;
   let job: string | undefined;
   if (options.model && plan.left.length > 0) {
     const asked = plan.left.map((line) => ({
@@ -117,12 +126,18 @@ export async function gramsForRecipe(
     }));
     const answer = seams.askModel
       ? await seams.askModel(asked)
-      : await askTheModel(ctx, slug, asked);
+      : await askTheModel(
+          ctx,
+          slug,
+          asked,
+          typeof options.model === "string" ? options.model : undefined,
+        );
     if ("problem" in answer) {
       warnings.push(`The model wasn't asked: ${answer.problem}.`);
     } else {
       job = answer.job;
       model = answer.model;
+      modelUsed = answer.modelUsed;
       warnings.push(...answer.warnings);
       for (const each of answer.answers) {
         if (each.grams === undefined) {
@@ -171,6 +186,7 @@ export async function gramsForRecipe(
     unmatched: plan.unmatched,
     had: plan.had.length,
     ...(model ? { model } : {}),
+    ...(modelUsed ? { modelUsed } : {}),
     ...(job ? { job } : {}),
     warnings,
   };
@@ -205,29 +221,34 @@ export async function gramsForRecipe(
   return { ...base, lines: still.map(lineOf), changed, written: true };
 }
 
-/** The `grams` job on the edit model (47i's choice), or why nobody is asked. */
+/**
+ * The `grams` job on `choice` (61b: unset, Settings' "AI model for other
+ * tasks"), the edit model the local one (47i's), or why nobody is asked.
+ */
 async function askTheModel(
   ctx: CurationContext,
   slug: string,
   lines: GramsModelLine[],
+  choice: ModelChoice | undefined,
 ): Promise<(GramsModelResult & { job?: string }) | { problem: string }> {
   const { corpusOf, runSpec } = await import("../jobs/kinds");
-  const { editModelFor } = await import("../llm/askEdit");
-  const chosen = editModelFor(undefined);
-  if ("problem" in chosen) return { problem: chosen.problem };
+  const { taskModelProblem } = await import("../llm/taskModel");
+  const problem = taskModelProblem("grams", choice);
+  if (problem) return { problem };
   const answer = await runSpec(
     {
       kind: "grams",
       ...corpusOf(ctx),
       slug,
       lines,
-      backend: chosen.backend,
+      ...(choice ? { model: choice } : {}),
     },
     { ctx },
   );
   return {
     answers: answer.answers,
     ...(answer.model ? { model: answer.model } : {}),
+    ...(answer.modelUsed ? { modelUsed: answer.modelUsed } : {}),
     warnings: answer.warnings,
     ...(answer.job ? { job: answer.job } : {}),
   };

@@ -17,16 +17,25 @@ import { readFile } from "node:fs/promises";
 import { UsageError } from "../../controller/curation/errors";
 import type { GramsRecipeResult } from "../../controller/curation/gramsRecipe";
 import { formatWarnings } from "../output";
-import { booleanOption, stringOption, type CommandDef } from "./types";
+import { modelUsedWords } from "recipe-website-common/util/modelUsed";
+import {
+  WITH_OPTION,
+  WITH_USAGE,
+  booleanOption,
+  stringOption,
+  withOption,
+  type CommandDef,
+} from "./types";
 
 const SOURCE_TEXT = { paste: "pasted", bank: "bank", model: "≈ model" };
 
 export const gramsCommand: CommandDef<GramsRecipeResult> = {
   name: "grams",
-  usage: "recipes grams <slug> [--paste file] [--model] [--dry-run]",
+  usage: `recipes grams <slug> [--paste file] [--model] ${WITH_USAGE} [--dry-run]`,
   options: {
     paste: { type: "string" },
     model: { type: "boolean" },
+    ...WITH_OPTION,
     "dry-run": { type: "boolean" },
   },
   write: true,
@@ -46,7 +55,12 @@ export const gramsCommand: CommandDef<GramsRecipeResult> = {
     }
     return backend.gramsForRecipe(slug, {
       ...(paste !== undefined ? { paste } : {}),
-      ...(booleanOption(options, "model") ? { model: true } : {}),
+      /* 61b: `--with` names the model and asks it, as `--model` does. */
+      ...(withOption(options)
+        ? { model: withOption(options) }
+        : booleanOption(options, "model")
+          ? { model: true }
+          : {}),
       ...(booleanOption(options, "dry-run") ? { dryRun: true } : {}),
     });
   },
@@ -78,6 +92,7 @@ export const gramsCommand: CommandDef<GramsRecipeResult> = {
         : undefined,
       result.had ? `${result.had} line(s) gave grams already` : undefined,
       result.model ? `model: ${result.model}` : undefined,
+      result.modelUsed ? modelUsedWords(result.modelUsed) : undefined,
       ...formatWarnings(result.warnings),
       result.job ? `job: ${result.job}` : undefined,
     ]

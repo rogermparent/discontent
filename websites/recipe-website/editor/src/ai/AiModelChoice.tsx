@@ -106,6 +106,7 @@ export function AiModelChoice({
   legend,
   hint,
   vision,
+  disabled = false,
   testId = "ai-model-choice",
 }: {
   models: PublicAiModels;
@@ -121,6 +122,8 @@ export function AiModelChoice({
    * here. `false` turns Local off, saying why. Absent: not a photo import.
    */
   vision?: boolean;
+  /** 61b: the whole choice is off for now (Tidy while a run is going). */
+  disabled?: boolean;
   testId?: string;
 }) {
   const id = useId();
@@ -134,6 +137,7 @@ export function AiModelChoice({
     <fieldset
       className="my-1 flex flex-col gap-1 text-sm"
       data-testid={testId}
+      disabled={disabled}
       aria-describedby={`${id}-auto${hint ? ` ${id}-hint` : ""}`}
     >
       <legend className="mb-1 font-semibold">{legend}</legend>
@@ -168,7 +172,7 @@ export function AiModelChoice({
                 onChange={() => {
                   /* A disabled radio never changes the choice, even when a
                    * click reaches it (jsdom, an assistive tool). */
-                  if (available) onChange(choice);
+                  if (available && !disabled) onChange(choice);
                 }}
                 aria-describedby={available ? undefined : `${id}-${choice}-why`}
                 className="size-4 shrink-0 accent-primary"

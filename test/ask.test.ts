@@ -775,6 +775,7 @@ describe("POST /api/ask", () => {
       ),
     );
     const request = new AbortController();
+    const started = Date.now();
     const answering = withModel(async () => {
       const response = post(
         { question: "what can I make" },
@@ -786,9 +787,46 @@ describe("POST /api/ask", () => {
     });
     const response = await answering;
     expect(seen.every((signal) => signal.aborted)).toBe(true);
+    /* 61b review (Db6): Auto's `/api/ps` read stops with the request too,
+     * not at its own 2 s bound. */
+    expect(Date.now() - started).toBeLessThan(1_500);
     /* Nobody reads it; still the fallback, never a 500. */
     expect(response.status).toBe(200);
     expect((await response.json()).fallback).toMatchObject({ code: "model" });
+  });
+
+  /* 61b review (Db10): spending the Claude API needs a write token, as
+   * `/grams` and `/nutrition` have it. */
+  it("a read token may not spend the Claude API: `model: claude` is 403, and its Auto never routes to Claude", async () => {
+    const token = await mint("read");
+    signIn(false);
+    /* No local model and a Claude key: Auto would be Claude. */
+    vi.stubEnv("RECIPE_LLM_URL", "");
+    vi.stubEnv("RECIPE_LLM_API", "");
+    vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "sk-ant-test");
+    /* Settings' default: none saved (Auto). */
+    vi.stubEnv("SETTINGS_DIRECTORY", join(contentDirectory, "no-settings"));
+    try {
+      const calls = stubModel({ page: "search", q: "tag:sour" });
+      const refused = await post(
+        { question: "something sour", model: "claude" },
+        { token },
+      );
+      expect(refused.status).toBe(403);
+      expect((await refused.json()).error.code).toBe("forbidden");
+      const auto = await post({ question: "something sour" }, { token });
+      expect(auto.status).toBe(200);
+      const body = await auto.json();
+      expect(body.fallback).toMatchObject({ code: "unconfigured" });
+      expect(body.modelUsed).toMatchObject({
+        use: "none",
+        reason:
+          "no local model here, and a read-only API token can't spend the Claude API",
+      });
+      expect(calls).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("reads the site, asks the model, writes nothing", async () => {

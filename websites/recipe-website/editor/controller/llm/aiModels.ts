@@ -38,9 +38,12 @@
  *
  * ## Tasks
  *
- * 61a has one task, `import` (every kind: a page, pasted text, a video, a
- * photo). 61b moves the other AI tasks (fill gaps, Add nutrition, step
- * uses, Edit with AI, Tidy, grams) onto this registry.
+ * 61a's task is `import` (every kind: a page, pasted text, a video, a
+ * photo). 61b moved the other AI tasks onto this registry (`AiTask`): fill
+ * gaps, step uses, Edit with AI, grams, Add nutrition, look for
+ * alternatives, the shopping list's Tidy and asks, and Ask. Each keeps its
+ * own local model (`modelsForTask`, 61b Db3) and reads Settings' "AI model
+ * for other tasks" when its request doesn't say (`taskModel.ts`).
  */
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
@@ -68,8 +71,57 @@ import {
 
 export { AUTO_BUSY_WAIT_MS } from "./modelChoice";
 
-/** What an AI task is (61a: imports; 61b adds the others). */
-export type AiTask = "import";
+/** What an AI task is (61a: imports; 61b the others). */
+export type AiTask =
+  | "import"
+  /** Fill gaps from the source (45b): the page re-read and the estimate. */
+  | "fill"
+  /** What each step uses (47g): the edit box's "Suggest step uses". */
+  | "uses"
+  /** Edit with AI (47i). */
+  | "edit"
+  /** Add grams' "Ask the model for the rest" (51f). */
+  | "grams"
+  /** Add nutrition's "Ask the model for the missing" (58b). */
+  | "nutrition"
+  /** Look for alternatives with the model (46f). */
+  | "alternatives"
+  /** The shopping list's "Tidy with the model" (50b). */
+  | "tidy"
+  /** The shopping list's asks about merges (49b). */
+  | "shopping"
+  /** Ask (43q): a question becomes a page. */
+  | "ask";
+
+/** What a task does, for "Claude can't …" (61b). */
+export const AI_TASK_DOING: Readonly<Record<AiTask, string>> = {
+  import: "read this import",
+  fill: "fill this recipe's gaps",
+  uses: "read what each step uses",
+  edit: "answer this request",
+  grams: "weigh these lines",
+  nutrition: "read these nutrients",
+  alternatives: "look for alternatives",
+  tidy: "tidy this list",
+  shopping: "answer about this list",
+  ask: "answer this question",
+};
+
+/**
+ * 47i's own local model for the small edit tasks (`RECIPE_LLM_EDIT_MODEL`
+ * on `RECIPE_LLM_URL`'s server, default `RECIPE_LLM_MODEL`): Edit with AI,
+ * step uses, grams, nutrition and the shopping list's asks (61b Db3).
+ */
+export const EDIT_MODEL_ENV = "RECIPE_LLM_EDIT_MODEL";
+
+/** The tasks whose local model is 47i's edit model (Db3). */
+export const EDIT_MODEL_TASKS: ReadonlySet<AiTask> = new Set<AiTask>([
+  "edit",
+  "uses",
+  "grams",
+  "nutrition",
+  "shopping",
+]);
 
 export type AiModelId = "local" | "claude";
 
@@ -102,6 +154,13 @@ export interface PublicAiModels {
 
 /** Why there is no Claude here (the form's and Settings' words). */
 export const NO_CLAUDE_WHY = `no Claude API key in this editor (${CLAUDE_BESIDE_KEY_ENV} in editor/.env)`;
+
+/**
+ * 61b review (Db10): why Claude is not asked for a caller that may not
+ * spend it — a read-scoped API token on `/api/ask`, `/fill` or `/edit`.
+ */
+export const READ_ONLY_CLAUDE_WHY =
+  "a read-only API token can't spend the Claude API";
 
 /** Why there is no local model on a Claude-only editor (the Pi). */
 export const CLAUDE_ONLY_WHY =
@@ -154,6 +213,38 @@ export function publicAiModels(models: AiModels = aiModels()): PublicAiModels {
     local: strip(models.local),
     claude: strip(models.claude),
     claudeOnly: models.claudeOnly,
+  };
+}
+
+/**
+ * The models `task` reads with (61b Db3): the registry, its local entry
+ * swapped for the task's own local model — `local` when the caller names
+ * one (Tidy's picked model), else the edit model for `EDIT_MODEL_TASKS`,
+ * else the environment's. The Claude entry is the registry's, always.
+ */
+export function modelsForTask(
+  task: AiTask,
+  {
+    env = process.env,
+    local,
+    models = aiModels(env),
+  }: { env?: NodeJS.ProcessEnv; local?: LlmConfig; models?: AiModels } = {},
+): AiModels {
+  const base = models.local.config;
+  if (!models.local.available || !base) return models;
+  const edit = EDIT_MODEL_TASKS.has(task)
+    ? env[EDIT_MODEL_ENV]?.trim()
+    : undefined;
+  const config = local ?? (edit ? { ...base, model: edit } : base);
+  if (config === base) return models;
+  return {
+    ...models,
+    local: {
+      ...models.local,
+      label: `Local (${config.model})`,
+      model: config.model,
+      config,
+    },
   };
 }
 
@@ -218,8 +309,14 @@ export interface BusyProbes {
   /** Names (`comm`) of this machine's running processes, stopped ones left out. */
   processes(): Promise<string[]>;
   vram(): Promise<VramReading | undefined>;
-  /** Ollama's loaded models, or undefined when it does not answer. */
-  loaded(config: LlmConfig): Promise<LoadedModel[] | undefined>;
+  /**
+   * Ollama's loaded models, or undefined when it does not answer — or when
+   * `signal` (the caller's: a dropped request, 61b review) aborts first.
+   */
+  loaded(
+    config: LlmConfig,
+    signal?: AbortSignal,
+  ): Promise<LoadedModel[] | undefined>;
   gpuQueue(): Promise<QueueSnapshot | undefined>;
   /** This async context holds the `gpu` slot already (a re-entrant call). */
   holdsGpu(): boolean;
@@ -264,11 +361,13 @@ export async function runningProcessNames(
 /** Ollama's `/api/ps`, or undefined (not Ollama, down, slow). */
 async function ollamaLoaded(
   config: LlmConfig,
+  signal?: AbortSignal,
 ): Promise<LoadedModel[] | undefined> {
   if (config.api !== "ollama") return undefined;
   try {
+    const timeout = AbortSignal.timeout(PLACEMENT_TIMEOUT_MS);
     const response = await fetch(`${config.url}/api/ps`, {
-      signal: AbortSignal.timeout(PLACEMENT_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!response.ok) return undefined;
     const body = (await response.json()) as { models?: LoadedModel[] };
@@ -361,10 +460,13 @@ export async function gpuBusy(
     probes = DEFAULT_BUSY_PROBES,
     tier = "interactive",
     env = process.env,
+    signal,
   }: {
     probes?: BusyProbes;
     tier?: JobTier;
     env?: NodeJS.ProcessEnv;
+    /** The caller's abort: the `/api/ps` read stops with it (61b review). */
+    signal?: AbortSignal;
   } = {},
 ): Promise<GpuBusy | undefined> {
   const here = onThisMachine(config);
@@ -381,7 +483,7 @@ export async function gpuBusy(
     }
   }
   const loaded = here
-    ? await probes.loaded(config).catch(() => undefined)
+    ? await probes.loaded(config, signal).catch(() => undefined)
     : undefined;
   /* 61a review (Da2: a failed probe is not busy): when Ollama's `/api/ps`
    * does not answer, what it holds is unknown — its own model would count
@@ -467,6 +569,8 @@ export type DecisionWhy =
   | "gpu-busy"
   /** Auto, the GPU busy and no Claude: the local model anyway. */
   | "busy-no-claude"
+  /** Auto on a task read with Claude first where it is set up (61b Db4: step uses). */
+  | "claude-first"
   /** No model at all. */
   | "none";
 
@@ -491,10 +595,21 @@ export interface ModelForOptions {
   vision?: boolean;
   /** The local vision model, when `vision` (default `RECIPE_LLM_VISION_MODEL`'s). */
   localVision?: () => LlmConfig | undefined;
+  /**
+   * 61b (Db4): Auto reads with Claude wherever it is set up, with no look
+   * at the GPU — step uses, where 47g measured the local model no better
+   * than the automatic guess (Dg2).
+   */
+  claudeFirst?: boolean;
   models?: AiModels;
   probes?: BusyProbes;
   tier?: JobTier;
   env?: NodeJS.ProcessEnv;
+  /**
+   * The caller's abort, for Auto's `/api/ps` read (61b review): Ask's
+   * dropped request stops waiting on it.
+   */
+  signal?: AbortSignal;
 }
 
 /** Who is used, in a few words: "Claude (claude-sonnet-5)", "the local model (qwen3:8b)". */
@@ -555,7 +670,7 @@ export async function modelFor(
     const why = entry.why ?? "it is not set up here";
     if (options.explicit) {
       throw new UsageError(
-        `${MODEL_CHOICE_WORDS[choice]} can't read this import: ${why}.`,
+        `${MODEL_CHOICE_WORDS[choice]} can't ${AI_TASK_DOING[task]}: ${why}.`,
       );
     }
     const auto = await autoDecision(base, local, claude, models, options);
@@ -594,6 +709,22 @@ async function autoDecision(
   options: ModelForOptions,
 ): Promise<ModelDecision> {
   if (!local.available || !local.config) {
+    /* Db4: a Claude-first task (step uses) whose local model is gated off
+     * reads with Claude because it is Claude first, not for want of one. */
+    if (
+      options.claudeFirst &&
+      !models.claudeOnly &&
+      claude.available &&
+      claude.config
+    ) {
+      return {
+        ...base,
+        use: "claude",
+        config: claude.config,
+        why: "claude-first",
+        reason: "this task reads with Claude where it is set up (47g)",
+      };
+    }
     if (claude.available && claude.config) {
       return {
         ...base,
@@ -609,13 +740,26 @@ async function autoDecision(
       ...base,
       use: "none",
       why: "none",
-      reason: "no model is set up in this editor",
+      reason:
+        claude.why === READ_ONLY_CLAUDE_WHY
+          ? `no local model here, and ${READ_ONLY_CLAUDE_WHY}`
+          : "no model is set up in this editor",
+    };
+  }
+  if (options.claudeFirst && claude.available && claude.config) {
+    return {
+      ...base,
+      use: "claude",
+      config: claude.config,
+      why: "claude-first",
+      reason: "this task reads with Claude where it is set up (47g)",
     };
   }
   const busy = await gpuBusy(local.config, {
     ...(options.probes ? { probes: options.probes } : {}),
     ...(options.tier ? { tier: options.tier } : {}),
     ...(options.env ? { env: options.env } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
   });
   if (!busy) {
     return {
@@ -642,7 +786,7 @@ async function autoDecision(
     config: local.config,
     why: "busy-no-claude",
     reason: capped(
-      `${busy.words}, and no Claude API key here — reading locally`,
+      `${busy.words}, and ${claude.why === READ_ONLY_CLAUDE_WHY ? READ_ONLY_CLAUDE_WHY : "no Claude API key here"} — reading locally`,
     ),
     busy,
   };

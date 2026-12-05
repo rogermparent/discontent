@@ -26,8 +26,11 @@ import {
   readNutritionBankChecked,
   setNutrition,
 } from "recipe-editor/controller/curation/conversions";
-import { editModelFor } from "recipe-editor/controller/llm/askEdit";
-import { readerLabel } from "recipe-editor/controller/llm/readerLabel";
+import {
+  taskModelLabel,
+  taskModelProblem,
+} from "recipe-editor/controller/llm/taskModel";
+import { modelUsedWords } from "recipe-website-common/util/modelUsed";
 import {
   NUTRITION_MAX_ASKS,
   NUTRITION_TEXT_MAX,
@@ -196,10 +199,11 @@ export async function nutritionStartAction(
   if (typeof slug !== "string" || !slug) return { message: "No recipe." };
   const parsed = AsksSchema.safeParse(asks);
   if (!parsed.success) return { message: "Those ingredients can't be read." };
-  const chosen = editModelFor(claude ? "claude" : undefined);
-  if ("problem" in chosen) {
-    return { message: `Nothing was asked: ${chosen.problem}.` };
-  }
+  /* 61b: Claude when asked for, else Settings' "AI model for other tasks"
+   * — the job decides Auto at its start (`model.choose`). */
+  const choice = claude ? ("claude" as const) : undefined;
+  const problem = taskModelProblem("nutrition", choice);
+  if (problem) return { message: `Nothing was asked: ${problem}.` };
   try {
     const { job, done } = await startSpec({
       kind: "nutrition",
@@ -211,10 +215,10 @@ export async function nutritionStartAction(
         need: ask.need,
         ...(ask.word ? { word: ask.word } : {}),
       })),
-      backend: chosen.backend,
+      ...(choice ? { model: choice } : {}),
     });
     keepUnstored(job, done);
-    return { job, model: readerLabel(chosen.config) };
+    return { job, model: taskModelLabel("nutrition", choice) };
   } catch (error) {
     return { message: failure(error) };
   }
@@ -239,8 +243,13 @@ export async function nutritionResultAction(
     case "pending":
       return { pending: true };
     case "done": {
-      const { answers, model, warnings } = answer.value;
-      return { answers, warnings, ...(model ? { model } : {}) };
+      const { answers, model, warnings, modelUsed } = answer.value;
+      return {
+        answers,
+        warnings,
+        ...(model ? { model } : {}),
+        ...(modelUsed ? { readWith: modelUsedWords(modelUsed) } : {}),
+      };
     }
     default:
       return { message: failure(answer.error) };

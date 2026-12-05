@@ -21,18 +21,22 @@ import { numberList } from "recipe-website-common/util/usesSuggestions";
 import type { FillResult } from "../backend/types";
 import { formatJsonBlock, formatLlm, formatWarnings } from "../output";
 import { writeDraft } from "./inspect";
+import { modelUsedWords } from "recipe-website-common/util/modelUsed";
 import {
+  MODEL_OPTION,
+  MODEL_USAGE,
   VERBOSE_OPTION,
   booleanOption,
+  modelOption,
   stringOption,
   type CommandDef,
 } from "./types";
 
 export const fillCommand: CommandDef<FillResult> = {
   name: "fill",
-  usage:
-    "recipes fill <slug> [--no-estimate] [--uses | --no-uses] [--all-uses] [--out patch.json] [--verbose]",
+  usage: `recipes fill <slug> [--no-estimate] [--uses | --no-uses] [--all-uses] ${MODEL_USAGE} [--out patch.json] [--verbose]`,
   options: {
+    ...MODEL_OPTION,
     "no-estimate": { type: "boolean" },
     uses: { type: "boolean" },
     "no-uses": { type: "boolean" },
@@ -51,7 +55,9 @@ export const fillCommand: CommandDef<FillResult> = {
         "fill takes --no-uses, or --uses / --all-uses, not both.",
       );
     }
+    const model = modelOption(options);
     const result = await backend.fillRecipe(slug, {
+      ...(model ? { model } : {}),
       ...(booleanOption(options, "no-estimate") ? { estimate: false } : {}),
       ...(booleanOption(options, "no-uses") ? { uses: false } : {}),
       ...(booleanOption(options, "uses") ? { uses: true } : {}),
@@ -72,6 +78,8 @@ export const fillCommand: CommandDef<FillResult> = {
       suggested.length === 0;
     return [
       `${result.slug} from ${result.url}`,
+      /* 61b: which model the job chose, and why. */
+      result.modelUsed ? modelUsedWords(result.modelUsed) : undefined,
       result.filled.length > 0
         ? `filled from the source: ${fieldList(result.filled)}`
         : undefined,

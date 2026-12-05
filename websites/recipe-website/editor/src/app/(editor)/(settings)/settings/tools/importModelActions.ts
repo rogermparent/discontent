@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
-import { writeImportModelSetting } from "recipe-editor/controller/llm/importModelSetting";
+import {
+  writeImportModelSetting,
+  writeTaskModelSetting,
+} from "recipe-editor/controller/llm/importModelSetting";
 import {
   MODEL_CHOICE_WORDS,
   type ModelChoice,
@@ -36,6 +39,34 @@ export async function saveImportModelAction(
       ok: true,
       choice: saved,
       message: `Saved: imports read with ${MODEL_CHOICE_WORDS[saved]} unless one asks otherwise.`,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not save.",
+    };
+  }
+}
+
+/**
+ * 61b: save Settings › Tools' "AI model for other tasks", checked on the
+ * server as imports' default is (`writeTaskModelSetting`).
+ */
+export async function saveTaskModelAction(
+  choice: unknown,
+): Promise<ImportModelResult> {
+  const session = await auth();
+  if (!session?.user?.email) {
+    return { ok: false, message: "Authentication required" };
+  }
+  try {
+    const saved = await writeTaskModelSetting(choice);
+    revalidatePath("/settings/tools");
+    revalidatePath("/shopping");
+    return {
+      ok: true,
+      choice: saved,
+      message: `Saved: the other AI tasks use ${MODEL_CHOICE_WORDS[saved]} unless one asks otherwise.`,
     };
   } catch (error) {
     return {

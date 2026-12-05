@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import { Textarea } from "@discontent/component-library/components/ui/textarea";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
@@ -27,6 +26,10 @@ import {
   isEditResult,
   type EditResult,
 } from "recipe-editor/controller/llm/editResult";
+import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
+import type { ModelChoice } from "recipe-editor/controller/llm/modelChoice";
+import { modelUsedWords } from "recipe-website-common/util/modelUsed";
+import { AiModelChoice, usableChoice } from "@/ai/AiModelChoice";
 import { UNSTORED_KEEP_MS } from "recipe-editor/controller/jobs/unstored";
 import type { JobRecord } from "recipe-editor/controller/jobs/views";
 import ImportProgress, {
@@ -39,6 +42,14 @@ import { editResultAction, editStartAction } from "./editActions";
 export interface EditModelsShown {
   local?: string;
   claude?: string;
+  /**
+   * 61b: the registry for Edit with AI (its own local model, 47i's), for
+   * the "Ask with" control — Auto, Local or Claude — that replaced "Use
+   * Claude"; shown when both models are here.
+   */
+  registry?: PublicAiModels;
+  /** 61b: Settings' "AI model for other tasks", where the control starts. */
+  initial?: ModelChoice;
 }
 
 /** What the form did with a result: the fields changed, and skipped. */
@@ -132,10 +143,14 @@ export default function EditWithAi({
 }) {
   const titleId = useId();
   const requestId = useId();
-  const claudeId = useId();
   const requestField = useRef<HTMLTextAreaElement>(null);
   const [request, setRequest] = useState("");
-  const [useClaude, setUseClaude] = useState(false);
+  /* 61b: "Ask with" — Auto, Local or Claude, from Settings' default. */
+  const [choice, setChoice] = useState<ModelChoice>(() =>
+    models.registry
+      ? usableChoice(models.initial, models.registry)
+      : (models.initial ?? "auto"),
+  );
   const [job, setJob] = useState<string>();
   const [task, setTask] = useState<"request" | "uses">("request");
   const [asking, setAsking] = useState<string>();
@@ -154,9 +169,11 @@ export default function EditWithAi({
   const busy = running || starting || fillRunning;
   const both = !!models.local && !!models.claude;
   const asked =
-    useClaude && models.claude
+    choice === "claude" && models.claude
       ? models.claude
-      : (models.local ?? models.claude);
+      : choice === "local" && models.local
+        ? models.local
+        : (models.local ?? models.claude);
 
   const settle = useCallback(
     (id: string, result: EditResult | undefined, why?: string) => {
@@ -259,7 +276,7 @@ export default function EditWithAi({
 
   const start = async (
     what: "request" | "uses",
-    { claude = useClaude }: { claude?: boolean } = {},
+    { model = choice }: { model?: ModelChoice } = {},
   ) => {
     const values = readValues();
     if (!values) return;
@@ -280,18 +297,23 @@ export default function EditWithAi({
         task: what,
         ...(what === "request" ? { request: request.trim() } : {}),
         values,
-        ...(claude ? { claude: true } : {}),
+        /* "Ask with" is the request's; step uses keep Settings' default,
+         * read with Claude first (47g, 61b Db4). */
+        ...(what === "request" && (both || model === "claude")
+          ? { model }
+          : {}),
       });
       if (!started.job) {
         setMessage(started.message ?? "The request did not start.");
         return;
       }
       setAsking(
-        what === "uses" && usesAsk && "model" in usesAsk
-          ? usesAsk.model
-          : claude && models.claude
-            ? models.claude
-            : asked,
+        started.model ??
+          (what === "uses" && usesAsk && "model" in usesAsk
+            ? usesAsk.model
+            : model === "claude" && models.claude
+              ? models.claude
+              : asked),
       );
       setUnfollowed(
         started.stored === false ? { job: started.job } : undefined,
@@ -437,18 +459,14 @@ export default function EditWithAi({
             </Button>
           ))}
         </div>
-        {both ? (
-          <div className="flex items-start gap-2 text-sm">
-            <Checkbox
-              id={claudeId}
-              className="mt-0.5"
-              checked={useClaude}
-              onCheckedChange={(value) => setUseClaude(value === true)}
-            />
-            <label htmlFor={claudeId}>
-              Use Claude ({models.claude}) instead of {models.local}
-            </label>
-          </div>
+        {both && models.registry ? (
+          <AiModelChoice
+            models={models.registry}
+            value={choice}
+            onChange={setChoice}
+            legend="Ask with"
+            testId="edit-model-choice"
+          />
         ) : null}
       </form>
 
@@ -524,7 +542,7 @@ export default function EditWithAi({
             variant="outline"
             className="h-11 px-4 sm:h-9"
             disabled={busy}
-            onClick={() => void start("request", { claude: true })}
+            onClick={() => void start("request", { model: "claude" })}
           >
             Try with Claude
           </Button>
@@ -662,6 +680,11 @@ function ResultLine({
       >
         {line}
       </p>
+      {result.modelUsed ? (
+        <p className="text-muted-foreground" data-testid="edit-read-with">
+          {modelUsedWords(result.modelUsed)}.
+        </p>
+      ) : null}
       {notes.length ? (
         <ul
           className="flex flex-col gap-1 text-muted-foreground"

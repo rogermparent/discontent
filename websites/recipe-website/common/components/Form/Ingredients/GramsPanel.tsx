@@ -163,6 +163,7 @@ export function GramsPanel({
         setModelNote(
           [
             `${landed} estimated by ${outcome.model ?? "the model"}.`,
+            outcome.readWith ? ` ${outcome.readWith}.` : "",
             problems.length ? ` Not answered: ${problems.join("; ")}.` : "",
             leftText,
             ...(outcome.warnings ?? []).map((warning) => ` ${warning}`),

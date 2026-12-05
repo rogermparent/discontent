@@ -21,7 +21,10 @@ import {
   aiModels,
   publicAiModels,
 } from "recipe-editor/controller/llm/aiModels";
-import { readImportModelSetting } from "recipe-editor/controller/llm/importModelSetting";
+import {
+  readImportModelSetting,
+  readTaskModelSetting,
+} from "recipe-editor/controller/llm/importModelSetting";
 import { dollarText } from "recipe-editor/controller/llm/cost";
 import { claudeSpend } from "recipe-editor/controller/jobs/views";
 import { ImportModelSetting } from "./ImportModelSetting";
@@ -35,8 +38,9 @@ export default async function ToolsPage() {
   const preferredSources = await readPreferredSources();
   const autoImport = await readPreferredSourcesAutoImport();
   const renameTakenSlugs = await readRenameTakenSlugs();
-  const [importModel, spend] = await Promise.all([
+  const [importModel, taskModel, spend] = await Promise.all([
     readImportModelSetting(),
+    readTaskModelSetting(),
     claudeSpend(),
   ]);
   const models = publicAiModels(aiModels());
@@ -73,6 +77,16 @@ export default async function ToolsPage() {
                 See the jobs
               </Link>
             </p>
+          </SettingsCard>
+          <SettingsCard
+            title="AI model for other tasks"
+            description="Which model the other AI tasks use — fill gaps, step uses, Edit with AI, grams, Add nutrition, look for alternatives, the shopping list's Tidy and asks, and Ask. Auto is the same rule as imports': the local model while the GPU is free, Claude when it's busy. Step uses ask Claude first where it's set up."
+          >
+            <ImportModelSetting
+              models={models}
+              initial={taskModel}
+              kind="task"
+            />
           </SettingsCard>
           <SettingsCard
             title="Recipe notes"

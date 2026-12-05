@@ -35,12 +35,21 @@ import {
 } from "recipe-editor/controller/curation/shopping";
 import { listGroups } from "recipe-editor/controller/curation/groups";
 import { NotFoundError } from "recipe-editor/controller/curation/errors";
-import { readTidyModels } from "recipe-editor/controller/llm/shoppingTidy";
+import {
+  readTidyModels,
+  tidyModelAsk,
+} from "recipe-editor/controller/llm/shoppingTidy";
 import {
   TIDY_RUNS_SHOWN,
   tidyRunView,
 } from "recipe-website-common/util/shoppingTidy";
 import { editModels } from "recipe-editor/controller/llm/askEdit";
+import {
+  modelsForTask,
+  publicAiModels,
+} from "recipe-editor/controller/llm/aiModels";
+import { readTaskModelSetting } from "recipe-editor/controller/llm/importModelSetting";
+import { startingChoice } from "recipe-editor/controller/llm/modelChoice";
 import { readerLabel } from "recipe-editor/controller/llm/readerLabel";
 import ShoppingWithModel from "./ShoppingWithModel";
 
@@ -98,6 +107,26 @@ export default async function ShoppingListPage({
     listGroups(ctx, { limit: 100 }).catch(() => ({ groups: [] })),
   ]);
   const models = editModels();
+  /* 61b: Tidy's model on the shared registry — Auto / Local / Claude — its
+   * Local being Tidy's own default local model (`RECIPE_LLM_TIDY_MODEL`). */
+  const [tidyAsk, taskModel] = await Promise.all([
+    tidyModelAsk(undefined),
+    readTaskModelSetting(),
+  ]);
+  const tidyLocals = tidyModels.choices.models
+    .filter((each) => each.api === "local")
+    .sort((a, b) => Number(!!b.default) - Number(!!a.default))
+    .map((each) => each.id);
+  const tidyRegistry = publicAiModels(
+    modelsForTask("tidy", tidyAsk.local ? { local: tidyAsk.local } : {}),
+  );
+  const tidyChoice = {
+    registry: tidyRegistry,
+    locals: tidyLocals,
+    /* 61b review: Settings' choice only while it can be picked here — the
+     * Walkthrough posts this value as the run's model. */
+    initial: startingChoice(taskModel, tidyRegistry),
+  };
   return (
     <PageMain>
       <PageSection maxWidth="none" grow className="print:p-0">
@@ -147,6 +176,7 @@ export default async function ShoppingListPage({
               : `/api/shopping?list=${encodeURIComponent(listId)}`
           }
           tidyModels={tidyModels.choices}
+          tidyChoice={tidyChoice}
           tidyRuns={tidyRuns
             .slice(0, TIDY_RUNS_SHOWN)
             .map((run) => tidyRunView(run, items))}

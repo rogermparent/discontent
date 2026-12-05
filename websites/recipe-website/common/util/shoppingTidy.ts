@@ -168,8 +168,13 @@ export interface TidyModels {
 
 /** What starts a run (the page, the API, the CLI). */
 export interface TidyStart {
-  /** A choice's id; the default when absent. */
+  /**
+   * A choice's id: `auto`, `local` or `claude` (61b), or one of Tidy's
+   * local models by name; absent, Settings' "AI model for other tasks".
+   */
   model?: string;
+  /** 61b: with `auto` or `local`, which of Tidy's local models. */
+  localModel?: string;
   on?: TidyOn;
   /** Keep nothing: the run is in the job's result only (the measurement). */
   dryRun?: boolean;

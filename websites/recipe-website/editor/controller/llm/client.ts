@@ -25,7 +25,7 @@ import { jobContext, type JobRun } from "../jobs/context";
 import type { JobLog, StepHandle } from "../jobs/log";
 import { withResource } from "../jobs/queue";
 import { addClaudeUsage } from "../jobs/claudeUsage";
-import { localModelBarred } from "./agentContext";
+import { chosenModel, localModelBarred } from "./agentContext";
 import { claudeCostEstimate } from "./cost";
 
 /** 58h (Dh2): why a local model call inside a Claude run was refused. */
@@ -323,10 +323,24 @@ export const CLAUDE_BESIDE_KEY_ENV = "RECIPE_LLM_CLAUDE_API_KEY";
 export const CLAUDE_BESIDE_MODEL_ENV = "RECIPE_LLM_CLAUDE_MODEL";
 
 /**
+ * 61b: the model a task reads with when its caller names none — the job's
+ * chosen model (`model.choose`, `withTaskModel`) inside one, else the
+ * environment's (`llmConfig`), as before 61b. Fill's estimate and uses and
+ * the alternatives' look default to it.
+ */
+export function taskLlmConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): LlmConfig | undefined {
+  const chosen = chosenModel();
+  return chosen ? chosen.config : llmConfig(env);
+}
+
+/**
  * The Claude API this editor can ask (61a): the editor's own model when it
  * is Claude (`RECIPE_LLM_API=anthropic`, the Pi), else the one
  * `RECIPE_LLM_CLAUDE_API_KEY` sets up beside a local model — or none. The
- * same config `editModels` and `curatorModels` build (61b moves them here).
+ * one Claude config: Edit with AI, the curator, Tidy and the imports all
+ * take theirs from here (61b).
  */
 export function claudeApiConfig(
   env: NodeJS.ProcessEnv = process.env,

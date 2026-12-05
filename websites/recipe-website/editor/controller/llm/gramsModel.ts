@@ -32,6 +32,7 @@ import {
   type GramsTable,
 } from "recipe-website-common/util/gramsBank";
 import { plainLine } from "recipe-website-common/components/Form/Ingredients/ingredientRows";
+import type { ModelUsed } from "recipe-website-common/util/modelUsed";
 import { jobContext, type JobRun } from "../jobs/context";
 import {
   chatJson,
@@ -114,6 +115,8 @@ export interface GramsModelResult {
   answers: GramsModelAnswer[];
   /** Who answered: "qwen3:8b (local)". */
   model?: string;
+  /** 61b: which model the job chose, and why (`withTaskModel`). */
+  modelUsed?: ModelUsed;
   warnings: string[];
 }
 

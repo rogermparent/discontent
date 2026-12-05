@@ -415,7 +415,10 @@ export interface CuratorBackend {
    */
   fillRecipe(
     slug: string,
-    options?: Pick<FillOptions, "estimate" | "uses" | "usesAll">,
+    options?: Pick<FillOptions, "estimate" | "uses" | "usesAll"> & {
+      /** 61b: Auto, Local or Claude; unset, Settings' "AI model for other tasks". */
+      model?: ModelChoice;
+    },
     run?: SeatRun,
   ): Promise<FillResult>;
   /**
@@ -465,7 +468,8 @@ export interface CuratorBackend {
    */
   reviseRecipe(
     slug: string,
-    options: { request: string; claude?: boolean },
+    /** 61b: `model` (Auto, Local or Claude) wins over `claude`. */
+    options: { request: string; claude?: boolean; model?: ModelChoice },
     run?: SeatRun,
   ): Promise<EditResult>;
   /** Set (from a URL or a `File`) or clear one recipe's image, one commit (26b). */

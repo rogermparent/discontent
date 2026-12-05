@@ -133,8 +133,11 @@ export async function readAskVocabulary(
 }
 
 export interface AskOptions {
-  /** Defaults to `llmConfig()`. */
-  config?: LlmConfig;
+  /**
+   * Defaults to `llmConfig()`; `null`: no model may answer (61b Db10: a
+   * read token on a Claude-only editor) — the fallback search.
+   */
+  config?: LlmConfig | null;
   /** The caller's abort (the request's): an Ask nobody waits for stops. */
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -151,7 +154,8 @@ export async function ask(
 ): Promise<AskResult> {
   const started = Date.now();
   const words = question.replace(/\s+/g, " ").trim();
-  const config = options.config ?? llmConfig();
+  const config =
+    options.config === null ? undefined : (options.config ?? llmConfig());
   const fallback = (
     refusal: AskRefusal,
     extra: Partial<AskResult> = {},

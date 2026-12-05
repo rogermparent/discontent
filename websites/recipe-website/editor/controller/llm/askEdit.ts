@@ -32,16 +32,20 @@ import { usesOffers } from "recipe-website-common/util/usesSuggestions";
 import { jobContext, type JobRun } from "../jobs/context";
 import { redactUrlText } from "../jobs/log";
 import {
-  ANTHROPIC_DEFAULT_URL,
   ANTHROPIC_MAX_TOKENS,
-  DEFAULT_CLAUDE_MODEL,
+  CLAUDE_BESIDE_KEY_ENV,
+  CLAUDE_BESIDE_MODEL_ENV,
   LLM_NUM_CTX,
   chatJson,
+  claudeApiConfig,
   contextStep,
   estimateTokens,
   llmConfig,
   type LlmConfig,
 } from "./client";
+import { chosenModel } from "./agentContext";
+import { EDIT_MODEL_ENV } from "./aiModels";
+import type { ModelChoice } from "./modelChoice";
 import { claudeCostEstimate, dollarText, modelPrice } from "./cost";
 import { EDIT_JSON_SCHEMA, checkEditAnswer, editView } from "./editCheck";
 import { readerLabel } from "./readerLabel";
@@ -56,9 +60,9 @@ export {
 import { usesModelAsked } from "./suggestUses";
 import type { RecipePatch } from "../curation/schema";
 
-export const EDIT_MODEL_ENV = "RECIPE_LLM_EDIT_MODEL";
-export const CLAUDE_KEY_ENV = "RECIPE_LLM_CLAUDE_API_KEY";
-export const CLAUDE_MODEL_ENV = "RECIPE_LLM_CLAUDE_MODEL";
+export { EDIT_MODEL_ENV } from "./aiModels";
+export const CLAUDE_KEY_ENV = CLAUDE_BESIDE_KEY_ENV;
+export const CLAUDE_MODEL_ENV = CLAUDE_BESIDE_MODEL_ENV;
 
 export const EDIT_SCHEMA_NAME = "recipe_edit";
 
@@ -87,11 +91,14 @@ function envValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
   return raw ? raw : undefined;
 }
 
-/** The models this editor can ask for a request (see the module note). */
+/**
+ * The models this editor can ask for a request (see the module note). The
+ * Claude API is the registry's (`claudeApiConfig`, 61b: one Claude config).
+ */
 export function editModels(env: NodeJS.ProcessEnv = process.env): EditModels {
   const base = llmConfig(env);
   if (base?.api === "anthropic") return { claude: base };
-  const key = envValue(env, CLAUDE_KEY_ENV);
+  const claude = claudeApiConfig(env);
   return {
     ...(base
       ? {
@@ -101,17 +108,27 @@ export function editModels(env: NodeJS.ProcessEnv = process.env): EditModels {
           },
         }
       : {}),
-    ...(key
-      ? {
-          claude: {
-            url: ANTHROPIC_DEFAULT_URL,
-            model: envValue(env, CLAUDE_MODEL_ENV) ?? DEFAULT_CLAUDE_MODEL,
-            api: "anthropic" as const,
-            apiKey: key,
-          },
-        }
-      : {}),
+    ...(claude ? { claude } : {}),
   };
+}
+
+/**
+ * 61b: the model the job's `model.choose` step chose (`withTaskModel`), as
+ * `editModelFor` answers — or undefined outside such a job, where 47i's
+ * rule (`editModelFor`) still decides (a test, a measuring script).
+ */
+export function chosenEditModel():
+  | { backend: EditBackend; config: LlmConfig }
+  | { problem: string }
+  | undefined {
+  const chosen = chosenModel();
+  if (!chosen) return undefined;
+  return chosen.config
+    ? {
+        backend: chosen.use === "claude" ? "claude" : "local",
+        config: chosen.config,
+      }
+    : { problem: chosen.reason ?? "no model is set up in this editor" };
 }
 
 /** The model a request runs on, or why there is none. */
@@ -214,7 +231,8 @@ export async function runEdit(
     request: redactUrlText(request).slice(0, 1_000),
   });
   const base = { slug: spec.slug, task: "request" as const, request };
-  const chosen = editModelFor(spec.backend, models);
+  /* 61b: the job's `model.choose`, else 47i's rule as before. */
+  const chosen = chosenEditModel() ?? editModelFor(spec.backend, models);
   if ("problem" in chosen) {
     return {
       ...base,
@@ -347,7 +365,9 @@ async function runUses(
     task: "uses" as const,
     claudeAvailable: !!models.claude,
   };
-  const chosen = usesModelFor(models);
+  /* 61b: the job's `model.choose` (Claude first, Db4), else 47g's rule. */
+  const taken = chosenEditModel();
+  const chosen = taken ?? usesModelFor(models);
   if ("problem" in chosen) {
     return {
       ...base,
@@ -406,8 +426,15 @@ export async function storedEditSpec(
   {
     request,
     claude = false,
+    model,
     models = editModels(),
-  }: { request: string; claude?: boolean; models?: EditModels },
+  }: {
+    request: string;
+    claude?: boolean;
+    /** 61b: Auto, Local or Claude (`--model`, the route's `model`); wins over `claude`. */
+    model?: ModelChoice;
+    models?: EditModels;
+  },
 ): Promise<EditSpec> {
   const text = request.trim();
   if (!text) throw new UsageError("Say what should change: a request.");
@@ -416,9 +443,18 @@ export async function storedEditSpec(
       `A request is at most ${EDIT_REQUEST_MAX} characters (this one is ${text.length}).`,
     );
   }
-  const chosen = editModelFor(claude ? "claude" : undefined, models);
-  if ("problem" in chosen) {
-    throw new UsageError(`Nothing was asked: ${chosen.problem}.`);
+  const asked: ModelChoice | undefined =
+    model ?? (claude ? "claude" : undefined);
+  if (asked) {
+    /* 61b: a named model is checked here; the job decides Auto. */
+    const { taskModelProblem } = await import("./taskModel");
+    const problem = taskModelProblem("edit", asked);
+    if (problem) throw new UsageError(`Nothing was asked: ${problem}.`);
+  } else {
+    const chosen = editModelFor(undefined, models);
+    if ("problem" in chosen) {
+      throw new UsageError(`Nothing was asked: ${chosen.problem}.`);
+    }
   }
   const { getRecipe } = await import("../curation/recipes");
   const { recipe } = await getRecipe(ctx, slug);
@@ -428,6 +464,7 @@ export async function storedEditSpec(
     task: "request",
     request: text,
     recipe: editValuesOfRecipe(recipe),
-    backend: chosen.backend,
+    ...(asked === "claude" ? { backend: "claude" as const } : {}),
+    ...(asked ? { model: asked } : {}),
   };
 }

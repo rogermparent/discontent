@@ -25,12 +25,13 @@ import {
   type OutlineEntry,
 } from "recipe-website-common/util/choiceOutline";
 import type { SuggestedChoice } from "recipe-website-common/util/suggestChoices";
+import type { ModelUsed } from "recipe-website-common/util/modelUsed";
 import { jobContext, type JobRun } from "../jobs/context";
 import {
   chatJson,
   contextStep,
   estimateTokens,
-  llmConfig,
+  taskLlmConfig,
   type LlmConfig,
 } from "./client";
 import { readerLabel } from "./readerLabel";
@@ -97,12 +98,14 @@ export interface DetectChoicesResult {
   sets: SuggestedChoice[];
   /** Who answered ("local model qwen3:8b"), when a model did. */
   model?: string;
+  /** 61b: which model the job chose, and why (`withTaskModel`). */
+  modelUsed?: ModelUsed;
   /** Why nothing came back, or what was dropped. */
   warnings: string[];
 }
 
 export interface DetectChoicesOptions {
-  /** Defaults to `llmConfig()`; none → nothing asked, a warning. */
+  /** Defaults to `taskLlmConfig()` (61b: the job's chosen model, else the environment's); none → nothing asked, a warning. */
   config?: LlmConfig;
   job?: JobRun;
   signal?: AbortSignal;
@@ -152,7 +155,7 @@ export async function detectChoices(
   name: string | undefined,
   outline: readonly OutlineEntry[],
   {
-    config = llmConfig(),
+    config = taskLlmConfig(),
     job: run,
     signal: ownSignal,
     timeoutMs = CHOICES_TIMEOUT_MS,

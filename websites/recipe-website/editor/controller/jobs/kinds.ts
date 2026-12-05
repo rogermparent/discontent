@@ -61,6 +61,7 @@ import type { AgentIntentChoice } from "../agent/intents/guess";
 import type { Wish } from "../agent/wishes";
 import type { LlmMode } from "../llm/mode";
 import type { ModelChoice } from "../llm/modelChoice";
+import type { AiTask } from "../llm/aiModels";
 import type { JobContext } from "./context";
 import {
   localModelBarred,
@@ -244,6 +245,17 @@ export type JobSpec =
       uses?: boolean;
       /** True: steps that already store a `uses` are read too (`--all-uses`). */
       usesAll?: boolean;
+      /**
+       * 61b: which model fills — the page re-read, the estimate, the uses —
+       * `auto`, `local` or `claude`; unset, Settings' "AI model for other
+       * tasks" (`model.choose`, once for the job).
+       */
+      model?: ModelChoice;
+      /**
+       * 61b review (Db10): a read-scoped token asked — Auto and Settings'
+       * default never reach the Claude API.
+       */
+      noClaude?: true;
     })
   /**
    * The model looks for alternatives in a recipe's steps (46f): the edit
@@ -256,6 +268,8 @@ export type JobSpec =
       slug: string;
       name?: string;
       outline: OutlineEntry[];
+      /** 61b: Auto, Local or Claude; unset, Settings' default. */
+      model?: ModelChoice;
     }
   /**
    * 51f: the edit page's "Ask the model for the rest", and `recipes grams
@@ -269,6 +283,8 @@ export type JobSpec =
       lines: GramsModelLine[];
       /** 47i's choice: the local model (Claude without one), or Claude. */
       backend?: "local" | "claude";
+      /** 61b: Auto, Local or Claude (wins over `backend`); unset, Settings' default. */
+      model?: ModelChoice;
     })
   /**
    * 58b: the edit page's "Ask the model for the missing", and `recipes
@@ -284,6 +300,8 @@ export type JobSpec =
       asks: NutritionModelAsk[];
       /** 47i's choice: the local model (Claude without one), or Claude. */
       backend?: "local" | "claude";
+      /** 61b: Auto, Local or Claude (wins over `backend`); unset, Settings' default. */
+      model?: ModelChoice;
     })
   /**
    * "Edit with AI" on the edit page (47i), and `recipes revise`: a request
@@ -652,11 +670,12 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
   },
   async grams(spec, { ctx, job }) {
     const { askGrams } = await import("../llm/gramsModel");
-    const { editModelFor } = await import("../llm/askEdit");
+    const { chosenEditModel, editModelFor } = await import("../llm/askEdit");
     const { readGramsBank } = await import("../curation/conversions");
     const { gramsTableOf } =
       await import("recipe-website-common/util/gramsBank");
-    const chosen = editModelFor(spec.backend);
+    /* 61b: the job's `model.choose`, else 47i's rule as before. */
+    const chosen = chosenEditModel() ?? editModelFor(spec.backend);
     const table = gramsTableOf(await readGramsBank(contextFor(spec, ctx)));
     return askGrams(spec.lines, {
       ...("config" in chosen ? { config: chosen.config } : {}),
@@ -666,12 +685,13 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
   },
   async nutrition(spec, { ctx, job }) {
     const { askNutrition } = await import("../llm/nutritionModel");
-    const { editModelFor } = await import("../llm/askEdit");
+    const { chosenEditModel, editModelFor } = await import("../llm/askEdit");
     const { readNutritionBankChecked } =
       await import("../curation/conversions");
     const { nutritionTableOfBank } =
       await import("recipe-website-common/util/nutritionBank");
-    const chosen = editModelFor(spec.backend);
+    /* 61b: the job's `model.choose`, else 47i's rule as before. */
+    const chosen = chosenEditModel() ?? editModelFor(spec.backend);
     const table = nutritionTableOfBank(
       await readNutritionBankChecked(contextFor(spec, ctx)),
     );
@@ -957,9 +977,10 @@ export function jobResources(spec: JobSpec): string[] {
     /* The vision model, then the text model; the photo is no download. */
     case "import-photo":
     case "form-photo":
+      return ["gpu"];
     /* 46f: one model call over the form's outline, nothing fetched. */
     case "choices":
-      return ["gpu"];
+      return spec.model === "claude" ? [] : ["gpu"];
     /* 47i: a local model's call takes the GPU line; the Claude API none. */
     case "edit":
     /* 51f: the same, for a line's grams. */
@@ -968,7 +989,10 @@ export function jobResources(spec: JobSpec): string[] {
     case "nutrition":
     /* 49b: the same, for the shopping list's asks. */
     case "shopping-merge":
-      return spec.backend === "claude" ? [] : ["gpu"];
+      return spec.model === "claude" ||
+        (spec.backend === "claude" && spec.model === undefined)
+        ? []
+        : ["gpu"];
     /* 50b: a local model's tidy takes the GPU's line; Claude none. */
     case "shopping-tidy":
       return spec.model === "claude" ? [] : ["gpu"];
@@ -1081,6 +1105,111 @@ async function withImportModel<T>(
   );
 }
 
+/**
+ * 61b: the other AI tasks' kinds — the task, and the `model` each spec
+ * asks for (unset: Settings' "AI model for other tasks"). A stored spec's
+ * `backend: "claude"` (47i's) reads as an explicit Claude (Db5); Tidy's
+ * `model` may name one of its local models (`tidyModelAsk`). Undefined for
+ * every other kind.
+ */
+export function taskModelAsk(
+  spec: JobSpec,
+): { task: AiTask; choice?: ModelChoice; noClaude?: boolean } | undefined {
+  const fromBackend = (
+    model: ModelChoice | undefined,
+    backend: "local" | "claude" | undefined,
+  ): ModelChoice | undefined =>
+    model ?? (backend === "claude" ? "claude" : undefined);
+  switch (spec.kind) {
+    case "fill":
+      return {
+        task: "fill",
+        choice: spec.model,
+        ...(spec.noClaude ? { noClaude: true } : {}),
+      };
+    case "choices":
+      return { task: "alternatives", choice: spec.model };
+    case "grams":
+      return { task: "grams", choice: fromBackend(spec.model, spec.backend) };
+    case "nutrition":
+      return {
+        task: "nutrition",
+        choice: fromBackend(spec.model, spec.backend),
+      };
+    case "edit":
+      return {
+        task: spec.task === "uses" ? "uses" : "edit",
+        choice: fromBackend(spec.model, spec.backend),
+        ...(spec.noClaude ? { noClaude: true } : {}),
+      };
+    case "shopping-merge":
+      return {
+        task: "shopping",
+        choice: fromBackend(spec.model, spec.backend),
+      };
+    /* Tidy's `model` is resolved by `tidyModelAsk` (a named local model). */
+    case "shopping-tidy":
+      return { task: "tidy" };
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Run one of the other AI tasks with its model chosen (61b, Db2): the
+ * request's `model`, else Settings' "AI model for other tasks", decided as
+ * one `model.choose` step at the job's start — then the task's code
+ * (`chosenModel`) and, for a fill, its page re-read (`importLlmConfig`)
+ * read with that model for the whole job. The result carries the decision
+ * (`modelUsed`), for a surface with no model control to say who answered
+ * and why. Nothing named and no model at all here: the task runs as before
+ * 61b, with no step (Da5).
+ */
+async function withTaskModel<T>(
+  spec: JobSpec,
+  job: JobContext,
+  work: () => Promise<T>,
+): Promise<T> {
+  const asked = taskModelAsk(spec);
+  if (!asked) return work();
+  const { decideTaskModel, modelUsedOf } = await import("../llm/taskModel");
+  const ask =
+    spec.kind === "shopping-tidy"
+      ? await (
+          await import("../llm/shoppingTidy")
+        ).tidyModelAsk(
+          spec.model,
+          spec.localModel,
+          process.env,
+          spec.modelFrom === "settings",
+        )
+      : asked;
+  const decision = await decideTaskModel(ask, { job });
+  if (!decision) return work();
+  const result = await withChosenModel(
+    {
+      use: decision.use,
+      ...(decision.config ? { config: decision.config } : {}),
+      reason: decision.reason,
+    },
+    work,
+  );
+  return result && typeof result === "object" && !Array.isArray(result)
+    ? (Object.assign({}, result, { modelUsed: modelUsedOf(decision) }) as T)
+    : result;
+}
+
+/** 61a/61b: an import's model, or another AI task's, chosen at the job's start. */
+function withSpecModel<T>(
+  spec: JobSpec,
+  job: JobContext,
+  work: () => Promise<T>,
+): Promise<T> {
+  return importModelAsk(spec)
+    ? withImportModel(spec, job, work)
+    : withTaskModel(spec, job, work);
+}
+
 export interface RunSpecOptions extends Omit<
   RunJobOptions,
   "failureOf" | "discardIf"
@@ -1142,7 +1271,7 @@ export async function startSpec<S extends JobSpec>(
     },
     /* 61a: an import's model is chosen first, one `model.choose` step. */
     (context) =>
-      withImportModel(spec, context, () =>
+      withSpecModel(spec, context, () =>
         handler(spec, { ctx, job: context, dir }),
       ),
     {
@@ -1189,7 +1318,7 @@ export async function runSpecInline<S extends JobSpec>(
   const id = job.jobId ?? job.log.jobId;
   let result: JobResults[S["kind"]];
   try {
-    result = await withImportModel(spec, job, () =>
+    result = await withSpecModel(spec, job, () =>
       handler(spec, { ctx, job, dir }),
     );
   } catch (error) {

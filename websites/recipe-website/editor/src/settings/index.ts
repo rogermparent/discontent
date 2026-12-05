@@ -58,6 +58,14 @@ export interface Settings extends ThemedSettings {
    */
   importModel?: string;
   /**
+   * 61b: Settings › Tools › "AI model for other tasks" — the same three
+   * for fill gaps, step uses, Edit with AI, grams, Add nutrition, look for
+   * alternatives, the shopping list's Tidy and asks, and Ask, when the
+   * request doesn't say. Absent: `auto`. Checked when read and written
+   * (`importModelSetting.ts`).
+   */
+  taskModel?: string;
+  /**
    * 58e2: Settings › My days — the slots, people, daily targets, leftovers
    * and cook budget a whole-day plan starts from when its ask doesn't say.
    * Absent: the planner's defaults. Checked when read (`myDaysCheck.ts`).

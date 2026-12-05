@@ -17,12 +17,15 @@ import {
 } from "recipe-editor/controller/jobs/unstored";
 import { EditValuesSchema } from "recipe-editor/controller/llm/editCheck";
 import {
-  editModelFor,
   isEditResult,
-  usesModelFor,
-  type EditBackend,
   type EditResult,
 } from "recipe-editor/controller/llm/askEdit";
+import { readTaskModelSetting } from "recipe-editor/controller/llm/importModelSetting";
+import { MODEL_CHOICES } from "recipe-editor/controller/llm/modelChoice";
+import {
+  taskModelLabel,
+  taskModelProblem,
+} from "recipe-editor/controller/llm/taskModel";
 import { EDIT_REQUEST_MAX } from "recipe-website-common/util/editRequest";
 
 export interface EditStartState {
@@ -46,6 +49,8 @@ const StartSchema = z.strictObject({
   request: z.string().max(EDIT_REQUEST_MAX).optional(),
   values: EditValuesSchema,
   claude: z.boolean().optional(),
+  /** 61b: "Ask with" — Auto, Local or Claude (wins over `claude`). */
+  model: z.enum(MODEL_CHOICES).optional(),
 });
 
 /** Start a request (or the uses reading) over the form's values. */
@@ -60,26 +65,20 @@ export async function editStartAction(
   if (!parsed.success) {
     return { message: "That request or those values can't be read." };
   }
-  const { task, request, values, claude } = parsed.data;
+  const { task, request, values, claude, model } = parsed.data;
   if (task === "request" && !request?.trim()) {
     return { message: "Type what should change first." };
   }
-  /* Who is asked is settled here, so the job takes the GPU's line only
-   * for a local model (`jobResources`). */
-  let backend: EditBackend;
-  if (task === "request") {
-    const chosen = editModelFor(claude ? "claude" : undefined);
-    if ("problem" in chosen) {
-      return { message: `Nothing was asked: ${chosen.problem}.` };
-    }
-    backend = chosen.backend;
-  } else {
-    const chosen = usesModelFor();
-    if ("problem" in chosen) {
-      return { message: `Nothing was asked: ${chosen.problem}.` };
-    }
-    backend = chosen.config.api === "anthropic" ? "claude" : "local";
-  }
+  /* 61b: the choice is checked here; the job decides Auto at its start
+   * (`model.choose`) — the local model while the GPU is free, Claude when
+   * it is busy — and takes the GPU's line unless Claude was asked for. */
+  const choice = model ?? (claude ? ("claude" as const) : undefined);
+  const aiTask = task === "uses" ? "uses" : "edit";
+  /* Db4 (61b review): the check reads Settings' default as the job will —
+   * step uses under a Settings Local ask the local model. */
+  const settings = choice ? undefined : await readTaskModelSetting();
+  const problem = taskModelProblem(aiTask, choice, undefined, settings);
+  if (problem) return { message: `Nothing was asked: ${problem}.` };
   try {
     const { job, stored, done } = await startSpec({
       kind: "edit",
@@ -87,10 +86,15 @@ export async function editStartAction(
       task,
       ...(task === "request" ? { request: request!.trim() } : {}),
       recipe: values,
-      backend,
+      ...(choice === "claude" ? { backend: "claude" as const } : {}),
+      ...(choice ? { model: choice } : {}),
     });
     keepUnstored(job, done);
-    return { job, ...(stored ? {} : { stored: false }) };
+    return {
+      job,
+      ...(stored ? {} : { stored: false }),
+      model: taskModelLabel(aiTask, choice ?? settings),
+    };
   } catch (error) {
     return { message: error instanceof Error ? error.message : String(error) };
   }

@@ -38,6 +38,8 @@ export interface ChosenModel {
   use: "local" | "claude" | "none";
   /** The config read with; none for `none`. */
   config?: LlmConfig;
+  /** 61b: why — for a task that says "nothing was asked" with `none`. */
+  reason?: string;
 }
 
 /** 58h (Dh2): a run on the Claude API, and the Claude its imports may ask. */
