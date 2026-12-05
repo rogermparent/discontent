@@ -1,0 +1,684 @@
+/**
+ * One model registry (61a): what this editor can read with, and which of it
+ * an AI task gets — `modelFor(task, choice)` for `auto | local | claude`.
+ *
+ * Roger (2026-12-04): "Seems like I can't pick a model / ai to use for
+ * recipe import when I could benefit from outsourcing to claude when the
+ * system is overloaded." His answers: a picker per import (Local /
+ * Claude) and a default **Auto** that goes to Claude when the GPU is busy
+ * — the transcription lane holding it, the model landing on the CPU, or
+ * the GPU queue's wait passing about 30 s.
+ *
+ * ## The models (`aiModels`)
+ *
+ * - **local**: the environment's model (`RECIPE_LLM_*`, D1 of epic 36),
+ *   unless that is the Claude API — the Pi, where there is no local model.
+ * - **claude**: the editor's own model when it is the Claude API
+ *   (`RECIPE_LLM_API=anthropic`), else the Claude API beside a local model
+ *   (`RECIPE_LLM_CLAUDE_API_KEY`, 47i's key; `claudeApiConfig`).
+ *
+ * Each entry says whether it is there and, when not, why — what the form
+ * and Settings show beside a disabled option. The environment stays the
+ * source of *which* local model.
+ *
+ * ## Auto (`modelFor`)
+ *
+ * - On the Pi (Claude only), Auto is Claude.
+ * - With no local model, Claude when it is set up, else none.
+ * - Otherwise the GPU is looked at, in code and with no model call
+ *   (`gpuBusy`): busy and Claude set up → Claude; busy and no Claude key →
+ *   the local model, and the reason says so; free → the local model.
+ *
+ * Auto never pauses or waits on the transcription lane (D2): it routes
+ * around it. Nothing here starts, stops or signals any process.
+ *
+ * A curator run on the Claude API (58h, Dh2) is the exception to all of
+ * it: its imports read with the run's Claude, or with none — never a local
+ * model, whatever the choice.
+ *
+ * ## Tasks
+ *
+ * 61a has one task, `import` (every kind: a page, pasted text, a video, a
+ * photo). 61b moves the other AI tasks (fill gaps, Add nutrition, step
+ * uses, Edit with AI, Tidy, grams) onto this registry.
+ */
+import { readFile, readdir } from "node:fs/promises";
+import path from "node:path";
+import { UsageError } from "../curation/errors";
+import { jobContext, type JobRun, type JobTier } from "../jobs/context";
+import { holdsHere, queueSnapshot, type QueueSnapshot } from "../jobs/queue";
+import { importConfigIn, localModelBarred } from "./agentContext";
+import {
+  CLAUDE_BESIDE_KEY_ENV,
+  claudeApiConfig,
+  claudeRequested,
+  llmConfig,
+  llmUnconfiguredMessage,
+  PLACEMENT_TIMEOUT_MS,
+  readVram,
+  sameOllamaModel,
+  type LlmConfig,
+  type VramReading,
+} from "./client";
+import {
+  AUTO_BUSY_WAIT_MS,
+  MODEL_CHOICE_WORDS,
+  type ModelChoice,
+} from "./modelChoice";
+
+export { AUTO_BUSY_WAIT_MS } from "./modelChoice";
+
+/** What an AI task is (61a: imports; 61b adds the others). */
+export type AiTask = "import";
+
+export type AiModelId = "local" | "claude";
+
+/** One model this editor may read with, as the form and Settings show it. */
+export interface AiModel {
+  id: AiModelId;
+  /** "Local (qwen3:8b)", "Claude (claude-sonnet-5)". */
+  label: string;
+  /** The model's own name, when it is set up. */
+  model?: string;
+  available: boolean;
+  /** Why it is not available (shown beside the disabled option). */
+  why?: string;
+}
+
+/** Every model, with its config — server-side only (the key is in it). */
+export interface AiModels {
+  local: AiModel & { config?: LlmConfig };
+  claude: AiModel & { config?: LlmConfig };
+  /** The editor's own model is the Claude API (the Pi): Auto is Claude. */
+  claudeOnly: boolean;
+}
+
+/** `aiModels` as a browser may see it: no config, no key. */
+export interface PublicAiModels {
+  local: AiModel;
+  claude: AiModel;
+  claudeOnly: boolean;
+}
+
+/** Why there is no Claude here (the form's and Settings' words). */
+export const NO_CLAUDE_WHY = `no Claude API key in this editor (${CLAUDE_BESIDE_KEY_ENV} in editor/.env)`;
+
+/** Why there is no local model on a Claude-only editor (the Pi). */
+export const CLAUDE_ONLY_WHY =
+  "this editor reads with the Claude API only (RECIPE_LLM_API=anthropic)";
+
+/** The models this editor has (see the module note). Never throws. */
+export function aiModels(env: NodeJS.ProcessEnv = process.env): AiModels {
+  const claudeOnly = claudeRequested(env);
+  const base = llmConfig(env);
+  const local: AiModels["local"] =
+    !claudeOnly && base
+      ? {
+          id: "local",
+          label: `Local (${base.model})`,
+          model: base.model,
+          available: true,
+          config: base,
+        }
+      : {
+          id: "local",
+          label: "Local",
+          available: false,
+          why: claudeOnly ? CLAUDE_ONLY_WHY : llmUnconfiguredMessage(env),
+        };
+  const claudeConfig = claudeApiConfig(env);
+  const claude: AiModels["claude"] = claudeConfig
+    ? {
+        id: "claude",
+        label: `Claude (${claudeConfig.model})`,
+        model: claudeConfig.model,
+        available: true,
+        config: claudeConfig,
+      }
+    : {
+        id: "claude",
+        label: "Claude",
+        available: false,
+        why: claudeOnly ? llmUnconfiguredMessage(env) : NO_CLAUDE_WHY,
+      };
+  return { local, claude, claudeOnly };
+}
+
+/** The registry without configs: what a page hands the browser. */
+export function publicAiModels(models: AiModels = aiModels()): PublicAiModels {
+  const strip = ({ config: _config, ...entry }: AiModels["local"]): AiModel => {
+    void _config;
+    return entry;
+  };
+  return {
+    local: strip(models.local),
+    claude: strip(models.claude),
+    claudeOnly: models.claudeOnly,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Is the GPU busy? (Auto's question, answered in code)                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * VRAM held by something other than Ollama's own loaded models that makes
+ * the GPU busy: `drive.sh gpu`'s 2048 MiB (53f) — the card is 8 GB and the
+ * import model wants ~5.6–7.2 GB of it (40a).
+ */
+export const AUTO_OTHER_VRAM_BYTES = 2048 * 1024 * 1024;
+
+/**
+ * How long one model call is reckoned to hold the `gpu` slot, for the wait
+ * estimate: a page's reading is ~5–45 s (the MCP tools' words), a photo's
+ * transcription longer.
+ */
+export const AUTO_GPU_CALL_MS = 30_000;
+
+/** The least a call still holding the slot is reckoned to need. */
+export const AUTO_HOLDER_LEFT_MIN_MS = 5_000;
+
+/**
+ * The processes whose running means the GPU is the transcription lane's:
+ * `RECIPE_GPU_BUSY_PROCESSES` (comma-separated), else `parakeet-cli` —
+ * what `drive.sh gpu` looks for. A stopped one (paused) does not count.
+ */
+export const DEFAULT_GPU_BUSY_PROCESSES = ["parakeet-cli"];
+
+export const GPU_BUSY_PROCESSES_ENV = "RECIPE_GPU_BUSY_PROCESSES";
+
+/**
+ * Where the running processes are read: Linux's `/proc` — or
+ * `RECIPE_PROC_DIR` (the tests point it at a temp dir, as `RECIPE_DRM_DIR`
+ * is for the VRAM counters, so no test reads this machine's processes).
+ */
+export const PROC_DIR = "/proc";
+
+export type BusyCause = "transcription" | "vram" | "cpu" | "queue";
+
+/** Why the GPU is busy, in a few words for the job step. */
+export interface GpuBusy {
+  cause: BusyCause;
+  /** "GPU busy: the transcription lane is running (parakeet-cli)". */
+  words: string;
+  /** The numbers behind it, for the step's data. */
+  data?: Record<string, unknown>;
+}
+
+/** One model Ollama has loaded (`/api/ps`). */
+export interface LoadedModel {
+  name?: string;
+  model?: string;
+  size?: number;
+  size_vram?: number;
+}
+
+/** What `gpuBusy` looks at — each injectable, so a test needs no GPU. */
+export interface BusyProbes {
+  /** Names (`comm`) of this machine's running processes, stopped ones left out. */
+  processes(): Promise<string[]>;
+  vram(): Promise<VramReading | undefined>;
+  /** Ollama's loaded models, or undefined when it does not answer. */
+  loaded(config: LlmConfig): Promise<LoadedModel[] | undefined>;
+  gpuQueue(): Promise<QueueSnapshot | undefined>;
+  /** This async context holds the `gpu` slot already (a re-entrant call). */
+  holdsGpu(): boolean;
+  now(): number;
+}
+
+/** Linux: every process's `comm` from `/proc/<pid>/stat`, but stopped and zombie ones. */
+export async function runningProcessNames(
+  dir: string = process.env.RECIPE_PROC_DIR || PROC_DIR,
+): Promise<string[]> {
+  let pids: string[];
+  try {
+    pids = (await readdir(/*turbopackIgnore: true*/ dir)).filter((name) =>
+      /^\d+$/.test(name),
+    );
+  } catch {
+    return [];
+  }
+  const names: string[] = [];
+  await Promise.all(
+    pids.map(async (pid) => {
+      try {
+        const stat = await readFile(
+          /*turbopackIgnore: true*/ path.join(dir, pid, "stat"),
+          "utf8",
+        );
+        const open = stat.indexOf("(");
+        const close = stat.lastIndexOf(")");
+        if (open < 0 || close < open) return;
+        const state = stat.slice(close + 2, close + 3);
+        /* Stopped (paused), traced or a zombie: not using the GPU now. */
+        if (state === "T" || state === "t" || state === "Z") return;
+        names.push(stat.slice(open + 1, close));
+      } catch {
+        /* Gone while we looked. */
+      }
+    }),
+  );
+  return names;
+}
+
+/** Ollama's `/api/ps`, or undefined (not Ollama, down, slow). */
+async function ollamaLoaded(
+  config: LlmConfig,
+): Promise<LoadedModel[] | undefined> {
+  if (config.api !== "ollama") return undefined;
+  try {
+    const response = await fetch(`${config.url}/api/ps`, {
+      signal: AbortSignal.timeout(PLACEMENT_TIMEOUT_MS),
+    });
+    if (!response.ok) return undefined;
+    const body = (await response.json()) as { models?: LoadedModel[] };
+    return Array.isArray(body.models) ? body.models : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const DEFAULT_BUSY_PROBES: BusyProbes = {
+  processes: () => runningProcessNames(),
+  vram: () => readVram(),
+  loaded: ollamaLoaded,
+  gpuQueue: () => queueSnapshot("gpu").catch(() => undefined),
+  holdsGpu: () => holdsHere("gpu"),
+  now: () => Date.now(),
+};
+
+/** The transcription lane's process names, from the environment. */
+export function gpuBusyProcesses(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  const raw = env[GPU_BUSY_PROCESSES_ENV]?.trim();
+  if (!raw) return DEFAULT_GPU_BUSY_PROCESSES;
+  return raw
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
+
+/** The model is on this machine: only then is its GPU ours to read. */
+function onThisMachine(config: LlmConfig): boolean {
+  try {
+    return LOOPBACK.has(new URL(config.url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function gigabytes(bytes: number): string {
+  return `${(bytes / 1e9).toFixed(1)} GB`;
+}
+
+/**
+ * The `gpu` slot's estimated wait for a new call in `tier`: what is left of
+ * the holder's call (at least `AUTO_HOLDER_LEFT_MIN_MS`), and a whole call
+ * for each waiter ahead — every `interactive` one, and for a `batch` call
+ * the `batch` ones too.
+ */
+export function estimatedGpuWaitMs(
+  snapshot: Pick<QueueSnapshot, "holder" | "waiters">,
+  tier: JobTier,
+  now: number,
+): number {
+  let wait = 0;
+  if (snapshot.holder) {
+    wait += Math.max(
+      AUTO_HOLDER_LEFT_MIN_MS,
+      AUTO_GPU_CALL_MS - Math.max(0, now - snapshot.holder.since),
+    );
+  }
+  const ahead = snapshot.waiters.filter(
+    (waiter) => tier === "batch" || waiter.tier === "interactive",
+  );
+  return wait + ahead.length * AUTO_GPU_CALL_MS;
+}
+
+/**
+ * Is the GPU busy for `config`'s model? In this order, in code, with no
+ * model call — and never throwing (a probe that fails says "not busy"):
+ *
+ * 1. **transcription** — a transcription process is running
+ *    (`gpuBusyProcesses`);
+ * 2. **vram** — something besides Ollama's own loaded models holds
+ *    `AUTO_OTHER_VRAM_BYTES` or more (`drive.sh gpu`'s rule);
+ * 3. **cpu** — Ollama has the model loaded, not wholly on the GPU (`/api/ps`
+ *    `size_vram` < `size`: the placement check's reading, 37b);
+ * 4. **queue** — the `gpu` slot's estimated wait passes `AUTO_BUSY_WAIT_MS`
+ *    (`estimatedGpuWaitMs`; not when this context holds the slot already).
+ *
+ * 1–3 only for a model on this machine (a loopback URL): another host's
+ * GPU is not this machine's to read, as the placement check's VRAM reading
+ * (40a) is not. The queue is this machine's whatever the model's host.
+ */
+export async function gpuBusy(
+  config: LlmConfig,
+  {
+    probes = DEFAULT_BUSY_PROBES,
+    tier = "interactive",
+    env = process.env,
+  }: {
+    probes?: BusyProbes;
+    tier?: JobTier;
+    env?: NodeJS.ProcessEnv;
+  } = {},
+): Promise<GpuBusy | undefined> {
+  const here = onThisMachine(config);
+  if (here) {
+    const watched = gpuBusyProcesses(env);
+    const running = await probes.processes().catch(() => [] as string[]);
+    const lane = watched.find((name) => running.includes(name));
+    if (lane) {
+      return {
+        cause: "transcription",
+        words: `GPU busy: the transcription lane is running (${lane})`,
+        data: { process: lane },
+      };
+    }
+  }
+  const loaded = here
+    ? await probes.loaded(config).catch(() => undefined)
+    : undefined;
+  if (here) {
+    const vram = await probes.vram().catch(() => undefined);
+    if (vram) {
+      const ollamaHeld = (loaded ?? []).reduce(
+        (sum, model) =>
+          sum + (typeof model.size_vram === "number" ? model.size_vram : 0),
+        0,
+      );
+      const others = Math.max(0, vram.usedBytes - ollamaHeld);
+      if (others >= AUTO_OTHER_VRAM_BYTES) {
+        return {
+          cause: "vram",
+          words: `GPU busy: another program holds ~${gigabytes(others)} of VRAM`,
+          data: {
+            others,
+            vramUsed: vram.usedBytes,
+            vramTotal: vram.totalBytes,
+          },
+        };
+      }
+    }
+  }
+  const entry = loaded?.find(
+    (model) =>
+      sameOllamaModel(model.name, config.model) ||
+      sameOllamaModel(model.model, config.model),
+  );
+  if (
+    entry &&
+    typeof entry.size === "number" &&
+    entry.size > 0 &&
+    typeof entry.size_vram === "number" &&
+    entry.size_vram < entry.size
+  ) {
+    const gpu = Math.floor((entry.size_vram / entry.size) * 100);
+    return {
+      cause: "cpu",
+      words: `GPU busy: ${config.model} sits ${gpu}% on the GPU, the rest on the CPU`,
+      data: { gpu },
+    };
+  }
+  if (!probes.holdsGpu()) {
+    const snapshot = await probes.gpuQueue().catch(() => undefined);
+    if (snapshot) {
+      const waitMs = estimatedGpuWaitMs(snapshot, tier, probes.now());
+      if (waitMs > AUTO_BUSY_WAIT_MS) {
+        const waiting = snapshot.waiters.length;
+        return {
+          cause: "queue",
+          words: `GPU busy: the queue's wait is about ${Math.round(waitMs / 1000)} s (${snapshot.holder ? "a call holds it" : "no holder"}, ${waiting} waiting)`,
+          data: { waitMs, waiting, held: !!snapshot.holder },
+        };
+      }
+    }
+  }
+  return undefined;
+}
+
+/* ------------------------------------------------------------------ */
+/* modelFor                                                            */
+/* ------------------------------------------------------------------ */
+
+/** Why the decision went the way it did (the step's `why`). */
+export type DecisionWhy =
+  /** A curator run on the Claude API (58h). */
+  | "claude-run"
+  /** The choice named it, and it is there. */
+  | "chosen"
+  /** Settings named one that is not there: Auto's rule instead. */
+  | "fallback"
+  /** Auto on a Claude-only editor (the Pi). */
+  | "claude-only"
+  /** Auto with no local model: Claude. */
+  | "no-local"
+  /** Auto, the GPU free. */
+  | "gpu-free"
+  /** Auto, the GPU busy: Claude. */
+  | "gpu-busy"
+  /** Auto, the GPU busy and no Claude: the local model anyway. */
+  | "busy-no-claude"
+  /** No model at all. */
+  | "none";
+
+/** What `modelFor` answers: which model, and why (one job step). */
+export interface ModelDecision {
+  task: AiTask;
+  choice: ModelChoice;
+  /** Where the choice came from: the request, or Settings' default. */
+  from: "request" | "settings";
+  use: AiModelId | "none";
+  config?: LlmConfig;
+  why: DecisionWhy;
+  /** One sentence, under `LOG_TEXT_MAX_CHARS` (200). */
+  reason: string;
+  busy?: GpuBusy;
+}
+
+export interface ModelForOptions {
+  /** The choice came from the request (strict) rather than Settings. */
+  explicit?: boolean;
+  /** The task needs a model that reads pictures (a photo import). */
+  vision?: boolean;
+  /** The local vision model, when `vision` (default `RECIPE_LLM_VISION_MODEL`'s). */
+  localVision?: () => LlmConfig | undefined;
+  models?: AiModels;
+  probes?: BusyProbes;
+  tier?: JobTier;
+  env?: NodeJS.ProcessEnv;
+}
+
+/** Who is used, in a few words: "Claude (claude-sonnet-5)", "the local model (qwen3:8b)". */
+export function usedWords(decision: Pick<ModelDecision, "use" | "config">) {
+  if (decision.use === "none" || !decision.config) return "no model";
+  return decision.use === "claude"
+    ? `Claude (${decision.config.model})`
+    : `the local model (${decision.config.model})`;
+}
+
+/**
+ * The model `task` reads with, for `choice` (see the module note). An
+ * explicit choice (`explicit`, from the request) of a model that is not
+ * there is a `UsageError` saying why; a choice from Settings that is not
+ * there falls back to Auto's rule, and the reason says so.
+ */
+export async function modelFor(
+  task: AiTask,
+  choice: ModelChoice,
+  options: ModelForOptions = {},
+): Promise<ModelDecision> {
+  const from = options.explicit ? "request" : "settings";
+  const base = { task, choice, from } as const;
+  /* 58h (Dh2): a Claude run's imports read with its Claude, or none. */
+  if (localModelBarred()) {
+    const config = importConfigIn(undefined);
+    return config
+      ? {
+          ...base,
+          use: "claude",
+          config,
+          why: "claude-run",
+          reason:
+            "a curator run on the Claude API reads its imports with Claude (58h)",
+        }
+      : {
+          ...base,
+          use: "none",
+          why: "claude-run",
+          reason:
+            "a curator run on the Claude API never asks a local model, and no Claude API is set up for its imports",
+        };
+  }
+  const models = options.models ?? aiModels(options.env);
+  const local = localEntry(models, options);
+  const { claude } = models;
+  if (choice === "claude" || choice === "local") {
+    const entry = choice === "claude" ? claude : local;
+    if (entry.available && entry.config) {
+      return {
+        ...base,
+        use: entry.id,
+        config: entry.config,
+        why: "chosen",
+        reason: `${MODEL_CHOICE_WORDS[choice]} was chosen`,
+      };
+    }
+    const why = entry.why ?? "it is not set up here";
+    if (options.explicit) {
+      throw new UsageError(
+        `${MODEL_CHOICE_WORDS[choice]} can't read this import: ${why}.`,
+      );
+    }
+    const auto = await autoDecision(base, local, claude, models, options);
+    return {
+      ...auto,
+      why: "fallback",
+      reason: capped(
+        `Settings say ${MODEL_CHOICE_WORDS[choice]}, but ${why} — ${auto.reason}`,
+      ),
+    };
+  }
+  return autoDecision(base, local, claude, models, options);
+}
+
+/** The local entry, for a photo task only when there is a local vision model. */
+function localEntry(
+  models: AiModels,
+  options: ModelForOptions,
+): AiModels["local"] {
+  if (!options.vision || !models.local.available) return models.local;
+  const vision = options.localVision?.();
+  if (vision) return models.local;
+  return {
+    id: "local",
+    label: models.local.label,
+    available: false,
+    why: "no local vision model (RECIPE_LLM_VISION_MODEL)",
+  };
+}
+
+async function autoDecision(
+  base: Pick<ModelDecision, "task" | "choice" | "from">,
+  local: AiModels["local"],
+  claude: AiModels["claude"],
+  models: AiModels,
+  options: ModelForOptions,
+): Promise<ModelDecision> {
+  if (!local.available || !local.config) {
+    if (claude.available && claude.config) {
+      return {
+        ...base,
+        use: "claude",
+        config: claude.config,
+        why: models.claudeOnly ? "claude-only" : "no-local",
+        reason: models.claudeOnly
+          ? "this editor reads with the Claude API only"
+          : `no local model here (${local.why ?? "not set up"}) — reading with Claude`,
+      };
+    }
+    return {
+      ...base,
+      use: "none",
+      why: "none",
+      reason: "no model is set up in this editor",
+    };
+  }
+  const busy = await gpuBusy(local.config, {
+    ...(options.probes ? { probes: options.probes } : {}),
+    ...(options.tier ? { tier: options.tier } : {}),
+    ...(options.env ? { env: options.env } : {}),
+  });
+  if (!busy) {
+    return {
+      ...base,
+      use: "local",
+      config: local.config,
+      why: "gpu-free",
+      reason: "the GPU is free — reading locally",
+    };
+  }
+  if (claude.available && claude.config) {
+    return {
+      ...base,
+      use: "claude",
+      config: claude.config,
+      why: "gpu-busy",
+      reason: capped(`${busy.words} — reading with Claude`),
+      busy,
+    };
+  }
+  return {
+    ...base,
+    use: "local",
+    config: local.config,
+    why: "busy-no-claude",
+    reason: capped(
+      `${busy.words}, and no Claude API key here — reading locally`,
+    ),
+    busy,
+  };
+}
+
+/** The step log keeps strings to 200 characters (37-D2): stay under. */
+function capped(text: string): string {
+  return text.length > 190 ? `${text.slice(0, 189)}…` : text;
+}
+
+/**
+ * Decide, as one job step (`model.choose`): the choice, where it came
+ * from, the model used and why. A `UsageError` (an explicit choice that is
+ * not there) fails the step and the job.
+ */
+export async function chooseModel(
+  task: AiTask,
+  choice: ModelChoice,
+  options: ModelForOptions & { job?: JobRun } = {},
+): Promise<ModelDecision> {
+  const { job: run, ...rest } = options;
+  const job = jobContext(run);
+  return job.log.step(
+    "model.choose",
+    { task, choice, from: options.explicit ? "request" : "settings" },
+    async (step) => {
+      const decision = await modelFor(task, choice, {
+        tier: job.tier,
+        ...rest,
+      });
+      step.set({
+        use: decision.use,
+        ...(decision.config ? { model: decision.config.model } : {}),
+        why: decision.why,
+        reason: decision.reason,
+        ...(decision.busy
+          ? { busy: decision.busy.cause, ...decision.busy.data }
+          : {}),
+      });
+      return decision;
+    },
+  );
+}

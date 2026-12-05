@@ -701,10 +701,17 @@ export function boardJob(meta: JobMeta, now = Date.now()): BoardJob {
     textOf(objectOf(result?.draft)?.name);
   const slug = result?.dryRun === true ? undefined : textOf(result?.slug);
   const usage = objectOf(result?.usage);
-  const cost =
+  const runCost =
     meta.kind === "agent" && typeof usage?.costEstimateUsd === "number"
       ? usage.costEstimateUsd
       : undefined;
+  /* 61a: what the job's own Claude calls cost (an import read with Claude,
+   * a curator run's imports) — beside a run's loop, never the same calls. */
+  const callsCost = meta.claude?.costEstimateUsd;
+  const cost =
+    runCost === undefined && callsCost === undefined
+      ? undefined
+      : Math.round(((runCost ?? 0) + (callsCost ?? 0)) * 1_000_000) / 1_000_000;
   const model = meta.kind === "agent" ? textOf(result?.model) : undefined;
   return {
     ...summary,
@@ -800,4 +807,43 @@ export async function liveJobCounts(
     }),
   );
   return counts;
+}
+
+/** What the kept jobs spent on the Claude API (61a, Settings › Tools). */
+export interface ClaudeSpend {
+  /** Estimated USD: Claude calls in jobs, and curator runs' own turns. */
+  usd: number;
+  /** The jobs that spent anything. */
+  jobs: number;
+  /** Epoch ms of the oldest job kept (what "since" can honestly say). */
+  since?: number;
+}
+
+/**
+ * The Claude spend over the jobs this editor keeps (61a): each job's
+ * `claude` total (its imports' and other `chatJson` calls) and a curator
+ * run's own `usage` — the same sum the `/jobs` board's tile makes. Not a
+ * calendar month: the store keeps `JOB_RETENTION_MS` (14 days) and at most
+ * `JOB_RETENTION_COUNT` jobs, so a month's spend is not there to add up.
+ */
+export async function claudeSpend(
+  dir: string = jobsDirectory(),
+): Promise<ClaudeSpend> {
+  let usd = 0;
+  let jobs = 0;
+  let since: number | undefined;
+  for (const meta of await listJobs(dir).catch(() => [])) {
+    since =
+      since === undefined ? meta.queuedAt : Math.min(since, meta.queuedAt);
+    const cost = boardJob(meta).costUsd;
+    if (cost !== undefined && cost > 0) {
+      usd += cost;
+      jobs += 1;
+    }
+  }
+  return {
+    usd: Math.round(usd * 1_000_000) / 1_000_000,
+    jobs,
+    ...(since !== undefined ? { since } : {}),
+  };
 }

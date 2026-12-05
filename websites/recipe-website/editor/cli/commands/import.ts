@@ -14,6 +14,9 @@ import { writeDraft } from "./inspect";
 import { formatLinked, linkedOption } from "./linked";
 import {
   LLM_OPTION,
+  MODEL_OPTION,
+  MODEL_USAGE,
+  modelOption,
   VERBOSE_OPTION,
   LLM_USAGE,
   booleanOption,
@@ -25,7 +28,7 @@ import {
 
 export const importCommand: CommandDef<ImportResult> = {
   name: "import",
-  usage: `recipes import (<url> ${LLM_USAGE} [--linked auto|off] | --text <file|-> [--source <url>] | --photo <file> [<file>…] [--source <url>] [--photo-as-image]) [--all | --pick "Name",… | --as-one] [--tags a,b] [--slug s] [--name N] [--image <url>] [--dry-run [--out draft.json]] [--overwrite] [--allow-partial] [--fresh] [--verbose]`,
+  usage: `recipes import (<url> ${LLM_USAGE} [--linked auto|off] | --text <file|-> [--source <url>] | --photo <file> [<file>…] [--source <url>] [--photo-as-image]) ${MODEL_USAGE} [--all | --pick "Name",… | --as-one] [--tags a,b] [--slug s] [--name N] [--image <url>] [--dry-run [--out draft.json]] [--overwrite] [--allow-partial] [--fresh] [--verbose]`,
   options: {
     tags: { type: "string" },
     slug: { type: "string" },
@@ -36,6 +39,8 @@ export const importCommand: CommandDef<ImportResult> = {
     overwrite: { type: "boolean" },
     "allow-partial": { type: "boolean" },
     ...LLM_OPTION,
+    /* 61a: which model reads it, for every kind of import. */
+    ...MODEL_OPTION,
     ...VERBOSE_OPTION,
     /* 36c (D8): a pasted recipe, read by the local model. */
     text: { type: "string" },
@@ -107,6 +112,7 @@ export const importCommand: CommandDef<ImportResult> = {
         "--llm is for a URL import: --text and --photo always use the local model.",
       );
     }
+    const model = modelOption(options);
     const linked = linkedOption(options);
     if (linked && (textFrom !== undefined || photoPaths.length > 0)) {
       throw new UsageError(
@@ -142,6 +148,7 @@ export const importCommand: CommandDef<ImportResult> = {
       ...(pick ? { pick } : {}),
       ...(asOne ? { asOne: true } : {}),
       ...(booleanOption(options, "fresh") ? { fresh: true } : {}),
+      ...(model ? { model } : {}),
     };
     let result: ImportResult;
     if (photoPaths.length > 0) {

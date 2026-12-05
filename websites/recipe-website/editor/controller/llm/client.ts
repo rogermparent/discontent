@@ -24,7 +24,9 @@ import path from "node:path";
 import { jobContext, type JobRun } from "../jobs/context";
 import type { JobLog, StepHandle } from "../jobs/log";
 import { withResource } from "../jobs/queue";
+import { addClaudeUsage } from "../jobs/claudeUsage";
 import { localModelBarred } from "./agentContext";
+import { claudeCostEstimate } from "./cost";
 
 /** 58h (Dh2): why a local model call inside a Claude run was refused. */
 export const CLAUDE_RUN_NO_LOCAL_MODEL =
@@ -309,6 +311,34 @@ function resolveLlm(env: NodeJS.ProcessEnv): {
       api,
       ...(api === "openai" && apiKey ? { apiKey } : {}),
     },
+  };
+}
+
+/**
+ * The key that sets up the Claude API beside a local model (47i's, read by
+ * Edit with AI, the curator, Tidy — and since 61a the imports' `model`).
+ */
+export const CLAUDE_BESIDE_KEY_ENV = "RECIPE_LLM_CLAUDE_API_KEY";
+/** Its model (47i's, default `DEFAULT_CLAUDE_MODEL`). */
+export const CLAUDE_BESIDE_MODEL_ENV = "RECIPE_LLM_CLAUDE_MODEL";
+
+/**
+ * The Claude API this editor can ask (61a): the editor's own model when it
+ * is Claude (`RECIPE_LLM_API=anthropic`, the Pi), else the one
+ * `RECIPE_LLM_CLAUDE_API_KEY` sets up beside a local model — or none. The
+ * same config `editModels` and `curatorModels` build (61b moves them here).
+ */
+export function claudeApiConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): LlmConfig | undefined {
+  if (llmApi(env) === "anthropic") return resolveLlm(env).config;
+  const key = envValue(env, CLAUDE_BESIDE_KEY_ENV);
+  if (!key) return undefined;
+  return {
+    url: ANTHROPIC_DEFAULT_URL,
+    model: envValue(env, CLAUDE_BESIDE_MODEL_ENV) ?? DEFAULT_CLAUDE_MODEL,
+    api: "anthropic",
+    apiKey: key,
   };
 }
 
@@ -1543,7 +1573,28 @@ async function callClaude(
     outputTokens: count(usage?.output_tokens),
   };
   const durationMs = Date.now() - started;
-  request.step?.set(callStats({ ...stats, durationMs, model: config.model }));
+  /* 61a: what the call cost, estimated, on its step and its job's total. */
+  const costEstimateUsd = claudeCostEstimate(config.model, {
+    inputTokens: stats.promptTokens ?? 0,
+    outputTokens: stats.outputTokens ?? 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    webSearchRequests: 0,
+  });
+  request.step?.set({
+    ...callStats({ ...stats, durationMs, model: config.model }),
+    ...(costEstimateUsd !== undefined ? { costEstimateUsd } : {}),
+  });
+  const log = request.step?.log ?? jobContext(request.job).log;
+  addClaudeUsage(log, {
+    ...(stats.promptTokens !== undefined
+      ? { inputTokens: stats.promptTokens }
+      : {}),
+    ...(stats.outputTokens !== undefined
+      ? { outputTokens: stats.outputTokens }
+      : {}),
+    ...(costEstimateUsd !== undefined ? { costEstimateUsd } : {}),
+  });
   const stop = body.stop_reason;
   if (stop === "max_tokens") {
     throw new LlmError(

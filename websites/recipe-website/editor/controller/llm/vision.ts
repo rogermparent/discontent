@@ -44,8 +44,10 @@ import type { Metadata } from "sharp";
 import { ImportError, UsageError, ValidationError } from "../curation/errors";
 import { jobContext, type JobRun } from "../jobs/context";
 import { HEIC_ADVICE } from "../photoLimits";
+import { chosenModel } from "./agentContext";
 import {
   chatText,
+  claudeApiConfig,
   LlmError,
   llmConfig,
   llmStatus,
@@ -108,6 +110,13 @@ export function setVisionModelOverride(model: string | undefined): void {
 export function visionConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): LlmConfig | undefined {
+  /* 61a: inside an import job, the model its `model.choose` step chose —
+   * the Claude API reads the photos itself; a local choice is the
+   * environment's vision model, as before. */
+  const chosen = chosenModel();
+  if (chosen && chosen.use !== "local") {
+    return chosen.config?.api === "anthropic" ? chosen.config : undefined;
+  }
   const base = llmConfig(env);
   if (!base) return undefined;
   const override = env.TEST_MODE
@@ -127,9 +136,22 @@ export function photoLimits(config?: LlmConfig): PhotoLimits {
     : OLLAMA_PHOTO_LIMITS;
 }
 
+/**
+ * A model that can read a photo here (61a): inside an import job, the
+ * chosen one's (`visionConfig`); outside one — a surface checking before
+ * it stores the photos — the environment's vision model, or the Claude API
+ * beside a local model (`claudeApiConfig`), which reads pictures itself.
+ */
+export function photoReader(
+  env: NodeJS.ProcessEnv = process.env,
+): LlmConfig | undefined {
+  if (chosenModel()) return visionConfig(env);
+  return visionConfig(env) ?? claudeApiConfig(env);
+}
+
 /** Photo import's surfaces refuse (`usage`) when it is off. */
 export function assertPhotoImport(
-  config: LlmConfig | undefined = visionConfig(),
+  config: LlmConfig | undefined = photoReader(),
 ): LlmConfig {
   if (!config) throw new UsageError(PHOTO_UNCONFIGURED_MESSAGE);
   return config;

@@ -47,7 +47,10 @@
  *   — D6's hooks, which free the GPU of another program for a busy spell:
  *   a CLI import that takes the GPU must run the same hooks the editor does.
  *   They are commands, run by whichever process starts or ends the spell —
- *   the file is the workstation owner's own, as the editor's is.
+ *   the file is the workstation owner's own, as the editor's is;
+ * - `RECIPE_GPU_BUSY_PROCESSES` (61a) — the processes whose running makes
+ *   the GPU busy for an Auto import, so a CLI import routes as the
+ *   editor's does.
  *
  * Everything else in the file is ignored.
  *
@@ -121,6 +124,7 @@ export const EDITOR_ENV_KEYS = [
   "RECIPE_GPU_ACQUIRE_CMD",
   "RECIPE_GPU_RELEASE_CMD",
   "RECIPE_GPU_IDLE_MS",
+  "RECIPE_GPU_BUSY_PROCESSES",
 ] as const;
 
 function unset(value: string | undefined): boolean {

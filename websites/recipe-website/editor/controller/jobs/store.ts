@@ -55,6 +55,7 @@ import {
 import path from "node:path";
 import type { JobTier, JobWaiting } from "./context";
 import type { JobLine } from "./log";
+import type { ClaudeUsage } from "./claudeUsage";
 import { pruneReadings } from "./readingCache";
 
 export type { JobTier } from "./context";
@@ -110,6 +111,12 @@ export interface JobMeta {
    * a cancel is still honoured.
    */
   cancellable?: false;
+  /**
+   * 61a: what the job's Claude API calls (`chatJson` / `chatText`) came
+   * to — calls, tokens and the estimated cost — written with its outcome;
+   * absent when it made none (`claudeUsage.ts`).
+   */
+  claude?: ClaudeUsage;
 }
 
 /** D1: how many jobs are kept, and for how long. */

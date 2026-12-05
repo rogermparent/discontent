@@ -17,6 +17,14 @@ import {
   readPreferredSourcesAutoImport,
 } from "recipe-editor/controller/agent/preferredSources";
 import { readRenameTakenSlugs } from "recipe-editor/controller/agent/takenSlugs";
+import {
+  aiModels,
+  publicAiModels,
+} from "recipe-editor/controller/llm/aiModels";
+import { readImportModelSetting } from "recipe-editor/controller/llm/importModelSetting";
+import { dollarText } from "recipe-editor/controller/llm/cost";
+import { claudeSpend } from "recipe-editor/controller/jobs/views";
+import { ImportModelSetting } from "./ImportModelSetting";
 
 export default async function ToolsPage() {
   const user = await auth();
@@ -27,6 +35,11 @@ export default async function ToolsPage() {
   const preferredSources = await readPreferredSources();
   const autoImport = await readPreferredSourcesAutoImport();
   const renameTakenSlugs = await readRenameTakenSlugs();
+  const [importModel, spend] = await Promise.all([
+    readImportModelSetting(),
+    claudeSpend(),
+  ]);
+  const models = publicAiModels(aiModels());
   return (
     <PageMain>
       <PageSection maxWidth="4xl" grow>
@@ -43,6 +56,23 @@ export default async function ToolsPage() {
             description="A local model — or the Claude API — reads recipe pages that carry no recipe data, pasted text and photos (epics 36, 38). Configured in the editor's environment, not here."
           >
             <LocalModelStatus />
+          </SettingsCard>
+          <SettingsCard
+            title="AI model for imports"
+            description="Which model reads a page with no recipe data, pasted text, a video and photos. Auto uses the local model while the GPU is free and Claude when it's busy: a transcription running, the model sitting partly on the CPU, or a wait in the GPU queue past about 30 seconds. Each import can still pick its own."
+          >
+            <ImportModelSetting models={models} initial={importModel} />
+            <p
+              className="mt-3 text-sm text-muted-foreground"
+              data-testid="claude-spend"
+            >
+              {spend.usd > 0
+                ? `Claude spend in the jobs kept here (the last 14 days): ${spend.usd < 0.01 ? "under $0.01" : `about ${dollarText(spend.usd)}`}, over ${spend.jobs} ${spend.jobs === 1 ? "job" : "jobs"} — imports, other AI tasks and curator runs.`
+                : "No Claude spend in the jobs kept here (the last 14 days)."}{" "}
+              <Link href="/jobs" className="underline underline-offset-2">
+                See the jobs
+              </Link>
+            </p>
           </SettingsCard>
           <SettingsCard
             title="Recipe notes"

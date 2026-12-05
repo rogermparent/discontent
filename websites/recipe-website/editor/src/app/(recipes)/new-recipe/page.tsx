@@ -6,7 +6,11 @@ import {
 } from "recipe-website-common/controller/data/readTermPage";
 import { jobsDirectory } from "recipe-editor/controller/jobs/location";
 import { findJob } from "recipe-editor/controller/jobs/store";
-import { llmConfig } from "recipe-editor/controller/llm/client";
+import {
+  aiModels,
+  publicAiModels,
+} from "recipe-editor/controller/llm/aiModels";
+import { readImportModelSetting } from "recipe-editor/controller/llm/importModelSetting";
 import { visionConfig } from "recipe-editor/controller/llm/vision";
 import { PageMain } from "recipe-website-common/components/PageLayout";
 import type { RecipeActionState } from "./common";
@@ -79,10 +83,15 @@ export default async function NewRecipe({
       };
     }
   }
-  const [vocabulary, tagPicker] = await Promise.all([
+  const [vocabulary, tagPicker, modelDefault] = await Promise.all([
     readTagVocabulary(),
     readTagPicker(),
+    readImportModelSetting(),
   ]);
+  /* 61a: a reader is the local model or Claude beside it (or the Pi's). */
+  const models = aiModels();
+  const anyReader = models.local.model ?? models.claude.model;
+  const anyVision = visionConfig()?.model ?? models.claude.model;
 
   return (
     <PageMain>
@@ -94,8 +103,10 @@ export default async function NewRecipe({
         initialImportUrl={initialImportUrl}
         tagPicker={tagPicker}
         terms={vocabulary.map(({ slug, label }) => ({ slug, label }))}
-        llmModel={llmConfig()?.model}
-        visionModel={visionConfig()?.model}
+        llmModel={anyReader}
+        visionModel={anyVision}
+        aiModels={publicAiModels(models)}
+        modelDefault={modelDefault}
       />
     </PageMain>
   );

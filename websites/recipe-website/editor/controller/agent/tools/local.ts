@@ -56,7 +56,9 @@ export const LOCAL_TOOL_TEXT: Partial<Record<LocalToolName, LocalToolText>> = {
   page_inspect: {
     description:
       "Read a recipe page; writes nothing. Answers {status, partial, draft, suggestedTags, images, recipes?, llm?}: `draft` is a recipe_create payload, `suggestedTags` the page's own categories (hints only). `partial: true` means no usable recipe on the page. Several recipes (a video): `recipes` names them.",
-    omit: ["llm"],
+    /* 61a: a local run's reads take Settings' model, never the model's pick. */
+    omit: ["llm", "model"],
+    refuse: [{ arg: "model" }],
   },
   recipe_import: {
     description:
@@ -72,9 +74,11 @@ export const LOCAL_TOOL_TEXT: Partial<Record<LocalToolName, LocalToolText>> = {
       "image",
       /* 50e: the default (follow) is what a local run wants. */
       "linked",
+      /* 61a: a local run's imports take Settings' model, never its pick. */
+      "model",
     ],
     /* `photos` is Ec10's refusal already, in the bridge. */
-    refuse: [{ arg: "overwrite" }, { arg: "allowPartial" }],
+    refuse: [{ arg: "overwrite" }, { arg: "allowPartial" }, { arg: "model" }],
   },
   recipe_create: {
     description:

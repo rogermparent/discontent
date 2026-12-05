@@ -125,6 +125,9 @@ export default defineConfig({
       /* 47g: nor a local model asked what each step uses —
        * `fill-uses.spec` opts its stand-in in through `&uses=1`. */
       RECIPE_LLM_USES: "",
+      /* 61a: Auto's look for a transcription process reads no real
+       * `/proc` (a directory that does not exist reads as none running). */
+      RECIPE_PROC_DIR: resolve(__dirname, "test-jobs", "no-proc"),
       /*
        * Epic 37: the server's import jobs go to `test-jobs`, beside
        * `test-content` — never `editor/jobs/`, even when `editor/.env`

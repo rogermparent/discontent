@@ -12,6 +12,9 @@ import type { ImportListResult, InspectListResult } from "../backend/types";
 import { formatLlm, formatWarnings } from "../output";
 import {
   LLM_OPTION,
+  MODEL_OPTION,
+  MODEL_USAGE,
+  modelOption,
   VERBOSE_OPTION,
   LLM_USAGE,
   booleanOption,
@@ -90,7 +93,7 @@ export const inspectListCommand: CommandDef<InspectListResult> = {
 
 export const importListCommand: CommandDef<ImportListResult> = {
   name: "import-list",
-  usage: `recipes import-list <url> (--pick 1,3,5-7|<url>,… | --all) [--term <slug> [--term-label L]] [--limit 1-6] [--dry-run] ${LLM_USAGE} [--verbose]`,
+  usage: `recipes import-list <url> (--pick 1,3,5-7|<url>,… | --all) [--term <slug> [--term-label L]] [--limit 1-6] [--dry-run] ${LLM_USAGE} ${MODEL_USAGE} [--verbose]`,
   options: {
     pick: { type: "string" },
     all: { type: "boolean" },
@@ -99,6 +102,7 @@ export const importListCommand: CommandDef<ImportListResult> = {
     limit: { type: "string" },
     "dry-run": { type: "boolean" },
     ...LLM_OPTION,
+    ...MODEL_OPTION,
     ...VERBOSE_OPTION,
   },
   write: true,
@@ -123,6 +127,7 @@ export const importListCommand: CommandDef<ImportListResult> = {
       throw new UsageError("--term-label labels the --term: pass --term too.");
     }
     const llm = llmOption(options);
+    const model = modelOption(options);
     return backend.importList(url, {
       ...(pickFlag ? { pick: parsePicks(pickFlag) } : { all: true }),
       ...(term ? { term } : {}),
@@ -130,6 +135,7 @@ export const importListCommand: CommandDef<ImportListResult> = {
       ...(limit !== undefined ? { limit } : {}),
       ...(booleanOption(options, "dry-run") ? { dryRun: true } : {}),
       ...(llm ? { llm } : {}),
+      ...(model ? { model } : {}),
     });
   },
   format(result) {

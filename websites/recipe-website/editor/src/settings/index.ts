@@ -50,6 +50,14 @@ export interface Settings extends ThemedSettings {
    */
   curatorRenameTakenSlugs?: boolean;
   /**
+   * 61a: Settings › Tools › "AI model for imports" — `auto` (the GPU when
+   * it is free, Claude when it is busy), `local` or `claude`: what an
+   * import reads with when the request doesn't say. Absent: `auto`.
+   * Per instance, never sent to a mirror. Checked when read and written
+   * (`importModelSetting.ts`).
+   */
+  importModel?: string;
+  /**
    * 58e2: Settings › My days — the slots, people, daily targets, leftovers
    * and cook budget a whole-day plan starts from when its ask doesn't say.
    * Absent: the planner's defaults. Checked when read (`myDaysCheck.ts`).

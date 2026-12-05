@@ -7,6 +7,7 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
   buildStepTree,
+  chosenWords,
   noteText,
   resultRows,
 } from "recipe-editor/controller/jobs/timeline";
@@ -408,6 +409,12 @@ export function JobDetail({
   const noteWarnings = tree.warnings.map(noteText);
   const outcome = meta ? jobOutcome(meta) : undefined;
   const model = resultModel(meta?.result);
+  /* 61a: an import's model, as its `model.choose` step chose it. */
+  const chosen = tree.flat.find(
+    (node) => node.step === "model.choose" && typeof node.data.use === "string",
+  );
+  const shownModel =
+    model ?? (chosen ? `read with ${chosenWords(chosen.data)}` : undefined);
   const story =
     meta && start !== undefined
       ? jobStory(
@@ -489,7 +496,7 @@ export function JobDetail({
         </p>
         <p className="font-mono text-xs tracking-wider text-muted-foreground uppercase">
           {kindTitle(kind)}
-          {model ? ` · ${model}` : ""}
+          {shownModel ? ` · ${shownModel}` : ""}
           {meta ? (
             <>
               {" · "}

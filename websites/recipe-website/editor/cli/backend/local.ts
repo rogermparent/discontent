@@ -251,6 +251,7 @@ export function createLocalBackend({
           kind: "inspect",
           url,
           ...(options.llm ? { llm: options.llm } : {}),
+          ...(options.model ? { model: options.model } : {}),
         },
         run,
         { withCtx: false },

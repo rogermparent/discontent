@@ -208,6 +208,9 @@ function modelDetail(node: StepNode): string | undefined {
   const gpu = num(data.gpu);
   if (gpu !== undefined)
     parts.push(gpu >= 100 ? "on the GPU" : `${gpu}% on the GPU`);
+  /* 61a: a Claude call's estimated cost. */
+  const cost = num(data.costEstimateUsd);
+  if (cost !== undefined) parts.push(`~$${cost.toFixed(3)}`);
   return parts.length ? parts.join(" · ") : undefined;
 }
 
@@ -325,6 +328,15 @@ function plainWords(node: StepNode): { title: string; detail?: string } {
       };
     case "llm.unload":
       return { title: `Unloaded ${str(data.model) ?? "the model"}` };
+    /* 61a: which model reads the import, and why. */
+    case "model.choose":
+      return {
+        title:
+          data.use === "none"
+            ? "No model to read with"
+            : `Chose ${data.use === "claude" ? "Claude" : "the local model"}${str(data.model) ? ` (${str(data.model)})` : ""}`,
+        ...(str(data.reason) ? { detail: str(data.reason) } : {}),
+      };
     case "agent.tool":
       return { title: stepTitle(node) };
     default:

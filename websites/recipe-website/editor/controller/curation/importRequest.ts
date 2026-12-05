@@ -19,6 +19,7 @@
  */
 import { z } from "zod";
 import { LLM_MODES } from "../llm/mode";
+import { MODEL_CHOICES } from "../llm/modelChoice";
 import { LINKED_MODES } from "./linkedMode";
 import { MAX_PHOTOS } from "../photoLimits";
 
@@ -64,6 +65,12 @@ export const ImportRequestFields = z.strictObject({
   overwrite: z.boolean().optional(),
   allowPartial: z.boolean().optional(),
   llm: z.enum(LLM_MODES).optional(),
+  /*
+   * 61a: which model reads it — `auto` (the GPU when free, Claude when it
+   * is busy), `local` or `claude`; unset, Settings' default. Goes with
+   * every source: `llm` says whether a model reads, `model` which one.
+   */
+  model: z.enum(MODEL_CHOICES).optional(),
   /*
    * 36e: a video or a paste holding several recipes — which to import, by
    * 1-based position, or all of them. With neither, a create is `usage`.

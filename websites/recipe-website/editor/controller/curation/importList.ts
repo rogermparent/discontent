@@ -87,6 +87,7 @@ import {
   type LlmImportInfo,
   type LlmMode,
 } from "../llm/importWithLlm";
+import { MODEL_CHOICES } from "../llm/modelChoice";
 import {
   createRecipe,
   getRecipe,
@@ -390,6 +391,11 @@ export const ImportListOptionsSchema = z
     limit: z.number().int().min(1).max(IMPORT_LIST_MAX_LIMIT).optional(),
     /** The local model on each item: `auto` (default), `force`, `off` (36b). */
     llm: z.enum(LLM_MODES).optional(),
+    /**
+     * 61a: which model reads the items — `auto`, `local`, `claude` — chosen
+     * once for the call; unset, Settings' "AI model for imports".
+     */
+    model: z.enum(MODEL_CHOICES).optional(),
   })
   .refine((data) => Boolean(data.pick?.length) !== Boolean(data.all), {
     message: "Pass `pick` (positions from inspect-list) or `all` — one of them",

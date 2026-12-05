@@ -247,6 +247,9 @@ export function stepTitle(node: Pick<StepNode, "step" | "data">): string {
       return `Model turn${typeof data.turn === "number" ? ` ${data.turn}` : ""}`;
     case "agent.tool":
       return `Unknown tool${typeof data.tool === "string" ? ` “${data.tool}”` : ""}`;
+    /* 61a: which model reads the import, and why (`modelFor`). */
+    case "model.choose":
+      return `Model: ${chosenWords(data)}`;
     /* 53b: the curator imports a preferred source's pick itself. */
     case "agent.autoapprove":
       return `Import from a preferred source, approved by the curator${typeof data.site === "string" ? ` (${data.site})` : ""}`;
@@ -256,6 +259,15 @@ export function stepTitle(node: Pick<StepNode, "step" | "data">): string {
       }
       return `${step}${part}${quoted}`;
   }
+}
+
+/** 61a: a `model.choose` step's model, in a few words. */
+export function chosenWords(data: Record<string, unknown>): string {
+  const model = typeof data.model === "string" ? ` (${data.model})` : "";
+  if (data.use === "claude") return `Claude${model}`;
+  if (data.use === "local") return `local${model}`;
+  if (data.use === "none") return "none";
+  return "choosing…";
 }
 
 function secondsText(ms: number): string {
@@ -327,6 +339,9 @@ export function stepDetail(node: Pick<StepNode, "step" | "data">): string[] {
     }
   } else if (step === "gpu.hook") {
     if (typeof data.exit === "number") parts.push(`exit ${data.exit}`);
+  } else if (step === "model.choose") {
+    /* 61a: why — "GPU busy: … — reading with Claude". */
+    if (typeof data.reason === "string") parts.push(data.reason);
   }
   return parts.filter((part): part is string => !!part);
 }

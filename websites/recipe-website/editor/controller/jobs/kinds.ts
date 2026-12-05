@@ -60,8 +60,13 @@ import type { AgentJobResult } from "../agent/job";
 import type { AgentIntentChoice } from "../agent/intents/guess";
 import type { Wish } from "../agent/wishes";
 import type { LlmMode } from "../llm/mode";
+import type { ModelChoice } from "../llm/modelChoice";
 import type { JobContext } from "./context";
-import { localModelBarred, withClaudeRun } from "../llm/agentContext";
+import {
+  localModelBarred,
+  withChosenModel,
+  withClaudeRun,
+} from "../llm/agentContext";
 import { NOT_RETRIED_KINDS, type JOB_KIND_NAMES } from "./listing";
 import { jobsDirectory } from "./location";
 import { redactUrlText } from "./log";
@@ -79,6 +84,11 @@ import type { JobError, JobMeta, JobTier } from "./store";
  */
 interface ReadOptions {
   fresh?: boolean;
+  /**
+   * 61a: which model reads it — `auto`, `local` or `claude` — when the
+   * request says; unset, Settings' "AI model for imports" (`model.choose`).
+   */
+  model?: ModelChoice;
 }
 
 /** Where a corpus job reads and writes, and who it commits as. */
@@ -113,7 +123,7 @@ export type JobSpec =
       options: ImportWriteOptions & ReadOptions & { photoAsImage?: boolean };
     })
   /** `recipes inspect`, `/api/inspect`, MCP `page_inspect`. */
-  | { kind: "inspect"; url: string; llm?: LlmMode }
+  | { kind: "inspect"; url: string; llm?: LlmMode; model?: ModelChoice }
   /** A roundup's list (34f): CLI, API, MCP, the form's picker. */
   | (CorpusSpec & { kind: "inspect-list"; url: string })
   /** `options` as the seat's schema parsed them (`ImportListOptionsSchema`). */
@@ -132,10 +142,12 @@ export type JobSpec =
       url: string;
       llm?: LlmMode;
       linked?: LinkedMode;
+      /** 61a: the form's model control (Auto / Local / Claude). */
+      model?: ModelChoice;
     })
-  | { kind: "form-text"; text: string; source?: string }
+  | { kind: "form-text"; text: string; source?: string; model?: ModelChoice }
   /** The form's Photo mode (38e): fills the form, writes nothing. */
-  | { kind: "form-photo"; photos: StoredPhoto[] }
+  | { kind: "form-photo"; photos: StoredPhoto[]; model?: ModelChoice }
   /**
    * The form's "Import N selected" (36e's picker; a job since 37c): the
    * readings already in hand, written one commit each by
@@ -404,16 +416,18 @@ function contextFor(spec: CorpusSpec, ctx?: CurationContext): CurationContext {
 export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
   async "import-url"(spec, { ctx, job, dir }) {
     const { importAndCreate } = await import("../curation/importRecipe");
-    const { fresh: _fresh, ...options } = spec.options;
+    const { fresh: _fresh, model: _model, ...options } = spec.options;
     void _fresh;
+    void _model;
     return importAndCreate(contextFor(spec, ctx), spec.url, options, job, {
       cache: await importReadingCache(spec, dir, job),
     });
   },
   async "import-text"(spec, { ctx, job, dir }) {
     const { importFromText } = await import("../curation/importRecipe");
-    const { fresh: _fresh, ...options } = spec.options;
+    const { fresh: _fresh, model: _model, ...options } = spec.options;
     void _fresh;
+    void _model;
     return importFromText(
       contextFor(spec, ctx),
       {
@@ -427,7 +441,8 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
   },
   async "import-photo"(spec, { ctx, job, dir }) {
     const { importFromPhotos } = await import("../curation/importPhoto");
-    const { fresh, ...options } = spec.options;
+    const { fresh, model: _model, ...options } = spec.options;
+    void _model;
     return importFromPhotos(
       contextFor(spec, ctx),
       {
@@ -467,7 +482,9 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
   },
   async "import-list"(spec, { ctx, job }) {
     const { importList } = await import("../curation/importList");
-    return importList(contextFor(spec, ctx), spec.url, spec.options, { job });
+    const { model: _model, ...options } = spec.options;
+    void _model;
+    return importList(contextFor(spec, ctx), spec.url, options, { job });
   },
   async "form-url"(spec, { ctx, job }) {
     const { reduceRecipeImport } = await import("../formImport");
@@ -970,6 +987,100 @@ export function jobResources(spec: JobSpec): string[] {
   }
 }
 
+/**
+ * 61a: the kinds whose model reads an import, the `model` each spec asks
+ * for (unset: Settings' default), whether a model may read at all (`llm:
+ * "off"` reads with none, so nothing is chosen) and whether it reads a
+ * photo. Undefined for every other kind.
+ */
+export function importModelAsk(
+  spec: JobSpec,
+): { choice?: ModelChoice; reads: boolean; vision: boolean } | undefined {
+  switch (spec.kind) {
+    case "import-url":
+      return {
+        choice: spec.options.model,
+        reads: spec.options.llm !== "off",
+        vision: false,
+      };
+    case "import-text":
+      return { choice: spec.options.model, reads: true, vision: false };
+    case "import-photo":
+      return { choice: spec.options.model, reads: true, vision: true };
+    case "inspect":
+      return { choice: spec.model, reads: spec.llm !== "off", vision: false };
+    case "import-list":
+      return {
+        choice: spec.options.model,
+        reads: spec.options.llm !== "off",
+        vision: false,
+      };
+    case "form-url":
+      return { choice: spec.model, reads: spec.llm !== "off", vision: false };
+    case "form-text":
+      return { choice: spec.model, reads: true, vision: false };
+    case "form-photo":
+      return { choice: spec.model, reads: true, vision: true };
+    /* 50e's scan imports linked recipes: Settings' default, as an import. */
+    case "linked-scan":
+      return { reads: spec.llm !== "off", vision: false };
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Run an import kind's work with its model chosen (61a): the request's
+ * `model`, else Settings' "AI model for imports", decided by `modelFor` as
+ * one `model.choose` step — then `importLlmConfig` and `visionConfig`
+ * answer that model for the whole job. Once per job: a roundup's items
+ * read with the model chosen at its start. Any other kind runs as it was.
+ */
+async function withImportModel<T>(
+  spec: JobSpec,
+  job: JobContext,
+  work: () => Promise<T>,
+): Promise<T> {
+  const asked = importModelAsk(spec);
+  if (!asked?.reads) return work();
+  const [
+    { aiModels, chooseModel },
+    { readImportModelSetting },
+    { visionConfig },
+  ] = await Promise.all([
+    import("../llm/aiModels"),
+    import("../llm/importModelSetting"),
+    import("../llm/vision"),
+  ]);
+  /* No model at all here (CI, a bare checkout), and none named: nothing to
+   * choose — the import runs as it did before 61a, with no step. */
+  if (!asked.choice || asked.choice === "auto") {
+    const models = aiModels();
+    if (
+      !models.local.available &&
+      !models.claude.available &&
+      !localModelBarred()
+    ) {
+      return work();
+    }
+  }
+  const choice = asked.choice ?? (await readImportModelSetting());
+  const decision = await chooseModel("import", choice, {
+    explicit: asked.choice !== undefined,
+    job,
+    ...(asked.vision
+      ? { vision: true, localVision: () => visionConfig() }
+      : {}),
+  });
+  return withChosenModel(
+    {
+      use: decision.use,
+      ...(decision.config ? { config: decision.config } : {}),
+    },
+    work,
+  );
+}
+
 export interface RunSpecOptions extends Omit<
   RunJobOptions,
   "failureOf" | "discardIf"
@@ -1029,7 +1140,11 @@ export async function startSpec<S extends JobSpec>(
       resources: jobResources(spec),
       ...(retryOf ? { retryOf } : {}),
     },
-    (context) => handler(spec, { ctx, job: context, dir }),
+    /* 61a: an import's model is chosen first, one `model.choose` step. */
+    (context) =>
+      withImportModel(spec, context, () =>
+        handler(spec, { ctx, job: context, dir }),
+      ),
     {
       ...options,
       dir,
@@ -1074,7 +1189,9 @@ export async function runSpecInline<S extends JobSpec>(
   const id = job.jobId ?? job.log.jobId;
   let result: JobResults[S["kind"]];
   try {
-    result = await handler(spec, { ctx, job, dir });
+    result = await withImportModel(spec, job, () =>
+      handler(spec, { ctx, job, dir }),
+    );
   } catch (error) {
     const reason = job.signal?.reason;
     const thrown = job.signal?.aborted
