@@ -223,7 +223,14 @@ switch off, and (after review) an unticked row neither read nor linked.
 GitHub CI is the gate. The pure parts were checked with a throwaway `tsx`
 script (the trio page's three candidates and their lines, the technique
 and old-post pages' looks, `linkLine`, `matchLinkedLines`,
-`applyLinkedMarks`): all as the tests expect.
+`applyLinkedMarks`): all as the tests expect. The review fixes, likewise
+(MemAvailable 4.9–6.0 GB): `tsx` runs of the new look over the review's
+pages and the technique page, the held card's words, the write summary,
+`displayKind` and the schema's `writeParent` refusals — all as the tests
+expect; then, with 7.3 GB free, through the heavy slot: `pnpm --filter
+recipe-editor typecheck` clean and `vitest run` of `linkedBatch`,
+`curatorHeld`, `jobStory`, `jobsBoard` and `linkedRecipes` (89 passed). CI
+runs the rest, Playwright included.
 
 **Roger to confirm:** Da2's place for the look (at import, so a technique
 page is listed and ticked; unticking it would need a fetch per link before
