@@ -14,11 +14,30 @@
  * Prints the patch, what was filled, what estimated and which steps' `uses`
  * the model suggests; the write stays `recipes update <slug> --file
  * patch.json` (`--out` writes the patch there).
+ *
+ * `recipes fill <slug> --groups [--dry-run] [--yes]` (62n) is "Add groups
+ * from the source": the ingredient and step groups the source page's
+ * recipe card gives ("For the crust", "For the filling"), else the model's
+ * grouping of the recipe's own lines from the page's text — laid on the
+ * lines as structure only (never a line reworded, added or dropped). It
+ * writes what code read from the card (one commit); a model-made grouping
+ * is printed and written only with `--yes` (Dn3); `--dry-run` writes
+ * nothing.
  */
 import { UsageError } from "../../controller/curation/errors";
 import { fieldList } from "recipe-website-common/components/Form/fillMarks";
 import { numberList } from "recipe-website-common/util/usesSuggestions";
-import type { FillResult } from "../backend/types";
+import {
+  groupsStatusWords,
+  unmatchedWords,
+} from "recipe-website-common/util/lineGroups";
+import type {
+  CuratorBackend,
+  FillGroupsResult,
+  FillResult,
+  RecipeDryRunResult,
+  RecipeWriteResult,
+} from "../backend/types";
 import { formatJsonBlock, formatLlm, formatWarnings } from "../output";
 import { writeDraft } from "./inspect";
 import { modelUsedWords } from "recipe-website-common/util/modelUsed";
@@ -30,13 +49,135 @@ import {
   modelOption,
   stringOption,
   type CommandDef,
+  type CommandRunContext,
 } from "./types";
 
-export const fillCommand: CommandDef<FillResult> = {
+/** `fill --groups`'s answer: the reading, and what became of its patch. */
+export interface FillGroupsCommandResult extends FillGroupsResult {
+  groupsOnly: true;
+  /** The patch was written (one commit). */
+  written: boolean;
+  /** Nothing was written (`--dry-run`, a model's grouping, nothing to write). */
+  dryRun?: true;
+  /** Why the patch was not written, when there was one. */
+  held?: string;
+  /** The write, when there was one. */
+  write?: RecipeWriteResult | RecipeDryRunResult;
+}
+
+type FillCommandResult = FillResult | FillGroupsCommandResult;
+
+function isGroupsResult(
+  result: FillCommandResult,
+): result is FillGroupsCommandResult {
+  return (result as FillGroupsCommandResult).groupsOnly === true;
+}
+
+/** The fill options `--groups` does not take. */
+const NOT_WITH_GROUPS = ["no-estimate", "uses", "no-uses", "all-uses"];
+
+async function runGroups(
+  backend: CuratorBackend,
+  slug: string,
+  options: CommandRunContext["options"],
+): Promise<FillGroupsCommandResult> {
+  const clash = NOT_WITH_GROUPS.find((name) => booleanOption(options, name));
+  if (clash) {
+    throw new UsageError(`fill --groups does not take --${clash}.`);
+  }
+  const model = modelOption(options);
+  const answer = await backend.fillGroups(slug, model ? { model } : {});
+  /* A card read by code names no model, from any editor (62n review 5). */
+  const { modelUsed: _modelUsed, ...unnamed } = answer;
+  void _modelUsed;
+  const read: FillGroupsResult =
+    answer.groups?.how === "card" ? unnamed : answer;
+  const out = stringOption(options, "out");
+  if (out) await writeDraft(out, read.patch);
+  const base = { ...read, groupsOnly: true as const };
+  if (Object.keys(read.patch).length === 0) {
+    return { ...base, written: false, dryRun: true };
+  }
+  if (booleanOption(options, "dry-run")) {
+    return { ...base, written: false, dryRun: true, held: "--dry-run" };
+  }
+  /* Dn3: code's reading of the card is written; a model's waits for --yes. */
+  if (read.groups?.how === "model" && !booleanOption(options, "yes")) {
+    return {
+      ...base,
+      written: false,
+      dryRun: true,
+      held: `the grouping is ${read.groups.by}'s, not the page's card — --yes writes it`,
+    };
+  }
+  const write = await backend.updateRecipe(slug, read.patch);
+  const warnings = [...(read.warnings ?? [])];
+  const hint = await backend.afterWrite?.();
+  if (hint) warnings.push(hint);
+  return {
+    ...base,
+    written: true,
+    write,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
+}
+
+export function formatGroups(result: FillGroupsCommandResult): string {
+  const { groups } = result;
+  const moved = result.ingredients.moved || result.steps.moved;
+  const hasPatch = Object.keys(result.patch).length > 0;
+  const unmatched = (
+    [
+      ["ingredients", result.ingredients],
+      ["steps", result.steps],
+    ] as const
+  ).flatMap(([part, laid]) => {
+    const words = unmatchedWords(laid);
+    return words ? [`${part} not matched to the source, ${words}`] : [];
+  });
+  return [
+    `${result.slug ?? "(draft)"} from ${result.url}`,
+    /* A card read by code named no model (62n review 5). */
+    result.modelUsed && groups?.how !== "card"
+      ? modelUsedWords(result.modelUsed)
+      : undefined,
+    groups
+      ? groups.how === "card"
+        ? `groups read from the page's card (${groups.by})`
+        : `groups by ${groups.by}, from the page's text — check them before you write them`
+      : undefined,
+    groupsStatusWords("ingredients", result.ingredients),
+    groupsStatusWords("steps", result.steps),
+    ...unmatched,
+    moved
+      ? "the lines were moved under their groups: the recipe's order differed from the page's"
+      : undefined,
+    ...formatWarnings(result.warnings),
+    result.job ? `job: ${result.job}` : undefined,
+    result.written
+      ? `written: ${result.slug}`
+      : hasPatch && result.held
+        ? `not written: ${result.held}`
+        : hasPatch
+          ? undefined
+          : "nothing to write",
+    hasPatch && !result.written
+      ? "patch (recipes update <slug> --file patch.json):"
+      : undefined,
+    hasPatch && !result.written ? formatJsonBlock(result.patch) : undefined,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export const fillCommand: CommandDef<FillCommandResult> = {
   name: "fill",
-  usage: `recipes fill <slug> [--no-estimate] [--uses | --no-uses] [--all-uses] ${MODEL_USAGE} [--out patch.json] [--verbose]`,
+  usage: `recipes fill <slug> [--no-estimate] [--uses | --no-uses] [--all-uses] ${MODEL_USAGE} [--out patch.json] [--verbose]\n       recipes fill <slug> --groups [--dry-run] [--yes] ${MODEL_USAGE} [--out patch.json]`,
   options: {
     ...MODEL_OPTION,
+    groups: { type: "boolean" },
+    "dry-run": { type: "boolean" },
+    yes: { type: "boolean", short: "y" },
     "no-estimate": { type: "boolean" },
     uses: { type: "boolean" },
     "no-uses": { type: "boolean" },
@@ -47,6 +188,14 @@ export const fillCommand: CommandDef<FillResult> = {
   async run({ backend, positionals, options }) {
     const slug = positionals[0];
     if (!slug) throw new UsageError("fill needs a slug.");
+    if (booleanOption(options, "groups")) {
+      return runGroups(backend, slug, options);
+    }
+    if (booleanOption(options, "dry-run") || booleanOption(options, "yes")) {
+      throw new UsageError(
+        "fill writes nothing by itself; --dry-run and --yes go with --groups.",
+      );
+    }
     if (
       booleanOption(options, "no-uses") &&
       (booleanOption(options, "all-uses") || booleanOption(options, "uses"))
@@ -68,6 +217,7 @@ export const fillCommand: CommandDef<FillResult> = {
     return result;
   },
   format(result) {
+    if (isGroupsResult(result)) return formatGroups(result);
     const { estimated, uses } = result;
     const suggested = (uses?.answers ?? []).filter((answer) =>
       uses?.steps.includes(answer.number),

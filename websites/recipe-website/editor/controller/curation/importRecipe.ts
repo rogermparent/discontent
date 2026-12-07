@@ -104,6 +104,7 @@ import {
 } from "recipe-website-common/util/suggestChoices";
 import { withDescriptionRecipe } from "../descriptionRecipe";
 import { withLinkedLinks } from "./pageLinks";
+import { withSourceGroups } from "recipe-website-common/util/cardGroups";
 import type { LinkedMode, LinkedReport } from "./linkedImport";
 
 export interface ImportDryRunResult {
@@ -461,7 +462,12 @@ export async function importPage(
     mode: notesModeFor(mode),
     job,
   });
-  return withLinkedLinks(noted, pageUrl, page.html);
+  /* 62n: the card's groups for lines the reading has flat — offered by the
+   * form's "Add groups from the source", never applied here. */
+  return withSourceGroups(
+    withLinkedLinks(noted, pageUrl, page.html),
+    page.html,
+  );
 }
 
 /**

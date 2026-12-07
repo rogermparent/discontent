@@ -553,6 +553,8 @@ describe("the registry", () => {
         "agent",
         /* 45b: a recipe's gaps filled from its source. */
         "fill",
+        /* 62n: "Add groups from the source". */
+        "fill-groups",
         /* 46f: the model looks for alternatives in a recipe's steps. */
         "choices",
         /* 51f: a recipe's lines weighed in grams by a model. */
