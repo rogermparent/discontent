@@ -95,7 +95,14 @@
  * the pick judged missing one, or an unjudged page whose ingredient lines
  * don't show one, is left out (`unfit`), and the answer says how many fit and names the wish — fewer than asked, or
  * none, rather than a pick that misses it; a page left out so is never
- * read again in the conversation (`leftOut`).
+ * read again in the conversation (`leftOut`). 62g: a follow-up searches
+ * the subject as the first search did, its next results page too (Dg1); a
+ * wish of how it is made ("from scratch", "no store-bought") is never a
+ * query word — the words pages say ("homemade dough") are one search for
+ * more (`mustPageWords`); a row whose snippet says it makes the dough is
+ * read first (Dg2, `scratchSnippetVerdict`); and a follow-up that adds a
+ * wish weighs the pages set aside unread as twins of a page it was shown
+ * (Dg3, `OnlineFollowUp.twins`).
  *
  * **A degraded search engine** (58g, from 58f's three runs: Bing matching
  * only a long query's first word, DuckDuckGo and Brave down):
@@ -524,7 +531,8 @@ export function softWish(constraint: string, ask = ""): boolean {
 const QUERY_FILLER = new Set(
   (
     "as from into onto by at per that which is are be makes make making " +
-    "ingredient ingredients recipe recipes dish dishes one ones friendly style"
+    "ingredient ingredients recipe recipes dish dishes one ones friendly style " +
+    "your own"
   ).split(" "),
 );
 
@@ -537,6 +545,14 @@ const QUERY_FILLER = new Set(
  * of "leftover chili" is none; "includes potatoes" is "potatoes", "made in
  * the oven" is "oven", "uses bechamel or roux gravy" is "bechamel roux
  * gravy". A constraint that is none is still judged by the pick.
+ *
+ * 62g (Dg1): never a word of how it is made (`NOT_ASK_FOOD`: "scratch",
+ * "homemade", "store-bought"), and a dough made from scratch
+ * (`scratchDoughConstraint`) is no modifier at all — case v's follow-up
+ * searched "pizza pinwheels recipe dough scratch", and an engine reading
+ * the first word answered pizza chains. Its pages are found by the
+ * subject's own query and sorted by `mustChecks`; the words pages say
+ * ("homemade dough", `mustPageWords`) are one search for more.
  */
 export function queryTerm(
   constraint: string,
@@ -546,7 +562,8 @@ export function queryTerm(
   if (
     negatedConstraint(constraint) ||
     nutrientNumber(constraint) ||
-    softWish(constraint, ask)
+    softWish(constraint, ask) ||
+    scratchDoughConstraint(constraint)
   ) {
     return undefined;
   }
@@ -556,6 +573,7 @@ export function queryTerm(
     .filter(Boolean)
     .filter((word) => {
       if (QUERY_FILLER.has(fold(word))) return false;
+      if (howMadeWord(word)) return false;
       const named = nameWords(word);
       return !(named.length > 0 && named.every((each) => own.has(each)));
     });
@@ -1060,6 +1078,47 @@ export function scratchDoughVerdict(
   return either ? "unsure" : "uses";
 }
 
+/**
+ * 62g (Dg1): the words pages say of a must the code reads, for one search
+ * for more — "homemade dough" (or crust, or pastry, as the must names it)
+ * for a dough made from scratch — or `undefined` for any other must.
+ */
+export function mustPageWords(constraint: string): string | undefined {
+  if (!scratchDoughConstraint(constraint)) return undefined;
+  const word = fold(constraint).match(DOUGH_WORD)?.[0] ?? "dough";
+  const one = word.startsWith("pastr")
+    ? "pastry"
+    : word.startsWith("crust")
+      ? "crust"
+      : "dough";
+  return `homemade ${one}`;
+}
+
+/** 62g (Dg2): a search row that says its dough is made ("made with homemade dough"). */
+const SNIPPET_SCRATCH =
+  /\b(?:homemade|home[- ]made|from[- ]scratch|scratch[- ]made)\s+(?:[\w'-]+\s+){0,2}?(?:doughs?|crusts?|pastry)\b|\b(?:doughs?|crusts?|pastry)\s+(?:[\w'-]+\s+){0,2}?(?:from scratch|made from scratch)\b|\bmak(?:e|es|ing)\s+(?:your|the|its|our)\s+own\s+(?:[\w'-]+\s+)?(?:doughs?|crusts?|pastry)\b/;
+
+/** 62g (Dg2): a search row that says its dough is bought ("crescent dough", "store-bought pizza dough"). */
+const SNIPPET_BOUGHT =
+  /\b(?:crescent\s+(?:rolls?|dough|sheets?)|store[- ]?bought|shop[- ]?bought|refrigerated|pillsbury|puff pastry|tube of|canned\s+(?:[\w'-]+\s+)?dough|frozen\s+(?:[\w'-]+\s+)?(?:dough|crust|pastry))\b/;
+
+/**
+ * 62g (Dg2): what a search row's title and snippet say of a dough made from
+ * scratch, before any read — a hint for the reading order, never a verdict:
+ * **uses** when it says the dough is made ("Pizza Pinwheels are made with
+ * homemade dough") and names nothing bought, **lacks** when it names a
+ * bought one ("crescent dough", "store-bought pizza dough", "puff pastry")
+ * and says nothing of making it, **unsure** otherwise or when it says both.
+ */
+export function scratchSnippetVerdict(text: string): MustVerdict {
+  const words = fold(text).replace(/[‘’]/g, "'");
+  const made = SNIPPET_SCRATCH.test(words);
+  const bought = SNIPPET_BOUGHT.test(words);
+  if (made && !bought) return "uses";
+  if (bought && !made) return "lacks";
+  return "unsure";
+}
+
 /** Chili the dish, as a line names it: "chili", "chilli", "chile". */
 const CHILI_DISH = new Set(["chili", "chilli", "chile"]);
 
@@ -1280,6 +1339,18 @@ const NOT_ASK_FOOD = new Set(
   ).split(" "),
 );
 
+/**
+ * 62g (Dg1): whether a word says only how a dish is made — every part of
+ * it `NOT_ASK_FOOD`'s ("scratch", "homemade", "store-bought", "home-made");
+ * "make-ahead" is a dish's kind and stays.
+ */
+export function howMadeWord(word: string): boolean {
+  const parts = fold(word)
+    .split(/[\s-]+/)
+    .filter(Boolean);
+  return parts.length > 0 && parts.every((part) => NOT_ASK_FOOD.has(part));
+}
+
 /** A text's words without `NOT_ASK_FOOD`'s. */
 function foodPart(text: string): string {
   return text
@@ -1340,6 +1411,8 @@ export interface OnlineCandidate {
   description?: string;
   /** On a video site (YouTube, Vimeo): read only when pages fall short. */
   video?: true;
+  /** 62g (Dg2): its search row's snippet, for the reading order. */
+  snippet?: string;
   /** 53b review: where its page ended up after redirects, as read. */
   finalUrl?: string;
   /** 53e (De4): its ingredient lines, for a pick that weighs constraints. */
@@ -1364,16 +1437,30 @@ export function asksForVideo(prompt: string): boolean {
  * first, in search order, then videos — which are read only while the pages
  * read so far leave fewer than the count. An ask that wants a video keeps
  * the search order.
+ *
+ * 62g (Dg2): with `rank`, a row its search snippet says meets a must
+ * (1) is read before the rest (0), and one it says misses it (-1) after
+ * them; within each, the search order.
  */
 export function readingOrder(
   candidates: readonly OnlineCandidate[],
   wantsVideo: boolean,
+  rank?: (candidate: OnlineCandidate) => number,
 ): OnlineCandidate[] {
-  if (wantsVideo) return [...candidates];
+  const ranked = rank ? byRank(candidates, rank) : [...candidates];
+  if (wantsVideo) return ranked;
   return [
-    ...candidates.filter((candidate) => !candidate.video),
-    ...candidates.filter((candidate) => candidate.video),
+    ...ranked.filter((candidate) => !candidate.video),
+    ...ranked.filter((candidate) => candidate.video),
   ];
+}
+
+/** `items` by `rank`, highest first, keeping their order within a rank. */
+export function byRank<T>(items: readonly T[], rank: (item: T) => number): T[] {
+  return items
+    .map((item, index) => ({ item, index, rank: rank(item) }))
+    .sort((a, b) => b.rank - a.rank || a.index - b.index)
+    .map(({ item }) => item);
 }
 
 /**
@@ -1808,6 +1895,14 @@ export async function runOnline(run: IntentRun): Promise<{
    * own wish, else the ask's one constraint. With two or more, each
    * searchable one has its own search (De3) and the subject's is bare. */
   const modifier = ownTerms[0] ?? (must.length === 1 ? terms[0] : undefined);
+  /* 62g (Dg3): a follow-up that adds a wish of its own — the page shown
+   * may miss it, so its unread twins are weighed again. */
+  const addsWish = must.some((constraint) => addedKeys.has(fold(constraint)));
+  /* 62g (Dg1): the words pages say of a must read in code ("homemade
+   * dough"), one search for more — never a word of the subject's query. */
+  const pageWords = must
+    .map((constraint) => mustPageWords(constraint))
+    .find((words): words is string => !!words);
   /* 58g (Dg4): the dishes the ask names, a search each. */
   const dishes = namedDishes(askText, subject);
   /* 58g (Dg1): the words a search result about this food holds. */
@@ -1842,6 +1937,22 @@ export async function runOnline(run: IntentRun): Promise<{
    * and "Christmas cookies" is no Sally's "Chocolate Chip Cookies". The
    * day is left out of the junk check's food words only (`foodWords`). */
   const subjectWords = nameWords(subject);
+  /* 62g (Dg2): with a dough made from scratch among the musts, a row whose
+   * title names the subject and whose snippet says the dough is made
+   * ("made with homemade dough") is read first, and one whose snippet
+   * names a bought one ("crescent dough") after the rest — a hint for the
+   * order only: every page read is still checked on its lines. */
+  const rowRank = must.some((constraint) => scratchDoughConstraint(constraint))
+    ? (candidate: OnlineCandidate): number => {
+        const verdict = scratchSnippetVerdict(
+          `${candidate.title} ${candidate.snippet ?? ""}`,
+        );
+        if (verdict === "lacks") return -1;
+        if (verdict !== "uses") return 0;
+        const words = new Set(nameWords(titleDish(candidate.title)));
+        return subjectWords.every((word) => words.has(word)) ? 1 : 0;
+      }
+    : undefined;
   /* 57d (Dd5): the pages the conversation was shown, left out — 57b
    * (Db9): and those it still holds, when this is no follow-up search. */
   const shownKeys = new Set(
@@ -1917,7 +2028,12 @@ export async function runOnline(run: IntentRun): Promise<{
    * first search for more. */
   const queries = subjectQueries(subject, modifier);
   const { query } = queries;
-  type Row = { title: string; url: string; preferred: boolean };
+  type Row = {
+    title: string;
+    url: string;
+    preferred: boolean;
+    snippet?: string;
+  };
   const results: Row[] = [];
   /* The open-web queries asked so far, folded (with a later results page,
    * 53g: `searchKey`): none is asked twice. */
@@ -1984,12 +2100,10 @@ export async function runOnline(run: IntentRun): Promise<{
       const url = str(row.url);
       const title = str(row.title);
       if (!url || !title) continue;
+      const snippet = str(row.snippet);
       /* 58g (Dg1): plainly no recipe — a forum, a dictionary, a shop, or no
        * word of the food and none of cooking — is dropped here, unread. */
-      if (
-        notRecipeHost(url) ||
-        junkResult({ title, url, snippet: str(row.snippet) }, food)
-      ) {
+      if (notRecipeHost(url) || junkResult({ title, url, snippet }, food)) {
         junkRows += 1;
         junk.set(sourceUrlKey(url) ?? url, hostOf(url) ?? url);
         continue;
@@ -1999,7 +2113,12 @@ export async function runOnline(run: IntentRun): Promise<{
         const words = new Set(nameWords(titleDish(title)));
         if (!subjectWords.every((word) => words.has(word))) continue;
       }
-      kept.push({ title, url, preferred });
+      kept.push({
+        title,
+        url,
+        preferred,
+        ...(snippet ? { snippet: snippet.slice(0, 300) } : {}),
+      });
     }
     results.push(...kept);
     return kept;
@@ -2023,7 +2142,16 @@ export async function runOnline(run: IntentRun): Promise<{
    * 19-word query, and half of what it found was no recipe. A negated one
    * ("no dairy") gets none: it would search for what it rules out (De3-1);
    * 58g (Dg3): nor does a nutrient number or a soft wish. */
+  const foundBefore = searchesFound;
   const openLists: Row[][] = [await searchFor({ query }, false)];
+  /* 62g (Dg1): a follow-up that adds a wish of its own searches the
+   * subject as the first search did, its next results page too — the first
+   * page's best were shown, and may miss it ("2 more" spends none) — read
+   * after the first page's rows, and sorted by what each page's lines say
+   * (`mustChecks`). */
+  if (follow && addsWish && searchesFound > foundBefore) {
+    openLists[0].push(...(await searchFor({ query, page: 2 }, false)));
+  }
   if (must.length >= 2) {
     for (const term of terms) {
       if (!term) continue;
@@ -2100,6 +2228,7 @@ export async function runOnline(run: IntentRun): Promise<{
         title: item.title,
         site,
         ...(isVideoUrl(item.url) ? { video: true as const } : {}),
+        ...(item.snippet ? { snippet: item.snippet } : {}),
       };
       /* One page a site: different sites, and no two reads of one host.
        * 62f (Df3): the row whose title names a food of the ask over one
@@ -2123,7 +2252,17 @@ export async function runOnline(run: IntentRun): Promise<{
       candidates.push(candidate);
     }
   };
-  await consider([...firstRows, ...interleaveRows(openLists)]);
+  /* 62g (Dg3): a follow-up that adds a wish of its own weighs the pages
+   * the conversation set aside unread as the same dish as a page it showed
+   * — after the searches' rows, so a row found again keeps its snippet. */
+  const twinRows: Row[] = addsWish
+    ? (follow?.twins ?? []).map((twin) => ({
+        title: twin.name,
+        url: twin.url,
+        preferred: false,
+      }))
+    : [];
+  await consider([...firstRows, ...interleaveRows(openLists), ...twinRows]);
   const wantsVideo = asksForVideo(askText);
   const pages = () =>
     candidates.filter((candidate) => wantsVideo || !candidate.video).length;
@@ -2135,8 +2274,9 @@ export async function runOnline(run: IntentRun): Promise<{
   }
   sayJunk();
 
-  /* 5. Read the best pages, one at a time (30-D5), videos last. */
-  const queue = readingOrder(candidates, wantsVideo);
+  /* 5. Read the best pages, one at a time (30-D5), videos last — 62g
+   * (Dg2): a row whose snippet says it makes the dough first. */
+  const queue = readingOrder(candidates, wantsVideo, rowRank);
   settled = candidates.length;
   const good: OnlineCandidate[] = [];
   const toRead = Math.min(ONLINE_INSPECT_MAX, pages());
@@ -2413,7 +2553,11 @@ export async function runOnline(run: IntentRun): Promise<{
     await searchFor({ query, ...(page > 1 ? { page } : {}) }, false);
     await consider(results.slice(before));
     sayJunk();
-    return candidates.slice(known).filter((candidate) => !candidate.video);
+    const found = candidates
+      .slice(known)
+      .filter((candidate) => !candidate.video);
+    /* 62g (Dg2): the snippet's hint orders these too. */
+    return rowRank ? byRank(found, rowRank) : found;
   };
   /**
    * A page in a video's place: its dish searched as a page, then the
@@ -2446,11 +2590,18 @@ export async function runOnline(run: IntentRun): Promise<{
    * in place of the open query's next page — on an engine that reads the
    * first word, "Thanksgiving croquettes" answered pages about the day. */
   let moreSearches = 0;
+  /* 62g (Dg1): on a follow-up only (a first ask's searches for more are as
+   * before), the words pages say of a must read in code, after the
+   * subject's own next page and before "best …": "pizza pinwheels homemade
+   * dough recipe". */
+  const pageWordsQuery =
+    follow && pageWords ? `${subject} ${pageWords} recipe` : "";
   const searchForMore = async () => {
     for (const next of [
       queries.dishFirst
         ? { query: queries.dishFirst, page: 1 }
         : { query, page: 2 },
+      ...(pageWordsQuery ? [{ query: pageWordsQuery, page: 1 }] : []),
       asked.has(searchKey(bestQuery))
         ? { query: bestQuery, page: 2 }
         : { query: bestQuery, page: 1 },

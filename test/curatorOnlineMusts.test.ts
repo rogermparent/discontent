@@ -17,6 +17,13 @@
 // - smalls: lines with no letters ("\"") said "lacks", and a Microsoft
 //   sign-in page was read twice (Df4).
 //
+// 62g, the rerun after 62f (v 0/3, jobs 01M97BFFNC37W0FPFPQ4SD8M1D and two
+// more): case v's follow-up searched "pizza pinwheels recipe dough
+// scratch", which a first-word engine answered with pizza chains (Dg1),
+// and the one pinwheel whose snippet says "made with homemade dough" had
+// been set aside unread as a twin of the page the first ask showed (Dg2,
+// Dg3).
+//
 // A SearXNG stand-in and pages on 127.0.0.1 serve the shapes; a stand-in
 // model answers — never a real one, never a real search.
 
@@ -42,15 +49,22 @@ import {
   chiliConstraint,
   chiliVerdict,
   fitsChecks,
+  howMadeWord,
   ingredientVerdict,
   mustCheck,
   mustChecks,
+  mustPageWords,
+  queryTerm,
   readableLines,
+  readingOrder,
   replacesSiteRow,
   scratchDoughConstraint,
   scratchDoughVerdict,
+  scratchSnippetVerdict,
+  type OnlineCandidate,
   type OnlineOutcome,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
+import { twinsOf } from "../websites/recipe-website/editor/controller/agent/intents/onlineFollow";
 import {
   foodWords,
   junkResult,
@@ -782,13 +796,20 @@ function standInChat(answers: Record<string, unknown>) {
 async function run(
   prompt: string,
   chat: ReturnType<typeof standInChat>["chat"],
-): Promise<{ result: AgentJobResult; records: TranscriptRecord[] }> {
+  /* 62g: a follow-up's `continues`. */
+  extra: Partial<AgentJobSpec> = {},
+): Promise<{
+  job: string;
+  result: AgentJobResult;
+  records: TranscriptRecord[];
+}> {
   const spec: AgentJobSpec = {
     kind: "agent",
     contentDirectory,
     prompt,
     hold: true,
     intent: "online",
+    ...extra,
   };
   const outcome = await runJob(
     {
@@ -810,6 +831,7 @@ async function run(
   );
   const text = (await readTranscriptText(dir, outcome.job)) ?? "";
   return {
+    job: outcome.job,
     result: outcome.result as AgentJobResult,
     records: transcriptRecords(text),
   };
@@ -832,6 +854,8 @@ async function score(
   id: string,
   records: TranscriptRecord[],
   outcome: unknown,
+  /* 57d (case v): the pages the conversation's earlier run proposed. */
+  earlier?: string[],
 ) {
   const found = parseCases(
     JSON.parse(
@@ -860,6 +884,7 @@ async function score(
     ...(found.distinct ? { distinct: true } : {}),
     ...(found.mustUse ? { mustUse: found.mustUse } : {}),
     ...(found.noReads ? { noReads: found.noReads } : {}),
+    ...(earlier ? { earlier } : {}),
   });
 }
 
@@ -1057,5 +1082,442 @@ describe("case k2: a site's row that names the dish is read (Df3)", () => {
       matched: true,
       notes: [],
     });
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 62g: case v's follow-up keeps the dish's query                      */
+/* ------------------------------------------------------------------ */
+
+const V_ASK = "Find 3 new pizza pinwheel recipes I don't already have";
+const V_FOLLOW =
+  "I'd like ones that have you make the pizza dough, not ones that just have pizza dough as an ingredient";
+/* The follow-up's read in all three of the rerun's runs. */
+const V_FOLLOW_MUSTS = [
+  "makes the pizza dough from scratch",
+  "no store-bought dough",
+];
+
+/* The rerun's search rows (titles and snippets as SearXNG gave them). */
+const V_ROWS = {
+  toh: {
+    title: "Pizza Pinwheels Recipe: How to Make It - Taste of Home",
+    snippet:
+      "Nov 22, 2023 · How can you make pizza pinwheels your own? Like most other pizza-inspired recipes, pizza pinwheels can be …",
+  },
+  allrecipes: {
+    title: "Pizza Pinwheels Recipe",
+    snippet:
+      "Aug 12, 2026 · These easy pizza pinwheels roll pepperoni and mozzarella in crescent dough for a quick, cheesy party snack served …",
+  },
+  critic: {
+    title: "Pizza Pinwheels (30 minute recipe!) | The Recipe Critic",
+    snippet:
+      "Nov 25, 2024 · These easy pinwheels is an incredibly simple recipe made in just four steps. If you’re using store-bought pizza dough …",
+  },
+  butter: {
+    title: "PIZZA PINWHEELS - Butter with a Side of Bread",
+    snippet:
+      "Feb 22, 2019 · Pizza Pinwheels are made with homemade dough, marinara, mozzarella cheese & pepperoni for a quick & easy kid-friendly meal or appetizer",
+  },
+  pocket: {
+    title: "Pizza Pinwheels - Pocket Friendly Recipes",
+    snippet:
+      "Apr 11, 2025 · Pizza Pinwheels recipe with puff pastry, marinara, cheese, and pepperoni is easy to make, freezer-friendly, and perfect for parties or …",
+  },
+};
+
+describe("62g: a follow-up's search words and reading order (Dg1, Dg2)", () => {
+  it("puts no word of how it is made in a query, and a scratch dough none at all", () => {
+    for (const must of V_FOLLOW_MUSTS) {
+      expect(queryTerm(must, "pizza pinwheels", V_FOLLOW), must).toBe(
+        undefined,
+      );
+    }
+    expect(queryTerm("homemade dough", "pizza pinwheels")).toBeUndefined();
+    /* A how-it's-made word goes; the food stays. */
+    expect(queryTerm("homemade ricotta", "lasagna")).toBe("ricotta");
+    expect(queryTerm("uses store-bought pie crust", "quiche")).toBe(
+      "pie crust",
+    );
+    /* Unchanged: a method, a kind of dish. */
+    expect(queryTerm("made in the oven", "pulled pork")).toBe("oven");
+    expect(queryTerm("make-ahead friendly", "breakfast")).toBe("make-ahead");
+    for (const word of ["scratch", "homemade", "home-made", "store-bought"]) {
+      expect(howMadeWord(word), word).toBe(true);
+    }
+    for (const word of ["make-ahead", "dough", "oven"]) {
+      expect(howMadeWord(word), word).toBe(false);
+    }
+  });
+
+  it('never searches "your" or "own" as a modifier (review)', () => {
+    expect(queryTerm("make your own tortillas", "tacos")).toBe("tortillas");
+  });
+
+  it("says a scratch must as pages say it, for one search for more", () => {
+    expect(mustPageWords(V_FOLLOW_MUSTS[0])).toBe("homemade dough");
+    expect(mustPageWords(V_FOLLOW_MUSTS[1])).toBe("homemade dough");
+    expect(mustPageWords("homemade pie crust")).toBe("homemade crust");
+    expect(mustPageWords("pastry made from scratch")).toBe("homemade pastry");
+    expect(mustPageWords("includes potatoes")).toBeUndefined();
+    expect(mustPageWords("made with puff pastry")).toBeUndefined();
+  });
+
+  it("reads a row's snippet for the dough: made, bought, or can't say", () => {
+    const of = (row: { title: string; snippet: string }) =>
+      scratchSnippetVerdict(`${row.title} ${row.snippet}`);
+    expect(of(V_ROWS.butter)).toBe("uses");
+    expect(of(V_ROWS.allrecipes)).toBe("lacks");
+    expect(of(V_ROWS.critic)).toBe("lacks");
+    expect(of(V_ROWS.pocket)).toBe("lacks");
+    expect(of(V_ROWS.toh)).toBe("unsure");
+    expect(
+      scratchSnippetVerdict("Pizza Pinwheels with Homemade Pizza Dough"),
+    ).toBe("uses");
+    expect(
+      scratchSnippetVerdict("Pinwheels: make your own dough in ten minutes"),
+    ).toBe("uses");
+    expect(
+      scratchSnippetVerdict("Pizza pinwheels with dough made from scratch"),
+    ).toBe("uses");
+    /* Both said: no hint. */
+    expect(
+      scratchSnippetVerdict("Store-bought or homemade dough both work"),
+    ).toBe("unsure");
+  });
+
+  it("reads a hinted row first and a bought one after the rest, videos still last", () => {
+    const row = (site: string, rank: number, video = false) => ({
+      candidate: {
+        url: `https://${site}/p`,
+        title: site,
+        site,
+        ...(video ? { video: true as const } : {}),
+      } satisfies OnlineCandidate,
+      rank,
+    });
+    const rows = [
+      row("crescent.test", -1),
+      row("video.test", 1, true),
+      row("plain.test", 0),
+      row("homemade.test", 1),
+      row("other.test", 0),
+    ];
+    const rank = (candidate: OnlineCandidate) =>
+      rows.find((each) => each.candidate === candidate)?.rank ?? 0;
+    const list = rows.map((each) => each.candidate);
+    expect(readingOrder(list, false, rank).map((item) => item.site)).toEqual([
+      "homemade.test",
+      "plain.test",
+      "other.test",
+      "crescent.test",
+      "video.test",
+    ]);
+    /* With no rank, the search order as before. */
+    expect(readingOrder(list, false).map((item) => item.site)).toEqual([
+      "crescent.test",
+      "plain.test",
+      "homemade.test",
+      "other.test",
+      "video.test",
+    ]);
+  });
+});
+
+describe("62g: the twins of a page shown (Dg3)", () => {
+  it("gathers what a run set aside beside a page it showed, never one shown or left out", () => {
+    const toh = "https://www.tasteofhome.com/recipes/pizza-pinwheels/";
+    const like = { url: toh, name: "Pizza Pinwheels", site: "tasteofhome.com" };
+    const outcome = {
+      kind: "online",
+      proposed: [{ url: toh, name: "Pizza Pinwheels" }],
+      alike: [
+        {
+          url: "https://butterwithasideofbread.com/pizza-pinwheels/",
+          name: "PIZZA PINWHEELS",
+          like,
+        },
+        {
+          url: "https://www.allrecipes.com/recipe/23702/pizza-pinwheels/",
+          name: "Pizza Pinwheels Recipe",
+          like,
+        },
+        /* Beside a page that was not shown: not this conversation's twin. */
+        {
+          url: "https://other.test/pinwheels",
+          name: "Pinwheels",
+          like: { url: "https://unshown.test/p", name: "P", site: "x" },
+        },
+        /* Shown itself, by a later run. */
+        { url: "https://shown.test/later", name: "Later", like },
+        /* Left out by a later run for missing a wish. */
+        { url: "https://left.test/out", name: "Out", like },
+      ],
+    };
+    const twins = twinsOf(
+      [outcome, { alike: [outcome.alike[0]] }, undefined],
+      [
+        { url: toh, name: "Pizza Pinwheels" },
+        { url: "https://shown.test/later", name: "Later" },
+      ],
+      [{ url: "https://left.test/out", name: "Out" }],
+    );
+    expect(twins).toEqual([
+      {
+        url: "https://butterwithasideofbread.com/pizza-pinwheels/",
+        name: "PIZZA PINWHEELS",
+      },
+      {
+        url: "https://www.allrecipes.com/recipe/23702/pizza-pinwheels/",
+        name: "Pizza Pinwheels Recipe",
+      },
+    ]);
+  });
+});
+
+describe("case v: the follow-up searches the dish and reads its twin (62g)", () => {
+  /* Taste of Home's, the first ask's pick: a crescent-roll pinwheel. */
+  const TOH_LINES = [
+    "1 tube (8 ounces) refrigerated crescent rolls",
+    "24 slices pepperoni",
+    "1 cup shredded mozzarella",
+  ];
+  const CRESCENT_LINES = [
+    "1 (8 ounce) can refrigerated crescent dough",
+    "1/2 cup pizza sauce",
+    "1 cup mozzarella",
+  ];
+  const POCKET_LINES = [
+    "1 sheet frozen puff pastry, thawed",
+    "1/2 cup marinara",
+    "1 cup mozzarella",
+  ];
+
+  /** The five pages, each on its own site and path; their URLs by key. */
+  async function pinwheelPages(): Promise<Record<keyof typeof V_ROWS, string>> {
+    const one = async (key: string, lines: string[]) =>
+      (await site({ [key]: recipePage("Pizza Pinwheels", lines) }))[key];
+    return {
+      toh: await one("toh-pizza-pinwheels", TOH_LINES),
+      allrecipes: await one("allrecipes-pizza-pinwheels", CRESCENT_LINES),
+      critic: await one("critic-pizza-pinwheels", CARLSBAD_LINES),
+      butter: await one("butter-pizza-pinwheels", SCRATCH_LINES),
+      pocket: await one("pocket-pizza-pinwheels", POCKET_LINES),
+    };
+  }
+
+  /** A search row of `key`, at `url`. */
+  const rowOf = (urls: Record<string, string>, key: keyof typeof V_ROWS) => ({
+    ...V_ROWS[key],
+    url: urls[key],
+  });
+
+  /** The first ask: Taste of Home's held, the rest set aside as its twins. */
+  async function firstAsk(urls: Record<string, string>) {
+    const first = await run(
+      V_ASK,
+      standInChat({
+        intent_online_ask: {
+          subject: "pizza pinwheels",
+          count: 3,
+          constraints: [],
+        },
+      }).chat,
+    );
+    expect(first.result.stopReason).toBe("done");
+    const outcome = first.result.outcome as OnlineOutcome;
+    expect(outcome.proposed.map((item) => item.url)).toEqual([urls.toh]);
+    expect(outcome.alike?.map((item) => item.url)).toEqual([
+      urls.allrecipes,
+      urls.critic,
+      urls.butter,
+      urls.pocket,
+    ]);
+    return first;
+  }
+
+  /** The follow-up, as the page sends it (its run; `auto`, as no intent). */
+  async function followUp(parent: string, picks: unknown[]) {
+    const { chat } = standInChat({
+      intent_online_follow: {
+        subject: "pizza pinwheels",
+        count: 3,
+        constraints: V_FOLLOW_MUSTS,
+      },
+      intent_online_pick: { picks },
+    });
+    return run(V_FOLLOW, chat, { continues: parent, intent: "auto" });
+  }
+
+  /** A run's own records. */
+  const own = (records: TranscriptRecord[], job: string) =>
+    records.filter((record) => record.job === job);
+  /** A run's own held imports, in order. */
+  const ownHeld = (records: TranscriptRecord[], job: string) =>
+    heldCalls(records)
+      .filter((call) => call.job === job)
+      .map((call) => (call.input as { url: string }).url);
+
+  it("searches the dish as the first ask did, never “scratch”, and holds the pinwheel made with homemade dough", async () => {
+    const urls = await pinwheelPages();
+    const asked = await searchOf((key) =>
+      key === "pizza pinwheels recipe"
+        ? [rowOf(urls, "toh"), rowOf(urls, "allrecipes"), rowOf(urls, "critic")]
+        : key === "pizza pinwheels recipe#2"
+          ? [rowOf(urls, "butter"), rowOf(urls, "pocket")]
+          : [],
+    );
+    const first = await firstAsk(urls);
+    const before = asked.length;
+
+    const { job, result, records } = await followUp(first.job, [
+      { n: 1, why: "Makes its own yeast dough.", meets: ["A", "B"] },
+    ]);
+    expect(result.stopReason).toBe("done");
+    expect(result.intent).toMatchObject({ id: "online", by: "follow-up" });
+    const followAsked = asked.slice(before);
+    /* The subject's own query and its next page, first (before 62g:
+     * "pizza pinwheels recipe dough scratch"). */
+    expect(followAsked.slice(0, 2)).toEqual([
+      "pizza pinwheels recipe",
+      "pizza pinwheels recipe#2",
+    ]);
+    expect(
+      followAsked.filter((query) => /scratch|store|bought/.test(query)),
+    ).toEqual([]);
+    /* The words pages say, once, as a search for more. */
+    expect(followAsked.filter((query) => query.includes("homemade"))).toEqual([
+      "pizza pinwheels homemade dough recipe",
+    ]);
+
+    /* Its snippet says homemade dough: read first, kept, and the crescent,
+     * store-bought and puff pastry rows are its twins, unread. */
+    const mine = own(records, job);
+    expect(urlsOf(mine, "page_inspect")).toEqual([urls.butter]);
+    expect(ownHeld(records, job)).toEqual([urls.butter]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.proposed.map((item) => item.url)).toEqual([urls.butter]);
+    expect(outcome.followUp?.shown.map((item) => item.url)).toEqual([urls.toh]);
+    expect(await score("v", mine, result.outcome, [urls.toh])).toEqual({
+      matched: true,
+      notes: [],
+    });
+  });
+
+  it("weighs the first ask's unread twins when the follow-up's search finds none of them", async () => {
+    const urls = await pinwheelPages();
+    let degraded = false;
+    await searchOf((key) => {
+      if (degraded) {
+        /* The follow-up's search on a bad night: the page shown and one
+         * crescent row, nothing on page 2. */
+        return key === "pizza pinwheels recipe"
+          ? [rowOf(urls, "toh"), rowOf(urls, "allrecipes")]
+          : [];
+      }
+      return key === "pizza pinwheels recipe"
+        ? [rowOf(urls, "toh"), rowOf(urls, "allrecipes"), rowOf(urls, "critic")]
+        : key === "pizza pinwheels recipe#2"
+          ? [rowOf(urls, "butter"), rowOf(urls, "pocket")]
+          : [];
+    });
+    const first = await firstAsk(urls);
+    degraded = true;
+
+    const { job, result, records } = await followUp(first.job, [
+      { n: 1, why: "Makes its own dough.", meets: ["A", "B"] },
+      { n: 2, why: "Makes its own dough.", meets: ["A", "B"] },
+    ]);
+    expect(result.stopReason).toBe("done");
+    const mine = own(records, job);
+    /* The twins come back as rows with no snippet: the Recipe Critic's is
+     * read (its lines buy the dough, so it is no twin), then Butter with a
+     * Side of Bread's; Pocket Friendly's is the kept page's twin, and the
+     * crescent row (its snippet bought) comes last and is set aside. */
+    expect(urlsOf(mine, "page_inspect")).toEqual([urls.critic, urls.butter]);
+    expect(ownHeld(records, job)).toEqual([urls.butter]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.proposed.map((item) => item.url)).toEqual([urls.butter]);
+    expect(outcome.unfit?.map((item) => item.url)).toEqual([urls.critic]);
+    expect(await score("v", mine, result.outcome, [urls.toh])).toEqual({
+      matched: true,
+      notes: [],
+    });
+  });
+
+  it("leaves the twins out of a follow-up that adds no wish of its own", async () => {
+    const urls = await pinwheelPages();
+    let degraded = false;
+    await searchOf((key) => {
+      if (degraded) {
+        return key === "pizza pinwheels recipe"
+          ? [rowOf(urls, "toh"), rowOf(urls, "allrecipes")]
+          : [];
+      }
+      return key === "pizza pinwheels recipe"
+        ? [rowOf(urls, "toh"), rowOf(urls, "allrecipes"), rowOf(urls, "critic")]
+        : key === "pizza pinwheels recipe#2"
+          ? [rowOf(urls, "butter"), rowOf(urls, "pocket")]
+          : [];
+    });
+    const first = await firstAsk(urls);
+    degraded = true;
+    const { chat } = standInChat({
+      intent_online_follow: {
+        subject: "pizza pinwheels",
+        count: 2,
+        constraints: [],
+      },
+    });
+    const { job, result, records } = await run("2 more", chat, {
+      continues: first.job,
+      intent: "auto",
+    });
+    expect(result.stopReason).toBe("done");
+    /* Only what its own search found: the crescent row. */
+    expect(urlsOf(own(records, job), "page_inspect")).toEqual([
+      urls.allrecipes,
+    ]);
+  });
+
+  it("spends no page 2 up front on a follow-up that adds no wish, and no homemade-dough search on a first ask (review)", async () => {
+    const urls = await pinwheelPages();
+    const asked = await searchOf((key) =>
+      key === "pizza pinwheels recipe" ? [rowOf(urls, "toh")] : [],
+    );
+    /* A first ask with a scratch-dough must: its searches for more are
+     * page 2 and "best …", never "homemade dough". */
+    const first = await run(
+      V_ASK,
+      standInChat({
+        intent_online_ask: {
+          subject: "pizza pinwheels",
+          count: 3,
+          constraints: V_FOLLOW_MUSTS,
+        },
+      }).chat,
+    );
+    expect(first.result.stopReason).toBe("done");
+    expect(asked.filter((query) => query.includes("homemade"))).toEqual([]);
+    expect(asked).toContain("pizza pinwheels recipe#2");
+    /* "2 more": no page 2 up front. */
+    const before = asked.length;
+    const { chat } = standInChat({
+      intent_online_follow: {
+        subject: "pizza pinwheels",
+        count: 2,
+        constraints: [],
+      },
+    });
+    const more = await run("2 more", chat, {
+      continues: first.job,
+      intent: "auto",
+    });
+    expect(more.result.stopReason).toBe("done");
+    expect(asked.slice(before)[0]).toBe("pizza pinwheels recipe");
+    expect(asked.slice(before, before + 2)).not.toContain(
+      "pizza pinwheels recipe#2",
+    );
   });
 });
