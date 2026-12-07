@@ -6,10 +6,9 @@ import {
 } from "recipe-website-common/controller/data/readTermPage";
 import { jobsDirectory } from "recipe-editor/controller/jobs/location";
 import { findJob } from "recipe-editor/controller/jobs/store";
-import {
-  readLinkBatch,
-  readLinkDraft,
-} from "recipe-editor/controller/curation/linkBatchStore";
+import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
+import { curationContextFor } from "recipe-editor/controller/apiContext";
+import { openHeldLink } from "recipe-editor/controller/linkBatch";
 import type { FromBatch } from "./fromBatch";
 import {
   aiModels,
@@ -104,26 +103,40 @@ export default async function NewRecipe({
   /*
    * `?batch=<id>&link=<n>` (62m): a pasted link its batch held for you —
    * the form fills itself from the reading the batch kept, to adjust and
-   * save (43e1); saved, the batch's row reads Imported (by its source).
-   * A GET reads the kept draft only: nothing is fetched or written.
+   * save (43e1); saved, the batch's row reads Imported (the save names the
+   * batch and link, review 5). Read as this corpus's batch, and only while
+   * the row still needs you (review 4): one imported or skipped since — a
+   * reopened tab — says so with its link and fills nothing, so it cannot
+   * be created twice. A GET fetches nothing and writes no recipe.
    */
   let fromBatch: FromBatch | undefined;
   if (fromBatchParams && !jobParam && !initialState) {
-    const n = Number(fromBatchParams.link);
-    const [batch, draft] = await Promise.all([
-      readLinkBatch(jobsDirectory(), fromBatchParams.id),
-      readLinkDraft(jobsDirectory(), fromBatchParams.id, n),
-    ]);
-    const item = batch?.items.find((entry) => entry.n === n);
-    if (batch && item) {
+    const opened = await openHeldLink(
+      curationContextFor(user.user?.email ?? "editor", getContentDirectory()),
+      fromBatchParams.id,
+      Number(fromBatchParams.link),
+    ).catch(() => undefined);
+    if (opened?.held) {
+      const { item } = opened;
       fromBatch = {
-        id: batch.id,
-        n,
+        id: opened.batch.id,
+        n: item.n,
         url: item.url,
         ...(item.needs?.reason ? { reason: item.needs.reason } : {}),
         ...(item.needs?.offer ? { offer: item.needs.offer } : {}),
       };
-      if (draft) initialState = draft;
+      if (opened.draft) initialState = opened.draft;
+    } else if (opened) {
+      const { item } = opened;
+      fromBatch = {
+        id: opened.batch.id,
+        n: item.n,
+        url: item.url,
+        settled: {
+          state: item.state,
+          ...(item.slug ? { slug: item.slug } : {}),
+        },
+      };
     } else {
       initialState = {
         message: `No held link ${fromBatchParams.link} in batch "${fromBatchParams.id}" — it may have been pruned.`,
@@ -153,7 +166,9 @@ export default async function NewRecipe({
         initialJob={initialJob}
         initialImportUrl={
           initialImportUrl ??
-          (fromBatch && !initialState ? fromBatch.url : undefined)
+          (fromBatch && !fromBatch.settled && !initialState
+            ? fromBatch.url
+            : undefined)
         }
         fromBatch={fromBatch}
         tagPicker={tagPicker}

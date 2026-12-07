@@ -158,17 +158,30 @@ test.describe("Import several links (62m)", () => {
 
     /* The masthead says links need you. */
     await page.reload();
-    await expect(page.getByTestId("links-need-you-chip").first()).toHaveText(
-      /2 links need you|2/,
-      { timeout: 30_000 },
-    );
+    /* Review 8: the shown chip (desktop or phone), named exactly. */
+    await expect(
+      page.getByTestId("links-need-you-chip").filter({ visible: true }),
+    ).toHaveAccessibleName("2 links need you", { timeout: 30_000 });
 
     /* Open the model-read one in the form, with its reading; save it. */
+    /* Review 7: each row's actions are named for their link. */
+    await expect(
+      rows.nth(1).getByRole("button", {
+        name: "Skip link 3, Picker Soup",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      rows.nth(0).getByRole("link", { name: /^Job for link 2, / }),
+    ).toBeVisible();
     await rows
       .nth(0)
-      .getByRole("link", { name: "Open in the form", exact: true })
+      .getByRole("link", {
+        name: /^Open in the form: link 2, Batch Lentil Stew/,
+      })
       .click();
     await expect(page).toHaveURL(/\/new-recipe\?batch=[0-9A-Z]{26}&link=2$/);
+    const formUrl = page.url();
     await markdownEditorReady(page, "description");
     await expect(page.getByTestId("from-batch")).toContainText(
       "From your batch of links (link 2)",
@@ -195,6 +208,16 @@ test.describe("Import several links (62m)", () => {
       { hasText: "Saved from the form." },
     );
     await expect(saved).toHaveCount(1);
+
+    /* A reopened tab of that link: settled, nothing to create twice. */
+    await page.goto(formUrl);
+    await expect(page.getByTestId("from-batch")).toHaveAttribute(
+      "data-settled",
+      "imported",
+    );
+    await expect(page.getByTestId("from-batch")).toContainText(
+      "Link 2 of your batch is imported",
+    );
 
     /* And the batch is listed, to come back to. */
     await page.goto("/import/batch");

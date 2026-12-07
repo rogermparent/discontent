@@ -15,7 +15,7 @@ export async function GET(request: Request) {
     /* 62m: and the pasted links held for the person (the chip says so). */
     const [counts, needYou] = await Promise.all([
       liveJobCounts(),
-      linksNeedingYou(ctx.contentDirectory).catch(() => undefined),
+      linksNeedingYou(ctx).catch(() => undefined),
     ]);
     return Response.json(
       { ...counts, needsYou: needYou?.count ?? 0 },

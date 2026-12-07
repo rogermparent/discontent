@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { auth, redirectToLogin } from "@/auth";
+import { curationContextFor } from "recipe-editor/controller/apiContext";
 import { linksNeedingYou } from "recipe-editor/controller/linkBatch";
 import {
   claudeRequested,
@@ -51,7 +52,9 @@ export default async function JobsPage({
   const [board, query, needYou] = await Promise.all([
     jobsBoard({ limit: RECENT }),
     searchParams,
-    linksNeedingYou(getContentDirectory()).catch(() => undefined),
+    linksNeedingYou(
+      curationContextFor(user.user?.email ?? "editor", getContentDirectory()),
+    ).catch(() => undefined),
   ]);
   return (
     <PageMain>

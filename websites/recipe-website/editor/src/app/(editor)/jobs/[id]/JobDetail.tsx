@@ -377,10 +377,13 @@ export function JobDetail({
   id,
   kind,
   label,
+  batch,
 }: {
   id: string;
   kind: string;
   label: string;
+  /** 62m: the batch of links this job was a chunk of — retried there. */
+  batch?: string;
 }) {
   const router = useRouter();
   const { meta, lines, live, error, refresh } = useJobPoll(id, JOB_POLL_MS);
@@ -394,7 +397,8 @@ export function JobDetail({
   const [fresh, setFresh] = useState(false);
   const offersFresh = KEPT_READING_KINDS.includes(kind);
   /* 39b review (L6): a rebuild or a sync is run anew, never replayed. */
-  const retryable = !(NOT_RETRIED_KINDS as readonly string[]).includes(kind);
+  const retryable =
+    !batch && !(NOT_RETRIED_KINDS as readonly string[]).includes(kind);
 
   useEffect(() => {
     if (!live) return;
@@ -540,7 +544,20 @@ export function JobDetail({
               className="text-sm text-muted-foreground"
               data-testid="job-not-retried"
             >
-              {notRetriedWords(kind, id)}
+              {batch ? (
+                <>
+                  A chunk of a batch of links is retried from{" "}
+                  <Link
+                    href={`/import/batch/${batch}`}
+                    className="underline underline-offset-2"
+                  >
+                    its batch page
+                  </Link>{" "}
+                  (Retry on a failed link, or Resume).
+                </>
+              ) : (
+                notRetriedWords(kind, id)
+              )}
             </p>
           ) : meta ? (
             <>

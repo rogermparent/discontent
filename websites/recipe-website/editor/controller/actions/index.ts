@@ -429,9 +429,50 @@ function reportImageImportErrors<Args extends [...unknown[], FormData]>(
   };
 }
 
-export const createRecipe = reportImageImportErrors(recipeActions.create);
-export const overwriteRecipe = reportImageImportErrors(
-  recipeActions.overwriteCreate,
+/**
+ * 62m review 5: a create from a batch's held link (`/new-recipe?batch=&link=`,
+ * the form's hidden `fromBatch` / `fromBatchLink`) settles that row as
+ * Imported on the server, by batch and link — whatever the person did to
+ * the source URL. The create's success is its redirect, so the row is
+ * settled from the slug it lands on, then the redirect goes on.
+ */
+function settlesBatchLink(
+  action: (
+    prevState: RecipeFormState | null,
+    formData: FormData,
+  ) => Promise<RecipeFormState>,
+) {
+  return async (
+    prevState: RecipeFormState | null,
+    formData: FormData,
+  ): Promise<RecipeFormState> => {
+    try {
+      return await action(prevState, formData);
+    } catch (error) {
+      if (formData.get("fromBatch")) {
+        const { batchLinkOf, redirectedRecipeSlug, settleLinkFromForm } =
+          await import("../linkBatch");
+        const from = batchLinkOf(formData);
+        const slug = redirectedRecipeSlug(error);
+        if (from && slug) {
+          await settleLinkFromForm(
+            getContentDirectory(),
+            from.id,
+            from.n,
+            slug,
+          ).catch(() => false);
+        }
+      }
+      throw error;
+    }
+  };
+}
+
+export const createRecipe = settlesBatchLink(
+  reportImageImportErrors(recipeActions.create),
+);
+export const overwriteRecipe = settlesBatchLink(
+  reportImageImportErrors(recipeActions.overwriteCreate),
 );
 export const updateRecipe = reportImageImportErrors(recipeActions.update);
 export const overwriteUpdateRecipe = reportImageImportErrors(

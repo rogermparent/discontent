@@ -147,7 +147,8 @@ export function JobsLiveChip({ compact = false }: { compact?: boolean }) {
           <>
             {needsYou}
             <span className="sr-only">
-              {` pasted link${needsYou === 1 ? " needs" : "s need"} you`}
+              {/* The desktop chip's words, so both are named alike. */}
+              {` link${needsYou === 1 ? " needs" : "s need"} you`}
             </span>
             <span aria-hidden>{" ⚑"}</span>
           </>

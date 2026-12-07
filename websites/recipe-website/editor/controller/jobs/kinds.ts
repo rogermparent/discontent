@@ -69,7 +69,12 @@ import {
   withChosenModel,
   withClaudeRun,
 } from "../llm/agentContext";
-import { NOT_RETRIED_KINDS, type JOB_KIND_NAMES } from "./listing";
+import {
+  NOT_RETRIED_KINDS,
+  batchOfSpec,
+  batchRetryText,
+  type JOB_KIND_NAMES,
+} from "./listing";
 import { jobsDirectory } from "./location";
 import { redactUrlText } from "./log";
 import type { StoredPhoto } from "./photos";
@@ -1480,6 +1485,14 @@ export async function retrySpecFor(
   if ((NOT_RETRIED_KINDS as readonly string[]).includes(spec.kind)) {
     throw new UsageError(NOT_RETRIED_TEXT[spec.kind as NotRetriedKind]);
   }
+  /*
+   * 62m review 2: a batch's chunk is the editor's batch driver's to run. A
+   * replay would write the batch's record from another process (outside
+   * its one-writer chain), carry `batch` into a CLI run, and after a
+   * cancel read a stopped batch and end "done" having read nothing.
+   */
+  const batch = batchOfSpec(spec);
+  if (batch) throw new UsageError(batchRetryText(batch));
   if (!isCorpusSpec(spec)) return spec;
   const [recorded, here] = await Promise.all([
     resolvedDirectory(spec.contentDirectory),

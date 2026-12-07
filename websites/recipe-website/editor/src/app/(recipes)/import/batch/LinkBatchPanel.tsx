@@ -186,103 +186,112 @@ export function LinkBatchPanel({ initial }: { initial: LinkBatchView }) {
       ) : null}
 
       <ol className="flex flex-col gap-2" data-testid="link-batch-rows">
-        {rows.map((item) => (
-          <li
-            key={item.n}
-            data-state={item.state}
-            data-testid="link-batch-row"
-            className={cn(
-              "flex flex-col gap-1.5 rounded-lg border bg-card px-3 py-2.5",
-              item.state === "needs-you"
-                ? "border-l-4 border-warning"
-                : item.state === "failed"
-                  ? "border-l-4 border-destructive/60"
-                  : "border-border",
-            )}
-          >
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-              <span
-                className={cn(
-                  "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 font-mono text-xs font-medium",
-                  STATE_TONE[item.state],
-                )}
-              >
-                {LINK_STATE_WORDS[item.state]}
-              </span>
-              <span className="font-mono text-xs text-muted-foreground">
-                {item.n}.
-              </span>
-              <span className="min-w-0 font-medium break-words">
-                {item.name ?? linkLabel(item.url)}
-              </span>
-            </div>
-            <a
-              href={item.url}
-              target="_blank"
-              rel="noreferrer"
-              className="min-w-0 truncate text-xs text-muted-foreground underline"
+        {rows.map((item) => {
+          /* Review 7: each action's name says which link (its words first,
+           * so the visible label stays in the name, 2.5.3). */
+          const which = `link ${item.n}, ${item.name ?? linkLabel(item.url)}`;
+          return (
+            <li
+              key={item.n}
+              data-state={item.state}
+              data-testid="link-batch-row"
+              className={cn(
+                "flex flex-col gap-1.5 rounded-lg border bg-card px-3 py-2.5",
+                item.state === "needs-you"
+                  ? "border-l-4 border-warning"
+                  : item.state === "failed"
+                    ? "border-l-4 border-destructive/60"
+                    : "border-border",
+              )}
             >
-              {item.url}
-            </a>
-            <RowDetail item={item} />
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-              {item.state === "needs-you" ? (
-                <Link
-                  href={formHref(batch.id, item)}
-                  className="inline-flex h-8 items-center rounded-md border border-input bg-background px-2.5 font-medium shadow-xs hover:bg-accent"
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 font-mono text-xs font-medium",
+                    STATE_TONE[item.state],
+                  )}
                 >
-                  Open in the form
-                </Link>
-              ) : null}
-              {(item.state === "imported" || item.state === "existing") &&
-              item.slug ? (
-                <Link href={`/recipe/${item.slug}`} className="underline">
-                  Open {item.slug}
-                </Link>
-              ) : null}
-              {item.state === "failed" || item.state === "skipped" ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={!!busy}
-                  onClick={() =>
-                    void act(`retry-${item.n}`, () =>
-                      retryLinkAction(batch.id, item.n),
-                    )
-                  }
-                >
-                  Retry
-                </Button>
-              ) : null}
-              {item.state === "needs-you" ||
-              item.state === "failed" ||
-              item.state === "waiting" ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={!!busy}
-                  onClick={() =>
-                    void act(`skip-${item.n}`, () =>
-                      skipLinkAction(batch.id, item.n),
-                    )
-                  }
-                >
-                  Skip
-                </Button>
-              ) : null}
-              {item.job ? (
-                <Link
-                  href={`/jobs/${item.job}`}
-                  className="text-xs text-muted-foreground underline"
-                >
-                  Job
-                </Link>
-              ) : null}
-            </div>
-          </li>
-        ))}
+                  {LINK_STATE_WORDS[item.state]}
+                </span>
+                <span className="font-mono text-xs text-muted-foreground">
+                  {item.n}.
+                </span>
+                <span className="min-w-0 font-medium break-words">
+                  {item.name ?? linkLabel(item.url)}
+                </span>
+              </div>
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+                className="min-w-0 truncate text-xs text-muted-foreground underline"
+              >
+                {item.url}
+              </a>
+              <RowDetail item={item} />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                {item.state === "needs-you" ? (
+                  <Link
+                    href={formHref(batch.id, item)}
+                    aria-label={`Open in the form: ${which}`}
+                    className="inline-flex h-8 items-center rounded-md border border-input bg-background px-2.5 font-medium shadow-xs hover:bg-accent"
+                  >
+                    Open in the form
+                  </Link>
+                ) : null}
+                {(item.state === "imported" || item.state === "existing") &&
+                item.slug ? (
+                  <Link href={`/recipe/${item.slug}`} className="underline">
+                    Open {item.slug}
+                  </Link>
+                ) : null}
+                {item.state === "failed" || item.state === "skipped" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!!busy}
+                    aria-label={`Retry ${which}`}
+                    onClick={() =>
+                      void act(`retry-${item.n}`, () =>
+                        retryLinkAction(batch.id, item.n),
+                      )
+                    }
+                  >
+                    Retry
+                  </Button>
+                ) : null}
+                {item.state === "needs-you" ||
+                item.state === "failed" ||
+                item.state === "waiting" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={!!busy}
+                    aria-label={`Skip ${which}`}
+                    onClick={() =>
+                      void act(`skip-${item.n}`, () =>
+                        skipLinkAction(batch.id, item.n),
+                      )
+                    }
+                  >
+                    Skip
+                  </Button>
+                ) : null}
+                {item.job ? (
+                  <Link
+                    href={`/jobs/${item.job}`}
+                    aria-label={`Job for ${which}`}
+                    className="inline-flex min-h-6 min-w-6 items-center text-xs text-muted-foreground underline"
+                  >
+                    Job
+                  </Link>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
       </ol>
     </div>
   );
@@ -326,8 +335,25 @@ function RowDetail({ item }: { item: LinkBatchItem }) {
     );
   }
   if (item.state === "imported" && item.by === "form") {
+    /* Review 5: a page of several recipes settles on the first saved;
+     * the others are imported from its link in the form. */
     return (
-      <p className="text-sm text-muted-foreground">Saved from the form.</p>
+      <p className="text-sm text-muted-foreground">
+        Saved from the form.
+        {item.needs?.code === "several" ? (
+          <>
+            {" "}
+            The page holds more recipes than this one —{" "}
+            <Link
+              href={`/new-recipe?import=${encodeURIComponent(item.url)}`}
+              className="underline"
+            >
+              import another from it
+            </Link>
+            .
+          </>
+        ) : null}
+      </p>
     );
   }
   return null;

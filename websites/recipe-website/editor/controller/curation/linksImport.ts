@@ -82,8 +82,12 @@ export interface NeedsYou {
 export interface LinksSink {
   /** Asked before each link is begun: true leaves it, and the rest, waiting. */
   stopRequested(): Promise<boolean>;
-  /** A link is being read now. */
-  started(url: string): Promise<void>;
+  /**
+   * A link is about to be read: true when it still waited and is claimed
+   * (Importing…); false when the person settled it since the chunk began
+   * (skipped) — it is left alone, never fetched or written (62m review 1).
+   */
+  started(url: string): Promise<boolean>;
   /** A link's outcome; `draft` is the reading a held one opens with. */
   ended(result: ImportListItemResult, draft?: RecipeActionState): Promise<void>;
 }
@@ -401,6 +405,7 @@ export async function importLinks(
     picked.push(item.n);
     const base = { n: item.n, url: item.url, name: item.name };
     if (item.existing) {
+      if (sink && !(await sink.started(item.url))) continue;
       const result: ImportListItemResult = {
         ...base,
         status: "existing",
@@ -437,13 +442,14 @@ export async function importLinks(
       remaining.push({ n: item.n, url: item.url });
       continue;
     }
+    /* Skipped by the person while it waited: theirs, not read (review 1). */
+    if (sink && !(await sink.started(item.url))) continue;
     const droppedReason = await pacer.droppedReason(item.url);
     if (droppedReason) {
       await dropped(droppedReason);
       continue;
     }
     attempted += 1;
-    await sink?.started(item.url);
     let outcome: LinkOutcome;
     try {
       outcome = await importLink(ctx, pacer, item, options, rows, job);

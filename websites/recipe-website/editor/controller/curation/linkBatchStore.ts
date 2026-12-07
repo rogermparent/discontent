@@ -431,16 +431,27 @@ export function linkBatchSink(
       );
     },
     async started(url) {
+      /*
+       * 62m review 1: a link is claimed only while it still waits. One the
+       * person skipped after this chunk began (its links were fixed at the
+       * start) is theirs: answered false, never read or written.
+       */
+      let claimed = false;
       await updateLinkBatch(jobsDir, id, (batch) =>
-        withItem(batch, url, (item) => ({
-          n: item.n,
-          url: item.url,
-          state: "importing",
-          ...(item.name ? { name: item.name } : {}),
-          ...(job ? { job } : {}),
-          updatedAt: Date.now(),
-        })),
+        withItem(batch, url, (item) => {
+          if (item.state !== "waiting") return undefined;
+          claimed = true;
+          return {
+            n: item.n,
+            url: item.url,
+            state: "importing",
+            ...(item.name ? { name: item.name } : {}),
+            ...(job ? { job } : {}),
+            updatedAt: Date.now(),
+          };
+        }),
       );
+      return claimed;
     },
     async ended(result, draft) {
       const batch = await readLinkBatch(jobsDir, id);
@@ -450,11 +461,14 @@ export function linkBatchSink(
           (sourceUrlKey(entry.url) ?? entry.url) ===
             (sourceUrlKey(result.url) ?? result.url),
       );
-      if (!item) return;
+      /* Only the row this chunk claimed (review 1): never one settled since. */
+      if (!item || item.state !== "importing") return;
       if (draft) await writeLinkDraft(jobsDir, id, item.n, draft);
       await updateLinkBatch(jobsDir, id, (current) =>
         withItem(current, item.url, (entry) =>
-          itemFromResult(entry, result, { job, draft: !!draft }),
+          entry.state === "importing"
+            ? itemFromResult(entry, result, { job, draft: !!draft })
+            : undefined,
         ),
       );
     },

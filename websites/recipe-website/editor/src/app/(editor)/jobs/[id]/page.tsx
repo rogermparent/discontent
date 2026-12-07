@@ -5,6 +5,7 @@ import {
   PageSection,
 } from "recipe-website-common/components/PageLayout";
 import { jobsDirectory } from "recipe-editor/controller/jobs/location";
+import { batchOfSpec } from "recipe-editor/controller/jobs/listing";
 import { findJob } from "recipe-editor/controller/jobs/store";
 import { JobDetail } from "./JobDetail";
 
@@ -28,6 +29,8 @@ export default async function JobPage({
   }
   const meta = await findJob(jobsDirectory(), id).catch(() => undefined);
   if (!meta) notFound();
+  /* 62m review 2: a batch's chunk is retried from its batch page. */
+  const batch = batchOfSpec(meta.spec);
   return (
     <PageMain>
       <PageSection maxWidth="none" grow className="mx-auto max-w-6xl">
@@ -36,6 +39,7 @@ export default async function JobPage({
           id={meta.id}
           kind={meta.kind}
           label={meta.label}
+          {...(batch ? { batch } : {})}
         />
       </PageSection>
     </PageMain>

@@ -86,7 +86,7 @@ import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
 import type { ModelChoice } from "recipe-editor/controller/llm/modelChoice";
 import { AiModelChoice, readerName, usableChoice } from "@/ai/AiModelChoice";
 import { LinkBatchStart } from "../import/batch/LinkBatchStart";
-import { FromBatchNote, type FromBatch } from "./fromBatch";
+import { FromBatchFields, FromBatchNote, type FromBatch } from "./fromBatch";
 
 /**
  * Start from's ways in (43e1): a link, pasted text (36c), photos (38e), a
@@ -1387,6 +1387,8 @@ export default function NewOrImportRecipeForm({
         className="flex w-full flex-col gap-7"
       >
         <CopySlug slug={copySlug} />
+        {/* 62m review 5: Create settles the batch's row by batch and link. */}
+        <FromBatchFields from={fromBatch} />
         <LinkedRenames renames={renames} />
         <LinkedBatchLines
           marks={batchLinks?.marks ?? NO_MARKS}

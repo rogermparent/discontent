@@ -26,6 +26,14 @@ export const NEAR_MISS_TOOLS: Readonly<Record<string, string>> = {
   web_fetch: "url",
 };
 
+/**
+ * The tools whose call may carry a list of URLs, and the argument holding
+ * it (62m review 6: `recipe_import_list`'s pasted `links`, each checked).
+ */
+export const NEAR_MISS_LIST_TOOLS: Readonly<Record<string, string>> = {
+  recipe_import_list: "links",
+};
+
 /** At most this many edits between two hosts for one to be a slip of the other. */
 export const NEAR_MISS_MAX_EDITS = 2;
 
@@ -192,12 +200,21 @@ export function nearMissUrl(
   return rebuilt;
 }
 
-/** The URL argument of a checked tool's call, if it has one. */
-function urlArgument(tool: string, input: unknown): string | undefined {
+/** The URL arguments of a checked tool's call: its URL, then its links. */
+function urlArguments(tool: string, input: unknown): string[] {
+  if (!isObject(input)) return [];
+  const urls: string[] = [];
   const key = NEAR_MISS_TOOLS[tool];
-  if (!key || !isObject(input)) return undefined;
-  const value = input[key];
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+  const value = key ? input[key] : undefined;
+  if (typeof value === "string" && value.trim()) urls.push(value.trim());
+  const listKey = NEAR_MISS_LIST_TOOLS[tool];
+  const list = listKey ? input[listKey] : undefined;
+  if (Array.isArray(list)) {
+    for (const entry of list) {
+      if (typeof entry === "string" && entry.trim()) urls.push(entry.trim());
+    }
+  }
+  return urls;
 }
 
 /**
@@ -213,11 +230,18 @@ export function nearMissHint(
   messages: readonly AgentMessage[],
   cause?: unknown,
 ): string | undefined {
-  const url = urlArgument(tool, input);
-  if (!url) return undefined;
-  if (!malformedUrl(url) && !addressFailed(message, cause)) return undefined;
-  const meant = nearMissUrl(url, conversationUrls(messages));
-  return meant ? `Did you mean ${meant}?` : undefined;
+  const urls = urlArguments(tool, input);
+  if (urls.length === 0) return undefined;
+  const failed = addressFailed(message, cause);
+  let seen: string[] | undefined;
+  /* The first that is malformed or whose address failed, a slip from one
+   * seen (several pasted links: each checked, review 6). */
+  for (const url of urls) {
+    if (!malformedUrl(url) && !failed) continue;
+    const meant = nearMissUrl(url, (seen ??= conversationUrls(messages)));
+    if (meant) return `Did you mean ${meant}?`;
+  }
+  return undefined;
 }
 
 /**

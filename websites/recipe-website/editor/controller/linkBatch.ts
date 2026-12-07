@@ -28,12 +28,14 @@ import {
   newLinkBatch,
   pruneLinkBatches,
   readLinkBatch,
+  readLinkDraft,
   updateLinkBatch,
   writeLinkBatch,
   type LinkBatch,
   type LinkBatchCounts,
   type LinkBatchItem,
 } from "./curation/linkBatchStore";
+import type { RecipeActionState } from "./formImport";
 import { jobsDirectory } from "./jobs/location";
 import type { LlmMode } from "./llm/mode";
 import type { ModelChoice } from "./llm/modelChoice";
@@ -140,6 +142,18 @@ function failImporting(
 }
 
 /**
+ * The driver's last write (62m review 3): done, unless a link waits again
+ * — a Retry whose Resume found this driver still running and left the
+ * link to it. Then nothing is written and the driver goes on.
+ */
+export function doneUnlessWaiting(current: LinkBatch): LinkBatch | undefined {
+  if (current.items.some((item) => item.state === "waiting")) return undefined;
+  const { job: _job, ...rest } = current;
+  void _job;
+  return { ...rest, status: "done" };
+}
+
+/**
  * Run the batch's waiting links, a chunk job at a time, until none waits
  * or it is asked to stop. Never throws: what goes wrong is the record's.
  */
@@ -170,12 +184,11 @@ async function drive(
         .filter((item) => item.state === "waiting")
         .slice(0, LINK_BATCH_CHUNK);
       if (chunk.length === 0) {
-        await updateLinkBatch(dir, id, (current) => {
-          const { job: _job, ...rest } = current;
-          void _job;
-          return { ...rest, status: "done" };
-        });
-        return;
+        /* Decided inside the write (review 3): a Retry that landed since
+         * the read above is driven, not stranded under "done". */
+        const finished = await updateLinkBatch(dir, id, doneUnlessWaiting);
+        if (!finished || finished.status === "done") return;
+        continue;
       }
       const urls = new Set(chunk.map((item) => item.url));
       let started;
@@ -336,20 +349,126 @@ export async function recheckLinkBatch(
       const slug = found.get(sourceUrlKey(item.url) ?? "");
       if (!slug) return item;
       changed = true;
-      return {
-        n: item.n,
-        url: item.url,
-        state: "imported",
-        slug,
-        ...(item.name ? { name: item.name } : {}),
-        ...(item.job ? { job: item.job } : {}),
-        by: "form",
-        updatedAt: Date.now(),
-      };
+      return savedFromForm(item, slug);
     });
     return changed ? { ...current, items } : undefined;
   });
   return updated ? view(updated) : batch;
+}
+
+/**
+ * A held (or failed) row the person saved from the form: Imported, by the
+ * form. A page of several recipes keeps why it was held, so the row can
+ * say the others are still to import (review 5: one recipe settles the
+ * row; the rest go through the form from the link).
+ */
+function savedFromForm(item: LinkBatchItem, slug: string): LinkBatchItem {
+  return {
+    n: item.n,
+    url: item.url,
+    state: "imported",
+    slug,
+    ...(item.name ? { name: item.name } : {}),
+    ...(item.job ? { job: item.job } : {}),
+    ...(item.needs?.code === "several" ? { needs: item.needs } : {}),
+    by: "form",
+    updatedAt: Date.now(),
+  };
+}
+
+/**
+ * The form saved a batch's held link (62m review 5): its row reads
+ * Imported at once, by batch and link — not found by its source later, so
+ * a source URL changed in the form still settles it. Only a row still held
+ * or failed; another corpus's batch is left alone. Answers whether it
+ * settled the row.
+ */
+export async function settleLinkFromForm(
+  contentDirectory: string,
+  id: string,
+  n: number,
+  slug: string,
+  { dir = jobsDirectory() }: { dir?: string } = {},
+): Promise<boolean> {
+  if (!isBatchId(id) || !Number.isInteger(n) || n < 1 || !slug) return false;
+  let settled = false;
+  await updateLinkBatch(dir, id, (current) => {
+    if (current.contentDirectory !== contentDirectory) return undefined;
+    let changed = false;
+    const items = current.items.map((item): LinkBatchItem => {
+      if (item.n !== n) return item;
+      if (item.state !== "needs-you" && item.state !== "failed") return item;
+      changed = true;
+      return savedFromForm(item, slug);
+    });
+    settled = changed;
+    return changed ? { ...current, items } : undefined;
+  });
+  return settled;
+}
+
+/** The batch and link a form save came from (hidden fields), if any. */
+export function batchLinkOf(
+  formData: FormData,
+): { id: string; n: number } | undefined {
+  const id = formData.get("fromBatch");
+  const n = Number(formData.get("fromBatchLink"));
+  if (!isBatchId(id) || !Number.isInteger(n) || n < 1) return undefined;
+  return { id, n };
+}
+
+/**
+ * The recipe a successful create landed on, from the redirect it throws
+ * (`NEXT_REDIRECT;<type>;/recipe/<slug>…;<status>;`); undefined for any
+ * other error.
+ */
+export function redirectedRecipeSlug(error: unknown): string | undefined {
+  const digest =
+    error && typeof error === "object"
+      ? (error as { digest?: unknown }).digest
+      : undefined;
+  if (typeof digest !== "string" || !digest.startsWith("NEXT_REDIRECT;")) {
+    return undefined;
+  }
+  const target = digest.split(";")[2] ?? "";
+  const match = /^\/recipe\/([^/?#]+)/.exec(target);
+  if (!match) return undefined;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What `/new-recipe?batch=<id>&link=<n>` opens (62m review 4): the batch
+ * read as this corpus's (rechecked by source first), and the row — `held`
+ * with its kept reading while it still needs you; `settled` once it is
+ * imported, skipped or anything else, so a reopened tab cannot Create a
+ * second copy. Undefined: no such batch or link here.
+ */
+export async function openHeldLink(
+  ctx: CurationContext,
+  id: string,
+  n: number,
+  { dir = jobsDirectory() }: { dir?: string } = {},
+): Promise<
+  | {
+      batch: LinkBatchView;
+      item: LinkBatchItem;
+      held: true;
+      draft?: RecipeActionState;
+    }
+  | { batch: LinkBatchView; item: LinkBatchItem; held: false }
+  | undefined
+> {
+  if (!Number.isInteger(n) || n < 1) return undefined;
+  const batch = await recheckLinkBatch(ctx, id, { dir });
+  const item = batch?.items.find((entry) => entry.n === n);
+  if (!batch || !item) return undefined;
+  if (item.state !== "needs-you") return { batch, item, held: false };
+  const draft = item.draft ? await readLinkDraft(dir, id, n) : undefined;
+  return { batch, item, held: true, ...(draft ? { draft } : {}) };
 }
 
 async function requireBatch(
@@ -492,18 +611,28 @@ export async function listLinkBatchViews(
   return batches.map(view);
 }
 
-/** The links that wait for the person, across this corpus's batches. */
+/**
+ * The links that wait for the person, across this corpus's batches. A
+ * batch with held links is rechecked by source first (review 5), so a
+ * link saved elsewhere clears the chip without its page being opened.
+ */
 export async function linksNeedingYou(
-  contentDirectory: string,
+  ctx: CurationContext,
   { dir = jobsDirectory() }: { dir?: string } = {},
 ): Promise<{ count: number; batches: { id: string; count: number }[] }> {
-  const batches = await listLinkBatches(dir, contentDirectory);
-  const rows = batches
-    .map((batch) => ({
-      id: batch.id,
-      count: batch.items.filter((item) => item.state === "needs-you").length,
-    }))
-    .filter((row) => row.count > 0);
+  const batches = await listLinkBatches(dir, ctx.contentDirectory);
+  const rows: { id: string; count: number }[] = [];
+  for (const listed of batches) {
+    if (!listed.items.some((item) => item.state === "needs-you")) continue;
+    const batch =
+      (await recheckLinkBatch(ctx, listed.id, { dir }).catch(
+        () => undefined,
+      )) ?? listed;
+    const count = batch.items.filter(
+      (item) => item.state === "needs-you",
+    ).length;
+    if (count > 0) rows.push({ id: batch.id, count });
+  }
   return {
     count: rows.reduce((sum, row) => sum + row.count, 0),
     batches: rows,

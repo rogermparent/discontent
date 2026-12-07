@@ -42,13 +42,21 @@ import {
   newLinkBatch,
   readLinkBatch,
   readLinkDraft,
+  updateLinkBatch,
   writeLinkBatch,
+  type LinkBatch,
 } from "../websites/recipe-website/editor/controller/curation/linkBatchStore";
 import type { LinksSink } from "../websites/recipe-website/editor/controller/curation/linksImport";
 import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
 import {
+  batchLinkOf,
+  doneUnlessWaiting,
   forgetLinkBatchDrivers,
+  LINK_BATCH_CHUNK,
   linksNeedingYou,
+  openHeldLink,
+  redirectedRecipeSlug,
+  settleLinkFromForm,
   readLinkBatchView,
   recheckLinkBatch,
   resumeLinkBatch,
@@ -58,7 +66,39 @@ import {
   stopLinkBatch,
 } from "../websites/recipe-website/editor/controller/linkBatch";
 import { displayKind } from "../websites/recipe-website/editor/controller/jobs/attention";
-import { jobLabel } from "../websites/recipe-website/editor/controller/jobs/kinds";
+import {
+  jobLabel,
+  retrySpecFor,
+} from "../websites/recipe-website/editor/controller/jobs/kinds";
+import { batchOfSpec } from "../websites/recipe-website/editor/controller/jobs/listing";
+import { findJob } from "../websites/recipe-website/editor/controller/jobs/store";
+
+/*
+ * Review 3: a hook after the batch driver's reads (`readLinkBatch` as
+ * `linkBatch.ts` imports it), to land a Retry in the moment between its
+ * read and its last write. A no-op unless a test sets it; the store's own
+ * reads (inside `updateLinkBatch`, the sink) are the real ones.
+ */
+const storeHooks = vi.hoisted(() => ({
+  afterRead: undefined as undefined | ((batch: unknown) => Promise<void>),
+}));
+vi.mock(
+  "../websites/recipe-website/editor/controller/curation/linkBatchStore",
+  async (importOriginal) => {
+    const real =
+      await importOriginal<
+        typeof import("../websites/recipe-website/editor/controller/curation/linkBatchStore")
+      >();
+    return {
+      ...real,
+      readLinkBatch: async (...args: Parameters<typeof real.readLinkBatch>) => {
+        const batch = await real.readLinkBatch(...args);
+        await storeHooks.afterRead?.(batch);
+        return batch;
+      },
+    };
+  },
+);
 
 /* ------------------------------------------------------------------ */
 /* One site                                                            */
@@ -69,6 +109,8 @@ let server: Server;
 let origin = "";
 /** `/flaky/` answers 500 until this is set. */
 let flakyOk = false;
+/** `/slow/` answers once this settles (review 1: a link read slowly). */
+let slowGate: Promise<void> | undefined;
 
 function schemaPage(
   name: string,
@@ -156,6 +198,12 @@ beforeAll(async () => {
     if (path === "/two/") return html(twoRecipesPage());
     if (path === "/taken/") return html(schemaPage("Taken Pie"));
     if (path === "/close/") return html(schemaPage("Chocolate Chip Cookies"));
+    if (path === "/slow/") {
+      void (slowGate ?? Promise.resolve()).then(() =>
+        html(schemaPage("Slow Pie")),
+      );
+      return;
+    }
     if (path === "/flaky/") {
       return flakyOk
         ? html(schemaPage("Flaky Rolls"))
@@ -223,6 +271,8 @@ beforeEach(async () => {
   now = 1_000_000;
   hits = [];
   flakyOk = false;
+  slowGate = undefined;
+  storeHooks.afterRead = undefined;
   pacing = {
     now: () => now,
     sleep: async (ms) => {
@@ -492,6 +542,7 @@ describe("pasted links (importList with links)", () => {
       },
       async started(url) {
         events.push(`start ${url.slice(origin.length)}`);
+        return true;
       },
       async ended(result, draft) {
         events.push(
@@ -570,7 +621,7 @@ describe("a batch of links (linkBatch.ts)", () => {
     expect(await readLinkDraft(jobsDir, batch.id, 1)).toBeUndefined();
 
     /* The chip and /jobs count what waits for you. */
-    expect(await linksNeedingYou(contentDirectory, { dir: jobsDir })).toEqual({
+    expect(await linksNeedingYou(ctx, { dir: jobsDir })).toEqual({
       count: 2,
       batches: [{ id: batch.id, count: 2 }],
     });
@@ -615,9 +666,7 @@ describe("a batch of links (linkBatch.ts)", () => {
       reason: "skipped by you",
       by: "you",
     });
-    expect(
-      (await linksNeedingYou(contentDirectory, { dir: jobsDir })).count,
-    ).toBe(0);
+    expect((await linksNeedingYou(ctx, { dir: jobsDir })).count).toBe(0);
   });
 
   it("already here when started: those links are never read", async () => {
@@ -655,11 +704,29 @@ describe("a batch of links (linkBatch.ts)", () => {
       dir: jobsDir,
     }))!;
     expect(stopped.status).toBe("stopped");
-    /* The second chunk never began. */
+    expect(stopped.job).toBeUndefined();
+    /* One chunk job only: the second never began. */
+    expect(stopped.jobs).toHaveLength(1);
+    /* Each link imported or waiting — none half-read — and the imported
+     * ones first, in order: the stop came between links, not inside one. */
+    const states = stopped.items.map((item) => item.state);
+    expect(
+      states.every((state) => state === "imported" || state === "waiting"),
+    ).toBe(true);
+    const firstWaiting = states.indexOf("waiting");
+    expect(firstWaiting).toBeGreaterThanOrEqual(0);
+    expect(firstWaiting).toBeLessThanOrEqual(LINK_BATCH_CHUNK);
+    expect(
+      states.slice(firstWaiting).every((state) => state === "waiting"),
+    ).toBe(true);
     expect(stopped.items[3].state).toBe("waiting");
-    expect(stopped.items.some((item) => item.state === "importing")).toBe(
-      false,
-    );
+    /* Only what it imported was fetched. */
+    expect(pages()).toHaveLength(firstWaiting);
+    expect(stopped.counts).toMatchObject({
+      imported: firstWaiting,
+      waiting: 4 - firstWaiting,
+      importing: 0,
+    });
 
     const resumed = await resumeLinkBatch(ctx, batch.id, { dir: jobsDir });
     expect(resumed.batch.status).toBe("running");
@@ -672,6 +739,10 @@ describe("a batch of links (linkBatch.ts)", () => {
       "imported",
       "imported",
     ]);
+    /* Each page read once across the stop and the resume. */
+    expect([...pages()].sort()).toEqual(
+      ["/clean/", "/clean-two/", "/clean-three/", "/clean-four/"].sort(),
+    );
   });
 
   it("a restart: a running record with no driver here reads back stopped, its half-read link waiting", async () => {
@@ -734,6 +805,258 @@ describe("a batch of links (linkBatch.ts)", () => {
     await expect(
       retryLink(ctx, batch.id, 1, { dir: jobsDir }),
     ).rejects.toMatchObject({ code: "validation" });
+  });
+
+  it("Skip on a waiting link of a chunk already running: never read, never written (review 1)", async () => {
+    let release!: () => void;
+    slowGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const before = await commitCount();
+    const { batch, running } = await startLinkBatch(
+      ctx,
+      { links: [at("/slow/"), at("/clean-two/")] },
+      { dir: jobsDir },
+    );
+    /* Link 1 is being read; link 2 waits in the same chunk job. */
+    await vi.waitFor(() => expect(hits).toContain("/slow/"), {
+      timeout: 10_000,
+    });
+    const skipped = await skipLink(ctx, batch.id, 2, { dir: jobsDir });
+    expect(skipped.items.map((item) => item.state)).toEqual([
+      "importing",
+      "skipped",
+    ]);
+    release();
+    await running;
+
+    const done = (await readLinkBatchView(ctx, batch.id, { dir: jobsDir }))!;
+    expect(done.status).toBe("done");
+    expect(done.items[0]).toMatchObject({
+      state: "imported",
+      slug: "slow-pie",
+    });
+    expect(done.items[1]).toMatchObject({
+      state: "skipped",
+      by: "you",
+      reason: "skipped by you",
+    });
+    /* Never fetched, never written: one commit, Slow Pie's. */
+    expect(pages()).toEqual(["/slow/"]);
+    expect(await commitCount()).toBe(before + 1);
+  });
+
+  it("a Retry that lands as the driver finds nothing waiting is driven, not stranded under done (review 3)", async () => {
+    const { batch, running } = await startLinkBatch(
+      ctx,
+      { links: [at("/flaky/")] },
+      { dir: jobsDir },
+    );
+    let fired = false;
+    storeHooks.afterRead = async (read) => {
+      const current = read as LinkBatch | undefined;
+      if (fired || !current || current.id !== batch.id) return;
+      if (current.status !== "running") return;
+      if (current.items.some((item) => item.state !== "failed")) return;
+      /* The driver has just read "nothing waits". Now a Retry lands: what
+       * retryLink writes (its Resume finds this driver and leaves it). */
+      fired = true;
+      flakyOk = true;
+      await updateLinkBatch(jobsDir, batch.id, (latest) => ({
+        ...latest,
+        items: latest.items.map((item) => ({
+          n: item.n,
+          url: item.url,
+          state: "waiting" as const,
+          updatedAt: Date.now(),
+        })),
+      }));
+    };
+    await running;
+    expect(fired).toBe(true);
+    const done = (await readLinkBatchView(ctx, batch.id, { dir: jobsDir }))!;
+    expect(done.status).toBe("done");
+    expect(done.items[0]).toMatchObject({
+      state: "imported",
+      slug: "flaky-rolls",
+    });
+    expect(done.jobs).toHaveLength(2);
+  });
+
+  it("done is written only when no link waits (review 3)", () => {
+    const record = newLinkBatch(
+      contentDirectory,
+      [at("/a/"), at("/b/")],
+      new Map(),
+    );
+    record.job = "01JOBJOBJOBJOBJOBJOBJOBJOB";
+    expect(doneUnlessWaiting(record)).toBeUndefined();
+    const settled: LinkBatch = {
+      ...record,
+      items: record.items.map((item) => ({ ...item, state: "skipped" })),
+    };
+    const done = doneUnlessWaiting(settled)!;
+    expect(done.status).toBe("done");
+    expect(done.job).toBeUndefined();
+  });
+
+  it("a chunk job is not retried from /jobs or the CLI: its batch page is (review 2)", async () => {
+    const { batch, running } = await startLinkBatch(
+      ctx,
+      { links: [at("/flaky/")] },
+      { dir: jobsDir },
+    );
+    await running;
+    const done = (await readLinkBatchView(ctx, batch.id, { dir: jobsDir }))!;
+    const meta = (await findJob(jobsDir, done.jobs[0]))!;
+    expect(batchOfSpec(meta.spec)).toBe(batch.id);
+    const refused = await retrySpecFor(meta, ctx).catch(
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(CurationError);
+    expect(refused).toMatchObject({ code: "usage" });
+    expect((refused as Error).message).toContain(`/import/batch/${batch.id}`);
+    /* The CLI's own --links run (no batch) is retried as ever. */
+    const { batch: _batch, ...plain } = meta.spec as Record<string, unknown>;
+    void _batch;
+    expect(batchOfSpec(plain)).toBeUndefined();
+    await expect(
+      retrySpecFor({ ...meta, spec: plain }, ctx),
+    ).resolves.toMatchObject({ kind: "import-list" });
+  });
+
+  it("opens a held link with its reading only while it needs you (review 4)", async () => {
+    await have("Taken Pie", "https://elsewhere.example/taken-pie");
+    const { batch, running } = await startLinkBatch(
+      ctx,
+      { links: [at("/taken/"), at("/clean-two/")] },
+      { dir: jobsDir },
+    );
+    await running;
+    expect(
+      await openHeldLink(ctx, batch.id, 1, { dir: jobsDir }),
+    ).toMatchObject({
+      held: true,
+      item: { n: 1, state: "needs-you" },
+      draft: { recipe: { name: "Taken Pie" } },
+    });
+    /* An imported row: settled, nothing to fill. */
+    expect(
+      await openHeldLink(ctx, batch.id, 2, { dir: jobsDir }),
+    ).toMatchObject({
+      held: false,
+      item: { state: "imported", slug: "clean-stew" },
+    });
+    /* Saved from the form: a reopened tab finds it settled, no reading. */
+    expect(
+      await settleLinkFromForm(contentDirectory, batch.id, 1, "taken-pie-2", {
+        dir: jobsDir,
+      }),
+    ).toBe(true);
+    const reopened = await openHeldLink(ctx, batch.id, 1, { dir: jobsDir });
+    expect(reopened).toMatchObject({
+      held: false,
+      item: { state: "imported", by: "form", slug: "taken-pie-2" },
+    });
+    expect(reopened).not.toHaveProperty("draft");
+    /* Settled once: a second save settles nothing more. */
+    expect(
+      await settleLinkFromForm(contentDirectory, batch.id, 1, "again", {
+        dir: jobsDir,
+      }),
+    ).toBe(false);
+    /* Another corpus, or no such link: nothing. */
+    expect(
+      await openHeldLink(
+        { ...ctx, contentDirectory: `${contentDirectory}-other` },
+        batch.id,
+        1,
+        { dir: jobsDir },
+      ),
+    ).toBeUndefined();
+    expect(
+      await openHeldLink(ctx, batch.id, 9, { dir: jobsDir }),
+    ).toBeUndefined();
+  });
+
+  it("a form save settles its row by batch and link, whatever its source; the chip rechecks by source (review 5)", async () => {
+    const { batch, running } = await startLinkBatch(
+      ctx,
+      { links: [at("/text/"), at("/two/")] },
+      { dir: jobsDir },
+    );
+    await running;
+    expect((await linksNeedingYou(ctx, { dir: jobsDir })).count).toBe(2);
+
+    /* The form's hidden fields, and the redirect a create throws. */
+    const form = new FormData();
+    form.set("fromBatch", batch.id);
+    form.set("fromBatchLink", "1");
+    expect(batchLinkOf(form)).toEqual({ id: batch.id, n: 1 });
+    form.set("fromBatchLink", "0");
+    expect(batchLinkOf(form)).toBeUndefined();
+    expect(batchLinkOf(new FormData())).toBeUndefined();
+    const redirected = (digest: string) =>
+      redirectedRecipeSlug(
+        Object.assign(new Error("NEXT_REDIRECT"), { digest }),
+      );
+    expect(
+      redirected("NEXT_REDIRECT;replace;/recipe/apple-sauce-mine;307;"),
+    ).toBe("apple-sauce-mine");
+    expect(redirected("NEXT_REDIRECT;push;/;307;")).toBeUndefined();
+    expect(redirectedRecipeSlug(new Error("boom"))).toBeUndefined();
+
+    /* The person changed the source in the form: saved from elsewhere,
+     * still settled — by batch and link, not by source. */
+    await createRecipe(ctx, {
+      name: "Apple Sauce Mine",
+      ingredients: TEXT_LINES,
+      instructions: ["Cook the apples with the sugar."],
+      source: { url: "https://elsewhere.example/apple", name: "Mine" },
+    });
+    expect(
+      await settleLinkFromForm(
+        contentDirectory,
+        batch.id,
+        1,
+        "apple-sauce-mine",
+        {
+          dir: jobsDir,
+        },
+      ),
+    ).toBe(true);
+    /* Never from another corpus. */
+    expect(
+      await settleLinkFromForm(`${contentDirectory}-other`, batch.id, 2, "x", {
+        dir: jobsDir,
+      }),
+    ).toBe(false);
+
+    /* One recipe of the two-recipe page saved by its source: the chip's
+     * own read clears it, the batch page never opened. */
+    await createRecipe(ctx, {
+      name: "Bean Dip",
+      ingredients: ["1 can beans", "1 lime"],
+      instructions: ["Blend."],
+      source: { url: at("/two/"), name: "Fixture" },
+    });
+    expect(await linksNeedingYou(ctx, { dir: jobsDir })).toEqual({
+      count: 0,
+      batches: [],
+    });
+    const read = (await readLinkBatchView(ctx, batch.id, { dir: jobsDir }))!;
+    expect(read.items[0]).toMatchObject({
+      state: "imported",
+      slug: "apple-sauce-mine",
+      by: "form",
+    });
+    /* A page of several: settled by the first, still saying there are more. */
+    expect(read.items[1]).toMatchObject({
+      state: "imported",
+      slug: "bean-dip",
+      by: "form",
+      needs: { code: "several" },
+    });
   });
 });
 

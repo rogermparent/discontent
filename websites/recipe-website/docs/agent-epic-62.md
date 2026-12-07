@@ -2301,6 +2301,57 @@ Playwright (`import-batch.spec`, `edit-form-frame.spec`) are CI's.
 `edit-form-mobile.png` (if it shows Start from) move; they have to be
 regenerated in Docker.
 
+**Review fixes** (review of `dc553f24`):
+
+1. **Skip while a chunk runs.** The sink's `started` claims a row only
+   while it still waits and says whether it did; `importLinks` leaves a
+   link it couldn't claim (skipped by the person after its chunk began)
+   unread, and `ended` writes only a row this chunk claimed. Test: Skip
+   link 2 while link 1 is read — link 2 never fetched, one commit.
+2. **A chunk job is not retried from `/jobs` or `recipes jobs retry`.**
+   `retrySpecFor` refuses an `import-list` spec with `batch` (`usage`,
+   naming `/import/batch/<id>`); the job page shows that link instead of
+   Retry (`batchOfSpec`, `listing.ts`). The CLI's own `--links` run (no
+   `batch`) is retried as before. Test on a real chunk job's record.
+3. **The driver's last write re-checks.** "done" is decided inside the
+   write (`doneUnlessWaiting`): a Retry that landed since the driver's read
+   is driven, not stranded. Test: a hook after the driver's read lands the
+   Retry in that window; the link is imported, two chunk jobs.
+4. **`/new-recipe?batch=&link=` reads the batch as this corpus's**
+   (`openHeldLink`: rechecked, the content-directory check) and fills the
+   form only while the row still needs you; one imported, skipped or
+   failed since says so with its recipe and fills nothing, so a reopened
+   tab can't Create a second copy. Test, and the spec reopens the link.
+5. **Saved from the form, settled by batch and link.** The form carries
+   hidden `fromBatch` / `fromBatchLink`; `createRecipe` / `overwriteRecipe`
+   settle that row from the slug their redirect lands on
+   (`settleLinkFromForm`, `redirectedRecipeSlug`), whatever the source URL
+   became. `linksNeedingYou` (the chip, `/jobs`) rechecks held batches by
+   source, so a link saved elsewhere clears the chip without the batch
+   page. **Several recipes on one page: the limit, recorded** — saving one
+   settles the row Imported; it keeps its `several` reason and says "The
+   page holds more recipes than this one — import another from it" (the
+   form with the link), not "Imported 1 of N". Tests.
+6. **The curator bridge.** `FETCHED_URLS.recipe_import_list` includes
+   `links` (each refused up front, before any fetch); near-miss checks
+   each link (`NEAR_MISS_LIST_TOOLS`); the held card says "Import N
+   links". Tests in `agentTools`, `agentNearMiss`, `curatorHeld`.
+7. **A11y.** Open in the form, Retry, Skip and Job are named for their
+   link ("Skip link 3, Picker Soup", the visible word first, 2.5.3); Job
+   is at least 24 × 24 px. The phone chip's name matches the desktop's
+   ("2 links need you").
+8. **Tests.** The chip is asserted by its exact name on the shown chip;
+   the Stop test checks one chunk job, nothing half-read, the imported
+   ones first and only they fetched, and each page read once across Stop
+   and Resume; Skip-while-running and the refused chunk retry are tests.
+
+Gates after the fixes (MemAvailable 7.2–7.8 GB, through `heavy.sh`):
+`pnpm --filter recipe-editor typecheck` clean; vitest `linkBatch`,
+`pastedLinks`, `agentNearMiss`, `curatorHeld` 62/62; `linkedBatch`, `importList`, `jobsBoard`, `cliJson`, `urlGuard`,
+`importListFormat`, `jobStory`, `jobs`, `mcp`, `importModel` and
+`agentTools` 245/245. Playwright and the export `tsc` are CI's; no
+baseline moved with these fixes.
+
 **Roger to confirm**
 
 - m01: a pasted page with its own recipe data, no model, a free slug and no
