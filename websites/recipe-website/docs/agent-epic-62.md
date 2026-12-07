@@ -156,7 +156,9 @@ goes back in three steps, each checked against the corpus:
 1. a narrower tag the words name replaces the answer's tag (Dc1);
 2. a left-over word that names a term with a record becomes `tag:<slug>`
    ("drinks", "sours", "quick"; "cocktail"/"beverage" name `drink`);
-3. every other word goes back as free text, as typed (Dc2).
+3. on a `tag` answer, every other word goes back as free text, as typed
+   (Dc2); on a `search` answer only a known ingredient goes back, as
+   `ingredient:<word>`, and any other word stays out (Dc6).
 
 A `tag` answer whose query is still one tag stays a tag page (the narrower
 one, when step 1 moved it); otherwise it becomes a `search`. The search
@@ -183,10 +185,8 @@ narrow its results.
   with every free word required (stricter than the search, which ranks free
   words with `suggest`), and a word that would leave nothing is left out and
   named in the label: `Tag: Cookies (no match for saffron)`. When the
-  answer's own query finds nothing by that check, nothing is checked.
-  Claude's "something quick with chickpeas for a weeknight dinner" →
-  `ingredient:chickpeas tag:quick -tag:drink` keeps its query and may gain
-  "(no match for weeknight and dinner)" in the label.
+  answer's own query finds nothing by that check, nothing is checked. The
+  label names left-out words only for a `tag` answer (Dc6).
 - **Dc4 — a negation leaves the answer alone.** "without", "no", "not",
   "except", "excluding", "minus", "free" ("gluten-free"), "don't"…: putting
   "butter" back into "cookies without butter" would say the opposite.
@@ -194,8 +194,18 @@ narrow its results.
   tag's name or alias becomes `tag:<slug>`; a recipe's slug is dropped
   with its OR (conservative: opening that one recipe would throw the rest of
   the answer away); any other bare word is left as written. Then the words
-  backstop runs, so the mezcal answer reads `ingredient:mezcal tag:drink
-smoky` (or names "smoky" if no mezcal drink says it).
+  backstop runs, so the mezcal answer reads `ingredient:mezcal tag:drink`
+  ("smoky" names no term and no ingredient, Dc6).
+- **Dc6 — a `search` answer gets only terms and ingredients back**
+  (amends Dc2 and Dc3 after review, orchestrator 2026-12-06). There the
+  backstop adds a word only as `tag:<slug>` (Dc1, Dc2's term mapping) or as
+  `ingredient:<word>` when some recipe's ingredient line has it (as typed,
+  else without a plural "s"), never as a bare free word: a context word
+  ("weeknight", "dinner") required as text could shrink a good Claude answer
+  to a sliver. Words it leaves out are not named in the label. Bare free
+  words, and the "(no match for …)" note, are for a `tag` answer only — the
+  qwen failure. So Claude's "something quick with chickpeas for a weeknight
+  dinner" → `ingredient:chickpeas tag:quick -tag:drink` is unchanged.
 
 **Tests** (`test/ask.test.ts`, stand-in answers, the real engine in a
 tmpdir): the molasses case with Christmas Cookies under `christmas` and
@@ -204,19 +214,23 @@ alone → `/tags/christmas-cookies`), without the narrower term (→
 `tag:christmas tag:cookies molasses`), a word that would empty the page
 named, seven questions that only name a tag staying tag pages (stopwords,
 plurals, aliases, a parent's name), "gin sours" on the Sour page, answers
-that keep their words untouched (`ingredient:` included) and `make`
-untouched, three negations, the OR repairs, the stems, the prompt's rules,
-and F30: an empty content directory read without creating anything, a tag
-refused and a search still keeping its words.
+that keep their words untouched (`ingredient:` included, context words
+left out unnamed) and `make` untouched, a `search` answer gaining a term
+and a known ingredient (a plural finding its singular line) and losing one
+that would empty it, unnamed (Dc6), three negations, the OR repairs (with
+"smoky" left out), the stems, the prompt's rules, and F30: an empty
+content directory read without creating anything, a tag refused and a
+search grounded as given.
 
 **Gates:** none run locally (MemAvailable 4.0–4.9 GB, under D2's 6 GB);
 GitHub CI is the gate. The pure functions were checked with a throwaway
 `tsx` script over a hand-built copy of the test's vocabulary: every
 expectation above matched.
 
-**Roger to confirm:** Dc3's label note ("(no match for …)") rather than an
-empty search; Dc4 leaving negated questions as answered rather than writing
-`-word`; Dc5 dropping a recipe slug in an OR rather than opening the recipe.
+**Roger to confirm:** Dc3's label note on a `tag` answer ("(no match for
+…)") rather than an empty search; Dc5 dropping a recipe slug in an OR
+rather than opening the recipe. Settled in review: Dc4 (negations left
+alone, no `-word`), Dc6 (search answers), holiday answers left as they are.
 The real Ask check over Claude (backlog "Ask over the Claude API is
 untried") stays the orchestrator's.
 

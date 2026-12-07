@@ -663,6 +663,15 @@ describe("groundAnswer keeps the question's words (62c)", () => {
         "christmas cookies with butter",
         "Search: tag:christmas tag:cookies ingredient:butter",
       ],
+      /* Dc6: context words no term or ingredient places stay out of a
+         search answer, unnamed (Claude's "something quick with chickpeas
+         for a weeknight dinner" → `ingredient:chickpeas tag:quick
+         -tag:drink`, unchanged). */
+      [
+        { page: "search", q: "tag:salad ingredient:lime" },
+        "something with lime for a weeknight dinner salad",
+        "Search: tag:salad ingredient:lime",
+      ],
     ] as const) {
       expect(groundAnswer(answer, vocabulary, question)).toMatchObject({
         ok: true,
@@ -679,6 +688,45 @@ describe("groundAnswer keeps the question's words (62c)", () => {
     ).toMatchObject({
       ok: true,
       target: { label: "What can I make: drinks with lime" },
+    });
+  });
+
+  it("puts back into a search answer only terms and known ingredients, and never names a word left out (Dc6)", () => {
+    /* "christmas" names a term, "butter" is in a line. */
+    expect(
+      groundAnswer(
+        { page: "search", q: "tag:cookies" },
+        vocabulary,
+        "christmas cookies with butter",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: {
+        page: "search",
+        label: "Search: tag:cookies tag:christmas ingredient:butter",
+      },
+    });
+    /* An ingredient no cookie has would empty the page: left out, unnamed. */
+    expect(
+      groundAnswer(
+        { page: "search", q: "tag:cookies" },
+        vocabulary,
+        "cookies with lime",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: { page: "search", label: "Search: tag:cookies" },
+    });
+    /* A plural finds its line's singular: "limes" is `ingredient:lime`. */
+    expect(
+      groundAnswer(
+        { page: "search", q: "tag:drink" },
+        vocabulary,
+        "drinks with limes",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: { page: "search", label: "Search: tag:drink ingredient:lime" },
     });
   });
 
@@ -700,18 +748,20 @@ describe("groundAnswer keeps the question's words (62c)", () => {
   it("makes a bare word in an OR a tag, and drops a recipe slug with its OR (Dc5)", () => {
     /* The 62 real check on Claude: "a smoky mezcal cocktail" came back as
        `mezcal-margarita OR ingredient:mezcal` — a free word is required, so
-       that OR meant "mezcal-margarita AND ingredient:mezcal". */
+       that OR meant "mezcal-margarita AND ingredient:mezcal". The words
+       backstop then adds the drink root and a known ingredient; "smoky"
+       is neither, and stays out unnamed (Dc6). */
     expect(
       groundAnswer(
         { page: "search", q: "daiquiri OR ingredient:rum" },
         vocabulary,
-        "a lime rum cocktail",
+        "a smoky lime rum cocktail",
       ),
     ).toMatchObject({
       ok: true,
       target: {
         page: "search",
-        label: "Search: ingredient:rum tag:drink lime",
+        label: "Search: ingredient:rum tag:drink ingredient:lime",
       },
     });
     expect(
@@ -751,7 +801,7 @@ describe("groundAnswer keeps the question's words (62c)", () => {
     expect(wordStem("hummus")).toBe("hummus");
   });
 
-  it("reads an empty corpus without creating an index (F30), and still keeps the words", async () => {
+  it("reads an empty corpus without creating an index (F30), and grounds on it", async () => {
     const empty = await mkdtemp(join(tmpdir(), "ask-empty-"));
     try {
       const bare = await readAskVocabulary({ contentDirectory: empty });
@@ -768,7 +818,8 @@ describe("groundAnswer keeps the question's words (62c)", () => {
         ),
       ).toMatchObject({
         ok: true,
-        target: { label: "Search: cookies christmas molasses" },
+        /* No term or ingredient to put back: the answer as given. */
+        target: { label: "Search: cookies" },
       });
     } finally {
       await rm(empty, { recursive: true, force: true });

@@ -303,8 +303,12 @@ function groundSearch(
   if (!text.trim() && !filter)
     return refuse("empty", `nothing to search in "${q}"`);
   /* 62c: the question's words the answer dropped, put back. */
-  const kept = keepQuestionWords(q, question, vocabulary);
-  return searchTarget(kept.q, kept.missed, question);
+  /* 62c (Dc6): only terms and known ingredients go back into a search
+     answer, and a word left out is not named. */
+  const kept = keepQuestionWords(q, question, vocabulary, {
+    freeWords: false,
+  });
+  return searchTarget(kept.q, [], question);
 }
 
 /** " (no match for molasses)": the words put back would have emptied it. */
@@ -455,7 +459,9 @@ function groundTag(
   }
   /* 62c: a tag page that dropped the question's words becomes a search for
      the tag and them; a narrower tag the words name opens instead (Dc1). */
-  const kept = keepQuestionWords(`tag:${slug}`, question, vocabulary);
+  const kept = keepQuestionWords(`tag:${slug}`, question, vocabulary, {
+    freeWords: true,
+  });
   const only = /^tag:(\S+)$/.exec(kept.q);
   const page = only ? model.resolve(only[1]) : undefined;
   if (!page) return searchTarget(kept.q, kept.missed, question);

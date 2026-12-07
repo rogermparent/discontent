@@ -13,12 +13,14 @@
  *    its name — when some recipe carries it (Dc1).
  * 2. A left-over word that names a term with a record (`drinks`, `quick`)
  *    becomes `tag:<slug>`; "cocktail" names the drink root (Dc2).
- * 3. Every other left-over word stays as free text, as typed (Dc2).
+ * 3. On a tag page's answer, every other left-over word goes back as free
+ *    text, as typed (Dc2). On a search answer, only a known ingredient goes
+ *    back, as `ingredient:<word>`, and any other word stays out (Dc6).
  *
  * Nothing added may empty the page: each addition is checked against the
  * corpus (`anyMatch`, stricter than the search itself, which ranks free
- * words rather than requiring each), and a word that would is left out and
- * named (`missed`, Dc3). A question with a negation ("without nuts",
+ * words rather than requiring each), and a word that would is left out
+ * (`missed`, Dc3; the label names it for a tag page's answer). A question with a negation ("without nuts",
  * "gluten free") is left as the model answered it: putting its words back
  * as wanted would say the opposite (Dc4).
  *
@@ -373,6 +375,16 @@ export interface KeptWords {
   changed: boolean;
 }
 
+export interface KeepOptions {
+  /**
+   * Put back a word no term or ingredient places as free text: a tag page's
+   * answer only (the qwen failure). A search answer gets only `tag:` and
+   * `ingredient:` terms back — a context word ("weeknight") required as
+   * free text could shrink a good answer to a sliver (Dc6).
+   */
+  freeWords: boolean;
+}
+
 /**
  * `q` (an answer's query, or `tag:<slug>` for a tag page) with the
  * question's dropped words put back — see the module comment.
@@ -381,6 +393,7 @@ export function keepQuestionWords(
   q: string,
   question: string,
   vocabulary: AskVocabulary,
+  { freeWords }: KeepOptions,
 ): KeptWords {
   const unchanged: KeptWords = { q, missed: [], changed: false };
   if (hasNegation(question)) return unchanged;
@@ -475,12 +488,35 @@ export function keepQuestionWords(
     refresh();
   }
 
-  /* 3. The rest as free words, as typed (Dc2); none may empty the page (Dc3). */
+  /* 3. The rest: on a tag page as free words, as typed (Dc2); on a search
+     only a known ingredient, as `ingredient:` (Dc6). None may empty the
+     page (Dc3). */
   const missed: string[] = [];
   for (const { word } of leftover) {
-    const next = `${current} ${word}`;
-    if (keeps(next)) current = next;
+    const atom = freeWords ? word : ingredientAtom(word, vocabulary);
+    const next = atom ? withAtom(current, atom) : undefined;
+    if (next && keeps(next)) current = next;
     else missed.push(word);
   }
   return { q: current, missed, changed: current !== q };
+}
+
+/**
+ * `ingredient:<word>` when some recipe's ingredient line has the word (as
+ * typed, else without a plural "s"), the spelling that line matches.
+ */
+function ingredientAtom(
+  word: string,
+  vocabulary: AskVocabulary,
+): string | undefined {
+  const spellings = [word];
+  if (word.length > 3 && /[^su]s$/.test(word))
+    spellings.push(word.slice(0, -1));
+  for (const spelling of spellings) {
+    const known = vocabulary.recipes.some((recipe) =>
+      (recipe.ingredients ?? []).some((line) => fieldMatches(line, spelling)),
+    );
+    if (known) return `ingredient:${spelling}`;
+  }
+  return undefined;
 }
