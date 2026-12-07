@@ -1613,6 +1613,9 @@ all" queues the rest, and the imports go on with the page closed.
   orphan. Settling writes the outcome, so Retry works after a restart.
   - Roger to confirm: a settled `done` counts as Imported, read from the
     job's result.
+  - Known limit (review item 7): the review-file lock is in-process only.
+    One editor writes a review file; the CLI applies no held writes, so a
+    second writer would be a second editor on the same jobs directory.
 - **Dk4 — Retry is any failed import, tried as held.** It is never
   renamed without asking: D7 and 54a.
 - **Dk5 — a queued import's bound is 60 min from the click**
@@ -1682,6 +1685,59 @@ all" queues the rest, and the imports go on with the page closed.
 - **Baseline:** `curator-online-cards.png` moves, because the two held
   imports now show "Import all" under the cards. It has to be regenerated
   in Docker (not yet).
+
+**Review fixes** (review of `751d8f50`; no blockers):
+
+1. **The poll never gives up.** `useReview` re-arms after every read,
+   answered or not (`ended`), and stops only when nothing is queued. A
+   failed read (a 5xx, an editor restarting) waits longer each time:
+   2 s, doubling to 30 s (`queuedPollDelay`). Before, one failed read
+   stopped it until a reload. Test: a queued read, a 502, no answer at
+   all, then queued and applied, on fake timers.
+2. **The Playwright check can fail now.** The stub holds the first
+   Import's POST open (`holdNextPost`). The spec checks the second Import
+   is enabled while the first still says "Queuing…", clicks it, then
+   releases the first. The stub names a queued Import's job on the next
+   read, not in the POST's answer, as the real Save does.
+3. **A throw before the job is named** (placement, the model's setup, a
+   review-file write) records `failed` with its own error, if the call is
+   still queued. Before, the 60 s grace called it a restart. A named job
+   is still settled from its meta. Test: the writes naming the job and
+   landing it fail; the card says the real error at once.
+4. **An older decision never shows over a newer one.** `keepDecided`
+   compares each call's `decidedAt` first: a Retry's queued shows over the
+   failure it retries, and a read sent before the Retry and answered after
+   it can't bring the failure back. Within one decision, only forward
+   (queued, then failed or applied). Tests in `curatorResultCards`.
+5. **Settling keeps the placement, and Retry checks the page first.**
+   - The queued decision keeps the person's "Import as …" (`renamedFrom`,
+     `chosen`, `takenBy`). When the setting moves a taken slug, the job's
+     start records the input it runs with and `renamedFrom` (`onJob` now
+     carries the placement). A job settled `done` after a restart keeps
+     them. A settled failure drops them, as a Save's failure does.
+   - A Retry (`retry`, or "Import as …" on a failed import) first asks
+     `recipeBySource` for the page. If it is a recipe already, the call is
+     recorded `applied` with that recipe (`commits: 0`) and nothing is
+     imported. This closes the window where the job committed and the
+     editor stopped before the outcome was recorded, which with 54a's
+     setting would have written a second copy.
+6. **The tests the brief asked for:**
+   - a fresh load with this process's registry cleared mid-import (read
+     back as queued and importing from the job, then landed);
+   - an orphaned job (running, its pid gone): interrupted, then failed,
+     and Retry lands it;
+   - a job that `failed` and one `cancelled`: Failed in the job's words,
+     each tried again;
+   - a card whose job failed or was cancelled shows Retry, which posts
+     `retry` and `queue`.
+
+Gates after the fixes (local, MemAvailable 7.5 GB, through `heavy.sh`):
+`pnpm --filter recipe-editor typecheck` clean; vitest `curatorImportQueue`
+(10), `curatorResultCards`, `curatorAutoApprove`, `curatorReviewRoute`
+and `curatorHeld` 96/96; `curatorPlanName`, `curatorCompound`,
+`curatorPlanRemove`, `curatorPlanReplace`, `curatorPlanFollow`,
+`curatorOnlineSearch`, `llmTools` and `curatorDriveScript` 187/187.
+Playwright and the baseline are CI's and the orchestrator's.
 
 **Roger to confirm**
 

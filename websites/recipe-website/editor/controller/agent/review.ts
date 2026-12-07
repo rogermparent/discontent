@@ -102,7 +102,12 @@ import {
   transcriptRecords,
   type TranscriptRecord,
 } from "./transcript";
-import type { AgentHeld, AgentTool, AgentWriteSummary } from "./types";
+import type {
+  AgentHeld,
+  AgentTool,
+  AgentWriteRecipe,
+  AgentWriteSummary,
+} from "./types";
 import { withClaudeRun } from "../llm/agentContext";
 import { editModels } from "../llm/askEdit";
 
@@ -395,7 +400,10 @@ interface QueuedStanding {
  * 62k: a queued Import whose job ended with nothing recorded — the editor
  * stopped while it ran (its job is interrupted), or before it started — as
  * the job's own outcome says: `done` is applied, anything else failed (with
- * Retry on the card).
+ * Retry on the card). Applied keeps what the queued decision carries — the
+ * input it ran with and where it was placed (`renamedFrom`, the person's
+ * choice: review finding 5); failed drops the placement, as a Save's
+ * failure records none.
  */
 function endedQueued(
   call: Pick<HeldCall, "tool" | "input">,
@@ -414,12 +422,25 @@ function endedQueued(
       ...(summary ? { summary } : {}),
     };
   }
-  const error = meta?.error
-    ? `${meta.error.code}: ${meta.error.message}`
-    : meta
-      ? `interrupted: the editor stopped while this import ran (job ${meta.id})`
-      : "interrupted: the editor stopped before this import started";
-  return { ...decision, state: "failed", error };
+  return failedQueued(
+    decision,
+    meta?.error
+      ? `${meta.error.code}: ${meta.error.message}`
+      : meta
+        ? `interrupted: the editor stopped while this import ran (job ${meta.id})`
+        : "interrupted: the editor stopped before this import started",
+  );
+}
+
+/** 62k: a queued Import's decision, failed with `error` (Retry on the card). */
+function failedQueued(decision: HeldDecision, error: string): HeldDecision {
+  const {
+    renamedFrom: _renamedFrom,
+    chosen: _chosen,
+    takenBy: _takenBy,
+    ...rest
+  } = decision;
+  return { ...rest, state: "failed", error };
 }
 
 /**
@@ -1004,8 +1025,14 @@ export async function runHeldCall(
      * taken slug fails as the conflict it is.
      */
     place?: boolean;
-    /** 62k: told the id of the import job it starts (a queued Import). */
-    onJob?: (job: string) => void;
+    /**
+     * 62k: told the id of the import job it starts (a queued Import), with
+     * the input it runs with and the slug it was moved from (placed).
+     */
+    onJob?: (
+      job: string,
+      placed: { input: unknown; renamedFrom?: string },
+    ) => void;
     /** 62k: its bound; `REVIEW_CALL_TIMEOUT_MS` unless given. */
     timeoutMs?: number;
   },
@@ -1030,7 +1057,7 @@ export async function runHeldCall(
     result = await tool.run(input, {
       signal,
       ...(job ? { job: { ...job, signal } } : {}),
-      ...(onJob ? { onJob } : {}),
+      ...(onJob ? { onJob: (id: string) => onJob(id, placed) } : {}),
     });
   } catch (error) {
     result = {
@@ -1138,6 +1165,33 @@ function ranDecision(
 }
 
 /**
+ * 62k (review finding 5): the recipe already imported from a held
+ * single-page import's URL (`recipeBySource`, by `sourceUrlKey`), as a
+ * write summary's row — or nothing: a batch, a paste, no recipe index.
+ */
+async function importedFrom(
+  ctx: CurationContext,
+  call: Pick<HeldCall, "tool" | "held">,
+  input: unknown,
+): Promise<AgentWriteRecipe | undefined> {
+  if (call.tool !== "recipe_import" || !isObject(input)) return undefined;
+  const url = input.url;
+  if (typeof url !== "string" || input.pick !== undefined) return undefined;
+  if (input.all !== undefined || (call.held.recipes?.length ?? 0) > 1) {
+    return undefined;
+  }
+  const { recipeBySource } = await import("../curation/importList");
+  const found = await recipeBySource(ctx, url).catch(() => undefined);
+  return found
+    ? {
+        slug: found.slug,
+        ...(found.recipe.name ? { name: found.recipe.name } : {}),
+        change: "imported",
+      }
+    : undefined;
+}
+
+/**
  * 62k: run a queued Import in the background — its own import job, which
  * waits in the machine-wide queue (the GPU line, a site's polite gap) as
  * any import does — and record its outcome (`finish`) when it ends, with
@@ -1166,11 +1220,28 @@ function startQueuedImport(
   },
 ): void {
   const key = queuedKey(call);
-  const onJob = (job: string) => {
+  /* The job named as soon as it exists — and, when the setting placed a
+   * taken slug elsewhere (53b), the input it runs with and where it was
+   * held, so a job settled after a restart keeps them (review finding 5). */
+  const onJob = (
+    job: string,
+    placed: { input: unknown; renamedFrom?: string },
+  ) => {
     void updateDecisions(dir, call.job, (current) => {
       const standing = current[call.id];
       return standing?.state === "queued" && !standing.job
-        ? { [call.id]: { ...standing, job } }
+        ? {
+            [call.id]: {
+              ...standing,
+              job,
+              ...(placed.renamedFrom
+                ? {
+                    input: placed.input,
+                    renamedFrom: standing.renamedFrom ?? placed.renamedFrom,
+                  }
+                : {}),
+            },
+          }
         : undefined;
     }).catch(() => undefined);
   };
@@ -1197,10 +1268,21 @@ function startQueuedImport(
       };
     });
   })()
-    .catch((error: unknown) => {
+    .catch(async (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
       console.warn(
-        `[review ${call.job}] a queued import (${call.id}) could not record its outcome: ${error instanceof Error ? error.message : String(error)}`,
+        `[review ${call.job}] a queued import (${call.id}) could not record its outcome: ${message}`,
       );
+      /* Review finding 3: thrown before its job was named (placement, the
+       * model's setup, a write): failed with the real error, not left for
+       * the start grace to call a restart. A named job is settled from its
+       * meta on the next read instead. */
+      await updateDecisions(dir, call.job, (current) => {
+        const standing = current[call.id];
+        return standing?.state === "queued" && !standing.job
+          ? { [call.id]: failedQueued(standing, message) }
+          : undefined;
+      }).catch(() => undefined);
     })
     .finally(() => {
       queuedHere().delete(key);
@@ -1295,6 +1377,8 @@ export async function applyReview(
         name?: string;
         /** 62k: queued, not waited for. */
         queue: boolean;
+        /** 62k: a failed import tried again (`retry`, or "Import as …"). */
+        retried: boolean;
       }
     >();
     for (const decision of decisions) {
@@ -1430,6 +1514,7 @@ export async function applyReview(
         ...(renamedFrom && takenBy ? { takenBy } : {}),
         ...(name ? { name } : {}),
         queue: decision.queue === true,
+        retried: retrying,
       });
     }
 
@@ -1523,6 +1608,22 @@ export async function applyReview(
         await record(call, { state: "discarded", ...stamp });
         continue;
       }
+      if (entry.retried) {
+        /* 62k (review finding 5): an import tried again whose page is
+         * already a recipe — its job wrote it, then the editor stopped
+         * before the outcome was recorded — is that recipe, never a second
+         * copy at another slug. */
+        const landed = await importedFrom(ctx, call, input);
+        if (landed) {
+          await record(call, {
+            state: "applied",
+            ...stamp,
+            ...(input !== call.input ? { input } : {}),
+            summary: { commits: 0, recipes: [landed] },
+          });
+          continue;
+        }
+      }
       if (!place && !entry.renamedFrom && call.tool === "recipe_import") {
         /* 54a (finding 2): a plain Import of a slug another recipe holds
          * now fails as the conflict before the page is fetched or a model
@@ -1554,6 +1655,15 @@ export async function applyReview(
           state: "queued",
           ...stamp,
           ...(input !== call.input ? { input } : {}),
+          /* The person's "Import as …", kept should the job be settled
+           * after a restart (review finding 5). */
+          ...(entry.renamedFrom
+            ? {
+                renamedFrom: entry.renamedFrom,
+                chosen: true as const,
+                ...(entry.takenBy ? { takenBy: entry.takenBy } : {}),
+              }
+            : {}),
         });
         startQueuedImport(call, input, {
           dir,

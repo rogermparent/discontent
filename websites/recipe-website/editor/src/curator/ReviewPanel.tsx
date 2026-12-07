@@ -20,22 +20,42 @@ import type {
 import { detailText } from "./links";
 import { ReviewThumb } from "./RunParts";
 
-/** 62k: how far a call has gone — an answer never shows one go back. */
+/**
+ * 62k: how far a call has gone within one decision — an answer never shows
+ * one go back. A queued Import ends applied or failed.
+ */
 const STATE_STAGE: Record<CuratorReviewCall["state"], number> = {
   pending: 0,
-  /* A failed Import may be tried again: queued after failed is newer. */
-  failed: 1,
   queued: 1,
+  failed: 2,
   applied: 2,
   discarded: 2,
   expired: 2,
 };
 
 /**
+ * Whether `next` may replace `old` on the page. 62k (review finding 4): a
+ * decision made later wins (a Retry's queued over the failure it retries),
+ * and an older one never shows over a newer (a read sent before the Retry,
+ * answered after it); within one decision, only forward.
+ */
+function movesOn(old: CuratorReviewCall, next: CuratorReviewCall): boolean {
+  if (
+    old.decidedAt !== undefined &&
+    next.decidedAt !== undefined &&
+    old.decidedAt !== next.decidedAt
+  ) {
+    return next.decidedAt > old.decidedAt;
+  }
+  return STATE_STAGE[next.state] >= STATE_STAGE[old.state];
+}
+
+/**
  * A review answer laid over the one shown (51d review 2): a decision is
  * final (Dd6), so a later answer that still says pending — a read or a Save
  * that left before another landed — never moves a decided call back. 62k:
- * nor one that says queued, a call shown landed (applied) or skipped.
+ * nor one that says queued, a call shown landed (applied) or skipped, nor
+ * an older decision over a newer one (`movesOn`).
  */
 export function keepDecided(
   before: CuratorReview | undefined,
@@ -46,7 +66,7 @@ export function keepDecided(
   let kept = false;
   const calls = next.calls.map((call) => {
     const old = was.get(call.id);
-    if (!old || STATE_STAGE[call.state] >= STATE_STAGE[old.state]) {
+    if (!old || movesOn(old, call)) {
       return call;
     }
     kept = true;
@@ -72,6 +92,21 @@ function laidOver(id: string, review: CuratorReview) {
 /** 62k: how often a review with a queued Import is read again. */
 export const QUEUED_REVIEW_POLL_MS = 2_000;
 
+/** 62k: the longest wait between reads while they keep failing. */
+export const QUEUED_REVIEW_POLL_MAX_MS = 30_000;
+
+/**
+ * 62k (review finding 1): the wait before the next read of a review with a
+ * queued Import, after `failures` reads in a row failed (an editor
+ * restarting, a 5xx): 2 s, doubling to at most 30 s, never giving up.
+ */
+export function queuedPollDelay(failures: number): number {
+  return Math.min(
+    QUEUED_REVIEW_POLL_MS * 2 ** Math.max(0, failures),
+    QUEUED_REVIEW_POLL_MAX_MS,
+  );
+}
+
 /**
  * `GET /api/agent/<id>/review`, read when `key` changes while `enabled`,
  * and again on `reload` (after a refused decision, 51d review 2). Every
@@ -88,6 +123,9 @@ export function useReview(
 } {
   const [state, setState] = useState<{ id: string; review: CuratorReview }>();
   const [reads, setReads] = useState(0);
+  /* 62k (review finding 1): each read's end, answered or not, and how many
+   * failed in a row — the poll re-arms from every one. */
+  const [ended, setEnded] = useState({ count: 0, failures: 0 });
   useEffect(() => {
     if (!id || !enabled) return;
     const controller = new AbortController();
@@ -95,28 +133,39 @@ export function useReview(
       cache: "no-store",
       signal: controller.signal,
     })
-      .then((response) =>
-        response.ok ? (response.json() as Promise<CuratorReview>) : undefined,
-      )
-      .then((review) => {
-        if (review && !controller.signal.aborted)
-          setState(laidOver(id, review));
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(`The editor answered ${response.status}.`);
+        }
+        return response.json() as Promise<CuratorReview>;
       })
-      .catch(() => undefined);
+      .then((review) => {
+        if (controller.signal.aborted) return;
+        setState(laidOver(id, review));
+        setEnded((before) => ({ count: before.count + 1, failures: 0 }));
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setEnded((before) => ({
+          count: before.count + 1,
+          failures: before.failures + 1,
+        }));
+      });
     return () => controller.abort();
   }, [id, key, enabled, reads]);
   /* 62k: while an Import is queued, read again every few seconds, so its
-   * card goes Queued → Importing… → Imported (or Failed) on its own. */
+   * card goes Queued → Importing… → Imported (or Failed) on its own — after
+   * a failed read too, more slowly, until nothing is queued. */
   const shown = state && state.id === id ? state.review : undefined;
   const queued = shown?.calls.some((call) => call.state === "queued") ?? false;
   useEffect(() => {
     if (!id || !enabled || !queued) return;
     const timer = setTimeout(
       () => setReads((count) => count + 1),
-      QUEUED_REVIEW_POLL_MS,
+      queuedPollDelay(ended.failures),
     );
     return () => clearTimeout(timer);
-  }, [id, enabled, queued, shown]);
+  }, [id, enabled, queued, ended]);
   return {
     ...(state && state.id === id ? { review: state.review } : {}),
     set: (review) => {

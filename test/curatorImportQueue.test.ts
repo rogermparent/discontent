@@ -12,6 +12,13 @@
 // recorded) settled from its job on the next read, and a failed Import
 // tried again (`retry`), queued. The pages and the web search are served on
 // 127.0.0.1 and the model is a stand-in (D3), as curatorAutoApprove does.
+//
+// Review fixes: the state read back with this process's registry cleared
+// (a restart) mid-import; an orphaned job (its process gone), a failed and
+// a cancelled job settled Failed; a throw before the job is named failed
+// with its own error; a Retry whose page is already a recipe recorded as
+// that recipe, never imported twice; and a placement kept when a job is
+// settled after a restart.
 
 import { mkdtemp, rm, writeFile } from "fs-extra";
 import { createServer, type Server } from "node:http";
@@ -57,12 +64,82 @@ import {
   jobTier,
 } from "../websites/recipe-website/editor/controller/jobs/kinds";
 import { runJob } from "../websites/recipe-website/editor/controller/jobs/run";
-import { readJobMeta } from "../websites/recipe-website/editor/controller/jobs/store";
+import {
+  newJobMeta,
+  readJobMeta,
+  writeJobMeta,
+  type JobMeta,
+} from "../websites/recipe-website/editor/controller/jobs/store";
 import type {
   ChatJsonRequest,
   ChatJsonResult,
 } from "../websites/recipe-website/editor/controller/llm/client";
 import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
+
+/* Review finding 3: a review-file write that fails while set — any write
+ * naming the import's job, or landing it applied. */
+const storeFaults = vi.hoisted(() => ({
+  fail: undefined as string | undefined,
+}));
+vi.mock(
+  "../websites/recipe-website/editor/controller/agent/reviewStore",
+  async (importOriginal) => {
+    const real =
+      await importOriginal<
+        typeof import("../websites/recipe-website/editor/controller/agent/reviewStore")
+      >();
+    const updateDecisions: typeof real.updateDecisions = (dir, job, change) =>
+      real.updateDecisions(dir, job, (calls) => {
+        const next = change(calls);
+        const fail = storeFaults.fail;
+        if (
+          fail &&
+          next &&
+          Object.values(next).some(
+            (decision) =>
+              decision.job !== undefined || decision.state === "applied",
+          )
+        ) {
+          throw new Error(fail);
+        }
+        return next;
+      });
+    return { ...real, updateDecisions };
+  },
+);
+
+interface QueuedImportsGlobal {
+  __discontentQueuedImports?: Map<string, Promise<void>>;
+}
+
+/**
+ * As a restart leaves this process: no queued Import known to be running
+ * here. Answers the work that was (to wait for before the test ends).
+ */
+function forgetQueuedHere(): Promise<unknown> {
+  const global = globalThis as QueuedImportsGlobal;
+  const running = [...(global.__discontentQueuedImports?.values() ?? [])];
+  global.__discontentQueuedImports = new Map();
+  return Promise.allSettled(running);
+}
+
+/** A job record as another (or a gone) process left it. */
+async function plantJob(
+  id: string,
+  fields: Partial<JobMeta>,
+): Promise<JobMeta> {
+  const meta: JobMeta = {
+    ...newJobMeta(id, {
+      kind: "import-url",
+      label: "http://127.0.0.1/carolina",
+      spec: { kind: "import-url" },
+    }),
+    startedAt: Date.now() - 5_000,
+    ...fields,
+  };
+  await writeJobMeta(dir, meta);
+  return meta;
+}
 
 const MODEL_URL = "http://model.test:11434";
 const LOOPBACK = { allowHosts: ["127.0.0.1"] };
@@ -262,6 +339,7 @@ beforeEach(async () => {
   gate = undefined;
   openGate = undefined;
   asked.length = 0;
+  storeFaults.fail = undefined;
 });
 
 afterEach(async () => {
@@ -454,5 +532,264 @@ describe("queued Imports (62k)", () => {
       appliedSlug: "carolina-pulled-pork",
       importJob,
     });
+  });
+
+  it("reads a queued Import back from its job after a restart forgot it, and it still lands", async () => {
+    const { job, held } = await heldRun();
+    const [first] = held;
+    const before = await commitCount();
+    const open = closeGate();
+    await applyReview(job, [{ call: first.id, apply: true, queue: true }], {
+      ctx,
+      dir,
+      testing: LOOPBACK,
+    });
+    await vi.waitFor(async () => {
+      expect(
+        (await readDecisions(dir, [first])).get(first.id)?.job,
+      ).toBeTruthy();
+    });
+    /* A fresh load with nothing of the click in memory: the review file
+     * and the job's record say how it stands. */
+    const running = forgetQueuedHere();
+    await vi.waitFor(async () => {
+      const fresh = await curatorReview(job, { dir, contentDirectory });
+      expect(fresh.calls[0]).toMatchObject({
+        state: "queued",
+        importing: true,
+      });
+    });
+    const fresh = await curatorReview(job, { dir, contentDirectory });
+    const importJob = fresh.calls[0].importJob as string;
+    expect((await readJobMeta(dir, importJob))?.status).toBe("running");
+    open();
+    await running;
+    const after = await curatorReview(job, { dir, contentDirectory });
+    expect(after.calls[0]).toMatchObject({
+      state: "applied",
+      appliedSlug: "carolina-pulled-pork",
+      importJob,
+    });
+    expect(await commitCount()).toBe(before + 1);
+  });
+
+  it("settles a queued Import whose job's process is gone as failed (interrupted), and Retry lands it", async () => {
+    const { job, held } = await heldRun();
+    const [first] = held;
+    const orphan = await plantJob("01JD62KRPHAN00000000000001", {
+      status: "running",
+      /* A pid that cannot be running. */
+      pid: 2 ** 22 + 7,
+    });
+    await recordDecisions(dir, job, {
+      [first.id]: { state: "queued", at: Date.now() - 10_000, job: orphan.id },
+    });
+    const review = await curatorReview(job, { dir, contentDirectory });
+    expect(review.calls[0]).toMatchObject({
+      state: "failed",
+      importJob: orphan.id,
+    });
+    expect(review.calls[0].error).toMatch(
+      /^interrupted: the process that ran it \(pid 4194311 /,
+    );
+    expect((await readJobMeta(dir, orphan.id))?.status).toBe("interrupted");
+    const retried = await applyReview(
+      job,
+      [{ call: first.id, apply: true, retry: true, queue: true }],
+      { ctx, dir, testing: LOOPBACK },
+    );
+    expect(retried.calls[0].state).toBe("queued");
+    await queuedImportsSettled();
+    const after = await curatorReview(job, { dir, contentDirectory });
+    expect(after.calls[0]).toMatchObject({
+      state: "applied",
+      appliedSlug: "carolina-pulled-pork",
+    });
+    expect(after.calls[0].importJob).not.toBe(orphan.id);
+  });
+
+  it("settles a queued Import whose job failed or was cancelled as failed, in the job's words", async () => {
+    const { job, held } = await heldRun();
+    const [first, second] = held;
+    const failed = await plantJob("01JD62KFA1ED00000000000001", {
+      status: "failed",
+      endedAt: Date.now() - 1_000,
+      error: { code: "import_failed", message: "no recipe on the page" },
+    });
+    const cancelled = await plantJob("01JD62KCANCE1ED00000000001", {
+      status: "cancelled",
+      endedAt: Date.now() - 1_000,
+      error: { code: "cancelled", message: "the job was cancelled" },
+    });
+    await recordDecisions(dir, job, {
+      [first.id]: { state: "queued", at: Date.now() - 10_000, job: failed.id },
+      [second.id]: {
+        state: "queued",
+        at: Date.now() - 10_000,
+        job: cancelled.id,
+      },
+    });
+    const review = await curatorReview(job, { dir, contentDirectory });
+    expect(
+      review.calls.map((call) => [call.state, call.error, call.importJob]),
+    ).toEqual([
+      ["failed", "import_failed: no recipe on the page", failed.id],
+      ["failed", "cancelled: the job was cancelled", cancelled.id],
+    ]);
+    /* Each may be tried again. */
+    const retried = await applyReview(
+      job,
+      [
+        { call: first.id, apply: true, retry: true, queue: true },
+        { call: second.id, apply: true, retry: true, queue: true },
+      ],
+      { ctx, dir, testing: LOOPBACK },
+    );
+    expect(retried.calls.map((call) => call.state)).toEqual([
+      "queued",
+      "queued",
+    ]);
+  });
+
+  it("fails a queued Import with its own error when it throws before its job is named; a Retry finds the recipe it wrote", async () => {
+    const { job, held } = await heldRun();
+    const [first] = held;
+    const before = await commitCount();
+    storeFaults.fail = "the disk is full";
+    await applyReview(job, [{ call: first.id, apply: true, queue: true }], {
+      ctx,
+      dir,
+      testing: LOOPBACK,
+    });
+    await queuedImportsSettled();
+    storeFaults.fail = undefined;
+    /* Said at once, in its own words — not, a minute on, a restart. */
+    const review = await curatorReview(job, { dir, contentDirectory });
+    expect(review.calls[0]).toMatchObject({
+      state: "failed",
+      error: "the disk is full",
+    });
+    expect(review.calls[0]).not.toHaveProperty("importJob");
+    /* Its import had written the recipe before the record failed. */
+    expect(await exists("carolina-pulled-pork")).toBe(true);
+    expect(await commitCount()).toBe(before + 1);
+
+    /* Retry: the page is a recipe already — that recipe, not a copy. */
+    const fetched = asked.length;
+    const retried = await applyReview(
+      job,
+      [{ call: first.id, apply: true, retry: true, queue: true }],
+      { ctx, dir, testing: LOOPBACK },
+    );
+    expect(retried.calls[0]).toMatchObject({
+      state: "applied",
+      appliedSlug: "carolina-pulled-pork",
+    });
+    expect(retried.calls[0]).not.toHaveProperty("error");
+    await queuedImportsSettled();
+    expect(await commitCount()).toBe(before + 1);
+    expect(asked).toHaveLength(fetched);
+    const decided = (await readDecisions(dir, [first])).get(first.id);
+    expect(decided?.summary).toEqual({
+      commits: 0,
+      recipes: [
+        {
+          slug: "carolina-pulled-pork",
+          name: "Carolina Pulled Pork",
+          change: "imported",
+        },
+      ],
+    });
+  });
+
+  it("keeps where a queued Import was placed: named with its job, and kept when settled after a restart", async () => {
+    const { job, held } = await heldRun();
+    const [first, second] = held;
+    /* Another page's recipe holds the slug; the setting places it. */
+    await createRecipe(ctx, {
+      name: "Carolina Pulled Pork",
+      date: 2_000,
+      source: { url: "https://elsewhere.test/carolina-pulled-pork" },
+    });
+    const open = closeGate();
+    await applyReview(job, [{ call: first.id, apply: true, queue: true }], {
+      ctx,
+      dir,
+      testing: LOOPBACK,
+      renameTaken: true,
+    });
+    await vi.waitFor(async () => {
+      expect(
+        (await readDecisions(dir, [first])).get(first.id)?.job,
+      ).toBeTruthy();
+    });
+    const queued = (await readDecisions(dir, [first])).get(first.id);
+    expect(queued?.renamedFrom).toBe("carolina-pulled-pork");
+    const placed = (queued?.input as { slug?: string } | undefined)?.slug;
+    expect(placed).toBeTruthy();
+    expect(placed).not.toBe("carolina-pulled-pork");
+    open();
+    await queuedImportsSettled();
+    const landed = await curatorReview(job, { dir, contentDirectory });
+    expect(landed.calls[0]).toMatchObject({
+      state: "applied",
+      appliedSlug: placed,
+      renamedFrom: "carolina-pulled-pork",
+    });
+    expect(landed.calls[0]).not.toHaveProperty("chosen");
+
+    /* The person's "Import as …", its job ended unrecorded: settled
+     * applied, still the person's choice; and failed keeps none of it. */
+    const done = await plantJob("01JD62KD0NE000000000000001", {
+      status: "done",
+      endedAt: Date.now() - 1_000,
+      result: { slug: "pulled-pork-tacos-elsewhere" },
+    });
+    await recordDecisions(dir, job, {
+      [second.id]: {
+        state: "queued",
+        at: Date.now() - 10_000,
+        job: done.id,
+        input: {
+          ...(second.input as object),
+          slug: "pulled-pork-tacos-elsewhere",
+        },
+        renamedFrom: "pulled-pork-tacos",
+        chosen: true,
+        takenBy: { slug: "pulled-pork-tacos", name: "Your Tacos" },
+      },
+    });
+    const settled = await curatorReview(job, { dir, contentDirectory });
+    expect(settled.calls[1]).toMatchObject({
+      state: "applied",
+      appliedSlug: "pulled-pork-tacos-elsewhere",
+      renamedFrom: "pulled-pork-tacos",
+      chosen: true,
+      taken: { slug: "pulled-pork-tacos", name: "Your Tacos" },
+    });
+    const gone = await plantJob("01JD62KFA1ED00000000000002", {
+      status: "failed",
+      endedAt: Date.now() - 1_000,
+      error: { code: "import_failed", message: "no recipe on the page" },
+    });
+    await recordDecisions(dir, job, {
+      [second.id]: {
+        state: "queued",
+        at: Date.now() - 10_000,
+        job: gone.id,
+        renamedFrom: "pulled-pork-tacos",
+        chosen: true,
+      },
+    });
+    const failedNow = (await readDecisions(dir, [second])).get(second.id);
+    expect(failedNow?.state).toBe("queued");
+    await curatorReview(job, { dir, contentDirectory });
+    const failed = (await readDecisions(dir, [second])).get(second.id);
+    expect(failed).toMatchObject({
+      state: "failed",
+      error: "import_failed: no recipe on the page",
+    });
+    expect(failed).not.toHaveProperty("renamedFrom");
+    expect(failed).not.toHaveProperty("chosen");
   });
 });

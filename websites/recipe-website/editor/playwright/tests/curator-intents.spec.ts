@@ -352,6 +352,11 @@ async function stubRun(
   const written: Record<string, unknown>[] = [];
   let reads = 0;
   let reviewReads = 0;
+  /* 62k review 2: the next review POST waits for this, when set. */
+  let postGate: Promise<void> | undefined;
+  /* 62k review 2: a queued Import's job, named on the next read — the
+   * real Save answers before its job exists. */
+  const jobOnNextRead = new Set<string>();
   const review = (live: boolean) => ({
     calls: heldIn.map(({ call, job }) => ({
       id: call.id,
@@ -409,6 +414,11 @@ async function stubRun(
             }[];
           };
           posted.push(body);
+          if (postGate) {
+            const held = postGate;
+            postGate = undefined;
+            await held;
+          }
           /* As `applyReview` does: every decision checked before any runs;
            * a call not held, or already decided, is 400 and nothing runs. */
           const refused = body.decisions.find(
@@ -450,10 +460,7 @@ async function stubRun(
                 : "discarded",
             );
             if (decision.queue && queueImports) {
-              decided[decision.call] = {
-                ...decided[decision.call],
-                importJob: `01JD62K0J0B00000000000${decision.call.replace(/\D/g, "").padStart(4, "0")}`,
-              };
+              jobOnNextRead.add(decision.call);
             }
             const named = decision.name?.trim();
             if (decision.apply && named) {
@@ -488,6 +495,13 @@ async function stubRun(
           }
         } else {
           reviewReads += 1;
+          for (const call of jobOnNextRead) {
+            decided[call] = {
+              ...decided[call],
+              importJob: `01JD62K0J0B00000000000${call.replace(/\D/g, "").padStart(4, "0")}`,
+            };
+          }
+          jobOnNextRead.clear();
         }
         await route.fulfill({ json: review(false) });
         return;
@@ -532,12 +546,21 @@ async function stubRun(
       states.set(call, "applied");
     }
   };
+  /** 62k review 2: hold the next review POST's answer until released. */
+  const holdNextPost = () => {
+    let release = () => {};
+    postGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return release;
+  };
   return {
     posted,
     written,
     states,
     reviewReads: () => reviewReads,
     advance,
+    holdNextPost,
   };
 }
 
@@ -1484,7 +1507,7 @@ test.describe("Curator by intent", () => {
   test("62k: Import on two cards queues both at once; they import with the page closed and show Imported after a reload", async ({
     page,
   }) => {
-    const { posted, advance } = await stubRun(page, ONLINE, {
+    const { posted, advance, holdNextPost } = await stubRun(page, ONLINE, {
       queueImports: true,
     });
     await signInAndOpen(page, `/curator?run=${ONLINE.id}`);
@@ -1502,10 +1525,17 @@ test.describe("Curator by intent", () => {
     });
     await expectHydrated(importFirst);
 
-    /* Click one, then the other: the second never waits for the first. */
+    /* Click one, then the other: the second never waits for the first —
+     * its answer held back, the first still says Queuing… */
+    const releaseFirst = holdNextPost();
     await importFirst.click();
+    await expect(importFirst).toHaveText("Queuing…");
+    await expect(importFirst).toBeDisabled();
     await expect(importSecond).toBeEnabled();
     await importSecond.click();
+    await expect.poll(() => posted.length).toBe(2);
+    await expect(importFirst).toHaveText("Queuing…");
+    releaseFirst();
     const firstState = first.getByTestId("curator-card-state");
     const secondState = second.getByTestId("curator-card-state");
     await expect(firstState).toContainText(
