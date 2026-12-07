@@ -982,6 +982,13 @@ const HOW_IT_COMES = new Set(
     .flatMap((word) => [word, stemWord(word)]),
 );
 
+/** Words that frame a food in a wish rather than name it ("uses X"). */
+const WISH_FRAMING = new Set(
+  "use uses using used with made contain contains containing ingredient ingredients"
+    .split(" ")
+    .flatMap((word) => [word, stemWord(word)]),
+);
+
 /** A food's words without how it comes; all of them when that is all. */
 function coreOf(words: readonly string[]): string[] {
   const core = words.filter((word) => !HOW_IT_COMES.has(word));
@@ -1027,9 +1034,18 @@ export function subjectBoundMust(
         continue;
       }
       const core = coreOf(words);
+      /* A wish names this food only when, its framing aside ("uses",
+       * "with"), its core is the same food: "uses chili" names "leftover
+       * chili", but "chili mac" (an example dish) does not (62f CI). */
       const named = out.some((wish) => {
-        const have = new Set(coreOf(matchWords(wish.text)));
-        return core.every((word) => have.has(word));
+        const have = coreOf(matchWords(wish.text)).filter(
+          (word) => !WISH_FRAMING.has(word),
+        );
+        return (
+          have.length > 0 &&
+          have.length === core.length &&
+          core.every((word) => have.includes(word))
+        );
       });
       if (named || out.length >= WISHES_MAX) continue;
       let n = out.length + 1;
