@@ -608,7 +608,10 @@ export function recipeToolDefinitions(
         "categories and keywords as `suggestedTags` (hints, never applied), " +
         "`suggestedChoices: [{label, groups}]` when sibling step groups look like " +
         "alternatives (`groups` index `draft.instructions`; a hint, never applied — " +
-        "see recipe_create), and — for a " +
+        "see recipe_create), `linked: [{url, text, where, line?, sameSite}]` — the " +
+        "other recipes the page links (up to five, an ingredient line's dough or " +
+        "crust recipe first; `line` indexes `draft.ingredients` for a link on an " +
+        "ingredient line), and — for a " +
         "video host — yt-dlp's `video` metadata (full description, chapters, " +
         "thumbnails). `partial: true` means the page had no Recipe node: the draft is " +
         "only its title, description and image. A video holding several recipes adds " +

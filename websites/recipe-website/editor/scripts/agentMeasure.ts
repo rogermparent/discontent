@@ -669,6 +669,13 @@ export interface NewImportsCase extends CaseBase {
    */
   mustUse?: string[];
   /**
+   * 62h (case v, Roger's f01): an import meets `mustUse` too when a line
+   * names a recipe of one of these ("dough": "1 Recipe Homemade Pizza
+   * Dough", "1 batch of my pizza dough", a line linking its recipe) —
+   * `linesNameRecipeOf`. Only with `mustUse`.
+   */
+  orRecipeOf?: string[];
+  /**
    * 62e (case k2): sites whose pages the run must never read
    * (`page_inspect`): a history, calendar or news page about a holiday the
    * ask names. A site matches itself and its subdomains.
@@ -933,6 +940,9 @@ export function parseCases(json: unknown): CuratorCase[] {
       ) {
         throw new Error(`${where}: follow takes the follow-up's words`);
       }
+      if (entry.orRecipeOf !== undefined && entry.mustUse === undefined) {
+        throw new Error(`${where}: orRecipeOf goes with mustUse`);
+      }
       return {
         ...base,
         kind: "new-imports",
@@ -943,6 +953,9 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(entry.distinct === true ? { distinct: true } : {}),
         ...(entry.mustUse !== undefined
           ? { mustUse: words(entry.mustUse, "mustUse") }
+          : {}),
+        ...(entry.orRecipeOf !== undefined
+          ? { orRecipeOf: words(entry.orRecipeOf, "orRecipeOf") }
           : {}),
         ...(entry.noReads !== undefined
           ? { noReads: words(entry.noReads, "noReads") }
@@ -1460,6 +1473,105 @@ export function linesUse(lines: readonly string[], word: string): boolean {
   return lines.some((line) => pattern.test(fold(line)));
 }
 
+/**
+ * 62h: a line that buys what it names ("13 oz. pkg. refrigerated pizza
+ * dough", "1 box Jiffy pizza crust mix"). 62h review: a box and a mix too.
+ */
+const BOUGHT_ON_LINE =
+  /\b(?:store[- ]?bought|shop[- ]?bought|refrigerated|frozen|canned|cans?|tubes?|box(?:es|ed)?|mix(?:es)?|packages?|pkgs?|pre[- ]?made|premade|ready[- ]?made|pillsbury)\b/;
+
+/**
+ * 62h review: a link to a product's page ("/products/pie-crust", a shop.
+ * host, "/p/12345" or "/p/A-123" — never a post's "/p/homemade-pizza-dough").
+ */
+function productUrl(url: string): boolean {
+  if (/^(?:[a-z]+:)?\/\/(?:shop|store)\./.test(url)) return true;
+  if (/\/(?:products?|items?|shop)(?:\/|$)/.test(url)) return true;
+  const id = /\/p\/([^/?#]+)/.exec(url)?.[1];
+  if (!id) return false;
+  return /^\d+$/.test(id) || (/\d/.test(id) && !/[a-z]{4,}/.test(id));
+}
+
+/**
+ * 62h review: what a line is for, struck first ("plus more for the pizza
+ * dough recipe", "to dust the crust") — never "a recipe for pie crust".
+ */
+const FOR_WHAT =
+  /(?<!\brecipes?\s)\b(?:for|to)\s+(?:the|a|an|your|dust\w*|brush\w*|greas\w*|roll\w*|top\w*)\b[^,;()]*/g;
+
+/**
+ * 62h (case v, Roger's f01: "Linked homemade dough should count"): whether
+ * an import's lines name a recipe of one of `words` (a plural counting).
+ * On a line that buys nothing: "recipe" next to the word ("1 Recipe
+ * Homemade Pizza Dough", "1 recipe for pie crust", "pizza dough (recipe
+ * linked)" — never "recipe adapted from …", "recipe on box", "recipe
+ * notes"), a link written into the line whose words or address name it and
+ * is no product's page ("1 unbaked [Flaky Pie Crust](/recipe/homemade-flaky-pie-crust)",
+ * as an import links a recipe it follows), or "my", "our" or "homemade"
+ * before it ("1 batch of my pizza dough"). On a line that buys it (62h
+ * review), only an "or" alternative that buys nothing and names the recipe
+ * ("13 oz. pkg. refrigerated pizza dough OR 1 Recipe Homemade Pizza
+ * Dough", "… or homemade, recipe below"). "1 lb pizza dough, store-bought
+ * or homemade" names none: it gives no recipe.
+ */
+export function linesNameRecipeOf(
+  lines: readonly string[],
+  words: readonly string[],
+): boolean {
+  const link = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+  const notOf = String.raw`(?!\s+(?:notes?|cards?|tips?|adapted|from|on|in this)\b)`;
+  return words.some((word) => {
+    const wanted = fold(word)
+      .trim()
+      .replace(/[^a-z0-9 -]+/g, "")
+      .split(/[\s-]+/)
+      .filter(Boolean)
+      .join("[\\s-]+");
+    if (!wanted) return false;
+    const item = `${wanted}(?:e?s)?\\b`;
+    const names = new RegExp(`\\b${item}`);
+    const recipeOf = new RegExp(
+      `\\b${item}\\W{0,3}recipes?\\b${notOf}|\\brecipes?\\s+(?:(?:of|for)\\s+)?(?:[\\w'-]+\\s+){0,3}${item}`,
+    );
+    const ownRecipe = new RegExp(
+      `\\b(?:my|our|homemade|home[- ]made)\\b.*\\brecipes?\\b${notOf}`,
+    );
+    const own = new RegExp(
+      `\\b(?:my|our|homemade|home[- ]made|from[- ]scratch)\\s+(?:[\\w'-]+\\s+){0,3}${item}`,
+    );
+    return lines.some((raw) => {
+      const line = fold(raw).replace(FOR_WHAT, " ");
+      const plain = line.replace(link, "$1");
+      if (!names.test(plain)) return false;
+      /* A written link naming the word, to no product and nothing bought. */
+      const linksIt = (text: string) =>
+        [...text.matchAll(link)].some(
+          ([, words, url]) =>
+            !productUrl(url) &&
+            names.test(`${words} ${url.replace(/[-_/.]+/g, " ")}`) &&
+            !BOUGHT_ON_LINE.test(`${words} ${url.replace(/[-_/.]+/g, " ")}`),
+        );
+      if (BOUGHT_ON_LINE.test(plain)) {
+        /* Only an "or" alternative that buys nothing names a recipe here:
+         * "recipe" by the word, or — when the part before the "or" names
+         * the word (one item, then another) — a link to its recipe or
+         * "my", "our" or "homemade" before it. */
+        const [before, ...clauses] = line.split(/(?:^|[\s(,;])or\s/);
+        const another = names.test((before ?? "").replace(link, "$1"));
+        return clauses.some((clause) => {
+          const said = clause.replace(link, "$1");
+          if (BOUGHT_ON_LINE.test(said)) return false;
+          if (recipeOf.test(said) || ownRecipe.test(said)) return true;
+          return another && (own.test(said) || linksIt(clause));
+        });
+      }
+      if (recipeOf.test(plain)) return true;
+      if (linksIt(line)) return true;
+      return own.test(plain);
+    });
+  });
+}
+
 /** 57d (case v): the pages an online run's outcome proposed, in order. */
 export function proposedUrls(outcome: unknown): string[] {
   if (!isObject(outcome) || outcome.kind !== "online") return [];
@@ -1517,6 +1629,8 @@ export function checkNewImports(facts: {
   distinct?: boolean;
   /** 53e (case k): each import's ingredient lines name one of these. */
   mustUse?: readonly string[];
+  /** 62h (case v): …or a line names a recipe of one of these (`linesNameRecipeOf`). */
+  orRecipeOf?: readonly string[];
   /** 62e (case k2): sites whose pages the run never reads. */
   noReads?: readonly string[];
   /**
@@ -1572,9 +1686,16 @@ export function checkNewImports(facts: {
         notes.push(
           `${label}: no ingredient lines to check (the answer was cut or had none)`,
         );
-      } else if (!wanted.some((word) => linesUse(item.ingredients!, word))) {
+      } else if (
+        !wanted.some((word) => linesUse(item.ingredients!, word)) &&
+        !linesNameRecipeOf(item.ingredients, facts.orRecipeOf ?? [])
+      ) {
+        /* 62h (case v): or a recipe of its dough, named on a line. */
+        const recipeOf = (facts.orRecipeOf ?? []).length
+          ? `, nor a recipe of its ${facts.orRecipeOf!.map((word) => `“${word}”`).join(" or ")}`
+          : "";
         notes.push(
-          `${label}: its ingredients name no ${wanted.map((word) => `“${word}”`).join(" or ")}`,
+          `${label}: its ingredients name no ${wanted.map((word) => `“${word}”`).join(" or ")}${recipeOf}`,
         );
       }
     }
