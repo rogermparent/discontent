@@ -107,17 +107,42 @@ export async function withReviewLock<T>(
   }
 }
 
-/** Record `decisions` (by call id) in run `job`'s review file. */
+/**
+ * Record `decisions` (by call id) in run `job`'s review file. 62k: each
+ * file's read-modify-write runs alone in this process (`withReviewLock` on
+ * its path), since a queued import records its outcome when it ends, beside
+ * a Save that may be recording others of the same run.
+ */
 export async function recordDecisions(
   dir: string,
   job: string,
   decisions: Record<string, HeldDecision>,
 ): Promise<void> {
-  const file = await readReviewFile(dir, job);
-  await mkdir(dir, { recursive: true });
-  await writeJsonAtomic(
-    reviewPath(dir, job),
-    { v: 1, calls: { ...file.calls, ...decisions } } satisfies HeldReviewFile,
-    { spaces: 2 },
-  );
+  await updateDecisions(dir, job, () => decisions);
+}
+
+/**
+ * 62k: change run `job`'s decisions from what the file holds now, alone in
+ * this process: `change` answers the decisions to write (by call id), or
+ * nothing to leave the file as it is. Answers what was written.
+ */
+export async function updateDecisions(
+  dir: string,
+  job: string,
+  change: (
+    calls: Readonly<Record<string, HeldDecision>>,
+  ) => Record<string, HeldDecision> | undefined,
+): Promise<Record<string, HeldDecision> | undefined> {
+  return withReviewLock(`review-file:${reviewPath(dir, job)}`, async () => {
+    const file = await readReviewFile(dir, job);
+    const decisions = change(file.calls);
+    if (!decisions || Object.keys(decisions).length === 0) return undefined;
+    await mkdir(dir, { recursive: true });
+    await writeJsonAtomic(
+      reviewPath(dir, job),
+      { v: 1, calls: { ...file.calls, ...decisions } } satisfies HeldReviewFile,
+      { spaces: 2 },
+    );
+    return decisions;
+  });
 }

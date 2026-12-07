@@ -337,6 +337,12 @@ export interface InspectOptions {
 export interface SeatRun {
   signal?: AbortSignal;
   job?: JobContext;
+  /**
+   * 62k: told the id of the job of its own a seat starts (no `job` handed),
+   * as soon as its record exists — a queued Import on `/curator` records it
+   * so the card reads its state from the job. The HTTP backend ignores it.
+   */
+  onJob?: (job: string) => void;
 }
 
 /** How `runAgent` follows its run. */

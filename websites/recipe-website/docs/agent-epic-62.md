@@ -1906,6 +1906,242 @@ tests in `curatorOnlineQuotas.test.ts` (4 more):
   group's kind (finding 2). A part that is only one ("1 with no sugar")
   is no part.
 
+## 62k — Queue several held imports and walk away
+
+**Build** (Roger, 2026-12-07: "I'd like to be able to click 'Import' on
+multiple recipes, queue them, and be able to walk away while it works.
+Currently one 'Import' click grays out all imports and I have to come
+back for the other after a bit."): on `/curator`, each held import's
+Import queues it and answers at once. The card goes Queued → Importing… →
+Imported (or Failed, with Retry), the other cards stay clickable, "Import
+all" queues the rest, and the imports go on with the page closed.
+
+### Results
+
+**What changed**
+
+- **A queued Import** (`applyReview`, `queue: true` on a decision):
+  - It is checked as any Import is: a slug taken now fails as the
+    conflict before anything is fetched, with 54a's offer on the card.
+  - It is recorded `queued` (a new `HeldState`), then started as its own
+    `import-url` job through the seat (`startQueuedImport`). Nothing waits
+    for it, so the Save answers at once.
+  - The seat names the job as soon as its record exists (`SeatRun.onJob`
+    → `startSpec`). The decision keeps it as `job`.
+  - When the job ends, its outcome is recorded as a Save's would be
+    (`ranDecision`, shared with the waited path): `applied` with its
+    summary, or `failed` with the error.
+  - A second decision on a queued call is refused ("… is already
+    queued."). `queue` on a skip or on anything but an import is refused
+    too.
+  - The job waits in the machine-wide queue like any import: the site's
+    polite gap and the GPU line order several queued Imports. There is no
+    second queue.
+- **The card's state comes from the server** (`curatorReview` →
+  `readQueued`):
+  - A queued row carries its `importJob`, and `importing: true` or
+    `waitingFor` ("waiting for the GPU — next in line",
+    `describeWaiting`), read from the job's meta.
+  - A queued call that is neither running in this process nor has a live
+    job is settled from its job and written to the review file: `done`
+    becomes `applied` with the summary from the job's result; anything
+    else becomes `failed` with the job's error ("interrupted: the editor
+    stopped while this import ran …"). With no job named 60 s after the
+    click, it fails as "interrupted: the editor stopped before this
+    import started".
+  - So the same URL, `/curator`'s history or another device shows each
+    card as it stands. One that ended is Imported or Failed.
+- **Retry** (`retry: true`) now tries a failed import again whatever
+  failed it, as held. Only a `slug_conflict` failure's retry lands at its
+  `retrySlug` (53b). Any other failure's retry is not renamed: a slug
+  taken since fails as the conflict and offers "Import as …".
+- **One file, one writer at a time.** `recordDecisions` and the new
+  `updateDecisions` run each review file's read-modify-write alone in
+  this process (`withReviewLock` on its path). A queued import's outcome
+  can land beside a Save that is recording others of the same run.
+- **`/curator`** (`ResultCards.tsx`, `ReviewPanel.tsx`, `RunView.tsx`):
+  - An import card (`HeldActions` with `queues`) sends `queue: true` and
+    waits only for its own answer. Every other card still decides one at
+    a time.
+  - The card's state line is its own polite live region (`aria-live`),
+    not one page-wide region. It reads "Queued. It goes on if you leave
+    this page." (or "Queued — waiting for …"), then "Importing…", then
+    "Imported. Open it", each with a link to the job.
+  - The chip reads Queued or Importing…. A failed import card has Retry
+    (or 53b's "Import as …").
+  - "Import all" (`ImportAll`, `importAllDecisions`) shows when two or
+    more held imports need no slug choice. It is one POST: each card's
+    import queued, its pending duplicates skipped (57d). Its status line
+    ("Queued 2 imports.") takes focus.
+  - The review is read again every 2 s while anything is queued
+    (`QUEUED_REVIEW_POLL_MS`). `keepDecided` never moves a call back:
+    queued never goes back to pending, and applied never goes back to
+    queued.
+  - "What changed" re-reads as each import lands. The run's Review stage
+    says "· N importing".
+  - Focus goes to the card's state line only when it left with the
+    clicked button, never away from another card the person has moved
+    on to.
+- **The follow-up's model** hears a queued call as "approved and queued
+  for import: not written yet" (`decisionsNote`).
+- **The HTTP route** takes `queue`. Without it, an import is still
+  waited for. **`drive.sh approve`** sends no `queue`, so it waits and
+  prints the outcome as before. **`drive.sh retry`** now retries any
+  failed import. `drive.sh review` shows a page-queued call as `queued`.
+  No CLI command applies held writes.
+
+**Decisions**
+
+- **Dk1 — queuing is per decision, opt-in.** The import cards and Import
+  all send `queue`.
+  - The review panel's Save still applies in the model's order inside
+    the request, because a held `term_assign` naming an import's slug
+    must find the recipe (48b's Db2).
+  - drive.sh's approve waits, so it can print the result.
+- **Dk2 — the standard import job, started by the seat.** No new job
+  kind and no second queue. `/jobs` shows each one, and Cancel there
+  fails its card with Retry.
+- **Dk3 — the review file holds the state; the job holds the progress.**
+  An in-process registry (`queuedHere`) tells a run still going from an
+  orphan. Settling writes the outcome, so Retry works after a restart.
+  - Roger to confirm: a settled `done` counts as Imported, read from the
+    job's result.
+  - Known limit (review item 7): the review-file lock is in-process only.
+    One editor writes a review file; the CLI applies no held writes, so a
+    second writer would be a second editor on the same jobs directory.
+- **Dk4 — Retry is any failed import, tried as held.** It is never
+  renamed without asking: D7 and 54a.
+- **Dk5 — a queued import's bound is 60 min from the click**
+  (`QUEUED_CALL_TIMEOUT_MS`). The waited path keeps 10 min. Queue waits
+  count toward the bound, so several imports queued behind the GPU must
+  not run out.
+- **Dk6 — Import all needs two or more imports, and skips a taken
+  slug's card.** "Import as …" or Skip is the person's choice.
+- **Dk7 — the Playwright spec stubs the review routes,** as the other
+  card tests in `curator-intents.spec` do. The real queue, jobs, imports
+  and commits are pinned in vitest on loopback pages. An end-to-end
+  online run in Playwright needs a SearXNG stand-in in the server's env,
+  which the suite doesn't have.
+
+**Tests**
+
+- `test/curatorImportQueue.test.ts` (new, 5 tests; an online run on the
+  stand-in model, pages and SearXNG on loopback):
+  - Two Imports queued while the first is still fetching (its page held
+    back). Both answer `queued` at once, and a second click is refused.
+    A fresh read shows `queued` with each `importJob`, whose meta is a
+    running `import-url`, and the follow-up note says queued. Then the
+    pages answer: both are `applied` at their slugs, one commit each,
+    with the same jobs, and an Import after that is "already reviewed".
+  - `queue` on a skip is refused, with nothing recorded.
+  - A queued Import with no job, past the grace, is settled `failed`
+    "interrupted … before this import started" and written. A plain
+    Import is refused, and Retry with `queue` lands it.
+  - Inside the grace with no job, it stays queued.
+  - A queued Import whose `done` job went unrecorded is settled `applied`
+    from the job's result.
+- `test/curatorResultCards.test.tsx` (+2, two updated):
+  - `importAllDecisions`: duplicates skipped, a queued or taken card
+    left out.
+  - `keepDecided`: queued is never undone by pending, and applied never
+    by queued.
+  - Updated: a card's Import no longer disables another card's (the
+    panel still waits), and a card's Import sends `queue: true`.
+- `test/curatorAutoApprove.test.ts`: the retry refusals now say "can be
+  tried again only after its import failed". A non-conflict failure's
+  retry is allowed now, so that refusal is pinned on a skip instead.
+- `playwright/tests/curator-intents.spec.ts`:
+  - The online card posts now carry `queue: true`.
+  - The stub (`stubRun`'s `queueImports`, `advance`) answers a queued
+    Import and moves it on.
+  - New "62k: Import on two cards …": the second card's Import is
+    enabled while the first is sent. Both show Queued, each in its own
+    polite live region, with no buttons left and a link to its job, and
+    the heading reads "2 decided · 2 queued". They show Importing… on
+    their own (the poll), and still Importing… after a reload. Then
+    Imported with Open it, nothing more posted. axe runs twice, and the
+    spec uses `expectHydrated`.
+  - New "62k: Import all …": one POST with both imports queued, and
+    "Queued 2 imports." focused.
+
+**Gates (local; MemAvailable 6.3–7.5 GB, through `heavy.sh`)**
+
+- `pnpm --filter recipe-editor typecheck`: clean.
+- vitest, related files: `curatorImportQueue`, `curatorResultCards`,
+  `curatorAutoApprove`, `curatorReviewRoute` and `curatorHeld` 87/87;
+  `curatorPlanName`, `curatorCompound`, `curatorPlanRemove`,
+  `curatorPlanReplace`, `curatorPlanFollow`, `curatorOnlineSearch`,
+  `llmTools` and `curatorDriveScript` 187/187; `curatorResultCards` with
+  its two new tests 16/16.
+- ESLint on the changed editor files: clean.
+- The export `tsc`, the full suite and Playwright are CI's.
+- **Baseline:** `curator-online-cards.png` moves, because the two held
+  imports now show "Import all" under the cards. It has to be regenerated
+  in Docker (not yet).
+
+**Review fixes** (review of `751d8f50`; no blockers):
+
+1. **The poll never gives up.** `useReview` re-arms after every read,
+   answered or not (`ended`), and stops only when nothing is queued. A
+   failed read (a 5xx, an editor restarting) waits longer each time:
+   2 s, doubling to 30 s (`queuedPollDelay`). Before, one failed read
+   stopped it until a reload. Test: a queued read, a 502, no answer at
+   all, then queued and applied, on fake timers.
+2. **The Playwright check can fail now.** The stub holds the first
+   Import's POST open (`holdNextPost`). The spec checks the second Import
+   is enabled while the first still says "Queuing…", clicks it, then
+   releases the first. The stub names a queued Import's job on the next
+   read, not in the POST's answer, as the real Save does.
+3. **A throw before the job is named** (placement, the model's setup, a
+   review-file write) records `failed` with its own error, if the call is
+   still queued. Before, the 60 s grace called it a restart. A named job
+   is still settled from its meta. Test: the writes naming the job and
+   landing it fail; the card says the real error at once.
+4. **An older decision never shows over a newer one.** `keepDecided`
+   compares each call's `decidedAt` first: a Retry's queued shows over the
+   failure it retries, and a read sent before the Retry and answered after
+   it can't bring the failure back. Within one decision, only forward
+   (queued, then failed or applied). Tests in `curatorResultCards`.
+5. **Settling keeps the placement, and Retry checks the page first.**
+   - The queued decision keeps the person's "Import as …" (`renamedFrom`,
+     `chosen`, `takenBy`). When the setting moves a taken slug, the job's
+     start records the input it runs with and `renamedFrom` (`onJob` now
+     carries the placement). A job settled `done` after a restart keeps
+     them. A settled failure drops them, as a Save's failure does.
+   - A Retry (`retry`, or "Import as …" on a failed import) first asks
+     `recipeBySource` for the page. If it is a recipe already, the call is
+     recorded `applied` with that recipe (`commits: 0`) and nothing is
+     imported. This closes the window where the job committed and the
+     editor stopped before the outcome was recorded, which with 54a's
+     setting would have written a second copy.
+6. **The tests the brief asked for:**
+   - a fresh load with this process's registry cleared mid-import (read
+     back as queued and importing from the job, then landed);
+   - an orphaned job (running, its pid gone): interrupted, then failed,
+     and Retry lands it;
+   - a job that `failed` and one `cancelled`: Failed in the job's words,
+     each tried again;
+   - a card whose job failed or was cancelled shows Retry, which posts
+     `retry` and `queue`.
+
+Gates after the fixes (local, MemAvailable 7.5 GB, through `heavy.sh`):
+`pnpm --filter recipe-editor typecheck` clean; vitest `curatorImportQueue`
+(10), `curatorResultCards`, `curatorAutoApprove`, `curatorReviewRoute`
+and `curatorHeld` 96/96; `curatorPlanName`, `curatorCompound`,
+`curatorPlanRemove`, `curatorPlanReplace`, `curatorPlanFollow`,
+`curatorOnlineSearch`, `llmTools` and `curatorDriveScript` 187/187.
+Playwright and the baseline are CI's and the orchestrator's.
+
+**Roger to confirm**
+
+- k01: Import on `/curator` queues the import and answers at once. The
+  card says Queued, then Importing…, then Imported. The import goes on if
+  you close the page. Click several, or Import all (two or more).
+- k02: any failed import has Retry, which tries it again as it was held.
+  Before this, only a taken slug's failure could be tried again.
+- k03: `drive.sh approve` (Claude Code's curator driving) still waits for
+  each import and prints the outcome.
+
 ## 62d — The confirm-page answers
 
 Built when Roger answers pages 60 and 61; the orchestrator reads their

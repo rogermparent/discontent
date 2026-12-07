@@ -270,15 +270,23 @@ function useDecide(
   id: string,
   { onReviewed, onFailed, onBusy }: CardReview,
 ): {
-  busy?: string;
+  /** The calls whose decision is being sent (62k: several Imports at once). */
+  busy: ReadonlySet<string>;
   errors: Record<string, string>;
   decide: (
     call: string,
     apply: boolean,
     focusId: string,
-    /** 53b `retry` (a failed taken slug), 54a `suffix` (a pending one),
-     * 57c `name` (a new plan's, from its name field). */
-    choice?: { retry?: true; suffix?: true; slug?: string; name?: string },
+    /** 53b `retry` (a failed import), 54a `suffix` (a pending one), 57c
+     * `name` (a new plan's, from its name field), 62k `queue` (an Import
+     * queued as its own job, not waited for). */
+    choice?: {
+      retry?: true;
+      suffix?: true;
+      slug?: string;
+      name?: string;
+      queue?: true;
+    },
     /** 57d review 5: the card's pending duplicates, skipped with it. */
     skip?: readonly string[],
   ) => Promise<void>;
@@ -286,26 +294,38 @@ function useDecide(
   focus?: string;
   focused: () => void;
 } {
-  const [busy, setBusy] = useState<string>();
+  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [focus, setFocus] = useState<string>();
   const focused = useCallback(() => setFocus(undefined), []);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  /* 62k: the run view hears busy once, however many are in flight. */
+  const sending = useRef(0);
   const decide = async (
     call: string,
     apply: boolean,
     focusId: string,
-    choice: { retry?: true; suffix?: true; slug?: string; name?: string } = {},
+    choice: {
+      retry?: true;
+      suffix?: true;
+      slug?: string;
+      name?: string;
+      queue?: true;
+    } = {},
     skip: readonly string[] = [],
   ) => {
-    setBusy(call);
-    onBusy?.(true);
+    setBusy((before) => new Set(before).add(call));
+    if (sending.current++ === 0) onBusy?.(true);
     setErrors(({ [call]: _gone, ...rest }) => rest);
     const answer = await postReview(id, [
       { call, apply, ...choice },
       ...skip.map((other) => ({ call: other, apply: false })),
     ]);
-    setBusy(undefined);
-    onBusy?.(false);
+    setBusy((before) => {
+      const next = new Set(before);
+      next.delete(call);
+      return next;
+    });
+    if (--sending.current === 0) onBusy?.(false);
     if ("error" in answer) {
       setErrors((before) => ({ ...before, [call]: answer.error }));
       onFailed?.();
@@ -315,7 +335,7 @@ function useDecide(
     setFocus(focusId);
   };
   return {
-    ...(busy ? { busy } : {}),
+    busy,
     errors,
     decide,
     ...(focus ? { focus } : {}),
@@ -337,9 +357,27 @@ function decidedWords(
       return { tone: "bad", words: "Failed" };
     case "expired":
       return { tone: "plain", words: "Expired" };
+    case "queued":
+      /* 62k: its own import job, waiting its turn or importing. */
+      return { tone: "warn", words: call.importing ? "Importing…" : "Queued" };
     default:
       return undefined;
   }
+}
+
+/**
+ * 62k: a queued Import's state line — "Queued — waiting for the GPU — next
+ * in line" or "Importing…" — and that it goes on without the page.
+ */
+export function queuedWords(
+  call: Pick<CuratorReviewCall, "importing" | "waitingFor">,
+): string {
+  const where = call.importing
+    ? "Importing…"
+    : call.waitingFor
+      ? `Queued — ${call.waitingFor}.`
+      : "Queued.";
+  return `${where} It goes on if you leave this page.`;
 }
 
 /** A card's state line and its two buttons: Import / Skip, Approve / Skip. */
@@ -357,6 +395,7 @@ function HeldActions({
   decider,
   stateId,
   named,
+  queues = false,
 }: {
   call: CuratorReviewCall | undefined;
   name: string;
@@ -377,6 +416,13 @@ function HeldActions({
   stateId: string;
   /** 57c: a held new plan — the apply button opens its name field first. */
   named?: { suggested: string };
+  /**
+   * 62k: an Import card — its Import is queued as its own job and the
+   * answer doesn't wait, so the other cards stay clickable while it is
+   * sent; its state line is a polite live region (Queued → Importing… →
+   * Imported, or Failed), and a failed Import has Retry.
+   */
+  queues?: boolean;
 }) {
   const error = call ? decider.errors[call.id] : undefined;
   const lineRef = useRef<HTMLParagraphElement>(null);
@@ -385,9 +431,24 @@ function HeldActions({
   const { focused } = decider;
   useEffect(() => {
     if (!wanted || !decided) return;
-    lineRef.current?.focus();
+    /* 62k: not when the person has gone on to another card meanwhile —
+     * only when the clicked button went with its decision. */
+    const active = document.activeElement;
+    const line = lineRef.current;
+    if (
+      !active ||
+      active === document.body ||
+      (line && line.closest("li")?.contains(active))
+    ) {
+      line?.focus();
+    }
     focused();
   }, [wanted, decided, focused]);
+  /* 62k: an Import card waits only for its own decision; any other card
+   * for every decision of its list (one at a time, as before). */
+  const sending = call !== undefined && decider.busy.has(call.id);
+  const waiting = blocked || (queues ? sending : decider.busy.size > 0);
+  const queue = queues ? { queue: true as const } : {};
   return (
     <>
       <p
@@ -396,6 +457,10 @@ function HeldActions({
         tabIndex={-1}
         data-testid="curator-card-state"
         data-state={call?.state ?? (written ? "written" : "none")}
+        {...(call?.state === "queued" && call.importing
+          ? { "data-importing": "true" }
+          : {})}
+        {...(queues ? { "aria-live": "polite" as const } : {})}
         className="text-sm empty:hidden"
       >
         {call?.state === "applied" || (!call && written) ? (
@@ -425,6 +490,22 @@ function HeldActions({
               </>
             ) : null}
           </>
+        ) : call?.state === "queued" ? (
+          <span>
+            <span className="font-semibold">{queuedWords(call)}</span>
+            {call.importJob ? (
+              <>
+                {" "}
+                <Link
+                  href={`/jobs/${encodeURIComponent(call.importJob)}`}
+                  className="underline underline-offset-2"
+                >
+                  Its job
+                  <span className="sr-only">: importing {name}</span>
+                </Link>
+              </>
+            ) : null}
+          </span>
         ) : call?.state === "discarded" ? (
           <span className="text-muted-foreground">
             Skipped by you — nothing written.
@@ -469,21 +550,43 @@ function HeldActions({
             type="button"
             size="sm"
             className="min-h-9"
-            disabled={live || blocked || decider.busy !== undefined}
+            disabled={live || waiting}
             onClick={() =>
               void decider.decide(call.id, true, stateId, {
                 retry: true,
                 slug: call.retrySlug,
+                ...queue,
               })
             }
           >
-            {decider.busy === call.id
-              ? "Saving…"
-              : `Import as ${call.retrySlug}`}
+            {sending ? "Saving…" : `Import as ${call.retrySlug}`}
             <span className="sr-only">: {name}</span>
           </Button>
         </div>
       )}
+      {queues &&
+        call?.state === "failed" &&
+        !call.retrySlug &&
+        call.tool === "recipe_import" && (
+          /* 62k: an Import that failed any other way, tried again as held. */
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-9"
+              disabled={live || waiting}
+              aria-label={`Retry importing ${name}`}
+              onClick={() =>
+                void decider.decide(call.id, true, stateId, {
+                  retry: true,
+                  ...queue,
+                })
+              }
+            >
+              {sending ? "Queuing…" : "Retry"}
+            </Button>
+          </div>
+        )}
       {call?.state === "pending" && call.offerSlug && call.taken && (
         /* 54a: a taken slug is the person's call — "Import as …" or Skip;
          * a plain Import would fail as the conflict it is. */
@@ -502,17 +605,16 @@ function HeldActions({
               type="button"
               size="sm"
               className="min-h-9"
-              disabled={live || blocked || decider.busy !== undefined}
+              disabled={live || waiting}
               onClick={() =>
                 void decider.decide(call.id, true, stateId, {
                   suffix: true,
                   slug: call.offerSlug,
+                  ...queue,
                 })
               }
             >
-              {decider.busy === call.id
-                ? "Saving…"
-                : `Import as ${call.offerSlug}`}
+              {sending ? "Saving…" : `Import as ${call.offerSlug}`}
               <span className="sr-only">: {name}</span>
             </Button>
           )}
@@ -521,8 +623,8 @@ function HeldActions({
               suggested={named.suggested}
               words={applyWords}
               label={`${applyWords} ${name}`}
-              disabled={live || blocked || decider.busy !== undefined}
-              busy={decider.busy === call.id}
+              disabled={live || waiting}
+              busy={sending}
               {...(error ? { error, errorId: `${stateId}-error` } : {})}
               onSave={(given) =>
                 decider.decide(call.id, true, stateId, { name: given })
@@ -536,18 +638,19 @@ function HeldActions({
               variant={call.offerSlug && call.taken ? "outline" : undefined}
               disabled={
                 live ||
-                blocked ||
-                decider.busy !== undefined ||
+                waiting ||
                 (call.offerSlug !== undefined && call.taken !== undefined)
               }
               aria-label={`${applyWords} ${name}`}
               {...(call.offerSlug && call.taken
                 ? { "aria-describedby": `${stateId}-taken` }
                 : {})}
-              onClick={() => void decider.decide(call.id, true, stateId)}
+              onClick={() => void decider.decide(call.id, true, stateId, queue)}
             >
-              {decider.busy === call.id && !(call.offerSlug && call.taken)
-                ? "Saving…"
+              {sending && !(call.offerSlug && call.taken)
+                ? queues
+                  ? "Queuing…"
+                  : "Saving…"
                 : applyWords}
             </Button>
           )}
@@ -556,7 +659,7 @@ function HeldActions({
             size="sm"
             variant="outline"
             className="min-h-9"
-            disabled={live || blocked || decider.busy !== undefined}
+            disabled={live || waiting}
             aria-label={`Skip ${name}`}
             onClick={() => void decider.decide(call.id, false, stateId)}
           >
@@ -603,10 +706,154 @@ function YourRecipe({ slug, name }: { slug: string; name: string }) {
 }
 
 /**
+ * 62k: what "Import all" sends — each card's own held Import still
+ * pending, queued, and the card's pending duplicates skipped with it (57d
+ * review 5), as the card's Import would. A card whose slug is taken is left
+ * out: "Import as …" or Skip is the person's choice there (54a).
+ */
+export function importAllDecisions(
+  urls: readonly string[],
+  review: CuratorReview | undefined,
+): { call: string; apply: boolean; queue?: true }[] {
+  const out: { call: string; apply: boolean; queue?: true }[] = [];
+  const seen = new Set<string>();
+  for (const url of urls) {
+    const [own, ...others] = importCallsFor(review, url);
+    if (!own || own.state !== "pending" || seen.has(own.id)) continue;
+    if (own.offerSlug !== undefined && own.taken !== undefined) continue;
+    seen.add(own.id);
+    out.push({ call: own.id, apply: true, queue: true });
+    for (const other of others) {
+      if (other.state !== "pending" || seen.has(other.id)) continue;
+      seen.add(other.id);
+      out.push({ call: other.id, apply: false });
+    }
+  }
+  return out;
+}
+
+/**
+ * 62k: "Import all" — like 56a's Save all, one review POST queuing every
+ * card's Import still held (`importAllDecisions`), answered at once. Its
+ * status line says how many it queued and takes focus once that has
+ * rendered (a counter and an effect, as 55a's).
+ */
+function ImportAll({
+  id,
+  urls,
+  review,
+  cardReview,
+  live,
+  cardsBusy,
+  onSending,
+}: {
+  id: string;
+  urls: readonly string[];
+  review: CuratorReview | undefined;
+  cardReview: CardReview;
+  live: boolean;
+  /** A card's own decision is being sent: wait for it. */
+  cardsBusy: boolean;
+  /** While it sends, the cards wait. */
+  onSending: (sending: boolean) => void;
+}) {
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string>();
+  const [said, setSaid] = useState("");
+  const [answered, setAnswered] = useState(0);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const describedBy = useId();
+  useEffect(() => {
+    if (answered > 0) statusRef.current?.focus();
+  }, [answered]);
+  const decisions = importAllDecisions(urls, review);
+  const left = decisions.filter((each) => each.apply).length;
+  const { onReviewed, onFailed, onBusy, blocked } = cardReview;
+  const importAll = async () => {
+    if (decisions.length === 0) return;
+    setSending(true);
+    onSending(true);
+    onBusy?.(true);
+    setError(undefined);
+    try {
+      const answer = await postReview(id, decisions);
+      if ("error" in answer) {
+        setError(answer.error);
+        onFailed?.();
+        return;
+      }
+      const asked = new Set(
+        decisions.filter((each) => each.apply).map((each) => each.call),
+      );
+      const now = answer.review.calls.filter((call) => asked.has(call.id));
+      const queued = now.filter((call) => call.state === "queued").length;
+      const failed = now.filter((call) => call.state === "failed").length;
+      setSaid(
+        [
+          queued
+            ? `Queued ${queued} ${queued === 1 ? "import" : "imports"}`
+            : "",
+          failed ? `${failed} failed` : "",
+        ]
+          .filter(Boolean)
+          .join(", ")
+          .concat(queued || failed ? "." : "Nothing queued."),
+      );
+      setAnswered((before) => before + 1);
+      onReviewed(answer.review);
+    } finally {
+      setSending(false);
+      onSending(false);
+      onBusy?.(false);
+    }
+  };
+  if (left === 0 && !said && !error) return null;
+  return (
+    <div className="flex flex-col gap-2" data-testid="curator-import-all">
+      <p
+        ref={statusRef}
+        tabIndex={-1}
+        role="status"
+        data-testid="curator-import-all-status"
+        className="text-sm font-semibold empty:hidden"
+      >
+        {said}
+      </p>
+      {error && (
+        <p role="alert" className="border-l-2 border-destructive pl-2 text-sm">
+          {error}
+        </p>
+      )}
+      {left > 1 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            type="button"
+            className="min-h-11"
+            disabled={live || sending || cardsBusy || blocked === true}
+            aria-describedby={describedBy}
+            onClick={() => void importAll()}
+          >
+            {sending ? "Queuing…" : "Import all"}
+          </Button>
+          <span
+            id={describedBy}
+            className="min-w-0 flex-1 basis-60 text-xs text-muted-foreground"
+          >
+            Queues the {left} imports still held. Each runs as its own job and
+            commit, and goes on if you leave this page.
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * online (51d, D2/D3): a card per held import — New, its page, the model's
  * reason, Import / Skip — then "Close to yours" (marked, not held, not
  * counted: the import form if you want one anyway), "Already yours" and
- * "You have".
+ * "You have". 62k: an Import is queued as its own job — click several, or
+ * "Import all", and walk away.
  */
 function OnlineResults({
   id,
@@ -626,6 +873,8 @@ function OnlineResults({
   live: boolean;
 }) {
   const decider = useDecide(id, cardReview);
+  /* 62k: "Import all" sending — the cards wait for it. */
+  const [allSending, setAllSending] = useState(false);
   const written = held === "written";
   const prefix = useId();
   const found = outcome.proposed.map((item) =>
@@ -639,6 +888,8 @@ function OnlineResults({
   const byCurator = calls.filter(
     (call) => call?.state === "applied" && call.auto,
   ).length;
+  /* 62k: Imports queued, not landed yet. */
+  const queuedCount = calls.filter((call) => call?.state === "queued").length;
   const short = outcome.proposed.length < outcome.count;
   const shown = short
     ? `${outcome.proposed.length} of ${outcome.count}`
@@ -789,9 +1040,10 @@ function OnlineResults({
           live={live}
           loaded={review !== undefined || held !== "held"}
           written={written}
-          blocked={cardReview.blocked === true}
+          blocked={cardReview.blocked === true || allSending}
           decider={cardDecider}
           stateId={stateId}
+          queues
         />
       </li>
     );
@@ -814,8 +1066,8 @@ function OnlineResults({
             : written
               ? `Imported ${shown} new`
               : byCurator > 0
-                ? `${shown} new · ${byCurator} approved by the curator · ${outcome.proposed.length - byCurator} held for your OK · ${decided - byCurator} decided`
-                : `${shown} new, held for your OK · ${decided} decided`}
+                ? `${shown} new · ${byCurator} approved by the curator · ${outcome.proposed.length - byCurator} held for your OK · ${decided - byCurator} decided${queuedCount ? ` · ${queuedCount} queued` : ""}`
+                : `${shown} new, held for your OK · ${decided} decided${queuedCount ? ` · ${queuedCount} queued` : ""}`}
         </GroupHeading>
         {outcome.proposed.length > 0 && <SuggestedBy model={model} />}
       </div>
@@ -843,6 +1095,20 @@ function OnlineResults({
             )}
           </ul>
         </div>
+      )}
+      {!written && (
+        <ImportAll
+          id={id}
+          urls={[
+            ...outcome.proposed.map((item) => item.url),
+            ...(again?.shown ?? []).map((item) => item.url),
+          ]}
+          review={review}
+          cardReview={cardReview}
+          live={live}
+          cardsBusy={decider.busy.size > 0}
+          onSending={setAllSending}
+        />
       )}
       {outcome.close.length > 0 && (
         <>

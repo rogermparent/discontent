@@ -3,6 +3,7 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -35,10 +36,16 @@ globalThis.ResizeObserver ??= class {
 
 const { CuratorApp } =
   await import("../websites/recipe-website/editor/src/curator/CuratorApp");
-const { keepDecided } =
+const { keepDecided, queuedPollDelay, useReview } =
   await import("../websites/recipe-website/editor/src/curator/ReviewPanel");
-const { saveAllCalls, ResultCards, cardCallIds, partReview, importCallsFor } =
-  await import("../websites/recipe-website/editor/src/curator/ResultCards");
+const {
+  saveAllCalls,
+  ResultCards,
+  cardCallIds,
+  partReview,
+  importCallsFor,
+  importAllDecisions,
+} = await import("../websites/recipe-website/editor/src/curator/ResultCards");
 const { NOTHING_KNOWN } =
   await import("../websites/recipe-website/editor/src/curator/links");
 type CuratorReview =
@@ -410,8 +417,13 @@ describe("a card's decision (51d review 2)", () => {
       );
     });
     await waitFor(() => expect(save).toBeDisabled());
+    /* 62k: an Import is queued, so another card's Import never waits for
+     * it; the card being sent waits for its own answer. */
     expect(
       within(tart).getByRole("button", { name: "Import Pear Tart" }),
+    ).toBeEnabled();
+    expect(
+      within(pie).getByRole("button", { name: "Import Apple Pie" }),
     ).toBeDisabled();
     await act(async () => {
       release();
@@ -906,6 +918,210 @@ describe("a follow-up's held imports find their page's card (57d review 5)", () 
     followUp: { after: "2 fruit desserts", shown: [PIE] },
   };
 
+  it("62k: Import all queues each card's pending import, skips its duplicates, and leaves a taken slug's to the person", () => {
+    const review: CuratorReview = {
+      calls: [
+        call("call_plan_2", PIE.url),
+        call("toolu_01", UTM),
+        call("call_plan_5", TART.url),
+      ],
+      pending: 3,
+      live: false,
+    };
+    expect(importAllDecisions([TART.url, PIE.url], review)).toEqual([
+      { call: "call_plan_5", apply: true, queue: true },
+      { call: "call_plan_2", apply: true, queue: true },
+      { call: "toolu_01", apply: false },
+    ]);
+    /* Queued already, or a slug taken (its "Import as …" is a choice). */
+    const later: CuratorReview = {
+      calls: [
+        call("call_plan_2", PIE.url, { state: "queued" }),
+        call("call_plan_5", TART.url, {
+          offerSlug: "tart-example",
+          taken: { slug: "tart", name: "Your Tart" },
+        }),
+      ],
+      pending: 1,
+      live: false,
+    };
+    expect(importAllDecisions([TART.url, PIE.url], later)).toEqual([]);
+  });
+
+  it("62k: a queued call never shows pending again, nor queued once it landed", () => {
+    const at = (state: string, decidedAt?: number) =>
+      ({
+        calls: [
+          call("call_plan_2", PIE.url, {
+            state,
+            ...(decidedAt !== undefined ? { decidedAt } : {}),
+          } as Partial<Call>),
+        ],
+        pending: state === "pending" ? 1 : 0,
+        live: false,
+      }) as CuratorReview;
+    expect(keepDecided(at("queued", 1), at("pending")).calls[0].state).toBe(
+      "queued",
+    );
+    expect(keepDecided(at("applied", 1), at("queued", 1)).calls[0].state).toBe(
+      "applied",
+    );
+    /* Forward: queued lands, or fails. */
+    expect(keepDecided(at("queued", 1), at("applied", 1)).calls[0].state).toBe(
+      "applied",
+    );
+    expect(keepDecided(at("queued", 1), at("failed", 1)).calls[0].state).toBe(
+      "failed",
+    );
+    /* Review finding 4: a Retry (a newer decision) is queued over the
+     * failure it retries — and a read sent before the Retry, answered
+     * after it, never shows the older failure again. */
+    expect(keepDecided(at("failed", 1), at("queued", 2)).calls[0].state).toBe(
+      "queued",
+    );
+    const retried = at("queued", 2);
+    expect(keepDecided(retried, at("failed", 1))).toEqual(retried);
+    /* The retry fails in its turn: the newer failure shows. */
+    expect(keepDecided(retried, at("failed", 2)).calls[0].state).toBe("failed");
+  });
+
+  it("62k: the poll goes on after failed reads, more slowly, and stops when nothing is queued", async () => {
+    vi.useFakeTimers();
+    try {
+      expect([0, 1, 2, 3, 4, 9].map(queuedPollDelay)).toEqual([
+        2_000, 4_000, 8_000, 16_000, 30_000, 30_000,
+      ]);
+      const at = (state: string) =>
+        ({
+          calls: [
+            call("call_plan_2", PIE.url, {
+              state,
+              decidedAt: 1,
+            } as Partial<Call>),
+          ],
+          pending: 0,
+          live: false,
+        }) as CuratorReview;
+      /* Queued; then the editor restarts (a 502, then no answer at all);
+       * then it answers again, still queued; then landed. */
+      /* Plain answers, not undici's (their bodies may wait on timers). */
+      const ok = (review: CuratorReview) =>
+        ({ ok: true, status: 200, json: async () => review }) as Response;
+      const answers: (() => Response)[] = [
+        () => ok(at("queued")),
+        () => ({ ok: false, status: 502, json: async () => ({}) }) as Response,
+        () => {
+          throw new TypeError("Failed to fetch");
+        },
+        () => ok(at("queued")),
+        () => ok(at("applied")),
+      ];
+      const reads = vi.fn(async () => {
+        const next = answers.shift();
+        if (!next) throw new Error("read once too often");
+        return next();
+      });
+      vi.stubGlobal("fetch", reads);
+      const { result } = renderHook(() => useReview(JOB, "k", true));
+      /* Advance, then let each read's answer and its effects settle. */
+      const tick = async (ms: number) => {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+        for (let i = 0; i < 3; i += 1) {
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+          });
+        }
+      };
+      await tick(0);
+      expect(reads).toHaveBeenCalledTimes(1);
+      expect(result.current.review?.calls[0].state).toBe("queued");
+      await tick(2_000);
+      expect(reads).toHaveBeenCalledTimes(2);
+      /* The 502: the next read 4 s on, not never. */
+      await tick(3_999);
+      expect(reads).toHaveBeenCalledTimes(2);
+      await tick(1);
+      expect(reads).toHaveBeenCalledTimes(3);
+      /* No answer at all: 8 s on. */
+      await tick(8_000);
+      expect(reads).toHaveBeenCalledTimes(4);
+      expect(result.current.review?.calls[0].state).toBe("queued");
+      /* Answered again: back to every 2 s. */
+      await tick(2_000);
+      expect(reads).toHaveBeenCalledTimes(5);
+      expect(result.current.review?.calls[0].state).toBe("applied");
+      /* Nothing queued: no more reads. */
+      await tick(60_000);
+      expect(reads).toHaveBeenCalledTimes(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("62k: an Import whose job failed or was cancelled shows Failed with Retry, which queues it again", async () => {
+    const review: CuratorReview = {
+      calls: [
+        call("call_plan_2", PIE.url, {
+          state: "failed",
+          decidedAt: 1,
+          error: "cancelled: the job was cancelled",
+          importJob: "01JD62K0J0B000000000000002",
+        }),
+        call("call_plan_5", TART.url, {
+          state: "failed",
+          decidedAt: 1,
+          error: "import_failed: no recipe on the page",
+          importJob: "01JD62K0J0B000000000000005",
+        }),
+      ],
+      pending: 0,
+      live: false,
+    };
+    const posts: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: unknown, init?: RequestInit) => {
+        if (init?.method === "POST") posts.push(JSON.parse(String(init.body)));
+        return Response.json(review);
+      }),
+    );
+    render(
+      <ResultCards
+        id={JOB}
+        outcome={{
+          kind: "online",
+          subject: "fruit desserts",
+          count: 2,
+          proposed: [PIE, TART],
+          close: [],
+          had: [],
+        }}
+        headsUps={[]}
+        review={review}
+        cardReview={{ onReviewed() {} }}
+        held="held"
+        model="qwen3.5:9b"
+        live={false}
+        known={NOTHING_KNOWN}
+      />,
+    );
+    const pie = screen.getByRole("button", {
+      name: `Retry importing ${PIE.name}`,
+    });
+    expect(
+      screen.getByRole("button", { name: `Retry importing ${TART.name}` }),
+    ).toBeEnabled();
+    fireEvent.click(pie);
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toEqual({
+      decisions: [
+        { call: "call_plan_2", apply: true, retry: true, queue: true },
+      ],
+    });
+  });
+
   it("claims every spelling of a page, its pending one first", () => {
     const review: CuratorReview = {
       calls: [
@@ -966,7 +1182,7 @@ describe("a follow-up's held imports find their page's card (57d review 5)", () 
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toEqual({
       decisions: [
-        { call: "call_plan_2", apply: true },
+        { call: "call_plan_2", apply: true, queue: true },
         { call: "toolu_01", apply: false },
       ],
     });

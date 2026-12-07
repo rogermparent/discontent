@@ -48,6 +48,11 @@ export interface AgentToolContext {
    * model's (53g review): `web_search` reads its `page` only then.
    */
   plan?: true;
+  /**
+   * 62k: a held call applied outside a run (no `job`) — told the id of the
+   * import job its seat starts, as soon as that job's record exists.
+   */
+  onJob?: (job: string) => void;
 }
 /** A provider-side tool (Claude's web_search): declared, not run by us. */
 export interface ServerTool {

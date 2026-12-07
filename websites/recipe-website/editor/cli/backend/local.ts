@@ -170,13 +170,22 @@ export function createLocalBackend({
     run: SeatRun | undefined,
     { withCtx = true }: { withCtx?: boolean } = {},
   ) {
-    const { runSpec, runSpecInline } =
+    const { runSpec, runSpecInline, startSpec } =
       await import("../../controller/jobs/kinds");
     if (run?.job) {
       return runSpecInline(spec, {
         ...(withCtx ? { ctx } : {}),
         job: run.signal ? { ...run.job, signal: run.signal } : run.job,
       });
+    }
+    if (run?.onJob) {
+      /* 62k: a queued Import's job, named to its card as it starts. */
+      const started = await startSpec(spec, {
+        ...(withCtx ? { ctx } : {}),
+        ...(run.signal ? { signal: run.signal } : {}),
+      });
+      if (started.stored) run.onJob(started.job);
+      return started.done;
     }
     return runSpec(spec, {
       ...(withCtx ? { ctx } : {}),

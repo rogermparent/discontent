@@ -11,9 +11,12 @@
 #   drive.sh wait <run>                follow the run until it ends; its outcome
 #   drive.sh answer <run>              the answer, intent and plan outcome
 #   drive.sh review <run>              the held writes, one line each
-#   drive.sh approve <run> <call>…     apply those held calls (REAL WRITES)
-#   drive.sh retry <run> <call>…       retry imports that failed on a taken slug,
-#                                      saved at their retrySlug (REAL WRITES)
+#   drive.sh approve <run> <call>…     apply those held calls (REAL WRITES); an
+#                                      import is waited for here, not queued
+#                                      as /curator's Import queues it (62k)
+#   drive.sh retry <run> <call>…       retry imports that failed: on a taken
+#                                      slug saved at their retrySlug, any other
+#                                      failure as held (62k) (REAL WRITES)
 #   drive.sh suffix <run> <call>…      import pending ones whose slug is taken
 #                                      at their offerSlug (REAL WRITES)
 #   drive.sh note <run> <verdict> <text-file> [case,…]
