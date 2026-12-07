@@ -11,6 +11,9 @@
  *   with a number ("at least 25 g protein", "under 400 calories") is must
  *   wherever it is read from words (58h, Dh1: `nutrientNumbersMust`), and a
  *   page's own label is checked against it in code (`pageMeetsNutrient`).
+ * - 62j: a **quota** (`about: "set"`, "2 × standard") is how many of the
+ *   set are of a kind — neither must nor nice for any one recipe: its kind
+ *   (`kind`) is never read, and its chip has no Must toggle.
  *
  * The model reads an ask's wishes as short phrases; code settles the rest:
  * what each is about and, where it can read one, its value (`readWish`:
@@ -45,6 +48,11 @@ export const WISH_ABOUTS = [
   "count",
   /** 58e2: how many people a whole-day plan is for ("for 2"). */
   "people",
+  /**
+   * 62j: how many of the set are of a kind ("2 × standard", "at least two
+   * traditional recipes"): a quota over the recipes, never one each meets.
+   */
+  "set",
   "other",
 ] as const;
 export type WishAbout = (typeof WISH_ABOUTS)[number];
@@ -532,6 +540,79 @@ function countValue(words: string): WishValue | undefined {
   };
 }
 
+/** 62j: a quota's words as the online plan writes them: "2 × standard". */
+const QUOTA_TIMES = /^\s*(\d{1,2})\s*[×x]\s+(\S.*)$/i;
+
+/**
+ * 62j: a quota as a read says it — "at least two traditional recipes",
+ * "two non-standard recipes using the pan creatively", "2 vegetarian ones":
+ * a number, a kind of one to five words, a recipe noun, and what follows.
+ */
+const QUOTA_WORDS = new RegExp(
+  `^(?:(at least|exactly|only)\\s+)?${NUMBER}\\s+((?:(?!(?:recipes?|ones?|dish(?:es)?)\\b)[a-z0-9'-]+\\s+){1,5})(?:recipes?|ones?|dish(?:es)?)\\b\\s*(.*)$`,
+);
+
+/** What counts a quota's number when it is no kind: "2 cups", "3 days". */
+const QUOTA_NOT_KIND =
+  /^(?:cups?|tbsp|tsp|tablespoons?|teaspoons?|oz|ounces?|lbs?|pounds?|g|grams?|kg|ml|minutes?|mins?|hours?|days?|weeks?|nights?|people|persons?|servings?|portions?|meals?|ingredients?|steps?|calories?|kcal|of|to|or|more|less|fewer)\b/;
+
+/** At most this many characters a quota's kind keeps (`valueProblem`'s 40). */
+const QUOTA_KIND_MAX = 40;
+
+/** A kind cut to `QUOTA_KIND_MAX` at a word's end. */
+function quotaKind(words: string): string {
+  const text = words.replace(/\s+/g, " ").trim();
+  if (text.length <= QUOTA_KIND_MAX) return text;
+  const cut = text.slice(0, QUOTA_KIND_MAX + 1);
+  const space = cut.lastIndexOf(" ");
+  return (
+    space > 0 ? cut.slice(0, space) : cut.slice(0, QUOTA_KIND_MAX)
+  ).trim();
+}
+
+/**
+ * 62j: a quota over the set — "2 × standard" (the plan's own words, read on
+ * the text as written) or "at least two traditional recipes" (a read's, on
+ * the folded words) — as `{op, amount, item}`, the item its kind. A number
+ * that counts a unit ("2 cups", "3 days") or a kind past ten is none.
+ */
+function quotaValue(raw: string, words: string): WishValue | undefined {
+  const times = QUOTA_TIMES.exec(raw.replace(/\s+/g, " "));
+  const kind = (text: string) =>
+    fold(text)
+      .replace(/[^a-z0-9'\s-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  if (times) {
+    const amount = Number(times[1]);
+    const item = quotaKind(kind(times[2]));
+    return amount >= 1 && amount <= 10 && item && !QUOTA_NOT_KIND.test(item)
+      ? { op: "at least", amount, item }
+      : undefined;
+  }
+  const match = QUOTA_WORDS.exec(words);
+  if (!match) return undefined;
+  const amount = numberOf(match[2]);
+  const item = quotaKind(`${match[3]} ${match[4]}`);
+  if (!(amount >= 1 && amount <= 10) || !item || QUOTA_NOT_KIND.test(item)) {
+    return undefined;
+  }
+  return { op: match[1] === "at least" ? "at least" : "is", amount, item };
+}
+
+/**
+ * 62j: a wish's quota over the set — its number and kind — when it is one
+ * (`about: "set"`), else `undefined`.
+ */
+export function quotaOf(
+  text: string,
+): { amount: number; kind: string } | undefined {
+  const read = readWish(text);
+  return read.about === "set" && read.value?.amount && read.value.item
+    ? { amount: read.value.amount, kind: read.value.item }
+    : undefined;
+}
+
 const INGREDIENT_WITH =
   /^(?:uses?|using|includes?|including|with|made with|contains?|has|have|featuring|features?)\s+(.+)$/;
 const INGREDIENT_WITHOUT =
@@ -556,6 +637,11 @@ export function readWish(text: string): {
     .replace(/\s+/g, " ")
     .trim()
     .replace(/[.,]+$/, "");
+  /* 62j: "2 × standard" is a quota whatever its kind says. */
+  if (QUOTA_TIMES.test(text)) {
+    const quota = quotaValue(text, words);
+    if (quota) return { about: "set", value: quota };
+  }
   const nutrient = nutrientValue(words);
   /* "uses brown sugar" is an ingredient; "with at least 30 g protein" not
    * (58h review: a number only when it is the nutrient's). */
@@ -582,6 +668,9 @@ export function readWish(text: string): {
   if (people) return { about: "people", value: people };
   const count = countValue(words);
   if (count) return { about: "count", value: count };
+  /* 62j: "at least two traditional recipes" — how many of the set. */
+  const quota = quotaValue(text, words);
+  if (quota) return { about: "set", value: quota };
   const course = COURSE_WORD.exec(words);
   if (course && words.split(" ").length <= 4) {
     return { about: "course", value: { op: "is", item: COURSES[course[1]] } };
@@ -958,6 +1047,8 @@ export function askBoundMust(
     wish.kind === "nice" &&
     wish.by === "ask" &&
     wish.state !== "proposed-drop" &&
+    /* 62j: a quota over the set is never one each recipe meets. */
+    wish.about !== "set" &&
     !aboutTheSet?.(wish.text) &&
     boundInAsk(wish.text, ask, aboutTheSet)
       ? { ...wish, kind: "must" }
