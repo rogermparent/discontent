@@ -6,3 +6,11 @@
  */
 export const LINKED_MODES = ["auto", "off"] as const;
 export type LinkedMode = (typeof LINKED_MODES)[number];
+
+/**
+ * The `/new-recipe` form's (62a): `pick` reads the page and lists the
+ * recipes it links to, "already here" marked, for a person to tick — the
+ * ticked ones then import as one `import-list` job (`linked: true`).
+ * `auto` follows them in the form's own job, as before; `off` lists none.
+ */
+export type FormLinkedMode = LinkedMode | "pick";

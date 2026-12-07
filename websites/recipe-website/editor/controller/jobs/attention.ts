@@ -44,6 +44,10 @@ const KIND_WORDS: Record<string, [string, string]> = {
   inspect: ["inspect", "inspects"],
   "inspect-list": ["roundup read", "roundup reads"],
   "import-list": ["roundup import", "roundup imports"],
+  /* 62a: the roundup seats with `linked` — a recipe page's linked recipes
+   * (`displayKind`; never a stored kind). */
+  "inspect-linked": ["linked-recipe read", "linked-recipe reads"],
+  "import-linked": ["linked-recipe import", "linked-recipe imports"],
   "form-url": ["URL import", "URL imports"],
   "form-text": ["paste import", "paste imports"],
   "form-photo": ["photo import", "photo imports"],
@@ -62,6 +66,32 @@ const KIND_WORDS: Record<string, [string, string]> = {
   "nutrition-backfill": ["page-label backfill", "page-label backfills"],
 };
 
+/**
+ * The kind a person reads for a job (62a): the roundup seats run with
+ * `linked` — a recipe page's linked recipes, not a roundup — read as
+ * `inspect-linked` / `import-linked`; every other job as its own kind.
+ * The stored kind (`JobSummary.kind`, the API's and the CLI's) is never
+ * changed: only `/jobs`' words, icon and rounds use this.
+ */
+export function displayKind(kind: string, spec: unknown): string {
+  if (kind !== "inspect-list" && kind !== "import-list") return kind;
+  const record =
+    spec && typeof spec === "object" && !Array.isArray(spec)
+      ? (spec as { linked?: unknown; options?: unknown })
+      : undefined;
+  const options =
+    record?.options && typeof record.options === "object"
+      ? (record.options as { linked?: unknown })
+      : undefined;
+  if (kind === "inspect-list" && record?.linked === true) {
+    return "inspect-linked";
+  }
+  if (kind === "import-list" && options?.linked === true) {
+    return "import-linked";
+  }
+  return kind;
+}
+
 /** "URL import", "3 inspects". */
 export function kindWords(kind: string, count = 1): string {
   const [one, many] = KIND_WORDS[kind] ?? [kind, `${kind} jobs`];
@@ -79,7 +109,13 @@ export type KindFilter = "all" | "imports" | "inspects" | "curator" | "repo";
 
 /** Which of B's filters a kind falls under. */
 export function kindGroup(kind: string): Exclude<KindFilter, "all"> {
-  if (kind === "inspect" || kind === "inspect-list") return "inspects";
+  if (
+    kind === "inspect" ||
+    kind === "inspect-list" ||
+    kind === "inspect-linked"
+  ) {
+    return "inspects";
+  }
   if (kind === "reindex" || kind === "git-sync") return "repo";
   if (
     kind === "agent" ||

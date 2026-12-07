@@ -38,7 +38,8 @@ import type {
   InspectListResult,
 } from "../curation/importList";
 import type { FillResult } from "../curation/fillRecipe";
-import type { LinkedMode, LinkedScanResult } from "../curation/linkedImport";
+import type { LinkedScanResult } from "../curation/linkedImport";
+import type { FormLinkedMode } from "../curation/linkedMode";
 import type { NutritionBackfillResult } from "../curation/nutritionBackfill";
 import type { DetectChoicesResult } from "../llm/detectChoices";
 import type { GramsModelLine, GramsModelResult } from "../llm/gramsModel";
@@ -125,8 +126,11 @@ export type JobSpec =
     })
   /** `recipes inspect`, `/api/inspect`, MCP `page_inspect`. */
   | { kind: "inspect"; url: string; llm?: LlmMode; model?: ModelChoice }
-  /** A roundup's list (34f): CLI, API, MCP, the form's picker. */
-  | (CorpusSpec & { kind: "inspect-list"; url: string })
+  /**
+   * A roundup's list (34f): CLI, API, MCP, the form's picker; with
+   * `linked` (62a), the recipes a recipe page links to.
+   */
+  | (CorpusSpec & { kind: "inspect-list"; url: string; linked?: true })
   /** `options` as the seat's schema parsed them (`ImportListOptionsSchema`). */
   | (CorpusSpec & {
       kind: "import-list";
@@ -136,13 +140,15 @@ export type JobSpec =
   /**
    * The `/new-recipe` form's import: fills the form. Since 50e it may write
    * the recipes the page links to (its own commits) — only with the corpus
-   * named and `linked` not `off`; the form's own recipe is never written.
+   * named and `linked` `auto`; the form's own recipe is never written.
+   * 62a: `pick` (the form's) lists them, "already here" marked, and writes
+   * nothing — the ticked ones are an `import-list` job of their own.
    */
   | (Partial<CorpusSpec> & {
       kind: "form-url";
       url: string;
       llm?: LlmMode;
-      linked?: LinkedMode;
+      linked?: FormLinkedMode;
       /** 61a: the form's model control (Auto / Local / Claude). */
       model?: ModelChoice;
     })
@@ -496,7 +502,12 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
   },
   async "inspect-list"(spec, { ctx, job }) {
     const { inspectList } = await import("../curation/importList");
-    return inspectList(contextFor(spec, ctx), spec.url, { job });
+    return inspectList(
+      contextFor(spec, ctx),
+      spec.url,
+      { job },
+      spec.linked ? { linked: true } : {},
+    );
   },
   async "import-list"(spec, { ctx, job }) {
     const { importList } = await import("../curation/importList");
@@ -1344,9 +1355,14 @@ export function specWrites(spec: JobSpec): boolean {
     /* 59b: only `apply` writes. */
     case "nutrition-backfill":
       return spec.apply === true;
-    /* 50e: the recipes its page links to, unless the switch is off. */
+    /* 50e: the recipes its page links to, unless the switch is off; 62a:
+     * a pick list writes nothing (its picks are an import-list's). */
     case "form-url":
-      return !!spec.contentDirectory && spec.linked !== "off";
+      return (
+        !!spec.contentDirectory &&
+        spec.linked !== "off" &&
+        spec.linked !== "pick"
+      );
     case "form-batch":
     /* A merge commits; a rebuild writes no commit but replaces every index. */
     case "git-sync":

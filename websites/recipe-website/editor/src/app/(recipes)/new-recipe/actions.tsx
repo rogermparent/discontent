@@ -187,9 +187,11 @@ export async function importRecipeAction(
   if (typeof url !== "string" || !url) {
     return { message: "No URL provided", at };
   }
-  /* 50e: "Follow linked recipes" (on unless unticked): the job may write
-   * the recipes the page links to, so it names the corpus and its author. */
-  const linked = formData.get("linked") === "off" ? "off" : "auto";
+  /* 50e, 62a: "List linked recipes" (on unless unticked): the job lists
+   * the recipes the page links to, "already here" marked against the
+   * corpus — so it names the corpus — and imports none; the ticked ones are
+   * the pick list's own job. */
+  const linked = formData.get("linked") === "off" ? "off" : "pick";
   return startFormImport(
     {
       kind: "form-url",

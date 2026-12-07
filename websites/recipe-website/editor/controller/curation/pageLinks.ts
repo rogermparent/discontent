@@ -20,6 +20,8 @@ export function withLinkedLinks(
   applied: ApplyLlmResult,
   pageUrl: string,
   html: string,
+  /** 62a: the form's pick list takes more (`LINKED_PICK_MAX`, Da1). */
+  { max }: { max?: number } = {},
 ): ApplyLlmResult {
   const recipe = applied.recipe;
   if (applied.recipes || !recipe || recipe.partial) return applied;
@@ -31,6 +33,7 @@ export function withLinkedLinks(
       ...linkedLineTexts(recipe.ingredients),
       /* 46a: only a test's fixture host keeps its private links. */
       allowPrivateLinks: isTestAllowedUrl(pageUrl),
+      ...(max ? { max } : {}),
     });
     return linked.candidates.length || linked.skipped.length
       ? { ...applied, linked }

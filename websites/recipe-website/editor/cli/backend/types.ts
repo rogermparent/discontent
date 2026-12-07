@@ -388,7 +388,12 @@ export interface CuratorBackend {
    * A roundup page's recipes, `existing` marked (34f, D11). One request,
    * nothing written.
    */
-  inspectList(url: string, run?: SeatRun): Promise<InspectListResult>;
+  inspectList(
+    url: string,
+    run?: SeatRun,
+    /** 62a: list the recipes a recipe page links to instead. */
+    options?: { linked?: boolean },
+  ): Promise<InspectListResult>;
   /**
    * Import a roundup's picks one commit each, paced 15 s per site, at most
    * `limit` per call — the rest come back as `remaining` (34f, D11).

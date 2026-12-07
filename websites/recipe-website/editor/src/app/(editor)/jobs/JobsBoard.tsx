@@ -130,12 +130,22 @@ function KindIcon({ kind, className }: { kind: string; className?: string }) {
   ) {
     return <Sparkles {...props} />;
   }
-  if (kind === "inspect" || kind === "inspect-list") return <Eye {...props} />;
+  if (
+    kind === "inspect" ||
+    kind === "inspect-list" ||
+    kind === "inspect-linked"
+  ) {
+    return <Eye {...props} />;
+  }
   if (kind === "reindex") return <Database {...props} />;
   if (kind === "git-sync") return <RefreshCw {...props} />;
   if (kind.endsWith("-text")) return <ClipboardPaste {...props} />;
   if (kind.endsWith("-photo")) return <ImageIcon {...props} />;
-  if (kind === "form-batch" || kind === "import-list") {
+  if (
+    kind === "form-batch" ||
+    kind === "import-list" ||
+    kind === "import-linked"
+  ) {
     return <FileText {...props} />;
   }
   return <Link2 {...props} />;

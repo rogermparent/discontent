@@ -53,10 +53,15 @@ import {
   type ErrorObject,
 } from "recipe-editor/controller/curation/errors";
 import {
+  ParentLinesSchema,
   type ImportListResult,
   type ImportListTermResult,
   type InspectListResult,
 } from "recipe-editor/controller/curation/importList";
+import type { LinkedReport } from "recipe-editor/controller/curation/linkedImport";
+import { LLM_MODES } from "recipe-editor/controller/llm/mode";
+import { MODEL_CHOICES } from "recipe-editor/controller/llm/modelChoice";
+import type { LinkedLineMark } from "recipe-website-common/util/linkedLines";
 import { parseInput } from "recipe-editor/controller/curation/schema";
 import { corpusOf, startSpec } from "recipe-editor/controller/jobs/kinds";
 import { getJobView } from "recipe-editor/controller/jobs/views";
@@ -255,6 +260,107 @@ export async function importRoundupResult(
   } catch (error) {
     return failure(error);
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* 62a: the form's linked recipes, ticked and imported as a batch      */
+/* ------------------------------------------------------------------ */
+
+const LinkedImportInputSchema = z.strictObject({
+  /** The page whose links they are (`linkedPick.page`). */
+  url: z.string().trim().min(1),
+  picks: RoundupPicksSchema,
+  /** The form's reading of the page: the links and lines it listed. */
+  parentLines: ParentLinesSchema.optional(),
+  llm: z.enum(LLM_MODES).optional(),
+  model: z.enum(MODEL_CHOICES).optional(),
+});
+
+export type LinkedImportInput = z.input<typeof LinkedImportInputSchema>;
+
+export interface LinkedImportAnswer extends RoundupImportAnswer {
+  /** What each pick became, the lines that would link them, any notes. */
+  linked?: LinkedReport;
+  /** Those lines, for the form to rewrite and mark to keep or undo. */
+  linkedLines?: LinkedLineMark[];
+}
+
+/**
+ * Start importing up to `ROUNDUP_CHUNK` of a page's linked recipes: an
+ * `import-list` job with `linked` — each pick checked against the links the
+ * page yields (D6), the ones here already linked to, the rest imported one
+ * commit each. The form's recipe is never written: the answer's lines are
+ * the form's to apply, marked (D7: kept or undone before Save).
+ */
+export async function importLinkedAction(
+  raw: LinkedImportInput,
+): Promise<
+  RoundupJobStarted | RoundupJobAnswered<LinkedImportAnswer> | Failure
+> {
+  try {
+    const ctx = await context();
+    const input = parseInput(LinkedImportInputSchema, raw);
+    const { job, stored, done } = await startSpec(
+      {
+        kind: "import-list",
+        ...corpusOf(ctx),
+        url: input.url,
+        options: {
+          linked: true,
+          pick: input.picks.map(({ n, url }) => ({ n, url })),
+          limit: ROUNDUP_CHUNK,
+          /* D7 (62a review 2): the form never writes the page's recipe —
+           * not its reading, and not a stored copy of it (Da4's write is
+           * the CLI's, MCP's and HTTP's opt-in). */
+          writeParent: false,
+          ...(input.parentLines ? { parentLines: input.parentLines } : {}),
+          ...(input.llm ? { llm: input.llm } : {}),
+          /* 61a: the form's "Read with", chosen once for the job. */
+          ...(input.model ? { model: input.model } : {}),
+        },
+      },
+      { ctx },
+    );
+    if (!stored) {
+      return { job, answer: linkedAnswer(input.picks, await done) };
+    }
+    after(() =>
+      done.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return { job };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** What an ended linked chunk's job means for each pick, and the lines. */
+export async function importLinkedResult(
+  job: string,
+  picks: RoundupImportInput["picks"],
+): Promise<LinkedImportAnswer | Failure> {
+  try {
+    await context();
+    const chunk = parseInput(RoundupPicksSchema, picks);
+    const ended = await endedResult<ImportListResult>(job, "import-list");
+    if ("error" in ended) return ended;
+    return linkedAnswer(chunk, ended.result);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+function linkedAnswer(
+  chunk: RoundupPick[],
+  result: ImportListResult,
+): LinkedImportAnswer {
+  return {
+    ...chunkAnswer(chunk, result),
+    ...(result.linked ? { linked: result.linked } : {}),
+    ...(result.linkedLines?.length ? { linkedLines: result.linkedLines } : {}),
+  };
 }
 
 /** A chunk's picks against its job's result: the picker's answer. */
