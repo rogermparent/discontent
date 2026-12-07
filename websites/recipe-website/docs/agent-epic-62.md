@@ -732,7 +732,43 @@ v and x are the cases (and k when search is up).
   runs the Pioneer Woman's "Frito Chili Pie" and "Chili Mac and Cheese"
   both name chili, so the first still stays there; Df2 is what fixes x.
 
-**Tests.** `test/curatorOnlineMusts.test.ts` (13): the scratch-dough
+- **Df1-2 (review)** — when unsure, "unsure": never a false "lacks".
+  A bought line's qualifier must sit within three words before the dough
+  (`BOUGHT_LINE`; or a "bought" word — store-bought, refrigerated,
+  frozen, premade — right after it: "1 lb pizza dough, store-bought"),
+  what a line is for is struck first ("for (the|a) … crust", up to three
+  words between), and a line naming a leavening is never a bought
+  dough's: "1 (1/4 oz) package active dry yeast, for the pizza dough",
+  "1 can pizza sauce, spread on the crust", "1 package pepperoni, for
+  topping the crust" and "1 cup frozen butter, cubed, for a flaky crust"
+  buy nothing. Leavening also counts a sourdough discard, RapidRise or
+  quick-rise, a poolish, a biga, and "instant" standing alone (never
+  "instant coffee"). A scratch must's bought word counts only when a
+  negation governs it (within two words before it; six before "as an
+  ingredient") and it is about a dough (one follows within three words
+  with no "in", "on", "for" or "with" between, or the must says "from
+  scratch" or "homemade"); a bought word no negation governs means the
+  must is no scratch must at all: "uses store-bought pie crust, not
+  homemade", "store-bought dough is fine, no need to make your own" and
+  "no canned soup in the crust" leave the judge's word.
+- **Df2-1 (review)** — chili: after a can, a cup, a jar or leftovers,
+  "hot", "mild", "sweet" or "spicy" chili is the dish ("1 can Hormel hot
+  chili"); "chili verde" is the dish unless a sauce or salsa follows; a
+  counted chile with a knife's word after it ("1 large chile, seeded",
+  "1 chili, chopped") is a pepper. `subjectBoundMust` takes a wish naming
+  the food without leftover, cooked or canned as naming it ("uses chili"
+  already names "leftover chili"), and binds nothing the ask rules out
+  ("recipes with no chicken").
+- **Df3-1 (review)** — the ask's food words for one page a site
+  (`askFoodWords`) leave out how a dish is made: from, scratch, homemade,
+  made, make, no, not, store, shop, bought, own, premade. The rule that a
+  queued or read row is never replaced is `replacesSiteRow`, tested on
+  its own.
+
+**Tests.** `test/curatorOnlineMusts.test.ts` (13, and 11 more from the
+review: each false "lacks" line and constraint it named, the leavening
+words, chili's dish and pepper lines, `subjectBoundMust`'s twin and
+negation, `askFoodWords`, and `replacesSiteRow`'s settled rule): the scratch-dough
 reading on carlsbadcravings' lines and its counter-cases; chili on Taste
 of Home's and the Pioneer Woman's lines; `subjectBoundMust` on x's and
 k2's asks, a hedge, a choice; `titleNamesFood`; the smalls; and two

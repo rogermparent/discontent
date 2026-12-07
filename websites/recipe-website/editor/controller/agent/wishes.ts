@@ -969,6 +969,25 @@ export function askBoundMust(
 const ITEM_FRAMING =
   /\s+as\s+(?:an?\s+|the\s+)?(?:main\s+|key\s+)?ingredients?\b.*$|\s+ingredients?\s*$/;
 
+/** 62f review: a bound item that rules a food out ("with no chicken"). */
+const BOUND_NEGATION = /\b(?:no|not|nor|never|without)\b/i;
+
+/**
+ * 62f review: words of a food that say how it comes, not what it is — "uses
+ * chili" already names "leftover chili" (as `matchWords` stems them).
+ */
+const HOW_IT_COMES = new Set(
+  "leftover leftovers cooked canned extra remaining day-old"
+    .split(" ")
+    .flatMap((word) => [word, stemWord(word)]),
+);
+
+/** A food's words without how it comes; all of them when that is all. */
+function coreOf(words: readonly string[]): string[] {
+  const core = words.filter((word) => !HOW_IT_COMES.has(word));
+  return core.length > 0 ? core : [...words];
+}
+
 /**
  * 62f (Df2): the ask's own food, when it binds the subject to the recipe —
  * "Find 3 recipes … that use leftover chili as an ingredient, like chili
@@ -977,8 +996,10 @@ const ITEM_FRAMING =
  * (60b's patterns, `boundLists`): the model's read named only the dishes
  * of the examples (all nice), so nothing held a pick to the chili. Added
  * for each bound item that is one thing (not a choice: Db9), not about the
- * set (`aboutTheSet`), whose words are all the subject's, and that no wish
- * already names; never past `WISHES_MAX`.
+ * set (`aboutTheSet`), not negated ("with no chicken": 62f review), whose
+ * words are all the subject's, and that no wish already names — by its
+ * core words, how it comes aside ("uses chili" names "leftover chili":
+ * `HOW_IT_COMES`); never past `WISHES_MAX`.
  */
 export function subjectBoundMust(
   list: readonly Wish[],
@@ -994,6 +1015,8 @@ export function subjectBoundMust(
     for (const group of groups) {
       if (group.alternatives.length !== 1) continue;
       if (aboutTheSet?.(group.item)) continue;
+      /* 62f review: "recipes with no chicken" binds no "uses no chicken". */
+      if (BOUND_NEGATION.test(group.item)) continue;
       const text = group.alternatives[0]
         .replace(ITEM_FRAMING, "")
         .replace(/^\s*(?:a|an|the|some)\s+/, "")
@@ -1003,9 +1026,10 @@ export function subjectBoundMust(
       if (words.length === 0 || !words.every((word) => own.has(word))) {
         continue;
       }
+      const core = coreOf(words);
       const named = out.some((wish) => {
-        const have = new Set(matchWords(wish.text));
-        return words.every((word) => have.has(word));
+        const have = new Set(coreOf(matchWords(wish.text)));
+        return core.every((word) => have.has(word));
       });
       if (named || out.length >= WISHES_MAX) continue;
       let n = out.length + 1;

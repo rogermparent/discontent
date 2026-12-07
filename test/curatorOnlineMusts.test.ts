@@ -38,6 +38,7 @@ import {
   type AgentJobSpec,
 } from "../websites/recipe-website/editor/controller/agent/job";
 import {
+  askFoodWords,
   chiliConstraint,
   chiliVerdict,
   fitsChecks,
@@ -45,6 +46,7 @@ import {
   mustCheck,
   mustChecks,
   readableLines,
+  replacesSiteRow,
   scratchDoughConstraint,
   scratchDoughVerdict,
   type OnlineOutcome,
@@ -430,6 +432,218 @@ describe("the smalls (62f, Df4)", () => {
     ]) {
       expect(junkUrl(url), url).toBe(false);
     }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The review's findings: when unsure, "unsure" — never a false "lacks" */
+/* ------------------------------------------------------------------ */
+
+describe("62f review: a scratch page's own lines never read as a bought dough", () => {
+  it("reads a qualifier only within three words before the dough, and never a leavening's line", () => {
+    for (const line of [
+      "1 (1/4 oz) package active dry yeast, for the pizza dough",
+      "Dough: 1 (1/4-ounce) package active dry yeast",
+      "1 can pizza sauce, spread on the crust",
+      "1 package pepperoni, for topping the crust",
+      "1 cup frozen butter, cubed, for a flaky crust",
+    ]) {
+      /* A risen dough whose lines name yeast: "uses". */
+      expect(
+        scratchDoughVerdict(
+          { lines: [line, ...SCRATCH_LINES] },
+          { leavened: true },
+        ),
+        line,
+      ).toBe("uses");
+      /* A pastry's, with nothing bought: the judge's word. */
+      expect(
+        scratchDoughVerdict(
+          { lines: [line, "2 cups flour"] },
+          { leavened: false },
+        ),
+        line,
+      ).toBe("unsure");
+    }
+  });
+
+  it("still reads a bought dough, its qualifier before it or a bought word just after", () => {
+    for (const line of [
+      "1 13 oz. pkg. refrigerated pizza dough",
+      "1 tube (13.8 oz) refrigerated pizza crust",
+      "1 (8 oz) can refrigerated crescent dough",
+      "1 lb pizza dough, store-bought",
+      "1 refrigerated pie crust",
+    ]) {
+      expect(
+        scratchDoughVerdict(
+          { lines: [line, "2 cups flour"] },
+          { leavened: false },
+        ),
+        line,
+      ).toBe("lacks");
+    }
+  });
+
+  it("counts a sourdough discard, RapidRise, instant, a poolish and a biga as leavening", () => {
+    for (const line of [
+      "1/4 cup sourdough discard",
+      "1 packet RapidRise yeast",
+      "1 packet Rapid Rise",
+      "2 1/4 tsp instant",
+      "1 cup poolish (made the night before)",
+      "200 g biga",
+    ]) {
+      expect(
+        scratchDoughVerdict(
+          { lines: [line, "3 cups bread flour", "1 cup water"] },
+          { leavened: true },
+        ),
+        line,
+      ).toBe("uses");
+    }
+    /* "Instant" with a food after it is no leavening. */
+    expect(
+      scratchDoughVerdict(
+        { lines: ["1 tbsp instant coffee", "3 cups flour"] },
+        { leavened: true },
+      ),
+    ).toBe("lacks");
+  });
+});
+
+describe("62f review: a negation must govern the bought word (Df1-2)", () => {
+  it("reads no scratch must where the bought dough is asked for or allowed", () => {
+    for (const constraint of [
+      "uses store-bought pie crust, not homemade",
+      "store-bought dough is fine, no need to make your own",
+      "no canned soup in the crust",
+      "refrigerated pizza dough",
+    ]) {
+      expect(scratchDoughConstraint(constraint), constraint).toBe(false);
+      expect(mustCheck(constraint, "pizza pinwheels"), constraint).toBe(
+        undefined,
+      );
+    }
+  });
+
+  it("reads one where the negation governs it", () => {
+    for (const constraint of [
+      "no store-bought dough",
+      "doesn't use refrigerated dough",
+      "without any store-bought crust",
+      "no store-bought or frozen pie crust",
+      "homemade crust, not store-bought",
+      "not ones that just have pizza dough as an ingredient",
+    ]) {
+      expect(scratchDoughConstraint(constraint), constraint).toBe(true);
+    }
+  });
+});
+
+describe("62f review: chili the dish and chili the pepper", () => {
+  it("reads a can's or a cup's hot or mild chili, and chili verde, as the dish", () => {
+    for (const line of [
+      "1 can Hormel hot chili",
+      "1 can mild chili",
+      "2 cups leftover chili verde",
+    ]) {
+      expect(chiliVerdict({ lines: [line] }), line).toBe("uses");
+    }
+  });
+
+  it("reads a counted chile with a knife's word, a chile verde salsa and hot chilies as a pepper", () => {
+    for (const line of [
+      "1 large chile, seeded",
+      "1 chili, chopped",
+      "2 hot chilies",
+      "1 jar chile verde salsa",
+    ]) {
+      expect(chiliVerdict({ lines: [line] }), line).toBe("lacks");
+    }
+  });
+});
+
+describe("62f review: subjectBoundMust adds no twin and no negated food", () => {
+  const ASK =
+    "Find 3 recipes that use leftover chili as an ingredient, like chili mac";
+
+  it("takes a wish naming the food without leftover or cooked as naming it", () => {
+    const have = readWishes(["uses chili"], { by: "ask", kind: "must" });
+    expect(
+      subjectBoundMust(have, ASK, "leftover chili").map((wish) => wish.text),
+    ).toEqual(["uses chili"]);
+    /* With no such wish, it is added. */
+    expect(
+      subjectBoundMust([], ASK, "leftover chili").map((wish) => wish.text),
+    ).toEqual(["uses leftover chili"]);
+  });
+
+  it("never binds a food the ask rules out", () => {
+    expect(
+      subjectBoundMust([], "Find 3 chicken recipes with no chicken", "chicken"),
+    ).toEqual([]);
+    expect(
+      subjectBoundMust(
+        [],
+        "Find 3 chicken recipes with no chicken skin",
+        "chicken skin",
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("62f review: one page a site (Df3)", () => {
+  it("reads no how-it's-made word as the ask's food", () => {
+    const food = askFoodWords(
+      "pizza pinwheels",
+      [],
+      ["makes the pizza dough from scratch", "no store-bought dough"],
+    );
+    for (const word of ["from", "scratch", "homemade", "made", "store"]) {
+      expect(food, word).not.toContain(word);
+    }
+    expect(food).toContain("pizza");
+    expect(titleNamesFood("Homemade Granola From Scratch | A Site", food)).toBe(
+      false,
+    );
+    expect(
+      askFoodWords("homemade croquettes", [], ["homemade", "from scratch"]),
+    ).not.toContain("homemade");
+  });
+
+  it("never replaces a row already queued or read (settled)", () => {
+    const food = askFoodWords("Thanksgiving potato croquettes", [], []);
+    const turkey = { title: "Good Eats Roast Turkey | Food Network" };
+    const croquettes = "Loaded Potato Croquettes | Food Network";
+    /* Not yet queued: the row that names the food takes its place. */
+    expect(
+      replacesSiteRow({ index: 2, ...turkey }, croquettes, {
+        settled: 2,
+        food,
+      }),
+    ).toBe(true);
+    /* Queued or read (before `settled`): it stays. */
+    expect(
+      replacesSiteRow({ index: 1, ...turkey }, croquettes, {
+        settled: 2,
+        food,
+      }),
+    ).toBe(false);
+    /* A kept row that names the food, or a new one that names none: stays. */
+    expect(
+      replacesSiteRow(
+        { index: 3, title: "Potato Croquettes" },
+        "Loaded Potato Croquettes",
+        { settled: 0, food },
+      ),
+    ).toBe(false);
+    expect(
+      replacesSiteRow({ index: 3, ...turkey }, "Cranberry Sauce", {
+        settled: 0,
+        food,
+      }),
+    ).toBe(false);
   });
 });
 
