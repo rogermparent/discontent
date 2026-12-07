@@ -3875,7 +3875,16 @@ export function checkPicks(
     const n = boundedCount(item.n, shown);
     if (n === undefined || taken.has(n)) continue;
     taken.add(n);
-    const why = cleanText(item.why, 160);
+    /* 62j rerun: the judge's own group names ("for Group G1") never
+     * reach the answer; the answer says the person's groups itself. */
+    const why = cleanText(
+      typeof item.why === "string"
+        ? item.why
+            .replace(/\s*\(?\b(?:for |in |fits )?group\s+G?\d+\b\)?/gi, "")
+            .trim()
+        : item.why,
+      160,
+    );
     const meets =
       constraints.length > 0 ? checkMeets(item.meets, constraints) : undefined;
     const group = groups > 0 ? checkGroup(item.group, groups) : undefined;

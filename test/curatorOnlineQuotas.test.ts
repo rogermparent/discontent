@@ -744,6 +744,14 @@ describe("an equipment ask searches for the pan's uses (62j)", () => {
     expect(equipmentDishName("Traditional Osaka Takoyaki", takoPans)).toBe(
       "classic",
     );
+    /* The qwen rerun (2026-12-07, case y run 1): "fried" and "for" are
+     * classic words, so these are standard, not versions. */
+    for (const name of [
+      "Authentic Takoyaki (Japanese Fried Octopus Balls)",
+      "Original Recipe for Danish Aebleskiver",
+    ]) {
+      expect(equipmentDishName(name, takoPans), name).toBe("classic");
+    }
     /* Whether a text names the pan or its dish at all. */
     expect(namesEquipment("Takoyaki Pan Brownie Bites", takoPans)).toBe(true);
     expect(

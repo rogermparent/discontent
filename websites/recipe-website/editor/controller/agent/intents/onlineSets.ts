@@ -988,7 +988,7 @@ const CLASSIC_WORDS = new Set(
     "home-made best perfect favorite favourite grandma's grandmas mom's moms " +
     "mormor's christmas street food style the a an and with or of in recipe " +
     "recipes how to make made grilled filled jam sugar powdered apple apples " +
-    "applesauce sauce mayo mayonnaise bonito flakes aonori"
+    "applesauce sauce mayo mayonnaise bonito flakes aonori fried for"
   ).split(" "),
 );
 
