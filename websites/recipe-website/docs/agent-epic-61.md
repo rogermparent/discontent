@@ -15,7 +15,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** code closed 2026-12-05 (main `b6d32f96`; 61a #1, 61b #2). The workstation update is waiting for memory; the real check and the import cases run after it.
+**Now:** code closed 2026-12-05 (main `b6d32f96`; 61a #1, 61b #2); the real check ran 2026-12-06 (Claude import, Ask on Claude, cases e/j/k 6/9 → 62c, 62e); Auto under a running transcription is owed.
 
 ## Context
 
@@ -39,12 +39,12 @@ models.
 
 ## Roadmap
 
-| Phase      | Branch                   | Size | Status | What                                                                                                                                       |
-| ---------- | ------------------------ | ---- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 61a        | `agent/61a-import-model` | M–L  | ✅     | One model registry (`aiModels`, `modelFor`), Auto's busy look in code, Settings' default, and every import (form, CLI, HTTP, MCP) on it.   |
-| 61b        | `agent/61b-task-models`  | M    | ✅     | The other AI tasks on the same registry and one "other AI tasks" default; the pickers that exist move onto the shared list.                |
-| real check | —                        | —    | 📝     | After the merges: one import on Claude and one on Auto with the GPU held (never paused), Claude ≤ $0.20; the import cases (e, j, k) rerun. |
-| close-out  | —                        | —    | 📝     | Doc, CLAUDE.md, memory, the confirm page.                                                                                                  |
+| Phase      | Branch                   | Size | Status                                                       | What                                                                                                                                       |
+| ---------- | ------------------------ | ---- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 61a        | `agent/61a-import-model` | M–L  | ✅                                                           | One model registry (`aiModels`, `modelFor`), Auto's busy look in code, Settings' default, and every import (form, CLI, HTTP, MCP) on it.   |
+| 61b        | `agent/61b-task-models`  | M    | ✅                                                           | The other AI tasks on the same registry and one "other AI tasks" default; the pickers that exist move onto the shared list.                |
+| real check | —                        | ✅   | 📝 Auto with transcription running is owed (62's Close-out). | After the merges: one import on Claude and one on Auto with the GPU held (never paused), Claude ≤ $0.20; the import cases (e, j, k) rerun. |
+| close-out  | —                        | —    | 📝                                                           | Doc, CLAUDE.md, memory, the confirm page.                                                                                                  |
 
 Order: **61a** → **61b** → the workstation update and the real check →
 the close-out.
@@ -627,13 +627,29 @@ Code closed 2026-12-05 (main `b6d32f96`). The repo was recreated on
     - Ask's GPU probe ignored the request's signal.
     - Tidy's starting choice wasn't checked.
     - The pre-job check and the job disagreed on step uses.
-- **Still to run, after the workstation update:**
-  - The workstation update is queued in the heavy slot and has waited
-    hours for memory (under 4 GB free; it needs 6). The workstation runs
-    the pre-rewrite build until then.
-  - The real check: one import on Claude and one on Auto while
-    transcription holds the GPU, never pausing it, at Claude ≤ $0.20.
-  - The import cases e, j and k on qwen in a GPU window.
+
+### The real check (2026-12-06)
+
+The workstation update ran on 2026-12-06 (`BUILT_FROM` `1b4fdf90`, `/api/health` 200), so the workstation runs 61a and 61b.
+
+- **An import on Claude.** `recipes import https://sallysbakingaddiction.com/cranberry-spice-cookies/ --llm force --model claude --dry-run` against the workstation editor (a dry run: nothing written). Job `01M96XQ4NHZQ6AJ2HXRQ1TA6EP`: `model.choose` "choice claude · from request · use claude · model claude-sonnet-5 · reason Claude was chosen"; the reading 15/15 lines grounded in 11.3 s; 12,114 tokens in, 1,317 out, **$0.037** on the job. Half of that went to the linked follow-through, which sent two technique pages with no recipe data (room-temperature butter, …) to the model — picked up by 62a.
+- **Auto with the GPU held by transcription: not run yet.** The transcription lane was held (paused) all day, so no transcription process ran to make the GPU busy. A read-only probe of `gpuBusy` while qwen3.5:9b (5.9 GB, 100% GPU) served the cases below said _not busy_ — Ollama's own models don't count as others' VRAM and the queue wait stayed under 30 s — so an Auto import then would have read locally beside it (picked up by 62b's fit check). The Auto check runs when transcription next runs and is recorded in epic 62's Close-out.
+- **Ask on Claude** (backlog "Ask over the Claude API is untried"): three questions, `model: "claude"`, about 2,000 prompt tokens each, no write:
+
+  | Question                                              | Answer                                      | Time  |
+  | ----------------------------------------------------- | ------------------------------------------- | ----- |
+  | christmas cookies with molasses                       | `tag:christmas-cookies ingredient:molasses` | 6.0 s |
+  | something quick with chickpeas for a weeknight dinner | `ingredient:chickpeas tag:quick -tag:drink` | 4.3 s |
+  | a smoky mezcal cocktail                               | `mezcal-margarita OR ingredient:mezcal`     | 3.2 s |
+
+  The first two keep every word. The third is a miss: the search language's OR combines filters only, so the bare slug became required free text (slugs aren't indexed) and "smoky" was dropped; Ask's prompt says "OR and ( ) group alternatives" with no warning. Picked up by 62c.
+
+- **The import cases on qwen3.5:9b** (a GPU window, scratch clone at content `f4f80a83`, `--intent auto --repeat 3`): **e 2/3 · 75 s, j 3/3 · 46 s, k 1/3 · 30 s (6/9)**. SearXNG ran degraded in every run (brave suspended, duckduckgo on a CAPTCHA; 8 results a search). The three misses are code misses that a weak search exposes, picked up by 62e:
+  - e #3 (`01M96XZFXNDZ1AMFCAM4ZG1X2K`): 1 of 3 held — four of the six reads went to pages whose read name was close to Roger's own pulled pork (their search titles hid the dish: "Ree's Pulled Pork Recipe", "Best Pulled Pork {Oven or Slow Cooker}"), and the read cap ran out;
+  - k #2 (`01M96Y6YEHZEB0WWCM0B0G7EDM`): held a croquette with no potato because the model's "meets potatoes" (from "serve with mashed potatoes") stood unchecked;
+  - k #3 (`01M96Y81GXFMNRT5KF5WVW0CHA`): nothing held — "thanksgiving" counts as a food word, so history and calendar pages passed the junk filter and took four of the six reads.
+
+Claude spend for the whole check: about $0.04 for the import plus three Ask calls (well under the $0.20 budget).
 
 **Confirm page:** https://claude.ai/artifact/9M5P9PYCuaq3zD6GrmitDo (10
 rows). Three of them ask a question:
