@@ -86,6 +86,13 @@ export interface OnlineFollowUp {
   /** Every page it was shown, oldest first, once each. */
   shown: OnlineShown[];
   /**
+   * 62g (Dg3): the pages a run set aside unread as the same dish as a page
+   * it showed (each run's `alike`), oldest first, none shown or left out:
+   * a follow-up that adds a wish of its own weighs them again — it leaves
+   * out what was shown, not its unread twins.
+   */
+  twins?: OnlineShown[];
+  /**
    * The runs the conversation walked, newest first, down to its first
    * online ask (57d review 5): whose held imports were shown in it. A loop
    * run before that ask is another conversation's.
@@ -294,13 +301,55 @@ export async function onlineChain(
       return own ? shownOf(own, field) : [];
     });
   const leftOut = mergeShown(...oldestFirst("unfit"));
+  const shown = mergeShown(...oldestFirst("proposed"));
+  const twins = twinsOf(
+    [...runs].reverse().map((meta) => resultOf(meta).outcome),
+    shown,
+    leftOut,
+  );
   return {
     first,
     ...(read ? { read } : {}),
-    shown: mergeShown(...oldestFirst("proposed")),
+    shown,
     ...(leftOut.length > 0 ? { leftOut } : {}),
+    ...(twins.length > 0 ? { twins } : {}),
     jobs: walked.slice(0, reach),
   };
+}
+
+/**
+ * 62g (Dg3): the rows the runs' outcomes (oldest first) set aside as the
+ * same dish as a page they showed (`alike`, listed only beside a proposed
+ * twin), once each — never one shown or left out itself.
+ */
+export function twinsOf(
+  outcomes: readonly (Record<string, unknown> | undefined)[],
+  shown: readonly OnlineShown[],
+  leftOut: readonly OnlineShown[] = [],
+): OnlineShown[] {
+  const shownKeys = new Set(
+    shown.flatMap((item) => [
+      shownKey(item.url),
+      ...(item.finalUrl ? [shownKey(item.finalUrl)] : []),
+    ]),
+  );
+  const outKeys = new Set(leftOut.map((item) => shownKey(item.url)));
+  const twins = outcomes.flatMap((outcome) => {
+    const list = outcome?.alike;
+    return (Array.isArray(list) ? list : []).flatMap((item): OnlineShown[] =>
+      isObject(item) &&
+      typeof item.url === "string" &&
+      typeof item.name === "string" &&
+      isObject(item.like) &&
+      typeof item.like.url === "string" &&
+      shownKeys.has(shownKey(item.like.url)) &&
+      !shownKeys.has(shownKey(item.url)) &&
+      !outKeys.has(shownKey(item.url))
+        ? [{ url: item.url, name: item.name }]
+        : [],
+    );
+  });
+  return mergeShown(twins);
 }
 
 /**

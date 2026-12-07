@@ -942,6 +942,121 @@ files (701/701). The full suite and Playwright are CI's.
 - f03: when a site appears twice in the search results, the row that
   names your dish is the one read.
 
+## 62g — A follow-up keeps the dish's query; a twin weighed again
+
+From the qwen3.5:9b rerun after 62f (2026-12-06, search healthy again):
+e, j, k, k2, x 3/3; **v 0/3**. Case v's follow-up ("I'd like ones that
+have you make the pizza dough, not ones that just have pizza dough as an
+ingredient") read its wishes right and 62f's check rightly turned away the
+three pages it read (crescent, tube, Pillsbury dough), so it held nothing.
+Two causes, the same in all three runs (job `01M97BFFNC37W0FPFPQ4SD8M1D`
+read in full):
+
+- **The follow-up folded its wish words into the queries**: "pizza
+  pinwheels recipe dough scratch", "pizza pinwheels dough scratch recipe"
+  (and the same on Sally's). An engine reading the first word answered
+  pizza chains (Marco's, Domino's, Pizza Hut, Jet's); six reads went to
+  them, and the only pinwheel pages came from page 2 of that query.
+- **A twin set aside before it was read**: in the first ask,
+  butterwithasideofbread.com ("Pizza Pinwheels are made with homemade
+  dough", its snippet) was set aside unread as Taste of Home's twin, with
+  eleven other pinwheels; the follow-up, leaving out Taste of Home, never
+  met it again.
+
+### Results
+
+Branch `agent/62g-followup-query`. Code in `online.ts` and
+`onlineFollow.ts`; tests in `test/curatorOnlineMusts.test.ts`. No new
+case: v is the case.
+
+**What changed**
+
+- **No word of how it is made in a query (Dg1).** `queryTerm` drops every
+  `NOT_ASK_FOOD` word ("scratch", "homemade", "store-bought", "home-made":
+  `howMadeWord`) and gives a dough made from scratch
+  (`scratchDoughConstraint`) no modifier at all, so case v's follow-up
+  searches "pizza pinwheels recipe" as the first ask did. A follow-up
+  also asks that query's next results page up front (the first page's best
+  were shown), its rows read after the first page's; `mustChecks` sorts
+  what is read. The words pages say of a scratch must ("homemade dough",
+  or crust or pastry as the must names it: `mustPageWords`) are one search
+  for more — "pizza pinwheels homemade dough recipe" — after the subject's
+  next page and before "best …", inside `ONLINE_MORE_SEARCHES`.
+- **A snippet's hint orders the reads (Dg2).** With a scratch-dough must,
+  `scratchSnippetVerdict` reads each search row's title and snippet: a row
+  whose title names the subject and whose snippet says the dough is made
+  ("made with homemade dough", "dough made from scratch", "make your own
+  dough") is read first; one whose snippet names a bought one ("crescent
+  dough", "crescent rolls", "store-bought", "refrigerated", "puff pastry",
+  "Pillsbury", a tube) after the rest; both said, or neither, the search
+  order (`readingOrder`'s `rank`, `byRank`; a search for more's rows too).
+  Rows carry their snippet (`OnlineCandidate.snippet`, ≤ 300 characters).
+- **The unread twins of a page shown come back (Dg3).** `onlineChain`
+  gathers each online run's `alike` rows beside a page it showed
+  (`twinsOf`; never one shown or left out) as `OnlineFollowUp.twins`. A
+  follow-up that adds a wish of its own adds them as rows after its
+  searches' rows (a row its search found again keeps its snippet), each
+  through `consider`'s checks and the twin check against this run's kept
+  pages.
+
+**Decisions**
+
+- **Dg1** — a scratch-dough must is never a query modifier, and no
+  how-it's-made word is one; its page words are an extra search for more,
+  never a replacement for the subject's query. "uses store-bought pie
+  crust" (a bought crust asked for) searches "pie crust". A follow-up
+  always asks the subject's page 2 up front (when page 1 found anything),
+  not only when it adds a wish: its first page's best were shown.
+- **Dg2** — both of the brief's fixes are taken. The snippet is a hint
+  for the order, never a verdict: every page read is still judged on its
+  lines (62f). A hint to read first needs the title to name every word of
+  the subject, so a pizza chain's "dough made from scratch daily" never
+  jumps the queue; a bought hint needs no title. Only a scratch-dough must
+  orders by snippet; other musts keep the search order.
+- **Dg3** — the twins come back only for a follow-up that adds a wish of
+  its own (`addsWish`: one of its musts is among the read's `added`) —
+  the sign that the page shown may miss it; we can't know without reading
+  it. "2 more" adds none, so its twins of a shown page stay out (the
+  distinct-dish rule as before). The first turn is unchanged: a twin is
+  still set aside unread there. The snippet is not stored in `alike`, so
+  a twin its follow-up's search does not find again has no hint (rank 0).
+
+**Tests** (`test/curatorOnlineMusts.test.ts`, stand-in search, pages on
+127.0.0.1 and a stand-in model): `queryTerm` on case v's musts and the
+how-it's-made words, `mustPageWords`, `scratchSnippetVerdict` on the
+rerun's five snippets, `readingOrder` with a rank, `twinsOf`; and three
+runs of the ask and its follow-up — the follow-up searches "pizza
+pinwheels recipe" and its page 2 (no "scratch", "homemade" only in the
+one search for more), reads butterwithasideofbread's row first and holds
+it (case v's scorer matched, the ask's pick as `earlier`); on a degraded
+search that finds none of them, the first ask's twins are read (the
+Recipe Critic's, whose lines buy the dough, left out; Butter with a Side
+of Bread's held); a "2 more" follow-up reads no twin.
+
+**Gates run locally** (MemAvailable ≥ 7 GB, through `heavy.sh`):
+`pnpm --filter recipe-editor typecheck` clean; vitest on
+`curatorOnlineMusts`, `curatorOnlineFollow`, `curatorIntents`,
+`curatorOnlineSearch` (144/144) and `curatorOnlinePicks`,
+`curatorOnlineReads`, `curatorAutoApprove`, `curatorCases`,
+`curatorSearchFallback` (157/157). The full suite, the export `tsc` and
+Playwright are CI's. A `tsx` check of `queryTerm`, `mustPageWords`,
+`howMadeWord` and `scratchSnippetVerdict` on the rerun's rows gave the
+values the tests pin.
+
+**Roger to confirm**
+
+- g01: a follow-up never puts "from scratch", "homemade" or
+  "store-bought" in a web search; it searches the dish as your first ask
+  did (and the next page of results), then "… homemade dough" as one
+  search for more.
+- g02: a search result whose snippet says it makes its dough is read
+  first, and one that names crescent rolls, store-bought dough or puff
+  pastry is read last.
+- g03: a follow-up that adds a wish (not "2 more") looks again at the
+  pages the first search set aside as the same dish as the one it showed.
+- Open: a follow-up keeps the one-dish-once rule, so case v's follow-up
+  holds one pizza pinwheel even when three pages make their own dough.
+
 ## 62d — The confirm-page answers
 
 Built when Roger answers pages 60 and 61; the orchestrator reads their
