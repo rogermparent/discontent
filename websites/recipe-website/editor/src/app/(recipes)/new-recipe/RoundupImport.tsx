@@ -14,6 +14,7 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import type { InspectListResult } from "recipe-editor/controller/curation/importList";
 import {
   nextChunk,
+  pagesLine,
   progressLine,
   type RoundupOutcome,
   type RoundupPick,
@@ -138,12 +139,11 @@ export default function RoundupImport({
     (item) => selected.has(item.n) && (withTerm || !item.existing),
   );
 
-  const inspect = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const listPage = (target: string) => {
     startInspect(async () => {
       setError(null);
       setList(null);
-      const begun = await inspectRoundupAction(url);
+      const begun = await inspectRoundupAction(target);
       if ("error" in begun) {
         setError(begun.error.message);
         return;
@@ -177,6 +177,17 @@ export default function RoundupImport({
       setTotal(0);
       setWarnings(answer.result.warnings ?? []);
     });
+  };
+
+  const inspect = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    listPage(url);
+  };
+
+  /* 62l: "List page 2" lists the next page as a roundup of its own. */
+  const listNext = (next: string) => {
+    setUrl(next);
+    listPage(next);
   };
 
   const run = async (start: RoundupPick[]) => {
@@ -343,6 +354,23 @@ export default function RoundupImport({
           <h3 className="font-semibold">
             {list.title ?? list.url} · {list.items.length} recipes
           </h3>
+          {list.pages && (
+            <p
+              className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+              data-testid="roundup-pages"
+            >
+              {pagesLine(list.pages)}
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={inspecting || running}
+                onClick={() => listNext(list.pages!.next)}
+              >
+                List page {list.pages.page + 1}
+              </Button>
+            </p>
+          )}
           <SelectAllNone
             disabled={running}
             onAll={() =>
