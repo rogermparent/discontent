@@ -204,10 +204,14 @@ export async function agentAsk(
  * read-only token); nothing for any other run.
  */
 export function agentPickUpLine(
-  outcome: Pick<AgentRunOutcome, "job" | "continueWith" | "noContinueWhy">,
+  outcome: Pick<
+    AgentRunOutcome,
+    "job" | "continueWith" | "noContinueWhy" | "continueNote"
+  >,
 ): string | undefined {
   if (outcome.continueWith === "claude") {
-    return `stopped: GPU full — continue with Claude: recipes agent --run ${outcome.job} --claude`;
+    /* 62i review: an earlier pick-up that stopped on an error, said first. */
+    return `stopped: GPU full — ${outcome.continueNote ? `${outcome.continueNote} ` : ""}continue with Claude: recipes agent --run ${outcome.job} --claude`;
   }
   if (outcome.noContinueWhy) {
     return `stopped: GPU full — ${outcome.noContinueWhy}`;

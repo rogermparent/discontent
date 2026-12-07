@@ -73,6 +73,11 @@ export interface AgentRunInput {
 export interface AgentContinueOffer {
   continueWith?: "claude";
   noContinueWhy?: string;
+  /**
+   * 62i review: beside `continueWith` when an earlier pick-up of the run
+   * stopped on an error — "The Claude run (<id>) stopped: … — try again."
+   */
+  continueNote?: string;
 }
 
 export interface AgentStartResult {
@@ -148,6 +153,7 @@ export function agentOutcome(
     ...result,
     ...(view.continueWith ? { continueWith: view.continueWith } : {}),
     ...(view.noContinueWhy ? { noContinueWhy: view.noContinueWhy } : {}),
+    ...(view.continueNote ? { continueNote: view.continueNote } : {}),
     ...(view.meta.error && result.stopReason === undefined
       ? {
           failure: {

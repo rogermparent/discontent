@@ -31,6 +31,8 @@ export interface AgentRunPoll {
    */
   continueWith?: "claude";
   noContinueWhy?: string;
+  /** 62i review: an earlier pick-up stopped on an error — said beside the button. */
+  continueNote?: string;
   /** Still queued or running (true until the first answer says otherwise). */
   live: boolean;
   /** Read at least once. */
@@ -63,6 +65,7 @@ interface State {
   reviewNotes: ReviewNote[];
   continueWith?: "claude";
   noContinueWhy?: string;
+  continueNote?: string;
   live: boolean;
   loaded: boolean;
   error?: string;
@@ -163,6 +166,7 @@ export function useAgentRun(
         /* 62i: as the last read offers it. */
         continueWith: view.continueWith,
         noContinueWhy: view.noContinueWhy,
+        continueNote: view.continueNote,
         live: view.live,
         loaded: true,
       }));
@@ -255,6 +259,7 @@ export function useAgentRun(
       reviewNotes: state.reviewNotes,
       ...(state.continueWith ? { continueWith: state.continueWith } : {}),
       ...(state.noContinueWhy ? { noContinueWhy: state.noContinueWhy } : {}),
+      ...(state.continueNote ? { continueNote: state.continueNote } : {}),
       live: state.live,
       loaded: state.loaded,
       ...(state.error ? { error: state.error } : {}),

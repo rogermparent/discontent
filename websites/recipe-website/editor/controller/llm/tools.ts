@@ -328,9 +328,21 @@ interface WireMessage {
  * role merged (tool results are one user message of `tool_result` blocks),
  * an assistant turn from the Claude API replayed from `raw`, any other as
  * text and `tool_use` blocks.
+ *
+ * 62i review: a local model's call to a client tool named as one of the
+ * request's server tools (`served`, e.g. qwen's SearXNG `web_search` beside
+ * Claude's own) is not sent as a `tool_use` — the API may refuse a client
+ * call named like a declared server tool. The call and its result go as
+ * plain text notes instead (`localCallNote` before the turn's other calls,
+ * `localResultNote` after its `tool_result` blocks, which the API wants
+ * first).
  */
-export function claudeMessages(messages: AgentMessage[]): WireMessage[] {
+export function claudeMessages(
+  messages: AgentMessage[],
+  served: ReadonlySet<string> = new Set(),
+): WireMessage[] {
   const out: WireMessage[] = [];
+  const flattened = new Set<string>();
   const push = (
     role: WireMessage["role"],
     blocks: Record<string, unknown>[],
@@ -343,6 +355,8 @@ export function claudeMessages(messages: AgentMessage[]): WireMessage[] {
   for (const message of messages) {
     if (message.role === "user") {
       push("user", [{ type: "text", text: message.text }]);
+    } else if (message.role === "tool" && flattened.has(message.toolCallId)) {
+      push("user", [{ type: "text", text: localResultNote(message) }]);
     } else if (message.role === "tool") {
       push("user", [
         {
@@ -355,18 +369,55 @@ export function claudeMessages(messages: AgentMessage[]): WireMessage[] {
     } else if (message.raw?.api === "anthropic" && message.raw.content.length) {
       push("assistant", message.raw.content as Record<string, unknown>[]);
     } else {
+      /* The notes go before the turn's calls: a turn ends on its calls. */
+      const notes = message.toolCalls.filter((call) => served.has(call.name));
+      for (const call of notes) flattened.add(call.id);
       push("assistant", [
         ...(message.text ? [{ type: "text", text: message.text }] : []),
-        ...message.toolCalls.map((call) => ({
-          type: "tool_use",
-          id: call.id,
-          name: call.name,
-          input: isObject(call.input) ? call.input : {},
-        })),
+        ...notes.map((call) => ({ type: "text", text: localCallNote(call) })),
+        ...message.toolCalls
+          .filter((call) => !served.has(call.name))
+          .map((call) => ({
+            type: "tool_use",
+            id: call.id,
+            name: call.name,
+            input: isObject(call.input) ? call.input : {},
+          })),
       ]);
     }
   }
-  return withoutAbandonedServerCalls(out);
+  return withoutAbandonedServerCalls(
+    flattened.size > 0 ? out.map(withToolResultsFirst) : out,
+  );
+}
+
+/** A local model's call to a tool Claude serves itself (62i review), as text. */
+function localCallNote(call: AgentToolCall): string {
+  const input = isObject(call.input) ? JSON.stringify(call.input) : "{}";
+  return `(Earlier in this conversation, on the local model: called its own ${call.name} with ${input}.)`;
+}
+
+/** That call's result, as text: what the local model was sent (a trimmed result's stub). */
+function localResultNote(message: AgentToolResultMessage): string {
+  const what = message.isError ? "failed" : "returned";
+  return `(The local model's ${message.name} ${what}:)\n${toolResultText(message)}`;
+}
+
+/** A user message's `tool_result` blocks first, then its other blocks, each in order (the API's rule). */
+function withToolResultsFirst(message: WireMessage): WireMessage {
+  if (message.role !== "user") return message;
+  const results = message.content.filter(
+    (block) => block.type === "tool_result",
+  );
+  if (results.length === 0 || results.length === message.content.length)
+    return message;
+  return {
+    ...message,
+    content: [
+      ...results,
+      ...message.content.filter((block) => block.type !== "tool_result"),
+    ],
+  };
 }
 
 /**
@@ -517,6 +568,9 @@ function lastContainerRef(
 export function claudeToolsBody(request: ChatToolsRequest, config: LlmConfig) {
   const newer = !!request.newerWebTools && !!request.serverTools?.length;
   const tools = claudeTools(request.tools, request.serverTools, newer);
+  const served = new Set(
+    (request.serverTools ?? []).map((tool) => SERVER_TOOL_NAMES[tool.kind]),
+  );
   const container = newer ? lastContainer(request.messages) : undefined;
   return {
     model: config.model,
@@ -528,7 +582,7 @@ export function claudeToolsBody(request: ChatToolsRequest, config: LlmConfig) {
         cache_control: ANTHROPIC_CACHE_CONTROL,
       },
     ],
-    messages: withCacheBreakpoint(claudeMessages(request.messages)),
+    messages: withCacheBreakpoint(claudeMessages(request.messages, served)),
     ...(tools.length > 0 ? { tools } : {}),
     ...(request.effort && takesEffort(config.model)
       ? { output_config: { effort: request.effort } }

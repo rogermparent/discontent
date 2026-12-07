@@ -445,6 +445,19 @@ export async function startAgentRun(
       /* 62i: a pick-up asks what the stopped run asked, as it asked it —
        * so the follow-up rules read from the run *it* followed. */
       const picked = pickUp ? pickUpOf(earlier, prompt) : undefined;
+      /* 62i review: one pick-up per stopped run — another only after the
+       * last one ended in an error (a live one `continuable` refused). */
+      if (picked) {
+        const before = await latestPickUp(dir, runId);
+        if (before && !pickUpFailed(before)) {
+          throw withJob(
+            new JobLiveError(
+              `Run ${runId} was already continued with Claude in run ${before.id}: follow that one up instead.`,
+            ),
+            before.id,
+          );
+        }
+      }
       if (picked) prompt = picked.prompt;
       const follows = picked ? picked.follows : runId;
       const asked = picked ? picked.intent : input.intent;
@@ -696,7 +709,28 @@ async function offerFor(
 ): Promise<AgentContinueOffer> {
   const offer = continueOffer(meta, { scope });
   if (!offer.continueWith) return offer;
-  const picked = (await listJobs(dir).catch(() => [])).find((each) => {
+  const picked = await latestPickUp(dir, id);
+  if (!picked) return offer;
+  /* 62i review: a pick-up that stopped on an error leaves the way open —
+   * the button again, with what stopped it. */
+  if (pickUpFailed(picked)) {
+    const why = (picked.result as { error?: unknown } | undefined)?.error;
+    return {
+      ...offer,
+      continueNote: `The Claude run (${picked.id}) stopped: ${
+        typeof why === "string" && why.trim() ? why.trim() : "on an error"
+      } — try again.`,
+    };
+  }
+  return { noContinueWhy: `Continued with Claude in run ${picked.id}.` };
+}
+
+/** 62i review: the newest pick-up of run `id` on Claude (`spec.pickUp`), if any. */
+async function latestPickUp(
+  dir: string,
+  id: string,
+): Promise<JobMeta | undefined> {
+  const picks = (await listJobs(dir).catch(() => [])).filter((each) => {
     const spec = each.spec as
       { continues?: unknown; pickUp?: unknown } | undefined;
     return (
@@ -705,7 +739,16 @@ async function offerFor(
       spec.pickUp !== undefined
     );
   });
-  return picked
-    ? { noContinueWhy: `Continued with Claude in run ${picked.id}.` }
-    : offer;
+  /* Job ids are ULIDs: the newest sorts last. */
+  return picks.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).at(-1);
+}
+
+/** 62i review: whether a pick-up has ended in an error (a live one hasn't). */
+function pickUpFailed(meta: JobMeta): boolean {
+  if (LIVE_STATUSES.includes(meta.status)) return false;
+  if (meta.status === "failed" || meta.status === "interrupted") return true;
+  return (
+    (meta.result as { stopReason?: unknown } | undefined)?.stopReason ===
+    "error"
+  );
 }

@@ -1234,6 +1234,62 @@ job log and in `pnpm recipes agent`.
 The export `tsc` and Playwright (the new spec, in dev and production)
 are CI's.
 
+**Review fixes** (the orchestrator's review of `58c4e893`, no blockers)
+
+- **A local conversation's own web search goes to Claude as text** (Di4
+  amended). qwen's `web_search` is a client tool (SearXNG); on Claude
+  `web_search` is the server tool of that name, and a client `tool_use`
+  named like a declared server tool may be refused (400), so `--run <local
+id> --claude "more like that"` after a run that searched could fail on
+  its first turn. `claudeMessages` now takes the request's server-tool
+  names (`claudeToolsBody` passes them): a non-Claude turn's call to one of
+  them, and its result, go as text notes ("Earlier in this conversation,
+  on the local model: called its own web_search with {…}", "The local
+  model's web_search returned: …"). A call's note goes before the turn's
+  other calls, and a result's after the turn's `tool_result` blocks, which
+  the API wants first. Only declared server tools are flattened: the
+  curator's Claude run declares `web_search` alone, and its `web_fetch` is
+  a client tool, so a local `web_fetch` call still replays as a call (as
+  44a's test pins). Claude's own turns replay from `raw`, unchanged.
+- **One pick-up per stopped run.** `startAgentRun` refuses a second
+  pick-up of a run, inside its continue lock: `job_live` (409), naming
+  the pick-up ("Run X was already continued with Claude in run Y: follow
+  that one up instead."). A live one was already refused (`continuable`).
+  The exception is a pick-up that ended in an error (failed, interrupted,
+  or `stopReason: "error"`): the stopped run then offers the button again,
+  with `continueNote` above it ("The Claude run (Y) stopped: … — try
+  again."), and the CLI's hint says it too. A cancelled pick-up counts as
+  a pick-up.
+- **Focus after a failed click.** The button is its own component
+  (`src/curator/ContinueWithClaude.tsx`, with `continueLine`). A click that
+  fails gives focus back to the button once React has committed the
+  answer (55a's counter and effect), and the button is described by the
+  failure's alert (`aria-describedby`).
+- **Tests added:**
+  - `test/curatorPickUp.test.ts` (10 → 17):
+    - a second pick-up refused, 409, nothing more started or sent;
+    - a pick-up that failed (the stand-in Claude's 400) re-offers the
+      button with the note, a read token still gets neither, the retry
+      runs, and then no third;
+    - the CLI hint with the note;
+    - `POST /api/agent {runId, pickUp: true}` with a read token is 403
+      `forbidden` with no job started and nothing sent, a session's is
+      202, and a second 409;
+    - a local transcript with `web_search`, `recipe_search` and
+      `web_fetch`: no client call named as a declared server tool, the
+      other two replayed as calls, every `tool_result` first and answering
+      a call of the turn before; both server tools declared flattens both,
+      none flattens nothing.
+  - `test/curatorIntents.test.ts` (+3): a `mine` plan run through
+    `runAgentJob` ends `error` with `gpuFull` on its result and end record
+    when its reading of the ask finds the GPU full (one call, nothing
+    after), and when the judge does (`judgeRecipes` → `IntentRun.judge` →
+    `runIntentPlan`), with no outcome; any other failed judge call still
+    answers `done`.
+  - `test/curatorContinueClaude.test.tsx` (new, 3): focus back on the
+    button after a failed click (twice), `aria-describedby` the alert;
+    focus left alone on a start; the line and the note.
+
 **Roger to confirm**
 
 - i01: the button runs the same ask again on Claude as part of the same

@@ -12,6 +12,12 @@
 // on a full GPU rather than going on without it. The CLI's hint line, and
 // `--run <id> --claude` with no ask. Never a real model: `fetch` stubbed,
 // KEY a made-up string.
+//
+// 62i review: a local conversation's own `web_search` goes to Claude as
+// text, never as a client call beside Claude's server tool of that name;
+// one pick-up per stopped run, another only after one that stopped on an
+// error (said beside the button); a read token's pick-up is 403 and starts
+// nothing.
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "fs-extra";
 import { tmpdir } from "os";
@@ -19,6 +25,24 @@ import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
+
+/* `after()` outside Next (the route's test, as agentRoute.test.ts): each
+ * task kept, so a test can await the run. */
+const { afterTasks } = vi.hoisted(() => ({
+  afterTasks: [] as Promise<unknown>[],
+}));
+vi.mock("next/server", () => ({
+  after: (task: unknown) => {
+    afterTasks.push(
+      typeof task === "function"
+        ? Promise.resolve().then(task as () => unknown)
+        : (task as Promise<unknown>),
+    );
+  },
+}));
+
+const { POST: startRoute } =
+  await import("../websites/recipe-website/editor/src/app/api/agent/route");
 
 import { main } from "../websites/recipe-website/editor/cli/index";
 import { agentPickUpLine } from "../websites/recipe-website/editor/cli/commands/agent";
@@ -52,11 +76,22 @@ import {
 import { READ_ONLY_CLAUDE_WHY } from "../websites/recipe-website/editor/controller/llm/aiModels";
 import { memoryJobLog } from "../websites/recipe-website/editor/controller/jobs/log";
 import {
+  listJobs,
   readJobLog,
   readJobMeta,
   type JobMeta,
 } from "../websites/recipe-website/editor/controller/jobs/store";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
+import type {
+  AgentMessage,
+  ToolSpec,
+} from "../websites/recipe-website/editor/controller/agent/types";
+import { claudeToolsBody } from "../websites/recipe-website/editor/controller/llm/tools";
+import {
+  addTokenToUser,
+  writeUser,
+} from "../websites/recipe-website/editor/src/users";
+import { auth } from "./stub_auth.js";
 
 /** Not a real key: a made-up string shaped like one. */
 const KEY = "sk-ant-test-0000-not-a-real-key-62i";
@@ -89,9 +124,11 @@ beforeEach(async () => {
   vi.stubEnv("RECIPE_JOBS_FOLLOW_MS", "20");
   resetModelSizes();
   ctx = { contentDirectory };
+  afterTasks.length = 0;
 });
 
 afterEach(async () => {
+  await Promise.all(afterTasks);
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -125,7 +162,12 @@ interface ClaudeBody {
  * Ollama with nothing loaded and qwen3:8b at `WEIGHTS` on disk — its
  * `/api/chat` must never be asked — and the Claude API, answering words.
  */
-function stubServers() {
+function stubServers({
+  claudeFails = 0,
+}: {
+  /** 62i review: the first N Messages API calls answer 400 (not retried). */
+  claudeFails?: number;
+} = {}) {
   const ollama: string[] = [];
   const claude: ClaudeBody[] = [];
   vi.stubGlobal(
@@ -139,6 +181,18 @@ function stubServers() {
         });
       if (url === CLAUDE_URL) {
         claude.push(JSON.parse(String(init?.body)) as ClaudeBody);
+        if (claude.length <= claudeFails) {
+          return json(
+            {
+              type: "error",
+              error: {
+                type: "invalid_request_error",
+                message: "the stand-in refused this one",
+              },
+            },
+            400,
+          );
+        }
         return json({
           id: `msg_${claude.length}`,
           type: "message",
@@ -425,6 +479,313 @@ describe("Continue with Claude: the pick-up (62i)", () => {
     expect(withoutUnansweredAsk([ask], ASK)).toEqual([]);
     expect(withoutUnansweredAsk([ask, answer], ASK)).toEqual([ask, answer]);
     expect(withoutUnansweredAsk([ask], "another ask")).toEqual([ask]);
+  });
+});
+
+describe("one pick-up per stopped run (62i review)", () => {
+  it("refuses a second pick-up once one has run: 409 job_live, naming it", async () => {
+    const { claude } = stubServers();
+    const stopped = await stoppedRun();
+    const first = await startAgentRun(ctx, {
+      prompt: "",
+      runId: stopped,
+      pickUp: true,
+    });
+    await first.done;
+
+    await expect(
+      startAgentRun(ctx, { prompt: "", runId: stopped, pickUp: true }),
+    ).rejects.toMatchObject({
+      code: "job_live",
+      job: first.job,
+      message: expect.stringContaining(
+        `already continued with Claude in run ${first.job}`,
+      ),
+    });
+    /* Nothing more was started or sent. */
+    expect((await listJobs(dir)).map((meta) => meta.id).sort()).toEqual(
+      [stopped, first.job].sort(),
+    );
+    expect(claude).toHaveLength(1);
+  });
+
+  it("after a pick-up that stopped on an error, offers the button again, says why, and picks up again", async () => {
+    const { claude } = stubServers({ claudeFails: 1 });
+    const stopped = await stoppedRun();
+    const failed = await startAgentRun(ctx, {
+      prompt: "",
+      runId: stopped,
+      pickUp: true,
+    });
+    await failed.done;
+    const failedMeta = await readJobMeta(dir, failed.job);
+    expect(failedMeta?.result).toMatchObject({
+      stopReason: "error",
+      api: "anthropic",
+    });
+
+    const view = await getAgentRunView(stopped);
+    expect(view.continueWith).toBe("claude");
+    expect(view.noContinueWhy).toBeUndefined();
+    expect(view.continueNote).toMatch(
+      new RegExp(
+        `^The Claude run \\(${failed.job}\\) stopped: .*the stand-in refused this one.* — try again\\.$`,
+      ),
+    );
+    /* A read-only token still gets no button, and no note. */
+    const read = await getAgentRunView(stopped, { scope: "read" });
+    expect(read.continueWith).toBeUndefined();
+    expect(read.continueNote).toBeUndefined();
+
+    const again = await startAgentRun(ctx, {
+      prompt: "",
+      runId: stopped,
+      pickUp: true,
+    });
+    expect(again.continues).toBe(stopped);
+    await again.done;
+    expect((await readJobMeta(dir, again.job))?.result).toMatchObject({
+      stopReason: "done",
+      api: "anthropic",
+    });
+    expect(claude).toHaveLength(2);
+    /* Now picked up: no third. */
+    expect(await getAgentRunView(stopped)).toMatchObject({
+      noContinueWhy: `Continued with Claude in run ${again.job}.`,
+    });
+    expect((await getAgentRunView(stopped)).continueWith).toBeUndefined();
+    await expect(
+      startAgentRun(ctx, { prompt: "", runId: stopped, pickUp: true }),
+    ).rejects.toMatchObject({ code: "job_live", job: again.job });
+  });
+
+  it("says an earlier pick-up's error in the CLI's hint too", () => {
+    expect(
+      agentPickUpLine({
+        job: "01KRUN",
+        continueWith: "claude",
+        continueNote:
+          "The Claude run (01KPICK) stopped: overloaded — try again.",
+      }),
+    ).toBe(
+      "stopped: GPU full — The Claude run (01KPICK) stopped: overloaded — try again. continue with Claude: recipes agent --run 01KRUN --claude",
+    );
+  });
+});
+
+describe("POST /api/agent pickUp (62i review)", () => {
+  const EDITOR = "admin@nextmail.com";
+
+  function post(body: unknown, token?: string) {
+    return startRoute(
+      new Request("http://editor/api/agent", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+  }
+
+  it("a read token is 403 and starts nothing; a session's is 202, and a second 409", async () => {
+    const { claude } = stubServers();
+    const stopped = await stoppedRun();
+    await writeUser(contentDirectory, { email: EDITOR, password: "hashed" });
+    const read = await addTokenToUser(contentDirectory, EDITOR, "pick-read", {
+      scope: "read",
+    });
+
+    auth.mockReset();
+    auth.mockResolvedValue(null);
+    const refused = await post(
+      { prompt: "", runId: stopped, pickUp: true },
+      read,
+    );
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).error.code).toBe("forbidden");
+    expect((await listJobs(dir)).map((meta) => meta.id)).toEqual([stopped]);
+    expect(afterTasks).toHaveLength(0);
+    expect(claude).toEqual([]);
+
+    auth.mockResolvedValue({ user: { email: EDITOR } });
+    const accepted = await post({ prompt: "", runId: stopped, pickUp: true });
+    expect(accepted.status).toBe(202);
+    const started = (await accepted.json()) as { job: string };
+    await Promise.all(afterTasks);
+    expect((await readJobMeta(dir, started.job))?.spec).toMatchObject({
+      continues: stopped,
+      model: "claude",
+      pickUp: {},
+    });
+
+    const second = await post({ prompt: "", runId: stopped, pickUp: true });
+    expect(second.status).toBe(409);
+    expect((await second.json()).error.code).toBe("job_live");
+    expect(claude).toHaveLength(1);
+  });
+});
+
+describe("a local conversation moved to Claude (62i review)", () => {
+  const RECIPE_SEARCH: ToolSpec = {
+    name: "recipe_search",
+    description: "Search the recipes.",
+    inputSchema: { type: "object", properties: {} },
+  } as ToolSpec;
+  const WEB_FETCH: ToolSpec = {
+    name: "web_fetch",
+    description: "Read a page.",
+    inputSchema: { type: "object", properties: {} },
+  } as ToolSpec;
+  /** qwen's turns: its own (SearXNG) web_search, a recipe search, a page read. */
+  const LOCAL: AgentMessage[] = [
+    { role: "user", text: ASK },
+    {
+      role: "assistant",
+      text: "",
+      toolCalls: [
+        { id: "call_0", name: "web_search", input: { query: "lentil soup" } },
+        { id: "call_1", name: "recipe_search", input: { query: "soup" } },
+      ],
+    },
+    {
+      role: "tool",
+      toolCallId: "call_0",
+      name: "web_search",
+      content: '[{"title":"Red Lentil Soup","url":"https://example.com/s"}]',
+    },
+    {
+      role: "tool",
+      toolCallId: "call_1",
+      name: "recipe_search",
+      content: '{"recipes":[]}',
+    },
+    {
+      role: "assistant",
+      text: "",
+      toolCalls: [
+        {
+          id: "call_2",
+          name: "web_fetch",
+          input: { url: "https://example.com/s" },
+        },
+      ],
+    },
+    {
+      role: "tool",
+      toolCallId: "call_2",
+      name: "web_fetch",
+      content: "Red lentil soup: lentils, onion, cumin.",
+    },
+    { role: "assistant", text: "Try the red lentil soup.", toolCalls: [] },
+    { role: "user", text: "more like that" },
+  ];
+  const CLAUDE = {
+    url: "https://api.anthropic.com",
+    model: "claude-sonnet-5",
+    api: "anthropic" as const,
+    apiKey: KEY,
+  };
+
+  type Block = Record<string, unknown>;
+  const blocks = (body: ReturnType<typeof claudeToolsBody>) =>
+    (body.messages as { role: string; content: Block[] }[]).flatMap((message) =>
+      message.content.map((block) => ({ ...block, role: message.role })),
+    );
+
+  it("sends its own web_search as text beside Claude's server tool, and its other calls as calls", () => {
+    const body = claudeToolsBody(
+      {
+        system: "s",
+        messages: LOCAL,
+        tools: [RECIPE_SEARCH, WEB_FETCH],
+        serverTools: [{ kind: "web_search" }],
+      },
+      CLAUDE,
+    );
+    const sent = blocks(body);
+    const uses = sent.filter((block) => block.type === "tool_use");
+    /* No client call named as a server tool this request declares. */
+    expect(uses.map((block) => block.name)).toEqual([
+      "recipe_search",
+      "web_fetch",
+    ]);
+    expect(
+      sent
+        .filter((block) => block.type === "tool_result")
+        .map((block) => block.tool_use_id),
+    ).toEqual(["call_1", "call_2"]);
+    /* The search, and what it found, as text. */
+    const texts = sent
+      .filter((block) => block.type === "text")
+      .map((block) => String(block.text));
+    expect(texts).toContainEqual(
+      expect.stringMatching(
+        /local model: called its own web_search with \{"query":"lentil soup"\}/,
+      ),
+    );
+    expect(texts).toContainEqual(
+      expect.stringContaining(
+        '(The local model\'s web_search returned:)\n[{"title":"Red Lentil Soup"',
+      ),
+    );
+    /* Each turn's results come first in their message (the API's rule),
+     * every one answering a call in the turn before. */
+    const wire = body.messages as { role: string; content: Block[] }[];
+    wire.forEach((message, index) => {
+      if (message.role !== "user") return;
+      const kinds = message.content.map((block) => block.type);
+      const firstText = kinds.indexOf("text");
+      if (firstText >= 0) {
+        expect(kinds.slice(firstText)).not.toContain("tool_result");
+      }
+      const ids = new Set(
+        (wire[index - 1]?.content ?? [])
+          .filter((block) => block.type === "tool_use")
+          .map((block) => block.id),
+      );
+      for (const block of message.content) {
+        if (block.type === "tool_result") {
+          expect(ids.has(block.tool_use_id)).toBe(true);
+        }
+      }
+    });
+    expect(wire[1].content[0]).toMatchObject({ type: "text" });
+    expect(wire[2].content.map((block) => block.type)).toEqual([
+      "tool_result",
+      "text",
+    ]);
+  });
+
+  it("flattens whichever server tools the request declares, and nothing without one", () => {
+    const both = blocks(
+      claudeToolsBody(
+        {
+          system: "s",
+          messages: LOCAL,
+          tools: [RECIPE_SEARCH],
+          serverTools: [{ kind: "web_search" }, { kind: "web_fetch" }],
+        },
+        CLAUDE,
+      ),
+    );
+    expect(
+      both.filter((block) => block.type === "tool_use").map((b) => b.name),
+    ).toEqual(["recipe_search"]);
+    const none = blocks(
+      claudeToolsBody(
+        {
+          system: "s",
+          messages: LOCAL,
+          tools: [RECIPE_SEARCH, WEB_FETCH],
+        },
+        CLAUDE,
+      ),
+    );
+    expect(
+      none.filter((block) => block.type === "tool_use").map((b) => b.name),
+    ).toEqual(["web_search", "recipe_search", "web_fetch"]);
   });
 });
 

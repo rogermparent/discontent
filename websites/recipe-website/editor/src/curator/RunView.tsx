@@ -55,6 +55,7 @@ import {
   type AskSegment,
 } from "recipe-editor/controller/agent/runSummary";
 import { dollarText } from "recipe-editor/controller/llm/cost";
+import { ContinueWithClaude } from "./ContinueWithClaude";
 import type { TranscriptEnd } from "recipe-editor/controller/agent/transcript";
 import {
   describeWaiting,
@@ -199,20 +200,6 @@ function useRunChanges(
   return state && (state.id === id || (!!carryFrom && state.id === carryFrom))
     ? state.changes
     : undefined;
-}
-
-/**
- * 62i: what "Continue with Claude" does, beside it: the same ask on this
- * editor's Claude, from here, at its cap; its changes held as these were.
- */
-export function continueLine(claude?: CuratorModelOption): string {
-  return [
-    `Asks the same again on ${claude?.name ?? "Claude"}, picking up this conversation`,
-    ...(claude?.maxCostUsd !== undefined
-      ? [`stops at ${dollarText(claude.maxCostUsd)}`]
-      : []),
-    "its changes wait for you, as this run's would have",
-  ].join(" · ");
 }
 
 /** A model id as the page names it: "Claude Sonnet 5", "qwen3:8b". */
@@ -551,6 +538,8 @@ export function RunView({
   claude?: CuratorModelOption;
 }) {
   const router = useRouter();
+  /* 62i review: a failed "Continue with Claude" click's alert, describing the button. */
+  const continueErrorId = useId();
   const { meta, live, loaded, records } = poll;
   const conversation = useMemo(
     () => buildConversation(records, { live }),
@@ -1140,23 +1129,13 @@ export function RunView({
           shownHere &&
           poll.continueWith === "claude" &&
           onContinueWithClaude && (
-            <div
-              data-testid="curator-continue-claude"
-              className="flex flex-wrap items-center gap-x-3 gap-y-1.5"
-            >
-              <Button
-                type="button"
-                size="sm"
-                disabled={continuing}
-                onClick={() => void onContinueWithClaude()}
-              >
-                <Cloud aria-hidden />
-                {continuing ? "Starting…" : "Continue with Claude"}
-              </Button>
-              <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
-                {continueLine(claude)}
-              </p>
-            </div>
+            <ContinueWithClaude
+              onContinue={onContinueWithClaude}
+              continuing={continuing}
+              {...(claude ? { claude } : {})}
+              {...(poll.continueNote ? { note: poll.continueNote } : {})}
+              {...(continueError ? { errorId: continueErrorId } : {})}
+            />
           )}
         {ended && shownHere && poll.noContinueWhy && (
           <p
@@ -1168,7 +1147,9 @@ export function RunView({
         )}
         {continueError && (
           <p
+            id={continueErrorId}
             role="alert"
+            data-testid="curator-continue-error"
             className="border-l-2 border-destructive pl-2 text-sm"
           >
             {continueError}
