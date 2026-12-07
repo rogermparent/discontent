@@ -8,6 +8,7 @@
  * `--pick <remaining>` continues.
  */
 import { UsageError } from "../../controller/curation/errors";
+import { pagesNote } from "../../controller/roundupPicker";
 import type { ImportListResult, InspectListResult } from "../backend/types";
 import { formatLlm, formatWarnings } from "../output";
 import {
@@ -84,6 +85,8 @@ export const inspectListCommand: CommandDef<InspectListResult> = {
         (item) =>
           `  ${String(item.n).padStart(width)}. ${item.name}  ${item.url}${item.existing ? `  [existing: ${item.existing}]` : ""}`,
       ),
+      /* 62l: a category page goes on; only this page was read. */
+      result.pages ? pagesNote(result.pages) : undefined,
       ...formatWarnings(result.warnings),
     ]
       .filter(Boolean)

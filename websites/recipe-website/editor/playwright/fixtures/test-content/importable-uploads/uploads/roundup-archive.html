@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- 62l: a category page, shaped as Sally's is: a grid of post cards, no
+     article body, SEO data that names no list (a CollectionPage), a header
+     and footer with cards of their own, and a page 2 (`?paged=2`: this same
+     file again — the uploads route ignores the query). import-roundup.spec.ts
+     lists its three cards, then "List page 2". -->
+<html lang="en">
+  <head>
+    <title>Picker Dishes Archives | Fixture</title>
+    <link rel="next" href="/uploads/roundup-archive.html?paged=2" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [{ "@type": "CollectionPage", "name": "Picker Dishes" }]
+      }
+    </script>
+  </head>
+  <body class="archive category">
+    <header class="site-header">
+      <article>
+        <h3><a href="/uploads/picker-pie.html">Featured: Picker Pie</a></h3>
+      </article>
+    </header>
+    <main>
+      <h1>Picker Dishes</h1>
+      <article class="post">
+        <a href="/uploads/picker-soup.html"><img src="/uploads/recipe-imported-image-566x566.png" alt="" /></a>
+        <h3><a href="/uploads/picker-soup.html">Picker Soup</a></h3>
+      </article>
+      <article class="post">
+        <a href="/uploads/picker-stew.html"><img src="/uploads/recipe-imported-image-566x566.png" alt="" /></a>
+        <h3><a href="/uploads/picker-stew.html">Picker Stew</a></h3>
+      </article>
+      <article class="post">
+        <a href="/uploads/picker-salad.html"><img src="/uploads/recipe-imported-image-566x566.png" alt="" /></a>
+        <h3><a href="/uploads/picker-salad.html">Picker Salad</a></h3>
+      </article>
+      <nav class="pagination">
+        <a href="/uploads/roundup-archive.html" aria-current="page">1</a>
+        <a href="/uploads/roundup-archive.html?paged=2">2</a>
+      </nav>
+    </main>
+    <footer>
+      <article>
+        <h3><a href="/uploads/picker-bread.html">Popular: Picker Bread</a></h3>
+      </article>
+    </footer>
+  </body>
+</html>
