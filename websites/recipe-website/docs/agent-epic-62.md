@@ -2298,10 +2298,25 @@ groupLines.ts`). With no ingredient list code can read (no card, no
 - n03: the model groups only when the page has no card the code can read.
   A card listing its ingredients flat gets no model.
 
-**Gates** — local: `pnpm --filter recipe-editor typecheck` clean;
-`pnpm exec vitest run test/addGroups.test.ts test/jobs.test.ts` 65/65.
-The full suite, the export `tsc` and Playwright are listed with the
-review report.
+**Gates** (local, through the heavy slot):
+
+- `pnpm --filter recipe-editor typecheck` and `pnpm --filter
+recipe-website exec tsc --noEmit`: clean.
+- `pnpm exec vitest run`: 5951/5952. The one failure,
+  `queue.test.ts`'s "holds a site's gap from the previous holder's
+  release", is a timing test under load; it passed 39/39 alone.
+- Playwright in Docker, production: `add-groups.spec` 2/2 (after a fix to
+  its own assertions: a step has a `name` field too, so a group is told
+  by its nested `instructions[i].instructions[j].text`);
+  `edit-form-frame.spec` (the `new-recipe-imported.png` baseline
+  unmoved) and `fill-gaps.spec` 11/11.
+- Playwright in Docker, `next dev`: `add-groups.spec` 2/2, the first
+  flaky — the import's first run compiles before it answers, past 5 s;
+  that wait is 30 s now.
+
+**Trap** — a step row has an `instructions[i].name` input as a group
+does. A spec tells a group by its nested
+`instructions[i].instructions[j].text`.
 
 **Tests** — `test/addGroups.test.ts` (made-up fixtures in
 `test/fixtures/groups/`: WPRM, Tasty, a plain card, a flat Mediavine card,

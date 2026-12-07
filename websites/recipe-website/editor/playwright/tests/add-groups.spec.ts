@@ -47,14 +47,20 @@ test.describe("Add groups from the source (62n)", () => {
     await importButton.click();
 
     const form = page.locator("#recipe-form");
+    /* An import job: under `next dev` its first run compiles first. */
     await expect(form.locator('[name="name"]')).toHaveValue(
       "Grouped Lemon Tart",
+      { timeout: 30_000 },
     );
     /* The import came in flat, as the page's recipe data has it. */
     await expect(
       form.locator('[name="ingredients[0].ingredient"]'),
     ).toHaveValue(FLOUR);
-    await expect(form.locator('[name="instructions[0].name"]')).toHaveCount(0);
+    /* A step's own fields, not a group's (a step has a `name` too). */
+    await expect(form.locator('[name="instructions[0].text"]')).toHaveCount(1);
+    await expect(
+      form.locator('[name="instructions[0].instructions[0].text"]'),
+    ).toHaveCount(0);
 
     /* Where the import's result shows: what the card groups, at hand. */
     const strip = page.getByTestId("add-groups");
@@ -94,6 +100,9 @@ test.describe("Add groups from the source (62n)", () => {
     await expect(form.locator('[name="instructions[1].name"]')).toHaveValue(
       "Filling",
     );
+    await expect(
+      form.locator('[name="instructions[1].instructions[1].text"]'),
+    ).toHaveCount(1);
 
     await axeClean(page);
 
@@ -189,7 +198,10 @@ test.describe("Add groups from the source (62n)", () => {
       .getByRole("button", { name: "Undo the steps groups" })
       .click();
     await expect(page.getByTestId("groups-mark-instructions")).toHaveCount(0);
-    await expect(form.locator('[name="instructions[0].name"]')).toHaveCount(0);
+    await expect(
+      form.locator('[name="instructions[0].instructions[0].text"]'),
+    ).toHaveCount(0);
+    await expect(form.locator('[name="instructions[3].text"]')).toHaveCount(1);
     await expect(
       form.locator('[name="ingredients[0].ingredient"]'),
     ).toHaveValue("For the crust:");
