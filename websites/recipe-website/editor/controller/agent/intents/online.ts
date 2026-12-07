@@ -49,7 +49,13 @@
  *    "enough" (`fitsAsked`): the searches for more and their reads go on
  *    until N pages fit, or the reads run out; a video is still read only
  *    while the pages read are fewer than N (review: its stand-in reads are
- *    outside the cap).
+ *    outside the cap). 62e (De1): a read that gave no recipe you don't
+ *    have — no recipe on the page, a read name close to yours, already
+ *    yours by the address it ended at — gives its place back too, up to
+ *    `ONLINE_UNUSABLE_FREE`; and a search title is checked against yours
+ *    without its dressing too (`bareTitleDish`, De2: "Ree's", "{Oven or
+ *    Slow Cooker}", "… Recipe is Outstanding"), so such a page is seldom
+ *    read at all.
  * 6. **The model picks N** with a one-line reason each, from the pages read;
  *    its answer is checked (a number it was shown, once each, at most N).
  *    53e (De4): when the ask names constraints, the model gets them,
@@ -59,7 +65,9 @@
  *    meets and misses. 53g (Dg5): a constraint that names an ingredient
  *    pages list ("potatoes") is read from each page's name and ingredient
  *    lines, not the model's word, and a page that names more of them goes
- *    first (56e, De3: also when the pick only checks, not chooses).
+ *    first (56e, De3: also when the pick only checks, not chooses) — 62e
+ *    (De3): on every page with ingredient lines, whether or not another
+ *    page lists it.
  * 7. **Held imports** — `recipe_import` × N through the bridge's held branch
  *    (D3), each dry run without notes learning (Db4); a page whose dry run
  *    fails gives way to a page of its dish that was set aside (53e review,
@@ -102,7 +110,11 @@
  *   give fewer fits than asked: its links through 34f's `page_inspect_list`,
  *   each read and checked as a search result is (Dg5);
  * - results that were mostly junk are `searchJunk`, said as a search that
- *   failed, never "none new" (Dg2).
+ *   failed, never "none new" (Dg2);
+ * - 62e (De4): a holiday in the subject ("Thanksgiving croquettes") is no
+ *   food word; review (De4-1): the subject is searched as said, and its
+ *   dish first ("croquettes Thanksgiving recipe", `subjectQueries`) is the
+ *   first search for more, in place of the first query's next page.
  */
 import {
   closeDishName,
@@ -111,6 +123,7 @@ import {
   nameWords,
 } from "recipe-website-common/util/closeRecipeName";
 import { fold } from "recipe-website-common/util/fold";
+import { toName } from "recipe-website-common/util/ingredientNames";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import { withoutNotesLearning } from "../../llm/agentContext";
@@ -152,16 +165,19 @@ import {
   junkUrl,
   namedDishes,
   roundupsToFollow,
+  subjectQueries,
 } from "./onlineSearch";
 import type { IntentRun } from "./runner";
 import {
   askedCount,
+  bareTitleDish,
   boundedCount,
   cleanList,
   cleanText,
   closeTo,
   hostOf,
   looksLikeRoundup,
+  METHOD_WORDS,
   notRecipeFile,
   notRecipeHost,
   titleDish,
@@ -189,6 +205,19 @@ export const ONLINE_DEFAULT_COUNT = 3;
  * `ONLINE_INSPECT_MAX + ONLINE_REFUSED_FREE` pages.
  */
 export const ONLINE_REFUSED_FREE = 3;
+
+/**
+ * 62e (De1): reads that came back with no recipe you don't have — a page
+ * with no recipe on it (`partial`, or no name), one whose read name is
+ * close to yours, or one already yours (or shown before) by the address it
+ * ended at — that do not count against `ONLINE_INSPECT_MAX` either. Case e's
+ * 2026-12-06 rerun spent four of its six reads on pages whose read name was
+ * close to Roger's own pulled pork and one on a page with no recipe; case
+ * k's spent four on history and calendar pages. Past this many they count
+ * again, so a run asks at most `ONLINE_INSPECT_MAX + ONLINE_REFUSED_FREE +
+ * ONLINE_UNUSABLE_FREE` pages in its counted reads.
+ */
+export const ONLINE_UNUSABLE_FREE = 4;
 
 /**
  * 56e (De2): the words of a `page_inspect` error that fetched nothing —
@@ -326,6 +355,7 @@ export const ONLINE_PICK_MEETS_SCHEMA = {
 export const ONLINE_PICK_MEETS_SYSTEM = [
   ONLINE_PICK_SYSTEM,
   'The ask names what the recipes must meet, lettered (A, B, …). Prefer pages that meet more of them, judged from each page\'s ingredients and description. Each pick also has "meets": the letters it meets, only as far as the page shows ([] when none).',
+  'An ingredient the ask names is met only when the page\'s Ingredients list it: never because the description serves the dish with it or beside it ("serve with mashed potatoes" is no potato in the recipe).',
 ].join("\n");
 
 /** 53e (De2): the pick's line when the ask wants the recipes to differ. */
@@ -631,21 +661,6 @@ const CATEGORY_WORDS = new Set(
   ).split(" "),
 );
 
-/**
- * 53g review: how the recipe is cooked, never an ingredient line ("slow
- * cooker", "crock pot", "instant pot", "air fryer", "oven", "grilled").
- */
-const METHOD_WORDS = new Set(
-  (
-    "cooker crock crockpot pot instant instantpot instapot pressure air " +
-    "airfryer fryer oven grill grilled grilling smoker smoked smoking " +
-    "bake baked baking fry fried frying roast roasted roasting braise " +
-    "braised braising slow sous vide skillet stovetop stove sheet pan " +
-    "microwave bbq barbecue barbecued broil broiled steam steamed " +
-    "poach poached saute sauteed dutch cast iron campfire"
-  ).split(" "),
-);
-
 /** A word's singular, roughly ("potatoes" → "potato", "berries" → "berry"). */
 function singular(word: string): string {
   if (/oes$/.test(word)) return word.slice(0, -2);
@@ -709,46 +724,134 @@ function wordPattern(word: string): string {
 const DERIVED_WORDS =
   "starch|flour|chips?|crisps?|vinegar|sauce|broth|stock|powder|extract|bouillon|base|oil|syrup";
 
+/** The words of `DERIVED_WORDS`, as `toName` gives a line's (singular). */
+const DERIVED_NAME_WORDS = new Set(
+  "starch flour chip crisp vinegar sauce broth stock powder extract bouillon base oil syrup".split(
+    " ",
+  ),
+);
+
+/**
+ * 62e review (De3-1): words after an ingredient that make it something it
+ * may or may not stand for — "tomato paste" for tomatoes, "apple cider
+ * vinegar" or "apple butter" for apples — so the code can't say, and the
+ * judge's word stands.
+ */
+const MADE_FROM_WORDS = new Set(
+  (
+    "paste puree cider juice ketchup jam jelly preserve butter soup salsa " +
+    "chutney concentrate nectar filling pie seasoning spread milk water"
+  ).split(" "),
+);
+
+/**
+ * 62e review (De3-1): kinds a line may name without the ingredient's own
+ * word ("2 lb Yukon Gold"), by the ingredient as `toName` reads it. Other
+ * names for one thing ("garbanzo beans", "prawns") are 43n's synonyms,
+ * which `toName` already rewrites.
+ */
+const INGREDIENT_KINDS: Readonly<Record<string, readonly string[]>> = {
+  potato: ["yukon gold", "russet", "fingerling"],
+};
+
+/**
+ * What a page says of a constraint's ingredient (53g, Dg5; 62e review,
+ * De3-1): "uses" when its name or an ingredient line names one of the
+ * alternatives — by 43n's names (`toName`: "garbanzo beans" are chickpeas,
+ * "prawns" shrimp, a plural or singular counting) or a kind of it ("Yukon
+ * Gold" potatoes) — and not as part of something made from it
+ * (`DERIVED_WORDS`: "potato starch", "chicken broth"); "unsure" when a line
+ * names it only inside a compound ("peanut butter" for butter) or before a
+ * word that may make it something else ("tomato paste", "apple cider
+ * vinegar"); "lacks" when its lines name it nowhere; "unsure" too for a
+ * page with no ingredient lines whose name does not.
+ */
+export function ingredientVerdict(
+  page: { name?: string; lines?: readonly string[] },
+  alternatives: readonly string[],
+): "uses" | "lacks" | "unsure" {
+  const name = ` ${fold(page.name ?? "").replace(/[^a-z0-9]+/g, " ")} `;
+  if (
+    alternatives.some((word) =>
+      new RegExp(
+        `\\b${wordPattern(word)}\\b(?!\\s+(?:${DERIVED_WORDS})\\b)`,
+      ).test(name),
+    )
+  ) {
+    return "uses";
+  }
+  const lines = page.lines ?? [];
+  if (lines.length === 0) return "unsure";
+  const keys = alternatives
+    .map((word) => toName(word).words)
+    .filter((words) => words.length > 0);
+  let unsure = false;
+  for (const line of lines) {
+    const tokens = toName(line).words;
+    for (const key of keys) {
+      const kinds = INGREDIENT_KINDS[key.join(" ")] ?? [];
+      for (let index = 0; index < tokens.length; index++) {
+        const token = tokens[index];
+        if (kinds.includes(token)) return "uses";
+        if (key.every((word, offset) => tokens[index + offset] === word)) {
+          const next = tokens[index + key.length];
+          if (next && DERIVED_NAME_WORDS.has(next)) continue;
+          if (next && MADE_FROM_WORDS.has(next)) {
+            unsure = true;
+            continue;
+          }
+          return "uses";
+        }
+        /* A compound `toName` joined ("peanut butter", "coconut milk"). */
+        if (
+          key.length === 1 &&
+          token.includes(" ") &&
+          token.split(" ").includes(key[0])
+        ) {
+          unsure = true;
+        }
+      }
+    }
+  }
+  return unsure ? "unsure" : "lacks";
+}
+
 /**
  * Whether a page's name or ingredient lines name one of a constraint's
  * ingredients (53g, Dg5), as a word, a plural counting, and not as part of
  * something made from it (`DERIVED_WORDS`): "2 lb russet potatoes" and
- * "sweet potato" name "potatoes"; "1 tbsp potato starch" does not.
+ * "sweet potato" name "potatoes"; "1 tbsp potato starch" does not. 62e
+ * review (De3-1): `ingredientVerdict`'s "uses" — 43n's other names and
+ * kinds count, a compound or a paste does not.
  */
 export function pageUses(
   page: { name?: string; lines?: readonly string[] },
   alternatives: readonly string[],
 ): boolean {
-  const text = ` ${[page.name ?? "", ...(page.lines ?? [])]
-    .map((line) => fold(line).replace(/[^a-z0-9]+/g, " "))
-    .join(" | ")} `;
-  return alternatives.some((word) =>
-    new RegExp(
-      `\\b${wordPattern(word)}\\b(?!\\s+(?:${DERIVED_WORDS})\\b)`,
-    ).test(text),
-  );
+  return ingredientVerdict(page, alternatives) === "uses";
 }
 
 /**
- * The constraints whose meeting is read in code (53g, Dg5): a one-word
- * ingredient's (`constraintIngredients`) that at least one page read lists
- * in its **ingredient lines** (review: never its name, where "Slow Cooker"
- * or "Ham & Cheese" sit) — so pages list it, and a page whose lines do
- * not, misses it. With each, its alternatives.
+ * The constraints whose meeting is read in code (53g, Dg5): every one-word
+ * ingredient's (`constraintIngredients`), with its alternatives. A page
+ * with ingredient lines meets it only when they list it — a plural or
+ * singular counting ("potato", "potatoes") — never by its name, where "Slow
+ * Cooker" or "Ham & Cheese" sit (review), nor by the model's word; a page
+ * with none keeps the model's word (the caller's `readable`), and 62e
+ * review (De3-1) so does one whose lines name it only in a compound or a
+ * paste ("peanut butter", "tomato paste": `ingredientVerdict`). 62e (De3):
+ * whether or not another page read lists it — before, a constraint no page
+ * listed was left to the model, and qwen3.5:9b held a turkey croquette
+ * with no potato as meeting "potatoes" because its page said "serve with
+ * mashed potatoes" (case k, 2026-12-06).
  */
 export function checkedConstraints(
   constraints: readonly string[],
-  pages: readonly { name?: string; lines?: readonly string[] }[],
 ): Map<number, string[]> {
   const out = new Map<number, string[]>();
   constraints.forEach((constraint, index) => {
     const alternatives = constraintIngredients(constraint);
-    if (
-      alternatives &&
-      pages.some((page) => pageUses({ lines: page.lines }, alternatives))
-    ) {
-      out.set(index, alternatives);
-    }
+    if (alternatives) out.set(index, alternatives);
   });
   return out;
 }
@@ -759,14 +862,18 @@ export function checkedConstraints(
  * (`constraintIngredients`, Dg5) — whether or not another page lists it, so
  * three croquettes without potatoes are not enough for "includes
  * potatoes". A page with no ingredient lines fits: the code never marks a
- * miss it cannot see (Dg5 review), the pick judges it.
+ * miss it cannot see (Dg5 review), the pick judges it — 62e review (De3-1):
+ * nor one whose lines name it only in a compound or a paste
+ * (`ingredientVerdict`'s "unsure").
  */
 export function fitsAsked(
   page: { name?: string; lines?: readonly string[] },
   ingredients: readonly (readonly string[])[],
 ): boolean {
   if ((page.lines?.length ?? 0) === 0) return true;
-  return ingredients.every((alternatives) => pageUses(page, alternatives));
+  return ingredients.every(
+    (alternatives) => ingredientVerdict(page, alternatives) !== "lacks",
+  );
 }
 
 /** A web result considered, and what became of it. */
@@ -1258,6 +1365,10 @@ export async function runOnline(run: IntentRun): Promise<{
     if (!usedKeys.has(key)) return [];
     return [varietyKeys.has(key) ? { ...wish, kind: "nice" } : wish];
   });
+  /* 62e review (De4-1): a preferred site's page names every word of the
+   * subject, the day's too — its pick is approved without a click (53b),
+   * and "Christmas cookies" is no Sally's "Chocolate Chip Cookies". The
+   * day is left out of the junk check's food words only (`foodWords`). */
   const subjectWords = nameWords(subject);
   /* 57d (Dd5): the pages the conversation was shown, left out — 57b
    * (Db9): and those it still holds, when this is no follow-up search. */
@@ -1329,8 +1440,11 @@ export async function runOnline(run: IntentRun): Promise<{
     return name ? { name } : {};
   };
 
-  /* 3. The web. */
-  const query = [subject, "recipe", ...(modifier ? [modifier] : [])].join(" ");
+  /* 3. The web — 62e review (De4-1): the subject as said, and with an
+   * occasion its dish first too ("croquettes Thanksgiving recipe"), the
+   * first search for more. */
+  const queries = subjectQueries(subject, modifier);
+  const { query } = queries;
   type Row = { title: string; url: string; preferred: boolean };
   const results: Row[] = [];
   /* The open-web queries asked so far, folded (with a later results page,
@@ -1497,7 +1611,10 @@ export async function runOnline(run: IntentRun): Promise<{
         continue;
       }
       const dish = titleDish(item.title);
-      const like = closeTo(dish, bank);
+      /* 62e (De2): and its dish without the title's dressing ("Ree's",
+       * "{Oven or Slow Cooker}", "… Recipe is Outstanding"). */
+      const like =
+        closeTo(dish, bank) ?? closeTo(bareTitleDish(item.title), bank);
       if (like) {
         outcome.close.push({ url: item.url, name: dish, like });
         continue;
@@ -1517,7 +1634,7 @@ export async function runOnline(run: IntentRun): Promise<{
   const wantsVideo = asksForVideo(askText);
   const pages = () =>
     candidates.filter((candidate) => wantsVideo || !candidate.video).length;
-  const bestQuery = `best ${subject} recipe`;
+  const bestQuery = queries.best;
   if (pages() < Math.min(ONLINE_INSPECT_MAX, count + 2)) {
     const before = results.length;
     await searchFor({ query: bestQuery }, false);
@@ -1543,6 +1660,33 @@ export async function runOnline(run: IntentRun): Promise<{
       refused += 1;
       readCount -= 1;
     }
+  };
+  /* 62e (De1): reads that gave no recipe you don't have — no recipe on the
+   * page, close to yours, already yours — give their place back too, up to
+   * `ONLINE_UNUSABLE_FREE`: the cap is for recipes read. */
+  let unusable = 0;
+  let unusableSaid = false;
+  /* 62e review: each read given back is said with why ("no recipe on
+   * it", "close to your “Pulled Pork”"), and once when no more are. */
+  const giveBack = (
+    counted: boolean,
+    candidate: OnlineCandidate,
+    why: string,
+  ) => {
+    if (!counted) return;
+    if (unusable < ONLINE_UNUSABLE_FREE) {
+      unusable += 1;
+      readCount -= 1;
+      run.say(
+        `Not counting the read of ${candidate.site} against the ${ONLINE_INSPECT_MAX}: ${why}.`,
+      );
+      return;
+    }
+    if (unusableSaid) return;
+    unusableSaid = true;
+    run.say(
+      `${ONLINE_UNUSABLE_FREE} reads gave no recipe you don't have; from here each counts against the ${ONLINE_INSPECT_MAX} (${candidate.site}: ${why}).`,
+    );
   };
   /* 56e (De3): the one-word ingredients the ask names ("includes
    * potatoes"), each as its alternatives: a page read must name them all to
@@ -1658,24 +1802,42 @@ export async function runOnline(run: IntentRun): Promise<{
       return false;
     }
     const draft = isObject(page.draft) ? page.draft : {};
-    if (page.partial === true) return false;
+    /* 62e (De1): a page with no recipe on it — a history or calendar page,
+     * a how-to with no recipe data — gives its read back. */
+    if (page.partial === true) {
+      giveBack(counted, candidate, "no recipe on the page");
+      return false;
+    }
     const name =
       str(draft.name) ??
       str(isObject(page.recipe) ? page.recipe.name : undefined);
-    if (!name) return false;
+    if (!name) {
+      giveBack(counted, candidate, "no recipe name on the page");
+      return false;
+    }
     const like = closeTo(name, bank);
     if (like) {
       outcome.close.push({ url: candidate.url, name, like });
+      /* 62e (De1): …and so does one whose read name is close to yours. */
+      giveBack(counted, candidate, `“${name}” is close to your “${like.name}”`);
       return false;
     }
     const finalUrl = str(page.finalUrl);
     if (finalUrl && finalUrl !== candidate.url) {
       /* 57d (Dd5): a page shown before, reached by another address. */
-      if (shownKeys.has(shownKey(finalUrl))) return false;
+      if (shownKeys.has(shownKey(finalUrl))) {
+        giveBack(counted, candidate, `shown before, at ${finalUrl}`);
+        return false;
+      }
       const { found } = await existingBySource(run.ctx, [finalUrl]);
       const had = found.get(sourceUrlKey(finalUrl) ?? "");
       if (had) {
         outcome.had.push({ url: candidate.url, slug: had, ...nameOf(had) });
+        giveBack(
+          counted,
+          candidate,
+          `already yours (“${nameOf(had).name ?? had}”) by the address it ended at`,
+        );
         return false;
       }
     }
@@ -1768,11 +1930,16 @@ export async function runOnline(run: IntentRun): Promise<{
    * first page if it was not asked), each new page through the same checks.
    * Asked when the queue reaches its first video it would read (review: the
    * pages' next results come before any video) or, with none, after the
-   * last page; at most `ONLINE_MORE_SEARCHES` in all. */
+   * last page; at most `ONLINE_MORE_SEARCHES` in all. 62e review (De4-1):
+   * with an occasion in the subject, its dish first is the first of them,
+   * in place of the open query's next page — on an engine that reads the
+   * first word, "Thanksgiving croquettes" answered pages about the day. */
   let moreSearches = 0;
   const searchForMore = async () => {
     for (const next of [
-      { query, page: 2 },
+      queries.dishFirst
+        ? { query: queries.dishFirst, page: 1 }
+        : { query, page: 2 },
       asked.has(searchKey(bestQuery))
         ? { query: bestQuery, page: 2 }
         : { query: bestQuery, page: 1 },
@@ -1982,20 +2149,30 @@ export async function runOnline(run: IntentRun): Promise<{
      * own lines, not the model's word — qwen3.5:9b said a turkey croquette
      * with no potato "meets potatoes" (case k, 2026-11-30). Only on a page
      * that has ingredient lines (review): on one without, the model's word
-     * stands, so the code never marks a miss it cannot see. */
+     * stands, so the code never marks a miss it cannot see. 62e (De3): on
+     * every such page, whether or not another page lists it. */
     const checked = weighing
-      ? checkedConstraints(must, good)
+      ? checkedConstraints(must)
       : new Map<number, string[]>();
     const readable = (candidate: OnlineCandidate) =>
       (candidate.lines?.length ?? 0) > 0;
     const meetsOf = (candidate: OnlineCandidate, meets: number[]) => {
+      /* 62e review (De3-1): a line that names it only in a compound or
+       * a paste ("peanut butter", "tomato paste") leaves the model's word. */
       const base = readable(candidate)
-        ? [
-            ...meets.filter((index) => !checked.has(index)),
-            ...[...checked]
-              .filter(([, alternatives]) => pageUses(candidate, alternatives))
-              .map(([index]) => index),
-          ].sort((a, b) => a - b)
+        ? meets
+            .filter(
+              (index) =>
+                !checked.has(index) ||
+                ingredientVerdict(candidate, checked.get(index)!) === "unsure",
+            )
+            .concat(
+              [...checked]
+                .filter(([, alternatives]) => pageUses(candidate, alternatives))
+                .map(([index]) => index),
+            )
+            .filter((index, at, all) => all.indexOf(index) === at)
+            .sort((a, b) => a - b)
         : meets;
       /* 58h (Dh1): a nutrient number the page's own label states is read
        * from the label, not the model's word. */
@@ -2013,7 +2190,8 @@ export async function runOnline(run: IntentRun): Promise<{
     const missesChecked = (candidate: OnlineCandidate) =>
       (readable(candidate) &&
         [...checked.values()].some(
-          (alternatives) => !pageUses(candidate, alternatives),
+          (alternatives) =>
+            ingredientVerdict(candidate, alternatives) === "lacks",
         )) ||
       must.some((_, index) => labelVerdict(index, candidate)?.meets === false);
     order = [

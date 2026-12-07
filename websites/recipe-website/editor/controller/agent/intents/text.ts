@@ -84,6 +84,209 @@ export function titleDish(title: string): string {
   return (parts[0] ?? title).trim() || title.trim();
 }
 
+/**
+ * How a recipe is cooked (53g review): never an ingredient line ("slow
+ * cooker", "crock pot", "instant pot", "air fryer", "oven", "grilled") —
+ * and (62e review) a word that makes a title's version of a dish its own
+ * ("Pulled Pork (Slow Cooker)"), so `bareTitleDish` never drops it.
+ */
+export const METHOD_WORDS: ReadonlySet<string> = new Set(
+  (
+    "cooker crock crockpot pot instant instantpot instapot pressure air " +
+    "airfryer fryer oven grill grilled grilling smoker smoked smoking " +
+    "bake baked baking fry fried frying roast roasted roasting braise " +
+    "braised braising slow sous vide skillet stovetop stove sheet pan " +
+    "microwave bbq barbecue barbecued broil broiled steam steamed " +
+    "poach poached saute sauteed dutch cast iron campfire"
+  ).split(" "),
+);
+
+/**
+ * 62e (De2): a possessive that is a dish's own name, never a cook's
+ * ("Shepherd's Pie", "General Tso's Chicken", "Devil's Food Cake"):
+ * `bareTitleDish` keeps it.
+ */
+const DISH_POSSESSIVES = new Set(
+  (
+    "shepherd shepherds hunter hunters baker bakers confectioner " +
+    "confectioners devil devils angel angels tso gau gao bird birds pig " +
+    "pigs lady ladies cottage farmer farmers king kings queen queens " +
+    "monkey monkeys hermit miner miners fisherman fishermans sailor " +
+    "sailors"
+  ).split(" "),
+);
+
+/**
+ * 62e review (De2-1): a cook's family name or title before a possessive
+ * ("Grandma's", "Aunt Bee's", "Chef John's"): a person, so `bareTitleDish`
+ * drops it.
+ */
+const PERSON_WORDS = new Set(
+  (
+    "grandma grandmas granny gran nana nanna nonna nonno oma opa abuela " +
+    "abuelita mom moms mommy mama mamma momma mother dad dads daddy papa " +
+    "pop pops grandpa grandad granddad aunt auntie aunty uncle chef cousin " +
+    "sister brother wife husband"
+  ).split(" "),
+);
+
+/** 62e (De2): praise a title adds to its dish ("Best Damn", "Amazing"). */
+const PRAISE_WORDS =
+  /\b(?:damn|amazing|awesome|incredible|outstanding|famous|delicious|fantastic|insanely|ridiculously|seriously|truly|absolutely|really)\b/gi;
+
+/**
+ * 62e review (De2-1): the words of a title's aside or tail that say
+ * nothing of which version of the dish it is: filler, praise, how the page
+ * shows it ("with Pictures", "Video", "8 Steps") and how it eats ("Tender
+ * and Easy").
+ */
+const IDLE_WORDS = new Set(
+  (
+    "a an the and or with for of to in on my your our best easy easier " +
+    "simple perfect perfectly recipe recipes homemade ultimate favorite " +
+    "favourite classic how make made ever good great tender juicy moist " +
+    "quick quicker fast faster video videos picture pictures photo photos " +
+    "pic pics step steps print printable guide tutorial updated new no " +
+    "without damn amazing awesome incredible outstanding famous " +
+    "delicious fantastic insanely ridiculously seriously truly absolutely " +
+    "really so very super"
+  ).split(" "),
+);
+
+/**
+ * Whether an aside or a tail of a title ("{Oven or Slow Cooker}", "8
+ * Steps", "Korean Style") says nothing of which version of the dish it is
+ * (62e review, De2-1): every word idle (`IDLE_WORDS`, a number), or a
+ * method word in a choice ("Oven or Slow Cooker": either way, one dish) or
+ * after "no" ("No Smoker", but never "No Bake": a no-bake cake is its own
+ * version). "Slow Cooker", "Birria Style" and "Apple Cranberry" are not.
+ */
+function idleWords(text: string): boolean {
+  const words: string[] = fold(text).match(/[a-z0-9]+/g) ?? [];
+  const choice = words.includes("or");
+  return words.every((word, index) => {
+    if (/^\d+$/.test(word) || IDLE_WORDS.has(word)) return true;
+    if (!METHOD_WORDS.has(word)) return false;
+    if (choice) return true;
+    const before = words[index - 1];
+    return (
+      (before === "no" || before === "without") &&
+      !/^(?:bake|baked|baking)$/.test(word)
+    );
+  });
+}
+
+/**
+ * Whether a tail of a title holds what makes its version of the dish its
+ * own (62e review, De2-1): a method word ("… That Is Slow Cooked") or a
+ * style ("… Korean Style"), outside a choice or a "no".
+ */
+function versionWords(text: string): boolean {
+  const words: string[] = fold(text).match(/[a-z0-9]+/g) ?? [];
+  const choice = words.includes("or");
+  return words.some(
+    (word, index) =>
+      /^styled?$/.test(word) ||
+      (METHOD_WORDS.has(word) &&
+        !choice &&
+        words[index - 1] !== "no" &&
+        words[index - 1] !== "without"),
+  );
+}
+
+/**
+ * Whether a possessive's owner (its one or two words) is a person (62e
+ * review, De2-1): a family word or a title ("Grandma's", "Aunt Bee's",
+ * "Chef John's"); a first and last name, each capitalised ("Ree
+ * Drummond's"); or a name the title says again after its dish ("Ree's
+ * Pulled Pork Recipe | Ree Drummond | Food Network"). Never a dish's own
+ * (`DISH_POSSESSIVES`: "Shepherd's", "General Tso's", "Sailor's").
+ */
+function personOwner(owner: string[], rest: string): boolean {
+  const last = fold(owner.at(-1) ?? "").toLowerCase();
+  if (DISH_POSSESSIVES.has(last)) return false;
+  if (owner.some((word) => PERSON_WORDS.has(fold(word).toLowerCase()))) {
+    return true;
+  }
+  if (owner.length === 2 && owner.every((word) => /^\p{Lu}/u.test(word))) {
+    return true;
+  }
+  const restWords: string[] =
+    fold(rest)
+      .toLowerCase()
+      .match(/[\p{L}.-]+/gu) ?? [];
+  return restWords.includes(last);
+}
+
+/**
+ * A search result's title as the dish it names, its dressing gone (62e,
+ * De2): `titleDish`, then
+ * - asides in braces, brackets or parentheses that say nothing of which
+ *   version of the dish it is ("{Oven or Slow Cooker}", "(with Video)",
+ *   "{Tender and Easy, No Smoker …": `idleWords`), one the title cuts off
+ *   included — never one that does ("(Slow Cooker)", "(Birria Style)",
+ *   "(Apple Cranberry)");
+ * - a cook's possessive at the start ("Ree's", "Ree Drummond's",
+ *   "Grandma's": `personOwner`), never a dish's own ("Shepherd's",
+ *   "Sailor's");
+ * - leading "This", "My", "Our", "Your" and praise ("Best Damn",
+ *   "Amazing": `PRAISE_WORDS`);
+ * - what the title says of it after "Recipe" and a colon when it is idle
+ *   ("Pulled Pork Recipe : 8 Steps", never "… Recipe: Korean Style"), or
+ *   after a verb when it names no method or style ("This Pulled Pork
+ *   Recipe is Outstanding", "… That Are Perfect").
+ *
+ * The title's dish whole when what would stay is one word of a dish or
+ * none ("Sailor's Soup", "Pie (Apple Cranberry)", "Grandma's Meatloaf"):
+ * one word says too little to call a page yours unread (62e review).
+ *
+ * Case e's 2026-12-06 rerun read "Ree's Pulled Pork Recipe", "Best Pulled
+ * Pork {Oven or Slow Cooker}" and "This Pulled Pork Recipe is
+ * Outstanding", each a page close to Roger's own "Pulled Pork", and spent
+ * its reads on them. Used beside `titleDish` for the close-to-yours check
+ * before a read only: a kept dish's twin (`closeDishTitle`, which reads a
+ * title's brackets), the preferred-site filter and `videoDish` keep the
+ * title's own words.
+ */
+export function bareTitleDish(title: string): string {
+  const dish = titleDish(title);
+  const rest = title.slice(title.indexOf(dish) + dish.length);
+  let text = dish
+    .replace(/\s*([{([])([^})\]]*)(?:[})\]]|$)/g, (aside, _open, inner) =>
+      idleWords(inner) ? " " : aside,
+    )
+    .replace(/[‘’]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  const possessive = text.match(/^((?:[\p{L}.-]+\s+)??)([\p{L}.-]+)'s?\s+/u);
+  if (
+    possessive &&
+    personOwner([possessive[1].trim(), possessive[2]].filter(Boolean), rest) &&
+    nameWords(text.slice(possessive[0].length)).length > 0
+  ) {
+    text = text.slice(possessive[0].length);
+  }
+  text = text
+    .replace(/^(?:(?:this|that|my|our|your)\s+)+/i, "")
+    .replace(PRAISE_WORDS, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  /* What the title says of the dish: after "Recipe" and a colon, idle; or
+   * after "Recipe is", "… That", a verb, naming no method or style. */
+  const colon = text.match(/\s+recipes?\s*:\s*(.*)$/i);
+  if (colon?.index !== undefined && idleWords(colon[1])) {
+    text = text.slice(0, colon.index);
+  } else {
+    const said = text.match(
+      /\s+(?:recipes?\s+(?:is|are|was|that|which|you|will|i|we|ever)\b|(?:is|are|that|which|will|you'll)\s)/i,
+    );
+    if (said?.index !== undefined && !versionWords(text.slice(said.index))) {
+      text = text.slice(0, said.index);
+    }
+  }
+  return nameWords(text).length >= 2 ? text.trim() : dish;
+}
+
 /** "25 Best Pulled Pork Recipes", "Pulled pork recipes": a list, not a recipe. */
 export function looksLikeRoundup(title: string): boolean {
   const text = fold(title);

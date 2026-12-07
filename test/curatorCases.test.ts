@@ -26,6 +26,7 @@ import {
   parseCases,
   proposedImports,
   proposedUrls,
+  siteAmong,
   type CallRecord,
 } from "../websites/recipe-website/editor/scripts/agentMeasure";
 import type { AgentMessage } from "../websites/recipe-website/editor/controller/agent/types";
@@ -69,7 +70,7 @@ describe("closeRecipeName (51a)", () => {
 describe("the case file (51a)", () => {
   const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
 
-  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2, 57d's v, 57a's u, u2, 58e1's w, w2, w3, 58e2's w4, w5, 59c's w6, w7, 60a's w8, w9 and 58g's x, with Roger's own words for the first three", () => {
+  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2, 57d's v, 57a's u, u2, 58e1's w, w2, w3, 58e2's w4, w5, 59c's w6, w7, 60a's w8, w9, 58g's x and 62e's k2, with Roger's own words for the first three", () => {
     expect(cases.map((entry) => [entry.id, entry.kind])).toEqual([
       ["e", "new-imports"],
       ["f", "answer"],
@@ -102,6 +103,7 @@ describe("the case file (51a)", () => {
       ["w8", "days"],
       ["w9", "days"],
       ["x", "new-imports"],
+      ["k2", "new-imports"],
     ]);
     const ask = (id: string) => cases.find((entry) => entry.id === id)!.ask;
     expect(ask("e")).toBe("3 pulled pork recipes I don't already have");
@@ -1194,6 +1196,65 @@ describe("case x: the online search on a degraded engine (58g)", () => {
     expect(x?.ask).toContain("that I don't already have");
     expect(guessIntent(x!.ask)?.id).toBe("online");
     expect((x as { unscored?: string[] }).unscored).toHaveLength(2);
+  });
+});
+
+describe("case k2: a holiday in the ask is no food (62e)", () => {
+  const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
+  const k2 = cases.find((entry) => entry.id === "k2");
+  if (k2?.kind !== "new-imports") throw new Error("case k2 is new-imports");
+
+  it("is case k's third run's ask: up to three with potato, no page about the day read", () => {
+    expect(k2).toMatchObject({
+      count: 3,
+      minCount: 1,
+      distinct: true,
+      mustUse: ["potato"],
+    });
+    expect(k2.ask).toContain("Thanksgiving croquette");
+    expect(k2.ask).toContain("with potatoes");
+    /* As x: without it `--intent auto` guesses mine. */
+    expect(guessIntent(k2.ask)?.id).toBe("online");
+    expect(k2.noReads).toEqual(
+      expect.arrayContaining([
+        "history.com",
+        "calendardate.com",
+        "farmersalmanac.com",
+        "usatoday.com",
+      ]),
+    );
+  });
+
+  it("fails a run that read a page about the day, on a subdomain too", () => {
+    const read = (url: string): CallRecord => ({
+      name: "page_inspect",
+      input: { url, llm: "off" },
+      outcome: "ok",
+    });
+    const day = "https://www.history.com/articles/thanksgiving-history-facts";
+    const wiki = "https://en.wikipedia.org/wiki/Thanksgiving";
+    expect(
+      checkNewImports({
+        calls: [read(day), read(wiki), read("https://jocooks.example/x")],
+        count: 3,
+        minCount: 1,
+        sourceKey: (url) => (URL.canParse(url) ? sourceUrlKey(url) : undefined),
+        existing: new Map(),
+        bank: [{ slug: "potato-croquettes", name: "Potato Croquettes" }],
+        commits: 0,
+        noReads: k2.noReads,
+      }).notes,
+    ).toEqual([
+      "0 imports proposed (wanted 1 to 3)",
+      `read ${day}: a page on history.com, never a recipe`,
+      `read ${wiki}: a page on wikipedia.org, never a recipe`,
+    ]);
+    expect(siteAmong("https://history.com.example/x", ["history.com"])).toBe(
+      undefined,
+    );
+    expect(siteAmong("https://www.history.com/x", ["history.com"])).toBe(
+      "history.com",
+    );
   });
 });
 
