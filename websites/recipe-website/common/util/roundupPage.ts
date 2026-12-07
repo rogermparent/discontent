@@ -409,12 +409,88 @@ const EXCLUDED_TAGS = new Set([
 /**
  * 62l: the page's chrome, which an archive reading (the whole page, not one
  * article) also leaves out — the site header and its banner, an off-canvas
- * menu, every footer and the block areas above it (Sally's "Sally's
- * Classics" row sits in `.block-area-before-footer` on every page). A
- * `<header>` is chrome unless it is inside a card (`.entry-header`).
+ * menu, the footer and the block area above it (Sally's "Sally's Classics"
+ * row sits in `.block-area-before-footer` on every page). Whole class
+ * tokens and ids only (62l review): `.off-canvas-content` or
+ * `.has-footer-reveal` wraps the page, not its chrome. A `<header>` is
+ * judged by where it is (`isChrome`), not by its class.
  */
-const ARCHIVE_CHROME =
-  /\b(footer|site-header|masthead|top-banner|top-bar|header-search|search-form|drawer|offcanvas|off-canvas|mobile-menu)\b/i;
+const ARCHIVE_CHROME = new Set([
+  "block-area-before-footer",
+  "before-footer",
+  "pre-footer",
+  "prefooter",
+  "footer",
+  "site-footer",
+  "footer-widgets",
+  "site-header",
+  "masthead",
+  "top-banner",
+  "top-bar",
+  "topbar",
+  "header-search",
+  "search-form",
+  "searchform",
+  "drawer",
+  "drawer-nav",
+  "offcanvas",
+  "off-canvas",
+  "off-canvas-menu",
+  "mobile-menu",
+  "menu",
+  "site-nav",
+  "site-navigation",
+  "main-navigation",
+  "sidebar",
+  "widget-area",
+]);
+
+/** An element's class tokens and its id, lowercased (`classes`). */
+function classTokens(element: Element): string[] {
+  return classes(element).toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * 62l: a class token that names one item of a grid (`.recipe-card`,
+ * `.post-item`, `.grid-item`, `.entry-tile`): a `<header>` inside one is
+ * the item's own, whatever the theme calls it.
+ */
+const ITEM_TOKEN = /(^|[-_])(card|item|post|entry|tile|teaser)([-_]|$)/;
+
+/**
+ * 62l: a recipe plugin's card, which only a recipe page carries: WP Recipe
+ * Maker, Tasty Recipes, Mediavine Create, or a theme's `.recipe-card` with
+ * its ingredients in it (a grid's `.recipe-card` is a post card with none).
+ */
+const RECIPE_PLUGIN_TOKENS = new Set([
+  "wprm-recipe-container",
+  "wprm-recipe",
+  "tasty-recipes",
+  "mv-create-card",
+]);
+
+function hasRecipeCard(tree: Root): boolean {
+  let found = false;
+  walk(tree, (element) => {
+    if (found) return "skip";
+    const tokens = classTokens(element);
+    if (tokens.some((token) => RECIPE_PLUGIN_TOKENS.has(token))) {
+      found = true;
+      return "skip";
+    }
+    if (
+      tokens.includes("recipe-card") &&
+      elements(element, (child) =>
+        /ingredient/i.test(attr(child, "className") ?? ""),
+      ).length > 0
+    ) {
+      found = true;
+      return "skip";
+    }
+    return;
+  });
+  return found;
+}
 
 /**
  * 62l: an element that is one post's card on an archive page: an
@@ -629,11 +705,61 @@ function gatherEvidence(
     };
   };
 
+  /*
+   * 62l: on an archive reading, the elements that hold the page's main
+   * region (`<main>`, `role="main"`) and the region itself. A wrapper's
+   * class never drops them: Genesis wraps the posts in
+   * `.content-sidebar-wrap`, a theme in `.has-sidebar` (62l review).
+   */
+  const holdsMain = new Set<Element>();
+  if (archive) {
+    const mark = (node: Parent): boolean => {
+      let found = false;
+      for (const child of node.children) {
+        if (child.type !== "element") continue;
+        const inside = mark(child);
+        if (
+          inside ||
+          child.tagName === "main" ||
+          attr(child, "role") === "main"
+        ) {
+          holdsMain.add(child);
+          found = true;
+        }
+      }
+      return found;
+    };
+    mark(root);
+  }
+
+  /* 62l: a `<header>` inside a card, an article, a list item or the main
+   * region is the content's own (`.entry-header`, a `.recipe-card`'s). */
+  const withinContent = (node: Element) => {
+    let at: Parent | undefined = parents.get(node);
+    while (at && at !== root && at.type === "element") {
+      if (
+        at.tagName === "article" ||
+        at.tagName === "li" ||
+        at.tagName === "main" ||
+        attr(at, "role") === "main" ||
+        isCardElement(at) ||
+        classTokens(at).some((token) => ITEM_TOKEN.test(token))
+      ) {
+        return true;
+      }
+      at = parents.get(at);
+    }
+    return false;
+  };
+
   /* 62l: the page's chrome, on an archive reading. */
   const isChrome = (element: Element) => {
     if (element.tagName === "footer") return true;
-    if (element.tagName === "header") return !postCardOf(element);
-    return ARCHIVE_CHROME.test(classes(element));
+    if (element.tagName === "header") {
+      return attr(element, "role") === "banner" || !withinContent(element);
+    }
+    if (holdsMain.has(element)) return false;
+    return classTokens(element).some((token) => ARCHIVE_CHROME.has(token));
   };
 
   walk(root, (element, parent) => {
@@ -646,7 +772,9 @@ function gatherEvidence(
     ) {
       return "skip";
     }
-    if (EXCLUDED_REGION.test(classes(element))) return "skip";
+    if (EXCLUDED_REGION.test(classes(element)) && !holdsMain.has(element)) {
+      return "skip";
+    }
     if (archive && isChrome(element)) return "skip";
 
     if (HEADING.test(element.tagName)) {
@@ -976,27 +1104,42 @@ export function pageNumberOf(raw: string): number {
 }
 
 /**
- * Whether the page says it is a list of posts, whatever its SEO data names:
- * a category, tag or collection path (its URL's or its canonical's), a
- * later page of one (`/page/2/`), a schema.org `CollectionPage` (Yoast's
- * for an archive), or WordPress's archive body class.
+ * How surely the page says it is a list of posts, whatever its SEO data
+ * names. `"strong"`: a schema.org `CollectionPage` (Yoast's for an archive)
+ * or WordPress's archive body class — what a theme says of the page itself.
+ * `"path"`: only a category, tag or collection path segment (its URL's or
+ * its canonical's) or a later page number (`/page/2/`), which a post's own
+ * URL can carry too (`/archives/123`, `/series/holiday/cake/`, `?page=2`).
  */
-function looksLikeArchive(
+function archiveSign(
   tree: Root,
   nodes: JsonNode[],
   urls: (string | undefined)[],
-): boolean {
+): "strong" | "path" | undefined {
+  if (nodes.some((node) => hasType(node, "CollectionPage"))) return "strong";
+  const [body] = elements(tree, (element) => element.tagName === "body");
+  const tokens = (body ? (attr(body, "className") ?? "") : "").split(/\s+/);
+  if (tokens.some((token) => ARCHIVE_BODY_CLASSES.has(token.toLowerCase()))) {
+    return "strong";
+  }
   for (const raw of urls) {
     if (!raw || !URL.canParse(raw)) continue;
     const segments = new URL(raw).pathname.split("/").filter(Boolean);
     if (segments.some((segment) => ARCHIVE_SEGMENTS.has(segment.toLowerCase())))
-      return true;
-    if (pageNumberOf(raw) > 1) return true;
+      return "path";
+    if (pageNumberOf(raw) > 1) return "path";
   }
-  if (nodes.some((node) => hasType(node, "CollectionPage"))) return true;
-  const [body] = elements(tree, (element) => element.tagName === "body");
-  const tokens = (body ? (attr(body, "className") ?? "") : "").split(/\s+/);
-  return tokens.some((token) => ARCHIVE_BODY_CLASSES.has(token.toLowerCase()));
+  return;
+}
+
+/**
+ * A list page's path less its page part (`/category/x/page/3/` →
+ * `/category/x/`), with a trailing slash: a later page of the same list
+ * has the same one.
+ */
+function listPathOf(url: URL): string {
+  const path = url.pathname.replace(/\/page\/\d{1,4}\/?$/i, "/");
+  return path.endsWith("/") ? path : `${path}/`;
 }
 
 /**
@@ -1033,17 +1176,25 @@ const PAGINATION_REGION =
  * The list's later pages, when it has any: the next page (`<link
  * rel="next">`, an `<a rel="next">`, else the pagination's link to this
  * page's number plus one) and the highest page number its pagination
- * links name. Only a same-site URL whose page number is past this page's
- * counts, so a post's "next post" link is never a next page.
+ * links name. Only a same-site URL on this list's path (the page's or its
+ * canonical's, less the page part) whose page number is past this page's
+ * counts, so a post's "next post" link, or another category's page 2, is
+ * never a next page.
  */
 function readPages(
   tree: Root,
   pageUrl: string,
+  canonical: string | undefined,
   base: string,
   context: SkipContext,
 ): RoundupPages | undefined {
   const page = pageNumberOf(pageUrl);
   const site = siteKey(pageUrl);
+  const listPaths = new Set(
+    [pageUrl, canonical]
+      .filter((raw): raw is string => Boolean(raw && URL.canParse(raw)))
+      .map((raw) => listPathOf(new URL(raw))),
+  );
   let next: string | undefined;
   let nextByRel = false;
   let last: number | undefined;
@@ -1054,6 +1205,7 @@ function readPages(
     if (url.protocol !== "http:" && url.protocol !== "https:") return;
     url.hash = "";
     if (siteKey(url.href) !== site) return;
+    if (!listPaths.has(listPathOf(url))) return;
     if (!context.allowPrivate && isPrivateHost(url.href)) return;
     const number = pageNumberOf(url.href);
     return number > page ? { url: url.href, number } : undefined;
@@ -1176,7 +1328,7 @@ export function parseRoundupPage(
   /* 62l: a list page goes on past this one; only this one is read (Dl2). */
   const withPages = (parsed: ParsedRoundup): ParsedRoundup => {
     if (parsed.items.length === 0) return parsed;
-    const pages = readPages(tree, pageUrl, base, context);
+    const pages = readPages(tree, pageUrl, canonical, base, context);
     return pages ? { ...parsed, pages } : parsed;
   };
 
@@ -1205,19 +1357,24 @@ export function parseRoundupPage(
   const bodyCount = chosen.length >= MIN_LINK_ITEMS ? chosen.length : 0;
 
   /*
-   * 3. 62l: the page's post cards, when it is a category or archive page
-   * (or, with no such sign, when its body reads as no list, it has no Recipe
-   * of its own and it has many cards). The cards win over a body reading
-   * that found fewer, and over an ItemList of one.
+   * 3. 62l: the page's post cards, only when the body reads as no list (a
+   * roundup's own list always wins over the cards around it, 62l review).
+   * A list page takes three cards or more; a page with no sign of being one,
+   * and no Recipe of its own, takes `MIN_ARCHIVE_CARDS`. A page with its
+   * own Recipe (or a recipe plugin's card) is a list page only on a strong
+   * sign — a path segment or page number alone is a post's URL as often
+   * (`/archives/123`). The cards also win over an ItemList of one.
    */
-  const listPage = looksLikeArchive(tree, nodes, [pageUrl, canonical]);
+  const ownRecipe = hasRecipe || (bodyCount === 0 && hasRecipeCard(tree));
+  const sign = archiveSign(tree, nodes, [pageUrl, canonical]);
+  const listPage = sign === "strong" || (sign === "path" && !ownRecipe);
   let cards: Evidence[] | undefined;
-  if (listPage || (bodyCount === 0 && !hasRecipe)) {
+  if (bodyCount === 0 && (listPage || !ownRecipe)) {
     cards = readArchive(tree, base, context, pageSite);
     const enough = listPage
       ? cards.length >= MIN_LINK_ITEMS
       : cards.length >= MIN_ARCHIVE_CARDS;
-    if (enough && (listed.length === 1 || cards.length >= bodyCount)) {
+    if (enough) {
       return withPages({
         ...shared,
         source: "archive",

@@ -543,7 +543,7 @@ describe("category and archive pages (62l)", () => {
     });
   });
 
-  it("ignores an ItemList of one, or a Recipe, on a list page", async () => {
+  it("ignores an ItemList of one, or a Recipe, on a page that says it is an archive", async () => {
     const html = await readFile(join(FIXTURES, FIXTURE), "utf8");
     const one = parseRoundupPage(
       withJsonLd(html, {
@@ -570,8 +570,29 @@ describe("category and archive pages (62l)", () => {
       }),
       PALOOZA,
     );
+    /* The page's `CollectionPage` and `archive` body class say so. */
     expect(recipe).toMatchObject({ source: "archive", hasRecipe: true });
     expect(recipe.items).toHaveLength(CARDS.length);
+  });
+
+  it("reads a Recipe page as one recipe when only its path says list (62l review)", async () => {
+    /* The fixture less its strong signs: a `WebPage`, no archive body class. */
+    const html = (await readFile(join(FIXTURES, FIXTURE), "utf8"))
+      .replace('"@type":"CollectionPage"', '"@type":"WebPage"')
+      .replace('<body class="archive ', '<body class="');
+    /* With no Recipe, the `/category/` path is still enough. */
+    expect(parseRoundupPage(html, PALOOZA).source).toBe("archive");
+
+    const recipe = parseRoundupPage(
+      withJsonLd(html, {
+        "@context": "https://schema.org",
+        "@type": "Recipe",
+        name: "Cranberry Bliss Shortbread",
+      }),
+      PALOOZA,
+    );
+    expect(recipe.items).toEqual([]);
+    expect(recipe.reason).toMatch(/Recipe of its own/);
   });
 
   it("keeps an ItemList of one on a page that is no list, as before", async () => {
@@ -662,6 +683,180 @@ describe("category and archive pages (62l)", () => {
     expect(few.reason).toBe(
       "No schema.org ItemList and only 1 candidate link in the article body — this does not look like a roundup.",
     );
+  });
+
+  const recipePage = (cardCount: number, bodyClass = "single single-post") =>
+    `<html><head><script type="application/ld+json">${JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "Recipe",
+      name: "Pecan Pie",
+    })}</script></head><body class="${bodyClass}"><article class="post hentry"><div class="entry-content"><p>Bake it.</p></div></article>` +
+    `<section class="more-from-us">${cards(cardCount)}</section></body></html>`;
+
+  it("reads a Recipe page at a list-like URL as one recipe (62l review)", () => {
+    for (const url of [
+      /* WordPress numeric permalinks, a series, a comment page's number. */
+      "https://kitchen.example.com/archives/123",
+      "https://kitchen.example.com/series/holiday/cake/",
+      "https://kitchen.example.com/cake/?page=2",
+    ]) {
+      const parsed = parseRoundupPage(recipePage(4), url);
+      expect(parsed.items, url).toEqual([]);
+      expect(parsed.source, url).toBeUndefined();
+      expect(parsed.reason, url).toMatch(/Recipe of its own/);
+    }
+    /* WordPress's archive body class is the theme's own word: the cards. */
+    const archive = parseRoundupPage(
+      recipePage(4, "archive category"),
+      "https://kitchen.example.com/category/pies/",
+    );
+    expect(archive.source).toBe("archive");
+    expect(archive.items).toHaveLength(4);
+  });
+
+  it("never reads a recipe page with broken JSON-LD and a recipe plugin's card as a list (62l review)", () => {
+    const page = (card: string) =>
+      `<html><head><script type="application/ld+json">{"@type": "Recipe", "name": "Pecan Pie",</script></head>` +
+      `<body><article class="post hentry"><div class="entry-content"><p>Bake it.</p>${card}</div>` +
+      `<section class="more-from-us">${cards(8)}</section></article></body></html>`;
+    const url = "https://kitchen.example.com/pecan-pie/";
+    for (const card of [
+      `<div id="wprm-recipe-container-12" class="wprm-recipe-container"><div class="wprm-recipe wprm-recipe-template-x"><ul class="wprm-recipe-ingredients"><li>1 cup pecans</li></ul></div></div>`,
+      `<div class="tasty-recipes"><ul><li>1 cup pecans</li></ul></div>`,
+      `<div class="mv-create-card"><ul><li>1 cup pecans</li></ul></div>`,
+      `<div class="recipe-card"><ul class="recipe-ingredients"><li>1 cup pecans</li></ul></div>`,
+    ]) {
+      const parsed = parseRoundupPage(page(card), url);
+      expect(parsed.hasRecipe, card).toBe(false);
+      expect(parsed.items, card).toEqual([]);
+      expect(parsed.source, card).toBeUndefined();
+    }
+    /* Without the plugin's card, eight cards are a list, as before. */
+    expect(parseRoundupPage(page(""), url).source).toBe("archive");
+  });
+
+  it("keeps a roundup's own list over the cards around it on a list path (62l review)", () => {
+    const site = "https://kitchen.example.com";
+    const roundup = `<div class="entry-content">${Array.from(
+      { length: 10 },
+      (_, i) =>
+        `<h2>${i + 1}. <a href="${site}/roundup-cookie-${i + 1}/">Roundup Cookie ${i + 1}</a></h2><p>Chewy.</p>`,
+    ).join("")}</div>`;
+    const html = `<html><head><title>10 Cookies</title></head><body class="post-template-default single single-post"><article class="post hentry">${roundup}</article><section class="more-posts">${cards(12)}</section></body></html>`;
+    const parsed = parseRoundupPage(html, `${site}/collection/10-cookies/`);
+    expect(parsed.source).toBe("links");
+    expect(parsed.items.map((item) => item.name)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `Roundup Cookie ${i + 1}`),
+    );
+  });
+
+  it("keeps a category page's cross-site body list over its few same-site cards (62l review, Dl3)", () => {
+    const site = "https://kitchen.example.com";
+    const body = `<div class="entry-content"><p>Our favourites from friends:</p><ul>${Array.from(
+      { length: 10 },
+      (_, i) =>
+        `<li><a href="https://friend-${i + 1}.example.net/cookies/">Friend's cookies ${i + 1}</a></li>`,
+    ).join("")}</ul></div>`;
+    const page = (extraJsonLd = "") =>
+      `<html><head><script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "CollectionPage" })}</script>${extraJsonLd}</head>` +
+      `<body class="archive category"><main>${body}${cards(3)}</main></body></html>`;
+    const url = `${site}/category/cookies/`;
+
+    const parsed = parseRoundupPage(page(), url);
+    expect(parsed.source).toBe("links");
+    expect(parsed.items).toHaveLength(10);
+    for (const item of parsed.items) {
+      expect(item.url).toMatch(/^https:\/\/friend-\d+\.example\.net\//);
+    }
+
+    /* An ItemList of one no longer hands the page to its cards: it is read
+     * as main reads it, ahead of the body. */
+    const withOne = parseRoundupPage(
+      page(
+        `<script type="application/ld+json">${JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "ItemList",
+          itemListElement: [
+            { "@type": "ListItem", position: 1, url: `${site}/cookie-1/` },
+          ],
+        })}</script>`,
+      ),
+      url,
+    );
+    expect(withOne.source).toBe("itemlist");
+    expect(withOne.items.map((item) => item.url)).toEqual([
+      `${site}/cookie-1/`,
+    ]);
+  });
+
+  it("matches chrome by whole class tokens, and a card's header by where it is (62l review)", () => {
+    const site = "https://kitchen.example.com";
+    const card = (kind: string, slug: string, name: string) =>
+      `<div class="${kind}"><header class="card-header"><h3><a href="${site}/${slug}/">${name}</a></h3></header><p>Good.</p></div>`;
+    const grid =
+      card("recipe-card", "fig-tart", "Fig Tart") +
+      card("post-item", "plum-cake", "Plum Cake") +
+      card("grid-item", "pear-pie", "Pear Pie");
+    const page = (open: string, close: string) =>
+      `<html><head><title>Fruit</title></head><body class="archive category">` +
+      `<div id="site-header"><a href="${site}/about/"><img src="/logo.png"></a><h2><a href="${site}/start-here/">Start Here</a></h2></div>` +
+      /* A category description with no links: the body reader's root. */
+      `${open}<div class="entry-content"><p>All our fruit.</p></div><div class="grid">${grid}</div>${close}` +
+      `<div class="sidebar"><h3><a href="${site}/popular-bread/">Popular Bread</a></h3></div>` +
+      `<div class="site-footer"><h3><a href="${site}/footer-pick/">Footer Pick</a></h3></div>` +
+      `</body></html>`;
+    const url = `${site}/category/fruit/`;
+    for (const [open, close] of [
+      [
+        `<div class="off-canvas-wrapper"><div class="off-canvas-content">`,
+        `</div></div>`,
+      ],
+      [`<div class="mdc-drawer-app-content">`, `</div>`],
+      [`<div class="has-footer-reveal">`, `</div>`],
+      /* Genesis: the posts' wrapper names its sidebar; the sidebar is apart. */
+      [
+        `<div class="content-sidebar-wrap"><main class="content">`,
+        `</main></div>`,
+      ],
+      [`<div class="site-inner has-sidebar"><main>`, `</main></div>`],
+    ]) {
+      const parsed = parseRoundupPage(page(open, close), url);
+      expect(parsed.source, open).toBe("archive");
+      expect(parsed.items, open).toEqual([
+        { url: `${site}/fig-tart/`, name: "Fig Tart" },
+        { url: `${site}/plum-cake/`, name: "Plum Cake" },
+        { url: `${site}/pear-pie/`, name: "Pear Pie" },
+      ]);
+    }
+  });
+
+  it("offers only the same list's next page (62l review)", () => {
+    const site = "https://kitchen.example.com";
+    const url = `${site}/category/pies/`;
+    const page = (head: string, pagination = "") =>
+      `<html><head>${head}</head><body class="archive"><main>${cards(4)}${pagination}</main></body></html>`;
+
+    /* Another category's page 2 is not this list's. */
+    const other = parseRoundupPage(
+      page(`<link rel="next" href="${site}/category/cakes/page/2/">`),
+      url,
+    );
+    expect(other.source).toBe("archive");
+    expect(other.pages).toBeUndefined();
+
+    /* The pagination's own page 2 is, past a wrong rel="next". */
+    const own = parseRoundupPage(
+      page(
+        `<link rel="next" href="${site}/category/cakes/page/2/">`,
+        `<div class="nav-links"><a class="page-numbers" href="${site}/category/cakes/page/9/">9</a><a class="page-numbers" href="${site}/category/pies/page/2/">2</a><a class="page-numbers" href="${site}/category/pies/page/3/">3</a></div>`,
+      ),
+      url,
+    );
+    expect(own.pages).toEqual({
+      page: 1,
+      last: 3,
+      next: `${site}/category/pies/page/2/`,
+    });
   });
 
   it("never reads a recipe page's row of cards as a list", () => {
