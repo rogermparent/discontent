@@ -10,7 +10,8 @@
  * or a test sizes its context as before.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { LlmConfig } from "./client";
+import type { JobRun } from "../jobs/context";
+import type { GpuFit, LlmConfig } from "./client";
 
 interface AgentModel {
   model: string;
@@ -40,6 +41,30 @@ export interface ChosenModel {
   config?: LlmConfig;
   /** 61b: why — for a task that says "nothing was asked" with `none`. */
   reason?: string;
+  /**
+   * 62b: Auto chose the local model — what to do if the GPU turns out to
+   * have no room for it at the load (`GpuFullError`): read with `claude`,
+   * or, with none, fail saying `noClaudeWhy`. Unset for Local (the refusal
+   * stands) and for a Claude or no-model decision.
+   */
+  gpuFull?: {
+    claude?: LlmConfig;
+    noClaudeWhy?: string;
+    /** The task, for the second `model.choose` step. */
+    task?: string;
+    /** The job whose log the switch is written to, when the call has none. */
+    job?: JobRun;
+    /**
+     * Aborted at the switch (62b review): the job's calls waiting on the
+     * `gpu` line stop waiting and read with Claude.
+     */
+    onSwitch?: AbortController;
+  };
+  /**
+   * 62b: set when the GPU had no room and Auto switched to Claude — `use`
+   * and `config` are Claude's from then on, for the rest of the job.
+   */
+  switched?: { from: string; reason: string; fit: GpuFit };
 }
 
 /** 58h (Dh2): a run on the Claude API, and the Claude its imports may ask. */

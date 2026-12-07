@@ -1068,7 +1068,7 @@ async function withImportModel<T>(
   const asked = importModelAsk(spec);
   if (!asked?.reads) return work();
   const [
-    { aiModels, chooseModel },
+    { aiModels, chooseModel, chosenOf },
     { readImportModelSetting },
     { visionConfig },
   ] = await Promise.all([
@@ -1096,13 +1096,9 @@ async function withImportModel<T>(
       ? { vision: true, localVision: () => visionConfig() }
       : {}),
   });
-  return withChosenModel(
-    {
-      use: decision.use,
-      ...(decision.config ? { config: decision.config } : {}),
-    },
-    work,
-  );
+  /* 62b: Auto's local model carries its Claude, should the GPU be full at
+   * the load (`switchToClaude`, a second `model.choose` step). */
+  return withChosenModel(chosenOf(decision, job), work);
 }
 
 /**
@@ -1172,7 +1168,8 @@ async function withTaskModel<T>(
 ): Promise<T> {
   const asked = taskModelAsk(spec);
   if (!asked) return work();
-  const { decideTaskModel, modelUsedOf } = await import("../llm/taskModel");
+  const [{ decideTaskModel, modelUsedOf }, { chosenOf, decisionAfter }] =
+    await Promise.all([import("../llm/taskModel"), import("../llm/aiModels")]);
   const ask =
     spec.kind === "shopping-tidy"
       ? await (
@@ -1186,16 +1183,14 @@ async function withTaskModel<T>(
       : asked;
   const decision = await decideTaskModel(ask, { job });
   if (!decision) return work();
-  const result = await withChosenModel(
-    {
-      use: decision.use,
-      ...(decision.config ? { config: decision.config } : {}),
-      reason: decision.reason,
-    },
-    work,
-  );
+  /* 62b: the job's choice, which a full GPU at the load may switch to
+   * Claude; `modelUsed` says who answered after all. */
+  const chosen = chosenOf(decision, job);
+  const result = await withChosenModel(chosen, work);
   return result && typeof result === "object" && !Array.isArray(result)
-    ? (Object.assign({}, result, { modelUsed: modelUsedOf(decision) }) as T)
+    ? (Object.assign({}, result, {
+        modelUsed: modelUsedOf(decisionAfter(decision, chosen)),
+      }) as T)
     : result;
 }
 
