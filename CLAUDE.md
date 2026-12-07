@@ -83,11 +83,11 @@ and how many meals one cook feeds (2–4) is set in My days or the ask.
 Since 60b an online ask's "ones that use X" / "made with X" / "with X" is
 a must, while "I'd like to try X", hedges and "with or without" stay nice
 and an "or" is a choice. Since 61a a local run's imports follow Settings'
-import model, so with the GPU busy they read with Claude. The workstation
+import model, so with the GPU busy they read with Claude. Since 62e a read that finds nothing gives its place back, an ingredient must is read from the page's lines, and a holiday is no food word; since 62f a "from scratch" dough must and "uses leftover X" are read from the lines too, and the row naming the dish is read per site; since 62g a follow-up searches the dish (never "scratch" words) and weighs the first search's set-aside twins again. Every case passes on qwen3.5:9b (2026-12-07). The workstation
 curator runs `RECIPE_AGENT_MODEL` (qwen3.5:9b). See `agent-epic-51.md`,
 `agent-epic-54.md`, `agent-epic-55.md`, `agent-epic-56.md`,
 `agent-epic-57.md`, `agent-epic-58.md`, `agent-epic-59.md`,
-`agent-epic-60.md` and `agent-epic-61.md`.
+`agent-epic-60.md`, `agent-epic-61.md` and `agent-epic-62.md`.
 
 **Model choice (epic 61).** Imports and the other AI tasks pick their
 model through one registry (`controller/llm/aiModels.ts`: `modelFor`,
@@ -96,7 +96,7 @@ an optional `model` on HTTP and the MCP import tools) or else Settings ›
 Tools. Auto reads locally unless the GPU is busy (transcription running,
 others' VRAM ≥ 2 GiB, the model on the CPU, or a queue wait over 30 s), and
 then reads with Claude. It never pauses the transcription lane. A read
-token never spends on Claude.
+token never spends on Claude. Since 62b a local load first checks free VRAM (others' programs only; Ollama's own models are room): Auto then reads the rest of the job with Claude, Local refuses with the numbers.
 
 **The GitHub repo was recreated on 2026-12-04** with its history rewritten,
 so PR numbers restarted at #1. SHAs and PR numbers quoted in docs before
@@ -479,6 +479,19 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 
   The reviews, what's still to run and the confirm page are in the
   Close-out.
+
+- `websites/recipe-website/docs/agent-epic-62.md` — epic 62, code closed
+  2026-12-07 (main `521052c7`; PRs #4–#11), Roger's four picks and the
+  w03 misses:
+  - linked recipes as a pick list imported as one batch (62a,
+    `recipes linked <url> --pick`, `linked` on the MCP list tools);
+  - a VRAM check before a local load (62b);
+  - Ask keeps the words no tag places (62c);
+  - the curator's online search: reads, musts, holidays, scratch dough,
+    follow-ups (62e, 62f, 62g).
+
+  The w03 results, the owed GPU-busy checks and the confirm page are in
+  the Close-out.
 
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
