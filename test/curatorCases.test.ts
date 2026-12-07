@@ -1463,8 +1463,25 @@ describe("case v: a follow-up to an online run searches again (57d)", () => {
       "my favorite store-bought pizza dough",
       "1 lb store-bought pizza dough (any brand works in this recipe)",
       "2 cups marinara sauce (recipe linked)",
+      /* 62h review: "recipe" on a bought line, or not by the dough. */
+      "1 tube refrigerated pizza dough (recipe adapted from Pillsbury)",
+      "1 can refrigerated pizza dough, or use your favorite recipe",
+      "1 box Jiffy pizza crust mix (recipe on box)",
+      "2 cups flour, plus more for the pizza dough recipe",
+      "1 lb pizza dough (recipe adapted from Pillsbury)",
+      "1 [Pie Crust](https://www.pillsbury.com/products/pie-crust)",
+      "1 refrigerated pie crust (or [homemade](/recipe/homemade-pie-crust))",
     ]) {
       expect(linesNameRecipeOf([line], dough), line).toBe(false);
+    }
+    /* An "or" alternative naming the recipe, beside a bought dough. */
+    for (const line of [
+      "1 13 oz pkg refrigerated pizza dough OR 1 Recipe Homemade Pizza Dough",
+      "1 refrigerated pie crust (or homemade, recipe below)",
+      "1 recipe for pie crust",
+      "my pizza dough recipe",
+    ]) {
+      expect(linesNameRecipeOf([line], dough), line).toBe(true);
     }
     expect(linesNameRecipeOf(["1 Recipe Homemade Pizza Dough"], [])).toBe(
       false,

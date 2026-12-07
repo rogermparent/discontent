@@ -1473,26 +1473,45 @@ export function linesUse(lines: readonly string[], word: string): boolean {
   return lines.some((line) => pattern.test(fold(line)));
 }
 
-/** 62h: a line that buys what it names ("13 oz. pkg. refrigerated pizza dough"). */
+/**
+ * 62h: a line that buys what it names ("13 oz. pkg. refrigerated pizza
+ * dough", "1 box Jiffy pizza crust mix"). 62h review: a box and a mix too.
+ */
 const BOUGHT_ON_LINE =
-  /\b(?:store[- ]?bought|shop[- ]?bought|refrigerated|frozen|canned|cans?|tubes?|packages?|pkgs?|pre[- ]?made|premade|ready[- ]?made|pillsbury)\b/;
+  /\b(?:store[- ]?bought|shop[- ]?bought|refrigerated|frozen|canned|cans?|tubes?|box(?:es|ed)?|mix(?:es)?|packages?|pkgs?|pre[- ]?made|premade|ready[- ]?made|pillsbury)\b/;
+
+/** 62h review: a link to a product's page ("/products/pie-crust", a shop. host). */
+const PRODUCT_LINK =
+  /^(?:[a-z]+:)?\/\/(?:shop|store)\.|\/(?:products?|items?|p|shop)(?:\/|$)/;
+
+/**
+ * 62h review: what a line is for, struck first ("plus more for the pizza
+ * dough recipe", "to dust the crust") — never "a recipe for pie crust".
+ */
+const FOR_WHAT =
+  /(?<!\brecipes?\s)\b(?:for|to)\s+(?:the|a|an|your|dust\w*|brush\w*|greas\w*|roll\w*|top\w*)\b[^,;()]*/g;
 
 /**
  * 62h (case v, Roger's f01: "Linked homemade dough should count"): whether
- * an import's lines name a recipe of one of `words` — a line naming the
- * word (a plural counting) with "recipe" ("1 Recipe Homemade Pizza Dough",
- * "pizza dough (recipe linked)"; never "this recipe" or "recipe notes"), a
- * link written into the line whose words or address name it ("1 unbaked
- * [Flaky Pie Crust](/recipe/homemade-flaky-pie-crust)", as an import links
- * a recipe it follows), or "my", "our" or "homemade" just before it on a
- * line that buys nothing ("1 batch of my pizza dough"). "1 lb pizza dough,
- * store-bought or homemade" names none: it gives no recipe.
+ * an import's lines name a recipe of one of `words` (a plural counting).
+ * On a line that buys nothing: "recipe" next to the word ("1 Recipe
+ * Homemade Pizza Dough", "1 recipe for pie crust", "pizza dough (recipe
+ * linked)" — never "recipe adapted from …", "recipe on box", "recipe
+ * notes"), a link written into the line whose words or address name it and
+ * is no product's page ("1 unbaked [Flaky Pie Crust](/recipe/homemade-flaky-pie-crust)",
+ * as an import links a recipe it follows), or "my", "our" or "homemade"
+ * before it ("1 batch of my pizza dough"). On a line that buys it (62h
+ * review), only an "or" alternative that buys nothing and names the recipe
+ * ("13 oz. pkg. refrigerated pizza dough OR 1 Recipe Homemade Pizza
+ * Dough", "… or homemade, recipe below"). "1 lb pizza dough, store-bought
+ * or homemade" names none: it gives no recipe.
  */
 export function linesNameRecipeOf(
   lines: readonly string[],
   words: readonly string[],
 ): boolean {
   const link = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+  const notOf = String.raw`(?!\s+(?:notes?|cards?|tips?|adapted|from|on|in this)\b)`;
   return words.some((word) => {
     const wanted = fold(word)
       .trim()
@@ -1501,25 +1520,39 @@ export function linesNameRecipeOf(
       .filter(Boolean)
       .join("[\\s-]+");
     if (!wanted) return false;
-    const names = new RegExp(`\\b${wanted}(?:e?s)?\\b`);
+    const item = `${wanted}(?:e?s)?\\b`;
+    const names = new RegExp(`\\b${item}`);
+    const recipeOf = new RegExp(
+      `\\b${item}\\W{0,3}recipes?\\b${notOf}|\\brecipes?\\s+(?:(?:of|for)\\s+)?(?:[\\w'-]+\\s+){0,3}${item}`,
+    );
+    const ownRecipe = new RegExp(
+      `\\b(?:my|our|homemade|home[- ]made)\\b.*\\brecipes?\\b${notOf}`,
+    );
     const own = new RegExp(
-      `\\b(?:my|our|homemade|home[- ]made|from[- ]scratch)\\s+(?:[\\w'-]+\\s+){0,3}${wanted}(?:e?s)?\\b`,
+      `\\b(?:my|our|homemade|home[- ]made|from[- ]scratch)\\s+(?:[\\w'-]+\\s+){0,3}${item}`,
     );
     return lines.some((raw) => {
-      const line = fold(raw);
+      const line = fold(raw).replace(FOR_WHAT, " ");
       const plain = line.replace(link, "$1");
       if (!names.test(plain)) return false;
-      if (
-        /\brecipes?\b/.test(plain) &&
-        !/\bthis recipe\b|\brecipe (?:notes?|cards?|tips?)\b/.test(plain)
-      ) {
-        return true;
+      if (BOUGHT_ON_LINE.test(plain)) {
+        /* Only an "or" alternative that buys nothing names a recipe here. */
+        return plain
+          .split(/\bor\b/)
+          .slice(1)
+          .some(
+            (clause) =>
+              !BOUGHT_ON_LINE.test(clause) &&
+              (recipeOf.test(clause) || ownRecipe.test(clause)),
+          );
       }
+      if (recipeOf.test(plain)) return true;
       for (const [, text, url] of line.matchAll(link)) {
+        if (PRODUCT_LINK.test(url)) continue;
         const said = `${text} ${url.replace(/[-_/.]+/g, " ")}`;
         if (names.test(said) && !BOUGHT_ON_LINE.test(said)) return true;
       }
-      return !BOUGHT_ON_LINE.test(plain) && own.test(plain);
+      return own.test(plain);
     });
   });
 }

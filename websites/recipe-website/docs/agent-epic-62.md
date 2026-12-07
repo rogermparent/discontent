@@ -1153,6 +1153,53 @@ No new case: v is the case, with `orRecipeOf` added.
   or address name something bought ("best-store-bought-pizza-dough") is
   no recipe of the dough.
 
+**Review fixes** (the orchestrator's review of `b876e7fa`):
+
+- **Dh1-1 — a link on a line that buys its dough is not its recipe.**
+  On a line that buys it (`BOUGHT_LINE`, which now also reads a "box"
+  before the dough and a "mix" after it: "1 package Bob's Red Mill …
+  Pizza Crust Mix", "1 box pizza crust mix"), a link alone never counts:
+  the line also needs `DOUGH_RECIPE` wording or "see recipe" beside the
+  link. A link to a product's page (`/products/`, `/items/`, `/p/`,
+  `/shop/`, a `shop.` or `store.` host) never counts on any line, and a
+  link's bought words are whole words now ("youtube" holds no tube). So
+  "1 Pillsbury refrigerated pie crust" linked to pillsbury.com's
+  `/products/pie-crust`, the crust mix linked to its product page and "1
+  lb store-bought pizza dough" linked to a `/pizza-dough/` post all lack;
+  carlsbadcravings' "OR 1 Recipe Homemade Pizza Dough" and Sally's linked
+  "Flaky Pie Crust" still make it.
+- **Dh1-2 — "see recipe" on a bought line.** `DOUGH_RECIPE`'s "see / use
+  / try / follow … recipe" now needs "my" or "our" ("see my recipe");
+  a bare "see recipe" / "use the recipe" (`DOUGH_RECIPE_WEAK`) counts on
+  a line that buys no dough, or on a bought line only beside a dough
+  link that passes Dh1-1. "1 deep dish pie shell, frozen (see recipe)" is
+  no longer "uses" (it stays 62f's "unsure", the judge's); "(see my
+  recipe)" and "(recipe below)" still are.
+- **Dh1-3 — the scorer is no looser than the curator.** Case v's
+  `linesNameRecipeOf`, still written on its own: "recipe" must sit by the
+  dough word ("pizza dough recipe", "dough (recipe linked)", "recipe for
+  pie crust", "1 Recipe Homemade Pizza Dough"), never "recipe adapted
+  from …", "recipe on box" or "recipe notes"; what a line is for is
+  struck first ("plus more for the pizza dough recipe"). On a line with a
+  bought word (tube, can, refrigerated, box, mix, package/pkg,
+  store-bought, frozen, premade, …) only an "or" alternative that buys
+  nothing and names the recipe counts ("… OR 1 Recipe Homemade Pizza
+  Dough", "… (or homemade, recipe below)"); a written link counts only on
+  a line that buys nothing, and never to a product's page.
+- **Dh2-1 — a dough link survives the cap.** `page_inspect` finds the
+  page's linked recipes with room to spare (`LINKED_PICK_MAX`), puts an
+  ingredient line's link to a dough, crust or pastry first
+  (`inspectLinked`, in `pageLinks.ts`) and cuts to `MAX_LINKED_RECIPES`
+  (5), so a page linking five sauces before its dough keeps the dough's
+  link. An import's own follow order is unchanged. The MCP
+  `page_inspect` description now names `linked`.
+
+Tests for each: `test/curatorOnlineMusts.test.ts` (the three false
+"uses" links, the product paths and hosts, "youtube", the pie shell, "see
+my recipe" / "recipe below" / a linked "or see recipe", `inspectLinked`'s
+order and cap) and `test/curatorCases.test.ts` (the scorer's seven new
+negatives and four "or" / by-the-word positives).
+
 **Linked follow on import (the nice-to-have).** Nothing to build: when
 the page's "OR 1 Recipe Homemade Pizza Dough" line carries its link (the
 brief says it does), `findLinkedRecipes` takes it as that line's linked
@@ -1186,7 +1233,10 @@ without `mustUse`.
 `agentLocal`, `importReading`, `linkedImport`, `linkedRecipes`,
 `curation`, `importList`, `pageNutritionWrites`, `multiRecipe` and
 `urlGuard` (579/579). The full suite, the export `tsc` and Playwright are
-CI's.
+CI's. After the review fixes (MemAvailable ≥ 6.0 GB, `heavy.sh`):
+`pnpm --filter recipe-editor typecheck` clean; vitest on
+`curatorOnlineMusts`, `curatorCases`, `agentMeasure`, `importReading`,
+`linkedBatch`, `curation`, `mcp` and `curatorOnlinePicks` (341/341).
 
 **Roger to confirm**
 

@@ -7,7 +7,10 @@
 import {
   findLinkedRecipes,
   linkedLineTexts,
+  MAX_LINKED_RECIPES,
+  type LinkedCandidate,
 } from "recipe-website-common/util/linkedRecipes";
+import { fold } from "recipe-website-common/util/fold";
 import type { ApplyLlmResult } from "../llm/importWithLlm";
 import { isTestAllowedUrl } from "../urlGuard";
 
@@ -42,4 +45,40 @@ export function withLinkedLinks(
     /* A page the link reader cannot walk still imports. */
     return applied;
   }
+}
+
+/** 62h review (Dh2): a link's words or address name a dough, crust or pastry. */
+const NAMES_DOUGH =
+  /\b(?:doughs?|crusts?|pastry|pastries|pie shells?|shortcrust)\b/;
+
+function linkNamesDough(candidate: LinkedCandidate): boolean {
+  let path = "";
+  try {
+    path = decodeURIComponent(new URL(candidate.url).pathname);
+  } catch {
+    path = candidate.url;
+  }
+  return NAMES_DOUGH.test(
+    fold(`${candidate.text} ${path}`).replace(/[-_/.+]+/g, " "),
+  );
+}
+
+/**
+ * 62h review (Dh2): `page_inspect`'s `linked` — the page's linked recipes
+ * (found with room to spare, `LINKED_PICK_MAX`) with an ingredient line's
+ * link to a dough, crust or pastry first, then the finder's own order, cut
+ * to `max` (`MAX_LINKED_RECIPES`): the curator reads a dough line by its
+ * link, so a page linking five sauces before its dough never loses it to
+ * the cap.
+ */
+export function inspectLinked(
+  candidates: readonly LinkedCandidate[],
+  max: number = MAX_LINKED_RECIPES,
+): LinkedCandidate[] {
+  const dough = (candidate: LinkedCandidate) =>
+    candidate.where === "ingredient" && linkNamesDough(candidate);
+  return [
+    ...candidates.filter(dough),
+    ...candidates.filter((candidate) => !dough(candidate)),
+  ].slice(0, max);
 }

@@ -54,8 +54,11 @@ import {
 import { ImportError, UrlRefusedError } from "./errors";
 import { withDescriptionRecipe } from "../descriptionRecipe";
 import { pacedRequest } from "./sitePacing";
-import { withLinkedLinks } from "./pageLinks";
-import type { LinkedCandidate } from "recipe-website-common/util/linkedRecipes";
+import { inspectLinked, withLinkedLinks } from "./pageLinks";
+import {
+  LINKED_PICK_MAX,
+  type LinkedCandidate,
+} from "recipe-website-common/util/linkedRecipes";
 import { resolveCreateSlug } from "./recipes";
 import type { RecipeInput } from "./schema";
 
@@ -421,9 +424,11 @@ async function readUrl(
         ),
         url,
         page.html,
+        /* 62h review: room to rank a dough's link ahead before the cap. */
+        { max: LINKED_PICK_MAX },
       );
   const recipe = applied.recipe;
-  const linked = applied.linked?.candidates ?? [];
+  const linked = inspectLinked(applied.linked?.candidates ?? []);
   /* `images` and `suggestedTags` ride on the mapped recipe for the form; here
    * they are top-level. */
   const { images: _images, partial, suggestedTags, ...mapped } = recipe ?? {};

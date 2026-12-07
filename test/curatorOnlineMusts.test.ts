@@ -49,6 +49,7 @@ import {
   chiliConstraint,
   chiliVerdict,
   doughRecipeLine,
+  doughRecipeLink,
   draftLineLinks,
   fitsChecks,
   howMadeWord,
@@ -67,6 +68,8 @@ import {
   type OnlineOutcome,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
 import { twinsOf } from "../websites/recipe-website/editor/controller/agent/intents/onlineFollow";
+import { inspectLinked } from "../websites/recipe-website/editor/controller/curation/pageLinks";
+import type { LinkedCandidate } from "recipe-website-common/util/linkedRecipes";
 import {
   foodWords,
   junkResult,
@@ -1654,6 +1657,144 @@ describe("62h: a line naming the dough's own recipe makes the dough (Dh1, Dh2)",
         { url: "https://www.example.test/pizza-dough/", text: "marinara" },
       ]),
     ).toBe(false);
+  });
+
+  it("never reads a link on a line that buys its dough as its recipe, nor a product's page (62h review)", () => {
+    const check = mustCheck("makes the pizza dough from scratch", "pizza")!;
+    const crustCheck = mustCheck("homemade pie crust", "apple pie")!;
+    /* A brand's product page, on a line that buys the crust. */
+    const pillsbury = "1 Pillsbury refrigerated pie crust";
+    const pillsburyLink = {
+      line: pillsbury,
+      url: "https://www.pillsbury.com/products/pie-crust",
+      text: "Pillsbury refrigerated pie crust",
+    };
+    expect(doughRecipeLine(pillsbury, [pillsburyLink])).toBe(false);
+    expect(
+      crustCheck({ lines: [pillsbury, "4 apples"], links: [pillsburyLink] }),
+    ).toBe("lacks");
+    /* A crust mix (a bought line now), linking its product page. */
+    const mix = "1 package Bob's Red Mill Gluten Free Pizza Crust Mix";
+    const mixLink = {
+      line: mix,
+      url: "https://www.bobsredmill.com/gluten-free-pizza-crust-mix.html",
+      text: "Pizza Crust Mix",
+    };
+    expect(doughRecipeLine(mix, [mixLink])).toBe(false);
+    expect(doughRecipeLine("1 box pizza crust mix")).toBe(false);
+    expect(check({ lines: [mix, "1 cup mozzarella"], links: [mixLink] })).toBe(
+      "lacks",
+    );
+    /* Store-bought dough linking a post about pizza dough. */
+    const bought = "1 lb store-bought pizza dough";
+    const boughtLink = {
+      line: bought,
+      url: "https://www.example.test/pizza-dough/",
+      text: "pizza dough",
+    };
+    expect(doughRecipeLine(bought, [boughtLink])).toBe(false);
+    expect(
+      check({ lines: [bought, "1 cup mozzarella"], links: [boughtLink] }),
+    ).toBe("lacks");
+    /* A product's page is no recipe on any line: a path or a shop host. */
+    for (const url of [
+      "https://www.example.test/products/pizza-dough",
+      "https://www.example.test/items/pizza-dough",
+      "https://www.example.test/p/pizza-dough-16oz",
+      "https://www.example.test/shop/pizza-dough",
+      "https://shop.example.test/pizza-dough",
+      "https://store.example.test/fresh-pizza-dough",
+    ]) {
+      expect(doughRecipeLink("pizza dough", url), url).toBe(false);
+      expect(
+        doughRecipeLine("1 lb pizza dough", [{ text: "pizza dough", url }]),
+        url,
+      ).toBe(false);
+    }
+    expect(
+      doughRecipeLink(
+        "pizza dough",
+        "https://www.example.test/homemade-pizza-dough/",
+      ),
+    ).toBe(true);
+    /* A bought word is a whole word: "youtube" holds no tube. */
+    expect(
+      doughRecipeLink(
+        "Pie Crust",
+        "https://www.example.test/youtube-pie-crust/",
+      ),
+    ).toBe(true);
+    /* Carlsbad's alternative and Sally's linked crust still make it. */
+    expect(check({ lines: CARLSBAD_LINES })).toBe("uses");
+    expect(
+      doughRecipeLine(SALLY_CRUST_LINE, [
+        { url: SALLY_CRUST_LINK.url, text: SALLY_CRUST_LINK.text },
+      ]),
+    ).toBe(true);
+  });
+
+  it("reads “see recipe” on a line that buys its dough only with one's own recipe, a link or “recipe below” (62h review)", () => {
+    const shell = "1 deep dish pie shell, frozen (see recipe)";
+    expect(doughRecipeLine(shell)).toBe(false);
+    /* Never "uses": a bought shell beside "see recipe" is 62f's choice,
+     * the judge's to read (Df1-1). */
+    expect(
+      mustCheck("homemade pie crust", "pumpkin pie")!({
+        lines: [shell, "1 can pumpkin puree"],
+      }),
+    ).toBe("unsure");
+    expect(
+      doughRecipeLine("1 deep dish pie shell, frozen (see my recipe)"),
+    ).toBe(true);
+    expect(
+      doughRecipeLine("1 deep dish pie shell, frozen (recipe below)"),
+    ).toBe(true);
+    expect(
+      doughRecipeLine("1 refrigerated pie crust (or see recipe)", [
+        { text: "recipe", url: "https://www.example.test/homemade-pie-crust/" },
+      ]),
+    ).toBe(true);
+    /* On a line that buys nothing, "see recipe" still names it. */
+    expect(doughRecipeLine("1 lb pizza dough (see recipe)")).toBe(true);
+  });
+
+  it("ranks an ingredient line's dough link ahead before page_inspect's cap (62h review, Dh2)", () => {
+    const sauce = (n: number): LinkedCandidate => ({
+      url: `https://www.example.test/sauce-${n}/`,
+      text: `Sauce ${n}`,
+      where: "ingredient",
+      line: n,
+      sameSite: true,
+    });
+    const dough: LinkedCandidate = {
+      url: "https://www.example.test/homemade-pizza-dough/",
+      text: "pizza dough",
+      where: "ingredient",
+      line: 6,
+      sameSite: true,
+    };
+    /* A step's link to a dough is no line's: it keeps its place. */
+    const stepDough: LinkedCandidate = {
+      url: "https://www.example.test/pie-crust/",
+      text: "my pie crust",
+      where: "step",
+      sameSite: true,
+    };
+    const found = [1, 2, 3, 4, 5].map(sauce).concat([stepDough, dough]);
+    expect(inspectLinked(found)).toEqual([
+      dough,
+      sauce(1),
+      sauce(2),
+      sauce(3),
+      sauce(4),
+    ]);
+    expect(inspectLinked(found, 10)).toEqual([
+      dough,
+      ...[1, 2, 3, 4, 5].map(sauce),
+      stepDough,
+    ]);
+    /* With no dough link the finder's order stands. */
+    expect(inspectLinked([sauce(1), sauce(2)])).toEqual([sauce(1), sauce(2)]);
   });
 
   it("puts page_inspect's links on the draft's lines by their index (Dh2)", () => {

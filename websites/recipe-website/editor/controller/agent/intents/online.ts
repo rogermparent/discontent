@@ -1052,10 +1052,13 @@ const LEAVENING_LINE =
 
 /** 62f (Df1): what makes a dough bought: "refrigerated", "a tube", "pkg.". */
 const BOUGHT_QUALIFIER =
-  "(?:store[- ]?bought|shop[- ]?bought|refrigerated|frozen|canned|cans?|tubes?|pre[- ]?made|premade|ready[- ]?made|ready[- ]to[- ]bake|packages?|pkgs?|pillsbury)";
-/** 62f review: a qualifier that says "bought" after the dough too ("dough, frozen"). */
+  "(?:store[- ]?bought|shop[- ]?bought|refrigerated|frozen|canned|cans?|tubes?|pre[- ]?made|premade|ready[- ]?made|ready[- ]to[- ]bake|packages?|pkgs?|box(?:es|ed)?|pillsbury)";
+/**
+ * 62f review: a qualifier that says "bought" after the dough too ("dough,
+ * frozen"); 62h review: a mix ("Pizza Crust Mix").
+ */
 const BOUGHT_AFTER =
-  "(?:store[- ]?bought|shop[- ]?bought|refrigerated|frozen|pre[- ]?made|premade|ready[- ]?made)";
+  "(?:store[- ]?bought|shop[- ]?bought|refrigerated|frozen|pre[- ]?made|premade|ready[- ]?made|mix(?:es)?)";
 const BOUGHT_ITEM =
   "(?:doughs?|crusts?|puff pastry|pastry sheets?|crescent (?:rolls?|dough)|pie shells?|biscuits?)";
 /**
@@ -1103,16 +1106,28 @@ const ITEM_END = /[,(;:]|\s[-–—]\s|(?<!\brecipes?\s)\b(?:for|to)\b/;
  * Homemade Pizza Dough", "1 recipe for pie crust", "my pizza dough
  * recipe", "homemade pizza dough (recipe linked)", "(see recipe below)",
  * "or use my linked recipe" — never "this recipe" nor "see recipe notes".
+ * Read on any line, one that buys its dough too ("1 13 oz. pkg.
+ * refrigerated pizza dough OR 1 Recipe Homemade Pizza Dough").
  */
 const DOUGH_RECIPE = new RegExp(
   [
     `\\brecipes?\\s+(?:(?:of|for)\\s+)?(?:[\\w'-]+\\s+){0,3}?${DOUGH_ITEM}\\b`,
     `\\b${DOUGH_ITEM}\\s+recipes?\\b`,
-    `\\b(?:see|use|using|try|follow)\\s+(?:(?:my|our|the)\\s+)?(?:(?:linked|homemade|own)\\s+)?recipe\\b(?!\\s+(?:notes?|cards?|tips?))`,
+    `\\bsee\\s+(?:my|our)\\s+(?:(?:linked|homemade|own)\\s+)?recipe\\b(?!\\s+(?:notes?|cards?|tips?))`,
+    `\\b(?:use|using|try|follow)\\s+(?:my|our)\\s+(?:(?:linked|homemade|own)\\s+)?recipe\\b(?!\\s+(?:notes?|cards?|tips?))`,
     `\\brecipes?\\s+(?:linked|below|above|here|follows|in (?:the )?notes)\\b`,
     `\\b(?:linked|homemade) recipe\\b`,
   ].join("|"),
 );
+
+/**
+ * 62h review: "see recipe", "use the recipe" — a recipe of the dough on a
+ * line that buys none ("1 lb pizza dough (see recipe)"), or beside a link
+ * to it. On a line that buys its dough, alone, it is no recipe of it: "1
+ * deep dish pie shell, frozen (see recipe)" points at this recipe's steps.
+ */
+const DOUGH_RECIPE_WEAK =
+  /\b(?:see|use|using|try|follow)\s+(?:the\s+)?(?:(?:linked|homemade|own)\s+)?recipe\b(?!\s+(?:notes?|cards?|tips?))/;
 
 /**
  * 62h (Dh1): a dough of one's own, named before it — "1 batch of my pizza
@@ -1139,25 +1154,51 @@ function linkPathWords(url: string): string {
   }
 }
 
+/** 62h review: a link's words that say it is bought, whole words only. */
+const LINK_BOUGHT = new RegExp(`\\b${BOUGHT_QUALIFIER}\\b|\\bmix(?:es)?\\b`);
+
+/**
+ * 62h review: an address that is a product's page, not a recipe's —
+ * "/products/pie-crust", "/items/…", "/p/…", "/shop/…", or a shop. or
+ * store. host.
+ */
+function productLink(url: string): boolean {
+  try {
+    const parsed = new URL(url, "https://link.invalid");
+    return (
+      /^(?:shop|store)\./i.test(parsed.hostname) ||
+      /\/(?:products?|items?|p|shop)(?:\/|$)/i.test(parsed.pathname)
+    );
+  } catch {
+    return true;
+  }
+}
+
 /**
  * 62h (Dh2): whether a link goes to a dough's own recipe — its words or its
  * address name a dough, crust or pastry ("Pie Crust" to
- * "/baking-basics-homemade-buttery-flaky-pie-crust/") and nothing bought
- * ("/best-store-bought-pizza-dough/").
+ * "/baking-basics-homemade-buttery-flaky-pie-crust/"), nothing bought
+ * ("/best-store-bought-pizza-dough/") and no product page
+ * (`productLink`: pillsbury.com's "/products/pie-crust").
  */
-function doughRecipeLink(text: string, url: string): boolean {
+export function doughRecipeLink(text: string, url: string): boolean {
+  if (productLink(url)) return false;
   const words = `${fold(text)} ${linkPathWords(url)}`;
-  return NAMES_DOUGH.test(words) && !new RegExp(BOUGHT_QUALIFIER).test(words);
+  return NAMES_DOUGH.test(words) && !LINK_BOUGHT.test(words);
 }
 
 /**
  * 62h (Dh1, Dh2): whether a line (folded) names the dough's own recipe: its
  * item names a dough, crust or pastry (`ITEM_END`, what it is for struck
- * first), and the line names a recipe for it (`DOUGH_RECIPE`), links one
- * (`links`, the page's links on this line, or a link written into it), or —
- * on a line that buys no dough (`BOUGHT_LINE`) — calls it one's own or
- * homemade (`OWN_DOUGH_NAMED`). "OR 1 Recipe Homemade Pizza Dough" is one;
- * "1 lb pizza dough, store-bought or homemade" is not (Df1-1 stays).
+ * first), and the line names a recipe for it (`DOUGH_RECIPE`), or — on a
+ * line that buys no dough (`BOUGHT_LINE`) — links one (`links`, the page's
+ * links on this line, or a link written into it: `doughRecipeLink`), says
+ * "see recipe" (`DOUGH_RECIPE_WEAK`) or calls it one's own or homemade
+ * (`OWN_DOUGH_NAMED`). On a line that buys it, a link counts only beside
+ * "see recipe" words (62h review: "1 Pillsbury refrigerated pie crust"
+ * linking its product page, "1 lb store-bought pizza dough" linking a
+ * "/pizza-dough/" post). "OR 1 Recipe Homemade Pizza Dough" is one; "1 lb
+ * pizza dough, store-bought or homemade" is not (Df1-1 stays).
  */
 export function doughRecipeLine(
   line: string,
@@ -1174,12 +1215,12 @@ export function doughRecipeLine(
     text: match[1],
     url: match[2],
   }));
-  if (
-    [...links, ...written].some((link) => doughRecipeLink(link.text, link.url))
-  ) {
-    return true;
-  }
-  return !BOUGHT_LINE.test(plain) && OWN_DOUGH_NAMED.test(plain);
+  const linksRecipe = [...links, ...written].some((link) =>
+    doughRecipeLink(link.text, link.url),
+  );
+  const seeRecipe = DOUGH_RECIPE_WEAK.test(plain);
+  if (BOUGHT_LINE.test(plain)) return seeRecipe && linksRecipe;
+  return linksRecipe || seeRecipe || OWN_DOUGH_NAMED.test(plain);
 }
 
 /**
