@@ -11,7 +11,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** code closed 2026-12-07 (main `697e61ba`, PRs #4–#14); the workstation runs it. Roger answered the 62 page (f01 → 62h, b04 → 62i). Owed: the Auto import and a VRAM refusal while transcription holds the GPU; the w03 cases t–w9 on this code; 62d waits for Roger's answers on pages 60 and 61.
+**Now:** code closed 2026-12-07 (main `cc31a2a4`, PRs #4–#17); the workstation runs it. Owed: the Auto import and a VRAM refusal while transcription holds the GPU; j, k and x rerun when search recovers; 62d waits for Roger's answers on pages 60 and 61.
 
 ## Context
 
@@ -37,6 +37,8 @@ Roger, 2026-12-06, picked all four proposals for the next epic:
 | 62g       | `agent/62g-followup-query` | S    | ✅     | From the third rerun: a follow-up searches the dish, reads the homemade-dough page first, weighs set-aside twins again.                                                                        |
 | 62h       | `agent/62h-linked-dough`   | S    | ✅     | Roger's f01: a page that names or links its homemade dough recipe meets a from-scratch must; `page_inspect` returns the page's linked recipes.                                                 |
 | 62i       | `agent/62i-curator-claude` | S–M  | ✅     | Roger's b04 note: "Continue with Claude" when a local curator run stops on a full GPU.                                                                                                         |
+| 62j       | `agent/62j-set-quotas`     | M    | ✅     | Roger's takoyaki ask: a split count is quotas over the set; an equipment ask searches the pan's uses; "You have" by whole words; case y.                                                       |
+| 62k       | `agent/62k-import-queue`   | S–M  | ✅     | Roger's ask: queue several held imports on /curator and walk away; Import all.                                                                                                                 |
 | close-out | —                          | —    | ✅     | Workstation update, the w03 rerun if 62b touched the curator's model path, the manual checks, doc, CLAUDE.md, memory, a confirm page for real choices only.                                    |
 
 Order: **62b** ∥ **62c** → **62a** ∥ **62e** → **62f** → **62g** (each from a w03 rerun) → the close-out; **62d** when Roger answers.
@@ -2156,21 +2158,24 @@ phase here.
 
 ## Close-out
 
-Code closed 2026-12-07 (main `697e61ba`). The workstation runs it (`BUILT_FROM` `697e61ba`, `/api/health` 200).
+Code closed 2026-12-07 (main `cc31a2a4`). The workstation runs it (`BUILT_FROM` `cc31a2a4`, `/api/health` 200).
 
-| PR  | What                                                                    |
-| --- | ----------------------------------------------------------------------- |
-| #4  | Skeleton: roadmap, Roger's picks, decisions                             |
-| #5  | 61's real check results; 62e added from the case rerun                  |
-| #6  | 62c: Ask keeps its words                                                |
-| #7  | 62b: a local load checks free VRAM first                                |
-| #8  | 62e: the online search's reads, musts and occasion words                |
-| #9  | 62a: linked recipes as a batch                                          |
-| #10 | 62f: musts read from the lines, the best row per site                   |
-| #11 | 62g: a follow-up searches the dish, reads the homemade-dough page first |
-| #12 | Close-out                                                               |
-| #13 | 62h: a linked homemade dough counts as making the dough                 |
-| #14 | 62i: Continue with Claude when a local curator run stops on a full GPU  |
+| PR  | What                                                                            |
+| --- | ------------------------------------------------------------------------------- |
+| #4  | Skeleton: roadmap, Roger's picks, decisions                                     |
+| #5  | 61's real check results; 62e added from the case rerun                          |
+| #6  | 62c: Ask keeps its words                                                        |
+| #7  | 62b: a local load checks free VRAM first                                        |
+| #8  | 62e: the online search's reads, musts and occasion words                        |
+| #9  | 62a: linked recipes as a batch                                                  |
+| #10 | 62f: musts read from the lines, the best row per site                           |
+| #11 | 62g: a follow-up searches the dish, reads the homemade-dough page first         |
+| #12 | Close-out                                                                       |
+| #13 | 62h: a linked homemade dough counts as making the dough                         |
+| #14 | 62i: Continue with Claude when a local curator run stops on a full GPU          |
+| #15 | Close-out 2                                                                     |
+| #16 | 62k: queue several held imports on /curator and walk away                       |
+| #17 | 62j: a split count is quotas over the set; equipment asks search the pan's uses |
 
 - **Reviews.** Every phase had a read-only review before it was pushed, and each review found real issues. Three examples: 62e's preferred-site filter dropped the holiday, so a plain Sally's cookie could approve itself for "Christmas cookies"; 62a's form path could rewrite a stored recipe with no Save (D7); 62f read a yeast line that mentions the dough as bought dough. Workers past ~300k tokens handed over to fresh finishers (62a, 62e, 62f, 62g).
 - **CI fixes made by the orchestrator:** 62b's `urlGuard` pin (`aiModels.ts` no longer fetches), 62e's `never[]` union in `intents/text.ts`, 62a's two new-recipe form baselines (Docker), and 62f's wish dedupe (a wish names the bound food only when its core is that food).
@@ -2214,3 +2219,14 @@ Each phase had a review before it was pushed, and fresh finishers made the fixes
   - e, f, i, g, h, j, k2, l, m, n, o, p, q, q2 and r passed;
   - k and x failed. Both held nothing on a degraded pool and are not regressions. In x, the judge took "uses leftover chili" literally against pages that say "chili", so a backlog row was added.
 - The machine ran low on memory, and Claude Code stopped the run at t. t, s, s2, u, u2 and w–w9 didn't run on this code; they rerun in the next GPU window.
+
+### Roger's two asks (2026-12-07): 62j and 62k
+
+- **62j (#17):** "the request for 'two standard recipes, two non-standard' was misinterpreted by wishes to be 'Must's that were applied to three recipes". The takoyaki/aebleskiver run `01M9742B6FF0CBW2Q9JZHS2N6B` counted 3 instead of 2 + 2 and judged both quotas on every page. It searched the pan as a dish, and its "You have" list was prefix noise ("pan" → panna cotta). 62j reads a split count as quotas over the set, searches an equipment ask for the pan's uses, matches "You have" on whole words, and adds case y. Three review rounds fixed two blockers and seven other findings. A post-rerun fix made "fried" and "for" classic words and stopped the judge's group names ("for Group G1") reaching the answer.
+- **62k (#16):** "click 'Import' on multiple recipes, queue them, and be able to walk away". On `/curator`, Import now queues a server-side import job and returns at once. Other cards stay clickable, "Import all" queues the rest, and the cards read their state back after a reload or from another device. Retry never renames or duplicates. The review's six findings were fixed, including the poll stopping after one failed read.
+- **w03 rerun after 62h–62k** (qwen3.5:9b, 2026-12-07; brave, duckduckgo and google cse down, yahoo erroring):
+  - y: 2/3. The miss read a fried-takoyaki name as a version, which the post-rerun fix corrects.
+  - e, k2, v: pass.
+  - t, s, s2, u, u2 and w–w9: all pass. These were the cases owed from the memory-stopped run.
+  - j, k, x: 0/1, all on degraded search, with no 62j cause: j's page-2 fallback returned nothing, and k's search returned Wikipedia and Best Buy. x is the known "leftover chili" fragility (backlog row).
+  - Main is `cc31a2a4`.
