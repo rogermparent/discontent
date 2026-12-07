@@ -64,6 +64,12 @@ import {
 } from "recipe-website-common/util/roundupPage";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import type { TagTerm } from "recipe-website-common/controller/types";
+import type {
+  LinkedSkip,
+  LinkedWhere,
+} from "recipe-website-common/util/linkedRecipes";
+import type { LinkedLineMark } from "recipe-website-common/util/linkedLines";
+import type { LinkedReport } from "./linkedImport";
 import { z } from "zod";
 import { fetchImageFile } from "../imageImport";
 import { isTestAllowedUrl } from "../urlGuard";
@@ -136,10 +142,15 @@ export interface RoundupItem {
   /** 1-based, as listed: what `pick` names. */
   n: number;
   url: string;
+  /** The list's name for it; a linked recipe's (62a): the link's words. */
   name: string;
   image?: string;
   /** The slug of a recipe already imported from this page. */
   existing?: string;
+  /** 62a, a linked recipe: where the parent's page links it. */
+  where?: LinkedWhere;
+  /** 62a, a linked recipe: the parent's ingredient line it sits on. */
+  line?: string;
 }
 
 export interface InspectListResult {
@@ -151,7 +162,11 @@ export interface InspectListResult {
   title?: string;
   /** `itemlist` (schema.org JSON-LD) or `links` (the article body's). */
   source?: RoundupSource;
+  /** 62a: `items` are the recipes this recipe page links to. */
+  linked?: true;
   items: RoundupItem[];
+  /** 62a: links that looked like recipes and were left alone, and why. */
+  skipped?: LinkedSkip[];
   /** Why `items` is empty, when it is. */
   reason?: string;
   /** The recipe index is missing, so nothing is marked `existing` (35p). */
@@ -275,8 +290,11 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The roundup page itself: queued, and refused outright after a second 403. */
-async function fetchListPage(
+/**
+ * The roundup page itself (or, 62a, the recipe page whose links are the
+ * list): queued, and refused outright after a second 403.
+ */
+export async function fetchListPage(
   pacer: SitePacer,
   url: string,
   job: JobContext,
@@ -332,14 +350,22 @@ function parseListStep(
  * already has. One request (two after a 403), in the site's queue — so it can
  * wait up to 15 s behind another request to the same site; nothing written.
  * Throws `ImportError` only when the page cannot be fetched at all.
+ *
+ * 62a: with `linked`, the page is a recipe's and the list is the recipes it
+ * links to (`inspectLinked`) — the same one request, nothing read by a model.
  */
 export async function inspectList(
   ctx: CurationContext,
   rawUrl: string,
   { pacing = realPacing(), job: run }: ImportListDeps = {},
+  { linked = false }: { linked?: boolean } = {},
 ): Promise<InspectListResult> {
   const job = jobContext(run);
   const url = checkUrl(rawUrl);
+  if (linked) {
+    const { inspectLinked } = await import("./linkedImport");
+    return inspectLinked(ctx, url, new SitePacer(pacing, job), job);
+  }
   const page = await fetchListPage(new SitePacer(pacing, job), url, job);
   const parsed = await parseListStep(page, url, job);
   const existing = await existingBySource(
@@ -379,6 +405,16 @@ export const ListPickSchema = z.union([
 
 export type ListPick = z.infer<typeof ListPickSchema>;
 
+/** 62a: a recipe's ingredient entries as a caller read them (`parentLines`). */
+export const ParentLinesSchema = z
+  .array(
+    z.strictObject({
+      ingredient: z.string().max(4000),
+      type: z.literal("heading").optional(),
+    }),
+  )
+  .max(1000);
+
 export const ImportListOptionsSchema = z
   .strictObject({
     pick: z.array(ListPickSchema).min(1).max(IMPORT_LIST_MAX_PICKS).optional(),
@@ -396,6 +432,21 @@ export const ImportListOptionsSchema = z
      * once for the call; unset, Settings' "AI model for imports".
      */
     model: z.enum(MODEL_CHOICES).optional(),
+    /**
+     * 62a: `url` is a recipe page, and the list is the recipes it links to
+     * — the links its own page yields, never another URL (D6). `pick` names
+     * them as `inspect-list` with `linked` lists them; each is imported as
+     * an import's own follow does it, one commit each, and the answer says
+     * which of the page's lines would link them — rewritten, one commit,
+     * only when the page's recipe is here already (`importLinked`, Da4).
+     */
+    linked: z.boolean().optional(),
+    /**
+     * 62a: the page's ingredient lines as the caller read them (the form's
+     * reading), so the links and lines are the ones it listed; else the
+     * page's own recipe data.
+     */
+    parentLines: ParentLinesSchema.optional(),
   })
   .refine((data) => Boolean(data.pick?.length) !== Boolean(data.all), {
     message: "Pass `pick` (positions from inspect-list) or `all` — one of them",
@@ -404,12 +455,27 @@ export const ImportListOptionsSchema = z
   .refine((data) => !data.termLabel || data.term, {
     message: "`termLabel` labels the `term` — pass `term` too",
     path: ["termLabel"],
+  })
+  .refine((data) => !(data.linked && data.term), {
+    message:
+      "`term` is a roundup's collection — a page's linked recipes take none",
+    path: ["term"],
+  })
+  .refine((data) => !data.parentLines || data.linked, {
+    message: "`parentLines` are a linked import's — pass `linked: true` too",
+    path: ["parentLines"],
   });
 
 export type ImportListOptions = z.infer<typeof ImportListOptionsSchema>;
 
+/** 62a: `not-a-recipe` — a linked page with no recipe on it (Da2). */
 export type ImportListItemStatus =
-  "imported" | "existing" | "would-import" | "failed" | "skipped";
+  | "imported"
+  | "existing"
+  | "would-import"
+  | "failed"
+  | "skipped"
+  | "not-a-recipe";
 
 export interface ImportListItemResult {
   /** The item's position on the list as fetched now; 0 when it is gone. */
@@ -474,6 +540,18 @@ export interface ImportListResult {
   reason?: string;
   /** The recipe index is missing, so nothing was `existing` (35p). */
   warnings?: string[];
+  /**
+   * 62a, `linked`: the recipe page, and its recipe's slug when it is here
+   * already — `relinked` when this call linked its lines (one commit, Da4).
+   */
+  parent?: { url: string; name?: string; existing?: string; relinked?: true };
+  /**
+   * 62a, `linked`: each pick followed (the import's own `linked` report),
+   * the page's lines that would link them, and "Uses:" notes for the rest.
+   */
+  linked?: LinkedReport;
+  /** 62a, `linked`: those lines as the form marks them, to keep or undo. */
+  linkedLines?: LinkedLineMark[];
 }
 
 function errorOf(error: unknown): ErrorObject["error"] {
@@ -761,14 +839,19 @@ async function importItem(
 
 /* --- picks ---------------------------------------------------------------- */
 
-type Resolved =
+export type Resolved =
   { item: RoundupItem; warning?: string } | { gone: ImportListItemResult };
 
-/** Each pick as an item of the list as fetched now, or why it is not one. */
-function resolvePicks(
+/**
+ * Each pick as an item of the list as fetched now, or why it is not one.
+ * `gone` words a URL pick that is not on it (62a: a linked recipe's list).
+ */
+export function resolvePicks(
   picks: ListPick[],
   items: RoundupItem[],
   reason: string | undefined,
+  gone: (url: string, was: number | undefined) => string = (url, was) =>
+    `${url} is no longer on the list${was === undefined ? "" : ` (it was item ${was})`} — skipped.`,
 ): Resolved[] {
   const byKey = new Map(
     items.map((item) => [sourceUrlKey(item.url) ?? item.url, item]),
@@ -804,9 +887,7 @@ function resolvePicks(
         url,
         name: url,
         status: "skipped",
-        warnings: [
-          `${url} is no longer on the list${typeof pick === "string" ? "" : ` (it was item ${pick.n})`} — skipped.`,
-        ],
+        warnings: [gone(url, typeof pick === "string" ? undefined : pick.n)],
       },
     };
   });
@@ -832,6 +913,11 @@ export async function importList(
   const options = parseInput(ImportListOptionsSchema, rawOptions);
   const url = checkUrl(rawUrl);
   assertLlmMode(options.llm);
+  /* 62a: a recipe page's linked recipes, as the list. */
+  if (options.linked) {
+    const { importLinked } = await import("./linkedImport");
+    return importLinked(ctx, url, options, new SitePacer(pacing, job), job);
+  }
   const dryRun = options.dryRun === true;
   const plan = options.term
     ? await planTerm(ctx, options.term, options.termLabel)

@@ -724,11 +724,19 @@ export function recipeToolDefinitions(
         "lists nothing answers `items: []` and a `reason`. One request to the site, queued " +
         "politely: it may wait up to 15 s behind another request to the same site. " +
         "import_failed only when the page cannot be fetched at all (or its site was " +
-        "dropped after refusing twice).",
-      inputSchema: z.strictObject({ url: z.string().min(1) }),
+        "dropped after refusing twice). `linked: true`: `url` is a recipe page, and the " +
+        "items are the other recipes it links to and uses (a crust, a sauce; up to 25), " +
+        "each with `where` and the `line` it sits on — for recipe_import_list's `linked`.",
+      inputSchema: z.strictObject({
+        url: z.string().min(1),
+        linked: z.boolean().optional(),
+      }),
       annotations: READ_ONLY,
     },
-    async ({ url }, run) => read(() => backend.inspectList(url, run)),
+    async ({ url, linked }, run) =>
+      read(() =>
+        backend.inspectList(url, run, linked ? { linked: true } : undefined),
+      ),
   );
 
   register(
@@ -760,7 +768,13 @@ export function recipeToolDefinitions(
         "(dirty_tree) fails that item. `llm` as for recipe_import, on each item: under " +
         "`auto` a page with no Recipe node is imported when a local model reads it " +
         "trustworthily, and each such result carries `llm`. `model` as for recipe_import, " +
-        "chosen once for the call.",
+        "chosen once for the call. `linked: true` (no `term`): `url` is a recipe page and the " +
+        "picks are recipes it links to (page_inspect_list with `linked`); a URL it does not " +
+        "link is `skipped`, unfetched. One already here is `existing` and linked to; a page " +
+        "with nothing that reads as a recipe is `not-a-recipe`, unread by any model. The " +
+        "answer adds `linked` (each pick, and the `lines` that link them, from → to): when " +
+        "the page's recipe is here already (`parent.existing`; import it first with " +
+        '`linked: "off"`) its lines are rewritten, one commit; otherwise nothing of it is written.',
       inputSchema: z.strictObject({
         url: z.string().min(1),
         pick: z.array(ListPickSchema).max(IMPORT_LIST_MAX_PICKS).optional(),
@@ -771,6 +785,7 @@ export function recipeToolDefinitions(
         limit: z.number().int().min(1).max(IMPORT_LIST_MAX_LIMIT).optional(),
         llm: z.enum(LLM_MODES).optional(),
         model: z.enum(MODEL_CHOICES).optional(),
+        linked: z.boolean().optional(),
       }),
       annotations: WRITES,
     },

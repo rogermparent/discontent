@@ -28,11 +28,16 @@
  * linked recipe no line makes is a note: "Uses: [Poached Pears](/recipe/
  * poached-pears)".
  */
-import type { ImportedRecipe } from "recipe-website-common/util/importRecipeData";
 import type {
-  LinkedCandidate,
-  LinkedSkip,
-  LinkedWhere,
+  FetchedPage,
+  ImportedRecipe,
+} from "recipe-website-common/util/importRecipeData";
+import {
+  LINKED_PICK_MAX,
+  type LinkedCandidate,
+  type LinkedFind,
+  type LinkedSkip,
+  type LinkedWhere,
 } from "recipe-website-common/util/linkedRecipes";
 import {
   linkLine,
@@ -43,11 +48,12 @@ import {
 } from "recipe-website-common/util/linkedLines";
 import { recipeLinkSlugs } from "recipe-website-common/controller/buildIndexValue";
 import { fold } from "recipe-website-common/util/fold";
-import { jobContext, type JobRun } from "../jobs/context";
+import { jobContext, type JobContext, type JobRun } from "../jobs/context";
 import { fetchImageFile } from "../imageImport";
 import type { LlmMode } from "../llm/importWithLlm";
 import type { CurationContext } from "./context";
 import { toErrorObject, type ErrorObject } from "./errors";
+import { NotARecipeError } from "./recipePageCheck";
 import {
   createRecipe,
   getRecipe,
@@ -55,7 +61,15 @@ import {
   slugIsTaken,
   type RecipeDetail,
 } from "./recipes";
-import { pacedRequest } from "./sitePacing";
+import type {
+  ImportListItemResult,
+  ImportListOptions,
+  ImportListResult,
+  InspectListResult,
+  RemainingPick,
+  RoundupItem,
+} from "./importList";
+import { pacedRequest, SiteDroppedError, type SitePacer } from "./sitePacing";
 import slugify from "@sindresorhus/slugify";
 import { paceKey, sourceUrlKey } from "recipe-website-common/util/roundupPage";
 
@@ -319,187 +333,210 @@ function plain(line: string): string {
     .trim();
 }
 
-/**
- * Follow the parent's linked recipes (see the module comment): what became
- * of each, and the parent with its lines rewritten (and `linkedLines`) and
- * any "Uses:" notes added.
- */
-export async function followLinked(
-  ctx: CurationContext,
-  {
-    recipe,
-    candidates,
-    skipped = [],
-    source,
-    mode,
-    dryRun = false,
-    tags,
-  }: FollowInput,
-  run?: JobRun,
-): Promise<{ recipe: Partial<ImportedRecipe>; report: LinkedReport }> {
-  const job = jobContext(run);
-  const { log } = job;
-  const { recipeBySource } = await import("./importList");
-  const { importPage, importedToInput } = await import("./importRecipe");
-  const items: LinkedRecipeItem[] = [];
-  const targets: (LinkedTarget & { item: LinkedRecipeItem })[] = [];
-  type Followed = { item: LinkedRecipeItem; target?: LinkedTarget };
-  const from = shortPage(source ?? recipe.source?.url);
+/** One link followed: what became of it, and what it is for the lines. */
+interface Followed {
+  item: LinkedRecipeItem;
+  target?: LinkedTarget;
+}
 
-  for (const candidate of candidates) {
-    const base = {
-      url: candidate.url,
-      text: candidate.text,
-      where: candidate.where,
-    };
-    const line = candidate.line !== undefined ? { line: candidate.line } : {};
-    const followed: Followed = await log.step(
-      "linked",
-      { url: candidate.url, where: candidate.where },
-      async (step): Promise<Followed> => {
-        const asExisting = (existing: RecipeDetail): Followed => {
-          step.set({ status: "existing", slug: existing.slug });
-          const name = existing.recipe.name ?? existing.slug;
-          return {
-            item: { ...base, status: "existing", slug: existing.slug, name },
-            target: {
-              slug: existing.slug,
-              name,
-              ...line,
-              ingredients: (existing.recipe.ingredients ?? []).map(
-                (entry) => entry.ingredient,
-              ),
-            },
-          };
-        };
-        const existing = await recipeBySource(ctx, candidate.url);
-        if (existing) return asExisting(existing);
-        let page;
-        try {
-          page = await importPage(
-            candidate.url,
-            {
-              llm: mode,
-              asOne: true,
-              /* 53b: the curator's own approval reads its source only. */
-              ...(ctx.pageCheck ? { pageCheck: ctx.pageCheck } : {}),
-            },
-            job,
-          );
-        } catch (error) {
-          if (job.signal?.aborted) throw error;
-          const why = error instanceof Error ? error.message : String(error);
-          step.fail(why);
-          return { item: { ...base, status: "failed", reason: why } };
-        }
-        const linked = page.recipe;
-        if (!linked || linked.partial || !hasLines(linked)) {
+/** How each linked page is read (`followOne`). */
+interface FollowOneOptions {
+  /** The page read as one recipe; `NotARecipeError` turns it away (Da2). */
+  read: (url: string) => Promise<Partial<ImportedRecipe> | undefined>;
+  /** Its picture, on the queue the page went through. */
+  fetchImage: (url: string) => Promise<File>;
+  dryRun: boolean;
+  tags?: readonly string[];
+  /** The parent's page, short, for the commit note. */
+  from?: string;
+  /**
+   * 62a: a site the batch's pacer dropped is not this link's failure — the
+   * pick goes back to the caller (`remaining`) — so the error is thrown.
+   */
+  throwDropped?: boolean;
+}
+
+/** A recipe here, as the line matcher reads it. */
+function existingFollowed(
+  base: Pick<LinkedRecipeItem, "url" | "text" | "where">,
+  existing: RecipeDetail,
+  line: { line?: number },
+): Followed {
+  const name = existing.recipe.name ?? existing.slug;
+  return {
+    item: { ...base, status: "existing", slug: existing.slug, name },
+    target: {
+      slug: existing.slug,
+      name,
+      ...line,
+      ingredients: (existing.recipe.ingredients ?? []).map(
+        (entry) => entry.ingredient,
+      ),
+    },
+  };
+}
+
+/**
+ * One linked recipe (see the module comment, 1–3): here already, or read
+ * and imported (or shown, in a dry run) — each its own `linked` step and
+ * its own commit. A failure is the item's, never the call's: only a cancel
+ * (and, with `throwDropped`, a dropped site) is thrown.
+ */
+async function followOne(
+  ctx: CurationContext,
+  candidate: LinkedCandidate,
+  { read, fetchImage, dryRun, tags, from, throwDropped }: FollowOneOptions,
+  job: JobContext,
+): Promise<Followed> {
+  const { recipeBySource } = await import("./importList");
+  const { importedToInput } = await import("./importRecipe");
+  const base = {
+    url: candidate.url,
+    text: candidate.text,
+    where: candidate.where,
+  };
+  const line = candidate.line !== undefined ? { line: candidate.line } : {};
+  return job.log.step(
+    "linked",
+    { url: candidate.url, where: candidate.where },
+    async (step): Promise<Followed> => {
+      const asExisting = (existing: RecipeDetail): Followed => {
+        step.set({ status: "existing", slug: existing.slug });
+        return existingFollowed(base, existing, line);
+      };
+      const existing = await recipeBySource(ctx, candidate.url);
+      if (existing) return asExisting(existing);
+      let linked;
+      try {
+        linked = await read(candidate.url);
+      } catch (error) {
+        if (job.signal?.aborted) throw error;
+        if (throwDropped && error instanceof SiteDroppedError) throw error;
+        const why = error instanceof Error ? error.message : String(error);
+        if (error instanceof NotARecipeError) {
           step.set({ status: "not-a-recipe" });
-          return {
-            item: {
-              ...base,
-              status: "not-a-recipe",
-              reason: linked?.partial
-                ? "its page has no recipe data — only a title and a picture"
-                : "no ingredient lines were found on its page",
-            },
-          };
+          return { item: { ...base, status: "not-a-recipe", reason: why } };
         }
-        const carried = fittingTags(tags, linked);
-        try {
-          const read = importedToInput(linked, { tags: carried });
-          const wanted = resolveCreateSlug(read);
-          const placed = await placeLinkedSlug(ctx, wanted, candidate.url);
-          if ("existing" in placed) return asExisting(placed.existing);
-          if ("failed" in placed) {
-            step.fail(placed.failed);
-            return {
-              item: {
-                ...base,
-                status: "failed",
-                name: read.name,
-                reason: placed.failed,
-              },
-            };
-          }
-          const { slug } = placed;
-          const input = slug === wanted ? read : { ...read, slug };
-          /* e06: saved under a suffix, and every surface says why. */
-          const renamed = placed.taken
-            ? {
-                renamedFrom: wanted,
-                takenBy: {
-                  name: placed.taken.name,
-                  ...(placed.taken.site ? { site: placed.taken.site } : {}),
-                },
-                note: renamedNote(wanted, slug, placed.taken, dryRun),
-              }
-            : {};
-          const ingredients = (linked.ingredients ?? []).map(
-            (entry) => entry.ingredient,
-          );
-          const target = { name: input.name, ...line, ingredients };
-          const tagged = carried.length ? { tags: carried } : {};
-          if (dryRun) {
-            step.set({ status: "would-import", slug, ...renamed });
-            return {
-              item: {
-                ...base,
-                status: "would-import",
-                slug,
-                name: input.name,
-                ...renamed,
-                ...tagged,
-              },
-              target: { ...target, slug },
-            };
-          }
-          const written = await createRecipe(ctx, input, {
-            fetchImage: (imageUrl) =>
-              pacedRequest(
-                imageUrl,
-                (retry) => fetchImageFile(imageUrl, { retry, job }),
-                undefined,
-                job,
-                { image: true },
-              ),
-            commitNote: from ? `linked from ${from}` : "linked recipe",
-            /* 58c: the linked page's own nutrition label. */
-            pageNutrition: linked.nutrition,
-          });
-          step.set({ status: "imported", slug: written.slug, ...renamed });
-          return {
-            item: {
-              ...base,
-              status: "imported",
-              slug: written.slug,
-              name: input.name,
-              ...renamed,
-              ...tagged,
-            },
-            target: { ...target, slug: written.slug },
-          };
-        } catch (error) {
-          if (job.signal?.aborted) throw error;
-          const { error: shaped } = toErrorObject(error);
-          step.fail(shaped.message);
+        step.fail(why);
+        return { item: { ...base, status: "failed", reason: why } };
+      }
+      if (!linked || linked.partial || !hasLines(linked)) {
+        step.set({ status: "not-a-recipe" });
+        return {
+          item: {
+            ...base,
+            status: "not-a-recipe",
+            reason: linked?.partial
+              ? "its page has no recipe data — only a title and a picture"
+              : "no ingredient lines were found on its page",
+          },
+        };
+      }
+      const carried = fittingTags(tags, linked);
+      try {
+        const reading = importedToInput(linked, { tags: carried });
+        const wanted = resolveCreateSlug(reading);
+        const placed = await placeLinkedSlug(ctx, wanted, candidate.url);
+        if ("existing" in placed) return asExisting(placed.existing);
+        if ("failed" in placed) {
+          step.fail(placed.failed);
           return {
             item: {
               ...base,
               status: "failed",
-              reason: shaped.message,
-              error: shaped,
+              name: reading.name,
+              reason: placed.failed,
             },
           };
         }
-      },
-    );
-    items.push(followed.item);
-    if (followed.target)
-      targets.push({ ...followed.target, item: followed.item });
-  }
+        const { slug } = placed;
+        const input = slug === wanted ? reading : { ...reading, slug };
+        /* e06: saved under a suffix, and every surface says why. */
+        const renamed = placed.taken
+          ? {
+              renamedFrom: wanted,
+              takenBy: {
+                name: placed.taken.name,
+                ...(placed.taken.site ? { site: placed.taken.site } : {}),
+              },
+              note: renamedNote(wanted, slug, placed.taken, dryRun),
+            }
+          : {};
+        const ingredients = (linked.ingredients ?? []).map(
+          (entry) => entry.ingredient,
+        );
+        const target = { name: input.name, ...line, ingredients };
+        const tagged = carried.length ? { tags: carried } : {};
+        if (dryRun) {
+          step.set({ status: "would-import", slug, ...renamed });
+          return {
+            item: {
+              ...base,
+              status: "would-import",
+              slug,
+              name: input.name,
+              ...renamed,
+              ...tagged,
+            },
+            target: { ...target, slug },
+          };
+        }
+        const written = await createRecipe(ctx, input, {
+          fetchImage,
+          commitNote: from ? `linked from ${from}` : "linked recipe",
+          /* 58c: the linked page's own nutrition label. */
+          pageNutrition: linked.nutrition,
+        });
+        step.set({ status: "imported", slug: written.slug, ...renamed });
+        return {
+          item: {
+            ...base,
+            status: "imported",
+            slug: written.slug,
+            name: input.name,
+            ...renamed,
+            ...tagged,
+          },
+          target: { ...target, slug: written.slug },
+        };
+      } catch (error) {
+        if (job.signal?.aborted) throw error;
+        const { error: shaped } = toErrorObject(error);
+        step.fail(shaped.message);
+        return {
+          item: {
+            ...base,
+            status: "failed",
+            reason: shaped.message,
+            error: shaped,
+          },
+        };
+      }
+    },
+  );
+}
 
-  /* The lines each linked recipe makes, rewritten to link it. */
+/** What linking the parent's lines did (`linkParentLines`). */
+export interface ParentLinks {
+  /** The parent with its lines rewritten, notes added and `linkedLines`. */
+  recipe: Partial<ImportedRecipe>;
+  lines: LinkedLineChange[];
+  marks: LinkedLineMark[];
+  /** "Uses: …" notes added for linked recipes no line makes. */
+  notes: string[];
+}
+
+/**
+ * The parent's lines each linked recipe makes, rewritten to link it
+ * (`matchLinkedLines`, `linkLine`), and a "Uses:" note for one no line
+ * makes; each target's item gets its `lines` (or `already`). Pure but for
+ * the job log's `linked` line.
+ */
+export function linkParentLines(
+  recipe: Partial<ImportedRecipe>,
+  targets: readonly (LinkedTarget & { item: LinkedRecipeItem })[],
+  job?: JobContext,
+): ParentLinks {
   const ingredients = [...(recipe.ingredients ?? [])];
   const matches = matchLinkedLines(ingredients, targets);
   const lines: LinkedLineChange[] = [];
@@ -554,8 +591,8 @@ export async function followLinked(
     added.push(note);
   }
 
-  if (lines.length || added.length) {
-    log.info(
+  if (job && (lines.length || added.length)) {
+    job.log.info(
       "linked",
       `${lines.length} line${lines.length === 1 ? "" : "s"} linked${added.length ? `, ${added.length} "Uses:" note${added.length === 1 ? "" : "s"}` : ""}`,
       {
@@ -577,10 +614,75 @@ export async function followLinked(
       ...(added.length ? { notes } : {}),
       ...(marks.length ? { linkedLines: marks } : {}),
     },
+    lines,
+    marks,
+    notes: added,
+  };
+}
+
+/**
+ * Follow the parent's linked recipes (see the module comment): what became
+ * of each, and the parent with its lines rewritten (and `linkedLines`) and
+ * any "Uses:" notes added.
+ */
+export async function followLinked(
+  ctx: CurationContext,
+  {
+    recipe,
+    candidates,
+    skipped = [],
+    source,
+    mode,
+    dryRun = false,
+    tags,
+  }: FollowInput,
+  run?: JobRun,
+): Promise<{ recipe: Partial<ImportedRecipe>; report: LinkedReport }> {
+  const job = jobContext(run);
+  const { importPage } = await import("./importRecipe");
+  const targets: (LinkedTarget & { item: LinkedRecipeItem })[] = [];
+  const items: LinkedRecipeItem[] = [];
+  const options: FollowOneOptions = {
+    read: async (url) =>
+      (
+        await importPage(
+          url,
+          {
+            llm: mode,
+            asOne: true,
+            /* 53b: the curator's own approval reads its source only. */
+            ...(ctx.pageCheck ? { pageCheck: ctx.pageCheck } : {}),
+            /* 62a (Da2): a technique page is never a model's to read. */
+            skipNonRecipe: true,
+          },
+          job,
+        )
+      ).recipe,
+    fetchImage: (imageUrl) =>
+      pacedRequest(
+        imageUrl,
+        (retry) => fetchImageFile(imageUrl, { retry, job }),
+        undefined,
+        job,
+        { image: true },
+      ),
+    dryRun,
+    ...(tags ? { tags } : {}),
+    from: shortPage(source ?? recipe.source?.url),
+  };
+  for (const candidate of candidates) {
+    const followed = await followOne(ctx, candidate, options, job);
+    items.push(followed.item);
+    if (followed.target)
+      targets.push({ ...followed.target, item: followed.item });
+  }
+  const linked = linkParentLines(recipe, targets, job);
+  return {
+    recipe: linked.recipe,
     report: {
       recipes: items,
-      lines,
-      ...(added.length ? { notes: added } : {}),
+      lines: linked.lines,
+      ...(linked.notes.length ? { notes: linked.notes } : {}),
       ...(skipped.length ? { skipped: [...skipped] } : {}),
     },
   };
@@ -749,4 +851,368 @@ export async function scanLinked(
     });
   }
   return { ...(dryRun ? { dryRun: true as const } : {}), scanned, recipes };
+}
+
+/* ------------------------------------------------------------------ */
+/* 62a: the linked recipes as a pick list; the ticked ones a batch     */
+/* ------------------------------------------------------------------ */
+
+/** A parent's ingredient entries, as the link finder and matcher read them. */
+type ParentLines = readonly { ingredient: string; type?: "heading" }[];
+
+/** Why a pick list is empty. */
+const NO_LINKED = "The page links no recipe its own recipe uses.";
+
+/**
+ * The links a parent's page yields (`findLinkedRecipes`) as a pick list:
+ * 1-based, in the finder's order, each "already here" (`existing`, by
+ * source — the roundup's own `existingBySource`) and with the parent's line
+ * it sits on. `warnings` says when there was no index to ask.
+ */
+export async function linkedPickItems(
+  ctx: CurationContext,
+  found: LinkedFind,
+  lines: ParentLines | undefined,
+): Promise<{ items: RoundupItem[]; warnings: string[] }> {
+  const { existingBySource } = await import("./importList");
+  const existing = await existingBySource(
+    ctx,
+    found.candidates.map((candidate) => candidate.url),
+  );
+  const items = found.candidates.map((candidate, index): RoundupItem => {
+    const slug = existing.found.get(sourceUrlKey(candidate.url) ?? "");
+    const on =
+      candidate.line !== undefined ? lines?.[candidate.line] : undefined;
+    return {
+      n: index + 1,
+      url: candidate.url,
+      name: candidate.text || candidate.url,
+      where: candidate.where,
+      ...(on ? { line: plain(on.ingredient) } : {}),
+      ...(slug ? { existing: slug } : {}),
+    };
+  });
+  return { items, warnings: existing.warnings };
+}
+
+/** The parent's page, fetched on the call's pacer, and its lines. */
+async function readParent(
+  ctx: CurationContext,
+  pacer: SitePacer,
+  url: string,
+  given: ParentLines | undefined,
+  job: JobContext,
+): Promise<{
+  page: FetchedPage;
+  pageUrl: string;
+  name?: string;
+  lines: ParentLines;
+  found: LinkedFind;
+  stored?: RecipeDetail;
+}> {
+  const { fetchListPage, recipeBySource } = await import("./importList");
+  const { parsePage } = await import("../jobs/steps");
+  const { findLinkedRecipes, linkedLineTexts } =
+    await import("recipe-website-common/util/linkedRecipes");
+  const { isTestAllowedUrl } = await import("../urlGuard");
+  /* Da4: the page's recipe here already — its stored lines are the ones
+   * matched (as `--scan` matches them), unless the caller sent its own. */
+  const stored = given ? undefined : await recipeBySource(ctx, url);
+  const page = await fetchListPage(pacer, url, job);
+  const pageUrl = page.finalUrl || url;
+  const { mapped } = await parsePage(url, page, { job });
+  const own = mapped && !mapped.partial ? mapped.ingredients : undefined;
+  const lines = given ?? stored?.recipe.ingredients ?? own ?? [];
+  const found = findLinkedRecipes(page.html, pageUrl, {
+    ...linkedLineTexts(lines),
+    /* 46a: only a test's fixture host keeps its private links. */
+    allowPrivateLinks: isTestAllowedUrl(pageUrl),
+    max: LINKED_PICK_MAX,
+  });
+  const name = stored?.recipe.name ?? mapped?.name;
+  return {
+    page,
+    pageUrl,
+    ...(name ? { name } : {}),
+    lines,
+    found,
+    ...(stored ? { stored } : {}),
+  };
+}
+
+/**
+ * `inspect-list` with `linked`: a recipe page's linked recipes, listed —
+ * one request (two after a 403), its own data read, no model, nothing
+ * written. Its lines are the stored recipe's when the page's recipe is
+ * here (so the positions are the ones `importLinked` reads), else the
+ * page's own.
+ */
+export async function inspectLinked(
+  ctx: CurationContext,
+  url: string,
+  pacer: SitePacer,
+  job: JobContext,
+): Promise<InspectListResult> {
+  const { page, name, lines, found } = await readParent(
+    ctx,
+    pacer,
+    url,
+    undefined,
+    job,
+  );
+  const { items, warnings } = await linkedPickItems(ctx, found, lines);
+  const reason =
+    items.length > 0
+      ? undefined
+      : page.ok
+        ? NO_LINKED
+        : `The page answered HTTP ${page.status}.`;
+  return {
+    url,
+    finalUrl: page.finalUrl,
+    status: page.status,
+    ...(name ? { title: name } : {}),
+    linked: true,
+    items,
+    ...(found.skipped.length ? { skipped: found.skipped } : {}),
+    ...(reason ? { reason } : {}),
+    ...(warnings.length ? { warnings } : {}),
+  };
+}
+
+/** One pick's followed item, as a list result. */
+function listResult(
+  pick: RoundupItem,
+  item: LinkedRecipeItem,
+  warning: string | undefined,
+): ImportListItemResult {
+  const warnings = [
+    ...(warning ? [warning] : []),
+    ...(item.note ? [item.note] : []),
+    ...(item.status === "not-a-recipe" && item.reason ? [item.reason] : []),
+  ];
+  const error: ErrorObject["error"] | undefined =
+    item.status !== "failed"
+      ? undefined
+      : (item.error ?? {
+          code: "import_failed",
+          message: item.reason ?? "it could not be read",
+        });
+  return {
+    n: pick.n,
+    url: pick.url,
+    name: item.name ?? pick.name,
+    status: item.status,
+    ...(item.slug ? { slug: item.slug } : {}),
+    ...(error ? { error } : {}),
+    ...(warnings.length ? { warnings } : {}),
+  };
+}
+
+/**
+ * `import-list` with `linked` (62a): the parent's linked recipes, picked
+ * from the list `inspectLinked` gives — each pick checked against the links
+ * its page yields now (D6: a URL it does not link is `skipped`, never
+ * fetched) — followed as an import follows them (`followOne`: here already
+ * is linked to, not fetched; a page with nothing that reads as a recipe is
+ * `not-a-recipe` before any model; the rest imported, one commit each), on
+ * the call's pacer: one site at a time, 15 s apart, a site dropped after a
+ * second 403. At most `limit` pages a call; the rest come back as
+ * `remaining`, to pass back as `pick` — so a caller stops between calls
+ * and resumes later, as the roundup picker does.
+ *
+ * The parent's lines that make what was picked are matched and rewritten
+ * as the import's follow does (`linked.lines`, `linkedLines`,
+ * `linked.notes`). Whose lines (Da4): `parentLines` are the caller's (the
+ * form's unsaved reading) — answered for it to apply, never written; else
+ * the page's recipe here already (`parent.existing`, by source) — its
+ * stored lines, rewritten in one commit after the picks, as `linked --scan`
+ * does (not when it was edited meanwhile, nor in a dry run); else the
+ * page's own, answered only.
+ */
+export async function importLinked(
+  ctx: CurationContext,
+  url: string,
+  options: ImportListOptions,
+  pacer: SitePacer,
+  job: JobContext,
+): Promise<ImportListResult> {
+  const { IMPORT_LIST_DRY_RUN_LIMIT, IMPORT_LIST_LIMIT, resolvePicks } =
+    await import("./importList");
+  const { importPage } = await import("./importRecipe");
+  const dryRun = options.dryRun === true;
+  const limit =
+    options.limit ?? (dryRun ? IMPORT_LIST_DRY_RUN_LIMIT : IMPORT_LIST_LIMIT);
+  const { page, pageUrl, name, lines, found, stored } = await readParent(
+    ctx,
+    pacer,
+    url,
+    options.parentLines,
+    job,
+  );
+  const { items, warnings } = await linkedPickItems(ctx, found, lines);
+  const reason =
+    items.length > 0
+      ? undefined
+      : page.ok
+        ? NO_LINKED
+        : `The page answered HTTP ${page.status}.`;
+  const resolved = resolvePicks(
+    options.all ? items.map((item) => item.n) : (options.pick ?? []),
+    items,
+    reason,
+    (pick, was) =>
+      was === undefined
+        ? `${pick} is not a recipe this page links to — skipped, never fetched.`
+        : `${pick} is no longer linked from the page (it was item ${was}) — skipped.`,
+  );
+
+  const follow: FollowOneOptions = {
+    read: async (link) =>
+      (
+        await importPage(
+          link,
+          {
+            llm: options.llm,
+            asOne: true,
+            ...(ctx.pageCheck ? { pageCheck: ctx.pageCheck } : {}),
+            pacer,
+            skipNonRecipe: true,
+          },
+          job,
+        )
+      ).recipe,
+    fetchImage: (imageUrl) =>
+      pacer.request(
+        imageUrl,
+        (retry) => fetchImageFile(imageUrl, { retry, job }),
+        undefined,
+        { image: true },
+      ),
+    dryRun,
+    from: shortPage(pageUrl),
+    throwDropped: true,
+  };
+
+  const results: ImportListItemResult[] = [];
+  const remaining: RemainingPick[] = [];
+  const picked: number[] = [];
+  const seen = new Set<number>();
+  const recipes: LinkedRecipeItem[] = [];
+  const targets: (LinkedTarget & { item: LinkedRecipeItem })[] = [];
+  let attempted = 0;
+  for (const entry of resolved) {
+    if ("gone" in entry) {
+      results.push(entry.gone);
+      continue;
+    }
+    const { item, warning } = entry;
+    if (seen.has(item.n)) continue;
+    seen.add(item.n);
+    picked.push(item.n);
+    const candidate = found.candidates[item.n - 1];
+    const line = candidate.line !== undefined ? { line: candidate.line } : {};
+    let followed: Followed | undefined;
+    /* Here already: linked to — no request, no second import. */
+    if (item.existing) {
+      const detail = await getRecipe(ctx, item.existing).catch(() => undefined);
+      if (detail) {
+        followed = existingFollowed(
+          { url: candidate.url, text: candidate.text, where: candidate.where },
+          detail,
+          line,
+        );
+      }
+    }
+    if (!followed) {
+      if (attempted >= limit || (await pacer.droppedReason(item.url))) {
+        remaining.push({ n: item.n, url: item.url });
+        continue;
+      }
+      attempted += 1;
+      try {
+        followed = await followOne(ctx, candidate, follow, job);
+      } catch (error) {
+        if (job.signal?.aborted) throw error;
+        if (!(error instanceof SiteDroppedError)) throw error;
+        /* Dropped while this call waited in the queue: nothing fetched. */
+        attempted -= 1;
+        remaining.push({ n: item.n, url: item.url });
+        continue;
+      }
+    }
+    recipes.push(followed.item);
+    if (followed.target) {
+      targets.push({ ...followed.target, item: followed.item });
+    }
+    results.push(listResult(item, followed.item, warning));
+  }
+
+  const linked = linkParentLines(
+    stored
+      ? { ingredients: [...lines], notes: stored.recipe.notes ?? [] }
+      : { ingredients: [...lines] },
+    targets,
+    job,
+  );
+  /* Da4: the page's recipe here already — its lines linked, one commit. */
+  let relinked = false;
+  const changed = linked.lines.length > 0 || linked.notes.length > 0;
+  if (stored && changed && !dryRun) {
+    /* The pages took minutes: an edit made meanwhile is not overwritten. */
+    const now = await getRecipe(ctx, stored.slug).catch(() => undefined);
+    if (
+      !now ||
+      JSON.stringify(now.recipe.ingredients ?? []) !==
+        JSON.stringify(stored.recipe.ingredients ?? []) ||
+      JSON.stringify(now.recipe.notes ?? []) !==
+        JSON.stringify(stored.recipe.notes ?? [])
+    ) {
+      warnings.push(
+        `"${stored.slug}" was edited while the pages were read — its lines were not linked; run again.`,
+      );
+    } else {
+      const { updateRecipe } = await import("./recipes");
+      await job.log.step("write", { slug: stored.slug }, async () =>
+        updateRecipe(ctx, stored.slug, {
+          ingredients: linked.recipe.ingredients,
+          ...(linked.notes.length ? { notes: linked.recipe.notes } : {}),
+        }),
+      );
+      relinked = true;
+    }
+  }
+  return {
+    url,
+    ...(name ? { title: name } : {}),
+    ...(dryRun ? { dryRun: true as const } : {}),
+    total: items.length,
+    picked,
+    results,
+    remaining,
+    ...(pacer.dropped.size > 0
+      ? {
+          dropped: [...pacer.dropped].map(([site, why]) => ({
+            site,
+            reason: why,
+          })),
+        }
+      : {}),
+    requests: pacer.requests,
+    ...(reason ? { reason } : {}),
+    ...(warnings.length ? { warnings } : {}),
+    parent: {
+      url,
+      ...(name ? { name } : {}),
+      ...(stored ? { existing: stored.slug } : {}),
+      ...(relinked ? { relinked: true as const } : {}),
+    },
+    linked: {
+      recipes,
+      lines: linked.lines,
+      ...(linked.notes.length ? { notes: linked.notes } : {}),
+      ...(found.skipped.length ? { skipped: found.skipped } : {}),
+    },
+    ...(linked.marks.length ? { linkedLines: linked.marks } : {}),
+  };
 }

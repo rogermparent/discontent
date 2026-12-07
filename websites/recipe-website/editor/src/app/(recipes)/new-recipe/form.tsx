@@ -58,7 +58,14 @@ import type { RecipeActionState } from "./common";
 import BatchPicker, { plannedSlug } from "./BatchPicker";
 import ImportProgress, { type UnfollowedImport } from "./ImportProgress";
 import { LinkedSummary } from "./LinkedSummary";
-import { relinkReading } from "recipe-website-common/util/linkedLines";
+import { LinkedPicker } from "./LinkedPicker";
+import type { LinkedImportAnswer } from "./roundupActions";
+import type { LinkedReport } from "recipe-editor/controller/curation/linkedImport";
+import {
+  applyLinkedMarks,
+  relinkReading,
+  type LinkedLineMark,
+} from "recipe-website-common/util/linkedLines";
 import RoundupImport from "./RoundupImport";
 import { UNSTORED_KEEP_MS } from "recipe-editor/controller/jobs/unstored";
 import type { JobRecord } from "recipe-editor/controller/jobs/views";
@@ -166,6 +173,45 @@ function LinkedRenames({
   }, [form, renames]);
   return null;
 }
+
+/**
+ * 62a: the linked batch's rewrites and notes, put into the form's values as
+ * each answer comes (`applyLinkedMarks`: only a line that still holds what
+ * the batch read), so an edit since is never overwritten. Inside the shell,
+ * as `LinkedRenames`; the reading the form starts from carries them too.
+ */
+function LinkedBatchLines({
+  marks,
+  notes,
+}: {
+  marks: readonly LinkedLineMark[];
+  notes: readonly string[];
+}) {
+  const form = useRecipeForm();
+  const done = useRef({ marks: 0, notes: 0 });
+  useEffect(() => {
+    const fresh = marks.slice(done.current.marks);
+    const freshNotes = notes.slice(done.current.notes);
+    done.current = { marks: marks.length, notes: notes.length };
+    if (!fresh.length && !freshNotes.length) return;
+    const { ingredients, notes: kept } = form.state.values;
+    const linked = applyLinkedMarks(
+      { ingredients, notes: kept },
+      fresh,
+      freshNotes,
+    );
+    if (linked.ingredients !== ingredients) {
+      form.setFieldValue("ingredients", linked.ingredients ?? ingredients);
+    }
+    if (linked.notes !== kept) {
+      form.setFieldValue("notes", linked.notes ?? kept);
+    }
+  }, [form, marks, notes]);
+  return null;
+}
+
+const NO_MARKS: readonly LinkedLineMark[] = [];
+const NO_NOTES: readonly string[] = [];
 
 /** One of Start from's ways in: a card that is a radio. */
 function Way({
@@ -563,11 +609,57 @@ export default function NewOrImportRecipeForm({
         : {},
     [linkedRenames, importState],
   );
-  const read = batch ? edited?.recipe : importedRecipe;
-  const recipe = useMemo(
-    () => (read ? relinkReading(read, renames) : read),
-    [read, renames],
+  /*
+   * 62a: what the linked pick list's jobs answered, for this import's state
+   * only: each answer's report, the lines it would link (marked) and its
+   * "Uses:" notes, gathered as the chunks come.
+   */
+  const [linkedBatch, setLinkedBatch] = useState<{
+    from: RecipeActionState;
+    report: LinkedReport;
+    marks: LinkedLineMark[];
+    notes: string[];
+  }>();
+  const batchLinks =
+    linkedBatch && linkedBatch.from === importState ? linkedBatch : undefined;
+  const [linkedRunning, setLinkedRunning] = useState(false);
+  const onLinkedAnswer = useCallback(
+    (answer: LinkedImportAnswer) => {
+      if (!importState) return;
+      setLinkedBatch((current) => {
+        const before =
+          current?.from === importState
+            ? current
+            : {
+                report: { recipes: [], lines: [] },
+                marks: [],
+                notes: [],
+              };
+        const report = answer.linked;
+        const notes = [...before.notes, ...(report?.notes ?? [])];
+        return {
+          from: importState,
+          report: {
+            recipes: [...before.report.recipes, ...(report?.recipes ?? [])],
+            lines: [...before.report.lines, ...(report?.lines ?? [])],
+            ...(notes.length ? { notes } : {}),
+          },
+          marks: [...before.marks, ...(answer.linkedLines ?? [])],
+          notes,
+        };
+      });
+    },
+    [importState],
   );
+  const read = batch ? edited?.recipe : importedRecipe;
+  const recipe = useMemo(() => {
+    if (!read) return read;
+    const linked =
+      batchLinks && !batch
+        ? applyLinkedMarks(read, batchLinks.marks, batchLinks.notes)
+        : read;
+    return relinkReading(linked, renames);
+  }, [read, renames, batchLinks, batch]);
   /* A batch's notice is the batch's: each recipe's own lines are the
    * picker's to show (its counts), not the first recipe's. */
   const warnings = batch
@@ -981,16 +1073,17 @@ export default function NewOrImportRecipeForm({
                     onCheckedChange={setFollowLinked}
                     aria-describedby="import-linked-help"
                   />
-                  Follow linked recipes
+                  List linked recipes
                 </label>
                 <span id="import-linked-help" className="text-muted-foreground">
-                  — import the recipes the page links to (a crust, a sauce) and
-                  link the lines that use them
+                  — after the page is read, list the recipes it links to (a
+                  crust, a sauce) to tick and import, and link the lines that
+                  use them
                 </span>
                 <input
                   type="hidden"
                   name="linked"
-                  value={followLinked ? "auto" : "off"}
+                  value={followLinked ? "pick" : "off"}
                 />
               </div>
             ) : null}
@@ -1050,20 +1143,39 @@ export default function NewOrImportRecipeForm({
             doneNote={receiptNote}
             doneDetail={
               settledJob === activeJob ? (
-                <LinkedSummary
-                  report={importState?.linked}
-                  renames={renames}
-                  onRenamed={(saved, now) => {
-                    if (!importState) return;
-                    setLinkedRenames((current) => ({
-                      from: importState,
-                      map: {
-                        ...(current?.from === importState ? current.map : {}),
-                        [saved]: now,
-                      },
-                    }));
-                  }}
-                />
+                <>
+                  <LinkedSummary
+                    report={importState?.linked ?? batchLinks?.report}
+                    renames={renames}
+                    onRenamed={(saved, now) => {
+                      if (!importState) return;
+                      setLinkedRenames((current) => ({
+                        from: importState,
+                        map: {
+                          ...(current?.from === importState ? current.map : {}),
+                          [saved]: now,
+                        },
+                      }));
+                    }}
+                  />
+                  {/* 62a: the recipes the page links to, to tick. */}
+                  {importState?.linkedPick?.items.length && !batch ? (
+                    <LinkedPicker
+                      key={importState.job ?? importState.linkedPick.page}
+                      pick={importState.linkedPick}
+                      parentLines={importedRecipe?.ingredients?.map(
+                        ({ ingredient, type }) => ({
+                          ingredient,
+                          ...(type === "heading" ? { type } : {}),
+                        }),
+                      )}
+                      llm={forceLlm && llmModel ? "force" : undefined}
+                      model={showModelChoice ? choice : undefined}
+                      onAnswer={onLinkedAnswer}
+                      onRunningChange={setLinkedRunning}
+                    />
+                  ) : null}
+                </>
               ) : undefined
             }
             doneActions={
@@ -1244,6 +1356,10 @@ export default function NewOrImportRecipeForm({
       >
         <CopySlug slug={copySlug} />
         <LinkedRenames renames={renames} />
+        <LinkedBatchLines
+          marks={batchLinks?.marks ?? NO_MARKS}
+          notes={batchLinks?.notes ?? NO_NOTES}
+        />
         <CreateRecipeFields
           state={withSlugConflict(submissionState)}
           slug={slug}
@@ -1269,7 +1385,9 @@ export default function NewOrImportRecipeForm({
           baseline={baseline}
           cancelHref="/"
           askBeforeCancel={filled || !!submissionState.formData || startTyped}
-          busy={busy}
+          /* 62a: Create waits while linked recipes import (their lines
+           * would come after it). */
+          busy={busy || linkedRunning}
           message={submissionState.message || undefined}
           overwrite={
             submissionState.slugConflict ? overwriteDispatch : undefined

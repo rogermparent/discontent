@@ -13,6 +13,14 @@
  * were invalidated as the call went.
  *
  * A list page the SSRF guard refuses answers 422 `url_refused` (46a).
+ *
+ * 62a: `linked: true` makes `url` a recipe page and the list the recipes it
+ * links to (`/api/inspect-list` with `linked` lists them): each pick is
+ * checked against those links, and the answer adds `parent`, `linked` (each
+ * pick's outcome and the page's lines that would link them) and
+ * `linkedLines`. The page's recipe is written only when it is here already
+ * (its stored lines linked, one commit); `parentLines` — a caller's own
+ * reading of the page's lines, never written — is optional.
  */
 import { requireCurationContext } from "recipe-editor/controller/apiContext";
 import { assertFetchableUrl } from "recipe-editor/controller/guardedFetch";

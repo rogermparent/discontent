@@ -55,6 +55,15 @@ import { fold } from "./fold";
 /** At most this many linked recipes per import (50e brief: cap it). */
 export const MAX_LINKED_RECIPES = 5;
 
+/**
+ * 62a (Da1): at most this many on the pick list a person ticks from (the
+ * form's linked recipes, `recipes linked <url>`, `linked: true` on the list
+ * seats). More than one recipe card links in practice; a page that links
+ * more is a roundup, which has its own import. Ticked ones import a few
+ * per call, one site at a time, 15 s apart (30-D5).
+ */
+export const LINKED_PICK_MAX = 25;
+
 /** Where on the page a link was found. */
 export type LinkedWhere = "ingredient" | "step" | "note" | "body";
 

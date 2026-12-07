@@ -474,9 +474,9 @@ export function createHttpBackend({
         body: { url, ...options },
       });
     },
-    inspectList(url) {
+    inspectList(url, _run, options = {}) {
       return call<InspectListResult>("POST", "/api/inspect-list", {
-        body: { url },
+        body: { url, ...(options.linked ? { linked: true } : {}) },
       });
     },
     importList(url, options) {

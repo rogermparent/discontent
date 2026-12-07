@@ -19,6 +19,7 @@ import type {
   InstructionEntry,
 } from "recipe-website-common/controller/types";
 import { capText } from "recipe-website-common/util/pageText";
+import { looksLikeIngredient } from "recipe-website-common/util/ingredientLooks";
 import {
   sharedWords as shared,
   wordDice,
@@ -399,26 +400,8 @@ const INSTRUCTIONS_LABEL_LINE =
 /** Fill a gap of at most this many non-blank source lines, no wider. */
 export const MAX_FILL_GAP = 4;
 
-/**
- * A source line that reads as an ingredient: it starts (after a bullet) with
- * an amount, and is not a numbered step, a timestamp, a time ("10 minutes
- * later…"), a link, a promotion (`%`, "code"), a temperature, or a sentence.
- */
-function looksLikeIngredient(raw: string): boolean {
-  const text = raw.replace(/^[\s*•▪-]+/, "");
-  return (
-    /^(\d|[¼-¾⅐-⅞])/.test(text) &&
-    !/^\d{1,2}\s*[.)]\s/.test(text) &&
-    !/^\d{1,2}:\d{2}/.test(text) &&
-    !/^[\d\s/.,–-]+\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)\b/i.test(
-      text,
-    ) &&
-    !/https?:|www\.|%|°|\bcode\b/i.test(text) &&
-    !/[.!?]$/.test(text) &&
-    !/[.!?]\s+\p{Lu}/u.test(text) &&
-    text.length <= 120
-  );
-}
+/* `looksLikeIngredient` (a source line that reads as an ingredient) is
+ * shared since 62a with the linked import's not-a-recipe look. */
 
 /**
  * The model's ingredient lines, with any it skipped put back (36a).
