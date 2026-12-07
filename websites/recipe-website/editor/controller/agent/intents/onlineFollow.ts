@@ -86,10 +86,10 @@ export interface OnlineFollowUp {
   /** Every page it was shown, oldest first, once each. */
   shown: OnlineShown[];
   /**
-   * 62g (Dg3): the pages a run set aside unread as the same dish as a page
-   * it showed (each run's `alike`), oldest first, none shown or left out:
-   * a follow-up that adds a wish of its own weighs them again — it leaves
-   * out what was shown, not its unread twins.
+   * 62g (Dg3): the pages a run set aside as the same dish as a page it
+   * showed (each run's `alike`: unread, or read and set aside), oldest
+   * first, none shown or left out: a follow-up that adds a wish of its own
+   * weighs them again — it leaves out what was shown, not its twins.
    */
   twins?: OnlineShown[];
   /**

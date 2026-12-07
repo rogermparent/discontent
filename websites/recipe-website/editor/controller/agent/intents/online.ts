@@ -531,7 +531,8 @@ export function softWish(constraint: string, ask = ""): boolean {
 const QUERY_FILLER = new Set(
   (
     "as from into onto by at per that which is are be makes make making " +
-    "ingredient ingredients recipe recipes dish dishes one ones friendly style"
+    "ingredient ingredients recipe recipes dish dishes one ones friendly style " +
+    "your own"
   ).split(" "),
 );
 
@@ -2143,11 +2144,12 @@ export async function runOnline(run: IntentRun): Promise<{
    * 58g (Dg3): nor does a nutrient number or a soft wish. */
   const foundBefore = searchesFound;
   const openLists: Row[][] = [await searchFor({ query }, false)];
-  /* 62g (Dg1): a follow-up searches the subject as the first search did,
-   * its next results page too — the first page's best were shown — read
+  /* 62g (Dg1): a follow-up that adds a wish of its own searches the
+   * subject as the first search did, its next results page too — the first
+   * page's best were shown, and may miss it ("2 more" spends none) — read
    * after the first page's rows, and sorted by what each page's lines say
    * (`mustChecks`). */
-  if (follow && searchesFound > foundBefore) {
+  if (follow && addsWish && searchesFound > foundBefore) {
     openLists[0].push(...(await searchFor({ query, page: 2 }, false)));
   }
   if (must.length >= 2) {
@@ -2588,10 +2590,12 @@ export async function runOnline(run: IntentRun): Promise<{
    * in place of the open query's next page — on an engine that reads the
    * first word, "Thanksgiving croquettes" answered pages about the day. */
   let moreSearches = 0;
-  /* 62g (Dg1): the words pages say of a must read in code, after the
+  /* 62g (Dg1): on a follow-up only (a first ask's searches for more are as
+   * before), the words pages say of a must read in code, after the
    * subject's own next page and before "best …": "pizza pinwheels homemade
    * dough recipe". */
-  const pageWordsQuery = pageWords ? `${subject} ${pageWords} recipe` : "";
+  const pageWordsQuery =
+    follow && pageWords ? `${subject} ${pageWords} recipe` : "";
   const searchForMore = async () => {
     for (const next of [
       queries.dishFirst

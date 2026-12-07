@@ -1151,6 +1151,10 @@ describe("62g: a follow-up's search words and reading order (Dg1, Dg2)", () => {
     }
   });
 
+  it('never searches "your" or "own" as a modifier (review)', () => {
+    expect(queryTerm("make your own tortillas", "tacos")).toBe("tortillas");
+  });
+
   it("says a scratch must as pages say it, for one search for more", () => {
     expect(mustPageWords(V_FOLLOW_MUSTS[0])).toBe("homemade dough");
     expect(mustPageWords(V_FOLLOW_MUSTS[1])).toBe("homemade dough");
@@ -1475,5 +1479,45 @@ describe("case v: the follow-up searches the dish and reads its twin (62g)", () 
     expect(urlsOf(own(records, job), "page_inspect")).toEqual([
       urls.allrecipes,
     ]);
+  });
+
+  it("spends no page 2 up front on a follow-up that adds no wish, and no homemade-dough search on a first ask (review)", async () => {
+    const urls = await pinwheelPages();
+    const asked = await searchOf((key) =>
+      key === "pizza pinwheels recipe" ? [rowOf(urls, "toh")] : [],
+    );
+    /* A first ask with a scratch-dough must: its searches for more are
+     * page 2 and "best …", never "homemade dough". */
+    const first = await run(
+      V_ASK,
+      standInChat({
+        intent_online_ask: {
+          subject: "pizza pinwheels",
+          count: 3,
+          constraints: V_FOLLOW_MUSTS,
+        },
+      }).chat,
+    );
+    expect(first.result.stopReason).toBe("done");
+    expect(asked.filter((query) => query.includes("homemade"))).toEqual([]);
+    expect(asked).toContain("pizza pinwheels recipe#2");
+    /* "2 more": no page 2 up front. */
+    const before = asked.length;
+    const { chat } = standInChat({
+      intent_online_follow: {
+        subject: "pizza pinwheels",
+        count: 2,
+        constraints: [],
+      },
+    });
+    const more = await run("2 more", chat, {
+      continues: first.job,
+      intent: "auto",
+    });
+    expect(more.result.stopReason).toBe("done");
+    expect(asked.slice(before)[0]).toBe("pizza pinwheels recipe");
+    expect(asked.slice(before, before + 2)).not.toContain(
+      "pizza pinwheels recipe#2",
+    );
   });
 });

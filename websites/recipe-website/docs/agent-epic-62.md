@@ -991,7 +991,7 @@ case: v is the case.
   "Pillsbury", a tube) after the rest; both said, or neither, the search
   order (`readingOrder`'s `rank`, `byRank`; a search for more's rows too).
   Rows carry their snippet (`OnlineCandidate.snippet`, ≤ 300 characters).
-- **The unread twins of a page shown come back (Dg3).** `onlineChain`
+- **The twins of a page shown come back (Dg3).** `onlineChain`
   gathers each online run's `alike` rows beside a page it showed
   (`twinsOf`; never one shown or left out) as `OnlineFollowUp.twins`. A
   follow-up that adds a wish of its own adds them as rows after its
@@ -1005,8 +1005,9 @@ case: v is the case.
   how-it's-made word is one; its page words are an extra search for more,
   never a replacement for the subject's query. "uses store-bought pie
   crust" (a bought crust asked for) searches "pie crust". A follow-up
-  always asks the subject's page 2 up front (when page 1 found anything),
-  not only when it adds a wish: its first page's best were shown.
+  that adds a wish asks the subject's page 2 up front (when page 1 found
+  anything): its first page's best were shown and may miss it. "2 more"
+  spends no extra search.
 - **Dg2** — both of the brief's fixes are taken. The snippet is a hint
   for the order, never a verdict: every page read is still judged on its
   lines (62f). A hint to read first needs the title to name every word of
@@ -1018,7 +1019,7 @@ case: v is the case.
   the sign that the page shown may miss it; we can't know without reading
   it. "2 more" adds none, so its twins of a shown page stay out (the
   distinct-dish rule as before). The first turn is unchanged: a twin is
-  still set aside unread there. The snippet is not stored in `alike`, so
+  still set aside there. (`alike` lists pages a run read and set aside too, not only unread ones.) The snippet is not stored in `alike`, so
   a twin its follow-up's search does not find again has no hint (rank 0).
 
 **Tests** (`test/curatorOnlineMusts.test.ts`, stand-in search, pages on
@@ -1043,6 +1044,16 @@ Playwright are CI's. A `tsx` check of `queryTerm`, `mustPageWords`,
 `howMadeWord` and `scratchSnippetVerdict` on the rerun's rows gave the
 values the tests pin.
 
+**Review fixes**
+
+- The "… homemade dough recipe" search for more runs on a follow-up only;
+  a first ask's searches for more are as on main (page 2, then "best …").
+- A follow-up asks page 2 up front only when it adds a wish of its own.
+- The `twins` wording: `alike` lists pages set aside unread and pages read
+  and set aside.
+- `QUERY_FILLER` gains "your" and "own": "make your own tortillas"
+  searches "tortillas", not "your tortillas".
+
 **Roger to confirm**
 
 - g01: a follow-up never puts "from scratch", "homemade" or
@@ -1054,6 +1065,9 @@ values the tests pin.
   pastry is read last.
 - g03: a follow-up that adds a wish (not "2 more") looks again at the
   pages the first search set aside as the same dish as the one it showed.
+- g04: If the person approves the first ask's pick before the follow-up,
+  every same-named twin is dropped as close to their recipe (57d), so Dg3
+  only helps when the pick wasn't saved.
 - Open: a follow-up keeps the one-dish-once rule, so case v's follow-up
   holds one pizza pinwheel even when three pages make their own dough.
 
