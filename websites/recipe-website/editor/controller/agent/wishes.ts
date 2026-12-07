@@ -965,6 +965,64 @@ export function askBoundMust(
   );
 }
 
+/** 62f (Df2): a bound item's framing of what it is in the dish: "as an ingredient". */
+const ITEM_FRAMING =
+  /\s+as\s+(?:an?\s+|the\s+)?(?:main\s+|key\s+)?ingredients?\b.*$|\s+ingredients?\s*$/;
+
+/**
+ * 62f (Df2): the ask's own food, when it binds the subject to the recipe —
+ * "Find 3 recipes … that use leftover chili as an ingredient, like chili
+ * mac …" (case x), "croquette recipes with potatoes" read as the subject
+ * "potato croquettes" (case k2) — as a must "uses <it>", by the ask
+ * (60b's patterns, `boundLists`): the model's read named only the dishes
+ * of the examples (all nice), so nothing held a pick to the chili. Added
+ * for each bound item that is one thing (not a choice: Db9), not about the
+ * set (`aboutTheSet`), whose words are all the subject's, and that no wish
+ * already names; never past `WISHES_MAX`.
+ */
+export function subjectBoundMust(
+  list: readonly Wish[],
+  ask: string,
+  subject: string,
+  { aboutTheSet }: { aboutTheSet?: (text: string) => boolean } = {},
+): Wish[] {
+  const own = new Set(matchWords(subject));
+  const out = [...list];
+  if (own.size === 0) return out;
+  const ids = new Set(out.map((wish) => wish.id));
+  for (const groups of boundLists(ask)) {
+    for (const group of groups) {
+      if (group.alternatives.length !== 1) continue;
+      if (aboutTheSet?.(group.item)) continue;
+      const text = group.alternatives[0]
+        .replace(ITEM_FRAMING, "")
+        .replace(/^\s*(?:a|an|the|some)\s+/, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      const words = matchWords(text);
+      if (words.length === 0 || !words.every((word) => own.has(word))) {
+        continue;
+      }
+      const named = out.some((wish) => {
+        const have = new Set(matchWords(wish.text));
+        return words.every((word) => have.has(word));
+      });
+      if (named || out.length >= WISHES_MAX) continue;
+      let n = out.length + 1;
+      while (ids.has(`w${n}`)) n += 1;
+      ids.add(`w${n}`);
+      out.push(
+        makeWish(`uses ${text}`.slice(0, WISH_TEXT_MAX), {
+          id: `w${n}`,
+          kind: "must",
+          by: "ask",
+        }),
+      );
+    }
+  }
+  return out;
+}
+
 /**
  * A chip's Must toggled by the person (58h review): its kind flipped, and
  * the chip theirs from then on (`by: "you"`, as an edit makes it), so a
