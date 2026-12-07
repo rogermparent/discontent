@@ -2150,6 +2150,256 @@ Playwright and the baseline are CI's and the orchestrator's.
 - k03: `drive.sh approve` (Claude Code's curator driving) still waits for
   each import and prints the outcome.
 
+## 62l — A roundup from a category or archive page
+
+**Build** (Roger, 2026-12-07: "I tried to import
+https://sallysbakingaddiction.com/category/sallys-cookie-palooza/ as a
+roundup but it failed because the SEO info has only one recipe (a pattern I
+see on Sally's) — we should adapt to this and be able to ignore the SEO
+info and go straight to reading the page as an article and collecting
+links"): when a list page's SEO data names no list, or one recipe, read
+its post cards instead. Reproduced as job `01M98RYRGS1RXF6HX84ZZ8CSEF`:
+`items: []`, "No schema.org ItemList and only 1 candidate link in the
+article body".
+
+### Results
+
+**Why it failed.** The page's JSON-LD is Yoast's: a `CollectionPage`, its
+picture, a `BreadcrumbList`; no `ItemList` and no `Recipe`. With no
+`.entry-content`, the body reader's root (`articleRoot`) fell to the first
+`<article>` — on a category page that is the first post card — so it saw
+one link. The page itself is ~138 post cards: a "Start Here" block, one
+block per Palooza year (2026 back to 2013), a tips block and the 36 latest
+posts, with pagination (4 pages), a site header, an off-canvas menu, a
+"Sally's Classics" row above the footer (on every page of the site) and
+the footer.
+
+**What changed** (`common/util/roundupPage.ts`)
+
+- **An archive reading** (`source: "archive"`, a third `RoundupSource`):
+  - The whole page is read (`gatherEvidence` with `archive`), leaving out
+    what the body reader leaves out (nav, aside, forms, comments, share,
+    related, menus, widgets, pagination, post meta) and the page's chrome
+    (`ARCHIVE_CHROME`, whole class tokens and ids): the site header and
+    its banner, an off-canvas menu, every `<footer>`, `footer`,
+    `site-footer`, `block-area-before-footer`, `site-header`,
+    `masthead`, `drawer-nav`, `menu`, `sidebar`, `widget-area`, … A
+    `<header>` is chrome by where it is: one inside a card, an
+    `<article>`, a list item or `<main>` (`.entry-header`, a
+    `.recipe-card`'s) is kept, a `role="banner"` one never. What holds
+    `<main>` is never dropped for its class.
+  - A post card is an `<article>` or a theme's card class (`hentry`,
+    `type-post`, `post-card`, `entry-card`, `post-summary`,
+    `archive-post`, `card`). Its primary URL — its heading's link, else
+    its picture's, else its only link — is an entry, with or without a
+    heading. Headed containers and picture links count as before.
+  - Only same-site entries are kept, in the order the cards first appear,
+    each URL once (`sourceUrlKey`). Pretty slugs are fine: nothing needs
+    `/recipe/`. Prose links (the category's description naming two
+    recipes) are not cards and stay out.
+  - Names are the card titles (`linkInHeading`, else the card's heading,
+    else the link's own words); pictures are the lazy `data-src`.
+- **When it is used** (Dl1, as amended by the review):
+  - An `ItemList` of two or more is read as before.
+  - Cards are read only when the **body reader found no list**: a
+    roundup's own list always wins over the cards around it.
+  - A **list page** (`archiveSign`): strongly, a schema.org
+    `CollectionPage` or WordPress's `archive` / `category` / `tag` /
+    `blog` body class; by its URL alone, a `category`, `tag`, `topic`,
+    `collection`, `archive` or `series` path segment (the URL's or the
+    canonical's) or a later page (`/page/2/`, `?paged=2`). The URL alone
+    counts only when the page has no Recipe of its own and no recipe
+    plugin's card (`hasRecipeCard`: WP Recipe Maker, Tasty, Mediavine
+    Create, a `.recipe-card` with ingredients). A list page's cards are
+    used when there are at least three, and over an `ItemList` of one.
+  - A page with **no list sign** (or only its URL's, with a Recipe) is
+    read for cards only when it has no Recipe or recipe card of its own,
+    and then only with `MIN_ARCHIVE_CARDS` (6) cards or more — more than
+    a recipe page's "more from us" row.
+  - Otherwise as before: an `ItemList` of one on a page that is no list
+    stays a one-item list, the body's links stay first for a roundup
+    article, and a page that is neither says why. On a list page with too
+    few cards the reason adds ", and only N post cards on this list page".
+- **Pagination** (Dl2, the conservative default): only the page given is
+  read. `pages: {page, last?, next}` comes back when the list goes on:
+  `next` from `<link rel="next">` or `<a rel="next">`, else the
+  pagination's link to this page's number + 1; `last` is the highest page
+  number the pagination links name. A URL counts only if it is on the
+  same site and its page number (`pageNumberOf`: `/page/N/`, `?paged=N`,
+  `?page=N`) is past this page's and whose path less its page part is
+  this list's (the URL's or the canonical's), so a post's "next post", or
+  another category's page 2, is never a next page. Sally's: page 1 of 4, next
+  `…/category/sallys-baking-traditions/sallys-cookie-palooza/page/2/`.
+- **A list's title** drops the site's name from `og:title` too, as it
+  already did from `<title>`: "Sally's Cookie Palooza", not "… - Sally's
+  Baking".
+
+**Where `pages` shows**
+
+- `inspectList` returns `pages`. The parse step records `pages` (the last
+  page number) next to `items` and `source`.
+- `/new-recipe`'s roundup picker shows "Page 1 of 4: pages 2–4 are not
+  listed here." and a **List page 2** button, which puts the next URL in
+  the field and lists it as a roundup of its own (`pagesLine`,
+  `controller/roundupPicker.ts`).
+- `recipes inspect-list` prints the same line with "Next: <url>"
+  (`pagesNote`).
+- `page_inspect_list`'s description names `archive` and `pages`. No new
+  tool and no new input (D4).
+- `importList` and its picks are unchanged: `resolvePicks` checks picks
+  against the list as fetched now, which is the same archive reading, and
+  a page 2 run fetches page 2. "Already here" is marked by source as
+  before. The online search (58g) follows a category page through
+  `page_inspect_list` and now gets its cards; it reads at most
+  `ONLINE_ROUNDUP_LINKS_MAX` of them, as before, so the search stays
+  bounded. A category page's tips and other non-recipe posts are cards
+  too (Dl4): each one the search reads costs a failed read out of that
+  budget (62e gives failed reads back).
+
+**The fixture.** One fetch of the category page through the importer's own
+path (`fetchRecipePage` with `importerFetch`; curl gets Cloudflare's
+challenge): 200, 905 kB. Trimmed to 51 kB as
+`test/fixtures/roundups/sally-cookie-palooza-category.html`: the Yoast
+graph, the header, the menu (first list), the hero with its two prose
+links, Start Here (3 of 12 cards), the gingerbread-house callout, the "Find
+the Right Cookie" category buttons, two Amazon products and a "View More
+Tools" button, the 2026 (3) and 2013 (2) year blocks, the tips block (1),
+five of the 36 latest cards (two repeat the 2026 block), the pagination,
+two "Sally's Classics" cards and the footer. Scripts, styles, SVGs and
+Pinterest attributes removed. On the full page the reading finds 138
+cards, none of them chrome. No second page was fetched.
+
+**Tests**
+
+- `test/roundupPage.test.ts`, "category and archive pages (62l)", 11
+  tests:
+  - the fixture's 13 cards in page order, named and pictured, title
+    "Sally's Cookie Palooza";
+  - the header banner and menu, the footer, "Sally's Classics", the
+    description's prose links, the tools button, every category, page and
+    Amazon link left out;
+  - page 1 of 4 with the canonical's next page; read as page 2, page 3
+    next;
+  - an injected one-entry `ItemList`, and an injected `Recipe`, ignored on
+    the list page; a one-entry `ItemList` on the single-recipe fixture
+    kept as before;
+  - a hand-written WordPress archive (body class `archive`, `.entry-header`
+    titles, excerpts linking another site, "Continue reading", entry
+    footers, a headingless card, another site's card, a sidebar, a footer
+    card, `nav-links` pagination to page 7);
+  - six cards with no list sign read as a list, five not (today's reason,
+    word for word); a recipe page with eight cards stays one recipe; a
+    list page with two cards says why;
+  - `pageNumberOf`.
+- The roundup tests before 62l pass unchanged: Sally's Thanksgiving pies
+  (`ItemList`), the Halloween links roundup, the cross-site roundup, the
+  single recipe.
+- `test/roundupPicker.test.ts`: `pagesLine` / `pagesNote`.
+- Playwright (`import-roundup.spec.ts`, the `importable-uploads` fixture
+  seam): `roundup-archive.html`, a category page of three cards with a
+  header card, a footer card, a `CollectionPage` and a page 2 (the same
+  file at `?paged=2`); the picker lists the three, says "Page 1 of 2: page
+  2 is not listed here.", and List page 2 lists page 2 with no pages line.
+
+**Gates** (local, through `heavy.sh`, MemAvailable 8.5 GB):
+`pnpm --filter recipe-editor typecheck` clean; vitest `roundupPage` and
+`roundupPicker` 35/35; `importList`, `importListFormat`, `linkedBatch`,
+`linkedRecipes`, `urlGuard`, `mcp`, `agentTools`, `cliJson`,
+`curatorOnlineReads`, `curatorOnlineSearch`, `roundupActions` and
+`specVersions` 231/231. The export `tsc`, the full suite and Playwright
+(the new `import-roundup.spec.ts` case included) are CI's.
+
+No backlog row names this; nothing struck.
+
+**Review fixes** (review of `0eb3d3ee`; when unsure, main's behaviour)
+
+1. A list page's URL no longer overrides the page's own Recipe: with a
+   Recipe (or a recipe plugin's card), only a `CollectionPage` or the
+   archive body class makes it a list page. A recipe at `/archives/123`,
+   `/series/holiday/cake/` or `/cake/?page=2` with four cards stays one
+   recipe. The fixture test that ignored a Recipe now says it is the
+   `CollectionPage` and body class that carry it, and the fixture less
+   both, with a Recipe, is read as one recipe.
+2. The cards are read only when the body reader found no list, so a
+   `/collection/10-cookies/` roundup with 12 cards after the post lists
+   its 10, and a `/category/` page's 10 cross-site body links beat its 3
+   same-site cards (Dl3). An `ItemList` of one no longer hands a page with
+   a body list to its cards; it is read as main reads it.
+3. Chrome is matched by whole class tokens and exact ids
+   (`ARCHIVE_CHROME` is a set): `.off-canvas-content`,
+   `.off-canvas-wrapper`, `.mdc-drawer-app-content` and
+   `.has-footer-reveal` wrap the page and keep its cards. A `<header>` is
+   chrome by position (outside every card, `<article>`, list item and
+   `<main>`; `role="banner"` always), so a `.recipe-card`'s, a
+   `.post-item`'s or a `.grid-item`'s header keeps its title. Beyond the
+   finding: an element holding `<main>` is never dropped for its class,
+   since Genesis wraps the posts in `.content-sidebar-wrap` and a theme
+   in `.has-sidebar`, both of which the body reader's `sidebar` word
+   matches.
+4. A recipe plugin's card (`wprm-recipe-container`, `wprm-recipe`,
+   `tasty-recipes`, `mv-create-card`, or a `.recipe-card` holding
+   ingredients) counts as the page's own recipe for this choice, so a
+   recipe page with broken JSON-LD and eight cards is not a list.
+   `hasRecipe` itself still means a JSON-LD Recipe, as before.
+5. `readPages` takes a next page only on this list's path (the URL's or
+   the canonical's, less `/page/N/`), for `rel="next"` and the
+   pagination's links alike: `/category/x/` never offers
+   `/category/other/page/2/`.
+6. No change: the online search stays bounded; the note is under "Where
+   `pages` shows".
+7. The fixture's prose (the category description, the blurbs, the Yoast
+   graph's descriptions and caption) is placeholder text now; its
+   structure, types, links and card titles are as fetched.
+8. Tests for each, in `test/roundupPage.test.ts`: an `/archives/N`,
+   series and `?page=2` recipe; the strong-sign Recipe; broken JSON-LD
+   with each recipe plugin's card; a `/collection/` roundup with extra
+   cards; a cross-site category body list with and without an `ItemList`
+   of one; five wrapper classes and three card classes with headers; a
+   wrong `rel="next"`.
+
+An open edge, left as main reads it: a list page with no `<article>`
+and no `.entry-content` has `<main>` or `<body>` as the body reader's
+root, so the body reader lists its cards itself (with, from `<body>`,
+whatever chrome the body reader keeps); the archive reading, which
+would leave the chrome out, is not tried there.
+
+Gates for the fixes (local, through `heavy.sh`, MemAvailable 8.6 GB):
+`pnpm --filter recipe-editor typecheck` clean; vitest `roundupPage`,
+`roundupPicker`, `importList`, `importListFormat`, `linkedBatch`,
+`linkedRecipes`, `curatorOnlineReads`, `curatorOnlineSearch`,
+`roundupActions` and `mcp` 189/189 (`roundupPage` + `roundupPicker`
+42, 7 of them new).
+
+**Decisions**
+
+- **Dl1 — the cards are read when the body has no list, on a list page or
+  with many.** A list page is said by its `CollectionPage` or its body
+  class, or — when the page has no Recipe or recipe card of its own — by
+  its path or page number; never by its SEO list alone. Without such a
+  sign it takes six same-site cards and no Recipe of its own. A body list
+  always wins over the cards (review fix 2). An `ItemList` of one never
+  beats a list page's cards when the body has no list; an `ItemList` of
+  two or more is read as before (Sally's roundup posts carry a full one).
+- **Dl2 — page 1 only, plus a note** (the brief's conservative default).
+  The next page is a list page of its own: List page 2 on the form,
+  `pages.next` for the CLI and MCP. No crawl, so the polite gap (30-D5)
+  never has to space a page run.
+- **Dl3 — same-site cards only on an archive reading.** A category page
+  lists its own posts; a true roundup of other sites is read from its
+  body's links as before.
+- **Dl4 — non-recipe posts stay on the list.** A category page's tips
+  posts ("How to Freeze Cookie Dough") are cards like the rest. Importing
+  one fails as "no recipe" per item, as it would from any roundup.
+
+**Roger to confirm**
+
+- l01: Sally's Cookie Palooza lists its page-1 cards (~138: Start Here,
+  every year block, the tips and the latest posts, each once) and says
+  "Page 1 of 4"; pages 2–4 are listed with List page 2 (and so on), not
+  read together.
+- l02: the "Sally's Classics" row above the footer is left out on every
+  page; the gingerbread-house callout and the tips posts are kept.
+
 ## 62m — Several links: drop them in, import them in turn, flag what needs you
 
 **Build** (Roger, 2026-12-07: "Maybe we can also have a multi-import page

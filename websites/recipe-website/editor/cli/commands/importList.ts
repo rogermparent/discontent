@@ -16,6 +16,7 @@ import {
   extractLinks,
 } from "recipe-website-common/util/pastedLinks";
 import { UsageError } from "../../controller/curation/errors";
+import { pagesNote } from "../../controller/roundupPicker";
 import type { ImportListResult, InspectListResult } from "../backend/types";
 import { readTextInput } from "../input";
 import { formatLlm, formatWarnings } from "../output";
@@ -93,6 +94,8 @@ export const inspectListCommand: CommandDef<InspectListResult> = {
         (item) =>
           `  ${String(item.n).padStart(width)}. ${item.name}  ${item.url}${item.existing ? `  [existing: ${item.existing}]` : ""}`,
       ),
+      /* 62l: a category page goes on; only this page was read. */
+      result.pages ? pagesNote(result.pages) : undefined,
       ...formatWarnings(result.warnings),
     ]
       .filter(Boolean)

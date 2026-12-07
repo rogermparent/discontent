@@ -60,6 +60,7 @@ import {
   parseRoundupPage,
   sourceUrlKey,
   type ParsedRoundup,
+  type RoundupPages,
   type RoundupSource,
 } from "recipe-website-common/util/roundupPage";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
@@ -162,8 +163,16 @@ export interface InspectListResult {
   finalUrl: string;
   status: number;
   title?: string;
-  /** `itemlist` (schema.org JSON-LD) or `links` (the article body's). */
+  /**
+   * `itemlist` (schema.org JSON-LD), `links` (the article body's) or, 62l,
+   * `archive` (a category or archive page's post cards).
+   */
   source?: RoundupSource;
+  /**
+   * 62l: the list goes on past this page, which is all that was read — the
+   * next page is a list page of its own, to inspect or import the same way.
+   */
+  pages?: RoundupPages;
   /** 62a: `items` are the recipes this recipe page links to. */
   linked?: true;
   items: RoundupItem[];
@@ -346,6 +355,7 @@ function parseListStep(
     step.set({
       items: parsed.items.length,
       ...(parsed.source ? { source: parsed.source } : {}),
+      ...(parsed.pages?.last ? { pages: parsed.pages.last } : {}),
       ...(parsed.reason ? { reason: parsed.reason } : {}),
     });
     return parsed;
@@ -389,6 +399,7 @@ export async function inspectList(
     status: page.status,
     ...(parsed.title ? { title: parsed.title } : {}),
     ...(parsed.source ? { source: parsed.source } : {}),
+    ...(parsed.pages ? { pages: parsed.pages } : {}),
     items,
     ...(items.length === 0 && reason ? { reason } : {}),
     ...(existing.warnings.length ? { warnings: existing.warnings } : {}),
