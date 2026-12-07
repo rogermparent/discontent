@@ -13,6 +13,7 @@
  * most, and Stop takes effect after it.
  */
 import { hostnameLabel } from "recipe-website-common/util/hostnameLabel";
+import type { RoundupPages } from "recipe-website-common/util/roundupPage";
 import type { ImportListItemStatus } from "./curation/importList";
 
 export const ROUNDUP_CHUNK = 3;
@@ -91,4 +92,25 @@ export function progressLine({
     " — one request every 15 s per site…" +
     (stopping ? " Stopping after this call." : "")
   );
+}
+
+/**
+ * 62l: what a list's `pages` says — "Page 1 of 4: pages 2–4 are not listed
+ * here." Only the page given is read (Dl2); the next one is a list page of
+ * its own.
+ */
+export function pagesLine(pages: RoundupPages): string {
+  const nextNumber = pages.page + 1;
+  const rest =
+    pages.last === undefined
+      ? "later pages are"
+      : pages.last === nextNumber
+        ? `page ${nextNumber} is`
+        : `pages ${nextNumber}–${pages.last} are`;
+  return `Page ${pages.page}${pages.last ? ` of ${pages.last}` : ""}: ${rest} not listed here.`;
+}
+
+/** `pagesLine` and the next page's URL, for the CLI. */
+export function pagesNote(pages: RoundupPages): string {
+  return `${pagesLine(pages)} Next: ${pages.next}`;
 }

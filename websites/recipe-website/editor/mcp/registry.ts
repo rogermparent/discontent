@@ -720,11 +720,13 @@ export function recipeToolDefinitions(
       description:
         'Read a roundup ("meta-list") page — "40+ Thanksgiving Pies", "Top Christmas ' +
         'Cookies" — and write nothing. Returns `{url, finalUrl, status, title?, source?, ' +
-        "items, reason?}`: each item is `{n, url, name, image?, existing?}`, where `n` is its " +
+        "pages?, items, reason?}`: each item is `{n, url, name, image?, existing?}`, where `n` is its " +
         "1-based position (what recipe_import_list's `pick` names) and `existing` is the slug " +
         "of a recipe already imported from that page. `source` says where the list came from: " +
-        "the page's schema.org ItemList, or the recipe links in its article body. A page that " +
-        "lists nothing answers `items: []` and a `reason`. One request to the site, queued " +
+        "the page's schema.org ItemList, the recipe links in its article body, or (`archive`) " +
+        "a category or archive page's post cards. Only the page given is read: `pages` " +
+        "`{page, last?, next}` says the list goes on, and `next` is a list page of its own. " +
+        "A page that lists nothing answers `items: []` and a `reason`. One request to the site, queued " +
         "politely: it may wait up to 15 s behind another request to the same site. " +
         "import_failed only when the page cannot be fetched at all (or its site was " +
         "dropped after refusing twice). `linked: true`: `url` is a recipe page, and the " +

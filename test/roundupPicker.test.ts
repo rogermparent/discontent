@@ -10,6 +10,8 @@ import {
   ROUNDUP_CHUNK,
   hostsOf,
   nextChunk,
+  pagesLine,
+  pagesNote,
   progressLine,
   type RoundupPick,
 } from "../websites/recipe-website/editor/controller/roundupPicker";
@@ -187,5 +189,24 @@ describe("resolveTermSlug (35r review)", () => {
     expect(resolveTermSlug(terms, "effort")).toBe("effort");
     expect(resolveTermSlug(terms, "Dessert")).toBe("Dessert");
     expect(resolveTermSlug(terms, "Picker Dishes")).toBe("Picker Dishes");
+  });
+});
+
+describe("pagesLine (62l)", () => {
+  const next = "https://sallysbakingaddiction.com/category/x/page/2/";
+
+  it("says which pages were not listed, and the CLI's note names the next", () => {
+    expect(pagesLine({ page: 1, last: 4, next })).toBe(
+      "Page 1 of 4: pages 2–4 are not listed here.",
+    );
+    expect(pagesLine({ page: 1, last: 2, next })).toBe(
+      "Page 1 of 2: page 2 is not listed here.",
+    );
+    expect(pagesLine({ page: 3, next })).toBe(
+      "Page 3: later pages are not listed here.",
+    );
+    expect(pagesNote({ page: 1, last: 4, next })).toBe(
+      `Page 1 of 4: pages 2–4 are not listed here. Next: ${next}`,
+    );
   });
 });

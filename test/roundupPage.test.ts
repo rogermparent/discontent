@@ -2,17 +2,20 @@
 //
 // The roundup parser (epic 34, D11) against saved pages: two of Sally's
 // (fetched once each, 2026-10-13, and trimmed — `test/fixtures/roundups/`),
-// one hand-written cross-site roundup, and a page that is no roundup at all.
-// Nothing here touches the network.
+// one hand-written cross-site roundup, and a page that is no roundup at all;
+// and (62l) Sally's Cookie Palooza category page (fetched once, 2026-12-07,
+// trimmed) with hand-written archive pages. Nothing here touches the network.
 
 import { readFile } from "fs/promises";
 import { join } from "path";
 import { describe, expect, it } from "vitest";
 
 import {
+  MIN_ARCHIVE_CARDS,
   canonicalItemUrl,
   isPrivateHost,
   nameFromUrl,
+  pageNumberOf,
   parseRoundupPage,
   paceKey,
   siteKey,
@@ -433,5 +436,268 @@ describe("parseRoundupPage", () => {
         image: "https://b.example.com/two.jpg",
       },
     ]);
+  });
+});
+
+describe("category and archive pages (62l)", () => {
+  const PALOOZA = `${SALLY}/category/sallys-cookie-palooza/`;
+  const CANONICAL = `${SALLY}/category/sallys-baking-traditions/sallys-cookie-palooza/`;
+  const FIXTURE = "sally-cookie-palooza-category.html";
+
+  /* The cards, in page order, each once: Start Here (3), the gingerbread
+   * house callout, the 2026 block (3), the 2013 block (2), the tips block
+   * (1), then the latest posts not already listed (3 of 5). */
+  const CARDS = [
+    "christmas-sugar-cookies",
+    "double-chocolate-crinkle-cookies",
+    "soft-thick-snickerdoodles-in-20-minutes",
+    "gingerbread-house",
+    "pistachio-cardamom-cut-out-cookies",
+    "scotcheroo-cookies",
+    "cream-cheese-sprinkle-crinkles",
+    "chocolate-turtle-cookies",
+    "raspberry-almond-thumbprint-cookies",
+    "baking-basics-how-to-freeze-cookie-dough",
+    "cranberry-bliss-shortbread",
+    "speculoos-cookies",
+    "peppermint-brownie-bark",
+  ].map((slug) => `${SALLY}/${slug}/`);
+
+  const withJsonLd = (html: string, node: unknown) =>
+    html.replace(
+      "</head>",
+      `<script type="application/ld+json">${JSON.stringify(node)}</script></head>`,
+    );
+
+  it("reads Sally's category page from its post cards, though its SEO data names no list", async () => {
+    const parsed = await parseFixture(FIXTURE, PALOOZA);
+    expect(parsed).toMatchObject({
+      /* `og:title` less the site's name. */
+      title: "Sally's Cookie Palooza",
+      canonical: CANONICAL,
+      source: "archive",
+      hasRecipe: false,
+    });
+    expect(parsed.reason).toBeUndefined();
+    expect(parsed.items.map((item) => item.url)).toEqual(CARDS);
+    /* Card titles name the items; the lazy picture, not the placeholder. */
+    expect(parsed.items[0]).toEqual({
+      url: `${SALLY}/christmas-sugar-cookies/`,
+      name: "Christmas Sugar Cookies Recipe with Easy Icing",
+      image: `${SALLY}/wp-content/uploads/2014/12/decorated-christmas-sugar-cookies-with-icing-600x900.jpg`,
+    });
+    expect(parsed.items[10]).toEqual({
+      url: `${SALLY}/cranberry-bliss-shortbread/`,
+      name: "Cranberry Bliss Shortbread",
+      image: `${SALLY}/wp-content/uploads/2026/11/cranberry-bliss-shortbread-600x900.jpg`,
+    });
+    expect(parsed.items[3].name).toBe("Homemade Gingerbread House");
+    for (const item of parsed.items) {
+      expect(item.name, item.url).not.toMatch(/comment|view|get the recipe/i);
+      expect(item.image, item.url).toMatch(
+        /^https:\/\/sallysbakingaddiction\.com\//,
+      );
+    }
+  });
+
+  it("leaves out the page's chrome, archives, pagination, products and prose links", async () => {
+    const urls = (await parseFixture(FIXTURE, PALOOZA)).items.map(
+      (item) => item.url,
+    );
+    for (const dropped of [
+      /* The header's cookbook banner and menu, the drawer, the footer. */
+      `${SALLY}/sallys-baking-101/`,
+      `${SALLY}/recipe-index/`,
+      `${SALLY}/baking-tools/`,
+      `${SALLY}/about/`,
+      /* "Sally's Classics" above the footer, on every page of the site. */
+      `${SALLY}/best-sugar-cookies/`,
+      /* The description's prose links: mentions, not cards. */
+      `${SALLY}/marshmallow-surprise-hot-cocoa-cookies/`,
+      `${SALLY}/spritz-cookies/`,
+      /* A "View More Tools" button beside two Amazon products. */
+      `${SALLY}/10-best-cookie-baking-tools/`,
+    ]) {
+      expect(urls, dropped).not.toContain(dropped);
+    }
+    for (const url of urls) {
+      expect(url).not.toMatch(/\/(category|page)\/|amzn|amazon|%22/);
+    }
+  });
+
+  it("says the list goes on: page 1 of 4, and the next page", async () => {
+    const parsed = await parseFixture(FIXTURE, PALOOZA);
+    expect(parsed.pages).toEqual({
+      page: 1,
+      last: 4,
+      /* `<link rel="next">`, the canonical's spelling. */
+      next: `${CANONICAL}page/2/`,
+    });
+    /* Read as page 2, the next is page 3 (from the pagination's links). */
+    const second = await parseFixture(FIXTURE, `${PALOOZA}page/2/`);
+    expect(second.source).toBe("archive");
+    expect(second.pages).toEqual({
+      page: 2,
+      last: 4,
+      next: `${PALOOZA}page/3/`,
+    });
+  });
+
+  it("ignores an ItemList of one, or a Recipe, on a list page", async () => {
+    const html = await readFile(join(FIXTURES, FIXTURE), "utf8");
+    const one = parseRoundupPage(
+      withJsonLd(html, {
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            url: `${SALLY}/speculoos-cookies/`,
+          },
+        ],
+      }),
+      PALOOZA,
+    );
+    expect(one.source).toBe("archive");
+    expect(one.items.map((item) => item.url)).toEqual(CARDS);
+
+    const recipe = parseRoundupPage(
+      withJsonLd(html, {
+        "@context": "https://schema.org",
+        "@type": "Recipe",
+        name: "Cranberry Bliss Shortbread",
+      }),
+      PALOOZA,
+    );
+    expect(recipe).toMatchObject({ source: "archive", hasRecipe: true });
+    expect(recipe.items).toHaveLength(CARDS.length);
+  });
+
+  it("keeps an ItemList of one on a page that is no list, as before", async () => {
+    const html = await readFile(join(FIXTURES, "single-recipe.html"), "utf8");
+    const parsed = parseRoundupPage(
+      withJsonLd(html, {
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        itemListElement: [{ "@type": "ListItem", position: 1, url: "/tart/" }],
+      }),
+      "https://kitchen.example.com/recipes/pecan-pie/",
+    );
+    expect(parsed.source).toBe("itemlist");
+    expect(parsed.items.map((item) => item.url)).toEqual([
+      "https://kitchen.example.com/tart/",
+    ]);
+  });
+
+  it("reads a WordPress archive: entry headers kept, sidebar, footers and other sites dropped", () => {
+    const site = "https://kitchen.example.com";
+    const post = (slug: string, name: string) =>
+      `<article class="post type-post hentry category-soups">` +
+      `<header class="entry-header"><h2 class="entry-title"><a href="${site}/${slug}/" rel="bookmark">${name}</a></h2></header>` +
+      `<div class="entry-content"><p>Good with <a href="https://other.example.net/croutons/">croutons</a>.</p>` +
+      `<a class="more-link" href="${site}/${slug}/#more-1">Continue reading</a></div>` +
+      `<footer class="entry-footer"><a href="${site}/category/soups/">Soups</a> <a href="${site}/${slug}/#respond">Leave a comment</a></footer>` +
+      `</article>`;
+    const html = [
+      `<html><head><title>Soups Archives - Example Kitchen</title><meta property="og:site_name" content="Example Kitchen"></head>`,
+      `<body class="archive category category-soups">`,
+      `<header id="masthead" class="site-header"><a href="/">Example Kitchen</a><div class="menu"><a href="/best-chili/">Best Chili</a></div></header>`,
+      `<div id="content" class="site-content"><main id="main" class="site-main">`,
+      `<header class="page-header"><h1 class="page-title">Category: Soups</h1><div class="archive-description"><p>Warm bowls, like <a href="/tomato-soup/">my tomato soup</a>.</p></div></header>`,
+      post("tomato-soup", "Tomato Soup"),
+      post("split-pea-soup", "Split Pea Soup"),
+      post("chicken-noodle-soup", "Chicken Noodle Soup"),
+      /* A card with no heading: its one link is its entry. */
+      `<article class="post"><p><a href="/minestrone/">Minestrone</a></p><p>A hearty one.</p></article>`,
+      /* Another site's post is not this archive's. */
+      `<article class="post"><h2><a href="https://other.example.net/pho/">Pho</a></h2></article>`,
+      `<nav class="navigation pagination"><div class="nav-links"><span aria-current="page" class="page-numbers current">1</span>`,
+      `<a class="page-numbers" href="/category/soups/page/2/">2</a><span class="page-numbers dots">…</span>`,
+      `<a class="page-numbers" href="/category/soups/page/7/">7</a><a class="next page-numbers" href="/category/soups/page/2/">Next</a></div></nav>`,
+      `</main><aside id="secondary" class="widget-area"><section class="widget"><ul><li><a href="/beef-stew/">Beef Stew</a></li></ul></section></aside></div>`,
+      `<footer id="colophon" class="site-footer"><article class="post"><h3><a href="/footer-pick/">Footer Pick</a></h3></article></footer>`,
+      `</body></html>`,
+    ].join("");
+
+    const parsed = parseRoundupPage(html, `${site}/category/soups/`);
+    expect(parsed).toMatchObject({
+      title: "Category: Soups",
+      source: "archive",
+    });
+    expect(parsed.items).toEqual([
+      { url: `${site}/tomato-soup/`, name: "Tomato Soup" },
+      { url: `${site}/split-pea-soup/`, name: "Split Pea Soup" },
+      { url: `${site}/chicken-noodle-soup/`, name: "Chicken Noodle Soup" },
+      { url: `${site}/minestrone/`, name: "Minestrone" },
+    ]);
+    expect(parsed.pages).toEqual({
+      page: 1,
+      last: 7,
+      next: `${site}/category/soups/page/2/`,
+    });
+  });
+
+  const cards = (count: number) =>
+    Array.from(
+      { length: count },
+      (_, index) =>
+        `<article class="post"><a href="/cookie-${index + 1}/"><img src="/img/cookie-${index + 1}.jpg"></a><h2><a href="/cookie-${index + 1}/">Cookie ${index + 1}</a></h2></article>`,
+    ).join("");
+
+  it("reads many same-site cards as a list even with no archive sign, and a few as none", () => {
+    const page = (count: number) =>
+      `<html><head><title>Holiday Baking</title></head><body><main>${cards(count)}</main></body></html>`;
+    const url = "https://kitchen.example.com/holiday-baking/";
+
+    const many = parseRoundupPage(page(MIN_ARCHIVE_CARDS), url);
+    expect(many.source).toBe("archive");
+    expect(many.items.map((item) => item.name)).toEqual(
+      Array.from({ length: MIN_ARCHIVE_CARDS }, (_, i) => `Cookie ${i + 1}`),
+    );
+    expect(many.pages).toBeUndefined();
+
+    const few = parseRoundupPage(page(MIN_ARCHIVE_CARDS - 1), url);
+    expect(few.items).toEqual([]);
+    expect(few.reason).toBe(
+      "No schema.org ItemList and only 1 candidate link in the article body — this does not look like a roundup.",
+    );
+  });
+
+  it("never reads a recipe page's row of cards as a list", () => {
+    const html =
+      `<html><head><script type="application/ld+json">${JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "Recipe",
+        name: "Pecan Pie",
+      })}</script></head><body><article class="post"><div class="entry-content"><p>Bake it.</p></div></article>` +
+      `<section class="more-from-us">${cards(8)}</section></body></html>`;
+    const parsed = parseRoundupPage(
+      html,
+      "https://kitchen.example.com/pecan-pie/",
+    );
+    expect(parsed.items).toEqual([]);
+    expect(parsed.reason).toMatch(/Recipe of its own/);
+  });
+
+  it("says why a list page with too few cards lists nothing", () => {
+    const parsed = parseRoundupPage(
+      `<html><body class="archive"><main>${cards(2)}</main></body></html>`,
+      "https://kitchen.example.com/category/pies/",
+    );
+    expect(parsed.items).toEqual([]);
+    expect(parsed.reason).toMatch(
+      /^No schema\.org ItemList and .* in the article body, and only 2 post cards on this list page — this does not look like a roundup\.$/,
+    );
+  });
+
+  it("reads a list page's number from its URL", () => {
+    expect(pageNumberOf(`${PALOOZA}page/3/`)).toBe(3);
+    expect(pageNumberOf(`${PALOOZA}page/3`)).toBe(3);
+    expect(pageNumberOf("https://example.com/soups/?paged=4")).toBe(4);
+    expect(pageNumberOf("https://example.com/soups/?page=2")).toBe(2);
+    expect(pageNumberOf(PALOOZA)).toBe(1);
+    expect(pageNumberOf("https://example.com/2023/page-turner-pie/")).toBe(1);
+    expect(pageNumberOf("not a url")).toBe(1);
   });
 });

@@ -8,7 +8,8 @@ import { fillSignInForm, markdownEditorReady } from "../support/helpers";
  * The `importable-uploads` fixture serves its own pages under /uploads:
  * `roundup.html` (three dinners, as 34f's api-write case uses it) and
  * `roundup-five.html` (five tiny recipes with local pictures — one more call
- * than three, so a run can stop between calls). Loopback is not paced
+ * than three, so a run can stop between calls), and (62l)
+ * `roundup-archive.html`, a category page of cards. Loopback is not paced
  * (30-D5), so nothing here waits 15 s.
  */
 test.describe("Import from a roundup", () => {
@@ -267,5 +268,42 @@ test.describe("Import from a roundup", () => {
     await expect(
       page.getByTestId("import-progress").getByRole("heading", { level: 3 }),
     ).toHaveText("Import done");
+  });
+
+  /*
+   * 62l: a category page — cards, no article body, SEO data naming no list
+   * — lists its cards (not the header's or footer's), says page 1 of 2, and
+   * "List page 2" lists the next page as a roundup of its own.
+   */
+  test("lists a category page's cards and then its next page", async ({
+    page,
+    baseURL,
+  }) => {
+    const url = new URL("/uploads/roundup-archive.html", baseURL!).href;
+    await list(page, url);
+    const items = page.getByTestId("roundup-items").locator("li");
+    await expect(items).toHaveCount(3);
+    await expect(items.first()).toContainText("1. Picker Soup");
+    await expect(items.nth(2)).toContainText("3. Picker Salad");
+    await expect(page.getByTestId("roundup-items")).not.toContainText(
+      /Picker (Pie|Bread)/,
+    );
+    const pages = page.getByTestId("roundup-pages");
+    await expect(pages).toContainText(
+      "Page 1 of 2: page 2 is not listed here.",
+    );
+
+    await pages
+      .getByRole("button", { name: "List page 2", exact: true })
+      .click();
+    await expect(page.getByLabel("Roundup URL", { exact: true })).toHaveValue(
+      `${url}?paged=2`,
+    );
+    /* Page 1's list goes as page 2 is listed, and page 2 is the last: no
+     * pages line, then its three cards (in this order, so the cards seen are
+     * page 2's, not page 1's still on screen). */
+    await expect(page.getByTestId("roundup-pages")).toHaveCount(0);
+    await expect(items).toHaveCount(3);
+    await expect(page.getByTestId("roundup-pages")).toHaveCount(0);
   });
 });

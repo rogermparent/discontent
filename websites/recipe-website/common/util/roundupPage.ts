@@ -48,8 +48,25 @@ export interface RoundupLink {
   image?: string;
 }
 
-/** Where `items` came from. */
-export type RoundupSource = "itemlist" | "links";
+/**
+ * Where `items` came from: the page's schema.org `ItemList`, the links in
+ * its article body, or (62l) the post cards of a category or archive page.
+ */
+export type RoundupSource = "itemlist" | "links" | "archive";
+
+/**
+ * 62l: an archive page's pagination, when it goes on past this page. Only
+ * this page is read (Dl2); `next` is a list page of its own, to inspect or
+ * import the same way.
+ */
+export interface RoundupPages {
+  /** This page's number: 1 unless its URL names one (`/page/3/`). */
+  page: number;
+  /** The highest page number the pagination links name, when they name one. */
+  last?: number;
+  /** The next page's URL. */
+  next: string;
+}
 
 export interface ParsedRoundup {
   /** The roundup's own title: its `<h1>`, else `og:title`, else `<title>`. */
@@ -61,10 +78,19 @@ export interface ParsedRoundup {
   reason?: string;
   /** The page has a schema.org Recipe node of its own. */
   hasRecipe: boolean;
+  /** 62l: more pages of this list, not read. */
+  pages?: RoundupPages;
 }
 
 /** Fewer body links than this is not a list. */
 export const MIN_LINK_ITEMS = 3;
+
+/**
+ * 62l: same-site post cards it takes for a page with no other sign of being
+ * a list (no archive path, `CollectionPage` or archive body class) to be
+ * read as one — more than a recipe page's "you may also like" row.
+ */
+export const MIN_ARCHIVE_CARDS = 6;
 
 /* ------------------------------------------------------------------ */
 /* URLs                                                                */
@@ -380,6 +406,30 @@ const EXCLUDED_TAGS = new Set([
   "template",
 ]);
 
+/**
+ * 62l: the page's chrome, which an archive reading (the whole page, not one
+ * article) also leaves out — the site header and its banner, an off-canvas
+ * menu, every footer and the block areas above it (Sally's "Sally's
+ * Classics" row sits in `.block-area-before-footer` on every page). A
+ * `<header>` is chrome unless it is inside a card (`.entry-header`).
+ */
+const ARCHIVE_CHROME =
+  /\b(footer|site-header|masthead|top-banner|top-bar|header-search|search-form|drawer|offcanvas|off-canvas|mobile-menu)\b/i;
+
+/**
+ * 62l: an element that is one post's card on an archive page: an
+ * `<article>`, or a theme's card class.
+ */
+const CARD_CLASS =
+  /(^|\s)(hentry|type-post|post-card|entry-card|post-summary|archive-post|card)(\s|$)/i;
+
+function isCardElement(element: Element): boolean {
+  return (
+    element.tagName === "article" ||
+    CARD_CLASS.test(attr(element, "className") ?? "")
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Names and pictures                                                  */
 /* ------------------------------------------------------------------ */
@@ -463,6 +513,14 @@ interface Evidence {
   strongAt?: number;
 }
 
+/** A card's name and the URL it names (`gatherEvidence`). */
+interface CardInfo {
+  heading?: string;
+  primary?: string;
+  /** 62l: a post card on an archive reading, not a heading's container. */
+  post?: true;
+}
+
 /**
  * Every candidate link in `root`, grouped by canonical URL.
  *
@@ -473,15 +531,21 @@ interface Evidence {
  * in it; Sally's cards also link her cookbook, which must not take the card's
  * name. A link with no card takes the nearest heading before it in document
  * order, if no other URL has claimed that heading first.
+ *
+ * 62l, `archive`: the root is the whole page, so its chrome is left out too
+ * (`ARCHIVE_CHROME`, a `<header>` outside a card, every `<footer>`), and a
+ * post's card is first its own `<article>` (or card class) — with or
+ * without a heading, its primary URL is a list entry.
  */
 function gatherEvidence(
   root: Element | Root,
   base: string,
   context: SkipContext,
+  { archive = false }: { archive?: boolean } = {},
 ): Map<string, Evidence> {
   const evidence = new Map<string, Evidence>();
   const parents = new Map<Element, Parent>();
-  const cardCache = new Map<Element, { heading?: string; primary?: string }>();
+  const cardCache = new Map<Element, CardInfo>();
   let lastHeading: { element: Element; claimedBy?: string } | undefined;
   let order = 0;
   let strongOrder = 0;
@@ -494,8 +558,32 @@ function gatherEvidence(
   /* Two spellings of one page (`www.`, a trailing slash) are one item. */
   const keyOf = (url: string) => sourceUrlKey(url) ?? url;
 
+  /* 62l: the post card (`<article>`, a card class) around `node`, if any. */
+  const postCardOf = (node: Element): Element | undefined => {
+    let at: Parent | undefined = parents.get(node);
+    while (at && at !== root && at.type === "element") {
+      if (isCardElement(at)) return at;
+      at = parents.get(at);
+    }
+    return;
+  };
+
   /* The card around `anchor` and its primary URL, or `undefined`. */
-  const cardOf = (anchor: Element) => {
+  const cardOf = (anchor: Element): CardInfo | undefined => {
+    const post = archive ? postCardOf(anchor) : undefined;
+    if (post) {
+      const cached = cardCache.get(post);
+      if (cached) return cached;
+      const headings = elements(post, (element) =>
+        CARD_HEADING.test(element.tagName),
+      );
+      const card: CardInfo = {
+        ...describeCard(post, headings.length === 1 ? headings[0] : undefined),
+        post: true,
+      };
+      cardCache.set(post, card);
+      return card;
+    }
     let node: Parent | undefined = parents.get(anchor);
     while (node && node !== root && node.type === "element") {
       const cached = cardCache.get(node);
@@ -514,13 +602,15 @@ function gatherEvidence(
     return;
   };
 
-  const describeCard = (card: Element, heading: Element) => {
+  const describeCard = (card: Element, heading: Element | undefined) => {
     const anchors = elements(card, (element) => element.tagName === "a");
     const urls = anchors.map(hrefOf).filter(isCandidate);
     const distinct = [...new Set(urls)];
-    const headingLink = elements(heading, (element) => element.tagName === "a")
-      .map(hrefOf)
-      .find(isCandidate);
+    const headingLink = heading
+      ? elements(heading, (element) => element.tagName === "a")
+          .map(hrefOf)
+          .find(isCandidate)
+      : undefined;
     const pictureLink = anchors
       .filter((anchor) =>
         elements(anchor, (element) => element.tagName === "img").some((img) =>
@@ -533,7 +623,17 @@ function gatherEvidence(
       headingLink ??
       pictureLink ??
       (distinct.length === 1 ? distinct[0] : undefined);
-    return { heading: cleanName(textOf(heading)), primary };
+    return {
+      heading: heading ? cleanName(textOf(heading)) : undefined,
+      primary,
+    };
+  };
+
+  /* 62l: the page's chrome, on an archive reading. */
+  const isChrome = (element: Element) => {
+    if (element.tagName === "footer") return true;
+    if (element.tagName === "header") return !postCardOf(element);
+    return ARCHIVE_CHROME.test(classes(element));
   };
 
   walk(root, (element, parent) => {
@@ -547,6 +647,7 @@ function gatherEvidence(
       return "skip";
     }
     if (EXCLUDED_REGION.test(classes(element))) return "skip";
+    if (archive && isChrome(element)) return "skip";
 
     if (HEADING.test(element.tagName)) {
       lastHeading = { element };
@@ -600,9 +701,14 @@ function gatherEvidence(
     }
 
     const card = cardOf(element);
-    if (card?.primary && keyOf(card.primary) === key && card.heading) {
-      entry.cardHeading ??= card.heading;
-      markStrong();
+    if (card?.primary && keyOf(card.primary) === key) {
+      if (card.heading) {
+        entry.cardHeading ??= card.heading;
+        markStrong();
+      } else if (card.post) {
+        /* 62l: a post card's one URL is an entry, heading or not. */
+        markStrong();
+      }
     }
 
     if (
@@ -814,19 +920,176 @@ function pageTitle(tree: Root): string | undefined {
       }
     }
   });
+  /* "Sally's Cookie Palooza - Sally's Baking" → the page's own name (62l:
+   * an archive's `og:title` carries the site's, as its `<title>` does). */
+  const withoutSite = (value: string) =>
+    siteName
+      ? (clean(
+          value.replace(
+            new RegExp(`\\s*[-|–—:·]\\s*${escapeRegExp(siteName)}.*$`, "i"),
+            "",
+          ),
+        ) ?? value)
+      : value;
   if (h1) return h1;
-  if (ogTitle) return ogTitle;
-  if (title && siteName) {
-    return (
-      clean(
-        title.replace(
-          new RegExp(`\\s*[-|–—:·]\\s*${escapeRegExp(siteName)}.*$`, "i"),
-          "",
-        ),
-      ) ?? title
-    );
+  if (ogTitle) return withoutSite(ogTitle);
+  if (title) return withoutSite(title);
+  return fallbackH1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Category and archive pages (62l)                                    */
+/* ------------------------------------------------------------------ */
+
+/** Path segments that name a list of posts: a category, tag or collection. */
+const ARCHIVE_SEGMENTS = new Set([
+  "archive",
+  "archives",
+  "categories",
+  "category",
+  "collection",
+  "collections",
+  "series",
+  "tag",
+  "tags",
+  "topic",
+  "topics",
+]);
+
+/** The `<body>` classes WordPress gives a list of posts. */
+const ARCHIVE_BODY_CLASSES = new Set(["archive", "blog", "category", "tag"]);
+
+/**
+ * The page number a list page's URL names — `/page/3/`, `?paged=3`,
+ * `?page=3` — or 1 when it names none.
+ */
+export function pageNumberOf(raw: string): number {
+  if (!URL.canParse(raw)) return 1;
+  const url = new URL(raw);
+  const match = /\/page\/(\d{1,4})\/?$/i.exec(url.pathname);
+  if (match) return Number(match[1]);
+  for (const key of ["paged", "page"]) {
+    const value = url.searchParams.get(key);
+    if (value && /^\d{1,4}$/.test(value)) return Number(value);
   }
-  return title ?? fallbackH1;
+  return 1;
+}
+
+/**
+ * Whether the page says it is a list of posts, whatever its SEO data names:
+ * a category, tag or collection path (its URL's or its canonical's), a
+ * later page of one (`/page/2/`), a schema.org `CollectionPage` (Yoast's
+ * for an archive), or WordPress's archive body class.
+ */
+function looksLikeArchive(
+  tree: Root,
+  nodes: JsonNode[],
+  urls: (string | undefined)[],
+): boolean {
+  for (const raw of urls) {
+    if (!raw || !URL.canParse(raw)) continue;
+    const segments = new URL(raw).pathname.split("/").filter(Boolean);
+    if (segments.some((segment) => ARCHIVE_SEGMENTS.has(segment.toLowerCase())))
+      return true;
+    if (pageNumberOf(raw) > 1) return true;
+  }
+  if (nodes.some((node) => hasType(node, "CollectionPage"))) return true;
+  const [body] = elements(tree, (element) => element.tagName === "body");
+  const tokens = (body ? (attr(body, "className") ?? "") : "").split(/\s+/);
+  return tokens.some((token) => ARCHIVE_BODY_CLASSES.has(token.toLowerCase()));
+}
+
+/**
+ * The page read as an archive: every same-site post card on it, outside its
+ * chrome, in the order the cards first appear (each URL once). A category
+ * page is a grid of cards, not an article: the body reader's root is its
+ * first card, so it sees one link (Sally's Cookie Palooza, 2026-12-07).
+ */
+function readArchive(
+  tree: Root,
+  base: string,
+  context: SkipContext,
+  pageSite: string | undefined,
+): Evidence[] {
+  const [body] = elements(tree, (element) => element.tagName === "body");
+  const evidence = gatherEvidence(body ?? tree, base, context, {
+    archive: true,
+  });
+  return [...evidence.values()]
+    .filter(
+      (entry) =>
+        entry.strong &&
+        siteKey(entry.url) === pageSite &&
+        !context.pageKeys.has(sourceUrlKey(entry.url) ?? ""),
+    )
+    .sort((a, b) => (a.strongAt ?? 0) - (b.strongAt ?? 0));
+}
+
+/** Pagination's own regions: WordPress's, a theme's, WP-PageNavi's. */
+const PAGINATION_REGION =
+  /\b(pagination|page-numbers|nav-links|pager|paging|wp-pagenavi)\b/i;
+
+/**
+ * The list's later pages, when it has any: the next page (`<link
+ * rel="next">`, an `<a rel="next">`, else the pagination's link to this
+ * page's number plus one) and the highest page number its pagination
+ * links name. Only a same-site URL whose page number is past this page's
+ * counts, so a post's "next post" link is never a next page.
+ */
+function readPages(
+  tree: Root,
+  pageUrl: string,
+  base: string,
+  context: SkipContext,
+): RoundupPages | undefined {
+  const page = pageNumberOf(pageUrl);
+  const site = siteKey(pageUrl);
+  let next: string | undefined;
+  let nextByRel = false;
+  let last: number | undefined;
+
+  const later = (href: string | undefined) => {
+    if (!href || !URL.canParse(href.trim(), base)) return;
+    const url = new URL(href.trim(), base);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return;
+    url.hash = "";
+    if (siteKey(url.href) !== site) return;
+    if (!context.allowPrivate && isPrivateHost(url.href)) return;
+    const number = pageNumberOf(url.href);
+    return number > page ? { url: url.href, number } : undefined;
+  };
+  const relNext = (element: Element) =>
+    (attr(element, "rel") ?? "").toLowerCase().split(/\s+/).includes("next");
+
+  walk(tree, (element) => {
+    if (
+      (element.tagName === "link" || element.tagName === "a") &&
+      relNext(element)
+    ) {
+      const found = later(attr(element, "href"));
+      if (found && !nextByRel) {
+        next = found.url;
+        nextByRel = true;
+      }
+      return;
+    }
+    if (
+      !PAGINATION_REGION.test(classes(element)) &&
+      !/pagination/i.test(attr(element, "ariaLabel") ?? "")
+    ) {
+      return;
+    }
+    for (const anchor of elements(element, (child) => child.tagName === "a")) {
+      const found = later(attr(anchor, "href"));
+      if (!found) continue;
+      last = Math.max(last ?? 0, found.number);
+      if (!next && found.number === page + 1) next = found.url;
+    }
+    return "skip";
+  });
+  if (!next) return;
+  const lastPage = last !== undefined && last > page ? last : undefined;
+  return { page, ...(lastPage ? { last: lastPage } : {}), next };
 }
 
 /* ------------------------------------------------------------------ */
@@ -898,20 +1161,38 @@ export function parseRoundupPage(
       listed.push(entry);
     }
   }
-  if (listed.length > 0) {
-    return {
-      ...(title ? { title } : {}),
-      ...(canonical ? { canonical } : {}),
-      source: "itemlist",
-      hasRecipe,
-      items: listed.map((entry) => {
-        const found = evidence.get(sourceUrlKey(entry.url) ?? entry.url);
-        const name = cleanName(entry.name) ?? nameFor(found, entry.url);
-        const image = entry.image ?? found?.image;
-        return { url: entry.url, name, ...(image ? { image } : {}) };
-      }),
-    };
-  }
+
+  const shared = {
+    ...(title ? { title } : {}),
+    ...(canonical ? { canonical } : {}),
+    hasRecipe,
+  };
+  const pageSite = siteKey(pageUrl);
+  const toItem = (entry: Evidence): RoundupLink => ({
+    url: entry.url,
+    name: nameFor(entry, entry.url),
+    ...(entry.image ? { image: entry.image } : {}),
+  });
+  /* 62l: a list page goes on past this one; only this one is read (Dl2). */
+  const withPages = (parsed: ParsedRoundup): ParsedRoundup => {
+    if (parsed.items.length === 0) return parsed;
+    const pages = readPages(tree, pageUrl, base, context);
+    return pages ? { ...parsed, pages } : parsed;
+  };
+
+  /* 1. The ItemList, when it names more than one recipe. One entry is not
+   * a list (62l, Dl1): a category page's SEO data can name a single post. */
+  const fromItemList = (): ParsedRoundup => ({
+    ...shared,
+    source: "itemlist",
+    items: listed.map((entry) => {
+      const found = evidence.get(sourceUrlKey(entry.url) ?? entry.url);
+      const name = cleanName(entry.name) ?? nameFor(found, entry.url);
+      const image = entry.image ?? found?.image;
+      return { url: entry.url, name, ...(image ? { image } : {}) };
+    }),
+  });
+  if (listed.length > 1) return withPages(fromItemList());
 
   /* 2. The body's links. */
   const all = [...evidence.values()].filter(
@@ -921,38 +1202,59 @@ export function parseRoundupPage(
     .filter((entry) => entry.strong)
     .sort((a, b) => (a.strongAt ?? 0) - (b.strongAt ?? 0));
   const chosen = strong.length >= MIN_LINK_ITEMS ? strong : all;
-  if (chosen.length < MIN_LINK_ITEMS) {
+  const bodyCount = chosen.length >= MIN_LINK_ITEMS ? chosen.length : 0;
+
+  /*
+   * 3. 62l: the page's post cards, when it is a category or archive page
+   * (or, with no such sign, when its body reads as no list, it has no Recipe
+   * of its own and it has many cards). The cards win over a body reading
+   * that found fewer, and over an ItemList of one.
+   */
+  const listPage = looksLikeArchive(tree, nodes, [pageUrl, canonical]);
+  let cards: Evidence[] | undefined;
+  if (listPage || (bodyCount === 0 && !hasRecipe)) {
+    cards = readArchive(tree, base, context, pageSite);
+    const enough = listPage
+      ? cards.length >= MIN_LINK_ITEMS
+      : cards.length >= MIN_ARCHIVE_CARDS;
+    if (enough && (listed.length === 1 || cards.length >= bodyCount)) {
+      return withPages({
+        ...shared,
+        source: "archive",
+        items: cards.map(toItem),
+      });
+    }
+  }
+
+  if (listed.length === 1) return withPages(fromItemList());
+
+  if (bodyCount === 0) {
     const found =
       chosen.length === 0
         ? "no recipe links"
         : `only ${chosen.length} candidate link${chosen.length === 1 ? "" : "s"}`;
+    const onCards =
+      listPage && cards
+        ? `, and ${cards.length === 0 ? "no" : `only ${cards.length}`} post card${cards.length === 1 ? "" : "s"} on this list page`
+        : "";
     return {
-      ...(title ? { title } : {}),
-      ...(canonical ? { canonical } : {}),
-      hasRecipe,
+      ...shared,
       items: [],
       reason:
-        `No schema.org ItemList and ${found} in the article body — this does not look like a roundup.` +
+        `No schema.org ItemList and ${found} in the article body${onCards} — this does not look like a roundup.` +
         (hasRecipe
           ? " The page has a Recipe of its own: inspect or import it as one recipe."
           : ""),
     };
   }
 
-  const pageSite = siteKey(pageUrl);
   const ordered = [
     ...chosen.filter((entry) => siteKey(entry.url) === pageSite),
     ...chosen.filter((entry) => siteKey(entry.url) !== pageSite),
   ];
-  return {
-    ...(title ? { title } : {}),
-    ...(canonical ? { canonical } : {}),
+  return withPages({
+    ...shared,
     source: "links",
-    hasRecipe,
-    items: ordered.map((entry) => ({
-      url: entry.url,
-      name: nameFor(entry, entry.url),
-      ...(entry.image ? { image: entry.image } : {}),
-    })),
-  };
+    items: ordered.map(toItem),
+  });
 }
