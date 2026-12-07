@@ -1700,7 +1700,8 @@ describe("62h: a line naming the dough's own recipe makes the dough (Dh1, Dh2)",
     for (const url of [
       "https://www.example.test/products/pizza-dough",
       "https://www.example.test/items/pizza-dough",
-      "https://www.example.test/p/pizza-dough-16oz",
+      "https://www.example.test/p/12345",
+      "https://www.example.test/p/A-123",
       "https://www.example.test/shop/pizza-dough",
       "https://shop.example.test/pizza-dough",
       "https://store.example.test/fresh-pizza-dough",
@@ -1711,12 +1712,18 @@ describe("62h: a line naming the dough's own recipe makes the dough (Dh1, Dh2)",
         url,
       ).toBe(false);
     }
-    expect(
-      doughRecipeLink(
-        "pizza dough",
-        "https://www.example.test/homemade-pizza-dough/",
-      ),
-    ).toBe(true);
+    /* A post's word slug after "/p/" is no product (Substack, blogs). */
+    for (const url of [
+      "https://www.example.test/homemade-pizza-dough/",
+      "https://cook.substack.test/p/homemade-pizza-dough",
+      "https://www.example.test/p/pizza-dough-2",
+    ]) {
+      expect(doughRecipeLink("pizza dough", url), url).toBe(true);
+      expect(
+        doughRecipeLine("1 lb pizza dough", [{ text: "pizza dough", url }]),
+        url,
+      ).toBe(true);
+    }
     /* A bought word is a whole word: "youtube" holds no tube. */
     expect(
       doughRecipeLink(
@@ -1756,6 +1763,47 @@ describe("62h: a line naming the dough's own recipe makes the dough (Dh1, Dh2)",
     ).toBe(true);
     /* On a line that buys nothing, "see recipe" still names it. */
     expect(doughRecipeLine("1 lb pizza dough (see recipe)")).toBe(true);
+  });
+
+  it("reads a bought line's “or” alternative linking or naming one's own dough as making it (62h review, Dh1-4)", () => {
+    const check = mustCheck("homemade pie crust", "apple pie")!;
+    const written =
+      "1 refrigerated pie crust or [my homemade pie crust](/homemade-pie-crust/)";
+    expect(doughRecipeLine(written)).toBe(true);
+    expect(check({ lines: [written, "4 apples"] })).toBe("uses");
+    /* The page's link (not written into the line), on the "or" clause. */
+    const bare = "1 refrigerated pie crust or my homemade pie crust";
+    expect(
+      doughRecipeLine(bare, [
+        {
+          text: "my homemade pie crust",
+          url: "https://www.example.test/homemade-pie-crust/",
+        },
+      ]),
+    ).toBe(true);
+    /* "my"/"our"/"homemade" before the dough word, no link. */
+    expect(doughRecipeLine(bare)).toBe(true);
+    expect(
+      doughRecipeLine("1 tube refrigerated pizza dough, or our homemade dough"),
+    ).toBe(true);
+    expect(
+      doughRecipeLine(
+        "1 refrigerated pie crust (or [homemade](/recipe/homemade-pie-crust))",
+      ),
+    ).toBe(true);
+    /* Never one dough either way, an "or" that buys too, or a product. */
+    for (const line of [
+      "1 store-bought or homemade pie crust",
+      "1 lb pizza dough, store-bought or homemade",
+      "1 refrigerated pie crust (or homemade)",
+      "1 refrigerated pie crust or a frozen homemade-style pie crust",
+      "1 refrigerated pie crust or [pie crust](https://www.example.test/products/pie-crust)",
+    ]) {
+      expect(doughRecipeLine(line), line).toBe(false);
+    }
+    expect(
+      check({ lines: ["1 store-bought or homemade pie crust", "4 apples"] }),
+    ).toBe("unsure");
   });
 
   it("ranks an ingredient line's dough link ahead before page_inspect's cap (62h review, Dh2)", () => {

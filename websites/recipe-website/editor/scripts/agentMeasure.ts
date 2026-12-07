@@ -1480,9 +1480,17 @@ export function linesUse(lines: readonly string[], word: string): boolean {
 const BOUGHT_ON_LINE =
   /\b(?:store[- ]?bought|shop[- ]?bought|refrigerated|frozen|canned|cans?|tubes?|box(?:es|ed)?|mix(?:es)?|packages?|pkgs?|pre[- ]?made|premade|ready[- ]?made|pillsbury)\b/;
 
-/** 62h review: a link to a product's page ("/products/pie-crust", a shop. host). */
-const PRODUCT_LINK =
-  /^(?:[a-z]+:)?\/\/(?:shop|store)\.|\/(?:products?|items?|p|shop)(?:\/|$)/;
+/**
+ * 62h review: a link to a product's page ("/products/pie-crust", a shop.
+ * host, "/p/12345" or "/p/A-123" — never a post's "/p/homemade-pizza-dough").
+ */
+function productUrl(url: string): boolean {
+  if (/^(?:[a-z]+:)?\/\/(?:shop|store)\./.test(url)) return true;
+  if (/\/(?:products?|items?|shop)(?:\/|$)/.test(url)) return true;
+  const id = /\/p\/([^/?#]+)/.exec(url)?.[1];
+  if (!id) return false;
+  return /^\d+$/.test(id) || (/\d/.test(id) && !/[a-z]{4,}/.test(id));
+}
 
 /**
  * 62h review: what a line is for, struck first ("plus more for the pizza
@@ -1535,23 +1543,30 @@ export function linesNameRecipeOf(
       const line = fold(raw).replace(FOR_WHAT, " ");
       const plain = line.replace(link, "$1");
       if (!names.test(plain)) return false;
+      /* A written link naming the word, to no product and nothing bought. */
+      const linksIt = (text: string) =>
+        [...text.matchAll(link)].some(
+          ([, words, url]) =>
+            !productUrl(url) &&
+            names.test(`${words} ${url.replace(/[-_/.]+/g, " ")}`) &&
+            !BOUGHT_ON_LINE.test(`${words} ${url.replace(/[-_/.]+/g, " ")}`),
+        );
       if (BOUGHT_ON_LINE.test(plain)) {
-        /* Only an "or" alternative that buys nothing names a recipe here. */
-        return plain
-          .split(/\bor\b/)
-          .slice(1)
-          .some(
-            (clause) =>
-              !BOUGHT_ON_LINE.test(clause) &&
-              (recipeOf.test(clause) || ownRecipe.test(clause)),
-          );
+        /* Only an "or" alternative that buys nothing names a recipe here:
+         * "recipe" by the word, or — when the part before the "or" names
+         * the word (one item, then another) — a link to its recipe or
+         * "my", "our" or "homemade" before it. */
+        const [before, ...clauses] = line.split(/(?:^|[\s(,;])or\s/);
+        const another = names.test((before ?? "").replace(link, "$1"));
+        return clauses.some((clause) => {
+          const said = clause.replace(link, "$1");
+          if (BOUGHT_ON_LINE.test(said)) return false;
+          if (recipeOf.test(said) || ownRecipe.test(said)) return true;
+          return another && (own.test(said) || linksIt(clause));
+        });
       }
       if (recipeOf.test(plain)) return true;
-      for (const [, text, url] of line.matchAll(link)) {
-        if (PRODUCT_LINK.test(url)) continue;
-        const said = `${text} ${url.replace(/[-_/.]+/g, " ")}`;
-        if (names.test(said) && !BOUGHT_ON_LINE.test(said)) return true;
-      }
+      if (linksIt(line)) return true;
       return own.test(plain);
     });
   });

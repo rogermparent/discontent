@@ -1158,16 +1158,32 @@ function linkPathWords(url: string): string {
 const LINK_BOUGHT = new RegExp(`\\b${BOUGHT_QUALIFIER}\\b|\\bmix(?:es)?\\b`);
 
 /**
+ * 62h review: "/p/<id>" is a product's when the id is one — digits, or a
+ * SKU-like token ("A-123", "sku-12345": a digit, no word of four letters) —
+ * never a word slug ("/p/homemade-pizza-dough", as Substack and blogs
+ * write a post).
+ */
+function productId(token: string): boolean {
+  if (/^\d+$/.test(token)) return true;
+  return (
+    /\d/.test(token) &&
+    token.split(/[-_.]/).every((part) => !/[a-z]{4,}/i.test(part))
+  );
+}
+
+/**
  * 62h review: an address that is a product's page, not a recipe's —
- * "/products/pie-crust", "/items/…", "/p/…", "/shop/…", or a shop. or
- * store. host.
+ * "/products/pie-crust", "/items/…", "/shop/…", "/p/<a product id>"
+ * (`productId`), or a shop. or store. host.
  */
 function productLink(url: string): boolean {
   try {
     const parsed = new URL(url, "https://link.invalid");
+    const id = parsed.pathname.match(/\/p\/([^/]+)/i)?.[1];
     return (
       /^(?:shop|store)\./i.test(parsed.hostname) ||
-      /\/(?:products?|items?|p|shop)(?:\/|$)/i.test(parsed.pathname)
+      /\/(?:products?|items?|shop)(?:\/|$)/i.test(parsed.pathname) ||
+      (id !== undefined && productId(id))
     );
   } catch {
     return true;
@@ -1219,8 +1235,49 @@ export function doughRecipeLine(
     doughRecipeLink(link.text, link.url),
   );
   const seeRecipe = DOUGH_RECIPE_WEAK.test(plain);
-  if (BOUGHT_LINE.test(plain)) return seeRecipe && linksRecipe;
+  if (BOUGHT_LINE.test(plain)) {
+    return (seeRecipe && linksRecipe) || ownAlternative(words, links);
+  }
   return linksRecipe || seeRecipe || OWN_DOUGH_NAMED.test(plain);
+}
+
+/** 62h review: where a line's "or" alternative starts ("… or my …", "(or …"). */
+const OR_ALTERNATIVE = /(?:^|[\s(,;])or\s/;
+
+/**
+ * 62h review (Dh1-4): a bought line's own-dough alternative — "1
+ * refrigerated pie crust or [my homemade pie crust](/homemade-pie-crust/)".
+ * The part before the first "or" names the dough (so "1 store-bought or
+ * homemade pie crust", one dough either way, is none: Df1-1), and a later
+ * "or" clause buys nothing and holds a link to a dough's recipe that
+ * passes `doughRecipeLink` (written into it, or one of the page's links
+ * whose words it holds) or calls the dough one's own or homemade
+ * (`OWN_DOUGH_NAMED`: "… or my homemade pie crust").
+ */
+function ownAlternative(
+  words: string,
+  links: readonly { text: string; url: string }[],
+): boolean {
+  const [before, ...clauses] = words.split(OR_ALTERNATIVE);
+  if (!NAMES_DOUGH.test((before ?? "").replace(MARKDOWN_LINK, "$1"))) {
+    return false;
+  }
+  return clauses.some((clause) => {
+    const plain = clause.replace(MARKDOWN_LINK, "$1");
+    if (LINK_BOUGHT.test(plain)) return false;
+    if (OWN_DOUGH_NAMED.test(plain)) return true;
+    const written = [...clause.matchAll(MARKDOWN_LINK)].map((match) => ({
+      text: match[1],
+      url: match[2],
+    }));
+    const held = links.filter((link) => {
+      const text = fold(link.text).trim();
+      return text !== "" && plain.includes(text);
+    });
+    return [...written, ...held].some((link) =>
+      doughRecipeLink(link.text, link.url),
+    );
+  });
 }
 
 /**

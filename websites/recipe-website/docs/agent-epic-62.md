@@ -1160,8 +1160,8 @@ No new case: v is the case, with `orRecipeOf` added.
   before the dough and a "mix" after it: "1 package Bob's Red Mill …
   Pizza Crust Mix", "1 box pizza crust mix"), a link alone never counts:
   the line also needs `DOUGH_RECIPE` wording or "see recipe" beside the
-  link. A link to a product's page (`/products/`, `/items/`, `/p/`,
-  `/shop/`, a `shop.` or `store.` host) never counts on any line, and a
+  link. A link to a product's page (`/products/`, `/items/`, `/p/<id>`
+  (Dh1-5), `/shop/`, a `shop.` or `store.` host) never counts on any line, and a
   link's bought words are whole words now ("youtube" holds no tube). So
   "1 Pillsbury refrigerated pie crust" linked to pillsbury.com's
   `/products/pie-crust`, the crust mix linked to its product page and "1
@@ -1186,6 +1186,24 @@ No new case: v is the case, with `orRecipeOf` added.
   nothing and names the recipe counts ("… OR 1 Recipe Homemade Pizza
   Dough", "… (or homemade, recipe below)"); a written link counts only on
   a line that buys nothing, and never to a product's page.
+- **Dh1-4 — a bought line's "or" alternative of one's own dough counts**
+  (the orchestrator, on Roger's f01). "1 refrigerated pie crust or [my
+  homemade pie crust](/homemade-pie-crust/)" makes the crust: on a line
+  that buys its dough, an "or" clause that buys nothing counts when it
+  holds a link to a dough, crust or pastry recipe that passes Dh1-1
+  (written into it, or one of the page's links whose words it holds) or
+  "my", "our" or "homemade" before the dough word ("… or my homemade pie
+  crust", "…, or our homemade dough"). The part before the "or" must name
+  the dough itself, so "1 store-bought or homemade pie crust" (one dough
+  either way) and "1 lb pizza dough, store-bought or homemade" stay
+  Df1-1's "unsure"; an "or" that buys too ("or a frozen … crust") or links
+  a product is none. This narrows Dh1's "homemade counts only on a line
+  that buys none" to the part before an alternative. The scorer
+  (`linesNameRecipeOf`) reads the same alternative by its own rule.
+- **Dh1-5 — "/p/" is a product's path only before a product id**: digits
+  or a SKU-like token ("/p/12345", "/p/A-123": a digit and no word of four
+  letters), never a word slug ("/p/homemade-pizza-dough", as Substack and
+  blogs write a post; "/p/pizza-dough-2"). Curator and scorer alike.
 - **Dh2-1 — a dough link survives the cap.** `page_inspect` finds the
   page's linked recipes with room to spare (`LINKED_PICK_MAX`), puts an
   ingredient line's link to a dough, crust or pastry first
@@ -1236,7 +1254,9 @@ without `mustUse`.
 CI's. After the review fixes (MemAvailable ≥ 6.0 GB, `heavy.sh`):
 `pnpm --filter recipe-editor typecheck` clean; vitest on
 `curatorOnlineMusts`, `curatorCases`, `agentMeasure`, `importReading`,
-`linkedBatch`, `curation`, `mcp` and `curatorOnlinePicks` (341/341).
+`linkedBatch`, `curation`, `mcp` and `curatorOnlinePicks` (341/341);
+after Dh1-4 and Dh1-5, typecheck clean and `curatorOnlineMusts`,
+`curatorCases`, `agentMeasure` 110/110.
 
 **Roger to confirm**
 

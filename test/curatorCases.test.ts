@@ -1470,7 +1470,12 @@ describe("case v: a follow-up to an online run searches again (57d)", () => {
       "2 cups flour, plus more for the pizza dough recipe",
       "1 lb pizza dough (recipe adapted from Pillsbury)",
       "1 [Pie Crust](https://www.pillsbury.com/products/pie-crust)",
-      "1 refrigerated pie crust (or [homemade](/recipe/homemade-pie-crust))",
+      "1 [Pizza Dough](https://www.example.test/p/12345)",
+      "1 [Pizza Dough](https://www.example.test/p/A-123)",
+      /* One dough either way, an "or" that buys too, or a product. */
+      "1 store-bought or homemade pie crust",
+      "1 refrigerated pie crust or a frozen pie crust",
+      "1 refrigerated pie crust or [pie crust](https://www.example.test/products/pie-crust)",
     ]) {
       expect(linesNameRecipeOf([line], dough), line).toBe(false);
     }
@@ -1480,6 +1485,12 @@ describe("case v: a follow-up to an online run searches again (57d)", () => {
       "1 refrigerated pie crust (or homemade, recipe below)",
       "1 recipe for pie crust",
       "my pizza dough recipe",
+      /* 62h review: an "or" alternative linking or naming one's own. */
+      "1 refrigerated pie crust or [my homemade pie crust](/homemade-pie-crust/)",
+      "1 refrigerated pie crust (or [homemade](/recipe/homemade-pie-crust))",
+      "1 refrigerated pie crust or my homemade pie crust",
+      /* A post's word slug after "/p/" is no product. */
+      "1 [Pizza Dough](https://cook.substack.test/p/homemade-pizza-dough)",
     ]) {
       expect(linesNameRecipeOf([line], dough), line).toBe(true);
     }
