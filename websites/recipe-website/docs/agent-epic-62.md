@@ -11,7 +11,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** code closed 2026-12-07 (main `521052c7`, PRs #4–#11); the workstation runs it. Every curator case passes on qwen3.5:9b. Owed: the Auto import and a VRAM refusal while transcription holds the GPU; 62d waits for Roger's answers on pages 60 and 61.
+**Now:** code closed 2026-12-07 (main `697e61ba`, PRs #4–#14); the workstation runs it. Roger answered the 62 page (f01 → 62h, b04 → 62i). Owed: the Auto import and a VRAM refusal while transcription holds the GPU; the w03 cases t–w9 on this code; 62d waits for Roger's answers on pages 60 and 61.
 
 ## Context
 
@@ -35,6 +35,8 @@ Roger, 2026-12-06, picked all four proposals for the next epic:
 | 62e       | `agent/62e-online-reads`   | S–M  | ✅     | The online search from the 61 rerun: reads that find a close-to-yours or empty page don't use up the cap, a must's ingredient is checked in code, occasion words aren't food; three new cases. |
 | 62f       | `agent/62f-online-musts`   | S–M  | ✅     | From the second rerun: scratch-dough and subject-bound musts read from the lines, the best row per site.                                                                                       |
 | 62g       | `agent/62g-followup-query` | S    | ✅     | From the third rerun: a follow-up searches the dish, reads the homemade-dough page first, weighs set-aside twins again.                                                                        |
+| 62h       | `agent/62h-linked-dough`   | S    | ✅     | Roger's f01: a page that names or links its homemade dough recipe meets a from-scratch must; `page_inspect` returns the page's linked recipes.                                                 |
+| 62i       | `agent/62i-curator-claude` | S–M  | ✅     | Roger's b04 note: "Continue with Claude" when a local curator run stops on a full GPU.                                                                                                         |
 | close-out | —                          | —    | ✅     | Workstation update, the w03 rerun if 62b touched the curator's model path, the manual checks, doc, CLAUDE.md, memory, a confirm page for real choices only.                                    |
 
 Order: **62b** ∥ **62c** → **62a** ∥ **62e** → **62f** → **62g** (each from a w03 rerun) → the close-out; **62d** when Roger answers.
@@ -1519,7 +1521,7 @@ phase here.
 
 ## Close-out
 
-Code closed 2026-12-07 (main `521052c7`). The workstation runs it (`BUILT_FROM` `521052c7`, `/api/health` 200).
+Code closed 2026-12-07 (main `697e61ba`). The workstation runs it (`BUILT_FROM` `697e61ba`, `/api/health` 200).
 
 | PR  | What                                                                    |
 | --- | ----------------------------------------------------------------------- |
@@ -1531,6 +1533,9 @@ Code closed 2026-12-07 (main `521052c7`). The workstation runs it (`BUILT_FROM` 
 | #9  | 62a: linked recipes as a batch                                          |
 | #10 | 62f: musts read from the lines, the best row per site                   |
 | #11 | 62g: a follow-up searches the dish, reads the homemade-dough page first |
+| #12 | Close-out                                                               |
+| #13 | 62h: a linked homemade dough counts as making the dough                 |
+| #14 | 62i: Continue with Claude when a local curator run stops on a full GPU  |
 
 - **Reviews.** Every phase had a read-only review before it was pushed, and each review found real issues. Three examples: 62e's preferred-site filter dropped the holiday, so a plain Sally's cookie could approve itself for "Christmas cookies"; 62a's form path could rewrite a stored recipe with no Save (D7); 62f read a yeast line that mentions the dough as bought dough. Workers past ~300k tokens handed over to fresh finishers (62a, 62e, 62f, 62g).
 - **CI fixes made by the orchestrator:** 62b's `urlGuard` pin (`aiModels.ts` no longer fetches), 62e's `never[]` union in `intents/text.ts`, 62a's two new-recipe form baselines (Docker), and 62f's wish dedupe (a wish names the bound food only when its core is that food).
@@ -1554,3 +1559,23 @@ Code closed 2026-12-07 (main `521052c7`). The workstation runs it (`BUILT_FROM` 
 **Confirm page:** https://claude.ai/artifact/J2uRCqwbLgRXNRzZLRUv4c (23 rows, 5 questions: a03, b02, c02, f01, g04). Epic 60's and 61's pages are still unanswered; 62d builds from them.
 
 **Roger's steps:** none required. The Pi deploy is his whenever he likes.
+
+### Roger's answers (2026-12-07)
+
+Roger answered the confirm page on 2026-12-07: 21 OK, one Change, one OK with a note.
+
+| Row | Answer                                                                       | Built in |
+| --- | ---------------------------------------------------------------------------- | -------- |
+| f01 | Change: "Linked homemade dough should count"                                 | 62h, #13 |
+| b04 | OK, note: "Maybe offer a button to pick the convo up with Claude if desired" | 62i, #14 |
+| g04 | OK: a follow-up keeps one dish once                                          | —        |
+
+Each phase had a review before it was pushed, and fresh finishers made the fixes. For 62h these were a link on a line that buys the dough, case v's scorer being looser than the curator, a "see recipe" on a bought line, and a bought line's own-dough alternative. For 62i: a local `web_search` replayed to Claude, a second pick-up, focus after a failed click, and two missing tests. The review confirmed the TEST_MODE Claude override can't carry the real key or leave loopback. Main is `697e61ba`.
+
+**The w03 rerun after 62h and 62i** (qwen3.5:9b, 2026-12-07, search degraded again: brave, duckduckgo and google cse down):
+
+- v: 3/3.
+- One pass each, until the run stopped at t:
+  - e, f, i, g, h, j, k2, l, m, n, o, p, q, q2 and r passed;
+  - k and x failed. Both held nothing on a degraded pool and are not regressions. In x, the judge took "uses leftover chili" literally against pages that say "chili", so a backlog row was added.
+- The machine ran low on memory, and Claude Code stopped the run at t. t, s, s2, u, u2 and w–w9 didn't run on this code; they rerun in the next GPU window.
