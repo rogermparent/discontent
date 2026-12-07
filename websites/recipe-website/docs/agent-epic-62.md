@@ -1468,7 +1468,7 @@ id> --claude "more like that"` after a run that searched could fail on
   answer (55a's counter and effect), and the button is described by the
   failure's alert (`aria-describedby`).
 - **Tests added:**
-  - `test/curatorPickUp.test.ts` (10 → 17):
+  - `test/curatorPickUp.test.ts` (10 → 16):
     - a second pick-up refused, 409, nothing more started or sent;
     - a pick-up that failed (the stand-in Claude's 400) re-offers the
       button with the note, a read token still gets neither, the retry
@@ -1491,6 +1491,14 @@ id> --claude "more like that"` after a run that searched could fail on
   - `test/curatorContinueClaude.test.tsx` (new, 3): focus back on the
     button after a failed click (twice), `aria-describedby` the alert;
     focus left alone on a start; the line and the note.
+- **Gates** (local, after merging `origin/main` at `b559fe99`; MemAvailable
+  6.4–7.6 GB, through `heavy.sh`): the editor's typecheck clean; vitest on
+  the seven related files (`curatorPickUp`, `curatorContinueClaude`,
+  `curatorIntents`, `llmTools`, `curatorHeld`, `agentRoute`, `judge`)
+  147/147. The plan tests take `GpuFullError` from the module registry as
+  it stands: an earlier test in `curatorIntents` resets the modules and
+  `runAgentJob` imports the plans afresh, so a statically imported class
+  isn't theirs. The export `tsc`, the full suite and Playwright are CI's.
 
 **Roger to confirm**
 
