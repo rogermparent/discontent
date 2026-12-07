@@ -162,7 +162,7 @@ const IDLE_WORDS = new Set(
  * version). "Slow Cooker", "Birria Style" and "Apple Cranberry" are not.
  */
 function idleWords(text: string): boolean {
-  const words = fold(text).match(/[a-z0-9]+/g) ?? [];
+  const words: string[] = fold(text).match(/[a-z0-9]+/g) ?? [];
   const choice = words.includes("or");
   return words.every((word, index) => {
     if (/^\d+$/.test(word) || IDLE_WORDS.has(word)) return true;
@@ -182,7 +182,7 @@ function idleWords(text: string): boolean {
  * style ("… Korean Style"), outside a choice or a "no".
  */
 function versionWords(text: string): boolean {
-  const words = fold(text).match(/[a-z0-9]+/g) ?? [];
+  const words: string[] = fold(text).match(/[a-z0-9]+/g) ?? [];
   const choice = words.includes("or");
   return words.some(
     (word, index) =>
@@ -211,11 +211,11 @@ function personOwner(owner: string[], rest: string): boolean {
   if (owner.length === 2 && owner.every((word) => /^\p{Lu}/u.test(word))) {
     return true;
   }
-  return (
+  const restWords: string[] =
     fold(rest)
       .toLowerCase()
-      .match(/[\p{L}.-]+/gu) ?? []
-  ).includes(last);
+      .match(/[\p{L}.-]+/gu) ?? [];
+  return restWords.includes(last);
 }
 
 /**
