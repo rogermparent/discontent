@@ -148,6 +148,15 @@ export interface AgentJobSpec {
    * `intent: "online"`), which then reads no wishes from the words.
    */
   wishes?: Wish[];
+  /**
+   * 62i: "Continue with Claude" — this run picks up `continues`, a run on
+   * the local model that stopped because the GPU was full: the same ask,
+   * intent and wishes, on Claude, with its conversation carried. `follows`
+   * is the run the stopped one followed up (absent for a first ask): the
+   * follow-up rules (57d's search again, 58e2's plan again) read from it,
+   * as they did for the stopped run.
+   */
+  pickUp?: { follows?: string };
 }
 
 /**
@@ -239,6 +248,11 @@ export interface AgentJobResult {
   text: string;
   stopReason: AgentStopReason;
   error?: string;
+  /**
+   * 62i: the `error` was a local model the GPU had no room for (62b): the
+   * run's view offers "Continue with Claude" (`continueOffer`).
+   */
+  gpuFull?: true;
   usage: AgentUsage;
   turns: number;
   toolCalls: number;
@@ -542,6 +556,21 @@ export function toolsetSearches({
   );
 }
 
+/**
+ * 62i: a pick-up's history — the stopped run's conversation, less its ask
+ * when nothing answered it (the GPU refused the first call), so the ask
+ * the pick-up sends again is in it once.
+ */
+export function withoutUnansweredAsk(
+  history: AgentMessage[],
+  prompt: string,
+): AgentMessage[] {
+  const last = history.at(-1);
+  return last?.role === "user" && last.text.trim() === prompt.trim()
+    ? history.slice(0, -1)
+    : history;
+}
+
 /** Run one agent job. Never throws for the model's failure: the result says how it ended. */
 export async function runAgentJob(
   spec: AgentJobSpec,
@@ -620,7 +649,9 @@ export async function runAgentJob(
     /* 52a: the earlier run's page text as stubs — the first turn need not
      * re-send every page it read. */
     const carried = stubCarried(historyOf(records));
-    history = carried.messages;
+    history = spec.pickUp
+      ? withoutUnansweredAsk(carried.messages, prompt)
+      : carried.messages;
     if (carried.stubbed > 0) {
       job.log.info(
         "agent.carry",
@@ -648,26 +679,29 @@ export async function runAgentJob(
   let before = emptyUsage();
   let beforeTurns = 0;
   let beforeMs = 0;
+  /* 62i: the run this one's ask follows up — for a pick-up, the one the
+   * stopped run followed (none for a first ask), so it runs as that did. */
+  const follows = spec.pickUp ? spec.pickUp.follows : spec.continues;
   /* 57d (Dd1): a follow-up to an online run searches again — unless it
    * asked for the open loop (`any`). */
   const chain =
-    spec.continues &&
+    follows &&
     (spec.intent === undefined ||
       spec.intent === "auto" ||
       spec.intent === "online")
-      ? await onlineChain(dir, spec.continues)
+      ? await onlineChain(dir, follows)
       : undefined;
   /* 58e2: a follow-up to a whole-day plan plans it again — when it asks
    * for the plan, carries its chips, or reads as a change to it (review
    * 1); anything else goes on as before, to the open loop. `runs.ts`
    * decides it the same way for the page. */
   const planChained =
-    spec.continues &&
+    follows &&
     !chain &&
     (spec.intent === undefined ||
       spec.intent === "auto" ||
       spec.intent === "plan")
-      ? await planChain(dir, spec.continues)
+      ? await planChain(dir, follows)
       : undefined;
   const planFollow =
     planChained &&
@@ -682,7 +716,7 @@ export async function runAgentJob(
     job,
     chat,
     ...(local ? { numCtx: local.numCtx } : {}),
-    followUp: spec.continues !== undefined,
+    followUp: follows !== undefined,
     followsOnline: chain !== undefined,
     followsPlan: planFollow !== undefined,
     onUsage: ({ promptTokens = 0, outputTokens = 0, durationMs }) => {
@@ -783,6 +817,7 @@ export async function runAgentJob(
     type: "start",
     job: jobId ?? "",
     ...(spec.continues ? { continues: spec.continues } : {}),
+    ...(spec.pickUp ? { pickUp: true as const } : {}),
     model: config.model,
     api: config.api,
     tools: tools.map((tool) => tool.name),
@@ -813,6 +848,7 @@ export async function runAgentJob(
       tools: tools.length,
       ...(local ? { numCtx: local.numCtx, think: local.think } : {}),
       ...(spec.continues ? { continues: spec.continues } : {}),
+      ...(spec.pickUp ? { pickUp: true } : {}),
       ...(newerWebTools ? { newerWebTools: true } : {}),
       ...(cost.maxCostUsd !== undefined ? { maxCostUsd: cost.maxCostUsd } : {}),
       ...(hold ? { hold: true } : {}),
@@ -970,6 +1006,7 @@ export async function runAgentJob(
       | "text"
       | "stopReason"
       | "error"
+      | "gpuFull"
       | "usage"
       | "turns"
       | "toolCalls"
@@ -1001,11 +1038,24 @@ export async function runAgentJob(
     });
   }
 
+  /* 62i: a full GPU's stop is said in the job's log too, with the way on. */
+  const gpuFull = result.gpuFull === true && config.api !== "anthropic";
+  if (gpuFull) {
+    job.log.warn(
+      "agent.gpu-full",
+      curatorModels().claude
+        ? `stopped: GPU full — continue with Claude? (Continue with Claude on /curator, or recipes agent --run ${jobId ?? "<id>"} --claude)`
+        : `stopped: GPU full — there is no Claude API key here (${CURATOR_CLAUDE_KEY_ENV}) to continue with: ask again when the GPU is free`,
+      { gpuFull: true },
+    );
+  }
+
   writer.write({
     type: "end",
     job: jobId ?? "",
     stop: result.stopReason,
     ...(result.error ? { error: result.error } : {}),
+    ...(gpuFull ? { gpuFull: true as const } : {}),
     usage: result.usage,
     ...(result.usage.costEstimateUsd !== undefined
       ? { costEstimate: result.usage.costEstimateUsd }
@@ -1023,6 +1073,7 @@ export async function runAgentJob(
     text: result.text,
     stopReason: result.stopReason,
     ...(result.error ? { error: result.error } : {}),
+    ...(gpuFull ? { gpuFull: true as const } : {}),
     usage: result.usage,
     turns: result.turns,
     toolCalls: result.toolCalls,

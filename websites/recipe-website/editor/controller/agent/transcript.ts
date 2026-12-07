@@ -47,6 +47,11 @@ export interface TranscriptStart {
   job: string;
   /** The run it continues (a follow-up). */
   continues?: string;
+  /**
+   * 62i: this run picks up `continues` on Claude — it stopped because the
+   * GPU was full — asking its ask again ("Continue with Claude").
+   */
+  pickUp?: true;
   model: string;
   api: LlmApi;
   /** The tools the model was offered, by name. */
@@ -85,6 +90,11 @@ export interface TranscriptEnd {
   job: string;
   stop: AgentStopReason;
   error?: string;
+  /**
+   * 62i: the `error` was a local model the GPU had no room for (62b): the
+   * run can be picked up on Claude ("Continue with Claude").
+   */
+  gpuFull?: true;
   usage: AgentUsage;
   /** The Claude API's cost in USD, estimated (Ea7); absent otherwise. */
   costEstimate?: number;

@@ -222,6 +222,35 @@ function envValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
 interface LlmGlobal {
   __discontentLlmUrlOverride?: string;
   __discontentAgentModelOverride?: string;
+  __discontentClaudeUrlOverride?: string;
+}
+
+/**
+ * Test-only (62i), as `setAgentModelOverride` is: under `TEST_MODE`,
+ * `/settings/test-llm?url=…&claude=1` sets up the Claude API beside the
+ * local stand-in — at the stand-in's own loopback URL (`assertSecureClaude`
+ * lets loopback `http:` through under TEST_MODE only) with a made-up key —
+ * as `RECIPE_LLM_CLAUDE_API_KEY` would, so a spec sees "Continue with
+ * Claude" and its run reaches the stand-in, never the real API. The suite
+ * pins the key empty (48-close). `undefined` clears it.
+ */
+export function setClaudeUrlOverride(url: string | undefined): void {
+  (globalThis as LlmGlobal).__discontentClaudeUrlOverride = url || undefined;
+}
+
+/** The stand-in Claude above, read only under `TEST_MODE` (`claudeApiConfig`). */
+function claudeOverride(env: NodeJS.ProcessEnv): LlmConfig | undefined {
+  const url = env.TEST_MODE
+    ? (globalThis as LlmGlobal).__discontentClaudeUrlOverride
+    : undefined;
+  return url
+    ? {
+        url,
+        model: DEFAULT_CLAUDE_MODEL,
+        api: "anthropic",
+        apiKey: "sk-ant-stand-in-not-a-real-key",
+      }
+    : undefined;
 }
 
 /**
@@ -346,6 +375,8 @@ export function claudeApiConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): LlmConfig | undefined {
   if (llmApi(env) === "anthropic") return resolveLlm(env).config;
+  const standIn = claudeOverride(env);
+  if (standIn) return standIn;
   const key = envValue(env, CLAUDE_BESIDE_KEY_ENV);
   if (!key) return undefined;
   return {

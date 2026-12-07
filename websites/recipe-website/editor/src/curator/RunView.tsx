@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Cloud } from "lucide-react";
 import {
   useEffect,
   useId,
@@ -26,7 +26,10 @@ import {
   tokenText,
   type Conversation,
 } from "recipe-editor/controller/agent/conversation";
-import type { CuratorRunChanges } from "recipe-editor/controller/agent/curator";
+import type {
+  CuratorModelOption,
+  CuratorRunChanges,
+} from "recipe-editor/controller/agent/curator";
 import type { CuratorReview } from "recipe-editor/controller/agent/review";
 import type { AgentJobResult } from "recipe-editor/controller/agent/job";
 import type {
@@ -198,6 +201,20 @@ function useRunChanges(
     : undefined;
 }
 
+/**
+ * 62i: what "Continue with Claude" does, beside it: the same ask on this
+ * editor's Claude, from here, at its cap; its changes held as these were.
+ */
+export function continueLine(claude?: CuratorModelOption): string {
+  return [
+    `Asks the same again on ${claude?.name ?? "Claude"}, picking up this conversation`,
+    ...(claude?.maxCostUsd !== undefined
+      ? [`stops at ${dollarText(claude.maxCostUsd)}`]
+      : []),
+    "its changes wait for you, as this run's would have",
+  ].join(" · ");
+}
+
 /** A model id as the page names it: "Claude Sonnet 5", "qwen3:8b". */
 function modelName(conversation: Conversation): string {
   const start = conversation.start;
@@ -263,12 +280,24 @@ function Segment({
   });
   return (
     <li className="flex min-w-0 flex-col gap-4" data-testid="curator-segment">
+      {!first && segment.ask.pickUp && (
+        /* 62i: the same ask again, picked up on Claude after a full GPU. */
+        <p
+          data-testid="curator-picked-up"
+          className="flex items-center gap-1.5 text-xs text-muted-foreground"
+        >
+          <Cloud aria-hidden className="size-3.5 shrink-0" />
+          Continued with {model}: the GPU had no room for the local model.
+        </p>
+      )}
       {!first && (
         <p
           data-testid="curator-ask"
           className="ml-auto max-w-[min(100%,36rem)] rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]"
         >
-          <span className="sr-only">You followed up: </span>
+          <span className="sr-only">
+            {segment.ask.pickUp ? "Asked again: " : "You followed up: "}
+          </span>
           {segment.ask.text}
         </p>
       )}
@@ -469,6 +498,10 @@ export function RunView({
   runningAgain = false,
   runAgainError,
   onClearRunAgainError,
+  onContinueWithClaude,
+  continuing = false,
+  continueError,
+  claude,
 }: {
   id: string;
   /** Where focus goes when this run opens (a run or follow-up just started here). */
@@ -506,6 +539,16 @@ export function RunView({
   runningAgain?: boolean;
   runAgainError?: string;
   onClearRunAgainError?: () => void;
+  /**
+   * 62i: "Continue with Claude" — the same ask again on Claude, picking up
+   * this run, which stopped because the GPU was full. Shown only when the
+   * run's read offers it (`continueWith`); otherwise its `noContinueWhy`.
+   */
+  onContinueWithClaude?: () => Promise<boolean>;
+  continuing?: boolean;
+  continueError?: string;
+  /** This editor's Claude, for the button's line (its name and cap). */
+  claude?: CuratorModelOption;
 }) {
   const router = useRouter();
   const { meta, live, loaded, records } = poll;
@@ -614,8 +657,18 @@ export function RunView({
   const runIntent: IntentChoice | undefined =
     conversation.start?.intent ?? result?.intent;
   const specIntent = (meta?.spec as { intent?: unknown } | undefined)?.intent;
-  const followUpRun =
-    conversation.start?.continues !== undefined || segments.length > 1;
+  /* 62i: a pick-up asks its stopped run's ask again, as that run did: a
+   * follow-up only when that one was (`follows`), so a first ask's plan
+   * shows its steps and cards. */
+  const pickUp = (meta?.spec as { pickUp?: { follows?: unknown } } | undefined)
+    ?.pickUp;
+  const pickUpFollows =
+    typeof pickUp?.follows === "string" ? pickUp.follows : undefined;
+  const followUpRun = pickUp
+    ? pickUpFollows !== undefined
+    : conversation.start?.continues !== undefined || segments.length > 1;
+  /* 58d: "Run again" goes after the run this one's ask followed. */
+  const runAgainAfter = pickUp ? pickUpFollows : conversation.start?.continues;
   /* 57d (Dd1): a follow-up to an online run searched again — its plan's
    * steps and result cards, as a first search's. */
   const searchedAgain =
@@ -814,12 +867,7 @@ export function RunView({
       {...(onRunAgain && newestAsk
         ? {
             onRunAgain: (wishes: WishToSend[]) =>
-              void onRunAgain(
-                newestAsk,
-                wishes,
-                conversation.start?.continues,
-                "plan",
-              ),
+              void onRunAgain(newestAsk, wishes, runAgainAfter, "plan"),
           }
         : {})}
     />
@@ -834,7 +882,7 @@ export function RunView({
       {...(onRunAgain && newestAsk
         ? {
             onRunAgain: (wishes: WishToSend[]) =>
-              void onRunAgain(newestAsk, wishes, conversation.start?.continues),
+              void onRunAgain(newestAsk, wishes, runAgainAfter),
           }
         : {})}
     />
@@ -1085,6 +1133,45 @@ export function RunView({
         {stopError && (
           <p className="border-l-2 border-destructive pl-2 text-sm">
             {stopError}
+          </p>
+        )}
+        {/* 62i: a run the GPU had no room for goes on with Claude. */}
+        {ended &&
+          shownHere &&
+          poll.continueWith === "claude" &&
+          onContinueWithClaude && (
+            <div
+              data-testid="curator-continue-claude"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1.5"
+            >
+              <Button
+                type="button"
+                size="sm"
+                disabled={continuing}
+                onClick={() => void onContinueWithClaude()}
+              >
+                <Cloud aria-hidden />
+                {continuing ? "Starting…" : "Continue with Claude"}
+              </Button>
+              <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
+                {continueLine(claude)}
+              </p>
+            </div>
+          )}
+        {ended && shownHere && poll.noContinueWhy && (
+          <p
+            data-testid="curator-no-continue"
+            className="text-xs text-muted-foreground"
+          >
+            {poll.noContinueWhy}
+          </p>
+        )}
+        {continueError && (
+          <p
+            role="alert"
+            className="border-l-2 border-destructive pl-2 text-sm"
+          >
+            {continueError}
           </p>
         )}
         {ended && (

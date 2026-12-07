@@ -35,6 +35,7 @@
  */
 import {
   CHARS_PER_TOKEN,
+  GpuFullError,
   LLM_NUM_CTX,
   LlmError,
   estimateTokens,
@@ -784,7 +785,12 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentResult> {
           error: `stopped: ${BUDGET_WORDS.wall_time} (${Math.round(budgets.maxWallMs / 1000)} s) ended`,
         };
 
-  const finish = (stopReason: AgentStopReason, error?: string): AgentResult => {
+  const finish = (
+    stopReason: AgentStopReason,
+    error?: string,
+    /** 62i: the error was a full GPU (a `GpuFullError`). */
+    gpuFull = false,
+  ): AgentResult => {
     clearTimeout(timer);
     closePending(
       messages,
@@ -800,6 +806,7 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentResult> {
       text,
       stopReason,
       ...(error ? { error } : {}),
+      ...(gpuFull ? { gpuFull: true as const } : {}),
       usage,
       turns,
       toolCalls,
@@ -922,6 +929,8 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentResult> {
         error instanceof LlmError
           ? error.message
           : `the model call failed: ${(error as Error)?.message ?? String(error)}`,
+        /* 62i: a full GPU's stop can be picked up on Claude. */
+        error instanceof GpuFullError,
       );
     }
 

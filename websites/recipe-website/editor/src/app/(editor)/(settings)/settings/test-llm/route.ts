@@ -2,6 +2,7 @@ import {
   llmConfig,
   publicLlmConfig,
   setAgentModelOverride,
+  setClaudeUrlOverride,
   setLlmUrlOverride,
   type LlmConfig,
 } from "recipe-editor/controller/llm/client";
@@ -30,6 +31,10 @@ import { setLocalUsesOverride } from "recipe-editor/controller/llm/suggestUses";
  * `&agent=<model>` (51d) gives the curator a local model of its own, as
  * `RECIPE_AGENT_MODEL` does, so `/curator`'s picker offers it first and the
  * stand-in's own model (the import model) second. No `agent` clears it.
+ *
+ * `&claude=1` (62i) sets up the Claude API beside it, answered by the same
+ * stand-in at its loopback URL (`/v1/messages`) with a made-up key, as
+ * `RECIPE_LLM_CLAUDE_API_KEY` would; no `claude` clears it.
  */
 export async function GET(request: Request) {
   if (!process.env.TEST_MODE) {
@@ -61,6 +66,7 @@ export async function GET(request: Request) {
   setVisionModelOverride(url ? (vision ?? undefined) : undefined);
   setLocalUsesOverride(url ? params.get("uses") === "1" : undefined);
   setAgentModelOverride(url ? (agent ?? undefined) : undefined);
+  setClaudeUrlOverride(url && params.get("claude") === "1" ? url : undefined);
   return Response.json(
     {
       model: publicConfig(llmConfig()),

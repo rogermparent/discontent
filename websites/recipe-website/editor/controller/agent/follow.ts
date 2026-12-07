@@ -52,6 +52,27 @@ export interface AgentRunInput {
    * A follow-up (`runId`) given wishes searches again with them.
    */
   wishes?: unknown;
+  /**
+   * 62i: "Continue with Claude" — pick up `runId`, a run on a local model
+   * that stopped because the GPU was full: its own ask, intent and wishes
+   * again, on Claude (its $1 cap as usual), its conversation carried as a
+   * follow-up's is and its writes held as it held them. `prompt` may be
+   * empty (the run's own ask is used) or that ask; `model` unset or
+   * `claude`; no `intent` or `wishes` of its own. A run that didn't stop
+   * on a full GPU is `usage`.
+   */
+  pickUp?: boolean;
+}
+
+/**
+ * 62i: "Continue with Claude" for a run that stopped on a full GPU, as the
+ * reader may have it: offered (`continueWith`), or why not
+ * (`noContinueWhy`: no Claude here, a read-only token). Neither for any
+ * other run.
+ */
+export interface AgentContinueOffer {
+  continueWith?: "claude";
+  noContinueWhy?: string;
 }
 
 export interface AgentStartResult {
@@ -70,7 +91,7 @@ export interface AgentStartResult {
   intentPending?: true;
 }
 
-export interface AgentRunView extends JobView {
+export interface AgentRunView extends JobView, AgentContinueOffer {
   /** The transcript's records from `transcriptFrom` on (raw blocks left out). */
   transcript: TranscriptRecord[];
   /** The offset to ask the transcript from next. */
@@ -86,7 +107,8 @@ export interface AgentRunView extends JobView {
 }
 
 /** How a run ended, as `recipes agent --json` prints it. */
-export interface AgentRunOutcome extends Partial<AgentJobResult> {
+export interface AgentRunOutcome
+  extends Partial<AgentJobResult>, AgentContinueOffer {
   job: string;
   status: JobView["meta"]["status"];
   /** The job's own error when it failed outright (no model, a bad run id…). */
@@ -112,13 +134,20 @@ export function agentFollowMs(env: NodeJS.ProcessEnv = process.env): number {
   return Number.isFinite(set) && set > 0 ? set : 1_000;
 }
 
-/** A view's run as it ended: its result's fields, or the job's failure. */
-export function agentOutcome(view: JobView): AgentRunOutcome {
+/**
+ * A view's run as it ended: its result's fields, or the job's failure —
+ * and (62i) its "Continue with Claude" offer.
+ */
+export function agentOutcome(
+  view: JobView & AgentContinueOffer,
+): AgentRunOutcome {
   const result = (view.meta.result ?? {}) as Partial<AgentJobResult>;
   return {
     job: view.job,
     status: view.meta.status,
     ...result,
+    ...(view.continueWith ? { continueWith: view.continueWith } : {}),
+    ...(view.noContinueWhy ? { noContinueWhy: view.noContinueWhy } : {}),
     ...(view.meta.error && result.stopReason === undefined
       ? {
           failure: {

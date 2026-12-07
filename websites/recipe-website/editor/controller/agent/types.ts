@@ -384,6 +384,11 @@ export interface AgentResult {
   stopReason: AgentStopReason;
   /** Why, for `error` (and the budget that ended it, in words). */
   error?: string;
+  /**
+   * 62i: the `error` was a local model the GPU had no room for (62b's
+   * `GpuFullError`): the run can be picked up on Claude.
+   */
+  gpuFull?: true;
   usage: AgentUsage;
   turns: number;
   toolCalls: number;

@@ -6,7 +6,7 @@
  * as it records a loop run. `organize` and `any` are the loop's.
  */
 import { recipeIndexExists } from "../../curation/importList";
-import { LlmError } from "../../llm/client";
+import { GpuFullError, LlmError } from "../../llm/client";
 import type { AgentStopReason, AgentUsage } from "../types";
 import {
   linesAnswer,
@@ -48,6 +48,8 @@ export interface IntentPlanResult {
   text: string;
   stopReason: AgentStopReason;
   error?: string;
+  /** 62i: the `error` was a full GPU (a `GpuFullError`). */
+  gpuFull?: true;
   usage: AgentUsage;
   turns: number;
   toolCalls: number;
@@ -210,11 +212,17 @@ export async function runIntentPlan(
   options.onMessage({ role: "user", text: options.prompt });
   const ended = (
     stopReason: AgentStopReason,
-    extra: { text?: string; error?: string; outcome?: IntentOutcome } = {},
+    extra: {
+      text?: string;
+      error?: string;
+      gpuFull?: true;
+      outcome?: IntentOutcome;
+    } = {},
   ): IntentPlanResult => ({
     text: extra.text ?? "",
     stopReason,
     ...(extra.error ? { error: extra.error } : {}),
+    ...(extra.gpuFull ? { gpuFull: true as const } : {}),
     usage: run.usage,
     turns: run.turns,
     toolCalls: run.toolCalls,
@@ -245,7 +253,11 @@ export async function runIntentPlan(
       error instanceof LlmError
         ? error.message
         : `the ${intent} plan failed: ${(error as Error)?.message ?? String(error)}`;
-    return ended("error", { error: message });
+    return ended("error", {
+      error: message,
+      /* 62i: a full GPU's stop can be picked up on Claude. */
+      ...(error instanceof GpuFullError ? { gpuFull: true as const } : {}),
+    });
   } finally {
     run.close();
   }

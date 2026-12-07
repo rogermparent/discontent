@@ -18,7 +18,7 @@
  * model, the run's cost cap (46d) — checked before each model call, and
  * handed to the judge as what is left. A cancel stops at the next step.
  */
-import { CHARS_PER_TOKEN, LLM_NUM_CTX } from "../../llm/client";
+import { CHARS_PER_TOKEN, GpuFullError, LLM_NUM_CTX } from "../../llm/client";
 import type {
   ChatJsonRequest,
   ChatJsonResult,
@@ -546,7 +546,10 @@ export class IntentRun {
    * One schema-bound model call (`llm.intent`, `task` naming it): the parsed
    * answer — still to be checked by the caller — or `undefined` when the
    * call failed (said in the log and `problems`; the plan goes on with what
-   * code can do). Throws only to stop (a cancel, a budget).
+   * code can do). Throws only to stop (a cancel, a budget) — and (62i) on a
+   * full GPU, which every later call would meet too: the run ends with its
+   * message, to be picked up on Claude, rather than going on without the
+   * model.
    */
   async json(
     task: string,
@@ -583,6 +586,7 @@ export class IntentRun {
     } catch (error) {
       const stop = this.stopNow();
       if (stop) throw stop;
+      if (error instanceof GpuFullError) throw error;
       const problem = error instanceof Error ? error.message : String(error);
       this.problems.push({ task, problem });
       this.job.log.warn(

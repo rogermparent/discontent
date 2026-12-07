@@ -69,6 +69,11 @@ export interface UserItem {
    * preferred sources itself (its start record's `autoImports`).
    */
   autoImports?: true;
+  /**
+   * 62i: this ask is a pick-up on Claude of the one before, which stopped
+   * on a full GPU (its start record's `pickUp`).
+   */
+  pickUp?: true;
 }
 
 export interface AssistantItem {
@@ -188,6 +193,9 @@ export function buildConversation(
         /* 57b (Db8): the ask's own run's start record says. */
         ...(start?.autoImports && record.job === start.job
           ? { autoImports: true as const }
+          : {}),
+        ...(start?.pickUp && record.job === start.job
+          ? { pickUp: true as const }
           : {}),
       });
       return;
@@ -580,14 +588,15 @@ export function serverToolPhrase(use: ServerToolUse): string {
 
 /**
  * How a run stopped, in words: "Finished", "Stopped: reached 40 turns",
- * "Stopped by you", "Error: …". `failure` is the job's own error when it
- * failed before the loop could write an end (no model, a bad run id).
+ * "Stopped by you", "Error: …", "Stopped: GPU full — …" (62i). `failure`
+ * is the job's own error when it failed before the loop could write an
+ * end (no model, a bad run id).
  */
 export function stopWords(
   end:
     | Pick<
         TranscriptEnd,
-        "stop" | "error" | "turns" | "toolCalls" | "maxCostUsd"
+        "stop" | "error" | "turns" | "toolCalls" | "maxCostUsd" | "gpuFull"
       >
     | undefined,
   job?: { status?: string; failure?: string },
@@ -623,7 +632,10 @@ export function stopWords(
     case "budget:context":
       return "Stopped: the conversation outgrew the model's context";
     case "error":
-      return `Error: ${end.error ?? "the model call failed"}`;
+      /* 62i: the GPU had no room for the local model (62b). */
+      return end.gpuFull
+        ? `Stopped: GPU full — ${end.error ?? "the local model had no room"}`
+        : `Error: ${end.error ?? "the model call failed"}`;
     default:
       return `Stopped: ${String(stop)}`;
   }
