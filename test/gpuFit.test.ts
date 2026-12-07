@@ -34,12 +34,18 @@ import {
   type VramReading,
 } from "../websites/recipe-website/editor/controller/llm/client";
 import {
+  READ_ONLY_CLAUDE_WHY,
   aiModels,
   chosenOf,
   decisionAfter,
   modelFor,
   type BusyProbes,
 } from "../websites/recipe-website/editor/controller/llm/aiModels";
+import { decideTaskModel } from "../websites/recipe-website/editor/controller/llm/taskModel";
+import {
+  acquire,
+  queueSnapshot,
+} from "../websites/recipe-website/editor/controller/jobs/queue";
 import {
   chosenModel,
   withChosenModel,
@@ -214,9 +220,11 @@ describe("checkGpuFit (62b)", () => {
     recordModelSize("qwen3:8b", 5_600_000_000, 4_096);
     recordModelSize("qwen3:8b", 7_200_000_000, 12_288);
     expect(recordedModelSize("qwen3:8b", 4_096)).toBe(5_600_000_000);
-    /* An unseen context: the latest at any. */
-    expect(recordedModelSize("qwen3:8b", 8_192)).toBe(7_200_000_000);
-    expect(recordedModelSize("qwen3:8b")).toBe(7_200_000_000);
+    expect(recordedModelSize("qwen3:8b", 12_288)).toBe(7_200_000_000);
+    /* An unseen context: the nearest seen below it, never a larger one's. */
+    expect(recordedModelSize("qwen3:8b", 8_192)).toBe(5_600_000_000);
+    /* No context said: the smallest seen. */
+    expect(recordedModelSize("qwen3:8b")).toBe(5_600_000_000);
     const { fit, asked } = probes();
     expect(
       await checkGpuFit(LOCAL, { probes: fit, numCtx: 4_096 }),
@@ -225,6 +233,30 @@ describe("checkGpuFit (62b)", () => {
       fit: { sizeBytes: 5_600_000_000, sizeFrom: "loaded" },
     });
     expect(asked.weights).toBe(0);
+  });
+
+  it("a larger context's size never refuses a smaller load: the weights instead (62b review)", async () => {
+    /* A 12 288 import recorded 7.2 GB; a 4 096 one is ~1.2 GB smaller. */
+    recordModelSize("qwen3:8b", 7_200_000_000, 12_288);
+    expect(recordedModelSize("qwen3:8b", 4_096)).toBeUndefined();
+    /* A browser beside the desktop: 7.2 + 1 GB would not fit, 5.2 + 1 does. */
+    const { fit, asked } = probes({
+      vram: { usedBytes: 1_500_000_000, totalBytes: TOTAL },
+    });
+    expect(
+      await checkGpuFit(LOCAL, { probes: fit, numCtx: 4_096 }),
+    ).toMatchObject({
+      verdict: "fits",
+      fit: { sizeBytes: WEIGHTS, sizeFrom: "weights" },
+    });
+    expect(asked.weights).toBe(1);
+    /* At its own context the recorded size stands, and refuses. */
+    expect(
+      await checkGpuFit(LOCAL, { probes: fit, numCtx: 12_288 }),
+    ).toMatchObject({
+      verdict: "full",
+      fit: { sizeBytes: 7_200_000_000, sizeFrom: "loaded" },
+    });
   });
 
   it("no counters (the Pi, CI): no check, and Ollama is not asked", async () => {
@@ -382,22 +414,24 @@ async function ask(config: LlmConfig = LOCAL) {
 }
 
 /** Auto's local decision, its Claude beside it (or none). */
+/** Auto's look at the GPU, answering "free". */
+const NOT_BUSY: BusyProbes = {
+  processes: async () => [],
+  vram: async () => undefined,
+  loaded: async () => [],
+  gpuQueue: async () => undefined,
+  holdsGpu: () => false,
+  now: () => 0,
+};
+
 async function autoChosen(claude = true): Promise<ChosenModel> {
-  const notBusy: BusyProbes = {
-    processes: async () => [],
-    vram: async () => undefined,
-    loaded: async () => [],
-    gpuQueue: async () => undefined,
-    holdsGpu: () => false,
-    now: () => 0,
-  };
   const models = aiModels({
     RECIPE_LLM_URL: MODEL_URL,
     ...(claude ? { RECIPE_LLM_CLAUDE_API_KEY: "sk-ant-test" } : {}),
   });
   const decision = await modelFor("grams", "auto", {
     models,
-    probes: notBusy,
+    probes: NOT_BUSY,
   });
   expect(decision).toMatchObject({ use: "local", why: "gpu-free" });
   return chosenOf(decision);
@@ -517,6 +551,72 @@ describe("a local load on the GPU line (62b)", () => {
     expect(chosen.use).toBe("local");
   });
 
+  it("the job's calls waiting on the line stop at the switch, and look at nothing (62b review)", async () => {
+    await card(5_800_000_000);
+    const { calls, paths } = stubServers();
+    const chosen = await autoChosen();
+    /* Another job's long local call holds the slot. */
+    const other = await acquire("gpu");
+    const waiters = async () => (await queueSnapshot("gpu")).waiters.length;
+    const first = withChosenModel(chosen, () => ask());
+    await vi.waitFor(async () => expect(await waiters()).toBe(1));
+    const second = withChosenModel(chosen, () => ask());
+    await vi.waitFor(async () => expect(await waiters()).toBe(2));
+    await other.release();
+    const [a, b] = await Promise.all([first, second]);
+    expect(calls).toEqual(["claude", "claude"]);
+    expect([a.result.api, b.result.api]).toEqual(["anthropic", "anthropic"]);
+    /* One look at the card, by the call that was granted; one switch. */
+    expect(paths).toEqual(["/api/ps", "/api/tags"]);
+    const switches = (lines: typeof a.lines) =>
+      lines.filter(
+        (line) => line.step === "model.choose" && line.phase === "end",
+      ).length;
+    expect(switches(a.lines) + switches(b.lines)).toBe(1);
+    expect(
+      [...a.lines, ...b.lines].filter((line) => line.step === "llm.gpu-check"),
+    ).toHaveLength(1);
+    expect(await waiters()).toBe(0);
+    /* A call made after the switch never joins the line. */
+    const third = stubServers();
+    const held = await acquire("gpu");
+    await withChosenModel(chosen, () => ask());
+    expect(third.calls).toEqual(["claude"]);
+    expect(await waiters()).toBe(0);
+    await held.release();
+  });
+
+  it("a read token's Auto refused by the GPU says so, and never asks Claude (61b Db10)", async () => {
+    await card(5_800_000_000);
+    const { calls } = stubServers();
+    const decision = await decideTaskModel(
+      { task: "grams", choice: "auto", noClaude: true },
+      {
+        env: {
+          RECIPE_LLM_URL: MODEL_URL,
+          RECIPE_LLM_CLAUDE_API_KEY: "sk-ant-test",
+        },
+        probes: NOT_BUSY,
+      },
+    );
+    expect(decision).toMatchObject({ use: "local", why: "gpu-free" });
+    const chosen = chosenOf(decision!);
+    expect(chosen.gpuFull).toEqual({
+      noClaudeWhy: READ_ONLY_CLAUDE_WHY,
+      task: "grams",
+    });
+    const error = await withChosenModel(chosen, () => ask()).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toBeInstanceOf(GpuFullError);
+    expect((error as Error).message).toBe(
+      `GPU has 2.8 GB free (another program holds ~5.8 GB), qwen3:8b needs ~6.2 GB, and ${READ_ONLY_CLAUDE_WHY} to read with instead`,
+    );
+    expect(calls).toEqual([]);
+    expect(chosen.use).toBe("local");
+    expect(decisionAfter(decision!, chosen)).toBe(decision);
+  });
+
   it("Local chosen: the refusal stands, never Claude", async () => {
     await card(5_800_000_000);
     const { calls } = stubServers();
@@ -571,11 +671,12 @@ describe("a task as a job when the GPU fills between the choice and the load (62
   });
 
   it("grams under Auto: chosen locally, read with Claude, and modelUsed says why", async () => {
-    /* Others at 1.8 GB: under Auto's 2 GiB rule, so the choice is local —
-     * but qwen3:8b, last seen loaded at 7.2 GB (12 288), and the headroom
+    /* Others at 2.1 GB: under Auto's 2 GiB rule (2.147 GB), so the choice
+     * is local — but qwen3:8b, last seen loaded at 5.6 GB (4 096, the
+     * smallest step, so at or below whatever grams asks), and the headroom
      * no longer fit beside them. */
-    recordModelSize("qwen3:8b", 7_200_000_000, 12_288);
-    await card(1_800_000_000);
+    recordModelSize("qwen3:8b", 5_600_000_000, 4_096);
+    await card(2_100_000_000);
     const { calls } = stubServers();
     const result = await runSpec({
       kind: "grams",
@@ -590,7 +691,7 @@ describe("a task as a job when the GPU fills between the choice and the load (62
       choice: "auto",
       why: "gpu-full",
       reason:
-        "GPU has 6.8 GB free (another program holds ~1.8 GB), qwen3:8b needs ~8.2 GB — reading with Claude",
+        "GPU has 6.5 GB free (another program holds ~2.1 GB), qwen3:8b needs ~6.6 GB — reading with Claude",
     });
     const { lines } = await readJobLog(jobsDirectory(), result.job!);
     const choices = lines.filter(

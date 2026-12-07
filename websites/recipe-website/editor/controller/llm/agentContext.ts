@@ -11,7 +11,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { JobRun } from "../jobs/context";
-import type { LlmConfig } from "./client";
+import type { GpuFit, LlmConfig } from "./client";
 
 interface AgentModel {
   model: string;
@@ -54,12 +54,17 @@ export interface ChosenModel {
     task?: string;
     /** The job whose log the switch is written to, when the call has none. */
     job?: JobRun;
+    /**
+     * Aborted at the switch (62b review): the job's calls waiting on the
+     * `gpu` line stop waiting and read with Claude.
+     */
+    onSwitch?: AbortController;
   };
   /**
    * 62b: set when the GPU had no room and Auto switched to Claude — `use`
    * and `config` are Claude's from then on, for the rest of the job.
    */
-  switched?: { from: string; reason: string };
+  switched?: { from: string; reason: string; fit: GpuFit };
 }
 
 /** 58h (Dh2): a run on the Claude API, and the Claude its imports may ask. */

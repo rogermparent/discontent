@@ -160,8 +160,11 @@ with a refusal**
   It is `/api/ps`'s `size` (weights, KV cache and graph) at the context it
   loaded at, recorded by the placement check after each call and by the
   fit check's own `/api/ps` read. An exact `num_ctx` match comes first,
-  then the latest at any context. It lives in memory on `globalThis`, per
-  process. With nothing recorded (a fresh process, the CLI), the size is
+  then the nearest context below it — never a larger context's size
+  (review: a 12 288 load's 7.2 GB would refuse a 4 096 load of ~5.6 GB
+  that fits; too small only lets a load through, as before 62b). It lives
+  in memory on `globalThis`, per process. With nothing at or below the
+  context (a fresh process, the CLI, only larger loads seen), the size is
   `/api/tags`' on-disk weights. `/api/show` carries no byte size, so it
   was not used. Not persisted to disk: kept small; reopen if the CLI's
   first loads matter.
@@ -189,18 +192,21 @@ with a refusal**
 
 - **Db5 — Auto switches once per job, inside `chat()`, rather than
   rerunning the job.** A rerun would redo what is already done: a
-  roundup's saved items, a reading's earlier calls. After a switch, the
-  job's later calls and `importLlmConfig` answer Claude.
+  roundup's saved items, a reading's earlier calls. The switch is made on
+  the GPU line before the refused call lets the slot go, and ends the
+  waits of the job's other calls there. After a switch, the job's later
+  calls and `importLlmConfig` answer Claude.
 - **Db6 — the curator's loop and plans fail the run with the message.**
   They have no Auto mid-run (the conservative choice the brief named).
 
-**Tests** — `test/gpuFit.test.ts` (new, 19 tests):
+**Tests** — `test/gpuFit.test.ts` (new, 22 tests):
 
 - `checkGpuFit` with injected probes:
   - fits, already loaded (no size asked), full with its numbers and
     message;
   - the desktop alone (Db2), Ollama's resident model as room (Db3);
-  - the recorded size by context against the weights;
+  - the recorded size by context against the weights, and a larger
+    context's size never judging a smaller load (the weights instead);
   - no counters (Ollama not asked), `/api/ps` unread or throwing, no size
     known;
   - OpenAI-style and remote servers.
@@ -213,11 +219,30 @@ with a refusal**
   - an unanswered `/api/ps` refuses nothing;
   - Auto switches to Claude: the second step, the surfaced warning, and
     later calls straight to Claude;
-  - Auto with no key fails, saying so;
+  - the job's calls waiting behind another job's hold stop at the switch
+    with no look of their own, and a later call never joins the line;
+  - Auto with no key fails, saying so; a read token's Auto (Db10) says
+    the read-only words and makes no Claude call;
   - Local chosen never reaches Claude; Claude itself is never checked.
-- A grams job (`runSpec`): Auto chooses local (others at 1.8 GB, under
-  the 2 GiB rule), then the load is refused (7.2 GB last seen). Claude
-  answers, and `modelUsed` is `gpu-full` with two `model.choose` steps.
+- A grams job (`runSpec`): Auto chooses local (others at 2.1 GB, under
+  the 2 GiB rule), then the load is refused (5.6 GB last seen at 4 096).
+  Claude answers, and `modelUsed` is `gpu-full` with two `model.choose`
+  steps.
+
+**Review fixes** (as a second commit):
+
+- Db1 amended: never a larger context's size (below).
+- The switch happens on the GPU line, while the refused call still holds
+  the slot (`switchToClaude` answers the error to throw; `chat()` reads
+  with `gpuFullClaude()`). It aborts the job's `onSwitch` signal, which
+  every call of the job waiting on the line also waits on, so they stop
+  waiting and read with Claude with no look of their own. A call that
+  reaches `onGpuLine` after the switch never joins the line, and one
+  granted after it does not look either.
+- Labels after a switch name who answered: `vision.transcribe`'s
+  `model` and `api`, the transcription's `model` and its log line, and
+  Ask's `model` (also when Claude then fails), its `promptTokens` from
+  Claude, and no `numCtx`.
 
 Existing suites are unaffected: `setupTests.js` points `RECIPE_DRM_DIR`
 at a missing directory, so no other test takes a reading. The 40a

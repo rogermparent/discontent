@@ -1087,43 +1087,66 @@ async function chat(
     };
   } catch (error) {
     if (!(error instanceof GpuFullError)) throw error;
-    /* 62b: Auto re-decides to Claude (or says why it can't); Local, or no
-     * Auto choice around this call, keeps the refusal. */
-    const claude = await switchToClaude(error, request.job);
+    /* 62b: Auto switched the job to Claude on the GPU line (`switchToClaude`,
+     * still holding the slot) — this call, and the job's calls that were
+     * waiting beside it, read with Claude. Local, or Auto with no Claude,
+     * keeps the refusal. */
+    const claude = gpuFullClaude();
+    if (!claude) throw error;
     assertSecureClaude(claude);
     return { ...(await callClaude(request, claude, signal)), used: claude };
   }
 }
 
 /** 62b: the Claude this job's Auto switched to when the GPU was full, if it did. */
-function gpuFullClaude(): LlmConfig | undefined {
+export function gpuFullClaude(): LlmConfig | undefined {
   const chosen = chosenModel();
   return chosen?.switched && chosen.use === "claude"
     ? chosen.config
     : undefined;
 }
 
+/** 62b: the reading that switched this job to Claude, if it switched. */
+function switchedFit(): GpuFit | undefined {
+  const chosen = chosenModel();
+  return chosen?.switched && chosen.use === "claude"
+    ? chosen.switched.fit
+    : undefined;
+}
+
+/**
+ * 62b review: aborted when this job's Auto switches to Claude, so the
+ * job's other calls stop waiting on the `gpu` line at once. Only for an
+ * Auto choice of the local model with a Claude to switch to.
+ */
+function switchWaitSignal(): AbortSignal | undefined {
+  const chosen = chosenModel();
+  if (chosen?.use !== "local" || !chosen.gpuFull?.claude) return undefined;
+  return (chosen.gpuFull.onSwitch ??= new AbortController()).signal;
+}
+
 /**
  * 62b: the GPU had no room for Auto's local model (`error`), so the job
- * re-decides — once — to Claude: its `ChosenModel` becomes Claude (every
- * later call and `importLlmConfig` read with it), a second `model.choose`
- * step says why, and the job's result says so too. Throws `error` as it is
- * where the choice was not Auto's local model (Local, or no job choice),
- * and with "…, and no Claude API key here" where Auto has no Claude.
+ * re-decides — once, while the refused call still holds the `gpu` slot —
+ * to Claude: its `ChosenModel` becomes Claude (every later call and
+ * `importLlmConfig` read with it), its calls waiting on the line stop
+ * waiting, a second `model.choose` step says why, and the job's result
+ * says so too. Answers the error to throw: `error` itself where the choice
+ * was not Auto's local model (Local, or no job choice) and where the job
+ * switched (`chat()` then reads with Claude), or one ending "…, and there
+ * is no Claude API key here to read with instead" where Auto has no Claude.
  */
 export async function switchToClaude(
   error: GpuFullError,
   run?: JobRun,
-): Promise<LlmConfig> {
+): Promise<GpuFullError> {
   const chosen = chosenModel();
   /* A concurrent call of the same job switched first. */
-  if (chosen?.switched && chosen.use === "claude" && chosen.config) {
-    return chosen.config;
-  }
+  if (chosen?.switched) return error;
   const auto = chosen?.use === "local" ? chosen.gpuFull : undefined;
-  if (!chosen || !auto) throw error;
+  if (!chosen || !auto) return error;
   if (!auto.claude) {
-    throw new GpuFullError(
+    return new GpuFullError(
       error.fit,
       `${error.message}, and ${auto.noClaudeWhy ?? "there is no Claude API key here"} to read with instead`,
     );
@@ -1133,7 +1156,10 @@ export async function switchToClaude(
   chosen.use = "claude";
   chosen.config = claude;
   chosen.reason = reason;
-  chosen.switched = { from: error.fit.model, reason };
+  chosen.switched = { from: error.fit.model, reason, fit: error.fit };
+  auto.onSwitch?.abort(
+    new Error("the job switched to Claude: the GPU is full"),
+  );
   const { log } = jobContext(run ?? auto.job);
   await log.step(
     "model.choose",
@@ -1158,7 +1184,7 @@ export async function switchToClaude(
     `${error.message} — read with Claude (${claude.model}) instead`,
     GPU_FULL_WARNING_KIND,
   );
-  return claude;
+  return error;
 }
 
 /** The kind 62b's switch to Claude is surfaced under: one per job. */
@@ -1209,69 +1235,98 @@ export async function onGpuLine<T>(
   if (config.api === "openai" && step?.log.live) {
     await warnOllamaBehindV1(config, step.log, signal);
   }
-  return withResource(
-    "gpu",
-    { ...job, ...(signal ? { signal } : {}) },
-    async (grant) => {
-      /*
-       * 62b: before the first call loads anything, does the model fit? Read
-       * here, holding `gpu`, so no call of ours loads beside it between the
-       * look and the load. A refusal asks nothing, so nothing is unloaded.
-       */
-      const fit = await checkGpuFit(config, {
-        ...(numCtx !== undefined ? { numCtx } : {}),
-        ...(fitProbes ? { probes: fitProbes } : {}),
-        signal,
-      });
-      noteGpuFit(job.log, config, fit);
-      if (fit.verdict === "full") throw new GpuFullError(fit.fit);
-      const reloadable =
-        grant.hookRan && config.api === "ollama" && !!step?.log.live;
-      /* Why the model is unloaded at the end, if it is. */
-      let unloadReason: string | undefined = unload ? "done" : undefined;
-      try {
-        let reading: number;
-        try {
-          const first = await call(!reloadable);
-          if (!reloadable || first.gpu === undefined || first.gpu >= 100) {
-            return first.result;
-          }
-          reading = first.gpu;
-        } catch (error) {
-          if (
-            !reloadable ||
-            !(error instanceof LlmError) ||
-            error.kind !== "timeout" ||
-            error.gpu === undefined ||
-            error.gpu >= 100
-          ) {
-            throw error;
-          }
-          reading = error.gpu;
-        }
-        await reloadModel(config, step!, reading, signal);
-        return (await call(true)).result;
-      } catch (error) {
-        if (error instanceof LlmError && error.runnerFailed) {
-          unloadReason = "runner failed";
-        } else if (unload || unloadOnError) {
-          unloadReason = signal?.aborted ? "cancelled" : "failed";
-        }
-        throw error;
-      } finally {
+  /* 62b review: this job's Auto already switched to Claude — no wait on
+   * the line at all; `chat()` reads with Claude. */
+  const already = switchedFit();
+  if (already) throw new GpuFullError(already);
+  /* …and a switch while this call waits ends its wait. */
+  const switchWait = switchWaitSignal();
+  const waitSignal =
+    switchWait && signal
+      ? AbortSignal.any([signal, switchWait])
+      : (switchWait ?? signal);
+  let granted = false;
+  try {
+    return await withResource(
+      "gpu",
+      { ...job, ...(waitSignal ? { signal: waitSignal } : {}) },
+      async (grant) => {
+        granted = true;
+        /* 62b review: the job switched while this call waited its turn —
+         * no look, no load. */
+        const switched = switchedFit();
+        if (switched) throw new GpuFullError(switched);
         /*
-         * 38e: still holding `gpu`, so no other call's model loads beside
-         * it — after a cancel too (the unload has its own timeout), and
-         * after a runner failure, which Ollama keeps broken until the model
-         * is unloaded (38-Te5). Ollama only: an OpenAI-style server is never
-         * unloaded (38-Te7).
+         * 62b: before the first call loads anything, does the model fit? Read
+         * here, holding `gpu`, so no call of ours loads beside it between the
+         * look and the load. A refusal asks nothing, so nothing is unloaded;
+         * under Auto the job switches to Claude before the slot is let go.
          */
-        if (unloadReason && config.api === "ollama") {
-          await unloadModel(config, step, unloadReason);
+        const fit = await checkGpuFit(config, {
+          ...(numCtx !== undefined ? { numCtx } : {}),
+          ...(fitProbes ? { probes: fitProbes } : {}),
+          signal,
+        });
+        noteGpuFit(job.log, config, fit);
+        if (fit.verdict === "full") {
+          throw await switchToClaude(new GpuFullError(fit.fit), job);
         }
-      }
-    },
-  );
+        const reloadable =
+          grant.hookRan && config.api === "ollama" && !!step?.log.live;
+        /* Why the model is unloaded at the end, if it is. */
+        let unloadReason: string | undefined = unload ? "done" : undefined;
+        try {
+          let reading: number;
+          try {
+            const first = await call(!reloadable);
+            if (!reloadable || first.gpu === undefined || first.gpu >= 100) {
+              return first.result;
+            }
+            reading = first.gpu;
+          } catch (error) {
+            if (
+              !reloadable ||
+              !(error instanceof LlmError) ||
+              error.kind !== "timeout" ||
+              error.gpu === undefined ||
+              error.gpu >= 100
+            ) {
+              throw error;
+            }
+            reading = error.gpu;
+          }
+          await reloadModel(config, step!, reading, signal);
+          return (await call(true)).result;
+        } catch (error) {
+          if (error instanceof LlmError && error.runnerFailed) {
+            unloadReason = "runner failed";
+          } else if (unload || unloadOnError) {
+            unloadReason = signal?.aborted ? "cancelled" : "failed";
+          }
+          throw error;
+        } finally {
+          /*
+           * 38e: still holding `gpu`, so no other call's model loads beside
+           * it — after a cancel too (the unload has its own timeout), and
+           * after a runner failure, which Ollama keeps broken until the model
+           * is unloaded (38-Te5). Ollama only: an OpenAI-style server is never
+           * unloaded (38-Te7).
+           */
+          if (unloadReason && config.api === "ollama") {
+            await unloadModel(config, step, unloadReason);
+          }
+        }
+      },
+    );
+  } catch (error) {
+    /* 62b review: the wait ended because the job switched to Claude, not
+     * because it was cancelled. */
+    const switched = switchedFit();
+    if (!granted && switched && switchWait?.aborted && !signal?.aborted) {
+      throw new GpuFullError(switched);
+    }
+    throw error;
+  }
 }
 
 /** How long `unload`'s request may take. */
@@ -2234,8 +2289,12 @@ export function recordModelSize(
 }
 
 /**
- * The size `model` was last seen loaded at — at `numCtx` when one was
- * seen at it, else the latest at any context — or undefined.
+ * The size `model` was last seen loaded at, never a larger context's (62b
+ * review: a 12 288 load's 7.2 GB would refuse a 4 096 load of ~5.6 GB that
+ * fits): at `numCtx` when seen at it, else at the nearest context below
+ * it, else undefined — the caller reads the weights. With no `numCtx`, the
+ * smallest context seen (the latest, when none was known). Too small only
+ * lets a load through, as before 62b; too large would refuse one that fits.
  */
 export function recordedModelSize(
   model: string,
@@ -2243,9 +2302,14 @@ export function recordedModelSize(
 ): number | undefined {
   const sizes = modelSizes().get(ollamaModelKey(model));
   if (!sizes) return undefined;
-  return (
-    (numCtx !== undefined ? sizes.byCtx.get(numCtx) : undefined) ?? sizes.latest
-  );
+  const seen = [...sizes.byCtx.keys()].sort((a, b) => a - b);
+  if (numCtx === undefined) {
+    return seen.length > 0 ? sizes.byCtx.get(seen[0]) : sizes.latest;
+  }
+  const below = seen.filter((ctx) => ctx <= numCtx);
+  return below.length > 0
+    ? sizes.byCtx.get(below[below.length - 1])
+    : undefined;
 }
 
 /** Test-only: forget every recorded size. */
