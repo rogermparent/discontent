@@ -175,10 +175,8 @@ describe("results that are plainly no recipe (Dg1)", () => {
       "protein",
       "breakfast",
     ]);
-    expect(foodWords("Thanksgiving croquettes")).toEqual([
-      "thanksgiving",
-      "croquette",
-    ]);
+    /* 62e (De4): a holiday is no food word. */
+    expect(foodWords("Thanksgiving croquettes")).toEqual(["croquette"]);
     expect(foodWords("leftover chili", ["chili mac", "frito pie"])).toEqual([
       "chili",
       "mac",

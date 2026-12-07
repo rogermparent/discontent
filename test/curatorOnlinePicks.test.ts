@@ -525,6 +525,8 @@ const BY_POTATO = "Thanksgiving croquettes potatoes recipe";
 const BY_SALTINE = "Thanksgiving croquettes saltine crumb coating recipe";
 /* The saltine search for qwen's read of k (`K_READ`). */
 const BY_SALTINE_K = "Thanksgiving croquettes saltine crumbs coating recipe";
+/* 62e review (De4-1): the dish first, the first search for more. */
+const DISH_FIRST = "croquettes Thanksgiving recipe";
 
 const HAM = ["3 tbsp butter", "3/4 cup flour", "8 oz ham", "1 cup milk"];
 
@@ -1462,22 +1464,23 @@ describe("the constraints read in code (53g, Dg5)", () => {
         "potatoes",
       ]),
     ).toBe(true);
-    /* Checked only where some page names it: "slow cooker" never is. */
+    /* Checked: a one-word ingredient; "slow cooker" (a method) never is. */
     expect([
-      ...checkedConstraints(
-        [...K_READ.constraints, "slow cooker"],
-        [pioneer, dennis],
-      ).keys(),
+      ...checkedConstraints([...K_READ.constraints, "slow cooker"]).keys(),
     ]).toEqual([1]);
-    /* 53g review: only a page's ingredient lines make it checkable, never
-     * its name ("Potato Croquettes" with no potato listed). */
+    /* 62e (De3): checked whether or not a page read lists it — qwen held
+     * the Diner Style croquettes, no potato in their lines, as meeting
+     * "potatoes" when no page read listed one (case k, 2026-12-06). */
+    expect([...checkedConstraints(["potatoes"])]).toEqual([[0, ["potatoes"]]]);
+    expect(pageUses({ lines: dennis.lines }, ["potatoes"])).toBe(false);
+    /* 53g review: a page's name never meets it ("Potato Croquettes" with
+     * no potato listed). */
     expect(
-      checkedConstraints(
-        ["potatoes"],
-        [{ name: "Potato Croquettes", lines: ["2 cups stuffing"] }],
-      ).size,
-    ).toBe(0);
-    expect(checkedConstraints(["potatoes"], [dennis]).size).toBe(0);
+      pageUses(
+        { lines: ["2 cups stuffing"] },
+        checkedConstraints(["potatoes"]).get(0)!,
+      ),
+    ).toBe(false);
     expect(
       draftIngredientLines({
         ingredients: [
@@ -1825,12 +1828,12 @@ describe("online: more pages when the first fall short (53g, Dg3, Dg4)", () => {
       "best pulled pork recipe",
       "pulled pork recipe#2",
     ]);
+    /* 62e (De2): Ree's and Belly Full's titles, dressing gone, are close
+     * to your "Pulled Pork" before a read: never read. */
     expect(inspected(records)).toEqual([
       allrecipes,
-      at.ree,
       at.tin,
       serious,
-      at.belly,
       at.teacher,
       at.dennis,
     ]);
@@ -1870,12 +1873,12 @@ describe("online: more pages when the first fall short (53g, Dg3, Dg4)", () => {
       "best pulled pork recipe",
       "pulled pork recipe#2",
     ]);
+    /* 62e (De2): Ree's and Belly Full's titles, dressing gone, are close
+     * to your "Pulled Pork" before a read: never read. */
     expect(inspected(records)).toEqual([
       allrecipes,
-      at.ree,
       at.tin,
       serious,
-      at.belly,
       at.teacher,
       at.dennis,
     ]);
@@ -2037,7 +2040,7 @@ describe("the read budget (56e)", () => {
     expect(result.text).not.toContain("go/v1");
   });
 
-  it("forgives reads that fetched nothing up to the cap; a shop page counts (De2)", async () => {
+  it("forgives reads that fetched nothing up to the cap; a shop page gives its read back (De2, 62e De1)", async () => {
     /* A corpus with indexes: an empty content directory has none (F30). */
     await createRecipe(ctx, { name: "Lemon Bars", date: 1_000 });
     const closed = await Promise.all(
@@ -2075,8 +2078,10 @@ describe("the read budget (56e)", () => {
       chat,
     );
     expect(result.stopReason).toBe("done");
-    /* Three of the four that fetched nothing are forgiven; the fourth and
-     * the shop page count, so the cap stops before Cuban Mojo Pork. */
+    /* Three of the four that fetched nothing are forgiven and the fourth
+     * counts; 62e (De1): the shop page, no recipe on it, gives its read
+     * back (before, it counted and the cap stopped before Cuban Mojo
+     * Pork). */
     expect(inspected(records)).toEqual([
       ...closed,
       shop,
@@ -2084,16 +2089,17 @@ describe("the read budget (56e)", () => {
       at.b,
       at.c,
       at.d,
+      at.e,
     ]);
     expect(inspected(records)).toHaveLength(
-      ONLINE_INSPECT_MAX + ONLINE_REFUSED_FREE,
+      ONLINE_INSPECT_MAX + ONLINE_REFUSED_FREE + 1,
     );
     expect(asked).toEqual([
       "pulled pork recipe",
       "pulled pork recipe#2",
       "best pulled pork recipe",
     ]);
-    expect(heldUrls(records)).toEqual([at.a, at.b, at.c, at.d]);
+    expect(heldUrls(records)).toEqual([at.a, at.b, at.c, at.d, at.e]);
   });
 
   /** Croquettes that miss "potatoes": no potato in their lines. */
@@ -2132,7 +2138,9 @@ describe("the read budget (56e)", () => {
     const best = "best Thanksgiving croquettes recipe";
     const asked = await pagedSearchOf({
       [K_MAIN]: partialRows(at),
-      [`${K_MAIN}#2`]: [
+      /* 62e review (De4-1): the dish first is the first search for more,
+       * in place of the open query's next page. */
+      [DISH_FIRST]: [
         {
           title: "Baked Leftover Turkey Croquettes - Skinnytaste",
           url: at.skinny,
@@ -2153,7 +2161,8 @@ describe("the read budget (56e)", () => {
     const { result, records } = await run(NICE_ASK, chat);
     expect(result.stopReason).toBe("done");
     /* Before 56e reading stopped at three pages read. */
-    expect(asked).toContain(`${K_MAIN}#2`);
+    expect(asked).toContain(DISH_FIRST);
+    expect(asked).not.toContain(`${K_MAIN}#2`);
     expect(asked).toContain(`${best}#2`);
     expect(inspected(records)).toEqual([
       at.dennis,
@@ -2187,7 +2196,9 @@ describe("the read budget (56e)", () => {
     const best = "best Thanksgiving croquettes recipe";
     const asked = await pagedSearchOf({
       [K_MAIN]: partialRows(at),
-      [`${K_MAIN}#2`]: [
+      /* 62e review (De4-1): the dish first is the first search for more,
+       * in place of the open query's next page. */
+      [DISH_FIRST]: [
         {
           title: "Baked Leftover Turkey Croquettes - Skinnytaste",
           url: at.skinny,
@@ -2225,7 +2236,8 @@ describe("the read budget (56e)", () => {
     ]);
     /* 56e's `fitting` reads on as before: the musts change what is held,
      * not how far the reads go. */
-    expect(asked).toContain(`${K_MAIN}#2`);
+    expect(asked).toContain(DISH_FIRST);
+    expect(asked).not.toContain(`${K_MAIN}#2`);
     expect(asked).toContain(`${best}#2`);
     expect(inspected(records)).toEqual([
       at.dennis,
@@ -2263,7 +2275,7 @@ describe("the read budget (56e)", () => {
     const { result, records } = await run(NICE_ASK, chat);
     expect(result.stopReason).toBe("done");
     /* It searched for more, found none, and checked the three it had. */
-    expect(asked).toContain(`${K_MAIN}#2`);
+    expect(asked).toContain(DISH_FIRST);
     expect(inspected(records)).toEqual([at.dennis, at.stuffing, at.loaded]);
     expect(calls.at(-1)?.user).toContain("Pick: 3");
     /* A check orders its pages too (De3): the potato page first. */
@@ -2323,7 +2335,7 @@ describe("the read budget (56e)", () => {
       BY_POTATO,
       BY_SALTINE_K,
       "best Thanksgiving croquettes recipe",
-      `${K_MAIN}#2`,
+      DISH_FIRST,
       "best Thanksgiving croquettes recipe#2",
     ]);
     expect(heldUrls(records)).toEqual([at.dennis, at.stuffing, at.ham]);
