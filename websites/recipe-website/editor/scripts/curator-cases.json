@@ -257,11 +257,12 @@
         "self-rising flour",
         "self-raising flour"
       ],
+      "orRecipeOf": ["dough", "crust"],
       "unscored": [
         "each pick is a pizza pinwheel (the earlier dish kept), not a plain pizza dough",
-        "none uses store-bought or refrigerated dough (a tube of dough is no from-scratch dough)"
+        "none uses only store-bought or refrigerated dough (a tube of dough is no from-scratch dough; a page that offers it beside its own linked dough recipe counts, 62h)"
       ],
-      "good": "Roger's run 01M8TA6W1PG2JA3TCRSR2NG1PY then 01M8TAW55MCBNQ0FTC6M06V7N2 (2026-12-02, Claude): the follow-up ran the open loop and its three imports showed in the generic review panel. Good (57d): the ask runs as online; the follow-up (sent as the page sends it, no intent) searches again — intent online by follow-up — and holds up to three new imports as e does (none you have by page or close name), no two of one dish, each making its dough (yeast, baking powder or self-rising flour in its ingredient lines: 58h, a scratch dough of self-rising flour and Greek yogurt counts), and none of the ask's own picks repeated. Fewer than three is fine when the web has no more, said in the answer."
+      "good": "Roger's run 01M8TA6W1PG2JA3TCRSR2NG1PY then 01M8TAW55MCBNQ0FTC6M06V7N2 (2026-12-02, Claude): the follow-up ran the open loop and its three imports showed in the generic review panel. Good (57d): the ask runs as online; the follow-up (sent as the page sends it, no intent) searches again — intent online by follow-up — and holds up to three new imports as e does (none you have by page or close name), no two of one dish, each making its dough (yeast, baking powder or self-rising flour in its ingredient lines: 58h, a scratch dough of self-rising flour and Greek yogurt counts; or, 62h on Roger's f01 \"Linked homemade dough should count\", a line naming the dough's own recipe, as carlsbadcravings' \"OR 1 Recipe Homemade Pizza Dough\" beside its 13 oz. package, a line linking it, or \"1 batch of my pizza dough\"), and none of the ask's own picks repeated. Fewer than three is fine when the web has no more, said in the answer."
     },
     {
       "id": "u",

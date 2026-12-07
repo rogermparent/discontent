@@ -48,6 +48,9 @@ import {
   askFoodWords,
   chiliConstraint,
   chiliVerdict,
+  doughRecipeLine,
+  doughRecipeLink,
+  draftLineLinks,
   fitsChecks,
   howMadeWord,
   ingredientVerdict,
@@ -65,6 +68,8 @@ import {
   type OnlineOutcome,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
 import { twinsOf } from "../websites/recipe-website/editor/controller/agent/intents/onlineFollow";
+import { inspectLinked } from "../websites/recipe-website/editor/controller/curation/pageLinks";
+import type { LinkedCandidate } from "recipe-website-common/util/linkedRecipes";
 import {
   foodWords,
   junkResult,
@@ -120,6 +125,12 @@ const CARLSBAD_LINES = [
   "32 pepperonis",
   "1/2 cup finely chopped green peppers ((or combo of your fav chopped toppings))",
 ];
+
+/* 62h: carlsbadcravings' lines without the homemade alternative — a page
+ * that only buys its dough. */
+const BOUGHT_ONLY_LINES = CARLSBAD_LINES.filter(
+  (line) => !line.startsWith("OR "),
+);
 
 /* A pinwheel that makes its own dough. */
 const SCRATCH_LINES = [
@@ -184,11 +195,11 @@ describe("a dough made from scratch is read from the lines (62f, Df1)", () => {
     }
   });
 
-  it("says carlsbadcravings' pinwheels lack it, though the judge said they meet it", () => {
+  it("says a page that only buys its dough lacks it, though the judge said it meets it", () => {
     for (const constraint of V_MUSTS) {
       const check = mustCheck(constraint, "pizza pinwheels");
       expect(check, constraint).toBeDefined();
-      expect(check!({ lines: CARLSBAD_LINES }), constraint).toBe("lacks");
+      expect(check!({ lines: BOUGHT_ONLY_LINES }), constraint).toBe("lacks");
       expect(check!({ lines: SCRATCH_LINES }), constraint).toBe("uses");
     }
   });
@@ -883,6 +894,7 @@ async function score(
     ...(found.minCount !== undefined ? { minCount: found.minCount } : {}),
     ...(found.distinct ? { distinct: true } : {}),
     ...(found.mustUse ? { mustUse: found.mustUse } : {}),
+    ...(found.orRecipeOf ? { orRecipeOf: found.orRecipeOf } : {}),
     ...(found.noReads ? { noReads: found.noReads } : {}),
     ...(earlier ? { earlier } : {}),
   });
@@ -1301,7 +1313,9 @@ describe("case v: the follow-up searches the dish and reads its twin (62g)", () 
     return {
       toh: await one("toh-pizza-pinwheels", TOH_LINES),
       allrecipes: await one("allrecipes-pizza-pinwheels", CRESCENT_LINES),
-      critic: await one("critic-pizza-pinwheels", CARLSBAD_LINES),
+      /* 62h: its lines only buy the dough (carlsbadcravings' homemade
+       * alternative would now meet the musts). */
+      critic: await one("critic-pizza-pinwheels", BOUGHT_ONLY_LINES),
       butter: await one("butter-pizza-pinwheels", SCRATCH_LINES),
       pocket: await one("pocket-pizza-pinwheels", POCKET_LINES),
     };
@@ -1519,5 +1533,431 @@ describe("case v: the follow-up searches the dish and reads its twin (62g)", () 
     expect(asked.slice(before, before + 2)).not.toContain(
       "pizza pinwheels recipe#2",
     );
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 62h: a linked homemade dough counts (Roger's f01)                    */
+/* ------------------------------------------------------------------ */
+
+/* Sally's pecan pie's crust line, and the link the page puts on it (50e's
+ * `findLinkedRecipes` on test/fixtures/linked/sally-pecan-pie.html). */
+const SALLY_CRUST_LINE =
+  "1 unbaked Flaky Pie Crust (what I used) or All Butter Pie Crust*";
+const SALLY_CRUST_LINK = {
+  line: SALLY_CRUST_LINE,
+  url: "https://sallysbakingaddiction.com/baking-basics-homemade-buttery-flaky-pie-crust/",
+  text: "Pie Crust",
+};
+
+describe("62h: a line naming the dough's own recipe makes the dough (Dh1, Dh2)", () => {
+  const V_MUSTS = [
+    "makes the pizza dough from scratch",
+    "no store-bought dough",
+  ];
+
+  it("reads carlsbadcravings' lines as meeting both of case v's musts", () => {
+    for (const constraint of V_MUSTS) {
+      const check = mustCheck(constraint, "pizza pinwheels")!;
+      expect(check({ lines: CARLSBAD_LINES }), constraint).toBe("uses");
+      expect(fitsChecks({ lines: CARLSBAD_LINES }, [check])).toBe(true);
+    }
+  });
+
+  it("reads “1 Recipe Homemade Pizza Dough” with no link and no yeast as making it", () => {
+    const lines = ["1 Recipe Homemade Pizza Dough", "1 cup mozzarella"];
+    for (const constraint of V_MUSTS) {
+      expect(mustCheck(constraint, "pizza pinwheels")!({ lines })).toBe("uses");
+    }
+  });
+
+  it("reads a linked homemade pie crust as meeting a scratch-crust must", () => {
+    const check = mustCheck("homemade pie crust", "pecan pie")!;
+    const lines = [SALLY_CRUST_LINE, "3 large eggs", "1 cup dark corn syrup"];
+    expect(check({ lines, links: [SALLY_CRUST_LINK] })).toBe("uses");
+    /* Without the page's link, its words say nothing of making it. */
+    expect(check({ lines })).toBe("unsure");
+    /* "Homemade Pie Crust", linked or not. */
+    expect(check({ lines: ["Homemade Pie Crust", "4 apples"] })).toBe("uses");
+    expect(
+      check({
+        lines: [
+          "1 [Homemade Pie Crust](https://www.example.test/homemade-pie-crust/)",
+          "4 apples",
+        ],
+      }),
+    ).toBe("uses");
+  });
+
+  it("still reads a page that only buys its dough as lacking it", () => {
+    for (const constraint of V_MUSTS) {
+      const check = mustCheck(constraint, "pizza pinwheels")!;
+      expect(check({ lines: BOUGHT_ONLY_LINES }), constraint).toBe("lacks");
+      /* A link to a bought dough is no recipe of it. */
+      expect(
+        check({
+          lines: ["1 lb pizza dough", "1 cup mozzarella"],
+          links: [
+            {
+              line: "1 lb pizza dough",
+              url: "https://www.example.test/best-store-bought-pizza-dough/",
+              text: "pizza dough",
+            },
+          ],
+        }),
+        constraint,
+      ).toBe("lacks");
+    }
+    /* A bought crust "or homemade", with no recipe: the judge's (Df1-1). */
+    expect(
+      mustCheck("homemade pie crust", "apple pie")!({
+        lines: ["1 refrigerated pie crust (or homemade)", "4 apples"],
+      }),
+    ).toBe("unsure");
+  });
+
+  it("reads a recipe, a link, or one's own dough on a dough line — never what a line is for", () => {
+    for (const line of [
+      "OR 1 Recipe Homemade Pizza Dough (prepared through step 4*)",
+      "homemade pizza dough (recipe linked)",
+      "1 batch of my pizza dough",
+      "Homemade Pie Crust",
+      "1 recipe for pie crust",
+      "1 lb pizza dough (see recipe below)",
+      "1 refrigerated pie crust (or use my homemade pie crust recipe)",
+      "1 13 oz pkg refrigerated pizza dough OR 1 Recipe Homemade Pizza Dough",
+      "from-scratch pizza dough",
+    ]) {
+      expect(doughRecipeLine(line), line).toBe(true);
+    }
+    for (const line of [
+      "1 13 oz. pkg. refrigerated pizza dough",
+      "1 lb pizza dough, store-bought or homemade",
+      "1 store-bought or homemade pie crust",
+      "my favorite store-bought pizza dough",
+      "1 tbsp olive oil, for the homemade dough",
+      "2 tbsp cornmeal for dusting the homemade pizza crust",
+      "1 tsp cornmeal, to dust the homemade crust",
+      "1 tube refrigerated pizza dough (see recipe notes)",
+      "1 lb store-bought pizza dough (any brand works in this recipe)",
+      "1 cup marinara sauce (see recipe)",
+      "1 (1/4 oz) package active dry yeast, for the pizza dough",
+      "1 lb pizza dough",
+    ]) {
+      expect(doughRecipeLine(line), line).toBe(false);
+    }
+    expect(
+      doughRecipeLine(SALLY_CRUST_LINE, [
+        { url: SALLY_CRUST_LINK.url, text: SALLY_CRUST_LINK.text },
+      ]),
+    ).toBe(true);
+    /* A link on a line whose item is no dough: the sauce's recipe. */
+    expect(
+      doughRecipeLine("2 cups marinara sauce", [
+        { url: "https://www.example.test/pizza-dough/", text: "marinara" },
+      ]),
+    ).toBe(false);
+  });
+
+  it("never reads a link on a line that buys its dough as its recipe, nor a product's page (62h review)", () => {
+    const check = mustCheck("makes the pizza dough from scratch", "pizza")!;
+    const crustCheck = mustCheck("homemade pie crust", "apple pie")!;
+    /* A brand's product page, on a line that buys the crust. */
+    const pillsbury = "1 Pillsbury refrigerated pie crust";
+    const pillsburyLink = {
+      line: pillsbury,
+      url: "https://www.pillsbury.com/products/pie-crust",
+      text: "Pillsbury refrigerated pie crust",
+    };
+    expect(doughRecipeLine(pillsbury, [pillsburyLink])).toBe(false);
+    expect(
+      crustCheck({ lines: [pillsbury, "4 apples"], links: [pillsburyLink] }),
+    ).toBe("lacks");
+    /* A crust mix (a bought line now), linking its product page. */
+    const mix = "1 package Bob's Red Mill Gluten Free Pizza Crust Mix";
+    const mixLink = {
+      line: mix,
+      url: "https://www.bobsredmill.com/gluten-free-pizza-crust-mix.html",
+      text: "Pizza Crust Mix",
+    };
+    expect(doughRecipeLine(mix, [mixLink])).toBe(false);
+    expect(doughRecipeLine("1 box pizza crust mix")).toBe(false);
+    expect(check({ lines: [mix, "1 cup mozzarella"], links: [mixLink] })).toBe(
+      "lacks",
+    );
+    /* Store-bought dough linking a post about pizza dough. */
+    const bought = "1 lb store-bought pizza dough";
+    const boughtLink = {
+      line: bought,
+      url: "https://www.example.test/pizza-dough/",
+      text: "pizza dough",
+    };
+    expect(doughRecipeLine(bought, [boughtLink])).toBe(false);
+    expect(
+      check({ lines: [bought, "1 cup mozzarella"], links: [boughtLink] }),
+    ).toBe("lacks");
+    /* A product's page is no recipe on any line: a path or a shop host. */
+    for (const url of [
+      "https://www.example.test/products/pizza-dough",
+      "https://www.example.test/items/pizza-dough",
+      "https://www.example.test/p/12345",
+      "https://www.example.test/p/A-123",
+      "https://www.example.test/shop/pizza-dough",
+      "https://shop.example.test/pizza-dough",
+      "https://store.example.test/fresh-pizza-dough",
+    ]) {
+      expect(doughRecipeLink("pizza dough", url), url).toBe(false);
+      expect(
+        doughRecipeLine("1 lb pizza dough", [{ text: "pizza dough", url }]),
+        url,
+      ).toBe(false);
+    }
+    /* A post's word slug after "/p/" is no product (Substack, blogs). */
+    for (const url of [
+      "https://www.example.test/homemade-pizza-dough/",
+      "https://cook.substack.test/p/homemade-pizza-dough",
+      "https://www.example.test/p/pizza-dough-2",
+    ]) {
+      expect(doughRecipeLink("pizza dough", url), url).toBe(true);
+      expect(
+        doughRecipeLine("1 lb pizza dough", [{ text: "pizza dough", url }]),
+        url,
+      ).toBe(true);
+    }
+    /* A bought word is a whole word: "youtube" holds no tube. */
+    expect(
+      doughRecipeLink(
+        "Pie Crust",
+        "https://www.example.test/youtube-pie-crust/",
+      ),
+    ).toBe(true);
+    /* Carlsbad's alternative and Sally's linked crust still make it. */
+    expect(check({ lines: CARLSBAD_LINES })).toBe("uses");
+    expect(
+      doughRecipeLine(SALLY_CRUST_LINE, [
+        { url: SALLY_CRUST_LINK.url, text: SALLY_CRUST_LINK.text },
+      ]),
+    ).toBe(true);
+  });
+
+  it("reads “see recipe” on a line that buys its dough only with one's own recipe, a link or “recipe below” (62h review)", () => {
+    const shell = "1 deep dish pie shell, frozen (see recipe)";
+    expect(doughRecipeLine(shell)).toBe(false);
+    /* Never "uses": a bought shell beside "see recipe" is 62f's choice,
+     * the judge's to read (Df1-1). */
+    expect(
+      mustCheck("homemade pie crust", "pumpkin pie")!({
+        lines: [shell, "1 can pumpkin puree"],
+      }),
+    ).toBe("unsure");
+    expect(
+      doughRecipeLine("1 deep dish pie shell, frozen (see my recipe)"),
+    ).toBe(true);
+    expect(
+      doughRecipeLine("1 deep dish pie shell, frozen (recipe below)"),
+    ).toBe(true);
+    expect(
+      doughRecipeLine("1 refrigerated pie crust (or see recipe)", [
+        { text: "recipe", url: "https://www.example.test/homemade-pie-crust/" },
+      ]),
+    ).toBe(true);
+    /* On a line that buys nothing, "see recipe" still names it. */
+    expect(doughRecipeLine("1 lb pizza dough (see recipe)")).toBe(true);
+  });
+
+  it("reads a bought line's “or” alternative linking or naming one's own dough as making it (62h review, Dh1-4)", () => {
+    const check = mustCheck("homemade pie crust", "apple pie")!;
+    const written =
+      "1 refrigerated pie crust or [my homemade pie crust](/homemade-pie-crust/)";
+    expect(doughRecipeLine(written)).toBe(true);
+    expect(check({ lines: [written, "4 apples"] })).toBe("uses");
+    /* The page's link (not written into the line), on the "or" clause. */
+    const bare = "1 refrigerated pie crust or my homemade pie crust";
+    expect(
+      doughRecipeLine(bare, [
+        {
+          text: "my homemade pie crust",
+          url: "https://www.example.test/homemade-pie-crust/",
+        },
+      ]),
+    ).toBe(true);
+    /* "my"/"our"/"homemade" before the dough word, no link. */
+    expect(doughRecipeLine(bare)).toBe(true);
+    expect(
+      doughRecipeLine("1 tube refrigerated pizza dough, or our homemade dough"),
+    ).toBe(true);
+    expect(
+      doughRecipeLine(
+        "1 refrigerated pie crust (or [homemade](/recipe/homemade-pie-crust))",
+      ),
+    ).toBe(true);
+    /* Never one dough either way, an "or" that buys too, or a product. */
+    for (const line of [
+      "1 store-bought or homemade pie crust",
+      "1 lb pizza dough, store-bought or homemade",
+      "1 refrigerated pie crust (or homemade)",
+      "1 refrigerated pie crust or a frozen homemade-style pie crust",
+      "1 refrigerated pie crust or [pie crust](https://www.example.test/products/pie-crust)",
+    ]) {
+      expect(doughRecipeLine(line), line).toBe(false);
+    }
+    expect(
+      check({ lines: ["1 store-bought or homemade pie crust", "4 apples"] }),
+    ).toBe("unsure");
+  });
+
+  it("ranks an ingredient line's dough link ahead before page_inspect's cap (62h review, Dh2)", () => {
+    const sauce = (n: number): LinkedCandidate => ({
+      url: `https://www.example.test/sauce-${n}/`,
+      text: `Sauce ${n}`,
+      where: "ingredient",
+      line: n,
+      sameSite: true,
+    });
+    const dough: LinkedCandidate = {
+      url: "https://www.example.test/homemade-pizza-dough/",
+      text: "pizza dough",
+      where: "ingredient",
+      line: 6,
+      sameSite: true,
+    };
+    /* A step's link to a dough is no line's: it keeps its place. */
+    const stepDough: LinkedCandidate = {
+      url: "https://www.example.test/pie-crust/",
+      text: "my pie crust",
+      where: "step",
+      sameSite: true,
+    };
+    const found = [1, 2, 3, 4, 5].map(sauce).concat([stepDough, dough]);
+    expect(inspectLinked(found)).toEqual([
+      dough,
+      sauce(1),
+      sauce(2),
+      sauce(3),
+      sauce(4),
+    ]);
+    expect(inspectLinked(found, 10)).toEqual([
+      dough,
+      ...[1, 2, 3, 4, 5].map(sauce),
+      stepDough,
+    ]);
+    /* With no dough link the finder's order stands. */
+    expect(inspectLinked([sauce(1), sauce(2)])).toEqual([sauce(1), sauce(2)]);
+  });
+
+  it("puts page_inspect's links on the draft's lines by their index (Dh2)", () => {
+    const draft = {
+      ingredients: ["Crust", "", SALLY_CRUST_LINE, "3 large eggs"],
+    };
+    expect(
+      draftLineLinks(draft, [
+        { url: SALLY_CRUST_LINK.url, text: "Pie Crust", line: 2 },
+        /* A step's or the body's link has no line. */
+        { url: "https://www.example.test/whipped-cream/", text: "here" },
+        { url: "https://www.example.test/gone/", text: "x", line: 9 },
+      ]),
+    ).toEqual([SALLY_CRUST_LINK]);
+    expect(draftLineLinks(draft, undefined)).toEqual([]);
+  });
+
+  it("holds a pinwheel whose bare dough line links its dough recipe, read through page_inspect", async () => {
+    /* A WPRM card whose first line links the site's own dough recipe. */
+    const LINKED_LINES = [
+      "1 lb pizza dough",
+      "1/2 cup pizza sauce",
+      "1 cup mozzarella",
+      "24 slices pepperoni",
+    ];
+    const items = LINKED_LINES.map((line, index) =>
+      index === 0
+        ? '<li class="wprm-recipe-ingredient">1 lb <a href="/homemade-pizza-dough">pizza dough</a></li>'
+        : `<li class="wprm-recipe-ingredient">${line}</li>`,
+    ).join("");
+    const linkedPage = recipePage(
+      "Pepperoni Pizza Pinwheels",
+      LINKED_LINES,
+    ).replace(
+      "</body>",
+      `<div class="wprm-recipe-container"><ul class="wprm-recipe-ingredients">${items}</ul></div></body>`,
+    );
+    const urls = await site({
+      "pepperoni-pizza-pinwheels": linkedPage,
+      "homemade-pizza-dough": recipePage("Homemade Pizza Dough", [
+        "2 1/4 tsp active dry yeast",
+        "3 cups flour",
+        "1 cup warm water",
+      ]),
+    });
+    const linked = urls["pepperoni-pizza-pinwheels"];
+    const others = await site({
+      "toh-pizza-pinwheels": recipePage("Pizza Pinwheels", [
+        "1 tube (8 ounces) refrigerated crescent rolls",
+        "24 slices pepperoni",
+      ]),
+      "tube-pizza-rolls": recipePage("Tube Pizza Rolls", [
+        "1 tube refrigerated pizza dough",
+        "1 cup mozzarella",
+      ]),
+    });
+    const toh = others["toh-pizza-pinwheels"];
+    const tube = others["tube-pizza-rolls"];
+    let followed = false;
+    await searchOf((key) =>
+      key !== "pizza pinwheels recipe"
+        ? []
+        : followed
+          ? [
+              { title: "Pizza Pinwheels - Taste of Home", url: toh },
+              { title: "Tube Pizza Rolls", url: tube },
+              { title: "Pepperoni Pizza Pinwheels", url: linked },
+            ]
+          : [{ title: "Pizza Pinwheels - Taste of Home", url: toh }],
+    );
+    /* Case v's ask, then its follow-up with the rerun's two musts. */
+    const first = await run(
+      V_ASK,
+      standInChat({
+        intent_online_ask: {
+          subject: "pizza pinwheels",
+          count: 3,
+          constraints: [],
+        },
+      }).chat,
+    );
+    expect(first.result.stopReason).toBe("done");
+    followed = true;
+    const { chat } = standInChat({
+      intent_online_follow: {
+        subject: "pizza pinwheels",
+        count: 3,
+        constraints: V_MUSTS,
+      },
+      intent_online_pick: {
+        picks: [
+          { n: 1, why: "Makes its dough.", meets: ["A", "B"] },
+          { n: 2, why: "Makes its dough.", meets: ["A", "B"] },
+        ],
+      },
+    });
+    const { job, result, records } = await run(V_FOLLOW, chat, {
+      continues: first.job,
+      intent: "auto",
+    });
+    expect(result.stopReason).toBe("done");
+    const mine = records.filter((record) => record.job === job);
+    expect(urlsOf(mine, "page_inspect")).toEqual([tube, linked]);
+    /* The bare "1 lb pizza dough" says nothing and names no yeast: before
+     * 62h its page lacked both musts. Its link to the dough recipe makes
+     * it; the tube's page still lacks them and is left out. */
+    expect(
+      heldCalls(mine).map((call) => (call.input as { url: string }).url),
+    ).toEqual([linked]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.proposed.map((item) => item.url)).toEqual([linked]);
+    expect(outcome.unfit?.map((item) => item.url)).toEqual([tube]);
+    expect(await score("v", mine, result.outcome, [toh])).toEqual({
+      matched: true,
+      notes: [],
+    });
   });
 });

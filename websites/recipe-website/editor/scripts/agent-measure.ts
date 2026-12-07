@@ -565,6 +565,10 @@ async function measure(
           : {}),
         ...(curatorCase.distinct ? { distinct: true } : {}),
         ...(curatorCase.mustUse ? { mustUse: curatorCase.mustUse } : {}),
+        /* 62h (case v): or a recipe of its dough, named on a line. */
+        ...(curatorCase.orRecipeOf
+          ? { orRecipeOf: curatorCase.orRecipeOf }
+          : {}),
         /* 62e (case k2): no page read on a site that is never a recipe. */
         ...(curatorCase.noReads ? { noReads: curatorCase.noReads } : {}),
         /* 57d (case v): none of the ask's own picks again. */
