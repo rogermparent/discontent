@@ -11,8 +11,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 2026-12-06, skeleton. 62b and 62c start first; 62a follows; 62d
-waits for Roger's answers on the epic 60 and 61 confirm pages.
+**Now:** code closed 2026-12-07 (main `521052c7`, PRs #4–#11); the workstation runs it. Every curator case passes on qwen3.5:9b. Owed: the Auto import and a VRAM refusal while transcription holds the GPU; 62d waits for Roger's answers on pages 60 and 61.
 
 ## Context
 
@@ -27,16 +26,18 @@ Roger, 2026-12-06, picked all four proposals for the next epic:
 
 ## Roadmap
 
-| Phase     | Branch                   | Size | Status | What                                                                                                                                                                                           |
-| --------- | ------------------------ | ---- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 62a       | `agent/62a-linked-batch` | M    | 📝     | A pick list of a parent's linked recipes, "already here" marked; the ticked ones import as one job (an `import-list` source checked against the parent's fetched links), with Stop and Resume. |
-| 62b       | `agent/62b-vram-check`   | S–M  | 🟡     | Before a local load, compare free VRAM with the model's expected size; refuse with a typed error so Auto re-decides to Claude and Local says why.                                              |
-| 62c       | `agent/62c-ask-words`    | S–M  | 🟡     | Ask's prompt keeps words no tag places as free text, and a code backstop turns a tag page that dropped them into a `search` with `tag:<slug> <words>`.                                         |
-| 62d       | —                        | ?    | 📝     | Roger's answers on the epic 60 and 61 confirm pages, sized when he says he's done.                                                                                                             |
-| 62e       | `agent/62e-online-reads` | S–M  | 📝     | The online search from the 61 rerun: reads that find a close-to-yours or empty page don't use up the cap, a must's ingredient is checked in code, occasion words aren't food; three new cases. |
-| close-out | —                        | —    | 📝     | Workstation update, the w03 rerun if 62b touched the curator's model path, the manual checks, doc, CLAUDE.md, memory, a confirm page for real choices only.                                    |
+| Phase     | Branch                     | Size | Status | What                                                                                                                                                                                           |
+| --------- | -------------------------- | ---- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 62a       | `agent/62a-linked-batch`   | M    | ✅     | A pick list of a parent's linked recipes, "already here" marked; the ticked ones import as one job (an `import-list` source checked against the parent's fetched links), with Stop and Resume. |
+| 62b       | `agent/62b-vram-check`     | S–M  | ✅     | Before a local load, compare free VRAM with the model's expected size; refuse with a typed error so Auto re-decides to Claude and Local says why.                                              |
+| 62c       | `agent/62c-ask-words`      | S–M  | ✅     | Ask's prompt keeps words no tag places as free text, and a code backstop turns a tag page that dropped them into a `search` with `tag:<slug> <words>`.                                         |
+| 62d       | —                          | ?    | 📝     | Roger's answers on the epic 60 and 61 confirm pages, sized when he says he's done — waiting for Roger's answers.                                                                               |
+| 62e       | `agent/62e-online-reads`   | S–M  | ✅     | The online search from the 61 rerun: reads that find a close-to-yours or empty page don't use up the cap, a must's ingredient is checked in code, occasion words aren't food; three new cases. |
+| 62f       | `agent/62f-online-musts`   | S–M  | ✅     | From the second rerun: scratch-dough and subject-bound musts read from the lines, the best row per site.                                                                                       |
+| 62g       | `agent/62g-followup-query` | S    | ✅     | From the third rerun: a follow-up searches the dish, reads the homemade-dough page first, weighs set-aside twins again.                                                                        |
+| close-out | —                          | —    | ✅     | Workstation update, the w03 rerun if 62b touched the curator's model path, the manual checks, doc, CLAUDE.md, memory, a confirm page for real choices only.                                    |
 
-Order: **62b** and **62c** in parallel → **62a** and **62e** → **62d** when answered → the close-out (with the w03 rerun, since 62e changes the curator).
+Order: **62b** ∥ **62c** → **62a** ∥ **62e** → **62f** → **62g** (each from a w03 rerun) → the close-out; **62d** when Roger answers.
 
 ## Decisions
 
@@ -1079,4 +1080,38 @@ phase here.
 
 ## Close-out
 
-_(orchestrator)_
+Code closed 2026-12-07 (main `521052c7`). The workstation runs it (`BUILT_FROM` `521052c7`, `/api/health` 200).
+
+| PR  | What                                                                    |
+| --- | ----------------------------------------------------------------------- |
+| #4  | Skeleton: roadmap, Roger's picks, decisions                             |
+| #5  | 61's real check results; 62e added from the case rerun                  |
+| #6  | 62c: Ask keeps its words                                                |
+| #7  | 62b: a local load checks free VRAM first                                |
+| #8  | 62e: the online search's reads, musts and occasion words                |
+| #9  | 62a: linked recipes as a batch                                          |
+| #10 | 62f: musts read from the lines, the best row per site                   |
+| #11 | 62g: a follow-up searches the dish, reads the homemade-dough page first |
+
+- **Reviews.** Every phase had a read-only review before it was pushed, and each review found real issues. Three examples: 62e's preferred-site filter dropped the holiday, so a plain Sally's cookie could approve itself for "Christmas cookies"; 62a's form path could rewrite a stored recipe with no Save (D7); 62f read a yeast line that mentions the dough as bought dough. Workers past ~300k tokens handed over to fresh finishers (62a, 62e, 62f, 62g).
+- **CI fixes made by the orchestrator:** 62b's `urlGuard` pin (`aiModels.ts` no longer fetches), 62e's `never[]` union in `intents/text.ts`, 62a's two new-recipe form baselines (Docker), and 62f's wish dedupe (a wish names the bound food only when its core is that food).
+- **The w03 reruns on qwen3.5:9b** (scratch clone at content `f4f80a83`, GPU windows from the transcription session, nothing paused):
+
+  | Run | After                   | Online cases (×3)                                  | Others (×1) |
+  | --- | ----------------------- | -------------------------------------------------- | ----------- |
+  | 1   | 61 (2026-12-06 morning) | e 2/3, j 3/3, k 1/3                                | —           |
+  | 2   | 62b + 62e               | e 3/3, j 3/3, k2 3/3, k 0/3, v 0/3, x 0/3          | 26/26       |
+  | 3   | 62f                     | e, j, k, k2 3/3, v 0/3; x 3/3 after the dedupe fix | —           |
+  | 4   | 62g                     | v 3/3                                              | —           |
+
+  Run 2's k misses came from a badly degraded SearXNG (brave, duckduckgo and google cse down; Bing first-word only); run 3 had a healthier search. Each code miss became a phase: 62e (e, k), 62f (v, x), 62g (v).
+
+- **Manual checks on the workstation** (2026-12-07):
+  - **Linked pick, real page** (Sally's apple pie, dry run, held): the list showed the pie crust and the measuring guide; the crust came back "existing", and the guide "not-a-recipe" after one short model read, because it lists amounts (Da2 errs toward reading).
+  - **Ask on qwen:** "christmas cookies with molasses" → `tag:christmas-cookies molasses` (it was `/tags/christmas`). "a smoky mezcal cocktail" → qwen named three tags that don't exist and fell back to a plain word search (backlog row added). "something quick with chickpeas…" → What can I make with chickpeas.
+  - **Owed:** the Auto import while transcription holds the GPU (61's real check) and a VRAM refusal (Auto → Claude, Local → the message). The transcription lane was held (paused) by another hold for the whole of 2026-12-06 and 07, so no transcription ran.
+- **Claude spend:** about $0.04 (61's real check) plus the Ask checks; the cases ran on qwen.
+
+**Confirm page:** https://claude.ai/artifact/J2uRCqwbLgRXNRzZLRUv4c (23 rows, 5 questions: a03, b02, c02, f01, g04). Epic 60's and 61's pages are still unanswered; 62d builds from them.
+
+**Roger's steps:** none required. The Pi deploy is his whenever he likes.
