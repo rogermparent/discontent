@@ -50,17 +50,22 @@ import path from "node:path";
 import { UsageError } from "../curation/errors";
 import { jobContext, type JobRun, type JobTier } from "../jobs/context";
 import { holdsHere, queueSnapshot, type QueueSnapshot } from "../jobs/queue";
-import { importConfigIn, localModelBarred } from "./agentContext";
+import {
+  importConfigIn,
+  localModelBarred,
+  type ChosenModel,
+} from "./agentContext";
 import {
   CLAUDE_BESIDE_KEY_ENV,
   claudeApiConfig,
   claudeRequested,
   llmConfig,
   llmUnconfiguredMessage,
-  PLACEMENT_TIMEOUT_MS,
+  readOllamaLoaded,
   readVram,
   sameOllamaModel,
   type LlmConfig,
+  type LoadedModel,
   type VramReading,
 } from "./client";
 import {
@@ -296,13 +301,8 @@ export interface GpuBusy {
   data?: Record<string, unknown>;
 }
 
-/** One model Ollama has loaded (`/api/ps`). */
-export interface LoadedModel {
-  name?: string;
-  model?: string;
-  size?: number;
-  size_vram?: number;
-}
+/** One model Ollama has loaded (`/api/ps`); 62b moved it to the client. */
+export type { LoadedModel } from "./client";
 
 /** What `gpuBusy` looks at — each injectable, so a test needs no GPU. */
 export interface BusyProbes {
@@ -358,29 +358,11 @@ export async function runningProcessNames(
   return names;
 }
 
-/** Ollama's `/api/ps`, or undefined (not Ollama, down, slow). */
-async function ollamaLoaded(
-  config: LlmConfig,
-  signal?: AbortSignal,
-): Promise<LoadedModel[] | undefined> {
-  if (config.api !== "ollama") return undefined;
-  try {
-    const timeout = AbortSignal.timeout(PLACEMENT_TIMEOUT_MS);
-    const response = await fetch(`${config.url}/api/ps`, {
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    });
-    if (!response.ok) return undefined;
-    const body = (await response.json()) as { models?: LoadedModel[] };
-    return Array.isArray(body.models) ? body.models : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export const DEFAULT_BUSY_PROBES: BusyProbes = {
   processes: () => runningProcessNames(),
   vram: () => readVram(),
-  loaded: ollamaLoaded,
+  /* Ollama's `/api/ps`, or undefined (not Ollama, down, slow). */
+  loaded: readOllamaLoaded,
   gpuQueue: () => queueSnapshot("gpu").catch(() => undefined),
   holdsGpu: () => holdsHere("gpu"),
   now: () => Date.now(),
@@ -571,6 +553,11 @@ export type DecisionWhy =
   | "busy-no-claude"
   /** Auto on a task read with Claude first where it is set up (61b Db4: step uses). */
   | "claude-first"
+  /**
+   * 62b: Auto chose the local model, and at the load the GPU had no room
+   * for it — Claude read instead (the second `model.choose` step).
+   */
+  | "gpu-full"
   /** No model at all. */
   | "none";
 
@@ -586,6 +573,54 @@ export interface ModelDecision {
   /** One sentence, under `LOG_TEXT_MAX_CHARS` (200). */
   reason: string;
   busy?: GpuBusy;
+  /**
+   * 62b: Auto's local model, should the GPU have no room for it at the
+   * load: the Claude to read with instead, or why there is none. Only on
+   * Auto's local decisions (`gpu-free`, `busy-no-claude`).
+   */
+  gpuFull?: { claude?: LlmConfig; noClaudeWhy?: string };
+}
+
+/**
+ * The model a job's work reads with (`withChosenModel`), from its
+ * decision: 62b's `gpuFull` too, so a full GPU at the load re-decides to
+ * Claude (`switchToClaude`). The object is the job's: a switch changes it,
+ * and `modelUsedAfter` reads it back.
+ */
+export function chosenOf(decision: ModelDecision, job?: JobRun): ChosenModel {
+  return {
+    use: decision.use,
+    ...(decision.config ? { config: decision.config } : {}),
+    reason: decision.reason,
+    ...(decision.gpuFull
+      ? {
+          gpuFull: {
+            ...decision.gpuFull,
+            task: decision.task,
+            ...(job ? { job } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+/** The decision as it stands after the work: Claude's, when 62b switched. */
+export function decisionAfter(
+  decision: ModelDecision,
+  chosen: ChosenModel,
+): ModelDecision {
+  if (!chosen.switched || chosen.use !== "claude" || !chosen.config) {
+    return decision;
+  }
+  const { gpuFull: _gpuFull, ...rest } = decision;
+  void _gpuFull;
+  return {
+    ...rest,
+    use: "claude",
+    config: chosen.config,
+    why: "gpu-full",
+    reason: chosen.switched.reason,
+  };
 }
 
 export interface ModelForOptions {
@@ -761,6 +796,17 @@ async function autoDecision(
     ...(options.env ? { env: options.env } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
   });
+  /* 62b: should the GPU have no room at the load after all, Auto reads
+   * with Claude, or says why it can't. */
+  const gpuFull =
+    claude.available && claude.config
+      ? { claude: claude.config }
+      : {
+          noClaudeWhy:
+            claude.why === READ_ONLY_CLAUDE_WHY
+              ? READ_ONLY_CLAUDE_WHY
+              : "there is no Claude API key here",
+        };
   if (!busy) {
     return {
       ...base,
@@ -768,6 +814,7 @@ async function autoDecision(
       config: local.config,
       why: "gpu-free",
       reason: "the GPU is free — reading locally",
+      gpuFull,
     };
   }
   if (claude.available && claude.config) {
@@ -789,6 +836,7 @@ async function autoDecision(
       `${busy.words}, and ${claude.why === READ_ONLY_CLAUDE_WHY ? READ_ONLY_CLAUDE_WHY : "no Claude API key here"} — reading locally`,
     ),
     busy,
+    gpuFull,
   };
 }
 

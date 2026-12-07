@@ -386,6 +386,8 @@ export async function transcribePhotos({
   const unloads = vision.api === "ollama";
   const pages: string[] = [];
   let durationMs = 0;
+  /* Who read the photos: Claude after 62b's switch, else the vision model. */
+  let readBy = vision.model;
   for (const [index, photo] of photos.entries()) {
     const last = index === photos.length - 1;
     const image = images[index];
@@ -417,6 +419,10 @@ export async function transcribePhotos({
             step,
           });
           const text = tidyTranscript(answer.text);
+          /* 62b: Claude read it — Auto found the GPU full at the load. */
+          if (answer.api && answer.api !== vision.api) {
+            step.set({ model: answer.model, api: answer.api });
+          }
           step.set({
             chars: text.length,
             lines: text ? text.split("\n").length : 0,
@@ -439,6 +445,7 @@ export async function transcribePhotos({
       );
     }
     durationMs += result.durationMs;
+    readBy = result.model;
     if (result.text) pages.push(result.text);
   }
   const text = pages.join("\n\n");
@@ -449,13 +456,13 @@ export async function transcribePhotos({
   }
   log.info(
     "vision",
-    `${vision.model} read ${text.length} characters${photos.length > 1 ? ` from ${photos.length} photos` : ""}${unloads ? " and was unloaded" : ""}${next ? ` — ${next} reads the transcription` : ""}`,
+    `${readBy} read ${text.length} characters${photos.length > 1 ? ` from ${photos.length} photos` : ""}${unloads && readBy === vision.model ? " and was unloaded" : ""}${next ? ` — ${next} reads the transcription` : ""}`,
     {
-      model: vision.model,
+      model: readBy,
       ...(next ? { next } : {}),
       chars: text.length,
       ...(photos.length > 1 ? { photos: photos.length } : {}),
     },
   );
-  return { text, model: vision.model, durationMs, sha: textSha(text) };
+  return { text, model: readBy, durationMs, sha: textSha(text) };
 }
