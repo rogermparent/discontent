@@ -50,11 +50,13 @@ Query language (for "q"):
 - tag:<slug> is a tag and everything under it; -tag:<slug> leaves it out: tag:dessert -tag:cookies
 - ingredient:<word> matches an ingredient line; quote several words: ingredient:"black beans"
 - group:<slug> is in a meal plan or collection; time:<30 takes at most 30 minutes
-- tag:drink means drinks and -tag:drink means food. Terms are ANDed; OR and ( ) group alternatives.
+- tag:drink means drinks and -tag:drink means food. Terms are ANDed.
+- OR and ( ) group alternatives of field terms only: (tag:gin OR tag:rum). A free word always must match, so never put a free word or a recipe's slug in an OR.
 
 Rules:
 - Use only tag slugs from VOCABULARY, holiday slugs from its Holidays group and plan slugs from PLANS. When the question names something the vocabulary lacks, use free words or ingredient: instead of a tag.
-- Prefer "make" when the question is about making something from what the cook has, "holiday" when it names a holiday, "tag" when it only names a tag, and otherwise "search".
+- Keep every word of the question: a word no tag places stays as a free word in a "search" q, never dropped. Use the narrowest tag the words name.
+- Prefer "make" when the question is about making something from what the cook has, "holiday" when it names a holiday, "tag" when it names a tag and nothing else, and otherwise "search".
 - Leave out the fields the page does not read.
 
 Examples (their slugs only show the shape; use the vocabulary's):
@@ -64,6 +66,8 @@ Q: quick vegetarian dinners
 A: {"page":"search","q":"tag:vegetarian tag:quick -tag:drink"}
 Q: something sour with gin
 A: {"page":"search","q":"tag:sour ingredient:gin"}
+Q: christmas cookies with molasses
+A: {"page":"search","q":"tag:christmas-cookies molasses"}
 Q: what can I make with any kind of beans
 A: {"page":"make","kind":"food","patterns":["bean*"]}
 Q: christmas cocktails
