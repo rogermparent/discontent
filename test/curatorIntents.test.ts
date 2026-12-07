@@ -104,10 +104,9 @@ import {
   jobTier,
 } from "../websites/recipe-website/editor/controller/jobs/kinds";
 import { runJob } from "../websites/recipe-website/editor/controller/jobs/run";
-import {
-  GpuFullError,
-  type ChatJsonRequest,
-  type ChatJsonResult,
+import type {
+  ChatJsonRequest,
+  ChatJsonResult,
 } from "../websites/recipe-website/editor/controller/llm/client";
 import type {
   ChatToolsRequest,
@@ -1396,9 +1395,17 @@ describe("mine: which of my recipes fit (D8, D9)", () => {
 });
 
 describe("a full GPU stops a plan, to go on with Claude (62i review)", () => {
-  /** 62b's refusal, as the fit check words it (the workstation's card). */
-  const full = () =>
-    new GpuFullError({
+  /**
+   * 62b's refusal, as the fit check words it (the workstation's card). Its
+   * class from the module registry as it stands: an earlier test here
+   * resets the modules, and `runAgentJob` imports the plans afresh
+   * (`await import("./intents")`), so a statically imported class would
+   * not be theirs.
+   */
+  const full = async () => {
+    const { GpuFullError } =
+      await import("../websites/recipe-website/editor/controller/llm/client");
+    return new GpuFullError({
       model: "qwen3.5:9b",
       freeBytes: 2_800_000_000,
       neededBytes: 7_400_000_000,
@@ -1408,6 +1415,7 @@ describe("a full GPU stops a plan, to go on with Claude (62i review)", () => {
       vramUsed: 5_800_000_000,
       vramTotal: 8_573_157_376,
     });
+  };
 
   async function frotherRecipes() {
     await createRecipe(ctx, {
@@ -1435,7 +1443,7 @@ describe("a full GPU stops a plan, to go on with Claude (62i review)", () => {
       {
         chat: async (request) => {
           calls.push(request.schemaName ?? "");
-          throw full();
+          throw await full();
         },
       },
     );
@@ -1469,7 +1477,7 @@ describe("a full GPU stops a plan, to go on with Claude (62i review)", () => {
         chat: async (request) => {
           if (request.schemaName === "recipe_judge") {
             calls.push(request);
-            throw full();
+            throw await full();
           }
           return chat(request);
         },
