@@ -38,6 +38,7 @@ import type { CurationContext } from "../curation/context";
 import { listGroups } from "../curation/groups";
 import { readMakeCorpus } from "../curation/inventory";
 import {
+  ANTHROPIC_DEFAULT_URL,
   chatJson,
   llmConfig,
   LlmError,
@@ -180,7 +181,7 @@ export async function ask(
 
   const vocabulary = options.vocabulary ?? (await readAskVocabulary(ctx));
   const prompt = askPrompt(words, vocabulary, options.today);
-  const said = {
+  let said = {
     model: modelLabel(config),
     promptTokens: prompt.tokens,
     numCtx: prompt.numCtx,
@@ -199,6 +200,17 @@ export async function ask(
       signal,
     });
     data = result.data;
+    /* 62b: Auto's local model found the GPU full, and Claude answered. */
+    if (result.api && result.api !== config.api) {
+      said = {
+        ...said,
+        model: modelLabel({
+          url: ANTHROPIC_DEFAULT_URL,
+          api: result.api,
+          model: result.model,
+        }),
+      };
+    }
   } catch (error) {
     if (
       timeout.aborted ||

@@ -110,7 +110,143 @@ probes and `RECIPE_DRM_DIR`.
 
 ### Results
 
-_(62b's worker)_
+**What changed**
+
+- **The check** (`checkGpuFit` in `controller/llm/client.ts`). In
+  `onGpuLine`, after the `withResource("gpu")` grant and before the first
+  call, the card's VRAM (`readVram`) and Ollama's `/api/ps` are read. Free
+  is the card's total less what everything but Ollama's own loaded models
+  holds. Needed is the model's expected size plus `RELOAD_HEADROOM_BYTES`.
+  The verdicts are `fits`, `desktop` (Db2: it loads), `full`, or `skip`
+  (no check). `full` throws a `GpuFullError` (an `LlmError` of the new
+  kind `gpu_full`) whose message is "GPU has 2.8 GB free (another program
+  holds ~5.8 GB), qwen3:8b needs ~6.2 GB". Nothing has loaded, so nothing
+  is unloaded. Each comparison is an `llm.gpu-check` line on the job's
+  log, and so is an unread `/api/ps` or an unknown size.
+- **Auto re-decides** (`chat()` and `switchToClaude`). A job's
+  `ChosenModel` now carries Auto's Claude (`gpuFull`: from
+  `ModelDecision.gpuFull`, through `chosenOf`). On a `GpuFullError` the
+  job switches to Claude, once:
+  - this call and every later one read with Claude, with no second look;
+  - a second `model.choose` step records `why: "gpu-full"` with the free,
+    needed and others numbers;
+  - one result warning is surfaced (kind `llm.gpu-full`);
+  - a 61b task's `modelUsed` says so (`decisionAfter`).
+
+  With no Claude, the error is rethrown as "…, and there is no Claude API
+  key here to read with instead" (or a read token's words). It never waits
+  on or pauses anything (D5).
+
+- **`chatJson` / `chatText`'s `api`** is now the config that answered
+  (`chat()`'s `used`), so a reading's label says Claude after a switch.
+  `readOllamaLoaded` moved from `aiModels.ts` into the client, where
+  `gpuBusy` and the check share it. `ollamaModelKey` is split out of
+  `sameOllamaModel`.
+
+**Every caller that runs a local model on the gpu line, and what it does
+with a refusal**
+
+| Caller                                                                                                                                  | Auto                                                                                                      | Local                                                                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Imports, every kind (page, pasted text, video, a roundup's items, linked recipes, notes learning inside one), through `withImportModel` | Claude, for the rest of the job                                                                           | `llm: auto` imports without the model, the message as its warning; `force` is an `ImportError` with the message |
+| A photo import's vision call (`vision.ts`)                                                                                              | Claude transcribes, as a Claude photo import does                                                         | `ImportError` "the vision model … failed: GPU has …"                                                            |
+| The 61b tasks: fill gaps, step uses, Edit with AI, grams, Add nutrition, alternatives, Tidy, the shopping asks (`withTaskModel`)        | Claude; `modelUsed` `gpu-full`                                                                            | The task's own handling of an `LlmError`, with the message                                                      |
+| Ask (`/api/ask`, no job)                                                                                                                | The route runs `ask()` inside `chosenOf`; Claude answers, and the answer's `model` and `modelUsed` say so | The plain-search fallback, `code: "model"`, with the message                                                    |
+| The curator's agent loop (`chatTools`) and its plans' calls (`intents/runner.ts`) on qwen                                               | —                                                                                                         | The run ends `error` with the message (Db6). An import the run starts decides on its own                        |
+
+**Decisions**
+
+- **Db1 — the expected size is the last loaded size recorded per model.**
+  It is `/api/ps`'s `size` (weights, KV cache and graph) at the context it
+  loaded at, recorded by the placement check after each call and by the
+  fit check's own `/api/ps` read. An exact `num_ctx` match comes first,
+  then the latest at any context. It lives in memory on `globalThis`, per
+  process. With nothing recorded (a fresh process, the CLI), the size is
+  `/api/tags`' on-disk weights. `/api/show` carries no byte size, so it
+  was not used. Not persisted to disk: kept small; reopen if the CLI's
+  first loads matter.
+- **Db2 — only another program refuses.** When everything but Ollama
+  holds no more than `DESKTOP_VRAM_BYTES` (1.2 GB), a model that "does
+  not fit" still loads, as it did before 62b. This is 40a's `desktop`
+  case: qwen3:8b at num_ctx 12 288 is 7.2 GB, and 7.2 + 1 GB is more than
+  the card less the idle desktop, yet today it runs 89% on the GPU.
+  Refusing it would end Local on a card where it works. The placement
+  warning after the call still says so.
+- **Db3 — Ollama's own loaded models count as room**, as `gpuBusy` reads
+  it. This follows the orchestrator's probe: qwen3.5:9b resident at
+  5.9 GB, `gpuBusy(qwen3:8b)` not busy. Ollama evicts an idle model to
+  load another, and the gpu line keeps its calls one at a time.
+- **Db4 — no check, so the call goes ahead, when:**
+  - the server is OpenAI-style, or the model is on another host;
+  - there are no VRAM counters (the Pi, CI);
+  - the model is already in `/api/ps` (no load; D6's reload covers one
+    that sits partly on the CPU);
+  - `/api/ps` doesn't answer (61a's Da2 spirit: a failed probe refuses
+    nothing);
+  - no size is known.
+
+  The last two are logged.
+
+- **Db5 — Auto switches once per job, inside `chat()`, rather than
+  rerunning the job.** A rerun would redo what is already done: a
+  roundup's saved items, a reading's earlier calls. After a switch, the
+  job's later calls and `importLlmConfig` answer Claude.
+- **Db6 — the curator's loop and plans fail the run with the message.**
+  They have no Auto mid-run (the conservative choice the brief named).
+
+**Tests** — `test/gpuFit.test.ts` (new, 19 tests):
+
+- `checkGpuFit` with injected probes:
+  - fits, already loaded (no size asked), full with its numbers and
+    message;
+  - the desktop alone (Db2), Ollama's resident model as room (Db3);
+  - the recorded size by context against the weights;
+  - no counters (Ollama not asked), `/api/ps` unread or throwing, no size
+    known;
+  - OpenAI-style and remote servers.
+- The GPU line, with `fetch` stubbed and the card as files under
+  `RECIPE_DRM_DIR`:
+  - Local is refused before any load: only `/api/ps` and `/api/tags` are
+    asked;
+  - the `llm.gpu-check` line;
+  - fits and already loaded go ahead; no counters, no check;
+  - an unanswered `/api/ps` refuses nothing;
+  - Auto switches to Claude: the second step, the surfaced warning, and
+    later calls straight to Claude;
+  - Auto with no key fails, saying so;
+  - Local chosen never reaches Claude; Claude itself is never checked.
+- A grams job (`runSpec`): Auto chooses local (others at 1.8 GB, under
+  the 2 GiB rule), then the load is refused (7.2 GB last seen). Claude
+  answers, and `modelUsed` is `gpu-full` with two `model.choose` steps.
+
+Existing suites are unaffected: `setupTests.js` points `RECIPE_DRM_DIR`
+at a missing directory, so no other test takes a reading. The 40a
+placement tests that make counters list the model in `/api/ps`, so they
+skip as loaded.
+
+**Gates.** None was run locally: MemAvailable stayed under 6,000,000 kB
+(4.97–5.80 GB). ESLint and Prettier ran on the changed files. GitHub CI
+is the gate.
+
+**Roger to confirm**
+
+- Db2: the idle desktop never causes a refusal. A 12 288-context load
+  beside more than the desktop is refused under Local where it used to
+  run partly on the CPU.
+- Db5: once Auto switches, the rest of the job reads with Claude, a
+  roundup's remaining items included.
+- The manual check: a refusal while the transcription holds the card
+  (Auto goes to Claude, Local shows the message).
+
+**Traps**
+
+- Docker's `/sys` shows the host's `/sys/class/drm`, so a local Docker
+  Playwright run on the workstation reads the real card. The specs' model
+  stand-ins list the model in `/api/ps` (or answer no size in
+  `/api/tags`), so the check skips; a stand-in that lists sizes would
+  need `RECIPE_DRM_DIR` set.
+- In a test's probe helper, a key given as `undefined` must mean "no
+  answer". Destructuring defaults would replace it.
 
 ## 62c — Ask keeps its words
 

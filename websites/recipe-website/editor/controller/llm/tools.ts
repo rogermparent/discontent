@@ -300,8 +300,17 @@ export async function chatTools(
     return claudeTurn(request, config, signal);
   }
   const numCtx = request.numCtx ?? LLM_NUM_CTX;
-  return onGpuLine(config, { job, signal, step: request.step }, (surface) =>
-    localTurn(request, config, signal, numCtx, surface),
+  /* 62b: a model the GPU has no room for is refused before it loads (a
+   * `GpuFullError`); the loop ends the run with its message. */
+  return onGpuLine(
+    config,
+    {
+      job,
+      signal,
+      step: request.step,
+      ...(config.api === "ollama" ? { numCtx } : {}),
+    },
+    (surface) => localTurn(request, config, signal, numCtx, surface),
   );
 }
 
