@@ -1906,6 +1906,12 @@ tests in `curatorOnlineQuotas.test.ts` (4 more):
   group's kind (finding 2). A part that is only one ("1 with no sugar")
   is no part.
 
+**Gates run locally** (second review, after merging 62k; MemAvailable
+~8.3 GB, through `heavy.sh`): the editor's typecheck is clean; vitest is
+693/693 on 20 files (the curator online, wish chip, case, intent, plan,
+auto-approve, `agentMeasure`, import-queue, result-card and wish files).
+The export `tsc` and Playwright are left to CI.
+
 ## 62k — Queue several held imports and walk away
 
 **Build** (Roger, 2026-12-07: "I'd like to be able to click 'Import' on
