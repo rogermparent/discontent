@@ -309,6 +309,10 @@ export async function importLinkedAction(
           linked: true,
           pick: input.picks.map(({ n, url }) => ({ n, url })),
           limit: ROUNDUP_CHUNK,
+          /* D7 (62a review 2): the form never writes the page's recipe —
+           * not its reading, and not a stored copy of it (Da4's write is
+           * the CLI's, MCP's and HTTP's opt-in). */
+          writeParent: false,
           ...(input.parentLines ? { parentLines: input.parentLines } : {}),
           ...(input.llm ? { llm: input.llm } : {}),
           /* 61a: the form's "Read with", chosen once for the job. */

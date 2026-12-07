@@ -370,7 +370,8 @@ export async function importPage(
     pacer?: SitePacer;
     /**
      * 62a (Da2): a linked page. One with no recipe data and nothing that
-     * reads as ingredients is refused (`NotARecipeError`) before any model
+     * reads as ingredients or directions (`recipePageCheck.ts`, which errs
+     * toward reading) is refused (`NotARecipeError`) before any model
      * reads it.
      */
     skipNonRecipe?: boolean;

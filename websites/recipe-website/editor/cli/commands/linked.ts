@@ -164,7 +164,7 @@ function formatLinkedList(
 
 export const linkedCommand: CommandDef<LinkedCommandResult> = {
   name: "linked",
-  usage: `recipes linked (--scan [--slug s …] [--limit n] [--dry-run] | <url> [--pick 1,3|<url>,… | --all] [--limit 1-6] [--dry-run] ${MODEL_USAGE}) ${LLM_USAGE} [--verbose]`,
+  usage: `recipes linked (--scan [--slug s …] [--limit n] [--dry-run] | <url> [--pick 1,3|<url>,… | --all] [--limit 1-6] [--dry-run] [--write-parent] ${MODEL_USAGE}) ${LLM_USAGE} [--verbose]`,
   options: {
     scan: { type: "boolean" },
     slug: { type: "string", multiple: true },
@@ -172,6 +172,7 @@ export const linkedCommand: CommandDef<LinkedCommandResult> = {
     "dry-run": { type: "boolean" },
     pick: { type: "string" },
     all: { type: "boolean" },
+    "write-parent": { type: "boolean" },
     ...LLM_OPTION,
     ...MODEL_OPTION,
     ...VERBOSE_OPTION,
@@ -198,10 +199,15 @@ export const linkedCommand: CommandDef<LinkedCommandResult> = {
       if (limitFlag !== undefined && (!Number.isInteger(limit) || limit! < 1)) {
         throw new UsageError("--limit takes a positive whole number.");
       }
+      const writeParent = booleanOption(options, "write-parent");
       if (!pickFlag && !all) {
-        if (limitFlag !== undefined || booleanOption(options, "dry-run")) {
+        if (
+          limitFlag !== undefined ||
+          booleanOption(options, "dry-run") ||
+          writeParent
+        ) {
           throw new UsageError(
-            "--limit and --dry-run are an import's: pass --pick or --all too.",
+            "--limit, --dry-run and --write-parent are an import's: pass --pick or --all too.",
           );
         }
         const listed = await backend.inspectList(url, undefined, {
@@ -216,6 +222,8 @@ export const linkedCommand: CommandDef<LinkedCommandResult> = {
         ...(pickFlag ? { pick: parsePicks(pickFlag) } : { all: true }),
         ...(limit !== undefined ? { limit } : {}),
         ...(booleanOption(options, "dry-run") ? { dryRun: true } : {}),
+        /* Da4: the page's recipe here already — its lines linked, opt-in. */
+        ...(writeParent ? { writeParent: true } : {}),
         ...(llm ? { llm } : {}),
         ...(model ? { model } : {}),
       });
@@ -223,10 +231,11 @@ export const linkedCommand: CommandDef<LinkedCommandResult> = {
     if (
       stringOption(options, "pick") ||
       booleanOption(options, "all") ||
+      booleanOption(options, "write-parent") ||
       modelOption(options)
     ) {
       throw new UsageError(
-        "--pick, --all and --model are a page's: recipes linked <url> --pick 1,3.",
+        "--pick, --all, --write-parent and --model are a page's: recipes linked <url> --pick 1,3.",
       );
     }
     if (positionals.length > 0) {

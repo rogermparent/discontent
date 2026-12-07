@@ -11,7 +11,8 @@
  *   `changed: false` (the list was already so) wrote nothing;
  * - **one commit per write call** (the curation layer's rule), except where
  *   a call reports several: a several-recipe import commits each recipe it
- *   imported, a roundup import each recipe plus one for its term;
+ *   imported, a roundup import each recipe plus one for its term (a
+ *   linked batch with `writeParent`, plus one for its parent's lines);
  * - recipes are `created` (recipe_create), `imported` (recipe_import,
  *   recipe_import_list) or `updated` (recipe_update, recipe_set_image, a
  *   term_assign that tagged them) — a recipe keeps the first of these it
@@ -331,6 +332,13 @@ function collect(
       for (const item of Array.isArray(result.results) ? result.results : []) {
         if (!isObject(item) || item.status !== "imported") continue;
         into.recipe(str(item.slug), "imported", str(item.name));
+        into.commits += 1;
+      }
+      /* 62a (Da4): a linked batch with `writeParent` linked the stored
+       * recipe's lines, one commit. */
+      const parent = isObject(result.parent) ? result.parent : undefined;
+      if (parent?.relinked === true && str(parent.existing)) {
+        into.recipe(str(parent.existing), "updated");
         into.commits += 1;
       }
       const term = isObject(result.term) ? result.term : undefined;

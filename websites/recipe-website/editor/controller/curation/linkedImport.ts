@@ -66,12 +66,17 @@ import type {
   ImportListOptions,
   ImportListResult,
   InspectListResult,
+  ListPick,
   RemainingPick,
   RoundupItem,
 } from "./importList";
 import { pacedRequest, SiteDroppedError, type SitePacer } from "./sitePacing";
 import slugify from "@sindresorhus/slugify";
-import { paceKey, sourceUrlKey } from "recipe-website-common/util/roundupPage";
+import {
+  paceKey,
+  siteKey,
+  sourceUrlKey,
+} from "recipe-website-common/util/roundupPage";
 
 /** Two source links name the same page (the duplicate check's key). */
 function sameSource(stored: string | undefined, url: string): boolean {
@@ -980,6 +985,69 @@ export async function inspectLinked(
   };
 }
 
+/** A URL as the pick list compares them (`resolvePicks`' key). */
+function pickKey(url: string): string {
+  return (URL.canParse(url) && sourceUrlKey(url)) || url;
+}
+
+/**
+ * 62a (review 5): URL picks the page's links no longer name, each matched
+ * to a stored parent's line that links a recipe imported from that URL —
+ * its line, linked by an earlier chunk of the batch (or by hand) — and
+ * listed past the page's own as that recipe, here already. Such an item
+ * is linked to, never fetched (D6 holds: no URL of the caller's is read).
+ */
+async function alreadyLinkedPicks(
+  ctx: CurationContext,
+  picks: readonly ListPick[],
+  listed: readonly RoundupItem[],
+  lines: ParentLines,
+  pageUrl: string,
+): Promise<{ item: Omit<RoundupItem, "n">; candidate: LinkedCandidate }[]> {
+  const onList = new Set(listed.map((item) => pickKey(item.url)));
+  const wanted = new Set(
+    picks
+      .flatMap((pick) =>
+        typeof pick === "number"
+          ? []
+          : [pickKey(typeof pick === "string" ? pick : pick.url)],
+      )
+      .filter((key) => !onList.has(key)),
+  );
+  if (wanted.size === 0) return [];
+  const out: { item: Omit<RoundupItem, "n">; candidate: LinkedCandidate }[] =
+    [];
+  for (const [index, entry] of lines.entries()) {
+    if (entry.type === "heading") continue;
+    for (const slug of recipeLinkSlugs(entry.ingredient)) {
+      const detail = await getRecipe(ctx, slug).catch(() => undefined);
+      const source = detail?.recipe.source?.url;
+      if (!detail || !source) continue;
+      const key = pickKey(source);
+      if (!wanted.has(key)) continue;
+      wanted.delete(key);
+      const name = detail.recipe.name ?? detail.slug;
+      out.push({
+        item: {
+          url: source,
+          name,
+          where: "ingredient",
+          line: plain(entry.ingredient),
+          existing: detail.slug,
+        },
+        candidate: {
+          url: source,
+          text: name,
+          where: "ingredient",
+          line: index,
+          sameSite: siteKey(source) === siteKey(pageUrl),
+        },
+      });
+    }
+  }
+  return out;
+}
+
 /** One pick's followed item, as a list result. */
 function listResult(
   pick: RoundupItem,
@@ -1026,9 +1094,14 @@ function listResult(
  * `linked.notes`). Whose lines (Da4): `parentLines` are the caller's (the
  * form's unsaved reading) — answered for it to apply, never written; else
  * the page's recipe here already (`parent.existing`, by source) — its
- * stored lines, rewritten in one commit after the picks, as `linked --scan`
- * does (not when it was edited meanwhile, nor in a dry run); else the
- * page's own, answered only.
+ * stored lines, answered, and with `writeParent` (the CLI's, MCP's or
+ * HTTP's opt-in; never the form's) rewritten in one commit after the
+ * picks, as `linked --scan` does (not when it was edited meanwhile, nor in
+ * a dry run); else the page's own, answered only.
+ *
+ * A URL pick the page's links no longer name — its line linked by an
+ * earlier chunk, or by hand — is the recipe a stored line links from that
+ * URL, here already (`alreadyLinkedPicks`), not "no longer linked".
  */
 export async function importLinked(
   ctx: CurationContext,
@@ -1050,13 +1123,41 @@ export async function importLinked(
     options.parentLines,
     job,
   );
-  const { items, warnings } = await linkedPickItems(ctx, found, lines);
+  const { items: listed, warnings } = await linkedPickItems(ctx, found, lines);
   const reason =
-    items.length > 0
+    listed.length > 0
       ? undefined
       : page.ok
         ? NO_LINKED
         : `The page answered HTTP ${page.status}.`;
+  /* Review 5: a stored parent's line may link a pick the page's text no
+   * longer names; it joins the list past the page's own, here already. */
+  const items: RoundupItem[] = [...listed];
+  const candidates: LinkedCandidate[] = [...found.candidates];
+  const rescued = new Set<number>();
+  if (stored && options.pick) {
+    const extras = await alreadyLinkedPicks(
+      ctx,
+      options.pick,
+      listed,
+      lines,
+      pageUrl,
+    );
+    if (extras.length) {
+      /* A position is the page's: one past its list is still refused. */
+      resolvePicks(
+        options.pick.filter((pick) => typeof pick === "number"),
+        listed,
+        reason,
+      );
+    }
+    for (const extra of extras) {
+      const n = items.length + 1;
+      items.push({ ...extra.item, n });
+      candidates.push(extra.candidate);
+      rescued.add(n);
+    }
+  }
   const resolved = resolvePicks(
     options.all ? items.map((item) => item.n) : (options.pick ?? []),
     items,
@@ -1110,7 +1211,7 @@ export async function importLinked(
     if (seen.has(item.n)) continue;
     seen.add(item.n);
     picked.push(item.n);
-    const candidate = found.candidates[item.n - 1];
+    const candidate = candidates[item.n - 1];
     const line = candidate.line !== undefined ? { line: candidate.line } : {};
     let followed: Followed | undefined;
     /* Here already: linked to — no request, no second import. */
@@ -1123,6 +1224,19 @@ export async function importLinked(
           line,
         );
       }
+    }
+    /* A rescued pick is here already or nothing: never fetched (D6). */
+    if (!followed && rescued.has(item.n)) {
+      results.push({
+        n: 0,
+        url: item.url,
+        name: item.name,
+        status: "skipped",
+        warnings: [
+          `${item.url} is not a recipe this page links to — skipped, never fetched.`,
+        ],
+      });
+      continue;
     }
     if (!followed) {
       if (attempted >= limit || (await pacer.droppedReason(item.url))) {
@@ -1155,10 +1269,11 @@ export async function importLinked(
     targets,
     job,
   );
-  /* Da4: the page's recipe here already — its lines linked, one commit. */
+  /* Da4: the page's recipe here already and `writeParent` — its lines
+   * linked, one commit. */
   let relinked = false;
   const changed = linked.lines.length > 0 || linked.notes.length > 0;
-  if (stored && changed && !dryRun) {
+  if (stored && changed && !dryRun && options.writeParent === true) {
     /* The pages took minutes: an edit made meanwhile is not overwritten. */
     const now = await getRecipe(ctx, stored.slug).catch(() => undefined);
     if (
@@ -1186,7 +1301,7 @@ export async function importLinked(
     url,
     ...(name ? { title: name } : {}),
     ...(dryRun ? { dryRun: true as const } : {}),
-    total: items.length,
+    total: listed.length,
     picked,
     results,
     remaining,

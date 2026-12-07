@@ -147,6 +147,44 @@ test.describe("Linked recipes on import (50e, 62a)", () => {
     expect((await pears.json()).name).toBe("Linked Poached Pears");
   });
 
+  test("imports only the ticked rows: an unticked one is neither read nor linked", async ({
+    page,
+    baseURL,
+  }) => {
+    await importCake(page, baseURL!);
+    const pick = page.getByTestId("linked-pick");
+    await expect(pick).toContainText("Linked recipes · 2");
+    const pears = page.getByRole("checkbox", {
+      name: "1. poach the pears as instructed here",
+      exact: true,
+    });
+    await expectHydrated(pears);
+    await expect(pears).toBeChecked();
+    await pears.click();
+    await expect(pears).not.toBeChecked();
+    const run = pick.getByRole("button", {
+      name: "Import 1 selected",
+      exact: true,
+    });
+    await run.click();
+    await expect(pick.getByTestId("linked-progress")).toContainText("· done", {
+      timeout: 60_000,
+    });
+    const results = pick.getByTestId("linked-results");
+    await expect(results).toContainText(
+      "2. at room temperature — not a recipe",
+    );
+    await expect(results).not.toContainText("poach the pears");
+    /* The pears were not imported, and no line of the cake links them. */
+    expect(
+      (await page.request.get("/api/recipe/linked-poached-pears")).status(),
+    ).toBe(404);
+    await expect(page.getByTestId("linked-line-mark")).toHaveCount(0);
+    await expect(
+      page.locator('input[name="ingredients[0].ingredient"]'),
+    ).toHaveValue(/pear puree$/);
+  });
+
   test("marks a linked recipe already here, and links it without importing it again", async ({
     page,
     baseURL,

@@ -772,9 +772,10 @@ export function recipeToolDefinitions(
         "picks are recipes it links to (page_inspect_list with `linked`); a URL it does not " +
         "link is `skipped`, unfetched. One already here is `existing` and linked to; a page " +
         "with nothing that reads as a recipe is `not-a-recipe`, unread by any model. The " +
-        "answer adds `linked` (each pick, and the `lines` that link them, from → to): when " +
-        "the page's recipe is here already (`parent.existing`; import it first with " +
-        '`linked: "off"`) its lines are rewritten, one commit; otherwise nothing of it is written.',
+        "answer adds `linked` (each pick, and the `lines` that link them, from → to); the " +
+        "page's own recipe is never written unless `writeParent: true` and it is here already " +
+        '(`parent.existing`; import it first with `linked: "off"`): then its stored lines are ' +
+        "rewritten, one commit (`parent.relinked`), unless it was edited meanwhile.",
       inputSchema: z.strictObject({
         url: z.string().min(1),
         pick: z.array(ListPickSchema).max(IMPORT_LIST_MAX_PICKS).optional(),
@@ -786,6 +787,7 @@ export function recipeToolDefinitions(
         llm: z.enum(LLM_MODES).optional(),
         model: z.enum(MODEL_CHOICES).optional(),
         linked: z.boolean().optional(),
+        writeParent: z.boolean().optional(),
       }),
       annotations: WRITES,
     },

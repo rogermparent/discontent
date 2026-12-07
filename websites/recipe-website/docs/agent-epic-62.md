@@ -134,12 +134,23 @@ editor's prompts, so `skillText.generated.ts` is unchanged.
   its picks left in `remaining` (30-D5); at most `limit` pages a job
   (default 3, max 6).
 - **Da2 — the not-a-recipe look happens on the page the import already
-  fetched, before any model.** `recipePageCheck.ts`: a page whose own data
-  has a recipe body is read as ever; otherwise its text (`pageText`, what a
-  model would read) must show an "Ingredients" label of its own or three
-  amount-first lines (`looksLikeIngredient`, the gap filler's rule); neither
-  → `not-a-recipe`, "its page has no recipe data and nothing that reads as
-  ingredients — not sent to a model". `importPage`'s `skipNonRecipe`,
+  fetched, before any model, and errs toward reading** (a wasted model read
+  is cheap; a lost recipe is not). `recipePageCheck.ts`: a page is read
+  when any of these holds — its own data has a recipe body; its text
+  (`pageText`, what a model would read) has an ingredients label line, the
+  word first and a short tail ("Ingredients for the crust", "INGREDIENTS
+  (serves 4)", "You'll need") or a common non-English one (Zutaten,
+  ingrédients, ingredientes, ingredienti, ingrediënten, składniki,
+  ingredienser, 材料, 재료, 配料); three lines that read as amounts —
+  amount first (`looksLikeIngredient`, after the "1. " an `<ol>` item
+  gets) or in words ("one cup flour", "a pinch of salt"); or a directions
+  label (Directions, Instructions, Method, Steps, Zubereitung, 作り方, …)
+  with a list under it. None → `not-a-recipe`, "its page has no recipe
+  data and nothing that reads as ingredients or directions — not sent to a
+  model". _Amended after review (finding 1):_ the first rule wanted an
+  exact English label or amount-first lines, and turned away a German
+  "Zutaten" page, a Japanese 材料 page, a labelled list with no amounts and
+  an `<ol>` list — through 50e's own follow too. `importPage`'s `skipNonRecipe`,
   set for every linked page — the batch's and 50e's own follow (where the
   61 real check spent its Claude on two technique pages). Not at listing
   time: that would be a page fetch per link, 15 s apart, before the list
@@ -153,14 +164,30 @@ remaining]}` — the brief's `{parent, linked: [urls]}` with the parent as
   `skipped`, "not a recipe this page links to — skipped, never fetched"),
   and `remaining`, Stop and Resume, the pacer and the picker's
   bookkeeping are the roundup's. `term` is refused with `linked`.
-- **Da4 — whose lines are written.** `parentLines` (the form's unsaved
-  reading) are answered, never written. Without them, when the page's
-  recipe is here already (by source, `recipeBySource`), its stored lines
-  are the ones matched and, after the picks, rewritten in one commit as
-  `linked --scan` does (not in a dry run, nor when it was edited while the
-  pages were read; `parent.relinked` says so) — so the MCP and CLI flow is
-  "import it with `linked: "off"`, list, pick". Otherwise (the recipe not
-  here) the page's own lines are matched and the rewrites only answered.
+- **Da4 — whose lines are written: none, unless asked.** `parentLines`
+  (the form's unsaved reading) are answered, never written. Without them,
+  when the page's recipe is here already (by source, `recipeBySource`), its
+  stored lines are the ones matched, and answered; with **`writeParent:
+true`** they are, after the picks, rewritten in one commit as `linked
+--scan` does (not in a dry run, nor when it was edited while the pages
+  were read; `parent.relinked` says so) — so the MCP and CLI flow is
+  "import it with `linked: "off"`, list, pick with `writeParent`"
+  (`--write-parent`). `writeParent` with `parentLines` is refused.
+  Otherwise (the recipe not here) the page's own lines are matched and the
+  rewrites only answered. _Amended after review (finding 2):_ the write was
+  on whenever the parent was stored, and the form sent `parentLines` only
+  when its reading had ingredients — so a reading with steps but no lines
+  could rewrite a stored recipe with no Save (D7). Now it is opt-in, and
+  the form's server action passes `writeParent: false`. A curator's held
+  call says it ("Import linked recipes from “Trio Pie”, and link its
+  stored recipe's lines") and "What changed" counts the relink as the
+  parent's update, one commit (finding 3).
+  Across chunks (finding 5): a URL pick the page's links no longer name is
+  matched to a stored line that links a recipe imported from that URL —
+  its line linked by an earlier chunk, or by hand — and taken as that
+  recipe, here already and never fetched (D6 holds), not "no longer
+  linked". (A line linked by an earlier chunk still names its link: the
+  finder reads a link's words, not its markup — a test pins it.)
 - **Da5 — an "already here" pick costs nothing and counts for nothing:**
   it is linked from its stored recipe (no request, no second import) and
   does not count against `limit`; ticked by default, since ticking it is
@@ -176,12 +203,21 @@ reaching the model (and the old-post page that does), the stored recipe's
 lines relinked in one commit, `parentLines` never written, a dry run,
 `term` / `parentLines` refused before any fetch, 50e's own follow taking
 the same look, and the pure parts (`textReadsAsRecipe`,
-`notARecipeReason`, `applyLinkedMarks`). `import-linked.spec.ts` now
+`notARecipeReason`, `applyLinkedMarks`). After review: each page the first
+look lost (German, Japanese, a tailed label, amounts in words, an `<ol>`
+list, a directions list) read and the technique page still turned away;
+a stored parent answered but not written without `writeParent` (and
+`writeParent` with `parentLines` refused); the "edited while the pages were
+read" skip (an edit made during the pacer's wait); a line-named link kept
+across two chunks; a pick only a stored line still links taken unfetched;
+the held card's words and "What changed" count (`curatorHeld.test.ts`);
+`/jobs`' "linked-recipe import" (`jobStory.test.ts`, `jobsBoard.test.ts`).
+`import-linked.spec.ts` now
 drives the pick list: listed not imported, **Import 2 selected**, the
 technique page (`uploads/linked-butter.html`, new, linked from the cake's
 new butter line) "not a recipe", the marks, an already-here pears linked
 without a second import, e06's suffix and Rename after a batch, and the
-switch off.
+switch off, and (after review) an unticked row neither read nor linked.
 
 **Gates:** none run locally (MemAvailable 2.1–4.6 GB, under D2's 6 GB);
 GitHub CI is the gate. The pure parts were checked with a throwaway `tsx`
@@ -192,9 +228,10 @@ and old-post pages' looks, `linkLine`, `matchLinkedLines`,
 **Roger to confirm:** Da2's place for the look (at import, so a technique
 page is listed and ticked; unticking it would need a fetch per link before
 the list shows); Da4's write of a stored parent's lines from the CLI/MCP
-batch; the form's switch now lists rather than follows (50e's automatic
+batch, now opt-in (`writeParent` / `--write-parent`); the form's switch now lists rather than follows (50e's automatic
 follow stays for `recipes import`, MCP `recipe_import` and the curator).
-/jobs still calls a linked batch a "roundup import" (`attention.ts`).
+/jobs calls a linked batch a "linked-recipe import" (`displayKind`, the
+board's and the job page's words; the stored kind stays `import-list`).
 
 ## 62b — A local load checks free VRAM first
 

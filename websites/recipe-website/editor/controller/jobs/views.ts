@@ -22,6 +22,7 @@ import {
 } from "../curation/errors";
 import type { CurationContext } from "../curation/context";
 import { ulidTime } from "@discontent/cms/util/ulid";
+import { displayKind } from "./attention";
 import { redactUrlText, type JobLine } from "./log";
 import { jobOutcome, type JobOutcome } from "./outcome";
 import {
@@ -643,7 +644,8 @@ export async function retryJobById(
  * A list row with what B's page says of it (48c): the page it read, an
  * HTTP status outside 2xx it answered, the recipe it read or wrote, a
  * curator run's cost. All from the record; `JobSummary` (the API's, the
- * CLI's and MCP's row) is unchanged.
+ * CLI's and MCP's row) is unchanged. Its `kind` is the one a person reads
+ * (`displayKind`, 62a: a linked batch is not a "roundup import").
  */
 export interface BoardJob extends JobSummary {
   url?: string;
@@ -715,6 +717,7 @@ export function boardJob(meta: JobMeta, now = Date.now()): BoardJob {
   const model = meta.kind === "agent" ? textOf(result?.model) : undefined;
   return {
     ...summary,
+    kind: displayKind(meta.kind, meta.spec),
     ...(url && URL.canParse(url) ? { url: redactUrlText(url) } : {}),
     ...(status !== undefined && (status < 200 || status >= 300)
       ? { httpStatus: status }

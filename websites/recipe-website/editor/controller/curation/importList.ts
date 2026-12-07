@@ -437,10 +437,17 @@ export const ImportListOptionsSchema = z
      * — the links its own page yields, never another URL (D6). `pick` names
      * them as `inspect-list` with `linked` lists them; each is imported as
      * an import's own follow does it, one commit each, and the answer says
-     * which of the page's lines would link them — rewritten, one commit,
-     * only when the page's recipe is here already (`importLinked`, Da4).
+     * which of the page's lines would link them (`importLinked`, Da4).
      */
     linked: z.boolean().optional(),
+    /**
+     * 62a (Da4): with `linked`, when the page's recipe is here already, its
+     * stored lines are rewritten to link the picks, one commit. Opt-in, and
+     * only from the CLI, MCP and HTTP: the form's server action passes
+     * `false` (its reading is applied in the form, kept or undone before
+     * Save — D7). Unset or `false`, the lines are answered, never written.
+     */
+    writeParent: z.boolean().optional(),
     /**
      * 62a: the page's ingredient lines as the caller read them (the form's
      * reading), so the links and lines are the ones it listed; else the
@@ -464,6 +471,15 @@ export const ImportListOptionsSchema = z
   .refine((data) => !data.parentLines || data.linked, {
     message: "`parentLines` are a linked import's — pass `linked: true` too",
     path: ["parentLines"],
+  })
+  .refine((data) => !data.writeParent || data.linked, {
+    message: "`writeParent` is a linked import's — pass `linked: true` too",
+    path: ["writeParent"],
+  })
+  .refine((data) => !(data.writeParent && data.parentLines), {
+    message:
+      "`parentLines` are the caller's own reading, never written — `writeParent` writes the stored recipe's lines; pass one of them",
+    path: ["writeParent"],
   });
 
 export type ImportListOptions = z.infer<typeof ImportListOptionsSchema>;
@@ -542,7 +558,8 @@ export interface ImportListResult {
   warnings?: string[];
   /**
    * 62a, `linked`: the recipe page, and its recipe's slug when it is here
-   * already — `relinked` when this call linked its lines (one commit, Da4).
+   * already — `relinked` when this call linked its lines (`writeParent`,
+   * one commit, Da4).
    */
   parent?: { url: string; name?: string; existing?: string; relinked?: true };
   /**

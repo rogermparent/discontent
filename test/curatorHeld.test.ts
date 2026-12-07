@@ -32,6 +32,7 @@ import {
   decisionsNote,
   heldCalls,
   heldPhrase,
+  heldPreview,
   narrowedAdd,
   unwrapPaths,
 } from "../websites/recipe-website/editor/controller/agent/held";
@@ -55,7 +56,10 @@ import {
   readTranscript,
   type TranscriptRecord,
 } from "../websites/recipe-website/editor/controller/agent/transcript";
-import { runChanges } from "../websites/recipe-website/editor/controller/agent/changes";
+import {
+  runChanges,
+  writeSummary,
+} from "../websites/recipe-website/editor/controller/agent/changes";
 import {
   claudeMessages,
   ollamaMessages,
@@ -692,6 +696,68 @@ describe("pure pieces", () => {
     expect(heldPhrase({ name: "feature", input: {} })).toBe(
       "Put something on the homepage",
     );
+  });
+
+  it("says a linked batch is one, and when approving it relinks the stored recipe (62a review 3)", () => {
+    const url = "https://www.x.com/trio-pie/";
+    const preview = heldPreview(
+      "recipe_import_list",
+      { url, linked: true, pick: [1] },
+      { held: true, note: "", dryRun: { title: "Trio Pie", results: [] } },
+    );
+    expect(preview.name).toBe("Trio Pie");
+    expect(
+      heldPhrase(
+        { name: "recipe_import_list", input: { url, linked: true } },
+        preview,
+      ),
+    ).toBe("Import linked recipes from “Trio Pie”");
+    expect(
+      heldPhrase(
+        {
+          name: "recipe_import_list",
+          input: { url, linked: true, writeParent: true },
+        },
+        preview,
+      ),
+    ).toBe(
+      "Import linked recipes from “Trio Pie”, and link its stored recipe's lines",
+    );
+    /* No dry-run title: the site. A roundup is still a roundup. */
+    expect(
+      heldPhrase({ name: "recipe_import_list", input: { url, linked: true } }),
+    ).toBe("Import linked recipes from x.com");
+    expect(
+      heldPhrase({ name: "recipe_import_list", input: { url, pick: [1] } }),
+    ).toBe("Import from a roundup on x.com");
+  });
+
+  it("counts a linked batch's relinked parent as a commit of its own", () => {
+    const result = {
+      results: [{ n: 1, status: "imported", slug: "pie-crust", name: "Crust" }],
+      parent: { url: "https://x.com/p", existing: "trio-pie", relinked: true },
+    };
+    expect(
+      writeSummary(
+        "recipe_import_list",
+        { url: "https://x.com/p", linked: true, writeParent: true },
+        result,
+      ),
+    ).toMatchObject({
+      commits: 2,
+      recipes: [
+        expect.objectContaining({ slug: "pie-crust", change: "imported" }),
+        expect.objectContaining({ slug: "trio-pie", change: "updated" }),
+      ],
+    });
+    /* Not relinked (no `writeParent`): the imports alone. */
+    expect(
+      writeSummary(
+        "recipe_import_list",
+        { url: "https://x.com/p", linked: true },
+        { ...result, parent: { url: "https://x.com/p", existing: "trio-pie" } },
+      ),
+    ).toMatchObject({ commits: 1 });
   });
 
   it("notes nothing for a follow-up when nothing was decided", () => {

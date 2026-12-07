@@ -557,7 +557,9 @@ true}` lists what it links to (up to 25, `existing` marked, each with its
   imports the picks as a roundup's are (`remaining` to pass back). A pick
   must be one of the page's links; one here already is linked to; a page
   with nothing that reads as a recipe comes back `not-a-recipe`, unread.
-  The recipe here gets its lines linked (one commit, `parent.relinked`).
+  The answer's `linked.lines` say which of the recipe's lines would link
+  them; pass `writeParent: true` to have the recipe here get them (one
+  commit, `parent.relinked`) — without it, nothing of it is written.
 
 Recipes already in the collection: the CLI has a scan for them (see the
 fallback section); ask before scanning the whole collection.
@@ -1041,8 +1043,8 @@ wait and run the same command once more, as with the tool.
   Each CLI run is a new process that forgets the last run's requests, so
   leave **15 s between runs** against one site;
 - `page_inspect_list {linked: true}` → `pnpm --silent recipes linked <url> --json`;
-  `recipe_import_list {linked: true, pick}` →
-  `pnpm --silent recipes linked <url> --pick 1,3 [--dry-run] --json`;
+  `recipe_import_list {linked: true, pick, writeParent?}` →
+  `pnpm --silent recipes linked <url> --pick 1,3 [--write-parent] [--dry-run] --json`;
 - `recipe_import {linked: "off"}` → `--linked off`; recipes already here
   (no tool): `pnpm --silent recipes linked --scan --slug <s> --dry-run --json`
   reads a recipe's source page again and shows the imports and line links it

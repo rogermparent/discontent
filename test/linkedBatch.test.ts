@@ -50,7 +50,10 @@ import {
   notARecipeReason,
   textReadsAsRecipe,
 } from "../websites/recipe-website/editor/controller/curation/recipePageCheck";
-import { getRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
+import {
+  getRecipe,
+  updateRecipe,
+} from "../websites/recipe-website/editor/controller/curation/recipes";
 
 /* ------------------------------------------------------------------ */
 /* One site: a pie, the recipes its card links, a technique page       */
@@ -124,6 +127,33 @@ function pageButter(): string {
   ].join("");
 }
 
+/**
+ * A pie whose card links its crust and filling only from its steps, by the
+ * lines' own words ("Roll out the pie dough"): links the finder keeps only
+ * because they name a line (review 5).
+ */
+const STEP_PIE_LINES = ["1 disc pie dough", "2 cups apple filling", "1 egg"];
+function pageStepPie(): string {
+  return [
+    "<html><head><title>Step Pie</title>",
+    `<script type="application/ld+json">${JSON.stringify({
+      "@type": "Recipe",
+      name: "Step Pie",
+      recipeIngredient: STEP_PIE_LINES,
+      recipeInstructions: "Roll out the dough. Fill. Bake.",
+    })}</script>`,
+    "</head><body><article><div class='entry-content'>",
+    "<div class='wprm-recipe-container'><ul class='wprm-recipe-ingredients'>",
+    ...STEP_PIE_LINES.map(
+      (line) => `<li class='wprm-recipe-ingredient'>${line}</li>`,
+    ),
+    "</ul><ul class='wprm-recipe-instructions'>",
+    "<li class='wprm-recipe-instruction'>Roll out the <a href='/r/pie-crust/'>pie dough</a>.</li>",
+    "<li class='wprm-recipe-instruction'>Spoon in the <a href='/r/apple-filling/'>apple filling</a>.</li>",
+    "</ul></div></div></article></body></html>",
+  ].join("");
+}
+
 beforeAll(async () => {
   server = createServer((request, response) => {
     const path = (request.url ?? "/").split("?")[0];
@@ -133,6 +163,7 @@ beforeAll(async () => {
       response.end(body);
     };
     if (path === "/trio-pie/") return html(pagePie());
+    if (path === "/step-pie/") return html(pageStepPie());
     if (path === "/r/pie-crust/") return html(pageCrust());
     if (path === "/r/apple-filling/") return html(pageFilling());
     if (path === "/how-to/soften-butter/") return html(pageButter());
@@ -456,13 +487,13 @@ describe("the batch (import-list with linked)", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("links the lines of the page's recipe when it is here already, in one commit", async () => {
+  it("links the lines of the page's recipe when it is here already and asked to, in one commit", async () => {
     await importAndCreate(ctx, pieUrl(), { linked: "off" });
     const before = await commitCount();
     const result = await importList(
       ctx,
       pieUrl(),
-      { linked: true, all: true },
+      { linked: true, all: true, writeParent: true },
       { pacing },
     );
     expect(result.parent).toMatchObject({
@@ -475,6 +506,162 @@ describe("the batch (import-list with linked)", () => {
     );
     /* The crust, then the pie's lines. */
     expect(await commitCount()).toBe(before + 2);
+  });
+
+  it("answers a stored recipe's lines but never writes them unasked (D7, review 2)", async () => {
+    await importAndCreate(ctx, pieUrl(), { linked: "off" });
+    const before = await commitCount();
+    /* The form's action: `writeParent: false`, and no lines of its own (a
+     * reading with steps but no ingredients). */
+    for (const options of [
+      { linked: true, pick: [1], writeParent: false },
+      { linked: true, pick: [1] },
+    ]) {
+      const result = await importList(ctx, pieUrl(), options, { pacing });
+      expect(result.parent).toEqual({
+        url: pieUrl(),
+        name: "Trio Pie",
+        existing: "trio-pie",
+      });
+      expect(result.linkedLines).toEqual([
+        expect.objectContaining({ line: 0, slug: "pie-crust" }),
+      ]);
+    }
+    const pie = await getRecipe(ctx, "trio-pie");
+    expect(pie.recipe.ingredients[0].ingredient).not.toContain("/recipe/");
+    /* The crust's import alone. */
+    expect(await commitCount()).toBe(before + 1);
+  });
+
+  it("leaves a stored recipe edited while the pages were read alone (Da4)", async () => {
+    await importAndCreate(ctx, pieUrl(), { linked: "off" });
+    /* The pacer's 15 s wait before the crust's page: a person edits the pie. */
+    let edited = false;
+    const sleep = pacing.sleep;
+    pacing.sleep = async (ms, signal) => {
+      if (!edited) {
+        edited = true;
+        await updateRecipe(ctx, "trio-pie", { notes: ["Edited by hand."] });
+      }
+      return sleep(ms, signal);
+    };
+    const before = await commitCount();
+    const result = await importList(
+      ctx,
+      pieUrl(),
+      { linked: true, pick: [1], writeParent: true },
+      { pacing },
+    );
+    expect(edited).toBe(true);
+    expect(result.results[0]).toMatchObject({
+      status: "imported",
+      slug: "pie-crust",
+    });
+    expect(result.parent?.relinked).toBeUndefined();
+    expect(result.warnings).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /^"trio-pie" was edited while the pages were read — its lines were not linked/,
+        ),
+      ]),
+    );
+    const pie = await getRecipe(ctx, "trio-pie");
+    expect(pie.recipe.ingredients[0].ingredient).not.toContain("/recipe/");
+    expect(pie.recipe.notes).toEqual(["Edited by hand."]);
+    /* The edit and the crust; no third commit. */
+    expect(await commitCount()).toBe(before + 2);
+  });
+
+  it("keeps a line-named link on the list across chunks of a stored recipe (review 5)", async () => {
+    await importAndCreate(ctx, `${origin}/step-pie/`, { linked: "off" });
+    const first = await importList(
+      ctx,
+      `${origin}/step-pie/`,
+      { linked: true, pick: [1, 2], limit: 1, writeParent: true },
+      { pacing },
+    );
+    expect(first.results).toEqual([
+      expect.objectContaining({ n: 1, status: "imported", slug: "pie-crust" }),
+    ]);
+    expect(first.parent?.relinked).toBe(true);
+    expect(
+      (await getRecipe(ctx, "step-pie")).recipe.ingredients[0].ingredient,
+    ).toContain("(/recipe/pie-crust)");
+    /* The next chunk reads the lines the first rewrote: the filling's link
+     * still names its line, so its pick is still the page's item 2. */
+    const second = await importList(
+      ctx,
+      `${origin}/step-pie/`,
+      { linked: true, pick: first.remaining, limit: 1, writeParent: true },
+      { pacing },
+    );
+    expect(second.results).toEqual([
+      expect.objectContaining({
+        n: 2,
+        url: `${origin}/r/apple-filling/`,
+      }),
+    ]);
+    expect(second.results[0].status).not.toBe("skipped");
+  });
+
+  it("takes a pick whose link only a stored line still names as that recipe, unfetched (review 5)", async () => {
+    await importAndCreate(ctx, `${origin}/step-pie/`, { linked: "off" });
+    await importAndCreate(ctx, `${origin}/r/pie-crust/`, {});
+    /* The dough's line linked (an earlier chunk, or by hand) in words the
+     * page's step link no longer names: off the page's list. */
+    const pie = await getRecipe(ctx, "step-pie");
+    await updateRecipe(ctx, "step-pie", {
+      ingredients: [
+        { ingredient: "1 disc [my flaky crust](/recipe/pie-crust)" },
+        ...pie.recipe.ingredients.slice(1),
+      ],
+    });
+    const listed = await inspectList(
+      ctx,
+      `${origin}/step-pie/`,
+      { pacing },
+      { linked: true },
+    );
+    expect(listed.items.map((item) => item.url)).toEqual([
+      `${origin}/r/apple-filling/`,
+    ]);
+    hits = [];
+    const before = await commitCount();
+    const result = await importList(
+      ctx,
+      `${origin}/step-pie/`,
+      {
+        linked: true,
+        pick: [{ n: 1, url: `${origin}/r/pie-crust/` }],
+        writeParent: true,
+      },
+      { pacing },
+    );
+    expect(result.results).toEqual([
+      expect.objectContaining({
+        url: `${origin}/r/pie-crust/`,
+        status: "existing",
+        slug: "pie-crust",
+      }),
+    ]);
+    expect(result.total).toBe(1);
+    expect(result.linked?.recipes[0]).toMatchObject({
+      status: "existing",
+      already: true,
+      lines: [0],
+    });
+    /* The page alone was read; nothing was written. */
+    expect(pages()).toEqual(["/step-pie/"]);
+    expect(await commitCount()).toBe(before);
+    /* A URL neither the page nor a line links is still refused unfetched. */
+    const stray = await importList(
+      ctx,
+      `${origin}/step-pie/`,
+      { linked: true, pick: [`${origin}/r/not-linked/`], writeParent: true },
+      { pacing },
+    );
+    expect(stray.results[0]).toMatchObject({ status: "skipped" });
+    expect(pages()).toEqual(["/step-pie/", "/step-pie/"]);
   });
 
   it("never writes the page's recipe when the caller sends its own lines (the form)", async () => {
@@ -516,6 +703,13 @@ describe("the batch (import-list with linked)", () => {
     for (const options of [
       { linked: true, pick: [1], term: "pies" },
       { pick: [1], parentLines: [{ ingredient: "1 egg" }] },
+      { pick: [1], writeParent: true },
+      {
+        linked: true,
+        pick: [1],
+        writeParent: true,
+        parentLines: [{ ingredient: "1 egg" }],
+      },
     ]) {
       const error = await importList(ctx, pieUrl(), options, { pacing }).catch(
         (thrown: unknown) => thrown,
@@ -576,6 +770,53 @@ describe("the not-a-recipe look", () => {
     ).toBe(false);
     /* Two amounts are a mention, not a list. */
     expect(textReadsAsRecipe("- 2 sticks butter\n- 1 hour")).toBe(false);
+  });
+
+  /* The review's pages: each a real recipe the first rule turned away. */
+  const article = (body: string) =>
+    `<html><body><article>${body}</article></body></html>`;
+  it.each([
+    [
+      "a German label over amount-last lines",
+      "<h1>Apfelkuchen</h1><h2>Zutaten</h2><ul><li>Mehl, 200 g</li><li>Zucker, 100 g</li></ul>",
+    ],
+    [
+      "a Japanese label over amount-last lines",
+      "<h1>照り焼き</h1><h3>材料（2人分）</h3><ul><li>砂糖 大さじ2</li><li>醤油 大さじ2</li></ul>",
+    ],
+    [
+      "a label with a tail over lines with no amounts",
+      "<h1>Pie</h1><h3>Ingredients for the crust</h3><ul><li>flour</li><li>butter</li><li>salt</li></ul>",
+    ],
+    [
+      "a shouted label with a serving note over amounts in words",
+      "<h1>Soup</h1><p><strong>INGREDIENTS (serves 4)</strong></p><ul><li>one cup flour</li><li>a pinch of salt</li></ul>",
+    ],
+    [
+      "an <ol> ingredient list with no label",
+      "<h1>Scones</h1><p>Lovely.</p><ol><li>2 cups flour</li><li>1 tbsp sugar</li><li>1 cup cream</li></ol>",
+    ],
+    [
+      "amounts in words with no label",
+      "<h1>Scones</h1><ul><li>one cup flour</li><li>a pinch of salt</li><li>two large eggs</li></ul>",
+    ],
+    [
+      "a directions label with a list under it",
+      "<h1>Bread</h1><h2>Directions</h2><ol><li>Mix flour and water.</li><li>Bake.</li></ol>",
+    ],
+  ])("lets through %s", (_name, body) => {
+    expect(notARecipeReason(undefined, article(body))).toBeUndefined();
+  });
+
+  it("still turns the technique page away", () => {
+    expect(notARecipeReason(undefined, pageButter())).toMatch(
+      /not sent to a model$/,
+    );
+    /* A label is a word of its own, not the start of another. */
+    expect(textReadsAsRecipe("Ingredientsandmore")).toBe(false);
+    expect(textReadsAsRecipe("材料費について")).toBe(false);
+    /* A directions label with no list under it is a heading, not steps. */
+    expect(textReadsAsRecipe("## Method\n\nWe tried three ways.")).toBe(false);
   });
 
   it("trusts a page's own recipe body, whatever its text", () => {
