@@ -41,6 +41,14 @@ export function shapesPlan(wish: Pick<Wish, "text">): boolean {
   return STRUCTURAL.has(readWish(wish.text).about);
 }
 
+/**
+ * 62j: whether a chip is a quota over the set ("2 × standard"), read from
+ * its words: it has no Must toggle — nor does the add form for one typed.
+ */
+export function countsTheSet(wish: Pick<Wish, "text">): boolean {
+  return readWish(wish.text).about === "set";
+}
+
 /** What "Run again" sends: each wish's words, kind, who set it and id. */
 export type WishToSend = Pick<Wish, "id" | "text" | "kind" | "by">;
 
@@ -256,7 +264,14 @@ export function WishChips({
       const id = `you-${top + 1}`;
       setDraft((list) => [
         ...list,
-        { id, text, kind: addKind, about: "other", by: "you" },
+        {
+          id,
+          text,
+          /* 62j review: a quota typed is never a must. */
+          kind: countsTheSet({ text }) ? "nice" : addKind,
+          about: "other",
+          by: "you",
+        },
       ]);
     }
     closeAdd();
@@ -288,6 +303,9 @@ export function WishChips({
           : draft.length === 0
             ? "None: each pick was judged by the dish alone."
             : "Must: every pick meets it. Otherwise nice to have: weighed, and a pick may miss it."}
+        {draft.some((wish) => countsTheSet(wish))
+          ? " A “2 ×” wish is how many of the picks are that kind, not something each pick meets, so it has no Must."
+          : ""}
         {given ? " This run used them as you set them." : ""}
         {proposals
           ? " Your follow-up changed the marked ones, and this run used them."
@@ -304,14 +322,17 @@ export function WishChips({
             const proposed = wish.state
               ? PROPOSED_WORDS[wish.state]
               : undefined;
-            const must = wish.kind === "must";
+            /* 62j: a quota over the set ("2 × standard") has no Must:
+             * no one pick meets it. */
+            const quota = countsTheSet(wish);
+            const must = wish.kind === "must" && !quota;
             /* 59c: a plan's meals, days, people … have no Must. */
-            const structural = mode === "plan" && shapesPlan(wish);
+            const structural = (mode === "plan" && shapesPlan(wish)) || quota;
             return (
               <li
                 key={wish.id}
                 data-testid="curator-wish"
-                data-kind={structural ? "plan" : wish.kind}
+                data-kind={quota ? "set" : structural ? "plan" : wish.kind}
                 {...(wish.state ? { "data-state": wish.state } : {})}
                 className={cn(
                   "flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border bg-background px-2 py-1",
@@ -418,10 +439,12 @@ export function WishChips({
                     )}
                     {structural && !dropped && (
                       <span
-                        data-testid="curator-wish-shapes"
+                        data-testid={
+                          quota ? "curator-wish-set" : "curator-wish-shapes"
+                        }
                         className="text-xs text-muted-foreground"
                       >
-                        shapes the plan
+                        {quota ? "of the picks" : "shapes the plan"}
                       </span>
                     )}
                     {!dropped && (
@@ -488,21 +511,22 @@ export function WishChips({
             placeholder={mode === "plan" ? "no fish" : "no dairy"}
             className="h-9 min-h-9 flex-1 basis-48"
           />
-          {(mode !== "plan" || !shapesPlan({ text: addText })) && (
-            <Button
-              type="button"
-              size="sm"
-              variant={addKind === "must" ? "default" : "outline"}
-              className="min-h-9 rounded-full"
-              aria-pressed={addKind === "must"}
-              aria-describedby={legendId}
-              onClick={() =>
-                setAddKind((kind) => (kind === "must" ? "nice" : "must"))
-              }
-            >
-              Must
-            </Button>
-          )}
+          {(mode !== "plan" || !shapesPlan({ text: addText })) &&
+            !countsTheSet({ text: addText }) && (
+              <Button
+                type="button"
+                size="sm"
+                variant={addKind === "must" ? "default" : "outline"}
+                className="min-h-9 rounded-full"
+                aria-pressed={addKind === "must"}
+                aria-describedby={legendId}
+                onClick={() =>
+                  setAddKind((kind) => (kind === "must" ? "nice" : "must"))
+                }
+              >
+                Must
+              </Button>
+            )}
           <Button type="submit" size="sm" className="min-h-9">
             Add
           </Button>

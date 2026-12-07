@@ -439,7 +439,12 @@ async function measure(
     ...(curatorCase ? { hold: true } : {}),
     ...(settings.maxTurns ? { maxTurns: settings.maxTurns } : {}),
     ...(settings.newerWebTools ? { newerWebTools: true } : {}),
-    ...(settings.intent ? { intent: settings.intent } : {}),
+    /* 62j (case y): a case's own intent over `--intent`. */
+    ...(curatorCase?.kind === "new-imports" && curatorCase.intent
+      ? { intent: curatorCase.intent }
+      : settings.intent
+        ? { intent: settings.intent }
+        : {}),
   };
   const began = Date.now();
   const runOne = (each: AgentJobSpec) =>
@@ -571,6 +576,12 @@ async function measure(
           : {}),
         /* 62e (case k2): no page read on a site that is never a recipe. */
         ...(curatorCase.noReads ? { noReads: curatorCase.noReads } : {}),
+        /* 62j (case y): the quotas, and "You have" of the ask's dish only. */
+        ...(curatorCase.groups ? { groups: curatorCase.groups } : {}),
+        ...(curatorCase.yoursNameHas
+          ? { yoursNameHas: curatorCase.yoursNameHas }
+          : {}),
+        text,
         /* 57d (case v): none of the ask's own picks again. */
         ...(parent ? { earlier: proposedUrls(parent.result.outcome) } : {}),
         /* 53f (Df3): "web search returned nothing" is its own reason. */

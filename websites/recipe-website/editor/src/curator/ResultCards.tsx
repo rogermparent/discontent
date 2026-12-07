@@ -967,6 +967,15 @@ function OnlineResults({
         {item.why && (
           <p className="text-sm text-muted-foreground">{item.why}</p>
         )}
+        {/* 62j: the quota of the ask it is held for. */}
+        {item.group && (
+          <p
+            data-testid="curator-group"
+            className="text-sm text-muted-foreground"
+          >
+            Fits “{item.group}”.
+          </p>
+        )}
         {/* 53e (De4): what the pick said it meets of the ask. */}
         {meetsWords(item.meets, item.misses) && (
           <p

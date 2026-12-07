@@ -646,6 +646,36 @@ interface CaseBase {
   unverified?: string[];
 }
 
+/**
+ * 62j (case y): one quota of a new-imports case, read on each import's
+ * name: a member names one of `nameHas` (or, with `nameLacks`, none of
+ * them), each a whole word or phrase, a plural "s" counting, once the
+ * `ignore` phrases are taken out ("takoyaki pan" names the pan, not
+ * takoyaki). Short of `count`, the answer must say "<n> of <count>
+ * <said>" (`said`: the ask's own word for the group, else `label`).
+ */
+export interface CaseGroup {
+  label: string;
+  count: number;
+  nameHas?: string[];
+  nameLacks?: string[];
+  ignore?: string[];
+  said?: string;
+  /**
+   * 62j review: the words a plain, classic name may have beside a
+   * `nameHas` / `nameLacks` word ("traditional", "danish", "octopus").
+   * With `nameHas`, a name with any other word is no member ("Chocolate
+   * Aebleskivers" is a version); with `nameLacks`, such a name is one.
+   */
+  classic?: string[];
+  /**
+   * 62j review: a member's name or description names one of these
+   * (the pan, its dish, the ball shape), so an unrelated dish is in no
+   * group.
+   */
+  mentions?: string[];
+}
+
 /** "N recipes I don't have": N held imports, none already in the bank. */
 export interface NewImportsCase extends CaseBase {
   kind: "new-imports";
@@ -681,6 +711,24 @@ export interface NewImportsCase extends CaseBase {
    * ask names. A site matches itself and its subdomains.
    */
   noReads?: string[];
+  /**
+   * 62j (case y): the ask's quotas over the set, each scored on the
+   * imports' names (`CaseGroup`): at least `count` of each, or fewer that
+   * the answer says ("1 of 2 non-standard").
+   */
+  groups?: CaseGroup[];
+  /**
+   * 62j (case y): every recipe of yours the answer's "You have" lists (the
+   * outcome's `yours`) names one of these words, whole — never panna cotta
+   * for "pan".
+   */
+  yoursNameHas?: string[];
+  /**
+   * 62j (case y): the intent this case's ask runs with, over `--intent` —
+   * Roger asked the takoyaki ask as online, and "Find … recipes that use a
+   * takoyaki pan" is guessed `mine` by the rules.
+   */
+  intent?: "online";
   /**
    * 53e (case k): what a good answer has that the scorer cannot check, in
    * words (printed with the score, never scored).
@@ -943,6 +991,71 @@ export function parseCases(json: unknown): CuratorCase[] {
       if (entry.orRecipeOf !== undefined && entry.mustUse === undefined) {
         throw new Error(`${where}: orRecipeOf goes with mustUse`);
       }
+      /* 62j (case y): the quotas, each named, counted and read one way. */
+      const groups =
+        entry.groups === undefined
+          ? undefined
+          : (() => {
+              if (!Array.isArray(entry.groups) || entry.groups.length === 0) {
+                throw new Error(`${where}: groups takes a list of groups`);
+              }
+              return entry.groups.map((raw: unknown, at: number): CaseGroup => {
+                const group = (raw ?? {}) as Record<string, unknown>;
+                const here = `${where}: group ${at + 1}`;
+                if (typeof group.label !== "string" || !group.label.trim()) {
+                  throw new Error(`${here} needs a label`);
+                }
+                if (
+                  !Number.isInteger(group.count) ||
+                  (group.count as number) < 1
+                ) {
+                  throw new Error(`${here}: count takes a whole number from 1`);
+                }
+                if (
+                  (group.nameHas === undefined) ===
+                  (group.nameLacks === undefined)
+                ) {
+                  throw new Error(`${here} takes nameHas or nameLacks`);
+                }
+                if (
+                  group.said !== undefined &&
+                  typeof group.said !== "string"
+                ) {
+                  throw new Error(`${here}: said takes the answer's word`);
+                }
+                return {
+                  label: group.label.trim(),
+                  count: group.count as number,
+                  ...(group.nameHas !== undefined
+                    ? { nameHas: words(group.nameHas, "nameHas") }
+                    : {}),
+                  ...(group.nameLacks !== undefined
+                    ? { nameLacks: words(group.nameLacks, "nameLacks") }
+                    : {}),
+                  ...(group.ignore !== undefined
+                    ? { ignore: words(group.ignore, "ignore") }
+                    : {}),
+                  ...(typeof group.said === "string" && group.said.trim()
+                    ? { said: group.said.trim() }
+                    : {}),
+                  ...(group.classic !== undefined
+                    ? { classic: words(group.classic, "classic") }
+                    : {}),
+                  ...(group.mentions !== undefined
+                    ? { mentions: words(group.mentions, "mentions") }
+                    : {}),
+                };
+              });
+            })();
+      if (
+        groups &&
+        groups.reduce((sum, group) => sum + group.count, 0) > (count as number)
+      ) {
+        throw new Error(`${where}: the groups ask for more than count`);
+      }
+      if (entry.intent !== undefined && entry.intent !== "online") {
+        throw new Error(`${where}: intent takes "online"`);
+      }
       return {
         ...base,
         kind: "new-imports",
@@ -959,6 +1072,11 @@ export function parseCases(json: unknown): CuratorCase[] {
           : {}),
         ...(entry.noReads !== undefined
           ? { noReads: words(entry.noReads, "noReads") }
+          : {}),
+        ...(groups ? { groups } : {}),
+        ...(entry.intent === "online" ? { intent: "online" as const } : {}),
+        ...(entry.yoursNameHas !== undefined
+          ? { yoursNameHas: words(entry.yoursNameHas, "yoursNameHas") }
           : {}),
         ...(entry.unscored !== undefined
           ? { unscored: words(entry.unscored, "unscored") }
@@ -1327,6 +1445,8 @@ export interface ProposedImport {
    * the answer was cut or carried none.
    */
   ingredients?: string[];
+  /** 62j review (case y): its description, from the dry run, when given. */
+  description?: string;
   /** Unknown (`undefined`) when the result was cut and carries no preview. */
   held: boolean | undefined;
 }
@@ -1419,11 +1539,23 @@ export function proposedImports(
         ? input.recipe.ingredients
         : (recipe?.ingredients ?? draft?.ingredients),
     );
+    const own =
+      tool === "recipe_create" && isObject(input.recipe)
+        ? input.recipe
+        : undefined;
+    const description = [
+      own?.description,
+      recipe?.description,
+      draft?.description,
+    ].find(
+      (value): value is string => typeof value === "string" && !!value.trim(),
+    );
     found.push({
       tool,
       ...(url ? { url } : {}),
       ...(name ? { name } : {}),
       ...(lines.length > 0 ? { ingredients: lines } : {}),
+      ...(description ? { description } : {}),
       held: heldState(call),
     });
   }
@@ -1604,6 +1736,106 @@ export function searchDownReason(outcome: unknown): string | undefined {
   return `web search returned ${junk ? `no recipe pages${typeof outcome.junk === "number" ? ` (${outcome.junk} results were not recipes)` : ""}` : "nothing"}${engines.length > 0 ? ` (down: ${engines.join(", ")})` : ""}`;
 }
 
+/** 62j: a name as case y's word tests read it: folded, "æ" as "ae". */
+function caseName(name: string): string {
+  return fold(name).replace(/æ/g, "ae");
+}
+
+/**
+ * 62j (case y): whether a name names one of `words` — each a whole word or
+ * phrase, a plural counting (`linesUse`) — once each `ignore` phrase is
+ * taken out ("Takoyaki Pan Brownie Bites" without "takoyaki pan" names no
+ * "takoyaki").
+ */
+export function namesAnyWord(
+  name: string,
+  words: readonly string[],
+  ignore: readonly string[] = [],
+): boolean {
+  let text = ` ${caseName(name).replace(/[^a-z0-9]+/g, " ")} `;
+  for (const phrase of ignore) {
+    const pattern = caseName(phrase)
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim()
+      .split(" ")
+      .join("\\s+");
+    if (pattern) {
+      text = text.replace(new RegExp(`\\b${pattern}s?\\b`, "g"), " ");
+    }
+  }
+  return words.some((word) => linesUse([text], caseName(word)));
+}
+
+/**
+ * 62j review (case y): whether a name, with its `dish` words and `ignore`
+ * phrases taken out, has only `classic` words (and numbers) left.
+ */
+function plainName(
+  name: string,
+  dish: readonly string[],
+  ignore: readonly string[],
+  classic: readonly string[],
+): boolean {
+  let text = ` ${caseName(name).replace(/[^a-z0-9']+/g, " ")} `;
+  for (const phrase of [...ignore, ...dish]) {
+    const pattern = caseName(phrase)
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim()
+      .split(" ")
+      .join("\\s+");
+    if (pattern) {
+      text = text.replace(new RegExp(`\\b${pattern}(?:e?s)?\\b`, "g"), " ");
+    }
+  }
+  const allowed = new Set(classic.map((word) => caseName(word)));
+  return text
+    .split(/\s+/)
+    .filter((word) => word && !/^\d+$/.test(word))
+    .every(
+      (word) =>
+        allowed.has(word) ||
+        allowed.has(word.replace(/s$/, "")) ||
+        allowed.has(word.replace(/es$/, "")),
+    );
+}
+
+/**
+ * 62j (case y): whether an import puts it in a case's group, by its name —
+ * and 62j review: with `classic`, a dish's name with other words is a
+ * version (the `nameLacks` group's), and with `mentions`, its name or
+ * `description` must name one of them.
+ */
+export function inCaseGroup(
+  name: string,
+  group: CaseGroup,
+  description = "",
+): boolean {
+  if (
+    group.mentions &&
+    !namesAnyWord(`${name} ${description}`, group.mentions)
+  ) {
+    return false;
+  }
+  if (group.nameHas) {
+    return (
+      namesAnyWord(name, group.nameHas, group.ignore) &&
+      (!group.classic ||
+        plainName(name, group.nameHas, group.ignore ?? [], group.classic))
+    );
+  }
+  const lacks = group.nameLacks ?? [];
+  return (
+    !namesAnyWord(name, lacks, group.ignore) ||
+    (!!group.classic &&
+      !plainName(name, lacks, group.ignore ?? [], group.classic))
+  );
+}
+
+/** Text as a regular expression's literal. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
  * Case "new-imports" (e): the run proposed exactly `count` imports
  * (`proposedImports`: a held create citing a page counts, 53a Da3), each
@@ -1633,6 +1865,12 @@ export function checkNewImports(facts: {
   orRecipeOf?: readonly string[];
   /** 62e (case k2): sites whose pages the run never reads. */
   noReads?: readonly string[];
+  /** 62j (case y): the quotas, read on the imports' names. */
+  groups?: readonly CaseGroup[];
+  /** 62j (case y): what every "You have" recipe's name names. */
+  yoursNameHas?: readonly string[];
+  /** 62j (case y): the answer, where a short quota must be said. */
+  text?: string;
   /**
    * 57d (case v): the pages the conversation's earlier run proposed: a
    * follow-up's import of one of them (by `sourceKey`) is a repeat.
@@ -1704,6 +1942,55 @@ export function checkNewImports(facts: {
   for (const url of readUrls(facts.calls)) {
     const site = siteAmong(url, facts.noReads ?? []);
     if (site) notes.push(`read ${url}: a page on ${site}, never a recipe`);
+  }
+  /* 62j (case y): each quota met, or its shortfall said. */
+  const answer = fold(facts.text ?? "");
+  for (const group of facts.groups ?? []) {
+    const members = imports.filter(
+      (item) => !!item.name && inCaseGroup(item.name, group, item.description),
+    ).length;
+    if (members >= group.count) continue;
+    const said = `${members} of ${group.count} ${fold(group.said ?? group.label)}`;
+    if (
+      !new RegExp(`(?<![a-z0-9-])${escapeRegExp(said)}(?![a-z0-9-])`).test(
+        answer,
+      )
+    ) {
+      notes.push(
+        `${members} of ${group.count} ${group.label} held, and the answer does not say “${said}”`,
+      );
+    }
+  }
+  /* 62j review (case y): a held import in none of the groups is a dish
+   * the ask did not ask for. */
+  if (facts.groups && facts.groups.length > 0) {
+    for (const item of imports) {
+      if (!item.name) continue;
+      const name = item.name;
+      if (
+        !facts.groups.some((group) =>
+          inCaseGroup(name, group, item.description),
+        )
+      ) {
+        notes.push(`“${name}” is in none of the groups`);
+      }
+    }
+  }
+  /* 62j (case y): "You have" lists only recipes of the ask. */
+  if (facts.yoursNameHas) {
+    const yours =
+      isObject(facts.outcome) && Array.isArray(facts.outcome.yours)
+        ? facts.outcome.yours
+        : [];
+    for (const row of yours) {
+      const name =
+        isObject(row) && typeof row.name === "string" ? row.name : "";
+      if (!namesAnyWord(name, facts.yoursNameHas)) {
+        notes.push(
+          `“You have” lists ${name || "a recipe"}, which names none of ${facts.yoursNameHas.map((word) => `“${word}”`).join(", ")}`,
+        );
+      }
+    }
   }
   /* 57d (case v): a new selection — none of the earlier run's picks. */
   const earlier = new Set(

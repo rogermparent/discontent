@@ -406,3 +406,67 @@ describe("WishChips on a plan (59c, Dc7)", () => {
     expect(within(add).queryByRole("button", { name: "Must" })).toBeNull();
   });
 });
+
+describe("WishChips with a quota over the set (62j)", () => {
+  const QUOTAS: Wish[] = [
+    {
+      id: "w1",
+      text: "2 × standard",
+      kind: "nice",
+      about: "set",
+      value: { op: "at least", amount: 2, item: "standard" },
+      by: "ask",
+    },
+    {
+      id: "w2",
+      text: "2 × non-standard",
+      kind: "nice",
+      about: "set",
+      value: { op: "at least", amount: 2, item: "non-standard" },
+      by: "ask",
+    },
+    { id: "w3", text: "varied", kind: "nice", about: "other", by: "ask" },
+  ];
+
+  it("shows a quota chip with no Must toggle, said in the legend", () => {
+    render(<WishChips wishes={QUOTAS} onRunAgain={() => {}} />);
+    for (const words of ["2 × standard", "2 × non-standard"]) {
+      const chip = chips().find((each) => each.textContent?.includes(words))!;
+      expect(chip.dataset.kind).toBe("set");
+      expect(within(chip).queryByRole("button", { name: /^Must:/ })).toBeNull();
+      expect(within(chip).getByTestId("curator-wish-set")).toHaveTextContent(
+        "of the picks",
+      );
+    }
+    /* A wish on each pick keeps its toggle. */
+    expect(
+      screen.getByRole("button", { name: "Must: varied" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("curator-wishes")).toHaveTextContent(
+      "A “2 ×” wish is how many of the picks are that kind, not something each pick meets, so it has no Must.",
+    );
+  });
+
+  it("offers no Must for a typed “2 × …”, and adds it as a quota (62j review)", () => {
+    const sent = vi.fn();
+    render(<WishChips wishes={QUOTAS} onRunAgain={sent} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a wish" }));
+    const add = screen.getByTestId("curator-wish-add");
+    const field = within(add).getByRole("textbox", { name: "New wish" });
+    fireEvent.change(field, { target: { value: "no dairy" } });
+    expect(within(add).getByRole("button", { name: "Must" })).toBeVisible();
+    fireEvent.change(field, { target: { value: "1 × savory" } });
+    expect(within(add).queryByRole("button", { name: "Must" })).toBeNull();
+    fireEvent.submit(field.closest("form")!);
+    const chip = chips().find((each) =>
+      each.textContent?.includes("1 × savory"),
+    )!;
+    expect(chip.dataset.kind).toBe("set");
+    fireEvent.click(runAgain());
+    expect(sent).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ text: "1 × savory", kind: "nice" }),
+      ]),
+    );
+  });
+});

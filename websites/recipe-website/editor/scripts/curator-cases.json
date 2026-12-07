@@ -443,6 +443,171 @@
         "when the pages fall short, the dish first (\"croquettes Thanksgiving recipe\") is searched for more"
       ],
       "good": "Case k's third run on 2026-12-06 (qwen3.5:9b, job 01M96Y81GXFMNRT5KF5WVW0CHA, SearXNG with Brave suspended and DuckDuckGo on a CAPTCHA): every search that led with \"Thanksgiving\" answered Wikipedia, Britannica, USA Today, history.com, calendardate.com and the almanacs; \"thanksgiving\" passed the junk check as a food word, and four of six reads went to history and calendar pages while good \"… potato croquettes\" results were never read. Good (62e): the holiday is no food word, a page about the day is never read (noReads), the dish first is searched when the pages fall short (62e review), and up to three held imports as e (none you have by page or close name), no two of one dish, each with potato in its ingredient lines. The ask says \"that I don't already have\" as x does, so `--intent auto` reads it as online."
+    },
+    {
+      "id": "y",
+      "kind": "new-imports",
+      "ask": "Find a few varied recipes that use a takoyaki and/or aebleskiver pan. Get some traditional recipes as well as non-standard ones that make the most of the pan. Find at least two standard and two non-standard recipes.",
+      "intent": "online",
+      "count": 4,
+      "minCount": 2,
+      "distinct": true,
+      "groups": [
+        {
+          "label": "traditional",
+          "count": 2,
+          "said": "standard",
+          "nameHas": [
+            "takoyaki",
+            "aebleskiver",
+            "ebelskiver",
+            "ebleskiver",
+            "pancake puffs"
+          ],
+          "ignore": [
+            "takoyaki pan",
+            "aebleskiver pan",
+            "ebelskiver pan",
+            "ebleskiver pan"
+          ],
+          "classic": [
+            "traditional",
+            "classic",
+            "authentic",
+            "original",
+            "osaka",
+            "japanese",
+            "danish",
+            "octopus",
+            "tako",
+            "ball",
+            "pancake",
+            "easy",
+            "simple",
+            "basic",
+            "homemade",
+            "best",
+            "grandma's",
+            "christmas",
+            "style",
+            "street",
+            "food",
+            "the",
+            "a",
+            "an",
+            "and",
+            "with",
+            "of",
+            "recipe",
+            "how",
+            "to",
+            "make",
+            "jam",
+            "sugar",
+            "powdered",
+            "apple",
+            "sauce",
+            "mayo",
+            "grilled",
+            "filled",
+            "fried",
+            "for"
+          ],
+          "mentions": [
+            "takoyaki",
+            "aebleskiver",
+            "ebelskiver",
+            "ebleskiver",
+            "pancake puff",
+            "pan",
+            "ball",
+            "puff"
+          ]
+        },
+        {
+          "label": "non-standard",
+          "count": 2,
+          "said": "non-standard",
+          "nameLacks": [
+            "takoyaki",
+            "aebleskiver",
+            "ebelskiver",
+            "ebleskiver",
+            "pancake puffs"
+          ],
+          "ignore": [
+            "takoyaki pan",
+            "aebleskiver pan",
+            "ebelskiver pan",
+            "ebleskiver pan"
+          ],
+          "classic": [
+            "traditional",
+            "classic",
+            "authentic",
+            "original",
+            "osaka",
+            "japanese",
+            "danish",
+            "octopus",
+            "tako",
+            "ball",
+            "pancake",
+            "easy",
+            "simple",
+            "basic",
+            "homemade",
+            "best",
+            "grandma's",
+            "christmas",
+            "style",
+            "street",
+            "food",
+            "the",
+            "a",
+            "an",
+            "and",
+            "with",
+            "of",
+            "recipe",
+            "how",
+            "to",
+            "make",
+            "jam",
+            "sugar",
+            "powdered",
+            "apple",
+            "sauce",
+            "mayo",
+            "grilled",
+            "filled",
+            "fried",
+            "for"
+          ],
+          "mentions": [
+            "takoyaki",
+            "aebleskiver",
+            "ebelskiver",
+            "ebleskiver",
+            "pancake puff",
+            "pan",
+            "ball",
+            "puff"
+          ]
+        }
+      ],
+      "yoursNameHas": [
+        "takoyaki",
+        "aebleskiver",
+        "ebelskiver",
+        "ebleskiver",
+        "pancake puffs"
+      ],
+      "unscored": [
+        "a non-standard pick is made in the pan (the scorer reads its name and description: the pan, its dish or the ball shape)",
+        "the searches include the pan's uses (\"takoyaki pan recipes\", \"what to make in an aebleskiver pan\") and a roundup of them is followed when the pages fall short"
+      ],
+      "good": "Roger's ask of 2026-12-07 (Claude, intent online, job 01M9742B6FF0CBW2Q9JZHS2N6B): the run looked for 3 (\"a few\" won over the split), judged \"at least two traditional recipes\" and \"at least two non-standard recipes using the pan creatively\" on every page, so both held takoyaki \"missed\" the second; it searched \"takoyaki or aebleskiver pan recipe\" as if the pan were a dish, read six classic takoyaki pages, and its \"You have\" was panna cotta, eggnog pancakes, Pancit Canton and Hanky Panky (the prefix \"pan\"). Good (62j): up to 4 held, at least 2 traditional takoyaki or aebleskiver and at least 2 that use the pan for something else, or fewer in a group said as \"<n> of 2 standard\" / \"<n> of 2 non-standard\" (57e); none of yours by source or close name; no two of one dish; and \"You have\" lists only takoyaki or aebleskiver recipes. Runs with intent online, as Roger's did (`intent`: the rules guess this ask as mine)."
     }
   ]
 }
