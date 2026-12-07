@@ -16,7 +16,13 @@
 //   ingredient is read from every page's lines (De3);
 // - case k (01M96Y81GXFMNRT5KF5WVW0CHA) read history, calendar and news
 //   pages about Thanksgiving: a holiday is no food word, a page about the
-//   day is junk, and the queries lead with the dish (De4).
+//   day is junk, and the subject is searched dish first too (De4).
+//
+// The 62e review's findings, each with its tests below: the preferred-site
+// filter keeps the occasion (De4-1), the dish-first query is a second
+// wording (De4-1), a title's version words stay (De2-1), a must's other
+// names and compounds (De3-1), each read given back is said, and a title
+// about the day that names a meal's part is judged with its snippet.
 //
 // A SearXNG stand-in and pages on 127.0.0.1 serve the shapes; a stand-in
 // model answers — never a real one, never a real search.
@@ -42,6 +48,9 @@ import {
   ONLINE_PICK_MEETS_SYSTEM,
   ONLINE_UNUSABLE_FREE,
   checkedConstraints,
+  constraintIngredients,
+  fitsAsked,
+  ingredientVerdict,
   pageUses,
   type OnlineOutcome,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
@@ -50,6 +59,7 @@ import {
   junkResult,
   occasionWords,
   searchSubject,
+  subjectQueries,
   withoutOccasion,
 } from "../websites/recipe-website/editor/controller/agent/intents/onlineSearch";
 import {
@@ -100,7 +110,10 @@ describe("a search title's dish without its dressing (62e, De2)", () => {
 
   it("reads case e's titles as the dish they hide, close to Roger's", () => {
     for (const [title, dish] of [
-      ["Ree's Pulled Pork Recipe | Ree Drummond | Food Network", "Pulled Pork"],
+      [
+        "Ree's Pulled Pork Recipe | Ree Drummond | Food Network",
+        "Pulled Pork Recipe",
+      ],
       [
         "Best Pulled Pork {Oven or Slow Cooker} | Belly Full",
         "Best Pulled Pork",
@@ -129,7 +142,8 @@ describe("a search title's dish without its dressing (62e, De2)", () => {
       "General Tso's Chicken",
     );
     expect(bareTitleDish("Devil's Food Cake")).toBe("Devil's Food Cake");
-    expect(bareTitleDish("Grandma's Meatloaf")).toBe("Meatloaf");
+    expect(bareTitleDish("Grandma's Pulled Pork")).toBe("Pulled Pork");
+    expect(bareTitleDish("Aunt Bee's Pulled Pork")).toBe("Pulled Pork");
     expect(bareTitleDish("Instant Pot BBQ Pulled Pork - Gimme Some Oven")).toBe(
       "Instant Pot BBQ Pulled Pork",
     );
@@ -144,6 +158,42 @@ describe("a search title's dish without its dressing (62e, De2)", () => {
     );
     /* Nothing of a dish would stay: the title's dish. */
     expect(bareTitleDish("(VIDEO)")).toBe("(VIDEO)");
+  });
+
+  it("never strips what makes a version its own (62e review, De2-1)", () => {
+    for (const title of [
+      /* An aside or a tail that names a style, a method or the dish. */
+      "Chicken Tacos (Birria Style)",
+      "Pulled Pork Recipe: Korean Style",
+      "Pulled Pork (Slow Cooker)",
+      "Chocolate Cheesecake (No Bake)",
+      "Pulled Pork That Is Slow Cooked to Perfection",
+      /* One word of a dish would stay: whole. */
+      "Pie (Apple Cranberry)",
+      "Grandma's Meatloaf",
+      /* A possessive that is no person's. */
+      "Sailor's Soup",
+      "Sailor's Fish Stew",
+    ]) {
+      expect(bareTitleDish(title), title).toBe(title);
+    }
+    /* "Pulled Pork (Slow Cooker)" is as far from your "Pulled Pork" as
+     * "Slow Cooker Pulled Pork" is (closeRecipeName's method words). */
+    for (const title of [
+      "Pulled Pork (Slow Cooker)",
+      "Slow Cooker Pulled Pork",
+      "Pulled Pork Recipe: Korean Style",
+    ]) {
+      expect(closeTo(bareTitleDish(title), bank), title).toBeUndefined();
+    }
+    /* An aside that lists either way is a choice, not a version; one that
+     * says how the page shows it says nothing of the dish. */
+    expect(bareTitleDish("Pulled Pork Recipe (Video)")).toBe(
+      "Pulled Pork Recipe",
+    );
+    expect(bareTitleDish("Pulled Pork {Stovetop or Instant Pot}")).toBe(
+      "Pulled Pork",
+    );
   });
 });
 
@@ -164,6 +214,31 @@ describe("a holiday in the ask is no food (62e, De4)", () => {
     expect(searchSubject("pulled pork")).toBe("pulled pork");
     expect(searchSubject("Thanksgiving")).toBe("Thanksgiving");
     expect(searchSubject("Christmas recipes")).toBe("Christmas recipes");
+  });
+
+  it("searches the subject as said, and its dish first as a second wording (De4-1)", () => {
+    /* A dish named for its day keeps its first query whole. */
+    expect(subjectQueries("Christmas pudding")).toEqual({
+      query: "Christmas pudding recipe",
+      best: "best Christmas pudding recipe",
+      dishFirst: "pudding Christmas recipe",
+    });
+    expect(subjectQueries("Easter bread", "braided")).toEqual({
+      query: "Easter bread recipe braided",
+      best: "best Easter bread recipe",
+      dishFirst: "bread Easter recipe braided",
+    });
+    expect(subjectQueries("Thanksgiving croquettes")).toEqual({
+      query: "Thanksgiving croquettes recipe",
+      best: "best Thanksgiving croquettes recipe",
+      dishFirst: "croquettes Thanksgiving recipe",
+    });
+    /* No occasion, or nothing but one: no second wording. */
+    expect(subjectQueries("pulled pork")).toEqual({
+      query: "pulled pork recipe",
+      best: "best pulled pork recipe",
+    });
+    expect(subjectQueries("Christmas recipes").dishFirst).toBeUndefined();
   });
 
   it("keeps a holiday out of the food words", () => {
@@ -195,6 +270,32 @@ describe("a holiday in the ask is no food (62e, De4)", () => {
       expect(junkResult(row, food), row.title).toBeUndefined();
     }
   });
+
+  it("judges a title about the day with its snippet when it names a meal's part (62e review)", () => {
+    const food = foodWords("Thanksgiving croquettes");
+    const sides = {
+      title: "The Best Thanksgiving Sides",
+      url: "https://sides.example/best-thanksgiving-sides/",
+      snippet: "Crispy potato croquettes, rolls and more.",
+    };
+    expect(junkResult(sides, food)).toBeUndefined();
+    /* Its snippet unread, it would be junk. */
+    expect(junkResult({ ...sides, snippet: "" }, food)).toBe("words");
+    expect(
+      junkResult(
+        {
+          title: "Thanksgiving Leftover Ideas",
+          url: "https://ideas.example/leftover-ideas/",
+          snippet: "Turn the mashed potatoes into croquettes.",
+        },
+        food,
+      ),
+    ).toBeUndefined();
+    /* The day alone: its snippet still unread. */
+    for (const row of DAY_ROWS) {
+      expect(junkResult(row, food), row.title).toBeDefined();
+    }
+  });
 });
 
 describe("a must's ingredient, read on every page (62e, De3)", () => {
@@ -203,6 +304,53 @@ describe("a must's ingredient, read on every page (62e, De3)", () => {
       ...checkedConstraints(["potatoes", "saltine crumbs coating"]),
     ]).toEqual([[0, ["potatoes"]]]);
     expect(pageUses({ lines: DENNIS_LINES }, ["potatoes"])).toBe(false);
+  });
+
+  it("reads a must's other names, kinds and compounds (62e review, De3-1)", () => {
+    const verdict = (constraint: string, line: string) =>
+      ingredientVerdict({ lines: [line] }, constraintIngredients(constraint)!);
+    /* Other names (43n's synonyms) and kinds: met. */
+    for (const [constraint, line] of [
+      ["chickpeas", "2 cups garbanzo beans, drained"],
+      ["chickpeas", "1 can (15 oz) chick peas, rinsed"],
+      ["shrimp", "1 lb jumbo prawns (shell on)"],
+      ["prawns", "1 lb shrimp, peeled"],
+      ["potatoes", "2 lb Yukon Gold, diced"],
+      ["potatoes", "3 russets, peeled"],
+      ["potatoes", "1 sweet potato, diced"],
+      ["butter", "4 oz butter"],
+      ["apples", "2 apples, sliced"],
+      ["tomatoes", "1 (14 oz) can diced tomatoes with juice"],
+    ]) {
+      expect(verdict(constraint, line), `${constraint}: ${line}`).toBe("uses");
+    }
+    /* A compound or a paste: the code can't say, the judge's word stands. */
+    for (const [constraint, line] of [
+      ["butter", "1/2 cup peanut butter"],
+      ["apples", "1 tbsp apple cider vinegar"],
+      ["tomatoes", "2 tbsp tomato paste"],
+    ]) {
+      expect(verdict(constraint, line), `${constraint}: ${line}`).toBe(
+        "unsure",
+      );
+      expect(pageUses({ lines: [line] }, [constraint])).toBe(false);
+      /* …so the page still counts towards enough. */
+      expect(fitsAsked({ lines: [line] }, [[constraint]])).toBe(true);
+    }
+    /* Made from it, or not named at all: a miss the code can see. */
+    for (const [constraint, line] of [
+      ["potatoes", "2 tbsp potato starch"],
+      ["chicken", "2 cups chicken broth"],
+      ["potatoes", "2 cups stuffing cubes"],
+    ]) {
+      expect(verdict(constraint, line), `${constraint}: ${line}`).toBe("lacks");
+      expect(fitsAsked({ lines: [line] }, [[constraint]])).toBe(false);
+    }
+    expect(ingredientVerdict({ lines: DENNIS_LINES }, ["potatoes"])).toBe(
+      "lacks",
+    );
+    /* No lines: the judge's. */
+    expect(ingredientVerdict({}, ["potatoes"])).toBe("unsure");
   });
 
   it("tells the judge an ingredient is met by the Ingredients alone", () => {
@@ -409,6 +557,7 @@ function standInChat(answers: Record<string, unknown>) {
 async function run(
   prompt: string,
   chat: ReturnType<typeof standInChat>["chat"],
+  preferredSites: string[] = [],
 ): Promise<{ result: AgentJobResult; records: TranscriptRecord[] }> {
   const spec: AgentJobSpec = {
     kind: "agent",
@@ -431,7 +580,7 @@ async function run(
         job,
         dir,
         testing: { allowHosts: ["127.0.0.1"] },
-        standIn: { preferredSites: [], chat },
+        standIn: { preferredSites, chat },
       }),
     { dir, mirror: null },
   );
@@ -595,6 +744,26 @@ describe("case e under a degraded search: reads that give no recipe give their p
     expect(result.text).toContain(
       "3 new “pulled pork” recipes, held for your OK:",
     );
+    /* 62e review: each read given back is said, with why. */
+    const said = JSON.stringify(historyOf(records));
+    const host = (url: string) => new URL(url).host;
+    for (const [url, name] of [
+      [supper, "Pulled Pork"],
+      [weeknight, "Easy Pulled Pork"],
+    ]) {
+      expect(said).toContain(
+        `Not counting the read of ${host(url)} against the ${ONLINE_INSPECT_MAX}: “${name}” is close to your “Pulled Pork”.`,
+      );
+    }
+    expect(said).toContain(
+      `Not counting the read of ${host(crowd)} against the ${ONLINE_INSPECT_MAX}: “Oven Pulled Pork” is close to your “Classic Pulled Pork in the Oven Recipe”.`,
+    );
+    expect(said).toMatch(
+      new RegExp(
+        `Not counting the read of ${host(story).replace(/\./g, "\\.")} against the ${ONLINE_INSPECT_MAX}: no recipe (?:name )?on the page\\.`,
+      ),
+    );
+    expect(said).not.toContain("from here each counts");
     expect(await score("e", records, result.outcome)).toEqual({
       matched: true,
       notes: [],
@@ -629,6 +798,68 @@ describe("case e under a degraded search: reads that give no recipe give their p
       ONLINE_INSPECT_MAX + ONLINE_UNUSABLE_FREE,
     );
     expect(heldUrls(records)).toEqual([]);
+    /* 62e review: four said given back, then once that no more are. */
+    const said = JSON.stringify(historyOf(records));
+    expect(said.split("Not counting the read of ")).toHaveLength(
+      ONLINE_UNUSABLE_FREE + 1,
+    );
+    expect(
+      said.split(
+        `${ONLINE_UNUSABLE_FREE} reads gave no recipe you don't have; from here each counts against the ${ONLINE_INSPECT_MAX}`,
+      ),
+    ).toHaveLength(2);
+  });
+});
+
+describe("a preferred site's pages name the day too (62e review, De4-1)", () => {
+  it("never takes a plain cookie from a preferred site for Christmas cookies", async () => {
+    /* A corpus with indexes: an empty content directory has none (F30). */
+    await createRecipe(ctx, { name: "Lemon Bars", date: 1_000 });
+    const cookie = ["2 cups flour", "1 cup butter", "1 cup sugar"];
+    const chip = await page(
+      "chip",
+      recipePage("Chocolate Chip Cookies", [...cookie, "2 cups chips"]),
+    );
+    const sugar = await page(
+      "sugar",
+      recipePage("Christmas Sugar Cookies", [...cookie, "sprinkles"]),
+    );
+    const asked = await searchOf((key) =>
+      key.endsWith("site:sallysbakingaddiction.com")
+        ? [
+            {
+              title: "Chocolate Chip Cookies - Sally's Baking Addiction",
+              url: chip,
+            },
+            {
+              title: "Christmas Sugar Cookies - Sally's Baking Addiction",
+              url: sugar,
+            },
+          ]
+        : [],
+    );
+    const { chat } = standInChat({
+      intent_online_ask: {
+        subject: "Christmas cookies",
+        count: 3,
+        constraints: [],
+      },
+    });
+    const { result, records } = await run(
+      "3 Christmas cookie recipes I don't already have",
+      chat,
+      ["sallysbakingaddiction.com"],
+    );
+    expect(result.stopReason).toBe("done");
+    /* The preferred site was searched as the ask says it. */
+    expect(asked[0]).toBe("Christmas cookies site:sallysbakingaddiction.com");
+    /* Before (62e's first cut), "Chocolate Chip Cookies" named every word
+     * of the dish ("cookies") and was read, held and — a preferred
+     * source's pick — approved without a click (53b). */
+    const read = urlsOf(records, "page_inspect");
+    expect(read).not.toContain(chip);
+    expect(read).toEqual([sugar]);
+    expect(heldUrls(records)).toEqual([sugar]);
   });
 });
 
@@ -653,7 +884,8 @@ describe("case k: the model's word is not taken for a must's ingredient (De3)", 
       ),
     );
     await searchOf((key) =>
-      key === "croquettes Thanksgiving recipe"
+      /* The subject's own query (62e review: as said, De4-1). */
+      key === "Thanksgiving croquettes recipe"
         ? [
             {
               title: "Diner Style Turkey Croquettes Recipe - Ask Chef Dennis",
@@ -702,7 +934,7 @@ describe("case k2: a holiday in the ask is no food (De4)", () => {
   const K2_ASK =
     "Find 3 Thanksgiving croquette recipes with potatoes that I don't already have";
 
-  it("reads no page about the day, searches the dish first, and holds three with potato", async () => {
+  it("reads no page about the day, searches the dish first for more, and holds three with potato", async () => {
     await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
     const bryan = await page(
       "bryan",
@@ -759,11 +991,11 @@ describe("case k2: a holiday in the ask is no food (De4)", () => {
     const asked = await searchOf((key) =>
       /^(?:best )?thanksgiving\b/i.test(key)
         ? DAY_ROWS
-        : key.startsWith("croquettes Thanksgiving recipe")
-          ? [...DAY_ROWS.slice(2), ...recipeRows].slice(0, 8)
-          : key.startsWith("best croquettes Thanksgiving recipe")
+        : !key.startsWith("croquettes Thanksgiving recipe")
+          ? []
+          : key.endsWith("#2")
             ? [ALMANAC, { title: "Potato Croquettes - Jo Cooks", url: jocooks }]
-            : [],
+            : [...DAY_ROWS.slice(2), ...recipeRows].slice(0, 8),
     );
     const { chat } = standInChat({
       intent_online_ask: {
@@ -782,15 +1014,18 @@ describe("case k2: a holiday in the ask is no food (De4)", () => {
     const { result, records } = await run(K2_ASK, chat);
     expect(result.stopReason).toBe("done");
 
-    /* Every query leads with the dish. */
-    expect(asked.length).toBeGreaterThan(0);
-    for (const query of asked) {
-      expect(query, query).not.toMatch(/^(?:best )?thanksgiving\b/i);
-    }
-    expect(asked[0]).toMatch(/^croquettes Thanksgiving recipe\b/);
+    /* 62e review (De4-1): the subject as said first, then its "best"
+     * query, both all pages about the day and dropped unread; then the
+     * dish first, as the first search for more, which finds the
+     * croquettes. */
+    expect(asked).toHaveLength(3);
+    /* (With the one must as the queries' modifier: "… recipe potatoes".) */
+    expect(asked[0]).toMatch(/^Thanksgiving croquettes recipe\b/);
+    expect(asked[1]).toBe("best Thanksgiving croquettes recipe");
+    expect(asked[2]).toMatch(/^croquettes Thanksgiving recipe\b/);
 
     /* No page about the day read; the page with no recipe gave its read
-     * back; the close one and the almanac's list never read. */
+     * back; three fit, so no later page was searched. */
     const read = urlsOf(records, "page_inspect");
     for (const row of [...DAY_ROWS, ALMANAC]) {
       expect(read).not.toContain(row.url);

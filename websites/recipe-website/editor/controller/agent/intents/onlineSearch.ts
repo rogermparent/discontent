@@ -18,7 +18,8 @@
  *   the pages read come up short (`roundupsToFollow`, Dg5);
  * - 62e (De4): read a holiday or occasion in the ask ("Thanksgiving
  *   croquettes") as no food: history, calendar and news pages about the
- *   day are junk, and the queries lead with the dish (`searchSubject`).
+ *   day are junk, and the subject is searched dish first too
+ *   (`subjectQueries`).
  *
  * The query words themselves (Dg3) are read in `online.ts`
  * (`queryTerm`), beside the constraint readings they build on.
@@ -181,17 +182,54 @@ export function withoutOccasion(text: string): string {
 }
 
 /**
- * The subject as the web searches say it (62e, De4): the dish first, then
- * the occasion — "Thanksgiving croquettes" → "croquettes Thanksgiving".
- * On 2026-12-06 SearXNG's Bing matched a query's first word, and every
- * search that led with "Thanksgiving" answered history, calendar and news
- * pages about the day. The subject itself when it names no occasion, or
- * nothing else.
+ * The subject with its dish first, then the occasion (62e, De4) —
+ * "Thanksgiving croquettes" → "croquettes Thanksgiving". On 2026-12-06
+ * SearXNG's Bing matched a query's first word, and every search that led
+ * with "Thanksgiving" answered history, calendar and news pages about the
+ * day. The subject itself when it names no occasion, or nothing else. 62e
+ * review (De4-1): a second wording, never the only one — "Christmas
+ * pudding" is a dish of its own, and "pudding Christmas" alone finds plain
+ * puddings on such an engine (`subjectQueries`).
  */
 export function searchSubject(subject: string): string {
   const dish = withoutOccasion(subject);
   if (dish === subject) return subject;
   return [dish, ...occasionWords(subject)].join(" ");
+}
+
+/** The open-web queries of an ask's subject (62e review, De4-1). */
+export interface SubjectQueries {
+  /** The subject as the ask says it: "Christmas pudding recipe". */
+  query: string;
+  /** 53g (Dg4): the second query, asked when the pages fall short. */
+  best: string;
+  /**
+   * Its dish first when the subject names an occasion: "pudding Christmas
+   * recipe". Asked as the first search for more, in place of the first
+   * query's next page (`ONLINE_MORE_SEARCHES` stays the bound).
+   */
+  dishFirst?: string;
+}
+
+/**
+ * The open-web queries of an ask's subject (62e review, De4-1): the
+ * subject as said, its "best" query, and — when it names an occasion — its
+ * dish first (`searchSubject`), a wording beside them, never instead.
+ */
+export function subjectQueries(
+  subject: string,
+  modifier?: string,
+): SubjectQueries {
+  const tail = modifier ? [modifier] : [];
+  const query = [subject, "recipe", ...tail].join(" ");
+  const dish = searchSubject(subject);
+  return {
+    query,
+    best: `best ${subject} recipe`,
+    ...(dish !== subject
+      ? { dishFirst: [dish, "recipe", ...tail].join(" ") }
+      : {}),
+  };
 }
 
 /**
@@ -248,6 +286,22 @@ const RECIPE_WORDS = new Set(
     "cocktail drink gin rum vodka whiskey whisky tequila bourbon liqueur " +
     "syrup juice tea coffee punch nog spritz bun dumpling bao receta " +
     "ricetta recette rezept"
+  )
+    .split(" ")
+    .map(stem),
+);
+
+/**
+ * 62e review: a meal's parts and gatherings, as `rowWords` gives them —
+ * no food on their own, but a title that names the day and one of them
+ * ("The Best Thanksgiving Sides") is about its food, so its snippet is
+ * read (`junkResult`).
+ */
+const MEAL_WORDS = new Set(
+  (
+    "side sides appetizer appetizers starter starters main mains entree " +
+    "entrees platter bite bites leftover leftovers feast potluck spread " +
+    "party treat treats idea ideas table"
   )
     .split(" ")
     .map(stem),
@@ -323,7 +377,9 @@ export interface SearchRow {
  * all, only the site is checked. 62e (De4): a title that names a holiday
  * ("Thanksgiving: History, Firsts, Facts and Trivia") is read without its
  * snippet — a page about the day tells of its turkey and its dinner — so
- * its title or path must name the food or a recipe word.
+ * its title or path must name the food or a recipe word; review: unless
+ * the title names a meal's part or a food beside the day ("The Best
+ * Thanksgiving Sides", `MEAL_WORDS`).
  */
 export function junkResult(
   row: SearchRow,
@@ -335,14 +391,22 @@ export function junkResult(
    * words of ours: only its site was checked. */
   if (rowWords(row.title).length === 0) return undefined;
   const path = URL.canParse(row.url) ? new URL(row.url).pathname : "";
-  const aboutDay = rowWords(row.title).some((word) =>
-    OCCASION_ROW_WORDS.has(word),
-  );
+  const wanted = new Set(food);
+  const wantedKeys = new Set(food.map(stemKey));
+  /* 62e review: a title that names the day and a meal's part or a food
+   * ("The Best Thanksgiving Sides", "Thanksgiving Leftover Ideas") is
+   * judged with its snippet, as any other. */
+  const titleWords = rowWords(row.title);
+  const aboutDay =
+    titleWords.some((word) => OCCASION_ROW_WORDS.has(word)) &&
+    !titleWords.some(
+      (word) =>
+        !OCCASION_ROW_WORDS.has(word) &&
+        (MEAL_WORDS.has(word) || wanted.has(word) || RECIPE_WORDS.has(word)),
+    );
   const words = new Set(
     rowWords(`${row.title} ${aboutDay ? "" : (row.snippet ?? "")} ${path}`),
   );
-  const wanted = new Set(food);
-  const wantedKeys = new Set(food.map(stemKey));
   for (const word of words) {
     if (wanted.has(word) || RECIPE_WORDS.has(word)) return undefined;
     if (word.length >= 5) {

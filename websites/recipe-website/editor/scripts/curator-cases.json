@@ -439,9 +439,9 @@
       ],
       "unscored": [
         "no news, history or calendar page about the day read on any other site either",
-        "the searches lead with the dish (\"croquettes Thanksgiving recipe\"), not the occasion"
+        "when the pages fall short, the dish first (\"croquettes Thanksgiving recipe\") is searched for more"
       ],
-      "good": "Case k's third run on 2026-12-06 (qwen3.5:9b, job 01M96Y81GXFMNRT5KF5WVW0CHA, SearXNG with Brave suspended and DuckDuckGo on a CAPTCHA): every search that led with \"Thanksgiving\" answered Wikipedia, Britannica, USA Today, history.com, calendardate.com and the almanacs; \"thanksgiving\" passed the junk check as a food word, and four of six reads went to history and calendar pages while good \"… potato croquettes\" results were never read. Good (62e): the holiday is no food word, a page about the day is never read (noReads), the queries lead with the dish, and up to three held imports as e (none you have by page or close name), no two of one dish, each with potato in its ingredient lines. The ask says \"that I don't already have\" as x does, so `--intent auto` reads it as online."
+      "good": "Case k's third run on 2026-12-06 (qwen3.5:9b, job 01M96Y81GXFMNRT5KF5WVW0CHA, SearXNG with Brave suspended and DuckDuckGo on a CAPTCHA): every search that led with \"Thanksgiving\" answered Wikipedia, Britannica, USA Today, history.com, calendardate.com and the almanacs; \"thanksgiving\" passed the junk check as a food word, and four of six reads went to history and calendar pages while good \"… potato croquettes\" results were never read. Good (62e): the holiday is no food word, a page about the day is never read (noReads), the dish first is searched when the pages fall short (62e review), and up to three held imports as e (none you have by page or close name), no two of one dish, each with potato in its ingredient lines. The ask says \"that I don't already have\" as x does, so `--intent auto` reads it as online."
     }
   ]
 }

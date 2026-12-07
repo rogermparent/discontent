@@ -518,14 +518,15 @@ const READ = {
 /* 58g (Dg3): with two constraints or more, the subject's query is bare
  * (before: "Thanksgiving croquettes recipe bechamel roux gravy potatoes
  * saltine crumb coating", the 19-word kind a degraded engine reads by its
- * first word); each constraint keeps its own search. 62e (De4): every
- * query leads with the dish, the occasion after it. */
-const MAIN = "croquettes Thanksgiving recipe";
-const BY_ROUX = "croquettes Thanksgiving bechamel roux gravy recipe";
-const BY_POTATO = "croquettes Thanksgiving potatoes recipe";
-const BY_SALTINE = "croquettes Thanksgiving saltine crumb coating recipe";
+ * first word); each constraint keeps its own search. */
+const MAIN = "Thanksgiving croquettes recipe";
+const BY_ROUX = "Thanksgiving croquettes bechamel roux gravy recipe";
+const BY_POTATO = "Thanksgiving croquettes potatoes recipe";
+const BY_SALTINE = "Thanksgiving croquettes saltine crumb coating recipe";
 /* The saltine search for qwen's read of k (`K_READ`). */
-const BY_SALTINE_K = "croquettes Thanksgiving saltine crumbs coating recipe";
+const BY_SALTINE_K = "Thanksgiving croquettes saltine crumbs coating recipe";
+/* 62e review (De4-1): the dish first, the first search for more. */
+const DISH_FIRST = "croquettes Thanksgiving recipe";
 
 const HAM = ["3 tbsp butter", "3/4 cup flour", "8 oz ham", "1 cup milk"];
 
@@ -1074,7 +1075,7 @@ describe("online: distinct picks that meet the ask (53e)", () => {
       turkey: ["Turkey Croquettes", ["2 cups turkey", "1 cup mashed potatoes"]],
     });
     await searchOf({
-      "croquettes Thanksgiving recipe": [
+      "Thanksgiving croquettes recipe": [
         {
           title: "Thanksgiving Leftovers: Mashed Potato Croquettes | Blog A",
           url: at.mashed,
@@ -1119,10 +1120,10 @@ describe("online: distinct picks that meet the ask (53e)", () => {
     expect(result.stopReason).toBe("done");
     expect(queries).toEqual([
       /* 58g (Dg3): bare with two constraints or more. */
-      "croquettes Thanksgiving recipe",
-      "croquettes Thanksgiving potatoes recipe",
-      "croquettes Thanksgiving saltine crumb coating recipe",
-      "best croquettes Thanksgiving recipe",
+      "Thanksgiving croquettes recipe",
+      "Thanksgiving croquettes potatoes recipe",
+      "Thanksgiving croquettes saltine crumb coating recipe",
+      "best Thanksgiving croquettes recipe",
     ]);
     /* Timed where the stand-in receives them, so one request's late
      * arrival shortens the next gap: 139 ms once under the full suite's
@@ -1393,7 +1394,7 @@ const K_READ = {
   constraints: ["bechamel or roux gravy", "potatoes", "saltine crumbs coating"],
 };
 /* 58g (Dg3): bare, as `MAIN`. */
-const K_MAIN = "croquettes Thanksgiving recipe";
+const K_MAIN = "Thanksgiving croquettes recipe";
 
 describe("the constraints read in code (53g, Dg5)", () => {
   it("reads an ingredient's constraint from the page's own lines", () => {
@@ -2134,10 +2135,12 @@ describe("the read budget (56e)", () => {
       pioneer: K_PAGES.pioneer,
       cheap: K_PAGES.cheap,
     });
-    const best = "best croquettes Thanksgiving recipe";
+    const best = "best Thanksgiving croquettes recipe";
     const asked = await pagedSearchOf({
       [K_MAIN]: partialRows(at),
-      [`${K_MAIN}#2`]: [
+      /* 62e review (De4-1): the dish first is the first search for more,
+       * in place of the open query's next page. */
+      [DISH_FIRST]: [
         {
           title: "Baked Leftover Turkey Croquettes - Skinnytaste",
           url: at.skinny,
@@ -2158,7 +2161,8 @@ describe("the read budget (56e)", () => {
     const { result, records } = await run(NICE_ASK, chat);
     expect(result.stopReason).toBe("done");
     /* Before 56e reading stopped at three pages read. */
-    expect(asked).toContain(`${K_MAIN}#2`);
+    expect(asked).toContain(DISH_FIRST);
+    expect(asked).not.toContain(`${K_MAIN}#2`);
     expect(asked).toContain(`${best}#2`);
     expect(inspected(records)).toEqual([
       at.dennis,
@@ -2189,10 +2193,12 @@ describe("the read budget (56e)", () => {
       pioneer: K_PAGES.pioneer,
       cheap: K_PAGES.cheap,
     });
-    const best = "best croquettes Thanksgiving recipe";
+    const best = "best Thanksgiving croquettes recipe";
     const asked = await pagedSearchOf({
       [K_MAIN]: partialRows(at),
-      [`${K_MAIN}#2`]: [
+      /* 62e review (De4-1): the dish first is the first search for more,
+       * in place of the open query's next page. */
+      [DISH_FIRST]: [
         {
           title: "Baked Leftover Turkey Croquettes - Skinnytaste",
           url: at.skinny,
@@ -2230,7 +2236,8 @@ describe("the read budget (56e)", () => {
     ]);
     /* 56e's `fitting` reads on as before: the musts change what is held,
      * not how far the reads go. */
-    expect(asked).toContain(`${K_MAIN}#2`);
+    expect(asked).toContain(DISH_FIRST);
+    expect(asked).not.toContain(`${K_MAIN}#2`);
     expect(asked).toContain(`${best}#2`);
     expect(inspected(records)).toEqual([
       at.dennis,
@@ -2268,7 +2275,7 @@ describe("the read budget (56e)", () => {
     const { result, records } = await run(NICE_ASK, chat);
     expect(result.stopReason).toBe("done");
     /* It searched for more, found none, and checked the three it had. */
-    expect(asked).toContain(`${K_MAIN}#2`);
+    expect(asked).toContain(DISH_FIRST);
     expect(inspected(records)).toEqual([at.dennis, at.stuffing, at.loaded]);
     expect(calls.at(-1)?.user).toContain("Pick: 3");
     /* A check orders its pages too (De3): the potato page first. */
@@ -2327,9 +2334,9 @@ describe("the read budget (56e)", () => {
       BY_ROUX,
       BY_POTATO,
       BY_SALTINE_K,
-      "best croquettes Thanksgiving recipe",
-      `${K_MAIN}#2`,
-      "best croquettes Thanksgiving recipe#2",
+      "best Thanksgiving croquettes recipe",
+      DISH_FIRST,
+      "best Thanksgiving croquettes recipe#2",
     ]);
     expect(heldUrls(records)).toEqual([at.dennis, at.stuffing, at.ham]);
   });
