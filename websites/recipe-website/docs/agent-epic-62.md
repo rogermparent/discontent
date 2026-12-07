@@ -2150,6 +2150,169 @@ Playwright and the baseline are CI's and the orchestrator's.
 - k03: `drive.sh approve` (Claude Code's curator driving) still waits for
   each import and prints the outcome.
 
+## 62m — Several links: drop them in, import them in turn, flag what needs you
+
+**Build** (Roger, 2026-12-07: "Maybe we can also have a multi-import page
+where I can just drop in a bunch of links to sequentially import and see
+the status of, signaling in the list for a user to come in and adjust when
+necessary?"): a page to paste links into, a batch that imports them one
+after another on the server, and a list that says what each became and
+which wait for the person.
+
+### Results
+
+**The seat.** `importList` takes a third source, `links` (no `url`): the
+person's own links, each read in turn as a roundup's pick is — one site at
+a time, ≥ 15 s apart, every fetch through the fetch guard, at most `limit`
+pages a call, the rest in `remaining`. Its body is
+`controller/curation/linksImport.ts` (`importLinks`); `importList.ts`
+gained only the source plumbing (the schema's `links`, the `needs-you`
+status and `needs`, `url` optional on the result, the hand-off), so 62l's
+list-page reader is untouched. Each link comes to one of:
+
+| Status         | When                                                                                                                                       | Written |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `imported`     | the page's own recipe data, no model in it, nothing partial, its slug free, no close name here                                             | yes     |
+| `existing`     | a recipe was imported from this page (by source, before any fetch; or the recipe at its slug is this page's)                               | no      |
+| `not-a-recipe` | no recipe data and nothing that reads as ingredients or directions (62a's look, before any model)                                          | no      |
+| `needs-you`    | `model` (any model reading), `several` (the page holds several recipes), `partial`, `slug-taken` (with 54a's offer), `close-name`, `video` | no      |
+| `failed`       | the fetch failed, the page answered an error, the guard refused it                                                                         | no      |
+
+**The batch** (`controller/linkBatch.ts`, its record in
+`controller/curation/linkBatchStore.ts`): `<jobs dir>/batches/<id>.json`
+holds each link's state (Waiting → Importing… → Imported / Needs you /
+Failed / Already here / Skipped), the chunk jobs and whether the person
+asked it to stop; a held link's reading sits beside it
+(`<id>.draft-<n>.json`). A driver in the editor's process runs the
+waiting links three at a time (`LINK_BATCH_CHUNK`, the roundup picker's
+chunk) as `import-list` jobs whose spec names the batch (`spec.batch`):
+the job's sink writes each row as the link begins and ends, and is asked
+before each link whether to stop. The server action hands the driver to
+`after()`, so the writes' revalidation runs when it settles (37-T26) and
+the page can be closed. A record that says running with no driver in this
+process (the editor restarted) reads back stopped, its half-read link
+waiting, for Resume.
+
+**The page.** `/import/batch` (and Start from's sixth way, **Several
+links**, in the new-recipe form): a paste box — every http(s) link pulled
+out of whatever is pasted, each page once, in order (`extractLinks`,
+`common/util/pastedLinks.ts`) — the count and the ones already here
+before anything starts, Read with (61a) and when the model reads
+(Only pages without recipe data / Every page / Never), then **Import N
+links**, which opens the batch's own page, `/import/batch/<id>`:
+
+- one summary line in a polite live region ("1 imported · 2 need you · 1
+  skipped"), the batch's state and Stop / Resume;
+- the rows, "Needs you" first and then Failed (a warning or destructive
+  left rule, chips by token), each with why: "read by qwen3.5:9b — check
+  its reading before saving", "“picker-soup” is taken by “Picker Soup” —
+  save it as “picker-soup-localhost” or another slug", "looks like “…”,
+  which you have";
+- **Open in the form** (`/new-recipe?batch=<id>&link=<n>`): the form fills
+  itself from the kept reading (the 36e picker for several recipes) under a
+  note saying where it came from, why, the offered slug and the way back;
+  saved there, the row reads Imported ("Saved from the form", found by its
+  source when the batch page loads or is shown again);
+- Retry on a failed or skipped link, Skip on a held, failed or waiting one,
+  Job links to `/jobs`.
+
+The page reads the batch every 2 s while it runs. Recent batches are
+listed on `/import/batch`, newest first, with their counts.
+
+**Attention.** The masthead's live chip has a sibling, "2 links need you"
+(`links-need-you-chip`, to `/import/batch`), from `/api/jobs/live`'s new
+`needsYou`; `/jobs` shows the same count, linked, beside "Import several
+links". `/jobs` calls a chunk a "pasted-links import" (`displayKind`
+`import-links`; the stored kind stays `import-list`) and labels it "3 pasted
+links: host/path, …".
+
+**Surfaces.** `recipes import-list --links <file|-> [--pick …] [--limit]
+[--dry-run] [--llm] [--model]` (every link in the file or stdin, at most
+50), which lists `needs-you` links with why and writes none of them; HTTP
+`/api/import-list` with `{links: [...]}` and no `url`; MCP
+`recipe_import_list` with `links` (no new tool, D4: 59 / 45). The editor's
+batch record and drafts are the editor's alone: the CLI, MCP and HTTP
+never set `batch`.
+
+**Decisions**
+
+- **Dm1 — what saves without a click, conservative.** Only a page whose
+  own recipe data the importer read, with no model in it, nothing partial,
+  its slug free and no close name here. Everything else that is a recipe is
+  held (D7). Roger to confirm.
+- **Dm2 — a close name is "Needs you", not "Already here".** Same source is
+  Already here (nothing to decide); a close name from another page
+  (`closeRecipeName`, the curator's "already have") may be another
+  version, so it is held with a link to the one you have, to save anyway
+  or Skip. Roger to confirm.
+- **Dm3 — at most 50 links a batch** (`PASTED_LINKS_MAX`); more are counted
+  and left out on the page, refused by the CLI and the seat.
+- **Dm4 — the batch is driven in the editor's process, not a job kind of
+  its own.** Each chunk is an ordinary `import-list` job (the machine
+  queue, the site's polite gap, `/jobs`, Cancel); the record holds the
+  state, the jobs the steps — as 62k's Dk3. A chunk job cancelled from
+  `/jobs` stops the batch (its link failed, the rest waiting for Resume).
+- **Dm5 — a site that refuses twice fails its links in a batch** ("left
+  alone for an hour … Retry it later"), where the CLI and MCP get them back
+  in `remaining`: a batch can't wait an hour between chunks.
+- **Dm6 — a linked or pasted page that answers an error has failed, not
+  "not a recipe".** `importPage` with `skipNonRecipe` throws `HTTP <n>`
+  before the look; this reaches 62a's linked follow too (a 404 linked page
+  now reads `failed`).
+- **Dm7 — a video is held without a reading** ("open it to import it from
+  the form"): its import is yt-dlp, its comments and possibly a picker —
+  the form's, with Open in the form filling the URL field.
+- **Dm8 — the way in is Start from's sixth way and `/jobs`, not the
+  footer.** A footer link would move every signed-in baseline; Start from
+  moves the new-recipe form's (its ways are now three a row on a wide
+  screen).
+
+**Tests.** `test/pastedLinks.test.ts` (new): links from lines, prose,
+markdown and brackets; each page once; the cap; the count line, the rows'
+order and the status words. `test/linkBatch.test.ts` (new; a loopback site,
+a fake clock for the seat, real unpaced jobs for the batch, a stand-in
+model): a clean page saved and the rest held with why (partial, several,
+not a recipe) with one commit; a taken slug held with its offer and a
+close name with the recipe you have; the model's reading held, never
+written; a video held unfetched; already here by source, unfetched; the
+cap and `remaining`; a dry run; the source refusals before any fetch; a
+sink told each start and end and stopping when asked; a batch in two chunk
+jobs read back with its drafts and its needs-you count, and not from
+another corpus; a held link saved from the form read back Imported, and
+Skip; already here at the start; Stop then Resume; a restart read back
+stopped and resumed; Retry; the CLI's `--links`; `/jobs`' kind and label.
+`playwright/tests/import-batch.spec.ts` (new): four local links pasted
+(with a repeat left out), Import, the counts and each row's state and why,
+the live-region rule, axe twice, the chip, Open in the form, Create, the
+row Imported from the form, and the batch listed. `edit-form-frame.spec`
+counts six ways and opens Several links.
+
+**Gates (local; MemAvailable 6.4–9.1 GB, through `heavy.sh`):** `pnpm
+--filter recipe-editor typecheck` clean; vitest `pastedLinks`,
+`linkBatch` and `linkedBatch` 52/52; `importList`, `jobsBoard`,
+`cliJson`, `urlGuard`, `importListFormat`, `jobStory`, `jobs`, `mcp`,
+`importModel`, `curatorHeld` and `agentTools` 240/240 after
+`jobsBoard`'s `/api/jobs/live` answer gained `needsYou: 0`; ESLint on the
+new and changed editor files clean. The export `tsc`, the full suite and
+Playwright (`import-batch.spec`, `edit-form-frame.spec`) are CI's.
+
+**Baselines.** The new-recipe form's Start from has a sixth way, so
+`new-recipe-form.png`, `new-recipe-form-overwrite.png` and
+`edit-form-mobile.png` (if it shows Start from) move; they have to be
+regenerated in Docker.
+
+**Roger to confirm**
+
+- m01: a pasted page with its own recipe data, no model, a free slug and no
+  close name saves without a click; everything else that is a recipe waits
+  for you (Dm1).
+- m02: a recipe of a close name from another page waits for you rather
+  than reading "Already here" (Dm2).
+- m03: "Several links" in Start from and `/import/batch`, linked from
+  `/jobs`; no footer link (Dm8).
+- m04: a site that refuses twice fails its links in a batch, with Retry
+  (Dm5).
+
 ## 62d — The confirm-page answers
 
 Built when Roger answers pages 60 and 61; the orchestrator reads their

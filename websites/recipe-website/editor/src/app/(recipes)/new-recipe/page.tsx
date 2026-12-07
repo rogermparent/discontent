@@ -7,6 +7,11 @@ import {
 import { jobsDirectory } from "recipe-editor/controller/jobs/location";
 import { findJob } from "recipe-editor/controller/jobs/store";
 import {
+  readLinkBatch,
+  readLinkDraft,
+} from "recipe-editor/controller/curation/linkBatchStore";
+import type { FromBatch } from "./fromBatch";
+import {
   aiModels,
   publicAiModels,
 } from "recipe-editor/controller/llm/aiModels";
@@ -26,9 +31,16 @@ function single(value: string | string[] | undefined): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** Where sign-in comes back to: the same `?job=` or `?import=`. */
-function returnTo(job?: string, importURL?: string): string {
+/** Where sign-in comes back to: the same `?job=`, `?batch=` or `?import=`. */
+function returnTo(
+  job?: string,
+  importURL?: string,
+  batch?: { id: string; link: string },
+): string {
   if (job) return `/new-recipe?job=${encodeURIComponent(job)}`;
+  if (batch) {
+    return `/new-recipe?batch=${encodeURIComponent(batch.id)}&link=${encodeURIComponent(batch.link)}`;
+  }
   if (importURL) return `/new-recipe?import=${encodeURIComponent(importURL)}`;
   return "/new-recipe";
 }
@@ -39,14 +51,20 @@ export default async function NewRecipe({
   searchParams: Promise<{
     import?: string | string[];
     job?: string | string[];
+    batch?: string | string[];
+    link?: string | string[];
   }>;
 }) {
   const params = await searchParams;
   const importURL = single(params.import);
   const jobParam = single(params.job);
+  const batchParam = single(params.batch);
+  const linkParam = single(params.link);
+  const fromBatchParams =
+    batchParam && linkParam ? { id: batchParam, link: linkParam } : undefined;
   const user = await auth();
   if (!user) {
-    return redirectToLogin(returnTo(jobParam, importURL));
+    return redirectToLogin(returnTo(jobParam, importURL, fromBatchParams));
   }
 
   /*
@@ -83,6 +101,35 @@ export default async function NewRecipe({
       };
     }
   }
+  /*
+   * `?batch=<id>&link=<n>` (62m): a pasted link its batch held for you —
+   * the form fills itself from the reading the batch kept, to adjust and
+   * save (43e1); saved, the batch's row reads Imported (by its source).
+   * A GET reads the kept draft only: nothing is fetched or written.
+   */
+  let fromBatch: FromBatch | undefined;
+  if (fromBatchParams && !jobParam && !initialState) {
+    const n = Number(fromBatchParams.link);
+    const [batch, draft] = await Promise.all([
+      readLinkBatch(jobsDirectory(), fromBatchParams.id),
+      readLinkDraft(jobsDirectory(), fromBatchParams.id, n),
+    ]);
+    const item = batch?.items.find((entry) => entry.n === n);
+    if (batch && item) {
+      fromBatch = {
+        id: batch.id,
+        n,
+        url: item.url,
+        ...(item.needs?.reason ? { reason: item.needs.reason } : {}),
+        ...(item.needs?.offer ? { offer: item.needs.offer } : {}),
+      };
+      if (draft) initialState = draft;
+    } else {
+      initialState = {
+        message: `No held link ${fromBatchParams.link} in batch "${fromBatchParams.id}" — it may have been pruned.`,
+      };
+    }
+  }
   const [vocabulary, tagPicker, modelDefault] = await Promise.all([
     readTagVocabulary(),
     readTagPicker(),
@@ -104,7 +151,11 @@ export default async function NewRecipe({
       <NewRecipeWorkspace
         initialState={initialState}
         initialJob={initialJob}
-        initialImportUrl={initialImportUrl}
+        initialImportUrl={
+          initialImportUrl ??
+          (fromBatch && !initialState ? fromBatch.url : undefined)
+        }
+        fromBatch={fromBatch}
         tagPicker={tagPicker}
         terms={vocabulary.map(({ slug, label }) => ({ slug, label }))}
         llmModel={anyReader}

@@ -1,5 +1,8 @@
+import Link from "next/link";
 import { Suspense } from "react";
+import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { auth, redirectToLogin } from "@/auth";
+import { linksNeedingYou } from "recipe-editor/controller/linkBatch";
 import {
   claudeRequested,
   llmConfig,
@@ -45,13 +48,36 @@ export default async function JobsPage({
   if (!user) {
     return redirectToLogin(`/jobs`);
   }
-  const [board, query] = await Promise.all([
+  const [board, query, needYou] = await Promise.all([
     jobsBoard({ limit: RECENT }),
     searchParams,
+    linksNeedingYou(getContentDirectory()).catch(() => undefined),
   ]);
   return (
     <PageMain>
       <PageSection maxWidth="none" grow className="mx-auto max-w-6xl">
+        {/* 62m: pasted links held for you, and the way to drop in more. */}
+        <div
+          className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2"
+          data-testid="jobs-link-batches"
+        >
+          {needYou?.count ? (
+            <Link
+              href={
+                needYou.batches.length === 1
+                  ? `/import/batch/${needYou.batches[0].id}`
+                  : "/import/batch"
+              }
+              className="inline-flex min-h-9 items-center gap-2 rounded-r-md border-l-4 border-warning bg-muted px-3 text-sm font-medium hover:bg-accent"
+            >
+              {needYou.count} pasted link
+              {needYou.count === 1 ? " needs" : "s need"} you
+            </Link>
+          ) : null}
+          <Link href="/import/batch" className="text-sm underline">
+            Import several links
+          </Link>
+        </div>
         <JobsBoard
           initial={board}
           limit={RECENT}

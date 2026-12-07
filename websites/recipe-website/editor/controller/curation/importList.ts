@@ -70,6 +70,8 @@ import type {
 } from "recipe-website-common/util/linkedRecipes";
 import type { LinkedLineMark } from "recipe-website-common/util/linkedLines";
 import type { LinkedReport } from "./linkedImport";
+import type { LinksSink, NeedsYou } from "./linksImport";
+import { PASTED_LINKS_MAX } from "recipe-website-common/util/pastedLinks";
 import { z } from "zod";
 import { fetchImageFile } from "../imageImport";
 import { isTestAllowedUrl } from "../urlGuard";
@@ -177,6 +179,11 @@ export interface InspectListResult {
 export interface ImportListDeps {
   pacing?: Pacing;
   job?: JobRun;
+  /**
+   * 62m: a batch of pasted links (`links`) tells its record what each link
+   * is doing as it goes, and is asked before each one whether to stop.
+   */
+  sink?: LinksSink;
 }
 
 /**
@@ -454,11 +461,48 @@ export const ImportListOptionsSchema = z
      * page's own recipe data.
      */
     parentLines: ParentLinesSchema.optional(),
+    /**
+     * 62m: no list page — the person's own links, imported in turn (`url`
+     * is then not given). Each is fetched through the fetch guard and the
+     * site's queue as any pick is; `pick` (positions in `links`, their
+     * URLs, or `remaining`) narrows them, and without it every link is
+     * taken. A link that needs the person — the model read it, the page
+     * holds several recipes, its slug is taken, the reading is partial, it
+     * looks like a recipe you have — is answered `needs-you` with why, and
+     * never written (D7).
+     */
+    links: z
+      .array(z.string().trim().min(1).max(2000))
+      .min(1)
+      .max(PASTED_LINKS_MAX, `At most ${PASTED_LINKS_MAX} links a batch`)
+      .optional(),
   })
-  .refine((data) => Boolean(data.pick?.length) !== Boolean(data.all), {
-    message: "Pass `pick` (positions from inspect-list) or `all` — one of them",
-    path: ["pick"],
-  })
+  .refine(
+    (data) =>
+      data.links
+        ? !(data.pick?.length && data.all)
+        : Boolean(data.pick?.length) !== Boolean(data.all),
+    {
+      message:
+        "Pass `pick` (positions from inspect-list) or `all` — one of them",
+      path: ["pick"],
+    },
+  )
+  .refine(
+    (data) =>
+      !data.links ||
+      !(
+        data.term ||
+        data.linked ||
+        data.parentLines ||
+        data.writeParent !== undefined
+      ),
+    {
+      message:
+        "`links` are pasted links — they take no `term`, `linked`, `parentLines` or `writeParent`",
+      path: ["links"],
+    },
+  )
   .refine((data) => !data.termLabel || data.term, {
     message: "`termLabel` labels the `term` — pass `term` too",
     path: ["termLabel"],
@@ -484,14 +528,18 @@ export const ImportListOptionsSchema = z
 
 export type ImportListOptions = z.infer<typeof ImportListOptionsSchema>;
 
-/** 62a: `not-a-recipe` — a linked page with no recipe on it (Da2). */
+/**
+ * 62a: `not-a-recipe` — a linked page with no recipe on it (Da2); 62m:
+ * `needs-you` — a pasted link held for the person, not written (`needs`).
+ */
 export type ImportListItemStatus =
   | "imported"
   | "existing"
   | "would-import"
   | "failed"
   | "skipped"
-  | "not-a-recipe";
+  | "not-a-recipe"
+  | "needs-you";
 
 export interface ImportListItemResult {
   /** The item's position on the list as fetched now; 0 when it is gone. */
@@ -508,6 +556,8 @@ export interface ImportListItemResult {
   suggestedTags?: string[];
   /** The local model's part (36b), whenever it was asked. */
   llm?: LlmImportInfo;
+  /** 62m, `needs-you`: why the link waits for the person, and the offer. */
+  needs?: NeedsYou;
   error?: ErrorObject["error"];
   warnings?: string[];
 }
@@ -535,11 +585,14 @@ export interface RemainingPick {
 export interface ImportListResult {
   /** The job that ran it (epic 37): `recipes jobs show <job>` has its steps. */
   job?: string;
-  url: string;
+  /** The list page; 62m: none for pasted links (`links`). */
+  url?: string;
+  /** 62m: the call imported pasted links, not a list page's. */
+  links?: true;
   title?: string;
   source?: RoundupSource;
   dryRun?: true;
-  /** Items on the list. */
+  /** Items on the list (62m: the links pasted). */
   total: number;
   /** The positions this call resolved its picks to, in order. */
   picked: number[];
@@ -922,14 +975,30 @@ export function resolvePicks(
  */
 export async function importList(
   ctx: CurationContext,
-  rawUrl: string,
+  rawUrl: string | undefined,
   rawOptions: unknown,
-  { pacing = realPacing(), job: run }: ImportListDeps = {},
+  { pacing = realPacing(), job: run, sink }: ImportListDeps = {},
 ): Promise<ImportListResult> {
   const job = jobContext(run);
   const options = parseInput(ImportListOptionsSchema, rawOptions);
-  const url = checkUrl(rawUrl);
   assertLlmMode(options.llm);
+  /* 62m: the person's own links, no list page. */
+  if (options.links) {
+    if (rawUrl) {
+      throw new ValidationError(
+        "Pass `url` (a list page) or `links` (pasted links) — not both",
+        [{ path: "links", message: "`url` given too" }],
+      );
+    }
+    const { importLinks } = await import("./linksImport");
+    return importLinks(ctx, options, new SitePacer(pacing, job), job, sink);
+  }
+  if (!rawUrl) {
+    throw new ValidationError("import-list needs a `url` or `links`", [
+      { path: "url", message: "Required" },
+    ]);
+  }
+  const url = checkUrl(rawUrl);
   /* 62a: a recipe page's linked recipes, as the list. */
   if (options.linked) {
     const { importLinked } = await import("./linkedImport");

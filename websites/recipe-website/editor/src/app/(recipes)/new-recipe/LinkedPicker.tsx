@@ -30,6 +30,8 @@ const STATUS_LABEL: Record<RoundupOutcome["status"], string> = {
   dropped: "site dropped",
   "not-attempted": "not attempted",
   "not-a-recipe": "not a recipe",
+  /* 62m: pasted links' only; a linked pick never is. */
+  "needs-you": "needs you",
 };
 
 const WHERE: Record<string, string> = {

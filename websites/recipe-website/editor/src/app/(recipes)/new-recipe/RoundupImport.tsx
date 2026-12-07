@@ -38,6 +38,8 @@ const STATUS_LABEL: Record<RoundupOutcome["status"], string> = {
   "not-attempted": "not attempted",
   /* 62a: a linked import's; a roundup's items never are. */
   "not-a-recipe": "not a recipe",
+  /* 62m: pasted links' only; a roundup's items never are. */
+  "needs-you": "needs you",
 };
 
 /**

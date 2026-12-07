@@ -131,11 +131,17 @@ export type JobSpec =
    * `linked` (62a), the recipes a recipe page links to.
    */
   | (CorpusSpec & { kind: "inspect-list"; url: string; linked?: true })
-  /** `options` as the seat's schema parsed them (`ImportListOptionsSchema`). */
+  /**
+   * `options` as the seat's schema parsed them (`ImportListOptionsSchema`).
+   * 62m: with `options.links` there is no `url`; `batch` names the editor's
+   * batch of links whose record the job writes as it goes (never set by
+   * the CLI, MCP or HTTP).
+   */
   | (CorpusSpec & {
       kind: "import-list";
-      url: string;
+      url?: string;
       options: ImportListOptions;
+      batch?: string;
     })
   /**
    * The `/new-recipe` form's import: fills the form. Since 50e it may write
@@ -514,11 +520,22 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
       spec.linked ? { linked: true } : {},
     );
   },
-  async "import-list"(spec, { ctx, job }) {
+  async "import-list"(spec, { ctx, job, dir }) {
     const { importList } = await import("../curation/importList");
     const { model: _model, ...options } = spec.options;
     void _model;
-    return importList(contextFor(spec, ctx), spec.url, options, { job });
+    /* 62m: a batch's chunk writes the batch's record as it goes. */
+    const sink = spec.batch
+      ? (await import("../curation/linkBatchStore")).linkBatchSink(
+          dir ?? jobsDirectory(),
+          spec.batch,
+          job.jobId,
+        )
+      : undefined;
+    return importList(contextFor(spec, ctx), spec.url, options, {
+      job,
+      ...(sink ? { sink } : {}),
+    });
   },
   async "form-url"(spec, { ctx, job }) {
     const { reduceRecipeImport } = await import("../formImport");
@@ -870,6 +887,12 @@ function shortUrl(url: string): string {
   }
 }
 
+/** 62m: "3 pasted links: sallysbakingaddiction.com/…, …". */
+function pastedLinksLabel(links: readonly string[]): string {
+  const shown = links.slice(0, 2).map(shortUrl).join(", ");
+  return `${links.length} pasted link${links.length === 1 ? "" : "s"}: ${shown}${links.length > 2 ? ", …" : ""}`;
+}
+
 function pastedLabel(text: string, source?: string): string {
   return `pasted text (${text.length} chars${source ? `, from ${shortUrl(source)}` : ""})`;
 }
@@ -913,6 +936,10 @@ export function jobLabel(spec: JobSpec): string {
         : agentLabel(spec.prompt, spec.continues !== undefined);
     case "linked-scan":
       return `scan ${spec.slugs?.length ? spec.slugs.join(", ") : "every recipe"} for linked recipes${spec.dryRun ? " (dry run)" : ""}`;
+    case "import-list":
+      return spec.options.links
+        ? pastedLinksLabel(spec.options.links)
+        : shortUrl(spec.url ?? "");
     case "nutrition-backfill":
       return spec.apply
         ? `add the source pages' nutrition labels${spec.limit !== undefined ? ` (at most ${spec.limit} pages)` : ""}${spec.resume ? ", resumed" : ""}`

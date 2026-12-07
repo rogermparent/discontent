@@ -46,9 +46,11 @@ const fixturesRoot = resolve(projectRoot, "playwright", "fixtures");
  * `controller/jobs/photos.ts`). `test-jobs` outlives a test and a run, so
  * without this any second reading of the same photo — a rerun, a retry,
  * `--repeat-each` — reused the first one's transcription and never showed
- * the vision step `photo-import.spec` watches (40f).
+ * the vision step `photo-import.spec` watches (40f). And (62m) the batches
+ * of pasted links: one left with a link that needs you would put its chip
+ * in every later page's masthead.
  */
-const testKeptReadingDirs = ["readings", "photos"].map((name) =>
+const testKeptReadingDirs = ["readings", "photos", "batches"].map((name) =>
   resolve(projectRoot, "test-jobs", name),
 );
 

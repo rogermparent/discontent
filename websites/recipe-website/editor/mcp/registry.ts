@@ -40,6 +40,7 @@
  * totalTime, image?}` and `fields` opts back into the rest one name at a time.
  */
 import { listLayers } from "recipe-website-common/util/shoppingChanges";
+import { PASTED_LINKS_MAX } from "recipe-website-common/util/pastedLinks";
 import {
   McpServer,
   type CallToolResult,
@@ -778,9 +779,20 @@ export function recipeToolDefinitions(
         "answer adds `linked` (each pick, and the `lines` that link them, from → to); the " +
         "page's own recipe is never written unless `writeParent: true` and it is here already " +
         '(`parent.existing`; import it first with `linked: "off"`): then its stored lines are ' +
-        "rewritten, one commit (`parent.relinked`), unless it was edited meanwhile.",
+        "rewritten, one commit (`parent.relinked`), unless it was edited meanwhile. " +
+        "`links` (no `url`, no `term` or `linked`): the person's own pasted links, no list " +
+        "page — each read in turn as a pick, `pick` optional (default every link). A page " +
+        "with its own recipe data, read by no model, its slug free and no recipe of a close " +
+        "name here is imported; anything else that is a recipe is `needs-you`, never written, " +
+        "with `needs: {code, reason, offer?, have?}` (code model, several, partial, " +
+        "slug-taken, close-name or video) — report it for the person to open in the editor.",
       inputSchema: z.strictObject({
-        url: z.string().min(1),
+        url: z.string().min(1).optional(),
+        links: z
+          .array(z.string().min(1))
+          .min(1)
+          .max(PASTED_LINKS_MAX)
+          .optional(),
         pick: z.array(ListPickSchema).max(IMPORT_LIST_MAX_PICKS).optional(),
         all: z.boolean().optional(),
         term: z.string().min(1).optional(),

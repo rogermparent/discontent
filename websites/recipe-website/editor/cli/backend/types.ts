@@ -403,9 +403,10 @@ export interface CuratorBackend {
   /**
    * Import a roundup's picks one commit each, paced 15 s per site, at most
    * `limit` per call — the rest come back as `remaining` (34f, D11).
+   * 62m: no `url` with `options.links` (pasted links).
    */
   importList(
-    url: string,
+    url: string | undefined,
     options: ImportListOptions,
     run?: SeatRun,
   ): Promise<ImportListResult>;

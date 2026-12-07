@@ -211,6 +211,21 @@ function withLlm(
 }
 
 /**
+ * 62m: a reading as the form shows it — what `/new-recipe` fills itself
+ * from when a batch's held link is opened (the 36e picker for a page with
+ * several recipes of its own, "This page" when no model read them).
+ */
+export function formDraft(
+  url: string,
+  applied: ApplyLlmResult,
+): RecipeActionState {
+  const state = withLlm(url, applied);
+  return state.recipes && applied.recipes && fromPageBatch(applied.recipes)
+    ? { ...state, fromPage: true }
+    : state;
+}
+
+/**
  * The form's import: yt-dlp for a video host, the page importer otherwise,
  * then the local model as `mode` says (epic 36, D3: `auto` unless the form's
  * "Re-read with AI even if the page has recipe data" box asked for `force`).

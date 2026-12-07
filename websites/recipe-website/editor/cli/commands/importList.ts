@@ -6,9 +6,18 @@
  * picks one commit each, 15 s apart per site, at most `--limit` per run; the
  * rest come back as `remaining`, and the same command with
  * `--pick <remaining>` continues.
+ *
+ * 62m: `import-list --links <file|->` imports pasted links (no list page)
+ * the same way; a link that needs a person is listed `needs-you` with why,
+ * and never written.
  */
+import {
+  PASTED_LINKS_MAX,
+  extractLinks,
+} from "recipe-website-common/util/pastedLinks";
 import { UsageError } from "../../controller/curation/errors";
 import type { ImportListResult, InspectListResult } from "../backend/types";
+import { readTextInput } from "../input";
 import { formatLlm, formatWarnings } from "../output";
 import {
   LLM_OPTION,
@@ -91,9 +100,34 @@ export const inspectListCommand: CommandDef<InspectListResult> = {
   },
 };
 
+/**
+ * 62m: `--links <file|->` — the links in a file or stdin, one per line or
+ * anywhere in its text, each page once (`extractLinks`, as the editor's
+ * batch page reads a paste).
+ */
+export async function linksOption(
+  fileOrDash: string,
+  read: (
+    fileOrDash: string,
+    options: { what: string },
+  ) => Promise<string> = readTextInput,
+): Promise<string[]> {
+  const text = await read(fileOrDash, { what: "the links, one per line" });
+  const { links, over } = extractLinks(text);
+  if (links.length === 0) {
+    throw new UsageError(`--links: no http(s) links in ${fileOrDash}.`);
+  }
+  if (over > 0) {
+    throw new UsageError(
+      `--links: ${links.length + over} links — at most ${PASTED_LINKS_MAX} a batch. Split the file.`,
+    );
+  }
+  return links;
+}
+
 export const importListCommand: CommandDef<ImportListResult> = {
   name: "import-list",
-  usage: `recipes import-list <url> (--pick 1,3,5-7|<url>,… | --all) [--term <slug> [--term-label L]] [--limit 1-6] [--dry-run] ${LLM_USAGE} ${MODEL_USAGE} [--verbose]`,
+  usage: `recipes import-list (<url> (--pick 1,3,5-7|<url>,… | --all) [--term <slug> [--term-label L]] | --links <file|-> [--pick 1,3|<url>,…]) [--limit 1-6] [--dry-run] ${LLM_USAGE} ${MODEL_USAGE} [--verbose]`,
   options: {
     pick: { type: "string" },
     all: { type: "boolean" },
@@ -101,33 +135,56 @@ export const importListCommand: CommandDef<ImportListResult> = {
     "term-label": { type: "string" },
     limit: { type: "string" },
     "dry-run": { type: "boolean" },
+    /* 62m: pasted links, no list page. */
+    links: { type: "string" },
     ...LLM_OPTION,
     ...MODEL_OPTION,
     ...VERBOSE_OPTION,
   },
   write: true,
   async run({ backend, positionals, options }) {
+    const linksFile = stringOption(options, "links");
     const url = positionals[0];
-    if (!url) throw new UsageError("import-list needs a URL.");
     const pickFlag = stringOption(options, "pick");
     const all = booleanOption(options, "all");
-    if (Boolean(pickFlag) === all) {
-      throw new UsageError(
-        "import-list needs --pick <positions> (from inspect-list) or --all — one of them.",
-      );
-    }
     const limitFlag = stringOption(options, "limit");
     const limit = numberOption(options, "limit");
     if (limitFlag !== undefined && (!Number.isInteger(limit) || limit! < 1)) {
       throw new UsageError(`--limit takes a positive whole number.`);
+    }
+    const llm = llmOption(options);
+    const model = modelOption(options);
+    if (linksFile !== undefined) {
+      if (url) {
+        throw new UsageError(
+          "import-list takes a list page's <url> or --links — not both.",
+        );
+      }
+      if (all || stringOption(options, "term")) {
+        throw new UsageError(
+          "--links imports every link (or --pick's): no --all or --term.",
+        );
+      }
+      return backend.importList(undefined, {
+        links: await linksOption(linksFile),
+        ...(pickFlag ? { pick: parsePicks(pickFlag) } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+        ...(booleanOption(options, "dry-run") ? { dryRun: true } : {}),
+        ...(llm ? { llm } : {}),
+        ...(model ? { model } : {}),
+      });
+    }
+    if (!url) throw new UsageError("import-list needs a URL (or --links).");
+    if (Boolean(pickFlag) === all) {
+      throw new UsageError(
+        "import-list needs --pick <positions> (from inspect-list) or --all — one of them.",
+      );
     }
     const termLabel = stringOption(options, "term-label");
     const term = stringOption(options, "term");
     if (termLabel && !term) {
       throw new UsageError("--term-label labels the --term: pass --term too.");
     }
-    const llm = llmOption(options);
-    const model = modelOption(options);
     return backend.importList(url, {
       ...(pickFlag ? { pick: parsePicks(pickFlag) } : { all: true }),
       ...(term ? { term } : {}),
@@ -147,8 +204,12 @@ export const importListCommand: CommandDef<ImportListResult> = {
       (entry) => entry.status !== "existing" && entry.status !== "skipped",
     ).length;
     const term = result.term;
+    /* 62m: the links that wait for a person — never written. */
+    const needYou = result.results.filter(
+      (entry) => entry.status === "needs-you",
+    ).length;
     return [
-      `${result.dryRun ? "dry run: " : ""}${result.title ?? result.url} — ${attempted} attempted, ${result.remaining.length} remaining (${result.total} on the list)`,
+      `${result.dryRun ? "dry run: " : ""}${result.links ? "pasted links" : (result.title ?? result.url)} — ${attempted} attempted, ${result.remaining.length} remaining (${result.total} ${result.links ? "links" : "on the list"})`,
       result.reason ? `no list: ${result.reason}` : undefined,
       ...result.results.flatMap((entry) => [
         [
@@ -161,9 +222,16 @@ export const importListCommand: CommandDef<ImportListResult> = {
         ]
           .filter(Boolean)
           .join("  "),
+        /* 62m: why it waits, and the slug it could take. */
+        entry.needs
+          ? `      needs you: ${entry.needs.reason}${entry.url !== entry.name ? `  ${entry.url}` : ""}`
+          : undefined,
         /* 39a: which model read this item, when one was asked. */
         formatLlm(entry.llm, "      "),
       ]),
+      needYou > 0
+        ? `${needYou} link${needYou === 1 ? " needs" : "s need"} you — nothing written for ${needYou === 1 ? "it" : "them"}; import ${needYou === 1 ? "it" : "each"} from the editor's form (recipes import <url> --dry-run shows the reading)`
+        : undefined,
       ...result.results.flatMap((entry) => formatWarnings(entry.warnings)),
       result.remaining.length > 0
         ? `remaining: ${result.remaining.map((pick) => pick.n).join(",")} — run again with --pick ${result.remaining.map((pick) => pick.url).join(",")}`
