@@ -36,6 +36,7 @@ import {
   ASK_SYSTEM_PROMPT,
 } from "../websites/recipe-website/editor/controller/ask/prompt";
 import {
+  hasNegation,
   repairOr,
   wordStem,
 } from "../websites/recipe-website/editor/controller/ask/keepWords";
@@ -727,6 +728,113 @@ describe("groundAnswer keeps the question's words (62c)", () => {
     ).toMatchObject({
       ok: true,
       target: { page: "search", label: "Search: tag:drink ingredient:lime" },
+    });
+  });
+
+  it("still checks what it adds when the answer's own free words don't all meet one recipe (62c review)", () => {
+    /* "smoky lime" meets no recipe with both words, so each addition is
+       checked as the search reads free words: any one of them. tag:gin
+       keeps the Gin and Tonic (its lime wedge); tag:cookies would leave
+       nothing, so it stays out. */
+    expect(
+      groundAnswer(
+        { page: "search", q: "smoky lime" },
+        vocabulary,
+        "smoky lime gin cookies",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: { page: "search", label: "Search: smoky lime tag:gin" },
+    });
+    /* An answer that finds nothing either way gains nothing. */
+    expect(
+      groundAnswer(
+        { page: "search", q: "smoky ingredient:rum" },
+        vocabulary,
+        "smoky rum cocktail with lime",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: { page: "search", label: "Search: smoky ingredient:rum" },
+    });
+  });
+
+  it("prefers a narrower term with a record, which opens /search on its card (62c review, Dc1)", async () => {
+    await createTerm(ctx, { label: "Christmas Cookies", parent: "christmas" });
+    await createRecipe(ctx, {
+      name: "Gingerbread Cookies",
+      /* A carried-only tag that places more of the words. */
+      tags: ["christmas-cookies", "christmas-molasses-cookies"],
+      ingredients: ["1/2 cup molasses", "3 cups flour"],
+      date: 7_000,
+    });
+    await reread();
+    expect(
+      groundAnswer(
+        { page: "tag", slug: "christmas" },
+        vocabulary,
+        "christmas molasses cookies",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: {
+        page: "search",
+        label: "Search: tag:christmas-cookies molasses",
+      },
+    });
+  });
+
+  it("tries at most ASK_KEEP_WORDS dropped words", () => {
+    expect(
+      groundAnswer(
+        { page: "tag", slug: "cookies" },
+        vocabulary,
+        "cookies alpha bravo charlie delta echo foxtrot golf hotel india juliet",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: {
+        page: "tag",
+        label:
+          "Tag: Cookies (no match for alpha, bravo, charlie, delta, echo, foxtrot, golf and hotel)",
+      },
+    });
+  });
+
+  it("reads no-bake and free-range as compounds, not negations (62c review)", async () => {
+    expect(hasNegation("no-bake cookies")).toBe(false);
+    expect(hasNegation("free-range egg salad")).toBe(false);
+    expect(hasNegation("gluten-free cookies")).toBe(true);
+    expect(hasNegation("sugar free cookies")).toBe(true);
+    expect(
+      groundAnswer(
+        { page: "tag", slug: "salad" },
+        vocabulary,
+        "free-range egg salad",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: {
+        page: "search",
+        label: "Search: tag:salad egg (no match for range)",
+      },
+    });
+    await createRecipe(ctx, {
+      name: "No-Bake Cookies",
+      tags: ["cookies"],
+      ingredients: ["2 cups oats"],
+      date: 7_000,
+    });
+    await reread();
+    expect(
+      groundAnswer(
+        { page: "tag", slug: "cookies" },
+        vocabulary,
+        "no-bake cookies",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: { page: "search", label: "Search: tag:cookies bake" },
     });
   });
 

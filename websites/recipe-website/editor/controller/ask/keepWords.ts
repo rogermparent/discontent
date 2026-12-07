@@ -18,11 +18,12 @@
  *    back, as `ingredient:<word>`, and any other word stays out (Dc6).
  *
  * Nothing added may empty the page: each addition is checked against the
- * corpus (`anyMatch`, stricter than the search itself, which ranks free
- * words rather than requiring each), and a word that would is left out
- * (`missed`, Dc3; the label names it for a tag page's answer). A question with a negation ("without nuts",
- * "gluten free") is left as the model answered it: putting its words back
- * as wanted would say the opposite (Dc4).
+ * corpus (`matching`: every free word required when the answer passes that
+ * way, else any one, as the search's `suggest` reads them), and a word that
+ * would is left out (`missed`, Dc3; the label names it for a tag page's
+ * answer). A question with a negation ("without nuts", "gluten-free", not
+ * "no-bake") is left as the model answered it: putting its words back as
+ * wanted would say the opposite (Dc4).
  *
  * `repairOr` is the other half (Dc5): the query language ORs only filter
  * terms — a bare word in an OR is dropped from it and becomes required free
@@ -57,6 +58,9 @@ export const ASK_STOPWORDS: ReadonlySet<string> = new Set(
     "really very just also maybe there here them they then so as if"
   ).split(" "),
 );
+
+/** Dropped words tried at most per Ask, in the question's order. */
+export const ASK_KEEP_WORDS = 8;
 
 /** Words that turn what follows around: the backstop leaves the answer be. */
 const NEGATIONS: ReadonlySet<string> = new Set([
@@ -114,7 +118,9 @@ export function contentWords(question: string): Word[] {
   const seen = new Set<string>();
   const out: Word[] = [];
   for (const word of rawWords(question)) {
-    if (ASK_STOPWORDS.has(word) || /^\d+$/.test(word)) continue;
+    /* A negation word that got this far is half a compound ("no-bake"). */
+    if (ASK_STOPWORDS.has(word) || NEGATIONS.has(word) || /^\d+$/.test(word))
+      continue;
     const stem = wordStem(word);
     if (seen.has(stem)) continue;
     seen.add(stem);
@@ -123,15 +129,28 @@ export function contentWords(question: string): Word[] {
   return out;
 }
 
-/** "without nuts", "gluten-free", "not spicy". */
+/**
+ * "without nuts", "sugar free", "gluten-free", "not spicy" — but not a
+ * compound that only starts with one: "no-bake", "free-range".
+ */
 export function hasNegation(question: string): boolean {
-  return rawWords(question).some((word) => NEGATIONS.has(word));
+  return fold(question)
+    .split(/\s+/)
+    .some((token) => {
+      const parts = rawWords(token);
+      if (parts.length === 0) return false;
+      /* A hyphenated compound negates only as "<x>-free". */
+      if (parts.length > 1 && /\p{L}-\p{L}/u.test(token)) {
+        return parts[parts.length - 1] === "free";
+      }
+      return parts.some((part) => NEGATIONS.has(part));
+    });
 }
 
 /** A name's content stems: "Mac and Cheese" is mac, cheese. */
 function nameStems(name: string): string[] {
   return rawWords(name)
-    .filter((word) => !ASK_STOPWORDS.has(word))
+    .filter((word) => !ASK_STOPWORDS.has(word) && !NEGATIONS.has(word))
     .map(wordStem);
 }
 
@@ -277,23 +296,88 @@ export function repairOr(q: string, vocabulary: AskVocabulary): RepairedOr {
 
 // --- the corpus check ----------------------------------------------------------
 
+/** `fieldMatches`' words: folded, split at anything not a letter or digit. */
+function hayWords(text: string): string[] {
+  return fold(text)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
 /**
- * Does any recipe answer `q`? Every free word required (the search only
- * ranks by them, so this never says yes where it would say no).
+ * The corpus as the check reads it, folded once per Ask (the 62c review: a
+ * fold of every line per word cost ~46 ms a word on the real corpus).
  */
-function anyMatch(q: string, vocabulary: AskVocabulary): boolean {
-  const { text, filter } = parseQuery(q);
-  const words = rawWords(text);
-  return vocabulary.recipes.some((recipe) => {
-    if (!matchesFilter(recipe, filter, vocabulary.resolver)) return false;
-    const fields = [
+interface CheckCorpus {
+  /** Each recipe's distinct words: name, description, tags, ingredients. */
+  words: ReadonlyArray<readonly string[]>;
+  /** Every distinct word of an ingredient line. */
+  ingredientWords: readonly string[];
+  /** The recipes a free word meets (a word start, `fieldMatches`' rule). */
+  hits(word: string): ReadonlySet<number>;
+}
+
+function checkCorpus(vocabulary: AskVocabulary): CheckCorpus {
+  const ingredientWords = new Set<string>();
+  const words = vocabulary.recipes.map((recipe) => {
+    const own = new Set<string>();
+    for (const field of [
       recipe.name,
       recipe.description ?? "",
       ...(recipe.tags ?? []),
-      ...(recipe.ingredients ?? []),
-    ];
-    return words.every((word) =>
-      fields.some((field) => field && fieldMatches(field, word)),
+    ]) {
+      for (const word of hayWords(field)) own.add(word);
+    }
+    for (const line of recipe.ingredients ?? []) {
+      for (const word of hayWords(line)) {
+        own.add(word);
+        ingredientWords.add(word);
+      }
+    }
+    return [...own];
+  });
+  const cache = new Map<string, Set<number>>();
+  return {
+    words,
+    ingredientWords: [...ingredientWords],
+    hits(word) {
+      let found = cache.get(word);
+      if (!found) {
+        found = new Set<number>();
+        words.forEach((own, index) => {
+          if (own.some((each) => each.startsWith(word))) found?.add(index);
+        });
+        cache.set(word, found);
+      }
+      return found;
+    },
+  };
+}
+
+/**
+ * The recipes (by index) that answer `q`, from `pool` when given. Strict:
+ * every free word required. Lenient: any one of them, as the search's
+ * `suggest` does (`searchIndex.ts`) — the reading a query whose free words
+ * don't all meet one recipe is checked by, so a check is never skipped.
+ */
+function matching(
+  q: string,
+  vocabulary: AskVocabulary,
+  corpus: CheckCorpus,
+  strict: boolean,
+  pool?: readonly number[],
+): number[] {
+  const { text, filter } = parseQuery(q);
+  const words = hayWords(text).map((word) => corpus.hits(word));
+  const indexes = pool ?? vocabulary.recipes.map((_, index) => index);
+  return indexes.filter((index) => {
+    if (words.length > 0) {
+      const meets = (hits: ReadonlySet<number>) => hits.has(index);
+      if (strict ? !words.every(meets) : !words.some(meets)) return false;
+    }
+    return matchesFilter(
+      vocabulary.recipes[index],
+      filter,
+      vocabulary.resolver,
     );
   });
 }
@@ -400,7 +484,10 @@ export function keepQuestionWords(
   const words = contentWords(question);
   const questionStems = new Set(words.map((word) => word.stem));
   let covered = coveredStems(q, vocabulary);
-  let leftover = words.filter((word) => !covered.has(word.stem));
+  /* At most `ASK_KEEP_WORDS` words are tried (a 300-character question). */
+  let leftover = words
+    .filter((word) => !covered.has(word.stem))
+    .slice(0, ASK_KEEP_WORDS);
   if (leftover.length === 0) return unchanged;
 
   let used: Set<string> | undefined;
@@ -408,10 +495,26 @@ export function keepQuestionWords(
     if (!used) used = usedTerms(vocabulary);
     return used.has(slug);
   };
-  /* Whether the corpus answers the query as it stands: when it doesn't
-     (strictly), there is nothing to protect, so nothing is checked. */
-  const checks = anyMatch(q, vocabulary);
-  const keeps = (next: string) => !checks || anyMatch(next, vocabulary);
+  /* Every addition must leave a recipe (Dc3). Strictly — every free word
+     required — when the answer as it stands passes that way; else as the
+     search reads free words, any one of them (the 62c review: a check is
+     never skipped). A strict append only narrows, so it is checked against
+     the recipes that still answer. */
+  const corpus = checkCorpus(vocabulary);
+  let pool = matching(q, vocabulary, corpus, true);
+  const strict = pool.length > 0;
+  const keeps = (next: string, append: boolean): boolean => {
+    const found = matching(
+      next,
+      vocabulary,
+      corpus,
+      strict,
+      strict && append ? pool : undefined,
+    );
+    if (found.length === 0) return false;
+    if (strict) pool = found;
+    return true;
+  };
   let current = q;
   const refresh = () => {
     covered = coveredStems(current, vocabulary);
@@ -423,7 +526,11 @@ export function keepQuestionWords(
     if (leftover.length === 0) break;
     const leftStems = new Set(leftover.map((word) => word.stem));
     const ownNames = termNames(vocabulary, slug);
-    let best: { slug: string; places: number; depth: number } | undefined;
+    /* A term with a record first: only it opens /search on its card
+       (`subjectOf`); then most dropped words placed, then deepest. */
+    let best:
+      | { slug: string; record: boolean; places: number; depth: number }
+      | undefined;
     for (const candidate of vocabulary.model.terms.keys()) {
       if (candidate === slug) continue;
       const names = termNames(vocabulary, candidate).filter((stems) =>
@@ -443,17 +550,19 @@ export function keepQuestionWords(
       if (!below && !holdsName) continue;
       if (!isUsed(candidate)) continue;
       const depth = vocabulary.model.ancestors(candidate).length;
-      if (
+      const record = !!vocabulary.model.terms.get(candidate)?.record;
+      const better =
         !best ||
-        places > best.places ||
-        (places === best.places && depth > best.depth)
-      ) {
-        best = { slug: candidate, places, depth };
-      }
+        (record !== best.record
+          ? record
+          : places !== best.places
+            ? places > best.places
+            : depth > best.depth);
+      if (better) best = { slug: candidate, record, places, depth };
     }
     if (!best) continue;
     const next = retag(current, slug, best.slug, vocabulary);
-    if (!keeps(next)) continue;
+    if (!keeps(next, false)) continue;
     current = next;
     refresh();
   }
@@ -481,7 +590,7 @@ export function keepQuestionWords(
     if (!stems.every((stem) => leftStems.has(stem))) continue;
     if (placed.has(slug) || !isUsed(slug)) continue;
     const next = withAtom(current, `tag:${slug}`);
-    if (!keeps(next)) continue;
+    if (!keeps(next, true)) continue;
     current = next;
     for (const up of vocabulary.model.ancestors(slug)) placed.add(up);
     leftover = leftover.filter((word) => !stems.includes(word.stem));
@@ -493,9 +602,9 @@ export function keepQuestionWords(
      page (Dc3). */
   const missed: string[] = [];
   for (const { word } of leftover) {
-    const atom = freeWords ? word : ingredientAtom(word, vocabulary);
+    const atom = freeWords ? word : ingredientAtom(word, corpus);
     const next = atom ? withAtom(current, atom) : undefined;
-    if (next && keeps(next)) current = next;
+    if (next && keeps(next, true)) current = next;
     else missed.push(word);
   }
   return { q: current, missed, changed: current !== q };
@@ -503,20 +612,16 @@ export function keepQuestionWords(
 
 /**
  * `ingredient:<word>` when some recipe's ingredient line has the word (as
- * typed, else without a plural "s"), the spelling that line matches.
+ * typed, else without a plural "s") at a word start, `fieldMatches`' rule,
+ * in the spelling that line matches.
  */
-function ingredientAtom(
-  word: string,
-  vocabulary: AskVocabulary,
-): string | undefined {
+function ingredientAtom(word: string, corpus: CheckCorpus): string | undefined {
   const spellings = [word];
   if (word.length > 3 && /[^su]s$/.test(word))
     spellings.push(word.slice(0, -1));
   for (const spelling of spellings) {
-    const known = vocabulary.recipes.some((recipe) =>
-      (recipe.ingredients ?? []).some((line) => fieldMatches(line, spelling)),
-    );
-    if (known) return `ingredient:${spelling}`;
+    if (corpus.ingredientWords.some((each) => each.startsWith(spelling)))
+      return `ingredient:${spelling}`;
   }
   return undefined;
 }

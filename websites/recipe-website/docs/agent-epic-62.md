@@ -163,8 +163,10 @@ goes back in three steps, each checked against the corpus:
 A `tag` answer whose query is still one tag stays a tag page (the narrower
 one, when step 1 moved it); otherwise it becomes a `search`. The search
 page handles `tag:<slug> <words>`: `subjectOf` (`searchView.ts`) reads only
-the `tag:` terms, so the page opens on the term card and the free words
-narrow its results.
+the `tag:` terms, so the page opens on the term's card — when the term has
+a record and the query's tags lie on one line of the tree — and the free
+words narrow its results. `tag:christmas tag:cookies molasses` is two
+lines: a filtered search with no card.
 
 **Decisions**
 
@@ -173,9 +175,11 @@ narrow its results.
   word, and that is either below the answered tag or has a name holding the
   answered tag's name (so Christmas Cookies wins over Christmas whether it
   sits under `christmas` or under `cookies`); some recipe must carry it (or
-  a term below it). Most dropped words placed, then deepest, wins. Without
-  one, the molasses case reads `tag:christmas tag:cookies molasses` (step
-  2's `tag:cookies`).
+  a term below it). A term with a record wins first (review: only a recorded
+  term gets the card on `/search`, `subjectOf`), then most dropped words
+  placed, then deepest. Without one, the molasses case reads
+  `tag:christmas tag:cookies molasses` (step 2's `tag:cookies`): a filtered
+  search, no card.
 - **Dc2 — a word that names a term is a tag; any other word stays free
   text, as typed.** Free text can't bridge a plural ("drinks" never matches
   the tag `drink`), so a term's name becomes the term. Only terms with a
@@ -184,12 +188,24 @@ narrow its results.
 - **Dc3 — nothing put back may empty the page.** Each addition is checked
   with every free word required (stricter than the search, which ranks free
   words with `suggest`), and a word that would leave nothing is left out and
-  named in the label: `Tag: Cookies (no match for saffron)`. When the
-  answer's own query finds nothing by that check, nothing is checked. The
-  label names left-out words only for a `tag` answer (Dc6).
+  named in the label: `Tag: Cookies (no match for saffron)`. The check is
+  never skipped (review): when the answer's own free words don't all meet
+  one recipe, each addition is checked as the search reads them — any one
+  free word and every filter term — so `smoky lime` gains `tag:gin` (the Gin
+  and Tonic's lime) but not `tag:cookies`; an answer that finds nothing
+  either way gains nothing. The label names left-out words only for a `tag`
+  answer (Dc6). At most `ASK_KEEP_WORDS` (8) dropped words are tried. The
+  corpus is folded once per Ask (each recipe's distinct words, the
+  ingredient lines' words, a per-word hit set) and a strict addition is
+  checked only against the recipes still answering, after the review
+  measured ~46 ms a word when every line was folded per word.
 - **Dc4 — a negation leaves the answer alone.** "without", "no", "not",
-  "except", "excluding", "minus", "free" ("gluten-free"), "don't"…: putting
-  "butter" back into "cookies without butter" would say the opposite.
+  "except", "excluding", "minus", "free" ("sugar free", "gluten-free"),
+  "don't"…: putting "butter" back into "cookies without butter" would say
+  the opposite. A hyphenated compound is a negation only as "<x>-free":
+  "no-bake" and "free-range" are not, and their "no"/"free" half is no
+  content word ("no-bake cookies" on the Cookies page → `tag:cookies
+bake`).
 - **Dc5 — a bare word beside an OR** (`repairOr`, before grounding): a
   tag's name or alias becomes `tag:<slug>`; a recipe's slug is dropped
   with its OR (conservative: opening that one recipe would throw the rest of
@@ -217,7 +233,10 @@ plurals, aliases, a parent's name), "gin sours" on the Sour page, answers
 that keep their words untouched (`ingredient:` included, context words
 left out unnamed) and `make` untouched, a `search` answer gaining a term
 and a known ingredient (a plural finding its singular line) and losing one
-that would empty it, unnamed (Dc6), three negations, the OR repairs (with
+that would empty it, unnamed (Dc6), the check when the answer's free words
+don't all meet one recipe, a recorded narrower term beating a carried-only
+one that places more words, the eight-word cap, "no-bake" and
+"free-range" as compounds, three negations, the OR repairs (with
 "smoky" left out), the stems, the prompt's rules, and F30: an empty
 content directory read without creating anything, a tag refused and a
 search grounded as given.
