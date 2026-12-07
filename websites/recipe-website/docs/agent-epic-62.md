@@ -1550,7 +1550,7 @@ Branch `agent/62j-set-quotas`. Code in the new
 `controller/agent/intents/onlineSets.ts` (pure), `online.ts`, `wishes.ts`,
 `src/curator/WishChips.tsx` and `ResultCards.tsx`. The case and its scorer
 are in `scripts/curator-cases.json`, `agentMeasure.ts` and
-`agent-measure.ts`. Tests are in `test/curatorOnlineQuotas.test.ts` (new, 22) and `curatorCases.test.ts`.
+`agent-measure.ts`. Tests are in `test/curatorOnlineQuotas.test.ts` (new, 22; 28 after the review) and `curatorCases.test.ts`.
 
 **What changed**
 
@@ -1747,10 +1747,123 @@ left to CI.
   every online search.
 - Open:
   - a follow-up ("2 more") keeps its chips' quotas but reads no new
-    split. Quotas carried into a follow-up cap its count as above;
-  - the equipment dish list is small (takoyaki, aebleskiver and its
-    spellings, a pie iron's pies). Any other pan's qualifier is its dish
-    ("waffle" of "waffle iron").
+    split; its quotas are shared over its count (Dj9);
+  - the equipment list is a known list (Dj6-1); a pan not on it is read
+    as before 62j.
+
+### Review fixes
+
+The review of `36612540` found two blockers and six more. The rule
+throughout: when unsure, behave as main did (no split, no group, no
+equipment). Each is fixed with tests in `curatorOnlineQuotas.test.ts`
+(now 28) and `curatorWishChips.test.tsx` (2 more).
+
+1. **`splitCount` misfired (blocker).**
+   - A part before a colon, or before a comma when the parts after it
+     add up to no more than it (or it ends in a recipe noun they don't),
+     states the total and is no group (`statesTotal`). "Find 3 dessert
+     recipes, 2 chocolate and 1 fruit" and "Find 3 soups, 2 vegetarian
+     and 1 with chicken" are 3, in two groups.
+   - A part right after "for", "feed(s)", "serve(s)", "with", "use(s)",
+     "using", "makes", "yield(s)", "have", "per" and the like is never a
+     group ("for 2 adults and 2 kids", "with 2 eggs and 1 banana").
+   - A unit or an amount noun is never a kind ("eggs", "cans", "cloves",
+     "bananas", "adults", "kids"…, and "2 large eggs").
+   - A number fused into a dish's name is no part ("three cheese
+     lasagna", "five spice chicken", "one pot pasta", "one pan chicken",
+     "two bite brownies", "seven layer dip").
+   - "a couple of sweet and a couple of savory" is 2 + 2.
+   - `restatesGroup` never drops a must. A must is left out only when it
+     is a group's own kind (`isGroupKind`: "with chicken" of "1 with
+     chicken"), never for a word it shares ("uses banana" stays).
+2. **Code's group overrode the judge's "fits none" (blocker).** A page
+   the judge sorted is in the group it gave; code (`codeGroup`) may only
+   settle it to another group, and a page it gave no group fits none
+   (`judgedGroups`). A judge that gave no group at all is no sorting, and
+   code reads the groups as before. The name rule
+   (`equipmentDishName`) says standard only for a plain classic name:
+   the dish's name and at most classic words ("Traditional Osaka
+   Takoyaki", "Danish Ebelskiver", "Takoyaki (Octopus Balls)"). A
+   version that keeps the dish's name ("Chocolate Aebleskivers",
+   "Cheesy Pizza Takoyaki") is the judge's to place. Before the pick
+   (the read order and "enough"), a page counts as the other group by
+   name only when its name or description names the pan or its dish
+   (`namesEquipment`). Case y's scorer is stricter, written apart from
+   this code: a group's `classic` words make a version non-standard, its
+   `mentions` require the import's name or description to name the pan,
+   its dish or the ball shape, and an import in no group is a note.
+3. **`wordForms` lost the singular of an "-es" plural.** It now tries
+   every stem ("croquettes" → "croquette", "peaches" → "peach",
+   "berries" → "berry") and matches each one's plurals. "Turkey
+   Croquette" is found for "croquettes" (k/k2); "pan" still never finds
+   panna cotta.
+4. **`equipmentOf` was too wide.** Equipment is a known list
+   (`KNOWN_EQUIPMENT`): the dish pans and irons (takoyaki, aebleskiver
+   and its spellings, waffle, pie iron, pizzelle, madeleine, donut,
+   popover, panini, tortilla), the milk frother, and everyday appliances
+   and pans (slow cooker, crock pot, instant pot, air fryer, dutch oven,
+   cast iron skillet, sheet pan, muffin tin, bundt and springform pans…).
+   An everyday one is equipment only when the ask is about using one's
+   own ("recipes for my air fryer"); otherwise it is how a dish is
+   cooked, and 62f's must stays. "one pot", "stock pot", "pie pan" and
+   "pie tin" are none.
+5. **`readWish` read quotas in every intent.** Only the plan's own words
+   ("2 × standard") are `set`. "2 dessert recipes", "two side dishes"
+   and "2 breakfast recipes" are courses again; "three easy recipes" and
+   "at least two traditional recipes" are other. Online, a read's quota
+   words are left out only when the ask split its count and they restate
+   a group. The add form offers no Must for a typed "2 × …" and adds it
+   nice.
+6. **A follow-up's count below its carried quotas** is shared out
+   (`scaleQuotas`, Dj9): "2 more" of 2 × standard and 2 × non-standard
+   looks for one of each and says "1 of 1 standard; 1 of 1
+   non-standard".
+7. **Preferred-source self-approval had widened.** With quotas the
+   judge numbers every page, so only the picks held first within the
+   count and the quotas keep a reason (`heldFirst`, Dj10), and none when
+   the pages are no more than the count, as before 62j.
+8. **Tests:** the comma, colon and stated totals, every negative above,
+   musts kept and a group's own must dropped, `heldFirst`,
+   `scaleQuotas`, the known equipment, versions and classic names,
+   `namesEquipment`, the "-es" plurals, the stricter scorer, the
+   answer's over-count line, a whole run where the judge gives
+   okonomiyaki no group (it is never held; before the fix it was) and
+   its follow-up "2 more" with the carried quotas, and the quota chips.
+
+**Amendments**
+
+- **Dj1-1** — a total the ask states in numbers wins, larger or
+  smaller ("a few" states none). When the groups add up to more, the run
+  says so ("they add up to 4, so at most 3, as you asked") and so does
+  the answer. "3 soups: two vegetarian and two with beans" is now 3, not 4.
+- **Dj2-1** — a read's "at least two traditional recipes" is no quota
+  (finding 5); only "N × kind" is.
+- **Dj3-1** — the judge's group is the page's; code only settles it
+  between groups (finding 2).
+- **Dj6-1** — equipment is the known list (finding 4).
+- **Dj7-1** — whole words keep a word's singulars and plurals (finding
+  3).
+- **Dj9** — a follow-up shares its carried quotas over its count: one
+  each first, then the rest in turn, none past its own number; fewer
+  than the groups gives none (it looks for any, as before 62j).
+- **Dj10** — the reason (and 53b's Db1 approval) stays with the picks
+  held first within the count and the quotas.
+
+**Roger to confirm (review)**
+
+- j05: "Find 3 dessert recipes, 2 chocolate and 2 fruit" looks for 3, as
+  stated, and says the groups add up to 4.
+- j06: "2 more" after "two standard and two non-standard" looks for one
+  of each.
+- j07: "slow cooker", "air fryer" or "sheet pan" recipes are read as
+  before 62j unless the ask says "my air fryer" (then its uses are
+  searched too).
+
+**Gates run locally** (MemAvailable ~8.1 GB, through `heavy.sh`): the
+editor's typecheck is clean; vitest is 696/696 on the 22 curator online,
+intent, case, wish, chip, plan, auto-approve and `agentMeasure` files.
+The full suite is 5911/5911 (271 files). The export `tsc` and Playwright
+are left to CI.
 
 ## 62d — The confirm-page answers
 

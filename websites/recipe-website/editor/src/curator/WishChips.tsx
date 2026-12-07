@@ -42,8 +42,8 @@ export function shapesPlan(wish: Pick<Wish, "text">): boolean {
 }
 
 /**
- * 62j: whether a chip is a quota over the set ("2 × standard", "at least
- * two traditional recipes"), read from its words: it has no Must toggle.
+ * 62j: whether a chip is a quota over the set ("2 × standard"), read from
+ * its words: it has no Must toggle — nor does the add form for one typed.
  */
 export function countsTheSet(wish: Pick<Wish, "text">): boolean {
   return readWish(wish.text).about === "set";
@@ -264,7 +264,14 @@ export function WishChips({
       const id = `you-${top + 1}`;
       setDraft((list) => [
         ...list,
-        { id, text, kind: addKind, about: "other", by: "you" },
+        {
+          id,
+          text,
+          /* 62j review: a quota typed is never a must. */
+          kind: countsTheSet({ text }) ? "nice" : addKind,
+          about: "other",
+          by: "you",
+        },
       ]);
     }
     closeAdd();
@@ -504,21 +511,22 @@ export function WishChips({
             placeholder={mode === "plan" ? "no fish" : "no dairy"}
             className="h-9 min-h-9 flex-1 basis-48"
           />
-          {(mode !== "plan" || !shapesPlan({ text: addText })) && (
-            <Button
-              type="button"
-              size="sm"
-              variant={addKind === "must" ? "default" : "outline"}
-              className="min-h-9 rounded-full"
-              aria-pressed={addKind === "must"}
-              aria-describedby={legendId}
-              onClick={() =>
-                setAddKind((kind) => (kind === "must" ? "nice" : "must"))
-              }
-            >
-              Must
-            </Button>
-          )}
+          {(mode !== "plan" || !shapesPlan({ text: addText })) &&
+            !countsTheSet({ text: addText }) && (
+              <Button
+                type="button"
+                size="sm"
+                variant={addKind === "must" ? "default" : "outline"}
+                className="min-h-9 rounded-full"
+                aria-pressed={addKind === "must"}
+                aria-describedby={legendId}
+                onClick={() =>
+                  setAddKind((kind) => (kind === "must" ? "nice" : "must"))
+                }
+              >
+                Must
+              </Button>
+            )}
           <Button type="submit" size="sm" className="min-h-9">
             Add
           </Button>

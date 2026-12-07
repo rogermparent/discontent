@@ -543,15 +543,6 @@ function countValue(words: string): WishValue | undefined {
 /** 62j: a quota's words as the online plan writes them: "2 × standard". */
 const QUOTA_TIMES = /^\s*(\d{1,2})\s*[×x]\s+(\S.*)$/i;
 
-/**
- * 62j: a quota as a read says it — "at least two traditional recipes",
- * "two non-standard recipes using the pan creatively", "2 vegetarian ones":
- * a number, a kind of one to five words, a recipe noun, and what follows.
- */
-const QUOTA_WORDS = new RegExp(
-  `^(?:(at least|exactly|only)\\s+)?${NUMBER}\\s+((?:(?!(?:recipes?|ones?|dish(?:es)?)\\b)[a-z0-9'-]+\\s+){1,5})(?:recipes?|ones?|dish(?:es)?)\\b\\s*(.*)$`,
-);
-
 /** What counts a quota's number when it is no kind: "2 cups", "3 days". */
 const QUOTA_NOT_KIND =
   /^(?:cups?|tbsp|tsp|tablespoons?|teaspoons?|oz|ounces?|lbs?|pounds?|g|grams?|kg|ml|minutes?|mins?|hours?|days?|weeks?|nights?|people|persons?|servings?|portions?|meals?|ingredients?|steps?|calories?|kcal|of|to|or|more|less|fewer)\b/;
@@ -571,38 +562,30 @@ function quotaKind(words: string): string {
 }
 
 /**
- * 62j: a quota over the set — "2 × standard" (the plan's own words, read on
- * the text as written) or "at least two traditional recipes" (a read's, on
- * the folded words) — as `{op, amount, item}`, the item its kind. A number
- * that counts a unit ("2 cups", "3 days") or a kind past ten is none.
+ * 62j: a quota over the set in the plan's own words — "2 × standard" — as
+ * `{op, amount, item}`, the item its kind. A number that counts a unit ("2
+ * × cups") or a kind past ten is none. 62j review: a read's "at least two
+ * traditional recipes" is no quota here (`readWish` reads it as before);
+ * the online plan reads a split in the ask's words itself.
  */
-function quotaValue(raw: string, words: string): WishValue | undefined {
+function quotaValue(raw: string): WishValue | undefined {
   const times = QUOTA_TIMES.exec(raw.replace(/\s+/g, " "));
-  const kind = (text: string) =>
-    fold(text)
+  if (!times) return undefined;
+  const amount = Number(times[1]);
+  const item = quotaKind(
+    fold(times[2])
       .replace(/[^a-z0-9'\s-]+/g, " ")
       .replace(/\s+/g, " ")
-      .trim();
-  if (times) {
-    const amount = Number(times[1]);
-    const item = quotaKind(kind(times[2]));
-    return amount >= 1 && amount <= 10 && item && !QUOTA_NOT_KIND.test(item)
-      ? { op: "at least", amount, item }
-      : undefined;
-  }
-  const match = QUOTA_WORDS.exec(words);
-  if (!match) return undefined;
-  const amount = numberOf(match[2]);
-  const item = quotaKind(`${match[3]} ${match[4]}`);
-  if (!(amount >= 1 && amount <= 10) || !item || QUOTA_NOT_KIND.test(item)) {
-    return undefined;
-  }
-  return { op: match[1] === "at least" ? "at least" : "is", amount, item };
+      .trim(),
+  );
+  return amount >= 1 && amount <= 10 && item && !QUOTA_NOT_KIND.test(item)
+    ? { op: "at least", amount, item }
+    : undefined;
 }
 
 /**
  * 62j: a wish's quota over the set — its number and kind — when it is one
- * (`about: "set"`), else `undefined`.
+ * (`about: "set"`: "2 × standard", the plan's own words), else `undefined`.
  */
 export function quotaOf(
   text: string,
@@ -639,7 +622,7 @@ export function readWish(text: string): {
     .replace(/[.,]+$/, "");
   /* 62j: "2 × standard" is a quota whatever its kind says. */
   if (QUOTA_TIMES.test(text)) {
-    const quota = quotaValue(text, words);
+    const quota = quotaValue(text);
     if (quota) return { about: "set", value: quota };
   }
   const nutrient = nutrientValue(words);
@@ -668,9 +651,6 @@ export function readWish(text: string): {
   if (people) return { about: "people", value: people };
   const count = countValue(words);
   if (count) return { about: "count", value: count };
-  /* 62j: "at least two traditional recipes" — how many of the set. */
-  const quota = quotaValue(text, words);
-  if (quota) return { about: "set", value: quota };
   const course = COURSE_WORD.exec(words);
   if (course && words.split(" ").length <= 4) {
     return { about: "course", value: { op: "is", item: COURSES[course[1]] } };

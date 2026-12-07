@@ -188,8 +188,12 @@ import {
   equipmentOf,
   equipmentQueries,
   equipmentRoundups,
+  heldFirst,
+  isGroupKind,
+  namesEquipment,
   restatesEquipment,
   restatesGroup,
+  scaleQuotas,
   setWishText,
   splitCount,
   splitTotal,
@@ -2110,8 +2114,9 @@ async function readAsk(run: IntentRun): Promise<OnlineRead> {
     groups: split?.groups,
     equipment: equipmentOf(subject, run.prompt),
   });
-  /* 62j: quotas the read named alone ("at least two traditional recipes")
-   * are counted in too. */
+  /* 62j: a quota chip in the plan's words ("2 × standard") is counted in
+   * too — 62j review: a read's "at least two traditional recipes" with no
+   * split in the ask is a wish as before, never a quota. */
   const total = Math.min(INTENT_COUNT_MAX, Math.max(count, quotaSum(wishList)));
   const readKeys = new Set(readTexts.map((text) => wishKey(text)));
   const kept = new Set(wishList.map((wish) => wishKey(wish.text)));
@@ -2143,14 +2148,17 @@ function quotaSum(list: readonly Wish[]): number {
 /**
  * 62j: a first search's wishes with its split count and equipment read in
  * code. With a split, each group is a quota wish ("2 × standard", nice,
- * first), and a wish the read made of a group — a quota in its own words
- * ("at least two traditional recipes") or one that restates a group's kind
- * ("traditional takoyaki", "using the pan creatively": `restatesGroup`) —
- * is left out: it is the group's, never one each recipe meets. With
- * equipment, a wish that only restates the pan or its dish ("uses
- * takoyaki", which 62f's `subjectBoundMust` reads from "recipes that use a
- * takoyaki pan"; "makes the most of the pan": `restatesEquipment`) is left
- * out too: no recipe lists the pan as an ingredient. Ids are renumbered.
+ * first), and a nice wish the read made of a group — one that restates a
+ * group's kind, in a quota's words or not ("at least two traditional
+ * recipes", "traditional takoyaki", "using the pan creatively":
+ * `restatesGroup`) — is left out: it is the group's, never
+ * one each recipe meets. A must is left out only when it is a group's own
+ * kind (62j review, `isGroupKind`: "with chicken" of "1 with chicken"),
+ * never for a word it shares with one. With equipment, a wish that only restates
+ * the pan or its dish ("uses takoyaki", which 62f's `subjectBoundMust`
+ * reads from "recipes that use a takoyaki pan"; "makes the most of the
+ * pan": `restatesEquipment`) is left out too: no recipe lists the pan as
+ * an ingredient. Ids are renumbered.
  */
 export function setWishes(
   list: readonly Wish[],
@@ -2165,10 +2173,17 @@ export function setWishes(
   const kept = list.filter((wish) => {
     if (wish.by !== "ask") return true;
     if (groups && groups.length > 0) {
-      if (wish.about === "set") return false;
-      /* "different from each other" is the set's variety, kept (53e). */
-      if (!asksForVariety(wish.text) && restatesGroup(wish.text, groups)) {
-        return false;
+      /* 62j review: a must is the group's only when it is the group's
+       * own kind ("with chicken" of "1 with chicken"), never because it
+       * shares a word with one. */
+      if (wish.kind === "must") {
+        if (isGroupKind(wish.text, groups)) return false;
+      } else {
+        if (wish.about === "set") return false;
+        /* "different from each other" is the set's variety, kept (53e). */
+        if (!asksForVariety(wish.text) && restatesGroup(wish.text, groups)) {
+          return false;
+        }
       }
     }
     return !(equipment && restatesEquipment(wish.text, equipment));
@@ -2264,10 +2279,14 @@ export async function runOnline(run: IntentRun): Promise<{
     quotaOf(wish.text),
   );
   const quotaKeys = new Set(quotaWishes.map((wish) => wishKey(wish.text)));
-  const groups: SetGroup[] = quotaWishes.map((wish) => {
+  const carried: SetGroup[] = quotaWishes.map((wish) => {
     const quota = quotaOf(wish.text)!;
     return { amount: quota.amount, label: quota.kind, op: "at least" };
   });
+  /* 62j review: a follow-up's count ("2 more") shares out its quotas —
+   * "2 × standard" and "2 × non-standard" are one of each for 2 more, and
+   * none for 1 more (Dj9). */
+  const groups = follow ? scaleQuotas(carried, count) : carried;
   /* 62j: a piece of equipment the ask is about ("a takoyaki pan"). */
   const equipment = equipmentOf(subject, askText);
   /* 53e (De2): what each recipe must meet, and the wish for variety. */
@@ -2398,11 +2417,17 @@ export async function runOnline(run: IntentRun): Promise<{
       : undefined;
   const notes: string[] = [];
 
-  /* 2. What you have. */
+  /* 2. What you have — 62j: and the quotas, said when they add up to
+   * more than the count the ask states (62j review, Dj1-1). */
+  const groupSum = groups.reduce((sum, group) => sum + group.amount, 0);
+  const groupWords =
+    groups.length > 0
+      ? ` (${groups.map((group) => `${group.amount} ${group.label}`).join(", ")}${groupSum > count ? `: they add up to ${groupSum}, so at most ${count}, as you asked` : ""})`
+      : "";
   run.say(
     follow
-      ? `Searching again for ${count} new “${subject}” recipes${follow.shown.length > 0 ? `, leaving out the ${follow.shown.length} shown before` : ""}. First, what you have.`
-      : `Looking for ${count} new “${subject}” recipes${groups.length > 0 ? ` (${groups.map((group) => `${group.amount} ${group.label}`).join(", ")})` : ""}. First, what you have.`,
+      ? `Searching again for ${count} new “${subject}” recipes${groupWords}${follow.shown.length > 0 ? `, leaving out the ${follow.shown.length} shown before` : ""}. First, what you have.`
+      : `Looking for ${count} new “${subject}” recipes${groupWords}. First, what you have.`,
   );
   /* 62j: an equipment ask's dishes, never "pan" — and every row checked
    * for one of the words whole, so "pan" never finds panna cotta (the
@@ -2800,22 +2825,36 @@ export async function runOnline(run: IntentRun): Promise<{
    * name for an equipment ask's usual dish and the rest (`equipmentGroup`:
    * "Takoyaki" is standard, "Takoyaki Pan Brownie Bites" is not), by its
    * lines for a kind that is an ingredient ("1 with chicken") — else the
-   * judge's word (`pickGroups`, after the pick). */
+   * judge's word (`pickGroups`, after the pick). 62j review: `settle` is a
+   * group the judge gave, which code may move to another; without it, a
+   * page is the other group by name only when its name or description
+   * names the pan or its dish (an okonomiyaki or a dashi page is no use of
+   * the pan the code can see). */
   const groupChecks = groups.map((group) => {
     const read = readWish(group.label);
     return read.about === "ingredient" && read.value?.op === "is"
       ? mustCheck(group.label, subject)
       : undefined;
   });
-  const byName = equipmentGroup("", groups, equipment) !== undefined;
-  const codeGroup = (page: OnlineCandidate): number | undefined => {
+  /* The group a name that is not the pan's dish falls in, if any. */
+  const otherGroup = equipmentGroup("", groups, equipment);
+  const byName = otherGroup !== undefined;
+  const codeGroup = (
+    page: OnlineCandidate,
+    settle = false,
+  ): number | undefined => {
     if (groups.length === 0) return undefined;
-    const named = equipmentGroup(
-      page.name ?? titleDish(page.title),
-      groups,
-      equipment,
-    );
-    if (named !== undefined) return named;
+    const name = page.name ?? titleDish(page.title);
+    const named = equipmentGroup(name, groups, equipment);
+    if (
+      named !== undefined &&
+      (named !== otherGroup ||
+        settle ||
+        (equipment &&
+          namesEquipment(`${name} ${page.description ?? ""}`, equipment)))
+    ) {
+      return named;
+    }
     if ((page.lines?.length ?? 0) === 0) return undefined;
     const uses = groupChecks.flatMap((check, index) =>
       check?.({ lines: page.lines, links: page.links }) === "uses"
@@ -3275,6 +3314,19 @@ export async function runOnline(run: IntentRun): Promise<{
   }[] = good.map((candidate) => ({ candidate }));
   /* 62j: the quota each page fits, as the judge said (by page URL). */
   const pickGroups = new Map<string, number>();
+  /* 62j review: the pages the judge was shown to sort, by URL. */
+  const judgedGroups = new Set<string>();
+  /** The quota a page fits (62j review): a page the judge sorted is in
+   * the group it gave, which code may settle (`codeGroup`), and in none
+   * when the judge gave none; a page it never saw (a video read after it)
+   * is in the group code reads. */
+  const groupOf = (candidate: OnlineCandidate) => {
+    if (!judgedGroups.has(candidate.url)) return codeGroup(candidate);
+    const judge = pickGroups.get(candidate.url);
+    return judge === undefined
+      ? undefined
+      : (codeGroup(candidate, true) ?? judge);
+  };
   /* 53e (De4): with constraints the pick runs even on as many pages as
    * asked — a check of what each meets, not a choice. 62j: with quotas, the
    * judge sorts every page into the one it fits, best first (a choice). */
@@ -3350,6 +3402,12 @@ export async function runOnline(run: IntentRun): Promise<{
         pickGroups.set(good[pick.n - 1].url, pick.group);
       }
     }
+    /* 62j review: a page the judge numbered with no group, or left out,
+     * fits none — once it gave any group (a judge that gave none is no
+     * sorting, and code reads the groups as before the pick). */
+    if (grouping && pickGroups.size > 0) {
+      for (const candidate of good) judgedGroups.add(candidate.url);
+    }
     const chosen = new Set(picks.map((pick) => pick.n));
     /* 53g (Dg5): a one-word ingredient constraint is read from the page's
      * own lines, not the model's word — qwen3.5:9b said a turkey croquette
@@ -3397,11 +3455,31 @@ export async function runOnline(run: IntentRun): Promise<{
       (readable(candidate) &&
         [...checked.values()].some((check) => check(candidate) === "lacks")) ||
       must.some((_, index) => labelVerdict(index, candidate)?.meets === false);
+    /* 62j review (Dj10): with quotas the judge numbers every page, so a
+     * reason — and with it 53b's Db1 approval from a preferred source — is
+     * kept only by the picks held first within the count and the quotas,
+     * as only the first `count` picks had one before 62j; and none when
+     * the pages are no more than the count (a check, as before). */
+    const reasoned = !grouping
+      ? new Set(picks.map((pick) => pick.n))
+      : good.length > count
+        ? heldFirst(
+            picks.map((pick) => ({
+              n: pick.n,
+              group: groupOf(good[pick.n - 1]),
+            })),
+            groups,
+            count,
+          )
+        : new Set<number>();
     order = [
       ...picks.map((pick) => ({
         candidate: good[pick.n - 1],
         /* A check is no choice: no reason, so 53b's Db1 holds it. */
-        ...(choosing && pick.why && !missesChecked(good[pick.n - 1])
+        ...(choosing &&
+        reasoned.has(pick.n) &&
+        pick.why &&
+        !missesChecked(good[pick.n - 1])
           ? { why: pick.why }
           : {}),
         ...(pick.meets ? { meets: meetsOf(good[pick.n - 1], pick.meets) } : {}),
@@ -3653,9 +3731,6 @@ export async function runOnline(run: IntentRun): Promise<{
     count - groups.reduce((sum, group) => sum + group.amount, 0),
   );
   let freeHeld = 0;
-  /** The quota a page fits: read in code, else the judge's word. */
-  const groupOf = (candidate: OnlineCandidate) =>
-    codeGroup(candidate) ?? pickGroups.get(candidate.url);
   /** Where a page would be held — its group, a free place, or nowhere. */
   const slotFor = (candidate: OnlineCandidate): number | "free" | undefined => {
     if (groups.length === 0) return "free";
@@ -4014,7 +4089,12 @@ export function onlineAnswer(
                   : ` (the pages I read gave ${group.read})`;
           return `${group.held} of ${group.amount} ${group.label}${why}`;
         })
-        .join("; ")}.`,
+        .join("; ")}.${
+        /* 62j review (Dj1-1): quotas past the count the ask states. */
+        groups.reduce((sum, group) => sum + group.amount, 0) > outcome.count
+          ? ` The groups add up to ${groups.reduce((sum, group) => sum + group.amount, 0)}, more than the ${outcome.count} you asked for, so I held at most ${outcome.count}.`
+          : ""
+      }`,
     );
   }
   if (outcome.close.length > 0) {

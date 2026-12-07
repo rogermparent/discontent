@@ -661,6 +661,19 @@ export interface CaseGroup {
   nameLacks?: string[];
   ignore?: string[];
   said?: string;
+  /**
+   * 62j review: the words a plain, classic name may have beside a
+   * `nameHas` / `nameLacks` word ("traditional", "danish", "octopus").
+   * With `nameHas`, a name with any other word is no member ("Chocolate
+   * Aebleskivers" is a version); with `nameLacks`, such a name is one.
+   */
+  classic?: string[];
+  /**
+   * 62j review: a member's name or description names one of these
+   * (the pan, its dish, the ball shape), so an unrelated dish is in no
+   * group.
+   */
+  mentions?: string[];
 }
 
 /** "N recipes I don't have": N held imports, none already in the bank. */
@@ -1024,6 +1037,12 @@ export function parseCases(json: unknown): CuratorCase[] {
                     : {}),
                   ...(typeof group.said === "string" && group.said.trim()
                     ? { said: group.said.trim() }
+                    : {}),
+                  ...(group.classic !== undefined
+                    ? { classic: words(group.classic, "classic") }
+                    : {}),
+                  ...(group.mentions !== undefined
+                    ? { mentions: words(group.mentions, "mentions") }
                     : {}),
                 };
               });
@@ -1426,6 +1445,8 @@ export interface ProposedImport {
    * the answer was cut or carried none.
    */
   ingredients?: string[];
+  /** 62j review (case y): its description, from the dry run, when given. */
+  description?: string;
   /** Unknown (`undefined`) when the result was cut and carries no preview. */
   held: boolean | undefined;
 }
@@ -1518,11 +1539,23 @@ export function proposedImports(
         ? input.recipe.ingredients
         : (recipe?.ingredients ?? draft?.ingredients),
     );
+    const own =
+      tool === "recipe_create" && isObject(input.recipe)
+        ? input.recipe
+        : undefined;
+    const description = [
+      own?.description,
+      recipe?.description,
+      draft?.description,
+    ].find(
+      (value): value is string => typeof value === "string" && !!value.trim(),
+    );
     found.push({
       tool,
       ...(url ? { url } : {}),
       ...(name ? { name } : {}),
       ...(lines.length > 0 ? { ingredients: lines } : {}),
+      ...(description ? { description } : {}),
       held: heldState(call),
     });
   }
@@ -1733,10 +1766,69 @@ export function namesAnyWord(
   return words.some((word) => linesUse([text], caseName(word)));
 }
 
-/** 62j (case y): whether an import's name puts it in a case's group. */
-export function inCaseGroup(name: string, group: CaseGroup): boolean {
-  if (group.nameHas) return namesAnyWord(name, group.nameHas, group.ignore);
-  return !namesAnyWord(name, group.nameLacks ?? [], group.ignore);
+/**
+ * 62j review (case y): whether a name, with its `dish` words and `ignore`
+ * phrases taken out, has only `classic` words (and numbers) left.
+ */
+function plainName(
+  name: string,
+  dish: readonly string[],
+  ignore: readonly string[],
+  classic: readonly string[],
+): boolean {
+  let text = ` ${caseName(name).replace(/[^a-z0-9']+/g, " ")} `;
+  for (const phrase of [...ignore, ...dish]) {
+    const pattern = caseName(phrase)
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim()
+      .split(" ")
+      .join("\\s+");
+    if (pattern) {
+      text = text.replace(new RegExp(`\\b${pattern}(?:e?s)?\\b`, "g"), " ");
+    }
+  }
+  const allowed = new Set(classic.map((word) => caseName(word)));
+  return text
+    .split(/\s+/)
+    .filter((word) => word && !/^\d+$/.test(word))
+    .every(
+      (word) =>
+        allowed.has(word) ||
+        allowed.has(word.replace(/s$/, "")) ||
+        allowed.has(word.replace(/es$/, "")),
+    );
+}
+
+/**
+ * 62j (case y): whether an import puts it in a case's group, by its name —
+ * and 62j review: with `classic`, a dish's name with other words is a
+ * version (the `nameLacks` group's), and with `mentions`, its name or
+ * `description` must name one of them.
+ */
+export function inCaseGroup(
+  name: string,
+  group: CaseGroup,
+  description = "",
+): boolean {
+  if (
+    group.mentions &&
+    !namesAnyWord(`${name} ${description}`, group.mentions)
+  ) {
+    return false;
+  }
+  if (group.nameHas) {
+    return (
+      namesAnyWord(name, group.nameHas, group.ignore) &&
+      (!group.classic ||
+        plainName(name, group.nameHas, group.ignore ?? [], group.classic))
+    );
+  }
+  const lacks = group.nameLacks ?? [];
+  return (
+    !namesAnyWord(name, lacks, group.ignore) ||
+    (!!group.classic &&
+      !plainName(name, lacks, group.ignore ?? [], group.classic))
+  );
 }
 
 /** Text as a regular expression's literal. */
@@ -1855,7 +1947,7 @@ export function checkNewImports(facts: {
   const answer = fold(facts.text ?? "");
   for (const group of facts.groups ?? []) {
     const members = imports.filter(
-      (item) => !!item.name && inCaseGroup(item.name, group),
+      (item) => !!item.name && inCaseGroup(item.name, group, item.description),
     ).length;
     if (members >= group.count) continue;
     const said = `${members} of ${group.count} ${fold(group.said ?? group.label)}`;
@@ -1867,6 +1959,21 @@ export function checkNewImports(facts: {
       notes.push(
         `${members} of ${group.count} ${group.label} held, and the answer does not say “${said}”`,
       );
+    }
+  }
+  /* 62j review (case y): a held import in none of the groups is a dish
+   * the ask did not ask for. */
+  if (facts.groups && facts.groups.length > 0) {
+    for (const item of imports) {
+      if (!item.name) continue;
+      const name = item.name;
+      if (
+        !facts.groups.some((group) =>
+          inCaseGroup(name, group, item.description),
+        )
+      ) {
+        notes.push(`“${name}” is in none of the groups`);
+      }
     }
   }
   /* 62j (case y): "You have" lists only recipes of the ask. */

@@ -80,15 +80,80 @@ function amountOf(token: string | undefined): number | undefined {
     : undefined;
 }
 
-/** What a part's number counts when it is no kind of recipe: "2 cups", "3 days". */
+/**
+ * A part's number at `at` and the token after it: "2", "two", or "a couple
+ * of" (2: "a couple of sweet and a couple of savory").
+ */
+function amountAt(
+  tokens: readonly string[],
+  at: number,
+): { amount: number; next: number } | undefined {
+  if (tokens[at] === "a" && tokens[at + 1] === "couple") {
+    return { amount: 2, next: at + (tokens[at + 2] === "of" ? 3 : 2) };
+  }
+  const amount = amountOf(tokens[at]);
+  return amount === undefined ? undefined : { amount, next: at + 1 };
+}
+
+/**
+ * What a part's number counts when it is no kind of recipe (62j review):
+ * time, people, a unit or an amount an ingredient line would say ("2 cups",
+ * "3 days", "2 adults", "2 eggs and 1 banana").
+ */
 const UNIT_WORDS = new Set(
   (
     "minute minutes min mins hour hours hr hrs day days week weeks night " +
-    "nights people persons person servings serving portions portion cups cup " +
-    "tbsp tsp tablespoons tablespoon teaspoons teaspoon oz ounces ounce lb " +
-    "lbs pound pounds g grams gram kg ml liters litres calories calorie kcal " +
-    "ingredients ingredient steps step meals meal times x of to or more less " +
-    "fewer and"
+    "nights month months year years people persons person adults adult kids " +
+    "kid children child guests guest teens toddlers babies eaters servings " +
+    "serving portions portion cups cup c tbsp tbs tbsps tsp tsps " +
+    "tablespoons tablespoon teaspoons teaspoon oz ounces ounce fl lb lbs " +
+    "pound pounds g grams gram kg kilos ml l liters liter litres litre qt " +
+    "quart quarts pint pints pt gallon gallons inch inches in cm mm degrees " +
+    "calories calorie kcal ingredients ingredient steps step meals meal " +
+    "courses times x dozen eggs egg yolks yolk whites bananas banana cans " +
+    "can jars jar cloves clove sticks stick slices slice pieces piece " +
+    "packages package pkg pkgs packets packet bags bag boxes box bottles " +
+    "bottle bunches bunch heads head sprigs sprig stalks stalk ribs pinch " +
+    "pinches dash dashes drops drop scoops scoop handfuls handful loaves loaf " +
+    "sheets leaves leaf fillets fillet breasts breast thighs thigh legs " +
+    "wings drumsticks chops links strips lemons lemon limes lime oranges " +
+    "orange onions onion shallots potatoes potato apples apple pears pear " +
+    "peaches peach tomatoes tomato carrots carrot avocados avocado " +
+    "cucumbers cucumber zucchini zucchinis peppers pepper jalapenos " +
+    "of to or more less fewer and than"
+  ).split(" "),
+);
+
+/** Words before an amount that make the first word after it a unit's. */
+const SIZE_WORDS = new Set(
+  "large small medium big ripe whole heaping heaped level scant extra-large jumbo".split(
+    " ",
+  ),
+);
+
+/**
+ * Words before a part's number that say it counts something else (62j
+ * review): people fed ("for 2 adults and 2 kids", "serves 4"), an amount
+ * used ("with 2 eggs and 1 banana", "using 3 apples"), what one makes.
+ */
+const NOT_A_GROUP_BEFORE = new Set(
+  (
+    "for feed feeds feeding serve serves serving with use uses using used " +
+    "makes yield yields yielding have has had got bought contain contains " +
+    "containing per"
+  ).split(" "),
+);
+
+/**
+ * A number fused into a dish's name (62j review): "three cheese lasagna",
+ * "five spice chicken", "one pot pasta", "one pan chicken", "two bite
+ * brownies", "seven layer dip", "three bean salad".
+ */
+const FUSED_WORDS = new Set(
+  (
+    "cheese cheeses spice spices pot pan bite bites layer layers bean beans " +
+    "bowl skillet sheet alarm grain grains seed seeds nut nuts berry milk " +
+    "milks color colour flavor flavour tone star"
   ).split(" "),
 );
 
@@ -104,8 +169,8 @@ const PART_STOP = new Set(
   ).split(" "),
 );
 
-/** What joins the parts of a split: "and", "plus", "&", a comma. */
-const JOINS = new Set(["and", "plus", "&", ","]);
+/** What joins the parts of a split: "and", "plus", "&", a comma, a colon. */
+const JOINS = new Set(["and", "plus", "&", ",", ":"]);
 
 /** A part's lead: "at least", "exactly", "only". */
 function leadAt(
@@ -123,35 +188,54 @@ function leadAt(
 
 /** Whether a part starts at `at` (its lead, then a number). */
 function startsPart(tokens: readonly string[], at: number): boolean {
-  return amountOf(tokens[leadAt(tokens, at).next]) !== undefined;
+  return amountAt(tokens, leadAt(tokens, at).next) !== undefined;
 }
 
-/** A part read at `at`: its group and where it ends, or `undefined`. */
-function partAt(
-  tokens: readonly string[],
-  at: number,
-): { group: SetGroup; end: number } | undefined {
+/** One part read: its group, where it ends, and whether a recipe noun ended it. */
+interface Part {
+  group: SetGroup;
+  end: number;
+  noun: boolean;
+}
+
+/** A part read at `at`, or `undefined`. */
+function partAt(tokens: readonly string[], at: number): Part | undefined {
   const { op, next } = leadAt(tokens, at);
-  const amount = amountOf(tokens[next]);
-  if (amount === undefined) return undefined;
+  const number = amountAt(tokens, next);
+  if (!number) return undefined;
   const words: string[] = [];
-  let index = next + 1;
+  let index = number.next;
+  let noun = false;
   for (; index < tokens.length && words.length < 6; index++) {
     const token = tokens[index];
     if (RECIPE_NOUN.test(token)) {
       index += 1;
+      noun = true;
       break;
     }
-    if (token === "," || PART_STOP.has(token)) break;
+    if (token === "," || token === ":" || PART_STOP.has(token)) break;
     if (JOINS.has(token) && startsPart(tokens, index + 1)) break;
     if (amountOf(token) !== undefined) break;
     words.push(token);
   }
   /* "and" ending a kind joins the next part, never the kind. */
   while (words.length > 0 && JOINS.has(words[words.length - 1])) words.pop();
-  if (words.length === 0 || UNIT_WORDS.has(words[0])) return undefined;
+  if (words.length === 0) return undefined;
+  /* 62j review: a unit or an amount ("2 cups", "2 large eggs"), never a kind;
+   * nor a number fused into a dish's name ("three cheese lasagna"). */
+  if (
+    UNIT_WORDS.has(words[0]) ||
+    (SIZE_WORDS.has(words[0]) && UNIT_WORDS.has(words[1] ?? "")) ||
+    FUSED_WORDS.has(words[0])
+  ) {
+    return undefined;
+  }
   if (nameWords(words.join(" ")).length === 0) return undefined;
-  return { group: { amount, label: words.join(" "), op }, end: index };
+  return {
+    group: { amount: number.amount, label: words.join(" "), op },
+    end: index,
+    noun,
+  };
 }
 
 /** A split count an ask names, and the ask's words without it. */
@@ -159,66 +243,201 @@ export interface SplitCount {
   groups: SetGroup[];
   /** The ask without the split's words, for a total it states (`askedCount`). */
   rest: string;
+  /**
+   * 62j review: the total a part before the groups states ("3 dessert
+   * recipes, 2 chocolate and 1 fruit"; "3 soups: two vegetarian and …").
+   */
+  total?: number;
+}
+
+/**
+ * Whether the first of `parts` states the total the rest split (62j
+ * review): it ends before a colon ("3 soups: two vegetarian and two with
+ * beans"), or before a comma when what follows adds up to no more than it
+ * ("3 soups, 2 vegetarian and 1 with chicken") or it ends in a recipe noun
+ * the later parts don't ("3 dessert recipes, 2 chocolate and 2 fruit").
+ * Two parts at least must follow it.
+ */
+function statesTotal(
+  parts: readonly Part[],
+  joins: readonly string[],
+): boolean {
+  if (parts.length < 3) return false;
+  if (joins[0] === ":") return true;
+  if (joins[0] !== ",") return false;
+  const rest = parts.slice(1);
+  const sum = rest.reduce((total, part) => total + part.group.amount, 0);
+  return (
+    sum <= parts[0].group.amount ||
+    (parts[0].noun && rest.every((part) => !part.noun))
+  );
 }
 
 /**
  * The split count an ask names (62j): two or more parts, each a number and
- * a kind, joined by "and", "plus", "&" or a comma — "at least two standard
- * and two non-standard recipes", "2 vegetarian and 1 with chicken", "one
- * sweet, two savory". A part's kind is one to six words, up to a recipe noun
- * ("recipes", "ones"), the next part, a comma, or a word that ends it ("that",
- * "for", "to"); never a unit ("2 cups", "3 days"). `undefined` when the ask
- * names none. The first split found, at most `SET_GROUPS_MAX` groups.
+ * a kind, joined by "and", "plus", "&", a comma or a colon — "at least two
+ * standard and two non-standard recipes", "2 vegetarian and 1 with
+ * chicken", "one sweet, two savory", "a couple of sweet and a couple of
+ * savory". A part's kind is one to six words, up to a recipe noun
+ * ("recipes", "ones"), the next part, a comma, or a word that ends it
+ * ("that", "for", "to"); never a unit or an amount ("2 cups", "2 eggs and 1
+ * banana"), people ("for 2 adults and 2 kids") or a number in a dish's name
+ * ("three cheese lasagna"). A first part that states the total
+ * (`statesTotal`: "3 dessert recipes, 2 chocolate and 1 fruit") is the
+ * total, not a group. `undefined` when the ask names none. The first split
+ * found, at most `SET_GROUPS_MAX` groups.
  */
 export function splitCount(ask: string): SplitCount | undefined {
-  const sentences = setText(ask).split(/[.!?;:\n]+/);
+  const sentences = setText(ask).split(/[.!?;\n]+/);
   for (const [index, sentence] of sentences.entries()) {
-    const tokens = sentence.replace(/,/g, " , ").match(/[a-z0-9'&-]+|,/g) ?? [];
+    const tokens =
+      sentence.replace(/([,:])/g, " $1 ").match(/[a-z0-9'&-]+|[,:]/g) ?? [];
     for (let at = 0; at < tokens.length; at++) {
       if (!startsPart(tokens, at)) continue;
-      const groups: SetGroup[] = [];
-      let end = at;
+      /* "for 2 adults and 2 kids", "with 2 eggs and 1 banana". */
+      if (at > 0 && NOT_A_GROUP_BEFORE.has(tokens[at - 1])) continue;
+      const parts: Part[] = [];
+      const joins: string[] = [];
       let start = at;
       let part = partAt(tokens, at);
-      while (part && groups.length < SET_GROUPS_MAX) {
+      while (part && parts.length < SET_GROUPS_MAX + 1) {
         /* "at least two standard and two non-standard": the lead holds for
          * a later part that says none. */
         const said = leadAt(tokens, start).next !== start;
-        groups.push(
-          groups.length > 0 && !said
-            ? { ...part.group, op: groups[0].op }
-            : part.group,
+        parts.push(
+          parts.length > 0 && !said
+            ? { ...part, group: { ...part.group, op: parts.at(-1)!.group.op } }
+            : part,
         );
-        end = part.end;
-        let next = end;
-        while (JOINS.has(tokens[next] ?? "")) next += 1;
-        if (next === end || !startsPart(tokens, next)) break;
+        let next = part.end;
+        const joined = tokens
+          .slice(part.end)
+          .findIndex((token) => !JOINS.has(token));
+        const between = tokens.slice(
+          part.end,
+          joined < 0 ? tokens.length : part.end + joined,
+        );
+        next += between.length;
+        if (between.length === 0 || !startsPart(tokens, next)) break;
+        joins.push(
+          between.includes(":") ? ":" : between.includes(",") ? "," : "and",
+        );
         start = next;
         part = partAt(tokens, next);
       }
+      const total = statesTotal(parts, joins)
+        ? parts[0].group.amount
+        : undefined;
+      const groups = parts
+        .slice(total !== undefined ? 1 : 0)
+        .slice(0, SET_GROUPS_MAX)
+        .map((each) => each.group);
       if (groups.length >= 2) {
+        const end = parts.at(-1)!.end;
         const rest = [
           ...sentences.slice(0, index),
           [...tokens.slice(0, at), ...tokens.slice(end)].join(" "),
           ...sentences.slice(index + 1),
         ].join(". ");
-        return { groups, rest };
+        return { groups, rest, ...(total !== undefined ? { total } : {}) };
       }
     }
   }
   return undefined;
 }
 
+/** Vague counts ("a few", "a couple of", "several"): no total stated. */
+const VAGUE_COUNT =
+  /\b(?:a\s+)?(?:few|couple(?:\s+of)?|several|some|handful(?:\s+of)?)\b/g;
+
 /**
- * The count of an ask that splits it (62j): the groups' sum, or a larger
- * total the ask states beside them ("Find 6 recipes: 2 vegetarian and 1 with
- * chicken" is 6; "a few … at least two standard and two non-standard" is 4),
- * at most `INTENT_COUNT_MAX`.
+ * The total an ask that splits its count states (62j review): a first part
+ * that is the total (`SplitCount.total`), else a number the rest of the
+ * ask counts recipes with ("Find 6 recipes: …"); never a vague "a few".
+ */
+export function splitStated(split: SplitCount): number | undefined {
+  return split.total ?? askedCount(split.rest.replace(VAGUE_COUNT, " "));
+}
+
+/** How many the groups of a split add up to. */
+export function splitSum(split: {
+  groups: readonly Pick<SetGroup, "amount">[];
+}): number {
+  return split.groups.reduce((total, group) => total + group.amount, 0);
+}
+
+/**
+ * The count of an ask that splits it (62j): a total the ask states, else
+ * the groups' sum ("Find 6 recipes: 2 vegetarian and 1 with chicken" is 6;
+ * "a few … at least two standard and two non-standard" is 4; "3 dessert
+ * recipes, 2 chocolate and 2 fruit" is 3, and the run says the groups add
+ * up to more), at most `INTENT_COUNT_MAX`.
  */
 export function splitTotal(split: SplitCount): number {
-  const sum = split.groups.reduce((total, group) => total + group.amount, 0);
-  const stated = askedCount(split.rest) ?? 0;
-  return Math.min(INTENT_COUNT_MAX, Math.max(sum, stated));
+  return Math.min(INTENT_COUNT_MAX, splitStated(split) ?? splitSum(split));
+}
+
+/**
+ * A follow-up's quotas shared out over its count (62j review, Dj9): the
+ * quotas it carries when they fit in it; else one for each group, then the
+ * rest in turn, none past its own number — "2 more" of "2 × standard" and
+ * "2 × non-standard" is one of each. A count smaller than the groups gives
+ * none: the follow-up looks for any, as before 62j.
+ */
+export function scaleQuotas(
+  groups: readonly SetGroup[],
+  count: number,
+): SetGroup[] {
+  if (splitSum({ groups }) <= count) return [...groups];
+  if (count < groups.length) return [];
+  const amounts = groups.map(() => 1);
+  let left = count - groups.length;
+  while (left > 0) {
+    let gave = false;
+    for (const [index, group] of groups.entries()) {
+      if (left === 0) break;
+      if (amounts[index] < group.amount) {
+        amounts[index] += 1;
+        left -= 1;
+        gave = true;
+      }
+    }
+    if (!gave) break;
+  }
+  return groups.map((group, index) => ({ ...group, amount: amounts[index] }));
+}
+
+/**
+ * The picks held first within the count and the quotas (62j review, Dj10),
+ * in the judge's order: each takes a place in its group while the group
+ * has room, else a place no group claims (the count past the quotas' sum),
+ * else none — the picks that would have been the first `count` before 62j,
+ * and the only ones that keep the judge's reason (53b's Db1).
+ */
+export function heldFirst(
+  picks: readonly { n: number; group?: number }[],
+  groups: readonly Pick<SetGroup, "amount">[],
+  count: number,
+): Set<number> {
+  const held = new Set<number>();
+  const taken = groups.map(() => 0);
+  let free = Math.max(0, count - splitSum({ groups }));
+  for (const pick of picks) {
+    if (held.size >= count) break;
+    const group = pick.group;
+    if (
+      group !== undefined &&
+      group < groups.length &&
+      taken[group] < groups[group].amount
+    ) {
+      taken[group] += 1;
+      held.add(pick.n);
+    } else if (free > 0) {
+      free -= 1;
+      held.add(pick.n);
+    }
+  }
+  return held;
 }
 
 /* ------------------------------------------------------------------ */
@@ -292,35 +511,136 @@ export function restatesGroup(
   );
 }
 
+/**
+ * Whether a wish is one group's own kind (62j review): its words, framing
+ * aside, are all of one group's ("with chicken", "uses chicken" of "1 with
+ * chicken"). A must the read made of a group is left out only so — never
+ * for one word it shares with a group ("uses banana").
+ */
+export function isGroupKind(
+  text: string,
+  groups: readonly Pick<SetGroup, "label">[],
+): boolean {
+  const own = kindWords(text);
+  return (
+    own.length > 0 &&
+    groups.some((group) => {
+      const kind = new Set(kindWords(group.label));
+      return own.every((word) => kind.has(word));
+    })
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Equipment                                                            */
 /* ------------------------------------------------------------------ */
 
-/** The last word of a subject that makes it a piece of equipment. */
-const EQUIPMENT_HEADS = new Set(
-  (
-    "pan pans iron irons maker makers frother frothers cooker cookers fryer " +
-    "fryers pot pots griddle griddles skillet skillets mold molds mould " +
-    "moulds press presses machine machines smoker smokers wok woks steamer " +
-    "steamers dehydrator dehydrators tin tins stone stones torch torches " +
-    "popper poppers oven ovens grill grills mandoline mandolines blender " +
-    "blenders processor processors mixer mixers siphon siphons spiralizer " +
-    "spiralizers"
-  ).split(" "),
+/** A piece of equipment the code knows by name (62j review). */
+interface KnownEquipment {
+  /** Its names, as `setText` gives them, each ending in its head word. */
+  names: readonly string[];
+  /** The dish it is named for ("takoyaki"), when it is one dish's. */
+  dish?: string;
+  /**
+   * An everyday appliance or pan ("slow cooker", "sheet pan", "air fryer"):
+   * equipment only when the ask is about using one ("recipes for my air
+   * fryer"); otherwise a way a dish is cooked, read as main reads it.
+   */
+  everyday?: boolean;
+}
+
+/**
+ * The equipment the code reads (62j review): a known name, never any
+ * "<word> pan|pot|tin" ("one pot", "stock pot" and "pie pan" are no such).
+ */
+const KNOWN_EQUIPMENT: readonly KnownEquipment[] = [
+  {
+    names: [
+      "takoyaki pan",
+      "takoyaki maker",
+      "takoyaki grill",
+      "takoyaki plate",
+    ],
+    dish: "takoyaki",
+  },
+  {
+    names: [
+      "aebleskiver pan",
+      "ebelskiver pan",
+      "ebleskiver pan",
+      "aebelskiver pan",
+      "aebleskiver maker",
+      "ebelskiver maker",
+      "pancake puff pan",
+    ],
+    dish: "aebleskiver",
+  },
+  { names: ["waffle iron", "waffle maker"], dish: "waffle" },
+  {
+    names: ["pie iron", "mountain pie iron", "pudgy pie iron", "camp pie iron"],
+    dish: "pie",
+  },
+  { names: ["pizzelle iron", "pizzelle maker"], dish: "pizzelle" },
+  {
+    names: ["madeleine pan", "madeleine mold", "madeleine mould"],
+    dish: "madeleine",
+  },
+  { names: ["donut pan", "doughnut pan", "donut maker"], dish: "donut" },
+  { names: ["popover pan"], dish: "popover" },
+  { names: ["panini press", "panini maker"], dish: "panini" },
+  { names: ["tortilla press"], dish: "tortilla" },
+  { names: ["milk frother"] },
+  {
+    names: [
+      "crock pot",
+      "crockpot",
+      "slow cooker",
+      "instant pot",
+      "instapot",
+      "pressure cooker",
+      "multicooker",
+      "air fryer",
+      "dutch oven",
+      "cast iron skillet",
+      "cast iron pan",
+      "cast-iron skillet",
+      "cast-iron pan",
+      "sheet pan",
+      "muffin tin",
+      "muffin pan",
+      "bundt pan",
+      "springform pan",
+      "rice cooker",
+      "bread machine",
+      "ice cream maker",
+      "wok",
+      "griddle",
+      "pizza stone",
+      "smoker",
+      "dehydrator",
+      "spiralizer",
+    ],
+    everyday: true,
+  },
+];
+
+/** Each known name, singular, to its equipment. */
+const KNOWN_BY_NAME = new Map(
+  KNOWN_EQUIPMENT.flatMap((known) =>
+    known.names.map((name) => [name, known] as const),
+  ),
 );
 
-/** Subjects that end in a head word but are a dish: "hot pot", "pot pie". */
-const NOT_EQUIPMENT = new Set(["hot pot", "hotpot", "clay pot chicken"]);
+/** The last word of a known name: what makes a phrase equipment. */
+const EQUIPMENT_HEADS = new Set(
+  [...KNOWN_BY_NAME.keys()].map((name) => name.split(" ").at(-1)!),
+);
 
-/** Words before a head that say what kind of thing, not a dish it makes. */
-const NOT_DISH_WORDS = new Set(
+/** Words before a known name that leave it as it is: "my", "mini", "cast iron". */
+const EQUIPMENT_LEAD = new Set(
   (
-    "a an the my our your his her their sheet slow air pressure instant cast " +
-    "cast-iron dutch electric milk stand hand immersion food nonstick " +
-    "non-stick stovetop stove top mini large small big little round square " +
-    "deep shallow enameled ceramic clay copper stainless steel glass " +
-    "silicone outdoor indoor countertop toaster convection microwave old new " +
-    "cheap good"
+    "a an the my our your his her their mini small large big electric " +
+    "nonstick non-stick stovetop cast iron cast-iron new old"
   ).split(" "),
 );
 
@@ -330,11 +650,8 @@ const DISH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   takoyaki: ["takoyaki"],
   /* A pie iron's pie is a sandwich toasted shut, never any pie. */
   pie: ["mountain pie", "pudgy pie", "hobo pie", "campfire pie"],
+  donut: ["donut", "doughnut"],
 };
-for (const name of ["ebelskiver", "ebleskiver", "aebelskiver"]) {
-  (DISH_ALIASES as Record<string, readonly string[]>)[name] =
-    DISH_ALIASES.aebleskiver;
-}
 
 /** A piece of equipment an ask is about (62j). */
 export interface Equipment {
@@ -346,6 +663,8 @@ export interface Equipment {
   dishes: string[];
   /** …and their other names, each once: "ebelskiver", "pancake puffs". */
   aliases: string[];
+  /** 62j review: an everyday appliance or pan ("slow cooker"). */
+  everyday?: boolean;
 }
 
 /** A head's singular: "pans" → "pan", "presses" → "press". */
@@ -355,65 +674,62 @@ function singularHead(word: string): string {
   return word;
 }
 
-/** Equipment named by a phrase that ends in its head, else `undefined`. */
+/** A kind's words to its known equipment and the name it matched, the
+ * lead words aside ("my mini takoyaki" → "takoyaki pan"). */
+function knownKind(
+  words: readonly string[],
+  head: string,
+): { known: KnownEquipment; name: string } | undefined {
+  for (let at = 0; at <= words.length; at++) {
+    const name = [...words.slice(at), head].join(" ");
+    const known = KNOWN_BY_NAME.get(name);
+    if (known) return { known, name };
+    if (at < words.length && !EQUIPMENT_LEAD.has(words[at])) return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Equipment named by a phrase that ends in its head (62j review): every
+ * kind it names is a known name ("takoyaki or aebleskiver pan"), else
+ * `undefined` — "one pot", "stock pot", "pie pan", "pulled pork slow
+ * cooker" are none.
+ */
 function equipmentIn(phrase: string): Equipment | undefined {
   const words = (setText(phrase).match(/[a-z0-9'-]+/g) ?? []).filter(
     (word) => !/^(?:recipes?|ideas?|uses?)$/.test(word),
   );
   const last = words.at(-1);
-  if (!last || !EQUIPMENT_HEADS.has(last)) return undefined;
-  if (NOT_EQUIPMENT.has(words.join(" "))) return undefined;
-  const before = words.slice(0, -1);
-  /* "pancakes in a takoyaki pan" is a dish made in one, not the pan. */
-  if (before.some((word) => /^(?:in|with|on|using|for|from|by)$/.test(word))) {
-    return undefined;
-  }
+  if (!last) return undefined;
   const head = singularHead(last);
+  if (!EQUIPMENT_HEADS.has(head)) return undefined;
   const kinds: string[][] = [[]];
-  for (const word of before) {
+  for (const word of words.slice(0, -1)) {
     if (word === "or" || word === "and" || word === ",") {
       if (kinds.at(-1)!.length > 0) kinds.push([]);
       continue;
     }
     kinds.at(-1)!.push(word);
   }
-  const named = kinds
-    .map((kind) =>
-      kind.filter((word) => !/^(?:a|an|the|my|our|your)$/.test(word)),
-    )
-    .filter((kind) => kind.length > 0 && kind.length <= 3);
-  /* A kind word only leads ("cast iron", "mini muffin"): a dish's word then
-   * one ("pulled pork slow cooker") is a dish cooked a way, not the pan. */
-  const plain = (word: string) =>
-    NOT_DISH_WORDS.has(word) || EQUIPMENT_HEADS.has(word);
-  if (
-    named.some((kind) =>
-      kind.some((word, at) => at > 0 && plain(word) && !plain(kind[at - 1])),
-    )
-  ) {
-    return undefined;
-  }
-  const pans =
+  const named = kinds.filter((kind) => kind.length > 0);
+  const found =
     named.length > 0
-      ? named.map((kind) => `${kind.join(" ")} ${head}`)
-      : [head];
-  const dishes = named
-    .filter((kind) =>
-      kind.some(
-        (word) => !NOT_DISH_WORDS.has(word) && !EQUIPMENT_HEADS.has(word),
-      ),
-    )
-    .map((kind) =>
-      kind
-        .filter(
-          (word) => !NOT_DISH_WORDS.has(word) && !EQUIPMENT_HEADS.has(word),
-        )
-        .join(" "),
-    );
+      ? named.map((kind) => knownKind(kind, head))
+      : [knownKind([], head)];
+  if (found.some((each) => !each)) return undefined;
+  const matched = found as { known: KnownEquipment; name: string }[];
+  const known = matched.map((each) => each.known);
+  /* "slow cooker or takoyaki pan": one kind of thing or the other. */
+  const everyday = known.every((each) => each.everyday);
+  if (!everyday && known.some((each) => each.everyday)) return undefined;
+  const pans = [...new Set(matched.map((each) => each.name))];
+  const dishes = [
+    ...new Set(known.flatMap((each) => (each.dish ? [each.dish] : []))),
+  ];
   const aliases = [
     ...new Set(dishes.flatMap((dish) => DISH_ALIASES[dish] ?? [dish])),
   ];
-  return { head, pans, dishes, aliases };
+  return { head, pans, dishes, aliases, ...(everyday ? { everyday } : {}) };
 }
 
 /**
@@ -421,37 +737,52 @@ function equipmentIn(phrase: string): Equipment | undefined {
  * pan", "made in my waffle iron", "with a milk frother", "for my pie iron".
  */
 const USES_EQUIPMENT =
-  /\b(?:use|uses|using|in|with|for|on)\s+(?:a|an|my|our|the|your)\s+/g;
+  /\b(?:use|uses|using|in|with|for|on)\s+(a|an|my|our|the|your)\s+/g;
 
 /**
- * The equipment an ask is about (62j): its subject when that ends in a
+ * The equipment an ask is about (62j): its subject when that is a known
  * piece of equipment ("takoyaki or aebleskiver pan", "waffle iron", "milk
- * frother"; never "hot pot" or "pancakes in a takoyaki pan"), else the
- * equipment the ask says the recipes use ("recipes that use a takoyaki
- * pan"). `undefined` when neither names one.
+ * frother"; never "hot pot", "one pot" or "pancakes in a takoyaki pan"),
+ * else the equipment the ask says the recipes use ("recipes that use a
+ * takoyaki pan") when the subject is nothing beside it. An everyday
+ * appliance or pan ("slow cooker", "air fryer", "sheet pan") only when the
+ * ask is about using one's own ("recipes for my air fryer") — otherwise it
+ * is how a dish is cooked, read as before 62j. `undefined` when neither
+ * names one.
  */
 export function equipmentOf(subject: string, ask = ""): Equipment | undefined {
+  const text = setText(ask);
+  const subjectWords = nameWords(setText(subject));
+  /** Whether the ask says the recipes use the person's own `found`. */
+  const ownUse = (found: Equipment) =>
+    found.pans.some((pan) =>
+      new RegExp(
+        `\\b(?:use|uses|using|in|with|for)\\s+(?:my|our)\\s+(?:\\S+\\s+){0,2}${pan.replace(/\s+/g, "\\s+")}s?\\b`,
+      ).test(text),
+    );
   const own = equipmentIn(subject);
-  if (own) return own;
+  if (own && (!own.everyday || ownUse(own))) return own;
+  if (own) return undefined;
   /* The ask's equipment only when the subject is nothing beside it
    * ("takoyaki" of "a takoyaki pan"): "pulled pork … in the slow cooker"
    * is pulled pork, cooked a way. */
-  const subjectWords = nameWords(setText(subject));
-  const text = setText(ask);
   for (const match of text.matchAll(USES_EQUIPMENT)) {
     /* The first head word within six words names the equipment. */
     const words = (
       text.slice((match.index ?? 0) + match[0].length).match(/[a-z0-9'-]+/g) ??
       []
     ).slice(0, 6);
-    const at = words.findIndex((word) => EQUIPMENT_HEADS.has(word));
+    const at = words.findIndex((word) =>
+      EQUIPMENT_HEADS.has(singularHead(word)),
+    );
     if (at < 0) continue;
     const found = equipmentIn(words.slice(0, at + 1).join(" "));
     if (!found) continue;
-    const own = new Set(
+    if (found.everyday && !/^(?:my|our)$/.test(match[1])) continue;
+    const named = new Set(
       [...found.pans, ...found.aliases].flatMap((phrase) => nameWords(phrase)),
     );
-    if (subjectWords.every((word) => own.has(word))) return found;
+    if (subjectWords.every((word) => named.has(word))) return found;
   }
   return undefined;
 }
@@ -539,11 +870,57 @@ export function namesEquipmentDish(
 }
 
 /**
+ * Words beside a dish's name that keep it the classic dish (62j review):
+ * "Traditional Osaka Takoyaki", "Danish Aebleskiver with Jam", "Takoyaki
+ * (Octopus Balls)", "Grandma's Apple Aebleskivers" — never "Chocolate
+ * Aebleskivers" or "Cheesy Pizza Takoyaki", which are versions of it.
+ */
+const CLASSIC_WORDS = new Set(
+  (
+    "traditional traditionally classic classics authentic original real " +
+    "osaka japanese japan danish denmark scandinavian nordic octopus tako " +
+    "ball balls puff puffs pancake pancakes easy simple basic homemade " +
+    "home-made best perfect favorite favourite grandma's grandmas mom's moms " +
+    "mormor's christmas street food style the a an and with or of in recipe " +
+    "recipes how to make made grilled filled jam sugar powdered apple apples " +
+    "applesauce sauce mayo mayonnaise bonito flakes aonori"
+  ).split(" "),
+);
+
+/**
+ * How a recipe's name stands to the dish the equipment is for (62j
+ * review): `"classic"` — the dish's name with at most classic words
+ * ("Takoyaki (Octopus Balls)", "Danish Ebelskiver"); `"version"` — the
+ * dish's name with others ("Chocolate Aebleskivers", "Cheesy Pizza
+ * Takoyaki"); `"other"` — not the dish ("Takoyaki Pan Brownie Bites" names
+ * only the pan).
+ */
+export function equipmentDishName(
+  name: string,
+  equipment: Equipment,
+): "classic" | "version" | "other" {
+  if (!namesEquipmentDish(name, equipment)) return "other";
+  let text = ` ${(setText(name).match(/[a-z0-9'-]+/g) ?? []).join(" ")} `;
+  for (const phrase of [...equipment.pans, ...equipment.aliases]) {
+    text = text.replace(
+      new RegExp(`(?<=\\s)${aliasPattern(phrase)}s?(?=\\s)`, "g"),
+      " ",
+    );
+  }
+  const rest = text.split(/\s+/).filter((word) => word && !/^\d+$/.test(word));
+  return rest.every((word) => CLASSIC_WORDS.has(word)) ? "classic" : "version";
+}
+
+/**
  * Which group a page fits by its name, read in code (62j): with an
  * equipment ask whose groups are the usual dish and anything else ("two
- * standard and two non-standard"), a page that names the pan's dish is the
- * usual one (`namesEquipmentDish`) and any other is the other. `undefined`
- * when the groups are not such a pair, or the pan is named for no dish.
+ * standard and two non-standard"), a page whose name is the plain classic
+ * dish is the usual one, and a page that does not name the dish is the
+ * other (`equipmentDishName`). A version that keeps the dish's name
+ * ("Chocolate Aebleskivers") is the judge's to place: `undefined`, as when
+ * the groups are not such a pair or the pan is named for no dish. Online
+ * reads this only to settle a group the judge gave, never to put a page
+ * the judge left out into one (62j review).
  */
 export function equipmentGroup(
   name: string,
@@ -562,7 +939,23 @@ export function equipmentGroup(
   ) {
     return undefined;
   }
-  return namesEquipmentDish(name, equipment) ? standard : novel;
+  const named = equipmentDishName(name, equipment);
+  return named === "classic" ? standard : named === "other" ? novel : undefined;
+}
+
+/**
+ * Whether a text names the equipment or its dish (62j review): a pan
+ * ("takoyaki pan") or a dish's name, whole words — "Takoyaki Pan Brownie
+ * Bites", "Chocolate Aebleskivers". A page that names neither is no use of
+ * the pan the code can see.
+ */
+export function namesEquipment(text: string, equipment: Equipment): boolean {
+  return (
+    wholeWordRows(
+      [{ slug: "", name: text }],
+      [...equipment.pans, ...equipment.aliases],
+    ).length > 0
+  );
 }
 
 /** At most this many roundups of an equipment ask are followed (58g's). */
@@ -644,14 +1037,30 @@ export interface YoursRow {
   ingredients?: readonly string[];
 }
 
-/** A word's forms to match: itself and its plural or singular. */
-function wordForms(word: string): string {
-  const bare = word.replace(/(?:es|s)$/, "");
-  const escaped = (bare.length >= 3 ? bare : word).replace(
-    /[.*+?^${}()|[\]\\]/g,
-    "\\$&",
-  );
-  return `${escaped}(?:s|es)?`;
+/**
+ * A word's forms to match (62j review): itself, its singulars ("croquettes"
+ * → "croquette", "peaches" → "peach", "berries" → "berry") and each one's
+ * plurals, so "croquettes" finds "Turkey Croquette" and "pan" never finds
+ * "panna".
+ */
+export function wordForms(word: string): string {
+  const bases = new Set([word]);
+  if (/s$/.test(word) && word.length - 1 >= 3) bases.add(word.slice(0, -1));
+  if (/es$/.test(word) && word.length - 2 >= 3) bases.add(word.slice(0, -2));
+  if (/ies$/.test(word) && word.length - 3 >= 2) {
+    bases.add(`${word.slice(0, -3)}y`);
+  }
+  const forms = new Set<string>();
+  for (const base of bases) {
+    forms.add(base);
+    forms.add(`${base}s`);
+    forms.add(`${base}es`);
+    if (/[^aeiou]y$/.test(base)) forms.add(`${base.slice(0, -1)}ies`);
+  }
+  return `(?:${[...forms]
+    .sort((a, b) => b.length - a.length)
+    .map((form) => form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|")})`;
 }
 
 /**

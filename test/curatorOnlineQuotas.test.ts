@@ -42,15 +42,21 @@ import {
   type OnlineOutcome,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
 import {
+  equipmentDishName,
   equipmentGroup,
   equipmentOf,
   equipmentQueries,
   equipmentRoundups,
+  heldFirst,
+  isGroupKind,
+  namesEquipment,
   namesEquipmentDish,
   restatesEquipment,
   restatesGroup,
+  scaleQuotas,
   setWishText,
   splitCount,
+  splitStated,
   splitTotal,
   usesListTitle,
   wholeWordRows,
@@ -144,10 +150,74 @@ describe("a split count is quotas over the set (62j)", () => {
       [2, "savory"],
     ]);
     expect(splitTotal(sweet!)).toBe(3);
-    /* A smaller total stated loses to the sum. */
+    /* 62j review: "a couple of" is 2. */
     expect(
-      splitTotal(splitCount("3 soups: two vegetarian and two with beans")!),
-    ).toBe(4);
+      splitCount(
+        "a couple of sweet and a couple of savory muffins",
+      )?.groups.map((group) => group.amount),
+    ).toEqual([2, 2]);
+  });
+
+  it("reads a total stated before the groups as the total, never a group (62j review)", () => {
+    for (const [ask, groups, total] of [
+      [
+        "Find 3 dessert recipes, 2 chocolate and 1 fruit",
+        [
+          [2, "chocolate"],
+          [1, "fruit"],
+        ],
+        3,
+      ],
+      [
+        "Find 3 soup recipes, 2 vegetarian and 1 with chicken",
+        [
+          [2, "vegetarian"],
+          [1, "with chicken"],
+        ],
+        3,
+      ],
+      [
+        "Find 3 soups, 2 vegetarian and 1 with chicken",
+        [
+          [2, "vegetarian"],
+          [1, "with chicken"],
+        ],
+        3,
+      ],
+      /* Parts that add up to more: the stated total is kept, and said. */
+      [
+        "Find 3 dessert recipes, 2 chocolate and 2 fruit",
+        [
+          [2, "chocolate"],
+          [2, "fruit"],
+        ],
+        3,
+      ],
+      [
+        "3 soups: two vegetarian and two with beans",
+        [
+          [2, "vegetarian"],
+          [2, "with beans"],
+        ],
+        3,
+      ],
+    ] as const) {
+      const split = splitCount(ask);
+      expect(
+        split?.groups.map((group) => [group.amount, group.label]),
+        ask,
+      ).toEqual(groups);
+      expect(splitStated(split!), ask).toBe(total);
+      expect(splitTotal(split!), ask).toBe(total);
+    }
+    /* Three parts that are all groups stay groups. */
+    expect(
+      splitCount("one sweet, two savory, and one drink")?.groups.map(
+        (group) => group.label,
+      ),
+    ).toEqual(["sweet", "savory", "drink"]);
+    /* "A few" states no total: the takoyaki ask is 2 + 2. */
+    expect(splitStated(splitCount(TAKO_ASK)!)).toBeUndefined();
   });
 
   it("reads no split in a plain count, a range, units or one part", () => {
@@ -158,6 +228,15 @@ describe("a split count is quotas over the set (62j)", () => {
       "Find 3 recipes, 2 of them vegetarian",
       "2 pulled pork recipes with cheese in the slow cooker",
       "2 more",
+      /* 62j review: people, amounts, and numbers in a dish's name. */
+      "dinner for 2 adults and 2 kids",
+      "something that serves 4 and 2 sides",
+      "muffins with 2 eggs and 1 banana",
+      "I have 2 large eggs and 1 ripe banana",
+      "banana bread using 3 bananas and 2 cups flour",
+      "three cheese lasagna and five spice chicken",
+      "one pot pasta and one pan chicken",
+      "two bite brownies and seven layer dip",
     ]) {
       expect(splitCount(ask), ask).toBeUndefined();
     }
@@ -168,20 +247,21 @@ describe("a split count is quotas over the set (62j)", () => {
       about: "set",
       value: { op: "at least", amount: 2, item: "standard" },
     });
-    expect(readWish("at least two traditional recipes")).toEqual({
-      about: "set",
-      value: { op: "at least", amount: 2, item: "traditional" },
-    });
-    expect(
-      readWish("at least two non-standard recipes using the pan creatively"),
-    ).toEqual({
-      about: "set",
-      value: {
-        op: "at least",
-        amount: 2,
-        item: "non-standard using the pan creatively",
-      },
-    });
+    /* 62j review: a read's words are no quota in any intent — the online
+     * plan reads a split from the ask itself. */
+    expect(readWish("at least two traditional recipes").about).toBe("other");
+    expect(readWish("2 dessert recipes").about).toBe("course");
+    expect(readWish("two side dishes").about).toBe("course");
+    expect(readWish("2 breakfast recipes").about).toBe("course");
+    for (const text of [
+      "three easy recipes",
+      "3 different recipes",
+      "2 make-ahead dishes",
+      "at least two non-standard recipes using the pan creatively",
+    ]) {
+      expect(readWish(text).about, text).not.toBe("set");
+      expect(quotaOf(text), text).toBeUndefined();
+    }
     expect(quotaOf("1 × with chicken")).toEqual({
       amount: 1,
       kind: "with chicken",
@@ -199,6 +279,11 @@ describe("a split count is quotas over the set (62j)", () => {
       { text: setWishText({ amount: 2, label: "standard" }), kind: "nice" },
     ]);
     expect(checked.ok && checked.wishes[0].about).toBe("set");
+    const quota = askBoundMust(
+      readWishes(["2 × non-standard"], { by: "ask", kind: "nice" }),
+      TAKO_ASK,
+    );
+    expect(quota[0].kind).toBe("nice");
     const wishes = askBoundMust(
       readWishes(["at least two non-standard recipes using the pan"], {
         by: "ask",
@@ -241,6 +326,48 @@ describe("a split count is quotas over the set (62j)", () => {
       kind: "nice",
     });
     expect(setWishes(plain, {})).toEqual(plain);
+    /* 62j review: a must stays unless it is a group's own kind. */
+    const soups = splitCount("Find 3 soups: 2 vegetarian and 1 with chicken")!;
+    const musts = readWishes(["with chicken", "uses banana", "vegetarian"], {
+      by: "ask",
+      kind: "must",
+    });
+    expect(
+      setWishes(musts, { groups: soups.groups }).map((wish) => [
+        wish.text,
+        wish.kind,
+      ]),
+    ).toEqual([
+      ["2 × vegetarian", "nice"],
+      ["1 × with chicken", "nice"],
+      ["uses banana", "must"],
+    ]);
+    expect(isGroupKind("uses chicken", soups.groups)).toBe(true);
+    expect(isGroupKind("uses banana", soups.groups)).toBe(false);
+    expect(isGroupKind("chicken and rice", soups.groups)).toBe(false);
+  });
+
+  it("holds first, within the count and the quotas, the picks that keep a reason (62j review)", () => {
+    const picks = [
+      { n: 1, group: 0 },
+      { n: 2, group: 0 },
+      { n: 3, group: 0 },
+      { n: 4, group: 1 },
+      { n: 5 },
+      { n: 6, group: 1 },
+    ];
+    const groups = [{ amount: 2 }, { amount: 2 }];
+    expect([...heldFirst(picks, groups, 4)]).toEqual([1, 2, 4, 6]);
+    /* A place past the quotas' sum takes the first pick no group holds. */
+    expect([...heldFirst(picks, groups, 5)]).toEqual([1, 2, 3, 4, 6]);
+  });
+
+  it("shares a follow-up's quotas over its count (62j review)", () => {
+    const groups = splitCount(TAKO_ASK)!.groups;
+    expect(scaleQuotas(groups, 2).map((group) => group.amount)).toEqual([1, 1]);
+    expect(scaleQuotas(groups, 3).map((group) => group.amount)).toEqual([2, 1]);
+    expect(scaleQuotas(groups, 4)).toEqual(groups);
+    expect(scaleQuotas(groups, 1)).toEqual([]);
   });
 
   it("checks a pick's group: G2, 2, or none", () => {
@@ -309,6 +436,23 @@ describe("a split count is quotas over the set (62j)", () => {
     expect(text).toContain("I found 2 of the 4 you asked for");
     expect(text).not.toContain("misses");
     expect(text).not.toContain("None of them meets");
+    /* 62j review: quotas past the count the ask stated are said. */
+    const over = onlineAnswer(
+      {
+        ...outcome,
+        count: 3,
+        groups: [
+          { label: "chocolate", amount: 2, held: 2, read: 2 },
+          { label: "fruit", amount: 2, held: 1, read: 1 },
+        ],
+      },
+      [],
+      [],
+      true,
+    );
+    expect(over).toContain(
+      "The groups add up to 4, more than the 3 you asked for, so I held at most 3.",
+    );
   });
 });
 
@@ -343,6 +487,33 @@ describe("an equipment ask searches for the pan's uses (62j)", () => {
     expect(equipmentQueries(equipmentOf("pie iron")!).main).toBe(
       "mountain pie recipe",
     );
+  });
+
+  it("reads only known equipment, an everyday one only as the person's own (62j review)", () => {
+    for (const subject of [
+      "crock pot",
+      "one pot",
+      "stock pot",
+      "pie pan",
+      "pie tin",
+      "slow cooker",
+      "instant pot",
+      "air fryer",
+      "sheet pan",
+      "mini muffin pan",
+    ]) {
+      expect(equipmentOf(subject), subject).toBeUndefined();
+    }
+    expect(equipmentOf("one pot", "one pot pasta recipes")).toBeUndefined();
+    expect(equipmentOf("air fryer", "recipes for my air fryer")).toMatchObject({
+      pans: ["air fryer"],
+      dishes: [],
+      everyday: true,
+    });
+    expect(equipmentOf("chicken", "chicken in my air fryer")).toBeUndefined();
+    expect(equipmentOf("cast iron takoyaki pan")?.pans).toEqual([
+      "takoyaki pan",
+    ]);
   });
 
   it("reads no equipment in a dish cooked a way", () => {
@@ -408,6 +579,26 @@ describe("an equipment ask searches for the pan's uses (62j)", () => {
       expect(namesEquipmentDish(name, takoPans), name).toBe(false);
       expect(equipmentGroup(name, groups, takoPans), name).toBe(1);
     }
+    /* 62j review: a version that keeps the dish's name is the judge's to
+     * place; only a plain classic name is standard. */
+    for (const name of ["Chocolate Aebleskivers", "Cheesy Pizza Takoyaki"]) {
+      expect(equipmentDishName(name, takoPans), name).toBe("version");
+      expect(equipmentGroup(name, groups, takoPans), name).toBeUndefined();
+    }
+    expect(equipmentDishName("Traditional Osaka Takoyaki", takoPans)).toBe(
+      "classic",
+    );
+    /* Whether a text names the pan or its dish at all. */
+    expect(namesEquipment("Takoyaki Pan Brownie Bites", takoPans)).toBe(true);
+    expect(
+      namesEquipment(
+        "Mini Frittata Bites, baked in an aebleskiver pan",
+        takoPans,
+      ),
+    ).toBe(true);
+    expect(namesEquipment("Okonomiyaki, a savory pancake", takoPans)).toBe(
+      false,
+    );
     /* Groups that are no usual/other pair: the judge's to say. */
     expect(
       equipmentGroup(
@@ -469,6 +660,53 @@ describe("an equipment ask searches for the pan's uses (62j)", () => {
       ).map((row) => row.slug),
     ).toEqual(["pulled-pork", "carnitas"]);
   });
+
+  it("finds a singular for a plural term and a plural for a singular (62j review)", () => {
+    const rows = [
+      "Turkey Croquette",
+      "Chocolate Chip Cookie",
+      "Fudge Brownie",
+      "Apple Pie",
+      "Carrot Cake",
+      "Hot Sauce",
+      "Pizza Pinwheel",
+      "Chili",
+      "Beef Taco",
+      "Peach Cobbler",
+      "Mixed Berry Tart",
+      "Vegan Coconut Panna Cotta",
+      "Sheet Pan Chicken",
+    ].map((name) => ({ slug: name, name }));
+    for (const [term, name] of [
+      ["croquettes", "Turkey Croquette"],
+      ["cookies", "Chocolate Chip Cookie"],
+      ["brownies", "Fudge Brownie"],
+      ["pies", "Apple Pie"],
+      ["cakes", "Carrot Cake"],
+      ["sauces", "Hot Sauce"],
+      ["pinwheels", "Pizza Pinwheel"],
+      ["chilis", "Chili"],
+      ["chilies", "Chili"],
+      ["tacos", "Beef Taco"],
+      ["peaches", "Peach Cobbler"],
+      ["berries", "Mixed Berry Tart"],
+      ["pan", "Sheet Pan Chicken"],
+    ]) {
+      expect(
+        wholeWordRows(rows, [term]).map((row) => row.name),
+        term,
+      ).toEqual([name]);
+    }
+    expect(
+      wholeWordRows(
+        [
+          { slug: "c", name: "Turkey Croquettes" },
+          { slug: "p", name: "Peaches" },
+        ],
+        ["croquette", "peach"],
+      ).map((row) => row.slug),
+    ).toEqual(["c", "p"]);
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -506,8 +744,21 @@ describe("case y: the takoyaki ask's scorer (62j)", () => {
       expect(inCaseGroup(name, other), name).toBe(false);
     }
     for (const name of ["Takoyaki Pan Brownie Bites", "Mini Frittata Bites"]) {
+      const description = "Made in a takoyaki pan.";
+      expect(inCaseGroup(name, traditional, description), name).toBe(false);
+      expect(inCaseGroup(name, other, description), name).toBe(true);
+    }
+    /* 62j review: a version keeping the dish's name is non-standard; a
+     * dish that names neither the pan nor its shape is in no group. */
+    for (const name of ["Chocolate Aebleskivers", "Cheesy Pizza Takoyaki"]) {
       expect(inCaseGroup(name, traditional), name).toBe(false);
       expect(inCaseGroup(name, other), name).toBe(true);
+    }
+    for (const name of ["Okonomiyaki", "Mini Frittata Bites", "Dashi"]) {
+      expect(inCaseGroup(name, traditional, "A savory dish."), name).toBe(
+        false,
+      );
+      expect(inCaseGroup(name, other, "A savory dish."), name).toBe(false);
     }
     expect(namesAnyWord("Eggnog Pancakes", y.yoursNameHas ?? [])).toBe(false);
     expect(namesAnyWord("Danish Ebelskivers", y.yoursNameHas ?? [])).toBe(true);
@@ -575,12 +826,16 @@ let ctx: CurationContext;
 const servers: Server[] = [];
 
 /** A JSON-LD recipe page with its own ingredients. */
-function recipePage(name: string, ingredients: string[]): string {
+function recipePage(
+  name: string,
+  ingredients: string[],
+  description = `${name}, done well.`,
+): string {
   const node = {
     "@context": "https://schema.org",
     "@type": "Recipe",
     name,
-    description: `${name}, done well.`,
+    description,
     recipeYield: "4 servings",
     totalTime: "PT1H",
     recipeIngredient: ingredients,
@@ -703,7 +958,10 @@ function standInChat(answers: Record<string, unknown>) {
 async function run(
   prompt: string,
   chat: ReturnType<typeof standInChat>["chat"],
+  /* 62j review: a follow-up continues a run (and sets its own intent). */
+  continues?: string,
 ): Promise<{
+  job: string;
   result: AgentJobResult;
   records: TranscriptRecord[];
 }> {
@@ -712,7 +970,7 @@ async function run(
     contentDirectory,
     prompt,
     hold: true,
-    intent: "online",
+    ...(continues ? { continues } : { intent: "online" as const }),
   };
   const outcome = await runJob(
     {
@@ -734,6 +992,7 @@ async function run(
   );
   const text = (await readTranscriptText(dir, outcome.job)) ?? "";
   return {
+    job: outcome.job,
     result: outcome.result as AgentJobResult,
     records: transcriptRecords(text),
   };
@@ -802,11 +1061,11 @@ describe("case y: the takoyaki ask as quotas, on the pan's uses (62j)", () => {
       ]),
     );
     const frittata = await site(
-      recipePage("Mini Frittata Bites", [
-        "6 eggs",
-        "1/2 cup spinach",
-        "1/4 cup feta",
-      ]),
+      recipePage(
+        "Mini Frittata Bites",
+        ["6 eggs", "1/2 cup spinach", "1/4 cup feta"],
+        "Mini Frittata Bites, baked in an aebleskiver pan.",
+      ),
     );
     const list = await site("<html><head><title>Uses</title></head></html>");
     const asked = await searchOf(
@@ -910,6 +1169,8 @@ describe("case y: the takoyaki ask as quotas, on the pan's uses (62j)", () => {
       ["Mini Frittata Bites", "non-standard"],
     ]);
     expect(outcome.proposed.every((item) => !item.misses)).toBe(true);
+    /* The four held first within the quotas keep the judge's reason. */
+    expect(outcome.proposed.every((item) => !!item.why)).toBe(true);
     expect(outcome.groups).toEqual([
       { label: "standard", amount: 2, held: 2, read: 3 },
       { label: "non-standard", amount: 2, held: 2, read: 2 },
@@ -974,6 +1235,9 @@ describe("case y: the takoyaki ask as quotas, on the pan's uses (62j)", () => {
     );
     /* The standard group is full: the third takoyaki is not held. */
     expect(heldUrls(records)).toEqual([tako, aeble]);
+    /* 62j review (Dj10): three pages for four is a check, as before 62j:
+     * no reason, so no preferred-source pick approves itself. */
+    expect(outcome.proposed.every((item) => !item.why)).toBe(true);
     expect(outcome.groups).toEqual([
       { label: "standard", amount: 2, held: 2, read: 3 },
       { label: "non-standard", amount: 2, held: 0, read: 0 },
@@ -985,6 +1249,174 @@ describe("case y: the takoyaki ask as quotas, on the pan's uses (62j)", () => {
     expect(result.text).not.toContain("misses");
     expect(result.text).not.toContain("None of them meets");
     expect(await scoreY(records, result)).toEqual({ matched: true, notes: [] });
+  });
+});
+
+/**
+ * A stand-in judge that sorts the pages it is shown by name (62j review):
+ * `groups` maps a page's name to its group ("" for none), in the order to
+ * number them; every other schema answers from `answers`.
+ */
+function sortingChat(
+  answers: Record<string, unknown>,
+  groups: [name: string, group: string][],
+) {
+  const calls: ChatJsonRequest[] = [];
+  const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
+    calls.push(request);
+    let data = answers[request.schemaName!];
+    if (request.schemaName === "intent_online_pick") {
+      const shown = new Map<string, number>();
+      for (const line of request.user.split("\n")) {
+        const match = /^(\d+)\. (.+?) — /.exec(line);
+        if (match) shown.set(match[2], Number(match[1]));
+      }
+      data = {
+        picks: groups.flatMap(([name, group]) =>
+          shown.has(name)
+            ? [{ n: shown.get(name), why: `${name}.`, group }]
+            : [],
+        ),
+      };
+    }
+    if (data === undefined) {
+      throw new Error(`no stand-in answer for ${request.schemaName}`);
+    }
+    return {
+      data,
+      model: "qwen3.5:9b",
+      durationMs: 2,
+      promptTokens: 50,
+      outputTokens: 10,
+    };
+  };
+  return { chat, calls };
+}
+
+describe("a page the judge put in no group, and a follow-up's quotas (62j review)", () => {
+  it("never holds a page the judge left out of the groups; “2 more” is one of each", async () => {
+    const tako = await site(recipePage("Takoyaki (Octopus Balls)", TAKO_LINES));
+    const aeble = await site(recipePage("Danish Aebleskiver", AEBLE_LINES));
+    const brownie = await site(
+      recipePage("Takoyaki Pan Brownie Bites", ["1 box brownie mix", "2 eggs"]),
+    );
+    const cheese = await site(
+      recipePage(
+        "Cheese Puffs",
+        ["1 cup flour", "1 cup gruyere"],
+        "Cheese puffs baked in an aebleskiver pan.",
+      ),
+    );
+    /* The follow-up's web: a dish the judge fits in no group comes first. */
+    const okonomiyaki = await site(
+      recipePage(
+        "Okonomiyaki",
+        ["2 cups cabbage", "1 cup flour", "2 eggs"],
+        "A savory cabbage pancake.",
+      ),
+    );
+    const chocolate = await site(
+      recipePage("Chocolate Aebleskivers", [...AEBLE_LINES, "4 oz chocolate"]),
+    );
+    const osaka = await site(recipePage("Osaka Takoyaki", TAKO_LINES));
+    const mochi = await site(
+      recipePage(
+        "Mochi Bites",
+        ["1 cup mochiko", "1/2 cup milk"],
+        "Mochi bites made in a takoyaki pan.",
+      ),
+    );
+    let phase = 1;
+    await searchOf((key) =>
+      phase === 1
+        ? ((
+            {
+              "takoyaki recipe": [
+                { title: "Takoyaki (Octopus Balls) - Just Cooking", url: tako },
+              ],
+              "aebleskiver recipe": [
+                { title: "Danish Aebleskiver - Nordic Table", url: aeble },
+              ],
+              "takoyaki pan recipes": [
+                {
+                  title: "Takoyaki Pan Brownie Bites - Sweet Rounds",
+                  url: brownie,
+                },
+                { title: "Cheese Puffs - Puff Pan", url: cheese },
+              ],
+            } as Record<string, Row[]>
+          )[key] ?? [])
+        : key === "takoyaki recipe"
+          ? [
+              {
+                title: "Okonomiyaki Balls in a Takoyaki Pan - Osaka Home",
+                url: okonomiyaki,
+              },
+              {
+                title: "Chocolate Aebleskivers - Sweet Rounds",
+                url: chocolate,
+              },
+              { title: "Osaka Takoyaki - Street Eats", url: osaka },
+              { title: "Mochi Bites - Pan Play", url: mochi },
+            ]
+          : [],
+    );
+    const first = await run(
+      TAKO_ASK,
+      sortingChat({ intent_online_ask: CLAUDE_READ }, [
+        ["Takoyaki (Octopus Balls)", "G1"],
+        ["Danish Aebleskiver", "G1"],
+        ["Takoyaki Pan Brownie Bites", "G2"],
+        ["Cheese Puffs", "G2"],
+      ]).chat,
+    );
+    expect(first.result.stopReason).toBe("done");
+    expect(heldUrls(first.records)).toEqual([tako, aeble, brownie, cheese]);
+
+    /* "2 more": the quotas carried, shared out as one of each. */
+    phase = 2;
+    const { chat, calls } = sortingChat(
+      {
+        intent_online_follow: {
+          subject: "takoyaki or aebleskiver pan",
+          count: 2,
+          constraints: [],
+        },
+      },
+      [
+        /* Before the review, code read okonomiyaki as non-standard. */
+        ["Okonomiyaki", ""],
+        ["Chocolate Aebleskivers", "G2"],
+        ["Osaka Takoyaki", "G1"],
+        ["Mochi Bites", "G2"],
+      ],
+    );
+    const { job, result, records } = await run("2 more", chat, first.job);
+    expect(result.stopReason).toBe("done");
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.count).toBe(2);
+    /* The carried quotas are chips, never a must on a page. */
+    expect(outcome.constraints ?? []).toEqual([]);
+    const pick = calls.find((call) => call.schemaName === "intent_online_pick");
+    expect(pick?.user).toContain("G1. standard (1)");
+    expect(pick?.user).toContain("G2. non-standard (1)");
+    expect(pick?.user).not.toContain("What each recipe must meet");
+    const own = heldCalls(records)
+      .filter((call) => call.job === job)
+      .map((call) => (call.input as { url: string }).url);
+    expect(own).toEqual([chocolate, osaka]);
+    expect(own).not.toContain(okonomiyaki);
+    expect(outcome.proposed.map((item) => [item.name, item.group])).toEqual([
+      ["Chocolate Aebleskivers", "non-standard"],
+      ["Osaka Takoyaki", "standard"],
+    ]);
+    expect(outcome.groups).toEqual([
+      { label: "standard", amount: 1, held: 1, read: 1 },
+      { label: "non-standard", amount: 1, held: 1, read: 2 },
+    ]);
+    expect(result.text).toContain(
+      "By group: 1 of 1 standard; 1 of 1 non-standard.",
+    );
   });
 });
 
