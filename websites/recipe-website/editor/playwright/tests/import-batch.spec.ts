@@ -135,8 +135,9 @@ test.describe("Import several links (62m)", () => {
     await expect(rows).toHaveCount(4);
     await expect(rows.nth(0)).toHaveAttribute("data-state", "needs-you");
     await expect(rows.nth(0)).toContainText("Batch Lentil Stew");
+    /* Read by the stand-in (its lines), not "found no recipe on it". */
     await expect(rows.nth(0).getByTestId("link-batch-reason")).toContainText(
-      "qwen3:8b",
+      "read by qwen3:8b — check its reading",
     );
     await expect(rows.nth(1)).toHaveAttribute("data-state", "needs-you");
     await expect(rows.nth(1).getByTestId("link-batch-reason")).toContainText(
@@ -193,9 +194,14 @@ test.describe("Import several links (62m)", () => {
     await expect(form.locator('[name="source.url"]')).toHaveValue(
       at("batch-lentil-stew.html"),
     );
+    /* The model's reading fills the lines, not just the page's title. */
+    await expect(
+      form.locator('[name="ingredients[0].ingredient"]'),
+    ).toHaveValue(/cup lentils$/);
     await page
       .getByRole("button", { name: "Create recipe", exact: true })
       .click();
+    await expect(page).toHaveURL(/\/recipe\/batch-lentil-stew$/);
     await expect(page.getByLabel("Multiply")).toBeVisible({
       timeout: 10_000,
     });

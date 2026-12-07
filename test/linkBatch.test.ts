@@ -8,6 +8,7 @@
 // loopback) jobs for the batch; a stand-in model, never a real one, and
 // nothing on the network.
 
+import { readFileSync } from "fs";
 import { mkdtemp, rm, writeFile } from "fs-extra";
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
@@ -72,6 +73,13 @@ import {
 } from "../websites/recipe-website/editor/controller/jobs/kinds";
 import { batchOfSpec } from "../websites/recipe-website/editor/controller/jobs/listing";
 import { findJob } from "../websites/recipe-website/editor/controller/jobs/store";
+import { notARecipeReason } from "../websites/recipe-website/editor/controller/curation/recipePageCheck";
+import {
+  groundingSource,
+  isGrounded,
+} from "../websites/recipe-website/editor/controller/llm/extractRecipe";
+import { recipeAnswer } from "../websites/recipe-website/editor/playwright/fixtures/llm/standInModel";
+import { pageText } from "../websites/recipe-website/common/util/pageText";
 
 /*
  * Review 3: a hook after the batch driver's reads (`readLinkBatch` as
@@ -1097,5 +1105,38 @@ describe("surfaces", () => {
     };
     expect(displayKind("import-list", spec)).toBe("import-links");
     expect(jobLabel(spec)).toBe("2 pasted links: a.example/x, b.example/y");
+  });
+});
+
+/*
+ * The CI failure on 62m's first push: `import-batch.spec`'s held page was
+ * headings and a list, which the stand-in model (the name, the lines up to
+ * a blank line, then the method) reads as no recipe — so the form got only
+ * the page's title, Create saved a recipe with no lines, and the recipe
+ * page had no Multiply. The page must read as a recipe to the look, and to
+ * the stand-in with lines the grounding check keeps.
+ */
+describe("import-batch.spec's model-read page", () => {
+  it("reads as a recipe to the look and to the stand-in, grounded", () => {
+    const html = readFileSync(
+      join(
+        __dirname,
+        "../websites/recipe-website/editor/playwright/fixtures/test-content/importable-uploads/uploads/batch-lentil-stew.html",
+      ),
+      "utf8",
+    );
+    expect(notARecipeReason(undefined, html)).toBeUndefined();
+    const text = pageText(html);
+    const answer = recipeAnswer(text);
+    expect(answer).toMatchObject({
+      found: true,
+      name: "Batch Lentil Stew",
+      ingredients: ["1 cup lentils", "2 carrots, diced", "1 onion, chopped"],
+    });
+    expect(answer.instructions.length).toBeGreaterThan(0);
+    const source = groundingSource(text);
+    for (const line of answer.ingredients) {
+      expect(isGrounded(line, source)).toBe(true);
+    }
   });
 });

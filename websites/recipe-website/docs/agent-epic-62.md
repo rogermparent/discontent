@@ -2602,6 +2602,27 @@ Gates after the fixes (MemAvailable 7.2–7.8 GB, through `heavy.sh`):
 `agentTools` 245/245. Playwright and the export `tsc` are CI's; no
 baseline moved with these fixes.
 
+**CI fix** (Recipe shard 2/4: `import-batch.spec` timed out on the recipe
+page's Multiply after Create from the held link, 3/3). Not the server
+settle: the create redirected and the row settled. The spec's held page,
+`batch-lentil-stew.html`, was headings and a list, and the stand-in model
+reads a recipe as its name, the lines up to a blank line, then the method —
+so it found no recipe (the row said "qwen3:8b found no recipe on it", which
+the spec's `toContainText("qwen3:8b")` let through), the form got only the
+page's title and description, and the saved recipe had no lines, so no
+Multiply. The page is now in the stand-in's shape (one paragraph of lines,
+then the method); the spec checks the reason says "read by qwen3:8b — check
+its reading", the form's first line, and the URL after Create; a unit test
+in `linkBatch.test.ts` pins that the page reads as a recipe to the look and
+to the stand-in, with grounded lines. The server's `⨯ SyntaxError:
+Unexpected end of JSON input` in that shard's log is `/search/terms`, from
+another spec.
+
+- **Tm1 — a stand-in model reads a fixture page's text, not its HTML.**
+  `pageText` turns headings and lists into markdown with blank lines
+  between, which the stand-in reads as a name with no lines. A spec that
+  wants a model reading gives the page its lines right after the name.
+
 **Roger to confirm**
 
 - m01: a pasted page with its own recipe data, no model, a free slug and no
