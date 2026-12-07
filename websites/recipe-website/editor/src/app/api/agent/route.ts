@@ -23,6 +23,13 @@
  * (dynamic filtering) on a model that takes them (`takesNewerWebTools`); a
  * follow-up of such a run keeps them, and any other model — a Haiku, a
  * local one — ignores the flag (its job log says so).
+ * **`pickUp: true`** with `runId` (62i, "Continue with Claude") picks up a
+ * run on the local model that stopped because the GPU was full: its own
+ * ask (`prompt` empty, or that ask), intent and wishes again, on Claude —
+ * its $1 cap as usual, its conversation carried as a follow-up's is, its
+ * writes held as it held them. Any other run is `usage` (400). A
+ * follow-up's `model: "claude"` moves a local conversation to Claude too;
+ * one on Claude stays there.
  *
  * A run is an `agent` job (E2): the configured model with the curator's
  * tools, in this editor's process. Answers 202 at once with `{job, status:
@@ -92,6 +99,8 @@ const AgentRequestSchema = z.strictObject({
   /* 58d (D11): the wishes to run with, as written; `checkWishes` reads
    * them (never trusted), with intent "online" only. */
   wishes: z.unknown().optional(),
+  /* 62i: "Continue with Claude" — pick up `runId`, stopped on a full GPU. */
+  pickUp: z.boolean().optional(),
 });
 
 /**

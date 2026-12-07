@@ -25,6 +25,14 @@ export interface AgentRunPoll {
   lines: JobLine[];
   /** 51e2: the run's review notes (whole on every read), oldest first. */
   reviewNotes: ReviewNote[];
+  /**
+   * 62i: a run that stopped on a full GPU — "Continue with Claude" offered
+   * (`continueWith`), or why not (`noContinueWhy`); each read's own.
+   */
+  continueWith?: "claude";
+  noContinueWhy?: string;
+  /** 62i review: an earlier pick-up stopped on an error — said beside the button. */
+  continueNote?: string;
   /** Still queued or running (true until the first answer says otherwise). */
   live: boolean;
   /** Read at least once. */
@@ -55,6 +63,9 @@ interface State {
   records: TranscriptRecord[];
   lines: JobLine[];
   reviewNotes: ReviewNote[];
+  continueWith?: "claude";
+  noContinueWhy?: string;
+  continueNote?: string;
   live: boolean;
   loaded: boolean;
   error?: string;
@@ -152,6 +163,10 @@ export function useAgentRun(
               : before.lines,
         /* Whole on every read: the last answer's, none when absent. */
         reviewNotes: view.reviewNotes ?? [],
+        /* 62i: as the last read offers it. */
+        continueWith: view.continueWith,
+        noContinueWhy: view.noContinueWhy,
+        continueNote: view.continueNote,
         live: view.live,
         loaded: true,
       }));
@@ -242,6 +257,9 @@ export function useAgentRun(
       records: state.records,
       lines: state.lines,
       reviewNotes: state.reviewNotes,
+      ...(state.continueWith ? { continueWith: state.continueWith } : {}),
+      ...(state.noContinueWhy ? { noContinueWhy: state.noContinueWhy } : {}),
+      ...(state.continueNote ? { continueNote: state.continueNote } : {}),
       live: state.live,
       loaded: state.loaded,
       ...(state.error ? { error: state.error } : {}),

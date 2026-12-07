@@ -1274,6 +1274,243 @@ after Dh1-4 and Dh1-5, typecheck clean and `curatorOnlineMusts`,
   bought "13 oz. pkg." line by name (`matchLinkedLines`, 50e). Linking
   the bought alternative too is 50e's rule, unchanged here.
 
+## 62i — Continue with Claude when a local run stops on a full GPU
+
+**Build** (Roger's answer on the 62 confirm page, b04: "Maybe offer a
+button to pick the convo up with Claude if desired"): when a curator run
+on the local model ends because 62b's fit check refused the load
+(`GpuFullError`), the run on `/curator` shows the message and a
+**Continue with Claude** button, shown only where this editor has Claude
+and the reader may spend on it. The button runs the same ask again on
+Claude, with the stopped run as its parent. The same hint shows in the
+job log and in `pnpm recipes agent`.
+
+### Results
+
+**What changed**
+
+- **A full GPU is marked on the run.** The loop's `finish` and
+  `runIntentPlan` set `gpuFull: true` when the error is a `GpuFullError`.
+  `runAgentJob` puts it in the job's result and the transcript's `end`
+  record (a local run only). It also writes a warning to the job log:
+  `agent.gpu-full` "stopped: GPU full — continue with Claude? (Continue
+  with Claude on /curator, or recipes agent --run <id> --claude)", or the
+  no-key words. `stopWords` shows such a run as "Stopped: GPU full — GPU
+  has 2.8 GB free (…), qwen3:8b needs ~6.2 GB".
+- **A plan stops on a full GPU** (Di3). `IntentRun.json` and
+  `judgeRecipes` rethrow a `GpuFullError`. Before this, they recorded it
+  as a problem and the plan went on without the model.
+- **The offer is worked out on each read, not stored** (Di2).
+  `getAgentRunView` (and so `GET /api/agent/<id>`, the page's poll and the
+  CLI) adds `continueWith: "claude"` through `continueOffer`. That needs
+  three things: a stopped full-GPU run on a local model, this editor's
+  Claude (`curatorModels().claude`), and a reader who is not a read-only
+  token. Otherwise `noContinueWhy` says why there's no button: "There's
+  no Claude API key in this editor to go on with (…)", or 61b's Db10
+  words for a read token. Once a pick-up of the run exists, the run shows
+  "Continued with Claude in run <id>." instead of a second button.
+- **The pick-up** (Di1): `POST /api/agent {runId, pickUp: true, prompt:
+""}` (or the run's own ask), with `model` unset or `claude`.
+  - `startAgentRun` checks the run is continuable and stopped on a full
+    GPU, then starts a follow-up of it on Claude.
+  - The follow-up runs the stopped run's own ask, intent, wishes, turn
+    budget and newer web tools.
+  - Its writes are held if the stopped run held them (D7). Nothing is
+    written on the click.
+  - Its spec carries `pickUp: {follows?}`, the run the stopped one followed
+    up. 57d's search-again and 58e2's plan-again read from that run, so a
+    pick-up of a first ask runs as a first ask, and one of a follow-up runs
+    as that follow-up.
+  - The $1 cap applies (46d). A Claude run never loads the local model
+    (58h, `withClaudeRun`).
+  - The refusals are all `usage`: another model, an ask that isn't the
+    run's own, an intent or wishes of its own, no `runId`, or a run that
+    didn't stop on a full GPU.
+- **The history** (Di5): `withoutUnansweredAsk` drops the stopped run's
+  last message when it is the unanswered ask, so Claude gets the ask
+  once. The transcript keeps both. The start record's `pickUp` marks the
+  second ask, and the page shows "Continued with Claude Sonnet 5: the GPU
+  had no room for the local model." above it. The job's label is
+  `continue with Claude: "…"`.
+- **`/curator`**:
+  - `useAgentRun` keeps the read's offer.
+  - `RunView` puts the button in the run's footer, under the status line,
+    with a line beside it: "Asks the same again on Claude Sonnet 5,
+    picking up this conversation · stops at $1.00 · its changes wait for
+    you, as this run's would have". When there's no button, it shows
+    `noContinueWhy` instead.
+  - `CuratorApp.continueWithClaude` posts the pick-up and moves to it as a
+    follow-up does (`carryFrom`, focus on the status line).
+  - A pick-up of a first ask isn't treated as a follow-up on the page, so
+    a plan's steps, chips and cards show. "Run again with these wishes"
+    goes after the run the stopped one followed.
+- **The CLI**: `recipes agent --run <id> --claude` with no ask is the
+  pick-up (no new flag). A plain run's end prints "stopped: GPU full —
+  continue with Claude: recipes agent --run <id> --claude" (or why not),
+  from `agentPickUpLine`.
+- **A follow-up's `model: "claude"`** (Di4): `--run <id> --claude
+"<words>"` now moves a conversation on a local model to Claude. Before
+  this, the conversation's model always won and the flag did nothing. A
+  conversation on Claude stays on Claude (Ea4).
+
+**Decisions**
+
+- **Di1 — the pick-up is a follow-up that asks again.** It reuses the
+  follow-up machinery: continue lock, transcript copy, page stubs (52a),
+  `continues`, and the stopped run dropping out of the recent runs (Ec3).
+  A `pickUp` mark switches the follow-up rules to the stopped run's own
+  parent. A rerun with no parent would lose the conversation. A plain
+  follow-up would run the loop or a search-again, not the stopped run's
+  intent.
+- **Di2 — the stored fact is `gpuFull`; the offer depends on the
+  reader.** A read token may read runs (E5), so the offer can't be stored
+  in the result.
+- **Di3 — a plan stops on a full GPU.** Every later call in the run would
+  be refused too: the model isn't loaded, so each call checks the card
+  and finds it full. Going on without the model gives worse picks with
+  no word why. Stopping gives the button, and matches 62b's Db6.
+- **Di4 — `--claude` on a follow-up switches a local conversation, and
+  only that way round.** A local transcript has no Claude raw blocks and
+  replays to Claude as plain text and `tool_use` blocks.
+- **Di5 — the ask is sent once.** The unanswered ask is dropped from the
+  history only when it is the last message. If the GPU filled
+  mid-conversation (rare: a loaded model isn't checked), the history
+  stays whole and the ask follows it.
+- **Di6 — test seams.**
+  - The Playwright server's `RECIPE_DRM_DIR` is `test-jobs/drm`, a missing
+    directory. No spec reads a real card, which also fixes 62b's Docker
+    trap.
+  - `curator-gpu-full.spec` writes a full card there.
+  - `/settings/test-llm?url=…&claude=1` (TEST_MODE only) sets up a
+    stand-in Claude at the stand-in's loopback URL with a made-up key
+    (`setClaudeUrlOverride`, read by `claudeApiConfig`).
+
+**Tests**
+
+- `test/curatorPickUp.test.ts` (new, 10 tests; `fetch` stubbed, the card
+  under `RECIPE_DRM_DIR`):
+  - A qwen loop run refused at its first load ends `error` with
+    `gpuFull`: the end record, `stopWords`, and the `agent.gpu-full`
+    warning. Nothing went to `/api/chat` or Claude.
+  - The view offers `continueWith: "claude"` to a session and a write
+    token. A read token gets the read-only words, and an editor with no
+    key gets the key words.
+  - `continueOffer` gives nothing for any other ending, a live run, or a
+    Claude run.
+  - The pick-up's spec (prompt, `continues`, `model: "claude"`, intent,
+    `hold`, `pickUp: {}`) and result (anthropic, `maxCostUsd` 1). Ollama
+    is not asked again, Claude is sent the ask once, the transcript has
+    two starts and two asks (the second `pickUp`), and the stopped run
+    then names its pick-up.
+  - The refusals.
+  - A follow-up's `model: "claude"`.
+  - `withoutUnansweredAsk`.
+  - A plan's `json` call rethrows `GpuFullError` and still skips any
+    other `LlmError`.
+  - `agentPickUpLine`.
+  - `recipes agent` prints the hint, then `--run <id> --claude --json`
+    picks the run up.
+- Playwright, `curator-gpu-full.spec.ts` (new, one test): a full card,
+  the stand-in Ollama (nothing loaded, qwen3:8b at 5.2 GB, `/api/chat`
+  never asked) and the stand-in Claude.
+  - Local is picked by default, Claude is offered, and the intent is
+    Anything.
+  - The status shows "Stopped: GPU full — GPU has 2.8 GB free (another
+    program holds ~5.8 GB), qwen3:8b needs ~6.2 GB", with the button and
+    its line.
+  - After the click: a new run, "Finished", the stand-in's answer, the
+    "Continued with Claude Sonnet 5" line, and no second button. Claude
+    was sent the ask once.
+  - The stopped run, reopened, names the pick-up.
+  - It uses `expectHydrated`.
+
+**Gates (local; MemAvailable was 6.7–8.2 GB, through `heavy.sh`)**
+
+- `pnpm --filter recipe-editor typecheck`: clean.
+- `pnpm exec vitest run test/curatorPickUp.test.ts`: 10/10.
+- The full suite: 5,855/5,856 (268/269 files). The one failure,
+  `queue.test.ts`'s "cancels a model call while it runs", timed out at
+  5 s under the suite's load and passes alone (39/39). It doesn't touch
+  62i's code.
+
+The export `tsc` and Playwright (the new spec, in dev and production)
+are CI's.
+
+**Review fixes** (the orchestrator's review of `58c4e893`, no blockers)
+
+- **A local conversation's own web search goes to Claude as text** (Di4
+  amended). qwen's `web_search` is a client tool (SearXNG); on Claude
+  `web_search` is the server tool of that name, and a client `tool_use`
+  named like a declared server tool may be refused (400), so `--run <local
+id> --claude "more like that"` after a run that searched could fail on
+  its first turn. `claudeMessages` now takes the request's server-tool
+  names (`claudeToolsBody` passes them): a non-Claude turn's call to one of
+  them, and its result, go as text notes ("Earlier in this conversation,
+  on the local model: called its own web_search with {…}", "The local
+  model's web_search returned: …"). A call's note goes before the turn's
+  other calls, and a result's after the turn's `tool_result` blocks, which
+  the API wants first. Only declared server tools are flattened: the
+  curator's Claude run declares `web_search` alone, and its `web_fetch` is
+  a client tool, so a local `web_fetch` call still replays as a call (as
+  44a's test pins). Claude's own turns replay from `raw`, unchanged.
+- **One pick-up per stopped run.** `startAgentRun` refuses a second
+  pick-up of a run, inside its continue lock: `job_live` (409), naming
+  the pick-up ("Run X was already continued with Claude in run Y: follow
+  that one up instead."). A live one was already refused (`continuable`).
+  The exception is a pick-up that ended in an error (failed, interrupted,
+  or `stopReason: "error"`): the stopped run then offers the button again,
+  with `continueNote` above it ("The Claude run (Y) stopped: … — try
+  again."), and the CLI's hint says it too. A cancelled pick-up counts as
+  a pick-up.
+- **Focus after a failed click.** The button is its own component
+  (`src/curator/ContinueWithClaude.tsx`, with `continueLine`). A click that
+  fails gives focus back to the button once React has committed the
+  answer (55a's counter and effect), and the button is described by the
+  failure's alert (`aria-describedby`).
+- **Tests added:**
+  - `test/curatorPickUp.test.ts` (10 → 16):
+    - a second pick-up refused, 409, nothing more started or sent;
+    - a pick-up that failed (the stand-in Claude's 400) re-offers the
+      button with the note, a read token still gets neither, the retry
+      runs, and then no third;
+    - the CLI hint with the note;
+    - `POST /api/agent {runId, pickUp: true}` with a read token is 403
+      `forbidden` with no job started and nothing sent, a session's is
+      202, and a second 409;
+    - a local transcript with `web_search`, `recipe_search` and
+      `web_fetch`: no client call named as a declared server tool, the
+      other two replayed as calls, every `tool_result` first and answering
+      a call of the turn before; both server tools declared flattens both,
+      none flattens nothing.
+  - `test/curatorIntents.test.ts` (+3): a `mine` plan run through
+    `runAgentJob` ends `error` with `gpuFull` on its result and end record
+    when its reading of the ask finds the GPU full (one call, nothing
+    after), and when the judge does (`judgeRecipes` → `IntentRun.judge` →
+    `runIntentPlan`), with no outcome; any other failed judge call still
+    answers `done`.
+  - `test/curatorContinueClaude.test.tsx` (new, 3): focus back on the
+    button after a failed click (twice), `aria-describedby` the alert;
+    focus left alone on a start; the line and the note.
+- **Gates** (local, after merging `origin/main` at `b559fe99`; MemAvailable
+  6.4–7.6 GB, through `heavy.sh`): the editor's typecheck clean; vitest on
+  the seven related files (`curatorPickUp`, `curatorContinueClaude`,
+  `curatorIntents`, `llmTools`, `curatorHeld`, `agentRoute`, `judge`)
+  147/147. The plan tests take `GpuFullError` from the module registry as
+  it stands: an earlier test in `curatorIntents` resets the modules and
+  `runAgentJob` imports the plans afresh, so a statically imported class
+  isn't theirs. The export `tsc`, the full suite and Playwright are CI's.
+
+**Roger to confirm**
+
+- i01: the button runs the same ask again on Claude as part of the same
+  conversation, with its changes held for you. It shows only on a run the
+  GPU had no room for, never on other errors.
+- i02: a curator plan (search your recipes, plan meals, …) whose model
+  call finds the GPU full now stops with the button. Before this it went
+  on without the model, and its picks were worse.
+- i03: `recipes agent --run <id> --claude "more like that"` now moves a
+  local conversation to Claude. Before this it stayed on the local model.
+
 ## 62d — The confirm-page answers
 
 Built when Roger answers pages 60 and 61; the orchestrator reads their

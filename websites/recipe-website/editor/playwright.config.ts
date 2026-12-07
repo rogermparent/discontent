@@ -128,6 +128,11 @@ export default defineConfig({
       /* 61a: Auto's look for a transcription process reads no real
        * `/proc` (a directory that does not exist reads as none running). */
       RECIPE_PROC_DIR: resolve(__dirname, "test-jobs", "no-proc"),
+      /* 62i: nor this machine's GPU — 62b's fit check reads no real card
+       * (Docker shows the host's `/sys/class/drm`, 62b's trap): a missing
+       * directory has no counters, so no load is checked, as on CI.
+       * `curator-gpu-full.spec` writes a full card here for its own test. */
+      RECIPE_DRM_DIR: resolve(__dirname, "test-jobs", "drm"),
       /*
        * Epic 37: the server's import jobs go to `test-jobs`, beside
        * `test-content` — never `editor/jobs/`, even when `editor/.env`

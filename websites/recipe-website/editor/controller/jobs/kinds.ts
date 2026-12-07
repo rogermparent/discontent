@@ -231,6 +231,11 @@ export type JobSpec =
       model?: "local" | "import" | "claude";
       /** 58d (D11): the wishes to run with, as written (`AgentJobSpec.wishes`). */
       wishes?: Wish[];
+      /**
+       * 62i: "Continue with Claude" — picks up `continues`, stopped on a
+       * full GPU (`AgentJobSpec.pickUp`).
+       */
+      pickUp?: { follows?: string };
     })
   /**
    * A recipe's gaps filled from its source (45b): the edit page's "Fill gaps
@@ -899,7 +904,13 @@ export function jobLabel(spec: JobSpec): string {
     case "git-sync":
       return `sync with ${spec.remote ?? "the upstream"} (${spec.triggers.join(", ") || "manual"})`;
     case "agent":
-      return agentLabel(spec.prompt, spec.continues !== undefined);
+      /* 62i: a pick-up asks its stopped run's ask again, on Claude. */
+      return spec.pickUp
+        ? agentLabel(spec.prompt, false).replace(
+            /^ask: /,
+            "continue with Claude: ",
+          )
+        : agentLabel(spec.prompt, spec.continues !== undefined);
     case "linked-scan":
       return `scan ${spec.slugs?.length ? spec.slugs.join(", ") : "every recipe"} for linked recipes${spec.dryRun ? " (dry run)" : ""}`;
     case "nutrition-backfill":

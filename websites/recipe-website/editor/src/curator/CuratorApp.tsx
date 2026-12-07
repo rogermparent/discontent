@@ -61,6 +61,7 @@ export async function startRun(
     model,
     intent,
     wishes,
+    pickUp,
   }: {
     runId?: string;
     /** 46d: Claude's newer web tools for this run (a follow-up keeps its own). */
@@ -71,6 +72,8 @@ export async function startRun(
     intent?: AgentIntentChoice;
     /** 58d (D11): the wishes to run with, as written (with `online`). */
     wishes?: readonly WishToSend[];
+    /** 62i: pick `runId` up on Claude ("Continue with Claude"). */
+    pickUp?: boolean;
   } = {},
 ): Promise<{ job: string } | { error: string }> {
   try {
@@ -84,6 +87,7 @@ export async function startRun(
         ...(model ? { model } : {}),
         ...(intent ? { intent } : {}),
         ...(wishes ? { wishes } : {}),
+        ...(pickUp ? { pickUp: true } : {}),
         hold: true,
       }),
     });
@@ -404,6 +408,8 @@ export function CuratorApp({
 
   const chosen =
     setup.models?.find((option) => option.id === model) ?? setup.models?.[0];
+  /* 62i: this editor's Claude, for "Continue with Claude"'s line. */
+  const claudeOption = setup.models?.find((option) => option.id === "claude");
   const start = async () => {
     setStarting(true);
     setStartError(undefined);
@@ -523,6 +529,36 @@ export function CuratorApp({
     return true;
   };
 
+  /* 62i: "Continue with Claude" — the stopped run's own ask again, on
+   * Claude, picking up its conversation (the server reads the ask, its
+   * intent and wishes from the run; a follow-up's way of carrying on). */
+  const [continuing, setContinuing] = useState(false);
+  const [continueError, setContinueError] = useState<{
+    run: string;
+    error: string;
+  }>();
+  const continueWithClaude = async (): Promise<boolean> => {
+    if (!run) return false;
+    const from = run;
+    setContinuing(true);
+    setContinueError(undefined);
+    const answer = await startRun("", {
+      runId: from,
+      model: "claude",
+      pickUp: true,
+    });
+    setContinuing(false);
+    if ("error" in answer) {
+      setContinueError({ run: from, error: answer.error });
+      return false;
+    }
+    setCarryFrom(from);
+    setFocusFor({ id: answer.job, where: "status" });
+    /* The same conversation, as a follow-up's (Ec3). */
+    router.replace(`/curator?run=${answer.job}`);
+    return true;
+  };
+
   const fill = (example: string) => {
     setDraft(example);
     /* 51d: an example is guessed afresh, as the mock-up does. */
@@ -609,6 +645,12 @@ export function CuratorApp({
               : {})}
             {...(reaskError ? { reaskError } : {})}
             {...(shopping ? { shopping } : {})}
+            onContinueWithClaude={continueWithClaude}
+            continuing={continuing}
+            {...(continueError && continueError.run === run
+              ? { continueError: continueError.error }
+              : {})}
+            {...(claudeOption ? { claude: claudeOption } : {})}
             newAsk={
               <Button asChild variant="outline" size="sm">
                 <Link href="/curator">New ask</Link>

@@ -44,16 +44,25 @@ import {
   type JobMeta,
 } from "../jobs/store";
 import { getJobView, requireJob } from "../jobs/views";
-import type { AgentRunInput, AgentRunView, AgentStartResult } from "./follow";
+import type {
+  AgentContinueOffer,
+  AgentRunInput,
+  AgentRunView,
+  AgentStartResult,
+} from "./follow";
 import { DEFAULT_AGENT_BUDGETS } from "./loop";
 import {
   agentAvailable,
   agentUnavailableMessage,
   checkAgentPrompt,
+  CURATOR_CLAUDE_KEY_ENV,
   CURATOR_MODEL_IDS,
   curatorModelFor,
+  curatorModels,
   type CuratorModelId,
+  type CuratorModels,
 } from "./job";
+import { READ_ONLY_CLAUDE_WHY } from "../llm/aiModels";
 import { readTranscript, readableRecord, transcriptSize } from "./transcript";
 import { readReviewNotes } from "./reviewNoteStore";
 import { intentAtStart, isAgentIntentChoice } from "./intents/guess";
@@ -64,6 +73,7 @@ import { checkWishes, type Wish } from "./wishes";
 import { webSearchConfigured } from "./tools/webSearch";
 
 export type {
+  AgentContinueOffer,
   AgentRunInput,
   AgentRunOutcome,
   AgentRunView,
@@ -281,7 +291,15 @@ export async function startAgentRun(
   } = {},
 ): Promise<AgentStartResult & { done: Promise<unknown> }> {
   if (!agentAvailable()) throw new UsageError(agentUnavailableMessage());
-  const prompt = checkAgentPrompt(input.prompt);
+  if (input.pickUp !== undefined && typeof input.pickUp !== "boolean") {
+    throw new UsageError("pickUp is true or false.");
+  }
+  /* 62i: a pick-up runs the stopped run's own ask, read from it below; an
+   * ask sent with it must be that one. */
+  const pickUp = input.pickUp === true;
+  if (pickUp) checkPickUpInput(input);
+  let prompt =
+    pickUp && !input.prompt?.trim() ? "" : checkAgentPrompt(input.prompt);
   const maxTurns = checkMaxTurns(input.maxTurns);
   if (
     input.newerWebTools !== undefined &&
@@ -337,8 +355,9 @@ export async function startAgentRun(
     followUp: boolean,
     followsOnline: boolean,
     followsPlan: boolean,
+    asked: AgentRunInput["intent"] = input.intent,
   ) =>
-    intentAtStart(input.intent, prompt, {
+    intentAtStart(asked, prompt, {
       followUp,
       search: webSearchConfigured(),
       followsOnline,
@@ -355,23 +374,40 @@ export async function startAgentRun(
     followsOnline = false,
     /** 58e2: the conversation made a whole-day plan (`planChain`). */
     followsPlan = false,
+    /** 62i: a pick-up of `continues` on Claude (`pickUpOf`). */
+    picked?: PickedUp,
   ) => {
-    const newerWebTools = inheritedNewer || input.newerWebTools === true;
-    const model = inheritedModel ?? input.model;
+    const newerWebTools =
+      inheritedNewer || input.newerWebTools === true || picked?.newerWebTools;
+    /* 62i: a conversation on a local model may go on with Claude when asked
+     * (`--run <id> --claude`); one on Claude stays there (Ea4). */
+    const model =
+      picked || input.model === "claude"
+        ? "claude"
+        : (inheritedModel ?? input.model);
     /* 48b: a model this editor lacks is refused now, not in the job. */
     if (model) curatorModelFor(model);
+    const turns = maxTurns ?? picked?.maxTurns;
+    const intent = picked ? picked.intent : input.intent;
+    const runWishes = picked ? picked.wishes : wishes;
+    const hold = input.hold === true || picked?.hold === true;
     const started = await startSpec(
       {
         kind: "agent",
         ...corpusOf(ctx),
         prompt,
         ...(continues ? { continues } : {}),
-        ...(maxTurns ? { maxTurns } : {}),
+        ...(turns ? { maxTurns: turns } : {}),
         ...(newerWebTools ? { newerWebTools: true } : {}),
-        ...(input.hold === true ? { hold: true } : {}),
+        ...(hold ? { hold: true } : {}),
         ...(model ? { model } : {}),
-        ...(input.intent !== undefined ? { intent: input.intent } : {}),
-        ...(wishes ? { wishes } : {}),
+        ...(intent !== undefined ? { intent } : {}),
+        ...(runWishes ? { wishes: runWishes } : {}),
+        ...(picked
+          ? {
+              pickUp: picked.follows ? { follows: picked.follows } : {},
+            }
+          : {}),
       },
       { ctx, dir },
     );
@@ -380,7 +416,12 @@ export async function startAgentRun(
       job: started.job,
       status: "running" as const,
       ...(continues ? { continues } : {}),
-      ...intentNow(continues !== undefined, followsOnline, followsPlan),
+      ...intentNow(
+        picked ? picked.follows !== undefined : continues !== undefined,
+        followsOnline,
+        followsPlan,
+        intent,
+      ),
       done: started.done,
     };
   };
@@ -401,31 +442,49 @@ export async function startAgentRun(
   try {
     return await withContinueLock(dir, runId, continueLockWaitMs, async () => {
       const earlier = await continuable(runId, dir, ctx);
+      /* 62i: a pick-up asks what the stopped run asked, as it asked it —
+       * so the follow-up rules read from the run *it* followed. */
+      const picked = pickUp ? pickUpOf(earlier, prompt) : undefined;
+      /* 62i review: one pick-up per stopped run — another only after the
+       * last one ended in an error (a live one `continuable` refused). */
+      if (picked) {
+        const before = await latestPickUp(dir, runId);
+        if (before && !pickUpFailed(before)) {
+          throw withJob(
+            new JobLiveError(
+              `Run ${runId} was already continued with Claude in run ${before.id}: follow that one up instead.`,
+            ),
+            before.id,
+          );
+        }
+      }
+      if (picked) prompt = picked.prompt;
+      const follows = picked ? picked.follows : runId;
+      const asked = picked ? picked.intent : input.intent;
+      const askedWishes = picked ? picked.wishes : wishes;
       /* 57d (Dd1): as the job will decide it (`runAgentJob`). */
       const followsOnline =
-        input.intent === undefined ||
-        input.intent === "auto" ||
-        input.intent === "online"
-          ? (await onlineChain(dir, runId)) !== undefined
+        follows !== undefined &&
+        (asked === undefined || asked === "auto" || asked === "online")
+          ? (await onlineChain(dir, follows)) !== undefined
           : false;
       /* 58e2: a follow-up to a whole-day plan plans it again — "plan" asks
        * for it, and is refused on any other conversation. */
       const planChained =
+        follows !== undefined &&
         !followsOnline &&
-        (input.intent === undefined ||
-          input.intent === "auto" ||
-          input.intent === "plan")
-          ? await planChain(dir, runId)
+        (asked === undefined || asked === "auto" || asked === "plan")
+          ? await planChain(dir, follows)
           : undefined;
       /* Review 1: as the job decides it — asked by name, its chips sent, or
        * a change to the plan read; else the open loop, said so now. */
       const followsPlan =
         planChained !== undefined &&
         followsPlanAsk(prompt, planChained.outcome.days, {
-          ...(input.intent ? { intent: input.intent } : {}),
-          wishes: wishes !== undefined,
+          ...(asked ? { intent: asked } : {}),
+          wishes: askedWishes !== undefined,
         });
-      if (input.intent === "plan" && !planChained) {
+      if (!picked && input.intent === "plan" && !planChained) {
         throw new UsageError(
           `A follow-up plans again only after a whole-day plan: intent "plan" applies to a new ask here (leave runId out).`,
         );
@@ -437,11 +496,145 @@ export async function startAgentRun(
         conversationModel(earlier),
         followsOnline,
         followsPlan,
+        picked,
       );
     });
   } finally {
     starting.delete(runId);
   }
+}
+
+/**
+ * 62i: what a pick-up asks — the stopped run's own ask, intent, wishes,
+ * turn budget and hold — and the run that one followed (`follows`), which
+ * the follow-up rules read from as they did for it.
+ */
+export interface PickedUp {
+  prompt: string;
+  intent?: AgentRunInput["intent"];
+  wishes?: Wish[];
+  maxTurns?: number;
+  newerWebTools?: true;
+  hold?: true;
+  follows?: string;
+}
+
+/**
+ * 62i: a pick-up's own fields, checked before anything is read: it needs
+ * the run it picks up (`runId`), runs on Claude (`model` unset or
+ * `claude`), and takes the stopped run's intent and wishes, never new ones.
+ */
+function checkPickUpInput(input: AgentRunInput): void {
+  if (input.runId === undefined) {
+    throw new UsageError(
+      "pickUp continues a run that stopped on a full GPU: send its runId.",
+    );
+  }
+  if (input.model !== undefined && input.model !== "claude") {
+    throw new UsageError(
+      `A pick-up runs on Claude: model "${input.model}" doesn't go with pickUp.`,
+    );
+  }
+  if (input.intent !== undefined || input.wishes !== undefined) {
+    throw new UsageError(
+      "A pick-up asks what the stopped run asked, with its intent and wishes: leave intent and wishes out.",
+    );
+  }
+}
+
+/** What `stoppedOnFullGpu` reads of a job: its meta or its record. */
+type RunFacts = Pick<JobMeta, "kind" | "status"> & { result?: unknown };
+
+/**
+ * 62i: whether `meta` is a run "Continue with Claude" picks up — an agent
+ * run on a local model that stopped because the GPU had no room for it
+ * (62b's `GpuFullError`, its result's `gpuFull`).
+ */
+export function stoppedOnFullGpu(meta: RunFacts): boolean {
+  if (meta.kind !== "agent") return false;
+  const result = (meta.result ?? {}) as {
+    gpuFull?: unknown;
+    api?: unknown;
+  };
+  return result.gpuFull === true && result.api !== "anthropic";
+}
+
+/**
+ * 62i: the pick-up of `earlier` (checked as continuable), or why not:
+ * only a run that stopped on a full GPU, and an ask sent with it must be
+ * that run's own.
+ */
+function pickUpOf(earlier: JobMeta, sent: string): PickedUp {
+  if (!stoppedOnFullGpu(earlier)) {
+    throw new UsageError(
+      `Run ${earlier.id} didn't stop on a full GPU: follow it up instead (pickUp is for a local run the GPU had no room for).`,
+    );
+  }
+  const spec = (earlier.spec ?? {}) as {
+    prompt?: unknown;
+    intent?: unknown;
+    wishes?: unknown;
+    maxTurns?: unknown;
+    newerWebTools?: unknown;
+    hold?: unknown;
+    continues?: unknown;
+  };
+  const prompt = typeof spec.prompt === "string" ? spec.prompt.trim() : "";
+  if (!prompt) {
+    throw new UsageError(
+      `Run ${earlier.id} has no ask to pick up: ask again instead.`,
+    );
+  }
+  if (sent && sent !== prompt) {
+    throw new UsageError(
+      `A pick-up asks what run ${earlier.id} asked: leave the ask out (or send it as it was), or follow it up with new words instead.`,
+    );
+  }
+  const wishes =
+    spec.wishes !== undefined ? checkWishes(spec.wishes) : undefined;
+  return {
+    prompt,
+    ...(isAgentIntentChoice(spec.intent) ? { intent: spec.intent } : {}),
+    ...(wishes?.ok ? { wishes: wishes.wishes } : {}),
+    ...(typeof spec.maxTurns === "number" ? { maxTurns: spec.maxTurns } : {}),
+    ...(spec.newerWebTools === true ? { newerWebTools: true as const } : {}),
+    ...(spec.hold === true ? { hold: true as const } : {}),
+    ...(typeof spec.continues === "string" ? { follows: spec.continues } : {}),
+  };
+}
+
+/**
+ * 62i: whether a run's page and `recipes agent` offer "Continue with
+ * Claude" to this reader — `continueWith: "claude"` — or say why not
+ * (`noContinueWhy`): only for a run that stopped on a full GPU, where this
+ * editor has Claude set up and the reader may spend on it (never a
+ * read-only API token, 61b's Db10). Nothing for any other run.
+ */
+export function continueOffer(
+  meta: RunFacts,
+  {
+    scope,
+    models = curatorModels(),
+  }: { scope?: "read" | "write"; models?: CuratorModels } = {},
+): AgentContinueOffer {
+  if (!stoppedOnFullGpu(meta) || LIVE_STATUSES.includes(meta.status)) {
+    return {};
+  }
+  if (!models.claude) {
+    return {
+      noContinueWhy: `There's no Claude API key in this editor to go on with (${CURATOR_CLAUDE_KEY_ENV} in editor/.env): ask again when the GPU is free.`,
+    };
+  }
+  if (scope === "read") {
+    return {
+      noContinueWhy: `${capitalized(READ_ONLY_CLAUDE_WHY)}: continue it with Claude from the editor, or with a write token.`,
+    };
+  }
+  return { continueWith: "claude" };
+}
+
+function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /**
@@ -464,14 +657,25 @@ function conversationModel(meta: JobMeta): CuratorModelId | undefined {
   return undefined;
 }
 
-/** One run: the job's view, and its transcript from `transcriptFrom`. */
+/**
+ * One run: the job's view, and its transcript from `transcriptFrom` — and
+ * (62i) "Continue with Claude" for a run that stopped on a full GPU, as
+ * this reader (`scope`) may have it (`continueOffer`).
+ */
 export async function getAgentRunView(
   id: string,
   {
     from = 0,
     transcriptFrom = 0,
     dir = jobsDirectory(),
-  }: { from?: number; transcriptFrom?: number; dir?: string } = {},
+    scope,
+  }: {
+    from?: number;
+    transcriptFrom?: number;
+    dir?: string;
+    /** The reader's token scope (a session: none, or `write`). */
+    scope?: "read" | "write";
+  } = {},
 ): Promise<AgentRunView> {
   const view = await getJobView(id, { from, dir });
   if (view.meta.kind !== "agent") {
@@ -488,5 +692,63 @@ export async function getAgentRunView(
     ...(more ? { transcriptMore: true } : {}),
     /* 51e: the review notes, whole on every read (a few, small). */
     ...(reviewNotes.length > 0 ? { reviewNotes } : {}),
+    /* 62i: the pick-up on Claude, or why there is none. */
+    ...(await offerFor(view.meta, view.job, dir, scope)),
   };
+}
+
+/**
+ * 62i: `continueOffer` for one run's view — none once a pick-up of it has
+ * started (one is enough; the page moved on to it), said so.
+ */
+async function offerFor(
+  meta: RunFacts,
+  id: string,
+  dir: string,
+  scope: "read" | "write" | undefined,
+): Promise<AgentContinueOffer> {
+  const offer = continueOffer(meta, { scope });
+  if (!offer.continueWith) return offer;
+  const picked = await latestPickUp(dir, id);
+  if (!picked) return offer;
+  /* 62i review: a pick-up that stopped on an error leaves the way open —
+   * the button again, with what stopped it. */
+  if (pickUpFailed(picked)) {
+    const why = (picked.result as { error?: unknown } | undefined)?.error;
+    return {
+      ...offer,
+      continueNote: `The Claude run (${picked.id}) stopped: ${
+        typeof why === "string" && why.trim() ? why.trim() : "on an error"
+      } — try again.`,
+    };
+  }
+  return { noContinueWhy: `Continued with Claude in run ${picked.id}.` };
+}
+
+/** 62i review: the newest pick-up of run `id` on Claude (`spec.pickUp`), if any. */
+async function latestPickUp(
+  dir: string,
+  id: string,
+): Promise<JobMeta | undefined> {
+  const picks = (await listJobs(dir).catch(() => [])).filter((each) => {
+    const spec = each.spec as
+      { continues?: unknown; pickUp?: unknown } | undefined;
+    return (
+      each.kind === "agent" &&
+      spec?.continues === id &&
+      spec.pickUp !== undefined
+    );
+  });
+  /* Job ids are ULIDs: the newest sorts last. */
+  return picks.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).at(-1);
+}
+
+/** 62i review: whether a pick-up has ended in an error (a live one hasn't). */
+function pickUpFailed(meta: JobMeta): boolean {
+  if (LIVE_STATUSES.includes(meta.status)) return false;
+  if (meta.status === "failed" || meta.status === "interrupted") return true;
+  return (
+    (meta.result as { stopReason?: unknown } | undefined)?.stopReason ===
+    "error"
+  );
 }

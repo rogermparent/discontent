@@ -36,6 +36,7 @@ import { flatSteps } from "recipe-website-common/components/Form/Instructions/st
 import { cleanNotes } from "recipe-website-common/util/recipeNotes";
 import { stepPlainText } from "recipe-website-common/util/stepPlainText";
 import {
+  GpuFullError,
   LLM_NUM_CTX,
   chatJson,
   contextStep,
@@ -440,8 +441,10 @@ export function judgeChunks<T>(items: readonly T[], size: number): T[][] {
 
 /**
  * Judge `slugs` against `criterion` with `model`. Never throws but for a
- * cancel: no recipe to read, a failed call or an answer the check refuses
- * is a result that says so.
+ * cancel or (62i) a full GPU — a `GpuFullError`, which every later call
+ * would meet too: the curator's plan stops on it, to be picked up on
+ * Claude. No recipe to read, any other failed call or an answer the check
+ * refuses is a result that says so.
  */
 export async function judgeRecipes(
   ctx: CurationContext,
@@ -636,6 +639,7 @@ export async function judgeRecipes(
       );
     } catch (error) {
       if (job.signal?.aborted) throw error;
+      if (error instanceof GpuFullError) throw error;
       const why = error instanceof Error ? error.message : String(error);
       result.problems.push(`chunk ${index + 1}: ${who} failed (${why})`);
     }

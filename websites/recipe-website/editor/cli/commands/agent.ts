@@ -37,7 +37,14 @@
  *   runs do: they wait in `/curator` (and `/api/agent/<id>/review`) and
  *   nothing is written until they are approved. Without it the CLI writes
  *   as before (48b, Db9). `--claude` asks Claude where the editor has it
- *   beside a local model (48b, Db5); unset, the editor's own model.
+ *   beside a local model (48b, Db5); unset, the editor's own model. With
+ *   `--run` it moves a conversation on a local model to Claude (62i; one
+ *   on Claude stays there).
+ * - `recipes agent --run <id> --claude`, with no ask (62i): "Continue with
+ *   Claude" — pick up a run on the local model that stopped because the
+ *   GPU was full: its own ask, intent and wishes again, on Claude (the $1
+ *   cap as usual), its conversation carried and its writes held as it held
+ *   them. Such a run's end says so, with this line to run.
  *
  * `recipes agent note <run> --verdict … --text …` (51e) adds a review note
  * to an ended run, kept beside it in the job store (with `--remote`, the
@@ -191,10 +198,31 @@ export async function agentAsk(
   return prompt;
 }
 
+/**
+ * 62i: the hint under a run that stopped on a full GPU — the line that
+ * picks it up on Claude, or why there is none here (no Claude API key, a
+ * read-only token); nothing for any other run.
+ */
+export function agentPickUpLine(
+  outcome: Pick<
+    AgentRunOutcome,
+    "job" | "continueWith" | "noContinueWhy" | "continueNote"
+  >,
+): string | undefined {
+  if (outcome.continueWith === "claude") {
+    /* 62i review: an earlier pick-up that stopped on an error, said first. */
+    return `stopped: GPU full — ${outcome.continueNote ? `${outcome.continueNote} ` : ""}continue with Claude: recipes agent --run ${outcome.job} --claude`;
+  }
+  if (outcome.noContinueWhy) {
+    return `stopped: GPU full — ${outcome.noContinueWhy}`;
+  }
+  return undefined;
+}
+
 export const agentCommand: CommandDef<AgentRunOutcome> = {
   name: "agent",
   usage:
-    'recipes agent ("<ask>" | --ask-file <file|->) [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto] [--wish "must: <wish>" | "nice: <wish>" …] [--hold] [--claude] [--verbose] [--json]\nrecipes agent note <run> --verdict approved|left-for-you|rerun|miss (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you] [--json]',
+    'recipes agent ("<ask>" | --ask-file <file|->) [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto] [--wish "must: <wish>" | "nice: <wish>" …] [--hold] [--claude] [--verbose] [--json]\nrecipes agent --run <id> --claude [--json]   (pick up a run that stopped on a full GPU)\nrecipes agent note <run> --verdict approved|left-for-you|rerun|miss (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you] [--json]',
   options: {
     run: { type: "string" },
     wish: { type: "string", multiple: true },
@@ -208,10 +236,16 @@ export const agentCommand: CommandDef<AgentRunOutcome> = {
   },
   write: true,
   async run({ backend, positionals, options, json }) {
-    const prompt = await agentAsk(
-      positionals,
-      stringOption(options, "ask-file"),
-    );
+    /* 62i: `--run <id> --claude` and no ask picks the run up on Claude —
+     * its own ask (the editor reads it), as "Continue with Claude" does. */
+    const pickUp =
+      stringOption(options, "run") !== undefined &&
+      booleanOption(options, "claude") &&
+      stringOption(options, "ask-file") === undefined &&
+      !positionals.join(" ").trim();
+    const prompt = pickUp
+      ? ""
+      : await agentAsk(positionals, stringOption(options, "ask-file"));
     if (prompt.length > AGENT_PROMPT_MAX) {
       throw new UsageError(
         `The ask is ${prompt.length} characters, over the ${AGENT_PROMPT_MAX}-character cap.`,
@@ -247,6 +281,11 @@ export const agentCommand: CommandDef<AgentRunOutcome> = {
     }
     const intent =
       wishes.length > 0 ? (asked === "plan" ? "plan" : "online") : asked;
+    if (pickUp && (intent !== undefined || wishes.length > 0)) {
+      throw new UsageError(
+        "--run <id> --claude with no ask picks the run up with its own intent and wishes: leave --intent and --wish out (or give an ask to follow up with).",
+      );
+    }
     return backend.runAgent(
       {
         prompt,
@@ -263,6 +302,7 @@ export const agentCommand: CommandDef<AgentRunOutcome> = {
         ...(booleanOption(options, "claude")
           ? { model: "claude" as const }
           : {}),
+        ...(pickUp ? { pickUp: true } : {}),
       },
       json
         ? {}
@@ -305,6 +345,9 @@ export const agentCommand: CommandDef<AgentRunOutcome> = {
         `intent: ${INTENT_LABELS[outcome.intent.id]} (${how}${outcome.intent.why ? `: ${outcome.intent.why}` : ""})${outcome.intent.fellBack ? ` — ${outcome.intent.fellBack}` : ""}`,
       );
     }
+    /* 62i: a run the GPU had no room for, and the way on. */
+    const pickUpLine = agentPickUpLine(outcome);
+    if (pickUpLine) lines.push(pickUpLine);
     lines.push(
       `run ${outcome.job}${outcome.model ? ` (${outcome.model})` : ""} — follow up: recipes agent --run ${outcome.job} "…"`,
     );

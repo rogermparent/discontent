@@ -1394,6 +1394,129 @@ describe("mine: which of my recipes fit (D8, D9)", () => {
   });
 });
 
+describe("a full GPU stops a plan, to go on with Claude (62i review)", () => {
+  /**
+   * 62b's refusal, as the fit check words it (the workstation's card). Its
+   * class from the module registry as it stands: an earlier test here
+   * resets the modules, and `runAgentJob` imports the plans afresh
+   * (`await import("./intents")`), so a statically imported class would
+   * not be theirs.
+   */
+  const full = async () => {
+    const { GpuFullError } =
+      await import("../websites/recipe-website/editor/controller/llm/client");
+    return new GpuFullError({
+      model: "qwen3.5:9b",
+      freeBytes: 2_800_000_000,
+      neededBytes: 7_400_000_000,
+      sizeBytes: 6_600_000_000,
+      sizeFrom: "weights",
+      othersBytes: 5_800_000_000,
+      vramUsed: 5_800_000_000,
+      vramTotal: 8_573_157_376,
+    });
+  };
+
+  async function frotherRecipes() {
+    await createRecipe(ctx, {
+      name: "London Fog",
+      date: 1_000,
+      recipeYield: "1 drink",
+      ingredients: ["1 cup milk", "1 earl grey tea bag"],
+      instructions: ["Froth the milk with a handheld frother."],
+    });
+    await createRecipe(ctx, {
+      name: "Hot Chocolate",
+      date: 2_000,
+      recipeYield: "2 mugs",
+      ingredients: ["2 cups milk", "2 tbsp cocoa"],
+      instructions: ["Whisk the cocoa into warm milk."],
+    });
+  }
+
+  it("ends the run gpuFull when the plan's reading of the ask finds the GPU full", async () => {
+    await frotherRecipes();
+    const calls: string[] = [];
+    const { result, records } = await run(
+      "recipes that work well in small batches with a milk frother",
+      "mine",
+      {
+        chat: async (request) => {
+          calls.push(request.schemaName ?? "");
+          throw await full();
+        },
+      },
+    );
+    expect(result).toMatchObject({
+      stopReason: "error",
+      gpuFull: true,
+      api: "ollama",
+    });
+    expect(result.error).toContain("GPU has 2.8 GB free");
+    expect(result.outcome).toBeUndefined();
+    /* One call, refused; nothing after it. */
+    expect(calls).toEqual(["intent_mine_ask"]);
+    expect(records.find((record) => record.type === "end")).toMatchObject({
+      stop: "error",
+      gpuFull: true,
+    });
+  });
+
+  it("ends the run gpuFull when the judge finds the GPU full, rather than answering unjudged", async () => {
+    await frotherRecipes();
+    const { chat, calls } = standInChat({
+      intent_mine_ask: {
+        criterion: "A drink of hot or frothed milk for a handheld frother",
+        searches: ["hot chocolate"],
+      },
+    });
+    const { result } = await run(
+      "recipes that work well in small batches with a milk frother",
+      "mine",
+      {
+        chat: async (request) => {
+          if (request.schemaName === "recipe_judge") {
+            calls.push(request);
+            throw await full();
+          }
+          return chat(request);
+        },
+      },
+    );
+    expect(calls.map((call) => call.schemaName)).toEqual([
+      "intent_mine_ask",
+      "recipe_judge",
+    ]);
+    expect(result).toMatchObject({ stopReason: "error", gpuFull: true });
+    expect(result.error).toContain("GPU has 2.8 GB free");
+    expect(result.outcome).toBeUndefined();
+  });
+
+  it("any other failed judge call is still a problem the plan answers past", async () => {
+    await frotherRecipes();
+    const { chat } = standInChat({
+      intent_mine_ask: {
+        criterion: "A drink of hot or frothed milk for a handheld frother",
+        searches: ["hot chocolate"],
+      },
+    });
+    const { result } = await run(
+      "recipes that work well in small batches with a milk frother",
+      "mine",
+      {
+        chat: async (request) => {
+          if (request.schemaName === "recipe_judge") {
+            throw new Error("the model took too long");
+          }
+          return chat(request);
+        },
+      },
+    );
+    expect(result.stopReason).toBe("done");
+    expect(result.gpuFull).toBeUndefined();
+  });
+});
+
 describe("plan: a meal plan in code, held", () => {
   async function seedHolidays() {
     for (const term of [
