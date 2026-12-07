@@ -314,6 +314,7 @@ async function stubRun(
     progress,
     refuseOnce = [],
     decided = {},
+    queueImports = false,
   }: {
     progress?: (read: number) => {
       lines: number;
@@ -326,6 +327,8 @@ async function stubRun(
     /** 53b: calls decided before the page reads the review (the curator's
      * own approvals), with the review row's fields (`state`, `auto`, …). */
     decided?: Record<string, Record<string, unknown>>;
+    /** 62k: a queued Import answers `queued`, until `advance` lands it. */
+    queueImports?: boolean;
   } = {},
 ) {
   const refusing = new Set(refuseOnce);
@@ -402,6 +405,7 @@ async function stubRun(
               suffix?: boolean;
               slug?: string;
               name?: string;
+              queue?: boolean;
             }[];
           };
           posted.push(body);
@@ -436,7 +440,21 @@ async function stubRun(
             return;
           }
           for (const decision of body.decisions) {
-            states.set(decision.call, decision.apply ? "applied" : "discarded");
+            /* 62k: an Import queued as its own job answers queued. */
+            states.set(
+              decision.call,
+              decision.apply
+                ? decision.queue && queueImports
+                  ? "queued"
+                  : "applied"
+                : "discarded",
+            );
+            if (decision.queue && queueImports) {
+              decided[decision.call] = {
+                ...decided[decision.call],
+                importJob: `01JD62K0J0B00000000000${decision.call.replace(/\D/g, "").padStart(4, "0")}`,
+              };
+            }
             const named = decision.name?.trim();
             if (decision.apply && named) {
               /* 57c: as `applyReview` answers a named new plan — saved
@@ -501,7 +519,26 @@ async function stubRun(
       });
     },
   );
-  return { posted, written, states, reviewReads: () => reviewReads };
+  /** 62k: each queued Import one step on — importing, then imported. */
+  const advance = () => {
+    for (const [call, state] of states) {
+      if (state !== "queued") continue;
+      if (!decided[call]?.importing) {
+        decided[call] = { ...decided[call], importing: true };
+        continue;
+      }
+      const { importing: _done, ...rest } = decided[call];
+      decided[call] = rest;
+      states.set(call, "applied");
+    }
+  };
+  return {
+    posted,
+    written,
+    states,
+    reviewReads: () => reviewReads,
+    advance,
+  };
 }
 
 /* Three held imports' worth of online run (two picks held, one close). */
@@ -1436,11 +1473,121 @@ test.describe("Curator by intent", () => {
       "Skipped by you — nothing written.",
     );
     expect(posted).toEqual([
-      { decisions: [{ call: "call_plan_6", apply: true }] },
+      { decisions: [{ call: "call_plan_6", apply: true, queue: true }] },
       { decisions: [{ call: "call_plan_7", apply: false }] },
     ]);
     await expect(results).toContainText("2 decided");
     await expect(cards.getByRole("button")).toHaveCount(0);
+    await axeClean(page);
+  });
+
+  test("62k: Import on two cards queues both at once; they import with the page closed and show Imported after a reload", async ({
+    page,
+  }) => {
+    const { posted, advance } = await stubRun(page, ONLINE, {
+      queueImports: true,
+    });
+    await signInAndOpen(page, `/curator?run=${ONLINE.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    const results = page.getByTestId("curator-results");
+    const cards = results.getByTestId("curator-online-card");
+    await expect(cards).toHaveCount(2);
+    const first = cards.nth(0);
+    const second = cards.nth(1);
+    const importFirst = first.getByRole("button", {
+      name: "Import Easy slow cooker BBQ pulled pork",
+    });
+    const importSecond = second.getByRole("button", {
+      name: "Import Easy Oven Pulled Pork",
+    });
+    await expectHydrated(importFirst);
+
+    /* Click one, then the other: the second never waits for the first. */
+    await importFirst.click();
+    await expect(importSecond).toBeEnabled();
+    await importSecond.click();
+    const firstState = first.getByTestId("curator-card-state");
+    const secondState = second.getByTestId("curator-card-state");
+    await expect(firstState).toContainText(
+      "Queued. It goes on if you leave this page.",
+    );
+    await expect(secondState).toContainText(
+      "Queued. It goes on if you leave this page.",
+    );
+    /* Each card says its own state, politely. */
+    await expect(firstState).toHaveAttribute("aria-live", "polite");
+    await expect(secondState).toHaveAttribute("aria-live", "polite");
+    await expect(first.getByTestId("curator-chip")).toHaveText("Queued");
+    /* Queued once: no button left to click twice, and Import all is gone. */
+    await expect(cards.getByRole("button")).toHaveCount(0);
+    await expect(page.getByTestId("curator-import-all")).toHaveCount(0);
+    await expect(
+      firstState.getByRole("link", { name: /^Its job/ }),
+    ).toHaveAttribute("href", "/jobs/01JD62K0J0B000000000000006");
+    expect(posted).toEqual([
+      { decisions: [{ call: "call_plan_6", apply: true, queue: true }] },
+      { decisions: [{ call: "call_plan_7", apply: true, queue: true }] },
+    ]);
+    await expect(results).toContainText("2 decided · 2 queued");
+    await axeClean(page);
+
+    /* The page reads the jobs on its own: Importing… */
+    advance();
+    await expect(firstState).toContainText("Importing…", { timeout: 10_000 });
+    await expect(secondState).toContainText("Importing…");
+    await expect(firstState).toHaveAttribute("data-importing", "true");
+
+    /* Walk away and come back: the state is the server's. */
+    await page.reload();
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    await expect(firstState).toContainText("Importing…");
+    await expect(secondState).toContainText("Importing…");
+
+    /* Both land, with nothing more clicked. */
+    advance();
+    await expect(firstState).toHaveText("Imported. Open it", {
+      timeout: 10_000,
+    });
+    await expect(secondState).toHaveText("Imported. Open it", {
+      timeout: 10_000,
+    });
+    await expect(
+      firstState.getByRole("link", { name: "Open it" }),
+    ).toHaveAttribute("href", "/recipe/easy-slow-cooker-bbq-pulled-pork");
+    expect(posted).toHaveLength(2);
+    await axeClean(page);
+  });
+
+  test("62k: Import all queues every held import in one decision", async ({
+    page,
+  }) => {
+    const { posted } = await stubRun(page, ONLINE, { queueImports: true });
+    await signInAndOpen(page, `/curator?run=${ONLINE.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    const all = page.getByTestId("curator-import-all");
+    const importAll = all.getByRole("button", { name: "Import all" });
+    await expectHydrated(importAll);
+    await expect(all).toContainText("Queues the 2 imports still held.");
+    await importAll.click();
+    const said = page.getByTestId("curator-import-all-status");
+    await expect(said).toHaveText("Queued 2 imports.");
+    await expect(said).toBeFocused();
+    await expect(importAll).toHaveCount(0);
+    const cards = page.getByTestId("curator-online-card");
+    await expect(cards.nth(0).getByTestId("curator-card-state")).toContainText(
+      "Queued.",
+    );
+    await expect(cards.nth(1).getByTestId("curator-card-state")).toContainText(
+      "Queued.",
+    );
+    expect(posted).toEqual([
+      {
+        decisions: [
+          { call: "call_plan_6", apply: true, queue: true },
+          { call: "call_plan_7", apply: true, queue: true },
+        ],
+      },
+    ]);
     await axeClean(page);
   });
 
@@ -1523,7 +1670,7 @@ test.describe("Curator by intent", () => {
       "Skipped by you — nothing written.",
     );
     expect(posted).toEqual([
-      { decisions: [{ call: "call_plan_14", apply: true }] },
+      { decisions: [{ call: "call_plan_14", apply: true, queue: true }] },
       { decisions: [{ call: "call_plan_7", apply: false }] },
     ]);
   });
@@ -2067,8 +2214,8 @@ test.describe("Curator by intent", () => {
     );
     await expect(card.getByRole("alert")).toHaveCount(0);
     expect(posted).toEqual([
-      { decisions: [{ call: "call_plan_6", apply: true }] },
-      { decisions: [{ call: "call_plan_6", apply: true }] },
+      { decisions: [{ call: "call_plan_6", apply: true, queue: true }] },
+      { decisions: [{ call: "call_plan_6", apply: true, queue: true }] },
     ]);
   });
 
@@ -2200,7 +2347,7 @@ test.describe("Curator by intent", () => {
     );
     await expect(waits).not.toHaveAttribute("data-approved-by", "curator");
     expect(posted).toEqual([
-      { decisions: [{ call: "call_plan_7", apply: true }] },
+      { decisions: [{ call: "call_plan_7", apply: true, queue: true }] },
     ]);
     await expect(results).toContainText(
       "2 of 3 new · 1 approved by the curator · 1 held for your OK · 1 decided",
@@ -2291,6 +2438,7 @@ test.describe("Curator by intent", () => {
             apply: true,
             retry: true,
             slug: "easy-slow-cooker-bbq-pulled-pork-recipetineats",
+            queue: true,
           },
         ],
       },
@@ -2376,7 +2524,13 @@ test.describe("Curator by intent", () => {
     expect(posted).toEqual([
       {
         decisions: [
-          { call: "call_plan_7", apply: true, suffix: true, slug: offer },
+          {
+            call: "call_plan_7",
+            apply: true,
+            suffix: true,
+            slug: offer,
+            queue: true,
+          },
         ],
       },
     ]);

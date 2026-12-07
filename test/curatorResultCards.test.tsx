@@ -37,8 +37,14 @@ const { CuratorApp } =
   await import("../websites/recipe-website/editor/src/curator/CuratorApp");
 const { keepDecided } =
   await import("../websites/recipe-website/editor/src/curator/ReviewPanel");
-const { saveAllCalls, ResultCards, cardCallIds, partReview, importCallsFor } =
-  await import("../websites/recipe-website/editor/src/curator/ResultCards");
+const {
+  saveAllCalls,
+  ResultCards,
+  cardCallIds,
+  partReview,
+  importCallsFor,
+  importAllDecisions,
+} = await import("../websites/recipe-website/editor/src/curator/ResultCards");
 const { NOTHING_KNOWN } =
   await import("../websites/recipe-website/editor/src/curator/links");
 type CuratorReview =
@@ -410,8 +416,13 @@ describe("a card's decision (51d review 2)", () => {
       );
     });
     await waitFor(() => expect(save).toBeDisabled());
+    /* 62k: an Import is queued, so another card's Import never waits for
+     * it; the card being sent waits for its own answer. */
     expect(
       within(tart).getByRole("button", { name: "Import Pear Tart" }),
+    ).toBeEnabled();
+    expect(
+      within(pie).getByRole("button", { name: "Import Apple Pie" }),
     ).toBeDisabled();
     await act(async () => {
       release();
@@ -906,6 +917,58 @@ describe("a follow-up's held imports find their page's card (57d review 5)", () 
     followUp: { after: "2 fruit desserts", shown: [PIE] },
   };
 
+  it("62k: Import all queues each card's pending import, skips its duplicates, and leaves a taken slug's to the person", () => {
+    const review: CuratorReview = {
+      calls: [
+        call("call_plan_2", PIE.url),
+        call("toolu_01", UTM),
+        call("call_plan_5", TART.url),
+      ],
+      pending: 3,
+      live: false,
+    };
+    expect(importAllDecisions([TART.url, PIE.url], review)).toEqual([
+      { call: "call_plan_5", apply: true, queue: true },
+      { call: "call_plan_2", apply: true, queue: true },
+      { call: "toolu_01", apply: false },
+    ]);
+    /* Queued already, or a slug taken (its "Import as …" is a choice). */
+    const later: CuratorReview = {
+      calls: [
+        call("call_plan_2", PIE.url, { state: "queued" }),
+        call("call_plan_5", TART.url, {
+          offerSlug: "tart-example",
+          taken: { slug: "tart", name: "Your Tart" },
+        }),
+      ],
+      pending: 1,
+      live: false,
+    };
+    expect(importAllDecisions([TART.url, PIE.url], later)).toEqual([]);
+  });
+
+  it("62k: a queued call never shows pending again, nor queued once it landed", () => {
+    const at = (state: string) =>
+      ({
+        calls: [call("call_plan_2", PIE.url, { state } as Partial<Call>)],
+        pending: state === "pending" ? 1 : 0,
+        live: false,
+      }) as CuratorReview;
+    expect(keepDecided(at("queued"), at("pending")).calls[0].state).toBe(
+      "queued",
+    );
+    expect(keepDecided(at("applied"), at("queued")).calls[0].state).toBe(
+      "applied",
+    );
+    /* Forward: queued lands; a failed Import tried again is queued. */
+    expect(keepDecided(at("queued"), at("applied")).calls[0].state).toBe(
+      "applied",
+    );
+    expect(keepDecided(at("failed"), at("queued")).calls[0].state).toBe(
+      "queued",
+    );
+  });
+
   it("claims every spelling of a page, its pending one first", () => {
     const review: CuratorReview = {
       calls: [
@@ -966,7 +1029,7 @@ describe("a follow-up's held imports find their page's card (57d review 5)", () 
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toEqual({
       decisions: [
-        { call: "call_plan_2", apply: true },
+        { call: "call_plan_2", apply: true, queue: true },
         { call: "toolu_01", apply: false },
       ],
     });

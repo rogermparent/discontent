@@ -37,6 +37,13 @@
  *   under it at a slug of its own, found free at apply time
  *   (`freeGroupSlug`), so it never overwrites a group. The review says
  *   where it went (`savedAs`). `name` on any other call is refused.
+ * - **Queued Imports** (62k, Roger 2026-12-07: "click Import on multiple
+ *   recipes, queue them, and walk away"): an Import decided with `queue` is
+ *   recorded `queued` and runs as its own import job in the machine-wide
+ *   queue, its outcome recorded when the job ends; the review reads the
+ *   card's state from the decision and the job (`readQueued`), and settles
+ *   one whose editor stopped before it was recorded. A failed Import may be
+ *   tried again (`retry`) whatever failed it.
  */
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
@@ -54,7 +61,14 @@ import {
 } from "../curation/errors";
 import type { JobContext } from "../jobs/context";
 import { jobsDirectory } from "../jobs/location";
-import { LIVE_STATUSES, listJobs, settleOrphanedJob } from "../jobs/store";
+import {
+  LIVE_STATUSES,
+  listJobs,
+  readJobMeta,
+  settleOrphanedJob,
+  type JobMeta,
+} from "../jobs/store";
+import { describeWaiting } from "../jobs/timeline";
 import { requireJob } from "../jobs/views";
 import { readRenameTakenSlugs } from "./takenSlugs";
 import { freeGroupSlug } from "./intents/plan";
@@ -75,7 +89,12 @@ import {
   type HeldState,
   type SavedPlan,
 } from "./held";
-import { readDecisions, recordDecisions, withReviewLock } from "./reviewStore";
+import {
+  readDecisions,
+  recordDecisions,
+  updateDecisions,
+  withReviewLock,
+} from "./reviewStore";
 import { AGENT_TOOL_NAMES, recipeAgentTools } from "./tools";
 import {
   historyOf,
@@ -183,6 +202,18 @@ export interface CuratorReviewCall {
    * It keeps its Save; a review saves one of the two.
    */
   supersededBy?: { job: string; call: string };
+  /**
+   * 62k: the import job a queued Import runs as — while `queued`, and kept
+   * once it has ended (`applied` / `failed`).
+   */
+  importJob?: string;
+  /** 62k: a queued Import whose job is importing now, past its queue waits. */
+  importing?: true;
+  /**
+   * 62k: what a queued Import's job waits for in the machine-wide queue:
+   * "waiting for the GPU — next in line" (`describeWaiting`).
+   */
+  waitingFor?: string;
 }
 
 export interface CuratorReview {
@@ -311,6 +342,151 @@ async function laterVersions(
 /** How many later runs `laterVersions` reads, at most. */
 const LATER_RUNS_MAX = 50;
 
+/* ------------------------------------------------------------------ */
+/* 62k: queued Imports                                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The longest a queued Import may take from its click (62k), its queue
+ * waits included — several queued behind one another on the GPU line or a
+ * site's polite gap wait their turn. Past it the job is cancelled and the
+ * card says Failed, with Retry.
+ */
+export const QUEUED_CALL_TIMEOUT_MS = 60 * 60_000;
+
+/**
+ * 62k: a queued Import with no job named yet, and not running in this
+ * process, this long after its click: the editor stopped before it started.
+ */
+export const QUEUED_START_GRACE_MS = 60_000;
+
+interface QueuedImportsGlobal {
+  __discontentQueuedImports?: Map<string, Promise<void>>;
+}
+
+/** The queued Imports running in this process, by run and call. */
+function queuedHere(): Map<string, Promise<void>> {
+  const global = globalThis as QueuedImportsGlobal;
+  return (global.__discontentQueuedImports ??= new Map());
+}
+
+function queuedKey(call: Pick<HeldCall, "id" | "job">): string {
+  return `${call.job}:${call.id}`;
+}
+
+/**
+ * 62k: once every queued Import running in this process has ended and its
+ * outcome is recorded (tests; a CLI that must not exit before them).
+ */
+export async function queuedImportsSettled(): Promise<void> {
+  const running = queuedHere();
+  while (running.size > 0) {
+    await Promise.allSettled([...running.values()]);
+  }
+}
+
+/** How a queued Import's job stands, read from its meta (62k). */
+interface QueuedStanding {
+  importing?: true;
+  waitingFor?: string;
+}
+
+/**
+ * 62k: a queued Import whose job ended with nothing recorded — the editor
+ * stopped while it ran (its job is interrupted), or before it started — as
+ * the job's own outcome says: `done` is applied, anything else failed (with
+ * Retry on the card).
+ */
+function endedQueued(
+  call: Pick<HeldCall, "tool" | "input">,
+  decision: HeldDecision,
+  meta: JobMeta | undefined,
+): HeldDecision {
+  if (meta?.status === "done") {
+    const summary = writeSummary(
+      call.tool,
+      decision.input ?? call.input,
+      meta.result,
+    );
+    return {
+      ...decision,
+      state: "applied",
+      ...(summary ? { summary } : {}),
+    };
+  }
+  const error = meta?.error
+    ? `${meta.error.code}: ${meta.error.message}`
+    : meta
+      ? `interrupted: the editor stopped while this import ran (job ${meta.id})`
+      : "interrupted: the editor stopped before this import started";
+  return { ...decision, state: "failed", error };
+}
+
+/**
+ * 62k: read each queued Import's job — importing, or what it waits for —
+ * and settle one that ended with nothing recorded (`endedQueued`), writing
+ * it to its run's review file and into `decisions`. One still running in
+ * this process, or whose job is live, stays queued.
+ */
+async function readQueued(
+  dir: string,
+  calls: readonly HeldCall[],
+  decisions: Map<string, HeldDecision>,
+  now = Date.now(),
+): Promise<Map<string, QueuedStanding>> {
+  const out = new Map<string, QueuedStanding>();
+  for (const call of calls) {
+    const decision = decisions.get(call.id);
+    if (decision?.state !== "queued") continue;
+    const here = queuedHere().has(queuedKey(call));
+    let meta = decision.job
+      ? await readJobMeta(dir, decision.job).catch(() => undefined)
+      : undefined;
+    if (meta && !here && LIVE_STATUSES.includes(meta.status)) {
+      const read = meta;
+      meta = await settleOrphanedJob(dir, read).then(
+        (result) => result.meta,
+        () => read,
+      );
+    }
+    const live = meta !== undefined && LIVE_STATUSES.includes(meta.status);
+    if (
+      here ||
+      live ||
+      (!decision.job && now - decision.at < QUEUED_START_GRACE_MS)
+    ) {
+      out.set(call.id, {
+        ...(live && meta?.status === "running" && !meta.waiting
+          ? { importing: true as const }
+          : {}),
+        ...(live && meta?.waiting
+          ? { waitingFor: describeWaiting(meta.waiting) }
+          : {}),
+      });
+      continue;
+    }
+    const settled = endedQueued(call, decision, meta);
+    const written = await updateDecisions(dir, call.job, (current) => {
+      const standing = current[call.id];
+      return standing?.state === "queued" && standing.job === decision.job
+        ? { [call.id]: settled }
+        : undefined;
+    });
+    const latest =
+      written?.[call.id] ?? (await readDecisions(dir, [call])).get(call.id);
+    if (latest) decisions.set(call.id, latest);
+  }
+  return out;
+}
+
+/**
+ * 62k: whether a decision leaves its call open — pending, or a queued
+ * Import not landed yet (it holds its slug as a pending pick does).
+ */
+function stillOpen(decision: HeldDecision | undefined): boolean {
+  return decision === undefined || decision.state === "queued";
+}
+
 /** The review of run `id`'s conversation: its held calls and how each stands. */
 export async function curatorReview(
   id: string,
@@ -331,15 +507,17 @@ export async function curatorReview(
   const { id: runId, records } = await agentRecords(id, dir);
   const calls = heldCalls(records);
   const decisions = await readDecisions(dir, calls);
+  /* 62k: queued Imports as their jobs stand (one that ended unrecorded
+   * is settled here). */
+  const queued = await readQueued(dir, calls, decisions);
   const renames = renameTaken ?? (await readRenameTakenSlugs());
   /* 54a: each pending import placed against the content as it is now and
-   * the slugs earlier pending imports would take (an earlier pick). */
+   * the slugs earlier pending imports would take (an earlier pick) — 62k:
+   * or a queued one, not landed yet. */
   const placements = renames
     ? new Map<string, Placement>()
-    : await pendingPlacements(
-        { contentDirectory },
-        calls,
-        (call) => !decisions.has(call.id),
+    : await pendingPlacements({ contentDirectory }, calls, (call) =>
+        stillOpen(decisions.get(call.id)),
       );
   const names = recipeNames(records);
   /* 58e2 review 2: a plan planned again — here, or in a later run. */
@@ -428,6 +606,8 @@ export async function curatorReview(
         : {}),
       ...(saved ? { savedAs: saved } : {}),
       ...(newer.has(call.id) ? { supersededBy: newer.get(call.id)! } : {}),
+      ...(decision?.job ? { importJob: decision.job } : {}),
+      ...queued.get(call.id),
     };
     if (
       decision?.state === "failed" &&
@@ -525,6 +705,14 @@ export interface ReviewDecisionInput {
    * free at apply time. Refused on any other call, and on a skip.
    */
   name?: string;
+  /**
+   * 62k: an Import queued rather than waited for — recorded `queued` and
+   * started as its own import job in the machine-wide queue, its outcome
+   * recorded when that job ends; the Save answers at once. Only on an
+   * applied `recipe_import` (with `retry` / `suffix` too); refused on
+   * anything else.
+   */
+  queue?: boolean;
 }
 
 /**
@@ -802,6 +990,8 @@ export async function runHeldCall(
     job,
     ctx,
     place = false,
+    onJob,
+    timeoutMs,
   }: {
     tools: Map<string, AgentTool>;
     job?: JobContext;
@@ -814,6 +1004,10 @@ export async function runHeldCall(
      * taken slug fails as the conflict it is.
      */
     place?: boolean;
+    /** 62k: told the id of the import job it starts (a queued Import). */
+    onJob?: (job: string) => void;
+    /** 62k: its bound; `REVIEW_CALL_TIMEOUT_MS` unless given. */
+    timeoutMs?: number;
   },
 ): Promise<HeldCallRun> {
   const tool = tools.get(call.tool);
@@ -829,13 +1023,14 @@ export async function runHeldCall(
   const placed =
     ctx && place ? await placedImportInput(ctx, call, asked) : { input: asked };
   const input = placed.input;
-  const timeout = AbortSignal.timeout(REVIEW_CALL_TIMEOUT_MS);
+  const timeout = AbortSignal.timeout(timeoutMs ?? REVIEW_CALL_TIMEOUT_MS);
   const signal = job?.signal ? AbortSignal.any([job.signal, timeout]) : timeout;
   let result: unknown;
   try {
     result = await tool.run(input, {
       signal,
       ...(job ? { job: { ...job, signal } } : {}),
+      ...(onJob ? { onJob } : {}),
     });
   } catch (error) {
     result = {
@@ -914,11 +1109,114 @@ export async function replacedPlanChanged(
 }
 
 /**
+ * The decision an applied call's run records: `failed` with its error, or
+ * `applied` with what it wrote — and, for an import placed elsewhere, the
+ * slug it was held at (54a: `chosen`, with what held it, when the person
+ * picked the other slug).
+ */
+function ranDecision(
+  call: Pick<HeldCall, "input">,
+  entry: { renamedFrom?: string; takenBy?: TakenSlug },
+  ran: HeldCallRun,
+  stamp: { at: number; by?: string },
+): HeldDecision {
+  const changed = ran.input !== call.input ? { input: ran.input } : {};
+  if (!ran.ok) {
+    return { state: "failed", ...stamp, ...changed, error: ran.error };
+  }
+  const renamedFrom = entry.renamedFrom ?? ran.renamedFrom;
+  return {
+    state: "applied",
+    ...stamp,
+    ...changed,
+    ...(ran.summary ? { summary: ran.summary } : {}),
+    ...(renamedFrom ? { renamedFrom } : {}),
+    /* 54a: the person chose the other slug (finding 4's words). */
+    ...(entry.renamedFrom ? { chosen: true as const } : {}),
+    ...(entry.renamedFrom && entry.takenBy ? { takenBy: entry.takenBy } : {}),
+  };
+}
+
+/**
+ * 62k: run a queued Import in the background — its own import job, which
+ * waits in the machine-wide queue (the GPU line, a site's polite gap) as
+ * any import does — and record its outcome (`finish`) when it ends, with
+ * the job's id, named to the decision as soon as the job exists. Nothing
+ * here waits for it: the person may leave the page, and the review reads
+ * the card's state from the decision and the job.
+ */
+function startQueuedImport(
+  call: HeldCall,
+  input: unknown,
+  {
+    dir,
+    tools,
+    ctx,
+    place,
+    claude,
+    finish,
+  }: {
+    dir: string;
+    tools: Map<string, AgentTool>;
+    ctx: CurationContext;
+    place: boolean;
+    /** 58h (Dh2): a Claude run's import reads with Claude, or with none. */
+    claude: boolean;
+    finish: (ran: HeldCallRun) => HeldDecision;
+  },
+): void {
+  const key = queuedKey(call);
+  const onJob = (job: string) => {
+    void updateDecisions(dir, call.job, (current) => {
+      const standing = current[call.id];
+      return standing?.state === "queued" && !standing.job
+        ? { [call.id]: { ...standing, job } }
+        : undefined;
+    }).catch(() => undefined);
+  };
+  const running = () =>
+    runHeldCall(call, input, {
+      tools,
+      ctx,
+      place,
+      onJob,
+      timeoutMs: QUEUED_CALL_TIMEOUT_MS,
+    });
+  const work = (async () => {
+    const ran = claude
+      ? await withClaudeRun(editModels().claude, running)
+      : await running();
+    await updateDecisions(dir, call.job, (current) => {
+      const standing = current[call.id];
+      if (standing?.state !== "queued") return undefined;
+      return {
+        [call.id]: {
+          ...finish(ran),
+          ...(standing.job ? { job: standing.job } : {}),
+        },
+      };
+    });
+  })()
+    .catch((error: unknown) => {
+      console.warn(
+        `[review ${call.job}] a queued import (${call.id}) could not record its outcome: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    })
+    .finally(() => {
+      queuedHere().delete(key);
+    });
+  queuedHere().set(key, work);
+}
+
+/**
  * Save (Db1–Db3): apply the ticked held calls of run `id`'s conversation in
  * the order the model made them, skip the unticked, and record each
  * decision. A call already decided, or not a held call of this
  * conversation, is `validation`; a run still live is `job_live`. Answers
- * the review as it now stands.
+ * the review as it now stands. 62k: an Import with `queue` is recorded
+ * `queued` and started as its own job (`startQueuedImport`) — the Save
+ * answers without waiting for it, and a second Import of it is refused
+ * ("already queued") until it has ended.
  */
 export async function applyReview(
   id: string,
@@ -952,6 +1250,9 @@ export async function applyReview(
     const calls = heldCalls(records);
     const byId = new Map(calls.map((call) => [call.id, call]));
     const decided = await readDecisions(dir, calls);
+    /* 62k: a queued Import that ended unrecorded is settled first (failed,
+     * it may be tried again). */
+    await readQueued(dir, calls, decided);
     const renames = renameTaken ?? (await readRenameTakenSlugs());
     /* 54a: the placements behind a choice of slug ("Import as …"), read
      * only when one is asked for. `shown`: as the review shows them (every
@@ -964,13 +1265,17 @@ export async function applyReview(
       decisions.map((decision) => [decision.call, decision]),
     );
     const shown = choosing
-      ? await pendingPlacements(ctx, calls, (call) => !decided.has(call.id))
+      ? await pendingPlacements(ctx, calls, (call) =>
+          stillOpen(decided.get(call.id)),
+        )
       : new Map<string, Placement>();
     const saved = choosing
       ? await pendingPlacements(
           ctx,
           calls,
-          (call) => !decided.has(call.id) && asks.get(call.id)?.apply !== false,
+          (call) =>
+            stillOpen(decided.get(call.id)) &&
+            asks.get(call.id)?.apply !== false,
         )
       : new Map<string, Placement>();
     /* Every decision is checked — its narrowing too — before anything
@@ -988,6 +1293,8 @@ export async function applyReview(
         takenBy?: TakenSlug;
         /** 57c: the name a new plan is saved under (checked). */
         name?: string;
+        /** 62k: queued, not waited for. */
+        queue: boolean;
       }
     >();
     for (const decision of decisions) {
@@ -998,22 +1305,43 @@ export async function applyReview(
         );
       }
       const before = decided.get(call.id);
+      const what = heldPhrase(
+        { name: call.tool, input: call.input },
+        call.held,
+      );
       /* 53b: a held import that failed on a taken slug may be tried again,
-       * through the same path, which now lands it at e06's slug. */
-      const retrying =
-        (decision.retry === true || decision.suffix === true) &&
+       * through the same path, which now lands it at e06's slug. 62k: so
+       * may one that failed any other way (`retry`), as it was held. */
+      const failedImport =
         decision.apply &&
         before?.state === "failed" &&
-        call.tool === "recipe_import" &&
-        isSlugConflict(before.error);
+        call.tool === "recipe_import";
+      const conflict = failedImport && isSlugConflict(before?.error);
+      const retrying =
+        failedImport &&
+        (decision.retry === true || (decision.suffix === true && conflict));
       if (decision.retry === true && !retrying) {
         throw new ValidationError(
-          `${heldPhrase({ name: call.tool, input: call.input }, call.held)} can be tried again only after an import failed on a taken slug.`,
+          `${what} can be tried again only after its import failed.`,
         );
       }
-      if ((before && !retrying) || asked.has(call.id)) {
+      if (before?.state === "queued" || asked.has(call.id)) {
         throw new ValidationError(
-          `${heldPhrase({ name: call.tool, input: call.input }, call.held)} was already reviewed.`,
+          before?.state === "queued"
+            ? `${what} is already queued.`
+            : `${what} was already reviewed.`,
+        );
+      }
+      if (before && !retrying) {
+        throw new ValidationError(`${what} was already reviewed.`);
+      }
+      /* 62k: only an Import is queued. */
+      if (
+        decision.queue === true &&
+        (!decision.apply || call.tool !== "recipe_import")
+      ) {
+        throw new ValidationError(
+          `Only an import is queued; ${what} is ${decision.apply ? "not one" : "skipped"}.`,
         );
       }
       if (
@@ -1067,9 +1395,11 @@ export async function applyReview(
           takenBy = now.taken;
         }
       }
-      if (retrying) {
+      if (retrying && conflict) {
         /* 53b's retry, placed here (54a, finding 3): the slug written is
-         * the one the card showed (`retrySlug`), or the Save is refused. */
+         * the one the card showed (`retrySlug`), or the Save is refused.
+         * 62k: another failure's is tried as held — a slug taken since
+         * fails as the conflict, with its offer, never renamed unasked. */
         const now = await placedImportInput(ctx, call, call.input);
         if (now.slug && decision.slug && now.slug !== decision.slug) {
           throw movedOffer(call, decision.slug, now.slug);
@@ -1099,6 +1429,7 @@ export async function applyReview(
         ...(renamedFrom ? { renamedFrom } : {}),
         ...(renamedFrom && takenBy ? { takenBy } : {}),
         ...(name ? { name } : {}),
+        queue: decision.queue === true,
       });
     }
 
@@ -1215,35 +1546,30 @@ export async function applyReview(
         continue;
       }
       /* 58h (Dh2): a Claude run's import reads with Claude, or with none. */
-      const running = () => runHeldCall(call, input, { tools, ctx, place });
-      const ran = claudeRuns.has(call.job)
-        ? await withClaudeRun(editModels().claude, running)
-        : await running();
-      const renamedFrom = ran.ok
-        ? (entry.renamedFrom ?? ran.renamedFrom)
-        : undefined;
-      const changed = ran.input !== call.input ? { input: ran.input } : {};
-      if (!ran.ok) {
+      const claude = claudeRuns.has(call.job);
+      if (entry.queue) {
+        /* 62k: recorded queued, then started as its own import job; its
+         * outcome is recorded when that job ends. */
         await record(call, {
-          state: "failed",
+          state: "queued",
           ...stamp,
-          ...changed,
-          error: ran.error,
+          ...(input !== call.input ? { input } : {}),
+        });
+        startQueuedImport(call, input, {
+          dir,
+          tools,
+          ctx,
+          place,
+          claude,
+          finish: (ran) => ranDecision(call, entry, ran, stamp),
         });
         continue;
       }
-      await record(call, {
-        state: "applied",
-        ...stamp,
-        ...changed,
-        ...(ran.summary ? { summary: ran.summary } : {}),
-        ...(renamedFrom ? { renamedFrom } : {}),
-        /* 54a: the person chose the other slug (finding 4's words). */
-        ...(entry.renamedFrom ? { chosen: true as const } : {}),
-        ...(entry.renamedFrom && entry.takenBy
-          ? { takenBy: entry.takenBy }
-          : {}),
-      });
+      const running = () => runHeldCall(call, input, { tools, ctx, place });
+      const ran = claude
+        ? await withClaudeRun(editModels().claude, running)
+        : await running();
+      await record(call, ranDecision(call, entry, ran, stamp));
     }
     return curatorReview(runId, {
       dir,

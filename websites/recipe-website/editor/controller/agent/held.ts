@@ -359,7 +359,14 @@ export type HeldState =
    * 48b review: the run the call was made in has been pruned, and its
    * decision with it — so it is neither pending nor appliable any more.
    */
-  | "expired";
+  | "expired"
+  /**
+   * 62k: an Import the person clicked, running as its own import job
+   * (`HeldDecision.job`) — waiting in the machine-wide queue, or importing.
+   * It becomes `applied` or `failed` when that job ends, whether or not
+   * anyone is looking.
+   */
+  | "queued";
 
 /**
  * 53b (w02, D4): a held import the curator approved itself — the one
@@ -480,6 +487,11 @@ export interface HeldDecision {
   summary?: AgentWriteSummary;
   /** Why it failed, in the tool's words. */
   error?: string;
+  /**
+   * 62k: the import job a queued Import runs as (once it has started), kept
+   * when it ends: the card's state is read from it.
+   */
+  job?: string;
 }
 
 /** A review file's contents: decisions by call id. */
@@ -747,7 +759,9 @@ export function decisionsNote(
           ? "skipped by the person: not written"
           : decision.state === "expired"
             ? "never reviewed, and its run has been pruned: not written"
-            : `approved, but it failed: ${decision.error ?? "an error"}`;
+            : decision.state === "queued"
+              ? "approved and queued for import: not written yet"
+              : `approved, but it failed: ${decision.error ?? "an error"}`;
     return [`- ${phrase} (call ${call.id}): ${words}.`];
   });
   const pending = calls.filter((call) => !decisions.has(call.id));

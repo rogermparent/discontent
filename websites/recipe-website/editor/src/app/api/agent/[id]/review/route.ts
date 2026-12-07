@@ -26,7 +26,14 @@
  *   under that name, at a slug of its own found free then (the review's
  *   `savedAs` says where); blank keeps the suggestion; over
  *   `PLAN_NAME_MAX` characters, on a skip, or on any other call, 400; the
- *   name of a plan that exists (folded), 409 `slug_conflict`.
+ *   name of a plan that exists (folded), 409 `slug_conflict`. 62k: `queue:
+ *   true` on an Import (with `retry` / `suffix` too) records it `queued`
+ *   and starts it as its own import job in the machine-wide queue, and the
+ *   answer doesn't wait for it: the review shows it `queued` (`importing`,
+ *   `waitingFor`, `importJob`) until the job ends, then `applied` or
+ *   `failed`. A second decision on a queued call is 400. `retry: true` also
+ *   tries again an Import that failed any other way, as it was held.
+ *   Without `queue` (drive.sh, older clients) an Import is waited for.
  *
  * `<id>` as `GET /api/agent/<id>` takes it. Not an agent run is 404.
  */
@@ -64,6 +71,8 @@ const ReviewRequestSchema = z.strictObject({
          * trims and bounds it (`PLAN_NAME_MAX`) and refuses it on any
          * other call. Bounded here only as a body's size. */
         name: z.string().max(2000).optional(),
+        /* 62k: an Import queued as its own job; the answer doesn't wait. */
+        queue: z.boolean().optional(),
       }),
     )
     .min(1)

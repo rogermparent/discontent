@@ -20,10 +20,22 @@ import type {
 import { detailText } from "./links";
 import { ReviewThumb } from "./RunParts";
 
+/** 62k: how far a call has gone — an answer never shows one go back. */
+const STATE_STAGE: Record<CuratorReviewCall["state"], number> = {
+  pending: 0,
+  /* A failed Import may be tried again: queued after failed is newer. */
+  failed: 1,
+  queued: 1,
+  applied: 2,
+  discarded: 2,
+  expired: 2,
+};
+
 /**
  * A review answer laid over the one shown (51d review 2): a decision is
  * final (Dd6), so a later answer that still says pending — a read or a Save
- * that left before another landed — never moves a decided call back.
+ * that left before another landed — never moves a decided call back. 62k:
+ * nor one that says queued, a call shown landed (applied) or skipped.
  */
 export function keepDecided(
   before: CuratorReview | undefined,
@@ -34,7 +46,7 @@ export function keepDecided(
   let kept = false;
   const calls = next.calls.map((call) => {
     const old = was.get(call.id);
-    if (call.state !== "pending" || !old || old.state === "pending") {
+    if (!old || STATE_STAGE[call.state] >= STATE_STAGE[old.state]) {
       return call;
     }
     kept = true;
@@ -56,6 +68,9 @@ function laidOver(id: string, review: CuratorReview) {
     review: keepDecided(before?.id === id ? before.review : undefined, review),
   });
 }
+
+/** 62k: how often a review with a queued Import is read again. */
+export const QUEUED_REVIEW_POLL_MS = 2_000;
 
 /**
  * `GET /api/agent/<id>/review`, read when `key` changes while `enabled`,
@@ -90,6 +105,18 @@ export function useReview(
       .catch(() => undefined);
     return () => controller.abort();
   }, [id, key, enabled, reads]);
+  /* 62k: while an Import is queued, read again every few seconds, so its
+   * card goes Queued → Importing… → Imported (or Failed) on its own. */
+  const shown = state && state.id === id ? state.review : undefined;
+  const queued = shown?.calls.some((call) => call.state === "queued") ?? false;
+  useEffect(() => {
+    if (!id || !enabled || !queued) return;
+    const timer = setTimeout(
+      () => setReads((count) => count + 1),
+      QUEUED_REVIEW_POLL_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [id, enabled, queued, shown]);
   return {
     ...(state && state.id === id ? { review: state.review } : {}),
     set: (review) => {
@@ -119,6 +146,8 @@ export async function postReview(
     slug?: string;
     /** 57c: a held new plan saved under this name. */
     name?: string;
+    /** 62k: an Import queued as its own job; the answer doesn't wait. */
+    queue?: boolean;
   }[],
 ): Promise<{ review: CuratorReview } | { error: string }> {
   try {
@@ -209,6 +238,7 @@ const STATE_WORDS: Record<
   failed: "Failed",
   expired:
     "Expired — its run was pruned before it was reviewed; nothing written",
+  queued: "Queued — importing as its own job",
 };
 
 /** 54a: a pending import whose slug is taken: "Import as …" or skipped. */
@@ -244,6 +274,13 @@ function Decided({ call }: { call: CuratorReviewCall }) {
         ? ` (commit ${call.commit.slice(0, 7)})`
         : ""}
       {call.state === "failed" && call.error ? `: ${call.error}` : ""}
+      {call.state === "queued"
+        ? call.importing
+          ? ": importing now"
+          : call.waitingFor
+            ? `: ${call.waitingFor}`
+            : ""
+        : ""}
       {call.state === "failed" && call.retrySlug
         ? call.taken
           ? ` — ${takenWords(call.taken.slug, call.taken)}; it can be saved as “${call.retrySlug}”.`
