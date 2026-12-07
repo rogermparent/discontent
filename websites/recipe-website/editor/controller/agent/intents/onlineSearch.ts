@@ -15,7 +15,10 @@
  * - search for the dishes the ask names ("like chili mac, chili-stuffed
  *   baked potatoes or Frito pie": `namedDishes`, Dg4);
  * - pick the roundups ("10 Leftover Chili Recipes") worth following when
- *   the pages read come up short (`roundupsToFollow`, Dg5).
+ *   the pages read come up short (`roundupsToFollow`, Dg5);
+ * - 62e (De4): read a holiday or occasion in the ask ("Thanksgiving
+ *   croquettes") as no food: history, calendar and news pages about the
+ *   day are junk, and the queries lead with the dish (`searchSubject`).
  *
  * The query words themselves (Dg3) are read in `online.ts`
  * (`queryTerm`), beside the constraint readings they build on.
@@ -75,6 +78,12 @@ const JUNK_HOSTS = [
   "linkedin.com",
   "spotify.com",
   "threads.net",
+  /* 62e (De4): the history and dates of a holiday, never its food. */
+  "history.com",
+  "calendardate.com",
+  "timeanddate.com",
+  "officeholidays.com",
+  "nationaltoday.com",
 ];
 
 /**
@@ -101,17 +110,117 @@ export function junkUrl(url: string): boolean {
 }
 
 /**
+ * 62e (De4): the holidays and occasions an ask may name — the day, not a
+ * food — as a pattern over the ask's own words (case and the apostrophe's
+ * shape aside): "Thanksgiving", "Christmas Eve", "New Year's", "Super
+ * Bowl", "Fourth of July", "St. Patrick's Day", "game day", "holiday".
+ */
+const OCCASION = new RegExp(
+  `\\b(?:${[
+    "thanksgiving",
+    "friendsgiving",
+    "christmas(?:\\s+eve)?",
+    "xmas",
+    "easter",
+    "halloween",
+    "hanukkah",
+    "chanukah",
+    "passover",
+    "diwali",
+    "kwanzaa",
+    "ramadan",
+    "eid",
+    "purim",
+    "rosh\\s+hashanah",
+    "yom\\s+kippur",
+    "(?:lunar\\s+|chinese\\s+)?new\\s+year(?:['\u2019]s)?(?:\\s+(?:eve|day))?",
+    "super\\s*bowl",
+    "game\\s+day",
+    "(?:fourth|4th)\\s+of\\s+july",
+    "july\\s+(?:fourth|4th)",
+    "independence\\s+day",
+    "memorial\\s+day",
+    "labor\\s+day",
+    "valentine(?:['\u2019]?s)?(?:\\s+day)?",
+    "(?:st\\.?|saint)\\s+patrick(?:['\u2019]?s)?(?:\\s+day)?",
+    "cinco\\s+de\\s+mayo",
+    "mardi\\s+gras",
+    "mother(?:['\u2019]?s)?\\s+day",
+    "father(?:['\u2019]?s)?\\s+day",
+    "holidays?",
+  ].join("|")})\\b`,
+  "gi",
+);
+
+/**
+ * The holidays and occasions a text names (62e, De4), as written, each
+ * once: "Thanksgiving croquettes" → ["Thanksgiving"].
+ */
+export function occasionWords(text: string): string[] {
+  const out: string[] = [];
+  for (const match of text.matchAll(new RegExp(OCCASION))) {
+    const said = match[0].replace(/\s+/g, " ");
+    if (!out.some((item) => item.toLowerCase() === said.toLowerCase())) {
+      out.push(said);
+    }
+  }
+  return out;
+}
+
+/**
+ * A text without the holidays and occasions it names (62e, De4):
+ * "Thanksgiving croquettes" → "croquettes". The text itself when nothing
+ * of a dish would stay ("Thanksgiving", "Christmas recipes").
+ */
+export function withoutOccasion(text: string): string {
+  const rest = text
+    .replace(new RegExp(OCCASION), " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return rest && nameWords(rest).length > 0 ? rest : text;
+}
+
+/**
+ * The subject as the web searches say it (62e, De4): the dish first, then
+ * the occasion — "Thanksgiving croquettes" → "croquettes Thanksgiving".
+ * On 2026-12-06 SearXNG's Bing matched a query's first word, and every
+ * search that led with "Thanksgiving" answered history, calendar and news
+ * pages about the day. The subject itself when it names no occasion, or
+ * nothing else.
+ */
+export function searchSubject(subject: string): string {
+  const dish = withoutOccasion(subject);
+  if (dish === subject) return subject;
+  return [dish, ...occasionWords(subject)].join(" ");
+}
+
+/**
  * Words of an ask's subject that say what kind of dish, not what food
  * ("high", "quick", "leftover"): a dictionary's page for "high" or
  * "leftover" names them too, so they never make a row look like food (Dg1).
- * Stemmed as `rowWords` gives them.
+ * 62e (De4): nor a holiday or an occasion ("thanksgiving", "christmas"):
+ * history, calendar and news pages about the day name it too. Stemmed as
+ * `rowWords` gives them.
  */
 const NOT_FOOD_WORDS = new Set(
   (
     "high low quick fast easy simple best healthy healthier leftovers new " +
     "fresh good great classic favorite favourite perfect ultimate light " +
     "lighter big small mini little hot cold free friendly ahead make " +
-    "homemade one two three four five six seven eight nine ten"
+    "homemade one two three four five six seven eight nine ten " +
+    "thanksgiving friendsgiving christmas xmas easter halloween hanukkah " +
+    "chanukah passover diwali kwanzaa ramadan eid purim holiday holidays " +
+    "valentine valentines"
+  )
+    .split(" ")
+    .map(stem),
+);
+
+/** 62e (De4): the words of `OCCASION`'s days, stemmed as `rowWords` gives them. */
+const OCCASION_ROW_WORDS = new Set(
+  (
+    "thanksgiving friendsgiving christmas xmas easter halloween hanukkah " +
+    "chanukah passover diwali kwanzaa ramadan purim holiday holidays"
   )
     .split(" ")
     .map(stem),
@@ -178,7 +287,10 @@ export function foodWords(
       .filter((word) => nameWords(word).length > 0)
       .map(stem);
   const words = contentWords(subject);
-  const food = words.filter((word) => !NOT_FOOD_WORDS.has(word));
+  /* 62e (De4): a holiday's words ("New Year's", "Super Bowl") are none. */
+  const food = contentWords(withoutOccasion(subject)).filter(
+    (word) => !NOT_FOOD_WORDS.has(word),
+  );
   const dishWords = dishes
     .flatMap(contentWords)
     .filter((word) => !NOT_FOOD_WORDS.has(word));
@@ -208,7 +320,10 @@ export interface SearchRow {
  * or path never is one (`junkUrl`: "site"), or its title, snippet and
  * path hold no food word of the ask (`foodWords`) and no recipe word
  * ("words"). `undefined` when it may be a recipe. With no food words at
- * all, only the site is checked.
+ * all, only the site is checked. 62e (De4): a title that names a holiday
+ * ("Thanksgiving: History, Firsts, Facts and Trivia") is read without its
+ * snippet — a page about the day tells of its turkey and its dinner — so
+ * its title or path must name the food or a recipe word.
  */
 export function junkResult(
   row: SearchRow,
@@ -220,7 +335,12 @@ export function junkResult(
    * words of ours: only its site was checked. */
   if (rowWords(row.title).length === 0) return undefined;
   const path = URL.canParse(row.url) ? new URL(row.url).pathname : "";
-  const words = new Set(rowWords(`${row.title} ${row.snippet ?? ""} ${path}`));
+  const aboutDay = rowWords(row.title).some((word) =>
+    OCCASION_ROW_WORDS.has(word),
+  );
+  const words = new Set(
+    rowWords(`${row.title} ${aboutDay ? "" : (row.snippet ?? "")} ${path}`),
+  );
   const wanted = new Set(food);
   const wantedKeys = new Set(food.map(stemKey));
   for (const word of words) {

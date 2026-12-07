@@ -418,6 +418,30 @@
         "a search for each dish the ask names, and a roundup of leftover-chili recipes followed when the pages read give fewer than three"
       ],
       "good": "The ask says \"that I don't already have\" as 58f's real one did (58h: without it `--intent auto` guessed mine, and 0 imports were proposed). 58f's run 01M8XG0RQBZQFPA5VS8FY5FAWR (2026-12-03, Claude, with SearXNG's Bing matching only a query's first word): it found dictionaries, IMDb's The Leftovers and Wikipedia for \"leftover\", held 1, never searched the dishes the ask names and never followed Kitchen Treaty's or LeelaLicious' leftover-chili roundups. Good (58g): the junk results dropped unread; one search per named dish; a roundup followed when the reads come up short; up to three held imports as e (none you have by page or close name), no two of one dish, each with chili in its ingredient lines. When the engines answer only junk, the answer says the search failed (searchJunk), never \"none new\", and the runner gives that as its reason."
+    },
+    {
+      "id": "k2",
+      "kind": "new-imports",
+      "ask": "Find 3 Thanksgiving croquette recipes with potatoes that I don't already have",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "mustUse": ["potato"],
+      "noReads": [
+        "history.com",
+        "calendardate.com",
+        "farmersalmanac.com",
+        "almanac.com",
+        "usatoday.com",
+        "britannica.com",
+        "wikipedia.org",
+        "timeanddate.com"
+      ],
+      "unscored": [
+        "no news, history or calendar page about the day read on any other site either",
+        "the searches lead with the dish (\"croquettes Thanksgiving recipe\"), not the occasion"
+      ],
+      "good": "Case k's third run on 2026-12-06 (qwen3.5:9b, job 01M96Y81GXFMNRT5KF5WVW0CHA, SearXNG with Brave suspended and DuckDuckGo on a CAPTCHA): every search that led with \"Thanksgiving\" answered Wikipedia, Britannica, USA Today, history.com, calendardate.com and the almanacs; \"thanksgiving\" passed the junk check as a food word, and four of six reads went to history and calendar pages while good \"… potato croquettes\" results were never read. Good (62e): the holiday is no food word, a page about the day is never read (noReads), the queries lead with the dish, and up to three held imports as e (none you have by page or close name), no two of one dish, each with potato in its ingredient lines. The ask says \"that I don't already have\" as x does, so `--intent auto` reads it as online."
     }
   ]
 }

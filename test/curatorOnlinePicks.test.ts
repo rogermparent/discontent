@@ -518,13 +518,14 @@ const READ = {
 /* 58g (Dg3): with two constraints or more, the subject's query is bare
  * (before: "Thanksgiving croquettes recipe bechamel roux gravy potatoes
  * saltine crumb coating", the 19-word kind a degraded engine reads by its
- * first word); each constraint keeps its own search. */
-const MAIN = "Thanksgiving croquettes recipe";
-const BY_ROUX = "Thanksgiving croquettes bechamel roux gravy recipe";
-const BY_POTATO = "Thanksgiving croquettes potatoes recipe";
-const BY_SALTINE = "Thanksgiving croquettes saltine crumb coating recipe";
+ * first word); each constraint keeps its own search. 62e (De4): every
+ * query leads with the dish, the occasion after it. */
+const MAIN = "croquettes Thanksgiving recipe";
+const BY_ROUX = "croquettes Thanksgiving bechamel roux gravy recipe";
+const BY_POTATO = "croquettes Thanksgiving potatoes recipe";
+const BY_SALTINE = "croquettes Thanksgiving saltine crumb coating recipe";
 /* The saltine search for qwen's read of k (`K_READ`). */
-const BY_SALTINE_K = "Thanksgiving croquettes saltine crumbs coating recipe";
+const BY_SALTINE_K = "croquettes Thanksgiving saltine crumbs coating recipe";
 
 const HAM = ["3 tbsp butter", "3/4 cup flour", "8 oz ham", "1 cup milk"];
 
@@ -1073,7 +1074,7 @@ describe("online: distinct picks that meet the ask (53e)", () => {
       turkey: ["Turkey Croquettes", ["2 cups turkey", "1 cup mashed potatoes"]],
     });
     await searchOf({
-      "Thanksgiving croquettes recipe": [
+      "croquettes Thanksgiving recipe": [
         {
           title: "Thanksgiving Leftovers: Mashed Potato Croquettes | Blog A",
           url: at.mashed,
@@ -1118,10 +1119,10 @@ describe("online: distinct picks that meet the ask (53e)", () => {
     expect(result.stopReason).toBe("done");
     expect(queries).toEqual([
       /* 58g (Dg3): bare with two constraints or more. */
-      "Thanksgiving croquettes recipe",
-      "Thanksgiving croquettes potatoes recipe",
-      "Thanksgiving croquettes saltine crumb coating recipe",
-      "best Thanksgiving croquettes recipe",
+      "croquettes Thanksgiving recipe",
+      "croquettes Thanksgiving potatoes recipe",
+      "croquettes Thanksgiving saltine crumb coating recipe",
+      "best croquettes Thanksgiving recipe",
     ]);
     /* Timed where the stand-in receives them, so one request's late
      * arrival shortens the next gap: 139 ms once under the full suite's
@@ -1392,7 +1393,7 @@ const K_READ = {
   constraints: ["bechamel or roux gravy", "potatoes", "saltine crumbs coating"],
 };
 /* 58g (Dg3): bare, as `MAIN`. */
-const K_MAIN = "Thanksgiving croquettes recipe";
+const K_MAIN = "croquettes Thanksgiving recipe";
 
 describe("the constraints read in code (53g, Dg5)", () => {
   it("reads an ingredient's constraint from the page's own lines", () => {
@@ -1462,22 +1463,23 @@ describe("the constraints read in code (53g, Dg5)", () => {
         "potatoes",
       ]),
     ).toBe(true);
-    /* Checked only where some page names it: "slow cooker" never is. */
+    /* Checked: a one-word ingredient; "slow cooker" (a method) never is. */
     expect([
-      ...checkedConstraints(
-        [...K_READ.constraints, "slow cooker"],
-        [pioneer, dennis],
-      ).keys(),
+      ...checkedConstraints([...K_READ.constraints, "slow cooker"]).keys(),
     ]).toEqual([1]);
-    /* 53g review: only a page's ingredient lines make it checkable, never
-     * its name ("Potato Croquettes" with no potato listed). */
+    /* 62e (De3): checked whether or not a page read lists it — qwen held
+     * the Diner Style croquettes, no potato in their lines, as meeting
+     * "potatoes" when no page read listed one (case k, 2026-12-06). */
+    expect([...checkedConstraints(["potatoes"])]).toEqual([[0, ["potatoes"]]]);
+    expect(pageUses({ lines: dennis.lines }, ["potatoes"])).toBe(false);
+    /* 53g review: a page's name never meets it ("Potato Croquettes" with
+     * no potato listed). */
     expect(
-      checkedConstraints(
-        ["potatoes"],
-        [{ name: "Potato Croquettes", lines: ["2 cups stuffing"] }],
-      ).size,
-    ).toBe(0);
-    expect(checkedConstraints(["potatoes"], [dennis]).size).toBe(0);
+      pageUses(
+        { lines: ["2 cups stuffing"] },
+        checkedConstraints(["potatoes"]).get(0)!,
+      ),
+    ).toBe(false);
     expect(
       draftIngredientLines({
         ingredients: [
@@ -1825,12 +1827,12 @@ describe("online: more pages when the first fall short (53g, Dg3, Dg4)", () => {
       "best pulled pork recipe",
       "pulled pork recipe#2",
     ]);
+    /* 62e (De2): Ree's and Belly Full's titles, dressing gone, are close
+     * to your "Pulled Pork" before a read: never read. */
     expect(inspected(records)).toEqual([
       allrecipes,
-      at.ree,
       at.tin,
       serious,
-      at.belly,
       at.teacher,
       at.dennis,
     ]);
@@ -1870,12 +1872,12 @@ describe("online: more pages when the first fall short (53g, Dg3, Dg4)", () => {
       "best pulled pork recipe",
       "pulled pork recipe#2",
     ]);
+    /* 62e (De2): Ree's and Belly Full's titles, dressing gone, are close
+     * to your "Pulled Pork" before a read: never read. */
     expect(inspected(records)).toEqual([
       allrecipes,
-      at.ree,
       at.tin,
       serious,
-      at.belly,
       at.teacher,
       at.dennis,
     ]);
@@ -2037,7 +2039,7 @@ describe("the read budget (56e)", () => {
     expect(result.text).not.toContain("go/v1");
   });
 
-  it("forgives reads that fetched nothing up to the cap; a shop page counts (De2)", async () => {
+  it("forgives reads that fetched nothing up to the cap; a shop page gives its read back (De2, 62e De1)", async () => {
     /* A corpus with indexes: an empty content directory has none (F30). */
     await createRecipe(ctx, { name: "Lemon Bars", date: 1_000 });
     const closed = await Promise.all(
@@ -2075,8 +2077,10 @@ describe("the read budget (56e)", () => {
       chat,
     );
     expect(result.stopReason).toBe("done");
-    /* Three of the four that fetched nothing are forgiven; the fourth and
-     * the shop page count, so the cap stops before Cuban Mojo Pork. */
+    /* Three of the four that fetched nothing are forgiven and the fourth
+     * counts; 62e (De1): the shop page, no recipe on it, gives its read
+     * back (before, it counted and the cap stopped before Cuban Mojo
+     * Pork). */
     expect(inspected(records)).toEqual([
       ...closed,
       shop,
@@ -2084,16 +2088,17 @@ describe("the read budget (56e)", () => {
       at.b,
       at.c,
       at.d,
+      at.e,
     ]);
     expect(inspected(records)).toHaveLength(
-      ONLINE_INSPECT_MAX + ONLINE_REFUSED_FREE,
+      ONLINE_INSPECT_MAX + ONLINE_REFUSED_FREE + 1,
     );
     expect(asked).toEqual([
       "pulled pork recipe",
       "pulled pork recipe#2",
       "best pulled pork recipe",
     ]);
-    expect(heldUrls(records)).toEqual([at.a, at.b, at.c, at.d]);
+    expect(heldUrls(records)).toEqual([at.a, at.b, at.c, at.d, at.e]);
   });
 
   /** Croquettes that miss "potatoes": no potato in their lines. */
@@ -2129,7 +2134,7 @@ describe("the read budget (56e)", () => {
       pioneer: K_PAGES.pioneer,
       cheap: K_PAGES.cheap,
     });
-    const best = "best Thanksgiving croquettes recipe";
+    const best = "best croquettes Thanksgiving recipe";
     const asked = await pagedSearchOf({
       [K_MAIN]: partialRows(at),
       [`${K_MAIN}#2`]: [
@@ -2184,7 +2189,7 @@ describe("the read budget (56e)", () => {
       pioneer: K_PAGES.pioneer,
       cheap: K_PAGES.cheap,
     });
-    const best = "best Thanksgiving croquettes recipe";
+    const best = "best croquettes Thanksgiving recipe";
     const asked = await pagedSearchOf({
       [K_MAIN]: partialRows(at),
       [`${K_MAIN}#2`]: [
@@ -2322,9 +2327,9 @@ describe("the read budget (56e)", () => {
       BY_ROUX,
       BY_POTATO,
       BY_SALTINE_K,
-      "best Thanksgiving croquettes recipe",
+      "best croquettes Thanksgiving recipe",
       `${K_MAIN}#2`,
-      "best Thanksgiving croquettes recipe#2",
+      "best croquettes Thanksgiving recipe#2",
     ]);
     expect(heldUrls(records)).toEqual([at.dennis, at.stuffing, at.ham]);
   });

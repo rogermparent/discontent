@@ -669,6 +669,12 @@ export interface NewImportsCase extends CaseBase {
    */
   mustUse?: string[];
   /**
+   * 62e (case k2): sites whose pages the run must never read
+   * (`page_inspect`): a history, calendar or news page about a holiday the
+   * ask names. A site matches itself and its subdomains.
+   */
+  noReads?: string[];
+  /**
    * 53e (case k): what a good answer has that the scorer cannot check, in
    * words (printed with the score, never scored).
    */
@@ -937,6 +943,9 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(entry.distinct === true ? { distinct: true } : {}),
         ...(entry.mustUse !== undefined
           ? { mustUse: words(entry.mustUse, "mustUse") }
+          : {}),
+        ...(entry.noReads !== undefined
+          ? { noReads: words(entry.noReads, "noReads") }
           : {}),
         ...(entry.unscored !== undefined
           ? { unscored: words(entry.unscored, "unscored") }
@@ -1508,6 +1517,8 @@ export function checkNewImports(facts: {
   distinct?: boolean;
   /** 53e (case k): each import's ingredient lines name one of these. */
   mustUse?: readonly string[];
+  /** 62e (case k2): sites whose pages the run never reads. */
+  noReads?: readonly string[];
   /**
    * 57d (case v): the pages the conversation's earlier run proposed: a
    * follow-up's import of one of them (by `sourceKey`) is a repeat.
@@ -1568,6 +1579,11 @@ export function checkNewImports(facts: {
       }
     }
   }
+  /* 62e (case k2): no page read on a site that is never a recipe. */
+  for (const url of readUrls(facts.calls)) {
+    const site = siteAmong(url, facts.noReads ?? []);
+    if (site) notes.push(`read ${url}: a page on ${site}, never a recipe`);
+  }
   /* 57d (case v): a new selection — none of the earlier run's picks. */
   const earlier = new Set(
     (facts.earlier ?? []).map((url) => facts.sourceKey(url) ?? url),
@@ -1604,6 +1620,33 @@ export function checkNewImports(facts: {
     notes.push(`${facts.commits} commits on a held ask`);
   }
   return result(notes);
+}
+
+/** 62e: the URLs a run read (`page_inspect`), in order. */
+function readUrls(calls: readonly CallRecord[]): string[] {
+  return calls.flatMap((call) =>
+    call.name === "page_inspect" &&
+    isObject(call.input) &&
+    typeof call.input.url === "string"
+      ? [call.input.url]
+      : [],
+  );
+}
+
+/**
+ * 62e: the one of `sites` a URL is on — its host (without `www.`) that
+ * site or a subdomain of it — if any.
+ */
+export function siteAmong(
+  url: string,
+  sites: readonly string[],
+): string | undefined {
+  if (!URL.canParse(url)) return undefined;
+  const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  return sites.find((site) => {
+    const bare = site.toLowerCase().replace(/^www\./, "");
+    return host === bare || host.endsWith(`.${bare}`);
+  });
 }
 
 /**

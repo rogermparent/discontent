@@ -49,7 +49,13 @@
  *    "enough" (`fitsAsked`): the searches for more and their reads go on
  *    until N pages fit, or the reads run out; a video is still read only
  *    while the pages read are fewer than N (review: its stand-in reads are
- *    outside the cap).
+ *    outside the cap). 62e (De1): a read that gave no recipe you don't
+ *    have — no recipe on the page, a read name close to yours, already
+ *    yours by the address it ended at — gives its place back too, up to
+ *    `ONLINE_UNUSABLE_FREE`; and a search title is checked against yours
+ *    without its dressing too (`bareTitleDish`, De2: "Ree's", "{Oven or
+ *    Slow Cooker}", "… Recipe is Outstanding"), so such a page is seldom
+ *    read at all.
  * 6. **The model picks N** with a one-line reason each, from the pages read;
  *    its answer is checked (a number it was shown, once each, at most N).
  *    53e (De4): when the ask names constraints, the model gets them,
@@ -59,7 +65,9 @@
  *    meets and misses. 53g (Dg5): a constraint that names an ingredient
  *    pages list ("potatoes") is read from each page's name and ingredient
  *    lines, not the model's word, and a page that names more of them goes
- *    first (56e, De3: also when the pick only checks, not chooses).
+ *    first (56e, De3: also when the pick only checks, not chooses) — 62e
+ *    (De3): on every page with ingredient lines, whether or not another
+ *    page lists it.
  * 7. **Held imports** — `recipe_import` × N through the bridge's held branch
  *    (D3), each dry run without notes learning (Db4); a page whose dry run
  *    fails gives way to a page of its dish that was set aside (53e review,
@@ -102,7 +110,10 @@
  *   give fewer fits than asked: its links through 34f's `page_inspect_list`,
  *   each read and checked as a search result is (Dg5);
  * - results that were mostly junk are `searchJunk`, said as a search that
- *   failed, never "none new" (Dg2).
+ *   failed, never "none new" (Dg2);
+ * - 62e (De4): a holiday in the subject ("Thanksgiving croquettes") is no
+ *   food word, and every query leads with the dish (`searchSubject`:
+ *   "croquettes Thanksgiving recipe").
  */
 import {
   closeDishName,
@@ -152,10 +163,13 @@ import {
   junkUrl,
   namedDishes,
   roundupsToFollow,
+  searchSubject,
+  withoutOccasion,
 } from "./onlineSearch";
 import type { IntentRun } from "./runner";
 import {
   askedCount,
+  bareTitleDish,
   boundedCount,
   cleanList,
   cleanText,
@@ -189,6 +203,19 @@ export const ONLINE_DEFAULT_COUNT = 3;
  * `ONLINE_INSPECT_MAX + ONLINE_REFUSED_FREE` pages.
  */
 export const ONLINE_REFUSED_FREE = 3;
+
+/**
+ * 62e (De1): reads that came back with no recipe you don't have — a page
+ * with no recipe on it (`partial`, or no name), one whose read name is
+ * close to yours, or one already yours (or shown before) by the address it
+ * ended at — that do not count against `ONLINE_INSPECT_MAX` either. Case e's
+ * 2026-12-06 rerun spent four of its six reads on pages whose read name was
+ * close to Roger's own pulled pork and one on a page with no recipe; case
+ * k's spent four on history and calendar pages. Past this many they count
+ * again, so a run asks at most `ONLINE_INSPECT_MAX + ONLINE_REFUSED_FREE +
+ * ONLINE_UNUSABLE_FREE` pages in its counted reads.
+ */
+export const ONLINE_UNUSABLE_FREE = 4;
 
 /**
  * 56e (De2): the words of a `page_inspect` error that fetched nothing —
@@ -326,6 +353,7 @@ export const ONLINE_PICK_MEETS_SCHEMA = {
 export const ONLINE_PICK_MEETS_SYSTEM = [
   ONLINE_PICK_SYSTEM,
   'The ask names what the recipes must meet, lettered (A, B, …). Prefer pages that meet more of them, judged from each page\'s ingredients and description. Each pick also has "meets": the letters it meets, only as far as the page shows ([] when none).',
+  'An ingredient the ask names is met only when the page\'s Ingredients list it: never because the description serves the dish with it or beside it ("serve with mashed potatoes" is no potato in the recipe).',
 ].join("\n");
 
 /** 53e (De2): the pick's line when the ask wants the recipes to differ. */
@@ -730,25 +758,24 @@ export function pageUses(
 }
 
 /**
- * The constraints whose meeting is read in code (53g, Dg5): a one-word
- * ingredient's (`constraintIngredients`) that at least one page read lists
- * in its **ingredient lines** (review: never its name, where "Slow Cooker"
- * or "Ham & Cheese" sit) — so pages list it, and a page whose lines do
- * not, misses it. With each, its alternatives.
+ * The constraints whose meeting is read in code (53g, Dg5): every one-word
+ * ingredient's (`constraintIngredients`), with its alternatives. A page
+ * with ingredient lines meets it only when they list it — a plural or
+ * singular counting ("potato", "potatoes") — never by its name, where "Slow
+ * Cooker" or "Ham & Cheese" sit (review), nor by the model's word; a page
+ * with none keeps the model's word (the caller's `readable`). 62e (De3):
+ * whether or not another page read lists it — before, a constraint no page
+ * listed was left to the model, and qwen3.5:9b held a turkey croquette
+ * with no potato as meeting "potatoes" because its page said "serve with
+ * mashed potatoes" (case k, 2026-12-06).
  */
 export function checkedConstraints(
   constraints: readonly string[],
-  pages: readonly { name?: string; lines?: readonly string[] }[],
 ): Map<number, string[]> {
   const out = new Map<number, string[]>();
   constraints.forEach((constraint, index) => {
     const alternatives = constraintIngredients(constraint);
-    if (
-      alternatives &&
-      pages.some((page) => pageUses({ lines: page.lines }, alternatives))
-    ) {
-      out.set(index, alternatives);
-    }
+    if (alternatives) out.set(index, alternatives);
   });
   return out;
 }
@@ -1258,7 +1285,9 @@ export async function runOnline(run: IntentRun): Promise<{
     if (!usedKeys.has(key)) return [];
     return [varietyKeys.has(key) ? { ...wish, kind: "nice" } : wish];
   });
-  const subjectWords = nameWords(subject);
+  /* 62e (De4): a preferred site's page names the dish, not the day
+   * ("Croquettes" for "Thanksgiving croquettes"). */
+  const subjectWords = nameWords(withoutOccasion(subject));
   /* 57d (Dd5): the pages the conversation was shown, left out — 57b
    * (Db9): and those it still holds, when this is no follow-up search. */
   const shownKeys = new Set(
@@ -1329,8 +1358,10 @@ export async function runOnline(run: IntentRun): Promise<{
     return name ? { name } : {};
   };
 
-  /* 3. The web. */
-  const query = [subject, "recipe", ...(modifier ? [modifier] : [])].join(" ");
+  /* 3. The web — 62e (De4): every query leads with the dish, not the
+   * occasion ("croquettes Thanksgiving recipe"). */
+  const searched = searchSubject(subject);
+  const query = [searched, "recipe", ...(modifier ? [modifier] : [])].join(" ");
   type Row = { title: string; url: string; preferred: boolean };
   const results: Row[] = [];
   /* The open-web queries asked so far, folded (with a later results page,
@@ -1427,7 +1458,7 @@ export async function runOnline(run: IntentRun): Promise<{
   for (const site of run.preferredSites) {
     firstRows.push(
       ...(await searchFor(
-        { query: [subject, ...(modifier ? [modifier] : [])].join(" "), site },
+        { query: [searched, ...(modifier ? [modifier] : [])].join(" "), site },
         true,
       )),
     );
@@ -1441,7 +1472,7 @@ export async function runOnline(run: IntentRun): Promise<{
   if (must.length >= 2) {
     for (const term of terms) {
       if (!term) continue;
-      const each = `${subject} ${term} recipe`;
+      const each = `${searched} ${term} recipe`;
       if (asked.has(fold(each))) continue;
       openLists.push(await searchFor({ query: each }, false));
     }
@@ -1497,7 +1528,10 @@ export async function runOnline(run: IntentRun): Promise<{
         continue;
       }
       const dish = titleDish(item.title);
-      const like = closeTo(dish, bank);
+      /* 62e (De2): and its dish without the title's dressing ("Ree's",
+       * "{Oven or Slow Cooker}", "… Recipe is Outstanding"). */
+      const like =
+        closeTo(dish, bank) ?? closeTo(bareTitleDish(item.title), bank);
       if (like) {
         outcome.close.push({ url: item.url, name: dish, like });
         continue;
@@ -1517,7 +1551,7 @@ export async function runOnline(run: IntentRun): Promise<{
   const wantsVideo = asksForVideo(askText);
   const pages = () =>
     candidates.filter((candidate) => wantsVideo || !candidate.video).length;
-  const bestQuery = `best ${subject} recipe`;
+  const bestQuery = `best ${searched} recipe`;
   if (pages() < Math.min(ONLINE_INSPECT_MAX, count + 2)) {
     const before = results.length;
     await searchFor({ query: bestQuery }, false);
@@ -1541,6 +1575,16 @@ export async function runOnline(run: IntentRun): Promise<{
   const forgive = (counted: boolean) => {
     if (counted && refused < ONLINE_REFUSED_FREE) {
       refused += 1;
+      readCount -= 1;
+    }
+  };
+  /* 62e (De1): reads that gave no recipe you don't have — no recipe on the
+   * page, close to yours, already yours — give their place back too, up to
+   * `ONLINE_UNUSABLE_FREE`: the cap is for recipes read. */
+  let unusable = 0;
+  const giveBack = (counted: boolean) => {
+    if (counted && unusable < ONLINE_UNUSABLE_FREE) {
+      unusable += 1;
       readCount -= 1;
     }
   };
@@ -1658,24 +1702,38 @@ export async function runOnline(run: IntentRun): Promise<{
       return false;
     }
     const draft = isObject(page.draft) ? page.draft : {};
-    if (page.partial === true) return false;
+    /* 62e (De1): a page with no recipe on it — a history or calendar page,
+     * a how-to with no recipe data — gives its read back. */
+    if (page.partial === true) {
+      giveBack(counted);
+      return false;
+    }
     const name =
       str(draft.name) ??
       str(isObject(page.recipe) ? page.recipe.name : undefined);
-    if (!name) return false;
+    if (!name) {
+      giveBack(counted);
+      return false;
+    }
     const like = closeTo(name, bank);
     if (like) {
       outcome.close.push({ url: candidate.url, name, like });
+      /* 62e (De1): …and so does one whose read name is close to yours. */
+      giveBack(counted);
       return false;
     }
     const finalUrl = str(page.finalUrl);
     if (finalUrl && finalUrl !== candidate.url) {
       /* 57d (Dd5): a page shown before, reached by another address. */
-      if (shownKeys.has(shownKey(finalUrl))) return false;
+      if (shownKeys.has(shownKey(finalUrl))) {
+        giveBack(counted);
+        return false;
+      }
       const { found } = await existingBySource(run.ctx, [finalUrl]);
       const had = found.get(sourceUrlKey(finalUrl) ?? "");
       if (had) {
         outcome.had.push({ url: candidate.url, slug: had, ...nameOf(had) });
+        giveBack(counted);
         return false;
       }
     }
@@ -1982,9 +2040,10 @@ export async function runOnline(run: IntentRun): Promise<{
      * own lines, not the model's word — qwen3.5:9b said a turkey croquette
      * with no potato "meets potatoes" (case k, 2026-11-30). Only on a page
      * that has ingredient lines (review): on one without, the model's word
-     * stands, so the code never marks a miss it cannot see. */
+     * stands, so the code never marks a miss it cannot see. 62e (De3): on
+     * every such page, whether or not another page lists it. */
     const checked = weighing
-      ? checkedConstraints(must, good)
+      ? checkedConstraints(must)
       : new Map<number, string[]>();
     const readable = (candidate: OnlineCandidate) =>
       (candidate.lines?.length ?? 0) > 0;

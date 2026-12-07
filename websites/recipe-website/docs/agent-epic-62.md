@@ -142,7 +142,117 @@ From the qwen3.5:9b rerun of cases e, j and k on 2026-12-06 (61's Close-out): e 
 
 ### Results
 
-_(62e's worker)_
+Branch `agent/62e-online-reads`. The three misses of the 2026-12-06 rerun,
+each fixed in code (`online.ts`, `onlineSearch.ts`, `text.ts`), with a
+new case and a scorer field.
+
+**What changed**
+
+- **Reads that give no recipe give their place back (De1).** In
+  `readPage`, a counted read that came back with nothing to propose — a
+  page with no recipe on it (`partial`, or no name), a read name close to
+  yours, a page already yours or shown before by the address it ended at —
+  gives its read back (`giveBack`), up to `ONLINE_UNUSABLE_FREE` (4) a run.
+  56e's "a shop page counts" is now "a shop page gives its read back".
+- **A title's dish without its dressing (De2).** `bareTitleDish` (text.ts)
+  drops asides in braces, brackets and parentheses (one the title cuts off
+  too), a cook's possessive at the start ("Ree's", "Ree Drummond's",
+  "Grandma's"; never a dish's own: "Shepherd's", "General Tso's",
+  "Devil's"), a leading "This"/"My"/"Our"/"Your", praise ("Damn",
+  "Amazing", "Outstanding"…), and what the title says after "Recipe" or a
+  verb ("… Recipe is Outstanding", "… Recipe : 8 Steps", "… That Are
+  Perfect") when two words of a dish stay. The close-to-yours check before
+  a read tries `titleDish` and then `bareTitleDish`. Case e's
+  rerun titles — Ree's, Belly Full's, Smoking Meat's, Instructables',
+  Recipe Teacher's — are now close to Roger's own before any read.
+- **A must's ingredient is read on every page (De3).** `checkedConstraints`
+  takes every one-word ingredient constraint, whether or not some page
+  read lists it (its `pages` argument is gone); a page with ingredient lines
+  meets it only when they list it, a page with none keeps the model's word
+  (unchanged). The pick's system prompt adds: an ingredient is met only when
+  the page's Ingredients list it, never because the description serves the
+  dish with it ("serve with mashed potatoes" is no potato in the recipe).
+- **A holiday is no food (De4).** `onlineSearch.ts` reads holidays and
+  occasions (`OCCASION`: Thanksgiving, Christmas (Eve), Easter, Halloween,
+  Hanukkah, Passover, Diwali, New Year's (Eve), Super Bowl, Fourth of July,
+  St. Patrick's Day, game day, holiday, …): `foodWords` leaves them out
+  (also as single words in `NOT_FOOD_WORDS`); a search row whose title
+  names a holiday is judged on its title and path, not its snippet (a page
+  about the day tells of its turkey); history.com, calendardate.com,
+  timeanddate.com, officeholidays.com and nationaltoday.com join
+  `JUNK_HOSTS`. Every query leads with the dish (`searchSubject`:
+  "croquettes Thanksgiving recipe", "best croquettes Thanksgiving recipe",
+  the per-constraint and preferred-site queries too), and the preferred-site
+  filter needs the dish's words, not the day's.
+- **Case k2** in `curator-cases.json`: "Find 3 Thanksgiving croquette
+  recipes with potatoes that I don't already have" — up to three, distinct,
+  potato in each, and a new `noReads` field (agentMeasure: `siteAmong`, a
+  note per `page_inspect` of a listed site or its subdomain) naming the
+  sites the rerun read about the day.
+
+**Decisions**
+
+- **De1** — the cap counts reads that yield a usable recipe, bounded: at
+  most `ONLINE_UNUSABLE_FREE` = 4 reads given back, beside 53g/56e's
+  `ONLINE_REFUSED_FREE` = 3 forgiven, so a run's counted reads are at most
+  6 + 3 + 4 = 13. A read set aside as the same dish as a page kept (53e)
+  still counts: it was a recipe, and the title check before reading
+  catches most of them. Stand-in and roundup reads stay outside the cap as
+  before.
+- **De2** — `bareTitleDish` is a second check beside `titleDish`, not a
+  change to it: the twin check (`closeDishTitle` reads a title's brackets:
+  "Croquetas de Jamón (Ham Croquettes)"), the preferred-site filter,
+  `videoDish` and the names in "Close to yours" keep the title's own
+  words. A possessive is stripped only as the first word or two.
+- **De3** — every one-word ingredient must is checked in code on every page
+  with ingredient lines. The 53g guard ("only where some page lists it")
+  protected a word pages may write another way; the brief's call is that
+  the model's word is not taken for it. Category words ("cheese", "nuts"),
+  methods and multi-word constraints stay the model's, as before.
+- **De4** — the query leads with the dish and keeps the occasion after it
+  (not a second search without it): on a degraded engine that matches the
+  first word, the dish leads; the occasion stays for engines that read the
+  whole query. A subject that is only an occasion ("Thanksgiving",
+  "Christmas recipes") is unchanged.
+- **De5** — cases: the brief's first two (e under a degraded search, and
+  the croquette whose only fit has no potato) are the existing e and k —
+  e's bar is three held with none close to yours, and k's `mustUse:
+["potato"]` already fails a potato-less hold — with unit tests on a
+  stand-in search as their cases (`curatorOnlineReads.test.ts`). The third
+  is the new k2; its ask adds "that I don't already have", as x's does,
+  since without it `--intent auto` guesses mine.
+
+**Tests** — `test/curatorOnlineReads.test.ts` (new): the bare titles and
+their close checks; the occasion readings and the junk rows of case k's
+third run; `checkedConstraints` on every page and the pick prompt; end to
+end on a SearXNG stand-in, pages on 127.0.0.1 and a stand-in model: case
+e's shape (three titles close before a read, three close by read name and a
+page with no recipe give their reads back, three held, case e's scorer
+matched), the bound (twelve close pages: 6 + 4 reads, none held), case k's
+Diner Style croquettes left out for "potatoes" though the judge said they
+met it, and case k2 (no page about the day read, every query dish first,
+the page with no recipe given back, three held, case k2's scorer matched).
+Updated: the case list (k2), `foodWords`, the croquette queries in
+`curatorOnlinePicks.test.ts` (dish first), the 53g rerun shape (Ree's and
+Belly Full's pages no longer read), 56e's shop page (gives its read back:
+one more read, five held) and `checkedConstraints`' unit test.
+
+**Gates** — none run locally (MemAvailable stayed near 4 GB, under the
+6 GB floor; D7): typecheck, vitest and Playwright are CI's. Pure readings
+checked with `tsx` on scratch scripts (`bareTitleDish`, `occasionWords`,
+`searchSubject`, `foodWords`, `junkResult`, `guessIntent` on k2's ask).
+
+**Roger to confirm**
+
+- e01: a read that comes back close to yours or with no recipe no longer
+  uses up one of the six reads (up to four such a run).
+- e02: a search title is checked against your recipes without "Ree's",
+  "{Oven or Slow Cooker}" or "… is Outstanding", so those pages are listed
+  "Close to yours" unread.
+- e03: an ingredient you ask for ("with potatoes") is read from each page's
+  ingredient lines, never the model's word, even when no page lists it.
+- e04: a holiday in the ask is no food word, and the searches say the dish
+  first ("croquettes Thanksgiving recipe").
 
 ## 62d — The confirm-page answers
 

@@ -565,6 +565,8 @@ async function measure(
           : {}),
         ...(curatorCase.distinct ? { distinct: true } : {}),
         ...(curatorCase.mustUse ? { mustUse: curatorCase.mustUse } : {}),
+        /* 62e (case k2): no page read on a site that is never a recipe. */
+        ...(curatorCase.noReads ? { noReads: curatorCase.noReads } : {}),
         /* 57d (case v): none of the ask's own picks again. */
         ...(parent ? { earlier: proposedUrls(parent.result.outcome) } : {}),
         /* 53f (Df3): "web search returned nothing" is its own reason. */

@@ -84,6 +84,77 @@ export function titleDish(title: string): string {
   return (parts[0] ?? title).trim() || title.trim();
 }
 
+/**
+ * 62e (De2): a possessive that is a dish's own name, never a cook's
+ * ("Shepherd's Pie", "General Tso's Chicken", "Devil's Food Cake"):
+ * `bareTitleDish` keeps it.
+ */
+const DISH_POSSESSIVES = new Set(
+  (
+    "shepherd shepherds hunter hunters baker bakers confectioner " +
+    "confectioners devil devils angel angels tso gau gao bird birds pig " +
+    "pigs lady ladies cottage farmer farmers king kings queen queens " +
+    "monkey monkeys hermit miner miners fisherman fishermans"
+  ).split(" "),
+);
+
+/** 62e (De2): praise a title adds to its dish ("Best Damn", "Amazing"). */
+const PRAISE_WORDS =
+  /\b(?:damn|amazing|awesome|incredible|outstanding|famous|delicious|fantastic|insanely|ridiculously|seriously|truly|absolutely|really)\b/gi;
+
+/**
+ * A search result's title as the dish it names, its dressing gone (62e,
+ * De2): `titleDish`, then
+ * - asides in braces, brackets or parentheses ("{Oven or Slow Cooker}",
+ *   "(with Video)"), one the title cuts off included;
+ * - a cook's possessive at the start ("Ree's", "Ree Drummond's",
+ *   "Grandma's"), never a dish's own (`DISH_POSSESSIVES`: "Shepherd's");
+ * - leading "This", "My", "Our", "Your" and praise ("Best Damn",
+ *   "Amazing": `PRAISE_WORDS`);
+ * - what the title says of it after "Recipe" or a verb ("This Pulled
+ *   Pork Recipe is Outstanding", "Pulled Pork Recipe : 8 Steps") when two
+ *   words of a dish stay.
+ *
+ * Case e's 2026-12-06 rerun read "Ree's Pulled Pork Recipe", "Best Pulled
+ * Pork {Oven or Slow Cooker}" and "This Pulled Pork Recipe is
+ * Outstanding", each a page close to Roger's own "Pulled Pork", and spent
+ * its reads on them. Used beside `titleDish` for the close-to-yours check
+ * before a read only: a kept dish's twin (`closeDishTitle`, which reads a
+ * title's brackets), the preferred-site filter and `videoDish` keep the
+ * title's own words. The title's dish when nothing of a dish would stay.
+ */
+export function bareTitleDish(title: string): string {
+  const dish = titleDish(title);
+  let text = dish
+    .replace(/\s*[{([][^})\]]*(?:[})\]]|$)/g, " ")
+    .replace(/[‘’]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  const possessive = text.match(/^((?:[\p{L}.-]+\s+)??)([\p{L}.-]+)'s?\s+/u);
+  if (
+    possessive &&
+    !DISH_POSSESSIVES.has(fold(possessive[2]).toLowerCase()) &&
+    nameWords(text.slice(possessive[0].length)).length > 0
+  ) {
+    text = text.slice(possessive[0].length);
+  }
+  text = text
+    .replace(/^(?:(?:this|that|my|our|your)\s+)+/i, "")
+    .replace(PRAISE_WORDS, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  /* What the title says of the dish: after "Recipe" (":", "is", "that"…)
+   * or a verb ("… That Will Change Your Life"). */
+  const said = text.match(
+    /\s+(?:recipes?\s*(?::|\b(?:is|are|was|that|which|you|will|i|we|ever)\b)|(?:is|are|that|which|will|you'll)\s)/i,
+  );
+  if (said?.index !== undefined) {
+    const before = text.slice(0, said.index);
+    if (nameWords(before).length >= 2) text = before;
+  }
+  return nameWords(text).length > 0 ? text.trim() : dish;
+}
+
 /** "25 Best Pulled Pork Recipes", "Pulled pork recipes": a list, not a recipe. */
 export function looksLikeRoundup(title: string): boolean {
   const text = fold(title);
