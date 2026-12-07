@@ -27,6 +27,7 @@ import {
 } from "./llm/importWithLlm";
 import { pacedRequest } from "./curation/sitePacing";
 import { withLinkedLinks } from "./curation/pageLinks";
+import { withSourceGroups } from "recipe-website-common/util/cardGroups";
 import { LINKED_PICK_MAX } from "recipe-website-common/util/linkedRecipes";
 import type { CurationContext } from "./curation/context";
 import type { RoundupItem } from "./curation/importList";
@@ -321,24 +322,28 @@ export async function reduceRecipeImport(
         };
       }
       /* 47j: and the page's own notes, by the import's path; 50e: and
-       * the recipes it links to. */
-      const read = withLinkedLinks(
-        await withPageNotes(
-          await applyLlm({
-            url: pageUrl,
-            source: { html: page.html, ok: page.ok, meta: parsed.meta },
-            mapped,
-            mode,
-            job,
-          }),
+       * the recipes it links to; 62n: and its card's groups, kept for
+       * "Add groups from the source" (no second fetch). */
+      const read = withSourceGroups(
+        withLinkedLinks(
+          await withPageNotes(
+            await applyLlm({
+              url: pageUrl,
+              source: { html: page.html, ok: page.ok, meta: parsed.meta },
+              mapped,
+              mode,
+              job,
+            }),
+            pageUrl,
+            page.html,
+            { mode: notesModeFor(mode), job },
+          ),
           pageUrl,
           page.html,
-          { mode: notesModeFor(mode), job },
+          /* 62a (Da1): a pick list takes more than a follow's five. */
+          follow.linked === "pick" ? { max: LINKED_PICK_MAX } : {},
         ),
-        pageUrl,
         page.html,
-        /* 62a (Da1): a pick list takes more than a follow's five. */
-        follow.linked === "pick" ? { max: LINKED_PICK_MAX } : {},
       );
       return withFollowedLinks(
         withLlm(url, read),

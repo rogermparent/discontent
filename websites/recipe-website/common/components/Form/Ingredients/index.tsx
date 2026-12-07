@@ -48,6 +48,7 @@ import { detectHeading } from "../../../util/detectHeading";
 import type { Ingredient } from "../../../controller/types";
 import { useRecipeForm } from "../formContext";
 import { useStableKeys } from "../stableKeys";
+import { GroupsMarkBar, useGroupsRevision } from "../groupsMark";
 import { FormSection } from "../RecipeFormFrame";
 import { SelectInput } from "@discontent/component-library/components/Form/inputs/Select";
 import {
@@ -707,6 +708,7 @@ export function IngredientsSection({
   const form = useRecipeForm();
   const lines = useStore(form.store, (state) => state.values.ingredients);
   const [mode, setMode] = useState<"rows" | "text">("rows");
+  const groupsRevision = useGroupsRevision();
   /* The row open for typing — one at a time; a row just added opens. */
   const [editing, setEditing] = useState<number>();
   const count = lines.filter(
@@ -965,9 +967,18 @@ export function IngredientsSection({
       aside={aside}
       errors={errors}
     >
+      {/* 62n: groups added from the source, until kept or undone. */}
+      <GroupsMarkBar part="ingredients" />
       {mode === "text" ? (
         <>
-          <IngredientsText lines={lines} onLines={setLines} />
+          {/* Its text is its own copy of the list: a grouping set since
+           * (62n) starts it again from the list, or the next keystroke
+           * would put the list back as the text had it. */}
+          <IngredientsText
+            key={groupsRevision}
+            lines={lines}
+            onLines={setLines}
+          />
           {/* The list still submits from here while it is text. */}
           {lines.map((line, index) => (
             <Fragment key={index}>

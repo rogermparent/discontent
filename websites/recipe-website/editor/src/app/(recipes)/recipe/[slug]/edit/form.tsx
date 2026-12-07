@@ -46,6 +46,16 @@ import {
   overwriteUpdateRecipe,
 } from "../../../../../../controller/actions";
 import FillFromSource, { type FillOutcome } from "./FillFromSource";
+import AddGroups from "../../../new-recipe/AddGroups";
+import {
+  GroupsFormBridge,
+  GroupsMarkProvider,
+} from "recipe-website-common/components/Form/groupsMark";
+import {
+  hasHeadings,
+  hasStepGroups,
+} from "recipe-website-common/util/lineGroups";
+import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import EditWithAi, {
   type EditApplied,
   type EditModelsShown,
@@ -548,103 +558,126 @@ export default function EditRecipeForm({
     setPassedState(stateNow.current);
   }, []);
 
+  /* 62n: "Add groups from the source" — a source page (not a video), and a
+   * list still flat. */
+  const groupsSource =
+    recipe.source?.url &&
+    /^https?:\/\//i.test(recipe.source.url) &&
+    !isVideoUrl(recipe.source.url) &&
+    (!hasHeadings(recipe.ingredients ?? []) ||
+      !hasStepGroups(recipe.instructions ?? []))
+      ? recipe.source.url
+      : undefined;
+
   return (
-    <RecipeFormFrame
-      eyebrow={
-        <>
-          Editing recipe<span className="sr-only">:</span>
-        </>
-      }
-      title={recipe.name}
-    >
-      <EditWithAi
-        slug={slug}
-        models={editModels ?? {}}
-        usesAsk={usesAsk}
-        marks={fill?.marks}
-        readValues={() => {
-          const reading = readForm.current?.();
-          return reading ? editValuesOf(reading.values) : undefined;
-        }}
-        onEdit={onEdit}
-        onUses={onUses}
-        onAccept={onAcceptEdit}
-        onUndo={onUndoEdit}
-        fill={
-          fillSource
-            ? (active) => (
-                <FillFromSource
-                  slug={slug}
-                  sourceUrl={fillSource}
-                  stored={recipe}
-                  llmModel={llmModel}
-                  usesModel={usesModel}
-                  initialJob={initialFillJob}
-                  applied={fill?.marks}
-                  onApply={onApply}
-                  onUndo={onUndo}
-                  quiet={!active.fill}
-                  busy={active.busy}
-                  onStart={active.startedFill}
-                  onRunning={active.fillRunning}
-                  nested={active.nested}
-                />
-              )
-            : undefined
+    /* 62n: the groups mark outlives the shell's remounts (a fill, a request). */
+    <GroupsMarkProvider>
+      <RecipeFormFrame
+        eyebrow={
+          <>
+            Editing recipe<span className="sr-only">:</span>
+          </>
         }
-      />
-      <ModelChoicesProvider value={modelChoices}>
-        <GramsProvider value={gramsSurface}>
-          {/* 51f review finding 2: the gram marks outlive the shell's
+        title={recipe.name}
+      >
+        <EditWithAi
+          slug={slug}
+          models={editModels ?? {}}
+          usesAsk={usesAsk}
+          marks={fill?.marks}
+          readValues={() => {
+            const reading = readForm.current?.();
+            return reading ? editValuesOf(reading.values) : undefined;
+          }}
+          onEdit={onEdit}
+          onUses={onUses}
+          onAccept={onAcceptEdit}
+          onUndo={onUndoEdit}
+          fill={
+            fillSource
+              ? (active) => (
+                  <FillFromSource
+                    slug={slug}
+                    sourceUrl={fillSource}
+                    stored={recipe}
+                    llmModel={llmModel}
+                    usesModel={usesModel}
+                    initialJob={initialFillJob}
+                    applied={fill?.marks}
+                    onApply={onApply}
+                    onUndo={onUndo}
+                    quiet={!active.fill}
+                    busy={active.busy}
+                    onStart={active.startedFill}
+                    onRunning={active.fillRunning}
+                    nested={active.nested}
+                  />
+                )
+              : undefined
+          }
+        />
+        {groupsSource ? (
+          <AddGroups
+            sourceUrl={groupsSource}
+            model="the model set for other AI tasks"
+          />
+        ) : null}
+        <ModelChoicesProvider value={modelChoices}>
+          <GramsProvider value={gramsSurface}>
+            {/* 51f review finding 2: the gram marks outlive the shell's
               remounts (a fill, Edit with AI, an Undo of either). */}
-          <GramMarksProvider>
-            {/* 58b: Add nutrition's marks and kept yield, above the shell too. */}
-            <NutritionProvider surface={nutritionSurface}>
-              <RecipeFormShell
-                key={failed ? failed.message : (fill?.key ?? undoKey)}
-                action={dispatch}
-                recipe={effectiveRecipe}
-                slug={effectiveSlug}
-                tagPicker={tagPicker}
-                className="flex w-full flex-col gap-7"
-              >
-                <ValuesProbe readRef={readForm} />
-                <UpdateRecipeFields
+            <GramMarksProvider>
+              {/* 58b: Add nutrition's marks and kept yield, above the shell too. */}
+              <NutritionProvider surface={nutritionSurface}>
+                <RecipeFormShell
+                  key={failed ? failed.message : (fill?.key ?? undoKey)}
+                  action={dispatch}
                   recipe={effectiveRecipe}
                   slug={effectiveSlug}
-                  state={withSlugConflict(shown)}
-                  defaultImage={defaultImage}
-                  fill={fill?.marks}
-                  pictures={fill?.pictures}
-                />
-                {/* Last: on a phone its save bar ends the form, sticky above the tab bar. */}
-                <RecipeFormRail
-                  mode="edit"
-                  eyebrow="Editing"
-                  picture={
-                    fill?.pictures
-                      ? "new"
-                      : fill?.recipe.imageImportUrl &&
-                          fill.marks.filled.includes("image")
-                        ? "page"
-                        : defaultImage
-                          ? "saved"
-                          : "none"
-                  }
-                  errors={withSlugConflict(shown).errors}
-                  saveLabel="Save"
-                  cancelHref={`/recipe/${slug}`}
-                  message={shown.message || undefined}
-                  overwrite={shown.slugConflict ? overwriteDispatch : undefined}
-                  baseline={baseline}
-                  fill={fill?.marks}
-                  extraChanges={fill?.extraChanges}
-                />
-              </RecipeFormShell>
-            </NutritionProvider>
-          </GramMarksProvider>
-        </GramsProvider>
-      </ModelChoicesProvider>
-    </RecipeFormFrame>
+                  tagPicker={tagPicker}
+                  className="flex w-full flex-col gap-7"
+                >
+                  <ValuesProbe readRef={readForm} />
+                  <GroupsFormBridge />
+                  <UpdateRecipeFields
+                    recipe={effectiveRecipe}
+                    slug={effectiveSlug}
+                    state={withSlugConflict(shown)}
+                    defaultImage={defaultImage}
+                    fill={fill?.marks}
+                    pictures={fill?.pictures}
+                  />
+                  {/* Last: on a phone its save bar ends the form, sticky above the tab bar. */}
+                  <RecipeFormRail
+                    mode="edit"
+                    eyebrow="Editing"
+                    picture={
+                      fill?.pictures
+                        ? "new"
+                        : fill?.recipe.imageImportUrl &&
+                            fill.marks.filled.includes("image")
+                          ? "page"
+                          : defaultImage
+                            ? "saved"
+                            : "none"
+                    }
+                    errors={withSlugConflict(shown).errors}
+                    saveLabel="Save"
+                    cancelHref={`/recipe/${slug}`}
+                    message={shown.message || undefined}
+                    overwrite={
+                      shown.slugConflict ? overwriteDispatch : undefined
+                    }
+                    baseline={baseline}
+                    fill={fill?.marks}
+                    extraChanges={fill?.extraChanges}
+                  />
+                </RecipeFormShell>
+              </NutritionProvider>
+            </GramMarksProvider>
+          </GramsProvider>
+        </ModelChoicesProvider>
+      </RecipeFormFrame>
+    </GroupsMarkProvider>
   );
 }

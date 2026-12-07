@@ -36,6 +36,8 @@ export const JOB_KIND_NAMES = [
   "agent",
   /* 45b: a recipe's gaps filled from its source (the edit page, `recipes fill`). */
   "fill",
+  /* 62n: "Add groups from the source" (the forms, `recipes fill --groups`). */
+  "fill-groups",
   /* 46f: the model looks for alternatives in a recipe's steps (the edit page). */
   "choices",
   /* 51f: grams for a recipe's lines asked of a model, one line at a time. */

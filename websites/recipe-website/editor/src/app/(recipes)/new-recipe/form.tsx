@@ -51,9 +51,16 @@ import {
 import { TextInput } from "@discontent/component-library/components/Form/inputs/Text";
 import { TextAreaInput } from "@discontent/component-library/components/Form/inputs/TextArea";
 import {
+  isVideoUrl,
   isYouTubeUrl,
   videoHostName,
 } from "recipe-website-common/util/videoUrl";
+import {
+  GroupsFormBridge,
+  GroupsMarkProvider,
+} from "recipe-website-common/components/Form/groupsMark";
+import { hasHeadings } from "recipe-website-common/util/lineGroups";
+import AddGroups from "./AddGroups";
 import type { RecipeActionState } from "./common";
 import BatchPicker, { plannedSlug } from "./BatchPicker";
 import ImportProgress, { type UnfollowedImport } from "./ImportProgress";
@@ -725,6 +732,42 @@ export default function NewOrImportRecipeForm({
         : "recipe data on the page — no model needed";
   const receiptNote = filled && how ? how : undefined;
 
+  /*
+   * 62n: "Add groups from the source" where the import's result shows, for
+   * a page's import (not a video, a paste or a photo): the groups its card
+   * gives (`sourceGroups`, laid at once) — or, with no card the import
+   * could read, the model's grouping of flat lines when a model is set up.
+   * A card that lists its ingredients flat offers nothing (the page groups
+   * nothing for a model to find).
+   */
+  const groupsSource =
+    filled &&
+    !batch &&
+    importedRecipe &&
+    !importedRecipe.partial &&
+    !importState?.fromPhotos &&
+    !importState?.pastedText &&
+    importedRecipe.source?.url &&
+    /^https?:\/\//i.test(importedRecipe.source.url) &&
+    !isVideoUrl(importedRecipe.source.url)
+      ? importedRecipe.source.url
+      : undefined;
+  const cardGroupsAtHand =
+    importedRecipe?.sourceGroups?.ingredients ||
+    importedRecipe?.sourceGroups?.steps
+      ? importedRecipe?.sourceGroups
+      : undefined;
+  const groupsModel = aiModels
+    ? aiModels.local.available || aiModels.claude.available
+    : !!anyReader;
+  const groupsOffered =
+    !!groupsSource &&
+    (!!cardGroupsAtHand ||
+      (!importedRecipe?.sourceGroups &&
+        groupsModel &&
+        !hasHeadings(importedRecipe?.ingredients ?? []) &&
+        (importedRecipe?.ingredients?.length ?? 0) >= 2));
+
   const startStatus = importPending
     ? { text: "running", tone: "active" as const }
     : filled
@@ -774,7 +817,8 @@ export default function NewOrImportRecipeForm({
   const photoModel = visionModel && llmModel ? visionModel : undefined;
 
   return (
-    <>
+    /* 62n: the groups mark outlives the shell's remounts; a new import clears it. */
+    <GroupsMarkProvider resetKey={String(edited?.key ?? key ?? url ?? "")}>
       <section
         id={sectionAnchor("start")}
         aria-labelledby={headingId}
@@ -1175,6 +1219,16 @@ export default function NewOrImportRecipeForm({
                       onRunningChange={setLinkedRunning}
                     />
                   ) : null}
+                  {/* 62n: the page's groups, for lines that came in flat. */}
+                  {groupsOffered && groupsSource ? (
+                    <AddGroups
+                      key={importState?.job ?? activeJob}
+                      sourceUrl={groupsSource}
+                      atHand={cardGroupsAtHand}
+                      model="the model set for other AI tasks"
+                      saveLabel="Create recipe"
+                    />
+                  ) : null}
                 </>
               ) : undefined
             }
@@ -1355,6 +1409,7 @@ export default function NewOrImportRecipeForm({
         className="flex w-full flex-col gap-7"
       >
         <CopySlug slug={copySlug} />
+        <GroupsFormBridge />
         <LinkedRenames renames={renames} />
         <LinkedBatchLines
           marks={batchLinks?.marks ?? NO_MARKS}
@@ -1395,6 +1450,6 @@ export default function NewOrImportRecipeForm({
           notice={wide ? copyNotice : undefined}
         />
       </RecipeFormShell>
-    </>
+    </GroupsMarkProvider>
   );
 }

@@ -52,6 +52,7 @@ import {
   type EstimateField,
   type FillMarks,
 } from "./fillMarks";
+import { GroupsMarkBar } from "./groupsMark";
 
 /** A list section's count beside its heading, read live from the form. */
 function StepsCount() {
@@ -478,6 +479,8 @@ export default function RecipeFields({
         aside={<StepsCount />}
         errors={sectionErrors(state, STEP_ERRORS)}
       >
+        {/* 62n: groups added from the source, until kept or undone. */}
+        <GroupsMarkBar part="instructions" />
         <InstructionsListInput
           label=""
           id="recipe-form-instructions"

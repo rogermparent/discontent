@@ -213,6 +213,8 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   update <slug> (--file patch.json | --stdin) [--dry-run]
   fill <slug> [--no-estimate] [--uses | --no-uses] [--all-uses]
        [--model auto|local|claude] [--out patch.json] [--verbose]
+  fill <slug> --groups [--dry-run] [--yes] [--model auto|local|claude]
+       [--out patch.json]
   revise <slug> "<request>" [--claude] [--model auto|local|claude]
          [--out patch.json] [--verbose]
   grams <slug> [--paste file] [--model] [--with auto|local|claude] [--dry-run]
@@ -505,6 +507,15 @@ commit; --dry-run says what it would write. --model asks the configured
 model for the rest, one line at a time, and only shows its grams: they are
 never written here (keep them on the edit page, Add grams, where each is
 marked until you keep it). Over --remote, --model needs a write token.
+
+Groups: \`fill <slug> --groups\` adds the ingredient and step groups its
+source page's recipe card shows ("For the crust", "For the filling") — the
+page's recipe data often flattens them. Headings go in around the lines;
+no line is reworded, added or dropped, and a line that matches nothing on
+the page stays where it is (said). It writes what the card gives, one
+commit. A page with no card the code can read is grouped by the model from
+its text: that is shown, and written only with --yes. --dry-run writes
+nothing; a list already grouped is left alone.
 
 Nutrition: \`nutrition <slug>\` prints the recipe's label per serving, as the
 recipe page's Nutrition panel works it out (USDA's SR Legacy built in, your

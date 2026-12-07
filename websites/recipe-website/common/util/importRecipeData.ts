@@ -7,6 +7,7 @@ import {
   RecipeSource,
 } from "../controller/types";
 import type { LinkedLineMark } from "./linkedLines";
+import type { SourceGroups } from "./lineGroups";
 import { createIngredient, normalizeIngredientText } from "./parseIngredients";
 import { dropBlankSteps } from "./blankRows";
 import { dropsBareYield, siteLabel } from "./siteNames";
@@ -193,6 +194,14 @@ export interface ImportedRecipe extends Recipe {
    * saved recipe carries no trace of it.
    */
   linkedLines?: LinkedLineMark[];
+  /**
+   * The groups the page's recipe card gives lines the reading has flat
+   * (62n, `withSourceGroups`): schema.org's ingredient list has none. The
+   * form offers them ("Add groups from the source") without a second
+   * fetch; never applied by themselves, never stored. With no groups in
+   * it, the card lists its ingredients flat: nothing to offer.
+   */
+  sourceGroups?: SourceGroups;
 }
 
 function createStep({

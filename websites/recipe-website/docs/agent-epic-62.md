@@ -2400,6 +2400,235 @@ Gates for the fixes (local, through `heavy.sh`, MemAvailable 8.6 GB):
 - l02: the "Sally's Classics" row above the footer is left out on every
   page; the gingerbread-house callout and the tips posts are kept.
 
+## 62n — Add groups from the source
+
+**Build** (Roger, 2026-12-07: "Is there a way to, after importing a recipe
+without AI reading, then tell the AI to read and fill in gaps (e.g.
+ingredient groups which tend to be missing in SEO)?" — and, later the same
+day, "I'm actually on the create page because I'm importing"): "Add groups
+from the source" puts the source's ingredient and step groups ("For the
+crust", "For the filling") around a recipe's lines, on the new-recipe form
+right after an import and on the edit page. Before this, Fill gaps filled
+only empty fields, Re-read with AI was import-time only, and Edit with AI
+rewrote from an instruction without reading the source.
+
+### Results
+
+**What changed**
+
+- **The card, read by code** (`common/util/cardGroups.ts`, `cardGroups`).
+  schema.org's `recipeIngredient` is a flat list, so a page's JSON-LD
+  drops its ingredient groups; its recipe card keeps them. The mapper
+  already keeps step groups that ride in the JSON-LD (`HowToSection`), so
+  a step list comes in flat only when the page's data has none. Read, in
+  order:
+  - a known plugin's lists: WP Recipe Maker's
+    `.wprm-recipe-ingredients-container` / `-instructions-container`
+    (their `.wprm-recipe-group-name` headings), Tasty Recipes'
+    `.tasty-recipes-ingredients` (an `<h4>` or an all-bold paragraph),
+    Mediavine Create's `.mv-create-ingredients`;
+  - a card's own lists (`recipe-card`, `wpzoom-recipe-card`, an element
+    typed schema.org/Recipe…): an element whose class says
+    "ingredients", else the run after the card's "Ingredients" heading up
+    to its "Instructions" — `<h3>`/`<h4>` + `<ul>` inside;
+  - the page's microdata: the smallest element holding every
+    `itemprop="recipeIngredient"`.
+
+  A heading is an `<h1>`–`<h6>`, a class naming a group's name, an
+  all-bold paragraph, or an all-bold `<li>` ending in ":"; the list's own
+  title ("Ingredients") is none. A part counts with a named group and two
+  groups with lines. `lists` says which lists the card has, grouped or
+  not.
+
+- **Laid as structure only** (`common/util/lineGroups.ts`,
+  `applySourceGroups`). Headings go in around the lines; each line object
+  is kept as it is (a step's `uses` too). A line is placed when it matches
+  a source line by its words (`matchScore`: markup undone, folded, units
+  spelled one way, plurals off; at least 60% of its words in the source
+  line and a third of the source line's in it), each source line placing
+  one line. A list already grouped is `already`; too little matched is
+  `no-match` (Dn4).
+- **The model, only where the card can't say** (`controller/llm/
+groupLines.ts`). With no ingredient list code can read (no card, no
+  microdata) and flat ingredient lines, the model reads the page's text
+  and answers headings and line numbers, never lines. Checked whole:
+  every line number once, in order; a heading must be on the page (folded,
+  without its colon); the first group alone may be unnamed; two groups at
+  least. Anything else refuses the answer with a warning that says why.
+  A stand-in model only in tests.
+- **The job** (`fill-groups`, `controller/curation/fillGroups.ts`):
+  - over a form's draft (the lines as the form holds them, and the
+    source link) or a stored recipe (`slug`, with the corpus);
+  - nothing to do (both lists grouped or empty) answers without a fetch;
+  - else the source page is fetched once on its site's queue, as an
+    import's, and read as above;
+  - its model is the fill's (61b "other AI tasks", `taskModelAsk`), and a
+    read token never spends Claude (`noClaude`);
+  - it answers the groups as text (`groups`), what laying them on the
+    lines did (`ingredients`, `steps`: status, headings, placed of total,
+    the lines that matched nothing, `moved`) and the change as a patch.
+- **The import keeps the card's groups** (`withSourceGroups`, in
+  `importPage` and the form's `reduceRecipeImport`): when laying them
+  would group a list the reading has flat, the reading carries them as
+  `sourceGroups`; when the card lists its ingredients flat, a
+  `sourceGroups` with none. Never applied there (Dn5).
+- **The new-recipe form**: where the import's result shows (after the
+  linked recipes' pick list), "Add groups from the source" for a page's
+  import (not a video, a paste or a photo):
+  - with the card's groups at hand it names them ("The page's recipe card
+    (WP Recipe Maker) groups this recipe: For the crust, For the filling,
+    Crust, Filling.") and lays them at once, with no second fetch;
+  - with no card the import could read, flat lines and a model set up,
+    it runs the job (one polite fetch) and lays what the model read;
+  - a card that lists its ingredients flat offers nothing.
+- **The edit page**: the same strip under Edit with AI, for a recipe
+  whose source link is a page and whose lists aren't both grouped. It
+  always runs the job, over the form's current lines.
+- **Marked until kept or undone** (`common/components/Form/groupsMark.tsx`):
+  - the groups are set in the form in place (no remount), so nothing else
+    typed is touched;
+  - Ingredients and Steps each show a bar while the list holds what the
+    grouping left: who read the groups ("Groups from the source: For the
+    crust, For the filling. Read from the page's recipe card (WP Recipe
+    Maker); no line was changed."), Keep and Undo. A model's says the
+    headings are the page's words, placed by the model — check them;
+  - the strip's summary names the headings per list, the lines that
+    matched nothing (and where they went), and an Undo for the lists
+    still marked (none once both are kept or undone: it says which);
+  - an edit by hand hides the bar; the summary's Undo then takes out only
+    the headings it put in and puts the lines it moved back in their
+    order (a line changed since keeps its place, and it says so).
+    Nothing is written until Create or Save (Dn6).
+- **The CLI**: `recipes fill <slug> --groups [--dry-run] [--yes] [--model]
+[--out patch.json]` prints who read the groups, each list's headings or
+  why none, the unmatched lines, and writes what the card gave (one
+  commit, `recipes update`'s patch). A model's grouping is printed and
+  written only with `--yes`; `--dry-run` writes nothing (Dn3). `--groups`
+  refuses the gaps fill's own options. Over `--remote` it is `POST
+/api/recipe/<slug>/groups` (`{model?}`, a read token's Claude is 403).
+  No MCP tool (there is no fill tool there).
+- `/jobs` lists `fill-groups` with the curator's kinds ("add groups to
+  <slug> from its source", "add groups from <host>…").
+
+**Decisions**
+
+- **Dn1 — its own job kind.** `fill-groups`, not a `fill` option as the
+  brief offered: on the new-recipe form there is no slug, the edit page
+  groups its current lines, and the answer is another shape. The CLI is
+  still `recipes fill <slug> --groups`.
+- **Dn2 — the model only where the card can't say.** It groups ingredient
+  lines only, and only when the page has no ingredient list code can read.
+  A card that lists its ingredients flat is a page that does not group
+  them: asking a model there would invent groups. Steps are grouped by
+  code alone.
+- **Dn3 — the CLI writes the card's reading, a model's with `--yes`.**
+  Conservative, as the brief asked.
+- **Dn4 — the recipe's order is kept when it can be.** When the placed
+  lines already run group by group, a heading goes in before each group's
+  first line and a line that matched nothing stays where it is (inside
+  the group around it). When the recipe's order differs from the page's,
+  the placed lines move under their groups; the unmatched ones before
+  the first placed line stay ahead of the first heading and the rest
+  follow the last group; both are said. Placed needs half the lines and two
+  groups with lines, else `no-match`.
+- **Dn5 — kept at import, not applied.** The card's groups ride with the
+  reading so the form needs no second fetch, but they go in only on
+  "Add groups from the source", marked.
+- **Dn6 — marks like Fill gaps'.** They don't hold Save; Save (or Create)
+  is the approval, with Keep and Undo before it.
+- **Dn7 — headings as the house has them.** An ingredient group is a
+  heading row `Name:` (`type: "heading"`, as `descriptionRecipe` and
+  `mergeReadings` write them); a step group is a named `InstructionGroup`.
+  A page's trailing colon is dropped from the name first.
+
+**Roger to confirm**
+
+- n01: the card's groups go in only when you press "Add groups from the
+  source". Since code reads them, the import could put them in by itself,
+  marked, instead.
+- n02: the edit page offers the strip on every recipe whose source is a
+  page and whose lists aren't both grouped. It could instead stay hidden
+  until asked, as Fill gaps' compact line does when nothing is empty.
+- n03: the model groups only when the page has no card the code can read.
+  A card listing its ingredients flat gets no model.
+
+**Gates** (local, through the heavy slot):
+
+- `pnpm --filter recipe-editor typecheck` and `pnpm --filter
+recipe-website exec tsc --noEmit`: clean.
+- `pnpm exec vitest run`: 5951/5952. The one failure,
+  `queue.test.ts`'s "holds a site's gap from the previous holder's
+  release", is a timing test under load; it passed 39/39 alone.
+- Playwright in Docker, production: `add-groups.spec` 2/2 (after a fix to
+  its own assertions: a step has a `name` field too, so a group is told
+  by its nested `instructions[i].instructions[j].text`);
+  `edit-form-frame.spec` (the `new-recipe-imported.png` baseline
+  unmoved) and `fill-gaps.spec` 11/11.
+- Playwright in Docker, `next dev`: `add-groups.spec` 2/2, the first
+  flaky — the import's first run compiles before it answers, past 5 s;
+  that wait is 30 s now.
+
+**Review fixes** (the review of `16c0a5b3`; no blockers):
+
+1. A line the page has twice ("1 egg" in the crust and the filling) pairs
+   by occurrence — the k-th in the recipe with the k-th on the page —
+   not by distance in the lists, which lines the page lacks shifted (a
+   leading "kosher salt" sent the first egg to the filling and moved the
+   salt under it). When lines do move, the unmatched ones before the
+   first placed line stay ahead of the first heading (`leading`); the
+   summary and the CLI say which went where (`unmatchedWords`).
+2. The summary's Undo shows only while a list is still marked, names
+   those lists, and its message says what it undid ("Undone: the step
+   groups are out again. The ingredient groups you kept stay."); with
+   both settled it says "Kept: … Undone: … Save writes what you kept."
+   The mark remembers how each list was settled (`settled`).
+3. Undo after a hand edit puts the lines a grouping moved back in their
+   order (`restoreOrder`: by identity, else an equal line; a line edited
+   since keeps its place, said).
+4. Edit as text keeps its own copy of the list: it is keyed on
+   `useGroupsRevision`, which changes whenever a grouping or its Undo
+   sets a list, so the next keystroke no longer drops the headings.
+5. A card read by code names no model: the job attaches `modelUsed` to a
+   `fill-groups` result only when the model was asked (`modelAsked`), and
+   the CLI ignores it for a card from any editor.
+6. One live region (the strip's message, mounted from the start); the
+   summary and the bars are not live (the bars are labelled groups).
+   Focus goes to the summary (else the strip) when the button goes on
+   start or the summary's Undo, and to the section's heading when a
+   bar's Keep or Undo takes the bar away — after React commits (55a's
+   counter and effect).
+7. Overlap with 62l/62m: only this doc conflicted (62l merged first, its
+   section kept before this one). 62m's form draft does not call
+   `withSourceGroups`, so a batch's draft opened on the form costs one
+   extra fetch on "Add groups from the source" — harmless, no change.
+
+Tests: `test/addGroups.test.ts` (a line twice across groups and within
+one, unmatched lines kept ahead when lines move, `modelAsked`, the CLI's
+words for a card and a model) and `test/addGroupsForm.test.tsx` (the
+real form with the card's groups at hand: the summary's Undo after a
+Keep and after both, Undo after a hand edit, Edit as text past a
+keystroke and back, one live region and where focus goes,
+`restoreOrder`). `add-groups.spec` checks the summary once both bars are
+settled.
+
+**Trap** — a step row has an `instructions[i].name` input as a group
+does. A spec tells a group by its nested
+`instructions[i].instructions[j].text`.
+
+**Tests** — `test/addGroups.test.ts` (made-up fixtures in
+`test/fixtures/groups/`: WPRM, Tasty, a plain card, a flat Mediavine card,
+a page with no card): the card reader per plugin; line matching through
+markup, units and fractions; headings placed, a line left in place,
+lines moved, a lead group with no heading, already grouped, no-match,
+steps kept whole; the model's answer refused for an invented heading, a
+missing, repeated, invented or out-of-order line; a stand-in model; the
+job's seat with the page given (card, model, flat card, nothing to do, a
+video). `playwright/tests/add-groups.spec.ts` with
+`uploads/groups-tart.html` (a WPRM card whose JSON-LD is flat): the
+new-recipe form's import → Add groups → both lists marked → Create
+stores the headings; the edit page's job → Keep the ingredients, Undo the
+steps → Save stores only the kept.
+
 ## 62d — The confirm-page answers
 
 Built when Roger answers pages 60 and 61; the orchestrator reads their
