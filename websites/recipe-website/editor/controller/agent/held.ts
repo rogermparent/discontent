@@ -160,6 +160,11 @@ export function heldPreview(
         : undefined;
     const named = name(dryRecipe?.name);
     if (named && !out.name) out.name = named;
+    /* 62a: a linked batch's parent — the recipe page it reads. */
+    if (tool === "recipe_import_list" && args.linked === true && !out.name) {
+      const parent = name(dry.title);
+      if (parent) out.name = parent;
+    }
     const list = Array.isArray(dry.recipes)
       ? dry.recipes
       : Array.isArray(dry.results)
@@ -262,6 +267,12 @@ export function heldPhrase(
     }
     case "recipe_import_list": {
       const from = site(input.url);
+      /* 62a: a recipe page's linked recipes; `writeParent` also rewrites
+       * the stored recipe's lines when it is approved (Da4). */
+      if (input.linked === true) {
+        const parent = held.name ? quoted(held.name) : from;
+        return `Import linked recipes${parent ? ` from ${parent}` : ""}${input.writeParent === true ? ", and link its stored recipe's lines" : ""}`;
+      }
       return `Import from a roundup${from ? ` on ${from}` : ""}`;
     }
     case "recipe_update":

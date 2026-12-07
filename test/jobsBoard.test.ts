@@ -127,6 +127,26 @@ describe("boardJob", () => {
       model: "claude-sonnet-5",
     });
   });
+
+  it("calls a linked batch a linked-recipe import, its record's kind unchanged (62a)", async () => {
+    const batch = await plant({
+      spec: {
+        kind: "import-list",
+        url: "https://b.test/pie",
+        options: { linked: true, pick: [1] },
+      },
+    });
+    expect(batch.kind).toBe("import-list");
+    expect(boardJob(batch).kind).toBe("import-linked");
+    const roundup = await plant({
+      spec: {
+        kind: "import-list",
+        url: "https://b.test/pies",
+        options: { pick: [1] },
+      },
+    });
+    expect(boardJob(roundup).kind).toBe("import-list");
+  });
 });
 
 describe("GET /api/jobs/board", () => {

@@ -95,7 +95,8 @@ import {
   parseInput,
   type RecipeInput,
 } from "./schema";
-import { pacedRequest } from "./sitePacing";
+import { pacedRequest, SiteDroppedError, type SitePacer } from "./sitePacing";
+import { NotARecipeError, notARecipeReason } from "./recipePageCheck";
 import { withoutBlankRows } from "recipe-website-common/util/blankRows";
 import {
   suggestChoices,
@@ -352,6 +353,8 @@ export async function importPage(
     llm: mode,
     asOne = false,
     pageCheck,
+    pacer,
+    skipNonRecipe = false,
   }: {
     llm?: LlmMode;
     asOne?: boolean;
@@ -360,6 +363,18 @@ export async function importPage(
      * is read: a reason refuses the import (`CurationContext.pageCheck`).
      */
     pageCheck?: (finalUrl: string) => string | undefined;
+    /**
+     * 62a: a batch's own pacer (its clock, its request count, the sites it
+     * dropped) in place of the process's — and a second 403 drops the site.
+     */
+    pacer?: SitePacer;
+    /**
+     * 62a (Da2): a linked page. One with no recipe data and nothing that
+     * reads as ingredients or directions (`recipePageCheck.ts`, which errs
+     * toward reading) is refused (`NotARecipeError`) before any model
+     * reads it.
+     */
+    skipNonRecipe?: boolean;
   } = {},
   run?: JobRun,
 ): Promise<ApplyLlmResult> {
@@ -367,27 +382,63 @@ export async function importPage(
   /* The importer's own rule: no fragment in the fetch or the citation. */
   const pageUrl = url.split("#")[0];
   let page, parsed, mapped;
+  /* 62a: the batch's pacer dropped the site on this page's second 403. */
+  let dropped = false;
   try {
     /* On the per-site queue (34f), like every page and image fetch. */
-    page = await pacedRequest(
-      pageUrl,
-      (retry) => fetchPageStep(pageUrl, retry, job),
-      undefined,
-      job,
-    );
+    page = pacer
+      ? await pacer.request(
+          pageUrl,
+          (retry) => fetchPageStep(pageUrl, retry, job),
+          (fetched) => fetched.finalUrl,
+        )
+      : await pacedRequest(
+          pageUrl,
+          (retry) => fetchPageStep(pageUrl, retry, job),
+          undefined,
+          job,
+        );
+    if (pacer && page.status === 403) {
+      dropped = true;
+      await pacer.drop(pageUrl, `refused (HTTP 403) at ${pageUrl}`);
+      throw new ImportError(`${pageUrl} answered 403 twice.`);
+    }
     /* Inside the try, as `importRecipeData` was: malformed JSON-LD is
      * `import_failed`, not `internal`. */
     ({ parsed, mapped } = await parsePage(pageUrl, page, { job }));
+    /* 48c: its own picture may follow it without the gap — on the
+     * batch's pacer, whose state is not the process's. */
+    if (pacer && page.ok) {
+      pacer.namePictures(
+        pageUrl,
+        parsed.images.map((candidate) => candidate.url),
+      );
+    }
   } catch (error) {
     /* A cancel is the job's to report, not a fetch failure; nor is a URL
-     * the SSRF guard refused (46a), which says so itself. */
-    if (job.signal?.aborted || error instanceof UrlRefusedError) throw error;
+     * the SSRF guard refused (46a), which says so itself — nor (62a) a
+     * site a batch's pacer dropped, before the fetch or after its 403. */
+    if (
+      job.signal?.aborted ||
+      error instanceof UrlRefusedError ||
+      (pacer && error instanceof SiteDroppedError) ||
+      dropped
+    ) {
+      throw error;
+    }
     throw new ImportError(
       `Could not fetch ${url}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   const refused = pageCheck?.(page.finalUrl || pageUrl);
   if (refused) throw new ImportError(refused);
+  if (skipNonRecipe) {
+    const why = notARecipeReason(mapped, page.html);
+    if (why) {
+      job.log.info("linked", why, { url: pageUrl, notARecipe: true });
+      throw new NotARecipeError(why);
+    }
+  }
   const several = asOne
     ? undefined
     : mapRecipeNodes(pageUrl, parsed, { ok: page.ok });

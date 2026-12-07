@@ -19,12 +19,19 @@ import type {
   LinkedReport,
   LinkedScanResult,
 } from "../../controller/curation/linkedImport";
+import type { ImportListResult, InspectListResult } from "../backend/types";
+import { formatWarnings } from "../output";
+import { importListCommand, parsePicks } from "./importList";
 import {
   LLM_OPTION,
   LLM_USAGE,
+  MODEL_OPTION,
+  MODEL_USAGE,
   VERBOSE_OPTION,
   booleanOption,
   llmOption,
+  modelOption,
+  numberOption,
   stringListOption,
   stringOption,
   type CommandDef,
@@ -113,22 +120,122 @@ export function formatLinked(
   return out;
 }
 
-export const linkedCommand: CommandDef<LinkedScanResult> = {
+/**
+ * 62a: `recipes linked <url>` lists a recipe page's linked recipes
+ * (`inspect-list` with `linked`); with `--pick`/`--all` it imports them as
+ * one batch (`import-list` with `linked`). `--scan` is 50e's.
+ */
+type LinkedCommandResult =
+  LinkedScanResult | (InspectListResult & { linked: true }) | ImportListResult;
+
+/** The listing's and the batch's text: `import-list`'s, with the lines. */
+function formatLinkedList(
+  result: InspectListResult | ImportListResult,
+): string {
+  if ("items" in result) {
+    const width = String(result.items.length).length;
+    return [
+      `${result.title ?? result.url} — links ${result.items.length} recipe${result.items.length === 1 ? "" : "s"}`,
+      result.reason ? `none: ${result.reason}` : undefined,
+      ...result.items.flatMap((item) => [
+        `  ${String(item.n).padStart(width)}. ${item.name}  ${item.url}${item.existing ? `  [here already: ${item.existing}]` : ""}`,
+        item.line
+          ? `      on "${item.line}"`
+          : item.where
+            ? `      ${WHERE[item.where] ?? ""}`.trimEnd()
+            : undefined,
+      ]),
+      ...(result.skipped ?? []).map(
+        (skip) => `left alone: ${skip.url} "${skip.text}" — ${skip.reason}`,
+      ),
+      result.items.length
+        ? `import: recipes linked ${result.url} --pick 1,2 (or --all)`
+        : undefined,
+      ...formatWarnings(result.warnings),
+    ]
+      .filter((line): line is string => line !== undefined)
+      .join("\n");
+  }
+  return [
+    importListCommand.format(result),
+    ...formatLinked(result.linked, result.dryRun === true),
+  ].join("\n");
+}
+
+export const linkedCommand: CommandDef<LinkedCommandResult> = {
   name: "linked",
-  usage: `recipes linked --scan [--slug s …] [--limit n] [--dry-run] ${LLM_USAGE} [--verbose]`,
+  usage: `recipes linked (--scan [--slug s …] [--limit n] [--dry-run] | <url> [--pick 1,3|<url>,… | --all] [--limit 1-6] [--dry-run] [--write-parent] ${MODEL_USAGE}) ${LLM_USAGE} [--verbose]`,
   options: {
     scan: { type: "boolean" },
     slug: { type: "string", multiple: true },
     limit: { type: "string" },
     "dry-run": { type: "boolean" },
+    pick: { type: "string" },
+    all: { type: "boolean" },
+    "write-parent": { type: "boolean" },
     ...LLM_OPTION,
+    ...MODEL_OPTION,
     ...VERBOSE_OPTION,
   },
   write: true,
   async run({ backend, options, positionals }) {
     if (!booleanOption(options, "scan")) {
+      const url = positionals[0];
+      if (!url || positionals.length > 1) {
+        throw new UsageError(
+          "linked takes a recipe page's URL (recipes linked <url> [--pick 1,3 | --all]) or --scan.",
+        );
+      }
+      if (stringListOption(options, "slug").length > 0) {
+        throw new UsageError("--slug is --scan's: name the page by its URL.");
+      }
+      const pickFlag = stringOption(options, "pick");
+      const all = booleanOption(options, "all");
+      if (pickFlag && all) {
+        throw new UsageError("Pass --pick or --all, not both.");
+      }
+      const limitFlag = stringOption(options, "limit");
+      const limit = numberOption(options, "limit");
+      if (limitFlag !== undefined && (!Number.isInteger(limit) || limit! < 1)) {
+        throw new UsageError("--limit takes a positive whole number.");
+      }
+      const writeParent = booleanOption(options, "write-parent");
+      if (!pickFlag && !all) {
+        if (
+          limitFlag !== undefined ||
+          booleanOption(options, "dry-run") ||
+          writeParent
+        ) {
+          throw new UsageError(
+            "--limit, --dry-run and --write-parent are an import's: pass --pick or --all too.",
+          );
+        }
+        const listed = await backend.inspectList(url, undefined, {
+          linked: true,
+        });
+        return { ...listed, linked: true as const };
+      }
+      const llm = llmOption(options);
+      const model = modelOption(options);
+      return backend.importList(url, {
+        linked: true,
+        ...(pickFlag ? { pick: parsePicks(pickFlag) } : { all: true }),
+        ...(limit !== undefined ? { limit } : {}),
+        ...(booleanOption(options, "dry-run") ? { dryRun: true } : {}),
+        /* Da4: the page's recipe here already — its lines linked, opt-in. */
+        ...(writeParent ? { writeParent: true } : {}),
+        ...(llm ? { llm } : {}),
+        ...(model ? { model } : {}),
+      });
+    }
+    if (
+      stringOption(options, "pick") ||
+      booleanOption(options, "all") ||
+      booleanOption(options, "write-parent") ||
+      modelOption(options)
+    ) {
       throw new UsageError(
-        "linked takes --scan: recipes linked --scan [--slug s] [--dry-run].",
+        "--pick, --all, --write-parent and --model are a page's: recipes linked <url> --pick 1,3.",
       );
     }
     if (positionals.length > 0) {
@@ -158,9 +265,14 @@ export const linkedCommand: CommandDef<LinkedScanResult> = {
     });
   },
   exitCode(result) {
+    if ("items" in result) return 0;
+    if ("results" in result) {
+      return result.results.some((entry) => entry.status === "failed") ? 1 : 0;
+    }
     return result.recipes.some((recipe) => recipe.status === "failed") ? 1 : 0;
   },
   format(result) {
+    if (!("scanned" in result)) return formatLinkedList(result);
     const dryRun = result.dryRun === true;
     const counts = new Map<string, number>();
     for (const recipe of result.recipes) {

@@ -219,6 +219,8 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   nutrition <slug> [--model] [--with auto|local|claude]
   nutrition-backfill [--apply] [--limit N] [--resume] [--seed S]
   linked --scan [--slug s …] [--limit n] [--dry-run] [--llm auto|force|off]
+  linked <url> [--pick 1,3|<url>,… | --all] [--limit 1-6] [--dry-run]
+         [--write-parent] [--llm auto|force|off] [--model auto|local|claude]
   notes migrate [--dry-run]
   image <slug> (--url <image-url> | --file <path> | --clear)
   show <slug>
@@ -481,6 +483,17 @@ says what was done (a dry run, what would be). --linked off imports the
 page's recipe alone. \`linked --scan [--slug s] [--dry-run]\` does the same for
 recipes already here: each one's source page read again (politely; local
 only), its links matched against the stored lines.
+
+To choose which: \`linked <url>\` lists the recipes a page links to (up to 25,
+those here already marked; nothing written), and \`linked <url> --pick 1,3\`
+(or --all) imports the picks as one batch — a few per run like import-list,
+the rest as \`remaining\` to pass back as --pick; one here already is linked
+to, a page with nothing that reads as a recipe is "not-a-recipe" without a
+model reading it. A pick must be one of the page's links. The answer's
+\`linked\` says which of the recipe's lines would link them; with
+--write-parent, when the page's recipe is here already (imported with
+--linked off), those lines are rewritten in one commit. Without it, nothing
+of the page's recipe is written.
 
 Grams: \`grams <slug>\` gives a recipe's lines grams in the house form,
 "2 cups (400g) brown sugar" (the grams scale with the recipe). A pasted

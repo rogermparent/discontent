@@ -19,7 +19,10 @@ import {
   type SplitKey,
   type StorySentence,
 } from "recipe-editor/controller/jobs/story";
-import { kindTitle } from "recipe-editor/controller/jobs/attention";
+import {
+  displayKind,
+  kindTitle,
+} from "recipe-editor/controller/jobs/attention";
 import {
   KEPT_READING_KINDS,
   NOT_RETRIED_KINDS,
@@ -495,7 +498,7 @@ export function JobDetail({
           </Link>
         </p>
         <p className="font-mono text-xs tracking-wider text-muted-foreground uppercase">
-          {kindTitle(kind)}
+          {kindTitle(displayKind(kind, meta?.spec))}
           {shownModel ? ` · ${shownModel}` : ""}
           {meta ? (
             <>

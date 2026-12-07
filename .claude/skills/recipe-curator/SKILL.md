@@ -550,6 +550,16 @@ says "recipe"; "or [crème fraîche]" is an alternative and is left alone.
   `slug` first (the follow then links it); after, a rename is
   `recipe_update` with `slug`, and the parent's line that links the old slug
   needs the new one too.
+- **To choose which** (more than 5, or only some — 62a): import the page's
+  recipe with `linked: "off"`, then `page_inspect_list {"url": …, "linked":
+true}` lists what it links to (up to 25, `existing` marked, each with its
+  `line`) and `recipe_import_list {"url": …, "linked": true, "pick": [1, 3]}`
+  imports the picks as a roundup's are (`remaining` to pass back). A pick
+  must be one of the page's links; one here already is linked to; a page
+  with nothing that reads as a recipe comes back `not-a-recipe`, unread.
+  The answer's `linked.lines` say which of the recipe's lines would link
+  them; pass `writeParent: true` to have the recipe here get them (one
+  commit, `parent.relinked`) — without it, nothing of it is written.
 
 Recipes already in the collection: the CLI has a scan for them (see the
 fallback section); ask before scanning the whole collection.
@@ -1032,6 +1042,9 @@ wait and run the same command once more, as with the tool.
   `pnpm --silent recipes import-list <url> --pick 1,3,5-7 [--term <slug> --term-label "L"] [--dry-run] --json`.
   Each CLI run is a new process that forgets the last run's requests, so
   leave **15 s between runs** against one site;
+- `page_inspect_list {linked: true}` → `pnpm --silent recipes linked <url> --json`;
+  `recipe_import_list {linked: true, pick, writeParent?}` →
+  `pnpm --silent recipes linked <url> --pick 1,3 [--write-parent] [--dry-run] --json`;
 - `recipe_import {linked: "off"}` → `--linked off`; recipes already here
   (no tool): `pnpm --silent recipes linked --scan --slug <s> --dry-run --json`
   reads a recipe's source page again and shows the imports and line links it

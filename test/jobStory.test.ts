@@ -17,6 +17,7 @@ import {
 import {
   attentionGroups,
   dismissalKey,
+  displayKind,
   foldRounds,
   kindGroup,
   kindWords,
@@ -712,5 +713,25 @@ describe("kind words", () => {
         kindGroup,
       ),
     ).toEqual(["imports", "inspects", "curator", "curator", "repo", "repo"]);
+  });
+
+  it("calls a linked batch what it is, not a roundup (62a review 3)", () => {
+    expect(
+      displayKind("import-list", { url: "u", options: { linked: true } }),
+    ).toBe("import-linked");
+    expect(displayKind("inspect-list", { url: "u", linked: true })).toBe(
+      "inspect-linked",
+    );
+    expect(displayKind("import-list", { url: "u", options: {} })).toBe(
+      "import-list",
+    );
+    expect(displayKind("form-url", { linked: true })).toBe("form-url");
+    expect(displayKind("import-list", undefined)).toBe("import-list");
+    expect(kindWords("import-linked")).toBe("linked-recipe import");
+    expect(kindWords("inspect-linked", 2)).toBe("2 linked-recipe reads");
+    expect(["import-linked", "inspect-linked"].map(kindGroup)).toEqual([
+      "imports",
+      "inspects",
+    ]);
   });
 });

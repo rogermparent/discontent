@@ -27,8 +27,11 @@ import {
 } from "./llm/importWithLlm";
 import { pacedRequest } from "./curation/sitePacing";
 import { withLinkedLinks } from "./curation/pageLinks";
+import { LINKED_PICK_MAX } from "recipe-website-common/util/linkedRecipes";
 import type { CurationContext } from "./curation/context";
-import type { LinkedMode, LinkedReport } from "./curation/linkedImport";
+import type { RoundupItem } from "./curation/importList";
+import type { LinkedReport } from "./curation/linkedImport";
+import type { FormLinkedMode } from "./curation/linkedMode";
 import { jobContext, type JobRun } from "./jobs/context";
 import type { StoredPhoto } from "./jobs/photos";
 import { fetchPageStep, parsePage, videoLinkStep } from "./jobs/steps";
@@ -88,14 +91,32 @@ export interface RecipeActionState {
    * the form's lines that make them rewritten, marked (`linkedLines`).
    */
   linked?: LinkedReport;
+  /**
+   * 62a: the recipes the page links to as a pick list — the form's `pick`
+   * mode, which imports none of them: each "already here" marked, for the
+   * form to tick and import as one job (`import-list` with `linked`).
+   */
+  linkedPick?: LinkedPick;
+}
+
+/** 62a: a page's linked recipes, listed for the form to pick from. */
+export interface LinkedPick {
+  /** The page whose links they are (a video's followed page, else the URL). */
+  page: string;
+  items: RoundupItem[];
+  /** No recipe index to ask: nothing is marked "already here" (35p). */
+  warnings?: string[];
 }
 
 /** Where a form import may write the recipes its page links to (50e). */
 export interface FormLinkedOptions {
-  /** The corpus: without it nothing is followed. */
+  /** The corpus: without it nothing is followed or marked. */
   ctx?: CurationContext;
-  /** `off`: the form's "Follow linked recipes" switch is off. */
-  linked?: LinkedMode;
+  /**
+   * `off`: the form's "List linked recipes" switch is off; `pick` (62a,
+   * the form's own): list them; `auto`: follow them in this job (50e).
+   */
+  linked?: FormLinkedMode;
 }
 
 /**
@@ -115,6 +136,23 @@ async function withFollowedLinks(
   const links = applied.linked;
   if (!ctx || linked === "off" || !state.recipe || state.recipes) return state;
   if (!links?.candidates.length) return state;
+  if (linked === "pick") {
+    /* 62a: listed, "already here" marked — nothing fetched or written. */
+    const { linkedPickItems } = await import("./curation/linkedImport");
+    const { items, warnings } = await linkedPickItems(
+      ctx,
+      links,
+      applied.recipe?.ingredients,
+    );
+    return {
+      ...state,
+      linkedPick: {
+        page: url,
+        items,
+        ...(warnings.length ? { warnings } : {}),
+      },
+    };
+  }
   const { followLinked } = await import("./curation/linkedImport");
   const followed = await followLinked(
     ctx,
@@ -299,6 +337,8 @@ export async function reduceRecipeImport(
         ),
         pageUrl,
         page.html,
+        /* 62a (Da1): a pick list takes more than a follow's five. */
+        follow.linked === "pick" ? { max: LINKED_PICK_MAX } : {},
       );
       return withFollowedLinks(
         withLlm(url, read),

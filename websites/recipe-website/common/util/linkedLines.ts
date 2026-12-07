@@ -287,6 +287,48 @@ export function relinkRecipe(text: string, from: string, to: string): string {
 }
 
 /**
+ * 62a: a linked batch's rewrites (`marks`) and "Uses:" notes put into a
+ * reading, or into the form's values while a person edits them. Each mark
+ * lands on a line that still holds what the batch read (`before`) — its own
+ * place first, else the first such line — so an edit made meanwhile is
+ * never overwritten and a line linked already is never linked twice; a
+ * note goes in once. The marks that landed join `linkedLines`, at the
+ * line they landed on.
+ */
+export function applyLinkedMarks<
+  R extends {
+    ingredients?: { ingredient: string }[];
+    notes?: string[];
+    linkedLines?: LinkedLineMark[];
+  },
+>(recipe: R, marks: readonly LinkedLineMark[], notes: readonly string[]): R {
+  if (!marks.length && !notes.length) return recipe;
+  const ingredients = [...(recipe.ingredients ?? [])];
+  const landed: LinkedLineMark[] = [];
+  for (const mark of marks) {
+    const at =
+      ingredients[mark.line]?.ingredient === mark.before
+        ? mark.line
+        : ingredients.findIndex((entry) => entry.ingredient === mark.before);
+    if (at < 0) continue;
+    ingredients[at] = { ...ingredients[at], ingredient: mark.after };
+    landed.push({ ...mark, line: at });
+  }
+  const kept = recipe.notes ?? [];
+  const added = notes.filter(
+    (note, index) => !kept.includes(note) && notes.indexOf(note) === index,
+  );
+  return {
+    ...recipe,
+    ...(landed.length ? { ingredients } : {}),
+    ...(added.length ? { notes: [...kept, ...added] } : {}),
+    ...(landed.length
+      ? { linkedLines: [...(recipe.linkedLines ?? []), ...landed] }
+      : {}),
+  };
+}
+
+/**
  * A reading with every renamed linked recipe's links moved (e06): its
  * lines, its notes and its marks (`linkedLines`, so a rewritten line stays
  * marked to keep or undo). `renames` maps the slug the import saved each

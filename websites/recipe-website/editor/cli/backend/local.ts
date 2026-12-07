@@ -257,9 +257,17 @@ export function createLocalBackend({
         { withCtx: false },
       );
     },
-    async inspectList(url, run) {
+    async inspectList(url, run, options = {}) {
       const { corpusOf } = await import("../../controller/jobs/kinds");
-      return runSeat({ kind: "inspect-list", ...corpusOf(ctx), url }, run);
+      return runSeat(
+        {
+          kind: "inspect-list",
+          ...corpusOf(ctx),
+          url,
+          ...(options.linked ? { linked: true as const } : {}),
+        },
+        run,
+      );
     },
     async importList(url, options, run) {
       if (!options.dryRun) await guard();
