@@ -13,6 +13,10 @@
  * and the person gets the plain fallback (`fallbackTarget`), a search for
  * the words they typed.
  *
+ * Since 62c a grounded `search` or `tag` answer keeps the question's words
+ * (`keepWords.ts`): a tag page that dropped some becomes a search for the
+ * tag and them, and a bare word beside an OR is made a tag or dropped.
+ *
  * Ask never writes (D1): every page it opens is a read, every field a
  * prefill the person can undo.
  */
@@ -54,6 +58,7 @@ import {
   askWords,
   fallbackUrl,
 } from "./urls";
+import { keepQuestionWords, repairOr } from "./keepWords";
 
 /** The pages an answer may open, in the prompt's order. */
 export const ASK_PAGES = ["search", "make", "holiday", "tag", "plan"] as const;
@@ -282,7 +287,9 @@ function groundSearch(
   vocabulary: AskVocabulary,
   question: string,
 ): Grounded {
-  let q = answer.q ?? "";
+  /* 62c: a bare word in an OR is no alternative — a tag's name becomes
+     `tag:<slug>`, a recipe's slug is dropped with its OR (Dc5). */
+  let q = repairOr(answer.q ?? "", vocabulary).q;
   if (!q) return refuse("empty", "a search with no query");
   const missing = ungroundedTerms(q, vocabulary);
   if (missing.length > 0) {
@@ -295,6 +302,21 @@ function groundSearch(
   const { text, filter } = parseQuery(q);
   if (!text.trim() && !filter)
     return refuse("empty", `nothing to search in "${q}"`);
+  /* 62c: the question's words the answer dropped, put back. */
+  const kept = keepQuestionWords(q, question, vocabulary);
+  return searchTarget(kept.q, kept.missed, question);
+}
+
+/** " (no match for molasses)": the words put back would have emptied it. */
+function missedNote(missed: readonly string[]): string {
+  return missed.length > 0 ? ` (no match for ${listWords([...missed])})` : "";
+}
+
+function searchTarget(
+  q: string,
+  missed: readonly string[],
+  question: string,
+): Grounded {
   return {
     ok: true,
     target: {
@@ -303,7 +325,7 @@ function groundSearch(
         ["q", q],
         [ASK_PARAM, question],
       ]),
-      label: `Search: ${q}`,
+      label: `Search: ${q}${missedNote(missed)}`,
     },
   };
 }
@@ -431,12 +453,18 @@ function groundTag(
       answer.slug ? `no tag "${answer.slug}"` : "a tag with no slug",
     );
   }
+  /* 62c: a tag page that dropped the question's words becomes a search for
+     the tag and them; a narrower tag the words name opens instead (Dc1). */
+  const kept = keepQuestionWords(`tag:${slug}`, question, vocabulary);
+  const only = /^tag:(\S+)$/.exec(kept.q);
+  const page = only ? model.resolve(only[1]) : undefined;
+  if (!page) return searchTarget(kept.q, kept.missed, question);
   return {
     ok: true,
     target: {
       page: "tag",
-      url: href(`/tags/${slug}`, [[ASK_PARAM, question]]),
-      label: `Tag: ${termLabel(model, slug)}`,
+      url: href(`/tags/${page}`, [[ASK_PARAM, question]]),
+      label: `Tag: ${termLabel(model, page)}${missedNote(kept.missed)}`,
     },
   };
 }

@@ -36,6 +36,10 @@ import {
   ASK_SYSTEM_PROMPT,
 } from "../websites/recipe-website/editor/controller/ask/prompt";
 import {
+  repairOr,
+  wordStem,
+} from "../websites/recipe-website/editor/controller/ask/keepWords";
+import {
   askOffers,
   readsLikeQuestion,
 } from "../websites/recipe-website/editor/controller/ask/question";
@@ -504,7 +508,285 @@ describe("groundAnswer", () => {
   });
 });
 
+/*
+ * 62c: Ask keeps its words. The real-model check (qwen) answered "christmas
+ * cookies with molasses" with `/tags/christmas` — grounded, the cookies and
+ * the molasses gone. The backstop puts dropped words back: a narrower tag
+ * the words name (Dc1), a word that names a term as `tag:` and the rest as
+ * free text (Dc2), never a word that would empty the page (Dc3), and nothing
+ * when the question negates (Dc4). A bare word beside an OR is made a tag or
+ * dropped (Dc5).
+ */
+describe("groundAnswer keeps the question's words (62c)", () => {
+  /** Re-read after a test's own terms and recipes. */
+  async function reread() {
+    vocabulary = await readAskVocabulary(ctx);
+  }
+
+  it.each(["christmas", "cookies"])(
+    "turns a tag page that dropped words into a search on the narrower tag the words name (Christmas Cookies under %s, Dc1)",
+    async (parent) => {
+      await createTerm(ctx, { label: "Christmas Cookies", parent });
+      await createRecipe(ctx, {
+        name: "Gingerbread Cookies",
+        tags: ["christmas-cookies"],
+        ingredients: ["1/2 cup molasses", "3 cups flour"],
+        date: 7_000,
+      });
+      await reread();
+      const question = "christmas cookies with molasses";
+      expect(
+        groundAnswer({ page: "tag", slug: "christmas" }, vocabulary, question),
+      ).toEqual({
+        ok: true,
+        target: {
+          page: "search",
+          url: "/search?q=tag%3Achristmas-cookies+molasses&ask=christmas+cookies+with+molasses",
+          label: "Search: tag:christmas-cookies molasses",
+        },
+      });
+      /* The words name only the narrower tag: its own page, not a search. */
+      expect(
+        groundAnswer(
+          { page: "tag", slug: "christmas" },
+          vocabulary,
+          "christmas cookies",
+        ),
+      ).toEqual({
+        ok: true,
+        target: {
+          page: "tag",
+          url: "/tags/christmas-cookies?ask=christmas+cookies",
+          label: "Tag: Christmas Cookies",
+        },
+      });
+    },
+  );
+
+  it("without a narrower tag, a word that names a term is a tag and the rest free text (Dc2)", async () => {
+    await createRecipe(ctx, {
+      name: "Molasses Crinkles",
+      tags: ["cookies", "christmas"],
+      ingredients: ["1/4 cup molasses", "2 cups flour"],
+      date: 7_000,
+    });
+    await reread();
+    const grounded = groundAnswer(
+      { page: "tag", slug: "christmas" },
+      vocabulary,
+      "christmas cookies with molasses",
+    );
+    expect(grounded.ok && grounded.target.page).toBe("search");
+    expect(grounded.ok && params(grounded.target.url).get("q")).toBe(
+      "tag:christmas tag:cookies molasses",
+    );
+  });
+
+  it("leaves out, and names, a word that would empty the page (Dc3)", () => {
+    /* No Christmas cookie has saffron; the cookies are still put back. */
+    expect(
+      groundAnswer(
+        { page: "tag", slug: "christmas" },
+        vocabulary,
+        "christmas cookies with saffron",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: {
+        page: "search",
+        url: "/search?q=tag%3Achristmas+tag%3Acookies&ask=christmas+cookies+with+saffron",
+        label: "Search: tag:christmas tag:cookies (no match for saffron)",
+      },
+    });
+    /* A tag page whose only extra word finds nothing stays the tag page. */
+    expect(
+      groundAnswer(
+        { page: "tag", slug: "cookies" },
+        vocabulary,
+        "saffron cookies",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: {
+        page: "tag",
+        url: "/tags/cookies?ask=saffron+cookies",
+        label: "Tag: Cookies (no match for saffron)",
+      },
+    });
+  });
+
+  it.each([
+    ["christmas", "christmas", "/tags/christmas?ask=christmas"],
+    ["xmas", "Xmas", "/tags/christmas?ask=Xmas"],
+    ["cookies", "show me the cookies", "/tags/cookies?ask=show+me+the+cookies"],
+    ["cookies", "Biscuits?", "/tags/cookies?ask=Biscuits%3F"],
+    [
+      "cookies",
+      "what are some good cookie recipes",
+      "/tags/cookies?ask=what+are+some+good+cookie+recipes",
+    ],
+    ["salad", "Salads", "/tags/salad?ask=Salads"],
+    ["dessert", "dessert cookies", "/tags/cookies?ask=dessert+cookies"],
+  ])(
+    "keeps a question that only names tags a tag page (answer %s; stopwords, plurals, aliases): %j",
+    (slug, question, url) => {
+      expect(
+        groundAnswer({ page: "tag", slug }, vocabulary, question),
+      ).toMatchObject({ ok: true, target: { page: "tag", url } });
+    },
+  );
+
+  it('reads a plural as its term: "gin sours" on the Sour page is tag:sour tag:gin', () => {
+    expect(
+      groundAnswer({ page: "tag", slug: "sour" }, vocabulary, "gin sours"),
+    ).toMatchObject({
+      ok: true,
+      target: { page: "search", label: "Search: tag:sour tag:gin" },
+    });
+  });
+
+  it("leaves an answer that keeps its words untouched", () => {
+    for (const [answer, question, label] of [
+      [
+        { page: "search", q: "tag:sour ingredient:gin" },
+        "something sour with gin",
+        "Search: tag:sour ingredient:gin",
+      ],
+      /* Claude's answer in the 62 real check: `ingredient:` keeps a word. */
+      [
+        { page: "search", q: "tag:cookies ingredient:sugar" },
+        "sugar cookies",
+        "Search: tag:cookies ingredient:sugar",
+      ],
+      [
+        { page: "search", q: "tag:christmas tag:cookies ingredient:butter" },
+        "christmas cookies with butter",
+        "Search: tag:christmas tag:cookies ingredient:butter",
+      ],
+    ] as const) {
+      expect(groundAnswer(answer, vocabulary, question)).toMatchObject({
+        ok: true,
+        target: { page: "search", label },
+      });
+    }
+    /* What can I make and the other pages are as the model answered. */
+    expect(
+      groundAnswer(
+        { page: "make", kind: "drinks", features: ["lime"] },
+        vocabulary,
+        "what drinks can I make with lime and mint",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: { label: "What can I make: drinks with lime" },
+    });
+  });
+
+  it("leaves a question with a negation as the model answered it (Dc4)", () => {
+    for (const question of [
+      "cookies without butter",
+      "cookies with no butter",
+      "gluten-free cookies",
+    ]) {
+      expect(
+        groundAnswer({ page: "tag", slug: "cookies" }, vocabulary, question),
+      ).toMatchObject({
+        ok: true,
+        target: { page: "tag", label: "Tag: Cookies" },
+      });
+    }
+  });
+
+  it("makes a bare word in an OR a tag, and drops a recipe slug with its OR (Dc5)", () => {
+    /* The 62 real check on Claude: "a smoky mezcal cocktail" came back as
+       `mezcal-margarita OR ingredient:mezcal` — a free word is required, so
+       that OR meant "mezcal-margarita AND ingredient:mezcal". */
+    expect(
+      groundAnswer(
+        { page: "search", q: "daiquiri OR ingredient:rum" },
+        vocabulary,
+        "a lime rum cocktail",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: {
+        page: "search",
+        label: "Search: ingredient:rum tag:drink lime",
+      },
+    });
+    expect(
+      groundAnswer(
+        { page: "search", q: "(gin OR rum)" },
+        vocabulary,
+        "gin or rum sours",
+      ),
+    ).toMatchObject({
+      ok: true,
+      target: {
+        page: "search",
+        label: "Search: (tag:gin OR tag:rum) tag:sour",
+      },
+    });
+    expect(repairOr("(daiquiri OR tag:gin) OR rum", vocabulary)).toEqual({
+      q: "(tag:gin) OR tag:rum",
+      changes: ["daiquiri (a recipe) dropped", "rum → tag:rum"],
+    });
+    /* No OR, or a word that is neither: as written. */
+    expect(repairOr("daiquiri", vocabulary).q).toBe("daiquiri");
+    expect(repairOr("tag:sour OR lime", vocabulary).q).toBe("tag:sour OR lime");
+  });
+
+  it("reads plurals by stem", () => {
+    for (const [a, b] of [
+      ["cookies", "cookie"],
+      ["sours", "sour"],
+      ["dishes", "dish"],
+      ["tomatoes", "tomato"],
+      ["berries", "berry"],
+      ["molasses", "molasses"],
+      ["glasses", "glass"],
+    ]) {
+      expect(wordStem(a)).toBe(wordStem(b));
+    }
+    expect(wordStem("hummus")).toBe("hummus");
+  });
+
+  it("reads an empty corpus without creating an index (F30), and still keeps the words", async () => {
+    const empty = await mkdtemp(join(tmpdir(), "ask-empty-"));
+    try {
+      const bare = await readAskVocabulary({ contentDirectory: empty });
+      expect(await readdir(empty)).toEqual([]);
+      expect(bare.recipes).toEqual([]);
+      expect(
+        groundAnswer({ page: "tag", slug: "christmas" }, bare, "christmas"),
+      ).toMatchObject({ ok: false, refusal: { code: "ungrounded" } });
+      expect(
+        groundAnswer(
+          { page: "search", q: "cookies" },
+          bare,
+          "christmas cookies with molasses",
+        ),
+      ).toMatchObject({
+        ok: true,
+        target: { label: "Search: cookies christmas molasses" },
+      });
+    } finally {
+      await rm(empty, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("askPrompt", () => {
+  it("keeps the question's words: free text, never an OR of free words (62c)", () => {
+    expect(ASK_SYSTEM_PROMPT).toContain("Keep every word of the question");
+    expect(ASK_SYSTEM_PROMPT).toContain(
+      'Q: christmas cookies with molasses\nA: {"page":"search","q":"tag:christmas-cookies molasses"}',
+    );
+    expect(ASK_SYSTEM_PROMPT).toContain(
+      "never put a free word or a recipe's slug in an OR",
+    );
+  });
+
   it("carries the query language, the pages, the vocabulary and the plans", () => {
     const prompt = askPrompt("christmas cocktails", vocabulary, TODAY);
     expect(prompt.system).toBe(ASK_SYSTEM_PROMPT);
