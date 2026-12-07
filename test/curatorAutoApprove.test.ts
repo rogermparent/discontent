@@ -1908,11 +1908,11 @@ describe("a taken slug (53b)", () => {
         dir,
         testing: LOOPBACK,
       }),
-    ).rejects.toThrow(/only after an import failed on a taken slug/);
+    ).rejects.toThrow(/can be tried again only after its import failed/);
   });
 
-  /* 53b review (finding 7): `retry` is for a `slug_conflict` failure's
-   * Import only. */
+  /* 53b review (finding 7): `retry` is for a failed Import only — 62k:
+   * whatever failed it (curatorImportQueue.test.ts tries one again). */
   it("refuses a retry of anything else, writing nothing", async () => {
     const pages = await croquetas([
       "Croquetas de Jamón | Ham Croquettes",
@@ -1946,8 +1946,7 @@ describe("a taken slug (53b)", () => {
     });
     const before = await commitCount();
     const decidedBefore = await readDecisions(dir, held);
-    const refused =
-      /can be tried again only after an import failed on a taken slug/;
+    const refused = /can be tried again only after its import failed/;
     /* A skipped card. */
     await expect(
       applyReview(job, [{ call: discarded.id, apply: true, retry: true }], {
@@ -1956,9 +1955,9 @@ describe("a taken slug (53b)", () => {
         testing: LOOPBACK,
       }),
     ).rejects.toThrow(refused);
-    /* A failure that is not a taken slug. */
+    /* 62k: a failure that is not a taken slug, but a skip, not an Import. */
     await expect(
-      applyReview(job, [{ call: otherFailure.id, apply: true, retry: true }], {
+      applyReview(job, [{ call: otherFailure.id, apply: false, retry: true }], {
         ctx,
         dir,
         testing: LOOPBACK,

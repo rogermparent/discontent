@@ -211,7 +211,9 @@ function asAgentError(value: unknown): unknown {
  * does. Without `beyondCancel`: a seat must never seal the whole run.
  */
 function seatRun(ctx: AgentToolContext): SeatRun {
-  if (!ctx.job) return { signal: ctx.signal };
+  if (!ctx.job) {
+    return { signal: ctx.signal, ...(ctx.onJob ? { onJob: ctx.onJob } : {}) };
+  }
   const { log, tier, jobId, waiting } = ctx.job;
   return {
     signal: ctx.signal,

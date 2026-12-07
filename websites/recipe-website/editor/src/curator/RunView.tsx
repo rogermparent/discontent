@@ -616,7 +616,11 @@ export function RunView({
     }),
     [conversation.messages],
   );
-  const writtenKey = `${written.commits}:${changeCount(written)}:${written.terms.length}:${live}:${savedTimes}`;
+  /* 62k: a queued Import that lands while the page is open counts in
+   * "What changed" as it lands. */
+  const appliedNow =
+    review?.calls.filter((call) => call.state === "applied").length ?? 0;
+  const writtenKey = `${written.commits}:${changeCount(written)}:${written.terms.length}:${live}:${savedTimes}:${appliedNow}`;
   const changes = useRunChanges(
     shownHere ? id : undefined,
     writtenKey,
@@ -759,6 +763,9 @@ export function RunView({
   /* Ask → Working → Review (variant B). */
   const pending = review?.pending ?? (ended ? heldCount : 0);
   const decided = review ? review.calls.length - review.pending : 0;
+  /* 62k: Imports queued as jobs, not landed yet. */
+  const queuedImports =
+    review?.calls.filter((call) => call.state === "queued").length ?? 0;
   const firstAsk = segments[0]?.ask;
   const stages: Stage[] = [
     {
@@ -793,8 +800,10 @@ export function RunView({
             ? "written as it ran"
             : "nothing to review"
           : pending > 0
-            ? `${pending} ${pending === 1 ? "change" : "changes"} waiting for you`
-            : `${decided} reviewed`,
+            ? `${pending} ${pending === 1 ? "change" : "changes"} waiting for you${queuedImports > 0 ? ` · ${queuedImports} importing` : ""}`
+            : queuedImports > 0
+              ? `${decided} reviewed · ${queuedImports} importing`
+              : `${decided} reviewed`,
       state: live ? "next" : pending > 0 ? "current" : "done",
     },
   ];
