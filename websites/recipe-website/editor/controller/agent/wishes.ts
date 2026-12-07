@@ -201,6 +201,15 @@ const NUTRIENT_WORDS: readonly [WishNutrient, RegExp][] = [
   ["fat", /\bfats?\b/],
 ];
 
+/**
+ * Whether words name a nutrient (`NUTRIENT_WORDS`): "calories", "added
+ * sugar", "protein" — 62j's split count stops a group's kind before one.
+ */
+export function namesNutrient(words: string): boolean {
+  const folded = fold(words);
+  return NUTRIENT_WORDS.some(([, pattern]) => pattern.test(folded));
+}
+
 const AT_LEAST =
   /\b(?:at least|min(?:imum)?|over|more than|above|no less than|or more|plus)\b|>=?|≥|\d\s*\+/;
 const AT_MOST =
@@ -461,6 +470,11 @@ const COURSES: Readonly<Record<string, string>> = {
   drinks: "drink",
 };
 const COURSE_WORD = new RegExp(`\\b(${Object.keys(COURSES).join("|")})\\b`);
+
+/** A course word's course ("soups" → "soup"), else `undefined` (62j). */
+export function courseOf(word: string): string | undefined {
+  return Object.hasOwn(COURSES, word) ? COURSES[word] : undefined;
+}
 const MEAL_SLOTS = new Set(["breakfast", "brunch", "lunch", "dinner", "snack"]);
 
 function slotValue(words: string): WishValue | undefined {

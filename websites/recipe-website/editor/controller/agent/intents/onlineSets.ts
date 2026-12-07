@@ -27,6 +27,7 @@
  */
 import { nameWords } from "recipe-website-common/util/closeRecipeName";
 import { fold } from "recipe-website-common/util/fold";
+import { courseOf, namesNutrient } from "../wishes";
 import { askedCount, INTENT_COUNT_MAX } from "./text";
 
 /** One group of a split count: "at least two standard" → 2 × standard. */
@@ -172,6 +173,98 @@ const PART_STOP = new Set(
 /** What joins the parts of a split: "and", "plus", "&", a comma, a colon. */
 const JOINS = new Set(["and", "plus", "&", ",", ":"]);
 
+/**
+ * A qualifier's lead (62j re-review): "under", "at least", "with no" — a
+ * clause that ends a group's kind when a number or a nutrient follows it
+ * ("2 salads under 500 calories" is 2 × salads; the read's "under 500
+ * calories" stays its must).
+ */
+const QUALIFIER_LEADS: readonly (readonly string[])[] = [
+  ["under"],
+  ["over"],
+  ["below"],
+  ["above"],
+  ["without"],
+  ["at", "least"],
+  ["at", "most"],
+  ["less", "than"],
+  ["more", "than"],
+  ["fewer", "than"],
+  ["no", "more", "than"],
+  ["no", "less", "than"],
+  ["up", "to"],
+  ["with", "no"],
+  ["with", "less"],
+  ["with", "more"],
+];
+
+/**
+ * Whether a qualifier clause starts at `at` (62j re-review): its lead,
+ * then a number ("under 500 calories", "at least 30 g protein") or a
+ * nutrient's words ("with no added sugar", "without salt"); a "with"
+ * before it is the clause's too ("with at least 30 g protein", "with 30 g
+ * protein").
+ */
+function qualifierAt(tokens: readonly string[], at: number): boolean {
+  if (tokens[at] === "with" && qualifierAt(tokens, at + 1)) return true;
+  return [...QUALIFIER_LEADS, ["with"]].some((lead) => {
+    if (!lead.every((word, index) => tokens[at + index] === word)) {
+      return false;
+    }
+    const after = tokens.slice(at + lead.length, at + lead.length + 2);
+    return (
+      /^\d/.test(after[0] ?? "") ||
+      (after.length > 0 && namesNutrient(after.join(" ")))
+    );
+  });
+}
+
+/**
+ * Dishes and courses a part can name (62j re-review), singular — with the
+ * course words `wishes.ts` reads (`courseOf`: soup, salad, side, dessert,
+ * drink, breakfast …). A later part that names one is a group of its own
+ * ("3 soups, 1 salad and 1 bread"), never a kind of the first part.
+ */
+const DISH_NOUNS = new Set(
+  (
+    "bread pie tart cake cupcake cheesecake cookie brownie blondie bar " +
+    "muffin scone biscuit roll bun loaf pastry croissant donut doughnut " +
+    "pancake waffle crepe fritter dumpling cobbler crumble pudding custard " +
+    "mousse sorbet gelato candy fudge truffle cocktail mocktail punch " +
+    "spritz smoothie shake milkshake lemonade tea coffee latte stew chili " +
+    "chowder bisque casserole curry pasta noodle pizza taco burrito " +
+    "enchilada sandwich burger wrap dip sauce dressing salsa quiche " +
+    "frittata omelet omelette risotto gratin roast kebab skewer flatbread " +
+    "cracker granola porridge sundae jam pickle"
+  ).split(" "),
+);
+
+/** A word's singulars to look up: "pies" → "pie", "punches" → "punch". */
+function singularForms(word: string): string[] {
+  const forms = [word];
+  if (/ies$/.test(word)) forms.push(`${word.slice(0, -3)}y`);
+  if (/es$/.test(word)) forms.push(word.slice(0, -2));
+  if (/s$/.test(word)) forms.push(word.slice(0, -1));
+  return forms;
+}
+
+/**
+ * Whether a part's kind names a dish or a course of its own (62j
+ * re-review): "salad", "pies", "mocktails", "cookie", "sides" — and not
+ * when it only says what goes in ("with chicken", "no dairy").
+ */
+function namesDish(label: string): boolean {
+  const words = label.split(" ");
+  if (/^(?:with|without|no|using|uses?|made)$/.test(words[0] ?? "")) {
+    return false;
+  }
+  return words.some((word) =>
+    singularForms(word).some(
+      (form) => DISH_NOUNS.has(form) || courseOf(form) !== undefined,
+    ),
+  );
+}
+
 /** A part's lead: "at least", "exactly", "only". */
 function leadAt(
   tokens: readonly string[],
@@ -214,6 +307,8 @@ function partAt(tokens: readonly string[], at: number): Part | undefined {
       break;
     }
     if (token === "," || token === ":" || PART_STOP.has(token)) break;
+    /* 62j re-review: "2 salads under 500 calories" is 2 × salads. */
+    if (qualifierAt(tokens, index)) break;
     if (JOINS.has(token) && startsPart(tokens, index + 1)) break;
     if (amountOf(token) !== undefined) break;
     words.push(token);
@@ -251,26 +346,33 @@ export interface SplitCount {
 }
 
 /**
- * Whether the first of `parts` states the total the rest split (62j
- * review): it ends before a colon ("3 soups: two vegetarian and two with
- * beans"), or before a comma when what follows adds up to no more than it
- * ("3 soups, 2 vegetarian and 1 with chicken") or it ends in a recipe noun
- * the later parts don't ("3 dessert recipes, 2 chocolate and 2 fruit").
- * Two parts at least must follow it.
+ * How the first of `parts` reads (62j review, re-review): the total the
+ * rest split only when every later part modifies its kind — none names a
+ * dish or a course of its own (`namesDish`: "2 chocolate and 1 fruit", "2
+ * vegetarian and 1 with chicken", "two standard and two non-standard") —
+ * and two at least follow it, after a colon ("3 soups: two vegetarian and
+ * two with beans") or a comma when it names a dish or ends in a recipe
+ * noun ("3 soups, 2 vegetarian and 2 with beans", "3 dessert recipes, 2
+ * chocolate and 2 fruit"). When a later part names a dish ("3 soups, 1
+ * salad and 1 bread", "4 cookie recipes, 2 pies and 2 cakes"), every part
+ * is a group — after a comma; after a colon ("3 desserts: 2 cakes and 1
+ * pie") the reading is unsure. So is a first part that names neither when
+ * the rest add up to no more than it ("2 sweet, 1 savory and 1 spicy");
+ * when they add up to more ("1 sweet, 2 savory and 1 spicy") all are
+ * groups. Unsure is no split, as main read it.
  */
 function statesTotal(
   parts: readonly Part[],
   joins: readonly string[],
-): boolean {
-  if (parts.length < 3) return false;
-  if (joins[0] === ":") return true;
-  if (joins[0] !== ",") return false;
+): "total" | "groups" | "unsure" {
+  if (parts.length < 3) return "groups";
   const rest = parts.slice(1);
+  const dish = rest.some((part) => namesDish(part.group.label));
+  if (joins[0] === ":") return dish ? "unsure" : "total";
+  if (joins[0] !== "," || dish) return "groups";
+  if (parts[0].noun || namesDish(parts[0].group.label)) return "total";
   const sum = rest.reduce((total, part) => total + part.group.amount, 0);
-  return (
-    sum <= parts[0].group.amount ||
-    (parts[0].noun && rest.every((part) => !part.noun))
-  );
+  return sum <= parts[0].group.amount ? "unsure" : "groups";
 }
 
 /**
@@ -325,9 +427,9 @@ export function splitCount(ask: string): SplitCount | undefined {
         start = next;
         part = partAt(tokens, next);
       }
-      const total = statesTotal(parts, joins)
-        ? parts[0].group.amount
-        : undefined;
+      const reading = statesTotal(parts, joins);
+      if (reading === "unsure") return undefined;
+      const total = reading === "total" ? parts[0].group.amount : undefined;
       const groups = parts
         .slice(total !== undefined ? 1 : 0)
         .slice(0, SET_GROUPS_MAX)
@@ -515,12 +617,15 @@ export function restatesGroup(
  * Whether a wish is one group's own kind (62j review): its words, framing
  * aside, are all of one group's ("with chicken", "uses chicken" of "1 with
  * chicken"). A must the read made of a group is left out only so — never
- * for one word it shares with a group ("uses banana").
+ * for one word it shares with a group ("uses banana"), and never when it
+ * has a number or names a nutrient (62j re-review: "under 500 calories" is
+ * every recipe's must, whatever a group's words say).
  */
 export function isGroupKind(
   text: string,
   groups: readonly Pick<SetGroup, "label">[],
 ): boolean {
+  if (/\d/.test(text) || namesNutrient(text)) return false;
   const own = kindWords(text);
   return (
     own.length > 0 &&

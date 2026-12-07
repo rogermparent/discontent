@@ -1865,6 +1865,47 @@ intent, case, wish, chip, plan, auto-approve and `agentMeasure` files.
 The full suite is 5911/5911 (271 files). The export `tsc` and Playwright
 are left to CI.
 
+**Second review** (of `358101c0`: one blocker, one major), fixed with
+tests in `curatorOnlineQuotas.test.ts` (4 more):
+
+1. **A comma list of different dishes was read as a total (blocker).**
+   "Find 3 soups, 1 salad and 1 bread" was 3 in two groups, and "Find 4
+   cookie recipes, 2 pies and 2 cakes" gave the cookie pages no group.
+   Now (`statesTotal`, `namesDish`) the first part is the total only when
+   every later part modifies its kind — none names a dish or a course of
+   its own: the course words `wishes.ts` already reads (`courseOf`) and a
+   list of dish nouns (bread, pie, tart, cake, cookie, mocktail, punch…),
+   singular or plural, and never a part that starts "with", "without",
+   "no" or "using". When a later part names one, every part is a group
+   and the count is their sum: 5, 4 ("2 cakes, 1 pie and 1 tart"), 6
+   ("3 cocktails, 2 mocktails and 1 punch") and 8. "2 chocolate and 1
+   fruit", "2 vegetarian and 1 with chicken" and "two standard and two
+   non-standard" after a first part still leave it the total. The
+   takoyaki ask is still 2 + 2.
+2. **A group's qualifier dropped a must (major).** In "3 soups and 2
+   salads under 500 calories" the second group was "salads under 500
+   calories", so `isGroupKind` dropped the read's "under 500 calories"
+   must and the soups were never checked. A group's kind now ends before
+   a qualifier (under, over, below, above, at least, at most, less /
+   more / fewer than, up to, with no, without, or "with" alone, then a
+   number or a nutrient's words: `qualifierAt`), and `isGroupKind` never
+   drops a must with a number or a nutrient. The must stays as the read
+   made it.
+
+**Amendments (second review)**
+
+- **Dj11** — a first part is the total only when the later parts
+  modify its kind (finding 1). After a comma it is the total when it
+  names a dish or ends in a recipe noun ("3 soups, 2 vegetarian and 2
+  with beans" is 3, and the run says they add up to 4). Unsure is no
+  split, as main read it: dishes after a colon ("Find 3 desserts: 2
+  cakes and 1 pie"), and a first part that names neither when the rest
+  add up to no more than it ("2 sweet, 1 savory and 1 spicy"; "one
+  sweet, two savory and one spicy" is 4 in three groups).
+- **Dj12** — a qualifier with a number or a nutrient is never a
+  group's kind (finding 2). A part that is only one ("1 with no sugar")
+  is no part.
+
 ## 62d — The confirm-page answers
 
 Built when Roger answers pages 60 and 61; the orchestrator reads their

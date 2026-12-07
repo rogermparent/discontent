@@ -73,6 +73,7 @@ import {
   askBoundMust,
   checkWishes,
   makeWish,
+  nutrientNumbersMust,
   quotaOf,
   readWish,
   readWishes,
@@ -453,6 +454,161 @@ describe("a split count is quotas over the set (62j)", () => {
     expect(over).toContain(
       "The groups add up to 4, more than the 3 you asked for, so I held at most 3.",
     );
+  });
+});
+
+describe("a comma list of dishes is groups, a qualifier no group's kind (62j re-review)", () => {
+  const read = (ask: string) => {
+    const split = splitCount(ask);
+    return split
+      ? {
+          groups: split.groups.map((group) => [group.amount, group.label]),
+          total: splitTotal(split),
+        }
+      : undefined;
+  };
+
+  it("reads each dish of a comma list as a group, the count their sum", () => {
+    expect(read("Find 3 soups, 1 salad and 1 bread")).toEqual({
+      groups: [
+        [3, "soups"],
+        [1, "salad"],
+        [1, "bread"],
+      ],
+      total: 5,
+    });
+    expect(read("Find 2 cakes, 1 pie and 1 tart")).toEqual({
+      groups: [
+        [2, "cakes"],
+        [1, "pie"],
+        [1, "tart"],
+      ],
+      total: 4,
+    });
+    expect(read("Find 3 cocktails, 2 mocktails and 1 punch")).toEqual({
+      groups: [
+        [3, "cocktails"],
+        [2, "mocktails"],
+        [1, "punch"],
+      ],
+      total: 6,
+    });
+    /* The cookie pages get a group of their own. */
+    expect(read("Find 4 cookie recipes, 2 pies and 2 cakes")).toEqual({
+      groups: [
+        [4, "cookie"],
+        [2, "pies"],
+        [2, "cakes"],
+      ],
+      total: 8,
+    });
+    /* Courses are dishes too. */
+    expect(read("Find 2 mains, 2 sides and 1 dessert")?.total).toBe(5);
+  });
+
+  it("keeps a first part the later ones only modify as the total", () => {
+    for (const [ask, groups, total] of [
+      [
+        "Find 3 dessert recipes, 2 chocolate and 1 fruit",
+        [
+          [2, "chocolate"],
+          [1, "fruit"],
+        ],
+        3,
+      ],
+      [
+        "Find 3 soups, 2 vegetarian and 1 with chicken",
+        [
+          [2, "vegetarian"],
+          [1, "with chicken"],
+        ],
+        3,
+      ],
+      /* Modifiers that add up to more: the total still stands (said). */
+      [
+        "Find 3 soups, 2 vegetarian and 2 with beans",
+        [
+          [2, "vegetarian"],
+          [2, "with beans"],
+        ],
+        3,
+      ],
+      [
+        "Find 4 takoyaki recipes, two standard and two non-standard",
+        [
+          [2, "standard"],
+          [2, "non-standard"],
+        ],
+        4,
+      ],
+    ] as const) {
+      expect(read(ask), ask).toEqual({ groups, total });
+    }
+    /* The takoyaki ask: two parts, both groups, 2 + 2. */
+    expect(read(TAKO_ASK)).toEqual({
+      groups: [
+        [2, "standard"],
+        [2, "non-standard"],
+      ],
+      total: 4,
+    });
+  });
+
+  it("reads no split when unsure, as main did", () => {
+    for (const ask of [
+      /* A colon states a total, but cakes and pies are dishes of their own. */
+      "Find 3 desserts: 2 cakes and 1 pie",
+      /* A first part that names no dish, the rest adding up to no more. */
+      "Find 2 sweet, 1 savory and 1 spicy",
+    ]) {
+      expect(splitCount(ask), ask).toBeUndefined();
+    }
+    /* Adding up to more, they are all groups. */
+    expect(read("one sweet, two savory and one spicy")?.total).toBe(4);
+  });
+
+  it("ends a group's kind before a qualifier, and never drops a nutrient's must", () => {
+    expect(read("Find 3 soups and 2 salads under 500 calories")).toEqual({
+      groups: [
+        [3, "soups"],
+        [2, "salads"],
+      ],
+      total: 5,
+    });
+    for (const [ask, label] of [
+      ["Find 3 soups and 2 salads with at least 30 g protein", "salads"],
+      ["Find 2 cakes and 2 cookies with no added sugar", "cookies"],
+      ["Find 2 stews and 2 curries less than 600 kcal", "curries"],
+      ["Find 2 vegetarian and 1 with chicken over 40g protein", "with chicken"],
+    ] as const) {
+      expect(splitCount(ask)?.groups.at(-1)?.label, ask).toBe(label);
+    }
+    /* The read's must is every recipe's, the soups' too. */
+    const split = splitCount("Find 3 soups and 2 salads under 500 calories")!;
+    const musts = nutrientNumbersMust(
+      readWishes(["under 500 calories", "salads"], {
+        by: "ask",
+        kind: "nice",
+      }),
+    );
+    expect(musts[0].kind).toBe("must");
+    expect(
+      setWishes(musts, { groups: split.groups }).map((wish) => [
+        wish.text,
+        wish.kind,
+      ]),
+    ).toEqual([
+      ["3 × soups", "nice"],
+      ["2 × salads", "nice"],
+      ["under 500 calories", "must"],
+    ]);
+    /* Even beside a group whose words would cover it. */
+    const wide = [{ label: "soups" }, { label: "salads under 500 calories" }];
+    expect(isGroupKind("under 500 calories", wide)).toBe(false);
+    expect(isGroupKind("low sodium", [{ label: "low sodium" }])).toBe(false);
+    expect(isGroupKind("at least 30 g protein", wide)).toBe(false);
+    /* A kind with no number or nutrient is still the group's. */
+    expect(isGroupKind("with chicken", [{ label: "with chicken" }])).toBe(true);
   });
 });
 
