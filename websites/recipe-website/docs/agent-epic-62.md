@@ -767,6 +767,181 @@ changed file parsed with esbuild.
   else ("peanut butter" for butter, "tomato paste" for tomatoes), is left
   to the model's judgement rather than marked missing.
 
+## 62f — Musts the judge vouched for, the best row per site
+
+From the w03 rerun on qwen3.5:9b after 62b and 62e (2026-12-06, SearXNG
+badly degraded: Brave, DuckDuckGo and Google CSE down, Bing reading the
+first word only): e 3/3, j 3/3, k2 3/3, k 0/3, v 0/3, x 0/3. None was a
+62b or 62e regression; v and x were musts the code took on the judge's
+word, and one page a site kept the site's first row.
+
+### Results
+
+Branch `agent/62f-online-musts`. Code in `online.ts`, `onlineSearch.ts`
+and `wishes.ts`; tests in `test/curatorOnlineMusts.test.ts`. No new case:
+v and x are the cases (and k when search is up).
+
+**What changed**
+
+- **A dough made from scratch is read from the lines (Df1).** Case v's
+  three runs held carlsbadcravings' Pepperoni Pizza Pinwheels, whose first
+  line is "13 oz. pkg. refrigerated pizza dough", as meeting "makes the
+  pizza dough from scratch" and "no store-bought dough" — `meetsOf` kept
+  the judge's yes for any must that isn't a one-word ingredient, and a
+  negated must was never checked. `scratchDoughConstraint` reads such a
+  must (a dough, crust or pastry word with "from scratch", "homemade",
+  "its own", "make(s) the … dough", or negated with "store-bought",
+  "refrigerated", "frozen", "canned", "tube", "premade", "as an
+  ingredient"); `scratchDoughVerdict` says **lacks** when a line names a
+  bought dough, crust, puff pastry sheet, crescent rolls, pie shell or
+  biscuits (refrigerated, store-bought, frozen, canned, a can or tube, a
+  package or "pkg", premade, ready-made, Pillsbury) and, for a risen dough
+  (the must or the subject names pizza, bread, focaccia, calzone,
+  stromboli, flatbread, naan, pita, bagel, pretzel, brioche or yeast),
+  when no line names yeast, baking powder, self-rising flour or a
+  sourdough starter; **uses** when that leavening is there and no line
+  buys the dough; **unsure** otherwise.
+- **The subject's own food is a must when the ask binds it (Df2).** "Find
+  3 recipes … that use leftover chili as an ingredient, like chili mac,
+  chili-stuffed baked potatoes or Frito pie": the read made wishes only of
+  the three examples (all nice), so nothing held a pick to the chili.
+  `subjectBoundMust` (wishes.ts) adds "uses <it>" as a must, by the ask,
+  for each item 60b's `boundLists` reads that is one thing (not a choice),
+  not about the set, whose words are all the subject's, and that no wish
+  names already ("leftover chili" here; "potatoes" when the read folds
+  them into the subject, as k2's did: "Thanksgiving potato croquettes").
+  `readAsk` appends it to the constraints, so it is a chip, a lettered
+  constraint for the judge, and a wish every proposal meets (57e's
+  `fitsWishes`).
+- **Chili as an ingredient is read from the lines (Df2).** "chili" is one of
+  `CATEGORY_WORDS` (a pepper), so `constraintIngredients` leaves it to the
+  judge. `chiliConstraint` reads a must of chili the dish — leftover,
+  cooked or canned, or the subject's own chili — and `chiliVerdict` says
+  **uses** when a line names chili, chilli or chile as the dish ("3 cups
+  leftover chili", "1 can chili with beans", "chili con carne"), never a
+  pepper or a seasoning ("chili powder", "chili seasoning mix", "green
+  chiles", "chili beans", a plural), **lacks** when none does, and reads
+  no name ("The Best Chili Recipe" is a pot of chili). Taste of Home's
+  Frito Pie (Ranch Style beans, enchilada sauce) and the Pioneer Woman's
+  chili mac (chili powder) are "lacks".
+- **One check for every must read in code.** `mustCheck` /
+  `mustChecks` give a check per constraint — the one-word ingredient
+  (`ingredientVerdict`, 53g/62e), the scratch dough, the chili — and the
+  run uses them wherever it used `checkedConstraints`: what counts towards
+  enough (`fitsChecks`), "The pages gave 1 of 3 that … meet “uses leftover
+  chili”", the pick's `meetsOf` (an "unsure" keeps the judge's word, a
+  "uses" adds the letter, a "lacks" drops it), `missesChecked`, the order
+  of pages, and an unjudged page's `fitsWishes`.
+- **A page that lacks a must is no twin (Df2).** `setAsideAlike` skips a
+  kept page whose lines show it missing a must wish, so another page of
+  its dish is read rather than set aside: in x's runs every other Frito
+  pie was set aside as Taste of Home's twin.
+- **One page a site: the row that names the ask's food (Df3).** In k2's
+  run Food Network's "Good Eats Roast Turkey" took the site's one read
+  and Ree's "Loaded Potato Croquettes", on the same results page, was
+  never read. When two rows share a site, the one whose title names a
+  food word of the ask (`titleNamesFood`: the subject's and each
+  non-negated must's `foodWords`, other forms by `stemKey`) replaces one
+  that names none; otherwise the first stays. Only rows not yet queued or
+  read are replaced (`settled`).
+- **Smalls (Df4).** `ingredientVerdict` (and the two new verdicts) say
+  "unsure" when no line holds a letter (realcajunrecipes.com's croquettes
+  parsed as eleven `"`); `junkUrl` drops sign-in and account pages — a
+  host starting `login.`, `signin.`, `auth.`, `account(s).`,
+  `myaccount.`, `sso.` or `secure.`, a path `/login`, `/signin`,
+  `/sign-in`, `/signup`, `/register`, `/account(s)`, `/my-account`,
+  `/auth`, `/oauth(2)` or `/sso`, and `microsoft.com`, `microsoftonline.com`
+  and `live.com` in `JUNK_HOSTS` (k's first run read Microsoft twice).
+
+**Decisions**
+
+- **Df1** — a scratch-dough must is "lacks" on a bought dough's line
+  (with its qualifier on that line) and, for a risen dough, on no
+  leavening line; carlsbadcravings' next line, "OR 1 Recipe Homemade
+  Pizza Dough", is a line of its own and rescues nothing (its dough is
+  another recipe, with no yeast on this page). The leavening rule is
+  only for pizza, bread and their kin: a pie crust or pastry from scratch
+  has none, so there only a bought line is read and the rest stays
+  "unsure". "Sourdough starter" and "levain" count as leavening beside
+  the scorer's yeast, baking powder and self-rising flour.
+- **Df1-1** — a bought line that offers the page's own dough too ("1 lb
+  pizza dough, store-bought or homemade", "… see recipe below") is
+  "unsure", the judge's word, not "lacks": the page lets you make it. For
+  a risen dough the leavening rule still reads the rest.
+- **Df2** — the subject-bound must is added only when every word of the
+  bound item is the subject's (after "as an ingredient"), so "croquettes
+  with potatoes" read as "croquettes" is 60b's `askBoundMust` (unchanged)
+  and "pinwheels with pizza dough" is not this. The chili check applies
+  only when the must says leftover, cooked or canned, or the subject is
+  chili: "noodles with chili" (a pepper) stays the judge's.
+- **Df3** — a title naming a food word beats one naming none; between two
+  that both do, or neither, the first stays (the brief's rule). In x's
+  runs the Pioneer Woman's "Frito Chili Pie" and "Chili Mac and Cheese"
+  both name chili, so the first still stays there; Df2 is what fixes x.
+
+- **Df1-2 (review)** — when unsure, "unsure": never a false "lacks".
+  A bought line's qualifier must sit within three words before the dough
+  (`BOUGHT_LINE`; or a "bought" word — store-bought, refrigerated,
+  frozen, premade — right after it: "1 lb pizza dough, store-bought"),
+  what a line is for is struck first ("for (the|a) … crust", up to three
+  words between), and a line naming a leavening is never a bought
+  dough's: "1 (1/4 oz) package active dry yeast, for the pizza dough",
+  "1 can pizza sauce, spread on the crust", "1 package pepperoni, for
+  topping the crust" and "1 cup frozen butter, cubed, for a flaky crust"
+  buy nothing. Leavening also counts a sourdough discard, RapidRise or
+  quick-rise, a poolish, a biga, and "instant" standing alone (never
+  "instant coffee"). A scratch must's bought word counts only when a
+  negation governs it (within two words before it; six before "as an
+  ingredient") and it is about a dough (one follows within three words
+  with no "in", "on", "for" or "with" between, or the must says "from
+  scratch" or "homemade"); a bought word no negation governs means the
+  must is no scratch must at all: "uses store-bought pie crust, not
+  homemade", "store-bought dough is fine, no need to make your own" and
+  "no canned soup in the crust" leave the judge's word.
+- **Df2-1 (review)** — chili: after a can, a cup, a jar or leftovers,
+  "hot", "mild", "sweet" or "spicy" chili is the dish ("1 can Hormel hot
+  chili"); "chili verde" is the dish unless a sauce or salsa follows; a
+  counted chile with a knife's word after it ("1 large chile, seeded",
+  "1 chili, chopped") is a pepper. `subjectBoundMust` takes a wish naming
+  the food without leftover, cooked or canned as naming it ("uses chili"
+  already names "leftover chili"), and binds nothing the ask rules out
+  ("recipes with no chicken").
+- **Df3-1 (review)** — the ask's food words for one page a site
+  (`askFoodWords`) leave out how a dish is made: from, scratch, homemade,
+  made, make, no, not, store, shop, bought, own, premade. The rule that a
+  queued or read row is never replaced is `replacesSiteRow`, tested on
+  its own.
+
+**Tests.** `test/curatorOnlineMusts.test.ts` (13, and 11 more from the
+review: each false "lacks" line and constraint it named, the leavening
+words, chili's dish and pepper lines, `subjectBoundMust`'s twin and
+negation, `askFoodWords`, and `replacesSiteRow`'s settled rule): the scratch-dough
+reading on carlsbadcravings' lines and its counter-cases; chili on Taste
+of Home's and the Pioneer Woman's lines; `subjectBoundMust` on x's and
+k2's asks, a hedge, a choice; `titleNamesFood`; the smalls; and two
+whole runs on a stand-in search and model — x (Taste of Home's Frito Pie
+not held, the Frito pie it once set aside read and held, scored by case
+x's runner) and k2 (Ree's croquettes read in place of the site's turkey,
+"uses potatoes" a must, scored by case k2's).
+
+**Gates run locally** (MemAvailable ≥ 6 GB, through `heavy.sh`):
+`pnpm --filter recipe-editor typecheck` clean; vitest on the new file
+(13/13) and the online, wishes, cases, intents, lines, auto-approve,
+plan, result-card, chip, plan-remove/replace, search-fallback and Ask
+files (701/701). The full suite and Playwright are CI's.
+
+**Roger to confirm**
+
+- f01: a "from scratch" dough ask leaves out a page whose ingredients buy
+  the dough (refrigerated, a tube, a package) or, for pizza and bread,
+  name no yeast, baking powder or self-rising flour — even when the page
+  links a homemade-dough recipe on another line.
+- f02: when an ask says "recipes that use leftover chili" (or "croquettes
+  with potatoes" folded into the dish), that food becomes a must of its
+  own, shown as a chip.
+- f03: when a site appears twice in the search results, the row that
+  names your dish is the one read.
+
 ## 62d — The confirm-page answers
 
 Built when Roger answers pages 60 and 61; the orchestrator reads their

@@ -85,6 +85,11 @@ const JUNK_HOSTS = [
   "timeanddate.com",
   "officeholidays.com",
   "nationaltoday.com",
+  /* 62f (Df4): sign-in and account pages — case k's first run read
+   * microsoft.com and myaccount.microsoft.com/login. */
+  "microsoft.com",
+  "microsoftonline.com",
+  "live.com",
 ];
 
 /**
@@ -93,6 +98,16 @@ const JUNK_HOSTS = [
  */
 const JUNK_PATH =
   /\/(?:dictionary|thesaurus|definition|define|lyrics|maps|dp|gp\/product|products?|listing|title\/tt\d+)(?:\/|$)/i;
+
+/**
+ * 62f (Df4): a sign-in or account page — its host ("login.", "signin.",
+ * "accounts.", "myaccount.", "auth.") or its path ("/login", "/signin",
+ * "/sign-in", "/account", "/auth", "/oauth2") — never a recipe.
+ */
+const SIGN_IN_HOST =
+  /^(?:login|signin|sign-in|auth|account|accounts|myaccount|sso|secure)\./;
+const SIGN_IN_PATH =
+  /\/(?:log-?in|sign-?in|sign-?on|sign-?up|register|my-?account|accounts?|auth|oauth2?|sso)(?:\/|$|\.)/i;
 
 /**
  * Whether a URL is on a site, or at a path, whose pages are never a recipe
@@ -104,10 +119,12 @@ export function junkUrl(url: string): boolean {
   const host = hostOf(url);
   if (!host) return true;
   if (/dictionar/.test(host) || /^maps\./.test(host)) return true;
+  if (SIGN_IN_HOST.test(host)) return true;
   if (JUNK_HOSTS.some((junk) => host === junk || host.endsWith(`.${junk}`))) {
     return true;
   }
-  return JUNK_PATH.test(new URL(url).pathname);
+  const path = new URL(url).pathname;
+  return JUNK_PATH.test(path) || SIGN_IN_PATH.test(path);
 }
 
 /**
@@ -361,6 +378,25 @@ function stemKey(word: string): string {
 }
 
 const RECIPE_KEYS = new Set([...RECIPE_WORDS].map(stemKey));
+
+/**
+ * 62f (Df3): whether a search title names one of the ask's food words
+ * (`foodWords` of the subject and the musts) — a word, its plural, or its
+ * other form by `stemKey` ("croqueta" for "croquette"). "Good Eats Roast
+ * Turkey" names none of "Thanksgiving potato croquettes"; "Loaded Potato
+ * Croquettes" does.
+ */
+export function titleNamesFood(
+  title: string,
+  food: readonly string[],
+): boolean {
+  const wanted = new Set(food);
+  const wantedKeys = new Set(food.map(stemKey));
+  return rowWords(title).some(
+    (word) =>
+      wanted.has(word) || (word.length >= 5 && wantedKeys.has(stemKey(word))),
+  );
+}
 
 /** A search result row as the junk check reads it. */
 export interface SearchRow {

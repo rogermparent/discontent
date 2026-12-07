@@ -67,7 +67,11 @@
  *    lines, not the model's word, and a page that names more of them goes
  *    first (56e, De3: also when the pick only checks, not chooses) — 62e
  *    (De3): on every page with ingredient lines, whether or not another
- *    page lists it.
+ *    page lists it. 62f: so are a dough made from scratch (Df1) and chili
+ *    as an ingredient (Df2: `mustChecks`), and the ask's own food when it
+ *    binds the subject ("recipes that use leftover chili") is a must of
+ *    its own (`subjectBoundMust`); one page a site is the row that names
+ *    the ask's food (Df3).
  * 7. **Held imports** — `recipe_import` × N through the bridge's held branch
  *    (D3), each dry run without notes learning (Db4); a page whose dry run
  *    fails gives way to a page of its dish that was set aside (53e review,
@@ -139,6 +143,7 @@ import {
   activeWishes,
   askBoundMust,
   mergeWishes,
+  subjectBoundMust,
   mustTexts,
   labelFacts,
   labelNotPerServing,
@@ -166,6 +171,7 @@ import {
   namedDishes,
   roundupsToFollow,
   subjectQueries,
+  titleNamesFood,
 } from "./onlineSearch";
 import type { IntentRun } from "./runner";
 import {
@@ -781,7 +787,9 @@ export function ingredientVerdict(
     return "uses";
   }
   const lines = page.lines ?? [];
-  if (lines.length === 0) return "unsure";
+  /* 62f (Df4): lines with no letters in them ("\"", realcajunrecipes.com's
+   * parse in case k's first run) say nothing either way. */
+  if (!readableLines(lines)) return "unsure";
   const keys = alternatives
     .map((word) => toName(word).words)
     .filter((words) => words.length > 0);
@@ -873,6 +881,448 @@ export function fitsAsked(
   if ((page.lines?.length ?? 0) === 0) return true;
   return ingredients.every(
     (alternatives) => ingredientVerdict(page, alternatives) !== "lacks",
+  );
+}
+
+/** What the code reads of a must on a page (`ingredientVerdict`'s three). */
+export type MustVerdict = "uses" | "lacks" | "unsure";
+
+/** A page as a must is read on it: its name and its ingredient lines. */
+export interface CheckedPage {
+  name?: string;
+  lines?: readonly string[];
+}
+
+/** A must read in code: what a page's lines say of it. */
+export type MustCheck = (page: CheckedPage) => MustVerdict;
+
+/**
+ * 62f (Df4): whether a page's ingredient lines say anything — some line
+ * holds a letter. A parse that left only quotes ("\"") reads as none.
+ */
+export function readableLines(lines: readonly string[] | undefined): boolean {
+  return (lines ?? []).some((line) => /\p{L}/u.test(line));
+}
+
+/** A dough, crust or pastry a recipe may make or buy. */
+const DOUGH_WORD = /\b(?:doughs?|crusts?|pastry|pastries)\b/;
+
+/** Words that say the recipe makes it ("from scratch", "homemade", "its own"). */
+const SCRATCH_WORD =
+  /\b(?:scratch|homemade|home[- ]made|own)\b|\bmak(?:e|es|ing)\b.*\b(?:doughs?|crusts?|pastry)\b/;
+
+/** Words that say it is bought ("store-bought", "refrigerated", "a tube of"). */
+const BOUGHT_WORD =
+  /\b(?:store[- ]?bought|shop[- ]?bought|bought|refrigerated|frozen|canned|tubes?|pre[- ]?made|ready[- ]?made|ready[- ]to[- ]bake|pre[- ]?packaged|packaged|boxed|premade)\b|\bas an? ingredient\b/;
+
+/** `BOUGHT_WORD`, each of a constraint's (62f review). */
+const BOUGHT_WORDS = new RegExp(BOUGHT_WORD.source, "g");
+
+/**
+ * 62f review (Df1-2): a negation that governs what follows it within two
+ * words ("no store-bought", "without any refrigerated", "doesn't use
+ * frozen") — or, before "as an ingredient", within six ("not ones that
+ * just have pizza dough as an ingredient").
+ */
+const GOVERNS_NEXT =
+  /\b(?:no|not|nor|never|nothing|without|avoid|avoids|avoiding|don't|doesn't|isn't)\s+(?:[\w'-]+\s+){0,2}$/;
+const GOVERNS_INGREDIENT =
+  /\b(?:no|not|nor|never|nothing|without|don't|doesn't|isn't)\s+(?:[\w'-]+\s+){0,6}$/;
+
+/**
+ * 62f review (Df1-2): a dough word close after a bought word, with nothing
+ * between that makes it about something else ("no canned soup in the
+ * crust": "in").
+ */
+const DOUGH_NEXT =
+  /^\s*(?:(?!(?:in|on|for|with|of|to|into|over|under|inside|atop)\b)[\w'-]+\s+){0,3}(?:doughs?|crusts?|pastry|pastries)\b/;
+
+/**
+ * 62f (Df1): whether a constraint asks for a dough the recipe makes itself
+ * — "makes the pizza dough from scratch", "homemade crust", "no
+ * store-bought dough", "homemade crust, not store-bought", "not ones that
+ * just have pizza dough as an ingredient". Never "made with puff pastry"
+ * (an ingredient) or "no-knead dough" (a method), which leave the judge's
+ * word. 62f review (Df1-2): a bought word counts only as the negation
+ * before it governs it, and about a dough — after it, or beside a scratch
+ * word ("uses store-bought pie crust, not homemade", "store-bought dough
+ * is fine, no need to make your own" and "no canned soup in the crust" are
+ * none).
+ */
+export function scratchDoughConstraint(constraint: string): boolean {
+  const words = fold(constraint).replace(/[‘’]/g, "'");
+  if (!DOUGH_WORD.test(words)) return false;
+  const bought = [...words.matchAll(BOUGHT_WORDS)];
+  if (bought.length === 0) {
+    return !negatedConstraint(constraint) && SCRATCH_WORD.test(words);
+  }
+  let aboutDough = false;
+  for (const match of bought) {
+    const at = match.index ?? 0;
+    const before = words.slice(0, at);
+    const ingredient = /^as an? ingredient$/.test(match[0]);
+    const governed = (ingredient ? GOVERNS_INGREDIENT : GOVERNS_NEXT).test(
+      before,
+    );
+    /* A bought word no negation governs asks for the bought dough. */
+    if (!governed) return false;
+    if (
+      ingredient ||
+      DOUGH_NEXT.test(words.slice(at + match[0].length)) ||
+      SCRATCH_WORD.test(words)
+    ) {
+      aboutDough = true;
+    }
+  }
+  return aboutDough;
+}
+
+/**
+ * 62f (Df1): a dough that rises — pizza, bread and their kin — whose scratch
+ * recipe names its leavening; a pie crust, a pastry or a pasta dough need
+ * none, so for them only a bought dough's line is read.
+ */
+const LEAVENED_DISH =
+  /\b(?:pizzas?|breads?|focaccias?|calzones?|strombolis?|flatbreads?|naans?|pitas?|bagels?|pretzels?|brioches?|yeast(?:ed)?)\b/;
+
+/**
+ * 62f (Df1): what a recipe's lines name when it makes a risen dough — the
+ * scorer's test for case v (yeast, baking powder, self-rising flour), and a
+ * sourdough starter or discard, a levain, a poolish or biga, RapidRise or
+ * quick-rise, and "instant" standing alone ("2 1/4 tsp instant", never
+ * "instant coffee"): 62f review.
+ */
+const LEAVENING_LINE =
+  /\b(?:(?:yeast|baking powder|self[- ]?(?:rising|raising) flour|sourdough (?:starter|discard)|levain|poolish|biga|rapid[- ]?rise|quick[- ]?rise)\b|instant(?=\s*(?:[,;()]|$)))/;
+
+/** 62f (Df1): what makes a dough bought: "refrigerated", "a tube", "pkg.". */
+const BOUGHT_QUALIFIER =
+  "(?:store[- ]?bought|shop[- ]?bought|refrigerated|frozen|canned|cans?|tubes?|pre[- ]?made|premade|ready[- ]?made|ready[- ]to[- ]bake|packages?|pkgs?|pillsbury)";
+/** 62f review: a qualifier that says "bought" after the dough too ("dough, frozen"). */
+const BOUGHT_AFTER =
+  "(?:store[- ]?bought|shop[- ]?bought|refrigerated|frozen|pre[- ]?made|premade|ready[- ]?made)";
+const BOUGHT_ITEM =
+  "(?:doughs?|crusts?|puff pastry|pastry sheets?|crescent (?:rolls?|dough)|pie shells?|biscuits?)";
+/**
+ * 62f (Df1): a bought dough's line — "1 13 oz. pkg. refrigerated pizza
+ * dough", "1 lb pizza dough, store-bought". 62f review: the qualifier sits
+ * within three words before the dough (or a "bought" word right after it),
+ * so "1 can pizza sauce, spread on the crust" buys no crust.
+ */
+const BOUGHT_LINE = new RegExp(
+  `\\b${BOUGHT_QUALIFIER}\\W+(?:\\w+\\W+){0,3}?${BOUGHT_ITEM}\\b|\\b${BOUGHT_ITEM}\\W+(?:\\w+\\W+)?${BOUGHT_AFTER}\\b`,
+);
+/**
+ * What a line is for, not what it is: "1 package graham crackers, for the
+ * crust", "1 package pepperoni, for topping the crust" (62f review: up to
+ * three words between).
+ */
+const FOR_THE_DOUGH =
+  /\bfor\s+(?:(?:the|a|an|your)\s+)?(?:[\w'-]+\s+){0,3}(?:doughs?|crusts?|pastry|pastries)\b/g;
+/** A line that offers the recipe's own dough too ("store-bought or homemade"). */
+const OWN_DOUGH_TOO =
+  /\b(?:homemade|home[- ]made|scratch|recipe (?:above|below|follows)|see recipe)\b/;
+
+/**
+ * 62f (Df1): what a page's lines say of a dough made from scratch (case v:
+ * all three of 2026-12-06's runs held carlsbadcravings' pinwheels, whose
+ * first line is "13 oz pkg refrigerated pizza dough", on the judge's word):
+ * **lacks** when a line names a bought dough, crust, puff pastry sheet or
+ * crescent rolls (refrigerated, store-bought, frozen, canned, a tube, a
+ * package, premade, within three words before it: `BOUGHT_LINE`) and says
+ * nothing of making it on that line, or — for a risen dough (`leavened`) —
+ * when no line names its leavening (`LEAVENING_LINE`); **uses** when a
+ * risen dough's leavening is there and no line buys it; **unsure**
+ * otherwise: no readable lines, a bought line that offers "or homemade" on
+ * the same line (a choice the page gives — Df1-1, the judge's word), or a
+ * pie crust or pastry whose lines buy none (flour and butter may be
+ * either). A line naming a leavening is never a bought dough's ("1
+ * package active dry yeast, for the pizza dough"), nor what a line is for
+ * ("…, for a flaky crust"): 62f review.
+ */
+export function scratchDoughVerdict(
+  page: CheckedPage,
+  { leavened }: { leavened: boolean },
+): MustVerdict {
+  const lines = (page.lines ?? []).map((line) =>
+    fold(line).replace(/[‘’]/g, "'"),
+  );
+  if (!readableLines(lines)) return "unsure";
+  let either = false;
+  for (const line of lines) {
+    if (LEAVENING_LINE.test(line)) continue;
+    if (!BOUGHT_LINE.test(line.replace(FOR_THE_DOUGH, " "))) continue;
+    if (OWN_DOUGH_TOO.test(line)) either = true;
+    else return "lacks";
+  }
+  if (!leavened) return "unsure";
+  if (!lines.some((line) => LEAVENING_LINE.test(line))) return "lacks";
+  return either ? "unsure" : "uses";
+}
+
+/** Chili the dish, as a line names it: "chili", "chilli", "chile". */
+const CHILI_DISH = new Set(["chili", "chilli", "chile"]);
+
+/**
+ * 62f (Df2): words after "chili" that make it a pepper or a seasoning —
+ * "chili powder", "chili seasoning mix", "chile peppers", "chili beans",
+ * "chili-lime" — not a pot of chili.
+ */
+const CHILI_NOT_DISH_AFTER = new Set(
+  (
+    "powder powders seasoning seasonings flake flakes sauce sauces oil " +
+    "paste pepper peppers crisp mix spice spices blend salt rub thread " +
+    "threads vinegar lime garlic bean beans jam jelly ketchup de pod pods " +
+    "relleno rellenos flavored flavoured"
+  ).split(" "),
+);
+
+/**
+ * 62f review: "chili verde" is the dish (a pork stew) unless a sauce or a
+ * salsa follows ("chile verde salsa").
+ */
+const VERDE_NOT_DISH_AFTER = new Set(["sauce", "sauces", "salsa", "salsas"]);
+
+/**
+ * 62f review: "hot", "mild" or "sweet" before chili is the dish's heat when
+ * a can, a cup or leftovers come first ("1 can Hormel hot chili", "1 can
+ * mild chili"), else a pepper's ("2 hot chilies").
+ */
+const CHILI_HEAT = new Set(["hot", "mild", "sweet", "spicy"]);
+const CHILI_DISH_MEASURE = new Set(
+  (
+    "can cans canned leftover leftovers cup cups jar jars container " +
+    "containers quart quarts pint pints bowl bowls"
+  ).split(" "),
+);
+
+/**
+ * 62f review: a counted chile with a knife's word after it is a pepper —
+ * "1 large chile, seeded", "1 chili, chopped".
+ */
+const CHILI_SIZE = new Set(
+  "large small medium whole big ripe fresh jumbo mini".split(" "),
+);
+const CHILI_PREP = new Set(
+  (
+    "seeded deseeded chopped minced diced sliced halved stemmed crushed " +
+    "split quartered grated"
+  ).split(" "),
+);
+const COUNTED = /^\s*(?:\d|[¼½¾⅓⅔⅛]|(?:one|two|three|four|a|an)\b)/;
+
+/** 62f (Df2): words before "chile" that make it a pepper ("green chile"). */
+const CHILI_PEPPER_BEFORE = new Set(
+  (
+    "green red thai chipotle ancho dried fresh serrano poblano hatch " +
+    "jalapeno guajillo pasilla arbol bird birds fresno korean kashmiri " +
+    "sweet hot mild diced chopped minced sliced seeded roasted whole " +
+    "mexico"
+  ).split(" "),
+);
+
+/**
+ * Words of a constraint that say how the food comes, not what it is
+ * ("leftover chili as an ingredient", "cooked rice"): 62f (Df2).
+ */
+const LEFTOVER_FRAMING = new Set(
+  (
+    "leftover leftovers left over cooked canned extra remaining day old " +
+    "as an a the ingredient ingredients"
+  ).split(" "),
+);
+
+/** A text's words without the constraint's framing (`CONSTRAINT_FILLER`, `LEFTOVER_FRAMING`). */
+function coreWords(text: string): string[] {
+  return (fold(text).match(/[a-z]+/g) ?? []).filter(
+    (word) => !CONSTRAINT_FILLER.has(word) && !LEFTOVER_FRAMING.has(word),
+  );
+}
+
+/** Whether words name chili the dish ("chili", "chili con carne"). */
+function namesChiliDish(words: readonly string[]): boolean {
+  return (
+    (words.length === 1 && CHILI_DISH.has(words[0])) ||
+    (words.length === 3 && CHILI_DISH.has(words[0]) && words[1] === "con")
+  );
+}
+
+/**
+ * 62f (Df2): whether a constraint asks for chili the dish as an ingredient
+ * — "uses leftover chili", "leftover chili as an ingredient" — which
+ * `constraintIngredients` leaves to the judge ("chili" is a kind of pepper
+ * there, `CATEGORY_WORDS`). Only when the constraint says it is leftover,
+ * cooked or canned, or the ask's subject is chili itself ("leftover
+ * chili"): "noodles with chili" stays the judge's.
+ */
+export function chiliConstraint(constraint: string, subject = ""): boolean {
+  if (negatedConstraint(constraint)) return false;
+  if (!namesChiliDish(coreWords(constraint))) return false;
+  return (
+    /\b(?:left\s?overs?|cooked|canned)\b/.test(fold(constraint)) ||
+    namesChiliDish(coreWords(subject))
+  );
+}
+
+/**
+ * 62f (Df2): what a page's lines say of chili as an ingredient (case x:
+ * Taste of Home's Frito Pie, with Ranch Style beans and enchilada sauce, no
+ * chili, was held on the judge's word in all three of 2026-12-06's runs):
+ * **uses** when a line names chili, chilli or chile as the dish ("3 cups
+ * leftover chili", "1 can chili with beans", "chili con carne"); never a
+ * pepper or a seasoning ("chili powder", "green chiles", "chili seasoning
+ * mix", a plural, a counted chile with a knife's word: "1 large chile,
+ * seeded"); **lacks** when no line does; **unsure** with no readable
+ * lines. 62f review: "1 can Hormel hot chili" and "leftover chili verde"
+ * are the dish. The page's name is not read: "The Best Chili Recipe" is a pot of
+ * chili, not a recipe that uses one.
+ */
+export function chiliVerdict(page: CheckedPage): MustVerdict {
+  const lines = page.lines ?? [];
+  if (!readableLines(lines)) return "unsure";
+  for (const line of lines) {
+    const words = fold(line).match(/[a-z]+/g) ?? [];
+    for (const [index, word] of words.entries()) {
+      if (!CHILI_DISH.has(word)) continue;
+      const after = words[index + 1] ?? "";
+      if (CHILI_NOT_DISH_AFTER.has(after)) continue;
+      if (
+        after === "verde" &&
+        VERDE_NOT_DISH_AFTER.has(words[index + 2] ?? "")
+      ) {
+        continue;
+      }
+      const before = words[index - 1] ?? "";
+      const measured =
+        CHILI_HEAT.has(before) &&
+        words
+          .slice(Math.max(0, index - 4), index - 1)
+          .some((word) => CHILI_DISH_MEASURE.has(word));
+      if (CHILI_PEPPER_BEFORE.has(before) && !measured) continue;
+      if (
+        COUNTED.test(fold(line)) &&
+        words.slice(0, index).every((word) => CHILI_SIZE.has(word)) &&
+        words.slice(index + 1).some((word) => CHILI_PREP.has(word))
+      ) {
+        continue;
+      }
+      return "uses";
+    }
+  }
+  return "lacks";
+}
+
+/**
+ * 62f: how the code reads a must on a page, or `undefined` — the judge's
+ * word — when it can't: a one-word ingredient (`constraintIngredients`,
+ * 53g's Dg5 and 62e's De3), a dough made from scratch
+ * (`scratchDoughConstraint`, Df1; risen when the constraint or the subject
+ * names pizza or bread), or chili as an ingredient (`chiliConstraint`,
+ * Df2).
+ */
+export function mustCheck(
+  constraint: string,
+  subject = "",
+): MustCheck | undefined {
+  const alternatives = constraintIngredients(constraint);
+  if (alternatives) return (page) => ingredientVerdict(page, alternatives);
+  if (scratchDoughConstraint(constraint)) {
+    const words = fold(constraint);
+    const leavened =
+      !/\bpastry\b/.test(words) &&
+      LEAVENED_DISH.test(`${words} ${fold(subject)}`);
+    return (page) => scratchDoughVerdict(page, { leavened });
+  }
+  if (chiliConstraint(constraint, subject)) return chiliVerdict;
+  return undefined;
+}
+
+/**
+ * 62f: the constraints whose meeting is read in code, each with its check
+ * (`mustCheck`) — `checkedConstraints`' one-word ingredients, a dough made
+ * from scratch and chili as an ingredient.
+ */
+export function mustChecks(
+  constraints: readonly string[],
+  subject = "",
+): Map<number, MustCheck> {
+  const out = new Map<number, MustCheck>();
+  constraints.forEach((constraint, index) => {
+    const check = mustCheck(constraint, subject);
+    if (check) out.set(index, check);
+  });
+  return out;
+}
+
+/**
+ * 62f: whether a page read fits the constraints read in code — `fitsAsked`
+ * for every check (`mustChecks`): none of them "lacks". A page with no
+ * ingredient lines fits.
+ */
+export function fitsChecks(
+  page: CheckedPage,
+  checks: Iterable<MustCheck>,
+): boolean {
+  if ((page.lines?.length ?? 0) === 0) return true;
+  for (const check of checks) if (check(page) === "lacks") return false;
+  return true;
+}
+
+/**
+ * 62f review (Df3-1): words of a must that say how it is made, not what
+ * food it is — "from scratch", "homemade", "no store-bought" — never a
+ * food word a search title is read for.
+ */
+const NOT_ASK_FOOD = new Set(
+  (
+    "from scratch homemade home made make makes making no not store shop " +
+    "bought own premade"
+  ).split(" "),
+);
+
+/** A text's words without `NOT_ASK_FOOD`'s. */
+function foodPart(text: string): string {
+  return text
+    .split(/[\s-]+/)
+    .filter((word) => word && !NOT_ASK_FOOD.has(fold(word)))
+    .join(" ");
+}
+
+/**
+ * 62f (Df3): the ask's food words a search title may name — the
+ * subject's, the named dishes' and each must's that does not rule a food
+ * out — for the one row a site keeps (`replacesSiteRow`). 62f review: never
+ * "from", "scratch", "homemade", "made" or "store-bought" (`NOT_ASK_FOOD`).
+ */
+export function askFoodWords(
+  subject: string,
+  dishes: readonly string[],
+  must: readonly string[],
+): string[] {
+  return foodWords(foodPart(subject) || subject, [
+    ...dishes,
+    ...must
+      .filter((constraint) => !negatedConstraint(constraint))
+      .map((constraint) => foodPart(constraintTerms(constraint)))
+      .filter(Boolean),
+  ]);
+}
+
+/**
+ * 62f (Df3): whether a later row of a site takes the place of the row the
+ * site kept (one page a site): only when the kept row is not yet queued or
+ * read (its index at or past `settled`), its title names none of the ask's
+ * food and the new row's names some.
+ */
+export function replacesSiteRow(
+  kept: { index: number; title: string },
+  title: string,
+  { settled, food }: { settled: number; food: readonly string[] },
+): boolean {
+  return (
+    kept.index >= settled &&
+    !titleNamesFood(kept.title, food) &&
+    titleNamesFood(title, food)
   );
 }
 
@@ -1223,16 +1673,30 @@ async function readAsk(run: IntentRun): Promise<OnlineRead> {
   if (run.wishes) {
     return { subject, count, ...givenRead(run.wishes), askText: run.prompt };
   }
-  const constraints = cleanList(answer.constraints, { count: 4, max: 60 });
+  const readTexts = cleanList(answer.constraints, { count: 4, max: 60 });
   /* 58d (Dd1): a first search's wishes are weighed, not required (53e) —
    * 58h (Dh1): but a nutrient with a number is a must, and 60b (Db1): so
    * is one the ask attaches to the recipe ("ones that use potatoes"),
-   * unless it is about the set (Db3: "a variety of mix-ins"). */
-  const wishList = askBoundMust(
-    nutrientNumbersMust(readWishes(constraints, { by: "ask", kind: "nice" })),
+   * unless it is about the set (Db3: "a variety of mix-ins"). 62f (Df2):
+   * and when the ask binds the subject's own food ("recipes that use
+   * leftover chili as an ingredient"), "uses <it>" is a must of its own. */
+  const wishList = subjectBoundMust(
+    askBoundMust(
+      nutrientNumbersMust(readWishes(readTexts, { by: "ask", kind: "nice" })),
+      run.prompt,
+      { aboutTheSet: asksForVariety },
+    ),
     run.prompt,
+    subject,
     { aboutTheSet: asksForVariety },
   );
+  const readKeys = new Set(readTexts.map((text) => wishKey(text)));
+  const constraints = [
+    ...readTexts,
+    ...wishList
+      .filter((wish) => !readKeys.has(wishKey(wish.text)))
+      .map((wish) => wish.text),
+  ];
   const musts = mustTexts(wishList);
   return {
     subject,
@@ -1325,6 +1789,10 @@ export async function runOnline(run: IntentRun): Promise<{
   const variety = varietyWords.length > 0 || asksForVariety(askText);
   /* 53e (De3): the constraints as search words — 58g (Dg3): each a query's
    * one modifier, or none (a nutrient number, a soft wish, a negation). */
+  /* 62f: the musts read in code on a page's lines (`mustChecks`): a
+   * one-word ingredient (53g), a dough made from scratch (Df1), chili as an
+   * ingredient (Df2). */
+  const checks = mustChecks(must, subject);
   const terms = must.map((constraint) =>
     queryTerm(constraint, subject, askText),
   );
@@ -1344,6 +1812,10 @@ export async function runOnline(run: IntentRun): Promise<{
   const dishes = namedDishes(askText, subject);
   /* 58g (Dg1): the words a search result about this food holds. */
   const food = foodWords(subject, dishes);
+  /* 62f (Df3): the ask's food words a search title may name — the
+   * subject's and each must's (not one it rules out) — for the one row a
+   * site keeps. */
+  const askFood = askFoodWords(subject, dishes, must);
   /* 57e (De1): a follow-up's wishes — its own and those earlier
    * follow-ups added — as indexes into `must`: a proposal meets every one
    * (`fitsWishes`). 58d (Dd1): every must wish, so a first search given a
@@ -1570,8 +2042,12 @@ export async function runOnline(run: IntentRun): Promise<{
 
   /* 4. What you have, by page and by name (D2). */
   const seen = new Set<string>();
-  const hosts = new Set<string>();
+  /* One page a site: where its row sits in `candidates`. */
+  const hosts = new Map<string, number>();
   const candidates: OnlineCandidate[] = [];
+  /* 62f (Df3): candidates before this index are queued or read, so a later
+   * row of their site never takes their place. */
+  let settled = 0;
   /* 58g (Dg5): the roundups found, never read as a recipe — followed when
    * the pages read give fewer fits than asked. */
   const roundups: { url: string; title: string; site: string }[] = [];
@@ -1619,15 +2095,32 @@ export async function runOnline(run: IntentRun): Promise<{
         outcome.close.push({ url: item.url, name: dish, like });
         continue;
       }
-      /* One page a site: different sites, and no two reads of one host. */
-      if (hosts.has(site)) continue;
-      hosts.add(site);
-      candidates.push({
+      const candidate: OnlineCandidate = {
         url: item.url,
         title: item.title,
         site,
         ...(isVideoUrl(item.url) ? { video: true as const } : {}),
-      });
+      };
+      /* One page a site: different sites, and no two reads of one host.
+       * 62f (Df3): the row whose title names a food of the ask over one
+       * that names none, else the first — Food Network's "Good Eats Roast
+       * Turkey" took the site's one read from Ree's "Loaded Potato
+       * Croquettes" on the same results page (case k2, 2026-12-06). */
+      const at = hosts.get(site);
+      if (at !== undefined) {
+        if (
+          replacesSiteRow(
+            { index: at, title: candidates[at].title },
+            item.title,
+            { settled, food: askFood },
+          )
+        ) {
+          candidates[at] = candidate;
+        }
+        continue;
+      }
+      hosts.set(site, candidates.length);
+      candidates.push(candidate);
     }
   };
   await consider([...firstRows, ...interleaveRows(openLists)]);
@@ -1644,6 +2137,7 @@ export async function runOnline(run: IntentRun): Promise<{
 
   /* 5. Read the best pages, one at a time (30-D5), videos last. */
   const queue = readingOrder(candidates, wantsVideo);
+  settled = candidates.length;
   const good: OnlineCandidate[] = [];
   const toRead = Math.min(ONLINE_INSPECT_MAX, pages());
   if (toRead > 0) {
@@ -1691,17 +2185,20 @@ export async function runOnline(run: IntentRun): Promise<{
   /* 56e (De3): the one-word ingredients the ask names ("includes
    * potatoes"), each as its alternatives: a page read must name them all to
    * count towards enough. */
-  const ingredientAsks = must.flatMap((constraint) => {
+  const ingredientAsks = must.flatMap((constraint, index) => {
     const alternatives = constraintIngredients(constraint);
-    return alternatives ? [{ constraint, alternatives }] : [];
+    return alternatives ? [{ index, alternatives }] : [];
   });
+  /* 62f (Df1, Df2): and the other musts read in code — a dough made from
+   * scratch, chili as an ingredient — counted towards enough as these are,
+   * named in "The pages gave …" by their words. */
+  const otherChecked = [...checks.keys()].filter(
+    (index) => !ingredientAsks.some((item) => item.index === index),
+  );
   const fitting = () =>
     good.filter(
       (page) =>
-        fitsAsked(
-          page,
-          ingredientAsks.map(({ alternatives }) => alternatives),
-        ) &&
+        fitsChecks(page, checks.values()) &&
         /* 58h (Dh1): nor a page whose own label misses a must nutrient
          * number — the reads go on for one that meets it. */
         !wishes.some((index) => labelVerdict(index, page)?.meets === false),
@@ -1716,16 +2213,28 @@ export async function runOnline(run: IntentRun): Promise<{
     const numbers = wishes
       .filter((index) => good.some((page) => labelVerdict(index, page)))
       .map((index) => `“${must[index]}”`);
+    const meet = [
+      ...otherChecked.map((index) => `“${must[index]}”`),
+      ...numbers,
+    ];
     const that = [
       ...(ingredientAsks.length > 0
         ? [
             `name ${ingredientAsks.map(({ alternatives }) => `“${alternatives.join(" or ")}”`).join(" and ")}`,
           ]
         : []),
-      ...(numbers.length > 0 ? [`meet ${numbers.join(" and ")}`] : []),
+      ...(meet.length > 0 ? [`meet ${meet.join(" and ")}`] : []),
     ];
     return `The pages gave ${fit} of ${count}${that.length > 0 ? ` that ${that.join(" and ")}` : ""}`;
   };
+  /**
+   * 62f (Df2): whether a page's own lines show it missing a must wish read
+   * in code ("lacks"): such a page is no twin for another page of its dish
+   * (`setAsideAlike`) — Taste of Home's Frito Pie, with no chili, kept
+   * every other Frito pie unread in case x's runs.
+   */
+  const lacksMust = (page: OnlineCandidate) =>
+    wishes.some((index) => checks.get(index)?.(page) === "lacks");
   /**
    * 53e (De1): pages set aside as the same dish as a page kept (its twin),
    * with the page as read when it was. Listed as `alike` only beside a
@@ -1757,6 +2266,7 @@ export async function runOnline(run: IntentRun): Promise<{
     const twin = good.find(
       (kept) =>
         kept.url !== except &&
+        !lacksMust(kept) &&
         (byTitle
           ? closeDishTitle(name, kept.name ?? "")
           : closeDishName(kept.name ?? "", name)),
@@ -1899,6 +2409,7 @@ export async function runOnline(run: IntentRun): Promise<{
     if (asked.has(searchKey(query, page))) return [];
     const before = results.length;
     const known = candidates.length;
+    settled = known;
     await searchFor({ query, ...(page > 1 ? { page } : {}) }, false);
     await consider(results.slice(before));
     sayJunk();
@@ -2151,24 +2662,24 @@ export async function runOnline(run: IntentRun): Promise<{
      * that has ingredient lines (review): on one without, the model's word
      * stands, so the code never marks a miss it cannot see. 62e (De3): on
      * every such page, whether or not another page lists it. */
-    const checked = weighing
-      ? checkedConstraints(must)
-      : new Map<number, string[]>();
+    const checked = weighing ? checks : new Map<number, MustCheck>();
     const readable = (candidate: OnlineCandidate) =>
       (candidate.lines?.length ?? 0) > 0;
     const meetsOf = (candidate: OnlineCandidate, meets: number[]) => {
       /* 62e review (De3-1): a line that names it only in a compound or
-       * a paste ("peanut butter", "tomato paste") leaves the model's word. */
+       * a paste ("peanut butter", "tomato paste") leaves the model's word.
+       * 62f (Df1, Df2): so do the other checks' "unsure" — a bought dough
+       * "or homemade" on one line, lines with no letters. */
       const base = readable(candidate)
         ? meets
             .filter(
               (index) =>
                 !checked.has(index) ||
-                ingredientVerdict(candidate, checked.get(index)!) === "unsure",
+                checked.get(index)!(candidate) === "unsure",
             )
             .concat(
               [...checked]
-                .filter(([, alternatives]) => pageUses(candidate, alternatives))
+                .filter(([, check]) => check(candidate) === "uses")
                 .map(([index]) => index),
             )
             .filter((index, at, all) => all.indexOf(index) === at)
@@ -2189,10 +2700,7 @@ export async function runOnline(run: IntentRun): Promise<{
      * label shows missing a nutrient number. */
     const missesChecked = (candidate: OnlineCandidate) =>
       (readable(candidate) &&
-        [...checked.values()].some(
-          (alternatives) =>
-            ingredientVerdict(candidate, alternatives) === "lacks",
-        )) ||
+        [...checked.values()].some((check) => check(candidate) === "lacks")) ||
       must.some((_, index) => labelVerdict(index, candidate)?.meets === false);
     order = [
       ...picks.map((pick) => ({
@@ -2215,9 +2723,8 @@ export async function runOnline(run: IntentRun): Promise<{
      * weighing too, not only when choosing — a check orders its pages. */
     if (checked.size > 0) {
       const named = (candidate: OnlineCandidate) =>
-        [...checked.values()].filter((alternatives) =>
-          pageUses(candidate, alternatives),
-        ).length;
+        [...checked.values()].filter((check) => check(candidate) === "uses")
+          .length;
       order = order
         .map((entry, index) => ({
           entry,
@@ -2234,19 +2741,22 @@ export async function runOnline(run: IntentRun): Promise<{
    * misses (a first search still offers a close pick: 53e). A page the pick
    * judged meets what it said (as `meetsOf` read it); an unjudged one — the
    * backfill, a stand-in, a video — only what its own ingredient lines
-   * show of a wish read in code (`constraintIngredients`, Dg5), so a wish
-   * the code can't read ("makes the dough from scratch") leaves it out. */
+   * show of a wish read in code (`mustChecks`: an ingredient, Dg5; 62f's
+   * dough made from scratch and chili as an ingredient), so a wish the code
+   * can't read ("a crispy coating") leaves it out. */
   const unfit: NonNullable<OnlineOutcome["unfit"]> = [];
   const fitsWishes = (candidate: OnlineCandidate, meets?: number[]) => {
     const missing = wishes.filter((index) => {
       if (meets) return !meets.includes(index);
       /* 58h (Dh1): a nutrient number the page's own label meets. */
       if (labelVerdict(index, candidate)?.meets) return false;
-      const alternatives = constraintIngredients(must[index]);
+      /* 62f: any must read in code — a dough made from scratch, chili as
+       * an ingredient — as well as a one-word ingredient. */
+      const check = checks.get(index);
       return !(
-        alternatives &&
+        check &&
         (candidate.lines?.length ?? 0) > 0 &&
-        pageUses({ lines: candidate.lines }, alternatives)
+        check({ lines: candidate.lines }) === "uses"
       );
     });
     if (missing.length === 0) return true;

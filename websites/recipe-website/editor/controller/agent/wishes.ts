@@ -965,6 +965,104 @@ export function askBoundMust(
   );
 }
 
+/** 62f (Df2): a bound item's framing of what it is in the dish: "as an ingredient". */
+const ITEM_FRAMING =
+  /\s+as\s+(?:an?\s+|the\s+)?(?:main\s+|key\s+)?ingredients?\b.*$|\s+ingredients?\s*$/;
+
+/** 62f review: a bound item that rules a food out ("with no chicken"). */
+const BOUND_NEGATION = /\b(?:no|not|nor|never|without)\b/i;
+
+/**
+ * 62f review: words of a food that say how it comes, not what it is — "uses
+ * chili" already names "leftover chili" (as `matchWords` stems them).
+ */
+const HOW_IT_COMES = new Set(
+  "leftover leftovers cooked canned extra remaining day-old"
+    .split(" ")
+    .flatMap((word) => [word, stemWord(word)]),
+);
+
+/** Words that frame a food in a wish rather than name it ("uses X"). */
+const WISH_FRAMING = new Set(
+  "use uses using used with made contain contains containing ingredient ingredients"
+    .split(" ")
+    .flatMap((word) => [word, stemWord(word)]),
+);
+
+/** A food's words without how it comes; all of them when that is all. */
+function coreOf(words: readonly string[]): string[] {
+  const core = words.filter((word) => !HOW_IT_COMES.has(word));
+  return core.length > 0 ? core : [...words];
+}
+
+/**
+ * 62f (Df2): the ask's own food, when it binds the subject to the recipe —
+ * "Find 3 recipes … that use leftover chili as an ingredient, like chili
+ * mac …" (case x), "croquette recipes with potatoes" read as the subject
+ * "potato croquettes" (case k2) — as a must "uses <it>", by the ask
+ * (60b's patterns, `boundLists`): the model's read named only the dishes
+ * of the examples (all nice), so nothing held a pick to the chili. Added
+ * for each bound item that is one thing (not a choice: Db9), not about the
+ * set (`aboutTheSet`), not negated ("with no chicken": 62f review), whose
+ * words are all the subject's, and that no wish already names — by its
+ * core words, how it comes aside ("uses chili" names "leftover chili":
+ * `HOW_IT_COMES`); never past `WISHES_MAX`.
+ */
+export function subjectBoundMust(
+  list: readonly Wish[],
+  ask: string,
+  subject: string,
+  { aboutTheSet }: { aboutTheSet?: (text: string) => boolean } = {},
+): Wish[] {
+  const own = new Set(matchWords(subject));
+  const out = [...list];
+  if (own.size === 0) return out;
+  const ids = new Set(out.map((wish) => wish.id));
+  for (const groups of boundLists(ask)) {
+    for (const group of groups) {
+      if (group.alternatives.length !== 1) continue;
+      if (aboutTheSet?.(group.item)) continue;
+      /* 62f review: "recipes with no chicken" binds no "uses no chicken". */
+      if (BOUND_NEGATION.test(group.item)) continue;
+      const text = group.alternatives[0]
+        .replace(ITEM_FRAMING, "")
+        .replace(/^\s*(?:a|an|the|some)\s+/, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      const words = matchWords(text);
+      if (words.length === 0 || !words.every((word) => own.has(word))) {
+        continue;
+      }
+      const core = coreOf(words);
+      /* A wish names this food only when, its framing aside ("uses",
+       * "with"), its core is the same food: "uses chili" names "leftover
+       * chili", but "chili mac" (an example dish) does not (62f CI). */
+      const named = out.some((wish) => {
+        const have = coreOf(matchWords(wish.text)).filter(
+          (word) => !WISH_FRAMING.has(word),
+        );
+        return (
+          have.length > 0 &&
+          have.length === core.length &&
+          core.every((word) => have.includes(word))
+        );
+      });
+      if (named || out.length >= WISHES_MAX) continue;
+      let n = out.length + 1;
+      while (ids.has(`w${n}`)) n += 1;
+      ids.add(`w${n}`);
+      out.push(
+        makeWish(`uses ${text}`.slice(0, WISH_TEXT_MAX), {
+          id: `w${n}`,
+          kind: "must",
+          by: "ask",
+        }),
+      );
+    }
+  }
+  return out;
+}
+
 /**
  * A chip's Must toggled by the person (58h review): its kind flipped, and
  * the chip theirs from then on (`by: "you"`, as an edit makes it), so a
