@@ -55,6 +55,7 @@ import type {
   EditResult,
   FileAtResult,
   FillResult,
+  FillGroupsResult,
   GitWriteResult,
   GitLogResult,
   GroupDeleteResult,
@@ -519,6 +520,13 @@ export function createHttpBackend({
             ...(options.model ? { model: options.model } : {}),
           },
         },
+      );
+    },
+    fillGroups(slug, options = {}) {
+      return call<FillGroupsResult>(
+        "POST",
+        `/api/recipe/${encodeURIComponent(slug)}/groups`,
+        { body: { ...(options.model ? { model: options.model } : {}) } },
       );
     },
     gramsForRecipe(slug, options = {}) {

@@ -38,6 +38,7 @@ import type {
   InspectListResult,
 } from "../curation/importList";
 import type { FillResult } from "../curation/fillRecipe";
+import type { FillGroupsResult, GroupsDraft } from "../curation/fillGroups";
 import type { LinkedScanResult } from "../curation/linkedImport";
 import type { FormLinkedMode } from "../curation/linkedMode";
 import type { NutritionBackfillResult } from "../curation/nutritionBackfill";
@@ -269,6 +270,22 @@ export type JobSpec =
       noClaude?: true;
     })
   /**
+   * 62n: "Add groups from the source" — the source page's ingredient and
+   * step groups, read from its recipe card by code, else the model groups
+   * the recipe's own lines from the page's text. Over the stored recipe
+   * (`slug`, with the corpus: `recipes fill --groups`) or the lines a form
+   * holds (`draft`: the edit page, the new-recipe form). Writes nothing.
+   */
+  | (Partial<CorpusSpec> & {
+      kind: "fill-groups";
+      slug?: string;
+      draft?: GroupsDraft;
+      /** 61b: Auto, Local or Claude for the model's part; unset, Settings' default. */
+      model?: ModelChoice;
+      /** 61b review (Db10): a read-scoped token asked — never the Claude API. */
+      noClaude?: true;
+    })
+  /**
    * The model looks for alternatives in a recipe's steps (46f): the edit
    * page's "Look for alternatives with the model". The steps as the form
    * holds them, as an outline (`choiceOutline`); one model call, nothing
@@ -402,6 +419,7 @@ export interface JobResults {
   "git-sync": SyncResult;
   agent: AgentJobResult;
   fill: FillResult;
+  "fill-groups": FillGroupsResult;
   choices: DetectChoicesResult;
   grams: GramsModelResult;
   nutrition: NutritionModelResult;
@@ -680,6 +698,25 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
       job,
     );
   },
+  async "fill-groups"(spec, { ctx, job }) {
+    const { fillGroups, readGroups } = await import("../curation/fillGroups");
+    if (spec.draft) return readGroups(spec.draft, {}, job);
+    if (!spec.slug || !spec.contentDirectory) {
+      throw new Error("fill-groups needs a draft, or a slug and its corpus.");
+    }
+    return fillGroups(
+      contextFor(
+        {
+          contentDirectory: spec.contentDirectory,
+          ...(spec.author ? { author: spec.author } : {}),
+        },
+        ctx,
+      ),
+      spec.slug,
+      {},
+      job,
+    );
+  },
   async choices(spec, { job }) {
     const { detectChoices } = await import("../llm/detectChoices");
     return detectChoices(spec.name, spec.outline, { job });
@@ -919,6 +956,10 @@ export function jobLabel(spec: JobSpec): string {
         : `read ${spec.limit ?? 40} source pages' nutrition labels (dry run)`;
     case "fill":
       return `fill ${spec.slug} from its source${spec.estimate === false ? " (no estimate)" : ""}${spec.uses === false ? " (no uses)" : ""}`;
+    case "fill-groups":
+      return spec.slug
+        ? `add groups to ${spec.slug} from its source`
+        : `add groups from ${shortUrl(spec.draft?.url ?? "")}`;
     case "choices":
       return `look for alternatives in ${spec.slug}`;
     case "grams":
@@ -1140,6 +1181,13 @@ export function taskModelAsk(
     model ?? (backend === "claude" ? "claude" : undefined);
   switch (spec.kind) {
     case "fill":
+      return {
+        task: "fill",
+        choice: spec.model,
+        ...(spec.noClaude ? { noClaude: true } : {}),
+      };
+    /* 62n: the fill's model reads the groups the card does not give. */
+    case "fill-groups":
       return {
         task: "fill",
         choice: spec.model,

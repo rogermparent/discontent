@@ -48,6 +48,7 @@ import { detectHeading } from "../../../util/detectHeading";
 import type { Ingredient } from "../../../controller/types";
 import { useRecipeForm } from "../formContext";
 import { useStableKeys } from "../stableKeys";
+import { GroupsMarkBar } from "../groupsMark";
 import { FormSection } from "../RecipeFormFrame";
 import { SelectInput } from "@discontent/component-library/components/Form/inputs/Select";
 import {
@@ -965,6 +966,8 @@ export function IngredientsSection({
       aside={aside}
       errors={errors}
     >
+      {/* 62n: groups added from the source, until kept or undone. */}
+      <GroupsMarkBar part="ingredients" />
       {mode === "text" ? (
         <>
           <IngredientsText lines={lines} onLines={setLines} />

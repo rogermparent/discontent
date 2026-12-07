@@ -51,6 +51,7 @@ import type {
   FillOptions,
   FillResult,
 } from "../../controller/curation/fillRecipe";
+import type { FillGroupsResult } from "../../controller/curation/fillGroups";
 import type {
   LinkedScanOptions,
   LinkedScanResult,
@@ -162,6 +163,7 @@ export type {
   ShoppingAskStart,
   FillOptions,
   FillResult,
+  FillGroupsResult,
   HolidayGetResult,
   HolidayListResult,
   HolidayOptions,
@@ -432,6 +434,20 @@ export interface CuratorBackend {
     },
     run?: SeatRun,
   ): Promise<FillResult>;
+  /**
+   * 62n: "Add groups from the source" for a stored recipe, written nowhere:
+   * the groups its source page's card gives (else the model's grouping of
+   * its own lines), laid on its lines as structure only, and the patch
+   * `updateRecipe` takes. `usage` when it has no source page.
+   */
+  fillGroups(
+    slug: string,
+    options?: {
+      /** 61b: Auto, Local or Claude; unset, Settings' "AI model for other tasks". */
+      model?: ModelChoice;
+    },
+    run?: SeatRun,
+  ): Promise<FillGroupsResult>;
   /**
    * 51f: the recipe's lines given grams in the house form — a pasted list,
    * then the gram bank; one update (one commit), or none with `dryRun`.

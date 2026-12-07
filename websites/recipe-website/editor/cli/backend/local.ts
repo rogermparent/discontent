@@ -312,6 +312,19 @@ export function createLocalBackend({
         run,
       );
     },
+    /* 62n: reads the recipe and its source, writes nothing — no identity. */
+    async fillGroups(slug, options = {}, run) {
+      const { corpusOf } = await import("../../controller/jobs/kinds");
+      return runSeat(
+        {
+          kind: "fill-groups",
+          ...corpusOf(ctx),
+          slug,
+          ...(options.model ? { model: options.model } : {}),
+        },
+        run,
+      );
+    },
     /* 50e: a dry run reads pages and writes nothing — no identity then. */
     async scanLinked(options = {}, run) {
       if (!options.dryRun) await guard();
