@@ -31,6 +31,8 @@ import { parseInput } from "recipe-editor/controller/curation/schema";
 import { ask } from "recipe-editor/controller/ask/ask";
 import { ASK_QUESTION_MAX } from "recipe-editor/controller/ask/answer";
 import { MODEL_CHOICES } from "recipe-editor/controller/llm/modelChoice";
+import { withChosenModel } from "recipe-editor/controller/llm/agentContext";
+import { chosenOf, decisionAfter } from "recipe-editor/controller/llm/aiModels";
 import {
   claudeScopeRule,
   decideTaskModel,
@@ -60,19 +62,22 @@ export async function POST(request: Request) {
       },
       { signal: request.signal },
     );
-    const answer = await ask(
-      { contentDirectory: ctx.contentDirectory },
-      question,
-      {
+    const asking = () =>
+      ask({ contentDirectory: ctx.contentDirectory }, question, {
         signal: request.signal,
         /* A decision of no model (a read token on a Claude-only editor)
          * asks none — not `llmConfig()`'s Claude (Db10). */
         ...(decision ? { config: decision.config ?? null } : {}),
-      },
-    );
-    return Response.json(
-      decision ? { ...answer, modelUsed: modelUsedOf(decision) } : answer,
-    );
+      });
+    if (!decision) return Response.json(await asking());
+    /* 62b: Auto's local model, should the GPU have no room for it at the
+     * load, answers with Claude instead (or the plain search says why). */
+    const chosen = chosenOf(decision);
+    const answer = await withChosenModel(chosen, asking);
+    return Response.json({
+      ...answer,
+      modelUsed: modelUsedOf(decisionAfter(decision, chosen)),
+    });
   } catch (error) {
     return errorResponse(error);
   }
