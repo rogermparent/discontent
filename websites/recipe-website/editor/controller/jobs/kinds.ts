@@ -1257,6 +1257,11 @@ async function withTaskModel<T>(
    * Claude; `modelUsed` says who answered after all. */
   const chosen = chosenOf(decision, job);
   const result = await withChosenModel(chosen, work);
+  /* 62n review 5: groups read from the page's card by code asked no
+   * model, so the result names none. */
+  if (spec.kind === "fill-groups" && !(result as FillGroupsResult).modelAsked) {
+    return result;
+  }
   return result && typeof result === "object" && !Array.isArray(result)
     ? (Object.assign({}, result, {
         modelUsed: modelUsedOf(decisionAfter(decision, chosen)),

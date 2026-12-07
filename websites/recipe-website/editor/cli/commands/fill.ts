@@ -27,7 +27,10 @@
 import { UsageError } from "../../controller/curation/errors";
 import { fieldList } from "recipe-website-common/components/Form/fillMarks";
 import { numberList } from "recipe-website-common/util/usesSuggestions";
-import { groupsStatusWords } from "recipe-website-common/util/lineGroups";
+import {
+  groupsStatusWords,
+  unmatchedWords,
+} from "recipe-website-common/util/lineGroups";
 import type {
   CuratorBackend,
   FillGroupsResult,
@@ -83,7 +86,12 @@ async function runGroups(
     throw new UsageError(`fill --groups does not take --${clash}.`);
   }
   const model = modelOption(options);
-  const read = await backend.fillGroups(slug, model ? { model } : {});
+  const answer = await backend.fillGroups(slug, model ? { model } : {});
+  /* A card read by code names no model, from any editor (62n review 5). */
+  const { modelUsed: _modelUsed, ...unnamed } = answer;
+  void _modelUsed;
+  const read: FillGroupsResult =
+    answer.groups?.how === "card" ? unnamed : answer;
   const out = stringOption(options, "out");
   if (out) await writeDraft(out, read.patch);
   const base = { ...read, groupsOnly: true as const };
@@ -114,17 +122,25 @@ async function runGroups(
   };
 }
 
-function formatGroups(result: FillGroupsCommandResult): string {
+export function formatGroups(result: FillGroupsCommandResult): string {
   const { groups } = result;
-  const unmatched = [
-    ...result.ingredients.unmatched,
-    ...result.steps.unmatched,
-  ];
   const moved = result.ingredients.moved || result.steps.moved;
   const hasPatch = Object.keys(result.patch).length > 0;
+  const unmatched = (
+    [
+      ["ingredients", result.ingredients],
+      ["steps", result.steps],
+    ] as const
+  ).flatMap(([part, laid]) => {
+    const words = unmatchedWords(laid);
+    return words ? [`${part} not matched to the source, ${words}`] : [];
+  });
   return [
     `${result.slug ?? "(draft)"} from ${result.url}`,
-    result.modelUsed ? modelUsedWords(result.modelUsed) : undefined,
+    /* A card read by code named no model (62n review 5). */
+    result.modelUsed && groups?.how !== "card"
+      ? modelUsedWords(result.modelUsed)
+      : undefined,
     groups
       ? groups.how === "card"
         ? `groups read from the page's card (${groups.by})`
@@ -132,9 +148,7 @@ function formatGroups(result: FillGroupsCommandResult): string {
       : undefined,
     groupsStatusWords("ingredients", result.ingredients),
     groupsStatusWords("steps", result.steps),
-    unmatched.length > 0
-      ? `not matched to the source (${moved ? "after the last group" : "left where they were"}): ${unmatched.join("; ")}`
-      : undefined,
+    ...unmatched,
     moved
       ? "the lines were moved under their groups: the recipe's order differed from the page's"
       : undefined,

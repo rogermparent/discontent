@@ -17,8 +17,9 @@
  *   group by group: a heading goes in before each group's first line, and a
  *   line that matched nothing stays where it is. Otherwise (the recipe's
  *   lines were reordered since) the placed lines move under their groups,
- *   in the recipe's order within each, and the unmatched ones follow the
- *   last group — said (`moved`, `unmatched`).
+ *   in the recipe's order within each; the unmatched ones before the first
+ *   placed line stay first, the others follow the last group — said
+ *   (`moved`, `unmatched`, `leading`).
  * - **Already grouped is left alone**: a list with a heading (steps: with a
  *   group) answers `already`.
  * - Too little matched (under half the lines, or fewer than two parts with
@@ -71,6 +72,12 @@ export interface GroupedPart<T> {
   total: number;
   /** The lines that matched no source line, as text. */
   unmatched: string[];
+  /**
+   * How many of `unmatched` (its first ones) came before the first placed
+   * line: when `moved`, they stay ahead of the first heading, the rest
+   * follow the last group.
+   */
+  leading: number;
   /** The placed lines were moved into their groups (see the module note). */
   moved: boolean;
 }
@@ -170,6 +177,17 @@ export function matchScore(line: string, source: string): number {
   return ownShare + sourceShare;
 }
 
+/** Each text's count among the earlier texts with its key (0, 1, …). */
+function occurrences(texts: readonly string[]): number[] {
+  const seen = new Map<string, number>();
+  return texts.map((text) => {
+    const key = lineKey(text);
+    const rank = seen.get(key) ?? 0;
+    seen.set(key, rank + 1);
+    return rank;
+  });
+}
+
 /** Which source group each line falls under (`undefined`: none matched). */
 function placeLines(
   lines: readonly string[],
@@ -178,20 +196,36 @@ function placeLines(
   const source = sections.flatMap((section, group) =>
     section.lines.map((text) => ({ text, group })),
   );
-  const pairs: { line: number; at: number; score: number }[] = [];
+  /* Each text's place among the texts that read the same: the k-th
+   * "1 egg" in the recipe pairs with the k-th on the page. */
+  const lineRank = occurrences(lines);
+  const sourceRank = occurrences(source.map((entry) => entry.text));
+  const pairs: {
+    line: number;
+    at: number;
+    score: number;
+    rank: number;
+  }[] = [];
   lines.forEach((line, index) => {
     source.forEach((entry, at) => {
       const score = matchScore(line, entry.text);
-      if (score > 0) pairs.push({ line: index, at, score });
+      if (score > 0) {
+        pairs.push({
+          line: index,
+          at,
+          score,
+          rank: Math.abs(lineRank[index] - sourceRank[at]),
+        });
+      }
     });
   });
-  /* Best first; between equals, the pair nearest its own place (a line
-   * twice — "1 egg" in the crust and the filling — goes in order). */
+  /* Best first; between equals, by occurrence (a line twice — "1 egg" in
+   * the crust and the filling — pairs first with first, second with
+   * second), then in order on both sides. Never by distance in the lists:
+   * lines the page doesn't have would shift it (62n review 1). */
   pairs.sort(
     (a, b) =>
-      b.score - a.score ||
-      Math.abs(a.line - a.at) - Math.abs(b.line - b.at) ||
-      a.line - b.line,
+      b.score - a.score || a.rank - b.rank || a.line - b.line || a.at - b.at,
   );
   const groups: (number | undefined)[] = lines.map(() => undefined);
   const taken = new Set<number>();
@@ -228,6 +262,11 @@ function layout(groups: readonly (number | undefined)[]): {
     });
     return { order, moved: false };
   }
+  /* The lines that matched nothing and came before the first placed one
+   * stay ahead of the first heading (62n review 1); the rest follow the
+   * last group. */
+  const first = groups.findIndex((group) => group !== undefined);
+  for (let line = 0; line < first; line++) order.push({ line });
   const used = [...new Set(placed)].sort((a, b) => a - b);
   for (const group of used) {
     order.push({ heading: group });
@@ -236,7 +275,7 @@ function layout(groups: readonly (number | undefined)[]): {
     });
   }
   groups.forEach((group, line) => {
-    if (group === undefined) order.push({ line });
+    if (group === undefined && line > first) order.push({ line });
   });
   return { order, moved: true };
 }
@@ -269,6 +308,7 @@ function groupPart<T>(
     placed: 0,
     total: real,
     unmatched: [],
+    leading: 0,
     moved: false,
   };
   if (real === 0) return { status: "empty", ...base };
@@ -284,6 +324,10 @@ function groupPart<T>(
   const unmatched = lines.flatMap((line, index) =>
     groups[index] === undefined && plainText(line) ? [plainText(line)] : [],
   );
+  const firstPlaced = groups.findIndex((group) => group !== undefined);
+  const leading = lines
+    .slice(0, Math.max(firstPlaced, 0))
+    .filter((line) => plainText(line)).length;
   /* Two groups with lines at least (two named ones, or the lines before
    * the page's first heading and a named one), and half the lines placed. */
   if (
@@ -291,7 +335,7 @@ function groupPart<T>(
     withLines.size < 2 ||
     ![...withLines].some((group) => headingName(named[group].name ?? ""))
   ) {
-    return { status: "no-match", ...base, placed, unmatched };
+    return { status: "no-match", ...base, placed, unmatched, leading };
   }
   const names = named.map((section) => headingName(section.name ?? ""));
   const { order, moved } = layout(groups);
@@ -310,6 +354,7 @@ function groupPart<T>(
     placed,
     total: real,
     unmatched,
+    leading,
     moved,
   };
 }
@@ -347,6 +392,7 @@ export function groupIngredients(
       placed: 0,
       total: lines.length,
       unmatched: [],
+      leading: 0,
       moved: false,
     };
   }
@@ -377,6 +423,7 @@ export function groupSteps(
       placed: 0,
       total: instructions.length,
       unmatched: [],
+      leading: 0,
       moved: false,
     };
   }
@@ -427,6 +474,28 @@ export function applySourceGroups(
     steps,
     changed: ingredients.status === "grouped" || steps.status === "grouped",
   };
+}
+
+/**
+ * Where the lines that matched nothing went, in a sentence's tail:
+ * "left where they were: a; b", or — moved — "kept ahead of the first
+ * group: a; after the last group: b".
+ */
+export function unmatchedWords(
+  part: Pick<GroupedPart<unknown>, "unmatched" | "leading" | "moved">,
+): string | undefined {
+  if (part.unmatched.length === 0) return undefined;
+  if (!part.moved) return `left where they were: ${part.unmatched.join("; ")}`;
+  const ahead = part.unmatched.slice(0, part.leading);
+  const after = part.unmatched.slice(part.leading);
+  return [
+    ahead.length > 0
+      ? `kept ahead of the first group: ${ahead.join("; ")}`
+      : undefined,
+    after.length > 0 ? `after the last group: ${after.join("; ")}` : undefined,
+  ]
+    .filter(Boolean)
+    .join("; ");
 }
 
 /** What a part's status says, for a summary line ("ingredients: …"). */

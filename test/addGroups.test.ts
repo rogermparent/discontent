@@ -16,6 +16,7 @@ import {
   groupIngredients,
   groupSteps,
   matchScore,
+  unmatchedWords,
   type SourceGroups,
 } from "../websites/recipe-website/common/util/lineGroups";
 import { createIngredient } from "../websites/recipe-website/common/util/parseIngredients";
@@ -28,6 +29,7 @@ import {
   groupLinesWithModel,
 } from "../websites/recipe-website/editor/controller/llm/groupLines";
 import { readGroups } from "../websites/recipe-website/editor/controller/curation/fillGroups";
+import { formatGroups } from "../websites/recipe-website/editor/cli/commands/fill";
 import type { ChatJsonResult } from "../websites/recipe-website/editor/controller/llm/client";
 
 const FIXTURES = resolve(__dirname, "fixtures/groups");
@@ -236,6 +238,101 @@ describe("lineGroups (62n)", () => {
     ]);
   });
 
+  it("pairs a line the page has twice by occurrence, first with first (review 1)", () => {
+    const sections = [
+      {
+        name: "For the crust",
+        lines: ["1 egg", "1 cup flour", "1/2 cup butter"],
+      },
+      {
+        name: "For the filling",
+        lines: ["1 egg", "1 cup sugar", "2 cups milk"],
+      },
+    ];
+    const ingredients = lines(
+      "kosher salt",
+      "pinch nutmeg",
+      "1 egg",
+      "1 cup flour",
+      "1/2 cup butter",
+      "1 egg",
+      "1 cup sugar",
+      "2 cups milk",
+    );
+    const grouped = groupIngredients(ingredients, sections);
+    expect(grouped.status).toBe("grouped");
+    expect(grouped.moved).toBe(false);
+    expect(grouped.list).toEqual([
+      ingredients[0],
+      ingredients[1],
+      { ingredient: "For the crust:", type: "heading" },
+      ingredients[2],
+      ingredients[3],
+      ingredients[4],
+      { ingredient: "For the filling:", type: "heading" },
+      ingredients[5],
+      ingredients[6],
+      ingredients[7],
+    ]);
+    expect(grouped.unmatched).toEqual(["kosher salt", "pinch nutmeg"]);
+    expect(grouped.leading).toBe(2);
+  });
+
+  it("pairs a line twice in one group in order (review 1)", () => {
+    const sections = [
+      { name: "Dough", lines: ["1 egg", "2 cups flour", "1 egg"] },
+      { name: "Glaze", lines: ["1 cup powdered sugar", "2 tbsp milk"] },
+    ];
+    const ingredients = lines(
+      "1 egg",
+      "2 cups flour",
+      "1 egg",
+      "1 cup powdered sugar",
+      "2 tbsp milk",
+    );
+    const grouped = groupIngredients(ingredients, sections);
+    expect(grouped.moved).toBe(false);
+    expect(grouped.list?.map((line) => line.ingredient)).toEqual([
+      "Dough:",
+      ingredients[0].ingredient,
+      ingredients[1].ingredient,
+      ingredients[2].ingredient,
+      "Glaze:",
+      ingredients[3].ingredient,
+      ingredients[4].ingredient,
+    ]);
+  });
+
+  it("keeps unmatched lines ahead of the first heading when lines move (review 1)", () => {
+    const ingredients = lines(
+      "kosher salt",
+      "3 large eggs",
+      "1 1/4 cups all-purpose flour",
+      "1/2 cup lemon juice",
+      "1/2 cup cold butter (cubed)",
+      "a pinch of saffron",
+    );
+    const grouped = groupIngredients(
+      ingredients,
+      cardGroups(page("wprm"))!.ingredients,
+    );
+    expect(grouped.moved).toBe(true);
+    expect(grouped.list?.map((line) => line.ingredient)).toEqual([
+      ingredients[0].ingredient,
+      "For the crust:",
+      ingredients[2].ingredient,
+      ingredients[4].ingredient,
+      "For the filling:",
+      ingredients[1].ingredient,
+      ingredients[3].ingredient,
+      ingredients[5].ingredient,
+    ]);
+    expect(grouped.leading).toBe(1);
+    expect(unmatchedWords(grouped)).toBe(
+      "kept ahead of the first group: kosher salt; after the last group: a pinch of saffron",
+    );
+  });
+
   it("gives the lines before the page's first heading no heading", () => {
     const ingredients = lines(
       "1 lb chicken thighs",
@@ -418,6 +515,8 @@ describe("readGroups (62n), the page given", () => {
     );
     expect(groupLines).not.toHaveBeenCalled();
     expect(result.groups?.how).toBe("card");
+    /* No model was asked: the job names none (review 5). */
+    expect(result.modelAsked).toBeUndefined();
     expect(result.ingredients.status).toBe("grouped");
     expect(result.steps.status).toBe("grouped");
     expect(result.patch.ingredients?.[0]).toEqual({
@@ -452,6 +551,7 @@ describe("readGroups (62n), the page given", () => {
     );
     expect(groupLines).toHaveBeenCalledTimes(1);
     expect(result.groups).toMatchObject({ how: "model", by: "stand-in model" });
+    expect(result.modelAsked).toBe(true);
     expect(result.ingredients.headings).toEqual([
       "For the apples",
       "For the topping",
@@ -518,5 +618,60 @@ describe("readGroups (62n), the page given", () => {
     expect(applied.ingredients.unmatched).toEqual(["the juice of four lemons"]);
     /* In place: after the eggs, inside the filling's group. */
     expect(applied.ingredients.list?.[6]).toBe(now[4]);
+  });
+});
+
+describe("recipes fill --groups' words (62n review 5)", () => {
+  const used = {
+    use: "local" as const,
+    model: "stand-in-model",
+    choice: "auto" as const,
+    from: "settings" as const,
+    why: "gpu-free",
+    reason: "GPU free — reading locally",
+  };
+  const base = {
+    groupsOnly: true as const,
+    written: false,
+    url: "https://example.com/recipe",
+    ingredients: {
+      status: "grouped" as const,
+      headings: ["For the crust", "For the filling"],
+      placed: 6,
+      total: 6,
+      unmatched: [],
+      leading: 0,
+      moved: false,
+    },
+    steps: {
+      status: "none" as const,
+      headings: [],
+      placed: 0,
+      total: 4,
+      unmatched: [],
+      leading: 0,
+      moved: false,
+    },
+    patch: {},
+  };
+
+  it("names no model for a card read by code", () => {
+    const words = formatGroups({
+      ...base,
+      groups: { how: "card", by: "WP Recipe Maker" },
+      modelUsed: used,
+    });
+    expect(words).toContain("groups read from the page's card");
+    expect(words).not.toContain("stand-in-model");
+  });
+
+  it("names the model that grouped the lines", () => {
+    const words = formatGroups({
+      ...base,
+      groups: { how: "model", by: "stand-in-model" },
+      modelUsed: used,
+      modelAsked: true,
+    });
+    expect(words).toContain("Read with the local model (stand-in-model)");
   });
 });

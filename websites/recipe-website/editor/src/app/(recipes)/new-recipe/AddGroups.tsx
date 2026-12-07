@@ -14,17 +14,20 @@
  * reworded, added or dropped), each list is marked in its section with
  * Keep and Undo, and nothing is saved until Save (or Create).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { hostnameLabel } from "recipe-website-common/util/hostnameLabel";
 import {
   groupsByWords,
   useGroups,
+  type GroupsPart,
+  type GroupsUndone,
 } from "recipe-website-common/components/Form/groupsMark";
-import type {
-  AppliedGroups,
-  GroupedPart,
-  SourceGroups,
+import {
+  unmatchedWords,
+  type AppliedGroups,
+  type GroupedPart,
+  type SourceGroups,
 } from "recipe-website-common/util/lineGroups";
 import type { FillGroupsResult } from "recipe-editor/controller/curation/fillGroups";
 import { UNSTORED_KEEP_MS } from "recipe-editor/controller/jobs/unstored";
@@ -59,6 +62,35 @@ function why(part: "ingredients" | "steps", grouped: GroupedPart<unknown>) {
 
 type Outcome = { groups: SourceGroups; applied: AppliedGroups };
 
+const PART_WORDS: Record<GroupsPart, { noun: string; title: string }> = {
+  ingredients: { noun: "ingredient", title: "Ingredients" },
+  instructions: { noun: "step", title: "Steps" },
+};
+
+/** "ingredient and step", "step". */
+function nounList(parts: readonly GroupsPart[]): string {
+  return parts.map((part) => PART_WORDS[part].noun).join(" and ");
+}
+
+/** What the summary's Undo did, in a sentence (62n review 2). */
+export function undoneWords(
+  undone: GroupsUndone,
+  kept: readonly GroupsPart[],
+): string {
+  if (undone.parts.length === 0) {
+    return "Nothing to undo: the groups were kept.";
+  }
+  return [
+    `Undone: the ${nounList(undone.parts)} groups are out again.`,
+    undone.orderKept.length > 0
+      ? `The ${nounList(undone.orderKept)} lines you changed since stay where the grouping put them.`
+      : undefined,
+    kept.length > 0 ? `The ${nounList(kept)} groups you kept stay.` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 export default function AddGroups({
   sourceUrl,
   atHand,
@@ -86,6 +118,17 @@ export default function AddGroups({
   >();
   const running = !!job && settled !== job;
   const host = hostnameLabel(sourceUrl) ?? sourceUrl;
+  /* 62n review 6: when the button or the summary goes away, focus goes to
+   * the summary, else the strip — once React has committed (the 55a
+   * counter-and-effect pattern, not a frame after an await). */
+  const sectionRef = useRef<HTMLElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const [focusTick, setFocusTick] = useState(0);
+  useEffect(() => {
+    if (focusTick === 0) return;
+    (summaryRef.current ?? sectionRef.current)?.focus();
+  }, [focusTick]);
+  const refocus = useCallback(() => setFocusTick((count) => count + 1), []);
 
   const lay = useCallback(
     (read: SourceGroups | undefined, result?: FillGroupsResult) => {
@@ -114,8 +157,16 @@ export default function AddGroups({
         return;
       }
       setOutcome({ groups: read, applied });
+      /* A job's end: focus waits on the strip since the start; bring it
+       * to the summary. Laid at once (at hand), start focuses it. */
+      if (
+        typeof document !== "undefined" &&
+        document.activeElement === sectionRef.current
+      ) {
+        refocus();
+      }
     },
-    [groups],
+    [groups, refocus],
   );
 
   const settle = useCallback(
@@ -189,6 +240,8 @@ export default function AddGroups({
     setMessage(undefined);
     setNotes([]);
     setOutcome(undefined);
+    /* The button goes away (running, or the summary in its place). */
+    refocus();
     if (atHand) {
       lay(atHand);
       return;
@@ -214,10 +267,22 @@ export default function AddGroups({
     }
   };
 
+  /* The lists the mark still holds: Keep on a bar takes its list out. */
+  const marked = (["ingredients", "instructions"] as const).filter(
+    (part) => !!groups.mark?.[part],
+  );
+  const settledAs = (how: "kept" | "undone") =>
+    (["ingredients", "instructions"] as const).filter(
+      (part) => groups.mark?.settled?.[part] === how,
+    );
+  const kept = settledAs("kept");
+  const undoneByBar = settledAs("undone");
+
   const undo = () => {
-    groups.undo();
+    const undone = groups.undo();
     setOutcome(undefined);
-    setMessage("Undone: the groups are out again.");
+    setMessage(undoneWords(undone, kept));
+    refocus();
   };
 
   const showButton = !running && !outcome;
@@ -231,12 +296,22 @@ export default function AddGroups({
       ).filter(([, part]) => part.status === "grouped")
     : [];
   const unmatched = applied
-    ? [...applied.ingredients.unmatched, ...applied.steps.unmatched]
+    ? (
+        [
+          ["ingredients", applied.ingredients],
+          ["steps", applied.steps],
+        ] as const
+      ).flatMap(([name, part]) => {
+        const words = unmatchedWords(part);
+        return words ? [`${name} — ${words}`] : [];
+      })
     : [];
   const moved = !!applied && (applied.ingredients.moved || applied.steps.moved);
 
   return (
     <section
+      ref={sectionRef}
+      tabIndex={-1}
       aria-label="Add groups from the source"
       className="flex flex-col gap-2 rounded-lg border border-border bg-card px-4 py-3 sm:px-5"
       data-testid="add-groups"
@@ -302,15 +377,21 @@ export default function AddGroups({
         />
       ) : null}
 
-      {message ? (
-        <p role="status" className="text-sm" data-testid="add-groups-message">
-          {message}
-        </p>
-      ) : null}
+      {/* The strip's one live region, mounted from the start so what it
+       * says is announced (62n review 6). */}
+      <p
+        role="status"
+        className={message ? "text-sm" : "sr-only"}
+        data-testid="add-groups-message"
+      >
+        {message}
+      </p>
 
       {outcome && applied ? (
         <div
-          role="status"
+          ref={summaryRef}
+          tabIndex={-1}
+          aria-label="Groups added"
           className="flex flex-wrap items-start gap-x-4 gap-y-2 rounded-r-md border-l-2 border-warning bg-muted px-3 py-2.5"
           data-testid="add-groups-summary"
         >
@@ -328,9 +409,7 @@ export default function AddGroups({
             </p>
             {unmatched.length > 0 ? (
               <p data-testid="add-groups-unmatched">
-                Not on the page, so{" "}
-                {moved ? "after the last group" : "left where they were"}:{" "}
-                {unmatched.join("; ")}.
+                Not on the page, so {unmatched.join("; ")}.
               </p>
             ) : null}
             {moved ? (
@@ -339,20 +418,43 @@ export default function AddGroups({
                 differed from the page&apos;s.
               </p>
             ) : null}
-            <p className="text-muted-foreground">
-              Marked in Ingredients and Steps — Keep or Undo there, then{" "}
-              {saveLabel}.
+            <p
+              className="text-muted-foreground"
+              data-testid="add-groups-marked"
+            >
+              {marked.length > 0
+                ? `Marked in ${marked
+                    .map((part) => PART_WORDS[part].title)
+                    .join(" and ")} — Keep or Undo there, then ${saveLabel}.`
+                : [
+                    kept.length > 0
+                      ? `Kept: the ${nounList(kept)} groups.`
+                      : undefined,
+                    undoneByBar.length > 0
+                      ? `Undone: the ${nounList(undoneByBar)} groups.`
+                      : undefined,
+                    kept.length > 0
+                      ? `${saveLabel} writes what you kept.`
+                      : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
             </p>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-9"
-            onClick={undo}
-          >
-            Undo
-          </Button>
+          {/* Only while a list is still marked: after Keep there is
+           * nothing for it to undo (62n review 2). */}
+          {marked.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-9"
+              aria-label={`Undo the ${nounList(marked)} groups added`}
+              onClick={undo}
+            >
+              Undo
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

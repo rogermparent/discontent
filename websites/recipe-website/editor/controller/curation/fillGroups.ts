@@ -62,8 +62,14 @@ export type GroupsPartSummary = Omit<GroupedPart<unknown>, "list">;
 export interface FillGroupsResult {
   /** The job that ran it: `recipes jobs show <job>` has its steps. */
   job?: string;
-  /** 61b: which model the job chose, and why (`withTaskModel`). */
+  /**
+   * 61b: which model the job chose, and why (`withTaskModel`) — only when
+   * the model was asked (`modelAsked`): a card read by code names none
+   * (62n review 5).
+   */
   modelUsed?: ModelUsed;
+  /** The model was asked to group the lines (its answer taken or not). */
+  modelAsked?: true;
   /** The stored recipe's slug (`recipes fill --groups`). */
   slug?: string;
   /** The page that was read (or would have been). */
@@ -161,6 +167,7 @@ export async function readGroups(
     throw new ImportError(`${pageUrl} answered HTTP ${page.status}.`);
   }
   const warnings: string[] = [];
+  let modelAsked = false;
   const card = cardGroups(page.html);
   let groups: SourceGroups | undefined =
     card && (card.ingredients || card.steps)
@@ -198,6 +205,7 @@ export async function readGroups(
   ) {
     const ask =
       groupLines ?? (await import("../llm/groupLines")).groupLinesWithModel;
+    modelAsked = true;
     const read = await ask(
       flatLines.map((line) => line.ingredient),
       pageText(page.html),
@@ -250,6 +258,7 @@ export async function readGroups(
         : {}),
     },
     ...(warnings.length > 0 ? { warnings } : {}),
+    ...(modelAsked ? { modelAsked: true as const } : {}),
   };
 }
 

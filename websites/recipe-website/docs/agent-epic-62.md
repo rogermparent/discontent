@@ -2493,9 +2493,12 @@ groupLines.ts`). With no ingredient list code can read (no card, no
     Maker); no line was changed."), Keep and Undo. A model's says the
     headings are the page's words, placed by the model — check them;
   - the strip's summary names the headings per list, the lines that
-    matched nothing (and where they went), and an Undo for both;
-  - an edit by hand drops the mark; Undo then takes out only the headings
-    it put in. Nothing is written until Create or Save (Dn6).
+    matched nothing (and where they went), and an Undo for the lists
+    still marked (none once both are kept or undone: it says which);
+  - an edit by hand hides the bar; the summary's Undo then takes out only
+    the headings it put in and puts the lines it moved back in their
+    order (a line changed since keeps its place, and it says so).
+    Nothing is written until Create or Save (Dn6).
 - **The CLI**: `recipes fill <slug> --groups [--dry-run] [--yes] [--model]
 [--out patch.json]` prints who read the groups, each list's headings or
   why none, the unmatched lines, and writes what the card gave (one
@@ -2524,8 +2527,9 @@ groupLines.ts`). With no ingredient list code can read (no card, no
   lines already run group by group, a heading goes in before each group's
   first line and a line that matched nothing stays where it is (inside
   the group around it). When the recipe's order differs from the page's,
-  the placed lines move under their groups and the unmatched ones follow
-  the last group; both are said. Placed needs half the lines and two
+  the placed lines move under their groups; the unmatched ones before
+  the first placed line stay ahead of the first heading and the rest
+  follow the last group; both are said. Placed needs half the lines and two
   groups with lines, else `no-match`.
 - **Dn5 — kept at import, not applied.** The card's groups ride with the
   reading so the form needs no second fetch, but they go in only on
@@ -2563,6 +2567,49 @@ recipe-website exec tsc --noEmit`: clean.
 - Playwright in Docker, `next dev`: `add-groups.spec` 2/2, the first
   flaky — the import's first run compiles before it answers, past 5 s;
   that wait is 30 s now.
+
+**Review fixes** (the review of `16c0a5b3`; no blockers):
+
+1. A line the page has twice ("1 egg" in the crust and the filling) pairs
+   by occurrence — the k-th in the recipe with the k-th on the page —
+   not by distance in the lists, which lines the page lacks shifted (a
+   leading "kosher salt" sent the first egg to the filling and moved the
+   salt under it). When lines do move, the unmatched ones before the
+   first placed line stay ahead of the first heading (`leading`); the
+   summary and the CLI say which went where (`unmatchedWords`).
+2. The summary's Undo shows only while a list is still marked, names
+   those lists, and its message says what it undid ("Undone: the step
+   groups are out again. The ingredient groups you kept stay."); with
+   both settled it says "Kept: … Undone: … Save writes what you kept."
+   The mark remembers how each list was settled (`settled`).
+3. Undo after a hand edit puts the lines a grouping moved back in their
+   order (`restoreOrder`: by identity, else an equal line; a line edited
+   since keeps its place, said).
+4. Edit as text keeps its own copy of the list: it is keyed on
+   `useGroupsRevision`, which changes whenever a grouping or its Undo
+   sets a list, so the next keystroke no longer drops the headings.
+5. A card read by code names no model: the job attaches `modelUsed` to a
+   `fill-groups` result only when the model was asked (`modelAsked`), and
+   the CLI ignores it for a card from any editor.
+6. One live region (the strip's message, mounted from the start); the
+   summary and the bars are not live (the bars are labelled groups).
+   Focus goes to the summary (else the strip) when the button goes on
+   start or the summary's Undo, and to the section's heading when a
+   bar's Keep or Undo takes the bar away — after React commits (55a's
+   counter and effect).
+7. Overlap with 62l/62m: only this doc conflicted (62l merged first, its
+   section kept before this one). 62m's form draft does not call
+   `withSourceGroups`, so a batch's draft opened on the form costs one
+   extra fetch on "Add groups from the source" — harmless, no change.
+
+Tests: `test/addGroups.test.ts` (a line twice across groups and within
+one, unmatched lines kept ahead when lines move, `modelAsked`, the CLI's
+words for a card and a model) and `test/addGroupsForm.test.tsx` (the
+real form with the card's groups at hand: the summary's Undo after a
+Keep and after both, Undo after a hand edit, Edit as text past a
+keystroke and back, one live region and where focus goes,
+`restoreOrder`). `add-groups.spec` checks the summary once both bars are
+settled.
 
 **Trap** — a step row has an `instructions[i].name` input as a group
 does. A spec tells a group by its nested

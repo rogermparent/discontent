@@ -198,6 +198,11 @@ test.describe("Add groups from the source (62n)", () => {
       .getByRole("button", { name: "Undo the steps groups" })
       .click();
     await expect(page.getByTestId("groups-mark-instructions")).toHaveCount(0);
+    /* Both lists settled: the summary says how, with nothing to undo. */
+    await expect(page.getByTestId("add-groups-marked")).toHaveText(
+      "Kept: the ingredient groups. Undone: the step groups. Save writes what you kept.",
+    );
+    await expect(summary.getByRole("button")).toHaveCount(0);
     await expect(
       form.locator('[name="instructions[0].instructions[0].text"]'),
     ).toHaveCount(0);
