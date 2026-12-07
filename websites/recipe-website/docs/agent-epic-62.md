@@ -860,7 +860,8 @@ v and x are the cases (and k when search is up).
   (with its qualifier on that line) and, for a risen dough, on no
   leavening line; carlsbadcravings' next line, "OR 1 Recipe Homemade
   Pizza Dough", is a line of its own and rescues nothing (its dough is
-  another recipe, with no yeast on this page). The leavening rule is
+  another recipe, with no yeast on this page). _Amended by Dh1 (62h):
+  that line now meets the must._ The leavening rule is
   only for pizza, bread and their kin: a pie crust or pastry from scratch
   has none, so there only a bought line is read and the rest stays
   "unsure". "Sourdough starter" and "levain" count as leavening beside
@@ -936,7 +937,9 @@ files (701/701). The full suite and Playwright are CI's.
 - f01: a "from scratch" dough ask leaves out a page whose ingredients buy
   the dough (refrigerated, a tube, a package) or, for pizza and bread,
   name no yeast, baking powder or self-rising flour — even when the page
-  links a homemade-dough recipe on another line.
+  links a homemade-dough recipe on another line. **Changed by 62h**
+  (Roger, 2026-12-07: "Linked homemade dough should count"): a line
+  naming or linking the dough's own recipe meets the must (Dh1).
 - f02: when an ask says "recipes that use leftover chili" (or "croquettes
   with potatoes" folded into the dish), that food becomes a must of its
   own, shown as a chip.
@@ -1071,6 +1074,135 @@ values the tests pin.
   only helps when the pick wasn't saved.
 - Open: a follow-up keeps the one-dish-once rule, so case v's follow-up
   holds one pizza pinwheel even when three pages make their own dough.
+
+## 62h — A linked homemade dough counts as making the dough
+
+Roger's answer on the 62 confirm page, f01 (2026-12-07): **Change —
+"Linked homemade dough should count."** Under Df1 a "from scratch" dough
+must left out carlsbadcravings' Pepperoni Pizza Pinwheels (case v), whose
+lines are "13 oz. pkg. refrigerated pizza dough" and "OR 1 Recipe
+Homemade Pizza Dough (prepared through step 4\*)" — a line that links
+Carlsbad's own dough recipe.
+
+### Results
+
+Branch `agent/62h-linked-dough`. Code in `online.ts` (the check),
+`inspect.ts` (the links on a read) and `agentMeasure.ts` (the scorer);
+tests in `test/curatorOnlineMusts.test.ts` and `test/curatorCases.test.ts`.
+No new case: v is the case, with `orRecipeOf` added.
+
+**What changed**
+
+- **A line naming the dough's own recipe makes the dough (Dh1).**
+  `scratchDoughVerdict` says **uses** first when a line names a homemade
+  dough, crust or pastry recipe (`doughRecipeLine`), whatever else the
+  lines buy and with no leavening on the page (the dough's recipe has it).
+  The line's item — up to its first comma, parenthesis, colon, dash or
+  "for" / "to", with 62f's "for the … dough" struck — must name a dough,
+  crust, pastry or pie shell, and the line must name a recipe for it
+  (`DOUGH_RECIPE`: "1 Recipe Homemade Pizza Dough", "1 recipe for pie
+  crust", "my pizza dough recipe", "(recipe linked)", "(see recipe
+  below)", "or use my homemade pie crust recipe"; never "this recipe" or
+  "see recipe notes"), link one (Dh2), or, on a line that buys no dough,
+  call it one's own or homemade (`OWN_DOUGH_NAMED`: "1 batch of my pizza
+  dough", "Homemade Pie Crust", "from-scratch pizza dough"). So
+  carlsbadcravings' lines meet both of case v's musts ("makes the pizza
+  dough from scratch", "no store-bought dough"), and "1 Recipe Homemade
+  Pizza Dough" meets them with no link. A page that only buys its dough
+  still lacks them; "1 lb pizza dough, store-bought or homemade" and "1
+  refrigerated pie crust (or homemade)" stay Df1-1's "unsure".
+- **A read carries its lines' links (Dh2).** `page_inspect` (`inspectUrl`)
+  now returns `linked`: the page's linked recipes as an import finds them
+  (50e's `findLinkedRecipes`, through `withLinkedLinks`), each with the
+  ingredient line it sits on. The online plan puts them on its reads
+  (`draftLineLinks`: `OnlineCandidate.links`, `CheckedPage.links`), and a
+  link on a dough line whose words or address name a dough, crust or
+  pastry and nothing bought counts as that dough's recipe — Sally's pecan
+  pie's "1 unbaked Flaky Pie Crust (what I used) or All Butter Pie Crust\*",
+  linked to `/baking-basics-homemade-buttery-flaky-pie-crust/`, meets
+  "homemade pie crust" (without the link: "unsure"); a bare "1 lb pizza
+  dough" linked to the site's dough recipe meets case v's musts. A link
+  written into a line ("[Homemade Pie Crust](…)") counts too. The local
+  model's view of `page_inspect` keeps `linked` (the online plan reads
+  that view on a qwen run).
+- **The scorer agrees (case v).** New-imports cases take `orRecipeOf`
+  (only with `mustUse`): an import meets `mustUse` too when a line names a
+  recipe of one of those words (`linesNameRecipeOf`: with "recipe", a
+  link written into the line whose words or address name it — a dry run's
+  followed link, "[Easy Pizza Dough](/recipe/easy-pizza-dough)" — or
+  "my", "our" or "homemade" before it on a line that buys nothing). Case
+  v has `orRecipeOf: ["dough", "crust"]`; its miss note reads "…, nor a
+  recipe of its “dough” or “crust”". Its `good` text and second
+  `unscored` line say so. The scorer's rule is its own, not the curator's
+  code.
+
+**Decisions**
+
+- **Dh1 (Roger, f01; amends Df1)** — a line that names or links the
+  dough's own recipe meets a scratch-dough must, beside a bought
+  alternative on another line or the same one, and stands in for the
+  leavening rule. A bare "or homemade" with no recipe, link, "my" or
+  "our" on a line that buys the dough is still Df1-1's choice ("unsure",
+  the judge's word): the page names no dough to make. "Homemade" counts
+  only before the dough ("homemade pizza dough"), never after it ("pizza
+  dough, homemade or store-bought"), and only on a line that buys none.
+- **Dh2** — the links come from `page_inspect` itself (the reading's lines
+  are plain text), so every surface's inspect result gains `linked` when
+  the page links a recipe; nothing else in the result changes, and it
+  costs one more parse of the page's HTML. A link to a page whose words
+  or address name something bought ("best-store-bought-pizza-dough") is
+  no recipe of the dough.
+
+**Linked follow on import (the nice-to-have).** Nothing to build: when
+the page's "OR 1 Recipe Homemade Pizza Dough" line carries its link (the
+brief says it does), `findLinkedRecipes` takes it as that line's linked
+recipe (same site: always — a `tsx` check on a WPRM-shaped card gave
+`line: 1, where: "ingredient"`), so importing the pinwheels offers or
+follows Carlsbad's dough recipe as 50e/62a do. `matchLinkedLines` then
+links the bought line above it ("1 13 oz. pkg. refrigerated pizza dough")
+to the same recipe by name too (see Open).
+
+**Tests.** `test/curatorOnlineMusts.test.ts`, 7 new in "62h": the
+carlsbadcravings lines meet both of v's musts; "1 Recipe Homemade Pizza
+Dough" with no link or yeast meets them; Sally's linked crust meets
+"homemade pie crust" (and "unsure" without the link), "Homemade Pie
+Crust" plain or as a written link; a page that only buys still lacks
+(and a link to a bought dough is none); `doughRecipeLine` on 21 lines;
+`draftLineLinks` by index; and a whole run of case v's ask and
+follow-up on a stand-in search and model, where a bare "1 lb pizza
+dough" linked in a WPRM card to its dough recipe is read through
+`page_inspect` and held, the tube page left out, scored by case v. 62f's
+"lacks" test now uses carlsbadcravings' lines without the homemade line,
+and 62g's Recipe Critic page too. `test/curatorCases.test.ts`: case v's
+`orRecipeOf`, carlsbadcravings and a followed link passing its scorer, a
+tube page failing it, `linesNameRecipeOf`, and `orRecipeOf` refused
+without `mustUse`.
+
+**Gates run locally** (MemAvailable ≥ 7.8 GB, through `heavy.sh`):
+`pnpm --filter recipe-editor typecheck` clean; vitest on
+`curatorOnlineMusts`, `curatorCases`, `curatorOnlineFollow`,
+`curatorOnlinePicks`, `curatorOnlineReads`, `curatorOnlineSearch`,
+`curatorIntents`, `curatorAutoApprove`, `curatorSearchFallback`,
+`agentLocal`, `importReading`, `linkedImport`, `linkedRecipes`,
+`curation`, `importList`, `pageNutritionWrites`, `multiRecipe` and
+`urlGuard` (579/579). The full suite, the export `tsc` and Playwright are
+CI's.
+
+**Roger to confirm**
+
+- h01: a "from scratch" dough ask now keeps a page that buys its dough on
+  one line and names or links its own dough recipe on another ("OR 1
+  Recipe Homemade Pizza Dough"), or links a crust recipe on its crust
+  line (Sally's "Flaky Pie Crust").
+- h02: a line that offers only "store-bought or homemade" dough, with no
+  recipe named or linked, is still left to the judge.
+
+**Open**
+
+- An import of carlsbadcravings' pinwheels links both dough lines to the
+  followed dough recipe — the "OR 1 Recipe …" line by its link and the
+  bought "13 oz. pkg." line by name (`matchLinkedLines`, 50e). Linking
+  the bought alternative too is 50e's rule, unchanged here.
 
 ## 62d — The confirm-page answers
 

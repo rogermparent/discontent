@@ -21,6 +21,7 @@ import {
   groupItemServings,
   groupItemSlug,
   ingredientLines,
+  linesNameRecipeOf,
   linesUse,
   mentionsSlug,
   parseCases,
@@ -1314,6 +1315,7 @@ describe("case v: a follow-up to an online run searches again (57d)", () => {
       ...(v.minCount !== undefined ? { minCount: v.minCount } : {}),
       ...(v.distinct ? { distinct: true } : {}),
       ...(v.mustUse ? { mustUse: v.mustUse } : {}),
+      ...(v.orRecipeOf ? { orRecipeOf: v.orRecipeOf } : {}),
       earlier: proposedUrls(parent),
     });
 
@@ -1330,6 +1332,8 @@ describe("case v: a follow-up to an online run searches again (57d)", () => {
         "self-rising flour",
         "self-raising flour",
       ],
+      /* 62h (Roger's f01): or a line naming its dough's own recipe. */
+      orRecipeOf: ["dough", "crust"],
     });
     /* Only a follow-up case has the field. */
     expect(cases.find((entry) => entry.id === "e")).not.toHaveProperty(
@@ -1382,7 +1386,7 @@ describe("case v: a follow-up to an online run searches again (57d)", () => {
     );
     expect(again.matched).toBe(false);
     expect(again.notes).toEqual([
-      "Pepperoni Pizza Pinwheels: its ingredients name no “yeast” or “baking powder” or “self-rising flour” or “self-raising flour”",
+      "Pepperoni Pizza Pinwheels: its ingredients name no “yeast” or “baking powder” or “self-rising flour” or “self-raising flour”, nor a recipe of its “dough” or “crust”",
       "Pepperoni Pizza Pinwheels: the earlier run proposed it already",
     ]);
   });
@@ -1404,5 +1408,79 @@ describe("case v: a follow-up to an online run searches again (57d)", () => {
       matched: true,
       notes: [],
     });
+  });
+
+  it("passes a page that names its dough's own recipe beside a bought one (62h, Roger's f01)", () => {
+    /* carlsbadcravings' Pepperoni Pizza Pinwheels, as case v's runs read
+     * them: a package of dough, or Carlsbad's own dough recipe. */
+    const carlsbad = withLines(
+      "https://carlsbadcravings.com/pepperoni-pizza-pinwheels/",
+      "Pepperoni Pizza Pinwheels",
+      [
+        "1 13 oz. pkg. refrigerated pizza dough",
+        "OR 1 Recipe Homemade Pizza Dough (prepared through step 4*)",
+        "2 cups marinara sauce",
+      ],
+    );
+    /* A dry run's line once its linked recipe is followed (50e). */
+    const linked = withLines(
+      "https://www.example.test/spinach-feta-pizza-rolls",
+      "Spinach Feta Pizza Rolls",
+      ["1 [Easy Pizza Dough](/recipe/easy-pizza-dough)", "1 cup mozzarella"],
+    );
+    expect(score(transcript([carlsbad, linked]))).toEqual({
+      matched: true,
+      notes: [],
+    });
+    /* A page that only buys it still fails. */
+    const tube = score(
+      transcript([
+        withLines("https://www.example.test/tube-pinwheels", "Tube Pinwheels", [
+          "1 tube refrigerated pizza dough",
+          "1 cup mozzarella",
+        ]),
+      ]),
+    );
+    expect(tube.notes).toEqual([
+      "Tube Pinwheels: its ingredients name no “yeast” or “baking powder” or “self-rising flour” or “self-raising flour”, nor a recipe of its “dough” or “crust”",
+    ]);
+  });
+
+  it("reads a recipe of the dough on a line, never a bought one or a choice with no recipe (62h)", () => {
+    const dough = ["dough", "crust"];
+    for (const line of [
+      "1 Recipe Homemade Pizza Dough",
+      "homemade pizza dough (recipe linked)",
+      "1 batch of my pizza dough",
+      "Homemade Pie Crust",
+      "1 unbaked [Flaky Pie Crust](/recipe/homemade-flaky-pie-crust) (what I used)",
+    ]) {
+      expect(linesNameRecipeOf([line], dough), line).toBe(true);
+    }
+    for (const line of [
+      "1 13 oz. pkg. refrigerated pizza dough",
+      "1 lb pizza dough, store-bought or homemade",
+      "my favorite store-bought pizza dough",
+      "1 lb store-bought pizza dough (any brand works in this recipe)",
+      "2 cups marinara sauce (recipe linked)",
+    ]) {
+      expect(linesNameRecipeOf([line], dough), line).toBe(false);
+    }
+    expect(linesNameRecipeOf(["1 Recipe Homemade Pizza Dough"], [])).toBe(
+      false,
+    );
+    expect(() =>
+      parseCases({
+        cases: [
+          {
+            id: "x",
+            ask: "x",
+            kind: "new-imports",
+            count: 1,
+            orRecipeOf: ["dough"],
+          },
+        ],
+      }),
+    ).toThrow(/orRecipeOf goes with mustUse/);
   });
 });

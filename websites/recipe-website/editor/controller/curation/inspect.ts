@@ -54,6 +54,8 @@ import {
 import { ImportError, UrlRefusedError } from "./errors";
 import { withDescriptionRecipe } from "../descriptionRecipe";
 import { pacedRequest } from "./sitePacing";
+import { withLinkedLinks } from "./pageLinks";
+import type { LinkedCandidate } from "recipe-website-common/util/linkedRecipes";
 import { resolveCreateSlug } from "./recipes";
 import type { RecipeInput } from "./schema";
 
@@ -112,6 +114,14 @@ export interface InspectResult {
    * video as their `video`.
    */
   followed?: string;
+  /**
+   * 62h (Dh2): the other recipes its page links (50e's `findLinkedRecipes`,
+   * as an import finds them), each with the ingredient line it sits on
+   * (`line`, an index into `recipe.ingredients` and `draft.ingredients`)
+   * for a link on one: the curator reads a line linking a dough's own
+   * recipe as making the dough. Absent when the page links none.
+   */
+  linked?: LinkedCandidate[];
   /** The local model's part (epic 36), whenever it was asked. */
   llm?: LlmImportInfo;
   /** What the local model did, or why it was not used (epic 36). */
@@ -395,20 +405,25 @@ async function readUrl(
   const several = mapRecipeNodes(url, parsed, { ok: page.ok });
   const applied = several
     ? schemaReadings(several, { mode, job })
-    : /* 47j: the page's own notes too. */
-      await withPageNotes(
-        await applyLlm({
+    : /* 47j: the page's own notes too; 62h (Dh2): its linked recipes. */
+      withLinkedLinks(
+        await withPageNotes(
+          await applyLlm({
+            url,
+            source: { html: page.html, ok: page.ok, meta: parsed.meta },
+            mapped: mappedPage,
+            mode,
+            job,
+          }),
           url,
-          source: { html: page.html, ok: page.ok, meta: parsed.meta },
-          mapped: mappedPage,
-          mode,
-          job,
-        }),
+          page.html,
+          { mode: notesModeFor(mode), job },
+        ),
         url,
         page.html,
-        { mode: notesModeFor(mode), job },
       );
   const recipe = applied.recipe;
+  const linked = applied.linked?.candidates ?? [];
   /* `images` and `suggestedTags` ride on the mapped recipe for the form; here
    * they are top-level. */
   const { images: _images, partial, suggestedTags, ...mapped } = recipe ?? {};
@@ -427,6 +442,7 @@ async function readUrl(
     meta: parsed.meta,
     images: parsed.images.slice(0, 10),
     ...(ytdlpNote ? { ytdlp: ytdlpNote } : {}),
+    ...(linked.length ? { linked } : {}),
     ...llmFields(applied),
     ...(applied.recipes
       ? { recipes: await inspectRecipes(applied.recipes) }

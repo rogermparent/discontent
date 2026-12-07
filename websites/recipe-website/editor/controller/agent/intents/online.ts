@@ -633,6 +633,11 @@ export function ingredientSummary(draft: Record<string, unknown>): string {
  * ingredient constraint is read against.
  */
 export function draftIngredientLines(draft: Record<string, unknown>): string[] {
+  return draftLineTexts(draft).filter(Boolean);
+}
+
+/** Each of a draft's ingredient entries as a plain line, "" for none. */
+function draftLineTexts(draft: Record<string, unknown>): string[] {
   return (Array.isArray(draft.ingredients) ? draft.ingredients : [])
     .map((item) =>
       typeof item === "string"
@@ -647,8 +652,29 @@ export function draftIngredientLines(draft: Record<string, unknown>): string[] {
         .replace(/<[^>]*>/g, " ")
         .replace(/\s+/g, " ")
         .trim(),
-    )
-    .filter(Boolean);
+    );
+}
+
+/**
+ * 62h (Dh2): the links a page read puts on its ingredient lines —
+ * `page_inspect`'s `linked` (50e's `findLinkedRecipes`), each with a `line`
+ * that indexes `draft.ingredients` — as the line's text (as
+ * `draftIngredientLines` gives it), the link's address and its words.
+ */
+export function draftLineLinks(
+  draft: Record<string, unknown>,
+  linked: unknown,
+): LineLink[] {
+  if (!Array.isArray(linked)) return [];
+  const texts = draftLineTexts(draft);
+  return linked.flatMap((item): LineLink[] => {
+    if (!isObject(item) || typeof item.url !== "string") return [];
+    if (typeof item.line !== "number") return [];
+    const line = texts[item.line];
+    if (!line) return [];
+    const text = typeof item.text === "string" ? item.text : "";
+    return [{ line, url: item.url, text }];
+  });
 }
 
 /**
@@ -905,10 +931,21 @@ export function fitsAsked(
 /** What the code reads of a must on a page (`ingredientVerdict`'s three). */
 export type MustVerdict = "uses" | "lacks" | "unsure";
 
-/** A page as a must is read on it: its name and its ingredient lines. */
+/** 62h (Dh2): a link on an ingredient line — the line's text, where it goes, its words. */
+export interface LineLink {
+  line: string;
+  url: string;
+  text: string;
+}
+
+/**
+ * A page as a must is read on it: its name, its ingredient lines and (62h)
+ * the links on them.
+ */
 export interface CheckedPage {
   name?: string;
   lines?: readonly string[];
+  links?: readonly LineLink[];
 }
 
 /** A must read in code: what a page's lines say of it. */
@@ -1041,6 +1078,110 @@ const FOR_THE_DOUGH =
 const OWN_DOUGH_TOO =
   /\b(?:homemade|home[- ]made|scratch|recipe (?:above|below|follows)|see recipe)\b/;
 
+/** 62h (Dh1): what a dough line's item is — a dough, a crust, a pastry, a pie shell. */
+const DOUGH_ITEM = "(?:doughs?|crusts?|pastry|pastries|pie shells?)";
+const NAMES_DOUGH = new RegExp(`\\b${DOUGH_ITEM}\\b`);
+
+/**
+ * 62h (Dh1): what a line is for (62f's `FOR_THE_DOUGH`), struck before it
+ * is read — but never "a recipe for …" ("1 recipe for pie crust").
+ */
+const FOR_THE_DOUGH_USE = new RegExp(
+  `(?<!\\brecipes?\\s)${FOR_THE_DOUGH.source}`,
+  "g",
+);
+
+/**
+ * 62h (Dh1): where a line's item ends — a comma, a parenthesis, a colon or
+ * semicolon, a dash, or what it is for ("…, rolled out", "(prepared through
+ * step 4)", "cornmeal for dusting the homemade crust").
+ */
+const ITEM_END = /[,(;:]|\s[-–—]\s|(?<!\brecipes?\s)\b(?:for|to)\b/;
+
+/**
+ * 62h (Dh1): a recipe for the dough, named on its line — "1 Recipe
+ * Homemade Pizza Dough", "1 recipe for pie crust", "my pizza dough
+ * recipe", "homemade pizza dough (recipe linked)", "(see recipe below)",
+ * "or use my linked recipe" — never "this recipe" nor "see recipe notes".
+ */
+const DOUGH_RECIPE = new RegExp(
+  [
+    `\\brecipes?\\s+(?:(?:of|for)\\s+)?(?:[\\w'-]+\\s+){0,3}?${DOUGH_ITEM}\\b`,
+    `\\b${DOUGH_ITEM}\\s+recipes?\\b`,
+    `\\b(?:see|use|using|try|follow)\\s+(?:(?:my|our|the)\\s+)?(?:(?:linked|homemade|own)\\s+)?recipe\\b(?!\\s+(?:notes?|cards?|tips?))`,
+    `\\brecipes?\\s+(?:linked|below|above|here|follows|in (?:the )?notes)\\b`,
+    `\\b(?:linked|homemade) recipe\\b`,
+  ].join("|"),
+);
+
+/**
+ * 62h (Dh1): a dough of one's own, named before it — "1 batch of my pizza
+ * dough", "Homemade Pie Crust", "from-scratch pizza dough". Read only on a
+ * line that buys no dough: "store-bought or homemade pizza dough" offers a
+ * choice with no recipe (Df1-1), and "my favorite store-bought dough" is
+ * bought.
+ */
+const OWN_DOUGH_NAMED = new RegExp(
+  `\\b(?:my|our|homemade|home[- ]made|scratch[- ]made|from[- ]scratch)\\s+(?:[\\w'-]+\\s+){0,3}?${DOUGH_ITEM}\\b`,
+);
+
+/** 62h (Dh2): a link written into a line, as a reading may keep one ("[…](…)"). */
+const MARKDOWN_LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+
+/** 62h (Dh2): a link's address as words: its path's, separators as spaces. */
+function linkPathWords(url: string): string {
+  try {
+    return fold(
+      decodeURIComponent(new URL(url, "https://link.invalid").pathname),
+    ).replace(/[-_/.+]+/g, " ");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 62h (Dh2): whether a link goes to a dough's own recipe — its words or its
+ * address name a dough, crust or pastry ("Pie Crust" to
+ * "/baking-basics-homemade-buttery-flaky-pie-crust/") and nothing bought
+ * ("/best-store-bought-pizza-dough/").
+ */
+function doughRecipeLink(text: string, url: string): boolean {
+  const words = `${fold(text)} ${linkPathWords(url)}`;
+  return NAMES_DOUGH.test(words) && !new RegExp(BOUGHT_QUALIFIER).test(words);
+}
+
+/**
+ * 62h (Dh1, Dh2): whether a line (folded) names the dough's own recipe: its
+ * item names a dough, crust or pastry (`ITEM_END`, what it is for struck
+ * first), and the line names a recipe for it (`DOUGH_RECIPE`), links one
+ * (`links`, the page's links on this line, or a link written into it), or —
+ * on a line that buys no dough (`BOUGHT_LINE`) — calls it one's own or
+ * homemade (`OWN_DOUGH_NAMED`). "OR 1 Recipe Homemade Pizza Dough" is one;
+ * "1 lb pizza dough, store-bought or homemade" is not (Df1-1 stays).
+ */
+export function doughRecipeLine(
+  line: string,
+  links: readonly { text: string; url: string }[] = [],
+): boolean {
+  const words = fold(line)
+    .replace(/[‘’]/g, "'")
+    .replace(FOR_THE_DOUGH_USE, " ");
+  const item = words.replace(MARKDOWN_LINK, "$1").split(ITEM_END)[0] ?? "";
+  if (!NAMES_DOUGH.test(item)) return false;
+  const plain = words.replace(MARKDOWN_LINK, "$1");
+  if (DOUGH_RECIPE.test(plain)) return true;
+  const written = [...words.matchAll(MARKDOWN_LINK)].map((match) => ({
+    text: match[1],
+    url: match[2],
+  }));
+  if (
+    [...links, ...written].some((link) => doughRecipeLink(link.text, link.url))
+  ) {
+    return true;
+  }
+  return !BOUGHT_LINE.test(plain) && OWN_DOUGH_NAMED.test(plain);
+}
+
 /**
  * 62f (Df1): what a page's lines say of a dough made from scratch (case v:
  * all three of 2026-12-06's runs held carlsbadcravings' pinwheels, whose
@@ -1057,6 +1198,12 @@ const OWN_DOUGH_TOO =
  * either). A line naming a leavening is never a bought dough's ("1
  * package active dry yeast, for the pizza dough"), nor what a line is for
  * ("…, for a flaky crust"): 62f review.
+ *
+ * 62h (Dh1, Roger's f01: "Linked homemade dough should count"): **uses**
+ * first when a line names the dough's own recipe (`doughRecipeLine`) —
+ * carlsbadcravings' "OR 1 Recipe Homemade Pizza Dough" beside its bought
+ * "13 oz. pkg." line, Sally's linked "Flaky Pie Crust" — whatever else the
+ * lines buy; that recipe holds its leavening.
  */
 export function scratchDoughVerdict(
   page: CheckedPage,
@@ -1066,6 +1213,19 @@ export function scratchDoughVerdict(
     fold(line).replace(/[‘’]/g, "'"),
   );
   if (!readableLines(lines)) return "unsure";
+  /* 62h (Dh1): a line naming the dough's own recipe makes the dough —
+   * beside a bought one or not, and its leavening is in that recipe. */
+  const links = page.links ?? [];
+  if (
+    (page.lines ?? []).some((line, index) =>
+      doughRecipeLine(
+        lines[index],
+        links.filter((link) => link.line === line),
+      ),
+    )
+  ) {
+    return "uses";
+  }
   let either = false;
   for (const line of lines) {
     if (LEAVENING_LINE.test(line)) continue;
@@ -1419,6 +1579,8 @@ export interface OnlineCandidate {
   ingredients?: string;
   /** 53g (Dg5): every ingredient line, for the constraints read in code. */
   lines?: string[];
+  /** 62h (Dh2): the links on those lines (`draftLineLinks`). */
+  links?: LineLink[];
   /**
    * 58h (Dh1): the page's own nutrition label a serving (58c's
    * `perServing`, read off its JSON-LD), for a nutrient number checked in
@@ -2516,6 +2678,8 @@ export async function runOnline(run: IntentRun): Promise<{
       : notServing && asksNutrient
         ? `the page's label may be the whole recipe's (${notServing}), not a serving's`
         : "";
+    /* 62h (Dh2): a line linking a dough's own recipe makes the dough. */
+    const links = draftLineLinks(draft, page.linked);
     const read: OnlineCandidate = {
       ...candidate,
       ...(finalUrl ? { finalUrl } : {}),
@@ -2529,6 +2693,7 @@ export async function runOnline(run: IntentRun): Promise<{
       ...(draftIngredientLines(draft).length > 0
         ? { lines: draftIngredientLines(draft) }
         : {}),
+      ...(links.length > 0 ? { links } : {}),
       ...(str(draft.description)
         ? { description: String(draft.description).slice(0, 200) }
         : {}),
@@ -2907,7 +3072,7 @@ export async function runOnline(run: IntentRun): Promise<{
       return !(
         check &&
         (candidate.lines?.length ?? 0) > 0 &&
-        check({ lines: candidate.lines }) === "uses"
+        check({ lines: candidate.lines, links: candidate.links }) === "uses"
       );
     });
     if (missing.length === 0) return true;

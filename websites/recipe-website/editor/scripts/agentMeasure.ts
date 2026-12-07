@@ -669,6 +669,13 @@ export interface NewImportsCase extends CaseBase {
    */
   mustUse?: string[];
   /**
+   * 62h (case v, Roger's f01): an import meets `mustUse` too when a line
+   * names a recipe of one of these ("dough": "1 Recipe Homemade Pizza
+   * Dough", "1 batch of my pizza dough", a line linking its recipe) —
+   * `linesNameRecipeOf`. Only with `mustUse`.
+   */
+  orRecipeOf?: string[];
+  /**
    * 62e (case k2): sites whose pages the run must never read
    * (`page_inspect`): a history, calendar or news page about a holiday the
    * ask names. A site matches itself and its subdomains.
@@ -933,6 +940,9 @@ export function parseCases(json: unknown): CuratorCase[] {
       ) {
         throw new Error(`${where}: follow takes the follow-up's words`);
       }
+      if (entry.orRecipeOf !== undefined && entry.mustUse === undefined) {
+        throw new Error(`${where}: orRecipeOf goes with mustUse`);
+      }
       return {
         ...base,
         kind: "new-imports",
@@ -943,6 +953,9 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(entry.distinct === true ? { distinct: true } : {}),
         ...(entry.mustUse !== undefined
           ? { mustUse: words(entry.mustUse, "mustUse") }
+          : {}),
+        ...(entry.orRecipeOf !== undefined
+          ? { orRecipeOf: words(entry.orRecipeOf, "orRecipeOf") }
           : {}),
         ...(entry.noReads !== undefined
           ? { noReads: words(entry.noReads, "noReads") }
@@ -1460,6 +1473,57 @@ export function linesUse(lines: readonly string[], word: string): boolean {
   return lines.some((line) => pattern.test(fold(line)));
 }
 
+/** 62h: a line that buys what it names ("13 oz. pkg. refrigerated pizza dough"). */
+const BOUGHT_ON_LINE =
+  /\b(?:store[- ]?bought|shop[- ]?bought|refrigerated|frozen|canned|cans?|tubes?|packages?|pkgs?|pre[- ]?made|premade|ready[- ]?made|pillsbury)\b/;
+
+/**
+ * 62h (case v, Roger's f01: "Linked homemade dough should count"): whether
+ * an import's lines name a recipe of one of `words` — a line naming the
+ * word (a plural counting) with "recipe" ("1 Recipe Homemade Pizza Dough",
+ * "pizza dough (recipe linked)"; never "this recipe" or "recipe notes"), a
+ * link written into the line whose words or address name it ("1 unbaked
+ * [Flaky Pie Crust](/recipe/homemade-flaky-pie-crust)", as an import links
+ * a recipe it follows), or "my", "our" or "homemade" just before it on a
+ * line that buys nothing ("1 batch of my pizza dough"). "1 lb pizza dough,
+ * store-bought or homemade" names none: it gives no recipe.
+ */
+export function linesNameRecipeOf(
+  lines: readonly string[],
+  words: readonly string[],
+): boolean {
+  const link = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+  return words.some((word) => {
+    const wanted = fold(word)
+      .trim()
+      .replace(/[^a-z0-9 -]+/g, "")
+      .split(/[\s-]+/)
+      .filter(Boolean)
+      .join("[\\s-]+");
+    if (!wanted) return false;
+    const names = new RegExp(`\\b${wanted}(?:e?s)?\\b`);
+    const own = new RegExp(
+      `\\b(?:my|our|homemade|home[- ]made|from[- ]scratch)\\s+(?:[\\w'-]+\\s+){0,3}${wanted}(?:e?s)?\\b`,
+    );
+    return lines.some((raw) => {
+      const line = fold(raw);
+      const plain = line.replace(link, "$1");
+      if (!names.test(plain)) return false;
+      if (
+        /\brecipes?\b/.test(plain) &&
+        !/\bthis recipe\b|\brecipe (?:notes?|cards?|tips?)\b/.test(plain)
+      ) {
+        return true;
+      }
+      for (const [, text, url] of line.matchAll(link)) {
+        const said = `${text} ${url.replace(/[-_/.]+/g, " ")}`;
+        if (names.test(said) && !BOUGHT_ON_LINE.test(said)) return true;
+      }
+      return !BOUGHT_ON_LINE.test(plain) && own.test(plain);
+    });
+  });
+}
+
 /** 57d (case v): the pages an online run's outcome proposed, in order. */
 export function proposedUrls(outcome: unknown): string[] {
   if (!isObject(outcome) || outcome.kind !== "online") return [];
@@ -1517,6 +1581,8 @@ export function checkNewImports(facts: {
   distinct?: boolean;
   /** 53e (case k): each import's ingredient lines name one of these. */
   mustUse?: readonly string[];
+  /** 62h (case v): …or a line names a recipe of one of these (`linesNameRecipeOf`). */
+  orRecipeOf?: readonly string[];
   /** 62e (case k2): sites whose pages the run never reads. */
   noReads?: readonly string[];
   /**
@@ -1572,9 +1638,16 @@ export function checkNewImports(facts: {
         notes.push(
           `${label}: no ingredient lines to check (the answer was cut or had none)`,
         );
-      } else if (!wanted.some((word) => linesUse(item.ingredients!, word))) {
+      } else if (
+        !wanted.some((word) => linesUse(item.ingredients!, word)) &&
+        !linesNameRecipeOf(item.ingredients, facts.orRecipeOf ?? [])
+      ) {
+        /* 62h (case v): or a recipe of its dough, named on a line. */
+        const recipeOf = (facts.orRecipeOf ?? []).length
+          ? `, nor a recipe of its ${facts.orRecipeOf!.map((word) => `“${word}”`).join(" or ")}`
+          : "";
         notes.push(
-          `${label}: its ingredients name no ${wanted.map((word) => `“${word}”`).join(" or ")}`,
+          `${label}: its ingredients name no ${wanted.map((word) => `“${word}”`).join(" or ")}${recipeOf}`,
         );
       }
     }
