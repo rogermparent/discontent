@@ -207,6 +207,27 @@ describe("nearMissHint and withNearMissHint", () => {
     ).toBeUndefined();
   });
 
+  it("checks each pasted link of an import list (62m review 6)", () => {
+    const good = "http://127.0.0.1:4567/recipes/other/";
+    expect(
+      nearMissHint(
+        "recipe_import_list",
+        { links: [good, slipped] },
+        "not an http(s) URL",
+        messages,
+      ),
+    ).toBe(`Did you mean ${FIXTURE}?`);
+    /* Every link fine and the failure not the address's: nothing. */
+    expect(
+      nearMissHint(
+        "recipe_import_list",
+        { links: [good, FIXTURE] },
+        "The page answered 404",
+        messages,
+      ),
+    ).toBeUndefined();
+  });
+
   it("adds the hint to an error object's message, and leaves anything else alone", () => {
     expect(
       withNearMissHint(

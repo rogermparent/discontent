@@ -32,7 +32,14 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { FormCheckbox } from "@discontent/component-library/components/Form/inputs/Checkbox";
 import { Input } from "@discontent/component-library/components/ui/input";
 import { cn } from "@discontent/component-library/lib/utils";
-import { Camera, ClipboardList, Link2, List, PenLine } from "lucide-react";
+import {
+  Camera,
+  ClipboardList,
+  Link2,
+  List,
+  ListOrdered,
+  PenLine,
+} from "lucide-react";
 import { RecipeFormState } from "recipe-website-common/controller/formState";
 import {
   createRecipe,
@@ -85,12 +92,15 @@ import { MAX_PHOTOS, PHOTO_ACCEPT } from "recipe-editor/controller/photoLimits";
 import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
 import type { ModelChoice } from "recipe-editor/controller/llm/modelChoice";
 import { AiModelChoice, readerName, usableChoice } from "@/ai/AiModelChoice";
+import { LinkBatchStart } from "../import/batch/LinkBatchStart";
+import { FromBatchFields, FromBatchNote, type FromBatch } from "./fromBatch";
 
 /**
- * Start from's five ways in (43e1): a link, pasted text (36c), photos
- * (38e), a roundup page (35r), or nothing — a blank form.
+ * Start from's ways in (43e1): a link, pasted text (36c), photos (38e), a
+ * roundup page (35r), several links of your own (62m, a batch on its own
+ * page), or nothing — a blank form.
  */
-type StartMode = "url" | "text" | "photo" | "roundup" | "blank";
+type StartMode = "url" | "text" | "photo" | "roundup" | "links" | "blank";
 
 /**
  * What a video import will do (36d): yt-dlp fetches the video's text, and the
@@ -278,6 +288,7 @@ export default function NewOrImportRecipeForm({
   initialState: initialImportState,
   initialJob,
   initialImportUrl,
+  fromBatch,
   tagPicker,
   terms = [],
   llmModel: anyReader,
@@ -287,6 +298,8 @@ export default function NewOrImportRecipeForm({
   localVision,
 }: {
   slug?: string;
+  /** `/new-recipe?batch=<id>&link=<n>` (62m): a batch's held link. */
+  fromBatch?: FromBatch;
   initialState: RecipeActionState | null;
   /**
    * A job to follow from the start (37c: `/new-recipe?job=<id>`); with
@@ -843,7 +856,7 @@ export default function NewOrImportRecipeForm({
           <div
             role="radiogroup"
             aria-labelledby={headingId}
-            className="grid grid-cols-2 gap-2 sm:grid-cols-5"
+            className="grid grid-cols-2 gap-2 sm:grid-cols-3"
           >
             <Way
               mode={mode}
@@ -890,6 +903,14 @@ export default function NewOrImportRecipeForm({
             <Way
               mode={mode}
               onSelect={switchMode}
+              value="links"
+              label="Several links"
+              note="your own links, imported in turn"
+              icon={<ListOrdered aria-hidden className="size-4" />}
+            />
+            <Way
+              mode={mode}
+              onSelect={switchMode}
               value="blank"
               label="Blank"
               note="type it in yourself"
@@ -905,6 +926,15 @@ export default function NewOrImportRecipeForm({
           onTouchedChange={setRoundupTouched}
           hidden={collapsed || mode !== "roundup"}
         />
+
+        {/* 62m: several links, imported in turn on their own page. */}
+        {!collapsed && mode === "links" ? (
+          <LinkBatchStart
+            aiModels={aiModels}
+            modelDefault={modelDefault}
+            compact
+          />
+        ) : null}
 
         {!collapsed && mode === "blank" ? (
           <p className="text-sm text-muted-foreground">
@@ -1303,6 +1333,8 @@ export default function NewOrImportRecipeForm({
         ) : null}
         {!wide ? copyNotice : null}
 
+        {fromBatch ? <FromBatchNote from={fromBatch} /> : null}
+
         {message ? (
           <div className="rounded bg-muted px-2 py-1 text-sm text-muted-foreground">
             {message}
@@ -1409,6 +1441,8 @@ export default function NewOrImportRecipeForm({
         className="flex w-full flex-col gap-7"
       >
         <CopySlug slug={copySlug} />
+        {/* 62m review 5: Create settles the batch's row by batch and link. */}
+        <FromBatchFields from={fromBatch} />
         <GroupsFormBridge />
         <LinkedRenames renames={renames} />
         <LinkedBatchLines

@@ -266,6 +266,10 @@ export function heldPhrase(
       return from ? `Import a recipe from ${from}` : "Import a recipe";
     }
     case "recipe_import_list": {
+      /* 62m review 6: pasted links, no list page. */
+      if (Array.isArray(input.links)) {
+        return `Import ${plural(input.links.length, "link")}`;
+      }
       const from = site(input.url);
       /* 62a: a recipe page's linked recipes; `writeParent` also rewrites
        * the stored recipe's lines when it is approved (Da4). */

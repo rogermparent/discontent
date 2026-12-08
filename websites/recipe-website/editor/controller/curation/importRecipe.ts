@@ -434,6 +434,11 @@ export async function importPage(
   const refused = pageCheck?.(page.finalUrl || pageUrl);
   if (refused) throw new ImportError(refused);
   if (skipNonRecipe) {
+    /* 62m: a page that answered an error (a 404, a 500) failed — it is no
+     * judgement on the page, and Retry may find it. */
+    if (!page.ok) {
+      throw new ImportError(`${pageUrl} answered HTTP ${page.status}.`);
+    }
     const why = notARecipeReason(mapped, page.html);
     if (why) {
       job.log.info("linked", why, { url: pageUrl, notARecipe: true });

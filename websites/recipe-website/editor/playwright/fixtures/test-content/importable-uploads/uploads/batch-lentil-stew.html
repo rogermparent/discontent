@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- 62m: an old post with no recipe data (made-up text; import-batch.spec.ts): it reads as a recipe (ingredient lines and a method), so a batch of links sends it to the model, and holds it for the person whatever the model reads. Its text is the stand-in model's shape (the name, the lines up to a blank line, then the method; standInModel.ts `recipeAnswer`): with headings and a list between them the stand-in finds no recipe, the form gets only the title, and the saved recipe has no lines (test/linkBatch.test.ts pins it). -->
+<html lang="en">
+  <head>
+    <title>Batch Lentil Stew | Fixture</title>
+    <meta property="og:title" content="Batch Lentil Stew" />
+    <meta
+      property="og:description"
+      content="A fixture stew with no recipe data on its page."
+    />
+  </head>
+  <body>
+    <article>
+      <div class="entry-content">
+        <p>
+          Batch Lentil Stew<br />
+          1 cup lentils<br />
+          2 carrots, diced<br />
+          1 onion, chopped
+        </p>
+        <p>Simmer the lentils with the carrots and onion. Season and serve.</p>
+      </div>
+    </article>
+  </body>
+</html>

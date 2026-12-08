@@ -18,8 +18,11 @@ export const LIVE_CHIP_IDLE_POLL_MS = 20_000;
  * an older generation (StrictMode's subscribe-unsubscribe-subscribe, a tab
  * shown while a read is in flight) schedules nothing.
  */
-const NONE: LiveJobCounts = { running: 0, queued: 0 };
-let counts: LiveJobCounts = NONE;
+/** 62m: and the pasted links that wait for the person. */
+type ChipCounts = LiveJobCounts & { needsYou: number };
+
+const NONE: ChipCounts = { running: 0, queued: 0, needsYou: 0 };
+let counts: ChipCounts = NONE;
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let generation = 0;
@@ -28,8 +31,14 @@ let inFlight = false;
  * the next first subscriber (a later page, after signing in again). */
 let refused = false;
 
-function emit(next: LiveJobCounts) {
-  if (next.running === counts.running && next.queued === counts.queued) return;
+function emit(next: ChipCounts) {
+  if (
+    next.running === counts.running &&
+    next.queued === counts.queued &&
+    next.needsYou === counts.needsYou
+  ) {
+    return;
+  }
   counts = next;
   for (const listener of listeners) listener();
 }
@@ -53,10 +62,11 @@ async function read(mine: number) {
         return;
       }
       if (response.ok) {
-        const body = (await response.json()) as Partial<LiveJobCounts>;
+        const body = (await response.json()) as Partial<ChipCounts>;
         emit({
           running: Number(body.running) || 0,
           queued: Number(body.queued) || 0,
+          needsYou: Number(body.needsYou) || 0,
         });
       }
     } catch {
@@ -114,13 +124,40 @@ const serverCounts = () => NONE;
  * the name for a screen reader.
  */
 export function JobsLiveChip({ compact = false }: { compact?: boolean }) {
-  const { running, queued } = useSyncExternalStore(
+  const { running, queued, needsYou } = useSyncExternalStore(
     subscribe,
     current,
     serverCounts,
   );
-  const here = usePathname() === "/jobs";
-  if (running + queued === 0) return null;
+  const path = usePathname();
+  const here = path === "/jobs";
+  /* 62m: pasted links held for the person — its own chip, to the batches. */
+  const held =
+    needsYou > 0 ? (
+      <Link
+        href="/import/batch"
+        data-testid="links-need-you-chip"
+        aria-current={path === "/import/batch" ? "page" : undefined}
+        className={cn(
+          "inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-warning bg-warning/15 px-3 text-sm font-medium text-foreground hover:bg-warning/25",
+          compact && "px-2.5",
+        )}
+      >
+        {compact ? (
+          <>
+            {needsYou}
+            <span className="sr-only">
+              {/* The desktop chip's words, so both are named alike. */}
+              {` link${needsYou === 1 ? " needs" : "s need"} you`}
+            </span>
+            <span aria-hidden>{" ⚑"}</span>
+          </>
+        ) : (
+          `${needsYou} link${needsYou === 1 ? " needs" : "s need"} you`
+        )}
+      </Link>
+    ) : null;
+  if (running + queued === 0) return held;
   const words = [
     running > 0 ? `${running} running` : undefined,
     queued > 0 ? `${queued} queued` : undefined,
@@ -128,30 +165,33 @@ export function JobsLiveChip({ compact = false }: { compact?: boolean }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <Link
-      href="/jobs"
-      data-testid="jobs-live-chip"
-      aria-current={here ? "page" : undefined}
-      className={cn(
-        "inline-flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-primary/55 bg-accent px-3 text-sm font-medium text-accent-foreground hover:bg-accent/80",
-        compact && "px-2.5",
-      )}
-    >
-      <span
-        aria-hidden
-        className="size-2 rounded-full bg-primary shadow-[0_0_0_3px] shadow-primary/25 motion-safe:animate-pulse"
-      />
-      {/* The name holds what shows (2.5.3): "Jobs: 2 running · 1 queued",
+    <>
+      {held}
+      <Link
+        href="/jobs"
+        data-testid="jobs-live-chip"
+        aria-current={here ? "page" : undefined}
+        className={cn(
+          "inline-flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-primary/55 bg-accent px-3 text-sm font-medium text-accent-foreground hover:bg-accent/80",
+          compact && "px-2.5",
+        )}
+      >
+        <span
+          aria-hidden
+          className="size-2 rounded-full bg-primary shadow-[0_0_0_3px] shadow-primary/25 motion-safe:animate-pulse"
+        />
+        {/* The name holds what shows (2.5.3): "Jobs: 2 running · 1 queued",
           or on the phone "Jobs: 2 · 1 (2 running, 1 queued)". */}
-      <span className="sr-only">Jobs: </span>
-      {compact ? (
-        <>
-          {[running, queued].filter((count) => count > 0).join(" · ")}
-          <span className="sr-only">{` (${words.replace(" · ", ", ")})`}</span>
-        </>
-      ) : (
-        words
-      )}
-    </Link>
+        <span className="sr-only">Jobs: </span>
+        {compact ? (
+          <>
+            {[running, queued].filter((count) => count > 0).join(" · ")}
+            <span className="sr-only">{` (${words.replace(" · ", ", ")})`}</span>
+          </>
+        ) : (
+          words
+        )}
+      </Link>
+    </>
   );
 }

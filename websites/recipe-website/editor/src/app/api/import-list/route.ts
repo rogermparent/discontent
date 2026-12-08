@@ -22,6 +22,12 @@
  * and when it is here already (its stored lines linked, one commit);
  * `parentLines` — a caller's own reading of the page's lines, never
  * written — is optional, and refused with `writeParent`.
+ *
+ * 62m: `{links: [urls]}` in place of `url` — pasted links, no list page.
+ * Every link (or `pick`'s) is read in turn as a pick is; a clean one (the
+ * page's own recipe data, no model, its slug free, no close name here) is
+ * imported, and one that needs a person is answered `needs-you` with
+ * `needs: {code, reason, offer?, have?}` and never written.
  */
 import { requireCurationContext } from "recipe-editor/controller/apiContext";
 import { assertFetchableUrl } from "recipe-editor/controller/guardedFetch";
@@ -42,13 +48,29 @@ export async function POST(request: Request) {
       throw new ValidationError("The body must be a JSON object");
     }
     const { url, ...rest } = body as Record<string, unknown>;
+    /* The job's spec keeps the options as parsed, never the raw body. */
+    const options = parseInput(ImportListOptionsSchema, rest);
+    /* 62m: pasted links take no `url`; each is guarded as it is fetched
+     * (a refused one fails as its own result, `url_refused`). */
+    if (options.links) {
+      if (url !== undefined) {
+        throw new ValidationError(
+          "Pass `url` (a list page) or `links` (pasted links) — not both",
+          [{ path: "links", message: "`url` given too" }],
+        );
+      }
+      return Response.json(
+        await runSpec(
+          { kind: "import-list", ...corpusOf(ctx), options },
+          { ctx },
+        ),
+      );
+    }
     if (typeof url !== "string" || !url) {
       throw new ValidationError("import-list needs a url", [
         { path: "url", message: "Required" },
       ]);
     }
-    /* The job's spec keeps the options as parsed, never the raw body. */
-    const options = parseInput(ImportListOptionsSchema, rest);
     await assertFetchableUrl(url);
     /* A job (epic 37): the answer carries its `job` id. */
     return Response.json(

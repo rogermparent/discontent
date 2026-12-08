@@ -119,6 +119,8 @@ const FETCHED_URLS: Partial<Record<AgentToolName, (args: Args) => unknown[]>> =
     page_inspect_list: (args) => [args.url],
     recipe_import_list: (args) => [
       args.url,
+      /* 62m review 6: pasted links, each refused here before any fetch. */
+      ...(Array.isArray(args.links) ? args.links : []),
       ...(Array.isArray(args.pick)
         ? args.pick.map((pick) =>
             typeof pick === "string" ? pick : field(pick, "url"),

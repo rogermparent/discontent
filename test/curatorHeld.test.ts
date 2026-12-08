@@ -732,6 +732,21 @@ describe("pure pieces", () => {
     ).toBe("Import from a roundup on x.com");
   });
 
+  it("says a call with pasted links imports that many links (62m review 6)", () => {
+    expect(
+      heldPhrase({
+        name: "recipe_import_list",
+        input: { links: ["https://a.example/1", "https://b.example/2"] },
+      }),
+    ).toBe("Import 2 links");
+    expect(
+      heldPhrase({
+        name: "recipe_import_list",
+        input: { links: ["https://a.example/1"] },
+      }),
+    ).toBe("Import 1 link");
+  });
+
   it("counts a linked batch's relinked parent as a commit of its own", () => {
     const result = {
       results: [{ n: 1, status: "imported", slug: "pie-crust", name: "Crust" }],

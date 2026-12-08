@@ -145,7 +145,8 @@ function KindIcon({ kind, className }: { kind: string; className?: string }) {
   if (
     kind === "form-batch" ||
     kind === "import-list" ||
-    kind === "import-linked"
+    kind === "import-linked" ||
+    kind === "import-links"
   ) {
     return <FileText {...props} />;
   }

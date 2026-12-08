@@ -167,7 +167,7 @@ test.describe("Edit form B: the frame (43e1)", () => {
     await expect(page).toHaveURL(/\/recipe\/naan-2$/, { timeout: 15_000 });
   });
 
-  test("Start from: five ways in, and Blank is the form alone", async ({
+  test("Start from: six ways in, and Blank is the form alone", async ({
     page,
     resetData,
   }) => {
@@ -176,10 +176,17 @@ test.describe("Edit form B: the frame (43e1)", () => {
     await fillSignInForm(page);
     await markdownEditorReady(page, "description");
     const ways = page.getByRole("radiogroup", { name: "Start from" });
-    await expect(ways.getByRole("radio")).toHaveCount(5);
+    /* 62m: "Several links" is the sixth. */
+    await expect(ways.getByRole("radio")).toHaveCount(6);
     await expect(
       ways.getByRole("radio", { name: "A link", exact: true }),
     ).toBeChecked();
+    await ways
+      .getByRole("radio", { name: "Several links", exact: true })
+      .check();
+    await expect(
+      page.getByLabel("Links to import", { exact: true }),
+    ).toBeVisible();
     await ways.getByRole("radio", { name: "Blank", exact: true }).check();
     await expect(page.getByLabel("Import from URL")).toHaveCount(0);
     await expect(page.getByTestId("start-from")).toContainText(

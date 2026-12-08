@@ -18,6 +18,8 @@ nextjs-portal {
  * a job another test left running (or cancelled, still winding down) would
  * otherwise move every full-page baseline's masthead.
  */
-[data-testid="jobs-live-chip"] {
+[data-testid="jobs-live-chip"],
+/* 62m: the pasted links held for the person, likewise. */
+[data-testid="links-need-you-chip"] {
   display: none !important;
 }

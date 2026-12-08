@@ -301,6 +301,11 @@ describe("the bridge over a temp content directory", () => {
           pick: [{ n: 1, url: "http://0.0.0.0/" }],
         },
       ],
+      /* 62m review 6: pasted links, each checked before the handler. */
+      [
+        "recipe_import_list",
+        { links: ["https://example.com/a", "http://10.0.0.1/b"] },
+      ],
       ["recipe_set_image", { slug: "x", url: "http://192.168.1.1/a.jpg" }],
       ["term_set_image", { slug: "x", url: "http://[::7f00:1]/a.jpg" }],
       [

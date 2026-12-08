@@ -6,6 +6,7 @@ import type { RecipeActionState } from "./common";
 import type { TagPickerData } from "recipe-website-common/components/Form/Tags/tagPicker";
 import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
 import type { ModelChoice } from "recipe-editor/controller/llm/modelChoice";
+import type { FromBatch } from "./fromBatch";
 
 /**
  * `/new-recipe` in edit form B, "Review, then save" (43e1): the frame — the
@@ -19,6 +20,7 @@ export default function NewRecipeWorkspace({
   initialState,
   initialJob,
   initialImportUrl,
+  fromBatch,
   tagPicker,
   terms,
   llmModel,
@@ -27,6 +29,8 @@ export default function NewRecipeWorkspace({
   modelDefault,
   localVision,
 }: {
+  /** `/new-recipe?batch=<id>&link=<n>` (62m): a batch's held link. */
+  fromBatch?: FromBatch;
   initialState: RecipeActionState | null;
   /** `/new-recipe?job=<id>` (37c): the form import to reopen or follow. */
   initialJob?: string;
@@ -51,6 +55,7 @@ export default function NewRecipeWorkspace({
         initialState={initialState}
         initialJob={initialJob}
         initialImportUrl={initialImportUrl}
+        fromBatch={fromBatch}
         tagPicker={tagPicker}
         terms={terms}
         llmModel={llmModel}

@@ -282,7 +282,13 @@ export function createLocalBackend({
       if (!options.dryRun) await guard();
       const { corpusOf } = await import("../../controller/jobs/kinds");
       return runSeat(
-        { kind: "import-list", ...corpusOf(ctx), url, options },
+        {
+          kind: "import-list",
+          ...corpusOf(ctx),
+          /* 62m: none for pasted links (`options.links`). */
+          ...(url ? { url } : {}),
+          options,
+        },
         run,
       );
     },

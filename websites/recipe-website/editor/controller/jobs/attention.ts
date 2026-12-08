@@ -48,6 +48,8 @@ const KIND_WORDS: Record<string, [string, string]> = {
    * (`displayKind`; never a stored kind). */
   "inspect-linked": ["linked-recipe read", "linked-recipe reads"],
   "import-linked": ["linked-recipe import", "linked-recipe imports"],
+  /* 62m: `import-list` with `links` — a batch of pasted links. */
+  "import-links": ["pasted-links import", "pasted-links imports"],
   "form-url": ["URL import", "URL imports"],
   "form-text": ["paste import", "paste imports"],
   "form-photo": ["photo import", "photo imports"],
@@ -81,13 +83,17 @@ export function displayKind(kind: string, spec: unknown): string {
       : undefined;
   const options =
     record?.options && typeof record.options === "object"
-      ? (record.options as { linked?: unknown })
+      ? (record.options as { linked?: unknown; links?: unknown })
       : undefined;
   if (kind === "inspect-list" && record?.linked === true) {
     return "inspect-linked";
   }
   if (kind === "import-list" && options?.linked === true) {
     return "import-linked";
+  }
+  /* 62m: pasted links, no list page. */
+  if (kind === "import-list" && Array.isArray(options?.links)) {
+    return "import-links";
   }
   return kind;
 }

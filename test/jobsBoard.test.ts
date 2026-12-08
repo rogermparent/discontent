@@ -242,7 +242,12 @@ describe("GET /api/jobs/live", () => {
     const response = await liveRoute.GET(
       new Request("http://editor.test/api/jobs/live"),
     );
-    expect(await response.json()).toEqual({ running: 1, queued: 1 });
+    /* 62m: and the pasted links that wait for the person — none here. */
+    expect(await response.json()).toEqual({
+      running: 1,
+      queued: 1,
+      needsYou: 0,
+    });
   });
 
   it("closes an orphan first: a live record whose process is gone counts nothing", async () => {

@@ -72,6 +72,23 @@ export const KEPT_READING_KINDS: readonly string[] = [
  */
 export const NOT_RETRIED_KINDS = ["reindex", "git-sync", "agent"] as const;
 
+/**
+ * The batch of links a recorded `import-list` job was a chunk of (62m), if
+ * it was one: its spec's `batch`.
+ */
+export function batchOfSpec(spec: unknown): string | undefined {
+  if (!spec || typeof spec !== "object") return undefined;
+  const { kind, batch } = spec as { kind?: unknown; batch?: unknown };
+  return kind === "import-list" && typeof batch === "string" && batch
+    ? batch
+    : undefined;
+}
+
+/** Why a batch's chunk is not retried, and where to go instead. */
+export function batchRetryText(batch: string): string {
+  return `A chunk of a batch of links is not retried here: retry it from the batch page, /import/batch/${batch} (Retry on a failed link, or Resume).`;
+}
+
 /** `GET /api/jobs`, `recipes jobs list`, MCP `job_list`: at most this many rows. */
 export const JOB_LIST_MAX_LIMIT = 300;
 export const JOB_LIST_DEFAULT_LIMIT = 50;

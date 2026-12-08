@@ -203,6 +203,8 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   inspect-list <url> [--verbose]
   import-list <url> (--pick 1,3,5-7|<url>,… | --all) [--term <slug> [--term-label L]]
               [--limit 1-6] [--dry-run] [--llm auto|force|off] [--verbose]
+  import-list --links <file|-> [--pick 1,3|<url>,…] [--limit 1-6] [--dry-run]
+              [--llm auto|force|off] [--verbose]
   jobs list [--status queued|running|done|failed|cancelled|interrupted|live]
             [--kind <kind>] [--limit 50]
   jobs show <id>
@@ -611,6 +613,14 @@ the picks one commit each, 15 s apart per site (images and 403 retries
 count), at most --limit per run (3, or 6 for --dry-run; 6 at most). Re-run with
 --pick <the remaining URLs> to continue; a run forgets the last one's clock,
 so leave 15 s between runs against one site.
+
+Several links of your own (62m): \`import-list --links <file|->\` reads every
+http(s) link in the file (or stdin), each page once, at most 50, and imports
+them the same way. A page with its own recipe data, read by no model, its
+slug free and no recipe of a close name here is imported; anything else that
+is a recipe is listed \`needs-you\` with why (the model read it, several
+recipes, a partial reading, a taken slug, a close name, a video) and never
+written — import those from the editor's form, or its /import/batch page.
 
 A local model (RECIPE_LLM_URL): --llm auto (the default) has it read a page
 with no Recipe node; --llm force has it read every page, its lines replacing
