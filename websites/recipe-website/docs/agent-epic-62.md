@@ -11,7 +11,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** code closed 2026-12-07 (main `cc31a2a4`, PRs #4–#17); the workstation runs it. Owed: the Auto import and a VRAM refusal while transcription holds the GPU; j, k and x rerun when search recovers; 62d waits for Roger's answers on pages 60 and 61.
+**Now:** code closed 2026-12-08 (main `a5c84647`, PRs #4–#21); the workstation runs it. Owed: the Auto import and a VRAM refusal while transcription holds the GPU; j, k and x rerun when search recovers; 62d waits for Roger's answers on pages 60 and 61.
 
 ## Context
 
@@ -26,20 +26,23 @@ Roger, 2026-12-06, picked all four proposals for the next epic:
 
 ## Roadmap
 
-| Phase     | Branch                     | Size | Status | What                                                                                                                                                                                           |
-| --------- | -------------------------- | ---- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 62a       | `agent/62a-linked-batch`   | M    | ✅     | A pick list of a parent's linked recipes, "already here" marked; the ticked ones import as one job (an `import-list` source checked against the parent's fetched links), with Stop and Resume. |
-| 62b       | `agent/62b-vram-check`     | S–M  | ✅     | Before a local load, compare free VRAM with the model's expected size; refuse with a typed error so Auto re-decides to Claude and Local says why.                                              |
-| 62c       | `agent/62c-ask-words`      | S–M  | ✅     | Ask's prompt keeps words no tag places as free text, and a code backstop turns a tag page that dropped them into a `search` with `tag:<slug> <words>`.                                         |
-| 62d       | —                          | ?    | 📝     | Roger's answers on the epic 60 and 61 confirm pages, sized when he says he's done — waiting for Roger's answers.                                                                               |
-| 62e       | `agent/62e-online-reads`   | S–M  | ✅     | The online search from the 61 rerun: reads that find a close-to-yours or empty page don't use up the cap, a must's ingredient is checked in code, occasion words aren't food; three new cases. |
-| 62f       | `agent/62f-online-musts`   | S–M  | ✅     | From the second rerun: scratch-dough and subject-bound musts read from the lines, the best row per site.                                                                                       |
-| 62g       | `agent/62g-followup-query` | S    | ✅     | From the third rerun: a follow-up searches the dish, reads the homemade-dough page first, weighs set-aside twins again.                                                                        |
-| 62h       | `agent/62h-linked-dough`   | S    | ✅     | Roger's f01: a page that names or links its homemade dough recipe meets a from-scratch must; `page_inspect` returns the page's linked recipes.                                                 |
-| 62i       | `agent/62i-curator-claude` | S–M  | ✅     | Roger's b04 note: "Continue with Claude" when a local curator run stops on a full GPU.                                                                                                         |
-| 62j       | `agent/62j-set-quotas`     | M    | ✅     | Roger's takoyaki ask: a split count is quotas over the set; an equipment ask searches the pan's uses; "You have" by whole words; case y.                                                       |
-| 62k       | `agent/62k-import-queue`   | S–M  | ✅     | Roger's ask: queue several held imports on /curator and walk away; Import all.                                                                                                                 |
-| close-out | —                          | —    | ✅     | Workstation update, the w03 rerun if 62b touched the curator's model path, the manual checks, doc, CLAUDE.md, memory, a confirm page for real choices only.                                    |
+| Phase     | Branch                      | Size | Status | What                                                                                                                                                                                           |
+| --------- | --------------------------- | ---- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 62a       | `agent/62a-linked-batch`    | M    | ✅     | A pick list of a parent's linked recipes, "already here" marked; the ticked ones import as one job (an `import-list` source checked against the parent's fetched links), with Stop and Resume. |
+| 62b       | `agent/62b-vram-check`      | S–M  | ✅     | Before a local load, compare free VRAM with the model's expected size; refuse with a typed error so Auto re-decides to Claude and Local says why.                                              |
+| 62c       | `agent/62c-ask-words`       | S–M  | ✅     | Ask's prompt keeps words no tag places as free text, and a code backstop turns a tag page that dropped them into a `search` with `tag:<slug> <words>`.                                         |
+| 62d       | —                           | ?    | 📝     | Roger's answers on the epic 60 and 61 confirm pages, sized when he says he's done — waiting for Roger's answers.                                                                               |
+| 62e       | `agent/62e-online-reads`    | S–M  | ✅     | The online search from the 61 rerun: reads that find a close-to-yours or empty page don't use up the cap, a must's ingredient is checked in code, occasion words aren't food; three new cases. |
+| 62f       | `agent/62f-online-musts`    | S–M  | ✅     | From the second rerun: scratch-dough and subject-bound musts read from the lines, the best row per site.                                                                                       |
+| 62g       | `agent/62g-followup-query`  | S    | ✅     | From the third rerun: a follow-up searches the dish, reads the homemade-dough page first, weighs set-aside twins again.                                                                        |
+| 62h       | `agent/62h-linked-dough`    | S    | ✅     | Roger's f01: a page that names or links its homemade dough recipe meets a from-scratch must; `page_inspect` returns the page's linked recipes.                                                 |
+| 62i       | `agent/62i-curator-claude`  | S–M  | ✅     | Roger's b04 note: "Continue with Claude" when a local curator run stops on a full GPU.                                                                                                         |
+| 62j       | `agent/62j-set-quotas`      | M    | ✅     | Roger's takoyaki ask: a split count is quotas over the set; an equipment ask searches the pan's uses; "You have" by whole words; case y.                                                       |
+| 62k       | `agent/62k-import-queue`    | S–M  | ✅     | Roger's ask: queue several held imports on /curator and walk away; Import all.                                                                                                                 |
+| 62l       | `agent/62l-archive-roundup` | S–M  | ✅     | Roger's Cookie Palooza ask: a list page whose SEO names one recipe is read by its post cards; page by page.                                                                                    |
+| 62m       | `agent/62m-multi-import`    | M    | ✅     | Roger's ask: `/import/batch` — paste links, they import in turn on the server, the list flags what needs you; `import-list --links`.                                                           |
+| 62n       | `agent/62n-fill-groups`     | M    | ✅     | Roger's ask: Add groups from the source on the create page after an import and on the edit page.                                                                                               |
+| close-out | —                           | —    | ✅     | Workstation update, the w03 rerun if 62b touched the curator's model path, the manual checks, doc, CLAUDE.md, memory, a confirm page for real choices only.                                    |
 
 Order: **62b** ∥ **62c** → **62a** ∥ **62e** → **62f** → **62g** (each from a w03 rerun) → the close-out; **62d** when Roger answers.
 
@@ -2872,7 +2875,7 @@ phase here.
 
 ## Close-out
 
-Code closed 2026-12-07 (main `cc31a2a4`). The workstation runs it (`BUILT_FROM` `cc31a2a4`, `/api/health` 200).
+Code closed 2026-12-08 (main `a5c84647`). The workstation runs it (`BUILT_FROM` `a5c84647`, `/api/health` 200).
 
 | PR  | What                                                                            |
 | --- | ------------------------------------------------------------------------------- |
@@ -2890,6 +2893,11 @@ Code closed 2026-12-07 (main `cc31a2a4`). The workstation runs it (`BUILT_FROM` 
 | #15 | Close-out 2                                                                     |
 | #16 | 62k: queue several held imports on /curator and walk away                       |
 | #17 | 62j: a split count is quotas over the set; equipment asks search the pan's uses |
+| #18 | Close-out 3: 62j, 62k, the rerun                                                |
+| #19 | 62l: a roundup from a category or archive page                                  |
+| #20 | 62m: a multi-import page, links imported in turn, what needs you flagged        |
+| #21 | 62n: Add groups from the source, on the create and edit pages                   |
+| #22 | Close-out 4: 62l, 62m, 62n, the outage                                          |
 
 - **Reviews.** Every phase had a read-only review before it was pushed, and each review found real issues. Three examples: 62e's preferred-site filter dropped the holiday, so a plain Sally's cookie could approve itself for "Christmas cookies"; 62a's form path could rewrite a stored recipe with no Save (D7); 62f read a yeast line that mentions the dough as bought dough. Workers past ~300k tokens handed over to fresh finishers (62a, 62e, 62f, 62g).
 - **CI fixes made by the orchestrator:** 62b's `urlGuard` pin (`aiModels.ts` no longer fetches), 62e's `never[]` union in `intents/text.ts`, 62a's two new-recipe form baselines (Docker), and 62f's wish dedupe (a wish names the bound food only when its core is that food).
@@ -2944,3 +2952,21 @@ Each phase had a review before it was pushed, and fresh finishers made the fixes
   - t, s, s2, u, u2 and w–w9: all pass. These were the cases owed from the memory-stopped run.
   - j, k, x: 0/1, all on degraded search, with no 62j cause: j's page-2 fallback returned nothing, and k's search returned Wikipedia and Best Buy. x is the known "leftover chili" fragility (backlog row).
   - Main is `cc31a2a4`.
+
+### Roger's three asks (2026-12-07): 62l, 62m, 62n
+
+- **62l (#19):** "ignore the SEO info and go straight to reading the page as an article and collecting links". A category or archive page whose SEO names no list, or one recipe, is read by its post cards, page by page.
+- **62m (#20):** "a multi-import page where I can just drop in a bunch of links". `/import/batch` takes pasted links, imports them in turn on the server, and flags in the list what needs the person. The CLI twin is `recipes import-list --links`.
+- **62n (#21):** "after importing a recipe without AI reading, then tell the AI to read and fill in gaps". "Add groups from the source" puts the source's ingredient and step groups around a recipe's lines, on the create page after an import and on the edit page.
+
+**Live checks (2026-12-08)**, all read-only on the workstation (content repo HEAD unchanged at `960ff4df`, tree clean):
+
+- `import-list --links <file> --dry-run --json` with two Sally's links, through `RECIPE_API_URL=http://localhost:3000`: `overnight-cinnamon-rolls/` is `existing` (`homemade-overnight-cinnamon-rolls`, not fetched); `lemon-bars/` is `would-import` ("Lemon Bars"). One request; job `01M9BKXV159DFX4A3EZ0QJTH6F`.
+- `/import/batch` is in the build's route list. Signed out it redirects to `/login`, like every page.
+- `recipes inspect-list https://sallysbakingaddiction.com/category/sallys-cookie-palooza/ --json`: source `archive`, 138 items, pages `{page: 1, last: 4, next: …/page/2/}`; job `01M9BM07R63NEZRA6RJFHW614D`.
+
+**The outage.** A power outage on the evening of 2026-12-07 ended the orchestrating session mid-round. On #20, the fixer's push of `0f253314` started no workflow. An empty commit, `477d7587` ("ci: re-run checks"), started runs, but its push-run Typecheck (editor) and Unit tests were cancelled: two runs in one concurrency group. `gh run rerun <run> --failed` re-ran them green the next morning, and #20 merged on green and CLEAN. **Trap:** a pushed commit may start no workflow, and an empty retrigger commit can cancel jobs in the concurrency group. Prefer `gh run rerun --failed`.
+
+**Confirm page, round 2:** https://claude.ai/artifact/AJLpg8eTGha1uQ3TL81kWM (24 rows over 62h–62n, 5 questions). j02: a group's number is also its cap. j06: "2 more" after a split looks for one of each. l01: page by page or all four pages. m01 (Dm1): what saves without a click. n01: groups only on a click, or automatically on import.
+
+**Still owed:** the Auto import and a VRAM refusal while transcription holds the GPU; j, k and x rerun on qwen when SearXNG's brave, duckduckgo and google cse recover; 62d waits for Roger's answers on pages 60 and 61.
