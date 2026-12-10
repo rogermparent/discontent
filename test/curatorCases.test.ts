@@ -106,6 +106,7 @@ describe("the case file (51a)", () => {
       ["x", "new-imports"],
       ["k2", "new-imports"],
       ["y", "new-imports"],
+      ["z8", "days"],
     ]);
     const ask = (id: string) => cases.find((entry) => entry.id === id)!.ask;
     expect(ask("e")).toBe("3 pulled pork recipes I don't already have");
