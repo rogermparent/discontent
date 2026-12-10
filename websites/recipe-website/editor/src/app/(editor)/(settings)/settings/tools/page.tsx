@@ -17,6 +17,8 @@ import {
   readPreferredSourcesAutoImport,
 } from "recipe-editor/controller/agent/preferredSources";
 import { readRenameTakenSlugs } from "recipe-editor/controller/agent/takenSlugs";
+import { readClaudeSearch } from "recipe-editor/controller/agent/searchSetting";
+import { CuratorSearch } from "./CuratorSearch";
 import {
   aiModels,
   publicAiModels,
@@ -38,6 +40,7 @@ export default async function ToolsPage() {
   const preferredSources = await readPreferredSources();
   const autoImport = await readPreferredSourcesAutoImport();
   const renameTakenSlugs = await readRenameTakenSlugs();
+  const claudeSearch = await readClaudeSearch();
   const [importModel, taskModel, spend] = await Promise.all([
     readImportModelSetting(),
     readTaskModelSetting(),
@@ -124,6 +127,13 @@ export default async function ToolsPage() {
               description="What the curator does with a recipe it would import whose slug — its address, /recipe/<slug> — is already one of yours."
             >
               <CuratorAdvanced initial={renameTakenSlugs} />
+            </SettingsCard>
+            {/* 63g: which web search the curator's plans use on Claude. */}
+            <SettingsCard
+              title="Curator web search"
+              description="Where the curator's “find new recipes online” plan searches the web. A run on the local model always searches through SearXNG."
+            >
+              <CuratorSearch initial={claudeSearch} />
             </SettingsCard>
           </section>
         </div>

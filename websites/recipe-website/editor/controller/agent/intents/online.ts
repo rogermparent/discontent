@@ -184,6 +184,11 @@ import {
 } from "./onlineSearch";
 import type { IntentRun } from "./runner";
 import {
+  FIRST_WORD_MIN_ROWS,
+  firstWordAnswer,
+  poorSearchNote,
+} from "./searchQuality";
+import {
   equipmentGroup,
   equipmentOf,
   equipmentQueries,
@@ -1914,6 +1919,11 @@ export interface OnlineOutcome {
    * nothing about what you have. Set only beside no `searchDown`.
    */
   searchJunk?: true;
+  /**
+   * 63g (F15): how many searches answered mostly a query's first word
+   * (`firstWordAnswer`), when that was half or more of those judged.
+   */
+  searchPoor?: number;
   /** 58g review: with `searchJunk`, how many recipe-looking rows there were. */
   recipePages?: number;
   /** 58g (Dg1): how many search results were dropped as no recipe, unread. */
@@ -2504,6 +2514,12 @@ export async function runOnline(run: IntentRun): Promise<{
    * the engines the search service said were down. */
   let searches = 0;
   let searchesFound = 0;
+  /* 63g (F15): the open-web searches SearXNG answered with rows enough to
+   * judge, how many of them read the query's first word only, and whether
+   * Claude's search fell back to SearXNG (said once). */
+  let searchesJudged = 0;
+  let searchesPoor = 0;
+  let searchFellBack = false;
   const down = new Map<string, UnresponsiveEngine>();
   /* 58g (Dg1, Dg2): the rows that were plainly no recipe and those that
    * may be one, over every search; the junk by page (its site), and how
@@ -2544,6 +2560,37 @@ export async function runOnline(run: IntentRun): Promise<{
         ? found.raw.results.filter(isObject)
         : [];
     if (rows.length > 0) searchesFound += 1;
+    /* 63g (F15): Claude's search failed and SearXNG answered — said once. */
+    const fellBack = isObject(found.raw) ? str(found.raw.fellBack) : undefined;
+    if (fellBack && !searchFellBack) {
+      searchFellBack = true;
+      notes.push(`${fellBack}, so I searched with SearXNG instead`);
+    }
+    /* 63g (F15): a SearXNG answer that reads the query's first word only
+     * (never a site's own search, nor Claude's). */
+    if (
+      !input.site &&
+      !(isObject(found.raw) && found.raw.backend === "claude") &&
+      rows.length >= FIRST_WORD_MIN_ROWS
+    ) {
+      searchesJudged += 1;
+      const read = rows.flatMap((row) => {
+        const url = str(row.url);
+        const title = str(row.title);
+        const snippet = str(row.snippet);
+        return url && title
+          ? [{ url, title, ...(snippet ? { snippet } : {}) }]
+          : [];
+      });
+      if (firstWordAnswer(input.query, read)) {
+        searchesPoor += 1;
+        run.job.log.warn(
+          "web_search",
+          `“${input.query}”: most results match only its first word — the search engines may be struggling`,
+          { poor: true, results: read.length },
+        );
+      }
+    }
     for (const item of isObject(found.raw) &&
     Array.isArray(found.raw.unresponsive)
       ? found.raw.unresponsive.filter(isObject)
@@ -3848,6 +3895,12 @@ export async function runOnline(run: IntentRun): Promise<{
     if (down.size > 0) outcome.unresponsive = [...down.values()];
   }
   if (junk.size > 0) outcome.junk = junk.size;
+  /* 63g (F15): half or more of the judged searches read a first word only:
+   * said first among the notes (the answer shows four). */
+  if (searchesPoor > 0 && searchesPoor * 2 >= searchesJudged) {
+    outcome.searchPoor = searchesPoor;
+    notes.unshift(poorSearchNote(searchesPoor, searchesJudged));
+  }
 
   return { text: onlineAnswer(outcome, yours, notes, run.hold), outcome };
 }
