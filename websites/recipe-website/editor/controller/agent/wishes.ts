@@ -794,6 +794,14 @@ const LIST_STOP =
 const INLINE_EXAMPLES =
   /(?<=[a-z0-9'"]\s+)(?:like|such as|e\.?\s?g\.?|for example|for instance|including)\s/;
 
+/**
+ * 63d review: words before "like" that make it a verb, not examples — "a
+ * sauce my kids like and noodles", "walnuts if you like", "whatever we
+ * like".
+ */
+const LIKE_IS_VERB =
+  /\b(?:i|we|you|they|he|she|kids?|children|family|folks|guests|friends|everyone|everybody|people|would|i'd|we'd|you'd|they'd|really|also|do|don't|dont|might|may|will|to|who|that)\s*$/;
+
 /** A relative clause ends a list: "with tomato sauce that are quick". */
 const RELATIVE = /\b(?:that|which|who)\b/;
 
@@ -811,6 +819,14 @@ function spanWords(text: string): string {
 export interface BoundGroup {
   alternatives: string[];
   item: string;
+  /**
+   * 63d review: the item is a kind the ask gave examples of ("leafy greens
+   * like kale …", "seeds like chia or flax"), with the examples as said —
+   * a page lists a kind by its members, so no line need name the word
+   * (`kindInAsk`).
+   */
+  kind?: true;
+  examples?: string;
 }
 
 /** A list's items: and-parts of a comma part, each its "or" alternatives. */
@@ -854,14 +870,30 @@ function groupsOf(parts: readonly string[]): BoundGroup[] {
  * a hedge ("…, if you have any", "…, optional") takes the part before it
  * with it.
  */
-function listAfter(rest: string): string[] {
+function listAfter(rest: string): { parts: string[]; examples?: string } {
   const relative = RELATIVE.exec(rest);
   const whole = relative ? rest.slice(0, relative.index) : rest;
   /* 63d (Dd1): examples said inside an item end the list where they start
    * — "packed with leafy greens like kale, spinach, chard or collards"
-   * binds the leafy greens, not one of the four. */
-  const examples = INLINE_EXAMPLES.exec(whole);
+   * binds the leafy greens, not one of the four. Review: never where the
+   * list holds a hedge ("with walnuts if you like or pecans" is 60b's),
+   * nor where "like" is a verb ("a sauce my kids like and noodles"). */
+  const found = HEDGE.test(whole) ? null : INLINE_EXAMPLES.exec(whole);
+  const examples =
+    found &&
+    !(
+      found[0].startsWith("like") &&
+      LIKE_IS_VERB.test(whole.slice(0, found.index))
+    )
+      ? found
+      : null;
   const text = examples ? whole.slice(0, examples.index) : whole;
+  const said = examples
+    ? whole
+        .slice(examples.index + examples[0].length)
+        .replace(/\s+/g, " ")
+        .trim()
+    : "";
   const kept: string[] = [];
   for (const [index, raw] of text.split(",").entries()) {
     const head = raw.trim().replace(/^(?:and|or|plus)\b\s*/, "");
@@ -886,7 +918,9 @@ function listAfter(rest: string): string[] {
     if (part.trim()) kept.push(part);
     if (cut) break;
   }
-  return kept;
+  /* The examples are the last item's only when the list ran to them. */
+  const ranOn = examples && kept.join(",").trim() === text.trim();
+  return { parts: kept, ...(ranOn && said ? { examples: said } : {}) };
 }
 
 /**
@@ -904,11 +938,17 @@ function listAfter(rest: string): string[] {
 export function boundLists(ask: string): BoundGroup[][] {
   const lists: BoundGroup[][] = [];
   const seen = new Set<string>();
-  const add = (parts: string[]) => {
+  const add = ({ parts, examples }: ReturnType<typeof listAfter>) => {
     const key = parts.join(",");
     if (parts.length === 0 || seen.has(key)) return;
     seen.add(key);
-    lists.push(groupsOf(parts));
+    const groups = groupsOf(parts);
+    /* 63d review: the item the examples follow is a kind. */
+    const last = groups.at(-1);
+    if (examples && last) {
+      groups[groups.length - 1] = { ...last, kind: true, examples };
+    }
+    lists.push(groups);
   };
   for (const sentence of spanWords(ask).split(/[.!?;\n]+|\bbut\b/)) {
     const starts: number[] = [];
@@ -941,7 +981,7 @@ export function boundLists(ask: string): BoundGroup[][] {
         .split(",")
         .at(-1);
       if (HEDGE.test(clause ?? "")) continue;
-      add([match[1]]);
+      add({ parts: [match[1]] });
     }
   }
   return lists;
@@ -1029,6 +1069,28 @@ export function boundInAsk(
       !touched.some(({ group }) => aboutTheSet?.(group.item))
     );
   });
+}
+
+/**
+ * 63d review: whether a wish's words, its framing and any "(like …)"
+ * aside, are a kind the ask gave examples of (`BoundGroup.kind`): "seeds"
+ * of "made with seeds like chia or flax", "lots of greens" of "soups with
+ * lots of greens like kale, escarole or chard". Such a must is no word a
+ * line must name — a page lists a kind by its members — so the code reads
+ * it only where it knows the kind (leafy greens), else the judge does.
+ */
+export function kindInAsk(text: string, ask: string): boolean {
+  const own = matchWords(text.replace(/\([^)]*\)/g, " ")).filter(
+    (word) => !WISH_FRAMING.has(word),
+  );
+  if (own.length === 0) return false;
+  return boundLists(ask).some((groups) =>
+    groups.some((group) => {
+      if (!group.kind) return false;
+      const words = new Set(group.alternatives.flatMap(matchWords));
+      return own.every((word) => words.has(word));
+    }),
+  );
 }
 
 /**
@@ -1150,12 +1212,27 @@ export function subjectBoundMust(
       let n = out.length + 1;
       while (ids.has(`w${n}`)) n += 1;
       ids.add(`w${n}`);
+      /* 63d review: a kind keeps its examples for the judge ("uses seeds
+       * (like chia or flax)"), unless a wish already names them or the
+       * text would run long. */
+      const first = matchWords(group.examples ?? "")[0];
+      const withExamples =
+        group.kind &&
+        first &&
+        !out.some((wish) => matchWords(wish.text).includes(first))
+          ? `uses ${text} (like ${group.examples})`
+          : "";
       out.push(
-        makeWish(`uses ${text}`.slice(0, WISH_TEXT_MAX), {
-          id: `w${n}`,
-          kind: "must",
-          by: "ask",
-        }),
+        makeWish(
+          withExamples && withExamples.length <= WISH_TEXT_MAX
+            ? withExamples
+            : `uses ${text}`.slice(0, WISH_TEXT_MAX),
+          {
+            id: `w${n}`,
+            kind: "must",
+            by: "ask",
+          },
+        ),
       );
     }
   }

@@ -97,10 +97,17 @@ const JUNK_HOSTS = [
   "microsoft.com",
   "microsoftonline.com",
   "live.com",
-  /* 63d (Dd2): what a food does for your body, never how to cook it — the
-   * 2026-12-09 runs spent their reads on Healthline's "Lentils: Nutrition,
-   * Benefits, and How to Cook Them" and Cleveland Clinic's "Health Benefits
-   * of Swiss Chard". */
+];
+
+/**
+ * 63d (Dd2): sites about what a food does for your body — the 2026-12-09
+ * runs spent their reads on Healthline's "Lentils: Nutrition, Benefits,
+ * and How to Cook Them" and Cleveland Clinic's "Health Benefits of Swiss
+ * Chard". Review: some of them publish recipes too (Verywell Fit,
+ * Health.com, Mayo Clinic), so a page of theirs is junk only when neither
+ * its path nor its title says "recipe" (`healthPage`).
+ */
+const HEALTH_HOSTS = [
   "healthline.com",
   "verywellhealth.com",
   "verywellfit.com",
@@ -113,31 +120,74 @@ const JUNK_HOSTS = [
 ];
 
 /**
- * 63d (Dd2): a title that explains a food rather than cooks it — "What Is
- * Swiss Chard and How to Cook It", "What Are Lentils? Varieties, Nutrition
- * …", "What Happens to Your Body When You Eat Lentils Regularly?", "9 Types
- * of Lentils (And How To Use Them!)", "Health Benefits of Kale", "Kale |
- * Description, Nutrition, & Facts". On 2026-12-09 an engine reading a
- * query's first word answered these for "lentil dinner recipe" and "chard
- * recipe", and every read of two real runs went to them.
+ * 63d (Dd2): whether a URL is a health site's page that is no recipe: its
+ * host is one of `HEALTH_HOSTS` and neither its path nor `title` says
+ * "recipe".
  */
-const EXPLAINER_TITLE =
-  /^(?:what(?:'s| is| are| happens)|why (?:is|are|you should))\b|\bbenefits\b|\bnutrition(?:al)? (?:facts|information|values?)\b|\bnutrition,|\btypes of\b|\bside effects\b|\bdefinition\b/;
+export function healthPage(url: string, title = ""): boolean {
+  const host = hostOf(url);
+  if (!host) return false;
+  if (
+    !HEALTH_HOSTS.some((each) => host === each || host.endsWith(`.${each}`))
+  ) {
+    return false;
+  }
+  return (
+    !/recipe/i.test(new URL(url).pathname) && !/\brecipes?\b/.test(fold(title))
+  );
+}
 
 /**
- * 63d (Dd2): whether a search title explains a food (`EXPLAINER_TITLE`)
- * and names no recipe: "What Is Chimichurri? (Recipe)" stays a row to
- * read, "What to Make in a Takoyaki Pan" is no explainer at all. The
- * site's own name after the last " - " or " | " is not read for it ("What
- * Is Swiss Chard and How to Cook It - Simply Recipes").
+ * 63d (Dd2): a title that explains a food rather than cooks it, each
+ * pattern anchored at its start (review: "What's for Dinner: Lentil
+ * Bolognese", "Three Types of Cheese Lasagna", "Health Benefits Salad" and
+ * "Why You Should Be Making Sheet-Pan Gnocchi" are recipes):
+ *
+ * - "What Is Swiss Chard and How to Cook It", "What Are Lentils?
+ *   Varieties, …", "What Is Escarole, Anyway?" — "what is/are", up to
+ *   four words of the food, then the end, "?", "," or "and how/what";
+ * - "What Happens to Your Body When You Eat Lentils Regularly?";
+ * - "Health Benefits of Swiss Chard", "9 Health Benefits of Kale";
+ * - "9 Types of Lentils (And How To Use Them!)", "7 Types of Lentils and
+ *   the Best Way To Cook Each One" — a number, "types of", one food;
+ * - "Lentils: Nutrition, Benefits, and How to Cook Them", "Kale: Health
+ *   benefits, nutrition, eating, and risks", "Kale: What It Is, …", "Kale
+ *   | Description, Nutrition, & Facts" — a food, then its facts.
+ *
+ * On 2026-12-09 an engine reading a query's first word answered these for
+ * "lentil dinner recipe" and "chard recipe", and every read of two real
+ * runs went to them.
+ */
+const EXPLAINER_TITLES = [
+  /^what (?:is|are) (?:an? |the )?(?:[a-z'-]+ ){0,3}[a-z'-]+(?:$|\?|,| and (?:how|what)\b)/,
+  /^what happens to your body\b/,
+  /^(?:\d+ )?(?:[a-z]+ )?(?:health |nutritional? )?benefits of\b/,
+  /^\d+ types of [a-z'-]+(?:$| \(| and\b)/,
+  /^(?:[a-z'-]+ ){0,2}[a-z'-]+\s?[:|] (?:nutrition\b|health benefits\b|what it is\b|description, nutrition\b)/,
+];
+
+/** Words that say a title makes the dish, whatever else it says. */
+const MAKES_IT = /\brecipes?\b|\bhow to make\b|\bmade\b|\bhomemade\b/;
+
+/**
+ * 63d (Dd2): whether a search title explains a food (`EXPLAINER_TITLES`)
+ * and nowhere says it is a recipe or makes the dish: "What Is Chimichurri?
+ * - An Easy Recipe" and "Lentil Soup (Nutrition, Benefits & How to Make
+ * It)" stay rows to read; "What to Make in a Takoyaki Pan" and "What's
+ * Cooking: One-Pan Chard and Sausage Pasta" are no explainers at all.
  */
 export function explainerTitle(title: string): boolean {
   const text = fold(title)
     .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, " ")
     .trim();
-  if (!EXPLAINER_TITLE.test(text)) return false;
-  const own = text.replace(/\s[-|\u2013\u2014]\s[^-|\u2013\u2014]*$/, "");
-  return !/\brecipes?\b/.test(own);
+  /* The site's own name after the last " - " or " | " says "recipe" only
+   * in the singular ("- An Easy Recipe", never "- Simply Recipes"). */
+  const cut = text.search(/\s[-|\u2013\u2014]\s[^-|\u2013\u2014]*$/);
+  const own = cut > 0 ? text.slice(0, cut) : text;
+  const tail = cut > 0 ? text.slice(cut) : "";
+  if (MAKES_IT.test(own) || /\brecipe\b/.test(tail)) return false;
+  return EXPLAINER_TITLES.some((pattern) => pattern.test(text));
 }
 
 /**
@@ -171,6 +221,8 @@ export function junkUrl(url: string): boolean {
   if (JUNK_HOSTS.some((junk) => host === junk || host.endsWith(`.${junk}`))) {
     return true;
   }
+  /* 63d (Dd2): a health site's page with no "recipe" in its path. */
+  if (healthPage(url)) return true;
   const path = new URL(url).pathname;
   return JUNK_PATH.test(path) || SIGN_IN_PATH.test(path);
 }
@@ -469,11 +521,15 @@ export interface SearchRow {
 export function junkResult(
   row: SearchRow,
   food: readonly string[],
+  { explainers = true }: { explainers?: boolean } = {},
 ): "site" | "words" | "about" | undefined {
-  if (junkUrl(row.url)) return "site";
+  /* 63d review: a health site's page whose title says "recipe" is one. */
+  const titledRecipe = healthPage(row.url) && !healthPage(row.url, row.title);
+  if (junkUrl(row.url) && !titledRecipe) return "site";
   /* 63d (Dd2): a page about the food — what it is, its kinds, what it
-   * does for you — is no recipe, though its title names the food. */
-  if (explainerTitle(row.title)) return "about";
+   * does for you — is no recipe, though its title names the food. Not for
+   * an equipment ask ("What Is a Takoyaki Pan and What to Make in It"). */
+  if (explainers && explainerTitle(row.title)) return "about";
   if (food.length === 0) return undefined;
   /* A title in another script (Hangul, kana, Cyrillic…) says nothing to
    * words of ours: only its site was checked. */
@@ -605,6 +661,22 @@ export function namedDishes(ask: string, subject = ""): string[] {
 const HAS_EXAMPLES =
   /\b(?:with|uses?|using|have|has|contains?|of|in)\s+([^,.;!?\n]*?)\s(?:like|such as|including|e\.?\s?g\.?)\s/;
 
+/**
+ * 63d review: kinds of ingredient an ask gives examples of ("greens like
+ * kale", "white fish such as cod", "seeds like chia"), as `rowWords` gives
+ * them. "Mexican dishes made with pork like carnitas or pozole" names
+ * dishes: pork is no kind.
+ */
+const INGREDIENT_KIND_WORDS = new Set(
+  (
+    "greens green vegetable veggie fish seafood shellfish bean legume " +
+    "lentil pulse grain nut seed herb spice cheese fruit berry mushroom " +
+    "squash citrus pepper chile allium root tuber brassica melon"
+  )
+    .split(" ")
+    .map(stem),
+);
+
 /** Words of a subject that only join it: "pasta with greens". */
 const SUBJECT_JOINERS = new Set("with and of for in a an the".split(" "));
 
@@ -624,6 +696,9 @@ export function exampleDish(ask: string, subject: string): string | undefined {
   const text = fold(ask).replace(/[\u2018\u2019]/g, "'");
   const found = HAS_EXAMPLES.exec(text);
   if (!found) return undefined;
+  /* Review: only examples of a kind of ingredient — its last word. */
+  const kind = rowWords(found[1]).at(-1);
+  if (!kind || !INGREDIENT_KIND_WORDS.has(kind)) return undefined;
   const of = new Set(rowWords(found[1]));
   const rest = subject
     .split(/\s+/)
@@ -678,7 +753,8 @@ export function roundupsToFollow<T extends { title: string }>(
   {
     dishes = [],
     limit = ONLINE_ROUNDUPS_MAX,
-  }: { dishes?: readonly string[]; limit?: number } = {},
+    withDish,
+  }: { dishes?: readonly string[]; limit?: number; withDish?: string } = {},
 ): T[] {
   const food = foodWords(subject);
   if (food.length === 0) return [];
@@ -686,6 +762,9 @@ export function roundupsToFollow<T extends { title: string }>(
   const examples = dishes
     .map((dish) => foodWords(dish))
     .filter((words) => words.length > 0);
+  const dishWords = withDish
+    ? foodWords(withDish).filter((word) => !PLAIN_MEAL_WORDS.has(word))
+    : [];
   const tier = (row: T): number | undefined => {
     const words = new Set(rowWords(row.title));
     if (food.every((word) => words.has(word))) return 0;
@@ -696,7 +775,13 @@ export function roundupsToFollow<T extends { title: string }>(
     ) {
       return 1;
     }
-    if (examples.some((each) => each.every((word) => words.has(word)))) {
+    /* Review: an example searched with its dish ("kale soup recipe",
+     * `exampleDish`) is a list worth following only when the title names
+     * the dish too — "22 Delicious Kale Recipes" is none for a soup ask. */
+    if (
+      examples.some((each) => each.every((word) => words.has(word))) &&
+      dishWords.every((word) => words.has(word))
+    ) {
       return 2;
     }
     return undefined;

@@ -45,13 +45,15 @@ import {
   asksForVariety,
   chiliConstraint,
   chiliVerdict,
+  greenOnLine,
   greensConstraint,
   greensVerdict,
   leafyGreenLine,
   mustCheck,
   negatedConstraint,
   queryTerm,
-  refusedSites,
+  noteRefusal,
+  refusedBy,
   refusingStatus,
   ruledOutKinds,
   ruledOutList,
@@ -63,6 +65,7 @@ import {
   exampleDish,
   explainerTitle,
   foodWords,
+  healthPage,
   junkResult,
   roundupsToFollow,
 } from "../websites/recipe-website/editor/controller/agent/intents/onlineSearch";
@@ -76,6 +79,7 @@ import {
 import {
   askBoundMust,
   boundLists,
+  kindInAsk,
   readWishes,
   subjectBoundMust,
 } from "../websites/recipe-website/editor/controller/agent/wishes";
@@ -240,7 +244,14 @@ describe("case x on 2026-12-09: the lines were read right (62f's Df2 holds)", ()
 describe("leafy greens: the kind is the must, its examples are not (Dd1)", () => {
   it("ends a bound list where its examples start", () => {
     expect(boundLists(GREENS_ASK)).toEqual([
-      [{ alternatives: [" leafy greens "], item: "leafy greens" }],
+      [
+        {
+          alternatives: [" leafy greens "],
+          item: "leafy greens",
+          kind: true,
+          examples: "kale, spinach, chard or collards",
+        },
+      ],
     ]);
     expect(
       boundLists("soups with white fish such as cod or haddock").map((list) =>
@@ -539,6 +550,229 @@ describe("an example that is what the dish has in it (Dd6)", () => {
   });
 });
 
+describe("63d review: the readings that were too wide", () => {
+  it("keeps a recipe whose title only sounds like an explainer", () => {
+    for (const title of [
+      "What's for Dinner: Lentil Bolognese",
+      "What's Cooking: One-Pan Chard and Sausage Pasta | Site",
+      "Why You Should Be Making Sheet-Pan Gnocchi",
+      "Three Types of Cheese Lasagna",
+      "Health Benefits Salad",
+      "Lentil Soup (Nutrition, Benefits & How to Make It)",
+      "What Is Chimichurri? - An Easy Recipe",
+    ]) {
+      expect(explainerTitle(title), title).toBe(false);
+    }
+    for (const title of [
+      "What Is Escarole, Anyway? - Bon Appétit",
+      "What Is Escarole and How Can I Use It? - EatingWell",
+      "What Is Escarole And How Does It Compare To Kale?",
+      "9 Health Benefits of Kale",
+      "Kale: Health benefits, nutrition, eating, and risks",
+    ]) {
+      expect(explainerTitle(title), title).toBe(true);
+    }
+    /* An equipment ask reads no title as an explainer. */
+    const row = {
+      title: "What Is a Takoyaki Pan and What to Make in It",
+      url: "https://example.com/takoyaki-pan",
+    };
+    expect(junkResult(row, ["takoyaki", "pan"])).toBe("about");
+    expect(
+      junkResult(row, ["takoyaki", "pan"], { explainers: false }),
+    ).toBeUndefined();
+  });
+
+  it("keeps a health site's recipe, by its path or its title", () => {
+    expect(
+      healthPage("https://www.health.com/nutrition/lentils", "Lentils 101"),
+    ).toBe(true);
+    expect(
+      healthPage("https://www.health.com/recipes/lentil-salad", "Lentil Salad"),
+    ).toBe(false);
+    expect(healthPage("https://example.com/nutrition/lentils")).toBe(false);
+    expect(
+      junkResult(
+        {
+          title: "High-Protein Lentil Salad Recipe",
+          url: "https://www.verywellfit.com/lentil-salad-123",
+        },
+        ["lentil"],
+      ),
+    ).toBeUndefined();
+    expect(
+      junkResult(
+        {
+          title: "Lentils 101",
+          url: "https://www.health.com/nutrition/lentils",
+        },
+        ["lentil"],
+      ),
+    ).toBe("site");
+  });
+
+  it("reads a kind with examples as a kind, never a word a line must name", () => {
+    const seeds = "granola made with seeds like chia or flax";
+    expect(boundLists(seeds)[0][0]).toMatchObject({
+      item: "seeds",
+      kind: true,
+      examples: "chia or flax",
+    });
+    expect(kindInAsk("uses seeds", seeds)).toBe(true);
+    expect(kindInAsk("uses seeds (like chia or flax)", seeds)).toBe(true);
+    expect(kindInAsk("chia", seeds)).toBe(false);
+    /* Before: a code "lacks" on a page with chia and no line saying seeds. */
+    expect(mustCheck("seeds", "granola", seeds)).toBeUndefined();
+    expect(
+      mustCheck(
+        "brassicas",
+        "sides",
+        "sides with brassicas like broccoli or cauliflower",
+      ),
+    ).toBeUndefined();
+    /* With no examples in the ask, a one-word ingredient is read as before. */
+    expect(
+      mustCheck(
+        "seeds",
+        "granola",
+        "granola with seeds",
+      )?.({
+        lines: ["2 cups oats", "1 head broccoli"],
+      }),
+    ).toBe("lacks");
+    /* The kind's examples go to the judge in the wish, not to a search. */
+    const ask = "seed granola made with seeds like chia or flax";
+    expect(
+      subjectBoundMust([], ask, "seed granola").map(({ text, kind }) => [
+        text,
+        kind,
+      ]),
+    ).toEqual([["uses seeds (like chia or flax)", "must"]]);
+    expect(queryTerm("uses seeds (like chia or flax)", "granola")).toBe(
+      "seeds",
+    );
+    /* Leafy greens keep their reader. */
+    expect(
+      mustCheck(
+        "lots of greens",
+        "soup",
+        "soups with lots of greens like kale, escarole or chard",
+      )?.({ lines: ["1 bunch escarole", "6 cups broth"] }),
+    ).toBe("uses");
+  });
+
+  it("leaves 60b's hedges and the verb “like” as they were", () => {
+    /* A hedge in the list: no must, and no cut at its "like". */
+    expect(boundLists("cookies with walnuts if you like or pecans")).toEqual(
+      [],
+    );
+    expect(boundLists("soups with cilantro, if you like")).toEqual([]);
+    /* "like" as a verb is no examples marker. */
+    const sauce = boundLists("dinners with a sauce my kids like and noodles");
+    expect(sauce[0].map((group) => group.item)).toEqual([
+      "a sauce my kids like and noodles",
+      "a sauce my kids like and noodles",
+    ]);
+    expect(sauce[0].some((group) => group.kind)).toBe(false);
+    /* 60b's own list is untouched. */
+    expect(
+      boundLists(
+        "ones that use a bechamel or roux gravy, potatoes and a variety of mix ins",
+      )[0].map((group) => group.alternatives.map((text) => text.trim())),
+    ).toEqual([
+      ["a bechamel", "roux gravy"],
+      ["potatoes"],
+      ["a variety of mix ins"],
+    ]);
+    /* Only the item the examples follow is a kind. */
+    expect(
+      boundLists("soups with beans and greens like kale")[0].map((group) => [
+        group.alternatives[0].trim(),
+        group.kind ?? false,
+      ]),
+    ).toEqual([
+      ["beans", false],
+      ["greens", true],
+    ]);
+  });
+
+  it("reads greens the code can't place as the judge's, never a false uses or lacks", () => {
+    for (const line of [
+      "scallion greens, sliced",
+      "carrot greens",
+      "2 green onions",
+    ]) {
+      expect(greenOnLine(line), line).toBe("no");
+    }
+    for (const line of [
+      "lettuce leaves, for serving",
+      "baby spinach, for serving",
+      "2 cups shredded cabbage",
+      "9 oz spinach tortellini",
+      "1/2 cup arugula pesto",
+      "1 head iceberg",
+      "2 little gems",
+      "8 collard wraps",
+    ]) {
+      expect(greenOnLine(line), line).toBe("maybe");
+    }
+    for (const line of [
+      "4 baby bok choi",
+      "2 heads pak choy",
+      "1 bunch silverbeet",
+      "5 oz mesclun",
+      "beet tops from 1 bunch",
+      "2 cups pea shoots",
+      "1 bunch gai lan",
+    ]) {
+      expect(greenOnLine(line), line).toBe("yes");
+    }
+    expect(
+      greensVerdict({ lines: ["1 lb beef", "2 cups shredded cabbage"] }),
+    ).toBe("unsure");
+    expect(
+      greensVerdict({ lines: ["9 oz spinach tortellini", "1 jar marinara"] }),
+    ).toBe("unsure");
+    expect(
+      greensVerdict({ lines: ["1 lb beef", "scallion greens, sliced"] }),
+    ).toBe("lacks");
+  });
+
+  it("rules a kind out only where it is the title's dish", () => {
+    for (const title of [
+      "Soup Dumplings",
+      "French Onion Soup Burgers",
+      "Onion Soup Mix Meatloaf",
+      "Cream of Mushroom Soup Chicken Bake",
+    ]) {
+      expect(ruledOutTitle(title, ["soup"]), title).toBeUndefined();
+    }
+    expect(ruledOutTitle("Lentil Soup with Sausage", ["soup"])).toBe("soup");
+    expect(ruledOutTitle("Red Lentil Soup", ["soup"])).toBe("soup");
+    expect(ruledOutTitle("Egg Salad Sandwich", ["salad"])).toBeUndefined();
+    expect(ruledOutTitle("Classic Egg Salad", ["salad"])).toBe("salad");
+  });
+
+  it("searches an example with the dish only when it is an ingredient's, and follows its list only with the dish", () => {
+    expect(
+      exampleDish(
+        "Mexican dishes made with pork like carnitas or pozole",
+        "Mexican dishes",
+      ),
+    ).toBeUndefined();
+    const rows = [
+      { title: "22 Delicious Kale Recipes" },
+      { title: "15 Kale Salad Recipes" },
+    ];
+    expect(
+      roundupsToFollow(rows, "soup", { dishes: ["kale"], withDish: "soup" }),
+    ).toEqual([]);
+    expect(
+      roundupsToFollow(rows, "dinners with leafy greens", { dishes: ["kale"] }),
+    ).toEqual(rows);
+  });
+});
+
 describe("a kind of dish the ask rules out (Dd5)", () => {
   it("reads the kinds ruled out, never an ingredient or a property", () => {
     expect(ruledOutKinds(["not soup"])).toEqual(["soup"]);
@@ -610,9 +844,26 @@ describe("a site that refuses reads (Dd4)", () => {
 
   it("keeps the sites by job, so the parts of one ask share them and no other run does", () => {
     const job = {};
-    refusedSites(job).set("eatingwell.com", 402);
-    expect(refusedSites(job).get("eatingwell.com")).toBe(402);
-    expect(refusedSites({}).size).toBe(0);
+    noteRefusal(job, "eatingwell.com", 402);
+    expect(refusedBy(job, "eatingwell.com")).toBe(402);
+    expect(refusedBy(job, "tasteofhome.com")).toBeUndefined();
+    expect(refusedBy({}, "eatingwell.com")).toBeUndefined();
+    /* The fetch layer's drop (no status) blocks too. */
+    noteRefusal(job, "cookieandkate.com", 0);
+    expect(refusedBy(job, "cookieandkate.com")).toBe(0);
+  });
+
+  it("blocks a site on its second 429, never its first (review)", () => {
+    const job = {};
+    noteRefusal(job, "sallysbakingaddiction.com", 429);
+    expect(refusedBy(job, "sallysbakingaddiction.com")).toBeUndefined();
+    noteRefusal(job, "sallysbakingaddiction.com", 429);
+    expect(refusedBy(job, "sallysbakingaddiction.com")).toBe(429);
+    /* A 403 is a refusal at once; a 429 after it keeps its answer. */
+    noteRefusal(job, "seriouseats.com", 403);
+    expect(refusedBy(job, "seriouseats.com")).toBe(403);
+    noteRefusal(job, "seriouseats.com", 429);
+    expect(refusedBy(job, "seriouseats.com")).toBe(403);
   });
 });
 
@@ -1210,5 +1461,69 @@ describe("soups with lots of greens (job 01M9FFPAHJZ0HJPZZZQ64C4KYP part 1)", ()
     expect(escarole.hits).toEqual([]);
     expect(heldUrls(records)).toEqual([kaleSoup]);
     expect(result.text).toContain("1 of 3");
+  });
+});
+
+describe("63d review: a refusing site's other pages, and a list's links", () => {
+  it("fetches one page of a site that refuses, skips a link to another list, and reads “15 Bean Soup”", async () => {
+    /* One site, three recipes, 402 to each (EatingWell's shape). */
+    const refuser = await site({ "ham-bean": 402, fagioli: 402, senate: 402 });
+    const popular = await site({
+      "most-popular-soups": roundupPage("Our 47 Most Popular Soup Recipes", []),
+    });
+    const fifteen = await recipeAt("15-bean-soup", "15 Bean Soup", [
+      "1 bag 15 bean soup mix",
+      "1 ham hock",
+    ]);
+    const tuscan = await recipeAt("tuscan", "Tuscan White Bean Soup", [
+      "2 cans cannellini beans",
+      "1 bunch kale",
+    ]);
+    const smoky = await recipeAt("smoky", "Smoky Black Bean Soup", [
+      "3 cans black beans",
+      "1 chipotle",
+    ]);
+    const list = await site({
+      "bean-soups": roundupPage("20 Bean Soup Recipes", [
+        { url: refuser.urls["ham-bean"], name: "Ham and Bean Soup" },
+        { url: refuser.urls.fagioli, name: "Pasta e Fagioli" },
+        { url: refuser.urls.senate, name: "Senate Navy Bean Soup" },
+        {
+          url: popular.urls["most-popular-soups"],
+          name: "Our 47 Most Popular Soup Recipes",
+        },
+        { url: fifteen, name: "15 Bean Soup" },
+        { url: tuscan, name: "Tuscan White Bean Soup" },
+        { url: smoky, name: "Smoky Black Bean Soup" },
+      ]),
+    });
+    await searchOf((key) =>
+      key === "bean soup recipe"
+        ? [
+            {
+              title: "20 Bean Soup Recipes - Soup Kitchen",
+              url: list.urls["bean-soups"],
+            },
+          ]
+        : [],
+    );
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "bean soup", count: 3, constraints: [] },
+    });
+    const { result, records } = await run(
+      "3 bean soups that I don't already have",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    /* One fetch of the refusing site, not three. */
+    expect(refuser.hits).toEqual(["ham-bean"]);
+    expect(popular.hits).toEqual([]);
+    expect(urlsOf(records, "page_inspect")).toEqual([
+      refuser.urls["ham-bean"],
+      fifteen,
+      tuscan,
+      smoky,
+    ]);
+    expect(heldUrls(records)).toEqual([fifteen, tuscan, smoky]);
   });
 });
