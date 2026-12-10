@@ -16,6 +16,7 @@ import { fold } from "recipe-website-common/util/fold";
 import { sameDish } from "recipe-website-common/util/dishNames";
 import type { PlanCell, PlanTarget } from "recipe-website-common/util/planDays";
 import { activeWishes, readWish, wishKey, type Wish } from "../wishes";
+import { readPlanKind } from "recipe-website-common/util/planKinds";
 import type { PlanDaysOutcome } from "./planDays";
 
 /** What a follow-up asks of the plan (58e2). */
@@ -34,6 +35,12 @@ export interface PlanFollowRead {
   skips: PlanCell[];
   /** A cook eaten at `meals` more meals. */
   more: { cook: string; meals: number }[];
+  /**
+   * 63f: a kind of dish asked for once more ("one more fish dinner"), as
+   * one meal of it ("a fish dinner"): the run counts the plan's own and
+   * asks for one past them.
+   */
+  kindMore: string[];
   /** Clauses it couldn't read, as written. */
   unread: string[];
   /** Why, where the reader knows ("a target holds for every day"). */
@@ -408,6 +415,7 @@ export function readPlanFollow(
     makes: [],
     skips: [],
     more: [],
+    kindMore: [],
     unread: [],
     hints: [],
   };
@@ -559,6 +567,24 @@ export function readPlanFollow(
       out.wishes.push(`${slot} every day`);
       continue;
     }
+    /* 63f: a kind-of-dish wish — "fish twice", "make it fish 3 times",
+     * "lots of greens" — and "one more fish dinner", one past the plan's. */
+    const kindWords = clause.replace(
+      /^(?:(?:and|also|please|then)\s+)*(?:make (?:it|that|them)|i want|i'?d like|we want|we'?d like|add|include|with|give (?:me|us)|have|let'?s have|let'?s do|can (?:i|we) have)\s+/,
+      "",
+    );
+    const oneMore =
+      /^(?:one more|another|an extra|one extra|an additional)\s+(.+)$/.exec(
+        kindWords,
+      );
+    if (oneMore && readPlanKind(`a ${oneMore[1]}`)) {
+      out.kindMore.push(`a ${oneMore[1]}`.slice(0, 80));
+      continue;
+    }
+    if (readPlanKind(kindWords)) {
+      out.wishes.push(kindWords.slice(0, 80));
+      continue;
+    }
     /* "less sodium", "more protein". */
     const nudged = nudgeWish(clause, targets);
     if (nudged) {
@@ -591,7 +617,8 @@ export function planFollowChanges(read: PlanFollowRead): number {
     read.trades.length +
     read.makes.length +
     read.skips.length +
-    read.more.length
+    read.more.length +
+    read.kindMore.length
   );
 }
 
