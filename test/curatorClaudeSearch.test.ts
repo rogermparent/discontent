@@ -40,7 +40,7 @@ import {
   claudeSearchModel,
   claudeSearchTool,
   claudeWebSearch,
-  readClaudeSearch as readSearchContent,
+  readSearchBlocks as readSearchContent,
   searchBackendOf,
   searchSpendOf,
 } from "../websites/recipe-website/editor/controller/agent/tools/claudeSearch";

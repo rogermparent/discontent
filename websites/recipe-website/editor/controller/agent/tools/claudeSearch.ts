@@ -153,7 +153,7 @@ export function claudeSearchBody(
  * search's error code, or `none` when the model never searched. Exported
  * for tests.
  */
-export function readClaudeSearch(
+export function readSearchBlocks(
   content: unknown,
   maxResults = WEB_SEARCH_MAX_RESULTS,
 ):
@@ -272,7 +272,7 @@ export async function claudeWebSearch(
       model,
       durationMs: Date.now() - started,
     };
-    const read = readClaudeSearch(body.content, options.maxResults);
+    const read = readSearchBlocks(body.content, options.maxResults);
     if ("results" in read) {
       ctx.job?.log.info(
         WEB_SEARCH_TOOL,
