@@ -614,6 +614,22 @@
       "good": "Roger's ask of 2026-12-07 (Claude, intent online, job 01M9742B6FF0CBW2Q9JZHS2N6B): the run looked for 3 (\"a few\" won over the split), judged \"at least two traditional recipes\" and \"at least two non-standard recipes using the pan creatively\" on every page, so both held takoyaki \"missed\" the second; it searched \"takoyaki or aebleskiver pan recipe\" as if the pan were a dish, read six classic takoyaki pages, and its \"You have\" was panna cotta, eggnog pancakes, Pancit Canton and Hanky Panky (the prefix \"pan\"). Good (62j): up to 4 held, at least 2 traditional takoyaki or aebleskiver and at least 2 that use the pan for something else, or fewer in a group said as \"<n> of 2 standard\" / \"<n> of 2 non-standard\" (57e); none of yours by source or close name; no two of one dish; and \"You have\" lists only takoyaki or aebleskiver recipes. Runs with intent online, as Roger's did (`intent`: the rules guess this ask as mine)."
     },
     {
+      "id": "z",
+      "kind": "new-imports",
+      "ask": "3 quick shrimp dinners I don't already have",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "mustUse": ["shrimp", "prawn"],
+      "tags": ["main", "seafood"],
+      "intent": "online",
+      "unscored": [
+        "each pick is quick, as its page's times show",
+        "the answer and each card say the tags and that they are the ask's own words"
+      ],
+      "good": "Roger's run 01M9F2D7RSG48FKKXCG5N07MPA (2026-12-09, Claude, the second line of a two-line ask): three shrimp dinners held and imported with no tags at all (garlic-shrimp among them), as were all 19 imports of that night, so the whole-day planner, whose pool reads only recipes tagged a course (planRoles), never saw them. Good (63a, F1): up to three held imports as e (none you have by page or close name; Roger has seven shrimp recipes), no two of one dish, each with shrimp in its ingredient lines, and each held recipe_import carrying `tags` main (the ask's \"dinners\") and seafood (its \"shrimp\", shown on the page's lines) — both terms of the content — so an approved one is a dinner and a lunch to the planner. The tags are read in code from the ask's words (askTags), said in the answer and on each card. Fewer than three is fine when the web has no more that fit."
+    },
+    {
       "id": "z3",
       "kind": "new-imports",
       "ask": "2 ground turkey weeknight dinners I don't already have",
