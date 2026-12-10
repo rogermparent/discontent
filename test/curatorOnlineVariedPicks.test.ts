@@ -45,6 +45,8 @@ import {
   ONLINE_PICK_SAME_LINE,
   checkSame,
   choiceFit,
+  differInMethod,
+  twinAllowed,
   choiceQueries,
   coverOrder,
   dishCore,
@@ -140,6 +142,8 @@ describe("a subject that names alternatives (63c)", () => {
       foods: ["chicken", "beef"],
       forms: [],
       form: "taco",
+      /* The words as said, for the searches. */
+      said: { taco: "tacos" },
     });
   });
 
@@ -170,8 +174,8 @@ describe("a subject that names alternatives (63c)", () => {
       "black bean bowl recipe",
     ]);
     expect(choiceQueries(subjectChoices("chicken or beef tacos")!)).toEqual([
-      "chicken taco recipe",
-      "beef taco recipe",
+      "chicken tacos recipe",
+      "beef tacos recipe",
     ]);
   });
 
@@ -220,12 +224,14 @@ describe("a subject that names alternatives (63c)", () => {
         choices,
       ),
     ).toEqual({ foods: [0], forms: [2] });
+    /* Lines that name neither leave it unsure: the judge's, never a drop
+     * (review 1). */
     expect(
       choiceFit(
         { name: "Weeknight Burrito Bowls", lines: ["1 lb ground beef"] },
         choices,
-      ).off,
-    ).toEqual({ axis: "food", asked: "black bean or chickpea" });
+      ),
+    ).toEqual({ foods: [], forms: [2] });
     /* No lines, no main food named: the judge's to say. */
     expect(choiceFit({ name: "Smoky Veggie Burgers" }, choices)).toEqual({
       foods: [],
@@ -248,8 +254,8 @@ describe("a subject that names alternatives (63c)", () => {
       choiceFit(
         { name: "Weeknight Skillet Supper", lines: ["2 tbsp fish sauce"] },
         choices,
-      ).off,
-    ).toEqual({ axis: "food", asked: "salmon or white fish" });
+      ),
+    ).toEqual({ foods: [], forms: [] });
     /* A choice of vegetables is no choice of main food: a bean soup with
      * kale is still a kale dinner. */
     expect(
@@ -765,6 +771,299 @@ describe("the answer names what was left out as not asked for (63c)", () => {
     expect(text).toContain(
       "- [Southwest Chicken Bowls](https://b.test/bowls) — b.test: it is a chicken dish, not black bean or chickpea",
     );
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The review of 1d6f5f52: what must not be read                        */
+/* ------------------------------------------------------------------ */
+
+describe("review: a page is left out only on what its name surely says (63c)", () => {
+  const off = (subject: string, name: string, lines?: string[]) =>
+    choiceFit({ name, ...(lines ? { lines } : {}) }, subjectChoices(subject)!)
+      .off;
+
+  it("knows a food by its cuts and dishes, and never calls an asked food another", () => {
+    const tacos = subjectChoices("chicken or beef tacos")!;
+    expect(choiceFit({ name: "Steak Tacos" }, tacos).foods).toEqual([1]);
+    expect(choiceFit({ name: "Carne Asada Tacos" }, tacos).foods).toEqual([1]);
+    expect(choiceFit({ name: "Short Rib Tacos" }, tacos).foods).toEqual([1]);
+    const beans = "black bean or chickpea burger, taco or bowl";
+    for (const name of [
+      "Three Bean Tacos",
+      "Southwest Bean Burgers",
+      "Egg-Free Falafel Burgers",
+      "Black and Pinto Bean Tacos",
+      "Hummus Bowls",
+    ]) {
+      expect(off(beans, name), name).toBeUndefined();
+    }
+    expect(
+      choiceFit({ name: "Egg-Free Falafel Burgers" }, subjectChoices(beans)!),
+    ).toEqual({ foods: [1], forms: [0] });
+    /* Every word of an alternative, in any place. */
+    expect(
+      choiceFit({ name: "Black and Pinto Bean Tacos" }, subjectChoices(beans)!)
+        .foods,
+    ).toEqual([0]);
+    expect(
+      choiceFit(
+        { name: "Sausage and Peppers" },
+        subjectChoices("pork or chicken dinner")!,
+      ).foods,
+    ).toEqual([0]);
+    expect(
+      choiceFit(
+        { name: "Dal Tadka" },
+        subjectChoices("lentil or chickpea dinner")!,
+      ).foods,
+    ).toEqual([0]);
+    /* Lines that name none of them are the judge's, never a drop. */
+    expect(
+      off(beans, "Weeknight Veggie Burgers", ["2 cups cooked quinoa"]),
+    ).toBeUndefined();
+    /* Another main food by name still is one. */
+    expect(off(beans, "Southwest Chicken Bowls")?.is).toBe("chicken");
+    expect(off("chicken or beef tacos", "Shrimp Tacos")?.is).toBe("shrimp");
+  });
+
+  it("calls a form another only by the word the dish ends on", () => {
+    for (const name of [
+      "Pasta e Fagioli",
+      "Chicken and Dumplings",
+      "Minestrone with Noodles",
+      "Beef Bourguignon",
+      "Turkey Meatball Soup with Pasta",
+    ]) {
+      expect(off("soup or stew", name), name).toBeUndefined();
+    }
+    expect(off("soup or stew", "Chicken Caesar Salad")?.is).toBe("salad");
+    expect(off("soup or stew", "Lentil Curry (Easy)")?.is).toBe("curry");
+    expect(
+      off("black bean or chickpea burger, taco or bowl", "Black Bean Soup")?.is,
+    ).toBe("soup");
+  });
+
+  it("shares the last alternative's dish, and keeps the words as said", () => {
+    expect(subjectChoices("ham or turkey croquettes")).toEqual({
+      foods: ["ham", "turkey"],
+      forms: [],
+      form: "croquette",
+      said: { croquette: "croquettes" },
+    });
+    expect(choiceQueries(subjectChoices("ham or turkey croquettes")!)).toEqual([
+      "ham croquettes recipe",
+      "turkey croquettes recipe",
+    ]);
+    expect(choiceQueries(subjectChoices("apple or pear tart")!)).toEqual([
+      "apple tart recipe",
+      "pear tart recipe",
+    ]);
+    expect(choiceQueries(subjectChoices("lemon or lime bars")!)).toEqual([
+      "lemon bars recipe",
+      "lime bars recipe",
+    ]);
+    /* "cookies" is a cookie, never a "cooky"; a pie no "py". */
+    expect(subjectChoices("cookies or brownies")).toEqual({
+      foods: [],
+      forms: ["cookie", "brownie"],
+      said: { cookie: "cookies", brownie: "brownies" },
+    });
+    expect(choiceQueries(subjectChoices("cookies or brownies")!)).toEqual([
+      "cookies recipe",
+      "brownies recipe",
+    ]);
+    expect(
+      choiceFit(
+        { name: "Chocolate Chip Cookies" },
+        subjectChoices("cookies or brownies")!,
+      ).forms,
+    ).toEqual([0]);
+    expect(
+      choiceFit({ name: "Apple Hand Pies" }, subjectChoices("pies or tarts")!)
+        .forms,
+    ).toEqual([0]);
+  });
+
+  it("reads no choice of dish in an or of kinds, numbers, joins or pairs", () => {
+    for (const subject of [
+      "sweet or savory crepes",
+      "vegetarian or vegan lentil dinners",
+      "5 or 6 ingredient dinners",
+      "with or without nuts brownies",
+      "salt or pepper",
+      "fish or chips",
+      "hot or cold sandwiches",
+      "sweet or sour chicken",
+    ]) {
+      expect(subjectChoices(subject), subject).toBeUndefined();
+    }
+  });
+});
+
+describe("review: twins by name and by the judge (63c)", () => {
+  it("never calls a vegan or vegetarian version the dish again", () => {
+    expect(dishCore("Vegan Chocolate Chip Cookies")).toEqual([
+      "vegan",
+      "chocolate",
+      "chip",
+      "cookie",
+    ]);
+    expect(
+      sameDishCore(
+        "Vegan Chocolate Chip Cookies",
+        "Chocolate Chip Cookies",
+        "cookies",
+      ),
+    ).toBe(false);
+    expect(
+      sameDishCore(
+        "Vegetarian Red Lentil Chickpea Soup",
+        "Red Lentil Chickpea Soup",
+        "soup",
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps apart names that differ in a method that makes a version", () => {
+    expect(
+      differInMethod(
+        "Pan-Seared Salmon with Lemon Butter",
+        "Baked Salmon with Lemon Butter",
+      ),
+    ).toBe(true);
+    expect(
+      sameDishCore(
+        "Pan-Seared Salmon with Lemon Butter",
+        "Baked Salmon with Lemon Butter",
+        "salmon dinner",
+      ),
+    ).toBe(false);
+    expect(
+      sameDishCore(
+        "Grilled Lemon Herb Chicken Thighs",
+        "Air Fryer Lemon Herb Chicken Thighs",
+        "chicken",
+      ),
+    ).toBe(false);
+    /* Soft method words still make no other dish. */
+    expect(
+      differInMethod(
+        "Braised White Beans and Greens With Parmesan",
+        "Creamy Skillet White Beans with Greens and Parmesan",
+      ),
+    ).toBe(false);
+  });
+
+  it("checks the judge's twins in code", () => {
+    /* 53e's versions stay two, whatever the judge says. */
+    expect(
+      twinAllowed(
+        "Slow Cooker Pulled Pork",
+        "Smoked Pulled Pork",
+        "pulled pork",
+      ),
+    ).toBe(false);
+    expect(
+      twinAllowed("Pulled Pork", "Best Easy Pulled Pork", "pulled pork"),
+    ).toBe(false);
+    expect(
+      twinAllowed(
+        "Baked Salmon Florentine",
+        "Pan Seared Salmon with Creamy Spinach and Tomatoes",
+        "salmon or white fish dinner",
+      ),
+    ).toBe(false);
+    /* The run's twins: allowed. */
+    expect(
+      twinAllowed(
+        "Easy Salmon Florentine",
+        "Pan Seared Salmon with Creamy Spinach and Tomatoes",
+        "salmon or white fish dinner",
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("review: a kind word that is no kind of the dish (63c)", () => {
+  const kinds = (texts: string[], ask: string, subject: string) =>
+    kindMusts(readWishes(texts, { by: "ask", kind: "nice" }), ask, subject).map(
+      (wish) => wish.kind,
+    );
+
+  it("leaves compounds, negations and an or of kinds nice", () => {
+    for (const [wish, ask, subject] of [
+      ["sweet", "3 sweet potato casserole recipes", "sweet potato casserole"],
+      ["sweet", "3 sweet potato casserole recipes", "potato casserole"],
+      ["sweet", "2 sweet corn fritters recipes", "corn fritters"],
+      ["sweet", "2 sweet and sour chicken recipes", "chicken"],
+      ["sweet", "3 sweet italian sausage dinners", "sausage dinner"],
+      ["sweet", "2 not too sweet banana bread recipes", "banana bread"],
+      ["sweet", "2 less sweet banana bread recipes", "banana bread"],
+      ["vegan", "3 non-vegan lentil dinners", "lentil dinner"],
+      [
+        "vegetarian",
+        "3 lentil dinners, they don't have to be vegetarian lentil dinners",
+        "lentil dinner",
+      ],
+    ] as const) {
+      expect(kinds([wish], ask, subject), ask).toEqual(["nice"]);
+    }
+    expect(
+      kinds(
+        ["vegetarian", "vegan"],
+        "3 vegetarian or vegan lentil dinners",
+        "lentil dinner",
+      ),
+    ).toEqual(["nice", "nice"]);
+    /* The plain case still is one. */
+    expect(
+      kinds(
+        ["sweet"],
+        "2 sweet stuffed aebleskiver recipes",
+        "stuffed aebleskiver",
+      ),
+    ).toEqual(["must"]);
+  });
+});
+
+describe("review: a weak list word needs a list's title (63c)", () => {
+  it("reads a single recipe filed under a category, a course, an occasion", () => {
+    for (const [url, title] of [
+      ["https://a.test/category/desserts/apple-pie/", "Apple Pie - A Test"],
+      [
+        "https://a.test/recipes/courses/dinner/beef-stew",
+        "Beef Stew Recipe | A Test",
+      ],
+      [
+        "https://a.test/recipe/occasions/christmas/mince-pies",
+        "Mince Pies - A Test",
+      ],
+      ["https://a.test/gallery/best-chili-recipe", "The Best Chili Recipe"],
+    ] as const) {
+      expect(listPageUrl(url, title), url).toBe(false);
+      /* A page read with nothing to cook: the address alone says it. */
+      expect(listPageUrl(url), url).toBe(true);
+    }
+    expect(
+      listPageUrl(
+        "https://www.recipetineats.com/category/vegetable-sides/",
+        "Veg and Salad Sides - RecipeTin Eats",
+      ),
+    ).toBe(true);
+    expect(
+      listPageUrl(
+        "https://a.test/category/desserts/",
+        "25 Best Dessert Recipes - A Test",
+      ),
+    ).toBe(true);
+    /* A collection is one whatever its title. */
+    expect(
+      listPageUrl(
+        "https://www.bbc.co.uk/food/collections/great_green_vegetable_sides",
+        "Green vegetable sides - BBC Food",
+      ),
+    ).toBe(true);
   });
 });
 
@@ -1523,5 +1822,144 @@ describe("online: a kind of the dish, and a pick that meets nothing (63c, F12)",
     expect(result.text).toContain(
       "it meets none of “mini egg bites”, “extra crispy”",
     );
+  });
+});
+
+describe("review: the runs stay in their budgets and trust no empty answer (63c)", () => {
+  it("stops at the read cap when an alternative can't be filled", async () => {
+    const names = [
+      "Easy Salmon Florentine",
+      "Baked Salmon with Dill",
+      "Maple Glazed Salmon",
+      "Blackened Salmon",
+      "Salmon Teriyaki",
+      "Miso Salmon",
+      "Salmon Piccata",
+      "Honey Mustard Salmon",
+      "Salmon Tacos",
+      "Cajun Salmon",
+    ];
+    const pages: string[] = [];
+    for (const name of names) {
+      pages.push(await site(recipePage(name, ["4 salmon fillets", "salt"])));
+    }
+    const subject = "salmon or white fish dinner";
+    const rows = (from: number, to: number) =>
+      names.slice(from, to).map((name, index) => ({
+        title: `${name} - Site ${from + index}`,
+        url: pages[from + index],
+      }));
+    const asked = await searchOf((key) =>
+      key === `${subject} recipe`
+        ? rows(0, 5)
+        : key === `${subject} recipe#2`
+          ? rows(5, 8)
+          : key === `best ${subject} recipe`
+            ? rows(8, 10)
+            : [],
+    );
+    const { chat } = standInChat({
+      intent_online_ask: { subject, count: 2, constraints: [] },
+      intent_online_pick: {
+        picks: [
+          { n: 1, why: "Creamy spinach." },
+          { n: 2, why: "Simple, with dill." },
+        ],
+      },
+    });
+    const { result, records } = await run(
+      "2 salmon or white fish dinners I don't already have",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    /* It looked for the white fish, and never past the six reads. */
+    expect(asked).toContain("white fish dinner recipe");
+    expect(inputsOf(records, "page_inspect").length).toBeLessThanOrEqual(6);
+    expect(asked.filter((key) => key.includes("#")).length).toBeLessThanOrEqual(
+      2,
+    );
+    /* Two salmon, as the judge picked: nothing else was there. */
+    expect(heldUrls(records)).toEqual([pages[0], pages[1]]);
+    expect((result.outcome as OnlineOutcome).offAsk).toBeUndefined();
+  });
+
+  it("holds the pages with their misses when the judge answers nothing for every one", async () => {
+    const first = await site(
+      recipePage("Okonomiyaki Bites", ["1 cup flour", "cabbage"]),
+    );
+    const second = await site(
+      recipePage("Osaka Okonomiyaki Balls", ["1 cup flour", "2 eggs"]),
+    );
+    await searchOf((key) =>
+      key === "okonomiyaki balls recipe"
+        ? [
+            { title: "Okonomiyaki Bites - Pan Fun", url: first },
+            { title: "Osaka Okonomiyaki Balls - Chopsticks", url: second },
+          ]
+        : [],
+    );
+    const { chat } = standInChat({
+      intent_online_ask: {
+        subject: "okonomiyaki balls",
+        count: 2,
+        constraints: ["mini egg bites", "extra crispy"],
+      },
+      /* A lazy answer: no page meets anything. */
+      intent_online_pick: {
+        picks: [
+          { n: 1, why: "Bites.", meets: [] },
+          { n: 2, why: "Balls.", meets: [] },
+        ],
+      },
+    });
+    const { result, records } = await run(
+      "2 okonomiyaki balls I don't already have, maybe mini egg bites, maybe extra crispy",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    const outcome = result.outcome as OnlineOutcome;
+    expect(heldUrls(records)).toEqual([first, second]);
+    expect(outcome.offAsk).toBeUndefined();
+    expect(outcome.proposed.map((item) => item.misses)).toEqual([
+      ["mini egg bites", "extra crispy"],
+      ["mini egg bites", "extra crispy"],
+    ]);
+  });
+
+  it("holds both versions when the judge calls a smoked and a slow cooker pulled pork one dish", async () => {
+    const slow = await site(
+      recipePage("Slow Cooker Pulled Pork", ["4 lb pork shoulder"]),
+    );
+    const smoked = await site(
+      recipePage("Smoked Pulled Pork", ["8 lb pork butt", "hickory"]),
+    );
+    await searchOf((key) =>
+      key.startsWith("pulled pork recipe") && !key.includes("#")
+        ? [
+            { title: "Slow Cooker Pulled Pork - Crock Site", url: slow },
+            { title: "Smoked Pulled Pork - Smoke Site", url: smoked },
+          ]
+        : [],
+    );
+    const { chat } = standInChat({
+      intent_online_ask: {
+        subject: "pulled pork",
+        count: 2,
+        constraints: ["kid friendly"],
+      },
+      intent_online_pick: {
+        picks: [
+          { n: 1, why: "Hands off.", meets: ["A"] },
+          { n: 2, why: "Smoky.", meets: ["A"], same: 1 },
+        ],
+      },
+    });
+    const { result, records } = await run(
+      "2 kid friendly pulled pork recipes I don't already have",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    expect(heldUrls(records)).toEqual([slow, smoked]);
+    expect((result.outcome as OnlineOutcome).alike).toBeUndefined();
   });
 });

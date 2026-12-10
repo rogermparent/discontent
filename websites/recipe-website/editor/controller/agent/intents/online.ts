@@ -232,6 +232,7 @@ import {
   listPageUrl,
   offWords,
   sameDishCore,
+  twinAllowed,
   subjectChoices,
   withSameField,
   type ChoiceFit,
@@ -3349,7 +3350,9 @@ export async function runOnline(run: IntentRun): Promise<{
       if (
         looksLikeRoundup(item.title) ||
         (equipment && usesListTitle(item.title)) ||
-        listPageUrl(item.url)
+        /* Review 10: by its title too where the address word is one
+         * sites file single recipes under ("/category/desserts/apple-pie/"). */
+        listPageUrl(item.url, item.title)
       ) {
         roundups.push({ url: item.url, title: item.title, site });
         continue;
@@ -4156,7 +4159,7 @@ export async function runOnline(run: IntentRun): Promise<{
         }
         /* 63c (F7, F14): a list's link to another list, or to another
          * dish than the alternatives asked for, is no page to read. */
-        if (listPageUrl(url)) continue;
+        if (listPageUrl(url, name)) continue;
         if (choices && choiceFit({ name }, choices).off?.is) continue;
         const candidate: OnlineCandidate = { url, title: name, site };
         if (setAsideAlike(candidate, name, { byTitle: true })) continue;
@@ -4288,9 +4291,23 @@ export async function runOnline(run: IntentRun): Promise<{
     const chosen = new Set(picks.map((pick) => pick.n));
     /* 63c (F5): the twins the judge named — set aside as 53e's are, so
      * each is listed beside its twin and stands in when it won't import. */
-    const twins = sameAsked
-      ? checkSame(picked, good.length)
-      : new Map<number, number>();
+    /* Review 8: the judge's word is checked — never two names that differ
+     * in a method that makes another version, nor two that say nothing
+     * beside the subject (53e's "Slow Cooker Pulled Pork" and "Smoked
+     * Pulled Pork" stay two). */
+    const twins = new Map(
+      [
+        ...(sameAsked
+          ? checkSame(picked, good.length)
+          : new Map<number, number>()),
+      ].filter(([n, same]) =>
+        twinAllowed(
+          good[n - 1].name ?? good[n - 1].title,
+          good[same - 1].name ?? good[same - 1].title,
+          subject,
+        ),
+      ),
+    );
     for (const [n, same] of twins) {
       const candidate = good[n - 1];
       const twin = good[same - 1];
@@ -4661,6 +4678,32 @@ export async function runOnline(run: IntentRun): Promise<{
     if (slot === "free") freeHeld += 1;
     else quotaHeld[slot] += 1;
   };
+  /* 63c (F12; review 9): the pages the pick judged to meet none of two or
+   * more wishes. An empty `meets` is believed only beside evidence: another
+   * pick it found meeting something, or the page's own lines showing a wish
+   * missed in code — a judge that answers nothing for every page judged
+   * nothing, and its pages are held with their misses as before. */
+  const judgedSome = order.some((entry) => (entry.meets?.length ?? 0) > 0);
+  const meetsNone = new Set(
+    order
+      .filter(
+        ({ candidate, meets }) =>
+          !!meets &&
+          must.length >= 2 &&
+          meets.length === 0 &&
+          (judgedSome ||
+            ((candidate.lines?.length ?? 0) > 0 &&
+              [...checks.values()].some(
+                (check) => check(candidate) === "lacks",
+              ))),
+      )
+      .map(({ candidate }) => candidate.url),
+  );
+  /* …and a page the pick left unjudged (the backfill) never takes the
+   * place of one it judged and found wanting — unless its own lines show
+   * a wish met, read in code. */
+  const judgedRun = order.some((entry) => entry.meets !== undefined);
+  let unjudgedLeft = 0;
   for (const { candidate, why, meets } of order) {
     if (outcome.proposed.length >= count) break;
     /* 62j: a page whose group is full waits for a place it may take. */
@@ -4673,7 +4716,21 @@ export async function runOnline(run: IntentRun): Promise<{
      * wishes is not what was asked for — the Hiroshima okonomiyaki held
      * as "misses savory, mini egg bites, takoyaki pan" — and is left out,
      * said. One wish missed is still a close pick (53e). */
-    if (meets && must.length >= 2 && meets.length === 0) {
+    if (
+      !meets &&
+      judgedRun &&
+      meetsNone.size > 0 &&
+      /* A page whose own lines show a wish met is vouched for in code
+       * (53g's Dg5: the potato page the pick left goes first). */
+      !(
+        (candidate.lines?.length ?? 0) > 0 &&
+        [...checks.values()].some((check) => check(candidate) === "uses")
+      )
+    ) {
+      unjudgedLeft += 1;
+      continue;
+    }
+    if (meetsNone.has(candidate.url)) {
       const why = `it meets none of ${must.map((item) => `“${item}”`).join(", ")}`;
       offAsk.push({
         url: candidate.url,
@@ -4722,6 +4779,11 @@ export async function runOnline(run: IntentRun): Promise<{
     if (notImported > 0) outcome.notImported = notImported;
   }
   if (offAsk.length > 0) outcome.offAsk = offAsk;
+  if (unjudgedLeft > 0) {
+    run.say(
+      `Not holding ${unjudgedLeft} page${unjudgedLeft === 1 ? "" : "s"} the pick did not judge, beside ${meetsNone.size === 1 ? "one" : "ones"} it found meeting none of what you asked.`,
+    );
+  }
   /* 53e review (De1-2): "the same dish as one above" only beside a page
    * that is above — a twin the pick left, or whose dry run failed with no
    * stand-in, lists none. */
