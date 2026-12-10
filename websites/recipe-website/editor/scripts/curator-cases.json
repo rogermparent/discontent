@@ -608,6 +608,33 @@
         "the searches include the pan's uses (\"takoyaki pan recipes\", \"what to make in an aebleskiver pan\") and a roundup of them is followed when the pages fall short"
       ],
       "good": "Roger's ask of 2026-12-07 (Claude, intent online, job 01M9742B6FF0CBW2Q9JZHS2N6B): the run looked for 3 (\"a few\" won over the split), judged \"at least two traditional recipes\" and \"at least two non-standard recipes using the pan creatively\" on every page, so both held takoyaki \"missed\" the second; it searched \"takoyaki or aebleskiver pan recipe\" as if the pan were a dish, read six classic takoyaki pages, and its \"You have\" was panna cotta, eggnog pancakes, Pancit Canton and Hanky Panky (the prefix \"pan\"). Good (62j): up to 4 held, at least 2 traditional takoyaki or aebleskiver and at least 2 that use the pan for something else, or fewer in a group said as \"<n> of 2 standard\" / \"<n> of 2 non-standard\" (57e); none of yours by source or close name; no two of one dish; and \"You have\" lists only takoyaki or aebleskiver recipes. Runs with intent online, as Roger's did (`intent`: the rules guess this ask as mine)."
+    },
+    {
+      "id": "z8",
+      "kind": "days",
+      "ask": "plan dinners for next week for 2, with fish twice, a bean or lentil dinner, and lots of greens",
+      "days": 7,
+      "slots": ["dinner"],
+      "noSlots": ["breakfast", "lunch", "snack"],
+      "people": 2,
+      "tagQuotas": [
+        {
+          "tags": ["seafood", "main"],
+          "count": 2,
+          "meal": "dinner"
+        },
+        {
+          "tags": ["beans", "main"],
+          "count": 1,
+          "meal": "dinner"
+        }
+      ],
+      "answerIncludes": [
+        "fish twice: ",
+        "a bean or lentil dinner: ",
+        "lots of greens: "
+      ],
+      "good": "Roger's ask of 2026-12-09 (Claude, intent plan by the rules, job 01M9F4CTCRA3FRJG40EDR4TDC1): seven dinners of pernil ×2, beef & broccoli ×2, gyudon ×2 and meat loaf — no fish, no bean or lentil dinner, no greens; \"bean or lentil dinner\" came back as a dish it couldn't find, and \"fish twice\" and \"lots of greens\" left no trace. Good (63f): the days mode, seven dinners for 2 from the coming Monday; three chips read in code — \"fish twice\" and \"a bean or lentil dinner\" as musts (quotas over the dinners), \"lots of greens\" as nice to have (a weight) — never a dish to resolve nor a diet for the judge; at least two dinners whose main is tagged seafood and at least one tagged beans (the scorer reads the planned recipes' own tags: `tagQuotas`); a fish dinner is cooked for its own night, never eaten again as leftovers; and the answer counts each wish under \"You asked for\" (\"fish twice: 2 of 2 dinners (Wed, Thu)\"), a short one said as a shortfall (must) or a wish not met (nice). One held group_create; nothing written."
     }
   ]
 }
