@@ -1110,26 +1110,176 @@ export function restatesEquipment(text: string, equipment: Equipment): boolean {
 /* ------------------------------------------------------------------ */
 
 /**
+ * Words of a subject that say what meal or kind of thing it is, never the
+ * food (63b, F4): "salmon or white fish dinner" found New England Boiled
+ * Dinner and two dinner rolls.
+ */
+const NOT_THE_FOOD_WORDS = new Set(
+  (
+    "dinner dinners lunch lunches supper suppers meal meals breakfast " +
+    "breakfasts brunch brunches weeknight weeknights night nights dish " +
+    "dishes thing things idea ideas main mains course courses entree " +
+    "entrees side sides food foods recipe recipes use uses"
+  ).split(" "),
+);
+
+/** Where a subject's dish ends: "chicken with rice", "soup for a crowd". */
+const HEAD_ENDS = new Set(
+  "with without in on for from using that which made cooked over".split(" "),
+);
+
+/**
+ * Words beside a food's name that make it another food, or no food of the
+ * dish at all (63b, F4): "vanilla bean" and "green beans" are no beans,
+ * "fish sauce" no fish, "chicken stock" no chicken. Keyed by the food's
+ * singular; "*" is every food's.
+ */
+const NOT_THIS_FOOD: Readonly<
+  Record<string, { before?: readonly string[]; after?: readonly string[] }>
+> = {
+  "*": {
+    after: [
+      "stock",
+      "stocks",
+      "broth",
+      "broths",
+      "bouillon",
+      "seasoning",
+      "extract",
+      "flavoring",
+      "flavouring",
+    ],
+  },
+  bean: {
+    before: [
+      "vanilla",
+      "green",
+      "coffee",
+      "espresso",
+      "cocoa",
+      "cacao",
+      "jelly",
+      "string",
+      "wax",
+      "snap",
+      "tonka",
+      "locust",
+    ],
+    after: ["sprout", "sprouts", "curd", "thread", "threads", "paste"],
+  },
+  fish: { after: ["sauce", "sauces"] },
+  oyster: {
+    after: ["sauce", "sauces", "cracker", "crackers", "mushroom", "mushrooms"],
+  },
+  turkey: { after: ["bacon"] },
+  egg: { after: ["noodle", "noodles", "roll", "rolls", "wash"] },
+};
+
+/** One food a subject names: its head word and the words before it. */
+export interface YoursFood {
+  /** The food itself: "fish" of "white fish", "turkey" of "ground turkey". */
+  head: string;
+  /** The words that narrow it, never matched alone: "white", "ground". */
+  modifiers: string[];
+}
+
+/** A known equipment name's words in `words` from `at`, or 0. */
+function equipmentNameAt(words: readonly string[], at: number): number {
+  for (let length = Math.min(4, words.length - at); length >= 2; length--) {
+    const phrase = words.slice(at, at + length);
+    const name = [...phrase.slice(0, -1), singularHead(phrase.at(-1)!)].join(
+      " ",
+    );
+    if (KNOWN_BY_NAME.has(name)) return length;
+  }
+  return 0;
+}
+
+/**
+ * The foods a subject names (63b, F4), one for each alternative ("salmon or
+ * white fish dinner" → salmon; fish, narrowed by "white"): meal words
+ * (`NOT_THE_FOOD_WORDS`) and what follows the dish ("with rice") left out,
+ * and of a known piece of equipment only what it is named for ("takoyaki"
+ * of "takoyaki pan dishes"; nothing of "sheet pan"). Empty when the subject
+ * names no food ("weeknight dinners").
+ */
+export function yoursFoods(subject: string): YoursFood[] {
+  const out: YoursFood[] = [];
+  /** A run of words as a food: equipment and meal words left out. */
+  const foodOf = (words: readonly string[]): string[] => {
+    const kept: string[] = [];
+    for (let at = 0; at < words.length; at++) {
+      const length = equipmentNameAt(words, at);
+      if (length > 0) {
+        /* "takoyaki pan" → "takoyaki"; "sheet pan", "slow cooker" → none. */
+        const named = words.slice(at, at + length);
+        const name = [...named.slice(0, -1), singularHead(named.at(-1)!)].join(
+          " ",
+        );
+        const dish = KNOWN_BY_NAME.get(name)?.dish;
+        if (dish && named.includes(dish)) kept.push(dish);
+        at += length - 1;
+        continue;
+      }
+      kept.push(words[at]);
+    }
+    return kept.filter(
+      (word) => !NOT_THE_FOOD_WORDS.has(word) && nameWords(word).length > 0,
+    );
+  };
+  for (const part of setText(subject).split(/\s*(?:\bor\b|[,;])\s*/)) {
+    /* The dish comes first ("chicken with rice"); when what comes first is
+     * no food ("dinners with leafy greens"), what follows is. */
+    const runs: string[][] = [[]];
+    for (const word of part.match(/[a-z0-9'-]+/g) ?? []) {
+      if (HEAD_ENDS.has(word)) runs.push([]);
+      else runs.at(-1)!.push(word);
+    }
+    const food = runs.map(foodOf).find((words) => words.length > 0);
+    const head = food?.at(-1);
+    if (!food || !head) continue;
+    if (out.some((each) => each.head === head)) continue;
+    out.push({ head, modifiers: food.slice(0, -1) });
+  }
+  return out;
+}
+
+/**
  * The "already have" search (62j): its query, and the terms a row it finds
- * must name as whole words (`wholeWordRows`). An equipment ask whose pan is
- * named for a dish searches the dish and its other names ("takoyaki
- * aebleskiver ebelskiver ebleskiver pancake puffs"; each name a term, "pancake
- * puffs" as a phrase), never "pan", "pot", "iron" or "maker"; any other ask
- * searches its subject, each of its words a term.
+ * must name as whole words (`wholeWordRows`, `yoursRows`). An equipment ask
+ * whose pan is named for a dish searches the dish and its other names
+ * ("takoyaki aebleskiver ebelskiver ebleskiver pancake puffs"; each name a
+ * term, "pancake puffs" as a phrase), never "pan", "pot", "iron" or "maker".
+ *
+ * 63b (F4): any other ask searches the foods its subject names
+ * (`yoursFoods`) — each food's head a term ("fish", "turkey", "beans"),
+ * never a meal word ("dinner"), an equipment word ("pan" of "takoyaki pan
+ * dishes") or a word that only narrows the food ("white", "ground"). A
+ * subject that names no food keeps its words, as before.
  */
 export function yoursQuery(
   subject: string,
   equipment?: Equipment,
-): { query: string; terms: string[] } {
+): { query: string; terms: string[]; foods?: YoursFood[] } {
   if (equipment && equipment.aliases.length > 0) {
     return {
       query: equipment.aliases.join(" "),
       terms: [...equipment.aliases],
     };
   }
+  const foods = yoursFoods(subject);
+  if (foods.length === 0) {
+    return {
+      query: subject,
+      terms: setText(subject).match(/[a-z0-9'-]+/g) ?? [],
+    };
+  }
   return {
-    query: subject,
-    terms: setText(subject).match(/[a-z0-9'-]+/g) ?? [],
+    query: [
+      ...new Set(foods.flatMap((food) => [...food.modifiers, food.head])),
+    ].join(" "),
+    terms: foods.map((food) => food.head),
+    foods,
   };
 }
 
@@ -1205,4 +1355,87 @@ export function wholeWordRows<T extends YoursRow>(
       fields.some((field) => pattern.test(field)),
     );
   });
+}
+
+/** A word's singular, for `NOT_THIS_FOOD`'s keys ("beans" → "bean"). */
+function foodKey(word: string): string {
+  if (/ies$/.test(word)) return `${word.slice(0, -3)}y`;
+  if (/(?:ss|sh|ch|x)es$/.test(word)) return word.slice(0, -2);
+  if (/[^s]s$/.test(word) && word.length > 3) return word.slice(0, -1);
+  return word;
+}
+
+/**
+ * Whether `field` names `food` as the food (63b, F4): its head as a whole
+ * word (a plural counting, `wordForms`), not in a compound that is another
+ * thing (`NOT_THIS_FOOD`: "vanilla bean", "green beans", "fish sauce",
+ * "chicken broth") — unless the subject itself says the compound ("green
+ * beans" asks for green beans).
+ */
+function namesFood(field: string, food: YoursFood): boolean {
+  const key = foodKey(food.head);
+  const own = new Set(food.modifiers);
+  const before = (NOT_THIS_FOOD[key]?.before ?? []).filter(
+    (word) => !own.has(word),
+  );
+  const after = [
+    ...(NOT_THIS_FOOD["*"].after ?? []),
+    ...(NOT_THIS_FOOD[key]?.after ?? []),
+  ];
+  const pattern = new RegExp(
+    `(?<![a-z0-9])${wordForms(food.head)}(?![a-z0-9])`,
+    "g",
+  );
+  for (const match of field.matchAll(pattern)) {
+    const at = match.index ?? 0;
+    const prior = field.slice(0, at).match(/[a-z0-9']+(?=[\s-]*$)/)?.[0];
+    const next = field
+      .slice(at + match[0].length)
+      .match(/^[\s-]*([a-z0-9']+)/)?.[1];
+    if (prior && before.includes(prior)) continue;
+    if (next && after.includes(next)) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * The rows of the "already have" search that are the ask's food (63b, F4):
+ * with `foods` (`yoursQuery`), a row names one of them as the food
+ * (`namesFood`) in its name, a tag, its description or an ingredient line —
+ * and the rows that also name every word that narrows it ("ground" of
+ * "ground turkey", "white" of "white fish") come first, the search's order
+ * kept among equals. Without `foods` (an equipment ask, a subject that names
+ * no food), 62j's whole words (`wholeWordRows`).
+ */
+export function yoursRows<T extends YoursRow>(
+  rows: readonly T[],
+  mine: { terms: readonly string[]; foods?: readonly YoursFood[] },
+): T[] {
+  const foods = mine.foods;
+  if (!foods || foods.length === 0) return wholeWordRows(rows, mine.terms);
+  const ranked = rows.flatMap((row, index) => {
+    const fields = [
+      row.name,
+      ...(row.tags ?? []),
+      row.description ?? "",
+      ...(row.ingredients ?? []),
+    ].map((field) => setText(field));
+    const named = foods.filter((food) =>
+      fields.some((field) => namesFood(field, food)),
+    );
+    if (named.length === 0) return [];
+    const whole = named.some((food) =>
+      food.modifiers.every((word) => {
+        const pattern = new RegExp(
+          `(?<![a-z0-9])${wordForms(word)}(?![a-z0-9])`,
+        );
+        return fields.some((field) => pattern.test(field));
+      }),
+    );
+    return [{ row, index, whole }];
+  });
+  return ranked
+    .sort((a, b) => Number(b.whole) - Number(a.whole) || a.index - b.index)
+    .map(({ row }) => row);
 }

@@ -164,6 +164,15 @@ import {
   type Wish,
 } from "../wishes";
 import {
+  draftTime,
+  factCheck,
+  judgeWords,
+  statedNote,
+  timeReadingNote,
+  timeWords,
+  type PageTime,
+} from "./onlineFacts";
+import {
   ONLINE_FOLLOW_READ_SYSTEM,
   followReadUser,
   mergeFollowRead,
@@ -198,8 +207,8 @@ import {
   splitCount,
   splitTotal,
   usesListTitle,
-  wholeWordRows,
   yoursQuery,
+  yoursRows,
   type SetGroup,
 } from "./onlineSets";
 import {
@@ -1735,6 +1744,13 @@ export interface OnlineCandidate {
    * code (`pageMeetsNutrient`).
    */
   nutrition?: Partial<Record<string, number>>;
+  /**
+   * 63b (F2): the page's own time, start to finish (`draftTime`), for a
+   * time wish checked in code ("weeknight", "under 30 minutes").
+   */
+  time?: PageTime;
+  /** 63b (F9): its yield as the page says it ("serves 4 as a side"). */
+  yielded?: string;
 }
 
 /** Whether an ask wants a video ("a video", "on YouTube"). */
@@ -2002,8 +2018,9 @@ function wantedSlug(name: string): string | undefined {
 /** A page's facts for the pick: time, yield, how many ingredients. */
 function draftFacts(draft: Record<string, unknown>): string {
   const parts: string[] = [];
-  const total = draft.totalTime;
-  if (typeof total === "number" && total > 0) parts.push(`${total} min`);
+  /* 63b (F2): its total, else its prep and cook times added up. */
+  const time = draftTime(draft);
+  if (time) parts.push(timeWords(time));
   const yielded = str(draft.recipeYield);
   if (yielded) parts.push(`makes ${yielded.slice(0, 40)}`);
   if (Array.isArray(draft.ingredients)) {
@@ -2411,10 +2428,15 @@ export async function runOnline(run: IntentRun): Promise<{
    * page's own label, read in code — none when the page states no label,
    * or not that nutrient: then the judge's word stands. */
   const mustRead = must.map((constraint) => readWish(constraint));
+  /* 63b (F2, F9): and a time limit ("weeknight", "under 30 minutes")
+   * against the page's own times, a whole meal against its yield
+   * (`factCheck`) — none when the page states no such fact. */
+  const factChecks = must.map((constraint) => factCheck(constraint));
   const labelVerdict = (index: number, candidate: OnlineCandidate) =>
-    candidate.nutrition
+    (candidate.nutrition
       ? pageMeetsNutrient(mustRead[index], candidate.nutrition)
-      : undefined;
+      : undefined) ??
+    factChecks[index]?.({ time: candidate.time, yielded: candidate.yielded });
   const notes: string[] = [];
 
   /* 2. What you have — 62j: and the quotas, said when they add up to
@@ -2431,7 +2453,9 @@ export async function runOnline(run: IntentRun): Promise<{
   );
   /* 62j: an equipment ask's dishes, never "pan" — and every row checked
    * for one of the words whole, so "pan" never finds panna cotta (the
-   * search matches a word's start). */
+   * search matches a word's start). 63b (F4): any other ask's foods
+   * (`yoursFoods`), never a meal word ("dinner") or a word that only
+   * narrows the food ("white" of "white fish"). */
   const mine = yoursQuery(subject, equipment);
   const bankSearch = await run.tool("recipe_search", {
     query: mine.query,
@@ -2442,7 +2466,7 @@ export async function runOnline(run: IntentRun): Promise<{
     Array.isArray(value)
       ? value.filter((item): item is string => typeof item === "string")
       : [];
-  const yours = wholeWordRows(
+  const yours = yoursRows(
     (isObject(bankSearch.raw) && Array.isArray(bankSearch.raw.recipes)
       ? bankSearch.raw.recipes
       : []
@@ -2461,7 +2485,7 @@ export async function runOnline(run: IntentRun): Promise<{
             ]
           : [],
       ),
-    mine.terms,
+    mine,
   ).map(({ slug, name }) => ({ slug, name }));
   if (yours.length > 0) outcome.yours = yours.slice(0, 10);
   const bank: NamedRecipe[] = (await readAllRecipeRows(run.ctx)).map((row) => ({
@@ -3055,6 +3079,10 @@ export async function runOnline(run: IntentRun): Promise<{
       ...(wantedSlug(name) ? { wanted: wantedSlug(name) } : {}),
       facts: [draftFacts(draft), stated].filter(Boolean).join("; "),
       ...(label ? { nutrition: { ...label.perServing } } : {}),
+      ...(draftTime(draft) ? { time: draftTime(draft) } : {}),
+      ...(str(draft.recipeYield)
+        ? { yielded: str(draft.recipeYield)!.slice(0, 120) }
+        : {}),
       ...(ingredientSummary(draft)
         ? { ingredients: ingredientSummary(draft) }
         : {}),
@@ -3357,7 +3385,8 @@ export async function runOnline(run: IntentRun): Promise<{
             "What each recipe must meet:",
             ...must.map(
               (constraint, index) =>
-                `${constraintLetter(index)}. ${constraint}`,
+                /* 63b (F2): a time read from a word says its limit. */
+                `${constraintLetter(index)}. ${judgeWords(constraint)}`,
             ),
           ]
         : []),
@@ -3555,7 +3584,7 @@ export async function runOnline(run: IntentRun): Promise<{
         ...(shown ? { stated } : {}),
       });
       run.say(
-        `Leaving out “${candidate.name ?? candidate.title}” from ${candidate.site}: ${sure ? "it misses" : "its page doesn't show"} ${missing.map((index) => `“${must[index]}”${stated[must[index]] ? ` (${stated[must[index]]} a serving)` : ""}`).join(" or ")}, which ${mustWords.which}.`,
+        `Leaving out “${candidate.name ?? candidate.title}” from ${candidate.site}: ${sure ? "it misses" : "its page doesn't show"} ${missing.map((index) => `“${must[index]}”${stated[must[index]] ? ` (${statedNote(stated[must[index]])})` : ""}`).join(" or ")}, which ${mustWords.which}.`,
       );
     }
     return false;
@@ -4013,7 +4042,7 @@ export function onlineAnswer(
     const sure =
       item.judged === true ||
       (item.misses.length > 0 && item.misses.every((wish) => stated[wish]));
-    return `- ${webLink(item.name, item.url, hostOf(item.url) ?? "")}: ${sure ? "misses" : "its page doesn't show"} ${item.misses.map((wish) => `“${wish}”${stated[wish] ? ` (${stated[wish]} a serving)` : ""}`).join(sure ? ", " : " or ")}`;
+    return `- ${webLink(item.name, item.url, hostOf(item.url) ?? "")}: ${sure ? "misses" : "its page doesn't show"} ${item.misses.map((wish) => `“${wish}”${stated[wish] ? ` (${statedNote(stated[wish])})` : ""}`).join(sure ? ", " : " or ")}`;
   });
   const leftOutHeading = `**Left out: ${heading}**`;
   /* 57e review: "none" or "only" only when every page left out missed a
@@ -4131,6 +4160,11 @@ export function onlineAnswer(
         `- ${webLink(item.name ?? hostOf(item.url) ?? item.url, item.url, hostOf(item.url) ?? "")}: you have it as [${item.name ?? item.slug}](/recipe/${item.slug})`,
       );
     }
+  }
+  /* 63b (F2): how a word was read as a time ("weeknight"). */
+  const timeNote = timeReadingNote(outcome.constraints ?? []);
+  if (timeNote && (proposed.length > 0 || unfit.length > 0)) {
+    lines.push("", timeNote);
   }
   if (yours.length > 0) {
     lines.push(

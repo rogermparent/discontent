@@ -1383,10 +1383,75 @@ export function makeWish(
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* Words that state no constraint (63b, F3)                             */
+/* ------------------------------------------------------------------ */
+
+/** Words around an either-or that add nothing: "can be", "is fine", "both". */
+const NO_CONSTRAINT_FILLER = new Set(
+  (
+    "can could may be it they them that those these is are either both " +
+    "fine ok okay good great works work welcome too of the a an one ones " +
+    "recipe recipes kind kinds type types style styles sort " +
+    "sorts way ways whichever whatever any anything goes all"
+  ).split(" "),
+);
+
+/** Two sides of one question: naming both asks for neither. */
+const OPPOSITES: readonly (readonly [RegExp, RegExp])[] = [
+  [/^savou?ry$/, /^sweet$/],
+  [/^salty$/, /^sweet$/],
+  [/^hot$/, /^cold$/],
+  [/^warm$/, /^cold$/],
+  [/^spicy$/, /^(?:mild|not spicy)$/],
+  [
+    /^(?:meat|meaty|with meat)$/,
+    /^(?:vegetarian|veggie|meatless|without meat)$/,
+  ],
+];
+
+/** "No preference", "doesn't matter", "open to anything", "not picky". */
+const NO_PREFERENCE =
+  /^(?:no (?:real |particular |strong )?preferences?|(?:it )?(?:does ?n'?t|does not) matter|not (?:picky|fussy)|open to (?:anything|either|both|any)|up to you|your (?:choice|pick|call)|surprise me)$/;
+
+/**
+ * 63b (F3): whether a wish's words state no constraint — both sides of an
+ * either-or ("savory or sweet", "sweet or savory", "can be hot or cold"),
+ * or no preference at all ("either", "any kind", "doesn't matter"). Such
+ * words are no wish: no chip, nothing for a recipe to meet or miss (R4's
+ * dessert takoyaki "missed" “savory or sweet”). "Sweet and savory" is a
+ * flavour, and "chicken or beef" a choice a recipe does meet: both stay.
+ */
+export function statesNoConstraint(text: string): boolean {
+  const words = fold(text)
+    .replace(/[‘’]/g, "'")
+    .replace(/[^a-z0-9'\s-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!words) return false;
+  if (NO_PREFERENCE.test(words)) return true;
+  const kept = words
+    .split(" ")
+    .filter((word) => !NO_CONSTRAINT_FILLER.has(word));
+  /* Nothing but "either", "any kind", "both are fine". */
+  if (kept.length === 0) {
+    return /\b(?:either|any|anything|whichever|whatever|both)\b/.test(words);
+  }
+  const sides = kept.join(" ").split(/\s+or\s+/);
+  if (sides.length !== 2) return false;
+  const [first, second] = sides;
+  return OPPOSITES.some(
+    ([one, other]) =>
+      (one.test(first) && other.test(second)) ||
+      (other.test(first) && one.test(second)),
+  );
+}
+
 /**
  * The model's wishes (its `constraints`) as Wish objects (D11): words
  * cleaned, deduped, at most `WISHES_MAX` of `WISH_TEXT_MAX` characters,
- * each read in code (`readWish`).
+ * each read in code (`readWish`). 63b (F3): words that state no constraint
+ * (`statesNoConstraint`: "savory or sweet", "any kind") are no wish.
  */
 export function readWishes(
   texts: unknown,
@@ -1397,7 +1462,7 @@ export function readWishes(
   const seen = new Set<string>();
   for (const item of texts) {
     let text = cleanWords(item);
-    if (!text) continue;
+    if (!text || statesNoConstraint(text)) continue;
     if (text.length > WISH_TEXT_MAX) {
       text = `${text.slice(0, WISH_TEXT_MAX - 1).trimEnd()}…`;
     }
