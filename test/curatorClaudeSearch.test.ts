@@ -989,17 +989,17 @@ describe("the online plan's search, by the run's model (63g)", () => {
   it("says a SearXNG answer that read the first word only, in a local run's answer", async () => {
     const searxng = await searxngOf([
       {
-        title: "Pulled - definition of pulled by The Free Dictionary",
-        url: "https://www.thefreedictionary.com/pulled",
-        snippet: "Past tense of pull.",
+        title: "PULL Definition & Meaning - Merriam-Webster",
+        url: "https://www.merriam-webster.com/dictionary/pull",
+        snippet: "The meaning of PULL is to exert force upon.",
       },
       {
-        title: "PULLED | English meaning - Cambridge Dictionary",
-        url: "https://dictionary.cambridge.org/dictionary/english/pulled",
+        title: "PULL | English meaning - Cambridge Dictionary",
+        url: "https://dictionary.cambridge.org/dictionary/english/pull",
       },
       {
-        title: "Pulled (film) - Wikipedia",
-        url: "https://en.wikipedia.org/wiki/Pulled_(film)",
+        title: "Pull (physics) - Wikipedia",
+        url: "https://en.wikipedia.org/wiki/Pull_(physics)",
       },
     ]);
     stubFetch({ claude: () => searchResponse([]), rest: globalThis.fetch });
