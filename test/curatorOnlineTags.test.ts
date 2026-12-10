@@ -62,7 +62,10 @@ import {
 } from "../websites/recipe-website/editor/controller/agent/transcript";
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
-import { importedToInput } from "../websites/recipe-website/editor/controller/curation/importRecipe";
+import {
+  importAndCreate,
+  importedToInput,
+} from "../websites/recipe-website/editor/controller/curation/importRecipe";
 import {
   createRecipe,
   getRecipe,
@@ -149,8 +152,138 @@ describe("the tags an ask states (63a, F1)", () => {
     expect(askTags("3 sides for Thanksgiving dinner")).toEqual(["side"]);
     expect(askTags("salads to go with dinner")).toEqual(["salad"]);
     expect(askTags("desserts for a dinner party")).toEqual(["dessert"]);
-    /* …and for the course when the dishes are the meal. */
-    expect(askTags("dinner salads")).toEqual(["main", "salad"]);
+    /* Review 7: a meal right before another course is the occasion too. */
+    expect(askTags("Thanksgiving dinner sides")).toEqual(["side"]);
+    expect(askTags("Christmas dinner desserts")).toEqual(["dessert"]);
+    expect(askTags("dinner salads")).toEqual(["salad"]);
+    /* …and what a side goes with is not what it is made of. */
+    expect(askTags("sides for pork chops")).toEqual(["side"]);
+    expect(askTags("a salad to go with salmon")).toEqual(["salad"]);
+    expect(askTags("salads with chicken")).toEqual(["salad", "chicken"]);
+    expect(askTags("salads for lunch with chicken")).toEqual([
+      "salad",
+      "chicken",
+    ]);
+  });
+
+  it("carries a ruling-out along a list, and reads “anything but”, “neither … nor” (review 1)", () => {
+    for (const [ask, tags] of [
+      ["dinners that aren't soups, stews, or salads", ["main"]],
+      ["anything but soup for dinner", ["main"]],
+      ["neither soup nor salad, just mains", ["main"]],
+      ["nothing that's a soup, only dinners", ["main"]],
+      ["dinners with no beef, pork or chicken", ["main"]],
+      ["no fish and no eggs, tofu dinners", ["main", "tofu"]],
+      ["dinners without fish and with chicken", ["main", "chicken"]],
+    ] as const) {
+      expect(askTags(ask), ask).toEqual(tags);
+    }
+  });
+
+  it("takes “no-bake”, “not too”, “less than” and “haven't made” for no ruling out (review 3)", () => {
+    for (const [ask, tags] of [
+      ["3 no-bake desserts", ["dessert"]],
+      ["no-fuss weeknight dinners", ["main"]],
+      ["no-knead bread and soup dinners", ["main", "soup"]],
+      ["not too spicy chicken dinners", ["main", "chicken"]],
+      ["less than 30 minute dinners", ["main"]],
+      ["chicken dinners less than 500 calories", ["main", "chicken"]],
+      ["no more than 5 ingredient chicken dinners", ["main", "chicken"]],
+      ["dinners I haven't made with shrimp", ["main", "seafood"]],
+      ["dinners other than chicken", ["main"]],
+      /* "-free" joined or spaced rules its word out; "less" only joined. */
+      ["egg free breakfasts", ["breakfast"]],
+      ["tofu dinners, less salt", ["main", "tofu"]],
+    ] as const) {
+      expect(askTags(ask), ask).toEqual(tags);
+    }
+  });
+
+  it("reads a meat's name on something else as the something else (reviews 2, 6)", () => {
+    for (const [ask, tags] of [
+      ["turkey bacon breakfasts", ["breakfast", "turkey"]],
+      ["chicken sausage dinners", ["main", "chicken"]],
+      ["oyster mushroom dinners", ["main"]],
+      ["veggie burgers", ["sandwich", "vegetarian"]],
+      ["egg salad sandwiches", ["sandwich", "eggs"]],
+      ["skin-side down salmon", ["seafood"]],
+    ] as const) {
+      expect(askTags(ask), ask).toEqual(tags);
+    }
+    /* On a page: turkey bacon is no pork, oyster mushrooms no seafood. */
+    expect(
+      pageTags(["main", "pork", "seafood", "vegetarian"], {
+        name: "Mushroom Carbonara",
+        lines: ["8 oz king oyster mushrooms", "4 slices turkey bacon"],
+      }),
+    ).toEqual(["main"]);
+    for (const line of [
+      "1 lb ground meat",
+      "12 meatballs",
+      "1 lb venison",
+      "2 tsp Worcestershire sauce",
+      "1 anchovy fillet",
+    ]) {
+      expect(
+        pageTags(["vegetarian"], { name: "Stew", lines: [line] }),
+        line,
+      ).toEqual([]);
+    }
+  });
+
+  it("gives a pick the one course its name shows when the ask states several (review 2)", () => {
+    const tags = askTags("soup and salad lunches");
+    expect(tags).toEqual(["salad", "soup"]);
+    expect(pageTags(tags, { name: "Chicken Noodle Soup" })).toEqual(["soup"]);
+    expect(pageTags(tags, { name: "Kale Caesar Salad" })).toEqual(["salad"]);
+    expect(pageTags(tags, { name: "Minestrone" })).toEqual([]);
+    /* A main may also be a soup; a side and a main are told by no name. */
+    expect(pageTags(askTags("soup dinners"), { name: "Lentil Soup" })).toEqual([
+      "main",
+      "soup",
+    ]);
+    expect(pageTags(askTags("soup dinners"), { name: "Dal" })).toEqual([
+      "main",
+    ]);
+    expect(
+      pageTags(askTags("mains and side dishes"), { name: "Roast Carrots" }),
+    ).toEqual([]);
+  });
+
+  it("lets a follow-up rule out the first ask's tags and replace its course (review 2)", () => {
+    expect(
+      askTags("3 quick shrimp dinners — then: no shrimp this time"),
+    ).toEqual(["main"]);
+    expect(askTags("3 shrimp dinners — then: make them soups instead")).toEqual(
+      ["soup", "seafood"],
+    );
+    expect(askTags("3 tofu dinners — then: 2 more with beans")).toEqual([
+      "main",
+      "tofu",
+      "beans",
+    ]);
+    expect(
+      askTags("3 chicken dinners — then: not chicken — then: salads"),
+    ).toEqual(["salad"]);
+  });
+
+  it("with the wishes given as chips, keeps an ingredient or diet only while the dish or a chip says it (review 10)", () => {
+    const page = { name: "Stuffed Peppers", lines: ["4 bell peppers"] };
+    const ask = "3 vegetarian dinners";
+    expect(importTags(ask, page)).toEqual(["main", "vegetarian"]);
+    expect(
+      importTags(ask, page, { given: { subject: "dinners", wishes: [] } }),
+    ).toEqual(["main"]);
+    expect(
+      importTags(ask, page, {
+        given: { subject: "dinners", wishes: ["vegetarian"] },
+      }),
+    ).toEqual(["main", "vegetarian"]);
+    expect(
+      importTags(ask, page, {
+        given: { subject: "vegetarian dinners", wishes: [] },
+      }),
+    ).toEqual(["main", "vegetarian"]);
   });
 
   it("never tags what the ask rules out, or a word that names something else", () => {
@@ -346,8 +479,45 @@ describe("a trailing marketing aside leaves the name (63a, F9)", () => {
       /* Nothing would be left: the name as it was. */
       ["Recipe", "Recipe"],
       ["A Recipe", "A Recipe"],
+      /* Review 4: "Recipe" and a dash — the half that names the dish. */
+      ["Best Recipe - Chicken Parmesan", "Chicken Parmesan"],
+      ["Instant Pot Recipe - Chicken Tikka Masala", "Chicken Tikka Masala"],
+      /* Review 5: "<praise> Recipe for X" is X. */
+      ["The Best Recipe for Chocolate Chip Cookies", "Chocolate Chip Cookies"],
+      /* Review 9: to a fixed point. */
+      ["Chili Recipe (Easy) (Best)", "Chili"],
     ] as const) {
       expect(tidyRecipeName(name), name).toBe(tidy);
+    }
+  });
+
+  it("leaves “Recipe” inside a phrase or an aside, and a one-word part another dish repeats (reviews 5, 9)", () => {
+    for (const name of [
+      "Mom's Recipe for Chili",
+      "The Recipe Critic's Lasagna",
+      "Secret Recipe Club Brownies",
+      "Chili (My Mom's Recipe)",
+      "Recipe for Disaster Cocktail",
+      "Chicken | Chicken and Rice Casserole",
+    ]) {
+      expect(tidyRecipeName(name), name).toBe(name);
+    }
+  });
+
+  it("is idempotent: the tidy of a tidy name is itself (review 9)", () => {
+    for (const name of [
+      "Chili Recipe (Easy) (Best)",
+      "Kuzhi Paniyaram Recipe | Chettinad Kuzhi Paniyaram Recipe",
+      "South Indian Paniyaram Recipe - 3 types - Classic, Carrot & Spinach",
+      "Best Recipe - Chicken Parmesan",
+      "The Best Recipe for Chocolate Chip Cookies",
+      "Southern Mixed Greens Recipe (Mess O' Greens)",
+      "Best Chili Recipe (Easy Weeknight Dinner)",
+      "Lemon Bars | Easy Lemon Bars Recipe | Dessert (Best Ever)",
+      "Croquetas de Jamón | Ham Croquettes",
+    ]) {
+      const once = tidyRecipeName(name);
+      expect(tidyRecipeName(once), name).toBe(once);
     }
   });
 
@@ -538,7 +708,13 @@ async function run(
   {
     preferredSites = [],
     autoApprove,
-  }: { preferredSites?: string[]; autoApprove?: boolean } = {},
+    wishes,
+  }: {
+    preferredSites?: string[];
+    autoApprove?: boolean;
+    /** 58d: the chips given back (Run again). */
+    wishes?: AgentJobSpec["wishes"];
+  } = {},
 ): Promise<{
   job: string;
   result: AgentJobResult;
@@ -550,6 +726,7 @@ async function run(
     prompt,
     hold: true,
     intent: "online",
+    ...(wishes ? { wishes } : {}),
   };
   const outcome = await runJob(
     {
@@ -792,7 +969,7 @@ describe("case z: a held online import carries the ask's tags (63a, F1)", () => 
       { title: "Honey Lime Shrimp Skewers - Grill Shelf", url: pages.skewers },
       { title: "Lemon Shrimp Scampi - Pasta Night", url: scampi },
     ]);
-    const { result } = await run(SHRIMP_ASK, standInChat(SHRIMP_CHAT), {
+    const { job, result } = await run(SHRIMP_ASK, standInChat(SHRIMP_CHAT), {
       preferredSites: [new URL(pages.garlic).host],
       autoApprove: true,
     });
@@ -802,6 +979,58 @@ describe("case z: a held online import carries the ask's tags (63a, F1)", () => 
     ]);
     const { recipe } = await getRecipe(ctx, "garlic-butter-shrimp");
     expect(recipe.tags).toEqual(["main", "seafood"]);
+    /* Review 10: its card still says whose the tags are. */
+    const review = await curatorReview(job, { dir, contentDirectory });
+    const card = review.calls.find(
+      (call) => (call.input as { url?: string }).url === pages.garlic,
+    );
+    expect(card).toMatchObject({
+      state: "applied",
+      input: { tags: ["main", "seafood"] },
+      held: { tagsFromAsk: true },
+    });
+    expect(card?.auto).toBeTruthy();
+  });
+
+  it("drops a diet tag whose chip was taken off before Run again (review 10)", async () => {
+    await taggedBank();
+    await createRecipe(ctx, {
+      name: "Mushroom Risotto",
+      date: 1_010,
+      tags: ["main", "vegetarian"],
+    });
+    const peppers = await site(
+      recipePage("Stuffed Peppers", ["4 bell peppers", "1 cup rice"]),
+    );
+    const curry = await site(
+      recipePage("Chickpea Coconut Curry", ["2 cans chickpeas"]),
+    );
+    const gratin = await site(
+      recipePage("Cauliflower Gratin", ["1 head cauliflower"]),
+    );
+    await searchOf([
+      { title: "Stuffed Peppers - Garden Pot", url: peppers },
+      { title: "Chickpea Coconut Curry - Spice Shelf", url: curry },
+      { title: "Cauliflower Gratin - Sunday Bowl", url: gratin },
+    ]);
+    const chat = standInChat({
+      ...SHRIMP_CHAT,
+      intent_online_ask: { subject: "dinners", count: 3, constraints: [] },
+    });
+    /* As asked: the ask's own "vegetarian". */
+    const asked = await run("3 vegetarian dinners", chat);
+    expect(importInputs(asked.records).map((input) => input.tags)).toEqual([
+      ["main", "vegetarian"],
+      ["main", "vegetarian"],
+      ["main", "vegetarian"],
+    ]);
+    /* Run again with the chips given, "vegetarian" taken off. */
+    const again = await run("3 vegetarian dinners", chat, { wishes: [] });
+    expect(importInputs(again.records).map((input) => input.tags)).toEqual([
+      ["main"],
+      ["main"],
+      ["main"],
+    ]);
   });
 
   it("coins no tag: a content with neither term nor use holds the imports bare", async () => {
@@ -840,5 +1069,60 @@ describe("case z: a held online import carries the ask's tags (63a, F1)", () => 
       false,
     );
     expect(result.text).not.toContain("tagged");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* A page stored before the name tidy keeps its slug                    */
+/* ------------------------------------------------------------------ */
+
+describe("importing a page again finds the recipe its untidied name made (63a review 8)", () => {
+  it("lands on the stored slug — a conflict, or the same recipe with overwrite — never a second copy", async () => {
+    const url = await site(
+      recipePage("Danish Aebleskiver Recipe", ["2 cups flour", "2 eggs"]),
+    );
+    /* As it was imported before 63a: named and slugged with "Recipe". */
+    await createRecipe(ctx, {
+      name: "Danish Aebleskiver Recipe",
+      date: 1_000,
+      source: { url },
+    });
+    const count = async () => (await readAllRecipeRows(ctx)).length;
+    expect(await count()).toBe(1);
+
+    const dry = await importAndCreate(ctx, url, { dryRun: true, llm: "off" });
+    expect(dry).toMatchObject({
+      dryRun: true,
+      slug: "danish-aebleskiver-recipe",
+    });
+    await expect(
+      importAndCreate(ctx, url, { llm: "off" }),
+    ).rejects.toMatchObject({
+      slug: "danish-aebleskiver-recipe",
+    });
+    expect(await count()).toBe(1);
+
+    const again = await importAndCreate(ctx, url, {
+      overwrite: true,
+      llm: "off",
+    });
+    expect(again).toMatchObject({ slug: "danish-aebleskiver-recipe" });
+    expect(await count()).toBe(1);
+    /* The name is the tidy one; the address did not move. */
+    const { recipe } = await getRecipe(ctx, "danish-aebleskiver-recipe");
+    expect(recipe.name).toBe("Danish Aebleskiver");
+  });
+
+  it("takes the tidy slug when nothing from that page is stored, or the old slug is another page's", async () => {
+    const url = await site(
+      recipePage("Danish Aebleskiver Recipe", ["2 cups flour", "2 eggs"]),
+    );
+    await createRecipe(ctx, {
+      name: "Danish Aebleskiver Recipe",
+      date: 1_000,
+      source: { url: "https://elsewhere.example/aebleskiver" },
+    });
+    const dry = await importAndCreate(ctx, url, { dryRun: true, llm: "off" });
+    expect(dry).toMatchObject({ dryRun: true, slug: "danish-aebleskiver" });
   });
 });

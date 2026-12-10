@@ -12,21 +12,33 @@
  *   (appetizers), `dessert`. There is no lunch tag: the planner's lunch is
  *   a `salad`, `soup`, `sandwich` or `main`, so "lunches" and "lunch
  *   bowls" are `main` unless the ask names one of the other three.
- *   A meal named as the occasion ("sides for Thanksgiving dinner", "salads
- *   for lunch") is no course when the ask names another; alone ("something
- *   for dinner") it is the course.
+ *   A meal named as the occasion ("sides for Thanksgiving dinner",
+ *   "Thanksgiving dinner sides", "salads for lunch") is no course when the
+ *   ask names another; alone ("something for dinner") it is the course.
  * - **Main ingredient / diet.** `seafood`, `turkey`, `tofu`, `beans`
  *   (lentils, chickpeas), `chicken`, `beef`, `pork`, `eggs`, `vegetarian`
- *   (vegan, meatless), `vegetables`.
- * - A word the ask rules out ("that aren't soup", "no beef", "egg-free")
- *   is no tag, and neither is one that names something else ("dinner
- *   rolls", "green beans", "fish sauce", "vanilla bean").
+ *   (vegan, meatless), `vegetables`. Not what a side is served with
+ *   ("sides for pork chops").
+ * - **Ruled out.** A word the ask rules out is no tag — "that aren't
+ *   soup", "no beef", "egg-free", "anything but soup", "neither soup nor
+ *   salad" — and the ruling carries along a list ("aren't soups, stews, or
+ *   salads"). "No-bake", "no-fuss", "not too spicy", "less than 30
+ *   minutes" rule nothing out. Nor is a word that names something else a
+ *   tag: "dinner rolls", "green beans", "fish sauce", "turkey bacon",
+ *   "oyster mushrooms", "skin-side down".
+ * - **A follow-up** ("<first ask> — then: <follow-up>", 57d): what it rules
+ *   out leaves the first ask's tags, a course it names replaces the first
+ *   one's, and an ingredient it names is added.
  *
  * Then, per page (`pageTags`): an ingredient tag stays only when the page's
  * name or ingredient lines show it — "salmon or tofu dinners" tags each
- * pick by what it is — and `vegetarian` goes when the lines name meat or
- * fish. And per content (`knownTags`): only a tag that is a term, or that a
- * recipe already carries, is ever written.
+ * pick by what it is — `vegetarian` goes when the lines name meat or fish,
+ * and of several courses stated ("soup and salad lunches") a pick keeps
+ * the one its name shows, or none. Per run (`importTags`): a quota's tags
+ * go to its own picks, a missed wish's tags to none, and with the wishes
+ * given as chips (58d) an ingredient or diet must still be in the dish or
+ * a chip. And per content (`knownTags`): only a tag that is a term, or
+ * that a recipe already carries, is ever written.
  *
  * Not read here (Roger to confirm): cuisine ("Thai", but "Thai basil"),
  * effort (`quick` is a promise about the page's time, not the ask's wish),
@@ -68,21 +80,33 @@ export const ASK_TAGS: readonly string[] = [
   ...INGREDIENT_ORDER,
 ];
 
+const COURSES: ReadonlySet<string> = new Set(COURSE_ORDER);
+
+/** Courses a dish can be beside being a main ("soup dinners"). */
+const WITH_MAIN: ReadonlySet<string> = new Set(["salad", "soup", "sandwich"]);
+
+/** Where a follow-up begins in an online run's ask text (57d). */
+const FOLLOW_UP = /\s+—\s+then:\s+/;
+
+/** The verbs of "that I don't already have": no ruling out of what follows. */
+const HAVE = "have|own|got|made|make|tried|cooked|had|eaten";
+
 /**
  * Phrases whose words are not the tag they look like: a food named after a
  * course ("dinner rolls"), an ingredient that is not the main one ("fish
  * sauce"), and "that I don't already have", whose "don't" rules nothing
- * out.
+ * out. Each is cut, and ends its clause.
  */
 const NOT_THE_TAG = new RegExp(
   [
-    "(?:that |which )?(?:i|we) (?:do not|dont|have not|havent) (?:already |yet )?(?:have|own|got)(?: yet| already)?",
+    `(?:that |which )?(?:i|we) (?:do not|dont|have not|havent) (?:already |yet |ever )?(?:${HAVE})(?: yet| already| before)?`,
     "not (?:already |yet )?in my (?:collection|recipes|bank|site)",
     "dinner (?:rolls?|part(?:y|ies)|guests?|table|plates?)",
     "lunch ?(?:box(?:es)?|meat)",
     "salad (?:dressings?|spinners?|bowls?)",
     "(?:on|to) the side",
-    "side (?:of|by side)",
+    "side (?:of|by side|down|up)",
+    "skin side",
     "sunny side up",
     "(?:both|each|all|two|other|one|either) sides?",
     "soup (?:dumplings?|spoons?|mix(?:es)?|bones?)",
@@ -102,7 +126,7 @@ const NOT_THE_TAG = new RegExp(
   "g",
 );
 
-/** A word that rules out what follows it, in the same clause. */
+/** A word that rules out the tag word after it, in the same clause. */
 const RULES_OUT = new Set([
   "no",
   "not",
@@ -113,8 +137,11 @@ const RULES_OUT = new Set([
   "excluding",
   "skip",
   "avoid",
-  "than",
+  "otherthan",
   "instead",
+  "neither",
+  "nor",
+  "nothing",
   "isnt",
   "arent",
   "dont",
@@ -129,18 +156,42 @@ const RULES_OUT = new Set([
 /** How many words back a ruling-out word reaches. */
 const RULES_OUT_REACH = 4;
 
-/** Words of a clause's end, so "not too heavy, chicken dinners" keeps chicken. */
-const CLAUSE_END = /[,.;:!?()]| but | then /g;
+/** A clause's end, so "not heavy, chicken dinners" keeps chicken. */
+const CLAUSE_END = /[,.;:!?()]| but | then | just | only /g;
+
+/**
+ * What sits between a ruled-out tag word and the next one of its list:
+ * nothing ("turkey dinners"), a comma, "or" / "nor" / "and", an article.
+ */
+const LIST_GAP = /^\s*(?:,\s*)?(?:(?:or|nor|and)\s+)?(?:(?:a|an|any|the)\s+)?$/;
+
+/** What follows an item of a list: a comma, a conjunction, or the end. */
+const LIST_ITEM_END = /^\s*(?:,|(?:or|nor|and)\b|$)/;
 
 /** A meal named after one of these is the occasion ("for Thanksgiving dinner"). */
 const OCCASION_BEFORE =
   /\b(?:for|with|at|after|before|alongside|beside)\s+(?:[a-z']+\s+){0,3}$/;
 
+/** …and so is a meal named right before another course ("dinner sides"). */
+const COURSE_AFTER =
+  /^\s*(?:sides?|salads?|soups?|stews?|desserts?|snacks?|appetizers?|sandwich(?:es)?|burgers?|breakfasts?)\b/;
+
+/**
+ * What a side, salad, snack or dessert goes with, not what it is made of:
+ * "sides for pork chops", "a salad to go with salmon" (but "salads for
+ * lunch with chicken" is made with it).
+ */
+const SERVED_WITH =
+  /\b(?:for|go(?:es)? with|serve[ds]? with|pairs? with|alongside|beside|next to)\s+(?:(?!with\b)[a-z]+\s+){0,2}$/;
+
+/** The courses that are served with something. */
+const SERVED_COURSES = ["side", "salad", "snack", "dessert"];
+
 interface Rule {
   tag: string;
-  ask: RegExp;
+  ask: string;
   /** What a page's name or lines say when it is so (ingredient tags). */
-  page?: RegExp;
+  page?: string;
 }
 
 const SEAFOOD =
@@ -150,64 +201,89 @@ const BEANS =
 const EGGS = "eggs?|frittatas?|omelet(?:te)?s?|quiches?|shakshuka";
 
 const RULES: readonly Rule[] = [
-  { tag: "side", ask: /\bsides?\b|\bside dish(?:es)?\b/g },
-  { tag: "salad", ask: /\bsalads?\b/g },
-  { tag: "soup", ask: /\b(?:soups?|stews?|chowders?|bisques?)\b/g },
-  { tag: "sandwich", ask: /\b(?:sandwich(?:es)?|burgers?|paninis?)\b/g },
-  { tag: "breakfast", ask: /\b(?:breakfasts?|brunch(?:es)?)\b/g },
-  { tag: "snack", ask: /\b(?:snacks?|appetizers?|finger foods?)\b/g },
-  { tag: "dessert", ask: /\bdesserts?\b/g },
-  {
-    tag: "seafood",
-    ask: new RegExp(`\\b(?:${SEAFOOD})\\b`, "g"),
-    page: new RegExp(`\\b(?:${SEAFOOD})\\b`),
-  },
-  { tag: "chicken", ask: /\bchicken\b/g, page: /\bchicken\b/ },
-  { tag: "turkey", ask: /\bturkey\b/g, page: /\bturkey\b/ },
+  { tag: "side", ask: "sides?|side dish(?:es)?" },
+  { tag: "salad", ask: "salads?" },
+  { tag: "soup", ask: "soups?|stews?|chowders?|bisques?" },
+  { tag: "sandwich", ask: "sandwich(?:es)?|burgers?|paninis?" },
+  { tag: "breakfast", ask: "breakfasts?|brunch(?:es)?" },
+  { tag: "snack", ask: "snacks?|appetizers?|finger foods?" },
+  { tag: "dessert", ask: "desserts?" },
+  { tag: "seafood", ask: SEAFOOD, page: SEAFOOD },
+  { tag: "chicken", ask: "chicken", page: "chicken" },
+  { tag: "turkey", ask: "turkey", page: "turkey" },
   {
     tag: "beef",
-    ask: /\b(?:beef|brisket|oxtails?|short ribs?)\b/g,
-    page: /\b(?:beef|brisket|oxtails?|short ribs?|sirloin|ribeye|rib eye|chuck roast|flank steak|skirt steak)\b/,
+    ask: "beef|brisket|oxtails?|short ribs?",
+    page: "beef|brisket|oxtails?|short ribs?|sirloin|ribeye|rib eye|chuck roast|flank steak|skirt steak",
   },
   {
     tag: "pork",
-    ask: /\b(?:pork|ham|bacon|carnitas|pernil)\b/g,
-    page: /\b(?:pork|ham|bacon|sausages?|prosciutto|pancetta|chorizo|carnitas|pernil)\b/,
+    ask: "pork|ham|bacon|carnitas|pernil",
+    page: "pork|ham|bacon|sausages?|prosciutto|pancetta|chorizo|carnitas|pernil",
   },
-  { tag: "tofu", ask: /\btofu\b/g, page: /\btofu\b/ },
-  {
-    tag: "beans",
-    ask: new RegExp(`\\b(?:${BEANS})\\b`, "g"),
-    page: new RegExp(`\\b(?:${BEANS})\\b`),
-  },
-  {
-    tag: "eggs",
-    ask: new RegExp(`\\b(?:${EGGS})\\b`, "g"),
-    page: new RegExp(`\\b(?:${EGGS})\\b`),
-  },
+  { tag: "tofu", ask: "tofu", page: "tofu" },
+  { tag: "beans", ask: BEANS, page: BEANS },
+  { tag: "eggs", ask: EGGS, page: EGGS },
   {
     tag: "vegetarian",
-    ask: /\b(?:vegetarian|vegan|meatless|meat free|plant based)\b/g,
+    ask: "vegetarian|vegan|meatless|meatfree|plant based",
   },
-  { tag: "vegetables", ask: /\b(?:vegetables?|veggies?)\b/g },
+  { tag: "vegetables", ask: "vegetables?|veggies?" },
+  /* The meals: `main`, or the occasion (see `read`). */
+  {
+    tag: "dinner",
+    ask: "dinners?|suppers?|mains|main dish(?:es)?|main courses?|entrees?",
+  },
+  { tag: "lunch", ask: "lunch(?:es)?" },
 ];
 
-/** The meals that are a main: plural or named as a dish, the course. */
-const MAIN_MEAL =
-  /\b(?:dinners?|suppers?|mains|main dish(?:es)?|main courses?|entrees?)\b/g;
-const LUNCH_MEAL = /\blunch(?:es)?\b/g;
+const whole = (source: string, flags = "") =>
+  new RegExp(`\\b(?:${source})\\b`, flags);
 
 /** Meat or fish on a page's lines: the page is not vegetarian. */
-const MEAT_OR_FISH = new RegExp(
-  `\\b(?:${SEAFOOD}|chicken|turkey|beef|steaks?|brisket|pork|ham|bacon|sausages?|prosciutto|pancetta|chorizo|lamb|veal|duck|gelatin)\\b`,
+const MEAT_OR_FISH = whole(
+  `${SEAFOOD}|chicken|turkey|beef|steaks?|brisket|pork|ham|bacon|sausages?|prosciutto|pancetta|chorizo|lamb|veal|duck|gelatin|meat|meats|meatballs?|meatloaf|venison|bison|goat|mutton|rabbit|worcestershire`,
 );
 
-/** Lowercase words, accents folded, "n't" spelled out, hyphens opened. */
+/**
+ * Lowercase words, accents folded, and the spellings that would mislead
+ * read as what they mean:
+ * - "n't" spelled out; "no-bake" and its kind one word, no ruling out;
+ * - "egg-free", "meat-less": a joined suffix that rules its word out;
+ * - "not too", "no more than": no ruling out; "other than", "anything
+ *   but": one;
+ * - a meat's name on something else ("turkey bacon", "veggie burgers",
+ *   "oyster mushrooms", "egg salad sandwiches") is the something else.
+ */
 function words(text: string): string {
   return ` ${fold(text)
     .replace(/n[’'`]t\b/g, " not")
     .replace(/[’'`]/g, " ")
+    .replace(/\bmeat[- ]free\b/g, "meatfree")
+    .replace(
+      /\bno[- ](bake|knead|cook|fuss|churn|fail|stir|boil|chill)\b/g,
+      "no$1",
+    )
+    .replace(/-(?:free|less)\b/g, " ~free")
     .replace(/[-–—/]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\b(?:not|never) (?:too|very|overly|super|so|that|as)\b/g, " ")
+    .replace(/\bno (?:more|less|fewer) than\b/g, " ")
+    .replace(/\b(?:other|rather) than\b/g, " otherthan ")
+    .replace(/\b(?:anything|everything|all) but\b/g, " except ")
+    .replace(
+      /\bveggie (burgers?|dogs?|patt(?:y|ies)|sausages?|bacon|meatballs?)\b/g,
+      "vegetarian $1",
+    )
+    .replace(
+      /\b(turkey|chicken|vegan|vegetarian|beef|soy|tofu|plant based) (?:bacon|sausages?|ham|chorizo|pepperoni|meatballs?)\b/g,
+      "$1",
+    )
+    .replace(
+      /\b(?:king )?oyster mushrooms?\b|\b(?:hen|chicken) of the woods\b|\blobster mushrooms?\b/g,
+      "mushrooms",
+    )
+    .replace(/\bsalad (sandwich(?:es)?|burgers?|wraps?)\b/g, "$1")
     .replace(/\s+/g, " ")} `;
 }
 
@@ -216,70 +292,148 @@ function plain(text: string): string {
   return words(text).replace(NOT_THE_TAG, " , ");
 }
 
-/** Is the match at `at` ruled out by a word before it, or "-free" after? */
-function ruledOut(text: string, at: number, end: number): boolean {
-  if (/^\s*(?:free|less)\b/.test(text.slice(end))) return true;
-  const before = text.slice(0, at);
-  let from = 0;
-  for (const cut of before.matchAll(CLAUSE_END)) {
-    from = (cut.index ?? 0) + cut[0].length;
-  }
-  const said = before
-    .slice(from)
-    .replace(/[^a-z0-9 ]/g, " ")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  return said.slice(-RULES_OUT_REACH).some((word) => RULES_OUT.has(word));
+interface Hit {
+  tag: string;
+  at: number;
+  end: number;
+  out: boolean;
 }
 
-/** The matches of `pattern` in `text` that nothing rules out. */
-function stated(text: string, pattern: RegExp): { at: number }[] {
-  return [...text.matchAll(pattern)]
-    .map((match) => ({
+/**
+ * Every tag word of `text`, in order, each marked ruled out or not: by a
+ * word before it (in its clause, since the tag word before), a "-free"
+ * after it, or the ruled-out tag word it follows in a list.
+ */
+function hits(text: string): Hit[] {
+  const found: Hit[] = RULES.flatMap((rule) =>
+    [...text.matchAll(whole(rule.ask, "g"))].map((match) => ({
+      tag: rule.tag,
       at: match.index ?? 0,
       end: (match.index ?? 0) + match[0].length,
-    }))
-    .filter(({ at, end }) => !ruledOut(text, at, end));
+      out: false,
+    })),
+  ).sort((a, b) => a.at - b.at || b.end - a.end);
+  let prevEnd = 0;
+  let prevOut = false;
+  for (const hit of found) {
+    if (hit.at < prevEnd) {
+      /* Inside the tag word before ("main dishes"): as it is. */
+      hit.out = prevOut;
+      continue;
+    }
+    const before = text.slice(0, hit.at);
+    let clause = 0;
+    for (const cut of before.matchAll(CLAUSE_END)) {
+      clause = (cut.index ?? 0) + cut[0].length;
+    }
+    const said = before
+      .slice(Math.max(clause, prevEnd))
+      .replace(/[^a-z0-9 ]/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    const direct = said
+      .slice(-RULES_OUT_REACH)
+      .some((word) => RULES_OUT.has(word));
+    const suffix = /^ (?:~free|free(?! range))(?= |$)/.test(
+      text.slice(hit.end),
+    );
+    const gap = text.slice(prevEnd, hit.at);
+    /* A comma alone carries only into a list's item ("soups, stews, or
+     * salads"), never into what the ask goes on to want ("no eggs, tofu
+     * dinners"). */
+    const carried: boolean =
+      prevOut &&
+      LIST_GAP.test(gap) &&
+      (!/^\s*,\s*$/.test(gap) || LIST_ITEM_END.test(text.slice(hit.end)));
+    hit.out = direct || suffix || carried;
+    prevEnd = hit.end;
+    prevOut = hit.out;
+  }
+  return found;
 }
 
-/**
- * The tags the words of an ask state, courses first. Pure: the vocabulary
- * check is `knownTags`, the page's `pageTags`.
- */
-export function askTags(ask: string): string[] {
+/** What one ask (or one follow-up) states, and what it rules out. */
+function read(ask: string): { stated: Set<string>; ruledOut: Set<string> } {
   const text = plain(ask);
-  const found = new Set<string>();
-  for (const rule of RULES) {
-    if (stated(text, rule.ask).length > 0) found.add(rule.tag);
+  const all = hits(text);
+  const meals = new Set(["dinner", "lunch"]);
+  const said = all.filter((hit) => !hit.out);
+  const stated = new Set(
+    said.filter((hit) => !meals.has(hit.tag)).map((hit) => hit.tag),
+  );
+  /* What a side goes with is not what it is made of. */
+  if (SERVED_COURSES.some((tag) => stated.has(tag))) {
+    for (const tag of INGREDIENT_ORDER) {
+      const own = said.filter((hit) => hit.tag === tag);
+      if (
+        own.length > 0 &&
+        own.every((hit) => SERVED_WITH.test(text.slice(0, hit.at)))
+      ) {
+        stated.delete(tag);
+      }
+    }
   }
   /* A meal: the course, unless it is the occasion of another course. */
-  const course = () => COURSE_ORDER.some((tag) => found.has(tag));
-  const meal = (pattern: RegExp) => {
-    const hits = stated(text, pattern);
-    const asCourse = hits.some(
-      ({ at }) => !OCCASION_BEFORE.test(text.slice(0, at)),
-    );
-    return { any: hits.length > 0, asCourse };
+  const others = COURSE_ORDER.some((tag) => stated.has(tag));
+  const meal = (tag: string) => {
+    const own = said.filter((hit) => hit.tag === tag);
+    return {
+      any: own.length > 0,
+      asCourse: own.some(
+        (hit) =>
+          !OCCASION_BEFORE.test(text.slice(0, hit.at)) &&
+          !COURSE_AFTER.test(text.slice(hit.end)),
+      ),
+    };
   };
-  const dinner = meal(MAIN_MEAL);
-  const lunch = meal(LUNCH_MEAL);
-  const others = course();
-  if (dinner.asCourse || (dinner.any && !others)) found.add("main");
+  const dinner = meal("dinner");
+  const lunch = meal("lunch");
+  if (dinner.asCourse || (dinner.any && !others)) stated.add("main");
   /* The planner's lunch is a salad, soup, sandwich or main. */
   const lunchAlready = ["salad", "soup", "sandwich", "main"].some((tag) =>
-    found.has(tag),
+    stated.has(tag),
   );
   if (!lunchAlready && (lunch.asCourse || (lunch.any && !others))) {
-    found.add("main");
+    stated.add("main");
   }
-  return ASK_TAGS.filter((tag) => found.has(tag));
+  const ruledOut = new Set(
+    all
+      .filter((hit) => hit.out)
+      .map((hit) => (hit.tag === "dinner" ? "main" : hit.tag))
+      .filter((tag) => tag !== "lunch" && !stated.has(tag)),
+  );
+  return { stated, ruledOut };
 }
 
 /**
- * `tags` as one page earns them: an ingredient tag only when the page's
- * name or ingredient lines show it, `vegetarian` only when they name no
- * meat or fish. A page with no lines is checked by its name alone.
+ * The tags the words of an ask state, courses first; a follow-up's words
+ * ("… — then: …") change the first ask's (see the module note). Pure: the
+ * vocabulary check is `knownTags`, the page's `pageTags`.
+ */
+export function askTags(ask: string): string[] {
+  const [first, ...followUps] = ask.split(FOLLOW_UP);
+  const tags = read(first ?? "").stated;
+  for (const followUp of followUps) {
+    const next = read(followUp);
+    for (const tag of next.ruledOut) tags.delete(tag);
+    if ([...next.stated].some((tag) => COURSES.has(tag))) {
+      for (const tag of COURSE_ORDER) tags.delete(tag);
+    }
+    for (const tag of next.stated) tags.add(tag);
+  }
+  return ASK_TAGS.filter((tag) => tags.has(tag));
+}
+
+/**
+ * `tags` as one page earns them:
+ * - an ingredient tag only when the page's name or ingredient lines show
+ *   it, `vegetarian` only when they name no meat or fish (a page with no
+ *   lines is checked by its name alone);
+ * - of several courses stated, the ones the page's name shows ("soup and
+ *   salad lunches": a soup is a soup), or none; `main` stays beside a
+ *   salad, soup or sandwich ("soup dinners"), never beside a side, snack,
+ *   dessert or breakfast, which a name can't settle.
  */
 export function pageTags(
   tags: readonly string[],
@@ -289,10 +443,21 @@ export function pageTags(
   const text = plain(all);
   /* Every word counts against vegetarian: chicken broth, fish sauce. */
   const raw = words(all);
+  const name = plain(page.name ?? "");
+  const courses = tags.filter((tag) => COURSES.has(tag));
+  const several = courses.length > 1;
+  const mainStays = courses.every(
+    (tag) => tag === "main" || WITH_MAIN.has(tag),
+  );
   return tags.filter((tag) => {
     if (tag === "vegetarian") return !MEAT_OR_FISH.test(raw);
     const rule = RULES.find((each) => each.tag === tag);
-    return !rule?.page || rule.page.test(text);
+    if (COURSES.has(tag)) {
+      if (!several) return true;
+      if (tag === "main") return mainStays;
+      return !!rule && whole(rule.ask).test(name);
+    }
+    return !rule?.page || whole(rule.page).test(text);
   });
 }
 
@@ -308,6 +473,7 @@ export function importTags(
     group,
     groups = [],
     misses = [],
+    given,
   }: {
     /** 62j: the quota this pick is held for. */
     group?: string;
@@ -315,6 +481,13 @@ export function importTags(
     groups?: readonly string[];
     /** 53e: the wishes the pick said this page misses. */
     misses?: readonly string[];
+    /**
+     * 58d: the run was given its wishes as chips (Run again): the dish and
+     * the chips as they are now. An ingredient or diet the ask's words
+     * state stays only while one of these still does — a "vegetarian" chip
+     * taken off takes the tag with it.
+     */
+    given?: { subject: string; wishes: readonly string[] };
   } = {},
 ): string[] {
   const own = new Set(group ? askTags(group) : []);
@@ -322,9 +495,15 @@ export function importTags(
     groups.filter((label) => label !== group).flatMap(askTags),
   );
   const missed = new Set(misses.flatMap(askTags));
+  const still = given
+    ? new Set([given.subject, ...given.wishes].flatMap(askTags))
+    : undefined;
   return pageTags(
     askTags(ask).filter(
-      (tag) => !missed.has(tag) && (own.has(tag) || !others.has(tag)),
+      (tag) =>
+        !missed.has(tag) &&
+        (own.has(tag) || !others.has(tag)) &&
+        (!still || COURSES.has(tag) || still.has(tag)),
     ),
     page,
   );

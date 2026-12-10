@@ -3596,6 +3596,9 @@ export async function runOnline(run: IntentRun): Promise<{
         ...(group ? { group } : {}),
         groups: groups.map((each) => each.label),
         misses: meets ? must.filter((_, index) => !meets.includes(index)) : [],
+        /* 58d: chips given (Run again): an ingredient or diet the ask
+         * stated stays only while the dish or a chip still says it. */
+        ...(wishesGiven ? { given: { subject, wishes: constraints } } : {}),
       },
     );
     if (stated.length === 0) return [];

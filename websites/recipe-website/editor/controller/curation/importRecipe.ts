@@ -491,8 +491,8 @@ export function importedToInput(
   /* 45d: an empty line or step (a page's blank HowToStep) is no row;
    * 50e: every text composed (NFC), whoever read it. */
   const imported = composed(withoutBlankRows(reading));
-  /* 63a (F9): a reading's name loses a trailing marketing aside — a model's
-   * or a video's as a page's does (`mapRecipePage`); a name given stays. */
+  /* 63a (F9): a reading's name loses its SEO dressing (`tidyRecipeName`) —
+   * a page's, a model's or a video's; a name given stays. */
   const resolvedName =
     name ?? (imported.name ? tidyRecipeName(imported.name) : undefined);
   if (!resolvedName) {
@@ -848,6 +848,11 @@ async function finishImport(
    * them can link to what is there. Not when this one's slug is taken (its
    * create would fail, and leave the linked ones imported for nothing).
    */
+  /* 63a (F9 review): a page already stored under its untidied name keeps
+   * that slug (a slug or a name given decides for itself). */
+  if (!slug && !name) {
+    slug = await slugBeforeTidy(ctx, read, read.source?.url ?? url);
+  }
   let imported = read;
   let linked: LinkedReport | undefined;
   if (links && linkedMode !== "off") {
@@ -1197,6 +1202,32 @@ function withoutStart(url: string | undefined): string | undefined {
 }
 
 /** The recipe at `slug` came from `source` (chapter starts aside). */
+/**
+ * 63a (F9 review): the slug a recipe already stored from this source holds
+ * when it is the one the reading's name made **before the name tidy** — so
+ * importing "Danish Aebleskiver Recipe" again lands on (or conflicts with)
+ * `danish-aebleskiver-recipe` as it always did, never a second copy at
+ * `danish-aebleskiver`. `undefined` when the tidy changes nothing, or
+ * nothing from this source is there.
+ */
+async function slugBeforeTidy(
+  ctx: CurationContext,
+  reading: Partial<ImportedRecipe>,
+  source: string | undefined,
+): Promise<string | undefined> {
+  const raw = reading.name;
+  if (!raw || !source || tidyRecipeName(raw) === raw) return undefined;
+  let before: string;
+  try {
+    before = resolveCreateSlug(importedToInput(reading, { name: raw }));
+  } catch {
+    return undefined;
+  }
+  return (await sameSource(ctx, before, withoutStart(source)))
+    ? before
+    : undefined;
+}
+
 async function sameSource(
   ctx: CurationContext,
   slug: string,
@@ -1257,8 +1288,27 @@ export async function importBatchPicks(
     ...(pick.llm ? { llm: pick.llm } : {}),
     ...(pick.warnings?.length ? { warnings: pick.warnings } : {}),
   });
+  /* 63a (F9 review): a pick already stored under its untidied name keeps
+   * that slug, so `all` again still finds it `existing`. */
+  const stored = new Map<number, string>();
+  if (!slug && !name) {
+    for (const pick of picks) {
+      if (pick.slug) continue;
+      const before = await slugBeforeTidy(
+        ctx,
+        pick.recipe,
+        pick.recipe.source?.url,
+      );
+      if (before) stored.set(pick.n, before);
+    }
+  }
   const inputOf = (pick: BatchPick, recipe = pick.recipe) =>
-    importedToInput(recipe, { tags, slug: pick.slug ?? slug, name, image });
+    importedToInput(recipe, {
+      tags,
+      slug: pick.slug ?? slug ?? stored.get(pick.n),
+      name,
+      image,
+    });
 
   /* 1. Plan: the gate and the slug, nothing written. */
   for (const pick of picks) {
