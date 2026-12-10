@@ -582,6 +582,8 @@ async function measure(
         ...(curatorCase.yoursNameHas
           ? { yoursNameHas: curatorCase.yoursNameHas }
           : {}),
+        /* 63c (cases z9–z13): the picks' own rules. */
+        ...(curatorCase.picks ? { picks: curatorCase.picks } : {}),
         text,
         /* 57d (case v): none of the ask's own picks again. */
         ...(parent ? { earlier: proposedUrls(parent.result.outcome) } : {}),

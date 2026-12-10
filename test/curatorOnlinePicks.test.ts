@@ -2278,8 +2278,10 @@ describe("the read budget (56e)", () => {
     expect(asked).toContain(DISH_FIRST);
     expect(inspected(records)).toEqual([at.dennis, at.stuffing, at.loaded]);
     expect(calls.at(-1)?.user).toContain("Pick: 3");
-    /* A check orders its pages too (De3): the potato page first. */
-    expect(heldUrls(records)).toEqual([at.loaded, at.dennis, at.stuffing]);
+    /* A check orders its pages too (De3): the potato page first — and
+     * 63c (F12): a page that meets none of the three wishes is no partial
+     * fit, so it is left out and said, never held with every wish missed. */
+    expect(heldUrls(records)).toEqual([at.loaded]);
     const outcome = result.outcome as OnlineOutcome;
     expect(
       outcome.proposed.map((item) => [item.name, item.meets, item.misses]),
@@ -2289,17 +2291,18 @@ describe("the read budget (56e)", () => {
         ["potatoes"],
         ["bechamel or roux gravy", "saltine crumbs coating"],
       ],
-      [
-        "Diner Style Turkey Croquettes",
-        [],
-        ["bechamel or roux gravy", "potatoes", "saltine crumbs coating"],
-      ],
-      [
-        "Crispy Gluten-Free Stuffing Croquettes with Gooey Cheese Centers",
-        [],
-        ["bechamel or roux gravy", "potatoes", "saltine crumbs coating"],
-      ],
     ]);
+    const none =
+      "it meets none of “bechamel or roux gravy”, “potatoes”, “saltine crumbs coating”";
+    expect(outcome.offAsk).toEqual([
+      { url: at.dennis, name: "Diner Style Turkey Croquettes", why: none },
+      {
+        url: at.stuffing,
+        name: "Crispy Gluten-Free Stuffing Croquettes with Gooey Cheese Centers",
+        why: none,
+      },
+    ]);
+    expect(result.text).toContain("**Left out: not what you asked for**");
   });
 
   it("reads no video past partial pages that make N, and stays in the cap (56e review)", async () => {
@@ -2338,7 +2341,12 @@ describe("the read budget (56e)", () => {
       DISH_FIRST,
       "best Thanksgiving croquettes recipe#2",
     ]);
-    expect(heldUrls(records)).toEqual([at.dennis, at.stuffing, at.ham]);
+    /* 63c (F12): each of the three meets none of the wishes, so none is
+     * held; the reads above are what this test is about. */
+    expect(heldUrls(records)).toEqual([]);
+    expect(
+      (result.outcome as OnlineOutcome).offAsk?.map((item) => item.url),
+    ).toEqual([at.dennis, at.stuffing, at.ham]);
   });
 
   it("forgives a dropped site's read by what inspect really says (De2)", async () => {

@@ -18,6 +18,7 @@ import type {
   AgentMessage,
   AgentToolCall,
 } from "../controller/agent/types";
+import { checkPickRules, parsePickRules, type PickRules } from "./pickRules";
 
 export type AskId = "a" | "b" | "c" | "d";
 
@@ -724,6 +725,11 @@ export interface NewImportsCase extends CaseBase {
    */
   yoursNameHas?: string[];
   /**
+   * 63c (cases z9–z13): what the picks themselves must be, read on their
+   * names and addresses and on the answer (`pickRules.ts`).
+   */
+  picks?: PickRules;
+  /**
    * 62j (case y): the intent this case's ask runs with, over `--intent` —
    * Roger asked the takoyaki ask as online, and "Find … recipes that use a
    * takoyaki pan" is guessed `mine` by the rules.
@@ -1089,6 +1095,9 @@ export function parseCases(json: unknown): CuratorCase[] {
           : {}),
         ...(groups ? { groups } : {}),
         ...(entry.intent === "online" ? { intent: "online" as const } : {}),
+        ...(entry.picks !== undefined
+          ? { picks: parsePickRules(entry.picks, where) }
+          : {}),
         ...(entry.yoursNameHas !== undefined
           ? { yoursNameHas: words(entry.yoursNameHas, "yoursNameHas") }
           : {}),
@@ -1915,6 +1924,8 @@ export function checkNewImports(facts: {
   groups?: readonly CaseGroup[];
   /** 62j (case y): what every "You have" recipe's name names. */
   yoursNameHas?: readonly string[];
+  /** 63c (cases z9–z13): the rules the picks themselves meet. */
+  picks?: PickRules;
   /** 62j (case y): the answer, where a short quota must be said. */
   text?: string;
   /**
@@ -2021,6 +2032,10 @@ export function checkNewImports(facts: {
         notes.push(`“${name}” is in none of the groups`);
       }
     }
+  }
+  /* 63c (cases z9–z13): the picks' own rules. */
+  if (facts.picks) {
+    notes.push(...checkPickRules(imports, facts.picks, facts.text ?? ""));
   }
   /* 62j (case y): "You have" lists only recipes of the ask. */
   if (facts.yoursNameHas) {

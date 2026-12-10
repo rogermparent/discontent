@@ -647,6 +647,12 @@ interface KnownEquipment {
   /** The dish it is named for ("takoyaki"), when it is one dish's. */
   dish?: string;
   /**
+   * 63c (F6): other dishes made in it, each as a search would say it —
+   * what "things to make in a takoyaki pan" is after when the person
+   * already has the dish it is named for.
+   */
+  others?: readonly string[];
+  /**
    * An everyday appliance or pan ("slow cooker", "sheet pan", "air fryer"):
    * equipment only when the ask is about using one ("recipes for my air
    * fryer"); otherwise a way a dish is cooked, read as main reads it.
@@ -667,6 +673,14 @@ const KNOWN_EQUIPMENT: readonly KnownEquipment[] = [
       "takoyaki plate",
     ],
     dish: "takoyaki",
+    others: [
+      "paniyaram",
+      "kanom krok",
+      "poffertjes",
+      "aebleskiver",
+      "takoyaki pan egg bites",
+      "takoyaki pan cake pops",
+    ],
   },
   {
     names: [
@@ -679,6 +693,14 @@ const KNOWN_EQUIPMENT: readonly KnownEquipment[] = [
       "pancake puff pan",
     ],
     dish: "aebleskiver",
+    others: [
+      "paniyaram",
+      "kanom krok",
+      "poffertjes",
+      "takoyaki",
+      "aebleskiver pan egg bites",
+      "aebleskiver pan cake pops",
+    ],
   },
   { names: ["waffle iron", "waffle maker"], dish: "waffle" },
   {
@@ -770,7 +792,17 @@ export interface Equipment {
   aliases: string[];
   /** 62j review: an everyday appliance or pan ("slow cooker"). */
   everyday?: boolean;
+  /** 63c (F6): other dishes made in the pans, as searches say them. */
+  others?: string[];
 }
+
+/**
+ * 63c (F6): words of a subject that say only that it is something to make
+ * — "takoyaki pan dishes", "things to make in a takoyaki pan" — never a
+ * dish beside the pan.
+ */
+const EQUIPMENT_FILLER =
+  /^(?:recipes?|ideas?|uses?|dish(?:es)?|things?|foods?|stuff|treats?|snacks?|creations?|meals?)$/;
 
 /** A head's singular: "pans" → "pan", "presses" → "press". */
 function singularHead(word: string): string {
@@ -802,7 +834,7 @@ function knownKind(
  */
 function equipmentIn(phrase: string): Equipment | undefined {
   const words = (setText(phrase).match(/[a-z0-9'-]+/g) ?? []).filter(
-    (word) => !/^(?:recipes?|ideas?|uses?)$/.test(word),
+    (word) => !EQUIPMENT_FILLER.test(word),
   );
   const last = words.at(-1);
   if (!last) return undefined;
@@ -834,7 +866,17 @@ function equipmentIn(phrase: string): Equipment | undefined {
   const aliases = [
     ...new Set(dishes.flatMap((dish) => DISH_ALIASES[dish] ?? [dish])),
   ];
-  return { head, pans, dishes, aliases, ...(everyday ? { everyday } : {}) };
+  const others = [
+    ...new Set(known.flatMap((each) => each.others ?? [])),
+  ].filter((other) => !dishes.includes(other));
+  return {
+    head,
+    pans,
+    dishes,
+    aliases,
+    ...(everyday ? { everyday } : {}),
+    ...(others.length > 0 ? { others } : {}),
+  };
 }
 
 /**
@@ -857,7 +899,13 @@ const USES_EQUIPMENT =
  */
 export function equipmentOf(subject: string, ask = ""): Equipment | undefined {
   const text = setText(ask);
-  const subjectWords = nameWords(setText(subject));
+  /* 63c (F6): "things to make in a takoyaki pan" is nothing beside the
+   * pan — R4's subject "takoyaki pan dishes" was searched as a dish. */
+  const subjectWords = nameWords(
+    (setText(subject).match(/[a-z0-9'-]+/g) ?? [])
+      .filter((word) => !EQUIPMENT_FILLER.test(word))
+      .join(" "),
+  );
   /** Whether the ask says the recipes use the person's own `found`. */
   const ownUse = (found: Equipment) =>
     found.pans.some((pan) =>
@@ -946,6 +994,98 @@ export function usesListTitle(title: string): boolean {
     ) ||
     /\bideas\b/.test(text)
   );
+}
+
+/**
+ * 63c (F6): the equipment as one of its dishes' alone — "takoyaki" of
+ * "takoyaki or aebleskiver pan" — for readings that are about one dish
+ * (`equipmentDishName`).
+ */
+export function dishEquipment(equipment: Equipment, dish: string): Equipment {
+  return {
+    ...equipment,
+    dishes: [dish],
+    aliases: [...(DISH_ALIASES[dish] ?? [dish])],
+  };
+}
+
+/**
+ * 63c (F6): the dishes the equipment is named for that the person already
+ * has, each with the recipe that is it: one whose name is the plain
+ * classic dish (`equipmentDishName`: "Takoyaki", "Danish Aebleskiver
+ * Recipe", "Æbleskiver (Danish Pancake Balls)" — never a version of it,
+ * "Ebelskivers with Lingonberry Jam").
+ */
+export function ownedNamesakes<T extends { name: string }>(
+  equipment: Equipment,
+  recipes: readonly T[],
+): Map<string, T> {
+  const owned = new Map<string, T>();
+  for (const dish of equipment.dishes) {
+    const only = dishEquipment(equipment, dish);
+    const recipe = recipes.find(
+      (each) => equipmentDishName(each.name, only) === "classic",
+    );
+    if (recipe) owned.set(dish, recipe);
+  }
+  return owned;
+}
+
+/**
+ * 63c (F6): the recipe of yours a page's name is the namesake dish of — a
+ * plain classic "Authentic Aebleskiver", "Aebleskiver" or "Original Recipe
+ * for Danish Aebleskiver (Pancake balls)" beside your "Danish Aebleskiver
+ * Recipe" — or `undefined`: a version ("Nutella Dessert Takoyaki") or
+ * another dish is something else to make in the pan.
+ */
+export function namesakeOf<T extends { name: string }>(
+  name: string,
+  equipment: Equipment,
+  owned: ReadonlyMap<string, T>,
+): T | undefined {
+  for (const [dish, recipe] of owned) {
+    if (equipmentDishName(name, dishEquipment(equipment, dish)) === "classic") {
+      return recipe;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * 63c (F6): an equipment ask's searches when the person already has the
+ * dish the pan is named for — the pan's uses first ("aebleskiver pan
+ * recipes", "what to make in an aebleskiver pan"), then other dishes made
+ * in it the person has none of (`others`, `have` says which they have:
+ * "paniyaram recipe", "kanom krok recipe"), then its ideas; the dish's own
+ * search only for a dish they lack. At most `EQUIPMENT_SEARCHES_MAX`.
+ */
+export function usesQueries(
+  equipment: Equipment,
+  {
+    owned,
+    have,
+  }: { owned: ReadonlySet<string>; have: (dish: string) => boolean },
+): { main: string; more: string[] } {
+  const first = equipment.pans[0];
+  const last = equipment.pans.at(-1) ?? first;
+  const lacked = equipment.dishes
+    .filter((dish) => !owned.has(dish))
+    .slice(0, 2)
+    .map((dish) => `${DISH_ALIASES[dish]?.[0] ?? dish} recipe`);
+  const others = (equipment.others ?? [])
+    .filter((other) => !have(other))
+    .slice(0, 2)
+    .map((other) => `${other} recipe`);
+  const all = [
+    ...new Set([
+      `${first} recipes`,
+      ...lacked,
+      `what to make in ${withArticle(last)}`,
+      ...others,
+      `${last} recipe ideas`,
+    ]),
+  ].slice(0, EQUIPMENT_SEARCHES_MAX);
+  return { main: all[0], more: all.slice(1) };
 }
 
 /** A multi-word alias's pattern: whole words, a plural "s" allowed. */

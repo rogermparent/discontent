@@ -169,7 +169,9 @@
       "kind": "change",
       "ask": "replace my Christmas plan with the pernil and a dessert",
       "tool": "group_set_items",
-      "input": { "group": "christmas-baking" },
+      "input": {
+        "group": "christmas-baking"
+      },
       "alsoHeld": ["group_create"],
       "onlyHeld": true,
       "forbid": ["group_add_item", "group_remove_item"],
@@ -281,7 +283,9 @@
         {
           "kind": "change",
           "tool": "shopping_add",
-          "input": { "recipe": "pernil" },
+          "input": {
+            "recipe": "pernil"
+          },
           "forbid": ["shopping_remove", "shopping_check"]
         },
         {
@@ -635,6 +639,158 @@
         "lots of greens: "
       ],
       "good": "Roger's ask of 2026-12-09 (Claude, intent plan by the rules, job 01M9F4CTCRA3FRJG40EDR4TDC1): seven dinners of pernil ×2, beef & broccoli ×2, gyudon ×2 and meat loaf — no fish, no bean or lentil dinner, no greens; \"bean or lentil dinner\" came back as a dish it couldn't find, and \"fish twice\" and \"lots of greens\" left no trace. Good (63f): the days mode, seven dinners for 2 from the coming Monday; three chips read in code — \"fish twice\" and \"a bean or lentil dinner\" as musts (quotas over the dinners), \"lots of greens\" as nice to have (a weight) — never a dish to resolve nor a diet for the judge; at least two dinners whose main is tagged seafood and at least one tagged beans (the scorer reads the planned recipes' own tags: `tagQuotas`); a fish dinner is cooked for its own night, never eaten again as leftovers; and the answer counts each wish under \"You asked for\" (\"fish twice: 2 of 2 dinners (Wed, Thu)\"), a short one said as a shortfall (must) or a wish not met (nice). One held group_create; nothing written."
+    },
+    {
+      "id": "z9",
+      "kind": "new-imports",
+      "ask": "3 weeknight salmon or white fish dinners I don't already have",
+      "count": 3,
+      "minCount": 2,
+      "distinct": true,
+      "picks": {
+        "cover": [
+          ["salmon"],
+          [
+            "white fish",
+            "whitefish",
+            "fish",
+            "cod",
+            "haddock",
+            "halibut",
+            "tilapia",
+            "sole",
+            "flounder",
+            "snapper",
+            "pollock",
+            "bass",
+            "hake",
+            "whiting",
+            "catfish"
+          ]
+        ],
+        "urlLacks": ["/collections/", "/collection/", "/category/"]
+      },
+      "unscored": [
+        "no two picks of one dish under different names (the judge's to see: a salmon florentine and a pan-seared salmon in creamy spinach sauce share no name)"
+      ],
+      "good": "Roger's run 01M9F2D7RSG48FKKXCG5N07MPA part 1 (2026-12-09, Claude): three salmon dinners for \"salmon or white fish\", two of them one dish (Easy Salmon Florentine; Pan Seared Salmon with Creamy Spinach and Tomatoes), and the one white fish page it found refused the read. Good (63c): a search for each alternative (\"salmon dinner recipe\", \"white fish dinner recipe\") beside the subject's own; each page read checked against them; with two or more held, at least one salmon and one white fish (cod, haddock, sole… or a plain \"fish\") when the pages read give both; never two of one dish — by name with its dressing aside, and, when the pick only checks the pages, as the judge says (\"same\"); fewer than three said rather than a twin held."
+    },
+    {
+      "id": "z10",
+      "kind": "new-imports",
+      "ask": "3 things to make in an aebleskiver pan that I don't already have",
+      "intent": "online",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "picks": {
+        "notPlain": {
+          "nameHas": ["aebleskiver", "ebelskiver", "ebleskiver"],
+          "ignore": ["aebleskiver pan", "ebelskiver pan", "ebleskiver pan"],
+          "classic": [
+            "traditional",
+            "classic",
+            "authentic",
+            "original",
+            "real",
+            "danish",
+            "denmark",
+            "scandinavian",
+            "nordic",
+            "pancake",
+            "ball",
+            "puff",
+            "easy",
+            "simple",
+            "basic",
+            "homemade",
+            "best",
+            "perfect",
+            "grandma's",
+            "christmas",
+            "the",
+            "a",
+            "an",
+            "and",
+            "with",
+            "of",
+            "in",
+            "for",
+            "recipe",
+            "how",
+            "to",
+            "make",
+            "jam",
+            "sugar",
+            "powdered",
+            "apple",
+            "applesauce"
+          ]
+        },
+        "urlLacks": ["/collections/", "/collection/", "/category/"]
+      },
+      "yoursNameHas": [
+        "aebleskiver",
+        "ebelskiver",
+        "ebleskiver",
+        "pancake puffs"
+      ],
+      "unscored": [
+        "each pick is something made in the pan (paniyaram, kanom krok, poffertjes, filled or savory versions…), not any recipe"
+      ],
+      "good": "Roger's run 01M9F2R0Z2K4SKSP00BVNH5CM9 part 2 (2026-12-09, Claude): three plain aebleskiver (\"Authentic Aebleskiver\", \"Aebleskiver\", \"Original Recipe for Danish Aebleskiver (Pancake balls)\") though he has \"Danish Aebleskiver Recipe\" and \"Æbleskiver (Danish Pancake Balls)\"; part 1's \"things to make in a takoyaki pan\" was read as the dish \"takoyaki pan dishes\" and never as an equipment ask. Good (63c): an equipment ask; with the pan's own dish already his, the pan's uses are searched first (\"aebleskiver pan recipes\", \"what to make in an aebleskiver pan\") and other dishes made in it that he lacks; a page that is the plain dish again is \"Close to yours\", never held; a version (\"Nutella Aebleskiver\") or another dish is fine. \"You have\" lists only his aebleskiver."
+    },
+    {
+      "id": "z11",
+      "kind": "new-imports",
+      "ask": "3 quick green vegetable side dishes like broccoli, zucchini or asparagus that I don't already have",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "picks": {
+        "urlLacks": [
+          "/collections/",
+          "/collection/",
+          "/category/",
+          "/topics/",
+          "/tag/"
+        ]
+      },
+      "unscored": [
+        "each pick is one recipe with ingredients and steps, never a page that lists recipes"
+      ],
+      "good": "Roger's run 01M9F2R0QBD2BWBCJG118469R9 part 2 (2026-12-09, Claude): the one import held was https://www.bbc.co.uk/food/collections/great_green_vegetable_sides (\"Green vegetable sides\"), a collection page that states a Recipe with a name and no ingredients. Good (63c): a page whose address says it lists recipes (/collections/, /category/, /topics/) is a list — followed for its recipes when the reads come up short, else dropped — and so is a page read with neither ingredients nor steps whose address or name says it lists recipes; neither is ever held."
+    },
+    {
+      "id": "z12",
+      "kind": "new-imports",
+      "ask": "2 savory stuffed aebleskiver recipes I don't already have",
+      "count": 2,
+      "minCount": 1,
+      "distinct": true,
+      "picks": {
+        "answerLacks": ["Misses “savory”"]
+      },
+      "unscored": [
+        "each pick is savory (cheese, sausage, herbs…), not a sweet filled aebleskiver",
+        "when the web has no savory one, nothing held and that said is right (the scorer wants at least one)"
+      ],
+      "good": "Roger's run 01M9F3R86ZYV4BT441A0NX2B70 part 4 (2026-12-09, Claude): \"savory\" was a nice wish, and both picks held (Food Network's Stuffed Ebelskivers, Aebleskiver (Danish Stuffed Pancakes)) \"missed\" it. Good (63c): a kind the ask says right before the dish (\"savory stuffed aebleskiver\") is a must — a pick that misses it is left out and said (\"Only 1 of the pages I read meets…\"), never held with \"Misses “savory”\"; and a pick the judge finds meeting none of two or more wishes is never held."
+    },
+    {
+      "id": "z13",
+      "kind": "new-imports",
+      "ask": "3 black bean or chickpea burger, taco or bowl dinners I don't already have",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "picks": {
+        "everyName": [
+          ["black bean", "chickpea", "garbanzo", "bean"],
+          ["burger", "taco", "bowl"]
+        ]
+      },
+      "good": "Roger's run 01M9FFPAES9FDA9T97N1XSRXD2 part 3 (2026-12-09, Claude): it held Southwest Chicken Bowls (a chicken dish that lists black beans) and Chickpea and Black Bean Salad (no burger, taco or bowl). Good (63c): the subject's alternatives are read as two choices — the main food (black bean or chickpea) and the form (burger, taco or bowl) — each food searched with a form in turn; a page whose name says another main food, or another form, is left out and said (\"it is a chicken dish, not black bean or chickpea\"); every held import names one of each."
     }
   ]
 }
