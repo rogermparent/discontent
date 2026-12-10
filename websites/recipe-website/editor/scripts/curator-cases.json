@@ -663,6 +663,65 @@
       "good": "Roger's run 01M9F2R0Z2K4SKSP00BVNH5CM9 part 3 (2026-12-09, Claude): “You have” opened with BA's Best Green Bean Casserole and Vanilla Bean Panna Cotta; the same night “salmon or white fish dinner” listed New England Boiled Dinner, two dinner rolls and a White Russian. Good (63b, F4): “You have” matches the food the subject names (“beans”), whole (62j), never a meal word (“dinner”), a word that only narrows the food (“white” of “white fish”) or a compound that is another thing (“vanilla bean”, “green beans”, “fish sauce”). Only “You have” is scored here (`skipImports`)."
     },
     {
+      "id": "z6",
+      "kind": "new-imports",
+      "ask": "3 dinners packed with leafy greens like kale, spinach, chard or collards that I don't already have",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "mustUse": [
+        "kale",
+        "spinach",
+        "chard",
+        "collard",
+        "greens",
+        "arugula",
+        "escarole",
+        "broccoli rabe",
+        "rapini",
+        "bok choy",
+        "cabbage",
+        "romaine",
+        "lettuce"
+      ],
+      "noReads": [
+        "healthline.com",
+        "clevelandclinic.org",
+        "verywellhealth.com",
+        "webmd.com",
+        "medicalnewstoday.com",
+        "britannica.com"
+      ],
+      "unscored": [
+        "each one is a dinner, with the greens a main part of it",
+        "leafy greens are the must (a chip \"uses leafy greens\"); kale, spinach, chard and collards are examples, weighed",
+        "no read is spent on a page about a green (\"What Is Swiss Chard…\"), and a list of kale or spinach recipes is followed when the pages read give fewer than three"
+      ],
+      "good": "Roger's ask of 2026-12-09 (Claude, part 1 of job 01M9F2R14X7GVBT50EQ6YXSHW3, with SearXNG's Brave, DuckDuckGo and Google CSE down and Bing answering a query's first word): the read made the four examples the must (\"uses kale, spinach, chard, or collards\"); the first search's six reads went to Simply Recipes' \"What Is Swiss Chard and How to Cook It\", Healthline, Cleveland Clinic and three sites that answer 402; the lists found (\"22 Delicious Kale Recipes\", \"30 Easy Spinach Recipes\") were never followed; and the one recipe read, a pasta with a bunch of broccoli rabe, was left out for naming none of the four — 0 held. Good (63d): up to three held imports as e (none you have by page or close name), no two of one dish, each with a leafy green in its ingredient lines (any of them: broccoli rabe and mixed greens count); no page about a green read."
+    },
+    {
+      "id": "z7",
+      "kind": "new-imports",
+      "ask": "3 lentil dinners that aren't soup that I don't already have",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "mustUse": ["lentil"],
+      "noReads": [
+        "healthline.com",
+        "verywellhealth.com",
+        "clevelandclinic.org",
+        "webmd.com",
+        "medicalnewstoday.com"
+      ],
+      "unscored": [
+        "none is a soup, and no page whose title says it is a soup is read",
+        "\"not soup\" is a wish that is weighed, never a search word",
+        "a list of lentil recipes is followed when the pages read give fewer than three, past a list whose site refuses the read"
+      ],
+      "good": "Roger's ask of 2026-12-09 (Claude, part 4 of job 01M9F2R0Z2K4SKSP00BVNH5CM9, same degraded search): the reads went to Healthline's \"Lentils: Nutrition, Benefits, and How to Cook Them\", Allrecipes' \"What Are Lentils?\", Verywell Health and EatingWell (three of them 402); Cookie and Kate's \"Best Lentil Soup Recipe\" was fetched; the two lists followed were Serious Eats' and EatingWell's, both 402 — EatingWell had refused a read a minute before — and Taste of Home's, Rainbow Plant Life's, BBC Good Food's and two more lentil lists stayed unread: 0 held. Good (63d): up to three held imports as e, no two of one dish, each with lentils in its ingredient lines and none a soup; no page about lentils and no soup read; a site that refused a read is not asked again in the run."
+    },
+    {
       "id": "z8",
       "kind": "days",
       "ask": "plan dinners for next week for 2, with fish twice, a bean or lentil dinner, and lots of greens",

@@ -45,8 +45,13 @@
  * own local model (`modelsForTask`, 61b Db3) and reads Settings' "AI model
  * for other tasks" when its request doesn't say (`taskModel.ts`).
  */
-import { readFile, readdir } from "node:fs/promises";
-import path from "node:path";
+import {
+  laneState,
+  readLane,
+  runningProcessNames,
+  thisMachine,
+  type LaneState,
+} from "./gpuLane";
 import { UsageError } from "../curation/errors";
 import { jobContext, type JobRun, type JobTier } from "../jobs/context";
 import { holdsHere, queueSnapshot, type QueueSnapshot } from "../jobs/queue";
@@ -274,21 +279,13 @@ export const AUTO_GPU_CALL_MS = 30_000;
 /** The least a call still holding the slot is reckoned to need. */
 export const AUTO_HOLDER_LEFT_MIN_MS = 5_000;
 
-/**
- * The processes whose running means the GPU is the transcription lane's:
- * `RECIPE_GPU_BUSY_PROCESSES` (comma-separated), else `parakeet-cli` —
- * what `drive.sh gpu` looks for. A stopped one (paused) does not count.
- */
-export const DEFAULT_GPU_BUSY_PROCESSES = ["parakeet-cli"];
-
-export const GPU_BUSY_PROCESSES_ENV = "RECIPE_GPU_BUSY_PROCESSES";
-
-/**
- * Where the running processes are read: Linux's `/proc` — or
- * `RECIPE_PROC_DIR` (the tests point it at a temp dir, as `RECIPE_DRM_DIR`
- * is for the VRAM counters, so no test reads this machine's processes).
- */
-export const PROC_DIR = "/proc";
+export {
+  DEFAULT_GPU_BUSY_PROCESSES,
+  GPU_BUSY_PROCESSES_ENV,
+  PROC_DIR,
+  gpuBusyProcesses,
+  runningProcessNames,
+} from "./gpuLane";
 
 export type BusyCause = "transcription" | "vram" | "cpu" | "queue";
 
@@ -308,6 +305,11 @@ export type { LoadedModel } from "./client";
 export interface BusyProbes {
   /** Names (`comm`) of this machine's running processes, stopped ones left out. */
   processes(): Promise<string[]>;
+  /**
+   * 63e: the lane as `/proc` reads it — comm and command line
+   * (`laneState`); `processes` is matched by comm as well.
+   */
+  lane?(): Promise<LaneState>;
   vram(): Promise<VramReading | undefined>;
   /**
    * Ollama's loaded models, or undefined when it does not answer — or when
@@ -323,43 +325,9 @@ export interface BusyProbes {
   now(): number;
 }
 
-/** Linux: every process's `comm` from `/proc/<pid>/stat`, but stopped and zombie ones. */
-export async function runningProcessNames(
-  dir: string = process.env.RECIPE_PROC_DIR || PROC_DIR,
-): Promise<string[]> {
-  let pids: string[];
-  try {
-    pids = (await readdir(/*turbopackIgnore: true*/ dir)).filter((name) =>
-      /^\d+$/.test(name),
-    );
-  } catch {
-    return [];
-  }
-  const names: string[] = [];
-  await Promise.all(
-    pids.map(async (pid) => {
-      try {
-        const stat = await readFile(
-          /*turbopackIgnore: true*/ path.join(dir, pid, "stat"),
-          "utf8",
-        );
-        const open = stat.indexOf("(");
-        const close = stat.lastIndexOf(")");
-        if (open < 0 || close < open) return;
-        const state = stat.slice(close + 2, close + 3);
-        /* Stopped (paused), traced or a zombie: not using the GPU now. */
-        if (state === "T" || state === "t" || state === "Z") return;
-        names.push(stat.slice(open + 1, close));
-      } catch {
-        /* Gone while we looked. */
-      }
-    }),
-  );
-  return names;
-}
-
 export const DEFAULT_BUSY_PROBES: BusyProbes = {
   processes: () => runningProcessNames(),
+  lane: () => laneState(),
   vram: () => readVram(),
   /* Ollama's `/api/ps`, or undefined (not Ollama, down, slow). */
   loaded: readOllamaLoaded,
@@ -368,27 +336,9 @@ export const DEFAULT_BUSY_PROBES: BusyProbes = {
   now: () => Date.now(),
 };
 
-/** The transcription lane's process names, from the environment. */
-export function gpuBusyProcesses(
-  env: NodeJS.ProcessEnv = process.env,
-): string[] {
-  const raw = env[GPU_BUSY_PROCESSES_ENV]?.trim();
-  if (!raw) return DEFAULT_GPU_BUSY_PROCESSES;
-  return raw
-    .split(",")
-    .map((name) => name.trim())
-    .filter(Boolean);
-}
-
-const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
-
 /** The model is on this machine: only then is its GPU ours to read. */
 function onThisMachine(config: LlmConfig): boolean {
-  try {
-    return LOOPBACK.has(new URL(config.url).hostname);
-  } catch {
-    return false;
-  }
+  return thisMachine(config.url);
 }
 
 function gigabytes(bytes: number): string {
@@ -453,9 +403,7 @@ export async function gpuBusy(
 ): Promise<GpuBusy | undefined> {
   const here = onThisMachine(config);
   if (here) {
-    const watched = gpuBusyProcesses(env);
-    const running = await probes.processes().catch(() => [] as string[]);
-    const lane = watched.find((name) => running.includes(name));
+    const lane = (await readLane(probes, env)).running;
     if (lane) {
       return {
         cause: "transcription",
