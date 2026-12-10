@@ -78,7 +78,13 @@
  *    De1-2), then to the next. 54a: a slug another recipe or an earlier pick
  *    holds is held under its own slug, with the suffix offered on its card
  *    (`offerSlug`), unless Settings' "Rename taken slugs automatically" holds it
- *    at `<slug>-<site>` (53b's Db12, `run.renameTaken`).
+ *    at `<slug>-<site>` (53b's Db12, `run.renameTaken`). 63a (F1): each
+ *    import carries the tags the ask's own words state — its course and
+ *    main ingredient (`askTags.ts`: "shrimp dinners" → `main`, `seafood`),
+ *    an ingredient only where the page's lines show it, and only tags the
+ *    content already has — so the whole-day planner's pool sees it; said
+ *    in the run and the answer (`askTagsLine`) and marked on the card
+ *    (`AgentHeld.tagsFromAsk`).
  * 8. **The preferred sources' picks** (53b, w02) — when `job.ts` hands
  *    `run.autoApprove` (a held run, Settings' "Import from these without
  *    asking" on), a held import the model picked from a preferred source is
@@ -138,6 +144,7 @@ import { toName } from "recipe-website-common/util/ingredientNames";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import { withoutNotesLearning } from "../../llm/agentContext";
+import { ASK_TAGS, importTags, knownTags, tagWords } from "./askTags";
 import { existingBySource } from "../../curation/importList";
 import { placeLinkedSlug } from "../../curation/linkedImport";
 import { readAllRecipeRows, resolveCreateSlug } from "../../curation/recipes";
@@ -1873,6 +1880,12 @@ export interface OnlineOutcome {
     misses?: string[];
     /** 62j: the quota it is held for ("standard"), when the ask split its count. */
     group?: string;
+    /**
+     * 63a (F1): the tags its import carries — the course and main
+     * ingredient the ask's own words state (`importTags`), as this page
+     * earns them, each a tag the content already has.
+     */
+    tags?: string[];
   }[];
   /**
    * 62j: the ask's quotas over the set ("at least two standard and two
@@ -3566,6 +3579,32 @@ export async function runOnline(run: IntentRun): Promise<{
   let notImported = 0;
   /* 53b: the slugs this run's proposals will write, and whose they are. */
   const reserved = new Map<string, { name: string; site?: string }>();
+  /* 63a (F1): the tags the ask states that this content has, read once. */
+  let knownAskTags: Promise<Set<string>> | undefined;
+  const tagsFor = async (
+    candidate: OnlineCandidate,
+    meets?: number[],
+    group?: string,
+  ): Promise<string[]> => {
+    const stated = importTags(
+      askText,
+      {
+        name: candidate.name ?? candidate.title,
+        ...(candidate.lines ? { lines: candidate.lines } : {}),
+      },
+      {
+        ...(group ? { group } : {}),
+        groups: groups.map((each) => each.label),
+        misses: meets ? must.filter((_, index) => !meets.includes(index)) : [],
+      },
+    );
+    if (stated.length === 0) return [];
+    knownAskTags ??= knownTags(run.ctx, ASK_TAGS).then(
+      (known) => new Set(known),
+    );
+    const known = await knownAskTags;
+    return stated.filter((tag) => known.has(tag));
+  };
   const propose = async (
     candidate: OnlineCandidate,
     why?: string,
@@ -3608,14 +3647,22 @@ export async function runOnline(run: IntentRun): Promise<{
       notImported += 1;
       return false;
     }
+    /* 63a (F1): the course and main ingredient the ask states, so the
+     * planner's pool sees the import; said, and shown on its card. */
+    const tags = await tagsFor(candidate, meets, group);
     run.say(
-      `${run.hold ? "Holding" : "Importing"} “${candidate.name}” from ${candidate.site}${why ? `: ${why}` : "."}`,
+      `${run.hold ? "Holding" : "Importing"} “${candidate.name}” from ${candidate.site}${why ? `: ${why}` : "."}${tags.length > 0 ? ` Tagged ${tagWords(tags)}, from your ask's words.` : ""}`,
     );
     const importing = () =>
-      run.tool("recipe_import", {
-        url: candidate.url,
-        ...(slugged ? { slug: slugged } : {}),
-      });
+      run.tool(
+        "recipe_import",
+        {
+          url: candidate.url,
+          ...(slugged ? { slug: slugged } : {}),
+          ...(tags.length > 0 ? { tags } : {}),
+        },
+        tags.length > 0 ? { tagsFromAsk: true } : {},
+      );
     const imported = run.hold
       ? await withoutNotesLearning(importing)
       : await importing();
@@ -3660,6 +3707,7 @@ export async function runOnline(run: IntentRun): Promise<{
           }
         : {}),
       ...(group ? { group } : {}),
+      ...(tags.length > 0 ? { tags } : {}),
       ...(imported.held ? { call: imported.call } : {}),
       ...(candidate.finalUrl ? { finalUrl: candidate.finalUrl } : {}),
       ...(linksToImport > 0 ? { linksToImport } : {}),
@@ -3983,6 +4031,30 @@ function mustWordsOf(
 }
 
 /** The run's answer, in the page's Markdown. */
+/**
+ * 63a (F1): what the imports are tagged, in a line — the ask's own course
+ * and main ingredient, so the person sees every tag before it is saved:
+ * "Each will be tagged main and seafood, from your ask's words, so the meal
+ * planner can find it." Per recipe when they differ; `undefined` with none.
+ */
+export function askTagsLine(
+  proposed: OnlineOutcome["proposed"],
+  hold: boolean,
+): string | undefined {
+  const tagged = proposed.filter((item) => item.tags && item.tags.length > 0);
+  if (tagged.length === 0) return undefined;
+  const sets = new Set(proposed.map((item) => (item.tags ?? []).join(",")));
+  if (sets.size === 1) {
+    return `${proposed.length === 1 ? "It" : "Each"} ${hold ? "will be tagged" : "is tagged"} ${tagWords(tagged[0].tags!)}, from your ask's words, so the meal planner can find it.`;
+  }
+  const each = proposed
+    .flatMap((item, index) =>
+      item.tags?.length ? [`${index + 1} ${tagWords(item.tags)}`] : [],
+    )
+    .join("; ");
+  return `Tags from your ask's words, so the meal planner can find them: ${each}.`;
+}
+
 export function onlineAnswer(
   outcome: OnlineOutcome,
   yours: { slug: string; name: string }[],
@@ -4072,6 +4144,8 @@ export function onlineAnswer(
         `${index + 1}. ${webLink(item.name, item.url, site)}${item.why ? `. ${item.why}` : ""}${meets ? `${item.why && /[.!?]$/.test(item.why) ? " " : ". "}${meets}` : ""}${auto ? ` **Imported — preferred source, approved by the curator**${auto.slug ? `: [${item.name.replace(/[[\]]/g, "")}](/recipe/${auto.slug})` : ""}.` : ""}${item.renamedFrom && item.takenBy && item.slug && !auto ? ` (${renamedWords(item.slug, item.renamedFrom, item.takenBy, { held: hold })})` : ""}${item.offerSlug && item.takenBy && item.slug && !item.renamedFrom && !auto ? ` (${takenWords(item.slug, item.takenBy, item.offerSlug)}, or skipped)` : ""}`,
       );
     });
+    const tagged = askTagsLine(proposed, hold);
+    if (tagged) lines.push("", tagged);
     if (unfit.length > 0) {
       lines.push("", leftOutHeading, ...unfitLines);
     }

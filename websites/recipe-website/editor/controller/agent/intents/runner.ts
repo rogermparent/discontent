@@ -415,11 +415,12 @@ export class IntentRun {
      * `group_set_items`' plan as it stood (review 1: the review refuses it
      * once the plan has changed); `name`, the plan's name for its phrase;
      * (58e2) `supersedes`, the earlier run's held plan this is a newer
-     * version of.
+     * version of; (63a) `tagsFromAsk`, a held import's tags are the ask's
+     * own words.
      */
     stamp: Pick<
       AgentHeld,
-      "alternativeTo" | "expectItems" | "name" | "supersedes"
+      "alternativeTo" | "expectItems" | "name" | "supersedes" | "tagsFromAsk"
     > = {},
   ): Promise<ToolAnswer> {
     this.check();
@@ -468,10 +469,16 @@ export class IntentRun {
         isError: true,
       };
     }
-    const { alternativeTo, expectItems, name: heldName, supersedes } = stamp;
+    const {
+      alternativeTo,
+      expectItems,
+      name: heldName,
+      supersedes,
+      tagsFromAsk,
+    } = stamp;
     if (
       outcome.held &&
-      (alternativeTo || expectItems || heldName || supersedes)
+      (alternativeTo || expectItems || heldName || supersedes || tagsFromAsk)
     ) {
       outcome = {
         ...outcome,
@@ -481,6 +488,7 @@ export class IntentRun {
           ...(expectItems ? { expectItems } : {}),
           ...(heldName ? { name: heldName } : {}),
           ...(supersedes ? { supersedes } : {}),
+          ...(tagsFromAsk ? { tagsFromAsk } : {}),
         },
       };
     }

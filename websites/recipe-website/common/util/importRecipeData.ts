@@ -24,6 +24,7 @@ import {
   type ParsedRecipePage,
 } from "./pageMetadata";
 import { htmlToMarkdown as decodeText } from "./htmlMarkdown";
+import { tidyRecipeName } from "./recipeNameTidy";
 import { isEmbeddableVideoUrl, isVideoUrl } from "./videoUrl";
 import type { SuggestedChoice } from "./suggestChoices";
 import type { SuggestedUses } from "./usesSuggestions";
@@ -537,7 +538,12 @@ export function mapRecipePage(
       : undefined;
 
   return {
-    name: typeof name === "string" ? decodeText(name) : seoName(meta),
+    /* 63a (F9): without a trailing marketing aside ("(Healthy One-Pot
+     * Dinner)"); an aside that names the dish stays. */
+    name:
+      typeof name === "string"
+        ? tidyRecipeName(decodeText(name))
+        : seoName(meta),
     imageImportUrl: bestImage,
     images: topImages,
     videoImportUrl: videoURL,

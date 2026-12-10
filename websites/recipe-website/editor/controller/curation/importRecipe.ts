@@ -105,6 +105,7 @@ import {
 import { withDescriptionRecipe } from "../descriptionRecipe";
 import { withLinkedLinks } from "./pageLinks";
 import { withSourceGroups } from "recipe-website-common/util/cardGroups";
+import { tidyRecipeName } from "recipe-website-common/util/recipeNameTidy";
 import type { LinkedMode, LinkedReport } from "./linkedImport";
 
 export interface ImportDryRunResult {
@@ -490,7 +491,10 @@ export function importedToInput(
   /* 45d: an empty line or step (a page's blank HowToStep) is no row;
    * 50e: every text composed (NFC), whoever read it. */
   const imported = composed(withoutBlankRows(reading));
-  const resolvedName = name ?? imported.name;
+  /* 63a (F9): a reading's name loses a trailing marketing aside — a model's
+   * or a video's as a page's does (`mapRecipePage`); a name given stays. */
+  const resolvedName =
+    name ?? (imported.name ? tidyRecipeName(imported.name) : undefined);
   if (!resolvedName) {
     throw new ValidationError(
       "The import carries no recipe name (a video host without yt-dlp never does, nor pasted text whose lines are all links or timestamps); pass --name.",

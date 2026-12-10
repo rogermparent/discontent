@@ -576,6 +576,7 @@ async function measure(
           : {}),
         /* 62e (case k2): no page read on a site that is never a recipe. */
         ...(curatorCase.noReads ? { noReads: curatorCase.noReads } : {}),
+        ...(curatorCase.tags ? { tags: curatorCase.tags } : {}),
         /* 62j (case y): the quotas, and "You have" of the ask's dish only. */
         ...(curatorCase.groups ? { groups: curatorCase.groups } : {}),
         ...(curatorCase.yoursNameHas
