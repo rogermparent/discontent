@@ -33,10 +33,12 @@ import {
   type AgentJobSpec,
 } from "../websites/recipe-website/editor/controller/agent/job";
 import {
+  mustCheck,
   onlineAnswer,
   type OnlineOutcome,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
 import {
+  askTimeWish,
   draftTime,
   factCheck,
   judgeWords,
@@ -48,6 +50,7 @@ import {
   WEEKNIGHT_MINUTES,
   wholeMealVerdict,
   wholeMealWish,
+  withoutTimeWords,
 } from "../websites/recipe-website/editor/controller/agent/intents/onlineFacts";
 import { mergeFollowRead } from "../websites/recipe-website/editor/controller/agent/intents/onlineFollow";
 import {
@@ -197,6 +200,73 @@ describe("a weeknight is a time (63b, F2)", () => {
     expect(timeWish("under 1.5 hours")).toEqual({ max: 90 });
     /* The ask's number wins over the word's. */
     expect(timeWish("weeknight, under 30 minutes")).toEqual({ max: 30 });
+  });
+
+  it("takes the lower of the ask's number and a weeknight's, and whole lengths of time (63b review)", () => {
+    expect(timeWish("30-minute weeknight dinners")).toEqual({ max: 30 });
+    expect(timeWish("weeknight, under 2 hours")).toEqual({
+      max: 45,
+      word: "weeknight",
+    });
+    expect(timeWish("under 1 hour 30 minutes")).toEqual({ max: 90 });
+    expect(timeWish("an hour and a half or less")).toEqual({ max: 90 });
+    expect(timeWish("1 hour 15 minutes or less")).toEqual({ max: 75 });
+    expect(timeWish("in 1 hour and 10 minutes")).toEqual({ max: 70 });
+    expect(timeWish("restaurant-style, under 30 minutes")).toEqual({
+      max: 30,
+    });
+  });
+
+  it("reads no limit on the whole in a part's time, “takes N” or “or more” (63b review)", () => {
+    for (const text of [
+      "under 15 minutes of prep",
+      "cook time under 20 minutes",
+      "hands-on time under 20 minutes",
+      "under 10 minutes active time",
+      "takes 30 minutes",
+      "ready in 2 hours or more",
+      "30 minutes or longer",
+    ]) {
+      expect(timeWish(text), text).toBeUndefined();
+    }
+    /* The weeknight still stands beside a part's number. */
+    expect(timeWish("weeknight, under 15 minutes of prep")).toEqual({
+      max: 45,
+      word: "weeknight",
+    });
+  });
+
+  it("is never read as an ingredient (63b review)", () => {
+    /* One word, in no word list: 53g would look for it on the lines. */
+    expect(mustCheck("weeknight")).toBeUndefined();
+    expect(mustCheck("under 30 minutes")).toBeUndefined();
+    expect(mustCheck("works as a whole meal")).toBeUndefined();
+    expect(mustCheck("potatoes")).toBeDefined();
+  });
+
+  it("lifts a time the read left in the subject (63b review)", () => {
+    expect(
+      askTimeWish("2 ground turkey weeknight dinners I don't already have"),
+    ).toBe("weeknight");
+    expect(askTimeWish("3 busy-night pastas that I don't have")).toBe(
+      "busy night",
+    );
+    expect(
+      askTimeWish("3 chicken dinners I don't already have, under 30 minutes"),
+    ).toBe("under 30 minutes");
+    expect(
+      askTimeWish("3 stews, not just weeknight food, that I don't have"),
+    ).toBeUndefined();
+    expect(askTimeWish("3 roasts that take at least 3 hours")).toBeUndefined();
+    expect(
+      askTimeWish("3 pulled pork recipes I don't already have"),
+    ).toBeUndefined();
+    expect(withoutTimeWords("ground turkey weeknight dinners")).toBe(
+      "ground turkey dinners",
+    );
+    expect(withoutTimeWords("busy weeknight pasta")).toBe("pasta");
+    expect(withoutTimeWords("weeknight")).toBe("weeknight");
+    expect(withoutTimeWords("pulled pork")).toBe("pulled pork");
   });
 
   it("reads no limit in a negation, a least, a step's time or another wish", () => {
@@ -359,6 +429,10 @@ describe("a yield that says “as a side” is no whole meal (63b, F9)", () => {
       "not a whole meal",
       "one pot meals",
       "meal prep friendly",
+      "for a dinner party",
+      "for a meal train",
+      "for the dinner table",
+      "good for a meal prep Sunday",
       "as a side",
       "whole wheat",
     ]) {
@@ -421,6 +495,17 @@ describe("“You have” matches the subject's food (63b, F4)", () => {
     ]);
     expect(yoursFoods("pulled pork")).toEqual([
       { head: "pork", modifiers: ["pulled"] },
+    ]);
+    /* 63b review: two kinds of one food are one food, each kind kept. */
+    expect(yoursFoods("black beans or white beans")).toEqual([
+      {
+        head: "beans",
+        modifiers: ["black", "white"],
+        kinds: [["black"], ["white"]],
+      },
+    ]);
+    expect(yoursFoods("bean or beans")).toEqual([
+      { head: "bean", modifiers: [], kinds: [[], []] },
     ]);
     /* No food named: the subject's words, as before. */
     expect(yoursFoods("weeknight dinners")).toEqual([]);
@@ -499,6 +584,17 @@ describe("“You have” matches the subject's food (63b, F4)", () => {
     expect(
       yoursRows(rows, yoursQuery("bean dinners")).map((row) => row.slug),
     ).toEqual(["baked", "tacos", "chili"]);
+    /* 63b review: either kind the ask names counts, and comes first. */
+    expect(
+      yoursRows(rows, yoursQuery("green beans or wax beans")).map(
+        (row) => row.slug,
+      ),
+    ).toEqual(["casserole", "baked", "tacos", "chili"]);
+    expect(
+      yoursRows(rows, yoursQuery("black beans or kidney beans")).map(
+        (row) => row.slug,
+      ),
+    ).toEqual(["tacos", "chili", "baked"]);
     /* An ask for green beans means them. */
     expect(
       yoursRows(rows, yoursQuery("green beans")).map((row) => row.slug),
@@ -530,6 +626,37 @@ describe("“You have” matches the subject's food (63b, F4)", () => {
         (row) => row.slug,
       ),
     ).toEqual(["skillet", "pie"]);
+  });
+
+  it("never lists what is made from the food, nor black pepper for peppers (63b review)", () => {
+    const rows = [
+      {
+        slug: "tacos",
+        name: "Beef Tacos",
+        ingredients: ["1 tbsp chili powder", "1/2 tsp black pepper"],
+      },
+      {
+        slug: "noodles",
+        name: "Spicy Noodles",
+        ingredients: ["1 tsp chili flakes", "2 tbsp chili sauce"],
+      },
+      { slug: "chili", name: "Turkey Sweet Potato Chili" },
+      {
+        slug: "stuffed",
+        name: "Stuffed Peppers",
+        ingredients: ["4 bell peppers", "1 tsp black pepper"],
+      },
+      { slug: "cookies", name: "Chocolate Chip Cookies" },
+    ];
+    expect(yoursRows(rows, yoursQuery("chili")).map((row) => row.slug)).toEqual(
+      ["chili"],
+    );
+    expect(
+      yoursRows(rows, yoursQuery("bell peppers")).map((row) => row.slug),
+    ).toEqual(["stuffed"]);
+    expect(
+      yoursRows(rows, yoursQuery("chocolate")).map((row) => row.slug),
+    ).toEqual(["cookies"]);
   });
 
   it("lists takoyaki for “takoyaki pan dishes”, never a sheet pan or pan-seared salmon", () => {
@@ -630,6 +757,7 @@ describe("cases z3, z4 and z5: the scorer (63b)", () => {
         skipImports: true,
         outcome: {
           kind: "online",
+          wishes: [{ text: "weeknight" }],
           proposed: [
             { name: "Korean Ground Turkey", meets: ["weeknight"], misses: [] },
             { name: "Turkey Chili", meets: [], misses: ["weeknight"] },
@@ -637,6 +765,19 @@ describe("cases z3, z4 and z5: the scorer (63b)", () => {
         },
       }),
     ).toEqual({ matched: true, notes: [] });
+    /* 63b review: left in the subject, the word is no wish — a miss. */
+    expect(
+      checkNewImports({
+        ...facts,
+        skipImports: true,
+        outcome: {
+          kind: "online",
+          subject: "ground turkey weeknight dinners",
+          wishes: [],
+          proposed: [{ name: "Korean Ground Turkey" }],
+        },
+      }).notes,
+    ).toEqual(["no wish names “weeknight”"]);
   });
 
   it("z4 fails Roger's run — “savory or sweet” a wish, a dessert missing it", () => {
@@ -1008,6 +1149,37 @@ describe("case z3: a weeknight is read from the page's times (63b, F2)", () => {
     ]);
     expect(result.text).not.toContain("Dinner Rolls");
     expect(result.text).not.toContain("Boiled Dinner");
+    expect(await score("z3", records, result)).toEqual({
+      matched: true,
+      notes: [],
+    });
+  });
+
+  it("lifts “weeknight” from a read that left it in the subject (63b review)", async () => {
+    const korean = await site(
+      recipePage("Korean Ground Turkey", TURKEY, { totalTime: "PT15M" }),
+    );
+    const asked = await searchOf([
+      { title: "Korean Ground Turkey - Fit Kitchen", url: korean },
+    ]);
+    /* qwen's likely read: the word in the subject, no constraint. */
+    const { chat } = standInChat({
+      intent_online_ask: {
+        subject: "ground turkey weeknight dinners",
+        count: 2,
+        constraints: [],
+      },
+      intent_online_pick: { picks: [{ n: 1, why: "", meets: [] }] },
+    });
+    const { result, records } = await run(caseOf("z3").ask, chat);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.subject).toBe("ground turkey dinners");
+    expect(outcome.constraints).toEqual(["weeknight"]);
+    expect(
+      outcome.wishes?.map(({ text, kind, by }) => [text, kind, by]),
+    ).toEqual([["weeknight", "nice", "ask"]]);
+    expect(asked.every((query) => query.includes("ground turkey"))).toBe(true);
+    expect(outcome.proposed.map((item) => item.meets)).toEqual([["weeknight"]]);
     expect(await score("z3", records, result)).toEqual({
       matched: true,
       notes: [],

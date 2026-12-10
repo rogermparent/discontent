@@ -2124,6 +2124,12 @@ export function checkNewImports(facts: {
           namesPhrase(text, word),
         ),
       );
+      /* 63b review: the word must be a wish at all — left in the
+       * subject, it is judged on nothing and would pass unseen. */
+      if (!wishes.some((text) => namesPhrase(text, word))) {
+        notes.push(`no wish names “${word}”`);
+        continue;
+      }
       /* Nothing held, or nothing judged against it: nothing to say. */
       if (judged.length === 0) continue;
       if (

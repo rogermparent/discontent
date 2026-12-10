@@ -1138,18 +1138,35 @@ const NOT_THIS_FOOD: Readonly<
   Record<string, { before?: readonly string[]; after?: readonly string[] }>
 > = {
   "*": {
+    /* 53g's `DERIVED_WORDS` (online.ts) and "flakes", "paste": what is
+     * made from a food is not the food ("chili powder", "rice vinegar").
+     * Without its "chips" and "crisps": chocolate chip cookies are
+     * chocolate. */
     after: [
       "stock",
       "stocks",
       "broth",
       "broths",
       "bouillon",
+      "base",
       "seasoning",
       "extract",
       "flavoring",
       "flavouring",
+      "starch",
+      "flour",
+      "vinegar",
+      "sauce",
+      "sauces",
+      "powder",
+      "oil",
+      "syrup",
+      "flakes",
+      "paste",
     ],
   },
+  /* "Black pepper" is no pepper of "bell peppers" or "stuffed peppers". */
+  pepper: { before: ["black", "white", "cayenne", "ground", "lemon", "pink"] },
   bean: {
     before: [
       "vanilla",
@@ -1167,7 +1184,6 @@ const NOT_THIS_FOOD: Readonly<
     ],
     after: ["sprout", "sprouts", "curd", "thread", "threads", "paste"],
   },
-  fish: { after: ["sauce", "sauces"] },
   oyster: {
     after: ["sauce", "sauces", "cracker", "crackers", "mushroom", "mushrooms"],
   },
@@ -1181,6 +1197,11 @@ export interface YoursFood {
   head: string;
   /** The words that narrow it, never matched alone: "white", "ground". */
   modifiers: string[];
+  /**
+   * 63b review: with two alternatives of one food ("black beans or white
+   * beans"), each one's narrowing words; `modifiers` is then all of them.
+   */
+  kinds?: string[][];
 }
 
 /** A known equipment name's words in `words` from `at`, or 0. */
@@ -1238,8 +1259,16 @@ export function yoursFoods(subject: string): YoursFood[] {
     const food = runs.map(foodOf).find((words) => words.length > 0);
     const head = food?.at(-1);
     if (!food || !head) continue;
-    if (out.some((each) => each.head === head)) continue;
-    out.push({ head, modifiers: food.slice(0, -1) });
+    const modifiers = food.slice(0, -1);
+    /* 63b review: "black beans or white beans", "bean or beans" are one
+     * food, each alternative a kind of it. */
+    const same = out.find((each) => foodKey(each.head) === foodKey(head));
+    if (same) {
+      same.kinds = [...(same.kinds ?? [same.modifiers]), modifiers];
+      same.modifiers = [...new Set(same.kinds.flat())];
+      continue;
+    }
+    out.push({ head, modifiers });
   }
   return out;
 }
@@ -1426,12 +1455,14 @@ export function yoursRows<T extends YoursRow>(
     );
     if (named.length === 0) return [];
     const whole = named.some((food) =>
-      food.modifiers.every((word) => {
-        const pattern = new RegExp(
-          `(?<![a-z0-9])${wordForms(word)}(?![a-z0-9])`,
-        );
-        return fields.some((field) => pattern.test(field));
-      }),
+      (food.kinds ?? [food.modifiers]).some((kind) =>
+        kind.every((word) => {
+          const pattern = new RegExp(
+            `(?<![a-z0-9])${wordForms(word)}(?![a-z0-9])`,
+          );
+          return fields.some((field) => pattern.test(field));
+        }),
+      ),
     );
     return [{ row, index, whole }];
   });

@@ -164,12 +164,15 @@ import {
   type Wish,
 } from "../wishes";
 import {
+  askTimeWish,
   draftTime,
   factCheck,
   judgeWords,
   statedNote,
   timeReadingNote,
+  timeWish,
   timeWords,
+  withoutTimeWords,
   type PageTime,
 } from "./onlineFacts";
 import {
@@ -1600,6 +1603,10 @@ export function mustCheck(
   constraint: string,
   subject = "",
 ): MustCheck | undefined {
+  /* 63b review: a wish read against the page's own facts — a time
+   * ("weeknight"), a whole meal — is no ingredient: "weeknight" is one
+   * word, and no page lists it. */
+  if (factCheck(constraint)) return undefined;
   const alternatives = constraintIngredients(constraint);
   if (alternatives) return (page) => ingredientVerdict(page, alternatives);
   if (scratchDoughConstraint(constraint)) {
@@ -2084,10 +2091,12 @@ async function readAsk(run: IntentRun): Promise<OnlineRead> {
     schemaName: "intent_online_ask",
   });
   const answer = isObject(read) ? read : {};
-  const subject =
+  /* 63b review: a weeknight is a wish, never a word of the dish. */
+  const subject = withoutTimeWords(
     cleanText(answer.subject, 80)
       ?.replace(/\brecipes?\b/gi, "")
-      .trim() || fallbackSubject(run.prompt);
+      .trim() || fallbackSubject(run.prompt),
+  );
   /* 62j: a count split by kind ("at least two standard and two
    * non-standard") is their sum, or a larger total the ask states. */
   const split = splitCount(run.prompt);
@@ -2110,7 +2119,15 @@ async function readAsk(run: IntentRun): Promise<OnlineRead> {
       askText: run.prompt,
     };
   }
-  const readTexts = cleanList(answer.constraints, { count: 4, max: 60 });
+  const readList = cleanList(answer.constraints, { count: 4, max: 60 });
+  /* 63b review: a time the ask states that the read left in the subject
+   * or dropped ("weeknight", "under 30 minutes") is a wish all the same
+   * (`askTimeWish`), as 58h and 60b read the ask's own words. */
+  const askTime = askTimeWish(run.prompt);
+  const readTexts =
+    askTime && !readList.some((text) => timeWish(text))
+      ? [...readList, askTime]
+      : readList;
   /* 58d (Dd1): a first search's wishes are weighed, not required (53e) —
    * 58h (Dh1): but a nutrient with a number is a must, and 60b (Db1): so
    * is one the ask attaches to the recipe ("ones that use potatoes"),

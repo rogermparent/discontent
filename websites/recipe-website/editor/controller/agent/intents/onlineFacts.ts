@@ -56,26 +56,39 @@ const WEEKNIGHT =
 
 /** Words that turn a time into what is not wanted, or into a least. */
 const NOT_A_LIMIT =
-  /\b(?:no|not|never|isn'?t|aren'?t|doesn'?t|don'?t|without|at least|more than|over (?=\d|an? )|longer than|minimum)\b/;
+  /\b(?:no|not|never|isn'?t|aren'?t|doesn'?t|don'?t|without|at least|more than|over (?=\d|an? )|longer than|minimum|or (?:more|longer))\b/;
 
 /** A step's own time is no limit on the whole: "marinate 30 minutes". */
 const STEP_TIME =
-  /\b(?:marinat\w*|rest\w*|chill\w*|ris(?:e|es|ing)|proof\w*|soak\w*|brin(?:e|es|ed|ing)|simmer\w*|bak(?:e|es|ed|ing)|roast\w*|cook(?:s|ed|ing)? for|freez\w*|overnight)\b/;
+  /\b(?:marinat\w*|rest(?:s|ed|ing)?|chill\w*|ris(?:e|es|ing)|proof\w*|soak\w*|brin(?:e|es|ed|ing)|simmer\w*|bak(?:e|es|ed|ing)|roast\w*|cook(?:s|ed|ing)? for|freez\w*|overnight)\b/;
 
-const TIME_UNIT = String.raw`(minutes?|mins?|hours?|hrs?)\b`;
+/**
+ * A part of the time is no limit on the whole (63b review): "under 15
+ * minutes of prep", "cook time under 20", "hands-on time under 20", "under
+ * 10 minutes active time". Such a number is the judge's.
+ */
+const PART_TIME =
+  /\b(?:prep|prepping|preparation|cook(?:ing)? time|of cooking|active|hands[\s-]?on|hands[\s-]?off|chopping)\b/;
+
 const TIME_NUMBER = String.raw`(\d+(?:\.\d+)?|half an|an?|one|two|three)`;
+/**
+ * A length of time: "30 minutes", "an hour", "1 hour 15 minutes", "an hour
+ * and a half", "1.5 hours". Groups: the number, its unit, the minutes after
+ * an hour, "a half".
+ */
+const DURATION = String.raw`${TIME_NUMBER}[\s-]*(minutes?|mins?|hours?|hrs?)\b(?:\s+(?:and\s+)?(?:(\d+)\s*(?:minutes?|mins?)\b|(a half)\b))?`;
 
 /** "under 30 minutes", "in 30 min or less", "within an hour". */
 const LIMIT_BEFORE = new RegExp(
-  String.raw`\b(?:under|within|in|less than|at most|no more than|up to|max(?:imum)?(?: of)?|ready in|done in|takes?)\s+(?:about\s+|around\s+|just\s+)?${TIME_NUMBER}[\s-]*${TIME_UNIT}`,
+  String.raw`\b(?:under|within|in|less than|at most|up to|max(?:imum)?(?: of)?|ready in|done in)\s+(?:about\s+|around\s+|just\s+)?${DURATION}`,
 );
 /** "30 minutes or less", "30 min max", "45 minutes tops". */
 const LIMIT_AFTER = new RegExp(
-  String.raw`\b${TIME_NUMBER}[\s-]*${TIME_UNIT}\s+(?:or (?:less|under|fewer|quicker|faster)|max(?:imum)?|tops|total|start to finish)\b`,
+  String.raw`\b${DURATION}\s+(?:or (?:less|under|fewer|quicker|faster)|max(?:imum)?|tops|total|start to finish)\b`,
 );
-/** "30-minute", "30 minute meals", "one-hour dinners": the whole wish. */
+/** "30-minute", "30 minute meals", "30-minute weeknight dinners": the wish opens with it. */
 const LIMIT_WHOLE = new RegExp(
-  String.raw`^${TIME_NUMBER}[\s-]*${TIME_UNIT}(?:\s+(?:meals?|dinners?|suppers?|lunch(?:es)?|recipes?|dish(?:es)?))?$`,
+  String.raw`^${DURATION}(?:\s+(?:week[\s-]?night|busy|school|work|night|easy|quick|simple))*(?:\s+(?:meals?|dinners?|suppers?|lunch(?:es)?|recipes?|dish(?:es)?))?$`,
 );
 
 const NUMBER_WORDS: Readonly<Record<string, number>> = {
@@ -87,14 +100,22 @@ const NUMBER_WORDS: Readonly<Record<string, number>> = {
   three: 3,
 };
 
-function minutesOf(amount: string, unit: string): number | undefined {
+/** A `DURATION` match's minutes, or `undefined` when it is no limit. */
+function minutesOf(match: RegExpExecArray): number | undefined {
+  const [, amount, unit, extra, half] = match;
   const word = NUMBER_WORDS[amount];
   const number = word ?? Number(amount);
   if (!Number.isFinite(number) || number <= 0) return undefined;
   /* "a minute" is no limit anyone sets; "an hour" is. */
   const hours = /^h/.test(unit);
   if (!hours && word !== undefined) return undefined;
-  const minutes = Math.round(hours ? number * 60 : number);
+  /* "30 minutes 10 minutes" is no length of time. */
+  if (!hours && (extra || half)) return undefined;
+  const minutes = Math.round(
+    (hours ? number * 60 : number) +
+      (extra ? Number(extra) : 0) +
+      (half ? 30 : 0),
+  );
   return minutes >= 5 && minutes <= 24 * 60 ? minutes : undefined;
 }
 
@@ -109,38 +130,92 @@ export interface TimeWish {
   word?: string;
 }
 
-/**
- * 63b (F2): a wish's time limit, or `undefined` when it is none: the ask's
- * own number ("under 30 minutes", "30 minutes or less", "30-minute meals",
- * "ready in an hour"), else a weeknight's (`WEEKNIGHT_MINUTES`). Never a
- * negation or a least ("not a weeknight thing", "at least 8 hours"), nor a
- * step's time ("marinate 30 minutes").
- */
-export function timeWish(constraint: string): TimeWish | undefined {
-  const words = fold(constraint)
+/** Text as the time readings take it. */
+function timeText(text: string): string {
+  return fold(text)
     .replace(/[‘’]/g, "'")
     .replace(/[–—]/g, "-")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * 63b (F2): a wish's time limit, or `undefined` when it is none: the ask's
+ * own number ("under 30 minutes", "30 minutes or less", "30-minute meals",
+ * "ready in an hour", "under 1 hour 30 minutes"), else a weeknight's
+ * (`WEEKNIGHT_MINUTES`) — and with both, the ask's number when it is the
+ * lower ("30-minute weeknight dinners" is 30). Never a negation or a least
+ * ("not a weeknight thing", "at least 8 hours", "2 hours or more"), a
+ * step's time ("marinate 30 minutes") or a part's ("under 15 minutes of
+ * prep", "hands-on time under 20").
+ */
+export function timeWish(constraint: string): TimeWish | undefined {
+  const words = timeText(constraint);
   /* "no more than 30 minutes" is a limit, its "no" no negation. */
-  if (
-    !words ||
-    NOT_A_LIMIT.test(words.replace(/\bno more than\b/g, "at most"))
-  ) {
-    return undefined;
-  }
-  if (!STEP_TIME.test(words)) {
+  const plain = words.replace(/\bno more than\b/g, "at most");
+  if (!words || NOT_A_LIMIT.test(plain)) return undefined;
+  let stated: number | undefined;
+  if (!STEP_TIME.test(plain) && !PART_TIME.test(plain)) {
     const match =
-      LIMIT_BEFORE.exec(words) ??
-      LIMIT_AFTER.exec(words) ??
-      LIMIT_WHOLE.exec(words);
-    const max = match ? minutesOf(match[1], match[2]) : undefined;
-    if (max !== undefined) return { max };
+      LIMIT_BEFORE.exec(plain) ??
+      LIMIT_AFTER.exec(plain) ??
+      LIMIT_WHOLE.exec(plain);
+    stated = match ? minutesOf(match) : undefined;
   }
   const night = WEEKNIGHT.exec(words);
-  return night
-    ? { max: WEEKNIGHT_MINUTES, word: night[0].replace(/-/g, " ") }
-    : undefined;
+  if (night && (stated === undefined || stated > WEEKNIGHT_MINUTES)) {
+    return { max: WEEKNIGHT_MINUTES, word: night[0].replace(/-/g, " ") };
+  }
+  return stated !== undefined ? { max: stated } : undefined;
+}
+
+/**
+ * 63b review: a time an ask states that its read left in the subject or
+ * dropped ("2 ground turkey weeknight dinners" read as the subject "ground
+ * turkey weeknight dinners"), as a wish's words — "weeknight", "under 30
+ * minutes" — or `undefined`. Read clause by clause, so "I don't already
+ * have" negates nothing, and never from a clause that negates it ("not
+ * just weeknight food").
+ */
+export function askTimeWish(ask: string): string | undefined {
+  for (const clause of timeText(ask).split(/[.,;!?\n]|\bbut\b|\bthat\b/)) {
+    const words = clause.trim();
+    const night = WEEKNIGHT.exec(words);
+    const before = night ? words.slice(0, night.index) : "";
+    if (
+      night &&
+      !/\b(?:no|not|never|isn'?t|aren'?t)\s+(?:\S+\s+){0,2}$/.test(before)
+    ) {
+      return night[0].replace(/-/g, " ");
+    }
+    const plain = words.replace(/\bno more than\b/g, "at most");
+    if (
+      NOT_A_LIMIT.test(plain) ||
+      STEP_TIME.test(plain) ||
+      PART_TIME.test(plain)
+    ) {
+      continue;
+    }
+    const match = LIMIT_BEFORE.exec(plain) ?? LIMIT_AFTER.exec(plain);
+    if (match && minutesOf(match) !== undefined) return match[0].trim();
+  }
+  return undefined;
+}
+
+/**
+ * A subject without its weeknight words (63b review): "ground turkey
+ * weeknight dinners" → "ground turkey dinners". Unchanged when nothing
+ * else is left.
+ */
+export function withoutTimeWords(subject: string): string {
+  const rest = subject
+    .replace(
+      /\b(?:(?:busy|school|work)[\s-]+)?week[\s-]?nights?\b|\b(?:busy|school|work)[\s-]+nights?\b/gi,
+      " ",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+  return rest || subject;
 }
 
 const positive = (value: unknown): number | undefined =>
@@ -203,7 +278,7 @@ export function timeVerdict(
 
 /** A wish for a dish that is the meal: "works as a whole meal", "as a main". */
 const WHOLE_MEAL =
-  /\b(?:(?:whole|full|complete|entire|proper)\s+meals?|meals?[\s-](?:sized?|worthy)|meals? (?:on|in) (?:its|their) own|(?:as|is|are|be|for) (?:a|an|the) (?:main|mains|main course|main dish|entree|meal|dinner)|main[\s-](?:course|dish)(?:es)?)\b/;
+  /\b(?:(?:whole|full|complete|entire|proper)\s+meals?|meals?[\s-](?:sized?|worthy)|meals? (?:on|in) (?:its|their) own|(?:as|is|are|be) (?:a|an|the) (?:main|mains|main course|main dish|entree|meal|dinner)(?! (?:party|parties|train|table|roll|rolls|plan|prep|kit))|for (?:a|an|the) (?:main|mains|main course|main dish|entree)|main[\s-](?:course|dish)(?:es)?)\b/;
 const NOT_WANTED =
   /\b(?:no|not|never|isn'?t|aren'?t|doesn'?t|don'?t|without)\b/;
 
