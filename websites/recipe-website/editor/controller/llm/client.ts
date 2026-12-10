@@ -27,6 +27,7 @@ import { withResource } from "../jobs/queue";
 import { addClaudeUsage } from "../jobs/claudeUsage";
 import { chosenModel, localModelBarred } from "./agentContext";
 import { claudeCostEstimate } from "./cost";
+import { runningLane } from "./gpuLane";
 
 /** 58h (Dh2): why a local model call inside a Claude run was refused. */
 export const CLAUDE_RUN_NO_LOCAL_MODEL =
@@ -683,7 +684,9 @@ export type LlmErrorKind =
   | "model"
   /**
    * 62b: the GPU had no room for the model, read before it loaded
-   * (`checkGpuFit`): nothing was asked — a `GpuFullError`.
+   * (`checkGpuFit`): nothing was asked — a `GpuFullError`. 63e: also the
+   * transcription lane running (nothing loaded), and a load that did not
+   * land wholly on the GPU (unloaded again, nothing asked).
    */
   | "gpu_full";
 
@@ -717,6 +720,11 @@ export class LlmError extends Error {
  * with Claude instead where the job's choice allows it
  * (`ChosenModel.gpuFull`); under Local the message says why: "GPU has
  * 1.2 GB free, qwen3.5:9b needs ~7.8 GB".
+ *
+ * 63e: the same refusal for two more readings (`fit.lane`, `fit.spill`):
+ * the transcription lane is running — nothing is loaded beside it, whatever
+ * the free VRAM says — and a load that passed the check but did not land
+ * wholly on the GPU, which is unloaded again before anything is asked.
  */
 export class GpuFullError extends LlmError {
   constructor(
@@ -828,6 +836,12 @@ export interface ChatJsonResult {
   /** Ollama only: time spent reading the prompt, and writing the answer. */
   promptEvalMs?: number;
   evalMs?: number;
+  /**
+   * 63e: why the server stopped writing, where it says — Ollama's
+   * `done_reason`, an OpenAI-style `finish_reason`. `length` is an answer
+   * cut at the context or token limit.
+   */
+  doneReason?: string;
 }
 
 /** The chat endpoint of a local style: Ollama's `/api/chat`, else `/v1/chat/completions`. */
@@ -943,6 +957,9 @@ function requestBody(request: ChatRequest, config: LlmConfig) {
   };
 }
 
+/** How much of an answer that is not JSON its error quotes. */
+export const JSON_EXCERPT_CHARS = 120;
+
 /**
  * The answer's text as JSON. A thinking model served without `think: false`
  * may lead with a `<think>…</think>` block, and some servers wrap the object
@@ -962,7 +979,11 @@ export function parseJsonAnswer(
   } catch {
     throw new LlmError(
       "bad_json",
-      `${who}'s answer is not JSON: ${text.slice(0, 120)}`,
+      `${who}'s answer is not JSON: ${text.slice(0, JSON_EXCERPT_CHARS)}${
+        text.length > JSON_EXCERPT_CHARS
+          ? `… (the first ${JSON_EXCERPT_CHARS} of ${text.length} characters)`
+          : ""
+      }`,
     );
   }
 }
@@ -989,17 +1010,23 @@ export function readResponse(
       loadMs: nanosToMs(body.load_duration),
       promptEvalMs: nanosToMs(body.prompt_eval_duration),
       evalMs: nanosToMs(body.eval_duration),
+      ...(typeof body.done_reason === "string"
+        ? { doneReason: body.done_reason }
+        : {}),
       data: undefined,
     };
   }
   const choices = body.choices as
-    { message?: { content?: unknown } }[] | undefined;
+    { message?: { content?: unknown }; finish_reason?: unknown }[] | undefined;
   const usage = body.usage as
     { prompt_tokens?: unknown; completion_tokens?: unknown } | undefined;
   return {
     content: choices?.[0]?.message?.content,
     promptTokens: count(usage?.prompt_tokens),
     outputTokens: count(usage?.completion_tokens),
+    ...(typeof choices?.[0]?.finish_reason === "string"
+      ? { doneReason: choices[0].finish_reason }
+      : {}),
     data: undefined,
   };
 }
@@ -1039,14 +1066,34 @@ export async function chatJson(
   /* 62b: `used` is who answered — Claude when Auto's local model found
    * the GPU full (`chat()`), else the request's config. */
   const { content, used, ...result } = await chat(request);
-  return {
-    ...result,
-    api: used.api,
-    data: parseJsonAnswer(
+  let data: unknown;
+  try {
+    data = parseJsonAnswer(
       content,
       used.api === "anthropic" ? modelLabel(used) : undefined,
-    ),
-  };
+    );
+  } catch (error) {
+    /* 63e: an answer the server cut at its limit is not "not JSON" — say
+     * what happened, with the numbers there are. */
+    if (used.api !== "anthropic" && result.doneReason === "length") {
+      throw new LlmError(
+        "model",
+        `the local model ${used.model}'s answer was cut off at its limit (done_reason: length) after ${answerNumbers(result, content)} — the JSON never finished${
+          used.api === "ollama" ? `; num_ctx was ${sentNumCtx(request)}` : ""
+        }`,
+      );
+    }
+    throw error;
+  }
+  return { ...result, api: used.api, data };
+}
+
+/** "184 tokens, 560 characters in 146 s": what an answer came to. */
+function answerNumbers(
+  stats: { outputTokens?: number; durationMs: number },
+  content: string,
+): string {
+  return `${stats.outputTokens !== undefined ? `${stats.outputTokens} tokens, ` : ""}${content.length} characters in ${Math.round(stats.durationMs / 1000)} s`;
 }
 
 /** What `chatText` answers: `chatJson`'s numbers, and the answer as text. */
@@ -1189,7 +1236,7 @@ export async function switchToClaude(
   chosen.reason = reason;
   chosen.switched = { from: error.fit.model, reason, fit: error.fit };
   auto.onSwitch?.abort(
-    new Error("the job switched to Claude: the GPU is full"),
+    new Error("the job switched to Claude: the GPU has no room"),
   );
   const { log } = jobContext(run ?? auto.job);
   await log.step(
@@ -1208,6 +1255,9 @@ export async function switchToClaude(
         free: error.fit.freeBytes,
         needed: error.fit.neededBytes,
         others: error.fit.othersBytes,
+        /* 63e: which reading it was, beside 62b's numbers. */
+        ...(error.fit.lane ? { lane: error.fit.lane } : {}),
+        ...(error.fit.spill ? { gpu: error.fit.spill.gpuPercent } : {}),
       });
     },
   );
@@ -1299,8 +1349,32 @@ export async function onGpuLine<T>(
           signal,
         });
         noteGpuFit(job.log, config, fit);
-        if (fit.verdict === "full") {
+        if (fit.verdict === "full" || fit.verdict === "lane") {
           throw await switchToClaude(new GpuFullError(fit.fit), job);
+        }
+        /*
+         * 63e: the look and the load are not one moment — another program
+         * can take VRAM in between (F11: 7.5 GB free at the look, 91% on
+         * the GPU after it, 2.4 tok/s, then the driver gave out). So the
+         * model is loaded first, with nothing asked, and where it landed is
+         * read: not wholly on the GPU means it is unloaded again and the
+         * call is refused as a full GPU is — Auto reads with Claude, Local
+         * says the numbers. Db2's desktop case still runs as it did.
+         */
+        if (
+          (fit.verdict === "fits" || fit.verdict === "desktop") &&
+          numCtx !== undefined
+        ) {
+          const spilled = await loadThenPlace(config, fit, {
+            numCtx,
+            signal,
+            log: job.log,
+            ...(fitProbes ? { probes: fitProbes } : {}),
+          });
+          if (spilled) {
+            await unloadModel(config, step, "spilled");
+            throw await switchToClaude(new GpuFullError(spilled), job);
+          }
         }
         const reloadable =
           grant.hookRan && config.api === "ollama" && !!step?.log.live;
@@ -1531,6 +1605,7 @@ async function postLocalOnce(
   payload: string,
   { timeoutMs, signal: callerSignal, step, numCtx, surface }: PostLocalOptions,
 ): Promise<Record<string, unknown>> {
+  const started = Date.now();
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = callerSignal
     ? AbortSignal.any([callerSignal, timeout])
@@ -1606,7 +1681,60 @@ async function postLocalOnce(
   /* 38-Te5: a failure answered as a body — never "the model read nothing". */
   const failure = answeredFailure(body, config);
   if (failure) throw failure;
+  /* 63e: Ollama answers 200 with what was written so far when its runner
+   * stops mid-answer — say that, and where the model sat, not "not JSON". */
+  const written = stoppedMidAnswer(body, config);
+  if (written !== undefined) {
+    const gpu = placed
+      ? await checkPlacement(config, step!, { surface, numCtx })
+      : undefined;
+    throw stoppedError(config, body, {
+      written,
+      ms: Date.now() - started,
+      gpu,
+    });
+  }
   return body;
+}
+
+/**
+ * 63e (F11): an Ollama answer that is `done: false` with text in it — the
+ * characters written, else undefined. Its non-streamed handler answers 200
+ * with the text so far when the runner's stream ends early (F11: the
+ * Vulkan device was lost 184 tokens in, with VRAM oversubscribed), and a
+ * streamed answer cut short ends the same way (`joinStream`'s last chunk).
+ * A finished answer is always `done: true`.
+ */
+function stoppedMidAnswer(
+  body: Record<string, unknown>,
+  config: LlmConfig,
+): number | undefined {
+  if (config.api !== "ollama" || body.done !== false) return undefined;
+  const content = (body.message as { content?: unknown } | undefined)?.content;
+  return typeof content === "string" && content.trim()
+    ? content.length
+    : undefined;
+}
+
+/** The failure for `stoppedMidAnswer`: a runner failure, so the model is unloaded. */
+function stoppedError(
+  config: LlmConfig,
+  body: Record<string, unknown>,
+  { written, ms, gpu }: { written: number; ms: number; gpu?: number },
+): LlmError {
+  const tokens = count(body.eval_count);
+  const failed = new LlmError(
+    "model",
+    /* Under the step log's 200 characters (37-D2), so no URL here. */
+    `the local model ${config.model} stopped mid-answer after ${Math.round(ms / 1000)} s (${tokens !== undefined ? `${tokens} tokens, ` : ""}${written} characters; done: false)${
+      gpu !== undefined && gpu < 100
+        ? ` while running ${gpu}% on the GPU, the rest on the CPU`
+        : ""
+    } — its runner likely failed; the model is unloaded`,
+  );
+  failed.runnerFailed = true;
+  if (gpu !== undefined) failed.gpu = gpu;
+  return failed;
 }
 
 /** The share of `num_ctx` a call may fill before it is a warning (40a). */
@@ -2211,6 +2339,13 @@ export async function readVram(
  * Room a model needs beyond its own `size` to load wholly on the GPU
  * (40a, Da2): Ollama's estimate and the driver's counters disagree — in
  * 39-Ta6's numbers 0.57 GB was left over and qwen3:8b still spilled 10%.
+ *
+ * 63e: left as it is. Ollama's own loader keeps a 1024 MiB free target (its
+ * log on F11's load: "cannot meet free memory target of 1024 MiB, need to
+ * reduce device memory by 29 MiB" — 36 of 37 layers on the GPU, the 91%),
+ * so this is 74 MB under it; F11's check would have passed with either
+ * (7.48 GB free against 7.19 or 7.27). What failed was the moment between
+ * the look and the load, which `loadThenPlace` now reads.
  */
 export const RELOAD_HEADROOM_BYTES = 1_000_000_000;
 
@@ -2356,12 +2491,27 @@ export interface GpuFitProbes {
     signal?: AbortSignal,
   ): Promise<LoadedModel[] | undefined>;
   weights(config: LlmConfig, signal?: AbortSignal): Promise<number | undefined>;
+  /**
+   * 63e: this machine's running process names, for the transcription lane
+   * (`runningLane`); default `/proc`, or `RECIPE_PROC_DIR`.
+   */
+  processes?(): Promise<string[]>;
+  /**
+   * 63e: load the model at `numCtx` with nothing asked (`preloadModel`);
+   * false when the load could not be made.
+   */
+  preload?(
+    config: LlmConfig,
+    numCtx: number,
+    signal?: AbortSignal,
+  ): Promise<boolean>;
 }
 
 export const DEFAULT_FIT_PROBES: GpuFitProbes = {
   vram: () => readVram(),
   loaded: readOllamaLoaded,
   weights: readOllamaWeights,
+  preload: preloadModel,
 };
 
 /** The numbers behind a fit verdict. */
@@ -2380,6 +2530,18 @@ export interface GpuFit {
   vramUsed: number;
   vramTotal: number;
   numCtx?: number;
+  /**
+   * 63e: the transcription lane's process that is running — the refusal is
+   * for it, whatever the numbers say (they are 0 where nothing was read:
+   * no counters, an unread `/api/ps`, no size known).
+   */
+  lane?: string;
+  /**
+   * 63e: the model was loaded and did not land wholly on the GPU
+   * (`loadThenPlace`); `othersBytes` and `freeBytes` are then the reading
+   * after the load.
+   */
+  spill?: { gpuPercent: number; sizeBytes: number; sizeVramBytes: number };
 }
 
 /** Why no check was made — each lets the call load as before 62b. */
@@ -2402,7 +2564,9 @@ export type GpuFitCheck =
   | { verdict: "fits"; fit: GpuFit }
   /** It would not fit, but only the desktop holds VRAM (Db2): it loads. */
   | { verdict: "desktop"; fit: GpuFit }
-  | { verdict: "full"; fit: GpuFit };
+  | { verdict: "full"; fit: GpuFit }
+  /** 63e: the transcription lane is running (`fit.lane`): no call, no load. */
+  | { verdict: "lane"; fit: GpuFit };
 
 /**
  * 62b: would `config`'s model load wholly on the GPU now? Read before a
@@ -2428,26 +2592,43 @@ export async function checkGpuFit(
     numCtx,
     probes = DEFAULT_FIT_PROBES,
     signal,
+    env = process.env,
   }: {
     numCtx?: number;
     probes?: GpuFitProbes;
     signal?: AbortSignal;
+    env?: NodeJS.ProcessEnv;
   } = {},
 ): Promise<GpuFitCheck> {
-  if (config.api !== "ollama") return { verdict: "skip", why: "not-ollama" };
-  if (!loopbackUrl(config.url)) return { verdict: "skip", why: "remote" };
+  const here = loopbackUrl(config.url);
+  /* 63e: the lane first, for any model on this machine — Ollama or not,
+   * loaded already or not. The numbers below are for its message. */
+  const lane = here ? await runningLane(probes.processes, env) : undefined;
+  const refused = (fit?: GpuFit): GpuFitCheck => ({
+    verdict: "lane",
+    fit: { ...(fit ?? unreadFit(config, numCtx)), lane },
+  });
+  if (config.api !== "ollama") {
+    return lane ? refused() : { verdict: "skip", why: "not-ollama" };
+  }
+  if (!here) return { verdict: "skip", why: "remote" };
   const vram = await probes.vram().catch(() => undefined);
-  if (!vram) return { verdict: "skip", why: "no-vram" };
+  if (!vram) return lane ? refused() : { verdict: "skip", why: "no-vram" };
   const loaded = await probes.loaded(config, signal).catch(() => undefined);
-  if (!loaded) return { verdict: "skip", why: "ps-unread" };
+  if (!loaded) return lane ? refused() : { verdict: "skip", why: "ps-unread" };
   for (const entry of loaded) {
-    recordModelSize(
-      entry.name ?? entry.model,
-      entry.size,
-      entry.context_length,
-    );
+    /* 63e: a load that sits partly on the CPU lists a larger `size` (F11:
+     * 6.6 GB at 91%, 6.2 GB whole) — never the size to judge a fit by. */
+    if (whollyOnGpu(entry)) {
+      recordModelSize(
+        entry.name ?? entry.model,
+        entry.size,
+        entry.context_length,
+      );
+    }
   }
   if (
+    !lane &&
     loaded.some(
       (entry) =>
         sameOllamaModel(entry.name, config.model) ||
@@ -2468,7 +2649,17 @@ export async function checkGpuFit(
       ? await probes.weights(config, signal).catch(() => undefined)
       : undefined;
   const sizeBytes = recorded ?? weights;
-  if (sizeBytes === undefined) return { verdict: "skip", why: "size-unknown" };
+  if (sizeBytes === undefined) {
+    return lane
+      ? refused({
+          ...unreadFit(config, numCtx),
+          freeBytes: Math.max(0, vram.totalBytes - othersBytes),
+          othersBytes,
+          vramUsed: vram.usedBytes,
+          vramTotal: vram.totalBytes,
+        })
+      : { verdict: "skip", why: "size-unknown" };
+  }
   const fit: GpuFit = {
     model: config.model,
     freeBytes: Math.max(0, vram.totalBytes - othersBytes),
@@ -2480,13 +2671,183 @@ export async function checkGpuFit(
     vramTotal: vram.totalBytes,
     ...(numCtx !== undefined ? { numCtx } : {}),
   };
+  if (lane) return refused(fit);
   if (fit.freeBytes >= fit.neededBytes) return { verdict: "fits", fit };
   if (othersBytes <= DESKTOP_VRAM_BYTES) return { verdict: "desktop", fit };
   return { verdict: "full", fit };
 }
 
+/** A fit with nothing read (63e): the lane's refusal where there are no numbers. */
+function unreadFit(config: LlmConfig, numCtx: number | undefined): GpuFit {
+  return {
+    model: config.model,
+    freeBytes: 0,
+    neededBytes: 0,
+    sizeBytes: 0,
+    sizeFrom: "weights",
+    othersBytes: 0,
+    vramUsed: 0,
+    vramTotal: 0,
+    ...(numCtx !== undefined ? { numCtx } : {}),
+  };
+}
+
+/** `/api/ps` lists the model wholly in VRAM. */
+function whollyOnGpu(entry: LoadedModel): boolean {
+  return (
+    typeof entry.size === "number" &&
+    typeof entry.size_vram === "number" &&
+    entry.size_vram >= entry.size
+  );
+}
+
+/** How long a load with nothing asked may take: a call's own limit (D6). */
+export const PRELOAD_TIMEOUT_MS = LLM_TIMEOUT_MS;
+
+/**
+ * 63e: load `config`'s model at `numCtx` with nothing asked — Ollama's
+ * `POST /api/generate` with no prompt, the request the call would load it
+ * with (the same `num_ctx` and `keep_alive`, so the call that follows
+ * reuses the runner). True when it answered 2xx. The caller's abort is
+ * rethrown; any other failure is false — the call then loads it itself and
+ * reports what it finds, as before 63e.
+ */
+export async function preloadModel(
+  config: LlmConfig,
+  numCtx: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const timeout = AbortSignal.timeout(PRELOAD_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${config.url}/api/generate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: config.model,
+        stream: false,
+        keep_alive: LLM_KEEP_ALIVE,
+        options: { num_ctx: numCtx },
+      }),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    await response.text().catch(() => "");
+    return response.ok;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return false;
+  }
+}
+
+/**
+ * 63e (F11): the check passed, so load the model — nothing asked yet — and
+ * read where it landed (`/api/ps`). Answers the fit to refuse with when it
+ * did not land wholly on the GPU, else undefined:
+ *
+ * - wholly on the GPU: the call goes ahead (and the size is recorded);
+ * - partly, after a `fits` verdict: another program took VRAM between the
+ *   look and the load, or the estimate was short — refused;
+ * - partly, after a `desktop` verdict (62b's Db2: only the desktop held
+ *   VRAM, and the model runs mostly on the GPU beside it): it runs, as
+ *   before — unless another program holds VRAM now (`placementCause`'s
+ *   `other`), which is refused;
+ * - the load failed, or `/api/ps` does not list the model: nothing is
+ *   refused, and the call reports what it finds.
+ *
+ * An `llm.load` step on the job's log. The caller unloads a refused model.
+ * Never starts, stops or signals another process (62-D5).
+ */
+async function loadThenPlace(
+  config: LlmConfig,
+  check: Extract<GpuFitCheck, { verdict: "fits" | "desktop" }>,
+  {
+    numCtx,
+    signal,
+    log,
+    probes = DEFAULT_FIT_PROBES,
+  }: {
+    numCtx: number;
+    signal: AbortSignal | undefined;
+    log: JobLog;
+    probes?: GpuFitProbes;
+  },
+): Promise<GpuFit | undefined> {
+  return log.step(
+    "llm.load",
+    { model: config.model, numCtx },
+    async (load): Promise<GpuFit | undefined> => {
+      const made = await (probes.preload ?? preloadModel)(
+        config,
+        numCtx,
+        signal,
+      );
+      if (!made) {
+        load.fail(
+          `could not load ${config.model} ahead of the call — it loads with the call, its placement unchecked`,
+        );
+        return undefined;
+      }
+      const loaded = await probes.loaded(config, signal).catch(() => undefined);
+      const entry = loaded?.find(
+        (model) =>
+          sameOllamaModel(model.name, config.model) ||
+          sameOllamaModel(model.model, config.model),
+      );
+      if (!entry || !entry.size || typeof entry.size_vram !== "number") {
+        return undefined;
+      }
+      const gpu = Math.floor((entry.size_vram / entry.size) * 100);
+      load.set({ gpu, size: entry.size, sizeVram: entry.size_vram });
+      if (entry.size_vram >= entry.size) {
+        recordModelSize(config.model, entry.size, numCtx);
+        return undefined;
+      }
+      const vram = await probes.vram().catch(() => undefined);
+      const cause = placementCause(
+        { size: entry.size, sizeVram: entry.size_vram },
+        vram,
+        numCtx,
+      );
+      if (cause) load.set({ others: cause.othersBytes, cause: cause.kind });
+      if (check.verdict === "desktop" && cause?.kind !== "other") {
+        return undefined;
+      }
+      const othersBytes = cause?.othersBytes ?? check.fit.othersBytes;
+      const spilled: GpuFit = {
+        ...check.fit,
+        othersBytes,
+        freeBytes: vram
+          ? Math.max(0, vram.totalBytes - othersBytes)
+          : check.fit.freeBytes,
+        ...(vram
+          ? { vramUsed: vram.usedBytes, vramTotal: vram.totalBytes }
+          : {}),
+        spill: {
+          gpuPercent: gpu,
+          sizeBytes: entry.size,
+          sizeVramBytes: entry.size_vram,
+        },
+      };
+      load.fail(gpuFullMessage(spilled));
+      return spilled;
+    },
+  );
+}
+
 /** "GPU has 1.2 GB free (another program holds ~7.4 GB), qwen3.5:9b needs ~7.8 GB". */
 export function gpuFullMessage(fit: GpuFit): string {
+  if (fit.lane) {
+    /* 63e: the lane is the reason; the numbers are what was read. */
+    const numbers =
+      fit.vramTotal > 0
+        ? fit.neededBytes > 0
+          ? ` — GPU has ${gigabytes(fit.freeBytes)} free (other programs hold ~${gigabytes(fit.othersBytes)}), ${fit.model} needs ~${gigabytes(fit.neededBytes)}`
+          : ` — other programs hold ~${gigabytes(fit.othersBytes)} of the GPU's ${gigabytes(fit.vramTotal)}`
+        : "";
+    return `the transcription lane is running (${fit.lane}), so ${fit.model} is not run beside it${numbers}`;
+  }
+  if (fit.spill) {
+    return `${fit.model} loaded only ${fit.spill.gpuPercent}% on the GPU (${gigabytes(fit.spill.sizeVramBytes)} of ${gigabytes(fit.spill.sizeBytes)}; another program holds ~${gigabytes(fit.othersBytes)} of VRAM now) — unloaded rather than run partly on the CPU`;
+  }
   return `GPU has ${gigabytes(fit.freeBytes)} free (another program holds ~${gigabytes(fit.othersBytes)}), ${fit.model} needs ~${gigabytes(fit.neededBytes)}`;
 }
 
@@ -2518,8 +2879,11 @@ function noteGpuFit(log: JobLog, config: LlmConfig, check: GpuFitCheck) {
     vramTotal: fit.vramTotal,
     ...(fit.numCtx !== undefined ? { numCtx: fit.numCtx } : {}),
   };
-  if (check.verdict === "full") {
-    log.warn("llm.gpu-check", gpuFullMessage(fit), data);
+  if (check.verdict === "full" || check.verdict === "lane") {
+    log.warn("llm.gpu-check", gpuFullMessage(fit), {
+      ...data,
+      ...(fit.lane ? { lane: fit.lane } : {}),
+    });
   } else if (check.verdict === "desktop") {
     log.info(
       "llm.gpu-check",
@@ -2701,8 +3065,11 @@ export async function checkPlacement(
       log.info("llm.placement", `/api/ps does not list ${config.model}`);
       return undefined;
     }
-    /* 62b (Db1): the size it loaded at, for the next load's fit check. */
-    recordModelSize(config.model, entry.size, numCtx);
+    /* 62b (Db1): the size it loaded at, for the next load's fit check —
+     * 63e: only a load wholly on the GPU (a spilled one lists more). */
+    if (entry.size_vram >= entry.size) {
+      recordModelSize(config.model, entry.size, numCtx);
+    }
     const gpu = Math.floor((entry.size_vram / entry.size) * 100);
     step.set({ gpu });
     if (gpu < 100 && surface) {
