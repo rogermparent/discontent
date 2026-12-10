@@ -50,6 +50,14 @@ export interface Settings extends ThemedSettings {
    */
   curatorRenameTakenSlugs?: boolean;
   /**
+   * 63g: "Search with Claude on Claude runs" (Settings › Tools › Advanced)
+   * — a curator plan that runs on the Claude API searches the web through
+   * Anthropic's search, counted in the run's cost, with SearXNG as the
+   * fallback. On unless it is exactly `false`: then every plan searches
+   * through SearXNG. Per instance (`searchSetting.ts`).
+   */
+  curatorClaudeSearch?: boolean;
+  /**
    * 61a: Settings › Tools › "AI model for imports" — `auto` (the GPU when
    * it is free, Claude when it is busy), `local` or `claude`: what an
    * import reads with when the request doesn't say. Absent: `auto`.

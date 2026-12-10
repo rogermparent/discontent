@@ -75,7 +75,8 @@ export interface WebSearchOptions {
   fallbackEngines?: readonly string[];
 }
 
-const InputSchema = z.strictObject({
+/** 63g: exported with `CallSchema`, `DESCRIPTION` and `clean` for Claude's search (`claudeSearch.ts`). */
+export const InputSchema = z.strictObject({
   query: z.string().trim().min(1).describe("What to search for"),
   site: z
     .string()
@@ -92,11 +93,11 @@ const InputSchema = z.strictObject({
  * in code, and the local prompt's budget (44e) has no room for another
  * field.
  */
-const CallSchema = InputSchema.extend({
+export const CallSchema = InputSchema.extend({
   page: z.number().int().min(1).max(WEB_SEARCH_MAX_PAGE).optional(),
 });
 
-const DESCRIPTION =
+export const DESCRIPTION =
   "Search the web: `{query, results: [{title, url, snippet}]}`, best first, at most " +
   `${WEB_SEARCH_MAX_RESULTS}. \`site\` narrows it to one site (a \`site:\` term). ` +
   "Read a result with web_fetch, or page_inspect a recipe page before importing " +
@@ -113,7 +114,8 @@ export interface WebSearchResult {
   query: string;
   /** 53g (Dg4): the results page asked for, when not the first. */
   page?: number;
-  results: { title: string; url: string; snippet?: string }[];
+  /** `pageAge` (63g): when the page was last updated, as Claude's search says it. */
+  results: { title: string; url: string; snippet?: string; pageAge?: string }[];
   suggestions?: string[];
   /** 53f: the engines asked by name (`engines=`); absent, SearXNG's own. */
   engines?: string[];
@@ -134,7 +136,7 @@ export function searchEndpoint(base: string): URL {
   return url;
 }
 
-function clean(value: unknown): string | undefined {
+export function clean(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = value.replace(/\s+/g, " ").trim();
   return text || undefined;

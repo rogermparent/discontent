@@ -568,6 +568,9 @@ async function run(
         dir,
         testing: { allowHosts: ["127.0.0.1"] },
         standIn: { preferredSites: [], chat },
+        /* 63g: this file pins the plan on SearXNG; a Claude run's own
+         * search is `curatorClaudeSearch.test.ts`'s. */
+        claudeSearch: false,
       }),
     { dir, mirror: null },
   );
