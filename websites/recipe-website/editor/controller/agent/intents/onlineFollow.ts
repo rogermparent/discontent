@@ -40,6 +40,7 @@ import {
   activeWishes,
   mustTexts,
   outcomeWishes,
+  statesNoConstraint,
   WISH_TEXT_MAX,
   WISHES_MAX,
   type Wish,
@@ -573,7 +574,11 @@ export function mergeFollowRead(
       ? readCount
       : undefined);
   const count = ownCount ?? earlier?.count ?? readCount;
-  const fresh = cleanList(read.constraints, { count: 4, max: 60 });
+  /* 63b (F3): words that state no constraint ("savory or sweet",
+   * "either") are no wish of the follow-up's. */
+  const fresh = cleanList(read.constraints, { count: 4, max: 60 }).filter(
+    (constraint) => !statesNoConstraint(constraint),
+  );
   /* Review 3: "…instead" sets the earlier wishes aside — when the read
    * answered (a failed read keeps them). */
   const lifted = isObject(answer) && liftsEarlier(prompt);

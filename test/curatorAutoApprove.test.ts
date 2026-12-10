@@ -66,6 +66,7 @@ import {
 } from "../websites/recipe-website/editor/controller/agent/reviewStore";
 import { siteSuffixedSlugs } from "../websites/recipe-website/editor/controller/curation/linkedImport";
 import {
+  historyOf,
   readTranscriptText,
   transcriptRecords,
   type TranscriptRecord,
@@ -132,7 +133,12 @@ const moved = new Map<string, string>();
 const onRequest = new Map<string, () => void>();
 
 /** One server a site, each with one recipe page at `/<name>`; its URL. */
-async function site(name: string, title: string): Promise<string> {
+async function site(
+  name: string,
+  title: string,
+  /** 63b review: a page of its own (one with no times). */
+  html = recipePage(title),
+): Promise<string> {
   up.set(name, true);
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -150,9 +156,7 @@ async function site(name: string, title: string): Promise<string> {
       response.writeHead(302, { location: to }).end();
       return;
     }
-    response
-      .writeHead(200, { "content-type": "text/html" })
-      .end(recipePage(title));
+    response.writeHead(200, { "content-type": "text/html" }).end(html);
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -2390,5 +2394,114 @@ describe("a taken slug (53b)", () => {
       { slug: suffixed, renamedFrom: SLUG },
     ]);
     expect(await exists(suffixed)).toBe(true);
+  });
+});
+
+describe("a weeknight ask still approves a preferred source's pick (63b review)", () => {
+  /** A page that states no times: the judge's word decides “weeknight”. */
+  const noTimes = (name: string) =>
+    recipePage(name).replace('"totalTime":"PT4H",', "");
+
+  it("takes the judge's word on a page with no times: met, enough, and approved", async () => {
+    const pages = {
+      carolina: await site(
+        "carolina",
+        "Carolina Pulled Pork",
+        noTimes("Carolina Pulled Pork"),
+      ),
+      oven: await site(
+        "oven",
+        "Oven Pulled Pork Shoulder",
+        noTimes("Oven Pulled Pork Shoulder"),
+      ),
+      tacos: await site(
+        "tacos",
+        "Pulled Pork Tacos",
+        noTimes("Pulled Pork Tacos"),
+      ),
+      sandwiches: await site(
+        "sandwiches",
+        "Slow Cooker Pulled Pork Sandwiches",
+        noTimes("Slow Cooker Pulled Pork Sandwiches"),
+      ),
+      nachos: await site(
+        "nachos",
+        "Pulled Pork Nachos",
+        noTimes("Pulled Pork Nachos"),
+      ),
+      chili: await site(
+        "chili",
+        "Pulled Pork Chili",
+        noTimes("Pulled Pork Chili"),
+      ),
+    };
+    await searxng([
+      { title: "Carolina Pulled Pork", url: pages.carolina },
+      { title: "Oven Pulled Pork Shoulder", url: pages.oven },
+      { title: "Pulled Pork Tacos", url: pages.tacos },
+      { title: "Slow Cooker Pulled Pork Sandwiches", url: pages.sandwiches },
+      { title: "Pulled Pork Nachos", url: pages.nachos },
+      { title: "Pulled Pork Chili", url: pages.chili },
+    ]);
+    await createRecipe(ctx, { name: "Beef Stew", date: 1_000 });
+    const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
+      const data =
+        request.schemaName === "intent_online_ask"
+          ? { subject: "pulled pork", count: 2, constraints: ["weeknight"] }
+          : request.schemaName === "intent_online_pick"
+            ? {
+                picks: [
+                  { n: 1, why: "a quick vinegar sauce", meets: ["A"] },
+                  { n: 2, why: "hands-off in the oven", meets: ["A"] },
+                ],
+              }
+            : undefined;
+      if (data === undefined) {
+        throw new Error(`no stand-in answer for ${request.schemaName}`);
+      }
+      return {
+        data,
+        model: "qwen3.5:9b",
+        durationMs: 2,
+        promptTokens: 50,
+        outputTokens: 10,
+      };
+    };
+    const { result, records } = await run(
+      "2 pulled pork weeknight dinners I don't already have",
+      {
+        chat: chat as ReturnType<typeof standInChat>,
+        preferredSites: [hostOf(pages.carolina)],
+        autoApprove: true,
+      },
+    );
+    expect(result.stopReason).toBe("done");
+    const outcome = result.outcome as OnlineOutcome;
+    /* The judge's word stands: no "lacks" from the ingredient lines. */
+    expect(
+      outcome.proposed.map((item) => [item.url, item.meets, item.misses]),
+    ).toEqual([
+      [pages.carolina, ["weeknight"], []],
+      [pages.oven, ["weeknight"], []],
+    ]);
+    expect(outcome.proposed.every((item) => !!item.why)).toBe(true);
+    /* The two that fit are enough: no search for more (the preferred
+     * site's search and the open one only). */
+    const searches = historyOf(records).flatMap((message) =>
+      message.role === "assistant"
+        ? message.toolCalls.filter((call) => call.name === "web_search")
+        : [],
+    );
+    expect(searches).toHaveLength(2);
+    /* The preferred source's pick is approved by the curator. */
+    expect(outcome.auto).toEqual([
+      expect.objectContaining({
+        url: pages.carolina,
+        state: "applied",
+        slug: "carolina-pulled-pork",
+      }),
+    ]);
+    expect(await exists("carolina-pulled-pork")).toBe(true);
+    expect(await exists("oven-pulled-pork-shoulder")).toBe(false);
   });
 });

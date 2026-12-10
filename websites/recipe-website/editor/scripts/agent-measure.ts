@@ -584,6 +584,13 @@ async function measure(
           : {}),
         /* 63c (cases z9–z13): the picks' own rules. */
         ...(curatorCase.picks ? { picks: curatorCase.picks } : {}),
+        /* 63b (cases z3–z5): how the ask was read. */
+        ...(curatorCase.yoursNameLacks
+          ? { yoursNameLacks: curatorCase.yoursNameLacks }
+          : {}),
+        ...(curatorCase.wishMet ? { wishMet: curatorCase.wishMet } : {}),
+        ...(curatorCase.noWish ? { noWish: curatorCase.noWish } : {}),
+        ...(curatorCase.skipImports ? { skipImports: true } : {}),
         text,
         /* 57d (case v): none of the ask's own picks again. */
         ...(parent ? { earlier: proposedUrls(parent.result.outcome) } : {}),

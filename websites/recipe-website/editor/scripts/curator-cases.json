@@ -614,6 +614,55 @@
       "good": "Roger's ask of 2026-12-07 (Claude, intent online, job 01M9742B6FF0CBW2Q9JZHS2N6B): the run looked for 3 (\"a few\" won over the split), judged \"at least two traditional recipes\" and \"at least two non-standard recipes using the pan creatively\" on every page, so both held takoyaki \"missed\" the second; it searched \"takoyaki or aebleskiver pan recipe\" as if the pan were a dish, read six classic takoyaki pages, and its \"You have\" was panna cotta, eggnog pancakes, Pancit Canton and Hanky Panky (the prefix \"pan\"). Good (62j): up to 4 held, at least 2 traditional takoyaki or aebleskiver and at least 2 that use the pan for something else, or fewer in a group said as \"<n> of 2 standard\" / \"<n> of 2 non-standard\" (57e); none of yours by source or close name; no two of one dish; and \"You have\" lists only takoyaki or aebleskiver recipes. Runs with intent online, as Roger's did (`intent`: the rules guess this ask as mine)."
     },
     {
+      "id": "z3",
+      "kind": "new-imports",
+      "ask": "2 ground turkey weeknight dinners I don't already have",
+      "intent": "online",
+      "count": 2,
+      "minCount": 1,
+      "distinct": true,
+      "wishMet": ["weeknight"],
+      "unscored": [
+        "each pick marked “Meets “weeknight”” takes 45 minutes or less by its page's own times (total, or prep + cook), and the answer says how “weeknight” was read",
+        "a pick that takes longer is marked as missing it with its time, never for lacking the word"
+      ],
+      "good": "Roger's run 01M9F2FAT3PB9GBRWZZ64R9QEV part 3 (2026-12-09, Claude): both picks — a 15-minute Korean Ground Turkey and a Ground Turkey Pasta — were marked “Misses “weeknight””, with “None of them meets “weeknight”, as far as the pages show”: the judge looked for the word on the page. Good (63b, F2): “weeknight” (and “busy night”, “school night”) is a time, 45 minutes or less start to finish, read in code against each page's own times (its total, else prep + cook); a page with no times is the judge's, told the same reading. Up to two held imports as e (none you have by page or close name), no two of one dish, and at least one of them meets “weeknight”. “You have” lists turkey recipes (63b, F4), never dinner rolls."
+    },
+    {
+      "id": "z4",
+      "kind": "new-imports",
+      "ask": "3 things to make in a takoyaki pan, savory or sweet, that I don't already have",
+      "intent": "online",
+      "count": 3,
+      "skipImports": true,
+      "noWish": ["savory or sweet", "sweet or savory"],
+      "unscored": [
+        "what is held — the pan's other uses rather than takoyaki again — is 63c's (F6), and not scored here"
+      ],
+      "good": "Roger's run 01M9F2R0Z2K4SKSP00BVNH5CM9 part 1 (2026-12-09, Claude): the read made “savory or sweet” a wish, and the Nutella Dessert Takoyaki was marked “Misses “savory or sweet””. Good (63b, F3): words that name both sides of an either-or (“savory or sweet”, “sweet or savory”) or no preference (“either”, “any kind”) state no constraint — no wish chip, and nothing a recipe meets or misses. Only that is scored here (`skipImports`): which recipes are held is 63c's."
+    },
+    {
+      "id": "z5",
+      "kind": "new-imports",
+      "ask": "3 bean dinners with black beans, white beans or kidney beans that I don't already have",
+      "intent": "online",
+      "count": 3,
+      "skipImports": true,
+      "yoursNameLacks": [
+        "vanilla bean",
+        "green bean",
+        "coffee bean",
+        "dinner rolls",
+        "boiled dinner",
+        "panna cotta"
+      ],
+      "unscored": [
+        "“You have” lists bean dishes (black bean tacos, baked beans, a bean salad), the ones naming a bean the ask names first",
+        "the imports themselves are scored by the other new-imports cases"
+      ],
+      "good": "Roger's run 01M9F2R0Z2K4SKSP00BVNH5CM9 part 3 (2026-12-09, Claude): “You have” opened with BA's Best Green Bean Casserole and Vanilla Bean Panna Cotta; the same night “salmon or white fish dinner” listed New England Boiled Dinner, two dinner rolls and a White Russian. Good (63b, F4): “You have” matches the food the subject names (“beans”), whole (62j), never a meal word (“dinner”), a word that only narrows the food (“white” of “white fish”) or a compound that is another thing (“vanilla bean”, “green beans”, “fish sauce”). Only “You have” is scored here (`skipImports`)."
+    },
+    {
       "id": "z6",
       "kind": "new-imports",
       "ask": "3 dinners packed with leafy greens like kale, spinach, chard or collards that I don't already have",
