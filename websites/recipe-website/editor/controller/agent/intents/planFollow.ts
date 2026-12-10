@@ -64,6 +64,7 @@ import {
   holdDaysPlan,
   mealsPerCookIn,
   niceDiets,
+  planKindWishes,
   PLAN_DAYS_JUDGE_MAX,
   wishTargets,
   unweighedNiceWords,
@@ -795,6 +796,8 @@ export async function runPlanFollowUp(
     noRepeatDays: Math.min(7, shape.days),
     seed,
     nice: niceDiets(active),
+    /* 63f: the kind-of-dish wishes, counted over kept meals too. */
+    kinds: planKindWishes(active),
     pinned,
     exclude: [...out],
     only: allOnly,

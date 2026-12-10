@@ -15,6 +15,11 @@
  * - snack: `snack`.
  * Drinks and desserts are left out unless asked (`include`).
  *
+ * **Kinds** (63f, `planKinds.ts`): what kind of dish it is — its
+ * main-ingredient tags, narrower words in its name and lines, greens — for
+ * a plan's kind-of-dish wishes; and `fresh` for fish and seafood, which a
+ * plan cooks for one meal.
+ *
  * **Batch** (De14): a breakfast or snack whose recipe makes at least
  * `BATCH_SERVINGS_MIN` servings, or is a bread (muffins, loaves, scones),
  * keeps for days: the planner may make it once for the same meal on the
@@ -33,6 +38,7 @@ import {
   type PlanRole,
   type PoolDish,
 } from "./planDays";
+import { cooksFresh, dishKinds } from "./planKinds";
 import { subRecipeLink } from "./shoppingLines";
 
 /** A breakfast or snack making this many servings is a batch cook (De14). */
@@ -165,6 +171,7 @@ export function planPoolDish(
   const counted =
     label.coverage.counted > 0 && label.coverage.byWeight >= PLAN_COVERAGE_MIN;
   const servings = label.servings.count;
+  const kinds = dishKinds(recipe);
   const batch =
     (roles.includes("breakfast") || roles.includes("snack")) &&
     (servings >= BATCH_SERVINGS_MIN ||
@@ -182,5 +189,7 @@ export function planPoolDish(
     ...(roles.includes("dinner") && isEggDish(recipe.tags)
       ? { eggs: true as const }
       : {}),
+    ...(kinds.length > 0 ? { kinds } : {}),
+    ...(cooksFresh(recipe.tags) ? { fresh: true as const } : {}),
   };
 }

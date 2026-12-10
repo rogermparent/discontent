@@ -43,12 +43,14 @@ import {
   type PlanRole,
   type PoolDish,
 } from "recipe-website-common/util/planDays";
+import { kindReportLine } from "recipe-website-common/util/planKinds";
 import { planPoolDish } from "recipe-website-common/util/planPool";
 import {
   askSeed,
   componentCourse,
   daysPlanName,
   dietWishes,
+  planKindWishes,
   readDaysWords,
   withCalorieDefault,
   wishTargets,
@@ -248,6 +250,8 @@ async function main() {
         : {}),
       noRepeatDays: Math.min(7, read.days),
       seed,
+      /* 63f: the kind-of-dish wishes ("fish twice"). */
+      kinds: planKindWishes(read.wishes),
     },
     pool,
   );
@@ -342,6 +346,9 @@ async function main() {
   }
   console.log(`\n${plan.cooks.length} cooks; score ${plan.score}`);
   console.log(`measures: ${JSON.stringify(report.measures)}`);
+  for (const kind of plan.kinds ?? []) {
+    console.log(`= ${kindReportLine(kind)}`);
+  }
   for (const line of plan.shortfalls) console.log(`- ${line}`);
   for (const line of plan.unmet ?? []) console.log(`~ ${line}`);
   console.log(`(${report.ms} ms)`);
