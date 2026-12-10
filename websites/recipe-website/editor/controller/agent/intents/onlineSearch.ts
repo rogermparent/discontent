@@ -33,6 +33,13 @@ export const ONLINE_NAMED_DISHES_MAX = 4;
 
 /** Dg5: at most this many roundups are followed in one run… */
 export const ONLINE_ROUNDUPS_MAX = 2;
+/**
+ * 63d (Dd4): …beside at most this many whose site refused the read (HTTP
+ * 401, 402, 403, 429), which use up none of those: on 2026-12-09 both
+ * lists followed for "lentil dinner" were Serious Eats' and EatingWell's,
+ * each answered 402, and the run stopped with five readable lists unread.
+ */
+export const ONLINE_ROUNDUPS_REFUSED_MAX = 3;
 /** …and at most this many of each one's links are read. */
 export const ONLINE_ROUNDUP_LINKS_MAX = 8;
 
@@ -90,7 +97,48 @@ const JUNK_HOSTS = [
   "microsoft.com",
   "microsoftonline.com",
   "live.com",
+  /* 63d (Dd2): what a food does for your body, never how to cook it — the
+   * 2026-12-09 runs spent their reads on Healthline's "Lentils: Nutrition,
+   * Benefits, and How to Cook Them" and Cleveland Clinic's "Health Benefits
+   * of Swiss Chard". */
+  "healthline.com",
+  "verywellhealth.com",
+  "verywellfit.com",
+  "health.com",
+  "clevelandclinic.org",
+  "mayoclinic.org",
+  "webmd.com",
+  "medicalnewstoday.com",
+  "emedihealth.com",
 ];
+
+/**
+ * 63d (Dd2): a title that explains a food rather than cooks it — "What Is
+ * Swiss Chard and How to Cook It", "What Are Lentils? Varieties, Nutrition
+ * …", "What Happens to Your Body When You Eat Lentils Regularly?", "9 Types
+ * of Lentils (And How To Use Them!)", "Health Benefits of Kale", "Kale |
+ * Description, Nutrition, & Facts". On 2026-12-09 an engine reading a
+ * query's first word answered these for "lentil dinner recipe" and "chard
+ * recipe", and every read of two real runs went to them.
+ */
+const EXPLAINER_TITLE =
+  /^(?:what(?:'s| is| are| happens)|why (?:is|are|you should))\b|\bbenefits\b|\bnutrition(?:al)? (?:facts|information|values?)\b|\bnutrition,|\btypes of\b|\bside effects\b|\bdefinition\b/;
+
+/**
+ * 63d (Dd2): whether a search title explains a food (`EXPLAINER_TITLE`)
+ * and names no recipe: "What Is Chimichurri? (Recipe)" stays a row to
+ * read, "What to Make in a Takoyaki Pan" is no explainer at all. The
+ * site's own name after the last " - " or " | " is not read for it ("What
+ * Is Swiss Chard and How to Cook It - Simply Recipes").
+ */
+export function explainerTitle(title: string): boolean {
+  const text = fold(title)
+    .replace(/[\u2018\u2019]/g, "'")
+    .trim();
+  if (!EXPLAINER_TITLE.test(text)) return false;
+  const own = text.replace(/\s[-|\u2013\u2014]\s[^-|\u2013\u2014]*$/, "");
+  return !/\brecipes?\b/.test(own);
+}
 
 /**
  * Dg1: paths that are never a recipe on any site: a dictionary's entry, a
@@ -415,13 +463,17 @@ export interface SearchRow {
  * snippet — a page about the day tells of its turkey and its dinner — so
  * its title or path must name the food or a recipe word; review: unless
  * the title names a meal's part or a food beside the day ("The Best
- * Thanksgiving Sides", `MEAL_WORDS`).
+ * Thanksgiving Sides", `MEAL_WORDS`). 63d (Dd2): "about" for a title
+ * that explains the food (`explainerTitle`).
  */
 export function junkResult(
   row: SearchRow,
   food: readonly string[],
-): "site" | "words" | undefined {
+): "site" | "words" | "about" | undefined {
   if (junkUrl(row.url)) return "site";
+  /* 63d (Dd2): a page about the food — what it is, its kinds, what it
+   * does for you — is no recipe, though its title names the food. */
+  if (explainerTitle(row.title)) return "about";
   if (food.length === 0) return undefined;
   /* A title in another script (Hangul, kana, Cyrillic…) says nothing to
    * words of ours: only its site was checked. */
@@ -543,21 +595,118 @@ export function namedDishes(ask: string, subject = ""): string[] {
 }
 
 /**
+ * 63d (Dd6): the examples of an ask that are what the dish has in it, not
+ * dishes of their own — "soups with lots of greens like kale, escarole or
+ * chard", "pasta dinners with greens such as broccoli rabe": group 1 is
+ * what they are examples of ("lots of greens"), said after "with", "use",
+ * "have", "contain", "of" or "in" and right before the marker, no comma
+ * between ("… as an ingredient, like chili mac" names dishes).
+ */
+const HAS_EXAMPLES =
+  /\b(?:with|uses?|using|have|has|contains?|of|in)\s+([^,.;!?\n]*?)\s(?:like|such as|including|e\.?\s?g\.?)\s/;
+
+/** Words of a subject that only join it: "pasta with greens". */
+const SUBJECT_JOINERS = new Set("with and of for in a an the".split(" "));
+
+/**
+ * 63d (Dd6): the dish an ask's example ingredients are searched with — the
+ * subject without what they are examples of: "soup" for "3 soups with lots
+ * of greens like kale, escarole or chard" (so "kale soup recipe", not "kale
+ * recipe"), "pasta" for "pasta with greens" and "… lots of greens like
+ * broccoli rabe, kale or spinach". `undefined` when the examples are
+ * dishes ("…, like chili mac or Frito pie"), or nothing but a plain meal
+ * word would stay ("dinners with leafy greens like kale": "kale recipe" as
+ * before). On 2026-12-09 the soup ask searched "soup recipe", "soup lots
+ * greens recipe", "kale recipe" and "escarole recipe", and read three
+ * soups with no greens.
+ */
+export function exampleDish(ask: string, subject: string): string | undefined {
+  const text = fold(ask).replace(/[\u2018\u2019]/g, "'");
+  const found = HAS_EXAMPLES.exec(text);
+  if (!found) return undefined;
+  const of = new Set(rowWords(found[1]));
+  const rest = subject
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((word) => {
+      const words = rowWords(word);
+      return (
+        !SUBJECT_JOINERS.has(fold(word)) &&
+        words.length > 0 &&
+        !words.every((each) => of.has(each))
+      );
+    });
+  if (
+    rest.length === 0 ||
+    rest.every((word) =>
+      rowWords(word).every((each) => PLAIN_MEAL_WORDS.has(each)),
+    )
+  ) {
+    return undefined;
+  }
+  return rest.join(" ");
+}
+
+/**
+ * 63d (Dd3): words of a subject that say only that it is a meal — "lentil
+ * dinner", "weeknight chicken meals", "bean dishes" — as `rowWords` gives
+ * them. A list of the food alone ("31 Easy Lentil Recipes") is worth
+ * following for it; "breakfast", "lunch", "side" and "dessert" say which
+ * part of the day or the table, and stay words a list must name.
+ */
+const PLAIN_MEAL_WORDS = new Set(
+  "dinner supper meal main entree dish weeknight".split(" ").map(stem),
+);
+
+/**
  * The roundups worth following (Dg5), in search order: those whose title
  * names every food word of the subject (`foodWords(subject)`: "10 Leftover
  * Chili Recipes" for "leftover chili", never "25 Best Thanksgiving Leftover
- * Ideas"), at most `ONLINE_ROUNDUPS_MAX`.
+ * Ideas"), at most `limit` (`ONLINE_ROUNDUPS_MAX`).
+ *
+ * 63d (Dd3), after those: a list of the subject's food without its plain
+ * meal word ("31 Easy Lentil Recipes" for "lentil dinner":
+ * `PLAIN_MEAL_WORDS`), then a list of a food the ask names as an example
+ * ("22 Delicious Kale Recipes" for "dinners with leafy greens like kale,
+ * spinach …": every word of one of `dishes`). On 2026-12-09 "3 lentil
+ * dinners that aren't soup" found Taste of Home's, Rainbow Plant Life's
+ * and BBC Good Food's lentil lists and followed none of them.
  */
 export function roundupsToFollow<T extends { title: string }>(
   rows: readonly T[],
   subject: string,
+  {
+    dishes = [],
+    limit = ONLINE_ROUNDUPS_MAX,
+  }: { dishes?: readonly string[]; limit?: number } = {},
 ): T[] {
   const food = foodWords(subject);
   if (food.length === 0) return [];
+  const core = food.filter((word) => !PLAIN_MEAL_WORDS.has(word));
+  const examples = dishes
+    .map((dish) => foodWords(dish))
+    .filter((words) => words.length > 0);
+  const tier = (row: T): number | undefined => {
+    const words = new Set(rowWords(row.title));
+    if (food.every((word) => words.has(word))) return 0;
+    if (
+      core.length > 0 &&
+      core.length < food.length &&
+      core.every((word) => words.has(word))
+    ) {
+      return 1;
+    }
+    if (examples.some((each) => each.every((word) => words.has(word)))) {
+      return 2;
+    }
+    return undefined;
+  };
   return rows
-    .filter((row) => {
-      const words = new Set(rowWords(row.title));
-      return food.every((word) => words.has(word));
+    .flatMap((row, index) => {
+      const at = tier(row);
+      return at === undefined ? [] : [{ row, index, at }];
     })
-    .slice(0, ONLINE_ROUNDUPS_MAX);
+    .sort((a, b) => a.at - b.at || a.index - b.index)
+    .slice(0, limit)
+    .map(({ row }) => row);
 }

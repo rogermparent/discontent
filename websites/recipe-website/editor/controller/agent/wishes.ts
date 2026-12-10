@@ -785,6 +785,15 @@ const HEDGE_ONLY =
 const LIST_STOP =
   /^(?:but|i|i'm|im|i'd|id|i've|i'll|we|we're|we'd|you|it|it's|its|they|this|these|those|there|if|though|although|because|since|so|please|also|like|such as|e g|eg|for example|for instance|which|that|ones?|who|where|when|while|with|without|grab|find|get|give|show|make|need|want|something|anything|nothing|preferably|ideally|maybe|perhaps|possibly|optionally|bonus)\b/;
 
+/**
+ * 63d (Dd1): examples named inside a list item, after its own words —
+ * "leafy greens like kale, spinach …", "white fish such as cod or haddock"
+ * (`LIST_STOP` reads only an item that starts with them: "…, like chili
+ * mac").
+ */
+const INLINE_EXAMPLES =
+  /(?<=[a-z0-9'"]\s+)(?:like|such as|e\.?\s?g\.?|for example|for instance|including)\s/;
+
 /** A relative clause ends a list: "with tomato sauce that are quick". */
 const RELATIVE = /\b(?:that|which|who)\b/;
 
@@ -847,7 +856,12 @@ function groupsOf(parts: readonly string[]): BoundGroup[] {
  */
 function listAfter(rest: string): string[] {
   const relative = RELATIVE.exec(rest);
-  const text = relative ? rest.slice(0, relative.index) : rest;
+  const whole = relative ? rest.slice(0, relative.index) : rest;
+  /* 63d (Dd1): examples said inside an item end the list where they start
+   * — "packed with leafy greens like kale, spinach, chard or collards"
+   * binds the leafy greens, not one of the four. */
+  const examples = INLINE_EXAMPLES.exec(whole);
+  const text = examples ? whole.slice(0, examples.index) : whole;
   const kept: string[] = [];
   for (const [index, raw] of text.split(",").entries()) {
     const head = raw.trim().replace(/^(?:and|or|plus)\b\s*/, "");

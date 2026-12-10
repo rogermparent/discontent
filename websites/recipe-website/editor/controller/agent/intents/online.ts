@@ -174,6 +174,9 @@ import {
 import {
   ONLINE_RECIPE_ROWS_PER_SEARCH,
   ONLINE_ROUNDUP_LINKS_MAX,
+  ONLINE_ROUNDUPS_MAX,
+  ONLINE_ROUNDUPS_REFUSED_MAX,
+  exampleDish,
   foodWords,
   junkResult,
   junkUrl,
@@ -281,6 +284,39 @@ export function fetchedNothing(
     return true;
   }
   return !!error && FETCHED_NOTHING.test(error);
+}
+
+/**
+ * 63d (Dd4): the HTTP answers of a site that refuses our reads — Allrecipes,
+ * EatingWell, Serious Eats, Simply Recipes and The Spruce Eats answer 402
+ * to every one — as against a page that is gone (404) or a server's own
+ * trouble (5xx).
+ */
+export function refusingStatus(status: number): boolean {
+  return status === 401 || status === 402 || status === 403 || status === 429;
+}
+
+/** The words of a failed read whose site refused it or was dropped for it. */
+const REFUSED_WORDS = /\bis dropped for now\b|\brefused twice\b/;
+
+/**
+ * 63d (Dd4): the sites that refused a read in this job, with the answer
+ * they gave (0 when the fetch layer dropped them), by the job — so the
+ * parts of one ask share them, and no other run does. A site in it gets no
+ * second read: none of its rows, its lists or a list's links to it. On
+ * 2026-12-09 EatingWell answered 402 to a page read and, a minute later in
+ * the same part, 402 to its list.
+ */
+const REFUSED_SITES = new WeakMap<object, Map<string, number>>();
+
+/** This job's refused sites (`REFUSED_SITES`). */
+export function refusedSites(job: object): Map<string, number> {
+  let sites = REFUSED_SITES.get(job);
+  if (!sites) {
+    sites = new Map();
+    REFUSED_SITES.set(job, sites);
+  }
+  return sites;
 }
 
 /**
@@ -499,7 +535,7 @@ export function constraintTerms(constraint: string): string {
 
 /** Words that turn a constraint into what a recipe must not have. */
 const NEGATION =
-  /\b(?:no|not|nor|never|without|avoid|avoids|avoiding|except|excluding|minus|don'?t|doesn'?t|isn'?t)\b/;
+  /\b(?:no|not|nor|never|without|avoid|avoids|avoiding|except|excluding|minus|don'?t|doesn'?t|isn'?t|aren'?t)\b/;
 
 /**
  * Whether a constraint says what a recipe must not have ("no dairy",
@@ -1580,19 +1616,245 @@ export function chiliVerdict(page: CheckedPage): MustVerdict {
 }
 
 /**
+ * 63d (Dd1): the leafy greens a line may name, each a pattern over a
+ * folded line. "Greens" in the plural is one ("mixed greens", "collard
+ * greens", "2 bunches greens"); "green" alone never is ("green onions",
+ * "green beans").
+ */
+const LEAFY_GREENS = new RegExp(
+  `\\b(?:${[
+    "kale",
+    "spinach",
+    "chard",
+    "collards?",
+    "(?:micro)?greens",
+    "arugula",
+    "rocket",
+    "escarole",
+    "endives?",
+    "frisee",
+    "radicchio",
+    "watercress",
+    "bok choy",
+    "pak choi",
+    "choy sum",
+    "tatsoi",
+    "mizuna",
+    "broccoli rabe",
+    "rapini",
+    "cavolo nero",
+    "romaine",
+    "lettuces?",
+    "spring mix",
+    "sorrel",
+    "callaloo",
+    "cabbages?",
+    "mache",
+    "purslane",
+  ].join("|")})\\b`,
+  "g",
+);
+
+/**
+ * 63d (Dd1): words after a green that make it something else — "spinach
+ * tortillas", "spinach fettuccine", "kale chips", "greens powder".
+ */
+const GREENS_NOT_AFTER =
+  /^\s+(?:pasta|fettuccine|linguine|tagliatelle|noodles?|tortillas?|wraps?|chips?|powder|dip|artichoke dip)\b/;
+
+/** 63d (Dd1): whether an ingredient line names a leafy green as itself. */
+export function leafyGreenLine(line: string): boolean {
+  const text = fold(line);
+  for (const match of text.matchAll(LEAFY_GREENS)) {
+    const after = text.slice((match.index ?? 0) + match[0].length);
+    if (!GREENS_NOT_AFTER.test(after)) return true;
+  }
+  return false;
+}
+
+/** Words that say how much or which greens, not another food. */
+const GREENS_FRAMING = new Set(
+  (
+    "lots lot plenty packed full loaded big pile dark hearty cooking fresh " +
+    "some any more extra vegetable vegetables veggies veg"
+  ).split(" "),
+);
+
+/**
+ * 63d (Dd1): whether a constraint asks for leafy greens as a kind — "uses
+ * leafy greens", "packed with greens", "dark leafy greens" — which
+ * `constraintIngredients` leaves to the judge (two words, and both
+ * `CATEGORY_WORDS`). Never "green vegetables" (broccoli, beans), a negated
+ * one, or one that names another food ("greens and beans").
+ */
+export function greensConstraint(constraint: string): boolean {
+  if (negatedConstraint(constraint)) return false;
+  const words = (
+    fold(constraintTerms(constraint)).match(/[a-z]+/g) ?? []
+  ).filter((word) => !GREENS_FRAMING.has(word));
+  return (
+    words.length > 0 &&
+    words.every((word) => /^(?:leafy|greens?)$/.test(word)) &&
+    (words.includes("greens") || words.includes("leafy"))
+  );
+}
+
+/**
+ * 63d (Dd1): what a page's lines say of leafy greens: **uses** when a line
+ * names one (`leafyGreenLine`: "1 bunch Swiss chard", "4 cups baby
+ * spinach", "torn kale", "5 oz mixed greens", "1 bunch broccoli rabe");
+ * **lacks** when its lines name none; **unsure** with no readable lines, or
+ * when only its name does. On 2026-12-09 "Simple Pasta With Greens", whose
+ * greens are a bunch of broccoli rabe, was left out of "dinners packed with
+ * leafy greens like kale, spinach, chard or collards" for naming none of
+ * the four.
+ */
+export function greensVerdict(page: CheckedPage): MustVerdict {
+  const lines = page.lines ?? [];
+  if (!readableLines(lines)) return "unsure";
+  if (lines.some(leafyGreenLine)) return "uses";
+  return leafyGreenLine(page.name ?? "") ? "unsure" : "lacks";
+}
+
+/**
+ * 63d (Dd1): at least this many leafy greens named as a choice ("kale,
+ * spinach, chard, or collards") read as examples of the kind: a page with
+ * another leafy green is the judge's to say, never "lacks" in code. Two
+ * ("kale or spinach") is a choice of those two.
+ */
+const GREENS_EXAMPLES_MIN = 3;
+
+/**
+ * 63d (Dd5): kinds of dish an ask may rule out ("that aren't soup", "no
+ * salads", "not a casserole"), singular. A row whose title names one is
+ * left unread (`ruledOutTitle`).
+ */
+const DISH_KINDS = new Set(
+  (
+    "soup stew chowder bisque chili curry salad sandwich wrap burger taco " +
+    "casserole pasta pizza pie cake cookie smoothie dessert drink cocktail " +
+    "dip bowl stir-fry stirfry skillet bake burrito quesadilla dal dhal"
+  ).split(" "),
+);
+
+/** Words of a ruled-out kind's constraint that are not the kind. */
+const RULED_OUT_FILLER = new Set(
+  "a an any the be is are it its that which dish dishes kind type of".split(
+    " ",
+  ),
+);
+
+/**
+ * 63d (Dd5): the kinds of dish the constraints rule out, singular — "not
+ * soup" → "soup", "no salads or sandwiches" → "salad", "sandwich". Only a
+ * negated constraint every word of which, its negation and framing aside,
+ * is a kind of dish (`DISH_KINDS`): "no dairy", "not spicy" and "no canned
+ * soup" (an ingredient) rule out no kind.
+ */
+export function ruledOutKinds(constraints: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const constraint of constraints) {
+    if (!negatedConstraint(constraint)) continue;
+    const words = (fold(constraint).match(/[a-z]+(?:-[a-z]+)*/g) ?? [])
+      .filter(
+        (word) =>
+          !NEGATION.test(word) &&
+          !/^(?:aren|isn|doesn|don|t)$/.test(word) &&
+          !CONSTRAINT_FILLER.has(word) &&
+          !RULED_OUT_FILLER.has(word),
+      )
+      .map(singular);
+    if (words.length === 0 || !words.every((word) => DISH_KINDS.has(word))) {
+      continue;
+    }
+    for (const word of words) if (!out.includes(word)) out.push(word);
+  }
+  return out;
+}
+
+/** Words before a kind in a title that say the page is not one. */
+const NOT_THAT_KIND =
+  /\b(?:not|no|non|isn'?t|aren'?t|beyond|without|besides|instead of|other than|more than)\s+(?:just\s+|only\s+|another\s+|a\s+|an\s+)?$/;
+
+/**
+ * 63d (Dd5): the ruled-out kind a title names as what the page is — "Best
+ * Lentil Soup Recipe" for "soup" — or `undefined`: a title that says it is
+ * not one ("17 Lentil Dinner Ideas That Aren't Soup", "23 Lentil Recipes
+ * That Go Beyond Soup") names none, nor does one where the kind is a word
+ * of the ask's own subject (`subject`).
+ */
+export function ruledOutTitle(
+  title: string,
+  kinds: readonly string[],
+  subject = "",
+): string | undefined {
+  if (kinds.length === 0) return undefined;
+  const own = new Set((fold(subject).match(/[a-z]+/g) ?? []).map(singular));
+  const text = fold(title).replace(/[‘’]/g, "'");
+  for (const match of text.matchAll(/[a-z]+(?:-[a-z]+)*/g)) {
+    const kind = singular(match[0]);
+    if (!kinds.includes(kind) || own.has(kind)) continue;
+    if (NOT_THAT_KIND.test(text.slice(0, match.index))) continue;
+    return kind;
+  }
+  return undefined;
+}
+
+/**
+ * 63d (Dd5): whether a list's title says it is a list of a ruled-out kind
+ * — "15 Lentil Soup Recipes", "Our Best Lentil Soups" — the kind right
+ * before "recipes", "ideas" or "dishes", or the title's last word. A list
+ * that only holds some ("19 Lentil Recipes, From Soups and Stews to Salads
+ * and Pies") is still worth following: its links are checked one by one.
+ */
+export function ruledOutList(
+  title: string,
+  kinds: readonly string[],
+  subject = "",
+): boolean {
+  const own = new Set((fold(subject).match(/[a-z]+/g) ?? []).map(singular));
+  const text = fold(titleDish(title)).replace(/[\u2018\u2019]/g, "'");
+  const words = text.match(/[a-z]+(?:-[a-z]+)*/g) ?? [];
+  return words.some((word, index) => {
+    const kind = singular(word);
+    if (!kinds.includes(kind) || own.has(kind)) return false;
+    const next = words[index + 1];
+    if (next !== undefined && !/^(?:recipes?|ideas?|dishes)$/.test(next)) {
+      return false;
+    }
+    const before = text.slice(0, text.indexOf(word));
+    return !NOT_THAT_KIND.test(before);
+  });
+}
+
+/**
  * 62f: how the code reads a must on a page, or `undefined` — the judge's
  * word — when it can't: a one-word ingredient (`constraintIngredients`,
  * 53g's Dg5 and 62e's De3), a dough made from scratch
  * (`scratchDoughConstraint`, Df1; risen when the constraint or the subject
  * names pizza or bread), or chili as an ingredient (`chiliConstraint`,
- * Df2).
+ * Df2). 63d (Dd1): and leafy greens as a kind (`greensConstraint`).
  */
 export function mustCheck(
   constraint: string,
   subject = "",
 ): MustCheck | undefined {
   const alternatives = constraintIngredients(constraint);
-  if (alternatives) return (page) => ingredientVerdict(page, alternatives);
+  if (alternatives) {
+    /* 63d (Dd1): three or more leafy greens are examples of the kind — a
+     * page with another one ("1 bunch broccoli rabe", "mixed greens") is
+     * the judge's to say, not "lacks". */
+    const greens =
+      alternatives.length >= GREENS_EXAMPLES_MIN &&
+      alternatives.every((word) => leafyGreenLine(word));
+    return (page) => {
+      const verdict = ingredientVerdict(page, alternatives);
+      return greens && verdict === "lacks" && greensVerdict(page) === "uses"
+        ? "unsure"
+        : verdict;
+    };
+  }
+  if (greensConstraint(constraint)) return greensVerdict;
   if (scratchDoughConstraint(constraint)) {
     const words = fold(constraint);
     const leavened =
@@ -2391,6 +2653,37 @@ export async function runOnline(run: IntentRun): Promise<{
       ...(item.finalUrl ? [shownKey(item.finalUrl)] : []),
     ]),
   );
+  /* 63d (Dd5): the kinds of dish the ask rules out ("that aren't soup"):
+   * a row, a list's link or a page read whose name says it is one is left
+   * out — never a search word (`queryTerm`), and the wish stays as read. */
+  const ruledOut = ruledOutKinds(must);
+  const ruledOutRows = new Map<string, string>();
+  let ruledOutSaid = 0;
+  const sayRuledOut = () => {
+    const fresh = [...ruledOutRows].slice(ruledOutSaid);
+    if (fresh.length === 0) return;
+    ruledOutSaid = ruledOutRows.size;
+    const kinds = [...new Set(fresh.map(([, kind]) => kind))];
+    const sites = [...new Set(fresh.map(([url]) => hostOf(url) ?? url))];
+    run.say(
+      `Left ${fresh.length} search result${fresh.length === 1 ? "" : "s"} unread: ${kinds.join(" or ")}, which you asked to leave out (${sites.slice(0, 4).join(", ")}${sites.length > 4 ? ", …" : ""}).`,
+    );
+  };
+  /* 63d (Dd4): the sites that refused a read in this job — theirs are
+   * left unread, said once each. */
+  const refusedHere = refusedSites(run.job);
+  const refusedSaid = new Set<string>();
+  const skipRefused = (site: string): boolean => {
+    const status = refusedHere.get(site);
+    if (status === undefined) return false;
+    if (!refusedSaid.has(site)) {
+      refusedSaid.add(site);
+      run.say(
+        `Leaving ${site} unread: it refused a read earlier in this run${status ? ` (HTTP ${status})` : ""}.`,
+      );
+    }
+    return true;
+  };
   const outcome: OnlineOutcome = {
     kind: "online",
     subject,
@@ -2620,8 +2913,12 @@ export async function runOnline(run: IntentRun): Promise<{
   }
   /* 58g (Dg4): each dish the ask names — "like chili mac, chili-stuffed
    * baked potatoes or Frito pie" — gets its own search, taken in turn. */
+  /* 63d (Dd6): an example that is what the dish has in it ("soups with
+   * lots of greens like kale, escarole or chard") is searched with the
+   * dish: "kale soup recipe", never "kale recipe". */
+  const withDish = exampleDish(askText, subject);
   for (const dish of dishes) {
-    const each = `${dish} recipe`;
+    const each = withDish ? `${dish} ${withDish} recipe` : `${dish} recipe`;
     if (asked.has(fold(each))) continue;
     openLists.push(await searchFor({ query: each }, false));
   }
@@ -2677,6 +2974,16 @@ export async function runOnline(run: IntentRun): Promise<{
       ) {
         continue;
       }
+      /* 63d (Dd5): a row that is what the ask rules out ("Best Lentil
+       * Soup Recipe" for "not soup") is left unread — a list by its own
+       * rule, where it is followed (`ruledOutList`). */
+      const ruled = looksLikeRoundup(item.title)
+        ? undefined
+        : ruledOutTitle(item.title, ruledOut, subject);
+      if (ruled) {
+        ruledOutRows.set(item.url, ruled);
+        continue;
+      }
       /* 62j: and a page of a pan's uses ("What to Make in a Takoyaki
        * Pan") is a list to follow, never a recipe. */
       if (
@@ -2692,6 +2999,9 @@ export async function runOnline(run: IntentRun): Promise<{
         outcome.had.push({ url: item.url, slug: had, ...nameOf(had) });
         continue;
       }
+      /* 63d (Dd4): a site that refused a read in this job (an earlier
+       * part's) gets no other. */
+      if (skipRefused(site)) continue;
       const dish = titleDish(item.title);
       /* 62e (De2): and its dish without the title's dressing ("Ree's",
        * "{Oven or Slow Cooker}", "… Recipe is Outstanding"). */
@@ -2751,6 +3061,7 @@ export async function runOnline(run: IntentRun): Promise<{
     await consider(results.slice(before));
   }
   sayJunk();
+  sayRuledOut();
 
   /* 5. Read the best pages, one at a time (30-D5), videos last — 62g
    * (Dg2): a row whose snippet says it makes the dough first. */
@@ -2965,6 +3276,11 @@ export async function runOnline(run: IntentRun): Promise<{
       /* 56e (De2): nothing was fetched — a name that did not resolve, a
        * site dropped for now — so it leaves the cap as an HTTP error does. */
       if (fetchedNothing(inspected.error, inspected.raw)) forgive(counted);
+      /* 63d (Dd4): a site dropped for refusing is refused here too. */
+      if (REFUSED_WORDS.test(inspected.error ?? "")) {
+        refusedHere.set(candidate.site, 0);
+        refusedSaid.add(candidate.site);
+      }
       notes.push(
         `${candidate.site} could not be read (${inspected.error ?? "no answer"})`,
       );
@@ -2976,6 +3292,11 @@ export async function runOnline(run: IntentRun): Promise<{
      * up to `ONLINE_REFUSED_FREE` of them. */
     if (typeof page.status === "number" && page.status >= 400) {
       forgive(counted);
+      /* 63d (Dd4): …and its site gets no other read in this job. */
+      if (refusingStatus(page.status)) {
+        refusedHere.set(candidate.site, page.status);
+        refusedSaid.add(candidate.site);
+      }
       run.say(
         `${candidate.site} would not let me read it (HTTP ${page.status}).`,
       );
@@ -2993,6 +3314,17 @@ export async function runOnline(run: IntentRun): Promise<{
       str(isObject(page.recipe) ? page.recipe.name : undefined);
     if (!name) {
       giveBack(counted, candidate, "no recipe name on the page");
+      return false;
+    }
+    /* 63d (Dd5): a page that is what the ask rules out, by its own name
+     * (its search title hid it), gives its read back too. */
+    const ruled = ruledOutTitle(name, ruledOut, subject);
+    if (ruled) {
+      giveBack(
+        counted,
+        candidate,
+        `“${name}” is ${ruled}, which you asked to leave out`,
+      );
       return false;
     }
     const like = closeTo(name, bank);
@@ -3086,6 +3418,7 @@ export async function runOnline(run: IntentRun): Promise<{
     await searchFor({ query, ...(page > 1 ? { page } : {}) }, false);
     await consider(results.slice(before));
     sayJunk();
+    sayRuledOut();
     const found = candidates
       .slice(known)
       .filter((candidate) => !candidate.video);
@@ -3237,14 +3570,53 @@ export async function runOnline(run: IntentRun): Promise<{
    * `ONLINE_ROUNDUPS_MAX` lists, `ONLINE_ROUNDUP_LINKS_MAX` reads each,
    * until enough fit. */
   if (!enough()) {
-    for (const roundup of equipment
+    /* 63d (Dd3): a list of the subject's food without its plain meal word
+     * ("31 Easy Lentil Recipes" for "lentil dinner") and one of a food the
+     * ask names as an example ("22 Delicious Kale Recipes") are worth
+     * following too, after those that name the subject whole; (Dd5) never
+     * a list of what the ask rules out ("15 Lentil Soup Recipes"); (Dd4)
+     * nor one on a site that refused a read, and a list whose site refuses
+     * it uses up none of the `ONLINE_ROUNDUPS_MAX` — at most
+     * `ONLINE_ROUNDUPS_REFUSED_MAX` of those. */
+    const lists = equipment
       ? equipmentRoundups(roundups, equipment)
-      : roundupsToFollow(roundups, subject)) {
-      if (enough()) break;
+      : roundupsToFollow(
+          roundups.filter(
+            (roundup) => !ruledOutList(roundup.title, ruledOut, subject),
+          ),
+          subject,
+          { dishes, limit: roundups.length },
+        );
+    let followed = 0;
+    let listsRefused = 0;
+    for (const roundup of lists) {
+      if (enough() || followed >= ONLINE_ROUNDUPS_MAX) break;
+      if (skipRefused(roundup.site)) continue;
+      if (listsRefused >= ONLINE_ROUNDUPS_REFUSED_MAX) break;
       run.say(
         `${gaveWords()}: reading the list “${titleDish(roundup.title)}” on ${roundup.site} for its recipes.`,
       );
       const listed = await run.tool("page_inspect_list", { url: roundup.url });
+      const listStatus =
+        isObject(listed.raw) && typeof listed.raw.status === "number"
+          ? listed.raw.status
+          : undefined;
+      if (
+        (listStatus !== undefined && refusingStatus(listStatus)) ||
+        REFUSED_WORDS.test(listed.error ?? "")
+      ) {
+        refusedHere.set(roundup.site, listStatus ?? 0);
+        refusedSaid.add(roundup.site);
+        listsRefused += 1;
+        /* The equipment's lists are two at most as they come: a refused
+         * one counts there as before. */
+        if (equipment) followed += 1;
+        run.say(
+          `${roundup.site} would not let me read its list${listStatus ? ` (HTTP ${listStatus})` : ""}.`,
+        );
+        continue;
+      }
+      followed += 1;
       const items =
         !listed.isError &&
         isObject(listed.raw) &&
@@ -3278,7 +3650,14 @@ export async function runOnline(run: IntentRun): Promise<{
         ) {
           continue;
         }
+        /* 63d (Dd4): a link to a site that refused a read gets none. */
+        if (refusedHere.has(site)) continue;
         const name = str(item.name) ?? site;
+        /* 63d (Dd6): a list's link to another list ("Our 47 Most Popular
+         * Soup Recipes") is no recipe to read. */
+        if (looksLikeRoundup(name)) continue;
+        /* 63d (Dd5): nor one the list names as what the ask rules out. */
+        if (ruledOutTitle(name, ruledOut, subject)) continue;
         const existing = str(item.existing);
         if (existing) {
           /* 58g review: a list's "already yours" are capped as its reads are. */
