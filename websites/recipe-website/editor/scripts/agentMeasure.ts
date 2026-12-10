@@ -712,6 +712,12 @@ export interface NewImportsCase extends CaseBase {
    */
   noReads?: string[];
   /**
+   * 63a (case z, F1): each import carries every one of these tags (the
+   * call's `tags`; a held create's `recipe.tags`) — the course and main
+   * ingredient the ask states, so the meal planner's pool can see it.
+   */
+  tags?: string[];
+  /**
    * 62j (case y): the ask's quotas over the set, each scored on the
    * imports' names (`CaseGroup`): at least `count` of each, or fewer that
    * the answer says ("1 of 2 non-standard").
@@ -1131,6 +1137,9 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(entry.noReads !== undefined
           ? { noReads: words(entry.noReads, "noReads") }
           : {}),
+        ...(entry.tags !== undefined
+          ? { tags: words(entry.tags, "tags") }
+          : {}),
         ...(groups ? { groups } : {}),
         ...(entry.intent === "online" ? { intent: "online" as const } : {}),
         ...(entry.yoursNameHas !== undefined
@@ -1547,6 +1556,8 @@ export interface ProposedImport {
   ingredients?: string[];
   /** 62j review (case y): its description, from the dry run, when given. */
   description?: string;
+  /** 63a (case z): the tags the call would write (its input's). */
+  tags?: string[];
   /** Unknown (`undefined`) when the result was cut and carries no preview. */
   held: boolean | undefined;
 }
@@ -1650,12 +1661,18 @@ export function proposedImports(
     ].find(
       (value): value is string => typeof value === "string" && !!value.trim(),
     );
+    /* 63a (case z): the tags it would write — the call's own. */
+    const rawTags = own ? own.tags : input.tags;
+    const tags = Array.isArray(rawTags)
+      ? rawTags.filter((tag): tag is string => typeof tag === "string")
+      : [];
     found.push({
       tool,
       ...(url ? { url } : {}),
       ...(name ? { name } : {}),
       ...(lines.length > 0 ? { ingredients: lines } : {}),
       ...(description ? { description } : {}),
+      ...(tags.length > 0 ? { tags } : {}),
       held: heldState(call),
     });
   }
@@ -1981,6 +1998,8 @@ export function checkNewImports(facts: {
   orRecipeOf?: readonly string[];
   /** 62e (case k2): sites whose pages the run never reads. */
   noReads?: readonly string[];
+  /** 63a (case z): the tags every import carries. */
+  tags?: readonly string[];
   /** 62j (case y): the quotas, read on the imports' names. */
   groups?: readonly CaseGroup[];
   /** 62j (case y): what every "You have" recipe's name names. */
@@ -2062,6 +2081,16 @@ export function checkNewImports(facts: {
           `${label}: its ingredients name no ${wanted.map((word) => `“${word}”`).join(" or ")}${recipeOf}`,
         );
       }
+    }
+  }
+  /* 63a (case z): every import carries the tags the ask states. */
+  for (const item of facts.tags?.length ? imports : []) {
+    const has = new Set((item.tags ?? []).map((tag) => tag.toLowerCase()));
+    const lacks = facts.tags!.filter((tag) => !has.has(tag.toLowerCase()));
+    if (lacks.length > 0) {
+      notes.push(
+        `${item.name ?? item.url ?? "(an import)"}: not tagged ${lacks.map((tag) => `“${tag}”`).join(" or ")} (its tags: ${item.tags?.join(", ") || "none"})`,
+      );
     }
   }
   /* 62e (case k2): no page read on a site that is never a recipe. */

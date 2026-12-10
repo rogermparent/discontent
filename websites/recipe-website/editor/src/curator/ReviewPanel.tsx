@@ -242,6 +242,22 @@ function termOf(call: CuratorReviewCall): string {
   return typeof input?.slug === "string" ? input.slug : "";
 }
 
+/**
+ * 63a (F1): a held import's tags, as its card says them: "tags main,
+ * seafood (from your ask's words)" when an intent's code read them off the
+ * ask, "tags main, seafood" when the call just carries them.
+ */
+function tagsWords(
+  tags: unknown,
+  held: CuratorReviewCall["held"],
+): string | undefined {
+  const list = Array.isArray(tags)
+    ? tags.filter((tag): tag is string => typeof tag === "string" && !!tag)
+    : [];
+  if (list.length === 0) return undefined;
+  return `tags ${list.join(", ")}${held.tagsFromAsk ? " (from your ask's words)" : ""}`;
+}
+
 /** One held call's detail line, in words. */
 export function detailLine(call: CuratorReviewCall): string | undefined {
   const input = (call.input ?? {}) as Record<string, unknown>;
@@ -260,6 +276,8 @@ export function detailLine(call: CuratorReviewCall): string | undefined {
         held.notesOnApproval
           ? "its notes are read when you approve it"
           : undefined,
+        /* 63a (F1): the tags it will carry, and whose they are. */
+        call.tool === "recipe_import" ? tagsWords(input.tags, held) : undefined,
       ].filter(Boolean);
       return parts.length ? parts.join(" · ") : undefined;
     }

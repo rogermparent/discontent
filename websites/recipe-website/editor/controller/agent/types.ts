@@ -236,6 +236,12 @@ export interface AgentHeld {
    * intent's code.
    */
   expectItems?: string[];
+  /**
+   * 63a (F1): a held import's `tags` are the course and main ingredient the
+   * ask's own words state (`askTags`), read in code — so the card says where
+   * they came from. Set only by an intent's code, never by a model's call.
+   */
+  tagsFromAsk?: true;
 }
 
 /** One `recipe_search` answer, as the tagging post-check reads it (48a). */
