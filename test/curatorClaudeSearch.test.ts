@@ -70,6 +70,7 @@ import { auth } from "./stub_auth.js";
 
 const CLAUDE_MESSAGES = "https://api.anthropic.com/v1/messages";
 const SEARXNG = "http://127.0.0.1:8888";
+const FALLBACK = { searchUrl: SEARXNG, engines: [], fallbackEngines: [] };
 const CONFIG: LlmConfig = {
   api: "anthropic",
   url: "https://api.anthropic.com",
@@ -173,7 +174,8 @@ function stubFetch({
       if (searxng && url.startsWith(SEARXNG)) {
         const parsed = new URL(url);
         asked.searxng.push(parsed);
-        return Response.json(searxng(parsed));
+        const answer = searxng(parsed);
+        return answer instanceof Response ? answer : Response.json(answer);
       }
       if (rest) return rest(input, init);
       throw new Error(`unexpected fetch: ${url}`);
@@ -507,6 +509,261 @@ describe("one search through Claude (63g)", () => {
     expect(result).toMatchObject({ error: { code: "cancelled" } });
     expect(asked.searxng).toHaveLength(0);
   });
+
+  it("is cancelled when the run is stopped during the retry's pause", async () => {
+    const stop = new AbortController();
+    const asked = stubFetch({
+      claude: () => {
+        setTimeout(() => stop.abort(), 20);
+        return new Response("overloaded", {
+          status: 529,
+          headers: { "retry-after": "20" },
+        });
+      },
+      searxng: () => ({ results: [] }),
+    });
+    const result = await claudeWebSearch(
+      { query: "pulled pork recipe" },
+      { signal: stop.signal },
+      { config: CONFIG, fallback: FALLBACK },
+      { failures: 0 },
+    );
+    expect(result).toMatchObject({ error: { code: "cancelled" } });
+    expect(asked.claude).toHaveLength(1);
+    expect(asked.searxng).toHaveLength(0);
+  });
+});
+
+describe("review: empty answers, the breaker, both backends failing (63g)", () => {
+  const TEXAS = {
+    results: [
+      {
+        url: "https://www.example.com/texas-pulled-pork/",
+        title: "Texas Pulled Pork",
+        content: "Smoked low and slow.",
+      },
+    ],
+  };
+  const ctx = () => ({ signal: new AbortController().signal });
+
+  it("asks SearXNG too when Claude's search found nothing, a site's as a site: search", async () => {
+    const asked = stubFetch({
+      claude: () => searchResponse([]),
+      searxng: () => TEXAS,
+    });
+    const plain = await claudeWebSearch(
+      { query: "pulled pork recipe" },
+      ctx(),
+      { config: CONFIG, fallback: FALLBACK },
+    );
+    expect(plain).toMatchObject({
+      backend: "searxng",
+      results: [{ title: "Texas Pulled Pork" }],
+      fellBack: "Claude's web search found nothing for “pulled pork recipe”",
+      emptyFellBack: true,
+      /* The empty search was a search: billed, and counted. */
+      spent: { webSearchRequests: 1 },
+    });
+    const site = await claudeWebSearch(
+      { query: "pulled pork", site: "sallysbakingaddiction.com" },
+      ctx(),
+      { config: CONFIG, fallback: FALLBACK },
+    );
+    expect(asked.searxng[1].searchParams.get("q")).toBe(
+      "pulled pork site:sallysbakingaddiction.com",
+    );
+    expect(site).toMatchObject({
+      backend: "searxng",
+      fellBack:
+        "Claude's web search found nothing for “pulled pork” on sallysbakingaddiction.com",
+      emptyFellBack: true,
+    });
+    /* Without SearXNG an empty answer is just empty. */
+    expect(
+      await claudeWebSearch({ query: "pulled pork recipe" }, ctx(), {
+        config: CONFIG,
+      }),
+    ).toMatchObject({ backend: "claude", results: [] });
+  });
+
+  it("stops asking Claude for the rest of the run after one refused request", async () => {
+    const asked = stubFetch({
+      claude: () =>
+        Response.json(
+          {
+            type: "error",
+            error: {
+              type: "invalid_request_error",
+              message: "web search is not enabled",
+            },
+          },
+          { status: 400 },
+        ),
+      searxng: () => TEXAS,
+    });
+    const { ctx: logged, warn } = withLog();
+    const tool = claudeSearchTool({ config: CONFIG, fallback: FALLBACK });
+    const first = (await tool.run({ query: "pulled pork recipe" }, logged)) as {
+      fellBack: string;
+    };
+    const second = (await tool.run({ query: "carnitas recipe" }, logged)) as {
+      fellBack: string;
+    };
+    const third = await tool.run({ query: "pernil recipe" }, logged);
+    /* One request to Claude: the 400 would be a 400 every time. */
+    expect(asked.claude).toHaveLength(1);
+    expect(asked.searxng).toHaveLength(3);
+    expect(first.fellBack).toMatch(/^Claude's web search failed: .*400/);
+    expect(second.fellBack).toMatch(
+      /^Claude's web search is off for the rest of this run \(.*400/,
+    );
+    expect(third).toMatchObject({ backend: "searxng" });
+    expect(searchSpendOf(second)).toBeUndefined();
+    /* Said once in the step log. */
+    expect(
+      warn.mock.calls.filter(([, message]) =>
+        String(message).includes("off for the rest of this run"),
+      ),
+    ).toHaveLength(1);
+    /* Another run's tool starts closed. */
+    await claudeSearchTool({ config: CONFIG, fallback: FALLBACK }).run(
+      { query: "pulled pork recipe" },
+      logged,
+    );
+    expect(asked.claude).toHaveLength(2);
+  });
+
+  it("stops after two failures in a row, and a success between them starts the count again", async () => {
+    const answers = [
+      searchErrorResponse("unavailable"),
+      searchResponse([CAROLINA]),
+      searchErrorResponse("unavailable"),
+      searchErrorResponse("too_many_requests"),
+      searchResponse([CAROLINA]),
+    ];
+    const asked = stubFetch({
+      claude: () => answers.shift(),
+      searxng: () => TEXAS,
+    });
+    const tool = claudeSearchTool({ config: CONFIG, fallback: FALLBACK });
+    const backends: unknown[] = [];
+    for (let n = 0; n < 5; n++) {
+      backends.push(
+        searchBackendOf(await tool.run({ query: `pulled pork ${n}` }, ctx())),
+      );
+    }
+    expect(backends).toEqual([
+      "searxng",
+      "claude",
+      "searxng",
+      "searxng",
+      "searxng",
+    ]);
+    /* The fifth never reached Claude. */
+    expect(asked.claude).toHaveLength(4);
+    /* With no SearXNG, an open breaker fails at once and spends nothing. */
+    vi.unstubAllGlobals();
+    const alone = stubFetch({
+      claude: () => new Response("no", { status: 401 }),
+    });
+    const bare = claudeSearchTool({ config: CONFIG });
+    await bare.run({ query: "pulled pork recipe" }, ctx());
+    const again = await bare.run({ query: "carnitas recipe" }, ctx());
+    expect(alone.claude).toHaveLength(1);
+    expect(again).toMatchObject({
+      error: {
+        code: "search_failed",
+        message: expect.stringContaining("off for the rest of this run"),
+      },
+    });
+  });
+
+  it("keeps Claude's reason and what it spent when SearXNG fails too", async () => {
+    stubFetch({
+      claude: () => searchErrorResponse("unavailable"),
+      searxng: () => new Response("down", { status: 502 }),
+    });
+    const result = await claudeWebSearch(
+      { query: "pulled pork recipe" },
+      ctx(),
+      { config: CONFIG, fallback: FALLBACK },
+    );
+    expect(result).toMatchObject({
+      error: {
+        code: "search_failed",
+        message:
+          "Claude's web search failed: it was unavailable; SearXNG: The search service answered HTTP 502",
+        status: 502,
+      },
+    });
+    expect(searchSpendOf(result)).toMatchObject({
+      inputTokens: 300,
+      costEstimateUsd: 0.000035,
+    });
+  });
+
+  it("reads a turn that paused, was cut off or was refused before any result as a failure, and falls back", async () => {
+    for (const stop of ["pause_turn", "max_tokens", "refusal"]) {
+      const asked = stubFetch({
+        claude: () => ({
+          content: [
+            {
+              type: "server_tool_use",
+              id: "srvtoolu_1",
+              name: "web_search",
+              input: { query: "pulled pork recipe" },
+            },
+          ],
+          stop_reason: stop,
+          usage: { input_tokens: 200, output_tokens: 5 },
+        }),
+        searxng: () => TEXAS,
+      });
+      const result = await claudeWebSearch(
+        { query: "pulled pork recipe" },
+        ctx(),
+        { config: CONFIG, fallback: FALLBACK },
+      );
+      expect(asked.searxng).toHaveLength(1);
+      expect(result).toMatchObject({
+        backend: "searxng",
+        fellBack: `Claude's web search failed: the model did not search (it stopped with ${stop})`,
+      });
+      expect(result).not.toHaveProperty("emptyFellBack");
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("says the query the search model ran when it is not the plan's", async () => {
+    stubFetch({
+      claude: () => searchResponse([CAROLINA], "best pulled pork recipes 2026"),
+    });
+    const { ctx: logged, info } = withLog();
+    const rewritten = await claudeWebSearch(
+      { query: "pulled pork recipe" },
+      logged,
+      { config: CONFIG },
+    );
+    expect(rewritten).toMatchObject({
+      query: "pulled pork recipe",
+      asked: "best pulled pork recipes 2026",
+    });
+    expect(info).toHaveBeenCalledWith(
+      "web_search",
+      expect.any(String),
+      expect.objectContaining({ asked: "best pulled pork recipes 2026" }),
+    );
+    vi.unstubAllGlobals();
+    /* Case and spacing are no rewrite. */
+    stubFetch({
+      claude: () => searchResponse([CAROLINA], " Pulled  pork RECIPE "),
+    });
+    expect(
+      await claudeWebSearch({ query: "pulled pork recipe" }, ctx(), {
+        config: CONFIG,
+      }),
+    ).not.toHaveProperty("asked");
+  });
 });
 
 describe("an answer that reads the query's first word (63g)", () => {
@@ -775,9 +1032,9 @@ async function searxngOf(
 }
 
 /** The plan's stand-in model: one pulled pork recipe asked, the first picked. */
-function standInChat() {
+function standInChat(subject = "pulled pork") {
   const answers: Record<string, unknown> = {
-    intent_online_ask: { subject: "pulled pork", count: 1, constraints: [] },
+    intent_online_ask: { subject, count: 1, constraints: [] },
     intent_online_pick: { picks: [{ n: 1, why: "the classic" }] },
   };
   return async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
@@ -796,7 +1053,9 @@ function standInChat() {
 
 async function run(
   extra: Partial<AgentJobSpec> = {},
-  options: { claudeSearch?: boolean } = {},
+  options: { claudeSearch?: boolean; autoApprove?: boolean } = {},
+  /** The dish the stand-in reads the ask as, and the sites asked first. */
+  { subject, sites = [] }: { subject?: string; sites?: string[] } = {},
 ): Promise<{ result: AgentJobResult; records: TranscriptRecord[] }> {
   const spec: AgentJobSpec = {
     kind: "agent",
@@ -820,7 +1079,7 @@ async function run(
         job,
         dir,
         testing: { allowHosts: ["127.0.0.1"] },
-        standIn: { preferredSites: [], chat: standInChat() },
+        standIn: { preferredSites: sites, chat: standInChat(subject) },
         ...options,
       }),
     { dir, mirror: null },
@@ -989,17 +1248,17 @@ describe("the online plan's search, by the run's model (63g)", () => {
   it("says a SearXNG answer that read the first word only, in a local run's answer", async () => {
     const searxng = await searxngOf([
       {
-        title: "PULL Definition & Meaning - Merriam-Webster",
-        url: "https://www.merriam-webster.com/dictionary/pull",
-        snippet: "The meaning of PULL is to exert force upon.",
+        title: "PUSH Definition & Meaning - Merriam-Webster",
+        url: "https://www.merriam-webster.com/dictionary/push",
+        snippet: "The meaning of PUSH is to exert force upon.",
       },
       {
-        title: "PULL | English meaning - Cambridge Dictionary",
-        url: "https://dictionary.cambridge.org/dictionary/english/pull",
+        title: "PUSH | English meaning - Cambridge Dictionary",
+        url: "https://dictionary.cambridge.org/dictionary/english/push",
       },
       {
-        title: "Pull (physics) - Wikipedia",
-        url: "https://en.wikipedia.org/wiki/Pull_(physics)",
+        title: "Push (physics) - Wikipedia",
+        url: "https://en.wikipedia.org/wiki/Push_(physics)",
       },
     ]);
     stubFetch({ claude: () => searchResponse([]), rest: globalThis.fetch });
@@ -1010,5 +1269,119 @@ describe("the online plan's search, by the run's model (63g)", () => {
     expect(result.text).toMatch(
       /Web search returned poor results: \d+ of \d+ search(es)? answered mostly a query's first word, so the search engines may be struggling\./,
     );
+  });
+});
+
+describe("review: Claude's rows in the plan (63g)", () => {
+  const MERRIAM = "https://www.merriam-webster.com/dictionary/croquette";
+  const ASK = "Find a ham croquettes recipe I don't already have";
+
+  it("reads a Claude row whose title names the dish in other words: with no snippet it is judged by its site alone", async () => {
+    /* An opaque path and a title with no word of the ask. */
+    const bolitas = await page(
+      "p-4821",
+      recipePage("Bolitas Crujientes de Jamón"),
+    );
+    await searxngOf([]);
+    stubFetch({
+      claude: () =>
+        searchResponse([
+          { url: bolitas, title: "Bolitas Crujientes de Jamón" },
+          { url: MERRIAM, title: "CROQUETTE Definition & Meaning" },
+        ]),
+      rest: globalThis.fetch,
+    });
+    const { result, records } = await run(
+      { model: "claude", prompt: ASK },
+      {},
+      { subject: "ham croquettes" },
+    );
+    expect(result.stopReason).toBe("done");
+    /* Kept and read; the dictionary is still dropped by its site, unread. */
+    expect(inspected(records)).toEqual([bolitas]);
+    expect((result.outcome as OnlineOutcome).junk).toBe(1);
+    expect((result.outcome as OnlineOutcome).searchJunk).toBeUndefined();
+  });
+
+  it("still drops the same row from SearXNG, whose rows carry snippets to judge by", async () => {
+    const bolitas = await page(
+      "p-4821",
+      recipePage("Bolitas Crujientes de Jamón"),
+    );
+    await searxngOf([
+      {
+        title: "Bolitas Crujientes de Jamón",
+        url: bolitas,
+        snippet: "Crujientes por fuera, cremosas por dentro.",
+      },
+    ]);
+    stubFetch({ claude: () => searchResponse([]), rest: globalThis.fetch });
+    const { records } = await run(
+      { prompt: ASK },
+      {},
+      { subject: "ham croquettes" },
+    );
+    expect(inspected(records)).toEqual([]);
+  });
+
+  it("asks SearXNG's site: search when Claude has nothing from a preferred site, with no heads-up", async () => {
+    const pork = await page("carolina", recipePage("Carolina Pulled Pork"));
+    const searxng = await searxngOf([
+      { title: "Carolina Pulled Pork Recipe", url: pork },
+    ]);
+    const asked = stubFetch({
+      claude: (body) =>
+        "allowed_domains" in (body.tools as Record<string, unknown>[])[0]
+          ? searchResponse([])
+          : searchResponse([
+              { url: pork, title: "Carolina Pulled Pork Recipe" },
+            ]),
+      rest: globalThis.fetch,
+    });
+    const { result, records } = await run(
+      { model: "claude" },
+      { autoApprove: false },
+      { sites: ["sallysbakingaddiction.com"] },
+    );
+    expect(result.stopReason).toBe("done");
+    expect(
+      (asked.claude[0].tools as Record<string, unknown>[])[0].allowed_domains,
+    ).toEqual(["sallysbakingaddiction.com"]);
+    expect(searxng).toEqual(["pulled pork site:sallysbakingaddiction.com"]);
+    expect(inspected(records)).toEqual([pork]);
+    /* An empty answer asked again is no failure to tell the person of. */
+    expect(result.text).not.toContain("SearXNG");
+  });
+
+  it("asks Claude once across a run's searches when it refuses the request, and says so once", async () => {
+    const pork = await page("carolina", recipePage("Carolina Pulled Pork"));
+    const searxng = await searxngOf([
+      { title: "Carolina Pulled Pork Recipe", url: pork },
+    ]);
+    const asked = stubFetch({
+      claude: () =>
+        Response.json(
+          {
+            type: "error",
+            error: {
+              type: "invalid_request_error",
+              message: "web search is not enabled",
+            },
+          },
+          { status: 400 },
+        ),
+      rest: globalThis.fetch,
+    });
+    const { result, records } = await run(
+      { model: "claude" },
+      { autoApprove: false },
+      { sites: ["sallysbakingaddiction.com"] },
+    );
+    expect(result.stopReason).toBe("done");
+    /* Two searches at least (the site's, the open web's): one 400. */
+    expect(searxng.length).toBeGreaterThanOrEqual(2);
+    expect(asked.claude).toHaveLength(1);
+    expect(inspected(records)).toEqual([pork]);
+    expect(result.text.split("so I searched with SearXNG").length).toBe(2);
   });
 });

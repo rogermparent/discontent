@@ -2520,6 +2520,8 @@ export async function runOnline(run: IntentRun): Promise<{
   let searchesJudged = 0;
   let searchesPoor = 0;
   let searchFellBack = false;
+  /* Review 5: how many searches the search model ran in other words. */
+  let searchesRewritten = 0;
   const down = new Map<string, UnresponsiveEngine>();
   /* 58g (Dg1, Dg2): the rows that were plainly no recipe and those that
    * may be one, over every search; the junk by page (its site), and how
@@ -2562,10 +2564,16 @@ export async function runOnline(run: IntentRun): Promise<{
     if (rows.length > 0) searchesFound += 1;
     /* 63g (F15): Claude's search failed and SearXNG answered — said once. */
     const fellBack = isObject(found.raw) ? str(found.raw.fellBack) : undefined;
-    if (fellBack && !searchFellBack) {
+    /* Review 2: an empty answer asked of SearXNG too is no failure to say. */
+    const emptyFellBack =
+      isObject(found.raw) && found.raw.emptyFellBack === true;
+    if (fellBack && !emptyFellBack && !searchFellBack) {
       searchFellBack = true;
       notes.push(`${fellBack}, so I searched with SearXNG instead`);
     }
+    /* Review 5: the search model ran other words than the plan's. */
+    if (isObject(found.raw) && str(found.raw.asked)) searchesRewritten += 1;
+    const fromClaude = isObject(found.raw) && found.raw.backend === "claude";
     /* 63g (F15): a SearXNG answer that reads the query's first word only
      * (never a site's own search, nor Claude's). */
     if (
@@ -2608,7 +2616,16 @@ export async function runOnline(run: IntentRun): Promise<{
       const snippet = str(row.snippet);
       /* 58g (Dg1): plainly no recipe — a forum, a dictionary, a shop, or no
        * word of the food and none of cooking — is dropped here, unread. */
-      if (notRecipeHost(url) || junkResult({ title, url, snippet }, food)) {
+      /* 63g review 1: Claude's rows carry no snippet (the API gives none in
+       * clear), and a title alone often names the dish in other words
+       * ("Croquetas de Jamón" for ham croquettes): such a row is judged by
+       * its site and path only — the words check needs a snippet to be
+       * fair — and the page's own lines decide when it is read. */
+      const wordsToo = !(fromClaude && !snippet);
+      if (
+        notRecipeHost(url) ||
+        junkResult({ title, url, snippet }, wordsToo ? food : [])
+      ) {
         junkRows += 1;
         junk.set(sourceUrlKey(url) ?? url, hostOf(url) ?? url);
         continue;
@@ -3897,6 +3914,13 @@ export async function runOnline(run: IntentRun): Promise<{
   if (junk.size > 0) outcome.junk = junk.size;
   /* 63g (F15): half or more of the judged searches read a first word only:
    * said first among the notes (the answer shows four). */
+  if (searchesRewritten > 0) {
+    run.job.log.warn(
+      "web_search",
+      `${searchesRewritten} of ${searches} search quer${searchesRewritten === 1 ? "y was" : "ies were"} rewritten by Claude's search model (each step's \`asked\` says how)`,
+      { rewritten: searchesRewritten, searches },
+    );
+  }
   if (searchesPoor > 0 && searchesPoor * 2 >= searchesJudged) {
     outcome.searchPoor = searchesPoor;
     notes.unshift(poorSearchNote(searchesPoor, searchesJudged));

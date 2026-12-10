@@ -95,8 +95,12 @@ export interface SearchSpend extends AgentUsage {
 /** A plan search's answer: SearXNG's shape, and who answered. */
 export interface PlanSearchResult extends WebSearchResult {
   backend: SearchBackend;
-  /** Claude's search failed and SearXNG answered instead: why. */
+  /** Claude's search failed, or found nothing, and SearXNG answered: why. */
   fellBack?: string;
+  /** …and it was no failure: Claude's search answered, with no rows. */
+  emptyFellBack?: true;
+  /** The query the search model ran, when it is not the plan's (review 5). */
+  asked?: string;
   /** The Claude request's tokens and search, also when it then fell back. */
   spent?: SearchSpend;
 }
@@ -110,6 +114,26 @@ export interface ClaudeSearchOptions {
   timeoutMs?: number;
   /** SearXNG, when configured: the fallback, and later pages. */
   fallback?: WebSearchOptions & { searchUrl: string };
+}
+
+/**
+ * A run's breaker (review 3): how many Claude searches failed in a row,
+ * and — after a refused request or key (400, 401, 403), or
+ * `CLAUDE_SEARCH_MAX_FAILURES` in a row — why the rest of the run's
+ * searches go straight to SearXNG (or fail at once, without it).
+ */
+export interface ClaudeSearchState {
+  failures: number;
+  off?: string;
+}
+
+/** Failures in a row before the run stops asking Claude's search. */
+export const CLAUDE_SEARCH_MAX_FAILURES = 2;
+
+/** Whether two queries are one but for case and spacing. */
+function sameQuery(a: string, b: string): boolean {
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+  return flat(a) === flat(b);
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -222,18 +246,48 @@ export async function claudeWebSearch(
   input: { query: string; site?: string; page?: number },
   ctx: AgentToolContext,
   options: ClaudeSearchOptions,
+  state?: ClaudeSearchState,
 ): Promise<PlanSearchResult | ToolErrorObject> {
   const { fallback } = options;
   const searxng = async (
     fellBack?: string,
     spent?: SearchSpend,
+    empty = false,
   ): Promise<PlanSearchResult | ToolErrorObject> => {
     const answer = await webSearch(input, ctx, fallback!);
-    if ("error" in answer) return answer;
+    if ("error" in answer) {
+      /* Review 4: both failed — Claude's reason and its spend are kept. */
+      if (answer.error.code === "cancelled" || (!fellBack && !spent)) {
+        return answer;
+      }
+      /* Claude answered, with nothing: SearXNG failing too leaves that
+       * answer standing — an empty search, not a failed one. */
+      if (empty) {
+        return {
+          query: input.query,
+          results: [],
+          backend: "claude",
+          ...(spent ? { spent } : {}),
+        };
+      }
+      return toolError(
+        answer.error.code,
+        fellBack
+          ? `${fellBack}; SearXNG: ${answer.error.message}`
+          : answer.error.message,
+        {
+          ...(answer.error.status !== undefined
+            ? { status: answer.error.status }
+            : {}),
+          ...(spent ? { spent } : {}),
+        },
+      );
+    }
     return {
       ...answer,
       backend: "searxng",
       ...(fellBack ? { fellBack } : {}),
+      ...(empty ? { emptyFellBack: true as const } : {}),
       ...(spent ? { spent } : {}),
     };
   };
@@ -250,10 +304,17 @@ export async function claudeWebSearch(
   }
 
   const model = options.model ?? claudeSearchModel();
+  /* Review 3: Claude's search is off for the rest of the run. */
+  if (state?.off) {
+    if (fallback) return searxng(state.off);
+    return toolError("search_failed", state.off);
+  }
   const config: LlmConfig = { ...options.config, model };
   const started = Date.now();
   let spent: SearchSpend | undefined;
   let failed: string;
+  /* A failure no later search would get past: a refused request or key. */
+  let final = false;
   try {
     assertSecureClaude(config);
     const body = await postClaude(
@@ -274,6 +335,12 @@ export async function claudeWebSearch(
     };
     const read = readSearchBlocks(body.content, options.maxResults);
     if ("results" in read) {
+      if (state) state.failures = 0;
+      /* Review 5: the query Haiku ran, when it is not the plan's. */
+      const rewritten =
+        read.asked !== undefined && !sameQuery(read.asked, input.query)
+          ? read.asked
+          : undefined;
       ctx.job?.log.info(
         WEB_SEARCH_TOOL,
         `Claude's web search answered: ${read.results.length} result${read.results.length === 1 ? "" : "s"}`,
@@ -281,31 +348,69 @@ export async function claudeWebSearch(
           backend: "claude",
           model,
           results: read.results.length,
-          ...(read.asked && read.asked !== input.query
-            ? { asked: read.asked }
-            : {}),
+          ...(rewritten ? { asked: rewritten } : {}),
           inputTokens: usage.inputTokens,
           outputTokens: usage.outputTokens,
           webSearchRequests: usage.webSearchRequests,
           ...(cost !== undefined ? { costEstimateUsd: cost } : {}),
         },
       );
+      /* Review 2: nothing found — a preferred site Anthropic's index does
+       * not hold, or a query it has nothing for — is asked of SearXNG. */
+      if (read.results.length === 0 && fallback) {
+        const why = `Claude's web search found nothing for “${input.query}”${input.site ? ` on ${siteDomain(input.site)}` : ""}`;
+        ctx.job?.log.info(WEB_SEARCH_TOOL, `${why} — asking SearXNG too`, {
+          backend: "searxng",
+          model,
+          fellBack: true,
+          empty: true,
+        });
+        return searxng(why, spent, true);
+      }
       return {
         query: input.query,
         results: read.results,
         backend: "claude",
+        ...(rewritten ? { asked: rewritten } : {}),
         spent,
       };
     }
-    failed = errorWords(read.errorCode);
+    failed =
+      read.errorCode === "none" &&
+      typeof body.stop_reason === "string" &&
+      body.stop_reason !== "end_turn"
+        ? `${errorWords("none")} (it stopped with ${body.stop_reason})`
+        : errorWords(read.errorCode);
   } catch (error) {
     if (ctx.signal.aborted)
       return toolError("cancelled", "The run was stopped");
     if (!(error instanceof LlmError)) throw error;
     failed = error.message;
+    final =
+      error.kind === "unconfigured" ||
+      error.status === 400 ||
+      error.status === 401 ||
+      error.status === 403;
   }
   if (ctx.signal.aborted) return toolError("cancelled", "The run was stopped");
   const why = `Claude's web search failed: ${failed}`.slice(0, 300);
+  /* Review 3: a refused request or key, or two failures in a row, and the
+   * rest of the run's searches skip Claude — said once, here. */
+  if (state) {
+    state.failures += 1;
+    if (final || state.failures >= CLAUDE_SEARCH_MAX_FAILURES) {
+      state.off =
+        `Claude's web search is off for the rest of this run (${failed})`.slice(
+          0,
+          300,
+        );
+      ctx.job?.log.warn(WEB_SEARCH_TOOL, state.off, {
+        backend: fallback ? "searxng" : "claude",
+        model,
+        off: true,
+      });
+    }
+  }
   if (!fallback) {
     ctx.job?.log.warn(WEB_SEARCH_TOOL, why, { backend: "claude", model });
     return toolError("search_failed", why, spent ? { spent } : {});
@@ -320,9 +425,11 @@ export async function claudeWebSearch(
 
 /**
  * The plan's `web_search` on a Claude run: Anthropic's search, SearXNG
- * behind it when `fallback` is given.
+ * behind it when `fallback` is given. One tool is one run's: its breaker
+ * (`ClaudeSearchState`) lasts as long as it does.
  */
 export function claudeSearchTool(options: ClaudeSearchOptions): AgentTool {
+  const state: ClaudeSearchState = { failures: 0 };
   return {
     name: WEB_SEARCH_TOOL,
     description: DESCRIPTION,
@@ -338,6 +445,7 @@ export function claudeSearchTool(options: ClaudeSearchOptions): AgentTool {
         parsed.data as z.output<typeof CallSchema>,
         ctx,
         options,
+        state,
       );
     },
   };
