@@ -513,19 +513,17 @@ describe("the placement warning in an import (40a, Da2)", () => {
     });
   });
 
-  it("says stop it when it was loaded while VRAM was held and the card has room now", async () => {
+  it("a model loaded while VRAM was held is not used as it is: unloaded, loaded again and placed (63e)", async () => {
     await fakeDrm({
       card0: { used: 144_000_000 + 300_000_000, total: 8_573_157_376 },
     });
+    /* The stand-in lists the same 2% entry after the reload too, so the
+     * load is refused — on the GPU line, before anything is asked. (The
+     * "stale" wording itself is pinned in "words each cause" above.) */
     stubOllama({ size: 7_200_000_000, sizeVram: 144_000_000 });
-    const { surfaced, note } = await read(LOCAL);
-    expect(surfaced).toEqual([
-      'local model qwen3:8b ran 2% on the GPU — it was loaded while VRAM was held, and ~8.1 GB is free now; "ollama stop qwen3:8b" reloads it on the GPU (until then the rest runs on the CPU, many times slower)',
-    ]);
-    expect(note).toMatchObject({
-      msg: '2% GPU — loaded while VRAM was held; ~8.1 GB free now: "ollama stop qwen3:8b" reloads it on the GPU',
-      data: { cause: "stale", others: 300_000_000 },
-    });
+    await expect(read(LOCAL)).rejects.toThrow(
+      /qwen3:8b loaded only 2% on the GPU .* unloaded rather than run partly on the CPU/,
+    );
   });
 
   it("keeps the old wording for a card that cannot be the model's (an iGPU beside another vendor's)", async () => {
@@ -537,16 +535,14 @@ describe("the placement warning in an import (40a, Da2)", () => {
     expect(note?.data).not.toHaveProperty("cause");
   });
 
-  it("names another program, and how much it holds", async () => {
+  it("a model sitting partly on the CPU beside another program is refused with the numbers (63e)", async () => {
     await fakeDrm({
       card0: { used: 2_880_000_000 + 4_000_000_000, total: 8_573_157_376 },
     });
     stubOllama({ size: 7_200_000_000, sizeVram: 2_880_000_000 });
-    const { surfaced, note } = await read(LOCAL);
-    expect(surfaced).toEqual([
-      'local model qwen3:8b ran 40% on the GPU — another program holds ~4.0 GB of VRAM, and the rest runs on the CPU, many times slower; run "ollama stop qwen3:8b" once it frees',
-    ]);
-    expect(note?.data).toMatchObject({ cause: "other", others: 4_000_000_000 });
+    await expect(read(LOCAL)).rejects.toThrow(
+      /GPU has 4\.6 GB free \(another program holds ~4\.0 GB\), qwen3:8b needs ~/,
+    );
   });
 
   it("keeps the old wording with no counters, and for a model on another host", async () => {
