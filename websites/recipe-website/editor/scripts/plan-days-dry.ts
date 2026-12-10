@@ -251,7 +251,7 @@ async function main() {
       noRepeatDays: Math.min(7, read.days),
       seed,
       /* 63f: the kind-of-dish wishes ("fish twice"). */
-      kinds: planKindWishes(read.wishes),
+      kinds: planKindWishes(read.wishes, read),
     },
     pool,
   );
@@ -285,7 +285,7 @@ async function main() {
         dishes: asked.dishes,
       })),
       wishes: read.wishes.map((wish) => `${wish.text} (${wish.kind})`),
-      unjudged: dietWishes(read.wishes).map((wish) => wish.text),
+      unjudged: dietWishes(read.wishes, read).map((wish) => wish.text),
     },
     targets,
     pool: poolByRole,

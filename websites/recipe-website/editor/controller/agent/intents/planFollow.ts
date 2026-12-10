@@ -30,6 +30,7 @@ import { fold } from "recipe-website-common/util/fold";
 import {
   DEFAULT_SLOTS,
   MEALS_PER_COOK_MAX,
+  kindWishCovers,
   planDays,
   slotRoles,
   type DaysInput,
@@ -39,6 +40,11 @@ import {
   type PlanPin,
   type PoolDish,
 } from "recipe-website-common/util/planDays";
+import {
+  dishKinds,
+  kindFamily,
+  readPlanKind,
+} from "recipe-website-common/util/planKinds";
 import type { SavedPlan } from "../held";
 import {
   activeWishes,
@@ -134,11 +140,19 @@ export function planWishChanges(
   const added: string[] = [];
   for (const text of read.wishes) {
     const words = readWish(text);
+    /* 63f: kind wishes of one family are one subject: "fish 3 times"
+     * replaces "fish twice". */
+    const kind = readPlanKind(text);
+    const families = new Set((kind?.kinds ?? []).map(kindFamily));
+    const sameKind = (wish: Wish) =>
+      (readPlanKind(wish.text)?.kinds ?? []).some((each) =>
+        families.has(kindFamily(each)),
+      );
     const old = before.find(
       (wish) =>
         !drops.has(wish.id) &&
         !replaced.has(wish.id) &&
-        sameSubject(wish, words),
+        (kind ? sameKind(wish) : sameSubject(wish, words)),
     );
     if (old) {
       if (wishKey(old.text) !== wishKey(text)) replaced.set(old.id, text);
@@ -542,8 +556,46 @@ export async function runPlanFollowUp(
     };
   }
 
+  /* 63f: "one more fish dinner" is one past the fish dinners the plan
+   * cooks now, counted on the recipes' own tags. */
+  const asked = [...read.wishes];
+  if (read.kindMore.length > 0) {
+    const tagged = new Map(
+      (await readAllRecipeRows(run.ctx)).map((row) => [row.slug, row]),
+    );
+    for (const text of read.kindMore) {
+      const kind = readPlanKind(text);
+      if (!kind) continue;
+      const cooked = new Set<string>();
+      for (const day of before.days) {
+        for (const meal of day.meals) {
+          if (!kindWishCovers(kind, meal.meal)) continue;
+          for (const dish of meal.dishes) {
+            const row = tagged.get(dish.slug);
+            if (!dish.cook || !row) continue;
+            if (kind.part !== "any" && dish.part === "side") continue;
+            const kinds = dishKinds({
+              name: row.name,
+              ...(row.tags ? { tags: row.tags } : {}),
+            });
+            if (kind.kinds.some((each) => kinds.includes(each))) {
+              cooked.add(dish.slug);
+            }
+          }
+        }
+      }
+      const count = cooked.size + 1;
+      asked.push(
+        kind.meal
+          ? `${count} ${kind.label} ${kind.meal}s`
+          : `${kind.label} ${count} time${count === 1 ? "" : "s"}`,
+      );
+    }
+  }
   /* The wishes: as given (Run again), else the follow-up's merged in. */
-  const wishes = given ? [...given] : planWishChanges(before.wishes, read);
+  const wishes = given
+    ? [...given]
+    : planWishChanges(before.wishes, { ...read, wishes: asked });
   const active = activeWishes(wishes);
   const shape = structureFrom(
     basis,
@@ -714,7 +766,7 @@ export async function runPlanFollowUp(
 
   /* A new must diet judges the kept dishes: one it rules out is planned
    * again (59c: a nice one only weighs the meals planned again). */
-  const newDiets = dietWishes(active).filter(
+  const newDiets = dietWishes(active, shape).filter(
     (wish) =>
       wish.kind !== "nice" &&
       !activeWishes(before.wishes).some(
@@ -735,7 +787,7 @@ export async function runPlanFollowUp(
   const pool = await dietPool(
     run,
     pool3.pool,
-    dietWishes(active),
+    dietWishes(active, shape),
     seed,
     new Set([
       ...pins.flatMap(pinSlugs),
@@ -778,6 +830,7 @@ export async function runPlanFollowUp(
     ...only,
   ];
 
+  const kindsNow = planKindWishes(active, shape);
   const input = (pinned: PlanPin[], iterations?: number): DaysInput => ({
     days: shape.days,
     start: basis.start,
@@ -797,13 +850,61 @@ export async function runPlanFollowUp(
     seed,
     nice: niceDiets(active),
     /* 63f: the kind-of-dish wishes, counted over kept meals too. */
-    kinds: planKindWishes(active),
+    kinds: kindsNow,
     pinned,
     exclude: [...out],
     only: allOnly,
     skip: skips,
     ...(iterations !== undefined ? { iterations } : {}),
   });
+  /* 63f: a kind wish that is new, changed or newly a must, and short
+   * with the kept meals, frees as many of them as it is short — a meal of
+   * leftovers first, then a cook nothing eats from, then a cook and the
+   * meals eating it; never one the follow-up placed, a component's, or one
+   * that counts toward it. (A kind wish as it was frees nothing: what the
+   * collection couldn't meet before, it can't now.) */
+  const earlierWishes = activeWishes(before.wishes);
+  const changedKinds = kindsNow.filter((wish) => {
+    if (wish.kind === "nice") return false;
+    const now = active.find((each) => each.id === wish.id);
+    return !earlierWishes.some(
+      (old) =>
+        wishKey(old.text) === wishKey(wish.text) && old.kind === now?.kind,
+    );
+  });
+  if (changedKinds.length > 0) {
+    const trial = planDays(input(pins, 0), pool);
+    for (const wish of changedKinds) {
+      const report = trial.kinds?.find((each) => each.id === wish.id);
+      if (!report || report.ok) continue;
+      let need = (report.wanted ?? report.of) - report.met;
+      const counted = new Set(report.cells.map(cellKey));
+      const eaters = (pin: PlanPin) =>
+        pins.filter((other) => {
+          const source = pinSource(other);
+          return source !== undefined && cellKey(source) === cellKey(pin);
+        });
+      const rank = (pin: PlanPin) =>
+        "leftoverOf" in pin.main ? 0 : eaters(pin).length === 0 ? 1 : 2;
+      const free = pins
+        .filter(
+          (pin) =>
+            kindWishCovers(wish, pin.meal) &&
+            !counted.has(cellKey(pin)) &&
+            !touched.has(cellKey(pin)) &&
+            !("user" in pin.main) &&
+            !("cook" in pin.main && pin.main.component === true),
+        )
+        .sort((a, b) => rank(a) - rank(b) || b.day - a.day);
+      for (const pin of free) {
+        if (need <= 0) break;
+        if (!pins.includes(pin)) continue;
+        const gone = new Set([cellKey(pin), ...eaters(pin).map(cellKey)]);
+        pins = pins.filter((each) => !gone.has(cellKey(each)));
+        need--;
+      }
+    }
+  }
   /* A changed target: a day that would miss it with its kept meals is
    * planned again (its component's cook stays). */
   /* 60a review: who set it (`by`) is no change to the target. */
@@ -839,7 +940,12 @@ export async function runPlanFollowUp(
     wishes,
     targets,
     unresolved: [],
-    assumed: [...heads, ...pool3.warnings, ...unweighedNiceWords(wishes)],
+    assumed: [
+      ...heads,
+      ...pool3.warnings,
+      ...unweighedNiceWords(wishes),
+      ...(plan.kindNotes ?? []),
+    ],
     basis: {
       ...basis,
       ...shape,

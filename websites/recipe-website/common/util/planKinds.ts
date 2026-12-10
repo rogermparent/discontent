@@ -19,7 +19,12 @@
  *   ("fish tacos twice", "fish on Friday", "no fish") is not a kind wish:
  *   it stays a dish, a placed dish or a diet as before.
  * - **Which part counts**: a main-ingredient kind is the meal's main; a
- *   vegetable kind (`vegetables`, `greens`, `salad`) its main or its side.
+ *   vegetable kind (`vegetables`, `greens`, `salad`) its main or side;
+ *   `vegetarian` its main and its side both.
+ * - **A quota counts different dinners**: "fish twice" is two fish cooks of
+ *   two different dishes — never one pot eaten again, nor one recipe cooked
+ *   twice. "Twice a week" is a week's, for each week of the plan; "once or
+ *   twice" asks one and hopes for two.
  *
  * Pure, and safe in the browser.
  */
@@ -34,12 +39,22 @@ export interface PlanKindRead {
   label: string;
   /** The kinds a dish may be (any of them). */
   kinds: string[];
-  /** A quota: at least this many meals. Absent: a weight over every meal. */
+  /**
+   * A quota: at least this many different dinners (cooks, not a pot eaten
+   * again). Absent: a weight over every meal.
+   */
   count?: number;
+  /** "Once or twice": this many is hoped for past `count` (nice to have). */
+  more?: number;
+  /** "Twice a week": `count` is a week's, for each week of the plan. */
+  perWeek?: true;
   /** The meal it is said of ("dinner"); absent: lunches and dinners. */
   meal?: string;
-  /** The meal's main, or its main or side (a vegetable kind). */
-  part: "main" | "any";
+  /**
+   * The meal's main; its main or side (a vegetable kind); or its main and
+   * its side both (vegetarian: a meat side is no vegetarian dinner).
+   */
+  part: "main" | "any" | "all";
 }
 
 interface KindWord {
@@ -156,10 +171,23 @@ const numberOf = (word: string): number =>
         ? 3
         : NUMBERS[word];
 
-/** "Twice", "3 times", "on two nights". */
+/**
+ * "Twice", "3 times", "1 time", "on two nights" — never "for 5 days", which
+ * is the plan's span.
+ */
 const TIMES = new RegExp(
-  `\\b(once|twice|thrice)\\b|\\b(?:on )?(${SOME}|${NUMBER}) (times|nights|evenings|days)\\b`,
+  `\\b(once|twice|thrice)\\b|\\b(?:on )?(${SOME}|${NUMBER}) (times?|nights|evenings)\\b`,
 );
+/** "Once or twice", "two or three times": the lower is asked, the upper hoped for. */
+const TIMES_RANGE = new RegExp(
+  `\\b(once|twice|${NUMBER}) or (twice|thrice|${NUMBER})(?: (times|nights|evenings))?\\b`,
+);
+const ADVERBS: Readonly<Record<string, number>> = {
+  once: 1,
+  twice: 2,
+  thrice: 3,
+};
+const timesOf = (word: string): number => ADVERBS[word] ?? numberOf(word);
 /** How much, with no number: a weight. */
 const AMOUNT =
   /\b(?:lots of|lots|a lot of|plenty of|plenty|loads of|tons of|more|extra|mostly|mainly|heavy on|big on|as much|as many|many)\b/;
@@ -167,9 +195,15 @@ const MEAL = /\b(dinners?|suppers?|nights?|lunch(?:es)?|breakfasts?)\b/;
 const DISH = /\b(?:meals?|dish(?:es)?|mains?|recipes?)\b/g;
 const COUNT = new RegExp(`\\b(${SOME}|${NUMBER})\\b`);
 const ARTICLE = /\b(?:a|an)\b/;
-/** A span the quota is over, said with it ("twice a week"). */
-const PER_SPAN =
-  /\b(?:(?:a|per|each|every|this|next|that|in the|during the|over the|for the) week|(?:this|next) week's)\b/g;
+/** "Twice a week": a week's quota, for each week of the plan. */
+const PER_WEEK = /\b(?:(?:a|per|each|every) week|weekly)\b/;
+/** A span said with the wish ("this week", "for two weeks"): the plan's own. */
+const PER_SPAN = new RegExp(
+  `\\b(?:(?:this|next|that|in the|during the|over the|for the) week|(?:this|next) week's|for (?:${NUMBER}|a couple of|a few) weeks)\\b`,
+  "g",
+);
+/** "A few more vegetables": how much, said softly — no number. */
+const SOFT = /\b(?:a few|a little|a bit|some|several|even|much|way|far)\b/g;
 /** Words that say nothing of the kind. */
 const FILLER =
   /\b(?:with|and|or|the|of|some|include|including|includes|i|we|i'd|we'd|id|want|would|like|love|to|have|eat|please|on|in|it|for|also|too|at least|at minimum|make|makes|sure|there|is|are|be|should|as|possible|based|that|them|us|me|get|need|needs|try|let's|lets|do|kind|sort|type)\b/g;
@@ -218,7 +252,9 @@ export function readPlanKind(
       before.index + before[0].length,
       matches[i].index,
     );
-    if (!/^\s*(?:,|\/|or|and|and\/or)\s*$/.test(between)) return undefined;
+    /* "Or" joins kinds; "and" names a dish ("pork and beans") or two
+     * wishes ("beans and greens"), never one either-kind wish. */
+    if (!/^\s*(?:\/|or)\s*$/.test(between)) return undefined;
   }
   const kinds: string[] = [];
   for (const match of matches) {
@@ -232,24 +268,37 @@ export function readPlanKind(
     .slice(first.index, last.index + last[0].length)
     .replace(/\s*\/\s*/g, " or ");
   let rest = `${words.slice(0, first.index)} ${words.slice(last.index + last[0].length)}`;
-  rest = rest.replace(PER_SPAN, " ");
+  const perWeek = PER_WEEK.test(rest);
+  rest = rest.replace(PER_WEEK, " ").replace(PER_SPAN, " ");
 
   let count: number | undefined;
+  let more: number | undefined;
   let counted = false;
-  const times = TIMES.exec(rest);
-  if (times) {
-    count = times[1]
-      ? { once: 1, twice: 2, thrice: 3 }[times[1] as "once"]
-      : numberOf(times[2]);
+  let nights = false;
+  const range = TIMES_RANGE.exec(rest);
+  const times = range ? null : TIMES.exec(rest);
+  if (range) {
+    const low = timesOf(range[1]);
+    const high = timesOf(range[2]);
+    count = Math.min(low, high);
+    if (high > low) more = high - low;
     counted = true;
+    nights = range[3] === "nights" || range[3] === "evenings";
+    rest = rest.replace(range[0], " ");
+  } else if (times) {
+    count = times[1] ? ADVERBS[times[1]] : numberOf(times[2]);
+    counted = true;
+    nights = times[3] === "nights" || times[3] === "evenings";
     rest = rest.replace(times[0], " ");
   }
   const amount = AMOUNT.exec(rest);
   if (amount) rest = rest.replace(amount[0], " ");
+  /* "A few more vegetables" is how much, not three. */
+  if (amount && !counted) rest = rest.replace(SOFT, " ");
   const mealWord = MEAL.exec(rest);
   const meal = mealWord
     ? MEAL_OF[mealWord[1].replace(/s$/, "")]
-    : times?.[3] === "nights" || times?.[3] === "evenings"
+    : nights
       ? "dinner"
       : undefined;
   if (mealWord) rest = rest.replace(mealWord[0], " ");
@@ -281,8 +330,14 @@ export function readPlanKind(
     label,
     kinds,
     ...(count !== undefined ? { count: Math.min(14, Math.floor(count)) } : {}),
+    ...(count !== undefined && more ? { more } : {}),
+    ...(count !== undefined && perWeek ? { perWeek: true as const } : {}),
     ...(meal ? { meal } : {}),
-    part: kinds.every((kind) => ANY_PART.has(kind)) ? "any" : "main",
+    part: kinds.every((kind) => ANY_PART.has(kind))
+      ? "any"
+      : kinds.includes("vegetarian")
+        ? "all"
+        : "main",
   };
 }
 
@@ -293,9 +348,12 @@ export function readPlanKind(
  * isn't met.
  */
 export function kindReportLine(kind: PlanKindReport): string {
+  const meals = (n: number) =>
+    n === 1 ? kind.meal : kind.meal === "lunch" ? "lunches" : `${kind.meal}s`;
+  /* A wish over a meal the plan has none of. */
+  if (kind.of === 0) return `${kind.text}: the plan has no ${meals(2)}`;
   const total = kind.wanted ?? kind.of;
   const where = kind.where.length > 0 ? ` (${kind.where.join(", ")})` : "";
-  const meals = (n: number) => `${kind.meal}${n === 1 ? "" : "s"}`;
   /* More than a quota asked: "2 dinners, asked for 1". */
   const count =
     kind.met > total

@@ -68,7 +68,9 @@
  * polish also try the dishes of a wished kind past their first
  * `GREEDY_CANDIDATES`; and each wish comes back counted (`DaysPlan.kinds`:
  * "fish: 2 of 2 dinners"), a short one as a shortfall (must) or a wish not
- * met (nice). A dish that keeps poorly (`PoolDish.fresh`: fish and seafood)
+ * met (nice). A quota counts different dishes cooked — never a pot eaten
+ * again, nor one recipe cooked twice — so "fish twice" with one fish recipe
+ * is said short, not met by a repeat. A dish that keeps poorly (`PoolDish.fresh`: fish and seafood)
  * is cooked for one meal, never as leftovers.
  *
  * **Shortfalls** come back as words, never hidden (D9): a day under or
@@ -130,10 +132,14 @@ export interface PlanNiceWish {
 /**
  * 63f: a kind-of-dish wish over the plan's meals ("fish twice", "a bean or
  * lentil dinner", "lots of greens"; `planKinds.ts` reads the words). With a
- * `count`, a quota: at least that many of its meals are of the kind. With
- * none, a weight: every one of its meals is asked to be. Its meals are the
- * `meal` named, else the lunches and dinners. A meal is of the kind when
- * its main is (`PoolDish.kinds`) — or, for `part: "any"`, its side.
+ * `count`, a quota: at least that many **different dishes of the kind are
+ * cooked** at its meals — a pot eaten again is one, and so is one recipe
+ * cooked twice (`sameDish`). With none, a weight: every one of its meals is
+ * asked to be of the kind. Its meals are the `meal` named (`kindWishCovers`:
+ * a breakfast wish covers brunch), else the lunches and dinners (eggs: the
+ * breakfasts too). A meal is of the kind when its main is (`PoolDish.kinds`)
+ * — or, for `part: "any"`, its side; for `part: "all"` (vegetarian), its
+ * main and its side both.
  */
 export interface PlanKindWish {
   /** The wish's id. */
@@ -145,10 +151,27 @@ export interface PlanKindWish {
   /** The kinds a dish may be (any of them). */
   kinds: string[];
   count?: number;
+  /** "Once or twice": this many more than `count` are hoped for (weighed as nice). */
+  more?: number;
   meal?: string;
-  part: "main" | "any";
+  part: "main" | "any" | "all";
   /** Must (absent): a miss costs `KIND_SHORT_COST` a meal and is a shortfall; nice: weighed. */
   kind?: "must" | "nice";
+}
+
+/** 63f: is the meal `meal` ("Dinner", "brunch") one of kind wish `wish`'s? */
+export function kindWishCovers(
+  wish: Pick<PlanKindWish, "meal" | "kinds">,
+  meal: string,
+): boolean {
+  const name = meal.toLowerCase();
+  const roles = slotRoles(meal);
+  if (wish.meal) {
+    return name === wish.meal || roles.includes(wish.meal as PlanRole);
+  }
+  const main = name === "lunch" || roles.includes("dinner");
+  /* "Eggs twice" may be a breakfast. */
+  return main || (wish.kinds.includes("eggs") && roles.includes("breakfast"));
 }
 
 /** 63f: how a kind wish came out, for the answer ("fish: 2 of 2 dinners"). */
@@ -156,15 +179,20 @@ export interface PlanKindReport {
   id: string;
   text: string;
   label: string;
-  /** Its meals that are of the kind. */
+  /**
+   * A quota: the different dishes of the kind cooked at its meals. A
+   * weight: its meals that are of the kind.
+   */
   met: number;
+  /** The meals that count (a follow-up keeps them, and frees others). */
+  cells: PlanCell[];
   /** A quota's number (held to the meals there are); absent for a weight. */
   wanted?: number;
   /** How many meals it is over. */
   of: number;
   /** "dinner", or "meal" when it is over lunches and dinners. */
   meal: string;
-  /** Where it is met ("Mon", "Thu lunch"). */
+  /** Where it is met ("Mon", "Thu lunch"; "Mon 14" past a week). */
   where: string[];
   kind: "must" | "nice";
   /** Met: a quota reached; a weight on at least half its meals (a must: all). */
@@ -366,6 +394,8 @@ export interface DaysPlan {
   unmet?: string[];
   /** 63f: each kind-of-dish wish, met or not ("fish: 2 of 2 dinners"). */
   kinds?: PlanKindReport[];
+  /** 63f: what the count took as said (a dish counted toward two wishes). */
+  kindNotes?: string[];
   score: number;
   /** 59c: how many runs the planner made (`PLAN_RESTARTS`, stopped when clean). */
   runs?: number;
@@ -779,8 +809,20 @@ function capOf(ctx: Ctx, index: number): number {
   const entry = slot.main;
   const dish =
     entry && entry.kind !== "leftover" ? ctx.pool.get(entry.slug) : undefined;
-  /* 63f: fish and seafood are cooked for the meal that eats them. */
-  if (dish?.fresh) return 1;
+  /* 63f: fish and seafood are cooked for the meal that eats them — but a
+   * meal kept from an earlier plan that eats one is that plan's history,
+   * never a cost on every score. */
+  if (dish?.fresh) {
+    return (
+      1 +
+      ctx.slots.filter(
+        (other) =>
+          other.pinned &&
+          other.main?.kind === "leftover" &&
+          other.main.of === index,
+      ).length
+    );
+  }
   if (!isBatchMeal(slot)) return mainCookCap(ctx.input, dish);
   if (!dish?.batch) return 1;
   return Math.max(
@@ -833,47 +875,78 @@ function mealCosts(ctx: Ctx, index: number): number {
   return total;
 }
 
-/** 63f: the slots a kind wish is over: its meal's, else the lunches and dinners. */
+/** 63f: the slots a kind wish is over (`kindWishCovers`). */
 function kindSlots(ctx: Ctx, wish: PlanKindWish): number[] {
   const out: number[] = [];
   ctx.slots.forEach((slot, index) => {
-    if (
-      wish.meal
-        ? slot.meal.toLowerCase() === wish.meal ||
-          (wish.meal === "dinner" && slot.roles.includes("dinner"))
-        : isMainMeal(slot)
-    ) {
-      out.push(index);
-    }
+    if (kindWishCovers(wish, slot.meal)) out.push(index);
   });
   return out;
 }
 
-/** 63f: is slot `index`'s meal of kind wish `k` — its main, or (`part: "any"`) its side? */
+/**
+ * 63f: is slot `index`'s meal of kind wish `k` — its main; or (`part:
+ * "any"`) its side; or (`part: "all"`) its main and its side both?
+ */
 function slotIsKind(ctx: Ctx, index: number, k: number): boolean {
+  const part = ctx.input.kinds?.[k].part;
   const main = mainSlug(ctx, index);
-  if (main && ctx.kindHas.get(main)?.[k]) return true;
-  if (ctx.input.kinds?.[k].part !== "any") return false;
   const side = ctx.slots[index].side;
-  return side !== undefined && ctx.kindHas.get(side)?.[k] === true;
+  const mainIs = main !== undefined && ctx.kindHas.get(main)?.[k] === true;
+  const sideIs = side !== undefined && ctx.kindHas.get(side)?.[k] === true;
+  if (part === "all") return mainIs && (side === undefined || sideIs);
+  return mainIs || (part === "any" && sideIs);
 }
 
-/** 63f: a kind wish's meals of the kind, and how many it wants. */
+/**
+ * 63f: what a kind wish has, and what it wants. A weight: its meals of the
+ * kind, of all its meals. A quota: the meals where a dish of the kind is
+ * **cooked** that no earlier one cooked (by `sameDish`) — leftovers and a
+ * recipe cooked again add nothing — of its number (`hoped`: with "once or
+ * twice"'s second).
+ */
 function kindCount(
   ctx: Ctx,
   k: number,
   over: readonly number[],
-): { met: number[]; wanted: number } {
+): { met: number[]; wanted: number; hoped: number } {
   const wish = ctx.input.kinds![k];
-  const met = over.filter(
-    (index) => ctx.slots[index].main !== undefined && slotIsKind(ctx, index, k),
-  );
+  if (wish.count === undefined) {
+    const met = over.filter(
+      (index) =>
+        ctx.slots[index].main !== undefined && slotIsKind(ctx, index, k),
+    );
+    return { met, wanted: over.length, hoped: over.length };
+  }
+  const seen = new Set<string>();
+  const fresh = (slug: string | undefined): boolean => {
+    if (!slug || !ctx.kindHas.get(slug)?.[k]) return false;
+    const key = ctx.keys.get(slug) ?? slug;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  };
+  const met: number[] = [];
+  for (const index of over) {
+    const slot = ctx.slots[index];
+    const entry = slot.main;
+    if (!entry) continue;
+    let hit = false;
+    if (entry.kind !== "leftover") {
+      hit =
+        wish.part === "all"
+          ? slotIsKind(ctx, index, k) && fresh(entry.slug)
+          : fresh(entry.slug);
+    }
+    /* A side is cooked for its meal, whatever the main. */
+    if (!hit && wish.part === "any") hit = fresh(slot.side);
+    if (hit) met.push(index);
+  }
+  const wanted = Math.min(wish.count, over.length);
   return {
     met,
-    wanted:
-      wish.count !== undefined
-        ? Math.min(wish.count, over.length)
-        : over.length,
+    wanted,
+    hoped: Math.min(wish.count + (wish.more ?? 0), over.length),
   };
 }
 
@@ -891,9 +964,8 @@ function kindCosts(ctx: Ctx): number {
   const overs = kindOvers(ctx);
   let total = 0;
   kinds.forEach((wish, k) => {
-    const { met, wanted } = kindCount(ctx, k, overs[k]);
+    const { met, wanted, hoped } = kindCount(ctx, k, overs[k]);
     const short = Math.max(0, wanted - met.length);
-    if (short === 0) return;
     total +=
       short *
       (wish.kind !== "nice"
@@ -901,6 +973,9 @@ function kindCosts(ctx: Ctx): number {
         : wish.count !== undefined
           ? KIND_NICE_SHORT_COST
           : KIND_WEIGHT_COST);
+    /* "Once or twice": the second is weighed, never held. */
+    total +=
+      KIND_NICE_SHORT_COST * Math.max(0, hoped - Math.max(wanted, met.length));
   });
   return total;
 }
@@ -2142,14 +2217,27 @@ function render(
     ).size;
     const names = [...slugs].map(nameOf).join(", ");
     const come = slugs.size === 1 ? "comes" : "come";
+    /* 63f: a must kind wish over every meal may be why ("mostly
+     * vegetarian" held with two vegetarian mains). */
+    const held = (input.kinds ?? []).find(
+      (wish, k) =>
+        wish.kind !== "nice" &&
+        wish.count === undefined &&
+        [...slugs].some((slug) => ctx.kindHas.get(slug)?.[k]),
+    );
     shortfalls.push(
       size < slotsOf(meal)
         ? `Only ${size} ${meal} recipe${size === 1 ? "" : "s"} to choose from${input.targets.length > 0 ? " that can be counted" : ""}, so ${names} ${come} back.`
-        : `${names} ${come} back within ${input.noRepeatDays} days: ${slugs.size === 1 ? "it fits" : "they fit"} the targets better than the other ${meal} recipes.`,
+        : held
+          ? `${names} ${come} back within ${input.noRepeatDays} days, to hold “${held.text}”.`
+          : `${names} ${come} back within ${input.noRepeatDays} days: ${slugs.size === 1 ? "it fits" : "they fit"} the targets better than the other ${meal} recipes.`,
     );
   }
   /* 63f: each kind-of-dish wish, counted over its meals and said. */
   const kinds: PlanKindReport[] = [];
+  const kindNotes: string[] = [];
+  /* Each dish a quota counted, and the wishes it counted toward. */
+  const countedFor = new Map<string, string[]>();
   (input.kinds ?? []).forEach((wish, k) => {
     const over = kindOvers(ctx)[k];
     const { met, wanted } = kindCount(ctx, k, over);
@@ -2158,23 +2246,31 @@ function render(
     const mealWord = wish.meal ?? (names.size === 1 ? [...names][0] : "meal");
     const where = met.map((index) => {
       const slot = slots[index];
-      const weekday = dayDate(input.start, slot.day).weekday;
-      return mealWord === "meal"
-        ? `${weekday} ${slot.meal.toLowerCase()}`
-        : weekday;
+      const { weekday, date } = dayDate(input.start, slot.day);
+      /* Past a week a weekday comes twice: "Mon 14". */
+      const day =
+        input.days > 7 ? `${weekday} ${Number(date.slice(8))}` : weekday;
+      return mealWord === "meal" ? `${day} ${slot.meal.toLowerCase()}` : day;
     });
     const must = wish.kind !== "nice";
     const quota = wish.count !== undefined;
-    const ok = quota
-      ? met.length >= wanted
-      : must
-        ? met.length >= over.length
-        : met.length * 2 >= over.length;
+    /* A wish over a meal the plan has none of is not met: it is said. */
+    const ok =
+      over.length > 0 &&
+      (quota
+        ? met.length >= wanted
+        : must
+          ? met.length >= over.length
+          : met.length * 2 >= over.length);
     kinds.push({
       id: wish.id,
       text: wish.text,
       label: wish.label,
       met: met.length,
+      cells: met.map((index) => ({
+        day: slots[index].day,
+        meal: slots[index].meal,
+      })),
       ...(quota ? { wanted } : {}),
       of: over.length,
       meal: mealWord,
@@ -2182,7 +2278,25 @@ function render(
       kind: must ? "must" : "nice",
       ok,
     });
-    const plural = (n: number) => `${mealWord}${n === 1 ? "" : "s"}`;
+    if (quota) {
+      for (const index of met) {
+        const main = slots[index].main;
+        const slug =
+          main && main.kind !== "leftover" && ctx.kindHas.get(main.slug)?.[k]
+            ? main.slug
+            : slots[index].side;
+        if (!slug) continue;
+        countedFor.set(slug, [...(countedFor.get(slug) ?? []), wish.text]);
+      }
+    }
+    const plural = (n: number) =>
+      n === 1 ? mealWord : mealWord === "lunch" ? "lunches" : `${mealWord}s`;
+    if (over.length === 0) {
+      (must ? shortfalls : unmet).push(
+        `“${wish.text}”${must ? "" : " (nice to have)"}: the plan has no ${plural(2)}.`,
+      );
+      return;
+    }
     if (quota && wish.count! > over.length) {
       shortfalls.push(
         `“${wish.text}”: the plan has only ${over.length} ${plural(over.length)}, so it is held to ${over.length}.`,
@@ -2196,11 +2310,12 @@ function render(
         ...(wish.part === "any" ? (["side"] as PlanRole[]) : []),
       ]),
     );
+    /* Different dishes: two recipes of one dish are one (`sameDish`). */
     const fitting = new Set(
       [...roles].flatMap((role) =>
         pools[role]
           .filter((dish) => ctx.kindHas.get(dish.slug)?.[k])
-          .map((dish) => dish.slug),
+          .map((dish) => keyOf(dish.slug)),
       ),
     ).size;
     const from = `your ${mealWord} recipes${wish.part === "any" ? " and sides" : ""}`;
@@ -2215,12 +2330,19 @@ function render(
       `“${wish.text}”${must ? "" : " (nice to have)"}: only ${met.length} of ${total} ${plural(total)}.${thin}`,
     );
   });
+  for (const [slug, texts] of countedFor) {
+    if (texts.length < 2) continue;
+    kindNotes.push(
+      `${nameOf(slug)} counts toward ${texts.map((text) => `“${text}”`).join(" and ")}.`,
+    );
+  }
   return {
     days,
     cooks,
     shortfalls: [...new Set(shortfalls)],
     ...(unmet.length > 0 ? { unmet: [...new Set(unmet)] } : {}),
     ...(kinds.length > 0 ? { kinds } : {}),
+    ...(kindNotes.length > 0 ? { kindNotes } : {}),
     score: Math.round(finalScore * 1000) / 1000,
   };
 }

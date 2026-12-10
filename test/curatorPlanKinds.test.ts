@@ -24,6 +24,7 @@ import {
 import type { AgentIntentChoice } from "../websites/recipe-website/editor/controller/agent/intents/guess";
 import type { PlanOutcome } from "../websites/recipe-website/editor/controller/agent/intents/plan";
 import {
+  daysAssumed,
   dietWishes,
   isDaysAsk,
   kindClauses,
@@ -34,7 +35,12 @@ import {
 } from "../websites/recipe-website/editor/controller/agent/intents/planDays";
 import { makeWish } from "../websites/recipe-website/editor/controller/agent/wishes";
 import {
+  planWishChanges,
+  readPlanFollow,
+} from "../websites/recipe-website/editor/controller/agent/intents/planFollow";
+import {
   KIND_SHORT_COST,
+  kindWishCovers,
   planDays,
   type DaysInput,
   type PlanKindWish,
@@ -149,10 +155,17 @@ describe("a kind-of-dish wish's words (63f)", () => {
     expect(readPlanKind("plenty of leafy greens")).toMatchObject({
       kinds: ["greens"],
     });
+    /* Vegetarian is the main and its side both. */
     expect(readPlanKind("mostly vegetarian")).toEqual({
       label: "vegetarian",
       kinds: ["vegetarian"],
-      part: "main",
+      part: "all",
+    });
+    /* "A few more vegetables" is how much, not three. */
+    expect(readPlanKind("a few more vegetables")).toEqual({
+      label: "vegetables",
+      kinds: ["vegetables"],
+      part: "any",
     });
   });
 
@@ -478,7 +491,9 @@ describe("the planner's kind-of-dish wishes (63f)", () => {
     expect(kindReportLine(must.kinds![0])).toBe(
       "fish twice: 0 of 2 dinners — short",
     );
-    /* One fish recipe: a must cooks it twice, and says it comes back. */
+    /* One fish recipe (review 3): "twice" is two different dinners, so
+     * it is cooked once and the wish is said short — never met by cooking
+     * the one recipe twice. */
     const one = planDays({ ...DINNERS, kinds: [FISH_TWICE] }, [
       ...pool,
       dish("fish-0", ["dinner", "lunch"], 250, {
@@ -487,12 +502,15 @@ describe("the planner's kind-of-dish wishes (63f)", () => {
       }),
     ]);
     expect(one.kinds).toEqual([
-      expect.objectContaining({ met: 2, wanted: 2, ok: true }),
+      expect.objectContaining({ met: 1, wanted: 2, ok: false }),
     ]);
     expect(
-      dinnersOf(one).filter(({ main }) => main.slug === "fish-0" && main.cook),
-    ).toHaveLength(2);
-    expect(one.shortfalls.join(" ")).toMatch(/fish 0 comes back/);
+      dinnersOf(one).filter(({ main }) => main.slug === "fish-0"),
+    ).toHaveLength(1);
+    expect(one.shortfalls).toContain(
+      "“fish twice”: only 1 of 2 dinners. Only 1 of your dinner recipes counts as fish.",
+    );
+    expect(one.shortfalls.join(" ")).not.toMatch(/comes back/);
     expect(must.score).toBeGreaterThanOrEqual(KIND_SHORT_COST);
     const nice = planDays(
       { ...DINNERS, kinds: [{ ...FISH_TWICE, kind: "nice" }] },
@@ -537,7 +555,7 @@ describe("the planner's kind-of-dish wishes (63f)", () => {
     );
   });
 
-  it("takes a wished kind's dish the bank can't count, and counts leftovers of a bean dinner", () => {
+  it("takes a wished kind's dish the bank can't count, and counts different dinners, never a pot eaten again", () => {
     const pool = meatHeavyPool().map((each) =>
       each.slug.startsWith("fish-")
         ? { ...each, counted: false, coverage: 0.2 }
@@ -552,17 +570,28 @@ describe("the planner's kind-of-dish wishes (63f)", () => {
     expect(
       dinnersOf(none).some(({ main }) => main.slug.startsWith("fish-")),
     ).toBe(false);
-    /* "Beans three times" may be one pot eaten again: a meal counts, not a cook. */
-    const beans = planDays(
-      {
-        ...DINNERS,
-        kinds: [{ ...A_BEAN_DINNER, text: "beans 3 times", count: 3 }],
-      },
-      meatHeavyPool(),
-    );
+    /* "Beans three times" is three different bean dinners (review 7): a
+     * pot eaten again is one. */
+    const threeBeans = [{ ...A_BEAN_DINNER, text: "beans 3 times", count: 3 }];
+    const beans = planDays({ ...DINNERS, kinds: threeBeans }, meatHeavyPool());
     expect(beans.kinds).toEqual([
       expect.objectContaining({ met: 3, wanted: 3, ok: true }),
     ]);
+    const cooked = dinnersOf(beans)
+      .filter(({ main }) => main.slug.startsWith("beans-") && main.cook)
+      .map(({ main }) => main.slug);
+    expect(new Set(cooked).size).toBe(3);
+    /* Two bean recipes: two of three, and why. */
+    const two = planDays(
+      { ...DINNERS, kinds: threeBeans },
+      meatHeavyPool().filter((each) => each.slug !== "beans-2"),
+    );
+    expect(two.kinds).toEqual([
+      expect.objectContaining({ met: 2, wanted: 3, ok: false }),
+    ]);
+    expect(two.shortfalls).toContain(
+      "“beans 3 times”: only 2 of 3 dinners. Only 2 of your dinner recipes count as bean or lentil.",
+    );
   });
 
   it("counts over lunches and dinners when no meal is said", () => {
@@ -582,6 +611,340 @@ describe("the planner's kind-of-dish wishes (63f)", () => {
     ]);
     expect(plan.kinds![0].met).toBeGreaterThanOrEqual(2);
     expect(plan.kinds![0].where.join(" ")).toMatch(/\b(lunch|dinner)\b/);
+  });
+});
+
+describe("review of #26: the words, the count and the meals (63f)", () => {
+  it("reads a week's quota for each week, and a two-week span (review 2)", () => {
+    expect(readPlanKind("fish twice a week")).toEqual({
+      label: "fish",
+      kinds: ["seafood"],
+      count: 2,
+      perWeek: true,
+      part: "main",
+    });
+    for (const ask of [
+      "Plan dinners: twice a week fish for two weeks",
+      "Plan dinners for two weeks with fish twice a week",
+    ]) {
+      expect(isDaysAsk(ask), ask).toBe(true);
+      const read = readDaysWords(ask, WEDNESDAY);
+      expect(read, ask).toMatchObject({
+        days: 14,
+        start: "2026-12-14",
+        slots: ["dinner"],
+      });
+      /* Two a week over two weeks is four. */
+      expect(planKindWishes(read.wishes, read), ask).toEqual([
+        expect.objectContaining({ kinds: ["seafood"], count: 4 }),
+      ]);
+    }
+    /* One week: two. */
+    const week = readDaysWords(
+      "Plan dinners for next week with fish twice a week",
+      WEDNESDAY,
+    );
+    expect(planKindWishes(week.wishes, week)).toEqual([
+      expect.objectContaining({ count: 2 }),
+    ]);
+    /* Past a week a weekday comes twice: the count says the date. */
+    const plan = planDays(
+      {
+        ...DINNERS,
+        days: 14,
+        kinds: [{ ...FISH_TWICE, text: "fish twice a week", count: 4 }],
+      },
+      meatHeavyPool(),
+    );
+    expect(plan.kinds).toEqual([
+      expect.objectContaining({ met: 4, wanted: 4, of: 14, ok: true }),
+    ]);
+    for (const where of plan.kinds![0].where) {
+      expect(where).toMatch(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}$/);
+    }
+    expect(new Set(plan.kinds![0].where).size).toBe(4);
+  });
+
+  it("never reads “X and Y” as one either-kind wish, nor a span as a count (reviews 5, 6)", () => {
+    for (const text of [
+      "pork and beans",
+      "chicken and noodles",
+      "beans and greens",
+      "shrimp and pasta",
+      "lots of beans and greens",
+      "chicken for 5 days",
+      "fish for 3 days",
+    ]) {
+      expect(readPlanKind(text), text).toBeUndefined();
+      expect(readPlanKind(text, { bare: true }), text).toBeUndefined();
+    }
+    /* "Or" and "/" still join kinds. */
+    expect(readPlanKind("fish / seafood twice")).toMatchObject({
+      label: "fish or seafood",
+      kinds: ["seafood"],
+      count: 2,
+    });
+    /* "Chicken for 5 days" is the plan's span, and no wish. */
+    const span = readDaysWords(
+      "plan my dinners with chicken for 5 days",
+      WEDNESDAY,
+    );
+    expect(span.days).toBe(5);
+    expect(span.wishes).toEqual([]);
+    /* A model's dish of two kinds, and a narrower dish named alone, are
+     * dishes to find — the salmon counts toward "fish twice" once placed —
+     * while its "fish" is the wish, not a dish. */
+    const settled = settleDaysRead(
+      readDaysWords("Plan my week with fish twice", WEDNESDAY),
+      {
+        wishes: [],
+        dishes: [
+          { name: "the salmon", day: "", meal: "" },
+          { name: "pork and beans", day: "", meal: "" },
+          { name: "fish", day: "", meal: "" },
+          { name: "shrimp and pasta", day: "", meal: "dinner" },
+        ],
+        component: "",
+      },
+    );
+    expect(settled.dishes.map((each) => each.name)).toEqual([
+      "the salmon",
+      "pork and beans",
+      "shrimp and pasta",
+    ]);
+    expect(settled.wishes.map((wish) => wish.text)).toEqual(["fish twice"]);
+  });
+
+  it("reads “1 time”, “once or twice”, and eggs at breakfast (review 9)", () => {
+    expect(readPlanKind("fish 1 time")).toMatchObject({ count: 1 });
+    expect(readPlanKind("fish once or twice")).toEqual({
+      label: "fish",
+      kinds: ["seafood"],
+      count: 1,
+      more: 1,
+      part: "main",
+    });
+    expect(readPlanKind("one or two fish dinners")).toMatchObject({
+      count: 1,
+      more: 1,
+      meal: "dinner",
+    });
+    /* One is held; the second is weighed, never a shortfall. */
+    const plan = planDays(
+      {
+        ...DINNERS,
+        kinds: [
+          { ...FISH_TWICE, text: "fish once or twice", count: 1, more: 1 },
+        ],
+      },
+      meatHeavyPool(),
+    );
+    expect(plan.kinds).toEqual([
+      expect.objectContaining({ wanted: 1, ok: true }),
+    ]);
+    expect(plan.kinds![0].met).toBeGreaterThanOrEqual(1);
+    expect(plan.shortfalls.join(" ")).not.toMatch(/fish/);
+    /* Which meals a wish is over. */
+    const eggs = { kinds: ["eggs"] };
+    expect(kindWishCovers(eggs, "Breakfast")).toBe(true);
+    expect(kindWishCovers(eggs, "dinner")).toBe(true);
+    expect(kindWishCovers(eggs, "snack")).toBe(false);
+    expect(kindWishCovers({ kinds: ["seafood"] }, "breakfast")).toBe(false);
+    expect(kindWishCovers({ kinds: ["seafood"] }, "Lunch")).toBe(true);
+    /* A breakfast wish covers brunch; a dinner wish, supper. */
+    expect(
+      kindWishCovers({ meal: "breakfast", kinds: ["eggs"] }, "brunch"),
+    ).toBe(true);
+    expect(
+      kindWishCovers({ meal: "dinner", kinds: ["seafood"] }, "supper"),
+    ).toBe(true);
+    expect(kindWishCovers({ meal: "lunch", kinds: ["salad"] }, "dinner")).toBe(
+      false,
+    );
+  });
+
+  it("says a wish over a meal the plan has none of, never “0 of 0” met (review 8)", () => {
+    const read = readDaysWords(
+      "dinners next week with a salad for lunch",
+      WEDNESDAY,
+    );
+    expect(read.slots).toEqual(["dinner"]);
+    const kinds = planKindWishes(read.wishes, read);
+    expect(kinds).toEqual([
+      expect.objectContaining({ kinds: ["salad"], count: 1, meal: "lunch" }),
+    ]);
+    const plan = planDays({ ...DINNERS, kinds }, meatHeavyPool());
+    expect(plan.kinds).toEqual([
+      expect.objectContaining({ met: 0, of: 0, ok: false }),
+    ]);
+    expect(plan.shortfalls).toContain(
+      "“a salad for lunch”: the plan has no lunches.",
+    );
+    expect(kindReportLine(plan.kinds![0])).toBe(
+      "a salad for lunch: the plan has no lunches",
+    );
+  });
+
+  it("counts a vegetarian dinner only with a vegetarian side, and a dish of two kinds toward both, said (reviews 4, 7)", () => {
+    const pool = [
+      ...meatHeavyPool().map((each) =>
+        each.slug.startsWith("greens-")
+          ? { ...each, kinds: [...(each.kinds ?? []), "vegetarian"] }
+          : each,
+      ),
+      /* A heavy side with meat: what a light bean main would take for its
+       * calories alone. */
+      dish("bacon-potatoes", ["side"], 380),
+    ];
+    const plan = planDays(
+      {
+        ...DINNERS,
+        kinds: [
+          {
+            id: "w6",
+            text: "a vegetarian dinner",
+            label: "vegetarian",
+            kinds: ["vegetarian"],
+            count: 1,
+            meal: "dinner",
+            part: "all",
+          },
+        ],
+      },
+      pool,
+    );
+    expect(plan.kinds).toEqual([
+      expect.objectContaining({ met: 1, wanted: 1, ok: true }),
+    ]);
+    const cell = plan.kinds![0].cells[0];
+    const { main, side } = dinnersOf(plan)[cell.day - 1];
+    expect(main.slug).toMatch(/^beans-/);
+    expect(side === undefined || side.slug.startsWith("greens-")).toBe(true);
+    /* One dish that is both fish and beans meets both quotas, and the
+     * plan says it counted it twice. */
+    const both = planDays(
+      {
+        ...DINNERS,
+        kinds: [{ ...FISH_TWICE, text: "fish once", count: 1 }, A_BEAN_DINNER],
+      },
+      [
+        ...meatHeavyPool().filter((each) => each.slug.startsWith("meat-")),
+        dish("shrimp-and-beans", ["dinner", "lunch"], 640, {
+          kinds: ["seafood", "beans"],
+          fresh: true,
+        }),
+      ],
+    );
+    expect(both.kinds!.every((kind) => kind.ok)).toBe(true);
+    expect(both.kindNotes).toEqual([
+      "shrimp and beans counts toward “fish once” and “a bean or lentil dinner”.",
+    ]);
+  });
+
+  it("holds a must quota beside a must calorie target (review 10)", () => {
+    const plan = planDays(
+      {
+        ...DINNERS,
+        targets: [{ ...DINNERS.targets[0], kind: "must", by: undefined }],
+        kinds: [FISH_TWICE],
+      },
+      meatHeavyPool(),
+    );
+    expect(plan.kinds).toEqual([
+      expect.objectContaining({ met: 2, wanted: 2, ok: true }),
+    ]);
+  });
+
+  it("says fish eaten again under a cook budget, and costs a kept fish leftover nothing (reviews 7, 10)", () => {
+    const fishOnly = meatHeavyPool().filter(
+      (each) =>
+        !each.slug.startsWith("meat-") && !each.slug.startsWith("beans-"),
+    );
+    const read = readDaysWords(
+      "plan 4 dinners this week for 2, cook only 2 times, with fish twice",
+      WEDNESDAY,
+    );
+    expect(read).toMatchObject({ days: 4, cookBudget: 2, slots: ["dinner"] });
+    const plan = planDays(
+      {
+        ...DINNERS,
+        days: 4,
+        noRepeatDays: 4,
+        cookBudget: 2,
+        kinds: planKindWishes(read.wishes, read),
+      },
+      fishOnly,
+    );
+    /* Two cooks over four dinners: fish is eaten again, and it is said. */
+    const left = dinnersOf(plan).filter(({ main }) => main.from && !main.cook);
+    expect(left.length).toBeGreaterThanOrEqual(1);
+    expect(plan.kinds).toEqual([
+      expect.objectContaining({ met: 2, wanted: 2, ok: true }),
+    ]);
+    const assumed = daysAssumed(read, plan, fishOnly, []);
+    expect(assumed.join("\n")).toMatch(
+      /Fish and seafood keep poorly, but your cook budget has some eaten again as leftovers: fish \d \(\w{3}\)/,
+    );
+    expect(assumed.join("\n")).not.toMatch(/never as leftovers/);
+    /* A plan saved before 63f with a fish leftover: kept as it was, and
+     * scored as the same plan of a dish that keeps — no standing cost. */
+    const kept = (fresh: boolean) =>
+      planDays(
+        {
+          ...DINNERS,
+          pinned: [
+            { day: 1, meal: "dinner", main: { cook: "fish-0" } },
+            {
+              day: 2,
+              meal: "dinner",
+              main: { leftoverOf: { day: 1, meal: "dinner" } },
+            },
+          ],
+        },
+        meatHeavyPool().map((each) => {
+          if (each.slug !== "fish-0" || fresh) return each;
+          const { fresh: _fresh, ...rest } = each;
+          return rest;
+        }),
+      );
+    const withFresh = kept(true);
+    expect(dinnersOf(withFresh)[1].main).toMatchObject({ slug: "fish-0" });
+    expect(dinnersOf(withFresh)[1].main.cook).toBeUndefined();
+    expect(withFresh.score).toBe(kept(false).score);
+  });
+
+  it("reads a follow-up's kind wishes, one family one subject (review 1)", () => {
+    const wishes = readDaysWords(ROGERS, WEDNESDAY).wishes;
+    const plan = { wishes, targets: [], days: [], cooks: [] } as never;
+    expect(readPlanFollow("make it fish twice", plan).wishes).toEqual([
+      "fish twice",
+    ]);
+    expect(readPlanFollow("add a vegetarian dinner", plan).wishes).toEqual([
+      "a vegetarian dinner",
+    ]);
+    expect(readPlanFollow("one more fish dinner", plan)).toMatchObject({
+      wishes: [],
+      kindMore: ["a fish dinner"],
+      unread: [],
+    });
+    /* As before. */
+    expect(readPlanFollow("no fish", plan).wishes).toEqual(["no fish"]);
+    /* "Fish 3 times" replaces "fish twice"; "salmon once" is fish too. */
+    for (const text of ["fish 3 times", "salmon once"]) {
+      const merged = planWishChanges(wishes, { wishes: [text], drops: [] });
+      const live = merged.filter((wish) => wish.state !== "proposed-drop");
+      expect(live.map((wish) => wish.text).sort(), text).toEqual(
+        ["a bean or lentil dinner", "lots of greens", text].sort(),
+      );
+      expect(
+        live.find((wish) => wish.text === text),
+        text,
+      ).toMatchObject({
+        state: "proposed-change",
+        was: "fish twice",
+        kind: "must",
+      });
+    }
   });
 });
 
@@ -699,17 +1062,23 @@ describe("the days mode reads kind-of-dish wishes (63f)", () => {
 
   it("keeps the plan's own shape, and leaves a diet and a named dish as they were", () => {
     /* The first clause counts the plan's meals: five days of dinners
-     * (De18) — and all five of the kind, by the recipes' tags. */
+     * (De18). Vegetarian over every one of them is the plan's diet, for
+     * the judge, as before 63f (review 4: sides too) — not a tag quota. */
     const five = readDaysWords("five vegetarian dinners this week", WEDNESDAY);
     expect(five).toMatchObject({ days: 5, slots: ["dinner"] });
-    expect(planKindWishes(five.wishes)).toEqual([
-      expect.objectContaining({
-        kinds: ["vegetarian"],
-        count: 5,
-        meal: "dinner",
-      }),
+    expect(planKindWishes(five.wishes, five)).toEqual([]);
+    expect(dietWishes(five.wishes, five).map((wish) => wish.text)).toEqual([
+      "five vegetarian dinners this week",
     ]);
-    expect(dietWishes(five.wishes)).toEqual([]);
+    /* One vegetarian dinner of seven is a quota: its main and side both. */
+    const veg = readDaysWords(
+      "Plan my week with a vegetarian dinner",
+      WEDNESDAY,
+    );
+    expect(planKindWishes(veg.wishes, veg)).toEqual([
+      expect.objectContaining({ kinds: ["vegetarian"], count: 1, part: "all" }),
+    ]);
+    expect(dietWishes(veg.wishes, veg)).toEqual([]);
     /* A diet said alone is the judge's, as before. */
     const diet = readDaysWords("Plan my week: vegetarian, no fish", WEDNESDAY);
     expect(planKindWishes(diet.wishes)).toEqual([]);
@@ -746,7 +1115,7 @@ describe("the days mode reads kind-of-dish wishes (63f)", () => {
       ],
       component: "",
     });
-    expect(plain.dishes.map((each) => each.name)).toEqual([]);
+    expect(plain.dishes.map((each) => each.name)).toEqual(["salmon"]);
     expect(plain.wishes.map((wish) => [wish.text, wish.kind])).toEqual([
       ["fish twice", "must"],
       ["a bean or lentil dinner", "must"],
@@ -787,10 +1156,31 @@ afterEach(async () => {
 });
 
 /** The stand-in: the days read's answer; a judge call is a failure here. */
-function standIn(answer: Record<string, unknown>) {
+function standIn(
+  answer: Record<string, unknown>,
+  judge?: (slug: string) => boolean,
+) {
   const calls: ChatJsonRequest[] = [];
   const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
     calls.push(request);
+    if (request.schemaName === "recipe_judge" && judge) {
+      const slugs = [...request.user.matchAll(/^## (\S+)$/gm)].map(
+        (match) => match[1],
+      );
+      return {
+        data: {
+          verdicts: slugs.map((slug) => ({
+            slug,
+            why: "read",
+            verdict: judge(slug) ? "fit" : "no",
+          })),
+        },
+        model: "qwen3.5:9b",
+        durationMs: 2,
+        promptTokens: 50,
+        outputTokens: 10,
+      };
+    }
     if (request.schemaName !== "intent_plan_days") {
       throw new Error(`no stand-in answer for ${request.schemaName}`);
     }
@@ -810,7 +1200,11 @@ async function run(
   intent: AgentIntentChoice,
   chat: ReturnType<typeof standIn>["chat"],
   extra: Partial<AgentJobSpec> = {},
-): Promise<{ result: AgentJobResult; records: TranscriptRecord[] }> {
+): Promise<{
+  job: string;
+  result: AgentJobResult;
+  records: TranscriptRecord[];
+}> {
   const spec: AgentJobSpec = {
     kind: "agent",
     contentDirectory,
@@ -839,8 +1233,11 @@ async function run(
   );
   const text = (await readTranscriptText(dir, outcome.job)) ?? "";
   return {
+    job: outcome.job,
     result: outcome.result as AgentJobResult,
-    records: transcriptRecords(text),
+    records: transcriptRecords(text).filter(
+      (record) => record.job === outcome.job,
+    ),
   };
 }
 
@@ -1053,6 +1450,138 @@ describe("plan: kind-of-dish wishes end to end (63f, case z8's shape)", () => {
       "“tofu twice”: only 0 of 2 dinners. None of your dinner recipes counts as tofu.",
     );
     expect(result.text).toContain("- tofu twice: 0 of 2 dinners — short");
+  });
+});
+
+describe("review of #26: a follow-up holds the kind wishes (63f, review 1)", () => {
+  const fishDays = (outcome: PlanOutcome) =>
+    outcome
+      .days!.days.filter((day) =>
+        day.meals[0].dishes.some(
+          (each) =>
+            each.part === "main" &&
+            each.cook !== undefined &&
+            TAGS[each.slug]?.includes("seafood"),
+        ),
+      )
+      .map((day) => day.day);
+  const mainOn = (outcome: PlanOutcome, day: number) =>
+    outcome
+      .days!.days.find((each) => each.day === day)!
+      .meals[0].dishes.find((each) => each.part === "main")!;
+
+  it("frees enough kept meals for a quota the follow-up adds", async () => {
+    await seedCollection();
+    /* The judge keeps fish out of the first plan ("no fish" is a diet). */
+    const { chat } = standIn(
+      { wishes: [], dishes: [], component: "" },
+      (slug) => !TAGS[slug]?.includes("seafood"),
+    );
+    const first = await run(
+      "plan dinners for next week for 2, no fish",
+      "plan",
+      chat,
+    );
+    const before = first.result.outcome as PlanOutcome;
+    expect(fishDays(before)).toEqual([]);
+    /* The page's follow-up: its words, the run, no intent. The diet is
+     * taken off and a quota put on. */
+    const follow = await run(
+      "drop no fish, and make it fish twice",
+      undefined,
+      chat,
+      { continues: first.job },
+    );
+    expect(follow.result.stopReason).toBe("done");
+    expect(follow.result.intent).toMatchObject({ id: "plan", by: "follow-up" });
+    const after = follow.result.outcome as PlanOutcome;
+    expect(after.days!.kinds).toEqual([
+      expect.objectContaining({ text: "fish twice", met: 2, ok: true }),
+    ]);
+    expect(fishDays(after)).toHaveLength(2);
+    /* Only what the quota needed was planned again: the two fish nights,
+     * and a meal that ate from one of them. */
+    const changed = before.days!.days.filter(
+      (day) => mainOn(before, day.day).slug !== mainOn(after, day.day).slug,
+    );
+    expect(changed.length).toBeGreaterThanOrEqual(2);
+    expect(changed.length).toBeLessThanOrEqual(4);
+    expect(follow.result.text).toMatch(/- fish twice: 2 of 2 dinners \(/);
+  });
+
+  it("keeps the fish nights when the quota grows, counts one more, and holds it through a swap", async () => {
+    await seedCollection();
+    const { chat } = standIn({ wishes: [], dishes: [], component: "" });
+    const first = await run(ROGERS, "plan", chat);
+    const before = first.result.outcome as PlanOutcome;
+    const nights = fishDays(before);
+    expect(nights).toHaveLength(2);
+    const fishOf = (outcome: PlanOutcome, days: number[]) =>
+      days.map((day) => mainOn(outcome, day).slug);
+
+    /* "Fish 3 times" replaces "fish twice": the two nights stay, one more
+     * is planned (the collection has three fish recipes). */
+    const three = await run("fish 3 times", undefined, chat, {
+      continues: first.job,
+    });
+    const grown = three.result.outcome as PlanOutcome;
+    expect(
+      grown.days!.wishes.find((wish) => wish.text === "fish 3 times"),
+    ).toMatchObject({ state: "proposed-change", was: "fish twice" });
+    expect(
+      grown.days!.wishes.some(
+        (wish) => wish.text === "fish twice" && wish.state !== "proposed-drop",
+      ),
+    ).toBe(false);
+    expect(
+      grown.days!.kinds!.find((kind) => kind.label === "fish"),
+    ).toMatchObject({
+      text: "fish 3 times",
+      met: 3,
+      wanted: 3,
+      ok: true,
+    });
+    expect(fishOf(grown, nights)).toEqual(fishOf(before, nights));
+    expect(fishDays(grown)).toHaveLength(3);
+
+    /* "One more fish dinner" is one past the two the plan cooks. */
+    const more = await run("one more fish dinner", undefined, chat, {
+      continues: first.job,
+    });
+    const oneMore = more.result.outcome as PlanOutcome;
+    expect(
+      oneMore.days!.kinds!.find((kind) => kind.label === "fish"),
+    ).toMatchObject({
+      text: "3 fish dinners",
+      met: 3,
+      wanted: 3,
+      ok: true,
+    });
+    expect(fishOf(oneMore, nights)).toEqual(fishOf(before, nights));
+
+    /* Swapping a fish night out: the quota still holds, with another fish
+     * dish there or on another night. */
+    const weekday = before.days!.days.find(
+      (day) => day.day === nights[0],
+    )!.weekday;
+    const swap = await run(`Swap ${weekday}'s dinner`, undefined, chat, {
+      continues: first.job,
+    });
+    const swapped = swap.result.outcome as PlanOutcome;
+    expect(mainOn(swapped, nights[0]).slug).not.toBe(
+      mainOn(before, nights[0]).slug,
+    );
+    expect(
+      swapped.days!.kinds!.find((kind) => kind.label === "fish"),
+    ).toMatchObject({
+      text: "fish twice",
+      met: 2,
+      ok: true,
+    });
+    /* The other fish night is as it was. */
+    expect(mainOn(swapped, nights[1]).slug).toBe(
+      mainOn(before, nights[1]).slug,
+    );
   });
 });
 

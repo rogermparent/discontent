@@ -45,6 +45,7 @@ import {
   PLAN_DAYS_MAX,
   amountWords,
   dayDate,
+  kindWishCovers,
   planDays,
   type DaysInput,
   type DaysPlan,
@@ -69,6 +70,7 @@ import {
   kindFamily,
   kindReportLine,
   readPlanKind,
+  type PlanKindRead,
 } from "recipe-website-common/util/planKinds";
 import { getRecipe, readAllRecipeRows } from "../../curation/recipes";
 import { getGroup } from "../../curation/groups";
@@ -115,7 +117,7 @@ const WEEKDAY_NAMES = [
 ];
 
 const SPAN_WORDS =
-  /\b(?:(?:my|a|the|this|next|whole|full|coming) week|weekly|week of|weekdays?|work ?week|weekend|(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen)[- ]days?)\b/;
+  /\b(?:(?:my|a|the|this|next|whole|full|coming) week|weekly|week of|weekdays?|work ?week|weekend|(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen)[- ]days?|(?:2|two|a couple of|the next two|next two) weeks)\b/;
 const TARGET_WORDS =
   /\b(?:k?cals?|calories|protein|carbs?|carbohydrates?|fib(?:er|re)|sodium|saturated fat|sat fat|added sugars?)\b/;
 const SLOT_WORDS =
@@ -398,23 +400,58 @@ function withoutClauses(text: string, clauses: readonly string[]): string {
   return out;
 }
 
+/** The plan's shape a kind wish is counted over. */
+export type KindShape = Pick<DaysRead, "days" | "slots">;
+
+/** 63f: a quota's number over the plan: a week's ("twice a week") for each week. */
+function kindQuota(read: PlanKindRead, shape?: KindShape): number | undefined {
+  if (read.count === undefined) return undefined;
+  const weeks = read.perWeek && shape ? Math.ceil(shape.days / 7) : 1;
+  return Math.min(PLAN_DAYS_MAX, read.count * weeks);
+}
+
+/**
+ * 63f: a vegetarian quota over every one of its meals ("five vegetarian
+ * dinners this week") is the plan's diet, as it was before kind wishes: the
+ * judge reads each dish, sides too — a tag on the main alone would let a
+ * bacon side through, and a tag quota inside the judge's pool would starve
+ * the plan. A smaller one ("a vegetarian dinner") stays a quota.
+ */
+export function kindIsDiet(text: string, shape?: KindShape): boolean {
+  const read = readPlanKind(text);
+  if (!read || !shape || !read.kinds.includes("vegetarian")) return false;
+  const count = kindQuota(read, shape);
+  if (count === undefined) return false;
+  const meals =
+    shape.days *
+    shape.slots.filter((slot) => kindWishCovers(read, slot)).length;
+  return meals > 0 && count >= meals;
+}
+
 /**
  * 63f: the wishes that are kind-of-dish wishes, as the planner takes them
  * (`DaysInput.kinds`): a quota or a weight over the meals, must unless its
- * chip is nice to have.
+ * chip is nice to have. `shape` (the plan's days and slots) turns a week's
+ * quota into the plan's and leaves out one that is the plan's diet
+ * (`kindIsDiet`).
  */
-export function planKindWishes(wishes: readonly Wish[]): PlanKindWish[] {
+export function planKindWishes(
+  wishes: readonly Wish[],
+  shape?: KindShape,
+): PlanKindWish[] {
   const out: PlanKindWish[] = [];
   for (const wish of wishes) {
     if (wish.state === "proposed-drop") continue;
     const read = readPlanKind(wish.text);
-    if (!read) continue;
+    if (!read || kindIsDiet(wish.text, shape)) continue;
+    const count = kindQuota(read, shape);
     out.push({
       id: wish.id,
       text: wish.text,
       label: read.label,
       kinds: read.kinds,
-      ...(read.count !== undefined ? { count: read.count } : {}),
+      ...(count !== undefined ? { count } : {}),
+      ...(read.more ? { more: read.more } : {}),
       ...(read.meal ? { meal: read.meal } : {}),
       part: read.part,
       ...(wish.kind === "nice" ? { kind: "nice" as const } : {}),
@@ -603,8 +640,15 @@ export function readDaysWords(
   /* "Five dinners", "3 high-protein lunches": that many days of that meal
    * (De18); "two meals a day" is the day's meals, not a count. */
   const count = MEALS_COUNT.exec(text);
+  /* 63f: "for two weeks" (read before a kind wish's words go: "fish twice
+   * a week for two weeks"). */
+  const fortnight =
+    /\b(?:2|two|a couple of|the next two|next two) weeks\b/.test(folded);
   if (span) days = numberOf(span[1]);
-  else if (count) days = numberOf(count[1]);
+  else if (fortnight) {
+    days = 14;
+    startWeekday = 1;
+  } else if (count) days = numberOf(count[1]);
   else if (/\bweekdays?\b|\bwork ?week\b/.test(text)) {
     days = 5;
     startWeekday = 1;
@@ -853,9 +897,10 @@ export function settleDaysRead(
   /* 63f: a "dish" that is a kind of dish ("bean or lentil dinner", "fish"
    * of "fish twice") is the ask's kind wish, never a dish to find by name:
    * left out when a wish of its family is read already, else — when its
-   * words are a kind and a meal, or several kinds — read as one meal of
-   * it. A bare kind with no such wish ("salmon") stays a dish, and so does
-   * one placed on a day. */
+   * words are a kind and a meal, or kinds joined by "or" — read as one
+   * meal of it. A bare kind with no such wish ("chicken"), a narrower one
+   * ("the salmon"), a dish of two kinds ("pork and beans") and one placed
+   * on a day stay dishes to find. */
   const families = new Set(
     planKindWishes(read.wishes).flatMap((wish) => wish.kinds.map(kindFamily)),
   );
@@ -884,7 +929,15 @@ export function settleDaysRead(
     const weekday =
       typeof entry.day === "string" ? weekdayIn(fold(entry.day)) : undefined;
     const asKind = readPlanKind(name, { bare: true });
-    if (asKind && weekday === undefined) {
+    /* A narrower dish named alone ("the salmon") is a dish to find: placed,
+     * it counts toward its family's quota; it is never dropped silently. */
+    const named =
+      asKind !== undefined &&
+      asKind.kinds.length === 1 &&
+      kindFamily(asKind.kinds[0]) !== asKind.kinds[0] &&
+      readPlanKind(name) === undefined &&
+      readPlanKind(`a ${name}`) === undefined;
+    if (asKind && !named && weekday === undefined) {
       if (asKind.kinds.some((kind) => families.has(kindFamily(kind)))) {
         continue;
       }
@@ -1051,14 +1104,16 @@ export function wishTargets(wishes: readonly Wish[]): PlanTarget[] {
 }
 
 /** The diet wishes the judge reads: diets, and an ingredient left out. */
-export function dietWishes(wishes: readonly Wish[]): Wish[] {
+export function dietWishes(wishes: readonly Wish[], shape?: KindShape): Wish[] {
   return wishes.filter(
     (wish) =>
       wish.state !== "proposed-drop" &&
-      /* 63f: "a vegetarian dinner" is one meal's kind, not the plan's diet. */
-      readPlanKind(wish.text) === undefined &&
-      (wish.about === "diet" ||
-        (wish.about === "ingredient" && wish.value?.op === "not")),
+      /* 63f: "a vegetarian dinner" is one meal's kind, not the plan's diet
+       * — but a vegetarian quota over every meal is (`kindIsDiet`). */
+      (kindIsDiet(wish.text, shape) ||
+        (readPlanKind(wish.text) === undefined &&
+          (wish.about === "diet" ||
+            (wish.about === "ingredient" && wish.value?.op === "not")))),
   );
 }
 
@@ -1915,11 +1970,35 @@ export function daysAssumed(
         .map((cook) => cook.name),
     ),
   ];
-  if (fresh.length > 0 && read.leftovers && read.cookBudget === undefined) {
+  /* Under a cook budget every cap is lifted: fish eaten again is said. */
+  const again = [
+    ...new Set(
+      plan.days.flatMap((day) =>
+        day.meals.flatMap((meal) =>
+          meal.dishes
+            .filter(
+              (dish) =>
+                dish.from !== undefined &&
+                dish.cook === undefined &&
+                pool.find((each) => each.slug === dish.slug)?.fresh,
+            )
+            .map((dish) => `${dish.name} (${day.weekday})`),
+        ),
+      ),
+    ),
+  ];
+  if (again.length > 0) {
+    assumed.push(
+      read.cookBudget !== undefined
+        ? `Fish and seafood keep poorly, but your cook budget has some eaten again as leftovers: ${again.join(", ")}.`
+        : `Fish and seafood keep poorly; these leftovers are kept from the plan before: ${again.join(", ")}.`,
+    );
+  } else if (fresh.length > 0 && read.leftovers) {
     assumed.push(
       `Fish and seafood are cooked for the meal that eats them, never as leftovers: ${fresh.join(", ")}.`,
     );
   }
+  assumed.push(...(plan.kindNotes ?? []));
   /* 59c (Dc2): an egg dish at dinner — said, since a main comes first. */
   const eggDinners = plan.days.flatMap((day) =>
     day.meals.flatMap((meal) =>
@@ -2122,7 +2201,7 @@ export async function runPlanDays(
   const pool = await dietPool(
     run,
     read3.pool,
-    dietWishes(read.wishes),
+    dietWishes(read.wishes, read),
     seed,
     new Set([...components.map((c) => c.slug), ...fixed.map((f) => f.slug)]),
   );
@@ -2147,7 +2226,7 @@ export async function runPlanDays(
     noRepeatDays: Math.min(7, read.days),
     seed,
     nice: niceDiets(read.wishes),
-    kinds: planKindWishes(read.wishes),
+    kinds: planKindWishes(read.wishes, read),
   };
   run.say(
     `Planning ${read.days} day${read.days === 1 ? "" : "s"}: ${read.slots.join(", ")}${read.weekendSlots ? `; ${read.weekendSlots.join(", ")} on weekends` : ""}.`,
