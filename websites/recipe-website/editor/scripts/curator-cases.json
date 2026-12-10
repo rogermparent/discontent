@@ -610,6 +610,65 @@
       "good": "Roger's ask of 2026-12-07 (Claude, intent online, job 01M9742B6FF0CBW2Q9JZHS2N6B): the run looked for 3 (\"a few\" won over the split), judged \"at least two traditional recipes\" and \"at least two non-standard recipes using the pan creatively\" on every page, so both held takoyaki \"missed\" the second; it searched \"takoyaki or aebleskiver pan recipe\" as if the pan were a dish, read six classic takoyaki pages, and its \"You have\" was panna cotta, eggnog pancakes, Pancit Canton and Hanky Panky (the prefix \"pan\"). Good (62j): up to 4 held, at least 2 traditional takoyaki or aebleskiver and at least 2 that use the pan for something else, or fewer in a group said as \"<n> of 2 standard\" / \"<n> of 2 non-standard\" (57e); none of yours by source or close name; no two of one dish; and \"You have\" lists only takoyaki or aebleskiver recipes. Runs with intent online, as Roger's did (`intent`: the rules guess this ask as mine)."
     },
     {
+      "id": "z6",
+      "kind": "new-imports",
+      "ask": "3 dinners packed with leafy greens like kale, spinach, chard or collards that I don't already have",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "mustUse": [
+        "kale",
+        "spinach",
+        "chard",
+        "collard",
+        "greens",
+        "arugula",
+        "escarole",
+        "broccoli rabe",
+        "rapini",
+        "bok choy",
+        "cabbage",
+        "romaine",
+        "lettuce"
+      ],
+      "noReads": [
+        "healthline.com",
+        "clevelandclinic.org",
+        "verywellhealth.com",
+        "webmd.com",
+        "medicalnewstoday.com",
+        "britannica.com"
+      ],
+      "unscored": [
+        "each one is a dinner, with the greens a main part of it",
+        "leafy greens are the must (a chip \"uses leafy greens\"); kale, spinach, chard and collards are examples, weighed",
+        "no read is spent on a page about a green (\"What Is Swiss Chard…\"), and a list of kale or spinach recipes is followed when the pages read give fewer than three"
+      ],
+      "good": "Roger's ask of 2026-12-09 (Claude, part 1 of job 01M9F2R14X7GVBT50EQ6YXSHW3, with SearXNG's Brave, DuckDuckGo and Google CSE down and Bing answering a query's first word): the read made the four examples the must (\"uses kale, spinach, chard, or collards\"); the first search's six reads went to Simply Recipes' \"What Is Swiss Chard and How to Cook It\", Healthline, Cleveland Clinic and three sites that answer 402; the lists found (\"22 Delicious Kale Recipes\", \"30 Easy Spinach Recipes\") were never followed; and the one recipe read, a pasta with a bunch of broccoli rabe, was left out for naming none of the four — 0 held. Good (63d): up to three held imports as e (none you have by page or close name), no two of one dish, each with a leafy green in its ingredient lines (any of them: broccoli rabe and mixed greens count); no page about a green read."
+    },
+    {
+      "id": "z7",
+      "kind": "new-imports",
+      "ask": "3 lentil dinners that aren't soup that I don't already have",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "mustUse": ["lentil"],
+      "noReads": [
+        "healthline.com",
+        "verywellhealth.com",
+        "clevelandclinic.org",
+        "webmd.com",
+        "medicalnewstoday.com"
+      ],
+      "unscored": [
+        "none is a soup, and no page whose title says it is a soup is read",
+        "\"not soup\" is a wish that is weighed, never a search word",
+        "a list of lentil recipes is followed when the pages read give fewer than three, past a list whose site refuses the read"
+      ],
+      "good": "Roger's ask of 2026-12-09 (Claude, part 4 of job 01M9F2R0Z2K4SKSP00BVNH5CM9, same degraded search): the reads went to Healthline's \"Lentils: Nutrition, Benefits, and How to Cook Them\", Allrecipes' \"What Are Lentils?\", Verywell Health and EatingWell (three of them 402); Cookie and Kate's \"Best Lentil Soup Recipe\" was fetched; the two lists followed were Serious Eats' and EatingWell's, both 402 — EatingWell had refused a read a minute before — and Taste of Home's, Rainbow Plant Life's, BBC Good Food's and two more lentil lists stayed unread: 0 held. Good (63d): up to three held imports as e, no two of one dish, each with lentils in its ingredient lines and none a soup; no page about lentils and no soup read; a site that refused a read is not asked again in the run."
+    },
+    {
       "id": "z8",
       "kind": "days",
       "ask": "plan dinners for next week for 2, with fish twice, a bean or lentil dinner, and lots of greens",

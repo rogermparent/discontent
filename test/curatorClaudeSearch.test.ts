@@ -1288,6 +1288,11 @@ describe("review: Claude's rows in the plan (63g)", () => {
         searchResponse([
           { url: bolitas, title: "Bolitas Crujientes de Jamón" },
           { url: MERRIAM, title: "CROQUETTE Definition & Meaning" },
+          /* 63d: an explainer title is dropped with no snippet too. */
+          {
+            url: "https://food.example.com/a/77",
+            title: "What Are Croquettes?",
+          },
         ]),
       rest: globalThis.fetch,
     });
@@ -1297,10 +1302,10 @@ describe("review: Claude's rows in the plan (63g)", () => {
       { subject: "ham croquettes" },
     );
     expect(result.stopReason).toBe("done");
-    /* Kept and read; the dictionary is still dropped by its site, unread. */
+    /* Kept and read; the dictionary (its site) and the explainer (its
+     * title) are still dropped, unread. */
     expect(inspected(records)).toEqual([bolitas]);
-    expect((result.outcome as OnlineOutcome).junk).toBe(1);
-    expect((result.outcome as OnlineOutcome).searchJunk).toBeUndefined();
+    expect((result.outcome as OnlineOutcome).junk).toBe(2);
   });
 
   it("still drops the same row from SearXNG, whose rows carry snippets to judge by", async () => {
