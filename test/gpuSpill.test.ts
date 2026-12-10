@@ -19,10 +19,13 @@ import {
   JSON_EXCERPT_CHARS,
   LlmError,
   RELOAD_HEADROOM_BYTES,
+  UNLOAD_WARNING_KIND,
   chatJson,
   checkGpuFit,
   gpuFullMessage,
+  onGpuLine,
   parseJsonAnswer,
+  watchLoadedModels,
   recordModelSize,
   recordedModelSize,
   resetModelSizes,
@@ -41,6 +44,14 @@ import {
   withChosenModel,
 } from "../websites/recipe-website/editor/controller/llm/agentContext";
 import { memoryJobLog } from "../websites/recipe-website/editor/controller/jobs/log";
+import { jobContext } from "../websites/recipe-website/editor/controller/jobs/context";
+import { chatTools } from "../websites/recipe-website/editor/controller/llm/tools";
+import {
+  laneState,
+  runningLane,
+  thisMachine,
+} from "../websites/recipe-website/editor/controller/llm/gpuLane";
+import os from "os";
 
 const MODEL_URL = "http://127.0.0.1:11434";
 const CLAUDE_URL = "https://api.anthropic.com/v1/messages";
@@ -139,7 +150,7 @@ describe("checkGpuFit: the transcription lane (63e)", () => {
   it("is this machine's lane only: a model on another host is not refused", async () => {
     expect(
       await checkGpuFit(
-        { ...LOCAL, url: "http://192.168.1.20:11434" },
+        { ...LOCAL, url: "http://gpu.lan:11434" },
         { probes: probes(lane), env: {} },
       ),
     ).toEqual({ verdict: "skip", why: "remote" });
@@ -226,22 +237,43 @@ interface Server {
   calls: ("local" | "claude")[];
 }
 
+/** A request that never answers: it rejects when its signal aborts. */
+function hung(init?: RequestInit): Promise<Response> {
+  return new Promise((_, reject) => {
+    const signal = init?.signal;
+    if (!signal) return;
+    if (signal.aborted) return reject(signal.reason);
+    signal.addEventListener("abort", () => reject(signal.reason), {
+      once: true,
+    });
+  });
+}
+
 /**
- * A stand-in Ollama with nothing loaded. A load (`/api/generate` with no
- * `keep_alive: 0`) runs `onLoad` and lists what it answers in `/api/ps`;
- * an unload empties it; `/api/chat` answers `chat`. And the Claude API.
+ * A stand-in Ollama with `loaded` in `/api/ps` (nothing, by default). A
+ * load (`/api/generate` with no `keep_alive: 0`) runs `onLoad` and lists
+ * what it answers; an unload takes the model out (unless `unloadSticks`);
+ * `/api/chat` answers `chat`. `hang` leaves the load or the chat
+ * unanswered until its signal aborts; `load: "unlisted"` answers the load
+ * and never lists the model. And the Claude API.
  */
 function stubServers({
   onLoad,
   load = "ok",
   chat = { done: true, message: { content: '{"ok":true}' } },
+  loaded: initial = [],
+  unloadSticks = false,
+  hang,
 }: {
   onLoad?: () => Promise<LoadedModel> | LoadedModel;
-  load?: "ok" | "fails";
+  load?: "ok" | "fails" | "unlisted";
   chat?: Record<string, unknown>;
+  loaded?: LoadedModel[];
+  unloadSticks?: boolean;
+  hang?: "load" | "chat";
 } = {}): Server {
   const server: Server = { paths: [], calls: [] };
-  let loaded: LoadedModel[] = [];
+  let loaded: LoadedModel[] = [...initial];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL, init?: RequestInit) => {
@@ -274,22 +306,41 @@ function stubServers({
       }
       if (where === "/api/generate") {
         const body = JSON.parse(String(init?.body)) as {
+          model?: string;
           keep_alive?: unknown;
           options?: { num_ctx?: number };
         };
         if (body.keep_alive === 0) {
-          server.paths.push("unload");
-          loaded = [];
+          server.paths.push(`unload ${body.model}`);
+          if (!unloadSticks) {
+            loaded = loaded.filter((entry) => entry.name !== body.model);
+          }
           return json({ done: true, done_reason: "unload" });
         }
         server.paths.push(`load@${body.options?.num_ctx}`);
+        if (hang === "load") {
+          loaded = [{ name: "qwen3:8b", ...SPILLED }];
+          return hung(init);
+        }
         if (load === "fails") return json({ error: "no" }, 500);
-        loaded = [{ name: "qwen3:8b", ...(await onLoad?.()) } as LoadedModel];
+        const landed = await onLoad?.();
+        if (load !== "unlisted") {
+          loaded = [
+            ...loaded.filter((entry) => entry.name !== "qwen3:8b"),
+            {
+              name: "qwen3:8b",
+              size: SEEN_8192,
+              size_vram: SEEN_8192,
+              ...landed,
+            },
+          ];
+        }
         return json({ done: true, done_reason: "load" });
       }
       if (where === "/api/chat") {
         server.paths.push(where);
         server.calls.push("local");
+        if (hang === "chat") return hung(init);
         return json(chat);
       }
       return json({}, 404);
@@ -350,7 +401,8 @@ describe("the transcription lane on the GPU line (63e)", () => {
       "the transcription lane is running (parakeet-cli), so qwen3:8b is not run beside it — GPU has 7.5 GB free (other programs hold ~1.1 GB), qwen3:8b needs ~6.2 GB",
     );
     expect(server.calls).toEqual([]);
-    expect(server.paths).toEqual(["/api/ps", "/api/tags"]);
+    /* The look, and — holding the line — what of ours is loaded: nothing. */
+    expect(server.paths).toEqual(["/api/ps", "/api/tags", "/api/ps"]);
   });
 
   it("refused where there is no card to read too (no counters)", async () => {
@@ -360,7 +412,7 @@ describe("the transcription lane on the GPU line (63e)", () => {
     expect((error as Error).message).toBe(
       "the transcription lane is running (parakeet-cli), so qwen3:8b is not run beside it",
     );
-    expect(server.paths).toEqual([]);
+    expect(server.paths).toEqual(["/api/ps"]);
   });
 
   it("a paused lane lets the call through", async () => {
@@ -445,8 +497,15 @@ describe("a load that does not land wholly on the GPU (63e, F11)", () => {
     expect((error as Error).message).toBe(
       "qwen3:8b loaded only 91% on the GPU (6.0 GB of 6.6 GB; another program holds ~2.4 GB of VRAM now) — unloaded rather than run partly on the CPU",
     );
-    /* The look, the load, where it landed, the unload — and no chat. */
-    expect(server.paths).toEqual(["/api/ps", "load@8192", "/api/ps", "unload"]);
+    /* The look, the load, where it landed, the unload and that it took —
+     * and no chat. */
+    expect(server.paths).toEqual([
+      "/api/ps",
+      "load@8192",
+      "/api/ps",
+      "unload qwen3:8b",
+      "/api/ps",
+    ]);
     expect(server.calls).toEqual([]);
     expect(lines.find((line) => line.step === "llm.gpu-check")?.msg).toMatch(
       /it fits$/,
@@ -492,7 +551,7 @@ describe("a load that does not land wholly on the GPU (63e, F11)", () => {
     expect(server.paths.filter((path) => path.startsWith("load"))).toEqual([
       "load@8192",
     ]);
-    expect(server.paths).toContain("unload");
+    expect(server.paths).toContain("unload qwen3:8b");
   });
 
   it("lands whole: the call goes ahead on the loaded model", async () => {
@@ -509,7 +568,7 @@ describe("a load that does not land wholly on the GPU (63e, F11)", () => {
       "/api/ps",
       "/api/chat",
     ]);
-    expect(server.paths).not.toContain("unload");
+    expect(server.paths).not.toContain("unload qwen3:8b");
     expect(
       lines.find((line) => line.step === "llm.load" && line.phase === "end"),
     ).toMatchObject({ ok: true, data: { gpu: 100 } });
@@ -529,7 +588,7 @@ describe("a load that does not land wholly on the GPU (63e, F11)", () => {
     const { result, lines } = await ask();
     expect(result.api).toBe("ollama");
     expect(server.calls).toEqual(["local"]);
-    expect(server.paths).not.toContain("unload");
+    expect(server.paths).not.toContain("unload qwen3:8b");
     expect(lines.find((line) => line.step === "llm.gpu-check")?.msg).toMatch(
       /only the desktop holds VRAM, so it loads$/,
     );
@@ -547,7 +606,7 @@ describe("a load that does not land wholly on the GPU (63e, F11)", () => {
     const error = await ask().catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(GpuFullError);
     expect(server.calls).toEqual([]);
-    expect(server.paths).toContain("unload");
+    expect(server.paths).toContain("unload qwen3:8b");
   });
 
   it("a load that cannot be made refuses nothing: the call loads it itself", async () => {
@@ -582,36 +641,39 @@ describe("an answer the local model stopped writing (63e, F11)", () => {
     expect((error as LlmError).runnerFailed).toBe(true);
     expect((error as Error).message).toMatch(
       new RegExp(
-        `^the local model qwen3:8b stopped mid-answer after \\d+ s \\(${CUT.length} characters; done: false\\) — its runner likely failed; the model is unloaded$`,
+        `^the local model qwen3:8b stopped mid-answer after \\d+ s \\(${CUT.length} characters; done: false\\) — its runner likely failed; unloading the model$`,
       ),
     );
     expect((error as Error).message).not.toMatch(/not JSON/);
-    expect(server.paths).toContain("unload");
+    expect(server.paths).toContain("unload qwen3:8b");
   });
 
   it("says where the model sat when it was partly on the CPU", async () => {
-    /* Loaded already, 91% on the GPU (no load of ours to refuse). */
-    await card(8_486_461_440);
-    const loadedSpilled = stubServers({
-      onLoad: () => SPILLED,
+    /* Loaded already beside the desktop alone, 90% on the GPU (Db2: it
+     * runs as it is). */
+    await card(6_480_000_000 + 820_000_000);
+    const desktop = stubServers({
+      loaded: [
+        {
+          name: "qwen3:8b",
+          size: 7_200_000_000,
+          size_vram: 6_480_000_000,
+          context_length: 8_192,
+        },
+      ],
       chat: {
         done: false,
         eval_count: 184,
         message: { role: "assistant", content: CUT },
       },
     });
-    /* Put the model in `/api/ps`, as someone else's load would. */
-    await fetch(`${MODEL_URL}/api/generate`, {
-      method: "POST",
-      body: JSON.stringify({ options: { num_ctx: 8_192 } }),
-    });
     const error = await ask().catch((caught: unknown) => caught);
-    expect((error as LlmError).gpu).toBe(91);
+    expect((error as LlmError).gpu).toBe(90);
     expect((error as Error).message).toMatch(
-      /^the local model qwen3:8b stopped mid-answer after \d+ s \(184 tokens, \d+ characters; done: false\) while running 91% on the GPU, the rest on the CPU — its runner likely failed; the model is unloaded$/,
+      /^the local model qwen3:8b stopped mid-answer after \d+ s \(184 tokens, \d+ characters; done: false\) while running 90% on the GPU, the rest on the CPU — its runner likely failed; unloading the model$/,
     );
     expect((error as Error).message.length).toBeLessThan(200);
-    expect(loadedSpilled.paths).toContain("unload");
+    expect(desktop.paths).toContain("unload qwen3:8b");
   });
 
   it("an answer cut at the limit says so, with its numbers", async () => {
@@ -645,5 +707,524 @@ describe("an answer the local model stopped writing (63e, F11)", () => {
     expect(() => parseJsonAnswer("nope")).toThrow(
       "the local model's answer is not JSON: nope",
     );
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The review of #25                                                     */
+/* ------------------------------------------------------------------ */
+
+/** Processes under `RECIPE_PROC_DIR`: comm, state and command line each. */
+async function processes(
+  list: { pid: number; comm: string; state?: string; argv?: string[] }[],
+) {
+  const proc = join(dir, "proc");
+  await rm(proc, { recursive: true, force: true });
+  for (const each of list) {
+    await mkdir(join(proc, String(each.pid)), { recursive: true });
+    await writeFile(
+      join(proc, String(each.pid), "stat"),
+      `${each.pid} (${each.comm}) ${each.state ?? "S"} 1 ${each.pid}\n`,
+    );
+    await writeFile(
+      join(proc, String(each.pid), "cmdline"),
+      `${(each.argv ?? [each.comm]).join("\0")}\0`,
+    );
+  }
+  await mkdir(proc, { recursive: true });
+  vi.stubEnv("RECIPE_PROC_DIR", proc);
+  return proc;
+}
+
+/** The lane as it runs here: a node driver, and one child per chunk. */
+const STITCH = {
+  pid: 20,
+  comm: "node",
+  argv: [
+    "/usr/bin/node",
+    "/srv/tools/scripts/parakeet-stitch.mjs",
+    "--model",
+    "m",
+  ],
+};
+
+describe("the lane's signature (63e review)", () => {
+  it("a driver whose command line names parakeet is the lane, between its chunks too", async () => {
+    await processes([
+      { pid: 10, comm: "node", argv: ["node", "server.js"] },
+      STITCH,
+    ]);
+    expect(await laneState({})).toEqual({ running: "parakeet-stitch.mjs" });
+    /* The comm alone would have read this as idle. */
+    expect(await runningLane(undefined, {})).toBeUndefined();
+  });
+
+  it("the comm still matches; a paused lane is stopped, not running; a zombie is nothing", async () => {
+    await processes([{ pid: 11, comm: "parakeet-cli" }]);
+    expect(await laneState({})).toEqual({ running: "parakeet-cli" });
+    await processes([{ ...STITCH, state: "T" }]);
+    expect(await laneState({})).toEqual({ stopped: "parakeet-stitch.mjs" });
+    await processes([{ ...STITCH, state: "Z" }]);
+    expect(await laneState({})).toEqual({});
+  });
+
+  it("RECIPE_GPU_BUSY_PROCESSES replaces it: a comm cut at 15 characters, or a command-line word", async () => {
+    const env = {
+      RECIPE_GPU_BUSY_PROCESSES: "whisper-transcriber-live, diarize.py",
+    };
+    await processes([STITCH, { pid: 30, comm: "whisper-transcr" }]);
+    expect(await laneState(env)).toEqual({
+      running: "whisper-transcriber-live",
+    });
+    await processes([
+      { pid: 31, comm: "python3", argv: ["python3", "/opt/x/diarize.py"] },
+    ]);
+    expect(await laneState(env)).toEqual({ running: "diarize.py" });
+    expect(await runningLane(async () => ["whisper-transcr"], env)).toBe(
+      "whisper-transcriber-live",
+    );
+  });
+
+  it('only "not there" is swallowed: an unreadable process is unknown, not no lane', async () => {
+    const proc = await processes([]);
+    expect(await laneState({})).toEqual({});
+    /* A `stat` that cannot be read as a file (EISDIR here; EACCES in life). */
+    await mkdir(join(proc, "40", "stat"), { recursive: true });
+    expect(await laneState({})).toEqual({ unreadable: true });
+    /* No /proc at all (the suite, another OS): nothing running. */
+    vi.stubEnv("RECIPE_PROC_DIR", join(dir, "no-such"));
+    expect(await laneState({})).toEqual({});
+  });
+
+  it("an unreadable process list is said, and the call goes on its numbers", async () => {
+    const proc = await processes([]);
+    await mkdir(join(proc, "40", "stat"), { recursive: true });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubServers();
+    const { lines } = await ask();
+    expect(
+      lines.find(
+        (line) => line.step === "llm.gpu-check" && line.level === "warn",
+      )?.msg,
+    ).toMatch(/^could not read the process list/);
+    warn.mockRestore();
+  });
+
+  it("this machine is more than loopback: its name, its addresses, 0.0.0.0", () => {
+    expect(thisMachine("http://127.0.0.1:11434")).toBe(true);
+    expect(thisMachine("http://[::1]:11434")).toBe(true);
+    expect(thisMachine("http://0.0.0.0:11434")).toBe(true);
+    expect(thisMachine(`http://${os.hostname()}:11434`)).toBe(true);
+    const own = Object.values(os.networkInterfaces())
+      .flatMap((list) => list ?? [])
+      .find((each) => each.family === "IPv4" && !each.internal);
+    if (own) expect(thisMachine(`http://${own.address}:11434`)).toBe(true);
+    expect(thisMachine("http://gpu.lan:11434")).toBe(false);
+    expect(thisMachine("http://203.0.113.20:11434")).toBe(false);
+    expect(thisMachine("not a url")).toBe(false);
+  });
+});
+
+describe("nothing of ours stays loaded beside the lane (63e review 1)", () => {
+  const RESIDENT: LoadedModel = {
+    name: "qwen3.5:9b",
+    size: 5_900_000_000,
+    size_vram: 5_900_000_000,
+  };
+
+  it("a lane refusal unloads what Ollama has loaded — ours, whichever job loaded it", async () => {
+    await card(1_090_150_400 + 5_900_000_000);
+    await processes([STITCH]);
+    const server = stubServers({ loaded: [RESIDENT] });
+    const error = await ask().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(GpuFullError);
+    expect((error as GpuFullError).fit.lane).toBe("parakeet-stitch.mjs");
+    expect(server.paths).toContain("unload qwen3.5:9b");
+    expect(server.calls).toEqual([]);
+  });
+
+  it("an unload that does not take is said, in the log and the result", async () => {
+    await processes([STITCH]);
+    stubServers({ loaded: [RESIDENT], unloadSticks: true });
+    const { log, lines } = memoryJobLog();
+    await chatJson({
+      system: "s",
+      user: "u",
+      schema: { type: "object" },
+      config: LOCAL,
+      numCtx: 8_192,
+      job: { log },
+    }).catch(() => undefined);
+    expect(
+      lines.find((line) => line.step === "llm.unload" && line.level === "warn")
+        ?.msg,
+    ).toBe(
+      'qwen3.5:9b is still loaded after the unload request — run "ollama stop qwen3.5:9b"',
+    );
+    expect(log.surfaced.join("\n")).toContain(
+      "local model qwen3.5:9b could not be unloaded",
+    );
+    expect(UNLOAD_WARNING_KIND).toBe("llm.unload");
+  });
+
+  it("the tool-calling path (the curator's local loop) is refused the same way", async () => {
+    await processes([STITCH]);
+    const server = stubServers({ loaded: [RESIDENT] });
+    const { log } = memoryJobLog();
+    const error = await chatTools({
+      system: "You are the curator.",
+      messages: [{ role: "user", text: "find me a chili" }],
+      tools: [],
+      config: { ...LOCAL, model: "qwen3.5:9b" },
+      numCtx: 8_192,
+      job: { log },
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(GpuFullError);
+    expect((error as Error).message).toMatch(
+      /^the transcription lane is running \(parakeet-stitch\.mjs\), so qwen3\.5:9b is not run beside it/,
+    );
+    expect(server.calls).toEqual([]);
+    expect(server.paths).toContain("unload qwen3.5:9b");
+  });
+
+  it("the watcher: while a model stays loaded, the lane appearing unloads it — and the watch ends", async () => {
+    await processes([]);
+    const server = stubServers({ loaded: [RESIDENT] });
+    const unloaded = new Promise<{ names: string[]; lane: string }>(
+      (resolve) => {
+        watchLoadedModels(LOCAL, {
+          intervalMs: 10,
+          onUnload: (names, lane) => resolve({ names, lane }),
+        });
+      },
+    );
+    /* A few looks with nothing running: nothing is unloaded. */
+    await vi.waitFor(() =>
+      expect(
+        server.paths.filter((path) => path === "/api/ps").length,
+      ).toBeGreaterThan(2),
+    );
+    expect(server.paths.some((path) => path.startsWith("unload"))).toBe(false);
+    await processes([STITCH]);
+    expect(await unloaded).toEqual({
+      names: ["qwen3.5:9b"],
+      lane: "parakeet-stitch.mjs",
+    });
+    /* Nothing loaded now: the next look ends the watch. */
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const asked = server.paths.length;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(server.paths.length).toBe(asked);
+  });
+
+  it("the watcher counts a paused lane too: it still holds its VRAM", async () => {
+    await processes([{ ...STITCH, state: "T" }]);
+    stubServers({ loaded: [RESIDENT] });
+    const unloaded = await new Promise<string[]>((resolve) => {
+      watchLoadedModels(LOCAL, {
+        intervalMs: 10,
+        onUnload: (names) => resolve(names),
+      });
+    });
+    expect(unloaded).toEqual(["qwen3.5:9b"]);
+  });
+
+  it("the watcher never starts with nothing loaded, and one per server", async () => {
+    const server = stubServers();
+    const stop = watchLoadedModels(LOCAL, { intervalMs: 10 });
+    expect(watchLoadedModels(LOCAL, { intervalMs: 10 })).toBe(stop);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(server.paths).toEqual(["/api/ps"]);
+    stop();
+  });
+});
+
+describe("the lane starting after the look (63e review 2)", () => {
+  it("during the load: read again after it — unloaded and refused", async () => {
+    await card(800_000_000);
+    await processes([]);
+    const server = stubServers({
+      onLoad: async () => {
+        await processes([STITCH]);
+        return { size: SEEN_8192, size_vram: SEEN_8192 };
+      },
+    });
+    const error = await ask().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(GpuFullError);
+    expect((error as GpuFullError).fit.lane).toBe("parakeet-stitch.mjs");
+    expect(server.calls).toEqual([]);
+    expect(server.paths).toContain("unload qwen3:8b");
+  });
+
+  it("during the call: aborted on sight, unloaded, and Auto reads with Claude", async () => {
+    vi.stubEnv("RECIPE_GPU_LANE_POLL_MS", "10");
+    await processes([]);
+    const server = stubServers({
+      hang: "chat",
+      loaded: [{ name: "qwen3:8b", size: SEEN_8192, size_vram: SEEN_8192 }],
+    });
+    const chosen = await autoChosen();
+    const asked = withChosenModel(chosen, () => ask());
+    await vi.waitFor(() => expect(server.calls).toEqual(["local"]));
+    await processes([STITCH]);
+    const { result, lines } = await asked;
+    expect(result.api).toBe("anthropic");
+    expect(server.calls).toEqual(["local", "claude"]);
+    expect(server.paths).toContain("unload qwen3:8b");
+    expect(
+      lines.find(
+        (line) =>
+          line.step === "model.choose" &&
+          line.phase === "end" &&
+          line.data?.again === true,
+      )?.data,
+    ).toMatchObject({ use: "claude", lane: "parakeet-stitch.mjs" });
+  });
+
+  it("during the call, Local: stopped with the reason", async () => {
+    vi.stubEnv("RECIPE_GPU_LANE_POLL_MS", "10");
+    await processes([]);
+    const server = stubServers({ hang: "chat" });
+    const asked = ask().catch((caught: unknown) => caught);
+    await vi.waitFor(() => expect(server.calls).toEqual(["local"]));
+    await processes([STITCH]);
+    const error = await asked;
+    expect(error).toBeInstanceOf(GpuFullError);
+    expect((error as Error).message).toBe(
+      "the transcription lane started (parakeet-stitch.mjs) while qwen3:8b was answering — the call was stopped and the model unloaded",
+    );
+  });
+
+  it("the caller's own cancel during a call is still the caller's", async () => {
+    vi.stubEnv("RECIPE_GPU_LANE_POLL_MS", "10");
+    const server = stubServers({ hang: "chat" });
+    const stop = new AbortController();
+    const { log } = memoryJobLog();
+    const asked = chatJson({
+      system: "s",
+      user: "u",
+      schema: { type: "object" },
+      config: LOCAL,
+      numCtx: 8_192,
+      job: { log },
+      signal: stop.signal,
+    }).catch((caught: unknown) => caught);
+    await vi.waitFor(() => expect(server.calls).toEqual(["local"]));
+    stop.abort(new Error("stopped by you"));
+    const error = await asked;
+    expect(error).not.toBeInstanceOf(GpuFullError);
+    expect((error as Error).message).toBe("stopped by you");
+  });
+});
+
+describe('"already loaded" is this context, wholly on the GPU (63e review 3)', () => {
+  it("another context is a load: checked, with the entry's own VRAM as room", async () => {
+    const check = await checkGpuFit(LOCAL, {
+      probes: probes({
+        vram: async () => ({
+          usedBytes: 800_000_000 + 5_600_000_000,
+          totalBytes: TOTAL,
+        }),
+        loaded: async () => [
+          {
+            name: "qwen3:8b",
+            size: 5_600_000_000,
+            size_vram: 5_600_000_000,
+            context_length: 4_096,
+          },
+        ],
+      }),
+      numCtx: 12_288,
+      env: {},
+    });
+    expect(check).toMatchObject({
+      verdict: "fits",
+      fit: { othersBytes: 800_000_000, sizeFrom: "loaded" },
+    });
+    /* The same context: no load, no check. */
+    expect(
+      await checkGpuFit(LOCAL, {
+        probes: probes({
+          loaded: async () => [
+            {
+              name: "qwen3:8b",
+              size: SEEN_8192,
+              size_vram: SEEN_8192,
+              context_length: 8_192,
+            },
+          ],
+        }),
+        numCtx: 8_192,
+        env: {},
+      }),
+    ).toEqual({ verdict: "skip", why: "loaded" });
+  });
+
+  it("an entry partly on the CPU beside another program is not used as it is", async () => {
+    const check = await checkGpuFit(LOCAL, {
+      probes: probes({
+        vram: async () => ({ usedBytes: 8_486_461_440, totalBytes: TOTAL }),
+        loaded: async () => [
+          { name: "qwen3:8b", ...SPILLED, context_length: 8_192 },
+        ],
+      }),
+      numCtx: 8_192,
+      env: {},
+    });
+    expect(check).toMatchObject({ verdict: "full", unloadFirst: true });
+  });
+
+  it("…but beside the desktop alone it is (Db2)", async () => {
+    expect(
+      await checkGpuFit(LOCAL, {
+        probes: probes({
+          vram: async () => ({
+            usedBytes: 6_480_000_000 + 820_000_000,
+            totalBytes: TOTAL,
+          }),
+          loaded: async () => [
+            {
+              name: "qwen3:8b",
+              size: 7_200_000_000,
+              size_vram: 6_480_000_000,
+              context_length: 12_288,
+            },
+          ],
+        }),
+        numCtx: 12_288,
+        env: {},
+      }),
+    ).toEqual({ verdict: "skip", why: "loaded" });
+  });
+
+  it("on the line: the spilled entry is unloaded, and the call refused", async () => {
+    await card(8_486_461_440);
+    const server = stubServers({
+      loaded: [{ name: "qwen3:8b", ...SPILLED, context_length: 8_192 }],
+    });
+    const error = await ask().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(GpuFullError);
+    expect(server.calls).toEqual([]);
+    expect(server.paths).toContain("unload qwen3:8b");
+  });
+
+  it("on the line: another context is loaded ahead of the call and placed", async () => {
+    await card(800_000_000 + 5_600_000_000);
+    const server = stubServers({
+      loaded: [
+        {
+          name: "qwen3:8b",
+          size: 5_600_000_000,
+          size_vram: 5_600_000_000,
+          context_length: 4_096,
+        },
+      ],
+    });
+    await ask();
+    expect(server.paths).toContain("load@8192");
+    expect(server.calls).toEqual(["local"]);
+  });
+});
+
+describe("the load's own failures (63e review 4)", () => {
+  /** A call on the line with `probes` over the stubbed server's. */
+  async function onLine(given: Partial<GpuFitProbes>, signal?: AbortSignal) {
+    const { log, lines } = memoryJobLog();
+    let called = 0;
+    const outcome = await onGpuLine(
+      LOCAL,
+      {
+        job: jobContext({ log }),
+        signal,
+        numCtx: 8_192,
+        fitProbes: {
+          vram: async () => ({ usedBytes: 800_000_000, totalBytes: TOTAL }),
+          loaded: async (config) =>
+            (
+              (await (await fetch(`${config.url}/api/ps`)).json()) as {
+                models: LoadedModel[];
+              }
+            ).models,
+          weights: async () => WEIGHTS,
+          processes: async () => [],
+          ...given,
+        },
+      },
+      async () => {
+        called += 1;
+        return { result: "answered" };
+      },
+    ).catch((caught: unknown) => caught);
+    return { outcome, called: () => called, lines };
+  }
+
+  it("a load that does not finish in time is unloaded and refused", async () => {
+    const server = stubServers();
+    const { outcome, called } = await onLine({
+      preload: async () => "timeout",
+    });
+    expect(outcome).toBeInstanceOf(GpuFullError);
+    expect((outcome as Error).message).toBe(
+      "qwen3:8b did not finish loading within 180 s — unloaded rather than run where it may be on the CPU",
+    );
+    expect(called()).toBe(0);
+    expect(server.paths).toContain("unload qwen3:8b");
+  });
+
+  it("a model /api/ps does not list after its load is asked once more, then unloaded and refused", async () => {
+    const server = stubServers({ load: "unlisted" });
+    const { outcome, called } = await onLine({});
+    expect((outcome as Error).message).toBe(
+      "qwen3:8b was loaded, but /api/ps does not say where — unloaded rather than run where it may be on the CPU",
+    );
+    expect(called()).toBe(0);
+    /* The look, the load, two reads of where it is, the unload, and that it took. */
+    expect(server.paths).toEqual([
+      "/api/ps",
+      "load@8192",
+      "/api/ps",
+      "/api/ps",
+      "unload qwen3:8b",
+      "/api/ps",
+    ]);
+  });
+
+  it("a cancel during the load never leaves the half-loaded model behind", async () => {
+    const server = stubServers({ hang: "load" });
+    const stop = new AbortController();
+    const running = onLine({}, stop.signal);
+    await vi.waitFor(() => expect(server.paths).toContain("load@8192"));
+    stop.abort(new Error("stopped by you"));
+    const { outcome, called } = await running;
+    expect((outcome as Error).message).toBe("stopped by you");
+    expect(called()).toBe(0);
+    expect(server.paths).toContain("unload qwen3:8b");
+  });
+});
+
+describe("a spill is remembered a while (63e review 6)", () => {
+  it("Local: the next call of the job is refused without loading again", async () => {
+    recordModelSize("qwen3:8b", SEEN_8192, 8_192);
+    await card(1_090_150_400);
+    const server = stubServers({
+      onLoad: async () => {
+        await card(8_486_461_440);
+        return SPILLED;
+      },
+    });
+    await ask().catch(() => undefined);
+    /* The card as it was at the first look: the check alone would pass. */
+    await card(1_090_150_400);
+    const again = await ask().catch((caught: unknown) => caught);
+    expect(again).toBeInstanceOf(GpuFullError);
+    expect((again as Error).message).toMatch(
+      /^qwen3:8b loaded only 91% on the GPU .* — unloaded rather than run partly on the CPU \(\d+ s ago; not loaded again yet\)$/,
+    );
+    expect((again as Error).message.length).toBeLessThan(200);
+    expect(server.paths.filter((path) => path.startsWith("load"))).toEqual([
+      "load@8192",
+    ]);
+    /* Another context is another load. */
+    resetModelSizes();
   });
 });

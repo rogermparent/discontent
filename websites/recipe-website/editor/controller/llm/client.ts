@@ -27,7 +27,7 @@ import { withResource } from "../jobs/queue";
 import { addClaudeUsage } from "../jobs/claudeUsage";
 import { chosenModel, localModelBarred } from "./agentContext";
 import { claudeCostEstimate } from "./cost";
-import { runningLane } from "./gpuLane";
+import { laneHolds, readLane, thisMachine, type LaneState } from "./gpuLane";
 
 /** 58h (Dh2): why a local model call inside a Claude run was refused. */
 export const CLAUDE_RUN_NO_LOCAL_MODEL =
@@ -1159,7 +1159,8 @@ async function chat(
           unloadOnError: request.unloadOnError,
           numCtx: config.api === "ollama" ? sentNumCtx(request) : undefined,
         },
-        (surface) => callModel(request, config, signal, surface),
+        (surface, guarded) =>
+          callModel(request, config, guarded ?? signal, surface),
       )),
       used: config,
     };
@@ -1304,7 +1305,15 @@ export async function onGpuLine<T>(
     /** 62b's probes, for a test; default the card and Ollama's own answers. */
     fitProbes?: GpuFitProbes;
   },
-  call: (surface: boolean) => Promise<{ result: T; gpu?: number }>,
+  /**
+   * One request. `guarded` (63e) is the signal to make it under: the
+   * caller's, and the lane watch's — it aborts when the transcription lane
+   * starts mid-call.
+   */
+  call: (
+    surface: boolean,
+    guarded?: AbortSignal,
+  ) => Promise<{ result: T; gpu?: number }>,
 ): Promise<T> {
   /* 58h (Dh2): a curator run on the Claude API never loads a local model —
    * the imports it starts read with its Claude or with none
@@ -1343,13 +1352,40 @@ export async function onGpuLine<T>(
          * look and the load. A refusal asks nothing, so nothing is unloaded;
          * under Auto the job switches to Claude before the slot is let go.
          */
+        const probes = fitProbes ?? DEFAULT_FIT_PROBES;
+        const here = config.api !== "anthropic" && thisMachine(config.url);
+        const ollamaHere = here && config.api === "ollama";
+        /* 63e review: nothing of ours is left loaded beside the lane —
+         * refused before, seen during or after the load, or mid-call. */
+        const refuseForLane = async (laneFit: GpuFit): Promise<never> => {
+          if (ollamaHere) {
+            await unloadOurs(config, {
+              log: job.log,
+              step,
+              reason: "the lane is running",
+              probes,
+            });
+          }
+          throw await switchToClaude(new GpuFullError(laneFit), job);
+        };
         const fit = await checkGpuFit(config, {
           ...(numCtx !== undefined ? { numCtx } : {}),
           ...(fitProbes ? { probes: fitProbes } : {}),
           signal,
         });
         noteGpuFit(job.log, config, fit);
-        if (fit.verdict === "full" || fit.verdict === "lane") {
+        if (fit.verdict === "lane") await refuseForLane(fit.fit);
+        /* 63e review: a model of ours sitting partly on the CPU beside
+         * another program is not used as it is, nor left there. */
+        if (fit.verdict !== "skip" && fit.unloadFirst) {
+          await unloadConfirmed(config, {
+            log: job.log,
+            step,
+            reason: "spilled",
+            probes,
+          });
+        }
+        if (fit.verdict === "full") {
           throw await switchToClaude(new GpuFullError(fit.fit), job);
         }
         /*
@@ -1365,17 +1401,60 @@ export async function onGpuLine<T>(
           (fit.verdict === "fits" || fit.verdict === "desktop") &&
           numCtx !== undefined
         ) {
-          const spilled = await loadThenPlace(config, fit, {
-            numCtx,
-            signal,
-            log: job.log,
-            ...(fitProbes ? { probes: fitProbes } : {}),
-          });
+          /* Review: a spill is remembered a while, so a job of many calls
+           * does not load, spill and unload once per call. */
+          const recent = recentSpill(config.model, numCtx);
+          if (recent) {
+            job.log.warn("llm.gpu-check", gpuFullMessage(recent));
+            throw await switchToClaude(new GpuFullError(recent), job);
+          }
+          let spilled: GpuFit | undefined;
+          try {
+            spilled = await loadThenPlace(config, fit, {
+              numCtx,
+              signal,
+              log: job.log,
+              probes,
+            });
+          } catch (error) {
+            /* Review: a cancel (or anything else) during the load never
+             * leaves a half-placed model behind. */
+            await unloadConfirmed(config, {
+              log: job.log,
+              step,
+              reason: signal?.aborted ? "cancelled" : "failed",
+              probes,
+            });
+            throw error;
+          }
           if (spilled) {
-            await unloadModel(config, step, "spilled");
+            rememberSpill(config.model, numCtx, spilled);
+            await unloadConfirmed(config, {
+              log: job.log,
+              step,
+              reason: "spilled",
+              probes,
+            });
             throw await switchToClaude(new GpuFullError(spilled), job);
           }
         }
+        /* Review: the load took a while (F11: 35 s) — the lane again. */
+        if (here) {
+          const lane = await readLane(probes);
+          if (lane.running) {
+            await refuseForLane({
+              ...(fit.verdict === "skip" ? unreadFit(config, numCtx) : fit.fit),
+              lane: lane.running,
+            });
+          }
+        }
+        /* …and for as long as the call runs: on sight it is aborted. */
+        const watched = (surface: boolean) =>
+          here
+            ? underLaneWatch(signal, probes, (guarded) =>
+                call(surface, guarded),
+              )
+            : call(surface, signal);
         const reloadable =
           grant.hookRan && config.api === "ollama" && !!step?.log.live;
         /* Why the model is unloaded at the end, if it is. */
@@ -1383,7 +1462,7 @@ export async function onGpuLine<T>(
         try {
           let reading: number;
           try {
-            const first = await call(!reloadable);
+            const first = await watched(!reloadable);
             if (!reloadable || first.gpu === undefined || first.gpu >= 100) {
               return first.result;
             }
@@ -1401,8 +1480,20 @@ export async function onGpuLine<T>(
             reading = error.gpu;
           }
           await reloadModel(config, step!, reading, signal);
-          return (await call(true)).result;
+          return (await watched(true)).result;
         } catch (error) {
+          if (error instanceof LaneSeen) {
+            job.log.warn(
+              "llm.gpu-check",
+              `the transcription lane started (${error.lane}) while ${config.model} was answering — the call was stopped`,
+              { lane: error.lane },
+            );
+            return await refuseForLane({
+              ...unreadFit(config, numCtx),
+              lane: error.lane,
+              during: true,
+            });
+          }
           if (error instanceof LlmError && error.runnerFailed) {
             unloadReason = "runner failed";
           } else if (unload || unloadOnError) {
@@ -1420,6 +1511,9 @@ export async function onGpuLine<T>(
           if (unloadReason && config.api === "ollama") {
             await unloadModel(config, step, unloadReason);
           }
+          /* 63e review: the model stays loaded for `LLM_KEEP_ALIVE` with
+           * nobody looking — watch the lane for as long as it does. */
+          if (ollamaHere && laneWatchOn()) watchLoadedModels(config);
         }
       },
     );
@@ -1448,6 +1542,8 @@ export async function unloadModel(
   step?: StepHandle,
   /** Why (the step's `reason`): "done", "failed", "cancelled", "runner failed". */
   reason?: string,
+  /** 63e: the log to write the step to when the call has no step of its own. */
+  onLog?: JobLog,
 ): Promise<void> {
   const run = async (unload?: StepHandle) => {
     try {
@@ -1466,12 +1562,269 @@ export async function unloadModel(
       );
     }
   };
-  if (!step) return run();
-  await step.log.step(
+  const log = step?.log ?? onLog;
+  if (!log) return run();
+  await log.step(
     "llm.unload",
     { model: config.model, ...(reason ? { reason } : {}) },
     run,
   );
+}
+
+/** The kind an unload that did not take is surfaced under. */
+export const UNLOAD_WARNING_KIND = "llm.unload";
+
+/** Whether `/api/ps`'s list names `model`. */
+function lists(loaded: LoadedModel[] | undefined, model: string): boolean {
+  return !!loaded?.some(
+    (entry) =>
+      sameOllamaModel(entry.name, model) || sameOllamaModel(entry.model, model),
+  );
+}
+
+/**
+ * 63e review: unload `config`'s model and read `/api/ps` again — true when
+ * it is gone (or was never listed), false when Ollama still lists it,
+ * which is said in the log and the job's result. Never throws.
+ */
+export async function unloadConfirmed(
+  config: LlmConfig,
+  {
+    log,
+    step,
+    reason,
+    probes = DEFAULT_FIT_PROBES,
+  }: {
+    log?: JobLog;
+    step?: StepHandle;
+    reason?: string;
+    probes?: GpuFitProbes;
+  } = {},
+): Promise<boolean> {
+  if (config.api !== "ollama") return true;
+  await unloadModel(config, step, reason, log);
+  const after = await probes.loaded(config).catch(() => undefined);
+  if (!lists(after, config.model)) return true;
+  const told = step?.log ?? log;
+  told?.warn(
+    "llm.unload",
+    `${config.model} is still loaded after the unload request — run "ollama stop ${config.model}"`,
+    { model: config.model },
+  );
+  told?.surface(
+    `local model ${config.model} could not be unloaded — run "ollama stop ${config.model}" so it is not left on the GPU`,
+    UNLOAD_WARNING_KIND,
+  );
+  return false;
+}
+
+/**
+ * 63e review: unload every model this machine's Ollama has loaded — ours,
+ * whichever job loaded them — because the transcription lane holds the
+ * GPU. Answers the names unloaded. Never throws.
+ */
+export async function unloadOurs(
+  config: LlmConfig,
+  {
+    log,
+    step,
+    reason,
+    probes = DEFAULT_FIT_PROBES,
+  }: {
+    log?: JobLog;
+    step?: StepHandle;
+    reason?: string;
+    probes?: GpuFitProbes;
+  } = {},
+): Promise<string[]> {
+  if (config.api !== "ollama") return [];
+  const loaded = await probes.loaded(config).catch(() => undefined);
+  const names = [
+    ...new Set(
+      (loaded ?? [])
+        .map((entry) => entry.name ?? entry.model)
+        .filter((name): name is string => !!name),
+    ),
+  ];
+  for (const name of names) {
+    await unloadConfirmed(
+      { ...config, model: name },
+      { log, step, reason, probes },
+    );
+  }
+  return names;
+}
+
+/* ------------------------------------------------------------------ */
+/* The lane, while a model of ours is loaded (63e review)               */
+/* ------------------------------------------------------------------ */
+
+/** How often the lane is looked for while a call runs, or a model stays loaded. */
+export const LANE_POLL_MS = 3_000;
+
+/** `RECIPE_GPU_LANE_POLL_MS`, else `LANE_POLL_MS` (the tests make it short). */
+function lanePollMs(): number {
+  const set = Number(process.env.RECIPE_GPU_LANE_POLL_MS);
+  return Number.isFinite(set) && set > 0 ? set : LANE_POLL_MS;
+}
+
+/** The lane was seen running while a call was in flight (`underLaneWatch`). */
+class LaneSeen extends Error {
+  constructor(readonly lane: string) {
+    super(`the transcription lane started (${lane})`);
+    this.name = "LaneSeen";
+  }
+}
+
+/**
+ * Run `work` — one request — looking for the lane every `lanePollMs()`:
+ * on sight the request is aborted and `LaneSeen` thrown, for the caller to
+ * unload and refuse. The caller's own abort is rethrown as it is.
+ */
+async function underLaneWatch<T>(
+  signal: AbortSignal | undefined,
+  probes: GpuFitProbes,
+  work: (guarded: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const stop = new AbortController();
+  let seen: string | undefined;
+  let looking = false;
+  const timer = setInterval(() => {
+    if (looking || seen) return;
+    looking = true;
+    void readLane(probes)
+      .then((lane) => {
+        if (lane.running && !seen) {
+          seen = lane.running;
+          stop.abort(new LaneSeen(seen));
+        }
+      })
+      .finally(() => {
+        looking = false;
+      });
+  }, lanePollMs());
+  timer.unref?.();
+  try {
+    return await work(
+      signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
+    );
+  } catch (error) {
+    if (seen && !signal?.aborted) throw new LaneSeen(seen);
+    throw error;
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+/** `RECIPE_GPU_LANE_WATCH=0` turns the after-call watcher off (the unit tests do). */
+function laneWatchOn(): boolean {
+  return process.env.RECIPE_GPU_LANE_WATCH !== "0";
+}
+
+interface LaneWatchGlobal {
+  __discontentLaneWatch?: Map<string, () => void>;
+}
+
+function laneWatches(): Map<string, () => void> {
+  return ((globalThis as LaneWatchGlobal).__discontentLaneWatch ??= new Map());
+}
+
+/**
+ * 63e review (F11): a model stays loaded for `LLM_KEEP_ALIVE` after its
+ * call — ~6 GB that nothing looks at. While this machine's Ollama lists a
+ * model, look for the lane every `intervalMs`; when it holds the GPU
+ * (running, or paused: it keeps its VRAM) unload every listed model, and
+ * stop once nothing is listed (or `/api/ps` stops answering). One watch
+ * per server; the timer is unref'd, so a CLI one-shot ends with its call.
+ * Answers a function that stops it. Never starts, stops or signals
+ * another process.
+ */
+export function watchLoadedModels(
+  config: LlmConfig,
+  {
+    intervalMs = lanePollMs(),
+    probes = DEFAULT_FIT_PROBES,
+    onUnload,
+  }: {
+    intervalMs?: number;
+    probes?: GpuFitProbes;
+    /** Told what was unloaded, and for which lane process (a test; the console otherwise). */
+    onUnload?: (names: string[], lane: string) => void;
+  } = {},
+): () => void {
+  if (config.api !== "ollama") return () => {};
+  const key = config.url;
+  const running = laneWatches().get(key);
+  if (running) return running;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    if (laneWatches().get(key) === stop) laneWatches().delete(key);
+  };
+  const tick = async () => {
+    if (stopped) return;
+    try {
+      const loaded = await probes.loaded(config).catch(() => undefined);
+      if (!loaded || loaded.length === 0) return stop();
+      const holder = laneHolds(await readLane(probes));
+      if (holder) {
+        const names = await unloadOurs(config, {
+          reason: "the lane is running",
+          probes,
+        });
+        if (onUnload) onUnload(names, holder);
+        else if (names.length > 0) {
+          console.warn(
+            `[llm] the transcription lane holds the GPU (${holder}) — unloaded ${names.join(", ")}`,
+          );
+        }
+      }
+    } catch {
+      /* A watch never fails anything: look again. */
+    }
+    if (!stopped) {
+      timer = setTimeout(() => void tick(), intervalMs);
+      timer.unref?.();
+    }
+  };
+  laneWatches().set(key, stop);
+  timer = setTimeout(() => void tick(), intervalMs);
+  timer.unref?.();
+  return stop;
+}
+
+/* ------------------------------------------------------------------ */
+/* A spill, remembered a while (63e review)                             */
+/* ------------------------------------------------------------------ */
+
+/** How long a load that spilled is not tried again at the same context. */
+export const SPILL_REFUSAL_MS = 60_000;
+
+interface SpillGlobal {
+  __discontentSpills?: Map<string, { at: number; fit: GpuFit }>;
+}
+
+function spills(): Map<string, { at: number; fit: GpuFit }> {
+  return ((globalThis as SpillGlobal).__discontentSpills ??= new Map());
+}
+
+function rememberSpill(model: string, numCtx: number, fit: GpuFit): void {
+  spills().set(`${ollamaModelKey(model)}@${numCtx}`, { at: Date.now(), fit });
+}
+
+/** The spill of `model` at `numCtx` in the last `SPILL_REFUSAL_MS`, with how long ago. */
+function recentSpill(model: string, numCtx: number): GpuFit | undefined {
+  const key = `${ollamaModelKey(model)}@${numCtx}`;
+  const seen = spills().get(key);
+  if (!seen) return undefined;
+  const ago = Date.now() - seen.at;
+  if (ago >= SPILL_REFUSAL_MS) {
+    spills().delete(key);
+    return undefined;
+  }
+  return { ...seen.fit, agoMs: ago };
 }
 
 /** One request to the model server, and — in a job — where the model sat. */
@@ -1730,7 +2083,7 @@ function stoppedError(
       gpu !== undefined && gpu < 100
         ? ` while running ${gpu}% on the GPU, the rest on the CPU`
         : ""
-    } — its runner likely failed; the model is unloaded`,
+    } — its runner likely failed; unloading the model`,
   );
   failed.runnerFailed = true;
   if (gpu !== undefined) failed.gpu = gpu;
@@ -2481,6 +2834,7 @@ export function recordedModelSize(
 /** Test-only: forget every recorded size. */
 export function resetModelSizes(): void {
   modelSizes().clear();
+  spills().clear();
 }
 
 /** What the fit check reads — each injectable, so a test needs no GPU. */
@@ -2492,10 +2846,13 @@ export interface GpuFitProbes {
   ): Promise<LoadedModel[] | undefined>;
   weights(config: LlmConfig, signal?: AbortSignal): Promise<number | undefined>;
   /**
-   * 63e: this machine's running process names, for the transcription lane
-   * (`runningLane`); default `/proc`, or `RECIPE_PROC_DIR`.
+   * 63e: running processes' comms, for the transcription lane — a test's
+   * probe; with neither this nor `lane`, `/proc` (or `RECIPE_PROC_DIR`) is
+   * read (`laneState`: comm and command line).
    */
   processes?(): Promise<string[]>;
+  /** 63e review: the whole lane reading (running, paused, unreadable). */
+  lane?(): Promise<LaneState>;
   /**
    * 63e: load the model at `numCtx` with nothing asked (`preloadModel`);
    * false when the load could not be made.
@@ -2504,7 +2861,7 @@ export interface GpuFitProbes {
     config: LlmConfig,
     numCtx: number,
     signal?: AbortSignal,
-  ): Promise<boolean>;
+  ): Promise<boolean | "timeout">;
 }
 
 export const DEFAULT_FIT_PROBES: GpuFitProbes = {
@@ -2542,6 +2899,16 @@ export interface GpuFit {
    * after the load.
    */
   spill?: { gpuPercent: number; sizeBytes: number; sizeVramBytes: number };
+  /**
+   * 63e review: the model was loaded and where it landed is not known —
+   * why ("did not finish loading within 180 s", "its placement could not
+   * be read"). Unloaded and refused, as a spill is.
+   */
+  unplaced?: string;
+  /** 63e review: the lane was seen while the call was in flight. */
+  during?: boolean;
+  /** 63e review: a spill remembered from this long ago (`SPILL_REFUSAL_MS`): not loaded again yet. */
+  agoMs?: number;
 }
 
 /** Why no check was made — each lets the call load as before 62b. */
@@ -2559,14 +2926,25 @@ export type GpuFitSkip =
   /** No load of it seen and `/api/tags` did not say its size. */
   | "size-unknown";
 
+/** What every verdict may carry beside its own. */
+interface GpuFitNotes {
+  /**
+   * 63e review: `/api/ps` lists this model partly on the CPU, and not as
+   * Db2's desktop case — unload it before anything else.
+   */
+  unloadFirst?: boolean;
+  /** 63e review: `/proc` could not be read — the lane is unknown, not absent. */
+  laneUnreadable?: boolean;
+}
+
 export type GpuFitCheck =
-  | { verdict: "skip"; why: GpuFitSkip }
-  | { verdict: "fits"; fit: GpuFit }
+  | { verdict: "skip"; why: GpuFitSkip; laneUnreadable?: boolean }
+  | ({ verdict: "fits"; fit: GpuFit } & GpuFitNotes)
   /** It would not fit, but only the desktop holds VRAM (Db2): it loads. */
-  | { verdict: "desktop"; fit: GpuFit }
-  | { verdict: "full"; fit: GpuFit }
+  | ({ verdict: "desktop"; fit: GpuFit } & GpuFitNotes)
+  | ({ verdict: "full"; fit: GpuFit } & GpuFitNotes)
   /** 63e: the transcription lane is running (`fit.lane`): no call, no load. */
-  | { verdict: "lane"; fit: GpuFit };
+  | ({ verdict: "lane"; fit: GpuFit } & GpuFitNotes);
 
 /**
  * 62b: would `config`'s model load wholly on the GPU now? Read before a
@@ -2600,22 +2978,27 @@ export async function checkGpuFit(
     env?: NodeJS.ProcessEnv;
   } = {},
 ): Promise<GpuFitCheck> {
-  const here = loopbackUrl(config.url);
+  const here = thisMachine(config.url);
   /* 63e: the lane first, for any model on this machine — Ollama or not,
    * loaded already or not. The numbers below are for its message. */
-  const lane = here ? await runningLane(probes.processes, env) : undefined;
+  const state: LaneState = here ? await readLane(probes, env) : {};
+  const lane = state.running;
+  const notes = state.unreadable ? { laneUnreadable: true as const } : {};
+  const skip = (why: GpuFitSkip): GpuFitCheck => ({
+    verdict: "skip",
+    why,
+    ...notes,
+  });
   const refused = (fit?: GpuFit): GpuFitCheck => ({
     verdict: "lane",
     fit: { ...(fit ?? unreadFit(config, numCtx)), lane },
   });
-  if (config.api !== "ollama") {
-    return lane ? refused() : { verdict: "skip", why: "not-ollama" };
-  }
-  if (!here) return { verdict: "skip", why: "remote" };
+  if (config.api !== "ollama") return lane ? refused() : skip("not-ollama");
+  if (!here) return skip("remote");
   const vram = await probes.vram().catch(() => undefined);
-  if (!vram) return lane ? refused() : { verdict: "skip", why: "no-vram" };
+  if (!vram) return lane ? refused() : skip("no-vram");
   const loaded = await probes.loaded(config, signal).catch(() => undefined);
-  if (!loaded) return lane ? refused() : { verdict: "skip", why: "ps-unread" };
+  if (!loaded) return lane ? refused() : skip("ps-unread");
   for (const entry of loaded) {
     /* 63e: a load that sits partly on the CPU lists a larger `size` (F11:
      * 6.6 GB at 91%, 6.2 GB whole) — never the size to judge a fit by. */
@@ -2627,15 +3010,38 @@ export async function checkGpuFit(
       );
     }
   }
-  if (
-    !lane &&
-    loaded.some(
-      (entry) =>
-        sameOllamaModel(entry.name, config.model) ||
-        sameOllamaModel(entry.model, config.model),
-    )
-  ) {
-    return { verdict: "skip", why: "loaded" };
+  /*
+   * 63e review: "already loaded" is this model at this context, wholly on
+   * the GPU — then there is no load to check. Another context reloads a
+   * runner of another size, so it is checked as a load is (the entry's own
+   * VRAM counts as room, as every Ollama model's does). An entry partly on
+   * the CPU is used as it is only in Db2's case (the desktop alone); else
+   * it is unloaded first and the load checked.
+   */
+  const mine = loaded.find(
+    (entry) =>
+      sameOllamaModel(entry.name, config.model) ||
+      sameOllamaModel(entry.model, config.model),
+  );
+  let unloadFirst = false;
+  if (mine && !lane) {
+    const sameCtx =
+      numCtx === undefined ||
+      mine.context_length === undefined ||
+      mine.context_length === numCtx;
+    if (whollyOnGpu(mine) || typeof mine.size_vram !== "number" || !mine.size) {
+      if (sameCtx) return skip("loaded");
+    } else {
+      const cause = placementCause(
+        { size: mine.size, sizeVram: mine.size_vram },
+        vram,
+        numCtx,
+      );
+      if (sameCtx && (!cause || cause.kind === "desktop")) {
+        return skip("loaded");
+      }
+      unloadFirst = true;
+    }
   }
   const ollamaHeld = loaded.reduce(
     (sum, entry) =>
@@ -2648,17 +3054,21 @@ export async function checkGpuFit(
     recorded === undefined
       ? await probes.weights(config, signal).catch(() => undefined)
       : undefined;
-  const sizeBytes = recorded ?? weights;
+  /* Review: failing both, a whole entry of this model says its own size. */
+  const sizeBytes =
+    recorded ?? weights ?? (mine && whollyOnGpu(mine) ? mine.size : undefined);
   if (sizeBytes === undefined) {
-    return lane
-      ? refused({
-          ...unreadFit(config, numCtx),
-          freeBytes: Math.max(0, vram.totalBytes - othersBytes),
-          othersBytes,
-          vramUsed: vram.usedBytes,
-          vramTotal: vram.totalBytes,
-        })
-      : { verdict: "skip", why: "size-unknown" };
+    if (lane) {
+      return refused({
+        ...unreadFit(config, numCtx),
+        freeBytes: Math.max(0, vram.totalBytes - othersBytes),
+        othersBytes,
+        vramUsed: vram.usedBytes,
+        vramTotal: vram.totalBytes,
+      });
+    }
+    /* An entry at this context is still the loaded one; nothing to judge by. */
+    return skip(mine ? "loaded" : "size-unknown");
   }
   const fit: GpuFit = {
     model: config.model,
@@ -2672,9 +3082,13 @@ export async function checkGpuFit(
     ...(numCtx !== undefined ? { numCtx } : {}),
   };
   if (lane) return refused(fit);
-  if (fit.freeBytes >= fit.neededBytes) return { verdict: "fits", fit };
-  if (othersBytes <= DESKTOP_VRAM_BYTES) return { verdict: "desktop", fit };
-  return { verdict: "full", fit };
+  const more = { ...notes, ...(unloadFirst ? { unloadFirst } : {}) };
+  if (fit.freeBytes >= fit.neededBytes)
+    return { verdict: "fits", fit, ...more };
+  if (othersBytes <= DESKTOP_VRAM_BYTES) {
+    return { verdict: "desktop", fit, ...more };
+  }
+  return { verdict: "full", fit, ...more };
 }
 
 /** A fit with nothing read (63e): the lane's refusal where there are no numbers. */
@@ -2704,20 +3118,26 @@ function whollyOnGpu(entry: LoadedModel): boolean {
 /** How long a load with nothing asked may take: a call's own limit (D6). */
 export const PRELOAD_TIMEOUT_MS = LLM_TIMEOUT_MS;
 
+/** How long before `/api/ps` is asked once more where a fresh load landed. */
+export const PLACEMENT_RETRY_MS = 500;
+
 /**
  * 63e: load `config`'s model at `numCtx` with nothing asked — Ollama's
  * `POST /api/generate` with no prompt, the request the call would load it
  * with (the same `num_ctx` and `keep_alive`, so the call that follows
- * reuses the runner). True when it answered 2xx. The caller's abort is
- * rethrown; any other failure is false — the call then loads it itself and
- * reports what it finds, as before 63e.
+ * reuses the runner). True when it answered 2xx; `"timeout"` when it did
+ * not answer in `timeoutMs` (the model may be half loaded: the caller
+ * unloads and refuses); false for any other failure — the call then loads
+ * it itself and reports what it finds, as before 63e. The caller's abort is
+ * rethrown.
  */
 export async function preloadModel(
   config: LlmConfig,
   numCtx: number,
   signal?: AbortSignal,
-): Promise<boolean> {
-  const timeout = AbortSignal.timeout(PRELOAD_TIMEOUT_MS);
+  timeoutMs: number = PRELOAD_TIMEOUT_MS,
+): Promise<boolean | "timeout"> {
+  const timeout = AbortSignal.timeout(timeoutMs);
   try {
     const response = await fetch(`${config.url}/api/generate`, {
       method: "POST",
@@ -2734,7 +3154,7 @@ export async function preloadModel(
     return response.ok;
   } catch (error) {
     if (signal?.aborted) throw error;
-    return false;
+    return isTimeout(error) || timeout.aborted ? "timeout" : false;
   }
 }
 
@@ -2750,11 +3170,15 @@ export async function preloadModel(
  *   VRAM, and the model runs mostly on the GPU beside it): it runs, as
  *   before — unless another program holds VRAM now (`placementCause`'s
  *   `other`), which is refused;
- * - the load failed, or `/api/ps` does not list the model: nothing is
- *   refused, and the call reports what it finds.
+ * - the load did not finish in time, or `/api/ps` does not say where the
+ *   model is (asked twice): refused as unplaced (review) — a model that
+ *   may sit anywhere is not run;
+ * - the load request failed outright: nothing is refused, and the call
+ *   reports what it finds.
  *
- * An `llm.load` step on the job's log. The caller unloads a refused model.
- * Never starts, stops or signals another process (62-D5).
+ * An `llm.load` step on the job's log. The caller unloads a refused model,
+ * and unloads when this throws (a cancel). Never starts, stops or signals
+ * another process (62-D5).
  */
 async function loadThenPlace(
   config: LlmConfig,
@@ -2775,38 +3199,57 @@ async function loadThenPlace(
     "llm.load",
     { model: config.model, numCtx },
     async (load): Promise<GpuFit | undefined> => {
+      const unplaced = (why: string): GpuFit => {
+        const fit = { ...check.fit, unplaced: why };
+        load.fail(gpuFullMessage(fit));
+        return fit;
+      };
       const made = await (probes.preload ?? preloadModel)(
         config,
         numCtx,
         signal,
       );
+      if (made === "timeout") {
+        return unplaced(
+          `did not finish loading within ${Math.round(PRELOAD_TIMEOUT_MS / 1000)} s`,
+        );
+      }
       if (!made) {
         load.fail(
           `could not load ${config.model} ahead of the call — it loads with the call, its placement unchecked`,
         );
         return undefined;
       }
-      const loaded = await probes.loaded(config, signal).catch(() => undefined);
-      const entry = loaded?.find(
-        (model) =>
-          sameOllamaModel(model.name, config.model) ||
-          sameOllamaModel(model.model, config.model),
-      );
-      if (!entry || !entry.size || typeof entry.size_vram !== "number") {
-        return undefined;
+      const placed = async () => {
+        const loaded = await probes
+          .loaded(config, signal)
+          .catch(() => undefined);
+        const found = loaded?.find(
+          (model) =>
+            sameOllamaModel(model.name, config.model) ||
+            sameOllamaModel(model.model, config.model),
+        );
+        return found && found.size && typeof found.size_vram === "number"
+          ? { size: found.size, sizeVram: found.size_vram }
+          : undefined;
+      };
+      let entry = await placed();
+      if (!entry) {
+        await pause(PLACEMENT_RETRY_MS, signal);
+        entry = await placed();
       }
-      const gpu = Math.floor((entry.size_vram / entry.size) * 100);
-      load.set({ gpu, size: entry.size, sizeVram: entry.size_vram });
-      if (entry.size_vram >= entry.size) {
+      if (signal?.aborted) throw signal.reason;
+      if (!entry) {
+        return unplaced("was loaded, but /api/ps does not say where");
+      }
+      const gpu = Math.floor((entry.sizeVram / entry.size) * 100);
+      load.set({ gpu, size: entry.size, sizeVram: entry.sizeVram });
+      if (entry.sizeVram >= entry.size) {
         recordModelSize(config.model, entry.size, numCtx);
         return undefined;
       }
       const vram = await probes.vram().catch(() => undefined);
-      const cause = placementCause(
-        { size: entry.size, sizeVram: entry.size_vram },
-        vram,
-        numCtx,
-      );
+      const cause = placementCause(entry, vram, numCtx);
       if (cause) load.set({ others: cause.othersBytes, cause: cause.kind });
       if (check.verdict === "desktop" && cause?.kind !== "other") {
         return undefined;
@@ -2824,7 +3267,7 @@ async function loadThenPlace(
         spill: {
           gpuPercent: gpu,
           sizeBytes: entry.size,
-          sizeVramBytes: entry.size_vram,
+          sizeVramBytes: entry.sizeVram,
         },
       };
       load.fail(gpuFullMessage(spilled));
@@ -2836,6 +3279,9 @@ async function loadThenPlace(
 /** "GPU has 1.2 GB free (another program holds ~7.4 GB), qwen3.5:9b needs ~7.8 GB". */
 export function gpuFullMessage(fit: GpuFit): string {
   if (fit.lane) {
+    if (fit.during) {
+      return `the transcription lane started (${fit.lane}) while ${fit.model} was answering — the call was stopped and the model unloaded`;
+    }
     /* 63e: the lane is the reason; the numbers are what was read. */
     const numbers =
       fit.vramTotal > 0
@@ -2845,14 +3291,30 @@ export function gpuFullMessage(fit: GpuFit): string {
         : "";
     return `the transcription lane is running (${fit.lane}), so ${fit.model} is not run beside it${numbers}`;
   }
+  const again =
+    fit.agoMs !== undefined
+      ? ` (${Math.round(fit.agoMs / 1000)} s ago; not loaded again yet)`
+      : "";
+  if (fit.unplaced) {
+    return `${fit.model} ${fit.unplaced} — unloaded rather than run where it may be on the CPU${again}`;
+  }
   if (fit.spill) {
-    return `${fit.model} loaded only ${fit.spill.gpuPercent}% on the GPU (${gigabytes(fit.spill.sizeVramBytes)} of ${gigabytes(fit.spill.sizeBytes)}; another program holds ~${gigabytes(fit.othersBytes)} of VRAM now) — unloaded rather than run partly on the CPU`;
+    return `${fit.model} loaded only ${fit.spill.gpuPercent}% on the GPU (${gigabytes(fit.spill.sizeVramBytes)} of ${gigabytes(fit.spill.sizeBytes)}; another program holds ~${gigabytes(fit.othersBytes)} of VRAM now) — unloaded rather than run partly on the CPU${again}`;
   }
   return `GPU has ${gigabytes(fit.freeBytes)} free (another program holds ~${gigabytes(fit.othersBytes)}), ${fit.model} needs ~${gigabytes(fit.neededBytes)}`;
 }
 
 /** The fit check on the job's log (`llm.gpu-check`): quiet when nothing was compared. */
 function noteGpuFit(log: JobLog, config: LlmConfig, check: GpuFitCheck) {
+  if (check.laneUnreadable) {
+    const words = `could not read the process list — whether the transcription lane is running is unknown; ${config.model} goes ahead on the VRAM numbers alone`;
+    log.warn("llm.gpu-check", words);
+    const told = globalThis as { __discontentLaneUnreadableTold?: boolean };
+    if (!told.__discontentLaneUnreadableTold) {
+      told.__discontentLaneUnreadableTold = true;
+      console.warn(`[llm] ${words}`);
+    }
+  }
   if (check.verdict === "skip") {
     if (check.why === "ps-unread") {
       log.info(
@@ -3001,15 +3463,6 @@ function placementNote(
   return `${gpu}% GPU — ${otherHolder(cause)}; run "ollama stop ${model}" once it frees`;
 }
 
-/** Whether `url` is this machine's: only then is its GPU ours to read. */
-function loopbackUrl(url: string): boolean {
-  try {
-    return LOOPBACK.has(new URL(url).hostname);
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Where the model sits after a call (epic 37, D6): Ollama's `/api/ps`
  * lists each loaded model's `size` and `size_vram`. All of it in VRAM is
@@ -3073,7 +3526,7 @@ export async function checkPlacement(
     const gpu = Math.floor((entry.size_vram / entry.size) * 100);
     step.set({ gpu });
     if (gpu < 100 && surface) {
-      const reading = loopbackUrl(config.url) ? await readVram() : undefined;
+      const reading = thisMachine(config.url) ? await readVram() : undefined;
       const cause = placementCause(
         { size: entry.size, sizeVram: entry.size_vram },
         reading,

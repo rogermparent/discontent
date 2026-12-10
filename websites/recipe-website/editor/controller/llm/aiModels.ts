@@ -45,7 +45,13 @@
  * own local model (`modelsForTask`, 61b Db3) and reads Settings' "AI model
  * for other tasks" when its request doesn't say (`taskModel.ts`).
  */
-import { runningLane, runningProcessNames } from "./gpuLane";
+import {
+  laneState,
+  readLane,
+  runningProcessNames,
+  thisMachine,
+  type LaneState,
+} from "./gpuLane";
 import { UsageError } from "../curation/errors";
 import { jobContext, type JobRun, type JobTier } from "../jobs/context";
 import { holdsHere, queueSnapshot, type QueueSnapshot } from "../jobs/queue";
@@ -299,6 +305,11 @@ export type { LoadedModel } from "./client";
 export interface BusyProbes {
   /** Names (`comm`) of this machine's running processes, stopped ones left out. */
   processes(): Promise<string[]>;
+  /**
+   * 63e: the lane as `/proc` reads it — comm and command line
+   * (`laneState`); `processes` is matched by comm as well.
+   */
+  lane?(): Promise<LaneState>;
   vram(): Promise<VramReading | undefined>;
   /**
    * Ollama's loaded models, or undefined when it does not answer — or when
@@ -316,6 +327,7 @@ export interface BusyProbes {
 
 export const DEFAULT_BUSY_PROBES: BusyProbes = {
   processes: () => runningProcessNames(),
+  lane: () => laneState(),
   vram: () => readVram(),
   /* Ollama's `/api/ps`, or undefined (not Ollama, down, slow). */
   loaded: readOllamaLoaded,
@@ -324,15 +336,9 @@ export const DEFAULT_BUSY_PROBES: BusyProbes = {
   now: () => Date.now(),
 };
 
-const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
-
 /** The model is on this machine: only then is its GPU ours to read. */
 function onThisMachine(config: LlmConfig): boolean {
-  try {
-    return LOOPBACK.has(new URL(config.url).hostname);
-  } catch {
-    return false;
-  }
+  return thisMachine(config.url);
 }
 
 function gigabytes(bytes: number): string {
@@ -397,7 +403,7 @@ export async function gpuBusy(
 ): Promise<GpuBusy | undefined> {
   const here = onThisMachine(config);
   if (here) {
-    const lane = await runningLane(probes.processes, env);
+    const lane = (await readLane(probes, env)).running;
     if (lane) {
       return {
         cause: "transcription",
