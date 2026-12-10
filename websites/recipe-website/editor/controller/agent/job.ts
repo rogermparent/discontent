@@ -35,6 +35,9 @@ import {
   readPreferredSourcesAutoImport,
 } from "./preferredSources";
 import { readRenameTakenSlugs } from "./takenSlugs";
+import { readClaudeSearch } from "./searchSetting";
+import { claudeSearchModel, claudeSearchTool } from "./tools/claudeSearch";
+import { WEB_SEARCH_TOOL } from "./tools/names";
 import { readMyDays, type MyDays } from "./myDays";
 import { planChain } from "./intents/planChain";
 import { followsPlanAsk } from "./intents/planFollowRead";
@@ -505,22 +508,36 @@ export const INTENT_HELD_ONLY_TOOLS = [
  * when `RECIPE_SEARCH_URL` is set, for every model (the plan calls it, not
  * Claude's server search). No `web_fetch`: no step reads a page as text.
  * A held run adds `INTENT_HELD_ONLY_TOOLS` (56c), held.
+ *
+ * 63g (F15): with `claudeSearch` — the run's Claude API config — that
+ * `web_search` is Anthropic's (`claudeSearchTool`), SearXNG behind it as
+ * the fallback. Only where SearXNG is configured: without it the plan has
+ * no `web_search`, as before, and an online ask runs the open loop
+ * (`ONLINE_NO_SEARCH`).
  */
 export function intentToolset(
   ctx: CurationContext,
   testing?: AgentToolsetTesting,
-  { hold = false }: { hold?: boolean } = {},
+  {
+    hold = false,
+    claudeSearch,
+  }: { hold?: boolean; claudeSearch?: LlmConfig } = {},
 ): ReturnType<typeof agentTools> {
   const backend = createLocalBackend({ ...ctx, inProcess: true });
   const guard = testing
     ? { guard: { allowHosts: [...testing.allowHosts] } }
     : {};
+  const searchUrl = process.env.RECIPE_SEARCH_URL?.trim();
   const tools = agentTools(backend, {
     only: INTENT_PLAN_TOOLS,
     hold,
     webFetch: false,
     ...guard,
-  });
+  }).map((tool) =>
+    tool.name === WEB_SEARCH_TOOL && claudeSearch && searchUrl
+      ? claudeSearchTool({ config: claudeSearch, fallback: { searchUrl } })
+      : tool,
+  );
   if (!hold) return tools;
   return [
     ...recipeAgentTools(backend, {
@@ -582,6 +599,7 @@ export async function runAgentJob(
     standIn,
     autoApprove,
     renameTaken,
+    claudeSearch,
   }: {
     ctx: CurationContext;
     job: JobContext;
@@ -593,6 +611,12 @@ export async function runAgentJob(
      * taken slugs automatically", off by default).
      */
     renameTaken?: boolean;
+    /**
+     * 63g: whether a plan on the Claude API searches with Claude's web
+     * search (SearXNG otherwise). Unset: the editor's setting decides
+     * (Settings › Tools › Advanced, on by default).
+     */
+    claudeSearch?: boolean;
     /**
      * 53b (w02): whether a held online run may approve its preferred
      * sources' imports itself. Unset: the editor's setting decides
@@ -744,7 +768,27 @@ export async function runAgentJob(
     intent && PLANNED_INTENTS.has(intent.id)
       ? (intent.id as PlannedIntent)
       : undefined;
-  const planTools = planned ? intentToolset(ctx, testing, { hold }) : undefined;
+  /* 63g (F15): a plan on the Claude API — picked, or Auto's choice —
+   * searches with Claude, unless Settings › Tools › Advanced says SearXNG. */
+  const searchesWithClaude =
+    planned !== undefined &&
+    config.api === "anthropic" &&
+    (claudeSearch ?? (await readClaudeSearch()));
+  const planTools = planned
+    ? intentToolset(ctx, testing, {
+        hold,
+        ...(searchesWithClaude ? { claudeSearch: config } : {}),
+      })
+    : undefined;
+  if (planTools?.some((tool) => tool.name === "web_search")) {
+    job.log.info(
+      "agent.search",
+      searchesWithClaude
+        ? `web search: Claude's (${claudeSearchModel()}), SearXNG as the fallback`
+        : "web search: SearXNG",
+      { backend: searchesWithClaude ? "claude" : "searxng" },
+    );
+  }
   if (
     intent &&
     planned === "online" &&

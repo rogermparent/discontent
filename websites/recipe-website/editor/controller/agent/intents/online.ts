@@ -226,6 +226,11 @@ import {
 } from "./onlinePicks";
 import type { IntentRun } from "./runner";
 import {
+  FIRST_WORD_MIN_ROWS,
+  firstWordAnswer,
+  poorSearchNote,
+} from "./searchQuality";
+import {
   equipmentGroup,
   equipmentOf,
   equipmentQueries,
@@ -2334,6 +2339,11 @@ export interface OnlineOutcome {
    * nothing about what you have. Set only beside no `searchDown`.
    */
   searchJunk?: true;
+  /**
+   * 63g (F15): how many searches answered mostly a query's first word
+   * (`firstWordAnswer`), when that was half or more of those judged.
+   */
+  searchPoor?: number;
   /** 58g review: with `searchJunk`, how many recipe-looking rows there were. */
   recipePages?: number;
   /** 58g (Dg1): how many search results were dropped as no recipe, unread. */
@@ -3016,6 +3026,14 @@ export async function runOnline(run: IntentRun): Promise<{
    * the engines the search service said were down. */
   let searches = 0;
   let searchesFound = 0;
+  /* 63g (F15): the open-web searches SearXNG answered with rows enough to
+   * judge, how many of them read the query's first word only, and whether
+   * Claude's search fell back to SearXNG (said once). */
+  let searchesJudged = 0;
+  let searchesPoor = 0;
+  let searchFellBack = false;
+  /* Review 5: how many searches the search model ran in other words. */
+  let searchesRewritten = 0;
   const down = new Map<string, UnresponsiveEngine>();
   /* 58g (Dg1, Dg2): the rows that were plainly no recipe and those that
    * may be one, over every search; the junk by page (its site), and how
@@ -3056,6 +3074,43 @@ export async function runOnline(run: IntentRun): Promise<{
         ? found.raw.results.filter(isObject)
         : [];
     if (rows.length > 0) searchesFound += 1;
+    /* 63g (F15): Claude's search failed and SearXNG answered — said once. */
+    const fellBack = isObject(found.raw) ? str(found.raw.fellBack) : undefined;
+    /* Review 2: an empty answer asked of SearXNG too is no failure to say. */
+    const emptyFellBack =
+      isObject(found.raw) && found.raw.emptyFellBack === true;
+    if (fellBack && !emptyFellBack && !searchFellBack) {
+      searchFellBack = true;
+      notes.push(`${fellBack}, so I searched with SearXNG instead`);
+    }
+    /* Review 5: the search model ran other words than the plan's. */
+    if (isObject(found.raw) && str(found.raw.asked)) searchesRewritten += 1;
+    const fromClaude = isObject(found.raw) && found.raw.backend === "claude";
+    /* 63g (F15): a SearXNG answer that reads the query's first word only
+     * (never a site's own search, nor Claude's). */
+    if (
+      !input.site &&
+      !(isObject(found.raw) && found.raw.backend === "claude") &&
+      rows.length >= FIRST_WORD_MIN_ROWS
+    ) {
+      searchesJudged += 1;
+      const read = rows.flatMap((row) => {
+        const url = str(row.url);
+        const title = str(row.title);
+        const snippet = str(row.snippet);
+        return url && title
+          ? [{ url, title, ...(snippet ? { snippet } : {}) }]
+          : [];
+      });
+      if (firstWordAnswer(input.query, read)) {
+        searchesPoor += 1;
+        run.job.log.warn(
+          "web_search",
+          `“${input.query}”: most results match only its first word — the search engines may be struggling`,
+          { poor: true, results: read.length },
+        );
+      }
+    }
     for (const item of isObject(found.raw) &&
     Array.isArray(found.raw.unresponsive)
       ? found.raw.unresponsive.filter(isObject)
@@ -3073,9 +3128,19 @@ export async function runOnline(run: IntentRun): Promise<{
       const snippet = str(row.snippet);
       /* 58g (Dg1): plainly no recipe — a forum, a dictionary, a shop, or no
        * word of the food and none of cooking — is dropped here, unread. */
+      /* 63g review 1: Claude's rows carry no snippet (the API gives none in
+       * clear), and a title alone often names the dish in other words
+       * ("Croquetas de Jamón" for ham croquettes): such a row skips only
+       * the food-words check, which needs a snippet to be fair. Its site
+       * and path, a health site's title and 63d's explainer titles
+       * (`junkResult` checks them before the words) are judged as any
+       * row's, and the page's own lines decide when it is read. */
+      const wordsToo = !(fromClaude && !snippet);
       if (
         notRecipeHost(url) ||
-        junkResult({ title, url, snippet }, food, { explainers: !equipment })
+        junkResult({ title, url, snippet }, wordsToo ? food : [], {
+          explainers: !equipment,
+        })
       ) {
         junkRows += 1;
         junk.set(sourceUrlKey(url) ?? url, hostOf(url) ?? url);
@@ -4663,6 +4728,19 @@ export async function runOnline(run: IntentRun): Promise<{
     if (down.size > 0) outcome.unresponsive = [...down.values()];
   }
   if (junk.size > 0) outcome.junk = junk.size;
+  /* 63g (F15): half or more of the judged searches read a first word only:
+   * said first among the notes (the answer shows four). */
+  if (searchesRewritten > 0) {
+    run.job.log.warn(
+      "web_search",
+      `${searchesRewritten} of ${searches} search quer${searchesRewritten === 1 ? "y was" : "ies were"} rewritten by Claude's search model (each step's \`asked\` says how)`,
+      { rewritten: searchesRewritten, searches },
+    );
+  }
+  if (searchesPoor > 0 && searchesPoor * 2 >= searchesJudged) {
+    outcome.searchPoor = searchesPoor;
+    notes.unshift(poorSearchNote(searchesPoor, searchesJudged));
+  }
 
   return { text: onlineAnswer(outcome, yours, notes, run.hold), outcome };
 }
