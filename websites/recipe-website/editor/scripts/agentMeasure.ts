@@ -724,6 +724,32 @@ export interface NewImportsCase extends CaseBase {
    */
   yoursNameHas?: string[];
   /**
+   * 63b (case z5): no recipe of yours the answer's "You have" lists names
+   * one of these words or phrases, whole — never Vanilla Bean Panna Cotta
+   * or Green Bean Casserole for "bean dinners", nor dinner rolls for
+   * "dinners".
+   */
+  yoursNameLacks?: string[];
+  /**
+   * 63b (case z3): a wish of the run that names one of these words
+   * ("weeknight") is met by at least one held import — never "Misses
+   * “weeknight”" on every pick, as when a time was looked for as a word.
+   */
+  wishMet?: string[];
+  /**
+   * 63b (case z4): no wish of the run, and nothing an import meets or
+   * misses, names one of these phrases ("savory or sweet"): words that
+   * state no constraint are no wish.
+   */
+  noWish?: string[];
+  /**
+   * 63b (cases z4, z5): the imports are another case's — only how the ask
+   * was read is scored (`wishMet`, `noWish`, `yoursNameHas`,
+   * `yoursNameLacks`), and that nothing was written. Not their count, nor
+   * whether one is close to yours.
+   */
+  skipImports?: boolean;
+  /**
    * 62j (case y): the intent this case's ask runs with, over `--intent` —
    * Roger asked the takoyaki ask as online, and "Find … recipes that use a
    * takoyaki pan" is guessed `mine` by the rules.
@@ -1005,6 +1031,24 @@ export function parseCases(json: unknown): CuratorCase[] {
       if (entry.orRecipeOf !== undefined && entry.mustUse === undefined) {
         throw new Error(`${where}: orRecipeOf goes with mustUse`);
       }
+      if (
+        entry.skipImports !== undefined &&
+        typeof entry.skipImports !== "boolean"
+      ) {
+        throw new Error(`${where}: skipImports is true or false`);
+      }
+      /* 63b: a case that skips its imports scores how the ask was read. */
+      if (
+        entry.skipImports === true &&
+        entry.wishMet === undefined &&
+        entry.noWish === undefined &&
+        entry.yoursNameHas === undefined &&
+        entry.yoursNameLacks === undefined
+      ) {
+        throw new Error(
+          `${where}: skipImports goes with wishMet, noWish, yoursNameHas or yoursNameLacks`,
+        );
+      }
       /* 62j (case y): the quotas, each named, counted and read one way. */
       const groups =
         entry.groups === undefined
@@ -1092,6 +1136,16 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(entry.yoursNameHas !== undefined
           ? { yoursNameHas: words(entry.yoursNameHas, "yoursNameHas") }
           : {}),
+        ...(entry.yoursNameLacks !== undefined
+          ? { yoursNameLacks: words(entry.yoursNameLacks, "yoursNameLacks") }
+          : {}),
+        ...(entry.wishMet !== undefined
+          ? { wishMet: words(entry.wishMet, "wishMet") }
+          : {}),
+        ...(entry.noWish !== undefined
+          ? { noWish: words(entry.noWish, "noWish") }
+          : {}),
+        ...(entry.skipImports === true ? { skipImports: true as const } : {}),
         ...(entry.unscored !== undefined
           ? { unscored: words(entry.unscored, "unscored") }
           : {}),
@@ -1788,6 +1842,22 @@ function caseName(name: string): string {
 }
 
 /**
+ * 63b: whether `text` names `phrase` as whole words in a row, a plural
+ * "s" counting ("green bean" — "Green Beans Almondine", never "greens").
+ */
+export function namesPhrase(text: string, phrase: string): boolean {
+  const pattern = caseName(phrase)
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .join("\\s+");
+  if (!pattern) return false;
+  return new RegExp(`\\b${pattern}(?:e?s)?\\b`).test(
+    ` ${caseName(text).replace(/[^a-z0-9]+/g, " ")} `,
+  );
+}
+
+/**
  * 62j (case y): whether a name names one of `words` — each a whole word or
  * phrase, a plural counting (`linesUse`) — once each `ignore` phrase is
  * taken out ("Takoyaki Pan Brownie Bites" without "takoyaki pan" names no
@@ -1915,6 +1985,14 @@ export function checkNewImports(facts: {
   groups?: readonly CaseGroup[];
   /** 62j (case y): what every "You have" recipe's name names. */
   yoursNameHas?: readonly string[];
+  /** 63b (case z5): what no "You have" recipe's name names. */
+  yoursNameLacks?: readonly string[];
+  /** 63b (case z3): words of a wish that some held import meets. */
+  wishMet?: readonly string[];
+  /** 63b (case z4): phrases no wish, meet or miss of the run names. */
+  noWish?: readonly string[];
+  /** 63b (cases z4, z5): score only how the ask was read. */
+  skipImports?: boolean;
   /** 62j (case y): the answer, where a short quota must be said. */
   text?: string;
   /**
@@ -1938,7 +2016,9 @@ export function checkNewImports(facts: {
   }
   const least = facts.minCount ?? facts.count;
   const down = searchDownReason(facts.outcome);
-  if (down && imports.length < least) {
+  if (facts.skipImports) {
+    /* 63b: the imports are another case's. */
+  } else if (down && imports.length < least) {
     notes.push(down);
   } else if (imports.length < least || imports.length > facts.count) {
     notes.push(
@@ -2038,6 +2118,77 @@ export function checkNewImports(facts: {
       }
     }
   }
+  /* 63b (case z5): …and never one that only shares a loose word. */
+  if (facts.yoursNameLacks) {
+    const yours =
+      isObject(facts.outcome) && Array.isArray(facts.outcome.yours)
+        ? facts.outcome.yours
+        : [];
+    for (const row of yours) {
+      const name =
+        isObject(row) && typeof row.name === "string" ? row.name : "";
+      const named = facts.yoursNameLacks.find((phrase) =>
+        namesPhrase(name, phrase),
+      );
+      if (named) {
+        notes.push(`“You have” lists ${name}, which names “${named}”`);
+      }
+    }
+  }
+  /* 63b (cases z3, z4): how the ask's wishes were read. */
+  if (facts.wishMet || facts.noWish) {
+    const outcome = isObject(facts.outcome) ? facts.outcome : {};
+    const texts = (value: unknown): string[] =>
+      Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === "string")
+        : [];
+    const wishes = (
+      Array.isArray(outcome.wishes) ? outcome.wishes : []
+    ).flatMap((wish) =>
+      isObject(wish) && typeof wish.text === "string" ? [wish.text] : [],
+    );
+    const proposed = (
+      Array.isArray(outcome.proposed) ? outcome.proposed : []
+    ).filter(isObject);
+    for (const phrase of facts.noWish ?? []) {
+      const wish = wishes.find((text) => namesPhrase(text, phrase));
+      if (wish) notes.push(`“${wish}” is a wish, and states no constraint`);
+      const judged = proposed.find((item) =>
+        [...texts(item.meets), ...texts(item.misses)].some((text) =>
+          namesPhrase(text, phrase),
+        ),
+      );
+      if (judged) {
+        notes.push(
+          `${typeof judged.name === "string" ? judged.name : "an import"} is judged against “${phrase}”, which states no constraint`,
+        );
+      }
+    }
+    for (const word of facts.wishMet ?? []) {
+      const judged = proposed.filter((item) =>
+        [...texts(item.meets), ...texts(item.misses)].some((text) =>
+          namesPhrase(text, word),
+        ),
+      );
+      /* 63b review: the word must be a wish at all — left in the
+       * subject, it is judged on nothing and would pass unseen. */
+      if (!wishes.some((text) => namesPhrase(text, word))) {
+        notes.push(`no wish names “${word}”`);
+        continue;
+      }
+      /* Nothing held, or nothing judged against it: nothing to say. */
+      if (judged.length === 0) continue;
+      if (
+        !judged.some((item) =>
+          texts(item.meets).some((text) => namesPhrase(text, word)),
+        )
+      ) {
+        notes.push(
+          `every held import misses “${word}” (${judged.length} judged)`,
+        );
+      }
+    }
+  }
   /* 57d (case v): a new selection — none of the earlier run's picks. */
   const earlier = new Set(
     (facts.earlier ?? []).map((url) => facts.sourceKey(url) ?? url),
@@ -2049,6 +2200,8 @@ export function checkNewImports(facts: {
     }
     if (item.held === false) notes.push(`${label}: written, not held`);
     if (item.held === undefined) notes.push(`${label}: ${HELD_UNSCORED}`);
+    /* 63b: with `skipImports`, only that nothing was written. */
+    if (facts.skipImports) continue;
     const key = item.url ? facts.sourceKey(item.url) : undefined;
     const had = key ? facts.existing.get(key) : undefined;
     if (had) notes.push(`${label}: its source is already ${had}`);
