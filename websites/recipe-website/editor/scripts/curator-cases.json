@@ -667,6 +667,33 @@
         "a list of lentil recipes is followed when the pages read give fewer than three, past a list whose site refuses the read"
       ],
       "good": "Roger's ask of 2026-12-09 (Claude, part 4 of job 01M9F2R0Z2K4SKSP00BVNH5CM9, same degraded search): the reads went to Healthline's \"Lentils: Nutrition, Benefits, and How to Cook Them\", Allrecipes' \"What Are Lentils?\", Verywell Health and EatingWell (three of them 402); Cookie and Kate's \"Best Lentil Soup Recipe\" was fetched; the two lists followed were Serious Eats' and EatingWell's, both 402 — EatingWell had refused a read a minute before — and Taste of Home's, Rainbow Plant Life's, BBC Good Food's and two more lentil lists stayed unread: 0 held. Good (63d): up to three held imports as e, no two of one dish, each with lentils in its ingredient lines and none a soup; no page about lentils and no soup read; a site that refused a read is not asked again in the run."
+    },
+    {
+      "id": "z8",
+      "kind": "days",
+      "ask": "plan dinners for next week for 2, with fish twice, a bean or lentil dinner, and lots of greens",
+      "days": 7,
+      "slots": ["dinner"],
+      "noSlots": ["breakfast", "lunch", "snack"],
+      "people": 2,
+      "tagQuotas": [
+        {
+          "tags": ["seafood", "main"],
+          "count": 2,
+          "meal": "dinner"
+        },
+        {
+          "tags": ["beans", "main"],
+          "count": 1,
+          "meal": "dinner"
+        }
+      ],
+      "answerIncludes": [
+        "fish twice: ",
+        "a bean or lentil dinner: ",
+        "lots of greens: "
+      ],
+      "good": "Roger's ask of 2026-12-09 (Claude, intent plan by the rules, job 01M9F4CTCRA3FRJG40EDR4TDC1): seven dinners of pernil ×2, beef & broccoli ×2, gyudon ×2 and meat loaf — no fish, no bean or lentil dinner, no greens; \"bean or lentil dinner\" came back as a dish it couldn't find, and \"fish twice\" and \"lots of greens\" left no trace. Good (63f): the days mode, seven dinners for 2 from the coming Monday; three chips read in code — \"fish twice\" and \"a bean or lentil dinner\" as musts (quotas over the dinners), \"lots of greens\" as nice to have (a weight) — never a dish to resolve nor a diet for the judge; at least two dinners whose main is tagged seafood and at least one tagged beans (the scorer reads the planned recipes' own tags: `tagQuotas`); a fish dinner is cooked for its own night, never eaten again as leftovers; and the answer counts each wish under \"You asked for\" (\"fish twice: 2 of 2 dinners (Wed, Thu)\"), a short one said as a shortfall (must) or a wish not met (nice). One held group_create; nothing written."
     }
   ]
 }
