@@ -892,6 +892,20 @@ export interface DaysCase extends CaseBase {
    * more meals than this.
    */
   mealsPerCook?: number;
+  /**
+   * 63f (case z8): kind-of-dish quotas, scored on the recipes' own tags —
+   * at least `count` of the plan's meals (its `meal`'s, when named) hold a
+   * recipe carrying every one of `tags` ("seafood" and "main": a fish
+   * dinner, not a side). The runner reads each planned recipe's tags.
+   */
+  tagQuotas?: TagQuota[];
+}
+
+/** 63f: at least `count` meals with a recipe carrying every tag of `tags`. */
+export interface TagQuota {
+  tags: string[];
+  count: number;
+  meal?: string;
 }
 
 export type CuratorCase =
@@ -1338,6 +1352,37 @@ export function parseCases(json: unknown): CuratorCase[] {
       }
       const changes = names(entry.changes, "changes");
       const addWishes = names(entry.addWishes, "addWishes");
+      let tagQuotas: TagQuota[] | undefined;
+      if (entry.tagQuotas !== undefined) {
+        if (!Array.isArray(entry.tagQuotas) || entry.tagQuotas.length === 0) {
+          throw new Error(`${where}: tagQuotas takes a list of quotas`);
+        }
+        tagQuotas = entry.tagQuotas.map((quota: unknown, index: number) => {
+          if (!isObject(quota)) {
+            throw new Error(`${where}: tagQuotas[${index}] is an object`);
+          }
+          const tags = names(quota.tags, `tagQuotas[${index}].tags`);
+          const count = whole(quota.count, `tagQuotas[${index}].count`);
+          if (!tags || tags.length === 0 || count === undefined) {
+            throw new Error(
+              `${where}: tagQuotas[${index}] takes tags and a count`,
+            );
+          }
+          if (
+            quota.meal !== undefined &&
+            (typeof quota.meal !== "string" || !quota.meal.trim())
+          ) {
+            throw new Error(`${where}: tagQuotas[${index}].meal is a meal`);
+          }
+          return {
+            tags: tags.map((tag) => tag.toLowerCase()),
+            count,
+            ...(typeof quota.meal === "string"
+              ? { meal: quota.meal.trim().toLowerCase() }
+              : {}),
+          };
+        });
+      }
       if (entry.follow !== undefined && addWishes) {
         throw new Error(`${where}: a case is a follow-up or a chip edit`);
       }
@@ -1362,6 +1407,7 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(entry.defaultKcal === true ? { defaultKcal: true } : {}),
         ...(entry.defaultShare === true ? { defaultShare: true } : {}),
         ...(mealsPerCook !== undefined ? { mealsPerCook } : {}),
+        ...(tagQuotas ? { tagQuotas } : {}),
         ...(answerIncludes ? { answerIncludes } : {}),
       };
     }
@@ -2393,6 +2439,10 @@ export function checkHeldDays(facts: {
   defaultShare?: boolean;
   /** 60a (w9): the most meals one lunch or dinner cook may feed. */
   mealsPerCook?: number;
+  /** 63f (z8): kind-of-dish quotas over the meals, by the recipes' tags. */
+  tagQuotas?: readonly TagQuota[];
+  /** 63f (z8): each planned recipe's tags, read by the runner. */
+  tags?: Readonly<Record<string, readonly string[]>>;
 }): CheckResult {
   const creates = proposals(facts.calls, "group_create");
   if (creates.length === 0) return result(["no group_create proposed"]);
@@ -2513,6 +2563,9 @@ export function checkHeldDays(facts: {
   if (facts.mealsPerCook !== undefined) {
     notes.push(...mealsPerCookNotes(facts.outcome, items, facts.mealsPerCook));
   }
+  if (facts.tagQuotas) {
+    notes.push(...tagQuotaNotes(items, facts.tagQuotas, facts.tags));
+  }
   if (facts.changes) {
     notes.push(
       ...changedMeals(
@@ -2537,6 +2590,39 @@ export function checkHeldDays(facts: {
   notes.push(...missingWords(facts.text ?? "", facts.answerIncludes));
   if (facts.commits > 0) notes.push(`${facts.commits} commits on a held ask`);
   return result(notes);
+}
+
+/**
+ * 63f (z8): each quota's meals — a day's meal holding a recipe that
+ * carries every tag of the quota — counted on the held plan's items and
+ * the recipes' own tags; a note for each quota short, and one when no tags
+ * were read (never a silent pass).
+ */
+export function tagQuotaNotes(
+  items: readonly Record<string, unknown>[],
+  quotas: readonly TagQuota[],
+  tags: Readonly<Record<string, readonly string[]>> | undefined,
+): string[] {
+  if (!tags) return ["tag quotas not scored: no recipe tags were read"];
+  const notes: string[] = [];
+  for (const quota of quotas) {
+    const meals = new Set<string>();
+    for (const item of items) {
+      const slug = groupItemSlug(item);
+      const meal = typeof item.meal === "string" ? item.meal.toLowerCase() : "";
+      if (!slug || (quota.meal && meal !== quota.meal)) continue;
+      const has = new Set((tags[slug] ?? []).map((tag) => tag.toLowerCase()));
+      if (quota.tags.every((tag) => has.has(tag))) {
+        meals.add(`${String(item.day)}:${meal}`);
+      }
+    }
+    if (meals.size < quota.count) {
+      notes.push(
+        `${meals.size} ${quota.meal ?? "meal"}${meals.size === 1 ? "" : "s"} with a recipe tagged ${quota.tags.join(" + ")} (wanted at least ${quota.count})`,
+      );
+    }
+  }
+  return notes;
 }
 
 /**

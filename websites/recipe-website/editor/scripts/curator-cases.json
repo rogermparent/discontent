@@ -624,6 +624,33 @@
         "the answer and each card say the tags and that they are the ask's own words"
       ],
       "good": "Roger's run 01M9F2D7RSG48FKKXCG5N07MPA (2026-12-09, Claude, the second line of a two-line ask): three shrimp dinners held and imported with no tags at all (garlic-shrimp among them), as were all 19 imports of that night, so the whole-day planner, whose pool reads only recipes tagged a course (planRoles), never saw them. Good (63a, F1): up to three held imports as e (none you have by page or close name; Roger has seven shrimp recipes), no two of one dish, each with shrimp in its ingredient lines, and each held recipe_import carrying `tags` main (the ask's \"dinners\") and seafood (its \"shrimp\", shown on the page's lines) — both terms of the content — so an approved one is a dinner and a lunch to the planner. The tags are read in code from the ask's words (askTags), said in the answer and on each card. Fewer than three is fine when the web has no more that fit."
+    },
+    {
+      "id": "z8",
+      "kind": "days",
+      "ask": "plan dinners for next week for 2, with fish twice, a bean or lentil dinner, and lots of greens",
+      "days": 7,
+      "slots": ["dinner"],
+      "noSlots": ["breakfast", "lunch", "snack"],
+      "people": 2,
+      "tagQuotas": [
+        {
+          "tags": ["seafood", "main"],
+          "count": 2,
+          "meal": "dinner"
+        },
+        {
+          "tags": ["beans", "main"],
+          "count": 1,
+          "meal": "dinner"
+        }
+      ],
+      "answerIncludes": [
+        "fish twice: ",
+        "a bean or lentil dinner: ",
+        "lots of greens: "
+      ],
+      "good": "Roger's ask of 2026-12-09 (Claude, intent plan by the rules, job 01M9F4CTCRA3FRJG40EDR4TDC1): seven dinners of pernil ×2, beef & broccoli ×2, gyudon ×2 and meat loaf — no fish, no bean or lentil dinner, no greens; \"bean or lentil dinner\" came back as a dish it couldn't find, and \"fish twice\" and \"lots of greens\" left no trace. Good (63f): the days mode, seven dinners for 2 from the coming Monday; three chips read in code — \"fish twice\" and \"a bean or lentil dinner\" as musts (quotas over the dinners), \"lots of greens\" as nice to have (a weight) — never a dish to resolve nor a diet for the judge; at least two dinners whose main is tagged seafood and at least one tagged beans (the scorer reads the planned recipes' own tags: `tagQuotas`); a fish dinner is cooked for its own night, never eaten again as leftovers; and the answer counts each wish under \"You asked for\" (\"fish twice: 2 of 2 dinners (Wed, Thu)\"), a short one said as a shortfall (must) or a wish not met (nice). One held group_create; nothing written."
     }
   ]
 }
