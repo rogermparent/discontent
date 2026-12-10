@@ -56,6 +56,12 @@ import type {
   AgentUsage,
 } from "../types";
 import type { OnlineAutoImport } from "../autoApprove";
+import {
+  searchBackendOf,
+  searchSpendOf,
+  type SearchSpend,
+} from "../tools/claudeSearch";
+import { WEB_SEARCH_TOOL } from "../tools/names";
 import type { OnlineOutcome } from "./online";
 import type { OnlineFollowUp, OnlineShown } from "./onlineFollow";
 import type { Wish } from "../wishes";
@@ -424,6 +430,9 @@ export class IntentRun {
     > = {},
   ): Promise<ToolAnswer> {
     this.check();
+    /* 63g: a Claude run's search is priced (Claude's own), so the cost cap
+     * is checked before it, as before a model call. */
+    if (name === WEB_SEARCH_TOOL && !this.local) this.checkCost();
     this.calls += 1;
     const call: AgentToolCall = { id: `call_plan_${this.calls}`, name, input };
     this.add({
@@ -449,6 +458,25 @@ export class IntentRun {
             ? ran.content
             : (errorOf(ran.raw) ?? undefined);
           if (failed) step.fail(failed.slice(0, 200));
+          /* 63g (F15): the step says which search answered, and what a
+           * Claude search cost — added to the run's usage and its cap. */
+          if (name === WEB_SEARCH_TOOL) {
+            const spent = searchSpendOf(ran.raw);
+            step.set({
+              backend:
+                searchBackendOf(ran.raw) ?? (spent ? "claude" : "searxng"),
+              ...(spent
+                ? {
+                    model: spent.model,
+                    webSearchRequests: spent.webSearchRequests,
+                    ...(spent.costEstimateUsd !== undefined
+                      ? { costEstimateUsd: spent.costEstimateUsd }
+                      : {}),
+                  }
+                : {}),
+            });
+            if (spent) this.spend(spent);
+          }
           return ran;
         },
       );
@@ -519,6 +547,18 @@ export class IntentRun {
         `${costBudgetWords(cap)}: about ${dollarText(spent)} spent`,
       );
     }
+  }
+
+  /**
+   * 63g: what a Claude web search spent (its tokens and the search, priced
+   * on the search's own model), added to the run's usage — and written as a
+   * `turn` record's numbers, so the live budget moves — without counting a
+   * turn: the plan's turns stay its own model calls.
+   */
+  private spend({ model: _model, durationMs, ...usage }: SearchSpend): void {
+    void _model;
+    this.usage = addUsage(this.usage, usage);
+    this.options.onTurn(this.turns, usage, durationMs);
   }
 
   private count(

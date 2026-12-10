@@ -172,6 +172,18 @@ import {
   type Wish,
 } from "../wishes";
 import {
+  askTimeWish,
+  draftTime,
+  factCheck,
+  judgeWords,
+  statedNote,
+  timeReadingNote,
+  timeWish,
+  timeWords,
+  withoutTimeWords,
+  type PageTime,
+} from "./onlineFacts";
+import {
   ONLINE_FOLLOW_READ_SYSTEM,
   followReadUser,
   mergeFollowRead,
@@ -195,6 +207,11 @@ import {
 } from "./onlineSearch";
 import type { IntentRun } from "./runner";
 import {
+  FIRST_WORD_MIN_ROWS,
+  firstWordAnswer,
+  poorSearchNote,
+} from "./searchQuality";
+import {
   equipmentGroup,
   equipmentOf,
   equipmentQueries,
@@ -209,8 +226,8 @@ import {
   splitCount,
   splitTotal,
   usesListTitle,
-  wholeWordRows,
   yoursQuery,
+  yoursRows,
   type SetGroup,
 } from "./onlineSets";
 import {
@@ -1953,6 +1970,10 @@ export function mustCheck(
   subject = "",
   ask = "",
 ): MustCheck | undefined {
+  /* 63b review: a wish read against the page's own facts — a time
+   * ("weeknight"), a whole meal — is no ingredient: "weeknight" is one
+   * word, and no page lists it. */
+  if (factCheck(constraint)) return undefined;
   /* 63d review: a kind the ask gave examples of ("seeds like chia or
    * flax", "brassicas like broccoli") is no word a line must name: read in
    * code only where the kind has a reader (leafy greens), else the
@@ -2118,6 +2139,13 @@ export interface OnlineCandidate {
    * code (`pageMeetsNutrient`).
    */
   nutrition?: Partial<Record<string, number>>;
+  /**
+   * 63b (F2): the page's own time, start to finish (`draftTime`), for a
+   * time wish checked in code ("weeknight", "under 30 minutes").
+   */
+  time?: PageTime;
+  /** 63b (F9): its yield as the page says it ("serves 4 as a side"). */
+  yielded?: string;
 }
 
 /** Whether an ask wants a video ("a video", "on YouTube"). */
@@ -2303,6 +2331,11 @@ export interface OnlineOutcome {
    * nothing about what you have. Set only beside no `searchDown`.
    */
   searchJunk?: true;
+  /**
+   * 63g (F15): how many searches answered mostly a query's first word
+   * (`firstWordAnswer`), when that was half or more of those judged.
+   */
+  searchPoor?: number;
   /** 58g review: with `searchJunk`, how many recipe-looking rows there were. */
   recipePages?: number;
   /** 58g (Dg1): how many search results were dropped as no recipe, unread. */
@@ -2391,8 +2424,9 @@ function wantedSlug(name: string): string | undefined {
 /** A page's facts for the pick: time, yield, how many ingredients. */
 function draftFacts(draft: Record<string, unknown>): string {
   const parts: string[] = [];
-  const total = draft.totalTime;
-  if (typeof total === "number" && total > 0) parts.push(`${total} min`);
+  /* 63b (F2): its total, else its prep and cook times added up. */
+  const time = draftTime(draft);
+  if (time) parts.push(timeWords(time));
   const yielded = str(draft.recipeYield);
   if (yielded) parts.push(`makes ${yielded.slice(0, 40)}`);
   if (Array.isArray(draft.ingredients)) {
@@ -2456,10 +2490,12 @@ async function readAsk(run: IntentRun): Promise<OnlineRead> {
     schemaName: "intent_online_ask",
   });
   const answer = isObject(read) ? read : {};
-  const subject =
+  /* 63b review: a weeknight is a wish, never a word of the dish. */
+  const subject = withoutTimeWords(
     cleanText(answer.subject, 80)
       ?.replace(/\brecipes?\b/gi, "")
-      .trim() || fallbackSubject(run.prompt);
+      .trim() || fallbackSubject(run.prompt),
+  );
   /* 62j: a count split by kind ("at least two standard and two
    * non-standard") is their sum, or a larger total the ask states. */
   const split = splitCount(run.prompt);
@@ -2482,7 +2518,15 @@ async function readAsk(run: IntentRun): Promise<OnlineRead> {
       askText: run.prompt,
     };
   }
-  const readTexts = cleanList(answer.constraints, { count: 4, max: 60 });
+  const readList = cleanList(answer.constraints, { count: 4, max: 60 });
+  /* 63b review: a time the ask states that the read left in the subject
+   * or dropped ("weeknight", "under 30 minutes") is a wish all the same
+   * (`askTimeWish`), as 58h and 60b read the ask's own words. */
+  const askTime = askTimeWish(run.prompt);
+  const readTexts =
+    askTime && !readList.some((text) => timeWish(text))
+      ? [...readList, askTime]
+      : readList;
   /* 58d (Dd1): a first search's wishes are weighed, not required (53e) —
    * 58h (Dh1): but a nutrient with a number is a must, and 60b (Db1): so
    * is one the ask attaches to the recipe ("ones that use potatoes"),
@@ -2831,10 +2875,15 @@ export async function runOnline(run: IntentRun): Promise<{
    * page's own label, read in code — none when the page states no label,
    * or not that nutrient: then the judge's word stands. */
   const mustRead = must.map((constraint) => readWish(constraint));
+  /* 63b (F2, F9): and a time limit ("weeknight", "under 30 minutes")
+   * against the page's own times, a whole meal against its yield
+   * (`factCheck`) — none when the page states no such fact. */
+  const factChecks = must.map((constraint) => factCheck(constraint));
   const labelVerdict = (index: number, candidate: OnlineCandidate) =>
-    candidate.nutrition
+    (candidate.nutrition
       ? pageMeetsNutrient(mustRead[index], candidate.nutrition)
-      : undefined;
+      : undefined) ??
+    factChecks[index]?.({ time: candidate.time, yielded: candidate.yielded });
   const notes: string[] = [];
 
   /* 2. What you have — 62j: and the quotas, said when they add up to
@@ -2851,7 +2900,9 @@ export async function runOnline(run: IntentRun): Promise<{
   );
   /* 62j: an equipment ask's dishes, never "pan" — and every row checked
    * for one of the words whole, so "pan" never finds panna cotta (the
-   * search matches a word's start). */
+   * search matches a word's start). 63b (F4): any other ask's foods
+   * (`yoursFoods`), never a meal word ("dinner") or a word that only
+   * narrows the food ("white" of "white fish"). */
   const mine = yoursQuery(subject, equipment);
   const bankSearch = await run.tool("recipe_search", {
     query: mine.query,
@@ -2862,7 +2913,7 @@ export async function runOnline(run: IntentRun): Promise<{
     Array.isArray(value)
       ? value.filter((item): item is string => typeof item === "string")
       : [];
-  const yours = wholeWordRows(
+  const yours = yoursRows(
     (isObject(bankSearch.raw) && Array.isArray(bankSearch.raw.recipes)
       ? bankSearch.raw.recipes
       : []
@@ -2881,7 +2932,7 @@ export async function runOnline(run: IntentRun): Promise<{
             ]
           : [],
       ),
-    mine.terms,
+    mine,
   ).map(({ slug, name }) => ({ slug, name }));
   if (yours.length > 0) outcome.yours = yours.slice(0, 10);
   const bank: NamedRecipe[] = (await readAllRecipeRows(run.ctx)).map((row) => ({
@@ -2924,6 +2975,14 @@ export async function runOnline(run: IntentRun): Promise<{
    * the engines the search service said were down. */
   let searches = 0;
   let searchesFound = 0;
+  /* 63g (F15): the open-web searches SearXNG answered with rows enough to
+   * judge, how many of them read the query's first word only, and whether
+   * Claude's search fell back to SearXNG (said once). */
+  let searchesJudged = 0;
+  let searchesPoor = 0;
+  let searchFellBack = false;
+  /* Review 5: how many searches the search model ran in other words. */
+  let searchesRewritten = 0;
   const down = new Map<string, UnresponsiveEngine>();
   /* 58g (Dg1, Dg2): the rows that were plainly no recipe and those that
    * may be one, over every search; the junk by page (its site), and how
@@ -2964,6 +3023,43 @@ export async function runOnline(run: IntentRun): Promise<{
         ? found.raw.results.filter(isObject)
         : [];
     if (rows.length > 0) searchesFound += 1;
+    /* 63g (F15): Claude's search failed and SearXNG answered — said once. */
+    const fellBack = isObject(found.raw) ? str(found.raw.fellBack) : undefined;
+    /* Review 2: an empty answer asked of SearXNG too is no failure to say. */
+    const emptyFellBack =
+      isObject(found.raw) && found.raw.emptyFellBack === true;
+    if (fellBack && !emptyFellBack && !searchFellBack) {
+      searchFellBack = true;
+      notes.push(`${fellBack}, so I searched with SearXNG instead`);
+    }
+    /* Review 5: the search model ran other words than the plan's. */
+    if (isObject(found.raw) && str(found.raw.asked)) searchesRewritten += 1;
+    const fromClaude = isObject(found.raw) && found.raw.backend === "claude";
+    /* 63g (F15): a SearXNG answer that reads the query's first word only
+     * (never a site's own search, nor Claude's). */
+    if (
+      !input.site &&
+      !(isObject(found.raw) && found.raw.backend === "claude") &&
+      rows.length >= FIRST_WORD_MIN_ROWS
+    ) {
+      searchesJudged += 1;
+      const read = rows.flatMap((row) => {
+        const url = str(row.url);
+        const title = str(row.title);
+        const snippet = str(row.snippet);
+        return url && title
+          ? [{ url, title, ...(snippet ? { snippet } : {}) }]
+          : [];
+      });
+      if (firstWordAnswer(input.query, read)) {
+        searchesPoor += 1;
+        run.job.log.warn(
+          "web_search",
+          `“${input.query}”: most results match only its first word — the search engines may be struggling`,
+          { poor: true, results: read.length },
+        );
+      }
+    }
     for (const item of isObject(found.raw) &&
     Array.isArray(found.raw.unresponsive)
       ? found.raw.unresponsive.filter(isObject)
@@ -2981,9 +3077,19 @@ export async function runOnline(run: IntentRun): Promise<{
       const snippet = str(row.snippet);
       /* 58g (Dg1): plainly no recipe — a forum, a dictionary, a shop, or no
        * word of the food and none of cooking — is dropped here, unread. */
+      /* 63g review 1: Claude's rows carry no snippet (the API gives none in
+       * clear), and a title alone often names the dish in other words
+       * ("Croquetas de Jamón" for ham croquettes): such a row skips only
+       * the food-words check, which needs a snippet to be fair. Its site
+       * and path, a health site's title and 63d's explainer titles
+       * (`junkResult` checks them before the words) are judged as any
+       * row's, and the page's own lines decide when it is read. */
+      const wordsToo = !(fromClaude && !snippet);
       if (
         notRecipeHost(url) ||
-        junkResult({ title, url, snippet }, food, { explainers: !equipment })
+        junkResult({ title, url, snippet }, wordsToo ? food : [], {
+          explainers: !equipment,
+        })
       ) {
         junkRows += 1;
         junk.set(sourceUrlKey(url) ?? url, hostOf(url) ?? url);
@@ -3520,6 +3626,10 @@ export async function runOnline(run: IntentRun): Promise<{
       ...(wantedSlug(name) ? { wanted: wantedSlug(name) } : {}),
       facts: [draftFacts(draft), stated].filter(Boolean).join("; "),
       ...(label ? { nutrition: { ...label.perServing } } : {}),
+      ...(draftTime(draft) ? { time: draftTime(draft) } : {}),
+      ...(str(draft.recipeYield)
+        ? { yielded: str(draft.recipeYield)!.slice(0, 120) }
+        : {}),
       ...(ingredientSummary(draft)
         ? { ingredients: ingredientSummary(draft) }
         : {}),
@@ -3875,7 +3985,8 @@ export async function runOnline(run: IntentRun): Promise<{
             "What each recipe must meet:",
             ...must.map(
               (constraint, index) =>
-                `${constraintLetter(index)}. ${constraint}`,
+                /* 63b (F2): a time read from a word says its limit. */
+                `${constraintLetter(index)}. ${judgeWords(constraint)}`,
             ),
           ]
         : []),
@@ -4073,7 +4184,7 @@ export async function runOnline(run: IntentRun): Promise<{
         ...(shown ? { stated } : {}),
       });
       run.say(
-        `Leaving out “${candidate.name ?? candidate.title}” from ${candidate.site}: ${sure ? "it misses" : "its page doesn't show"} ${missing.map((index) => `“${must[index]}”${stated[must[index]] ? ` (${stated[must[index]]} a serving)` : ""}`).join(" or ")}, which ${mustWords.which}.`,
+        `Leaving out “${candidate.name ?? candidate.title}” from ${candidate.site}: ${sure ? "it misses" : "its page doesn't show"} ${missing.map((index) => `“${must[index]}”${stated[must[index]] ? ` (${statedNote(stated[must[index]])})` : ""}`).join(" or ")}, which ${mustWords.which}.`,
       );
     }
     return false;
@@ -4404,6 +4515,19 @@ export async function runOnline(run: IntentRun): Promise<{
     if (down.size > 0) outcome.unresponsive = [...down.values()];
   }
   if (junk.size > 0) outcome.junk = junk.size;
+  /* 63g (F15): half or more of the judged searches read a first word only:
+   * said first among the notes (the answer shows four). */
+  if (searchesRewritten > 0) {
+    run.job.log.warn(
+      "web_search",
+      `${searchesRewritten} of ${searches} search quer${searchesRewritten === 1 ? "y was" : "ies were"} rewritten by Claude's search model (each step's \`asked\` says how)`,
+      { rewritten: searchesRewritten, searches },
+    );
+  }
+  if (searchesPoor > 0 && searchesPoor * 2 >= searchesJudged) {
+    outcome.searchPoor = searchesPoor;
+    notes.unshift(poorSearchNote(searchesPoor, searchesJudged));
+  }
 
   return { text: onlineAnswer(outcome, yours, notes, run.hold), outcome };
 }
@@ -4593,7 +4717,7 @@ export function onlineAnswer(
     const sure =
       item.judged === true ||
       (item.misses.length > 0 && item.misses.every((wish) => stated[wish]));
-    return `- ${webLink(item.name, item.url, hostOf(item.url) ?? "")}: ${sure ? "misses" : "its page doesn't show"} ${item.misses.map((wish) => `“${wish}”${stated[wish] ? ` (${stated[wish]} a serving)` : ""}`).join(sure ? ", " : " or ")}`;
+    return `- ${webLink(item.name, item.url, hostOf(item.url) ?? "")}: ${sure ? "misses" : "its page doesn't show"} ${item.misses.map((wish) => `“${wish}”${stated[wish] ? ` (${statedNote(stated[wish])})` : ""}`).join(sure ? ", " : " or ")}`;
   });
   const leftOutHeading = `**Left out: ${heading}**`;
   /* 57e review: "none" or "only" only when every page left out missed a
@@ -4713,6 +4837,11 @@ export function onlineAnswer(
         `- ${webLink(item.name ?? hostOf(item.url) ?? item.url, item.url, hostOf(item.url) ?? "")}: you have it as [${item.name ?? item.slug}](/recipe/${item.slug})`,
       );
     }
+  }
+  /* 63b (F2): how a word was read as a time ("weeknight"). */
+  const timeNote = timeReadingNote(outcome.constraints ?? []);
+  if (timeNote && (proposed.length > 0 || unfit.length > 0)) {
+    lines.push("", timeNote);
   }
   if (yours.length > 0) {
     lines.push(
