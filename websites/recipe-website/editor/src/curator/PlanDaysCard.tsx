@@ -9,6 +9,7 @@ import {
   amountWords,
   type PlanNutrient,
 } from "recipe-website-common/util/planAmounts";
+import { kindReportLine } from "recipe-website-common/util/planKinds";
 
 /** Each nutrient's row header in the totals. */
 const NUTRIENT_LABELS: Readonly<Record<PlanNutrient, string>> = {
@@ -70,7 +71,8 @@ export function totalsRows(days: PlanDaysOutcome): PlanNutrient[] {
  * cell: the dish (linked), "×N portions" on a cook, "from Sun's Chili" on
  * leftovers, "uses Sun's Chili" on a component's user. Each day's totals
  * a person, every targeted nutrient marked meets or misses by shape and
- * words, never colour alone. Then what to cook each day, the shortfalls,
+ * words, never colour alone. Then what to cook each day, (63f) each
+ * kind-of-dish wish counted ("fish twice: 2 of 2 dinners"), the shortfalls,
  * (59c) the nice-to-have wishes not met, and what was assumed.
  *
  * On a narrow screen the table scrolls sideways inside its own region,
@@ -341,6 +343,24 @@ export function PlanDaysCard({ days }: { days: PlanDaysOutcome }) {
           })}
         </ul>
       </section>
+      {(days.kinds ?? []).length > 0 && (
+        <section
+          aria-labelledby={`${prefix}-kinds`}
+          className="flex flex-col gap-1"
+          data-testid="curator-plan-kinds"
+        >
+          <h4 id={`${prefix}-kinds`} className="text-sm font-semibold">
+            You asked for
+          </h4>
+          <ul className="flex list-disc flex-col gap-0.5 pl-5 text-sm">
+            {(days.kinds ?? []).map((kind) => (
+              <li key={kind.id} data-met={kind.ok ? "yes" : "no"}>
+                {kindReportLine(kind)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {days.shortfalls.length > 0 && (
         <section
           aria-labelledby={`${prefix}-short`}

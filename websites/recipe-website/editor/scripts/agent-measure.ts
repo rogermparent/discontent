@@ -118,6 +118,7 @@ import {
   checkGochujang,
   checkHeldChange,
   checkHeldDays,
+  groupItemSlug,
   checkHeldGroup,
   checkParts,
   checkImport,
@@ -635,6 +636,22 @@ async function measure(
         ...(curatorCase.onlyHeld ? { onlyHeld: true } : {}),
       });
     } else if (curatorCase.kind === "days") {
+      /* 63f (z8): the planned recipes' tags, for a case's tag quotas. */
+      let planTags: Record<string, string[]> | undefined;
+      if (curatorCase.tagQuotas) {
+        planTags = {};
+        for (const call of calls) {
+          if (call.name !== "group_create") continue;
+          const group = (call.input as { group?: { items?: unknown } } | null)
+            ?.group;
+          for (const item of Array.isArray(group?.items) ? group.items : []) {
+            const slug = groupItemSlug(item);
+            if (slug && !(slug in planTags)) {
+              planTags[slug] = await tagsOf(backend, slug);
+            }
+          }
+        }
+      }
       /* 58e1: a whole-day plan, held. */
       scored = checkHeldDays({
         calls,
@@ -663,6 +680,9 @@ async function measure(
           : {}),
         ...(curatorCase.answerIncludes
           ? { answerIncludes: curatorCase.answerIncludes }
+          : {}),
+        ...(curatorCase.tagQuotas
+          ? { tagQuotas: curatorCase.tagQuotas, tags: planTags ?? {} }
           : {}),
         /* 58e2 (w4): only the meals the follow-up names change. */
         ...(curatorCase.changes ? { changes: curatorCase.changes } : {}),
