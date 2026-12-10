@@ -155,7 +155,26 @@ describe("the tags an ask states (63a, F1)", () => {
     /* Review 7: a meal right before another course is the occasion too. */
     expect(askTags("Thanksgiving dinner sides")).toEqual(["side"]);
     expect(askTags("Christmas dinner desserts")).toEqual(["dessert"]);
-    expect(askTags("dinner salads")).toEqual(["salad"]);
+    expect(askTags("dinner sides")).toEqual(["side"]);
+    expect(askTags("Sunday dinner soups")).toEqual(["soup"]);
+    expect(askTags("date night dinner salads")).toEqual(["salad"]);
+    expect(askTags("family dinner salads")).toEqual(["salad"]);
+    /* A bare meal before a course a dinner can be: a main too (Roger
+     * plans dinners from these). */
+    expect(askTags("dinner salads")).toEqual(["main", "salad"]);
+    expect(askTags("3 dinner soups")).toEqual(["main", "soup"]);
+    expect(askTags("weeknight dinner sandwiches")).toEqual([
+      "main",
+      "sandwich",
+    ]);
+    expect(askTags("3 lunch bowls")).toEqual(["main"]);
+    /* …and on a page: the main stays, the salad when its name shows it. */
+    expect(
+      pageTags(askTags("dinner salads"), { name: "Steak Cobb Salad" }),
+    ).toEqual(["main", "salad"]);
+    expect(
+      pageTags(askTags("dinner salads"), { name: "Thai Beef Larb" }),
+    ).toEqual(["main"]);
     /* …and what a side goes with is not what it is made of. */
     expect(askTags("sides for pork chops")).toEqual(["side"]);
     expect(askTags("a salad to go with salmon")).toEqual(["salad"]);

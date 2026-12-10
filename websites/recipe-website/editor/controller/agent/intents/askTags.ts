@@ -13,8 +13,11 @@
  *   a `salad`, `soup`, `sandwich` or `main`, so "lunches" and "lunch
  *   bowls" are `main` unless the ask names one of the other three.
  *   A meal named as the occasion ("sides for Thanksgiving dinner",
- *   "Thanksgiving dinner sides", "salads for lunch") is no course when the
- *   ask names another; alone ("something for dinner") it is the course.
+ *   "Thanksgiving dinner sides", "dinner desserts", "salads for lunch") is
+ *   no course when the ask names another; alone ("something for dinner")
+ *   it is the course, and so it is before a course a dinner can be
+ *   ("dinner salads", "dinner soups": `main` beside it) unless an occasion
+ *   word leads ("Thanksgiving dinner salads").
  * - **Main ingredient / diet.** `seafood`, `turkey`, `tofu`, `beans`
  *   (lentils, chickpeas), `chicken`, `beef`, `pork`, `eggs`, `vegetarian`
  *   (vegan, meatless), `vegetables`. Not what a side is served with
@@ -172,9 +175,24 @@ const LIST_ITEM_END = /^\s*(?:,|(?:or|nor|and)\b|$)/;
 const OCCASION_BEFORE =
   /\b(?:for|with|at|after|before|alongside|beside)\s+(?:[a-z']+\s+){0,3}$/;
 
-/** …and so is a meal named right before another course ("dinner sides"). */
-const COURSE_AFTER =
-  /^\s*(?:sides?|salads?|soups?|stews?|desserts?|snacks?|appetizers?|sandwich(?:es)?|burgers?|breakfasts?)\b/;
+/**
+ * …and so is a meal named right before a course that is never the meal's
+ * centre ("dinner sides", "dinner desserts").
+ */
+const NO_MAIN_AFTER =
+  /^\s*(?:sides?|side dish(?:es)?|desserts?|snacks?|appetizers?|breakfasts?)\b/;
+
+/** A course a dinner can be: "dinner salads", "dinner soups" are mains too. */
+const MAIN_TOO_AFTER =
+  /^\s*(?:salads?|soups?|stews?|chowders?|sandwich(?:es)?|burgers?)\b/;
+
+/**
+ * …unless the meal is an occasion's ("Thanksgiving dinner salads", "Sunday
+ * dinner soups", "date night dinner salads"): a holiday, a day, a
+ * gathering.
+ */
+const OCCASION_WORD =
+  /\b(?:thanksgiving|christmas|xmas|easter|passover|hanukkah|halloween|new year s?|valentine s?|mother s day|father s day|fourth of july|4th of july|super bowl|game day|holiday|birthday|anniversary|sunday|saturday|friday|weekend|party|potluck|picnic|cookout|barbecue|bbq|date night|family|company|guests?)\s+$/;
 
 /**
  * What a side, salad, snack or dessert goes with, not what it is made of:
@@ -383,7 +401,11 @@ function read(ask: string): { stated: Set<string>; ruledOut: Set<string> } {
       asCourse: own.some(
         (hit) =>
           !OCCASION_BEFORE.test(text.slice(0, hit.at)) &&
-          !COURSE_AFTER.test(text.slice(hit.end)),
+          !NO_MAIN_AFTER.test(text.slice(hit.end)) &&
+          !(
+            MAIN_TOO_AFTER.test(text.slice(hit.end)) &&
+            OCCASION_WORD.test(text.slice(0, hit.at))
+          ),
       ),
     };
   };
