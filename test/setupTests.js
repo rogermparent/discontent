@@ -51,6 +51,12 @@ process.env.RECIPE_DRM_DIR = join(jobsDir, "no-drm");
  */
 process.env.RECIPE_PROC_DIR = join(jobsDir, "no-proc");
 /*
+ * 63e: nor the after-call lane watcher (`watchLoadedModels`): its timer
+ * would outlive a test's `fetch` stub and ask this machine's model server.
+ * A test that wants it calls it itself.
+ */
+process.env.RECIPE_GPU_LANE_WATCH = "0";
+/*
  * 46a: the importer's SSRF guard (`editor/controller/urlGuard.ts`) refuses
  * loopback and checks every name's addresses. The suites' fixture servers
  * listen on 127.0.0.1 (some reached as `localhost`), and their stubbed

@@ -601,7 +601,9 @@ describe("each task as a job, down both paths (stand-ins)", () => {
       asks: [{ key: "gochujang", text: "1 tbsp gochujang", need: "nutrients" }],
       model: "local",
     });
-    expect(calls).toEqual(["local"]);
+    /* 63e (F11): Local is refused beside the running lane — the model is
+     * not asked, and never Claude either. */
+    expect(calls).toEqual([]);
   });
 
   it("Edit with AI: the edit model locally, Claude as asked — and a stored `backend: claude` is an explicit Claude", async () => {

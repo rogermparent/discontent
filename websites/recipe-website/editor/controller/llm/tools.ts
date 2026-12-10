@@ -310,7 +310,8 @@ export async function chatTools(
       step: request.step,
       ...(config.api === "ollama" ? { numCtx } : {}),
     },
-    (surface) => localTurn(request, config, signal, numCtx, surface),
+    (surface, guarded) =>
+      localTurn(request, config, guarded ?? signal, numCtx, surface),
   );
 }
 
