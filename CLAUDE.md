@@ -500,8 +500,8 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   The w03 results, the owed GPU-busy checks and the confirm page are in
   the Close-out.
 
-- `websites/recipe-website/docs/agent-epic-63.md` — epic 63, 2026-12-09/10
-  overnight: a weekly-planning content round (50 recipes via `/curator` on
+- `websites/recipe-website/docs/agent-epic-63.md` — epic 63, closed 2026-12-11 (main `ba72d931`), from the
+  2026-12-09/10 overnight: a weekly-planning content round (50 recipes via `/curator` on
   Claude: seafood, beans, tofu, vegetarian, greens) and the curator fixed
   where it did poorly (PRs #23–#29):
   - imports tagged from the ask's words, name tidy (63a);

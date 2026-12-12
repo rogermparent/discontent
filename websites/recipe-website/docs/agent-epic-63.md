@@ -11,7 +11,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** code closed 2026-12-10 except 63c (PR #29) and 63a (PR #24), both still in review at the time of writing; 63b, 63d, 63e, 63f and 63g are merged (main `8b680623` after #23). The workstation ran `864ccc1b` at about 08:30. Owed: the qwen w03 rerun of every case in a GPU window; case x waits on SearXNG; e06; Roger's pick on the `/curator` canvas; the confirm page.
+**Now:** code closed 2026-12-11: 63a–63g all merged (PRs #23–#29; main `ba72d931` after #29). The workstation was updated to that main on 2026-12-11 (it ran `864ccc1b` from about 08:30 on 2026-12-10). Owed: the qwen w03 rerun of every case in a GPU window; case x waits on SearXNG; e06; Roger's pick on the `/curator` canvas; the confirm page.
 
 ## Context
 
@@ -33,14 +33,14 @@ Two real-run findings drove the code. Nineteen of the night's imports landed wit
 
 | Phase     | PR  | Branch                       | Size | Status | What                                                                                                                                                            |
 | --------- | --- | ---------------------------- | ---- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 63a       | #24 | `agent/63a-import-tags`      | M    | 🟡     | A held online import carries the course and main-ingredient tags its ask states; imported names lose "Recipe" and marketing asides (F1, F9). In review.         |
+| 63a       | #24 | `agent/63a-import-tags`      | M    | ✅     | A held online import carries the course and main-ingredient tags its ask states; imported names lose "Recipe" and marketing asides (F1, F9).                    |
 | 63b       | #23 | `agent/63b-wishes`           | S–M  | ✅     | "Weeknight" is 45 minutes or less; "savory or sweet" is no wish; "You have" matches the food, not a meal word; a side is no whole meal (F2, F3, F4, F9).        |
-| 63c       | #29 | `agent/63c-picks`            | M    | 🟡     | Alternatives covered, near-twins by dish, a pan's other uses, lists never held as recipes, "savory X" a must (F5, F6, F7, F12, F14). In review.                 |
+| 63c       | #29 | `agent/63c-picks`            | M    | ✅     | Alternatives covered, near-twins by dish, a pan's other uses, lists never held as recipes, "savory X" a must (F5, F6, F7, F12, F14).                            |
 | 63d       | #27 | `agent/63d-musts-and-reads`  | M    | ✅     | Leafy greens a kind read on the lines, explainer pages dropped unread, more lists followed, a refusing site asked once, a ruled-out kind left unread (F8, F10). |
-| 63e       | #25 | `agent/63e-gpu-lane`         | M    | ✅     | A local model is never run beside the transcription lane; a load that spills re-decides; a stopped answer says why (F11, and the incident).                     |
+| 63e       | #25 | `agent/63e-vram-race`        | M    | ✅     | A local model is never run beside the transcription lane; a load that spills re-decides; a stopped answer says why (F11, and the incident).                     |
 | 63f       | #26 | `agent/63f-plan-kind-wishes` | M–L  | ✅     | A plan reads "fish twice", "a bean or lentil dinner", "lots of greens" as quotas and weights, reported met or short (F13).                                      |
 | 63g       | #28 | `agent/63g-claude-search`    | M    | ✅     | A Claude run's online search uses Anthropic's web search; poor SearXNG answers are said (F15).                                                                  |
-| close-out | #30 | `agent/63-close`             | —    | 🟡     | This doc, CLAUDE.md, the confirm page.                                                                                                                          |
+| close-out | #30 | `agent/63-close`             | —    | ✅     | This doc, CLAUDE.md, the confirm page.                                                                                                                          |
 
 Order as built: **63f** (top priority: Roger will ask for week plans of exactly these kinds) ∥ **63e** ∥ **63b** → **63d** → **63g** → **63a** ∥ **63c**, merged as each cleared CI, then the close-out.
 
@@ -53,6 +53,8 @@ Order as built: **63f** (top priority: Roger will ask for week plans of exactly 
 - **D5 — nothing from the content repo is committed here**, and the scratch content copy used for 63f's measurements was deleted.
 
 ## 63a — Imports carry the ask's tags
+
+Merged as PR #24 (head `0e7ba28a`) on 2026-12-10, after two review rounds.
 
 ### Findings
 
@@ -132,7 +134,7 @@ F2: every pick "Misses “weeknight”" for 15-minute and 20-minute dishes. F3: 
 
 ## 63c — Varied picks, pan asks, collections and savory kinds
 
-In review at the time of writing (PR #29, head `1d6f5f52`, CI green except the queued Playwright shards). This is described from the worker's results; it changes if the review does.
+Merged as PR #29 (head `fd274371`) on 2026-12-11, after one review round whose ten fixes are the last Results bullet.
 
 ### Findings
 
@@ -383,12 +385,12 @@ Run by the orchestrator after the merges, the workstation on `864ccc1b` at about
 | PR  | What                                                                                            |
 | --- | ----------------------------------------------------------------------------------------------- |
 | #23 | 63b: weeknight is a time, either-or is no wish, "You have" matches the food (merged)            |
-| #24 | 63a: imports carry the ask's course and ingredient tags, name tidy (in review)                  |
+| #24 | 63a: imports carry the ask's course and ingredient tags, name tidy (merged)                     |
 | #25 | 63e: a local load that spills re-decides; the lane guard; say why a local read stopped (merged) |
 | #26 | 63f: a plan reads fish twice, a bean dinner and lots of greens (merged)                         |
 | #27 | 63d: ingredient musts read real lines; searches that read too little (merged)                   |
 | #28 | 63g: a Claude run searches with Claude (merged)                                                 |
-| #29 | 63c: varied picks, pan asks, collections and savory kinds (in review)                           |
+| #29 | 63c: varied picks, pan asks, collections and savory kinds (merged)                              |
 | #30 | Close-out: this doc and CLAUDE.md                                                               |
 
 - **Reviews.** Every phase had a read-only review before it merged, and each found real issues (63b's weeknight looked for on the ingredient lines; 63d's explainer titles too broad; 63e's model left loaded beside the lane; 63c's ten ways the first cut read too much).
