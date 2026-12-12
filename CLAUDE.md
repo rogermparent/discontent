@@ -525,6 +525,20 @@ control right after a full page load waits for it to hydrate first —
 `expectHydrated` in `playwright/support/hydration.ts` (40f) — or the click
 is lost, a controlled `<select>` resets, or a form posts natively.
 
+## Shipping a PR
+
+A PR is shipped by the ship runner on the workstation, not by hand: open it
+from a `claude/*` branch and add the `ship` label (or put `Ship: ready` in its
+body). Once this repo's checks pass on the PR's head, the runner runs the gate
+in `.ship-runner.json` on **main** (install, a production build, and the
+curator cases when the curator changed: no case may score worse than main),
+merges the PR through GitHub, then updates the workstation editor and deploys
+the Pi. It reports as the `ship-runner` status and one PR comment; a failure
+swaps the label for `ship-failed` (add `ship` again to retry the same commit).
+`Ship-Deploy: none` in the body merges without deploying. A change to the
+gate itself is a change to `.ship-runner.json`, which takes effect only once
+it is on main.
+
 ## Worktrees
 
 A fresh worktree under `.claude/worktrees/` is missing two gitignored files,
