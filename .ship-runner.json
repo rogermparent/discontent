@@ -1,0 +1,68 @@
+{
+  "requiredChecks": ["lint"],
+  "copyFiles": [
+    "websites/recipe-website/editor/.env.local",
+    "websites/recipe-website/export/next-env.d.ts"
+  ],
+  "worktreeDir": ".claude/worktrees",
+  "gate": [
+    {
+      "name": "install",
+      "cmd": ["pnpm", "install", "--frozen-lockfile"],
+      "timeoutMin": 30
+    },
+    {
+      "name": "editor build",
+      "cmd": ["pnpm", "--filter", "recipe-editor", "build"],
+      "heavyBuild": true,
+      "timeoutMin": 40
+    }
+  ],
+  "cases": {
+    "name": "curator cases",
+    "when": [
+      "^websites/recipe-website/editor/controller/agent/",
+      "^websites/recipe-website/editor/scripts/curator-cases\\.json$",
+      "^websites/recipe-website/editor/scripts/agentMeasure\\.ts$"
+    ],
+    "cwd": "websites/recipe-website/editor",
+    "cmd": [
+      "pnpm",
+      "exec",
+      "tsx",
+      "scripts/agent-measure.ts",
+      "--content-dir",
+      "{content}",
+      "--model",
+      "qwen3.5:9b",
+      "--cases",
+      "scripts/curator-cases.json",
+      "--intent",
+      "auto",
+      "--repeat",
+      "3",
+      "--jobs-dir",
+      "{scratch}/jobs",
+      "--out",
+      "{scratch}/runs.jsonl"
+    ],
+    "summary": "{scratch}/runs.summary.json",
+    "content": "../recipe-content",
+    "timeoutMin": 240
+  },
+  "deploy": [
+    {
+      "name": "workstation update",
+      "cmd": ["bash", "scripts/workstation-editor.sh", "update"],
+      "heavyBuild": true,
+      "timeoutMin": 45
+    },
+    {
+      "name": "Pi deploy",
+      "cmd": ["pnpm", "deploy:pi"],
+      "heavy": true,
+      "timeoutMin": 90
+    }
+  ],
+  "health": ["http://localhost:3000/api/health"]
+}
