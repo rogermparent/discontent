@@ -583,6 +583,8 @@ async function measure(
         ...(curatorCase.yoursNameHas
           ? { yoursNameHas: curatorCase.yoursNameHas }
           : {}),
+        /* 63c (cases z9–z13): the picks' own rules. */
+        ...(curatorCase.picks ? { picks: curatorCase.picks } : {}),
         /* 63b (cases z3–z5): how the ask was read. */
         ...(curatorCase.yoursNameLacks
           ? { yoursNameLacks: curatorCase.yoursNameLacks }

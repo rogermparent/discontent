@@ -631,6 +631,16 @@ describe("an equipment ask searches for the pan's uses (62j)", () => {
         "ebleskiver",
         "pancake puffs",
       ],
+      /* 63c (F6): other dishes made in the pans, as searches say them. */
+      others: [
+        "paniyaram",
+        "kanom krok",
+        "poffertjes",
+        "takoyaki pan egg bites",
+        "takoyaki pan cake pops",
+        "aebleskiver pan egg bites",
+        "aebleskiver pan cake pops",
+      ],
     });
     /* From the ask when the read's subject is the dish alone (qwen). */
     expect(equipmentOf("takoyaki", TAKO_ASK)).toEqual(takoPans);
