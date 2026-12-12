@@ -78,7 +78,13 @@
  *    De1-2), then to the next. 54a: a slug another recipe or an earlier pick
  *    holds is held under its own slug, with the suffix offered on its card
  *    (`offerSlug`), unless Settings' "Rename taken slugs automatically" holds it
- *    at `<slug>-<site>` (53b's Db12, `run.renameTaken`).
+ *    at `<slug>-<site>` (53b's Db12, `run.renameTaken`). 63a (F1): each
+ *    import carries the tags the ask's own words state — its course and
+ *    main ingredient (`askTags.ts`: "shrimp dinners" → `main`, `seafood`),
+ *    an ingredient only where the page's lines show it, and only tags the
+ *    content already has — so the whole-day planner's pool sees it; said
+ *    in the run and the answer (`askTagsLine`) and marked on the card
+ *    (`AgentHeld.tagsFromAsk`).
  * 8. **The preferred sources' picks** (53b, w02) — when `job.ts` hands
  *    `run.autoApprove` (a held run, Settings' "Import from these without
  *    asking" on), a held import the model picked from a preferred source is
@@ -126,6 +132,29 @@
  *   food word; review (De4-1): the subject is searched as said, and its
  *   dish first ("croquettes Thanksgiving recipe", `subjectQueries`) is the
  *   first search for more, in place of the first query's next page.
+ *
+ * **Which pages are held** (63c, `onlinePicks.ts`, from the real runs of
+ * 2026-12-09):
+ * - a subject that names alternatives ("salmon or white fish dinner",
+ *   "black bean or chickpea burger, taco or bowl") searches each, checks
+ *   each page read against the main food and the form (a page that is
+ *   surely another dish is `offAsk`, said, never held), reads on while an
+ *   alternative has no page, and with two or more asked for holds one of
+ *   each the pages can give (`coverOrder`);
+ * - one dish once also by what the dish is (`sameDishCore`: a stew and a
+ *   soup of the same things, a name's dressing aside) — among the picks and
+ *   against yours — and, when the pick only checks the pages, as the judge
+ *   says (`same`);
+ * - an equipment ask is also "things to make in an X pan" and "X pan
+ *   dishes"; with the pan's own dish already yours, its uses and the other
+ *   dishes made in it are searched first, and a page that is the plain dish
+ *   again is close to yours (`ownedNamesakes`, `usesQueries`);
+ * - a list page by its address (`listPageUrl`) is a list to follow, and so
+ *   is a page read with neither ingredients nor steps whose address or
+ *   name says it lists recipes;
+ * - a kind the ask says right before the dish ("savory stuffed
+ *   aebleskiver") is a must (`kindMusts`), and a pick judged to meet none
+ *   of two or more wishes is `offAsk`.
  */
 import {
   closeDishName,
@@ -138,6 +167,7 @@ import { toName } from "recipe-website-common/util/ingredientNames";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import { withoutNotesLearning } from "../../llm/agentContext";
+import { ASK_TAGS, importTags, knownTags, tagWords } from "./askTags";
 import { existingBySource } from "../../curation/importList";
 import { placeLinkedSlug } from "../../curation/linkedImport";
 import { readAllRecipeRows, resolveCreateSlug } from "../../curation/recipes";
@@ -198,6 +228,22 @@ import {
   subjectQueries,
   titleNamesFood,
 } from "./onlineSearch";
+import {
+  ONLINE_PICK_SAME_LINE,
+  checkSame,
+  choiceFit,
+  choiceQueries,
+  choiceWords,
+  coverOrder,
+  kindMusts,
+  listPageUrl,
+  offWords,
+  sameDishCore,
+  twinAllowed,
+  subjectChoices,
+  withSameField,
+  type ChoiceFit,
+} from "./onlinePicks";
 import type { IntentRun } from "./runner";
 import {
   FIRST_WORD_MIN_ROWS,
@@ -209,9 +255,12 @@ import {
   equipmentOf,
   equipmentQueries,
   equipmentRoundups,
+  groupStyle,
   heldFirst,
   isGroupKind,
   namesEquipment,
+  namesakeOf,
+  ownedNamesakes,
   restatesEquipment,
   restatesGroup,
   scaleQuotas,
@@ -219,6 +268,8 @@ import {
   splitCount,
   splitTotal,
   usesListTitle,
+  usesQueries,
+  wholeWordRows,
   yoursQuery,
   yoursRows,
   type SetGroup,
@@ -822,6 +873,8 @@ export function draftLineLinks(
 const UNCHECKED_WORDS = new Set(
   (
     "free vegan vegetarian keto paleo whole30 healthy healthier low high " +
+    /* 63c (F12): a taste or a diet is a kind of dish, on no ingredient line. */
+    "savory savoury sweet meatless pescatarian " +
     "light quick fast easy simple spicy mild kosher halal organic crispy " +
     "crunchy creamy cheap budget kid kids friendly leftover fresh homemade " +
     "sauce gravy roux bechamel veloute glaze coating coated crust crusted " +
@@ -2277,6 +2330,12 @@ export interface OnlineOutcome {
     misses?: string[];
     /** 62j: the quota it is held for ("standard"), when the ask split its count. */
     group?: string;
+    /**
+     * 63a (F1): the tags its import carries — the course and main
+     * ingredient the ask's own words state (`importTags`), as this page
+     * earns them, each a tag the content already has.
+     */
+    tags?: string[];
   }[];
   /**
    * 62j: the ask's quotas over the set ("at least two standard and two
@@ -2363,6 +2422,13 @@ export interface OnlineOutcome {
      */
     stated?: Record<string, string>;
   }[];
+  /**
+   * 63c: pages read and left out as not what was asked for, each with why:
+   * another dish than the alternatives the subject names ("it is a chicken
+   * dish, not black bean or chickpea": F14), or one the pick judged to
+   * meet none of two or more wishes (F12).
+   */
+  offAsk?: { url: string; name: string; why: string }[];
   /**
    * 57e review: beside `unfit`, how many pages this run tried to propose
    * whose import (its dry run, or a taken slug) left them out — so the
@@ -2530,7 +2596,10 @@ async function readAsk(run: IntentRun): Promise<OnlineRead> {
     subject,
     { aboutTheSet: asksForVariety },
   );
-  const wishList = setWishes(bound, {
+  /* 63c (F12): a kind the ask says right before the dish ("savory stuffed
+   * aebleskiver", "vegetarian lentil dinners") is what the dish is: a
+   * must, never a wish a pick may miss. */
+  const wishList = setWishes(kindMusts(bound, run.prompt, subject), {
     groups: split?.groups,
     equipment: equipmentOf(subject, run.prompt),
   });
@@ -2709,6 +2778,16 @@ export async function runOnline(run: IntentRun): Promise<{
   const groups = follow ? scaleQuotas(carried, count) : carried;
   /* 62j: a piece of equipment the ask is about ("a takoyaki pan"). */
   const equipment = equipmentOf(subject, askText);
+  /* 63c (F5, F14): the alternatives the subject names ("salmon or white
+   * fish", "black bean or chickpea burger, taco or bowl") — each searched,
+   * each page checked against them, and the picks covering each. */
+  const choices = equipment ? undefined : subjectChoices(subject);
+  /* The alternatives the picks cover: the foods, else the forms. */
+  const cover = choices
+    ? choices.foods.length > 0
+      ? { axis: "foods" as const, options: choices.foods }
+      : { axis: "forms" as const, options: choices.forms }
+    : undefined;
   /* 53e (De2): what each recipe must meet, and the wish for variety. */
   const { must, variety: varietyWords } = splitConstraints(
     searchConstraints(
@@ -2749,7 +2828,12 @@ export async function runOnline(run: IntentRun): Promise<{
   const dishes = namedDishes(askText, subject);
   /* 58g (Dg1): the words a search result about this food holds — 62j:
    * and the equipment's dishes and other names ("ebelskiver"). */
-  const food = foodWords(subject, [...dishes, ...(equipment?.aliases ?? [])]);
+  const food = foodWords(subject, [
+    ...dishes,
+    ...(equipment?.aliases ?? []),
+    /* 63c (F6): and the other dishes made in the pan ("paniyaram"). */
+    ...(equipment?.others ?? []).filter((other) => !/\bpan\b/.test(other)),
+  ]);
   /* 62f (Df3): the ask's food words a search title may name — the
    * subject's and each must's (not one it rules out) — for the one row a
    * site keeps. */
@@ -2930,13 +3014,49 @@ export async function runOnline(run: IntentRun): Promise<{
     const name = bank.find((recipe) => recipe.slug === slug)?.name;
     return name ? { name } : {};
   };
+  /* 63c (F6): the dishes the pan is named for that you already have — a
+   * page that is the plain dish again is close to yours, and the pan's
+   * other uses are searched first. Not when the ask wants the usual dish
+   * too (62j's "two standard and two non-standard"). */
+  const namesakes =
+    equipment && !groups.some((group) => groupStyle(group.label) === "standard")
+      ? ownedNamesakes(equipment, bank)
+      : new Map<string, NamedRecipe>();
+  /**
+   * The recipe of yours a name is close to: by name (51b's
+   * `closeRecipeName`), 63c: as the dish your pan is named for
+   * (`namesakeOf`: "Authentic Aebleskiver" beside your "Danish Aebleskiver
+   * Recipe"), or by what the dish is (`sameDishCore`: "Braised White Beans
+   * and Greens With Parmesan" beside your "Creamy Skillet White Beans with
+   * Greens and Parmesan").
+   */
+  const closeToYours = (name: string): NamedRecipe | undefined =>
+    closeTo(name, bank) ??
+    (equipment && namesakes.size > 0
+      ? namesakeOf(name, equipment, namesakes)
+      : undefined) ??
+    bank.find((recipe) => sameDishCore(name, recipe.name, subject));
 
   /* 3. The web — 62e review (De4-1): the subject as said, and with an
    * occasion its dish first too ("croquettes Thanksgiving recipe"), the
    * first search for more. */
   /* 62j: an equipment ask searches its dish first ("takoyaki recipe"),
    * then the pan's uses and ideas, below — never the pan as a dish. */
-  const tools = equipment ? equipmentQueries(equipment) : undefined;
+  /* 63c (F6): with the pan's own dish already yours, its uses first and
+   * the other dishes made in it ("paniyaram recipe") — R4 searched
+   * "aebleskiver recipe" first and held three plain aebleskiver. */
+  const tools = !equipment
+    ? undefined
+    : namesakes.size > 0
+      ? usesQueries(equipment, {
+          owned: new Set(namesakes.keys()),
+          have: (dish) =>
+            wholeWordRows(
+              bank.map(({ slug, name }) => ({ slug, name })),
+              [dish],
+            ).length > 0,
+        })
+      : equipmentQueries(equipment);
   const queries: ReturnType<typeof subjectQueries> = tools
     ? {
         query: [tools.main, ...(modifier ? [modifier] : [])].join(" "),
@@ -3134,6 +3254,13 @@ export async function runOnline(run: IntentRun): Promise<{
       openLists.push(await searchFor({ query: each }, false));
     }
   }
+  /* 63c (F5): each alternative the subject names its own search — an
+   * engine reading a query's first words answered "salmon or white fish
+   * dinner" with salmon alone. */
+  for (const each of choices ? choiceQueries(choices) : []) {
+    if (asked.has(fold(each))) continue;
+    openLists.push(await searchFor({ query: each }, false));
+  }
   /* 58g (Dg4): each dish the ask names — "like chili mac, chili-stuffed
    * baked potatoes or Frito pie" — gets its own search, taken in turn. */
   /* 63d (Dd6): an example that is what the dish has in it ("soups with
@@ -3172,6 +3299,27 @@ export async function runOnline(run: IntentRun): Promise<{
   /* 58g (Dg5): the roundups found, never read as a recipe — followed when
    * the pages read give fewer fits than asked. */
   const roundups: { url: string; title: string; site: string }[] = [];
+  /* 63c (F14): rows left unread as another dish than the alternatives the
+   * subject names, by page (its site), and how many were said. */
+  const offRows = new Map<string, string>();
+  let offRowsSaid = 0;
+  const sayOffRows = () => {
+    const fresh = [...offRows.values()].slice(offRowsSaid);
+    if (fresh.length === 0 || !choices) return;
+    offRowsSaid = offRows.size;
+    const sites = [...new Set(fresh)];
+    run.say(
+      `Left ${fresh.length} search result${fresh.length === 1 ? "" : "s"} unread: not ${[
+        choices.foods,
+        choices.forms,
+      ]
+        .filter((options) => options.length > 0)
+        .map((options) => choiceWords(options))
+        .join(
+          ", or not a ",
+        )} by ${fresh.length === 1 ? "its" : "their"} title${fresh.length === 1 ? "" : "s"} (${sites.slice(0, 4).join(", ")}${sites.length > 4 ? ", …" : ""}).`,
+    );
+  };
   const consider = async (list: Row[]) => {
     const fresh = list.filter((item) => {
       const key = sourceUrlKey(item.url) ?? item.url;
@@ -3209,9 +3357,15 @@ export async function runOnline(run: IntentRun): Promise<{
       }
       /* 62j: and a page of a pan's uses ("What to Make in a Takoyaki
        * Pan") is a list to follow, never a recipe. */
+      /* 63c (F7): and so is a page whose address says it lists recipes
+       * (bbc.co.uk/food/collections/…): followed or dropped, never read
+       * or held as one. */
       if (
         looksLikeRoundup(item.title) ||
-        (equipment && usesListTitle(item.title))
+        (equipment && usesListTitle(item.title)) ||
+        /* Review 10: by its title too where the address word is one
+         * sites file single recipes under ("/category/desserts/apple-pie/"). */
+        listPageUrl(item.url, item.title)
       ) {
         roundups.push({ url: item.url, title: item.title, site });
         continue;
@@ -3229,9 +3383,16 @@ export async function runOnline(run: IntentRun): Promise<{
       /* 62e (De2): and its dish without the title's dressing ("Ree's",
        * "{Oven or Slow Cooker}", "… Recipe is Outstanding"). */
       const like =
-        closeTo(dish, bank) ?? closeTo(bareTitleDish(item.title), bank);
+        closeToYours(dish) ?? closeToYours(bareTitleDish(item.title));
       if (like) {
         outcome.close.push({ url: item.url, name: dish, like });
+        continue;
+      }
+      /* 63c (F14): a row whose title says it is another dish than the
+       * alternatives asked for ("Southwest Chicken Bowls" for "black bean
+       * or chickpea …") is left unread. */
+      if (choices && choiceFit({ name: dish }, choices).off?.is) {
+        offRows.set(item.url, site);
         continue;
       }
       const candidate: OnlineCandidate = {
@@ -3284,6 +3445,7 @@ export async function runOnline(run: IntentRun): Promise<{
     await consider(results.slice(before));
   }
   sayJunk();
+  sayOffRows();
   sayRuledOut();
 
   /* 5. Read the best pages, one at a time (30-D5), videos last — 62g
@@ -3407,12 +3569,34 @@ export async function runOnline(run: IntentRun): Promise<{
         ? [index]
         : [],
     );
+  /* 63c (F5, F14): what each page read is, of the alternatives the
+   * subject names (by page URL). */
+  const fits = new Map<string, ChoiceFit>();
+  const coverOf = (page: OnlineCandidate): readonly number[] =>
+    cover ? (fits.get(page.url)?.[cover.axis] ?? []) : [];
+  /** 63c (F5): the alternatives no page read is yet — with two or more
+   * asked for, the picks cover each one the pages can give. */
+  const uncovered = (): number[] => {
+    if (!cover || count < 2 || groups.length > 0) return [];
+    const have = new Set(fitting().flatMap((page) => coverOf(page)));
+    return cover.options.flatMap((_, index) =>
+      have.has(index) ? [] : [index],
+    );
+  };
   /** Whether the pages read give the count — the count that fit (De3) —
-   * 62j: and each quota read in code. */
-  const enough = () => fitting().length >= count && shortGroups().length === 0;
+   * 62j: and each quota read in code; 63c: and each alternative. */
+  const enough = () =>
+    fitting().length >= count &&
+    shortGroups().length === 0 &&
+    uncovered().length === 0;
   /** "The pages gave 2 of 3", or "… 1 of 3 that name “potatoes”". */
   const gaveWords = () => {
     const fit = fitting().length;
+    /* 63c (F5): an alternative still to find is why it reads on. */
+    const open = uncovered();
+    if (fit >= count && open.length > 0 && cover) {
+      return `The pages gave ${fit} of ${count}, none of them ${choiceWords(open.map((index) => cover.options[index]))}`;
+    }
     if (fit >= good.length) return `The pages gave ${good.length} of ${count}`;
     /* 58h (Dh1): the must nutrient numbers a label was checked against. */
     const numbers = wishes
@@ -3440,6 +3624,10 @@ export async function runOnline(run: IntentRun): Promise<{
    */
   const lacksMust = (page: OnlineCandidate) =>
     wishes.some((index) => checks.get(index)?.(page) === "lacks");
+  /* 63c: pages read and left out as not what was asked for — another dish
+   * than the alternatives named (F14), or one that meets none of two or
+   * more wishes (F12). */
+  const offAsk: NonNullable<OnlineOutcome["offAsk"]> = [];
   /**
    * 53e (De1): pages set aside as the same dish as a page kept (its twin),
    * with the page as read when it was. Listed as `alike` only beside a
@@ -3472,9 +3660,13 @@ export async function runOnline(run: IntentRun): Promise<{
       (kept) =>
         kept.url !== except &&
         !lacksMust(kept) &&
-        (byTitle
+        ((byTitle
           ? closeDishTitle(name, kept.name ?? "")
-          : closeDishName(kept.name ?? "", name)),
+          : closeDishName(kept.name ?? "", name)) ||
+          /* 63c (F5): or by what the dish is, its dressing aside — "Smoky
+           * Red Lentil Stew with Chickpeas" and "Red Lentil and Chickpea
+           * Soup". */
+          sameDishCore(name, kept.name ?? "", subject)),
     );
     if (!twin) return false;
     asides.push({ candidate, name, twin, ...(page ? { page } : {}) });
@@ -3542,6 +3734,27 @@ export async function runOnline(run: IntentRun): Promise<{
       giveBack(counted, candidate, "no recipe name on the page");
       return false;
     }
+    /* 63c (F7): a page that states a recipe's name and nothing to cook —
+     * the BBC's "Green vegetable sides" collection, held as a recipe on
+     * 2026-12-09 — and whose address (after its redirects) or name says it
+     * lists recipes is a list to follow, never a recipe, and its read is
+     * given back. A page with no such sign may keep its recipe in its text
+     * for the import's model to read (58h's bodiless page), and stays. */
+    const ended = str(page.finalUrl) ?? candidate.url;
+    if (
+      !candidate.video &&
+      draftIngredientLines(draft).length === 0 &&
+      !(Array.isArray(draft.instructions) && draft.instructions.length > 0) &&
+      (listPageUrl(ended) || looksLikeRoundup(name))
+    ) {
+      roundups.push({ url: ended, title: name, site: candidate.site });
+      giveBack(
+        counted,
+        candidate,
+        `“${name}” is a list, with no ingredients or steps on the page`,
+      );
+      return false;
+    }
     /* 63d (Dd5): a page that is what the ask rules out, by its own name
      * (its search title hid it), gives its read back too. */
     const ruled = ruledOutTitle(name, ruledOut, subject);
@@ -3553,12 +3766,32 @@ export async function runOnline(run: IntentRun): Promise<{
       );
       return false;
     }
-    const like = closeTo(name, bank);
+    const like = closeToYours(name);
     if (like) {
       outcome.close.push({ url: candidate.url, name, like });
       /* 62e (De1): …and so does one whose read name is close to yours. */
       giveBack(counted, candidate, `“${name}” is close to your “${like.name}”`);
       return false;
+    }
+    /* 63c (F14): the page against the alternatives the subject names, its
+     * main food and its form both — "Southwest Chicken Bowls" is a chicken
+     * dish, "Chickpea and Black Bean Salad" no burger, taco or bowl. One
+     * that is surely neither is left out, said, and its read given back. */
+    if (choices) {
+      const fit = choiceFit(
+        { name, lines: draftIngredientLines(draft) },
+        choices,
+      );
+      if (fit.off) {
+        offAsk.push({
+          url: candidate.url,
+          name: name.slice(0, 120),
+          why: offWords(fit.off),
+        });
+        giveBack(counted, candidate, `“${name}”: ${offWords(fit.off)}`);
+        return false;
+      }
+      fits.set(candidate.url, fit);
     }
     const finalUrl = str(page.finalUrl);
     if (finalUrl && finalUrl !== candidate.url) {
@@ -3648,6 +3881,7 @@ export async function runOnline(run: IntentRun): Promise<{
     await searchFor({ query, ...(page > 1 ? { page } : {}) }, false);
     await consider(results.slice(before));
     sayJunk();
+    sayOffRows();
     sayRuledOut();
     const found = candidates
       .slice(known)
@@ -3746,6 +3980,32 @@ export async function runOnline(run: IntentRun): Promise<{
         its !== undefined &&
         !short.includes(its) &&
         queue.slice(at + 1).some(fills)
+      ) {
+        deferred.add(candidate);
+        queue.push(candidate);
+        continue;
+      }
+    }
+    /* 63c (F5): while an alternative has no page yet, a row whose title is
+     * one already covered waits behind a row that may be the open one —
+     * once. */
+    if (cover && choices && !candidate.video && !deferred.has(candidate)) {
+      const open = uncovered();
+      const titled = (page: OnlineCandidate) =>
+        choiceFit({ name: titleDish(page.title) }, choices)[cover.axis];
+      const its = titled(candidate);
+      if (
+        open.length > 0 &&
+        good.length > 0 &&
+        its.length > 0 &&
+        !its.some((option) => open.includes(option)) &&
+        queue
+          .slice(at + 1)
+          .some(
+            (page) =>
+              !page.video &&
+              titled(page).some((option) => open.includes(option)),
+          )
       ) {
         deferred.add(candidate);
         queue.push(candidate);
@@ -3905,11 +4165,15 @@ export async function runOnline(run: IntentRun): Promise<{
           }
           continue;
         }
-        const like = closeTo(name, bank);
+        const like = closeToYours(name);
         if (like) {
           outcome.close.push({ url, name, like });
           continue;
         }
+        /* 63c (F7, F14): a list's link to another list, or to another
+         * dish than the alternatives asked for, is no page to read. */
+        if (listPageUrl(url, name)) continue;
+        if (choices && choiceFit({ name }, choices).off?.is) continue;
         const candidate: OnlineCandidate = { url, title: name, site };
         if (setAsideAlike(candidate, name, { byTitle: true })) continue;
         reads += 1;
@@ -3989,12 +4253,25 @@ export async function runOnline(run: IntentRun): Promise<{
           `${index + 1}. ${candidate.name} — ${candidate.site}${candidate.video ? " (a video)" : ""}${candidate.facts ? ` (${candidate.facts})` : ""}${candidate.description ? `\n   ${candidate.description}` : ""}${showIngredients && candidate.ingredients ? `\n   Ingredients: ${candidate.ingredients}` : ""}`,
       ),
     ].join("\n");
+    /* 63c (F5): a check numbers every page, so it can't leave a twin out
+     * by not picking it: it says which page is the same dish as an
+     * earlier one ("Easy Salmon Florentine" and "Pan Seared Salmon with
+     * Creamy Spinach and Tomatoes", which no name shows). */
+    const sameAsked = !choosing && good.length > 1;
     const system = [
       weighing ? ONLINE_PICK_MEETS_SYSTEM : ONLINE_PICK_SYSTEM,
       ...(variety ? [ONLINE_PICK_VARIETY_LINE] : []),
       ...(grouping ? [ONLINE_PICK_GROUPS_LINE] : []),
+      ...(sameAsked ? [ONLINE_PICK_SAME_LINE] : []),
     ].join("\n");
-    const baseSchema = weighing ? ONLINE_PICK_MEETS_SCHEMA : ONLINE_PICK_SCHEMA;
+    const groupedSchema = weighing
+      ? ONLINE_PICK_MEETS_SCHEMA
+      : ONLINE_PICK_SCHEMA;
+    const baseSchema = sameAsked
+      ? (withSameField(
+          groupedSchema as unknown as Record<string, unknown>,
+        ) as unknown as typeof groupedSchema)
+      : groupedSchema;
     const picked = await run.json(
       choosing ? "pick the recipes" : "check the recipes against the ask",
       {
@@ -4025,6 +4302,38 @@ export async function runOnline(run: IntentRun): Promise<{
       for (const candidate of good) judgedGroups.add(candidate.url);
     }
     const chosen = new Set(picks.map((pick) => pick.n));
+    /* 63c (F5): the twins the judge named — set aside as 53e's are, so
+     * each is listed beside its twin and stands in when it won't import. */
+    /* Review 8: the judge's word is checked — never two names that differ
+     * in a method that makes another version, nor two that say nothing
+     * beside the subject (53e's "Slow Cooker Pulled Pork" and "Smoked
+     * Pulled Pork" stay two). */
+    const twins = new Map(
+      [
+        ...(sameAsked
+          ? checkSame(picked, good.length)
+          : new Map<number, number>()),
+      ].filter(([n, same]) =>
+        twinAllowed(
+          good[n - 1].name ?? good[n - 1].title,
+          good[same - 1].name ?? good[same - 1].title,
+          subject,
+        ),
+      ),
+    );
+    for (const [n, same] of twins) {
+      const candidate = good[n - 1];
+      const twin = good[same - 1];
+      asides.push({
+        candidate,
+        name: candidate.name ?? candidate.title,
+        twin,
+        page: candidate,
+      });
+      run.say(
+        `Leaving out “${candidate.name}” on ${candidate.site}: the same dish as “${twin.name}” from ${twin.site}.`,
+      );
+    }
     /* 53g (Dg5): a one-word ingredient constraint is read from the page's
      * own lines, not the model's word — qwen3.5:9b said a turkey croquette
      * with no potato "meets potatoes" (case k, 2026-11-30). Only on a page
@@ -4089,17 +4398,21 @@ export async function runOnline(run: IntentRun): Promise<{
           )
         : new Set<number>();
     order = [
-      ...picks.map((pick) => ({
-        candidate: good[pick.n - 1],
-        /* A check is no choice: no reason, so 53b's Db1 holds it. */
-        ...(choosing &&
-        reasoned.has(pick.n) &&
-        pick.why &&
-        !missesChecked(good[pick.n - 1])
-          ? { why: pick.why }
-          : {}),
-        ...(pick.meets ? { meets: meetsOf(good[pick.n - 1], pick.meets) } : {}),
-      })),
+      ...picks
+        .filter((pick) => !twins.has(pick.n))
+        .map((pick) => ({
+          candidate: good[pick.n - 1],
+          /* A check is no choice: no reason, so 53b's Db1 holds it. */
+          ...(choosing &&
+          reasoned.has(pick.n) &&
+          pick.why &&
+          !missesChecked(good[pick.n - 1])
+            ? { why: pick.why }
+            : {}),
+          ...(pick.meets
+            ? { meets: meetsOf(good[pick.n - 1], pick.meets) }
+            : {}),
+        })),
       /* What the model left, in search order: the backfill below. */
       ...good
         .map((candidate, index) => ({ candidate, index }))
@@ -4123,6 +4436,17 @@ export async function runOnline(run: IntentRun): Promise<{
         .sort((a, b) => b.named - a.named || a.index - b.index)
         .map(({ entry }) => entry);
     }
+  }
+  /* 63c (F5): with two or more asked for, the picks cover each alternative
+   * the subject names that a page read is — its best page before a second
+   * of another's. Not beside quotas, which sort the picks themselves. */
+  if (cover && groups.length === 0) {
+    order = coverOrder(
+      order,
+      (entry) => coverOf(entry.candidate),
+      cover.options.length,
+      count,
+    );
   }
 
   /* 57e (De1–De3): a follow-up exists to add its wishes, so a page that
@@ -4182,6 +4506,35 @@ export async function runOnline(run: IntentRun): Promise<{
   let notImported = 0;
   /* 53b: the slugs this run's proposals will write, and whose they are. */
   const reserved = new Map<string, { name: string; site?: string }>();
+  /* 63a (F1): the tags the ask states that this content has, read once. */
+  let knownAskTags: Promise<Set<string>> | undefined;
+  const tagsFor = async (
+    candidate: OnlineCandidate,
+    meets?: number[],
+    group?: string,
+  ): Promise<string[]> => {
+    const stated = importTags(
+      askText,
+      {
+        name: candidate.name ?? candidate.title,
+        ...(candidate.lines ? { lines: candidate.lines } : {}),
+      },
+      {
+        ...(group ? { group } : {}),
+        groups: groups.map((each) => each.label),
+        misses: meets ? must.filter((_, index) => !meets.includes(index)) : [],
+        /* 58d: chips given (Run again): an ingredient or diet the ask
+         * stated stays only while the dish or a chip still says it. */
+        ...(wishesGiven ? { given: { subject, wishes: constraints } } : {}),
+      },
+    );
+    if (stated.length === 0) return [];
+    knownAskTags ??= knownTags(run.ctx, ASK_TAGS).then(
+      (known) => new Set(known),
+    );
+    const known = await knownAskTags;
+    return stated.filter((tag) => known.has(tag));
+  };
   const propose = async (
     candidate: OnlineCandidate,
     why?: string,
@@ -4224,14 +4577,22 @@ export async function runOnline(run: IntentRun): Promise<{
       notImported += 1;
       return false;
     }
+    /* 63a (F1): the course and main ingredient the ask states, so the
+     * planner's pool sees the import; said, and shown on its card. */
+    const tags = await tagsFor(candidate, meets, group);
     run.say(
-      `${run.hold ? "Holding" : "Importing"} “${candidate.name}” from ${candidate.site}${why ? `: ${why}` : "."}`,
+      `${run.hold ? "Holding" : "Importing"} “${candidate.name}” from ${candidate.site}${why ? `: ${why}` : "."}${tags.length > 0 ? ` Tagged ${tagWords(tags)}, from your ask's words.` : ""}`,
     );
     const importing = () =>
-      run.tool("recipe_import", {
-        url: candidate.url,
-        ...(slugged ? { slug: slugged } : {}),
-      });
+      run.tool(
+        "recipe_import",
+        {
+          url: candidate.url,
+          ...(slugged ? { slug: slugged } : {}),
+          ...(tags.length > 0 ? { tags } : {}),
+        },
+        tags.length > 0 ? { tagsFromAsk: true } : {},
+      );
     const imported = run.hold
       ? await withoutNotesLearning(importing)
       : await importing();
@@ -4276,6 +4637,7 @@ export async function runOnline(run: IntentRun): Promise<{
           }
         : {}),
       ...(group ? { group } : {}),
+      ...(tags.length > 0 ? { tags } : {}),
       ...(imported.held ? { call: imported.call } : {}),
       ...(candidate.finalUrl ? { finalUrl: candidate.finalUrl } : {}),
       ...(linksToImport > 0 ? { linksToImport } : {}),
@@ -4367,6 +4729,32 @@ export async function runOnline(run: IntentRun): Promise<{
     if (slot === "free") freeHeld += 1;
     else quotaHeld[slot] += 1;
   };
+  /* 63c (F12; review 9): the pages the pick judged to meet none of two or
+   * more wishes. An empty `meets` is believed only beside evidence: another
+   * pick it found meeting something, or the page's own lines showing a wish
+   * missed in code — a judge that answers nothing for every page judged
+   * nothing, and its pages are held with their misses as before. */
+  const judgedSome = order.some((entry) => (entry.meets?.length ?? 0) > 0);
+  const meetsNone = new Set(
+    order
+      .filter(
+        ({ candidate, meets }) =>
+          !!meets &&
+          must.length >= 2 &&
+          meets.length === 0 &&
+          (judgedSome ||
+            ((candidate.lines?.length ?? 0) > 0 &&
+              [...checks.values()].some(
+                (check) => check(candidate) === "lacks",
+              ))),
+      )
+      .map(({ candidate }) => candidate.url),
+  );
+  /* …and a page the pick left unjudged (the backfill) never takes the
+   * place of one it judged and found wanting — unless its own lines show
+   * a wish met, read in code. */
+  const judgedRun = order.some((entry) => entry.meets !== undefined);
+  let unjudgedLeft = 0;
   for (const { candidate, why, meets } of order) {
     if (outcome.proposed.length >= count) break;
     /* 62j: a page whose group is full waits for a place it may take. */
@@ -4375,6 +4763,36 @@ export async function runOnline(run: IntentRun): Promise<{
     /* 57e (De2): a page that misses a follow-up's wish is left out, and
      * gives way to no twin (De5). */
     if (!fitsWishes(candidate, meets)) continue;
+    /* 63c (F12): a page the pick judged to meet none of two or more
+     * wishes is not what was asked for — the Hiroshima okonomiyaki held
+     * as "misses savory, mini egg bites, takoyaki pan" — and is left out,
+     * said. One wish missed is still a close pick (53e). */
+    if (
+      !meets &&
+      judgedRun &&
+      meetsNone.size > 0 &&
+      /* A page whose own lines show a wish met is vouched for in code
+       * (53g's Dg5: the potato page the pick left goes first). */
+      !(
+        (candidate.lines?.length ?? 0) > 0 &&
+        [...checks.values()].some((check) => check(candidate) === "uses")
+      )
+    ) {
+      unjudgedLeft += 1;
+      continue;
+    }
+    if (meetsNone.has(candidate.url)) {
+      const why = `it meets none of ${must.map((item) => `“${item}”`).join(", ")}`;
+      offAsk.push({
+        url: candidate.url,
+        name: candidate.name ?? candidate.title,
+        why,
+      });
+      run.say(
+        `Leaving out “${candidate.name ?? candidate.title}” from ${candidate.site}: ${why}.`,
+      );
+      continue;
+    }
     await holdIn(slot, async (group) => {
       if (!(await propose(candidate, why, meets, group))) {
         await giveWay(candidate, group);
@@ -4410,6 +4828,12 @@ export async function runOnline(run: IntentRun): Promise<{
   if (unfit.length > 0) {
     outcome.unfit = unfit;
     if (notImported > 0) outcome.notImported = notImported;
+  }
+  if (offAsk.length > 0) outcome.offAsk = offAsk;
+  if (unjudgedLeft > 0) {
+    run.say(
+      `Not holding ${unjudgedLeft} page${unjudgedLeft === 1 ? "" : "s"} the pick did not judge, beside ${meetsNone.size === 1 ? "one" : "ones"} it found meeting none of what you asked.`,
+    );
   }
   /* 53e review (De1-2): "the same dish as one above" only beside a page
    * that is above — a twin the pick left, or whose dry run failed with no
@@ -4612,6 +5036,30 @@ function mustWordsOf(
 }
 
 /** The run's answer, in the page's Markdown. */
+/**
+ * 63a (F1): what the imports are tagged, in a line — the ask's own course
+ * and main ingredient, so the person sees every tag before it is saved:
+ * "Each will be tagged main and seafood, from your ask's words, so the meal
+ * planner can find it." Per recipe when they differ; `undefined` with none.
+ */
+export function askTagsLine(
+  proposed: OnlineOutcome["proposed"],
+  hold: boolean,
+): string | undefined {
+  const tagged = proposed.filter((item) => item.tags && item.tags.length > 0);
+  if (tagged.length === 0) return undefined;
+  const sets = new Set(proposed.map((item) => (item.tags ?? []).join(",")));
+  if (sets.size === 1) {
+    return `${proposed.length === 1 ? "It" : "Each"} ${hold ? "will be tagged" : "is tagged"} ${tagWords(tagged[0].tags!)}, from your ask's words, so the meal planner can find it.`;
+  }
+  const each = proposed
+    .flatMap((item, index) =>
+      item.tags?.length ? [`${index + 1} ${tagWords(item.tags)}`] : [],
+    )
+    .join("; ");
+  return `Tags from your ask's words, so the meal planner can find them: ${each}.`;
+}
+
 export function onlineAnswer(
   outcome: OnlineOutcome,
   yours: { slug: string; name: string }[],
@@ -4701,8 +5149,20 @@ export function onlineAnswer(
         `${index + 1}. ${webLink(item.name, item.url, site)}${item.why ? `. ${item.why}` : ""}${meets ? `${item.why && /[.!?]$/.test(item.why) ? " " : ". "}${meets}` : ""}${auto ? ` **Imported — preferred source, approved by the curator**${auto.slug ? `: [${item.name.replace(/[[\]]/g, "")}](/recipe/${auto.slug})` : ""}.` : ""}${item.renamedFrom && item.takenBy && item.slug && !auto ? ` (${renamedWords(item.slug, item.renamedFrom, item.takenBy, { held: hold })})` : ""}${item.offerSlug && item.takenBy && item.slug && !item.renamedFrom && !auto ? ` (${takenWords(item.slug, item.takenBy, item.offerSlug)}, or skipped)` : ""}`,
       );
     });
+    const tagged = askTagsLine(proposed, hold);
+    if (tagged) lines.push("", tagged);
     if (unfit.length > 0) {
       lines.push("", leftOutHeading, ...unfitLines);
+    }
+  }
+  /* 63c (F12, F14): the pages read that are not what was asked for. */
+  const offAsk = outcome.offAsk ?? [];
+  if (offAsk.length > 0) {
+    lines.push("", "**Left out: not what you asked for**");
+    for (const item of offAsk.slice(0, 5)) {
+      lines.push(
+        `- ${webLink(item.name, item.url, hostOf(item.url) ?? "")}: ${item.why}`,
+      );
     }
   }
   /* 62j: the quotas, each as held — "2 of 2 standard; 0 of 2 non-standard

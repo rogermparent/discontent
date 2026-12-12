@@ -577,11 +577,14 @@ async function measure(
           : {}),
         /* 62e (case k2): no page read on a site that is never a recipe. */
         ...(curatorCase.noReads ? { noReads: curatorCase.noReads } : {}),
+        ...(curatorCase.tags ? { tags: curatorCase.tags } : {}),
         /* 62j (case y): the quotas, and "You have" of the ask's dish only. */
         ...(curatorCase.groups ? { groups: curatorCase.groups } : {}),
         ...(curatorCase.yoursNameHas
           ? { yoursNameHas: curatorCase.yoursNameHas }
           : {}),
+        /* 63c (cases z9–z13): the picks' own rules. */
+        ...(curatorCase.picks ? { picks: curatorCase.picks } : {}),
         /* 63b (cases z3–z5): how the ask was read. */
         ...(curatorCase.yoursNameLacks
           ? { yoursNameLacks: curatorCase.yoursNameLacks }

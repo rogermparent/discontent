@@ -60,6 +60,7 @@ import {
   type LinkedCandidate,
 } from "recipe-website-common/util/linkedRecipes";
 import { resolveCreateSlug } from "./recipes";
+import { tidyRecipeName } from "recipe-website-common/util/recipeNameTidy";
 import type { RecipeInput } from "./schema";
 
 /** How much of the raw Recipe node `inspect` returns, serialized. */
@@ -180,7 +181,14 @@ export function stripMultiplyable(text: string): string {
  */
 export function toDraft(imported: Partial<ImportedRecipe>): RecipeDraft {
   const draft: RecipeDraft = {};
-  if (imported.name) draft.name = imported.name;
+  /* 63a (F9): a recipe's name as an import would write it, without its SEO
+   * dressing (`importedToInput` does the same; the tidy is idempotent). A
+   * page with no recipe (`partial`) keeps its title. */
+  if (imported.name) {
+    draft.name = imported.partial
+      ? imported.name
+      : tidyRecipeName(imported.name);
+  }
   if (imported.description) draft.description = imported.description;
   if (imported.recipeYield) draft.recipeYield = imported.recipeYield;
   for (const key of ["prepTime", "cookTime", "totalTime"] as const) {

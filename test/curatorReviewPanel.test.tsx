@@ -17,7 +17,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-const { ReviewPanel } =
+const { ReviewPanel, detailLine } =
   await import("../websites/recipe-website/editor/src/curator/ReviewPanel");
 type CuratorReview =
   import("../websites/recipe-website/editor/controller/agent/review").CuratorReview;
@@ -310,5 +310,35 @@ describe("two held choices for one change in the panel (56c review 6)", () => {
       { call: REPLACE.id, apply: true },
       { call: AS_NEW.id, apply: false },
     ]);
+  });
+});
+
+describe("a held import's tags on its detail line (63a, F1)", () => {
+  const call = (
+    tags: string[] | undefined,
+    fromAsk: boolean,
+  ): CuratorReviewCall => ({
+    ...PLAIN,
+    input: {
+      url: "https://example.com/apple-pie",
+      ...(tags ? { tags } : {}),
+    },
+    held: {
+      ...PLAIN.held,
+      ...(fromAsk ? { tagsFromAsk: true as const } : {}),
+    },
+  });
+
+  it("says the tags, and that they are the ask's own words when the plan read them", () => {
+    expect(detailLine(call(["dessert", "fruit"], true))).toBe(
+      "example.com · as /recipe/apple-pie · tags dessert, fruit (from your ask's words)",
+    );
+    /* A call that just carries tags (the open loop's) claims nothing. */
+    expect(detailLine(call(["dessert"], false))).toBe(
+      "example.com · as /recipe/apple-pie · tags dessert",
+    );
+    expect(detailLine(call(undefined, false))).toBe(
+      "example.com · as /recipe/apple-pie",
+    );
   });
 });

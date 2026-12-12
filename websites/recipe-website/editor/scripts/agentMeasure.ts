@@ -18,6 +18,7 @@ import type {
   AgentMessage,
   AgentToolCall,
 } from "../controller/agent/types";
+import { checkPickRules, parsePickRules, type PickRules } from "./pickRules";
 
 export type AskId = "a" | "b" | "c" | "d";
 
@@ -712,6 +713,12 @@ export interface NewImportsCase extends CaseBase {
    */
   noReads?: string[];
   /**
+   * 63a (case z, F1): each import carries every one of these tags (the
+   * call's `tags`; a held create's `recipe.tags`) — the course and main
+   * ingredient the ask states, so the meal planner's pool can see it.
+   */
+  tags?: string[];
+  /**
    * 62j (case y): the ask's quotas over the set, each scored on the
    * imports' names (`CaseGroup`): at least `count` of each, or fewer that
    * the answer says ("1 of 2 non-standard").
@@ -723,6 +730,11 @@ export interface NewImportsCase extends CaseBase {
    * for "pan".
    */
   yoursNameHas?: string[];
+  /**
+   * 63c (cases z9–z13): what the picks themselves must be, read on their
+   * names and addresses and on the answer (`pickRules.ts`).
+   */
+  picks?: PickRules;
   /**
    * 63b (case z5): no recipe of yours the answer's "You have" lists names
    * one of these words or phrases, whole — never Vanilla Bean Panna Cotta
@@ -1131,8 +1143,14 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(entry.noReads !== undefined
           ? { noReads: words(entry.noReads, "noReads") }
           : {}),
+        ...(entry.tags !== undefined
+          ? { tags: words(entry.tags, "tags") }
+          : {}),
         ...(groups ? { groups } : {}),
         ...(entry.intent === "online" ? { intent: "online" as const } : {}),
+        ...(entry.picks !== undefined
+          ? { picks: parsePickRules(entry.picks, where) }
+          : {}),
         ...(entry.yoursNameHas !== undefined
           ? { yoursNameHas: words(entry.yoursNameHas, "yoursNameHas") }
           : {}),
@@ -1547,6 +1565,8 @@ export interface ProposedImport {
   ingredients?: string[];
   /** 62j review (case y): its description, from the dry run, when given. */
   description?: string;
+  /** 63a (case z): the tags the call would write (its input's). */
+  tags?: string[];
   /** Unknown (`undefined`) when the result was cut and carries no preview. */
   held: boolean | undefined;
 }
@@ -1650,12 +1670,18 @@ export function proposedImports(
     ].find(
       (value): value is string => typeof value === "string" && !!value.trim(),
     );
+    /* 63a (case z): the tags it would write — the call's own. */
+    const rawTags = own ? own.tags : input.tags;
+    const tags = Array.isArray(rawTags)
+      ? rawTags.filter((tag): tag is string => typeof tag === "string")
+      : [];
     found.push({
       tool,
       ...(url ? { url } : {}),
       ...(name ? { name } : {}),
       ...(lines.length > 0 ? { ingredients: lines } : {}),
       ...(description ? { description } : {}),
+      ...(tags.length > 0 ? { tags } : {}),
       held: heldState(call),
     });
   }
@@ -1981,10 +2007,14 @@ export function checkNewImports(facts: {
   orRecipeOf?: readonly string[];
   /** 62e (case k2): sites whose pages the run never reads. */
   noReads?: readonly string[];
+  /** 63a (case z): the tags every import carries. */
+  tags?: readonly string[];
   /** 62j (case y): the quotas, read on the imports' names. */
   groups?: readonly CaseGroup[];
   /** 62j (case y): what every "You have" recipe's name names. */
   yoursNameHas?: readonly string[];
+  /** 63c (cases z9–z13): the rules the picks themselves meet. */
+  picks?: PickRules;
   /** 63b (case z5): what no "You have" recipe's name names. */
   yoursNameLacks?: readonly string[];
   /** 63b (case z3): words of a wish that some held import meets. */
@@ -2064,6 +2094,16 @@ export function checkNewImports(facts: {
       }
     }
   }
+  /* 63a (case z): every import carries the tags the ask states. */
+  for (const item of facts.tags?.length ? imports : []) {
+    const has = new Set((item.tags ?? []).map((tag) => tag.toLowerCase()));
+    const lacks = facts.tags!.filter((tag) => !has.has(tag.toLowerCase()));
+    if (lacks.length > 0) {
+      notes.push(
+        `${item.name ?? item.url ?? "(an import)"}: not tagged ${lacks.map((tag) => `“${tag}”`).join(" or ")} (its tags: ${item.tags?.join(", ") || "none"})`,
+      );
+    }
+  }
   /* 62e (case k2): no page read on a site that is never a recipe. */
   for (const url of readUrls(facts.calls)) {
     const site = siteAmong(url, facts.noReads ?? []);
@@ -2101,6 +2141,10 @@ export function checkNewImports(facts: {
         notes.push(`“${name}” is in none of the groups`);
       }
     }
+  }
+  /* 63c (cases z9–z13): the picks' own rules. */
+  if (facts.picks) {
+    notes.push(...checkPickRules(imports, facts.picks, facts.text ?? ""));
   }
   /* 62j (case y): "You have" lists only recipes of the ask. */
   if (facts.yoursNameHas) {
