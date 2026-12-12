@@ -83,11 +83,11 @@ and how many meals one cook feeds (2–4) is set in My days or the ask.
 Since 60b an online ask's "ones that use X" / "made with X" / "with X" is
 a must, while "I'd like to try X", hedges and "with or without" stay nice
 and an "or" is a choice. Since 61a a local run's imports follow Settings'
-import model, so with the GPU busy they read with Claude. Since 62e a read that finds nothing gives its place back, an ingredient must is read from the page's lines, and a holiday is no food word; since 62f a "from scratch" dough must and "uses leftover X" are read from the lines too, and the row naming the dish is read per site; since 62g a follow-up searches the dish (never "scratch" words) and weighs the first search's set-aside twins again. Since 62h a page that names or links its homemade dough recipe meets a from-scratch must; since 62i a local run that stops on a full GPU offers "Continue with Claude" (`recipes agent --run <id> --claude`). Since 62j a split count is quotas over the set (each pick fits one group; the answer reports per group) and an equipment ask searches the pan's uses; since 62k Import on `/curator` queues a server-side job, so several can run with the page closed. Since 62l a list page whose SEO names one recipe is read by its post cards, page by page; since 62m `/import/batch` imports pasted links in turn and flags what needs you; since 62n "Add groups from the source" puts a page's ingredient and step groups around a recipe's lines. Every case passed on qwen3.5:9b by 2026-12-07 (62's Close-out). The workstation
+import model, so with the GPU busy they read with Claude. Since 62e a read that finds nothing gives its place back, an ingredient must is read from the page's lines, and a holiday is no food word; since 62f a "from scratch" dough must and "uses leftover X" are read from the lines too, and the row naming the dish is read per site; since 62g a follow-up searches the dish (never "scratch" words) and weighs the first search's set-aside twins again. Since 62h a page that names or links its homemade dough recipe meets a from-scratch must; since 62i a local run that stops on a full GPU offers "Continue with Claude" (`recipes agent --run <id> --claude`). Since 62j a split count is quotas over the set (each pick fits one group; the answer reports per group) and an equipment ask searches the pan's uses; since 62k Import on `/curator` queues a server-side job, so several can run with the page closed. Since 62l a list page whose SEO names one recipe is read by its post cards, page by page; since 62m `/import/batch` imports pasted links in turn and flags what needs you; since 62n "Add groups from the source" puts a page's ingredient and step groups around a recipe's lines. Every case passed on qwen3.5:9b by 2026-12-07 (62's Close-out). Since 63f a plan reads kind wishes ("fish twice", "a bean or lentil dinner", "lots of greens") as quotas and weights over its dinners, reports each met or short, and cooks fish for its own night, never as leftovers. Since 63g a Claude run's online search uses Anthropic's web search (about a cent a search, in the run's $1 cap; SearXNG is the local run's and the fallback; Settings › Tools › Advanced). Since 63a an online ask's held imports are tagged from its words (course and main ingredient, never coined), and imported names lose "Recipe" and marketing asides. Since 63b "weeknight" is 45 minutes or less by the page's times, "savory or sweet" is no wish, and "You have" matches the food. Since 63c an "X or Y" ask covers each alternative, near-twins are one dish, a pan ask searches the pan's other uses, lists are never held as recipes, and "savory X" is a must. Since 63d "leafy greens" is read on the lines, pages about a food are dropped unread, and a site that refused is asked once a run. Since 63e a local model is never run beside the transcription lane (the call is refused, a model of ours loaded beside it is unloaded, Auto reads with Claude). The workstation
 curator runs `RECIPE_AGENT_MODEL` (qwen3.5:9b). See `agent-epic-51.md`,
 `agent-epic-54.md`, `agent-epic-55.md`, `agent-epic-56.md`,
 `agent-epic-57.md`, `agent-epic-58.md`, `agent-epic-59.md`,
-`agent-epic-60.md`, `agent-epic-61.md` and `agent-epic-62.md`.
+`agent-epic-60.md`, `agent-epic-61.md`, `agent-epic-62.md` and `agent-epic-63.md`.
 
 **Model choice (epic 61).** Imports and the other AI tasks pick their
 model through one registry (`controller/llm/aiModels.ts`: `modelFor`,
@@ -96,7 +96,7 @@ an optional `model` on HTTP and the MCP import tools) or else Settings ›
 Tools. Auto reads locally unless the GPU is busy (transcription running,
 others' VRAM ≥ 2 GiB, the model on the CPU, or a queue wait over 30 s), and
 then reads with Claude. It never pauses the transcription lane. A read
-token never spends on Claude. Since 62b a local load first checks free VRAM (others' programs only; Ollama's own models are room): Auto then reads the rest of the job with Claude, Local refuses with the numbers.
+token never spends on Claude. Since 62b a local load first checks free VRAM (others' programs only; Ollama's own models are room): Auto then reads the rest of the job with Claude, Local refuses with the numbers. Since 63e a local call is refused whenever the transcription lane is running (a watcher unloads any model of ours while it is), and a load that lands partly on the CPU is unloaded and refused, with the same Auto → Claude fallback; never load a local model to test it beside the lane.
 
 **The GitHub repo was recreated on 2026-12-04** with its history rewritten,
 so PR numbers restarted at #1. SHAs and PR numbers quoted in docs before
@@ -499,6 +499,24 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 
   The w03 results, the owed GPU-busy checks and the confirm page are in
   the Close-out.
+
+- `websites/recipe-website/docs/agent-epic-63.md` — epic 63, closed 2026-12-11 (main `ba72d931`), from the
+  2026-12-09/10 overnight: a weekly-planning content round (50 recipes via `/curator` on
+  Claude: seafood, beans, tofu, vegetarian, greens) and the curator fixed
+  where it did poorly (PRs #23–#29):
+  - imports tagged from the ask's words, name tidy (63a);
+  - weeknight as a time, either-or no wish, "You have" by food (63b);
+  - alternatives covered, near-twins, pan asks, lists, savory musts (63c);
+  - leafy-greens musts, explainer pages dropped, refused sites asked once
+    (63d);
+  - the GPU lane guard and a spilled load re-decided, after the VRAM
+    oversubscription OOM of 2026-12-09 23:34 (63e);
+  - a plan's kind wishes: "fish twice", "a bean or lentil dinner", "lots of
+    greens" (63f);
+  - a Claude run's online search through Anthropic's web search (63g).
+
+  The real checks, what's owed (the qwen w03 rerun, case x, e06) and the
+  confirm page are in the doc.
 
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
