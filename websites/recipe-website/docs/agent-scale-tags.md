@@ -40,6 +40,18 @@ tagged on both numbers).
 - **Stored recipes are not rewritten.** `pnpm recipes scaling-check [--slug s
 …]` lists stored lines whose tags read wrong (a tagged size, time or
   temperature; a yield with numbers and no tag) and writes nothing.
+- **A reviewed list is stored by `pnpm recipes scaling-apply <file>`.** The
+  file is `{recipes: [{slug, changes: [{field, index, sub?, now,
+proposed}]}]}`: an ingredient line, the yield, or a step group's yield
+  (`field: "instructions"`, `sub: "step group yield"`), each by its stored
+  text now and the text to store. A dry run unless `--apply`; with it, one
+  `update` (one commit) per recipe. A line changes only while it still
+  reads `now`; one edited since is skipped and listed, and one already as
+  proposed is left alone, so a second run is a no-op. The patch carries the
+  recipe's own lines back as objects, so no line is re-read and re-tagged.
+  Measured on a copy of the 1,093-recipe repo (2026-12-13): 1,324 lines in
+  720 recipes, the dry run 4.6 s, the apply 1 min 48 s, and a semantic diff
+  of every recipe showed those lines and nothing else changed.
 
 ## Traps
 
