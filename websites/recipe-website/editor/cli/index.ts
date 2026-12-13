@@ -582,8 +582,7 @@ scales with the recipe. Imports, pastes and typed lines tag the amounts
 and leave sizes, temperatures, times and a can's size alone; a person sets
 any number either way in a row's menu ("Scales with the recipe"), and the
 choice survives later edits of the line. The model reads and writes the
-tags as braces, \`{2} lb pork, cut into 2 inch pieces\`, in the ingredients,
-the yield and the steps: \`revise <slug> "Fix which numbers scale"\` or
+same tags in the ingredients, the yield and the steps: \`revise <slug> "Fix which numbers scale"\` or
 "make the yield multiplyable". \`scaling-check\` lists stored lines whose
 tags read wrong (a scaled size, an unscaled yield) and writes nothing.
 

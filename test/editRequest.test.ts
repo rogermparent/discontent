@@ -98,16 +98,18 @@ function lines(edit: (line: string) => string = (line) => line) {
   );
 }
 
+const T = (n: string) => `<Multiplyable baseNumber="${n}" />`;
+
 describe("what the model reads (editView)", () => {
   it("is the recipe as a write takes it: plain lines, headings and steps as objects", () => {
     const view = editView(values());
-    /* Scale tags: a number that scales in braces; the 16 is stored untagged. */
+    /* Scale tags: the stored markup; the 16 is stored untagged. */
     expect(view.ingredients).toEqual([
-      "{2} pounds chicken wings (about 16)",
-      "{1} cup cornstarch",
+      `${T("2")} pounds chicken wings (about 16)`,
+      `${T("1")} cup cornstarch`,
       { ingredient: "For the Gochujang Sauce:", type: "heading" },
-      "{3} tablespoons gochujang (Korean chili paste)",
-      "{2} tablespoons honey",
+      `${T("3")} tablespoons gochujang (Korean chili paste)`,
+      `${T("2")} tablespoons honey`,
     ]);
     expect(view.instructions).toEqual([
       "Toss the wings in the cornstarch.",
@@ -669,20 +671,23 @@ describe("which numbers scale, through the AI (scale tags)", () => {
   };
   const pork = () => editValuesOfRecipe(PORK);
 
-  it("the model reads braces in the lines, the yield and the steps", () => {
+  it("the model reads the tags in the lines, the yield and the steps", () => {
     const view = editView(pork());
     expect(view.ingredients[0]).toBe(
-      "{2} lb pork shoulder, cut into {2} inch pieces",
+      `${T("2")} lb pork shoulder, cut into ${T("2")} inch pieces`,
     );
     expect(view.recipeYield).toBe("Serves 6");
-    expect(view.instructions[0]).toBe("Rub with {1} tsp salt.");
-    expect(EDIT_SYSTEM_PROMPT).toMatch(/in braces scales/);
+    expect(view.instructions[0]).toBe(`Rub with ${T("1")} tsp salt.`);
+    expect(EDIT_SYSTEM_PROMPT).toMatch(
+      /written as the tag <Multiplyable baseNumber="2" \/> scales/,
+    );
+    expect(EDIT_SYSTEM_PROMPT).not.toMatch(/brace/);
     expect(EDIT_SYSTEM_PROMPT).toMatch(/recipeYield/);
   });
 
   it("“add multiplyable to yield” tags the yield's number, never words", () => {
     const checked = checkEditAnswer(
-      { change: { recipeYield: "Serves {6}" }, note: "Tagged the 6." },
+      { change: { recipeYield: `Serves ${T("6")}` }, note: "Tagged the 6." },
       pork(),
       "add multiplyable to yield",
     );
@@ -696,13 +701,13 @@ describe("which numbers scale, through the AI (scale tags)", () => {
     );
   });
 
-  it("fixing the tags takes the braces off the size; a tag-only change is a change", () => {
+  it("fixing the tags untags the size; a tag-only change is a change", () => {
     const checked = checkEditAnswer(
       {
         change: {
           ingredients: [
-            "{2} lb pork shoulder, cut into 2 inch pieces",
-            "{1} tsp salt",
+            `${T("2")} lb pork shoulder, cut into 2 inch pieces`,
+            `${T("1")} tsp salt`,
           ],
         },
         note: "The 2 inch is a size.",
@@ -723,14 +728,17 @@ describe("which numbers scale, through the AI (scale tags)", () => {
       expect.arrayContaining([
         {
           kind: "removed",
-          text: "{2} lb pork shoulder, cut into {2} inch pieces",
+          text: `${T("2")} lb pork shoulder, cut into ${T("2")} inch pieces`,
         },
-        { kind: "added", text: "{2} lb pork shoulder, cut into 2 inch pieces" },
+        {
+          kind: "added",
+          text: `${T("2")} lb pork shoulder, cut into 2 inch pieces`,
+        },
       ]),
     );
   });
 
-  it("a model that leaves the braces out of another request keeps the tags", () => {
+  it("in another request the tags stay as they were, dropped or added", () => {
     const fixed: Recipe = {
       ...PORK,
       ingredients: [
@@ -745,7 +753,8 @@ describe("which numbers scale, through the AI (scale tags)", () => {
       {
         change: {
           ingredients: [
-            "2 lb boneless pork shoulder, cut into 2 inch pieces",
+            /* A stray tag on the size, and a line with its tag dropped. */
+            `${T("2")} lb boneless pork shoulder, cut into ${T("2")} inch pieces`,
             "1 tsp salt",
           ],
           instructions: [

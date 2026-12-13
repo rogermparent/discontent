@@ -24,21 +24,28 @@ tagged on both numbers).
   old line's (same numbers in order, then one-for-one gaps) and keeps each
   paired number's choice. "Edit as text" pairs each edited line with the line
   it most likely was (`likelyWas`).
-- **The AI reads and writes braces.** Edit with AI shows the model every field
-  with a scaling number as `{2}` and turns its braces back into tags
-  (`bracedText`, `unbraceText`). A request about scaling ("scale",
-  "multiplyable", "tag", "double"…) takes the model's braces as written;
-  any other request keeps the old tags of each line, so a model that drops
-  braces changes no scaling. The before → after view shows braces, so a
-  change only to scaling is visible. "Fix which numbers scale" is an example
-  ask.
+- **The AI reads and writes the tag itself.** Edit with AI shows the model
+  every field with its stored `<Multiplyable baseNumber="2" />` tags
+  (`taggedText`) and takes its tags back through `normalizeTags`, which
+  writes a loosely written tag (`baseNumber=2`, `baseNumber={2}`, a closing
+  tag) in the stored form and drops a tag on no number. Roger chose the
+  real tag over a `{2}` shorthand (2026-12-13): one explicit form across
+  the recipe, no false positives from braces in text, and room for a later
+  prop such as a unit. A request about scaling ("scale", "multiplyable",
+  "tag", "double"…) takes the model's tags as written; in any other request
+  each line keeps its old scaling, whatever tags the model copied, dropped
+  or added, and only a number new to a line takes the model's tag. The
+  before → after view shows the tags, so a change only to scaling is
+  visible. "Fix which numbers scale" is an example ask.
 - **Stored recipes are not rewritten.** `pnpm recipes scaling-check [--slug s
 …]` lists stored lines whose tags read wrong (a tagged size, time or
   temperature; a yield with numbers and no tag) and writes nothing.
 
 ## Traps
 
-- A literal `{2}` that a recipe means as text would be read as a scaling
-  number from the AI's answer. No stored recipe was seen to use braces.
-- The Playwright specs for the row menu and the braced before → after were
+- `MULTIPLYABLE_RE` and `normalizeTags` know only `baseNumber`. A new prop
+  on the tag (a unit) needs both to read and keep it, or an edit drops it.
+- If the full tag proves too long for a model to copy reliably, Roger is
+  open to a short alias; none exists yet.
+- The Playwright specs for the row menu and the before → after were first
   written without a local browser run; CI runs them.

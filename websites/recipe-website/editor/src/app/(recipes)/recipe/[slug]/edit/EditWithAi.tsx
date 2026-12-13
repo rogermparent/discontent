@@ -787,9 +787,10 @@ function FieldChange({
             </li>
           ))}
         </ol>
-        {rows.some((row) => /\{[\d\s/.]+\}/.test(row.text)) ? (
+        {rows.some((row) => row.text.includes("<Multiplyable")) ? (
           <p className="mt-1 text-xs text-muted-foreground">
-            A number in braces, like {"{2}"}, scales with the recipe.
+            A number written as {'<Multiplyable baseNumber="2" />'} scales with
+            the recipe.
           </p>
         ) : null}
       </details>

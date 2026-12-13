@@ -11,7 +11,7 @@
  */
 import type { RecipeFormValues } from "../components/Form/formContext";
 import type { RecipeSectionId } from "../components/Form/sections";
-import { bracedText } from "./scalingMarks";
+import { taggedText } from "./scalingMarks";
 import type { Ingredient, InstructionEntry, Recipe } from "../controller/types";
 
 /**
@@ -164,11 +164,11 @@ function minutesText(value: unknown): string {
 
 /**
  * An ingredient line as a person reads it: the heading marked as one, and a
- * number that scales in braces (scale tags, `{2}`), so a change to which numbers
- * scale shows in the before → after.
+ * number that scales as its stored tag (`<Multiplyable baseNumber="2" />`),
+ * so a change to which numbers scale shows in the before → after.
  */
 function ingredientLine(line: Ingredient): string {
-  const text = bracedText(line.ingredient ?? "").trim();
+  const text = taggedText(line.ingredient ?? "").trim();
   if (line.type !== "heading") return text;
   return `[${text}]${line.choice ? ` (one way to do “${line.choice}”)` : ""}`;
 }
@@ -177,7 +177,7 @@ function ingredientLine(line: Ingredient): string {
 function stepLines(entries: readonly InstructionEntry[]): string[] {
   const lines: string[] = [];
   const step = (one: { name?: string; text: string; uses?: string[] }) =>
-    `${one.name ? `${one.name}: ` : ""}${bracedText(one.text).trim()}${
+    `${one.name ? `${one.name}: ` : ""}${taggedText(one.text).trim()}${
       Array.isArray(one.uses)
         ? ` (uses: ${one.uses.length ? one.uses.join(", ") : "nothing"})`
         : ""
@@ -223,7 +223,7 @@ export function fieldLines(field: EditField, value: unknown): string[] {
         .filter(([, part]) => typeof part === "string" && part.trim())
         .map(([part, text]) => `${part}: ${text.trim()}`);
     case "recipeYield": {
-      const text = typeof value === "string" ? bracedText(value).trim() : "";
+      const text = typeof value === "string" ? taggedText(value).trim() : "";
       return text ? [text] : [];
     }
     default: {

@@ -4,7 +4,7 @@
  *
  * The automatic tags (`createIngredient`) apply by default, but no rule can
  * read every line, so a person (the ingredient rows' "Which numbers scale")
- * and the AI ("Edit with AI", in the `{2}` notation below) can set any number
+ * and the AI ("Edit with AI", which reads and writes the same markup) can set any number
  * either way — and those choices stick: an edited line carries each number's
  * setting over from the line it was (`carryScaling`), and only a number that
  * is new gets the automatic reading.
@@ -194,49 +194,54 @@ export function carryScaling(before: string, next: string): string {
 }
 
 /* ------------------------------------------------------------------ */
-/* The `{2}` notation: what the AI reads and writes                   */
+/* The markup as the AI reads and writes it                            */
 /* ------------------------------------------------------------------ */
 
 /**
- * A line in the notation the AI reads and writes (scale tags): a number that scales
- * in braces, `{2} lb pork, cut into 2 inch pieces`; every other number bare.
- * Shorter than the markup, and a model keeps it.
+ * A text as the AI reads it: the stored markup itself, every scaling
+ * number as `<Multiplyable baseNumber="2" />` and every other number bare,
+ * so the AI sees one explicit form in every field.
  */
-export function bracedText(stored: string): string {
-  const read = lineNumbers(stored);
-  let out = "";
-  let last = 0;
-  for (const number of read.numbers) {
-    out += read.plain.slice(last, number.start);
-    out += number.scales ? `{${number.text}}` : number.text;
-    last = number.end;
-  }
-  return out + read.plain.slice(last);
+export function taggedText(stored: string): string {
+  return renderNumbers(lineNumbers(normalizeTags(stored)));
 }
 
-const BRACED_RE = new RegExp(`\\{\\s*(${AMOUNT_NUMBER_SOURCE})\\s*\\}`, "g");
-
-/** Whether a text uses the notation at all. */
-export function hasBraces(text: string): boolean {
-  return new RegExp(BRACED_RE.source).test(text);
-}
-
-/** Whether the AI wrote the notation: braces, or the markup copied as is. */
-export function usesNotation(text: string): boolean {
-  return hasBraces(text) || new RegExp(MULTIPLYABLE_RE.source).test(text);
-}
+/** A tag as a model may write it: quotes, braces, a closing tag, spacing. */
+const LOOSE_TAG_RE =
+  /<\s*Multiplyable\b([^>]*?)(\/?)\s*>(?:([^<]*)<\/\s*Multiplyable\s*>)?/gi;
+const BASE_NUMBER_RE =
+  /\bbaseNumber\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*["']?([^"'}]*)["']?\s*\}|([^\s/>]+))/i;
+const WHOLE_NUMBER_RE = new RegExp(`^(?:${AMOUNT_NUMBER_SOURCE})$`);
 
 /**
- * The notation written back as stored markup: `{2}` tagged, every other
- * number bare. Markup written as is (a model that copied it) is kept.
+ * A text the AI wrote with its tags in the stored form. A tag written
+ * loosely (`baseNumber=2`, `baseNumber={2}`, `<Multiplyable …></Multiplyable>`)
+ * is written as stored; a tag whose `baseNumber` is no number is dropped,
+ * its number (if any) left bare. Nothing else is read as a tag.
  */
-export function unbraceText(text: string): string {
-  return (text ?? "").replace(BRACED_RE, (_, number: string) => tag(number));
+export function normalizeTags(text: string): string {
+  return (text ?? "").replace(
+    LOOSE_TAG_RE,
+    (_whole, attributes: string, selfClosing: string, body?: string) => {
+      const found = BASE_NUMBER_RE.exec(attributes);
+      const value = (
+        found ? (found[1] ?? found[2] ?? found[3] ?? found[4] ?? "") : ""
+      ).trim();
+      if (value && WHOLE_NUMBER_RE.test(value)) return tag(value);
+      const inner = (selfClosing ? "" : (body ?? "")).trim();
+      return value || inner;
+    },
+  );
 }
 
-/** A text as a person reads it: braces and markup off. */
-export function plainOfBraced(text: string): string {
-  return lineNumbers(unbraceText(text)).plain;
+/** Whether the AI wrote any tag at all. */
+export function hasTags(text: string): boolean {
+  return /<\s*Multiplyable\b/i.test(text ?? "");
+}
+
+/** A text as a person reads it: the tags off, their numbers kept. */
+export function plainOfTagged(text: string): string {
+  return lineNumbers(normalizeTags(text)).plain;
 }
 
 /* ------------------------------------------------------------------ */
@@ -246,7 +251,7 @@ export function plainOfBraced(text: string): string {
 /** A line's words, numbers and markup aside. */
 function wordsOf(text: string): Set<string> {
   return new Set(
-    lineNumbers(unbraceText(text))
+    lineNumbers(normalizeTags(text))
       .plain.toLowerCase()
       .split(/[^a-zÀ-ɏ]+/)
       .filter((word) => word.length > 1),
@@ -284,26 +289,26 @@ export function mostLike(
 
 /**
  * A request about which numbers scale ("make the yield multiplyable", "fix
- * the scaling tags", "stop the 9 from doubling"): the AI's braces are then
+ * the scaling tags", "stop the 9 from doubling"): the AI's tags are then
  * the answer on every line it writes, none included.
  */
 export const SCALING_REQUEST_RE =
-  /scal|multipl|doubl|halv|brace|\btag(?:s|ged|ging)?\b.*\b(number|amount|yield|ingredient|line|step)|\b(number|amount|yield|ingredient|line|step)s?\b.*\btag/i;
+  /scal|multipl|doubl|halv|\btag(?:s|ged|ging)?\b.*\b(number|amount|yield|ingredient|line|step)|\b(number|amount|yield|ingredient|line|step)s?\b.*\btag/i;
 
 /**
- * A text the AI wrote back (a yield, a step) as stored markup (scale tags). Its
- * braces say which numbers scale when it wrote any, or when `explicit` (the
- * request was about scaling). Otherwise the model left the notation out:
- * a text that reads as one before keeps that one whole, and an edited one
- * keeps the scaling of the text it most likely was (`carryScaling`).
+ * A text the AI wrote back (a yield, a step) as stored markup. When the
+ * request was about scaling (`explicit`) its tags are the answer. In any
+ * other request the scaling stays as it was: a text that reads as one before
+ * keeps that one whole, and an edited one keeps the scaling of the text it
+ * most likely was (`carryScaling`), a number new to it as the AI tagged it.
  */
 export function scaledFromModel(
   written: string,
   before: readonly string[],
   explicit: boolean,
 ): string {
-  const text = unbraceText(written);
-  if (explicit || usesNotation(written)) return text;
+  const text = normalizeTags(written);
+  if (explicit) return text;
   const plain = lineNumbers(text).plain.trim();
   const same = before.find((one) => lineNumbers(one).plain.trim() === plain);
   if (same !== undefined) return same;
@@ -329,7 +334,7 @@ export interface ScalingDoubt {
   field: "ingredients" | "recipeYield";
   /** The line's place in the list (0-based); 0 for the yield. */
   index: number;
-  /** The line in the `{2}` notation. */
+  /** The line as stored, its tags in the stored form. */
   line: string;
   /** What reads wrong, in a person's words. */
   why: string;
@@ -337,7 +342,7 @@ export interface ScalingDoubt {
 
 /**
  * Scale tags: stored lines whose tags read wrong — a size, temperature or time that
- * scales ("cut into {2} inch pieces"), or a yield with a number and none of
+ * scales ("cut into 2 inch pieces" with the 2 tagged), or a yield with a number and none of
  * it scaling. Read only: a person, or the AI ("Fix which numbers scale"),
  * decides; a tag set on purpose may be listed and is left as it is.
  */
@@ -361,7 +366,7 @@ export function scalingDoubts(recipe: {
     out.push({
       field: "ingredients",
       index,
-      line: bracedText(line.ingredient),
+      line: taggedText(line.ingredient),
       why: `scales ${sizes
         .map((number) => `“${numberInContext(stored.plain, number)}”`)
         .join(
@@ -377,7 +382,7 @@ export function scalingDoubts(recipe: {
     out.push({
       field: "recipeYield",
       index: 0,
-      line: bracedText(recipe.recipeYield ?? ""),
+      line: taggedText(recipe.recipeYield ?? ""),
       why: "the yield has a number and none of it scales",
     });
   }

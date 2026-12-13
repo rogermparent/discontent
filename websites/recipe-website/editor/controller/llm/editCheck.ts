@@ -43,12 +43,12 @@ import {
 } from "recipe-website-common/components/Form/Ingredients/ingredientRows";
 import {
   SCALING_REQUEST_RE,
-  bracedText,
   carryScaling,
-  plainOfBraced,
+  hasTags,
+  normalizeTags,
+  plainOfTagged,
   scaledFromModel,
-  unbraceText,
-  usesNotation,
+  taggedText,
 } from "recipe-website-common/util/scalingMarks";
 import { resolveStepUses } from "recipe-website-common/util/stepIngredients";
 import { DRINK_METHODS } from "recipe-website-common/controller/types";
@@ -166,8 +166,8 @@ export interface EditView {
 function viewStep(step: Instruction): ViewStep {
   const one = {
     ...(step.name ? { name: step.name } : {}),
-    /* Scale tags: a number that scales in braces, `{2}`, as in every field. */
-    text: bracedText(step.text),
+    /* Scale tags: the stored markup, as in every field. */
+    text: taggedText(step.text),
     ...(Array.isArray(step.uses) ? { uses: [...step.uses] } : {}),
   };
   return one.name || one.uses ? one : one.text;
@@ -190,7 +190,7 @@ export function editView(values: EditValues): EditView {
   return {
     name: values.name,
     description: values.description,
-    recipeYield: bracedText(values.recipeYield),
+    recipeYield: taggedText(values.recipeYield),
     tags: [...values.tags],
     ingredients: values.ingredients.map((line) =>
       line.type === "heading"
@@ -199,7 +199,7 @@ export function editView(values: EditValues): EditView {
             type: "heading" as const,
             ...(line.choice ? { choice: line.choice } : {}),
           }
-        : bracedText(line.ingredient),
+        : taggedText(line.ingredient),
     ),
     instructions: values.instructions.map((entry) =>
       "instructions" in entry
@@ -211,7 +211,7 @@ export function editView(values: EditValues): EditView {
             }),
             ...(entry.choice ? { choice: entry.choice } : {}),
             ...(entry.recipeYield
-              ? { recipeYield: bracedText(entry.recipeYield) }
+              ? { recipeYield: taggedText(entry.recipeYield) }
               : {}),
             ...(entry.prepTime ? { prepTime: entry.prepTime } : {}),
             ...(entry.cookTime ? { cookTime: entry.cookTime } : {}),
@@ -607,12 +607,13 @@ export function structureProblem(
  * was keeps the form's own object (its amount markup byte for byte); a new
  * or changed line is marked up as a typed one is (`markLine`).
  *
- * Scale tags: the model reads and writes a scaling number in braces (`{2}`). A line
- * whose braces differ from the form's is a change to which numbers scale,
- * and the braces are the answer when the line has any or the request is
- * about scaling (`explicit`). A line written with none in another request
- * is the model leaving the notation out: it matches the form's line by its
- * text, or keeps the scaling of the line it most likely was.
+ * Scale tags: the model reads and writes the stored markup,
+ * `<Multiplyable baseNumber="2" />`. A line whose tags differ from the
+ * form's is a change to which numbers scale, and the model's tags are the
+ * answer when the request is about scaling (`explicit`). In any other
+ * request the scaling stays as it was: a line with the form's text keeps the
+ * form's line, and an edited one keeps the scaling of the line it most
+ * likely was, a number new to it as the model tagged it.
  */
 function formIngredients(
   lines: NonNullable<RecipePatch["ingredients"]>,
@@ -626,13 +627,13 @@ function formIngredients(
     const choice = typeof entry !== "string" ? entry.choice : undefined;
     return {
       raw,
-      /* Braces or markup, as the model wrote either: one notation. */
-      braced: bracedText(unbraceText(raw)).trim(),
-      plain: plainOfBraced(raw).trim(),
+      /* The model's tags in the stored form. */
+      tagged: taggedText(raw).trim(),
+      plain: plainOfTagged(raw).trim(),
       heading,
       choice,
-      /* Braces, or markup copied as is: the model wrote the notation. */
-      notation: usesNotation(raw),
+      /* The model tagged some number in the line. */
+      tags: hasTags(raw),
     };
   });
   const sameKind = (
@@ -654,14 +655,15 @@ function formIngredients(
             sameKind(line, entry) &&
             (entry.heading
               ? plainLine(line.ingredient).trim() === entry.plain
-              : bracedText(line.ingredient).trim() === entry.braced),
+              : taggedText(line.ingredient).trim() === entry.tagged),
         )
       : undefined,
   );
-  /* Then a line written without the notation in another request. */
+  /* Then, in another request, a line with the form's text: its scaling
+   * stays as it was, whatever tags the model copied. */
   entries.forEach((entry, at) => {
     if (kept[at] || !entry.plain || entry.heading) return;
-    if (explicit || entry.notation) return;
+    if (explicit) return;
     kept[at] = take(
       (line) =>
         sameKind(line, entry) &&
@@ -687,22 +689,21 @@ function formIngredients(
     const marked = markLine(entry.plain);
     /* A line the parser reads as a heading stays a line: the model said. */
     if (!marked) return;
-    if (explicit || entry.notation) {
-      /* The model's braces, on the line as a typed one is cleaned up. */
-      out.push({
-        ingredient: carryScaling(
-          unbraceText(entry.raw.trim()),
-          marked.ingredient,
-        ),
-      });
+    /* The model's tags, on the line as a typed one is cleaned up; a line
+     * with none tagged reads as typed when the request is not about
+     * scaling. */
+    const written =
+      explicit || entry.tags
+        ? carryScaling(normalizeTags(entry.raw.trim()), marked.ingredient)
+        : marked.ingredient;
+    if (explicit) {
+      out.push({ ingredient: written });
       return;
     }
     const like = likelyWas(entry.plain, unused);
     if (like) like.used = true;
     out.push({
-      ingredient: like
-        ? carryScaling(like.line.ingredient, marked.ingredient)
-        : marked.ingredient,
+      ingredient: like ? carryScaling(like.line.ingredient, written) : written,
     });
   });
   return out;
@@ -718,9 +719,9 @@ function stepTexts(entries: readonly InstructionEntry[]): string[] {
 }
 
 /**
- * A step's text trimmed, its name and `uses` kept as given. Its braces
- * written back as markup (`scaledFromModel`), a step written without them
- * keeping the scaling the form's had.
+ * A step's text trimmed, its name and `uses` kept as given. Its tags are
+ * the model's when the request is about scaling (`scaledFromModel`), and
+ * otherwise the scaling the form's step had.
  */
 function formSteps(
   entries: NonNullable<RecipePatch["instructions"]>,
@@ -778,8 +779,8 @@ function formChange(
   current: EditValues,
   request: string,
 ): Partial<EditValues> {
-  /* Scale tags: a request about which numbers scale takes the model's braces as
-   * the answer everywhere, none included. */
+  /* Scale tags: a request about which numbers scale takes the model's tags
+   * as the answer everywhere, none included. */
   const explicit = SCALING_REQUEST_RE.test(request);
   const out: Partial<EditValues> = {};
   for (const field of EDIT_FIELDS) {

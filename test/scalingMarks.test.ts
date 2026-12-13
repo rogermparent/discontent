@@ -1,19 +1,19 @@
 // Scale tags: which numbers scale — the automatic tags (`createIngredient`), a
 // number set by hand (`setScaling`), and a setting that survives an edit of
 // the line (`carryScaling`, the rows' `remarkLine`, Edit as text's
-// `linesFromText`), and the `{2}` notation the AI reads and writes.
+// `linesFromText`), and the markup as the AI reads and writes it.
 import { describe, expect, it } from "vitest";
 
 import { createIngredient } from "../websites/recipe-website/common/util/parseIngredients";
 import {
-  bracedText,
   carryScaling,
   lineNumbers,
   mostLike,
+  normalizeTags,
   scaledFromModel,
   scalingDoubts,
   setScaling,
-  unbraceText,
+  taggedText,
 } from "../websites/recipe-website/common/util/scalingMarks";
 import {
   linesFromText,
@@ -21,7 +21,19 @@ import {
 } from "../websites/recipe-website/common/components/Form/Ingredients/ingredientRows";
 
 const tag = (n: string) => `<Multiplyable baseNumber="${n}" />`;
-const auto = (line: string) => bracedText(createIngredient(line)!.ingredient);
+/* For short expectations only: a scaling number shown as `{2}`. */
+const shown = (stored: string) => {
+  const read = lineNumbers(stored);
+  let out = "";
+  let last = 0;
+  for (const number of read.numbers) {
+    out += read.plain.slice(last, number.start);
+    out += number.scales ? `{${number.text}}` : number.text;
+    last = number.end;
+  }
+  return out + read.plain.slice(last);
+};
+const auto = (line: string) => shown(createIngredient(line)!.ingredient);
 
 describe("the automatic tags (createIngredient)", () => {
   it("scales the amount, not a size: 2 lb pork cut into 2 inch pieces", () => {
@@ -160,30 +172,42 @@ describe("a setting that survives an edit (carryScaling, remarkLine, linesFromTe
   });
 });
 
-describe("the {2} notation the AI reads and writes", () => {
-  it("round-trips the markup", () => {
+describe("the markup as the AI reads and writes it", () => {
+  it("shows the stored tags and takes them back in the stored form", () => {
     const stored = `Makes ${tag("24")} cookies, 3 inches wide`;
-    expect(bracedText(stored)).toBe("Makes {24} cookies, 3 inches wide");
-    expect(unbraceText("Makes {24} cookies, 3 inches wide")).toBe(stored);
-    expect(unbraceText("{1 1/2} cups")).toBe(`${tag("1 1/2")} cups`);
-    /* Braces around anything but a number are text. */
-    expect(unbraceText("{optional} 2 eggs")).toBe("{optional} 2 eggs");
+    expect(taggedText(stored)).toBe(stored);
+    expect(normalizeTags(stored)).toBe(stored);
+    /* Loosely written tags come back as stored. */
+    expect(normalizeTags("Makes <Multiplyable baseNumber=24/> cookies")).toBe(
+      `Makes ${tag("24")} cookies`,
+    );
+    expect(normalizeTags("<Multiplyable baseNumber={1 1/2} /> cups")).toBe(
+      `${tag("1 1/2")} cups`,
+    );
+    expect(
+      normalizeTags("<Multiplyable baseNumber='2'></Multiplyable> lb pork"),
+    ).toBe(`${tag("2")} lb pork`);
+    /* A tag on no number is dropped, its text kept; braces are only text. */
+    expect(normalizeTags('<Multiplyable baseNumber="a few" /> eggs')).toBe(
+      "a few eggs",
+    );
+    expect(normalizeTags("{2} eggs")).toBe("{2} eggs");
   });
 
-  it("takes the model's braces when it wrote any, else keeps what was", () => {
-    expect(scaledFromModel("Serves {6}", ["Serves 6"], false)).toBe(
+  it("takes the model's tags on a scaling request, else keeps what was", () => {
+    expect(scaledFromModel(`Serves ${tag("6")}`, ["Serves 6"], true)).toBe(
       `Serves ${tag("6")}`,
     );
-    /* About scaling: no braces means none scale. */
+    /* About scaling: no tags means none scale. */
     expect(scaledFromModel("Serves 6", [`Serves ${tag("6")}`], true)).toBe(
       "Serves 6",
     );
-    /* Another request, braces left out: the old setting stays. */
+    /* Another request: the old setting stays, tags dropped or added. */
     expect(
       scaledFromModel("Serves 6 generously", [`Serves ${tag("6")}`], false),
     ).toBe(`Serves ${tag("6")} generously`);
-    expect(scaledFromModel("Serves 6", [`Serves ${tag("6")}`], false)).toBe(
-      `Serves ${tag("6")}`,
+    expect(scaledFromModel(`Serves ${tag("6")}`, ["Serves 6"], false)).toBe(
+      "Serves 6",
     );
   });
 });
@@ -207,7 +231,7 @@ describe("stored lines worth a look (scalingDoubts)", () => {
       {
         field: "ingredients",
         index: 1,
-        line: "{2} lb pork, cut into {2} inch pieces",
+        line: `${tag("2")} lb pork, cut into ${tag("2")} inch pieces`,
         why: "scales “2 inch”, which reads as a size, a temperature, a time or a count, not an amount",
       },
       {

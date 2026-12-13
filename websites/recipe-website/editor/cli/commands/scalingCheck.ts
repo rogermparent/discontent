@@ -1,7 +1,7 @@
 /**
  * `recipes scaling-check [--slug s …]` (scale tags): the stored lines whose tags
- * read wrong — a size, temperature, time or count that scales ("cut into
- * {2} inch pieces"), or a yield whose number does not scale
+ * read wrong — a size, temperature, time or count that scales ("2 inch
+ * pieces" with the 2 tagged), or a yield whose number does not scale
  * (`scalingDoubts`). Read only: nothing is rewritten. Each one is fixed by
  * hand on the edit page (a row's menu, "Scales with the recipe"), or asked
  * of the model: `revise <slug> "Fix which numbers scale"`.
@@ -48,7 +48,7 @@ export const scalingCheckCommand: CommandDef<ScalingCheckResult> = {
   usage:
     "recipes scaling-check [--slug s …]\n" +
     "  List the stored lines whose scaling tags read wrong: a size, temperature,\n" +
-    "  time or count that scales (“cut into {2} inch pieces”), or a yield whose\n" +
+    "  time or count that scales (the 2 of “cut into 2 inch pieces”), or a yield whose\n" +
     "  number does not scale. Writes nothing; fix one on the edit page or with\n" +
     '  `revise <slug> "Fix which numbers scale"`. --json: {scanned, recipes:\n' +
     "  [{slug, name, doubts: [{field, index, line, why}]}]}.",
@@ -60,7 +60,7 @@ export const scalingCheckCommand: CommandDef<ScalingCheckResult> = {
   },
   format(result) {
     const lines = [
-      `${result.recipes.length} of ${result.scanned} recipes have lines to look at (a number in braces scales).`,
+      `${result.recipes.length} of ${result.scanned} recipes have lines to look at.`,
     ];
     for (const recipe of result.recipes) {
       lines.push(`${recipe.slug} (${recipe.name})`);
