@@ -11,7 +11,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** code closed 2026-12-11: 63a–63g all merged (PRs #23–#29; main `ba72d931` after #29). The workstation was updated to that main on 2026-12-11 (it ran `864ccc1b` from about 08:30 on 2026-12-10). Owed: the qwen w03 rerun of every case in a GPU window; case x waits on SearXNG; e06; Roger's pick on the `/curator` canvas; the confirm page.
+**Now:** code closed 2026-12-11: 63a–63g all merged (PRs #23–#29; main `ba72d931` after #29). The workstation was **not** updated: as of 2026-12-12 it still ran `864ccc1b` (from about 08:30 on 2026-12-10, without 63a and 63c); its update was stopped before it ran. Owed: the workstation update; the qwen w03 rerun of every case in a GPU window; case x waits on SearXNG; e06; Roger's pick on the `/curator` canvas; the confirm page.
 
 ## Context
 
@@ -378,7 +378,7 @@ Run by the orchestrator after the merges, the workstation on `864ccc1b` at about
 - **Roger's pick on the `/curator` canvas**: https://claude.ai/artifact/K8rwftosn6Jng9AGD6KbKQ
 - **The confirm page**: https://claude.ai/artifact/6UnmU6PvEPkCWH326h9NRV
 - **Auto-approve** (F9, Roger's call, not a worker's): none of the night's Sally's picks approved themselves, because "the model did not pick it with a reason" when the fits were exactly the count (no pick step). Goes on the confirm page.
-- **63a and 63c** merge when their reviews clear; this doc describes both from their results and changes if they do.
+- **The workstation update** to main. The ship runner (#31, `.ship-runner.json`) runs it, and then the Pi deploy, after the next discontent PR it ships with its deploys on; by hand it is `bash scripts/workstation-editor.sh update`.
 
 ## Close-out
 
@@ -400,4 +400,4 @@ Run by the orchestrator after the merges, the workstation on `864ccc1b` at about
 
 **Confirm page:** https://claude.ai/artifact/6UnmU6PvEPkCWH326h9NRV. The `/curator` canvas awaiting a pick: https://claude.ai/artifact/K8rwftosn6Jng9AGD6KbKQ.
 
-**Roger's steps:** the workstation update once 63a and 63c merge (the Pi deploy is his whenever he likes); a pick on the canvas; answers on the confirm page.
+**Roger's steps:** the workstation update, by hand or with the next shipped PR (whose deploy also deploys the Pi); a pick on the canvas; answers on the confirm page.
