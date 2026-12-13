@@ -101,12 +101,13 @@ function lines(edit: (line: string) => string = (line) => line) {
 describe("what the model reads (editView)", () => {
   it("is the recipe as a write takes it: plain lines, headings and steps as objects", () => {
     const view = editView(values());
+    /* Scale tags: a number that scales in braces; the 16 is stored untagged. */
     expect(view.ingredients).toEqual([
-      "2 pounds chicken wings (about 16)",
-      "1 cup cornstarch",
+      "{2} pounds chicken wings (about 16)",
+      "{1} cup cornstarch",
       { ingredient: "For the Gochujang Sauce:", type: "heading" },
-      "3 tablespoons gochujang (Korean chili paste)",
-      "2 tablespoons honey",
+      "{3} tablespoons gochujang (Korean chili paste)",
+      "{2} tablespoons honey",
     ]);
     expect(view.instructions).toEqual([
       "Toss the wings in the cornstarch.",
@@ -645,6 +646,127 @@ describe("the answer's check (checkEditAnswer)", () => {
           ],
         },
       ],
+    });
+  });
+});
+
+describe("which numbers scale, through the AI (scale tags)", () => {
+  const PORK: Recipe = {
+    name: "Carnitas",
+    date: 1,
+    recipeYield: "Serves 6",
+    ingredients: [
+      {
+        ingredient:
+          '<Multiplyable baseNumber="2" /> lb pork shoulder, cut into <Multiplyable baseNumber="2" /> inch pieces',
+      },
+      { ingredient: '<Multiplyable baseNumber="1" /> tsp salt' },
+    ],
+    instructions: [
+      { text: 'Rub with <Multiplyable baseNumber="1" /> tsp salt.' },
+      { text: "Bake at 300°F for 3 hours." },
+    ],
+  };
+  const pork = () => editValuesOfRecipe(PORK);
+
+  it("the model reads braces in the lines, the yield and the steps", () => {
+    const view = editView(pork());
+    expect(view.ingredients[0]).toBe(
+      "{2} lb pork shoulder, cut into {2} inch pieces",
+    );
+    expect(view.recipeYield).toBe("Serves 6");
+    expect(view.instructions[0]).toBe("Rub with {1} tsp salt.");
+    expect(EDIT_SYSTEM_PROMPT).toMatch(/in braces scales/);
+    expect(EDIT_SYSTEM_PROMPT).toMatch(/recipeYield/);
+  });
+
+  it("“add multiplyable to yield” tags the yield's number, never words", () => {
+    const checked = checkEditAnswer(
+      { change: { recipeYield: "Serves {6}" }, note: "Tagged the 6." },
+      pork(),
+      "add multiplyable to yield",
+    );
+    expect(checked.status).toBe("changed");
+    if (checked.status !== "changed") return;
+    expect(checked.change.recipeYield).toBe(
+      'Serves <Multiplyable baseNumber="6" />',
+    );
+    expect(checked.patch.recipeYield).toBe(
+      'Serves <Multiplyable baseNumber="6" />',
+    );
+  });
+
+  it("fixing the tags takes the braces off the size; a tag-only change is a change", () => {
+    const checked = checkEditAnswer(
+      {
+        change: {
+          ingredients: [
+            "{2} lb pork shoulder, cut into 2 inch pieces",
+            "{1} tsp salt",
+          ],
+        },
+        note: "The 2 inch is a size.",
+      },
+      pork(),
+      "Fix which numbers scale",
+    );
+    expect(checked.status).toBe("changed");
+    if (checked.status !== "changed") return;
+    expect(checked.change.ingredients![0].ingredient).toBe(
+      '<Multiplyable baseNumber="2" /> lb pork shoulder, cut into 2 inch pieces',
+    );
+    /* The line it left as it was keeps its object. */
+    expect(checked.change.ingredients![1]).toBe(PORK.ingredients![1]);
+    expect(
+      fieldDiff("ingredients", PORK.ingredients, checked.change.ingredients),
+    ).toEqual(
+      expect.arrayContaining([
+        {
+          kind: "removed",
+          text: "{2} lb pork shoulder, cut into {2} inch pieces",
+        },
+        { kind: "added", text: "{2} lb pork shoulder, cut into 2 inch pieces" },
+      ]),
+    );
+  });
+
+  it("a model that leaves the braces out of another request keeps the tags", () => {
+    const fixed: Recipe = {
+      ...PORK,
+      ingredients: [
+        {
+          ingredient:
+            '<Multiplyable baseNumber="2" /> lb pork shoulder, cut into 2 inch pieces',
+        },
+        { ingredient: '<Multiplyable baseNumber="1" /> tsp salt' },
+      ],
+    };
+    const checked = checkEditAnswer(
+      {
+        change: {
+          ingredients: [
+            "2 lb boneless pork shoulder, cut into 2 inch pieces",
+            "1 tsp salt",
+          ],
+          instructions: [
+            "Rub with 1 tsp kosher salt.",
+            "Bake at 300°F for 3 hours.",
+          ],
+        },
+        note: "Boneless; kosher salt.",
+      },
+      editValuesOfRecipe(fixed),
+      "Say boneless pork and kosher salt",
+    );
+    expect(checked.status).toBe("changed");
+    if (checked.status !== "changed") return;
+    /* The hand-set 2 inch stays fixed; the salt line is kept whole. */
+    expect(checked.change.ingredients![0].ingredient).toBe(
+      '<Multiplyable baseNumber="2" /> lb boneless pork shoulder, cut into 2 inch pieces',
+    );
+    expect(checked.change.ingredients![1]).toBe(fixed.ingredients![1]);
+    expect(checked.change.instructions![0]).toEqual({
+      text: 'Rub with <Multiplyable baseNumber="1" /> tsp kosher salt.',
     });
   });
 });

@@ -167,11 +167,14 @@ test.describe("Edit with AI (47i)", () => {
     await expect(rail.getByRole("link", { name: /^Ingredients/ })).toHaveText(
       /3 · edited/,
     );
-    /* Before → after, line by line. */
+    /* Before → after, line by line, a number that scales in braces (scale tags). */
     const ingredients = box.getByTestId("edit-field-ingredients");
-    await expect(ingredients).toContainText("2 cups flour (sifted)");
-    await expect(ingredients).toContainText("Before: 1 egg (large)");
-    await expect(ingredients).toContainText("After: 1 egg");
+    await expect(ingredients).toContainText("{2} cups flour (sifted)");
+    await expect(ingredients).toContainText("Before: {1} egg (large)");
+    await expect(ingredients).toContainText("After: {1} egg");
+    await expect(ingredients).toContainText(
+      "A number in braces, like {2}, scales with the recipe.",
+    );
     await axeClean(page);
 
     /* Undo the tags: back as they were, its row gone. */

@@ -46,6 +46,7 @@ import { nutritionCommand } from "./commands/nutrition";
 import { nutritionBackfillCommand } from "./commands/nutritionBackfill";
 import { linkedCommand } from "./commands/linked";
 import { reviseCommand } from "./commands/revise";
+import { scalingCheckCommand } from "./commands/scalingCheck";
 import { gitCommands } from "./commands/git";
 import { groupCommands } from "./commands/group";
 import { holidaysCommand } from "./commands/holidays";
@@ -106,6 +107,8 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   "nutrition-backfill": nutritionBackfillCommand,
   /* "Edit with AI" from the command line, written nowhere (47i). */
   revise: reviseCommand,
+  /* Stored lines whose scaling tags read wrong, written nowhere (scale tags). */
+  "scaling-check": scalingCheckCommand,
   /* The recipes existing recipes' pages link to (50e). */
   linked: linkedCommand,
   image: imageCommand,
@@ -219,6 +222,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
        [--out patch.json]
   revise <slug> "<request>" [--claude] [--model auto|local|claude]
          [--out patch.json] [--verbose]
+  scaling-check [--slug s …]
   grams <slug> [--paste file] [--model] [--with auto|local|claude] [--dry-run]
   nutrition <slug> [--model] [--with auto|local|claude]
   nutrition-backfill [--apply] [--limit N] [--resume] [--seed S]
@@ -572,6 +576,16 @@ alternatives or stored \`uses\` dropped unless the request is about them —
 and printed as each changed field's before → after with the patch. Nothing
 is written: \`update <slug> --file patch.json\` is the write (--out writes
 it). The edit page has the same as "Edit with AI", reviewed in the form.
+
+Which numbers scale: a number tagged \`<Multiplyable baseNumber="2" />\`
+scales with the recipe. Imports, pastes and typed lines tag the amounts
+and leave sizes, temperatures, times and a can's size alone; a person sets
+any number either way in a row's menu ("Scales with the recipe"), and the
+choice survives later edits of the line. The model reads and writes the
+tags as braces, \`{2} lb pork, cut into 2 inch pieces\`, in the ingredients,
+the yield and the steps: \`revise <slug> "Fix which numbers scale"\` or
+"make the yield multiplyable". \`scaling-check\` lists stored lines whose
+tags read wrong (a scaled size, an unscaled yield) and writes nothing.
 
 The shopping list's merges, asked of a model: \`shopping ask <id> --note "use
 grams"\` sends one proposal or merge (\`shopping merges\` lists their ids)

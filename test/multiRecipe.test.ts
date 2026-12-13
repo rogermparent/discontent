@@ -1266,7 +1266,8 @@ describe("36e review: locating, failing safely, picks, as-one, re-runs", () => {
     expect(
       createIngredient("[2 cups 7-layer dip](/recipe/7-layer-dip)")?.ingredient,
     ).toBe(
-      '[<Multiplyable baseNumber="2" /> cups <Multiplyable baseNumber="7" />-layer dip](/recipe/7-layer-dip)',
+      /* Scale tags: "7-layer" is a name, not an amount, in the text too. */
+      '[<Multiplyable baseNumber="2" /> cups 7-layer dip](/recipe/7-layer-dip)',
     );
     expect(
       createIngredient("1 [beans](/recipe/beans-2) or 3")?.ingredient,

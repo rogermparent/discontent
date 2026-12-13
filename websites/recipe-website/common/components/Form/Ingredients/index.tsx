@@ -67,6 +67,11 @@ import {
   remarkLine,
   splitLine,
 } from "./ingredientRows";
+import {
+  lineNumbers,
+  numberInContext,
+  setScaling,
+} from "../../../util/scalingMarks";
 
 /*
  * Ingredients as rows (43e2, canvas B): index · the amount in a mono column
@@ -249,6 +254,60 @@ function HeadingTieRow({
   );
 }
 
+/**
+ * Scale tags: which of a line's numbers scale with the recipe, one checkbox each.
+ * The automatic tags are only a first reading ("2 lb pork, cut into 2 inch
+ * pieces" scales the 2 lb, not the 2 inch); what is set here is stored in
+ * the line and kept when the line is edited later.
+ */
+function ScalingChoices({
+  number,
+  stored,
+  onChange,
+}: {
+  number: number;
+  stored: string;
+  onChange: (stored: string) => void;
+}) {
+  const read = lineNumbers(stored);
+  const id = useId();
+  if (!read.numbers.length) return null;
+  return (
+    <fieldset
+      className="mt-1 border-t border-border px-2 pt-2 pb-1"
+      aria-label={`Ingredient ${number}: which numbers scale`}
+    >
+      <legend className="sr-only">
+        Ingredient {number}: which numbers scale
+      </legend>
+      <p aria-hidden className="pb-1 text-xs font-medium text-muted-foreground">
+        Scales with the recipe
+      </p>
+      {read.numbers.map((one, at) => {
+        const label = numberInContext(read.plain, one);
+        return (
+          <label
+            key={`${at}-${one.start}`}
+            htmlFor={`${id}-${at}`}
+            className="flex min-h-8 cursor-pointer items-center gap-2 text-sm max-sm:min-h-11"
+          >
+            <input
+              id={`${id}-${at}`}
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={one.scales}
+              onChange={(event) =>
+                onChange(setScaling(stored, at, event.target.checked))
+              }
+            />
+            <span className="font-mono">{label}</span>
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}
+
 /** One row: display, or the field while it is being edited. */
 function IngredientRow({
   index,
@@ -318,6 +377,14 @@ function IngredientRow({
     ? { amount: "", rest: plain }
     : splitLine(plain);
   const flags = heading ? [] : ingredientFlags(plain);
+  /* Scale tags: the numbers that do not scale, said under the row, so an
+   * automatic reading (or a wrong one) is in view. */
+  const read = heading ? undefined : lineNumbers(stored);
+  const fixed = read
+    ? read.numbers
+        .filter((one) => !one.scales)
+        .map((one) => numberInContext(read.plain, one))
+    : [];
   /* The row's name is its visible text (WCAG 2.5.3, axe's
    * label-content-name-mismatch): the amount column as shown ("2 cups ·
    * 250g"), then the rest as read, markdown undone. */
@@ -398,6 +465,9 @@ function IngredientRow({
             </button>
           ))}
         </div>
+        {heading ? null : (
+          <ScalingChoices number={number} stored={stored} onChange={onChange} />
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -407,7 +477,7 @@ function IngredientRow({
       className={cn(
         "border-b border-border",
         heading ? "pt-3 pb-1.5" : "",
-        flags.length || mark || cutoff ? "pb-2.5" : "",
+        flags.length || mark || cutoff || fixed.length ? "pb-2.5" : "",
       )}
       data-testid="ingredient-row"
       data-heading={heading ? "true" : undefined}
@@ -502,6 +572,14 @@ function IngredientRow({
         />
       ) : null}
       {cutoff}
+      {fixed.length ? (
+        <p
+          className="mt-0.5 text-xs text-muted-foreground sm:ml-[11.875rem]"
+          data-testid="ingredient-fixed-numbers"
+        >
+          Stays the same when scaled: {fixed.join(", ")}
+        </p>
+      ) : null}
       {flags.includes("note-mark") ? (
         <p
           id={`${id}-flag`}

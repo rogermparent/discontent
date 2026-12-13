@@ -17,11 +17,14 @@ import {
   UNIT_RE,
 } from "../../../util/ingredientGrammar";
 import { createIngredient } from "../../../util/parseIngredients";
+import {
+  MULTIPLYABLE_RE,
+  carryScaling,
+  mostLike,
+} from "../../../util/scalingMarks";
 import { detectHeading } from "../../../util/detectHeading";
 import { nameKey } from "../../../util/readChoices";
 import type { Ingredient } from "../../../controller/types";
-
-const MULTIPLYABLE_RE = /<Multiplyable\s+baseNumber="([^"]*)"\s*\/>/g;
 
 /** A stored line as a person reads and types it: the number markup undone. */
 export function plainLine(stored: string): string {
@@ -55,7 +58,10 @@ export function markLine(typed: string): Ingredient | undefined {
  * The line to store for what was typed in a row: the stored string itself
  * when the text reads the same as it (nothing to re-mark — a hand-placed
  * mark survives), else the typed text marked up by `markLine` (markup typed
- * by hand is read as its numbers first, so it is never marked twice).
+ * by hand is read as its numbers first, so it is never marked twice), with
+ * each number that was already in the line set as it was (scale tags,
+ * `carryScaling`): a number set to scale or not by hand keeps that setting
+ * through the edit, and only a new number gets the automatic reading.
  * Blank stays blank: the schema reports an empty line.
  *
  * A heading row is never marked: its text is stored as typed (trimmed), so
@@ -68,7 +74,25 @@ export function remarkLine(
 ): string {
   if (plainLine(stored) === typed) return stored;
   if (heading) return plainLine(typed).trim();
-  return markLine(typed)?.ingredient ?? "";
+  const marked = markLine(typed)?.ingredient ?? "";
+  return marked ? carryScaling(stored, marked) : "";
+}
+
+/**
+ * The line among `lines` an edited `raw` line most likely was (scale tags,
+ * `mostLike`): headings and lines already taken aside. Undefined when none
+ * comes close — the line is new.
+ */
+export function likelyWas<T extends { line: Ingredient; used: boolean }>(
+  raw: string,
+  lines: readonly T[],
+): T | undefined {
+  const at = mostLike(
+    raw,
+    lines.map((entry) => entry.line.ingredient),
+    (index) => lines[index].used || lines[index].line.type === "heading",
+  );
+  return at >= 0 ? lines[at] : undefined;
 }
 
 /** A line split for the row: the amount column, and the rest. */
@@ -266,20 +290,33 @@ export function linesFromText(
       ? [{ key: nameKey(plainLine(line.ingredient)), choice: line.choice }]
       : [],
   );
-  return text
+  const raws = text
     .split(/\n+/)
     .map((raw) => raw.trim())
-    .filter(Boolean)
-    .map((raw) => {
-      const match = unused.find(
-        (entry) =>
-          !entry.used && plainLine(entry.line.ingredient).trim() === raw,
-      );
-      if (match) {
-        match.used = true;
-        return match.line;
-      }
-      const line = markLine(raw) ?? { ingredient: raw };
+    .filter(Boolean);
+  /* Lines that read as before first, so an edited line never takes the
+   * stored line an unchanged one is. */
+  const kept = raws.map((raw) => {
+    const match = unused.find(
+      (entry) => !entry.used && plainLine(entry.line.ingredient).trim() === raw,
+    );
+    if (match) match.used = true;
+    return match?.line;
+  });
+  return raws
+    .map((raw, at) => {
+      if (kept[at]) return kept[at];
+      const marked = markLine(raw) ?? { ingredient: raw };
+      /* Scale tags: an edited line keeps the scaling it was given by hand. */
+      const was =
+        marked.type === "heading" ? undefined : likelyWas(raw, unused);
+      if (was) was.used = true;
+      const line = was
+        ? {
+            ...marked,
+            ingredient: carryScaling(was.line.ingredient, marked.ingredient),
+          }
+        : marked;
       if (line.type !== "heading" || line.choice) return line;
       const key = nameKey(plainLine(line.ingredient));
       const tie = key ? ties.find((entry) => entry.key === key) : undefined;
