@@ -37,9 +37,19 @@ import {
   type EditValues,
 } from "recipe-website-common/util/editRequest";
 import {
+  likelyWas,
   markLine,
   plainLine,
 } from "recipe-website-common/components/Form/Ingredients/ingredientRows";
+import {
+  SCALING_REQUEST_RE,
+  carryScaling,
+  hasTags,
+  normalizeTags,
+  plainOfTagged,
+  scaledFromModel,
+  taggedText,
+} from "recipe-website-common/util/scalingMarks";
 import { resolveStepUses } from "recipe-website-common/util/stepIngredients";
 import { DRINK_METHODS } from "recipe-website-common/controller/types";
 import {
@@ -156,7 +166,8 @@ export interface EditView {
 function viewStep(step: Instruction): ViewStep {
   const one = {
     ...(step.name ? { name: step.name } : {}),
-    text: step.text,
+    /* Scale tags: the stored markup, as in every field. */
+    text: taggedText(step.text),
     ...(Array.isArray(step.uses) ? { uses: [...step.uses] } : {}),
   };
   return one.name || one.uses ? one : one.text;
@@ -179,7 +190,7 @@ export function editView(values: EditValues): EditView {
   return {
     name: values.name,
     description: values.description,
-    recipeYield: values.recipeYield,
+    recipeYield: taggedText(values.recipeYield),
     tags: [...values.tags],
     ingredients: values.ingredients.map((line) =>
       line.type === "heading"
@@ -188,7 +199,7 @@ export function editView(values: EditValues): EditView {
             type: "heading" as const,
             ...(line.choice ? { choice: line.choice } : {}),
           }
-        : plainLine(line.ingredient),
+        : taggedText(line.ingredient),
     ),
     instructions: values.instructions.map((entry) =>
       "instructions" in entry
@@ -199,7 +210,9 @@ export function editView(values: EditValues): EditView {
               return typeof one === "string" ? { text: one } : one;
             }),
             ...(entry.choice ? { choice: entry.choice } : {}),
-            ...(entry.recipeYield ? { recipeYield: entry.recipeYield } : {}),
+            ...(entry.recipeYield
+              ? { recipeYield: taggedText(entry.recipeYield) }
+              : {}),
             ...(entry.prepTime ? { prepTime: entry.prepTime } : {}),
             ...(entry.cookTime ? { cookTime: entry.cookTime } : {}),
             ...(entry.totalTime ? { totalTime: entry.totalTime } : {}),
@@ -593,53 +606,135 @@ export function structureProblem(
  * The model's ingredient lines as the form holds them: a line it left as it
  * was keeps the form's own object (its amount markup byte for byte); a new
  * or changed line is marked up as a typed one is (`markLine`).
+ *
+ * Scale tags: the model reads and writes the stored markup,
+ * `<Multiplyable baseNumber="2" />`. A line whose tags differ from the
+ * form's is a change to which numbers scale, and the model's tags are the
+ * answer when the request is about scaling (`explicit`). In any other
+ * request the scaling stays as it was: a line with the form's text keeps the
+ * form's line, and an edited one keeps the scaling of the line it most
+ * likely was, a number new to it as the model tagged it.
  */
 function formIngredients(
   lines: NonNullable<RecipePatch["ingredients"]>,
   current: readonly Ingredient[],
+  explicit: boolean,
 ): Ingredient[] {
-  const unused = [...current];
-  const take = (plain: string, heading: boolean, choice?: string) => {
-    const at = unused.findIndex(
-      (line) =>
-        plainLine(line.ingredient).trim() === plain &&
-        (line.type === "heading") === heading &&
-        (!heading || (line.choice ?? "") === (choice ?? "")),
-    );
-    return at >= 0 ? unused.splice(at, 1)[0] : undefined;
-  };
-  const out: Ingredient[] = [];
-  for (const entry of lines) {
+  const unused = current.map((line) => ({ line, used: false }));
+  const entries = lines.map((entry) => {
     const raw = typeof entry === "string" ? entry : entry.ingredient;
-    const plain = plainLine(raw).trim();
-    if (!plain) continue;
     const heading = typeof entry !== "string" && entry.type === "heading";
     const choice = typeof entry !== "string" ? entry.choice : undefined;
-    const kept = take(plain, heading, choice);
-    if (kept) {
-      out.push(kept);
-    } else if (heading) {
-      out.push({
-        ingredient: plain,
-        type: "heading",
-        ...(choice ? { choice } : {}),
-      });
-    } else {
-      const marked = markLine(plain);
-      /* A line the parser reads as a heading stays a line: the model said. */
-      if (marked) out.push({ ingredient: marked.ingredient });
+    return {
+      raw,
+      /* The model's tags in the stored form. */
+      tagged: taggedText(raw).trim(),
+      plain: plainOfTagged(raw).trim(),
+      heading,
+      choice,
+      /* The model tagged some number in the line. */
+      tags: hasTags(raw),
+    };
+  });
+  const sameKind = (
+    line: Ingredient,
+    entry: { heading: boolean; choice?: string },
+  ) =>
+    (line.type === "heading") === entry.heading &&
+    (!entry.heading || (line.choice ?? "") === (entry.choice ?? ""));
+  const take = (match: (line: Ingredient) => boolean) => {
+    const found = unused.find((one) => !one.used && match(one.line));
+    if (found) found.used = true;
+    return found?.line;
+  };
+  /* What reads as before first: same text, same scaling. */
+  const kept = entries.map((entry) =>
+    entry.plain
+      ? take(
+          (line) =>
+            sameKind(line, entry) &&
+            (entry.heading
+              ? plainLine(line.ingredient).trim() === entry.plain
+              : taggedText(line.ingredient).trim() === entry.tagged),
+        )
+      : undefined,
+  );
+  /* Then, in another request, a line with the form's text: its scaling
+   * stays as it was, whatever tags the model copied. */
+  entries.forEach((entry, at) => {
+    if (kept[at] || !entry.plain || entry.heading) return;
+    if (explicit) return;
+    kept[at] = take(
+      (line) =>
+        sameKind(line, entry) &&
+        plainLine(line.ingredient).trim() === entry.plain,
+    );
+  });
+  const out: Ingredient[] = [];
+  entries.forEach((entry, at) => {
+    if (!entry.plain) return;
+    const was = kept[at];
+    if (was) {
+      out.push(was);
+      return;
     }
-  }
+    if (entry.heading) {
+      out.push({
+        ingredient: entry.plain,
+        type: "heading",
+        ...(entry.choice ? { choice: entry.choice } : {}),
+      });
+      return;
+    }
+    const marked = markLine(entry.plain);
+    /* A line the parser reads as a heading stays a line: the model said. */
+    if (!marked) return;
+    /* The model's tags, on the line as a typed one is cleaned up; a line
+     * with none tagged reads as typed when the request is not about
+     * scaling. */
+    const written =
+      explicit || entry.tags
+        ? carryScaling(normalizeTags(entry.raw.trim()), marked.ingredient)
+        : marked.ingredient;
+    if (explicit) {
+      out.push({ ingredient: written });
+      return;
+    }
+    const like = likelyWas(entry.plain, unused);
+    if (like) like.used = true;
+    out.push({
+      ingredient: like ? carryScaling(like.line.ingredient, written) : written,
+    });
+  });
   return out;
 }
 
-/** A step's text trimmed, its name and `uses` kept as given. */
+/** Every step text in the form, in order, groups opened. */
+function stepTexts(entries: readonly InstructionEntry[]): string[] {
+  return entries.flatMap((entry) =>
+    "instructions" in entry
+      ? entry.instructions.map((step) => step.text)
+      : [entry.text],
+  );
+}
+
+/**
+ * A step's text trimmed, its name and `uses` kept as given. Its tags are
+ * the model's when the request is about scaling (`scaledFromModel`), and
+ * otherwise the scaling the form's step had.
+ */
 function formSteps(
   entries: NonNullable<RecipePatch["instructions"]>,
+  current: readonly InstructionEntry[],
+  explicit: boolean,
 ): InstructionEntry[] {
+  const before = stepTexts(current);
+  const groupYields = current.flatMap((entry) =>
+    "instructions" in entry && entry.recipeYield ? [entry.recipeYield] : [],
+  );
   const step = (one: Instruction): Instruction => ({
     ...(one.name?.trim() ? { name: one.name.trim() } : {}),
-    text: one.text.trim(),
+    text: scaledFromModel(one.text.trim(), before, explicit).trim(),
     ...(Array.isArray(one.uses) ? { uses: [...one.uses] } : {}),
   });
   return toInstructions(entries).map((entry) =>
@@ -648,6 +743,15 @@ function formSteps(
           ...entry,
           name: entry.name.trim(),
           instructions: entry.instructions.map(step),
+          ...(entry.recipeYield
+            ? {
+                recipeYield: scaledFromModel(
+                  entry.recipeYield.trim(),
+                  groupYields,
+                  explicit,
+                ),
+              }
+            : {}),
         }
       : step(entry),
   );
@@ -670,7 +774,14 @@ function formTags(tags: readonly string[]): string[] {
 type Parsed = z.infer<typeof ChangeSchema>;
 
 /** The parsed change as the form's values, field by field. */
-function formChange(parsed: Parsed, current: EditValues): Partial<EditValues> {
+function formChange(
+  parsed: Parsed,
+  current: EditValues,
+  request: string,
+): Partial<EditValues> {
+  /* Scale tags: a request about which numbers scale takes the model's tags
+   * as the answer everywhere, none included. */
+  const explicit = SCALING_REQUEST_RE.test(request);
   const out: Partial<EditValues> = {};
   for (const field of EDIT_FIELDS) {
     if (!(field in parsed) || parsed[field] === undefined) continue;
@@ -679,8 +790,14 @@ function formChange(parsed: Parsed, current: EditValues): Partial<EditValues> {
         out.name = parsed.name!.trim();
         break;
       case "description":
+        out.description = (parsed.description ?? "").trim();
+        break;
       case "recipeYield":
-        out[field] = (parsed[field] ?? "").trim();
+        out.recipeYield = scaledFromModel(
+          (parsed.recipeYield ?? "").trim(),
+          [current.recipeYield],
+          explicit,
+        ).trim();
         break;
       case "tags":
         out.tags = formTags(parsed.tags ?? []);
@@ -689,10 +806,15 @@ function formChange(parsed: Parsed, current: EditValues): Partial<EditValues> {
         out.ingredients = formIngredients(
           parsed.ingredients ?? [],
           current.ingredients,
+          explicit,
         );
         break;
       case "instructions":
-        out.instructions = formSteps(parsed.instructions ?? []);
+        out.instructions = formSteps(
+          parsed.instructions ?? [],
+          current.instructions,
+          explicit,
+        );
         break;
       case "prepTime":
       case "cookTime":
@@ -935,7 +1057,7 @@ export function checkEditAnswer(
       note,
     );
   }
-  const proposed = formChange(parsed.data, current);
+  const proposed = formChange(parsed.data, current, request);
   const fields = EDIT_FIELDS.filter(
     (field) =>
       proposed[field] !== undefined &&

@@ -1,26 +1,86 @@
 import type { Ingredient } from "../controller/types";
 import { detectHeading } from "./detectHeading";
 
-// This function assumes all numbers in input will require being wrapped with the `Multiply` tag
-function addMultipliersToNumbers(input: string) {
+/** A number as the scaling markup takes it: `2`, `1/2`, `1 1/2`, `2 and 1/2`, `0.5`. */
+export const AMOUNT_NUMBER_SOURCE =
+  "[0-9]+(?:\\/[0-9]+|(?: and)? [0-9]+\\/[0-9]+|\\.[0-9]+)?(?![0-9]*(?:\\.[0-9]+)? *%)";
+
+/**
+ * What follows a number that is a size, a temperature or a time, not an
+ * amount (scale tags): "2 inch pieces", "a 9-inch pan", "350°F", "for 2 hours".
+ * Doubling the recipe never doubles these.
+ */
+const NOT_AN_AMOUNT_AFTER =
+  /^\s*-?\s*(?:inch(?:es)?\b|in\.|"|”|''|cm\b|centimet|mm\b|millimet|[°º]|degrees?\b|deg\b|F\b|minutes?\b|mins?\b|hours?\b|hrs?\b|seconds?\b|secs?\b|days?\b|weeks?\b|months?\b|years?\b)/i;
+
+/** "cut into 8 wedges", "No. 10 can", "#10": a count or a label, not an amount. */
+const NOT_AN_AMOUNT_BEFORE = /(?:\binto\s+|\bNo\.?\s*|#\s*)$/i;
+
+/**
+ * Whether the number at `index` of `text` is an amount that scales (scale tags:
+ * the automatic tags; a person or the AI can set any number either way).
+ * Not: a size, temperature or time ("2 inch", "350°F", "10 minutes", a
+ * "9x13" pan); a
+ * count after "into" or a "No."/"#" label; a hyphenated adjective
+ * ("15-ounce can", "7-layer") unless it is the line's first number ("1-pound
+ * pork loin" is the amount).
+ */
+export function readsAsAmount(
+  text: string,
+  index: number,
+  match: string,
+  firstNumber: boolean,
+): boolean {
+  const after = text.slice(index + match.length);
+  if (NOT_AN_AMOUNT_AFTER.test(after)) return false;
+  if (NOT_AN_AMOUNT_BEFORE.test(text.slice(0, index))) return false;
+  /* "10x12", "9 × 13": a pan's or a sheet's dimensions. */
+  if (/^\s*[x×]\s*\d/i.test(after)) return false;
+  if (/\d\s*[x×]\s*$/i.test(text.slice(0, index))) return false;
+  if (/^-[A-Za-z]/.test(after) && !firstNumber) return false;
+  return true;
+}
+
+/*
+ * Every number that reads as an amount (`readsAsAmount`) wrapped in the
+ * `Multiplyable` tag. `seen` says whether a number came earlier in the line
+ * (another segment), for the hyphen rule.
+ */
+function addMultipliersToNumbers(input: string, seen: { any: boolean }) {
   return input.replace(
-    /[0-9]+(?:\/[0-9]+|(?: and)? [0-9]+\/[0-9]+|\.[0-9]+)?(?![0-9]*(?:\.[0-9]+)? *%)/g,
-    (match) => {
+    new RegExp(AMOUNT_NUMBER_SOURCE, "g"),
+    (match, offset: number) => {
+      const first = !seen.any;
+      seen.any = true;
+      if (!readsAsAmount(input, offset, match, first)) return match;
       const normalizedMatch = match.replace(" and", "");
       return `<Multiplyable baseNumber="${normalizedMatch}" />`;
     },
   );
 }
 
+/**
+ * "1 (14 oz) can", "2 (8-ounce) packages": a bracket right after a bare count
+ * and before a container is the container's size, not an amount (scale tags).
+ */
+const COUNT_BEFORE_BRACKET = new RegExp(
+  `(?:^|\\s)${AMOUNT_NUMBER_SOURCE}\\s*\\($`,
+);
+const CONTAINER_AFTER_BRACKET =
+  /^\)\s*(?:[a-z]+\s+)?(?:cans?|jars?|packages?|pkgs?\.?|bags?|box(?:es)?|bottles?|cartons?|containers?|tins?|envelopes?|packets?|blocks?|sticks?|bars?|loa(?:f|ves)|tubs?|heads?|bunch(?:es)?|pouch(?:es)?|sleeves?)\b/i;
+
 const perServingRegex = /[ 0-9\(](per|each|ea\.)([ \)]|$)/;
 
 // This function separates ingredients from the contents of the first level of parentheses
-function addMultipliersToIngredient(input: string): string {
+function addMultipliersToIngredient(
+  input: string,
+  seen: { any: boolean } = { any: false },
+): string {
   let start = 0;
   let parenStart = 0;
   let parenEnd = 0;
   let level = 0;
-  const segments = [];
+  const segments: string[] = [];
 
   // Iterate over each character to find parentheses
   for (let i = 0; i < input.length; i++) {
@@ -68,9 +128,15 @@ function addMultipliersToIngredient(input: string): string {
   // Odd indexes are parentheses contents, which are handled recursively
   return segments
     .map((segment, i) => {
-      return i % 2 === 0
-        ? addMultipliersToNumbers(segment)
-        : addMultipliersToIngredient(segment);
+      if (i % 2 === 0) return addMultipliersToNumbers(segment, seen);
+      if (
+        COUNT_BEFORE_BRACKET.test(segments[i - 1]) &&
+        CONTAINER_AFTER_BRACKET.test(segments[i + 1] ?? "")
+      ) {
+        if (new RegExp(AMOUNT_NUMBER_SOURCE).test(segment)) seen.any = true;
+        return segment;
+      }
+      return addMultipliersToIngredient(segment, seen);
     })
     .join("");
 }

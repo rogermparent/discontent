@@ -71,6 +71,7 @@ export const EDIT_EXAMPLES = [
   "Remove the parentheses from the ingredients",
   "Split step 3 in two",
   "Convert to metric",
+  "Fix which numbers scale",
 ] as const;
 
 /** What the box's render prop hands the fill strip. */
@@ -786,6 +787,12 @@ function FieldChange({
             </li>
           ))}
         </ol>
+        {rows.some((row) => row.text.includes("<Multiplyable")) ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            A number written as {'<Multiplyable baseNumber="2" />'} scales with
+            the recipe.
+          </p>
+        ) : null}
       </details>
     </li>
   );

@@ -1,0 +1,248 @@
+// Scale tags: which numbers scale — the automatic tags (`createIngredient`), a
+// number set by hand (`setScaling`), and a setting that survives an edit of
+// the line (`carryScaling`, the rows' `remarkLine`, Edit as text's
+// `linesFromText`), and the markup as the AI reads and writes it.
+import { describe, expect, it } from "vitest";
+
+import { createIngredient } from "../websites/recipe-website/common/util/parseIngredients";
+import {
+  carryScaling,
+  lineNumbers,
+  mostLike,
+  normalizeTags,
+  scaledFromModel,
+  scalingDoubts,
+  setScaling,
+  taggedText,
+} from "../websites/recipe-website/common/util/scalingMarks";
+import {
+  linesFromText,
+  remarkLine,
+} from "../websites/recipe-website/common/components/Form/Ingredients/ingredientRows";
+
+const tag = (n: string) => `<Multiplyable baseNumber="${n}" />`;
+/* For short expectations only: a scaling number shown as `{2}`. */
+const shown = (stored: string) => {
+  const read = lineNumbers(stored);
+  let out = "";
+  let last = 0;
+  for (const number of read.numbers) {
+    out += read.plain.slice(last, number.start);
+    out += number.scales ? `{${number.text}}` : number.text;
+    last = number.end;
+  }
+  return out + read.plain.slice(last);
+};
+const auto = (line: string) => shown(createIngredient(line)!.ingredient);
+
+describe("the automatic tags (createIngredient)", () => {
+  it("scales the amount, not a size: 2 lb pork cut into 2 inch pieces", () => {
+    expect(auto("2 lb pork cut into 2 inch pieces")).toBe(
+      "{2} lb pork cut into 2 inch pieces",
+    );
+    expect(auto("2 lb pork, cut into 2-inch cubes")).toBe(
+      "{2} lb pork, cut into 2-inch cubes",
+    );
+    expect(auto('1 1/2 lb steak, cut into 1" strips')).toBe(
+      '{1 1/2} lb steak, cut into 1" strips',
+    );
+    expect(auto("1 (9-inch) pie crust")).toBe("{1} (9-inch) pie crust");
+    expect(auto("1 sheet puff pastry, rolled to a 10x12 cm rectangle")).toBe(
+      "{1} sheet puff pastry, rolled to a 10x12 cm rectangle",
+    );
+  });
+
+  it("leaves a can's size, a temperature, a time and a piece count alone", () => {
+    expect(auto("1 (14 oz) can diced tomatoes")).toBe(
+      "{1} (14 oz) can diced tomatoes",
+    );
+    expect(auto("2 (8-ounce) packages cream cheese, softened")).toBe(
+      "{2} (8-ounce) packages cream cheese, softened",
+    );
+    expect(auto("2 15-ounce cans black beans")).toBe(
+      "{2} 15-ounce cans black beans",
+    );
+    expect(auto("1 cup butter, at 65°F")).toBe("{1} cup butter, at 65°F");
+    expect(auto("1 cup beans, soaked for 8 hours")).toBe(
+      "{1} cup beans, soaked for 8 hours",
+    );
+    expect(auto("1 lemon, cut into 8 wedges")).toBe(
+      "{1} lemon, cut into 8 wedges",
+    );
+    expect(auto("1 #10 can tomatoes")).toBe("{1} #10 can tomatoes");
+  });
+
+  it("still scales the other amounts in a line", () => {
+    expect(auto("2 cups (250 g) flour")).toBe("{2} cups ({250} g) flour");
+    expect(auto("Juice of 2 limes")).toBe("Juice of {2} limes");
+    expect(auto("1 cup plus 2 tbsp sugar")).toBe("{1} cup plus {2} tbsp sugar");
+    expect(auto("2-3 cloves garlic")).toBe("{2}-{3} cloves garlic");
+    expect(auto("1-pound pork tenderloin")).toBe("{1}-pound pork tenderloin");
+    expect(auto("1 large egg (about 50 g)")).toBe(
+      "{1} large egg (about {50} g)",
+    );
+    /* Per serving and percentages, as before. */
+    expect(auto("2 tbsp oil per serving")).toBe("2 tbsp oil per serving");
+    expect(auto("1 lb 85% lean ground beef")).toBe(
+      "{1} lb 85% lean ground beef",
+    );
+  });
+});
+
+describe("a number set by hand (lineNumbers, setScaling)", () => {
+  const PORK = `${tag("2")} lb pork, cut into ${tag("2")} inch pieces`;
+
+  it("reads each number, tagged or not, in the plain text", () => {
+    expect(lineNumbers(PORK)).toEqual({
+      plain: "2 lb pork, cut into 2 inch pieces",
+      numbers: [
+        { start: 0, end: 1, text: "2", scales: true },
+        { start: 20, end: 21, text: "2", scales: true },
+      ],
+    });
+    /* A link target is never a number. */
+    expect(
+      lineNumbers("1 cup [7-layer dip](/recipe/7-layer-dip)").numbers.map(
+        (one) => one.text,
+      ),
+    ).toEqual(["1", "7"]);
+  });
+
+  it("turns one number off or on, and nothing else", () => {
+    const fixed = setScaling(PORK, 1, false);
+    expect(fixed).toBe(`${tag("2")} lb pork, cut into 2 inch pieces`);
+    expect(setScaling(fixed, 1, true)).toBe(PORK);
+    expect(setScaling(fixed, 0, true)).toBe(fixed);
+    expect(setScaling("Bake 9 minutes", 0, true)).toBe(
+      `Bake ${tag("9")} minutes`,
+    );
+  });
+});
+
+describe("a setting that survives an edit (carryScaling, remarkLine, linesFromText)", () => {
+  it("keeps each number's setting; a new number gets the automatic one", () => {
+    /* By hand: the 8 pieces scale (the person wants twice the pieces). */
+    const stored = `${tag("1")} chicken, cut into ${tag("8")} pieces`;
+    expect(remarkLine(stored, "1 whole chicken, cut into 8 pieces")).toBe(
+      `${tag("1")} whole chicken, cut into ${tag("8")} pieces`,
+    );
+    /* By hand: the 2 cups do not scale. */
+    const unscaled = "2 cups stock, for thinning";
+    expect(remarkLine(unscaled, "2 cups chicken stock, for thinning")).toBe(
+      "2 cups chicken stock, for thinning",
+    );
+    /* A number typed over keeps its place's setting. */
+    expect(
+      remarkLine(
+        `${tag("2")} lb pork, cut into 2 inch pieces`,
+        "3 lb pork, cut into 1 inch pieces",
+      ),
+    ).toBe(`${tag("3")} lb pork, cut into 1 inch pieces`);
+    /* A number added is read as new. */
+    expect(
+      carryScaling(
+        "2 cups stock",
+        `${tag("2")} cups stock plus ${tag("1")} cup water`,
+      ),
+    ).toBe(`2 cups stock plus ${tag("1")} cup water`);
+  });
+
+  it("Edit as text: an edited line keeps the scaling of the line it was", () => {
+    const lines = [
+      { ingredient: "2 cups stock, for thinning" },
+      { ingredient: `${tag("1")} tsp salt` },
+    ];
+    expect(
+      linesFromText(
+        "2 cups chicken stock, for thinning\n1 tsp salt\n3 eggs",
+        lines,
+      ),
+    ).toEqual([
+      { ingredient: "2 cups chicken stock, for thinning" },
+      lines[1],
+      { ingredient: `${tag("3")} eggs` },
+    ]);
+  });
+
+  it("pairs an edited text with the one it most likely was", () => {
+    expect(
+      mostLike("2 cups chicken stock", ["1 tsp salt", "2 cups stock"]),
+    ).toBe(1);
+    expect(mostLike("3 eggs", ["1 tsp salt", "2 cups stock"])).toBe(-1);
+  });
+});
+
+describe("the markup as the AI reads and writes it", () => {
+  it("shows the stored tags and takes them back in the stored form", () => {
+    const stored = `Makes ${tag("24")} cookies, 3 inches wide`;
+    expect(taggedText(stored)).toBe(stored);
+    expect(normalizeTags(stored)).toBe(stored);
+    /* Loosely written tags come back as stored. */
+    expect(normalizeTags("Makes <Multiplyable baseNumber=24/> cookies")).toBe(
+      `Makes ${tag("24")} cookies`,
+    );
+    expect(normalizeTags("<Multiplyable baseNumber={1 1/2} /> cups")).toBe(
+      `${tag("1 1/2")} cups`,
+    );
+    expect(
+      normalizeTags("<Multiplyable baseNumber='2'></Multiplyable> lb pork"),
+    ).toBe(`${tag("2")} lb pork`);
+    /* A tag on no number is dropped, its text kept; braces are only text. */
+    expect(normalizeTags('<Multiplyable baseNumber="a few" /> eggs')).toBe(
+      "a few eggs",
+    );
+    expect(normalizeTags("{2} eggs")).toBe("{2} eggs");
+  });
+
+  it("takes the model's tags on a scaling request, else keeps what was", () => {
+    expect(scaledFromModel(`Serves ${tag("6")}`, ["Serves 6"], true)).toBe(
+      `Serves ${tag("6")}`,
+    );
+    /* About scaling: no tags means none scale. */
+    expect(scaledFromModel("Serves 6", [`Serves ${tag("6")}`], true)).toBe(
+      "Serves 6",
+    );
+    /* Another request: the old setting stays, tags dropped or added. */
+    expect(
+      scaledFromModel("Serves 6 generously", [`Serves ${tag("6")}`], false),
+    ).toBe(`Serves ${tag("6")} generously`);
+    expect(scaledFromModel(`Serves ${tag("6")}`, ["Serves 6"], false)).toBe(
+      "Serves 6",
+    );
+  });
+});
+
+describe("stored lines worth a look (scalingDoubts)", () => {
+  it("lists a size that scales and a yield that does not, nothing else", () => {
+    expect(
+      scalingDoubts({
+        recipeYield: "Serves 6",
+        ingredients: [
+          { ingredient: "For the pork:", type: "heading" },
+          {
+            ingredient: `${tag("2")} lb pork, cut into ${tag("2")} inch pieces`,
+          },
+          { ingredient: `${tag("1")} tsp salt` },
+          /* Untagged by hand: left alone. */
+          { ingredient: "2 cups stock, for thinning" },
+        ],
+      }),
+    ).toEqual([
+      {
+        field: "ingredients",
+        index: 1,
+        line: `${tag("2")} lb pork, cut into ${tag("2")} inch pieces`,
+        why: "scales “2 inch”, which reads as a size, a temperature, a time or a count, not an amount",
+      },
+      {
+        field: "recipeYield",
+        index: 0,
+        line: "Serves 6",
+        why: "the yield has a number and none of it scales",
+      },
+    ]);
+    expect(
+      scalingDoubts({ recipeYield: `Serves ${tag("6")}`, ingredients: [] }),
+    ).toEqual([]);
+  });
+});

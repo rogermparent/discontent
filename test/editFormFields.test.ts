@@ -273,11 +273,12 @@ describe("ingredient rows (ingredientRows)", () => {
     expect(markLine("")).toBeUndefined();
   });
 
-  it("marks every number in an edited line, as an import does (De2-9); a heading row never", () => {
-    /* createIngredient — the paste and import marker — marks each number
-     * outside a per-serving line; an edited row is marked the same way. */
+  it("marks the amounts in an edited line, as an import does (De2-9, scale tags); a heading row never", () => {
+    /* createIngredient — the paste and import marker — marks each amount
+     * outside a per-serving line, a size like the 9-inch left alone (scale tags);
+     * an edited row is marked the same way. */
     expect(remarkLine("", "1 (9-inch) pie crust")).toBe(
-      '<Multiplyable baseNumber="1" /> (<Multiplyable baseNumber="9" />-inch) pie crust',
+      '<Multiplyable baseNumber="1" /> (9-inch) pie crust',
     );
     /* A heading row stores what was typed. */
     expect(remarkLine("For the crust", "For the 9-inch crust", true)).toBe(

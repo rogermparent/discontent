@@ -114,6 +114,45 @@ test.describe("Ingredient rows", () => {
       );
     });
 
+    test("the row's menu sets which numbers scale, and an edit keeps it (scale tags)", async ({
+      page,
+    }) => {
+      const PORK =
+        '<Multiplyable baseNumber="2" /> lb pork, cut into 2 inch pieces';
+      await typeIntoRow(page, 1, "2 lb pork, cut into 2 inch pieces");
+      /* The automatic tags: the amount scales, the size does not. */
+      await expect(stored(page, 0)).toHaveValue(PORK);
+      const first = rows(page).first();
+      await expect(first.getByTestId("ingredient-fixed-numbers")).toHaveText(
+        "Stays the same when scaled: 2 inch",
+      );
+
+      /* By hand: the 2 inch scales too. */
+      await first.getByRole("button", { name: "Ingredient 1 actions" }).click();
+      const choices = page.getByRole("group", {
+        name: "Ingredient 1: which numbers scale",
+      });
+      await expect(
+        choices.getByRole("checkbox", { name: "2 lb" }),
+      ).toBeChecked();
+      const inch = choices.getByRole("checkbox", { name: "2 inch" });
+      await expect(inch).not.toBeChecked();
+      await inch.check();
+      await expect(stored(page, 0)).toHaveValue(
+        '<Multiplyable baseNumber="2" /> lb pork, cut into <Multiplyable baseNumber="2" /> inch pieces',
+      );
+      await page.keyboard.press("Escape");
+      await expect(first.getByTestId("ingredient-fixed-numbers")).toHaveCount(
+        0,
+      );
+
+      /* An edit of the line keeps the hand-set tag. */
+      await typeIntoRow(page, 1, "2 lb pork shoulder, cut into 2 inch pieces");
+      await expect(stored(page, 0)).toHaveValue(
+        '<Multiplyable baseNumber="2" /> lb pork shoulder, cut into <Multiplyable baseNumber="2" /> inch pieces',
+      );
+    });
+
     test("the row's menu turns a line into a heading and back", async ({
       page,
     }) => {
