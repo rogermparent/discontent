@@ -11,10 +11,41 @@ export const AMOUNT_NUMBER_SOURCE =
  * Doubling the recipe never doubles these.
  */
 const NOT_AN_AMOUNT_AFTER =
-  /^\s*-?\s*(?:inch(?:es)?\b|in\.|"|”|''|cm\b|centimet|mm\b|millimet|[°º]|degrees?\b|deg\b|F\b|minutes?\b|mins?\b|hours?\b|hrs?\b|seconds?\b|secs?\b|days?\b|weeks?\b|months?\b|years?\b)/i;
+  /^\s*-?\s*(?:inch(?:es)?\b|in\.|"|”|''|cm\b|centimet|mm\b|millimet|[°º]|degrees?\b|deg\b|F\b|minutes?\b|mins?\b|hours?\b|hrs?\b|seconds?\b|secs?\b|days?\b|weeks?\b|months?\b|years?\b|brand\b|for-[0-9])/i;
 
-/** "cut into 8 wedges", "No. 10 can", "#10": a count or a label, not an amount. */
-const NOT_AN_AMOUNT_BEFORE = /(?:\binto\s+|\bNo\.?\s*|#\s*)$/i;
+/**
+ * "cut into 8 wedges" (or "8 to 10"), "No. 10 can", "#10", "see note 1",
+ * "$0.94", "1-for-1": a count, a label or a price, not an amount.
+ */
+const NOT_AN_AMOUNT_BEFORE = new RegExp(
+  `(?:\\binto\\s+(?:${"[0-9]+(?:\\/[0-9]+|\\.[0-9]+)?"}\\s*(?:-|–|—|to|or)\\s*)?|\\bNo\\.?\\s*|#\\s*|\\bnotes?\\s+(?:[0-9]+\\s*,\\s*)*|[$£€]\\s*|-for-)$`,
+  "i",
+);
+
+/** A range's connector and the number after it: "2 to 3 weeks", "3-4 inch". */
+const RANGE_TO_NEXT = new RegExp(
+  `^(\\s*(?:-|–|—|\\bto\\b|\\bor\\b)\\s*)(${"[0-9]+(?:\\/[0-9]+|(?: and)? [0-9]+\\/[0-9]+|\\.[0-9]+)?"})`,
+  "i",
+);
+
+/**
+ * "1 10oz. can", "2 14.5 oz cans": a second number right after a bare count,
+ * with a weight and a container after it, is the container's size.
+ */
+const COUNT_BEFORE_SIZE = /(?:^|\s)[0-9]+(?:\/[0-9]+)?\s+$/;
+const SIZE_THEN_CONTAINER =
+  /^\s*-?\s*(?:oz\.?|ounces?|lbs?\.?|pounds?|g\b|grams?|kg\b|ml\b|fl\.?\s*oz\.?)\s*(?:[a-z]+\s+)?(?:cans?|jars?|packages?|pkgs?\.?|bags?|box(?:es)?|bottles?|cartons?|containers?|tins?|envelopes?|packets?|blocks?|sticks?|bars?|tubs?|pouch(?:es)?)\b/i;
+
+/**
+ * "21/25 shrimp" (a count per pound, the larger second) and "80/20 beef" (a
+ * lean-to-fat split that adds to 100): a grade, not a fraction to scale.
+ */
+function isGrade(match: string): boolean {
+  const grade = /^([0-9]{2,})\/([0-9]{2,})$/.exec(match);
+  if (!grade) return false;
+  const [high, low] = [Number(grade[1]), Number(grade[2])];
+  return low > high || high + low === 100;
+}
 
 /**
  * Whether the number at `index` of `text` is an amount that scales (scale tags:
@@ -38,6 +69,28 @@ export function readsAsAmount(
   if (/^\s*[x×]\s*\d/i.test(after)) return false;
   if (/\d\s*[x×]\s*$/i.test(text.slice(0, index))) return false;
   if (/^-[A-Za-z]/.test(after) && !firstNumber) return false;
+  if (isGrade(match)) return false;
+  const before = text.slice(0, index);
+  if (COUNT_BEFORE_SIZE.test(before) && SIZE_THEN_CONTAINER.test(after)) {
+    return false;
+  }
+  /* "92°F/33C": the Celsius twin of a temperature. */
+  if (/^C\b/.test(after) && /F\s*\/\s*$/.test(before)) return false;
+  /* A range's low end goes with its high end: "2 to 3 weeks", "3-4 inch". */
+  const range = RANGE_TO_NEXT.exec(after);
+  if (range) {
+    const next = index + match.length + range[1].length;
+    if (!readsAsAmount(text, next, range[2], false)) {
+      /* Unless the high end is only out for being hyphenated: "2-3 cloves". */
+      const nextAfter = text.slice(next + range[2].length);
+      if (
+        !/^-[A-Za-z]/.test(nextAfter) ||
+        NOT_AN_AMOUNT_AFTER.test(nextAfter)
+      ) {
+        return false;
+      }
+    }
+  }
   return true;
 }
 
@@ -71,11 +124,29 @@ const CONTAINER_AFTER_BRACKET =
 
 const perServingRegex = /[ 0-9\(](per|each|ea\.)([ \)]|$)/;
 
+/**
+ * "1/4 tsp each salt and pepper", "1 each red and green pepper": a line that
+ * opens with an amount shared out by "each" — the amount scales, where a
+ * later "each" ("4 thighs, 6 oz each") is per item and leaves the line alone.
+ */
+const SHARED_EACH = new RegExp(
+  `^\\s*${AMOUNT_NUMBER_SOURCE}(?:\\s*[A-Za-z.]+)?\\s+(each)\\b`,
+  "i",
+);
+
 // This function separates ingredients from the contents of the first level of parentheses
 function addMultipliersToIngredient(
   input: string,
   seen: { any: boolean } = { any: false },
+  top = true,
 ): string {
+  /* What the per-serving test reads: a shared-out "each" masked (SHARED_EACH). */
+  const shared = top ? SHARED_EACH.exec(input) : null;
+  const probe = shared
+    ? input.slice(0, shared[0].length - 4) +
+      "    " +
+      input.slice(shared[0].length)
+    : input;
   let start = 0;
   let parenStart = 0;
   let parenEnd = 0;
@@ -98,7 +169,7 @@ function addMultipliersToIngredient(
         const parenSegment = input.slice(parenStart, parenEnd);
 
         // If any segment outside of the parentheses implies it is a per-serving number, we can return the whole input early
-        if (initialSegment.match(perServingRegex)) {
+        if (probe.slice(start, parenStart).match(perServingRegex)) {
           return input;
         }
 
@@ -116,7 +187,7 @@ function addMultipliersToIngredient(
   const finalSegment = input.slice(start);
 
   // The final segment is outside of parentheses, so return unmodified input if it contains a per-serving indicator
-  if (finalSegment.match(perServingRegex)) {
+  if (probe.slice(start).match(perServingRegex)) {
     return input;
   }
 
@@ -136,7 +207,7 @@ function addMultipliersToIngredient(
         if (new RegExp(AMOUNT_NUMBER_SOURCE).test(segment)) seen.any = true;
         return segment;
       }
-      return addMultipliersToIngredient(segment, seen);
+      return addMultipliersToIngredient(segment, seen, false);
     })
     .join("");
 }

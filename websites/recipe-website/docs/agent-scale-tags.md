@@ -53,6 +53,18 @@ proposed}]}]}`: an ingredient line, the yield, or a step group's yield
   720 recipes, the dry run 4.6 s, the apply 1 min 48 s, and a semantic diff
   of every recipe showed those lines and nothing else changed.
 
+- **The automatic tags, after the stored-recipe review (2026-12-14).** The
+  1,324-line review's misses are rules in `readsAsAmount` now: a size grade
+  (`21/25` shrimp, `80/20` beef), a container's size after a bare count
+  (`1 10oz. can`), a range's low end before a size or time (`2 to 3 weeks`,
+  `3-4 inch`) and its high end after "into" (`into 8 to 10 wedges`), a
+  note's number, a price (`$0.94`), `365 brand`, `1-for-1` and a Celsius
+  twin (`92°F/33C`). A line that opens with an amount shared out by "each"
+  (`1/4 tsp each salt and pepper`) scales; a later "each" (`6 oz each`)
+  still leaves the line alone. Against the 11,179 stored ingredient lines,
+  103 read differently, each one a miss of the old rules. A "count into N
+  pieces" total still does not scale (the review kept those as stored).
+
 ## Traps
 
 - `MULTIPLYABLE_RE` and `normalizeTags` know only `baseNumber`. A new prop

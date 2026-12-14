@@ -49,7 +49,7 @@ import type { CuratorBackend, SeatRun } from "./types";
  * and failed is not told to try the thing it just did.
  */
 export const STALE_EDITOR_HINT =
-  "A running editor is stale until Settings → Maintenance → Reload.";
+  "A running editor is stale until Settings → Sync & upkeep → Rebuild indexes.";
 
 /**
  * Shown once, to a caller who has not set the invalidation up yet.
