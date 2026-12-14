@@ -47,6 +47,7 @@ import { nutritionBackfillCommand } from "./commands/nutritionBackfill";
 import { linkedCommand } from "./commands/linked";
 import { reviseCommand } from "./commands/revise";
 import { scalingCheckCommand } from "./commands/scalingCheck";
+import { scalingApplyCommand } from "./commands/scalingApply";
 import { gitCommands } from "./commands/git";
 import { groupCommands } from "./commands/group";
 import { holidaysCommand } from "./commands/holidays";
@@ -109,6 +110,7 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   revise: reviseCommand,
   /* Stored lines whose scaling tags read wrong, written nowhere (scale tags). */
   "scaling-check": scalingCheckCommand,
+  "scaling-apply": scalingApplyCommand,
   /* The recipes existing recipes' pages link to (50e). */
   linked: linkedCommand,
   image: imageCommand,
@@ -223,6 +225,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   revise <slug> "<request>" [--claude] [--model auto|local|claude]
          [--out patch.json] [--verbose]
   scaling-check [--slug s …]
+  scaling-apply <corrections.json> [--apply] [--slug s …]
   grams <slug> [--paste file] [--model] [--with auto|local|claude] [--dry-run]
   nutrition <slug> [--model] [--with auto|local|claude]
   nutrition-backfill [--apply] [--limit N] [--resume] [--seed S]
@@ -585,6 +588,8 @@ choice survives later edits of the line. The model reads and writes the
 same tags in the ingredients, the yield and the steps: \`revise <slug> "Fix which numbers scale"\` or
 "make the yield multiplyable". \`scaling-check\` lists stored lines whose
 tags read wrong (a scaled size, an unscaled yield) and writes nothing.
+\`scaling-apply <file>\` stores a reviewed list of corrections: a dry run
+unless --apply, each line changed only while it still reads as reviewed.
 
 The shopping list's merges, asked of a model: \`shopping ask <id> --note "use
 grams"\` sends one proposal or merge (\`shopping merges\` lists their ids)
