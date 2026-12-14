@@ -36,8 +36,16 @@ const COUNT_BEFORE_SIZE = /(?:^|\s)[0-9]+(?:\/[0-9]+)?\s+$/;
 const SIZE_THEN_CONTAINER =
   /^\s*-?\s*(?:oz\.?|ounces?|lbs?\.?|pounds?|g\b|grams?|kg\b|ml\b|fl\.?\s*oz\.?)\s*(?:[a-z]+\s+)?(?:cans?|jars?|packages?|pkgs?\.?|bags?|box(?:es)?|bottles?|cartons?|containers?|tins?|envelopes?|packets?|blocks?|sticks?|bars?|tubs?|pouch(?:es)?)\b/i;
 
-/** "16/20", "21/25 shrimp": a size grade, both parts two digits or more. */
-const SIZE_GRADE = /^[0-9]{2,}\/[0-9]{2,}$/;
+/**
+ * "21/25 shrimp" (a count per pound, the larger second) and "80/20 beef" (a
+ * lean-to-fat split that adds to 100): a grade, not a fraction to scale.
+ */
+function isGrade(match: string): boolean {
+  const grade = /^([0-9]{2,})\/([0-9]{2,})$/.exec(match);
+  if (!grade) return false;
+  const [high, low] = [Number(grade[1]), Number(grade[2])];
+  return low > high || high + low === 100;
+}
 
 /**
  * Whether the number at `index` of `text` is an amount that scales (scale tags:
@@ -61,7 +69,7 @@ export function readsAsAmount(
   if (/^\s*[x×]\s*\d/i.test(after)) return false;
   if (/\d\s*[x×]\s*$/i.test(text.slice(0, index))) return false;
   if (/^-[A-Za-z]/.test(after) && !firstNumber) return false;
-  if (SIZE_GRADE.test(match)) return false;
+  if (isGrade(match)) return false;
   const before = text.slice(0, index);
   if (COUNT_BEFORE_SIZE.test(before) && SIZE_THEN_CONTAINER.test(after)) {
     return false;

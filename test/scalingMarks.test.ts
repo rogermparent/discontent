@@ -98,6 +98,9 @@ describe("the automatic tags: the 1,324-line review's misses", () => {
     expect(auto("1 lb 21/25 shrimp, peeled")).toBe(
       "{1} lb 21/25 shrimp, peeled",
     );
+    expect(auto("2 lb 80/20 ground beef")).toBe("{2} lb 80/20 ground beef");
+    /* A fraction that is neither still scales, however it is written. */
+    expect(auto("20/10 cup flour")).toBe("{20/10} cup flour");
     expect(auto("1 3-4 inch piece ginger")).toBe("{1} 3-4 inch piece ginger");
     expect(auto("1 cup cheddar, aged 2 to 3 weeks")).toBe(
       "{1} cup cheddar, aged 2 to 3 weeks",
