@@ -89,6 +89,56 @@ describe("the automatic tags (createIngredient)", () => {
   });
 });
 
+describe("the automatic tags: the 1,324-line review's misses", () => {
+  it("leaves a size grade, a container's size and a range's low end alone", () => {
+    expect(auto("1 10oz. can tomatoes")).toBe("{1} 10oz. can tomatoes");
+    expect(auto("2 14.5 oz cans diced tomatoes")).toBe(
+      "{2} 14.5 oz cans diced tomatoes",
+    );
+    expect(auto("1 lb 21/25 shrimp, peeled")).toBe(
+      "{1} lb 21/25 shrimp, peeled",
+    );
+    expect(auto("1 3-4 inch piece ginger")).toBe("{1} 3-4 inch piece ginger");
+    expect(auto("1 cup cheddar, aged 2 to 3 weeks")).toBe(
+      "{1} cup cheddar, aged 2 to 3 weeks",
+    );
+    expect(auto("1 lemon, cut into 8 to 10 wedges")).toBe(
+      "{1} lemon, cut into 8 to 10 wedges",
+    );
+  });
+
+  it("leaves a label, a brand, a price and a Celsius twin alone", () => {
+    expect(auto("1 cup 1-for-1 gluten-free flour")).toBe(
+      "{1} cup 1-for-1 gluten-free flour",
+    );
+    expect(auto("1 cup milk (note 1)")).toBe("{1} cup milk (note 1)");
+    expect(auto("1 bag 365 brand frozen peas")).toBe(
+      "{1} bag 365 brand frozen peas",
+    );
+    expect(auto("1 lb pasta ($0.94)")).toBe("{1} lb pasta ($0.94)");
+    expect(auto("1 cup water, warm (92°F/33C)")).toBe(
+      "{1} cup water, warm (92°F/33C)",
+    );
+  });
+
+  it("still scales a range of amounts and an amount shared out by each", () => {
+    expect(auto("1-2 15-ounce cans black beans")).toBe(
+      "{1}-{2} 15-ounce cans black beans",
+    );
+    expect(auto("2 or 3 eggs")).toBe("{2} or {3} eggs");
+    expect(auto("1/4 tsp each salt and pepper")).toBe(
+      "{1/4} tsp each salt and pepper",
+    );
+    expect(auto("1 cup each of flour and sugar")).toBe(
+      "{1} cup each of flour and sugar",
+    );
+    /* A trailing "each" is per item, as before. */
+    expect(auto("4 chicken thighs, 6 oz each")).toBe(
+      "4 chicken thighs, 6 oz each",
+    );
+  });
+});
+
 describe("a number set by hand (lineNumbers, setScaling)", () => {
   const PORK = `${tag("2")} lb pork, cut into ${tag("2")} inch pieces`;
 

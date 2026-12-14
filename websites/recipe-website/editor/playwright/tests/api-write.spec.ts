@@ -1177,7 +1177,7 @@ test.describe("JSON write API", () => {
       expect(result.url).toBe(`/group/${result.slug}`);
       expect(result.warnings).toEqual(["Unknown recipe: ghost"]);
       /* Nothing about a stale editor: the server revalidated itself. */
-      expect(group.stderr).not.toContain("Maintenance");
+      expect(group.stderr).not.toContain("is stale until");
 
       const listed = await cli(["group", "list", "--json"], baseURL!);
       expect(JSON.parse(listed.stdout).groups[0].slug).toBe(result.slug);

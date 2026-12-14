@@ -1,5 +1,5 @@
 /**
- * `POST /api/reindex` — Settings → Maintenance → Reload, over HTTP.
+ * `POST /api/reindex` — Settings → Sync & upkeep → Rebuild indexes, over HTTP.
  *
  * Two halves, and both are needed. `reindex` rebuilds the LMDB index from the
  * data files, which is what repairs a directory edited behind the app's back
