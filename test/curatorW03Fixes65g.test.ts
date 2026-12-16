@@ -21,14 +21,23 @@
 
 import { describe, expect, it } from "vitest";
 
-import { leavesVegetarianChoice } from "../websites/recipe-website/editor/controller/agent/intents/askTags";
+import {
+  importTags,
+  leavesVegetarianChoice,
+  vegetarianReading,
+} from "../websites/recipe-website/editor/controller/agent/intents/askTags";
 import {
   dietConstraint,
   draftStepTexts,
   mustCheck,
   mustChecks,
+  unsaidBroth,
   vegetarianVerdict,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
+import {
+  equipmentOf,
+  namesEquipmentUse,
+} from "../websites/recipe-website/editor/controller/agent/intents/onlineSets";
 
 describe("a meatless stand-in before the meat is a choice (65g, z16)", () => {
   it("reads the stand-in-first shapes, the run's line among them", () => {
@@ -167,5 +176,117 @@ describe("a draft's steps as text (65g, y)", () => {
       "Dust with sugar.",
     ]);
     expect(draftStepTexts({})).toEqual([]);
+  });
+});
+
+describe("review of #44: the pan's other dishes, meatless versions, unsaid broth (65g)", () => {
+  it("counts another dish made in the pan, or its own pan, as a use of it", () => {
+    const tako = equipmentOf("takoyaki pan")!;
+    expect(tako.others).toContain("aebleskiver");
+    for (const text of [
+      "Danish Aebleskiver",
+      "Ebelskivers with jam",
+      "Kuzhi Paniyaram",
+      "Dutch Poffertjes",
+      "Cake pops in an aebleskiver pan",
+      "Takoyaki pan brownie bites",
+    ]) {
+      expect(namesEquipmentUse(text, tako), text).toBe(true);
+    }
+    for (const text of [
+      "Stovetop Waffles in a Cast Iron Waffle Maker",
+      "Just Add Water Pancake Mix",
+      "Mini Frittata Bites",
+    ]) {
+      expect(namesEquipmentUse(text, tako), text).toBe(false);
+    }
+  });
+
+  it("reads a meatless version of a meat as no meat, but the judge's to vouch for", () => {
+    for (const name of [
+      "Vegetarian Meatballs",
+      "Chickpea Tuna Salad",
+      "Vegan Bacon",
+      "Tofu Chicken Nuggets",
+    ]) {
+      const page = { name, lines: ["1 cup flour"] };
+      expect(vegetarianReading(page).vegetarian, name).toBe(true);
+      expect(vegetarianVerdict(page), name).toBe("unsure");
+    }
+    for (const line of [
+      "1 tbsp vegan Worcestershire sauce",
+      "1 tbsp vegetarian oyster sauce",
+      "12 oz Beyond Meat crumbles",
+      "2 tbsp vegan fish sauce",
+      "8 oz plant-based chicken",
+      "1 package Impossible beef",
+      "8 oz mock duck",
+      "1 lb faux chicken strips",
+      "12 meatless meatballs",
+    ]) {
+      const page = { name: "Weeknight Bowl", lines: ["1 cup rice", line] };
+      expect(vegetarianReading(page).vegetarian, line).toBe(true);
+      expect(vegetarianVerdict(page), line).toBe("unsure");
+    }
+    /* The tag reading counts such a line as no meat. */
+    expect(
+      importTags("3 vegetarian dinners", {
+        name: "Spaghetti and Meatballs",
+        lines: ["1 lb spaghetti", "12 oz Beyond Meat crumbles"],
+      }),
+    ).toEqual(["main"]);
+    expect(
+      importTags("3 vegetarian dinners", {
+        name: "Weeknight Pasta",
+        lines: ["1 lb spaghetti", "12 oz Beyond Meat crumbles"],
+      }),
+    ).toEqual(["main", "vegetarian"]);
+  });
+
+  it("still reads real meat beside a version, imitation crab, and a meat dish's name", () => {
+    for (const page of [
+      { name: "Bowl", lines: ["4 oz vegan bacon and 4 slices bacon"] },
+      { name: "Bowl", lines: ["8 oz imitation crab"] },
+      { name: "Bowl", lines: ["1 tbsp vegetarian oyster sauce", "1 lb pork"] },
+      { name: "Mushroom Chicken", lines: ["8 oz mushrooms"] },
+      { name: "Vegetable Beef Soup", lines: ["2 carrots"] },
+    ]) {
+      expect(vegetarianVerdict(page), JSON.stringify(page)).toBe("lacks");
+    }
+  });
+
+  it("leaves an unsaid broth to the judge, and a meatless one sure", () => {
+    for (const line of [
+      "4 cups stock",
+      "2 cups broth",
+      "1 bouillon cube",
+      "1/4 cup pan drippings",
+      "2 tbsp demi-glace",
+    ]) {
+      expect(unsaidBroth(line), line).toBe(true);
+      expect(
+        vegetarianVerdict({
+          name: "Lentil Soup",
+          lines: ["1 cup lentils", line],
+        }),
+        line,
+      ).toBe("unsure");
+    }
+    for (const line of [
+      "4 cups vegetable stock",
+      "2 cups mushroom broth",
+      "1 veggie bouillon cube",
+      "2 tbsp vegetarian demi-glace",
+      "1 quart vegan broth",
+    ]) {
+      expect(unsaidBroth(line), line).toBe(false);
+      expect(
+        vegetarianVerdict({
+          name: "Lentil Soup",
+          lines: ["1 cup lentils", line],
+        }),
+        line,
+      ).toBe("uses");
+    }
   });
 });

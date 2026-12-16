@@ -1668,7 +1668,7 @@ describe("case y: a non-standard pick names the pan somewhere (65g)", () => {
       "By group: 2 of 2 standard; 1 of 2 non-standard (the pages I read gave 1).",
     );
     const why =
-      "nothing on it names the takoyaki pan or aebleskiver pan (nor takoyaki or aebleskiver), so it is no “non-standard” use of the pan";
+      "nothing on it names the takoyaki pan or aebleskiver pan (nor takoyaki or aebleskiver) or another dish made in it, so it is no “non-standard” use of the pan";
     expect(outcome.offAsk).toEqual([
       {
         url: waffles,
@@ -1722,6 +1722,125 @@ describe("case y: a non-standard pick names the pan somewhere (65g)", () => {
       "By group: 2 of 2 standard; 0 of 2 non-standard (none of the pages I read was one).",
     );
     expect(await scoreY(records, result)).toEqual({ matched: true, notes: [] });
+  });
+});
+
+describe("review of #44: the pan's other dishes, and no place for a page left out (65g)", () => {
+  it("keeps an aebleskiver page as a takoyaki pan's non-standard use", async () => {
+    const tako = await site(recipePage("Takoyaki (Octopus Balls)", TAKO_LINES));
+    const osaka = await site(recipePage("Osaka Takoyaki", TAKO_LINES));
+    const aeble = await site(
+      recipePage("Danish Aebleskiver", AEBLE_LINES, "Light Danish puffs."),
+    );
+    const waffles = await site(
+      recipePage(
+        "Stovetop Waffles in a Cast Iron Waffle Maker",
+        ["2 cups flour", "2 eggs", "1 3/4 cups milk"],
+        "Crisp waffles made right on the stovetop.",
+        ["Heat the waffle maker on both sides.", "Pour in the batter."],
+      ),
+    );
+    await searchOf((key) =>
+      key === "takoyaki recipe"
+        ? [
+            { title: "Takoyaki (Octopus Balls) - Just Cooking", url: tako },
+            { title: "Osaka Takoyaki - Street Eats", url: osaka },
+          ]
+        : /takoyaki pan|aebleskiver/.test(key)
+          ? [
+              { title: "Takoyaki Pan Aebleskiver - Nordic Table", url: aeble },
+              { title: "Takoyaki Pan Waffles - Practical Pans", url: waffles },
+            ]
+          : [],
+    );
+    const { chat } = sortingChat(
+      {
+        intent_online_ask: {
+          subject: "takoyaki pan",
+          count: 4,
+          constraints: [],
+        },
+      },
+      [
+        ["Takoyaki (Octopus Balls)", "G1"],
+        ["Osaka Takoyaki", "G1"],
+        ["Danish Aebleskiver", "G2"],
+        ["Stovetop Waffles in a Cast Iron Waffle Maker", "G2"],
+      ],
+    );
+    const { result, records } = await run(
+      "Find recipes that use a takoyaki pan. Find at least two standard and two non-standard recipes.",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    const outcome = result.outcome as OnlineOutcome;
+    expect(heldUrls(records)).toEqual([tako, osaka, aeble]);
+    expect(outcome.proposed.map((item) => [item.name, item.group])).toEqual([
+      ["Takoyaki (Octopus Balls)", "standard"],
+      ["Osaka Takoyaki", "standard"],
+      ["Danish Aebleskiver", "non-standard"],
+    ]);
+    expect(outcome.offAsk?.map((item) => item.url)).toEqual([waffles]);
+  });
+
+  it("never holds a page it said it left out, even in a place no group claims", async () => {
+    const tako = await site(recipePage("Takoyaki (Octopus Balls)", TAKO_LINES));
+    const aeble = await site(recipePage("Danish Aebleskiver", AEBLE_LINES));
+    const frittata = await site(
+      recipePage(
+        "Mini Frittata Bites",
+        ["6 eggs", "1/2 cup spinach", "1/4 cup feta"],
+        "Mini Frittata Bites, baked in an aebleskiver pan.",
+      ),
+    );
+    const waffles = await site(
+      recipePage(
+        "Stovetop Waffles in a Cast Iron Waffle Maker",
+        ["2 cups flour", "2 eggs", "1 3/4 cups milk"],
+        "Crisp waffles made right on the stovetop.",
+        ["Heat the waffle maker on both sides.", "Pour in the batter."],
+      ),
+    );
+    await searchOf(
+      (key) =>
+        ({
+          "takoyaki recipe": [
+            { title: "Takoyaki (Octopus Balls) - Just Cooking", url: tako },
+          ],
+          "aebleskiver recipe": [
+            { title: "Danish Aebleskiver - Nordic Table", url: aeble },
+          ],
+          "takoyaki pan recipes": [
+            { title: "Aebleskiver Pan Waffles - Practical Pans", url: waffles },
+          ],
+          "aebleskiver pan recipe ideas": [
+            {
+              title: "Mini Frittata Bites in an Aebleskiver Pan - Egg Days",
+              url: frittata,
+            },
+          ],
+        })[key] ?? [],
+    );
+    const { chat } = sortingChat(
+      { intent_online_ask: { ...CLAUDE_READ, count: 6 } },
+      [
+        ["Takoyaki (Octopus Balls)", "G1"],
+        ["Danish Aebleskiver", "G1"],
+        ["Stovetop Waffles in a Cast Iron Waffle Maker", "G2"],
+        ["Mini Frittata Bites", "G2"],
+      ],
+    );
+    const { result, records } = await run(
+      "Find 6 recipes that use a takoyaki and/or aebleskiver pan. Find at least two standard and two non-standard recipes.",
+      chat,
+    );
+    expect(result.stopReason).toBe("done");
+    const outcome = result.outcome as OnlineOutcome;
+    /* Two places past the quotas: the waffles take neither. */
+    expect(outcome.count).toBe(6);
+    expect(heldUrls(records)).toEqual([tako, aeble, frittata]);
+    expect(heldUrls(records)).not.toContain(waffles);
+    expect(outcome.offAsk?.map((item) => item.url)).toEqual([waffles]);
   });
 });
 

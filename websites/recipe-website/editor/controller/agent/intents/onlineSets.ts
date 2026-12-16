@@ -1203,6 +1203,28 @@ export function namesEquipment(text: string, equipment: Equipment): boolean {
   );
 }
 
+/**
+ * 65g review: whether a text names the equipment, its dish, or another dish
+ * made in it (63c's `others`: "paniyaram", "poffertjes", "aebleskiver" for
+ * a takoyaki pan) or that dish's own pan ("aebleskiver pan") — every use
+ * of the pan the run searched for, so a "Danish Aebleskiver" found by a
+ * takoyaki ask's "aebleskiver recipe" search is a use of the takoyaki pan.
+ */
+export function namesEquipmentUse(text: string, equipment: Equipment): boolean {
+  const others = equipment.others ?? [];
+  const terms = [
+    ...equipment.pans,
+    ...equipment.aliases,
+    ...others.flatMap((other) => DISH_ALIASES[other] ?? [other]),
+    ...KNOWN_EQUIPMENT.filter(
+      (known) => !!known.dish && others.includes(known.dish),
+    ).flatMap((known) => known.names),
+  ];
+  return (
+    wholeWordRows([{ slug: "", name: text }], [...new Set(terms)]).length > 0
+  );
+}
+
 /** At most this many roundups of an equipment ask are followed (58g's). */
 export const EQUIPMENT_ROUNDUPS_MAX = 2;
 
