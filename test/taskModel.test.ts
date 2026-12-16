@@ -558,6 +558,9 @@ describe("Auto follows the last explicit pick (65d, e61-b02)", () => {
     expect(await readLastTaskPick()).toBeUndefined();
     await decideTaskModel({ task: "fill", choice: "local", noClaude: true });
     expect(await readLastTaskPick()).toBeUndefined();
+    /* A Tidy card asked again on its run's own model (65d review). */
+    await decideTaskModel({ task: "tidy", choice: "local", notAPick: true });
+    expect(await readLastTaskPick()).toBeUndefined();
 
     await decideTaskModel({ task: "edit", choice: "local" });
     expect(await readLastTaskPick()).toMatchObject({

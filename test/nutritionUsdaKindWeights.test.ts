@@ -187,7 +187,38 @@ describe("USDA's own weights for a kind (65d)", () => {
         { word: "small", today: 74 },
         { word: "ring", today: 10 },
       ],
-      usda: "SR Legacy 169383, 1 pepper, large",
+      usda: "SR Legacy 169383, 1 pepper, large (a yellow one)",
     });
+  });
+
+  it("reaches a line naming the kind, and its own key's row; orange keeps its row's own (65d review)", () => {
+    expect(
+      counted(seed, [
+        "1 large yellow bell pepper",
+        "1 large orange bell pepper",
+        "1 large bell pepper",
+      ]),
+    ).toEqual([
+      { grams: 186, why: "1 × large, 186 g each", yourWeight: false },
+      /* SR Legacy 169383 weighs a yellow pepper: an orange one is the
+       * row's own "pepper" (58a's stand-in), never USDA's large. */
+      { grams: 186, why: "1 × pepper, 186 g each", yourWeight: false },
+      { grams: 164, why: "1 × large, 164 g each", yourWeight: false },
+    ]);
+    expect(seed.get("yellow bell pepper")?.each).toMatchObject({
+      large: 186,
+      pepper: 186,
+    });
+    expect(seed.get("orange bell pepper")?.each).not.toHaveProperty("large");
+    /* The person's weight for the kind still counts first, on both keys. */
+    const yours = nutritionTableOf(
+      [],
+      {},
+      { "bell pepper/yellow": { each: { large: 200 } } },
+    );
+    expect(
+      counted(yours, ["1 large yellow bell pepper"]).map((line) => line.why),
+    ).toEqual(["1 × large, 200 g each (your weight)"]);
+    expect(yours.get("yellow bell pepper")?.each?.large).toBe(200);
   });
 });

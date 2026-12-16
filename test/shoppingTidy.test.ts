@@ -39,6 +39,7 @@ import {
   TIDY_SYSTEM_PROMPT,
   TIDY_THINK_TOKENS,
   runShoppingTidy,
+  storedTidyAskSpec,
   storedTidySpec,
   tidyContext,
   tidyModels,
@@ -749,6 +750,25 @@ describe("runs are kept (Db5)", () => {
     const [third] = await readTidyRuns(ctx);
     expect(third.suggestions).toEqual([]);
     expect(third.leftOut[0]).toContain("repeats a suggestion");
+
+    /* 65d review: a card asked again with no model sent reads on its run's
+     * own model, and that is no pick; one sent is the person's. */
+    const onRun = await storedTidyAskSpec(
+      ctx,
+      { suggestion: first.suggestions[1].id, note: "keep them" },
+      configs,
+    );
+    expect(onRun).toMatchObject({ task: "revise", modelFrom: "run" });
+    const sent = await storedTidyAskSpec(
+      ctx,
+      {
+        suggestion: first.suggestions[1].id,
+        note: "keep them",
+        model: "qwen3:8b",
+      },
+      configs,
+    );
+    expect(sent.modelFrom).toBeUndefined();
 
     /* Db6: a skipped card asked again is pending, with the same id. */
     const card = first.suggestions[1];

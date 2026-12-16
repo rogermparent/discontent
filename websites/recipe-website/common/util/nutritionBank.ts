@@ -282,6 +282,8 @@ function optionFacts(
   name: PlainName,
   option: PlainNameOption,
   plain: NonNullable<NutritionFacts["plain"]>,
+  /** The line naming the kind (`named`); none when the kind is chosen. */
+  text?: string,
 ): NutritionFacts {
   if (option.size) {
     const size = option.size;
@@ -314,6 +316,7 @@ function optionFacts(
     },
     name,
     option,
+    text,
   );
 }
 
@@ -323,6 +326,13 @@ function optionFacts(
 export interface UsdaKindWeights extends KindWeights {
   /** The SR Legacy row and portion, as Settings says it. */
   usda: string;
+  /**
+   * 65d review: the words USDA's row is for, where the kind's own words
+   * cover more — the yellow kind takes "orange" too (58a), but SR Legacy
+   * 169383 weighs a yellow pepper only. A line or key naming the kind by
+   * other words keeps its row's own weights.
+   */
+  words?: RegExp;
 }
 
 /**
@@ -369,7 +379,8 @@ export const KIND_WEIGHTS_USDA: Readonly<Record<string, UsdaKindWeights>> = {
   },
   "bell pepper/yellow": {
     each: { large: 186 },
-    usda: "SR Legacy 169383, 1 pepper, large",
+    usda: "SR Legacy 169383, 1 pepper, large (a yellow one)",
+    words: /\byellow\b/,
   },
   "milk/skim": { cup: 245, usda: "SR Legacy 171269, 1 cup" },
   "cream/half-and-half": { cup: 242, usda: "SR Legacy 171255, 1 cup" },
@@ -396,9 +407,12 @@ function withUsdaKindWeights(
   facts: NutritionFacts,
   name: PlainName,
   option: PlainNameOption,
+  /** The line or key that names the kind; none: the kind is chosen, not named. */
+  text?: string,
 ): NutritionFacts {
   const usda = usdaKindWeights(name.id, option.id);
   if (!usda) return facts;
+  if (usda.words && text !== undefined && !usda.words.test(text)) return facts;
   return {
     ...facts,
     ...(usda.each ? { each: { ...(facts.each ?? {}), ...usda.each } } : {}),
@@ -709,6 +723,16 @@ export function nutritionTableOf(
           : counted,
       );
     }
+    /* 65d review: a kind's own keys ("yellow bell pepper", "skim milk")
+     * take USDA's weights for it over their row's, as a line choosing or
+     * naming the kind does — the person's (below) over them. */
+    for (const kind of name.options) {
+      if (!usdaKindWeights(name.id, kind.id)) continue;
+      for (const key of kindKeysOf(name, kind)) {
+        const facts = table.get(key);
+        if (facts) table.set(key, withUsdaKindWeights(facts, name, kind, key));
+      }
+    }
     if (!kinds) continue;
     /* A word key ("lean ground turkey") is its own row, but a kind it names takes the kind's weights. */
     for (const key of name.wordKeys ?? []) {
@@ -835,8 +859,14 @@ function named(
   };
   /* Already that row: the choice, or a word key's own ("lean ground turkey" named 93%). */
   if (facts.from === `usda:${option.fdcId}`) {
-    if (plainNameOfKey(key)) return { ...facts, plain };
-    return withKindWeights(facts, name, option, key);
+    /* 65d review: USDA's weights for the kind named, the person's over them. */
+    const usda = withUsdaKindWeights(facts, name, option, text);
+    if (plainNameOfKey(key)) {
+      return usda === facts || !facts.kinds
+        ? { ...usda, plain }
+        : { ...withKindWeights(usda, name, option, key), plain };
+    }
+    return withKindWeights(usda, name, option, key);
   }
   /* From the key's own seed row, so the chosen kind's weights stay behind. */
   const seed = builtInNutritionOf(key);
@@ -845,6 +875,7 @@ function named(
     name,
     option,
     plain,
+    text,
   );
   return facts.kinds
     ? withKindWeights({ ...counted, kinds: facts.kinds }, name, option, key)

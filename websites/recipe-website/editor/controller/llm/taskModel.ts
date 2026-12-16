@@ -63,6 +63,12 @@ export interface TaskModelAsk {
    * with no model); a named Claude is refused before this (403).
    */
   noClaude?: boolean;
+  /**
+   * 65d review: a named choice that is not the person's pick now — a Tidy
+   * card asked again on its run's own model. Read as named, never
+   * remembered as the last pick.
+   */
+  notAPick?: true;
 }
 
 /** Why the local model is not asked what each step uses (47g Dg2). */
@@ -137,6 +143,7 @@ export async function decideTaskModel(
     (ask.choice === "local" || ask.choice === "claude") &&
     decision.use === ask.choice &&
     !ask.noClaude &&
+    !ask.notAPick &&
     !localModelBarred()
   ) {
     const { recordLastTaskPick } = await import("./importModelSetting");

@@ -649,7 +649,7 @@ describe("setNutritionKindWeights (a03's writes)", () => {
       answer.rows
         ?.find((row) => row.name === "chicken breast")
         ?.kinds.find((kind) => kind.id === "with skin")?.pieces[0],
-    ).toEqual({ word: "breast", today: 174, yours: 200 });
+    ).toEqual({ word: "breast", today: 145, usda: true, yours: 200 });
     expect(
       (
         await settings.setNutritionKindWeightsAction({

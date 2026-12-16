@@ -27,7 +27,7 @@
  * this nor the kept-jobs line. A failure here is warned and never fails the
  * job.
  */
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, rename } from "node:fs/promises";
 import path from "node:path";
 import {
   acquireLock,
@@ -151,24 +151,46 @@ function checkedLedger(raw: unknown): ClaudeLedger | undefined {
   return { v: 1, startedAt: file.startedAt, months, recent };
 }
 
-/** The ledger, or undefined when there is none yet (or it is unreadable). Never throws. */
+/** The ledger as found: read, not there yet, or there and unreadable. Never throws. */
+type LedgerFound =
+  { ledger: ClaudeLedger } | { missing: true } | { bad: string };
+
+async function loadLedger(dir: string): Promise<LedgerFound> {
+  let text: string;
+  try {
+    text = await readFile(/*turbopackIgnore: true*/ ledgerPath(dir), "utf8");
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT"
+      ? { missing: true }
+      : { bad: error instanceof Error ? error.message : String(error) };
+  }
+  try {
+    const ledger = checkedLedger(JSON.parse(text));
+    return ledger ? { ledger } : { bad: "not a version 1 ledger" };
+  } catch (error) {
+    return { bad: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * The ledger, or undefined when there is none yet — or it is unreadable,
+ * which is warned (the next write sets it aside). Never throws.
+ */
 export async function readClaudeLedger(
   dir: string,
 ): Promise<ClaudeLedger | undefined> {
-  try {
-    return checkedLedger(
-      JSON.parse(
-        await readFile(/*turbopackIgnore: true*/ ledgerPath(dir), "utf8"),
-      ),
+  const found = await loadLedger(dir);
+  if ("bad" in found) {
+    console.warn(
+      `[jobs] unreadable Claude ledger (${found.bad}); the month is shown from the jobs kept`,
     );
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      console.warn(
-        `[jobs] unreadable Claude ledger (${error instanceof Error ? error.message : String(error)}); it starts again from the jobs kept`,
-      );
-    }
-    return undefined;
   }
+  return "ledger" in found ? found.ledger : undefined;
+}
+
+/** Where an unreadable ledger is set aside (65d review): kept, never rebuilt over. */
+export function corruptLedgerName(at = Date.now()): string {
+  return `claude-ledger.corrupt-${at}.json`;
 }
 
 async function withLedgerLock<T>(
@@ -225,14 +247,27 @@ export async function recordClaudeSpend(
   }
   try {
     return await withLedgerLock(dir, waitMs, async () => {
-      let ledger = await readClaudeLedger(dir);
-      if (!ledger) {
+      const found = await loadLedger(dir);
+      let ledger: ClaudeLedger;
+      if ("ledger" in found) {
+        ledger = found.ledger;
+      } else if ("missing" in found) {
         ledger = { v: 1, startedAt: Date.now(), months: {}, recent: [] };
         /* Start from the jobs kept, oldest first: their months as whole as the store allows. */
         const kept = (await listJobs(dir).catch(() => [] as JobMeta[]))
           .filter((each) => each.endedAt !== undefined && each.id !== meta.id)
           .reverse();
         for (const each of kept) add(ledger, each);
+      } else {
+        /* 65d review: unreadable — set aside, never rebuilt from the kept
+         * jobs over its earlier months. A new ledger counts from now; one
+         * that can't be moved stops the write (warned below). */
+        const aside = corruptLedgerName();
+        await rename(ledgerPath(dir), path.join(dir, aside));
+        console.warn(
+          `[job ${meta.id}] the Claude ledger was unreadable (${found.bad}); set aside as ${aside}, and a new one counts from now`,
+        );
+        ledger = { v: 1, startedAt: Date.now(), months: {}, recent: [] };
       }
       if (!add(ledger, meta)) return false;
       ledger.recent = ledger.recent.slice(-LEDGER_RECENT_IDS);

@@ -6,7 +6,7 @@
 // (the cms `fileLock`), in the jobs directory, never the content repo.
 // Stand-in jobs only: no model, no network.
 
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -123,6 +123,40 @@ describe("the month's ledger", () => {
       jobs: 1,
     });
     expect(existsSync(join(dir, CLAUDE_LEDGER_FILE))).toBe(true);
+  });
+
+  it("an unreadable ledger is set aside, never rebuilt from the kept jobs (65d review)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const bad of ["{ not json", JSON.stringify({ v: 2, months: {} })]) {
+        await rm(dir, { recursive: true, force: true });
+        dir = await mkdtemp(join(tmpdir(), "claude-ledger-"));
+        /* A kept job that a rebuild would have counted. */
+        await writeJobMeta(dir, ended(0.4));
+        await writeFile(join(dir, CLAUDE_LEDGER_FILE), bad);
+        /* Shown from the kept jobs, unwritten. */
+        expect(await readClaudeLedger(dir)).toBeUndefined();
+        expect(await monthClaudeSpend(dir)).toMatchObject({ keptOnly: true });
+        const job = ended(0.03);
+        expect(await recordClaudeSpend(dir, job)).toBe(true);
+        const aside = (await readdir(dir)).filter((name) =>
+          /^claude-ledger\.corrupt-\d+\.json$/.test(name),
+        );
+        expect(aside).toHaveLength(1);
+        expect(await readFile(join(dir, aside[0]), "utf8")).toBe(bad);
+        const ledger = await readClaudeLedger(dir);
+        expect(ledger?.months[monthKey(job.endedAt!)]).toEqual({
+          usd: 0.03,
+          jobs: 1,
+        });
+        expect(ledger?.recent).toEqual([job.id]);
+      }
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringMatching(/set aside as claude-ledger\.corrupt-\d+\.json/),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("changes nothing for a job that spent nothing", async () => {
