@@ -61,6 +61,45 @@ test.describe("Installable app (64a)", () => {
     }
   });
 
+  /*
+   * 65f: a long press on the installed icon offers the curator first, then
+   * an import — each a page of this app, with 96 px icons that load at the
+   * size they state, "any" and "maskable".
+   */
+  test("the manifest's shortcuts: the curator first, then an import", async ({
+    request,
+  }) => {
+    const manifest = await (await request.get("/manifest.webmanifest")).json();
+    const shortcuts = manifest.shortcuts as {
+      name: string;
+      short_name: string;
+      url: string;
+      icons: { src: string; sizes: string; purpose: string }[];
+    }[];
+    expect(
+      shortcuts.map(({ name, short_name, url }) => ({ name, short_name, url })),
+    ).toEqual([
+      { name: "Curator", short_name: "Curator", url: "/curator" },
+      { name: "Import a recipe", short_name: "Import", url: "/new-recipe" },
+    ]);
+    for (const shortcut of shortcuts) {
+      expect(
+        shortcut.icons.map((icon) => `${icon.sizes} ${icon.purpose}`),
+        shortcut.name,
+      ).toEqual(["96x96 any", "96x96 maskable"]);
+      for (const icon of shortcut.icons) {
+        const png = await request.get(icon.src);
+        expect(png.ok(), icon.src).toBe(true);
+        expect(png.headers()["content-type"]).toBe("image/png");
+        const body = await png.body();
+        const size = `${body.readUInt32BE(16)}x${body.readUInt32BE(20)}`;
+        expect(size, icon.src).toBe(icon.sizes);
+      }
+    }
+    /* The app itself did not move (installed copies keep their own). */
+    expect(manifest).toMatchObject({ id: "/", start_url: "/", scope: "/" });
+  });
+
   test("the viewport draws edge to edge, with a theme colour per mode", async ({
     page,
   }) => {

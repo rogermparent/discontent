@@ -65,6 +65,8 @@ interface SiteHeaderProps {
   extraNavItems?: ReactNode;
   /** 48c: the editor's live jobs chip (`HeaderNav`'s `liveStatus`). */
   liveStatus?: { desktop: ReactNode; phone: ReactNode };
+  /** 65f: the editor's curator link (`HeaderNav`'s `ownerAction`). */
+  ownerAction?: ReactNode;
   /** The signed-in owner also sees Shopping (U2). */
   isOwner?: boolean;
 }
@@ -78,6 +80,7 @@ interface SiteHeaderProps {
 async function SiteHeader({
   extraNavItems,
   liveStatus,
+  ownerAction,
   isOwner = false,
 }: SiteHeaderProps) {
   const [headerMenu, recipeCount, hasHolidays] = await Promise.all([
@@ -96,22 +99,27 @@ async function SiteHeader({
         {/* Wordmark stays the page's h1 (kept from the old centered masthead so
             every index page still owns an h1), now left-aligned and inline with
             a lightweight ember-square mark instead of a logo asset. */}
-        <h1 className="min-w-0 shrink-0 text-lg leading-none">
+        {/* 65f review: below `md` the wordmark gives way (an ellipsis)
+            before the phone's row of icons and live chips overflows — at
+            360 px with a job running, the curator's icon made it too wide.
+            The title's `py-1.5` keeps its descenders inside the clip. */}
+        <h1 className="min-w-0 shrink text-lg leading-none md:shrink-0">
           <Link
             href="/"
-            className="flex items-center gap-2 rounded-md font-display font-bold tracking-tight hover:text-primary"
+            className="flex min-w-0 items-center gap-2 rounded-md font-display font-bold tracking-tight hover:text-primary"
           >
             <span
               aria-hidden
               className="size-5 shrink-0 rounded-[0.25rem] bg-primary shadow-xs"
             />
-            {title}
+            <span className="truncate py-1.5">{title}</span>
           </Link>
         </h1>
         <HeaderNav
           menuItems={headerMenu?.items ?? []}
           extraNavItems={extraNavItems}
           liveStatus={liveStatus}
+          ownerAction={ownerAction}
           isOwner={isOwner}
           recipeCount={recipeCount}
           hasHolidays={hasHolidays}
@@ -287,6 +295,12 @@ export interface AppLayoutProps {
    * phone element (each nothing while idle). The export never passes it.
    */
   liveStatus?: { desktop: ReactNode; phone: ReactNode };
+  /**
+   * Editor-only (65f): a link kept in the masthead at every width, phone
+   * included — the curator, for a signed-in owner with a model set up. The
+   * export never passes it.
+   */
+  ownerAction?: ReactNode;
   /** Owner-only "Manage" column for the footer (editor app only). */
   footerNavItems?: ReactNode;
   /** Owner-configured footer note + contact links (shared plumbing, PR 13). */
@@ -313,6 +327,7 @@ export async function AppLayout({
   children,
   headerNavItems,
   liveStatus,
+  ownerAction,
   footerNavItems,
   footer,
   theme,
@@ -367,6 +382,7 @@ export async function AppLayout({
           <SiteHeader
             extraNavItems={headerNavItems}
             liveStatus={liveStatus}
+            ownerAction={ownerAction}
             isOwner={isOwner}
           />
           {children}

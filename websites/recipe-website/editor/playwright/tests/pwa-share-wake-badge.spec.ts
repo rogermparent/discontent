@@ -256,4 +256,33 @@ test.describe("The installed app on a phone (65h)", () => {
     await expect.poll(() => reads).toBeGreaterThan(before);
     await expect.poll(async () => (await badgeLog(page)).at(-1)).toBe("clear");
   });
+
+  /*
+   * 65f's f05: the homepage's "Waiting on you" says how many, from the same
+   * count. A test model is on only so the curator's parts are offered;
+   * nothing is asked of it.
+   */
+  test("the homepage's Waiting on you says how many wait", async ({ page }) => {
+    const model = (on: boolean) =>
+      page.request.get(
+        on
+          ? `/settings/test-llm?url=${encodeURIComponent("http://127.0.0.1:9")}`
+          : "/settings/test-llm",
+      );
+    expect((await model(true)).ok()).toBe(true);
+    try {
+      await page.route("**/api/agent/waiting/count", (route) =>
+        route.fulfill({ json: { pending: 3, runs: 2 } }),
+      );
+      await page.goto("/");
+      await signIn(page);
+      const waiting = page
+        .getByTestId("home-curator")
+        .getByRole("link", { name: /^Waiting on you/ });
+      await expect(waiting).toHaveText("Waiting on you (3)");
+      await expect(waiting).toHaveAttribute("href", "/curator");
+    } finally {
+      await model(false);
+    }
+  });
 });

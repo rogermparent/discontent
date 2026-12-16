@@ -2793,6 +2793,73 @@ describe("a judged fit saves itself when no choosing was needed (65a, x02)", () 
     expect(await commitCount()).toBe(before + 1);
   });
 
+  it("65g review: never marks a vegetarian fit on a page with a broth it never says is meatless", async () => {
+    const lentils = (name: string, stock: string) =>
+      recipePage(name)
+        .replace('"totalTime":"PT4H",', "")
+        .replace(
+          '["4 lb pork shoulder","1 tbsp salt","1 cup sauce"]',
+          JSON.stringify(["1 cup brown lentils", stock, "1 onion"]),
+        );
+    const pages = {
+      plain: await site(
+        "plain",
+        "Lentil Soup",
+        lentils("Lentil Soup", "4 cups stock"),
+      ),
+      veg: await site(
+        "veg",
+        "Red Lentil Soup",
+        lentils("Red Lentil Soup", "4 cups vegetable stock"),
+      ),
+    };
+    await searxng([
+      { title: "Lentil Soup", url: pages.plain },
+      { title: "Red Lentil Soup", url: pages.veg },
+    ]);
+    await createRecipe(ctx, { name: "Beef Stew", date: 1_000 });
+    const before = await commitCount();
+    const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
+      const data =
+        request.schemaName === "intent_online_ask"
+          ? { subject: "lentil soup", count: 2, constraints: ["vegetarian"] }
+          : request.schemaName === "intent_online_pick"
+            ? {
+                picks: [
+                  { n: 1, why: "lentils", meets: ["A"] },
+                  { n: 2, why: "lentils", meets: ["A"] },
+                ],
+              }
+            : undefined;
+      if (data === undefined) {
+        throw new Error(`no stand-in answer for ${request.schemaName}`);
+      }
+      return {
+        data,
+        model: "qwen3.5:9b",
+        durationMs: 2,
+        promptTokens: 50,
+        outputTokens: 10,
+      };
+    };
+    const { result } = await run("2 vegetarian lentil soups", {
+      chat: chat as ReturnType<typeof standInChat>,
+      preferredSites: [hostOf(pages.plain), hostOf(pages.veg)],
+      autoApprove: true,
+    });
+    const outcome = result.outcome as OnlineOutcome;
+    const byUrl = new Map(outcome.proposed.map((item) => [item.url, item]));
+    /* "4 cups stock": the judge's word stands, as a doubt — no fit. */
+    expect(byUrl.get(pages.plain)).toMatchObject({ meets: ["vegetarian"] });
+    expect(byUrl.get(pages.plain)?.fits).toBeUndefined();
+    /* "4 cups vegetable stock": sure, a fit, and it saves itself. */
+    expect(byUrl.get(pages.veg)?.fits).toBe(true);
+    expect(outcome.auto).toEqual([
+      expect.objectContaining({ url: pages.veg, state: "applied" }),
+    ]);
+    expect(await commitCount()).toBe(before + 1);
+  });
+
   it("62j quotas: no more pages than the count, each a fit held in its own group, saves itself", async () => {
     const pages = {
       sandwich: await site(

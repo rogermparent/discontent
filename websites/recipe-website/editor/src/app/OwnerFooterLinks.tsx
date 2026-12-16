@@ -6,7 +6,7 @@ import {
   footerColumnHeadingClass,
   footerLinkClass,
 } from "recipe-website-common/components/AppLayout/nav";
-import { askAvailable } from "recipe-editor/controller/ask/available";
+import { curatorSetup } from "recipe-editor/controller/agent/curator";
 import { signOutAction, startSignInAction } from "./authActions";
 
 const manageLinks = [
@@ -26,10 +26,11 @@ const curatorLink = { name: "Curator", href: "/curator" };
  */
 export async function OwnerFooterLinks() {
   const session = await auth();
-  /* 44d: the curator, beside New Recipe — signed in, with a model set up
-   * (the rule Ask's row follows, 43-Dq2: the same model runs both). */
+  /* 44d: the curator, beside New Recipe — signed in, when its page exists
+   * (`curatorSetup`, `/curator`'s own rule since 65f's review: a Claude key
+   * beside no local model sets up Ask but not the curator). */
   const links =
-    session && askAvailable()
+    session && curatorSetup()
       ? manageLinks.flatMap((item) =>
           item.href === "/new-recipe" ? [item, curatorLink] : [item],
         )
