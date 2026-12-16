@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
 import type { ModelChoice } from "recipe-editor/controller/llm/modelChoice";
-import { AiModelChoice, usableChoice } from "@/ai/AiModelChoice";
+import { AiModelChoice, taskAutoWords, usableChoice } from "@/ai/AiModelChoice";
 import {
   saveImportModelAction,
   saveTaskModelAction,
@@ -20,7 +20,7 @@ const KINDS = {
   },
   task: {
     legend: "Other AI tasks use",
-    hint: "Fill gaps, step uses, Edit with AI, grams, Add nutrition, look for alternatives, the shopping list's Tidy and asks, and Ask. Edit with AI and Tidy can still pick per run.",
+    hint: "Fill gaps, step uses, Edit with AI, grams, Add nutrition, look for alternatives, the shopping list's Tidy and asks, and Ask. Edit with AI and Tidy can still pick per run; Auto remembers that pick.",
     save: saveTaskModelAction,
     testId: "task-model",
   },
@@ -37,11 +37,14 @@ export function ImportModelSetting({
   models,
   initial,
   kind = "import",
+  lastPick,
 }: {
   models: PublicAiModels;
   initial: ModelChoice;
   /** 61b: imports' default, or the other AI tasks' ("AI model for other tasks"). */
   kind?: keyof typeof KINDS;
+  /** 65d: the other tasks' last explicit pick, which their Auto reads with first. */
+  lastPick?: "local" | "claude";
 }) {
   const words = KINDS[kind];
   const [choice, setChoice] = useState<ModelChoice>(() =>
@@ -68,6 +71,9 @@ export function ImportModelSetting({
         legend={words.legend}
         testId={`${words.testId}-default`}
         hint={words.hint}
+        {...(kind === "task"
+          ? { autoText: taskAutoWords(models, lastPick) }
+          : {})}
       />
       <div className="flex flex-wrap items-center gap-3">
         <Button

@@ -273,7 +273,8 @@ function seedFacts(food: SeedFoodFacts): NutritionFacts {
  * A plain name's facts as `option` (59a): a food option's nutrients per
  * 100 g with the plain name's own piece and cup weights (a chicken breast
  * weighs the same either way; the option's own when the plain name has
- * none), or a size option's usual size — a white's or yolk's weight scaled
+ * none) and USDA's own for the kind over them where it states one (65d,
+ * `KIND_WEIGHTS_USDA`: a skin-on thigh is 193 g), or a size option's usual size — a white's or yolk's weight scaled
  * by the whole egg's when USDA gives it only one size.
  */
 function optionFacts(
@@ -281,6 +282,8 @@ function optionFacts(
   name: PlainName,
   option: PlainNameOption,
   plain: NonNullable<NutritionFacts["plain"]>,
+  /** The line naming the kind (`named`); none when the kind is chosen. */
+  text?: string,
 ): NutritionFacts {
   if (option.size) {
     const size = option.size;
@@ -302,13 +305,118 @@ function optionFacts(
       : NUTRITION_SEED.foods[String(option.fdcId)];
   if (!food) return { ...base, plain };
   const facts = seedFacts(food);
+  return withUsdaKindWeights(
+    {
+      ...facts,
+      ...(base.each
+        ? { each: base.each, ...(base.usual ? { usual: base.usual } : {}) }
+        : {}),
+      ...(base.cup ? { cup: base.cup } : {}),
+      plain,
+    },
+    name,
+    option,
+    text,
+  );
+}
+
+// --- USDA's own weights for a kind (65d) -------------------------------------
+
+/** One kind's built-in weights from USDA, and where SR Legacy states them. */
+export interface UsdaKindWeights extends KindWeights {
+  /** The SR Legacy row and portion, as Settings says it. */
+  usda: string;
+  /**
+   * 65d review: the words USDA's row is for, where the kind's own words
+   * cover more — the yellow kind takes "orange" too (58a), but SR Legacy
+   * 169383 weighs a yellow pepper only. A line or key naming the kind by
+   * other words keeps its row's own weights.
+   */
+  words?: RegExp;
+}
+
+/**
+ * 65d (Roger on 60's c01, "Ship USDA's weights as built-ins"): a kind whose
+ * own SR Legacy row states a piece or a cup weight that differs from the
+ * plain name's — for a word the plain name is weighed by — counts by
+ * USDA's figure, for everyone, wherever that kind is counted (chosen in
+ * Settings, or named on the line). A person's own weight for the kind
+ * still wins (60c), word by word. Taken from the seed's rows (58a's
+ * `food_portion.csv`), never estimated:
+ *
+ * - **Pieces**: a skin-on chicken thigh ("thigh with skin", 193 g, where a
+ *   plain thigh counts the skinless 149 g); a skin-on half breast ("½
+ *   breast, bone removed", 145 g — a recipe's "breast" is a half, as the
+ *   plain name's 174 g is); a large yellow bell pepper ("pepper, large",
+ *   186 g, where red's large is 164 g). The seed row of the skin-on breast
+ *   says 174 g: its builder took USDA's first breast portion, a half "yield
+ *   from 1 lb ready-to-cook chicken" (87 g ×2); 145 g is the row's own
+ *   bone-removed half.
+ * - **Cups**: skim milk 245 g (whole 244 g), half-and-half 242 g (heavy
+ *   240 g), low fat cream cheese 240 g and fat free 288 g (USDA's 18 g
+ *   tablespoon × 16, the seed's rule; regular 232 g). A built-in cup is
+ *   the seed's cup for the kind: a volume line's fallback after the grams
+ *   bank, as every seed cup is — only a cup of the person's beats the grams
+ *   bank (60c Dc2).
+ *
+ * Left out: a kind whose row gives the same weight (2% and 1% milk,
+ * unsalted butter, the yogurts' 170 g container); a word the plain name is
+ * not weighed by (green and yellow peppers' strips); a kind whose plain
+ * name has no weight of its own, which already counts its row's
+ * (bittersweet and dark chocolate's bars, the Greek yogurts' and ground
+ * turkeys' pieces); and milk chocolate's 168 g "cup chips" against
+ * semisweet's 182 g "cup large chips" — a chip size, not a kind (USDA's
+ * semisweet "cup chips" is 168 g too).
+ */
+export const KIND_WEIGHTS_USDA: Readonly<Record<string, UsdaKindWeights>> = {
+  "chicken thigh/with skin": {
+    each: { thigh: 193 },
+    usda: "SR Legacy 172385, 1 thigh with skin",
+  },
+  "chicken breast/with skin": {
+    each: { breast: 145 },
+    usda: "SR Legacy 171474, ½ breast, bone removed",
+  },
+  "bell pepper/yellow": {
+    each: { large: 186 },
+    usda: "SR Legacy 169383, 1 pepper, large (a yellow one)",
+    words: /\byellow\b/,
+  },
+  "milk/skim": { cup: 245, usda: "SR Legacy 171269, 1 cup" },
+  "cream/half-and-half": { cup: 242, usda: "SR Legacy 171255, 1 cup" },
+  "cream cheese/low fat": { cup: 240, usda: "SR Legacy 169079, 1 cup" },
+  "cream cheese/fat free": {
+    cup: 288,
+    usda: "SR Legacy 172207, 1 tbsp (18 g) × 16",
+  },
+};
+
+/** USDA's own weights for a kind (`KIND_WEIGHTS_USDA`), if it has any. */
+export function usdaKindWeights(
+  name: string,
+  option: string,
+): UsdaKindWeights | undefined {
+  const key = kindWeightKey(name, option);
+  return Object.hasOwn(KIND_WEIGHTS_USDA, key)
+    ? KIND_WEIGHTS_USDA[key]
+    : undefined;
+}
+
+/** `facts`, counted as a food kind, with USDA's own weights for it over the plain name's. */
+function withUsdaKindWeights(
+  facts: NutritionFacts,
+  name: PlainName,
+  option: PlainNameOption,
+  /** The line or key that names the kind; none: the kind is chosen, not named. */
+  text?: string,
+): NutritionFacts {
+  const usda = usdaKindWeights(name.id, option.id);
+  if (!usda) return facts;
+  if (usda.words && text !== undefined && !usda.words.test(text)) return facts;
   return {
     ...facts,
-    ...(base.each
-      ? { each: base.each, ...(base.usual ? { usual: base.usual } : {}) }
-      : {}),
-    ...(base.cup ? { cup: base.cup } : {}),
-    plain,
+    ...(usda.each ? { each: { ...(facts.each ?? {}), ...usda.each } } : {}),
+    ...(usda.cup !== undefined ? { cup: usda.cup } : {}),
   };
 }
 
@@ -343,7 +451,8 @@ export function kindText(name: PlainName, option: PlainNameOption): string {
  * What one of a kind and a cup of it weigh before the person's own (59a
  * Da2): a size option's whole egg of that size; a food option's piece
  * and cup weights are the plain name's, or its own row's where the plain
- * name has none. Seed only.
+ * name has none — with USDA's own for the kind over them (65d,
+ * `KIND_WEIGHTS_USDA`). Seed only.
  */
 export function kindWeightsBuiltIn(
   name: PlainName,
@@ -358,8 +467,10 @@ export function kindWeightsBuiltIn(
     option.fdcId === undefined
       ? undefined
       : NUTRITION_SEED.foods[String(option.fdcId)];
-  const each = base?.each ?? own?.each;
-  const cup = base?.cup ?? own?.cup;
+  const usda = usdaKindWeights(name.id, option.id);
+  const plainEach = base?.each ?? own?.each;
+  const each = usda?.each ? { ...(plainEach ?? {}), ...usda.each } : plainEach;
+  const cup = usda?.cup ?? base?.cup ?? own?.cup;
   return {
     ...(each ? { each } : {}),
     ...(cup ? { cup } : {}),
@@ -612,6 +723,16 @@ export function nutritionTableOf(
           : counted,
       );
     }
+    /* 65d review: a kind's own keys ("yellow bell pepper", "skim milk")
+     * take USDA's weights for it over their row's, as a line choosing or
+     * naming the kind does — the person's (below) over them. */
+    for (const kind of name.options) {
+      if (!usdaKindWeights(name.id, kind.id)) continue;
+      for (const key of kindKeysOf(name, kind)) {
+        const facts = table.get(key);
+        if (facts) table.set(key, withUsdaKindWeights(facts, name, kind, key));
+      }
+    }
     if (!kinds) continue;
     /* A word key ("lean ground turkey") is its own row, but a kind it names takes the kind's weights. */
     for (const key of name.wordKeys ?? []) {
@@ -738,8 +859,14 @@ function named(
   };
   /* Already that row: the choice, or a word key's own ("lean ground turkey" named 93%). */
   if (facts.from === `usda:${option.fdcId}`) {
-    if (plainNameOfKey(key)) return { ...facts, plain };
-    return withKindWeights(facts, name, option, key);
+    /* 65d review: USDA's weights for the kind named, the person's over them. */
+    const usda = withUsdaKindWeights(facts, name, option, text);
+    if (plainNameOfKey(key)) {
+      return usda === facts || !facts.kinds
+        ? { ...usda, plain }
+        : { ...withKindWeights(usda, name, option, key), plain };
+    }
+    return withKindWeights(usda, name, option, key);
   }
   /* From the key's own seed row, so the chosen kind's weights stay behind. */
   const seed = builtInNutritionOf(key);
@@ -748,6 +875,7 @@ function named(
     name,
     option,
     plain,
+    text,
   );
   return facts.kinds
     ? withKindWeights({ ...counted, kinds: facts.kinds }, name, option, key)

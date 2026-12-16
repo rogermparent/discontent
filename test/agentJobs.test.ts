@@ -1172,6 +1172,19 @@ describe("recipes agent", () => {
       model: "claude-sonnet-5",
     });
     expect(typeof outcome.job).toBe("string");
+    /* 65d: the job is done with its files when the answer is printed —
+     * the month's Claude ledger written, its lock gone, no temp file. */
+    expect(await readdir(dir)).toContain("claude-ledger.json");
+    expect(
+      (await readdir(dir)).filter(
+        (name) =>
+          name.startsWith("claude-ledger") && name !== "claude-ledger.json",
+      ),
+    ).toEqual([]);
+    const ledger = JSON.parse(
+      await readFile(join(dir, "claude-ledger.json"), "utf8"),
+    );
+    expect(ledger.recent).toContain(outcome.job);
   });
 
   it("prints the run as it goes without --json, and exits 1 on an error", async () => {

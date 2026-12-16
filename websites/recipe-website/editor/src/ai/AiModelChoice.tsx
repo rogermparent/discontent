@@ -71,6 +71,32 @@ export function autoWords(models: PublicAiModels, vision?: boolean): string {
     : "the local model (no Claude key here to send it to when the GPU is busy)";
 }
 
+/**
+ * What Auto does for the other AI tasks (65d, Roger on 61's b02): the model
+ * picked last — Local or Claude — else Claude, and the other when that one
+ * can't. `pick` is the last pick when the page knows it; where only one
+ * model is set up, `autoWords`' line.
+ */
+export function taskAutoWords(
+  models: PublicAiModels,
+  pick?: "local" | "claude",
+): string {
+  if (
+    models.claudeOnly ||
+    !models.local.available ||
+    !models.claude.available
+  ) {
+    return autoWords(models);
+  }
+  if (pick === "local") {
+    return "your last pick, the local model — Claude when the GPU is busy";
+  }
+  if (pick === "claude") {
+    return "your last pick, Claude — the local model when Claude can't";
+  }
+  return "the model you picked last, Local or Claude — Claude until you pick one";
+}
+
 /** The model a choice reads with, by name, for the form's hints. */
 export function readerName(
   choice: ModelChoice,
@@ -108,6 +134,7 @@ export function AiModelChoice({
   vision,
   disabled = false,
   testId = "ai-model-choice",
+  autoText,
 }: {
   models: PublicAiModels;
   value: ModelChoice;
@@ -125,6 +152,8 @@ export function AiModelChoice({
   /** 61b: the whole choice is off for now (Tidy while a run is going). */
   disabled?: boolean;
   testId?: string;
+  /** 65d: what Auto does here, when not imports' rule (the other AI tasks: `taskAutoWords`). */
+  autoText?: string;
 }) {
   const id = useId();
   const groupName = name ?? `${id}-model`;
@@ -189,7 +218,7 @@ export function AiModelChoice({
         })}
       </div>
       <p id={`${id}-auto`} className="text-muted-foreground">
-        Auto: {autoWords(models, vision)}.
+        Auto: {autoText ?? autoWords(models, vision)}.
       </p>
       {notes.map((choice) => {
         const entry = choiceEntry(choice, models, vision);

@@ -6,7 +6,8 @@
  * Plain names mean, a closed "Weights" disclosure listing its kinds, each
  * with what one piece weighs by word (a size, for eggs) and what a cup
  * weighs, in grams. The placeholders are today's weights (the plain
- * name's, 59a Da2); a filled field is yours, used whenever that kind is
+ * name's, 59a Da2, or USDA's own for the kind where it states one — 65d,
+ * said under the kind's fields); a filled field is yours, used whenever that kind is
  * counted — chosen above, or named on the line. Save replaces the kind's
  * weights with what is filled in; Clear takes them out. Each is checked on
  * the server (`setNutritionKindWeights`) and is one commit; a refusal is
@@ -61,6 +62,29 @@ function draftOf(kind: NutritionKindRow): Draft {
     draft[CUP] = kind.cup.yours === undefined ? "" : String(kind.cup.yours);
   }
   return draft;
+}
+
+/**
+ * 65d: what of a kind's weights is built in from USDA (`KIND_WEIGHTS_USDA`),
+ * in a sentence — "Built in from USDA: one thigh 193 g (SR Legacy 172385, 1
+ * thigh with skin). Yours, if set, counts instead." — or none.
+ */
+export function usdaWords(
+  row: NutritionDefaultRow,
+  kind: NutritionKindRow,
+): string | undefined {
+  if (!kind.usda) return undefined;
+  const parts = [
+    ...kind.pieces
+      .filter((piece) => piece.usda && piece.today !== undefined)
+      .map(
+        (piece) =>
+          `${pieceLabel(row, piece.word).toLowerCase()} ${piece.today} g`,
+      ),
+    ...(kind.cup?.usda !== undefined ? [`a cup ${kind.cup.usda} g`] : []),
+  ];
+  if (!parts.length) return undefined;
+  return `Built in from USDA: ${parts.join(", ")} (${kind.usda}). Yours, if set, counts instead.`;
 }
 
 const hasYours = (kind: NutritionKindRow) =>
@@ -211,6 +235,14 @@ function KindRow({
               Clear
             </Button>
           </div>
+          {usdaWords(row, kind) ? (
+            <p
+              className="text-xs text-muted-foreground"
+              data-testid="kind-weight-usda"
+            >
+              {usdaWords(row, kind)}
+            </p>
+          ) : null}
           {error ? (
             <p
               id={errorId}

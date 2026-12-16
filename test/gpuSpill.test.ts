@@ -9,7 +9,7 @@
 // files under `RECIPE_PROC_DIR`. Never a real model, never this machine's
 // GPU or processes.
 
-import { mkdir, mkdtemp, rm, writeFile } from "fs-extra";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "fs-extra";
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -456,6 +456,77 @@ describe("the transcription lane on the GPU line (63e)", () => {
     expect((error as Error).message).toMatch(
       /^the transcription lane is running \(parakeet-cli\), so qwen3:8b is not run beside it, and .* to read with instead$/,
     );
+    expect(server.calls).toEqual([]);
+  });
+});
+
+/*
+ * 65d (Roger's e61-a04, "Pause transcription as before"): with no Claude
+ * key, Auto stays local, and a configured GPU acquire hook may still pause
+ * the lane. The hook runs at the `gpu` grant, before 63e's lane check — so
+ * the guard refuses only a lane still running once the hook has run, and
+ * with no hook it refuses as it did. The hook here is a stand-in: a shell
+ * line that marks the stand-in lane process stopped (or does nothing), in
+ * this test's own `/proc` and queue directories.
+ */
+describe("the GPU acquire hook before the lane guard (65d, e61-a04)", () => {
+  beforeEach(() => {
+    /* A spell of this test's own: the hook runs at its first grant. */
+    vi.stubEnv("RECIPE_QUEUE_DIR", join(dir, "queue"));
+    vi.stubEnv("RECIPE_GPU_RELEASE_CMD", "");
+  });
+
+  it("a hook that pauses the lane runs first, and the call goes ahead locally", async () => {
+    await running("parakeet-cli");
+    const marks = join(dir, "hook.log");
+    const stat = join(dir, "proc", "11", "stat");
+    vi.stubEnv(
+      "RECIPE_GPU_ACQUIRE_CMD",
+      `echo acquire >> "${marks}"; printf '11 (parakeet-cli) T 1 11\\n' > "${stat}"`,
+    );
+    const server = stubServers();
+    const chosen = await autoChosen(false);
+    const { result, lines } = await withChosenModel(chosen, () => ask());
+    expect(result.api).toBe("ollama");
+    expect(server.calls).toEqual(["local"]);
+    expect(await readFile(marks, "utf8")).toBe("acquire\n");
+    expect(
+      lines.find((line) => line.step === "gpu.hook" && line.phase === "end")
+        ?.data,
+    ).toMatchObject({ hook: "acquire", exit: 0 });
+    /* Never a second decision: nothing was refused. */
+    expect(
+      lines.filter(
+        (line) => line.step === "model.choose" && line.data?.again === true,
+      ),
+    ).toEqual([]);
+  });
+
+  it("a hook that leaves the lane running: it ran, and then the guard refuses", async () => {
+    await running("parakeet-cli");
+    const marks = join(dir, "hook.log");
+    vi.stubEnv("RECIPE_GPU_ACQUIRE_CMD", `echo acquire >> "${marks}"`);
+    const server = stubServers();
+    const chosen = await autoChosen(false);
+    const error = await withChosenModel(chosen, () =>
+      ask().catch((caught: unknown) => caught),
+    );
+    expect(error).toBeInstanceOf(GpuFullError);
+    expect((error as GpuFullError).fit.lane).toBe("parakeet-cli");
+    expect(await readFile(marks, "utf8")).toBe("acquire\n");
+    expect(server.calls).toEqual([]);
+  });
+
+  it("no hook: the guard stands, and nothing is paused", async () => {
+    await running("parakeet-cli");
+    vi.stubEnv("RECIPE_GPU_ACQUIRE_CMD", "");
+    const server = stubServers();
+    const chosen = await autoChosen(false);
+    const error = await withChosenModel(chosen, () =>
+      ask().catch((caught: unknown) => caught),
+    );
+    expect(error).toBeInstanceOf(GpuFullError);
+    expect((error as GpuFullError).fit.lane).toBe("parakeet-cli");
     expect(server.calls).toEqual([]);
   });
 });

@@ -57,6 +57,7 @@ import {
   kindText,
   kindWeightKey,
   kindWeightsBuiltIn,
+  usdaKindWeights,
   readNutritionBankText,
   type KindWeights,
   type NutritionBankEntry,
@@ -541,9 +542,16 @@ export interface NutritionKindRow {
   id: string;
   label: string;
   /** One piece by word ("breast"; a size for eggs): today's weight (59a Da2) and the person's, if set. */
-  pieces: { word: string; today?: number; yours?: number }[];
+  pieces: { word: string; today?: number; yours?: number; usda?: true }[];
   /** A cup: what a plain line's cup weighs today and the person's, if set; absent for a size (eggs). */
-  cup?: { today?: number; yours?: number };
+  cup?: { today?: number; yours?: number; usda?: number };
+  /**
+   * 65d: where USDA's own weights for this kind come from, when it has
+   * some (`KIND_WEIGHTS_USDA`) — the pieces marked `usda` and the cup's
+   * `usda` grams are built in from it, and a weight of yours overrides
+   * them.
+   */
+  usda?: string;
 }
 
 /**
@@ -609,6 +617,7 @@ export function nutritionDefaultRows(
       }),
       kinds: name.options.map((option) => {
         const today = kindWeightsBuiltIn(name, option);
+        const usda = usdaKindWeights(name.id, option.id);
         const yours = Object.hasOwn(weights, kindWeightKey(name.id, option.id))
           ? weights[kindWeightKey(name.id, option.id)]
           : undefined;
@@ -630,15 +639,20 @@ export function nutritionDefaultRows(
             ...(yours?.each?.[word] !== undefined
               ? { yours: yours.each[word] }
               : {}),
+            ...(usda?.each?.[word] !== undefined
+              ? { usda: true as const }
+              : {}),
           })),
           ...(kindTakesCup(option)
             ? {
                 cup: {
                   ...(cupToday !== undefined ? { today: cupToday } : {}),
                   ...(yours?.cup !== undefined ? { yours: yours.cup } : {}),
+                  ...(usda?.cup !== undefined ? { usda: usda.cup } : {}),
                 },
               }
             : {}),
+          ...(usda ? { usda: usda.usda } : {}),
         };
       }),
     };

@@ -627,8 +627,9 @@ test.describe("Nutrition choices (59a)", () => {
   });
 });
 
-/* 60c: a kind's own weights (Roger's a03). Two skin-on breasts weigh the
- * plain name's 174 g each until a weight of yours for "with skin" is set. */
+/* 60c: a kind's own weights (Roger's a03). Two skin-on breasts weigh
+ * USDA's skin-on half breast, 145 g each (65d: built in, where the plain
+ * name's is 174 g), until a weight of yours for "with skin" is set. */
 const SKIN_ON = {
   slug: "skin-on-breasts",
   name: "Skin-on Breasts",
@@ -653,7 +654,7 @@ test.describe("Kind weights (60c)", () => {
     await page.goto(`/recipe/${SKIN_ON.slug}`);
     const toggle = page.getByTestId("nutrition-toggle");
     await expectHydrated(toggle);
-    await expect(toggle).toHaveText("350 kcal a serving");
+    await expect(toggle).toHaveText("300 kcal a serving");
 
     await page.goto("/settings/conversions");
     const chicken = page.locator(
@@ -670,7 +671,11 @@ test.describe("Kind weights (60c)", () => {
     await weights.click();
     const withSkin = chicken.getByRole("group", { name: /^With skin/ });
     const field = withSkin.getByLabel("One breast (g)", { exact: true });
-    await expect(field).toHaveAttribute("placeholder", "174");
+    await expect(field).toHaveAttribute("placeholder", "145");
+    /* 65d: marked as USDA's, so yours can override it. */
+    await expect(withSkin.getByTestId("kind-weight-usda")).toHaveText(
+      "Built in from USDA: one breast 145 g (SR Legacy 171474, ½ breast, bone removed). Yours, if set, counts instead.",
+    );
     await axeClean(page);
 
     /* A negative cup reaches the server (the form is noValidate, so the

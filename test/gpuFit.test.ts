@@ -42,6 +42,7 @@ import {
   type BusyProbes,
 } from "../websites/recipe-website/editor/controller/llm/aiModels";
 import { decideTaskModel } from "../websites/recipe-website/editor/controller/llm/taskModel";
+import { recordLastTaskPick } from "../websites/recipe-website/editor/controller/llm/importModelSetting";
 import {
   acquire,
   queueSnapshot,
@@ -677,6 +678,8 @@ describe("a task as a job when the GPU fills between the choice and the load (62
      * no longer fit beside them. */
     recordModelSize("qwen3:8b", 5_600_000_000, 4_096);
     await card(2_100_000_000);
+    /* 65d: Auto tries the last pick first — Local here, so 61b's rule. */
+    await recordLastTaskPick("local");
     const { calls } = stubServers();
     const result = await runSpec({
       kind: "grams",
@@ -698,7 +701,7 @@ describe("a task as a job when the GPU fills between the choice and the load (62
       (line) => line.step === "model.choose" && line.phase === "end",
     );
     expect(choices.map((line) => line.data)).toMatchObject([
-      { use: "local", why: "gpu-free" },
+      { use: "local", why: "last-pick" },
       { use: "claude", why: "gpu-full" },
     ]);
   });

@@ -23,7 +23,7 @@ import {
 import { readTaskModelSetting } from "recipe-editor/controller/llm/importModelSetting";
 import { MODEL_CHOICES } from "recipe-editor/controller/llm/modelChoice";
 import {
-  taskModelLabel,
+  taskModelLabelNow,
   taskModelProblem,
 } from "recipe-editor/controller/llm/taskModel";
 import { EDIT_REQUEST_MAX } from "recipe-website-common/util/editRequest";
@@ -93,7 +93,7 @@ export async function editStartAction(
     return {
       job,
       ...(stored ? {} : { stored: false }),
-      model: taskModelLabel(aiTask, choice ?? settings),
+      model: await taskModelLabelNow(aiTask, choice ?? settings),
     };
   } catch (error) {
     return { message: error instanceof Error ? error.message : String(error) };

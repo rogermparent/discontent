@@ -6,7 +6,7 @@ import {
   MODEL_CHOICE_WORDS,
   isModelChoice,
 } from "recipe-editor/controller/llm/modelChoice";
-import { AiModelChoice, usableChoice } from "./AiModelChoice";
+import { AiModelChoice, taskAutoWords, usableChoice } from "./AiModelChoice";
 
 /**
  * 61b: "Tidy with the model"'s model — Auto, Local or Claude on the shared
@@ -43,6 +43,7 @@ export function TidyModelChoice({
         legend="Model"
         testId="shopping-tidy-model-choice"
         disabled={disabled}
+        autoText={taskAutoWords(registry)}
       />
       {locals.length > 1 && choice === "local" ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
