@@ -1653,7 +1653,9 @@ export function recipeToolDefinitions(
         '(`{"then-make": "bagels"}`), or `"all"` for every option; a plan ' +
         "adds the defaults. Adding the same recipe twice adds it twice. A plan's missing " +
         "recipes and sub-groups are skipped and named in `missing` and `warnings`. " +
-        "`list` names the list to add to (shopping_get's `lists`); the main list without it.",
+        "`list` names the list to add to (shopping_get's `lists`); the main list without it. " +
+        "An `items` entry may be `{id, text}` with an id you minted (a lowercase ULID): " +
+        "an id already on the list is not added again and comes back in `existing`.",
       inputSchema: ShoppingAddSchema,
       annotations: WRITES,
     },

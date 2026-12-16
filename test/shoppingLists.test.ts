@@ -35,6 +35,7 @@ import {
   resolveShoppingList,
   shoppingListPaths,
   shoppingListsForPlan,
+  shoppingTestHooks,
 } from "../websites/recipe-website/editor/controller/curation/shopping";
 import {
   MAIN_SHOPPING_LIST,
@@ -105,9 +106,11 @@ beforeEach(async () => {
   ctx = { contentDirectory, author: AUTHOR };
   previousContentDirectory = process.env.CONTENT_DIRECTORY;
   process.env.CONTENT_DIRECTORY = contentDirectory;
+  shoppingTestHooks.host = () => "here";
 });
 
 afterEach(async () => {
+  shoppingTestHooks.host = undefined;
   await closeCachedEnvironments();
   if (previousContentDirectory === undefined) {
     delete process.env.CONTENT_DIRECTORY;
@@ -124,6 +127,7 @@ describe("a list's paths (Dd1)", () => {
       items: "shopping/items",
       layers: "shopping/layers",
       tidy: "shopping/tidy",
+      changed: "shopping/changed",
     });
   });
 
@@ -133,6 +137,7 @@ describe("a list's paths (Dd1)", () => {
       items: `shopping/lists/${id}/items`,
       layers: `shopping/lists/${id}/layers`,
       tidy: `shopping/lists/${id}/tidy`,
+      changed: `shopping/lists/${id}/changed`,
     });
     expect(SHOPPING_LISTS_DIRECTORY).toBe("shopping/lists");
   });
@@ -260,9 +265,12 @@ describe("saved lists in the seat", () => {
       'Update shopping list "Party": +Pancakes (3 items)',
     );
     expect(await headFiles()).toEqual(
-      added.added
-        .map((item) => `shopping/lists/${id}/items/${item.id}.json`)
-        .sort(),
+      [
+        ...added.added.map(
+          (item) => `shopping/lists/${id}/items/${item.id}.json`,
+        ),
+        `shopping/lists/${id}/changed/here.json`,
+      ].sort(),
     );
     /* The main list is as it was. */
     expect((await readShopping(ctx)).items).toEqual(mainBefore);

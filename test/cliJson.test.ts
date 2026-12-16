@@ -553,6 +553,23 @@ describe("the CLI as a process", () => {
         ],
       });
 
+      /* 64d (D2): a line with the id its device minted goes on once. */
+      const withId = [
+        "shopping",
+        "add",
+        "limes",
+        "--id",
+        "01KCCLI0000000000000000001",
+      ];
+      const first = await run(withId);
+      expect(first.exitCode).toBe(0);
+      expect(first.stdout).toMatch(/^Added 1 item; 3 items on the list/);
+      const again = await run([...withId, "--json"]);
+      expect(JSON.parse(again.stdout)).toMatchObject({
+        changed: false,
+        existing: ["01kccli0000000000000000001"],
+      });
+
       const checked = await run(["shopping", "check", "lemons", "--json"]);
       expect(checked.exitCode).toBe(0);
       expect(JSON.parse(checked.stdout).updated).toHaveLength(1);
@@ -583,7 +600,7 @@ describe("the CLI as a process", () => {
         "text",
         "view",
       ]);
-      expect(parsed.text).toBe("paper towels");
+      expect(parsed.text).toBe("limes\npaper towels");
 
       /* 50a: a change through the CLI, listed, then cleared with the list. */
       const ids = (parsed.items as { id: string; text: string }[])
@@ -615,7 +632,7 @@ describe("the CLI as a process", () => {
         /\[on\]\s+Rename paper towels? to kitchen roll\s+— you/,
       );
       const asWritten = await run(["shopping", "list", "--as-written"]);
-      expect(asWritten.stdout.trim()).toBe("paper towels");
+      expect(asWritten.stdout.trim()).toBe("limes\npaper towels");
 
       const refused = await run(["shopping", "clear", "--all", "--json"]);
       expect(refused.exitCode).not.toBe(0);
@@ -623,10 +640,10 @@ describe("the CLI as a process", () => {
 
       const cleared = await run(["shopping", "clear", "--all", "--yes"]);
       expect(cleared.exitCode).toBe(0);
-      expect(cleared.stdout.trim()).toBe("Cleared 2 items; 0 items left");
+      expect(cleared.stdout.trim()).toBe("Cleared 3 items; 0 items left");
     },
-    /* Ten CLI processes, each a `tsx` start. */
-    TIMEOUT * 3,
+    /* Twelve CLI processes, each a `tsx` start. */
+    TIMEOUT * 4,
   );
 
   /*

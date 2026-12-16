@@ -15,7 +15,7 @@ import {
   writeFile,
 } from "fs-extra";
 import { tmpdir } from "os";
-import { dirname, join, relative } from "path";
+import { basename, dirname, join, relative } from "path";
 import { fileURLToPath } from "url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -39,6 +39,9 @@ import {
   SHOPPING_RULES_DIRECTORY,
   SHOPPING_SETTINGS_FILE,
   shoppingTestHooks,
+  deviceTimeOnServer,
+  readChangeTimes,
+  resolveShoppingList,
   addShoppingLayer,
   readShoppingLayers,
   readShoppingRules,
@@ -106,11 +109,18 @@ beforeEach(async () => {
   ctx = { contentDirectory, author: AUTHOR };
   previousContentDirectory = process.env.CONTENT_DIRECTORY;
   process.env.CONTENT_DIRECTORY = contentDirectory;
+  /* 64d: each clone is its own host, as the workstation and the Pi are. */
+  shoppingTestHooks.host = (each) =>
+    each.contentDirectory === contentDirectory
+      ? "here"
+      : basename(each.contentDirectory);
 });
 
 afterEach(async () => {
   shoppingTestHooks.beforeFile = undefined;
   shoppingTestHooks.maxItems = undefined;
+  shoppingTestHooks.host = undefined;
+  shoppingTestHooks.now = undefined;
   commitTestHooks.beforeUpdateRef = undefined;
   await closeCachedEnvironments();
   if (previousContentDirectory === undefined) {
@@ -183,7 +193,11 @@ describe("addToShopping", () => {
     );
     const [head] = (await git.log()).all;
     expect((await filesIn(head.hash)).sort()).toEqual(
-      ids.map((id) => `shopping/items/${id}.json`).sort(),
+      [
+        ...ids.map((id) => `shopping/items/${id}.json`),
+        /* 64d: when each went on, in this host's own file. */
+        "shopping/changed/here.json",
+      ].sort(),
     );
     expect((await git.status()).isClean()).toBe(true);
 
@@ -722,6 +736,169 @@ describe("patchShopping", () => {
     await expect(patchShopping(ctx, {})).rejects.toMatchObject({
       code: "validation",
     });
+  });
+});
+
+describe("64d: offline changes — client ids and the newer change wins", () => {
+  /* The server's clock, moved by hand; the device's runs 10 minutes slow. */
+  let serverClock = Date.parse("2026-12-16T12:00:00Z");
+  const SLOW = 10 * 60_000;
+  const device = (serverMs: number) => serverMs - SLOW;
+  beforeEach(() => {
+    serverClock = Date.parse("2026-12-16T12:00:00Z");
+    shoppingTestHooks.now = () => serverClock;
+  });
+  const times = async () =>
+    readChangeTimes(ctx, await resolveShoppingList(ctx));
+
+  it("reads a device time on the server's clock by the request's sentAt, never in the future", () => {
+    const now = 1_000_000;
+    expect(deviceTimeOnServer(400_000, 500_000, now)).toBe(900_000);
+    expect(deviceTimeOnServer(400_000, undefined, now)).toBe(400_000);
+    expect(deviceTimeOnServer(600_000, 500_000, now)).toBe(now);
+  });
+
+  it("adds a line with the device's id once: a replay is reported as already there", async () => {
+    const id = "01kcdevice0000000000000001";
+    const first = await addToShopping(ctx, {
+      items: [{ id, text: "masa harina", at: device(serverClock) - 5000 }],
+      sentAt: device(serverClock),
+    });
+    expect(first.changed).toBe(true);
+    expect(first.added.map((item) => item.id)).toEqual([id]);
+    /* Stamped when it was made, on the server's clock: 5 s ago. */
+    expect((await times()).get(id)).toBe(serverClock - 5000);
+    const commits = (await messages()).length;
+
+    const replay = await addToShopping(ctx, {
+      items: [{ id, text: "masa harina" }, "limes"],
+    });
+    expect(replay.existing).toEqual([id]);
+    expect(replay.added.map((item) => item.text)).toEqual(["limes"]);
+    expect(replay.items.filter((item) => item.id === id)).toHaveLength(1);
+    expect((await messages()).length).toBe(commits + 1);
+
+    const again = await addToShopping(ctx, { items: [{ id, text: "x" }] });
+    expect(again).toMatchObject({ changed: false, existing: [id] });
+    expect((await messages()).length).toBe(commits + 1);
+  });
+
+  it("refuses a client id that could not name a file", async () => {
+    await expect(
+      addToShopping(ctx, { items: [{ id: "../../x", text: "eggs" }] }),
+    ).rejects.toMatchObject({ code: "validation" });
+  });
+
+  it("applies a queued change newer than the item's last, skips an older one, and a removal always wins", async () => {
+    const [eggs, milk, flour, salt] = (
+      await addToShopping(ctx, { items: ["eggs", "milk", "flour", "salt"] })
+    ).added;
+    const madeOffline = serverClock + 60_000;
+    /* Later, the CLI (or the agent) ticks milk and flour: no time of its own. */
+    serverClock += 120_000;
+    await patchShopping(ctx, { check: [milk.id, flour.id] });
+    serverClock += 120_000;
+
+    /* The phone comes back: what it did a minute after the add. */
+    const sentAt = device(serverClock);
+    const result = await patchShopping(ctx, {
+      ops: [
+        { kind: "check", id: eggs.id, at: device(madeOffline) },
+        { kind: "uncheck", id: milk.id, at: device(madeOffline) },
+        { kind: "remove", id: flour.id, at: device(madeOffline) },
+        {
+          kind: "check",
+          id: "01kcgone000000000000000000",
+          at: device(madeOffline),
+        },
+        { kind: "store", id: salt.id, store: null, at: device(madeOffline) },
+      ],
+      sentAt,
+    });
+    const byText = new Map(result.items.map((item) => [item.text, item]));
+    expect(byText.get("eggs")?.checked).toBe(true);
+    /* Milk was ticked after the phone's untick: the newer tick stays. */
+    expect(byText.get("milk")?.checked).toBe(true);
+    expect(result.skipped).toEqual([milk.id]);
+    /* Flour's tick was newer too, but a removal wins over everything. */
+    expect(byText.has("flour")).toBe(false);
+    expect(result.unknown).toEqual(["01kcgone000000000000000000"]);
+    /* Salt was on no store: nothing to change, so nothing skipped. */
+    expect(result.skipped).not.toContain(salt.id);
+    /* The tick applied is stamped with when it was made, not when it came. */
+    expect((await times()).get(eggs.id)).toBe(madeOffline);
+    expect((await times()).has(flour.id)).toBe(false);
+  });
+
+  it("orders a change against another host's time too", async () => {
+    const [bread] = (await addToShopping(ctx, { items: ["bread"] })).added;
+    shoppingTestHooks.host = () => "pi";
+    serverClock += 60_000;
+    await patchShopping(ctx, { check: [bread.id] });
+    shoppingTestHooks.host = () => "here";
+    const older = await patchShopping(ctx, {
+      ops: [{ kind: "uncheck", id: bread.id, at: serverClock - 30_000 }],
+      sentAt: serverClock,
+    });
+    expect(older.skipped).toEqual([bread.id]);
+    expect(older.changed).toBe(false);
+    const newer = await patchShopping(ctx, {
+      ops: [{ kind: "uncheck", id: bread.id, at: serverClock + 1 }],
+      sentAt: serverClock + 1,
+    });
+    expect(newer.skipped).toBeUndefined();
+    expect(newer.items[0].checked).toBeUndefined();
+    const files = await readdir(join(contentDirectory, "shopping", "changed"));
+    expect(files.sort()).toEqual(["here.json", "pi.json"]);
+  });
+
+  it("never brings back a removed item: a late replay of its add is named, not added", async () => {
+    const id = "01kcdevice0000000000000002";
+    await addToShopping(ctx, {
+      items: [{ id, text: "tortillas", at: serverClock }],
+      sentAt: serverClock,
+    });
+    serverClock += 60_000;
+    /* Removed elsewhere (Done shopping clears it with the ticked ones). */
+    await patchShopping(ctx, { check: [id] });
+    await clearShopping(ctx, {});
+    expect((await readShopping(ctx)).items).toEqual([]);
+    const commits = (await messages()).length;
+
+    /* The phone never heard its add land, and sends it again. */
+    const replay = await addToShopping(ctx, {
+      items: [{ id, text: "tortillas", at: serverClock - 60_000 }],
+      sentAt: serverClock,
+    });
+    expect(replay).toMatchObject({ changed: false, removedSince: [id] });
+    expect(replay.added).toEqual([]);
+    expect((await messages()).length).toBe(commits);
+
+    /* A queued tick for it is unknown: the item is gone. */
+    const tick = await patchShopping(ctx, {
+      ops: [{ kind: "check", id, at: serverClock }],
+      sentAt: serverClock,
+    });
+    expect(tick.unknown).toEqual([id]);
+
+    /* A removal is remembered 30 days, then forgotten. */
+    serverClock += 31 * 86_400_000;
+    const [later] = (await addToShopping(ctx, { items: ["salt"] })).added;
+    await patchShopping(ctx, { remove: [later.id] });
+    const file = JSON.parse(
+      await readFile(
+        join(contentDirectory, "shopping", "changed", "here.json"),
+        "utf8",
+      ),
+    ) as { changed: Record<string, string>; removed: Record<string, string> };
+    expect(Object.keys(file.removed)).toEqual([later.id]);
+    expect(file.changed).toEqual({});
+  });
+
+  it("refuses a store op without its store", async () => {
+    await expect(
+      patchShopping(ctx, { ops: [{ kind: "store", id: "x", at: 1 }] }),
+    ).rejects.toMatchObject({ code: "validation" });
   });
 });
 
@@ -1588,6 +1765,7 @@ describe("50a: this list's layers and the rules for every list", () => {
       [
         `shopping/items/${liquid.id}.json`,
         `shopping/layers/${one.id}.json`,
+        "shopping/changed/here.json",
       ].sort(),
     );
     const cleared = await clearShopping(ctx, { scope: "all" });

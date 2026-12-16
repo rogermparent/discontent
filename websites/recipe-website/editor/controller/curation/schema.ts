@@ -897,6 +897,28 @@ export const ShoppingListRefSchema = z
   });
 
 /**
+ * 64d: a time on a device's own clock, in ms since the epoch. A request that
+ * carries any also says `sentAt`, the device's clock as it sent it: the
+ * server reads each time as `at + (its now − sentAt)`, so a phone whose clock
+ * is wrong by a constant reads right (`deviceTimeOnServer`).
+ */
+const DeviceTimeSchema = z.number().int().min(0).max(8.64e15);
+
+/** 64d: an item id a device minted: a lowercase ULID, as the server's are. */
+export const ShoppingClientIdSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[0-9a-z]{10,64}$/, "An item id is 10–64 letters and digits");
+
+/** 64d (D2): a typed line with the id its device gave it. */
+const ShoppingClientLineSchema = z.strictObject({
+  id: ShoppingClientIdSchema,
+  text: ShoppingTextSchema,
+  at: DeviceTimeSchema.optional(),
+});
+
+/**
  * What to put on the list (epic 35, D7): a recipe's lines, a meal plan's
  * (nested plans included), or lines typed by hand — exactly one. `scale`
  * multiplies a recipe or a whole plan (`"2"`, `"1/2"`).
@@ -916,7 +938,19 @@ export const ShoppingAddSchema = z
     picks: z
       .record(z.string().min(1).max(200), z.string().min(1).max(200))
       .optional(),
-    items: z.array(ShoppingTextSchema).min(1).max(200).optional(),
+    /*
+     * 64d (D2): a line is its text, or `{id, text, at?}` — the id minted on
+     * the device (a lowercase ULID), so a replayed add cannot add it twice: an
+     * id already on the list is reported in `existing` and left as it is.
+     * `at` is when the device made the change, on its own clock (`sentAt`).
+     */
+    items: z
+      .array(z.union([ShoppingTextSchema, ShoppingClientLineSchema]))
+      .min(1)
+      .max(200)
+      .optional(),
+    /* 64d: the device's clock when it sent this, for its lines' `at`. */
+    sentAt: DeviceTimeSchema.optional(),
     /* 50d: the list to add to. */
     list: ShoppingListRefSchema.optional(),
   })
@@ -964,6 +998,30 @@ export const ShoppingSourceSchema = z
     },
   );
 
+/** 64d: what a queued change does to one item. */
+export const SHOPPING_OP_KINDS = [
+  "check",
+  "uncheck",
+  "need",
+  "unneed",
+  "remove",
+  "store",
+] as const;
+
+/** 64d: one change a device queued, with when it was made. */
+const ShoppingOpSchema = z
+  .strictObject({
+    kind: z.enum(SHOPPING_OP_KINDS),
+    id: z.string().trim().min(1).max(64),
+    at: DeviceTimeSchema,
+    /* `store`'s store id; `null` takes the item off any store. */
+    store: z.string().min(1).nullable().optional(),
+  })
+  .refine((op) => (op.kind === "store") === (op.store !== undefined), {
+    message: "`store` goes with kind `store`, and only there",
+    path: ["store"],
+  });
+
 /**
  * Changes to items already on the list, in one commit. Ids name items;
  * `names` ticks every unticked item of that ingredient ("I bought eggs") and
@@ -987,6 +1045,14 @@ export const ShoppingPatchSchema = z
         store: z.string().min(1).nullable(),
       })
       .optional(),
+    /*
+     * 64d: changes a device queued, each with when it was made (`at`, on the
+     * device's clock; `sentAt` says that clock's now). The newer change wins:
+     * one older than the item's last change (`changedAt`) is skipped and
+     * reported in `skipped`; a removal applies whenever it was made.
+     */
+    ops: z.array(ShoppingOpSchema).max(2000).optional(),
+    sentAt: DeviceTimeSchema.optional(),
     /* 50d: the list these items are on. */
     list: ShoppingListRefSchema.optional(),
   })
@@ -1000,7 +1066,8 @@ export const ShoppingPatchSchema = z
         (data.names?.length ?? 0) +
         (data.uncheckNames?.length ?? 0) +
         (data.removeSource ? 1 : 0) +
-        (data.set ? 1 : 0) >
+        (data.set ? 1 : 0) +
+        (data.ops?.length ?? 0) >
       0,
     { message: "Name at least one change", path: ["check"] },
   );

@@ -8,6 +8,14 @@
  * different ones, never touch the same file — and ticking the same item on
  * both writes the same bytes.
  *
+ * 64d: when each item last changed — the newer change wins over a change a
+ * device queued offline — and which items were removed lately (a removal
+ * beats everything, a replayed add included) are kept out of the item files
+ * for that reason, in one file per editor host and list,
+ * `changed/<host>.json` beside `items/` (`readShoppingChangeTimes`). A host
+ * writes only its own, so two hosts never touch the same file; a reader
+ * takes the latest time any host recorded.
+ *
  * **Not a content type**, like the inventory (`inventory.ts`): no config, no
  * index, no registry entry, so no rebuild and no export build ever sees it.
  * 49a adds `<content>/shopping/merges/<id>.json`: one file per merge
@@ -28,6 +36,7 @@
  * that changes nothing commits nothing.
  */
 import { readdir, readFile, rm } from "node:fs/promises";
+import { hostname } from "node:os";
 import path from "node:path";
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
@@ -213,6 +222,8 @@ export const SHOPPING_LIST_PATHS = {
   items: SHOPPING_ITEMS_DIRECTORY,
   layers: SHOPPING_LAYERS_DIRECTORY,
   tidy: SHOPPING_TIDY_DIRECTORY,
+  /* 64d: when each item last changed, one file per editor host. */
+  changed: path.join(SHOPPING_DIRECTORY, "changed"),
 } as const;
 /** 50d: the saved lists, one directory each, `<ulid>/`. */
 export const SHOPPING_LISTS_DIRECTORY = path.join(SHOPPING_DIRECTORY, "lists");
@@ -232,6 +243,7 @@ export function shoppingListPaths(id: string): ShoppingListPaths {
     items: path.join(base, "items"),
     layers: path.join(base, "layers"),
     tidy: path.join(base, "tidy"),
+    changed: path.join(base, "changed"),
   };
 }
 
@@ -283,7 +295,202 @@ export const MAX_SHOPPING_OVERRIDES = 1000;
 export const shoppingTestHooks: {
   beforeFile?: (relativePath: string, index: number) => Promise<void> | void;
   maxItems?: number;
+  /** 64d: the server's clock, for change times and a device's times. */
+  now?: () => number;
+  /** 64d: the host a change-times file is named for (two clones in one test). */
+  host?: (ctx: CurationContext) => string;
 } = {};
+
+/**
+ * 64d: this editor host's name for its change-times file: `RECIPE_HOST_ID`,
+ * else the machine's host name — lowercased, letters, digits and dashes.
+ */
+function changeHost(ctx: CurationContext): string {
+  const raw =
+    shoppingTestHooks.host?.(ctx) ||
+    process.env.RECIPE_HOST_ID ||
+    hostname() ||
+    "host";
+  return (
+    raw
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 64) || "host"
+  );
+}
+
+function changeFile(ctx: CurationContext, scope: ShoppingListScope): string {
+  return path.join(scope.paths.changed, `${changeHost(ctx)}.json`);
+}
+
+/**
+ * 64d: one host's change-times file: `changed`, item id → when it last
+ * changed (ISO), and `removed`, item id → when it was removed — kept
+ * `REMOVED_KEEP_DAYS` so a device replaying an add of an item removed since
+ * cannot bring it back (a removal beats everything).
+ */
+interface ChangeRecord {
+  changed: Record<string, string>;
+  removed: Record<string, string>;
+}
+
+/** 64d: how long a removal is remembered against a replayed add. */
+export const REMOVED_KEEP_DAYS = 30;
+
+function timesIn(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).filter(
+      (entry): entry is [string, string] =>
+        typeof entry[1] === "string" && Number.isFinite(Date.parse(entry[1])),
+    ),
+  );
+}
+
+/** 64d: one host's file as read. Missing or malformed reads as empty. */
+async function readChangeFile(file: string): Promise<ChangeRecord> {
+  try {
+    const parsed = JSON.parse(await readFile(file, "utf8")) as {
+      changed?: unknown;
+      removed?: unknown;
+    } | null;
+    return {
+      changed: timesIn(parsed?.changed),
+      removed: timesIn(parsed?.removed),
+    };
+  } catch {
+    return { changed: {}, removed: {} };
+  }
+}
+
+function serializeChangeRecord(record: ChangeRecord): string | null {
+  const sorted = (times: Record<string, string>) =>
+    Object.fromEntries(
+      Object.keys(times)
+        .sort()
+        .map((id) => [id, times[id]]),
+    );
+  if (
+    Object.keys(record.changed).length === 0 &&
+    Object.keys(record.removed).length === 0
+  ) {
+    return null;
+  }
+  return `${JSON.stringify(
+    { changed: sorted(record.changed), removed: sorted(record.removed) },
+    null,
+    2,
+  )}\n`;
+}
+
+/** 64d: what every host recorded about a list's items (ms), the latest each. */
+export interface ShoppingChangeTimes {
+  /**
+   * When each item last changed — added, ticked, unticked, flagged or moved
+   * to a store, by the page, the CLI or the agent. An item with no time has
+   * none recorded (written before 64d, or by a write that changes none of
+   * those, such as Refresh's words): any queued change is newer.
+   */
+  changed: Map<string, number>;
+  /** Items removed in the last `REMOVED_KEEP_DAYS`. */
+  removed: Map<string, number>;
+}
+
+/** 64d: the change times of a list, from every host's file. */
+export async function readShoppingChangeTimes(
+  ctx: CurationContext,
+  scope: ShoppingListScope,
+): Promise<ShoppingChangeTimes> {
+  const out: ShoppingChangeTimes = { changed: new Map(), removed: new Map() };
+  let names: string[];
+  try {
+    names = await readdir(absolute(ctx, scope.paths.changed));
+  } catch (error) {
+    if (isMissing(error)) return out;
+    throw error;
+  }
+  for (const name of names.sort()) {
+    if (!name.endsWith(".json")) continue;
+    const record = await readChangeFile(
+      absolute(ctx, path.join(scope.paths.changed, name)),
+    );
+    for (const key of ["changed", "removed"] as const) {
+      for (const [id, at] of Object.entries(record[key])) {
+        const ms = Date.parse(at);
+        if (ms > (out[key].get(id) ?? -Infinity)) out[key].set(id, ms);
+      }
+    }
+  }
+  return out;
+}
+
+/** 64d: when each item of the list last changed (ms); see `readShoppingChangeTimes`. */
+export async function readChangeTimes(
+  ctx: CurationContext,
+  scope: ShoppingListScope,
+): Promise<Map<string, number>> {
+  return (await readShoppingChangeTimes(ctx, scope)).changed;
+}
+
+/**
+ * 64d: this host's change-times file with `stamps` recorded and `removed`
+ * remembered (their change times dropped, removals older than
+ * `REMOVED_KEEP_DAYS` forgotten), as a step for `applyFiles`. `undefined`
+ * when the bytes would not change.
+ */
+async function changeStep(
+  ctx: CurationContext,
+  scope: ShoppingListScope,
+  stamps: ReadonlyMap<string, number>,
+  removed: readonly string[],
+): Promise<{ relative: string; bytes: string | null } | undefined> {
+  const relative = changeFile(ctx, scope);
+  const before = await readChangeFile(absolute(ctx, relative));
+  const now = serverNow();
+  const gone = new Set(removed);
+  const next: ChangeRecord = { changed: {}, removed: {} };
+  for (const [id, at] of Object.entries(before.changed)) {
+    if (!gone.has(id)) next.changed[id] = at;
+  }
+  for (const [id, ms] of stamps) {
+    if (!gone.has(id)) next.changed[id] = iso(ms);
+  }
+  const forget = now - REMOVED_KEEP_DAYS * 86_400_000;
+  for (const [id, at] of Object.entries(before.removed)) {
+    if (Date.parse(at) >= forget) next.removed[id] = at;
+  }
+  for (const id of gone) next.removed[id] = iso(now);
+  const bytes = serializeChangeRecord(next);
+  if (bytes === serializeChangeRecord(before)) return undefined;
+  return { relative, bytes };
+}
+
+/** 64d: the server's clock now (ms). */
+function serverNow(): number {
+  return (shoppingTestHooks.now ?? Date.now)();
+}
+
+/**
+ * 64d: a time a device stamped on its own clock (`at`), on the server's.
+ * The request says the device's clock as it was sent (`sentAt`); the
+ * difference from the server's now is the device's offset, latency included,
+ * so a phone whose clock is minutes off still orders its changes right
+ * against the others'. A time that would land in the future reads as now;
+ * without `sentAt` the time is taken as the server's.
+ */
+export function deviceTimeOnServer(
+  at: number,
+  sentAt: number | undefined,
+  now: number,
+): number {
+  const offset = sentAt === undefined ? 0 : now - sentAt;
+  return Math.min(at + offset, now);
+}
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString();
+}
 
 /** An item file's stem: a ULID, as this module writes it, or close enough. */
 const ITEM_FILE = /^([0-9a-z]{10,64})\.json$/i;
@@ -365,6 +572,16 @@ export interface ShoppingAddResult {
   /** A plan's cycles, each the path that closes it; skipped. */
   cycles?: string[][];
   warnings?: string[];
+  /**
+   * 64d (D2): device-minted ids already on the list — a replayed add —
+   * left as they are and not added again.
+   */
+  existing?: string[];
+  /**
+   * 64d: device-minted ids removed from the list since that device first
+   * added them (a replay that came late): a removal wins, so not added.
+   */
+  removedSince?: string[];
 }
 
 export interface ShoppingPatchResult {
@@ -378,6 +595,11 @@ export interface ShoppingPatchResult {
   unknown?: string[];
   /** Names that match no item on the list. */
   unmatched?: string[];
+  /**
+   * 64d: ids whose queued change (`ops`) was older than the item's last
+   * change, so not applied: the newer change won.
+   */
+  skipped?: string[];
   /** 50a: layers deleted with their last items (Da4). */
   removedLayers?: string[];
 }
@@ -891,9 +1113,23 @@ async function applyItems(
     write = [],
     remove = [],
     removeLayers = [],
-  }: { write?: ShoppingItem[]; remove?: string[]; removeLayers?: string[] },
+    stamps,
+  }: {
+    write?: ShoppingItem[];
+    remove?: string[];
+    removeLayers?: string[];
+    /**
+     * 64d: item id → when it changed (ms), for this host's change-times
+     * file. Every removal is remembered there too, stamped or not.
+     */
+    stamps?: ReadonlyMap<string, number>;
+  },
   message: string,
 ): Promise<boolean> {
+  const times =
+    (stamps && stamps.size > 0) || remove.length > 0
+      ? await changeStep(ctx, scope, stamps ?? new Map(), remove)
+      : undefined;
   return applyFiles(
     ctx,
     [
@@ -907,6 +1143,7 @@ async function applyItems(
         relative: layerFile(scope, id),
         bytes: null,
       })),
+      ...(times ? [times] : []),
     ],
     listSubject(scope, message),
   );
@@ -1117,12 +1354,16 @@ async function addLocked(
   /* Refuse mid-merge before any file is written (34-D6). */
   await assertNoMergeInProgress(ctx.contentDirectory);
   await assertListWritable(ctx, scope);
-  const { added, message, result, warnings } = await collectAdd(ctx, input);
-  const existing = (await itemsOf(ctx, scope)).length;
+  const before = await itemsOf(ctx, scope);
+  const { added, message, result, warnings, existing, removedSince, stamps } =
+    await collectAdd(ctx, input, {
+      present: new Set(before.map((item) => item.id)),
+      removed: (await readShoppingChangeTimes(ctx, scope)).removed,
+    });
   const cap = shoppingTestHooks.maxItems ?? MAX_SHOPPING_ITEMS;
-  if (existing + added.length > cap) {
+  if (before.length + added.length > cap) {
     throw new ValidationError(
-      `The list would hold ${existing + added.length} items; it holds at most ${cap}.${
+      `The list would hold ${before.length + added.length} items; it holds at most ${cap}.${
         added.some((item) => item.for?.length)
           ? " Sub-recipes went on as their own lines — turn off features.subRecipes to add them as written."
           : ""
@@ -1133,15 +1374,17 @@ async function addLocked(
   const changed = await applyItems(
     ctx,
     scope,
-    { write: added },
+    { write: added, stamps },
     `Update shopping list: ${message}`,
   );
   return {
     added,
-    items: await itemsOf(ctx, scope),
+    items: changed ? await itemsOf(ctx, scope) : before,
     changed,
     ...result,
     ...(warnings.length > 0 ? { warnings } : {}),
+    ...(existing.length > 0 ? { existing } : {}),
+    ...(removedSince.length > 0 ? { removedSince } : {}),
   };
 }
 
@@ -1153,12 +1396,29 @@ async function addLocked(
 async function collectAdd(
   ctx: CurationContext,
   input: Omit<ShoppingAddInput, "list">,
+  /**
+   * 64d: the ids on the list now, and those removed lately: a device-minted
+   * id among either is not added (again).
+   */
+  known: {
+    present: ReadonlySet<string>;
+    removed: ReadonlyMap<string, number>;
+  } = { present: new Set(), removed: new Map() },
 ): Promise<{
   added: ShoppingItem[];
   message: string;
   result: Partial<ShoppingAddResult>;
   warnings: string[];
+  existing: string[];
+  /** 64d: device-minted ids removed from the list since: not added again. */
+  removedSince: string[];
+  /** 64d: when each line went on (ms): now, or the device's time for it. */
+  stamps: Map<string, number>;
 }> {
+  const now = serverNow();
+  const existing: string[] = [];
+  const removedSince: string[] = [];
+  const stamps = new Map<string, number>();
   const scale = parseScale(input.scale);
   const factor = scale && !scale.equals(1) ? ` ×${scale.toFraction()}` : "";
 
@@ -1258,14 +1518,38 @@ async function collectAdd(
     }
     message = `+${root.name}${factor} (${count(added.length)})`;
   } else {
-    added = (input.items ?? []).map((text) =>
-      canonicalShoppingItem({ id: newId(), text, manual: true }),
-    );
+    const minted = new Set<string>();
+    added = (input.items ?? []).flatMap((line) => {
+      if (typeof line === "string") {
+        return [
+          canonicalShoppingItem({ id: newId(), text: line, manual: true }),
+        ];
+      }
+      /* 64d (D2): a replayed add, or the same line twice in one request. */
+      if (known.present.has(line.id) || minted.has(line.id)) {
+        if (!existing.includes(line.id)) existing.push(line.id);
+        return [];
+      }
+      /* 64d: removed since the device added it: the removal wins. */
+      if (known.removed.has(line.id)) {
+        if (!removedSince.includes(line.id)) removedSince.push(line.id);
+        return [];
+      }
+      minted.add(line.id);
+      if (line.at !== undefined) {
+        stamps.set(line.id, deviceTimeOnServer(line.at, input.sentAt, now));
+      }
+      return [
+        canonicalShoppingItem({ id: line.id, text: line.text, manual: true }),
+      ];
+    });
     /* As typed: `+eggs`, not the singular name key. */
     message = describe(added.map((item) => `+${clip(item.text.trim())}`));
   }
   warnings.push(...expansion.warnings);
-  return { added, message, result, warnings };
+  /* 64d: every new line is stamped with when it went on. */
+  for (const item of added) if (!stamps.has(item.id)) stamps.set(item.id, now);
+  return { added, message, result, warnings, existing, removedSince, stamps };
 }
 
 /**
@@ -1320,8 +1604,13 @@ async function patchLocked(
   const removed = new Set<string>();
   const unknown: string[] = [];
   const unmatched: string[] = [];
+  const skipped: string[] = [];
   /* Each part names the item it describes, so a net no-op drops out. */
   const parts: { id?: string; text: string }[] = [];
+  /* 64d: a change with no time of its own (the CLI, the agent) is made now. */
+  const now = serverNow();
+  const changedTimes = await readChangeTimes(ctx, scope);
+  const stamps = new Map<string, number>();
 
   const current = (item: ShoppingItem) => next.get(item.id) ?? item;
   const lookup = (ids: string[] | undefined): ShoppingItem[] =>
@@ -1337,10 +1626,13 @@ async function patchLocked(
     item: ShoppingItem,
     patch: Partial<ShoppingItem>,
     part: string,
+    at: number = now,
   ) => {
     const updated = canonicalShoppingItem({ ...item, ...patch });
     if (serializeItem(updated) === serializeItem(current(item))) return;
     next.set(item.id, updated);
+    /* 64d: when the change was made (the latest, if several). */
+    stamps.set(item.id, Math.max(at, stamps.get(item.id) ?? -Infinity));
     parts.push({ id: item.id, text: part });
   };
   /* 38d: an `OR:` item ticks with the line it folds into, as on the page. */
@@ -1406,7 +1698,63 @@ async function patchLocked(
     }
   }
 
-  for (const item of lookup(input.remove)) {
+  /*
+   * 64d: a device's queued changes, the newer change winning: one made
+   * before the item last changed (by anyone, anywhere) is skipped and
+   * reported — unless it changes nothing. A removal applies whenever it was
+   * made (below, with `remove`).
+   */
+  const queuedRemovals: string[] = [];
+  for (const op of input.ops ?? []) {
+    if (op.kind === "remove") {
+      queuedRemovals.push(op.id);
+      continue;
+    }
+    const [item] = lookup([op.id]);
+    if (!item) continue;
+    const patch: Partial<ShoppingItem> =
+      op.kind === "check"
+        ? { checked: true }
+        : op.kind === "uncheck"
+          ? { checked: false }
+          : op.kind === "need"
+            ? { need: true }
+            : op.kind === "unneed"
+              ? { need: false }
+              : { store: op.store ?? undefined };
+    if (op.kind === "store" && op.store) {
+      if (!settings.stores.some((known) => known.id === op.store)) {
+        /* A store deleted since the change was queued: nothing to move it to. */
+        if (!skipped.includes(item.id)) skipped.push(item.id);
+        continue;
+      }
+    }
+    const updated = canonicalShoppingItem({ ...item, ...patch });
+    if (serializeItem(updated) === serializeItem(item)) continue;
+    const at = deviceTimeOnServer(op.at, input.sentAt, now);
+    /* Against the time as stored: this call's own stamps do not count. */
+    if ((changedTimes.get(item.id) ?? -Infinity) > at) {
+      if (!skipped.includes(item.id)) skipped.push(item.id);
+      continue;
+    }
+    const label = labelOf(item);
+    change(
+      item,
+      patch,
+      op.kind === "check"
+        ? `✓${label}`
+        : op.kind === "uncheck"
+          ? `☐${label}`
+          : op.kind === "need"
+            ? `need:${label}`
+            : op.kind === "unneed"
+              ? `-need:${label}`
+              : `${label}→${op.store ?? "any store"}`,
+      at,
+    );
+  }
+
+  for (const item of lookup([...(input.remove ?? []), ...queuedRemovals])) {
     if (removed.has(item.id)) continue;
     removed.add(item.id);
     parts.push({ id: item.id, text: `−${labelOf(item)}` });
@@ -1455,7 +1803,16 @@ async function patchLocked(
   const changed = await applyItems(
     ctx,
     scope,
-    { write, remove: [...removed], removeLayers },
+    {
+      write,
+      remove: [...removed],
+      removeLayers,
+      stamps: new Map(
+        write.flatMap((item) =>
+          stamps.has(item.id) ? [[item.id, stamps.get(item.id)!]] : [],
+        ),
+      ),
+    },
     `Update shopping list: ${describe(
       parts
         .filter((part) => part.id === undefined || touched.has(part.id))
@@ -1469,6 +1826,9 @@ async function patchLocked(
     removed: [...removed],
     ...(unknown.length > 0 ? { unknown } : {}),
     ...(unmatched.length > 0 ? { unmatched } : {}),
+    ...(skipped.filter((id) => !removed.has(id)).length > 0
+      ? { skipped: skipped.filter((id) => !removed.has(id)) }
+      : {}),
     ...(changed && removeLayers.length > 0
       ? { removedLayers: removeLayers }
       : {}),
