@@ -129,8 +129,9 @@ describe("a kind's own weights in the table (a03)", () => {
     const before = recipeNutrition(recipe, { grams, nutrition: seed });
     const after = recipeNutrition(recipe, { grams, nutrition: table });
     expect(after.total.kcal).toBeGreaterThan(before.total.kcal);
+    /* Before: USDA's skin-on half breast, 145 g each (65d), not 174 g. */
     expect(after.total.protein / before.total.protein).toBeCloseTo(
-      400 / 348,
+      400 / 290,
       1,
     );
   });
@@ -484,12 +485,14 @@ describe("setNutritionKindWeights (a03's writes)", () => {
     expect(chicken.kinds.find((kind) => kind.id === "with skin")).toEqual({
       id: "with skin",
       label: "With skin",
+      /* 65d: USDA's own skin-on half breast, marked as built in from it. */
       pieces: [
-        { word: "breast", today: 174 },
+        { word: "breast", today: 145, usda: true },
         { word: "piece", today: 272 },
         { word: "package", today: 926 },
       ],
       cup: {},
+      usda: "SR Legacy 171474, ½ breast, bone removed",
     });
     const eggs = rows.find((row) => row.name === "egg")!;
     expect(eggs.kinds.find((kind) => kind.id === "medium")).toEqual({
@@ -513,11 +516,13 @@ describe("setNutritionKindWeights (a03's writes)", () => {
      * grams-bank 227 g. */
     expect(milk.kinds.find((kind) => kind.id === "skim")!.cup).toEqual({
       today: 245,
+      usda: 245,
     });
     expect(counted(seed, ["1 cup skim milk"])[0].grams).toBe(245);
     const cheese = rows.find((row) => row.name === "cream cheese")!;
     expect(cheese.kinds.find((kind) => kind.id === "fat free")!.cup).toEqual({
       today: 288,
+      usda: 288,
     });
   });
 
