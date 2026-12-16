@@ -76,8 +76,13 @@ async function ask(text: string) {
   });
 }
 
+/* 65e: the landing also reads `/api/agent/waiting`; only the starts count. */
+function starts(fetchMock: ReturnType<typeof stubStart>) {
+  return fetchMock.mock.calls.filter(([input]) => input === "/api/agent");
+}
+
 function sentBody(fetchMock: ReturnType<typeof stubStart>, index = 0) {
-  const init = fetchMock.mock.calls[index][1];
+  const init = starts(fetchMock)[index][1];
   return JSON.parse(String(init?.body));
 }
 
@@ -89,7 +94,7 @@ describe("the newer web tools toggle (46d)", () => {
     expect(box.getAttribute("aria-checked")).toBe("false");
 
     await ask("find two cookies I don't have yet");
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/agent");
+    expect(starts(fetchMock)).toHaveLength(1);
     /* 48b: the page's runs hold their writes for review. */
     expect(sentBody(fetchMock)).toEqual({
       prompt: "find two cookies I don't have yet",
