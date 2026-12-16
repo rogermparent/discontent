@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <style>.tile{fill:#b14700}.mark{stroke:#fffbf4}@media (prefers-color-scheme:dark){.tile{fill:#e87f25}.mark{stroke:#211208}}</style>
+  <rect class="tile" width="24" height="24" rx="4.8"/>
+  <g class="mark" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(12 12) scale(0.88) translate(-12 -12)"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8"/><path d="M8 12h6"/><path d="m8 16.5 1.6 1.6 3.2-3.2"/></g>
+</svg>

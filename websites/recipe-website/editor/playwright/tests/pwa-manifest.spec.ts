@@ -78,4 +78,27 @@ test.describe("Installable app (64a)", () => {
     ).toHaveAttribute("content", /^#[0-9a-f]{6}$/);
     await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveCount(1);
   });
+
+  test("the head links the Ledger card tab and touch icons (64a2)", async ({
+    page,
+    request,
+  }) => {
+    await page.goto("/");
+    const svgIcon = page.locator('link[rel="icon"][type="image/svg+xml"]');
+    await expect(svgIcon).toHaveCount(1);
+    const icoIcon = page.locator('link[rel="icon"][href^="/favicon.ico"]');
+    await expect(icoIcon).toHaveCount(1);
+    const touch = page.locator('link[rel="apple-touch-icon"]');
+
+    for (const [link, type] of [
+      [svgIcon, "image/svg+xml"],
+      [icoIcon, "image/x-icon"],
+      [touch, "image/png"],
+    ] as const) {
+      const href = await link.getAttribute("href");
+      const response = await request.get(href!);
+      expect(response.ok(), href!).toBe(true);
+      expect(response.headers()["content-type"], href!).toContain(type);
+    }
+  });
 });

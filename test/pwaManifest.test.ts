@@ -97,3 +97,53 @@ describe("manifest", () => {
     }
   });
 });
+
+/*
+ * 64a2: the "Ledger card" logo. The files Next links from the head by
+ * convention (favicon.ico, icon.svg, apple-icon.png) and the generator's
+ * legibility rule.
+ */
+describe("the Ledger card icons (64a2)", () => {
+  const appFile = (name: string) =>
+    readFileSync(path.join(EDITOR, "src/app", name));
+
+  it("favicon.ico holds 16, 32 and 48 px PNG entries", () => {
+    const ico = appFile("favicon.ico");
+    expect(ico.readUInt16LE(2)).toBe(1); // an icon, not a cursor
+    const sizes: number[] = [];
+    for (let i = 0; i < ico.readUInt16LE(4); i++) {
+      const at = 6 + 16 * i;
+      const offset = ico.readUInt32LE(at + 12);
+      const png = ico.subarray(offset, offset + ico.readUInt32LE(at + 8));
+      expect(png.subarray(1, 4).toString()).toBe("PNG");
+      expect(png.readUInt32BE(16)).toBe(ico.readUInt8(at));
+      sizes.push(ico.readUInt8(at));
+    }
+    expect(sizes).toEqual([16, 32, 48]);
+  });
+
+  it("icon.svg is the light tile, and the dark one by media query", () => {
+    const svg = appFile("icon.svg").toString();
+    expect(svg).toContain(".tile{fill:#b14700}");
+    expect(svg).toContain(".mark{stroke:#fffbf4}");
+    expect(svg).toMatch(
+      /@media \(prefers-color-scheme:dark\)\{\.tile\{fill:#e87f25\}\.mark\{stroke:#211208\}\}/,
+    );
+    expect(svg).toContain('stroke-width="2.4"');
+  });
+
+  it("apple-icon.png is 180 px", () => {
+    const png = appFile("apple-icon.png");
+    expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`).toBe("180x180");
+  });
+
+  it("draws the mark at stroke 2.4 at 32 px and below, 2 above", async () => {
+    const { iconSvg } =
+      await import("../websites/recipe-website/editor/scripts/generate-pwa-icons");
+    const layout = { radius: 0, markShare: 0.5 };
+    expect(iconSvg(16, layout)).toContain('stroke-width="2.4"');
+    expect(iconSvg(32, layout)).toContain('stroke-width="2.4"');
+    expect(iconSvg(48, layout)).toContain('stroke-width="2"');
+    expect(iconSvg(512, layout)).toContain('stroke-width="2"');
+  });
+});

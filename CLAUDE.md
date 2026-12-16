@@ -521,8 +521,8 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/agent-epic-64.md` — epic 64, the editor as
   an installed app (PWA) from the LAN HTTPS address, Roger's eight decisions
   (D1–D8) and the phases:
-  - installable: the manifest, placeholder icons, theme colours, edge to
-    edge (64a ✅);
+  - installable: the manifest, theme colours, edge to edge (64a ✅), with
+    Roger's "Ledger card" logo as every icon (64a2 ✅);
   - a hand-written service worker that never serves a stale editor page
     (64b);
   - saved recipes offline (64c);
