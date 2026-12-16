@@ -335,9 +335,12 @@ the "one last reinstall", and only for a shortcut.
   replays the journal at the next load. Ticks left under the old
   `localStorage` keys are taken up once and cleared. Other tabs hear of a
   write on a `BroadcastChannel` and read the store again.
-- **The list offline (D6):** the page stamps `servedAt`; a page served from
-  the worker's cache is older than the list the device kept, and the kept
-  list is shown, with the outbox over it. Only the current list is kept.
+- **The list offline (D6):** the page stamps `servedAt` (the server's
+  clock), and the kept list records the newest `servedAt` the device has
+  shown. A page no newer than that is a copy the worker served from its
+  cache, so the kept list — every answer since — is shown, with the outbox
+  over it. Both times are the server's: a phone's wrong clock cannot pick
+  the wrong one. Only the current list is kept.
 - **"Couldn't apply":** `skipped` (a newer change elsewhere won),
   `unknown` (the line is gone; not for a removal) and `removedSince` (an add
   of a line removed since) are named in one dismissible line, e.g.

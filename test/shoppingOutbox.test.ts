@@ -17,6 +17,7 @@ import {
   type OutboxSnapshot,
 } from "recipe-website-common/util/shoppingOutbox";
 import { FLUSH_DELAY_MS } from "recipe-website-common/util/shoppingTickQueue";
+import { keptListIsNewer } from "recipe-website-common/util/shoppingOfflineDb";
 import type { ShoppingItem } from "recipe-website-common/util/shoppingTypes";
 
 interface Call {
@@ -197,6 +198,17 @@ describe("queueOps and applyOps", () => {
     expect(typedLines({ items: ["eggs", "milk"] })).toEqual(["eggs", "milk"]);
     expect(typedLines({ recipe: "pancakes" })).toBeUndefined();
     expect(typedLines({ items: ["eggs"], list: "x" })).toBeUndefined();
+  });
+
+  it("shows the kept list over a page no newer than the newest seen (the server's clock)", () => {
+    const kept = { pageServedAt: 5_000 };
+    /* The worker's old copy, or the very page last seen: the kept list. */
+    expect(keptListIsNewer(4_000, kept)).toBe(true);
+    expect(keptListIsNewer(5_000, kept)).toBe(true);
+    /* A page rendered since: the server's list. */
+    expect(keptListIsNewer(5_001, kept)).toBe(false);
+    expect(keptListIsNewer(undefined, kept)).toBe(false);
+    expect(keptListIsNewer(4_000, undefined)).toBe(false);
   });
 
   it("words the couldn't-apply note", () => {

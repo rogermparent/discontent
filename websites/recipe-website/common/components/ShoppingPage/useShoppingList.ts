@@ -25,6 +25,7 @@ import {
 } from "../../util/shoppingOutbox";
 import {
   indexedDbOutboxStore,
+  keptListIsNewer,
   outboxChannel,
   readListSnapshot,
   saveListSnapshot,
@@ -85,9 +86,10 @@ export interface ShoppingListState {
    */
   grams?: GramsBankEntry[];
   /**
-   * 64d: when the server read this (ms). A page served from the service
-   * worker's cache offline is older than the list this device kept, and the
-   * kept one is shown.
+   * 64d: when the server rendered the page (ms, the server's clock). A page
+   * the service worker serves from its cache offline is no newer than the
+   * newest page this device has seen, and the list the device kept since is
+   * shown instead.
    */
   servedAt?: number;
 }
@@ -289,7 +291,10 @@ const NO_RULES: ShoppingRule[] = [];
  */
 export const CLEAR_UNDO_MS = 8000;
 
-/** 64d: when the list on screen was read from the server (ms). */
+/**
+ * 64d: the newest `servedAt` of a page this device has shown — the server's
+ * clock, so it compares with another page's and never with the device's.
+ */
 class ServedAt {
   constructor(private time: number) {}
   set(time: number): void {
@@ -390,7 +395,7 @@ export function useShoppingList({
    * the reason `WriteCounter` is one.
    */
   const [labels] = useState(() => ({ byId: new Map<string, string>() }));
-  /* 64d: when the list on screen was read from the server (ms). */
+  /* 64d: the newest page this device has shown (the server's clock). */
   const [served] = useState(() => new ServedAt(initial.servedAt ?? 0));
   const [ticks] = useState(
     () =>
@@ -407,16 +412,17 @@ export function useShoppingList({
         clearLegacy: () => clearLegacyTicks(listId),
         onItems: (answer) => {
           writes.bump();
-          served.set(Date.now());
           setState((current) => withItems(current, answer));
         },
         onChange: setSync,
       }),
   );
   /*
-   * 64d: the list this device kept, when it is newer than the page's (the
-   * page came from the service worker's cache, offline) — then, from that
-   * check on, every list the server answers is kept for the next time.
+   * 64d: the list this device kept, when the page is no newer than the
+   * newest page the device has already shown — the service worker served it
+   * from its cache, offline, and the kept list has every answer since. Both
+   * times are the server's, so a phone's wrong clock cannot pick the wrong
+   * one. From that check on, the list is kept as it changes.
    */
   const [kept, setKept] = useState(false);
   useEffect(() => {
@@ -426,25 +432,26 @@ export function useShoppingList({
       if (!live) return;
       if (
         snapshot &&
-        snapshot.savedAt > served.at &&
+        keptListIsNewer(initial.servedAt, snapshot) &&
         writes.value === started
       ) {
-        served.set(snapshot.savedAt);
         setState(snapshot.state);
       }
+      served.set(Math.max(served.at, snapshot?.pageServedAt ?? 0));
       setKept(true);
     });
     return () => {
       live = false;
     };
-  }, [listId, writes, served]);
+  }, [listId, writes, served, initial.servedAt]);
   useEffect(() => {
     for (const item of state.items) labels.byId.set(item.id, item.text);
     if (!kept) return;
     void saveListSnapshot({
       id: listId,
-      savedAt: served.at || Date.now(),
-      state: { ...state, servedAt: served.at || Date.now() },
+      savedAt: Date.now(),
+      pageServedAt: served.at,
+      state,
     });
   }, [state, kept, listId, labels, served]);
 
@@ -458,12 +465,11 @@ export function useShoppingList({
     try {
       const result = await actions.load();
       if (isActionError(result) || writes.value !== started) return;
-      served.set(Date.now());
       setState(result);
     } catch {
       /* Offline: keep showing what we have; the next visit reads again. */
     }
-  }, [actions, writes, served]);
+  }, [actions, writes]);
   const reloadRef = useRef(reload);
   useEffect(() => {
     reloadRef.current = reload;

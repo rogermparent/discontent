@@ -217,9 +217,30 @@ export function outboxChannel():
 
 export interface ListSnapshot<T> {
   id: string;
-  /** When this device read it from the server (its own clock, ms). */
+  /** When this device kept it (its own clock, ms): for a person, not a rule. */
   savedAt: number;
+  /**
+   * The newest page's `servedAt` this device had shown (the server's clock):
+   * a page no newer than this is an old copy, and this list is newer.
+   */
+  pageServedAt: number;
   state: T;
+}
+
+/**
+ * Whether the kept list is newer than a page's own (its `servedAt`): the page
+ * is no newer than the newest page the device has shown, so it is an old copy
+ * the worker served from its cache. Both are the server's clock.
+ */
+export function keptListIsNewer(
+  pageServedAt: number | undefined,
+  kept: { pageServedAt: number } | undefined,
+): boolean {
+  return (
+    kept !== undefined &&
+    pageServedAt !== undefined &&
+    pageServedAt <= kept.pageServedAt
+  );
 }
 
 export async function readListSnapshot<T>(
