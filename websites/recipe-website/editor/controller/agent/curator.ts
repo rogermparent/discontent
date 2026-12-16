@@ -319,8 +319,16 @@ function specOf(meta: JobMeta): { prompt?: string; continues?: string } {
 export async function listCuratorRuns({
   dir = jobsDirectory(),
   limit = 20,
-}: { dir?: string; limit?: number } = {}): Promise<CuratorRunRow[]> {
-  const agents = (await listJobs(dir)).filter((meta) => meta.kind === "agent");
+  jobs,
+}: {
+  dir?: string;
+  limit?: number;
+  /** 65e: every job's record, when the caller has read them already. */
+  jobs?: readonly JobMeta[];
+} = {}): Promise<CuratorRunRow[]> {
+  const agents = (jobs ?? (await listJobs(dir))).filter(
+    (meta) => meta.kind === "agent",
+  );
   const continued = new Set(
     agents.flatMap((meta) => {
       const { continues } = specOf(meta);
