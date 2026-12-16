@@ -29,6 +29,7 @@ import {
 } from "recipe-editor/controller/llm/importModelSetting";
 import { dollarText } from "recipe-editor/controller/llm/cost";
 import { claudeSpend } from "recipe-editor/controller/jobs/views";
+import { monthSpendWords } from "recipe-editor/controller/jobs/monthSpendWords";
 import { ImportModelSetting } from "./ImportModelSetting";
 
 export default async function ToolsPage() {
@@ -69,8 +70,15 @@ export default async function ToolsPage() {
             description="Which model reads a page with no recipe data, pasted text, a video and photos. Auto uses the local model while the GPU is free and Claude when it's busy: a transcription running, the model sitting partly on the CPU, or a wait in the GPU queue past about 30 seconds. Each import can still pick its own."
           >
             <ImportModelSetting models={models} initial={importModel} />
+            {/* 65d: the month's running total, which outlives the jobs. */}
             <p
               className="mt-3 text-sm text-muted-foreground"
+              data-testid="claude-spend-month"
+            >
+              {monthSpendWords(spend.month)}
+            </p>
+            <p
+              className="mt-1 text-sm text-muted-foreground"
               data-testid="claude-spend"
             >
               {spend.usd > 0
