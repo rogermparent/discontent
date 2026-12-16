@@ -20,6 +20,22 @@
  * a plan's kind-of-dish wishes; and `fresh` for fish and seafood, which a
  * plan cooks for one meal.
  *
+ * **Servings and the page's label** (65c, Roger's f06 and f07). A recipe
+ * with no yield gets its servings worked out from its calories at ~550 a
+ * main (`servingsOf`), so a light main always reads as one dinner's share
+ * and is cooked ×4 for two people's two meals. When its source page gave a
+ * label of at least `PAGE_SERVING_KCAL_MIN` kcal a serving (under it, a
+ * page's "serving" is a piece — a dumpling, a kofta), its counted calories
+ * are divided by the page's instead (`pageServings`). And a dish whose
+ * own count comes to under `UNDER_WEIGHED_SHARE` of the page's calories a
+ * serving, on the recipe's own yield, counts by the page's label
+ * (`pageLabel`): the nutrients the page states, the worked-out ones for
+ * the rest. Both are said in the plan's notes (58c: never silently).
+ *
+ * **Starch** (65c): a side of rice, potatoes, bread, pasta, noodles or
+ * grains (its tags or its name), which a light main may take beside its
+ * side (`PoolDish.starch`).
+ *
  * **Batch** (De14): a breakfast or snack whose recipe makes at least
  * `BATCH_SERVINGS_MIN` servings, or is a bread (muffins, loaves, scones),
  * keeps for days: the planner may make it once for the same meal on the
@@ -32,8 +48,10 @@ import { isDrinkRecipe } from "./drinkCount";
 import { fold } from "./fold";
 import { stripMarkup } from "./ingredientNames";
 import { recipeNutrition, type NutritionTables } from "./nutrition";
+import { NUTRIENTS } from "./nutritionBank";
 import {
   PLAN_COVERAGE_MIN,
+  type PlanNutrient,
   type PlanNutrients,
   type PlanRole,
   type PoolDish,
@@ -43,6 +61,46 @@ import { subRecipeLink } from "./shoppingLines";
 
 /** A breakfast or snack making this many servings is a batch cook (De14). */
 export const BATCH_SERVINGS_MIN = 6;
+
+/**
+ * 65c (f06): a page's serving under this many kcal is a piece (a dumpling,
+ * a kofta, a slice of a sheet pizza), not a serving to divide a recipe by.
+ */
+export const PAGE_SERVING_KCAL_MIN = 150;
+
+/**
+ * 65c (f07): a dish whose worked-out calories a serving are under this
+ * share of its page label's is under-weighed: it counts by the page's
+ * label (mujadara: 127 against 386 kcal).
+ */
+export const UNDER_WEIGHED_SHARE = 0.5;
+
+/** 65c: a side that is a starch, by its tags. */
+const STARCH_TAGS = new Set([
+  "potatoes",
+  "potato",
+  "rice",
+  "pasta",
+  "noodles",
+  "bread",
+  "grains",
+  "stuffing",
+]);
+
+/** 65c: a side that is a starch, by its name. */
+const STARCH_NAME =
+  /\b(?:rice|potato(?:es)?|mash(?:ed)?|fries|hash ?browns?|cornbread|bread(?:sticks)?|biscuits?|rolls?|stuffing|dressing|pasta|noodles?|orzo|couscous|quinoa|polenta|grits|farro|bulgur|barley|mac(?:aroni)? and cheese|jonnycakes?|tostones|plantains?|pancakes|gnocchi|risotto|pilaf|tortillas?)\b/;
+
+/** 65c: is a side a starch — rice, potatoes, bread, pasta, grains (by tag or name)? */
+export function isStarch(
+  name: string,
+  tags: readonly string[] | undefined,
+): boolean {
+  if ((tags ?? []).some((tag) => STARCH_TAGS.has(tag.toLowerCase()))) {
+    return true;
+  }
+  return STARCH_NAME.test(fold(name).replace(/[^a-z0-9]+/g, " "));
+}
 
 /**
  * A component the pool checks every line for: its slug, and the names a
@@ -167,10 +225,41 @@ export function planPoolDish(
     .map((component) => component.slug);
   if (roles.length === 0 && !isComponent && uses.length === 0) return undefined;
   const label = recipeNutrition(recipe, tables);
-  const per: PlanNutrients = { ...label.exact.perServing };
-  const counted =
+  let per: PlanNutrients = { ...label.exact.perServing };
+  let counted =
     label.coverage.counted > 0 && label.coverage.byWeight >= PLAN_COVERAGE_MIN;
-  const servings = label.servings.count;
+  let servings = label.servings.count;
+  const page = recipe.nutrition?.perServing;
+  const pageKcal = page?.kcal !== undefined && page.kcal > 0 ? page.kcal : 0;
+  const total = label.exact.total.kcal ?? 0;
+  let pageServings: PoolDish["pageServings"];
+  let pageLabel: PoolDish["pageLabel"];
+  if (label.servings.estimate && counted && pageKcal >= PAGE_SERVING_KCAL_MIN) {
+    /* f06: no yield — the page's serving, not ~550 a main. */
+    const count = Math.round(total / pageKcal);
+    if (count >= 1 && count !== servings) {
+      pageServings = { from: servings, page: pageKcal };
+      per = dividedBy(label.exact.total, count);
+      servings = count;
+    }
+  } else if (
+    !label.servings.estimate &&
+    page &&
+    pageKcal > 0 &&
+    (per.kcal ?? 0) < UNDER_WEIGHED_SHARE * pageKcal
+  ) {
+    /* f07: under-weighed on the recipe's own yield — the page's label. */
+    pageLabel = { weighed: per.kcal ?? 0, page: pageKcal };
+    const fromPage: PlanNutrients = {};
+    for (const key of NUTRIENTS) {
+      const value = page[key];
+      if (typeof value === "number" && Number.isFinite(value)) {
+        fromPage[key] = value;
+      }
+    }
+    per = { ...per, ...fromPage };
+    counted = true;
+  }
   const kinds = dishKinds(recipe);
   const batch =
     (roles.includes("breakfast") || roles.includes("snack")) &&
@@ -191,5 +280,22 @@ export function planPoolDish(
       : {}),
     ...(kinds.length > 0 ? { kinds } : {}),
     ...(cooksFresh(recipe.tags) ? { fresh: true as const } : {}),
+    ...(roles.includes("side") && isStarch(recipe.name, recipe.tags)
+      ? { starch: true as const }
+      : {}),
+    ...(pageServings ? { pageServings } : {}),
+    ...(pageLabel ? { pageLabel } : {}),
   };
+}
+
+/** A whole recipe's nutrients over `count` servings. */
+function dividedBy(total: PlanNutrients, count: number): PlanNutrients {
+  const out: PlanNutrients = {};
+  for (const [key, value] of Object.entries(total) as [
+    PlanNutrient,
+    number,
+  ][]) {
+    out[key] = value / count;
+  }
+  return out;
 }

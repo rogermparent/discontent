@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 import {
   BATCH_DAYS_MAX,
   BIG_COOK_MEALS_MAX,
+  COOK_SCALE_MAX,
+  LIGHT_MAIN_KCAL,
   DINNER_MEALS_MAX,
   MEALS_PER_COOK_DEFAULT,
   MEALS_PER_COOK_MAX,
@@ -20,6 +22,7 @@ import {
   mealsPerCookOf,
   planDays,
   sameDish,
+  scaleCap,
   slotRoles,
   dayDate,
   type DaysInput,
@@ -27,9 +30,15 @@ import {
   type PoolDish,
 } from "../websites/recipe-website/common/util/planDays";
 import {
+  PAGE_SERVING_KCAL_MIN,
+  UNDER_WEIGHED_SHARE,
+  isStarch,
   lineUsesDish,
+  planPoolDish,
   planRoles,
 } from "../websites/recipe-website/common/util/planPool";
+import { gramsTableOf } from "../websites/recipe-website/common/util/gramsBank";
+import { nutritionTableOfBank } from "../websites/recipe-website/common/util/nutritionBank";
 import {
   isLeftoverRow,
   planLinkProblem,
@@ -1295,5 +1304,270 @@ describe("planDays (60a)", () => {
     expect(planDays(input, [dish("soup", ["dinner"], 510, 20)]).unmet).toEqual([
       "“dinners with 600–800 calories” (nice to have) isn't met at Mon dinner (510 kcal, 90 kcal under).",
     ]);
+  });
+});
+
+describe("planDays (65c)", () => {
+  const share = {
+    id: "w1",
+    text: "dinners with 600–800 calories",
+    nutrient: "kcal" as const,
+    min: 600,
+    max: 800,
+    per: "meal" as const,
+    meal: "dinner",
+    kind: "nice" as const,
+  };
+  const dinners = {
+    ...WEEK,
+    days: 5,
+    slots: ["dinner"],
+    people: 2,
+    leftovers: false,
+    targets: [share],
+  };
+  const kcalOf = (pool: readonly PoolDish[], slug: string) =>
+    pool.find((each) => each.slug === slug)?.per.kcal ?? 0;
+  /** Light mains, salads and starches, all counted. */
+  const lightPool = (starch = true): PoolDish[] => [
+    ...Array.from({ length: 6 }, (_, i) =>
+      dish(`light-${i}`, ["dinner"], 300 + i * 5, 20),
+    ),
+    ...Array.from({ length: 6 }, (_, i) =>
+      dish(`salad-${i}`, ["side"], 140 + i * 5, 3),
+    ),
+    ...Array.from({ length: 5 }, (_, i) =>
+      dish(
+        `rice-${i}`,
+        ["side"],
+        200 + i * 5,
+        4,
+        starch ? { starch: true } : {},
+      ),
+    ),
+  ];
+
+  it("caps a cook's scale at about twice its servings per eater, one meal always (f06)", () => {
+    expect(COOK_SCALE_MAX).toBe(2);
+    /* A recipe for 1, two eating: one meal (scale 2), never two (scale 4). */
+    expect(scaleCap({ people: 2 }, { servings: 1 })).toBe(1);
+    /* For 3: two meals' four portions are scale 4/3, three meals' six scale 2. */
+    expect(scaleCap({ people: 2 }, { servings: 3 })).toBe(3);
+    expect(scaleCap({ people: 1 }, { servings: 1 })).toBe(2);
+    /* Six eating from a recipe for 2: still a meal. */
+    expect(scaleCap({ people: 6 }, { servings: 2 })).toBe(1);
+    expect(scaleCap({ people: 2 }, undefined)).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it("never cooks a recipe for 1 for two people's two meals (f06, the dandelion greens)", () => {
+    const pool = Array.from({ length: 3 }, (_, i) =>
+      dish(`skillet-${i}`, ["dinner"], 650, 30, { servings: 1 }),
+    );
+    const input = { ...dinners, leftovers: true, targets: [] };
+    const plan = planDays(input, pool);
+    for (const cook of plan.cooks) {
+      expect(cook.meals, cook.name).toBe(1);
+      expect(cook.portions).toBeLessThanOrEqual(COOK_SCALE_MAX * 1);
+    }
+    /* A recipe for 3 may still feed two meals (scale 4/3). */
+    const three = planDays(
+      input,
+      pool.map((each) => ({ ...each, servings: 3 })),
+    );
+    expect(Math.max(...three.cooks.map((cook) => cook.meals))).toBe(2);
+  });
+
+  it("gives a light main a side and a starch to reach the share, never a bigger cook (f06)", () => {
+    const pool = lightPool();
+    const plan = planDays(dinners, pool);
+    for (const day of plan.days) {
+      const dishes = day.meals[0].dishes;
+      expect(
+        dishes.map((each) => each.part),
+        day.weekday,
+      ).toEqual(["main", "side", "side"]);
+      expect(dishes.some((each) => each.slug.startsWith("rice-"))).toBe(true);
+      const kcal = dishes.reduce(
+        (sum, each) => sum + kcalOf(pool, each.slug),
+        0,
+      );
+      expect(kcal).toBeGreaterThanOrEqual(600);
+      expect(kcal).toBeLessThanOrEqual(800);
+    }
+    expect(plan.unmet).toBeUndefined();
+    /* Without a starch in the pool: a side alone, as before. */
+    const before = planDays(dinners, lightPool(false));
+    for (const day of before.days) {
+      expect(day.meals[0].dishes.length).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it("puts a starch only beside a light main (f06)", () => {
+    const pool = [
+      ...Array.from({ length: 6 }, (_, i) =>
+        dish(`roast-${i}`, ["dinner"], 520 + i * 5, 40),
+      ),
+      ...lightPool().filter((each) => !each.slug.startsWith("light-")),
+    ];
+    expect(LIGHT_MAIN_KCAL).toBeLessThanOrEqual(520);
+    const plan = planDays(dinners, pool);
+    for (const day of plan.days) {
+      /* A rice may be its one side, never a second beside a roast. */
+      expect(day.meals[0].dishes.length, day.weekday).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it("keeps a starch in a follow-up's pinned meal", () => {
+    const pool = lightPool();
+    const plan = planDays(
+      {
+        ...dinners,
+        days: 1,
+        pinned: [
+          {
+            day: 1,
+            meal: "dinner",
+            main: { cook: "light-0" },
+            side: "salad-0",
+            starch: "rice-0",
+          },
+        ],
+      },
+      pool,
+    );
+    expect(plan.days[0].meals[0].dishes.map((each) => each.slug)).toEqual([
+      "light-0",
+      "salad-0",
+      "rice-0",
+    ]);
+  });
+});
+
+describe("the pool's page label (65c)", () => {
+  const tables = {
+    grams: gramsTableOf([]),
+    nutrition: nutritionTableOfBank({ entries: [] } as never),
+  };
+  const greens = {
+    name: "Sautéed Greens with Eggs",
+    date: 1,
+    tags: ["main", "vegetables"],
+    ingredients: [
+      { ingredient: "200 g eggs" },
+      { ingredient: "30 g butter" },
+      { ingredient: "300 g spinach" },
+    ],
+  };
+
+  it("takes a recipe's servings from its page's label when it gives no yield (f06)", () => {
+    const plain = planPoolDish("greens", greens as never, tables)!;
+    /* No yield and no page: one serving of ~550 kcal (a main's guess). */
+    expect(plain.servings).toBe(1);
+    expect(plain.pageServings).toBeUndefined();
+    const total = plain.per.kcal!;
+    const paged = planPoolDish(
+      "greens",
+      {
+        ...greens,
+        nutrition: { source: "page", perServing: { kcal: 210 }, readAt: 1 },
+      } as never,
+      tables,
+    )!;
+    expect(paged.servings).toBe(Math.round(total / 210));
+    expect(paged.servings).toBeGreaterThan(1);
+    expect(paged.per.kcal).toBeCloseTo(total / paged.servings, 5);
+    expect(paged.pageServings).toEqual({ from: 1, page: 210 });
+    /* A page's "serving" under the floor is a piece: not used. */
+    const piece = planPoolDish(
+      "greens",
+      {
+        ...greens,
+        nutrition: {
+          source: "page",
+          perServing: { kcal: PAGE_SERVING_KCAL_MIN - 1 },
+          readAt: 1,
+        },
+      } as never,
+      tables,
+    )!;
+    expect(piece.servings).toBe(1);
+    expect(piece.pageServings).toBeUndefined();
+    /* A yield of its own wins: the page is not asked. */
+    const yielded = planPoolDish(
+      "greens",
+      {
+        ...greens,
+        recipeYield: "2 servings",
+        nutrition: { source: "page", perServing: { kcal: 210 }, readAt: 1 },
+      } as never,
+      tables,
+    )!;
+    expect(yielded.servings).toBe(2);
+    expect(yielded.pageServings).toBeUndefined();
+  });
+
+  it("counts an under-weighed dish by its page label (f07, the mujadara)", () => {
+    const yielded = { ...greens, recipeYield: "8 servings" };
+    const weighed = planPoolDish("greens", yielded as never, tables)!;
+    const low = weighed.per.kcal!;
+    const page = Math.ceil(low / UNDER_WEIGHED_SHARE) + 50;
+    const dish = planPoolDish(
+      "greens",
+      {
+        ...yielded,
+        nutrition: {
+          source: "page",
+          perServing: { kcal: page, protein: 14, transFat: 0 },
+          readAt: 1,
+        },
+      } as never,
+      tables,
+    )!;
+    expect(dish.counted).toBe(true);
+    expect(dish.servings).toBe(8);
+    expect(dish.per.kcal).toBe(page);
+    expect(dish.per.protein).toBe(14);
+    /* What the page doesn't state stays the worked-out label's. */
+    expect(dish.per.fat).toBe(weighed.per.fat);
+    expect(dish.per).not.toHaveProperty("transFat");
+    expect(dish.pageLabel).toEqual({ weighed: low, page });
+    /* Near its page: the worked-out label, as before (58c). */
+    const near = planPoolDish(
+      "greens",
+      {
+        ...yielded,
+        nutrition: {
+          source: "page",
+          perServing: { kcal: Math.round(low * 1.2) },
+          readAt: 1,
+        },
+      } as never,
+      tables,
+    )!;
+    expect(near.pageLabel).toBeUndefined();
+    expect(near.per.kcal).toBe(low);
+  });
+
+  it("knows a starch by its tags or its name", () => {
+    expect(isStarch("Crispy Roasted Potatoes", ["side"])).toBe(true);
+    expect(isStarch("Jamaican Rice and Peas", ["side"])).toBe(true);
+    expect(isStarch("My Favorite Cornbread", ["side"])).toBe(true);
+    expect(isStarch("Fondant", ["side", "potatoes"])).toBe(true);
+    expect(isStarch("Garlic Sautéed Spinach", ["side", "vegetables"])).toBe(
+      false,
+    );
+    expect(isStarch("Roasted Brussels Sprouts", ["side"])).toBe(false);
+    const mash = planPoolDish(
+      "mash",
+      {
+        name: "Mashed Potatoes",
+        date: 1,
+        tags: ["side"],
+        recipeYield: "4",
+        ingredients: [{ ingredient: "800 g potatoes" }],
+      } as never,
+      tables,
+    );
+    expect(mash?.starch).toBe(true);
   });
 });

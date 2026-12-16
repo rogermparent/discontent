@@ -30,6 +30,7 @@ import {
   dietPool,
   niceDiets,
   dishNutrientWishes,
+  pageNotes,
   isDaysAsk,
   labelKeyOf,
   mealsPerCookIn,
@@ -68,6 +69,8 @@ import { setFetchGuardTesting } from "../websites/recipe-website/editor/controll
 import {
   callRecords,
   checkHeldDays,
+  scaleNotes,
+  scaleValue,
   defaultKcalNotes,
   defaultShareNotes,
   mealsPerCookNotes,
@@ -1434,5 +1437,90 @@ describe("plan: 60a's share and cap (Da1–Da5)", () => {
     expect(mealsPerCookNotes(held(), items, 3)).toEqual([
       "the plan holds no cap (asked 3)",
     ]);
+  });
+});
+
+describe("a plan's page labels and scale (65c)", () => {
+  const poolDish = (slug: string, extra: Partial<PoolDish>): PoolDish => ({
+    slug,
+    name: slug.replace(/-/g, " "),
+    roles: ["dinner"],
+    per: { kcal: 300 },
+    counted: true,
+    coverage: 1,
+    servings: 4,
+    ...extra,
+  });
+
+  it("says a page's servings and a page's label for the dishes the plan eats, and no other (f06, f07)", () => {
+    const pool = [
+      poolDish("dandelion-greens", {
+        servings: 3,
+        pageServings: { from: 1, page: 210 },
+      }),
+      poolDish("mujadara", { pageLabel: { weighed: 127, page: 386 } }),
+      poolDish("orzo-and-beans", { pageLabel: { weighed: 92, page: 415 } }),
+    ];
+    const dish = (slug: string) => ({
+      slug,
+      name: slug.replace(/-/g, " "),
+      portions: 2,
+      cook: "c1",
+      part: "main" as const,
+    });
+    const plan = {
+      days: [
+        {
+          day: 1,
+          date: "2026-12-14",
+          weekday: "Mon",
+          meals: [{ meal: "dinner", dishes: [dish("dandelion-greens")] }],
+          totals: {},
+          meets: {},
+          uncounted: [],
+        },
+        {
+          day: 2,
+          date: "2026-12-15",
+          weekday: "Tue",
+          meals: [{ meal: "dinner", dishes: [dish("mujadara")] }],
+          totals: {},
+          meets: {},
+          uncounted: [],
+        },
+      ],
+      cooks: [],
+      shortfalls: [],
+      score: 0,
+    };
+    expect(pageNotes(plan, pool)).toEqual([
+      "This recipe gives no yield, so its servings come from the page's label, not a guess from its calories: dandelion greens makes 3, not 1 (its page says 210 kcal a serving).",
+      "Counted by its page's label, since the ingredients weigh far lighter than the page says: mujadara (386 kcal a serving on its page; 127 kcal weighed).",
+    ]);
+    /* In the plan's Assumed, too. */
+    const read = readDaysWords("plan dinners for next week for 2", THURSDAY);
+    expect(daysAssumed(read, plan, pool, [])).toEqual(
+      expect.arrayContaining(pageNotes(plan, pool)),
+    );
+    /* A plan that eats none of them says nothing. */
+    expect(pageNotes({ ...plan, days: [] }, pool)).toEqual([]);
+  });
+
+  it("scores a cook's scale against a case's maxScale (z8)", () => {
+    expect(scaleValue("4")).toBe(4);
+    expect(scaleValue("1.5")).toBe(1.5);
+    expect(scaleValue("1/2")).toBe(0.5);
+    expect(scaleValue("")).toBeUndefined();
+    expect(scaleValue(undefined)).toBeUndefined();
+    const items = [
+      { recipe: "sauteed-dandelion-greens-with-eggs", cook: "c7", scale: "4" },
+      { recipe: "sauteed-dandelion-greens-with-eggs", from: "c7" },
+      { recipe: "fish-and-chips", cook: "c3", scale: "1/8" },
+      { recipe: "pork-shepherds-pie", cook: "c9", scale: "2" },
+    ];
+    expect(scaleNotes(items, 2)).toEqual([
+      "sauteed-dandelion-greens-with-eggs is cooked at scale 4 (at most 2)",
+    ]);
+    expect(scaleNotes(items.slice(1), 2)).toEqual([]);
   });
 });
