@@ -86,7 +86,7 @@ function Yours({ recipe, big }: { recipe: WaitingRecipe; big: boolean }) {
         </Link>
       )}
       {recipe.site && (
-        <span className="font-mono text-xs text-muted-foreground">
+        <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {recipe.site}
         </span>
       )}
@@ -123,7 +123,7 @@ function PickTile({ item, big }: { item: WaitingItem; big: boolean }) {
         {item.name}
       </span>
       {item.site && (
-        <span className="font-mono text-xs text-muted-foreground">
+        <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {item.site}
         </span>
       )}
