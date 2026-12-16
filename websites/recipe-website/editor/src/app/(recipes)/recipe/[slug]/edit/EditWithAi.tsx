@@ -29,7 +29,7 @@ import {
 import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
 import type { ModelChoice } from "recipe-editor/controller/llm/modelChoice";
 import { modelUsedWords } from "recipe-website-common/util/modelUsed";
-import { AiModelChoice, usableChoice } from "@/ai/AiModelChoice";
+import { AiModelChoice, taskAutoWords, usableChoice } from "@/ai/AiModelChoice";
 import { UNSTORED_KEEP_MS } from "recipe-editor/controller/jobs/unstored";
 import type { JobRecord } from "recipe-editor/controller/jobs/views";
 import ImportProgress, {
@@ -467,6 +467,7 @@ export default function EditWithAi({
             onChange={setChoice}
             legend="Ask with"
             testId="edit-model-choice"
+            autoText={taskAutoWords(models.registry)}
           />
         ) : null}
       </form>

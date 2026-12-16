@@ -502,6 +502,13 @@ export type DecisionWhy =
   /** Auto on a task read with Claude first where it is set up (61b Db4: step uses). */
   | "claude-first"
   /**
+   * 65d (Roger on 61's b02): Auto for the other AI tasks read with the
+   * model last picked explicitly (`ModelForOptions.prefer`).
+   */
+  | "last-pick"
+  /** 65d: Auto for the other AI tasks with no pick yet: Claude, a key being set up. */
+  | "claude-default"
+  /**
    * 62b: Auto chose the local model, and at the load the GPU had no room
    * for it — Claude read instead (the second `model.choose` step).
    */
@@ -584,6 +591,15 @@ export interface ModelForOptions {
    * than the automatic guess (Dg2).
    */
   claudeFirst?: boolean;
+  /**
+   * 65d (Roger on 61's b02): Auto for the other AI tasks tries this model
+   * first — the last one picked explicitly (`last-pick`), or Claude when
+   * nothing has been picked (`claude-default`) — and falls back to the
+   * other when it can't read: Claude not set up (or barred, Db10); the
+   * local model not set up, the GPU busy, or (at the load) the lane or a
+   * full GPU (62b, 63e). Imports pass none: their Auto is unchanged.
+   */
+  prefer?: AutoPreference;
   models?: AiModels;
   probes?: BusyProbes;
   tier?: JobTier;
@@ -593,6 +609,13 @@ export interface ModelForOptions {
    * dropped request stops waiting on it.
    */
   signal?: AbortSignal;
+}
+
+/** 65d: what Auto tries first for one of the other AI tasks, and why. */
+export interface AutoPreference {
+  use: AiModelId;
+  /** The model last picked explicitly, or no pick yet (Claude). */
+  why: "last-pick" | "claude-default";
 }
 
 /** Who is used, in a few words: "Claude (claude-sonnet-5)", "the local model (qwen3:8b)". */
@@ -729,7 +752,14 @@ async function autoDecision(
           : "no model is set up in this editor",
     };
   }
-  if (options.claudeFirst && claude.available && claude.config) {
+  const prefer = options.prefer;
+  /* Step uses stay Claude first (47g Db4) unless Local was picked last. */
+  if (
+    options.claudeFirst &&
+    prefer?.use !== "local" &&
+    claude.available &&
+    claude.config
+  ) {
     return {
       ...base,
       use: "claude",
@@ -738,7 +768,50 @@ async function autoDecision(
       reason: "this task reads with Claude where it is set up (47g)",
     };
   }
-  const busy = await gpuBusy(local.config, {
+  /* 65d: Claude first — picked last, or nothing picked yet. */
+  if (prefer?.use === "claude" && claude.available && claude.config) {
+    return {
+      ...base,
+      use: "claude",
+      config: claude.config,
+      why: prefer.why,
+      reason:
+        prefer.why === "last-pick"
+          ? "your last pick was Claude"
+          : "nothing picked yet, and Claude is set up here",
+    };
+  }
+  /* 65d: what the reason says of the pick when Auto's own rule decides. */
+  const picked =
+    prefer?.why !== "last-pick"
+      ? (reason: string) => reason
+      : prefer.use === "local"
+        ? (reason: string) => `your last pick was Local; ${reason}`
+        : (reason: string) =>
+            `your last pick was Claude, but ${claude.why ?? "it is not set up here"}; ${reason}`;
+  const decided = await localOrBusy(
+    base,
+    local.config,
+    claude,
+    options,
+    prefer?.why === "last-pick" && prefer.use === "local",
+  );
+  return { ...decided, reason: capped(picked(decided.reason)) };
+}
+
+/**
+ * Auto's own rule with a local model here (61a): the local model while the
+ * GPU is free, Claude when it is busy (the local model anyway with no
+ * Claude). `lastPickLocal` (65d): the free GPU's answer is the pick's.
+ */
+async function localOrBusy(
+  base: Pick<ModelDecision, "task" | "choice" | "from">,
+  localConfig: LlmConfig,
+  claude: AiModels["claude"],
+  options: ModelForOptions,
+  lastPickLocal: boolean,
+): Promise<ModelDecision> {
+  const busy = await gpuBusy(localConfig, {
     ...(options.probes ? { probes: options.probes } : {}),
     ...(options.tier ? { tier: options.tier } : {}),
     ...(options.env ? { env: options.env } : {}),
@@ -759,8 +832,8 @@ async function autoDecision(
     return {
       ...base,
       use: "local",
-      config: local.config,
-      why: "gpu-free",
+      config: localConfig,
+      why: lastPickLocal ? "last-pick" : "gpu-free",
       reason: "the GPU is free — reading locally",
       gpuFull,
     };
@@ -778,7 +851,7 @@ async function autoDecision(
   return {
     ...base,
     use: "local",
-    config: local.config,
+    config: localConfig,
     why: "busy-no-claude",
     reason: capped(
       `${busy.words}, and ${claude.why === READ_ONLY_CLAUDE_WHY ? READ_ONLY_CLAUDE_WHY : "no Claude API key here"} — reading locally`,

@@ -51,6 +51,13 @@ process.env.RECIPE_DRM_DIR = join(jobsDir, "no-drm");
  */
 process.env.RECIPE_PROC_DIR = join(jobsDir, "no-proc");
 /*
+ * 65d: an explicit model pick for an AI task is remembered in the editor's
+ * settings (`lastTaskModel`): a test that names no `SETTINGS_DIRECTORY`
+ * reads and writes this file's own, empty one — never `settings/` under
+ * the checkout. A test that sets its own still wins.
+ */
+process.env.SETTINGS_DIRECTORY ??= join(jobsDir, "settings");
+/*
  * 63e: nor the after-call lane watcher (`watchLoadedModels`): its timer
  * would outlive a test's `fetch` stub and ask this machine's model server.
  * A test that wants it calls it itself.

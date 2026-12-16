@@ -48,7 +48,9 @@ import { chosenEditModel } from "../websites/recipe-website/editor/controller/ll
 import { taskLlmConfig } from "../websites/recipe-website/editor/controller/llm/client";
 import {
   readImportModelSetting,
+  readLastTaskPick,
   readTaskModelSetting,
+  recordLastTaskPick,
   taskModelProblem as settingProblem,
   writeTaskModelSetting,
 } from "../websites/recipe-website/editor/controller/llm/importModelSetting";
@@ -59,6 +61,7 @@ import {
   decideTaskModel,
   modelUsedOf,
   taskModelLabel,
+  taskModelLabelNow,
   taskModelProblem,
 } from "../websites/recipe-website/editor/controller/llm/taskModel";
 import { saveTaskModelAction } from "../websites/recipe-website/editor/src/app/(editor)/(settings)/settings/tools/importModelActions";
@@ -212,7 +215,9 @@ describe("the registry per task (modelsForTask, decideTaskModel)", () => {
     expect(modelsForTask("edit").claude).toEqual(aiModels().claude);
   });
 
-  it("Auto: the local model while the GPU is free, Claude when it is busy — for every task", async () => {
+  it("Auto with Local picked last: the local model while the GPU is free, Claude when it is busy — for every task", async () => {
+    /* 65d: 61b's rule is now Auto's with Local the last pick. */
+    await recordLastTaskPick("local");
     for (const task of [
       "fill",
       "edit",
@@ -228,7 +233,8 @@ describe("the registry per task (modelsForTask, decideTaskModel)", () => {
         choice: "auto",
         from: "settings",
         use: "local",
-        why: "gpu-free",
+        why: "last-pick",
+        reason: "your last pick was Local; the GPU is free — reading locally",
       });
     }
     await transcribing();
@@ -236,6 +242,8 @@ describe("the registry per task (modelsForTask, decideTaskModel)", () => {
       use: "claude",
       why: "gpu-busy",
       busy: { cause: "transcription" },
+      reason:
+        "your last pick was Local; GPU busy: the transcription lane is running (parakeet-cli) — reading with Claude",
     });
     /* No Claude key: the local model anyway, saying so (47i's fallback
      * has nowhere to go). */
@@ -260,10 +268,13 @@ describe("the registry per task (modelsForTask, decideTaskModel)", () => {
     expect(
       await decideTaskModel({ task: "uses", choice: "local" }),
     ).toMatchObject({ use: "local", why: "chosen" });
+    /* 65d: that Local was a pick — remembered — so Auto reads with it
+     * once the local model may read step uses. */
+    expect(await readLastTaskPick()).toMatchObject({ choice: "local" });
     vi.stubEnv("RECIPE_LLM_USES", "1");
     expect(await decideTaskModel({ task: "uses" })).toMatchObject({
       use: "local",
-      why: "gpu-free",
+      why: "last-pick",
     });
     /* Db4 (61b review): Settings' Local is Local — the job asks the local
      * model, and the check before it agrees; only Auto keeps the gate. */
@@ -328,6 +339,7 @@ describe("the registry per task (modelsForTask, decideTaskModel)", () => {
   });
 
   it("a decision as a result carries it: no config, no key — and in words", async () => {
+    await recordLastTaskPick("local");
     await transcribing();
     const decision = await decideTaskModel({ task: "edit" });
     const used = modelUsedOf(decision!);
@@ -338,11 +350,11 @@ describe("the registry per task (modelsForTask, decideTaskModel)", () => {
       from: "settings",
       why: "gpu-busy",
       reason:
-        "GPU busy: the transcription lane is running (parakeet-cli) — reading with Claude",
+        "your last pick was Local; GPU busy: the transcription lane is running (parakeet-cli) — reading with Claude",
     });
     expect(JSON.stringify(used)).not.toContain("sk-ant-test");
     expect(modelUsedWords(used)).toBe(
-      "Read with Claude (claude-sonnet-5) — GPU busy: the transcription lane is running (parakeet-cli)",
+      "Read with Claude (claude-sonnet-5) — your last pick was Local; GPU busy: the transcription lane is running (parakeet-cli)",
     );
   });
 });
@@ -473,6 +485,7 @@ describe("61b review: scopes, the probe's signal, a control's start", () => {
           }),
       ),
     );
+    await recordLastTaskPick("local");
     const caller = new AbortController();
     const started = Date.now();
     const deciding = decideTaskModel(
@@ -482,7 +495,7 @@ describe("61b review: scopes, the probe's signal, a control's start", () => {
     await vi.waitFor(() => expect(seen).toHaveLength(1));
     caller.abort();
     /* A probe that does not answer is not busy (Da2). */
-    expect(await deciding).toMatchObject({ use: "local", why: "gpu-free" });
+    expect(await deciding).toMatchObject({ use: "local", why: "last-pick" });
     expect(seen[0].aborted).toBe(true);
     /* Well under `/api/ps`'s own 2 s bound: the caller's abort ended it. */
     expect(Date.now() - started).toBeLessThan(1_500);
@@ -497,6 +510,167 @@ describe("61b review: scopes, the probe's signal, a control's start", () => {
     vi.stubEnv("RECIPE_LLM_URL", "");
     expect(startingChoice("local", publicAiModels())).toBe("auto");
     expect(startingChoice("auto", publicAiModels())).toBe("auto");
+  });
+});
+
+describe("Auto follows the last explicit pick (65d, e61-b02)", () => {
+  const TASKS = [
+    "fill",
+    "edit",
+    "grams",
+    "nutrition",
+    "alternatives",
+    "tidy",
+    "shopping",
+    "ask",
+  ] as const;
+
+  it("no pick yet: Claude where a key is set up, the local model where not", async () => {
+    expect(await readLastTaskPick()).toBeUndefined();
+    for (const task of TASKS) {
+      expect(await decideTaskModel({ task })).toMatchObject({
+        task,
+        choice: "auto",
+        use: "claude",
+        why: "claude-default",
+        reason: "nothing picked yet, and Claude is set up here",
+      });
+    }
+    /* Step uses keep 47g's Claude first. */
+    expect(await decideTaskModel({ task: "uses" })).toMatchObject({
+      use: "claude",
+      why: "claude-first",
+    });
+    vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "");
+    expect(await decideTaskModel({ task: "grams" })).toMatchObject({
+      use: "local",
+      why: "gpu-free",
+      reason: "the GPU is free — reading locally",
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("an explicit Local or Claude is remembered; Settings' choice, a refused pick and a read token's are not", async () => {
+    await writeTaskModelSetting("claude");
+    await decideTaskModel({ task: "grams" });
+    expect(await readLastTaskPick()).toBeUndefined();
+    await decideTaskModel({ task: "grams", choice: "auto" });
+    expect(await readLastTaskPick()).toBeUndefined();
+    await decideTaskModel({ task: "fill", choice: "local", noClaude: true });
+    expect(await readLastTaskPick()).toBeUndefined();
+
+    await decideTaskModel({ task: "edit", choice: "local" });
+    expect(await readLastTaskPick()).toMatchObject({
+      choice: "local",
+      at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    });
+    await decideTaskModel({ task: "nutrition", choice: "claude" });
+    expect(await readLastTaskPick()).toMatchObject({ choice: "claude" });
+
+    vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "");
+    await expect(
+      decideTaskModel({ task: "grams", choice: "claude" }),
+    ).rejects.toThrow(/no Claude API key/);
+    vi.stubEnv("RECIPE_LLM_URL", "");
+    await expect(
+      decideTaskModel({ task: "grams", choice: "local" }),
+    ).rejects.toThrow();
+    expect(await readLastTaskPick()).toMatchObject({ choice: "claude" });
+    expect(calls).toEqual([]);
+  });
+
+  it("Claude picked last: Claude first, the local model when Claude can't — and a read token never Claude", async () => {
+    await recordLastTaskPick("claude");
+    expect(await decideTaskModel({ task: "tidy" })).toMatchObject({
+      use: "claude",
+      why: "last-pick",
+      reason: "your last pick was Claude",
+    });
+    /* The GPU is no matter to Claude. */
+    await transcribing();
+    expect(await decideTaskModel({ task: "ask" })).toMatchObject({
+      use: "claude",
+      why: "last-pick",
+    });
+    expect(
+      await decideTaskModel({ task: "fill", noClaude: true }),
+    ).toMatchObject({
+      use: "local",
+      why: "busy-no-claude",
+      reason: expect.stringContaining(READ_ONLY_CLAUDE_WHY),
+    });
+    await rm(join(procDir, "4242"), { recursive: true, force: true });
+    vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "");
+    const decision = await decideTaskModel({ task: "grams" });
+    expect(decision).toMatchObject({
+      use: "local",
+      why: "gpu-free",
+      reason: expect.stringMatching(
+        /^your last pick was Claude, but no Claude API key.*; the GPU is free — reading locally$/,
+      ),
+    });
+    expect(modelUsedWords(modelUsedOf(decision!))).toMatch(
+      /^Read with the local model \(qwen3:8b\) — your last pick was Claude, but /,
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("Local picked last: the lane still wins, and a job's result says who answered and why", async () => {
+    await recordLastTaskPick("local");
+    await transcribing();
+    const result = await runSpec({
+      kind: "grams",
+      contentDirectory,
+      slug: "pancakes",
+      lines: [{ line: 1, text: "2 eggs" }],
+    });
+    expect(calls).toEqual(["claude"]);
+    expect(result.modelUsed).toMatchObject({
+      use: "claude",
+      choice: "auto",
+      why: "gpu-busy",
+      reason: expect.stringMatching(/^your last pick was Local; GPU busy/),
+    });
+    /* Step uses read locally too, once picked. */
+    await rm(join(procDir, "4242"), { recursive: true, force: true });
+    vi.stubEnv("RECIPE_LLM_USES", "1");
+    expect(await decideTaskModel({ task: "uses" })).toMatchObject({
+      use: "local",
+      why: "last-pick",
+    });
+  });
+
+  it("the page's line says who Auto will ask, pick or none", async () => {
+    expect(await taskModelLabelNow("grams", undefined)).toBe(
+      "the Claude API (claude-sonnet-5), or local model qwen3:8b when it can't",
+    );
+    await recordLastTaskPick("local");
+    expect(await taskModelLabelNow("grams", "auto")).toBe(
+      "local model qwen3:8b (your last pick), or the Claude API (claude-sonnet-5) when the GPU is busy",
+    );
+    await recordLastTaskPick("claude");
+    expect(await taskModelLabelNow("nutrition", undefined)).toBe(
+      "the Claude API (claude-sonnet-5) (your last pick), or local model qwen3:8b when it can't",
+    );
+    expect(await taskModelLabelNow("grams", "local")).toBe(
+      "local model qwen3:8b",
+    );
+  });
+
+  it("writes only on a change, under the settings lock, beside the other settings", async () => {
+    await writeTaskModelSetting("local");
+    expect(await recordLastTaskPick("claude")).toBe(true);
+    expect(await recordLastTaskPick("claude")).toBe(false);
+    expect(await recordLastTaskPick("local")).toBe(true);
+    expect(await readTaskModelSetting()).toBe("local");
+    const many = await Promise.all(
+      Array.from({ length: 6 }, (_, index) =>
+        recordLastTaskPick(index % 2 ? "local" : "claude"),
+      ),
+    );
+    expect(many.length).toBe(6);
+    expect(["local", "claude"]).toContain((await readLastTaskPick())?.choice);
+    expect(await readTaskModelSetting()).toBe("local");
   });
 });
 
@@ -541,7 +715,8 @@ describe("Settings › Tools › AI model for other tasks", () => {
 describe("each task as a job, down both paths (stand-ins)", () => {
   const corpus = () => ({ contentDirectory });
 
-  it("grams: Settings' Auto reads locally with the GPU free; `model: claude` reads with Claude", async () => {
+  it("grams: Settings' Auto reads locally with Local picked last and the GPU free; `model: claude` reads with Claude", async () => {
+    await recordLastTaskPick("local");
     const lines = [{ line: 1, text: "2 eggs" }];
     const local = await runSpec({
       kind: "grams",
@@ -555,9 +730,9 @@ describe("each task as a job, down both paths (stand-ins)", () => {
       choice: "auto",
       from: "settings",
       use: "local",
-      why: "gpu-free",
+      why: "last-pick",
     });
-    expect(local.modelUsed).toMatchObject({ use: "local", why: "gpu-free" });
+    expect(local.modelUsed).toMatchObject({ use: "local", why: "last-pick" });
 
     calls.length = 0;
     const claude = await runSpec({
@@ -578,9 +753,25 @@ describe("each task as a job, down both paths (stand-ins)", () => {
     expect(
       (await readJobMeta(jobsDirectory(), claude.job!))?.claude,
     ).toMatchObject({ calls: 1, inputTokens: 400, outputTokens: 60 });
+    /* 65d: that `model: claude` was a pick: Auto now reads with Claude. */
+    calls.length = 0;
+    const after = await runSpec({
+      kind: "grams",
+      ...corpus(),
+      slug: "pancakes",
+      lines,
+    });
+    expect(calls).toEqual(["claude"]);
+    expect(after.modelUsed).toMatchObject({
+      use: "claude",
+      choice: "auto",
+      why: "last-pick",
+      reason: "your last pick was Claude",
+    });
   });
 
   it("nutrition: Auto with the transcription lane running reads with Claude, and the result says why", async () => {
+    await recordLastTaskPick("local");
     await transcribing();
     const result = await runSpec({
       kind: "nutrition",
@@ -615,6 +806,7 @@ describe("each task as a job, down both paths (stand-ins)", () => {
       request: "Rename it to Hotcakes",
       recipe: RECIPE,
     };
+    await recordLastTaskPick("local");
     const local = await runSpec(spec);
     expect(calls).toEqual(["local"]);
     expect(localModels).toEqual(["qwen2.5:7b"]);

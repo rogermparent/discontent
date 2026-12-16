@@ -103,3 +103,55 @@ export async function writeTaskModelSetting(
   await updateSettings((current) => ({ ...current, taskModel: choice }));
   return choice;
 }
+
+/**
+ * 65d (Roger on 61's b02): the model last picked explicitly for the other
+ * AI tasks, and when — what their Auto reads with first (`taskModel.ts`).
+ */
+export interface LastTaskPick {
+  choice: "local" | "claude";
+  /** ISO 8601: when the pick last changed. */
+  at?: string;
+}
+
+/** The last explicit pick for the other AI tasks, or none. Never throws. */
+export async function readLastTaskPick(): Promise<LastTaskPick | undefined> {
+  try {
+    const stored = (await readSettingsChecked()).lastTaskModel;
+    const choice = stored?.choice;
+    if (choice !== "local" && choice !== "claude") return undefined;
+    return {
+      choice,
+      ...(typeof stored?.at === "string" ? { at: stored.at } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Remember `choice` as the last explicit pick, under the settings lock —
+ * written only when it changes. Answers whether it was written; a failure
+ * is warned and never fails the task that picked.
+ */
+export async function recordLastTaskPick(
+  choice: "local" | "claude",
+): Promise<boolean> {
+  let wrote = false;
+  try {
+    await updateSettings((current) => {
+      if (current.lastTaskModel?.choice === choice) return undefined;
+      wrote = true;
+      return {
+        ...current,
+        lastTaskModel: { choice, at: new Date().toISOString() },
+      };
+    });
+  } catch (error) {
+    console.warn(
+      `[ai] could not remember ${MODEL_CHOICE_WORDS[choice]} as the last pick: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return false;
+  }
+  return wrote;
+}

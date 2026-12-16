@@ -68,7 +68,7 @@ export async function startShoppingAsk(
   }
   try {
     const { storedShoppingAskSpec } = await import("../llm/shoppingAsk");
-    const { taskModelLabel } = await import("../llm/taskModel");
+    const { taskModelLabelNow } = await import("../llm/taskModel");
     const { list, ...ask } = parsed.data;
     const ctx = curationContextFor(email);
     const spec = await storedShoppingAskSpec(
@@ -83,7 +83,7 @@ export async function startShoppingAsk(
     return {
       job,
       ...(stored ? {} : { stored: false }),
-      model: taskModelLabel("shopping", choice),
+      model: await taskModelLabelNow("shopping", choice),
     };
   } catch (error) {
     return { message: toErrorObject(error).error.message };

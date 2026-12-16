@@ -9,11 +9,18 @@
  * - **The models** are the registry's, each task with its own local model
  *   (`modelsForTask`, Db3): 47i's edit model for the edit tasks, Tidy's
  *   picked one, the environment's for the rest.
- * - **Auto** is `modelFor`'s: the local model while the GPU is free and
- *   Claude when it is busy — 47i's "local first, Claude as the fallback"
- *   (Roger, 2026-11-17) with the GPU free. Step uses read with Claude first
- *   where it is set up (47g Dg2, Db4), and a local model only when
- *   `RECIPE_LLM_USES` opts it in or the choice is Local.
+ * - **Auto** (65d, Roger on 61's b02: "Track the last model explicitly
+ *   used and have auto default to that one and fall back to the other.
+ *   Default to Claude when a key is present otherwise") reads with the
+ *   model last picked explicitly (`lastTaskModel` in Settings, recorded
+ *   here), else Claude where a key is set up — falling back to the other
+ *   when it can't: no Claude (or a read token, Db10), or the local model
+ *   busy, beside the lane or refused at the load (62b, 63e). With Local
+ *   picked last it is 61b's rule: the local model while the GPU is free,
+ *   Claude when it is busy. Step uses read with Claude first where it is
+ *   set up (47g Dg2, Db4) unless Local was picked last, and a local model
+ *   only when `RECIPE_LLM_USES` opts it in or the choice is Local.
+ *   Imports' Auto (61a) is unchanged.
  * - **Once per job** (Da1, Db2): a task that runs as a job decides at its
  *   start, as one `model.choose` step (`withTaskModel` in `kinds.ts`); Ask,
  *   which is no job, decides per request with no step (Db6).
@@ -32,6 +39,7 @@ import {
   modelsForTask,
   type AiModels,
   type AiTask,
+  type AutoPreference,
   type BusyProbes,
   type ModelDecision,
 } from "./aiModels";
@@ -105,17 +113,35 @@ export async function decideTaskModel(
   if (ask.task === "uses" && choice === "auto") {
     models = usesGated(models, env);
   }
+  /* 65d (Roger on 61's b02): Auto tries the model picked last, else Claude. */
+  const prefer =
+    choice === "auto" && !localModelBarred()
+      ? await autoPreference()
+      : undefined;
   const options = {
     explicit: ask.choice !== undefined,
     models,
     env,
     ...(ask.task === "uses" ? { claudeFirst: true } : {}),
+    ...(prefer ? { prefer } : {}),
     ...(probes ? { probes } : {}),
     ...(signal ? { signal } : {}),
   };
   const decision = await (job
     ? chooseModel(ask.task, choice, { ...options, job })
     : modelFor(ask.task, choice, options));
+  /* 65d: an explicit Local or Claude is the person's pick — remembered, so
+   * Auto reads with it next. Not a read token's (it may not write here),
+   * and not inside a curator run on Claude (its model is the run's). */
+  if (
+    (ask.choice === "local" || ask.choice === "claude") &&
+    decision.use === ask.choice &&
+    !ask.noClaude &&
+    !localModelBarred()
+  ) {
+    const { recordLastTaskPick } = await import("./importModelSetting");
+    await recordLastTaskPick(ask.choice);
+  }
   /* Step uses with no Claude and a local model nobody opted in: say why. */
   return decision.use === "none" &&
     ask.task === "uses" &&
@@ -170,6 +196,19 @@ export function withoutClaude(models: AiModels): AiModels {
   };
 }
 
+/**
+ * 65d (Roger on 61's b02): what the other AI tasks' Auto tries first — the
+ * model last picked explicitly, else Claude (which `modelFor` passes over
+ * where it is not set up, for the local model).
+ */
+export async function autoPreference(): Promise<AutoPreference> {
+  const { readLastTaskPick } = await import("./importModelSetting");
+  const pick = await readLastTaskPick();
+  return pick
+    ? { use: pick.choice, why: "last-pick" }
+    : { use: "claude", why: "claude-default" };
+}
+
 /** Settings' "AI model for other tasks", or Auto. */
 async function taskModelDefault(): Promise<ModelChoice> {
   const { readTaskModelSetting } = await import("./importModelSetting");
@@ -217,15 +256,19 @@ export function taskModelLabel(
   task: AiTask,
   choice: ModelChoice | undefined,
   models: AiModels = modelsForTask(task),
+  /** 65d: Auto's first try (`autoPreference`); none: as before 65d, local first. */
+  prefer?: AutoPreference,
 ): string {
   const local = models.local.available ? models.local.config : undefined;
   const claude = models.claude.available ? models.claude.config : undefined;
   if (choice === "claude" && claude) return readerLabel(claude);
   if (choice === "local" && local) return readerLabel(local);
   if (local && claude) {
-    return task === "uses"
-      ? readerLabel(claude)
-      : `${readerLabel(local)}, or ${readerLabel(claude)} when the GPU is busy`;
+    if (task === "uses" && prefer?.use !== "local") return readerLabel(claude);
+    if (prefer?.use === "claude") {
+      return `${readerLabel(claude)}${prefer.why === "last-pick" ? " (your last pick)" : ""}, or ${readerLabel(local)} when it can't`;
+    }
+    return `${readerLabel(local)}${prefer?.why === "last-pick" ? " (your last pick)" : ""}, or ${readerLabel(claude)} when the GPU is busy`;
   }
   const only = local ?? claude;
   return only ? readerLabel(only) : "no model";
@@ -241,4 +284,17 @@ export function modelUsedOf(decision: ModelDecision): ModelUsed {
     why: decision.why,
     reason: decision.reason,
   };
+}
+
+/** `taskModelLabel` with Auto's first try read now (65d): for a page's "asking …" line. */
+export async function taskModelLabelNow(
+  task: AiTask,
+  choice: ModelChoice | undefined,
+  models: AiModels = modelsForTask(task),
+): Promise<string> {
+  const prefer =
+    choice === undefined || choice === "auto"
+      ? await autoPreference()
+      : undefined;
+  return taskModelLabel(task, choice, models, prefer);
 }

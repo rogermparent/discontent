@@ -25,6 +25,7 @@ import {
 } from "recipe-editor/controller/llm/aiModels";
 import {
   readImportModelSetting,
+  readLastTaskPick,
   readTaskModelSetting,
 } from "recipe-editor/controller/llm/importModelSetting";
 import { dollarText } from "recipe-editor/controller/llm/cost";
@@ -42,10 +43,11 @@ export default async function ToolsPage() {
   const autoImport = await readPreferredSourcesAutoImport();
   const renameTakenSlugs = await readRenameTakenSlugs();
   const claudeSearch = await readClaudeSearch();
-  const [importModel, taskModel, spend] = await Promise.all([
+  const [importModel, taskModel, spend, lastPick] = await Promise.all([
     readImportModelSetting(),
     readTaskModelSetting(),
     claudeSpend(),
+    readLastTaskPick(),
   ]);
   const models = publicAiModels(aiModels());
   return (
@@ -91,12 +93,13 @@ export default async function ToolsPage() {
           </SettingsCard>
           <SettingsCard
             title="AI model for other tasks"
-            description="Which model the other AI tasks use — fill gaps, step uses, Edit with AI, grams, Add nutrition, look for alternatives, the shopping list's Tidy and asks, and Ask. Auto is the same rule as imports': the local model while the GPU is free, Claude when it's busy. Step uses ask Claude first where it's set up."
+            description="Which model the other AI tasks use — fill gaps, step uses, Edit with AI, grams, Add nutrition, look for alternatives, the shopping list's Tidy and asks, and Ask. Auto uses the model you last picked for one of them (Local or Claude), and the other when that one can't — the GPU busy, or no Claude key; with no pick yet, Claude where a key is set up. Step uses ask Claude first unless you last picked Local."
           >
             <ImportModelSetting
               models={models}
               initial={taskModel}
               kind="task"
+              {...(lastPick ? { lastPick: lastPick.choice } : {})}
             />
           </SettingsCard>
           <SettingsCard
