@@ -1117,7 +1117,8 @@ export function namesEquipmentDish(
 /**
  * Words beside a dish's name that keep it the classic dish (62j review):
  * "Traditional Osaka Takoyaki", "Danish Aebleskiver with Jam", "Takoyaki
- * (Octopus Balls)", "Grandma's Apple Aebleskivers" — never "Chocolate
+ * (Octopus Balls)", "Grandma's Apple Aebleskivers", 65g2: "Buttermilk
+ * Aebleskivers" (the classic batter) — never "Chocolate
  * Aebleskivers" or "Cheesy Pizza Takoyaki", which are versions of it.
  */
 const CLASSIC_WORDS = new Set(
@@ -1128,7 +1129,7 @@ const CLASSIC_WORDS = new Set(
     "home-made best perfect favorite favourite grandma's grandmas mom's moms " +
     "mormor's christmas street food style the a an and with or of in recipe " +
     "recipes how to make made grilled filled jam sugar powdered apple apples " +
-    "applesauce sauce mayo mayonnaise bonito flakes aonori fried for"
+    "applesauce sauce mayo mayonnaise bonito flakes aonori fried for buttermilk"
   ).split(" "),
 );
 
