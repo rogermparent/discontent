@@ -97,6 +97,11 @@ export interface HomepageEditor {
   ask?: (field: ReactNode) => ReactNode;
   /** `/curator` with an ask filled in (`curatorHref`), when it is offered. */
   curatorHref?: (prompt: string) => string;
+  /**
+   * 65f: the curator's own field, at the very top of the page (the
+   * editor's `HomeCuratorAsk`), when it is offered.
+   */
+  curatorAsk?: ReactNode;
 }
 
 /**
@@ -432,6 +437,7 @@ export async function homepageRoute({
       recipeCount={recipeHead.total}
       serverDay={serverDay}
       ask={editor.ask}
+      curatorAsk={editor.curatorAsk}
       tonight={tonight}
       feasts={feastViews}
       names={names}

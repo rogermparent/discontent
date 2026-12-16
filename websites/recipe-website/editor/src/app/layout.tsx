@@ -8,6 +8,7 @@ import { auth } from "@/auth";
 import { AskBanner } from "@/ask/AskBanner";
 import { PaletteAsk } from "@/ask/PaletteAsk";
 import { JobsLiveChip } from "@/jobs/JobsLiveChip";
+import { CuratorNavLink } from "@/curator/CuratorNavLink";
 import { askAvailable } from "recipe-editor/controller/ask/available";
 import { OwnerFooterLinks } from "./OwnerFooterLinks";
 import { PaletteAuthItem } from "./PaletteAuthItem";
@@ -66,6 +67,9 @@ export default async function RootLayout({
             }
           : undefined
       }
+      /* 65f: the curator in the masthead, phone included — the same rule as
+       * Ask and the footer's link (a model set up), since its page needs one. */
+      ownerAction={ask ? <CuratorNavLink /> : undefined}
     >
       {/* "Filled in from" over a page Ask opened (`?ask=`). */}
       <Suspense fallback={null}>

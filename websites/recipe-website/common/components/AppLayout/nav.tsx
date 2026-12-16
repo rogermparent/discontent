@@ -124,6 +124,7 @@ export function HeaderNav({
   menuItems = [],
   extraNavItems,
   liveStatus,
+  ownerAction,
   isOwner = false,
   recipeCount,
   hasHolidays = false,
@@ -135,6 +136,14 @@ export function HeaderNav({
    * row, `phone` beside the search icon. Each renders nothing while idle.
    */
   liveStatus?: { desktop: ReactNode; phone: ReactNode };
+  /**
+   * 65f: the editor's one owner destination kept in the masthead at every
+   * width — the curator, Roger's way in — after the search on the desktop
+   * row and before the search icon on a phone, never behind the sheet.
+   * Rendered in both places (one of them hidden), so it must hold no state
+   * of its own. The export never passes it.
+   */
+  ownerAction?: ReactNode;
   isOwner?: boolean;
   recipeCount?: number;
   /**
@@ -204,12 +213,14 @@ export function HeaderNav({
       <div className="hidden shrink-0 items-center gap-1 text-sm md:flex">
         {liveStatus?.desktop}
         {!onSearch && <PaletteTrigger count={recipeCount} />}
+        {ownerAction}
         {extraNavItems}
         <AppearanceMenu className="ml-1" extraControls={stickyChromeField} />
       </div>
 
       <div className="flex items-center md:hidden">
         {liveStatus?.phone}
+        {ownerAction}
         {!onSearch && <PaletteTrigger variant="icon" count={recipeCount} />}
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger asChild>

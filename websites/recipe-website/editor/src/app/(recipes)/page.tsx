@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { auth } from "@/auth";
 import { HomeAsk } from "@/ask/HomeAsk";
+import { HomeCuratorAsk } from "@/curator/HomeCuratorAsk";
 import { askAvailable } from "recipe-editor/controller/ask/available";
 import { curatorHref } from "recipe-editor/controller/agent/handoff";
 import { homepageRoute } from "recipe-website-common/components/Homepage/route";
@@ -13,7 +14,8 @@ const withAsk = (field: ReactNode) => <HomeAsk>{field}</HomeAsk>;
  * B's dashed outlines): for a signed-in editor, a holiday's "Start a plan
  * from the menu" and the plan panels' shopping list; with a model set up
  * too — the rule that puts Ask and the curator's hand-off in ⌘K — Ask beside
- * the search field and "Ask the curator". The root layout reads the same
+ * the search field and "Ask the curator" — on a holiday's menu, and since
+ * 65f its own field at the top of the page. The root layout reads the same
  * session, so this adds no dynamic rendering.
  */
 export default async function HomePage() {
@@ -23,7 +25,9 @@ export default async function HomePage() {
     showShopping: !!session,
     editor: {
       signedIn: !!session,
-      ...(ai ? { ask: withAsk, curatorHref } : {}),
+      ...(ai
+        ? { ask: withAsk, curatorHref, curatorAsk: <HomeCuratorAsk /> }
+        : {}),
     },
   });
 }
