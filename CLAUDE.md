@@ -518,6 +518,17 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   The real checks, what's owed (the qwen w03 rerun, case x, e06) and the
   confirm page are in the doc.
 
+- `websites/recipe-website/docs/agent-epic-64.md` — epic 64, the editor as
+  an installed app (PWA) from the LAN HTTPS address, Roger's eight decisions
+  (D1–D8) and the phases:
+  - installable: the manifest, placeholder icons, theme colours, edge to
+    edge (64a ✅);
+  - a hand-written service worker that never serves a stale editor page
+    (64b);
+  - saved recipes offline (64c);
+  - the shopping list offline with an outbox that syncs back (64d);
+  - share target, shortcuts and offline specs (64e).
+
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed

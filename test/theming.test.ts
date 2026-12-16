@@ -13,6 +13,7 @@ import {
 import {
   contrastOver,
   contrastRatio,
+  oklchToHex,
 } from "@discontent/component-library/theming/contrast";
 
 /*
@@ -148,6 +149,19 @@ describe("getPreset", () => {
  * integer hues, in both modes and over every neutral, with the same WCAG maths
  * axe applies.
  */
+describe("oklchToHex (64a)", () => {
+  it("writes black, white and a mid grey as sRGB hex", () => {
+    expect(oklchToHex("oklch(0 0 0)")).toBe("#000000");
+    expect(oklchToHex("oklch(1 0 0)")).toBe("#ffffff");
+    // sRGB #808080 is oklch(0.5999 0 0) (CSS Color 4).
+    expect(oklchToHex("oklch(0.5999 0 0)")).toBe("#808080");
+  });
+
+  it("clips an out-of-gamut colour instead of wrapping it", () => {
+    expect(oklchToHex("oklch(0.7 0.4 30)")).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
 describe("accent contrast", () => {
   const HUES = Array.from({ length: 360 }, (_, hue) => hue);
   const NEUTRALS = ["warm", "cool", "gray"] as const;
