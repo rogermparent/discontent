@@ -29,8 +29,11 @@ export function HomeCuratorAsk() {
       <h2 id="home-curator" className="sr-only">
         Curator
       </h2>
+      {/* No prefetch: `/curator` is dynamic and reads the runs, and the
+          homepage is where most visits start. */}
       <Form
         action="/curator"
+        prefetch={false}
         className="flex h-12 min-w-[min(100%,18rem)] flex-1 flex-row items-center gap-2 rounded-xl border border-input bg-card pr-0.5 pl-3.5 shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
       >
         <BotIcon aria-hidden className="size-5 shrink-0 text-primary" />

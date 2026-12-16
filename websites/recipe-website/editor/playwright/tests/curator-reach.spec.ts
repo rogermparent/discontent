@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "../support/test";
-import { signIn } from "../support/helpers";
+import { fillSignInForm, signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
 import { expectMode, expectNoViolations } from "../support/a11y";
 
@@ -65,6 +65,16 @@ test.describe("The curator within reach (65f)", () => {
     await expect(link).not.toHaveAttribute("aria-current", "page");
 
     await link.click();
+    await expect(page).toHaveURL(/\/curator$/, { timeout: FIRST_VISIT });
+    await expect(mastheadCurator(page)).toHaveAttribute("aria-current", "page");
+  });
+
+  test("a guest sent to sign in comes back to the curator", async ({
+    page,
+  }) => {
+    await page.goto("/curator", { timeout: FIRST_VISIT });
+    await expect(page).toHaveURL(/\/login\?redirectTo=%2Fcurator$/);
+    await fillSignInForm(page);
     await expect(page).toHaveURL(/\/curator$/, { timeout: FIRST_VISIT });
     await expect(mastheadCurator(page)).toHaveAttribute("aria-current", "page");
   });
@@ -167,6 +177,40 @@ test.describe("The curator within reach @mobile", () => {
 
     await link.click();
     await expect(page).toHaveURL(/\/curator$/, { timeout: FIRST_VISIT });
+  });
+
+  /* 65f review: the narrowest phone with a job running and a link waiting
+   * — both live chips beside the three icons — still fits: the wordmark
+   * gives way, not the row. */
+  test("fits 360 px with the live chips showing", async ({ page }) => {
+    await page.route("**/api/jobs/live", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ running: 2, queued: 1, needsYou: 1 }),
+      }),
+    );
+    await page.setViewportSize({ width: 360, height: 780 });
+    await signedIn(page);
+    await expect(
+      page.getByTestId("jobs-live-chip").filter({ visible: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByTestId("links-need-you-chip").filter({ visible: true }),
+    ).toBeVisible();
+    const link = mastheadCurator(page);
+    await expect(link).toBeVisible();
+    const fit = await page.evaluate(() => {
+      const row = document.querySelector("header")!.firstElementChild!;
+      return {
+        page: document.documentElement.scrollWidth - window.innerWidth,
+        row: row.scrollWidth - row.clientWidth,
+      };
+    });
+    expect(fit.page).toBeLessThanOrEqual(0);
+    expect(fit.row).toBeLessThanOrEqual(0);
+    const box = await link.boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+    expect(box?.width).toBeGreaterThanOrEqual(44);
   });
 
   test("the homepage's field fits the phone and hands off", async ({
