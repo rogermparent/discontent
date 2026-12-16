@@ -18,6 +18,7 @@
  */
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import { shownKey } from "recipe-website-common/util/sourceUrlKey";
+import { stepPlainText } from "recipe-website-common/util/stepPlainText";
 import { jobsDirectory } from "../jobs/location";
 import { stat } from "node:fs/promises";
 import {
@@ -371,7 +372,8 @@ async function readYours(
     const stored = await getRecipeBySlug({ slug, contentDirectory });
     const lines = (Array.isArray(stored.ingredients) ? stored.ingredients : [])
       .filter((line) => line && line.type !== "heading")
-      .map((line) => text(line.ingredient))
+      /* As read, not as stored: a `Multiplyable` as its number. */
+      .map((line) => stepPlainText(text(line.ingredient)))
       .filter((line): line is string => !!line)
       .slice(0, YOURS_LINES_MAX);
     const site = siteOf(stored.source?.url);

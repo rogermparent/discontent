@@ -418,7 +418,7 @@ test.describe("Curator: waiting on you (65e)", () => {
       "Set aside, close to your Honey Garlic Shrimp: Shrimp Scampi (other.example), not counted.",
     );
     await expect(
-      page.getByRole("link", { name: "Import it anyway: Shrimp Scampi" }),
+      page.getByRole("link", { name: /^Import it anyway\W+Shrimp Scampi$/ }),
     ).toHaveAttribute(
       "href",
       `/new-recipe?import=${encodeURIComponent("https://other.example/shrimp-scampi")}`,
@@ -430,7 +430,7 @@ test.describe("Curator: waiting on you (65e)", () => {
       pane.getByRole("heading", { name: "Lebanese Chickpea Stew" }),
     ).toBeVisible();
     await row(page, "call_2")
-      .getByRole("button", { name: /Garlic Shrimp/ })
+      .getByRole("button", { name: /^Garlic Shrimp/ })
       .click();
     await expect(
       pane.getByRole("heading", { name: "Garlic Shrimp" }),
@@ -457,7 +457,7 @@ test.describe("Curator: waiting on you (65e)", () => {
     const bar = page.getByTestId("curator-waiting-bar");
     await expect(bar).toContainText("2 ticked");
     await row(page, "call_1")
-      .getByRole("button", { name: /Sheet Pan Shrimp/ })
+      .getByRole("button", { name: /^Sheet Pan Shrimp/ })
       .focus();
     await page.keyboard.press("x");
     await expect(bar).toContainText("1 ticked");
@@ -466,11 +466,11 @@ test.describe("Curator: waiting on you (65e)", () => {
 
     /* "Import as …" from the pane, to its own run, queued. */
     await row(page, "call_2")
-      .getByRole("button", { name: /Garlic Shrimp/ })
+      .getByRole("button", { name: /^Garlic Shrimp/ })
       .click();
     await pane
       .getByRole("button", {
-        name: "Import as honey-garlic-shrimp-skinny: Garlic Shrimp",
+        name: /^Import as honey-garlic-shrimp-skinny\W+Garlic Shrimp$/,
       })
       .click();
     await expect.poll(() => posts.length).toBe(1);
@@ -570,14 +570,14 @@ test.describe("Curator: waiting on you (65e)", () => {
     await expect(row(page, "call_62")).toContainText("older version");
     const pane = page.getByTestId("curator-waiting-pane");
     await row(page, "call_61")
-      .getByRole("button", { name: /Tag 3 recipes/ })
+      .getByRole("button", { name: /^Tag 3 recipes/ })
       .click();
     await expect(
       pane.getByRole("link", { name: /^Review in its run/ }),
     ).toHaveAttribute("href", `/curator?run=${OLDER}`);
     await expect(pane.getByRole("button", { name: /^Save/ })).toHaveCount(0);
     await row(page, "call_62")
-      .getByRole("button", { name: /Weeknights/ })
+      .getByRole("button", { name: /^Weeknights/ })
       .click();
     await expect(pane).toContainText("An older version of a plan");
     await expect(pane.getByTestId("waiting-older")).toBeVisible();
@@ -585,7 +585,7 @@ test.describe("Curator: waiting on you (65e)", () => {
     /* A double click on the pane's Import sends that one, once: the card
      * stays, disabled, until the read that drops it. */
     await row(page, "call_1")
-      .getByRole("button", { name: /Sheet Pan Shrimp/ })
+      .getByRole("button", { name: /^Sheet Pan Shrimp/ })
       .click();
     const importSheet = pane.getByRole("button", {
       name: "Import Sheet Pan Shrimp",
@@ -740,7 +740,7 @@ test.describe("Curator: waiting on you (65e)", () => {
 
     /* A row opens the walk at it, full screen, the list behind. */
     const name = row(page, "call_2").getByRole("button", {
-      name: /Garlic Shrimp/,
+      name: /^Garlic Shrimp/,
     });
     await expectHydrated(name);
     await name.click();

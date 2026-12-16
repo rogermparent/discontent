@@ -43,14 +43,18 @@ import { useWaiting, type WaitingDecision } from "./useWaiting";
 const WIDE = "(min-width: 80rem)";
 
 function useWide(): boolean {
+  /* No `matchMedia` (an old browser, a test's DOM): the narrow layout. */
   const subscribe = useCallback((callback: () => void) => {
+    if (typeof window.matchMedia !== "function") return () => {};
     const list = window.matchMedia(WIDE);
     list.addEventListener("change", callback);
     return () => list.removeEventListener("change", callback);
   }, []);
   return useSyncExternalStore(
     subscribe,
-    () => window.matchMedia(WIDE).matches,
+    () =>
+      typeof window.matchMedia === "function" &&
+      window.matchMedia(WIDE).matches,
     () => false,
   );
 }
