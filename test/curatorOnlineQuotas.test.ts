@@ -1004,6 +1004,7 @@ function recipePage(
   name: string,
   ingredients: string[],
   description = `${name}, done well.`,
+  steps = ["Mix it.", "Cook it in the pan."],
 ): string {
   const node = {
     "@context": "https://schema.org",
@@ -1013,10 +1014,7 @@ function recipePage(
     recipeYield: "4 servings",
     totalTime: "PT1H",
     recipeIngredient: ingredients,
-    recipeInstructions: [
-      { "@type": "HowToStep", text: "Mix it." },
-      { "@type": "HowToStep", text: "Cook it in the pan." },
-    ],
+    recipeInstructions: steps.map((text) => ({ "@type": "HowToStep", text })),
   };
   return `<!doctype html><html><head><title>${name}</title><script type="application/ld+json">${JSON.stringify(node)}</script></head><body><h1>${name}</h1></body></html>`;
 }
@@ -1591,6 +1589,139 @@ describe("a page the judge put in no group, and a follow-up's quotas (62j review
     expect(result.text).toContain(
       "By group: 1 of 1 standard; 1 of 1 non-standard.",
     );
+  });
+});
+
+describe("case y: a non-standard pick names the pan somewhere (65g)", () => {
+  it("never holds a page that names no pan as a use of it, and says the group short", async () => {
+    const tako = await site(recipePage("Takoyaki (Octopus Balls)", TAKO_LINES));
+    const aeble = await site(recipePage("Danish Aebleskiver", AEBLE_LINES));
+    /* The run's two: a followed list's incidental links, no pan on them. */
+    const waffles = await site(
+      recipePage(
+        "Stovetop Waffles in a Cast Iron Waffle Maker",
+        ["2 cups flour", "2 eggs", "1 3/4 cups milk"],
+        "Crisp waffles made right on the stovetop.",
+        ["Heat the waffle maker on both sides.", "Pour in the batter."],
+      ),
+    );
+    const mix = await site(
+      recipePage(
+        "Just Add Water Pancake Mix",
+        ["4 cups flour", "1/4 cup sugar", "2 tbsp baking powder"],
+        "A pantry pancake mix for camp mornings.",
+        ["Whisk it all together.", "Store in a jar."],
+      ),
+    );
+    /* A use of the pan named only in its steps is one. */
+    const frittata = await site(
+      recipePage(
+        "Mini Frittata Bites",
+        ["6 eggs", "1/2 cup spinach", "1/4 cup feta"],
+        "Little egg bites for brunch.",
+        ["Whisk the eggs.", "Fill each well of the aebleskiver pan and cook."],
+      ),
+    );
+    await searchOf(
+      (key) =>
+        ({
+          "takoyaki recipe": [
+            { title: "Takoyaki (Octopus Balls) - Just Cooking", url: tako },
+          ],
+          "aebleskiver recipe": [
+            { title: "Danish Aebleskiver - Nordic Table", url: aeble },
+          ],
+          "takoyaki pan recipes": [
+            { title: "Aebleskiver Pan Waffles - Practical Pans", url: waffles },
+            { title: "Aebleskiver Pan Pancake Mix - Practical Pans", url: mix },
+          ],
+          "aebleskiver pan recipe ideas": [
+            {
+              title: "Mini Frittata Bites in an Aebleskiver Pan - Egg Days",
+              url: frittata,
+            },
+          ],
+        })[key] ?? [],
+    );
+    /* The judge calls both practical pages non-standard, as the run's did. */
+    const { chat } = sortingChat({ intent_online_ask: CLAUDE_READ }, [
+      ["Takoyaki (Octopus Balls)", "G1"],
+      ["Danish Aebleskiver", "G1"],
+      ["Stovetop Waffles in a Cast Iron Waffle Maker", "G2"],
+      ["Just Add Water Pancake Mix", "G2"],
+      ["Mini Frittata Bites", "G2"],
+    ]);
+    const { result, records } = await run(TAKO_ASK, chat);
+    expect(result.stopReason).toBe("done");
+    const outcome = result.outcome as OnlineOutcome;
+    expect(heldUrls(records)).toEqual([tako, aeble, frittata]);
+    expect(outcome.proposed.map((item) => [item.name, item.group])).toEqual([
+      ["Takoyaki (Octopus Balls)", "standard"],
+      ["Danish Aebleskiver", "standard"],
+      ["Mini Frittata Bites", "non-standard"],
+    ]);
+    expect(outcome.groups).toEqual([
+      { label: "standard", amount: 2, held: 2, read: 2 },
+      { label: "non-standard", amount: 2, held: 1, read: 1 },
+    ]);
+    expect(result.text).toContain(
+      "By group: 2 of 2 standard; 1 of 2 non-standard (the pages I read gave 1).",
+    );
+    const why =
+      "nothing on it names the takoyaki pan or aebleskiver pan (nor takoyaki or aebleskiver), so it is no “non-standard” use of the pan";
+    expect(outcome.offAsk).toEqual([
+      {
+        url: waffles,
+        name: "Stovetop Waffles in a Cast Iron Waffle Maker",
+        why,
+      },
+      { url: mix, name: "Just Add Water Pancake Mix", why },
+    ]);
+    expect(result.text).toContain("**Left out: not what you asked for**");
+    /* Case y's scorer reads only a pick's name and description (its
+     * `mentions`), so the frittata, whose steps name the pan, is a note
+     * there: the runner is stricter than the run by design (62j review). */
+  });
+
+  it("holds none of them, and says 0 of 2, when no page read names the pan", async () => {
+    const tako = await site(recipePage("Takoyaki (Octopus Balls)", TAKO_LINES));
+    const aeble = await site(recipePage("Danish Aebleskiver", AEBLE_LINES));
+    const waffles = await site(
+      recipePage(
+        "Stovetop Waffles in a Cast Iron Waffle Maker",
+        ["2 cups flour", "2 eggs", "1 3/4 cups milk"],
+        "Crisp waffles made right on the stovetop.",
+        ["Heat the waffle maker on both sides.", "Pour in the batter."],
+      ),
+    );
+    await searchOf(
+      (key) =>
+        ({
+          "takoyaki recipe": [
+            { title: "Takoyaki (Octopus Balls) - Just Cooking", url: tako },
+          ],
+          "aebleskiver recipe": [
+            { title: "Danish Aebleskiver - Nordic Table", url: aeble },
+          ],
+          "takoyaki pan recipes": [
+            { title: "Aebleskiver Pan Waffles - Practical Pans", url: waffles },
+          ],
+        })[key] ?? [],
+    );
+    const { chat } = sortingChat({ intent_online_ask: CLAUDE_READ }, [
+      ["Takoyaki (Octopus Balls)", "G1"],
+      ["Danish Aebleskiver", "G1"],
+      ["Stovetop Waffles in a Cast Iron Waffle Maker", "G2"],
+    ]);
+    const { result, records } = await run(TAKO_ASK, chat);
+    expect(result.stopReason).toBe("done");
+    const outcome = result.outcome as OnlineOutcome;
+    expect(heldUrls(records)).toEqual([tako, aeble]);
+    expect(outcome.offAsk?.map((item) => item.url)).toEqual([waffles]);
+    expect(result.text).toContain(
+      "By group: 2 of 2 standard; 0 of 2 non-standard (none of the pages I read was one).",
+    );
+    expect(await scoreY(records, result)).toEqual({ matched: true, notes: [] });
   });
 });
 

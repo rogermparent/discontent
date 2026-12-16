@@ -701,6 +701,23 @@ function meatlessStandIn(piece: string): boolean {
 }
 
 /**
+ * 65g (z16): whether the words before a line's first meat end in an "or",
+ * "(or" or a "/" (a fraction's is gone) right after a meatless stand-in —
+ * "4 cups vegetable broth (or", "vegetable broth, or", "vegetable or" — the
+ * stand-in being the last piece before the marker, back to a comma,
+ * bracket, ";" or another marker ("1 cup vegetable broth, divided, or"
+ * offers none; nor "1 cup water or": water is no stand-in).
+ */
+function standInFirst(before: string): boolean {
+  const marker = /(?:\bor|\/)\s*$/.exec(before);
+  if (!marker) return false;
+  const prior = before.slice(0, marker.index).replace(/[(,]\s*$/, "");
+  const pieces = prior.split(SEGMENT_END);
+  const piece = pieces[pieces.length - 1];
+  return piece.trim() !== "" && meatlessStandIn(piece);
+}
+
+/**
  * 65b (a05): whether a line that names meat or fish leaves a vegetarian
  * free of it, read conservatively:
  * - the item itself is optional ("bacon (optional)", "Optional: bacon",
@@ -711,7 +728,10 @@ function meatlessStandIn(piece: string): boolean {
  *   sauce (or soy sauce)"), and no meat follows it;
  * - or the meat's own bracketed aside, before any comma, names "vegetarian"
  *   or "vegan" and a stand-in ("chicken broth (vegetable broth for
- *   vegetarian)").
+ *   vegetarian)");
+ * - 65g (z16): or the stand-in comes first and the meat is its
+ *   alternative ("4 cups vegetable broth (or chicken broth)", "vegetable or
+ *   chicken broth": `standInFirst`), and no meat follows it.
  *
  * "ground beef or turkey", "2 chicken breasts, or 4 thighs", "1 lb ground
  * beef (or turkey), browned with onions and mushrooms" and "1/2 lb bacon,
@@ -723,6 +743,12 @@ export function leavesVegetarianChoice(line: string): boolean {
   const meat = new RegExp(MEAT_OR_FISH.source).exec(text);
   if (!meat) return false;
   const after = text.slice(meat.index + meat[0].length);
+  /* 65g (z16): the stand-in first, the meat its alternative — "4 cups
+   * vegetable broth (or chicken broth + 1 cup / 250 ml if needed)",
+   * "vegetable or chicken broth" — when no meat follows. */
+  if (standInFirst(text.slice(0, meat.index)) && !namesMeatOrFish(after)) {
+    return true;
+  }
   /* The meat's own aside: "(vegetable broth for vegetarian)". */
   const aside = /^[^,;(]*\(([^)]*)\)/.exec(after);
   if (

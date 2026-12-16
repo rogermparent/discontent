@@ -1276,6 +1276,85 @@ describe("quick, cuisine and vegetarian choices on a held import (65b, a04, a05)
   });
 });
 
+describe("a vegetarian must read in code, as the tag is (65g, z16)", () => {
+  it("holds the stand-in-first page tagged vegetarian, and leaves out a chicken-broth page the judge vouched for", async () => {
+    await taggedBank();
+    await createRecipe(ctx, {
+      name: "Mushroom Risotto",
+      date: 1_010,
+      tags: ["main", "vegetarian", "beans"],
+    });
+    /* The run's line (theplantbasedschool.com, 2026-12-16). */
+    const choice =
+      "4 cups vegetable broth (or chicken broth + 1 cup / 250 ml if needed)";
+    const orzo = await site(
+      timedPage("Mediterranean Lentil and Orzo", [
+        "1 cup brown lentils",
+        "1 cup orzo",
+        choice,
+      ]),
+    );
+    const soup = await site(
+      timedPage("Lemony Lentil Soup", [
+        "1 cup red lentils",
+        "6 cups chicken broth",
+      ]),
+    );
+    const curry = await site(
+      timedPage("Chickpea Curry", ["2 cans chickpeas", "1 can coconut milk"]),
+    );
+    await searchOf([
+      { title: "Mediterranean Lentil and Orzo - Plant School", url: orzo },
+      { title: "Lemony Lentil Soup - Pulse Kitchen", url: soup },
+      { title: "Chickpea Curry - Spice Shelf", url: curry },
+    ]);
+    const { job, result, records } = await run(
+      "3 vegetarian lentil or chickpea dinners I don't already have",
+      standInChat({
+        intent_online_ask: {
+          subject: "lentil or chickpea dinner",
+          count: 3,
+          constraints: ["vegetarian"],
+        },
+        /* The judge says every page meets "vegetarian", as the run's did. */
+        intent_online_pick: {
+          picks: [
+            { n: 1, why: "Lentils and orzo.", meets: ["A"] },
+            { n: 2, why: "A lemony lentil soup.", meets: ["A"] },
+            { n: 3, why: "A coconut curry.", meets: ["A"] },
+          ],
+        },
+      }),
+    );
+    expect(result.stopReason).toBe("done");
+    const tagsOf = new Map(
+      importInputs(records).map((input) => [input.url, input.tags]),
+    );
+    /* Code's word wins: the chicken-broth soup is not held as vegetarian. */
+    expect(tagsOf).toEqual(
+      new Map([
+        [orzo, ["main", "beans", "vegetarian"]],
+        [curry, ["main", "beans", "vegetarian"]],
+      ]),
+    );
+    const outcome = result.outcome as OnlineOutcome;
+    expect(
+      outcome.proposed.every((item) => item.meets?.includes("vegetarian")),
+    ).toBe(true);
+    expect(result.text).toContain("Lemony Lentil Soup");
+    expect(result.text).not.toMatch(
+      /Lemony Lentil Soup[^\n]*Meets “vegetarian”/,
+    );
+    const review = await curatorReview(job, { dir, contentDirectory });
+    const card = review.calls.find(
+      (call) => (call.input as { url?: string }).url === orzo,
+    );
+    expect(card?.held.tagNotes).toEqual([
+      `vegetarian if you take the meatless choice: “${choice}” leaves a vegetarian choice`,
+    ]);
+  });
+});
+
 /* ------------------------------------------------------------------ */
 /* A page stored before the name tidy keeps its slug                    */
 /* ------------------------------------------------------------------ */
