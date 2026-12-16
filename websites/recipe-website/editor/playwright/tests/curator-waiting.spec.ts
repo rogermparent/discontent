@@ -748,8 +748,10 @@ test.describe("Curator: waiting on you (65e)", () => {
     await expect(
       dialog.getByRole("heading", { level: 2, name: "Garlic Shrimp" }),
     ).toBeVisible();
-    const box = await dialog.boundingBox();
-    expect(box?.width ?? 0).toBeGreaterThanOrEqual(389);
+    /* Measured once its zoom-in has settled. */
+    await expect
+      .poll(async () => (await dialog.boundingBox())?.width ?? 0)
+      .toBeGreaterThanOrEqual(389);
     expect(await overflow()).toBeLessThanOrEqual(0);
     /* The thumb zone is on screen. */
     const skip = dialog.getByRole("button", { name: "Skip Garlic Shrimp" });
