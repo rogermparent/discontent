@@ -1272,7 +1272,7 @@ async function withTaskModel<T>(
   if (!asked) return work();
   const [{ decideTaskModel, modelUsedOf }, { chosenOf, decisionAfter }] =
     await Promise.all([import("../llm/taskModel"), import("../llm/aiModels")]);
-  const ask =
+  const tidyAsk =
     spec.kind === "shopping-tidy"
       ? await (
           await import("../llm/shoppingTidy")
@@ -1282,7 +1282,12 @@ async function withTaskModel<T>(
           process.env,
           spec.modelFrom === "settings",
         )
-      : asked;
+      : undefined;
+  /* 65d review: a card asked again on its run's model is no new pick. */
+  const ask =
+    tidyAsk && spec.kind === "shopping-tidy" && spec.modelFrom === "run"
+      ? { ...tidyAsk, notAPick: true as const }
+      : (tidyAsk ?? asked);
   const decision = await decideTaskModel(ask, { job });
   if (!decision) return work();
   /* 62b: the job's choice, which a full GPU at the load may switch to

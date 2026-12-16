@@ -71,7 +71,7 @@ describe("closeRecipeName (51a)", () => {
 describe("the case file (51a)", () => {
   const cases = parseCases(JSON.parse(readFileSync(FILE, "utf8")));
 
-  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2, 57d's v, 57a's u, u2, 58e1's w, w2, w3, 58e2's w4, w5, 59c's w6, w7, 60a's w8, w9, 58g's x, 62e's k2, 62j's y, 63a's z, 63b's z3, z4, z5, 63d's z6, z7 and 63f's z8, with Roger's own words for the first three", () => {
+  it("holds cases e, f, i, g, h, j, k, 54c's l–p, 55c's q, q2, 56a's r, 56c's t, 56b's s, s2, 57d's v, 57a's u, u2, 58e1's w, w2, w3, 58e2's w4, w5, 59c's w6, w7, 60a's w8, w9, 58g's x, 62e's k2, 62j's y, 63a's z, 63b's z3, z4, z5, 63d's z6, z7, 63f's z8 and 65b's z14–z16, with Roger's own words for the first three", () => {
     expect(cases.map((entry) => [entry.id, entry.kind])).toEqual([
       ["e", "new-imports"],
       ["f", "answer"],
@@ -119,6 +119,11 @@ describe("the case file (51a)", () => {
       ["z11", "new-imports"],
       ["z12", "new-imports"],
       ["z13", "new-imports"],
+      /* 65b: the import's tags — the page's course, quick and cuisine,
+       * vegetarian alternatives. */
+      ["z14", "new-imports"],
+      ["z15", "new-imports"],
+      ["z16", "new-imports"],
     ]);
     const ask = (id: string) => cases.find((entry) => entry.id === id)!.ask;
     expect(ask("e")).toBe("3 pulled pork recipes I don't already have");
@@ -292,6 +297,13 @@ describe("the case file (51a)", () => {
     expect(days({ mealsPerCook: 1 })).toThrow(
       /mealsPerCook takes a whole number from 2/,
     );
+    /* 65c: z8's cap on a cook's scale. */
+    expect(cases.find((entry) => entry.id === "z8")).toMatchObject({
+      kind: "days",
+      maxScale: 2,
+    });
+    expect(days({ maxScale: 0 })).toThrow(/maxScale takes a number over 0/);
+    expect(days({ maxScale: "2" })).toThrow(/maxScale takes a number over 0/);
     expect(days({ follow: " " })).toThrow(/follow takes/);
     expect(days({ changes: ["Tue · Dinner"] })).toThrow(
       /goes with a follow-up/,

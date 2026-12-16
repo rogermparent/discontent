@@ -22,7 +22,13 @@
  *    it said one) and the components (cooked on their day, with the dishes
  *    that use them on the next dinners in the leftovers window).
  * 2. Fill the dinners: a main, and a side when the main is light (under
- *    `LIGHT_MAIN_KCAL`, or with no counted nutrition).
+ *    `LIGHT_MAIN_KCAL`, or with no counted nutrition) — and (65c, f06) a
+ *    light main may take a starch beside its side (`PoolDish.starch`:
+ *    rice, potatoes, bread, pasta), kept when it scores better, so a light
+ *    main fills the plate instead of being cooked bigger. Never beside a
+ *    main that isn't light or is a starch itself, and one starch a meal
+ *    (a side that is one takes no starch beside it). Not added to a kept
+ *    (pinned) meal.
  * 3. Push leftovers (De13: on unless the ask says "no leftovers"): a cook
  *    budget turns later dinners into an earlier one's; then (59c, Dc1) each
  *    lunch and dinner, in the plan's order, may eat any earlier lunch's or
@@ -72,6 +78,13 @@
  * again, nor one recipe cooked twice — so "fish twice" with one fish recipe
  * is said short, not met by a repeat. A dish that keeps poorly (`PoolDish.fresh`: fish and seafood)
  * is cooked for one meal, never as leftovers.
+ *
+ * **A cook's scale is capped** (65c, f06): a lunch or dinner cook feeds at
+ * most `COOK_SCALE_MAX` times its recipe's servings per eater in meals
+ * (a recipe for 1 feeds two people one meal, never ×4 for two meals); one
+ * meal is always allowed, however many eat. A cook budget lifts it, as it
+ * lifts every cap, and a servings count guessed from calories
+ * (`PoolDish.servingsEstimate`) is not held to.
  *
  * **Shortfalls** come back as words, never hidden (D9): a day under or
  * over a target, a slot with too few recipes (so some repeat), a dish
@@ -233,6 +246,8 @@ export interface PlanPin extends PlanCell {
     | { leftoverOf: PlanCell }
     | { user: string; of: PlanCell };
   side?: string;
+  /** 65c: a light main's starch, beside its side. */
+  starch?: string;
 }
 
 /** 58e2: a meal whose dishes come only from `slugs` ("make Thursday vegetarian"). */
@@ -332,6 +347,35 @@ export interface PoolDish {
    * it, never planned as leftovers — its cook feeds one meal.
    */
   fresh?: true;
+  /**
+   * 65c (f06): a starch — rice, potatoes, bread, pasta, grains. A side that
+   * is one may go beside a light main as its starch; a main that is one
+   * takes none.
+   */
+  starch?: true;
+  /**
+   * 65c: its servings are a guess from its calories (no yield read, no
+   * page label to divide by): the scale cap doesn't hold it to them.
+   */
+  servingsEstimate?: true;
+  /**
+   * 65c (f07): nutrients its numbers don't count — counted by a page label
+   * that doesn't state them. A plan with a target on one of them takes the
+   * dish as uncounted.
+   */
+  uncountedFor?: PlanNutrient[];
+  /**
+   * 65c (f06): no yield, so its servings are the page's — its counted
+   * calories over the page's kcal a serving — not `from`, worked out at
+   * ~550 a main. Said in the plan's notes.
+   */
+  pageServings?: { from: number; page: number };
+  /**
+   * 65c (f07): under-weighed — its worked-out kcal a serving (`weighed`)
+   * far under its page label's (`page`) — so it counts by the page's
+   * label. Said in the plan's notes.
+   */
+  pageLabel?: { weighed: number; page: number };
 }
 
 export interface DaysDish {
@@ -401,8 +445,13 @@ export interface DaysPlan {
   runs?: number;
 }
 
-/** A dish under this many kcal a serving is a light main: it gets a side. */
+/** A dish under this many kcal a serving is a light main: it gets a side (and, 65c, may take a starch). */
 export const LIGHT_MAIN_KCAL = 450;
+/**
+ * 65c (f06): a lunch or dinner cook feeds at most this many times its
+ * servings per eater in meals (`scaleCap`): about a doubled recipe.
+ */
+export const COOK_SCALE_MAX = 2;
 /** Coverage by weight a dish needs to count toward targets (D: 60%). */
 export const PLAN_COVERAGE_MIN = 0.6;
 /** "About 2,000 kcal" is between ±5% (D9). */
@@ -611,6 +660,8 @@ interface Slot {
   main?: Entry;
   /** A dinner's side: a cook. */
   side?: string;
+  /** 65c: a light main's starch, beside its side: a cook. */
+  starch?: string;
   /** The ask placed this slot's main; never moved. */
   fixed?: boolean;
   /** The main is a component's cook. */
@@ -706,6 +757,14 @@ function add(into: PlanNutrients, from: PlanNutrients | undefined): void {
   }
 }
 
+/** 65c: a slot's sides — its side, and a light main's starch. */
+function sidesOf(slot: Slot): string[] {
+  const out: string[] = [];
+  if (slot.side) out.push(slot.side);
+  if (slot.starch) out.push(slot.starch);
+  return out;
+}
+
 /** One slot's nutrients per person, and the uncounted dishes in it. */
 function slotNutrients(
   ctx: Ctx,
@@ -724,7 +783,7 @@ function slotNutrients(
   };
   count(mainSlug(ctx, index));
   count(componentSlug(ctx, index));
-  count(ctx.slots[index].side);
+  for (const slug of sidesOf(ctx.slots[index])) count(slug);
   return { totals, uncounted };
 }
 
@@ -776,6 +835,26 @@ export function mainCookCap(
   return Math.max(DINNER_MEALS_MAX, Math.min(most, fed));
 }
 
+/**
+ * 65c (f06): the most meals a lunch or dinner cook of `dish` may feed by
+ * its scale — `COOK_SCALE_MAX` times its servings per eater, at least one
+ * meal: a recipe for 1 feeds two people one meal (scale 2), a recipe for
+ * 3 two meals (scale 4/3), and one meal for six from a recipe for 2 is
+ * still a meal (scale 3). Not on servings guessed from calories
+ * (`servingsEstimate`).
+ */
+export function scaleCap(
+  input: Pick<DaysInput, "people">,
+  dish: Pick<PoolDish, "servings" | "servingsEstimate"> | undefined,
+): number {
+  /* A guessed count (no yield, no page label) is no recipe's to hold to. */
+  if (!dish || !(dish.servings > 0) || dish.servingsEstimate) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const people = Math.max(1, input.people);
+  return Math.max(1, Math.floor((COOK_SCALE_MAX * dish.servings) / people));
+}
+
 /** 60a: a cap as the planner holds it — a whole number from 2 to 4, else the default 3. */
 export function mealsPerCookOf(value: number | undefined): number {
   return value === undefined || !Number.isFinite(value)
@@ -791,7 +870,8 @@ export function mealsPerCookOf(value: number | undefined): number {
  * every meal in the window; a component's, the mains the ask placed it in
  * and one lunch more; a dinner or lunch, its own and one more
  * (`DINNER_MEALS_MAX`), or (59c) more when its recipe makes those meals'
- * servings, up to the plan's cap (60a, `mainCookCap`); a batch breakfast or
+ * servings, up to the plan's cap (60a, `mainCookCap`), and (65c) never past
+ * its scale cap (`scaleCap`); a batch breakfast or
  * snack, min(servings ÷ people, `BATCH_DAYS_MAX`) (De14); else just its own.
  */
 function capOf(ctx: Ctx, index: number): number {
@@ -823,7 +903,9 @@ function capOf(ctx: Ctx, index: number): number {
       ).length
     );
   }
-  if (!isBatchMeal(slot)) return mainCookCap(ctx.input, dish);
+  if (!isBatchMeal(slot)) {
+    return Math.min(mainCookCap(ctx.input, dish), scaleCap(ctx.input, dish));
+  }
   if (!dish?.batch) return 1;
   return Math.max(
     1,
@@ -855,7 +937,7 @@ function mealCosts(ctx: Ctx, index: number): number {
   if (!slot.main) return 0;
   let total = 0;
   const main = mainSlug(ctx, index);
-  for (const slug of [main, componentSlug(ctx, index), slot.side]) {
+  for (const slug of [main, componentSlug(ctx, index), ...sidesOf(slot)]) {
     const misses = slug ? ctx.pool.get(slug)?.misses : undefined;
     if (misses) total += NICE_MISS_COST * misses.length;
   }
@@ -891,11 +973,11 @@ function kindSlots(ctx: Ctx, wish: PlanKindWish): number[] {
 function slotIsKind(ctx: Ctx, index: number, k: number): boolean {
   const part = ctx.input.kinds?.[k].part;
   const main = mainSlug(ctx, index);
-  const side = ctx.slots[index].side;
+  const sides = sidesOf(ctx.slots[index]);
   const mainIs = main !== undefined && ctx.kindHas.get(main)?.[k] === true;
-  const sideIs = side !== undefined && ctx.kindHas.get(side)?.[k] === true;
-  if (part === "all") return mainIs && (side === undefined || sideIs);
-  return mainIs || (part === "any" && sideIs);
+  const isKind = (slug: string) => ctx.kindHas.get(slug)?.[k] === true;
+  if (part === "all") return mainIs && sides.every(isKind);
+  return mainIs || (part === "any" && sides.some(isKind));
 }
 
 /**
@@ -939,7 +1021,7 @@ function kindCount(
           : fresh(entry.slug);
     }
     /* A side is cooked for its meal, whatever the main. */
-    if (!hit && wish.part === "any") hit = fresh(slot.side);
+    if (!hit && wish.part === "any") hit = sidesOf(slot).some(fresh);
     if (hit) met.push(index);
   }
   const wanted = Math.min(wish.count, over.length);
@@ -1002,7 +1084,7 @@ function score(ctx: Ctx): number {
     };
     count(mainSlug(ctx, index));
     count(componentSlug(ctx, index));
-    count(slots[index].side);
+    for (const slug of sidesOf(slots[index])) count(slug);
     return { v, uncounted };
   };
   const keyOf = (slug: string) => ctx.keys.get(slug) ?? slug;
@@ -1011,7 +1093,7 @@ function score(ctx: Ctx): number {
     const eaten = new Set<string>();
     for (const index of indexes) {
       /* The same dish twice in one day (De16). */
-      for (const slug of [mainSlug(ctx, index), slots[index].side]) {
+      for (const slug of [mainSlug(ctx, index), ...sidesOf(slots[index])]) {
         if (!slug) continue;
         const key = keyOf(slug);
         if (eaten.has(key)) total += SAME_DAY_COST;
@@ -1071,7 +1153,7 @@ function score(ctx: Ctx): number {
       cooks++;
       total += COOK_COST;
     }
-    if (slot.side) cooked(slot.side, slot.day);
+    for (const slug of sidesOf(slot)) cooked(slug, slot.day);
   }
   /* A cook feeding more meals than it keeps for; (59c) a lunch or dinner
    * cook's third meal and on. */
@@ -1160,9 +1242,16 @@ export function planDays(
   const days = Math.max(1, Math.min(PLAN_DAYS_MAX, Math.floor(input.days)));
   const people = Math.max(1, input.people);
   const plan: DaysInput = { ...input, days, people };
-  const sortedPool = [...poolList].sort((a, b) =>
-    a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0,
-  );
+  /* 65c (f07): a dish counted by a page label that doesn't state a
+   * target's nutrient is uncounted in this plan. */
+  const targeted = new Set(input.targets.map((target) => target.nutrient));
+  const sortedPool = [
+    ...poolList.map((dish) =>
+      dish.counted && dish.uncountedFor?.some((each) => targeted.has(each))
+        ? { ...dish, counted: false }
+        : dish,
+    ),
+  ].sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
   const vectors = new Map<string, number[]>();
   for (const dish of sortedPool) {
     if (!dish.counted) continue;
@@ -1263,6 +1352,7 @@ function planOnce(shared: Shared, seed: number): Attempt {
     slots[at].pinned = true;
     if ("cook" in main && main.component) slots[at].component = true;
     if (pin.side && pool.has(pin.side)) slots[at].side = pin.side;
+    if (pin.starch && pool.has(pin.starch)) slots[at].starch = pin.starch;
   }
 
   /* A dish that uses a component is placed only as its user (step 1a),
@@ -1449,6 +1539,36 @@ function planOnce(shared: Shared, seed: number): Attempt {
     const dish = slug ? pool.get(slug) : undefined;
     return !dish?.counted || (dish.per.kcal ?? 0) < LIGHT_MAIN_KCAL;
   };
+  /**
+   * 65c: a main that may take a starch beside its side — light, and no
+   * starch itself (a pasta or a rice bowl takes no rice).
+   */
+  const takesStarch = (slug: string | undefined) =>
+    slug !== undefined && lightMain(slug) && pool.get(slug)?.starch !== true;
+  /**
+   * 65c (f06): the starches slot `index` may take — beside a light main
+   * that is no starch itself (`takesStarch`), and only while its side is
+   * no starch (one starch a meal), never its main or its side (by
+   * `sameDish`), and (58e2) from its own list, if any.
+   */
+  const starchOptions = (slot: Slot, index: number): PoolDish[] => {
+    const main = mainSlug(ctx, index);
+    if (!takesStarch(main)) return [];
+    if (slot.side !== undefined && pool.get(slot.side)?.starch === true) {
+      return [];
+    }
+    const taken = new Set(
+      [main, slot.side].flatMap((slug) =>
+        slug ? [keys.get(slug) ?? slug] : [],
+      ),
+    );
+    return pools.side.filter(
+      (dish) =>
+        dish.starch === true &&
+        !taken.has(keys.get(dish.slug) ?? dish.slug) &&
+        sideFits(slot, dish),
+    );
+  };
   const dinners = slots
     .map((slot, index) => ({ slot, index }))
     .filter(({ slot }) => isDinner(slot));
@@ -1465,6 +1585,23 @@ function planOnce(shared: Shared, seed: number): Attempt {
         "side",
       );
       if (side) slot.side = side;
+    }
+    /* 65c (f06): a light main may take a starch too, when it scores better. */
+    if (main && !slot.starch && !slot.pinned && takesStarch(main)) {
+      const without = score(ctx);
+      let best: { slug: string; score: number } | undefined;
+      for (const dish of starchOptions(slot, index).slice(
+        0,
+        GREEDY_CANDIDATES,
+      )) {
+        slot.starch = dish.slug;
+        const now = score(ctx);
+        if (now < (best?.score ?? without) - 1e-9) {
+          best = { slug: dish.slug, score: now };
+        }
+      }
+      slot.starch = best?.slug;
+      if (best) used.set(best.slug, (used.get(best.slug) ?? 0) + 1);
     }
   }
 
@@ -1550,6 +1687,7 @@ function planOnce(shared: Shared, seed: number): Attempt {
       cooks -= 1;
       slot.main = { kind: "leftover", of: earlier.index };
       slot.side = undefined;
+      slot.starch = undefined;
     }
   }
   /* 59c (Dc1): each lunch and dinner, in the plan's order, eats the
@@ -1565,11 +1703,13 @@ function planOnce(shared: Shared, seed: number): Attempt {
       const options = sources(index);
       if (options.length === 0) return;
       const side = slot.side;
+      const starch = slot.starch;
       let best = before ? score(ctx) : Number.POSITIVE_INFINITY;
       let choice: number | undefined;
       for (const at of options) {
         slot.main = { kind: "leftover", of: at };
         slot.side = undefined;
+        slot.starch = undefined;
         const now = score(ctx);
         if (now < best - 1e-9) {
           best = now;
@@ -1579,6 +1719,7 @@ function planOnce(shared: Shared, seed: number): Attempt {
       if (choice === undefined) {
         slot.main = before;
         slot.side = side;
+        slot.starch = starch;
         return;
       }
       slot.main = { kind: "leftover", of: choice };
@@ -1649,11 +1790,16 @@ function planOnce(shared: Shared, seed: number): Attempt {
    * early on, sometimes when it rises a little (a cooling schedule, seeded),
    * so the search can leave a plateau; the best plan seen is the result. */
   const snapshot = () =>
-    slots.map((slot) => ({ main: slot.main, side: slot.side }));
+    slots.map((slot) => ({
+      main: slot.main,
+      side: slot.side,
+      starch: slot.starch,
+    }));
   const restore = (saved: ReturnType<typeof snapshot>) => {
     saved.forEach((state, index) => {
       slots[index].main = state.main;
       slots[index].side = state.side;
+      slots[index].starch = state.starch;
     });
   };
   let current = score(ctx);
@@ -1754,19 +1900,40 @@ function planOnce(shared: Shared, seed: number): Attempt {
       if (dinners.length === 0 || pools.side.length === 0) continue;
       const { slot, index } = dinners[Math.floor(random() * dinners.length)];
       if (!slot.main || slot.pinned) continue;
-      const before = slot.side;
-      const main = mainSlug(ctx, index);
-      const options = pools.side.filter(
-        (dish) => dish.slug !== main && sideFits(slot, dish),
-      );
-      slot.side =
-        random() < 0.3 || options.length === 0
-          ? undefined
-          : options[Math.floor(random() * options.length)].slug;
-      if (slot.side === before) continue;
-      undo = () => {
-        slot.side = before;
-      };
+      /* 65c (f06): a light main's starch on or off, or another starch. */
+      const starches = starchOptions(slot, index);
+      if (
+        (starches.length > 0 || slot.starch !== undefined) &&
+        random() < 0.4
+      ) {
+        const before = slot.starch;
+        slot.starch =
+          random() < 0.3 || starches.length === 0
+            ? undefined
+            : starches[Math.floor(random() * starches.length)].slug;
+        if (slot.starch === before) continue;
+        undo = () => {
+          slot.starch = before;
+        };
+      } else {
+        const before = slot.side;
+        const main = mainSlug(ctx, index);
+        const options = pools.side.filter(
+          (dish) =>
+            dish.slug !== main &&
+            /* One starch a meal: none as the side beside a starch. */
+            (slot.starch === undefined || dish.starch !== true) &&
+            sideFits(slot, dish),
+        );
+        slot.side =
+          random() < 0.3 || options.length === 0
+            ? undefined
+            : options[Math.floor(random() * options.length)].slug;
+        if (slot.side === before) continue;
+        undo = () => {
+          slot.side = before;
+        };
+      }
     }
     const now = score(ctx);
     if (accept(now, step)) {
@@ -1827,7 +1994,10 @@ function planOnce(shared: Shared, seed: number): Attempt {
         before === undefined ? [] : [undefined];
       const sides = pools.side.filter(
         (each) =>
-          each.slug !== main && each.slug !== before && sideFits(slot, each),
+          each.slug !== main &&
+          each.slug !== before &&
+          (slot.starch === undefined || each.starch !== true) &&
+          sideFits(slot, each),
       );
       /* The first sides, up to `GREEDY_CANDIDATES` options with "no side"
        * — and (63f) the sides of a wished kind past them. */
@@ -1856,6 +2026,60 @@ function planOnce(shared: Shared, seed: number): Attempt {
       }
       slot.side = found ? chosen : before;
       if (found) improved = true;
+      /* 65c (f06): a light main's starch — added, swapped or taken off. */
+      const starchBefore = slot.starch;
+      const starches: (string | undefined)[] = [
+        ...(starchBefore === undefined ? [] : [undefined]),
+        ...starchOptions(slot, index)
+          .filter((each) => each.slug !== starchBefore)
+          .slice(0, GREEDY_CANDIDATES)
+          .map((each) => each.slug),
+      ];
+      let starchChosen: string | undefined;
+      let starchFound = false;
+      for (const option of starches) {
+        slot.starch = option;
+        const tried = score(ctx);
+        if (tried < now - 1e-9) {
+          now = tried;
+          starchChosen = option;
+          starchFound = true;
+        }
+      }
+      slot.starch = starchFound ? starchChosen : starchBefore;
+      if (starchFound) improved = true;
+      /* A light main whose one side is a starch: that starch moved to the
+       * starch's place and another side beside it — a move of two the
+       * steps above can't make one at a time. */
+      const sideBefore = slot.side;
+      if (
+        slot.starch === undefined &&
+        sideBefore !== undefined &&
+        pool.get(sideBefore)?.starch === true &&
+        takesStarch(main)
+      ) {
+        let pairChosen: string | undefined;
+        const others = pools.side
+          .filter(
+            (each) =>
+              each.starch !== true &&
+              each.slug !== main &&
+              sideFits(slot, each),
+          )
+          .slice(0, GREEDY_CANDIDATES);
+        for (const each of others) {
+          slot.side = each.slug;
+          slot.starch = sideBefore;
+          const tried = score(ctx);
+          if (tried < now - 1e-9) {
+            now = tried;
+            pairChosen = each.slug;
+          }
+        }
+        slot.side = pairChosen ?? sideBefore;
+        slot.starch = pairChosen === undefined ? undefined : sideBefore;
+        if (pairChosen !== undefined) improved = true;
+      }
     }
     if (!improved) break;
   }
@@ -1902,6 +2126,14 @@ function planOnce(shared: Shared, seed: number): Attempt {
           (dish) => dish.slug !== main && !taken.has(dish.slug),
         ) ?? pools.side.find((dish) => dish.slug !== main);
       if (side) slot.side = side.slug;
+    }
+  }
+  /* 65c (f06): a starch only beside a light main, and never its side's
+   * dish — a swap that made the main heavier leaves none. */
+  for (const { slot, index } of dinners) {
+    if (slot.starch === undefined || slot.pinned) continue;
+    if (!starchOptions(slot, index).some((dish) => dish.slug === slot.starch)) {
+      slot.starch = undefined;
     }
   }
   best = score(ctx);
@@ -1959,7 +2191,10 @@ function render(
   /* Cook ids, in the plan's order: "c1", "c2", … */
   const cookIds = new Map<string, string>();
   const cooks: DaysCook[] = [];
-  const cookOf = (index: number, part: "main" | "side"): DaysCook => {
+  const cookOf = (
+    index: number,
+    part: "main" | "side" | "starch",
+  ): DaysCook => {
     const key = `${index}:${part}`;
     const known = cookIds.get(key);
     if (known) return cooks.find((cook) => cook.id === known)!;
@@ -1968,9 +2203,11 @@ function render(
     const slug =
       part === "side"
         ? slot.side!
-        : entry && entry.kind !== "leftover"
-          ? entry.slug
-          : "";
+        : part === "starch"
+          ? slot.starch!
+          : entry && entry.kind !== "leftover"
+            ? entry.slug
+            : "";
     const cook: DaysCook = {
       id: `c${cooks.length + 1}`,
       slug,
@@ -2035,17 +2272,19 @@ function render(
           });
         }
       }
-      if (slot.side) {
-        const cook = cookOf(index, "side");
+      for (const part of ["side", "starch"] as const) {
+        const slug = slot[part];
+        if (!slug) continue;
+        const cook = cookOf(index, part);
         cook.portions += people;
         cook.meals += 1;
         dishes.push({
-          slug: slot.side,
-          name: nameOf(slot.side),
+          slug,
+          name: nameOf(slug),
           portions: people,
           cook: cook.id,
           part: "side",
-          ...(counted(slot.side) ? {} : { uncounted: true as const }),
+          ...(counted(slug) ? {} : { uncounted: true as const }),
         });
       }
       meals.push({ meal: slot.meal, dishes });
@@ -2181,7 +2420,18 @@ function render(
       (dish) => deviation(target, dish.per[target.nutrient] ?? 0) === 0,
     );
     const needed = slots.filter((slot) => slot.meal === target.meal).length;
-    if (meeting.length < needed) {
+    /* 65c: every meal of it meets the target — with its sides (a light
+     * main's starch) — so no thin pool to say. */
+    const allMet = slots.every(
+      (slot, index) =>
+        slot.meal !== target.meal ||
+        !slot.main ||
+        deviation(
+          target,
+          slotNutrients(ctx, index).totals[target.nutrient] ?? 0,
+        ) === 0,
+    );
+    if (meeting.length < needed && !allMet) {
       const said = target.kind === "nice" ? unmet : shortfalls;
       const repeated = slots
         .filter(
@@ -2284,7 +2534,9 @@ function render(
         const slug =
           main && main.kind !== "leftover" && ctx.kindHas.get(main.slug)?.[k]
             ? main.slug
-            : slots[index].side;
+            : sidesOf(slots[index]).find(
+                (each) => ctx.kindHas.get(each)?.[k] === true,
+              );
         if (!slug) continue;
         countedFor.set(slug, [...(countedFor.get(slug) ?? []), wish.text]);
       }

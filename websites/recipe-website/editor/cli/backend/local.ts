@@ -748,7 +748,7 @@ export function createLocalBackend({
         () => undefined,
       );
       const every = pollMs ?? agentFollowMs();
-      return followAgentRun(
+      const outcome = await followAgentRun(
         (from, transcriptFrom) =>
           getAgentRunView(started.job, { from, transcriptFrom }),
         {
@@ -766,6 +766,12 @@ export function createLocalBackend({
           },
         },
       );
+      /* 65d: the run's files say it ended before the job is done with
+       * them — its month's Claude ledger is written after the outcome.
+       * Wait for that, so nothing of the job's lands after the answer
+       * (and a process that exits on it leaves no lock behind). */
+      await settled;
+      return outcome;
     },
 
     /* 51e: a review note, to this machine's job store (no commit, no author). */

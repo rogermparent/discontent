@@ -7,7 +7,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
  * editor has no setup for disabled and saying why, and what Auto does
  * here said under them.
  */
-const { AiModelChoice, autoWords, readerName, usableChoice } =
+const { AiModelChoice, autoWords, readerName, taskAutoWords, usableChoice } =
   await import("../websites/recipe-website/editor/src/ai/AiModelChoice");
 type PublicAiModels =
   import("../websites/recipe-website/editor/controller/llm/aiModels").PublicAiModels;
@@ -196,5 +196,19 @@ describe("the helpers", () => {
     expect(readerName("auto", BOTH)).toBe("qwen3:8b");
     expect(readerName("claude", BOTH)).toBe("claude-sonnet-5");
     expect(readerName("auto", PI)).toBe("claude-sonnet-5");
+  });
+
+  it("taskAutoWords: the other AI tasks' Auto follows the last pick (65d)", () => {
+    expect(taskAutoWords(BOTH)).toBe(
+      "the model you picked last, Local or Claude — Claude until you pick one",
+    );
+    expect(taskAutoWords(BOTH, "local")).toBe(
+      "your last pick, the local model — Claude when the GPU is busy",
+    );
+    expect(taskAutoWords(BOTH, "claude")).toBe(
+      "your last pick, Claude — the local model when Claude can't",
+    );
+    expect(taskAutoWords(PI, "local")).toBe(autoWords(PI));
+    expect(taskAutoWords(LOCAL_ONLY, "claude")).toBe(autoWords(LOCAL_ONLY));
   });
 });

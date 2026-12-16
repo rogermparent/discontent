@@ -160,6 +160,20 @@ export function suggestTags(recipe: {
   ]).slice(0, SUGGESTED_TAGS_LIMIT);
 }
 
+/**
+ * 65b (a03): a Recipe node's own `recipeCategory` entries, as the page
+ * writes them ("Main Course", "Side Dish"), at most five — for the
+ * curator's course when an ask names none. Like `suggestTags`, never
+ * applied by the import itself.
+ */
+export function recipeCategories(recipe: {
+  recipeCategory?: unknown;
+}): string[] {
+  return textEntries(recipe.recipeCategory)
+    .filter((entry) => entry.length <= 60)
+    .slice(0, 5);
+}
+
 export interface ImportedRecipe extends Recipe {
   imageImportUrl?: string;
   videoImportUrl?: string;

@@ -74,6 +74,15 @@ export interface Settings extends ThemedSettings {
    */
   taskModel?: string;
   /**
+   * 65d (Roger on 61's b02): the model last picked explicitly for one of
+   * the other AI tasks — a per-run pick (Edit with AI's "Ask with", Tidy's
+   * control), `--model` / `--with`, an HTTP `model` — `local` or `claude`,
+   * and when. Their Auto reads with it first and falls back to the other
+   * (`taskModel.ts`); a Settings value of Auto is no pick. Absent: none
+   * yet (Auto is then Claude where a key is set up). Per instance.
+   */
+  lastTaskModel?: { choice?: string; at?: string };
+  /**
    * 58e2: Settings › My days — the slots, people, daily targets, leftovers
    * and cook budget a whole-day plan starts from when its ask doesn't say.
    * Absent: the planner's defaults. Checked when read (`myDaysCheck.ts`).

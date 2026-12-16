@@ -29,7 +29,7 @@ import {
 import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
 import type { ModelChoice } from "recipe-editor/controller/llm/modelChoice";
 import { modelUsedWords } from "recipe-website-common/util/modelUsed";
-import { AiModelChoice, usableChoice } from "@/ai/AiModelChoice";
+import { AiModelChoice, taskAutoWords, usableChoice } from "@/ai/AiModelChoice";
 import { UNSTORED_KEEP_MS } from "recipe-editor/controller/jobs/unstored";
 import type { JobRecord } from "recipe-editor/controller/jobs/views";
 import ImportProgress, {
@@ -152,6 +152,10 @@ export default function EditWithAi({
       ? usableChoice(models.initial, models.registry)
       : (models.initial ?? "auto"),
   );
+  /* 65d review: only a changed "Ask with" (or "Try with Claude") is the
+   * person's pick — an untouched control posts no model, so the job reads
+   * Settings' default and Auto's last pick is left as it was. */
+  const [picked, setPicked] = useState(false);
   const [job, setJob] = useState<string>();
   const [task, setTask] = useState<"request" | "uses">("request");
   const [asking, setAsking] = useState<string>();
@@ -277,8 +281,10 @@ export default function EditWithAi({
 
   const start = async (
     what: "request" | "uses",
-    { model = choice }: { model?: ModelChoice } = {},
+    { model: override }: { model?: ModelChoice } = {},
   ) => {
+    const model = override ?? choice;
+    const sentModel = override ?? (picked && both ? choice : undefined);
     const values = readValues();
     if (!values) return;
     if (what === "request" && !request.trim()) {
@@ -300,9 +306,7 @@ export default function EditWithAi({
         values,
         /* "Ask with" is the request's; step uses keep Settings' default,
          * read with Claude first (47g, 61b Db4). */
-        ...(what === "request" && (both || model === "claude")
-          ? { model }
-          : {}),
+        ...(what === "request" && sentModel ? { model: sentModel } : {}),
       });
       if (!started.job) {
         setMessage(started.message ?? "The request did not start.");
@@ -464,9 +468,13 @@ export default function EditWithAi({
           <AiModelChoice
             models={models.registry}
             value={choice}
-            onChange={setChoice}
+            onChange={(next) => {
+              setChoice(next);
+              setPicked(true);
+            }}
             legend="Ask with"
             testId="edit-model-choice"
+            autoText={taskAutoWords(models.registry)}
           />
         ) : null}
       </form>

@@ -66,6 +66,65 @@ function surface(): ShoppingTidySurface {
   };
 }
 
+function panel(tidy: ShoppingTidySurface) {
+  return render(
+    <Walkthrough
+      tidy={tidy}
+      proposals={[]}
+      view={{} as ShoppingView}
+      list={
+        {
+          reload: async () => {},
+          items: [],
+          settings: DEFAULT_SHOPPING_SETTINGS,
+          inventory: [],
+          merges: [],
+          layers: [],
+          rules: [],
+          canLayer: true,
+          working: false,
+        } as unknown as ShoppingList
+      }
+    />,
+  );
+}
+
+describe("Tidy's control: only a change is a pick (65d review)", () => {
+  function controlled(): ShoppingTidySurface {
+    return {
+      ...surface(),
+      initialModel: "local",
+      modelControl: ({ value, onChange }) => (
+        <button type="button" onClick={() => onChange("claude")}>
+          Model is {value}
+        </button>
+      ),
+    };
+  }
+
+  it("left where Settings started it, a run sends no model", async () => {
+    const tidy = controlled();
+    panel(tidy);
+    expect(screen.getByRole("button", { name: "Model is local" })).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Tidy with the model" }),
+    );
+    await vi.waitFor(() => expect(tidy.start).toHaveBeenCalledTimes(1));
+    expect(tidy.start).toHaveBeenCalledWith({ on: "current" });
+  });
+
+  it("changed, the run sends the pick", async () => {
+    const tidy = controlled();
+    panel(tidy);
+    fireEvent.click(screen.getByRole("button", { name: "Model is local" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Tidy with the model" }),
+    );
+    await vi.waitFor(() => expect(tidy.start).toHaveBeenCalledTimes(1));
+    expect(tidy.start).toHaveBeenCalledWith({ model: "claude", on: "current" });
+  });
+});
+
 describe("the tidy panel under Strict Mode (Tb4)", () => {
   it("shows the run's end after the follow loop's answers", async () => {
     const tidy = surface();

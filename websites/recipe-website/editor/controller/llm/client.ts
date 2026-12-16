@@ -1368,6 +1368,14 @@ export async function onGpuLine<T>(
           }
           throw await switchToClaude(new GpuFullError(laneFit), job);
         };
+        /*
+         * 65d (Roger's e61-a04, "pause transcription as before"): the grant
+         * has already run a configured GPU acquire hook (`gpuGranted`, at
+         * the first grant of a spell) — so the lane look below sees what the
+         * hook left. A lane it paused is stopped and lets the call through;
+         * one still running is refused. With no hook, the guard stands.
+         * `gpuSpill.test.ts` pins both orders.
+         */
         const fit = await checkGpuFit(config, {
           ...(numCtx !== undefined ? { numCtx } : {}),
           ...(fitProbes ? { probes: fitProbes } : {}),

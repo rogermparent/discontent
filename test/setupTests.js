@@ -1,10 +1,10 @@
 import "@testing-library/jest-dom";
 import "@testing-library/jest-dom/vitest";
 import * as matchers from "@testing-library/jest-dom/matchers";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, expect } from "vitest";
+import { afterAll, beforeEach, expect } from "vitest";
 
 expect.extend(matchers);
 
@@ -50,6 +50,29 @@ process.env.RECIPE_DRM_DIR = join(jobsDir, "no-drm");
  * reads `/proc`): never this machine's processes from a test.
  */
 process.env.RECIPE_PROC_DIR = join(jobsDir, "no-proc");
+/*
+ * 65d: an explicit model pick for an AI task is remembered in the editor's
+ * settings (`lastTaskModel`): a test that names no `SETTINGS_DIRECTORY`
+ * reads and writes this file's own, empty one — never `settings/` under
+ * the checkout, nor a directory the shell had set. A test that stubs its
+ * own still wins. Each test starts with no pick remembered there, so one
+ * test's pick never steers the next one's Auto.
+ */
+const settingsDir = join(jobsDir, "settings");
+process.env.SETTINGS_DIRECTORY = settingsDir;
+beforeEach(() => {
+  const file = join(settingsDir, "settings.json");
+  let settings;
+  try {
+    settings = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return;
+  }
+  if (settings && typeof settings === "object" && "lastTaskModel" in settings) {
+    delete settings.lastTaskModel;
+    writeFileSync(file, JSON.stringify(settings, null, 2));
+  }
+});
 /*
  * 63e: nor the after-call lane watcher (`watchLoadedModels`): its timer
  * would outlive a test's `fetch` stub and ask this machine's model server.

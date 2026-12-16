@@ -19,7 +19,7 @@ import {
 import { curationContextFor } from "recipe-editor/controller/apiContext";
 import { setGrams } from "recipe-editor/controller/curation/conversions";
 import {
-  taskModelLabel,
+  taskModelLabelNow,
   taskModelProblem,
 } from "recipe-editor/controller/llm/taskModel";
 import { modelUsedWords } from "recipe-website-common/util/modelUsed";
@@ -73,7 +73,7 @@ export async function gramsStartAction(
       ...(choice ? { model: choice } : {}),
     });
     keepUnstored(job, done);
-    return { job, model: taskModelLabel("grams", choice) };
+    return { job, model: await taskModelLabelNow("grams", choice) };
   } catch (error) {
     return { message: error instanceof Error ? error.message : String(error) };
   }
