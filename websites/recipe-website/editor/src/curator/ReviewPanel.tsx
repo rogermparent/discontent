@@ -245,7 +245,11 @@ function termOf(call: CuratorReviewCall): string {
 /**
  * 63a (F1): a held import's tags, as its card says them: "tags main,
  * seafood (from your ask's words)" when an intent's code read them off the
- * ask, "tags main, seafood" when the call just carries them.
+ * ask, "tags main, seafood" when the call just carries them. 65b: a course
+ * read off the page's category, and what a page-read tag rests on, are
+ * said too — "tags snack (snack from the page's category “Appetizer”)",
+ * "tags soup, vegetarian (from your ask's words; vegetarian if you take
+ * the meatless choice: …)".
  */
 function tagsWords(
   tags: unknown,
@@ -255,7 +259,11 @@ function tagsWords(
     ? tags.filter((tag): tag is string => typeof tag === "string" && !!tag)
     : [];
   if (list.length === 0) return undefined;
-  return `tags ${list.join(", ")}${held.tagsFromAsk ? " (from your ask's words)" : ""}`;
+  const why = [
+    ...(held.tagsFromAsk ? ["from your ask's words"] : []),
+    ...(held.tagNotes ?? []),
+  ];
+  return `tags ${list.join(", ")}${why.length > 0 ? ` (${why.join("; ")})` : ""}`;
 }
 
 /** One held call's detail line, in words. */

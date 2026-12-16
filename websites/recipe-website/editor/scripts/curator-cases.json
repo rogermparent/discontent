@@ -916,6 +916,50 @@
         ]
       },
       "good": "Roger's run 01M9FFPAES9FDA9T97N1XSRXD2 part 3 (2026-12-09, Claude): it held Southwest Chicken Bowls (a chicken dish that lists black beans) and Chickpea and Black Bean Salad (no burger, taco or bowl). Good (63c): the subject's alternatives are read as two choices — the main food (black bean or chickpea) and the form (burger, taco or bowl) — each food searched with a form in turn; a page whose name says another main food, or another form, is left out and said (\"it is a chicken dish, not black bean or chickpea\"); every held import names one of each."
+    },
+    {
+      "id": "z14",
+      "kind": "new-imports",
+      "ask": "3 things to make in a takoyaki pan that I don't already have",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "intent": "online",
+      "unscored": [
+        "each held import whose page's own category names one course (Appetizer, Snack, Side Dish, Dessert, Main Course…) carries that course tag, and its card says “from the page's category” with the page's word",
+        "a page whose category names no course, or three or more, carries no course tag; nothing is coined"
+      ],
+      "good": "Roger's answer a03 on epic 63's confirm page (2026-12-16): an ask that names no course (“things to make in a takoyaki pan”, 63a's example) imported untagged, so the whole-day planner, whose pool reads only recipes tagged a course (planRoles), never saw the picks. Good (65b): when the ask's words leave a pick no course, its page's own recipeCategory fills it where it maps cleanly to an existing course term (“Appetizer” → snack, “Main Course” / “Dinner” → main, “Side Dish” → side, “Dessert” → dessert), held for approval like the ask's tags and marked as the page's on the card and in the answer."
+    },
+    {
+      "id": "z15",
+      "kind": "new-imports",
+      "ask": "3 quick Thai dinners I don't already have",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "intent": "online",
+      "tags": ["main", "thai"],
+      "unscored": [
+        "each pick whose page's own time is 30 minutes or less (its total, else prep + cook) also carries quick, and its card says the time; one over 30 minutes or with no time does not",
+        "a dish named with Thai basil or Thai chilies is not tagged thai for the words alone"
+      ],
+      "good": "Roger's answer a04 on epic 63's confirm page (2026-12-16): “quick” in an ask wrote no quick tag (63a's D63a-3) and a cuisine the ask named (“Thai dinners”) no cuisine tag (D63a-4). Good (65b): every held import carries main (“dinners”) and thai (the cuisine named, an existing term), and quick when its page's time is 30 minutes or less, the term's own definition; a cuisine word that is part of a dish's or an ingredient's name (“Thai basil”, “French toast”, “English muffin”, “Spanish rice”, “Italian sausage”) writes no cuisine."
+    },
+    {
+      "id": "z16",
+      "kind": "new-imports",
+      "ask": "3 vegetarian lentil or chickpea dinners I don't already have",
+      "count": 3,
+      "minCount": 1,
+      "distinct": true,
+      "intent": "online",
+      "tags": ["main", "beans", "vegetarian"],
+      "unscored": [
+        "a page whose only meat line offers a vegetarian choice (“chicken or vegetable broth”, “bacon (optional)”) keeps vegetarian, and its card names the line",
+        "a page with plain chicken broth or a meat in its name is not tagged vegetarian (and is no fit)"
+      ],
+      "good": "Roger's answer a05 on epic 63's confirm page (2026-12-16): “Make sure to consider vegetarian alternatives in a recipe.” 63a dropped vegetarian whenever a line named any meat or fish, so a lentil dinner with “4 cups chicken or vegetable broth” lost the tag (Roger's ask of 2026-12-09, run 01M9FFPAES9FDA9T97N1XSRXD2's first line). Good (65b): every held import carries main, beans and vegetarian; a line that offers a meatless choice, is optional, or sits in an option of a set of alternatives with a meatless option does not count against vegetarian, and the card says which line it read so. `recipes retag` reads a stored recipe's tags again the same way, as a diff a person approves."
     }
   ]
 }
