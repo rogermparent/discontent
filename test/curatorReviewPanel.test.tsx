@@ -341,4 +341,32 @@ describe("a held import's tags on its detail line (63a, F1)", () => {
       "example.com · as /recipe/apple-pie",
     );
   });
+
+  it("says a course read off the page, and what a page-read tag rests on (65b)", () => {
+    const pageCourse: CuratorReviewCall = {
+      ...call(["snack"], false),
+      held: {
+        ...PLAIN.held,
+        tagsFromPage: ["snack"],
+        tagNotes: ["snack from the page's category “Appetizer”"],
+      },
+    };
+    expect(detailLine(pageCourse)).toBe(
+      "example.com · as /recipe/apple-pie · tags snack (snack from the page's category “Appetizer”)",
+    );
+    const both: CuratorReviewCall = {
+      ...call(["soup", "vegetarian", "quick"], true),
+      held: {
+        ...PLAIN.held,
+        tagsFromAsk: true,
+        tagNotes: [
+          "vegetarian if you take the meatless choice: “4 cups chicken or vegetable broth” leaves a vegetarian choice",
+          "quick: the page's 25 min",
+        ],
+      },
+    };
+    expect(detailLine(both)).toBe(
+      "example.com · as /recipe/apple-pie · tags soup, vegetarian, quick (from your ask's words; vegetarian if you take the meatless choice: “4 cups chicken or vegetable broth” leaves a vegetarian choice; quick: the page's 25 min)",
+    );
+  });
 });
