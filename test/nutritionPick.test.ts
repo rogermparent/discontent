@@ -180,9 +180,11 @@ describe("plain names mean (a01)", () => {
       "chicken breast": "with skin",
       egg: "medium",
     });
+    /* 65d: USDA's own skin-on half breast (145 g) over the plain name's
+     * 174 g; its other piece words stay the plain name's. */
     expect(table.get("chicken breast")).toMatchObject({
       from: "usda:171474",
-      each: expect.objectContaining({ breast: 174 }),
+      each: expect.objectContaining({ breast: 145, piece: 272 }),
     });
     expect(table.get("egg")).toMatchObject({ usual: "medium" });
     /* A yolk has only USDA's large: scaled by the whole egg's 44 / 50. */

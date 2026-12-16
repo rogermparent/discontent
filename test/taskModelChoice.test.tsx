@@ -117,6 +117,30 @@ describe("Edit with AI's “Ask with” (61b)", () => {
     );
   });
 
+  it("an untouched “Ask with” is no pick: no model is sent, Settings decides (65d review)", async () => {
+    editStartAction.mockClear();
+    editBox({
+      local: "local model qwen3:8b",
+      claude: "the Claude API (claude-sonnet-5)",
+      registry: BOTH,
+      initial: "local",
+    });
+    const group = screen.getByRole("group", { name: "Ask with" });
+    expect(within(group).getByRole("radio", { name: /Local/ })).toBeChecked();
+    expect(group).toHaveTextContent(
+      "Auto: the model you picked last, Local or Claude — Claude until you pick one.",
+    );
+    fireEvent.change(screen.getByLabelText("What should change?"), {
+      target: { value: "Rename it to Hotcakes" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await vi.waitFor(() => expect(editStartAction).toHaveBeenCalledTimes(1));
+    expect(editStartAction).toHaveBeenCalledWith(
+      "pancakes",
+      expect.not.objectContaining({ model: expect.anything() }),
+    );
+  });
+
   it("with one model here there is nothing to pick: no control, Settings decides", async () => {
     editStartAction.mockClear();
     editBox({

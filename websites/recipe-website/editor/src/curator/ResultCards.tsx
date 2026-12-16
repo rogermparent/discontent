@@ -1058,7 +1058,13 @@ function OnlineResults({
           {outcome.proposed.length === 0
             ? /* 53f (Df2): not "none new" when the search found nothing. */
               outcome.searchDown
-              ? "Web search returned nothing"
+              ? /* 65a (g03): failed searches say so, as the answer does
+                 * (`searchDownWords`, not imported: server code). */
+                outcome.searchFailed
+                ? outcome.searchEmpty
+                  ? "Web search failed or returned nothing"
+                  : "Web search failed"
+                : "Web search returned nothing"
               : /* 58g (Dg2): results that were mostly no recipe. */
                 outcome.searchJunk
                 ? "Web search returned no recipe pages"

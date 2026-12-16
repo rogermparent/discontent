@@ -151,6 +151,10 @@ test.describe("AI model for imports (61a)", () => {
     await expect(page.getByTestId("claude-spend")).toContainText(
       "No Claude spend in the jobs kept here",
     );
+    /* 65d: the month's running total, beside it. */
+    await expect(page.getByTestId("claude-spend-month")).toHaveText(
+      /^No Claude spend in \w+ \d{4}( \(.*\))?\.$/,
+    );
 
     await local.check();
     await card.getByRole("button", { name: "Save" }).click();

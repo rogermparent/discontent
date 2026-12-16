@@ -1396,6 +1396,8 @@ describe("plan: kind-of-dish wishes end to end (63f, case z8's shape)", () => {
         "a bean or lentil dinner: ",
         "lots of greens: ",
       ],
+      /* 65c: no cook over scale 2. */
+      maxScale: 2,
     };
     expect(checkHeldDays({ ...z8, tags: TAGS })).toEqual({
       matched: true,

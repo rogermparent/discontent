@@ -61,8 +61,9 @@
  *    53e (De4): when the ask names constraints, the model gets them,
  *    lettered, with each page's ingredients, and says which each pick meets
  *    — also when no more pages were read than asked (a check, not a choice:
- *    no `why`, so 53b's Db1 still holds those); the answer names what each
- *    meets and misses. 53g (Dg5): a constraint that names an ingredient
+ *    no `why`; 65a, Roger's x02: a page it found meeting every one is
+ *    `fits`, which 53b's approval takes as a reasoned pick); the answer
+ *    names what each meets and misses. 53g (Dg5): a constraint that names an ingredient
  *    pages list ("potatoes") is read from each page's name and ingredient
  *    lines, not the model's word, and a page that names more of them goes
  *    first (56e, De3: also when the pick only checks, not chooses) — 62e
@@ -167,7 +168,13 @@ import { toName } from "recipe-website-common/util/ingredientNames";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import { withoutNotesLearning } from "../../llm/agentContext";
-import { ASK_TAGS, importTags, knownTags, tagWords } from "./askTags";
+import {
+  IMPORT_TAGS,
+  importTagReading,
+  knownTags,
+  tagWords,
+  type TagReading,
+} from "./askTags";
 import { existingBySource } from "../../curation/importList";
 import { placeLinkedSlug } from "../../curation/linkedImport";
 import { readAllRecipeRows, resolveCreateSlug } from "../../curation/recipes";
@@ -2192,6 +2199,11 @@ export interface OnlineCandidate {
   time?: PageTime;
   /** 63b (F9): its yield as the page says it ("serves 4 as a side"). */
   yielded?: string;
+  /**
+   * 65b (a03): the page's own `recipeCategory` entries ("Main Course"),
+   * for the course when the ask's words name none.
+   */
+  categories?: string[];
 }
 
 /** Whether an ask wants a video ("a video", "on YouTube"). */
@@ -2295,6 +2307,15 @@ export interface OnlineOutcome {
     /** The model's reason: set only on a page it picked (53b, Db1). */
     why?: string;
     /**
+     * 65a (Roger's x02): no choosing was needed — no more pages fit than
+     * were asked for — and the judge checked this page against every
+     * constraint of the ask and found it meeting each, as read in code
+     * where code reads them (`meetsOf`). It counts as a reasoned pick for
+     * the curator's own approval (`autoApprove.ts`). A page the judge never
+     * saw (the backfill, a stand-in, a video read later) has none.
+     */
+    fits?: true;
+    /**
      * 53b: the slug its name makes, when another recipe — yours, or an
      * earlier pick of this run — holds it, so it is held as `slug` (e06's
      * `<slug>-<site>`).
@@ -2333,9 +2354,14 @@ export interface OnlineOutcome {
     /**
      * 63a (F1): the tags its import carries — the course and main
      * ingredient the ask's own words state (`importTags`), as this page
-     * earns them, each a tag the content already has.
+     * earns them, each a tag the content already has. 65b: its cuisine and
+     * `quick` too, and the course its page's category names.
      */
     tags?: string[];
+    /** 65b (a03): those of `tags` read off the page's own category. */
+    tagsFromPage?: string[];
+    /** 65b: what the page-read tags rest on, in words (`TagReading.notes`). */
+    tagNotes?: string[];
   }[];
   /**
    * 62j: the ask's quotas over the set ("at least two standard and two
@@ -2369,6 +2395,17 @@ export interface OnlineOutcome {
    * so "none found" says nothing about what you have.
    */
   searchDown?: true;
+  /**
+   * 65a (g03): with `searchDown`, every search failed outright (none
+   * answered): the first failure's reason — on the Pi, Claude's web search
+   * with no SearXNG behind it.
+   */
+  searchFailed?: string;
+  /**
+   * 65a review: with `searchFailed`, how many of the run's other searches
+   * answered, with nothing ("failed or returned nothing").
+   */
+  searchEmpty?: number;
   /**
    * 58g (Dg2): the searches answered, but mostly with pages that are no
    * recipe (`junk` of them, dropped unread) — fewer than
@@ -2472,6 +2509,24 @@ function wantedSlug(name: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * 65b (a03): a page_inspect answer's own `recipeCategory` entries — its
+ * `categories`, else its raw Recipe node's — at most five.
+ */
+export function pageCategories(page: Record<string, unknown>): string[] {
+  const node = isObject(page.jsonLd) ? page.jsonLd : {};
+  const raw = Array.isArray(page.categories)
+    ? page.categories
+    : node.recipeCategory;
+  const entries = (Array.isArray(raw) ? raw : [raw]).flatMap((entry) =>
+    typeof entry === "string" ? entry.split(",") : [],
+  );
+  return entries
+    .map((entry) => entry.trim())
+    .filter((entry) => entry && entry.length <= 60)
+    .slice(0, 5);
 }
 
 /** A page's facts for the pick: time, yield, how many ingredients. */
@@ -3074,6 +3129,8 @@ export async function runOnline(run: IntentRun): Promise<{
   /* The open-web queries asked so far, folded (with a later results page,
    * 53g: `searchKey`): none is asked twice. */
   const asked = new Set<string>();
+  /* 65a review: whether the search answers a later results page. */
+  const searchPages = run.searchPages();
   const searchKey = (text: string, page = 1) =>
     page > 1 ? `${fold(text)}#${page}` : fold(text);
   /* 53e review (De3-2): when the last open-web search was asked. */
@@ -3082,6 +3139,9 @@ export async function runOnline(run: IntentRun): Promise<{
    * the engines the search service said were down. */
   let searches = 0;
   let searchesFound = 0;
+  /* 65a (g03): the searches that failed outright, and the first's reason. */
+  let searchesFailed = 0;
+  let searchFailure: string | undefined;
   /* 63g (F15): the open-web searches SearXNG answered with rows enough to
    * judge, how many of them read the query's first word only, and whether
    * Claude's search fell back to SearXNG (said once). */
@@ -3121,6 +3181,8 @@ export async function runOnline(run: IntentRun): Promise<{
     }
     const found = await run.tool("web_search", input);
     if (found.isError) {
+      searchesFailed += 1;
+      searchFailure ??= found.error ?? "no answer";
       notes.push(`a web search failed (${found.error ?? "no answer"})`);
       return [];
     }
@@ -3243,7 +3305,13 @@ export async function runOnline(run: IntentRun): Promise<{
    * page's best were shown, and may miss it ("2 more" spends none) — read
    * after the first page's rows, and sorted by what each page's lines say
    * (`mustChecks`). */
-  if (follow && addsWish && searchesFound > foundBefore) {
+  if (
+    follow &&
+    addsWish &&
+    searchesFound > foundBefore &&
+    /* 65a review: never on a search that has no later page (the Pi's). */
+    searchPages
+  ) {
     openLists[0].push(...(await searchFor({ query, page: 2 }, false)));
   }
   if (must.length >= 2) {
@@ -3850,6 +3918,9 @@ export async function runOnline(run: IntentRun): Promise<{
       ...(str(draft.recipeYield)
         ? { yielded: str(draft.recipeYield)!.slice(0, 120) }
         : {}),
+      ...(pageCategories(page).length > 0
+        ? { categories: pageCategories(page) }
+        : {}),
       ...(ingredientSummary(draft)
         ? { ingredients: ingredientSummary(draft) }
         : {}),
@@ -3935,7 +4006,10 @@ export async function runOnline(run: IntentRun): Promise<{
       asked.has(searchKey(bestQuery))
         ? { query: bestQuery, page: 2 }
         : { query: bestQuery, page: 1 },
-    ]) {
+      /* 65a review: a search with no later page (Claude's with no SearXNG,
+       * the Pi) is never asked one — an empty answer would spend one of
+       * the `ONLINE_MORE_SEARCHES`, the search gap and the junk count. */
+    ].filter((next) => searchPages || next.page === 1)) {
       if (enough() || readCount >= ONLINE_INSPECT_MAX) return;
       /* No later page of searches that found nothing (53f's search down). */
       if (moreSearches >= ONLINE_MORE_SEARCHES || searchesFound === 0) return;
@@ -4190,6 +4264,8 @@ export async function runOnline(run: IntentRun): Promise<{
     candidate: OnlineCandidate;
     why?: string;
     meets?: number[];
+    /* 65a (x02): judged to meet every constraint, no choosing needed. */
+    fits?: true;
   }[] = good.map((candidate) => ({ candidate }));
   /* 62j: the quota each page fits, as the judge said (by page URL). */
   const pickGroups = new Map<string, number>();
@@ -4397,22 +4473,49 @@ export async function runOnline(run: IntentRun): Promise<{
             count,
           )
         : new Set<number>();
+    /* 65a (Roger's x02): when no choosing was needed — no more pages than
+     * asked for — a page the judge checked and found meeting every
+     * constraint (as `meetsOf` reads it, and none its own lines or label
+     * show missing) counts as a reasoned pick for 53b's approval. */
+    /* 65a review: a constraint code reads on the page's lines but could
+     * not settle ("unsure": "chicken or vegetable broth", a bought dough
+     * "or homemade") keeps the judge's word in `meets` — a doubt, so no
+     * `fits` (unless the page's own label or times settle it). The `why`
+     * path is as before. */
+    const doubtful = (candidate: OnlineCandidate) =>
+      readable(candidate) &&
+      [...checked].some(
+        ([index, check]) =>
+          check(candidate) === "unsure" &&
+          labelVerdict(index, candidate)?.meets !== true,
+      );
+    const judgedFit = (candidate: OnlineCandidate, meets?: number[]) =>
+      good.length <= count &&
+      weighing &&
+      !!meets &&
+      must.every((_, index) => meets.includes(index)) &&
+      !missesChecked(candidate) &&
+      !doubtful(candidate);
     order = [
       ...picks
         .filter((pick) => !twins.has(pick.n))
-        .map((pick) => ({
-          candidate: good[pick.n - 1],
-          /* A check is no choice: no reason, so 53b's Db1 holds it. */
-          ...(choosing &&
-          reasoned.has(pick.n) &&
-          pick.why &&
-          !missesChecked(good[pick.n - 1])
-            ? { why: pick.why }
-            : {}),
-          ...(pick.meets
-            ? { meets: meetsOf(good[pick.n - 1], pick.meets) }
-            : {}),
-        })),
+        .map((pick) => {
+          const candidate = good[pick.n - 1];
+          const meets = pick.meets ? meetsOf(candidate, pick.meets) : undefined;
+          return {
+            candidate,
+            /* A check is no choice: no reason (53b's Db1) — but 65a's
+             * `fits` when it found the page meeting everything asked. */
+            ...(choosing &&
+            reasoned.has(pick.n) &&
+            pick.why &&
+            !missesChecked(candidate)
+              ? { why: pick.why }
+              : {}),
+            ...(meets ? { meets } : {}),
+            ...(judgedFit(candidate, meets) ? { fits: true as const } : {}),
+          };
+        }),
       /* What the model left, in search order: the backfill below. */
       ...good
         .map((candidate, index) => ({ candidate, index }))
@@ -4512,12 +4615,21 @@ export async function runOnline(run: IntentRun): Promise<{
     candidate: OnlineCandidate,
     meets?: number[],
     group?: string,
-  ): Promise<string[]> => {
-    const stated = importTags(
+  ): Promise<TagReading> => {
+    knownAskTags ??= knownTags(run.ctx, IMPORT_TAGS).then(
+      (known) => new Set(known),
+    );
+    /* 65b review: kept to the content's tags before the notes are
+     * written, so no note is lost with a tag the content lacks. */
+    const known = await knownAskTags;
+    return importTagReading(
       askText,
       {
         name: candidate.name ?? candidate.title,
         ...(candidate.lines ? { lines: candidate.lines } : {}),
+        /* 65b (a04, a03): the page's time and its own category. */
+        ...(candidate.time ? { time: candidate.time } : {}),
+        ...(candidate.categories ? { categories: candidate.categories } : {}),
       },
       {
         ...(group ? { group } : {}),
@@ -4526,14 +4638,9 @@ export async function runOnline(run: IntentRun): Promise<{
         /* 58d: chips given (Run again): an ingredient or diet the ask
          * stated stays only while the dish or a chip still says it. */
         ...(wishesGiven ? { given: { subject, wishes: constraints } } : {}),
+        known,
       },
     );
-    if (stated.length === 0) return [];
-    knownAskTags ??= knownTags(run.ctx, ASK_TAGS).then(
-      (known) => new Set(known),
-    );
-    const known = await knownAskTags;
-    return stated.filter((tag) => known.has(tag));
   };
   const propose = async (
     candidate: OnlineCandidate,
@@ -4541,6 +4648,8 @@ export async function runOnline(run: IntentRun): Promise<{
     meets?: number[],
     /* 62j: the quota it is held for ("standard"). */
     group?: string,
+    /* 65a (x02): judged to meet every constraint, no choosing needed. */
+    fits?: true,
   ) => {
     /* 53b (e06's rule): a slug another recipe holds — yours, or an earlier
      * pick's — is held as `<slug>-<site>` instead, and said. 54a: only with
@@ -4578,10 +4687,13 @@ export async function runOnline(run: IntentRun): Promise<{
       return false;
     }
     /* 63a (F1): the course and main ingredient the ask states, so the
-     * planner's pool sees the import; said, and shown on its card. */
-    const tags = await tagsFor(candidate, meets, group);
+     * planner's pool sees the import; said, and shown on its card. 65b: its
+     * cuisine, quick, and the course its page's category names. */
+    const reading = await tagsFor(candidate, meets, group);
+    const { tags, fromPage: tagsFromPage, notes: tagNotes } = reading;
+    const fromAsk = tags.some((tag) => !tagsFromPage.includes(tag));
     run.say(
-      `${run.hold ? "Holding" : "Importing"} “${candidate.name}” from ${candidate.site}${why ? `: ${why}` : "."}${tags.length > 0 ? ` Tagged ${tagWords(tags)}, from your ask's words.` : ""}`,
+      `${run.hold ? "Holding" : "Importing"} “${candidate.name}” from ${candidate.site}${why ? `: ${why}` : "."}${tags.length > 0 ? ` Tagged ${tagSourceWords(reading)}.` : ""}`,
     );
     const importing = () =>
       run.tool(
@@ -4591,7 +4703,11 @@ export async function runOnline(run: IntentRun): Promise<{
           ...(slugged ? { slug: slugged } : {}),
           ...(tags.length > 0 ? { tags } : {}),
         },
-        tags.length > 0 ? { tagsFromAsk: true } : {},
+        {
+          ...(fromAsk ? { tagsFromAsk: true as const } : {}),
+          ...(tagsFromPage.length > 0 ? { tagsFromPage } : {}),
+          ...(tagNotes.length > 0 ? { tagNotes } : {}),
+        },
       );
     const imported = run.hold
       ? await withoutNotesLearning(importing)
@@ -4629,6 +4745,7 @@ export async function runOnline(run: IntentRun): Promise<{
       name: candidate.name ?? candidate.title,
       ...(slug ? { slug } : {}),
       ...(why ? { why } : {}),
+      ...(fits ? { fits } : {}),
       /* 53e (De4): what the pick said it meets, and so misses. */
       ...(meets
         ? {
@@ -4638,6 +4755,8 @@ export async function runOnline(run: IntentRun): Promise<{
         : {}),
       ...(group ? { group } : {}),
       ...(tags.length > 0 ? { tags } : {}),
+      ...(tagsFromPage.length > 0 ? { tagsFromPage } : {}),
+      ...(tagNotes.length > 0 ? { tagNotes } : {}),
       ...(imported.held ? { call: imported.call } : {}),
       ...(candidate.finalUrl ? { finalUrl: candidate.finalUrl } : {}),
       ...(linksToImport > 0 ? { linksToImport } : {}),
@@ -4755,7 +4874,7 @@ export async function runOnline(run: IntentRun): Promise<{
    * a wish met, read in code. */
   const judgedRun = order.some((entry) => entry.meets !== undefined);
   let unjudgedLeft = 0;
-  for (const { candidate, why, meets } of order) {
+  for (const { candidate, why, meets, fits } of order) {
     if (outcome.proposed.length >= count) break;
     /* 62j: a page whose group is full waits for a place it may take. */
     const slot = slotFor(candidate);
@@ -4794,7 +4913,7 @@ export async function runOnline(run: IntentRun): Promise<{
       continue;
     }
     await holdIn(slot, async (group) => {
-      if (!(await propose(candidate, why, meets, group))) {
+      if (!(await propose(candidate, why, meets, group, fits))) {
         await giveWay(candidate, group);
       }
     });
@@ -4871,9 +4990,16 @@ export async function runOnline(run: IntentRun): Promise<{
   }
 
   /* 53f (Df2): nothing from any search is no news about what you have. */
-  if (searches > 0 && searchesFound === 0) {
+  if (searchesFound === 0 && (searches > 0 || searchesFailed > 0)) {
     outcome.searchDown = true;
     if (down.size > 0) outcome.unresponsive = [...down.values()];
+    /* 65a (g03): searches that failed outright — Claude's with no SearXNG
+     * behind it (the Pi), or SearXNG's own — are said with their reason,
+     * never silent; the rest, if any, answered nothing. */
+    if (searchesFailed > 0) {
+      outcome.searchFailed = searchFailure!.slice(0, 300);
+      if (searches > 0) outcome.searchEmpty = searches;
+    }
   } else if (
     /* 58g (Dg2): the searches answered, but mostly with pages that are no
      * recipe, and too few that may be one to find what was asked. */
@@ -5048,16 +5174,86 @@ export function askTagsLine(
 ): string | undefined {
   const tagged = proposed.filter((item) => item.tags && item.tags.length > 0);
   if (tagged.length === 0) return undefined;
-  const sets = new Set(proposed.map((item) => (item.tags ?? []).join(",")));
+  const reading = (item: OnlineOutcome["proposed"][number]): TagReading => ({
+    tags: item.tags ?? [],
+    fromPage: item.tagsFromPage ?? [],
+    notes: item.tagNotes ?? [],
+  });
+  const sets = new Set(
+    proposed.map((item) => tagSourceWords(reading(item), { notes: true })),
+  );
   if (sets.size === 1) {
-    return `${proposed.length === 1 ? "It" : "Each"} ${hold ? "will be tagged" : "is tagged"} ${tagWords(tagged[0].tags!)}, from your ask's words, so the meal planner can find it.`;
+    return `${proposed.length === 1 ? "It" : "Each"} ${hold ? "will be tagged" : "is tagged"} ${tagSourceWords(reading(tagged[0]), { notes: true })}, so the meal planner can find it.`;
   }
+  /* 63a's line when every tag is the ask's, with nothing to add. */
+  const plain = proposed.every(
+    (item) => !item.tagsFromPage?.length && !item.tagNotes?.length,
+  );
   const each = proposed
     .flatMap((item, index) =>
-      item.tags?.length ? [`${index + 1} ${tagWords(item.tags)}`] : [],
+      item.tags?.length
+        ? [
+            `${index + 1} ${plain ? tagWords(item.tags) : tagSourceWords(reading(item), { notes: true })}`,
+          ]
+        : [],
     )
     .join("; ");
-  return `Tags from your ask's words, so the meal planner can find them: ${each}.`;
+  return plain
+    ? `Tags from your ask's words, so the meal planner can find them: ${each}.`
+    : `Tags, so the meal planner can find them: ${each}.`;
+}
+
+/**
+ * 63a/65b: an import's tags and where they come from, in words: "main and
+ * seafood, from your ask's words"; "snack, from the page's category"; "seafood
+ * from your ask's words and main from the page's category". With `notes`,
+ * what a page-read tag rests on, in brackets ("vegetarian if you take the
+ * meatless choice: …", "quick: the page's 25 min").
+ */
+export function tagSourceWords(
+  reading: TagReading,
+  { notes = false }: { notes?: boolean } = {},
+): string {
+  const fromAsk = reading.tags.filter((tag) => !reading.fromPage.includes(tag));
+  const fromPage = reading.tags.filter((tag) => reading.fromPage.includes(tag));
+  const said =
+    fromAsk.length > 0 && fromPage.length > 0
+      ? `${tagWords(fromAsk)} from your ask's words and ${tagWords(fromPage)} from the page's category`
+      : fromPage.length > 0
+        ? `${tagWords(fromPage)}, from the page's category`
+        : `${tagWords(fromAsk)}, from your ask's words`;
+  const rest = reading.notes.filter(
+    (note) => !/ from the page's category /.test(note),
+  );
+  return notes && rest.length > 0 ? `${said} (${rest.join("; ")})` : said;
+}
+
+/**
+ * 65a (g03): how a run whose searches found nothing heads its answer: "Web
+ * search failed" (every one failed outright), "Web search failed or
+ * returned nothing" (some failed, the rest found nothing), or 53f's "Web
+ * search returned nothing". The card's heading says the same.
+ */
+export function searchDownWords(
+  outcome: Pick<OnlineOutcome, "searchFailed" | "searchEmpty">,
+): string {
+  if (!outcome.searchFailed) return "Web search returned nothing";
+  return outcome.searchEmpty
+    ? "Web search failed or returned nothing"
+    : "Web search failed";
+}
+
+/**
+ * 65a (g03): the heads-up's line for failed searches, its reason once —
+ * "Every web search failed (Claude's web search): it was unavailable",
+ * never "failed: Claude's web search failed: …".
+ */
+export function failedWords(reason: string, empty?: number): string {
+  const claude = /^Claude's web search failed: /.test(reason);
+  const why = reason
+    .replace(/^Claude's web search failed: /, "")
+    .replace(/[.\s]+$/, "");
+  return `Every web search ${empty ? "failed or returned nothing" : "failed"}${claude ? " (Claude's web search)" : ""}: ${why}`;
 }
 
 export function onlineAnswer(
@@ -5110,7 +5306,7 @@ export function onlineAnswer(
   } else if (proposed.length === 0) {
     lines.push(
       outcome.searchDown
-        ? `Web search returned nothing for “${subject}”, so I could not look for new recipes. That is not “you have them all”: no page was found to compare with yours.`
+        ? `${searchDownWords(outcome)} for “${subject}”, so I could not look for new recipes. That is not “you have them all”: no page was found to compare with yours.`
         : outcome.searchJunk
           ? /* 58g (Dg2): the search failed, in 53f's words. */
             `Web search returned ${outcome.recipePages ? "few recipe pages" : "no recipe pages"} for “${subject}”${outcome.junk ? ` (${outcome.junk} of its results were dictionaries, shops and other pages that are not recipes)` : ""}, so I could not look for new recipes. That is not “you have them all”: ${outcome.recipePages ? "too few recipe pages were found" : "no recipe page was found"} to compare with yours.`
@@ -5264,11 +5460,15 @@ export function onlineAnswer(
     lines.push(
       "",
       `**Heads up:** ${[
-        ...(searchDown
+        ...(searchDown && outcome.searchFailed
           ? [
-              `Every web search returned nothing${unresponsive.length > 0 ? `; the search service says these engines did not answer: ${engineWords(unresponsive)}` : ""}. Ask again later.`,
+              `${failedWords(outcome.searchFailed, outcome.searchEmpty)}. Ask again later.`,
             ]
-          : []),
+          : searchDown
+            ? [
+                `Every web search returned nothing${unresponsive.length > 0 ? `; the search service says these engines did not answer: ${engineWords(unresponsive)}` : ""}. Ask again later.`,
+              ]
+            : []),
         ...(searchJunk
           ? [
               `Most web search results were not recipe pages${outcome.junk ? ` (I left out ${outcome.junk} unread)` : ""}, so the search engines may be struggling${unresponsive.length > 0 ? `; the search service says these engines did not answer: ${engineWords(unresponsive)}` : ""}. Ask again later.`,
@@ -5288,6 +5488,11 @@ export function onlineAnswer(
             ]
           : []),
         ...[...new Set(notes)]
+          /* 65a: every failure is said once, above, not one note each. */
+          .filter(
+            (note) =>
+              !outcome.searchFailed || !note.startsWith("a web search failed"),
+          )
           .slice(0, 4)
           .map((note) => `${note[0].toUpperCase()}${note.slice(1)}.`),
       ].join(" ")}`,

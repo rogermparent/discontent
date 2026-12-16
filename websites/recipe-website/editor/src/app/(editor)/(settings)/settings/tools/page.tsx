@@ -25,10 +25,12 @@ import {
 } from "recipe-editor/controller/llm/aiModels";
 import {
   readImportModelSetting,
+  readLastTaskPick,
   readTaskModelSetting,
 } from "recipe-editor/controller/llm/importModelSetting";
 import { dollarText } from "recipe-editor/controller/llm/cost";
 import { claudeSpend } from "recipe-editor/controller/jobs/views";
+import { monthSpendWords } from "recipe-editor/controller/jobs/monthSpendWords";
 import { ImportModelSetting } from "./ImportModelSetting";
 
 export default async function ToolsPage() {
@@ -41,10 +43,11 @@ export default async function ToolsPage() {
   const autoImport = await readPreferredSourcesAutoImport();
   const renameTakenSlugs = await readRenameTakenSlugs();
   const claudeSearch = await readClaudeSearch();
-  const [importModel, taskModel, spend] = await Promise.all([
+  const [importModel, taskModel, spend, lastPick] = await Promise.all([
     readImportModelSetting(),
     readTaskModelSetting(),
     claudeSpend(),
+    readLastTaskPick(),
   ]);
   const models = publicAiModels(aiModels());
   return (
@@ -69,8 +72,15 @@ export default async function ToolsPage() {
             description="Which model reads a page with no recipe data, pasted text, a video and photos. Auto uses the local model while the GPU is free and Claude when it's busy: a transcription running, the model sitting partly on the CPU, or a wait in the GPU queue past about 30 seconds. Each import can still pick its own."
           >
             <ImportModelSetting models={models} initial={importModel} />
+            {/* 65d: the month's running total, which outlives the jobs. */}
             <p
               className="mt-3 text-sm text-muted-foreground"
+              data-testid="claude-spend-month"
+            >
+              {monthSpendWords(spend.month)}
+            </p>
+            <p
+              className="mt-1 text-sm text-muted-foreground"
               data-testid="claude-spend"
             >
               {spend.usd > 0
@@ -83,12 +93,13 @@ export default async function ToolsPage() {
           </SettingsCard>
           <SettingsCard
             title="AI model for other tasks"
-            description="Which model the other AI tasks use — fill gaps, step uses, Edit with AI, grams, Add nutrition, look for alternatives, the shopping list's Tidy and asks, and Ask. Auto is the same rule as imports': the local model while the GPU is free, Claude when it's busy. Step uses ask Claude first where it's set up."
+            description="Which model the other AI tasks use — fill gaps, step uses, Edit with AI, grams, Add nutrition, look for alternatives, the shopping list's Tidy and asks, and Ask. Auto uses the model you last picked for one of them (Local or Claude), and the other when that one can't — the GPU busy, or no Claude key; with no pick yet, Claude where a key is set up. Step uses ask Claude first unless you last picked Local."
           >
             <ImportModelSetting
               models={models}
               initial={taskModel}
               kind="task"
+              {...(lastPick ? { lastPick: lastPick.choice } : {})}
             />
           </SettingsCard>
           <SettingsCard

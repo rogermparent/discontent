@@ -830,6 +830,12 @@ export function Walkthrough({
       offered[0]?.id ??
       "",
   );
+  /* 65d review: a control left where Settings started it is no pick — its
+   * runs send no model, so the job reads Settings' default and Auto's last
+   * pick stays as it was. */
+  const [modelPicked, setModelPicked] = useState(false);
+  const sentModel =
+    tidy?.initialModel !== undefined && !modelPicked ? undefined : model;
   const [on, setOn] = useState<TidyOn>("current");
   /* After an action, focus the next card's title (or the done state's). */
   const [focusTick, setFocusTick] = useState(0);
@@ -1036,7 +1042,10 @@ export function Walkthrough({
     setMessage("");
     let started: Awaited<ReturnType<ShoppingTidySurface["start"]>>;
     try {
-      started = await tidy.start({ model, on });
+      started = await tidy.start({
+        ...(sentModel !== undefined ? { model: sentModel } : {}),
+        on,
+      });
     } catch (error) {
       started = { message: `The run did not start: ${String(error)}` };
     }
@@ -1070,7 +1079,11 @@ export function Walkthrough({
     if (!tidy) return;
     setMessage("");
     const started = await tidy
-      .ask({ suggestion: card.id, note, ...(model ? { model } : {}) })
+      .ask({
+        suggestion: card.id,
+        note,
+        ...(sentModel ? { model: sentModel } : {}),
+      })
       .catch((error: unknown) => ({ message: String(error), job: undefined }));
     if (!started.job) {
       setMessage(started.message ?? "The model was not asked.");
@@ -1293,7 +1306,10 @@ export function Walkthrough({
           models={tidy.models}
           {...(tidy.modelControl ? { modelControl: tidy.modelControl } : {})}
           model={model}
-          setModel={setModel}
+          setModel={(id) => {
+            setModel(id);
+            setModelPicked(true);
+          }}
           on={on}
           setOn={setOn}
           {...(running ? { running } : {})}

@@ -31,6 +31,7 @@ import {
   JOB_STATUS_NAMES,
 } from "./listing";
 import { jobsDirectory, queueDirectory } from "./location";
+import { jobCostUsd, monthClaudeSpend, type MonthSpend } from "./claudeLedger";
 import { queueSnapshot, queueSnapshots } from "./queue";
 import { retryJob } from "./kinds";
 import { cancelJob, requestJobCancel, type CancelOutcome } from "./run";
@@ -672,6 +673,8 @@ export interface JobsBoard {
   queue: ResourceView[];
   /** Epoch ms of the read. */
   readAt: number;
+  /** 65d: this calendar month's Claude spend, from the ledger (`claudeLedger.ts`). */
+  month: MonthSpend;
 }
 
 /** How many live jobs' logs a board read carries. */
@@ -702,18 +705,10 @@ export function boardJob(meta: JobMeta, now = Date.now()): BoardJob {
     textOf(objectOf(result?.recipe)?.name) ??
     textOf(objectOf(result?.draft)?.name);
   const slug = result?.dryRun === true ? undefined : textOf(result?.slug);
-  const usage = objectOf(result?.usage);
-  const runCost =
-    meta.kind === "agent" && typeof usage?.costEstimateUsd === "number"
-      ? usage.costEstimateUsd
-      : undefined;
   /* 61a: what the job's own Claude calls cost (an import read with Claude,
-   * a curator run's imports) — beside a run's loop, never the same calls. */
-  const callsCost = meta.claude?.costEstimateUsd;
-  const cost =
-    runCost === undefined && callsCost === undefined
-      ? undefined
-      : Math.round(((runCost ?? 0) + (callsCost ?? 0)) * 1_000_000) / 1_000_000;
+   * a curator run's imports) and a run's loop — never the same calls; the
+   * month's ledger counts the same figure (65d). */
+  const cost = jobCostUsd(meta);
   const model = meta.kind === "agent" ? textOf(result?.model) : undefined;
   return {
     ...summary,
@@ -748,7 +743,7 @@ export async function jobsBoard(
   const liveMetas = metas
     .filter((meta) => LIVE_STATUSES.includes(meta.status))
     .slice(0, BOARD_LIVE_MAX);
-  const [live, queue] = await Promise.all([
+  const [live, queue, month] = await Promise.all([
     Promise.all(
       liveMetas.map(async (meta) => {
         const { lines } = await readJobLog(dir, meta.id).catch(() => ({
@@ -758,6 +753,7 @@ export async function jobsBoard(
       }),
     ),
     queueOverview(dir, queueDir),
+    monthClaudeSpend(dir, now),
   ]);
   /* A live job past the list's end still has its card. */
   const listed = new Set(shown.map((meta) => meta.id));
@@ -772,6 +768,7 @@ export async function jobsBoard(
     live,
     queue,
     readAt: now,
+    month,
   };
 }
 
@@ -820,6 +817,8 @@ export interface ClaudeSpend {
   jobs: number;
   /** Epoch ms of the oldest job kept (what "since" can honestly say). */
   since?: number;
+  /** 65d: this calendar month's running total, which outlives the jobs (`claudeLedger.ts`). */
+  month: MonthSpend;
 }
 
 /**
@@ -827,7 +826,8 @@ export interface ClaudeSpend {
  * `claude` total (its imports' and other `chatJson` calls) and a curator
  * run's own `usage` — the same sum the `/jobs` board's tile makes. Not a
  * calendar month: the store keeps `JOB_RETENTION_MS` (14 days) and at most
- * `JOB_RETENTION_COUNT` jobs, so a month's spend is not there to add up.
+ * `JOB_RETENTION_COUNT` jobs, so a month's spend is not there to add up —
+ * `month` is, from the ledger every ended job adds to (65d).
  */
 export async function claudeSpend(
   dir: string = jobsDirectory(),
@@ -838,7 +838,7 @@ export async function claudeSpend(
   for (const meta of await listJobs(dir).catch(() => [])) {
     since =
       since === undefined ? meta.queuedAt : Math.min(since, meta.queuedAt);
-    const cost = boardJob(meta).costUsd;
+    const cost = jobCostUsd(meta);
     if (cost !== undefined && cost > 0) {
       usd += cost;
       jobs += 1;
@@ -848,5 +848,6 @@ export async function claudeSpend(
     usd: Math.round(usd * 1_000_000) / 1_000_000,
     jobs,
     ...(since !== undefined ? { since } : {}),
+    month: await monthClaudeSpend(dir),
   };
 }

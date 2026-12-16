@@ -44,6 +44,7 @@ import type { JobContext, JobWaiting } from "./context";
 import { jobsDirectory, queueDirectory } from "./location";
 import { sweepQueue } from "./queue";
 import { claudeUsageOf } from "./claudeUsage";
+import { recordClaudeSpend } from "./claudeLedger";
 import {
   createJobLog,
   defaultJobMirror,
@@ -384,7 +385,7 @@ export async function startJob<T>(
     if (!stored) return;
     /* 61a: what its Claude calls cost, on the outcome (`claudeUsage.ts`). */
     const claude = patch.endedAt !== undefined ? claudeUsageOf(log) : undefined;
-    await updateJobMeta(dir, id, {
+    const ended = await updateJobMeta(dir, id, {
       ...patch,
       ...(claude ? { claude } : {}),
       waiting: undefined,
@@ -393,7 +394,12 @@ export async function startJob<T>(
       console.warn(
         `[job ${id}] could not record its outcome: ${describe(error)}`,
       );
+      return undefined;
     });
+    /* 65d: what it spent on Claude, into the month's running total. */
+    if (ended && patch.endedAt !== undefined) {
+      await recordClaudeSpend(dir, ended);
+    }
   };
 
   const controller = new AbortController();

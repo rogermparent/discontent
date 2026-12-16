@@ -4,7 +4,7 @@
  *
  *   pnpm exec tsx ./scripts/plan-days-dry.ts --content-dir <dir> --ask "…" [--json]
  *     [--days N] [--people N] [--slots lunch,dinner] [--start YYYY-MM-DD] [--seed N]
- *     [--no-calorie-default] [--meals-per-cook N]
+ *     [--no-calorie-default] [--meals-per-cook N] [--fixed slug,slug]
  *
  * **Read-only, and it opens no index**: it reads
  * `recipes/data/<slug>/recipe.json` straight off disk and the gram and
@@ -19,7 +19,9 @@
  * calorie target takes the default's (`withCalorieDefault`, as the run
  * does with no My days saved) unless `--no-calorie-default` — and (60a) a
  * plan of one main meal that meal's share. `--meals-per-cook` stands in
- * for My days' cap (the ask's words win, as in a run).
+ * for My days' cap (the ask's words win, as in a run). `--fixed` (65c)
+ * places recipes by slug, each on the first free main meal, as a dish the
+ * ask named — to see how the plan cooks one (its scale, its sides).
  *
  * Prints each day (meals, a person's totals against the targets), the
  * cooks, the shortfalls, and the pool's size by role and how much of it
@@ -50,12 +52,13 @@ import {
   componentCourse,
   daysPlanName,
   dietWishes,
+  pageNotes,
   planKindWishes,
   readDaysWords,
   withCalorieDefault,
   wishTargets,
 } from "../controller/agent/intents/planDays";
-import { resolveDish } from "../controller/agent/intents/text";
+import { resolveDish, servingsScale } from "../controller/agent/intents/text";
 
 /**
  * One plan's measures (58e1's before/after): main cooks and side cooks,
@@ -233,7 +236,11 @@ async function main() {
       ...(read.weekendSlots ? { weekendSlots: read.weekendSlots } : {}),
       people: read.people,
       targets,
-      fixed: [],
+      fixed: (flag(args, "fixed") ?? "")
+        .split(",")
+        .map((slug) => slug.trim())
+        .filter((slug) => pool.some((dish) => dish.slug === slug))
+        .map((slug) => ({ slug })),
       components: components.map(({ asked, slug }) => ({
         slug,
         dishes: asked.dishes,
@@ -345,12 +352,22 @@ async function main() {
     }
   }
   console.log(`\n${plan.cooks.length} cooks; score ${plan.score}`);
+  /* 65c: each cook's portions and scale, as the plan's Cooking list says them. */
+  const servingsOf = new Map(pool.map((dish) => [dish.slug, dish.servings]));
+  for (const cook of plan.cooks) {
+    const scale = servingsScale(cook.portions, servingsOf.get(cook.slug));
+    console.log(
+      `  cook ${plan.days[cook.day - 1]?.weekday ?? cook.day} ${cook.meal}: ${cook.name} ×${cook.portions} portions, ${cook.meals} meal${cook.meals === 1 ? "" : "s"}${scale ? ` (scale ${scale})` : ""}`,
+    );
+  }
   console.log(`measures: ${JSON.stringify(report.measures)}`);
   for (const kind of plan.kinds ?? []) {
     console.log(`= ${kindReportLine(kind)}`);
   }
   for (const line of plan.shortfalls) console.log(`- ${line}`);
   for (const line of plan.unmet ?? []) console.log(`~ ${line}`);
+  /* 65c: what the plan read off the page labels. */
+  for (const line of pageNotes(plan, pool)) console.log(`* ${line}`);
   console.log(`(${report.ms} ms)`);
 }
 

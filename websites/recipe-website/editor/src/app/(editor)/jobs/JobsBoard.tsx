@@ -56,6 +56,8 @@ import type {
   ResourceView,
 } from "recipe-editor/controller/jobs/views";
 import { costText } from "recipe-editor/controller/agent/conversation";
+import type { MonthSpend } from "recipe-editor/controller/jobs/claudeLedger";
+import { monthSpendWords } from "recipe-editor/controller/jobs/monthSpendWords";
 import { When, useHydrated } from "@/curator/time";
 import { requestCancel } from "@/jobs/useJobPoll";
 import { JobStatusBadge } from "./JobStatusBadge";
@@ -730,7 +732,16 @@ function Lines({ queue, now }: { queue: ResourceView[]; now?: number }) {
 }
 
 /** The fortnight's counts — or, past the rows read, the newest rows'. */
-function Stats({ jobs, more }: { jobs: BoardJob[]; more: boolean }) {
+function Stats({
+  jobs,
+  more,
+  month,
+}: {
+  jobs: BoardJob[];
+  more: boolean;
+  /** 65d: this month's running Claude total, from the ledger. */
+  month?: MonthSpend;
+}) {
   const ended = jobs.filter((job) => !LIVE.has(job.status));
   const failed = ended.filter(didNotWork).length;
   const cancelled = ended.filter((job) => job.status === "cancelled").length;
@@ -770,6 +781,14 @@ function Stats({ jobs, more }: { jobs: BoardJob[]; more: boolean }) {
           </div>
         ))}
       </dl>
+      {month ? (
+        <p
+          className="text-xs leading-[18px] text-muted-foreground"
+          data-testid="jobs-month-spend"
+        >
+          {monthSpendWords(month)}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -1043,7 +1062,7 @@ export function JobsBoard({
 
         <aside className="flex flex-col gap-4" aria-label="The machine">
           <Lines queue={board.queue} now={now} />
-          <Stats jobs={board.jobs} more={board.more} />
+          <Stats jobs={board.jobs} more={board.more} month={board.month} />
           {models}
         </aside>
       </div>

@@ -48,6 +48,7 @@ import { linkedCommand } from "./commands/linked";
 import { reviseCommand } from "./commands/revise";
 import { scalingCheckCommand } from "./commands/scalingCheck";
 import { scalingApplyCommand } from "./commands/scalingApply";
+import { retagCommand } from "./commands/retag";
 import { gitCommands } from "./commands/git";
 import { groupCommands } from "./commands/group";
 import { holidaysCommand } from "./commands/holidays";
@@ -111,6 +112,8 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   /* Stored lines whose scaling tags read wrong, written nowhere (scale tags). */
   "scaling-check": scalingCheckCommand,
   "scaling-apply": scalingApplyCommand,
+  /* A recipe's code-read tags read again, as a diff (65b). */
+  retag: retagCommand,
   /* The recipes existing recipes' pages link to (50e). */
   linked: linkedCommand,
   image: imageCommand,
@@ -226,6 +229,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
          [--out patch.json] [--verbose]
   scaling-check [--slug s …]
   scaling-apply <corrections.json> [--apply] [--slug s …]
+  retag <slug…> | --all [--only vegetarian,quick,…] [--apply [--remove]]
   grams <slug> [--paste file] [--model] [--with auto|local|claude] [--dry-run]
   nutrition <slug> [--model] [--with auto|local|claude]
   nutrition-backfill [--apply] [--limit N] [--resume] [--seed S]
@@ -590,6 +594,14 @@ same tags in the ingredients, the yield and the steps: \`revise <slug> "Fix whic
 tags read wrong (a scaled size, an unscaled yield) and writes nothing.
 \`scaling-apply <file>\` stores a reviewed list of corrections: a dry run
 unless --apply, each line changed only while it still reads as reviewed.
+
+Tags read again: \`retag <slug…>\` (or --all) reads a recipe's code-read
+tags against its current name, lines and times — vegetarian (a line's
+vegetarian choice, "chicken or vegetable broth", and a meatless option of a
+set of alternatives counted), quick (its own time 30 minutes or less), an
+ingredient tag no line shows — and prints the diff: + an add, ? a doubt.
+Nothing is written without --apply, which writes the adds; --remove takes
+the doubts off too. Course, cuisine and other tags are never touched.
 
 The shopping list's merges, asked of a model: \`shopping ask <id> --note "use
 grams"\` sends one proposal or merge (\`shopping merges\` lists their ids)

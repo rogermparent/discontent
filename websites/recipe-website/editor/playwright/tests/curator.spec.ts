@@ -279,6 +279,22 @@ test.describe("Curator", () => {
   test("a run shows its tools and answer, what changed, and follows up on the same run", async ({
     page,
   }) => {
+    /* 65e: the landing is "Waiting on you", read across every run the
+     * server's job store kept (earlier tests' too): answered empty here,
+     * so the idle page is the same whatever ran before. */
+    const empty = (url: URL) => url.pathname === "/api/agent/waiting";
+    await page.route(empty, (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          lines: [],
+          pending: 0,
+          working: [],
+          done: [],
+          scanned: 0,
+        }),
+      }),
+    );
     await signInAndOpen(page);
     await expect(
       page.getByRole("heading", { level: 1, name: "Curator" }),
@@ -305,8 +321,10 @@ test.describe("Curator", () => {
     );
     /* 46d: Claude's newer web tools are not offered to a local model. */
     await expect(page.getByTestId("curator-newer-web-tools")).toHaveCount(0);
+    await expect(page.getByTestId("curator-waiting-empty")).toBeVisible();
     await axeClean(page);
     await snapshotMain(page, "curator-idle.png");
+    await page.unroute(empty);
 
     await start(page, "Find a pork shoulder braise I don't have yet");
     const first = runIdOf(page);

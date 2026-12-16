@@ -27,7 +27,7 @@ import {
   setNutrition,
 } from "recipe-editor/controller/curation/conversions";
 import {
-  taskModelLabel,
+  taskModelLabelNow,
   taskModelProblem,
 } from "recipe-editor/controller/llm/taskModel";
 import { modelUsedWords } from "recipe-website-common/util/modelUsed";
@@ -218,7 +218,7 @@ export async function nutritionStartAction(
       ...(choice ? { model: choice } : {}),
     });
     keepUnstored(job, done);
-    return { job, model: taskModelLabel("nutrition", choice) };
+    return { job, model: await taskModelLabelNow("nutrition", choice) };
   } catch (error) {
     return { message: failure(error) };
   }

@@ -687,6 +687,10 @@ async function measure(
         ...(curatorCase.tagQuotas
           ? { tagQuotas: curatorCase.tagQuotas, tags: planTags ?? {} }
           : {}),
+        /* 65c (z8): no cook bigger than the cap. */
+        ...(curatorCase.maxScale !== undefined
+          ? { maxScale: curatorCase.maxScale }
+          : {}),
         /* 58e2 (w4): only the meals the follow-up names change. */
         ...(curatorCase.changes ? { changes: curatorCase.changes } : {}),
         ...(curatorCase.changes && parent && transcript

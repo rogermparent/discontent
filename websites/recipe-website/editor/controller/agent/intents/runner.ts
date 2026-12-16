@@ -363,6 +363,15 @@ export class IntentRun {
     return this.tools.has(name);
   }
 
+  /**
+   * 65a review: whether `web_search` answers a later results page — not
+   * Claude's search with no SearXNG behind it (`AgentTool.pages`).
+   */
+  searchPages(): boolean {
+    const search = this.tools.get("web_search");
+    return !!search && search.pages !== false;
+  }
+
   /** The job as the calls below hand it on: this run's signal. */
   private get run(): JobContext {
     return { ...this.job, signal: this.signal };
@@ -422,11 +431,18 @@ export class IntentRun {
      * once the plan has changed); `name`, the plan's name for its phrase;
      * (58e2) `supersedes`, the earlier run's held plan this is a newer
      * version of; (63a) `tagsFromAsk`, a held import's tags are the ask's
-     * own words.
+     * own words; (65b) `tagsFromPage` and `tagNotes`, those read off the
+     * page and what they rest on.
      */
     stamp: Pick<
       AgentHeld,
-      "alternativeTo" | "expectItems" | "name" | "supersedes" | "tagsFromAsk"
+      | "alternativeTo"
+      | "expectItems"
+      | "name"
+      | "supersedes"
+      | "tagsFromAsk"
+      | "tagsFromPage"
+      | "tagNotes"
     > = {},
   ): Promise<ToolAnswer> {
     this.check();
@@ -503,10 +519,18 @@ export class IntentRun {
       name: heldName,
       supersedes,
       tagsFromAsk,
+      tagsFromPage,
+      tagNotes,
     } = stamp;
     if (
       outcome.held &&
-      (alternativeTo || expectItems || heldName || supersedes || tagsFromAsk)
+      (alternativeTo ||
+        expectItems ||
+        heldName ||
+        supersedes ||
+        tagsFromAsk ||
+        tagsFromPage?.length ||
+        tagNotes?.length)
     ) {
       outcome = {
         ...outcome,
@@ -517,6 +541,8 @@ export class IntentRun {
           ...(heldName ? { name: heldName } : {}),
           ...(supersedes ? { supersedes } : {}),
           ...(tagsFromAsk ? { tagsFromAsk } : {}),
+          ...(tagsFromPage?.length ? { tagsFromPage } : {}),
+          ...(tagNotes?.length ? { tagNotes } : {}),
         },
       };
     }

@@ -329,7 +329,7 @@ export interface ShoppingTidySpec {
    * 61b: `model` is Settings' "AI model for other tasks", as it was when
    * the run started — the job reads Settings again, not strictly (Da3).
    */
-  modelFrom?: "settings";
+  modelFrom?: "settings" | "run";
   on: TidyOn;
   rows: TidyPromptRow[];
   recipes: TidyRecipeSteps[];
@@ -644,6 +644,11 @@ export async function storedTidyAskSpec(
   );
   return {
     ...base,
+    /* 65d review: no model sent — the card is asked on its run's own model,
+     * which is no new pick (Settings' stays as the base read it). */
+    ...(input.model === undefined && !base.modelFrom
+      ? { modelFrom: "run" as const }
+      : {}),
     task: "revise",
     revise: { run: run.id, suggestion, note },
   };

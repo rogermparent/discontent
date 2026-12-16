@@ -931,6 +931,12 @@ export interface DaysCase extends CaseBase {
    * dinner, not a side). The runner reads each planned recipe's tags.
    */
   tagQuotas?: TagQuota[];
+  /**
+   * 65c (z8, f06): no cooked item's `scale` is over this — a light main
+   * takes a side or a starch, never a ×4 cook (2: a recipe at most doubled
+   * when its servings feed the meals; one meal for many may pass it).
+   */
+  maxScale?: number;
 }
 
 /** 63f: at least `count` meals with a recipe carrying every tag of `tags`. */
@@ -1400,6 +1406,12 @@ export function parseCases(json: unknown): CuratorCase[] {
         throw new Error(`${where}: defaultShare is true or false`);
       }
       const mealsPerCook = whole(entry.mealsPerCook, "mealsPerCook", 2);
+      if (
+        entry.maxScale !== undefined &&
+        (typeof entry.maxScale !== "number" || !(entry.maxScale > 0))
+      ) {
+        throw new Error(`${where}: maxScale takes a number over 0`);
+      }
       const days = whole(entry.days, "days");
       const fromItems = whole(entry.fromItems, "fromItems", 0);
       const component = whole(entry.component, "component", 2);
@@ -1471,6 +1483,9 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(entry.defaultShare === true ? { defaultShare: true } : {}),
         ...(mealsPerCook !== undefined ? { mealsPerCook } : {}),
         ...(tagQuotas ? { tagQuotas } : {}),
+        ...(typeof entry.maxScale === "number"
+          ? { maxScale: entry.maxScale }
+          : {}),
         ...(answerIncludes ? { answerIncludes } : {}),
       };
     }
@@ -1850,6 +1865,10 @@ export function searchDownReason(outcome: unknown): string | undefined {
   if (!isObject(outcome)) return undefined;
   const junk = outcome.searchJunk === true && outcome.searchDown !== true;
   if (outcome.searchDown !== true && !junk) return undefined;
+  /* 65a (g03): every search failed outright, with its reason. */
+  if (!junk && typeof outcome.searchFailed === "string") {
+    return `web search ${typeof outcome.searchEmpty === "number" && outcome.searchEmpty > 0 ? "failed or returned nothing" : "failed"} (${outcome.searchFailed})`;
+  }
   const engines = (
     Array.isArray(outcome.unresponsive) ? outcome.unresponsive : []
   ).flatMap((item) =>
@@ -2582,7 +2601,8 @@ export function changedMeals(
  * calories taken, met every day, and said. For `defaultShare` (60a, w8): a
  * dinners-only plan's share taken, each dinner in it or said, and said.
  * For `mealsPerCook` (60a, w9): the cap read, and no lunch or dinner cook
- * feeding more. No other write held, nothing written.
+ * feeding more. For `maxScale` (65c, z8): no cook's scale over it. No
+ * other write held, nothing written.
  */
 export function checkHeldDays(facts: {
   calls: CallRecord[];
@@ -2611,6 +2631,8 @@ export function checkHeldDays(facts: {
   tagQuotas?: readonly TagQuota[];
   /** 63f (z8): each planned recipe's tags, read by the runner. */
   tags?: Readonly<Record<string, readonly string[]>>;
+  /** 65c (z8): the largest scale a cooked item may carry. */
+  maxScale?: number;
 }): CheckResult {
   const creates = proposals(facts.calls, "group_create");
   if (creates.length === 0) return result(["no group_create proposed"]);
@@ -2733,6 +2755,9 @@ export function checkHeldDays(facts: {
   }
   if (facts.tagQuotas) {
     notes.push(...tagQuotaNotes(items, facts.tagQuotas, facts.tags));
+  }
+  if (facts.maxScale !== undefined) {
+    notes.push(...scaleNotes(items, facts.maxScale));
   }
   if (facts.changes) {
     notes.push(
@@ -2912,6 +2937,39 @@ export function mealsPerCookNotes(
     if (meals > cap) {
       notes.push(
         `${typeof cook.recipe === "string" ? cook.recipe : cook.cook} feeds ${meals} meals (at most ${cap})`,
+      );
+    }
+  }
+  return notes;
+}
+
+/** A group item's `scale` as a number: "4", "1.5", "1/2"; else undefined. */
+export function scaleValue(scale: unknown): number | undefined {
+  if (typeof scale !== "string") return undefined;
+  const fraction = scale.trim().match(/^(\d+)\/(\d+)$/);
+  if (fraction) {
+    const below = Number(fraction[2]);
+    return below > 0 ? Number(fraction[1]) / below : undefined;
+  }
+  const value = Number(scale.trim());
+  return scale.trim() !== "" && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * 65c (z8, f06): every cooked item's `scale` is at most `max` — a light
+ * main is no longer cooked ×4 to reach the dinner share.
+ */
+export function scaleNotes(
+  items: readonly Record<string, unknown>[],
+  max: number,
+): string[] {
+  const notes: string[] = [];
+  for (const item of items) {
+    if (typeof item.cook !== "string") continue;
+    const value = scaleValue(item.scale);
+    if (value !== undefined && value > max + 1e-9) {
+      notes.push(
+        `${typeof item.recipe === "string" ? item.recipe : item.cook} is cooked at scale ${String(item.scale)} (at most ${max})`,
       );
     }
   }
