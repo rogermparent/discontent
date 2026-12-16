@@ -24,9 +24,57 @@ import { APP_NAME, APP_SHORT_NAME } from "@/pwa/identity";
  *   a circle. The tab icons (`favicon.ico`, `icon.svg`) and the
  *   apple-touch icon are Next's file conventions in this directory.
  *
+ * - The shortcuts (65f) are a long press on the installed icon: the curator
+ *   first (Roger starts most visits there), then an import (`/new-recipe`
+ *   opens on Start from's "A link"). Each has a 96 px icon, "any" and
+ *   "maskable" (`scripts/generate-pwa-icons.ts`). A signed-out shortcut
+ *   lands on `/login`, which comes back to it.
+ *
  * Changing `id` would make installed copies a different app: never change it.
+ * `start_url` stays `/`: installed copies keep the one they were installed
+ * with, so the shortcuts, not it, are the way to open on the curator.
  */
 export const dynamic = "force-dynamic";
+
+/** A shortcut's 96 px icons, "any" then "maskable" (65f). */
+function shortcutIcons(name: string): MetadataRoute.Manifest["icons"] {
+  return [
+    {
+      src: `/icons/shortcut-${name}-96.png`,
+      sizes: "96x96",
+      type: "image/png",
+      purpose: "any",
+    },
+    {
+      src: `/icons/shortcut-${name}-maskable-96.png`,
+      sizes: "96x96",
+      type: "image/png",
+      purpose: "maskable",
+    },
+  ];
+}
+
+/**
+ * The app's shortcuts (65f), in the order Android lists them. Real pages
+ * for a signed-in owner; the curator's needs a model set up, as the
+ * editor's every install does (the workstation's and the Pi's).
+ */
+const SHORTCUTS: MetadataRoute.Manifest["shortcuts"] = [
+  {
+    name: "Curator",
+    short_name: "Curator",
+    description: "Ask the curator, and see what waits on you",
+    url: "/curator",
+    icons: shortcutIcons("curator"),
+  },
+  {
+    name: "Import a recipe",
+    short_name: "Import",
+    description: "Import a recipe from a link, text or a photo",
+    url: "/new-recipe",
+    icons: shortcutIcons("import"),
+  },
+];
 
 export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const { description } = getSiteConfig();
@@ -64,5 +112,6 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
         purpose: "maskable",
       },
     ],
+    shortcuts: SHORTCUTS,
   };
 }
