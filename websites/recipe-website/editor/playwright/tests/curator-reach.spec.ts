@@ -63,6 +63,24 @@ test.describe("The curator within reach (65f)", () => {
     await expect(link).toHaveCount(1);
     await expect(link).toHaveAttribute("href", "/curator");
     await expect(link).not.toHaveAttribute("aria-current", "page");
+    /* On the desktop row it is the row's control height (36 px, as the
+     * search field and Appearance), not the phone's 44 px — taller, its
+     * edge crowded what scrolls under the sticky masthead (fill-uses'
+     * axe target spacing, 65f review). */
+    const appearance = page
+      .getByRole("banner")
+      .getByRole("button", { name: "Appearance" })
+      .filter({ visible: true });
+    const [mine, theirs, banner] = await Promise.all([
+      link.boundingBox(),
+      appearance.boundingBox(),
+      page.getByRole("banner").boundingBox(),
+    ]);
+    expect(mine!.height).toBe(theirs!.height);
+    expect(mine!.y).toBe(theirs!.y);
+    expect(
+      banner!.y + banner!.height - (mine!.y + mine!.height),
+    ).toBeGreaterThanOrEqual(10);
 
     await link.click();
     await expect(page).toHaveURL(/\/curator$/, { timeout: FIRST_VISIT });
