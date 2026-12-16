@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import "./globals.css";
 import { AppLayout } from "recipe-website-common/components/AppLayout";
@@ -11,13 +11,33 @@ import { JobsLiveChip } from "@/jobs/JobsLiveChip";
 import { askAvailable } from "recipe-editor/controller/ask/available";
 import { OwnerFooterLinks } from "./OwnerFooterLinks";
 import { PaletteAuthItem } from "./PaletteAuthItem";
+import { themeColorMeta } from "@/pwa/themeColor";
+import { APP_SHORT_NAME } from "@/pwa/identity";
 
 const { title, description } = getSiteConfig();
 
 export const metadata: Metadata = {
   title,
   description,
+  /* 64a: iOS's "Add to Home Screen" title; Android reads the manifest. */
+  appleWebApp: { capable: true, title: APP_SHORT_NAME },
 };
+
+/**
+ * 64a: the status bar matches the masthead (the owner's theme, both modes),
+ * and `viewport-fit=cover` lets the installed app draw edge to edge — the
+ * bottom bars already pad themselves with `env(safe-area-inset-bottom)`,
+ * which is 0 without it; `globals.css` pads the sides for a landscape cutout.
+ */
+export async function generateViewport(): Promise<Viewport> {
+  const { theme } = await readSettings();
+  return {
+    width: "device-width",
+    initialScale: 1,
+    viewportFit: "cover",
+    themeColor: themeColorMeta(theme),
+  };
+}
 
 export default async function RootLayout({
   children,

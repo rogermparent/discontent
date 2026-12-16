@@ -49,6 +49,26 @@ export function oklchToLinearSrgb({
   ];
 }
 
+/**
+ * `#rrggbb` for an `oklch()` colour, gamut-clipped as `oklchToLinearSrgb`
+ * clips it — for the places that want a plain sRGB colour rather than CSS: a
+ * web app manifest's `theme_color` and the `theme-color` meta (epic 64a).
+ */
+export function oklchToHex(color: Oklch | string): string {
+  const linear = oklchToLinearSrgb(
+    typeof color === "string" ? parseOklch(color) : color,
+  );
+  const encode = (x: number) =>
+    x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+  return `#${linear
+    .map((x) =>
+      Math.round(encode(x) * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
 /** WCAG relative luminance. */
 export function relativeLuminance(color: Oklch | string): number {
   const [r, g, b] = oklchToLinearSrgb(

@@ -65,6 +65,16 @@ body {
 }
 
 /*
+ * 64a: with `viewport-fit=cover` (the root layout's viewport) a phone held
+ * sideways lets the page under its camera cutout; keep the content beside
+ * it. 0 everywhere else, so no layout or screenshot changes.
+ */
+body {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/*
  * Full-bleed default for *unsized* SVGs (a Lighthouse-era tweak). Scoped into
  * `@layer base` so Tailwind's `size-*` / `w-*` / `h-*` utilities (utilities
  * layer) win over it — an unlayered `svg{}` rule beats every layered utility,
