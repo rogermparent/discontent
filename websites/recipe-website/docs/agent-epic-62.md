@@ -11,7 +11,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** code closed 2026-12-08 (main `a5c84647`, PRs #4–#21); the workstation runs it. Owed: the Auto import and a VRAM refusal while transcription holds the GPU; j, k and x rerun when search recovers; 62d waits for Roger's answers on pages 60 and 61.
+**Now:** code closed 2026-12-08 (main `a5c84647`, PRs #4–#21); the workstation runs it. Owed: the Auto import and a VRAM refusal while transcription holds the GPU; j, k and x rerun when search recovers; 62d was built as 65d after Roger answered pages 60 and 61 on 2026-12-16.
 
 ## Context
 
@@ -31,7 +31,7 @@ Roger, 2026-12-06, picked all four proposals for the next epic:
 | 62a       | `agent/62a-linked-batch`    | M    | ✅     | A pick list of a parent's linked recipes, "already here" marked; the ticked ones import as one job (an `import-list` source checked against the parent's fetched links), with Stop and Resume. |
 | 62b       | `agent/62b-vram-check`      | S–M  | ✅     | Before a local load, compare free VRAM with the model's expected size; refuse with a typed error so Auto re-decides to Claude and Local says why.                                              |
 | 62c       | `agent/62c-ask-words`       | S–M  | ✅     | Ask's prompt keeps words no tag places as free text, and a code backstop turns a tag page that dropped them into a `search` with `tag:<slug> <words>`.                                         |
-| 62d       | —                           | ?    | 📝     | Roger's answers on the epic 60 and 61 confirm pages, sized when he says he's done — waiting for Roger's answers.                                                                               |
+| 62d       | #41                         | ?    | ✅     | Roger's answers on the epic 60 and 61 confirm pages, built as 65d (2026-12-16).                                                                                                                |
 | 62e       | `agent/62e-online-reads`    | S–M  | ✅     | The online search from the 61 rerun: reads that find a close-to-yours or empty page don't use up the cap, a must's ingredient is checked in code, occasion words aren't food; three new cases. |
 | 62f       | `agent/62f-online-musts`    | S–M  | ✅     | From the second rerun: scratch-dough and subject-bound musts read from the lines, the best row per site.                                                                                       |
 | 62g       | `agent/62g-followup-query`  | S    | ✅     | From the third rerun: a follow-up searches the dish, reads the homemade-dough page first, weighs set-aside twins again.                                                                        |
@@ -2869,9 +2869,8 @@ steps → Save stores only the kept.
 
 ## 62d — The confirm-page answers
 
-Built when Roger answers pages 60 and 61; the orchestrator reads their
-`answers` collections once he says he's done, and each change becomes a
-phase here.
+Built as 65d (PR #41) after Roger answered pages 60 and 61 on 2026-12-16;
+see `agent-epic-65.md`.
 
 ## Close-out
 
@@ -2969,4 +2968,4 @@ Each phase had a review before it was pushed, and fresh finishers made the fixes
 
 **Confirm page, round 2:** https://claude.ai/artifact/AJLpg8eTGha1uQ3TL81kWM (24 rows over 62h–62n, 5 questions). j02: a group's number is also its cap. j06: "2 more" after a split looks for one of each. l01: page by page or all four pages. m01 (Dm1): what saves without a click. n01: groups only on a click, or automatically on import.
 
-**Still owed:** the Auto import and a VRAM refusal while transcription holds the GPU; j, k and x rerun on qwen when SearXNG's brave, duckduckgo and google cse recover; 62d waits for Roger's answers on pages 60 and 61.
+**Still owed:** the Auto import and a VRAM refusal while transcription holds the GPU; j, k and x rerun on qwen when SearXNG's brave, duckduckgo and google cse recover; 62d was built as 65d after Roger answered pages 60 and 61 on 2026-12-16.
