@@ -173,6 +173,7 @@ import {
   importTagReading,
   knownTags,
   tagWords,
+  vegetarianReading,
   type TagReading,
 } from "./askTags";
 import { existingBySource } from "../../curation/importList";
@@ -265,7 +266,7 @@ import {
   groupStyle,
   heldFirst,
   isGroupKind,
-  namesEquipment,
+  namesEquipmentUse,
   namesakeOf,
   ownedNamesakes,
   restatesEquipment,
@@ -846,6 +847,33 @@ function draftLineTexts(draft: Record<string, unknown>): string[] {
         .replace(/\s+/g, " ")
         .trim(),
     );
+}
+
+/**
+ * 65g (y): a draft's steps as plain text, groups opened, markup gone —
+ * strings, `{text}` steps and `{instructions: [...]}` groups alike.
+ */
+export function draftStepTexts(draft: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const walk = (entries: unknown): void => {
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries) {
+      const text =
+        typeof entry === "string"
+          ? entry
+          : isObject(entry) && typeof entry.text === "string"
+            ? entry.text
+            : "";
+      const plain = text
+        .replace(/<[^>]*>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (plain) out.push(plain);
+      if (isObject(entry)) walk(entry.instructions);
+    }
+  };
+  walk(draft.instructions);
+  return out;
 }
 
 /**
@@ -2011,6 +2039,79 @@ export function ruledOutList(
 }
 
 /**
+ * 65g (z16): the diet a must states — `"vegetarian"` ("vegetarian",
+ * "meatless", "meat-free", "no meat", "vegetarian dinners") or `"vegan"`
+ * ("vegan", "plant-based") — read in code as the import's `vegetarian`
+ * tag is (`vegetarianReading`); else `undefined`.
+ */
+export function dietConstraint(
+  constraint: string,
+): "vegetarian" | "vegan" | undefined {
+  const text = fold(constraint)
+    .replace(/[-\u2013\u2014]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const read =
+    /^(?:(?:is|be|must be|all|only|strictly|fully|100%) )?(vegetarian|veggie|meatless|meat ?free|no meat|without meat|vegan|plant based)(?: (?:dinners?|dish(?:es)?|recipes?|meals?|mains?|options?|only))?$/.exec(
+      text,
+    );
+  if (!read) return undefined;
+  return /^(?:vegan|plant based)$/.test(read[1]) ? "vegan" : "vegetarian";
+}
+
+/**
+ * 65g review: a broth, stock, bouillon, drippings, demi-glace, consommé or
+ * gravy line that does not say it is a meatless one ("4 cups stock", "1
+ * bouillon cube") — likely a meat's, though no meat word says so.
+ */
+const UNSAID_BROTH =
+  /\b(?:stocks?|broths?|bouillon|drippings|demi ?glace|consomme|gravy)\b/;
+const MEATLESS_BROTH =
+  /\b(?:vegetables?|veggies?|mushrooms?|vegetarian|vegan|plant ?based|meatless|meat ?free|kombu|seaweed)\b/;
+
+/** 65g review: whether a line names a broth it never says is meatless. */
+export function unsaidBroth(line: string): boolean {
+  const text = fold(line).replace(/[-\u2013\u2014]/g, " ");
+  return UNSAID_BROTH.test(text) && !MEATLESS_BROTH.test(text);
+}
+
+/**
+ * 65g (z16): a vegetarian must on a page, as the import's tag reads it
+ * (65b's `vegetarianReading`), so the run never holds as vegetarian a page
+ * it will not tag so — the Mediterranean Lentil and Orzo, held as "Meets
+ * vegetarian" and tagged without it (2026-12-16). Code's word wins, as for
+ * 53g's ingredients:
+ * - "lacks": its name, or a line with no meatless choice, names meat or
+ *   fish ("4 cups chicken broth");
+ * - "uses": it has lines code can read, and none names meat or fish, a
+ *   meatless version of one, or a broth it never says is meatless — never
+ *   for a vegan must (`vegan`), which dairy, eggs or honey miss;
+ * - "unsure" — the judge's word — when it is vegetarian only by a line's
+ *   choice ("chicken or vegetable broth": a doubt, as 65a has it), by a
+ *   meatless version ("Vegetarian Meatballs", "Beyond Meat crumbles",
+ *   "vegetarian oyster sauce": 65g review), with an unsaid broth ("4 cups
+ *   stock", "1 bouillon cube": 65g review), or has no lines code can read.
+ */
+export function vegetarianVerdict(
+  page: CheckedPage,
+  vegan = false,
+): MustVerdict {
+  const lines = (page.lines ?? []).filter((line) => /\p{L}/u.test(line));
+  const reading = vegetarianReading({
+    ...(page.name ? { name: page.name } : {}),
+    lines,
+  });
+  if (!reading.vegetarian) return "lacks";
+  const sure =
+    !vegan &&
+    lines.length > 0 &&
+    reading.choices.length === 0 &&
+    !reading.versions &&
+    !lines.some(unsaidBroth);
+  return sure ? "uses" : "unsure";
+}
+
+/**
  * 62f: how the code reads a must on a page, or `undefined` — the judge's
  * word — when it can't: a one-word ingredient (`constraintIngredients`,
  * 53g's Dg5 and 62e's De3), a dough made from scratch
@@ -2027,6 +2128,10 @@ export function mustCheck(
    * ("weeknight"), a whole meal — is no ingredient: "weeknight" is one
    * word, and no page lists it. */
   if (factCheck(constraint)) return undefined;
+  /* 65g (z16): a vegetarian (or vegan) must, as the import's tag reads
+   * it. */
+  const diet = dietConstraint(constraint);
+  if (diet) return (page) => vegetarianVerdict(page, diet === "vegan");
   /* 63d review: a kind the ask gave examples of ("seeds like chia or
    * flax", "brassicas like broccoli") is no word a line must name: read in
    * code only where the kind has a reader (leafy greens), else the
@@ -2186,6 +2291,11 @@ export interface OnlineCandidate {
   lines?: string[];
   /** 62h (Dh2): the links on those lines (`draftLineLinks`). */
   links?: LineLink[];
+  /**
+   * 65g (y): its steps' text (`draftStepTexts`), for whether an equipment
+   * ask's page names the pan anywhere (`namesEquipmentUse`).
+   */
+  steps?: string[];
   /**
    * 58h (Dh1): the page's own nutrition label a serving (58c's
    * `perServing`, read off its JSON-LD), for a nutrient number checked in
@@ -3604,6 +3714,20 @@ export async function runOnline(run: IntentRun): Promise<{
   /* The group a name that is not the pan's dish falls in, if any. */
   const otherGroup = equipmentGroup("", groups, equipment);
   const byName = otherGroup !== undefined;
+  /** 65g (y): whether a page names the pan or its dish anywhere code reads
+   * it — its name, description, ingredient lines or steps. 65g review: or
+   * another dish made in it, or that dish's pan (`namesEquipmentUse`). */
+  const namesPan = (page: OnlineCandidate): boolean =>
+    !!equipment &&
+    namesEquipmentUse(
+      [
+        page.name ?? titleDish(page.title),
+        page.description ?? "",
+        ...(page.lines ?? []),
+        ...(page.steps ?? []),
+      ].join(" ; "),
+      equipment,
+    );
   const codeGroup = (
     page: OnlineCandidate,
     settle = false,
@@ -3613,10 +3737,7 @@ export async function runOnline(run: IntentRun): Promise<{
     const named = equipmentGroup(name, groups, equipment);
     if (
       named !== undefined &&
-      (named !== otherGroup ||
-        settle ||
-        (equipment &&
-          namesEquipment(`${name} ${page.description ?? ""}`, equipment)))
+      (named !== otherGroup || settle || namesPan(page))
     ) {
       return named;
     }
@@ -3928,6 +4049,10 @@ export async function runOnline(run: IntentRun): Promise<{
         ? { lines: draftIngredientLines(draft) }
         : {}),
       ...(links.length > 0 ? { links } : {}),
+      /* 65g (y): the steps, for an equipment ask's pan (`namesPan`). */
+      ...(equipment && draftStepTexts(draft).length > 0
+        ? { steps: draftStepTexts(draft) }
+        : {}),
       ...(str(draft.description)
         ? { description: String(draft.description).slice(0, 200) }
         : {}),
@@ -4275,13 +4400,21 @@ export async function runOnline(run: IntentRun): Promise<{
    * the group it gave, which code may settle (`codeGroup`), and in none
    * when the judge gave none; a page it never saw (a video read after it)
    * is in the group code reads. */
-  const groupOf = (candidate: OnlineCandidate) => {
+  const settledGroup = (candidate: OnlineCandidate) => {
     if (!judgedGroups.has(candidate.url)) return codeGroup(candidate);
     const judge = pickGroups.get(candidate.url);
     return judge === undefined
       ? undefined
       : (codeGroup(candidate, true) ?? judge);
   };
+  /** 65g (y): a page settled in an equipment ask's other group ("non-
+   * standard") that never names the pan or its dish — the waffles and the
+   * pancake mix a followed list's links gave (2026-12-16) — is no use of
+   * the pan, whatever the judge said: it fits no group. */
+  const panless = (candidate: OnlineCandidate) =>
+    byName && settledGroup(candidate) === otherGroup && !namesPan(candidate);
+  const groupOf = (candidate: OnlineCandidate) =>
+    panless(candidate) ? undefined : settledGroup(candidate);
   /* 53e (De4): with constraints the pick runs even on as many pages as
    * asked — a check of what each meets, not a choice. 62j: with quotas, the
    * judge sorts every page into the one it fits, best first (a choice). */
@@ -4569,10 +4702,16 @@ export async function runOnline(run: IntentRun): Promise<{
       /* 62f: any must read in code — a dough made from scratch, chili as
        * an ingredient — as well as a one-word ingredient. */
       const check = checks.get(index);
+      /* 65g review: with its name, as every other check reads a page (a
+       * meat in the name is no vegetarian dish). */
       return !(
         check &&
         (candidate.lines?.length ?? 0) > 0 &&
-        check({ lines: candidate.lines, links: candidate.links }) === "uses"
+        check({
+          name: candidate.name ?? candidate.title,
+          lines: candidate.lines,
+          links: candidate.links,
+        }) === "uses"
       );
     });
     if (missing.length === 0) return true;
@@ -4831,6 +4970,9 @@ export async function runOnline(run: IntentRun): Promise<{
   /** Where a page would be held — its group, a free place, or nowhere. */
   const slotFor = (candidate: OnlineCandidate): number | "free" | undefined => {
     if (groups.length === 0) return "free";
+    /* 65g review: a page said to be no use of the pan takes no place, not
+     * even one no group claims. */
+    if (panless(candidate)) return undefined;
     const group = groupOf(candidate);
     if (group !== undefined && quotaHeld[group] < groups[group].amount) {
       return group;
@@ -4874,6 +5016,19 @@ export async function runOnline(run: IntentRun): Promise<{
    * a wish met, read in code. */
   const judgedRun = order.some((entry) => entry.meets !== undefined);
   let unjudgedLeft = 0;
+  /* 65g (y): the pages put in the other group that never name the pan
+   * are left out, said — the group they would have filled reads short. */
+  if (equipment && byName) {
+    const pans = `the ${choiceWords(equipment.pans)}${equipment.dishes.length > 0 ? ` (nor ${choiceWords(equipment.dishes)})` : ""}${(equipment.others ?? []).length > 0 ? " or another dish made in it" : ""}`;
+    const head = equipment.head;
+    for (const candidate of good) {
+      if (!panless(candidate)) continue;
+      const name = candidate.name ?? candidate.title;
+      const why = `nothing on it names ${pans}, so it is no “${groups[otherGroup!].label}” use of the ${head}`;
+      offAsk.push({ url: candidate.url, name, why });
+      run.say(`Leaving out “${name}” from ${candidate.site}: ${why}.`);
+    }
+  }
   for (const { candidate, why, meets, fits } of order) {
     if (outcome.proposed.length >= count) break;
     /* 62j: a page whose group is full waits for a place it may take. */
