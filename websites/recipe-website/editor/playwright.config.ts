@@ -49,6 +49,12 @@ export default defineConfig({
     screenshot: "only-on-failure",
     video: "retain-on-failure",
     actionTimeout: 10_000,
+    /*
+     * 64b: no service worker unless a spec asks (`test.use({serviceWorkers:
+     * "allow"})`): `page.route` does not see requests a worker makes, and a
+     * worker's cache would carry state from one test to the next.
+     */
+    serviceWorkers: "block",
   },
   projects: [
     {
@@ -105,6 +111,9 @@ export default defineConfig({
      * server reused from outside (`reuseExistingServer`) keeps its own env.
      */
     env: {
+      /* 64d: the editor is dark by default; the suite's light-scheme
+       * screenshots predate that, so its servers follow the system. */
+      RECIPE_DEFAULT_COLOR_MODE: "system",
       RECIPE_LLM_URL: "",
       /* 38g: nor the Claude API — `anthropic` turns on with a key alone,
        * and would send a stand-in Claude's request shape. */

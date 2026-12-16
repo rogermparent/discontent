@@ -12,6 +12,8 @@ import { askAvailable } from "recipe-editor/controller/ask/available";
 import { OwnerFooterLinks } from "./OwnerFooterLinks";
 import { PaletteAuthItem } from "./PaletteAuthItem";
 import { themeColorMeta } from "@/pwa/themeColor";
+import { editorDefaultMode, editorTheme } from "@/pwa/editorTheme";
+import { ServiceWorker } from "@/pwa/ServiceWorker";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 
 const { title, description } = getSiteConfig();
@@ -35,7 +37,7 @@ export async function generateViewport(): Promise<Viewport> {
     width: "device-width",
     initialScale: 1,
     viewportFit: "cover",
-    themeColor: themeColorMeta(theme),
+    themeColor: themeColorMeta(editorTheme(theme)),
   };
 }
 
@@ -52,6 +54,8 @@ export default async function RootLayout({
   return (
     <AppLayout
       theme={theme}
+      /* 64d: dark unless a saved choice says otherwise. */
+      defaultMode={editorDefaultMode(theme)}
       footer={{ note: footerNote, contact }}
       footerNavItems={<OwnerFooterLinks />}
       isOwner={isOwner}
@@ -72,6 +76,8 @@ export default async function RootLayout({
         <AskBanner />
       </Suspense>
       {children}
+      {/* 64b: the service worker, and "Update ready" when a new build is up. */}
+      <ServiceWorker />
     </AppLayout>
   );
 }

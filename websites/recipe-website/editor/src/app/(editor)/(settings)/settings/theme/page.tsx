@@ -8,6 +8,7 @@ import {
 import { isMirror } from "recipe-website-common/config/role";
 import { MirrorSettingsNotice } from "../../MirrorSettingsNotice";
 import { ThemeEditor } from "../ThemeEditor";
+import { editorDefaultMode } from "@/pwa/editorTheme";
 
 export default async function ThemePage() {
   const user = await auth();
@@ -29,12 +30,20 @@ export default async function ThemePage() {
               className="mx-2 my-4 min-w-0 opacity-75"
               data-testid="theme-read-only"
             >
-              <ThemeEditor theme={settings.theme} presets={settings.presets} />
+              <ThemeEditor
+                theme={settings.theme}
+                presets={settings.presets}
+                defaultMode={editorDefaultMode(settings.theme)}
+              />
             </fieldset>
           </>
         ) : (
           <div className="mx-2 my-4">
-            <ThemeEditor theme={settings.theme} presets={settings.presets} />
+            <ThemeEditor
+              theme={settings.theme}
+              presets={settings.presets}
+              defaultMode={editorDefaultMode(settings.theme)}
+            />
           </div>
         )}
       </PageSection>

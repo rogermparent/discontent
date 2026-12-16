@@ -111,7 +111,7 @@ export function LeftOffPanel({
                     variant="outline"
                     size="sm"
                     className="h-9"
-                    disabled={list.working}
+                    disabled={list.working || !list.online}
                     onClick={() => void restore(entry)}
                     aria-label={`Restore ${entry.row.label}`}
                   >
@@ -324,7 +324,7 @@ export function ChangesPanel({ list }: { list: ShoppingList }) {
                 <Switch
                   on={layer.on}
                   label={text}
-                  disabled={list.working}
+                  disabled={list.working || !list.online}
                   onChange={(on) => void list.setLayer(layer.id, on)}
                 />
                 <Button
@@ -332,7 +332,7 @@ export function ChangesPanel({ list }: { list: ShoppingList }) {
                   variant="outline"
                   size="sm"
                   className="h-9"
-                  disabled={list.working}
+                  disabled={list.working || !list.online}
                   onClick={async () => {
                     const done = await list.removeLayer(layer.id);
                     if (done) said(`Removed: ${text}.`);
@@ -347,7 +347,7 @@ export function ChangesPanel({ list }: { list: ShoppingList }) {
                     variant="ghost"
                     size="sm"
                     className="h-9"
-                    disabled={list.working || !promotion.ok}
+                    disabled={list.working || !list.online || !promotion.ok}
                     aria-describedby={promotion.ok ? undefined : whyId}
                     onClick={async () => {
                       const done = await list.promoteLayer(layer.id);

@@ -28,7 +28,7 @@ export interface AppColors {
   dark: ModeColors;
   /**
    * The mode a manifest's single `theme_color` / `background_color` follows:
-   * the theme's default, with "system" reading as light (the manifest has no
+   * the theme's default, with "system" reading as dark (64d: dark by default; the manifest has no
    * media queries; the `theme-color` meta does, and uses both).
    */
   manifestMode: "light" | "dark";
@@ -44,7 +44,7 @@ export function appColors(theme: Theme | undefined): AppColors {
     light: mode(derived.light),
     dark: mode(derived.dark),
     manifestMode:
-      (theme ?? WORKING_BENCH).defaultMode === "dark" ? "dark" : "light",
+      (theme ?? WORKING_BENCH).defaultMode === "light" ? "light" : "dark",
   };
 }
 

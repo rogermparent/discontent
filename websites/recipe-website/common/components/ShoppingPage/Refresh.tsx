@@ -57,7 +57,7 @@ export function RefreshFromRecipes({ list }: { list: ShoppingList }) {
           variant="outline"
           size="sm"
           className="h-10"
-          disabled={list.working || asking}
+          disabled={list.working || asking || !list.online}
           onClick={() => void list.refresh()}
         >
           <RefreshCw aria-hidden className="size-4" />
@@ -91,7 +91,7 @@ export function RefreshFromRecipes({ list }: { list: ShoppingList }) {
               variant="destructive"
               size="sm"
               className="h-10"
-              disabled={list.working}
+              disabled={list.working || !list.online}
               onClick={() => void list.confirmRefresh()}
             >
               {drops.length === 1
@@ -104,7 +104,7 @@ export function RefreshFromRecipes({ list }: { list: ShoppingList }) {
               variant="ghost"
               size="sm"
               className="h-10"
-              disabled={list.working}
+              disabled={list.working || !list.online}
               onClick={list.cancelRefresh}
             >
               Cancel

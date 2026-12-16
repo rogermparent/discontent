@@ -23,6 +23,7 @@ import {
   AddBox,
   ErrorBanner,
   ExpiredTicks,
+  OfflineStatus,
   ModeSwitch,
   RowList,
   lineCount,
@@ -572,6 +573,7 @@ export function ShopView({
 
       <ErrorBanner list={list} />
       <ExpiredTicks count={expired} dismiss={list.dismissExpired} />
+      <OfflineStatus list={list} />
       <ProposalsLine
         count={proposals}
         openPlan={() => {

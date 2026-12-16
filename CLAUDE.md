@@ -523,10 +523,13 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (D1–D8) and the phases:
   - installable: the manifest, theme colours, edge to edge (64a ✅), with
     Roger's "Ledger card" logo as every icon (64a2 ✅);
-  - a hand-written service worker that never serves a stale editor page
-    (64b);
+  - a hand-written service worker that never serves a stale editor page,
+    and updates that reach the installed app with no reinstall (64b ✅);
   - saved recipes offline (64c);
-  - the shopping list offline with an outbox that syncs back (64d);
+  - the shopping list offline: the list in IndexedDB, one outbox, client-id
+    adds and per-item change times on the server, the newer change winning
+    and a "couldn't apply" note, and the editor dark by default (64d ✅,
+    Roger's 2026-12-16 rulings);
   - share target, shortcuts and offline specs (64e).
 
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64

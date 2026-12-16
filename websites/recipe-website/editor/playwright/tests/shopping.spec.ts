@@ -402,18 +402,45 @@ test.describe("Shopping list", () => {
       /2 lines not saved yet/,
     );
 
-    /* Eight days on: the eggs' tick (two items) ages by hand, the onions' not. */
-    const eggIds = await page.evaluate(() => {
-      const key = "shopping-held-ticks";
-      const held = JSON.parse(window.localStorage.getItem(key) ?? "{}") as {
-        times: Record<string, number>;
-      };
-      const ids = Object.keys(held.times);
-      const old = Date.now() - 8 * 24 * 60 * 60_000;
+    /*
+     * Eight days on: the eggs' tick (two items) ages by hand, the onions' not.
+     * 64d: held ticks are the outbox's, in IndexedDB — once its journal has
+     * emptied, every write has landed there.
+     */
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          window.localStorage.getItem("shopping-outbox-journal"),
+        ),
+      )
+      .toBeNull();
+    const eggIds = await page.evaluate(async () => {
+      const request = indexedDB.open("recipe-offline");
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const ops = await new Promise<
+        { id: string; kind: string; at: number; seq: number }[]
+      >((resolve, reject) => {
+        const read = db.transaction("outbox").objectStore("outbox").getAll();
+        read.onsuccess = () => resolve(read.result);
+        read.onerror = () => reject(read.error);
+      });
       /* The plan's first two ticks are the eggs' (one per recipe). */
-      for (const id of ids.slice(0, 2)) held.times[id] = old;
-      window.localStorage.setItem(key, JSON.stringify(held));
-      return ids.slice(0, 2);
+      const eggs = ops
+        .filter((op) => op.kind === "check")
+        .sort((a, b) => a.seq - b.seq)
+        .slice(0, 2);
+      const old = Date.now() - 8 * 24 * 60 * 60_000;
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction("outbox", "readwrite");
+        for (const op of eggs) tx.objectStore("outbox").put({ ...op, at: old });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+      return eggs.map((op) => op.id);
     });
     expect(eggIds).toHaveLength(2);
     await page.reload();

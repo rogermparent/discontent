@@ -20,6 +20,7 @@ import type {
 import { ShoppingRowView, type RowHandlers } from "./ShoppingRowView";
 import type { ShoppingMode } from "./shopState";
 import type { ShoppingList } from "./useShoppingList";
+import { couldntApplyText } from "../../util/shoppingOutbox";
 
 /*
  * The pieces both of `/shopping`'s layouts use (42g): the list's own
@@ -418,16 +419,29 @@ export function ErrorBanner({ list }: { list: ShoppingList }) {
       className="flex flex-wrap items-center gap-2 rounded-md border border-destructive px-3 py-2 text-sm print:hidden"
     >
       <span className="flex-1">{list.error}</span>
-      {list.pendingCount > 0 && !list.holding && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => void list.flush()}
+      {/* 64d: the outbox keeps its changes for a sign-in. */}
+      {list.status === "signed-out" && (
+        <a
+          className="inline-flex h-8 items-center rounded-md border px-3 text-sm font-medium"
+          href={`/login?redirectTo=${encodeURIComponent(
+            `${window.location.pathname}${window.location.search}`,
+          )}`}
         >
-          Retry
-        </Button>
+          Sign in
+        </a>
       )}
+      {list.pendingCount > 0 &&
+        !list.holding &&
+        list.status !== "signed-out" && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void list.flush()}
+          >
+            Retry
+          </Button>
+        )}
       <Button
         type="button"
         size="sm"
@@ -605,7 +619,59 @@ export function syncLabel(
       return "Saving…";
     case "retrying":
       return "Not saved yet — retrying";
+    /* 64d: kept on this device until the editor answers. */
+    case "offline":
+      return "Offline — saved on this device";
+    case "signed-out":
+      return "Not saved — signed out";
     default:
       return undefined;
   }
+}
+
+/**
+ * 64d: offline, and what the editor would not apply. The first line says the
+ * list is this device's (changes kept here, synced when the connection is
+ * back); the second is the "couldn't apply" note — changes made on this
+ * device that a newer change elsewhere won, or whose line is gone — until
+ * dismissed.
+ */
+export function OfflineStatus({ list }: { list: ShoppingList }) {
+  const offline = !list.online || list.status === "offline";
+  const count = list.unsyncedCount;
+  return (
+    <>
+      {offline && (
+        <div
+          role="status"
+          data-testid="shopping-offline"
+          className="flex flex-wrap items-center gap-2 rounded-md border border-dashed px-3 py-2 text-sm print:hidden"
+        >
+          <span className="flex-1">
+            {count > 0
+              ? `Offline — ${count === 1 ? "1 change" : `${count} changes`} kept on this device; ${count === 1 ? "it syncs" : "they sync"} when you're back.`
+              : "Offline — the list as this device last saw it. Ticks, typed lines and removals still work."}
+          </span>
+        </div>
+      )}
+      {list.notes.length > 0 && (
+        <div
+          role="status"
+          data-testid="shopping-couldnt-apply"
+          className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm print:hidden"
+        >
+          <span className="flex-1">{couldntApplyText(list.notes)}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-10"
+            onClick={list.dismissNotes}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
+    </>
+  );
 }

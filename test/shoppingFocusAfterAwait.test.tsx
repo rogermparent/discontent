@@ -105,6 +105,8 @@ describe("Restore's focus (55d)", () => {
         },
         setLayer: vi.fn(),
         canLayer: true,
+        /* 64d: Restore needs the editor; offline it is disabled. */
+        online: true,
       } as unknown as ShoppingList;
       return (
         <>

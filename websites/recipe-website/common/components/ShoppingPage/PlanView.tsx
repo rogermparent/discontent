@@ -33,6 +33,7 @@ import {
   DoneShopping,
   ErrorBanner,
   ExpiredTicks,
+  OfflineStatus,
   ModeSwitch,
   RowList,
   StoreSwitch,
@@ -458,6 +459,7 @@ export function PlanView({
         </div>
         <ErrorBanner list={list} />
         <ExpiredTicks count={expired} dismiss={list.dismissExpired} />
+        <OfflineStatus list={list} />
         {list.holding && <DoneShopping list={list} rows={held} />}
       </header>
 

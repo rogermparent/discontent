@@ -1,7 +1,12 @@
 "use client";
 
 import { ThemeEditor as SharedThemeEditor } from "@discontent/component-library/components/theming/ThemeEditor";
-import type { NamedPreset, Theme } from "@discontent/component-library/theming";
+import {
+  WORKING_BENCH,
+  type ColorMode,
+  type NamedPreset,
+  type Theme,
+} from "@discontent/component-library/theming";
 import { FONT_PAIRINGS } from "recipe-website-common/components/AppLayout/fonts";
 import { updateSettings, savePreset, deletePreset } from "./actions";
 
@@ -21,13 +26,21 @@ import { updateSettings, savePreset, deletePreset } from "./actions";
 export function ThemeEditor({
   theme,
   presets,
+  defaultMode,
 }: {
   theme?: Theme;
   presets?: NamedPreset[];
+  /** 64d: the mode a theme saved without one shows (and saves) as. */
+  defaultMode: ColorMode;
 }) {
   return (
     <SharedThemeEditor
-      theme={theme}
+      theme={
+        theme
+          ? { ...theme, defaultMode: theme.defaultMode ?? defaultMode }
+          : undefined
+      }
+      defaultTheme={{ ...WORKING_BENCH, defaultMode }}
       presets={presets}
       fontPairings={FONT_PAIRINGS}
       updateSettings={updateSettings}

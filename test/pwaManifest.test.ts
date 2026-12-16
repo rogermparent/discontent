@@ -18,6 +18,10 @@ import {
   appColors,
   themeColorMeta,
 } from "../websites/recipe-website/editor/src/pwa/themeColor";
+import {
+  editorDefaultMode,
+  editorTheme,
+} from "../websites/recipe-website/editor/src/pwa/editorTheme";
 
 const EDITOR = path.resolve(__dirname, "../websites/recipe-website/editor");
 
@@ -30,7 +34,8 @@ describe("appColors", () => {
     expect(appColors(undefined)).toEqual({
       light: { chrome: "#fffffe", background: "#fbf8f4" },
       dark: { chrome: "#1e1b17", background: "#15120f" },
-      manifestMode: "light",
+      /* 64d: a theme that follows the system gives the manifest dark. */
+      manifestMode: "dark",
     });
   });
 
@@ -59,6 +64,32 @@ describe("themeColorMeta", () => {
   });
 });
 
+describe("64d: dark by default", () => {
+  it("is dark with no theme, or a theme saved with no mode; a saved mode wins", () => {
+    const before = process.env.RECIPE_DEFAULT_COLOR_MODE;
+    delete process.env.RECIPE_DEFAULT_COLOR_MODE;
+    try {
+      expect(editorDefaultMode(undefined)).toBe("dark");
+      expect(
+        editorDefaultMode({ ...WORKING_BENCH, defaultMode: undefined }),
+      ).toBe("dark");
+      expect(
+        editorDefaultMode({ ...WORKING_BENCH, defaultMode: "light" }),
+      ).toBe("light");
+      expect(editorDefaultMode(WORKING_BENCH)).toBe("system");
+      /* The status bar: one dark colour, no media query. */
+      expect(themeColorMeta(editorTheme(undefined))).toEqual([
+        { color: "#1e1b17" },
+      ]);
+      process.env.RECIPE_DEFAULT_COLOR_MODE = "system";
+      expect(editorDefaultMode(undefined)).toBe("system");
+    } finally {
+      if (before === undefined) delete process.env.RECIPE_DEFAULT_COLOR_MODE;
+      else process.env.RECIPE_DEFAULT_COLOR_MODE = before;
+    }
+  });
+});
+
 describe("manifest", () => {
   it("names a standalone app over the whole origin", async () => {
     const m = await manifest();
@@ -69,9 +100,17 @@ describe("manifest", () => {
       display: "standalone",
       name: "Recipe Editor",
       short_name: "Recipes",
-      theme_color: "#fffffe",
-      background_color: "#fbf8f4",
+      /* 64d: dark by default — the splash and the title bar. */
+      theme_color: "#1e1b17",
+      background_color: "#15120f",
     });
+  });
+
+  it("64d: a saved Light choice still wins", async () => {
+    settings.value = { theme: { ...WORKING_BENCH, defaultMode: "light" } };
+    const m = await manifest();
+    expect(m.theme_color).toBe("#fffffe");
+    expect(m.background_color).toBe("#fbf8f4");
   });
 
   it("takes a forced dark theme's colours", async () => {

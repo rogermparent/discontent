@@ -51,6 +51,7 @@ import {
 import { readTaskModelSetting } from "recipe-editor/controller/llm/importModelSetting";
 import { startingChoice } from "recipe-editor/controller/llm/modelChoice";
 import { readerLabel } from "recipe-editor/controller/llm/readerLabel";
+import { requestTime } from "@/pwa/requestTime";
 import ShoppingWithModel from "./ShoppingWithModel";
 
 export const dynamic = "force-dynamic";
@@ -99,6 +100,7 @@ export default async function ShoppingListPage({
       /* 51f: the totals' densities; a failed read is the built-in seed, logged. */
       readGramsBank(ctx).catch(gramsBankOrSeed),
     ]);
+  const servedAt = await requestTime();
   const [plans, tidyModels, tidyRuns, lists, groups] = await Promise.all([
     readShoppingPlanNames(ctx, items),
     readTidyModels(),
@@ -153,6 +155,8 @@ export default async function ShoppingListPage({
             rules,
             list,
             ...(grams.length ? { grams } : {}),
+            /* 64d: older than the list a device kept, when served from cache. */
+            servedAt,
           }}
           actions={{
             load: loadShoppingList.bind(null, listId),

@@ -7,7 +7,8 @@ import {
   footerLinkClass,
 } from "recipe-website-common/components/AppLayout/nav";
 import { askAvailable } from "recipe-editor/controller/ask/available";
-import { signOutAction, startSignInAction } from "./authActions";
+import { startSignInAction } from "./authActions";
+import { SignOutButton } from "./SignOutButton";
 
 const manageLinks = [
   { name: "New Recipe", href: "/new-recipe" },
@@ -45,28 +46,29 @@ export async function OwnerFooterLinks() {
           47e: both go back to the page they were pressed on (its Referer,
           same host only) — Sign In by way of /login.
         */}
-        <form
-          className="contents"
-          action={
-            session
-              ? async () => {
-                  "use server";
-                  await signOutAction();
-                }
-              : startSignInAction
-          }
-        >
-          <button
-            type="submit"
+        {session ? (
+          /* 64d (D8): the device's shopping changes go first. */
+          <SignOutButton
             className={cn(
               buttonVariants({ variant: "link" }),
               "h-auto justify-start p-0",
               footerLinkClass,
             )}
-          >
-            {session ? "Sign Out" : "Sign In"}
-          </button>
-        </form>
+          />
+        ) : (
+          <form className="contents" action={startSignInAction}>
+            <button
+              type="submit"
+              className={cn(
+                buttonVariants({ variant: "link" }),
+                "h-auto justify-start p-0",
+                footerLinkClass,
+              )}
+            >
+              Sign In
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );
