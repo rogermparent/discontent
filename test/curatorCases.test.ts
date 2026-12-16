@@ -297,6 +297,13 @@ describe("the case file (51a)", () => {
     expect(days({ mealsPerCook: 1 })).toThrow(
       /mealsPerCook takes a whole number from 2/,
     );
+    /* 65c: z8's cap on a cook's scale. */
+    expect(cases.find((entry) => entry.id === "z8")).toMatchObject({
+      kind: "days",
+      maxScale: 2,
+    });
+    expect(days({ maxScale: 0 })).toThrow(/maxScale takes a number over 0/);
+    expect(days({ maxScale: "2" })).toThrow(/maxScale takes a number over 0/);
     expect(days({ follow: " " })).toThrow(/follow takes/);
     expect(days({ changes: ["Tue · Dinner"] })).toThrow(
       /goes with a follow-up/,

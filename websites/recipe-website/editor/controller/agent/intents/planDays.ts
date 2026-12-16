@@ -1889,6 +1889,47 @@ function myDaysAsideWords(texts: readonly string[]): string {
   return texts.map((text) => `“${text}”`).join(", ");
 }
 
+/**
+ * 65c: what the plan read off a recipe's page label (58c: never silently)
+ * — servings worked out from the page's serving when the recipe gives no
+ * yield (f06), and a dish counted by its page's label because the bank
+ * weighs it far lighter (f07) — each for the dishes the plan eats.
+ */
+export function pageNotes(plan: DaysPlan, pool: readonly PoolDish[]): string[] {
+  const eaten = new Set(
+    plan.days.flatMap((day) =>
+      day.meals.flatMap((meal) => meal.dishes.map((dish) => dish.slug)),
+    ),
+  );
+  const dishes = pool.filter((dish) => eaten.has(dish.slug));
+  const kcal = (value: number) =>
+    `${Math.round(value).toLocaleString("en-US")} kcal`;
+  const out: string[] = [];
+  const servings = dishes.filter((dish) => dish.pageServings);
+  if (servings.length > 0) {
+    out.push(
+      `${servings.length === 1 ? "This recipe gives" : "These recipes give"} no servings count, so ${servings.length === 1 ? "its servings come" : "their servings come"} from the page's label, not a guess from ${servings.length === 1 ? "its" : "their"} calories: ${servings
+        .map(
+          (dish) =>
+            `${dish.name} makes ${dish.servings}, not ${dish.pageServings!.from} (its page says ${kcal(dish.pageServings!.page)} a serving)`,
+        )
+        .join("; ")}.`,
+    );
+  }
+  const labelled = dishes.filter((dish) => dish.pageLabel);
+  if (labelled.length > 0) {
+    out.push(
+      `Counted by ${labelled.length === 1 ? "its" : "their"} page's label, since the ingredients weigh far lighter than the page says: ${labelled
+        .map(
+          (dish) =>
+            `${dish.name} (${kcal(dish.pageLabel!.page)} a serving on its page; ${kcal(dish.pageLabel!.weighed)} weighed)`,
+        )
+        .join("; ")}.`,
+    );
+  }
+  return out;
+}
+
 /** What the plan took as said (De5, De13, De9; 58e2: My days). */
 export function daysAssumed(
   read: DaysRead,
@@ -2018,6 +2059,7 @@ export function daysAssumed(
       `An egg dish can be a dinner too, though a main comes first: ${eggDinners.join(", ")}.`,
     );
   }
+  assumed.push(...pageNotes(plan, pool));
   if (
     pool.some((dish) => dish.roles.includes("breakfast")) &&
     read.slots.includes("breakfast")

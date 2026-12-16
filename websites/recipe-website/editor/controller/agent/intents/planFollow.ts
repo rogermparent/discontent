@@ -70,6 +70,7 @@ import {
   holdDaysPlan,
   mealsPerCookIn,
   niceDiets,
+  pageNotes,
   planKindWishes,
   PLAN_DAYS_JUDGE_MAX,
   wishTargets,
@@ -342,8 +343,9 @@ const cellKey = (cell: PlanCell) => `${cell.day}:${cell.meal.toLowerCase()}`;
 /**
  * Every meal of a days plan as the planner pins it (58e2): its main — a
  * cook, leftovers of the meal its cook is at, or a component's user — and
- * its side. Before 58e2 a dish had no `part`: a meal's first dish is its
- * main and the next its side.
+ * its side (and, 65c, a light main's starch: its second side). Before
+ * 58e2 a dish had no `part`: a meal's first dish is its main and the next
+ * its side.
  */
 export function pinsOf(plan: PlanDaysOutcome): PlanPin[] {
   const cooks = new Map(plan.cooks.map((cook) => [cook.id, cook]));
@@ -358,6 +360,10 @@ export function pinsOf(plan: PlanDaysOutcome): PlanPin[] {
       const side = parted
         ? meal.dishes.find((dish) => dish.part === "side")
         : meal.dishes[1];
+      /* 65c: a light main's starch is its second side. */
+      const starch = parted
+        ? meal.dishes.filter((dish) => dish.part === "side")[1]
+        : undefined;
       const from = main.from ? cooks.get(main.from) : undefined;
       let pinned: PlanPin["main"] | undefined;
       if (from && !main.cook && from.slug === main.slug) {
@@ -376,6 +382,7 @@ export function pinsOf(plan: PlanDaysOutcome): PlanPin[] {
         meal: meal.meal,
         main: pinned,
         ...(side && side.cook ? { side: side.slug } : {}),
+        ...(starch && starch.cook ? { starch: starch.slug } : {}),
       });
     }
   }
@@ -388,6 +395,7 @@ function pinSlugs(pin: PlanPin): string[] {
     ...("cook" in pin.main ? [pin.main.cook] : []),
     ...("user" in pin.main ? [pin.main.user] : []),
     ...(pin.side ? [pin.side] : []),
+    ...(pin.starch ? [pin.starch] : []),
   ];
 }
 
@@ -945,6 +953,7 @@ export async function runPlanFollowUp(
       ...pool3.warnings,
       ...unweighedNiceWords(wishes),
       ...(plan.kindNotes ?? []),
+      ...pageNotes(plan, pool),
     ],
     basis: {
       ...basis,
