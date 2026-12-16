@@ -38,6 +38,7 @@ import { readRenameTakenSlugs } from "./takenSlugs";
 import { readClaudeSearch } from "./searchSetting";
 import { claudeSearchModel, claudeSearchTool } from "./tools/claudeSearch";
 import { WEB_SEARCH_TOOL } from "./tools/names";
+import { webSearchConfigured } from "./tools/webSearch";
 import { readMyDays, type MyDays } from "./myDays";
 import { planChain } from "./intents/planChain";
 import { followsPlanAsk } from "./intents/planFollowRead";
@@ -511,9 +512,14 @@ export const INTENT_HELD_ONLY_TOOLS = [
  *
  * 63g (F15): with `claudeSearch` — the run's Claude API config — that
  * `web_search` is Anthropic's (`claudeSearchTool`), SearXNG behind it as
- * the fallback. Only where SearXNG is configured: without it the plan has
- * no `web_search`, as before, and an online ask runs the open loop
- * (`ONLINE_NO_SEARCH`).
+ * the fallback where SearXNG is configured.
+ *
+ * 65a (Roger's g03): where it is not (the Pi: Claude only, no
+ * `RECIPE_SEARCH_URL`), a Claude run's plan still has Claude's search, with
+ * no fallback: a failed search is a `search_failed` the plan says, never
+ * the open loop in its place. With neither — a local run, or the setting
+ * off, and no SearXNG — the plan has no `web_search`, as before, and an
+ * online ask runs the open loop (`ONLINE_NO_SEARCH`).
  */
 export function intentToolset(
   ctx: CurationContext,
@@ -528,16 +534,23 @@ export function intentToolset(
     ? { guard: { allowHosts: [...testing.allowHosts] } }
     : {};
   const searchUrl = process.env.RECIPE_SEARCH_URL?.trim();
+  const claude = claudeSearch
+    ? claudeSearchTool({
+        config: claudeSearch,
+        ...(searchUrl && webSearchConfigured(searchUrl)
+          ? { fallback: { searchUrl } }
+          : {}),
+      })
+    : undefined;
   const tools = agentTools(backend, {
     only: INTENT_PLAN_TOOLS,
     hold,
     webFetch: false,
+    /* 65a: Claude's search stands in SearXNG's place, or is the only one. */
+    ...(claude ? { webSearch: false as const } : {}),
     ...guard,
-  }).map((tool) =>
-    tool.name === WEB_SEARCH_TOOL && claudeSearch && searchUrl
-      ? claudeSearchTool({ config: claudeSearch, fallback: { searchUrl } })
-      : tool,
-  );
+  });
+  if (claude) tools.push(claude);
   if (!hold) return tools;
   return [
     ...recipeAgentTools(backend, {
@@ -780,13 +793,18 @@ export async function runAgentJob(
         ...(searchesWithClaude ? { claudeSearch: config } : {}),
       })
     : undefined;
-  if (planTools?.some((tool) => tool.name === "web_search")) {
+  if (planTools?.some((tool) => tool.name === WEB_SEARCH_TOOL)) {
+    /* 65a (g03): with no SearXNG (the Pi), Claude's search has no fallback. */
+    const fallback = webSearchConfigured();
     job.log.info(
       "agent.search",
       searchesWithClaude
-        ? `web search: Claude's (${claudeSearchModel()}), SearXNG as the fallback`
+        ? `web search: Claude's (${claudeSearchModel()}), ${fallback ? "SearXNG as the fallback" : "no fallback (no SearXNG here)"}`
         : "web search: SearXNG",
-      { backend: searchesWithClaude ? "claude" : "searxng" },
+      {
+        backend: searchesWithClaude ? "claude" : "searxng",
+        ...(searchesWithClaude && !fallback ? { fallback: false } : {}),
+      },
     );
   }
   if (
@@ -795,9 +813,11 @@ export async function runAgentJob(
     /* 57a: an ask of several lines runs as parts; an online line with no
      * web search holds nothing and says so (56b's answer), never the loop. */
     !intent.asks &&
-    !planTools?.some((tool) => tool.name === "web_search")
+    !planTools?.some((tool) => tool.name === WEB_SEARCH_TOOL)
   ) {
-    /* No SearXNG here (the Pi): the loop, with Claude's own search. */
+    /* No web search for the plan here — a local run, or Claude's search
+     * switched off, with no SearXNG: the loop, with Claude's own search on
+     * a Claude run. (65a: a Claude run with the switch on has Claude's.) */
     intent.fellBack = ONLINE_NO_SEARCH;
     planned = undefined;
   }

@@ -6,8 +6,11 @@
  *
  * - is this run's own call, a `recipe_import`, still undecided;
  * - the model picked with a reason (the online plan's pick step: Db1 — a
- *   page the plan backfilled, or took because no pick was needed, is not
- *   "picked");
+ *   page the plan backfilled is not "picked"), or — 65a, Roger's x02 — no
+ *   choosing was needed (no more pages fit than were asked for) and the
+ *   judge checked it and found it meeting every constraint of the ask
+ *   (`fits`). A page no judge saw (no constraints to check it against, the
+ *   backfill, a stand-in) still waits;
  * - comes from a site in Settings › Preferred sources — the call's URL and
  *   where its page landed after redirects when it was read (`finalUrl`),
  *   cut to their registrable domain as the setting is — and is no video;
@@ -177,8 +180,11 @@ export function autoApprovalCheck({
     return { problem: `${call.tool} is never approved by the curator` };
   }
   if (decided) return { problem: "already decided" };
-  if (!item.why) {
-    return { problem: "the model did not pick it with a reason" };
+  if (!item.why && !item.fits) {
+    return {
+      problem:
+        "the model did not pick it with a reason, nor judge it to meet everything asked",
+    };
   }
   const input = call.input as { url?: unknown } | undefined;
   const asked = str(input?.url);

@@ -432,6 +432,8 @@ export function claudeSearchTool(options: ClaudeSearchOptions): AgentTool {
   const state: ClaudeSearchState = { failures: 0 };
   return {
     name: WEB_SEARCH_TOOL,
+    /* 65a review: no SearXNG, no later results page — the plan asks none. */
+    ...(options.fallback ? {} : { pages: false as const }),
     description: DESCRIPTION,
     inputSchema: toolInputSchema(InputSchema),
     untrusted: true,

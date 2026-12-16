@@ -71,6 +71,7 @@ import { planChain } from "./intents/planChain";
 import { followsPlanAsk } from "./intents/planFollowRead";
 import { checkWishes, type Wish } from "./wishes";
 import { webSearchConfigured } from "./tools/webSearch";
+import { readClaudeSearch } from "./searchSetting";
 
 export type {
   AgentContinueOffer,
@@ -264,6 +265,24 @@ async function continuable(
 }
 
 /**
+ * 65a (Roger's g03): whether a plan run on `model` searches with Claude's
+ * web search (`intentToolset`), as `runAgentJob` decides it: on the Claude
+ * API with Settings' "Search with Claude on Claude runs" on — so with no
+ * SearXNG (the Pi) the start answer names the online plan, not the loop.
+ */
+export async function claudePlanSearch(
+  model: CuratorModelId | undefined,
+): Promise<boolean> {
+  let api: string;
+  try {
+    api = curatorModelFor(model).config.api;
+  } catch {
+    return false;
+  }
+  return api === "anthropic" && (await readClaudeSearch());
+}
+
+/**
  * Start a run (or a follow-up) with `ctx` — the caller as author, the
  * editor's caches revalidated by its writes. `background` is handed the
  * run's outcome so the route can keep its revalidation alive (`after()`,
@@ -356,10 +375,11 @@ export async function startAgentRun(
     followsOnline: boolean,
     followsPlan: boolean,
     asked: AgentRunInput["intent"] = input.intent,
+    search = webSearchConfigured(),
   ) =>
     intentAtStart(asked, prompt, {
       followUp,
-      search: webSearchConfigured(),
+      search,
       followsOnline,
       followsPlan,
     });
@@ -421,6 +441,7 @@ export async function startAgentRun(
         followsOnline,
         followsPlan,
         intent,
+        webSearchConfigured() || (await claudePlanSearch(model)),
       ),
       done: started.done,
     };
