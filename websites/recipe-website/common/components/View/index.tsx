@@ -11,6 +11,7 @@ import { Instructions } from "./Instructions";
 import { MultiplierProvider } from "./Multiplier/Provider";
 import { UnitProvider } from "./Units";
 import { FocusViewButton } from "./FocusView";
+import { KeepScreenOnToggle } from "./WakeLock";
 import { VideoPlayerProvider } from "@discontent/component-library/components/VideoPlayer/Provider";
 import { VideoPlayer } from "@discontent/component-library/components/VideoPlayer";
 import { RecipeJsonLD } from "./JsonLD";
@@ -261,6 +262,9 @@ export async function RecipeView({
                             uses={stepLines}
                             notes={notes}
                           />
+                          {/* 65h: the screen stays on while cooking from
+                              the page, where the browser can. */}
+                          <KeepScreenOnToggle />
                           <BookmarkButton
                             recipe={{ slug, date, name, image }}
                           />

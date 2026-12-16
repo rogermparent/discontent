@@ -1,0 +1,134 @@
+// @vitest-environment node
+//
+// 65h: sharing a recipe to the installed editor opens `/share` with the
+// share's `title`, `text` and `url`. The link is the first http(s) URL in
+// `url`, then `text` (where Android usually puts it), then `title`, with a
+// sentence's trailing punctuation left off; no link sends what was shared
+// to the import page as words. The route answers a redirect with a path —
+// nothing fetched, nothing written.
+
+import { describe, expect, it } from "vitest";
+
+import {
+  SHARED_TEXT_MAX,
+  firstHttpUrl,
+  shareDestination,
+  sharedLink,
+  sharedWords,
+} from "../websites/recipe-website/editor/src/pwa/shareTarget";
+
+const { GET: shareRoute } =
+  await import("../websites/recipe-website/editor/src/app/share/route");
+
+describe("sharedLink (65h)", () => {
+  it("takes the url param first", () => {
+    expect(
+      sharedLink({
+        url: "https://cook.example/chili",
+        text: "Look https://other.example/x",
+      }),
+    ).toBe("https://cook.example/chili");
+  });
+
+  it("finds the link inside the text, as Android sends it", () => {
+    expect(
+      sharedLink({
+        title: "Best Chili",
+        text: "Check out this recipe! https://www.cook.example/best-chili/?utm_source=share",
+      }),
+    ).toBe("https://www.cook.example/best-chili/?utm_source=share");
+    /* YouTube's share: the title, then the link on its own line. */
+    expect(
+      sharedLink({
+        text: "Perfect Focaccia\nhttps://youtu.be/abc123?si=xyz",
+      }),
+    ).toBe("https://youtu.be/abc123?si=xyz");
+  });
+
+  it("falls back to the title, and skips a url param that holds no link", () => {
+    expect(
+      sharedLink({ url: "not a link", title: "Soup http://soup.example/a" }),
+    ).toBe("http://soup.example/a");
+  });
+
+  it("leaves a sentence's punctuation and an unopened bracket off", () => {
+    expect(firstHttpUrl("Try this: https://cook.example/a.")).toBe(
+      "https://cook.example/a",
+    );
+    expect(firstHttpUrl("(see https://cook.example/a)")).toBe(
+      "https://cook.example/a",
+    );
+    expect(firstHttpUrl("“https://cook.example/a”,")).toBe(
+      "https://cook.example/a",
+    );
+    /* A bracket the URL opened stays. */
+    expect(firstHttpUrl("https://en.example/wiki/Chili_(food)")).toBe(
+      "https://en.example/wiki/Chili_(food)",
+    );
+  });
+
+  it("takes only http and https, and the first of several", () => {
+    expect(firstHttpUrl("ftp://files.example/a")).toBeUndefined();
+    expect(firstHttpUrl("javascript:alert(1)")).toBeUndefined();
+    expect(firstHttpUrl("mailto:me@example.com")).toBeUndefined();
+    expect(
+      firstHttpUrl("one https://a.example/1 two https://b.example/2"),
+    ).toBe("https://a.example/1");
+    expect(sharedLink({})).toBeUndefined();
+    expect(sharedLink({ text: null, url: null, title: null })).toBeUndefined();
+  });
+});
+
+describe("shareDestination (65h)", () => {
+  it("opens the import with the link filled in", () => {
+    expect(
+      shareDestination({ text: "Yum https://cook.example/a?b=1&c=2" }),
+    ).toBe(
+      `/new-recipe?import=${encodeURIComponent("https://cook.example/a?b=1&c=2")}`,
+    );
+  });
+
+  it("sends the words when there is no link, and nothing when nothing came", () => {
+    expect(
+      shareDestination({ title: "Grandma's soup", text: "2 cups stock…" }),
+    ).toBe(
+      `/new-recipe?shared=${encodeURIComponent("Grandma's soup\n\n2 cups stock…")}`,
+    );
+    expect(shareDestination({})).toBe("/new-recipe");
+    expect(shareDestination({ title: "  ", text: "" })).toBe("/new-recipe");
+  });
+
+  it("keeps the words short enough for an address", () => {
+    expect(
+      sharedWords({ text: "a".repeat(SHARED_TEXT_MAX + 50) }),
+    ).toHaveLength(SHARED_TEXT_MAX);
+    /* The title said once when the text already holds it. */
+    expect(sharedWords({ title: "Soup", text: "Soup: 2 cups stock" })).toBe(
+      "Soup: 2 cups stock",
+    );
+  });
+});
+
+describe("GET /share (65h)", () => {
+  it("redirects to the import with a path, never fetching", async () => {
+    const response = shareRoute(
+      new Request(
+        "http://editor/share?title=Chili&text=" +
+          encodeURIComponent("Look! https://cook.example/chili"),
+      ),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      `/new-recipe?import=${encodeURIComponent("https://cook.example/chili")}`,
+    );
+  });
+
+  it("sends a share with no link to the import page with its words", async () => {
+    const response = shareRoute(
+      new Request("http://editor/share?text=" + encodeURIComponent("no link")),
+    );
+    expect(response.headers.get("location")).toBe(
+      "/new-recipe?shared=no%20link",
+    );
+  });
+});

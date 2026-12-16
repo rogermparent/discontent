@@ -3,6 +3,7 @@ import { getSiteConfig } from "recipe-website-common/config/site";
 import { readSettings } from "@/settings";
 import { appColors } from "@/pwa/themeColor";
 import { APP_NAME, APP_SHORT_NAME } from "@/pwa/identity";
+import { SHARE_TARGET_PATH } from "@/pwa/shareTarget";
 
 /**
  * The web app manifest (epic 64a): `/manifest.webmanifest`, which Next links
@@ -24,6 +25,12 @@ import { APP_NAME, APP_SHORT_NAME } from "@/pwa/identity";
  *   a circle. The tab icons (`favicon.ico`, `icon.svg`) and the
  *   apple-touch icon are Next's file conventions in this directory.
  *
+ * - The share target (65h): sharing a link from another app (Chrome,
+ *   YouTube, Instagram…) lists the editor, and opens `/share` with the
+ *   share's `title`, `text` and `url` as a GET — which sends it to
+ *   `/new-recipe` with the link filled in (`src/pwa/shareTarget.ts`). An
+ *   installed copy picks it up when Chrome next updates its manifest.
+ *
  * Changing `id` would make installed copies a different app: never change it.
  */
 export const dynamic = "force-dynamic";
@@ -44,6 +51,11 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     theme_color: mode.chrome,
     background_color: mode.background,
     categories: ["food", "lifestyle"],
+    share_target: {
+      action: SHARE_TARGET_PATH,
+      method: "GET",
+      params: { title: "title", text: "text", url: "url" },
+    },
     icons: [
       {
         src: "/icons/icon-192.png",
