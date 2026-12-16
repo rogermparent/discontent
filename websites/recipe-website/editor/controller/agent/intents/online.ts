@@ -61,8 +61,9 @@
  *    53e (De4): when the ask names constraints, the model gets them,
  *    lettered, with each page's ingredients, and says which each pick meets
  *    — also when no more pages were read than asked (a check, not a choice:
- *    no `why`, so 53b's Db1 still holds those); the answer names what each
- *    meets and misses. 53g (Dg5): a constraint that names an ingredient
+ *    no `why`; 65a, Roger's x02: a page it found meeting every one is
+ *    `fits`, which 53b's approval takes as a reasoned pick); the answer
+ *    names what each meets and misses. 53g (Dg5): a constraint that names an ingredient
  *    pages list ("potatoes") is read from each page's name and ingredient
  *    lines, not the model's word, and a page that names more of them goes
  *    first (56e, De3: also when the pick only checks, not chooses) — 62e
@@ -2295,6 +2296,15 @@ export interface OnlineOutcome {
     /** The model's reason: set only on a page it picked (53b, Db1). */
     why?: string;
     /**
+     * 65a (Roger's x02): no choosing was needed — no more pages fit than
+     * were asked for — and the judge checked this page against every
+     * constraint of the ask and found it meeting each, as read in code
+     * where code reads them (`meetsOf`). It counts as a reasoned pick for
+     * the curator's own approval (`autoApprove.ts`). A page the judge never
+     * saw (the backfill, a stand-in, a video read later) has none.
+     */
+    fits?: true;
+    /**
      * 53b: the slug its name makes, when another recipe — yours, or an
      * earlier pick of this run — holds it, so it is held as `slug` (e06's
      * `<slug>-<site>`).
@@ -2369,6 +2379,12 @@ export interface OnlineOutcome {
    * so "none found" says nothing about what you have.
    */
   searchDown?: true;
+  /**
+   * 65a (g03): with `searchDown`, every search failed outright (none
+   * answered): the first failure's reason — on the Pi, Claude's web search
+   * with no SearXNG behind it.
+   */
+  searchFailed?: string;
   /**
    * 58g (Dg2): the searches answered, but mostly with pages that are no
    * recipe (`junk` of them, dropped unread) — fewer than
@@ -3082,6 +3098,9 @@ export async function runOnline(run: IntentRun): Promise<{
    * the engines the search service said were down. */
   let searches = 0;
   let searchesFound = 0;
+  /* 65a (g03): the searches that failed outright, and the first's reason. */
+  let searchesFailed = 0;
+  let searchFailure: string | undefined;
   /* 63g (F15): the open-web searches SearXNG answered with rows enough to
    * judge, how many of them read the query's first word only, and whether
    * Claude's search fell back to SearXNG (said once). */
@@ -3121,6 +3140,8 @@ export async function runOnline(run: IntentRun): Promise<{
     }
     const found = await run.tool("web_search", input);
     if (found.isError) {
+      searchesFailed += 1;
+      searchFailure ??= found.error ?? "no answer";
       notes.push(`a web search failed (${found.error ?? "no answer"})`);
       return [];
     }
@@ -4190,6 +4211,8 @@ export async function runOnline(run: IntentRun): Promise<{
     candidate: OnlineCandidate;
     why?: string;
     meets?: number[];
+    /* 65a (x02): judged to meet every constraint, no choosing needed. */
+    fits?: true;
   }[] = good.map((candidate) => ({ candidate }));
   /* 62j: the quota each page fits, as the judge said (by page URL). */
   const pickGroups = new Map<string, number>();
@@ -4397,22 +4420,36 @@ export async function runOnline(run: IntentRun): Promise<{
             count,
           )
         : new Set<number>();
+    /* 65a (Roger's x02): when no choosing was needed — no more pages than
+     * asked for — a page the judge checked and found meeting every
+     * constraint (as `meetsOf` reads it, and none its own lines or label
+     * show missing) counts as a reasoned pick for 53b's approval. */
+    const judgedFit = (candidate: OnlineCandidate, meets?: number[]) =>
+      good.length <= count &&
+      weighing &&
+      !!meets &&
+      must.every((_, index) => meets.includes(index)) &&
+      !missesChecked(candidate);
     order = [
       ...picks
         .filter((pick) => !twins.has(pick.n))
-        .map((pick) => ({
-          candidate: good[pick.n - 1],
-          /* A check is no choice: no reason, so 53b's Db1 holds it. */
-          ...(choosing &&
-          reasoned.has(pick.n) &&
-          pick.why &&
-          !missesChecked(good[pick.n - 1])
-            ? { why: pick.why }
-            : {}),
-          ...(pick.meets
-            ? { meets: meetsOf(good[pick.n - 1], pick.meets) }
-            : {}),
-        })),
+        .map((pick) => {
+          const candidate = good[pick.n - 1];
+          const meets = pick.meets ? meetsOf(candidate, pick.meets) : undefined;
+          return {
+            candidate,
+            /* A check is no choice: no reason (53b's Db1) — but 65a's
+             * `fits` when it found the page meeting everything asked. */
+            ...(choosing &&
+            reasoned.has(pick.n) &&
+            pick.why &&
+            !missesChecked(candidate)
+              ? { why: pick.why }
+              : {}),
+            ...(meets ? { meets } : {}),
+            ...(judgedFit(candidate, meets) ? { fits: true as const } : {}),
+          };
+        }),
       /* What the model left, in search order: the backfill below. */
       ...good
         .map((candidate, index) => ({ candidate, index }))
@@ -4541,6 +4578,8 @@ export async function runOnline(run: IntentRun): Promise<{
     meets?: number[],
     /* 62j: the quota it is held for ("standard"). */
     group?: string,
+    /* 65a (x02): judged to meet every constraint, no choosing needed. */
+    fits?: true,
   ) => {
     /* 53b (e06's rule): a slug another recipe holds — yours, or an earlier
      * pick's — is held as `<slug>-<site>` instead, and said. 54a: only with
@@ -4629,6 +4668,7 @@ export async function runOnline(run: IntentRun): Promise<{
       name: candidate.name ?? candidate.title,
       ...(slug ? { slug } : {}),
       ...(why ? { why } : {}),
+      ...(fits ? { fits } : {}),
       /* 53e (De4): what the pick said it meets, and so misses. */
       ...(meets
         ? {
@@ -4755,7 +4795,7 @@ export async function runOnline(run: IntentRun): Promise<{
    * a wish met, read in code. */
   const judgedRun = order.some((entry) => entry.meets !== undefined);
   let unjudgedLeft = 0;
-  for (const { candidate, why, meets } of order) {
+  for (const { candidate, why, meets, fits } of order) {
     if (outcome.proposed.length >= count) break;
     /* 62j: a page whose group is full waits for a place it may take. */
     const slot = slotFor(candidate);
@@ -4794,7 +4834,7 @@ export async function runOnline(run: IntentRun): Promise<{
       continue;
     }
     await holdIn(slot, async (group) => {
-      if (!(await propose(candidate, why, meets, group))) {
+      if (!(await propose(candidate, why, meets, group, fits))) {
         await giveWay(candidate, group);
       }
     });
@@ -4874,6 +4914,12 @@ export async function runOnline(run: IntentRun): Promise<{
   if (searches > 0 && searchesFound === 0) {
     outcome.searchDown = true;
     if (down.size > 0) outcome.unresponsive = [...down.values()];
+  } else if (searches === 0 && searchesFailed > 0) {
+    /* 65a (g03): every search failed — Claude's with no SearXNG behind it
+     * (the Pi), or SearXNG's own — so "none new" says nothing about what
+     * you have: said as a failed search, with its reason, never silent. */
+    outcome.searchDown = true;
+    outcome.searchFailed = searchFailure!.slice(0, 300);
   } else if (
     /* 58g (Dg2): the searches answered, but mostly with pages that are no
      * recipe, and too few that may be one to find what was asked. */
@@ -5110,7 +5156,7 @@ export function onlineAnswer(
   } else if (proposed.length === 0) {
     lines.push(
       outcome.searchDown
-        ? `Web search returned nothing for “${subject}”, so I could not look for new recipes. That is not “you have them all”: no page was found to compare with yours.`
+        ? `${outcome.searchFailed ? "Web search failed" : "Web search returned nothing"} for “${subject}”, so I could not look for new recipes. That is not “you have them all”: no page was found to compare with yours.`
         : outcome.searchJunk
           ? /* 58g (Dg2): the search failed, in 53f's words. */
             `Web search returned ${outcome.recipePages ? "few recipe pages" : "no recipe pages"} for “${subject}”${outcome.junk ? ` (${outcome.junk} of its results were dictionaries, shops and other pages that are not recipes)` : ""}, so I could not look for new recipes. That is not “you have them all”: ${outcome.recipePages ? "too few recipe pages were found" : "no recipe page was found"} to compare with yours.`
@@ -5264,11 +5310,15 @@ export function onlineAnswer(
     lines.push(
       "",
       `**Heads up:** ${[
-        ...(searchDown
+        ...(searchDown && outcome.searchFailed
           ? [
-              `Every web search returned nothing${unresponsive.length > 0 ? `; the search service says these engines did not answer: ${engineWords(unresponsive)}` : ""}. Ask again later.`,
+              `Every web search failed: ${outcome.searchFailed.replace(/[.\s]+$/, "")}. Ask again later.`,
             ]
-          : []),
+          : searchDown
+            ? [
+                `Every web search returned nothing${unresponsive.length > 0 ? `; the search service says these engines did not answer: ${engineWords(unresponsive)}` : ""}. Ask again later.`,
+              ]
+            : []),
         ...(searchJunk
           ? [
               `Most web search results were not recipe pages${outcome.junk ? ` (I left out ${outcome.junk} unread)` : ""}, so the search engines may be struggling${unresponsive.length > 0 ? `; the search service says these engines did not answer: ${engineWords(unresponsive)}` : ""}. Ask again later.`,
@@ -5288,6 +5338,11 @@ export function onlineAnswer(
             ]
           : []),
         ...[...new Set(notes)]
+          /* 65a: every failure is said once, above, not one note each. */
+          .filter(
+            (note) =>
+              !outcome.searchFailed || !note.startsWith("a web search failed"),
+          )
           .slice(0, 4)
           .map((note) => `${note[0].toUpperCase()}${note.slice(1)}.`),
       ].join(" ")}`,

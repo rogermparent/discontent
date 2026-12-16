@@ -489,6 +489,42 @@ describe("autoApprovalCheck (each condition)", () => {
     });
   });
 
+  it("65a (x02): takes a page the judge found meeting everything asked as a reasoned pick, every other guard kept", () => {
+    const fit: ProposedImport = { ...item, why: undefined, fits: true };
+    expect(autoApprovalCheck({ ...ok, item: fit })).toEqual({
+      site: "sallysbakingaddiction.com",
+    });
+    const problem = (over: Partial<typeof ok>) => {
+      const check = autoApprovalCheck({ ...ok, item: fit, ...over });
+      return "problem" in check ? check.problem : undefined;
+    };
+    /* Already have: its page, or a close name. */
+    expect(problem({ existing: new Map([[sourceUrlKey(url)!, "pp"]]) })).toBe(
+      "you have its page as pp",
+    );
+    expect(
+      problem({ bank: [{ slug: "pps", name: "Pulled Pork Sliders" }] }),
+    ).toMatch(/close to your Pulled Pork Sliders/);
+    /* A free slug, one recipe, no linked imports, no video. */
+    expect(problem({ item: { ...fit, takenBy: { name: "Sliders" } } })).toMatch(
+      /is taken by your Sliders/,
+    );
+    expect(problem({ item: { ...fit, linksToImport: 1 } })).toMatch(
+      /links 1 more recipe/,
+    );
+    const video = "https://www.youtube.com/watch?v=abc123def45";
+    expect(
+      problem({
+        item: { ...fit, url: video, finalUrl: video },
+        call: { ...call, input: { url: video } },
+        sites: ["youtube.com"],
+      }),
+    ).toMatch(/video is never approved/);
+    expect(problem({ sites: ["seriouseats.com"] })).toMatch(
+      /not from a preferred source/,
+    );
+  });
+
   it("57b (Db9): holds a page another card of the conversation still offers, by any spelling", () => {
     const waits = (...urls: string[]) =>
       autoApprovalCheck({
@@ -529,7 +565,7 @@ describe("autoApprovalCheck (each condition)", () => {
     );
     expect(problem({ decided: true })).toMatch(/already decided/);
     expect(problem({ item: { ...item, why: undefined } })).toMatch(
-      /did not pick it/,
+      /did not pick it with a reason, nor judge it to meet everything asked/,
     );
     expect(problem({ sites: ["seriouseats.com"] })).toMatch(
       /not from a preferred source/,
@@ -2503,5 +2539,142 @@ describe("a weeknight ask still approves a preferred source's pick (63b review)"
     ]);
     expect(await exists("carolina-pulled-pork")).toBe(true);
     expect(await exists("oven-pulled-pork-shoulder")).toBe(false);
+  });
+});
+
+/* 65a (Roger's x02, epic 63's confirm page): on 2026-12-09 no Sally's pick
+ * saved itself — each search found exactly as many fits as asked, so the
+ * judge only checked them (no choosing, no reason) and 53b's Db1 held
+ * every one. A page the judge checked and found meeting everything asked
+ * now counts as a reasoned pick; one it found missing something, or never
+ * saw, still waits. */
+describe("a judged fit saves itself when no choosing was needed (65a, x02)", () => {
+  /** A page that states no times: the judge's word decides “weeknight”. */
+  const noTimes = (name: string) =>
+    recipePage(name).replace('"totalTime":"PT4H",', "");
+
+  /** Two pages, two asked for, one constraint the judge checks. */
+  async function twoPages() {
+    const pages = {
+      carolina: await site(
+        "carolina",
+        "Carolina Pulled Pork",
+        noTimes("Carolina Pulled Pork"),
+      ),
+      oven: await site(
+        "oven",
+        "Oven Pulled Pork Shoulder",
+        noTimes("Oven Pulled Pork Shoulder"),
+      ),
+    };
+    await searxng([
+      { title: "Carolina Pulled Pork", url: pages.carolina },
+      { title: "Oven Pulled Pork Shoulder", url: pages.oven },
+    ]);
+    await createRecipe(ctx, { name: "Beef Stew", date: 1_000 });
+    return pages;
+  }
+
+  /** The stand-in: the ask read, and the judge's check of both pages. */
+  function checking(picks: { n: number; why: string; meets: string[] }[]) {
+    const tasks: string[] = [];
+    const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
+      const data =
+        request.schemaName === "intent_online_ask"
+          ? { subject: "pulled pork", count: 2, constraints: ["weeknight"] }
+          : request.schemaName === "intent_online_pick"
+            ? { picks }
+            : undefined;
+      if (data === undefined) {
+        throw new Error(`no stand-in answer for ${request.schemaName}`);
+      }
+      tasks.push(request.user.split("\n")[1] ?? "");
+      return {
+        data,
+        model: "qwen3.5:9b",
+        durationMs: 2,
+        promptTokens: 50,
+        outputTokens: 10,
+      };
+    };
+    return { chat: chat as ReturnType<typeof standInChat>, tasks };
+  }
+
+  const ASK_TWO = "2 pulled pork weeknight dinners I don't already have";
+
+  it("imports a preferred page the judge checked and found meeting everything asked", async () => {
+    const pages = await twoPages();
+    const before = await commitCount();
+    const { chat, tasks } = checking([
+      { n: 1, why: "a quick vinegar sauce", meets: ["A"] },
+      { n: 2, why: "hands-off in the oven", meets: ["A"] },
+    ]);
+    const { job, result } = await run(ASK_TWO, {
+      chat,
+      preferredSites: [hostOf(pages.carolina)],
+      autoApprove: true,
+    });
+    expect(result.stopReason).toBe("done");
+    /* A check, not a choice: as many pages as asked for. */
+    expect(tasks).toContain("Pick: 2");
+    const outcome = result.outcome as OnlineOutcome;
+    expect(
+      outcome.proposed.map((item) => [item.url, item.why, item.fits]),
+    ).toEqual([
+      [pages.carolina, undefined, true],
+      [pages.oven, undefined, true],
+    ]);
+    /* The preferred source's fit saved itself; the other site's waits. */
+    expect(outcome.auto).toEqual([
+      expect.objectContaining({
+        url: pages.carolina,
+        state: "applied",
+        slug: "carolina-pulled-pork",
+      }),
+    ]);
+    expect(await commitCount()).toBe(before + 1);
+    expect(await exists("carolina-pulled-pork")).toBe(true);
+    expect(await exists("oven-pulled-pork-shoulder")).toBe(false);
+    expect((await curatorReview(job, { dir, contentDirectory })).pending).toBe(
+      1,
+    );
+    expect(result.text).toContain(
+      "1 from your preferred sources imported, approved by the curator; 1 held for your OK",
+    );
+  });
+
+  it("holds a preferred page the judge found missing something asked", async () => {
+    const pages = await twoPages();
+    const before = await commitCount();
+    const { chat } = checking([
+      { n: 1, why: "a long smoke", meets: [] },
+      { n: 2, why: "hands-off in the oven", meets: ["A"] },
+    ]);
+    const { job, result } = await run(ASK_TWO, {
+      chat,
+      preferredSites: [hostOf(pages.carolina)],
+      autoApprove: true,
+    });
+    const outcome = result.outcome as OnlineOutcome;
+    expect(
+      outcome.proposed.map((item) => [item.url, item.fits, item.misses]),
+    ).toEqual([
+      [pages.carolina, undefined, ["weeknight"]],
+      [pages.oven, true, []],
+    ]);
+    expect(outcome.auto).toBeUndefined();
+    expect(await commitCount()).toBe(before);
+    expect((await curatorReview(job, { dir, contentDirectory })).pending).toBe(
+      2,
+    );
+    const { lines } = await readJobLog(dir, job);
+    expect(
+      lines.some(
+        (line) =>
+          line.step === "agent.autoapprove" &&
+          line.msg ===
+            "held for you: Carolina Pulled Pork (the model did not pick it with a reason, nor judge it to meet everything asked)",
+      ),
+    ).toBe(true);
   });
 });

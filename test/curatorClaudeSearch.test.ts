@@ -20,10 +20,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
 import {
+  intentToolset,
   runAgentJob,
   type AgentJobResult,
   type AgentJobSpec,
 } from "../websites/recipe-website/editor/controller/agent/job";
+import { claudePlanSearch } from "../websites/recipe-website/editor/controller/agent/runs";
+import { readJobLog } from "../websites/recipe-website/editor/controller/jobs/store";
 import type { OnlineOutcome } from "../websites/recipe-website/editor/controller/agent/intents/online";
 import {
   firstWordAnswer,
@@ -1056,7 +1059,11 @@ async function run(
   options: { claudeSearch?: boolean; autoApprove?: boolean } = {},
   /** The dish the stand-in reads the ask as, and the sites asked first. */
   { subject, sites = [] }: { subject?: string; sites?: string[] } = {},
-): Promise<{ result: AgentJobResult; records: TranscriptRecord[] }> {
+): Promise<{
+  result: AgentJobResult;
+  records: TranscriptRecord[];
+  job: string;
+}> {
   const spec: AgentJobSpec = {
     kind: "agent",
     contentDirectory,
@@ -1088,6 +1095,7 @@ async function run(
   return {
     result: outcome.result as AgentJobResult,
     records: transcriptRecords(text),
+    job: outcome.job,
   };
 }
 
@@ -1388,5 +1396,96 @@ describe("review: Claude's rows in the plan (63g)", () => {
     expect(asked.claude).toHaveLength(1);
     expect(inspected(records)).toEqual([pork]);
     expect(result.text.split("so I searched with SearXNG").length).toBe(2);
+  });
+});
+
+/* 65a (Roger's g03, epic 63's confirm page): the Pi is Claude only, with no
+ * SearXNG (`RECIPE_SEARCH_URL` unset). Before, a plan had Claude's search
+ * only where SearXNG was configured too, so an online ask on the Pi fell to
+ * the open loop. Now a Claude run's plan searches with Claude there, with
+ * no fallback, and a failed search is said, never silent. A local run, or
+ * the setting off, with no SearXNG, is as before. */
+describe("a Claude run with no SearXNG plans on Claude's search (65a, g03)", () => {
+  const names = (tools: { name: string }[]) =>
+    tools.filter((tool) => tool.name === "web_search").length;
+
+  it("gives the plan Claude's search with no SearXNG; none to a run without it", () => {
+    expect(names(intentToolset(ctx, undefined, { claudeSearch: CONFIG }))).toBe(
+      1,
+    );
+    expect(names(intentToolset(ctx))).toBe(0);
+    /* With SearXNG: one web_search either way, never two. */
+    vi.stubEnv("RECIPE_SEARCH_URL", SEARXNG);
+    expect(names(intentToolset(ctx, undefined, { claudeSearch: CONFIG }))).toBe(
+      1,
+    );
+    expect(names(intentToolset(ctx))).toBe(1);
+  });
+
+  it("names the online plan at start on a Claude run with the setting on, as the job will", async () => {
+    expect(await claudePlanSearch("claude")).toBe(true);
+    /* The editor's own model here is the local one. */
+    expect(await claudePlanSearch(undefined)).toBe(false);
+    expect(await claudePlanSearch("local")).toBe(false);
+    await writeClaudeSearch(false);
+    expect(await claudePlanSearch("claude")).toBe(false);
+  });
+
+  it("runs the online plan on Claude's search, not the open loop", async () => {
+    const pork = await page("carolina", recipePage("Carolina Pulled Pork"));
+    const asked = stubFetch({
+      claude: () =>
+        searchResponse([{ url: pork, title: "Carolina Pulled Pork Recipe" }]),
+      rest: globalThis.fetch,
+    });
+    const { result, records, job } = await run(
+      { model: "claude" },
+      { claudeSearch: true },
+    );
+    expect(result.stopReason).toBe("done");
+    expect(result.intent).toMatchObject({ id: "online" });
+    expect(result.intent).not.toHaveProperty("fellBack");
+    expect(asked.claude.length).toBeGreaterThan(0);
+    for (const content of searchResults(records)) {
+      expect(content).toMatch(/"backend":\s*"claude"/);
+    }
+    expect(inspected(records)).toEqual([pork]);
+    expect((result.outcome as OnlineOutcome).proposed).toHaveLength(1);
+    expect(result.text).not.toContain("SearXNG");
+    const { lines } = await readJobLog(dir, job);
+    expect(lines.find((line) => line.step === "agent.search")?.msg).toMatch(
+      /^web search: Claude's \(.+\), no fallback \(no SearXNG here\)$/,
+    );
+  });
+
+  it("says a failed search, with its reason, never silently and never the loop", async () => {
+    const asked = stubFetch({
+      claude: () => searchErrorResponse("unavailable"),
+    });
+    const { result, records } = await run(
+      { model: "claude" },
+      { claudeSearch: true },
+    );
+    expect(result.stopReason).toBe("done");
+    expect(result.intent).not.toHaveProperty("fellBack");
+    expect(asked.claude.length).toBeGreaterThan(0);
+    expect(asked.searxng).toEqual([]);
+    expect(inspected(records)).toEqual([]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.proposed).toEqual([]);
+    expect(outcome.searchDown).toBe(true);
+    expect(outcome.searchFailed).toBe(
+      "Claude's web search failed: it was unavailable",
+    );
+    /* The answer says it failed, why, and that it says nothing of yours. */
+    expect(result.text).toContain(
+      "Web search failed for “pulled pork”, so I could not look for new recipes.",
+    );
+    expect(result.text).toContain(
+      "Every web search failed: Claude's web search failed: it was unavailable. Ask again later.",
+    );
+    expect(result.text).not.toContain("I found no new");
+    /* Said once, not a note a search. */
+    expect(result.text.split("web search failed").length).toBe(3);
   });
 });

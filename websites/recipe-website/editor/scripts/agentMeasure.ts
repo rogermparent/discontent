@@ -1850,6 +1850,10 @@ export function searchDownReason(outcome: unknown): string | undefined {
   if (!isObject(outcome)) return undefined;
   const junk = outcome.searchJunk === true && outcome.searchDown !== true;
   if (outcome.searchDown !== true && !junk) return undefined;
+  /* 65a (g03): every search failed outright, with its reason. */
+  if (!junk && typeof outcome.searchFailed === "string") {
+    return `web search failed (${outcome.searchFailed})`;
+  }
   const engines = (
     Array.isArray(outcome.unresponsive) ? outcome.unresponsive : []
   ).flatMap((item) =>
