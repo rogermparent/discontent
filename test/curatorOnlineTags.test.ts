@@ -1200,17 +1200,24 @@ describe("quick, cuisine and vegetarian choices on a held import (65b, a04, a05)
         },
       }),
     );
-    expect(importInputs(records).map((input) => input.tags)).toEqual([
-      ["main", "thai", "quick"],
-      ["main", "thai"],
-      ["main", "thai"],
-    ]);
+    /* By page: the pick's order is the search's and the judge's. */
+    expect(
+      new Map(importInputs(records).map((input) => [input.url, input.tags])),
+    ).toEqual(
+      new Map([
+        [larb, ["main", "thai", "quick"]],
+        [curry, ["main", "thai"]],
+        [noodles, ["main", "thai"]],
+      ]),
+    );
     const review = await curatorReview(job, { dir, contentDirectory });
-    expect(review.calls[0].held).toMatchObject({
+    const card = (url: string) =>
+      review.calls.find((call) => (call.input as { url?: string }).url === url);
+    expect(card(larb)?.held).toMatchObject({
       tagsFromAsk: true,
       tagNotes: ["quick: the page's 20 min"],
     });
-    expect(review.calls[1].held.tagNotes).toBeUndefined();
+    expect(card(curry)?.held.tagNotes).toBeUndefined();
   });
 
   it("keeps vegetarian on a page whose meat line offers a vegetarian choice, and the card names it", async () => {
@@ -1248,15 +1255,24 @@ describe("quick, cuisine and vegetarian choices on a held import (65b, a04, a05)
         },
       }),
     );
-    expect(importInputs(records).map((input) => input.tags)).toEqual([
-      ["main", "beans", "vegetarian"],
-      ["main", "beans"],
-      ["main", "beans", "vegetarian"],
-    ]);
+    /* By page: the pick's order is the search's and the judge's. */
+    const tagsOf = new Map(
+      importInputs(records).map((input) => [input.url, input.tags]),
+    );
+    expect(tagsOf).toEqual(
+      new Map([
+        [stew, ["main", "beans", "vegetarian"]],
+        [bacon, ["main", "beans"]],
+        [curry, ["main", "beans", "vegetarian"]],
+      ]),
+    );
     const review = await curatorReview(job, { dir, contentDirectory });
-    expect(review.calls[0].held.tagNotes).toEqual([
+    const card = (url: string) =>
+      review.calls.find((call) => (call.input as { url?: string }).url === url);
+    expect(card(stew)?.held.tagNotes).toEqual([
       `vegetarian if you take the meatless choice: “${choice}” leaves a vegetarian choice`,
     ]);
+    expect(card(curry)?.held.tagNotes).toBeUndefined();
   });
 });
 

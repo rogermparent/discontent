@@ -452,9 +452,8 @@ everything under it.
   sauces, and not a dish made with chicken stock — but a line that offers a
   vegetarian choice ("chicken or vegetable broth", "bacon (optional)") or an
   option of a set of alternatives with a meatless option does not count
-  (65b). `pnpm --silent recipes retag <slug…> --json` reads a stored
-  recipe's `vegetarian`, `quick` and ingredient tags again and prints the
-  diff; `--apply` writes its adds, `--remove` its doubts — show Roger first.
+  (65b). To read a stored recipe's tags again, see `retag` in "Fallback
+  (CLI)".
 - `cuisine` — `american`, `mexican` (Mexican & Tex-Mex), `italian`,
   `japanese`, `chinese`, `british`, `greek`, `middle-eastern`,
   `eastern-european`, `french`, `caribbean`, `indian`, `jewish`,
@@ -1070,6 +1069,11 @@ wait and run the same command once more, as with the tool.
   `pnpm --silent recipes shopping lists --json` lists them;
 - `holiday_list {}` → `pnpm --silent recipes holidays --json`; `holiday_get {"slug": "easter"}` →
   `pnpm --silent recipes holidays easter --json` (`--date 2026-12-01` as `date`);
+- tags read again (no tool, 65b): `pnpm --silent recipes retag <slug…> --json`
+  reads a stored recipe's `vegetarian`, `quick` and ingredient tags against
+  its current name, lines and times and prints the diff (adds, and doubts);
+  show Roger, then `--apply` writes the adds and `--apply --remove` also
+  takes the doubts off. Never course, cuisine or another tag;
 - `inventory_makeable {query, feature, staples: false}` →
   `pnpm --silent recipes inventory make --query "tag:drink" --feature lime [--no-staples] --json`
   (`--feature` once per ingredient).
