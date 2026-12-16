@@ -2008,6 +2008,37 @@ function planOnce(shared: Shared, seed: number): Attempt {
       }
       slot.starch = starchFound ? starchChosen : starchBefore;
       if (starchFound) improved = true;
+      /* A light main whose one side is a starch: that starch moved to the
+       * starch's place and another side beside it — a move of two the
+       * steps above can't make one at a time. */
+      const sideBefore = slot.side;
+      if (
+        slot.starch === undefined &&
+        sideBefore !== undefined &&
+        pool.get(sideBefore)?.starch === true &&
+        lightMain(main)
+      ) {
+        let pairChosen: string | undefined;
+        for (const each of pools.side) {
+          if (
+            each.starch === true ||
+            each.slug === main ||
+            !sideFits(slot, each)
+          ) {
+            continue;
+          }
+          slot.side = each.slug;
+          slot.starch = sideBefore;
+          const tried = score(ctx);
+          if (tried < now - 1e-9) {
+            now = tried;
+            pairChosen = each.slug;
+          }
+        }
+        slot.side = pairChosen ?? sideBefore;
+        slot.starch = pairChosen === undefined ? undefined : sideBefore;
+        if (pairChosen !== undefined) improved = true;
+      }
     }
     if (!improved) break;
   }
@@ -2348,7 +2379,18 @@ function render(
       (dish) => deviation(target, dish.per[target.nutrient] ?? 0) === 0,
     );
     const needed = slots.filter((slot) => slot.meal === target.meal).length;
-    if (meeting.length < needed) {
+    /* 65c: every meal of it meets the target — with its sides (a light
+     * main's starch) — so no thin pool to say. */
+    const allMet = slots.every(
+      (slot, index) =>
+        slot.meal !== target.meal ||
+        !slot.main ||
+        deviation(
+          target,
+          slotNutrients(ctx, index).totals[target.nutrient] ?? 0,
+        ) === 0,
+    );
+    if (meeting.length < needed && !allMet) {
       const said = target.kind === "nice" ? unmet : shortfalls;
       const repeated = slots
         .filter(

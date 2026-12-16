@@ -1328,22 +1328,37 @@ describe("planDays (65c)", () => {
   };
   const kcalOf = (pool: readonly PoolDish[], slug: string) =>
     pool.find((each) => each.slug === slug)?.per.kcal ?? 0;
-  /** Light mains, salads and starches, all counted. */
+  /* Names that are different dishes (`sameDish`): "rice 0" and "rice 1"
+   * would be one dish, cooked again. */
+  const MAINS = [
+    "miso-cod",
+    "lentil-dal",
+    "tofu-stir-fry",
+    "shrimp-scampi",
+    "bean-chili",
+    "veggie-curry",
+  ];
+  const SIDES = [
+    "caesar-salad",
+    "green-beans",
+    "roasted-carrots",
+    "kale-slaw",
+    "cucumber-salad",
+    "steamed-broccoli",
+  ];
+  const STARCHES = [
+    "steamed-rice",
+    "mashed-potatoes",
+    "garlic-bread",
+    "buttered-noodles",
+    "quinoa-pilaf",
+  ];
+  /** Light mains, sides and starches, all counted. */
   const lightPool = (starch = true): PoolDish[] => [
-    ...Array.from({ length: 6 }, (_, i) =>
-      dish(`light-${i}`, ["dinner"], 300 + i * 5, 20),
-    ),
-    ...Array.from({ length: 6 }, (_, i) =>
-      dish(`salad-${i}`, ["side"], 140 + i * 5, 3),
-    ),
-    ...Array.from({ length: 5 }, (_, i) =>
-      dish(
-        `rice-${i}`,
-        ["side"],
-        200 + i * 5,
-        4,
-        starch ? { starch: true } : {},
-      ),
+    ...MAINS.map((slug, i) => dish(slug, ["dinner"], 300 + i * 5, 20)),
+    ...SIDES.map((slug, i) => dish(slug, ["side"], 140 + i * 5, 3)),
+    ...STARCHES.map((slug, i) =>
+      dish(slug, ["side"], 200 + i * 5, 4, starch ? { starch: true } : {}),
     ),
   ];
 
@@ -1386,7 +1401,7 @@ describe("planDays (65c)", () => {
         dishes.map((each) => each.part),
         day.weekday,
       ).toEqual(["main", "side", "side"]);
-      expect(dishes.some((each) => each.slug.startsWith("rice-"))).toBe(true);
+      expect(dishes.some((each) => STARCHES.includes(each.slug))).toBe(true);
       const kcal = dishes.reduce(
         (sum, each) => sum + kcalOf(pool, each.slug),
         0,
@@ -1394,6 +1409,7 @@ describe("planDays (65c)", () => {
       expect(kcal).toBeGreaterThanOrEqual(600);
       expect(kcal).toBeLessThanOrEqual(800);
     }
+    /* Every dinner in the share, so no "Only 0 dinners meet" line. */
     expect(plan.unmet).toBeUndefined();
     /* Without a starch in the pool: a side alone, as before. */
     const before = planDays(dinners, lightPool(false));
@@ -1405,9 +1421,9 @@ describe("planDays (65c)", () => {
   it("puts a starch only beside a light main (f06)", () => {
     const pool = [
       ...Array.from({ length: 6 }, (_, i) =>
-        dish(`roast-${i}`, ["dinner"], 520 + i * 5, 40),
+        dish(`roast-${"abcdef"[i]}`, ["dinner"], 520 + i * 5, 40),
       ),
-      ...lightPool().filter((each) => !each.slug.startsWith("light-")),
+      ...lightPool().filter((each) => !MAINS.includes(each.slug)),
     ];
     expect(LIGHT_MAIN_KCAL).toBeLessThanOrEqual(520);
     const plan = planDays(dinners, pool);
@@ -1427,18 +1443,18 @@ describe("planDays (65c)", () => {
           {
             day: 1,
             meal: "dinner",
-            main: { cook: "light-0" },
-            side: "salad-0",
-            starch: "rice-0",
+            main: { cook: "miso-cod" },
+            side: "caesar-salad",
+            starch: "steamed-rice",
           },
         ],
       },
       pool,
     );
     expect(plan.days[0].meals[0].dishes.map((each) => each.slug)).toEqual([
-      "light-0",
-      "salad-0",
-      "rice-0",
+      "miso-cod",
+      "caesar-salad",
+      "steamed-rice",
     ]);
   });
 });
