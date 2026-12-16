@@ -46,6 +46,7 @@ export default function Homepage({
   recipeCount,
   serverDay,
   ask,
+  curatorAsk,
   tonight,
   feasts,
   names,
@@ -70,6 +71,11 @@ export default function Homepage({
   serverDay: string;
   /** Editor only: the search field with Ask (`HomeAsk`). */
   ask?: (field: ReactNode) => ReactNode;
+  /**
+   * Editor only (65f): "Ask the curator", above the band — the editor's
+   * way in for Roger, who starts most visits there.
+   */
+  curatorAsk?: ReactNode;
   tonight: TonightCandidates;
   feasts: FeastView[];
   /** Recipe names by slug, for the holidays' recipes. */
@@ -101,6 +107,14 @@ export default function Homepage({
   const rows = featuredRows(featured);
   const holidayLabels = Object.fromEntries(
     feasts.map((feast) => [feast.slug, feast.label]),
+  );
+  const intro = (
+    <HomeIntro
+      intents={intents}
+      recipeCount={recipeCount}
+      ask={ask}
+      holidayLabels={holidayLabels}
+    />
   );
   return (
     <PageMain>
@@ -139,12 +153,14 @@ export default function Homepage({
           names={names}
         >
           <div className="flex flex-col gap-10 lg:gap-12">
-            <HomeIntro
-              intents={intents}
-              recipeCount={recipeCount}
-              ask={ask}
-              holidayLabels={holidayLabels}
-            />
+            {curatorAsk ? (
+              <div className="flex flex-col gap-6">
+                {curatorAsk}
+                {intro}
+              </div>
+            ) : (
+              intro
+            )}
             <Tonight
               quick={tonight.quick}
               warm={tonight.warm}

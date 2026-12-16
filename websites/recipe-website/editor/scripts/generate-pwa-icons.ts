@@ -12,7 +12,11 @@
  * - `src/app/apple-icon.png` — 180 px, full bleed (iOS rounds it itself);
  * - `src/app/favicon.ico` — 16, 32 and 48 px (PNG entries);
  * - `src/app/icon.svg` — the tab icon for browsers that take SVG, with the
- *   dark variant under `prefers-color-scheme: dark`.
+ *   dark variant under `prefers-color-scheme: dark`;
+ * - `public/icons/shortcut-<name>-96.png` and `…-maskable-96.png` (65f) —
+ *   the manifest's app shortcuts (a long press on the installed icon): the
+ *   same tile with the destination's own glyph instead of the mark, lucide's
+ *   as the editor draws it (`Bot` for the curator, `Link` for an import).
  *
  * Next links the three under `src/app/` from every page by file convention;
  * the manifest (`src/app/manifest.ts`) names the three under `public/icons/`.
@@ -42,6 +46,21 @@ export const LEDGER_COLORS = {
 /** The mark, a 24×24 stroke icon: its ink spans x 3–21, y 2–22 at stroke 2. */
 const MARK_PATHS = `<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8"/><path d="M8 12h6"/><path d="m8 16.5 1.6 1.6 3.2-3.2"/>`;
 
+/**
+ * 65f: the app shortcuts' glyphs, lucide's 24-unit stroke icons as
+ * `lucide-react` draws them in the editor — the masthead's curator link and
+ * ⌘K's Curator row (`Bot`), and an import from a link (`Link`). Each one's
+ * ink stays inside x 2–22, y 2–22, so the maskable layout keeps it within
+ * the safe zone as it does the mark.
+ */
+export const SHORTCUT_GLYPHS = {
+  curator: `<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>`,
+  import: `<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>`,
+} as const;
+
+/** The shortcut icons' side: the size Chrome asks a shortcut icon for. */
+export const SHORTCUT_PX = 96;
+
 const SMALL_PX = 32;
 const strokeFor = (px: number) => (px <= SMALL_PX ? 2.4 : 2);
 
@@ -65,21 +84,30 @@ const MASKABLE: Layout = { radius: 0, markShare: 0.5 };
 const APPLE: Layout = { radius: 0, markShare: 0.58 };
 const FAVICON: Layout = { radius: 0.2, markShare: 0.88 };
 
-function markGroup(layout: Layout, stroke: number, markAttrs: string): string {
+function markGroup(
+  layout: Layout,
+  stroke: number,
+  markAttrs: string,
+  paths: string = MARK_PATHS,
+): string {
   // The grid's centre (12, 12) on the tile's centre (12, 12): scale about it.
   const s = layout.markShare;
-  return `<g ${markAttrs} fill="none" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" transform="translate(12 12) scale(${s}) translate(-12 -12)">${MARK_PATHS}</g>`;
+  return `<g ${markAttrs} fill="none" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" transform="translate(12 12) scale(${s}) translate(-12 -12)">${paths}</g>`;
 }
 
-/** One icon at `px`, drawn in a 24-unit viewBox so the stroke is the mark's own. */
+/**
+ * One icon at `px`, drawn in a 24-unit viewBox so the stroke is the mark's
+ * own; `paths` another glyph on the same tile (65f's shortcuts).
+ */
 export function iconSvg(
   px: number,
   layout: Layout,
   colors = LEDGER_COLORS.light,
+  paths: string = MARK_PATHS,
 ): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24">
   <rect width="24" height="24" rx="${Number((24 * layout.radius).toFixed(2))}" fill="${colors.tile}"/>
-  ${markGroup(layout, strokeFor(px), `stroke="${colors.mark}"`)}
+  ${markGroup(layout, strokeFor(px), `stroke="${colors.mark}"`, paths)}
 </svg>`;
 }
 
@@ -146,6 +174,17 @@ async function main() {
   );
   await write("src/app/favicon.ico", ico(favicons));
   await write("src/app/icon.svg", faviconSvg());
+  for (const [name, paths] of Object.entries(SHORTCUT_GLYPHS)) {
+    const colors = LEDGER_COLORS.light;
+    await write(
+      `public/icons/shortcut-${name}-${SHORTCUT_PX}.png`,
+      await png(iconSvg(SHORTCUT_PX, ANY, colors, paths)),
+    );
+    await write(
+      `public/icons/shortcut-${name}-maskable-${SHORTCUT_PX}.png`,
+      await png(iconSvg(SHORTCUT_PX, MASKABLE, colors, paths)),
+    );
+  }
 }
 
 if (require.main === module) {
