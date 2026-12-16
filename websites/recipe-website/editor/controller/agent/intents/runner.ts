@@ -363,6 +363,15 @@ export class IntentRun {
     return this.tools.has(name);
   }
 
+  /**
+   * 65a review: whether `web_search` answers a later results page — not
+   * Claude's search with no SearXNG behind it (`AgentTool.pages`).
+   */
+  searchPages(): boolean {
+    const search = this.tools.get("web_search");
+    return !!search && search.pages !== false;
+  }
+
   /** The job as the calls below hand it on: this run's signal. */
   private get run(): JobContext {
     return { ...this.job, signal: this.signal };
