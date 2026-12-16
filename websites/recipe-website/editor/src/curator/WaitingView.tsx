@@ -28,6 +28,7 @@ import {
   DecisionCard,
   itemKindWords,
   lineWords,
+  skipDecisions,
   tickable,
   tickedByDefault,
 } from "./DecisionCard";
@@ -93,8 +94,9 @@ function rowChip(line: WaitingLine, item: WaitingItem): ReactNode {
   }
   if (item.misses?.length) return `misses “${item.misses[0]}”`;
   if (item.kind === "import") return "new";
-  if (item.kind === "plan") return "a new plan";
+  if (item.kind === "plan") return item.older ? "older version" : "a new plan";
   if (item.kind === "replace") return "compare first";
+  if (item.kind === "tag") return "review in its run";
   return undefined;
 }
 
@@ -135,14 +137,7 @@ function doneWords(done: WaitingDone): string {
  *
  * J and K move the picked row, X ticks it, while focus is in the list.
  */
-export function WaitingView({
-  initialTab = "waiting",
-  empty,
-}: {
-  initialTab?: Tab;
-  /** Under "Nothing is waiting on you": the examples to start from. */
-  empty?: ReactNode;
-}) {
+export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
   const { waiting, error, decide } = useWaiting();
   const wide = useWide();
   const headingId = useId();
@@ -179,13 +174,21 @@ export function WaitingView({
       ),
     [lines, sending],
   );
+  /* The clock the default ticks are read against: the read's own time,
+   * so a render never ticks a row the last one didn't. */
+  const readAt = waiting?.at ?? 0;
   const isTicked = (line: WaitingLine, item: WaitingItem) =>
     tickable(line, item) &&
-    (ticks.get(item.call.id) ?? tickedByDefault(line, item));
+    (ticks.get(item.call.id) ?? tickedByDefault(line, item, readAt));
   const ticked = rows.filter(({ line, item }) => isTicked(line, item));
+  /* The pane: the picked row — kept, disabled, while it is being sent and
+   * until the read that drops it (65e review: a second click on a card
+   * just sent never lands on a row that slid into its place). */
   const current =
-    rows.find(({ item }) => item.call.id === picked) ??
-    (wide ? rows[0] : undefined);
+    lines
+      .flatMap((line) => line.items.map((item) => ({ line, item })))
+      .find(({ item }) => item.call.id === picked) ??
+    (wide && sending.size === 0 ? rows[0] : undefined);
 
   /* A sent row leaves the list once the next read has it decided: each
    * new read drops the sent calls it no longer holds. */
@@ -201,24 +204,35 @@ export function WaitingView({
     }
   }
 
+  /**
+   * Decisions sent, one POST per run: each refused run's rows come back,
+   * the others stay sent; answers the refusals in words naming each run's
+   * ask, or nothing when every run took its own.
+   */
   const send = async (
-    decisions: { run: string; decision: WaitingDecision }[],
+    decisions: { run: string; ask: string; decisions: WaitingDecision[] }[],
   ): Promise<string | undefined> => {
     const byRun = new Map<string, WaitingDecision[]>();
-    for (const { run, decision } of decisions) {
-      byRun.set(run, [...(byRun.get(run) ?? []), decision]);
+    const asks = new Map<string, string>();
+    for (const each of decisions) {
+      byRun.set(each.run, [...(byRun.get(each.run) ?? []), ...each.decisions]);
+      if (!asks.has(each.run)) asks.set(each.run, each.ask);
     }
-    const ids = decisions.map(({ decision }) => decision.call);
+    const ids = decisions.flatMap((each) =>
+      each.decisions.map((decision) => decision.call),
+    );
     setSending((before) => new Set([...before, ...ids]));
     const refused = await decide(byRun);
-    if (refused) {
-      setSending((before) => {
-        const next = new Set(before);
-        for (const id of ids) next.delete(id);
-        return next;
-      });
-    }
-    return refused;
+    if (refused.size === 0) return undefined;
+    const back = new Set(
+      [...refused.keys()].flatMap((run) =>
+        (byRun.get(run) ?? []).map((decision) => decision.call),
+      ),
+    );
+    setSending((before) => new Set([...before].filter((id) => !back.has(id))));
+    return [...refused]
+      .map(([run, words]) => `Not sent for “${asks.get(run) ?? run}”: ${words}`)
+      .join(" ");
   };
 
   const bulk = async (apply: boolean) => {
@@ -226,9 +240,8 @@ export function WaitingView({
     const refused = await send(
       ticked.map(({ line, item }) => ({
         run: line.run,
-        decision: apply
-          ? applyDecision(item)
-          : { call: item.call.id, apply: false },
+        ask: line.ask,
+        decisions: apply ? [applyDecision(item)] : skipDecisions(item),
       })),
     );
     if (refused) setBarError(refused);
@@ -238,7 +251,9 @@ export function WaitingView({
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (isField(event.target) || rows.length === 0) return;
     const key = event.key.toLowerCase();
-    const at = current ? rows.indexOf(current) : -1;
+    const at = rows.findIndex(
+      ({ item }) => item.call.id === current?.item.call.id,
+    );
     if (key === "j" || key === "k") {
       event.preventDefault();
       const next =
@@ -249,11 +264,18 @@ export function WaitingView({
         setPicked(next.item.call.id);
         document.getElementById(`waiting-row-${next.item.call.id}`)?.focus();
       }
-    } else if (key === "x" && current && tickable(current.line, current.item)) {
+    } else if (key === "x") {
+      /* The row whose checkbox has focus, or else the picked row. */
+      const focused =
+        event.target instanceof HTMLElement
+          ? event.target.closest<HTMLElement>("[data-call]")?.dataset.call
+          : undefined;
+      const row = rows.find(({ item }) => item.call.id === focused) ?? current;
+      if (!row || !tickable(row.line, row.item)) return;
       event.preventDefault();
-      const id = current.item.call.id;
+      const id = row.item.call.id;
       setTicks((before) =>
-        new Map(before).set(id, !isTicked(current.line, current.item)),
+        new Map(before).set(id, !isTicked(row.line, row.item)),
       );
     }
   };
@@ -264,6 +286,10 @@ export function WaitingView({
   };
 
   const pending = waiting?.pending ?? 0;
+  /* What the walk can decide: a run still working holds its rows back. */
+  const walkable = lines
+    .filter((line) => !line.live)
+    .reduce((sum, line) => sum + line.items.length, 0);
   const working = waiting?.working ?? [];
   const done = waiting?.done ?? [];
   const imports = ticked.filter(({ item }) => item.kind === "import").length;
@@ -291,10 +317,10 @@ export function WaitingView({
             Nothing is written until you say so.
           </p>
         </div>
-        {pending > 0 && (
+        {walkable > 0 && (
           <Button type="button" variant="outline" onClick={() => openWalk()}>
             One at a time
-            <span className="sr-only">: walk all {pending} held changes</span>
+            <span className="sr-only">: walk all {walkable} held changes</span>
           </Button>
         )}
       </div>
@@ -325,15 +351,18 @@ export function WaitingView({
             void send([
               {
                 run: entry.run,
-                decision: {
-                  call: entry.item.call.id,
-                  apply: true,
-                  retry: true,
-                  queue: true,
-                  ...(entry.item.call.retrySlug
-                    ? { slug: entry.item.call.retrySlug }
-                    : {}),
-                },
+                ask: entry.ask,
+                decisions: [
+                  {
+                    call: entry.item.call.id,
+                    apply: true,
+                    retry: true,
+                    queue: true,
+                    ...(entry.item.call.retrySlug
+                      ? { slug: entry.item.call.retrySlug }
+                      : {}),
+                  },
+                ],
               },
             ]).then((refused) => {
               if (refused) setBarError(refused);
@@ -342,15 +371,12 @@ export function WaitingView({
           {...(barError ? { error: barError } : {})}
         />
       ) : rows.length === 0 ? (
-        <div className="flex flex-col gap-4">
-          <p className="text-sm" data-testid="curator-waiting-empty">
-            Nothing is waiting on you.
-            {working.length > 0
-              ? ` ${working.length} ${working.length === 1 ? "run is" : "runs are"} still working.`
-              : " Ask for something and what it holds shows here."}
-          </p>
-          {empty}
-        </div>
+        <p className="text-sm" data-testid="curator-waiting-empty">
+          Nothing is waiting on you.
+          {working.length > 0
+            ? ` ${working.length} ${working.length === 1 ? "run is" : "runs are"} still working.`
+            : " Ask for something and what it holds shows here."}
+        </p>
       ) : (
         <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
           <div
@@ -379,7 +405,8 @@ export function WaitingView({
                     void send([
                       {
                         run: line.run,
-                        decision: { call: item.call.id, apply: false },
+                        ask: line.ask,
+                        decisions: skipDecisions(item),
                       },
                     ]).then((refused) => {
                       if (refused) setBarError(refused);
@@ -399,7 +426,7 @@ export function WaitingView({
                 <span className="font-semibold">{ticked.length} ticked</span>
                 <span className="text-muted-foreground">
                   {" "}
-                  · a close call or a plan is never ticked for you
+                  · a close call, a plan or a tagging is never ticked for you
                 </span>
               </p>
               <Button
@@ -436,19 +463,20 @@ export function WaitingView({
                 item={current.item}
                 size="pane"
                 headingId={paneHeadingId}
-                busy={sending.has(current.item.call.id)}
+                busy={sending.size > 0}
                 {...(paneError?.call === current.item.call.id
                   ? { error: paneError.error, errorId: paneErrorId }
                   : {})}
-                onDecide={(decision) => {
+                onDecide={(decisions) => {
+                  if (sending.size > 0) return;
+                  const id = current.item.call.id;
                   setPaneError(undefined);
-                  void send([{ run: current.line.run, decision }]).then(
-                    (refused) => {
-                      if (refused) {
-                        setPaneError({ call: decision.call, error: refused });
-                      }
-                    },
-                  );
+                  /* Held on this card until the read that drops it. */
+                  setPicked(id);
+                  const { run, ask } = current.line;
+                  void send([{ run, ask, decisions }]).then((refused) => {
+                    if (refused) setPaneError({ call: id, error: refused });
+                  });
                 }}
               />
             </aside>
@@ -462,7 +490,11 @@ export function WaitingView({
           setWalk((before) => ({ ...before, open: value }))
         }
         {...(walk.at ? { startAt: walk.at } : {})}
-        decide={(run, decision) => decide(new Map([[run, [decision]]]))}
+        decide={(run, decisions) =>
+          decide(new Map([[run, decisions]])).then((refused) =>
+            refused.get(run),
+          )
+        }
         onClosed={() => {
           const back = opener.current;
           if (back?.isConnected) back.focus();
@@ -693,8 +725,20 @@ function DoneList({
       </p>
     );
   }
+  /* One live region for the list (not one per row): what is still on its
+   * way, said once as it changes. */
+  const queued = done.filter((entry) => entry.item.call.state === "queued");
+  const failed = done.filter((entry) => entry.item.call.state === "failed");
   return (
     <>
+      <p
+        className="sr-only"
+        aria-live="polite"
+        data-testid="curator-done-status"
+      >
+        {queued.length > 0 ? `${queued.length} still importing. ` : ""}
+        {failed.length > 0 ? `${failed.length} failed.` : ""}
+      </p>
       {error && (
         <p role="alert" className="text-sm">
           {error}
@@ -717,9 +761,7 @@ function DoneList({
                 <span className="font-semibold [overflow-wrap:anywhere]">
                   {entry.item.name}
                 </span>
-                <span className="text-sm" aria-live="polite">
-                  {doneWords(entry)}
-                </span>
+                <span className="text-sm">{doneWords(entry)}</span>
               </span>
               <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
                 <span className="[overflow-wrap:anywhere]">“{entry.ask}”</span>

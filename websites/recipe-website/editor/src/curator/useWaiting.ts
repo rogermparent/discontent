@@ -8,14 +8,24 @@ import { postReview, queuedPollDelay } from "./ReviewPanel";
 export type WaitingDecision = Parameters<typeof postReview>[1][number];
 
 /**
+ * 65e review: the list is read again this often while a run works or an
+ * Import is queued (the read walks every recent conversation: not every
+ * 2 s on a Pi), and not at all while nothing moves.
+ */
+export const WAITING_POLL_MS = 5_000;
+
+/** Each refused run's words, by run; empty when every run took its own. */
+export type WaitingRefusals = ReadonlyMap<string, string>;
+
+/**
  * 65e: `GET /api/agent/waiting`, read on mount and on `reload`, and again
  * every few seconds while something is working or a queued Import is in
  * flight (so a row goes Queued → Importing… → Imported on its own), more
  * slowly after a failed read, never giving up (62k's `queuedPollDelay`).
  *
  * `decide` sends decisions to each conversation's own review — one POST
- * per run, in turn — and reads the list again; it answers the first
- * refusal in the editor's words, or nothing when every one was taken.
+ * per run, in turn, a refusal not stopping the rest — and reads the list
+ * again; it answers each refused run with the editor's words.
  */
 export function useWaiting(enabled = true): {
   waiting?: CuratorWaiting;
@@ -23,7 +33,7 @@ export function useWaiting(enabled = true): {
   reload: () => void;
   decide: (
     byRun: ReadonlyMap<string, readonly WaitingDecision[]>,
-  ) => Promise<string | undefined>;
+  ) => Promise<WaitingRefusals>;
 } {
   const [waiting, setWaiting] = useState<CuratorWaiting>();
   const [error, setError] = useState<string>();
@@ -70,7 +80,7 @@ export function useWaiting(enabled = true): {
     if (!enabled || !moving) return;
     const timer = setTimeout(
       () => setReads((count) => count + 1),
-      queuedPollDelay(ended.failures),
+      Math.max(WAITING_POLL_MS, queuedPollDelay(ended.failures)),
     );
     return () => clearTimeout(timer);
   }, [enabled, moving, ended]);
@@ -78,11 +88,11 @@ export function useWaiting(enabled = true): {
   const reload = useCallback(() => setReads((count) => count + 1), []);
   const decide = useCallback(
     async (byRun: ReadonlyMap<string, readonly WaitingDecision[]>) => {
-      let refused: string | undefined;
+      const refused = new Map<string, string>();
       for (const [run, decisions] of byRun) {
         if (decisions.length === 0) continue;
         const answer = await postReview(run, [...decisions]);
-        if ("error" in answer && refused === undefined) refused = answer.error;
+        if ("error" in answer) refused.set(run, answer.error);
       }
       setReads((count) => count + 1);
       return refused;

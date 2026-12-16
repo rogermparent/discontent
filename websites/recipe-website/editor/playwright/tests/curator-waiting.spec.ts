@@ -22,9 +22,13 @@ import { fixWidth, snapshotLocator } from "../support/visual";
  */
 
 const FIRST_VISIT = 30_000;
-const T0 = Date.parse("2026-11-28T22:11:00.000Z");
+const HOUR = 60 * 60_000;
+/* Three hours ago: a sure pick is ticked for you only from the last day
+ * (the times are masked in the snapshots). */
+const T0 = Date.now() - 3 * HOUR;
 const OLD = "01KB0000000000000000000001";
 const NEW = "01KB0000000000000000000002";
+const OLDER = "01KB0000000000000000000005";
 
 async function axeClean(page: Page) {
   await page.mouse.move(0, 0);
@@ -126,7 +130,59 @@ const STEW = {
   site: "veg.example",
 };
 
-function waitingFixture(gone: ReadonlySet<string>) {
+/* Two days old (the PR's review): a sure pick left unticked, a tagging
+ * that is never tickable, and a plan's older version. */
+const OLDER_LINE = {
+  key: `${OLDER}:0`,
+  run: OLDER,
+  job: OLDER,
+  ask: "Shrimp tacos and tag my soups",
+  at: T0 - 48 * HOUR,
+  live: false,
+  items: [
+    {
+      call: call("call_60", OLDER, {
+        input: { url: "https://cozy.example/shrimp-tacos" },
+        held: {
+          url: "https://cozy.example/shrimp-tacos",
+          name: "Shrimp Tacos",
+        },
+      }),
+      kind: "import",
+      name: "Shrimp Tacos",
+      url: "https://cozy.example/shrimp-tacos",
+      site: "cozy.example",
+    },
+    {
+      call: call("call_61", OLDER, {
+        tool: "term_assign",
+        phrase: "Tag 3 recipes “soups”",
+        input: { slug: "soups", add: ["a", "b", "c"] },
+        held: { wouldAdd: ["a", "b", "c"] },
+      }),
+      kind: "tag",
+      name: "Tag 3 recipes “soups”",
+    },
+    {
+      call: call("call_62", OLDER, {
+        tool: "group_create",
+        phrase: "Create the plan “Weeknights”",
+        input: { group: { slug: "weeknights", name: "Weeknights" } },
+        held: { slug: "weeknights", name: "Weeknights" },
+        supersededBy: { job: OLDER, call: "call_63" },
+      }),
+      kind: "plan",
+      name: "Weeknights",
+      older: true,
+      plan: { items: [{ slug: "gyudon", name: "Gyudon", label: "Mon" }] },
+    },
+  ],
+};
+
+function waitingFixture(
+  gone: ReadonlySet<string>,
+  extra: (typeof OLDER_LINE)[] = [],
+) {
   const keep = (items: { call: Record<string, unknown> }[]) =>
     items.filter((item) => !gone.has(item.call.id as string));
   const lines = [
@@ -171,6 +227,7 @@ function waitingFixture(gone: ReadonlySet<string>) {
       live: false,
       items: keep([PLAN]),
     },
+    ...extra.map((line) => ({ ...line, items: keep(line.items) })),
   ].filter((line) => line.items.length > 0);
   return {
     lines,
@@ -216,11 +273,22 @@ function waitingFixture(gone: ReadonlySet<string>) {
       },
     ],
     scanned: 3,
+    at: Date.now(),
   };
 }
 
-/** The list stubbed; each review POST recorded and its calls gone after. */
-async function stubWaiting(page: Page) {
+/**
+ * The list stubbed; each review POST recorded and its calls gone after —
+ * but a `refuse`d run's answered 409 and kept, and each answer `delay`ed.
+ */
+async function stubWaiting(
+  page: Page,
+  {
+    extra = [],
+    refuse,
+    delay = 0,
+  }: { extra?: (typeof OLDER_LINE)[]; refuse?: string; delay?: number } = {},
+) {
   const gone = new Set<string>();
   const posts: { run: string; decisions: Record<string, unknown>[] }[] = [];
   await page.route(
@@ -228,7 +296,7 @@ async function stubWaiting(page: Page) {
     (route: Route) =>
       route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify(waitingFixture(gone)),
+        body: JSON.stringify(waitingFixture(gone, extra)),
       }),
   );
   await page.route(
@@ -240,6 +308,16 @@ async function stubWaiting(page: Page) {
         decisions: Record<string, unknown>[];
       };
       posts.push({ run, decisions: body.decisions });
+      if (delay) await new Promise((done) => setTimeout(done, delay));
+      if (run === refuse) {
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({
+            error: { code: "busy", message: "Its review is busy." },
+          }),
+        });
+      }
       for (const decision of body.decisions) gone.add(decision.call as string);
       await route.fulfill({
         contentType: "application/json",
@@ -461,6 +539,97 @@ test.describe("Curator: waiting on you (65e)", () => {
       run: NEW,
       decisions: [{ call: "call_8", apply: true, retry: true, queue: true }],
     });
+    await axeClean(page);
+  });
+
+  test("review fixes: a double click sends once, a tagging is never ticked, a day-old pick starts unticked, a refused run is named", async ({
+    page,
+  }) => {
+    const { posts } = await stubWaiting(page, {
+      extra: [OLDER_LINE],
+      refuse: OLDER,
+      delay: 1_000,
+    });
+    await open(page);
+    const tabs = page.getByTestId("curator-waiting-tabs");
+    await expect(tabs.getByRole("button", { pressed: true })).toHaveText(
+      "Waiting 7",
+    );
+
+    /* Two days old: tickable, not ticked for you. */
+    const tacos = row(page, "call_60").getByRole("checkbox", {
+      name: "Tick Shrimp Tacos",
+    });
+    await expectHydrated(tacos);
+    await expect(tacos).not.toBeChecked();
+    /* A tagging: no tick, read in its run, never saved whole from here. */
+    await expect(row(page, "call_61").getByRole("checkbox")).toHaveCount(0);
+    await expect(row(page, "call_61")).toContainText("review in its run");
+    /* A plan's older version: marked, no tick. */
+    await expect(row(page, "call_62").getByRole("checkbox")).toHaveCount(0);
+    await expect(row(page, "call_62")).toContainText("older version");
+    const pane = page.getByTestId("curator-waiting-pane");
+    await row(page, "call_61")
+      .getByRole("button", { name: /Tag 3 recipes/ })
+      .click();
+    await expect(
+      pane.getByRole("link", { name: /^Review in its run/ }),
+    ).toHaveAttribute("href", `/curator?run=${OLDER}`);
+    await expect(pane.getByRole("button", { name: /^Save/ })).toHaveCount(0);
+    await row(page, "call_62")
+      .getByRole("button", { name: /Weeknights/ })
+      .click();
+    await expect(pane).toContainText("An older version of a plan");
+    await expect(pane.getByTestId("waiting-older")).toBeVisible();
+
+    /* A double click on the pane's Import sends that one, once: the card
+     * stays, disabled, until the read that drops it. */
+    await row(page, "call_1")
+      .getByRole("button", { name: /Sheet Pan Shrimp/ })
+      .click();
+    const importSheet = pane.getByRole("button", {
+      name: "Import Sheet Pan Shrimp",
+    });
+    await importSheet.dblclick();
+    await expect(
+      pane.getByRole("heading", { name: "Sheet Pan Shrimp" }),
+    ).toBeVisible();
+    await expect(importSheet).toBeDisabled();
+    await expect(row(page, "call_1")).toHaveCount(0);
+    await expect(
+      pane.getByRole("heading", { name: "Sheet Pan Shrimp" }),
+    ).toHaveCount(0);
+    expect(posts).toEqual([
+      { run: OLD, decisions: [{ call: "call_1", apply: true, queue: true }] },
+    ]);
+
+    /* X ticks the row whose checkbox has focus, not the picked one. */
+    const bar = page.getByTestId("curator-waiting-bar");
+    await expect(bar).toContainText("1 ticked");
+    await tacos.focus();
+    await page.keyboard.press("x");
+    await expect(tacos).toBeChecked();
+    await expect(row(page, "call_9").getByRole("checkbox")).toBeChecked();
+    await expect(bar).toContainText("2 ticked");
+
+    /* A bulk Import with one run refusing: the other run's still goes, the
+     * refused one is named and its row stays. */
+    await bar.getByRole("button", { name: "Import 2" }).click();
+    await expect.poll(() => posts.length).toBe(3);
+    expect(posts.slice(1)).toEqual(
+      expect.arrayContaining([
+        { run: NEW, decisions: [{ call: "call_9", apply: true, queue: true }] },
+        {
+          run: OLDER,
+          decisions: [{ call: "call_60", apply: true, queue: true }],
+        },
+      ]),
+    );
+    await expect(bar.getByRole("alert")).toHaveText(
+      "Not sent for “Shrimp tacos and tag my soups”: Its review is busy.",
+    );
+    await expect(row(page, "call_9")).toHaveCount(0);
+    await expect(row(page, "call_60")).toHaveCount(1);
     await axeClean(page);
   });
 

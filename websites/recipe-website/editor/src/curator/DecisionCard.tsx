@@ -13,6 +13,12 @@ import type {
   WaitingLine,
   WaitingRecipe,
 } from "recipe-editor/controller/agent/waiting";
+import {
+  applyDecision,
+  skipDecisions,
+  tickable,
+  tickedByDefault,
+} from "recipe-editor/controller/agent/waitingWalk";
 import { detailLine } from "./ReviewPanel";
 import { PlanNameSave } from "./PlanNameSave";
 import { When } from "./time";
@@ -24,9 +30,11 @@ export function itemKindWords(item: WaitingItem): string {
     case "import":
       return item.yours ? "A close call" : "A new pick";
     case "plan":
-      return "A new plan";
+      return item.older ? "An older version of a plan" : "A new plan";
     case "replace":
       return "Replace a plan";
+    case "tag":
+      return "A tagging";
     default:
       return "A change";
   }
@@ -37,33 +45,7 @@ export function lineWords(line: WaitingLine): string {
   return line.part ? `line ${line.part.index} of ${line.part.of}` : "the ask";
 }
 
-/**
- * 65e: whether a row is ticked for you when the list opens — only what is
- * sure (the canvas's rule): a new pick with nothing taken and no must
- * missed. A close call, a plan or a replace is never ticked for you.
- */
-export function tickedByDefault(line: WaitingLine, item: WaitingItem): boolean {
-  return (
-    !line.live &&
-    item.kind === "import" &&
-    !item.call.taken &&
-    !(item.misses?.length ?? 0)
-  );
-}
-
-/** Whether a row can be ticked at all (Import or Save as held, in bulk). */
-export function tickable(line: WaitingLine, item: WaitingItem): boolean {
-  if (line.live) return false;
-  if (item.kind === "import") return !item.call.taken;
-  return item.kind === "change";
-}
-
-/** The decision a plain "Import" / "Save" of a row sends. */
-export function applyDecision(item: WaitingItem): WaitingDecision {
-  return item.kind === "import"
-    ? { call: item.call.id, apply: true, queue: true }
-    : { call: item.call.id, apply: true };
-}
+export { applyDecision, skipDecisions, tickable, tickedByDefault };
 
 /** A recipe of yours beside the pick: its photo, name, site, tags, lines. */
 function Yours({ recipe, big }: { recipe: WaitingRecipe; big: boolean }) {
@@ -206,7 +188,8 @@ export function DecisionCard({
   busy: boolean;
   error?: string;
   errorId?: string;
-  onDecide: (decision: WaitingDecision) => void;
+  /** One decision, or a row's several (a replace's Skip skips its pair). */
+  onDecide: (decisions: WaitingDecision[]) => void;
   /** The walk's Later: leave it held and go on. */
   later?: ReactNode;
   /** "Decision 2 of 9". */
@@ -218,7 +201,10 @@ export function DecisionCard({
   const disabled = busy || line.live || !pending;
   const takenId = `${headingId}-taken`;
   const taken = call.taken && call.offerSlug ? call.taken : undefined;
-  const detail = item.kind === "change" ? detailLine(call) : undefined;
+  const detail =
+    item.kind === "change" || item.kind === "tag"
+      ? detailLine(call)
+      : undefined;
   const runHref = `/curator?run=${encodeURIComponent(line.run)}`;
   const Heading = walk ? "h2" : "h3";
 
@@ -240,14 +226,16 @@ export function DecisionCard({
         disabled={disabled}
         busy={busy}
         {...(error && errorId ? { error, errorId } : {})}
-        onSave={(name) => onDecide({ call: call.id, apply: true, name })}
+        onSave={(name) => onDecide([{ call: call.id, apply: true, name }])}
       />
     );
-  } else if (item.kind === "replace") {
+  } else if (item.kind === "replace" || item.kind === "tag") {
+    /* 56c's Before/After, or a tagging's recipes, untags and the
+     * post-check (48a): read in its run, never applied whole from here. */
     actions = (
       <Button asChild size={walk ? "lg" : "default"}>
         <Link href={runHref}>
-          Compare in its run
+          {item.kind === "replace" ? "Compare in its run" : "Review in its run"}
           <span className="sr-only">: {item.name}</span>
         </Link>
       </Button>
@@ -260,13 +248,15 @@ export function DecisionCard({
         disabled={disabled}
         aria-describedby={takenId}
         onClick={() =>
-          onDecide({
-            call: call.id,
-            apply: true,
-            suffix: true,
-            slug: call.offerSlug,
-            queue: true,
-          })
+          onDecide([
+            {
+              call: call.id,
+              apply: true,
+              suffix: true,
+              slug: call.offerSlug,
+              queue: true,
+            },
+          ])
         }
       >
         Import as {call.offerSlug}
@@ -281,7 +271,7 @@ export function DecisionCard({
         size={walk ? "lg" : "default"}
         disabled={disabled}
         aria-label={`${words} ${item.name}`}
-        onClick={() => onDecide(applyDecision(item))}
+        onClick={() => onDecide([applyDecision(item)])}
       >
         {busy ? (item.kind === "import" ? "Queuing…" : "Saving…") : words}
       </Button>
@@ -393,7 +383,19 @@ export function DecisionCard({
       {item.kind === "replace" && (
         <p className="text-sm">
           Its run shows the plan before and after; Replace is saved there, or it
-          can be saved as a new plan.
+          can be saved as a new plan. Skip here skips both.
+        </p>
+      )}
+      {item.kind === "tag" && (
+        <p className="text-sm">
+          Its run shows each recipe it tags or untags, ticked one by one, and
+          what its search found and it left out.
+        </p>
+      )}
+      {item.older && (
+        <p className="text-sm" data-testid="waiting-older">
+          An older version: a later run planned this again. Save one of the two
+          at most.
         </p>
       )}
       {error && (
@@ -422,7 +424,7 @@ export function DecisionCard({
             size={walk ? "lg" : "default"}
             disabled={busy}
             aria-label={`Skip ${item.name}`}
-            onClick={() => onDecide({ call: call.id, apply: false })}
+            onClick={() => onDecide(skipDecisions(item))}
           >
             Skip
           </Button>

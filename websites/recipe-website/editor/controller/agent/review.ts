@@ -270,9 +270,13 @@ async function isLive(dir: string, id: string): Promise<boolean> {
 async function conversationLive(
   dir: string,
   id: string,
+  /** 65e: the job list, read once by a caller reviewing many runs. */
+  jobs?: readonly JobMeta[],
 ): Promise<string | undefined> {
   if (await isLive(dir, id)) return id;
-  const agents = (await listJobs(dir)).filter((meta) => meta.kind === "agent");
+  const agents = (jobs ?? (await listJobs(dir))).filter(
+    (meta) => meta.kind === "agent",
+  );
   const children = new Map<string, string[]>();
   for (const meta of agents) {
     const parent = (meta.spec as { continues?: unknown } | undefined)
@@ -314,8 +318,9 @@ async function laterVersions(
   dir: string,
   runId: string,
   known: ReadonlySet<string>,
+  jobs?: readonly JobMeta[],
 ): Promise<HeldCall[]> {
-  const metas = await listJobs(dir).catch(() => []);
+  const metas = jobs ?? (await listJobs(dir).catch(() => []));
   const children = new Map<string, string[]>();
   for (const meta of metas) {
     if (meta.kind !== "agent") continue;
@@ -515,9 +520,15 @@ export async function curatorReview(
     dir = jobsDirectory(),
     contentDirectory,
     renameTaken,
+    jobs,
   }: {
     dir?: string;
     contentDirectory: string;
+    /**
+     * 65e: every job's record, read once by a caller reviewing many
+     * conversations (`curatorWaiting`); read here when unset.
+     */
+    jobs?: readonly JobMeta[];
     /**
      * 54a: the curator renames a taken slug itself, so nothing is offered.
      * Unset: the setting decides (`readRenameTakenSlugs`, off by default).
@@ -545,7 +556,12 @@ export async function curatorReview(
   const later = calls.some(
     (call) => call.tool === "group_create" && !decisions.has(call.id),
   )
-    ? await laterVersions(dir, runId, new Set(calls.map((call) => call.id)))
+    ? await laterVersions(
+        dir,
+        runId,
+        new Set(calls.map((call) => call.id)),
+        jobs,
+      )
     : [];
   const newer = new Map<string, { job: string; call: string }>();
   for (const call of [...calls, ...later]) {
@@ -687,7 +703,7 @@ export async function curatorReview(
   return {
     calls: out,
     pending: out.filter((call) => call.state === "pending").length,
-    live: (await conversationLive(dir, runId)) !== undefined,
+    live: (await conversationLive(dir, runId, jobs)) !== undefined,
   };
 }
 

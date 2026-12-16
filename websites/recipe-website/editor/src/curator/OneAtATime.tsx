@@ -22,7 +22,12 @@ import {
   walkOrder,
   type WalkOrder,
 } from "recipe-editor/controller/agent/waitingWalk";
-import { applyDecision, DecisionCard } from "./DecisionCard";
+import {
+  applyDecision,
+  DecisionCard,
+  skipDecisions,
+  tickable,
+} from "./DecisionCard";
 import type { WaitingDecision } from "./useWaiting";
 
 function isField(target: EventTarget | null): boolean {
@@ -62,8 +67,10 @@ export function OneAtATime({
   /** Sends one decision to a run's review: the refusal's words, or none. */
   decide: (
     run: string,
-    decision: WaitingDecision,
+    decisions: WaitingDecision[],
   ) => Promise<string | undefined>;
+  /** Focus back where the walk was opened from (it has no trigger). */
+  onClosed?: () => void;
 }) {
   const headingId = useId();
   const errorId = useId();
@@ -113,12 +120,12 @@ export function OneAtATime({
     return ahead[from + 1]?.item.call.id;
   };
 
-  const send = async (decision: WaitingDecision) => {
+  const send = async (decisions: WaitingDecision[]) => {
     if (!step || busy) return;
     const id = step.item.call.id;
     setBusy(true);
     setError(undefined);
-    const refused = await decide(step.line.run, decision);
+    const refused = await decide(step.line.run, decisions);
     setBusy(false);
     if (refused) {
       setError(refused);
@@ -127,7 +134,7 @@ export function OneAtATime({
     const next = nextAfter(id);
     setDecided((before) => new Set(before).add(id));
     setCounts((before) =>
-      decision.apply
+      decisions[0]?.apply
         ? { ...before, taken: before.taken + 1 }
         : { ...before, skipped: before.skipped + 1 },
     );
@@ -150,15 +157,12 @@ export function OneAtATime({
     if (isField(event.target)) return;
     const key = event.key.toLowerCase();
     const { item, line } = step;
-    const plain =
-      !line.live &&
-      (item.kind === "change" || (item.kind === "import" && !item.call.taken));
-    if (key === "i" && plain) {
+    if (key === "i" && tickable(line, item)) {
       event.preventDefault();
-      void send(applyDecision(item));
+      void send([applyDecision(item)]);
     } else if (key === "s" && !line.live) {
       event.preventDefault();
-      void send({ call: item.call.id, apply: false });
+      void send(skipDecisions(item));
     } else if (key === "l") {
       event.preventDefault();
       putOff();
@@ -236,7 +240,7 @@ export function OneAtATime({
             headingRef={headingRef}
             busy={busy}
             {...(error ? { error, errorId } : {})}
-            onDecide={(decision) => void send(decision)}
+            onDecide={(decisions) => void send(decisions)}
             later={
               <Button
                 type="button"

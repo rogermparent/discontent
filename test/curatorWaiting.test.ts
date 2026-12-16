@@ -10,7 +10,11 @@
 // the intents write — no model, no web. Pinned: a compound ask's two lines
 // from one run, a newer run's line first, a decided call in Done and not
 // waiting, a live conversation's line marked live and left out of the
-// walk, and the route answering the same as read scope.
+// walk, and the route answering the same as read scope. And (the PR's
+// review): one row for a plan planned again (the older marked once the
+// newer is decided), one row for a replace and its "Save as a new plan",
+// a tagging never tickable, sure picks ticked only from the last day, and
+// a read token reading the list but never deciding.
 
 import { mkdtemp, rm, writeFile } from "fs-extra";
 import { tmpdir } from "os";
@@ -20,6 +24,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
 import { auth } from "./stub_auth.js";
+import {
+  addTokenToUser,
+  writeUser,
+} from "../websites/recipe-website/editor/src/users";
 import { createLocalBackend } from "../websites/recipe-website/editor/cli/backend/local";
 import {
   newJobMeta,
@@ -29,10 +37,16 @@ import {
 } from "../websites/recipe-website/editor/controller/jobs/store";
 import { recordDecisions } from "../websites/recipe-website/editor/controller/agent/reviewStore";
 import { curatorWaiting } from "../websites/recipe-website/editor/controller/agent/waiting";
-import { walkOrder } from "../websites/recipe-website/editor/controller/agent/waitingWalk";
+import {
+  tickable,
+  tickedByDefault,
+  walkOrder,
+} from "../websites/recipe-website/editor/controller/agent/waitingWalk";
 
 const { GET: waitingRoute } =
   await import("../websites/recipe-website/editor/src/app/api/agent/waiting/route");
+const { POST: reviewRoute } =
+  await import("../websites/recipe-website/editor/src/app/api/agent/[id]/review/route");
 
 const EDITOR = "admin@nextmail.com";
 const HOUR = 60 * 60_000;
@@ -41,6 +55,7 @@ const HOUR = 60 * 60_000;
 const OLD = "01KC0000000000000000000001";
 const NEW = "01KC0000000000000000000002";
 const LIVE = "01KC0000000000000000000003";
+const PLANS = "01KC0000000000000000000004";
 
 let dir: string;
 let contentDirectory: string;
@@ -386,6 +401,126 @@ describe("curatorWaiting (65e)", () => {
       "call_2",
       "call_3",
     ]);
+  });
+
+  it("shows a plan planned again once, folds a replace's pair, and never ticks a tagging", async () => {
+    const now = Date.now();
+    await plantRun(PLANS, {
+      prompt: "Replace my dinners plan",
+      at: now - 2 * HOUR,
+      held: [
+        {
+          id: "call_30",
+          tool: "group_create",
+          input: { group: { slug: "weeknights", name: "Weeknights" } },
+          held: { slug: "weeknights", name: "Weeknights" },
+        },
+        {
+          id: "call_31",
+          tool: "group_create",
+          input: { group: { slug: "weeknights", name: "Weeknights" } },
+          held: {
+            slug: "weeknights",
+            name: "Weeknights",
+            supersedes: { job: PLANS, call: "call_30" },
+          },
+        },
+        {
+          id: "call_40",
+          tool: "group_set_items",
+          input: { slug: "dinners", items: [{ slug: "gyudon" }] },
+          held: { slug: "dinners", name: "Dinners" },
+        },
+        {
+          id: "call_41",
+          tool: "group_create",
+          input: { group: { slug: "dinners-2", name: "Dinners 2" } },
+          held: {
+            slug: "dinners-2",
+            name: "Dinners 2",
+            alternativeTo: "call_40",
+          },
+        },
+        {
+          id: "call_50",
+          tool: "term_assign",
+          input: { slug: "soups", add: ["gyudon"] },
+          held: { wouldAdd: ["gyudon"] },
+        },
+      ],
+    });
+    const rowsOf = async () => {
+      const { lines } = await curatorWaiting({ dir, contentDirectory });
+      const line = lines.find((each) => each.job === PLANS)!;
+      return { line, items: line.items };
+    };
+
+    const { line, items } = await rowsOf();
+    /* The newer version alone; the replace with its pair folded in. */
+    expect(items.map((item) => [item.call.id, item.kind])).toEqual([
+      ["call_31", "plan"],
+      ["call_40", "replace"],
+      ["call_50", "tag"],
+    ]);
+    expect(items[1].alternatives).toEqual(["call_41"]);
+    expect(items.map((item) => tickable(line, item))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+
+    /* The newer skipped: the older shows, marked, never ticked. */
+    await recordDecisions(dir, PLANS, {
+      call_31: { state: "discarded", at: now, by: EDITOR },
+    });
+    const again = await rowsOf();
+    expect(again.items[0]).toMatchObject({
+      call: { id: "call_30" },
+      kind: "plan",
+      older: true,
+    });
+    expect(tickedByDefault(again.line, again.items[0])).toBe(false);
+  });
+
+  it("ticks a sure pick for you only when its run is from the last day", async () => {
+    const { lines } = await curatorWaiting({ dir, contentDirectory });
+    const stews = lines.find((line) => line.job === NEW)!;
+    const shrimp = lines.find(
+      (line) => line.job === OLD && line.part?.index === 1,
+    )!;
+    expect(tickedByDefault(stews, stews.items[0])).toBe(true);
+    /* Two days old: tickable, not ticked for you. */
+    expect(tickable(shrimp, shrimp.items[0])).toBe(true);
+    expect(tickedByDefault(shrimp, shrimp.items[0])).toBe(false);
+  });
+
+  it("GET /api/agent/waiting answers a read token; its POST review refuses one", async () => {
+    await writeUser(contentDirectory, { email: EDITOR, password: "hashed" });
+    const read = await addTokenToUser(contentDirectory, EDITOR, "read", {
+      scope: "read",
+    });
+    auth.mockResolvedValue(null);
+    const bearer = { authorization: `Bearer ${read}` };
+    const listed = await waitingRoute(
+      new Request("http://editor/api/agent/waiting", { headers: bearer }),
+    );
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as { pending: number }).pending).toBe(5);
+
+    const write = await reviewRoute(
+      new Request(`http://editor/api/agent/${NEW}/review`, {
+        method: "POST",
+        headers: { ...bearer, "content-type": "application/json" },
+        body: JSON.stringify({ decisions: [{ call: "call_9", apply: false }] }),
+      }),
+      { params: Promise.resolve({ id: NEW }) },
+    );
+    expect(write.status).toBe(403);
+    /* Nothing was decided. */
+    const { lines } = await curatorWaiting({ dir, contentDirectory });
+    expect(
+      lines.find((line) => line.job === NEW)?.items.map((item) => item.call.id),
+    ).toEqual(["call_9"]);
   });
 
   it("GET /api/agent/waiting answers the same, signed in", async () => {

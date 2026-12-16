@@ -639,36 +639,7 @@ export function CuratorApp({
             }
           />
         ) : (
-          <WaitingView
-            empty={
-              <div className="flex flex-col gap-1.5">
-                <p
-                  className="text-xs text-muted-foreground"
-                  id="curator-examples"
-                >
-                  Or start from an example:
-                </p>
-                <ul
-                  aria-labelledby="curator-examples"
-                  className="flex flex-col items-start gap-1.5"
-                >
-                  {CURATOR_EXAMPLES.map((example) => (
-                    <li key={example} className="max-w-full">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="h-auto min-h-8 max-w-full justify-start text-left whitespace-normal"
-                        onClick={() => fill(example)}
-                      >
-                        {example}
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            }
-          />
+          <WaitingView />
         )}
       </div>
 
@@ -685,6 +656,32 @@ export function CuratorApp({
             headingLevel={2}
             preview
           />
+        ) : !run ? (
+          /* An empty ask: the examples to start from, whatever the list
+           * of held changes says (or if it can't be read). */
+          <div className="flex flex-col gap-1.5">
+            <p className="text-xs text-muted-foreground" id="curator-examples">
+              Or start from an example:
+            </p>
+            <ul
+              aria-labelledby="curator-examples"
+              className="flex flex-col items-start gap-1.5"
+            >
+              {CURATOR_EXAMPLES.map((example) => (
+                <li key={example} className="max-w-full">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="h-auto min-h-8 max-w-full justify-start text-left whitespace-normal"
+                    onClick={() => fill(example)}
+                  >
+                    {example}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null}
       </div>
 

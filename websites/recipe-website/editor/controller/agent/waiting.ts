@@ -19,7 +19,15 @@
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import { shownKey } from "recipe-website-common/util/sourceUrlKey";
 import { jobsDirectory } from "../jobs/location";
-import { LIVE_STATUSES, readJobMeta, type JobMeta } from "../jobs/store";
+import { stat } from "node:fs/promises";
+import {
+  LIVE_STATUSES,
+  listJobs,
+  readJobMeta,
+  reviewPath,
+  transcriptPath,
+  type JobMeta,
+} from "../jobs/store";
 import { askLine, listCuratorRuns, type CuratorRunRow } from "./curator";
 import { siteOf } from "./conversation";
 import type { IntentOutcome } from "./intents";
@@ -58,7 +66,7 @@ export interface WaitingRecipe {
 }
 
 /** What kind of decision a held call is, for the list's row and its actions. */
-export type WaitingKind = "import" | "plan" | "replace" | "change";
+export type WaitingKind = "import" | "plan" | "replace" | "tag" | "change";
 
 /** One held call, with what its run knew about it. */
 export interface WaitingItem {
@@ -80,6 +88,17 @@ export interface WaitingItem {
   tags?: string[];
   /** A pick whose slug a recipe of yours holds: that recipe, read now. */
   yours?: WaitingRecipe;
+  /**
+   * 58e2: an older version of a plan a later run planned again (its
+   * newer version is no longer waiting): marked, never ticked.
+   */
+  older?: true;
+  /**
+   * 56c: the held calls that are this one's alternatives ("Save as a new
+   * plan" beside a Replace): one row stands for both, and its Skip skips
+   * them all.
+   */
+  alternatives?: string[];
   /** A plan's dishes, in order, and its date. */
   plan?: {
     items: { slug: string; name: string; label: string; image?: string }[];
@@ -150,6 +169,8 @@ export interface CuratorWaiting {
   done: WaitingDone[];
   /** How many conversations were read. */
   scanned: number;
+  /** When it was read (epoch ms): the clock the list's default ticks use. */
+  at: number;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -224,9 +245,52 @@ function placeOf(
 
 function kindOf(call: CuratorReviewCall): WaitingKind {
   if (call.tool === "recipe_import") return "import";
-  if (call.tool === "group_create") return "plan";
+  /* 56c: a replace's "Save as a new plan" is decided with its Replace. */
+  if (call.tool === "group_create") {
+    return call.held.alternativeTo ? "replace" : "plan";
+  }
   if (call.tool === "group_set_items") return "replace";
+  /* A tagging's recipes, untags and post-check are read in its run. */
+  if (call.tool === "term_assign") return "tag";
   return "change";
+}
+
+/**
+ * A review's pending calls as rows: a plan's older version left out while
+ * its newer one waits (marked `older` once it doesn't), and a replace's
+ * alternatives folded into one row (56c's pair).
+ */
+function pendingRows(
+  review: CuratorReview,
+): Map<string, Pick<WaitingItem, "older" | "alternatives">> {
+  const pending = new Map(
+    review.calls
+      .filter((call) => call.state === "pending")
+      .map((call) => [call.id, call] as const),
+  );
+  const rows = new Map<string, Pick<WaitingItem, "older" | "alternatives">>();
+  const folded = new Set<string>();
+  for (const call of pending.values()) {
+    const partner = call.held.alternativeTo;
+    if (partner && pending.has(partner)) {
+      folded.add(call.id);
+      const into = rows.get(partner) ?? {};
+      rows.set(partner, {
+        ...into,
+        alternatives: [...(into.alternatives ?? []), call.id],
+      });
+    }
+  }
+  for (const call of pending.values()) {
+    if (folded.has(call.id)) continue;
+    const newer = call.supersededBy;
+    if (newer && pending.has(newer.call)) continue;
+    rows.set(call.id, {
+      ...rows.get(call.id),
+      ...(newer ? { older: true as const } : {}),
+    });
+  }
+  return rows;
 }
 
 /** Each held call with what its run's outcome says of it. */
@@ -330,6 +394,93 @@ async function readYours(
   }
 }
 
+/** A conversation's review as last read, and what it was read against. */
+interface CachedReview {
+  stamp: string;
+  at: number;
+  review: CuratorReview;
+}
+
+interface WaitingCacheGlobal {
+  __discontentWaitingReviews?: Map<string, CachedReview>;
+}
+
+/** A cached review is read again after this long whatever its stamp. */
+const REVIEW_CACHE_TTL_MS = 30_000;
+
+/** At most this many reviews are kept (a long-lived editor's store). */
+const REVIEW_CACHE_MAX = 200;
+
+/** A file's size and change time, or "-" when it isn't there. */
+async function fileStamp(file: string): Promise<string> {
+  try {
+    const info = await stat(/*turbopackIgnore: true*/ file);
+    return `${info.size}:${info.mtimeMs}`;
+  } catch {
+    return "-";
+  }
+}
+
+/**
+ * 65e review: `curatorReview(id)`, kept while nothing it reads has moved —
+ * its transcript (size and change time), each of its runs' decisions files
+ * and job records, and every agent run's state — for at most
+ * `REVIEW_CACHE_TTL_MS`. A review with a run
+ * live or an Import queued is never kept (it moves on its own).
+ */
+async function cachedReview(
+  dir: string,
+  id: string,
+  contentDirectory: string,
+  jobs: readonly JobMeta[],
+  now: number,
+): Promise<CuratorReview | undefined> {
+  const cache = ((
+    globalThis as WaitingCacheGlobal
+  ).__discontentWaitingReviews ??= new Map());
+  const key = `${dir}\0${contentDirectory}\0${id}`;
+  const known = cache.get(key);
+  const runsOf = (review?: CuratorReview) =>
+    [...new Set([id, ...(review?.calls.map((call) => call.job) ?? [])])].sort();
+  const stampOf = async (review?: CuratorReview) => {
+    const parts = await Promise.all(
+      runsOf(review).map(async (job) => {
+        const meta = jobs.find((each) => each.id === job);
+        return [
+          job,
+          await fileStamp(transcriptPath(dir, job)),
+          await fileStamp(reviewPath(dir, job)),
+          meta?.status ?? "-",
+          meta?.updatedAt ?? "-",
+        ].join(":");
+      }),
+    );
+    /* A follow-up started, or any run's state moved, since: read again
+     * (a conversation's newest run may hold nothing yet). */
+    const agents = jobs
+      .filter((meta) => meta.kind === "agent")
+      .map((meta) => `${meta.id}:${meta.status}`)
+      .join(",");
+    return `${parts.join("|")}#${agents}`;
+  };
+  if (known && now - known.at < REVIEW_CACHE_TTL_MS) {
+    if ((await stampOf(known.review)) === known.stamp) return known.review;
+  }
+  const review = await curatorReview(id, { dir, contentDirectory, jobs }).catch(
+    () => undefined,
+  );
+  if (!review) return undefined;
+  const moving =
+    review.live || review.calls.some((call) => call.state === "queued");
+  if (moving) {
+    cache.delete(key);
+  } else {
+    if (cache.size >= REVIEW_CACHE_MAX) cache.clear();
+    cache.set(key, { stamp: await stampOf(review), at: now, review });
+  }
+  return review;
+}
+
 /**
  * Every held change waiting for the person across the recent
  * conversations (65e), and what is working and what was decided today.
@@ -340,16 +491,16 @@ export async function curatorWaiting({
   dir = jobsDirectory(),
   contentDirectory,
   now = Date.now(),
-  runs: given,
 }: {
   dir?: string;
   contentDirectory: string;
   now?: number;
-  /** The conversations, newest first (`listCuratorRuns`); read when unset. */
-  runs?: readonly CuratorRunRow[];
 }): Promise<CuratorWaiting> {
-  const runs =
-    given ?? (await listCuratorRuns({ dir, limit: WAITING_RUNS_MAX }));
+  /* 65e review: every job's record read once per request, and shared by
+   * the run list and each review (not once per conversation). */
+  const jobs = await listJobs(dir).catch((): JobMeta[] => []);
+  const byId = new Map(jobs.map((meta) => [meta.id, meta] as const));
+  const runs = await listCuratorRuns({ dir, limit: WAITING_RUNS_MAX, jobs });
   const since = now - WAITING_DONE_WINDOW_MS;
   const live = (row: CuratorRunRow) => LIVE_STATUSES.includes(row.status);
   /* Waiting: any conversation holding an undecided call. Done: one that
@@ -361,24 +512,25 @@ export async function curatorWaiting({
   const reviews = await Promise.all(
     scan.map(async (row) => ({
       row,
-      review: await curatorReview(row.id, { dir, contentDirectory }).catch(
-        () => undefined,
-      ),
+      review: await cachedReview(dir, row.id, contentDirectory, jobs, now),
     })),
   );
 
-  /* Each run's outcome and words, read once. */
+  /* Each run's outcome and words, from the list already read (a run newer
+   * than it, read on its own, all at once). */
   const metas = new Map<string, JobMeta | undefined>();
+  const unread = new Set<string>();
   for (const { review } of reviews) {
     for (const call of review?.calls ?? []) {
-      if (!metas.has(call.job)) {
-        metas.set(
-          call.job,
-          await readJobMeta(dir, call.job).catch(() => undefined),
-        );
-      }
+      if (byId.has(call.job)) metas.set(call.job, byId.get(call.job));
+      else unread.add(call.job);
     }
   }
+  await Promise.all(
+    [...unread].map(async (job) =>
+      metas.set(job, await readJobMeta(dir, job).catch(() => undefined)),
+    ),
+  );
   const outcomes = new Map(
     [...metas].map(([job, meta]) => [job, outcomeOf(meta)] as const),
   );
@@ -406,6 +558,7 @@ export async function curatorWaiting({
   for (const { row, review } of reviews) {
     if (!review) continue;
     const byLine = new Map<string, WaitingLine>();
+    const shown = pendingRows(review);
     for (const call of review.calls) {
       const meta = metas.get(call.job);
       const place = placeOf(outcomes.get(call.job), call);
@@ -421,6 +574,9 @@ export async function curatorWaiting({
         }
         continue;
       }
+      const shape = shown.get(call.id);
+      if (!shape) continue;
+      Object.assign(item, shape);
       const key = `${call.job}:${place?.part?.index ?? 0}`;
       let line = byLine.get(key);
       if (!line) {
@@ -484,5 +640,6 @@ export async function curatorWaiting({
     })),
     done,
     scanned: scan.length,
+    at: now,
   };
 }
