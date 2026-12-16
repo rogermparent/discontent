@@ -344,7 +344,7 @@ const whole = (source: string, flags = "") =>
 
 /** Meat or fish on a page's lines: the page is not vegetarian. */
 const MEAT_OR_FISH = whole(
-  `${SEAFOOD}|chicken|turkey|beef|steaks?|brisket|pork|ham|bacon|sausages?|prosciutto|pancetta|chorizo|lamb|veal|duck|gelatin|meat|meats|meatballs?|meatloaf|venison|bison|goat|mutton|rabbit|worcestershire`,
+  `${SEAFOOD}|chicken|turkey|beef|steaks?|brisket|pork|ham|bacon|sausages?|prosciutto|pancetta|chorizo|lamb|veal|duck|gelatin|meat|meats|meatballs?|meatloaf|venison|bison|goat|mutton|rabbit|worcestershire|lard|suet|schmaltz|tallow|guanciale|pepperoni|salamis?|kielbasa|andouille|pastrami|dashi|bonito|katsuobushi|bone broth|livers?|giblets`,
 );
 
 /**
@@ -371,7 +371,7 @@ const CUISINE_IN_A_NAME: readonly [string, string][] = [
   ["greek", "yog(?:h)?urt|seasoning|dressing|olives|oregano"],
   [
     "mexican",
-    "oregano|chocolate|crema|cheese|mule|chorizo|style|hot chocolate|blend",
+    "oregano|chocolate|crema|cheese|mule|chorizo|hot chocolate|blend",
   ],
   [
     "chinese",
@@ -651,44 +651,103 @@ export interface TagReading {
 }
 
 /**
- * 65b (a05): words that offer a meatless choice on a line, after "or", "/",
- * "use", "instead": the stand-in itself.
+ * 65b (a05): a meatless stand-in, named right after the "or", "/" or
+ * "instead" that follows a meat. Not bare "water" (review: "water or
+ * chicken stock" is the stock's line).
  */
 const MEATLESS_STAND_IN = whole(
-  "vegetables?|veggies?|vegetarian|vegan|mushrooms?|water|soy sauce|tamari|coconut aminos|tofu|tempeh|seitan|plant based|meatless|meatfree|miso|jackfruit|beans?|chickpeas?|lentils?",
+  "vegetables?|veggies?|vegetarian|vegan|mushrooms?|soy sauce|tamari|coconut aminos|tofu|tempeh|seitan|plant based|meatless|meatfree|miso|jackfruit|beans?|chickpeas?|lentils?",
 );
 
-/** A line's words that offer a choice: "or", "/", "use", "instead". */
-const OFFERS_A_CHOICE =
-  /\bor\b|\/|\b(?:use|substitute|sub|swap|replace|instead)\b|\bvegetarian\b|\bvegan\b/;
+/**
+ * What offers the next thing as the meat's alternative: "or", a "/" that is
+ * no fraction's, "instead", "use", "substitute", "swap", "replace with".
+ */
+const CHOICE_MARKER =
+  /\bor\b|\/|\binstead(?: of)?\b|\buse\b|\bsubstitute\b|\bsub\b|\bswap(?: in)?\b|\breplace with\b/g;
 
-/** "bacon (optional)", "4 slices bacon, if using". */
-const OPTIONAL_LINE =
-  /\boptional(?:ly)?\b|\bif (?:using|desired|you like|wanted)\b/;
+/** Where the alternative a marker opens ends: a comma, bracket, ";", another marker. */
+const SEGMENT_END = /[,;()]|\bor\b|\//;
+
+/**
+ * "bacon (optional)", "Optional: bacon", "2 slices bacon, if using": the
+ * qualifier is the item's — leading, right after the item, or at the very
+ * end. "pounded thin if desired", "(optional: save for stock)" are not.
+ */
+const OPTIONAL_LEADING = /^\s*optional\b\s*:?/;
+const OPTIONAL_AFTER_ITEM =
+  /^[^,(]*(?:\(\s*(?:optional|if using)\s*\)|,\s*(?:optional|if using)\s*(?:,|$))/;
+const OPTIONAL_AT_END =
+  /(?:\(\s*(?:optional|if using)\s*\)|,\s*(?:optional|if using))\s*\.?\s*$/;
 
 /** 65b (a05): whether `text` names meat or fish (chicken broth counts). */
 export function namesMeatOrFish(text: string): boolean {
   return MEAT_OR_FISH.test(words(text));
 }
 
+/** Whether the item itself is optional (`OPTIONAL_*`). */
+function optionalItem(text: string): boolean {
+  return (
+    OPTIONAL_LEADING.test(text) ||
+    OPTIONAL_AFTER_ITEM.test(text) ||
+    OPTIONAL_AT_END.test(text)
+  );
+}
+
+/** A piece of a line names a meatless stand-in and no meat. */
+function meatlessStandIn(piece: string): boolean {
+  const read = words(piece);
+  return MEATLESS_STAND_IN.test(read) && !MEAT_OR_FISH.test(read);
+}
+
 /**
  * 65b (a05): whether a line that names meat or fish leaves a vegetarian
- * free of it: the line is optional, or one of its parts — split at "or",
- * "/", a bracket, a comma — names a meatless stand-in and no meat, and the
- * line offers a choice ("or", "use", "instead", "for vegetarian").
- * Conservative: "2 chicken breasts, or 4 thighs" offers no meatless one,
- * nor does "ground beef or turkey".
+ * free of it, read conservatively:
+ * - the item itself is optional ("bacon (optional)", "Optional: bacon",
+ *   "2 slices bacon, if using");
+ * - right after the first meat, an "or", a "/" (not a fraction's),
+ *   "instead", "use" or "substitute" opens an alternative that names a
+ *   meatless stand-in and no meat ("chicken or vegetable broth", "fish
+ *   sauce (or soy sauce)"), and no meat follows it;
+ * - or the meat's own bracketed aside, before any comma, names "vegetarian"
+ *   or "vegan" and a stand-in ("chicken broth (vegetable broth for
+ *   vegetarian)").
+ *
+ * "ground beef or turkey", "2 chicken breasts, or 4 thighs", "1 lb ground
+ * beef (or turkey), browned with onions and mushrooms" and "1/2 lb bacon,
+ * diced, fat reserved for the beans" offer none.
  */
 export function leavesVegetarianChoice(line: string): boolean {
-  const text = fold(line);
-  if (OPTIONAL_LINE.test(text)) return true;
-  if (!OFFERS_A_CHOICE.test(text)) return false;
-  return text
-    .split(/\bor\b|\/|[(),;]|\bfor\b|\buse\b|\binstead\b/)
-    .some((part) => {
-      const read = words(part);
-      return MEATLESS_STAND_IN.test(read) && !MEAT_OR_FISH.test(read);
-    });
+  const text = fold(line).replace(/(\d)\s*\/\s*(\d)/g, "$1 $2");
+  if (optionalItem(text)) return true;
+  const meat = new RegExp(MEAT_OR_FISH.source).exec(text);
+  if (!meat) return false;
+  const after = text.slice(meat.index + meat[0].length);
+  /* The meat's own aside: "(vegetable broth for vegetarian)". */
+  const aside = /^[^,;(]*\(([^)]*)\)/.exec(after);
+  if (
+    aside &&
+    /\b(?:vegetarian|vegan)\b/.test(aside[1]) &&
+    meatlessStandIn(aside[1]) &&
+    !namesMeatOrFish(after.slice(aside.index + aside[0].length))
+  ) {
+    return true;
+  }
+  /* The alternative right after it: "or vegetable broth". */
+  CHOICE_MARKER.lastIndex = 0;
+  const marker = CHOICE_MARKER.exec(after);
+  if (!marker) return false;
+  /* Only the meat's own words between it and the marker ("broth (or",
+   * "pancetta, or"): no clause of its own. */
+  if (/[,;]/.test(after.slice(0, marker.index).replace(/,\s*$/, ""))) {
+    return false;
+  }
+  const rest = after.slice(marker.index + marker[0].length);
+  const end = SEGMENT_END.exec(rest);
+  const segment = end ? rest.slice(0, end.index) : rest;
+  return (
+    meatlessStandIn(segment) && !namesMeatOrFish(rest.slice(segment.length))
+  );
 }
 
 /**
@@ -905,6 +964,12 @@ export interface ImportTagOptions {
    * taken off takes the tag with it.
    */
   given?: { subject: string; wishes: readonly string[] };
+  /**
+   * 65b review: the tags this content knows (`knownTags`). Given, every
+   * tag — the ask's and the page's — is kept to them before the notes are
+   * written, so a note never goes with a tag left out.
+   */
+  known?: ReadonlySet<string>;
 }
 
 /**
@@ -916,8 +981,9 @@ export interface ImportTagOptions {
 export function importTagReading(
   ask: string,
   page: TagPage,
-  { group, groups = [], misses = [], given }: ImportTagOptions = {},
+  { group, groups = [], misses = [], given, known }: ImportTagOptions = {},
 ): TagReading {
+  const knows = (tag: string) => !known || known.has(tag);
   const own = new Set(group ? statedTags(group) : []);
   const others = new Set(
     groups.filter((label) => label !== group).flatMap(statedTags),
@@ -928,6 +994,7 @@ export function importTagReading(
     : undefined;
   const asked = statedTags(ask).filter(
     (tag) =>
+      knows(tag) &&
       !missed.has(tag) &&
       (own.has(tag) || !others.has(tag)) &&
       (!still || COURSES.has(tag) || still.has(tag)),
@@ -939,6 +1006,7 @@ export function importTagReading(
   const { ruledOut } = readAsk(ask);
   const fromPage = categoryCourses(page.categories ?? []).filter(
     (tag) =>
+      knows(tag) &&
       !ruledOut.has(tag) &&
       !missed.has(tag) &&
       !others.has(tag) &&

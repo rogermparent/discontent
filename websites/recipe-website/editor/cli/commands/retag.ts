@@ -46,6 +46,22 @@ export interface RetagResult {
   recipes: RetagRow[];
 }
 
+/**
+ * 65b review: the tags this content knows — a term record's, or one a
+ * recipe or group carries (`knownTags`' rule) — so an add is never coined.
+ */
+async function knownTagSet(backend: CuratorBackend): Promise<Set<string>> {
+  const known = new Set<string>();
+  for (let offset = 0; ; offset += 500) {
+    const page = await backend.listTerms({ limit: 500, offset });
+    for (const term of page.terms) {
+      if (term.record || term.count > 0) known.add(term.slug);
+    }
+    if (!page.more || page.terms.length === 0) break;
+  }
+  return known;
+}
+
 async function allSlugs(backend: CuratorBackend): Promise<string[]> {
   const slugs: string[] = [];
   for (let offset = 0; ; offset += 200) {
@@ -66,6 +82,7 @@ export async function retag(
   }: { apply?: boolean; remove?: boolean; only?: readonly string[] } = {},
 ): Promise<RetagResult> {
   const rows: RetagRow[] = [];
+  const known = await knownTagSet(backend);
   for (const slug of slugs) {
     let recipe;
     try {
@@ -80,7 +97,7 @@ export async function retag(
       });
       continue;
     }
-    const diff = retagRecipe(recipe, { ...(only ? { only } : {}) });
+    const diff = retagRecipe(recipe, { ...(only ? { only } : {}), known });
     if (diff.add.length === 0 && diff.doubts.length === 0) continue;
     const tags = retaggedTags(recipe.tags ?? [], diff, { remove });
     const before = recipe.tags ?? [];

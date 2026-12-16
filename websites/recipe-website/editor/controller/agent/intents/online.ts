@@ -4550,7 +4550,13 @@ export async function runOnline(run: IntentRun): Promise<{
     meets?: number[],
     group?: string,
   ): Promise<TagReading> => {
-    const stated = importTagReading(
+    knownAskTags ??= knownTags(run.ctx, IMPORT_TAGS).then(
+      (known) => new Set(known),
+    );
+    /* 65b review: kept to the content's tags before the notes are
+     * written, so no note is lost with a tag the content lacks. */
+    const known = await knownAskTags;
+    return importTagReading(
       askText,
       {
         name: candidate.name ?? candidate.title,
@@ -4566,23 +4572,9 @@ export async function runOnline(run: IntentRun): Promise<{
         /* 58d: chips given (Run again): an ingredient or diet the ask
          * stated stays only while the dish or a chip still says it. */
         ...(wishesGiven ? { given: { subject, wishes: constraints } } : {}),
+        known,
       },
     );
-    if (stated.tags.length === 0) return stated;
-    knownAskTags ??= knownTags(run.ctx, IMPORT_TAGS).then(
-      (known) => new Set(known),
-    );
-    const known = await knownAskTags;
-    const tags = stated.tags.filter((tag) => known.has(tag));
-    const fromPage = stated.fromPage.filter((tag) => known.has(tag));
-    return {
-      tags,
-      fromPage,
-      /* A note stays with its tag: none for a tag the content lacks. */
-      notes: stated.notes.filter((note) =>
-        tags.some((tag) => note.startsWith(tag)),
-      ),
-    };
   };
   const propose = async (
     candidate: OnlineCandidate,

@@ -115,12 +115,19 @@ export function choiceFreeLines(
     : undefined;
 }
 
-/** A recipe's diff (`only`: just these tags). */
+/**
+ * A recipe's diff (`only`: just these tags). With `known` (the content's
+ * tags, `knownTags`), an add is only ever one of them: nothing is coined.
+ */
 export function retagRecipe(
   recipe: RetagRecipe,
-  { only }: { only?: readonly string[] } = {},
+  {
+    only,
+    known,
+  }: { only?: readonly string[]; known?: ReadonlySet<string> } = {},
 ): RetagDiff {
   const wanted = (tag: string) => !only || only.includes(tag);
+  const addable = (tag: string) => wanted(tag) && (!known || known.has(tag));
   const carried = new Set((recipe.tags ?? []).map(tagSlug));
   const lines = (recipe.ingredients ?? []).map((line) =>
     stripMarkup(line.ingredient ?? "").trim(),
@@ -154,6 +161,7 @@ export function retagRecipe(
       });
     }
     if (
+      addable("vegetarian") &&
       !carried.has("vegetarian") &&
       reading.vegetarian &&
       !drink &&
@@ -179,7 +187,12 @@ export function retagRecipe(
     ) {
       doubts.push({ tag: "quick", why: `its time is ${timeWords(time)}` });
     }
-    if (!carried.has("quick") && !drink && quickByTime(time)) {
+    if (
+      addable("quick") &&
+      !carried.has("quick") &&
+      !drink &&
+      quickByTime(time)
+    ) {
       add.push({ tag: "quick", why: `its time is ${timeWords(time!)}` });
     }
   }

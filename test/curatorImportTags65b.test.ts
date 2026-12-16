@@ -98,6 +98,18 @@ describe("a cuisine the ask names (65b, a04)", () => {
     expect(statedTags("sides for a Thai curry")).toEqual(["side"]);
   });
 
+  it("reads idioms that rule nothing out, and a cuisine's own style (review of #39)", () => {
+    for (const [ask, tags] of [
+      ["no-fuss quick Thai dinners", ["main", "thai", "quick"]],
+      ["no fuss quick Thai dinners", ["main", "thai", "quick"]],
+      ["not too spicy Thai dinners", ["main", "thai"]],
+      ["not overly sweet quick Thai dinners", ["main", "thai", "quick"]],
+      ["Mexican-style dinners", ["main", "mexican"]],
+    ] as const) {
+      expect(statedTags(ask), ask).toEqual(tags);
+    }
+  });
+
   it("keeps the 63a reading of askTags: course and main ingredient only", () => {
     expect(askTags("3 quick Thai shrimp dinners")).toEqual(["main", "seafood"]);
   });
@@ -246,6 +258,27 @@ describe("the course from the page's category (65b, a03)", () => {
     ).toEqual(["beans"]);
   });
 
+  it("keeps a note with the tags the content knows (review of #39)", () => {
+    expect(
+      importTagReading(
+        "3 recipes for my wok",
+        { name: "Stir-Fry", categories: ["Main Course", "Side Dish"] },
+        { known: new Set(["side"]) },
+      ),
+    ).toEqual({
+      tags: ["side"],
+      fromPage: ["side"],
+      notes: ["side from the page's category “Main Course”, “Side Dish”"],
+    });
+    expect(
+      importTags(
+        "3 quick Thai shrimp dinners",
+        { name: "Garlic Shrimp", lines: ["1 lb shrimp"], time: minutes(20) },
+        { known: new Set(["main", "quick"]) },
+      ),
+    ).toEqual(["main", "quick"]);
+  });
+
   it("picks among the ask's courses when its name shows none of them", () => {
     const ask = "soup and salad lunches";
     expect(
@@ -293,7 +326,8 @@ describe("a vegetarian choice on a line (65b, a05)", () => {
       "2 slices bacon, if using",
       "1 lb ground beef or 2 cans lentils",
       "8 oz pancetta, or use smoked tofu",
-      "1 cup water or chicken stock",
+      "4 slices bacon (optional), crumbled",
+      "1 lb ground beef / 1 lb mushrooms",
     ]) {
       expect(leavesVegetarianChoice(line), line).toBe(true);
     }
@@ -306,6 +340,16 @@ describe("a vegetarian choice on a line (65b, a05)", () => {
       "1 lb chicken (use thighs or breasts)",
       "2 cups chicken broth",
       "bacon or pancetta",
+      /* Review of #39: an optional that is not the item's. */
+      "1 lb chicken breasts, pounded thin if desired",
+      "2 lb chicken thighs, skin removed if desired",
+      "6 cups chicken broth, plus more if desired",
+      "1 whole chicken, giblets removed (optional: save for stock)",
+      "4 chicken thighs (skin on, optional)",
+      /* …a stand-in in another clause, a fraction's slash, bare water. */
+      "1/2 lb bacon, diced, fat reserved for the beans",
+      "1 lb ground beef (or turkey), browned with onions and mushrooms",
+      "1 cup water or chicken stock",
     ]) {
       expect(leavesVegetarianChoice(line), line).toBe(false);
     }
@@ -334,6 +378,25 @@ describe("a vegetarian choice on a line (65b, a05)", () => {
       importTags(ask, {
         name: "Bean Soup",
         lines: ["4 cups chicken or vegetable broth", "4 slices bacon"],
+      }),
+    ).toEqual(["soup"]);
+    /* Review of #39: fats, cured meats and fish stocks are meat. */
+    expect(
+      importTags("3 vegetarian dinners", {
+        name: "Spaghetti Carbonara",
+        lines: ["1 lb spaghetti", "4 oz guanciale", "3 eggs"],
+      }),
+    ).toEqual(["main"]);
+    expect(
+      importTags("vegetarian sides", {
+        name: "Refried Beans",
+        lines: ["2 cans pinto beans", "2 tbsp lard"],
+      }),
+    ).toEqual(["side"]);
+    expect(
+      importTags(ask, {
+        name: "Miso Soup",
+        lines: ["4 cups dashi", "3 tbsp white miso"],
       }),
     ).toEqual(["soup"]);
     /* 63a's reading stands: plain chicken broth is no vegetarian soup. */
@@ -525,6 +588,15 @@ describe("retag: a recipe's code-read tags read again (65b, a05)", () => {
     ).toEqual(["Side", "fall", "vegetarian"]);
   });
 
+  it("adds only a tag the content knows (review of #39)", () => {
+    expect(
+      retagRecipe(
+        { ...squash(), totalTime: 20 },
+        { known: new Set(["quick"]) },
+      ).add.map((change) => change.tag),
+    ).toEqual(["quick"]);
+  });
+
   it("reads only the tags asked for", () => {
     expect(
       retagRecipe({ ...squash(), totalTime: 20 }, { only: ["quick"] }).add.map(
@@ -541,6 +613,18 @@ function fakeBackend(recipes: Record<string, Record<string, unknown>>) {
       const recipe = recipes[slug];
       if (!recipe) throw new Error(`No recipe at slug "${slug}"`);
       return { slug, path: "", url: "", recipe: structuredClone(recipe) };
+    },
+    async listTerms() {
+      return {
+        total: 2,
+        more: false,
+        terms: ["vegetarian", "quick"].map((slug) => ({
+          slug,
+          label: slug,
+          count: 0,
+          record: true,
+        })),
+      };
     },
     async listRecipes() {
       return {
