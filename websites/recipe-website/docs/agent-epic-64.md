@@ -9,7 +9,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 64a built on `claude/pwa-phase-0` (2026-12-15), not yet merged or deployed. 64b is next.
+**Now:** 64a merged as PR #35 (main `c5a14dfe`, 2026-12-16) but not deployed: the ship runner's deploys were switched off, so neither the workstation nor the Pi runs it yet. 64a2, Roger's "Ledger card" logo in place of the placeholder icons, follows on `claude/pwa-ledger-icon`. 64b is next.
 
 ## Context
 
@@ -48,13 +48,14 @@ What the code had, going in:
 
 ## Roadmap
 
-| Phase | Branch               | Status | What                                                                                                                                                                                                                                                                                                                                                |
-| ----- | -------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 64a   | `claude/pwa-phase-0` | ✅     | Installable: the manifest (standalone, `id`/`start_url`/`scope` `/`), placeholder icons (192, 512, maskable 512, apple-touch 180), the status bar in the theme's masthead colour per mode, `viewport-fit=cover` with side safe-area padding.                                                                                                        |
-| 64b   |                      | 🟡     | The service worker: versioned by build id; `/_next/static/` cache-first; navigations network-first, a cached copy only offline and only for `/`, `/bookmarks`, `/recipe/<slug>` and `/shopping`; an offline page for the rest; "New version — reload"; sign-out purges. Verify that a soft navigation that fails offline falls back to a full load. |
-| 64c   |                      | 📝     | Saved recipes offline: saving caches the page and its images, unsaving drops them; refreshed in the background when online (and after a deploy); an "Offline copy from …" banner with write controls disabled; `navigator.storage.persist()`.                                                                                                       |
-| 64d   |                      | 📝     | The shopping list offline (D1–D4, D6, D8): the current list in IndexedDB, the outbox replayed on load, `online` and Background Sync, the client-id add (D2), the "couldn't apply" note, a sync chip, sign-in kept for the outbox on a 401.                                                                                                          |
-| 64e   |                      | 📝     | Installed-app polish: a share target into import-from-link, home-screen shortcuts (Shopping list, Saved, New recipe), `launch_handler: focus-existing`, a refresh control (no pull-to-refresh when installed), offline Playwright specs for 64c and 64d.                                                                                            |
+| Phase | Branch                   | Status | What                                                                                                                                                                                                                                                                                                                                                |
+| ----- | ------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 64a   | `claude/pwa-phase-0`     | ✅     | Installable: the manifest (standalone, `id`/`start_url`/`scope` `/`), placeholder icons (192, 512, maskable 512, apple-touch 180), the status bar in the theme's masthead colour per mode, `viewport-fit=cover` with side safe-area padding.                                                                                                        |
+| 64a2  | `claude/pwa-ledger-icon` | ✅     | Roger's "Ledger card" logo replaces the placeholder: every manifest icon, the apple-touch icon, a 16/32/48 `favicon.ico` and an SVG tab icon with a dark variant.                                                                                                                                                                                   |
+| 64b   |                          | 🟡     | The service worker: versioned by build id; `/_next/static/` cache-first; navigations network-first, a cached copy only offline and only for `/`, `/bookmarks`, `/recipe/<slug>` and `/shopping`; an offline page for the rest; "New version — reload"; sign-out purges. Verify that a soft navigation that fails offline falls back to a full load. |
+| 64c   |                          | 📝     | Saved recipes offline: saving caches the page and its images, unsaving drops them; refreshed in the background when online (and after a deploy); an "Offline copy from …" banner with write controls disabled; `navigator.storage.persist()`.                                                                                                       |
+| 64d   |                          | 📝     | The shopping list offline (D1–D4, D6, D8): the current list in IndexedDB, the outbox replayed on load, `online` and Background Sync, the client-id add (D2), the "couldn't apply" note, a sync chip, sign-in kept for the outbox on a 401.                                                                                                          |
+| 64e   |                          | 📝     | Installed-app polish: a share target into import-from-link, home-screen shortcuts (Shopping list, Saved, New recipe), `launch_handler: focus-existing`, a refresh control (no pull-to-refresh when installed), offline Playwright specs for 64c and 64d.                                                                                            |
 
 ## The LAN HTTPS address
 
@@ -91,8 +92,8 @@ origin and can never have a service worker.
   was 0 until `viewport-fit=cover`.
 - Icons: `scripts/generate-pwa-icons.ts` draws a placeholder pot in the
   default accent with sharp → `public/icons/icon-192.png`, `icon-512.png`,
-  `icon-maskable-512.png` and `src/app/apple-icon.png`. Real art replaces the
-  files at the same names and sizes.
+  `icon-maskable-512.png` and `src/app/apple-icon.png`. Superseded by the
+  "Ledger card" logo at the same names and sizes (64a2).
 
 **Results.**
 
@@ -127,3 +128,44 @@ origin and can never have a service worker.
   host with a throwaway config that spreads `playwright.config.ts` and sets
   `launchOptions.executablePath: "/usr/bin/chromium"` and `video: "off"`;
   screenshot baselines still need the Docker image.
+
+## 64a2 — The "Ledger card" logo
+
+Roger picked the "Ledger card" mark (2026-12-15): a 24×24 stroke icon — a
+card (`rect x=4 y=3 w=16 h=18 rx=2`), two ruled lines and a tick — at
+stroke 2 with round caps and joins, on the accent tile. Colours: light tile
+`oklch(0.53 0.16 50)` (`#b14700`) with the mark in `oklch(0.99 0.01 85)`
+(`#fffbf4`); dark tile `oklch(0.7 0.16 55)` (`#e87f25`) with the mark in
+`oklch(0.2 0.03 55)` (`#211208`). At 32 px and below the stroke is 2.4 so
+the lines stay legible.
+
+**What.** `scripts/generate-pwa-icons.ts` draws it (each size rendered at
+its own pixel size, not downscaled) and writes:
+
+| File                                 | Size       | Layout                                                                                      |
+| ------------------------------------ | ---------- | ------------------------------------------------------------------------------------------- |
+| `public/icons/icon-192.png`, `-512`  | 192, 512   | "any": rounded tile (22%), the 24-unit grid at 58% of it                                    |
+| `public/icons/icon-maskable-512.png` | 512        | full bleed, grid at 50%: the ink's corners at 28% from the centre, inside the 40% safe zone |
+| `src/app/apple-icon.png`             | 180        | full bleed, grid at 58% (iOS rounds the corners)                                            |
+| `src/app/favicon.ico`                | 16, 32, 48 | PNG entries; rounded tile (20%), grid at 88%, stroke 2.4 ≤ 32                               |
+| `src/app/icon.svg`                   | any        | the favicon layout at stroke 2.4, dark colours by `prefers-color-scheme`                    |
+
+The manifest's icon paths are unchanged. Next links `favicon.ico`,
+`icon.svg` and `apple-icon.png` from every page by file convention.
+
+**Results.** `test/pwaManifest.test.ts` checks the ICO's three PNG entries,
+both colour schemes in `icon.svg`, the touch icon's size and the stroke
+rule. The Playwright spec gained the head's three icon links, each fetched
+with its content type; it passed against `next dev` and a production build.
+
+**Traps.**
+
+- **The 16 px favicon is the weak size.** With the grid at 80% of the tile
+  the two ruled lines blurred together; at 88% the card, top line and tick
+  read. Browsers that take SVG favicons use `icon.svg` instead.
+- **An installed app picks up a new icon on its own schedule.** Chrome on
+  Android checks an installed app's manifest and icons when the app is
+  launched (at most about daily) and may ask before changing a home-screen
+  icon. The URLs did not change; the bytes did.
+- **The dark variant reaches the tab icon only.** A manifest has one icon set
+  with no colour-scheme switch, so the home-screen icon is the light tile.

@@ -18,9 +18,11 @@ import { APP_NAME, APP_SHORT_NAME } from "@/pwa/identity";
  *   Settings, and a build must not read the settings directory.
  * - No sign-in needed (Chrome fetches it without cookies); it says nothing
  *   the login page does not.
- * - The icons are placeholders (`scripts/generate-pwa-icons.ts`): 192 and 512
- *   for "any", and a 512 maskable one whose mark stays inside the centre 80%
- *   Android may crop to a circle.
+ * - The icons are Roger's "Ledger card" logo (64a2,
+ *   `scripts/generate-pwa-icons.ts`): 192 and 512 for "any", and a 512
+ *   maskable one whose mark stays inside the centre 80% Android may crop to
+ *   a circle. The tab icons (`favicon.ico`, `icon.svg`) and the
+ *   apple-touch icon are Next's file conventions in this directory.
  *
  * Changing `id` would make installed copies a different app: never change it.
  */
