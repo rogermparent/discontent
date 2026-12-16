@@ -1071,8 +1071,47 @@ describe("case z: a held online import carries the ask's tags (63a, F1)", () => 
     expect(result.text).toContain("Each will be tagged main, from your ask");
   });
 
-  it("holds an ask that states no course or ingredient as before, with no tags", async () => {
+  it("holds an ask that states no course or ingredient with the course its pages' category names (65b, a03)", async () => {
     await taggedBank();
+    await shrimpPages();
+    const { job, result, records } = await run(
+      "3 recipes for my new wok",
+      standInChat({
+        ...SHRIMP_CHAT,
+        intent_online_ask: { subject: "shrimp", count: 3, constraints: [] },
+      }),
+    );
+    /* Each page's own "Dinner" is `main`: the page's, not the ask's. */
+    const inputs = importInputs(records);
+    expect(inputs.map((input) => input.tags)).toEqual([
+      ["main"],
+      ["main"],
+      ["main"],
+    ]);
+    const held = heldCalls(records);
+    expect(held.some((call) => call.held.tagsFromAsk)).toBe(false);
+    expect(held.map((call) => call.held.tagsFromPage)).toEqual([
+      ["main"],
+      ["main"],
+      ["main"],
+    ]);
+    expect(held[0].held.tagNotes).toEqual([
+      "main from the page's category “Dinner”",
+    ]);
+    expect(result.text).toContain(
+      "Each will be tagged main, from the page's category, so the meal planner can find it.",
+    );
+    expect(result.text).not.toContain("from your ask's words");
+    /* The card says whose the course is. */
+    const review = await curatorReview(job, { dir, contentDirectory });
+    expect(review.calls[0].held).toMatchObject({
+      tagsFromPage: ["main"],
+      tagNotes: ["main from the page's category “Dinner”"],
+    });
+  });
+
+  it("holds a page with no category, or a content with no course terms, with no tags (65b, a03)", async () => {
+    await createRecipe(ctx, { name: "Lemon Bars", date: 1_000 });
     await shrimpPages();
     const { result, records } = await run(
       "3 recipes for my new wok",
@@ -1084,10 +1123,140 @@ describe("case z: a held online import carries the ask's tags (63a, F1)", () => 
     const inputs = importInputs(records);
     expect(inputs).toHaveLength(3);
     expect(inputs.every((input) => !("tags" in input))).toBe(true);
-    expect(heldCalls(records).some((call) => call.held.tagsFromAsk)).toBe(
-      false,
-    );
+    expect(
+      heldCalls(records).some(
+        (call) => call.held.tagsFromAsk || call.held.tagsFromPage,
+      ),
+    ).toBe(false);
     expect(result.text).not.toContain("tagged");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 65b: quick and cuisine from the ask, vegetarian alternatives          */
+/* ------------------------------------------------------------------ */
+
+/** A JSON-LD page with its own time and category. */
+function timedPage(
+  name: string,
+  ingredients: string[],
+  { time, category }: { time?: string; category?: string } = {},
+): string {
+  const node = {
+    "@context": "https://schema.org",
+    "@type": "Recipe",
+    name,
+    description: `${name}, done well.`,
+    recipeYield: "4 servings",
+    ...(time ? { totalTime: time } : {}),
+    ...(category ? { recipeCategory: category } : {}),
+    recipeIngredient: ingredients,
+    recipeInstructions: [
+      { "@type": "HowToStep", text: "Prep everything." },
+      { "@type": "HowToStep", text: "Cook it." },
+    ],
+  };
+  return `<!doctype html><html><head><title>${name}</title><script type="application/ld+json">${JSON.stringify(node)}</script></head><body><h1>${name}</h1></body></html>`;
+}
+
+describe("quick, cuisine and vegetarian choices on a held import (65b, a04, a05)", () => {
+  it("tags a quick Thai dinner quick only when its page takes 30 minutes or less, and says the time", async () => {
+    await taggedBank();
+    await createRecipe(ctx, {
+      name: "Green Curry",
+      date: 1_020,
+      tags: ["main", "thai", "quick"],
+    });
+    const larb = await site(
+      timedPage("Chicken Larb", ["1 lb ground chicken", "2 limes"], {
+        time: "PT20M",
+      }),
+    );
+    const curry = await site(
+      timedPage(
+        "Massaman Curry",
+        ["1 lb chicken thighs", "1 can coconut milk"],
+        {
+          time: "PT1H10M",
+        },
+      ),
+    );
+    const noodles = await site(
+      timedPage("Pad See Ew", ["8 oz rice noodles", "1 lb chicken"]),
+    );
+    await searchOf([
+      { title: "Chicken Larb - Thai Table", url: larb },
+      { title: "Massaman Curry - Thai Table", url: curry },
+      { title: "Pad See Ew - Noodle Night", url: noodles },
+    ]);
+    const { job, records } = await run(
+      "3 quick Thai dinners I don't already have",
+      standInChat({
+        ...SHRIMP_CHAT,
+        intent_online_ask: {
+          subject: "Thai dinners",
+          count: 3,
+          constraints: [],
+        },
+      }),
+    );
+    expect(importInputs(records).map((input) => input.tags)).toEqual([
+      ["main", "thai", "quick"],
+      ["main", "thai"],
+      ["main", "thai"],
+    ]);
+    const review = await curatorReview(job, { dir, contentDirectory });
+    expect(review.calls[0].held).toMatchObject({
+      tagsFromAsk: true,
+      tagNotes: ["quick: the page's 20 min"],
+    });
+    expect(review.calls[1].held.tagNotes).toBeUndefined();
+  });
+
+  it("keeps vegetarian on a page whose meat line offers a vegetarian choice, and the card names it", async () => {
+    await taggedBank();
+    await createRecipe(ctx, {
+      name: "Mushroom Risotto",
+      date: 1_010,
+      tags: ["main", "vegetarian", "beans"],
+    });
+    const choice = "4 cups chicken or vegetable broth";
+    const stew = await site(
+      timedPage("Red Lentil Stew", ["1 cup red lentils", choice], {
+        category: "Main Course",
+      }),
+    );
+    const bacon = await site(
+      timedPage("Smoky Lentils", ["1 cup lentils", "4 slices bacon"]),
+    );
+    const curry = await site(
+      timedPage("Chickpea Curry", ["2 cans chickpeas", "1 can coconut milk"]),
+    );
+    await searchOf([
+      { title: "Red Lentil Stew - Pulse Kitchen", url: stew },
+      { title: "Smoky Lentils - Pulse Kitchen", url: bacon },
+      { title: "Chickpea Curry - Spice Shelf", url: curry },
+    ]);
+    const { job, records } = await run(
+      "3 vegetarian lentil or chickpea dinners I don't already have",
+      standInChat({
+        ...SHRIMP_CHAT,
+        intent_online_ask: {
+          subject: "lentil or chickpea dinners",
+          count: 3,
+          constraints: [],
+        },
+      }),
+    );
+    expect(importInputs(records).map((input) => input.tags)).toEqual([
+      ["main", "beans", "vegetarian"],
+      ["main", "beans"],
+      ["main", "beans", "vegetarian"],
+    ]);
+    const review = await curatorReview(job, { dir, contentDirectory });
+    expect(review.calls[0].held.tagNotes).toEqual([
+      `vegetarian if you take the meatless choice: “${choice}” leaves a vegetarian choice`,
+    ]);
   });
 });
 

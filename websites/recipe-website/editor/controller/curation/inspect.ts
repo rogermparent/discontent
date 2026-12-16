@@ -24,6 +24,7 @@
 import {
   isVideoUrl,
   mapRecipeNodes,
+  recipeCategories,
   type ImageCandidate,
   type ImportedRecipe,
   type JsonLdNode,
@@ -99,6 +100,12 @@ export interface InspectResult {
    * (26d). Never in `draft`: the curator picks them against `tag_list`.
    */
   suggestedTags?: string[];
+  /**
+   * 65b (a03): the page's own `recipeCategory` entries ("Main Course"), as
+   * it writes them — the curator's course when an ask names none. Never in
+   * `draft`.
+   */
+  categories?: string[];
   /**
    * The draft's step groups that look like alternatives (45e2): `groups`
    * index `draft.instructions`. Never in `draft`: set `choice` to `label`
@@ -449,6 +456,10 @@ async function readUrl(
     partial: partial === true,
     ...(recipe ? { recipe: mapped, draft: toDraft(mapped) } : {}),
     ...(suggestedTags?.length ? { suggestedTags } : {}),
+    ...(parsed.recipeNodes[0] &&
+    recipeCategories(parsed.recipeNodes[0]).length > 0
+      ? { categories: recipeCategories(parsed.recipeNodes[0]) }
+      : {}),
     ...(parsed.recipeNodes[0]
       ? { jsonLd: truncateJsonLd(parsed.recipeNodes[0]) }
       : {}),

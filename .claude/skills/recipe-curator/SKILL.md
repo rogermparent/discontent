@@ -449,7 +449,12 @@ everything under it.
   grains), `pasta` (pasta & noodles), `potatoes`, `vegetables`, `fruit`,
   `chocolate`, `vegetarian`. `vegetarian` goes on **savory** dishes only
   (mains, sides, salads, soups, sandwiches, snacks) — never sweets, breads or
-  sauces, and not a dish made with chicken stock.
+  sauces, and not a dish made with chicken stock — but a line that offers a
+  vegetarian choice ("chicken or vegetable broth", "bacon (optional)") or an
+  option of a set of alternatives with a meatless option does not count
+  (65b). `pnpm --silent recipes retag <slug…> --json` reads a stored
+  recipe's `vegetarian`, `quick` and ingredient tags again and prints the
+  diff; `--apply` writes its adds, `--remove` its doubts — show Roger first.
 - `cuisine` — `american`, `mexican` (Mexican & Tex-Mex), `italian`,
   `japanese`, `chinese`, `british`, `greek`, `middle-eastern`,
   `eastern-european`, `french`, `caribbean`, `indian`, `jewish`,

@@ -167,7 +167,13 @@ import { toName } from "recipe-website-common/util/ingredientNames";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import { withoutNotesLearning } from "../../llm/agentContext";
-import { ASK_TAGS, importTags, knownTags, tagWords } from "./askTags";
+import {
+  IMPORT_TAGS,
+  importTagReading,
+  knownTags,
+  tagWords,
+  type TagReading,
+} from "./askTags";
 import { existingBySource } from "../../curation/importList";
 import { placeLinkedSlug } from "../../curation/linkedImport";
 import { readAllRecipeRows, resolveCreateSlug } from "../../curation/recipes";
@@ -2192,6 +2198,11 @@ export interface OnlineCandidate {
   time?: PageTime;
   /** 63b (F9): its yield as the page says it ("serves 4 as a side"). */
   yielded?: string;
+  /**
+   * 65b (a03): the page's own `recipeCategory` entries ("Main Course"),
+   * for the course when the ask's words name none.
+   */
+  categories?: string[];
 }
 
 /** Whether an ask wants a video ("a video", "on YouTube"). */
@@ -2333,9 +2344,14 @@ export interface OnlineOutcome {
     /**
      * 63a (F1): the tags its import carries — the course and main
      * ingredient the ask's own words state (`importTags`), as this page
-     * earns them, each a tag the content already has.
+     * earns them, each a tag the content already has. 65b: its cuisine and
+     * `quick` too, and the course its page's category names.
      */
     tags?: string[];
+    /** 65b (a03): those of `tags` read off the page's own category. */
+    tagsFromPage?: string[];
+    /** 65b: what the page-read tags rest on, in words (`TagReading.notes`). */
+    tagNotes?: string[];
   }[];
   /**
    * 62j: the ask's quotas over the set ("at least two standard and two
@@ -2472,6 +2488,24 @@ function wantedSlug(name: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * 65b (a03): a page_inspect answer's own `recipeCategory` entries — its
+ * `categories`, else its raw Recipe node's — at most five.
+ */
+export function pageCategories(page: Record<string, unknown>): string[] {
+  const node = isObject(page.jsonLd) ? page.jsonLd : {};
+  const raw = Array.isArray(page.categories)
+    ? page.categories
+    : node.recipeCategory;
+  const entries = (Array.isArray(raw) ? raw : [raw]).flatMap((entry) =>
+    typeof entry === "string" ? entry.split(",") : [],
+  );
+  return entries
+    .map((entry) => entry.trim())
+    .filter((entry) => entry && entry.length <= 60)
+    .slice(0, 5);
 }
 
 /** A page's facts for the pick: time, yield, how many ingredients. */
@@ -3850,6 +3884,9 @@ export async function runOnline(run: IntentRun): Promise<{
       ...(str(draft.recipeYield)
         ? { yielded: str(draft.recipeYield)!.slice(0, 120) }
         : {}),
+      ...(pageCategories(page).length > 0
+        ? { categories: pageCategories(page) }
+        : {}),
       ...(ingredientSummary(draft)
         ? { ingredients: ingredientSummary(draft) }
         : {}),
@@ -4512,12 +4549,15 @@ export async function runOnline(run: IntentRun): Promise<{
     candidate: OnlineCandidate,
     meets?: number[],
     group?: string,
-  ): Promise<string[]> => {
-    const stated = importTags(
+  ): Promise<TagReading> => {
+    const stated = importTagReading(
       askText,
       {
         name: candidate.name ?? candidate.title,
         ...(candidate.lines ? { lines: candidate.lines } : {}),
+        /* 65b (a04, a03): the page's time and its own category. */
+        ...(candidate.time ? { time: candidate.time } : {}),
+        ...(candidate.categories ? { categories: candidate.categories } : {}),
       },
       {
         ...(group ? { group } : {}),
@@ -4528,12 +4568,21 @@ export async function runOnline(run: IntentRun): Promise<{
         ...(wishesGiven ? { given: { subject, wishes: constraints } } : {}),
       },
     );
-    if (stated.length === 0) return [];
-    knownAskTags ??= knownTags(run.ctx, ASK_TAGS).then(
+    if (stated.tags.length === 0) return stated;
+    knownAskTags ??= knownTags(run.ctx, IMPORT_TAGS).then(
       (known) => new Set(known),
     );
     const known = await knownAskTags;
-    return stated.filter((tag) => known.has(tag));
+    const tags = stated.tags.filter((tag) => known.has(tag));
+    const fromPage = stated.fromPage.filter((tag) => known.has(tag));
+    return {
+      tags,
+      fromPage,
+      /* A note stays with its tag: none for a tag the content lacks. */
+      notes: stated.notes.filter((note) =>
+        tags.some((tag) => note.startsWith(tag)),
+      ),
+    };
   };
   const propose = async (
     candidate: OnlineCandidate,
@@ -4578,10 +4627,13 @@ export async function runOnline(run: IntentRun): Promise<{
       return false;
     }
     /* 63a (F1): the course and main ingredient the ask states, so the
-     * planner's pool sees the import; said, and shown on its card. */
-    const tags = await tagsFor(candidate, meets, group);
+     * planner's pool sees the import; said, and shown on its card. 65b: its
+     * cuisine, quick, and the course its page's category names. */
+    const reading = await tagsFor(candidate, meets, group);
+    const { tags, fromPage: tagsFromPage, notes: tagNotes } = reading;
+    const fromAsk = tags.some((tag) => !tagsFromPage.includes(tag));
     run.say(
-      `${run.hold ? "Holding" : "Importing"} “${candidate.name}” from ${candidate.site}${why ? `: ${why}` : "."}${tags.length > 0 ? ` Tagged ${tagWords(tags)}, from your ask's words.` : ""}`,
+      `${run.hold ? "Holding" : "Importing"} “${candidate.name}” from ${candidate.site}${why ? `: ${why}` : "."}${tags.length > 0 ? ` Tagged ${tagSourceWords(reading)}.` : ""}`,
     );
     const importing = () =>
       run.tool(
@@ -4591,7 +4643,11 @@ export async function runOnline(run: IntentRun): Promise<{
           ...(slugged ? { slug: slugged } : {}),
           ...(tags.length > 0 ? { tags } : {}),
         },
-        tags.length > 0 ? { tagsFromAsk: true } : {},
+        {
+          ...(fromAsk ? { tagsFromAsk: true as const } : {}),
+          ...(tagsFromPage.length > 0 ? { tagsFromPage } : {}),
+          ...(tagNotes.length > 0 ? { tagNotes } : {}),
+        },
       );
     const imported = run.hold
       ? await withoutNotesLearning(importing)
@@ -4638,6 +4694,8 @@ export async function runOnline(run: IntentRun): Promise<{
         : {}),
       ...(group ? { group } : {}),
       ...(tags.length > 0 ? { tags } : {}),
+      ...(tagsFromPage.length > 0 ? { tagsFromPage } : {}),
+      ...(tagNotes.length > 0 ? { tagNotes } : {}),
       ...(imported.held ? { call: imported.call } : {}),
       ...(candidate.finalUrl ? { finalUrl: candidate.finalUrl } : {}),
       ...(linksToImport > 0 ? { linksToImport } : {}),
@@ -5048,16 +5106,58 @@ export function askTagsLine(
 ): string | undefined {
   const tagged = proposed.filter((item) => item.tags && item.tags.length > 0);
   if (tagged.length === 0) return undefined;
-  const sets = new Set(proposed.map((item) => (item.tags ?? []).join(",")));
+  const reading = (item: OnlineOutcome["proposed"][number]): TagReading => ({
+    tags: item.tags ?? [],
+    fromPage: item.tagsFromPage ?? [],
+    notes: item.tagNotes ?? [],
+  });
+  const sets = new Set(
+    proposed.map((item) => tagSourceWords(reading(item), { notes: true })),
+  );
   if (sets.size === 1) {
-    return `${proposed.length === 1 ? "It" : "Each"} ${hold ? "will be tagged" : "is tagged"} ${tagWords(tagged[0].tags!)}, from your ask's words, so the meal planner can find it.`;
+    return `${proposed.length === 1 ? "It" : "Each"} ${hold ? "will be tagged" : "is tagged"} ${tagSourceWords(reading(tagged[0]), { notes: true })}, so the meal planner can find it.`;
   }
+  /* 63a's line when every tag is the ask's, with nothing to add. */
+  const plain = proposed.every(
+    (item) => !item.tagsFromPage?.length && !item.tagNotes?.length,
+  );
   const each = proposed
     .flatMap((item, index) =>
-      item.tags?.length ? [`${index + 1} ${tagWords(item.tags)}`] : [],
+      item.tags?.length
+        ? [
+            `${index + 1} ${plain ? tagWords(item.tags) : tagSourceWords(reading(item), { notes: true })}`,
+          ]
+        : [],
     )
     .join("; ");
-  return `Tags from your ask's words, so the meal planner can find them: ${each}.`;
+  return plain
+    ? `Tags from your ask's words, so the meal planner can find them: ${each}.`
+    : `Tags, so the meal planner can find them: ${each}.`;
+}
+
+/**
+ * 63a/65b: an import's tags and where they come from, in words: "main and
+ * seafood, from your ask's words"; "snack, from the page's category"; "seafood
+ * from your ask's words and main from the page's category". With `notes`,
+ * what a page-read tag rests on, in brackets ("vegetarian if you take the
+ * meatless choice: …", "quick: the page's 25 min").
+ */
+export function tagSourceWords(
+  reading: TagReading,
+  { notes = false }: { notes?: boolean } = {},
+): string {
+  const fromAsk = reading.tags.filter((tag) => !reading.fromPage.includes(tag));
+  const fromPage = reading.tags.filter((tag) => reading.fromPage.includes(tag));
+  const said =
+    fromAsk.length > 0 && fromPage.length > 0
+      ? `${tagWords(fromAsk)} from your ask's words and ${tagWords(fromPage)} from the page's category`
+      : fromPage.length > 0
+        ? `${tagWords(fromPage)}, from the page's category`
+        : `${tagWords(fromAsk)}, from your ask's words`;
+  const rest = reading.notes.filter(
+    (note) => !/ from the page's category /.test(note),
+  );
+  return notes && rest.length > 0 ? `${said} (${rest.join("; ")})` : said;
 }
 
 export function onlineAnswer(

@@ -242,6 +242,19 @@ export interface AgentHeld {
    * they came from. Set only by an intent's code, never by a model's call.
    */
   tagsFromAsk?: true;
+  /**
+   * 65b (a03): those of a held import's `tags` read off its page's own
+   * category ("Main Course" → main) because the ask's words named no
+   * course. Set only by an intent's code.
+   */
+  tagsFromPage?: string[];
+  /**
+   * 65b: what a held import's page-read tags rest on, in words — "main from
+   * the page's category “Main Course”", "vegetarian if you take the
+   * meatless choice: “chicken or vegetable broth” leaves a vegetarian
+   * choice", "quick: the page's 25 min". Set only by an intent's code.
+   */
+  tagNotes?: string[];
 }
 
 /** One `recipe_search` answer, as the tagging post-check reads it (48a). */

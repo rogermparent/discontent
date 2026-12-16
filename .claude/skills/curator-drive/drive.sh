@@ -230,7 +230,7 @@ review() {
       (if .held.slug then "  → \(.held.slug)" else "" end) +
       (if .held.name then "  “\(.held.name)”" else "" end) +
       (if (.input.url // null) then "  \(.input.url)" else "" end) +
-      (if ((.input.tags // []) | length) > 0 then "  [tags \(.input.tags | join(", "))" + (if .held.tagsFromAsk then ", from the ask" else "" end) + "]" else "" end) +
+      (if ((.input.tags // []) | length) > 0 then "  [tags \(.input.tags | join(", "))" + (if .held.tagsFromAsk then ", from the ask" else "" end) + (if ((.held.tagNotes // []) | length) > 0 then "; " + (.held.tagNotes | join("; ")) else "" end) + "]" else "" end) +
       (if .auto then "  [applied by the curator: preferred source \(.auto.site)" + (if .commit then ", commit \(.commit[0:8])" else "" end) + "]" else "" end) +
       (if .renamedFrom then "  [saved as \(.appliedSlug // "?"): \(.renamedFrom) was taken]" else "" end) +
       (if .error then "  (\(.error))" else "" end) +

@@ -43,12 +43,28 @@
  * a chip. And per content (`knownTags`): only a tag that is a term, or
  * that a recipe already carries, is ever written.
  *
- * Not read here (Roger to confirm): cuisine ("Thai", but "Thai basil"),
- * effort (`quick` is a promise about the page's time, not the ask's wish),
- * and the page's own `recipeCategory` / `recipeCuisine`.
+ * 65b (Roger's answers on 63's a03–a05):
+ *
+ * - **Cuisine** the ask names ("Thai dinners" → `thai`), not where the word
+ *   is part of a dish or an ingredient's name ("Thai basil", "French toast",
+ *   "English muffins", "Italian sausage", "Greek yogurt"). Of several
+ *   ("Thai or Vietnamese"), a pick keeps the one its name shows, or none.
+ * - **`quick`** when the ask says "quick" and the page's own time is 30
+ *   minutes or less (its total, else its prep and cook added up) — the
+ *   term's definition. A page that states no time is not tagged quick.
+ * - **The page's own category** (`recipeCategory`: "Main Course", "Side
+ *   Dish", "Dessert"…) fills the course when the ask's words leave none
+ *   (`categoryCourses`), marked as the page's (`TagReading.fromPage`).
+ * - **Vegetarian alternatives** (`vegetarianReading`): a line that offers a
+ *   vegetarian choice ("chicken or vegetable broth", "1 cup chicken broth
+ *   (vegetable broth for vegetarian)", "bacon (optional)") or sits in an
+ *   option of a set of alternatives that has a meatless option does not
+ *   count against `vegetarian`, and the card says which lines it read so.
+ *   A meat in the name still does.
  */
 import { fold } from "recipe-website-common/util/fold";
 import { listTerms } from "../../curation/terms";
+import { timeWords, type PageTime } from "./onlineFacts";
 import type { CurationContext } from "../../curation/context";
 
 /** Course tags, in the order they are written. */
@@ -83,7 +99,70 @@ export const ASK_TAGS: readonly string[] = [
   ...INGREDIENT_ORDER,
 ];
 
-const COURSES: ReadonlySet<string> = new Set(COURSE_ORDER);
+/**
+ * 65b (a03): course terms a page's own category can name but no ask word
+ * reads ("Bread", "Sauces", "Pizza").
+ */
+const PAGE_COURSE_ORDER = ["bread", "sauce", "pizza"] as const;
+
+/**
+ * 65b (a04): the cuisines an ask can name, each its term's slug and the
+ * words that say it. `knownTags` keeps only those the content has, so a
+ * word here with no term writes nothing.
+ */
+const CUISINE_RULES: readonly { tag: string; ask: string }[] = [
+  { tag: "american", ask: "american" },
+  { tag: "new-england", ask: "new england" },
+  { tag: "mexican", ask: "mexican|tex mex" },
+  { tag: "caribbean", ask: "caribbean" },
+  { tag: "cuban", ask: "cuban" },
+  { tag: "jamaican", ask: "jamaican" },
+  { tag: "puerto-rican", ask: "puerto rican" },
+  { tag: "trinidadian", ask: "trinidadian" },
+  { tag: "british", ask: "british|english" },
+  { tag: "irish", ask: "irish" },
+  { tag: "french", ask: "french" },
+  { tag: "italian", ask: "italian" },
+  { tag: "spanish", ask: "spanish" },
+  { tag: "german", ask: "german" },
+  { tag: "greek", ask: "greek" },
+  { tag: "eastern-european", ask: "eastern european" },
+  { tag: "jewish", ask: "jewish" },
+  { tag: "middle-eastern", ask: "middle eastern" },
+  { tag: "indian", ask: "indian" },
+  { tag: "chinese", ask: "chinese" },
+  { tag: "japanese", ask: "japanese" },
+  { tag: "korean", ask: "korean" },
+  { tag: "thai", ask: "thai" },
+  { tag: "vietnamese", ask: "vietnamese" },
+  { tag: "filipino", ask: "filipino" },
+];
+
+const CUISINE_ORDER: readonly string[] = CUISINE_RULES.map((rule) => rule.tag);
+
+/** 65b (a04): the effort tag an ask's "quick" writes, on the page's time. */
+const QUICK = "quick";
+
+/** 65b (a04): the `quick` term — total time 30 minutes or less. */
+export const QUICK_MINUTES = 30;
+
+/**
+ * Every tag an import can carry from 65b on, in the order they are written:
+ * course, main ingredient or diet, cuisine, effort.
+ */
+export const IMPORT_TAGS: readonly string[] = [
+  ...COURSE_ORDER,
+  ...PAGE_COURSE_ORDER,
+  ...INGREDIENT_ORDER,
+  ...CUISINE_ORDER,
+  QUICK,
+];
+
+const COURSES: ReadonlySet<string> = new Set([
+  ...COURSE_ORDER,
+  ...PAGE_COURSE_ORDER,
+]);
+const CUISINES: ReadonlySet<string> = new Set(CUISINE_ORDER);
 
 /** Courses a dish can be beside being a main ("soup dinners"). */
 const WITH_MAIN: ReadonlySet<string> = new Set(["salad", "soup", "sandwich"]);
@@ -125,6 +204,8 @@ const NOT_THE_TAG = new RegExp(
     "egg (?:noodles?|wash|rolls?)",
     "eggplants?",
     "eggnog",
+    /* 65b: a "quick bread" is a kind of bread, a quick pickle a method. */
+    "quick (?:breads?|pickle[sd]?|pickling|oats|cooking oats|rise|rising)",
   ].join("|"),
   "g",
 );
@@ -247,6 +328,9 @@ const RULES: readonly Rule[] = [
     ask: "vegetarian|vegan|meatless|meatfree|plant based",
   },
   { tag: "vegetables", ask: "vegetables?|veggies?" },
+  /* 65b (a04): the cuisines, and "quick" (kept on the page's time). */
+  ...CUISINE_RULES,
+  { tag: QUICK, ask: "quick" },
   /* The meals: `main`, or the occasion (see `read`). */
   {
     tag: "dinner",
@@ -261,6 +345,56 @@ const whole = (source: string, flags = "") =>
 /** Meat or fish on a page's lines: the page is not vegetarian. */
 const MEAT_OR_FISH = whole(
   `${SEAFOOD}|chicken|turkey|beef|steaks?|brisket|pork|ham|bacon|sausages?|prosciutto|pancetta|chorizo|lamb|veal|duck|gelatin|meat|meats|meatballs?|meatloaf|venison|bison|goat|mutton|rabbit|worcestershire`,
+);
+
+/**
+ * 65b (a04): a cuisine's word that is part of a dish's or an ingredient's
+ * name, not the cuisine of what is asked for: the word goes, the rest stays
+ * ("thai basil chicken" is a basil chicken). As `words` spells them:
+ * lowercase, apostrophes and hyphens as spaces.
+ */
+const CUISINE_IN_A_NAME: readonly [string, string][] = [
+  [
+    "thai",
+    "basil|chil(?:i|e|li)(?:e?s)?|peppers?|bird s eye|birds eye|sweet chil(?:i|e|li)",
+  ],
+  [
+    "french",
+    "toast|fries|fry|fried|bread|baguettes?|dressing|vanilla|press|onion(?! soup)|lentils?|mustard|macarons?|martini|75|kiss|silk|crullers?|horns?",
+  ],
+  ["english", "muffins?|peas|cucumbers?|toffee|mustard|breakfast tea|walnuts?"],
+  ["spanish", "rice|onions?|paprika|olives?|chorizo|peanuts?"],
+  [
+    "italian",
+    "sausages?|seasoning|dressing|bread(?:crumbs)?|style breadcrumbs|parsley|meringue|ice|beef|herbs?|plum tomatoes",
+  ],
+  ["greek", "yog(?:h)?urt|seasoning|dressing|olives|oregano"],
+  [
+    "mexican",
+    "oregano|chocolate|crema|cheese|mule|chorizo|style|hot chocolate|blend",
+  ],
+  [
+    "chinese",
+    "five spice|5 spice|sausages?|cabbage|broccoli|eggplants?|cooking wine|chicken salad|black vinegar|chil(?:i|e|li) oil",
+  ],
+  [
+    "japanese",
+    "mayo(?:nnaise)?|eggplants?|sweet potato(?:e?s)?|cucumbers?|breadcrumbs|whisky|whiskey",
+  ],
+  ["korean", "chil(?:i|e|li)(?: flakes| powder| paste)?|pears?|red pepper"],
+  ["vietnamese", "coriander|mint|cinnamon"],
+  ["indian", "corn"],
+  ["jamaican", "(?:jerk )?seasoning|allspice"],
+  ["american", "cheese"],
+  ["german", "chocolate"],
+  ["irish", "cream|coffee|whiskey|soda bread|butter"],
+];
+
+const CUISINE_NAMES = new RegExp(
+  CUISINE_IN_A_NAME.map(
+    ([cuisine, tails]) => `\\b${cuisine} (?=(?:${tails})\\b)`,
+  ).join("|"),
+  "g",
 );
 
 /**
@@ -302,6 +436,19 @@ function words(text: string): string {
       "mushrooms",
     )
     .replace(/\bsalad (sandwich(?:es)?|burgers?|wraps?)\b/g, "$1")
+    /* 65b (a05): a vegan Worcestershire or fish sauce is none. */
+    .replace(
+      /\b(vegan|vegetarian|plant based) (?:worcestershire(?: sauce)?|fish sauce)\b/g,
+      "$1",
+    )
+    /* 65b (a04): a cuisine's word in a dish's or ingredient's name. */
+    .replace(/\bfrench (?:green )?beans?\b/g, "green beans")
+    .replace(
+      /\b(south|latin|central|north|native|asian|african|filipino|korean|chinese|japanese|mexican|italian|indian|cuban) american\b/g,
+      "$1",
+    )
+    .replace(/\bwest indian\b/g, "caribbean")
+    .replace(CUISINE_NAMES, "")
     .replace(/\s+/g, " ")} `;
 }
 
@@ -382,7 +529,7 @@ function read(ask: string): { stated: Set<string>; ruledOut: Set<string> } {
   );
   /* What a side goes with is not what it is made of. */
   if (SERVED_COURSES.some((tag) => stated.has(tag))) {
-    for (const tag of INGREDIENT_ORDER) {
+    for (const tag of [...INGREDIENT_ORDER, ...CUISINE_ORDER]) {
       const own = said.filter((hit) => hit.tag === tag);
       if (
         own.length > 0 &&
@@ -428,59 +575,307 @@ function read(ask: string): { stated: Set<string>; ruledOut: Set<string> } {
   return { stated, ruledOut };
 }
 
-/**
- * The tags the words of an ask state, courses first; a follow-up's words
- * ("… — then: …") change the first ask's (see the module note). Pure: the
- * vocabulary check is `knownTags`, the page's `pageTags`.
- */
-export function askTags(ask: string): string[] {
+/** What an ask states and rules out, a follow-up's words applied. */
+function readAsk(ask: string): {
+  stated: Set<string>;
+  ruledOut: Set<string>;
+} {
   const [first, ...followUps] = ask.split(FOLLOW_UP);
-  const tags = read(first ?? "").stated;
+  const { stated: tags, ruledOut } = read(first ?? "");
   for (const followUp of followUps) {
     const next = read(followUp);
-    for (const tag of next.ruledOut) tags.delete(tag);
+    for (const tag of next.ruledOut) {
+      tags.delete(tag);
+      ruledOut.add(tag);
+    }
     if ([...next.stated].some((tag) => COURSES.has(tag))) {
       for (const tag of COURSE_ORDER) tags.delete(tag);
     }
-    for (const tag of next.stated) tags.add(tag);
+    for (const tag of next.stated) {
+      tags.add(tag);
+      ruledOut.delete(tag);
+    }
   }
-  return ASK_TAGS.filter((tag) => tags.has(tag));
+  return { stated: tags, ruledOut };
+}
+
+/**
+ * The course and main-ingredient tags the words of an ask state, courses
+ * first; a follow-up's words ("… — then: …") change the first ask's (see
+ * the module note). Pure: the vocabulary check is `knownTags`, the page's
+ * `pageTags`.
+ */
+export function askTags(ask: string): string[] {
+  const { stated } = readAsk(ask);
+  return ASK_TAGS.filter((tag) => stated.has(tag));
+}
+
+/**
+ * 65b: every tag the words of an ask state — `askTags`' course and main
+ * ingredient, and the cuisine it names and its "quick" (a04), which a page
+ * must still earn (`pageTags`).
+ */
+export function statedTags(ask: string): string[] {
+  const { stated } = readAsk(ask);
+  return IMPORT_TAGS.filter((tag) => stated.has(tag));
+}
+
+/** A page (or a stored recipe) as its tags are read against it. */
+export interface TagPage {
+  name?: string;
+  lines?: readonly string[];
+  /** 65b (a04): its time, start to finish (`draftTime`), for `quick`. */
+  time?: PageTime;
+  /** 65b (a03): its own `recipeCategory` entries, as the page gives them. */
+  categories?: readonly string[];
+  /**
+   * 65b (a05): lines (indexes into `lines`) of an option of a set of
+   * alternatives that has a meatless option (`choiceFreeLines`), and the
+   * words that say so ("the “Tofu” option of “Protein”"): what is on them
+   * never counts against `vegetarian`.
+   */
+  choiceFree?: { lines: ReadonlySet<number>; because: string };
+}
+
+/** Why a page keeps a tag code can't take from the ask's words alone. */
+export interface TagReading {
+  tags: string[];
+  /** 65b (a03): the course read off the page's own category. */
+  fromPage: string[];
+  /**
+   * 65b: what each page-read tag rests on, in words the card shows —
+   * "main from the page's “Main Course”", "vegetarian: “1 cup chicken or
+   * vegetable broth” leaves a vegetarian choice", "quick: 25 min".
+   */
+  notes: string[];
+}
+
+/**
+ * 65b (a05): words that offer a meatless choice on a line, after "or", "/",
+ * "use", "instead": the stand-in itself.
+ */
+const MEATLESS_STAND_IN = whole(
+  "vegetables?|veggies?|vegetarian|vegan|mushrooms?|water|soy sauce|tamari|coconut aminos|tofu|tempeh|seitan|plant based|meatless|meatfree|miso|jackfruit|beans?|chickpeas?|lentils?",
+);
+
+/** A line's words that offer a choice: "or", "/", "use", "instead". */
+const OFFERS_A_CHOICE =
+  /\bor\b|\/|\b(?:use|substitute|sub|swap|replace|instead)\b|\bvegetarian\b|\bvegan\b/;
+
+/** "bacon (optional)", "4 slices bacon, if using". */
+const OPTIONAL_LINE =
+  /\boptional(?:ly)?\b|\bif (?:using|desired|you like|wanted)\b/;
+
+/** 65b (a05): whether `text` names meat or fish (chicken broth counts). */
+export function namesMeatOrFish(text: string): boolean {
+  return MEAT_OR_FISH.test(words(text));
+}
+
+/**
+ * 65b (a05): whether a line that names meat or fish leaves a vegetarian
+ * free of it: the line is optional, or one of its parts — split at "or",
+ * "/", a bracket, a comma — names a meatless stand-in and no meat, and the
+ * line offers a choice ("or", "use", "instead", "for vegetarian").
+ * Conservative: "2 chicken breasts, or 4 thighs" offers no meatless one,
+ * nor does "ground beef or turkey".
+ */
+export function leavesVegetarianChoice(line: string): boolean {
+  const text = fold(line);
+  if (OPTIONAL_LINE.test(text)) return true;
+  if (!OFFERS_A_CHOICE.test(text)) return false;
+  return text
+    .split(/\bor\b|\/|[(),;]|\bfor\b|\buse\b|\binstead\b/)
+    .some((part) => {
+      const read = words(part);
+      return MEATLESS_STAND_IN.test(read) && !MEAT_OR_FISH.test(read);
+    });
+}
+
+/**
+ * 65b (a05): whether a page or recipe is vegetarian by its name and lines,
+ * and the lines that are only because of a vegetarian choice they offer.
+ * A meat or fish in the name always counts; one on a line counts unless the
+ * line leaves a vegetarian choice (`leavesVegetarianChoice`) or sits in an
+ * option of a set that has a meatless one (`page.choiceFree`).
+ */
+export function vegetarianReading(page: TagPage): {
+  vegetarian: boolean;
+  /** The lines (as written) kept only by the choice they offer. */
+  choices: string[];
+  /** The set of alternatives that kept it (`choiceFree.because`). */
+  options?: string;
+  /** Not vegetarian: the name or the first line that says why. */
+  against?: string;
+} {
+  if (MEAT_OR_FISH.test(words(page.name ?? ""))) {
+    return { vegetarian: false, choices: [], against: page.name };
+  }
+  const choices: string[] = [];
+  let options = false;
+  for (const [index, line] of (page.lines ?? []).entries()) {
+    if (!MEAT_OR_FISH.test(words(line))) continue;
+    if (page.choiceFree?.lines.has(index)) {
+      options = true;
+      continue;
+    }
+    if (!leavesVegetarianChoice(line)) {
+      return { vegetarian: false, choices: [], against: line };
+    }
+    choices.push(line);
+  }
+  return {
+    vegetarian: true,
+    choices,
+    ...(options && page.choiceFree ? { options: page.choiceFree.because } : {}),
+  };
+}
+
+/** "“a”", "“a” and “b”", "“a” and 2 more lines". */
+function linesWords(lines: readonly string[]): string {
+  const quoted = lines.map((line) => `“${line.trim().slice(0, 80)}”`);
+  if (quoted.length <= 2) return quoted.join(" and ");
+  return `${quoted[0]} and ${quoted.length - 1} more lines`;
+}
+
+/** 65b (a05): why a vegetarian page is so, in words, or `undefined`. */
+export function vegetarianNote(
+  reading: ReturnType<typeof vegetarianReading>,
+): string | undefined {
+  const parts = [
+    ...(reading.choices.length > 0
+      ? [
+          `${linesWords(reading.choices)} ${reading.choices.length === 1 ? "leaves" : "leave"} a vegetarian choice`,
+        ]
+      : []),
+    ...(reading.options ? [reading.options] : []),
+  ];
+  return parts.length > 0
+    ? `vegetarian if you take the meatless choice: ${parts.join("; ")}`
+    : undefined;
+}
+
+/** 65b (a04): whether a page's own time earns `quick`. */
+export function quickByTime(time: PageTime | undefined): boolean {
+  return !!time && !time.atLeast && time.minutes <= QUICK_MINUTES;
+}
+
+/**
+ * 65b (a03): a page's category words that map cleanly to a course term,
+ * each as the page writes it ("Main Course", "Dinner", "Entrée" → `main`;
+ * "Side Dish" → `side`; "Dessert", "Breakfast", "Soup", "Salad", "Snack",
+ * "Appetizer"…). Trailing "recipes" / "ideas" go. "Lunch" maps to none (a
+ * lunch page is a salad, a sandwich or a main), nor does a drink.
+ */
+const CATEGORY_COURSES: readonly [RegExp, string][] = [
+  [
+    /^(?:mains?|main courses?|main dish(?:es)?|main meals?|entrees?|dinners?|suppers?|dinner mains?)$/,
+    "main",
+  ],
+  [/^(?:sides?|side dish(?:es)?|sides? and salads?)$/, "side"],
+  [/^salads?$/, "salad"],
+  [
+    /^(?:soups?|stews?|chowders?|chili|soups? (?:and|&) stews?|stews? (?:and|&) soups?)$/,
+    "soup",
+  ],
+  [
+    /^(?:sandwich(?:es)?|burgers?|sandwich(?:es)? (?:and|&) wraps?)$/,
+    "sandwich",
+  ],
+  [
+    /^(?:breakfasts?|brunch(?:es)?|breakfast (?:and|&) brunch|brunch (?:and|&) breakfast)$/,
+    "breakfast",
+  ],
+  [
+    /^(?:snacks?|appeti[sz]ers?|starters?|hors d ?oeuvres?|finger foods?|appeti[sz]ers? (?:and|&) snacks?|snacks? (?:and|&) appeti[sz]ers?)$/,
+    "snack",
+  ],
+  [
+    /^(?:desserts?|sweets?|cookies?|cakes?|desserts? (?:and|&) sweets?)$/,
+    "dessert",
+  ],
+  [
+    /^(?:breads?|breads? (?:and|&) rolls?|yeast breads?|quick breads?)$/,
+    "bread",
+  ],
+  [/^(?:sauces?|condiments?|sauces? (?:and|&) condiments?)$/, "sauce"],
+  [/^pizzas?$/, "pizza"],
+];
+
+/**
+ * 65b (a03): the course terms a page's own `recipeCategory` names, in
+ * `IMPORT_TAGS` order — none when its entries name more than two (a list
+ * of every course is no category).
+ */
+export function categoryCourses(categories: readonly string[]): string[] {
+  const found = new Set<string>();
+  for (const entry of categories) {
+    const said = fold(entry)
+      .replace(/[’'`]/g, " ")
+      .replace(/[^a-z& ]+/g, " ")
+      .replace(/\s+(?:recipes?|ideas)$/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\s+(?:recipes?|ideas)$/, "");
+    for (const [pattern, course] of CATEGORY_COURSES) {
+      if (pattern.test(said)) found.add(course);
+    }
+  }
+  if (found.size > 2) return [];
+  return IMPORT_TAGS.filter((tag) => found.has(tag));
 }
 
 /**
  * `tags` as one page earns them:
  * - an ingredient tag only when the page's name or ingredient lines show
- *   it, `vegetarian` only when they name no meat or fish (a page with no
+ *   it, `vegetarian` only when they name no meat or fish but where a line
+ *   leaves a vegetarian choice (65b: `vegetarianReading`; a page with no
  *   lines is checked by its name alone);
  * - of several courses stated, the ones the page's name shows ("soup and
  *   salad lunches": a soup is a soup), or none; `main` stays beside a
  *   salad, soup or sandwich ("soup dinners"), never beside a side, snack,
- *   dessert or breakfast, which a name can't settle.
+ *   dessert or breakfast, which a name can't settle;
+ * - 65b: of several cuisines stated, the one the page's name shows, or
+ *   none; `quick` only on a page whose own time is 30 minutes or less.
  */
-export function pageTags(
-  tags: readonly string[],
-  page: { name?: string; lines?: readonly string[] },
-): string[] {
+export function pageTags(tags: readonly string[], page: TagPage): string[] {
+  return pageReading(tags, page).tags;
+}
+
+function pageReading(tags: readonly string[], page: TagPage): TagReading {
   const all = [page.name ?? "", ...(page.lines ?? [])].join(" , ");
   const text = plain(all);
-  /* Every word counts against vegetarian: chicken broth, fish sauce. */
-  const raw = words(all);
   const name = plain(page.name ?? "");
   const courses = tags.filter((tag) => COURSES.has(tag));
   const several = courses.length > 1;
   const mainStays = courses.every(
     (tag) => tag === "main" || WITH_MAIN.has(tag),
   );
-  return tags.filter((tag) => {
-    if (tag === "vegetarian") return !MEAT_OR_FISH.test(raw);
+  const cuisines = tags.filter((tag) => CUISINES.has(tag));
+  const notes: string[] = [];
+  const kept = tags.filter((tag) => {
+    if (tag === "vegetarian") {
+      const reading = vegetarianReading(page);
+      const note = reading.vegetarian ? vegetarianNote(reading) : undefined;
+      if (note) notes.push(note);
+      return reading.vegetarian;
+    }
+    if (tag === QUICK) {
+      if (!quickByTime(page.time)) return false;
+      notes.push(`quick: the page's ${timeWords(page.time!)}`);
+      return true;
+    }
     const rule = RULES.find((each) => each.tag === tag);
     if (COURSES.has(tag)) {
       if (!several) return true;
       if (tag === "main") return mainStays;
       return !!rule && whole(rule.ask).test(name);
     }
+    if (CUISINES.has(tag)) {
+      return cuisines.length < 2 || (!!rule && whole(rule.ask).test(name));
+    }
     return !rule?.page || whole(rule.page).test(text);
   });
+  return { tags: kept, fromPage: [], notes };
 }
 
 /**
@@ -490,45 +885,80 @@ export function pageTags(
  */
 export function importTags(
   ask: string,
-  page: { name?: string; lines?: readonly string[] },
-  {
-    group,
-    groups = [],
-    misses = [],
-    given,
-  }: {
-    /** 62j: the quota this pick is held for. */
-    group?: string;
-    /** 62j: every quota of the ask. */
-    groups?: readonly string[];
-    /** 53e: the wishes the pick said this page misses. */
-    misses?: readonly string[];
-    /**
-     * 58d: the run was given its wishes as chips (Run again): the dish and
-     * the chips as they are now. An ingredient or diet the ask's words
-     * state stays only while one of these still does — a "vegetarian" chip
-     * taken off takes the tag with it.
-     */
-    given?: { subject: string; wishes: readonly string[] };
-  } = {},
+  page: TagPage,
+  options: ImportTagOptions = {},
 ): string[] {
-  const own = new Set(group ? askTags(group) : []);
+  return importTagReading(ask, page, options).tags;
+}
+
+export interface ImportTagOptions {
+  /** 62j: the quota this pick is held for. */
+  group?: string;
+  /** 62j: every quota of the ask. */
+  groups?: readonly string[];
+  /** 53e: the wishes the pick said this page misses. */
+  misses?: readonly string[];
+  /**
+   * 58d: the run was given its wishes as chips (Run again): the dish and
+   * the chips as they are now. An ingredient or diet the ask's words
+   * state stays only while one of these still does — a "vegetarian" chip
+   * taken off takes the tag with it.
+   */
+  given?: { subject: string; wishes: readonly string[] };
+}
+
+/**
+ * `importTags`, with where each tag came from (65b): the ask's words as the
+ * page earns them, and — when they leave the pick no course — the course
+ * the page's own category names (a03), among the ask's courses when it
+ * stated several, never one it rules out. Said in `notes`.
+ */
+export function importTagReading(
+  ask: string,
+  page: TagPage,
+  { group, groups = [], misses = [], given }: ImportTagOptions = {},
+): TagReading {
+  const own = new Set(group ? statedTags(group) : []);
   const others = new Set(
-    groups.filter((label) => label !== group).flatMap(askTags),
+    groups.filter((label) => label !== group).flatMap(statedTags),
   );
-  const missed = new Set(misses.flatMap(askTags));
+  const missed = new Set(misses.flatMap(statedTags));
   const still = given
-    ? new Set([given.subject, ...given.wishes].flatMap(askTags))
+    ? new Set([given.subject, ...given.wishes].flatMap(statedTags))
     : undefined;
-  return pageTags(
-    askTags(ask).filter(
-      (tag) =>
-        !missed.has(tag) &&
-        (own.has(tag) || !others.has(tag)) &&
-        (!still || COURSES.has(tag) || still.has(tag)),
-    ),
-    page,
+  const asked = statedTags(ask).filter(
+    (tag) =>
+      !missed.has(tag) &&
+      (own.has(tag) || !others.has(tag)) &&
+      (!still || COURSES.has(tag) || still.has(tag)),
   );
+  const reading = pageReading(asked, page);
+  if (reading.tags.some((tag) => COURSES.has(tag))) return reading;
+  /* a03: no course from the ask's words — the page's own category. */
+  const statedCourses = asked.filter((tag) => COURSES.has(tag));
+  const { ruledOut } = readAsk(ask);
+  const fromPage = categoryCourses(page.categories ?? []).filter(
+    (tag) =>
+      !ruledOut.has(tag) &&
+      !missed.has(tag) &&
+      !others.has(tag) &&
+      (statedCourses.length === 0 || statedCourses.includes(tag)),
+  );
+  if (fromPage.length === 0) return reading;
+  const said = (page.categories ?? [])
+    .map((entry) => `“${entry.trim()}”`)
+    .slice(0, 3)
+    .join(", ");
+  return {
+    tags: IMPORT_TAGS.filter(
+      (tag) => reading.tags.includes(tag) || fromPage.includes(tag),
+    ),
+    fromPage,
+    notes: [
+      `${tagWords(fromPage)} from the page's category ${said}`,
+      ...reading.notes,
+    ],
+  };
 }
 
 /**
