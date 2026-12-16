@@ -4,7 +4,7 @@
  *
  * The rule is **never lose a tick**:
  *
- * - A tick joins `pending` (and `sessionStorage`, stamped with the time) and
+ * - A tick joins `pending` (and `localStorage` since 64d, stamped with the time) and
  *   is sent with the rest as one `PATCH` after `FLUSH_DELAY_MS` of quiet.
  * - `flush()` waits for a request already on its way, then keeps sending
  *   while anything is pending — so nothing ticked during a flight is left
@@ -12,8 +12,9 @@
  * - `flushNow()` — the page hidden, the phone locked, the tab closed, or a
  *   client-side navigation away (`detach`) — sends what is pending at once
  *   with `keepalive`, even while another request is in flight: a PATCH of
- *   ticks is idempotent. It then clears `sessionStorage`, so a stale copy
- *   cannot replay over another device's later changes.
+ *   ticks is idempotent. The stored copy stays until the server confirms
+ *   (64d): offline the request fails after the page has gone, and a copy
+ *   cleared on the way out was a tick lost.
  * - A 5xx or a dropped connection retries with backoff; a 4xx (signed out)
  *   reports the error and keeps the ticks for the next try.
  *
@@ -297,8 +298,12 @@ export class TickSync {
    */
   flushNow(): void {
     if (this.hold || this.pending.size === 0) return;
+    /*
+     * 64d: the stored copy stays until the answer settles it — offline the
+     * request fails after the page (or the whole app) is gone, and a copy
+     * cleared here was a tick lost.
+     */
     void this.send(true);
-    this.options.storage?.clear();
   }
 
   private send(keepalive: boolean): Promise<boolean> {

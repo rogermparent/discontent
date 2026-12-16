@@ -113,11 +113,29 @@ describe("TickSync", () => {
       keepalive: true,
       body: { check: ["a"], uncheck: [] },
     });
-    /* The request is on its way: no stale copy left to replay later. */
-    expect(storage.value).toBeNull();
+    /* 64d: the stored copy stays until the server confirms. */
+    expect(storage.value).not.toBeNull();
     /* And no timer fires after the page has gone. */
     await vi.advanceTimersByTimeAsync(10_000);
     expect(calls).toHaveLength(1);
+    calls[0].resolve(ok());
+    await settled();
+    expect(storage.value).toBeNull();
+  });
+
+  it("keeps a tick whose keepalive send failed offline, for the next page (64d)", async () => {
+    const { sync, calls, storage } = setup();
+    sync.tick(["a"], true);
+    /* The page is hidden, then Android closes the app: offline throughout. */
+    sync.flushNow();
+    sync.detach();
+    for (const call of calls) call.reject(new TypeError("Failed to fetch"));
+    await settled();
+    /* The next launch, on the same storage, still has the tick and sends it. */
+    const next = setup(storage);
+    expect(next.sync.snapshot().pending.get("a")).toBe(true);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(next.calls.at(-1)?.body).toEqual({ check: ["a"], uncheck: [] });
   });
 
   it("a keepalive flush during a request in flight sends the newer ticks at once", async () => {

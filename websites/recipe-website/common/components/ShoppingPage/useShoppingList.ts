@@ -212,8 +212,9 @@ function browserTicks(area: () => Storage, key: string): TickSyncStorage {
  * keys they always were, so an update loses no tick held for Done shopping.
  */
 function sessionTicksFor(list: string): TickSyncStorage {
+  /* 64d: `localStorage`, so a tick outlives an app Android closed offline. */
   return browserTicks(
-    () => window.sessionStorage,
+    () => window.localStorage,
     listStorageKey(STORAGE_KEY, list),
   );
 }
