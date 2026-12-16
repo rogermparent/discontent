@@ -38,6 +38,12 @@ export interface AgentTool {
    * recipe. Wrapped like an `untrusted` tool's.
    */
   untrustedResult?(result: unknown): boolean;
+  /**
+   * 65a review: `web_search` only — `false` when it answers no later
+   * results page (53g's `page`): Claude's search with no SearXNG behind it
+   * (the Pi). A plan then never asks one, so no empty answer counts.
+   */
+  pages?: false;
 }
 export interface AgentToolContext {
   signal: AbortSignal;
