@@ -2386,6 +2386,11 @@ export interface OnlineOutcome {
    */
   searchFailed?: string;
   /**
+   * 65a review: with `searchFailed`, how many of the run's other searches
+   * answered, with nothing ("failed or returned nothing").
+   */
+  searchEmpty?: number;
+  /**
    * 58g (Dg2): the searches answered, but mostly with pages that are no
    * recipe (`junk` of them, dropped unread) — fewer than
    * `ONLINE_RECIPE_ROWS_PER_SEARCH` recipe-looking rows a search — and the
@@ -3090,6 +3095,8 @@ export async function runOnline(run: IntentRun): Promise<{
   /* The open-web queries asked so far, folded (with a later results page,
    * 53g: `searchKey`): none is asked twice. */
   const asked = new Set<string>();
+  /* 65a review: whether the search answers a later results page. */
+  const searchPages = run.searchPages();
   const searchKey = (text: string, page = 1) =>
     page > 1 ? `${fold(text)}#${page}` : fold(text);
   /* 53e review (De3-2): when the last open-web search was asked. */
@@ -3264,7 +3271,13 @@ export async function runOnline(run: IntentRun): Promise<{
    * page's best were shown, and may miss it ("2 more" spends none) — read
    * after the first page's rows, and sorted by what each page's lines say
    * (`mustChecks`). */
-  if (follow && addsWish && searchesFound > foundBefore) {
+  if (
+    follow &&
+    addsWish &&
+    searchesFound > foundBefore &&
+    /* 65a review: never on a search that has no later page (the Pi's). */
+    searchPages
+  ) {
     openLists[0].push(...(await searchFor({ query, page: 2 }, false)));
   }
   if (must.length >= 2) {
@@ -3956,7 +3969,10 @@ export async function runOnline(run: IntentRun): Promise<{
       asked.has(searchKey(bestQuery))
         ? { query: bestQuery, page: 2 }
         : { query: bestQuery, page: 1 },
-    ]) {
+      /* 65a review: a search with no later page (Claude's with no SearXNG,
+       * the Pi) is never asked one — an empty answer would spend one of
+       * the `ONLINE_MORE_SEARCHES`, the search gap and the junk count. */
+    ].filter((next) => searchPages || next.page === 1)) {
       if (enough() || readCount >= ONLINE_INSPECT_MAX) return;
       /* No later page of searches that found nothing (53f's search down). */
       if (moreSearches >= ONLINE_MORE_SEARCHES || searchesFound === 0) return;
@@ -4424,12 +4440,25 @@ export async function runOnline(run: IntentRun): Promise<{
      * asked for — a page the judge checked and found meeting every
      * constraint (as `meetsOf` reads it, and none its own lines or label
      * show missing) counts as a reasoned pick for 53b's approval. */
+    /* 65a review: a constraint code reads on the page's lines but could
+     * not settle ("unsure": "chicken or vegetable broth", a bought dough
+     * "or homemade") keeps the judge's word in `meets` — a doubt, so no
+     * `fits` (unless the page's own label or times settle it). The `why`
+     * path is as before. */
+    const doubtful = (candidate: OnlineCandidate) =>
+      readable(candidate) &&
+      [...checked].some(
+        ([index, check]) =>
+          check(candidate) === "unsure" &&
+          labelVerdict(index, candidate)?.meets !== true,
+      );
     const judgedFit = (candidate: OnlineCandidate, meets?: number[]) =>
       good.length <= count &&
       weighing &&
       !!meets &&
       must.every((_, index) => meets.includes(index)) &&
-      !missesChecked(candidate);
+      !missesChecked(candidate) &&
+      !doubtful(candidate);
     order = [
       ...picks
         .filter((pick) => !twins.has(pick.n))
@@ -4911,15 +4940,16 @@ export async function runOnline(run: IntentRun): Promise<{
   }
 
   /* 53f (Df2): nothing from any search is no news about what you have. */
-  if (searches > 0 && searchesFound === 0) {
+  if (searchesFound === 0 && (searches > 0 || searchesFailed > 0)) {
     outcome.searchDown = true;
     if (down.size > 0) outcome.unresponsive = [...down.values()];
-  } else if (searches === 0 && searchesFailed > 0) {
-    /* 65a (g03): every search failed — Claude's with no SearXNG behind it
-     * (the Pi), or SearXNG's own — so "none new" says nothing about what
-     * you have: said as a failed search, with its reason, never silent. */
-    outcome.searchDown = true;
-    outcome.searchFailed = searchFailure!.slice(0, 300);
+    /* 65a (g03): searches that failed outright — Claude's with no SearXNG
+     * behind it (the Pi), or SearXNG's own — are said with their reason,
+     * never silent; the rest, if any, answered nothing. */
+    if (searchesFailed > 0) {
+      outcome.searchFailed = searchFailure!.slice(0, 300);
+      if (searches > 0) outcome.searchEmpty = searches;
+    }
   } else if (
     /* 58g (Dg2): the searches answered, but mostly with pages that are no
      * recipe, and too few that may be one to find what was asked. */
@@ -5106,6 +5136,34 @@ export function askTagsLine(
   return `Tags from your ask's words, so the meal planner can find them: ${each}.`;
 }
 
+/**
+ * 65a (g03): how a run whose searches found nothing heads its answer: "Web
+ * search failed" (every one failed outright), "Web search failed or
+ * returned nothing" (some failed, the rest found nothing), or 53f's "Web
+ * search returned nothing". The card's heading says the same.
+ */
+export function searchDownWords(
+  outcome: Pick<OnlineOutcome, "searchFailed" | "searchEmpty">,
+): string {
+  if (!outcome.searchFailed) return "Web search returned nothing";
+  return outcome.searchEmpty
+    ? "Web search failed or returned nothing"
+    : "Web search failed";
+}
+
+/**
+ * 65a (g03): the heads-up's line for failed searches, its reason once —
+ * "Every web search failed (Claude's web search): it was unavailable",
+ * never "failed: Claude's web search failed: …".
+ */
+export function failedWords(reason: string, empty?: number): string {
+  const claude = /^Claude's web search failed: /.test(reason);
+  const why = reason
+    .replace(/^Claude's web search failed: /, "")
+    .replace(/[.\s]+$/, "");
+  return `Every web search ${empty ? "failed or returned nothing" : "failed"}${claude ? " (Claude's web search)" : ""}: ${why}`;
+}
+
 export function onlineAnswer(
   outcome: OnlineOutcome,
   yours: { slug: string; name: string }[],
@@ -5156,7 +5214,7 @@ export function onlineAnswer(
   } else if (proposed.length === 0) {
     lines.push(
       outcome.searchDown
-        ? `${outcome.searchFailed ? "Web search failed" : "Web search returned nothing"} for “${subject}”, so I could not look for new recipes. That is not “you have them all”: no page was found to compare with yours.`
+        ? `${searchDownWords(outcome)} for “${subject}”, so I could not look for new recipes. That is not “you have them all”: no page was found to compare with yours.`
         : outcome.searchJunk
           ? /* 58g (Dg2): the search failed, in 53f's words. */
             `Web search returned ${outcome.recipePages ? "few recipe pages" : "no recipe pages"} for “${subject}”${outcome.junk ? ` (${outcome.junk} of its results were dictionaries, shops and other pages that are not recipes)` : ""}, so I could not look for new recipes. That is not “you have them all”: ${outcome.recipePages ? "too few recipe pages were found" : "no recipe page was found"} to compare with yours.`
@@ -5312,7 +5370,7 @@ export function onlineAnswer(
       `**Heads up:** ${[
         ...(searchDown && outcome.searchFailed
           ? [
-              `Every web search failed: ${outcome.searchFailed.replace(/[.\s]+$/, "")}. Ask again later.`,
+              `${failedWords(outcome.searchFailed, outcome.searchEmpty)}. Ask again later.`,
             ]
           : searchDown
             ? [

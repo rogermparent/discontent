@@ -1045,6 +1045,10 @@ describe("a held online run approves its preferred sources' picks (53b)", () => 
     const outcome = result.outcome as OnlineOutcome;
     expect(outcome.proposed).toHaveLength(2);
     expect(outcome.proposed.every((item) => item.why === undefined)).toBe(true);
+    /* 65a (x02): no constraints, so no judge ran: nothing confirmed a fit. */
+    expect(outcome.proposed.every((item) => item.fits === undefined)).toBe(
+      true,
+    );
     expect(outcome.auto).toBeUndefined();
     expect(await commitCount()).toBe(before);
     expect((await curatorReview(job, { dir, contentDirectory })).pending).toBe(
@@ -2576,12 +2580,15 @@ describe("a judged fit saves itself when no choosing was needed (65a, x02)", () 
   }
 
   /** The stand-in: the ask read, and the judge's check of both pages. */
-  function checking(picks: { n: number; why: string; meets: string[] }[]) {
+  function checking(
+    picks: { n: number; why: string; meets: string[]; group?: string }[],
+    constraints = ["weeknight"],
+  ) {
     const tasks: string[] = [];
     const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
       const data =
         request.schemaName === "intent_online_ask"
-          ? { subject: "pulled pork", count: 2, constraints: ["weeknight"] }
+          ? { subject: "pulled pork", count: 2, constraints }
           : request.schemaName === "intent_online_pick"
             ? { picks }
             : undefined;
@@ -2676,5 +2683,152 @@ describe("a judged fit saves itself when no choosing was needed (65a, x02)", () 
             "held for you: Carolina Pulled Pork (the model did not pick it with a reason, nor judge it to meet everything asked)",
       ),
     ).toBe(true);
+  });
+
+  it("never marks a fit when the page's own times miss “weeknight”, whatever the judge says", async () => {
+    /* recipePage states four hours: past 45 minutes (63b). */
+    const pages = {
+      carolina: await site("carolina", "Carolina Pulled Pork"),
+      oven: await site("oven", "Oven Pulled Pork Shoulder"),
+    };
+    await searxng([
+      { title: "Carolina Pulled Pork", url: pages.carolina },
+      { title: "Oven Pulled Pork Shoulder", url: pages.oven },
+    ]);
+    await createRecipe(ctx, { name: "Beef Stew", date: 1_000 });
+    const before = await commitCount();
+    const { chat } = checking([
+      { n: 1, why: "quick", meets: ["A"] },
+      { n: 2, why: "quick", meets: ["A"] },
+    ]);
+    const { result } = await run(ASK_TWO, {
+      chat,
+      preferredSites: [hostOf(pages.carolina)],
+      autoApprove: true,
+    });
+    const outcome = result.outcome as OnlineOutcome;
+    for (const item of outcome.proposed) {
+      expect(item.fits).toBeUndefined();
+      expect(item.misses).toEqual(["weeknight"]);
+    }
+    expect(outcome.auto).toBeUndefined();
+    expect(await commitCount()).toBe(before);
+  });
+
+  it("never marks a fit on a choosing run: more pages than asked keep 53b's reasoned-pick rule", async () => {
+    const names = [
+      "Carolina Pulled Pork",
+      "Oven Pulled Pork Shoulder",
+      "Pulled Pork Tacos",
+      "Pulled Pork Nachos",
+    ];
+    const urls: string[] = [];
+    for (const [index, name] of names.entries()) {
+      urls.push(await site(`p${index}`, name, noTimes(name)));
+    }
+    await searxng(names.map((title, index) => ({ title, url: urls[index] })));
+    await createRecipe(ctx, { name: "Beef Stew", date: 1_000 });
+    const { chat, tasks } = checking([
+      { n: 1, why: "a quick vinegar sauce", meets: ["A"] },
+      { n: 2, why: "hands-off in the oven", meets: ["A"] },
+    ]);
+    const { result } = await run(ASK_TWO, {
+      chat,
+      preferredSites: [hostOf(urls[0])],
+      autoApprove: true,
+    });
+    const outcome = result.outcome as OnlineOutcome;
+    expect(tasks).toContain("Pick: 2");
+    expect(outcome.proposed.map((item) => [item.url, item.fits])).toEqual([
+      [urls[0], undefined],
+      [urls[1], undefined],
+    ]);
+    expect(outcome.proposed.every((item) => !!item.why)).toBe(true);
+    /* The reasoned pick from the preferred source saves itself, as before. */
+    expect(outcome.auto).toEqual([
+      expect.objectContaining({ url: urls[0], state: "applied" }),
+    ]);
+  });
+
+  it("never marks a fit on a page code reads only “unsure” for a constraint (review)", async () => {
+    /* "peanut butter" names butter only inside a compound: unsure. */
+    const peanut = recipePage("Carolina Pulled Pork")
+      .replace('"totalTime":"PT4H",', "")
+      .replace('"1 cup sauce"', '"2 tbsp peanut butter"');
+    const plain = recipePage("Oven Pulled Pork Shoulder")
+      .replace('"totalTime":"PT4H",', "")
+      .replace('"1 cup sauce"', '"2 tbsp butter"');
+    const pages = {
+      carolina: await site("carolina", "Carolina Pulled Pork", peanut),
+      oven: await site("oven", "Oven Pulled Pork Shoulder", plain),
+    };
+    await searxng([
+      { title: "Carolina Pulled Pork", url: pages.carolina },
+      { title: "Oven Pulled Pork Shoulder", url: pages.oven },
+    ]);
+    await createRecipe(ctx, { name: "Beef Stew", date: 1_000 });
+    const before = await commitCount();
+    const { chat } = checking(
+      [
+        { n: 1, why: "buttery", meets: ["A"] },
+        { n: 2, why: "buttery", meets: ["A"] },
+      ],
+      ["butter"],
+    );
+    const { result } = await run("2 pulled pork recipes with butter", {
+      chat,
+      preferredSites: [hostOf(pages.carolina), hostOf(pages.oven)],
+      autoApprove: true,
+    });
+    const outcome = result.outcome as OnlineOutcome;
+    const byUrl = new Map(outcome.proposed.map((item) => [item.url, item]));
+    /* The judge's word stands in `meets`, but it is a doubt: no fit. */
+    expect(byUrl.get(pages.carolina)).toMatchObject({ meets: ["butter"] });
+    expect(byUrl.get(pages.carolina)?.fits).toBeUndefined();
+    /* Its lines name butter: a fit, and it saves itself. */
+    expect(byUrl.get(pages.oven)?.fits).toBe(true);
+    expect(outcome.auto).toEqual([
+      expect.objectContaining({ url: pages.oven, state: "applied" }),
+    ]);
+    expect(await commitCount()).toBe(before + 1);
+  });
+
+  it("62j quotas: no more pages than the count, each a fit held in its own group, saves itself", async () => {
+    const pages = {
+      sandwich: await site(
+        "sandwich",
+        "Pulled Pork Sandwich",
+        noTimes("Pulled Pork Sandwich"),
+      ),
+      taco: await site("taco", "Pulled Pork Taco", noTimes("Pulled Pork Taco")),
+    };
+    await searxng([
+      { title: "Pulled Pork Sandwich", url: pages.sandwich },
+      { title: "Pulled Pork Taco", url: pages.taco },
+    ]);
+    await createRecipe(ctx, { name: "Beef Stew", date: 1_000 });
+    const { chat } = checking([
+      { n: 1, why: "a quick bun", meets: ["A"], group: "G1" },
+      { n: 2, why: "a quick taco", meets: ["A"], group: "G2" },
+    ]);
+    const { result } = await run(
+      "2 pulled pork weeknight dinners I don't already have: 1 sandwich and 1 taco",
+      {
+        chat,
+        preferredSites: [hostOf(pages.sandwich)],
+        autoApprove: true,
+      },
+    );
+    const outcome = result.outcome as OnlineOutcome;
+    const byUrl = new Map(outcome.proposed.map((item) => [item.url, item]));
+    expect(byUrl.get(pages.sandwich)).toMatchObject({
+      group: "sandwich",
+      fits: true,
+    });
+    expect(byUrl.get(pages.taco)).toMatchObject({ group: "taco", fits: true });
+    expect(byUrl.get(pages.sandwich)?.why).toBeUndefined();
+    expect(outcome.auto).toEqual([
+      expect.objectContaining({ url: pages.sandwich, state: "applied" }),
+    ]);
   });
 });

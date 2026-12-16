@@ -1852,7 +1852,7 @@ export function searchDownReason(outcome: unknown): string | undefined {
   if (outcome.searchDown !== true && !junk) return undefined;
   /* 65a (g03): every search failed outright, with its reason. */
   if (!junk && typeof outcome.searchFailed === "string") {
-    return `web search failed (${outcome.searchFailed})`;
+    return `web search ${typeof outcome.searchEmpty === "number" && outcome.searchEmpty > 0 ? "failed or returned nothing" : "failed"} (${outcome.searchFailed})`;
   }
   const engines = (
     Array.isArray(outcome.unresponsive) ? outcome.unresponsive : []
