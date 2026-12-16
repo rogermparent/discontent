@@ -1494,7 +1494,7 @@ describe("a plan's page labels and scale (65c)", () => {
       score: 0,
     };
     expect(pageNotes(plan, pool)).toEqual([
-      "This recipe gives no yield, so its servings come from the page's label, not a guess from its calories: dandelion greens makes 3, not 1 (its page says 210 kcal a serving).",
+      "This recipe gives no servings count, so its servings come from the page's label, not a guess from its calories: dandelion greens makes 3, not 1 (its page says 210 kcal a serving).",
       "Counted by its page's label, since the ingredients weigh far lighter than the page says: mujadara (386 kcal a serving on its page; 127 kcal weighed).",
     ]);
     /* In the plan's Assumed, too. */

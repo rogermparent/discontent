@@ -21,20 +21,25 @@
  * plan cooks for one meal.
  *
  * **Servings and the page's label** (65c, Roger's f06 and f07). A recipe
- * with no yield gets its servings worked out from its calories at ~550 a
- * main (`servingsOf`), so a light main always reads as one dinner's share
- * and is cooked ×4 for two people's two meals. When its source page gave a
- * label of at least `PAGE_SERVING_KCAL_MIN` kcal a serving (under it, a
- * page's "serving" is a piece — a dumpling, a kofta), its counted calories
- * are divided by the page's instead (`pageServings`). And a dish whose
- * own count comes to under `UNDER_WEIGHED_SHARE` of the page's calories a
- * serving, on the recipe's own yield, counts by the page's label
- * (`pageLabel`): the nutrients the page states, the worked-out ones for
- * the rest. Both are said in the plan's notes (58c: never silently).
+ * whose yield reads as nothing gets its servings guessed from its calories
+ * at ~550 a main (`servingsOf`), so a light main always reads as one
+ * dinner's share and is cooked ×4 for two people's two meals. When its
+ * source page gave a label of one serving (no serving size, or "1
+ * serving" — never pieces or grams: `servingSizeIsOne`) of at least
+ * `PAGE_SERVING_KCAL_MIN` kcal (under it, a page's "serving" is a piece),
+ * its counted calories are divided by the page's instead
+ * (`pageServings`); with no such label the guess is marked
+ * (`servingsEstimate`) and the scale cap leaves it alone. And a dish whose
+ * yield is a plain count of servings ("Serves 8", never "12 egg rolls"),
+ * whose own count comes to under `UNDER_WEIGHED_SHARE` of the page's
+ * calories a serving, counts by the page's label (`pageLabel`): the
+ * nutrients the page states, and the rest uncounted (`uncountedFor`: a
+ * plan with a target on one takes the dish as uncounted). Both are said in
+ * the plan's notes (58c: never silently).
  *
- * **Starch** (65c): a side of rice, potatoes, bread, pasta, noodles or
- * grains (its tags or its name), which a light main may take beside its
- * side (`PoolDish.starch`).
+ * **Starch** (65c): rice, potatoes, bread, pasta, noodles or grains (its
+ * tags or its name): a side that is one may go beside a light main as its
+ * starch; a main that is one takes none (`PoolDish.starch`).
  *
  * **Batch** (De14): a breakfast or snack whose recipe makes at least
  * `BATCH_SERVINGS_MIN` servings, or is a bread (muffins, loaves, scones),
@@ -49,6 +54,7 @@ import { fold } from "./fold";
 import { stripMarkup } from "./ingredientNames";
 import { recipeNutrition, type NutritionTables } from "./nutrition";
 import { NUTRIENTS } from "./nutritionBank";
+import { yieldReading } from "./servings";
 import {
   PLAN_COVERAGE_MIN,
   type PlanNutrient,
@@ -231,10 +237,22 @@ export function planPoolDish(
   let servings = label.servings.count;
   const page = recipe.nutrition?.perServing;
   const pageKcal = page?.kcal !== undefined && page.kcal > 0 ? page.kcal : 0;
+  /* The page's serving is one serving, not a piece or a weight. */
+  const onePageServing = servingSizeIsOne(recipe.nutrition?.servingSize);
+  /* No yield read at all: the count is a guess from the calories (a pie,
+   * a loaf or a 9x13 pan is read as whole items, not guessed). */
+  const yieldRead = yieldReading(recipe.recipeYield);
+  const guessed = label.servings.estimate && yieldRead === undefined;
   const total = label.exact.total.kcal ?? 0;
   let pageServings: PoolDish["pageServings"];
   let pageLabel: PoolDish["pageLabel"];
-  if (label.servings.estimate && counted && pageKcal >= PAGE_SERVING_KCAL_MIN) {
+  let uncountedFor: PlanNutrient[] | undefined;
+  if (
+    guessed &&
+    counted &&
+    onePageServing &&
+    pageKcal >= PAGE_SERVING_KCAL_MIN
+  ) {
     /* f06: no yield — the page's serving, not ~550 a main. */
     const count = Math.round(total / pageKcal);
     if (count >= 1 && count !== servings) {
@@ -243,21 +261,32 @@ export function planPoolDish(
       servings = count;
     }
   } else if (
+    /* f07, only on a plain count of servings ("Serves 8"): a yield in
+     * pieces ("12 egg rolls") or a page serving of pieces or grams
+     * would multiply the page's label by the wrong count. */
     !label.servings.estimate &&
+    yieldRead !== undefined &&
+    yieldRead.how === undefined &&
+    onePageServing &&
     page &&
     pageKcal > 0 &&
     (per.kcal ?? 0) < UNDER_WEIGHED_SHARE * pageKcal
   ) {
-    /* f07: under-weighed on the recipe's own yield — the page's label. */
+    /* f07: under-weighed on the recipe's own yield — the page's label for
+     * what it states; what it doesn't state is uncounted (the bank's
+     * numbers for it are as short as its calories). */
     pageLabel = { weighed: per.kcal ?? 0, page: pageKcal };
     const fromPage: PlanNutrients = {};
-    for (const key of NUTRIENTS) {
-      const value = page[key];
+    uncountedFor = [];
+    for (const key of [...NUTRIENTS, "addedSugars" as const]) {
+      const value = key === "addedSugars" ? undefined : page[key];
       if (typeof value === "number" && Number.isFinite(value)) {
         fromPage[key] = value;
+      } else {
+        uncountedFor.push(key);
       }
     }
-    per = { ...per, ...fromPage };
+    per = fromPage;
     counted = true;
   }
   const kinds = dishKinds(recipe);
@@ -280,12 +309,24 @@ export function planPoolDish(
       : {}),
     ...(kinds.length > 0 ? { kinds } : {}),
     ...(cooksFresh(recipe.tags) ? { fresh: true as const } : {}),
-    ...(roles.includes("side") && isStarch(recipe.name, recipe.tags)
-      ? { starch: true as const }
-      : {}),
+    ...(isStarch(recipe.name, recipe.tags) ? { starch: true as const } : {}),
     ...(pageServings ? { pageServings } : {}),
+    ...(guessed && !pageServings ? { servingsEstimate: true as const } : {}),
     ...(pageLabel ? { pageLabel } : {}),
+    ...(uncountedFor && uncountedFor.length > 0 ? { uncountedFor } : {}),
   };
+}
+
+/**
+ * 65c: the page's serving is one serving — none named, or "1 serving" /
+ * "1 portion" / "1 bowl" — not a count of pieces ("2 rolls") or a weight
+ * ("100 g"), which a recipe's own servings can't be measured by.
+ */
+export function servingSizeIsOne(size: string | undefined): boolean {
+  if (!size || !size.trim()) return true;
+  return /^(?:1|one|a)?\s*(?:serving|portion|plate|bowl|person)s?\b/i.test(
+    fold(size).trim(),
+  );
 }
 
 /** A whole recipe's nutrients over `count` servings. */

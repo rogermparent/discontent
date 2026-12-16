@@ -1908,7 +1908,7 @@ export function pageNotes(plan: DaysPlan, pool: readonly PoolDish[]): string[] {
   const servings = dishes.filter((dish) => dish.pageServings);
   if (servings.length > 0) {
     out.push(
-      `${servings.length === 1 ? "This recipe gives" : "These recipes give"} no yield, so ${servings.length === 1 ? "its servings come" : "their servings come"} from the page's label, not a guess from ${servings.length === 1 ? "its" : "their"} calories: ${servings
+      `${servings.length === 1 ? "This recipe gives" : "These recipes give"} no servings count, so ${servings.length === 1 ? "its servings come" : "their servings come"} from the page's label, not a guess from ${servings.length === 1 ? "its" : "their"} calories: ${servings
         .map(
           (dish) =>
             `${dish.name} makes ${dish.servings}, not ${dish.pageServings!.from} (its page says ${kcal(dish.pageServings!.page)} a serving)`,
