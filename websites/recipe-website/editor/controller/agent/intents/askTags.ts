@@ -701,6 +701,77 @@ function meatlessStandIn(piece: string): boolean {
 }
 
 /**
+ * 65g review: words that say the meat word after them is none —
+ * "vegetarian oyster sauce", "vegan fish sauce", "plant based chicken",
+ * "Beyond Meat", "Impossible beef", "mock duck", "faux chicken", "meatless
+ * meatballs" — as `words` spells them. Never "imitation": imitation crab
+ * is fish.
+ */
+const MEATLESS_MARK = whole(
+  "vegetarian|vegan|plant based|meatless|meatfree|mock|faux|veggie|beyond|impossible",
+);
+
+/** 65g review: a stand-in a dish's name puts before the meat it stands for
+ * ("Chickpea Tuna Salad", "Tofu Chicken Nuggets", "Lentil Meatballs").
+ * Not "mushroom" or "vegetable": "Mushroom Chicken" and "Vegetable Beef
+ * Soup" are meat dishes (their lines still count). */
+const NAME_STAND_IN = whole(
+  "chickpeas?|lentils?|tofu|tempeh|seitan|jackfruit|tvp",
+);
+
+/**
+ * 65g review: `read` (as `words` spells it) with each meat word right after
+ * a meatless mark — and in a name, right after a stand-in — taken out: what
+ * is left names meat only if a real meat is there. "vegan bacon and 4
+ * slices bacon" keeps the second.
+ */
+function meatlessVersions(read: string, name = false): string {
+  const marks = name
+    ? `${MEATLESS_MARK.source}|${NAME_STAND_IN.source}`
+    : MEATLESS_MARK.source;
+  return read.replace(
+    new RegExp(`((?:${marks}) )(?:${MEAT_OR_FISH.source})`, "g"),
+    "$1",
+  );
+}
+
+/**
+ * 65g review: what a name or line says of meat — `"meat"`; `"version"`, a
+ * meat word that is a meatless version's ("Vegetarian Meatballs", "vegan
+ * Worcestershire", "Beyond Meat crumbles", "Chickpea Tuna Salad" — `words`
+ * already reads some as their mark, the rest `meatlessVersions`); or
+ * `"none"`. A meat word `words` reads as something else ("oyster
+ * mushrooms") is a version too: no meat, but no proof of none.
+ */
+function meatRead(text: string, name = false): "meat" | "version" | "none" {
+  const read = words(text);
+  if (MEAT_OR_FISH.test(read)) {
+    return MEAT_OR_FISH.test(meatlessVersions(read, name)) ? "meat" : "version";
+  }
+  const raw = fold(text)
+    .replace(/[’'`]/g, " ")
+    .replace(/[-–—/]/g, " ");
+  return MEAT_OR_FISH.test(raw) ? "version" : "none";
+}
+
+/**
+ * 65g (z16): whether the words before a line's first meat end in an "or",
+ * "(or" or a "/" (a fraction's is gone) right after a meatless stand-in —
+ * "4 cups vegetable broth (or", "vegetable broth, or", "vegetable or" — the
+ * stand-in being the last piece before the marker, back to a comma,
+ * bracket, ";" or another marker ("1 cup vegetable broth, divided, or"
+ * offers none; nor "1 cup water or": water is no stand-in).
+ */
+function standInFirst(before: string): boolean {
+  const marker = /(?:\bor|\/)\s*$/.exec(before);
+  if (!marker) return false;
+  const prior = before.slice(0, marker.index).replace(/[(,]\s*$/, "");
+  const pieces = prior.split(SEGMENT_END);
+  const piece = pieces[pieces.length - 1];
+  return piece.trim() !== "" && meatlessStandIn(piece);
+}
+
+/**
  * 65b (a05): whether a line that names meat or fish leaves a vegetarian
  * free of it, read conservatively:
  * - the item itself is optional ("bacon (optional)", "Optional: bacon",
@@ -711,7 +782,10 @@ function meatlessStandIn(piece: string): boolean {
  *   sauce (or soy sauce)"), and no meat follows it;
  * - or the meat's own bracketed aside, before any comma, names "vegetarian"
  *   or "vegan" and a stand-in ("chicken broth (vegetable broth for
- *   vegetarian)").
+ *   vegetarian)");
+ * - 65g (z16): or the stand-in comes first and the meat is its
+ *   alternative ("4 cups vegetable broth (or chicken broth)", "vegetable or
+ *   chicken broth": `standInFirst`), and no meat follows it.
  *
  * "ground beef or turkey", "2 chicken breasts, or 4 thighs", "1 lb ground
  * beef (or turkey), browned with onions and mushrooms" and "1/2 lb bacon,
@@ -723,6 +797,12 @@ export function leavesVegetarianChoice(line: string): boolean {
   const meat = new RegExp(MEAT_OR_FISH.source).exec(text);
   if (!meat) return false;
   const after = text.slice(meat.index + meat[0].length);
+  /* 65g (z16): the stand-in first, the meat its alternative — "4 cups
+   * vegetable broth (or chicken broth + 1 cup / 250 ml if needed)",
+   * "vegetable or chicken broth" — when no meat follows. */
+  if (standInFirst(text.slice(0, meat.index)) && !namesMeatOrFish(after)) {
+    return true;
+  }
   /* The meat's own aside: "(vegetable broth for vegetarian)". */
   const aside = /^[^,;(]*\(([^)]*)\)/.exec(after);
   if (
@@ -765,14 +845,28 @@ export function vegetarianReading(page: TagPage): {
   options?: string;
   /** Not vegetarian: the name or the first line that says why. */
   against?: string;
+  /**
+   * 65g review: the name and lines (as written) whose meat word is a
+   * meatless version's ("Vegetarian Meatballs", "1 tbsp vegetarian oyster
+   * sauce", "Beyond Meat crumbles"): no meat, but the judge's to vouch for.
+   */
+  versions?: string[];
 } {
-  if (MEAT_OR_FISH.test(words(page.name ?? ""))) {
+  const versions: string[] = [];
+  const name = meatRead(page.name ?? "", true);
+  if (name === "meat") {
     return { vegetarian: false, choices: [], against: page.name };
   }
+  if (name === "version") versions.push(page.name ?? "");
   const choices: string[] = [];
   let options = false;
   for (const [index, line] of (page.lines ?? []).entries()) {
-    if (!MEAT_OR_FISH.test(words(line))) continue;
+    const read = meatRead(line);
+    if (read === "none") continue;
+    if (read === "version") {
+      versions.push(line);
+      continue;
+    }
     if (page.choiceFree?.lines.has(index)) {
       options = true;
       continue;
@@ -786,6 +880,7 @@ export function vegetarianReading(page: TagPage): {
     vegetarian: true,
     choices,
     ...(options && page.choiceFree ? { options: page.choiceFree.because } : {}),
+    ...(versions.length > 0 ? { versions } : {}),
   };
 }
 

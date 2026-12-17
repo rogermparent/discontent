@@ -8,7 +8,9 @@ import { auth } from "@/auth";
 import { AskBanner } from "@/ask/AskBanner";
 import { PaletteAsk } from "@/ask/PaletteAsk";
 import { JobsLiveChip } from "@/jobs/JobsLiveChip";
+import { CuratorNavLink } from "@/curator/CuratorNavLink";
 import { askAvailable } from "recipe-editor/controller/ask/available";
+import { curatorSetup } from "recipe-editor/controller/agent/curator";
 import { OwnerFooterLinks } from "./OwnerFooterLinks";
 import { PaletteAuthItem } from "./PaletteAuthItem";
 import { themeColorMeta } from "@/pwa/themeColor";
@@ -49,6 +51,9 @@ export default async function RootLayout({
   const isOwner = !!session;
   /* Ask (43q): a signed-in editor with a model set up; never the export. */
   const ask = isOwner && askAvailable();
+  /* 65f review: the curator's own rule, `/curator`'s — a Claude key beside
+   * no local model sets up Ask but not the curator (`curatorModels`). */
+  const curator = isOwner && !!curatorSetup();
   return (
     <AppLayout
       theme={theme}
@@ -66,6 +71,9 @@ export default async function RootLayout({
             }
           : undefined
       }
+      /* 65f: the curator in the masthead, phone included — when its page
+       * exists (`curatorSetup`, the page's own rule; else a 404). */
+      ownerAction={curator ? <CuratorNavLink /> : undefined}
     >
       {/* "Filled in from" over a page Ask opened (`?ask=`). */}
       <Suspense fallback={null}>

@@ -1117,7 +1117,8 @@ export function namesEquipmentDish(
 /**
  * Words beside a dish's name that keep it the classic dish (62j review):
  * "Traditional Osaka Takoyaki", "Danish Aebleskiver with Jam", "Takoyaki
- * (Octopus Balls)", "Grandma's Apple Aebleskivers" — never "Chocolate
+ * (Octopus Balls)", "Grandma's Apple Aebleskivers", 65g2: "Buttermilk
+ * Aebleskivers" (the classic batter) — never "Chocolate
  * Aebleskivers" or "Cheesy Pizza Takoyaki", which are versions of it.
  */
 const CLASSIC_WORDS = new Set(
@@ -1128,7 +1129,7 @@ const CLASSIC_WORDS = new Set(
     "home-made best perfect favorite favourite grandma's grandmas mom's moms " +
     "mormor's christmas street food style the a an and with or of in recipe " +
     "recipes how to make made grilled filled jam sugar powdered apple apples " +
-    "applesauce sauce mayo mayonnaise bonito flakes aonori fried for"
+    "applesauce sauce mayo mayonnaise bonito flakes aonori fried for buttermilk"
   ).split(" "),
 );
 
@@ -1200,6 +1201,28 @@ export function namesEquipment(text: string, equipment: Equipment): boolean {
       [{ slug: "", name: text }],
       [...equipment.pans, ...equipment.aliases],
     ).length > 0
+  );
+}
+
+/**
+ * 65g review: whether a text names the equipment, its dish, or another dish
+ * made in it (63c's `others`: "paniyaram", "poffertjes", "aebleskiver" for
+ * a takoyaki pan) or that dish's own pan ("aebleskiver pan") — every use
+ * of the pan the run searched for, so a "Danish Aebleskiver" found by a
+ * takoyaki ask's "aebleskiver recipe" search is a use of the takoyaki pan.
+ */
+export function namesEquipmentUse(text: string, equipment: Equipment): boolean {
+  const others = equipment.others ?? [];
+  const terms = [
+    ...equipment.pans,
+    ...equipment.aliases,
+    ...others.flatMap((other) => DISH_ALIASES[other] ?? [other]),
+    ...KNOWN_EQUIPMENT.filter(
+      (known) => !!known.dish && others.includes(known.dish),
+    ).flatMap((known) => known.names),
+  ];
+  return (
+    wholeWordRows([{ slug: "", name: text }], [...new Set(terms)]).length > 0
   );
 }
 
