@@ -323,6 +323,7 @@ function IngredientRow({
   onInsert,
   onMove,
   onRemove,
+  onFills,
   tie,
   tieChoices = [],
   renamed,
