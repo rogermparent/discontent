@@ -16,6 +16,7 @@ import {
 } from "../websites/recipe-website/common/util/editRequest";
 import {
   EDIT_JSON_SCHEMA,
+  EditValuesSchema,
   checkEditAnswer,
   editView,
   optionalProperties,
@@ -196,6 +197,46 @@ describe("the answer's check (checkEditAnswer)", () => {
         expect(checked.problem).toContain(`“${field}”`);
       }
     }
+  });
+
+  it("keeps a line's fill-ins through an edit while their words stand (65k2 review)", () => {
+    const filled: Recipe = {
+      ...WINGS,
+      ingredients: WINGS.ingredients!.map((line, at) =>
+        at === 3
+          ? { ...line, fills: [{ name: "paste", words: "gochujang" }] }
+          : at === 1
+            ? { ...line, fills: [{ name: "starch", words: "cornstarch" }] }
+            : line,
+      ),
+    };
+    const checked = checkEditAnswer(
+      {
+        change: {
+          ingredients: editView(values(filled)).ingredients.map((line) =>
+            typeof line === "string"
+              ? line
+                  .replace(" (Korean chili paste)", "")
+                  .replace("cornstarch", "potato starch")
+              : line,
+          ),
+        },
+        note: "",
+      },
+      values(filled),
+      ASK,
+    );
+    expect(checked.status).toBe("changed");
+    if (checked.status !== "changed") return;
+    const after = checked.change.ingredients!;
+    expect(after[3].fills).toEqual([{ name: "paste", words: "gochujang" }]);
+    /* Its words gone: no fill-in. */
+    expect(after[1].fills).toBeUndefined();
+    expect(checked.patch.ingredients?.[3]).toMatchObject({
+      fills: [{ name: "paste", words: "gochujang" }],
+    });
+    /* The form's values with fill-ins are values the check takes. */
+    expect(EditValuesSchema.safeParse(values(filled)).success).toBe(true);
   });
 
   it("refuses what the recipe schema refuses: a bad time, a blank name, an over-long tag", () => {

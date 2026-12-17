@@ -40,6 +40,7 @@ import {
   type PageNutrition,
 } from "recipe-website-common/util/pageNutrition";
 import type {
+  Ingredient,
   Recipe,
   RecipeEntryKey,
   RecipeEntryValue,
@@ -63,6 +64,7 @@ import { labelForWrite, othersCiting, verifyPageLabel } from "./pageLabel";
 import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
 import { isDrinkRecipe } from "recipe-website-common/util/drinkCount";
 import { NotFoundError, SlugConflictError, ValidationError } from "./errors";
+import { carryFills, cleanLineFills } from "recipe-website-common/util/fills";
 import {
   RecipeInputSchema,
   noneForNull,
@@ -267,6 +269,57 @@ export async function listRecipes(
  * download is on the site's queue as well (38b), and so — since 47h — is the
  * default probe: `create` / `update --dry-run` waited for no site.
  */
+/**
+ * 65k2: the lines as written, with their fill-ins. A line sent with
+ * `fills` keeps those whose words stand in it (the rest dropped, said); a
+ * line sent without (prose, or an object with no `fills` key) keeps the
+ * fill-ins of the stored line it was — the one with the same text, else
+ * the one at its place — while their words are still in it. `fills: []`
+ * clears them.
+ */
+export function withLineFills(
+  input: NonNullable<RecipePatch["ingredients"]>,
+  current?: readonly Ingredient[],
+): { ingredients: Ingredient[]; warnings: string[] } {
+  const ingredients: Ingredient[] = [];
+  const warnings: string[] = [];
+  input.forEach((entry, at) => {
+    const [line] = toIngredients([entry]);
+    if (!line) return;
+    const number = ingredients.length + 1;
+    const dropped = (fill: { name: string; words: string }) =>
+      warnings.push(
+        `Ingredient ${number}: the fill-in “${fill.name}” (${fill.words}) isn't in the line any more, so it was dropped.`,
+      );
+    if (typeof entry !== "string" && entry.fills !== undefined) {
+      const clean = cleanLineFills(
+        entry.fills,
+        line.ingredient,
+        line.type === "heading",
+      );
+      const { fills: _sent, ...rest } = line;
+      void _sent;
+      ingredients.push(
+        clean.kept.length ? { ...rest, fills: clean.kept } : rest,
+      );
+      clean.dropped.forEach(dropped);
+      return;
+    }
+    const same = current?.find((was) => was.ingredient === line.ingredient);
+    const from = same ?? current?.[at];
+    const next = carryFills(line, from);
+    if (!same) {
+      for (const fill of from?.fills ?? []) {
+        if (!next.fills?.includes(fill) && line.type !== "heading") {
+          dropped(fill);
+        }
+      }
+    }
+    ingredients.push(next);
+  });
+  return { ingredients, warnings };
+}
+
 export async function buildRecipeWrite(
   input: RecipeInput | RecipePatch,
   {
@@ -331,9 +384,12 @@ export async function buildRecipeWrite(
     else delete data.tags;
   }
 
+  const warnings: string[] = [];
   if (input.ingredients === null) delete data.ingredients;
   else if (input.ingredients !== undefined) {
-    data.ingredients = toIngredients(input.ingredients);
+    const lines = withLineFills(input.ingredients, current?.ingredients);
+    data.ingredients = lines.ingredients;
+    warnings.push(...lines.warnings);
   }
 
   if (input.instructions === null) delete data.instructions;
@@ -349,7 +405,6 @@ export async function buildRecipeWrite(
 
   let imageUpload: UploadSpec = { existingFile: current?.image };
   let image: ImageProbe | undefined;
-  const warnings: string[] = [];
   if (imageImportUrl) {
     if (probe) {
       image = await probeImage(imageImportUrl);

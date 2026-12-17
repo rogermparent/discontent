@@ -162,16 +162,26 @@ describe("the tools' local view", () => {
       const text = LOCAL_TOOL_TEXT[tool.name as keyof typeof LOCAL_TOOL_TEXT];
       expect(text, tool.name).toBeDefined();
       expect(text!.description.length).toBeLessThan(tool.description.length);
+      /* Through `properties`, an array's `items` and a union's branches,
+       * as `omitPath` goes (65k2: `recipe.ingredients.fills`). */
+      type Node = Record<string, unknown>;
+      const objects = (node: Node): Node[] => [
+        node,
+        ...(node.items ? objects(node.items as Node) : []),
+        ...((node.anyOf ?? node.oneOf ?? []) as Node[]).flatMap(objects),
+      ];
+      const property = (node: Node, name: string) =>
+        objects(node)
+          .map((each) => (each.properties as Record<string, Node>)?.[name])
+          .find(Boolean);
       for (const path of text!.omit ?? []) {
-        let schema = tool.inputSchema as Record<string, unknown>;
+        let schema: Node | undefined = tool.inputSchema as Node;
         const parts = path.split(".");
         for (const part of parts.slice(0, -1)) {
-          schema = (
-            schema.properties as Record<string, Record<string, unknown>>
-          )[part];
+          schema = schema && property(schema, part);
         }
         expect(
-          (schema.properties as Record<string, unknown>)[parts.at(-1)!],
+          schema && property(schema, parts.at(-1)!),
           `${tool.name}: ${path}`,
         ).toBeDefined();
       }
@@ -388,6 +398,12 @@ describe("RECIPE_AGENT_NUM_CTX and RECIPE_AGENT_THINK", () => {
         estimateTokens(messages[0].content) +
         estimateTokens(JSON.stringify(bodies[0].tools));
       expect(wire).toBeLessThanOrEqual(LOCAL_PROMPT_BUDGET_TOKENS);
+      /* 65k2: a line's fill-ins are left out of the local recipe_create. */
+      const create = (bodies[0].tools as { function: { name: string } }[]).find(
+        (tool) => tool.function.name === "recipe_create",
+      );
+      expect(create).toBeDefined();
+      expect(JSON.stringify(create)).not.toContain('"fills"');
     } finally {
       vi.useRealTimers();
       await rm(dir, { recursive: true, force: true });

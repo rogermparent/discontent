@@ -40,3 +40,27 @@ export function linzerRecipe(): Recipe {
     ],
   } as Recipe;
 }
+
+/**
+ * 65k2: Roger's fill-in example on the same cookies — the jam line written
+ * with its flavour ("seedless raspberry jam") and that flavour a fill-in,
+ * `jam`, default "raspberry"; a step that names it word for word and one
+ * that says only "the jam".
+ */
+export const LINZER_JAM_LINE =
+  '<Multiplyable baseNumber="1/2" /> cup (about <Multiplyable baseNumber="150" />g) seedless raspberry jam';
+
+export const LINZER_FILL_INGREDIENTS = [
+  LINZER_INGREDIENTS[0],
+  LINZER_INGREDIENTS[2],
+  LINZER_INGREDIENTS[6],
+  { ingredient: LINZER_JAM_LINE, fills: [{ name: "jam", words: "raspberry" }] },
+];
+
+export const LINZER_FILL_STEPS = [
+  { text: "Pulse the nuts into a fine crumb." },
+  {
+    text: "Spread 1/2 teaspoon of raspberry jam on each whole cookie, then top with a donut cookie.",
+  },
+  { text: "Dust with sugar; the jam shows through the window." },
+];

@@ -820,6 +820,35 @@ describe("readyToCook (65i)", () => {
     expect(first).toEqual({ text: "Preheat the oven to 375°F.", uses: [] });
   });
 
+  it("keeps a line's fill-ins in the patch's grouped lines (65k2 review)", async () => {
+    const stored = {
+      ...TART,
+      ingredients: TART.ingredients.map((line) =>
+        line.ingredient === "1/2 cup lemon juice"
+          ? { ...line, fills: [{ name: "citrus", words: "lemon" }] }
+          : line,
+      ),
+    };
+    const result = await readyToCook(
+      { draft: stored },
+      {
+        inferGroups: vi.fn(),
+        suggestUses: vi.fn(usesStandIn),
+        estimateTimes: estimateStandIn,
+      },
+    );
+    expect(result.groups.groups?.how).toBe("steps");
+    expect(
+      result.patch.ingredients?.find(
+        (line) =>
+          typeof line !== "string" && line.ingredient === "1/2 cup lemon juice",
+      ),
+    ).toEqual({
+      ingredient: "1/2 cup lemon juice",
+      fills: [{ name: "citrus", words: "lemon" }],
+    });
+  });
+
   it("says one part, no groups — not a failure — and still readies the rest", async () => {
     const { infer } = modelSaying({ groups: [] });
     const result = await readyToCook(

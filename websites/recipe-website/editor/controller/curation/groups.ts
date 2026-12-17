@@ -77,8 +77,11 @@ import { readVariations } from "recipe-website-common/util/readChoices";
 import {
   parsePickParam,
   unknownPickParts,
+  type Picks,
 } from "recipe-website-common/util/alternatives";
+import { cleanFillValue } from "recipe-website-common/util/fills";
 import {
+  checkFills,
   checkPicks,
   formatItemPicks,
   parseItemPicks,
@@ -375,21 +378,35 @@ export async function checkVariations(
   const recipes = new Map<string, Recipe | null>();
   const out: GroupItem[] = [];
   for (const [index, item] of items.entries()) {
-    const raw = item.variation?.picks as
-      Record<string, string> | string | undefined;
     if (item.variation === undefined || item.recipe === undefined) {
       out.push(item);
       continue;
     }
     const { variation: _dropped, ...bare } = item;
     void _dropped;
-    const empty =
+    const raw = item.variation.picks as
+      Record<string, string> | string | undefined;
+    const rawFills = item.variation.fills ?? {};
+    const label = item.variation.label?.trim() ?? "";
+    const noPicks =
       raw === undefined ||
       (typeof raw === "string"
         ? raw.trim() === ""
         : Object.keys(raw).length === 0);
-    if (empty) {
-      out.push(bare as GroupItem);
+    const noFills = Object.keys(rawFills).length === 0;
+    /* The row as it goes: only the parts it has. */
+    const shaped = (picks: Picks, fills: Record<string, string>) => {
+      const variation = {
+        ...(Object.keys(picks).length > 0 ? { picks } : {}),
+        ...(Object.keys(fills).length > 0 ? { fills } : {}),
+        ...(label ? { label } : {}),
+      };
+      return (
+        Object.keys(variation).length > 0 ? { ...bare, variation } : bare
+      ) as GroupItem;
+    };
+    if (noPicks && noFills) {
+      out.push(shaped({}, {}));
       continue;
     }
     if (!recipes.has(item.recipe)) {
@@ -405,19 +422,18 @@ export async function checkVariations(
     const recipe = recipes.get(item.recipe);
     if (!recipe) {
       /* An unknown recipe was already refused or, forced, warned about. */
-      const picks = typeof raw === "string" ? parseItemPicks(raw) : raw;
-      out.push(
-        (Object.keys(picks).length > 0
-          ? { ...bare, variation: { picks } }
-          : bare) as GroupItem,
-      );
+      const picks =
+        typeof raw === "string" ? parseItemPicks(raw) : { ...(raw ?? {}) };
+      out.push(shaped(picks, cleanFills(rawFills)));
       continue;
     }
     const choices = readVariations(recipe);
     const variations = variationsOf(choices);
-    let picks: Record<string, string>;
-    let unknown: string[];
-    if (typeof raw === "string") {
+    let picks: Record<string, string> = {};
+    let unknown: string[] = [];
+    if (noPicks) {
+      /* Fills alone. */
+    } else if (typeof raw === "string") {
       picks = parsePickParam(raw, choices);
       unknown = unknownPickParts(raw, choices);
       /* `all` is the page's, never a row's: a row cooks one path. */
@@ -427,32 +443,63 @@ export async function checkVariations(
           if (!unknown.includes(`${key}:all`)) unknown.push(`${key}:all`);
         }
       }
-    } else {
+    } else if (raw !== undefined) {
       const checked = checkPicks(variations, raw);
       picks = checked.known;
       unknown = checked.stale;
     }
-    if (unknown.length > 0) {
-      const message = `items.${index}.variation: ${recipe.name} has no ${unknown
-        .map((part) => `"${part}"`)
-        .join(", ")} — ${describeVariations(variations)}`;
+    /* 65k2: fills by the recipe's fill-ins; a value the default is none. */
+    const filled = checkFills(choices.fills ?? [], rawFills);
+    let fills = filled.known;
+    const problems = [
+      ...unknown.map((part) => `"${part}"`),
+      ...filled.stale.map((key) => `a fill-in "${key}"`),
+    ];
+    if (problems.length > 0) {
+      const has = [
+        describeVariations(variations),
+        ...(choices.fills?.length
+          ? [
+              `its fill-ins are ${choices.fills
+                .map((def) => `\`${def.key}\` (${def.default})`)
+                .join(", ")}`,
+            ]
+          : []),
+      ].join("; ");
+      const message = `items.${index}.variation: ${recipe.name} has no ${problems.join(", ")} — ${has}`;
       if (!force) {
         throw new ValidationError(message, [
-          { path: `items.${index}.variation.picks`, message },
+          { path: `items.${index}.variation`, message },
         ]);
       }
       warnings.push(`${message}. Kept as given (force).`);
       /* Kept as given: the row reads the recipe as written for these. */
-      if (typeof raw !== "string") picks = { ...raw };
-      else picks = { ...picks, ...keptParts(unknown) };
+      if (typeof raw === "string") picks = { ...picks, ...keptParts(unknown) };
+      else if (raw !== undefined && unknown.length > 0) picks = { ...raw };
+      fills = { ...fills, ...pickKeys(cleanFills(rawFills), filled.stale) };
     }
-    out.push(
-      (Object.keys(picks).length > 0
-        ? { ...bare, variation: { ...item.variation, picks } }
-        : bare) as GroupItem,
-    );
+    out.push(shaped(picks, fills));
   }
   return { items: out, warnings };
+}
+
+/** A row's fill values cleaned, blanks dropped (65k2). */
+function cleanFills(fills: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(fills)) {
+    const clean = cleanFillValue(value);
+    if (clean) out[key] = clean;
+  }
+  return out;
+}
+
+function pickKeys(
+  record: Record<string, string>,
+  keys: readonly string[],
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(record).filter(([key]) => keys.includes(key)),
+  );
 }
 
 /**
@@ -870,7 +917,13 @@ export interface AddItemOptions {
    * 65k: the row's variation — `{picks}`, an object of key → slug or the
    * recipe page's `?pick=` text; stored as the object.
    */
-  variation?: { picks?: Record<string, string> | string };
+  variation?: {
+    picks?: Record<string, string> | string;
+    /** 65k2: fill-in key → this row's value. */
+    fills?: Record<string, string>;
+    /** 65k2: the batch's own name. */
+    label?: string;
+  };
   force?: boolean;
   /** 58e1 (D10): a whole-day plan's row — its day, meal, portions, cook id and the cook it eats from. */
   day?: number;

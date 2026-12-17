@@ -271,7 +271,7 @@ const groupAdd: CommandDef<GroupWriteResult> = {
   name: "group add",
   usage:
     "recipes group add <group> (<recipe> | --group <group>) [--label L] [--note N] " +
-    "[--scale 2] [--pick pistachios] [--force]",
+    "[--scale 2] [--pick pistachios] [--fill jam=apricot]… [--batch NAME] [--force]",
   options: {
     group: { type: "string" },
     label: { type: "string" },
@@ -287,6 +287,10 @@ const groupAdd: CommandDef<GroupWriteResult> = {
      * seat reads it against the recipe and refuses one it lacks.
      */
     pick: { type: "string" },
+    /* 65k2: a fill-in's value, `jam=apricot`; once per fill-in. */
+    fill: { type: "string", multiple: true },
+    /* 65k2: the batch's own name ("almond + raspberry"). */
+    batch: { type: "string" },
     force: { type: "boolean" },
   },
   write: true,
@@ -294,6 +298,22 @@ const groupAdd: CommandDef<GroupWriteResult> = {
     const [group, recipe] = positionals;
     if (!group) throw new UsageError("group add needs <group>.");
     const pick = stringOption(options, "pick");
+    const fills: Record<string, string> = {};
+    for (const each of stringListOption(options, "fill")) {
+      const at = each.indexOf("=");
+      if (at <= 0) {
+        throw new UsageError(
+          `--fill takes a fill-in and its value: --fill jam=apricot (got "${each}").`,
+        );
+      }
+      fills[each.slice(0, at).trim()] = each.slice(at + 1).trim();
+    }
+    const batch = stringOption(options, "batch");
+    const variation = {
+      ...(pick ? { picks: pick } : {}),
+      ...(Object.keys(fills).length > 0 ? { fills } : {}),
+      ...(batch ? { label: batch } : {}),
+    };
     return backend.addGroupItem(
       group,
       itemRef("group add", recipe, stringOption(options, "group")),
@@ -301,7 +321,7 @@ const groupAdd: CommandDef<GroupWriteResult> = {
         label: stringOption(options, "label"),
         note: stringOption(options, "note"),
         scale: stringOption(options, "scale"),
-        ...(pick ? { variation: { picks: pick } } : {}),
+        ...(Object.keys(variation).length > 0 ? { variation } : {}),
         force: booleanOption(options, "force"),
       },
     );
@@ -381,8 +401,15 @@ const groupShow: CommandDef<GroupDetail> = {
       /* The multiplier as written, "2" → "×2" (epic 32, D4). */
       const scale = item.scale ? ` ×${item.scale}` : "";
       /* 65k: the row's variation, as its picks. */
-      const picks = Object.values(item.variation?.picks ?? {});
-      const variation = picks.length > 0 ? ` · ${picks.join(" · ")}` : "";
+      const picks = [
+        ...Object.values(item.variation?.picks ?? {}),
+        ...Object.values(item.variation?.fills ?? {}),
+      ];
+      const variation = item.variation?.label
+        ? ` · ${item.variation.label}`
+        : picks.length > 0
+          ? ` · ${picks.join(" + ")}`
+          : "";
       const note = item.note ? `\n      ${item.note}` : "";
       return `  - ${label}${body}${variation}${scale}${note}`;
     });

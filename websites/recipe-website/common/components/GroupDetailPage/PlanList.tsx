@@ -70,12 +70,13 @@ const FOCUS =
 export function recipeHref(
   slug: string,
   scale?: string,
-  pick?: string,
+  /** 65k2: the row's variation query, already encoded (`pick=…&fill=…`). */
+  variation?: string,
 ): string {
   const badge = scaleBadge(scale);
   const query = [
     ...(badge && scale ? [`scale=${encodeURIComponent(scale.trim())}`] : []),
-    ...(pick ? [`pick=${encodeURIComponent(pick)}`] : []),
+    ...(variation ? [variation] : []),
   ];
   return query.length > 0
     ? `/recipe/${slug}?${query.join("&")}`
@@ -359,7 +360,7 @@ function RowBody({
   return (
     <div className="flex min-w-0 flex-col gap-[3px]">
       <Link
-        href={recipeHref(recipe.slug, scale, row.variation?.param)}
+        href={recipeHref(recipe.slug, scale, row.variation?.query)}
         className={cn(
           "font-display text-base leading-[1.375rem] font-semibold tracking-[-0.01em] underline-offset-4 hover:underline",
           FOCUS,

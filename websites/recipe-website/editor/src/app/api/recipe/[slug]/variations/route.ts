@@ -12,7 +12,10 @@
 import { NextResponse } from "next/server";
 import { recipeItems } from "recipe-website-common/controller/data/readRecipeItem";
 import { readVariations } from "recipe-website-common/util/readChoices";
-import { variationsOf } from "recipe-website-common/util/itemVariation";
+import {
+  fillsOf,
+  variationsOf,
+} from "recipe-website-common/util/itemVariation";
 
 export async function GET(
   _request: Request,
@@ -24,8 +27,11 @@ export async function GET(
     if (!recipe) {
       return NextResponse.json({ error: "Recipe not found" }, { status: 404 });
     }
+    const choices = readVariations(recipe);
+    /* 65k2: and its fill-ins, for the row's "Fill in" fields. */
     return NextResponse.json({
-      variations: variationsOf(readVariations(recipe)),
+      variations: variationsOf(choices),
+      fills: fillsOf(choices),
     });
   } catch (error) {
     console.error("Error reading a recipe's variations:", error);

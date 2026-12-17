@@ -107,6 +107,24 @@ describe("scaling-apply", () => {
     expect(patch.recipeYield).toBe(`${tag("4")} servings`);
   });
 
+  it("keeps a line's fill-ins as stored (65k2 review)", async () => {
+    const filled = soup();
+    (filled.ingredients[1] as Record<string, unknown>).fills = [
+      { name: "root", words: "ginger" },
+    ];
+    (filled.ingredients[2] as Record<string, unknown>).fills = [
+      { name: "allium", words: "onion" },
+    ];
+    const { backend, writes } = fakeBackend({ soup: filled });
+    await scalingApply(backend, file, { apply: true });
+    const sent = writes[0].patch.ingredients as Record<string, unknown>[];
+    expect(sent[1]).toEqual({
+      ingredient: "2 inch ginger",
+      fills: [{ name: "root", words: "ginger" }],
+    });
+    expect(sent[2].fills).toEqual([{ name: "allium", words: "onion" }]);
+  });
+
   it("is a dry run unless asked to apply", async () => {
     const { backend, writes } = fakeBackend({ soup: soup() });
     const result = await scalingApply(backend, file);

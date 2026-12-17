@@ -365,6 +365,11 @@ export function AddRecipeToShopping({
     choices && hasVariations(choices.choices) ? choices.path.picks : undefined;
   const picks =
     pathPicks && Object.keys(pathPicks).length > 0 ? pathPicks : undefined;
+  /* 65k2: a plan row's fill-ins, when the page came from the plan. */
+  const fills =
+    choices && Object.keys(choices.fills).length > 0
+      ? choices.fills
+      : undefined;
   /* A zero or negative scale (typed into the scaler) adds nothing: say so. */
   const invalid = multiplier !== undefined && !(multiplier.valueOf() > 0);
   const scale = multiplier && !invalid ? multiplier.toFraction() : undefined;
@@ -376,6 +381,7 @@ export function AddRecipeToShopping({
       {...(createList ? { createList } : {})}
       {...(scale ? { scale } : {})}
       {...(picks ? { picks } : {})}
+      {...(fills ? { fills } : {})}
       invalid={invalid}
     />
   );
@@ -394,6 +400,7 @@ export function AddRecipeToList({
   createList,
   scale,
   picks,
+  fills,
   invalid = false,
   label,
 }: {
@@ -406,6 +413,8 @@ export function AddRecipeToList({
   scale?: string;
   /** 45e: the reader's picks among the recipe's alternatives. */
   picks?: unknown;
+  /** 65k2: the page's fill-ins, from a plan's link. */
+  fills?: Record<string, string>;
   /** A scale the reader typed that adds nothing (zero or below). */
   invalid?: boolean;
   /** The button's words ("Add to list", or "Add ×2 to list", by default). */
@@ -439,6 +448,7 @@ export function AddRecipeToList({
                   recipe,
                   ...(scale ? { scale } : {}),
                   ...(picks ? { picks } : {}),
+                  ...(fills ? { fills } : {}),
                 },
                 target,
               );
