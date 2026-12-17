@@ -49,9 +49,11 @@ export const LOCAL_AGENT_TOOLS = [
  * `test/agentLocal.test.ts` fails past it. Measured on a Wednesday, the
  * longest weekday name (the prompt carries `agentToday()`), with Ollama's
  * function wrappers: 3,500 went one over on 2026-12-02 (57c's Trap), so
- * 3,550 — which still leaves ≥ 5k of the 8,704-token line.
+ * 3,550; then 65k2's `ingredients[].fills` on `recipe_create`'s schema
+ * went 13 over, so 3,600 — which still leaves ≥ 5k (5,104) of the
+ * 8,704-token line.
  */
-export const LOCAL_PROMPT_BUDGET_TOKENS = 3_550;
+export const LOCAL_PROMPT_BUDGET_TOKENS = 3_600;
 
 /** The most `skill-local.md` may come to (the same estimate). */
 export const LOCAL_SKILL_BUDGET_TOKENS = 1_200;

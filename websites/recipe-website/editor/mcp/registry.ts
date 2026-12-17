@@ -1262,8 +1262,8 @@ export function recipeToolDefinitions(
         'take a `scale`, a positive multiplier like "2", "1/2" or "1.5" (a double batch ' +
         "for the week): the group page badges it and links to the recipe scaled. A recipe " +
         "row may take `variation: {picks}`, the option or side it cooks, as the recipe " +
-        'page\'s `?pick=` ("pistachios") or an object, with `fills` for its fill-ins ' +
-        '({"jam": "apricot"}) and a `label`; a pick or fill-in the recipe lacks is refused. Name ' +
+        'page\'s `?pick=` ("pistachios") or an object, with `fills` ({"jam": "apricot"}) ' +
+        "and `label`; one the recipe lacks is refused. Name " +
         "exactly one of `recipe` and `subgroup`. `force` allows a slug that names nothing yet; nothing " +
         "allows a cycle (group_cycle). Renaming or deleting a sub-group later leaves " +
         "this row pointing at the old slug, and the page says so. A whole-day plan's " +
