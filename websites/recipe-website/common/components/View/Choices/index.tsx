@@ -20,7 +20,7 @@ import { ScaledYield } from "../Multiplier";
 import {
   ALL_OPTIONS,
   formatPickParam,
-  hasChoices,
+  hasVariations,
   knownPicks,
   OPTION_TIME_FIELDS,
   parsePickParam,
@@ -59,7 +59,11 @@ interface ChoicesValue {
   choices: Choices;
   picks: Picks;
   path: ShownPath;
-  /** Choose `option` (a slug, or `ALL_OPTIONS`) for the set `setKey`. */
+  /**
+   * Choose `option` (a slug, or `ALL_OPTIONS`) for the set `setKey` — or,
+   * 65k, a side for an "X or Y" line's key; `""` takes a pick off (the
+   * line as written again).
+   */
   choose: (setKey: string, option: string) => void;
 }
 
@@ -137,7 +141,8 @@ export function ChoicesProvider({
   choices: Choices;
   children: ReactNode;
 }) {
-  const active = hasChoices(choices);
+  /* 65k: an "X or Y" line a plan row picked a side of counts too. */
+  const active = hasVariations(choices);
   /*
    * After hydration (U1): the link's pick, else the remembered one, read as
    * an external store whose server snapshot is "" — so the server and the
@@ -158,6 +163,7 @@ export function ChoicesProvider({
   const choose = useCallback(
     (setKey: string, option: string) => {
       const next = { ...picks, [setKey]: option };
+      if (option === "") delete next[setKey];
       setChosen(next);
       writeStoredPicks(localStore(), slug, next);
       writeAddress(choices, next);

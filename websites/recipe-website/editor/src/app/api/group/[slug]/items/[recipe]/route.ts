@@ -18,13 +18,17 @@ export async function DELETE(
 ) {
   try {
     const { slug, recipe } = await params;
-    const kind = new URL(request.url).searchParams.get("kind");
+    const search = new URL(request.url).searchParams;
+    const kind = search.get("kind");
+    /* 65k: `?pick=pistachios` takes only the rows of the recipe picking it. */
+    const pick = search.get("pick");
     const ctx = await requireCurationContext(request);
     return Response.json(
       await removeItem(
         ctx,
         slug,
         kind === "group" ? { group: recipe } : { recipe },
+        pick ? { variation: { picks: pick } } : {},
       ),
     );
   } catch (error) {

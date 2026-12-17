@@ -39,11 +39,16 @@ import { curationContextFor } from "../apiContext";
 import {
   addItem,
   assertNoGroupCycle,
+  checkVariations,
   deleteGroup as deleteGroupAndFeatures,
   getGroup,
   setItems,
 } from "../curation/groups";
-import { GroupCycleError, toErrorObject } from "../curation/errors";
+import {
+  GroupCycleError,
+  ValidationError,
+  toErrorObject,
+} from "../curation/errors";
 import {
   PLAN_CHANGED,
   planItemsKey,
@@ -247,6 +252,32 @@ function planLinkError(formData: FormData): GroupFormState | null {
   return parsed.success ? planLinkFormError(parsed.data.items) : null;
 }
 
+/**
+ * 65k: each recipe row's Variation must be one its recipe has (the
+ * curation seat's `checkVariations`, unforced), as the field error on
+ * Items. `null` when they hold, or there is nothing to check.
+ */
+async function variationError(
+  formData: FormData,
+): Promise<GroupFormState | null> {
+  const parsed = parseGroupFormData(formData);
+  if (!parsed.success || !(await authenticateUser())) return null;
+  if (!parsed.data.items.some((item) => item.variation)) return null;
+  try {
+    await checkVariations(
+      { contentDirectory: getContentDirectory() },
+      parsed.data.items,
+      false,
+    );
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return { message: error.message, errors: { items: [error.message] } };
+    }
+    throw error;
+  }
+  return null;
+}
+
 export async function createGroup(
   prevState: GroupFormState | null,
   formData: FormData,
@@ -254,6 +285,7 @@ export async function createGroup(
   if (formData.get("kind") === "collection") return refuseCollection();
   return (
     planLinkError(formData) ??
+    (await variationError(formData)) ??
     (await groupCycleError(formData)) ??
     groupActions.create(prevState, formData)
   );
@@ -279,6 +311,7 @@ export async function updateGroup(
   }
   return (
     planLinkError(formData) ??
+    (await variationError(formData)) ??
     (await groupCycleError(formData, currentSlug)) ??
     groupActions.update(currentDate, currentSlug, prevState, formData)
   );
