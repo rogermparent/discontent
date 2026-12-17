@@ -415,9 +415,9 @@ export function createLocalBackend({
       await guard();
       return groups.addItem(ctx, group, ref, options);
     },
-    async removeGroupItem(group, ref) {
+    async removeGroupItem(group, ref, options) {
       await guard();
-      return groups.removeItem(ctx, group, ref);
+      return groups.removeItem(ctx, group, ref, options);
     },
     async setGroupItems(group, items, options = {}) {
       await guard();

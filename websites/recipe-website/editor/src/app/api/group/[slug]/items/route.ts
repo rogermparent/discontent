@@ -36,6 +36,7 @@ export async function POST(
       label,
       note,
       scale,
+      variation,
       day,
       meal,
       portions,
@@ -53,6 +54,8 @@ export async function POST(
         label,
         note,
         scale,
+        /* 65k: the row's variation, read against its recipe. */
+        variation,
         /* 58e1 (D10): a day plan's row, checked against the plan's cooks. */
         day,
         meal,

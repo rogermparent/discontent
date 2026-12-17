@@ -52,6 +52,12 @@ export interface ShoppingItem {
    * "for Simple Syrup".
    */
   for?: ShoppingSubRecipe[];
+  /**
+   * 65k: the side of an "X or Y" line this item is (`key:side`): a plan
+   * row's or the recipe page's pick cut the line to "pistachios", and a
+   * refresh from the recipe (52d) reads it on that side again.
+   */
+  pick?: string;
 }
 
 /** One sub-recipe a line was expanded through (38d). */
@@ -82,6 +88,7 @@ export const SHOPPING_ITEM_KEYS = [
   "need",
   "store",
   "for",
+  "pick",
 ] as const satisfies readonly (keyof ShoppingItem)[];
 
 /** Every switch (D2). Everything off is a plain checklist of the raw lines. */
@@ -348,6 +355,13 @@ export function parseShoppingItem(
         : [],
     );
     if (path.length > 0) item.for = path;
+  }
+  if (
+    typeof raw.pick === "string" &&
+    /^[^:\s]+:[^:\s]+$/.test(raw.pick) &&
+    raw.pick.length <= 200
+  ) {
+    item.pick = raw.pick;
   }
   return canonicalShoppingItem(item);
 }

@@ -11,6 +11,7 @@ import type {
 import { cn } from "@discontent/component-library/lib/utils";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import {
+  pathIngredients,
   plainChoices,
   setStartingAt,
   shownPath,
@@ -260,6 +261,8 @@ export function Instructions({
     context?.choices ?? plainChoices(instructions, ingredients.length);
   const path = context?.path ?? shownPath(choices);
   const shownLines = path.lines;
+  /* 65k: a picked side of an "X or Y" line reads alone in "Uses" too. */
+  const pathLines = pathIngredients(ingredients, path);
 
   const items: ReactNode[] = [];
   for (let i = 0; i < instructions.length; i++) {
@@ -278,7 +281,7 @@ export function Instructions({
             shown={path.entries[g]}
             option
             uses={uses?.[g]}
-            ingredients={ingredients}
+            ingredients={pathLines}
             shownLines={shownLines}
           />,
         );
@@ -311,7 +314,7 @@ export function Instructions({
           steps={path.steps[i]}
           shown={path.entries[i]}
           uses={uses?.[i]}
-          ingredients={ingredients}
+          ingredients={pathLines}
           shownLines={shownLines}
         />,
       );
@@ -326,7 +329,7 @@ export function Instructions({
         id={step.id}
         timerKey={step.timerKey}
         uses={shownUses(uses?.[i]?.[0], shownLines)}
-        ingredients={ingredients}
+        ingredients={pathLines}
       />,
     );
   }
