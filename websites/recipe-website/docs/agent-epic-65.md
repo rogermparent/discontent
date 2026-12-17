@@ -13,7 +13,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** code closed 2026-12-17: 65a–65k2 and 65i2 all merged (PRs #37–#41 from Roger's answers on the 63, 60 and 61 confirm pages, then #43–#52 from his later asks, the w03 rerun's misses and the phone app; main `b12e4bac` after #52). Owed: a qwen w03 run in a GPU window, Roger's confirm answers and the Pi deploy (Roger's). The workstation runs `b12e4bac` (health 200, 2026-12-17).
+**Now:** code closed 2026-12-17: 65a–65k2 and 65i2 all merged (PRs #37–#41 from Roger's answers on the 63, 60 and 61 confirm pages, then #43–#52 from his later asks, the w03 rerun's misses and the phone app; main `b12e4bac` after #52). Owed: a qwen w03 run in a GPU window. The workstation and the Pi run `f8ffb02d` (deployed 2026-12-17, health 200), and Roger answered the confirm page the same day: all 94 rows OK, no notes, nothing to change.
 
 ## Context
 
@@ -577,9 +577,7 @@ Run by the orchestrator on Claude only (claude-sonnet-5; the online search on cl
 ## What's owed
 
 - **A qwen w03 run in a GPU window** (the lane never paused, and never beside it).
-- **Roger's confirm answers** for 65h–65k2 (h01–h06, i01–i12, i2-01–i2-08, j01–j06, k01–k05, k2-01–k2-04).
 - **Case y live after 65g2** (re-scored, not re-run), and cases z14 and z15 on a real model beyond pass 1.
-- **The Pi deploy** (Roger's; the workstation already runs `b12e4bac`). 65a's Pi search needs the deploy to show; the Pi has no SearXNG and a Claude key.
 - **A look at the new `/curator` in a real browser**, desktop and phone, with real held calls (the specs run on stand-ins).
 - **The 65c dry run's numbers are on a scratch copy**, not a real plan; the first real plan after deploy is the check.
 - **Imports' Auto and the last pick** (65d's first confirm item) is Roger's call.
@@ -607,4 +605,4 @@ Run by the orchestrator on Claude only (claude-sonnet-5; the online search on cl
 | —   | Close-out: this doc, CLAUDE.md, 62d's pointer                                                      |
 
 - **Gates.** CI was the gate for every phase; the heavy slot was held by other sessions, and no phase ran the full suite locally. Prettier and eslint ran on commit. No phase used a real model or the GPU, and nothing from the content repo is committed here.
-- **Roger's steps:** the Pi deploy, a look at `/curator`, answers on the confirm page.
+- **Roger's steps:** done 2026-12-17 — the Pi deployed (`f8ffb02d`) and the confirm page answered (all 94 rows OK).
