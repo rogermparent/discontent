@@ -23,6 +23,7 @@ import type {
   UploadSpec,
 } from "@discontent/cms/content/types";
 import { updateContent } from "@discontent/cms/content/updateContent";
+import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { exists } from "fs-extra";
 import slugify from "@sindresorhus/slugify";
 import createDefaultGroupSlug from "recipe-website-common/controller/createGroupSlug";
@@ -863,21 +864,34 @@ export async function setItems(
   const parsed = parseInput(z.array(GroupItemInputSchema), rawItems);
   const items = toGroupItems(parsed);
   checkPlanLinks(items);
-  const current = await requireGroup(ctx, slug);
-  if (unchanged && !unchanged(current.items ?? [])) {
-    throw new ValidationError(changedMessage);
-  }
-  const warnings = await checkItems(ctx, slug, items, force);
-  /* 65k: each row's variation, read against its recipe. */
-  const checked = await checkVariations(ctx, items, force);
-  warnings.push(...checked.warnings);
-  return writeItems(
-    ctx,
-    slug,
-    current,
-    checked.items,
-    warnings,
-    `Set items on group: ${slug}`,
+  /*
+   * The read, the `unchanged` guard, the checks and the write in one lock
+   * scope (65j review): a write that lands between the read and the write —
+   * an agent's `group_add_item`, a rename's link rewrite — would otherwise
+   * pass the guard and be overwritten. Re-entrant, so `updateContent`'s own
+   * lock inside `writeItems` nests.
+   */
+  return withWriteLock(
+    ctx.contentDirectory,
+    `set items on group ${slug}`,
+    async () => {
+      const current = await requireGroup(ctx, slug);
+      if (unchanged && !unchanged(current.items ?? [])) {
+        throw new ValidationError(changedMessage);
+      }
+      const warnings = await checkItems(ctx, slug, items, force);
+      /* 65k: each row's variation, read against its recipe. */
+      const checked = await checkVariations(ctx, items, force);
+      warnings.push(...checked.warnings);
+      return writeItems(
+        ctx,
+        slug,
+        current,
+        checked.items,
+        warnings,
+        `Set items on group: ${slug}`,
+      );
+    },
   );
 }
 
@@ -959,20 +973,27 @@ export async function addItem(
     ...(plan.cook !== undefined ? { cook: plan.cook } : {}),
     ...(plan.from !== undefined ? { from: plan.from } : {}),
   }) as GroupItem;
-  const current = await requireGroup(ctx, slug);
-  checkPlanLinks([...(current.items ?? []), item]);
-  const warnings = await checkItems(ctx, slug, [item], force);
-  /* 65k: the row's variation, read against its recipe. */
-  const checked = await checkVariations(ctx, [item], force);
-  warnings.push(...checked.warnings);
-  const next = [...(current.items ?? []), ...checked.items];
-  return writeItems(
-    ctx,
-    slug,
-    current,
-    next,
-    warnings,
-    `Add ${describeRef(ref)} to group: ${slug}`,
+  /* Read and write in one lock scope, as `setItems` (65j review). */
+  return withWriteLock(
+    ctx.contentDirectory,
+    `add to group ${slug}`,
+    async () => {
+      const current = await requireGroup(ctx, slug);
+      checkPlanLinks([...(current.items ?? []), item]);
+      const warnings = await checkItems(ctx, slug, [item], force);
+      /* 65k: the row's variation, read against its recipe. */
+      const checked = await checkVariations(ctx, [item], force);
+      warnings.push(...checked.warnings);
+      const next = [...(current.items ?? []), ...checked.items];
+      return writeItems(
+        ctx,
+        slug,
+        current,
+        next,
+        warnings,
+        `Add ${describeRef(ref)} to group: ${slug}`,
+      );
+    },
   );
 }
 

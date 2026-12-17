@@ -14,6 +14,7 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import { SearchPageWrapper } from "recipe-website-common/components/SearchForm/SearchPageWrapper";
 import { useSearch } from "recipe-website-common/components/SearchForm/SearchContext";
+import type { SelectToGroup } from "recipe-website-common/components/SearchForm/SearchSelect";
 import type { PaletteAskAnswer } from "recipe-website-common/components/CommandPalette/askSlot";
 import { postAsk, useOpenAsk } from "./askClient";
 
@@ -23,9 +24,12 @@ import { postAsk, useOpenAsk } from "./askClient";
  * to `/api/ask` and opens the page it fills in ("Opening What can I make:
  * drinks with lime"); the toggle off is the search field again, as it was.
  */
-export function SearchWithAsk() {
+export function SearchWithAsk({ select }: { select?: SelectToGroup } = {}) {
   return (
-    <SearchPageWrapper field={(input) => <AskableField input={input} />} />
+    <SearchPageWrapper
+      field={(input) => <AskableField input={input} />}
+      select={select}
+    />
   );
 }
 
