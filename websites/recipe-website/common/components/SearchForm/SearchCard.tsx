@@ -1,6 +1,12 @@
 "use client";
 
-import { useRef, type MouseEvent, type PointerEvent } from "react";
+import {
+  Suspense,
+  lazy,
+  useRef,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
 import { cn } from "@discontent/component-library/lib/utils";
 import { MassagedRecipeEntry } from "../../controller/data/read";
 import type { FacetModel } from "../../util/facets";
@@ -14,11 +20,10 @@ import {
   recipeCardImageClassName,
 } from "../List/shared";
 import { recipeMeta, whyMatch } from "./searchView";
-import {
-  SELECT_SLUG_ATTR,
-  SelectCheck,
-  useSearchSelect,
-} from "./searchSelectContext";
+import { SELECT_SLUG_ATTR, useSearchSelect } from "./searchSelectContext";
+
+/* 65j: only a page in Select mode loads the checkbox. */
+const SelectCheck = lazy(() => import("./SelectCheck"));
 
 /** How long a touch holds before it starts selecting (65j). */
 const LONG_PRESS_MS = 500;
@@ -200,11 +205,13 @@ export function SearchCard({
     >
       {card}
       {active && (
-        <SelectCheck
-          name={name}
-          checked={picked}
-          onToggle={() => select.toggle(slug)}
-        />
+        <Suspense fallback={null}>
+          <SelectCheck
+            name={name}
+            checked={picked}
+            onToggle={() => select.toggle(slug)}
+          />
+        </Suspense>
       )}
     </div>
   );

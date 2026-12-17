@@ -35,6 +35,19 @@ describe("65j selection in the URL hash", () => {
     ).toEqual(["a", "c-2"]);
   });
 
+  it("reads at most 500 parts and no slug past 200 characters", () => {
+    const many = Array.from({ length: 600 }, (_, i) => `r${i}`);
+    const read = parseSelectHash(`#select=${many.join(",")}`).slugs;
+    expect(read).toHaveLength(500);
+    expect(read.at(-1)).toBe("r499");
+    const long = "a".repeat(201);
+    expect(
+      parseSelectHash(`#select=${"a".repeat(200)},${long},b`).slugs,
+    ).toEqual(["a".repeat(200), "b"]);
+    /* Repeats count once, in first-seen order. */
+    expect(parseSelectHash("#select=b,a,b,a").slugs).toEqual(["b", "a"]);
+  });
+
   it("writes nothing when off, and round-trips when on", () => {
     expect(formatSelectHash({ active: false, slugs: ["a"] })).toBe("");
     expect(formatSelectHash({ active: true, slugs: [] })).toBe("#select");

@@ -8,6 +8,11 @@
 /** The hash key: `#select` is Select on with nothing picked, `#select=a,b` two picks. */
 const KEY = "select";
 
+/** The most picks a hash is read for (the rest are left off). */
+export const MAX_HASH_PARTS = 500;
+/** The longest slug a hash may name. */
+export const MAX_SLUG_LENGTH = 200;
+
 export interface SelectHash {
   active: boolean;
   slugs: string[];
@@ -24,18 +29,21 @@ export function parseSelectHash(hash: string): SelectHash {
     return { active: false, slugs: [] };
   }
   const list = body.slice(KEY.length + 1);
-  const slugs: string[] = [];
-  for (const part of list.split(",")) {
+  /* Bounded: a hand-made hash can't make the page parse a novel. */
+  const seen = new Set<string>();
+  for (const part of list.split(",", MAX_HASH_PARTS)) {
+    if (part.length > MAX_SLUG_LENGTH * 3) continue;
     let slug: string;
     try {
       slug = decodeURIComponent(part).trim();
     } catch {
       continue;
     }
-    if (/^[a-z0-9][a-z0-9-]*$/.test(slug) && !slugs.includes(slug)) {
-      slugs.push(slug);
+    if (slug.length <= MAX_SLUG_LENGTH && /^[a-z0-9][a-z0-9-]*$/.test(slug)) {
+      seen.add(slug);
     }
   }
+  const slugs = [...seen];
   return { active: true, slugs };
 }
 

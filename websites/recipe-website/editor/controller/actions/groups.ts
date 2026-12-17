@@ -453,8 +453,9 @@ export async function addRecipeToGroup(
  * `/search`'s "Add to a group" (65j): the picked recipes appended to the
  * group in the order given, each recipe the group already names skipped and
  * counted — one commit through the curation seat's `setItems`, the write the
- * plan page's Save makes, checked against the rows it read so a write that
- * landed in between is never undone. Forced as Save is (a row already
+ * plan page's Save makes, checked under the write lock against the rows it
+ * read: when another write changed the group since, nothing is written and
+ * the answer says to try again. Forced as Save is (a row already
  * dangling is a state the group was in), so the new recipes are checked here
  * first: a recipe the page showed may have been deleted since.
  */

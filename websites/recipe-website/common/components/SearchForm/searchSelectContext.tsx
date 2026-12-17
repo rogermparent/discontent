@@ -9,8 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
-import { CheckIcon, ListChecks } from "lucide-react";
+import { ListChecks } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
   formatSelectHash,
@@ -21,9 +20,9 @@ import {
 /**
  * `/search`'s Select mode (65j), the small half every card and the results
  * header need: the context a card reads, the selection's state in the URL
- * hash, the header's toggle and a card's checkbox. The bar and its dialog
- * (`SearchSelect.tsx`) load only when Select is on, so a page without it —
- * the reader export — never loads them.
+ * hash and the header's toggle. A card's checkbox (`SelectCheck.tsx`), the
+ * bar and its dialog (`SearchSelect.tsx`) load only when Select is on, so a
+ * page without it — the reader export — never loads them.
  */
 
 /** What a result card needs to know (`SearchCard`). */
@@ -112,38 +111,5 @@ export function SelectToggle({
       <ListChecks aria-hidden />
       Select
     </Button>
-  );
-}
-
-/**
- * A card's checkbox (Radix, as the site's `Checkbox`), drawn 24 px inside a
- * 44 px target over the picture's corner. Its name is the recipe's.
- */
-export function SelectCheck({
-  name,
-  checked,
-  onToggle,
-}: {
-  name: string;
-  checked: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <CheckboxPrimitive.Root
-      checked={checked}
-      onCheckedChange={onToggle}
-      aria-label={`Select ${name}`}
-      data-testid="search-select-check"
-      className="group/check absolute left-1 top-1 z-10 flex size-11 items-center justify-center rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-    >
-      <span
-        aria-hidden
-        className="flex size-6 items-center justify-center rounded-[5px] border-2 border-muted-foreground bg-card text-primary-foreground shadow-sm group-data-[state=checked]/check:border-primary group-data-[state=checked]/check:bg-primary"
-      >
-        <CheckboxPrimitive.Indicator>
-          <CheckIcon className="size-4" strokeWidth={3} />
-        </CheckboxPrimitive.Indicator>
-      </span>
-    </CheckboxPrimitive.Root>
   );
 }
