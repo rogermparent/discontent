@@ -21,6 +21,7 @@ export default function NewRecipeWorkspace({
   initialJob,
   initialImportUrl,
   fromBatch,
+  sharedText,
   tagPicker,
   terms,
   llmModel,
@@ -31,6 +32,8 @@ export default function NewRecipeWorkspace({
 }: {
   /** `/new-recipe?batch=<id>&link=<n>` (62m): a batch's held link. */
   fromBatch?: FromBatch;
+  /** `/new-recipe?shared=<words>` (65h): a share to the app with no link. */
+  sharedText?: string;
   initialState: RecipeActionState | null;
   /** `/new-recipe?job=<id>` (37c): the form import to reopen or follow. */
   initialJob?: string;
@@ -56,6 +59,7 @@ export default function NewRecipeWorkspace({
         initialJob={initialJob}
         initialImportUrl={initialImportUrl}
         fromBatch={fromBatch}
+        sharedText={sharedText}
         tagPicker={tagPicker}
         terms={terms}
         llmModel={llmModel}

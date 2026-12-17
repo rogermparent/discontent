@@ -28,6 +28,7 @@ import { MultiplierInput } from "../Multiplier";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import { StepText, TimerAnnouncer, TimerTray } from "../Timers";
 import { ChoicePicker, useChoices } from "../Choices";
+import { useScreenWakeLock } from "../WakeLock";
 import {
   cookPicks,
   hasChoices,
@@ -168,50 +169,6 @@ const markdownComponents = { Multiplyable };
  * floury thumb, nudged down to sit on the first line of the big type.
  */
 const focusCheckboxClassName = "mt-1 size-7 sm:mt-1.5 [&_svg]:size-5";
-
-/** Hold the screen awake while mounted; answer whether a lock is held. */
-function useScreenWakeLock(): boolean {
-  const [held, setHeld] = useState(false);
-  useEffect(() => {
-    if (typeof navigator === "undefined" || !("wakeLock" in navigator)) {
-      return;
-    }
-    let sentinel: WakeLockSentinel | null = null;
-    let active = true;
-
-    const acquire = async () => {
-      try {
-        const next = await navigator.wakeLock.request("screen");
-        if (!active) {
-          await next.release();
-          return;
-        }
-        sentinel = next;
-        setHeld(true);
-        next.addEventListener("release", () => {
-          if (sentinel === next) setHeld(false);
-        });
-      } catch {
-        /* Denied (battery saver, no user gesture): the view still works. */
-        setHeld(false);
-      }
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") void acquire();
-    };
-
-    void acquire();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      active = false;
-      document.removeEventListener("visibilitychange", onVisibility);
-      const current = sentinel;
-      sentinel = null;
-      void current?.release().catch(() => {});
-    };
-  }, []);
-  return held;
-}
 
 /** One ingredient line as a checklist row, in the view's big type. */
 function IngredientCheck({

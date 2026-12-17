@@ -18,6 +18,7 @@ import { readImportModelSetting } from "recipe-editor/controller/llm/importModel
 import { visionConfig } from "recipe-editor/controller/llm/vision";
 import { PageMain } from "recipe-website-common/components/PageLayout";
 import type { RecipeActionState } from "./common";
+import { capShared } from "@/pwa/shareTarget";
 
 /** The form kinds whose result fills this page (37c). */
 const FORM_KINDS = new Set(["form-url", "form-text", "form-photo"]);
@@ -30,17 +31,22 @@ function single(value: string | string[] | undefined): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** Where sign-in comes back to: the same `?job=`, `?batch=` or `?import=`. */
+/**
+ * Where sign-in comes back to: the same `?job=`, `?batch=`, `?import=` or
+ * (65h, a share with no link) `?shared=`.
+ */
 function returnTo(
   job?: string,
   importURL?: string,
   batch?: { id: string; link: string },
+  shared?: string,
 ): string {
   if (job) return `/new-recipe?job=${encodeURIComponent(job)}`;
   if (batch) {
     return `/new-recipe?batch=${encodeURIComponent(batch.id)}&link=${encodeURIComponent(batch.link)}`;
   }
   if (importURL) return `/new-recipe?import=${encodeURIComponent(importURL)}`;
+  if (shared) return `/new-recipe?shared=${encodeURIComponent(shared)}`;
   return "/new-recipe";
 }
 
@@ -52,6 +58,7 @@ export default async function NewRecipe({
     job?: string | string[];
     batch?: string | string[];
     link?: string | string[];
+    shared?: string | string[];
   }>;
 }) {
   const params = await searchParams;
@@ -59,11 +66,16 @@ export default async function NewRecipe({
   const jobParam = single(params.job);
   const batchParam = single(params.batch);
   const linkParam = single(params.link);
+  /* 65h: what a share to the app carried when it had no link (`/share`). */
+  const shared = single(params.shared);
+  const sharedParam = shared === undefined ? undefined : capShared(shared);
   const fromBatchParams =
     batchParam && linkParam ? { id: batchParam, link: linkParam } : undefined;
   const user = await auth();
   if (!user) {
-    return redirectToLogin(returnTo(jobParam, importURL, fromBatchParams));
+    return redirectToLogin(
+      returnTo(jobParam, importURL, fromBatchParams, sharedParam),
+    );
   }
 
   /*
@@ -74,6 +86,12 @@ export default async function NewRecipe({
    */
   const initialImportUrl =
     importURL && !jobParam ? importURL.trim() || undefined : undefined;
+  /* 65h: a share with no link — shown above Start from, in Text when a
+   * model can read it; a GET reads nothing either way. */
+  const sharedText =
+    sharedParam && !jobParam && !importURL && !fromBatchParams
+      ? sharedParam.trim() || undefined
+      : undefined;
 
   /*
    * `?job=<id>` (37c, D7): reopen a form import — its result fills the form
@@ -171,6 +189,7 @@ export default async function NewRecipe({
             : undefined)
         }
         fromBatch={fromBatch}
+        sharedText={sharedText}
         tagPicker={tagPicker}
         terms={vocabulary.map(({ slug, label }) => ({ slug, label }))}
         llmModel={anyReader}

@@ -140,4 +140,31 @@ test.describe("Installable app (64a)", () => {
       expect(response.headers()["content-type"], href!).toContain(type);
     }
   });
+
+  /*
+   * 65h: sharing a link from another app lists the editor, and opens its
+   * `/share` route with the share's words — a GET that redirects to the
+   * import (`pwa-share-wake-badge.spec`).
+   */
+  test("the manifest names a share target: a GET to /share", async ({
+    request,
+  }) => {
+    const manifest = await (await request.get("/manifest.webmanifest")).json();
+    expect(manifest.share_target).toEqual({
+      action: "/share",
+      method: "GET",
+      params: { title: "title", text: "text", url: "url" },
+    });
+    /* The app itself did not move (installed copies keep their own). */
+    expect(manifest).toMatchObject({ id: "/", start_url: "/", scope: "/" });
+    /* The action answers without signing in, sending the link on. */
+    const shared = await request.get(
+      `/share?text=${encodeURIComponent("See https://cook.example/a")}`,
+      { maxRedirects: 0 },
+    );
+    expect(shared.status()).toBe(303);
+    expect(shared.headers()["location"]).toBe(
+      `/new-recipe?import=${encodeURIComponent("https://cook.example/a")}`,
+    );
+  });
 });
