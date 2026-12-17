@@ -1871,6 +1871,88 @@ describe("import tooling as a process (26b)", () => {
   );
 
   it(
+    "ready proposes groups from the steps, step uses and times, and writes nothing (65i)",
+    async () => {
+      const draftPath = join(scratch, "ready-tart.json");
+      await writeFile(
+        draftPath,
+        JSON.stringify({
+          name: "Two Part Tart",
+          slug: "two-part-tart",
+          ingredients: [
+            "1 cup flour",
+            "1/2 cup butter",
+            "2 eggs",
+            "1/2 cup sugar",
+          ],
+          instructions: [
+            "Make the crust: rub the butter into the flour. Bake 10 minutes.",
+            "Make the filling: whisk the eggs and sugar, everything together.",
+            "Pour into the crust and bake 25 minutes.",
+          ],
+        }),
+      );
+      expect(
+        (await run(["create", "--file", draftPath, "--json"])).exitCode,
+      ).toBe(0);
+      const before = await commitCount();
+      const model = {
+        RECIPE_LLM_URL: `${origin}/multi`,
+        RECIPE_LLM_MODEL: "qwen3:8b",
+      };
+      const patchPath = join(scratch, "ready-patch.json");
+      const dry = await run(
+        ["ready", "two-part-tart", "--out", patchPath, "--json"],
+        model,
+      );
+      expect(dry.exitCode).toBe(0);
+      const result = JSON.parse(dry.stdout);
+      /* Code read the parts the steps open: no model for the groups. */
+      expect(result.groups).toMatchObject({
+        status: "done",
+        groups: { how: "steps" },
+      });
+      expect(result.patch.ingredients).toEqual([
+        { ingredient: "Crust:", type: "heading" },
+        { ingredient: expect.stringContaining("flour") },
+        { ingredient: expect.stringContaining("butter") },
+        { ingredient: "Filling:", type: "heading" },
+        { ingredient: expect.stringContaining("eggs") },
+        { ingredient: expect.stringContaining("sugar") },
+      ]);
+      expect(
+        result.patch.instructions.map((entry: { name: string }) => entry.name),
+      ).toEqual(["Crust", "Filling"]);
+      /* The stand-in's estimate (45b) for both empty times. */
+      expect(result.patch).toMatchObject({ prepTime: 20, cookTime: 17 });
+      expect(result.times.status).toBe("done");
+      expect(result.cookView.after).toMatchObject({ groups: 2, timers: 2 });
+      /* Written nowhere: no commit, the stored recipe as it was. */
+      expect(await commitCount()).toBe(before);
+      const shown = JSON.parse(
+        (await run(["show", "two-part-tart", "--json"])).stdout,
+      );
+      expect(shown.recipe.instructions).toHaveLength(3);
+      expect(JSON.parse(await readFile(patchPath, "utf8"))).toEqual(
+        result.patch,
+      );
+
+      const text = await run(["ready", "two-part-tart"], model);
+      expect(text.exitCode).toBe(0);
+      expect(text.stdout).toContain(
+        "groups (done): Grouped by the recipe's own steps, by code: steps — Crust, Filling; ingredients — Crust, Filling.",
+      );
+      expect(text.stdout).toContain("  Crust: 1 step, 2 ingredient lines");
+      expect(text.stdout).toMatch(
+        /cook view now: no groups, \d of 3 steps knows? (?:its|their) ingredients, 2 timers/,
+      );
+      expect(text.stdout).toContain("patch — not written");
+      expect(await commitCount()).toBe(before);
+    },
+    TIMEOUT * 4,
+  );
+
+  it(
     "sets an image from a file and clears it, one commit each",
     async () => {
       const picture = join(scratch, "new photo.jpg");
