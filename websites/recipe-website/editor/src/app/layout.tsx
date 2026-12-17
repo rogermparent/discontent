@@ -76,9 +76,9 @@ export default async function RootLayout({
        * exists (`curatorSetup`, the page's own rule; else a 404). */
       ownerAction={curator ? <CuratorNavLink /> : undefined}
     >
-      {/* 65h: the installed app's icon badge — what waits on you, or
-          cleared signed out. */}
-      <AppBadge signedIn={isOwner} />
+      {/* 65h: the installed app's icon badge — what waits on you, where
+          the curator is set up; cleared signed out (or without one). */}
+      <AppBadge signedIn={curator} />
       {/* "Filled in from" over a page Ask opened (`?ask=`). */}
       <Suspense fallback={null}>
         <AskBanner />

@@ -252,6 +252,11 @@ export async function RecipeView({
                       <div className="flex flex-row items-start justify-between mt-4 mb-6">
                         <h1 className="text-3xl font-bold mr-4">{name}</h1>
                         <div className="flex flex-row items-center gap-2 print:hidden">
+                          {/* 65h: the screen stays on while cooking from
+                              the page, where the browser can. First in the
+                              row: it appears after hydration, and Cook view
+                              and the bookmark must not move under a tap. */}
+                          <KeepScreenOnToggle />
                           <FocusViewButton
                             name={name}
                             slug={slug}
@@ -262,9 +267,6 @@ export async function RecipeView({
                             uses={stepLines}
                             notes={notes}
                           />
-                          {/* 65h: the screen stays on while cooking from
-                              the page, where the browser can. */}
-                          <KeepScreenOnToggle />
                           <BookmarkButton
                             recipe={{ slug, date, name, image }}
                           />

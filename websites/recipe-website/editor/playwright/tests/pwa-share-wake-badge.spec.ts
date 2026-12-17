@@ -99,6 +99,17 @@ const badgeLog = (page: Page) =>
       (window as unknown as { __badgeLog: (number | "clear")[] }).__badgeLog,
   );
 
+/*
+ * A test model on or off: the curator (and so the badge and the homepage's
+ * curator parts) is offered only with one set up. Nothing is asked of it.
+ */
+const testModel = (page: Page, on: boolean) =>
+  page.request.get(
+    on
+      ? `/settings/test-llm?url=${encodeURIComponent("http://127.0.0.1:9")}`
+      : "/settings/test-llm",
+  );
+
 test.describe("The installed app on a phone (65h)", () => {
   test.beforeEach(async ({ resetData }) => {
     await resetData("three-recipes");
@@ -225,7 +236,7 @@ test.describe("The installed app on a phone (65h)", () => {
     ).toHaveCount(0);
   });
 
-  test("the app's icon badge shows the waiting count, and clears at 0 and signed out", async ({
+  test("the app's icon badge shows the waiting count, and clears at 0, signed out and without a curator", async ({
     page,
   }) => {
     await stubBadging(page);
@@ -241,20 +252,33 @@ test.describe("The installed app on a phone (65h)", () => {
     await expect.poll(() => badgeLog(page)).toContain("clear");
     expect(reads).toBe(0);
 
+    /* Signed in with no curator set up: still nothing asked (review). */
     await signIn(page);
     await expect(
       page.getByRole("button", { name: "Sign Out", exact: true }),
     ).toBeVisible();
-    await expect.poll(() => badgeLog(page)).toContain(3);
+    await page.reload();
+    await expect.poll(() => badgeLog(page)).toContain("clear");
+    expect(reads).toBe(0);
 
-    /* A decision on /curator reads it again: none left, the badge clears. */
-    pending = 0;
-    const before = reads;
-    await page.evaluate(() =>
-      window.dispatchEvent(new Event("curator-decided")),
-    );
-    await expect.poll(() => reads).toBeGreaterThan(before);
-    await expect.poll(async () => (await badgeLog(page)).at(-1)).toBe("clear");
+    expect((await testModel(page, true)).ok()).toBe(true);
+    try {
+      await page.reload();
+      await expect.poll(() => badgeLog(page)).toContain(3);
+
+      /* A decision on /curator reads it again: none left, the badge clears. */
+      pending = 0;
+      const before = reads;
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event("curator-decided")),
+      );
+      await expect.poll(() => reads).toBeGreaterThan(before);
+      await expect
+        .poll(async () => (await badgeLog(page)).at(-1))
+        .toBe("clear");
+    } finally {
+      await testModel(page, false);
+    }
   });
 
   /*
@@ -263,12 +287,7 @@ test.describe("The installed app on a phone (65h)", () => {
    * nothing is asked of it.
    */
   test("the homepage's Waiting on you says how many wait", async ({ page }) => {
-    const model = (on: boolean) =>
-      page.request.get(
-        on
-          ? `/settings/test-llm?url=${encodeURIComponent("http://127.0.0.1:9")}`
-          : "/settings/test-llm",
-      );
+    const model = (on: boolean) => testModel(page, on);
     expect((await model(true)).ok()).toBe(true);
     try {
       await page.route("**/api/agent/waiting/count", (route) =>

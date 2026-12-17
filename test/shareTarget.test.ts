@@ -10,7 +10,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  SHARED_TEXT_MAX,
+  SHARED_ENCODED_MAX,
+  capShared,
   firstHttpUrl,
   shareDestination,
   sharedLink,
@@ -100,11 +101,42 @@ describe("shareDestination (65h)", () => {
 
   it("keeps the words short enough for an address", () => {
     expect(
-      sharedWords({ text: "a".repeat(SHARED_TEXT_MAX + 50) }),
-    ).toHaveLength(SHARED_TEXT_MAX);
+      sharedWords({ text: "a".repeat(SHARED_ENCODED_MAX + 50) }),
+    ).toHaveLength(SHARED_ENCODED_MAX);
     /* The title said once when the text already holds it. */
     expect(sharedWords({ title: "Soup", text: "Soup: 2 cups stock" })).toBe(
       "Soup: 2 cups stock",
+    );
+  });
+
+  it("never cuts an emoji in half (review: a URIError, a 500)", () => {
+    /* The cut falls inside the pair: 1,999 encoded, then 12 for the emoji. */
+    const text = "a".repeat(SHARED_ENCODED_MAX - 1) + "😀 more";
+    const capped = capShared(text);
+    expect(capped).toBe("a".repeat(SHARED_ENCODED_MAX - 1));
+    expect(() => encodeURIComponent(capped)).not.toThrow();
+    expect(() => shareDestination({ text })).not.toThrow();
+    /* An emoji that fits is kept whole; a lone surrogate is dropped. */
+    expect(capShared("soup 😀")).toBe("soup 😀");
+    expect(capShared("soup \ud83d")).toBe("soup ");
+    const route = shareRoute(
+      new Request(`http://editor/share?text=${encodeURIComponent(text)}`),
+    );
+    expect(route.status).toBe(303);
+  });
+
+  it("caps the encoded length, so the signed-out return fits a request (review: a 431)", () => {
+    /* 4,000 accented characters: 24,000 encoded before the cap. */
+    const words = sharedWords({ text: "é".repeat(4000) });
+    expect(encodeURIComponent(words).length).toBeLessThanOrEqual(
+      SHARED_ENCODED_MAX,
+    );
+    const destination = shareDestination({ text: "é".repeat(4000) });
+    /* `/login`'s callback carries the address encoded once more. */
+    const login = `/login?redirectTo=${encodeURIComponent(destination)}`;
+    expect(login.length).toBeLessThan(8 * 1024);
+    expect(capShared("😀".repeat(1000))).toHaveLength(
+      Math.floor(SHARED_ENCODED_MAX / 12) * 2,
     );
   });
 });

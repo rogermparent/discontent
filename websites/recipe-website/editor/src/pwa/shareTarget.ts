@@ -22,10 +22,34 @@ export interface SharedParams {
 export const SHARE_TARGET_PATH = "/share";
 
 /**
- * The most of a shared text carried to the import page — a URL's length
- * stays well inside what the server reads in a request line.
+ * The most of a shared text carried to the import page, as its encoded
+ * length in the address (`encodeURIComponent`), not its characters: 4,000
+ * accented or emoji characters encode to ~36 KB, and a signed-out share's
+ * `/login` callback encodes the address once more — past Node's 16 KiB
+ * request-header limit (a 431). 2,000 encoded stays well inside it twice.
  */
-export const SHARED_TEXT_MAX = 4000;
+export const SHARED_ENCODED_MAX = 2000;
+
+/**
+ * `text` cut to at most `max` encoded characters, whole code points only:
+ * a cut through an emoji's surrogate pair would leave half of it, which
+ * `encodeURIComponent` refuses (a URIError, a 500). A lone surrogate the
+ * text came with is dropped too.
+ */
+export function capShared(text: string, max = SHARED_ENCODED_MAX): string {
+  let out = "";
+  let length = 0;
+  for (const point of text) {
+    const code = point.codePointAt(0)!;
+    /* A lone surrogate (a pair is one code point here). */
+    if (code >= 0xd800 && code <= 0xdfff) continue;
+    const encoded = encodeURIComponent(point).length;
+    if (length + encoded > max) break;
+    out += point;
+    length += encoded;
+  }
+  return out;
+}
 
 /* A URL's run in text: up to whitespace, quotes or angle brackets. */
 const URL_IN_TEXT = /https?:\/\/[^\s<>"'`]+/gi;
@@ -97,9 +121,7 @@ export function sharedWords(params: SharedParams): string {
     title && text && !text.includes(title)
       ? `${title}\n\n${text}`
       : text || title;
-  return words.length > SHARED_TEXT_MAX
-    ? words.slice(0, SHARED_TEXT_MAX)
-    : words;
+  return capShared(words);
 }
 
 /**

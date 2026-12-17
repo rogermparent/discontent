@@ -24,11 +24,11 @@ export function useScreenWakeLock(enabled = true): boolean {
       return;
     }
     let sentinel: WakeLockSentinel | null = null;
+    /* A request on its way: a second one would leak the first's lock. */
+    let pending: Promise<void> | null = null;
     let active = true;
 
-    const acquire = async () => {
-      /* Still held (a show with no hide before it): nothing to ask. */
-      if (sentinel && !sentinel.released) return;
+    const request = async () => {
       try {
         const next = await navigator.wakeLock.request("screen");
         if (!active) {
@@ -45,11 +45,18 @@ export function useScreenWakeLock(enabled = true): boolean {
         setHeld(false);
       }
     };
+    const acquire = () => {
+      /* Asked already, or still held (a show with no hide before it). */
+      if (pending || (sentinel && !sentinel.released)) return;
+      pending = request().finally(() => {
+        pending = null;
+      });
+    };
     const onVisibility = () => {
-      if (document.visibilityState === "visible") void acquire();
+      if (document.visibilityState === "visible") acquire();
     };
 
-    void acquire();
+    acquire();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;

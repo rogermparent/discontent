@@ -18,7 +18,7 @@ import { readImportModelSetting } from "recipe-editor/controller/llm/importModel
 import { visionConfig } from "recipe-editor/controller/llm/vision";
 import { PageMain } from "recipe-website-common/components/PageLayout";
 import type { RecipeActionState } from "./common";
-import { SHARED_TEXT_MAX } from "@/pwa/shareTarget";
+import { capShared } from "@/pwa/shareTarget";
 
 /** The form kinds whose result fills this page (37c). */
 const FORM_KINDS = new Set(["form-url", "form-text", "form-photo"]);
@@ -67,7 +67,8 @@ export default async function NewRecipe({
   const batchParam = single(params.batch);
   const linkParam = single(params.link);
   /* 65h: what a share to the app carried when it had no link (`/share`). */
-  const sharedParam = single(params.shared)?.slice(0, SHARED_TEXT_MAX);
+  const shared = single(params.shared);
+  const sharedParam = shared === undefined ? undefined : capShared(shared);
   const fromBatchParams =
     batchParam && linkParam ? { id: batchParam, link: linkParam } : undefined;
   const user = await auth();
