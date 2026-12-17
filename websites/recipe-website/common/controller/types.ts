@@ -4,6 +4,7 @@ import type {
   TermIndexValue,
 } from "@discontent/cms/taxonomies/termContentType";
 import type { PageNutrition } from "../util/pageNutrition";
+import type { IngredientFill } from "../util/fills";
 
 export type Ingredient = {
   ingredient: string;
@@ -16,6 +17,13 @@ export type Ingredient = {
    * when it is chosen, skipped when another is. Absent everywhere else.
    */
   choice?: string;
+  /**
+   * 65k2: the line's fill-ins — named blanks a plan row fills in, each by
+   * its default words as the line has them (`util/fills.ts`):
+   * `[{name: "jam", words: "raspberry"}]`. The text itself stays as
+   * written, so a reader that knows nothing of fills reads the default.
+   */
+  fills?: IngredientFill[];
 };
 
 export interface Instruction {
@@ -391,6 +399,16 @@ export type GroupItem = WithItemText<GroupItemRef>;
 export interface ItemVariation {
   /** Set or line key → option or side slug, as the recipe page's `?pick=`. */
   picks?: Record<string, string>;
+  /**
+   * 65k2: fill-in key → this row's value (`{jam: "apricot"}`), as the
+   * recipe page's `?fill=`. Typed per row; "Split by" never makes them.
+   */
+  fills?: Record<string, string>;
+  /**
+   * 65k2: the batch's own name ("almond + raspberry"). Absent: its picks'
+   * and fills' words joined (`defaultVariationLabel`).
+   */
+  label?: string;
 }
 
 /**

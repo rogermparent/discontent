@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Badge } from "@discontent/component-library/components/ui/badge";
 import { tagSearchHref } from "../SearchForm/queryLanguage";
 import { formatTotalTime } from "../../util/planPage";
@@ -71,18 +71,24 @@ export function RecipeCardLink({
   children,
   className = "",
   onClick,
+  ...rest
 }: {
   href: string;
   children: ReactNode;
   className?: string;
   /** Fires before navigation — search uses it to record the committed query. */
-  onClick?: () => void;
-}) {
+  onClick?: ComponentProps<typeof Link>["onClick"];
+} & Omit<
+  ComponentProps<typeof Link>,
+  "href" | "children" | "className" | "onClick"
+>) {
+  /* `rest`: 65j's Select mode (pointer handlers, `tabIndex`); none elsewhere. */
   return (
     <Link
       href={href}
       onClick={onClick}
       className={`block group flex flex-col flex-nowrap ${className}`}
+      {...rest}
     >
       {children}
     </Link>

@@ -18,6 +18,7 @@
  * ids it always had — so old data reads exactly as before.
  */
 import slugify from "@sindresorhus/slugify";
+import { applyLineFills, type FillDef, type Fills } from "./fills";
 
 /** The pick that shows every option of a set, stacked (G3). */
 export const ALL_OPTIONS = "all";
@@ -127,6 +128,8 @@ export interface Choices {
    * (`readVariations`); absent everywhere that never picks a side.
    */
   lines?: LineChoice[];
+  /** 65k2: the recipe's fill-ins (`readFills`), when the server read them. */
+  fills?: FillDef[];
   /** Steps per instruction entry: a group's count, or 1 for a bare step. */
   entrySteps: number[];
   /** How many ingredient lines the recipe has (headings included). */
@@ -465,6 +468,8 @@ export interface ShownPath {
    * line is picked.
    */
   texts?: Record<number, string>;
+  /** 65k2: the lines a fill-in's value changed (a plan row's `?fill=`). */
+  filled?: number[];
 }
 
 /**
@@ -517,7 +522,11 @@ function optionKeys(choices: Choices): Map<ChoiceOption, string> {
  * with the numbers it would have; after an "All" set the count goes on from
  * the default option (G2).
  */
-export function shownPath(choices: Choices, picks?: Picks): ShownPath {
+export function shownPath(
+  choices: Choices,
+  picks?: Picks,
+  fills?: Fills,
+): ShownPath {
   const resolved = resolvePicks(choices, picks);
   const owners = entryOwners(choices);
   const keys = optionKeys(choices);
@@ -605,6 +614,22 @@ export function shownPath(choices: Choices, picks?: Picks): ShownPath {
     if (at < 0) continue;
     for (const each of line.lines) texts[each.line] = each.texts[at];
   }
+  /* 65k2: a filled blank's value in place of its default (on the side). */
+  const filled: number[] = [];
+  if (fills && Object.keys(fills).length > 0) {
+    for (const def of choices.fills ?? []) {
+      if (!fills[def.key]) continue;
+      for (const { line, text } of def.lines) {
+        if (filled.includes(line)) continue;
+        const base = texts[line] ?? text;
+        const next = applyLineFills(base, line, choices.fills ?? [], fills);
+        if (next !== base) {
+          texts[line] = next;
+          filled.push(line);
+        }
+      }
+    }
+  }
 
   return {
     picks: resolved,
@@ -614,6 +639,7 @@ export function shownPath(choices: Choices, picks?: Picks): ShownPath {
     ...(shownYield ? { yield: shownYield } : {}),
     ...(shownTimes ? { times: shownTimes } : {}),
     ...(Object.keys(texts).length > 0 ? { texts } : {}),
+    ...(filled.length > 0 ? { filled: filled.sort((a, b) => a - b) } : {}),
   };
 }
 

@@ -5,7 +5,10 @@ import dateEpochSchema from "@discontent/cms/forms/schema/dateEpoch";
 import { normalizeTags } from "recipe-website-common/controller/normalizeTags";
 import type { GroupItem } from "recipe-website-common/controller/types";
 import { SCALE_MESSAGE, isValidScale } from "recipe-website-common/util/scale";
-import { parseItemPicks } from "recipe-website-common/util/itemVariation";
+import {
+  parseItemFills,
+  parseItemPicks,
+} from "recipe-website-common/util/itemVariation";
 import {
   PLAN_COOK_ID,
   PLAN_COOK_ID_MAX,
@@ -52,6 +55,9 @@ const GroupItemSchema = z.object({
    * against the recipe by the action (`checkVariations`).
    */
   pick: optionalText,
+  /* 65k2: the row's fill-ins (JSON, `formatItemFills`) and batch name. */
+  fills: optionalText,
+  variationLabel: optionalText,
   /*
    * 58e1 (D10): a day plan's structure, carried through as hidden inputs
    * (`Form/Group`): the form doesn't edit it, and a save must not drop it.
@@ -165,8 +171,26 @@ const GroupFormSchema = z.object({
     .transform((items): GroupItem[] =>
       withoutDanglingFrom(
         items.map(
-          ({ recipe, group, label, note, scale, pick, ...plan }): GroupItem => {
+          ({
+            recipe,
+            group,
+            label,
+            note,
+            scale,
+            pick,
+            fills: fillsText,
+            variationLabel,
+            ...plan
+          }): GroupItem => {
             const picks = group ? {} : parseItemPicks(pick);
+            const fills = group ? {} : parseItemFills(fillsText);
+            const batch =
+              !group && variationLabel ? variationLabel.slice(0, 80) : "";
+            const variation = {
+              ...(Object.keys(picks).length > 0 ? { picks } : {}),
+              ...(Object.keys(fills).length > 0 ? { fills } : {}),
+              ...(batch ? { label: batch } : {}),
+            };
             const day = planNumber(plan.day, {
               whole: true,
               max: PLAN_DAY_MAX,
@@ -188,9 +212,7 @@ const GroupFormSchema = z.object({
               ...(label ? { label } : {}),
               ...(note ? { note } : {}),
               ...(scale && !group ? { scale } : {}),
-              ...(Object.keys(picks).length > 0
-                ? { variation: { picks } }
-                : {}),
+              ...(Object.keys(variation).length > 0 ? { variation } : {}),
               ...(day !== undefined ? { day } : {}),
               ...(meal ? { meal } : {}),
               ...(portions !== undefined ? { portions } : {}),

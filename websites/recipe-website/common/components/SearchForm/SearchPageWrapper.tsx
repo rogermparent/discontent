@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useSearchURLSync } from "./useSearchURLSync";
 import { SearchInput } from "./SearchInput";
 import { SearchResultsPage } from "./SearchResults";
+import type { SelectToGroup } from "./SearchSelect";
 
 /**
  * `/search` — the dwell surface of the same search language the ⌘K palette
@@ -16,8 +17,11 @@ import { SearchResultsPage } from "./SearchResults";
  */
 export function SearchPageWrapper({
   field,
+  select,
 }: {
   field?: (input: ReactNode) => ReactNode;
+  /** 65j: Select mode — the editor's, for a signed-in owner; never the export's. */
+  select?: SelectToGroup;
 } = {}) {
   useSearchURLSync(true); // Enable URL sync for page mode
 
@@ -26,7 +30,7 @@ export function SearchPageWrapper({
   return (
     <>
       <div className="mt-2">{field ? field(input) : input}</div>
-      <SearchResultsPage />
+      <SearchResultsPage select={select} />
     </>
   );
 }

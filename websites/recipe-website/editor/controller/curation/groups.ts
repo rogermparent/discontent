@@ -23,6 +23,7 @@ import type {
   UploadSpec,
 } from "@discontent/cms/content/types";
 import { updateContent } from "@discontent/cms/content/updateContent";
+import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { exists } from "fs-extra";
 import slugify from "@sindresorhus/slugify";
 import createDefaultGroupSlug from "recipe-website-common/controller/createGroupSlug";
@@ -76,8 +77,11 @@ import { readVariations } from "recipe-website-common/util/readChoices";
 import {
   parsePickParam,
   unknownPickParts,
+  type Picks,
 } from "recipe-website-common/util/alternatives";
+import { cleanFillValue } from "recipe-website-common/util/fills";
 import {
+  checkFills,
   checkPicks,
   formatItemPicks,
   parseItemPicks,
@@ -374,21 +378,35 @@ export async function checkVariations(
   const recipes = new Map<string, Recipe | null>();
   const out: GroupItem[] = [];
   for (const [index, item] of items.entries()) {
-    const raw = item.variation?.picks as
-      Record<string, string> | string | undefined;
     if (item.variation === undefined || item.recipe === undefined) {
       out.push(item);
       continue;
     }
     const { variation: _dropped, ...bare } = item;
     void _dropped;
-    const empty =
+    const raw = item.variation.picks as
+      Record<string, string> | string | undefined;
+    const rawFills = item.variation.fills ?? {};
+    const label = item.variation.label?.trim() ?? "";
+    const noPicks =
       raw === undefined ||
       (typeof raw === "string"
         ? raw.trim() === ""
         : Object.keys(raw).length === 0);
-    if (empty) {
-      out.push(bare as GroupItem);
+    const noFills = Object.keys(rawFills).length === 0;
+    /* The row as it goes: only the parts it has. */
+    const shaped = (picks: Picks, fills: Record<string, string>) => {
+      const variation = {
+        ...(Object.keys(picks).length > 0 ? { picks } : {}),
+        ...(Object.keys(fills).length > 0 ? { fills } : {}),
+        ...(label ? { label } : {}),
+      };
+      return (
+        Object.keys(variation).length > 0 ? { ...bare, variation } : bare
+      ) as GroupItem;
+    };
+    if (noPicks && noFills) {
+      out.push(shaped({}, {}));
       continue;
     }
     if (!recipes.has(item.recipe)) {
@@ -404,19 +422,18 @@ export async function checkVariations(
     const recipe = recipes.get(item.recipe);
     if (!recipe) {
       /* An unknown recipe was already refused or, forced, warned about. */
-      const picks = typeof raw === "string" ? parseItemPicks(raw) : raw;
-      out.push(
-        (Object.keys(picks).length > 0
-          ? { ...bare, variation: { picks } }
-          : bare) as GroupItem,
-      );
+      const picks =
+        typeof raw === "string" ? parseItemPicks(raw) : { ...(raw ?? {}) };
+      out.push(shaped(picks, cleanFills(rawFills)));
       continue;
     }
     const choices = readVariations(recipe);
     const variations = variationsOf(choices);
-    let picks: Record<string, string>;
-    let unknown: string[];
-    if (typeof raw === "string") {
+    let picks: Record<string, string> = {};
+    let unknown: string[] = [];
+    if (noPicks) {
+      /* Fills alone. */
+    } else if (typeof raw === "string") {
       picks = parsePickParam(raw, choices);
       unknown = unknownPickParts(raw, choices);
       /* `all` is the page's, never a row's: a row cooks one path. */
@@ -426,32 +443,63 @@ export async function checkVariations(
           if (!unknown.includes(`${key}:all`)) unknown.push(`${key}:all`);
         }
       }
-    } else {
+    } else if (raw !== undefined) {
       const checked = checkPicks(variations, raw);
       picks = checked.known;
       unknown = checked.stale;
     }
-    if (unknown.length > 0) {
-      const message = `items.${index}.variation: ${recipe.name} has no ${unknown
-        .map((part) => `"${part}"`)
-        .join(", ")} — ${describeVariations(variations)}`;
+    /* 65k2: fills by the recipe's fill-ins; a value the default is none. */
+    const filled = checkFills(choices.fills ?? [], rawFills);
+    let fills = filled.known;
+    const problems = [
+      ...unknown.map((part) => `"${part}"`),
+      ...filled.stale.map((key) => `a fill-in "${key}"`),
+    ];
+    if (problems.length > 0) {
+      const has = [
+        describeVariations(variations),
+        ...(choices.fills?.length
+          ? [
+              `its fill-ins are ${choices.fills
+                .map((def) => `\`${def.key}\` (${def.default})`)
+                .join(", ")}`,
+            ]
+          : []),
+      ].join("; ");
+      const message = `items.${index}.variation: ${recipe.name} has no ${problems.join(", ")} — ${has}`;
       if (!force) {
         throw new ValidationError(message, [
-          { path: `items.${index}.variation.picks`, message },
+          { path: `items.${index}.variation`, message },
         ]);
       }
       warnings.push(`${message}. Kept as given (force).`);
       /* Kept as given: the row reads the recipe as written for these. */
-      if (typeof raw !== "string") picks = { ...raw };
-      else picks = { ...picks, ...keptParts(unknown) };
+      if (typeof raw === "string") picks = { ...picks, ...keptParts(unknown) };
+      else if (raw !== undefined && unknown.length > 0) picks = { ...raw };
+      fills = { ...fills, ...pickKeys(cleanFills(rawFills), filled.stale) };
     }
-    out.push(
-      (Object.keys(picks).length > 0
-        ? { ...bare, variation: { ...item.variation, picks } }
-        : bare) as GroupItem,
-    );
+    out.push(shaped(picks, fills));
   }
   return { items: out, warnings };
+}
+
+/** A row's fill values cleaned, blanks dropped (65k2). */
+function cleanFills(fills: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(fills)) {
+    const clean = cleanFillValue(value);
+    if (clean) out[key] = clean;
+  }
+  return out;
+}
+
+function pickKeys(
+  record: Record<string, string>,
+  keys: readonly string[],
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(record).filter(([key]) => keys.includes(key)),
+  );
 }
 
 /**
@@ -816,21 +864,34 @@ export async function setItems(
   const parsed = parseInput(z.array(GroupItemInputSchema), rawItems);
   const items = toGroupItems(parsed);
   checkPlanLinks(items);
-  const current = await requireGroup(ctx, slug);
-  if (unchanged && !unchanged(current.items ?? [])) {
-    throw new ValidationError(changedMessage);
-  }
-  const warnings = await checkItems(ctx, slug, items, force);
-  /* 65k: each row's variation, read against its recipe. */
-  const checked = await checkVariations(ctx, items, force);
-  warnings.push(...checked.warnings);
-  return writeItems(
-    ctx,
-    slug,
-    current,
-    checked.items,
-    warnings,
-    `Set items on group: ${slug}`,
+  /*
+   * The read, the `unchanged` guard, the checks and the write in one lock
+   * scope (65j review): a write that lands between the read and the write —
+   * an agent's `group_add_item`, a rename's link rewrite — would otherwise
+   * pass the guard and be overwritten. Re-entrant, so `updateContent`'s own
+   * lock inside `writeItems` nests.
+   */
+  return withWriteLock(
+    ctx.contentDirectory,
+    `set items on group ${slug}`,
+    async () => {
+      const current = await requireGroup(ctx, slug);
+      if (unchanged && !unchanged(current.items ?? [])) {
+        throw new ValidationError(changedMessage);
+      }
+      const warnings = await checkItems(ctx, slug, items, force);
+      /* 65k: each row's variation, read against its recipe. */
+      const checked = await checkVariations(ctx, items, force);
+      warnings.push(...checked.warnings);
+      return writeItems(
+        ctx,
+        slug,
+        current,
+        checked.items,
+        warnings,
+        `Set items on group: ${slug}`,
+      );
+    },
   );
 }
 
@@ -856,7 +917,13 @@ export interface AddItemOptions {
    * 65k: the row's variation — `{picks}`, an object of key → slug or the
    * recipe page's `?pick=` text; stored as the object.
    */
-  variation?: { picks?: Record<string, string> | string };
+  variation?: {
+    picks?: Record<string, string> | string;
+    /** 65k2: fill-in key → this row's value. */
+    fills?: Record<string, string>;
+    /** 65k2: the batch's own name. */
+    label?: string;
+  };
   force?: boolean;
   /** 58e1 (D10): a whole-day plan's row — its day, meal, portions, cook id and the cook it eats from. */
   day?: number;
@@ -906,20 +973,27 @@ export async function addItem(
     ...(plan.cook !== undefined ? { cook: plan.cook } : {}),
     ...(plan.from !== undefined ? { from: plan.from } : {}),
   }) as GroupItem;
-  const current = await requireGroup(ctx, slug);
-  checkPlanLinks([...(current.items ?? []), item]);
-  const warnings = await checkItems(ctx, slug, [item], force);
-  /* 65k: the row's variation, read against its recipe. */
-  const checked = await checkVariations(ctx, [item], force);
-  warnings.push(...checked.warnings);
-  const next = [...(current.items ?? []), ...checked.items];
-  return writeItems(
-    ctx,
-    slug,
-    current,
-    next,
-    warnings,
-    `Add ${describeRef(ref)} to group: ${slug}`,
+  /* Read and write in one lock scope, as `setItems` (65j review). */
+  return withWriteLock(
+    ctx.contentDirectory,
+    `add to group ${slug}`,
+    async () => {
+      const current = await requireGroup(ctx, slug);
+      checkPlanLinks([...(current.items ?? []), item]);
+      const warnings = await checkItems(ctx, slug, [item], force);
+      /* 65k: the row's variation, read against its recipe. */
+      const checked = await checkVariations(ctx, [item], force);
+      warnings.push(...checked.warnings);
+      const next = [...(current.items ?? []), ...checked.items];
+      return writeItems(
+        ctx,
+        slug,
+        current,
+        next,
+        warnings,
+        `Add ${describeRef(ref)} to group: ${slug}`,
+      );
+    },
   );
 }
 

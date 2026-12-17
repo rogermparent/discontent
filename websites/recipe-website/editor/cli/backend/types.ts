@@ -559,7 +559,12 @@ export interface CuratorBackend {
       /** A recipe row's multiplier, `"2"` or `"1/2"` (epic 32, D4). */
       scale?: string;
       /** 65k: the row's variation — `{picks}`, an object or `?pick=` text. */
-      variation?: { picks?: Record<string, string> | string };
+      variation?: {
+        picks?: Record<string, string> | string;
+        /** 65k2: fill-in key → this row's value. */
+        fills?: Record<string, string>;
+        label?: string;
+      };
       force?: boolean;
       /** 58e1 (D10): a whole-day plan's row. */
       day?: number;

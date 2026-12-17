@@ -17,6 +17,7 @@ import type {
 import { detectHeading } from "./detectHeading";
 import { stripMarkup } from "./ingredientNames";
 import { sectionKey } from "./stepIngredients";
+import { readFills } from "./fills";
 import { readLineChoices } from "./orLines";
 import {
   ALL_OPTIONS,
@@ -162,7 +163,12 @@ export function readVariations(recipe: ChoiceFields): Choices {
     recipe.ingredients,
     new Set(choices.sets.map((set) => set.key)),
   );
-  return lines.length > 0 ? { ...choices, lines } : choices;
+  const fills = readFills(recipe.ingredients ?? []);
+  return {
+    ...choices,
+    ...(lines.length > 0 ? { lines } : {}),
+    ...(fills.length > 0 ? { fills } : {}),
+  };
 }
 
 function assignIngredientLines(

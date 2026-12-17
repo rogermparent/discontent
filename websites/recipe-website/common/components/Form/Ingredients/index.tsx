@@ -19,6 +19,7 @@ import { useNutrition } from "./nutritionContext";
 import { NutritionAddPanel } from "./NutritionAddPanel";
 import { LineMarkNote } from "./LineMarkNote";
 import { CutoffNote } from "./CutoffNote";
+import { FillIns } from "./FillIns";
 import {
   cutoffSuggestions,
   cutoffVocabulary,
@@ -322,6 +323,7 @@ function IngredientRow({
   onInsert,
   onMove,
   onRemove,
+  onFills,
   tie,
   tieChoices = [],
   renamed,
@@ -362,9 +364,14 @@ function IngredientRow({
   onInsert: () => void;
   onMove: (to: number) => void;
   onRemove: () => void;
+  /** 65k2: the line's fill-ins changed. */
+  onFills?: (fills: NonNullable<Ingredient["fills"]>) => void;
 }) {
   const number = index + 1;
   const heading = line.type === "heading";
+  /* 65k2: "Make a fill-in" open, and what was selected in the line. */
+  const [makingFill, setMakingFill] = useState(false);
+  const [selected, setSelected] = useState("");
   const stored = line.ingredient ?? "";
   const plain = plainLine(stored);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -412,6 +419,19 @@ function IngredientRow({
       <PopoverTrigger asChild>
         <button
           type="button"
+          onPointerDown={(event) => {
+            /* 65k2: words selected in this line become a fill-in's. */
+            const selection = window.getSelection();
+            const row = event.currentTarget.closest("li");
+            setSelected(
+              selection &&
+                row &&
+                selection.anchorNode &&
+                row.contains(selection.anchorNode)
+                ? selection.toString()
+                : "",
+            );
+          }}
           aria-label={`Ingredient ${number} actions`}
           className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:size-11"
         >
@@ -449,6 +469,14 @@ function IngredientRow({
               disabled: index === count - 1,
             },
             { label: "Remove", act: onRemove },
+            ...(heading || !onFills
+              ? []
+              : [
+                  {
+                    label: "Make a fill-in",
+                    act: () => setMakingFill(true),
+                  },
+                ]),
           ].map((item) => (
             <button
               key={item.label}
@@ -572,6 +600,20 @@ function IngredientRow({
         />
       ) : null}
       {cutoff}
+      {heading ? null : (
+        <FillIns
+          key={makingFill ? `making-${selected}` : "shown"}
+          number={number}
+          index={index}
+          stored={stored}
+          plain={plain}
+          fills={line.fills ?? []}
+          making={makingFill}
+          selected={selected}
+          onFills={(fills) => onFills?.(fills)}
+          onDone={() => setMakingFill(false)}
+        />
+      )}
       {fixed.length ? (
         <p
           className="mt-0.5 text-xs text-muted-foreground sm:ml-[11.875rem]"
@@ -1100,6 +1142,13 @@ export function IngredientsSection({
                   onEdited={() => setEditing(undefined)}
                   onChange={(stored) =>
                     setLine(index, (old) => ({ ...old, ingredient: stored }))
+                  }
+                  onFills={(fills) =>
+                    setLine(index, (old) => {
+                      const { fills: _old, ...rest } = old;
+                      void _old;
+                      return fills.length ? { ...rest, fills } : rest;
+                    })
                   }
                   onType={(heading) =>
                     setLine(index, (old) =>

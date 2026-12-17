@@ -58,6 +58,11 @@ export interface ShoppingItem {
    * refresh from the recipe (52d) reads it on that side again.
    */
   pick?: string;
+  /**
+   * 65k2: the fill-ins this line was filled with (`jam:apricot`), so a
+   * refresh reads it filled the same way.
+   */
+  fills?: string[];
 }
 
 /** One sub-recipe a line was expanded through (38d). */
@@ -89,6 +94,7 @@ export const SHOPPING_ITEM_KEYS = [
   "store",
   "for",
   "pick",
+  "fills",
 ] as const satisfies readonly (keyof ShoppingItem)[];
 
 /** Every switch (D2). Everything off is a plain checklist of the raw lines. */
@@ -362,6 +368,15 @@ export function parseShoppingItem(
     raw.pick.length <= 200
   ) {
     item.pick = raw.pick;
+  }
+  if (Array.isArray(raw.fills)) {
+    const fills = raw.fills.filter(
+      (each): each is string =>
+        typeof each === "string" &&
+        each.length <= 200 &&
+        /^[^:\s]+:.+$/.test(each),
+    );
+    if (fills.length > 0) item.fills = fills.slice(0, 8);
   }
   return canonicalShoppingItem(item);
 }

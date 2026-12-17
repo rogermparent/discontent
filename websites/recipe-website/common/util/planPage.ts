@@ -456,7 +456,13 @@ export function tickKeys(items: readonly GroupItem[]): string[] {
     /* 65k: a batch's picks are part of its key — the pistachio batch's
      * tick stays on it when the batches swap places. Sorted, so the key
      * does not hang on the order the picks were written in. */
-    const picks = Object.entries(item.variation?.picks ?? {})
+    /* 65k2: and its fills — an apricot batch and a raspberry batch. */
+    const picks = [
+      ...Object.entries(item.variation?.picks ?? {}),
+      ...Object.entries(item.variation?.fills ?? {}).map(
+        ([key, value]) => [`fill.${key}`, value] as [string, string],
+      ),
+    ]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([key, slug]) => `${key}:${slug}`)
       .join(",");

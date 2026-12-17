@@ -91,6 +91,8 @@ export const LOCAL_TOOL_TEXT: Partial<Record<LocalToolName, LocalToolText>> = {
       "recipe.date",
       "recipe.videoUrl",
       "recipe.nutrition",
+      /* 65k2: a line's fill-ins are the edit form's, never a local run's. */
+      "recipe.ingredients.fills",
     ],
     refuse: [{ arg: "overwrite" }],
   },
@@ -176,8 +178,20 @@ function lighten(schema: unknown): unknown {
   return out;
 }
 
-/** `schema` with the property at `path` (`a.b`, through `properties`) left out. */
+/**
+ * `schema` with the property at `path` (`a.b`, through `properties`) left
+ * out — through an array's `items` and each branch of a union too, so
+ * `recipe.ingredients.fills` reaches the object form of a line.
+ */
 function omitPath(schema: Schema, path: readonly string[]): void {
+  if (isObject(schema.items)) omitPath(schema.items, path);
+  for (const key of ["anyOf", "oneOf"] as const) {
+    const branches = schema[key];
+    if (Array.isArray(branches)) {
+      for (const branch of branches)
+        if (isObject(branch)) omitPath(branch, path);
+    }
+  }
   const [head, ...rest] = path;
   const properties = schema.properties;
   if (!isObject(properties) || !(head in properties)) return;

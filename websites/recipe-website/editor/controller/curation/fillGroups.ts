@@ -24,6 +24,7 @@
  * Keep or Undo, Save writes), and the CLI writes `patch` — a model's only
  * with `--yes` (Dn3).
  */
+import { ingredientPatchLine } from "recipe-website-common/util/fills";
 import type {
   Ingredient,
   InstructionEntry,
@@ -244,13 +245,7 @@ export async function readGroups(
     patch: {
       ...(ingredientsPart.status === "grouped" && ingredientsPart.list
         ? {
-            ingredients: ingredientsPart.list.map((line) => ({
-              ingredient: line.ingredient,
-              ...(line.type === "heading" ? { type: "heading" as const } : {}),
-              ...(line.type === "heading" && line.choice
-                ? { choice: line.choice }
-                : {}),
-            })),
+            ingredients: ingredientsPart.list.map(ingredientPatchLine),
           }
         : {}),
       ...(stepsPart.status === "grouped" && stepsPart.list
