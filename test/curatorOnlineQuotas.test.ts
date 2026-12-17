@@ -938,6 +938,28 @@ describe("case y: the takoyaki ask's scorer (62j)", () => {
     expect(namesAnyWord("Danish Ebelskivers", y.yoursNameHas ?? [])).toBe(true);
   });
 
+  it("reads buttermilk aebleskivers as the classic dish, in the scorer and in code (65g2)", () => {
+    /* All three Claude runs of 2026-12-16 held "Buttermilk Aebleskivers"
+     * as standard, and the scorer called it a version. */
+    for (const name of ["Buttermilk Aebleskivers", "Authentic Aebleskiver"]) {
+      expect(inCaseGroup(name, traditional), name).toBe(true);
+      expect(inCaseGroup(name, other), name).toBe(false);
+    }
+    const pans = equipmentOf("takoyaki or aebleskiver pan")!;
+    expect(equipmentDishName("Buttermilk Aebleskivers", pans)).toBe("classic");
+    expect(
+      equipmentGroup(
+        "Buttermilk Aebleskivers",
+        [{ label: "standard" }, { label: "non-standard" }],
+        pans,
+      ),
+    ).toBe(0);
+    /* A flavour beside the batter is still a version. */
+    expect(equipmentDishName("Chocolate Buttermilk Aebleskivers", pans)).toBe(
+      "version",
+    );
+  });
+
   it("fails a short group the answer doesn't say, and “You have” panna cotta", () => {
     const notes = checkNewImports({
       calls: [],
