@@ -35,6 +35,8 @@ export function itemKindWords(item: WaitingItem): string {
       return "Replace a plan";
     case "tag":
       return "A tagging";
+    case "ready":
+      return "Ready to cook";
     default:
       return "A change";
   }
@@ -229,9 +231,14 @@ export function DecisionCard({
         onSave={(name) => onDecide([{ call: call.id, apply: true, name }])}
       />
     );
-  } else if (item.kind === "replace" || item.kind === "tag") {
-    /* 56c's Before/After, or a tagging's recipes, untags and the
-     * post-check (48a): read in its run, never applied whole from here. */
+  } else if (
+    item.kind === "replace" ||
+    item.kind === "tag" ||
+    item.kind === "ready"
+  ) {
+    /* 56c's Before/After, a tagging's recipes, untags and the post-check
+     * (48a), or (65i2) a ready update's parts before and after: read in its
+     * run, never applied whole from here. */
     actions = (
       <Button asChild size={walk ? "lg" : "default"}>
         <Link href={runHref}>
@@ -390,6 +397,13 @@ export function DecisionCard({
         <p className="text-sm">
           Its run shows each recipe it tags or untags, ticked one by one, and
           what its search found and it left out.
+        </p>
+      )}
+      {item.kind === "ready" && (
+        <p className="text-sm">
+          Its run shows the recipe before and after — its groups, what each step
+          uses, its times — and saves it there. It fails if the recipe changed
+          since.
         </p>
       )}
       {item.older && (

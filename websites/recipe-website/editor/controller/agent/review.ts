@@ -1152,6 +1152,26 @@ export async function replacedPlanChanged(
 }
 
 /**
+ * 65i2: why a held ready update (`recipe_update` stamped with
+ * `expectRecipe`) must not run — its recipe changed since the run, or is
+ * gone — or `undefined` to run it (the 56c rule, for a recipe).
+ */
+export async function readyChanged(
+  ctx: CurationContext,
+  call: Pick<HeldCall, "tool" | "held">,
+  input: unknown,
+): Promise<string | undefined> {
+  const expected = call.held.expectRecipe;
+  if (call.tool !== "recipe_update" || !expected) return undefined;
+  const slug = isObject(input) ? input.slug : undefined;
+  if (typeof slug !== "string") {
+    return "The recipe to update could not be read again, so nothing was written; ask again.";
+  }
+  const { readyRecipeChanged } = await import("./readyStamp");
+  return readyRecipeChanged(ctx, slug, expected);
+}
+
+/**
  * The decision an applied call's run records: `failed` with its error, or
  * `applied` with what it wrote — and, for an import placed elsewhere, the
  * slug it was held at (54a: `chosen`, with what held it, when the person
@@ -1657,7 +1677,9 @@ export async function applyReview(
       /* 56c review 1: Replace was held against the plan as it stood; a
        * plan changed since (an item added, taken off, moved) is not
        * overwritten — the call fails and nothing is written. */
-      const stale = await replacedPlanChanged(call, input, tools);
+      const stale =
+        (await replacedPlanChanged(call, input, tools)) ??
+        (await readyChanged(ctx, call, input));
       if (stale) {
         await record(call, { state: "failed", ...stamp, error: stale });
         continue;

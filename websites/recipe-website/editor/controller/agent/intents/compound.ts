@@ -60,6 +60,7 @@ import { guessIntent, lineAsks, PLANNED_INTENTS } from "./guess";
 import type { ChangesOutcome } from "./lists";
 import type { MineOutcome } from "./mine";
 import type { OnlineOutcome } from "./online";
+import type { ReadyOutcome } from "./ready";
 import {
   holidayIn,
   leftOut,
@@ -83,7 +84,7 @@ import { ASK_LINES_MAX, quoteLine, type AskLine } from "./lines";
 
 /** The intents a part may take: those a plan in code runs. */
 export type PartIntent =
-  "online" | "mine" | "plan" | "homepage" | "pantry" | "shopping";
+  "online" | "mine" | "plan" | "homepage" | "pantry" | "shopping" | "ready";
 
 /** The most parts one ask is split into; more is said, never run. */
 export const PARTS_MAX = 4;
@@ -155,7 +156,7 @@ export type AskSplit =
  * is the part before's.
  */
 const ASK_LEAD =
-  /^(?:(?:please|pls|ok|okay|so|now|also|then|can you|could you|would you|will you|i want to|i'?d like to)[\s,]+)*(?:take|remove|drop|delete|cut|scrap|nix|get rid of|give|make|plan|build|put|add|feature|unfeature|tick|check|cross|mark|find|search|show|tell|list|import|tag|replace|swap|redo|start|buy|let'?s|lets|i|we|what|which)\b/i;
+  /^(?:(?:please|pls|ok|okay|so|now|also|then|can you|could you|would you|will you|i want to|i'?d like to)[\s,]+)*(?:take|remove|drop|delete|cut|scrap|nix|get rid of|give|make|plan|build|put|add|feature|unfeature|tick|check|cross|mark|find|search|show|tell|list|import|tag|replace|swap|redo|start|buy|let'?s|lets|i|we|what|which|ready|group|split|get(?=\s[^,;]*\bready\b))\b/i;
 
 /**
  * Words that point back at another part ("put it on the shopping list",
@@ -512,7 +513,7 @@ export function splitAsk(prompt: string): AskSplit | undefined {
 
 /** What one part's run gave (not itself a compound). */
 export type PartOutcome =
-  OnlineOutcome | MineOutcome | PlanOutcome | ChangesOutcome;
+  OnlineOutcome | MineOutcome | PlanOutcome | ChangesOutcome | ReadyOutcome;
 
 /** One part as the job's outcome keeps it: one card on `/curator`. */
 export interface OutcomePart {

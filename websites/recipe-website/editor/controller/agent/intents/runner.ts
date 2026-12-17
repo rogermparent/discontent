@@ -67,6 +67,7 @@ import type { OnlineFollowUp, OnlineShown } from "./onlineFollow";
 import type { Wish } from "../wishes";
 import type { MyDays } from "../myDaysCheck";
 import type { PlanFollowUp } from "./planChain";
+import type { ReadyOptions } from "../../curation/readyToCook";
 
 /** The model call a plan makes: `chatJson`, or a test's stand-in. */
 export type IntentChat = (request: ChatJsonRequest) => Promise<ChatJsonResult>;
@@ -143,6 +144,11 @@ export interface IntentRunOptions {
    * plan's own calls count on from the next.
    */
   callsBefore?: number;
+  /**
+   * **Tests only** (65i2): `readyToCook`'s stand-ins (its model steps), run
+   * with no model chosen. The `agent` kind's handler never passes it.
+   */
+  readyStandIn?: ReadyOptions;
   now?: Date;
   /** The wall-time budget (the loop's default). */
   maxWallMs?: number;
@@ -260,6 +266,10 @@ export class IntentRun {
   /** 58e2: Settings › My days, when saved. */
   get myDays(): MyDays | undefined {
     return this.options.myDays;
+  }
+  /** 65i2, tests only: `readyToCook`'s stand-ins. */
+  get readyStandIn(): ReadyOptions | undefined {
+    return this.options.readyStandIn;
   }
   /**
    * The ask the plan reads: the person's, or (56b) while a compound ask's
@@ -432,12 +442,14 @@ export class IntentRun {
      * (58e2) `supersedes`, the earlier run's held plan this is a newer
      * version of; (63a) `tagsFromAsk`, a held import's tags are the ask's
      * own words; (65b) `tagsFromPage` and `tagNotes`, those read off the
-     * page and what they rest on.
+     * page and what they rest on; (65i2) `expectRecipe`, a held
+     * `recipe_update`'s recipe as it stood.
      */
     stamp: Pick<
       AgentHeld,
       | "alternativeTo"
       | "expectItems"
+      | "expectRecipe"
       | "name"
       | "supersedes"
       | "tagsFromAsk"
@@ -516,6 +528,7 @@ export class IntentRun {
     const {
       alternativeTo,
       expectItems,
+      expectRecipe,
       name: heldName,
       supersedes,
       tagsFromAsk,
@@ -526,6 +539,7 @@ export class IntentRun {
       outcome.held &&
       (alternativeTo ||
         expectItems ||
+        expectRecipe ||
         heldName ||
         supersedes ||
         tagsFromAsk ||
@@ -538,6 +552,7 @@ export class IntentRun {
           ...outcome.held,
           ...(alternativeTo ? { alternativeTo } : {}),
           ...(expectItems ? { expectItems } : {}),
+          ...(expectRecipe ? { expectRecipe } : {}),
           ...(heldName ? { name: heldName } : {}),
           ...(supersedes ? { supersedes } : {}),
           ...(tagsFromAsk ? { tagsFromAsk } : {}),

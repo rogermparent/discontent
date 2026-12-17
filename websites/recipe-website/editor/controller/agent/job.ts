@@ -44,6 +44,7 @@ import { planChain } from "./intents/planChain";
 import { followsPlanAsk } from "./intents/planFollowRead";
 import { createLocalBackend } from "../../cli/backend/local";
 import type { CurationContext } from "../curation/context";
+import type { ReadyOptions } from "../curation/readyToCook";
 import { UsageError } from "../curation/errors";
 import type { JobContext } from "../jobs/context";
 import {
@@ -498,9 +499,15 @@ export const INTENT_PLAN_TOOLS = [
  * `group_set_items` the replace path's code builds (`planReplace.ts`), on a
  * held run only, so it runs on a person's click and never as the run goes.
  * No model calls a plan's tools: the plan's code does.
+ *
+ * 65i2: and "get the pernil ready to cook"'s one `recipe_update` per recipe,
+ * a patch `readyToCook` proposed (`ready.ts`) — held, never written as the
+ * run goes (a run that writes as it goes says so and points at `recipes
+ * ready`). The open loop has its own `recipe_update`.
  */
 export const INTENT_HELD_ONLY_TOOLS = [
   "group_set_items",
+  "recipe_update",
 ] as const satisfies readonly AgentToolName[];
 
 /**
@@ -658,6 +665,11 @@ export async function runAgentJob(
        * (a test never reads the editor's settings for it).
        */
       myDays?: MyDays;
+      /**
+       * 65i2: `readyToCook`'s stand-ins (its model steps) for the ready
+       * intent, run with no model chosen.
+       */
+      ready?: ReadyOptions;
     };
   },
 ): Promise<AgentJobResult> {
@@ -1014,6 +1026,8 @@ export async function runAgentJob(
       ...(planFollow && planned === "plan" ? { planFollowUp: planFollow } : {}),
       ...(myDays ? { myDays } : {}),
       ...(wishes ? { wishes } : {}),
+      /* 65i2, tests only: readyToCook's stand-ins. */
+      ...(standIn?.ready ? { readyStandIn: standIn.ready } : {}),
       /* 57b (Db9): a follow-up that is no new search of its conversation
        * (it asked `online` of one that never searched: one ask, or its
        * lines as parts) still leaves out every page the conversation

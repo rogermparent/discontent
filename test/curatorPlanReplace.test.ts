@@ -400,7 +400,11 @@ describe("group_set_items: the plan's code may hold it, the loop never has it (D
 
   it("is in a held plan's tools, not an unheld one's, and in no loop's", () => {
     const ctx = { contentDirectory };
-    expect(INTENT_HELD_ONLY_TOOLS).toEqual(["group_set_items"]);
+    /* 65i2: and the ready intent's `recipe_update`. */
+    expect(INTENT_HELD_ONLY_TOOLS).toEqual([
+      "group_set_items",
+      "recipe_update",
+    ]);
     for (const name of AGENT_LOOP_HELD_BACK) {
       expect(INTENT_PLAN_TOOLS as readonly string[]).not.toContain(name);
     }

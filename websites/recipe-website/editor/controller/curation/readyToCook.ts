@@ -165,6 +165,13 @@ export interface ReadyProposal {
 }
 
 export interface ReadyOptions {
+  /**
+   * 65i2 (the curator's ask): ask what each step uses only when some step
+   * doesn't know its ingredients yet — the cook view's count, the matcher's
+   * guesses included. Unset (the form, the CLI): every step that stores no
+   * list is asked, as 65i does.
+   */
+  usesWhenUnknown?: boolean;
   /** Tests: the page, instead of a fetch. */
   page?: FetchedPage;
   /** Tests: stand-ins for the model steps (never a real model in tests). */
@@ -472,6 +479,15 @@ export async function readyToCook(
           status: "nothing",
           said: "Every step already stores what it uses: kept.",
         };
+      }
+      if (options.usesWhenUnknown) {
+        const now = cookViewSummary(lists.ingredients, lists.instructions);
+        if (now.steps > 0 && now.stepsKnown === now.steps) {
+          return {
+            status: "nothing",
+            said: `Every step already knows its ingredients (${now.stepsKnown} of ${now.steps}): no model was asked.`,
+          };
+        }
       }
       const ask =
         options.suggestUses ?? (await import("../llm/suggestUses")).suggestUses;
