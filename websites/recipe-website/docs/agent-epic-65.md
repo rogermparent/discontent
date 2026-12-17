@@ -13,7 +13,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** code closed 2026-12-16: 65a–65e all merged (PRs #37–#41; main `83091051` after #40). Owed: the w03 rerun (below), the Pi deploy and the workstation update (Roger's), the confirm page, and a look at the new `/curator` in a real browser.
+**Now:** code closed 2026-12-16: 65a–65h all merged (PRs #37–#41 from Roger's answers, then #43–#46 from his "make curator easier to get to", the w03 rerun's misses and the phone app; main `63edafc1` after #45, with #46 written as merged). Owed: the Pi deploy and the workstation update (Roger's), the confirm page, and a look at the new `/curator` in a real browser.
 
 ## Context
 
@@ -30,9 +30,13 @@ Each phase had a read-only review before it merged. CI was the gate: the heavy s
 | 65c       | #38 | `agent/65c-planner-sides`         | ✅     | A light main gets a side or a starch, not a 4× scale; page labels for under-weighed dishes (f06, f07).                          |
 | 65d       | #41 | `agent/65d-confirm-60-61`         | ✅     | USDA kind weights, a running monthly Claude total, the GPU hook before the lane guard, Auto following your last pick (was 62d). |
 | 65e       | #40 | `agent/65e-curator-redesign`      | ✅     | `/curator` as "Waiting on you" (B) and "One at a time" (C), with a cross-run read API (x01, x04).                               |
+| 65f       | #43 | `agent/65f-curator-reach`         | ✅     | The curator within reach: a masthead link, app shortcuts, a home "Ask the curator" field.                                       |
+| 65g       | #44 | `agent/65g-w03-fixes`             | ✅     | w03 misses: a non-standard pan use names the pan; a vegetarian must read in code.                                               |
+| 65g2      | #45 | `agent/65g2-buttermilk`           | ✅     | Case y's scorer: buttermilk counts as classic, not a version.                                                                   |
+| 65h       | #46 | `agent/65h-pwa`                   | ✅     | The installed app on a phone: share target, Keep screen on, an icon badge for what's waiting.                                   |
 | close-out | —   | `agent/65-close`                  | ✅     | This doc, CLAUDE.md, 62d's pointer.                                                                                             |
 
-Merged in the order 65a, 65b, 65c, 65d, 65e, each when CI cleared.
+Merged in the order 65a, 65b, 65c, 65d, 65e, each when CI cleared; 65f–65h followed the same day.
 
 ## 65a — A judged fit saves itself; the Pi plans on Claude's search
 
@@ -250,13 +254,106 @@ Six findings, all fixed with tests on the same branch (the PR body lists them un
 - Plan versions show once, as the newest.
 - The examples sit under an empty ask.
 
+## 65f — The curator within reach
+
+Merged as PR #43 (merge `e7fb60c1`) on 2026-12-16, from Roger's "Make curator easier to get to since I use it a lot as an entry point", mostly from the installed app on his phone.
+
+### Results
+
+- **A masthead link, every width.** A "Curator" icon link (`Bot`, ⌘K's glyph for it) for a signed-in owner with a model set up: on a phone between the live-jobs chip and search, so one tap opens it; on the desktop row after the search field. `aria-current="page"` on `/curator`. Built as an editor-only `ownerAction` slot in `common/components/AppLayout` (AppLayout → SiteHeader → HeaderNav), so the export never changes; `editor/src/curator/CuratorNavLink.tsx` fills it.
+- **App shortcuts.** `manifest.ts` gains `shortcuts`: "Curator" → `/curator`, then "Import a recipe" → `/new-recipe` (opens on "A link"). 96 px icons, "any" and "maskable", the app icon's tile with the destination's glyph, made by `scripts/generate-pwa-icons.ts` (`SHORTCUT_GLYPHS`; the existing icons regenerate byte-identical). `id`, `start_url` and `scope` unchanged.
+- **A home field.** A one-line "Ask the curator" GET form to `/curator?prompt=…` (the parameter ⌘K's hand-off uses) above "What are you making?", with a "Waiting on you" link beside it (`HomeCuratorAsk.tsx`, a `curatorAsk` slot on `homepageRoute`). It fills the ask in and does not start it, and works before hydration.
+- Not built: a Settings switch to open the app on the curator (f01).
+
+### Decisions
+
+- **Df1** The link, the home field, the feasts' "Ask the curator" and the footer link show only for a signed-in owner with `curatorSetup()`, the rule `/curator` itself uses (the first cut used `askAvailable()`, true with only a Claude key, where `/curator` 404s). The manifest shortcut is static. **Df2** No count on "Waiting on you" (the count was not cheap enough then; 65h added a cheap one). **Df3** An icon on the desktop row, since six controls already fill 768 px. **Df4** The hand-off stays "fill, don't start" (44d Ed6). **Df5** Below `md` the site title truncates with an ellipsis so the row doesn't overflow at 360 px (in `common/`, so the export's masthead gets it). **Df6** From `md` the link is 36 px like the search field and Appearance button: at 44 px its bottom edge came within 6 px of the page below, and the edit form's 57×20 px "Source" toggle, scrolled under the masthead, then failed axe `target-size` in `fill-uses.spec`. `curator-reach.spec` pins the link's height, top and 10 px gap.
+
+### Traps
+
+- A slot `HeaderNav` renders appears twice in the DOM (desktop row and phone row, one `display:none`): locate it by role or `.filter({ visible: true })`.
+- The "Source" toggle is under 24 px and relies on its spacing; shared with portfolio, not hardened.
+- ⌘K's Curator destination still follows Ask's rule, not the page's (pre-existing).
+
+### Roger to confirm
+
+- f01: open the app on the curator? Not built (`start_url` is fixed for installed copies; a redirect from `/` would catch the wordmark's Home). A long press on the icon offers "Curator", which Android can drag out as its own icon. A Settings switch anyway?
+- f02: the word "Curator" beside the icon at `xl` on the desktop row?
+- f03: should Enter on the home field start the run, skipping the second press?
+- f04: the second shortcut is "Import a recipe"; Shopping list or "What can I make?" instead?
+- f05: a count on "Waiting on you" (answered by 65h).
+
+## 65g — w03 fixes: a non-standard pan use names the pan; vegetarian read in code
+
+Merged as PR #44 (merge `7b5e2299`) on 2026-12-16, after one review round; from pass 1 of the w03 rerun below.
+
+### Results
+
+- **Case y (0/2): pages that never name the pan were held as non-standard.** Both Claude runs held "Stovetop Waffles in a Cast Iron Waffle Maker" and a pancake mix from a followed roundup's links, because `groupOf` returned the settled group without the `namesEquipment` check. A read page now keeps its steps (`draftStepTexts`, equipment asks only) and `namesPan` reads the name, description, lines and steps. A page settled into the other ("non-standard") group that does not name the pan is in no group, is never held (`slotFor` gives it no place, so it cannot take a free place past the quotas), and is said ("nothing on it names the takoyaki pan or aebleskiver pan …") and listed under "Left out: not what you asked for". The answer says the group short ("1 of 2 non-standard (the pages I read gave 1)").
+- **Case z16 (1/2): a stand-in-first choice line, and the judge's "Meets vegetarian".** "4 cups vegetable broth (or chicken broth + …)" kept a lentil and orzo dish from `vegetarian` while the judge's "Meets vegetarian" held it. `leavesVegetarianChoice` also reads the stand-in-first shape (`standInFirst`: the words before the first meat end in "or", "(or" or "/", the piece before names a meatless stand-in, no meat follows); "vegetable or chicken broth", "vegetable/chicken stock" and "soy sauce or fish sauce" read as a choice, while "chicken or turkey stock", "water or chicken stock" and plain "chicken broth" stay meat. A diet must is now code-read (`dietConstraint`, `vegetarianVerdict`): "lacks" when the name or a choiceless line names meat or fish (code's word wins and the page is left out, or held only as a close pick with the miss said), "uses" when the lines name none (never for vegan), "unsure" (the judge's) otherwise. 65a treats a choice line as a doubt, so such a page gets no `fits` self-approval.
+- **Review fixes.** (1) `namesPan` uses `namesEquipmentUse`, which adds 63c's other pans' dishes and aliases, so a takoyaki ask keeps "Danish Aebleskiver" as a non-standard use; the note adds "or another dish made in it". (2) Meatless versions: `meatRead` reads a meat word after a meatless mark (vegetarian, vegan, plant-based, mock, faux, Beyond, Impossible) or, in a name, after a stand-in (chickpea, tofu, jackfruit…) as a version, not meat; the tag stays and the verdict is "unsure", never "lacks". "Imitation crab", "vegan bacon and 4 slices bacon", "Mushroom Chicken" and "Vegetable Beef Soup" stay meat. (3) Unqualified broth: `unsaidBroth` flags a stock, broth, bouillon, drippings, demi-glace, consommé or gravy line with no meatless qualifier as "unsure", so such a page never saves itself. (4) `fitsWishes` passes the page's name, as `meetsOf` does.
+
+### Decisions
+
+- **Dg1** A page the judge puts in an equipment ask's other group must name the pan or its dish somewhere code reads; the ball shape alone is not enough. Case y's scorer is stricter (name and description only), by design (62j). **Dg2** The links-read filter for a pan-uses roundup was not built (the links source is shared by every roundup import; Dg1 already drops what it gives). **Dg3** A vegetarian or vegan must is read in code and code's word wins whenever it is sure. **Dg4** Vegan reads meat as a sure miss and is otherwise the judge's.
+
+### Traps
+
+- `knownTags` keeps held tags to the content's own terms: a whole run expecting `vegetarian` or `beans` needs a bank recipe carrying them.
+- No case changed: y and z16 already pin both fixes.
+
+### Roger to confirm
+
+- g01: on an equipment ask a "non-standard" pick must name the pan or its dish on its page; pages that don't are left out and listed, and the run says it found fewer.
+- g02: "vegetable broth (or chicken broth …)" and "vegetable or chicken broth" keep a dish vegetarian, as "chicken or vegetable broth" did.
+- g03: a "vegetarian" wish is checked on the page's lines and that wins over the model; a "vegan" wish is only ever ruled out by meat.
+- g04: "Vegetarian Meatballs", "Beyond Meat crumbles" and "vegetarian oyster sauce" count as no meat, but the model must vouch that the dish is vegetarian.
+- g05: a plain "4 cups stock" or "1 bouillon cube" is a doubt on a vegetarian dish: it can be held but never saves itself.
+
+### 65g2 — buttermilk counts as classic
+
+Merged as PR #45 (merge `63edafc1`). Pass 2 of the w03 rerun showed case y 0/3 for a scorer reason only: "Buttermilk Aebleskivers" counted as a version, so it was not a classic. Buttermilk now counts as classic, and the saved pass-2 runs re-score at 3/3.
+
+## 65h — The installed app on a phone: share target, Keep screen on, an icon badge
+
+PR #46 (written as merged), branch `agent/65h-pwa`.
+
+### Results
+
+- **A share target.** The manifest gains `share_target: {action: "/share", method: "GET", params: {title, text, url}}`; `GET /share` (`src/app/share/route.ts`) answers a 303 with a path `Location` (so it stays on the host the app was installed from) to `/new-recipe?import=<link>`, the link being the first http(s) URL in `url`, then `text`, then `title` (`src/pwa/shareTarget.ts`: trailing sentence punctuation and an unopened bracket left off). Signed out, the sign-in comes back to the same address, link included. With no link, `/new-recipe?shared=<words>` (capped at 4,000 characters) says "Nothing you shared had a link." and either fills Text (when a model reads text) or shows the words. Nothing is fetched or saved on any GET.
+- **Keep screen on.** A 44 px toggle beside Cook view and the bookmark in the recipe page's action row (`common/components/View/index.tsx`): the lock is held while the page is open, asked for again on `visibilitychange`, released on leaving, remembered per device, absent where there is no Wake Lock API. The cook / bar view's own lock (42c2) is unchanged; both share one hook (`common/components/View/WakeLock`, with a guard against a second request while one is held).
+- **The icon badge.** `GET /api/agent/waiting/count` is a cheap read of the same rows "Waiting on you" lists (each run's review file kept until its size or mtime moves, a pruned run's calls expired; no recipe reads or outcomes). `src/pwa/AppBadge.tsx`, mounted once in the root layout, sets `navigator.setAppBadge` when signed in: on load, on focus (at most every 30 s), after any `/curator` decision, and every 5 minutes while visible, never while hidden; 0 clears it; a signed-out page and a 401 clear it. The homepage's "Waiting on you" now reads "Waiting on you (3)" from the same count (65f's f05; nothing shown at 0).
+
+### Decisions
+
+- **Dh1** A share lands on the filled-in import, one tap from reading: a GET never starts work (38b D3). **Dh2** Keep screen on lives in the shared recipe view, so the export site gets it too. **Dh3** The count matches the list, not the runs list's `review` (which counts a replace pair as two and an older plan version as one more).
+
+### Traps
+
+- Chromium's `navigator.wakeLock` and `setAppBadge` exist in the test browser: the specs stub both. A new control on the recipe header moves recipe-page baselines (regenerate in Docker if the toggle shows in headless).
+
+### Roger to confirm
+
+- h01: should a share start the import by itself? (A GET starts nothing.)
+- h02: Keep screen on also shows on the export site's recipe pages. Editor only?
+- h03: the cook view keeps the screen on whenever open; should it follow the toggle?
+- h04: the badge counts every still-held change over the last 100 conversations, a live run's included. OK?
+- h05: a shared text with no link opens Text filled in for you to press Import. OK, or only show it?
+
 ## w03 rerun (Claude)
 
-_Placeholder: the orchestrator is sending the results. Fill with the cases run, the model and cost, and each miss with its fix._
+Run by the orchestrator on Claude only (claude-sonnet-5; the online search on claude-haiku-5-5), each run under the $1 cap. No local model was loaded.
+
+- **Pass 1, all 48 cases** on main `83091051` (after 65e): 64 of 69 runs passed, $2.85 in all, at most $0.096 a run. Misses:
+  - **y 0/2** (code): a non-standard pick that never names the pan. Fixed in 65g.
+  - **z16 1/2** (code): "vegetable broth (or chicken broth…)" was read as meat, and vegetarian was an unchecked must. Fixed in 65g.
+  - **k 0/2** (the search environment, not code).
+- **Pass 2,** after 65g (#44, main `7b5e2299`), y, z16 and k2 three times each: z16 3/3 and k2 3/3 ($0.56 in all); **y 0/3, all scorer**: "Buttermilk Aebleskivers" counted as a version. Fixed in 65g2 (#45), which re-scores the saved runs at 3/3.
+- Case y was not re-run live after 65g2; the three saved runs score 3/3 with the fixed scorer.
 
 ## What's owed
 
-- **The w03 rerun** (above), and the new cases z14–z16 on a real model.
+- **Case y live after 65g2** (re-scored, not re-run), and cases z14 and z15 on a real model beyond pass 1.
 - **The workstation update and the Pi deploy** (Roger's). 65a's Pi search needs the deploy to show; the Pi has no SearXNG and a Claude key.
 - **A look at the new `/curator` in a real browser**, desktop and phone, with real held calls (the specs run on stand-ins).
 - **The 65c dry run's numbers are on a scratch copy**, not a real plan; the first real plan after deploy is the check.
@@ -273,6 +370,10 @@ _Placeholder: the orchestrator is sending the results. Fill with the cases run, 
 | #38 | 65c: a light main gets a side, not a 4× scale; page labels for under-weighed dishes (merged)       |
 | #41 | 65d: Roger's answers on the 60 and 61 confirm pages (merged)                                       |
 | #40 | 65e: `/curator` — waiting on you, one at a time (merged)                                           |
+| #43 | 65f: the curator within reach (merged)                                                             |
+| #44 | 65g: w03 fixes, a pan use names the pan, vegetarian read in code (merged)                          |
+| #45 | 65g2: buttermilk counts as classic (merged)                                                        |
+| #46 | 65h: share target, Keep screen on, icon badge (merged)                                             |
 | —   | Close-out: this doc, CLAUDE.md, 62d's pointer                                                      |
 
 - **Gates.** CI was the gate for every phase; the heavy slot was held by other sessions, and no phase ran the full suite locally. Prettier and eslint ran on commit. No phase used a real model or the GPU, and nothing from the content repo is committed here.
