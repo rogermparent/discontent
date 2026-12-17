@@ -18,6 +18,7 @@ import type {
   CuratorReviewRecipe,
 } from "recipe-editor/controller/agent/review";
 import { detailText } from "./links";
+import { curatorDecided } from "@/pwa/waitingCount";
 import { ReviewThumb } from "./RunParts";
 
 /**
@@ -216,6 +217,8 @@ export async function postReview(
           body?.error?.message ?? `The editor answered ${response.status}.`,
       };
     }
+    /* 65h: the app's icon badge reads the waiting count again. */
+    curatorDecided();
     return { review: body };
   } catch (failure) {
     return {

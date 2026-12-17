@@ -2,6 +2,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { ArrowRightIcon, BotIcon } from "lucide-react";
 import { AGENT_PROMPT_MAX } from "recipe-editor/controller/agent/follow";
+import { WaitingCount } from "@/pwa/WaitingCount";
 
 /**
  * "Ask the curator" at the top of the editor's homepage (65f, Roger: "make
@@ -12,9 +13,10 @@ import { AGENT_PROMPT_MAX } from "recipe-editor/controller/agent/follow";
  * it opens the curator as it is.
  *
  * "Waiting on you" links `/curator` itself, whose landing is that view
- * (65e). It carries no count: the count is `/api/agent/waiting`'s, which
- * reads every recent conversation's review — too heavy for every visit to
- * the homepage.
+ * (65e). Since 65h (65f's f05) it says how many wait — "Waiting on you
+ * (3)" — from the cheap count the app's icon badge reads
+ * (`/api/agent/waiting/count`, `WaitingCount`), not `/api/agent/waiting`,
+ * which reads every recent conversation's review.
  *
  * Rendered by the editor's homepage for a signed-in owner with a model set
  * up (the curator page's own rule); never by the export.
@@ -64,6 +66,7 @@ export function HomeCuratorAsk() {
         className="inline-flex min-h-11 shrink-0 items-center rounded-md px-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         Waiting on you
+        <WaitingCount />
       </Link>
     </section>
   );
