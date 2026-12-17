@@ -1,0 +1,260 @@
+import AxeBuilder from "@axe-core/playwright";
+import { WCAG_TAGS } from "../support/a11y";
+import { test, expect, type Page } from "../support/test";
+import { searchFor, signIn } from "../support/helpers";
+import { expectHydrated } from "../support/hydration";
+
+/*
+ * 65j: `/search`'s Select mode — pick results, then "Make a group" of them
+ * (the group form's own action) or "Add to a group" (the plan page's write).
+ *
+ * `christmas-cookies` has three Linzers (Roger's ask: "making a group of
+ * linzers"); `three-recipes-groups` has "Weeknight Favourites" (first,
+ * third) to add to.
+ */
+
+const SEARCH_TIMEOUT = 20_000;
+
+const ticker = (page: Page) =>
+  page.getByRole("main").getByTestId("search-ticker");
+const toggle = (page: Page) => page.getByTestId("search-select-toggle");
+const bar = (page: Page) => page.getByTestId("search-select-bar");
+const check = (page: Page, name: string) =>
+  page.getByRole("checkbox", { name: `Select ${name}`, exact: true });
+
+async function openSearch(page: Page, query: string, count: RegExp) {
+  await page.goto("/search");
+  await signIn(page);
+  await page.goto("/search");
+  await expectHydrated(page.getByLabel("Search recipes"));
+  await searchFor(page, query);
+  await expect(ticker(page)).toHaveText(count, { timeout: SEARCH_TIMEOUT });
+}
+
+test.describe("Search — Select to a group", () => {
+  test("search linzer, select three, Make a group: the group holds them in order", async ({
+    page,
+    resetData,
+    initializeContentGit,
+    baseURL,
+  }) => {
+    await resetData("christmas-cookies");
+    await initializeContentGit();
+    await openSearch(page, "linzer", /3 recipes/i);
+
+    /* The shown order is the order the group takes. */
+    const names = await page
+      .getByTestId("recipe-list")
+      .locator("> li")
+      .getByRole("heading")
+      .allTextContents();
+    expect(names).toHaveLength(3);
+
+    await toggle(page).click();
+    await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(/#select$/);
+    await expect(bar(page)).toContainText("0 selected");
+
+    /* Picked out of order: the group still follows the page. */
+    await check(page, names[2]).click();
+    await check(page, names[0]).click();
+    /* A click on the card itself toggles too, and opens nothing. */
+    await page
+      .getByTestId("recipe-list")
+      .locator("> li")
+      .nth(1)
+      .getByRole("heading")
+      .click();
+    await expect(page).toHaveURL(/\/search\?q=linzer#select=/);
+    await expect(bar(page)).toContainText("3 selected");
+    await expect(check(page, names[1])).toBeChecked();
+
+    await page.getByTestId("search-select-make").click();
+    const dialog = page.getByTestId("make-group-dialog");
+    await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(
+      "Linzer",
+    );
+    await expect(dialog.getByTestId("make-group-slug-hint")).toContainText(
+      "/group/linzer",
+    );
+    await expect(dialog.getByRole("listitem")).toHaveText(names);
+    await dialog.getByTestId("make-group-create").click();
+
+    await expect(page).toHaveURL(baseURL + "/group/linzer", {
+      timeout: 30_000,
+    });
+    const items = page.getByTestId("group-item");
+    await expect(items).toHaveCount(3);
+    for (const [index, name] of names.entries()) {
+      await expect(items.nth(index)).toContainText(name);
+    }
+  });
+
+  test("a taken slug is said before Create, and a new slug makes the group", async ({
+    page,
+    resetData,
+    initializeContentGit,
+    baseURL,
+  }) => {
+    await resetData("three-recipes-groups");
+    await initializeContentGit();
+    await openSearch(page, "recipe", /3 recipes/i);
+    await toggle(page).click();
+    await page.getByRole("button", { name: "Select all shown" }).click();
+    await expect(bar(page)).toContainText("3 selected");
+
+    await page.getByTestId("search-select-make").click();
+    const dialog = page.getByTestId("make-group-dialog");
+    await dialog.getByLabel("Name", { exact: true }).fill("Week of May 4");
+    await expect(dialog.getByTestId("make-group-slug-hint")).toContainText(
+      'A group with slug "week-of-may-4" already exists',
+    );
+    await expect(dialog.getByTestId("make-group-create")).toBeDisabled();
+    await dialog.getByLabel("Slug", { exact: true }).fill("week-of-may-11");
+    await dialog.getByTestId("make-group-create").click();
+    await expect(page).toHaveURL(baseURL + "/group/week-of-may-11", {
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId("group-item")).toHaveCount(3);
+  });
+
+  test("Add to a group appends and skips what is already in it", async ({
+    page,
+    resetData,
+    initializeContentGit,
+  }) => {
+    await resetData("three-recipes-groups");
+    await initializeContentGit();
+    await openSearch(page, "recipe", /3 recipes/i);
+    await toggle(page).click();
+    await check(page, "First Recipe").click();
+    await check(page, "Second Recipe").click();
+
+    await page.getByTestId("search-select-add-trigger").click();
+    const picker = page.getByTestId("search-select-add");
+    await expect(picker).toContainText("Add 2 recipes to");
+    await picker
+      .getByTestId("search-select-add-row")
+      .filter({ hasText: "Weeknight Favourites" })
+      .click();
+    const result = page.getByTestId("search-select-add-result");
+    await expect(result).toContainText(
+      "Added 1 to Weeknight Favourites · 1 already in it",
+    );
+    /* The selection stays, for another group. */
+    await expect(bar(page)).toContainText("2 selected");
+
+    await result.getByRole("link", { name: "Open" }).click();
+    await expect(page).toHaveURL(/\/group\/weeknight-favourites$/, {
+      timeout: 30_000,
+    });
+    const items = page.getByTestId("group-item");
+    await expect(items).toHaveCount(3);
+    await expect(items.nth(2)).toContainText("Second Recipe");
+  });
+
+  test("the selection survives a reload in the hash and a narrower search", async ({
+    page,
+    resetData,
+  }) => {
+    await resetData("three-recipes-groups");
+    await page.goto("/search");
+    await signIn(page);
+    await page.goto("/search?q=recipe#select=first-recipe,second-recipe");
+    await expect(ticker(page)).toHaveText(/3 recipes/i, {
+      timeout: SEARCH_TIMEOUT,
+    });
+    await expect(bar(page)).toContainText("2 selected");
+    await expect(check(page, "First Recipe")).toBeChecked();
+
+    /* "first" still shows First Recipe; Second Recipe goes. */
+    await searchFor(page, "first");
+    await expect(ticker(page)).toHaveText(/1 recipe/i, {
+      timeout: SEARCH_TIMEOUT,
+    });
+    await expect(bar(page)).toContainText("1 selected");
+    await expect(page).toHaveURL(/#select=first-recipe$/);
+
+    /* Space on a focused checkbox toggles it. */
+    await check(page, "First Recipe").focus();
+    await page.keyboard.press("Space");
+    await expect(check(page, "First Recipe")).not.toBeChecked();
+    await expect(bar(page)).toContainText("0 selected");
+
+    /* Off: no checkboxes, no hash. */
+    await toggle(page).click();
+    await expect(page.getByTestId("search-select-check")).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+    expect(new URL(page.url()).hash).toBe("");
+  });
+
+  test("signed out, there is no Select", async ({ page, resetData }) => {
+    await resetData("christmas-cookies");
+    await page.goto("/search?q=linzer#select=linzer-cookies");
+    await expect(ticker(page)).toHaveText(/3 recipes/i, {
+      timeout: SEARCH_TIMEOUT,
+    });
+    await expect(toggle(page)).toHaveCount(0);
+    await expect(page.getByTestId("search-select-check")).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+  });
+
+  test("axe finds nothing with Select on and a pick made", async ({
+    page,
+    resetData,
+  }) => {
+    await resetData("christmas-cookies");
+    await openSearch(page, "linzer", /3 recipes/i);
+    await toggle(page).click();
+    await check(page, "Linzer Cookies").click();
+    await expect(bar(page)).toContainText("1 selected");
+    const results = await new AxeBuilder({ page })
+      .withTags(WCAG_TAGS)
+      .analyze();
+    expect(results.violations).toEqual([]);
+
+    /* And with the dialog open. */
+    await page.getByTestId("search-select-make").click();
+    await expect(page.getByTestId("make-group-dialog")).toBeVisible();
+    const dialog = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+    expect(dialog.violations).toEqual([]);
+  });
+});
+
+test.describe("Search — Select on a phone @mobile", () => {
+  test("a long press on a card starts selecting with it", async ({
+    page,
+    resetData,
+  }) => {
+    await resetData("christmas-cookies");
+    await openSearch(page, "linzer", /3 recipes/i);
+    const card = page
+      .getByTestId("recipe-list")
+      .locator("> li")
+      .first()
+      .getByRole("link");
+    const name = await card.getByRole("heading").textContent();
+    const box = await card.boundingBox();
+    if (!box || !name) throw new Error("no card to press");
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+
+    /* A held touch: start, wait past the long press, end. */
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    await page.waitForTimeout(800);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+
+    await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(check(page, name)).toBeChecked();
+    await expect(bar(page)).toContainText("1 selected");
+    /* The press opened nothing. */
+    await expect(page).toHaveURL(/\/search\?q=linzer#select=/);
+  });
+});

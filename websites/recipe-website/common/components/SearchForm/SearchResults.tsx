@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { ListFilter } from "lucide-react";
 import { useSearch } from "./SearchContext";
 import { EmptyState } from "../EmptyState";
@@ -34,6 +34,21 @@ import {
   SheetTrigger,
 } from "@discontent/component-library/components/ui/sheet";
 import { RecipeSort, RecipeSortControl, useSortedRecipes } from "../RecipeSort";
+import { useIsOwner } from "../AppLayout/OwnerContext";
+import {
+  SELECT_SLUG_ATTR,
+  SearchSelectProvider,
+  SelectToggle,
+  useSelectionState,
+  type SearchSelectCard,
+} from "./searchSelectContext";
+import type { SelectToGroup } from "./SearchSelect";
+import { groupNameFromQuery, keepShown, toggleSlug } from "./selection";
+
+/* The bar and its dialog load when Select is first turned on (65j). */
+const SelectBar = lazy(() =>
+  import("./SearchSelect").then((module) => ({ default: module.SelectBar })),
+);
 
 /**
  * `/search` below the field (43s, canvas B "Sorted by what it is"): the
@@ -51,7 +66,15 @@ import { RecipeSort, RecipeSortControl, useSortedRecipes } from "../RecipeSort";
  * the Sort control), so what the engine ranks and the filter keeps is
  * exactly what it was (42s's parity contract).
  */
-export function SearchResultsPage() {
+export function SearchResultsPage({
+  select,
+}: {
+  /**
+   * 65j: Select mode's writes and the groups to add to — the editor's page
+   * passes them for a signed-in owner; the export never does.
+   */
+  select?: SelectToGroup;
+} = {}) {
   const {
     query,
     parsedQuery,
@@ -68,6 +91,9 @@ export function SearchResultsPage() {
   const [sort, setSort] = useState<RecipeSort>("relevance");
   const sortedRecipes = useSortedRecipes(displayedRecipes, sort);
   const [narrowOpen, setNarrowOpen] = useState(false);
+  const owner = useIsOwner();
+  const selectable = !!select && owner;
+  const [selection, setSelection] = useSelectionState(selectable);
 
   const counts = useMemo(
     () => countFacets(model, sortedRecipes ?? []),
@@ -113,6 +139,42 @@ export function SearchResultsPage() {
         : null;
     (term ?? root?.querySelector<HTMLElement>("[data-card-grid] a"))?.focus();
   });
+
+  /*
+   * 65j: a changed search (a Narrow chip, new words) keeps the picks it still
+   * shows; the rest go. Only once the results are in, so a selection read
+   * from the hash isn't pruned against a corpus still loading.
+   */
+  const ready = !!sortedRecipes && !isSearching && status === "success";
+  useEffect(() => {
+    if (!selectable || !ready || !sortedRecipes) return;
+    const shown = new Set(sortedRecipes.map((recipe) => recipe.slug));
+    setSelection((current) => {
+      const slugs = keepShown(current.slugs, shown);
+      return slugs === current.slugs ? current : { ...current, slugs };
+    });
+  }, [selectable, ready, sortedRecipes, setSelection]);
+
+  const selectCard = useMemo((): SearchSelectCard | undefined => {
+    if (!selectable) return undefined;
+    const picked = new Set(selection.slugs);
+    return {
+      active: selection.active,
+      isPicked: (slug) => picked.has(slug),
+      toggle: (slug) =>
+        setSelection((current) => ({
+          ...current,
+          slugs: toggleSlug(current.slugs, slug),
+        })),
+      start: (slug) =>
+        setSelection((current) => ({
+          active: true,
+          slugs: current.slugs.includes(slug)
+            ? current.slugs
+            : [...current.slugs, slug],
+        })),
+    };
+  }, [selectable, selection, setSelection]);
 
   if (status === "error") {
     return (
@@ -180,7 +242,7 @@ export function SearchResultsPage() {
       <NarrowColumn model={model} counts={counts} recipes={sortedRecipes} />
     ) : null;
 
-  return (
+  const page = (
     <div className={SEARCH_MARKS}>
       <div className="my-2 flex flex-row flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
@@ -218,6 +280,18 @@ export function SearchResultsPage() {
               {narrow}
             </SheetContent>
           </Sheet>
+        )}
+        {selectable && (hasResults || selection.active) && (
+          <SelectToggle
+            active={selection.active}
+            onToggle={() =>
+              setSelection((current) =>
+                current.active
+                  ? { active: false, slugs: [] }
+                  : { active: true, slugs: [] },
+              )
+            }
+          />
         )}
         <RecipeSortControl value={sort} onChange={setSort} />
       </div>
@@ -259,6 +333,46 @@ export function SearchResultsPage() {
           {body}
         </div>
       </div>
+      {select && selectCard?.active && (
+        <Suspense fallback={null}>
+          <SelectBar
+            select={select}
+            slugs={selection.slugs}
+            setSlugs={(next) =>
+              setSelection((current) => ({
+                ...current,
+                slugs: next(current.slugs),
+              }))
+            }
+            onPage={() =>
+              Array.from(
+                mainRef.current?.querySelectorAll<HTMLElement>(
+                  `[${SELECT_SLUG_ATTR}]`,
+                ) ?? [],
+                (card) => card.getAttribute(SELECT_SLUG_ATTR) ?? "",
+              ).filter(Boolean)
+            }
+            results={(sortedRecipes ?? []).map((recipe) => recipe.slug)}
+            names={
+              new Map(
+                (sortedRecipes ?? []).map((recipe) => [
+                  recipe.slug,
+                  recipe.name,
+                ]),
+              )
+            }
+            defaultName={groupNameFromQuery(
+              parsedQuery.text,
+              subject ? model.terms.get(subject)?.label : undefined,
+            )}
+          />
+        </Suspense>
+      )}
     </div>
+  );
+  return selectCard ? (
+    <SearchSelectProvider value={selectCard}>{page}</SearchSelectProvider>
+  ) : (
+    page
   );
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { useRef, type MouseEvent, type PointerEvent } from "react";
+import { cn } from "@discontent/component-library/lib/utils";
 import { MassagedRecipeEntry } from "../../controller/data/read";
 import type { FacetModel } from "../../util/facets";
 import { PureRecipeImage } from "../RecipeImage/PureRecipeImage";
@@ -12,6 +14,16 @@ import {
   recipeCardImageClassName,
 } from "../List/shared";
 import { recipeMeta, whyMatch } from "./searchView";
+import {
+  SELECT_SLUG_ATTR,
+  SelectCheck,
+  useSearchSelect,
+} from "./searchSelectContext";
+
+/** How long a touch holds before it starts selecting (65j). */
+const LONG_PRESS_MS = 500;
+/** How far a finger may drift and still be a press, not a scroll. */
+const PRESS_SLOP_PX = 10;
 
 /**
  * The search highlight from the theme's tokens (43s, canvas B) rather than
@@ -46,9 +58,83 @@ export function SearchCard({
   const { slug, name, image } = recipe;
   const meta = recipeMeta(model, recipe);
   const why = whyMatch(recipe, words);
-  return (
+  const select = useSearchSelect();
+  const press = useRef<{
+    timer?: ReturnType<typeof setTimeout>;
+    x: number;
+    y: number;
+    fired: boolean;
+  }>({ x: 0, y: 0, fired: false });
+  const active = !!select?.active;
+  const picked = active && !!select?.isPicked(slug);
+
+  const cancelPress = () => {
+    clearTimeout(press.current.timer);
+    press.current.timer = undefined;
+  };
+  /* 65j: on a phone, a long press on a card starts selecting with it. */
+  const onPointerDown = (event: PointerEvent<HTMLAnchorElement>) => {
+    /* A press that fired with no click after it (a held touch) is over. */
+    press.current.fired = false;
+    if (!select || active || event.pointerType === "mouse") return;
+    cancelPress();
+    press.current = {
+      x: event.clientX,
+      y: event.clientY,
+      fired: false,
+      timer: setTimeout(() => {
+        press.current.timer = undefined;
+        press.current.fired = true;
+        select.start(slug);
+      }, LONG_PRESS_MS),
+    };
+  };
+  const onPointerMove = (event: PointerEvent<HTMLAnchorElement>) => {
+    if (!press.current.timer) return;
+    const dx = event.clientX - press.current.x;
+    const dy = event.clientY - press.current.y;
+    if (Math.hypot(dx, dy) > PRESS_SLOP_PX) cancelPress();
+  };
+  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (press.current.fired) {
+      /* The click that ends a long press opens nothing. */
+      press.current.fired = false;
+      event.preventDefault();
+      return;
+    }
+    if (active && select) {
+      /* While selecting, the whole card is the checkbox's to toggle. */
+      event.preventDefault();
+      select.toggle(slug);
+      return;
+    }
+    onOpen?.();
+  };
+
+  const card = (
     <RecipeCard>
-      <RecipeCardLink href={`/recipe/${slug}`} onClick={onOpen}>
+      <RecipeCardLink
+        href={`/recipe/${slug}`}
+        onClick={select ? onClick : onOpen}
+        {...(select
+          ? {
+              onPointerDown,
+              onPointerMove,
+              onPointerUp: cancelPress,
+              onPointerCancel: cancelPress,
+              onPointerLeave: cancelPress,
+              onContextMenu: (event: MouseEvent<HTMLAnchorElement>) => {
+                if (press.current.timer || press.current.fired) {
+                  event.preventDefault();
+                }
+              },
+              /* The checkbox is the tab stop while selecting. */
+              ...(active ? { tabIndex: -1 } : {}),
+              className:
+                "[@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:[-webkit-touch-callout:none]",
+            }
+          : {})}
+      >
         <div className="aspect-[4/5] w-full overflow-hidden bg-muted">
           {image ? (
             <PureRecipeImage
@@ -101,5 +187,25 @@ export function SearchCard({
         <span aria-hidden className="block pb-2.5" />
       </RecipeCardLink>
     </RecipeCard>
+  );
+  /* No Select mode (the export, a guest): the card's markup as it was. */
+  if (!select) return card;
+  return (
+    <div
+      {...{ [SELECT_SLUG_ATTR]: slug }}
+      className={cn(
+        "relative h-full rounded-lg",
+        picked && "ring-2 ring-primary ring-offset-2 ring-offset-background",
+      )}
+    >
+      {card}
+      {active && (
+        <SelectCheck
+          name={name}
+          checked={picked}
+          onToggle={() => select.toggle(slug)}
+        />
+      )}
+    </div>
   );
 }

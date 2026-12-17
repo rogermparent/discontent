@@ -1,0 +1,117 @@
+/**
+ * `/search`'s Select mode (65j): the rules under the selection — the URL hash
+ * it lives in, what survives a narrower search, the order a new group takes,
+ * and the name a new group is offered. Pure, so a test can pin them; the
+ * component (`SearchSelect.tsx`) only wires them to the page.
+ */
+
+/** The hash key: `#select` is Select on with nothing picked, `#select=a,b` two picks. */
+const KEY = "select";
+
+export interface SelectHash {
+  active: boolean;
+  slugs: string[];
+}
+
+/**
+ * Read a location hash. Anything that isn't ours is Select off, and a slug is
+ * kept only if it could be one (lowercase words and hyphens), so a hand-edited
+ * hash can't put markup or a path into the page.
+ */
+export function parseSelectHash(hash: string): SelectHash {
+  const body = hash.startsWith("#") ? hash.slice(1) : hash;
+  if (body !== KEY && !body.startsWith(`${KEY}=`)) {
+    return { active: false, slugs: [] };
+  }
+  const list = body.slice(KEY.length + 1);
+  const slugs: string[] = [];
+  for (const part of list.split(",")) {
+    let slug: string;
+    try {
+      slug = decodeURIComponent(part).trim();
+    } catch {
+      continue;
+    }
+    if (/^[a-z0-9][a-z0-9-]*$/.test(slug) && !slugs.includes(slug)) {
+      slugs.push(slug);
+    }
+  }
+  return { active: true, slugs };
+}
+
+/** The hash for a state: `""` (none at all) when Select is off. */
+export function formatSelectHash(state: SelectHash): string {
+  if (!state.active) return "";
+  return state.slugs.length === 0
+    ? `#${KEY}`
+    : `#${KEY}=${state.slugs.map(encodeURIComponent).join(",")}`;
+}
+
+/** Add `slug` if it isn't picked, take it away if it is; order of picking kept. */
+export function toggleSlug(slugs: readonly string[], slug: string): string[] {
+  return slugs.includes(slug)
+    ? slugs.filter((s) => s !== slug)
+    : [...slugs, slug];
+}
+
+/** `add` joined onto `slugs`, each once. */
+export function addSlugs(
+  slugs: readonly string[],
+  add: readonly string[],
+): string[] {
+  const out = [...slugs];
+  for (const slug of add) if (!out.includes(slug)) out.push(slug);
+  return out;
+}
+
+/**
+ * The picks a changed search still shows (a Narrow chip, a new word): those
+ * among `shown` stay, the rest go. The same array back when nothing went, so
+ * a state setter can skip the render.
+ */
+export function keepShown(
+  slugs: string[],
+  shown: ReadonlySet<string>,
+): string[] {
+  const kept = slugs.filter((slug) => shown.has(slug));
+  return kept.length === slugs.length ? slugs : kept;
+}
+
+/**
+ * The order a new group's items take: "in the order shown". The cards on the
+ * page first, top to bottom (`onPage`, which bands may order differently from
+ * the ranking), then any pick not on the page — one past the reveal — in the
+ * results' own order (`results`), then anything else in the order picked.
+ */
+export function orderPicks(
+  slugs: readonly string[],
+  onPage: readonly string[],
+  results: readonly string[],
+): string[] {
+  const picked = new Set(slugs);
+  const out: string[] = [];
+  const take = (slug: string) => {
+    if (picked.has(slug) && !out.includes(slug)) out.push(slug);
+  };
+  onPage.forEach(take);
+  results.forEach(take);
+  slugs.forEach(take);
+  return out;
+}
+
+/**
+ * The name "Make a group" offers: the query's own words, first letter up
+ * ("linzer" → "Linzer"); when the query is only terms, the term's label
+ * (`tag:linzer` → "Linzer"). Blank when there is neither.
+ */
+export function groupNameFromQuery(text: string, termLabel?: string): string {
+  const words = text.replace(/\s+/g, " ").trim().replace(/^"|"$/g, "");
+  if (words) return words.charAt(0).toUpperCase() + words.slice(1);
+  const label = termLabel?.trim() ?? "";
+  return label ? label.charAt(0).toUpperCase() + label.slice(1) : "";
+}
+
+/** "1 recipe", "3 recipes". */
+export function recipeCount(n: number): string {
+  return `${n} ${n === 1 ? "recipe" : "recipes"}`;
+}
