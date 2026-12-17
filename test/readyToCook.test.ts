@@ -21,7 +21,14 @@ import {
   linesKept,
   stepOpener,
   stepTimerCount,
+  storedUsesKept,
 } from "../websites/recipe-website/common/util/stepGroups";
+import {
+  resolveStepUses,
+  stepSection,
+  usesLine,
+} from "../websites/recipe-website/common/util/stepIngredients";
+import { readyTimeClash } from "../websites/recipe-website/common/components/Form/readyMark";
 import { inferGroupsWithModel } from "../websites/recipe-website/editor/controller/llm/inferGroups";
 import { readyToCook } from "../websites/recipe-website/editor/controller/curation/readyToCook";
 import { formatReady } from "../websites/recipe-website/editor/cli/commands/ready";
@@ -30,6 +37,7 @@ import type { suggestUses } from "../websites/recipe-website/editor/controller/l
 import type { estimateTimes } from "../websites/recipe-website/editor/controller/llm/estimateTimes";
 import {
   checkUsesAnswer,
+  stableAnswers,
   usesOutline,
 } from "../websites/recipe-website/common/util/usesSuggestions";
 
@@ -389,9 +397,72 @@ describe("groups from the steps, by the model, checked (65i)", () => {
     expect(headingInSteps("To serve", text)).toBe(true);
     expect(headingInSteps("Lemon glaze", text)).toBe(false);
     expect(headingInSteps("Jam", text)).toBe(false);
-    /* An ending, not a different word: "fill" is too short to stem. */
+    /* An inflection, never a prefix: "butternut" is not "butter". */
     expect(headingInSteps("Assemble", "Assembly: sandwich them.")).toBe(true);
-    expect(headingInSteps("Filling", "Fill the shells.")).toBe(false);
+    expect(headingInSteps("Filling", "Fill the shells.")).toBe(true);
+    expect(headingInSteps("Baked", "Bake 20 minutes.")).toBe(true);
+    expect(
+      headingInSteps("Butternut squash", "Melt the butter over the squash."),
+    ).toBe(false);
+    expect(headingInSteps("Butter", "Add the butternut squash.")).toBe(false);
+  });
+
+  it("takes a heading only as plain text, short, and once", () => {
+    const [dough, curd, assembly] = LINZER_ANSWER.groups;
+    const refused = (heading: string, at = 0) =>
+      check({
+        groups: [dough, curd, assembly].map((group, k) =>
+          k === at ? { ...group, heading } : group,
+        ),
+      }).refused;
+    expect(refused("[Dough](https://example.test)")).toMatch(/not plain text/);
+    expect(refused("<b>Dough</b>")).toMatch(/not plain text/);
+    expect(refused("**Dough**")).toMatch(/not plain text/);
+    expect(refused("Dough for the very best cookies")).toMatch(
+      /too long for a part's name/,
+    );
+    expect(refused("Citrus curd ".repeat(6).trim(), 1)).toMatch(/too long/);
+    /* Two parts by one name, folded: refused. */
+    expect(refused("Doughs", 1)).toBe('it named two parts "Doughs"');
+  });
+
+  it("lets a role heading name only the last part, and never be the only named one", () => {
+    const [dough, curd, assembly] = LINZER_ANSWER.groups;
+    expect(
+      check({
+        groups: [
+          dough,
+          { ...curd, heading: "Assembly" },
+          { ...assembly, heading: "Cookies" },
+        ],
+      }).refused,
+    ).toBe('the heading "Assembly" names a role, which only the last part may');
+    /* An unnamed lead and "Assembly": one part, not two. */
+    expect(
+      check({
+        groups: [
+          {
+            heading: "",
+            ingredients: Array.from({ length: 18 }, (_, k) => k + 1),
+            steps: [1, 2, 3],
+          },
+          { heading: "Assembly", ingredients: [19], steps: [4, 5, 6] },
+        ],
+      }).onePart,
+    ).toBe(true);
+    /* A food beside it: two parts. */
+    expect(
+      check({
+        groups: [
+          {
+            heading: "Cookies",
+            ingredients: Array.from({ length: 18 }, (_, k) => k + 1),
+            steps: [1, 2, 3],
+          },
+          { heading: "Assembly", ingredients: [19], steps: [4, 5, 6] },
+        ],
+      }).groups,
+    ).toBeDefined();
   });
 
   it("numbers the lines and steps it shows, headings unnumbered", () => {
@@ -496,6 +567,157 @@ describe("groups from the steps, by the model, checked (65i)", () => {
         instructions: TART.instructions,
       }),
     ).toBe(false);
+  });
+});
+
+describe("step uses that survive the groups (65i review)", () => {
+  /* The linzer cookies grouped as Claude grouped them. */
+  const grouped = () => {
+    const checked = checkInferredAnswer(
+      LINZER_ANSWER,
+      LINZER_LINES,
+      LINZER.instructions,
+      "stand-in",
+    );
+    const applied = applySourceGroups(LINZER, checked.groups!);
+    return {
+      ingredients: applied.ingredients.list!,
+      instructions: applied.steps.list!,
+    };
+  };
+  /* The curd step's answer over the grouped lists: every curd line. */
+  const curdAnswer = (lists: ReturnType<typeof grouped>) => {
+    const outline = usesOutline(lists.ingredients, lists.instructions);
+    return checkUsesAnswer(
+      { steps: [{ step: 3, lines: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18] }] },
+      outline,
+      lists.ingredients,
+      lists.instructions,
+    ).answers;
+  };
+
+  it("names the curd's butter so it is the curd's butter with the groups Undone too", () => {
+    const lists = grouped();
+    const answers = curdAnswer(lists);
+    expect(answers).toHaveLength(1);
+    const butter = lists.ingredients.indexOf(LINZER_LINES[17]);
+    const at = answers[0].lines.indexOf(butter);
+    const short = answers[0].uses[at];
+    /* The bug: the short name, inside "Citrus curd", is the 2 Tbsp — and
+     * with the groups gone it is the dough's ¾ cup. */
+    expect(
+      usesLine(lists.ingredients, short, stepSection(lists.instructions[1])),
+    ).toBe(butter);
+    expect(usesLine(LINZER_LINES, short)).toBe(0);
+
+    const stable = stableAnswers(answers, lists, LINZER);
+    expect(stable.unnamed).toEqual([]);
+    const names = stable.answers[0].uses;
+    /* Every name finds the same line in both shapes. */
+    for (const [k, line] of stable.answers[0].lines.entries()) {
+      expect(usesLine(LINZER_LINES, names[k])).toBe(
+        LINZER_LINES.indexOf(lists.ingredients[line]),
+      );
+    }
+    expect(names[at]).toBe("2 Tbsp unsalted butter, cut into small pieces");
+
+    /* Accept it, Undo the groups: the stored list still brings in the
+     * curd's lines, 8 to 17. */
+    const flat = LINZER.instructions.map((step, k) =>
+      k === 2 ? { ...(step as { text: string }), uses: names } : step,
+    );
+    expect(resolveStepUses(LINZER_LINES, flat).lines[2][0]).toEqual([
+      8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+    ]);
+  });
+
+  it("gives readyToCook's patch the stable names", async () => {
+    const { infer } = modelSaying(LINZER_ANSWER);
+    const result = await readyToCook(
+      { draft: { ...LINZER, prepTime: 10, cookTime: 180 } },
+      {
+        inferGroups: infer,
+        suggestUses: async (recipe) => {
+          const answers = curdAnswer({
+            ingredients: [...(recipe.ingredients ?? [])],
+            instructions: [...(recipe.instructions ?? [])],
+          });
+          return { answers, model: "stand-in uses", warnings: [] };
+        },
+        estimateTimes: estimateStandIn,
+      },
+    );
+    expect(result.uses.status).toBe("done");
+    const curd = result.patch.instructions?.[1] as {
+      instructions: { uses?: string[] }[];
+    };
+    const stored = curd.instructions[0].uses!;
+    for (const name of stored) {
+      expect(usesLine(LINZER_LINES, name)).toBeGreaterThanOrEqual(8);
+    }
+  });
+
+  it("refuses a grouping that would point a step's stored uses at other lines", async () => {
+    /* Step 3 stores "unsalted butter": the dough's, with no sections. */
+    const stored = LINZER.instructions.map((step, k) =>
+      k === 2
+        ? { ...(step as { text: string }), uses: ["unsalted butter"] }
+        : step,
+    );
+    expect(resolveStepUses(LINZER_LINES, stored).lines[2][0]).toEqual([0]);
+    const lists = grouped();
+    const regrouped = {
+      ingredients: lists.ingredients,
+      instructions: lists.instructions.map((entry, k) =>
+        k === 1 && "instructions" in entry
+          ? {
+              ...entry,
+              instructions: [
+                { ...entry.instructions[0], uses: ["unsalted butter"] },
+              ],
+            }
+          : entry,
+      ),
+    };
+    expect(
+      linesKept({ ingredients: LINZER_LINES, instructions: stored }, regrouped),
+    ).toBe(true);
+    expect(
+      storedUsesKept(
+        { ingredients: LINZER_LINES, instructions: stored },
+        regrouped,
+      ),
+    ).toBe(false);
+    expect(storedUsesKept(LINZER, lists)).toBe(true);
+
+    const { infer } = modelSaying(LINZER_ANSWER);
+    const result = await readyToCook(
+      {
+        draft: { ...LINZER, instructions: stored, prepTime: 10, cookTime: 180 },
+      },
+      {
+        inferGroups: infer,
+        suggestUses: usesStandIn,
+        estimateTimes: estimateStandIn,
+      },
+    );
+    expect(result.groups.status).toBe("failed");
+    expect(result.groups.said).toBe(
+      "The grouping would have pointed a step's stored ingredients at other lines, so it was not used.",
+    );
+    expect(result.patch.ingredients).toBeUndefined();
+  });
+});
+
+describe("estimated times against the total now (65i review)", () => {
+  it("drops an estimate longer than a total typed while the job ran", () => {
+    expect(readyTimeClash("prepTime", 40, 30)).toBe(
+      "the total (30 min) is shorter than the estimated prep time (40 min)",
+    );
+    expect(readyTimeClash("cookTime", 45, 30)).toMatch(/cook time \(45 min\)/);
+    expect(readyTimeClash("prepTime", 20, 30)).toBeUndefined();
+    expect(readyTimeClash("prepTime", 40, 0)).toBeUndefined();
+    expect(readyTimeClash("prepTime", 40, undefined)).toBeUndefined();
   });
 });
 

@@ -279,6 +279,84 @@ export function checkUsesAnswer(
   return { answers, dropped, unnamed };
 }
 
+/** Two shapes of the same recipe: as read, and another the form may hold. */
+interface RecipeLists {
+  ingredients: readonly Ingredient[];
+  instructions: readonly InstructionEntry[];
+}
+
+/**
+ * Answers read over one shape of a recipe (65i: the lists "Get ready to
+ * cook" grouped) given names that mean the same lines in another (the lists
+ * as they were — the form goes back to them when the groups are Undone, and
+ * an accepted list stays). A short name is resolved by its step's section:
+ * "butter" under "Citrus curd" is the curd's 2 Tbsp, and with the groups
+ * gone the dough's ¾ cup. So each name is kept only when it finds the same
+ * line in both shapes; else the line is named written out whole, when that
+ * does; else the step's answer is left out (`unnamed`), never stored wrong.
+ *
+ * The shapes differ only in structure (headings added, lines moved, steps
+ * in sections): a line is the same object, or the same text in the same
+ * turn, and the steps are in the same reading order.
+ */
+export function stableAnswers(
+  answers: readonly StepUsesAnswer[],
+  read: RecipeLists,
+  other: RecipeLists,
+): { answers: StepUsesAnswer[]; unnamed: number[] } {
+  const readNames = lineNames(read.ingredients);
+  const otherNames = lineNames(other.ingredients);
+  /* A line of `read` → the same line of `other`. */
+  const lineIn = (index: number): number | undefined => {
+    const line = read.ingredients[index];
+    if (!line) return undefined;
+    const same = other.ingredients.indexOf(line);
+    if (same >= 0) return same;
+    const turn = read.ingredients
+      .slice(0, index)
+      .filter((one) => one.ingredient === line.ingredient).length;
+    let seen = 0;
+    for (const [at, one] of other.ingredients.entries()) {
+      if (one.type === "heading" || one.ingredient !== line.ingredient)
+        continue;
+      if (seen === turn) return at;
+      seen += 1;
+    }
+    return undefined;
+  };
+  /* A step's number (reading order, from 1) → its section in `other`. */
+  const otherSections = other.instructions.flatMap((entry) =>
+    stepsOf(entry).map(() => stepSection(entry)),
+  );
+  const out: StepUsesAnswer[] = [];
+  const unnamed: number[] = [];
+  for (const answer of answers) {
+    const section = stepSection(read.instructions[answer.entry]);
+    const otherSection = otherSections[answer.number - 1] ?? "";
+    const uses: string[] = [];
+    for (const [k, line] of answer.lines.entries()) {
+      const there = lineIn(line);
+      if (there === undefined) break;
+      const fits = (name: string) =>
+        !!name &&
+        name.length <= USES_MAX_NAME_LENGTH &&
+        usesLine(read.ingredients, name, section, readNames) === line &&
+        usesLine(other.ingredients, name, otherSection, otherNames) === there;
+      const short = answer.uses[k] ?? "";
+      const whole = stripMarkup(read.ingredients[line].ingredient ?? "").trim();
+      const name = fits(short) ? short : fits(whole) ? whole : undefined;
+      if (!name) break;
+      uses.push(name);
+    }
+    if (uses.length !== answer.lines.length) {
+      unnamed.push(answer.number);
+      continue;
+    }
+    out.push({ ...answer, uses });
+  }
+  return { answers: out, unnamed };
+}
+
 /** Whether two lists name the same lines, in any order. */
 export function sameLines(
   a: readonly number[] | undefined,

@@ -559,7 +559,9 @@ const HEADING_FILLER = new Set([
 /**
  * The headings that name a step's role, not a food, so need not be in the
  * steps' words: a last part that only puts the others together or serves
- * them (65i: Claude named the linzer cookies' last step "Assembly").
+ * them (65i: Claude named the linzer cookies' last step "Assembly"). One
+ * only ever names the last group, and counts toward the two parts only
+ * beside a food's (`checkInferredAnswer`).
  */
 const ROLE_HEADINGS = new Set([
   "assembly",
@@ -574,30 +576,90 @@ const ROLE_HEADINGS = new Set([
   "to assemble",
 ]);
 
-/** The same word, give or take an ending ("assemble" and "assembly"). */
+/** Whether a heading names a role ("Assembly", "To serve"), not a food. */
+export function isRoleHeading(heading: string): boolean {
+  return ROLE_HEADINGS.has(
+    heading
+      .trim()
+      .toLowerCase()
+      .replace(/[:.]+$/, "")
+      .replace(/\s+/g, " "),
+  );
+}
+
+/** The endings a word may take and still be the same word. */
+const INFLECTIONS = ["ing", "ies", "es", "ed", "er", "ly", "s", "d", "e", "y"];
+
+/**
+ * A word's stems: itself, and itself less one inflection when what is left
+ * is a word of four letters or more ("assembly" → "assembl", "cookies" →
+ * "cooki", "cookie"; "ies" → "y" too).
+ */
+function stems(word: string): Set<string> {
+  const out = new Set([word]);
+  for (const ending of INFLECTIONS) {
+    if (!word.endsWith(ending)) continue;
+    const stem = word.slice(0, -ending.length);
+    if (stem.length < 4) continue;
+    out.add(stem);
+    if (ending === "ies") out.add(`${stem}y`);
+  }
+  return out;
+}
+
+/**
+ * The same word, give or take an inflection ("assemble" and "assembly",
+ * "fill" and "filling") — a whole word's stem, never a prefix: "butternut"
+ * is not "butter".
+ */
 function sameStem(a: string, b: string): boolean {
   if (a === b) return true;
-  if (a.length < 5 || b.length < 5) return false;
-  const stem = Math.max(5, Math.min(a.length, b.length) - 2);
-  return a.slice(0, stem) === b.slice(0, stem);
+  const left = stems(a);
+  for (const stem of stems(b)) if (left.has(stem)) return true;
+  return false;
 }
 
 /**
  * Whether each of a heading's words is in the steps (folded, plurals off,
- * an ending either way), or the heading names a role ("Assembly").
+ * an inflection either way), or the heading names a role ("Assembly").
  */
 export function headingInSteps(heading: string, stepsText: string): boolean {
-  const folded = heading
-    .trim()
-    .toLowerCase()
-    .replace(/[:.]+$/, "");
-  if (ROLE_HEADINGS.has(folded)) return true;
+  if (isRoleHeading(heading)) return true;
   const words = [...new Set(lineWords(stepsText))];
   const own = lineWords(heading).filter((word) => !HEADING_FILLER.has(word));
   return (
     own.length > 0 &&
     own.every((word) => words.some((step) => sameStem(word, step)))
   );
+}
+
+/** A model's heading at most this long: a part's name, not a sentence. */
+export const HEADING_MAX_WORDS = 5;
+export const HEADING_MAX_LENGTH = 60;
+
+/**
+ * Why a model's heading can't be one, or `undefined`: it must be plain text
+ * (no markup, link or HTML: it is shown and stored as written) and short.
+ */
+export function headingProblem(heading: string): string | undefined {
+  if (/[<>[\]{}*_`#|\\\n]|:\/\/|\bwww\./i.test(heading)) {
+    return `the heading "${heading.replace(/\s+/g, " ").slice(0, 60)}" is not plain text`;
+  }
+  const words = heading.trim().split(/\s+/).filter(Boolean);
+  if (
+    words.length > HEADING_MAX_WORDS ||
+    heading.trim().length > HEADING_MAX_LENGTH
+  ) {
+    return `the heading "${heading.trim().slice(0, 60)}" is too long for a part's name`;
+  }
+  return undefined;
+}
+
+/** A heading as two are compared: folded, plurals off, filler out. */
+function headingKey(heading: string): string {
+  return lineWords(heading)
+    .filter((word) => !HEADING_FILLER.has(word))
+    .join(" ");
 }
 
 /** A model's answer, checked: the groups, one part, or why it was refused. */
@@ -693,17 +755,38 @@ export function checkInferredAnswer(
     .map((step) => `${step.name ?? ""} ${stepPlainText(step.text)}`)
     .join(" ");
   const parts: StepPart[] = [];
+  const keys = new Set<string>();
+  let foods = 0;
   for (const [index, group] of groups.entries()) {
+    const problem = headingProblem(group.heading);
+    if (problem) return { refused: problem };
     const name = headingName(group.heading);
     if (!name) {
       if (index > 0)
         return { refused: "it left a group after the first unnamed" };
     } else if (!headingInSteps(name, stepsText)) {
       return { refused: `the heading "${name}" is not in the steps` };
+    } else if (isRoleHeading(name)) {
+      if (index !== groups.length - 1) {
+        return {
+          refused: `the heading "${name}" names a role, which only the last part may`,
+        };
+      }
+    } else {
+      foods += 1;
+    }
+    if (name) {
+      const key = headingKey(name) || name.toLowerCase();
+      if (keys.has(key)) {
+        return { refused: `it named two parts "${name}"` };
+      }
+      keys.add(key);
     }
     parts.push({ name, steps: group.steps.map((step) => step - 1) });
   }
-  if (named(parts) < 2) return { onePart: true };
+  /* Two parts at least, one of them a food's: "Assembly" alone beside an
+   * unnamed lead is one part. */
+  if (named(parts) < 2 || foods < 1) return { onePart: true };
   const given = new Map<number, number>();
   groups.forEach((group, p) =>
     group.ingredients.forEach((line) => given.set(outline.lines[line - 1], p)),
@@ -755,6 +838,37 @@ export function linesKept(
     JSON.stringify(texts(before.instructions)) ===
     JSON.stringify(texts(after.instructions))
   );
+}
+
+/**
+ * Whether every step's stored `uses` (47f) still brings in the same lines
+ * after a grouping — compared as the lines' text, step by step in reading
+ * order. A stored name may be resolved by its step's section, so a new
+ * section, or lines moved, can point it at another line written the same
+ * way ("butter" under "Citrus curd" is the curd's butter): such a grouping
+ * is refused, never laid.
+ */
+export function storedUsesKept(
+  before: {
+    ingredients: readonly Ingredient[];
+    instructions: readonly InstructionEntry[];
+  },
+  after: {
+    ingredients: readonly Ingredient[];
+    instructions: readonly InstructionEntry[];
+  },
+): boolean {
+  const stored = (lists: typeof before) => {
+    const resolved = resolveStepUses(lists.ingredients, lists.instructions);
+    return flatSteps(lists.instructions).map((step) =>
+      resolved.stored[step.entry]?.[step.step]
+        ? (resolved.lines[step.entry]?.[step.step] ?? []).map(
+            (line) => lists.ingredients[line]?.ingredient ?? "",
+          )
+        : null,
+    );
+  };
+  return JSON.stringify(stored(before)) === JSON.stringify(stored(after));
 }
 
 /**
