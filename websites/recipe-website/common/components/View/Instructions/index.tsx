@@ -11,6 +11,7 @@ import type {
 import { cn } from "@discontent/component-library/lib/utils";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import {
+  pathIngredients,
   plainChoices,
   setStartingAt,
   shownPath,
@@ -22,6 +23,7 @@ import {
   offPath,
   pickOf,
   useChoices,
+  useFillStep,
 } from "../Choices";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import { VideoTime } from "./VideoTime";
@@ -114,6 +116,8 @@ function StepItem({
   const StepHeading = inGroup ? "h4" : "h3";
   /* 47j: "(Note 2)" a link to note 2, at render time only. */
   const noteCount = useContext(NoteCount);
+  /* 65k2: a plan row's fill-in, where its default's words stand. */
+  const fillStep = useFillStep();
   return (
     <li
       id={id}
@@ -137,7 +141,7 @@ function StepItem({
               its own item of this no-wrap row (sideways scroll on a phone). */}
           <span>
             <StepText
-              text={linkNoteRefs(text, noteCount)}
+              text={linkNoteRefs(fillStep(text), noteCount)}
               step={number}
               timerKey={timerKey}
               components={stepComponents}
@@ -260,6 +264,8 @@ export function Instructions({
     context?.choices ?? plainChoices(instructions, ingredients.length);
   const path = context?.path ?? shownPath(choices);
   const shownLines = path.lines;
+  /* 65k: a picked side of an "X or Y" line reads alone in "Uses" too. */
+  const pathLines = pathIngredients(ingredients, path);
 
   const items: ReactNode[] = [];
   for (let i = 0; i < instructions.length; i++) {
@@ -278,7 +284,7 @@ export function Instructions({
             shown={path.entries[g]}
             option
             uses={uses?.[g]}
-            ingredients={ingredients}
+            ingredients={pathLines}
             shownLines={shownLines}
           />,
         );
@@ -311,7 +317,7 @@ export function Instructions({
           steps={path.steps[i]}
           shown={path.entries[i]}
           uses={uses?.[i]}
-          ingredients={ingredients}
+          ingredients={pathLines}
           shownLines={shownLines}
         />,
       );
@@ -326,7 +332,7 @@ export function Instructions({
         id={step.id}
         timerKey={step.timerKey}
         uses={shownUses(uses?.[i]?.[0], shownLines)}
-        ingredients={ingredients}
+        ingredients={pathLines}
       />,
     );
   }

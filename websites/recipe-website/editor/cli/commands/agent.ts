@@ -22,7 +22,7 @@
  * - `--newer-web-tools` (46d) gives a Claude run the newer server web
  *   tools (dynamic filtering) on a model that takes them; a follow-up keeps
  *   its conversation's, and any other model ignores it (the job log says so).
- * - `--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto`
+ * - `--intent online|mine|plan|organize|homepage|pantry|shopping|ready|any|auto`
  *   (51b, D1; 54c): what the ask is for — all but organize and any run as
  *   plans in code — or `auto` for a guess.
  *   Unset: the open loop, as before.
@@ -222,7 +222,7 @@ export function agentPickUpLine(
 export const agentCommand: CommandDef<AgentRunOutcome> = {
   name: "agent",
   usage:
-    'recipes agent ("<ask>" | --ask-file <file|->) [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto] [--wish "must: <wish>" | "nice: <wish>" …] [--hold] [--claude] [--verbose] [--json]\nrecipes agent --run <id> --claude [--json]   (pick up a run that stopped on a full GPU)\nrecipes agent note <run> --verdict approved|left-for-you|rerun|miss (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you] [--json]',
+    'recipes agent ("<ask>" | --ask-file <file|->) [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|ready|any|auto] [--wish "must: <wish>" | "nice: <wish>" …] [--hold] [--claude] [--verbose] [--json]\nrecipes agent --run <id> --claude [--json]   (pick up a run that stopped on a full GPU)\nrecipes agent note <run> --verdict approved|left-for-you|rerun|miss (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you] [--json]',
   options: {
     run: { type: "string" },
     wish: { type: "string", multiple: true },

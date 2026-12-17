@@ -33,8 +33,29 @@ import {
   upcomingHolidays,
   type HolidayChoice,
 } from "recipe-website-common/util/upcomingHolidays";
+import {
+  splitByVariation,
+  type VariationView,
+} from "recipe-website-common/util/itemVariation";
+import { VariationFields } from "./Variation";
 
 const noSubscription = () => () => {};
+
+/**
+ * 65k/65k2: a row's variation with `patch` in, every empty part dropped —
+ * `undefined` when nothing is left (the row cooks the recipe as written).
+ */
+function withVariation(
+  current: GroupItem["variation"],
+  patch: NonNullable<GroupItem["variation"]>,
+): GroupItem["variation"] {
+  const next = { ...current, ...patch };
+  const out: NonNullable<GroupItem["variation"]> = {};
+  if (next.picks && Object.keys(next.picks).length > 0) out.picks = next.picks;
+  if (next.fills && Object.keys(next.fills).length > 0) out.fills = next.fills;
+  if (next.label) out.label = next.label;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
 
 /**
  * 51 (Dg4): "Upcoming: Thanksgiving · Thu 26 Nov" — one line of one-click
@@ -209,6 +230,49 @@ export default function GroupFields({
     ]);
   const removeRow = (id: number) =>
     setRows((current) => current.filter((row) => row.id !== id));
+  /* 65k: a recipe row's chosen recipe and its picks, kept in the row. */
+  const updateRow = (id: number, patch: Partial<GroupItem>) =>
+    setRows((current) =>
+      current.map((row) =>
+        row.id === id ? ({ ...row, ...patch } as ItemRow) : row,
+      ),
+    );
+  /*
+   * 65k: "Split by variation" — the row becomes one row per option, each
+   * with the label, note and scale typed into it so far (the inputs are
+   * uncontrolled, so they are read from the form), in its place.
+   */
+  const splitRow = (
+    id: number,
+    index: number,
+    variation: VariationView,
+    form: HTMLFormElement | null,
+  ) => {
+    const typed = (field: string) => {
+      const input = form?.elements.namedItem(`items[${index}].${field}`);
+      const value =
+        input instanceof HTMLInputElement ? input.value.trim() : undefined;
+      return value === undefined ? undefined : value || null;
+    };
+    setRows((current) => {
+      const at = current.findIndex((row) => row.id === id);
+      if (at < 0) return current;
+      const { id: _id, isGroup: _isGroup, ...item } = current[at];
+      void _id;
+      void _isGroup;
+      const base: Record<string, unknown> = { ...item };
+      for (const field of ["label", "note", "scale"] as const) {
+        const value = typed(field);
+        if (value === null) delete base[field];
+        else if (value !== undefined) base[field] = value;
+      }
+      let next = current.reduce((max, row) => Math.max(max, row.id), -1) + 1;
+      const split = splitByVariation(base as GroupItem, variation).map(
+        (each): ItemRow => ({ ...each, id: next++, isGroup: false }),
+      );
+      return [...current.slice(0, at), ...split, ...current.slice(at + 1)];
+    });
+  };
 
   return (
     <>
@@ -321,6 +385,13 @@ export default function GroupFields({
                     name={`items[${index}].recipe`}
                     id={`group-form-item-${row.id}-recipe`}
                     defaultValue={row.recipe || undefined}
+                    onChange={(recipe) =>
+                      /* Another recipe's picks mean nothing: start as written. */
+                      updateRow(row.id, {
+                        recipe: recipe ?? "",
+                        variation: undefined,
+                      })
+                    }
                   />
                 )}
               </div>
@@ -363,6 +434,42 @@ export default function GroupFields({
                 id={`group-form-item-${row.id}-scale`}
                 defaultValue={row.scale}
                 placeholder="1"
+              />
+            )}
+            {/* 65k: which variation of the recipe this row cooks. */}
+            {!row.isGroup && (
+              <VariationFields
+                index={index}
+                rowId={row.id}
+                recipe={row.recipe || undefined}
+                picks={row.variation?.picks ?? {}}
+                onPicks={(picks) =>
+                  updateRow(row.id, {
+                    variation: withVariation(row.variation, { picks }),
+                  })
+                }
+                fills={row.variation?.fills ?? {}}
+                onFills={(fills) =>
+                  updateRow(row.id, {
+                    variation: withVariation(row.variation, { fills }),
+                  })
+                }
+                label={row.variation?.label ?? ""}
+                onLabel={(label) =>
+                  updateRow(row.id, {
+                    variation: withVariation(row.variation, { label }),
+                  })
+                }
+                onSplit={(variation) =>
+                  splitRow(
+                    row.id,
+                    index,
+                    variation,
+                    document
+                      .getElementById(`group-form-item-${row.id}-label`)
+                      ?.closest("form") ?? null,
+                  )
+                }
               />
             )}
             {/*

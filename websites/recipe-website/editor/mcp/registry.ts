@@ -90,6 +90,7 @@ import {
   InventoryItemSchema,
   InventoryMakeQuerySchema,
   InventorySetSchema,
+  ItemVariationSchema,
   RecipeInputSchema,
   RecipePatchSchema,
   PlanItemFields,
@@ -1233,7 +1234,13 @@ export function recipeToolDefinitions(
         '`"slug:label@2"` or {recipe | group, label?, note?, scale?} — a `{group}` item ' +
         "nests that group inside this one. `scale` (recipe items only) is a positive " +
         'multiplier like "2", "1/2" or "1.5": the group page badges the row and links to ' +
-        "the recipe scaled. This replaces what is there; use group_add_item to append.",
+        "the recipe scaled. A recipe item may take `variation: {picks}` — which option " +
+        'of a choice set or side of an "X or Y" line it cooks, as the recipe page\'s ' +
+        '`?pick=` ("pistachios") or an object ({"almonds-or-pistachios": "pistachios"}); ' +
+        "the same recipe may be listed twice with different picks. `variation.fills` " +
+        '({"jam": "apricot"}) fills a recipe\'s fill-ins, and `variation.label` names the ' +
+        "batch. This replaces what " +
+        "is there; use group_add_item to append.",
       inputSchema: z.strictObject({
         group: Slug,
         items: z.array(GroupItemInputSchema),
@@ -1253,7 +1260,10 @@ export function recipeToolDefinitions(
         "Append one member — a recipe, or a `subgroup` (a group nested inside this " +
         'one) — with an optional label ("Mon · Dinner") and note. A recipe row may ' +
         'take a `scale`, a positive multiplier like "2", "1/2" or "1.5" (a double batch ' +
-        "for the week): the group page badges it and links to the recipe scaled. Name " +
+        "for the week): the group page badges it and links to the recipe scaled. A recipe " +
+        "row may take `variation: {picks}`, the option or side it cooks, as the recipe " +
+        'page\'s `?pick=` ("pistachios") or an object, with `fills` ({"jam": "apricot"}) ' +
+        "and `label`; one the recipe lacks is refused. Name " +
         "exactly one of `recipe` and `subgroup`. `force` allows a slug that names nothing yet; nothing " +
         "allows a cycle (group_cycle). Renaming or deleting a sub-group later leaves " +
         "this row pointing at the old slug, and the page says so. A whole-day plan's " +
@@ -1265,6 +1275,7 @@ export function recipeToolDefinitions(
         label: z.string().optional(),
         note: z.string().optional(),
         scale: ScaleSchema().optional(),
+        variation: ItemVariationSchema.optional(),
         ...PlanItemFields(),
         force: z.boolean().optional(),
       }).refine(exactlyOneRef, REF_REFINEMENT),
@@ -1282,16 +1293,30 @@ export function recipeToolDefinitions(
       title: "Remove a recipe or a group from a group",
       description:
         "Drop every item naming that member — `recipe` for a recipe row, `subgroup` " +
-        "for a nested group. The member itself is untouched; only the row goes.",
-      inputSchema: GroupItemRefSchema.extend({ group: Slug }).refine(
-        exactlyOneRef,
-        REF_REFINEMENT,
-      ),
+        "for a nested group. The member itself is untouched; only the row goes. " +
+        "With `variation: {picks}` (a recipe row's pick, as `group_set_items` " +
+        'takes it, or a bare side such as "pistachios"), only the rows of that ' +
+        "recipe picking it go — one batch of a recipe the plan has twice.",
+      inputSchema: GroupItemRefSchema.extend({
+        group: Slug,
+        variation: ItemVariationSchema.optional(),
+      })
+        .refine(exactlyOneRef, REF_REFINEMENT)
+        .refine((data) => !(data.subgroup && data.variation), {
+          message: "`variation` applies to a recipe row only",
+          path: ["variation"],
+        }),
       annotations: IDEMPOTENT_WRITE,
     },
-    async ({ group, recipe, subgroup }) =>
+    async ({ group, recipe, subgroup, variation }) =>
       write(backend, () =>
-        backend.removeGroupItem(group, toRef(recipe, subgroup)),
+        backend.removeGroupItem(
+          group,
+          toRef(recipe, subgroup),
+          variation?.picks !== undefined
+            ? { variation: { picks: variation.picks } }
+            : undefined,
+        ),
       ),
   );
 

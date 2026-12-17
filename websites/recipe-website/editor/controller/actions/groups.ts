@@ -15,7 +15,13 @@ import type {
   Group,
   GroupEntryKey,
   GroupItem,
+  Recipe,
+  RecipeEntryKey,
+  RecipeEntryValue,
 } from "recipe-website-common/controller/types";
+import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
+import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
+import { recipesToAppend } from "recipe-website-common/util/groupChoices";
 import { z } from "zod";
 import parseGroupFormData, {
   ParsedGroupFormData,
@@ -33,11 +39,16 @@ import { curationContextFor } from "../apiContext";
 import {
   addItem,
   assertNoGroupCycle,
+  checkVariations,
   deleteGroup as deleteGroupAndFeatures,
   getGroup,
   setItems,
 } from "../curation/groups";
-import { GroupCycleError, toErrorObject } from "../curation/errors";
+import {
+  GroupCycleError,
+  ValidationError,
+  toErrorObject,
+} from "../curation/errors";
 import {
   PLAN_CHANGED,
   planItemsKey,
@@ -241,6 +252,32 @@ function planLinkError(formData: FormData): GroupFormState | null {
   return parsed.success ? planLinkFormError(parsed.data.items) : null;
 }
 
+/**
+ * 65k: each recipe row's Variation must be one its recipe has (the
+ * curation seat's `checkVariations`, unforced), as the field error on
+ * Items. `null` when they hold, or there is nothing to check.
+ */
+async function variationError(
+  formData: FormData,
+): Promise<GroupFormState | null> {
+  const parsed = parseGroupFormData(formData);
+  if (!parsed.success || !(await authenticateUser())) return null;
+  if (!parsed.data.items.some((item) => item.variation)) return null;
+  try {
+    await checkVariations(
+      { contentDirectory: getContentDirectory() },
+      parsed.data.items,
+      false,
+    );
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return { message: error.message, errors: { items: [error.message] } };
+    }
+    throw error;
+  }
+  return null;
+}
+
 export async function createGroup(
   prevState: GroupFormState | null,
   formData: FormData,
@@ -248,6 +285,7 @@ export async function createGroup(
   if (formData.get("kind") === "collection") return refuseCollection();
   return (
     planLinkError(formData) ??
+    (await variationError(formData)) ??
     (await groupCycleError(formData)) ??
     groupActions.create(prevState, formData)
   );
@@ -273,6 +311,7 @@ export async function updateGroup(
   }
   return (
     planLinkError(formData) ??
+    (await variationError(formData)) ??
     (await groupCycleError(formData, currentSlug)) ??
     groupActions.update(currentDate, currentSlug, prevState, formData)
   );
@@ -438,6 +477,100 @@ export async function addRecipeToGroup(
     }
     if (code === "unknown_recipe") {
       return { error: "This recipe is gone, so it can't be added." };
+    }
+    return { error: message };
+  }
+}
+
+/**
+ * `/search`'s "Add to a group" (65j): the picked recipes appended to the
+ * group in the order given, each recipe the group already names skipped and
+ * counted — one commit through the curation seat's `setItems`, the write the
+ * plan page's Save makes, checked under the write lock against the rows it
+ * read: when another write changed the group since, nothing is written and
+ * the answer says to try again. Forced as Save is (a row already
+ * dangling is a state the group was in), so the new recipes are checked here
+ * first: a recipe the page showed may have been deleted since.
+ */
+export type AddRecipesResult =
+  | { ok: true; slug: string; name: string; added: number; skipped: number }
+  | { error: string };
+
+/** More than a page of picks is a hand-forged post, not a selection. */
+const ADD_MAX = 500;
+
+export async function addRecipesToGroup(
+  group: unknown,
+  recipes: unknown,
+): Promise<AddRecipesResult> {
+  if (
+    typeof group !== "string" ||
+    !group ||
+    !Array.isArray(recipes) ||
+    recipes.length === 0 ||
+    recipes.length > ADD_MAX ||
+    !recipes.every((slug) => typeof slug === "string" && slug)
+  ) {
+    return { error: "Pick a group and at least one recipe." };
+  }
+  const email = await authenticateUser();
+  if (!email) return { error: "Sign in to add recipes to a group." };
+  const ctx = curationContextFor(email);
+  try {
+    const detail = await getGroup(ctx, group);
+    const current = detail.group.items ?? [];
+    const { add, skipped } = recipesToAppend(current, recipes as string[]);
+    const name = detail.group.name;
+    if (add.length === 0) {
+      return { ok: true, slug: group, name, added: 0, skipped: skipped.length };
+    }
+    const gone: string[] = [];
+    for (const recipe of add) {
+      const found = await readContentFileOrNull<
+        Recipe,
+        RecipeEntryValue,
+        RecipeEntryKey
+      >({
+        config: recipeContentConfig,
+        slug: recipe,
+        contentDirectory: ctx.contentDirectory,
+      });
+      if (!found) gone.push(recipe);
+    }
+    if (gone.length > 0) {
+      return {
+        error: `${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} gone. Reload the page and pick again.`,
+      };
+    }
+    const base = planItemsKey(current);
+    await setItems(
+      ctx,
+      group,
+      [...current, ...add.map((recipe) => ({ recipe }))],
+      {
+        force: true,
+        unchanged: (stored) => planItemsKey(stored) === base,
+        changedMessage:
+          "The group changed while adding. Reload the page and try again.",
+      },
+    );
+    return {
+      ok: true,
+      slug: group,
+      name,
+      added: add.length,
+      skipped: skipped.length,
+    };
+  } catch (error) {
+    const { code, message } = toErrorObject(error).error;
+    if (code === "busy") {
+      return {
+        error:
+          "Another change is being saved. Wait a few seconds and try again.",
+      };
+    }
+    if (code === "not_found") {
+      return { error: "That group is gone. Reload the page to see the list." };
     }
     return { error: message };
   }

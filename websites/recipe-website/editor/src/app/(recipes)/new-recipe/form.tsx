@@ -62,12 +62,14 @@ import {
   isYouTubeUrl,
   videoHostName,
 } from "recipe-website-common/util/videoUrl";
-import {
-  GroupsFormBridge,
-  GroupsMarkProvider,
-} from "recipe-website-common/components/Form/groupsMark";
+import { GroupsFormBridge } from "recipe-website-common/components/Form/groupsMark";
 import { hasHeadings } from "recipe-website-common/util/lineGroups";
 import AddGroups from "./AddGroups";
+import ReadyToCook from "./ReadyToCook";
+import {
+  ReadyFormBridge,
+  FormMarksProvider,
+} from "recipe-website-common/components/Form/readyMark";
 import type { RecipeActionState } from "./common";
 import BatchPicker, { plannedSlug } from "./BatchPicker";
 import ImportProgress, { type UnfollowedImport } from "./ImportProgress";
@@ -283,12 +285,42 @@ function Way({
   );
 }
 
+/**
+ * 65h: above Start from, when a share to the installed app carried no link
+ * (`/share` → `?shared=`): what was shared, and what to do with it.
+ */
+function SharedNote({ text, inText }: { text: string; inText: boolean }) {
+  return (
+    <div
+      role="status"
+      className="flex flex-col gap-1.5 rounded-r-md border-l-2 border-border bg-muted px-3 py-2.5 text-sm"
+      data-testid="shared-note"
+    >
+      <p>
+        <b className="font-semibold">Nothing you shared had a link.</b>{" "}
+        {inText
+          ? "It is in Text below, to read as a recipe — or choose A link and paste one."
+          : "Paste the recipe's link below. You shared:"}
+      </p>
+      {inText ? null : (
+        <blockquote
+          className="max-h-40 overflow-y-auto border-l-2 border-border pl-3 whitespace-pre-wrap text-muted-foreground"
+          data-testid="shared-text"
+        >
+          {text}
+        </blockquote>
+      )}
+    </div>
+  );
+}
+
 export default function NewOrImportRecipeForm({
   slug,
   initialState: initialImportState,
   initialJob,
   initialImportUrl,
   fromBatch,
+  sharedText,
   tagPicker,
   terms = [],
   llmModel: anyReader,
@@ -300,6 +332,12 @@ export default function NewOrImportRecipeForm({
   slug?: string;
   /** `/new-recipe?batch=<id>&link=<n>` (62m): a batch's held link. */
   fromBatch?: FromBatch;
+  /**
+   * `/new-recipe?shared=<words>` (65h): what a share to the installed app
+   * carried when it had no link — shown above Start from, and filled into
+   * Text when a model can read it.
+   */
+  sharedText?: string;
   initialState: RecipeActionState | null;
   /**
    * A job to follow from the start (37c: `/new-recipe?job=<id>`); with
@@ -334,7 +372,10 @@ export default function NewOrImportRecipeForm({
 }) {
   /* Pasting the text (36c; a fallback since 36d): controlled, so a failed
    * import keeps it. */
-  const [mode, setMode] = useState<StartMode>("url");
+  /* 65h: a share with no link opens on Text, filled in, when a model can
+   * read it (Import still starts the job). */
+  const sharedInText = !!sharedText && !!anyReader;
+  const [mode, setMode] = useState<StartMode>(sharedInText ? "text" : "url");
   const textMode = mode === "text";
   const photoMode = mode === "photo";
   /*
@@ -556,7 +597,9 @@ export default function NewOrImportRecipeForm({
   const [forceLlm, setForceLlm] = useState(false);
   /* 50e: follow the recipes the page links to (on by default). */
   const [followLinked, setFollowLinked] = useState(true);
-  const [pastedText, setPastedText] = useState("");
+  const [pastedText, setPastedText] = useState(
+    sharedInText ? (sharedText ?? "") : "",
+  );
   const [photoAsImage, setPhotoAsImage] = useState(false);
   const [photoNote, setPhotoNote] = useState<string>();
   const previews = useMemo(
@@ -781,6 +824,16 @@ export default function NewOrImportRecipeForm({
         !hasHeadings(importedRecipe?.ingredients ?? []) &&
         (importedRecipe?.ingredients?.length ?? 0) >= 2));
 
+  /* 65i: "Get ready to cook" after any import that filled the form with
+   * one recipe (a page, a paste, a photo): its groups come from the page's
+   * card when there is one, else from its own steps. */
+  const readyOffered =
+    filled &&
+    !batch &&
+    !!importedRecipe &&
+    !importedRecipe.partial &&
+    (importedRecipe.instructions?.length ?? 0) > 0;
+
   const startStatus = importPending
     ? { text: "running", tone: "active" as const }
     : filled
@@ -798,7 +851,7 @@ export default function NewOrImportRecipeForm({
   const startTyped =
     roundupTouched ||
     importUrl.trim() !== (initialImportUrl ?? "").trim() ||
-    pastedText.trim() !== "" ||
+    pastedText.trim() !== (sharedInText ? (sharedText ?? "") : "").trim() ||
     pastedSource.trim() !== "" ||
     photos.length > 0;
 
@@ -831,7 +884,7 @@ export default function NewOrImportRecipeForm({
 
   return (
     /* 62n: the groups mark outlives the shell's remounts; a new import clears it. */
-    <GroupsMarkProvider resetKey={String(edited?.key ?? key ?? url ?? "")}>
+    <FormMarksProvider resetKey={String(edited?.key ?? key ?? url ?? "")}>
       <section
         id={sectionAnchor("start")}
         aria-labelledby={headingId}
@@ -852,6 +905,9 @@ export default function NewOrImportRecipeForm({
         >
           Start from
         </h2>
+        {!collapsed && sharedText ? (
+          <SharedNote text={sharedText} inText={sharedInText} />
+        ) : null}
         {collapsed ? null : (
           <div
             role="radiogroup"
@@ -1089,8 +1145,8 @@ export default function NewOrImportRecipeForm({
                     : "A recipe page or a video link. Pages import from their recipe data; videos come in with their title, description and thumbnail."}
                 </p>
                 {/* Always rendered — a live region that is `display: none`
-                    until it has text is often not announced (36d review);
-                    empty, it takes no height. */}
+                  until it has text is often not announced (36d review);
+                  empty, it takes no height. */}
                 <p
                   id="import-video-hint"
                   data-testid="import-video-hint"
@@ -1256,6 +1312,14 @@ export default function NewOrImportRecipeForm({
                       sourceUrl={groupsSource}
                       atHand={cardGroupsAtHand}
                       model="the model set for other AI tasks"
+                      saveLabel="Create recipe"
+                    />
+                  ) : null}
+                  {/* 65i: groups, step uses and times for the cook view. */}
+                  {readyOffered ? (
+                    <ReadyToCook
+                      key={`ready-${importState?.job ?? activeJob}`}
+                      atHand={importedRecipe?.sourceGroups}
                       saveLabel="Create recipe"
                     />
                   ) : null}
@@ -1444,6 +1508,7 @@ export default function NewOrImportRecipeForm({
         {/* 62m review 5: Create settles the batch's row by batch and link. */}
         <FromBatchFields from={fromBatch} />
         <GroupsFormBridge />
+        <ReadyFormBridge />
         <LinkedRenames renames={renames} />
         <LinkedBatchLines
           marks={batchLinks?.marks ?? NO_MARKS}
@@ -1484,6 +1549,6 @@ export default function NewOrImportRecipeForm({
           notice={wide ? copyNotice : undefined}
         />
       </RecipeFormShell>
-    </GroupsMarkProvider>
+    </FormMarksProvider>
   );
 }

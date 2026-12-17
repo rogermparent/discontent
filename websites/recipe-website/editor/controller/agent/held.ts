@@ -280,6 +280,14 @@ export function heldPhrase(
       return `Import from a roundup${from ? ` on ${from}` : ""}`;
     }
     case "recipe_update":
+      /* 65i2: the ready intent's update, stamped with what it was held
+       * against, says what it is for. */
+      if (held.expectRecipe) {
+        const named = held.name ? quoted(held.name) : slug && recipeWords(slug);
+        return named
+          ? `Get ${named} ready to cook`
+          : "Get a recipe ready to cook";
+      }
       return slug ? `Update ${recipeWords(slug)}` : "Update a recipe";
     case "recipe_set_image":
       return slug

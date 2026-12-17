@@ -30,8 +30,15 @@ import {
   stripOrLabel,
 } from "./ingredientNames";
 import type { ShoppingSubRecipe } from "./shoppingTypes";
-import { hasChoices, shownPath, type Picks } from "./alternatives";
-import { readChoices } from "./readChoices";
+import {
+  hasChoices,
+  hasVariations,
+  pathIngredients,
+  shownPath,
+  type Picks,
+} from "./alternatives";
+import { readChoices, readVariations } from "./readChoices";
+import { knownFills, type Fills } from "./fills";
 
 /**
  * How many sub-recipes deep a line expands: a pie's crust's lard is two.
@@ -55,6 +62,13 @@ export interface RecipeLine {
   optional: boolean;
   /** The line as stored, links and all. */
   markdown: string;
+  /**
+   * 65k: the side of an "X or Y" line this text is (`key:side`), when a
+   * pick cut it — so a refresh (52d) reads the line on the same side.
+   */
+  pick?: string;
+  /** 65k2: the fill-ins that changed this line (`jam:apricot`). */
+  fill?: string[];
 }
 
 /**
@@ -66,12 +80,50 @@ export interface RecipeLine {
  * choose — the default option of each set when there are none (G2), every
  * option's under an "All" — with `line` still the index in the full list.
  */
-export function recipeLines(recipe: Ingredients, picks?: Picks): RecipeLine[] {
-  const choices = readChoices(recipe);
-  const shown = hasChoices(choices)
-    ? shownPath(choices, picks).lines
-    : undefined;
-  const ingredients = recipe.ingredients ?? [];
+export function recipeLines(
+  recipe: Ingredients,
+  picks?: Picks,
+  /** 65k2: a plan row's fill-ins: "apricot" for the jam. */
+  fills?: Fills,
+): RecipeLine[] {
+  let choices = readChoices(recipe);
+  const filling = !!fills && Object.keys(fills).length > 0;
+  /* 65k: a pick that names no set may name an "X or Y" line's side. */
+  if (
+    filling ||
+    (picks &&
+      Object.keys(picks).some(
+        (key) => !choices.sets.some((set) => set.key === key),
+      ))
+  ) {
+    choices = readVariations(recipe);
+  }
+  const known = filling ? knownFills(choices.fills ?? [], fills) : undefined;
+  const path =
+    hasVariations(choices) || (known && Object.keys(known).length > 0)
+      ? shownPath(choices, picks, known)
+      : undefined;
+  const shown = hasChoices(choices) ? path?.lines : undefined;
+  const ingredients = pathIngredients(recipe.ingredients ?? [], path);
+  /* 65k2: which lines a fill-in changed, and with what. */
+  const fillAt = new Map<number, string[]>();
+  for (const def of choices.fills ?? []) {
+    const value = known?.[def.key];
+    if (!value) continue;
+    for (const { line } of def.lines) {
+      if (!path?.filled?.includes(line)) continue;
+      fillAt.set(line, [...(fillAt.get(line) ?? []), `${def.key}:${value}`]);
+    }
+  }
+  /* 65k: which lines a pick cut to one side, and to which. */
+  const pickAt = new Map<number, string>();
+  for (const choice of choices.lines ?? []) {
+    const side = picks?.[choice.key];
+    if (!side || !choice.sides.some((each) => each.slug === side)) continue;
+    for (const { line } of choice.lines) {
+      pickAt.set(line, `${choice.key}:${side}`);
+    }
+  }
   const texts = ingredients.map(({ ingredient }) =>
     flattenMarkdown(ingredient),
   );
@@ -97,6 +149,8 @@ export function recipeLines(recipe: Ingredients, picks?: Picks): RecipeLine[] {
             line,
             optional: optional.get(line) === true,
             markdown: ingredients[line].ingredient,
+            ...(pickAt.has(line) ? { pick: pickAt.get(line) } : {}),
+            ...(fillAt.has(line) ? { fill: fillAt.get(line) } : {}),
           },
         ],
   );
@@ -280,6 +334,8 @@ export interface ExpandOptions {
    * follow it; a sub-recipe's always follow its defaults (G2).
    */
   picks?: Picks;
+  /** 65k2: the recipe's own fill-ins (a sub-recipe's read as written). */
+  fills?: Fills;
 }
 
 export interface ExpandResult {
@@ -305,6 +361,7 @@ export async function expandRecipeLines(
     maxDepth = MAX_SUBRECIPE_DEPTH,
     cache = new Map(),
     picks,
+    fills,
   }: ExpandOptions,
 ): Promise<ExpandResult> {
   const warnings: string[] = [];
@@ -328,7 +385,11 @@ export async function expandRecipeLines(
     optionalAbove: boolean,
   ): Promise<ExpandedLine[]> => {
     const out: ExpandedLine[] = [];
-    const lines = recipeLines(current, path.length === 0 ? picks : undefined);
+    const lines = recipeLines(
+      current,
+      path.length === 0 ? picks : undefined,
+      path.length === 0 ? fills : undefined,
+    );
     /*
      * Each line's sub-recipe, first. An `OR:` line right below offers
      * another way to make a line: that line stays as written, so the list

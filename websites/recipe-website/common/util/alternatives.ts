@@ -18,6 +18,7 @@
  * ids it always had — so old data reads exactly as before.
  */
 import slugify from "@sindresorhus/slugify";
+import { applyLineFills, type FillDef, type Fills } from "./fills";
 
 /** The pick that shows every option of a set, stacked (G3). */
 export const ALL_OPTIONS = "all";
@@ -103,9 +104,32 @@ export interface ChoiceSet {
   options: ChoiceOption[];
 }
 
+/**
+ * 65k: an ingredient line's "X or Y" as a variation (`orLines.ts`): one
+ * side picked shows the line as if written with that side alone. Unlike a
+ * set it has no default — unpicked, the line reads as written.
+ */
+export interface LineChoice {
+  /** The choice's words, slugged: `almonds-or-pistachios`. */
+  key: string;
+  /** "almonds or pistachios". */
+  label: string;
+  /** Two or more: `{slug: "pistachios", label: "pistachios"}`. */
+  sides: Array<{ slug: string; label: string }>;
+  /** Each line it is on, and that line with each side alone (by `sides`' order). */
+  lines: Array<{ line: number; texts: string[] }>;
+}
+
 /** Everything a reader needs to work out a path, from the server. */
 export interface Choices {
   sets: ChoiceSet[];
+  /**
+   * 65k: the recipe's "X or Y" lines, when the server read them
+   * (`readVariations`); absent everywhere that never picks a side.
+   */
+  lines?: LineChoice[];
+  /** 65k2: the recipe's fill-ins (`readFills`), when the server read them. */
+  fills?: FillDef[];
   /** Steps per instruction entry: a group's count, or 1 for a bare step. */
   entrySteps: number[];
   /** How many ingredient lines the recipe has (headings included). */
@@ -148,6 +172,33 @@ export function hasChoices(choices: Choices | undefined): boolean {
   return Boolean(choices && choices.sets.length > 0);
 }
 
+/** 65k: a set to choose or an "X or Y" line to pick a side of. */
+export function hasVariations(choices: Choices | undefined): boolean {
+  return Boolean(
+    choices && (choices.sets.length > 0 || (choices.lines?.length ?? 0) > 0),
+  );
+}
+
+/** 65k: the line choice `key` names, if any. */
+export function lineChoice(
+  choices: Choices,
+  key: string,
+): LineChoice | undefined {
+  return choices.lines?.find((line) => line.key === key);
+}
+
+/** 65k: the line picks among `picks` that name a line choice and a side of it. */
+function linePicks(choices: Choices, picks: Picks | undefined): Picks {
+  const out: Picks = {};
+  for (const line of choices.lines ?? []) {
+    const wanted = picks?.[line.key];
+    if (wanted && line.sides.some((side) => side.slug === wanted)) {
+      out[line.key] = wanted;
+    }
+  }
+  return out;
+}
+
 /** A label as a key: `Soft pretzels` → `soft-pretzels`. */
 export function choiceSlug(text: string): string {
   return slugify(text ?? "");
@@ -170,7 +221,8 @@ export function resolvePicks(
         ? wanted
         : set.options[0].slug;
   }
-  return out;
+  /* 65k: a picked side stays picked; an unpicked line has no entry. */
+  return { ...out, ...linePicks(choices, picks) };
 }
 
 /** Only the picks that name a set the recipe has and one of its options. */
@@ -185,7 +237,7 @@ export function knownPicks(choices: Choices, picks: Picks): Picks {
       out[set.key] = wanted;
     }
   }
-  return out;
+  return { ...out, ...linePicks(choices, picks) };
 }
 
 /** The same picks with "All" read as the default: one path to cook (G2). */
@@ -202,7 +254,10 @@ export function cookPicks(choices: Choices, picks?: Picks): Picks {
 /** Whether every set is on its default option. */
 export function isDefaultPicks(choices: Choices, picks?: Picks): boolean {
   const resolved = resolvePicks(choices, picks);
-  return choices.sets.every((set) => resolved[set.key] === set.options[0].slug);
+  return (
+    choices.sets.every((set) => resolved[set.key] === set.options[0].slug) &&
+    Object.keys(linePicks(choices, picks)).length === 0
+  );
 }
 
 /* ------------------------------------------------------------------------ */
@@ -243,6 +298,11 @@ export function parsePickParam(
       ) {
         picks[set.key] = option;
       }
+      /* 65k: `almonds-or-pistachios:pistachios`, a line's side. */
+      const line = lineChoice(choices, setKey);
+      if (line?.sides.some((side) => side.slug === option)) {
+        picks[line.key] = option;
+      }
       continue;
     }
     if (part === ALL_OPTIONS) {
@@ -252,9 +312,35 @@ export function parsePickParam(
     const set = choices.sets.find((each) =>
       each.options.some((option) => option.slug === part),
     );
-    if (set) picks[set.key] = part;
+    if (set) {
+      picks[set.key] = part;
+      continue;
+    }
+    /* 65k: a bare side names the first line that has it. */
+    const line = choices.lines?.find((each) =>
+      each.sides.some((side) => side.slug === part),
+    );
+    if (line) picks[line.key] = part;
   }
   return picks;
+}
+
+/**
+ * 65k: the parts of a `?pick=` value that name nothing in the recipe — a
+ * stale plan row's pick — as written. `all` is no part a row may store
+ * (a row cooks one path), so it counts as unknown here.
+ */
+export function unknownPickParts(value: string, choices: Choices): string[] {
+  return value
+    .split(",")
+    .map((part) => part.trim())
+    .filter(
+      (part) =>
+        part &&
+        (part.toLowerCase() === ALL_OPTIONS ||
+          part.toLowerCase().endsWith(`:${ALL_OPTIONS}`) ||
+          Object.keys(parsePickParam(part, choices)).length === 0),
+    );
 }
 
 /**
@@ -271,9 +357,24 @@ export function formatPickParam(
   const changed = choices.sets.filter(
     (set) => resolved[set.key] !== set.options[0].slug,
   );
-  if (changed.length === 0) return undefined;
-  if (choices.sets.length === 1) return resolved[choices.sets[0].key];
-  return changed.map((set) => `${set.key}:${resolved[set.key]}`).join(",");
+  const sides = linePicks(choices, picks);
+  const lineParts = (choices.lines ?? []).flatMap((line) => {
+    const side = sides[line.key];
+    if (!side) return [];
+    /* Bare when the bare side names this line back (`parsePickParam`). */
+    const back = parsePickParam(side, choices);
+    return [
+      Object.keys(back).length === 1 && back[line.key] === side
+        ? side
+        : `${line.key}:${side}`,
+    ];
+  });
+  if (changed.length === 0 && lineParts.length === 0) return undefined;
+  const setParts =
+    choices.sets.length === 1
+      ? changed.map((set) => resolved[set.key])
+      : changed.map((set) => `${set.key}:${resolved[set.key]}`);
+  return [...setParts, ...lineParts].join(",");
 }
 
 /* ------------------------------------------------------------------------ */
@@ -361,6 +462,14 @@ export interface ShownPath {
    * recipe's). Absent under "All".
    */
   times?: OptionTimes;
+  /**
+   * 65k: line → its text on this path, for an "X or Y" line with a side
+   * picked (the line as if written with that side alone). Absent when no
+   * line is picked.
+   */
+  texts?: Record<number, string>;
+  /** 65k2: the lines a fill-in's value changed (a plan row's `?fill=`). */
+  filled?: number[];
 }
 
 /**
@@ -413,7 +522,11 @@ function optionKeys(choices: Choices): Map<ChoiceOption, string> {
  * with the numbers it would have; after an "All" set the count goes on from
  * the default option (G2).
  */
-export function shownPath(choices: Choices, picks?: Picks): ShownPath {
+export function shownPath(
+  choices: Choices,
+  picks?: Picks,
+  fills?: Fills,
+): ShownPath {
   const resolved = resolvePicks(choices, picks);
   const owners = entryOwners(choices);
   const keys = optionKeys(choices);
@@ -493,6 +606,31 @@ export function shownPath(choices: Choices, picks?: Picks): ShownPath {
     }
   }
 
+  /* 65k: a picked side of an "X or Y" line. */
+  const texts: Record<number, string> = {};
+  for (const line of choices.lines ?? []) {
+    const side = resolved[line.key];
+    const at = line.sides.findIndex((each) => each.slug === side);
+    if (at < 0) continue;
+    for (const each of line.lines) texts[each.line] = each.texts[at];
+  }
+  /* 65k2: a filled blank's value in place of its default (on the side). */
+  const filled: number[] = [];
+  if (fills && Object.keys(fills).length > 0) {
+    for (const def of choices.fills ?? []) {
+      if (!fills[def.key]) continue;
+      for (const { line, text } of def.lines) {
+        if (filled.includes(line)) continue;
+        const base = texts[line] ?? text;
+        const next = applyLineFills(base, line, choices.fills ?? [], fills);
+        if (next !== base) {
+          texts[line] = next;
+          filled.push(line);
+        }
+      }
+    }
+  }
+
   return {
     picks: resolved,
     steps,
@@ -500,7 +638,21 @@ export function shownPath(choices: Choices, picks?: Picks): ShownPath {
     lines,
     ...(shownYield ? { yield: shownYield } : {}),
     ...(shownTimes ? { times: shownTimes } : {}),
+    ...(Object.keys(texts).length > 0 ? { texts } : {}),
+    ...(filled.length > 0 ? { filled: filled.sort((a, b) => a - b) } : {}),
   };
+}
+
+/** 65k: the ingredient list as a path shows it: each picked line's side alone. */
+export function pathIngredients<T extends { ingredient: string }>(
+  ingredients: readonly T[],
+  path: Pick<ShownPath, "texts"> | undefined,
+): T[] {
+  const texts = path?.texts;
+  if (!texts) return [...ingredients];
+  return ingredients.map((each, i) =>
+    texts[i] !== undefined ? { ...each, ingredient: texts[i] } : each,
+  );
 }
 
 /** The set an entry starts, when it is a set's first entry. */

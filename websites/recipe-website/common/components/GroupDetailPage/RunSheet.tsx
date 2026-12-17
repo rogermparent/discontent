@@ -82,7 +82,9 @@ function rowName(row: PlanRowView): string {
 }
 
 function rowHref(row: PlanRowView): string | undefined {
-  if (row.recipe) return recipeHref(row.recipe.slug, row.item.scale);
+  if (row.recipe) {
+    return recipeHref(row.recipe.slug, row.item.scale, row.variation?.query);
+  }
   if (row.group) return `/group/${row.group.slug}`;
   return undefined;
 }
@@ -517,7 +519,11 @@ function DayBefore({
                   unmark={`Unmark ${recipe.name} ${row.dough ? "dough" : "mixed"}`}
                 />
                 <Link
-                  href={recipeHref(recipe.slug, row.row.item.scale)}
+                  href={recipeHref(
+                    recipe.slug,
+                    row.row.item.scale,
+                    row.row.variation?.query,
+                  )}
                   className={cn(
                     "font-display text-[0.9375rem] leading-5 font-semibold underline-offset-4 hover:underline",
                     done && "text-muted-foreground line-through",

@@ -4,6 +4,7 @@ import type {
   TermIndexValue,
 } from "@discontent/cms/taxonomies/termContentType";
 import type { PageNutrition } from "../util/pageNutrition";
+import type { IngredientFill } from "../util/fills";
 
 export type Ingredient = {
   ingredient: string;
@@ -16,6 +17,13 @@ export type Ingredient = {
    * when it is chosen, skipped when another is. Absent everywhere else.
    */
   choice?: string;
+  /**
+   * 65k2: the line's fill-ins — named blanks a plan row fills in, each by
+   * its default words as the line has them (`util/fills.ts`):
+   * `[{name: "jam", words: "raspberry"}]`. The text itself stays as
+   * written, so a reader that knows nothing of fills reads the default.
+   */
+  fills?: IngredientFill[];
 };
 
 export interface Instruction {
@@ -387,6 +395,22 @@ export type GroupItemRef =
  */
 export type GroupItem = WithItemText<GroupItemRef>;
 
+/** 65k: a plan row's variation of its recipe (`GroupItem.variation`). */
+export interface ItemVariation {
+  /** Set or line key → option or side slug, as the recipe page's `?pick=`. */
+  picks?: Record<string, string>;
+  /**
+   * 65k2: fill-in key → this row's value (`{jam: "apricot"}`), as the
+   * recipe page's `?fill=`. Typed per row; "Split by" never makes them.
+   */
+  fills?: Record<string, string>;
+  /**
+   * 65k2: the batch's own name ("almond + raspberry"). Absent: its picks'
+   * and fills' words joined (`defaultVariationLabel`).
+   */
+  label?: string;
+}
+
 /**
  * `GroupItemRef & {label?, note?, scale?}`, distributed over the union.
  *
@@ -414,6 +438,18 @@ type WithItemText<TRef> = TRef extends unknown
        * page reads it, and that page reads the data file.
        */
       scale?: string;
+      /**
+       * 65k: which variation of the recipe this row cooks — Roger's
+       * Classic Linzer Cookies twice, one batch of almonds and one of
+       * pistachios. `picks` is the recipe page's own pick (45e's
+       * `Picks`): a `choice` set's key → its option's slug, or an "X or
+       * Y" line's key (`almonds-or-pistachios`) → the side's slug.
+       * Validated on write against the recipe; a pick the recipe no
+       * longer has reads as the recipe as written, said on the row.
+       *
+       * Recipe rows only, and off the index like `note`.
+       */
+      variation?: ItemVariation;
       /*
        * 58e1 (D8, D10): a whole-day plan's structure, all optional. A plan
        * without them reads exactly as before, by its labels — which a

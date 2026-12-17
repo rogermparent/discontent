@@ -15,6 +15,7 @@ import { OwnerFooterLinks } from "./OwnerFooterLinks";
 import { PaletteAuthItem } from "./PaletteAuthItem";
 import { themeColorMeta } from "@/pwa/themeColor";
 import { APP_SHORT_NAME } from "@/pwa/identity";
+import { AppBadge } from "@/pwa/AppBadge";
 
 const { title, description } = getSiteConfig();
 
@@ -75,6 +76,9 @@ export default async function RootLayout({
        * exists (`curatorSetup`, the page's own rule; else a 404). */
       ownerAction={curator ? <CuratorNavLink /> : undefined}
     >
+      {/* 65h: the installed app's icon badge — what waits on you, where
+          the curator is set up; cleared signed out (or without one). */}
+      <AppBadge signedIn={curator} />
       {/* "Filled in from" over a page Ask opened (`?ask=`). */}
       <Suspense fallback={null}>
         <AskBanner />

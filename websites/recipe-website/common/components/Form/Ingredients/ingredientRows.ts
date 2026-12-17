@@ -10,6 +10,7 @@
  * `createIngredient`, the paste path's own marker, the same one the
  * importer's lines went through.
  */
+import { carryFills } from "../../../util/fills";
 import {
   QUANTITY_RE,
   UNIT_ALT_RE,
@@ -311,11 +312,17 @@ export function linesFromText(
       const was =
         marked.type === "heading" ? undefined : likelyWas(raw, unused);
       if (was) was.used = true;
+      /* 65k2: and the fill-ins it had — kept while their words stand, and
+       * shown stale (Save drops them) once they don't. */
       const line = was
-        ? {
-            ...marked,
-            ingredient: carryScaling(was.line.ingredient, marked.ingredient),
-          }
+        ? carryFills(
+            {
+              ...marked,
+              ingredient: carryScaling(was.line.ingredient, marked.ingredient),
+            },
+            was.line,
+            true,
+          )
         : marked;
       if (line.type !== "heading" || line.choice) return line;
       const key = nameKey(plainLine(line.ingredient));

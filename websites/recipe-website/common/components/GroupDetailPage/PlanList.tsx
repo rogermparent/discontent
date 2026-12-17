@@ -63,12 +63,60 @@ import { PlanMerge } from "./PlanMerge";
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
-/** A recipe's page, at the row's scale. */
-export function recipeHref(slug: string, scale?: string): string {
+/**
+ * A recipe's page, at the row's scale — and, 65k, on the row's variation
+ * (`?pick=`, the recipe page's own parameter).
+ */
+export function recipeHref(
+  slug: string,
+  scale?: string,
+  /** 65k2: the row's variation query, already encoded (`pick=…&fill=…`). */
+  variation?: string,
+): string {
   const badge = scaleBadge(scale);
-  return badge && scale
-    ? `/recipe/${slug}?scale=${encodeURIComponent(scale.trim())}`
+  const query = [
+    ...(badge && scale ? [`scale=${encodeURIComponent(scale.trim())}`] : []),
+    ...(variation ? [variation] : []),
+  ];
+  return query.length > 0
+    ? `/recipe/${slug}?${query.join("&")}`
     : `/recipe/${slug}`;
+}
+
+/**
+ * 65k: the row's variation after its name — " · pistachios" — inside the
+ * row's link, so the link says which batch it opens.
+ */
+export function RowVariation({ row }: { row: PlanRowView }) {
+  const label = row.variation?.label;
+  if (!label) return null;
+  return (
+    <span
+      className="font-normal text-muted-foreground"
+      data-testid="plan-row-variation"
+    >
+      {" "}
+      · {label}
+    </span>
+  );
+}
+
+/**
+ * 65k: a pick the recipe no longer has, said under the row: its link
+ * opens the recipe as written for it.
+ */
+export function RowVariationStale({ row }: { row: PlanRowView }) {
+  const stale = row.variation?.stale;
+  if (!stale) return null;
+  return (
+    <p
+      className="text-xs text-muted-foreground"
+      data-testid="plan-row-variation-stale"
+    >
+      {stale.map((label) => `“${label}”`).join(", ")} is no longer in the
+      recipe: it opens as written
+    </p>
+  );
 }
 
 /** A label's heading: the day in caps, then the rest muted (canvas B). */
@@ -312,14 +360,16 @@ function RowBody({
   return (
     <div className="flex min-w-0 flex-col gap-[3px]">
       <Link
-        href={recipeHref(recipe.slug, scale)}
+        href={recipeHref(recipe.slug, scale, row.variation?.query)}
         className={cn(
           "font-display text-base leading-[1.375rem] font-semibold tracking-[-0.01em] underline-offset-4 hover:underline",
           FOCUS,
         )}
       >
         {recipe.name}
+        <RowVariation row={row} />
       </Link>
+      <RowVariationStale row={row} />
       <p className="font-mono text-xs text-muted-foreground tabular-nums">
         {rowCaption(recipe, scale)}
       </p>

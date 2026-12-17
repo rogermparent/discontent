@@ -41,6 +41,7 @@ import {
   unfeatureCommand,
 } from "./commands/featured";
 import { fillCommand } from "./commands/fill";
+import { readyCommand } from "./commands/ready";
 import { gramsCommand } from "./commands/grams";
 import { nutritionCommand } from "./commands/nutrition";
 import { nutritionBackfillCommand } from "./commands/nutritionBackfill";
@@ -101,6 +102,8 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   update: updateCommand,
   /* A recipe's gaps from its source, written nowhere (45b). */
   fill: fillCommand,
+  /* "Get ready to cook": groups, step uses and times, written nowhere (65i). */
+  ready: readyCommand,
   /* A recipe's lines given grams (51f). */
   grams: gramsCommand,
   /* A recipe's nutrition label, written nowhere (58b). */
@@ -225,6 +228,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
        [--model auto|local|claude] [--out patch.json] [--verbose]
   fill <slug> --groups [--dry-run] [--yes] [--model auto|local|claude]
        [--out patch.json]
+  ready <slug> [--model auto|local|claude] [--out patch.json]
   revise <slug> "<request>" [--claude] [--model auto|local|claude]
          [--out patch.json] [--verbose]
   scaling-check [--slug s …]
@@ -529,6 +533,14 @@ the page stays where it is (said). It writes what the card gives, one
 commit. A page with no card the code can read is grouped by the model from
 its text: that is shown, and written only with --yes. --dry-run writes
 nothing; a list already grouped is left alone.
+
+Ready to cook: \`ready <slug>\` proposes what the cook view needs, written
+nowhere: groups (the source page's card, else read from the recipe's own
+steps — "For the crust: …" by code, else by the model; a recipe in one
+part gets none), what each step uses where it stores no list, and the
+empty prep and cook times, estimated. It prints each part, what the cook
+view shows now and with the changes, and the patch: write it with
+\`update <slug> --file patch.json\` (--out writes it there).
 
 Nutrition: \`nutrition <slug>\` prints the recipe's label per serving, as the
 recipe page's Nutrition panel works it out (USDA's SR Legacy built in, your

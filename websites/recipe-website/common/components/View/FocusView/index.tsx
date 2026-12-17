@@ -27,10 +27,12 @@ import { DrinkSpecBar } from "../DrinkSpec";
 import { MultiplierInput } from "../Multiplier";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import { StepText, TimerAnnouncer, TimerTray } from "../Timers";
-import { ChoicePicker, useChoices } from "../Choices";
+import { ChoicePicker, useChoices, useFillStep } from "../Choices";
+import { useScreenWakeLock } from "../WakeLock";
 import {
   cookPicks,
   hasChoices,
+  pathIngredients,
   pathKey,
   plainChoices,
   shownPath,
@@ -169,50 +171,6 @@ const markdownComponents = { Multiplyable };
  */
 const focusCheckboxClassName = "mt-1 size-7 sm:mt-1.5 [&_svg]:size-5";
 
-/** Hold the screen awake while mounted; answer whether a lock is held. */
-function useScreenWakeLock(): boolean {
-  const [held, setHeld] = useState(false);
-  useEffect(() => {
-    if (typeof navigator === "undefined" || !("wakeLock" in navigator)) {
-      return;
-    }
-    let sentinel: WakeLockSentinel | null = null;
-    let active = true;
-
-    const acquire = async () => {
-      try {
-        const next = await navigator.wakeLock.request("screen");
-        if (!active) {
-          await next.release();
-          return;
-        }
-        sentinel = next;
-        setHeld(true);
-        next.addEventListener("release", () => {
-          if (sentinel === next) setHeld(false);
-        });
-      } catch {
-        /* Denied (battery saver, no user gesture): the view still works. */
-        setHeld(false);
-      }
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") void acquire();
-    };
-
-    void acquire();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      active = false;
-      document.removeEventListener("visibilitychange", onVisibility);
-      const current = sentinel;
-      sentinel = null;
-      void current?.release().catch(() => {});
-    };
-  }, []);
-  return held;
-}
-
 /** One ingredient line as a checklist row, in the view's big type. */
 function IngredientCheck({
   line,
@@ -322,7 +280,18 @@ function FocusOverlay({
     [choices, pagePicks],
   );
   const variant = hasChoices(choices) ? pathKey(choices, picks) : undefined;
-  const path = useMemo(() => shownPath(choices, picks), [choices, picks]);
+  /* 65k2: a plan row's fill-ins, in the lines and the steps. */
+  const fills = context?.fills;
+  const fillStep = useFillStep();
+  const path = useMemo(
+    () => shownPath(choices, picks, fills),
+    [choices, picks, fills],
+  );
+  /* 65k: a picked side of an "X or Y" line reads alone here too. */
+  const pathLines = useMemo(
+    () => pathIngredients(ingredients, path),
+    [ingredients, path],
+  );
   const steps = useMemo(
     () => flattenSteps(instructions, uses, path),
     [instructions, uses, path],
@@ -598,7 +567,7 @@ function FocusOverlay({
                   <span className="block font-semibold">{step.name}</span>
                 )}
                 <StepText
-                  text={step.text}
+                  text={fillStep(step.text)}
                   step={current + 1}
                   timerKey={step.timerKey}
                   components={markdownComponents}
@@ -618,7 +587,7 @@ function FocusOverlay({
                   {stepLines.map((index) => (
                     <li key={index}>
                       <IngredientCheck
-                        line={ingredients[index].ingredient}
+                        line={pathLines[index].ingredient}
                         checked={gathered.has(index)}
                         onToggle={() => toggleIngredient(index)}
                       />
@@ -633,7 +602,7 @@ function FocusOverlay({
                   All ingredients
                 </summary>
                 <IngredientChecklist
-                  ingredients={ingredients}
+                  ingredients={pathLines}
                   shown={path.lines}
                   gathered={gathered}
                   onToggle={toggleIngredient}
@@ -648,7 +617,7 @@ function FocusOverlay({
             {ingredients.length > 0 && (
               <section aria-label="Ingredients">
                 <IngredientChecklist
-                  ingredients={ingredients}
+                  ingredients={pathLines}
                   shown={path.lines}
                   gathered={gathered}
                   onToggle={toggleIngredient}
@@ -696,7 +665,7 @@ function FocusOverlay({
                             </span>
                           )}
                           <StepText
-                            text={each.text}
+                            text={fillStep(each.text)}
                             step={i + 1}
                             timerKey={each.timerKey}
                             components={markdownComponents}

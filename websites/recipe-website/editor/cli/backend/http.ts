@@ -56,6 +56,7 @@ import type {
   FileAtResult,
   FillResult,
   FillGroupsResult,
+  ReadyProposal,
   GitWriteResult,
   GitLogResult,
   GroupDeleteResult,
@@ -529,6 +530,13 @@ export function createHttpBackend({
         { body: { ...(options.model ? { model: options.model } : {}) } },
       );
     },
+    readyRecipe(slug, options = {}) {
+      return call<ReadyProposal>(
+        "POST",
+        `/api/recipe/${encodeURIComponent(slug)}/ready`,
+        { body: { ...(options.model ? { model: options.model } : {}) } },
+      );
+    },
     gramsForRecipe(slug, options = {}) {
       return call<GramsRecipeResult>(
         "POST",
@@ -671,7 +679,7 @@ export function createHttpBackend({
         { body: { ...ref, ...item }, query: { force: force ? 1 : undefined } },
       );
     },
-    removeGroupItem(group, ref) {
+    removeGroupItem(group, ref, options) {
       /*
        * One path segment for both kinds, disambiguated by `?kind=group` (D15):
        * the route directory is `[recipe]` and renaming it would move the URL
@@ -684,7 +692,13 @@ export function createHttpBackend({
         `/api/group/${encodeURIComponent(group)}/items/${encodeURIComponent(
           ref.group ?? ref.recipe,
         )}`,
-        { query: { kind: ref.group ? "group" : undefined } },
+        {
+          query: {
+            kind: ref.group ? "group" : undefined,
+            /* 65k: one batch of a recipe the plan has twice. */
+            pick: pickQuery(options?.variation?.picks),
+          },
+        },
       );
     },
     setGroupItems(group, items, options = {}) {
@@ -1192,4 +1206,15 @@ export function createHttpBackend({
     /* No LMDB environment was opened in this process. */
     async close() {},
   };
+}
+
+/** 65k: a remove's `variation.picks` as the route's `?pick=` text. */
+function pickQuery(
+  picks: Record<string, string> | string | undefined,
+): string | undefined {
+  if (picks === undefined) return undefined;
+  if (typeof picks === "string") return picks;
+  return Object.entries(picks)
+    .map(([key, slug]) => `${key}:${slug}`)
+    .join(",");
 }

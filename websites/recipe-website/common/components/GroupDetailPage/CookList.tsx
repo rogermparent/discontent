@@ -33,6 +33,7 @@ import { COOK_VIEW_PARAM } from "../../util/cookViewParam";
 import {
   LabelHeading,
   Mosaic,
+  RowVariation,
   SubPlanList,
   Thumb,
   recipeHref,
@@ -50,9 +51,13 @@ import type { PlanEditor } from "./types";
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
-/** The recipe page with its cook view open, at the row's scale. */
-function cookViewHref(slug: string, scale?: string): string {
-  const href = recipeHref(slug, scale);
+/** The recipe page with its cook view open, at the row's scale (and 65k pick). */
+function cookViewHref(
+  slug: string,
+  scale?: string,
+  variation?: string,
+): string {
+  const href = recipeHref(slug, scale, variation);
   return `${href}${href.includes("?") ? "&" : "?"}${COOK_VIEW_PARAM}=1`;
 }
 
@@ -171,7 +176,7 @@ function CookRow({
               href={
                 row.group
                   ? `/group/${row.group.slug}`
-                  : recipeHref(row.recipe!.slug, scale)
+                  : recipeHref(row.recipe!.slug, scale, row.variation?.query)
               }
               className={cn(
                 "font-display text-[0.9375rem] leading-5 font-semibold tracking-[-0.01em] underline-offset-4 hover:underline",
@@ -181,6 +186,7 @@ function CookRow({
               {...(row.group ? { "data-testid": "group-item-group" } : {})}
             >
               {rowName(row)}
+              <RowVariation row={row} />
             </Link>
           )}
           <p className="font-mono text-xs text-muted-foreground tabular-nums">
@@ -291,7 +297,7 @@ function UpNext({
         <Link
           href={
             recipe
-              ? recipeHref(recipe.slug, scale)
+              ? recipeHref(recipe.slug, scale, row.variation?.query)
               : `/group/${row.group!.slug}`
           }
           className={cn(
@@ -300,6 +306,7 @@ function UpNext({
           )}
         >
           {rowName(row)}
+          <RowVariation row={row} />
         </Link>
         {facts.length > 0 && (
           <p className="font-mono text-xs text-muted-foreground tabular-nums">
@@ -321,7 +328,7 @@ function UpNext({
       )}
       {recipe ? (
         <Button asChild className="min-h-11 w-full">
-          <Link href={cookViewHref(recipe.slug, scale)}>
+          <Link href={cookViewHref(recipe.slug, scale, row.variation?.query)}>
             <Play aria-hidden className="size-4" />
             Open in cook view
           </Link>
@@ -520,6 +527,7 @@ export function CookList({
                       href={cookViewHref(
                         next.row.recipe.slug,
                         next.row.item.scale,
+                        next.row.variation?.query,
                       )}
                     >
                       <Play aria-hidden className="size-4" />

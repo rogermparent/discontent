@@ -25,6 +25,14 @@ export type AddToGroup = (
   recipe: string,
 ) => Promise<{ ok: true; slug: string; name: string } | { error: string }>;
 
+/**
+ * What a pick answers (65j): the group it went to, and the line to say when
+ * the default "Added to …" isn't it ("Added 2 to Linzer · 1 already in it").
+ */
+export type GroupPickAnswer =
+  | { ok: true; slug: string; name: string; message?: string }
+  | { error: string };
+
 const noSubscription = () => () => {};
 
 const itemClass =
@@ -55,17 +63,6 @@ export function GroupPicker({
     () => false,
   );
   const newHref = `/group/new?recipe=${encodeURIComponent(recipe)}`;
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState<string>();
-  const [said, setSaid] = useState<
-    { ok: true; slug: string; name: string } | { error: string }
-  >();
-  const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
-  const listRef = useRef<HTMLDivElement>(null);
-  const filterId = useId();
-  const showFilter = groups.length > GROUP_FILTER_THRESHOLD;
-  const shown = filterGroupChoices(groups, query);
 
   if (!hydrated) {
     return (
@@ -74,6 +71,67 @@ export function GroupPicker({
       </Button>
     );
   }
+
+  return (
+    <GroupPickerMenu
+      groups={groups}
+      pick={(group) => add(group.slug, recipe)}
+      already={(group) => group.hasRecipe}
+      newHref={newHref}
+    />
+  );
+}
+
+/**
+ * The picker itself (51, shared by 65j's "Add to a group" on `/search`): the
+ * trigger, the popover of groups with its filter and arrow keys, and the
+ * status line a pick leaves. `pick` does the write; `already` marks a group
+ * that is shown but not pickable (it opens that group instead).
+ */
+export function GroupPickerMenu({
+  groups,
+  pick: write,
+  already: isAlready = () => false,
+  newHref,
+  label = "Group",
+  heading = "Add to a group",
+  disabled = false,
+  testId = "group-picker",
+  triggerClassName,
+  size = "sm",
+  variant = "default",
+  markAdded = true,
+}: {
+  groups: readonly GroupChoice[];
+  pick: (group: GroupChoice) => Promise<GroupPickAnswer>;
+  already?: (group: GroupChoice) => boolean;
+  /** The "New group…" row; none when absent. */
+  newHref?: string;
+  /** The trigger's text. */
+  label?: string;
+  /** The small heading over the rows. */
+  heading?: string;
+  disabled?: boolean;
+  /** The `data-testid` stem: `<stem>-trigger`, `<stem>-row`, `<stem>-result`. */
+  testId?: string;
+  triggerClassName?: string;
+  size?: "sm" | "default";
+  variant?: "default" | "outline";
+  /**
+   * Whether a group picked once then reads "Already in it" (the recipe
+   * page's one recipe). Off for a selection, which may add more to it.
+   */
+  markAdded?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState<string>();
+  const [said, setSaid] = useState<GroupPickAnswer>();
+  const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
+  const listRef = useRef<HTMLDivElement>(null);
+  const filterId = useId();
+  const showFilter = groups.length > GROUP_FILTER_THRESHOLD;
+  const shown = filterGroupChoices(groups, query);
 
   const items = () =>
     Array.from(
@@ -101,10 +159,12 @@ export function GroupPicker({
     setBusy(group.slug);
     setSaid(undefined);
     try {
-      const answer = await add(group.slug, recipe);
+      const answer = await write(group);
       setSaid(answer);
       if ("ok" in answer) {
-        setAdded((current) => new Set(current).add(group.slug));
+        if (markAdded) {
+          setAdded((current) => new Set(current).add(group.slug));
+        }
         setOpen(false);
         setQuery("");
       }
@@ -128,14 +188,21 @@ export function GroupPicker({
         }}
       >
         <PopoverTrigger asChild>
-          <Button type="button" size="sm" data-testid="group-picker-trigger">
-            Group
+          <Button
+            type="button"
+            size={size}
+            variant={variant}
+            disabled={disabled}
+            className={triggerClassName}
+            data-testid={`${testId}-trigger`}
+          >
+            {label}
           </Button>
         </PopoverTrigger>
         <PopoverContent
           align="end"
           className="flex max-h-[min(24rem,70vh)] w-80 max-w-[calc(100vw-2rem)] flex-col gap-1 p-2"
-          data-testid="group-picker"
+          data-testid={testId}
           onKeyDown={onKeyDown}
           onOpenAutoFocus={(event) => {
             /* The filter when there is one, else the first group. */
@@ -147,7 +214,7 @@ export function GroupPicker({
         >
           <div ref={listRef} className="flex min-h-0 flex-col gap-1">
             <p className="px-2 pt-1 text-xs font-medium text-muted-foreground">
-              Add to a group
+              {heading}
             </p>
             {showFilter && (
               <>
@@ -170,7 +237,7 @@ export function GroupPicker({
               aria-label="Groups"
             >
               {shown.map((group) => {
-                const already = group.hasRecipe || added.has(group.slug);
+                const already = isAlready(group) || added.has(group.slug);
                 const body = (
                   <>
                     <span className="min-w-0 flex-1 truncate font-medium">
@@ -193,7 +260,7 @@ export function GroupPicker({
                         href={`/group/${group.slug}`}
                         className={itemClass}
                         data-picker-item
-                        data-testid="group-picker-row"
+                        data-testid={`${testId}-row`}
                         data-already="true"
                       >
                         {body}
@@ -203,7 +270,7 @@ export function GroupPicker({
                         type="button"
                         className={itemClass}
                         data-picker-item
-                        data-testid="group-picker-row"
+                        data-testid={`${testId}-row`}
                         disabled={busy !== undefined}
                         onClick={() => pick(group)}
                       >
@@ -221,17 +288,19 @@ export function GroupPicker({
                 </li>
               )}
             </ul>
-            <div className="border-t border-border pt-1">
-              <Link
-                href={newHref}
-                className={cn(itemClass, "font-medium")}
-                data-picker-item
-                data-testid="group-picker-new"
-              >
-                <Plus aria-hidden className="size-4" />
-                New group…
-              </Link>
-            </div>
+            {newHref && (
+              <div className="border-t border-border pt-1">
+                <Link
+                  href={newHref}
+                  className={cn(itemClass, "font-medium")}
+                  data-picker-item
+                  data-testid={`${testId}-new`}
+                >
+                  <Plus aria-hidden className="size-4" />
+                  New group…
+                </Link>
+              </div>
+            )}
           </div>
         </PopoverContent>
       </Popover>
@@ -242,11 +311,11 @@ export function GroupPicker({
             "basis-full text-sm",
             "error" in said && "text-destructive",
           )}
-          data-testid="group-picker-result"
+          data-testid={`${testId}-result`}
         >
           {"ok" in said ? (
             <>
-              Added to {said.name} ·{" "}
+              {said.message ?? `Added to ${said.name}`} ·{" "}
               <Link href={`/group/${said.slug}`} className="underline">
                 Open
               </Link>

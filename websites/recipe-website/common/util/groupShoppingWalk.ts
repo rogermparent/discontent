@@ -41,6 +41,13 @@ export interface WalkedRecipe {
   via: string[];
   /** The row's own label ("Mon · Dinner"), when it has one. */
   label?: string;
+  /**
+   * 65k: the row's variation picks (`GroupItem.variation`), when it has
+   * any — the shopping list counts the side this row cooks.
+   */
+  picks?: Record<string, string>;
+  /** 65k2: the row's fill-ins: "apricot" for the jam is apricot jam to buy. */
+  fills?: Record<string, string>;
 }
 
 /**
@@ -152,6 +159,14 @@ export async function walkGroupRecipes(
           scale: itemScale,
           via: [...via],
           ...(item.label ? { label: item.label } : {}),
+          ...(item.variation?.picks &&
+          Object.keys(item.variation.picks).length > 0
+            ? { picks: { ...item.variation.picks } }
+            : {}),
+          ...(item.variation?.fills &&
+          Object.keys(item.variation.fills).length > 0
+            ? { fills: { ...item.variation.fills } }
+            : {}),
         });
       }
     }

@@ -555,6 +555,8 @@ describe("the registry", () => {
         "fill",
         /* 62n: "Add groups from the source". */
         "fill-groups",
+        /* 65i: "Get ready to cook" — groups, step uses and times. */
+        "ready",
         /* 46f: the model looks for alternatives in a recipe's steps. */
         "choices",
         /* 51f: a recipe's lines weighed in grams by a model. */

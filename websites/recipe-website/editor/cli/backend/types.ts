@@ -52,6 +52,7 @@ import type {
   FillResult,
 } from "../../controller/curation/fillRecipe";
 import type { FillGroupsResult } from "../../controller/curation/fillGroups";
+import type { ReadyProposal } from "../../controller/curation/readyToCook";
 import type {
   LinkedScanOptions,
   LinkedScanResult,
@@ -164,6 +165,7 @@ export type {
   FillOptions,
   FillResult,
   FillGroupsResult,
+  ReadyProposal,
   HolidayGetResult,
   HolidayListResult,
   HolidayOptions,
@@ -450,6 +452,20 @@ export interface CuratorBackend {
     run?: SeatRun,
   ): Promise<FillGroupsResult>;
   /**
+   * 65i: "Get ready to cook" for a stored recipe, written nowhere: its
+   * groups (the source page's card, else its own steps), its steps' uses,
+   * its empty prep and cook times, what the cook view will show, and the
+   * patch `updateRecipe` takes.
+   */
+  readyRecipe(
+    slug: string,
+    options?: {
+      /** 61b: Auto, Local or Claude; unset, Settings' "AI model for other tasks". */
+      model?: ModelChoice;
+    },
+    run?: SeatRun,
+  ): Promise<ReadyProposal>;
+  /**
    * 51f: the recipe's lines given grams in the house form — a pasted list,
    * then the gram bank; one update (one commit), or none with `dryRun`.
    * With `model` the model is asked for the rest, one line at a time, and
@@ -542,6 +558,13 @@ export interface CuratorBackend {
       note?: string;
       /** A recipe row's multiplier, `"2"` or `"1/2"` (epic 32, D4). */
       scale?: string;
+      /** 65k: the row's variation — `{picks}`, an object or `?pick=` text. */
+      variation?: {
+        picks?: Record<string, string> | string;
+        /** 65k2: fill-in key → this row's value. */
+        fills?: Record<string, string>;
+        label?: string;
+      };
       force?: boolean;
       /** 58e1 (D10): a whole-day plan's row. */
       day?: number;
@@ -551,7 +574,12 @@ export interface CuratorBackend {
       from?: string;
     },
   ): Promise<GroupWriteResult>;
-  removeGroupItem(group: string, ref: GroupItemRef): Promise<GroupWriteResult>;
+  removeGroupItem(
+    group: string,
+    ref: GroupItemRef,
+    /** 65k: only the rows of the recipe picking this. */
+    options?: { variation?: { picks?: Record<string, string> | string } },
+  ): Promise<GroupWriteResult>;
   setGroupItems(
     group: string,
     items: unknown,

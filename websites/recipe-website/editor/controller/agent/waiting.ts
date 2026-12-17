@@ -67,7 +67,8 @@ export interface WaitingRecipe {
 }
 
 /** What kind of decision a held call is, for the list's row and its actions. */
-export type WaitingKind = "import" | "plan" | "replace" | "tag" | "change";
+export type WaitingKind =
+  "import" | "plan" | "replace" | "tag" | "ready" | "change";
 
 /** One held call, with what its run knew about it. */
 export interface WaitingItem {
@@ -253,6 +254,8 @@ function kindOf(call: CuratorReviewCall): WaitingKind {
   if (call.tool === "group_set_items") return "replace";
   /* A tagging's recipes, untags and post-check are read in its run. */
   if (call.tool === "term_assign") return "tag";
+  /* 65i2: a ready update's Before/After per part is read in its run. */
+  if (call.tool === "recipe_update" && call.held.expectRecipe) return "ready";
   return "change";
 }
 
@@ -323,6 +326,27 @@ function itemOf(
   if (kind === "import" && call.taken && !call.taken.pick) {
     const mine = yours(call.taken.slug);
     if (mine) item.yours = mine;
+  }
+  if (kind === "ready") {
+    /* 65i2: the recipe's name, and what the update changes in words. */
+    const recipe =
+      outcome?.kind === "ready"
+        ? outcome.recipes.find((each) => each.call === call.id)
+        : undefined;
+    const name = recipe?.name ?? call.held.name ?? text(input.slug);
+    if (name) item.name = `Get ${name} ready to cook`;
+    if (recipe) {
+      const changes = [
+        recipe.groups.status === "done"
+          ? `${recipe.groups.after.filter((part) => part.name).length} groups`
+          : undefined,
+        recipe.uses.status === "done"
+          ? `what ${recipe.uses.steps.length} ${recipe.uses.steps.length === 1 ? "step uses" : "steps use"}`
+          : undefined,
+        recipe.times.status === "done" ? "estimated times" : undefined,
+      ].filter((each): each is string => !!each);
+      if (changes.length) item.why = changes.join(", ");
+    }
   }
   if (kind === "plan") {
     const group = isObject(input.group) ? input.group : {};
