@@ -42,3 +42,48 @@ export function groupHasRecipe(
 ): boolean {
   return (items ?? []).some((item) => item.recipe === recipe);
 }
+
+/**
+ * `/search`'s "Add to a group" (65j): which of `recipes` to append, in their
+ * order, and which to skip because the group already names them (or they
+ * came twice). A sub-group row never matches a recipe.
+ */
+export function recipesToAppend(
+  items: ReadonlyArray<{ recipe?: string }> | undefined,
+  recipes: readonly string[],
+): { add: string[]; skipped: string[] } {
+  const have = new Set(
+    (items ?? [])
+      .map((item) => item.recipe)
+      .filter((slug): slug is string => Boolean(slug)),
+  );
+  const add: string[] = [];
+  const skipped: string[] = [];
+  for (const recipe of recipes) {
+    if (have.has(recipe)) {
+      if (!add.includes(recipe)) skipped.push(recipe);
+      continue;
+    }
+    have.add(recipe);
+    add.push(recipe);
+  }
+  return { add, skipped };
+}
+
+/**
+ * The line after an add: "Added 2 to Linzer · 1 already in it", "All 3 were
+ * already in Linzer".
+ */
+export function appendSummary(
+  name: string,
+  added: number,
+  skipped: number,
+): string {
+  if (added === 0) {
+    return skipped === 1
+      ? `It was already in ${name}`
+      : `All ${skipped} were already in ${name}`;
+  }
+  const head = `Added ${added} to ${name}`;
+  return skipped > 0 ? `${head} · ${skipped} already in it` : head;
+}
