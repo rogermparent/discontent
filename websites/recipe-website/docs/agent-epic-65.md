@@ -13,7 +13,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** code closed 2026-12-16: 65a–65h all merged (PRs #37–#41 from Roger's answers, then #43–#46 from his "make curator easier to get to", the w03 rerun's misses and the phone app; main `63edafc1` after #45, with #46 written as merged). Owed: the Pi deploy and the workstation update (Roger's), the confirm page, and a look at the new `/curator` in a real browser.
+**Now:** code closed 2026-12-17: 65a–65k2 and 65i2 all merged (PRs #37–#41 from Roger's answers on the 63, 60 and 61 confirm pages, then #43–#52 from his later asks, the w03 rerun's misses and the phone app; main `b12e4bac` after #52). Owed: the w03 rerun of rc, rc2, rc3, q, q2, r, s, t and k2 on Claude (in progress), a qwen w03 run in a GPU window, Roger's confirm answers, the Pi deploy and the workstation update (Roger's).
 
 ## Context
 
@@ -34,6 +34,11 @@ Each phase had a read-only review before it merged. CI was the gate: the heavy s
 | 65g       | #44 | `agent/65g-w03-fixes`             | ✅     | w03 misses: a non-standard pan use names the pan; a vegetarian must read in code.                                               |
 | 65g2      | #45 | `agent/65g2-buttermilk`           | ✅     | Case y's scorer: buttermilk counts as classic, not a version.                                                                   |
 | 65h       | #46 | `agent/65h-pwa`                   | ✅     | The installed app on a phone: share target, Keep screen on, an icon badge for what's waiting.                                   |
+| 65i       | #49 | `agent/65i-ready-to-cook`         | ✅     | Get ready to cook: groups from the steps, step uses and times in one marked proposal.                                           |
+| 65j       | #48 | `agent/65j-select-to-group`       | ✅     | Select on `/search`: Make a group, Add to a group.                                                                              |
+| 65k       | #50 | `agent/65k-item-variations`       | ✅     | The same recipe twice in a plan under different picks (almond and pistachio).                                                   |
+| 65k2      | #51 | `agent/65k2-item-fills`           | ✅     | A recipe's fill-ins (a jam) filled per plan batch.                                                                              |
+| 65i2      | #52 | `agent/65i2-curator-ready`        | ✅     | The curator's `ready` intent: a held `recipe_update` per recipe, cases rc, rc2, rc3.                                            |
 | close-out | —   | `agent/65-close`                  | ✅     | This doc, CLAUDE.md, 62d's pointer.                                                                                             |
 
 Merged in the order 65a, 65b, 65c, 65d, 65e, each when CI cleared; 65f–65h followed the same day.
@@ -316,7 +321,7 @@ Merged as PR #45 (merge `63edafc1`). Pass 2 of the w03 rerun showed case y 0/3 f
 
 ## 65h — The installed app on a phone: share target, Keep screen on, an icon badge
 
-PR #46 (written as merged), branch `agent/65h-pwa`.
+PR #46 (merge `b60ad667`), branch `agent/65h-pwa`, reviewed once.
 
 ### Results
 
@@ -340,6 +345,211 @@ PR #46 (written as merged), branch `agent/65h-pwa`.
 - h04: the badge counts every still-held change over the last 100 conversations, a live run's included. OK?
 - h05: a shared text with no link opens Text filled in for you to press Import. OK, or only show it?
 
+### Review fixes (PR #46)
+
+- A shared emoji cut in half made `/share` a 500 (`encodeURIComponent` URIError): `capShared` cuts whole code points and drops lone surrogates.
+- The cap counted characters, not encoded bytes (4,000 non-ASCII characters came to about 36 KB, doubled by the `/login` callback into a 431): it is now 2,000 encoded.
+- A second wake-lock request while the first was pending leaked the first lock: the hook keeps its pending request.
+- The badge polled for any signed-in owner: now only with the curator set up.
+- CI found `bar-tools.spec` clicking Bar view as the new toggle appeared and pushed it aside: the toggle is now first in the row.
+- Eight recipe-page baselines moved (the 44 px toggle left of Cook view; +8 px on the wide-columns one) and were regenerated in Docker, each opened.
+
+Merged as PR #46 (merge `b60ad667`).
+
+### Roger to confirm (added)
+
+- h06: the toggle is a small sun icon left of Cook view (named "Keep screen on"). A sun can read as a light/dark switch: keep it, use another icon, or show the words?
+
+## 65i — Get ready to cook
+
+Merged as PR #49 (merge `1c74b630`) on 2026-12-16, after one review round. Roger: "Is there an ability to have AI read the recipe and infer groups from the instructions and put together everything for cook mode?" Then: "Yes, build Get ready to cook".
+
+### Results
+
+One button, **Get ready to cook**, on the edit page and on the create page after a single-recipe import with steps. It runs one `ready` job with three independent parts, each proposing and marked; nothing is stored until Save.
+
+- **Groups.** Lists already grouped are left alone. A source page's recipe card is used as 62n does (by code only). Otherwise groups come from the recipe's own steps: by code where it is sure ("For the X:", "Make the X:", "To make the X," openers, existing step groups), else by the model, which answers headings and line numbers only, never text. The answer is checked (every step once and in order, every ingredient line once, no unknown number, each heading's words in the steps or a role heading such as "Assembly", at least two named groups) and laid through 62n's `applySourceGroups`, then a `linesKept` guard: no line's text may change. A shared ingredient stays one line, in the first group that uses it. Lines are moved under their groups in first-use order when the list isn't in part order, a marked change. A one-part recipe gets "One part, no groups".
+- **Step uses.** Steps with no stored list are read by 47g's `suggestUses` over the grouped lists and offered under each step (accept or dismiss). A stored list is kept.
+- **Times.** An empty prep or cook time is estimated by 45b's `estimateTimes` and marked "estimated" with its basis.
+- **What cook view will show**, before and after: groups, steps that know their ingredients, timers (counted with cook view's own parser, `findStepTimes`).
+- **Undo** on the strip takes the groups out, clears estimated times and withdraws offered uses; accepted uses and kept groups stay.
+- **The core** (`controller/curation/readyToCook.ts`, `readyToCook(input, options, run)`) writes nothing and returns a `ReadyProposal` (`groups`, `uses`, `times`, `cookView`, `patch`). Callers: the `ready` job kind, `POST /api/recipe/<slug>/ready`, the form's server action, and `pnpm recipes ready <slug> [--model …] [--out patch.json]`, a dry run like `recipes fill` (`recipes update --file` writes it; no `--apply`). No MCP tool. The model is chosen once per job through `modelFor` (the "other AI tasks" setting), with no per-run picker.
+- New: `common/util/stepGroups.ts` (openers, parts by code, placement, the answer's checker, `linesKept`, `cookViewSummary`), `controller/llm/inferGroups.ts` (the `recipe_parts` schema), the strip `ReadyToCook.tsx`, `readyMark.tsx`. `lineGroups.ts` gains `how: "steps" | "steps-model"` and `order: "source"`. `ready` is added to the jobs listing, attention and `JobsBoard`.
+
+### Live check: citrus-curd-linzer-cookies (Claude only, $0.03 over two runs)
+
+A CLI dry run on a scratch copy of the one recipe file (`editor/content` was not touched), on claude-sonnet-5. Run 1 ($0.015) gave no groups: the checker refused "Assembly" because the word is in no step, though the prompt offers it. Fixed (below). Run 2 ($0.015): **Dough** (steps 1–2, lines 1–8), **Citrus curd** (step 3, lines 9–18), **Assembly** (steps 4–6, line 19), no line moved; step 3's uses suggested; prep estimated at 40 min with its basis, cook 180 kept. Cook view: now no groups, 4 of 6 steps know their ingredients, 9 timers; with every change kept 3 groups, 6 of 6, 9 timers. Roger expected "the curd and the cookies"; Claude made the dough its own part and called the last "Assembly" (i02).
+
+### Decisions
+
+- **i01** Lines may be moved under their groups (first use); the strip says so and Undo puts them back. **i02** A heading is the opener's words (code) or the model's, checked against the steps; role headings (Assembly, Assemble, Finish, Finishing, Serve, Serving, To serve, To finish, To assemble) need no step word and may name only the last part. **i03** A source card is read by code only, never 62n's page-text model. **i04** A card that groups only one list is used as is. **i05** Step uses are asked of whatever model the job has. **i06** Only prep and cook times, only when empty. **i07** No per-run model picker. **i08** Separate strips: Ready sits after Add groups. **i09** A line no step names goes with its neighbours. **i10** The CLI is dry only. **i11** Undo keeps accepted uses and kept groups. **i12** When a short name would mean a different line without the groups, an accepted use is stored as the whole line.
+
+### Review findings fixed
+
+- Accepted uses keep their lines when the groups are Undone (`stableAnswers`): on the linzer cookies the curd step's "unsalted butter" meant the 2 Tbsp inside "Citrus curd" and would have meant the dough's ¾ cup without it.
+- A grouping that would re-point a step's stored uses is refused (`storedUsesKept`).
+- Model headings are checked harder (`headingProblem`: plain text, at most 5 words and 60 characters, unique once folded); role headings are held to the last part; heading words match step words by whole-word stem plus inflection ("Butternut squash" no longer matches "butter").
+- Times are held to the total at lay (`readyTimeClash`).
+- `jobs.test.ts`'s registry list lacked the new `ready` kind (CI's one failure).
+- Run 1's miss: heading words match give or take an ending ("assembly" and "assemble"), and the refusal sentence no longer capitalises mid-sentence.
+
+### Baselines
+
+Five moved and were regenerated in Docker, each opened: the edit form (`edit-form-populated-e2e` +114 px, `edit-form-overwrite-e2e` +114, `markdown-source-mode-e2e` +114), `edit-form-mobile-mobile` (+206) and `new-recipe-imported-e2e` (+86).
+
+### Traps
+
+- A right grouping can be refused by a strict heading check: allow stems and role headings.
+- Create and edit forms hold both marks through one `FormMarksProvider` in `readyMark.tsx`.
+
+### Roger to confirm
+
+i01–i03 and i10–i12 above are the questions: lines may be moved; "Dough / Citrus curd / Assembly" rather than "the curd and the cookies"; a source card is read by code only; the CLI is dry only; Undo keeps accepted uses; a use is stored as a whole line when a short name would change meaning.
+
+## 65i2 — Get ready to cook from `/curator`
+
+Merged as PR #52 (merge `b12e4bac`) on 2026-12-17. Roger: "Build the curator ask too". "get the fruit pizza ready to cook" runs 65i's `readyToCook` in code and holds one `recipe_update` per recipe.
+
+### Results
+
+- **A new planned intent, `ready`**: a ninth chip, a rule in the auto guess (after the online words, before homepage, lists, plan and organize, so "group the ingredients in X" is this intent's while "group my soups by season" stays with organize) and a classifier line. `CHANGE_WORDS.ready` guards the model's guess.
+- **The ask in code** (`intents/readyAsk.ts`): "get X ready to cook / for cook mode / cook-ready", "set up X for cook mode", "group the ingredients in X", "split X into parts", "add groups to X"; leads ("please") and closing reasons are dropped. An ask naming a plan, a menu, a list, a week or "me 3 recipes" is no ready ask.
+- **The recipes in code**: names split as 56a splits a removal's dishes; an ambiguous name holds nothing and lists the recipes, an unknown one says so, a loose match says what it took; at most 4 per ask.
+- **What's already so is said** (`alreadyReady`): groups settled (grouped both ways, one part, too few steps, or 2 steps or fewer code can't read), every step knows its ingredients, times present: nothing held, no model asked. A proposal that changes nothing is "already ready" only when no part failed.
+- **One held `recipe_update` per recipe**, stamped `expectRecipe` (a digest of ingredients, instructions, prep and cook). `applyReview` re-reads the recipe under the content's write lock (`readyChanged`, beside 56c's `replacedPlanChanged`; Replace now runs the same way) and a Save after any edit to those four fields fails with "changed since this run … ask again". Tags and the picture don't block it.
+- **The card** (`src/curator/ReadyCard.tsx`): per recipe, Before/After for groups, what each step uses and times (an estimate marked with its basis), "Changes" or "No change" per part, the cook view's numbers, its own Save and Skip.
+- **The parts are the run's own model calls** (`IntentRun.taskModel()`, `countedByRun`): a local run stays on its model and the 63e lane guard applies; a Claude run uses Claude; every call counts in the run's usage, turns and its $1 cap; the budgets are checked before each call and recipe; a stop (cost cap, wall time, cancel, a full GPU) ends the run. `suggestUses` and `estimateTimes` gained a `chat` option and `readyToCook` a `model` option; `readyToCook` also gained `usesWhenUnknown` (no uses model call when every step already knows its ingredients, matcher guesses counted).
+- **An unheld run** (the CLI without `--hold`) writes nothing and points at `recipes ready … --out` then `recipes update --file`; `recipe_update` joins `INTENT_HELD_ONLY_TOOLS`. The open loop keeps `recipe_update` for "edit this recipe" asks. A multi-line ask is one part per line; "ready", "group", "split" and "get … ready" lead a clause.
+- **On `/curator`'s Waiting list** a held ready update is a new kind `ready` ("Ready to cook"), reviewed in its run, not tickable. 65h's badge count includes it with no change.
+- **Cases rc, rc2, rc3** (checked read-only against the real content): rc "get the fruit pizza ready to cook" (one `recipe_update` laying 2 or more named groups by code, `patchGroups: 2`); rc2 "get the turkey gravy ready to cook" (already ready: nothing held, says "already ready to cook"); rc3 "get the fruit pizza and the citrus curd linzer cookies ready to cook" (one update each, the linzers grouped by the model). New scorer field `patchGroups`.
+
+### Baselines
+
+The ninth chip moved three `/curator` baselines (`curator-finished-e2e`, `curator-phone-e2e` where the chips wrap to five rows, `curator-online-cards-e2e`), regenerated in Docker and checked.
+
+### Decisions
+
+None numbered beyond the confirm questions; the review fixed: the ask routing only on `readyAsk`, a failed part never "already ready", the write-lock check, the run's own model and cap, and "get" leading a clause only when its own clause says "ready".
+
+### Roger to confirm
+
+- i2-01: a new chip "Get ready to cook" (not folded into Organize).
+- i2-02: one card per recipe with its own Save, no Save all.
+- i2-03: Save is all or nothing per recipe (groups, uses and times together).
+- i2-04: on the waiting list, "Review in its run", not tickable.
+- i2-05: 2 steps or fewer that code can't read are one part with no model; 3 or more ask it.
+- i2-06: the parts use the run's own model and count toward its $1 cap, not Settings' "other AI tasks".
+- i2-07: at most 4 recipes per ask.
+- i2-08: a Save fails when the ingredients, steps or times changed since the run, not for tags, picture or notes.
+
+## 65j — Select on `/search` to make a group
+
+Merged as PR #48 (merge `2f72bf51`) on 2026-12-16, after one review round. Roger: "I think I want the ability to multi-select items in a search to make a quick group, my current use case is making a group of linzers."
+
+### Results
+
+- **Select mode on `/search`** (editor, signed in only): a **Select** toggle beside Sort; each recipe card gets a checkbox ("Select <name>", 24 px drawn in a 44 px target); a click toggles instead of opening; card links leave the tab order and Space toggles. On a phone a long press (500 ms, touch or pen) turns Select on with that card picked.
+- **A sticky bar**: "N selected" (a status), **Select all shown** (the cards on the page, read from the DOM), **Clear**, **Add to a group**, **Make a group**.
+- **Make a group** opens a dialog with the name pre-filled from the query ("linzer" → "Linzer", or the `tag:` term's label), an editable slug (a taken slug is said before Create), and the picks in shown order. Create posts the group form's own fields to its own action (`createGroup`): no new write path.
+- **Add to a group** reuses the recipe page's picker (split into `GroupPickerMenu` and `GroupPicker`) with a new `addRecipesToGroup` action: appends in shown order, skips what the group already names, checks the recipes exist, one commit through `setItems`, with the `unchanged` guard. It says "Added 1 to … · 1 already in it". The selection stays.
+- **The selection lives in page state and the URL hash** (`#select`, `#select=a,b`) with `replaceState`; a changed search keeps the picks still shown. The export gets none of it (no `select` prop, so the markup is as before; the bar and dialog are lazy).
+
+### Decisions
+
+- **Dj1** Only `/search` (term pages and `/recipes` use server-rendered grids; a term's "See all N in search" leads to `/search?q=tag:<term>`). **Dj2** ⌘K has no multi-select. **Dj3** "Select all shown" means the cards on the page, not the ticker's count. **Dj4** A new group's order follows the page, then picks past the reveal in result order. **Dj5** Add writes one `setItems` commit, not N `addItem`s. **Dj6** A group row in the results is not selectable.
+
+### Review findings fixed
+
+- `setItems` and `addItem` now run their read, `unchanged` guard and write in one re-entrant `withWriteLock` scope: before, a `group_add_item` or rename landing between the read and the write passed the guard and was overwritten (this also fixes the plan page's Save).
+- `parseSelectHash` is bounded (500 parts, slugs of 200 characters, a `Set`).
+- The card checkbox is the component library's `Checkbox` (no undeclared dependency), lazy-loaded, so the export's bundle gains only the small context module.
+- CI: the spec waited for "3 recipes" but a query reads "3 results · “linzer”"; and the hash kept a pruned pick because the hook passed `history.state` with Next's `__NA` keys to `replaceState`, so Next skipped syncing its router: the hook now passes the page's own state without them.
+- New `searchSelectActions.test.ts` (9, in a scratch git repo: outside a repository `withWriteLock` takes no lock).
+
+### Traps
+
+- No `/search` baseline moves: they are all signed out and signed out renders the old markup.
+- `curation/groups.ts` `setItems` and `addItem` run 65k's `checkVariations` inside 65j's lock (a merge conflict resolved both ways).
+
+### Roger to confirm
+
+- j01: a new search drops the picks it no longer shows; should picks accumulate across searches?
+- j02: a "Select" link on a term page (`/search?q=tag:<term>#select`)?
+- j03: "Select all shown" is the cards on the page.
+- j04: the selection stays after Add to a group.
+- j05: a taken slug disables Create; offer `linzer-2` instead?
+- j06: while Select is on a click toggles instead of opening.
+
+## 65k — One recipe twice in a plan, as different variations
+
+Merged as PR #50 (merge `a7a02e59`) on 2026-12-16, after one review round. Roger: "add the ability to make a plan that has two instances of the same recipe under different variations, like splitting classic-linzer-cookies into one batch of almond and one batch of pistachio". Picks only; fill-ins are 65k2.
+
+### Results
+
+- **The data: `GroupItem.variation`** `{ picks?: Record<string,string> }`, recipe rows only, off the index (`indexVersion` unchanged, no reindex). Picks are 45e's `Picks`: a `choice` set's key → an option slug, or an "X or Y" ingredient line's key → a side slug. Renames follow `items[].recipe`.
+- **"X or Y" lines as variations** (`common/util/orLines.ts`): `readOrLine` reuses `parseIngredientLine`; the stored text is cut at the first top-level " or ", keeping the amount, Multiplyable tags, remark and trailing `*`. A one-word side borrows the other's noun ("lemon or lime juice"). Not a choice: sides that differ only in how one food comes ("light or dark brown sugar", "cooked or canned chickpeas"), "or more", "or to taste", a measure on the other side, a parenthetical "(or X)", an `OR:` line, a unit pair. The key is the choice's own words, slugged (`almonds-or-pistachios`), surviving amount edits, remarks and moves. `readVariations` = `readChoices` plus `lines`.
+- **Picks with a line's side** (`alternatives.ts`): `?pick=pistachios` or `?pick=almonds-or-pistachios:pistachios`; an unpicked line reads as written.
+- **The write seats** (`curation/groups.ts` `checkVariations`): `group create`, `set-items` and `add` (CLI `--pick`, HTTP, MCP) store `picks` as an object; a pick the recipe lacks is refused (naming what it has), or kept with a warning under `force`; at most 20 a row. `group_remove_item` takes an optional `variation` (MCP; HTTP `?pick=`; CLI `--pick`) and takes off only those rows. No tool was added.
+- **The curator's one change** (`planRemove.ts`): "take X off my Y plan" for a recipe on the plan more than once removes only the batch the words name ("the pistachio linzers"); with none or several named, nothing is held and the batches are said.
+- **The group form**: a recipe row gets a "Variation" select per pick (from `GET /api/recipe/<slug>/variations`) and **Split by …**, which makes one row per option keeping label, note and scale.
+- **Readers**: the plan page, Cook mode and the run sheet name the batch and link with `?pick=`, saying a stale pick; the recipe page and cook view show a link's line pick with "picked · show …" to put it back; ticks key by the pick (`recipe:<slug>~key:slug`); the shopping list from a plan counts each row's pick, and a list item stores `pick` so 52d's refresh keeps its side; times, yield and nutrition follow a set pick.
+
+### Decisions
+
+- **Dk1** Picks only; fills are 65k2. **Dk2** An "or" line's identity is its choice's words; a stale pick reads as written and is said. **Dk3** Rows store the object; the short `?pick=` is made at render time. **Dk4** "all" is never a row's pick. **Dk5** Lines with the same choice are one variation. **Dk6** One select per variation, each with its own Split (linzer has two: the nuts, and jam or preserves). **Dk7** A shopping item remembers the side it was cut to.
+
+### Review findings fixed
+
+- The held removal quoted the dish without its batch's words (CI's one unit miss, fixed in `88a36c4c`).
+- "Light or dark brown sugar"-style modifier pairs are not choices; forced `?pick=` text keeps the parts it can't place; a tick follows its batch when batches swap; a refresh no longer puts "almonds or pistachios" back; times, yield and a day plan's nutrition follow the row's set pick.
+
+### Traps
+
+- Items on a list before this PR have no `pick`: a refresh reads them as written.
+- Nutrition follows a set pick, not an "or" line's side; "Try to merge" (46h) keeps a row's own variation.
+- `mirrors-card.spec.ts` (git sync) also flakes on main.
+
+### Roger to confirm
+
+- k01: every "X or Y" line whose sides are different foods is offered as a variation; modifier pairs are not.
+- k02: a line's pick shows on the recipe page only from a link; should the page offer sides on every "or" line?
+- k03: the recipe page's group picker opens a group that already has the recipe; offer "Add another batch"?
+- k04: "Make" in the ask opens on the row's pick; `/make` still reads the default.
+- k05: taking one batch off by asking needs the batch's words ("the pistachio linzers"); "the linzers" holds nothing and names the batches.
+
+## 65k2 — A recipe's fill-ins, filled per plan batch
+
+Merged as PR #51 (merge `7ad84cbf`) on 2026-12-17, after one review round. Roger: "Maybe also a way to define a fill-in plans can use so I can pre-plan a "almond + raspberry" and "pistachio + apricot" batch with a possible fill-in-the-blank jam that would reflect in the recipe pre-filled when entering from the plan." The same item field: `variation: { picks?, fills?, label? }`.
+
+### Results
+
+- **A fill-in** (`common/util/fills.ts`): a line's named blank stored beside its text, `Ingredient.fills: [{name: "jam", words: "raspberry"}]`, found by its words at word boundaries and never inside markup, a `<Multiplyable>` tag or a link. The text never changes, so every reader that doesn't know fill-ins reads the default. Rewriting the words makes it stale (read as written, said in the form, dropped on Save). The edit form's row menu has "Make a fill-in" (from the selected words; a chip "Fill-in jam: raspberry"). The seats take `fills` (at most 8) and drop a stale one with a warning. Fill-ins survive `recipe_update` prose lines, Edit with AI, Add groups, ready-to-cook's patch, `scaling-apply` and "Edit as text" while the words stand. `indexVersion` is unchanged.
+- **On the plan row**: `variation.fills` (key → value) and `variation.label` (the batch name; default is the picks and fills joined, "pistachios + apricot"). A key the recipe lacks is refused (kept with `force`); a value is one line, no `<>[]`, 60 characters at most, never a link. The group form has a "Fill in" field per fill-in and a "Batch name" field; Split splits on picks only. CLI `group add … --fill jam=apricot --batch "pistachio + apricot"`; HTTP and MCP take `variation.fills` and `label`.
+- **Readers**: links carry `?pick=pistachios&fill=jam%3Aapricot`; the recipe page and cook view, entered from the plan, fill the line and the steps that name its ingredient ("from the plan · show “raspberry”" puts it back). Fills come from the link only and are never remembered on the device. A step is filled only where the default stands before the line's head noun, or where it is the whole name and not part of another ingredient ("almond extract" stays); case, simple plurals and capitals are kept, every place filled in one pass. A value goes into markdown with its characters backslashed.
+- **The shopping list from a plan** counts each row's fills (raspberry jam and apricot jam are separate lines); a filled item stores `fills: ["jam:apricot"]` so 52d's refresh keeps it. Ticks key by fills too.
+
+### Decisions
+
+- **Dk2-1** Storage beside the line by its words, not a marker inside the text. **Dk2-2** Steps are filled only where the line's ingredient is named. **Dk2-3** The batch name defaults to the joined picks and fills; a typed one wins. **Dk2-4** Fills come from the link only. **Dk2-5** Split by splits on picks only.
+
+### Review findings fixed
+
+- Markdown escaping and no links in a value; link words count as markup; stale fill-ins dropped with a warning at the seats, with caps in the form's parse; fill-ins carried through six rewrite paths; the step rules above.
+- `ingredients[].fills` left out of the local model's `recipe_create` view (CI found 13 tokens over the 3,550 budget; `omitPath` now reaches array items and union branches).
+- Edit with AI's `EditValuesSchema` took no `fills`, so a recipe with fill-ins couldn't go through it; it falls back to the stored line at the same place when no line reads likely.
+
+### Traps
+
+- Nutrition reads the stored line, so a filled jam counts as written; list items from before this PR have no `fills`.
+- No baseline moved: a row with no fill-ins renders as before.
+
+### Roger to confirm
+
+- k2-01: storage beside the line by its words; rewriting them makes it stale.
+- k2-02: steps are filled where they name the line's ingredient; "the jam" stays.
+- k2-03: the batch name defaults to the picks and fills joined; "almond + raspberry" is a typed name. Prefill the field instead?
+- k2-04: "Make a fill-in" lives in the row's menu and takes the selected words; discoverable enough?
+
 ## w03 rerun (Claude)
 
 Run by the orchestrator on Claude only (claude-sonnet-5; the online search on claude-haiku-5-5), each run under the $1 cap. No local model was loaded.
@@ -353,6 +563,9 @@ Run by the orchestrator on Claude only (claude-sonnet-5; the online search on cl
 
 ## What's owed
 
+- **The w03 rerun of rc, rc2, rc3, q, q2, r, s, t and k2 on Claude** (in progress; results go under the w03 section).
+- **A qwen w03 run in a GPU window** (the lane never paused, and never beside it).
+- **Roger's confirm answers** for 65h–65k2 (h01–h06, i01–i12, i2-01–i2-08, j01–j06, k01–k05, k2-01–k2-04).
 - **Case y live after 65g2** (re-scored, not re-run), and cases z14 and z15 on a real model beyond pass 1.
 - **The workstation update and the Pi deploy** (Roger's). 65a's Pi search needs the deploy to show; the Pi has no SearXNG and a Claude key.
 - **A look at the new `/curator` in a real browser**, desktop and phone, with real held calls (the specs run on stand-ins).
@@ -374,6 +587,11 @@ Run by the orchestrator on Claude only (claude-sonnet-5; the online search on cl
 | #44 | 65g: w03 fixes, a pan use names the pan, vegetarian read in code (merged)                          |
 | #45 | 65g2: buttermilk counts as classic (merged)                                                        |
 | #46 | 65h: share target, Keep screen on, icon badge (merged)                                             |
+| #49 | 65i: Get ready to cook (merged)                                                                    |
+| #48 | 65j: select on `/search` to make a group (merged)                                                  |
+| #50 | 65k: one recipe twice in a plan, as different variations (merged)                                  |
+| #51 | 65k2: a recipe's fill-ins, filled per plan batch (merged)                                          |
+| #52 | 65i2: Get ready to cook from `/curator` (merged)                                                   |
 | —   | Close-out: this doc, CLAUDE.md, 62d's pointer                                                      |
 
 - **Gates.** CI was the gate for every phase; the heavy slot was held by other sessions, and no phase ran the full suite locally. Prettier and eslint ran on commit. No phase used a real model or the GPU, and nothing from the content repo is committed here.
