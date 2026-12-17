@@ -340,7 +340,9 @@ const recipeLink = (recipe: { slug: string; name: string }) =>
 function unfoundNote(reading: DishReading): string | undefined {
   if (!reading.found) {
     const hint = splitHint(reading.dish);
-    return `I couldn't find a recipe called “${reading.dish}”, so nothing is held for it.${hint ? ` ${hint}` : ""}`;
+    /* "the pernil" alone, or "pernil" in a list: said the same way. */
+    const dish = reading.dish.replace(/^(?:the|my|our|a|an)\s+/, "");
+    return `I couldn't find a recipe called “${dish}”, so nothing is held for it.${hint ? ` ${hint}` : ""}`;
   }
   if ("ambiguous" in reading.found) {
     const names = reading.found.ambiguous

@@ -173,13 +173,11 @@ describe("a ready ask, read in code (65i2)", () => {
     expect(AGENT_INTENTS).toContain("ready");
     expect(PLANNED_INTENTS.has("ready")).toBe(true);
     expect(INTENT_LABELS.ready).toBe("Get ready to cook");
-    expect(planProgress("ready", []).map((step) => step.key)).toEqual([
-      "find",
-      "groups",
-      "uses",
-      "times",
-      "hold",
-    ]);
+    expect(
+      planProgress("ready", [], { ended: false, done: false }).map(
+        (step) => step.key,
+      ),
+    ).toEqual(["find", "groups", "uses", "times", "hold"]);
   });
 
   it("splits one ask per line, and a ready clause after a plan", () => {
@@ -454,9 +452,12 @@ async function seedReady() {
     instructions: [
       {
         name: "Roux",
-        instructions: ["Melt the butter and whisk in the flour."],
+        instructions: [{ text: "Melt the butter and whisk in the flour." }],
       },
-      { name: "Gravy", instructions: ["Whisk in the stock and simmer."] },
+      {
+        name: "Gravy",
+        instructions: [{ text: "Whisk in the stock and simmer." }],
+      },
     ],
     prepTime: 5,
     cookTime: 10,
@@ -529,8 +530,8 @@ describe("the ready intent holds one update per recipe (65i2)", () => {
     expect(result.text).toContain("[Ready Tart](/recipe/ready-tart)");
 
     /* The job's steps: the parts under the agent run. */
-    const log = await readJobLog(dir, job);
-    const names = log.map((entry) => entry.name);
+    const { lines: log } = await readJobLog(dir, job);
+    const names = log.map((entry) => entry.step);
     expect(names).toEqual(
       expect.arrayContaining(["ready.groups", "ready.times"]),
     );
@@ -681,7 +682,7 @@ describe("the ready intent holds one update per recipe (65i2)", () => {
       "tomato-soup",
     ]);
     expect(outcome.notes.join(" ")).toContain(
-      "I couldn't find a recipe called “the pernil”",
+      "I couldn't find a recipe called “pernil”",
     );
     expect(result.text).toContain("**Heads up:**");
     /* rc3's scorer, on these two. */
@@ -720,7 +721,7 @@ describe("the ready intent holds one update per recipe (65i2)", () => {
     const missing = await run("get the pernil ready to cook");
     expect(heldCalls(missing.records)).toEqual([]);
     expect(missing.result.text).toContain(
-      "I couldn't find a recipe called “the pernil”",
+      "I couldn't find a recipe called “pernil”",
     );
     const both = await run("get the tart ready to cook");
     expect(heldCalls(both.records)).toEqual([]);
@@ -768,7 +769,7 @@ describe("the ready intent holds one update per recipe (65i2)", () => {
       name: "Get Ready Tart ready to cook",
     });
     expect(items[0].why).toContain("2 groups");
-    expect(tickable(items[0])).toBe(false);
+    expect(tickable(waiting.lines[0], items[0])).toBe(false);
     expect(waiting.lines[0].run).toBe(job);
     expect((await curatorWaitingCount({ dir })).pending).toBe(waiting.pending);
   });
