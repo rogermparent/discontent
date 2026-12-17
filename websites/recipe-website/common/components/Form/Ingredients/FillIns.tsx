@@ -6,8 +6,10 @@ import { Button } from "@discontent/component-library/components/Button";
 import { Input } from "@discontent/component-library/components/ui/input";
 import {
   FILL_COUNT_MAX,
+  FILL_NAME_MAX,
   FILL_VALUE_MAX,
   fillKey,
+  fillWordsProblem,
   findWords,
   type IngredientFill,
 } from "../../../util/fills";
@@ -57,13 +59,15 @@ export function FillIns({
   const make = () => {
     const wanted = words.trim();
     const called = name.trim();
-    if (!wanted) return setProblem("Give the words the blank stands for.");
-    if (!called) return setProblem("Give the fill-in a name, like “jam”.");
-    if (findWords(stored, wanted) < 0) {
+    const refused = fillWordsProblem(stored, wanted);
+    if (refused) {
       return setProblem(
-        `“${wanted}” isn't in this line as words of their own (as typed: ${plain}).`,
+        refused.endsWith("words of their own.")
+          ? `${refused.slice(0, -1)} (as typed: ${plain}).`
+          : refused,
       );
     }
+    if (!called) return setProblem("Give the fill-in a name, like “jam”.");
     if (fills.some((fill) => fillKey(fill.name) === fillKey(called))) {
       return setProblem(`This line already has a fill-in called “${called}”.`);
     }
@@ -99,7 +103,8 @@ export function FillIns({
                   {standing ? null : (
                     <span className="text-warning-foreground">
                       {" "}
-                      — no longer in the line; plans read it as written
+                      — no longer in the line; plans read it as written, and
+                      Save drops it
                     </span>
                   )}
                 </span>
@@ -147,7 +152,7 @@ export function FillIns({
                 id={`${id}-n`}
                 className="h-9 w-40"
                 value={name}
-                maxLength={40}
+                maxLength={FILL_NAME_MAX}
                 placeholder="jam"
                 autoFocus={Boolean(words.trim())}
                 onChange={(event) => {

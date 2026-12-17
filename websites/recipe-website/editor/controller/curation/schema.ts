@@ -16,8 +16,8 @@
  */
 import {
   FILL_COUNT_MAX,
+  FILL_NAME_MAX,
   FILL_VALUE_MAX,
-  findWords,
 } from "recipe-website-common/util/fills";
 import { createIngredient } from "recipe-website-common/util/parseIngredients";
 import {
@@ -105,7 +105,7 @@ const ChoiceLabelSchema = z.string().trim().min(1).max(80);
  * has ("jam", "raspberry"), which a plan row fills in.
  */
 export const IngredientFillSchema = z.strictObject({
-  name: z.string().trim().min(1, "A fill-in needs a name").max(40),
+  name: z.string().trim().min(1, "A fill-in needs a name").max(FILL_NAME_MAX),
   words: z
     .string()
     .trim()
@@ -122,25 +122,14 @@ const IngredientObjectSchema = z
     /** 65k2: the line's fill-ins. */
     fills: z.array(IngredientFillSchema).max(FILL_COUNT_MAX).optional(),
   })
+  /* 65k2: a fill-in whose words aren't in the line (a line reworded, a
+   * heading) is dropped by the write with a warning, never refused here:
+   * resending the lines after a reword must still save
+   * (`curation/recipes.ts`). */
   .refine((line) => line.choice === undefined || line.type === "heading", {
     message: '`choice` goes on a heading (`type: "heading"`)',
     path: ["choice"],
-  })
-  .refine((line) => !line.fills?.length || line.type !== "heading", {
-    message: "A heading has no fill-ins",
-    path: ["fills"],
-  })
-  .refine(
-    (line) =>
-      (line.fills ?? []).every(
-        (fill) => findWords(line.ingredient, fill.words) >= 0,
-      ),
-    {
-      message:
-        "A fill-in's words must stand in its line, as words of their own",
-      path: ["fills"],
-    },
-  );
+  });
 
 /** A line of ingredients is either prose or an already-shaped `Ingredient`. */
 export const IngredientInputSchema = z.union([
@@ -552,13 +541,22 @@ const PICK_TEXT_MAX = 200;
 /** The most picks one row's variation holds (65k). */
 export const VARIATION_PICKS_MAX = 20;
 
+/**
+ * 65k2: a fill's value — a word or two, never a link: it is put into a
+ * line's markdown (escaped), and a jam's name has no `://`.
+ */
+const FillValueSchema = z
+  .string()
+  .trim()
+  .max(FILL_VALUE_MAX)
+  .refine((value) => !/:\/\/|\bwww\./i.test(value), {
+    message: "A fill-in's value is a word or two, not a link",
+  });
+
 export const ItemVariationSchema = z.strictObject({
   /** 65k2: fill-in key → this row's value (`{jam: "apricot"}`). */
   fills: z
-    .record(
-      z.string().trim().min(1).max(PICK_TEXT_MAX),
-      z.string().trim().max(FILL_VALUE_MAX),
-    )
+    .record(z.string().trim().min(1).max(PICK_TEXT_MAX), FillValueSchema)
     .refine((fills) => Object.keys(fills).length <= FILL_COUNT_MAX, {
       message: `A row fills at most ${FILL_COUNT_MAX} blanks`,
     })
@@ -999,7 +997,7 @@ export const ShoppingAddSchema = z
       .optional(),
     /* 65k2: the page's fill-ins, from a plan's link. */
     fills: z
-      .record(z.string().min(1).max(200), z.string().max(FILL_VALUE_MAX))
+      .record(z.string().min(1).max(200), FillValueSchema)
       .refine((fills) => Object.keys(fills).length <= FILL_COUNT_MAX)
       .optional(),
     items: z.array(ShoppingTextSchema).min(1).max(200).optional(),

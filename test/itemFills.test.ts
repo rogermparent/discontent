@@ -27,8 +27,13 @@ import {
   FILL_VALUE_MAX,
   applyLineFills,
   applyStepFills,
+  carryFills,
   cleanFillValue,
+  cleanLineFills,
+  escapeFillMarkdown,
+  fillWordsProblem,
   findWords,
+  ingredientPatchLine,
   formatFillParams,
   knownFills,
   parseFillParams,
@@ -44,6 +49,9 @@ import {
   variationsOf,
 } from "recipe-website-common/util/itemVariation";
 import { recipeLines } from "recipe-website-common/util/shoppingLines";
+import { flattenMarkdown } from "recipe-website-common/controller/buildIndexValue";
+import { linesFromText } from "recipe-website-common/components/Form/Ingredients/ingredientRows";
+import parseRecipeFormData from "../websites/recipe-website/editor/controller/parseFormData";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
 import { toErrorObject } from "../websites/recipe-website/editor/controller/curation/errors";
@@ -52,7 +60,11 @@ import {
   getGroup,
   setItems,
 } from "../websites/recipe-website/editor/controller/curation/groups";
-import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
+import {
+  createRecipe,
+  getRecipe,
+  updateRecipe,
+} from "../websites/recipe-website/editor/controller/curation/recipes";
 import {
   addToShopping,
   refreshShopping,
@@ -82,12 +94,29 @@ describe("a fill-in's words in a line", () => {
     expect(findWords(LINZER_JAM_LINE, "berry")).toBe(-1);
     /* "150" is the tag's number, not the line's words. */
     expect(findWords(LINZER_JAM_LINE, "150")).toBe(-1);
+    /* A link's words are markup too (65k2 review): a fill can't change
+     * what a link says. Words after the link are the line's. */
     expect(
       findWords("1 cup [raspberry jam](/recipe/raspberry)", "raspberry"),
-    ).toBe(7);
+    ).toBe(-1);
     expect(
       findWords("1 cup [jam](/recipe/raspberry-jam) raspberry", "raspberry"),
     ).toBe(35);
+  });
+
+  it("says why words can't be a fill-in: a link's words, a tag's number, not there", () => {
+    expect(
+      fillWordsProblem("1 cup [raspberry jam](/recipe/raspberry)", "raspberry"),
+    ).toBe(
+      "“raspberry” is a link's words here, and a fill-in can't change a link.",
+    );
+    expect(fillWordsProblem(LINZER_JAM_LINE, "150")).toContain(
+      "inside the line's markup",
+    );
+    expect(fillWordsProblem(LINZER_JAM_LINE, "apricot")).toBe(
+      "“apricot” isn't in this line as words of their own.",
+    );
+    expect(fillWordsProblem(LINZER_JAM_LINE, "raspberry")).toBeUndefined();
   });
 
   it("is read off the lines that have it; words no longer there make none", () => {
@@ -98,6 +127,8 @@ describe("a fill-in's words in a line", () => {
         name: "jam",
         default: "raspberry",
         lines: [{ line: 3, words: "raspberry", text: LINZER_JAM_LINE }],
+        /* The line's own head noun: a step is filled before "jam" only. */
+        head: "jam",
       },
     ]);
     expect(
@@ -131,9 +162,209 @@ describe("a fill-in's words in a line", () => {
     expect(
       applyStepFills(LINZER_FILL_STEPS[2].text, defs, { jam: "apricot" }),
     ).toBe(LINZER_FILL_STEPS[2].text);
+    /* The default not before the line's head noun: as written. */
     expect(
       applyStepFills("raspberry, then raspberry", defs, { jam: "fig" }),
-    ).toBe("fig, then fig");
+    ).toBe("raspberry, then raspberry");
+  });
+});
+
+describe("filling in (65k2 review)", () => {
+  const nutDefs = () =>
+    readFills([
+      {
+        ingredient: "2/3 cup almonds, toasted",
+        fills: [{ name: "nut", words: "almonds" }],
+      },
+      { ingredient: "1/2 teaspoon almond extract" },
+      {
+        ingredient: "1 cup raspberries",
+        fills: [{ name: "berry", words: "raspberries" }],
+      },
+    ]);
+
+  it("a whole-name default is filled in a step, but never inside another ingredient's name", () => {
+    const defs = nutDefs();
+    expect(defs[0]).toMatchObject({ key: "nut", blocked: ["extract"] });
+    expect(defs[0].head).toBeUndefined();
+    expect(
+      applyStepFills("Toast the almonds. Beat in the almond extract.", defs, {
+        nut: "pecans",
+      }),
+    ).toBe("Toast the pecans. Beat in the almond extract.");
+    /* "almond flour" names another ingredient though no line has it. */
+    expect(
+      applyStepFills("Whisk the almond flour.", defs, { nut: "pecans" }),
+    ).toBe("Whisk the almond flour.");
+  });
+
+  it("matches any case and keeps the step's capitals; a simple plural is the same word", () => {
+    const defs = nutDefs();
+    expect(
+      applyStepFills("Almonds first. Then the ALMONDS.", defs, {
+        nut: "pecans",
+      }),
+    ).toBe("Pecans first. Then the PECANS.");
+    expect(
+      applyStepFills("Top with a raspberry, or two raspberries.", defs, {
+        berry: "blueberries",
+      }),
+    ).toBe("Top with a blueberries, or two blueberries.");
+    const jam = readFills(fillRecipe().ingredients!);
+    expect(
+      applyStepFills("Raspberry jam first; more raspberry jams after.", jam, {
+        jam: "apricot",
+      }),
+    ).toBe("Apricot jam first; more apricot jams after.");
+  });
+
+  it("fills every place on a line, all fills in one pass — a value is never filled again", () => {
+    const defs = readFills([
+      {
+        ingredient: "1 cup raspberry jam or raspberry preserves",
+        fills: [
+          { name: "jam", words: "raspberry" },
+          { name: "spread", words: "preserves" },
+        ],
+      },
+    ]);
+    expect(
+      applyLineFills("1 cup raspberry jam or raspberry preserves", 0, defs, {
+        jam: "apricot",
+        spread: "raspberry jelly",
+      }),
+    ).toBe("1 cup apricot jam or apricot raspberry jelly");
+  });
+
+  it("puts a value in as words, never markdown: no link, no bold, no heading", () => {
+    const defs = readFills(fillRecipe().ingredients!);
+    const filled = (value: string) =>
+      applyLineFills(LINZER_JAM_LINE, 3, defs, { jam: value });
+    expect(filled("**fig**")).toContain("seedless \\*\\*fig\\*\\* jam");
+    expect(flattenMarkdown(filled("**fig**"))).toContain(
+      "seedless **fig** jam",
+    );
+    expect(flattenMarkdown(filled("`fig` _x_"))).toContain("`fig` _x_");
+    expect(
+      applyStepFills("Raspberry jam, then bake.", defs, { jam: "# fig" }),
+    ).toBe("\\# fig jam, then bake.");
+    expect(escapeFillMarkdown("1. fig")).toBe("1\\. fig");
+    expect(escapeFillMarkdown("- fig")).toBe("\\- fig");
+    expect(escapeFillMarkdown("fig (or plum)")).toBe("fig \\(or plum\\)");
+    /* A link is no jam: refused from a link, the group form, the seats. */
+    expect(cleanFillValue("https://evil.example")).toBe("");
+    expect(cleanFillValue("see www.evil.example")).toBe("");
+    expect(parseFillParams(["jam:https://evil.example"], defs)).toEqual({});
+    expect(parseFillParams(["jam:javascript://x"], defs)).toEqual({});
+    /* Brackets go, and what's left can't make a link. */
+    const tricky = filled("x](/evil)");
+    expect(tricky).not.toMatch(/\]\(/);
+    expect(flattenMarkdown(tricky)).toContain("seedless x(/evil) jam");
+  });
+});
+
+describe("a line's fill-ins as sent (65k2 review)", () => {
+  it("keeps well-formed fill-ins within the caps whose words stand; drops the rest", () => {
+    const line = "1/2 cup seedless raspberry jam";
+    expect(
+      cleanLineFills(
+        [
+          { name: "jam", words: "raspberry" },
+          { name: "jam", words: "seedless" },
+          { name: "x".repeat(41), words: "jam" },
+          { name: "gone", words: "apricot" },
+          { name: "", words: "jam" },
+          "nonsense",
+        ],
+        line,
+      ),
+    ).toEqual({
+      kept: [{ name: "jam", words: "raspberry" }],
+      dropped: [
+        { name: "jam", words: "seedless" },
+        { name: "x".repeat(41), words: "jam" },
+        { name: "gone", words: "apricot" },
+      ],
+    });
+    expect(
+      cleanLineFills([{ name: "jam", words: "raspberry" }], line, true).kept,
+    ).toEqual([]);
+  });
+
+  it("an edited line keeps the fill-ins whose words it still has", () => {
+    const was = {
+      ingredient: "1/2 cup raspberry jam",
+      fills: [
+        { name: "jam", words: "raspberry" },
+        { name: "size", words: "1/2 cup" },
+      ],
+    };
+    expect(carryFills({ ingredient: "3/4 cup raspberry jam" }, was)).toEqual({
+      ingredient: "3/4 cup raspberry jam",
+      fills: [{ name: "jam", words: "raspberry" }],
+    });
+    /* The edit form keeps the stale one too, to say it. */
+    expect(
+      carryFills({ ingredient: "3/4 cup raspberry jam" }, was, true).fills,
+    ).toHaveLength(2);
+    expect(carryFills({ ingredient: "1 cup fig jam" }, was)).toEqual({
+      ingredient: "1 cup fig jam",
+    });
+    /* A line's own fills, even none, are its own. */
+    expect(
+      carryFills({ ingredient: "1/2 cup raspberry jam", fills: [] }, was),
+    ).toEqual({ ingredient: "1/2 cup raspberry jam", fills: [] });
+    expect(
+      ingredientPatchLine({
+        ingredient: "1/2 cup raspberry jam",
+        fills: [{ name: "jam", words: "raspberry" }],
+      }),
+    ).toEqual({
+      ingredient: "1/2 cup raspberry jam",
+      fills: [{ name: "jam", words: "raspberry" }],
+    });
+  });
+
+  it("Edit as text keeps a fill on a line still saying its words, and shows a stale one", () => {
+    const previous = [
+      {
+        ingredient: LINZER_JAM_LINE,
+        fills: [{ name: "jam", words: "raspberry" }],
+      },
+    ];
+    const [kept] = linesFromText(
+      "1/2 cup (about 150g) seedless raspberry jam, warmed",
+      previous,
+    );
+    expect(kept.fills).toEqual([{ name: "jam", words: "raspberry" }]);
+    expect(findWords(kept.ingredient, "raspberry")).toBeGreaterThan(0);
+    const [stale] = linesFromText(
+      "1/2 cup (about 150g) seedless apricot jam",
+      previous,
+    );
+    /* Carried to say it's stale; Save drops it (`cleanLineFills`). */
+    expect(stale.fills).toEqual([{ name: "jam", words: "raspberry" }]);
+    expect(cleanLineFills(stale.fills, stale.ingredient).kept).toEqual([]);
+  });
+
+  it("the edit form's post: the caps and the word check, a stale fill-in dropped", () => {
+    const form = new FormData();
+    form.set("name", "Classic Linzer Cookies");
+    form.set("ingredients[0].ingredient", "1/2 cup seedless apricot jam");
+    form.set(
+      "ingredients[0].fills",
+      JSON.stringify([
+        { name: "jam", words: "raspberry" },
+        { name: "kind", words: "seedless" },
+        { name: "x".repeat(41), words: "jam" },
+      ]),
+    );
+    const parsed = parseRecipeFormData(form);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.ingredients?.[0]).toEqual({
+      ingredient: "1/2 cup seedless apricot jam",
+      fills: [{ name: "kind", words: "seedless" }],
+    });
   });
 });
 
@@ -320,18 +551,79 @@ const BATCHES: GroupItem[] = [
 ];
 
 describe("the write seats (65k2)", () => {
-  it("stores a line's fill-in beside its text, and refuses words the line hasn't got", async () => {
+  it("stores a line's fill-in beside its text; one whose words the line hasn't got is dropped, said", async () => {
     await linzer();
-    const refused = await createRecipe(ctx, {
-      name: "Bad",
+    const made = await createRecipe(ctx, {
+      name: "Apricot",
       ingredients: [
         {
           ingredient: "1 cup apricot jam",
-          fills: [{ name: "jam", words: "raspberry" }],
+          fills: [
+            { name: "jam", words: "raspberry" },
+            { name: "kind", words: "apricot" },
+          ],
+        },
+      ],
+    });
+    expect(made.warnings).toEqual([
+      "Ingredient 1: the fill-in “jam” (raspberry) isn't in the line any more, so it was dropped.",
+    ]);
+    expect((await getRecipe(ctx, made.slug)).recipe.ingredients).toEqual([
+      {
+        ingredient: "1 cup apricot jam",
+        fills: [{ name: "kind", words: "apricot" }],
+      },
+    ]);
+    const linzerStored = (await getRecipe(ctx, "classic-linzer-cookies"))
+      .recipe;
+    expect(linzerStored.ingredients?.[3]).toEqual({
+      ingredient: LINZER_JAM_LINE,
+      fills: [{ name: "jam", words: "raspberry" }],
+    });
+  });
+
+  it("resending the lines as prose keeps a line's fill-ins while its words stand; a reword drops them, said", async () => {
+    await linzer();
+    const stored = (await getRecipe(ctx, "classic-linzer-cookies")).recipe;
+    const prose = stored.ingredients!.map((line) => line.ingredient);
+    /* An amount changed, the jam's words kept: the fill-in stays. */
+    prose[3] = prose[3].replace('baseNumber="1/2"', 'baseNumber="3/4"');
+    const kept = await updateRecipe(ctx, "classic-linzer-cookies", {
+      ingredients: prose,
+    });
+    expect(kept.warnings).toBeUndefined();
+    expect(
+      (await getRecipe(ctx, "classic-linzer-cookies")).recipe.ingredients?.[3]
+        .fills,
+    ).toEqual([{ name: "jam", words: "raspberry" }]);
+    /* Reworded: the line saves, its fill-in dropped and said. */
+    prose[3] = "1/2 cup seedless strawberry jam";
+    const reworded = await updateRecipe(ctx, "classic-linzer-cookies", {
+      ingredients: prose,
+    });
+    expect(reworded.warnings).toEqual([
+      "Ingredient 4: the fill-in “jam” (raspberry) isn't in the line any more, so it was dropped.",
+    ]);
+    const after = (await getRecipe(ctx, "classic-linzer-cookies")).recipe
+      .ingredients?.[3];
+    expect(after?.ingredient).toContain("seedless strawberry jam");
+    expect(after?.fills).toBeUndefined();
+  });
+
+  it("refuses a link as a row's fill value", async () => {
+    await linzer();
+    const refused = await createGroup(ctx, {
+      name: "Cookie swap",
+      slug: "cookie-swap",
+      items: [
+        {
+          recipe: "classic-linzer-cookies",
+          variation: { fills: { jam: "https://evil.example" } },
         },
       ],
     }).catch((error) => toErrorObject(error).error);
     expect(refused).toMatchObject({ code: "validation" });
+    expect(refused.message).toContain("not a link");
   });
 
   it("stores Roger's two batches, and refuses a fill-in the recipe lacks; force keeps it, said", async () => {

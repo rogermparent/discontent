@@ -388,6 +388,12 @@ describe("RECIPE_AGENT_NUM_CTX and RECIPE_AGENT_THINK", () => {
         estimateTokens(messages[0].content) +
         estimateTokens(JSON.stringify(bodies[0].tools));
       expect(wire).toBeLessThanOrEqual(LOCAL_PROMPT_BUDGET_TOKENS);
+      /* 65k2: a line's fill-ins are left out of the local recipe_create. */
+      const create = (bodies[0].tools as { function: { name: string } }[]).find(
+        (tool) => tool.function.name === "recipe_create",
+      );
+      expect(create).toBeDefined();
+      expect(JSON.stringify(create)).not.toContain('"fills"');
     } finally {
       vi.useRealTimers();
       await rm(dir, { recursive: true, force: true });

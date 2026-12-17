@@ -532,6 +532,31 @@ describe("readGroups (62n), the page given", () => {
     });
   });
 
+  it("keeps a line's fill-ins in the patch (65k2 review)", async () => {
+    const ingredients = lines(...TART_LINES).map((line, at) =>
+      at === 4
+        ? { ...line, fills: [{ name: "citrus", words: "lemon" }] }
+        : line,
+    );
+    const result = await readGroups(
+      {
+        url: "https://example.com/recipe",
+        ingredients,
+        instructions: TART_STEPS,
+      },
+      { page: fetched(page("wprm")), groupLines: vi.fn() },
+    );
+    expect(result.ingredients.status).toBe("grouped");
+    expect(
+      result.patch.ingredients?.find(
+        (line) => typeof line !== "string" && line.fills,
+      ),
+    ).toEqual({
+      ingredient: ingredients[4].ingredient,
+      fills: [{ name: "citrus", words: "lemon" }],
+    });
+  });
+
   it("asks the model only when the page has no card the code reads", async () => {
     const groupLines = vi.fn(async (texts: readonly string[]) => ({
       sections: [

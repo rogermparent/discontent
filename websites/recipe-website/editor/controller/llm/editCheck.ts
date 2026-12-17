@@ -22,6 +22,12 @@
  * refused). Nothing here ever writes: the form shows the change marked, and
  * Save is the write.
  */
+import {
+  FILL_COUNT_MAX,
+  FILL_NAME_MAX,
+  FILL_VALUE_MAX,
+  carryFills,
+} from "recipe-website-common/util/fills";
 import { z } from "zod";
 import type {
   Ingredient,
@@ -104,6 +110,16 @@ export const EditValuesSchema = z.strictObject({
         ingredient: text(2_000),
         type: z.literal("heading").optional(),
         choice: text(80).optional(),
+        /* 65k2: the line's fill-ins, carried through an edit. */
+        fills: z
+          .array(
+            z.strictObject({
+              name: text(FILL_NAME_MAX),
+              words: text(FILL_VALUE_MAX),
+            }),
+          )
+          .max(FILL_COUNT_MAX)
+          .optional(),
       }),
     )
     .max(500),
@@ -697,14 +713,18 @@ function formIngredients(
         ? carryScaling(normalizeTags(entry.raw.trim()), marked.ingredient)
         : marked.ingredient;
     if (explicit) {
-      out.push({ ingredient: written });
+      /* 65k2: the fill-ins of the line it most likely was, while their
+       * words are still in it. */
+      const was = likelyWas(entry.plain, unused);
+      out.push(carryFills({ ingredient: written }, was?.line));
       return;
     }
     const like = likelyWas(entry.plain, unused);
     if (like) like.used = true;
-    out.push({
-      ingredient: like ? carryScaling(like.line.ingredient, written) : written,
-    });
+    const ingredient = like
+      ? carryScaling(like.line.ingredient, written)
+      : written;
+    out.push(carryFills({ ingredient }, like?.line));
   });
   return out;
 }

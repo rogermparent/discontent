@@ -38,6 +38,7 @@
  * calls read it through `taskLlmConfig()`. A caller outside a job runs it
  * through `runSpec({kind: "ready", …})` to get that decision.
  */
+import { ingredientPatchLine } from "recipe-website-common/util/fills";
 import type {
   Ingredient,
   InstructionEntry,
@@ -642,13 +643,7 @@ export async function readyToCook(
     patch: {
       ...(groupedNow && lists.ingredients !== original.ingredients
         ? {
-            ingredients: lists.ingredients.map((line) => ({
-              ingredient: line.ingredient,
-              ...(line.type === "heading" ? { type: "heading" as const } : {}),
-              ...(line.type === "heading" && line.choice
-                ? { choice: line.choice }
-                : {}),
-            })),
+            ingredients: lists.ingredients.map(ingredientPatchLine),
           }
         : {}),
       ...((groupedNow && lists.instructions !== original.instructions) ||
