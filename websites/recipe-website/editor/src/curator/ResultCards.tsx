@@ -41,6 +41,10 @@ import type { MineOutcome } from "recipe-editor/controller/agent/intents/mine";
 import type { OnlineOutcome } from "recipe-editor/controller/agent/intents/online";
 import type { PlanOutcome } from "recipe-editor/controller/agent/intents/plan";
 import type {
+  ReadyOutcome,
+  ReadyRecipe,
+} from "recipe-editor/controller/agent/intents/ready";
+import type {
   CuratorReview,
   CuratorReviewCall,
 } from "recipe-editor/controller/agent/review";
@@ -53,6 +57,7 @@ import {
   replaceCallIds,
 } from "./ReplacePlanCard";
 import { PlanNameSave } from "./PlanNameSave";
+import { ReadyParts } from "./ReadyCard";
 import { PlanDaysCard, withoutDaysNotes } from "./PlanDaysCard";
 import { detailLine, postReview } from "./ReviewPanel";
 import { CardHeading, CardHeadingLevel, HeadsUpCallout } from "./RunParts";
@@ -149,6 +154,12 @@ export function cardCallIds(
       for (const id of cardCallIds(part.outcome, partReview(review, part))) {
         ids.add(id);
       }
+    }
+  } else if (outcome.kind === "ready") {
+    /* 65i2: each recipe's held update is its own card. */
+    for (const recipe of outcome.recipes) {
+      const call = review.calls.find((each) => each.id === recipe.call);
+      if (call) ids.add(call.id);
     }
   } else if (isChanges(outcome)) {
     /* 54c: each held change is its own card (55c: a dish off a plan too). */
@@ -2020,6 +2031,169 @@ function ChangesResult({
   );
 }
 
+/**
+ * 65i2: "get the pernil ready to cook" — a card per recipe: its Before and
+ * After part by part (`ReadyParts`), then Save or Skip for its one held
+ * `recipe_update`; one already ready says so and holds nothing. A Save
+ * after the recipe changed fails, writing nothing (`readyChanged`).
+ */
+function ReadyRecipeCard({
+  id,
+  recipe,
+  review,
+  cardReview,
+  held,
+  live,
+}: {
+  id: string;
+  recipe: ReadyRecipe;
+  review?: CuratorReview;
+  cardReview: CardReview;
+  held: Held;
+  live: boolean;
+}) {
+  const decider = useDecide(id, cardReview);
+  const stateId = useId();
+  const call = review?.calls.find((each) => each.id === recipe.call);
+  const state = recipe.already
+    ? { tone: "plain" as const, words: "Already ready" }
+    : call
+      ? (decidedWords(call, "Saved") ?? {
+          tone: "good" as const,
+          words: "Held",
+        })
+      : { tone: "plain" as const, words: "Not held" };
+  return (
+    <li
+      data-testid="curator-ready-card"
+      data-slug={recipe.slug}
+      data-state={
+        recipe.already
+          ? "already"
+          : (call?.state ?? (held === "written" ? "unheld" : "none"))
+      }
+      aria-labelledby={`${stateId}-name`}
+      className={cn(card, "gap-3 p-4")}
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p
+          id={`${stateId}-name`}
+          className="font-display text-lg font-bold [overflow-wrap:anywhere]"
+        >
+          <Link
+            href={`/recipe/${recipe.slug}`}
+            className="underline-offset-2 hover:underline"
+          >
+            {recipe.name}
+          </Link>
+        </p>
+        <Chip tone={state.tone}>{state.words}</Chip>
+      </div>
+      {(recipe.how === "words" || recipe.how === "close") && (
+        <p className="text-sm text-muted-foreground">
+          I took “{recipe.asked}” to be this recipe.
+        </p>
+      )}
+      {recipe.already ? (
+        <p data-testid="curator-ready-already" className="text-sm">
+          Already ready to cook — nothing to change, nothing held.
+        </p>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {call?.state === "applied"
+            ? "Saved: the recipe now has the After below."
+            : "Nothing has changed yet. Before is the recipe now; After is what Save writes."}
+        </p>
+      )}
+      <ReadyParts recipe={recipe} />
+      {!recipe.already &&
+        (call || held !== "held" || review !== undefined ? (
+          call ? (
+            <HeldActions
+              call={call}
+              name={`${recipe.name}'s update`}
+              applyWords="Save"
+              appliedWords="Saved"
+              opened={{ href: `/recipe/${recipe.slug}`, words: "Open it" }}
+              live={live}
+              loaded={review !== undefined || held !== "held"}
+              written={false}
+              blocked={cardReview.blocked === true}
+              decider={decider}
+              stateId={stateId}
+            />
+          ) : (
+            <p
+              id={stateId}
+              data-testid="curator-card-state"
+              data-state="none"
+              className="text-sm text-muted-foreground"
+            >
+              {held === "written"
+                ? "Not written: this run writes as it goes, and a recipe's update waits for your OK on the curator page."
+                : recipe.error
+                  ? `Not held: ${recipe.error}`
+                  : "Not held for review."}
+            </p>
+          )
+        ) : null)}
+    </li>
+  );
+}
+
+function ReadyResult({
+  id,
+  outcome,
+  review,
+  cardReview,
+  held,
+  model,
+  live,
+}: {
+  id: string;
+  outcome: ReadyOutcome;
+  review?: CuratorReview;
+  cardReview: CardReview;
+  held: Held;
+  model: string;
+  live: boolean;
+}) {
+  const changing = outcome.recipes.filter((recipe) => !recipe.already);
+  return (
+    <div className="flex min-w-0 flex-col gap-3" data-testid="curator-ready">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <GroupHeading>
+          {changing.length === 0
+            ? outcome.recipes.length > 0
+              ? "Already ready to cook"
+              : "Nothing changed"
+            : held === "written"
+              ? "Ready to cook — not written"
+              : "Ready to cook, held for your OK"}
+        </GroupHeading>
+        {changing.length > 0 && (
+          <SuggestedBy model={changing[0].model ?? model} />
+        )}
+      </div>
+      {outcome.recipes.length > 0 && (
+        <ul className="flex flex-col gap-3" aria-label="Recipes">
+          {outcome.recipes.map((recipe) => (
+            <ReadyRecipeCard
+              key={recipe.slug}
+              id={id}
+              recipe={recipe}
+              {...(review ? { review } : {})}
+              cardReview={cardReview}
+              held={held}
+              live={live}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** What every result's cards take, but the outcome and its heads-ups. */
 interface ResultProps {
   id: string;
@@ -2083,6 +2257,16 @@ function OneResult({
         />
       ) : outcome.kind === "mine" ? (
         <MineResults outcome={outcome} {...(shopping ? { shopping } : {})} />
+      ) : outcome.kind === "ready" ? (
+        <ReadyResult
+          id={id}
+          outcome={outcome}
+          {...(review ? { review } : {})}
+          cardReview={cardReview}
+          held={held}
+          model={model}
+          live={live}
+        />
       ) : isReplaceOutcome(outcome) ? (
         /* 56c: "replace my X plan with …": Before/After, two choices. */
         <ReplacePlanResult

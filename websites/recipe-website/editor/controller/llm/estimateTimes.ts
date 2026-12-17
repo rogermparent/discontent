@@ -159,6 +159,11 @@ export interface EstimateTimesOptions {
   job?: JobRun;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /**
+   * 65i2: the call itself — the curator's ready intent passes its run's,
+   * which counts it in the run's usage and $1 cap. Default `chatJson`.
+   */
+  chat?: typeof chatJson;
 }
 
 function stripped(text: string | undefined): string {
@@ -315,6 +320,7 @@ export async function estimateTimes(
     job: run,
     signal: ownSignal,
     timeoutMs = ESTIMATE_TIMEOUT_MS,
+    chat = chatJson,
   }: EstimateTimesOptions = {},
 ): Promise<EstimateTimesResult> {
   const job = jobContext(run);
@@ -340,7 +346,7 @@ export async function estimateTimes(
       "llm.estimate",
       { fields: [...want] },
       async (step) => {
-        const result = await chatJson({
+        const result = await chat({
           step,
           system,
           user,

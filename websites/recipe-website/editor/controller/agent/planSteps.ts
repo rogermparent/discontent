@@ -396,6 +396,52 @@ const PLANS: Readonly<Record<AgentIntent, readonly StepDef[]>> = {
         stats.started > 0 ? withFailed(`${stats.ok} held`, stats) : undefined,
     },
   ],
+  /* 65i2: "get the pernil ready to cook": 65i's three parts, then one
+   * held update per recipe. */
+  ready: [
+    {
+      key: "find",
+      title: "Find the recipe",
+      about: "by its name, in code; already ready is said and left",
+      who: "code",
+    },
+    {
+      key: "groups",
+      title: "Group it into parts",
+      about:
+        "the page's recipe card, or the recipe's own steps (code first, then the model)",
+      who: "model",
+      match: tool("ready.groups"),
+      optional: true,
+    },
+    {
+      key: "uses",
+      title: "Read what each step uses",
+      about: "only when some step doesn't know its ingredients",
+      who: "model",
+      match: tool("ready.uses"),
+      optional: true,
+    },
+    {
+      key: "times",
+      title: "Estimate the empty times",
+      about: "prep and cook, marked estimated",
+      who: "model",
+      match: tool("ready.times"),
+      optional: true,
+    },
+    {
+      key: "hold",
+      title: "Hold the update for your OK",
+      about:
+        "one card per recipe, before and after: Save, or Skip — it fails if the recipe changed since",
+      who: "code",
+      match: tool("recipe_update"),
+      optional: true,
+      detail: (stats) =>
+        stats.started > 1 ? withFailed(`${stats.ok} held`, stats) : undefined,
+    },
+  ],
   organize: [
     {
       key: "find",

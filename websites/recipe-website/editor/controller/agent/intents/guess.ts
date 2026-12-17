@@ -14,6 +14,9 @@
  *   what's on hand and the shopping list: the thing named is found in code,
  *   then one held write per change (`homepage.ts`, `pantry.ts`,
  *   `shopping.ts`, sharing `lists.ts`).
+ * - **ready** (65i2, Roger: "Build the curator ask too") — "get the pernil
+ *   ready to cook": the recipe found in code, 65i's `readyToCook` run, and
+ *   one held `recipe_update` per recipe, Before/After (`ready.ts`).
  * - **any** — today's open loop, unchanged.
  *
  * An ask may name its intent, or ask for a guess (`auto`). The guess is
@@ -23,6 +26,7 @@
  *
  * Pure and browser-safe: 51d's intent row reads the labels and the guess.
  */
+import { readyAsk } from "./readyAsk";
 import { readAskLines, type AskLine } from "./lines";
 
 /** The intents a run can take (D1). */
@@ -34,6 +38,7 @@ export const AGENT_INTENTS = [
   "homepage",
   "pantry",
   "shopping",
+  "ready",
   "any",
 ] as const;
 export type AgentIntent = (typeof AGENT_INTENTS)[number];
@@ -50,6 +55,7 @@ export const PLANNED_INTENTS: ReadonlySet<AgentIntent> = new Set([
   "homepage",
   "pantry",
   "shopping",
+  "ready",
 ]);
 
 /** Each intent as the page names it (the mock-up's labels). */
@@ -61,6 +67,7 @@ export const INTENT_LABELS: Readonly<Record<AgentIntent, string>> = {
   homepage: "Feature on the homepage",
   pantry: "What's on hand",
   shopping: "Shopping list",
+  ready: "Get ready to cook",
   any: "Anything",
 };
 
@@ -155,6 +162,16 @@ const FINDING_RECIPES =
 const ONLINE_WORDS =
   /\b(?:don'?t|do not|doesn'?t) (?:already )?have\b|\bnew (?:recipes?|ones?|ideas?|dishes)\b|\b(?:online|on the web|from the web|on the internet)\b|\bimport\b|\banother (?:recipe|version)\b|\bnot (?:already )?in my\b/;
 
+/**
+ * 65i2: an ask to ready a recipe for the cook view — "get the pernil ready
+ * to cook", "ready my lasagna for cook mode", "group the ingredients in the
+ * linzer cookies" — is exactly what `readyAsk` reads (review: never an ask
+ * that only says "ready" or "group", which is another intent's). Before the
+ * homepage, the lists, plan and organize; after the online words, so
+ * "import X and get it ready to cook" stays online's.
+ */
+const isReadyAsk = (words: string) => readyAsk(words) !== undefined;
+
 const RULES: readonly IntentRule[] = [
   {
     /* 51d review 5: the scheme alone, so the example "… https://" with its
@@ -178,6 +195,11 @@ const RULES: readonly IntentRule[] = [
     test: ONLINE_WORDS,
     id: "online",
     why: "you asked for recipes you don't have",
+  },
+  {
+    test: isReadyAsk,
+    id: "ready",
+    why: "it asks to get a recipe ready to cook",
   },
   {
     test: /\bhome ?page\b|\bfront page\b|\bunfeature\b/,
@@ -317,18 +339,25 @@ export const linesWhy = (asks: number) => `${asks} asks, one per line`;
  * "move the pernil to my list of favorites" may come back "shopping" from
  * it: neither says a word of the list's.
  */
-const CHANGE_WORDS: Readonly<Partial<Record<AgentIntent, RegExp>>> = {
+const CHANGE_WORDS: Readonly<
+  Partial<Record<AgentIntent, RegExp | ((words: string) => boolean)>>
+> = {
   homepage: /\bhome ?page\b|\bfront page\b|\bfeatur(?:e|ed|ing)\b|\bstrip\b/,
   pantry:
     /\bbought\b|\bgot\b|\bpicked up\b|\bgrabbed\b|\bon hand\b|\bpantry\b|\bfridge\b|\bbar\b|\bshelf\b|\bstock\b|\binventory\b|\bout of\b|\bused up\b|\bwhat (?:can|could) (?:i|we) (?:make|mix|cook|bake)\b/,
   shopping:
     /\bshopping\b|\bgrocer(?:y|ies)\b|\blist\b(?! of\b)|\btick\b|\bcheck (?:off|it)\b|\bcross (?:\S+ ){0,4}off\b|\bbuy\b|\bbought\b/,
+  /* 65i2: it holds a recipe's update — only an ask `readyAsk` reads. */
+  ready: isReadyAsk,
 };
 
 /** Whether the model's guess `intent` may stand for `prompt` (Dc2-1). */
 export function modelMayGuess(intent: AgentIntent, prompt: string): boolean {
   const words = CHANGE_WORDS[intent];
-  return !words || words.test(prompt.toLowerCase().replace(/[’‘]/g, "'"));
+  const said = prompt.toLowerCase().replace(/[’‘]/g, "'");
+  return (
+    !words || (typeof words === "function" ? words(said) : words.test(said))
+  );
 }
 
 /** Why online runs the open loop here: no web search for the plan (Db5). */

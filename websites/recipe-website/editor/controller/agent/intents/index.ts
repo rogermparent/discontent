@@ -1,6 +1,7 @@
 /**
  * An intent's plan, run (51b): `online`, `mine` or `plan` — and since 54c
- * `homepage`, `pantry` and `shopping` (`PLANNED_INTENTS`) — in code, through `IntentRun` — the prompt, each step's tool call and
+ * `homepage`, `pantry` and `shopping`, and since 65i2 `ready`
+ * (`PLANNED_INTENTS`) — in code, through `IntentRun` — the prompt, each step's tool call and
  * result, each model call's numbers, the answer — and how it ended, in the
  * loop's own terms (`AgentStopReason`), so `runAgentJob` records it exactly
  * as it records a loop run. `organize` and `any` are the loop's.
@@ -24,6 +25,7 @@ import { changesAnswer, type ChangesOutcome } from "./lists";
 import { runMine, type MineOutcome } from "./mine";
 import { runOnline, type OnlineOutcome } from "./online";
 import { runPantry } from "./pantry";
+import { runReady, type ReadyOutcome } from "./ready";
 import { runPlan, type PlanOutcome } from "./plan";
 import {
   looksLikeRemoval,
@@ -37,11 +39,16 @@ import { runShopping } from "./shopping";
 import { IntentRun, IntentStop, type IntentRunOptions } from "./runner";
 
 export type IntentOutcome =
-  OnlineOutcome | MineOutcome | PlanOutcome | ChangesOutcome | PartsOutcome;
+  | OnlineOutcome
+  | MineOutcome
+  | PlanOutcome
+  | ChangesOutcome
+  | ReadyOutcome
+  | PartsOutcome;
 
 export type PlannedIntent = Extract<
   AgentIntent,
-  "online" | "mine" | "plan" | "homepage" | "pantry" | "shopping"
+  "online" | "mine" | "plan" | "homepage" | "pantry" | "shopping" | "ready"
 >;
 
 export interface IntentPlanResult {
@@ -86,6 +93,8 @@ const PLANS: Record<
   homepage: runHomepage,
   pantry: runPantry,
   shopping: runShopping,
+  /* 65i2: "get the pernil ready to cook": one held recipe_update each. */
+  ready: runReady,
 };
 
 /** The web search an online part needs, and isn't here (56b). */

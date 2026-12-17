@@ -100,7 +100,7 @@ function rowChip(line: WaitingLine, item: WaitingItem): ReactNode {
   if (item.kind === "import") return "new";
   if (item.kind === "plan") return item.older ? "older version" : "a new plan";
   if (item.kind === "replace") return "compare first";
-  if (item.kind === "tag") return "review in its run";
+  if (item.kind === "tag" || item.kind === "ready") return "review in its run";
   return undefined;
 }
 

@@ -157,6 +157,11 @@ export interface SuggestUsesOptions {
   job?: JobRun;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /**
+   * 65i2: the call itself — the curator's ready intent passes its run's,
+   * which counts it in the run's usage and $1 cap. Default `chatJson`.
+   */
+  chat?: typeof chatJson;
 }
 
 /**
@@ -200,6 +205,7 @@ async function readUses(
     job: run,
     signal: ownSignal,
     timeoutMs = USES_TIMEOUT_MS,
+    chat = chatJson,
   }: SuggestUsesOptions = {},
 ): Promise<SuggestUsesResult> {
   const job = jobContext(run);
@@ -246,7 +252,7 @@ async function readUses(
       "llm.uses",
       { steps: steps.length, lines: outline.lines.length },
       async (step) => {
-        const result = await chatJson({
+        const result = await chat({
           step,
           system,
           user,

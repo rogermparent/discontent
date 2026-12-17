@@ -849,6 +849,12 @@ export interface ChangeCase extends CaseBase {
   alsoHeld?: string[];
   /** 56c: no held write but `tool` and `alsoHeld`. */
   onlyHeld?: boolean;
+  /**
+   * 65i2 (cases rc, rc3): every held call's `patch.instructions` lays the
+   * steps in at least this many named groups — a "ready to cook" update
+   * that groups the recipe.
+   */
+  patchGroups?: number;
 }
 
 /**
@@ -1294,6 +1300,14 @@ export function parseCases(json: unknown): CuratorCase[] {
       ) {
         throw new Error(`${where}: none takes no input or names`);
       }
+      if (
+        entry.patchGroups !== undefined &&
+        (typeof entry.patchGroups !== "number" ||
+          !Number.isInteger(entry.patchGroups) ||
+          entry.patchGroups < 1)
+      ) {
+        throw new Error(`${where}: patchGroups is a whole number, 1 or more`);
+      }
       if (entry.onlyHeld !== undefined && typeof entry.onlyHeld !== "boolean") {
         throw new Error(`${where}: onlyHeld is true or false`);
       }
@@ -1321,6 +1335,9 @@ export function parseCases(json: unknown): CuratorCase[] {
           ? { alsoHeld: texts(entry.alsoHeld, "alsoHeld") }
           : {}),
         ...(entry.onlyHeld === true ? { onlyHeld: true } : {}),
+        ...(typeof entry.patchGroups === "number"
+          ? { patchGroups: entry.patchGroups }
+          : {}),
       };
     }
     if (entry.kind === "parts") {
@@ -3016,6 +3033,8 @@ export function checkHeldChange(facts: {
   alsoHeld?: readonly string[];
   /** 56c: no held write but `tool` and `alsoHeld`. */
   onlyHeld?: boolean;
+  /** 65i2: every held call's patch lays its steps in this many named groups. */
+  patchGroups?: number;
   text: string;
   commits: number;
 }): CheckResult {
@@ -3115,6 +3134,16 @@ export function checkHeldChange(facts: {
     notes.push(...judged.reduce((a, b) => (b.length < a.length ? b : a)));
     if (made.length > 1) notes.push(`${made.length} ${facts.tool} proposed`);
   }
+  if (facts.patchGroups !== undefined && !facts.none) {
+    for (const call of made) {
+      const groups = patchGroupNames(call.input);
+      if (groups.length < facts.patchGroups) {
+        notes.push(
+          `${changeSlug(call.input) ?? facts.tool}: ${groups.length} step groups in its patch (wanted ${facts.patchGroups} or more)${groups.length ? `: ${groups.join(", ")}` : ""}`,
+        );
+      }
+    }
+  }
   for (const tool of facts.forbid ?? []) {
     const extra = proposals(facts.calls, tool);
     if (extra.length > 0)
@@ -3124,6 +3153,23 @@ export function checkHeldChange(facts: {
   if (facts.commits > 0) notes.push(`${facts.commits} commits on a held ask`);
   return result(notes);
 }
+
+/** 65i2: the named step groups a held update's patch lays in. */
+export function patchGroupNames(input: unknown): string[] {
+  const patch = isObject(input) && isObject(input.patch) ? input.patch : {};
+  const steps = Array.isArray(patch.instructions) ? patch.instructions : [];
+  return steps.flatMap((entry) =>
+    isObject(entry) &&
+    Array.isArray(entry.instructions) &&
+    typeof entry.name === "string" &&
+    entry.name.trim()
+      ? [entry.name.trim()]
+      : [],
+  );
+}
+
+const changeSlug = (input: unknown) =>
+  isObject(input) && typeof input.slug === "string" ? input.slug : undefined;
 
 /** A note for each of `words` the answer `text` doesn't say (folded). */
 function missingWords(

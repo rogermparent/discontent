@@ -208,6 +208,7 @@ describe("the guess places the lists and the homepage (Dc2)", () => {
       "homepage",
       "pantry",
       "shopping",
+      "ready",
       "any",
     ]);
     for (const intent of ["homepage", "pantry", "shopping"] as const) {
@@ -218,7 +219,7 @@ describe("the guess places the lists and the homepage (Dc2)", () => {
     expect(INTENT_LABELS.homepage).toBe("Feature on the homepage");
     expect(INTENT_LABELS.pantry).toBe("What's on hand");
     expect(INTENT_LABELS.shopping).toBe("Shopping list");
-    expect(CLASSIFY_SYSTEM).toContain("one of eight kinds");
+    expect(CLASSIFY_SYSTEM).toContain("one of nine kinds");
   });
 
   it("gives the plans the tools they hold, never one held back (E1)", () => {
@@ -1130,7 +1131,7 @@ describe("shopping: the list", () => {
 });
 
 describe("the case file's change cases", () => {
-  it("parses l–p (and 55c's q, q2, 56a's r, 56c's t, 57a's u2) as change cases", () => {
+  it("parses l–p (and 55c's q, q2, 56a's r, 56c's t, 57a's u2, 65i2's rc–rc3) as change cases", () => {
     const cases = parseCases(caseFile);
     const change = cases.filter((each) => each.kind === "change");
     expect(change.map((each) => each.id)).toEqual([
@@ -1144,6 +1145,9 @@ describe("the case file's change cases", () => {
       "r",
       "t",
       "u2",
+      "rc",
+      "rc2",
+      "rc3",
     ]);
     expect(() =>
       parseCases({

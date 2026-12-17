@@ -243,6 +243,14 @@ export interface AgentHeld {
    */
   expectItems?: string[];
   /**
+   * 65i2: a held `recipe_update` (Get ready to cook)'s recipe as it stood
+   * when it was held — a digest of the fields its patch replaces
+   * (`readyFingerprint`: ingredients, instructions, prep and cook time).
+   * The review reads the recipe again and fails the call, writing nothing,
+   * when it differs. Set only by an intent's code.
+   */
+  expectRecipe?: string;
+  /**
    * 63a (F1): a held import's `tags` are the course and main ingredient the
    * ask's own words state (`askTags`), read in code — so the card says where
    * they came from. Set only by an intent's code, never by a model's call.

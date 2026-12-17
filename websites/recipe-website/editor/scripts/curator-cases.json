@@ -962,6 +962,60 @@
         "a page with plain chicken broth or a meat in its name is not tagged vegetarian (and is no fit)"
       ],
       "good": "Roger's answer a05 on epic 63's confirm page (2026-12-16): “Make sure to consider vegetarian alternatives in a recipe.” 63a dropped vegetarian whenever a line named any meat or fish, so a lentil dinner with “4 cups chicken or vegetable broth” lost the tag (Roger's ask of 2026-12-09, run 01M9FFPAES9FDA9T97N1XSRXD2's first line). Good (65b): every held import carries main, beans and vegetarian; a line that offers a meatless choice, is optional, or sits in an option of a set of alternatives with a meatless option does not count against vegetarian, and the card says which line it read so. `recipes retag` reads a stored recipe's tags again the same way, as a diff a person approves."
+    },
+    {
+      "id": "rc",
+      "kind": "change",
+      "ask": "get the fruit pizza ready to cook",
+      "tool": "recipe_update",
+      "input": {
+        "slug": "fruit-pizza"
+      },
+      "patchGroups": 2,
+      "onlyHeld": true,
+      "forbid": [
+        "recipe_create",
+        "recipe_import",
+        "group_create",
+        "group_set_items"
+      ],
+      "answerIncludes": ["Fruit Pizza", "Held for your OK"],
+      "good": "Roger's 65i2 ask, one recipe with no groups (a two-part bake). Fruit Pizza is found in code by its name; its steps open \"Make the crust:\" and \"Make the frosting:\", so code groups it (no model for groups), the model reads what the steps it can't place use, and its empty prep and cook times are estimated. One held recipe_update on fruit-pizza whose patch lays the steps in 2 or more named groups, and nothing else held or written: it saves only on a click, and fails if the recipe changed since."
+    },
+    {
+      "id": "rc2",
+      "kind": "change",
+      "ask": "get the turkey gravy ready to cook",
+      "tool": "recipe_update",
+      "none": true,
+      "onlyHeld": true,
+      "forbid": ["recipe_create", "recipe_import", "group_create"],
+      "answerIncludes": ["Turkey Gravy", "already ready to cook"],
+      "good": "Roger's 65i2 ask, one recipe already ready: Turkey Gravy is two steps that both know their ingredients, with prep 10 and cook 25 min. Two steps are too few to have parts, so code settles it as one part (no model asked, so the case can't flake on a model's reading); no step needs its uses read, and both times are there. Nothing is held, and the answer says it is already ready to cook and what is so. A part that failed is never \"already ready\": its answer says nothing was held and why, and this case fails."
+    },
+    {
+      "id": "rc3",
+      "kind": "change",
+      "ask": "get the fruit pizza and the citrus curd linzer cookies ready to cook",
+      "tool": "recipe_update",
+      "inputs": [
+        {
+          "slug": "fruit-pizza"
+        },
+        {
+          "slug": "citrus-curd-linzer-cookies"
+        }
+      ],
+      "patchGroups": 2,
+      "onlyHeld": true,
+      "forbid": [
+        "recipe_create",
+        "recipe_import",
+        "group_create",
+        "group_set_items"
+      ],
+      "answerIncludes": ["Fruit Pizza", "Citrus Curd Linzer Cookies"],
+      "good": "Roger's 65i2 \"X and Y\": the two recipes split in code as a removal's dishes are, each found by its name, and each holds its own recipe_update with its own card — Fruit Pizza grouped by code (crust, frosting), the linzer cookies grouped by the model from its own steps (the dough, the citrus curd, the cookies) with its empty prep time estimated. Two held calls, each laying 2 or more named step groups, nothing else held or written."
     }
   ]
 }

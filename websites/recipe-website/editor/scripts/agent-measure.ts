@@ -8,7 +8,7 @@
  *   pnpm --filter recipe-editor exec tsx scripts/agent-measure.ts \
  *     --content-dir /scratch/content-clone --model qwen3:8b[,qwen3.5:9b] \
  *     [--think] [--num-ctx 12288|16384] [--asks a,b,c,d,e,f,g,h] [--cases file.json] [--repeat N] \
- *     [--max-turns N] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|any|auto]
+ *     [--max-turns N] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|ready|any|auto]
  *     [--jobs-dir DIR] [--out runs.jsonl] [--summary scores.json] [--verbose]
  *
  * `--model a,b` (or `--models a,b`; 51e) runs every ask on each model in
@@ -637,6 +637,9 @@ async function measure(
           : {}),
         ...(curatorCase.alsoHeld ? { alsoHeld: curatorCase.alsoHeld } : {}),
         ...(curatorCase.onlyHeld ? { onlyHeld: true } : {}),
+        ...(curatorCase.patchGroups
+          ? { patchGroups: curatorCase.patchGroups }
+          : {}),
       });
     } else if (curatorCase.kind === "days") {
       /* 63f (z8): the planned recipes' tags, for a case's tag quotas. */

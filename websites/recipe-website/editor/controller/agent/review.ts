@@ -45,6 +45,7 @@
  *   one whose editor stopped before it was recorded. A failed Import may be
  *   tried again (`retry`) whatever failed it.
  */
+import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import { fold } from "recipe-website-common/util/fold";
@@ -1152,6 +1153,26 @@ export async function replacedPlanChanged(
 }
 
 /**
+ * 65i2: why a held ready update (`recipe_update` stamped with
+ * `expectRecipe`) must not run — its recipe changed since the run, or is
+ * gone — or `undefined` to run it (the 56c rule, for a recipe).
+ */
+export async function readyChanged(
+  ctx: CurationContext,
+  call: Pick<HeldCall, "tool" | "held">,
+  input: unknown,
+): Promise<string | undefined> {
+  const expected = call.held.expectRecipe;
+  if (call.tool !== "recipe_update" || !expected) return undefined;
+  const slug = isObject(input) ? input.slug : undefined;
+  if (typeof slug !== "string") {
+    return "The recipe to update could not be read again, so nothing was written; ask again.";
+  }
+  const { readyRecipeChanged } = await import("./readyStamp");
+  return readyRecipeChanged(ctx, slug, expected);
+}
+
+/**
  * The decision an applied call's run records: `failed` with its error, or
  * `applied` with what it wrote — and, for an import placed elsewhere, the
  * slug it was held at (54a: `chosen`, with what held it, when the person
@@ -1656,14 +1677,41 @@ export async function applyReview(
       }
       /* 56c review 1: Replace was held against the plan as it stood; a
        * plan changed since (an item added, taken off, moved) is not
-       * overwritten — the call fails and nothing is written. */
-      const stale = await replacedPlanChanged(call, input, tools);
-      if (stale) {
-        await record(call, { state: "failed", ...stamp, error: stale });
-        continue;
-      }
+       * overwritten — the call fails and nothing is written. 65i2: so is a
+       * ready update of a recipe changed since. Both are checked and run
+       * under the content's write lock (re-entrant: the tool's own write
+       * takes it again), so no write lands between the check and the
+       * write. */
+      const guarded =
+        (call.tool === "group_set_items" && !!call.held.expectItems) ||
+        (call.tool === "recipe_update" && !!call.held.expectRecipe);
       /* 58h (Dh2): a Claude run's import reads with Claude, or with none. */
       const claude = claudeRuns.has(call.job);
+      if (guarded) {
+        const checked = await withWriteLock(
+          ctx.contentDirectory,
+          `curator: ${call.tool} ${call.id}`,
+          async () => {
+            const stale =
+              (await replacedPlanChanged(call, input, tools)) ??
+              (await readyChanged(ctx, call, input));
+            if (stale) return { stale };
+            return {
+              ran: await runHeldCall(call, input, { tools, ctx, place }),
+            };
+          },
+        );
+        if ("stale" in checked) {
+          await record(call, {
+            state: "failed",
+            ...stamp,
+            error: checked.stale,
+          });
+        } else {
+          await record(call, ranDecision(call, entry, checked.ran, stamp));
+        }
+        continue;
+      }
       if (entry.queue) {
         /* 62k: recorded queued, then started as its own import job; its
          * outcome is recorded when that job ends. */
