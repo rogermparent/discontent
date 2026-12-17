@@ -12,12 +12,22 @@ import {
 import { walkGroupRecipes } from "../../util/groupShoppingWalk";
 import { isDrinkRecipe } from "../../util/drinkCount";
 import { readPlanTimes } from "../../util/planTimes";
-import { recipeOnPath, timesOnPath } from "../../util/readChoices";
+import {
+  readVariations,
+  recipeOnPath,
+  timesOnPath,
+} from "../../util/readChoices";
+import { itemVariationView } from "../../util/itemVariation";
 import { gramsTableOf } from "../../util/gramsBank";
 import { nutritionTableOfBank } from "../../util/nutritionBank";
 import { recipeNutrition } from "../../util/nutrition";
 import { hasPlanDays } from "../../util/planDayItems";
-import { planDaysView, type PlanDishNutrition } from "../../util/planDayView";
+import {
+  dishKey,
+  planDaysView,
+  type PlanDishNutrition,
+} from "../../util/planDayView";
+import type { Picks } from "../../util/alternatives";
 import { gramsBankOrSeed, readGramsBankEntries } from "./readGramsBank";
 import {
   nutritionBankOrSeed,
@@ -60,11 +70,16 @@ function ingredientCount(recipe: Recipe): number {
  * One recipe as a plan row shows it. A recipe with alternatives is read on
  * its default path (45e, G2): the default option's steps, lines and yield.
  */
-export function planRecipeView(slug: string, stored: Recipe): PlanRecipeView {
-  const recipe = recipeOnPath(stored);
+export function planRecipeView(
+  slug: string,
+  stored: Recipe,
+  /** 65k: a row's picks — its option's times, yield and lines. */
+  picks?: Picks,
+): PlanRecipeView {
+  const recipe = recipeOnPath(stored, picks);
   /* The total the recipe page shows (46f, Df1): prep + cook when the
-     recipe states no total, the default option's times field by field. */
-  const { totalTime } = timesOnPath(stored);
+     recipe states no total, the row's option's times field by field. */
+  const { totalTime } = timesOnPath(stored, picks);
   return {
     slug,
     name: recipe.name,
@@ -160,9 +175,11 @@ async function planNutrition(
   };
   const out = new Map<string, PlanDishNutrition>();
   for (const { item, recipe } of items) {
-    if (item.recipe === undefined || !recipe || out.has(item.recipe)) continue;
-    const label = recipeNutrition(recipe, tables);
-    out.set(item.recipe, {
+    const key = dishKey(item);
+    if (item.recipe === undefined || !recipe || out.has(key)) continue;
+    /* 65k: on the row's own pick, set or side. */
+    const label = recipeNutrition(recipe, tables, item.variation?.picks);
+    out.set(key, {
       per: { ...label.exact.perServing },
       coverage: label.coverage.counted > 0 ? label.coverage.byWeight : 0,
     });
@@ -196,9 +213,18 @@ export async function readPlanPage(
               ? { item, group: await subPlanView(item.group, child) }
               : { item, missing: `Group not found: ${item.group}` };
           }
-          return recipe
-            ? { item, recipe: planRecipeView(item.recipe, recipe) }
-            : { item, missing: `Recipe not found: ${item.recipe}` };
+          if (!recipe) {
+            return { item, missing: `Recipe not found: ${item.recipe}` };
+          }
+          /* 65k: the row's variation, read against the recipe now. */
+          const variation = item.variation
+            ? itemVariationView(readVariations(recipe), item)
+            : undefined;
+          return {
+            item,
+            recipe: planRecipeView(item.recipe, recipe, item.variation?.picks),
+            ...(variation ? { variation } : {}),
+          };
         },
       ),
     ),

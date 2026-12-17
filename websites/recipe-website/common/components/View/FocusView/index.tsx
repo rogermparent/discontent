@@ -32,6 +32,7 @@ import { useScreenWakeLock } from "../WakeLock";
 import {
   cookPicks,
   hasChoices,
+  pathIngredients,
   pathKey,
   plainChoices,
   shownPath,
@@ -280,6 +281,11 @@ function FocusOverlay({
   );
   const variant = hasChoices(choices) ? pathKey(choices, picks) : undefined;
   const path = useMemo(() => shownPath(choices, picks), [choices, picks]);
+  /* 65k: a picked side of an "X or Y" line reads alone here too. */
+  const pathLines = useMemo(
+    () => pathIngredients(ingredients, path),
+    [ingredients, path],
+  );
   const steps = useMemo(
     () => flattenSteps(instructions, uses, path),
     [instructions, uses, path],
@@ -575,7 +581,7 @@ function FocusOverlay({
                   {stepLines.map((index) => (
                     <li key={index}>
                       <IngredientCheck
-                        line={ingredients[index].ingredient}
+                        line={pathLines[index].ingredient}
                         checked={gathered.has(index)}
                         onToggle={() => toggleIngredient(index)}
                       />
@@ -590,7 +596,7 @@ function FocusOverlay({
                   All ingredients
                 </summary>
                 <IngredientChecklist
-                  ingredients={ingredients}
+                  ingredients={pathLines}
                   shown={path.lines}
                   gathered={gathered}
                   onToggle={toggleIngredient}
@@ -605,7 +611,7 @@ function FocusOverlay({
             {ingredients.length > 0 && (
               <section aria-label="Ingredients">
                 <IngredientChecklist
-                  ingredients={ingredients}
+                  ingredients={pathLines}
                   shown={path.lines}
                   gathered={gathered}
                   onToggle={toggleIngredient}

@@ -235,10 +235,18 @@ export function matchStoredLines(
   return found;
 }
 
-/** Every option's lines: the list holds lines from whichever was picked. */
-function everyLine(recipe: RefreshRecipe): RecipeLine[] {
+/**
+ * Every option's lines: the list holds lines from whichever was picked —
+ * and, 65k, an "X or Y" line on the side the item was added on
+ * (`pick`, `key:side`), so a refresh never undoes a plan row's pick.
+ */
+function everyLine(recipe: RefreshRecipe, pick?: string): RecipeLine[] {
   const picks: Picks = {};
   for (const set of readChoices(recipe).sets) picks[set.key] = ALL_OPTIONS;
+  if (pick) {
+    const colon = pick.indexOf(":");
+    picks[pick.slice(0, colon)] = pick.slice(colon + 1);
+  }
   return recipeLines(recipe, picks);
 }
 
@@ -267,11 +275,12 @@ export async function planShoppingRefresh(
   };
   /* Each recipe's lines, worked out once however many items it holds. */
   const parsed = new Map<string, RecipeLine[]>();
-  const linesOf = (slug: string, recipe: RefreshRecipe) => {
-    let lines = parsed.get(slug);
+  const linesOf = (slug: string, recipe: RefreshRecipe, pick?: string) => {
+    const key = pick ? `${slug}\u0000${pick}` : slug;
+    let lines = parsed.get(key);
     if (!lines) {
-      lines = everyLine(recipe);
-      parsed.set(slug, lines);
+      lines = everyLine(recipe, pick);
+      parsed.set(key, lines);
     }
     return lines;
   };
@@ -324,14 +333,18 @@ export async function planShoppingRefresh(
       names: recipes.slice(1).map((recipe) => recipe!.name),
       optional,
     });
-    const source = sourceOf(item);
+    /* 65k: a side's items are matched against the line on that side. */
+    const source = item.pick
+      ? `${sourceOf(item)}\u0000${item.pick}`
+      : sourceOf(item);
     bySource.set(source, [...(bySource.get(source) ?? []), item]);
   }
 
   const rewrite: ShoppingItem[] = [];
   const updated: RefreshUpdate[] = [];
-  for (const [source, group] of bySource) {
-    const lines = linesOf(source, (await read(source))!);
+  for (const [sourceKey, group] of bySource) {
+    const [source, pick] = sourceKey.split("\u0000");
+    const lines = linesOf(source, (await read(source))!, pick);
     /* One stored line per position and words, however many lots hold it. */
     const keys = new Map<string, number>();
     const stored: StoredLine[] = [];
@@ -357,6 +370,7 @@ export async function planShoppingRefresh(
         text: line.text,
         line: line.line,
         optional: line.optional || path.optional,
+        pick: item.for?.length ? undefined : line.pick,
         recipeName: path.recipeName,
         ...(item.for?.length
           ? {

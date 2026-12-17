@@ -558,6 +558,8 @@ export interface CuratorBackend {
       note?: string;
       /** A recipe row's multiplier, `"2"` or `"1/2"` (epic 32, D4). */
       scale?: string;
+      /** 65k: the row's variation — `{picks}`, an object or `?pick=` text. */
+      variation?: { picks?: Record<string, string> | string };
       force?: boolean;
       /** 58e1 (D10): a whole-day plan's row. */
       day?: number;
@@ -567,7 +569,12 @@ export interface CuratorBackend {
       from?: string;
     },
   ): Promise<GroupWriteResult>;
-  removeGroupItem(group: string, ref: GroupItemRef): Promise<GroupWriteResult>;
+  removeGroupItem(
+    group: string,
+    ref: GroupItemRef,
+    /** 65k: only the rows of the recipe picking this. */
+    options?: { variation?: { picks?: Record<string, string> | string } },
+  ): Promise<GroupWriteResult>;
   setGroupItems(
     group: string,
     items: unknown,

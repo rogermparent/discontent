@@ -18,7 +18,7 @@ import {
 } from "../../util/shoppingLists";
 import { useMultiplier } from "../View/Multiplier/Provider";
 import { useChoices } from "../View/Choices";
-import { hasChoices } from "../../util/alternatives";
+import { hasVariations } from "../../util/alternatives";
 import {
   isActionError,
   type ShoppingActionResult,
@@ -360,8 +360,11 @@ export function AddRecipeToShopping({
   const [{ multiplier }] = useMultiplier();
   /* 45e: the reader's pick among the recipe's alternatives goes with it. */
   const choices = useChoices();
+  /* 65k: a picked side of an "X or Y" line too; none picked, none sent. */
+  const pathPicks =
+    choices && hasVariations(choices.choices) ? choices.path.picks : undefined;
   const picks =
-    choices && hasChoices(choices.choices) ? choices.path.picks : undefined;
+    pathPicks && Object.keys(pathPicks).length > 0 ? pathPicks : undefined;
   /* A zero or negative scale (typed into the scaler) adds nothing: say so. */
   const invalid = multiplier !== undefined && !(multiplier.valueOf() > 0);
   const scale = multiplier && !invalid ? multiplier.toFraction() : undefined;
