@@ -53,6 +53,18 @@ const noSubscription = () => () => {};
 const readHash = () => window.location.hash;
 const serverHash = () => "";
 
+/** `history.state` without the keys Next's router keeps there. */
+function pageState(): Record<string, unknown> {
+  const state: unknown = history.state;
+  if (!state || typeof state !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(state).filter(
+      ([key]) =>
+        key !== "__NA" && key !== "_N" && !key.startsWith("__PRIVATE_NEXTJS"),
+    ),
+  );
+}
+
 /**
  * The selection, in page state and the URL hash (`#select=a,b`). Until the
  * first change the hash is the state (so a reload restores it, with no
@@ -74,7 +86,12 @@ export function useSelectionState(enabled: boolean) {
     const url = new URL(window.location.href);
     url.hash = formatSelectHash(own);
     if (url.href !== window.location.href) {
-      history.replaceState(history.state, "", url.toString());
+      /*
+       * The page's own state (`{q}`, `useSearchURLSync`'s) without Next's
+       * router keys: given those, Next takes the call for its own and doesn't
+       * sync its router, whose next commit then writes the old hash back.
+       */
+      history.replaceState(pageState(), "", url.toString());
     }
   }, [enabled, own]);
 
