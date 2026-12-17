@@ -16,6 +16,7 @@ export function RecipeSelectInput({
   label,
   errors,
   required = false,
+  onChange,
 }: {
   name: string;
   id?: string;
@@ -23,6 +24,8 @@ export function RecipeSelectInput({
   defaultValue?: string;
   errors?: string[];
   required?: boolean;
+  /** 65k: the slug chosen, or `null` when cleared (the group form's Variation). */
+  onChange?: (slug: string | null) => void;
 }) {
   const [selectedSlug, setSelectedSlug] = useState<string | null>(
     defaultValue || null,
@@ -73,12 +76,14 @@ export function RecipeSelectInput({
     setSelectedSlug(recipe.slug);
     setSelectedRecipe(recipe);
     setLoadFailed(false);
+    onChange?.(recipe.slug);
   };
 
   const handleClear = () => {
     setSelectedSlug(null);
     setSelectedRecipe(null);
     setLoadFailed(false);
+    onChange?.(null);
   };
 
   return (

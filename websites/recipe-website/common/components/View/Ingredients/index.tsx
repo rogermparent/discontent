@@ -20,7 +20,11 @@ import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import { MultiplierInput } from "../Multiplier";
 import { INGREDIENTS_ID } from "../JumpLinks";
 import { cn } from "@discontent/component-library/lib/utils";
-import { hasChoices, optionOfLine } from "../../../util/alternatives";
+import {
+  hasChoices,
+  optionOfLine,
+  pathIngredients,
+} from "../../../util/alternatives";
 import { choiceSetId, offPath, useChoices } from "../Choices";
 import { GramsEstimate, ShowGramsToggle } from "../Grams";
 
@@ -30,6 +34,7 @@ export function IngredientItem({
   shown = true,
   option,
   line,
+  picked,
 }: Ingredient & {
   /** On the reader's path (45e): false for an option not chosen. */
   shown?: boolean;
@@ -37,6 +42,11 @@ export function IngredientItem({
   option?: { label: string; href: string };
   /** 51f: its place in the list, for "Show grams"' estimate. */
   line?: number;
+  /**
+   * 65k: an "X or Y" line shown on one side (a plan row's pick): the
+   * choice as written, and the way back to it.
+   */
+  picked?: { label: string; onAsWritten: () => void };
 }) {
   // If the ingredient is a heading, render it as such
   if (type === "heading") {
@@ -73,6 +83,20 @@ export function IngredientItem({
       <label className="my-2 flex flex-row flex-nowrap items-center gap-2 print:h-auto">
         <Checkbox className="m-2 shrink-0" />
         <IngredientLineText ingredient={ingredient} />
+        {picked && (
+          <button
+            type="button"
+            data-testid="line-pick-as-written"
+            className="shrink-0 rounded-sm text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground print:hidden"
+            onClick={(event) => {
+              /* Inside the line's label: don't tick its box as well. */
+              event.preventDefault();
+              picked.onAsWritten();
+            }}
+          >
+            picked · show “{picked.label}”
+          </button>
+        )}
         {line !== undefined ? <GramsEstimate line={line} /> : null}
       </label>
     </li>
@@ -168,9 +192,22 @@ export function Ingredients({
       href: `#${choiceSetId(owner.set.key)}`,
     };
   };
+  /* 65k: a plan row's picked side of an "X or Y" line, alone. */
+  const pathLines = pathIngredients(ingredients ?? [], context?.path);
+  const pickedAt = (line: number) => {
+    if (!context || context.path.texts?.[line] === undefined) return undefined;
+    const choice = context.choices.lines?.find((each) =>
+      each.lines.some((at) => at.line === line),
+    );
+    if (!choice) return undefined;
+    return {
+      label: choice.label,
+      onAsWritten: () => context.choose(choice.key, ""),
+    };
+  };
   const shownIngredients = shownLines
-    ? (ingredients ?? []).filter((_, i) => shownLines[i] !== false)
-    : ingredients;
+    ? pathLines.filter((_, i) => shownLines[i] !== false)
+    : pathLines;
 
   return (
     ingredients && (
@@ -231,7 +268,7 @@ export function Ingredients({
           aria-label="Ingredients"
           className="text-lg print:text-sm"
         >
-          {ingredients.map(({ ingredient, type }, i) => (
+          {pathLines.map(({ ingredient, type }, i) => (
             <IngredientItem
               key={i}
               ingredient={ingredient}
@@ -239,6 +276,7 @@ export function Ingredients({
               shown={shownLines?.[i] !== false}
               option={type === "heading" ? optionAt(i) : undefined}
               line={i}
+              picked={pickedAt(i)}
             />
           ))}
         </ul>

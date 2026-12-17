@@ -1078,7 +1078,7 @@ async function itemsFor(
       expansion.warnings.push(warning);
     }
   }
-  return lines.map(({ text, line, optional, factor, for: path }) =>
+  return lines.map(({ text, line, optional, factor, for: path, pick }) =>
     canonicalShoppingItem({
       id: newId(),
       text,
@@ -1089,6 +1089,8 @@ async function itemsFor(
       via,
       optional,
       for: path,
+      /* 65k: a line on one side of its "X or Y" (only the recipe's own). */
+      pick: path.length === 0 ? pick : undefined,
     }),
   );
 }
@@ -1230,6 +1232,8 @@ async function collectAdd(
           effective,
           expansion,
           walked.via,
+          /* 65k: the row's own variation (a pick it lacks reads as written). */
+          walked.picks,
         )),
       );
     }

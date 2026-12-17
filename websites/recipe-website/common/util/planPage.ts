@@ -8,6 +8,7 @@
  * Pure, and safe in the browser. Nothing here reads or writes storage.
  */
 import type { GroupItem, GroupKind } from "../controller/types";
+import type { ItemVariationView } from "./itemVariation";
 import { formatScale, parseScale } from "./scale";
 import { withoutDanglingFrom } from "./planDayItems";
 import type { PlanDaysView } from "./planDayView";
@@ -63,6 +64,12 @@ export interface PlanRowView {
   group?: PlanSubPlanView;
   /** 58e1: "Cook ×8 portions", "From Sun's Chili" — a day plan's row. */
   portion?: string;
+  /**
+   * 65k: the variation the row cooks — "pistachios", the `?pick=` its
+   * link carries, and any pick the recipe no longer has (read as
+   * written). Absent for a row that picks nothing.
+   */
+  variation?: ItemVariationView;
   /** "Recipe not found: x" — a dangling row keeps its slot. */
   missing?: string;
 }
@@ -437,6 +444,8 @@ export function madeStorageKey(slug: string): string {
  * counts among `recipe:<slug>@<from>` only — so a list without its
  * leftover rows (Cook mode and the run sheet go through the cooks only)
  * gives every row the same key the whole plan does.
+ *
+ * 65k: a row with a variation adds its picks, `recipe:<slug>~key:slug`.
  */
 export function tickKeys(items: readonly GroupItem[]): string[] {
   const seen = new Map<string, number>();
@@ -444,12 +453,20 @@ export function tickKeys(items: readonly GroupItem[]): string[] {
     if (item.cook !== undefined && item.group === undefined) {
       return `cook:${item.cook}`;
     }
+    /* 65k: a batch's picks are part of its key — the pistachio batch's
+     * tick stays on it when the batches swap places. Sorted, so the key
+     * does not hang on the order the picks were written in. */
+    const picks = Object.entries(item.variation?.picks ?? {})
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, slug]) => `${key}:${slug}`)
+      .join(",");
     const base =
-      item.group !== undefined
+      (item.group !== undefined
         ? `group:${item.group}`
         : item.from !== undefined
           ? `recipe:${item.recipe}@${item.from}`
-          : `recipe:${item.recipe}`;
+          : `recipe:${item.recipe}`) +
+      (picks && item.group === undefined ? `~${picks}` : "");
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     return n === 0 ? base : `${base}#${n}`;
