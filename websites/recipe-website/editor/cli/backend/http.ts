@@ -56,6 +56,7 @@ import type {
   FileAtResult,
   FillResult,
   FillGroupsResult,
+  ReadyProposal,
   GitWriteResult,
   GitLogResult,
   GroupDeleteResult,
@@ -526,6 +527,13 @@ export function createHttpBackend({
       return call<FillGroupsResult>(
         "POST",
         `/api/recipe/${encodeURIComponent(slug)}/groups`,
+        { body: { ...(options.model ? { model: options.model } : {}) } },
+      );
+    },
+    readyRecipe(slug, options = {}) {
+      return call<ReadyProposal>(
+        "POST",
+        `/api/recipe/${encodeURIComponent(slug)}/ready`,
         { body: { ...(options.model ? { model: options.model } : {}) } },
       );
     },

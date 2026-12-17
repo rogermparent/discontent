@@ -62,12 +62,14 @@ import {
   isYouTubeUrl,
   videoHostName,
 } from "recipe-website-common/util/videoUrl";
-import {
-  GroupsFormBridge,
-  GroupsMarkProvider,
-} from "recipe-website-common/components/Form/groupsMark";
+import { GroupsFormBridge } from "recipe-website-common/components/Form/groupsMark";
 import { hasHeadings } from "recipe-website-common/util/lineGroups";
 import AddGroups from "./AddGroups";
+import ReadyToCook from "./ReadyToCook";
+import {
+  ReadyFormBridge,
+  FormMarksProvider,
+} from "recipe-website-common/components/Form/readyMark";
 import type { RecipeActionState } from "./common";
 import BatchPicker, { plannedSlug } from "./BatchPicker";
 import ImportProgress, { type UnfollowedImport } from "./ImportProgress";
@@ -781,6 +783,16 @@ export default function NewOrImportRecipeForm({
         !hasHeadings(importedRecipe?.ingredients ?? []) &&
         (importedRecipe?.ingredients?.length ?? 0) >= 2));
 
+  /* 65i: "Get ready to cook" after any import that filled the form with
+   * one recipe (a page, a paste, a photo): its groups come from the page's
+   * card when there is one, else from its own steps. */
+  const readyOffered =
+    filled &&
+    !batch &&
+    !!importedRecipe &&
+    !importedRecipe.partial &&
+    (importedRecipe.instructions?.length ?? 0) > 0;
+
   const startStatus = importPending
     ? { text: "running", tone: "active" as const }
     : filled
@@ -831,7 +843,7 @@ export default function NewOrImportRecipeForm({
 
   return (
     /* 62n: the groups mark outlives the shell's remounts; a new import clears it. */
-    <GroupsMarkProvider resetKey={String(edited?.key ?? key ?? url ?? "")}>
+    <FormMarksProvider resetKey={String(edited?.key ?? key ?? url ?? "")}>
       <section
         id={sectionAnchor("start")}
         aria-labelledby={headingId}
@@ -1089,8 +1101,8 @@ export default function NewOrImportRecipeForm({
                     : "A recipe page or a video link. Pages import from their recipe data; videos come in with their title, description and thumbnail."}
                 </p>
                 {/* Always rendered — a live region that is `display: none`
-                    until it has text is often not announced (36d review);
-                    empty, it takes no height. */}
+                  until it has text is often not announced (36d review);
+                  empty, it takes no height. */}
                 <p
                   id="import-video-hint"
                   data-testid="import-video-hint"
@@ -1256,6 +1268,14 @@ export default function NewOrImportRecipeForm({
                       sourceUrl={groupsSource}
                       atHand={cardGroupsAtHand}
                       model="the model set for other AI tasks"
+                      saveLabel="Create recipe"
+                    />
+                  ) : null}
+                  {/* 65i: groups, step uses and times for the cook view. */}
+                  {readyOffered ? (
+                    <ReadyToCook
+                      key={`ready-${importState?.job ?? activeJob}`}
+                      atHand={importedRecipe?.sourceGroups}
                       saveLabel="Create recipe"
                     />
                   ) : null}
@@ -1444,6 +1464,7 @@ export default function NewOrImportRecipeForm({
         {/* 62m review 5: Create settles the batch's row by batch and link. */}
         <FromBatchFields from={fromBatch} />
         <GroupsFormBridge />
+        <ReadyFormBridge />
         <LinkedRenames renames={renames} />
         <LinkedBatchLines
           marks={batchLinks?.marks ?? NO_MARKS}
@@ -1484,6 +1505,6 @@ export default function NewOrImportRecipeForm({
           notice={wide ? copyNotice : undefined}
         />
       </RecipeFormShell>
-    </GroupsMarkProvider>
+    </FormMarksProvider>
   );
 }

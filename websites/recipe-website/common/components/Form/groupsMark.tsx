@@ -361,9 +361,41 @@ function focusSectionHeading(part: GroupsPart): void {
 
 /** "the page's recipe card (WP Recipe Maker)", "local model qwen3:8b". */
 export function groupsByWords(mark: Pick<GroupsMark, "how" | "by">): string {
-  return mark.how === "card"
-    ? `the page's recipe card${mark.by && !/^the /.test(mark.by) ? ` (${mark.by})` : ""}`
-    : mark.by;
+  if (mark.how === "card") {
+    return `the page's recipe card${mark.by && !/^the /.test(mark.by) ? ` (${mark.by})` : ""}`;
+  }
+  /* 65i: read from the recipe's own steps, by code or by a model. */
+  if (mark.how === "steps") return "the recipe's own steps";
+  return mark.by;
+}
+
+/** The bar's lead and note for each way the groups were read. */
+function barWords(mark: Pick<GroupsMark, "how" | "by">): {
+  lead: string;
+  note: string;
+} {
+  switch (mark.how) {
+    case "card":
+      return {
+        lead: "Groups from the source:",
+        note: `Read from ${groupsByWords(mark)}; no line was changed.`,
+      };
+    case "steps":
+      return {
+        lead: "Groups from the steps:",
+        note: "Read by code from the parts the steps open; no line was changed.",
+      };
+    case "steps-model":
+      return {
+        lead: `Grouped by ${mark.by}:`,
+        note: "The model read the parts from the recipe's own steps — check them; no line was changed.",
+      };
+    default:
+      return {
+        lead: `Grouped by ${mark.by}:`,
+        note: "The headings are the page's words, placed by the model — check them; no line was changed.",
+      };
+  }
 }
 
 /** At the top of Ingredients or Steps while the list holds the grouping. */
@@ -388,6 +420,7 @@ export function GroupsMarkBar({ part }: { part: GroupsPart }) {
   );
   if (!surface?.mark || !held || !holds) return null;
   const what = part === "ingredients" ? "ingredients" : "steps";
+  const words = barWords(surface.mark);
   return (
     <div
       role="group"
@@ -397,17 +430,8 @@ export function GroupsMarkBar({ part }: { part: GroupsPart }) {
       data-how={surface.mark.how}
     >
       <p className="min-w-0 flex-1 basis-64">
-        <b className="font-semibold">
-          {surface.mark.how === "card"
-            ? "Groups from the source:"
-            : `Grouped by ${surface.mark.by}:`}
-        </b>{" "}
-        {held.headings.join(", ")}.{" "}
-        <span className="text-muted-foreground">
-          {surface.mark.how === "card"
-            ? `Read from ${groupsByWords(surface.mark)}; no line was changed.`
-            : "The headings are the page's words, placed by the model — check them; no line was changed."}
-        </span>
+        <b className="font-semibold">{words.lead}</b> {held.headings.join(", ")}
+        . <span className="text-muted-foreground">{words.note}</span>
       </p>
       <div className="flex gap-2">
         <Button
