@@ -17,6 +17,7 @@ import type {
 import { detectHeading } from "./detectHeading";
 import { stripMarkup } from "./ingredientNames";
 import { sectionKey } from "./stepIngredients";
+import { readLineChoices } from "./orLines";
 import {
   ALL_OPTIONS,
   choiceSlug,
@@ -147,6 +148,21 @@ export function readChoices(recipe: ChoiceFields): Choices {
 
   if (sets.length > 0) assignIngredientLines(sets, ingredients);
   return { sets, entrySteps, ingredientCount: ingredients.length };
+}
+
+/**
+ * 65k: `readChoices`, and the recipe's "X or Y" lines as well
+ * (`readLineChoices`) — what a plan row's pick and the recipe page read.
+ * Kept apart from `readChoices`, which the index and Make call for every
+ * recipe and which needs no line read.
+ */
+export function readVariations(recipe: ChoiceFields): Choices {
+  const choices = readChoices(recipe);
+  const lines = readLineChoices(
+    recipe.ingredients,
+    new Set(choices.sets.map((set) => set.key)),
+  );
+  return lines.length > 0 ? { ...choices, lines } : choices;
 }
 
 function assignIngredientLines(

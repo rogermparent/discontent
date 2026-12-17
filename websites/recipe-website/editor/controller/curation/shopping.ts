@@ -1230,6 +1230,8 @@ async function collectAdd(
           effective,
           expansion,
           walked.via,
+          /* 65k: the row's own variation (a pick it lacks reads as written). */
+          walked.picks,
         )),
       );
     }

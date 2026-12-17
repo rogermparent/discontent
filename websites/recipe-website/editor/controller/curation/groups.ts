@@ -72,6 +72,17 @@ import {
   groupHasRecipe,
   type GroupChoice,
 } from "recipe-website-common/util/groupChoices";
+import { readVariations } from "recipe-website-common/util/readChoices";
+import {
+  parsePickParam,
+  unknownPickParts,
+} from "recipe-website-common/util/alternatives";
+import {
+  checkPicks,
+  parseItemPicks,
+  variationsOf,
+  type VariationView,
+} from "recipe-website-common/util/itemVariation";
 
 /**
  * An item with its target resolved.
@@ -333,6 +344,114 @@ async function checkItems(
   return warnings;
 }
 
+/** "almonds or pistachios: almonds, pistachios; Then make: Bagels, Pretzels". */
+function describeVariations(variations: readonly VariationView[]): string {
+  if (variations.length === 0) return "it has no variations";
+  return `it has ${variations
+    .map(
+      (each) =>
+        `${each.label}: ${each.options.map((option) => `${option.slug}`).join(", ")} (\`${each.key}\`)`,
+    )
+    .join("; ")}`;
+}
+
+/**
+ * 65k: each recipe row's `variation` checked against its recipe and stored
+ * in one form — `picks` as an object of set or line key → option or side
+ * slug, however it arrived (the `?pick=` text is read against the recipe).
+ * A pick the recipe does not have is refused (`validation`, naming what it
+ * has), or with `force` kept as given and said — the plan page's Save
+ * writes back rows a recipe edit has made stale. An empty variation is
+ * dropped. Group rows never carry one (the schema refuses it).
+ */
+export async function checkVariations(
+  ctx: CurationContext,
+  items: GroupItem[],
+  force: boolean,
+): Promise<{ items: GroupItem[]; warnings: string[] }> {
+  const warnings: string[] = [];
+  const recipes = new Map<string, Recipe | null>();
+  const out: GroupItem[] = [];
+  for (const [index, item] of items.entries()) {
+    const raw = item.variation?.picks as
+      Record<string, string> | string | undefined;
+    if (item.variation === undefined || item.recipe === undefined) {
+      out.push(item);
+      continue;
+    }
+    const { variation: _dropped, ...bare } = item;
+    void _dropped;
+    const empty =
+      raw === undefined ||
+      (typeof raw === "string"
+        ? raw.trim() === ""
+        : Object.keys(raw).length === 0);
+    if (empty) {
+      out.push(bare as GroupItem);
+      continue;
+    }
+    if (!recipes.has(item.recipe)) {
+      recipes.set(
+        item.recipe,
+        await readContentFileOrNull<Recipe, RecipeEntryValue, RecipeEntryKey>({
+          config: recipeContentConfig,
+          slug: item.recipe,
+          contentDirectory: ctx.contentDirectory,
+        }),
+      );
+    }
+    const recipe = recipes.get(item.recipe);
+    if (!recipe) {
+      /* An unknown recipe was already refused or, forced, warned about. */
+      const picks = typeof raw === "string" ? parseItemPicks(raw) : raw;
+      out.push(
+        (Object.keys(picks).length > 0
+          ? { ...bare, variation: { picks } }
+          : bare) as GroupItem,
+      );
+      continue;
+    }
+    const choices = readVariations(recipe);
+    const variations = variationsOf(choices);
+    let picks: Record<string, string>;
+    let unknown: string[];
+    if (typeof raw === "string") {
+      picks = parsePickParam(raw, choices);
+      unknown = unknownPickParts(raw, choices);
+      /* `all` is the page's, never a row's: a row cooks one path. */
+      for (const [key, slug] of Object.entries(picks)) {
+        if (slug === "all") {
+          delete picks[key];
+          if (!unknown.includes(`${key}:all`)) unknown.push(`${key}:all`);
+        }
+      }
+    } else {
+      const checked = checkPicks(variations, raw);
+      picks = checked.known;
+      unknown = checked.stale;
+    }
+    if (unknown.length > 0) {
+      const message = `items.${index}.variation: ${recipe.name} has no ${unknown
+        .map((part) => `"${part}"`)
+        .join(", ")} — ${describeVariations(variations)}`;
+      if (!force) {
+        throw new ValidationError(message, [
+          { path: `items.${index}.variation.picks`, message },
+        ]);
+      }
+      warnings.push(`${message}. Kept as given (force).`);
+      /* Kept as stored: the row reads the recipe as written for these. */
+      if (typeof raw !== "string") picks = { ...raw };
+    }
+    out.push(
+      (Object.keys(picks).length > 0
+        ? { ...bare, variation: { ...item.variation, picks } }
+        : bare) as GroupItem,
+    );
+  }
+  return { items: out, warnings };
+}
+
 /**
  * The cycle half of `checkItems`, on its own (epic 31): no item may be the
  * group itself, and no sub-group may already contain it. Unknown sub-groups are
@@ -419,10 +538,14 @@ export async function createGroup(
       `Could not derive a slug from name "${input.name}" — pass an explicit slug.`,
     );
   }
-  const items = toGroupItems(input.items);
+  const listed = toGroupItems(input.items);
   /* 58e1 (D10): every \`from\` names a cook of the plan. */
-  checkPlanLinks(items);
-  const warnings = await checkItems(ctx, slug, items, force);
+  checkPlanLinks(listed);
+  const warnings = await checkItems(ctx, slug, listed, force);
+  /* 65k: each row's variation, read against its recipe. */
+  const checked = await checkVariations(ctx, listed, force);
+  const items = checked.items;
+  warnings.push(...checked.warnings);
 
   /*
    * Fetched here, as `buildRecipeWrite` fetches a recipe's (26d): the status and
@@ -676,11 +799,14 @@ export async function setItems(
     throw new ValidationError(changedMessage);
   }
   const warnings = await checkItems(ctx, slug, items, force);
+  /* 65k: each row's variation, read against its recipe. */
+  const checked = await checkVariations(ctx, items, force);
+  warnings.push(...checked.warnings);
   return writeItems(
     ctx,
     slug,
     current,
-    items,
+    checked.items,
     warnings,
     `Set items on group: ${slug}`,
   );
@@ -704,6 +830,11 @@ export interface AddItemOptions {
   label?: string;
   note?: string;
   scale?: string;
+  /**
+   * 65k: the row's variation — `{picks}`, an object of key → slug or the
+   * recipe page's `?pick=` text; stored as the object.
+   */
+  variation?: { picks?: Record<string, string> | string };
   force?: boolean;
   /** 58e1 (D10): a whole-day plan's row — its day, meal, portions, cook id and the cook it eats from. */
   day?: number;
@@ -724,7 +855,14 @@ export async function addItem(
   ctx: CurationContext,
   slug: string,
   ref: GroupItemRef,
-  { label, note, scale, force = false, ...plan }: AddItemOptions = {},
+  {
+    label,
+    note,
+    scale,
+    variation,
+    force = false,
+    ...plan
+  }: AddItemOptions = {},
 ): Promise<GroupWriteResult> {
   /*
    * Through the item schema, so `scale` (epic 32, D4) is validated — and
@@ -739,6 +877,7 @@ export async function addItem(
     ...(label ? { label } : {}),
     ...(note ? { note } : {}),
     ...(scale ? { scale } : {}),
+    ...(variation !== undefined ? { variation } : {}),
     ...(plan.day !== undefined ? { day: plan.day } : {}),
     ...(plan.meal !== undefined ? { meal: plan.meal } : {}),
     ...(plan.portions !== undefined ? { portions: plan.portions } : {}),
@@ -746,9 +885,12 @@ export async function addItem(
     ...(plan.from !== undefined ? { from: plan.from } : {}),
   }) as GroupItem;
   const current = await requireGroup(ctx, slug);
-  const next = [...(current.items ?? []), item];
-  checkPlanLinks(next);
+  checkPlanLinks([...(current.items ?? []), item]);
   const warnings = await checkItems(ctx, slug, [item], force);
+  /* 65k: the row's variation, read against its recipe. */
+  const checked = await checkVariations(ctx, [item], force);
+  warnings.push(...checked.warnings);
+  const next = [...(current.items ?? []), ...checked.items];
   return writeItems(
     ctx,
     slug,

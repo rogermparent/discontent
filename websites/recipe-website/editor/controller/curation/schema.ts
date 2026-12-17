@@ -505,6 +505,27 @@ export function PlanItemFields() {
  * A `{group}` row may not carry one: a sub-group has no quantities, and a
  * scale written there would be a value nothing ever reads.
  */
+/**
+ * 65k: a recipe row's variation — which option of a `choice` set, or which
+ * side of an "X or Y" ingredient line, it cooks. `picks` is the recipe
+ * page's `?pick=`: an object of set or line key → option or side slug
+ * (`{"almonds-or-pistachios": "pistachios"}`), or the `?pick=` text itself
+ * (`"pistachios"`, `"then-make:bagels"`). The write reads the recipe, stores
+ * the object form and refuses a pick the recipe does not have.
+ */
+const PICK_TEXT_MAX = 200;
+export const ItemVariationSchema = z.strictObject({
+  picks: z
+    .union([
+      z.string().trim().min(1, "`picks` names an option").max(PICK_TEXT_MAX),
+      z.record(
+        z.string().trim().min(1).max(PICK_TEXT_MAX),
+        z.string().trim().min(1).max(PICK_TEXT_MAX),
+      ),
+    ])
+    .optional(),
+});
+
 export const GroupItemObjectSchema = z
   .strictObject({
     recipe: z.string().min(1).optional(),
@@ -512,6 +533,8 @@ export const GroupItemObjectSchema = z
     label: z.string().optional(),
     note: z.string().optional(),
     scale: ScaleSchema().optional(),
+    /* 65k: the row's variation of its recipe. */
+    variation: ItemVariationSchema.optional(),
     /* 58e1 (D10): a whole-day plan's structure (`GroupItem`'s note). */
     ...PlanItemFields(),
   })
@@ -522,6 +545,10 @@ export const GroupItemObjectSchema = z
   .refine((data) => !(data.group && data.scale !== undefined), {
     message: "`scale` applies to recipe items only, not to a `group` item",
     path: ["scale"],
+  })
+  .refine((data) => !(data.group && data.variation !== undefined), {
+    message: "`variation` applies to recipe items only, not to a `group` item",
+    path: ["variation"],
   })
   .refine(
     (data) =>

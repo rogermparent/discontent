@@ -271,7 +271,7 @@ const groupAdd: CommandDef<GroupWriteResult> = {
   name: "group add",
   usage:
     "recipes group add <group> (<recipe> | --group <group>) [--label L] [--note N] " +
-    "[--scale 2] [--force]",
+    "[--scale 2] [--pick pistachios] [--force]",
   options: {
     group: { type: "string" },
     label: { type: "string" },
@@ -281,12 +281,19 @@ const groupAdd: CommandDef<GroupWriteResult> = {
      * validates it, and refuses it beside --group.
      */
     scale: { type: "string" },
+    /*
+     * 65k: the variation this row cooks, as the recipe page's `?pick=` —
+     * `pistachios`, `then-make:bagels`, or several joined by commas. The
+     * seat reads it against the recipe and refuses one it lacks.
+     */
+    pick: { type: "string" },
     force: { type: "boolean" },
   },
   write: true,
   async run({ backend, positionals, options }) {
     const [group, recipe] = positionals;
     if (!group) throw new UsageError("group add needs <group>.");
+    const pick = stringOption(options, "pick");
     return backend.addGroupItem(
       group,
       itemRef("group add", recipe, stringOption(options, "group")),
@@ -294,6 +301,7 @@ const groupAdd: CommandDef<GroupWriteResult> = {
         label: stringOption(options, "label"),
         note: stringOption(options, "note"),
         scale: stringOption(options, "scale"),
+        ...(pick ? { variation: { picks: pick } } : {}),
         force: booleanOption(options, "force"),
       },
     );
@@ -367,8 +375,11 @@ const groupShow: CommandDef<GroupDetail> = {
         : `${item.name} (${target})`;
       /* The multiplier as written, "2" → "×2" (epic 32, D4). */
       const scale = item.scale ? ` ×${item.scale}` : "";
+      /* 65k: the row's variation, as its picks. */
+      const picks = Object.values(item.variation?.picks ?? {});
+      const variation = picks.length > 0 ? ` · ${picks.join(" · ")}` : "";
       const note = item.note ? `\n      ${item.note}` : "";
-      return `  - ${label}${body}${scale}${note}`;
+      return `  - ${label}${body}${variation}${scale}${note}`;
     });
     return [...header, ...(items.length ? items : ["  (no items)"])].join("\n");
   },

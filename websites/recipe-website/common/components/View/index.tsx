@@ -29,7 +29,7 @@ import { RecipeCardPlaceholder } from "../List/shared";
 import { PathHeadsUpNotes } from "./HeadsUp";
 import { stepUses } from "../../util/stepIngredients";
 import { headsUpCandidates } from "../../util/headsUp";
-import { readChoices } from "../../util/readChoices";
+import { readVariations } from "../../util/readChoices";
 import { ChoicesProvider, PathTime, PathYield } from "./Choices";
 import { drinkYieldBase, isDrinkRecipe } from "../../util/drinkCount";
 import { cleanNotes } from "../../util/recipeNotes";
@@ -124,7 +124,9 @@ export async function RecipeView({
   const headsUps = headsUpCandidates(instructions, timelines);
   /* 45e (G1): the recipe's sets of alternatives, as a model the browser
      can read without the matcher. */
-  const choices = readChoices(recipe);
+  /* 65k: and its "X or Y" lines, so a plan row's `?pick=` of a side
+     opens the line on that side alone. */
+  const choices = readVariations(recipe);
   const hasOptionYield = choices.sets.some((set) =>
     set.options.some((option) => option.yield),
   );

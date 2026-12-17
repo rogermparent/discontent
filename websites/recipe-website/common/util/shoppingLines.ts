@@ -30,8 +30,14 @@ import {
   stripOrLabel,
 } from "./ingredientNames";
 import type { ShoppingSubRecipe } from "./shoppingTypes";
-import { hasChoices, shownPath, type Picks } from "./alternatives";
-import { readChoices } from "./readChoices";
+import {
+  hasChoices,
+  hasVariations,
+  pathIngredients,
+  shownPath,
+  type Picks,
+} from "./alternatives";
+import { readChoices, readVariations } from "./readChoices";
 
 /**
  * How many sub-recipes deep a line expands: a pie's crust's lard is two.
@@ -67,11 +73,19 @@ export interface RecipeLine {
  * option's under an "All" — with `line` still the index in the full list.
  */
 export function recipeLines(recipe: Ingredients, picks?: Picks): RecipeLine[] {
-  const choices = readChoices(recipe);
-  const shown = hasChoices(choices)
-    ? shownPath(choices, picks).lines
-    : undefined;
-  const ingredients = recipe.ingredients ?? [];
+  let choices = readChoices(recipe);
+  /* 65k: a pick that names no set may name an "X or Y" line's side. */
+  if (
+    picks &&
+    Object.keys(picks).some(
+      (key) => !choices.sets.some((set) => set.key === key),
+    )
+  ) {
+    choices = readVariations(recipe);
+  }
+  const path = hasVariations(choices) ? shownPath(choices, picks) : undefined;
+  const shown = hasChoices(choices) ? path?.lines : undefined;
+  const ingredients = pathIngredients(recipe.ingredients ?? [], path);
   const texts = ingredients.map(({ ingredient }) =>
     flattenMarkdown(ingredient),
   );

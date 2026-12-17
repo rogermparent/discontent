@@ -8,6 +8,7 @@
  * Pure, and safe in the browser. Nothing here reads or writes storage.
  */
 import type { GroupItem, GroupKind } from "../controller/types";
+import type { ItemVariationView } from "./itemVariation";
 import { formatScale, parseScale } from "./scale";
 import { withoutDanglingFrom } from "./planDayItems";
 import type { PlanDaysView } from "./planDayView";
@@ -63,6 +64,12 @@ export interface PlanRowView {
   group?: PlanSubPlanView;
   /** 58e1: "Cook ×8 portions", "From Sun's Chili" — a day plan's row. */
   portion?: string;
+  /**
+   * 65k: the variation the row cooks — "pistachios", the `?pick=` its
+   * link carries, and any pick the recipe no longer has (read as
+   * written). Absent for a row that picks nothing.
+   */
+  variation?: ItemVariationView;
   /** "Recipe not found: x" — a dangling row keeps its slot. */
   missing?: string;
 }

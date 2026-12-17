@@ -12,7 +12,12 @@ import {
 import { walkGroupRecipes } from "../../util/groupShoppingWalk";
 import { isDrinkRecipe } from "../../util/drinkCount";
 import { readPlanTimes } from "../../util/planTimes";
-import { recipeOnPath, timesOnPath } from "../../util/readChoices";
+import {
+  readVariations,
+  recipeOnPath,
+  timesOnPath,
+} from "../../util/readChoices";
+import { itemVariationView } from "../../util/itemVariation";
 import { gramsTableOf } from "../../util/gramsBank";
 import { nutritionTableOfBank } from "../../util/nutritionBank";
 import { recipeNutrition } from "../../util/nutrition";
@@ -196,9 +201,18 @@ export async function readPlanPage(
               ? { item, group: await subPlanView(item.group, child) }
               : { item, missing: `Group not found: ${item.group}` };
           }
-          return recipe
-            ? { item, recipe: planRecipeView(item.recipe, recipe) }
-            : { item, missing: `Recipe not found: ${item.recipe}` };
+          if (!recipe) {
+            return { item, missing: `Recipe not found: ${item.recipe}` };
+          }
+          /* 65k: the row's variation, read against the recipe now. */
+          const variation = item.variation
+            ? itemVariationView(readVariations(recipe), item)
+            : undefined;
+          return {
+            item,
+            recipe: planRecipeView(item.recipe, recipe),
+            ...(variation ? { variation } : {}),
+          };
         },
       ),
     ),
