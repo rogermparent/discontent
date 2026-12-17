@@ -43,12 +43,22 @@ export interface SourceSection {
 
 /** The groups a source gives, and who read them. */
 export interface SourceGroups {
-  /** `card`: the page's own recipe card, read by code; `model`: a model. */
-  how: "card" | "model";
+  /**
+   * `card`: the page's own recipe card, read by code; `model`: a model,
+   * from the page's text. 65i: `steps`, the recipe's own steps read by
+   * code ("For the crust: …"), and `steps-model`, a model reading them.
+   */
+  how: "card" | "model" | "steps" | "steps-model";
   /** "WP Recipe Maker", "the recipe card"; for a model, its label. */
   by: string;
   ingredients?: SourceSection[];
   steps?: SourceSection[];
+  /**
+   * 65i: when the lines must move under their groups, each group's lines
+   * follow the sections' order (first use in the steps) rather than the
+   * recipe's. Groups read from a recipe's own steps set it.
+   */
+  order?: "source";
 }
 
 /**
@@ -192,7 +202,7 @@ function occurrences(texts: readonly string[]): number[] {
 function placeLines(
   lines: readonly string[],
   sections: readonly SourceSection[],
-): (number | undefined)[] {
+): { groups: (number | undefined)[]; at: (number | undefined)[] } {
   const source = sections.flatMap((section, group) =>
     section.lines.map((text) => ({ text, group })),
   );
@@ -228,13 +238,15 @@ function placeLines(
       b.score - a.score || a.rank - b.rank || a.line - b.line || a.at - b.at,
   );
   const groups: (number | undefined)[] = lines.map(() => undefined);
+  const at: (number | undefined)[] = lines.map(() => undefined);
   const taken = new Set<number>();
   for (const pair of pairs) {
     if (groups[pair.line] !== undefined || taken.has(pair.at)) continue;
     groups[pair.line] = source[pair.at].group;
+    at[pair.line] = pair.at;
     taken.add(pair.at);
   }
-  return groups;
+  return { groups, at };
 }
 
 /**
@@ -242,7 +254,11 @@ function placeLines(
  * is a group's index, `line` a line's. See the module note for the two
  * ways (kept, or moved).
  */
-function layout(groups: readonly (number | undefined)[]): {
+function layout(
+  groups: readonly (number | undefined)[],
+  /** 65i: each placed line's place in the source, to order a group by. */
+  sourceAt?: readonly (number | undefined)[],
+): {
   order: ({ heading: number } | { line: number })[];
   moved: boolean;
 } {
@@ -270,9 +286,15 @@ function layout(groups: readonly (number | undefined)[]): {
   const used = [...new Set(placed)].sort((a, b) => a - b);
   for (const group of used) {
     order.push({ heading: group });
-    groups.forEach((each, line) => {
-      if (each === group) order.push({ line });
-    });
+    const members = groups.flatMap((each, line) =>
+      each === group ? [line] : [],
+    );
+    /* 65i: a group read from the recipe's own steps orders its lines by
+     * first use (the sections' order); else the recipe's order stays. */
+    if (sourceAt) {
+      members.sort((a, b) => (sourceAt[a] ?? 0) - (sourceAt[b] ?? 0) || a - b);
+    }
+    for (const line of members) order.push({ line });
   }
   groups.forEach((group, line) => {
     if (group === undefined && line > first) order.push({ line });
@@ -299,6 +321,7 @@ function groupPart<T>(
     order: ({ heading: number } | { line: number })[],
     names: string[],
   ) => T[],
+  sourceOrder = false,
 ): GroupedPart<T> {
   /* A blank row (the form's empty one) is neither matched nor counted —
    * and never dropped: it stays where it is. */
@@ -316,7 +339,7 @@ function groupPart<T>(
   if (!named.some((section) => section.name && headingName(section.name))) {
     return { status: "none", ...base };
   }
-  const groups = placeLines(lines, named);
+  const { groups, at } = placeLines(lines, named);
   const placed = groups.filter((group) => group !== undefined).length;
   const withLines = new Set(
     groups.filter((group): group is number => group !== undefined),
@@ -338,7 +361,7 @@ function groupPart<T>(
     return { status: "no-match", ...base, placed, unmatched, leading };
   }
   const names = named.map((section) => headingName(section.name ?? ""));
-  const { order, moved } = layout(groups);
+  const { order, moved } = layout(groups, sourceOrder ? at : undefined);
   /* An unnamed group (the lines before the page's first heading) gets no
    * heading: its lines simply come first. */
   const kept = order.filter(
@@ -383,6 +406,7 @@ export function hasStepGroups(
 export function groupIngredients(
   ingredients: readonly Ingredient[],
   sections: readonly SourceSection[] | undefined,
+  { sourceOrder = false }: { sourceOrder?: boolean } = {},
 ): GroupedPart<Ingredient> {
   const lines = [...ingredients];
   if (hasHeadings(ingredients)) {
@@ -405,6 +429,7 @@ export function groupIngredients(
           ? { ingredient: `${names[entry.heading]}:`, type: "heading" as const }
           : lines[entry.line],
       ),
+    sourceOrder,
   );
 }
 
@@ -462,11 +487,12 @@ export function applySourceGroups(
     ingredients?: readonly Ingredient[];
     instructions?: readonly InstructionEntry[];
   },
-  groups: Pick<SourceGroups, "ingredients" | "steps">,
+  groups: Pick<SourceGroups, "ingredients" | "steps" | "order">,
 ): AppliedGroups {
   const ingredients = groupIngredients(
     recipe.ingredients ?? [],
     groups.ingredients,
+    { sourceOrder: groups.order === "source" },
   );
   const steps = groupSteps(recipe.instructions ?? [], groups.steps);
   return {

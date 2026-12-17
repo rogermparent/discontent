@@ -21,6 +21,10 @@
  *   is left out.
  * - **A shopping list's note** (49b, `REVISE_SYSTEM_PROMPT`):
  *   `shoppingReviseAnswer`, by the note's words.
+ * - **A recipe's parts** (65i, `INFER_SYSTEM_PROMPT`): `partsAnswer` — a
+ *   step that says "make the X" opens part "X"; each ingredient line goes
+ *   to the first part whose steps say the line's last word, else with the
+ *   line before; fewer than two parts is one part (`{groups: []}`).
  * - **A photo** (38e, the vision model's `TRANSCRIBE_SYSTEM_PROMPT`): the
  *   transcript filed for each picture's bytes as **sent** (`transcripts`,
  *   keyed by `sentPhotoKey`), as text.
@@ -50,6 +54,8 @@ export interface StandInOptions {
   choices?: Record<string, unknown>;
   /** The steps' "uses" answer (47g) in place of the stand-in's own. */
   uses?: unknown;
+  /** A recipe's parts (65i) in place of the stand-in's own. */
+  parts?: unknown;
   /** An "Edit with AI" answer (47i) in place of the stand-in's own. */
   edit?: unknown;
   /** A shopping ask's answer (49b) in place of the stand-in's own. */
@@ -123,6 +129,64 @@ export function usesAnswer(user: string): {
     }
   }
   return { steps };
+}
+
+/**
+ * A recipe's parts (65i, `INFER_SYSTEM_PROMPT`), by rule: a step that says
+ * "make the X" opens part "X" (its first letter capitalised); the steps
+ * before the first part lead, unnamed; each ingredient line goes to the
+ * first part whose steps have its last word, else with the line before.
+ * Fewer than two named parts is one part. Never a real model.
+ */
+export function partsAnswer(user: string): {
+  groups: { heading: string; ingredients: number[]; steps: number[] }[];
+} {
+  const [, lineText = "", stepText = ""] =
+    /Ingredient lines:\n([\s\S]*?)\n\nSteps:\n([\s\S]*)$/.exec(user) ?? [];
+  const numbered = (text: string) =>
+    text
+      .split("\n")
+      .map((line) => /^(\d+)\. (.*)$/.exec(line))
+      .filter((match): match is RegExpExecArray => match !== null)
+      .map((match) => ({ number: Number(match[1]), text: match[2] }));
+  const groups: { heading: string; ingredients: number[]; steps: number[] }[] =
+    [];
+  for (const step of numbered(stepText)) {
+    const opens = /\bmake the ([a-z]+(?: [a-z]+)?)\b/i.exec(step.text);
+    if (opens) {
+      const name = opens[1];
+      groups.push({
+        heading: name[0].toUpperCase() + name.slice(1),
+        ingredients: [],
+        steps: [step.number],
+      });
+    } else if (groups.length > 0) {
+      groups[groups.length - 1].steps.push(step.number);
+    } else {
+      groups.push({ heading: "", ingredients: [], steps: [step.number] });
+    }
+  }
+  if (groups.filter((group) => group.heading).length < 2) return { groups: [] };
+  const stepsText = new Map(
+    numbered(stepText).map((step) => [step.number, step.text.toLowerCase()]),
+  );
+  let previous = 0;
+  for (const line of numbered(lineText)) {
+    const word = line.text
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .filter(Boolean)
+      .pop();
+    const at = groups.findIndex((group) =>
+      group.steps.some((step) =>
+        word ? stepsText.get(step)?.includes(word) : false,
+      ),
+    );
+    const part = at >= 0 ? at : previous;
+    groups[part].ingredients.push(line.number);
+    previous = part;
+  }
+  return { groups };
 }
 
 /**
@@ -537,6 +601,18 @@ export function standInChat(
       },
       done: true,
       prompt_eval_count: 400,
+      eval_count: 60,
+    };
+  }
+  if (system.startsWith("You find the parts a recipe is made in")) {
+    return {
+      model: body.model ?? "qwen3:8b",
+      message: {
+        role: "assistant",
+        content: JSON.stringify(options.parts ?? partsAnswer(user)),
+      },
+      done: true,
+      prompt_eval_count: 500,
       eval_count: 60,
     };
   }
