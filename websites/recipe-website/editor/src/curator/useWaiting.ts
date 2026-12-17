@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { CuratorWaiting } from "recipe-editor/controller/agent/waiting";
 import { postReview, queuedPollDelay } from "./ReviewPanel";
+import { publishWaitingCount } from "@/pwa/waitingCount";
 
 /** One decision as the review takes it (`postReview`'s). */
 export type WaitingDecision = Parameters<typeof postReview>[1][number];
@@ -58,6 +59,8 @@ export function useWaiting(enabled = true): {
       })
       .then((body) => {
         if (controller.signal.aborted) return;
+        /* 65h: the list's own count is the badge's (no second read). */
+        publishWaitingCount(body.pending);
         setWaiting(body);
         setError(undefined);
         setEnded((before) => ({ count: before.count + 1, failures: 0 }));

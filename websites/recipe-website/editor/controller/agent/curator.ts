@@ -232,12 +232,26 @@ interface Summary {
   firstAsk?: string;
   asks: number;
   changes: number;
-  /** 48b: the conversation's held calls, by id and the run each was made in. */
-  held: { id: string; job: string }[];
+  /**
+   * 48b: the conversation's held calls, by id and the run each was made in;
+   * 65h: with the call each is another choice of (56c) and the call it is a
+   * newer version of (58e2), so the waiting count reads them from here.
+   */
+  held: HeldSummary[];
   costUsd?: number;
   headsUp: boolean;
   model?: string;
   api?: "anthropic" | "local";
+}
+
+/** One held call as a run's summary keeps it (48b, 65h). */
+export interface HeldSummary {
+  id: string;
+  job: string;
+  /** 56c: the call this one is the other choice of. */
+  alternativeTo?: string;
+  /** 58e2: the call this one is a newer version of. */
+  supersedes?: string;
 }
 
 interface SummaryGlobal {
@@ -284,7 +298,16 @@ async function summarize(dir: string, id: string): Promise<Summary> {
     ...(asks[0] ? { firstAsk: asks[0].text } : {}),
     asks: asks.length,
     changes: changeCount(runChanges(messages)),
-    held: heldCalls(records).map((call) => ({ id: call.id, job: call.job })),
+    held: heldCalls(records).map((call) => ({
+      id: call.id,
+      job: call.job,
+      ...(call.held.alternativeTo
+        ? { alternativeTo: call.held.alternativeTo }
+        : {}),
+      ...(call.held.supersedes
+        ? { supersedes: call.held.supersedes.call }
+        : {}),
+    })),
     ...(costUsd !== undefined ? { costUsd } : {}),
     headsUp:
       lastAnswer?.role === "assistant" ? hasHeadsUp(lastAnswer.text) : false,
@@ -294,6 +317,21 @@ async function summarize(dir: string, id: string): Promise<Summary> {
   if (cache.size >= SUMMARY_CACHE_MAX) cache.clear();
   cache.set(`${dir}\0${id}`, summary);
   return summary;
+}
+
+/**
+ * 65h: run `id`'s conversation's held calls, from the summary kept per
+ * transcript size (read again only when the transcript grew). Empty when
+ * it can't be read.
+ */
+export async function conversationHeld(
+  dir: string,
+  id: string,
+): Promise<HeldSummary[]> {
+  return summarize(dir, id).then(
+    (summary) => summary.held,
+    (): HeldSummary[] => [],
+  );
 }
 
 /** A meta as a reader should see it: a dead live job closed first (37c). */
@@ -315,6 +353,27 @@ function specOf(meta: JobMeta): { prompt?: string; continues?: string } {
   };
 }
 
+/**
+ * The newest run of each recent conversation, newest first, at most
+ * `limit` (Ed3): an agent run no follow-up continues. 65h: shared by the
+ * runs list and the waiting count.
+ */
+export function conversationHeads(
+  jobs: readonly JobMeta[],
+  limit: number,
+): JobMeta[] {
+  const agents = jobs.filter((meta) => meta.kind === "agent");
+  const continued = new Set(
+    agents.flatMap((meta) => {
+      const { continues } = specOf(meta);
+      return continues ? [continues] : [];
+    }),
+  );
+  return agents
+    .filter((meta) => !continued.has(meta.id))
+    .slice(0, Math.max(1, limit));
+}
+
 /** The recent conversations, newest first (Ed3). */
 export async function listCuratorRuns({
   dir = jobsDirectory(),
@@ -326,18 +385,7 @@ export async function listCuratorRuns({
   /** 65e: every job's record, when the caller has read them already. */
   jobs?: readonly JobMeta[];
 } = {}): Promise<CuratorRunRow[]> {
-  const agents = (jobs ?? (await listJobs(dir))).filter(
-    (meta) => meta.kind === "agent",
-  );
-  const continued = new Set(
-    agents.flatMap((meta) => {
-      const { continues } = specOf(meta);
-      return continues ? [continues] : [];
-    }),
-  );
-  const heads = agents
-    .filter((meta) => !continued.has(meta.id))
-    .slice(0, Math.max(1, limit));
+  const heads = conversationHeads(jobs ?? (await listJobs(dir)), limit);
   return Promise.all(
     heads.map(async (raw): Promise<CuratorRunRow> => {
       const meta = await settled(dir, raw);
