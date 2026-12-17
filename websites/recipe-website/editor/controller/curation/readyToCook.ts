@@ -66,6 +66,7 @@ import {
 import type { FetchedPage } from "recipe-website-common/util/importRecipeData";
 import type { ModelUsed } from "recipe-website-common/util/modelUsed";
 import { jobContext, type JobContext, type JobRun } from "../jobs/context";
+import type { chatJson, LlmConfig } from "../llm/client";
 import type { CurationContext } from "./context";
 import { UrlRefusedError } from "./errors";
 import { applyEstimate, isEmptyField } from "./fillGaps";
@@ -176,12 +177,39 @@ export interface ReadyOptions {
    * list is asked, as 65i does.
    */
   usesWhenUnknown?: boolean;
+  /**
+   * 65i2 review: a recipe of at most this many steps whose parts code
+   * can't read is one part, with no model asked (the curator: 2). Unset:
+   * the model reads it, as 65i does.
+   */
+  onePartUpTo?: number;
+  /**
+   * 65i2: the model the parts ask, and how — the curator run's own model,
+   * its counting call (the run's usage and $1 cap) and its signal (its wall
+   * time). Unset: the task's model (61b's `taskLlmConfig()`), `chatJson`.
+   */
+  model?: {
+    config: LlmConfig;
+    chat: typeof chatJson;
+    signal?: AbortSignal;
+  };
   /** Tests: the page, instead of a fetch. */
   page?: FetchedPage;
   /** Tests: stand-ins for the model steps (never a real model in tests). */
   inferGroups?: (typeof import("../llm/inferGroups"))["inferGroupsWithModel"];
   suggestUses?: (typeof import("../llm/suggestUses"))["suggestUses"];
   estimateTimes?: (typeof import("../llm/estimateTimes"))["estimateTimes"];
+}
+
+/** The parts' model options, when the caller set one (65i2). */
+function modelOptions(options: ReadyOptions) {
+  const model = options.model;
+  if (!model) return {};
+  return {
+    config: model.config,
+    chat: model.chat,
+    ...(model.signal ? { signal: model.signal } : {}),
+  };
 }
 
 interface Lists {
@@ -305,11 +333,20 @@ async function groupsPart(
     const code = inferGroupsByCode(lists.ingredients, lists.instructions);
     if (code.status === "grouped") {
       groups = code.groups;
+    } else if (
+      code.status === "unsure" &&
+      options.onePartUpTo !== undefined &&
+      flatSteps(lists.instructions).length <= options.onePartUpTo
+    ) {
+      onePartSaid = `One part, no groups: ${flatSteps(lists.instructions).length} steps are too few to have parts.`;
     } else if (code.status === "unsure") {
       const ask =
         options.inferGroups ??
         (await import("../llm/inferGroups")).inferGroupsWithModel;
-      const read = await ask({ name: draft.name, ...lists }, { job });
+      const read = await ask(
+        { name: draft.name, ...lists },
+        { job, ...modelOptions(options) },
+      );
       if (read.asked) asked.model = true;
       warnings.push(...read.warnings);
       if (read.groups) groups = read.groups;
@@ -504,7 +541,7 @@ export async function readyToCook(
       /* Asked whatever the model is (`force`), as "Suggest step uses" is. */
       const read = await ask(
         { name: draft.name, ...lists },
-        { job, force: true },
+        { job, force: true, ...modelOptions(options) },
       );
       warnings.push(...read.warnings);
       if (!read.model) {
@@ -588,7 +625,11 @@ export async function readyToCook(
       const estimate =
         options.estimateTimes ??
         (await import("../llm/estimateTimes")).estimateTimes;
-      const result = await estimate(recipe, { want, job });
+      const result = await estimate(recipe, {
+        want,
+        job,
+        ...modelOptions(options),
+      });
       if (result.estimate) asked.model = true;
       warnings.push(...result.warnings);
       if (!result.estimate) {

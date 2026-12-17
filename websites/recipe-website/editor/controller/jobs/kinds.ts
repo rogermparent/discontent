@@ -1311,10 +1311,9 @@ export function taskModelAsk(
  * read with that model for the whole job. The result carries the decision
  * (`modelUsed`), for a surface with no model control to say who answered
  * and why. Nothing named and no model at all here: the task runs as before
- * 61b, with no step (Da5). 65i2: the curator's ready intent runs its
- * proposal through it inside the agent's job.
+ * 61b, with no step (Da5).
  */
-export async function withTaskModel<T>(
+async function withTaskModel<T>(
   spec: JobSpec,
   job: JobContext,
   work: () => Promise<T>,

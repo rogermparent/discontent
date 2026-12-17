@@ -26,6 +26,7 @@
  *
  * Pure and browser-safe: 51d's intent row reads the labels and the guess.
  */
+import { readyAsk } from "./readyAsk";
 import { readAskLines, type AskLine } from "./lines";
 
 /** The intents a run can take (D1). */
@@ -164,12 +165,12 @@ const ONLINE_WORDS =
 /**
  * 65i2: an ask to ready a recipe for the cook view — "get the pernil ready
  * to cook", "ready my lasagna for cook mode", "group the ingredients in the
- * linzer cookies". Before the homepage, the lists, plan and organize (whose
- * "group" would take "group the ingredients" to the open loop); after the
- * online words, so "import X and get it ready to cook" stays online's.
+ * linzer cookies" — is exactly what `readyAsk` reads (review: never an ask
+ * that only says "ready" or "group", which is another intent's). Before the
+ * homepage, the lists, plan and organize; after the online words, so
+ * "import X and get it ready to cook" stays online's.
  */
-export const READY_WORDS =
-  /\bready\b[^.!?]*\b(?:to cook|for (?:the )?cook(?:ing)?(?: mode| view)?)\b|\bcook[- ]ready\b|\bfor (?:the )?cook (?:mode|view)\b|\bgroup (?:the |its |their |all the )?(?:ingredients|steps|ingredient lines)\b|\bgroup (?:[\w-]+ ){0,6}?[\w-]+'s (?:ingredients|steps)\b|\b(?:split|break|divide) (?:\S+ ){1,6}?into (?:its |their )?(?:parts|sections|components)\b|\badd (?:ingredient |step )?groups to\b/;
+const isReadyAsk = (words: string) => readyAsk(words) !== undefined;
 
 const RULES: readonly IntentRule[] = [
   {
@@ -196,7 +197,7 @@ const RULES: readonly IntentRule[] = [
     why: "you asked for recipes you don't have",
   },
   {
-    test: READY_WORDS,
+    test: isReadyAsk,
     id: "ready",
     why: "it asks to get a recipe ready to cook",
   },
@@ -338,21 +339,25 @@ export const linesWhy = (asks: number) => `${asks} asks, one per line`;
  * "move the pernil to my list of favorites" may come back "shopping" from
  * it: neither says a word of the list's.
  */
-const CHANGE_WORDS: Readonly<Partial<Record<AgentIntent, RegExp>>> = {
+const CHANGE_WORDS: Readonly<
+  Partial<Record<AgentIntent, RegExp | ((words: string) => boolean)>>
+> = {
   homepage: /\bhome ?page\b|\bfront page\b|\bfeatur(?:e|ed|ing)\b|\bstrip\b/,
   pantry:
     /\bbought\b|\bgot\b|\bpicked up\b|\bgrabbed\b|\bon hand\b|\bpantry\b|\bfridge\b|\bbar\b|\bshelf\b|\bstock\b|\binventory\b|\bout of\b|\bused up\b|\bwhat (?:can|could) (?:i|we) (?:make|mix|cook|bake)\b/,
   shopping:
     /\bshopping\b|\bgrocer(?:y|ies)\b|\blist\b(?! of\b)|\btick\b|\bcheck (?:off|it)\b|\bcross (?:\S+ ){0,4}off\b|\bbuy\b|\bbought\b/,
-  /* 65i2: it holds a recipe's update, so its words or none. */
-  ready:
-    /\bready\b|\bcook (?:mode|view)\b|\bgroup(?:s|ed)?\b|\bparts?\b|\bsections?\b|\bcomponents?\b/,
+  /* 65i2: it holds a recipe's update — only an ask `readyAsk` reads. */
+  ready: isReadyAsk,
 };
 
 /** Whether the model's guess `intent` may stand for `prompt` (Dc2-1). */
 export function modelMayGuess(intent: AgentIntent, prompt: string): boolean {
   const words = CHANGE_WORDS[intent];
-  return !words || words.test(prompt.toLowerCase().replace(/[’‘]/g, "'"));
+  const said = prompt.toLowerCase().replace(/[’‘]/g, "'");
+  return (
+    !words || (typeof words === "function" ? words(said) : words.test(said))
+  );
 }
 
 /** Why online runs the open loop here: no web search for the plan (Db5). */

@@ -667,7 +667,7 @@ export async function runAgentJob(
       myDays?: MyDays;
       /**
        * 65i2: `readyToCook`'s stand-ins (its model steps) for the ready
-       * intent, run with no model chosen.
+       * intent, in place of the run's own model calls for those steps.
        */
       ready?: ReadyOptions;
     };

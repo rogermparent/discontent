@@ -34,6 +34,7 @@ import {
   AGENT_INTENTS,
   guessIntent,
   INTENT_LABELS,
+  modelMayGuess,
   PLANNED_INTENTS,
   type AgentIntentChoice,
 } from "../websites/recipe-website/editor/controller/agent/intents/guess";
@@ -43,6 +44,7 @@ import {
   alreadyReady,
   partsView,
   readyAsk,
+  runReady,
   stepsWords,
   type ReadyOutcome,
 } from "../websites/recipe-website/editor/controller/agent/intents/ready";
@@ -79,7 +81,13 @@ import { runJob } from "../websites/recipe-website/editor/controller/jobs/run";
 import type {
   ChatJsonRequest,
   ChatJsonResult,
+  LlmConfig,
 } from "../websites/recipe-website/editor/controller/llm/client";
+import {
+  IntentRun,
+  IntentStop,
+} from "../websites/recipe-website/editor/controller/agent/intents/runner";
+import { NO_JOB } from "../websites/recipe-website/editor/controller/jobs/context";
 import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
 import {
   callRecords,
@@ -167,6 +175,45 @@ describe("a ready ask, read in code (65i2)", () => {
     for (const [ask, id] of others) {
       expect(guessIntent(ask)?.id, ask).toBe(id);
     }
+  });
+
+  it('never takes an ask that only says "ready", "group" or "parts" (review)', () => {
+    const others: [string, string | undefined][] = [
+      [
+        "find me 3 chicken dinners I can have ready to cook in 30 minutes",
+        /* The rules leave it to the classifier, which may not guess ready. */
+        undefined,
+      ],
+      [
+        "what can I have ready in 20 minutes with the chicken I need to cook",
+        "pantry",
+      ],
+      ["plan christmas dinner so everything is ready for cooking at 3", "plan"],
+      ["split my christmas menu into parts", "plan"],
+      ["break the thanksgiving plan into sections", "plan"],
+      ["group the shopping list's ingredients by aisle", "shopping"],
+      ["get me 3 recipes ready for the weekend", undefined],
+      ["get me 3 recipes ready to cook", undefined],
+    ];
+    for (const [ask, id] of others) {
+      expect(readyAsk(ask), ask).toBeUndefined();
+      expect(guessIntent(ask)?.id, ask).not.toBe("ready");
+      /* Whose it is, when the rules say: never ready (the classifier
+       * places the rest, and `modelMayGuess` keeps it off ready). */
+      if (id && guessIntent(ask)) expect(guessIntent(ask)?.id, ask).toBe(id);
+      /* Nor may the model's guess of it stand. */
+      expect(modelMayGuess("ready", ask), ask).toBe(false);
+    }
+    expect(modelMayGuess("ready", "get the pernil ready to cook")).toBe(true);
+  });
+
+  it('leads a clause with "get" only when its own clause says ready (review)', () => {
+    /* "get eggs" is the list's; "ready" after an "and then" is no part of it. */
+    const split = splitAsk(
+      "put the pernil on the shopping list and get eggs and then have the ham ready",
+    );
+    const parts = split && "parts" in split ? split.parts : [];
+    expect(parts.some((part) => /^get eggs/.test(part.text))).toBe(false);
   });
 
   it("is a planned intent with its label, chip and plan steps", () => {
@@ -621,7 +668,7 @@ describe("the ready intent holds one update per recipe (65i2)", () => {
     ).toBe(true);
   });
 
-  it("asks no model when all is so, and a model's one part with nothing else is ready too", async () => {
+  it("asks no model when all is so: two steps are one part by code (case rc2's shape)", async () => {
     await createRecipe(ctx, {
       name: "Buttered Toast",
       ingredients: ["1 slice bread", "1 tablespoon butter"],
@@ -645,12 +692,13 @@ describe("the ready intent holds one update per recipe (65i2)", () => {
         },
       },
     );
-    /* Code is unsure of two plain steps, so the model reads the groups; the
-     * uses are all known and the times there, so nothing else is asked. */
-    expect(asked).toBe(1);
+    /* Code is unsure of two plain steps: too few to have parts, so no model
+     * reads them; the uses are all known and the times there. */
+    expect(asked).toBe(0);
     expect(heldCalls(records)).toEqual([]);
     expect(readyOf(result).recipes[0].already).toBe(true);
     expect(result.text).toContain("is already ready to cook");
+    expect(result.text).toContain("one part, no groups (2 steps)");
     expect(
       alreadyReady({
         ingredients: [{ ingredient: "1 slice bread" }],
@@ -663,6 +711,89 @@ describe("the ready intent holds one update per recipe (65i2)", () => {
       "1 of 1 step knows its ingredients",
       "prep 1 min and cook 3 min are there",
     ]);
+  });
+
+  it("asks the model for three steps code can't read, and its one part is ready too", async () => {
+    await createRecipe(ctx, {
+      name: "Buttered Toast",
+      ingredients: ["1 slice bread", "1 tablespoon butter", "1 pinch salt"],
+      instructions: [
+        "Toast the bread.",
+        "Spread with the butter.",
+        "Sprinkle with the salt.",
+      ],
+      prepTime: 1,
+      cookTime: 3,
+    });
+    let asked = 0;
+    const { result, records } = await run(
+      "get the buttered toast ready to cook",
+      {
+        ready: {
+          ...READY,
+          inferGroups: async (...args) => {
+            asked += 1;
+            return onePart(...args);
+          },
+        },
+      },
+    );
+    expect(asked).toBe(1);
+    expect(heldCalls(records)).toEqual([]);
+    expect(readyOf(result).recipes[0].already).toBe(true);
+  });
+
+  it("never says a part that failed is already ready, and holds nothing (review)", async () => {
+    await createRecipe(ctx, {
+      name: "Buttered Toast",
+      ingredients: ["1 slice bread", "1 tablespoon butter", "1 pinch salt"],
+      instructions: [
+        "Toast the bread.",
+        "Spread with the butter.",
+        "Sprinkle with the salt.",
+      ],
+      prepTime: 1,
+      cookTime: 3,
+    });
+    const { result, records } = await run(
+      "get the buttered toast ready to cook",
+      {
+        ready: {
+          ...READY,
+          inferGroups: async () =>
+            ({
+              asked: true,
+              model: "stand-in groups",
+              warnings: ["The model call failed: connection refused."],
+            }) as never,
+        },
+      },
+    );
+    expect(heldCalls(records)).toEqual([]);
+    const [toast] = readyOf(result).recipes;
+    expect(toast.already).toBeUndefined();
+    expect(toast.groups.status).toBe("failed");
+    expect(toast.error).toBe(
+      "its groups could not be read, so nothing is held",
+    );
+    expect(result.text).not.toContain("already ready");
+    expect(result.text).toContain(
+      "nothing held — its groups could not be read",
+    );
+    /* rc2's scorer fails it: the answer says no "already ready to cook". */
+    const rc2 = caseFacts("rc2");
+    expect(
+      checkHeldChange({
+        calls: callRecords(historyOf(records)),
+        text: result.text,
+        commits: 0,
+        tool: rc2.tool,
+        none: true,
+        ...(rc2.answerIncludes
+          ? { answerIncludes: ["already ready to cook"] }
+          : {}),
+      }).matched,
+    ).toBe(false);
   });
 
   it("holds one card each for \"X and Y\", and says the one it can't find (case rc3's shape)", async () => {
@@ -772,5 +903,160 @@ describe("the ready intent holds one update per recipe (65i2)", () => {
     expect(tickable(waiting.lines[0], items[0])).toBe(false);
     expect(waiting.lines[0].run).toBe(job);
     expect((await curatorWaitingCount({ dir })).pending).toBe(waiting.pending);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The run's model, budget and wall time (review)                       */
+/* ------------------------------------------------------------------ */
+
+describe("the ready parts are the run's own model calls (65i2 review)", () => {
+  const CLAUDE: LlmConfig = {
+    api: "anthropic",
+    url: "https://api.anthropic.com",
+    model: "claude-sonnet-5",
+    apiKey: "sk-ant-test-65i2",
+  };
+  const LOCAL: LlmConfig = {
+    api: "ollama",
+    url: MODEL_URL,
+    model: "qwen3.5:9b",
+  };
+
+  /** Four recipes whose parts code can't read, with no times. */
+  async function seedFour() {
+    for (const name of [
+      "Alpha Stew",
+      "Beta Stew",
+      "Gamma Stew",
+      "Delta Stew",
+    ]) {
+      await createRecipe(ctx, {
+        name,
+        ingredients: ["1 onion", "2 carrots", "1 quart stock"],
+        instructions: [
+          "Chop everything.",
+          "Simmer it all for a while.",
+          "Season and serve.",
+        ],
+      });
+    }
+  }
+
+  function intentRun(
+    config: LlmConfig,
+    chat: (request: ChatJsonRequest) => Promise<ChatJsonResult>,
+    extra: { maxCostUsd?: number } = {},
+  ) {
+    return new IntentRun({
+      ctx,
+      prompt:
+        "get the alpha stew, the beta stew, the gamma stew and the delta stew ready to cook",
+      config,
+      job: NO_JOB,
+      tools: [],
+      hold: true,
+      chat,
+      ...extra,
+      onMessage() {},
+      onTurn() {},
+    });
+  }
+
+  it("counts them in the run's $1 cap, which stops a four-recipe ask", async () => {
+    await seedFour();
+    const calls: ChatJsonRequest[] = [];
+    /* Each answer costs about $0.45 on claude-sonnet-5 (150k tokens in). */
+    const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
+      calls.push(request);
+      return {
+        data: {},
+        model: CLAUDE.model,
+        durationMs: 2,
+        promptTokens: 150_000,
+        outputTokens: 10,
+      };
+    };
+    const run = intentRun(CLAUDE, chat, { maxCostUsd: 1 });
+    try {
+      const stopped = await runReady(run).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(stopped).toBeInstanceOf(IntentStop);
+      expect((stopped as IntentStop).stopReason).toBe("budget:cost");
+      /* The calls reach the cap and none is made past it: the four
+       * recipes would take 12, and every call but the last was under $1. */
+      const spent = run.usage.costEstimateUsd ?? 0;
+      const each = spent / calls.length;
+      expect(calls.length).toBeLessThan(12);
+      expect(spent).toBeGreaterThanOrEqual(1);
+      expect(spent - each).toBeLessThan(1);
+      expect(run.turns).toBe(calls.length);
+      for (const request of calls) {
+        expect(request.countedByRun).toBe(true);
+        expect(request.config).toBe(CLAUDE);
+      }
+    } finally {
+      run.close();
+    }
+  });
+
+  it("asks a local run's own model, never Claude, whatever the task default is", async () => {
+    await seedFour();
+    vi.stubEnv("RECIPE_LLM_CLAUDE_API_KEY", "sk-ant-test-65i2");
+    const fetched: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      fetched.push(String(input instanceof Request ? input.url : input));
+      throw new Error("no network in this test");
+    });
+    const calls: ChatJsonRequest[] = [];
+    const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
+      calls.push(request);
+      return { data: {}, model: LOCAL.model, durationMs: 2 };
+    };
+    const run = intentRun(LOCAL, chat);
+    try {
+      await runReady(run);
+      expect(calls.length).toBeGreaterThan(0);
+      for (const request of calls) {
+        expect(request.config).toBe(LOCAL);
+        expect(request.signal).toBe(run.signal);
+      }
+      expect(fetched.filter((url) => url.includes("anthropic"))).toEqual([]);
+    } finally {
+      run.close();
+    }
+  });
+
+  it("stops at the run's wall time, not only the job's", async () => {
+    await seedFour();
+    const run = new IntentRun({
+      ctx,
+      prompt: "get the alpha stew ready to cook",
+      config: LOCAL,
+      job: NO_JOB,
+      tools: [],
+      hold: true,
+      maxWallMs: 1,
+      chat: async (request) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (request.signal?.aborted) throw new Error("aborted");
+        return { data: {}, model: LOCAL.model, durationMs: 2 };
+      },
+      onMessage() {},
+      onTurn() {},
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const stopped = await runReady(run).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(stopped).toBeInstanceOf(IntentStop);
+      expect((stopped as IntentStop).stopReason).toBe("budget:wall_time");
+    } finally {
+      run.close();
+    }
   });
 });

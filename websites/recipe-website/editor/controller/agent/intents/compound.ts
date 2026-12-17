@@ -156,7 +156,7 @@ export type AskSplit =
  * is the part before's.
  */
 const ASK_LEAD =
-  /^(?:(?:please|pls|ok|okay|so|now|also|then|can you|could you|would you|will you|i want to|i'?d like to)[\s,]+)*(?:take|remove|drop|delete|cut|scrap|nix|get rid of|give|make|plan|build|put|add|feature|unfeature|tick|check|cross|mark|find|search|show|tell|list|import|tag|replace|swap|redo|start|buy|let'?s|lets|i|we|what|which|ready|group|split|get(?=\s[^,;]*\bready\b))\b/i;
+  /^(?:(?:please|pls|ok|okay|so|now|also|then|can you|could you|would you|will you|i want to|i'?d like to)[\s,]+)*(?:take|remove|drop|delete|cut|scrap|nix|get rid of|give|make|plan|build|put|add|feature|unfeature|tick|check|cross|mark|find|search|show|tell|list|import|tag|replace|swap|redo|start|buy|let'?s|lets|i|we|what|which|ready|group|split|get(?=\s(?:(?!\b(?:and|then)\b)[^,;])*\bready\b))\b/i;
 
 /**
  * Words that point back at another part ("put it on the shopping list",

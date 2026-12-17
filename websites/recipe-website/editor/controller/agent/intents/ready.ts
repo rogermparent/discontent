@@ -32,7 +32,6 @@ import type {
 import {
   cookViewSummary,
   cookViewWords,
-  flatSteps,
   inferGroupsByCode,
   type CookViewSummary,
 } from "recipe-website-common/util/stepGroups";
@@ -44,7 +43,7 @@ import type {
 } from "../../curation/readyToCook";
 import { getRecipe, readAllRecipeRows } from "../../curation/recipes";
 import { readyFingerprint } from "../readyStamp";
-import { namesWords, plainAsk } from "./lists";
+import { namesWords } from "./lists";
 import {
   dishesOnPlan,
   splitHint,
@@ -52,89 +51,21 @@ import {
   type DishReading,
   type PlanRow,
 } from "./planRemove";
-import type { IntentRun } from "./runner";
+import { GpuFullError } from "../../llm/client";
+import { IntentStop, type IntentRun } from "./runner";
+
+/**
+ * 65i2 review: a recipe of this many steps or fewer whose parts code can't
+ * read is one part — no model asked, so "already ready" never rests on a
+ * model's reading (case rc2).
+ */
+export const ONE_PART_STEPS = 2;
 
 /** The most recipes one ask readies; more is said, never run. */
 export const READY_MAX = 4;
 
-/** What a ready ask names: the recipes, in its words. */
-export interface ReadyAsk {
-  /** "the fruit pizza and the linzer cookies". */
-  dishes: string;
-}
-
-/** Words that may lead an ask and are no part of it (as 56c's). */
-const LEAD =
-  "(?:(?:please|pls|ok|okay|hey|so|now|also|then|and|actually|can you|could you|would you|will you|i want to|i'?d like to|let'?s|help me)[\\s,]+)*";
-
-/** "to cook", "for cook mode", "for the cook view", "for cooking". */
-const FOR_COOKING =
-  "(?:to\\s+cook|for\\s+(?:the\\s+)?cook(?:ing)?(?:\\s+(?:mode|view))?)";
-
-/** Ingredients and/or steps, as a group ask names them. */
-const LISTS =
-  "(?:(?:the|its|their|all\\s+the)\\s+)?(?:ingredients?(?:\\s+lines)?|steps|instructions)(?:\\s+and\\s+(?:the\\s+)?(?:ingredients|steps|instructions))?";
-
-/** The ready shapes, each with the recipes' words as its one group. */
-const SHAPES: readonly RegExp[] = [
-  /* "get the pernil ready to cook", "get my lasagna ready for cook mode",
-   * "make the pernil cook-ready", "get X all set for the cook view" */
-  new RegExp(
-    `^${LEAD}(?:get|make|have|set)\\s+(.+?)\\s+(?:all\\s+)?(?:ready|set(?:\\s+up)?|prepped)\\s+${FOR_COOKING}$`,
-  ),
-  new RegExp(`^${LEAD}(?:get|make)\\s+(.+?)\\s+cook[- ]ready$`),
-  /* "ready my lasagna for cook mode", "set up the pernil for cook mode" */
-  new RegExp(
-    `^${LEAD}(?:ready|prep|prepare|set\\s+up)\\s+(.+?)\\s+${FOR_COOKING}$`,
-  ),
-  /* "group the ingredients in the linzer cookies", "group the ingredients
-   * and steps of X" */
-  new RegExp(`^${LEAD}group\\s+${LISTS}\\s+(?:in|of|for|on)\\s+(.+)$`),
-  /* "group the pernil's ingredients" */
-  new RegExp(`^${LEAD}group\\s+(.+?)'s?\\s+${LISTS}$`),
-  /* "split the linzer cookies into parts" */
-  new RegExp(
-    `^${LEAD}(?:split|break|divide)\\s+(.+?)\\s+(?:up\\s+)?into\\s+(?:its\\s+|their\\s+)?(?:parts|sections|components)$`,
-  ),
-  /* "add groups to the linzer cookies" */
-  new RegExp(
-    `^${LEAD}add\\s+(?:ingredient\\s+|step\\s+)?groups\\s+to\\s+(.+)$`,
-  ),
-];
-
-/** What may close an ask: a reason ("so I can cook it tonight"), "please". */
-const CLOSE =
-  /(?:[\s,;]+(?:so|because|since|before)\b.*)?[\s,]*(?:please|thanks|thank you)?[\s.!?]*$/;
-
-/** The recipes' words, cleaned: no "recipe" after them, no quotes. */
-function cleanDishes(words: string): string {
-  return words
-    .replace(/^["“”']+|["“”']+$/g, "")
-    .replace(/\s+recipes?$/, "")
-    .replace(/^(?:both|all\s+of|each\s+of)\s+/, "")
-    .trim();
-}
-
-/**
- * The recipes a ready ask names (65i2), or `undefined` when the ask is not
- * one: the whole ask is the ready ask, its verb first.
- */
-export function readyAsk(prompt: string): ReadyAsk | undefined {
-  const words = plainAsk(prompt).replace(CLOSE, "");
-  for (const shape of SHAPES) {
-    const match = shape.exec(words);
-    if (!match) continue;
-    const dishes = cleanDishes(match[1]);
-    if (
-      !dishes ||
-      /^(?:it|this|that|them|these|those|this one)$/.test(dishes)
-    ) {
-      return undefined;
-    }
-    return { dishes };
-  }
-  return undefined;
-}
+export { readyAsk, type ReadyAsk } from "./readyAsk";
+import { readyAsk } from "./readyAsk";
 
 /* ------------------------------------------------------------------ */
 /* The outcome                                                          */
@@ -307,13 +238,15 @@ export function alreadyReady(recipe: {
   if (!prep || !cook) return undefined;
   const code = inferGroupsByCode(recipe.ingredients, recipe.instructions);
   const groups =
-    code.status === "already"
-      ? `already grouped (${cookView.groups} ${cookView.groups === 1 ? "group" : "groups"})`
-      : code.status === "one-part"
-        ? "one part, no groups"
-        : code.status === "empty"
-          ? "too few steps to group"
-          : undefined;
+    code.status === "unsure" && cookView.steps <= ONE_PART_STEPS
+      ? `one part, no groups (${cookView.steps} steps)`
+      : code.status === "already"
+        ? `already grouped (${cookView.groups} ${cookView.groups === 1 ? "group" : "groups"})`
+        : code.status === "one-part"
+          ? "one part, no groups"
+          : code.status === "empty"
+            ? "too few steps to group"
+            : undefined;
   if (!groups) return undefined;
   return {
     said: [
@@ -356,26 +289,25 @@ function unfoundNote(reading: DishReading): string | undefined {
 /** The proposal for one recipe: the task's model, or the tests' stand-ins. */
 async function propose(
   run: IntentRun,
-  slug: string,
   draft: Parameters<typeof import("../../curation/readyToCook").readyToCook>[0],
 ): Promise<ReadyProposal> {
   const { readyToCook } = await import("../../curation/readyToCook");
-  const standIn = run.readyStandIn;
-  if (standIn) {
-    return readyToCook(draft, { ...standIn, usesWhenUnknown: true }, run.job);
-  }
-  /* 61b: the task's own model, decided once here as a `model.choose`
-   * step — and on a Claude run (58h) Claude, never a local model. */
-  const { withTaskModel } = await import("../../jobs/kinds");
-  return withTaskModel(
+  /* 65i2 review: the run's own model — on a local run the local model,
+   * never the task default — its calls counted in the run's usage and $1
+   * cap, under its wall time; a stop they met ends the run after. */
+  const model = run.taskModel();
+  const proposal = await readyToCook(
+    draft,
     {
-      kind: "ready",
-      slug,
-      contentDirectory: run.ctx.contentDirectory,
+      ...(run.readyStandIn ?? {}),
+      usesWhenUnknown: true,
+      onePartUpTo: ONE_PART_STEPS,
+      model: { config: model.config, chat: model.chat, signal: model.signal },
     },
-    run.job,
-    () => readyToCook(draft, { usesWhenUnknown: true }, run.job),
+    model.job,
   );
+  run.afterTask();
+  return proposal;
 }
 
 /** One recipe readied: read, checked, proposed, held. */
@@ -439,7 +371,7 @@ async function readyOne(
   run.say(
     `Reading “${name}” for the cook view: its parts, what each step uses, its times.`,
   );
-  const proposal = await propose(run, row.slug, {
+  const proposal = await propose(run, {
     draft: {
       ...(recipe.source?.url ? { url: recipe.source.url } : {}),
       name,
@@ -508,8 +440,17 @@ async function readyOne(
     cookView: proposal.cookView,
     ...(model ? { model } : {}),
   };
+  const failed = (["groups", "uses", "times"] as const).filter(
+    (part) => proposal[part].status === "failed",
+  );
   if (Object.keys(patch).length === 0) {
-    return { ...result, already: true };
+    /* 65i2 review: a part that failed is no "already ready". */
+    return failed.length > 0
+      ? {
+          ...result,
+          error: `${namesWords(failed.map((part) => PART_WORDS[part]))} could not be read, so nothing is held`,
+        }
+      : { ...result, already: true };
   }
 
   /* 5. One held update — or none on a run that writes as it goes. */
@@ -550,6 +491,13 @@ function normalizedSteps(steps: readonly unknown[]): InstructionEntry[] {
       : one(entry),
   ) as InstructionEntry[];
 }
+
+/** A part in words, for a failure. */
+const PART_WORDS = {
+  groups: "its groups",
+  uses: "what its steps use",
+  times: "its times",
+} as const;
 
 /** A step's opening words, for the card. */
 function shortStep(text: string, max = 90): string {
@@ -602,11 +550,18 @@ export async function runReady(
 
   /* 3–5. Each recipe: already so, or proposed and held. */
   for (const reading of found.values()) {
-    run.check();
+    run.checkBudgets();
     try {
       outcome.recipes.push(await readyOne(run, reading));
     } catch (error) {
-      if (run.signal.aborted) throw error;
+      /* A budget, a cancel or a full GPU ends the run (65i2 review). */
+      if (
+        run.signal.aborted ||
+        error instanceof IntentStop ||
+        error instanceof GpuFullError
+      ) {
+        throw error;
+      }
       const why = error instanceof Error ? error.message : String(error);
       outcome.notes.push(
         `${recipeLink(reading.found.row)} could not be read for the cook view (${why}), so nothing is held for it.`,
@@ -664,6 +619,11 @@ function recipeLines(recipe: ReadyRecipe, hold: boolean): string[] {
       : undefined,
     timesWords(recipe),
   ].filter((each): each is string => !!each);
+  if (changes.length === 0) {
+    return [
+      `- ${link}${found}: nothing held — ${recipe.error ?? "nothing to change"}.`,
+    ];
+  }
   const head = !hold
     ? `- ${link}${found}: ${changes.join("; ")} — not written: this run writes as it goes, and a recipe's update waits for your OK on the curator page (or \`recipes ready ${recipe.slug} --out patch.json\`, then \`recipes update ${recipe.slug} --file patch.json\`).`
     : recipe.proposed

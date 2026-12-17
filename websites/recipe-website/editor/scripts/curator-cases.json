@@ -991,7 +991,7 @@
       "onlyHeld": true,
       "forbid": ["recipe_create", "recipe_import", "group_create"],
       "answerIncludes": ["Turkey Gravy", "already ready to cook"],
-      "good": "Roger's 65i2 ask, one recipe already ready: Turkey Gravy is two steps that both know their ingredients, with prep 10 and cook 25 min. Code is unsure of its parts, so the model reads the groups and finds it one part; no step needs its uses read (every step is known), and both times are there. Nothing is held, and the answer says it is already ready to cook and what is so (2 of 2 steps know their ingredients, the times are there)."
+      "good": "Roger's 65i2 ask, one recipe already ready: Turkey Gravy is two steps that both know their ingredients, with prep 10 and cook 25 min. Two steps are too few to have parts, so code settles it as one part (no model asked, so the case can't flake on a model's reading); no step needs its uses read, and both times are there. Nothing is held, and the answer says it is already ready to cook and what is so. A part that failed is never \"already ready\": its answer says nothing was held and why, and this case fails."
     },
     {
       "id": "rc3",

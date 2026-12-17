@@ -145,8 +145,8 @@ export interface IntentRunOptions {
    */
   callsBefore?: number;
   /**
-   * **Tests only** (65i2): `readyToCook`'s stand-ins (its model steps), run
-   * with no model chosen. The `agent` kind's handler never passes it.
+   * **Tests only** (65i2): `readyToCook`'s stand-ins (its model steps), in
+   * place of the run's own calls. The `agent` kind's handler never passes it.
    */
   readyStandIn?: ReadyOptions;
   now?: Date;
@@ -303,6 +303,8 @@ export class IntentRun {
   /** 57b: the number of the running part's first call (`call_plan_<n>`). */
   private partFrom = 0;
   private readonly started = Date.now();
+  /** 65i2: a stop a task's model call met (`taskModel`, `afterTask`). */
+  private taskStop: unknown;
 
   constructor(options: IntentRunOptions) {
     this.options = options;
@@ -577,6 +579,70 @@ export class IntentRun {
     const cap = this.options.maxCostUsd;
     if (cap === undefined) return undefined;
     return Math.max(0, cap - (this.usage.costEstimateUsd ?? 0));
+  }
+
+  /**
+   * 65i2: the run's own model for a task's model steps (65i's ready parts):
+   * its config — on a local run the local model, never a separate task
+   * default — its signal (the wall time), and a call counted as the run's
+   * own (`count`: its usage, the live budget, the $1 cap), checked against
+   * the budgets before it runs. A stop it meets (a budget, a cancel, 62i's
+   * full GPU) is kept for `afterTask`, which the caller runs once the task
+   * returns: the task's own parts catch what they call.
+   */
+  taskModel(): {
+    config: LlmConfig;
+    chat: IntentChat;
+    signal: AbortSignal;
+    job: JobContext;
+  } {
+    const chat: IntentChat = async (request) => {
+      try {
+        this.check();
+        this.checkCost();
+        /* A local run's own context when the task's fits in it: one load. */
+        const numCtx =
+          this.numCtx && (request.numCtx ?? 0) <= this.numCtx
+            ? this.numCtx
+            : request.numCtx;
+        const answer = await this.chat({
+          ...request,
+          config: this.config,
+          ...(numCtx ? { numCtx } : {}),
+          signal: this.signal,
+          job: this.run,
+        });
+        this.count(
+          answer.promptTokens,
+          answer.outputTokens,
+          answer.durationMs ?? 0,
+        );
+        return answer;
+      } catch (error) {
+        const stop =
+          error instanceof IntentStop || error instanceof GpuFullError
+            ? error
+            : this.stopNow();
+        if (stop && !this.taskStop) this.taskStop = stop;
+        throw error;
+      }
+    };
+    return { config: this.config, chat, signal: this.signal, job: this.run };
+  }
+
+  /** 65i2: rethrow a stop a task's calls met, then check the budgets. */
+  afterTask(): void {
+    const stop = this.taskStop;
+    this.taskStop = undefined;
+    if (stop) throw stop;
+    this.check();
+    this.checkCost();
+  }
+
+  /** The run's budgets, before a step that may call the model (65i2). */
+  checkBudgets(): void {
+    this.check();
+    this.checkCost();
   }
 
   private checkCost(): void {
