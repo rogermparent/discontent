@@ -40,7 +40,7 @@ test.describe("Search — Select to a group", () => {
   }) => {
     await resetData("christmas-cookies");
     await initializeContentGit();
-    await openSearch(page, "linzer", /3 recipes/i);
+    await openSearch(page, "linzer", /^3 results/);
 
     /* The shown order is the order the group takes. */
     const names = await page
@@ -98,7 +98,7 @@ test.describe("Search — Select to a group", () => {
   }) => {
     await resetData("three-recipes-groups");
     await initializeContentGit();
-    await openSearch(page, "recipe", /3 recipes/i);
+    await openSearch(page, "recipe", /^3 results/);
     await toggle(page).click();
     await page.getByRole("button", { name: "Select all shown" }).click();
     await expect(bar(page)).toContainText("3 selected");
@@ -125,7 +125,7 @@ test.describe("Search — Select to a group", () => {
   }) => {
     await resetData("three-recipes-groups");
     await initializeContentGit();
-    await openSearch(page, "recipe", /3 recipes/i);
+    await openSearch(page, "recipe", /^3 results/);
     await toggle(page).click();
     await check(page, "First Recipe").click();
     await check(page, "Second Recipe").click();
@@ -161,7 +161,7 @@ test.describe("Search — Select to a group", () => {
     await page.goto("/search");
     await signIn(page);
     await page.goto("/search?q=recipe#select=first-recipe,second-recipe");
-    await expect(ticker(page)).toHaveText(/3 recipes/i, {
+    await expect(ticker(page)).toHaveText(/^3 results/, {
       timeout: SEARCH_TIMEOUT,
     });
     await expect(bar(page)).toContainText("2 selected");
@@ -169,7 +169,7 @@ test.describe("Search — Select to a group", () => {
 
     /* "first" still shows First Recipe; Second Recipe goes. */
     await searchFor(page, "first");
-    await expect(ticker(page)).toHaveText(/1 recipe/i, {
+    await expect(ticker(page)).toHaveText(/^1 result /, {
       timeout: SEARCH_TIMEOUT,
     });
     await expect(bar(page)).toContainText("1 selected");
@@ -191,7 +191,7 @@ test.describe("Search — Select to a group", () => {
   test("signed out, there is no Select", async ({ page, resetData }) => {
     await resetData("christmas-cookies");
     await page.goto("/search?q=linzer#select=linzer-cookies");
-    await expect(ticker(page)).toHaveText(/3 recipes/i, {
+    await expect(ticker(page)).toHaveText(/^3 results/, {
       timeout: SEARCH_TIMEOUT,
     });
     await expect(toggle(page)).toHaveCount(0);
@@ -204,7 +204,7 @@ test.describe("Search — Select to a group", () => {
     resetData,
   }) => {
     await resetData("christmas-cookies");
-    await openSearch(page, "linzer", /3 recipes/i);
+    await openSearch(page, "linzer", /^3 results/);
     await toggle(page).click();
     await check(page, "Linzer Cookies").click();
     await expect(bar(page)).toContainText("1 selected");
@@ -227,7 +227,7 @@ test.describe("Search — Select on a phone @mobile", () => {
     resetData,
   }) => {
     await resetData("christmas-cookies");
-    await openSearch(page, "linzer", /3 recipes/i);
+    await openSearch(page, "linzer", /^3 results/);
     const card = page
       .getByTestId("recipe-list")
       .locator("> li")
