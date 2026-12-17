@@ -39,6 +39,7 @@ import type {
 } from "../curation/importList";
 import type { FillResult } from "../curation/fillRecipe";
 import type { FillGroupsResult, GroupsDraft } from "../curation/fillGroups";
+import type { ReadyDraft, ReadyProposal } from "../curation/readyToCook";
 import type { LinkedScanResult } from "../curation/linkedImport";
 import type { FormLinkedMode } from "../curation/linkedMode";
 import type { NutritionBackfillResult } from "../curation/nutritionBackfill";
@@ -297,6 +298,22 @@ export type JobSpec =
       noClaude?: true;
     })
   /**
+   * 65i: "Get ready to cook" — groups (the card, else the recipe's own
+   * steps), step uses and the empty prep and cook times, proposed for the
+   * cook view. Over the stored recipe (`slug`, with the corpus: `recipes
+   * ready`, `POST /api/recipe/<slug>/ready`) or the lines a form holds
+   * (`draft`). Writes nothing.
+   */
+  | (Partial<CorpusSpec> & {
+      kind: "ready";
+      slug?: string;
+      draft?: ReadyDraft;
+      /** 61b: Auto, Local or Claude; unset, Settings' "AI model for other tasks". */
+      model?: ModelChoice;
+      /** 61b review (Db10): a read-scoped token asked — never the Claude API. */
+      noClaude?: true;
+    })
+  /**
    * The model looks for alternatives in a recipe's steps (46f): the edit
    * page's "Look for alternatives with the model". The steps as the form
    * holds them, as an outline (`choiceOutline`); one model call, nothing
@@ -431,6 +448,7 @@ export interface JobResults {
   agent: AgentJobResult;
   fill: FillResult;
   "fill-groups": FillGroupsResult;
+  ready: ReadyProposal;
   choices: DetectChoicesResult;
   grams: GramsModelResult;
   nutrition: NutritionModelResult;
@@ -739,6 +757,27 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
       job,
     );
   },
+  async ready(spec, { ctx, job }) {
+    const { readyToCook } = await import("../curation/readyToCook");
+    if (spec.draft) return readyToCook({ draft: spec.draft }, {}, job);
+    if (!spec.slug || !spec.contentDirectory) {
+      throw new Error("ready needs a draft, or a slug and its corpus.");
+    }
+    return readyToCook(
+      {
+        ctx: contextFor(
+          {
+            contentDirectory: spec.contentDirectory,
+            ...(spec.author ? { author: spec.author } : {}),
+          },
+          ctx,
+        ),
+        slug: spec.slug,
+      },
+      {},
+      job,
+    );
+  },
   async choices(spec, { job }) {
     const { detectChoices } = await import("../llm/detectChoices");
     return detectChoices(spec.name, spec.outline, { job });
@@ -992,6 +1031,10 @@ export function jobLabel(spec: JobSpec): string {
       return spec.slug
         ? `add groups to ${spec.slug} from its source`
         : `add groups from ${shortUrl(spec.draft?.url ?? "")}`;
+    case "ready":
+      return spec.slug
+        ? `get ${spec.slug} ready to cook`
+        : `get ${spec.draft?.name?.trim() || "a recipe"} ready to cook`;
     case "choices":
       return `look for alternatives in ${spec.slug}`;
     case "grams":
@@ -1225,6 +1268,13 @@ export function taskModelAsk(
         choice: spec.model,
         ...(spec.noClaude ? { noClaude: true } : {}),
       };
+    /* 65i: "Get ready to cook" is one of the other AI tasks, as a fill. */
+    case "ready":
+      return {
+        task: "fill",
+        choice: spec.model,
+        ...(spec.noClaude ? { noClaude: true } : {}),
+      };
     case "choices":
       return { task: "alternatives", choice: spec.model };
     case "grams":
@@ -1297,6 +1347,11 @@ async function withTaskModel<T>(
   /* 62n review 5: groups read from the page's card by code asked no
    * model, so the result names none. */
   if (spec.kind === "fill-groups" && !(result as FillGroupsResult).modelAsked) {
+    return result;
+  }
+  /* 65i: a proposal that asked no model (code's groups, nothing else to
+   * do) names none either. */
+  if (spec.kind === "ready" && !(result as ReadyProposal).modelAsked) {
     return result;
   }
   return result && typeof result === "object" && !Array.isArray(result)

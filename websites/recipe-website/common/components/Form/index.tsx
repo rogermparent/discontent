@@ -53,6 +53,7 @@ import {
   type FillMarks,
 } from "./fillMarks";
 import { GroupsMarkBar } from "./groupsMark";
+import { useReadyMark } from "./readyMark";
 
 /** A list section's count beside its heading, read live from the form. */
 function StepsCount() {
@@ -97,7 +98,6 @@ function EstimatedMarks({
   section: "recipe" | "times";
 }) {
   const form = useRecipeForm();
-  const basisId = useId();
   const values = useStore(form.store, (state) => state.values);
   const defaults = form.options.defaultValues;
   const shown = (fill?.estimated ?? []).filter(
@@ -109,11 +109,61 @@ function EstimatedMarks({
   );
   if (shown.length === 0 || !fill?.basis) return null;
   return (
+    <EstimateTapes
+      fields={shown}
+      basis={fill.basis}
+      model={fill.model}
+      testId={`fill-estimated-${section}`}
+    />
+  );
+}
+
+/**
+ * 65i: the times "Get ready to cook" estimated, laid in place — a tape per
+ * field while it still holds the estimate, as a fill's.
+ */
+function ReadyEstimatedMarks() {
+  const form = useRecipeForm();
+  const times = useReadyMark()?.times;
+  const prepTime = useStore(form.store, (state) => state.values.prepTime);
+  const cookTime = useStore(form.store, (state) => state.values.cookTime);
+  const values: Record<string, number | undefined> = { prepTime, cookTime };
+  if (!times) return null;
+  const shown = (Object.keys(times.values) as EstimateField[]).filter(
+    (field) =>
+      (field === "prepTime" || field === "cookTime") &&
+      values[field] === times.values[field],
+  );
+  if (shown.length === 0) return null;
+  return (
+    <EstimateTapes
+      fields={shown}
+      basis={times.basis}
+      model={times.model}
+      testId="ready-estimated-times"
+    />
+  );
+}
+
+/** One dashed tape per estimated field, its basis on hover and in text. */
+function EstimateTapes({
+  fields,
+  basis,
+  model,
+  testId,
+}: {
+  fields: readonly EstimateField[];
+  basis: string;
+  model?: string;
+  testId: string;
+}) {
+  const basisId = useId();
+  return (
     <div
       className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm"
-      data-testid={`fill-estimated-${section}`}
+      data-testid={testId}
     >
-      {shown.map((field) => (
+      {fields.map((field) => (
         <Tooltip key={field}>
           <TooltipTrigger asChild>
             <span
@@ -129,12 +179,12 @@ function EstimatedMarks({
               estimated · {FILL_FIELD_LABELS[field]}
             </span>
           </TooltipTrigger>
-          <TooltipContent>{fill.basis}</TooltipContent>
+          <TooltipContent>{basis}</TooltipContent>
         </Tooltip>
       ))}
       <p id={basisId} className="text-muted-foreground">
-        {fill.model ? `Estimated by ${fill.model}: ` : "Estimated: "}
-        {fill.basis}
+        {model ? `Estimated by ${model}: ` : "Estimated: "}
+        {basis}
       </p>
     </div>
   );
@@ -293,6 +343,8 @@ export default function RecipeFields({
   pictures?: PictureInputs;
 }) {
   const form = useRecipeForm();
+  /* 65i: "Get ready to cook"'s suggested uses, offered as a fill's are. */
+  const readyMark = useReadyMark();
   /* 58b: bumped when Add nutrition writes the yield. */
   const yieldVersion = useYieldVersion();
   // Read the live name reactively (drives the slug placeholder) without nesting
@@ -486,7 +538,7 @@ export default function RecipeFields({
           id="recipe-form-instructions"
           suggestedChoices={recipe?.suggestedChoices}
           suggestedBy={fill ? "suggested by the fill" : undefined}
-          suggestedUses={recipe?.suggestedUses}
+          suggestedUses={readyMark?.uses ?? recipe?.suggestedUses}
         />
         <Timelines />
       </FormSection>
@@ -547,6 +599,7 @@ export default function RecipeFields({
           fields={["prepTime", "cookTime", "totalTime"]}
           section="times"
         />
+        <ReadyEstimatedMarks />
       </FormSection>
       <FormSection
         id="source"

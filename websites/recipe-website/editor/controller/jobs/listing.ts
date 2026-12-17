@@ -38,6 +38,8 @@ export const JOB_KIND_NAMES = [
   "fill",
   /* 62n: "Add groups from the source" (the forms, `recipes fill --groups`). */
   "fill-groups",
+  /* 65i: "Get ready to cook" (the forms, `recipes ready`). */
+  "ready",
   /* 46f: the model looks for alternatives in a recipe's steps (the edit page). */
   "choices",
   /* 51f: grams for a recipe's lines asked of a model, one line at a time. */

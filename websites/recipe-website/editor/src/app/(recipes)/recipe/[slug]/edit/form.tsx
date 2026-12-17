@@ -47,10 +47,12 @@ import {
 } from "../../../../../../controller/actions";
 import FillFromSource, { type FillOutcome } from "./FillFromSource";
 import AddGroups from "../../../new-recipe/AddGroups";
+import ReadyToCook from "../../../new-recipe/ReadyToCook";
 import {
-  GroupsFormBridge,
-  GroupsMarkProvider,
-} from "recipe-website-common/components/Form/groupsMark";
+  ReadyFormBridge,
+  FormMarksProvider,
+} from "recipe-website-common/components/Form/readyMark";
+import { GroupsFormBridge } from "recipe-website-common/components/Form/groupsMark";
 import {
   hasHeadings,
   hasStepGroups,
@@ -570,8 +572,9 @@ export default function EditRecipeForm({
       : undefined;
 
   return (
-    /* 62n: the groups mark outlives the shell's remounts (a fill, a request). */
-    <GroupsMarkProvider>
+    /* 62n: the groups mark outlives the shell's remounts (a fill, a request);
+     * 65i's ready mark too. */
+    <FormMarksProvider>
       <RecipeFormFrame
         eyebrow={
           <>
@@ -622,10 +625,12 @@ export default function EditRecipeForm({
             model="the model set for other AI tasks"
           />
         ) : null}
+        {/* 65i: groups, step uses and times for the cook view, in one job. */}
+        <ReadyToCook />
         <ModelChoicesProvider value={modelChoices}>
           <GramsProvider value={gramsSurface}>
             {/* 51f review finding 2: the gram marks outlive the shell's
-              remounts (a fill, Edit with AI, an Undo of either). */}
+            remounts (a fill, Edit with AI, an Undo of either). */}
             <GramMarksProvider>
               {/* 58b: Add nutrition's marks and kept yield, above the shell too. */}
               <NutritionProvider surface={nutritionSurface}>
@@ -639,6 +644,7 @@ export default function EditRecipeForm({
                 >
                   <ValuesProbe readRef={readForm} />
                   <GroupsFormBridge />
+                  <ReadyFormBridge />
                   <UpdateRecipeFields
                     recipe={effectiveRecipe}
                     slug={effectiveSlug}
@@ -678,6 +684,6 @@ export default function EditRecipeForm({
           </GramsProvider>
         </ModelChoicesProvider>
       </RecipeFormFrame>
-    </GroupsMarkProvider>
+    </FormMarksProvider>
   );
 }

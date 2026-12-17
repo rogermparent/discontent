@@ -124,6 +124,7 @@ function KindIcon({ kind, className }: { kind: string; className?: string }) {
     kind === "agent" ||
     kind === "fill" ||
     kind === "fill-groups" ||
+    kind === "ready" ||
     kind === "choices" ||
     kind === "grams" ||
     kind === "nutrition" ||
