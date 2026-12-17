@@ -99,16 +99,19 @@ test.describe("A plan with one recipe twice, per variation (65k)", () => {
       .getByRole("list", { name: "Ingredients" })
       .getByRole("listitem")
       .first();
-    await expect(nutLine).toContainText("pistachios");
-    await expect(nutLine).not.toContainText("almonds");
+    /* The line itself, not the "show “almonds or pistachios”" control
+     * beside it, which names both sides. */
+    await expect(nutLine).toContainText("(65g) pistachios*");
+    await expect(nutLine).not.toContainText("(65g) almonds");
     /* "Show as written" takes the pick off again. */
     await nutLine.getByTestId("line-pick-as-written").click();
-    await expect(nutLine).toContainText("almonds or pistachios");
+    await expect(nutLine).toContainText("(65g) almonds or pistachios");
+    await expect(nutLine.getByTestId("line-pick-as-written")).toHaveCount(0);
     await expect(page).not.toHaveURL(/pick=/);
 
     await page.goto(`/recipe/${SLUG}?pick=almonds`);
-    await expect(nutLine).toContainText("almonds");
-    await expect(nutLine).not.toContainText("pistachios");
+    await expect(nutLine).toContainText("(65g) almonds*");
+    await expect(nutLine).not.toContainText("(65g) almonds or");
 
     /* The plan on the shopping list: each batch's own nut. */
     const added = await request.post("/api/shopping", {

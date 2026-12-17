@@ -1664,7 +1664,7 @@ describe("a recipe on a plan twice, told apart by its batch (65k)", () => {
       },
     ]);
     expect(changesOf(result)!.changes[0].words).toBe(
-      "Take Classic Linzer Cookies (pistachios) off the plan “Cookie Swap”",
+      "Take Classic Linzer Cookies (pistachios) (you said “pistachio linzers”) off the plan “Cookie Swap”",
     );
     /* Held, not written: both batches still there. */
     expect(

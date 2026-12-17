@@ -940,6 +940,8 @@ async function holdRemoval(
     }
   }
   const name = copy ? `${row.name} (${copy.called})` : row.name;
+  /* The batch's words were the ask's too: say them whole. */
+  const saidWords = copy && said ? asked : said;
   run.say(
     `${run.hold ? "Holding" : "Making"} the change: ${name} off “${plan.name}”.`,
   );
@@ -950,7 +952,7 @@ async function holdRemoval(
   });
   const change = changeOf(removed, {
     tool: "group_remove_item",
-    words: `Take ${name}${said ? ` (you said “${said}”)` : ""} off the plan “${plan.name}”`,
+    words: `Take ${name}${saidWords ? ` (you said “${saidWords}”)` : ""} off the plan “${plan.name}”`,
     items: [name],
     href: `/group/${plan.slug}`,
     hrefWords: "Open the plan",
