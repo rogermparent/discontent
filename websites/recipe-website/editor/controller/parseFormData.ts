@@ -1,3 +1,4 @@
+import type { IngredientFill } from "recipe-website-common/util/fills";
 import { ZodSafeParseResult, z } from "zod";
 import parseFormData from "@discontent/cms/forms/parseFormData";
 import checkboxSchema from "@discontent/cms/forms/schema/checkbox";
@@ -229,10 +230,12 @@ const ingredientsSchema = z
       }
       /* 45e: a heading's `choice` (a hidden input) ties it to an option. */
       const choice = textOf(row.choice).trim();
+      /* 65k2: a line's fill-ins, one hidden input of JSON. */
+      const fills = type === "heading" ? [] : readFormFills(row.fills);
       kept.push(
         type === "heading"
           ? { ingredient, type, ...(choice ? { choice } : {}) }
-          : { ingredient },
+          : { ingredient, ...(fills.length ? { fills } : {}) },
       );
     });
     return kept.length ? kept : undefined;
@@ -558,4 +561,35 @@ export default function parseRecipeFormData(
   formData: FormData,
 ): ZodSafeParseResult<ParsedRecipeFormData> {
   return parseFormData(formData, RecipeFormSchema);
+}
+
+/**
+ * 65k2: a line's fill-ins from the form's hidden JSON, each `{name,
+ * words}` kept as typed; anything unreadable is none. The seat's schema
+ * checks that the words stand in the line.
+ */
+function readFormFills(value: unknown): IngredientFill[] {
+  const text = textOf(value).trim();
+  if (!text) return [];
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((each): IngredientFill[] =>
+      each &&
+      typeof each === "object" &&
+      typeof (each as IngredientFill).name === "string" &&
+      typeof (each as IngredientFill).words === "string" &&
+      (each as IngredientFill).name.trim() &&
+      (each as IngredientFill).words.trim()
+        ? [
+            {
+              name: (each as IngredientFill).name.trim(),
+              words: (each as IngredientFill).words.trim(),
+            },
+          ]
+        : [],
+    );
+  } catch {
+    return [];
+  }
 }

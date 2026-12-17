@@ -23,6 +23,7 @@ import {
   offPath,
   pickOf,
   useChoices,
+  useFillStep,
 } from "../Choices";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import { VideoTime } from "./VideoTime";
@@ -115,6 +116,8 @@ function StepItem({
   const StepHeading = inGroup ? "h4" : "h3";
   /* 47j: "(Note 2)" a link to note 2, at render time only. */
   const noteCount = useContext(NoteCount);
+  /* 65k2: a plan row's fill-in, where its default's words stand. */
+  const fillStep = useFillStep();
   return (
     <li
       id={id}
@@ -138,7 +141,7 @@ function StepItem({
               its own item of this no-wrap row (sideways scroll on a phone). */}
           <span>
             <StepText
-              text={linkNoteRefs(text, noteCount)}
+              text={linkNoteRefs(fillStep(text), noteCount)}
               step={number}
               timerKey={timerKey}
               components={stepComponents}

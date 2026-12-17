@@ -200,7 +200,11 @@ describe("a plan row's variation", () => {
       itemVariationView(choices, {
         variation: { picks: { [NUTS]: "pistachios" } },
       }),
-    ).toEqual({ label: "pistachios", param: "pistachios" });
+    ).toEqual({
+      label: "pistachios",
+      param: "pistachios",
+      query: "pick=pistachios",
+    });
   });
 
   it("a pick the recipe no longer has: as written, and said", () => {

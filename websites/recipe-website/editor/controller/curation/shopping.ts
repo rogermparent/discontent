@@ -1065,6 +1065,8 @@ async function itemsFor(
   expansion: Expansion,
   via?: string[],
   picks?: Picks,
+  /** 65k2: a plan row's (or the page's) fill-ins. */
+  fills?: Record<string, string>,
 ): Promise<ShoppingItem[]> {
   const { lines, warnings } = await expandRecipeLines(slug, recipe, {
     readRecipe: expansion.readRecipe,
@@ -1072,13 +1074,14 @@ async function itemsFor(
     scale: scale ?? undefined,
     cache: expansion.cache,
     picks,
+    fills,
   });
   for (const warning of warnings) {
     if (!expansion.warnings.includes(warning)) {
       expansion.warnings.push(warning);
     }
   }
-  return lines.map(({ text, line, optional, factor, for: path, pick }) =>
+  return lines.map(({ text, line, optional, factor, for: path, pick, fill }) =>
     canonicalShoppingItem({
       id: newId(),
       text,
@@ -1091,6 +1094,8 @@ async function itemsFor(
       for: path,
       /* 65k: a line on one side of its "X or Y" (only the recipe's own). */
       pick: path.length === 0 ? pick : undefined,
+      /* 65k2: a filled line, so a refresh reads it filled again. */
+      fills: path.length === 0 ? fill : undefined,
     }),
   );
 }
@@ -1190,6 +1195,7 @@ async function collectAdd(
       expansion,
       undefined,
       input.picks,
+      input.fills,
     );
     if (added.length === 0) {
       warnings.push(`${recipe.name} has no ingredient lines.`);
@@ -1234,6 +1240,8 @@ async function collectAdd(
           walked.via,
           /* 65k: the row's own variation (a pick it lacks reads as written). */
           walked.picks,
+          /* 65k2: and its fill-ins: apricot jam for the apricot batch. */
+          walked.fills,
         )),
       );
     }

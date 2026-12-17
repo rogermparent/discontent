@@ -14,6 +14,11 @@
  * `Recipe` has an index signature — so a silently accepted `tag:` or
  * `ingredents:` would be written verbatim into `recipe.json` and never noticed.
  */
+import {
+  FILL_COUNT_MAX,
+  FILL_VALUE_MAX,
+  findWords,
+} from "recipe-website-common/util/fills";
 import { createIngredient } from "recipe-website-common/util/parseIngredients";
 import {
   DRINK_METHODS,
@@ -95,17 +100,47 @@ export const EpochSchema = z.union([
  */
 const ChoiceLabelSchema = z.string().trim().min(1).max(80);
 
+/**
+ * A line's fill-in (65k2): a named blank, by the default words the line
+ * has ("jam", "raspberry"), which a plan row fills in.
+ */
+export const IngredientFillSchema = z.strictObject({
+  name: z.string().trim().min(1, "A fill-in needs a name").max(40),
+  words: z
+    .string()
+    .trim()
+    .min(1, "A fill-in needs the words it stands for")
+    .max(FILL_VALUE_MAX),
+});
+
 const IngredientObjectSchema = z
   .strictObject({
     ingredient: z.string(),
     type: z.literal("heading").optional(),
     /** Ties a heading's lines to the option it names (45e). */
     choice: ChoiceLabelSchema.optional(),
+    /** 65k2: the line's fill-ins. */
+    fills: z.array(IngredientFillSchema).max(FILL_COUNT_MAX).optional(),
   })
   .refine((line) => line.choice === undefined || line.type === "heading", {
     message: '`choice` goes on a heading (`type: "heading"`)',
     path: ["choice"],
-  });
+  })
+  .refine((line) => !line.fills?.length || line.type !== "heading", {
+    message: "A heading has no fill-ins",
+    path: ["fills"],
+  })
+  .refine(
+    (line) =>
+      (line.fills ?? []).every(
+        (fill) => findWords(line.ingredient, fill.words) >= 0,
+      ),
+    {
+      message:
+        "A fill-in's words must stand in its line, as words of their own",
+      path: ["fills"],
+    },
+  );
 
 /** A line of ingredients is either prose or an already-shaped `Ingredient`. */
 export const IngredientInputSchema = z.union([
@@ -518,6 +553,18 @@ const PICK_TEXT_MAX = 200;
 export const VARIATION_PICKS_MAX = 20;
 
 export const ItemVariationSchema = z.strictObject({
+  /** 65k2: fill-in key → this row's value (`{jam: "apricot"}`). */
+  fills: z
+    .record(
+      z.string().trim().min(1).max(PICK_TEXT_MAX),
+      z.string().trim().max(FILL_VALUE_MAX),
+    )
+    .refine((fills) => Object.keys(fills).length <= FILL_COUNT_MAX, {
+      message: `A row fills at most ${FILL_COUNT_MAX} blanks`,
+    })
+    .optional(),
+  /** 65k2: the batch's own name ("almond + raspberry"), when typed. */
+  label: z.string().trim().max(80).optional(),
   picks: z
     .union([
       z.string().trim().min(1, "`picks` names an option").max(PICK_TEXT_MAX),
@@ -950,6 +997,11 @@ export const ShoppingAddSchema = z
     picks: z
       .record(z.string().min(1).max(200), z.string().min(1).max(200))
       .optional(),
+    /* 65k2: the page's fill-ins, from a plan's link. */
+    fills: z
+      .record(z.string().min(1).max(200), z.string().max(FILL_VALUE_MAX))
+      .refine((fills) => Object.keys(fills).length <= FILL_COUNT_MAX)
+      .optional(),
     items: z.array(ShoppingTextSchema).min(1).max(200).optional(),
     /* 50d: the list to add to. */
     list: ShoppingListRefSchema.optional(),
@@ -967,6 +1019,10 @@ export const ShoppingAddSchema = z
   .refine((data) => !(data.picks && data.recipe === undefined), {
     message: "`picks` applies to a `recipe` only",
     path: ["picks"],
+  })
+  .refine((data) => !(data.fills && data.recipe === undefined), {
+    message: "`fills` applies to a `recipe` only",
+    path: ["fills"],
   })
   .refine((data) => !(data.items && data.scale !== undefined), {
     message: "`scale` applies to a `recipe` or a `group`, not to `items`",

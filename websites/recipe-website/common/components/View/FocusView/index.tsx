@@ -27,7 +27,7 @@ import { DrinkSpecBar } from "../DrinkSpec";
 import { MultiplierInput } from "../Multiplier";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import { StepText, TimerAnnouncer, TimerTray } from "../Timers";
-import { ChoicePicker, useChoices } from "../Choices";
+import { ChoicePicker, useChoices, useFillStep } from "../Choices";
 import { useScreenWakeLock } from "../WakeLock";
 import {
   cookPicks,
@@ -280,7 +280,13 @@ function FocusOverlay({
     [choices, pagePicks],
   );
   const variant = hasChoices(choices) ? pathKey(choices, picks) : undefined;
-  const path = useMemo(() => shownPath(choices, picks), [choices, picks]);
+  /* 65k2: a plan row's fill-ins, in the lines and the steps. */
+  const fills = context?.fills;
+  const fillStep = useFillStep();
+  const path = useMemo(
+    () => shownPath(choices, picks, fills),
+    [choices, picks, fills],
+  );
   /* 65k: a picked side of an "X or Y" line reads alone here too. */
   const pathLines = useMemo(
     () => pathIngredients(ingredients, path),
@@ -561,7 +567,7 @@ function FocusOverlay({
                   <span className="block font-semibold">{step.name}</span>
                 )}
                 <StepText
-                  text={step.text}
+                  text={fillStep(step.text)}
                   step={current + 1}
                   timerKey={step.timerKey}
                   components={markdownComponents}
@@ -659,7 +665,7 @@ function FocusOverlay({
                             </span>
                           )}
                           <StepText
-                            text={each.text}
+                            text={fillStep(each.text)}
                             step={i + 1}
                             timerKey={each.timerKey}
                             components={markdownComponents}

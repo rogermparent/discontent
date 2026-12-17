@@ -42,6 +42,22 @@ import { VariationFields } from "./Variation";
 const noSubscription = () => () => {};
 
 /**
+ * 65k/65k2: a row's variation with `patch` in, every empty part dropped —
+ * `undefined` when nothing is left (the row cooks the recipe as written).
+ */
+function withVariation(
+  current: GroupItem["variation"],
+  patch: NonNullable<GroupItem["variation"]>,
+): GroupItem["variation"] {
+  const next = { ...current, ...patch };
+  const out: NonNullable<GroupItem["variation"]> = {};
+  if (next.picks && Object.keys(next.picks).length > 0) out.picks = next.picks;
+  if (next.fills && Object.keys(next.fills).length > 0) out.fills = next.fills;
+  if (next.label) out.label = next.label;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
  * 51 (Dg4): "Upcoming: Thanksgiving · Thu 26 Nov" — one line of one-click
  * tag chips under the tags field, for the holidays coming up on *this
  * browser's* calendar (the server cannot know it; the form is not static).
@@ -429,8 +445,19 @@ export default function GroupFields({
                 picks={row.variation?.picks ?? {}}
                 onPicks={(picks) =>
                   updateRow(row.id, {
-                    variation:
-                      Object.keys(picks).length > 0 ? { picks } : undefined,
+                    variation: withVariation(row.variation, { picks }),
+                  })
+                }
+                fills={row.variation?.fills ?? {}}
+                onFills={(fills) =>
+                  updateRow(row.id, {
+                    variation: withVariation(row.variation, { fills }),
+                  })
+                }
+                label={row.variation?.label ?? ""}
+                onLabel={(label) =>
+                  updateRow(row.id, {
+                    variation: withVariation(row.variation, { label }),
                   })
                 }
                 onSplit={(variation) =>

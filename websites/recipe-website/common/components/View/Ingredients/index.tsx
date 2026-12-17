@@ -46,7 +46,12 @@ export function IngredientItem({
    * 65k: an "X or Y" line shown on one side (a plan row's pick): the
    * choice as written, and the way back to it.
    */
-  picked?: { label: string; onAsWritten: () => void };
+  picked?: {
+    label: string;
+    onAsWritten: () => void;
+    /** 65k2: a plan row's fill-in rather than a picked side. */
+    fromPlan?: boolean;
+  };
 }) {
   // If the ingredient is a heading, render it as such
   if (type === "heading") {
@@ -86,7 +91,9 @@ export function IngredientItem({
         {picked && (
           <button
             type="button"
-            data-testid="line-pick-as-written"
+            data-testid={
+              picked.fromPlan ? "line-fill-as-written" : "line-pick-as-written"
+            }
             className="shrink-0 rounded-sm text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground print:hidden"
             onClick={(event) => {
               /* Inside the line's label: don't tick its box as well. */
@@ -94,7 +101,7 @@ export function IngredientItem({
               picked.onAsWritten();
             }}
           >
-            picked · show “{picked.label}”
+            {`${picked.fromPlan ? "from the plan" : "picked"} · show “${picked.label}”`}
           </button>
         )}
         {line !== undefined ? <GramsEstimate line={line} /> : null}
@@ -196,6 +203,18 @@ export function Ingredients({
   const pathLines = pathIngredients(ingredients ?? [], context?.path);
   const pickedAt = (line: number) => {
     if (!context || context.path.texts?.[line] === undefined) return undefined;
+    /* 65k2: a line a plan row filled in: the default, and the way back. */
+    if (context.path.filled?.includes(line)) {
+      const defaults = (context.choices.fills ?? [])
+        .filter((def) => context.fills[def.key])
+        .flatMap((def) => def.lines.filter((each) => each.line === line))
+        .map((each) => each.words);
+      return {
+        label: defaults.join(", "),
+        fromPlan: true,
+        onAsWritten: context.clearFills,
+      };
+    }
     const choice = context.choices.lines?.find((each) =>
       each.lines.some((at) => at.line === line),
     );

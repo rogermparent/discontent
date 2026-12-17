@@ -1237,7 +1237,9 @@ export function recipeToolDefinitions(
         "the recipe scaled. A recipe item may take `variation: {picks}` — which option " +
         'of a choice set or side of an "X or Y" line it cooks, as the recipe page\'s ' +
         '`?pick=` ("pistachios") or an object ({"almonds-or-pistachios": "pistachios"}); ' +
-        "the same recipe may be listed twice with different picks. This replaces what " +
+        "the same recipe may be listed twice with different picks. `variation.fills` " +
+        '({"jam": "apricot"}) fills a recipe\'s fill-ins, and `variation.label` names the ' +
+        "batch. This replaces what " +
         "is there; use group_add_item to append.",
       inputSchema: z.strictObject({
         group: Slug,
@@ -1260,7 +1262,8 @@ export function recipeToolDefinitions(
         'take a `scale`, a positive multiplier like "2", "1/2" or "1.5" (a double batch ' +
         "for the week): the group page badges it and links to the recipe scaled. A recipe " +
         "row may take `variation: {picks}`, the option or side it cooks, as the recipe " +
-        'page\'s `?pick=` ("pistachios") or an object; a pick the recipe lacks is refused. Name ' +
+        'page\'s `?pick=` ("pistachios") or an object, with `fills` for its fill-ins ' +
+        '({"jam": "apricot"}) and a `label`; a pick or fill-in the recipe lacks is refused. Name ' +
         "exactly one of `recipe` and `subgroup`. `force` allows a slug that names nothing yet; nothing " +
         "allows a cycle (group_cycle). Renaming or deleting a sub-group later leaves " +
         "this row pointing at the old slug, and the page says so. A whole-day plan's " +

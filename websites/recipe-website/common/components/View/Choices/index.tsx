@@ -37,6 +37,12 @@ import {
   type ShownPath,
 } from "../../../util/alternatives";
 import { formatDurationLong } from "../../../util/formatDuration";
+import {
+  applyStepFills,
+  FILL_PARAM,
+  parseFillParams,
+  type Fills,
+} from "../../../util/fills";
 
 /**
  * The reader's pick among a recipe's alternatives (45e, G3), shared by every
@@ -65,6 +71,13 @@ interface ChoicesValue {
    * line as written again).
    */
   choose: (setKey: string, option: string) => void;
+  /**
+   * 65k2: a plan row's fill-ins (`?fill=jam:apricot`), from the link only —
+   * never remembered: the recipe as written is what a plain visit shows.
+   */
+  fills: Fills;
+  /** Put every filled line back as written (and the address with it). */
+  clearFills: () => void;
 }
 
 const ChoicesContext = createContext<ChoicesValue | undefined>(undefined);
@@ -92,8 +105,11 @@ const noSubscription = () => () => {};
 function devicePickSnapshot(slug: string): string {
   let linked: string | null = null;
   let stored: string | null = null;
+  let filled: string[] = [];
   try {
-    linked = new URLSearchParams(window.location.search).get(PICK_PARAM);
+    const search = new URLSearchParams(window.location.search);
+    linked = search.get(PICK_PARAM);
+    filled = search.getAll(FILL_PARAM);
   } catch {
     /* No address to read. */
   }
@@ -102,7 +118,14 @@ function devicePickSnapshot(slug: string): string {
   } catch {
     /* Blocked storage: nothing remembered. */
   }
-  return JSON.stringify([linked, stored]);
+  return JSON.stringify([linked, stored, filled]);
+}
+
+/** 65k2: the link's fill-ins, as the recipe has them. */
+function readSnapshotFills(snapshot: string, choices: Choices): Fills {
+  if (!snapshot || !choices.fills?.length) return {};
+  const [, , filled] = JSON.parse(snapshot) as [unknown, unknown, string[]];
+  return parseFillParams(filled ?? [], choices.fills);
 }
 
 /** The link's pick when it names one, else the remembered one. */
@@ -111,6 +134,7 @@ function readSnapshot(snapshot: string, choices: Choices): Picks {
   const [linked, stored] = JSON.parse(snapshot) as [
     string | null,
     string | null,
+    string[],
   ];
   const fromLink = parsePickParam(linked, choices);
   if (Object.keys(fromLink).length > 0) return fromLink;
@@ -142,7 +166,7 @@ export function ChoicesProvider({
   children: ReactNode;
 }) {
   /* 65k: an "X or Y" line a plan row picked a side of counts too. */
-  const active = hasVariations(choices);
+  const active = hasVariations(choices) || (choices.fills?.length ?? 0) > 0;
   /*
    * After hydration (U1): the link's pick, else the remembered one, read as
    * an external store whose server snapshot is "" — so the server and the
@@ -159,6 +183,23 @@ export function ChoicesProvider({
     () => chosen ?? (active ? readSnapshot(external, choices) : {}),
     [active, chosen, choices, external],
   );
+  const [fillsCleared, setFillsCleared] = useState(false);
+  const fills = useMemo(
+    () => (fillsCleared ? {} : readSnapshotFills(external, choices)),
+    [choices, external, fillsCleared],
+  );
+  const clearFills = useCallback(() => {
+    setFillsCleared(true);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete(FILL_PARAM);
+      if (url.href !== window.location.href) {
+        window.history.replaceState(window.history.state, "", url);
+      }
+    } catch {
+      /* The lines read as written all the same. */
+    }
+  }, []);
 
   const choose = useCallback(
     (setKey: string, option: string) => {
@@ -172,12 +213,37 @@ export function ChoicesProvider({
   );
 
   const value = useMemo<ChoicesValue>(
-    () => ({ choices, picks, path: shownPath(choices, picks), choose }),
-    [choices, picks, choose],
+    () => ({
+      choices,
+      picks,
+      path: shownPath(choices, picks, fills),
+      choose,
+      fills,
+      clearFills,
+    }),
+    [choices, picks, choose, fills, clearFills],
   );
 
   return (
     <ChoicesContext.Provider value={value}>{children}</ChoicesContext.Provider>
+  );
+}
+
+/**
+ * 65k2: a step's text with a plan row's fill-ins in — only where a
+ * fill's default stands word for word (Dk2-2). Outside a recipe view, or
+ * with nothing filled, the text as written.
+ */
+export function useFillStep(): (text: string) => string {
+  const context = useChoices();
+  const defs = context?.choices.fills;
+  const fills = context?.fills;
+  return useCallback(
+    (text: string) =>
+      defs?.length && fills && Object.keys(fills).length > 0
+        ? applyStepFills(text, defs, fills)
+        : text,
+    [defs, fills],
   );
 }
 

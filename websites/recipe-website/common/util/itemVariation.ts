@@ -11,7 +11,19 @@
  * light enough for the browser.
  */
 import type { GroupItem } from "../controller/types";
-import { formatPickParam, type Choices, type Picks } from "./alternatives";
+import {
+  formatPickParam,
+  PICK_PARAM,
+  type Choices,
+  type Picks,
+} from "./alternatives";
+import {
+  cleanFillValue,
+  FILL_PARAM,
+  formatFillParams,
+  type FillDef,
+  type Fills,
+} from "./fills";
 
 /** One thing a row can pick, as the form and the readers list it. */
 export interface VariationView {
@@ -83,12 +95,74 @@ export function staleLabel(part: string): string {
   return slug.replace(/-/g, " ");
 }
 
+/** 65k2: a fill-in as the form lists it. */
+export interface FillView {
+  key: string;
+  name: string;
+  /** The line's own words: the field's placeholder. */
+  default: string;
+}
+
+/** The recipe's fill-ins, for the form. */
+export function fillsOf(choices: Choices): FillView[] {
+  return (choices.fills ?? []).map((def) => ({
+    key: def.key,
+    name: def.name,
+    default: def.default,
+  }));
+}
+
+/**
+ * A row's fills against the recipe (65k2): the ones it has, cleaned (a
+ * value equal to the default is none), and the keys it no longer has.
+ */
+export function checkFills(
+  defs: readonly Pick<FillDef, "key" | "default">[],
+  fills: Fills | undefined,
+): { known: Fills; stale: string[] } {
+  const known: Fills = {};
+  const stale: string[] = [];
+  for (const [key, raw] of Object.entries(fills ?? {})) {
+    const value = cleanFillValue(raw);
+    if (!value) continue;
+    const def = defs.find((each) => each.key === key);
+    if (!def) stale.push(key);
+    else if (value !== def.default) known[key] = value;
+  }
+  return { known, stale };
+}
+
+/**
+ * The batch's name by default (65k2): its picks' and fills' words, in the
+ * recipe's order, joined — "almonds + apricot". Roger's "almond +
+ * raspberry" is a typed `variation.label`.
+ */
+export function defaultVariationLabel(
+  choices: Choices,
+  variation: GroupItem["variation"],
+): string {
+  const variations = variationsOf(choices);
+  const { known } = checkPicks(variations, variation?.picks);
+  const fills = checkFills(choices.fills ?? [], variation?.fills).known;
+  return [
+    ...pickedLabels(variations, known),
+    ...(choices.fills ?? []).flatMap((def) =>
+      fills[def.key] ? [fills[def.key]] : [],
+    ),
+  ].join(" + ");
+}
+
 /** What a plan row shows and links with, for its variation. */
 export interface ItemVariationView {
-  /** "pistachios", "Bagels · light brown sugar". */
+  /** "pistachios", "almond + raspberry". */
   label?: string;
   /** The `?pick=` value that opens the recipe on it. */
   param?: string;
+  /**
+   * 65k2: the whole query for it — `pick=…&fill=jam%3Aapricot` — encoded,
+   * each fill capped (`FILL_VALUE_MAX`).
+   */
+  query?: string;
   /**
    * The picks the recipe no longer has, as words — the row reads the
    * recipe as written for them and says so.
@@ -101,16 +175,38 @@ export function itemVariationView(
   choices: Choices,
   item: Pick<GroupItem, "variation">,
 ): ItemVariationView | undefined {
-  const picks = item.variation?.picks;
-  if (!picks || Object.keys(picks).length === 0) return undefined;
+  const variation = item.variation;
+  const picks = variation?.picks ?? {};
+  const fills = variation?.fills ?? {};
+  if (
+    Object.keys(picks).length === 0 &&
+    Object.keys(fills).length === 0 &&
+    !variation?.label
+  ) {
+    return undefined;
+  }
   const variations = variationsOf(choices);
   const { known, stale } = checkPicks(variations, picks);
-  const labels = pickedLabels(variations, known);
+  const filled = checkFills(choices.fills ?? [], fills);
   const param = formatPickParam(choices, known);
+  const label =
+    variation?.label?.trim() ||
+    defaultVariationLabel(choices, { picks: known, fills: filled.known });
+  const query = [
+    ...(param ? [`${PICK_PARAM}=${encodeURIComponent(param)}`] : []),
+    ...formatFillParams(filled.known).map(
+      (each) => `${FILL_PARAM}=${encodeURIComponent(each)}`,
+    ),
+  ].join("&");
+  const staleWords = [
+    ...stale.map(staleLabel),
+    ...filled.stale.map((key) => key.replace(/-/g, " ")),
+  ];
   const view: ItemVariationView = {
-    ...(labels.length > 0 ? { label: labels.join(" · ") } : {}),
+    ...(label ? { label } : {}),
     ...(param ? { param } : {}),
-    ...(stale.length > 0 ? { stale: stale.map(staleLabel) } : {}),
+    ...(query ? { query } : {}),
+    ...(staleWords.length > 0 ? { stale: staleWords } : {}),
   };
   return Object.keys(view).length > 0 ? view : undefined;
 }
@@ -126,12 +222,15 @@ export function splitByVariation(
   variation: VariationView,
 ): GroupItem[] {
   if (item.recipe === undefined) return [item];
+  /* 65k2: a typed batch name was the row's; each new row names itself. */
+  const { label: _label, ...kept } = item.variation ?? {};
+  void _label;
   return variation.options.map((option, index) => {
     const { cook, ...rest } = item;
     return {
       ...(index === 0 && cook !== undefined ? { ...rest, cook } : rest),
       variation: {
-        ...item.variation,
+        ...kept,
         picks: { ...item.variation?.picks, [variation.key]: option.slug },
       },
     } as GroupItem;
@@ -155,4 +254,31 @@ export function parseItemPicks(value: string | undefined): Picks {
     out[part.slice(0, colon).trim()] = part.slice(colon + 1).trim();
   }
   return out;
+}
+
+/** 65k2: a row's fills as one form value (JSON); "" for none. */
+export function formatItemFills(fills: Fills | undefined): string {
+  const kept = Object.fromEntries(
+    Object.entries(fills ?? {}).filter(([, value]) => cleanFillValue(value)),
+  );
+  return Object.keys(kept).length > 0 ? JSON.stringify(kept) : "";
+}
+
+/** The form value back: string values only, cleaned; anything else none. */
+export function parseItemFills(value: string | undefined): Fills {
+  if (!value?.trim()) return {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const out: Fills = {};
+    for (const [key, raw] of Object.entries(parsed)) {
+      const clean = typeof raw === "string" ? cleanFillValue(raw) : "";
+      if (key && clean) out[key] = clean;
+    }
+    return out;
+  } catch {
+    return {};
+  }
 }
