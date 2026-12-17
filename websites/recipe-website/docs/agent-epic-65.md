@@ -13,7 +13,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** code closed 2026-12-17: 65a–65k2 and 65i2 all merged (PRs #37–#41 from Roger's answers on the 63, 60 and 61 confirm pages, then #43–#52 from his later asks, the w03 rerun's misses and the phone app; main `b12e4bac` after #52). Owed: the w03 rerun of rc, rc2, rc3, q, q2, r, s, t and k2 on Claude (in progress), a qwen w03 run in a GPU window, Roger's confirm answers, the Pi deploy and the workstation update (Roger's).
+**Now:** code closed 2026-12-17: 65a–65k2 and 65i2 all merged (PRs #37–#41 from Roger's answers on the 63, 60 and 61 confirm pages, then #43–#52 from his later asks, the w03 rerun's misses and the phone app; main `b12e4bac` after #52). Owed: a qwen w03 run in a GPU window, Roger's confirm answers, the Pi deploy and the workstation update (Roger's).
 
 ## Context
 
@@ -560,10 +560,22 @@ Run by the orchestrator on Claude only (claude-sonnet-5; the online search on cl
   - **k 0/2** (the search environment, not code).
 - **Pass 2,** after 65g (#44, main `7b5e2299`), y, z16 and k2 three times each: z16 3/3 and k2 3/3 ($0.56 in all); **y 0/3, all scorer**: "Buttermilk Aebleskivers" counted as a version. Fixed in 65g2 (#45), which re-scores the saved runs at 3/3.
 - Case y was not re-run live after 65g2; the three saved runs score 3/3 with the fixed scorer.
+- **Pass 3,** on main `b12e4bac` (after 65k and 65i2), cases rc, rc2, rc3, q, q2, r, s, t and k2, two runs each, on a scratch clone of the content at `064518e7`: **18 of 18 runs passed**, $0.44 in all, at most $0.097 for one run. rc2, q, q2 and r ran with no model call ($0).
+
+| Case | Passed | Median | Cost   |
+| ---- | ------ | ------ | ------ |
+| rc   | 2/2    | 3.7 s  | $0.017 |
+| rc2  | 2/2    | 0.0 s  | $0     |
+| rc3  | 2/2    | 12 s   | $0.048 |
+| q    | 2/2    | 0.0 s  | $0     |
+| q2   | 2/2    | 0.0 s  | $0     |
+| r    | 2/2    | 0.0 s  | $0     |
+| s    | 2/2    | 25 s   | $0.192 |
+| t    | 2/2    | 11 s   | $0.080 |
+| k2   | 2/2    | 36 s   | $0.107 |
 
 ## What's owed
 
-- **The w03 rerun of rc, rc2, rc3, q, q2, r, s, t and k2 on Claude** (in progress; results go under the w03 section).
 - **A qwen w03 run in a GPU window** (the lane never paused, and never beside it).
 - **Roger's confirm answers** for 65h–65k2 (h01–h06, i01–i12, i2-01–i2-08, j01–j06, k01–k05, k2-01–k2-04).
 - **Case y live after 65g2** (re-scored, not re-run), and cases z14 and z15 on a real model beyond pass 1.
