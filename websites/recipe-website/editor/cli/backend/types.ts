@@ -553,7 +553,12 @@ export interface CuratorBackend {
       from?: string;
     },
   ): Promise<GroupWriteResult>;
-  removeGroupItem(group: string, ref: GroupItemRef): Promise<GroupWriteResult>;
+  removeGroupItem(
+    group: string,
+    ref: GroupItemRef,
+    /** 65k: only the rows of the recipe picking this. */
+    options?: { variation?: { picks?: Record<string, string> | string } },
+  ): Promise<GroupWriteResult>;
   setGroupItems(
     group: string,
     items: unknown,

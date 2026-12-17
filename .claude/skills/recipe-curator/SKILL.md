@@ -766,6 +766,12 @@ item nests one plan inside another (`group_add_item {"group": "<parent>",
 
 <!-- /claude-condensed-cut -->
 
+<!-- claude-code-only -->
+
+A recipe may sit on a plan more than once, one batch per variation (65k): an item's `variation: {picks}` names a `choice` set's option or an "X or Y" line's side (`{"almonds-or-pistachios": "pistachios"}`, or the `?pick=` text `"pistachios"`), and `group_remove_item` with that `variation` takes off only that batch.
+
+<!-- /claude-code-only -->
+
 ```json
 feature {"term": "christmas-cookies", "slug": "christmas-cookies-strip"}
 ```

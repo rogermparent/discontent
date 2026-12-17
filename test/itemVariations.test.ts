@@ -48,13 +48,18 @@ import {
   addItem,
   createGroup,
   getGroup,
+  removeItem,
   setItems,
 } from "../websites/recipe-website/editor/controller/curation/groups";
 import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
 import {
   addToShopping,
   readShoppingView,
+  refreshShopping,
 } from "../websites/recipe-website/editor/controller/curation/shopping";
+import { tickKeys } from "recipe-website-common/util/planPage";
+import { dishKey } from "recipe-website-common/util/planDayView";
+import { ItemVariationSchema } from "../websites/recipe-website/editor/controller/curation/schema";
 import { LINZER_INGREDIENTS, linzerRecipe } from "./fixtures/linzer";
 
 const NUTS = "almonds-or-pistachios";
@@ -81,17 +86,26 @@ describe('readOrLine: an "X or Y" line, each side alone', () => {
   });
 
   it("a one-word side borrows the other's noun, as the parser does", () => {
-    const sugar = readOrLine(LINZER_INGREDIENTS[1]);
-    expect(sugar?.sides.map((side) => side.label)).toEqual([
-      "light brown sugar",
-      "dark brown sugar",
-    ]);
-    expect(sugar?.sides[1].text).toBe(
-      '<Multiplyable baseNumber="1/3" /> cup (<Multiplyable baseNumber="67" />g) packed dark brown sugar',
-    );
     expect(
       readOrLine("1 cup lemon or lime juice")?.sides.map((s) => s.text),
     ).toEqual(["1 cup lemon juice", "1 cup lime juice"]);
+    /* 65k review: the noun after the right side, and its modifier before. */
+    expect(
+      readOrLine("1 cup shredded mozzarella or provolone cheese")?.sides.map(
+        (s) => s.text,
+      ),
+    ).toEqual([
+      "1 cup shredded mozzarella cheese",
+      "1 cup shredded provolone cheese",
+    ]);
+    expect(
+      readOrLine("1 lb ground beef or turkey")?.sides.map((s) => s.text),
+    ).toEqual(["1 lb ground beef", "1 lb ground turkey"]);
+    expect(
+      readOrLine("1/2 cup sour cream or plain yogurt")?.sides.map(
+        (s) => s.text,
+      ),
+    ).toEqual(["1/2 cup sour cream", "1/2 cup plain yogurt"]);
   });
 
   it("a two-word side stays whole, and a remark after it stays on both", () => {
@@ -106,6 +120,12 @@ describe('readOrLine: an "X or Y" line, each side alone', () => {
       "1 cup chopped walnuts, toasted",
       "1 cup chopped pecans, toasted",
     ]);
+    /* 65k review: a further "(or hazelnuts)" is neither side's. */
+    expect(
+      readOrLine(
+        "2/3 cup almonds or pistachios, toasted (or hazelnuts)",
+      )?.sides.map((s) => s.text),
+    ).toEqual(["2/3 cup almonds, toasted", "2/3 cup pistachios, toasted"]);
     /* The jam line: "such as raspberry or apricot" is the remark's. */
     expect(readOrLine(LINZER_INGREDIENTS[10])?.key).toBe("jam-or-preserves");
   });
@@ -119,6 +139,10 @@ describe('readOrLine: an "X or Y" line, each side alone', () => {
       "1 cup heavy cream (or half and half)",
       "OR: 1 cup milk plus 1 tbsp vinegar",
       "1 cup or can of tomatoes",
+      /* 65k review: one food, only how it comes differs. */
+      LINZER_INGREDIENTS[1],
+      "1 cup sweetened or unsweetened coconut",
+      "2 cups cooked or canned chickpeas",
     ]) {
       expect(readOrLine(line), line).toBeUndefined();
     }
@@ -128,11 +152,7 @@ describe('readOrLine: an "X or Y" line, each side alone', () => {
     const recipe = linzerRecipe();
     expect(readChoices(recipe).lines).toBeUndefined();
     const lines = readVariations(recipe).lines ?? [];
-    expect(lines.map((line) => line.key)).toEqual([
-      NUTS,
-      "light-or-dark-brown-sugar",
-      "jam-or-preserves",
-    ]);
+    expect(lines.map((line) => line.key)).toEqual([NUTS, "jam-or-preserves"]);
     expect(lines[0].lines).toEqual([{ line: 0, texts: expect.any(Array) }]);
   });
 });
@@ -373,6 +393,127 @@ describe("the write seats", () => {
     expect(forced.warnings?.join(" ")).toContain("Kept as given");
     const { group } = await getGroup(ctx, "swap");
     expect(group.items[0].variation).toEqual({ picks: { [NUTS]: "cashews" } });
+
+    /* 65k review: `?pick=` text, forced, keeps the parts it can't place. */
+    const text = await setItems(
+      ctx,
+      "swap",
+      [
+        {
+          recipe: "classic-linzer-cookies",
+          variation: { picks: "pistachios,cashews,jam-or-preserves:honey" },
+        },
+      ],
+      { force: true },
+    );
+    expect(text.warnings?.join(" ")).toContain("Kept as given");
+    const kept = await getGroup(ctx, "swap");
+    expect(kept.group.items[0].variation).toEqual({
+      picks: {
+        [NUTS]: "pistachios",
+        unknown: "cashews",
+        "jam-or-preserves": "honey",
+      },
+    });
+  });
+
+  it("caps a row's picks at 20", () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 21 }, (_, i) => [`key-${i}`, "x"]),
+    );
+    expect(ItemVariationSchema.safeParse({ picks: many }).success).toBe(false);
+    delete many["key-20"];
+    expect(ItemVariationSchema.safeParse({ picks: many }).success).toBe(true);
+  });
+
+  it("removes one batch by its pick, every batch without one, and names the batches when none matches", async () => {
+    await linzer();
+    const swap = (slug: string) =>
+      createGroup(ctx, {
+        name: slug,
+        slug,
+        items: [
+          {
+            recipe: "classic-linzer-cookies",
+            variation: { picks: { [NUTS]: "almonds" } },
+          },
+          {
+            recipe: "classic-linzer-cookies",
+            variation: { picks: { [NUTS]: "pistachios" } },
+          },
+        ],
+      });
+    await swap("one");
+    await removeItem(
+      ctx,
+      "one",
+      { recipe: "classic-linzer-cookies" },
+      { variation: { picks: "pistachios" } },
+    );
+    expect((await getGroup(ctx, "one")).group.items).toEqual([
+      {
+        recipe: "classic-linzer-cookies",
+        variation: { picks: { [NUTS]: "almonds" } },
+      },
+    ]);
+    const missing = await removeItem(
+      ctx,
+      "one",
+      { recipe: "classic-linzer-cookies" },
+      { variation: { picks: { [NUTS]: "pistachios" } } },
+    ).catch((error) => toErrorObject(error).error);
+    expect(missing).toMatchObject({ code: "not_found" });
+    expect(missing.message).toContain(`${NUTS}:almonds`);
+
+    await swap("two");
+    await removeItem(ctx, "two", { recipe: "classic-linzer-cookies" });
+    expect((await getGroup(ctx, "two")).group.items).toEqual([]);
+  });
+
+  it("a refresh from the recipe keeps each batch's side", async () => {
+    await linzer();
+    await createGroup(ctx, {
+      name: "Cookie swap",
+      slug: "cookie-swap",
+      items: [
+        {
+          recipe: "classic-linzer-cookies",
+          variation: { picks: { [NUTS]: "almonds" } },
+        },
+        {
+          recipe: "classic-linzer-cookies",
+          variation: { picks: { [NUTS]: "pistachios" } },
+        },
+      ],
+    });
+    const added = await addToShopping(ctx, { group: "cookie-swap" });
+    const nuts = added.added.filter((item) => item.pick);
+    expect(nuts.map((item) => [item.text, item.pick])).toEqual([
+      ["2/3 cup (65g) almonds*", `${NUTS}:almonds`],
+      ["2/3 cup (65g) pistachios*", `${NUTS}:pistachios`],
+    ]);
+    const refreshed = await refreshShopping(ctx);
+    expect(refreshed.removed).toEqual([]);
+    expect(refreshed.updated).toEqual([]);
+    expect(
+      refreshed.items
+        .filter((item) => /almonds|pistachios/.test(item.text))
+        .map((item) => item.text)
+        .sort(),
+    ).toEqual(["2/3 cup (65g) almonds*", "2/3 cup (65g) pistachios*"]);
+  });
+
+  it("the recipe page's Add with a picked side keeps it through a refresh", async () => {
+    await linzer();
+    await addToShopping(ctx, {
+      recipe: "classic-linzer-cookies",
+      picks: { [NUTS]: "pistachios" },
+    });
+    const refreshed = await refreshShopping(ctx);
+    expect(refreshed.removed).toEqual([]);
+    expect(
+      refreshed.items.filter((item) => /pistachios/.test(item.text)),
+    ).toHaveLength(1);
   });
 
   it("a group row may not carry one", async () => {
@@ -417,5 +558,35 @@ describe("the write seats", () => {
     );
     /* Two batches' flour on one row. */
     expect(labels.find((label) => /flour/.test(label))).toMatch(/^5 cups/);
+  });
+});
+
+describe("a batch's keys (65k review)", () => {
+  const almonds: GroupItem = {
+    recipe: "classic-linzer-cookies",
+    variation: { picks: { [NUTS]: "almonds" } },
+  };
+  const pistachios: GroupItem = {
+    recipe: "classic-linzer-cookies",
+    variation: { picks: { [NUTS]: "pistachios" } },
+  };
+
+  it("a tick follows its batch when the batches swap places", () => {
+    const [a, p] = tickKeys([almonds, pistachios]);
+    const [p2, a2] = tickKeys([pistachios, almonds]);
+    expect(a).toBe(a2);
+    expect(p).toBe(p2);
+    expect(a).not.toBe(p);
+    /* A row with no picks keys as before. */
+    expect(tickKeys([{ recipe: "classic-linzer-cookies" }])).toEqual([
+      "recipe:classic-linzer-cookies",
+    ]);
+  });
+
+  it("each batch's nutrition is its own dish", () => {
+    expect(dishKey(almonds)).not.toBe(dishKey(pistachios));
+    expect(dishKey({ recipe: "classic-linzer-cookies" })).toBe(
+      "classic-linzer-cookies",
+    );
   });
 });

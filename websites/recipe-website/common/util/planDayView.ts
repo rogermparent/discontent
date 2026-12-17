@@ -209,8 +209,9 @@ export function planDaysView(
     const totals: PlanNutrients = {};
     const uncounted: string[] = [];
     let counted = 0;
-    const count = (slug: string) => {
-      const facts = nutrition?.get(slug);
+    const count = (row: GroupItem) => {
+      const slug = row.recipe!;
+      const facts = nutrition?.get(dishKey(row));
       if (!facts || facts.coverage < PLAN_COVERAGE_MIN) {
         uncounted.push(nameOf(slug));
         return;
@@ -227,11 +228,11 @@ export function planDaysView(
       for (const index of rows) {
         const item = items[index];
         if (item.recipe === undefined) continue;
-        count(item.recipe);
+        count(item);
         const component = componentRow(index);
-        const uses =
-          component !== undefined ? items[component].recipe : undefined;
-        if (uses !== undefined) count(uses);
+        if (component !== undefined && items[component].recipe !== undefined) {
+          count(items[component]);
+        }
       }
     }
     return {
@@ -270,4 +271,17 @@ export function planDaysView(
     }))
     .filter((day) => day.cooks.length > 0);
   return { days, cooking, lines };
+}
+
+/**
+ * The key a dish's nutrition is read by (65k): its recipe, and the picks a
+ * row with a variation cooks — the bagels batch and the pretzels batch
+ * are two dishes.
+ */
+export function dishKey(item: Pick<GroupItem, "recipe" | "variation">): string {
+  const picks = Object.entries(item.variation?.picks ?? {})
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, slug]) => `${key}:${slug}`)
+    .join(",");
+  return picks ? `${item.recipe}~${picks}` : (item.recipe ?? "");
 }

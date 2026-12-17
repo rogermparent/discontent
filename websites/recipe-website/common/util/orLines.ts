@@ -38,6 +38,65 @@ import { choiceSlug, type LineChoice } from "./alternatives";
 const NOT_A_SIDE =
   /^(?:more|less|so|to|as|until|till|other|another|any|else|your|my|the|a|an|its|their|until|longer|overnight|use|substitute|sub|swap|omit|skip|leave|none|both|either|equivalent|similar|whatever)\b/i;
 
+/**
+ * Words that say how a food comes, not which food (65k review): sides
+ * that differ only in these — "light or dark brown sugar", "sweetened or
+ * unsweetened coconut", "cooked or canned chickpeas" — are one food, no
+ * variation. A left side's leading ones are lent to a bare right side:
+ * "ground beef or turkey" → "ground turkey".
+ */
+const MODIFIERS = new Set([
+  "light",
+  "dark",
+  "ground",
+  "whole",
+  "fresh",
+  "frozen",
+  "raw",
+  "hot",
+  "mild",
+  "sweet",
+  "spicy",
+  "large",
+  "small",
+  "medium",
+  "regular",
+  "plain",
+  "lean",
+  "extra-lean",
+  "low-fat",
+  "nonfat",
+  "non-fat",
+  "fat-free",
+  "full-fat",
+  "reduced-fat",
+  "low-sodium",
+  "fine",
+  "coarse",
+  "kosher",
+  "instant",
+  "quick",
+  "old-fashioned",
+  "boneless",
+  "skinless",
+  "bone-in",
+  "homemade",
+  "store-bought",
+  "ripe",
+  "firm",
+  "extra-firm",
+  "soft",
+  "silken",
+  "seedless",
+  "organic",
+]);
+
+/** A word that says how a food comes: the list, or a participle ("canned"). */
+function isModifier(word: string): boolean {
+  const folded = word.toLowerCase();
+  return MODIFIERS.has(folded) || /^[a-z]{3,}ed$/.test(folded);
+}
+
 /** Marks a line ends on that belong to the whole line: "pistachios*". */
 const TRAILING_MARKS = /[*†‡]+\s*$/;
 
@@ -126,7 +185,8 @@ export function readOrLine(raw: string): LineRead | undefined {
   }
 
   let right = raw.slice(orEnd, end);
-  let suffix = raw.slice(end);
+  /* A further "(or hazelnuts)" is the line's own aside: neither side's. */
+  let suffix = raw.slice(end).replace(/\s*\(\s*or\s+[^()]*\)/i, "");
   const marks = TRAILING_MARKS.exec(right);
   if (marks) {
     right = right.slice(0, marks.index);
@@ -171,27 +231,62 @@ export function readOrLine(raw: string): LineRead | undefined {
   let leftSide = leftText;
   const firstRight = rights[0].split(/\s+/);
   const parsedFirst = requirements[0].alternatives[0].words.join(" ");
+  const tail = firstRight.slice(1).join(" ");
+  const leftWords = leftText.toLowerCase().split(/\s+/);
   if (
     firstRight.length >= 2 &&
-    parsedFirst !== nameOf(leftText) &&
-    parsedFirst.split(" ").length > nameOf(leftText).split(" ").length
+    nameOf(tail) !== "" &&
+    (parsedFirst + " ").endsWith(nameOf(tail) + " ") &&
+    leftWords[leftWords.length - 1] !==
+      firstRight[firstRight.length - 1].toLowerCase()
   ) {
-    leftSide = `${leftText} ${firstRight.slice(1).join(" ")}`;
+    /* "mozzarella or provolone cheese" → "mozzarella cheese". */
+    leftSide = `${leftText} ${tail}`;
   }
+  /* "ground beef or turkey" → "ground turkey": the left side's leading
+   * modifiers, lent to a right side of one word. */
+  const leftTokens = leftText.split(/\s+/);
+  /* Only when the left side is modifiers and one food ("seedless
+   * raspberry jam or preserves" lends nothing). */
+  const lent = leftTokens.slice(0, -1).every(isModifier)
+    ? leftTokens.slice(0, -1)
+    : [];
+  const rightSides = rights.map((part) =>
+    lent.length > 0 && part.split(/\s+/).length === 1
+      ? `${lent.join(" ")} ${part}`
+      : part,
+  );
 
-  const sideTexts = [leftSide, ...rights];
+  const sideTexts = [leftSide, ...rightSides];
   const sides = sideTexts.map((side) => {
     const label = stripMarkup(side).replace(/\s+/g, " ").trim();
     return { slug: choiceSlug(label), label, text: prefix + side + suffix };
   });
   const slugs = new Set(sides.map((side) => side.slug));
   if (slugs.size !== sides.length || slugs.has("")) return undefined;
+  if (modifierOnly(sides.map((side) => side.label))) return undefined;
   const label = stripMarkup(`${leftText} or ${rights.join(" or ")}`)
     .replace(/\s+/g, " ")
     .trim();
   const key = choiceSlug(label);
   if (!key) return undefined;
   return { key, label, sides };
+}
+
+/**
+ * Sides that name one food and differ only in how it comes (65k review):
+ * the same last word, and every word not on every side a modifier.
+ */
+function modifierOnly(labels: readonly string[]): boolean {
+  const words = labels.map((label) => label.toLowerCase().split(/\s+/));
+  const head = words[0][words[0].length - 1];
+  if (words.some((each) => each.length < 2 || each[each.length - 1] !== head)) {
+    return false;
+  }
+  const differing = words.flatMap((each) =>
+    each.filter((word) => !words.every((other) => other.includes(word))),
+  );
+  return differing.length > 0 && differing.every(isModifier);
 }
 
 /**

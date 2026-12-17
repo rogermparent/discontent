@@ -61,6 +61,11 @@ export interface RecipeLine {
   optional: boolean;
   /** The line as stored, links and all. */
   markdown: string;
+  /**
+   * 65k: the side of an "X or Y" line this text is (`key:side`), when a
+   * pick cut it — so a refresh (52d) reads the line on the same side.
+   */
+  pick?: string;
 }
 
 /**
@@ -86,6 +91,15 @@ export function recipeLines(recipe: Ingredients, picks?: Picks): RecipeLine[] {
   const path = hasVariations(choices) ? shownPath(choices, picks) : undefined;
   const shown = hasChoices(choices) ? path?.lines : undefined;
   const ingredients = pathIngredients(recipe.ingredients ?? [], path);
+  /* 65k: which lines a pick cut to one side, and to which. */
+  const pickAt = new Map<number, string>();
+  for (const choice of choices.lines ?? []) {
+    const side = picks?.[choice.key];
+    if (!side || !choice.sides.some((each) => each.slug === side)) continue;
+    for (const { line } of choice.lines) {
+      pickAt.set(line, `${choice.key}:${side}`);
+    }
+  }
   const texts = ingredients.map(({ ingredient }) =>
     flattenMarkdown(ingredient),
   );
@@ -111,6 +125,7 @@ export function recipeLines(recipe: Ingredients, picks?: Picks): RecipeLine[] {
             line,
             optional: optional.get(line) === true,
             markdown: ingredients[line].ingredient,
+            ...(pickAt.has(line) ? { pick: pickAt.get(line) } : {}),
           },
         ],
   );

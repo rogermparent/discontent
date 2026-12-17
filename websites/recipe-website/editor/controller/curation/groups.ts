@@ -79,6 +79,7 @@ import {
 } from "recipe-website-common/util/alternatives";
 import {
   checkPicks,
+  formatItemPicks,
   parseItemPicks,
   variationsOf,
   type VariationView,
@@ -440,8 +441,9 @@ export async function checkVariations(
         ]);
       }
       warnings.push(`${message}. Kept as given (force).`);
-      /* Kept as stored: the row reads the recipe as written for these. */
+      /* Kept as given: the row reads the recipe as written for these. */
       if (typeof raw !== "string") picks = { ...raw };
+      else picks = { ...picks, ...keptParts(unknown) };
     }
     out.push(
       (Object.keys(picks).length > 0
@@ -450,6 +452,26 @@ export async function checkVariations(
     );
   }
   return { items: out, warnings };
+}
+
+/**
+ * 65k: forced `?pick=` text's parts the recipe lacks, kept as a record —
+ * `key:slug` as itself, a bare "cashews" under `unknown` (`unknown-2`, …)
+ * — so "Kept as given" is true and the row says what it no longer finds.
+ */
+function keptParts(parts: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of parts) {
+    const colon = part.indexOf(":");
+    if (colon > 0 && colon < part.length - 1) {
+      out[part.slice(0, colon)] = part.slice(colon + 1);
+      continue;
+    }
+    let key = "unknown";
+    for (let n = 2; out[key] !== undefined; n++) key = `unknown-${n}`;
+    out[key] = part;
+  }
+  return out;
 }
 
 /**
@@ -906,18 +928,41 @@ export async function removeItem(
   ctx: CurationContext,
   slug: string,
   ref: GroupItemRef,
+  options: { variation?: { picks?: Record<string, string> | string } } = {},
 ): Promise<GroupWriteResult> {
   const current = await requireGroup(ctx, slug);
+  const wanted = options.variation?.picks;
+  if (wanted !== undefined && ref.group !== undefined) {
+    throw new ValidationError(
+      "`variation` names a recipe row's pick; a group row has none",
+    );
+  }
   /*
    * Matched on the *same* key the ref names, so removing a recipe leaves a
    * sub-group of the same slug alone and vice versa — the two namespaces are
-   * separate and a group may legitimately be in both.
+   * separate and a group may legitimately be in both. 65k: with a
+   * `variation`, only the rows of the recipe that pick it — "the pistachio
+   * batch", not every batch.
    */
   const kept = (current.items ?? []).filter((item) =>
     ref.group !== undefined
       ? item.group !== ref.group
-      : item.recipe !== ref.recipe,
+      : item.recipe !== ref.recipe ||
+        (wanted !== undefined && !picksMatch(item.variation?.picks, wanted)),
   );
+  if (wanted !== undefined && kept.length === (current.items ?? []).length) {
+    const rows = (current.items ?? [])
+      .filter((item) => item.recipe === ref.recipe)
+      .map((item) => formatItemPicks(item.variation?.picks) || "as written");
+    if (rows.length > 0) {
+      throw new NotFoundError(
+        `Group "${slug}" has no row of ${ref.recipe} picking ${
+          typeof wanted === "string" ? wanted : formatItemPicks(wanted)
+        }; its rows of it pick: ${rows.join("; ")}`,
+        slug,
+      );
+    }
+  }
   /* 58e1 (D10): a row that ate from a cook taken off is its own row again. */
   const items = withoutDanglingFrom(kept);
   if (items.length === (current.items ?? []).length) {
@@ -934,6 +979,30 @@ export async function removeItem(
     [],
     `Remove ${describeRef(ref)} from group: ${slug}`,
   );
+}
+
+/**
+ * 65k: does a row's picks hold `wanted` — every `key:slug` it names, or,
+ * for a bare slug ("pistachios"), any pick of that option or side?
+ */
+export function picksMatch(
+  picks: Record<string, string> | undefined,
+  wanted: Record<string, string> | string,
+): boolean {
+  const have = picks ?? {};
+  const parts =
+    typeof wanted === "string"
+      ? wanted
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean)
+      : Object.entries(wanted).map(([key, value]) => `${key}:${value}`);
+  if (parts.length === 0) return Object.keys(have).length === 0;
+  return parts.every((part) => {
+    const colon = part.indexOf(":");
+    if (colon < 0) return Object.values(have).includes(part);
+    return have[part.slice(0, colon)] === part.slice(colon + 1);
+  });
 }
 
 export interface GroupDeleteResult {

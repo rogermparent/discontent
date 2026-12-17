@@ -514,14 +514,21 @@ export function PlanItemFields() {
  * the object form and refuses a pick the recipe does not have.
  */
 const PICK_TEXT_MAX = 200;
+/** The most picks one row's variation holds (65k). */
+export const VARIATION_PICKS_MAX = 20;
+
 export const ItemVariationSchema = z.strictObject({
   picks: z
     .union([
       z.string().trim().min(1, "`picks` names an option").max(PICK_TEXT_MAX),
-      z.record(
-        z.string().trim().min(1).max(PICK_TEXT_MAX),
-        z.string().trim().min(1).max(PICK_TEXT_MAX),
-      ),
+      z
+        .record(
+          z.string().trim().min(1).max(PICK_TEXT_MAX),
+          z.string().trim().min(1).max(PICK_TEXT_MAX),
+        )
+        .refine((picks) => Object.keys(picks).length <= VARIATION_PICKS_MAX, {
+          message: `A row picks at most ${VARIATION_PICKS_MAX} things`,
+        }),
     ])
     .optional(),
 });

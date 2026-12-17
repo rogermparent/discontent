@@ -311,17 +311,22 @@ const groupAdd: CommandDef<GroupWriteResult> = {
 
 const groupRemove: CommandDef<GroupWriteResult> = {
   name: "group remove",
-  usage: "recipes group remove <group> (<recipe> | --group <group>)",
+  usage:
+    "recipes group remove <group> (<recipe> [--pick <pick>] | --group <group>)",
   options: {
     group: { type: "string" },
+    pick: { type: "string" },
   },
   write: true,
   async run({ backend, positionals, options }) {
     const [group, recipe] = positionals;
     if (!group) throw new UsageError("group remove needs <group>.");
+    /* 65k: one batch of a recipe the plan has twice ("pistachios"). */
+    const pick = stringOption(options, "pick");
     return backend.removeGroupItem(
       group,
       itemRef("group remove", recipe, stringOption(options, "group")),
+      pick ? { variation: { picks: pick } } : undefined,
     );
   },
   format: (result) => formatWrite("Updated group", result),

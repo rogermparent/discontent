@@ -1290,16 +1290,30 @@ export function recipeToolDefinitions(
       title: "Remove a recipe or a group from a group",
       description:
         "Drop every item naming that member — `recipe` for a recipe row, `subgroup` " +
-        "for a nested group. The member itself is untouched; only the row goes.",
-      inputSchema: GroupItemRefSchema.extend({ group: Slug }).refine(
-        exactlyOneRef,
-        REF_REFINEMENT,
-      ),
+        "for a nested group. The member itself is untouched; only the row goes. " +
+        "With `variation: {picks}` (a recipe row's pick, as `group_set_items` " +
+        'takes it, or a bare side such as "pistachios"), only the rows of that ' +
+        "recipe picking it go — one batch of a recipe the plan has twice.",
+      inputSchema: GroupItemRefSchema.extend({
+        group: Slug,
+        variation: ItemVariationSchema.optional(),
+      })
+        .refine(exactlyOneRef, REF_REFINEMENT)
+        .refine((data) => !(data.subgroup && data.variation), {
+          message: "`variation` applies to a recipe row only",
+          path: ["variation"],
+        }),
       annotations: IDEMPOTENT_WRITE,
     },
-    async ({ group, recipe, subgroup }) =>
+    async ({ group, recipe, subgroup, variation }) =>
       write(backend, () =>
-        backend.removeGroupItem(group, toRef(recipe, subgroup)),
+        backend.removeGroupItem(
+          group,
+          toRef(recipe, subgroup),
+          variation?.picks !== undefined
+            ? { variation: { picks: variation.picks } }
+            : undefined,
+        ),
       ),
   );
 

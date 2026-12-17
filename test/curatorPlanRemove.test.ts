@@ -29,6 +29,8 @@ import type { ChangesOutcome } from "../websites/recipe-website/editor/controlle
 import {
   REMOVAL_UNCLEAR,
   andWords,
+  copyNamed,
+  withoutCopyWords,
   dishList,
   dishOnPlan,
   dishesOnPlan,
@@ -75,6 +77,7 @@ import {
   parseCases,
 } from "../websites/recipe-website/editor/scripts/agentMeasure";
 import caseFile from "../websites/recipe-website/editor/scripts/curator-cases.json";
+import { LINZER_INGREDIENTS } from "./fixtures/linzer";
 
 const MODEL_URL = "http://model.test:11434";
 
@@ -1584,5 +1587,116 @@ describe("the plan intent takes several dishes off a plan (56a)", () => {
     expect(held(both.records)).toEqual(
       removing("turkey-day", "roast-turkey", "make-ahead-turkey-gravy"),
     );
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 65k review: one recipe twice on a plan, a batch per pick            */
+/* ------------------------------------------------------------------ */
+
+describe("a recipe on a plan twice, told apart by its batch (65k)", () => {
+  const NUTS = "almonds-or-pistachios";
+  const row = {
+    slug: "classic-linzer-cookies",
+    name: "Classic Linzer Cookies",
+    sub: false,
+    copies: [
+      { picks: { [NUTS]: "almonds" }, words: ["almond"], called: "almonds" },
+      {
+        picks: { [NUTS]: "pistachios" },
+        words: ["pistachio"],
+        called: "pistachios",
+      },
+    ],
+  };
+
+  it("reads the batch from the ask's words, and the dish without them", () => {
+    expect(copyNamed(row, "the pistachio linzers")?.called).toBe("pistachios");
+    expect(copyNamed(row, "almonds linzer cookies")?.called).toBe("almonds");
+    expect(copyNamed(row, "the linzer cookies")).toBeUndefined();
+    expect(copyNamed(row, "almond and pistachio linzers")).toBeUndefined();
+    expect(withoutCopyWords("pistachio linzers", [row])).toBe("linzers");
+    expect(withoutCopyWords("pistachio", [row])).toBe("pistachio");
+  });
+
+  async function cookieSwap() {
+    await createRecipe(ctx, {
+      name: "Classic Linzer Cookies",
+      slug: "classic-linzer-cookies",
+      ingredients: LINZER_INGREDIENTS,
+    });
+    await createRecipe(ctx, {
+      name: "Gingerbread Cookies",
+      ingredients: ["1 cup something"],
+    });
+    await createGroup(ctx, {
+      name: "Cookie Swap",
+      kind: "meal-plan",
+      items: [
+        {
+          recipe: "classic-linzer-cookies",
+          variation: { picks: { [NUTS]: "almonds" } },
+        },
+        {
+          recipe: "classic-linzer-cookies",
+          variation: { picks: { [NUTS]: "pistachios" } },
+        },
+        { recipe: "gingerbread-cookies" },
+      ],
+      date: 4_000,
+    });
+  }
+
+  it("holds the one batch the ask names, with its pick", async () => {
+    await cookieSwap();
+    const { result, records, calls } = await run(
+      "take the pistachio linzers off my Cookie Swap plan",
+    );
+    expect(calls).toEqual([]);
+    expect(held(records)).toEqual([
+      {
+        tool: "group_remove_item",
+        input: {
+          group: "cookie-swap",
+          recipe: "classic-linzer-cookies",
+          variation: { picks: { [NUTS]: "pistachios" } },
+        },
+      },
+    ]);
+    expect(changesOf(result)!.changes[0].words).toBe(
+      "Take Classic Linzer Cookies (pistachios) off the plan “Cookie Swap”",
+    );
+    /* Held, not written: both batches still there. */
+    expect(
+      (await getGroup(ctx, "cookie-swap")).items.filter(
+        (item) => item.recipe === "classic-linzer-cookies",
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("holds nothing when the ask doesn't say which batch, and names them", async () => {
+    await cookieSwap();
+    const { result, records } = await run(
+      "take the linzer cookies off my Cookie Swap plan",
+    );
+    expect(held(records)).toEqual([]);
+    const notes = changesOf(result)!.notes.join(" ");
+    expect(notes).toContain(
+      "Classic Linzer Cookies 2 times: almonds; pistachios",
+    );
+    expect(notes).toContain("I held nothing for it");
+  });
+
+  it("still takes a dish the plan has once off as before", async () => {
+    await cookieSwap();
+    const { records } = await run(
+      "take the gingerbread cookies off my Cookie Swap plan",
+    );
+    expect(held(records)).toEqual([
+      {
+        tool: "group_remove_item",
+        input: { group: "cookie-swap", recipe: "gingerbread-cookies" },
+      },
+    ]);
   });
 });

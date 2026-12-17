@@ -213,6 +213,91 @@ export async function runRemovalUnclear(
 export interface PlanRow extends NamedRecipe {
   /** A nested plan's row (`subgroup`), not a recipe's. */
   sub: boolean;
+  /**
+   * 65k: the recipe is on the plan more than once — a batch of almonds
+   * and a batch of pistachios — each copy with its picks and the words
+   * that name it (its picks' sides, its label). Only then.
+   */
+  copies?: PlanCopy[];
+}
+
+/** One of a recipe's rows on a plan that has it more than once (65k). */
+export interface PlanCopy {
+  picks: Record<string, string>;
+  /** Folded words naming it: its picks' option words, its label's. */
+  words: string[];
+  /** "pistachios", or "as written" for a copy with no picks. */
+  called: string;
+}
+
+/** A word compared loosely: folded, a plural's "s" / "es" off. */
+function stemWord(word: string): string {
+  return word.replace(/(?:es|s)$/, "");
+}
+
+function copyOf(item: Record<string, unknown>): PlanCopy {
+  const variation = rawObject(item.variation);
+  const picks: Record<string, string> = {};
+  for (const [key, value] of Object.entries(rawObject(variation.picks))) {
+    if (typeof value === "string") picks[key] = value;
+  }
+  const sides = Object.values(picks).map((slug) => slug.replace(/-/g, " "));
+  const label = typeof item.label === "string" ? item.label : "";
+  const words = fold([...sides, label].join(" "))
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 2)
+    .map(stemWord);
+  return {
+    picks,
+    words: [...new Set(words)],
+    called: sides.length > 0 ? sides.join(" + ") : "as written",
+  };
+}
+
+/**
+ * 65k: the copy of `row` the ask's `words` name — exactly one whose own
+ * words (its sides, its label) the ask says and no other copy's — or
+ * `undefined` with the copies to list.
+ */
+export function copyNamed(row: PlanRow, words: string): PlanCopy | undefined {
+  if (!row.copies || row.copies.length < 2) return undefined;
+  const said = new Set(
+    fold(words)
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+      .map(stemWord),
+  );
+  const own = (copy: PlanCopy) =>
+    copy.words.filter(
+      (word) =>
+        said.has(word) &&
+        !row.copies!.every((other) => other.words.includes(word)),
+    );
+  const named = row.copies.filter((copy) => own(copy).length > 0);
+  return named.length === 1 ? named[0] : undefined;
+}
+
+/**
+ * 65k: the ask's dish without the words that only name a copy ("the
+ * pistachio linzers" → "linzers"), so the dish finds its recipe's row.
+ */
+export function withoutCopyWords(
+  dish: string,
+  rows: readonly PlanRow[],
+): string {
+  const copyWords = new Set(
+    rows.flatMap((row) => (row.copies ?? []).flatMap((copy) => copy.words)),
+  );
+  if (copyWords.size === 0) return dish;
+  const kept = dish
+    .split(/\s+/)
+    .filter((word) => {
+      const folded = stemWord(fold(word).replace(/[^a-z0-9]+/g, ""));
+      return !folded || !copyWords.has(folded);
+    })
+    .join(" ")
+    .trim();
+  return kept || dish;
 }
 
 /** A plan's rows from `group_get`'s answer, one per recipe or nested plan. */
@@ -220,12 +305,14 @@ function planRows(raw: unknown): PlanRow[] {
   const items = rawObject(raw).items;
   if (!Array.isArray(items)) return [];
   const rows = new Map<string, PlanRow>();
+  const copies = new Map<string, PlanCopy[]>();
   for (const each of items) {
     const item = rawObject(each);
     const sub = typeof item.group === "string";
     const slug = sub ? item.group : item.recipe;
     if (typeof slug !== "string" || !slug) continue;
     const at = `${sub ? "group" : "recipe"}:${slug}`;
+    if (!sub) copies.set(at, [...(copies.get(at) ?? []), copyOf(item)]);
     if (rows.has(at)) continue;
     rows.set(at, {
       slug,
@@ -235,6 +322,9 @@ function planRows(raw: unknown): PlanRow[] {
           : slug.replace(/-/g, " "),
       sub,
     });
+  }
+  for (const [at, list] of copies) {
+    if (list.length > 1) rows.set(at, { ...rows.get(at)!, copies: list });
   }
   return [...rows.values()];
 }
@@ -743,7 +833,9 @@ export async function runPlanRemove(
    * unless the whole is one dish there ("mac and cheese"). */
   const answers = read.map((each) => ({
     ...each,
-    dishes: dishesOnPlan(dish, each.rows),
+    /* 65k: "the pistachio linzers" finds the linzers' row; the copy is
+     * told apart when the removal is held. */
+    dishes: dishesOnPlan(withoutCopyWords(dish, each.rows), each.rows),
   }));
   const has = (each: (typeof answers)[number]) =>
     each.dishes.some((reading) => reading.found !== undefined);
@@ -798,7 +890,9 @@ export async function runPlanRemove(
   outcome.target = refOf(plan);
   lead = tookWords(called, plan);
   if (dishes.length > 1) {
-    removed.push(...(await holdRemovals(run, outcome, plan, rows, dishes)));
+    removed.push(
+      ...(await holdRemovals(run, outcome, plan, rows, dishes, dish)),
+    );
     return done();
   }
   const [{ found }] = dishes;
@@ -807,7 +901,9 @@ export async function runPlanRemove(
     return done();
   }
   /* 4. One held group_remove_item. */
-  if (await holdRemoval(run, outcome, plan, found!.row, saidFor(dishes[0]))) {
+  if (
+    await holdRemoval(run, outcome, plan, found!.row, saidFor(dishes[0]), dish)
+  ) {
     removed.push(found!.row);
   }
   return done();
@@ -824,18 +920,38 @@ async function holdRemoval(
   row: PlanRow,
   /** The ask's words, when they found the row loosely (56a review). */
   said?: string,
+  /** 65k: the ask's own words, which tell a recipe's copies apart. */
+  asked = said ?? "",
 ): Promise<boolean> {
+  /* 65k: a recipe the plan has more than once comes off only as the one
+   * copy the ask names; else nothing is held and the copies are said. */
+  let copy: PlanCopy | undefined;
+  if (row.copies && row.copies.length > 1) {
+    copy = copyNamed(row, asked);
+    if (!copy) {
+      outcome.notes.push(
+        `${thingLink(plan)} has ${row.name} ${row.copies.length} times: ${row.copies
+          .map((each) => each.called)
+          .join(
+            "; ",
+          )}. Say which to take off (“the ${row.copies[0].called} ${row.name}”); I held nothing for it.`,
+      );
+      return false;
+    }
+  }
+  const name = copy ? `${row.name} (${copy.called})` : row.name;
   run.say(
-    `${run.hold ? "Holding" : "Making"} the change: ${row.name} off “${plan.name}”.`,
+    `${run.hold ? "Holding" : "Making"} the change: ${name} off “${plan.name}”.`,
   );
   const removed = await run.tool("group_remove_item", {
     group: plan.slug,
     ...(row.sub ? { subgroup: row.slug } : { recipe: row.slug }),
+    ...(copy ? { variation: { picks: copy.picks } } : {}),
   });
   const change = changeOf(removed, {
     tool: "group_remove_item",
-    words: `Take ${row.name}${said ? ` (you said “${said}”)` : ""} off the plan “${plan.name}”`,
-    items: [row.name],
+    words: `Take ${name}${said ? ` (you said “${said}”)` : ""} off the plan “${plan.name}”`,
+    items: [name],
     href: `/group/${plan.slug}`,
     hrefWords: "Open the plan",
   });
@@ -855,9 +971,14 @@ async function holdRemovals(
   plan: NamedPlan,
   rows: readonly PlanRow[],
   dishes: readonly DishReading[],
+  /** 65k: the ask's own words, copy words and all. */
+  asked: string,
 ): Promise<PlanRow[]> {
   const held: PlanRow[] = [];
-  const found = new Map<string, { row: PlanRow; said?: string }>();
+  const found = new Map<
+    string,
+    { row: PlanRow; said?: string; dish: string }
+  >();
   const missing: string[] = [];
   const unclear: DishReading[] = [];
   for (const reading of dishes) {
@@ -868,12 +989,14 @@ async function holdRemovals(
     } else {
       const at = rowKey(answer.row);
       if (!found.has(at)) {
-        found.set(at, { row: answer.row, said: saidFor(reading) });
+        found.set(at, { row: answer.row, said: saidFor(reading), dish: asked });
       }
     }
   }
-  for (const { row, said } of found.values()) {
-    if (await holdRemoval(run, outcome, plan, row, said)) held.push(row);
+  for (const { row, said, dish } of found.values()) {
+    if (await holdRemoval(run, outcome, plan, row, said, dish)) {
+      held.push(row);
+    }
   }
   if (missing.length > 0) {
     outcome.notes.push(
