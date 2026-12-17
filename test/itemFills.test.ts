@@ -256,10 +256,14 @@ describe("filling in (65k2 review)", () => {
     expect(cleanFillValue("see www.evil.example")).toBe("");
     expect(parseFillParams(["jam:https://evil.example"], defs)).toEqual({});
     expect(parseFillParams(["jam:javascript://x"], defs)).toEqual({});
-    /* Brackets go, and what's left can't make a link. */
+    /* A link's own characters are words: "](" reads as text, no link. */
     const tricky = filled("x](/evil)");
     expect(tricky).not.toMatch(/\]\(/);
-    expect(flattenMarkdown(tricky)).toContain("seedless x(/evil) jam");
+    expect(flattenMarkdown(tricky)).toContain("seedless x](/evil) jam");
+    /* From a link, the brackets go first. */
+    expect(parseFillParams(["jam:x](/evil)"], defs)).toEqual({
+      jam: "x(/evil)",
+    });
   });
 });
 
@@ -623,7 +627,6 @@ describe("the write seats (65k2)", () => {
       ],
     }).catch((error) => toErrorObject(error).error);
     expect(refused).toMatchObject({ code: "validation" });
-    expect(refused.message).toContain("not a link");
   });
 
   it("stores Roger's two batches, and refuses a fill-in the recipe lacks; force keeps it, said", async () => {

@@ -686,6 +686,10 @@ function formIngredients(
         plainLine(line.ingredient).trim() === entry.plain,
     );
   });
+  /* 65k2: the stored line at an edited line's place, when none reads
+   * likely: its fill-ins carry while their words stand (`carryFills`). */
+  const placed = (at: number) =>
+    current[at]?.type === "heading" ? undefined : current[at];
   const out: Ingredient[] = [];
   entries.forEach((entry, at) => {
     if (!entry.plain) return;
@@ -716,7 +720,7 @@ function formIngredients(
       /* 65k2: the fill-ins of the line it most likely was, while their
        * words are still in it. */
       const was = likelyWas(entry.plain, unused);
-      out.push(carryFills({ ingredient: written }, was?.line));
+      out.push(carryFills({ ingredient: written }, was?.line ?? placed(at)));
       return;
     }
     const like = likelyWas(entry.plain, unused);
@@ -724,7 +728,7 @@ function formIngredients(
     const ingredient = like
       ? carryScaling(like.line.ingredient, written)
       : written;
-    out.push(carryFills({ ingredient }, like?.line));
+    out.push(carryFills({ ingredient }, like?.line ?? placed(at)));
   });
   return out;
 }
