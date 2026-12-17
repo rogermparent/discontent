@@ -53,9 +53,12 @@ import {
   flatSteps,
   inferGroupsByCode,
   linesKept,
+  storedUsesKept,
   type CookViewSummary,
 } from "recipe-website-common/util/stepGroups";
 import {
+  numberList,
+  stableAnswers,
   usesChanges,
   type StepUsesAnswer,
 } from "recipe-website-common/util/usesSuggestions";
@@ -358,6 +361,12 @@ async function groupsPart(
       said: "The grouping would have changed a line, so it was not used.",
     };
   }
+  if (!storedUsesKept(lists, grouped)) {
+    return {
+      status: "failed",
+      said: "The grouping would have pointed a step's stored ingredients at other lines, so it was not used.",
+    };
+  }
   const parts = [
     applied.steps.status === "grouped"
       ? `steps — ${applied.steps.headings.join(", ")}`
@@ -490,7 +499,19 @@ export async function readyToCook(
         };
       }
       asked.model = true;
-      if (read.answers.length === 0) {
+      /* Names that mean the same lines with the groups and without: Undo
+       * on the form takes the groups out, and an accepted list stays. */
+      let answers = read.answers;
+      if (lists !== original && answers.length > 0) {
+        const stable = stableAnswers(answers, lists, original);
+        answers = stable.answers;
+        if (stable.unnamed.length > 0) {
+          warnings.push(
+            `What ${stable.unnamed.length === 1 ? "step" : "steps"} ${numberList(stable.unnamed)} ${stable.unnamed.length === 1 ? "uses" : "use"} was left out: a line in it can't be named the same with the groups and without.`,
+          );
+        }
+      }
+      if (answers.length === 0) {
         return {
           status: read.warnings.length ? "failed" : "nothing",
           said: read.warnings.length
@@ -502,7 +523,7 @@ export async function readyToCook(
       const changes = usesChanges(
         lists.ingredients,
         lists.instructions,
-        read.answers,
+        answers,
       );
       withUses = changes.instructions;
       const changed = changes.changed.map((answer) => answer.number);
@@ -512,7 +533,7 @@ export async function readyToCook(
           ? `${read.model} read what ${changed.length === 1 ? "step" : "steps"} ${changed.join(", ")} ${changed.length === 1 ? "uses" : "use"}; the other steps already show it.`
           : `${read.model} read every step: the page already shows what each uses.`,
         model: read.model,
-        answers: read.answers,
+        answers,
         steps: changed,
       };
     },

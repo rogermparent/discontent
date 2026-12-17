@@ -177,11 +177,15 @@ export default function ReadyToCook({
             ? `${result.uses.model} suggests what step${offered.length === 1 ? "" : "s"} ${numberList(offered)} use${offered.length === 1 ? "s" : ""} — accept or dismiss each in Steps.`
             : `${result.uses.said} The steps changed while it read them: nothing to offer.`
           : result.uses.said;
+      const timesSaid = result.times.said.replace(/\.$/, "");
+      const notSet = set.dropped.length
+        ? `Not set: ${set.dropped.map((drop) => drop.why).join("; ")}.`
+        : "Not set: the times were typed meanwhile.";
       const timesWords =
         result.times.status === "done"
           ? set.times.length > 0
-            ? `${result.times.said.replace(/\.$/, "")}. Marked "estimated" in Times.`
-            : `${result.times.said.replace(/\.$/, "")}. Not set: the times were typed meanwhile.`
+            ? `${timesSaid}. Marked "estimated" in Times.${set.dropped.length ? ` ${notSet}` : ""}`
+            : `${timesSaid}. ${notSet}`
           : result.times.said;
       setLaid({
         result,

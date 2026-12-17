@@ -118,8 +118,9 @@ export interface UseReady {
   /** The form's values now (for a job's draft). */
   read(): RecipeFormValues | undefined;
   /**
-   * Set the estimated times on the fields still empty (`values` already
-   * held to the total rule) and offer the uses; marks them.
+   * Set the estimated times on the fields still empty — held again to the
+   * total rule against the form's total now (`dropped`, with why) — and
+   * offer the uses; marks them.
    */
   lay(proposal: {
     times?: {
@@ -128,9 +129,30 @@ export interface UseReady {
       model: string;
     };
     uses?: SuggestedUses;
-  }): { times: ReadyTimeField[] };
+  }): { times: ReadyTimeField[]; dropped: ReadyTimeDrop[] };
   /** Put the times still holding the estimate back, and drop the offers. */
   undo(): { times: ReadyTimeField[] };
+}
+
+/** An estimated time not laid: the total typed meanwhile is shorter. */
+export interface ReadyTimeDrop {
+  field: ReadyTimeField;
+  why: string;
+}
+
+/**
+ * 45b's total rule against the form as it is now (65i review): the total
+ * may have been typed while the job ran, and an estimate longer than it
+ * would make the times contradict each other.
+ */
+export function readyTimeClash(
+  field: ReadyTimeField,
+  value: number,
+  totalTime: number | undefined,
+): string | undefined {
+  const total = typeof totalTime === "number" && totalTime > 0 ? totalTime : 0;
+  if (!total || value <= total) return undefined;
+  return `the total (${total} min) is shorter than the estimated ${field === "prepTime" ? "prep" : "cook"} time (${value} min)`;
 }
 
 export function useReady(): UseReady {
@@ -140,14 +162,20 @@ export function useReady(): UseReady {
   const lay = useCallback<UseReady["lay"]>(
     ({ times, uses }) => {
       const access = surface?.access();
-      if (!surface || !access) return { times: [] };
+      if (!surface || !access) return { times: [], dropped: [] };
       const now = access.read();
       const set: ReadyTimeField[] = [];
+      const dropped: ReadyTimeDrop[] = [];
       const values: Partial<Record<ReadyTimeField, number>> = {};
       const before: Partial<Record<ReadyTimeField, number>> = {};
       for (const field of ["prepTime", "cookTime"] as const) {
         const value = times?.values[field];
         if (value === undefined || (now[field] ?? 0) > 0) continue;
+        const why = readyTimeClash(field, value, now.totalTime);
+        if (why) {
+          dropped.push({ field, why });
+          continue;
+        }
         before[field] = now[field] ?? 0;
         values[field] = value;
         access.setTime(field, value);
@@ -166,7 +194,7 @@ export function useReady(): UseReady {
           : {}),
         ...(uses?.steps.length ? { uses } : {}),
       }));
-      return { times: set };
+      return { times: set, dropped };
     },
     [surface],
   );
