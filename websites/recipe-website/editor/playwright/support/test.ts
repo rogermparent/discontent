@@ -1,4 +1,8 @@
-import { test as base, type APIRequestContext } from "@playwright/test";
+import {
+  test as base,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
 import * as tasks from "./tasks";
 
 const CACHE_INVALIDATE_PATH = "/settings/test-invalidate-cache";
@@ -90,7 +94,43 @@ type Fixtures = {
   writeContentIndexVersion: (version: string) => Promise<void>;
 };
 
+/**
+ * Wait until React has revealed every boundary the server streamed in
+ * (66t2). Under `next start` a boundary that suspended on the server comes
+ * later in the document as `<div hidden id="S:n">`, and React's `$RC` moves
+ * it into place in batches, on an animation frame or a timer — after the
+ * page's `load`. Until then the page holds the content twice, the fallback
+ * on show and the real thing hidden, and the menus, search fields and
+ * panels whose fallback is the same component meet a strict locator twice
+ * (holidays.spec:214, ask.spec:424, make.spec:971 in CI). `next dev` sent
+ * no such boundaries the suite ever met.
+ */
+export async function streamRevealed(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => !document.querySelector('div[hidden][id^="S:"]'),
+  );
+}
+
 export const test = base.extend<Fixtures>({
+  /*
+   * The page, with a full load (`goto`, `reload`) done only once its
+   * streamed boundaries are revealed (`streamRevealed`).
+   */
+  page: async ({ page }, use) => {
+    const goto = page.goto.bind(page);
+    const reload = page.reload.bind(page);
+    page.goto = async (...args) => {
+      const response = await goto(...args);
+      await streamRevealed(page);
+      return response;
+    };
+    page.reload = async (...args) => {
+      const response = await reload(...args);
+      await streamRevealed(page);
+      return response;
+    };
+    await use(page);
+  },
   /*
    * Playwright's own `request`, minus connection reuse (40f). Every API
    * request context in a worker shares one keep-alive agent
