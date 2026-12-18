@@ -32,7 +32,10 @@
  * of its specs open a page first. So every shard starts at `warmup.ms`, and
  * `warmup.file` weighs that much less. #59's first run, dealt without it,
  * finished 17.0 / 21.7 / 23.9 / 20.1 min of tests against 18.7 estimated
- * each; the shard with the sweep was the short one.
+ * each; the shard with the sweep was the short one. The gap between the
+ * other shards' overrun and the sweep's shard's was 5.0 min there and 2.2
+ * min in the second run (with 300 s); 216 s is their mean. One shard's time
+ * moves ±2–3 min from run to run on its own, so this is a rough mean.
  */
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";

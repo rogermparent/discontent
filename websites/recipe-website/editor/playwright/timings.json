@@ -9,9 +9,9 @@
     "49975109997"
   ],
   "warmup": {
-    "_about": "The compile each shard pays in next dev that no file time shows; the file is the one whose time already holds it. Fitted to #59's first run (66t1); see scripts/playwright-shards.mjs.",
+    "_about": "The compile each shard pays in next dev that no file time shows; the file is the one whose time already holds it. 3.6 min, the mean of the gap in #59's two runs (5.0 and 2.2 min; 66t1); see scripts/playwright-shards.mjs.",
     "file": "tests/accessibility.spec.ts",
-    "ms": 300000
+    "ms": 216000
   },
   "files": {
     "tests/accessibility.spec.ts": 340314,

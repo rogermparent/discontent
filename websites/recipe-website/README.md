@@ -115,10 +115,11 @@ shards run `next dev`, so each shard compiles a page the first time one of
 its specs opens it, and no spec's own time shows that cost. The exception is
 `accessibility.spec`: it opens nearly every page first thing, so its time
 already holds its shard's compile. So every shard starts at `warmup.ms`, and
-the accessibility spec weighs that much less. It was fitted to one run (#59).
-If the accessibility spec's shard keeps finishing well before or after the
-others, move `warmup.ms` by the gap. It goes away once the shards run a
-production build.
+the accessibility spec weighs that much less. It is the mean gap over #59's
+two runs. A shard's time moves ±2–3 min from run to run on its own, so judge
+over several runs: if the accessibility spec's shard keeps finishing well
+before or after the others, move `warmup.ms` by the gap. It goes away once
+the shards run a production build.
 
 CI retries a failed test twice (`retries` in `playwright.config.ts`). The
 merge job lists every test that passed only on a retry, and every test that
