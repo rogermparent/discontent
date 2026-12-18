@@ -85,7 +85,27 @@ export async function expectMode(page: Page, mode: Mode): Promise<void> {
 const THIRD_PARTY = ["youtube-video"];
 
 /**
- * No WCAG violations on the page. `exclude` leaves out further selectors the
+ * Wait for the page's CSS transitions and animations to end (66t2). axe
+ * reads colours as they are drawn, so a button still fading to its pressed
+ * colour or a popover still fading in reads as a contrast it never rests
+ * at: `color-contrast` failed at 3.25 and 4.25 in CI, then passed on the
+ * retry (`my-days.spec`, the Make page's sweeps, `ask.spec`). An endless
+ * one (a spinner) never ends, so it is left out.
+ */
+export async function settleAnimations(page: Page): Promise<void> {
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          animation.playState !== "running" ||
+          animation.effect?.getTiming().iterations === Infinity,
+      ),
+  );
+}
+
+/**
+ * No WCAG violations on the page, once its animations have settled. `exclude` leaves out further selectors the
  * page does not own, on top of `THIRD_PARTY`. `disable` skips rules; `only`
  * runs just those rules (target size with the chrome released, 41f).
  */
@@ -104,6 +124,7 @@ export async function expectNoViolations(
   for (const selector of [...THIRD_PARTY, ...exclude]) {
     builder = builder.exclude(selector);
   }
+  await settleAnimations(page);
   const results = await builder.analyze();
   expect(results.violations).toEqual([]);
 }

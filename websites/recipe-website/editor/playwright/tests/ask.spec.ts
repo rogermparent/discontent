@@ -11,7 +11,7 @@ import {
   signIn,
 } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { WCAG_TAGS, settleAnimations } from "../support/a11y";
 
 /*
  * 43q: Ask — a question in ⌘K, or in `/search`'s Ask box, becomes a filled-in
@@ -107,6 +107,8 @@ const FIRST_VISIT = 30_000;
 const banner = (page: Page) => page.getByTestId("ask-banner");
 
 async function axeClean(page: Page) {
+  /* 66t2: the Ask toggle mid-transition read 4.46 against 4.5. */
+  await settleAnimations(page);
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(results.violations).toEqual([]);
 }
