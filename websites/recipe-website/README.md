@@ -95,12 +95,23 @@ order, into four runs of about equal time. Each shard job prints its list and
 runs it with `--test-list`. A spec that isn't in the timings yet is weighed
 at the median, so a new spec needs no step of its own.
 
-The runs stay in name order on purpose. CI runs `next dev`, which compiles a
-page the first time a shard opens it, and specs with neighbouring names open
-the same pages (`shopping-*`, `curator-*`). Dealing the files out largest
-first cost more compile in total, and missed its estimates by up to 5 min a
-shard (#59). One shard's time still moves 2–4 min from run to run on its
-own, because some runners are slower.
+The shards run the editor's production build, made once by the "Recipe build
+(main-checkout shape)" job in the shards' own image and handed to them as an
+artifact (66t2). Each shard unpacks it and runs Playwright with
+`PLAYWRIGHT_BUILD=1 PLAYWRIGHT_PREBUILT=1`, so the config only starts
+`next start`. Before that each shard ran `next dev` and compiled every page
+the first time it opened it, most of its 20-odd minutes. The test env
+(`TEST_MODE`, the forced dates, the stand-in models) is the server's at
+start, as under `next dev`: every page is dynamic, so the build holds
+nothing rendered. Locally, `pnpm build` and then those two variables run
+the same way.
+
+The runs stay in name order, from when CI ran `next dev`: specs with
+neighbouring names open the same pages (`shopping-*`, `curator-*`), and a
+shard compiled each page once. Dealing the files out largest first cost
+more compile in total and missed its estimates by up to 5 min a shard
+(#59). One shard's time still moves from run to run on its own, because
+some runners are slower.
 
 Refresh the timings when the shards' times in the Actions page drift apart
 (a few minutes between the longest and the mean), or after adding or
