@@ -28,7 +28,7 @@
  * `controller/agent/curator.ts` and the server's `instrumentation.ts`
  * starts the job runner, which imports every job kind, so by module nearly
  * every file reaches every page. Telling which names a page really uses
- * needs the type checker. The directory seams narrowed 31 of those 114,
+ * needs the type checker. The directory seams narrowed 34 of those 114,
  * nearly all of them curator PRs, to about a sixth of the suite.
  *
  * A seam is a guess about what a change can reach, and a spec that reaches
