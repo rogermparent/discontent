@@ -7,9 +7,12 @@ import { expectMode, expectNoViolations } from "../support/a11y";
  * 65f (Roger: "make curator easier to get to since I use it a lot as an
  * entry point", on the editor, mostly from the installed app on a phone):
  * a "Curator" link in the masthead at every width, the phone's included;
- * "Ask the curator" at the top of the homepage, which opens `/curator`
- * with the ask filled in (⌘K's hand-off, `?prompt=`); and the manifest's
- * shortcuts (`pwa-manifest.spec`).
+ * and the manifest's shortcuts (`pwa-manifest.spec`). 65f's "Ask the
+ * curator" field at the top of the homepage went in 66a (Roger: "The search
+ * ask toggle is enough ui for search bar, making the second curator bar up
+ * top redundant"): the search bar's Ask hands a curation ask to `/curator`
+ * with it filled in (⌘K's hand-off, `curatorOffers`, `?prompt=`), and
+ * "Waiting on you" stays as a link at the date line's end.
  *
  * The curator's rule stands: signed in, with a model set up (the page is a
  * 404 without one). A test model is on only so it is offered — no model is
@@ -104,52 +107,78 @@ test.describe("The curator within reach (65f)", () => {
     await expect(
       page.getByRole("banner").getByRole("link", { name: "Curator" }),
     ).toHaveCount(0);
-    await expect(page.getByTestId("home-curator")).toHaveCount(0);
+    await expect(page.getByTestId("home-waiting")).toHaveCount(0);
   });
 
-  test("the homepage's field opens the curator with the ask filled in", async ({
+  test("the home Ask hands a curation ask to the curator, filled in", async ({
     page,
   }) => {
-    /* A guest's homepage has no field. */
+    /* A guest's homepage has no Ask and no Waiting on you. */
     await page.goto("/");
+    await expect(page.getByTestId("home-waiting")).toHaveCount(0);
+    await expect(page.getByTestId("home-ask-switch")).toHaveCount(0);
     await expect(page.getByTestId("home-curator")).toHaveCount(0);
 
     await signedIn(page);
-    const section = page.getByTestId("home-curator");
-    await expect(
-      section.getByRole("link", { name: "Waiting on you" }),
-    ).toHaveAttribute("href", "/curator");
+    /* 65f's field is gone; Waiting on you stays, a link. */
+    await expect(page.getByTestId("home-curator")).toHaveCount(0);
+    await expect(page.getByTestId("home-waiting")).toHaveAttribute(
+      "href",
+      "/curator",
+    );
 
-    const field = section.getByRole("textbox", { name: "Ask the curator" });
-    await expectHydrated(field);
+    const ask = page
+      .getByTestId("home-ask-switch")
+      .getByRole("button", { name: "Ask" });
+    await expectHydrated(ask);
+    await ask.click();
+    const field = page.getByLabel("Your question");
     await field.fill("find two pork shoulder braises");
+    /* ⌘K's rule: a "find …" is the curator's — offered under the box. */
+    const offer = page.getByTestId("home-ask-curator");
+    await expect(offer).toHaveText(
+      "Ask the curator: “find two pork shoulder braises”",
+    );
+    await expect(offer).toHaveAttribute(
+      "href",
+      "/curator?prompt=find%20two%20pork%20shoulder%20braises",
+    );
+    /* Enter opens it: filled in, not started (the person starts it there). */
     await field.press("Enter");
     await expect(page).toHaveURL(
-      /\/curator\?prompt=find(\+|%20)two(\+|%20)pork(\+|%20)shoulder(\+|%20)braises$/,
+      /\/curator\?prompt=find%20two%20pork%20shoulder%20braises$/,
       { timeout: FIRST_VISIT },
     );
-    /* Filled in, not started: the person starts it there. */
     await expect(
       page.getByLabel("What should the curator do?", { exact: true }),
     ).toHaveValue("find two pork shoulder braises", { timeout: FIRST_VISIT });
-
-    /* The button does the same. */
-    await page.goto("/");
-    const again = page
-      .getByTestId("home-curator")
-      .getByRole("textbox", { name: "Ask the curator" });
-    await expectHydrated(again);
-    await again.fill("import https://example.com/stew");
-    await page
-      .getByTestId("home-curator")
-      .getByRole("button", { name: "Open in the curator" })
-      .click();
-    await expect(
-      page.getByLabel("What should the curator do?", { exact: true }),
-    ).toHaveValue("import https://example.com/stew", { timeout: FIRST_VISIT });
   });
 
-  /* The field and the masthead link in both modes (the owner's theme). */
+  test("a plain question in the home Ask stays Ask's", async ({ page }) => {
+    const asked: string[] = [];
+    await page.route("**/api/ask", async (route) => {
+      asked.push(
+        (route.request().postDataJSON() as { question: string }).question,
+      );
+      await route.fulfill({
+        json: { url: "/make", label: "What can I make?" },
+      });
+    });
+    await signedIn(page);
+    const ask = page
+      .getByTestId("home-ask-switch")
+      .getByRole("button", { name: "Ask" });
+    await expectHydrated(ask);
+    await ask.click();
+    const field = page.getByLabel("Your question");
+    await field.fill("what can I make with lime");
+    await expect(page.getByTestId("home-ask-curator")).toHaveCount(0);
+    await field.press("Enter");
+    await expect(page).toHaveURL(/\/make$/, { timeout: FIRST_VISIT });
+    expect(asked).toEqual(["what can I make with lime"]);
+  });
+
+  /* Waiting on you and the masthead link in both modes (the owner's theme). */
   for (const mode of ["light", "dark"] as const) {
     test(`the homepage with them has no WCAG2AA violations in ${mode} mode`, async ({
       page,
@@ -157,7 +186,7 @@ test.describe("The curator within reach (65f)", () => {
       await page.emulateMedia({ colorScheme: mode });
       await signedIn(page);
       await expectMode(page, mode);
-      await expect(page.getByTestId("home-curator")).toBeVisible();
+      await expect(page.getByTestId("home-waiting")).toBeVisible();
       await expect(mastheadCurator(page)).toBeVisible();
       await expectNoViolations(page);
     });
@@ -231,26 +260,34 @@ test.describe("The curator within reach @mobile", () => {
     expect(box?.width).toBeGreaterThanOrEqual(44);
   });
 
-  test("the homepage's field fits the phone and hands off", async ({
+  test("the home Ask fits the phone and hands off; Waiting on you is thumb-sized", async ({
     page,
   }) => {
     await signedIn(page);
-    const section = page.getByTestId("home-curator");
-    const field = section.getByRole("textbox", { name: "Ask the curator" });
-    await expect(field).toBeVisible();
-    const send = section.getByRole("button", { name: "Open in the curator" });
-    const box = await send.boundingBox();
-    expect(box?.height).toBeGreaterThanOrEqual(44);
-    const waiting = section.getByRole("link", { name: "Waiting on you" });
+    const waiting = page.getByTestId("home-waiting");
+    await expect(waiting).toBeVisible();
     expect((await waiting.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(
       44,
     );
-
-    await expectHydrated(field);
-    await field.fill("plan dinners for the week");
-    await field.press("Enter");
+    const ask = page
+      .getByTestId("home-ask-switch")
+      .getByRole("button", { name: "Ask" });
+    await expectHydrated(ask);
+    await ask.click();
+    const field = page.getByLabel("Your question");
+    await field.fill("import https://example.com/stew");
+    const offer = page.getByTestId("home-ask-curator");
+    await expect(offer).toBeVisible();
+    expect((await offer.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    await offer.click();
     await expect(
       page.getByLabel("What should the curator do?", { exact: true }),
-    ).toHaveValue("plan dinners for the week", { timeout: FIRST_VISIT });
+    ).toHaveValue("import https://example.com/stew", { timeout: FIRST_VISIT });
   });
 });

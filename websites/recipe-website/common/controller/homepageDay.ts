@@ -1,26 +1,20 @@
-import {
-  nextSeasonal,
-  withinComingUpWindow,
-  type CalendarDay,
-} from "../util/holidays";
+import { withinComingUpWindow, type CalendarDay } from "../util/holidays";
 import type { ShownFeature } from "./homepageComingUp";
+import { PLAN_LIMIT, upcomingPlans, type DayPlan } from "./homepagePlans";
 
 /**
  * What the homepage shows on one day (48e, canvas B; 47h's `homepageShown`
- * before it), worked out once in the browser on the reader's day — the
- * server's for the first render — so every section agrees. Pure and
- * dependency-light: the browser imports it.
+ * before it; 66a without Tonight, with the plans), worked out once in the
+ * browser on the reader's day — the server's for the first render — so
+ * every section agrees. Pure and dependency-light: the browser imports it.
  *
  * **A recipe shows once on the page, and the earliest section wins**, in
- * the page's reading order: Tonight, the next holiday's courses, the
- * holidays after it, Featured, New in the collection. A plan shown under its
- * holiday is not shown again in "On the plan" or Featured.
+ * the page's reading order: the next holiday's courses, the holidays after
+ * it, Featured, New in the collection. A plan shown above (under its
+ * holiday, or as a dated entry) is not shown again in "On the plan" or
+ * Featured.
  */
 
-/** Quick dinners Tonight shows (canvas B: two). */
-export const TONIGHT_QUICK = 2;
-/** Warm drinks: the pick and the "or …" line under it. */
-export const TONIGHT_WARM = 2;
 /** Holidays after the next one that get a card ("Then"). */
 export const THEN_LIMIT = 2;
 /** Pictures on a "Then" card with no plan. */
@@ -53,28 +47,54 @@ export interface DayFeast {
   cards: Array<{ slug: string; picks: string[] }>;
   /** Every recipe's slug in lead order, for a card's pictures. */
   top: string[];
-  /** The plan filed under it (the newest), if any. */
-  plan?: string;
+  /**
+   * 66a: the plans filed under it, of the latest year any is in (Roger's
+   * rule, `latestYearPlans`), newest first.
+   */
+  plans?: string[];
+}
+
+/** A dated plan as its own entry (66a). */
+export interface PlanEntry {
+  kind: "plan";
+  slug: string;
+  /** Days to its start; 0 while it runs. */
+  days: number;
+  running: boolean;
+}
+
+/** A holiday after the next one ("Then"). */
+export interface HolidayEntry {
+  kind: "holiday";
+  slug: string;
+  days: number;
+  /** Its pictures — none when it has plans. */
+  picks: string[];
+  /** Its plans: the dated ones filed under it first, then the year's. */
+  plans: string[];
 }
 
 export interface HomepageDay {
-  tonight: {
-    /** Tonight's quick dinners. */
-    quick: string[];
-    /** The warm drink and its "or …", or none out of season. */
-    warm: string[];
-  };
+  /**
+   * 66a: dated plans before the next holiday (all of them when no holiday
+   * is within the window), soonest first.
+   */
+  before: PlanEntry[];
   /** The soonest dated holiday within 180 days, with each card's pick. */
   next?: {
     slug: string;
     days: number;
     cards: Array<{ slug: string; pick?: string }>;
+    plans: string[];
   };
-  /** The holidays after it, each with its pictures (none when it has a plan). */
-  then: Array<{ slug: string; days: number; picks: string[] }>;
+  /**
+   * The holidays after it, each with its pictures (none when it has
+   * plans), and the dated plans among them, in date order.
+   */
+  then: Array<HolidayEntry | PlanEntry>;
   /** The holiday after those, for "After that: …". */
   after?: { slug: string; days: number };
-  /** "On the plan"'s plan is shown under its holiday above. */
+  /** "On the plan"'s plan is shown above. */
   planShown: boolean;
   /** Featured's rows, in order, by `key`. */
   featured: string[];
@@ -82,18 +102,25 @@ export interface HomepageDay {
   fresh: string[];
 }
 
+/** Each slug once, in first-seen order. */
+const unique = (slugs: string[]) => [...new Set(slugs)];
+
 /**
  * The day's answer.
  *
- * - **Tonight**: `TONIGHT_QUICK` quick dinners, the day's turn
- *   (`rotate` by `dayNumber`); a warm drink and its "or" when a holiday with
- *   warm drinks is within 60 days (`warmHolidays`, `nextSeasonal`).
  * - **Next up**: the soonest holiday within the 180-day window; each card
  *   takes its first candidate nothing above shows, else its first (a
  *   course with a card still shows its dish).
- * - **Then**: the `THEN_LIMIT` after it; a holiday with a plan shows the
- *   plan, one without its first `THEN_PICKS` unshown recipes. **After
- *   that**: the one after those.
+ * - **Then**: the `THEN_LIMIT` after it; a holiday with plans shows them,
+ *   one without its first `THEN_PICKS` unshown recipes. **After that**: the
+ *   one after those.
+ * - **Plans** (66a): a holiday's are the latest year's filed under it
+ *   (`DayFeast.plans`). A dated plan (`upcomingPlans`: running or to come,
+ *   within the window) filed under a holiday the page shows joins that
+ *   holiday's plans, first — once, with its date (Da3); any other is its
+ *   own entry by date, at most `PLAN_LIMIT`: before Next up when it comes
+ *   first, else among Then's holidays, and dropped when it falls after the
+ *   "After that" holiday (the page names nothing so far out).
  * - **Featured** less a holiday with a row above, a dated holiday outside
  *   the window (past), a plan shown above or in "On the plan", a recipe
  *   already shown or featured twice; cut to `featuredLimit`, and a
@@ -103,10 +130,8 @@ export interface HomepageDay {
  */
 export function homepageDay({
   today,
-  quick,
-  warm,
-  warmHolidays,
   feasts,
+  plans = [],
   featured,
   featuredLimit,
   planGroup,
@@ -114,12 +139,9 @@ export function homepageDay({
   freshLimit,
 }: {
   today: CalendarDay;
-  /** Quick dinners, in their fixed order. */
-  quick: string[];
-  /** Warm drinks, in their fixed order. */
-  warm: string[];
-  warmHolidays: Array<{ slug: string; rule?: string }>;
   feasts: DayFeast[];
+  /** 66a: the dated plans, each with its span and holidays. */
+  plans?: DayPlan[];
   featured: ShownFeature[];
   featuredLimit: number;
   /** The plan "On the plan" shows (the newest). */
@@ -129,21 +151,38 @@ export function homepageDay({
   freshLimit: number;
 }): HomepageDay {
   const shown = new Set<string>();
-  const seed = dayNumber(today);
-  const quickPicks = rotate(quick, seed, TONIGHT_QUICK);
-  for (const slug of quickPicks) shown.add(slug);
-  const warmPicks = nextSeasonal(warmHolidays, today)
-    ? rotate(
-        warm.filter((slug) => !shown.has(slug)),
-        seed,
-        TONIGHT_WARM,
-      )
-    : [];
-  for (const slug of warmPicks) shown.add(slug);
-
   const coming = withinComingUpWindow(feasts, today);
   const [first, ...later] = coming;
-  const shownPlans = new Set<string>();
+  const thenFeasts = later.slice(0, THEN_LIMIT);
+  const afterFeast = later[THEN_LIMIT];
+  const onPageFeasts = first ? [first, ...thenFeasts] : [];
+
+  /* The dated plans: under a holiday the page shows, else their own entry. */
+  const datedUnder = new Map<string, string[]>();
+  const own: PlanEntry[] = [];
+  for (const plan of upcomingPlans(plans, today)) {
+    const home = onPageFeasts.find((feast) =>
+      plan.holidays.includes(feast.slug),
+    );
+    if (home) {
+      datedUnder.set(home.slug, [
+        ...(datedUnder.get(home.slug) ?? []),
+        plan.slug,
+      ]);
+    } else if (!afterFeast || plan.days <= afterFeast.days) {
+      own.push({
+        kind: "plan",
+        slug: plan.slug,
+        days: plan.days,
+        running: plan.running,
+      });
+    }
+  }
+  const ownShown = own.slice(0, PLAN_LIMIT);
+  const plansOf = (feast: DayFeast & { days: number }) =>
+    unique([...(datedUnder.get(feast.slug) ?? []), ...(feast.plans ?? [])]);
+
+  const shownPlans = new Set<string>(ownShown.map((plan) => plan.slug));
   const next = first && {
     slug: first.slug,
     days: first.days,
@@ -152,27 +191,47 @@ export function homepageDay({
       if (pick) shown.add(pick);
       return { slug: card.slug, ...(pick ? { pick } : {}) };
     }),
+    plans: plansOf(first),
   };
-  if (first?.plan) shownPlans.add(first.plan);
-  const then = later.slice(0, THEN_LIMIT).map((feast) => {
-    if (feast.plan) {
-      shownPlans.add(feast.plan);
-      return { slug: feast.slug, days: feast.days, picks: [] };
+  for (const slug of next?.plans ?? []) shownPlans.add(slug);
+  const holidays = thenFeasts.map((feast): HolidayEntry => {
+    const feastPlans = plansOf(feast);
+    for (const slug of feastPlans) shownPlans.add(slug);
+    if (feastPlans.length > 0) {
+      return {
+        kind: "holiday",
+        slug: feast.slug,
+        days: feast.days,
+        picks: [],
+        plans: feastPlans,
+      };
     }
     const picks = feast.top
       .filter((slug) => !shown.has(slug))
       .slice(0, THEN_PICKS);
     for (const slug of picks) shown.add(slug);
-    return { slug: feast.slug, days: feast.days, picks };
+    return {
+      kind: "holiday",
+      slug: feast.slug,
+      days: feast.days,
+      picks,
+      plans: [],
+    };
   });
-  const afterFeast = later[THEN_LIMIT];
+  /* Before Next up only when strictly sooner: a plan on its day follows it. */
+  const before = next
+    ? ownShown.filter((plan) => plan.days < next.days)
+    : ownShown;
+  const among = next ? ownShown.filter((plan) => plan.days >= next.days) : [];
+  /* By date; on one day the holiday first, as on the almanac. */
+  const then: Array<HolidayEntry | PlanEntry> = [...holidays, ...among].sort(
+    (a, b) =>
+      a.days - b.days ||
+      (a.kind === b.kind ? 0 : a.kind === "holiday" ? -1 : 1),
+  );
   const planShown = planGroup !== undefined && shownPlans.has(planGroup);
 
-  const onPage = new Set(
-    [first, ...later.slice(0, THEN_LIMIT)].flatMap((feast) =>
-      feast ? [feast.slug] : [],
-    ),
-  );
+  const onPage = new Set(onPageFeasts.map((feast) => feast.slug));
   const inWindow = new Set(coming.map((feast) => feast.slug));
   const dated = new Set(feasts.map((feast) => feast.slug));
   const featuredRecipes = new Set<string>();
@@ -202,7 +261,7 @@ export function homepageDay({
   const unseen = fresh.filter((slug) => !shown.has(slug));
 
   return {
-    tonight: { quick: quickPicks, warm: warmPicks },
+    before,
     ...(next ? { next } : {}),
     then,
     ...(afterFeast

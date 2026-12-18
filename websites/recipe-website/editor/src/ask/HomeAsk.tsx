@@ -8,8 +8,19 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
-import { ArrowRightIcon, SearchIcon, SparklesIcon } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowRightIcon,
+  BotIcon,
+  SearchIcon,
+  SparklesIcon,
+} from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
+import {
+  curatorHref,
+  curatorOffers,
+} from "recipe-editor/controller/agent/handoff";
 import { postAsk, useOpenAsk } from "./askClient";
 
 /**
@@ -23,8 +34,23 @@ import { postAsk, useOpenAsk } from "./askClient";
  * the page it fills in ("what warm drinks can I make tonight?" opens What can
  * I make · drinks · warm drinks), as `/search`'s Ask does. Escape is the
  * search field again.
+ *
+ * **The curator's hand-off** (66a, Roger: "The search ask toggle is enough
+ * ui for search bar, making the second curator bar up top redundant"): with
+ * `curator` (the curator is set up, `curatorSetup`), an ask that reads as a
+ * request for it — ⌘K's own rule, `curatorOffers` ("find …", "import …",
+ * "add … recipes") — offers "Ask the curator: “…”" under the box, and Enter
+ * opens `/curator` with it filled in, not started (`curatorHref`, 44d's
+ * Ed6). Any other question is Ask's, as before.
  */
-export function HomeAsk({ children }: { children: ReactNode }) {
+export function HomeAsk({
+  children,
+  curator = false,
+}: {
+  children: ReactNode;
+  /** The curator is set up: hand a curation ask to `/curator`. */
+  curator?: boolean;
+}) {
   const [on, setOn] = useState(false);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState<string | undefined>();
@@ -34,6 +60,8 @@ export function HomeAsk({ children }: { children: ReactNode }) {
   const statusId = useId();
   const hintId = useId();
   const open = useOpenAsk();
+  const router = useRouter();
+  const offered = curator && curatorOffers(question);
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -52,6 +80,11 @@ export function HomeAsk({ children }: { children: ReactNode }) {
     event.preventDefault();
     const words = question.trim();
     if (!words || asking) return;
+    if (curator && curatorOffers(words)) {
+      abort.current?.abort();
+      router.push(curatorHref(words));
+      return;
+    }
     const controller = new AbortController();
     abort.current?.abort();
     abort.current = controller;
@@ -114,6 +147,17 @@ export function HomeAsk({ children }: { children: ReactNode }) {
       ) : (
         <div ref={searchRef}>{children}</div>
       )}
+      {on && offered && (
+        <Link
+          href={curatorHref(question)}
+          prefetch={false}
+          data-testid="home-ask-curator"
+          className="inline-flex min-h-11 max-w-full items-center gap-2 self-start rounded-md text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          <BotIcon aria-hidden className="size-4 shrink-0" />
+          <span className="truncate">Ask the curator: “{question.trim()}”</span>
+        </Link>
+      )}
       <div className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
         <div
           role="group"
@@ -152,7 +196,9 @@ export function HomeAsk({ children }: { children: ReactNode }) {
         </div>
         <p id={hintId} className="text-sm text-muted-foreground">
           {on
-            ? "Ask in your own words: it fills in What can I make, a search, a holiday, a tag or a plan."
+            ? curator
+              ? "Ask in your own words: it fills in What can I make, a search, a holiday, a tag or a plan. “Find …” or “import …” goes to the curator."
+              : "Ask in your own words: it fills in What can I make, a search, a holiday, a tag or a plan."
             : ""}
         </p>
       </div>

@@ -7,6 +7,7 @@ import {
   type HomepageDay,
 } from "../../controller/homepageDay";
 import type { ShownFeature } from "../../controller/homepageComingUp";
+import type { DayPlan } from "../../controller/homepagePlans";
 import { parseDayKey } from "../../util/holidays";
 import { useToday } from "./useToday";
 
@@ -22,7 +23,7 @@ export interface HomeDayValue {
   known: boolean;
   /** Small pictures by recipe slug, rendered on the server. */
   thumbs: Record<string, ReactNode>;
-  /** Larger pictures (course cards, the warm drink), by recipe slug. */
+  /** Larger pictures (the course cards), by recipe slug. */
   cards: Record<string, ReactNode>;
   /** Recipe names by slug, for the holidays' recipes. */
   names: Record<string, string>;
@@ -31,17 +32,15 @@ export interface HomeDayValue {
 const HomeDayContext = createContext<HomeDayValue | null>(null);
 
 /**
- * The homepage's day (48e, `homepageDay`): Tonight's turn, the next holiday
- * and the ones after it, and which recipe shows where — a recipe once on the
+ * The homepage's day (48e, `homepageDay`): the next holiday and the ones
+ * after it, the dated plans among them (66a), and which recipe shows where — a recipe once on the
  * page. Worked out once here on the browser's day (the server's for the
  * first render, as everywhere on the page), so the islands cannot disagree.
  */
 export function HomeDayProvider({
   serverDay,
-  quick,
-  warm,
-  warmHolidays,
   feasts,
+  plans,
   featured,
   featuredLimit,
   planGroup,
@@ -53,10 +52,9 @@ export function HomeDayProvider({
   children,
 }: {
   serverDay: string;
-  quick: string[];
-  warm: string[];
-  warmHolidays: Array<{ slug: string; rule: string }>;
   feasts: DayFeast[];
+  /** 66a: the dated plans' spans and holidays. */
+  plans: DayPlan[];
   featured: ShownFeature[];
   featuredLimit: number;
   planGroup?: string;
@@ -73,10 +71,8 @@ export function HomeDayProvider({
     () =>
       homepageDay({
         today: parseDayKey(today),
-        quick,
-        warm,
-        warmHolidays,
         feasts,
+        plans,
         featured,
         featuredLimit,
         ...(planGroup ? { planGroup } : {}),
@@ -85,10 +81,8 @@ export function HomeDayProvider({
       }),
     [
       today,
-      quick,
-      warm,
-      warmHolidays,
       feasts,
+      plans,
       featured,
       featuredLimit,
       planGroup,
