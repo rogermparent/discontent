@@ -159,10 +159,14 @@ export function HomeAsk({
           href={curatorHref(question)}
           prefetch={false}
           data-testid="home-ask-curator"
-          className="inline-flex min-h-11 max-w-full items-center gap-2 self-start rounded-md text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="inline-flex min-h-11 max-w-full min-w-0 items-center gap-2 self-start rounded-md py-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           <BotIcon aria-hidden className="size-4 shrink-0" />
-          <span className="truncate">Ask the curator: “{question.trim()}”</span>
+          {/* Wrapped, never truncated: a nowrap line's min-content widened
+           * the page by a pixel on a 393 px phone (66a's CI). */}
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            Ask the curator: “{question.trim()}”
+          </span>
         </Link>
       )}
       <div className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">

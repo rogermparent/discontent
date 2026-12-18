@@ -298,12 +298,23 @@ test.describe("The curator within reach @mobile", () => {
     const offer = page.getByTestId("home-ask-curator");
     await expect(offer).toBeVisible();
     expect((await offer.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-    const overflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth -
-        document.documentElement.clientWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
+    /* What sticks out past the viewport's right edge, named, so a miss
+     * says where. */
+    const overflow = await page.evaluate(() => {
+      const width = document.documentElement.clientWidth;
+      const past = [...document.querySelectorAll("body *")]
+        .filter((element) => element.getBoundingClientRect().right > width)
+        .slice(0, 5)
+        .map(
+          (element) =>
+            `${element.tagName.toLowerCase()}.${String(element.getAttribute("class")).slice(0, 80)} → ${element.getBoundingClientRect().right}`,
+        );
+      return {
+        by: document.documentElement.scrollWidth - width,
+        past,
+      };
+    });
+    expect(overflow.by, overflow.past.join("\n")).toBeLessThanOrEqual(0);
     await offer.click();
     await expect(
       page.getByLabel("What should the curator do?", { exact: true }),
