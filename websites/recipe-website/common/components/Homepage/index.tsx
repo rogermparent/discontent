@@ -137,10 +137,9 @@ export default function Homepage({
               picks: card.picks,
             })),
             top: feast.top,
-            plans: feast.plans.flatMap((slug) =>
-              plans[slug] ? [{ slug, date: plans[slug].date }] : [],
-            ),
+            plans: feast.plans,
           }))}
+          planViews={plans}
           plans={datedPlans}
           featured={rows.map(({ key, holiday, recipe, group, dangling }) => ({
             key,

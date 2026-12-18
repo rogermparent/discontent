@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  PLAN_AFTER_DAYS,
   PLAN_LEAD_DAYS,
   holidayPlanYears,
   planOccurrenceYear,
@@ -124,6 +125,17 @@ describe("the New Year edge", () => {
     expect(planOccurrenceYear(at(2026, 1, 3), "new-years")).toBe(2026);
     /* Christmas: a plan saved 26 December 2025 is 2025's, not 2026's. */
     expect(planOccurrenceYear(at(2025, 12, 26), "christmas")).toBe(2025);
+    /* 67a review: what was cooked, logged on 2 January 2026, is Christmas
+     * 2025's — not this year's on 17 December 2026. */
+    expect(PLAN_AFTER_DAYS).toBe(14);
+    expect(planOccurrenceYear(at(2026, 1, 2), "christmas")).toBe(2025);
+    expect(planOccurrenceYear(on("2026-01-08"), "christmas")).toBe(2025);
+    expect(planOccurrenceYear(on("2026-01-09"), "christmas")).toBe(2026);
+    /* A New Year's Eve plan saved at 8 pm in New York on 31 December 2026
+     * is 1 January 2027, 01:00 in UTC: still New Year's Eve 2026's. */
+    expect(planOccurrenceYear(Date.UTC(2027, 0, 1, 1), "new-years-eve")).toBe(
+      2026,
+    );
     /* Within the lead, and just past it. */
     expect(PLAN_LEAD_DAYS).toBe(180);
     expect(planOccurrenceYear(on("2026-07-05"), "new-years")).toBe(2027);
@@ -159,6 +171,19 @@ describe("the New Year edge", () => {
   });
 });
 
+describe("a Christmas log from early January", () => {
+  it("is last Christmas's past, never this year's", () => {
+    const years = holidayPlanYears(
+      [plan("what-we-cooked", at(2026, 1, 2))],
+      "christmas",
+      dec17,
+    );
+    expect(years.current).toEqual([]);
+    expect(years.pastYear).toBe(2025);
+    expect(slugs(years.past)).toEqual(["what-we-cooked"]);
+  });
+});
+
 describe("the leads the server reads", () => {
   it("is each occurrence year's newest, newest year first", () => {
     const leads = yearLeads(
@@ -176,6 +201,23 @@ describe("the leads the server reads", () => {
       "dinner-2026",
       "baking-2025",
       "eve-2024",
+    ]);
+  });
+
+  it("reads only the highest year and those from fromYear on (67a review)", () => {
+    const rows = [
+      plan("eve-2022", at(2022, 12, 24)),
+      plan("eve-2023", at(2023, 12, 24)),
+      plan("baking-2024", at(2024, 11, 1)),
+      plan("dinner-2026", at(2026, 12, 10)),
+    ];
+    expect(slugs(yearLeads(rows, "christmas", 2024))).toEqual([
+      "dinner-2026",
+      "baking-2024",
+    ]);
+    /* The highest year always, however old. */
+    expect(slugs(yearLeads(rows.slice(0, 2), "christmas", 2024))).toEqual([
+      "eve-2023",
     ]);
   });
 });
@@ -196,28 +238,69 @@ describe("the day: a holiday's list", () => {
     freshLimit: 6,
   };
 
+  const filed = [
+    plan("baking-2025", at(2025, 11, 1)),
+    plan("eve-2025", at(2025, 12, 24)),
+    plan("dinner-2026", at(2026, 12, 10)),
+    plan("eve-2024", at(2024, 12, 24)),
+  ];
+
   it("this year's listed, last year's folded and counted as shown", () => {
     const day = homepageDay({
       ...base,
-      feasts: [
-        christmas([
-          plan("baking-2025", at(2025, 11, 1)),
-          plan("dinner-2026", at(2026, 12, 10)),
-          plan("eve-2024", at(2024, 12, 24)),
-        ]),
-      ],
-      featured: [{ key: "0-group-baking", group: "baking-2025" }],
+      feasts: [christmas(filed)],
+      featured: [{ key: "0-group-other", group: "weeknights" }],
     });
     expect(day.next?.plans).toEqual(["dinner-2026"]);
     expect(day.next?.planYears).toEqual({
       year: 2026,
+      thisYear: true,
       current: 1,
       later: [],
-      folded: ["baking-2025"],
+      folded: ["eve-2025", "baking-2025"],
       pastYear: 2025,
     });
-    /* Shown once: the folded plan isn't featured again below. */
-    expect(day.featured).toEqual([]);
+    expect(day.featured).toEqual(["0-group-other"]);
+  });
+
+  it("keeps a featured plan out of the fold: Featured shows it (67a review)", () => {
+    const day = homepageDay({
+      ...base,
+      feasts: [christmas(filed)],
+      featured: [{ key: "0-group-baking", group: "baking-2025" }],
+    });
+    expect(day.next?.planYears.folded).toEqual(["eve-2025"]);
+    expect(day.featured).toEqual(["0-group-baking"]);
+  });
+
+  it("a plan filed under two holidays is still the second's plan for this year (67a review)", () => {
+    /* 20 December 2026: Christmas 2026's and, in its run-up, New Year's
+     * 2027's. The second holiday's own list drops it (shown above), but
+     * it knows it has a plan this year: no "Start a 2027 plan", and its
+     * past is New Year's 2026's, not an older year's. */
+    const newYears: DayFeast = {
+      slug: "new-years",
+      rule: "new-years",
+      cards: [],
+      top: ["french-75"],
+      plans: [
+        plan("holiday-baking", at(2026, 12, 20)),
+        plan("brunch-log", at(2026, 1, 2)),
+        plan("party-2025", at(2024, 12, 30)),
+      ],
+    };
+    const day = homepageDay({
+      ...base,
+      feasts: [christmas([plan("holiday-baking", at(2026, 12, 20))]), newYears],
+    });
+    expect(day.next?.plans).toEqual(["holiday-baking"]);
+    const entry = day.then.find((row) => row.slug === "new-years");
+    expect(entry).toMatchObject({
+      kind: "holiday",
+      plans: [],
+      picks: ["french-75"],
+      planYears: { year: 2027, thisYear: true, pastYear: 2026, folded: [] },
+    });
   });
 
   it("no plan this year: a later year's marked first, then last year's, nothing folded", () => {
@@ -233,6 +316,7 @@ describe("the day: a holiday's list", () => {
     expect(day.next?.plans).toEqual(["dinner-typo", "baking-2025"]);
     expect(day.next?.planYears).toMatchObject({
       year: 2026,
+      thisYear: false,
       current: 0,
       later: ["dinner-typo"],
       folded: [],

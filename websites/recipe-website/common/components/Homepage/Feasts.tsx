@@ -145,8 +145,8 @@ function PlanRow({
   plan: PlanView;
   /** Show its day: a dated entry still to come or on now. */
   day: boolean;
-  /** An earlier year's, among a later year's: "· from 2025". */
-  from?: number;
+  /** An earlier year's, among a later year's: "· from Christmas 2025". */
+  from?: string;
   /** 67a: dated a later year — say so beside it, a mistyped year. */
   later: boolean;
 }) {
@@ -177,7 +177,7 @@ function PlanRow({
       {later && (
         <p
           id={note}
-          className="-mt-2 flex flex-row items-center gap-1.5 pb-1 text-xs text-muted-foreground"
+          className="flex flex-row items-center gap-1.5 pb-2 text-xs text-muted-foreground"
           data-testid="feast-plan-later"
         >
           <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
@@ -198,9 +198,10 @@ function PlanRow({
  * A holiday's plans (66a; 67a by usefulness, Roger's a09): this year's
  * first — the year of the holiday's next occurrence — then any dated a
  * later year, each marked "Dated … — check the date?", then the latest
- * earlier year's when this year has none ("Plans from 2025"). With plans
- * this year, the earlier year's fold under the list, one 44 px row.
- * Every year-dependent word waits for the browser's day.
+ * earlier year's when this year has none ("Plans from Christmas 2025" —
+ * the occurrence, not the calendar year). With plans this year, the
+ * earlier year's fold under the list, one 44 px row. Every
+ * year-dependent word, and the fold, waits for the browser's day.
  */
 function PlanList({
   feast,
@@ -231,12 +232,13 @@ function PlanList({
         className="font-mono text-[0.6875rem] leading-4 font-medium tracking-[0.08em] text-muted-foreground uppercase"
       >
         {plans.length === 1 ? "Plan" : "Plans"}
-        {allPast !== undefined && ` from ${allPast}`}
+        {allPast !== undefined && ` from ${feast.label} ${allPast}`}
       </p>
       <ul aria-labelledby={id} className="flex flex-col">
         {plans.map((plan, index) => {
           const isLater = known && later.has(plan.slug);
-          const isPast = index >= years.current && !later.has(plan.slug);
+          const isPast =
+            !years.thisYear && index >= years.current && !later.has(plan.slug);
           return (
             <PlanRow
               key={plan.slug}
@@ -247,24 +249,24 @@ function PlanList({
               isPast &&
               allPast === undefined &&
               years.pastYear !== undefined
-                ? { from: years.pastYear }
+                ? { from: `${feast.label} ${years.pastYear}` }
                 : {})}
             />
           );
         })}
       </ul>
-      {folded.length > 0 && years.pastYear !== undefined && (
+      {known && folded.length > 0 && years.pastYear !== undefined && (
         <details className="group/folded" data-testid="feast-plans-folded">
           <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
             {folded.length === 1 ? "A plan" : `${folded.length} plans`} from{" "}
-            {years.pastYear}
+            {feast.label} {years.pastYear}
             <ChevronDownIcon
               aria-hidden
               className="size-4 transition-transform group-open/folded:rotate-180"
             />
           </summary>
           <ul
-            aria-label={`Plans from ${years.pastYear}`}
+            aria-label={`Plans from ${feast.label} ${years.pastYear}`}
             className="flex flex-col"
           >
             {folded.map((plan) => (
@@ -279,9 +281,11 @@ function PlanList({
 
 /**
  * 67a (Roger's a05): "Start a 2026 plan" beside a holiday's plans when
- * none is this year's — the year of its next occurrence, on the browser's
- * day. It opens what "Start a plan from the menu" opens, named for the
- * year ("Christmas 2026"), since last year's plan likely took the bare name.
+ * it has no plan this year (`thisYear`: filed under it, listed here or
+ * under an earlier holiday) — the year of its next occurrence, on the
+ * browser's day. It opens what "Start a plan from the menu" opens, named
+ * for the year ("Christmas 2026"), since last year's plan likely took the
+ * bare name.
  */
 function StartYearPlan({
   feast,
@@ -291,7 +295,7 @@ function StartYearPlan({
   years: PlanYears;
 }) {
   const page = useHomeDay();
-  if (!feast.startPlan || !page?.known || years.current > 0) return null;
+  if (!feast.startPlan || !page?.known || years.thisYear) return null;
   return (
     <Button asChild variant="outline" size="sm">
       <Link

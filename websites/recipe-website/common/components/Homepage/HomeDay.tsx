@@ -63,6 +63,7 @@ function renderTime(): number {
 export function HomeDayProvider({
   serverDay,
   feasts,
+  planViews,
   plans,
   featured,
   featuredLimit,
@@ -75,7 +76,13 @@ export function HomeDayProvider({
   children,
 }: {
   serverDay: string;
-  feasts: DayFeast[];
+  /** The holidays, each with the slugs of the plans filed under it. */
+  feasts: Array<Omit<DayFeast, "plans"> & { plans?: string[] }>;
+  /**
+   * Every plan the page may show, by slug — the same record `Feasts`
+   * draws, so the payload carries each date once (67a review).
+   */
+  planViews: Record<string, { date: number }>;
   /** 66a: the dated plans' spans and holidays. */
   plans: DayPlan[];
   featured: ShownFeature[];
@@ -95,12 +102,23 @@ export function HomeDayProvider({
     renderTime,
     () => undefined,
   );
+  /* 67a: each holiday's plans with their dates, for the day's order. */
+  const datedFeasts = useMemo<DayFeast[]>(
+    () =>
+      feasts.map((feast) => ({
+        ...feast,
+        plans: (feast.plans ?? []).flatMap((slug) =>
+          planViews[slug] ? [{ slug, date: planViews[slug].date }] : [],
+        ),
+      })),
+    [feasts, planViews],
+  );
   const day = useMemo(
     () =>
       homepageDay({
         today: parseDayKey(today),
         ...(now !== undefined ? { now } : {}),
-        feasts,
+        feasts: datedFeasts,
         plans,
         featured,
         featuredLimit,
@@ -111,7 +129,7 @@ export function HomeDayProvider({
     [
       today,
       now,
-      feasts,
+      datedFeasts,
       plans,
       featured,
       featuredLimit,

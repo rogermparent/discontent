@@ -220,7 +220,7 @@ test.describe("Homepage — the next feast and the plans", () => {
       "in 46 days",
     );
     await expect(christmas.getByTestId("feast-plans")).toContainText(
-      "Plan from 2025",
+      "Plan from Christmas 2025",
     );
     await expect(christmas.getByTestId("feast-plan")).toHaveText(
       /Christmas Baking\s*· 2 recipes$/,
@@ -358,8 +358,8 @@ test.describe("Homepage — the next feast and the plans", () => {
 
     const christmas = then(page).getByTestId("then-feast");
     const plans = christmas.getByTestId("feast-plans");
-    await expect(plans).toContainText("Plans");
-    await expect(plans).not.toContainText("from 2025");
+    /* This year's: the eyebrow names no year. */
+    await expect(plans.locator("#home-plans-christmas")).toHaveText("Plans");
     await expect(
       plans.getByRole("list").first().getByTestId("feast-plan"),
     ).toHaveText([
@@ -381,14 +381,19 @@ test.describe("Homepage — the next feast and the plans", () => {
 
     /* Last year's folded under the list, one row; open, its plan. */
     const folded = plans.getByTestId("feast-plans-folded");
-    await expect(folded.locator("summary")).toHaveText("A plan from 2025");
-    await expect(
-      folded.getByRole("link", { name: /^Christmas Baking/ }),
-    ).toBeHidden();
+    await expect(folded.locator("summary")).toHaveText(
+      "A plan from Christmas 2025",
+    );
+    /* In the page, closed: attached and not visible, then open. */
+    const baking = folded.getByRole("link", {
+      name: /^Christmas Baking/,
+      includeHidden: true,
+    });
+    await expect(baking).toHaveCount(1);
+    await expect(baking).not.toBeVisible();
     await folded.locator("summary").click();
-    await expect(
-      folded.getByRole("link", { name: /^Christmas Baking/ }),
-    ).toHaveAttribute("href", "/group/christmas-baking");
+    await expect(baking).toBeVisible();
+    await expect(baking).toHaveAttribute("href", "/group/christmas-baking");
 
     /* A 2026 plan exists: no "Start a 2026 plan". */
     await expect(page.getByTestId("feast-plan-start-year")).toHaveCount(0);

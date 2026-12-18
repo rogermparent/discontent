@@ -51,21 +51,35 @@ export function planDay(date: number): string {
 export const PLAN_LEAD_DAYS = COMING_UP_WINDOW_DAYS;
 
 /**
- * The year of the occurrence a plan serves (67a, the New Year edge): its
- * `date`'s year in UTC (Da5), except that a plan made in the run-up to a
- * holiday that falls early the next year — a New Year's plan saved on 20
- * December 2026 — is that next year's, when the holiday is at most
- * `PLAN_LEAD_DAYS` after the plan's day. A plan saved just after a holiday
- * (what was cooked) stays its own year: the next occurrence is a year off.
+ * How long after a holiday a plan saved for it — what was cooked, or a
+ * New Year's Eve plan saved in the evening west of UTC — is still that
+ * occurrence's (67a review).
+ */
+export const PLAN_AFTER_DAYS = 14;
+
+/**
+ * The year of the occurrence a plan serves (67a, the New Year edge), read
+ * from its `date`'s day in UTC (Da5):
+ *
+ * - **just after** a holiday — on its day or up to `PLAN_AFTER_DAYS`
+ *   later — that occurrence's year: a Christmas plan saved on 2 January
+ *   2026 is Christmas 2025's, and a New Year's Eve plan saved at 8 pm in
+ *   New York on 31 December 2026 (1 January in UTC) is 2026's;
+ * - else **in the run-up** to an occurrence at most `PLAN_LEAD_DAYS`
+ *   ahead, that occurrence's year: a New Year's plan saved on 20 December
+ *   2026 is New Year's 2027's;
+ * - else the day's own year.
+ *
  * Clock-free: a property of the plan and its holiday's rule.
  */
 export function planOccurrenceYear(date: number, rule: string): number {
-  const year = planYear(date);
   const day = parseDayKey(planDay(date));
+  const back = nextOccurrence(rule, addDays(day, -PLAN_AFTER_DAYS));
+  if (back && daysBetween(back, day) >= 0) return back.year;
   const next = nextOccurrence(rule, day);
-  return next && next.year > year && daysBetween(day, next) <= PLAN_LEAD_DAYS
+  return next && daysBetween(day, next) <= PLAN_LEAD_DAYS
     ? next.year
-    : year;
+    : day.year;
 }
 
 const newestFirst = <T extends { date: number; slug: string }>(a: T, b: T) =>
@@ -75,17 +89,26 @@ const newestFirst = <T extends { date: number; slug: string }>(a: T, b: T) =>
  * The newest plan of each occurrence year (`planOccurrenceYear`), newest
  * year first: the plans that may lead a holiday's list on some day, so the
  * server reads their lines (the pictures) without knowing the reader's day.
+ * With `fromYear` (67a review: reads stay bounded as years pile up), only
+ * the highest year and those at `fromYear` or later.
  */
 export function yearLeads<T extends { date: number; slug: string }>(
   rows: readonly T[],
   rule: string,
+  fromYear?: number,
 ): T[] {
   const lead = new Map<number, T>();
   for (const row of [...rows].sort(newestFirst)) {
     const year = planOccurrenceYear(row.date, rule);
     if (!lead.has(year)) lead.set(year, row);
   }
-  return [...lead.entries()].sort(([a], [b]) => b - a).map(([, row]) => row);
+  return [...lead.entries()]
+    .sort(([a], [b]) => b - a)
+    .filter(
+      ([year], index) =>
+        index === 0 || fromYear === undefined || year >= fromYear,
+    )
+    .map(([, row]) => row);
 }
 
 /**

@@ -67,13 +67,19 @@ export interface DayFeast {
 export interface PlanYears {
   /** The year of the holiday's next occurrence: "this year". */
   year: number;
+  /**
+   * It has a plan for this year — listed here or, filed under two
+   * holidays, under the earlier one (67a review): no "Start a 2026 plan".
+   */
+  thisYear: boolean;
   /** How many of the list lead as this year's. */
   current: number;
   /** Of the list, those dated a later year: marked, a mistyped year. */
   later: string[];
   /**
    * The latest earlier year's plans when this year has some, folded under
-   * the list (shown once, so counted as shown).
+   * the list (shown once, so counted as shown) — less a featured one,
+   * which Featured shows instead of hiding it in the fold.
    */
   folded: string[];
   /** The year of the earlier plans, in the list or folded. */
@@ -222,32 +228,48 @@ export function homepageDay({
    * is left out of the later one's list. Called in that order.
    */
   const shownPlans = new Set<string>(ownShown.map((plan) => plan.slug));
+  const featuredGroups = new Set(
+    featured.flatMap((entry) => (entry.group ? [entry.group] : [])),
+  );
   const plansOf = (
     feast: DayFeast & { days: number },
   ): { plans: string[]; planYears: PlanYears } => {
     /* The dated ones filed under it lead their year's list, soonest first. */
     const dated = datedUnder.get(feast.slug) ?? [];
-    const filed = [...dated, ...(feast.plans ?? [])].filter(
-      (plan) => !shownPlans.has(plan.slug),
-    );
+    /*
+     * 67a review: the years are read from every plan filed under it, and
+     * only the list leaves out what an earlier holiday shows — a plan
+     * filed under two holidays is still this one's plan for this year.
+     */
     const years = holidayPlanYears(
-      filed,
+      [...dated, ...(feast.plans ?? [])],
       feast.rule,
       today,
       dated.map((plan) => plan.slug),
     );
     const slugs = (rows: Array<{ slug: string }>) =>
-      unique(rows.map((row) => row.slug));
+      unique(rows.map((row) => row.slug)).filter(
+        (slug) => !shownPlans.has(slug),
+      );
+    const thisYear = years.current.length > 0;
     const current = slugs(years.current);
     const laterYears = slugs(years.later);
     const past = slugs(years.past);
-    const plans = [...current, ...laterYears, ...(current.length ? [] : past)];
-    const folded = current.length ? past : [];
+    const plans = [...current, ...laterYears, ...(thisYear ? [] : past)];
+    /*
+     * Folded under a list that shows (a card with none shows its dishes),
+     * less a featured plan: Featured shows it (67a review).
+     */
+    const folded =
+      thisYear && plans.length > 0
+        ? past.filter((slug) => !featuredGroups.has(slug))
+        : [];
     for (const slug of [...plans, ...folded]) shownPlans.add(slug);
     return {
       plans,
       planYears: {
         year: years.year,
+        thisYear,
         current: current.length,
         later: laterYears,
         folded,

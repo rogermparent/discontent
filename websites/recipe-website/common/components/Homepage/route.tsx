@@ -42,7 +42,7 @@ import { homepageIntents, termTotals } from "../../controller/homepageIntents";
 import type { GroupListEntry } from "../../controller/groupPaginationConfig";
 import type { Group } from "../../controller/types";
 import { groupCountLabel } from "../../util/groupCountLabel";
-import { dayKey, localDay } from "../../util/holidays";
+import { dayKey, localDay, nextOccurrence } from "../../util/holidays";
 import Homepage from ".";
 import { BROWSE_CHILD_LIMIT } from "./BrowseTerms";
 import type { FeaturedStripEntry } from "./FeaturedPanel";
@@ -209,7 +209,8 @@ export async function homepageRoute({
    * with its own (`useToday`). On the static export this is the build's
    * day, which is exactly why it is never the final answer.
    */
-  const serverDay = dayKey(localDay(new Date()));
+  const serverToday = localDay(new Date());
+  const serverDay = dayKey(serverToday);
   const [
     recipeHead,
     featuredHead,
@@ -399,9 +400,17 @@ export async function homepageRoute({
     );
   }
 
-  const leadRows = feastPlans.map(({ filed }, index) =>
-    yearLeads(filed, feasts[index].rule),
-  );
+  /*
+   * 67a review: only the years a reader's day can pick — the highest, and
+   * from two before the server's next occurrence on (a static export is
+   * read for a while after its build day; the order is still the
+   * browser's).
+   */
+  const leadRows = feastPlans.map(({ filed }, index) => {
+    const rule = feasts[index].rule;
+    const next = nextOccurrence(rule, serverToday)?.year ?? serverToday.year;
+    return yearLeads(filed, rule, next - 2);
+  });
   const [featured, planLines, feastLeads, candidateReads] = await Promise.all([
     featuredEntries(),
     readPlanLines(groupHead.items[0]),
