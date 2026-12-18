@@ -20,6 +20,7 @@ import {
   CookingPot,
   ShoppingCart,
   Bot,
+  Sparkles,
 } from "lucide-react";
 
 export type DestinationGroup = "Browse" | "Setup" | "Content" | "System";
@@ -219,4 +220,17 @@ export const CURATOR_DESTINATION: NavDestination = {
   group: "Content",
   ownerOnly: true,
   keywords: ["agent", "assistant", "fetch", "import"],
+};
+
+/**
+ * The Suggestions page (66b): an ask built from choices, handed to the
+ * curator — so it follows the curator's rule and sits after it.
+ */
+export const SUGGEST_DESTINATION: NavDestination = {
+  name: "Suggestions",
+  href: "/suggest",
+  icon: Sparkles,
+  group: "Content",
+  ownerOnly: true,
+  keywords: ["tonight", "ideas", "suggest"],
 };

@@ -15,7 +15,11 @@ const manageLinks = [
   { name: "Content Sync", href: "/git" },
 ];
 
-const curatorLink = { name: "Curator", href: "/curator" };
+const curatorLinks = [
+  { name: "Curator", href: "/curator" },
+  /* 66b: the Suggestions page hands its ask to the curator. */
+  { name: "Suggestions", href: "/suggest" },
+];
 
 /**
  * The editor-only "Manage" footer column: owner destinations plus the Sign
@@ -32,7 +36,7 @@ export async function OwnerFooterLinks() {
   const links =
     session && curatorSetup()
       ? manageLinks.flatMap((item) =>
-          item.href === "/new-recipe" ? [item, curatorLink] : [item],
+          item.href === "/new-recipe" ? [item, ...curatorLinks] : [item],
         )
       : manageLinks;
   return (

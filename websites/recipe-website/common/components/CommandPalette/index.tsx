@@ -65,7 +65,11 @@ import {
 } from "../SearchForm/searchView";
 import { useShortcutModifier } from "./shortcutModifier";
 import { groupKindLabel } from "../../util/groupKindLabel";
-import { CURATOR_DESTINATION, NAV_DESTINATIONS } from "./destinations";
+import {
+  CURATOR_DESTINATION,
+  NAV_DESTINATIONS,
+  SUGGEST_DESTINATION,
+} from "./destinations";
 import { paletteHolidayRows, paletteHolidays } from "./holidayRows";
 import { useToday } from "../Homepage/useToday";
 import { ALMANAC_HREF, holidayHref } from "../HolidaysPage/shared";
@@ -518,7 +522,9 @@ export function CommandPalette({
 
   const destinations = askHandler?.curator
     ? NAV_DESTINATIONS.flatMap((dest) =>
-        dest.href === "/new-recipe" ? [dest, CURATOR_DESTINATION] : [dest],
+        dest.href === "/new-recipe"
+          ? [dest, CURATOR_DESTINATION, SUGGEST_DESTINATION]
+          : [dest],
       )
     : NAV_DESTINATIONS;
   const navItems = destinations.filter(
