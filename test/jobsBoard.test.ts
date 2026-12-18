@@ -219,12 +219,12 @@ describe("GET /api/jobs/board", () => {
 
 describe("GET /api/jobs/live", () => {
   it("counts the running and the queued, from the last day only", async () => {
-    await plant({
+    const running = await plant({
       spec: { kind: "inspect", url: "https://a.test/1" },
       status: "running",
       endedAt: undefined,
     });
-    await plant({
+    const queued = await plant({
       spec: { kind: "inspect", url: "https://a.test/2" },
       status: "queued",
       endedAt: undefined,
@@ -243,9 +243,11 @@ describe("GET /api/jobs/live", () => {
       new Request("http://editor.test/api/jobs/live"),
     );
     /* 62m: and the pasted links that wait for the person — none here. */
+    /* 67r: and which jobs, so the chip sees one end as another starts. */
     expect(await response.json()).toEqual({
       running: 1,
       queued: 1,
+      live: [running.id, queued.id].sort(),
       needsYou: 0,
     });
   });
@@ -258,7 +260,11 @@ describe("GET /api/jobs/live", () => {
       /* A pid that cannot be running. */
       pid: 2 ** 22 + 7,
     });
-    expect(await liveJobCounts(dir)).toEqual({ running: 0, queued: 0 });
+    expect(await liveJobCounts(dir)).toEqual({
+      running: 0,
+      queued: 0,
+      live: [],
+    });
     expect((await readJobMeta(dir, orphan.id)).status).toBe("interrupted");
   });
 });

@@ -16,6 +16,7 @@ import {
 import { countdownLabel } from "../../util/holidays";
 import { useIsOwner } from "../AppLayout/OwnerContext";
 import { useSearch } from "./SearchContext";
+import { fetchContentDocument } from "../../context/contentFreshness";
 import { SearchCard } from "./SearchCard";
 import {
   breadcrumbOf,
@@ -369,9 +370,8 @@ export function ResultGrid({
   );
 }
 
-async function fetchTermDescriptions(): Promise<Record<string, string>> {
-  const res = await fetch("/search/term-descriptions");
-  return res.json();
+function fetchTermDescriptions(): Promise<Record<string, string>> {
+  return fetchContentDocument("term-descriptions", "/search/term-descriptions");
 }
 
 /**

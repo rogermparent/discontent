@@ -324,6 +324,11 @@ export interface AppLayoutProps {
    * in the reader export, which has no Ask at all.
    */
   commandPaletteAsk?: ReactNode;
+  /**
+   * Editor-only (67r): the content stamp's URL, which keeps the browser's
+   * search documents current. The export omits it.
+   */
+  contentVersionUrl?: string;
 }
 
 export async function AppLayout({
@@ -337,6 +342,7 @@ export async function AppLayout({
   isOwner = false,
   commandPaletteAuth,
   commandPaletteAsk,
+  contentVersionUrl,
 }: AppLayoutProps) {
   const defaultMode = theme?.defaultMode ?? "system";
   return (
@@ -381,6 +387,7 @@ export async function AppLayout({
           isOwner={isOwner}
           commandPaletteAuth={commandPaletteAuth}
           commandPaletteAsk={commandPaletteAsk}
+          contentVersionUrl={contentVersionUrl}
         >
           <SiteHeader
             extraNavItems={headerNavItems}
