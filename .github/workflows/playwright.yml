@@ -221,9 +221,14 @@ jobs:
           PLAYWRIGHT_PREBUILT: "1"
           # 66t2: two workers, each with its own `next start` and state
           # (`playwright/support/workers.ts`); the runner has four cores.
+          # Measured on one main against one worker and against four
+          # shards (#67, #65): six shards × two workers was the shortest
+          # path and the fewest job-minutes. See the README.
           PLAYWRIGHT_WORKERS: "2"
         run: |
-          # TEMPORARY (66t2): the runner's memory while two workers run.
+          # 66t2: the runner's memory while the workers run, as one line
+          # at the end (median and peak, MiB used of the runner's 16 GiB).
+          # Two workers on six shards peaked at 5.3 GiB.
           ( while sleep 5; do
               awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{print int((t-a)/1024)}' /proc/meminfo
             done ) > "$RUNNER_TEMP/mem.log" &

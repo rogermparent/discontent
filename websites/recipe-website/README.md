@@ -95,11 +95,22 @@ order, into six runs of about equal time. Each shard job prints its list and
 runs it with `--test-list`. A spec that isn't in the timings yet is weighed
 at the median, so a new spec needs no step of its own.
 
-Six, not four (66t2, #65): on the production build four shards ran 6.6–8.2
-min of tests and the whole run took 13.0 min; six ran 4.7–6.1 min and 11.2
-min, for about the same job-minutes. After the suite's time changes a lot,
-refresh the timings (`node scripts/playwright-timings.mjs`) from main's
-green runs.
+Each shard runs two Playwright workers (`PLAYWRIGHT_WORKERS=2`, 66t2), and
+each worker has its own `next start` and its own state: worker k talks to
+port 3019 + k and keeps its content, settings, jobs, remotes and clones in
+`test-workers/<k>/` (worker 0 keeps the old `test-content`, …, so one worker
+is the suite as before). `editor/playwright/support/workers.ts` explains the
+design. More than one worker needs the prebuilt build
+(`PLAYWRIGHT_BUILD=1 PLAYWRIGHT_PREBUILT=1`, after `pnpm build`); locally,
+`PLAYWRIGHT_WORKERS=2` runs it the same way.
+
+Six shards × two workers, measured against the other shapes on one main
+(66t2, the longest path through the build, the slowest shard and the merge,
+without queueing): four × one 13.6 min, four × two 10.8, six × one 10.2, six
+× two 8.9 — and the fewest job-minutes (29 against 40 for four × one). A
+runner holds about 5.3 GiB of its 16 at the peak. After the suite's time
+changes a lot, refresh the timings (`node scripts/playwright-timings.mjs`)
+from main's green runs.
 
 The shards run the editor's production build, made once by the "Recipe build
 (main-checkout shape)" job in the shards' own image and handed to them as an
