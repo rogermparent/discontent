@@ -179,10 +179,21 @@ export function homepageDay({
     }
   }
   const ownShown = own.slice(0, PLAN_LIMIT);
-  const plansOf = (feast: DayFeast & { days: number }) =>
-    unique([...(datedUnder.get(feast.slug) ?? []), ...(feast.plans ?? [])]);
-
+  /*
+   * Every plan shown once (66a review): one filed under two holidays the
+   * page shows sits under the first — Next up, then Then in order — and
+   * is left out of the later one's list. Called in that order.
+   */
   const shownPlans = new Set<string>(ownShown.map((plan) => plan.slug));
+  const plansOf = (feast: DayFeast & { days: number }) => {
+    const list = unique([
+      ...(datedUnder.get(feast.slug) ?? []),
+      ...(feast.plans ?? []),
+    ]).filter((slug) => !shownPlans.has(slug));
+    for (const slug of list) shownPlans.add(slug);
+    return list;
+  };
+
   const next = first && {
     slug: first.slug,
     days: first.days,
@@ -193,10 +204,8 @@ export function homepageDay({
     }),
     plans: plansOf(first),
   };
-  for (const slug of next?.plans ?? []) shownPlans.add(slug);
   const holidays = thenFeasts.map((feast): HolidayEntry => {
     const feastPlans = plansOf(feast);
-    for (const slug of feastPlans) shownPlans.add(slug);
     if (feastPlans.length > 0) {
       return {
         kind: "holiday",

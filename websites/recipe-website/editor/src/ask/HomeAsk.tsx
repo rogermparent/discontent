@@ -20,6 +20,7 @@ import { cn } from "@discontent/component-library/lib/utils";
 import {
   curatorHref,
   curatorOffers,
+  curatorTakesEnter,
 } from "recipe-editor/controller/agent/handoff";
 import { readsLikeQuestion } from "recipe-editor/controller/ask/question";
 import { postAsk, useOpenAsk } from "./askClient";
@@ -85,9 +86,12 @@ export function HomeAsk({
     event.preventDefault();
     const words = question.trim();
     if (!words || asking) return;
-    /* ⌘K's Enter rule (44d): a question ("what can I make with lime?")
-     * stays Ask's, the offer a click away; a request opens the curator. */
-    if (curator && curatorOffers(words) && !readsLikeQuestion(words)) {
+    /* 66a review: Enter opens the curator only for an explicit request
+     * ("find …", "import …", "plan dinners for the week"); any other ask
+     * the curator could take ("christmas menu", "recipes with lime", a
+     * question) stays Ask's, the offer a click away — as ⌘K's curator row
+     * takes Enter only when it is the only row. */
+    if (curator && curatorTakesEnter(words) && !readsLikeQuestion(words)) {
       abort.current?.abort();
       router.push(curatorHref(words));
       return;
@@ -153,6 +157,19 @@ export function HomeAsk({
         </form>
       ) : (
         <div ref={searchRef}>{children}</div>
+      )}
+      {/* 66a review: said once when the offer comes or goes, not on every
+       * keystroke that changes its words. Out of the flow (sr-only). */}
+      {on && curator && (
+        <p
+          aria-live="polite"
+          className="sr-only"
+          data-testid="home-ask-offer-status"
+        >
+          {offered
+            ? "The curator can take this ask: its link is below the field."
+            : ""}
+        </p>
       )}
       {on && offered && (
         <Link

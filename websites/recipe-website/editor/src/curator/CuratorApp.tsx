@@ -350,7 +350,14 @@ export function CuratorApp({
     setup.models?.[0]?.id,
   );
   /* 51d (D1): the intent picked for the next ask; none, the guess (`auto`). */
-  const [intent, setIntent] = useState<AgentIntent | undefined>(promptIntent);
+  const [intent, setIntent] = useState<AgentIntent | undefined>();
+  /* 66a review: the hand-off's guess (`?intent=`) is pressed only while
+   * the ask is the one handed off; edited, the guess is the page's again. */
+  const [handed, setHanded] = useState(
+    prompt && promptIntent ? { prompt, intent: promptIntent } : undefined,
+  );
+  const picked =
+    intent ?? (handed && draft === handed.prompt ? handed.intent : undefined);
   const [reasking, setReasking] = useState(false);
   const [reaskError, setReaskError] = useState<string>();
   const [following, setFollowing] = useState(false);
@@ -370,7 +377,8 @@ export function CuratorApp({
     setSeenPrompt(prompt);
     if (prompt) {
       setDraft(prompt);
-      setIntent(promptIntent);
+      setIntent(undefined);
+      setHanded(promptIntent ? { prompt, intent: promptIntent } : undefined);
     }
   }
 
@@ -400,7 +408,7 @@ export function CuratorApp({
       ...((setup.models?.length ?? 0) > 1 && model ? { model } : {}),
       /* 51d: the pick, else the guess: `auto`, so the server's rules (the
        * same `guess.ts`) or its model decide, never a second copy here. */
-      intent: intent ?? "auto",
+      intent: picked ?? "auto",
     });
     setStarting(false);
     if ("error" in answer) {
@@ -566,9 +574,12 @@ export function CuratorApp({
       maxPrompt={maxPrompt}
       inputRef={inputRef}
       compact={compact}
-      intent={intent}
+      intent={picked}
       onPickIntent={setIntent}
-      onUseGuess={() => setIntent(undefined)}
+      onUseGuess={() => {
+        setIntent(undefined);
+        setHanded(undefined);
+      }}
     />
   );
   const waiting = runs.filter((row) => row.review > 0).length;

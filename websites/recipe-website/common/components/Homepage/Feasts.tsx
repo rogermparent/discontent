@@ -30,6 +30,11 @@ export interface PlanView {
   name: string;
   /** "6 recipes", spelled out on the server. */
   count: string;
+  /**
+   * Its date was set (66a review): a day's start in UTC, or whole days —
+   * not the moment an undated plan was saved. Only then is a day shown.
+   */
+  explicit?: boolean;
   /** Its day and its last day (a whole-day plan's), `YYYY-MM-DD`, UTC. */
   start: string;
   end: string;
@@ -107,9 +112,9 @@ function CourseCard({
   );
 }
 
-/** Whether a plan's last day is today or later: it shows its date. */
+/** Whether a plan's date was set and its last day is today or later: it shows its date. */
 function comingOrOn(plan: PlanView, today: string | undefined): boolean {
-  return today !== undefined && plan.end >= today;
+  return plan.explicit === true && today !== undefined && plan.end >= today;
 }
 
 /**

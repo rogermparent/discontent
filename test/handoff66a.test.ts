@@ -12,6 +12,7 @@ import {
   curatorHref,
   curatorIntent,
   curatorOffers,
+  curatorTakesEnter,
 } from "../websites/recipe-website/editor/controller/agent/handoff";
 import { readsLikeQuestion } from "../websites/recipe-website/editor/controller/ask/question";
 
@@ -69,5 +70,37 @@ describe("the hand-off offers what the curator's guess places", () => {
     expect(curatorOffers("plan")).toBe(false);
     expect(curatorOffers("plan tag:dinner")).toBe(false);
     expect(curatorIntent("plan -nuts dinners")).toBeUndefined();
+  });
+});
+
+describe("Enter in the home Ask (66a review)", () => {
+  it.each([
+    ["christmas menu"],
+    ["recipes with lime"],
+    ["dinners for two"],
+    ["what's a substitute for buttermilk"],
+  ])("“%s” stays Ask's on Enter", (text) => {
+    expect(curatorTakesEnter(text)).toBe(false);
+  });
+
+  it("still offers what the guess places, as a link", () => {
+    expect(curatorOffers("christmas menu")).toBe(true);
+    expect(curatorOffers("recipes with lime")).toBe(true);
+    expect(curatorOffers("dinners for two")).toBe(true);
+  });
+
+  it.each([
+    ["plan dinners for the week"],
+    ["find two pork shoulder braises"],
+    ["import https://e.com/x"],
+    ["take the eggs off my list"],
+    ["get the pernil ready to cook"],
+  ])("“%s” goes to the curator on Enter", (text) => {
+    expect(curatorTakesEnter(text)).toBe(true);
+  });
+
+  it("never for syntax or a bare word", () => {
+    expect(curatorTakesEnter("plan")).toBe(false);
+    expect(curatorTakesEnter("plan tag:dinner")).toBe(false);
   });
 });

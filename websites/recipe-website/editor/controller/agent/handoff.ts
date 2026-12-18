@@ -57,6 +57,34 @@ export function curatorOffers(text: string): boolean {
 }
 
 /**
+ * An ask that opens on a verb the curator acts on (66a review): plan,
+ * take off, remove, get … ready, feature, put, add, tag, replace, "I
+ * bought". The rest of a guess ("christmas menu", "recipes with lime",
+ * "dinners for two") is offered, never sent on Enter.
+ */
+const LEADING_VERB =
+  /^(?:plan|take|remove|get|feature|put|add|tag|replace|organi[sz]e|(?:i|we)\s+(?:just\s+)?(?:bought|got|picked\s+up|used\s+up|ran\s+out))\s+\S/i;
+
+/**
+ * Whether Enter in the homepage's Ask goes to the curator rather than Ask
+ * (66a review, ⌘K's restraint: its curator row takes Enter only when it is
+ * the only row). Only an explicit request: one of the openers ("find …",
+ * "import …", "add … recipes"), or an ask the guess places that opens on
+ * the curator's own verb ("plan dinners for the week", "take the eggs off
+ * my list", "get the pernil ready to cook"). Everything else the guess
+ * places is offered as a link and Enter stays Ask's.
+ */
+export function curatorTakesEnter(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || SYNTAX.test(trimmed)) return false;
+  return (
+    OPENERS.test(trimmed) ||
+    ADD_RECIPES.test(trimmed) ||
+    (LEADING_VERB.test(trimmed) && curatorIntent(trimmed) !== undefined)
+  );
+}
+
+/**
  * Where the row goes: `/curator` with the ask filled in (not started) and,
  * since 66a, the intent its rules guess (`?intent=`), when there is one.
  */

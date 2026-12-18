@@ -101,6 +101,42 @@ export function explicitDate(
 }
 
 /**
+ * The explicit-date test the server can make without a clock (66a review):
+ * a date on a day's start in UTC — the curator's `YYYY-MM-DD`, a whole-day
+ * plan's day one. Which of them are still to come is the browser's call
+ * (`upcomingPlans`, on the reader's day): the server's own clock never
+ * decides, so the static export and a frozen test clock read alike.
+ */
+export function explicitShape(date: number): boolean {
+  return Number.isFinite(date) && date % 86_400_000 === 0;
+}
+
+/** How many dated candidates the server reads at most (66a, Da2). */
+export const DATED_CANDIDATES = 48;
+
+/**
+ * The dated plans the page may place (66a review): every meal plan whose
+ * date has the explicit shape — undated groups (a save's stamp) never take
+ * a place — the `limit` latest of them, returned oldest first. `rows` is
+ * the group index, newest date first, read past its head page; the
+ * browser drops the ones over and keeps the soonest.
+ */
+export function datedCandidates<
+  T extends { slug: string; date: number; kind?: string },
+>(rows: Iterable<T>, limit: number = DATED_CANDIDATES): T[] {
+  const kept: T[] = [];
+  for (const row of rows) {
+    if (row.kind !== "meal-plan" || !explicitShape(row.date)) continue;
+    kept.push(row);
+    if (kept.length >= limit) break;
+  }
+  return kept.sort(
+    (a, b) =>
+      a.date - b.date || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0),
+  );
+}
+
+/**
  * A dated plan as the day reads it: its span, and the holidays it is filed
  * under (each a dated holiday whose subtree carries the plan).
  */

@@ -28,8 +28,9 @@ import {
   holidaysOfPlan,
 } from "../../controller/homepageHolidayPlans";
 import {
-  PLAN_LOOKBACK_DAYS,
-  explicitDate,
+  DATED_CANDIDATES,
+  datedCandidates,
+  explicitShape,
   planDay,
   planSpan,
   type DayPlan,
@@ -106,11 +107,38 @@ async function readPlan(
 }
 
 /**
- * How many dated plan candidates the route reads (66a): the head page's
- * newest-dated meal plans that may still be to come or running. Twice
- * `PLAN_LIMIT`, since a plan filed under a holiday shows there instead.
+ * How many pages of the group index the route walks for dated plans at
+ * most (66a review): past the head, since a dozen saves crowd it.
  */
-const DATED_CANDIDATES = 8;
+const DATED_PAGES_MAX = 20;
+
+/** The group index from the head page on, newest date first. */
+async function* groupRowsByDate(
+  head: Awaited<ReturnType<typeof groupPages.readHead>>,
+): AsyncGenerator<GroupListEntry> {
+  yield* head.items;
+  let older = head.olderPage;
+  for (let read = 0; older !== null && read < DATED_PAGES_MAX; read++) {
+    const page = await groupPages.readPage(older);
+    if (!page) return;
+    yield* page.items;
+    older = page.olderPage;
+  }
+}
+
+/** `datedCandidates` over the async index walk, stopping once it has them. */
+async function readDatedCandidates(
+  head: Awaited<ReturnType<typeof groupPages.readHead>>,
+): Promise<GroupListEntry[]> {
+  const shaped: GroupListEntry[] = [];
+  for await (const row of groupRowsByDate(head)) {
+    if (row.kind === "meal-plan" && explicitShape(row.date)) {
+      shaped.push(row);
+      if (shaped.length >= DATED_CANDIDATES) break;
+    }
+  }
+  return datedCandidates(shaped);
+}
 
 /** What the editor's page adds to the reader's (48e: "editor only"). */
 export interface HomepageEditor {
@@ -146,9 +174,10 @@ export interface HomepageEditor {
  *   course's lead dish — `homepageFeasts`), `item:tag-terms:<slug>`;
  * - the **plans** shown (`item:groups:<slug>` and their lines' recipes):
  *   the newest, each holiday's newest of its latest year (66a), and the
- *   head page's meal plans dated from `PLAN_LOOKBACK_DAYS` ago on, at most
- *   `DATED_CANDIDATES` — the group index is by date, newest first, so the
- *   head page holds the ones dated ahead.
+ *   meal plans whose date was set (`explicitShape`: a day's start in UTC),
+ *   the `DATED_CANDIDATES` latest-dated, read page by page past the head —
+ *   no server clock decides which are to come (66a review: a frozen test
+ *   clock and the static export read alike).
  *
  * Which holiday is next, which plans are still to come and which recipe
  * shows where are the reader's day's questions (`homepageDay`), answered in the browser: the
@@ -283,15 +312,11 @@ export async function homepageRoute({
     groupRows: (key) => byGroupTag?.[key]?.items,
   });
   /*
-   * The dated candidates (66a): meal plans dated from a whole-day plan's
-   * longest run ago on, kept when the date was set (`explicitDate`, Da1).
-   * The browser keeps the ones still to come or on.
+   * The dated candidates (66a): meal plans whose date was set, oldest
+   * first. The browser keeps the ones still to come or on (`upcomingPlans`)
+   * and the soonest of those.
    */
-  const now = Date.now();
-  const since = now - (PLAN_LOOKBACK_DAYS + 1) * 86_400_000;
-  const candidateRows = groupHead.items
-    .filter((group) => group.kind === "meal-plan" && group.date >= since)
-    .slice(0, DATED_CANDIDATES);
+  const candidateRows = await readDatedCandidates(groupHead);
 
   const courses = courseLabels(tagTree, recipeRows);
   const freshRows = recipeHead.items as MassagedRecipeEntry[];
@@ -371,9 +396,7 @@ export async function homepageRoute({
   ]);
   const datedFound = candidateRows.flatMap((row, index) => {
     const read = candidateReads[index];
-    return read && explicitDate(row.date, now, read.group.items)
-      ? [{ row, read }]
-      : [];
+    return read ? [{ row, read }] : [];
   });
   const datedReads = datedFound.map(({ read }) => read);
 
@@ -389,6 +412,11 @@ export async function homepageRoute({
     return {
       slug: row.slug,
       name: row.name,
+      /* 66a review: a day shown only for a date that was set. */
+      ...(explicitShape(row.date) ||
+      read?.group.items.some((item) => typeof item.day === "number")
+        ? { explicit: true }
+        : {}),
       count: groupCountLabel(
         row.itemCount - (row.groupCount ?? 0),
         row.groupCount ?? 0,
@@ -396,7 +424,7 @@ export async function homepageRoute({
       ...span,
       ...(read
         ? {
-            lines: read.lines.map((line) => ({
+            lines: read.lines.slice(0, 6).map((line) => ({
               href: line.href,
               name: line.name,
               ...(line.recipe ? { slug: line.recipe.slug } : {}),
@@ -405,17 +433,21 @@ export async function homepageRoute({
         : {}),
     };
   };
+  /* A view read with its lines is never replaced by one without (66a
+   * review: a plan leading one holiday and listed under another). */
+  const keepView = (view: PlanView) => {
+    if (!planViews[view.slug]?.lines || view.lines) {
+      planViews[view.slug] = view;
+    }
+    return planViews[view.slug];
+  };
   feastPlans.forEach(({ plans }, index) => {
     plans.forEach((row, at) => {
-      planViews[row.slug] = viewOf(
-        row,
-        at === 0 ? feastLeads[index] : undefined,
-      );
+      keepView(viewOf(row, at === 0 ? feastLeads[index] : undefined));
     });
   });
   const datedPlans: DayPlan[] = datedFound.map(({ row, read }) => {
-    const view = viewOf(row, read);
-    planViews[row.slug] = view;
+    const view = keepView(viewOf(row, read));
     return {
       slug: row.slug,
       start: view.start,
@@ -448,7 +480,8 @@ export async function homepageRoute({
     }
   }
   for (const read of [...feastLeads, ...datedReads]) {
-    for (const line of read?.lines ?? []) {
+    /* As many as a plan's strip shows (`planThumbs`). */
+    for (const line of read?.lines.slice(0, 6) ?? []) {
       if (line.recipe) {
         small.set(line.recipe.slug, { ...line.recipe, name: line.name });
       }

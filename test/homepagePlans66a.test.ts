@@ -11,7 +11,9 @@ import { describe, expect, it } from "vitest";
 import type { GroupListEntry } from "../websites/recipe-website/common/controller/groupPaginationConfig";
 import {
   PLAN_LIMIT,
+  datedCandidates,
   explicitDate,
+  explicitShape,
   latestYearPlans,
   planDay,
   planSpan,
@@ -245,6 +247,31 @@ describe("the day: holidays and dated plans in one order", () => {
     expect(day.planShown).toBe(true);
   });
 
+  it("shows a plan filed under two holidays on the page once, under the first", () => {
+    const day = homepageDay({
+      ...base,
+      feasts: [
+        { ...feasts[0], plans: ["holiday-baking", "christmas-baking"] },
+        { ...feasts[1], plans: ["holiday-baking"] },
+        feasts[2],
+        feasts[3],
+      ],
+      plans: [
+        plan("holiday-baking", "2026-12-20", "2026-12-20", [
+          "christmas",
+          "new-years",
+        ]),
+      ],
+    });
+    expect(day.next!.plans).toEqual(["holiday-baking", "christmas-baking"]);
+    const newYears = day.then.find((entry) => entry.slug === "new-years");
+    expect(newYears).toMatchObject({ kind: "holiday", plans: [] });
+    /* No plan of its own left: its dishes show instead. */
+    expect(newYears && "picks" in newYears && newYears.picks).toEqual([
+      "french-75",
+    ]);
+  });
+
   it("gives a plan on a holiday's day its place after the holiday", () => {
     const day = homepageDay({
       ...base,
@@ -299,5 +326,42 @@ describe("the day: holidays and dated plans in one order", () => {
       picks: ["french-75"],
       plans: [],
     });
+  });
+});
+
+describe("the dated candidates the server reads (66a review)", () => {
+  const midnight = (year: number, month: number, day: number) =>
+    Date.UTC(year, month - 1, day);
+
+  it("knows a set date by its shape, with no clock", () => {
+    expect(explicitShape(midnight(2026, 12, 14))).toBe(true);
+    expect(explicitShape(at(2026, 12, 14))).toBe(false);
+    expect(explicitShape(Number.NaN)).toBe(false);
+  });
+
+  it("keeps meal plans with a set date, oldest first; saves and far-off plans crowd none out", () => {
+    /* The index: newest date first, a dozen undated saves on top. */
+    const saves = Array.from({ length: 12 }, (_, index) =>
+      group(`saved-${index}`, at(2026, 12, 17) - index * 60_000),
+    );
+    const rows = [
+      group("easter-2027", midnight(2027, 3, 28)),
+      group("summer-2027", midnight(2027, 7, 4)),
+      ...saves,
+      group("week-of-dec-14", midnight(2026, 12, 14)),
+      group("a-collection", midnight(2026, 12, 10), "collection"),
+      group("week-of-dec-7", midnight(2026, 12, 7)),
+    ].sort((a, b) => b.date - a.date);
+    expect(datedCandidates(rows).map((row) => row.slug)).toEqual([
+      "week-of-dec-7",
+      "week-of-dec-14",
+      "easter-2027",
+      "summer-2027",
+    ]);
+    /* The cap keeps the latest-dated, still oldest first. */
+    expect(datedCandidates(rows, 2).map((row) => row.slug)).toEqual([
+      "easter-2027",
+      "summer-2027",
+    ]);
   });
 });

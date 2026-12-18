@@ -168,9 +168,55 @@ test.describe("The curator within reach (65f)", () => {
     );
     await page.getByLabel("Your question").press("Enter");
     await expect(page).toHaveURL(/&intent=plan$/, { timeout: FIRST_VISIT });
-    await expect(
-      page.getByLabel("What should the curator do?", { exact: true }),
-    ).toHaveValue("plan dinners for the week", { timeout: FIRST_VISIT });
+    const prompt = page.getByLabel("What should the curator do?", {
+      exact: true,
+    });
+    await expect(prompt).toHaveValue("plan dinners for the week", {
+      timeout: FIRST_VISIT,
+    });
+    /* It opens on the hand-off's intent, pressed, and nothing runs. */
+    const plan = page
+      .getByTestId("curator-intents")
+      .locator('[data-intent="plan"]');
+    await expect(plan).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("curator-run")).toHaveCount(0);
+    /* Edited, the ask is guessed afresh: the hand-off's pick lets go. */
+    await expectHydrated(prompt);
+    await prompt.fill("tag my soups as winter");
+    await expect(plan).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("a guess that isn't a request is offered, and Enter stays Ask's", async ({
+    page,
+  }) => {
+    const asked: string[] = [];
+    await page.route("**/api/ask", async (route) => {
+      asked.push(
+        (route.request().postDataJSON() as { question: string }).question,
+      );
+      await route.fulfill({
+        json: { url: "/make", label: "What can I make?" },
+      });
+    });
+    await signedIn(page);
+    const ask = page
+      .getByTestId("home-ask-switch")
+      .getByRole("button", { name: "Ask" });
+    await expectHydrated(ask);
+    await ask.click();
+    const field = page.getByLabel("Your question");
+    await field.fill("christmas menu");
+    /* The guess places it (a plan): the link is there, said politely. */
+    await expect(page.getByTestId("home-ask-curator")).toHaveAttribute(
+      "href",
+      "/curator?prompt=christmas%20menu&intent=plan",
+    );
+    await expect(page.getByTestId("home-ask-offer-status")).toHaveText(
+      /The curator can take this ask/,
+    );
+    await field.press("Enter");
+    await expect(page).toHaveURL(/\/make$/, { timeout: FIRST_VISIT });
+    expect(asked).toEqual(["christmas menu"]);
   });
 
   test("a plain question in the home Ask stays Ask's", async ({ page }) => {
