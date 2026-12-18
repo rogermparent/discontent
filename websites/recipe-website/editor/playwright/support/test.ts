@@ -1,5 +1,6 @@
 import { test as base, type APIRequestContext } from "@playwright/test";
 import * as tasks from "./tasks";
+import { workerPort } from "./workers";
 
 const CACHE_INVALIDATE_PATH = "/settings/test-invalidate-cache";
 const HOLD_WRITES_PATH = "/settings/test-hold-writes";
@@ -92,6 +93,13 @@ type Fixtures = {
 
 export const test = base.extend<Fixtures>({
   /*
+   * 66t2: this worker's own server (`workers.ts`). Every page, `page.request`
+   * and the `request` below resolve their paths against it.
+   */
+  baseURL: async ({}, use, testInfo) => {
+    await use(`http://localhost:${workerPort(testInfo.parallelIndex)}`);
+  },
+  /*
    * Playwright's own `request`, minus connection reuse (40f). Every API
    * request context in a worker shares one keep-alive agent
    * (`playwright-core`'s `httpHappyEyeballsAgent`), so a request can go out
@@ -102,8 +110,9 @@ export const test = base.extend<Fixtures>({
    * runs). `Connection: close` keeps no socket to reuse; a loopback
    * handshake per request costs nothing.
    */
-  request: async ({ playwright }, use) => {
+  request: async ({ playwright, baseURL }, use) => {
     const request = await playwright.request.newContext({
+      baseURL,
       extraHTTPHeaders: { connection: "close" },
     });
     await use(request);

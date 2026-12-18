@@ -176,6 +176,9 @@ jobs:
           # own `pnpm build`.
           PLAYWRIGHT_BUILD: "1"
           PLAYWRIGHT_PREBUILT: "1"
+          # 66t2: two workers, each with its own `next start` and state
+          # (`playwright/support/workers.ts`); the runner has four cores.
+          PLAYWRIGHT_WORKERS: "2"
         run: |
           pnpm exec playwright test \
             --project=e2e \

@@ -6,6 +6,7 @@ import type { APIRequestContext } from "@playwright/test";
 import { test, expect, type Page } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
+import { workerDir } from "../support/workers";
 
 /*
  * 62i: "Continue with Claude" when a local curator run stops on a full
@@ -28,7 +29,8 @@ const claude: { messages: { content: { type: string; text?: string }[] }[] }[] =
 
 const ASK = "a warming soup for tonight";
 const ANSWER = "Try a red lentil soup tonight: it's ready in 30 minutes.";
-const DRM = resolve(__dirname, "..", "..", "test-jobs", "drm");
+/* This worker's server reads it (66t2, `support/workers.ts`). */
+const DRM = resolve(workerDir("jobs"), "drm");
 /** The workstation's card (40a), 5.8 GB held by another program. */
 const TOTAL = 8_573_157_376;
 const USED = 5_800_000_000;

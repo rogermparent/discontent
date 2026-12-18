@@ -63,11 +63,18 @@ if (matched.exitCode && matched.exitCode !== 0) {
 
 if (matched.output) {
   const { comments, ...output } = matched.output;
-  process.stdout.write(
-    JSON.stringify(
-      withComments && comments ? { ...output, comments } : output,
-    ) + "\n",
+  /*
+   * 66t2: the answers name their thumbnails on `localhost:3019`, the first
+   * test server. The server running this one is `PLAYWRIGHT_PORT`'s (each
+   * Playwright worker has its own), so they point at it instead.
+   */
+  const port = process.env.PLAYWRIGHT_PORT;
+  let text = JSON.stringify(
+    withComments && comments ? { ...output, comments } : output,
   );
+  if (port && port !== "3019")
+    text = text.split("localhost:3019").join(`localhost:${port}`);
+  process.stdout.write(text + "\n");
 }
 
 process.exit(0);

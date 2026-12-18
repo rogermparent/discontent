@@ -10,7 +10,7 @@ import {
   writeFile,
 } from "fs-extra";
 import { createHash } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import simpleGit from "simple-git";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
@@ -32,12 +32,18 @@ import {
   type JobMeta,
 } from "../../controller/jobs/store";
 import { addTokenToUser, removeTokensFromUser } from "../../src/users";
+import { FIXTURE_ORIGIN_PORT, workerDir, workerPort } from "./workers";
 
 const projectRoot = resolve(__dirname, "..", "..");
-const testContentDir = resolve(projectRoot, "test-content");
-const testSettingsDir = resolve(projectRoot, "test-settings");
-const testRemotesDir = resolve(projectRoot, "test-remotes");
-const testClonesDir = resolve(projectRoot, "test-clones");
+/*
+ * 66t2: this worker's state, beside its own server (`workers.ts`). Slot 0's
+ * are `test-content`, `test-settings`, … as they always were.
+ */
+const testContentDir = workerDir("content");
+const testSettingsDir = workerDir("settings");
+const testRemotesDir = workerDir("remotes");
+const testClonesDir = workerDir("clones");
+const testJobsDir = workerDir("jobs");
 const fixturesRoot = resolve(projectRoot, "playwright", "fixtures");
 /*
  * What the server keeps of earlier imports in its job store, `test-jobs`:
@@ -51,7 +57,7 @@ const fixturesRoot = resolve(projectRoot, "playwright", "fixtures");
  * in every later page's masthead.
  */
 const testKeptReadingDirs = ["readings", "photos", "batches"].map((name) =>
-  resolve(projectRoot, "test-jobs", name),
+  resolve(testJobsDir, name),
 );
 
 /**
@@ -93,7 +99,7 @@ async function removeJobStoreDir(dir: string): Promise<void> {
  * never ran it, so only reading the store shows it. Answers its id.
  */
 export async function recordOutsideJob(label: string): Promise<string> {
-  const dir = resolve(projectRoot, "test-jobs");
+  const dir = testJobsDir;
   await ensureDir(dir);
   const id = ulid();
   const now = Date.now();
@@ -126,7 +132,7 @@ export async function plantJob(
   patch: Partial<JobMeta> & Pick<JobMeta, "kind" | "label" | "spec">,
   { lines = [], at = Date.now() }: { lines?: JobLine[]; at?: number } = {},
 ): Promise<string> {
-  const dir = resolve(projectRoot, "test-jobs");
+  const dir = testJobsDir;
   await ensureDir(dir);
   const id = ulid(at);
   const base = newJobMeta(
@@ -149,7 +155,7 @@ export async function endPlantedJob(
   id: string,
   status: JobMeta["status"] = "cancelled",
 ): Promise<void> {
-  const dir = resolve(projectRoot, "test-jobs");
+  const dir = testJobsDir;
   const meta = await readJobMeta(dir, id).catch(() => undefined);
   if (!meta) return;
   const { waiting: _waiting, ...rest } = meta;
@@ -158,7 +164,7 @@ export async function endPlantedJob(
 
 /** Take planted jobs out of the store again (48c). */
 export async function removePlantedJobs(ids: readonly string[]): Promise<void> {
-  const dir = resolve(projectRoot, "test-jobs");
+  const dir = testJobsDir;
   for (const id of ids) {
     await remove(metaPath(dir, id));
     await remove(logPath(dir, id));
@@ -181,8 +187,29 @@ export async function resetData(fixture?: string): Promise<void> {
   for (const dir of testKeptReadingDirs) await removeJobStoreDir(dir);
   if (fixture) {
     await copy(fixturePath("test-content", fixture), testContentDir);
+    await portFixturePages(testContentDir);
   }
   await copy(fixturePath("users"), resolve(testContentDir, "users"));
+}
+
+/**
+ * The fixture pages a server imports from itself (`uploads/*.html`) name
+ * their images on `localhost:3019`. A server on another port — another
+ * worker's (66t2), or `PLAYWRIGHT_PORT` set — reads them as its own.
+ */
+async function portFixturePages(contentDir: string): Promise<void> {
+  const port = workerPort();
+  if (port === FIXTURE_ORIGIN_PORT) return;
+  const uploads = resolve(contentDir, "uploads");
+  if (!(await pathExists(uploads))) return;
+  const from = `localhost:${FIXTURE_ORIGIN_PORT}`;
+  const to = `localhost:${port}`;
+  for (const name of await readdir(uploads)) {
+    if (!/\.(html?|json)$/.test(name)) continue;
+    const file = resolve(uploads, name);
+    const text = await readFile(file, "utf8");
+    if (text.includes(from)) await writeFile(file, text.split(from).join(to));
+  }
 }
 
 /**
