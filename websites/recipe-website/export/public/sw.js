@@ -92,8 +92,8 @@ const IMAGE_LIMIT = 150;
 /** A saved recipe's record: which build its copy is from, and its photos. */
 const SAVED_META = "/__saved__/";
 
-/* When nothing else is there. */
-const FALLBACK_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#fbf8f4;color:#2a241d}@media (prefers-color-scheme:dark){body{background:#15120f;color:#ece6dd}a{color:#e87f25}}main{max-width:28rem;padding:2rem}a{color:#b14700}</style></head><body><main><h1>You're offline</h1><p>This page isn't saved on this device. <a href="/bookmarks">Saved recipes</a> · <a href="/">Home</a></p></main></body></html>`;
+/* When nothing else is there. Dark, as the site is by default (67b). */
+const FALLBACK_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Offline</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#15120f;color:#ece6dd}main{max-width:28rem;padding:2rem}a{color:#e87f25}</style></head><body><main><h1>You're offline</h1><p>This page isn't saved on this device. <a href="/bookmarks">Saved recipes</a> · <a href="/">Home</a></p></main></body></html>`;
 
 function isDataPath(pathname) {
   return (

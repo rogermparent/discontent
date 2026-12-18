@@ -7,6 +7,7 @@ import {
   getSiteFooter,
 } from "recipe-website-common/config/site";
 import { themeColorMeta } from "../pwa/themeColor";
+import { exportDefaultMode, exportTheme } from "../pwa/exportTheme";
 import { appNames } from "../pwa/identity";
 import { ServiceWorker } from "../pwa/ServiceWorker";
 import { SavedOffline } from "../pwa/SavedOffline";
@@ -23,13 +24,13 @@ export const metadata: Metadata = {
 /**
  * 66d: the status bar matches the masthead (the site theme, both modes), and
  * `viewport-fit=cover` lets the installed app draw edge to edge, as the
- * editor's does (64a).
+ * editor's does (64a). 67b: dark unless the baked theme says otherwise.
  */
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: themeColorMeta(getSiteTheme()),
+  themeColor: themeColorMeta(exportTheme(getSiteTheme())),
 };
 
 export default async function RootLayout({
@@ -39,9 +40,15 @@ export default async function RootLayout({
 }) {
   // Baked at build time from SITE_THEME (see editor exportAction). Static
   // prerender inlines <style data-theme-default>; the pre-paint script +
-  // ThemeVarsProvider still let visitors override it.
+  // ThemeVarsProvider still let visitors override it. 67b: dark by default
+  // (`exportDefaultMode`), set by next-themes' own script before first paint.
+  const theme = getSiteTheme();
   return (
-    <AppLayout theme={getSiteTheme()} footer={getSiteFooter()}>
+    <AppLayout
+      theme={theme}
+      defaultMode={exportDefaultMode(theme)}
+      footer={getSiteFooter()}
+    >
       {/* 66d: installable and offline — the worker, its "Update ready",
           and saved recipes kept on this device. */}
       <ServiceWorker />

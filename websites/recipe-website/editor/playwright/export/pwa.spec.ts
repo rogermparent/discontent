@@ -40,12 +40,43 @@ test.describe("The export as an installed app (66d1)", () => {
       expect(size, icon.src).toBe(icon.sizes);
     }
 
-    await expect(page.locator('meta[name="theme-color"]')).toHaveCount(2);
+    /* 67b: dark by default — one status-bar colour, no media query. */
+    await expect(page.locator('meta[name="theme-color"]')).toHaveCount(1);
+    expect(manifest.theme_color).toBe("#1e1b17");
+    expect(manifest.background_color).toBe("#15120f");
     await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
       "content",
       /viewport-fit=cover/,
     );
     await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveCount(1);
+  });
+
+  test("67b: dark from the first paint, and a reader's Light choice wins", async ({
+    page,
+  }) => {
+    /* The class as the parser reaches the end of the document: next-themes'
+     * inline script has run by then, before anything below it painted. */
+    await page.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        (window as unknown as { __firstClass: string }).__firstClass =
+          document.documentElement.className;
+      });
+    });
+    /* The suite's browser asks for light: dark is the site's default. */
+    await page.goto("/");
+    const first = await page.evaluate(
+      () => (window as unknown as { __firstClass: string }).__firstClass,
+    );
+    expect(first.split(/\s+/)).toContain("dark");
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
+      "content",
+      "#1e1b17",
+    );
+
+    /* The reader's own choice (the masthead's toggle) is kept and wins. */
+    await page.evaluate(() => localStorage.setItem("theme", "light"));
+    await page.reload();
+    await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
   });
 
   test("the service worker registers with this build's stamp", async ({

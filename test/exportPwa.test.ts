@@ -14,6 +14,10 @@ import {
   appColors,
   themeColorMeta,
 } from "../websites/recipe-website/export/src/pwa/themeColor";
+import {
+  exportDefaultMode,
+  exportTheme,
+} from "../websites/recipe-website/export/src/pwa/exportTheme";
 import { appNames } from "../websites/recipe-website/export/src/pwa/identity";
 import { savedSlugs } from "../websites/recipe-website/export/src/pwa/SavedOffline";
 import {
@@ -48,8 +52,10 @@ describe("the export's manifest", () => {
       name: "Recipe Book",
       short_name: "Recipe Book",
     });
-    expect(m.theme_color).toBe(appColors(undefined).light.chrome);
-    expect(m.background_color).toBe(appColors(undefined).light.background);
+    /* 67b: dark by default — the splash and the title bar. */
+    expect(m.theme_color).toBe("#1e1b17");
+    expect(m.background_color).toBe("#15120f");
+    expect(m.theme_color).toBe(appColors(undefined).dark.chrome);
     expect(m.share_target).toBeUndefined();
     expect(m.shortcuts).toBeUndefined();
     expect(m.icons?.map((icon) => `${icon.src} ${icon.purpose}`)).toEqual([
@@ -72,6 +78,46 @@ describe("the export's manifest", () => {
     expect(m.name).toBe("The Parent Family Recipe Book");
     expect(m.short_name).toBe("Recipes");
     expect(appNames().shortName).toBe("Recipes");
+  });
+});
+
+describe("67b: the export is dark by default", () => {
+  it("with no theme, or a theme baked with no mode; a baked mode wins", () => {
+    expect(exportDefaultMode(undefined)).toBe("dark");
+    expect(
+      exportDefaultMode({ ...WORKING_BENCH, defaultMode: undefined }),
+    ).toBe("dark");
+    expect(exportDefaultMode({ ...WORKING_BENCH, defaultMode: "light" })).toBe(
+      "light",
+    );
+    expect(exportDefaultMode(WORKING_BENCH)).toBe("system");
+    /* The status bar: one dark colour, no media query. */
+    expect(themeColorMeta(exportTheme(undefined))).toEqual([
+      { color: "#1e1b17" },
+    ]);
+    /* A theme that follows the system: both, by media query. */
+    expect(themeColorMeta(exportTheme(WORKING_BENCH))).toHaveLength(2);
+  });
+
+  it("a baked Light theme keeps a light manifest; System reads dark there", () => {
+    vi.stubEnv(
+      "SITE_THEME",
+      JSON.stringify({ ...WORKING_BENCH, defaultMode: "light" }),
+    );
+    expect(manifest().theme_color).toBe("#fffffe");
+    expect(manifest().background_color).toBe("#fbf8f4");
+    vi.stubEnv("SITE_THEME", JSON.stringify(WORKING_BENCH));
+    expect(manifest().theme_color).toBe("#1e1b17");
+  });
+
+  it("the worker's last-resort page is dark", () => {
+    const source = readFileSync(
+      path.join(SITE, "export", "public", "sw.js"),
+      "utf8",
+    );
+    const html = /const FALLBACK_HTML = `([^`]*)`/.exec(source)?.[1] ?? "";
+    expect(html).toContain("background:#15120f");
+    expect(html).not.toContain("#fbf8f4");
   });
 });
 

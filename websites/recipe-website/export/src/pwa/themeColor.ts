@@ -12,9 +12,9 @@ import { oklchToHex } from "@discontent/component-library/theming/contrast";
  *
  * The editor's `editor/src/pwa/themeColor.ts` (64a) does the same for the
  * owner's theme; the export cannot import the editor, so this is its own
- * copy of the rule, and the two may move into `common/` once epic 64's
- * dark-by-default editor rule (PR #42) has landed — the export follows its
- * theme's own default, where "system" reads as light in the manifest.
+ * copy of the rule. 67b: the export is dark by default as the editor is
+ * (64d) — callers pass `exportTheme(…)`, whose mode is settled — and a
+ * theme that follows the system gives the manifest dark.
  *
  * - `chrome`: the status bar, matched to the masthead (`bg-card`).
  * - `background`: the splash screen while the app starts (`bg-background`).
@@ -27,7 +27,7 @@ export interface ModeColors {
 export interface AppColors {
   light: ModeColors;
   dark: ModeColors;
-  /** The mode a manifest's single `theme_color` follows ("system" → light). */
+  /** The mode a manifest's single `theme_color` follows ("system" → dark, 67b). */
   manifestMode: "light" | "dark";
 }
 
@@ -41,7 +41,7 @@ export function appColors(theme: Theme | undefined): AppColors {
   return {
     light: mode(derived.light),
     dark: mode(derived.dark),
-    manifestMode: base.defaultMode === "dark" ? "dark" : "light",
+    manifestMode: base.defaultMode === "light" ? "light" : "dark",
   };
 }
 
