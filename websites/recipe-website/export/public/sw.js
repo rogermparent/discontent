@@ -81,7 +81,9 @@ const SHELL_DATA = [
   "/search/groups",
   "/search/terms",
   "/search/term-descriptions",
-  /* 67b: every recipe's lines, for /suggest's "Add all to a list". */
+  /* 67b: what /search/ingredients' flattened lines lose (a linked
+   * recipe, a choice, fill-ins) and each recipe's servings, for /suggest's
+   * "Add all to a list"; small, the lines themselves come from the index. */
   "/suggest/sources",
 ];
 const SHELL_ASSETS = [

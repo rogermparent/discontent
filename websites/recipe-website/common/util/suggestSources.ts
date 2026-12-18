@@ -26,56 +26,40 @@
  *
  * Pure, and safe in the browser.
  */
-import type { Ingredient, InstructionEntry, Recipe } from "../controller/types";
+import type { Ingredient, InstructionEntry } from "../controller/types";
 import type { IngredientFill } from "./fills";
-import { recipeLinkSlugs } from "../controller/buildIndexValue";
-import { yieldReading } from "./servings";
 import type { ShoppingRecipeSource, ShoppingSources } from "./shoppingAdd";
+
+/**
+ * What flattening loses of one line, with the line's flattened text: the
+ * index and this document may come from different builds (a deploy
+ * between, or the worker's cross-build data cache), so an extra applies
+ * only to a line that still reads the same — never to whatever line now
+ * sits at its place.
+ */
+export interface SuggestLine {
+  /** The line as `/search/ingredients` has it (`flattenMarkdown`). */
+  text: string;
+  /** The line as written, for a line that links a recipe. */
+  line?: string;
+  /** A heading's `choice` (45e). */
+  choice?: string;
+  /** The line's fill-ins (65k2). */
+  fills?: IngredientFill[];
+}
 
 /** What flattening loses of a recipe, and its servings. */
 export interface SuggestExtra {
   servings?: number;
-  /** Line index → the line as written, for a line that links a recipe. */
-  links?: Record<number, string>;
-  /** Line index → a heading's `choice` (45e). */
-  choices?: Record<number, string>;
-  /** Line index → the line's fill-ins (65k2). */
-  fills?: Record<number, IngredientFill[]>;
+  /** The yield is pieces or a whole item, not servings: never under 1×. */
+  pieces?: true;
+  /** Line index → what that line loses. */
+  lines?: Record<number, SuggestLine>;
   /** The steps, only when their groups make alternatives. */
   instructions?: InstructionEntry[];
 }
 
 export type SuggestExtras = Record<string, SuggestExtra>;
-
-/** A recipe's step groups make alternatives (a `choice` on a group). */
-function stepsMatter(recipe: Pick<Recipe, "instructions">): boolean {
-  return (recipe.instructions ?? []).some(
-    (entry) =>
-      "instructions" in entry &&
-      typeof entry.choice === "string" &&
-      entry.choice.trim() !== "",
-  );
-}
-
-/** One recipe's extras, or `undefined` when it has none (build time). */
-export function suggestExtra(recipe: Recipe): SuggestExtra | undefined {
-  const extra: SuggestExtra = {};
-  const servings = yieldReading(recipe.recipeYield)?.count;
-  if (servings) extra.servings = servings;
-  (recipe.ingredients ?? []).forEach(({ ingredient, choice, fills }, line) => {
-    if (recipeLinkSlugs(ingredient).length > 0) {
-      (extra.links ??= {})[line] = ingredient;
-    }
-    if (typeof choice === "string" && choice.trim() !== "") {
-      (extra.choices ??= {})[line] = choice;
-    }
-    if (fills?.length) (extra.fills ??= {})[line] = fills;
-  });
-  if (recipe.instructions && stepsMatter(recipe)) {
-    extra.instructions = recipe.instructions;
-  }
-  return Object.keys(extra).length > 0 ? extra : undefined;
-}
 
 /** What the search documents hold of a recipe. */
 export interface SuggestIndexed {
@@ -92,14 +76,29 @@ export function suggestRecipeSource(
   extra: SuggestExtra | undefined,
 ): ShoppingRecipeSource {
   const headings = new Set(indexed.headings ?? []);
-  const ingredients: Ingredient[] = (indexed.lines ?? []).map((text, line) => {
-    const choice = extra?.choices?.[line];
-    const fills = extra?.fills?.[line];
+  /* Each extra applies to a line reading its text: at its own place, else
+   * the first unclaimed line that does; else to none. */
+  const lost = Object.entries(extra?.lines ?? {}).map(([at, each]) => ({
+    at: Number(at),
+    each,
+    used: false,
+  }));
+  const claim = (text: string, at: number): SuggestLine | undefined => {
+    const found =
+      lost.find(
+        (one) => !one.used && one.at === at && one.each.text === text,
+      ) ?? lost.find((one) => !one.used && one.each.text === text);
+    if (!found) return undefined;
+    found.used = true;
+    return found.each;
+  };
+  const ingredients: Ingredient[] = (indexed.lines ?? []).map((text, at) => {
+    const kept = claim(text, at);
     return {
-      ingredient: extra?.links?.[line] ?? text,
-      ...(headings.has(line) ? { type: "heading" as const } : {}),
-      ...(choice ? { choice } : {}),
-      ...(fills ? { fills } : {}),
+      ingredient: kept?.line ?? text,
+      ...(headings.has(at) ? { type: "heading" as const } : {}),
+      ...(kept?.choice ? { choice: kept.choice } : {}),
+      ...(kept?.fills ? { fills: kept.fills } : {}),
     };
   });
   return {

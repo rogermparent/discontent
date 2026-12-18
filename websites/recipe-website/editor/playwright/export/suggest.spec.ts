@@ -104,6 +104,16 @@ test.describe("Suggestions without a model (67b)", () => {
     });
     expect(new Set(after).size).toBe(5);
     await expect(page.getByTestId("suggest-said")).toContainText("Swapped");
+    /* The row stays: focus is on its Swap, for the next one. */
+    await expect(
+      picks(page)
+        .nth(other)
+        .getByRole("button", { name: /^Swap / }),
+    ).toBeFocused();
+
+    /* People only rescale: the swapped set stays. */
+    await page.getByRole("button", { name: "More people" }).click();
+    expect(await pickSlugs(page)).toEqual(after);
 
     /* Shuffle draws a new set (a few tries: a draw may repeat). */
     let shuffled = after;
@@ -145,6 +155,21 @@ test.describe("Suggestions without a model (67b)", () => {
     await expect(page.getByTestId("suggest-report")).toContainText(
       "Only 1 of 5 dinners fit these choices.",
     );
+
+    /* "no X" leaves out: no Must toggle. A Remove keeps focus in the list. */
+    await page.getByLabel("New wish").fill("no mushrooms");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    const leaving = page.getByTestId("suggest-wish").filter({
+      hasText: "no mushrooms",
+    });
+    await expect(leaving).toContainText("left out");
+    await expect(leaving.getByRole("button", { name: /Must/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Remove chicken" }).click();
+    await expect(
+      page.getByRole("button", { name: "Remove no mushrooms" }),
+    ).toBeFocused();
+    await page.getByRole("button", { name: "Remove no mushrooms" }).click();
+    await expect(page.getByLabel("New wish")).toBeFocused();
   });
 
   test("Add all to a list, at the people's scale", async ({ page }) => {
@@ -204,10 +229,24 @@ test.describe("Suggestions without a model (67b)", () => {
         .poll(async () => (await pickSlugs(page))[0])
         .not.toBe(kept[0]);
 
+      /* Two fish for 2: salmon as written, scampi halved. */
+      await page.getByRole("button", { name: "fish twice" }).click();
+      for (let i = 0; i < 3; i++) {
+        await page.getByRole("button", { name: "Fewer dinners" }).click();
+      }
+      await expect(picks(page)).toHaveCount(2);
       const add = page.getByTestId("suggest-add");
       await add.getByRole("button", { name: "Add to shopping list" }).click();
       await expect(add.getByTestId("shopping-add-result")).toContainText(
         "items added to the shopping list.",
+      );
+
+      await page.goto("/shopping");
+      const list = page.getByTestId("shopping-list");
+      await expect(list).toContainText("Lemon Garlic Salmon");
+      await expect(list).toContainText("Shrimp Scampi");
+      await expect(list.locator('[data-key="name:shrimp"]')).toContainText(
+        "8 oz shrimp",
       );
     } finally {
       await context.setOffline(false);

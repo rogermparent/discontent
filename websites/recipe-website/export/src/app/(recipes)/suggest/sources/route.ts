@@ -1,9 +1,7 @@
 import { getSearchCorpus } from "recipe-website-common/controller/data/read";
 import { recipeItems } from "recipe-website-common/controller/data/readRecipeItem";
-import {
-  suggestExtra,
-  type SuggestExtras,
-} from "recipe-website-common/util/suggestSources";
+import { suggestExtra } from "recipe-website-common/util/suggestExtra";
+import type { SuggestExtras } from "recipe-website-common/util/suggestSources";
 
 // Statically rendered under `output: "export"`, as the search documents are:
 // `force-static` bakes it at build.

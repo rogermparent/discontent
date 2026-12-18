@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useMemo, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCwIcon, ShuffleIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
@@ -19,12 +19,11 @@ import {
   peopleScale,
   readBook,
   readKinds,
-  readWish,
   suggest,
   swapPick,
   SUGGEST_BOUNDS,
   SUGGEST_KINDS,
-  wishMeets,
+  wishCount,
   type SuggestOptions,
   type SuggestResult,
   type SuggestWhat,
@@ -77,6 +76,8 @@ interface Saved {
   seed: number;
   /** The set after a Swap, which the seed alone doesn't make. */
   swapped?: SuggestResult;
+  /** What each place showed before, so a Swap finds another. */
+  avoid?: Record<number, string[]>;
 }
 
 const FRESH: Saved = { v: 1, choices: START, seed: START_SEED };
@@ -168,6 +169,7 @@ export function SuggestApp() {
   const raw = useSyncExternalStore(subscribeSaved, savedSnapshot, noSaved);
   const saved = useMemo(() => parseSaved(raw), [raw]);
   const { choices, seed, swapped } = saved;
+  const avoid = saved.avoid ?? {};
   /* False on the server and while hydrating: the kept set isn't read yet. */
   const hydrated = useSyncExternalStore(
     noSubscription,
@@ -181,10 +183,11 @@ export function SuggestApp() {
       choices: merged.choices,
       seed: merged.seed,
       ...(merged.swapped ? { swapped: merged.swapped } : {}),
+      ...(merged.avoid && Object.keys(merged.avoid).length > 0
+        ? { avoid: merged.avoid }
+        : {}),
     });
   };
-  /* What each place showed before, so a Swap finds another. */
-  const avoid = useRef<Map<number, Set<string>>>(new Map());
   const [said, setSaid] = useState("");
   const [landed, setLanded] = useState<number>();
 
@@ -227,14 +230,21 @@ export function SuggestApp() {
       : drawn;
 
   const change = (next: Partial<Choices>) => {
-    save({ choices: { ...choices, ...next }, swapped: undefined });
-    avoid.current = new Map();
+    /* People only rescale the list: the set, swaps and all, stays. */
+    if (Object.keys(next).every((key) => key === "people")) {
+      save({ choices: { ...choices, ...next } });
+      return;
+    }
+    save({
+      choices: { ...choices, ...next },
+      swapped: undefined,
+      avoid: undefined,
+    });
     setLanded(undefined);
   };
 
   const shuffle = () => {
-    save({ seed: newSeed(), swapped: undefined });
-    avoid.current = new Map();
+    save({ seed: newSeed(), swapped: undefined, avoid: undefined });
     setLanded(undefined);
     setSaid("Shuffled: a new set.");
   };
@@ -242,15 +252,15 @@ export function SuggestApp() {
   const swap = (index: number) => {
     if (!result) return;
     const old = result.picks[index];
-    const seen = avoid.current.get(index) ?? new Set<string>();
-    seen.add(old.slug);
-    avoid.current.set(index, seen);
+    const seen = new Set([...(avoid[index] ?? []), old.slug]);
+    const nextAvoid = { ...avoid, [index]: [...seen] };
     const next = swapPick(book, options, result.picks, index, seen);
     if (!next) {
+      save({ avoid: nextAvoid });
       setSaid(`Nothing else fits in place of ${old.name}.`);
       return;
     }
-    save({ swapped: next });
+    save({ swapped: next, avoid: nextAvoid });
     setLanded(index);
     setSaid(`Swapped ${old.name} for ${next.picks[index].name}.`);
   };
@@ -259,15 +269,7 @@ export function SuggestApp() {
     const counts = new Map<string, number>();
     if (!ready) return counts;
     for (const wish of choices.wishes) {
-      const { term } = readWish(wish.text);
-      counts.set(
-        wish.text,
-        term
-          ? book.filter(
-              (entry) => entry.food && wishMeets(entry, term) !== undefined,
-            ).length
-          : 0,
-      );
+      counts.set(wish.text, wishCount(book, wish.text));
     }
     return counts;
   }, [ready, book, choices.wishes]);
@@ -355,9 +357,9 @@ function PickedSet({
       data-ready={ready ? "true" : undefined}
     >
       <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-2 sm:px-5">
-        <h3 id={headingId} className={eyebrow}>
+        <h2 id={headingId} className={eyebrow}>
           {picks.length} {noun} · for {people}
-        </h3>
+        </h2>
         <Button
           type="button"
           variant="ghost"
@@ -394,11 +396,15 @@ function PickedSet({
       ) : (
         <ol className="divide-y divide-border" data-testid="suggest-picks">
           {picks.map((pick, index) => {
-            const servings = extras.data?.[pick.slug]?.servings;
-            const scale = parseScale(peopleScale(people, servings));
+            const extra = extras.data?.[pick.slug];
+            const servings = extra?.servings;
+            const scale = parseScale(
+              peopleScale(people, servings, extra?.pieces),
+            );
             return (
+              /* Keyed by place: a Swap keeps the row, and its button focus. */
               <li
-                key={`${index}-${pick.slug}`}
+                key={index}
                 className={cn(
                   "grid grid-cols-[3.5rem_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 sm:px-5",
                   landed === index &&
@@ -425,7 +431,7 @@ function PickedSet({
                 <div className="flex min-w-0 flex-col gap-1.5 border-l-2 border-primary/70 pl-3">
                   <Link
                     href={`/recipe/${pick.slug}`}
-                    className="inline-flex min-h-11 items-center font-display text-lg leading-tight font-semibold tracking-[-0.01em] break-words hover:text-primary sm:min-h-0 sm:py-1"
+                    className="inline-flex min-h-11 items-center font-display text-lg leading-tight font-semibold tracking-[-0.01em] break-words hover:text-primary lg:min-h-0 lg:py-1"
                   >
                     {pick.name}
                   </Link>
@@ -523,6 +529,13 @@ function SetReport({
     );
   }
   for (const wish of result.wishes) {
+    if (wish.empty) {
+      lines.push({
+        text: `“${wish.text}” names nothing to look for; left out.`,
+        ok: false,
+      });
+      continue;
+    }
     if (wish.without) continue;
     if (wish.must && wish.matches === 0) {
       lines.push({
@@ -577,9 +590,9 @@ function AddAll({
       className="flex flex-col gap-2 border-t border-border px-4 py-4 sm:px-5"
       data-testid="suggest-add"
     >
-      <h3 id={headingId} className="font-display text-base font-semibold">
+      <h2 id={headingId} className="font-display text-base font-semibold">
         Add all {picks.length} to a shopping list
-      </h3>
+      </h2>
       <p className="text-sm text-muted-foreground">
         Each recipe is scaled from its servings to {people} (as written where it
         gives none); lists stay in this browser —{" "}
@@ -606,7 +619,11 @@ function AddAll({
                     recipesFor(extras),
                     picks.map((pick) => ({
                       slug: pick.slug,
-                      scale: peopleScale(people, extras[pick.slug]?.servings),
+                      scale: peopleScale(
+                        people,
+                        extras[pick.slug]?.servings,
+                        extras[pick.slug]?.pieces,
+                      ),
                     })),
                   ),
                   list,
@@ -652,9 +669,9 @@ function Choose({
       className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-[calc(var(--header-height)+1rem)]"
       data-testid="suggest-choices"
     >
-      <h3 id={headingId} className={eyebrow}>
+      <h2 id={headingId} className={eyebrow}>
         Change the picks
-      </h3>
+      </h2>
       <fieldset className="flex flex-col gap-2">
         <legend className="sr-only">What to pick</legend>
         <div className="grid grid-cols-2 gap-2">

@@ -8,16 +8,17 @@ import {
   seededDraw,
   suggest,
   swapPick,
+  wishCount,
   WEEKNIGHT_MINUTES,
   type SuggestOptions,
   type SuggestRecipe,
 } from "recipe-website-common/util/suggestPicker";
 import {
   SUGGEST_PLAN,
-  suggestExtra,
   suggestRecipeSource,
   suggestShoppingSources,
 } from "recipe-website-common/util/suggestSources";
+import { suggestExtra } from "recipe-website-common/util/suggestExtra";
 import {
   collectShoppingAdd,
   sourcesReads,
@@ -275,6 +276,100 @@ describe("67b: the picker", () => {
     expect(nice.wishes[0]).toMatchObject({ must: false, matches: 2 });
   });
 
+  it("a wish names a term by its label, slug or alias, plural or singular", () => {
+    const book = readBook(
+      [
+        r("poke", "Poke Bowl", ["salmon-dishes", "main"], 20, ["1 lb salmon"]),
+        r("pad-thai", "Pad Thai", ["main", "noodles"], 30, [
+          "3 tbsp fish sauce",
+          "8 oz rice noodles",
+        ]),
+        r("roast", "Roast Chicken", ["main", "chicken"], 90, ["1 chicken"]),
+        r("risotto", "Leek Risotto", ["main"], 50, [
+          "6 cups chicken stock",
+          "2 leeks",
+        ]),
+        r("stew", "Lentil Stew", ["main", "pulses"], 45, ["1 cup lentils"]),
+      ],
+      [
+        { slug: "seafood", label: "Seafood", aliases: ["fish"] },
+        { slug: "salmon-dishes", label: "Salmon dishes", parent: "seafood" },
+        { slug: "pulses", label: "Beans and lentils", aliases: ["legume"] },
+        { slug: "chicken", label: "Chicken" },
+      ],
+    );
+    const one = (text: string) =>
+      suggest(book, {
+        ...week({ count: 10 }),
+        what: "dishes",
+        wishes: [{ text, must: true }],
+      }).picks.map((pick) => pick.slug);
+    /* An alias, through the term and down to a term under it. */
+    expect(one("fish")).toEqual(["poke"]);
+    /* A label, a plural of an alias. */
+    expect(one("Beans and lentils")).toEqual(["stew"]);
+    expect(one("legumes")).toEqual(["stew"]);
+    /* 62e: what is made from a food is not the food. */
+    expect(one("chicken")).toEqual(["roast"]);
+    expect(one("fish sauce")).toEqual(["pad-thai"]);
+    expect(wishCount(book, "fish")).toBe(1);
+    expect(wishCount(book, "chickens")).toBe(1);
+  });
+
+  it("a line meets a nice wish more weakly than a tag or the name", () => {
+    const book = readBook([
+      r("tag", "Plain Stew", ["main", "kale"], 30),
+      r("line", "Plain Soup", ["main"], 30, ["1 bunch kale"]),
+    ]);
+    let tagFirst = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const [first] = suggest(book, {
+        ...week({ count: 1, seed }),
+        wishes: [{ text: "kale", must: false }],
+      }).picks;
+      if (first.slug === "tag") tagFirst++;
+    }
+    expect(tagFirst).toBeGreaterThan(20);
+  });
+
+  it("a wish that folds to nothing is said, not met", () => {
+    const result = suggest(BOOK, {
+      ...week(),
+      wishes: [{ text: "the", must: true }],
+    });
+    expect(result.picks).toHaveLength(5);
+    expect(result.wishes).toEqual([
+      expect.objectContaining({ text: "the", empty: true }),
+    ]);
+  });
+
+  it("dinner: pies and egg dishes count, a sweet pie doesn't; a dish is no sauce or brine", () => {
+    const book = readBook([
+      r("pot-pie", "Chicken Pot Pie", ["chicken"], 90),
+      r("shepherd", "Shepherd's Pie", ["pie", "beef"], 90),
+      r("apple-pie", "Apple Pie", ["dessert", "pie"], 90),
+      r("frittata", "Spinach Frittata", ["breakfast", "eggs"], 30),
+      r("brine", "Turkey Brine", [], 10),
+      r("syrup", "Simple Syrup", [], 10),
+      r("pesto", "Basil Pesto", ["sauce"], 10),
+      r("tea", "Iced Tea", ["drink"], 10),
+    ]);
+    const week7 = suggest(book, { ...week({ count: 7 }) }).picks.map(
+      (pick) => pick.slug,
+    );
+    expect(week7.sort()).toEqual(["frittata", "pot-pie", "shepherd"]);
+    const dishes = suggest(book, {
+      ...week({ count: 10 }),
+      what: "dishes",
+    }).picks.map((pick) => pick.slug);
+    expect(dishes.sort()).toEqual([
+      "apple-pie",
+      "frittata",
+      "pot-pie",
+      "shepherd",
+    ]);
+  });
+
   it("a tag reaches the terms above it", () => {
     const book = readBook(
       [r("poke", "Poke Bowl", ["salmon-dishes", "main"], 20)],
@@ -308,6 +403,58 @@ describe("67b: the picker", () => {
     expect(swapPick(BOOK, options, swapped!.picks, at, seen)).toBeUndefined();
   });
 
+  it("Swap keeps every quota the pick held up, not only the one it filled", () => {
+    /* Fish twice and a bean dinner over two: a fish-and-bean pick beside a
+     * plain fish holds both quotas, so its replacement must be fish and
+     * beans too — a plain fish would leave the bean dinner short. */
+    const book = readBook([
+      r("both", "Tuna and White Bean Salad", ["salad", "seafood", "beans"], 15),
+      r(
+        "both-2",
+        "Shrimp and Black Bean Bowl",
+        ["main", "seafood", "beans"],
+        25,
+      ),
+      r("fish", "Baked Cod", ["main", "seafood"], 30),
+      r("fish-2", "Grilled Trout", ["main", "seafood"], 30),
+      r("beef", "Beef Stew", ["main", "beef"], 120),
+    ]);
+    const options = (seed: number) =>
+      week({
+        seed,
+        count: 2,
+        kinds: ["fish twice", "a bean or lentil dinner"],
+      });
+    let checked = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const result = suggest(book, options(seed));
+      const slugsNow = result.picks.map((pick) => pick.slug);
+      const at = slugsNow.findIndex((slug) => slug.startsWith("both"));
+      if (at < 0 || !slugsNow[1 - at].startsWith("fish")) continue;
+      const old = slugsNow[at];
+      const swapped = swapPick(
+        book,
+        options(seed),
+        result.picks,
+        at,
+        new Set([old]),
+      );
+      expect(swapped?.picks[at].slug).toBe(old === "both" ? "both-2" : "both");
+      /* With the other twin seen too, nothing else holds both. */
+      expect(
+        swapPick(
+          book,
+          options(seed),
+          result.picks,
+          at,
+          new Set(["both", "both-2"]),
+        ),
+      ).toBeUndefined();
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
   it("people scale a recipe from its servings, to the nearest half", () => {
     expect(peopleScale(2, 4)).toBe("1/2");
     expect(peopleScale(4, 4)).toBeUndefined();
@@ -315,6 +462,9 @@ describe("67b: the picker", () => {
     expect(peopleScale(8, 4)).toBe("2");
     expect(peopleScale(1, 8)).toBe("1/2");
     expect(peopleScale(2, undefined)).toBeUndefined();
+    /* Pieces or a whole item: a batch is made whole, never under 1×. */
+    expect(peopleScale(2, 36, true)).toBeUndefined();
+    expect(peopleScale(80, 36, true)).toBe("2");
   });
 });
 
@@ -387,12 +537,22 @@ describe("67b: the baked extras", () => {
   it("keep a linking line as written, steps only where they make alternatives, the servings", () => {
     expect(suggestExtra(FULL)).toEqual({
       servings: 8,
-      links: { 2: "1 batch [cornbread](/recipe/cornbread)" },
+      lines: {
+        2: {
+          text: "1 batch cornbread",
+          line: "1 batch [cornbread](/recipe/cornbread)",
+        },
+      },
     });
     expect(suggestExtra(DOUGH)).toEqual({
-      choices: { 1: "Then make", 3: "Then make" },
+      lines: {
+        1: { text: "For the bagels", choice: "Then make" },
+        3: { text: "For the pretzels", choice: "Then make" },
+      },
       instructions: DOUGH.instructions,
     });
+    /* Pieces: the scale never goes under 1×. */
+    expect(suggestExtra(CORNBREAD)).toEqual({ servings: 9, pieces: true });
     /* Nothing to keep: no entry at all. */
     expect(
       suggestExtra({
@@ -427,6 +587,42 @@ describe("67b: the baked extras", () => {
       expect(whole.added.length).toBeGreaterThan(0);
       expect(await add(again, slug, picks)).toEqual(whole);
     }
+  });
+
+  it("an extra from another build applies only to a line that reads the same", () => {
+    const extra = suggestExtra(FULL);
+    const indexed = buildRecipeIndexValue(FULL);
+    /* A line was added at the top since the extras were baked. */
+    const moved = suggestRecipeSource(
+      {
+        name: indexed.name,
+        lines: ["1 onion", ...indexed.ingredients],
+        headings: indexed.ingredientHeadings.map((at) => at + 1),
+      },
+      extra,
+    );
+    expect(moved.ingredients?.map((line) => line.ingredient)).toEqual([
+      "1 onion",
+      "For the chili",
+      "2 lb ground beef",
+      "1 batch [cornbread](/recipe/cornbread)",
+      "Salt, to taste",
+    ]);
+    /* The linked line was changed: its extra applies to nothing. */
+    const changed = suggestRecipeSource(
+      {
+        name: indexed.name,
+        lines: indexed.ingredients.map((line) =>
+          line === "1 batch cornbread" ? "2 cups cornmeal" : line,
+        ),
+        headings: indexed.ingredientHeadings,
+      },
+      extra,
+    );
+    expect(changed.ingredients?.map((line) => line.ingredient)).not.toContain(
+      "1 batch [cornbread](/recipe/cornbread)",
+    );
+    expect(changed.ingredients?.[2].ingredient).toBe("2 cups cornmeal");
   });
 
   it("the picks go on as one plan, each at its scale", async () => {
