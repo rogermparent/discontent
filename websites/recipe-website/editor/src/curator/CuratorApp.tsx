@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -14,7 +13,6 @@ import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import { cn } from "@discontent/component-library/lib/utils";
 import type {
   CuratorModelOption,
-  CuratorRunRow,
   CuratorSetup,
 } from "recipe-editor/controller/agent/curator";
 import {
@@ -29,8 +27,9 @@ import { ModelChoice } from "./ModelChoice";
 import { PlanSteps } from "./PlanSteps";
 import type { CuratorShopping } from "./ResultCards";
 import { PromptForm } from "./PromptForm";
-import { RecentRuns, type RunFilter } from "./RecentRuns";
+import { CuratorBar } from "./CuratorBar";
 import { RunView } from "./RunView";
+import { StageStrip, type Stage } from "./RunParts";
 import { useAgentRun } from "./useAgentRun";
 import { WaitingView } from "./WaitingView";
 import type { WishToSend } from "./WishChips";
@@ -212,7 +211,6 @@ function AskPanel({
   setNewerWebTools,
   maxPrompt,
   inputRef,
-  compact,
   intent,
   onPickIntent,
   onUseGuess,
@@ -229,8 +227,6 @@ function AskPanel({
   setNewerWebTools: (value: boolean) => void;
   maxPrompt: number;
   inputRef: RefObject<HTMLTextAreaElement | null>;
-  /** In the side column beside an open run: a smaller box, its own ids. */
-  compact: boolean;
   /** 51d: the intent the person picked; none, the guess from the words. */
   intent: AgentIntent | undefined;
   onPickIntent: (intent: AgentIntent) => void;
@@ -242,9 +238,9 @@ function AskPanel({
   const guess = draft.trim() ? guessAsk(draft) : undefined;
   return (
     <section
-      aria-label={compact ? "New ask" : undefined}
-      /* 65e: the ask lives in the rail, framed, with or without a run. */
-      className="rounded-lg border border-border bg-card p-3"
+      aria-label="Your ask"
+      /* 66c: the wizard's first step, framed, in the one column. */
+      className="rounded-lg border border-border bg-card p-3 sm:p-4"
       data-testid="curator-ask-panel"
     >
       <PromptForm
@@ -258,7 +254,7 @@ function AskPanel({
         busy={starting}
         max={maxPrompt}
         inputRef={inputRef}
-        rows={compact ? 3 : 4}
+        rows={4}
         placeholder="Find, fetch, import, tag — in plain words"
         linesHint
         {...(startError ? { error: startError } : {})}
@@ -267,7 +263,7 @@ function AskPanel({
             value={intent ?? (guess?.asks ? undefined : guess?.id)}
             onPick={onPickIntent}
             {...guessLine(intent, guess, onUseGuess, draft.trim() !== "")}
-            testId={compact ? "curator-side-intents" : "curator-intents"}
+            testId="curator-intents"
           />
         }
         beforeSubmit={
@@ -306,30 +302,39 @@ function AskPanel({
 }
 
 /**
- * The curator page (44d; variant B "Ask, watch, approve", 48b): the ask —
- * who answers, at what cost — then the run as Ask → Working → Review, its
- * writes held until the person saves them (Db1), and the recent runs with
- * what each holds for review. With a run open the ask moves to the side
- * column, above the runs. `run` and `prompt` are the URL's (`?run=`,
- * `?prompt=`): a run opens from a link and Back goes back; ⌘K fills
- * `prompt` without starting it (Ed6). `filter` (`?show=review`) opens the
- * runs list on those waiting for review (⌘K's count).
+ * The curator page (44d; variant B "Ask, watch, approve", 48b; 66c, a
+ * wizard in one column). Three views, one at a time, under one bar (the
+ * title, New ask, "Waiting on you (N)" and History):
+ *
+ * - **Ask** (`/curator`): the ask — its kind, who answers, at what cost —
+ *   with what it will do or the examples under it.
+ * - **The run** (`?run=<id>`): Ask → Working → Review, what it suggests
+ *   first, the work log condensed under it, the follow-up last (RunView).
+ * - **Waiting on you** (`?show=waiting`, and ⌘K's `?show=review`): every
+ *   held change across the runs (65e), with One at a time.
+ *
+ * The runs list is its own page, `/curator/history` (66c). `run` and
+ * `prompt` are the URL's: a run opens from a link and Back goes back; ⌘K
+ * fills `prompt` without starting it (Ed6), and `intent` (`?intent=`)
+ * presses a kind of ask the same way — picked, never started.
  */
 export function CuratorApp({
   setup,
-  runs,
   run,
   prompt,
-  filter,
+  intent: initialIntent,
+  view,
   maxPrompt,
   maxTurns,
   shopping,
 }: {
   setup: CuratorSetup;
-  runs: CuratorRunRow[];
   run?: string;
   prompt?: string;
-  filter?: RunFilter;
+  /** 66c: a kind of ask pressed from the URL (`?intent=`), not started. */
+  intent?: AgentIntent;
+  /** 66c: "Waiting on you" (`?show=waiting`) instead of the ask. */
+  view?: "waiting";
   maxPrompt: number;
   maxTurns: number;
   /** 51d: a mine card's "Add to shopping list" (50d's picker, the lists). */
@@ -346,7 +351,7 @@ export function CuratorApp({
     setup.models?.[0]?.id,
   );
   /* 51d (D1): the intent picked for the next ask; none, the guess (`auto`). */
-  const [intent, setIntent] = useState<AgentIntent>();
+  const [intent, setIntent] = useState<AgentIntent | undefined>(initialIntent);
   const [reasking, setReasking] = useState(false);
   const [reaskError, setReaskError] = useState<string>();
   const [following, setFollowing] = useState(false);
@@ -365,6 +370,11 @@ export function CuratorApp({
   if (prompt !== seenPrompt) {
     setSeenPrompt(prompt);
     if (prompt) setDraft(prompt);
+  }
+  const [seenIntent, setSeenIntent] = useState(initialIntent);
+  if (initialIntent !== seenIntent) {
+    setSeenIntent(initialIntent);
+    if (initialIntent) setIntent(initialIntent);
   }
 
   const poll = useAgentRun(run, { carryFrom });
@@ -544,67 +554,18 @@ export function CuratorApp({
     );
   };
 
-  const ask = (compact: boolean) => (
-    <AskPanel
-      setup={setup}
-      draft={draft}
-      setDraft={setDraft}
-      start={() => void start()}
-      starting={starting}
-      {...(startError ? { startError } : {})}
-      model={model}
-      setModel={setModel}
-      newerWebTools={newerWebTools}
-      setNewerWebTools={setNewerWebTools}
-      maxPrompt={maxPrompt}
-      inputRef={inputRef}
-      compact={compact}
-      intent={intent}
-      onPickIntent={setIntent}
-      onUseGuess={() => setIntent(undefined)}
-    />
-  );
-  const waiting = runs.filter((row) => row.review > 0).length;
-
   return (
     <div
       className={cn(
-        "grid min-w-0 gap-6 lg:grid-cols-[18.5rem_minmax(0,1fr)] lg:gap-x-8 lg:grid-rows-[auto_auto_1fr]",
-        /* 65e: with no run open the decisions are the page (B) and the ask
-         * sits above them on a phone; an open run keeps its own order. */
-        run
-          ? "[grid-template-areas:'head'_'main'_'ask'_'side'] lg:[grid-template-areas:'head_main'_'ask_main'_'side_main']"
-          : "[grid-template-areas:'head'_'ask'_'main'_'side'] lg:[grid-template-areas:'head_main'_'ask_main'_'side_main']",
+        "mx-auto flex w-full min-w-0 flex-col gap-6",
+        /* 66c: one column, a reading width, centred. "Waiting on you"
+         * widens from xl for 65e's picked-row pane beside its list. */
+        view === "waiting" && !run ? "max-w-3xl xl:max-w-6xl" : "max-w-3xl",
       )}
     >
-      <header className="flex items-center justify-between gap-3 [grid-area:head] lg:items-start">
-        <div className="flex flex-col gap-1">
-          <h1 className="m-0 font-display text-3xl font-bold tracking-tight">
-            Curator
-          </h1>
-          <p className="text-sm">
-            Finds, fetches and imports recipes with the same tools Claude Code
-            uses — and holds every change for you to approve.
-          </p>
-        </div>
-        {/* Phone: the runs list is below the run; this jumps to it. */}
-        <Button asChild variant="outline" className="min-h-11 lg:hidden">
-          <a href="#curator-runs">
-            Runs · {runs.length}
-            {waiting > 0 ? (
-              <span className="sr-only">, {waiting} to review</span>
-            ) : null}
-          </a>
-        </Button>
-      </header>
+      <CuratorBar view={run ? "run" : view === "waiting" ? "waiting" : "ask"} />
 
-      {/* Its own height, not stretched to the side column's: the recent
-       * runs grow with every run, and the column (and its screenshot)
-       * would grow with them (51d, CI's curator-finished). */}
-      <div
-        className="flex min-w-0 flex-col gap-6 self-start [grid-area:main]"
-        data-testid="curator-main"
-      >
+      <div className="flex min-w-0 flex-col gap-6" data-testid="curator-main">
         {run ? (
           <RunView
             id={run}
@@ -632,69 +593,83 @@ export function CuratorApp({
               ? { continueError: continueError.error }
               : {})}
             {...(claudeOption ? { claude: claudeOption } : {})}
-            newAsk={
-              <Button asChild variant="outline" size="sm">
-                <Link href="/curator">New ask</Link>
-              </Button>
-            }
           />
-        ) : (
+        ) : view === "waiting" ? (
           <WaitingView />
+        ) : (
+          <>
+            <p className="max-w-prose text-sm text-muted-foreground">
+              Finds, fetches and imports recipes with the same tools Claude Code
+              uses — and holds every change for you to approve.
+            </p>
+            <StageStrip stages={ASK_STAGES} label="How a run goes" />
+            <AskPanel
+              setup={setup}
+              draft={draft}
+              setDraft={setDraft}
+              start={() => void start()}
+              starting={starting}
+              {...(startError ? { startError } : {})}
+              model={model}
+              setModel={setModel}
+              newerWebTools={newerWebTools}
+              setNewerWebTools={setNewerWebTools}
+              maxPrompt={maxPrompt}
+              inputRef={inputRef}
+              intent={intent}
+              onPickIntent={setIntent}
+              onUseGuess={() => setIntent(undefined)}
+            />
+            {draft.trim() !== "" || intent !== undefined ? (
+              <PlanSteps
+                steps={planPreview(
+                  intent ??
+                    (draft.trim() ? guessAsk(draft)?.id : undefined) ??
+                    "any",
+                )}
+                heading="What it will do"
+                headingLevel={2}
+                preview
+              />
+            ) : (
+              /* An empty ask: the examples to start from. */
+              <div className="flex flex-col gap-1.5">
+                <p
+                  className="text-xs text-muted-foreground"
+                  id="curator-examples"
+                >
+                  Or start from an example:
+                </p>
+                <ul
+                  aria-labelledby="curator-examples"
+                  className="flex flex-col items-start gap-1.5"
+                >
+                  {CURATOR_EXAMPLES.map((example) => (
+                    <li key={example} className="max-w-full">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="h-auto min-h-8 max-w-full justify-start text-left whitespace-normal"
+                        onClick={() => fill(example)}
+                      >
+                        {example}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </>
         )}
       </div>
-
-      <div className="flex min-w-0 flex-col gap-4 [grid-area:ask]">
-        {ask(run !== undefined)}
-        {!run && (draft.trim() !== "" || intent !== undefined) ? (
-          <PlanSteps
-            steps={planPreview(
-              intent ??
-                (draft.trim() ? guessAsk(draft)?.id : undefined) ??
-                "any",
-            )}
-            heading="What it will do"
-            headingLevel={2}
-            preview
-          />
-        ) : !run ? (
-          /* An empty ask: the examples to start from, whatever the list
-           * of held changes says (or if it can't be read). */
-          <div className="flex flex-col gap-1.5">
-            <p className="text-xs text-muted-foreground" id="curator-examples">
-              Or start from an example:
-            </p>
-            <ul
-              aria-labelledby="curator-examples"
-              className="flex flex-col items-start gap-1.5"
-            >
-              {CURATOR_EXAMPLES.map((example) => (
-                <li key={example} className="max-w-full">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="h-auto min-h-8 max-w-full justify-start text-left whitespace-normal"
-                    onClick={() => fill(example)}
-                  >
-                    {example}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
-
-      <aside
-        className="flex min-w-0 flex-col gap-6 [grid-area:side]"
-        aria-label="Asks and runs"
-      >
-        <RecentRuns
-          runs={runs}
-          {...(run ? { current: run } : {})}
-          {...(filter ? { initialFilter: filter } : {})}
-        />
-      </aside>
     </div>
   );
 }
+
+/** The Ask step's strip: where a run goes from here (66c). */
+const ASK_STAGES: Stage[] = [
+  { name: "Ask", note: "say what you want", state: "current" },
+  { name: "Working", note: "it reads and searches", state: "next" },
+  { name: "Review", note: "you OK each change", state: "next" },
+];

@@ -12,8 +12,8 @@ import { WaitingCount } from "@/pwa/WaitingCount";
  * A GET form, so it works before hydration and without JavaScript; empty,
  * it opens the curator as it is.
  *
- * "Waiting on you" links `/curator` itself, whose landing is that view
- * (65e). Since 65h (65f's f05) it says how many wait — "Waiting on you
+ * "Waiting on you" links `/curator?show=waiting`, that view (65e; since
+ * 66c `/curator` itself opens on the ask). Since 65h (65f's f05) it says how many wait — "Waiting on you
  * (3)" — from the cheap count the app's icon badge reads
  * (`/api/agent/waiting/count`, `WaitingCount`), not `/api/agent/waiting`,
  * which reads every recent conversation's review.
@@ -62,7 +62,7 @@ export function HomeCuratorAsk() {
         </button>
       </Form>
       <Link
-        href="/curator"
+        href="/curator?show=waiting"
         className="inline-flex min-h-11 shrink-0 items-center rounded-md px-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         Waiting on you

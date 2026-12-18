@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { auth, redirectToLogin } from "@/auth";
 import {
   PageMain,
@@ -10,6 +10,7 @@ import {
   withCostRanges,
 } from "recipe-editor/controller/agent/curator";
 import { AGENT_PROMPT_MAX } from "recipe-editor/controller/agent/follow";
+import { isAgentIntent } from "recipe-editor/controller/agent/intents/guess";
 import { DEFAULT_AGENT_BUDGETS } from "recipe-editor/controller/agent/loop";
 import {
   addToShoppingList,
@@ -23,7 +24,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Curator" };
 
-/** How many conversations the page lists. */
+/** How many conversations the cost ranges are read over (48b, Db5). */
 const RECENT_RUNS = 20;
 
 /** One query parameter as a string (the first, if it is repeated). */
@@ -40,8 +41,13 @@ function param(value: string | string[] | undefined): string | undefined {
  * as the route refuses a run (Ec9).
  *
  * `?run=<id>` opens a run (linkable; Back goes back), `?prompt=` fills the
- * ask without starting it — ⌘K's hand-off (Ed6) — and `?show=review` opens
- * the runs list on those waiting for review (48b, ⌘K's count).
+ * ask without starting it — ⌘K's hand-off (Ed6), the home field's (65f) —
+ * and since 66c `?ask=` is the same, and `?intent=<kind>` presses a kind
+ * of ask (online, mine, plan…; an unknown one is ignored), also not
+ * started. `?show=waiting` opens "Waiting on you" (65e); ⌘K's
+ * `?show=review` (48b, several runs waiting) lands there too, and
+ * `?show=changed` on the runs' History, filtered (66c: the runs list
+ * moved to `/curator/history`).
  */
 export default async function CuratorPage({
   searchParams,
@@ -55,6 +61,10 @@ export default async function CuratorPage({
   const setup = curatorSetup();
   if (!setup) notFound();
   const query = await searchParams;
+  const show = param(query.show);
+  if (show === "changed" && !param(query.run)) {
+    redirect("/curator/history?show=changed");
+  }
   /* 51d: a mine card adds a recipe to a list (50d's picker, as the recipe
    * page's); a failed read offers the main list. Read beside the runs. */
   const [runs, lists] = await Promise.all([
@@ -64,17 +74,19 @@ export default async function CuratorPage({
     ),
   ]);
   const run = param(query.run);
-  const prompt = param(query.prompt);
-  const show = param(query.show);
+  const prompt = param(query.prompt) ?? param(query.ask);
+  const intent = param(query.intent);
   return (
     <PageMain>
       <PageSection maxWidth="none" grow className="mx-auto max-w-6xl">
         <CuratorApp
           setup={withCostRanges(setup, runs)}
-          runs={runs}
           {...(run ? { run } : {})}
           {...(prompt ? { prompt: prompt.slice(0, AGENT_PROMPT_MAX) } : {})}
-          {...(show === "review" || show === "changed" ? { filter: show } : {})}
+          {...(isAgentIntent(intent) ? { intent } : {})}
+          {...(show === "waiting" || show === "review"
+            ? { view: "waiting" as const }
+            : {})}
           maxPrompt={AGENT_PROMPT_MAX}
           maxTurns={DEFAULT_AGENT_BUDGETS.maxTurns}
           shopping={{

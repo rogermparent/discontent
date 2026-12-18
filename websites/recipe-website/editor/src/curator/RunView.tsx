@@ -3,14 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Cloud } from "lucide-react";
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
@@ -89,6 +82,7 @@ import { useHydrated, When } from "./time";
 import { ToolRows } from "./ToolRows";
 import { ReviewNotes } from "./ReviewNotes";
 import { WishChips, type WishToSend } from "./WishChips";
+import { WorkLog, type WorkTone } from "./WorkLog";
 import { outcomeWishes } from "recipe-editor/controller/agent/wishes";
 import type { AgentRunPoll } from "./useAgentRun";
 
@@ -209,13 +203,19 @@ function modelName(conversation: Conversation): string {
   return start.api === "anthropic" ? claudeModelName(start.model) : start.model;
 }
 
+/** What `Segment`'s two halves share: an ask's answer, read once. */
+function readAnswer(segment: AskSegment) {
+  const answer = segmentAnswer(segment);
+  return { answer, ...splitHeadsUp(answer) };
+}
+
 /**
- * One ask and what its run did (variant B): the ask (the conversation's
- * first is the run's title, above), "What it did" in plain words with the
- * raw calls a click away, the model's heads-up as a callout, its answer,
- * and — the newest ask's — the recipes it found as Import buttons.
+ * One ask and what it came back with (variant B; 66c, the results half):
+ * a follow-up's own words, the model's heads-up as a callout, its answer,
+ * and — the newest ask's — the recipes it found as Import buttons. What it
+ * did to get there is the work log's (`SegmentLog`), under the results.
  */
-function Segment({
+function SegmentResult({
   segment,
   first,
   newest,
@@ -244,15 +244,7 @@ function Segment({
    */
   cards?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const callsId = useId();
-  /* 57b (Db8): a run that imports from the preferred sources itself says so. */
-  const lines = didLines(segment.turns, {
-    autoImports: segment.ask.autoImports === true,
-  });
-  const calls = callCount(segment.turns);
-  const answer = segmentAnswer(segment);
-  const { headsUps, rest } = splitHeadsUp(answer);
+  const { answer, headsUps, rest } = readAnswer(segment);
   const found =
     newest && !cards
       ? foundRecipes(answer, {
@@ -261,12 +253,19 @@ function Segment({
           imported: importedUrls(conversation),
         })
       : [];
-  let lastWithTools = -1;
-  segment.turns.forEach((turn, index) => {
-    if (turn.tools.length + turn.serverTools.length > 0) lastWithTools = index;
-  });
+  const empty =
+    first &&
+    !rest &&
+    headsUps.length === 0 &&
+    found.length === 0 &&
+    !segment.ask.pickUp;
   return (
-    <li className="flex min-w-0 flex-col gap-4" data-testid="curator-segment">
+    /* The first ask is the title; with nothing back yet it shows nothing. */
+    <li
+      hidden={empty}
+      className="flex min-w-0 flex-col gap-4"
+      data-testid="curator-segment"
+    >
       {!first && segment.ask.pickUp && (
         /* 62i: the same ask again, picked up on Claude after a full GPU. */
         <p
@@ -288,14 +287,88 @@ function Segment({
           {segment.ask.text}
         </p>
       )}
+      {!cards && (
+        <HeadsUpCallout notes={headsUps} model={model} known={known} />
+      )}
+      {rest && cards && (
+        <details data-testid="curator-answer-words" className="min-w-0 text-sm">
+          <summary className="inline-flex min-h-6 cursor-pointer items-center text-muted-foreground underline underline-offset-2">
+            The answer in words
+          </summary>
+          <div data-testid="curator-answer" className="mt-2 min-w-0">
+            <CuratorMarkdown known={known}>{rest}</CuratorMarkdown>
+          </div>
+        </details>
+      )}
+      {rest && !cards && (
+        <div data-testid="curator-answer" className="min-w-0">
+          <p className="font-mono text-[0.6875rem] uppercase tracking-wider text-muted-foreground">
+            {model}
+          </p>
+          <CuratorMarkdown known={known}>{rest}</CuratorMarkdown>
+        </div>
+      )}
+      {found.length > 0 && !live && (
+        <FoundRecipes
+          found={found}
+          busy={following}
+          onImportAll={() => onImportAll(found.map((recipe) => recipe.url))}
+        />
+      )}
+    </li>
+  );
+}
+
+/**
+ * What one ask did (variant B's "What it did"; 66c, the work log's half):
+ * in plain words, with the raw calls a click away, and how it ended.
+ * Headed by the ask's own words when the conversation has several.
+ */
+function SegmentLog({
+  segment,
+  newest,
+  live,
+  known,
+  several,
+}: {
+  segment: AskSegment;
+  newest: boolean;
+  live: boolean;
+  known: LinkKnown;
+  /** More than one ask: each log says whose it is. */
+  several: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const callsId = useId();
+  /* 57b (Db8): a run that imports from the preferred sources itself says so. */
+  const lines = didLines(segment.turns, {
+    autoImports: segment.ask.autoImports === true,
+  });
+  const calls = callCount(segment.turns);
+  let lastWithTools = -1;
+  segment.turns.forEach((turn, index) => {
+    if (turn.tools.length + turn.serverTools.length > 0) lastWithTools = index;
+  });
+  if (lines.length === 0 && calls === 0 && !segment.end) return null;
+  return (
+    <li
+      className="flex min-w-0 flex-col gap-2"
+      data-testid="curator-segment-log"
+    >
       {(lines.length > 0 || calls > 0) && (
         <section
           aria-label="What it did"
           data-testid="curator-did-panel"
-          className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+          className="flex min-w-0 flex-col gap-2"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display text-base font-bold">What it did</h3>
+            <h3 className="font-display text-base font-bold [overflow-wrap:anywhere]">
+              {several ? (
+                <>What it did for “{segment.ask.text}”</>
+              ) : (
+                "What it did"
+              )}
+            </h3>
             {calls > 0 && (
               <Button
                 type="button"
@@ -326,7 +399,7 @@ function Segment({
             {segment.turns.map((turn, index) => (
               <li key={turn.key} data-testid="curator-turn" className="min-w-0">
                 {/* A turn's words before its calls; the last turn's words
-                    are the answer, below. */}
+                    are the answer, in the results. */}
                 {turn.text && index < segment.turns.length - 1 ? (
                   <div className="text-sm text-muted-foreground">
                     <CuratorMarkdown known={known}>{turn.text}</CuratorMarkdown>
@@ -341,34 +414,6 @@ function Segment({
             ))}
           </ol>
         </section>
-      )}
-      {!cards && (
-        <HeadsUpCallout notes={headsUps} model={model} known={known} />
-      )}
-      {rest && cards && (
-        <details data-testid="curator-answer-words" className="min-w-0 text-sm">
-          <summary className="inline-flex min-h-6 cursor-pointer items-center text-muted-foreground underline underline-offset-2">
-            The answer in words
-          </summary>
-          <div data-testid="curator-answer" className="mt-2 min-w-0">
-            <CuratorMarkdown known={known}>{rest}</CuratorMarkdown>
-          </div>
-        </details>
-      )}
-      {rest && !cards && (
-        <div data-testid="curator-answer" className="min-w-0">
-          <p className="font-mono text-[0.6875rem] uppercase tracking-wider text-muted-foreground">
-            {model}
-          </p>
-          <CuratorMarkdown known={known}>{rest}</CuratorMarkdown>
-        </div>
-      )}
-      {found.length > 0 && !live && (
-        <FoundRecipes
-          found={found}
-          busy={following}
-          onImportAll={() => onImportAll(found.map((recipe) => recipe.url))}
-        />
       )}
       {segment.end && (
         <p
@@ -453,18 +498,22 @@ function RunIntent({
 }
 
 /**
- * One run (44d; variant B, 48b): its title (the conversation's first
- * ask), Ask → Working → Review, the budget moving per turn, each ask with
- * what it did, the model's heads-up and its answer, the held writes'
- * review, what changed, and the footer — the numbers, the status line,
- * Stop while it runs, then how it ended and a follow-up box on the same
- * run.
+ * One run (44d; variant B, 48b; 66c, the wizard's Working and Review):
+ * its title (the conversation's first ask) and Ask → Working → Review,
+ * then **what it suggests first** — the result cards and held changes
+ * with Save, Import and Before/After, the answer, what changed — then the
+ * work log condensed to one readout line (how it stands, its steps, how
+ * long, what it cost; Stop while it runs) with "Show steps" for the plan,
+ * the budget and what each ask did, then the notes, and last, only once
+ * it has ended with a conversation to carry on, the follow-up and "ask
+ * again as another kind". Nothing is sticky (Roger, 2026-12-18).
  *
  * Focus (44d review): `focusOnOpen` moves it to the run's heading (a run
  * just started) or its status line (a follow-up just sent). When a run
  * ends while focus is nowhere — Stop, which had it, unmounts — or still
- * where this view put it, it moves to the follow-up box. Never taken from
- * anything else the reader is on.
+ * where this view put it, it moves to the start of what it suggests (66c;
+ * it was the follow-up box, which now sits below the results). Never taken
+ * from anything else the reader is on.
  */
 export function RunView({
   id,
@@ -476,7 +525,6 @@ export function RunView({
   following,
   carryFrom,
   focusOnOpen,
-  newAsk,
   onReask,
   reasking = false,
   reaskError,
@@ -501,8 +549,6 @@ export function RunView({
   onFollowUp: (prompt: string) => Promise<boolean>;
   followError?: string;
   following: boolean;
-  /** The "New ask" link, beside the title. */
-  newAsk?: ReactNode;
   /**
    * 51d (D1): ask the same again with another intent — a new run, not a
    * follow-up. Absent: the intent row only says what the run took.
@@ -540,6 +586,7 @@ export function RunView({
   const router = useRouter();
   /* 62i review: a failed "Continue with Claude" click's alert, describing the button. */
   const continueErrorId = useId();
+  const resultsId = useId();
   const { meta, live, loaded, records } = poll;
   const conversation = useMemo(
     () => buildConversation(records, { live }),
@@ -555,8 +602,8 @@ export function RunView({
   const origin = hydrated ? window.location.origin : undefined;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const statusRef = useRef<HTMLParagraphElement>(null);
-  const footerRef = useRef<HTMLDivElement>(null);
-  const followUpRef = useRef<HTMLTextAreaElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const resultsRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
     if (focusOnOpen === "heading") headingRef.current?.focus();
@@ -710,8 +757,8 @@ export function RunView({
   const model = modelName(conversation);
 
   /* The run ended under the reader — or, started here, had ended by its
-   * first read: the follow-up box takes focus if nothing else has it (Stop,
-   * which did, is gone) or this view put it. */
+   * first read: what it suggests takes focus if nothing else has it (Stop,
+   * which did, is gone) or this view put it (66c). */
   const seen = useRef<{ id: string; running: boolean; loaded: boolean }>({
     id,
     running: false,
@@ -727,9 +774,10 @@ export function RunView({
       !active ||
       active === document.body ||
       active === headingRef.current ||
-      footerRef.current?.contains(active)
+      active === statusRef.current ||
+      logRef.current?.contains(active)
     ) {
-      followUpRef.current?.focus();
+      resultsRef.current?.focus();
     }
   }, [id, loaded, live, ended, focusOnOpen]);
 
@@ -886,13 +934,64 @@ export function RunView({
     />
   ) : null;
 
+  /* 66c: the readout's line — how far, how long, what it cost. */
+  const stepsDone = steps
+    ? steps.filter((step) => step.state === "done" || step.state === "skipped")
+        .length
+    : 0;
+  const progress = steps
+    ? live
+      ? `step ${Math.min(steps.length, stepsDone + 1)} of ${steps.length}`
+      : `${steps.length} ${steps.length === 1 ? "step" : "steps"}`
+    : `${conversation.toolCalls} ${conversation.toolCalls === 1 ? "tool call" : "tool calls"}`;
+  const facts = loaded
+    ? [
+        progress,
+        ...(durationMs !== undefined ? [durationText(durationMs)] : []),
+        costSoFar !== undefined
+          ? costText(costSoFar)
+          : maxCostUsd === undefined && conversation.start
+            ? "free"
+            : undefined,
+      ].filter((fact): fact is string => !!fact)
+    : [];
+  const tone: WorkTone = !loaded
+    ? "opening"
+    : live
+      ? "live"
+      : conversation.end?.stop === "done"
+        ? "done"
+        : meta?.status === "failed" || conversation.end?.stop === "error"
+          ? "failed"
+          : "stopped";
+  /* 66c: a follow-up applies once the run has ended with a conversation to
+   * carry on (the server refuses one with no transcript: "ask again"), and
+   * only on the run shown (not one carried while its follow-up opens). */
+  const followApplies = ended && shownHere && records.length > 0;
+  const placeholder = !outcome && (steps !== undefined || linesRun) && live;
+  const continueShown =
+    ended &&
+    shownHere &&
+    ((poll.continueWith === "claude" && !!onContinueWithClaude) ||
+      !!poll.noContinueWhy);
+  /* Nothing back at all (yet): said, so the results' place isn't blank. */
+  const nothingYet =
+    !outcome &&
+    !placeholder &&
+    !continueShown &&
+    !(panelReview && panelReview.calls.length > 0) &&
+    !(changes && changesToShow(changes)) &&
+    !segments.some(
+      (segment, index) => index > 0 || segmentAnswer(segment).trim() !== "",
+    );
+
   return (
     <section
       aria-labelledby="curator-run-heading"
       data-testid="curator-run"
       data-run={id}
       data-live={String(live)}
-      className="flex min-w-0 flex-col gap-5"
+      className="flex min-w-0 flex-col gap-6"
     >
       <h2
         id="curator-run-heading"
@@ -902,8 +1001,8 @@ export function RunView({
       >
         This run
       </h2>
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-1.5">
           <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
             Run · {model}
             {conversation.start ? (
@@ -924,215 +1023,35 @@ export function RunView({
               {askText}
             </p>
           ) : null}
+          {/* 57d (Dd1): the follow-up searched again; its kind isn't re-asked. */}
+          {searchedAgain && runIntent && (
+            <p
+              data-testid="curator-searched-again"
+              className="text-sm text-muted-foreground"
+            >
+              {settledLine(runIntent)}
+            </p>
+          )}
         </div>
-        {newAsk ? <div className="flex shrink-0 gap-2">{newAsk}</div> : null}
+        <StageStrip stages={stages} />
       </div>
 
-      {showIntent && (
-        <RunIntent
-          choice={runIntent}
-          live={live}
-          {...(onReask && askText
-            ? {
-                onPick: (intent: AgentIntent) => void onReask(askText, intent),
-              }
-            : {})}
-          busy={reasking}
-          {...(reaskError ? { error: reaskError } : {})}
-        />
-      )}
-
-      {/* 57d (Dd1): the follow-up searched again; its kind isn't re-asked. */}
-      {searchedAgain && runIntent && (
-        <p
-          data-testid="curator-searched-again"
-          className="text-sm text-muted-foreground"
-        >
-          {settledLine(runIntent)}
-        </p>
-      )}
-
-      <StageStrip stages={stages} />
-      <BudgetMeter
-        {...(costSoFar !== undefined ? { costSoFar } : {})}
-        {...(maxCostUsd !== undefined ? { maxCostUsd } : {})}
-        turns={conversation.turns}
-        maxTurns={budget}
-        live={live}
-      />
-
-      {(steps || linesRun) && (
-        <div
-          data-testid="curator-plan-split"
-          className={
-            steps
-              ? "grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]"
-              : "flex min-w-0 flex-col gap-4"
-          }
-        >
-          {steps && <PlanSteps steps={steps} heading="The plan" />}
-          {outcome && wishChips ? (
-            <div className="flex min-w-0 flex-col gap-4">
-              {wishChips}
-              <ResultCards
-                id={id}
-                outcome={outcome}
-                {...(review ? { review } : {})}
-                cardReview={{
-                  onReviewed,
-                  onFailed: reviewState.reload,
-                  blocked: deciding === "panel",
-                  onBusy: (busy) => setDeciding(busy ? "cards" : undefined),
-                }}
-                held={held}
-                model={model}
-                live={live}
-                headsUps={headsUps}
-                known={known}
-                {...(shopping ? { shopping } : {})}
-              />
-            </div>
-          ) : outcome ? (
-            <ResultCards
-              id={id}
-              outcome={outcome}
-              {...(review ? { review } : {})}
-              cardReview={{
-                onReviewed,
-                onFailed: reviewState.reload,
-                blocked: deciding === "panel",
-                onBusy: (busy) => setDeciding(busy ? "cards" : undefined),
-              }}
-              held={held}
-              model={model}
-              live={live}
-              headsUps={headsUps}
-              known={known}
-              {...(shopping ? { shopping } : {})}
-            />
-          ) : live ? (
-            <p
-              data-testid="curator-results-waiting"
-              className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground"
-            >
-              The results show here as cards when it ends. Nothing is written
-              until you say so
-              {conversation.start?.autoImports
-                ? `, ${AUTO_IMPORTS_EXCEPT}`
-                : ""}
-              .
-            </p>
-          ) : null}
-        </div>
-      )}
-
-      <ReviewNotes
-        key={id ?? "no-run"}
-        notes={poll.reviewNotes}
-        {...(id ? { id } : {})}
-        canAdd={ended && shownHere}
-      />
-
-      <ol aria-label="Asks" className="flex flex-col gap-6">
-        {segments.map((segment, index) => (
-          <Segment
-            key={segment.key}
-            segment={segment}
-            first={index === 0}
-            newest={index === segments.length - 1}
-            live={live}
-            model={model}
-            known={known}
-            {...(origin ? { origin } : {})}
-            conversation={conversation}
-            following={following}
-            /* Only this run's ask has the cards (57d: not the asks before). */
-            cards={outcome !== undefined && index === segments.length - 1}
-            onImportAll={(urls) =>
-              void onFollowUp(
-                `Import these recipes:\n${urls.map((url) => `- ${url}`).join("\n")}`,
-              )
-            }
-          />
-        ))}
-      </ol>
-
-      {panelReview && panelReview.calls.length > 0 ? (
-        <ReviewPanel
-          id={id}
-          review={panelReview}
-          model={model}
-          onSaved={onReviewed}
-          onFailed={reviewState.reload}
-          blocked={deciding === "cards"}
-          onBusy={(busy) => setDeciding(busy ? "panel" : undefined)}
-        />
-      ) : null}
-
-      {changes && changesToShow(changes) ? (
-        <ChangesCard changes={changes} />
-      ) : null}
-
-      <div
-        ref={footerRef}
-        data-testid="curator-footer"
-        className={cn(
-          "flex flex-col gap-2",
-          /* Phone: the controls ride above the tab bar (42-g's rule). */
-          "sticky-chrome bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 border-t border-border bg-card px-4 py-2.5 shadow-[0_-4px_6px_-1px_rgb(0_0_0/0.06)]",
-          "sm:static sm:mx-0 sm:rounded-lg sm:border sm:p-3 sm:shadow-none print:hidden",
-        )}
+      {/* 66c: what the run suggests leads (Roger: "suggestions first"). */}
+      <section
+        aria-labelledby={resultsId}
+        data-testid="curator-suggestions"
+        className="flex min-w-0 flex-col gap-5"
       >
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <p
-            ref={statusRef}
-            tabIndex={-1}
-            role="status"
-            data-testid="curator-status"
-            className="text-sm font-semibold"
-          >
-            {status}
-          </p>
-          <p
-            data-testid="curator-numbers"
-            className="font-mono text-xs text-muted-foreground tabular-nums"
-          >
-            {numbers.join(" · ")}
-          </p>
-          <span className="ml-auto flex items-center gap-3">
-            {live && loaded && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={stopping}
-                onClick={stop}
-              >
-                {stopping ? "Stopping…" : "Stop"}
-              </Button>
-            )}
-            <Link
-              href={`/jobs/${id}`}
-              className="inline-flex min-h-6 items-center text-sm underline underline-offset-2"
-            >
-              Job details
-            </Link>
-          </span>
-        </div>
-        {poll.error && shownAtAll && (
-          <p
-            role="alert"
-            data-testid="curator-poll-error"
-            className="border-l-2 border-destructive pl-2 text-sm"
-          >
-            Can&apos;t read this run right now: {poll.error}
-          </p>
-        )}
-        {stopError && (
-          <p className="border-l-2 border-destructive pl-2 text-sm">
-            {stopError}
-          </p>
-        )}
+        <p
+          id={resultsId}
+          ref={resultsRef}
+          tabIndex={-1}
+          data-testid="curator-suggestions-label"
+          className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground"
+        >
+          {live ? "What it suggests, once it ends" : "What it suggests"}
+        </p>
+
         {/* 62i: a run the GPU had no room for goes on with Claude. */}
         {ended &&
           shownHere &&
@@ -1164,28 +1083,226 @@ export function RunView({
             {continueError}
           </p>
         )}
-        {ended && (
-          <PromptForm
-            label="Follow up"
-            testId="curator-follow-up"
-            value={followDraft}
-            onChange={setFollowDraft}
-            onSubmit={() => {
-              void onFollowUp(followDraft).then((ok) => {
-                if (ok) setFollowDraft("");
-              });
-            }}
-            submitLabel="Send"
-            busyLabel="Sending…"
-            busy={following}
-            max={maxPrompt}
-            inputRef={followUpRef}
-            rows={2}
-            placeholder="And two more like that"
-            {...(followError ? { error: followError } : {})}
+
+        {outcome ? (
+          <div className="flex min-w-0 flex-col gap-4">
+            {wishChips}
+            <ResultCards
+              id={id}
+              outcome={outcome}
+              {...(review ? { review } : {})}
+              cardReview={{
+                onReviewed,
+                onFailed: reviewState.reload,
+                blocked: deciding === "panel",
+                onBusy: (busy) => setDeciding(busy ? "cards" : undefined),
+              }}
+              held={held}
+              model={model}
+              live={live}
+              headsUps={headsUps}
+              known={known}
+              {...(shopping ? { shopping } : {})}
+            />
+          </div>
+        ) : placeholder ? (
+          <p
+            data-testid="curator-results-waiting"
+            className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground"
+          >
+            The results show here as cards when it ends. Nothing is written
+            until you say so
+            {conversation.start?.autoImports ? `, ${AUTO_IMPORTS_EXCEPT}` : ""}.
+          </p>
+        ) : null}
+
+        <ol
+          aria-label="Asks"
+          className="flex min-w-0 flex-col gap-6 empty:hidden"
+        >
+          {segments.map((segment, index) => (
+            <SegmentResult
+              key={segment.key}
+              segment={segment}
+              first={index === 0}
+              newest={index === segments.length - 1}
+              live={live}
+              model={model}
+              known={known}
+              {...(origin ? { origin } : {})}
+              conversation={conversation}
+              following={following}
+              /* Only this run's ask has the cards (57d: not the asks before). */
+              cards={outcome !== undefined && index === segments.length - 1}
+              onImportAll={(urls) =>
+                void onFollowUp(
+                  `Import these recipes:\n${urls.map((url) => `- ${url}`).join("\n")}`,
+                )
+              }
+            />
+          ))}
+        </ol>
+
+        {panelReview && panelReview.calls.length > 0 ? (
+          <ReviewPanel
+            id={id}
+            review={panelReview}
+            model={model}
+            onSaved={onReviewed}
+            onFailed={reviewState.reload}
+            blocked={deciding === "cards"}
+            onBusy={(busy) => setDeciding(busy ? "panel" : undefined)}
           />
+        ) : null}
+
+        {changes && changesToShow(changes) ? (
+          <ChangesCard changes={changes} />
+        ) : null}
+
+        {nothingYet && (
+          <p
+            data-testid="curator-nothing"
+            className="text-sm text-muted-foreground"
+          >
+            {live
+              ? "Nothing yet: it is still working."
+              : "Nothing to review from this run."}
+          </p>
         )}
+      </section>
+
+      {/* 66c: the work, condensed to a line; the full log a click away. */}
+      <div ref={logRef} className="min-w-0">
+        <WorkLog
+          status={status}
+          statusRef={statusRef}
+          tone={tone}
+          facts={facts}
+          actions={
+            live && loaded ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-11 sm:min-h-8"
+                disabled={stopping}
+                onClick={stop}
+              >
+                {stopping ? "Stopping…" : "Stop"}
+              </Button>
+            ) : null
+          }
+          alerts={
+            poll.error || stopError ? (
+              <div className="flex flex-col gap-1 px-3 pb-2">
+                {poll.error && shownAtAll && (
+                  <p
+                    role="alert"
+                    data-testid="curator-poll-error"
+                    className="border-l-2 border-destructive pl-2 text-sm"
+                  >
+                    Can&apos;t read this run right now: {poll.error}
+                  </p>
+                )}
+                {stopError && (
+                  <p className="border-l-2 border-destructive pl-2 text-sm">
+                    {stopError}
+                  </p>
+                )}
+              </div>
+            ) : null
+          }
+        >
+          {steps && <PlanSteps steps={steps} heading="The plan" />}
+          <BudgetMeter
+            {...(costSoFar !== undefined ? { costSoFar } : {})}
+            {...(maxCostUsd !== undefined ? { maxCostUsd } : {})}
+            turns={conversation.turns}
+            maxTurns={budget}
+            live={live}
+          />
+          <ol
+            aria-label="What each ask did"
+            className="flex min-w-0 flex-col gap-4"
+          >
+            {segments.map((segment, index) => (
+              <SegmentLog
+                key={segment.key}
+                segment={segment}
+                newest={index === segments.length - 1}
+                live={live}
+                known={known}
+                several={segments.length > 1}
+              />
+            ))}
+          </ol>
+          <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span
+              data-testid="curator-numbers"
+              className="font-mono text-xs text-muted-foreground tabular-nums"
+            >
+              {numbers.join(" · ")}
+            </span>
+            <Link
+              href={`/jobs/${id}`}
+              className="ml-auto inline-flex min-h-6 items-center text-sm underline underline-offset-2"
+            >
+              Job details
+            </Link>
+          </p>
+        </WorkLog>
       </div>
+
+      <ReviewNotes
+        key={id ?? "no-run"}
+        notes={poll.reviewNotes}
+        {...(id ? { id } : {})}
+        canAdd={ended && shownHere}
+      />
+
+      {/* 66c: what next — never a fixed column or a sticky bar. */}
+      {(followApplies || showIntent) && (
+        <section
+          aria-label="What next"
+          data-testid="curator-next"
+          className="flex min-w-0 flex-col gap-5 border-t border-border pt-5"
+        >
+          {followApplies && (
+            <PromptForm
+              label="Follow up"
+              testId="curator-follow-up"
+              value={followDraft}
+              onChange={setFollowDraft}
+              onSubmit={() => {
+                void onFollowUp(followDraft).then((ok) => {
+                  if (ok) setFollowDraft("");
+                });
+              }}
+              submitLabel="Send"
+              busyLabel="Sending…"
+              busy={following}
+              max={maxPrompt}
+              rows={2}
+              placeholder="And two more like that"
+              {...(followError ? { error: followError } : {})}
+            />
+          )}
+          {showIntent && (
+            <RunIntent
+              choice={runIntent}
+              live={live}
+              {...(onReask && askText
+                ? {
+                    onPick: (intent: AgentIntent) =>
+                      void onReask(askText, intent),
+                  }
+                : {})}
+              busy={reasking}
+              {...(reaskError ? { error: reaskError } : {})}
+            />
+          )}
+        </section>
+      )}
     </section>
   );
 }

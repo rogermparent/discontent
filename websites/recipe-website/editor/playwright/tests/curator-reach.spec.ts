@@ -118,7 +118,7 @@ test.describe("The curator within reach (65f)", () => {
     const section = page.getByTestId("home-curator");
     await expect(
       section.getByRole("link", { name: "Waiting on you" }),
-    ).toHaveAttribute("href", "/curator");
+    ).toHaveAttribute("href", "/curator?show=waiting");
 
     const field = section.getByRole("textbox", { name: "Ask the curator" });
     await expectHydrated(field);

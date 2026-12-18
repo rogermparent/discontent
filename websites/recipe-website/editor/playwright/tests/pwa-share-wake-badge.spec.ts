@@ -299,7 +299,8 @@ test.describe("The installed app on a phone (65h)", () => {
         .getByTestId("home-curator")
         .getByRole("link", { name: /^Waiting on you/ });
       await expect(waiting).toHaveText("Waiting on you (3)");
-      await expect(waiting).toHaveAttribute("href", "/curator");
+      /* 66c: the waiting view; `/curator` itself opens on the ask. */
+      await expect(waiting).toHaveAttribute("href", "/curator?show=waiting");
     } finally {
       await model(false);
     }

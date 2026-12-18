@@ -207,8 +207,28 @@ const runHeading = (page: Page) =>
   page.getByRole("heading", { level: 2, name: "This run", exact: true });
 const tools = (page: Page) => page.getByTestId("curator-tool");
 const review = (page: Page) => page.getByTestId("curator-review");
-/* 48b: the raw calls sit behind "Show the N tool calls" (variant B). */
+/* 66c: what the run suggests leads; its label takes focus when it ends. */
+const suggestionsLabel = (page: Page) =>
+  page.getByTestId("curator-suggestions-label");
+const workLog = (page: Page) => page.getByTestId("curator-worklog");
+/* 66c: the work log is one line until "Show steps" opens it. */
+const showSteps = async (page: Page) => {
+  const toggle = workLog(page).getByRole("button", {
+    name: "Show steps",
+    exact: true,
+  });
+  await expectHydrated(toggle);
+  await toggle.click();
+  await expect(
+    workLog(page).getByRole("button", { name: "Hide steps", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+};
+/* 48b: the raw calls sit behind "Show the N tool calls" (variant B), in
+ * the work log since 66c. */
 const showCalls = async (page: Page, n: number) => {
+  if ((await workLog(page).getAttribute("data-open")) !== "true") {
+    await showSteps(page);
+  }
   const toggle = page
     .getByRole("button", { name: `Show the ${n} tool calls`, exact: true })
     .last();
@@ -231,14 +251,14 @@ async function start(page: Page, prompt: string) {
 }
 
 /**
- * The page's main column (not the recent runs, whose rows depend on what
+ * The page's main column (not the bar, whose waiting count depends on what
  * ran before), its times and durations masked. Sticky chrome is released
  * first ("off", the reader's own setting): a column taller than the
  * viewport is captured in one pass, and a pinned masthead, tab bar or run
  * footer would be drawn over it.
  */
 async function snapshotMain(page: Page, name: string) {
-  /* Focus (the follow-up box takes it when a run ends) is not layout. */
+  /* Focus (what it suggests takes it when a run ends) is not layout. */
   await page.evaluate(() => {
     (document.activeElement as HTMLElement | null)?.blur();
     document.documentElement.dataset.stickyChrome = "off";
@@ -256,11 +276,24 @@ async function snapshotMain(page: Page, name: string) {
       /* 48b: the run's own times (when it was asked, how long it took). */
       page.getByTestId("curator-time"),
       page.getByTestId("curator-stages"),
+      /* 66c: the readout's elapsed time and step count. */
+      page.getByTestId("curator-readout-facts"),
     ],
   });
   await page.evaluate(() => {
     delete document.documentElement.dataset.stickyChrome;
   });
+}
+
+/** Top edges, in page order, of the given parts of the open run. */
+async function tops(page: Page, ids: string[]): Promise<number[]> {
+  const out: number[] = [];
+  for (const id of ids) {
+    const box = await page.getByTestId(id).boundingBox();
+    expect(box, `${id} is on the page`).toBeTruthy();
+    out.push(box?.y ?? 0);
+  }
+  return out;
 }
 
 test.describe("Curator", () => {
@@ -279,26 +312,27 @@ test.describe("Curator", () => {
   test("a run shows its tools and answer, what changed, and follows up on the same run", async ({
     page,
   }) => {
-    /* 65e: the landing is "Waiting on you", read across every run the
-     * server's job store kept (earlier tests' too): answered empty here,
-     * so the idle page is the same whatever ran before. */
-    const empty = (url: URL) => url.pathname === "/api/agent/waiting";
-    await page.route(empty, (route) =>
-      route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({
-          lines: [],
-          pending: 0,
-          working: [],
-          done: [],
-          scanned: 0,
-        }),
-      }),
-    );
+    /* 66c: the landing is the wizard's Ask step, with "Waiting on you"
+     * and History in the bar (65e's list is its own view). */
     await signInAndOpen(page);
     await expect(
       page.getByRole("heading", { level: 1, name: "Curator" }),
     ).toBeVisible();
+    const stepsStrip = page.getByRole("list", { name: "How a run goes" });
+    await expect(stepsStrip.getByRole("listitem").nth(0)).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+    const bar = page.getByRole("navigation", { name: "Curator" });
+    await expect(
+      bar.getByRole("link", { name: /^Waiting on you/ }),
+    ).toHaveAttribute("href", "/curator?show=waiting");
+    await expect(bar.getByRole("link", { name: "History" })).toHaveAttribute(
+      "href",
+      "/curator/history",
+    );
+    await expect(bar.getByRole("link", { name: "New ask" })).toHaveCount(0);
+    await expect(page.getByTestId("curator-recent")).toHaveCount(0);
     /* 48-close #12: with no Claude key, the picker still shows Claude,
      * disabled, saying what to set; the local model is picked. */
     const models = page.getByTestId("curator-models");
@@ -321,16 +355,27 @@ test.describe("Curator", () => {
     );
     /* 46d: Claude's newer web tools are not offered to a local model. */
     await expect(page.getByTestId("curator-newer-web-tools")).toHaveCount(0);
-    await expect(page.getByTestId("curator-waiting-empty")).toBeVisible();
     await axeClean(page);
     await snapshotMain(page, "curator-idle.png");
-    await page.unroute(empty);
 
     await start(page, "Find a pork shoulder braise I don't have yet");
     const first = runIdOf(page);
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
-    /* Focus went to the run as it opened, then to the follow-up box. */
-    await expect(followBox(page)).toBeFocused();
+    /* Focus went to the run as it opened, then (66c) to what it suggests,
+     * which leads: before the work log, and the follow-up after both. */
+    await expect(suggestionsLabel(page)).toBeFocused();
+    const [shown, log, follow] = await tops(page, [
+      "curator-suggestions",
+      "curator-worklog",
+      "curator-follow-up",
+    ]);
+    expect(shown).toBeLessThan(log);
+    expect(log).toBeLessThan(follow);
+    /* The log is one line: how it stands, its steps, how long, the cost. */
+    await expect(page.getByTestId("curator-readout-facts")).toHaveText(
+      /^\d+ (tool calls?|steps?) · .+ · free$/,
+    );
+    await expect(page.getByTestId("curator-worklog-steps")).toBeHidden();
     await expect(tools(page)).toHaveCount(2);
     await expect(tools(page).nth(0)).toContainText(
       "Searched your recipes for “pork shoulder braise”",
@@ -366,6 +411,10 @@ test.describe("Curator", () => {
     await page
       .getByRole("button", { name: "Hide the 2 tool calls", exact: true })
       .click();
+    await workLog(page)
+      .getByRole("button", { name: "Hide steps", exact: true })
+      .click();
+    await expect(page.getByTestId("curator-worklog-steps")).toBeHidden();
 
     /* 48b: nothing written yet; the review holds it. Save writes it. */
     await expect(review(page)).toBeVisible({ timeout: FIRST_VISIT });
@@ -409,8 +458,9 @@ test.describe("Curator", () => {
       .not.toBe(first);
     const second = runIdOf(page);
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
-    /* The box it was typed in went while the run was live: back to it. */
-    await expect(followBox(page)).toBeFocused();
+    /* The box it was typed in went while the run was live: focus goes to
+     * what the follow-up suggests (66c). */
+    await expect(suggestionsLabel(page)).toBeFocused();
     await expect(page.getByTestId("curator-ask")).toHaveCount(2);
     await expect(page.getByTestId("curator-segment-end")).toHaveCount(1);
     await expect(tools(page).last()).toContainText("Tag 1 recipe braises");
@@ -452,19 +502,33 @@ test.describe("Curator", () => {
       "and tag it braises",
     ]);
 
-    /* Recent runs: the conversation once, by its first ask, as its newest run. */
+    /* Recent runs: the conversation once, by its first ask, as its newest
+     * run — on History, its own page since 66c, a link in the bar. */
+    const history = page
+      .getByRole("navigation", { name: "Curator" })
+      .getByRole("link", { name: "History" });
+    await expectHydrated(history);
+    await history.click();
+    await expect(page).toHaveURL(/\/curator\/history$/, {
+      timeout: FIRST_VISIT,
+    });
+    await expect(history).toHaveAttribute("aria-current", "page");
     const recent = page.getByTestId("curator-recent");
     const row = recent.locator(`[data-run="${second}"]`);
     await expect(row).toContainText("Find a pork shoulder braise");
     await expect(row).toContainText("2 asks");
     /* 48b: the pill says what it saved. */
     await expect(row.getByTestId("curator-run-pill")).toHaveText("Saved 2");
-    await expect(row.getByRole("link")).toHaveAttribute("aria-current", "page");
+    await expect(row.getByRole("link")).toHaveAttribute(
+      "href",
+      `/curator?run=${second}`,
+    );
     await expect(recent.locator(`[data-run="${first}"]`)).toHaveCount(0);
+    await axeClean(page);
 
     /* Its time: a fixed UTC form from the server, the reader's zone once
      * hydrated (the server's zone is not the reader's). */
-    const html = await (await page.request.get("/curator")).text();
+    const html = await (await page.request.get("/curator/history")).text();
     expect(html).toMatch(/[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2} UTC<\/time>/);
     const time = row.locator("time");
     const local = await time.evaluate((element) =>
@@ -624,10 +688,11 @@ test.describe("Curator", () => {
     ).toBe(404);
     await expect(stages.nth(2)).toContainText("2 reviewed");
     await axeClean(page);
-    await page.reload();
+    const id = runIdOf(page);
+    await page.goto("/curator/history");
     const row = page
       .getByTestId("curator-recent")
-      .locator(`[data-run="${runIdOf(page)}"]`);
+      .locator(`[data-run="${id}"]`);
     await expect(row.getByTestId("curator-run-pill")).toHaveText("Saved 1");
     await expect(row).toContainText("heads up");
   });
@@ -666,12 +731,17 @@ test.describe("Curator", () => {
     await stop.click();
     await expect(status(page)).toHaveText("Stopped by you", { timeout: RUN });
     await expect(stop).toHaveCount(0);
-    /* Ended: the follow-up box takes Stop's place, and its focus. */
-    await expect(followBox(page)).toBeVisible();
-    await expect(followBox(page)).toBeFocused();
+    /* Ended: Stop is gone, and its focus goes to what the run suggests
+     * (66c), which says there is nothing to review. */
+    await expect(suggestionsLabel(page)).toBeFocused();
+    await expect(page.getByTestId("curator-readout")).toContainText(
+      "Stopped by you",
+    );
+    const id = runIdOf(page);
+    await page.goto("/curator/history");
     const row = page
       .getByTestId("curator-recent")
-      .locator(`[data-run="${runIdOf(page)}"]`);
+      .locator(`[data-run="${id}"]`);
     await expect(row).toContainText("stopped by you");
   });
 
@@ -741,7 +811,7 @@ test.describe("Curator", () => {
     await axeClean(page);
   });
 
-  test("fits a phone: no sideways scroll, the box above the tab bar, targets at least 24 px", async ({
+  test("fits a phone: no sideways scroll, nothing sticky, results before the log, targets at least 24 px", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -783,18 +853,100 @@ test.describe("Curator", () => {
       const box = await control.boundingBox();
       if (box) expect(box.height).toBeGreaterThanOrEqual(24);
     }
-    /* The follow-up box rides above the tab bar. */
-    const footer = await page.getByTestId("curator-footer").boundingBox();
-    const tabBar = await page.getByTestId("phone-tab-bar").boundingBox();
-    expect(footer && tabBar).toBeTruthy();
-    expect((footer?.y ?? 0) + (footer?.height ?? 0)).toBeLessThanOrEqual(
-      (tabBar?.y ?? 0) + 1,
+    /* 66c (Roger: "the sticky prompt menu takes too much space on mobile
+     * looking at results"): nothing of the run is pinned; what it suggests
+     * comes first, the work log under it, the follow-up last. */
+    const [shown, log, follow] = await tops(page, [
+      "curator-suggestions",
+      "curator-worklog",
+      "curator-follow-up",
+    ]);
+    expect(shown).toBeLessThan(log);
+    expect(log).toBeLessThan(follow);
+    const pinned = await page
+      .getByTestId("curator-run")
+      .evaluate((run) =>
+        [run, ...run.querySelectorAll("*")].some((element) =>
+          ["sticky", "fixed"].includes(getComputedStyle(element).position),
+        ),
+      );
+    expect(pinned).toBe(false);
+    /* The readout's controls are 44 px on a phone. */
+    const toggle = workLog(page).getByRole("button", { name: "Show steps" });
+    expect((await toggle.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(
+      44,
     );
-    expect((footer?.y ?? 0) + (footer?.height ?? 0)).toBeGreaterThan(844 - 200);
     const send = page.getByRole("button", { name: "Send", exact: true });
     expect((await send.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
     await axeClean(page);
     await snapshotMain(page, "curator-phone.png");
+    await showSteps(page);
+    expect(await overflow()).toBeLessThanOrEqual(0);
+    await axeClean(page);
+  });
+
+  /* 66c: the wizard keeps every way in that worked before it — ⌘K's and
+   * the home field's `?prompt=`, ⌘K's `?show=review`, the 65e list, a run
+   * by its id — and adds `?ask=`, `?intent=` and `/curator/history`. */
+  test("old and new URLs land on the wizard's views, at 1280×800", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signInAndOpen(page, "/curator?prompt=two%20cherry%20pies");
+    await expect(askBox(page)).toHaveValue("two cherry pies");
+    /* One column, a reading width, centred: no rail beside the ask. */
+    const main = await page.getByTestId("curator-main").boundingBox();
+    expect(main?.width ?? 0).toBeLessThanOrEqual(768 + 1);
+    expect(
+      Math.abs((main?.x ?? 0) * 2 + (main?.width ?? 0) - 1280),
+    ).toBeLessThanOrEqual(40);
+
+    await page.goto("/curator?ask=three%20lentil%20soups&intent=mine");
+    await expect(askBox(page)).toHaveValue("three lentil soups");
+    const kinds = page.getByTestId("curator-intents");
+    await expect(
+      kinds.getByRole("button", { name: "Search my recipes" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(asked).toEqual([]);
+    /* An unknown kind is no pick: the guess stands. */
+    await page.goto("/curator?intent=nonsense");
+    await expect(kinds.getByRole("button", { pressed: true })).toHaveCount(0);
+
+    /* "Waiting on you" is its own view; ⌘K's `?show=review` lands there. */
+    for (const show of ["waiting", "review"]) {
+      await page.goto(`/curator?show=${show}`);
+      await expect(
+        page.getByRole("heading", { level: 2, name: "Waiting on you" }),
+      ).toBeVisible({ timeout: FIRST_VISIT });
+      await expect(askBox(page)).toHaveCount(0);
+      const link = page
+        .getByRole("navigation", { name: "Curator" })
+        .getByRole("link", { name: /^Waiting on you/ });
+      await expect(link).toHaveAttribute("aria-current", "page");
+    }
+    await axeClean(page);
+    await page
+      .getByRole("navigation", { name: "Curator" })
+      .getByRole("link", { name: "New ask" })
+      .click();
+    await expect(page).toHaveURL(/\/curator$/);
+    await expect(askBox(page)).toBeVisible();
+
+    /* The runs list's old `?show=changed` opens History on Changed. */
+    await page.goto("/curator?show=changed");
+    await expect(page).toHaveURL(/\/curator\/history\?show=changed$/);
+    await expect(
+      page
+        .getByTestId("curator-run-filter")
+        .getByRole("button", { pressed: true }),
+    ).toHaveText(/^Changed \d+$/);
+    await page.goto("/curator/history?show=review");
+    await expect(
+      page
+        .getByTestId("curator-run-filter")
+        .getByRole("button", { pressed: true }),
+    ).toHaveText(/^To review \d+$/);
+    await axeClean(page);
   });
 
   test("is not there for a guest, nor with no model", async ({
@@ -821,10 +973,11 @@ test.describe("Curator", () => {
       page.getByRole("contentinfo").getByRole("link", { name: "Curator" }),
     ).toHaveAttribute("href", "/curator");
 
-    /* No model: no page, no link. */
+    /* No model: no page, no link — History neither (66c). */
     await useModel(request);
     const response = await page.goto("/curator");
     expect(response?.status()).toBe(404);
+    expect((await page.goto("/curator/history"))?.status()).toBe(404);
     await page.goto("/");
     await expect(
       page.getByRole("contentinfo").getByRole("link", { name: "Curator" }),

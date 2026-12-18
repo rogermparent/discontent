@@ -325,7 +325,6 @@ function renderRun() {
         search: true,
         newerWebTools: true,
       }}
-      runs={[]}
       run={RUN}
       maxPrompt={4_000}
       maxTurns={40}
