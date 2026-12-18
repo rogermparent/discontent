@@ -77,6 +77,11 @@ test.describe("The export as an installed app (66d1)", () => {
     await page.evaluate(() => localStorage.setItem("theme", "light"));
     await page.reload();
     await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+    /* The status bar follows it: the light masthead's colour. */
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
+      "content",
+      "#fffffe",
+    );
   });
 
   test("the service worker registers with this build's stamp", async ({

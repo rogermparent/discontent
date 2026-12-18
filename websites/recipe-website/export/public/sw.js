@@ -43,6 +43,9 @@
  * — Reload", or when the page is hidden.
  */
 const BUILD = new URL(self.location.href).searchParams.get("build") || "dev";
+/* 67b: the site's baked mode, when it isn't the dark default ("light" or
+ * "system"), for the offline page below. */
+const MODE = new URL(self.location.href).searchParams.get("mode") || "dark";
 const STATIC_CACHE = "static-v1";
 const PAGES_CACHE = "pages-v1";
 const DATA_CACHE = "data-v1";
@@ -93,7 +96,15 @@ const IMAGE_LIMIT = 150;
 const SAVED_META = "/__saved__/";
 
 /* When nothing else is there. Dark, as the site is by default (67b). */
-const FALLBACK_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Offline</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#15120f;color:#ece6dd}main{max-width:28rem;padding:2rem}a{color:#e87f25}</style></head><body><main><h1>You're offline</h1><p>This page isn't saved on this device. <a href="/bookmarks">Saved recipes</a> · <a href="/">Home</a></p></main></body></html>`;
+const FALLBACK_DARK = "background:#15120f;color:#ece6dd}a{color:#e87f25}";
+const FALLBACK_LIGHT = "background:#faf7f2;color:#221c16}a{color:#9a4a0c}";
+const FALLBACK_STYLE =
+  MODE === "light"
+    ? `body{${FALLBACK_LIGHT}`
+    : MODE === "system"
+      ? `body{${FALLBACK_DARK}@media (prefers-color-scheme: light){body{${FALLBACK_LIGHT}}`
+      : `body{${FALLBACK_DARK}`;
+const FALLBACK_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="${MODE === "system" ? "dark light" : MODE === "light" ? "light" : "dark"}"><title>Offline</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif}main{max-width:28rem;padding:2rem}${FALLBACK_STYLE}</style></head><body><main><h1>You're offline</h1><p>This page isn't saved on this device. <a href="/bookmarks">Saved recipes</a> · <a href="/">Home</a></p></main></body></html>`;
 
 function isDataPath(pathname) {
   return (

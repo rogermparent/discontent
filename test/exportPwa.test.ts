@@ -21,6 +21,7 @@ import {
 import { appNames } from "../websites/recipe-website/export/src/pwa/identity";
 import { savedSlugs } from "../websites/recipe-website/export/src/pwa/SavedOffline";
 import {
+  scriptUrl,
   shouldRegister,
   workerBuild,
 } from "../websites/recipe-website/export/src/pwa/ServiceWorker";
@@ -110,14 +111,24 @@ describe("67b: the export is dark by default", () => {
     expect(manifest().theme_color).toBe("#1e1b17");
   });
 
-  it("the worker's last-resort page is dark", () => {
-    const source = readFileSync(
-      path.join(SITE, "export", "public", "sw.js"),
-      "utf8",
+  it("the worker's last-resort page is dark, or the baked mode", () => {
+    const page = (query = "") =>
+      loadWorker(`https://recipes.example/sw.js?build=abc${query}`).helpers
+        .FALLBACK_HTML;
+    expect(page()).toContain("background:#15120f");
+    expect(page()).not.toContain("#faf7f2");
+    expect(page()).toContain('content="dark"');
+    /* A baked Light: light only. */
+    expect(page("&mode=light")).toContain("background:#faf7f2");
+    expect(page("&mode=light")).not.toContain("#15120f");
+    /* A baked System: dark, and light where the device asks. */
+    expect(page("&mode=system")).toMatch(
+      /background:#15120f.*@media \(prefers-color-scheme: light\)\{body\{background:#faf7f2/,
     );
-    const html = /const FALLBACK_HTML = `([^`]*)`/.exec(source)?.[1] ?? "";
-    expect(html).toContain("background:#15120f");
-    expect(html).not.toContain("#fbf8f4");
+    /* The worker's URL carries the mode only when it isn't dark. */
+    expect(scriptUrl("b 1", "dark")).toBe("/sw.js?build=b%201");
+    expect(scriptUrl("b", "light")).toBe("/sw.js?build=b&mode=light");
+    expect(scriptUrl("b", "system")).toBe("/sw.js?build=b&mode=system");
   });
 });
 
@@ -178,7 +189,7 @@ describe("savedSlugs", () => {
  * `public/sw.js` is a plain script, not a module: load it with a stand-in
  * `self` and take out its pure helpers.
  */
-function loadWorker() {
+function loadWorker(href = "https://recipes.example/sw.js?build=abc%20123") {
   const source = readFileSync(
     path.join(SITE, "export", "public", "sw.js"),
     "utf8",
@@ -186,7 +197,7 @@ function loadWorker() {
   const listeners: Record<string, unknown> = {};
   const self = {
     location: {
-      href: "https://recipes.example/sw.js?build=abc%20123",
+      href,
       origin: "https://recipes.example",
     },
     addEventListener: (type: string, listener: unknown) => {
@@ -197,9 +208,10 @@ function loadWorker() {
     "self",
     "caches",
     "fetch",
-    `${source}\nreturn { BUILD, SHELL_CACHE, OWN, staticUrls, mainPhotoUrls, isDataPath, isImagePath, keepable, cacheShell, trim };`,
+    `${source}\nreturn { BUILD, FALLBACK_HTML, SHELL_CACHE, OWN, staticUrls, mainPhotoUrls, isDataPath, isImagePath, keepable, cacheShell, trim };`,
   )(self, cacheStorage, fakeFetch) as {
     BUILD: string;
+    FALLBACK_HTML: string;
     SHELL_CACHE: string;
     OWN: RegExp;
     staticUrls(html: string): string[];

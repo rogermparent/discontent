@@ -33,6 +33,7 @@ export function ThemeEditor({
       updateSettings={updateSettings}
       savePreset={savePreset}
       deletePreset={deletePreset}
+      unsetModeNote="Not set: the editor follows the device, and the read-only site starts dark."
     />
   );
 }

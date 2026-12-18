@@ -252,6 +252,17 @@ export interface ThemeEditorProps {
     themeJSON: string,
   ) => Promise<ThemeEditorPresetResult>;
   deletePreset: (id: string) => Promise<ThemeEditorPresetResult>;
+  /**
+   * Said under "Default color mode" while it is not set, which leaves each
+   * site on its own default (a site may differ from the editor).
+   */
+  unsetModeNote?: string;
+}
+
+/** A theme without a colour mode: a look, which leaves the mode alone. */
+function withoutMode(theme: Theme): Theme {
+  const { defaultMode: _mode, ...look } = theme;
+  return look;
 }
 
 export function ThemeEditor({
@@ -263,10 +274,15 @@ export function ThemeEditor({
   updateSettings,
   savePreset,
   deletePreset,
+  unsetModeNote = "Not set: each site uses its own default.",
 }: ThemeEditorProps) {
   const { previewTheme } = useThemeVars();
   const [state, formAction] = useActionState(updateSettings, null);
-  const [theme, setTheme] = useState<Theme>(siteTheme ?? defaultTheme);
+  /* 67b: nothing saved starts with no mode, so a first Save bakes none —
+   * the default theme's "system" is a fallback, not the owner's choice. */
+  const [theme, setTheme] = useState<Theme>(
+    siteTheme ?? withoutMode(defaultTheme),
+  );
   const [presetName, setPresetName] = useState("");
   const [presetError, setPresetError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -285,8 +301,17 @@ export function ThemeEditor({
     applyTheme({ ...theme, ...patch });
   }
 
+  /* 67b: a preset is a look; the colour mode stays what it was (every
+   * built-in says "system", which would override a site's own default). */
+  function applyLook(look: Theme) {
+    applyTheme({
+      ...withoutMode(look),
+      ...(theme.defaultMode ? { defaultMode: theme.defaultMode } : {}),
+    });
+  }
+
   function applyPreset(key: string) {
-    applyTheme(getPreset(key, builtInPresets).theme);
+    applyLook(getPreset(key, builtInPresets).theme);
   }
 
   // Resolve a value chosen from the merged built-in/saved Select.
@@ -294,7 +319,7 @@ export function ThemeEditor({
     if (value.startsWith(SAVED_PREFIX)) {
       const id = value.slice(SAVED_PREFIX.length);
       const found = savedPresets?.find((p) => p.id === id);
-      if (found) applyTheme(found.theme);
+      if (found) applyLook(found.theme);
       return;
     }
     applyPreset(value);
@@ -417,7 +442,7 @@ export function ThemeEditor({
               type="single"
               variant="outline"
               size="sm"
-              value={theme.defaultMode ?? "system"}
+              value={theme.defaultMode ?? ""}
               onValueChange={(v) =>
                 v && update({ defaultMode: v as ColorMode })
               }
@@ -430,6 +455,14 @@ export function ThemeEditor({
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
+            {!theme.defaultMode && (
+              <p
+                className="mt-1 text-xs text-muted-foreground"
+                data-testid="theme-mode-unset"
+              >
+                {unsetModeNote}
+              </p>
+            )}
           </FieldWrapper>
 
           {state && (

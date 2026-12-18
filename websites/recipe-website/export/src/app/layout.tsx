@@ -6,7 +6,8 @@ import {
   getSiteTheme,
   getSiteFooter,
 } from "recipe-website-common/config/site";
-import { themeColorMeta } from "../pwa/themeColor";
+import { ThemeColorSync } from "recipe-website-common/components/AppLayout/ThemeColorSync";
+import { appColors, themeColorMeta } from "../pwa/themeColor";
 import { exportDefaultMode, exportTheme } from "../pwa/exportTheme";
 import { appNames } from "../pwa/identity";
 import { ServiceWorker } from "../pwa/ServiceWorker";
@@ -43,15 +44,14 @@ export default async function RootLayout({
   // ThemeVarsProvider still let visitors override it. 67b: dark by default
   // (`exportDefaultMode`), set by next-themes' own script before first paint.
   const theme = getSiteTheme();
+  const mode = exportDefaultMode(theme);
+  const colors = appColors(exportTheme(theme));
   return (
-    <AppLayout
-      theme={theme}
-      defaultMode={exportDefaultMode(theme)}
-      footer={getSiteFooter()}
-    >
+    <AppLayout theme={theme} defaultMode={mode} footer={getSiteFooter()}>
       {/* 66d: installable and offline — the worker, its "Update ready",
           and saved recipes kept on this device. */}
-      <ServiceWorker />
+      <ServiceWorker mode={mode} />
+      <ThemeColorSync light={colors.light.chrome} dark={colors.dark.chrome} />
       <SavedOffline />
       {children}
     </AppLayout>
