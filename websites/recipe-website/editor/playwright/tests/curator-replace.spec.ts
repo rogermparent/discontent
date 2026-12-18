@@ -5,7 +5,7 @@ import type { APIRequestContext } from "@playwright/test";
 import { test, expect, type Page } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { WCAG_TAGS, settleAnimations } from "../support/a11y";
 
 /*
  * 56c (Roger's 54 b01): "replace my X plan with …" on `/curator`, run for
@@ -166,10 +166,29 @@ test.describe("Curator: replace a plan (56c)", () => {
     );
     /* The card is the review: no panel beside it. */
     await expect(page.getByTestId("curator-review")).toHaveCount(0);
+    /*
+     * 66t2: the sweep with the header released, as `curator.spec` does
+     * (41f's Tf2). When the run ends its results take focus, and the page
+     * stops wherever that scrolled it: a history link left straddling the
+     * pinned header is one axe's target-size calls "partially obscured"
+     * (16–18 px of 24, in 10 of 24 CI runs). Where it stops depends on
+     * how many runs the history lists, and so on what ran before.
+     */
+    const chrome = await page.evaluate(() => {
+      const was = document.documentElement.dataset.stickyChrome;
+      document.documentElement.dataset.stickyChrome = "off";
+      return was;
+    });
+    await settleAnimations(page);
     const results = await new AxeBuilder({ page })
       .withTags(WCAG_TAGS)
       .analyze();
     expect(results.violations).toEqual([]);
+    await page.evaluate((was) => {
+      if (was === undefined)
+        delete document.documentElement.dataset.stickyChrome;
+      else document.documentElement.dataset.stickyChrome = was;
+    }, chrome);
 
     const replace = card.getByRole("button", {
       name: "Replace Week of May 4",

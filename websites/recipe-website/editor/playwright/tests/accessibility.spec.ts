@@ -13,11 +13,18 @@ import { PRESETS, type Theme } from "@discontent/component-library/theming";
 // third copy of it.
 import {
   WCAG_TAGS as TAGS,
+  settleAnimations,
   seedTheme,
   expectMode,
   expectNoViolations,
   type Mode,
 } from "../support/a11y";
+
+/** One sweep, once the page's animations have settled (66t2, `settleAnimations`). */
+async function scan(page: Page) {
+  await settleAnimations(page);
+  return new AxeBuilder({ page }).withTags(TAGS).analyze();
+}
 
 test.describe("Accessibility (axe)", () => {
   test("homepage with recipes has no WCAG2AA violations", async ({
@@ -26,7 +33,7 @@ test.describe("Accessibility (axe)", () => {
   }) => {
     await resetData("three-recipes");
     await page.goto("/");
-    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const results = await scan(page);
     expect(results.violations).toEqual([]);
   });
 
@@ -36,14 +43,14 @@ test.describe("Accessibility (axe)", () => {
   }) => {
     await resetData("two-pages");
     await page.goto("/recipe/recipe-6");
-    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const results = await scan(page);
     expect(results.violations).toEqual([]);
   });
 
   test("search page has no WCAG2AA violations", async ({ page, resetData }) => {
     await resetData("three-recipes");
     await page.goto("/search");
-    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const results = await scan(page);
     expect(results.violations).toEqual([]);
   });
 
@@ -59,14 +66,15 @@ test.describe("Accessibility (axe)", () => {
     await resetData("drinks-bar");
     await page.goto("/holidays");
     await expect(page.getByTestId("almanac-next")).toBeVisible();
-    expect(
-      (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations,
-    ).toEqual([]);
+    expect((await scan(page)).violations).toEqual([]);
     await page.goto("/holidays/halloween");
-    await expect(page.getByTestId("holiday-hero")).toBeVisible();
-    expect(
-      (await new AxeBuilder({ page }).withTags(TAGS).analyze()).violations,
-    ).toEqual([]);
+    /* 66t2: the menu on show, revealed and counting from the browser's day
+     * (this spec leaves the clock real) — `next start` streams it in behind
+     * a fallback hero with the same id (holidays.spec's `hero`). */
+    await expect(
+      page.getByTestId("holiday-hero").filter({ visible: true }),
+    ).toContainText(/days? to|is today/, { timeout: 20_000 });
+    expect((await scan(page)).violations).toEqual([]);
   });
 
   /* U4: the count-bar board — blocks, rows, More tags and the chips. */
@@ -77,7 +85,7 @@ test.describe("Accessibility (axe)", () => {
     await resetData("christmas-cookies");
     await page.goto("/tags");
     await expect(page.getByTestId("tag-board")).toBeVisible();
-    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const results = await scan(page);
     expect(results.violations).toEqual([]);
   });
 
@@ -118,7 +126,7 @@ test.describe("Accessibility (axe)", () => {
     await main.getByRole("button", { name: "Save to editor" }).click();
     await expect(main.getByTestId("make-save-confirm")).toBeVisible();
     await expect(main.getByTestId("make-can")).toBeVisible();
-    const photos = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const photos = await scan(page);
     expect(photos.violations).toEqual([]);
 
     await main
@@ -128,7 +136,7 @@ test.describe("Accessibility (axe)", () => {
     await expect(main.getByTestId("make-spec-cards").first()).toBeVisible();
     await main.getByTestId("make-kind").click();
     await expect(main.getByRole("menu")).toBeVisible();
-    const specs = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const specs = await scan(page);
     expect(specs.violations).toEqual([]);
   });
 
@@ -145,13 +153,13 @@ test.describe("Accessibility (axe)", () => {
       timeout: 20_000,
     });
     await expect(main.getByTestId("most-used")).toBeVisible();
-    const empty = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const empty = await scan(page);
     expect(empty.violations).toEqual([]);
 
     const input = main.getByTestId("inventory-input");
     await input.fill("/may(/");
     await expect(main.getByTestId("inventory-input-error")).not.toBeEmpty();
-    const invalid = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const invalid = await scan(page);
     expect(invalid.violations).toEqual([]);
 
     await input.fill("bean*");
@@ -160,7 +168,7 @@ test.describe("Accessibility (axe)", () => {
     await expect(
       page.getByRole("dialog", { name: "Which of these do you have?" }),
     ).toBeVisible();
-    const refine = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const refine = await scan(page);
     expect(refine.violations).toEqual([]);
   });
 
@@ -184,7 +192,7 @@ test.describe("Accessibility (axe)", () => {
     await expect(
       page.getByRole("dialog", { name: "Which beans do you have?" }),
     ).toBeVisible();
-    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const results = await scan(page);
     expect(results.violations).toEqual([]);
   });
 
@@ -194,7 +202,7 @@ test.describe("Accessibility (axe)", () => {
   }) => {
     await resetData("three-recipes");
     await page.goto("/bookmarks");
-    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const results = await scan(page);
     expect(results.violations).toEqual([]);
   });
 
@@ -204,7 +212,7 @@ test.describe("Accessibility (axe)", () => {
   }) => {
     await resetData("many-featured-recipes");
     await page.goto("/featured-recipes");
-    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const results = await scan(page);
     expect(results.violations).toEqual([]);
   });
 
@@ -221,7 +229,7 @@ test.describe("Accessibility (axe)", () => {
   }) => {
     await resetData("three-recipes-groups");
     await page.goto("/groups");
-    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const results = await scan(page);
     expect(results.violations).toEqual([]);
   });
 
@@ -231,7 +239,7 @@ test.describe("Accessibility (axe)", () => {
   }) => {
     await resetData("three-recipes-groups");
     await page.goto("/group/week-of-may-4");
-    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const results = await scan(page);
     expect(results.violations).toEqual([]);
   });
 
@@ -268,7 +276,7 @@ test.describe("Accessibility (axe)", () => {
         exact: true,
       }),
     ).toBeVisible();
-    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const results = await scan(page);
     expect(results.violations).toEqual([]);
   });
 
@@ -280,7 +288,7 @@ test.describe("Accessibility (axe)", () => {
     await page.goto("/");
     await signIn(page);
     await page.goto("/new-recipe");
-    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const results = await scan(page);
     expect(results.violations).toEqual([]);
   });
 
@@ -297,7 +305,7 @@ test.describe("Accessibility (axe)", () => {
     await expect(
       page.getByRole("heading", { name: "Site details" }),
     ).toBeVisible();
-    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    const results = await scan(page);
     expect(results.violations).toEqual([]);
   });
 
