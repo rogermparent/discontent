@@ -78,7 +78,9 @@ jobs:
 
   test:
     name: Recipe (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
-    needs: changes
+    # 66t2: the shards run the production build `recipe-build` made, not
+    # `next dev` each.
+    needs: [changes, recipe-build]
     if: ${{ needs.changes.outputs.recipe == 'true' }}
     # 45, not 30: in #132's first run three of four shards were cancelled at
     # exactly 30 minutes while the fourth finished in 21 with 30 failures, so
@@ -148,12 +150,32 @@ jobs:
             > "$RUNNER_TEMP/shard-files.txt"
           cat "$RUNNER_TEMP/shard-files.txt"
 
+      # 66t2: the editor's production build, made once by `recipe-build`
+      # in this same image. Until then every shard ran `next dev` and
+      # compiled each page the first time it opened it, most of a shard's
+      # 20-odd minutes; `next start` serves them compiled.
+      - name: Download the editor build
+        uses: actions/download-artifact@v8
+        with:
+          name: recipe-editor-next
+          # In the workspace, not `runner.temp`: in a container job that
+          # expression names the host's path, not the container's.
+          path: recipe-editor-next
+
+      - name: Unpack the editor build
+        working-directory: websites/recipe-website/editor
+        run: tar -xf "$GITHUB_WORKSPACE/recipe-editor-next/editor-next.tar"
+
       - name: Run Playwright tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
         working-directory: websites/recipe-website/editor
         env:
           # Without `--shard` the blob's default name is the same in every
           # shard, and the merge job downloads them into one directory.
           PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shardIndex }}.zip
+          # `next start` on the unpacked build; PREBUILT skips the config's
+          # own `pnpm build`.
+          PLAYWRIGHT_BUILD: "1"
+          PLAYWRIGHT_PREBUILT: "1"
         run: |
           pnpm exec playwright test \
             --project=e2e \
@@ -180,25 +202,46 @@ jobs:
   # in place and also fails on the warning that comes before the error, so a
   # new dynamic fs call without `/*turbopackIgnore: true*/` fails here even on
   # a Next that only warns. No fixtures needed: the build reads no content.
+  #
+  # 66t2: and the build the Recipe shards test. It runs in the shards' own
+  # image (its Node, its paths under /__w) and leaves `.next` as an artifact;
+  # each shard unpacks it and runs `next start`. One build, not four
+  # `next dev` servers compiling every page. The links make no difference to
+  # what `next start` serves: every page is dynamic (ƒ), so nothing in
+  # `.next` was rendered from content or from the build's environment.
+  # TEST_MODE and the rest of the test env (`playwright.config.ts`'s
+  # `webServer.env`) are read when the server runs, as under `next dev`; the
+  # only values a build bakes in are `next.config.mjs`'s `env`, which CI
+  # sets neither way.
   recipe-build:
     name: Recipe build (main-checkout shape)
     needs: changes
     if: ${{ needs.changes.outputs.recipe == 'true' }}
     timeout-minutes: 20
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+    # A container's steps default to `sh`, which has no `pipefail`.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6
-        name: Install pnpm
-        with:
-          run_install: false
+      - name: Configure git
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - name: Install Node.js
-        uses: actions/setup-node@v7
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v6
         with:
-          node-version: 22
-          cache: pnpm
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -222,6 +265,25 @@ jobs:
             echo "::error::Turbopack traces the whole project: a runtime fs call needs /*turbopackIgnore: true*/ (agent-epic-40.md, 'Post-close: the 16.4 symlink build failure')"
             exit 1
           fi
+
+      # A tar, not the directory: `.next/node_modules` holds relative links
+      # to the externals (lmdb, sharp, bcrypt) that an artifact upload would
+      # not keep. Not the cache, which `next start` never reads.
+      - name: Pack the build for the shards
+        working-directory: websites/recipe-website/editor
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/recipe-editor-next"
+          tar -cf "$GITHUB_WORKSPACE/recipe-editor-next/editor-next.tar" \
+            --exclude=.next/cache --exclude=.next/trace --exclude=.next/trace-build \
+            .next
+          ls -l "$GITHUB_WORKSPACE/recipe-editor-next"
+
+      - name: Upload the build
+        uses: actions/upload-artifact@v7
+        with:
+          name: recipe-editor-next
+          path: recipe-editor-next/editor-next.tar
+          retention-days: 1
 
   # 66d: the static export's own suite — the reader site built from a fixture
   # and served as files, for its manifest, service worker, offline pages and
@@ -477,8 +539,9 @@ jobs:
 
   merge-reports:
     name: Merge sharded reports
-    # Not when the shards were skipped: there would be no blobs to merge.
-    if: ${{ !cancelled() && needs.changes.outputs.recipe == 'true' }}
+    # Not when the shards were skipped (no recipe change, or 66t2: the
+    # build they run failed): there would be no blobs to merge.
+    if: ${{ !cancelled() && needs.changes.outputs.recipe == 'true' && (needs.test.result == 'success' || needs.test.result == 'failure') }}
     needs: [changes, test]
     runs-on: ubuntu-latest
     steps:
