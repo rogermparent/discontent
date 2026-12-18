@@ -312,7 +312,8 @@ function AskPanel({
  * what each holds for review. With a run open the ask moves to the side
  * column, above the runs. `run` and `prompt` are the URL's (`?run=`,
  * `?prompt=`): a run opens from a link and Back goes back; ⌘K fills
- * `prompt` without starting it (Ed6). `filter` (`?show=review`) opens the
+ * `prompt` without starting it (Ed6), and since 66a `promptIntent`
+ * (`?intent=`) picks the intent its hand-off guessed. `filter` (`?show=review`) opens the
  * runs list on those waiting for review (⌘K's count).
  */
 export function CuratorApp({
@@ -320,6 +321,7 @@ export function CuratorApp({
   runs,
   run,
   prompt,
+  promptIntent,
   filter,
   maxPrompt,
   maxTurns,
@@ -329,6 +331,8 @@ export function CuratorApp({
   runs: CuratorRunRow[];
   run?: string;
   prompt?: string;
+  /** 66a: the intent the hand-off guessed for `prompt` (`?intent=`). */
+  promptIntent?: AgentIntent;
   filter?: RunFilter;
   maxPrompt: number;
   maxTurns: number;
@@ -346,7 +350,7 @@ export function CuratorApp({
     setup.models?.[0]?.id,
   );
   /* 51d (D1): the intent picked for the next ask; none, the guess (`auto`). */
-  const [intent, setIntent] = useState<AgentIntent>();
+  const [intent, setIntent] = useState<AgentIntent | undefined>(promptIntent);
   const [reasking, setReasking] = useState(false);
   const [reaskError, setReaskError] = useState<string>();
   const [following, setFollowing] = useState(false);
@@ -364,7 +368,10 @@ export function CuratorApp({
   const [seenPrompt, setSeenPrompt] = useState(prompt);
   if (prompt !== seenPrompt) {
     setSeenPrompt(prompt);
-    if (prompt) setDraft(prompt);
+    if (prompt) {
+      setDraft(prompt);
+      setIntent(promptIntent);
+    }
   }
 
   const poll = useAgentRun(run, { carryFrom });

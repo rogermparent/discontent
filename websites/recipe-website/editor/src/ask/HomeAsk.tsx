@@ -21,6 +21,7 @@ import {
   curatorHref,
   curatorOffers,
 } from "recipe-editor/controller/agent/handoff";
+import { readsLikeQuestion } from "recipe-editor/controller/ask/question";
 import { postAsk, useOpenAsk } from "./askClient";
 
 /**
@@ -38,10 +39,14 @@ import { postAsk, useOpenAsk } from "./askClient";
  * **The curator's hand-off** (66a, Roger: "The search ask toggle is enough
  * ui for search bar, making the second curator bar up top redundant"): with
  * `curator` (the curator is set up, `curatorSetup`), an ask that reads as a
- * request for it — ⌘K's own rule, `curatorOffers` ("find …", "import …",
- * "add … recipes") — offers "Ask the curator: “…”" under the box, and Enter
- * opens `/curator` with it filled in, not started (`curatorHref`, 44d's
- * Ed6). Any other question is Ask's, as before.
+ * request for it — ⌘K's own rule, `curatorOffers`: "find …", "import …",
+ * "add … recipes", or any ask the curator's intent guess places ("plan
+ * dinners for the week", "take the eggs off my list", "get the pernil ready
+ * to cook") — offers "Ask the curator: “…”" under the box. Enter follows
+ * ⌘K's rule: a request opens `/curator` with it filled in and its intent
+ * picked, not started (`curatorHref`, 44d's Ed6); a question ("which of my
+ * recipes use lime?", `readsLikeQuestion`) is still Ask's, the offer a
+ * click away. Any other input is Ask's, as before.
  */
 export function HomeAsk({
   children,
@@ -80,7 +85,9 @@ export function HomeAsk({
     event.preventDefault();
     const words = question.trim();
     if (!words || asking) return;
-    if (curator && curatorOffers(words)) {
+    /* ⌘K's Enter rule (44d): a question ("what can I make with lime?")
+     * stays Ask's, the offer a click away; a request opens the curator. */
+    if (curator && curatorOffers(words) && !readsLikeQuestion(words)) {
       abort.current?.abort();
       router.push(curatorHref(words));
       return;
@@ -197,7 +204,7 @@ export function HomeAsk({
         <p id={hintId} className="text-sm text-muted-foreground">
           {on
             ? curator
-              ? "Ask in your own words: it fills in What can I make, a search, a holiday, a tag or a plan. “Find …” or “import …” goes to the curator."
+              ? "Ask in your own words: it fills in What can I make, a search, a holiday, a tag or a plan. “Find …”, “plan …” or “take … off my list” goes to the curator."
               : "Ask in your own words: it fills in What can I make, a search, a holiday, a tag or a plan."
             : ""}
         </p>

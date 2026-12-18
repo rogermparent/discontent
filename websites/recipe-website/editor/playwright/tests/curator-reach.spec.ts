@@ -152,6 +152,25 @@ test.describe("The curator within reach (65f)", () => {
     await expect(
       page.getByLabel("What should the curator do?", { exact: true }),
     ).toHaveValue("find two pork shoulder braises", { timeout: FIRST_VISIT });
+
+    /* The curator's own guess (66a): a plan reaches it too, its intent
+     * named in the link. */
+    await page.goto("/");
+    const again = page
+      .getByTestId("home-ask-switch")
+      .getByRole("button", { name: "Ask" });
+    await expectHydrated(again);
+    await again.click();
+    await page.getByLabel("Your question").fill("plan dinners for the week");
+    await expect(page.getByTestId("home-ask-curator")).toHaveAttribute(
+      "href",
+      "/curator?prompt=plan%20dinners%20for%20the%20week&intent=plan",
+    );
+    await page.getByLabel("Your question").press("Enter");
+    await expect(page).toHaveURL(/&intent=plan$/, { timeout: FIRST_VISIT });
+    await expect(
+      page.getByLabel("What should the curator do?", { exact: true }),
+    ).toHaveValue("plan dinners for the week", { timeout: FIRST_VISIT });
   });
 
   test("a plain question in the home Ask stays Ask's", async ({ page }) => {
@@ -171,11 +190,11 @@ test.describe("The curator within reach (65f)", () => {
     await expectHydrated(ask);
     await ask.click();
     const field = page.getByLabel("Your question");
-    await field.fill("what can I make with lime");
+    await field.fill("what's a substitute for buttermilk");
     await expect(page.getByTestId("home-ask-curator")).toHaveCount(0);
     await field.press("Enter");
     await expect(page).toHaveURL(/\/make$/, { timeout: FIRST_VISIT });
-    expect(asked).toEqual(["what can I make with lime"]);
+    expect(asked).toEqual(["what's a substitute for buttermilk"]);
   });
 
   /* Waiting on you and the masthead link in both modes (the owner's theme). */
