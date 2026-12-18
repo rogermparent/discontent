@@ -10,12 +10,7 @@ import {
   readTagVocabulary,
 } from "../../controller/data/readTermPage";
 import { tagTermReads } from "../../controller/data/readTagTerms";
-import {
-  aliasedRows,
-  mergeTermRows,
-  subtreeKeys,
-  vocabularyOfRows,
-} from "../../controller/tagVocabulary";
+import { aliasedRows, vocabularyOfRows } from "../../controller/tagVocabulary";
 import { groupItems } from "../../controller/data/readGroupItem";
 import { resolveGroupItems } from "../../controller/data/resolveGroupItems";
 import { scaleOf } from "../GroupDetailPage/GroupItems";
@@ -28,18 +23,30 @@ import {
 } from "../../controller/homepageComingUp";
 import { holidayChildren } from "../../controller/holidaysPage";
 import { feastCounts, feastEntries } from "../../controller/homepageFeasts";
-import { tonightCandidates } from "../../controller/homepageTonight";
+import {
+  holidayPlans,
+  holidaysOfPlan,
+} from "../../controller/homepageHolidayPlans";
+import {
+  DATED_CANDIDATES,
+  datedCandidates,
+  explicitShape,
+  planDay,
+  planSpan,
+  type DayPlan,
+} from "../../controller/homepagePlans";
 import { freshBatches, freshCuisines } from "../../controller/homepageFresh";
 import { groupPrefillHref } from "../../controller/groupPrefill";
 import { homepageFacets } from "../../controller/homepageFacets";
 import { homepageIntents, termTotals } from "../../controller/homepageIntents";
 import type { GroupListEntry } from "../../controller/groupPaginationConfig";
+import type { Group } from "../../controller/types";
 import { groupCountLabel } from "../../util/groupCountLabel";
 import { dayKey, localDay } from "../../util/holidays";
 import Homepage from ".";
 import { BROWSE_CHILD_LIMIT } from "./BrowseTerms";
 import type { FeaturedStripEntry } from "./FeaturedPanel";
-import type { FeastView } from "./Feasts";
+import type { FeastView, PlanView } from "./Feasts";
 import type { NewRecipe } from "./NewInCollection";
 import type { PlanLine } from "./PlanPanel";
 import { RecipeThumb } from "./RecipeThumb";
@@ -62,31 +69,82 @@ const FEATURED_SIZE = STRIP_SIZE;
 async function readPlanLines(
   plan: Pick<GroupListEntry, "slug"> | undefined,
 ): Promise<PlanLine[] | undefined> {
+  return (await readPlan(plan))?.lines;
+}
+
+/** A plan's record and its lines (`readPlanLines`); `undefined` unread. */
+async function readPlan(
+  plan: Pick<GroupListEntry, "slug"> | undefined,
+): Promise<{ group: Group; lines: PlanLine[] } | undefined> {
   if (!plan) return undefined;
   const group = await groupItems.read(plan.slug).catch(() => undefined);
   if (!group) return undefined;
   const resolved = await resolveGroupItems(group);
-  return resolved.flatMap(({ item, recipe, group: child }): PlanLine[] => {
-    if (item.recipe !== undefined) {
-      if (!recipe) return [];
-      /* The plan page's own rule: a 1× or unreadable scale links plainly. */
-      const scale = scaleOf(item);
-      return [
-        {
-          href: scale
-            ? `/recipe/${item.recipe}?scale=${encodeURIComponent(scale.value)}`
-            : `/recipe/${item.recipe}`,
-          name: recipe.name,
-          recipe: {
-            slug: item.recipe,
-            ...(recipe.image ? { image: recipe.image } : {}),
+  const lines = resolved.flatMap(
+    ({ item, recipe, group: child }): PlanLine[] => {
+      if (item.recipe !== undefined) {
+        if (!recipe) return [];
+        /* The plan page's own rule: a 1× or unreadable scale links plainly. */
+        const scale = scaleOf(item);
+        return [
+          {
+            href: scale
+              ? `/recipe/${item.recipe}?scale=${encodeURIComponent(scale.value)}`
+              : `/recipe/${item.recipe}`,
+            name: recipe.name,
+            recipe: {
+              slug: item.recipe,
+              ...(recipe.image ? { image: recipe.image } : {}),
+            },
           },
-        },
-      ];
+        ];
+      }
+      if (!child) return [];
+      return [{ href: `/group/${item.group}`, name: child.name }];
+    },
+  );
+  return { group, lines };
+}
+
+/**
+ * How many pages of the group index the route walks for dated plans at
+ * most (66a review): past the head, since a dozen saves crowd it.
+ */
+const DATED_PAGES_MAX = 20;
+
+/** The group index from the head page on, newest date first. */
+async function* groupRowsByDate(
+  head: Awaited<ReturnType<typeof groupPages.readHead>>,
+): AsyncGenerator<GroupListEntry> {
+  yield* head.items;
+  let older = head.olderPage;
+  for (let read = 0; older !== null && read < DATED_PAGES_MAX; read++) {
+    const page = await groupPages.readPage(older);
+    if (!page) return;
+    yield* page.items;
+    older = page.olderPage;
+  }
+}
+
+/** `datedCandidates` over the async index walk, stopping once it has them. */
+async function readDatedCandidates(
+  head: Awaited<ReturnType<typeof groupPages.readHead>>,
+): Promise<GroupListEntry[]> {
+  const plans: GroupListEntry[] = [];
+  for await (const row of groupRowsByDate(head)) {
+    if (row.kind === "meal-plan") {
+      plans.push(row);
+      if (plans.length >= DATED_CANDIDATES) break;
     }
-    if (!child) return [];
-    return [{ href: `/group/${item.group}`, name: child.name }];
-  });
+  }
+  return datedCandidates(plans);
+}
+
+/** Whether a read plan has whole days (`day` rows, 58e1). */
+function wholeDay(read: { group: Group } | undefined): boolean {
+  return (
+    read?.group.items.some((item) => typeof item.day === "number") ?? false
+  );
 }
 
 /** What the editor's page adds to the reader's (48e: "editor only"). */
@@ -98,34 +156,39 @@ export interface HomepageEditor {
   /** `/curator` with an ask filled in (`curatorHref`), when it is offered. */
   curatorHref?: (prompt: string) => string;
   /**
-   * 65f: the curator's own field, at the very top of the page (the
-   * editor's `HomeCuratorAsk`), when it is offered.
+   * 66a: "Waiting on you (N)" at the date line's end (the editor's
+   * `HomeWaitingLink`), when the curator is offered. 65f's field above the
+   * band went: the search bar's Ask hands curation asks to `/curator`.
    */
-  curatorAsk?: ReactNode;
+  waiting?: ReactNode;
 }
 
 /**
  * The homepage, defined once and re-exported by both apps' `page.tsx` —
- * canvas B, "Tonight, then the next feast" (48e). It reads no session and no
- * inventory itself: the editor's page says what it adds (`editor`), and the
- * Make tile counts from the browser's own list (U6), so the reader's parts
- * are the same for every reader.
+ * canvas B (48e), without Tonight since 66a. It reads no session and no
+ * inventory itself: the editor's page says what it adds (`editor`), so the
+ * reader's parts are the same for every reader.
  *
  * What it reads, and why each read is already a cached one:
  *
  * - the recipe, featured and group **head pages** (42f: a write that dirties
  *   no page leaves them alone; `total` is on the head page);
  * - `/tags`' **board** and the recipes' and groups' whole **by-term maps**
- *   and the **tree** (38a), which Browse, the intents, Tonight's candidates
- *   and every holiday's menu are computed from — `React.cache` hands the
+ *   and the **tree** (38a), which Browse, the intents, every holiday's
+ *   menu and its plans are computed from — `React.cache` hands the
  *   board's reads back, so the maps are read once;
  * - each holiday's **record** (its pins and description, which pick a
  *   course's lead dish — `homepageFeasts`), `item:tag-terms:<slug>`;
- * - the **plans** shown: the newest, and each holiday's newest
- *   (`item:groups:<slug>` and their lines' recipes).
+ * - the **plans** shown (`item:groups:<slug>` and their lines' recipes):
+ *   the newest, each holiday's newest of its latest year (66a), and the
+ *   the `DATED_CANDIDATES` latest-dated meal plans, read page by page past
+ *   the head, each marked with its shape (`explicitShape`) and whole days;
+ *   which are dated entries is the browser's call at render time
+ *   (`datedEntry`) — no server clock decides (66a review: a frozen test
+ *   clock and the static export read alike).
  *
- * Which holiday is next, tonight's dishes and which recipe shows where are
- * the reader's day's questions (`homepageDay`), answered in the browser: the
+ * Which holiday is next, which plans are still to come and which recipe
+ * shows where are the reader's day's questions (`homepageDay`), answered in the browser: the
  * export is static, and a spec cannot freeze the server's clock (42f's trap).
  */
 export async function homepageRoute({
@@ -246,16 +309,22 @@ export async function homepageRoute({
       ? allFacets.filter((facet) => facet.slug !== HOLIDAYS_ROOT)
       : allFacets;
 
-  /* Each holiday's plan: the newest plan filed under it (Christmas Baking). */
-  const feastPlans = feasts.map(
-    (feast) =>
-      mergeTermRows(
-        subtreeKeys(termTree, feast.slug).map(
-          (key) => byGroupTag?.[key]?.items,
-        ),
-      )[0],
-  );
-  const tonight = tonightCandidates({ tree: termTree, recipeRows: byKey });
+  /*
+   * Each holiday's plans (66a, Roger's rule): every group filed under its
+   * subtree (`tag:`'s own reach, 43f), of the latest year any is in.
+   */
+  const feastSlugs = feasts.map((feast) => feast.slug);
+  const feastPlans = holidayPlans({
+    tree: termTree,
+    holidays: feastSlugs,
+    groupRows: (key) => byGroupTag?.[key]?.items,
+  });
+  /*
+   * The dated candidates (66a): the latest-dated meal plans, oldest first.
+   * The browser keeps the dated entries still to come or on
+   * (`upcomingPlans`, `datedEntry`) and the soonest of those.
+   */
+  const candidateRows = await readDatedCandidates(groupHead);
 
   const courses = courseLabels(tagTree, recipeRows);
   const freshRows = recipeHead.items as MassagedRecipeEntry[];
@@ -327,23 +396,89 @@ export async function homepageRoute({
     );
   }
 
-  const [featured, planLines, feastPlanLines] = await Promise.all([
+  const [featured, planLines, feastLeads, candidateReads] = await Promise.all([
     featuredEntries(),
     readPlanLines(groupHead.items[0]),
-    Promise.all(feastPlans.map((plan) => readPlanLines(plan))),
+    Promise.all(feastPlans.map(({ plans }) => readPlan(plans[0]))),
+    Promise.all(candidateRows.map((row) => readPlan(row))),
   ]);
+  const datedFound = candidateRows.flatMap((row, index) => {
+    const read = candidateReads[index];
+    return read ? [{ row, read }] : [];
+  });
+  const datedReads = datedFound.map(({ read }) => read);
+
+  /* Every plan the page may show, by slug: name, count, days and lines. */
+  const planViews: Record<string, PlanView> = {};
+  const viewOf = (
+    row: GroupListEntry,
+    read?: { group: Group; lines: PlanLine[] },
+  ): PlanView => {
+    const span = read
+      ? planSpan(row.date, read.group.items)
+      : { start: planDay(row.date), end: planDay(row.date) };
+    return {
+      slug: row.slug,
+      name: row.name,
+      /* 66a review: whether it is dated is the browser's call. */
+      date: row.date,
+      ...(explicitShape(row.date) ? { shape: true } : {}),
+      ...(wholeDay(read) ? { wholeDay: true } : {}),
+      count: groupCountLabel(
+        row.itemCount - (row.groupCount ?? 0),
+        row.groupCount ?? 0,
+      ),
+      ...span,
+      ...(read
+        ? {
+            lines: read.lines.slice(0, 6).map((line) => ({
+              href: line.href,
+              name: line.name,
+              ...(line.recipe ? { slug: line.recipe.slug } : {}),
+            })),
+          }
+        : {}),
+    };
+  };
+  /* A view read with its lines is never replaced by one without (66a
+   * review: a plan leading one holiday and listed under another). */
+  const keepView = (view: PlanView) => {
+    if (!planViews[view.slug]?.lines || view.lines) {
+      planViews[view.slug] = view;
+    }
+    return planViews[view.slug];
+  };
+  feastPlans.forEach(({ plans }, index) => {
+    plans.forEach((row, at) => {
+      keepView(viewOf(row, at === 0 ? feastLeads[index] : undefined));
+    });
+  });
+  const datedPlans: DayPlan[] = datedFound.map(({ row, read }) => {
+    const view = keepView(viewOf(row, read));
+    return {
+      slug: row.slug,
+      date: row.date,
+      ...(view.shape ? { shape: true } : {}),
+      ...(view.wholeDay ? { wholeDay: true } : {}),
+      start: view.start,
+      end: view.end,
+      holidays: holidaysOfPlan(
+        row.slug,
+        feastSlugs,
+        feastPlans.map(({ filed }) => filed),
+      ),
+    };
+  });
 
   /*
    * The pictures any island may show, rendered here (an image transform is
-   * a server's job) and handed down once by slug: small squares for
-   * Tonight's quick dinners, the holidays' top recipes and their plans'
-   * lines; larger ones for the course candidates and the warm drinks. A
+   * a server's job) and handed down once by slug: small squares for the
+   * holidays' top recipes and the plans' lines; larger ones for the course
+   * candidates. A
    * recipe without a photo gets its monogram in the island.
    */
   const small = new Map<string, { image?: string; name: string }>();
   const large = new Map<string, { image?: string; name: string }>();
-  for (const recipe of tonight.quick) small.set(recipe.slug, recipe);
-  for (const recipe of tonight.warm) large.set(recipe.slug, recipe);
   for (const feast of feasts) {
     for (const slug of feast.top) {
       const recipe = feastRecipes.get(slug);
@@ -354,8 +489,9 @@ export async function homepageRoute({
       if (recipe) large.set(slug, recipe);
     }
   }
-  for (const lines of feastPlanLines) {
-    for (const line of lines ?? []) {
+  for (const read of [...feastLeads, ...datedReads]) {
+    /* As many as a plan's strip shows (`planThumbs`). */
+    for (const line of read?.lines.slice(0, 6) ?? []) {
       if (line.recipe) {
         small.set(line.recipe.slug, { ...line.recipe, name: line.name });
       }
@@ -379,8 +515,7 @@ export async function homepageRoute({
   for (const [slug, { name }] of [...small, ...large]) names[slug] = name;
 
   const feastViews: FeastView[] = feasts.map((feast, index) => {
-    const plan = feastPlans[index];
-    const lines = feastPlanLines[index];
+    const { plans, year } = feastPlans[index];
     const picks = feast.cards.flatMap((card) =>
       card.picks[0] ? [{ recipe: card.picks[0], label: card.label }] : [],
     );
@@ -395,23 +530,8 @@ export async function homepageRoute({
       cards: feast.cards,
       also: feast.also,
       top: feast.top,
-      ...(plan
-        ? {
-            plan: {
-              slug: plan.slug,
-              name: plan.name,
-              count: groupCountLabel(
-                plan.itemCount - (plan.groupCount ?? 0),
-                plan.groupCount ?? 0,
-              ),
-              lines: (lines ?? []).map((line) => ({
-                href: line.href,
-                name: line.name,
-                ...(line.recipe ? { slug: line.recipe.slug } : {}),
-              })),
-            },
-          }
-        : {}),
+      plans: plans.map((plan) => plan.slug),
+      ...(year !== undefined ? { planYear: year } : {}),
       ...(editor.signedIn
         ? {
             startPlanHref: groupPrefillHref({
@@ -437,9 +557,10 @@ export async function homepageRoute({
       recipeCount={recipeHead.total}
       serverDay={serverDay}
       ask={editor.ask}
-      curatorAsk={editor.curatorAsk}
-      tonight={tonight}
+      waiting={editor.waiting}
       feasts={feastViews}
+      plans={planViews}
+      datedPlans={datedPlans}
       names={names}
       thumbs={thumbs}
       cards={cards}

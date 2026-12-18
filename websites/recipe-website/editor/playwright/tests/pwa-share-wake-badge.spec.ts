@@ -295,9 +295,8 @@ test.describe("The installed app on a phone (65h)", () => {
       );
       await page.goto("/");
       await signIn(page);
-      const waiting = page
-        .getByTestId("home-curator")
-        .getByRole("link", { name: /^Waiting on you/ });
+      /* 66a: the link at the date line's end, without 65f's field. */
+      const waiting = page.getByTestId("home-waiting");
       await expect(waiting).toHaveText("Waiting on you (3)");
       await expect(waiting).toHaveAttribute("href", "/curator");
     } finally {

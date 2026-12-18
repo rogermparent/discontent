@@ -10,14 +10,39 @@ import {
 } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import type { FeastCourse } from "../../controller/homepageFeasts";
+import type { PlanEntry } from "../../controller/homepageDay";
+import { datedEntry } from "../../controller/homepagePlans";
 import {
   countdownLabel,
+  formatDayShort,
   nextOccurrence,
   parseDayKey,
 } from "../../util/holidays";
 import { DayLeaf } from "./DayLeaf";
 import { useHomeDay } from "./HomeDay";
 import { Monogram } from "./Monogram";
+
+/**
+ * A plan as the homepage draws it (66a): under its holiday, or as a dated
+ * entry of its own.
+ */
+export interface PlanView {
+  slug: string;
+  name: string;
+  /** "6 recipes", spelled out on the server. */
+  count: string;
+  /** The group's `date`, ms: whether it is a dated entry is the browser's call (`datedEntry`). */
+  date: number;
+  /** A day's start in UTC (`explicitShape`). */
+  shape?: boolean;
+  /** It has whole days (`day` rows), where its lines were read. */
+  wholeDay?: boolean;
+  /** Its day and its last day (a whole-day plan's), `YYYY-MM-DD`, UTC. */
+  start: string;
+  end: string;
+  /** Its lines, for the pictures; only where the page may show them. */
+  lines?: Array<{ href: string; name: string; slug?: string }>;
+}
 
 /** One dated holiday as the homepage draws it (the route's `feastViews`). */
 export interface FeastView {
@@ -29,13 +54,12 @@ export interface FeastView {
   cards: FeastCourse[];
   also: Array<Pick<FeastCourse, "slug" | "label" | "count">>;
   top: string[];
-  /** The newest plan filed under it, with its lines. */
-  plan?: {
-    slug: string;
-    name: string;
-    count: string;
-    lines: Array<{ href: string; name: string; slug?: string }>;
-  };
+  /**
+   * 66a: the plans filed under it, of the latest year any is in (Roger's
+   * rule), newest first; `planYear` is that year.
+   */
+  plans: string[];
+  planYear?: number;
   /** Editor only: `/group/new` filled in from the menu. */
   startPlanHref?: string;
   /** Editor only, with a model: `/curator` with the ask filled in. */
@@ -90,22 +114,87 @@ function CourseCard({
   );
 }
 
-/** "On the plan: Christmas Baking · 6 recipes". */
-function PlanLine({ plan }: { plan: NonNullable<FeastView["plan"]> }) {
+/**
+ * Whether a plan shows its day (66a review): a dated entry at render time
+ * (`datedEntry`) — a date set ahead, or a day plan not over — never the
+ * moment an undated plan was saved. Waits for the browser's day.
+ */
+function comingOrOn(
+  plan: PlanView,
+  today: string | undefined,
+  now: number | undefined,
+): boolean {
+  return today !== undefined && datedEntry(plan, now, parseDayKey(today));
+}
+
+/**
+ * A holiday's plans (66a, Roger's rule): "Plans", or "Plans from 2025"
+ * when the latest year any was made in isn't the reader's, then a row per
+ * plan, each a 44 px link with its name, how much is on it and, for one
+ * still to come or on now, its day.
+ */
+function PlanList({ feast, plans }: { feast: FeastView; plans: PlanView[] }) {
+  const page = useHomeDay();
+  if (plans.length === 0) return null;
+  const today = page?.known ? page.today : undefined;
+  const thisYear = page ? parseDayKey(page.today).year : undefined;
+  /* The year waits for the browser's day, as every date here does. */
+  const year =
+    page?.known && feast.planYear !== undefined && feast.planYear !== thisYear
+      ? feast.planYear
+      : undefined;
+  const id = `home-plans-${feast.slug}`;
   return (
-    <p className="text-sm">
-      <span className="text-muted-foreground">On the plan:</span>{" "}
-      <Link
-        href={`/group/${plan.slug}`}
-        className="inline-flex min-h-6 items-center font-semibold underline-offset-4 hover:underline"
+    <div className="flex min-w-0 flex-col" data-testid="feast-plans">
+      <p
+        id={id}
+        className="font-mono text-[0.6875rem] leading-4 font-medium tracking-[0.08em] text-muted-foreground uppercase"
       >
-        {plan.name}
-      </Link>{" "}
-      <span className="font-mono text-xs text-muted-foreground tabular-nums">
-        · {plan.count}
-      </span>
-    </p>
+        {plans.length === 1 ? "Plan" : "Plans"}
+        {year !== undefined && ` from ${year}`}
+      </p>
+      <ul aria-labelledby={id} className="flex flex-col">
+        {plans.map((plan) => (
+          <li key={plan.slug}>
+            <Link
+              href={`/group/${plan.slug}`}
+              className="group inline-flex min-h-11 max-w-full flex-row flex-wrap items-center gap-x-2 text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              data-testid="feast-plan"
+            >
+              <span className="font-semibold group-hover:underline group-hover:underline-offset-4">
+                {plan.name}
+              </span>
+              <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                · {plan.count}
+                {comingOrOn(plan, today, page?.now) && (
+                  <>
+                    {" · "}
+                    <time dateTime={plan.start}>
+                      {formatDayShort(parseDayKey(plan.start))}
+                    </time>
+                  </>
+                )}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
+}
+
+/** A plan's lines as a strip of pictures (the first six). */
+function planThumbs(
+  plan: PlanView,
+  page: ReturnType<typeof useHomeDay>,
+): Array<{ href: string; name: string; thumb: ReactNode }> {
+  return (plan.lines ?? []).slice(0, 6).map((line) => ({
+    href: line.href,
+    name: line.name,
+    thumb: (line.slug ? page?.thumbs[line.slug] : undefined) ?? (
+      <Monogram label={line.name} small />
+    ),
+  }));
 }
 
 /** A strip of small pictures, each a link named for its recipe. */
@@ -143,10 +232,12 @@ function NextUp({
   feast,
   days,
   picks,
+  plans,
 }: {
   feast: FeastView;
   days: number;
   picks: Map<string, string | undefined>;
+  plans: PlanView[];
 }) {
   const page = useHomeDay();
   const today = page ? parseDayKey(page.today) : undefined;
@@ -229,13 +320,8 @@ function NextUp({
       <Button asChild variant="outline" className="sm:hidden">
         <Link href={menuHref(feast.slug)}>Open the whole menu</Link>
       </Button>
-      {feast.plan ? (
-        <div className="flex flex-row flex-wrap items-center gap-3">
-          <PlanLine plan={feast.plan} />
-          <Button asChild variant="outline" size="sm">
-            <Link href={`/group/${feast.plan.slug}`}>Open the plan</Link>
-          </Button>
-        </div>
+      {plans.length > 0 ? (
+        <PlanList feast={feast} plans={plans} />
       ) : feast.startPlanHref ? (
         <div
           className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 text-card-foreground sm:flex-row sm:flex-wrap sm:items-center"
@@ -268,40 +354,36 @@ function NextUp({
   );
 }
 
-/** One of the holidays after the next: its plan, else a few of its dishes. */
+/** One of the holidays after the next: its plans, else a few of its dishes. */
 function ThenCard({
   feast,
   days,
   picks,
+  plans,
   showShopping,
 }: {
   feast: FeastView;
   days: number;
   picks: string[];
+  plans: PlanView[];
   showShopping: boolean;
 }) {
   const page = useHomeDay();
   const today = page ? parseDayKey(page.today) : undefined;
   const date =
     page?.known && today ? nextOccurrence(feast.rule, today) : undefined;
-  const thumb = (slug: string, name: string) =>
-    page?.thumbs[slug] ?? <Monogram label={name} small />;
-  const planThumbs = (feast.plan?.lines ?? []).slice(0, 6).map((line) => ({
-    href: line.href,
-    name: line.name,
-    thumb: line.slug ? (
-      thumb(line.slug, line.name)
-    ) : (
-      <Monogram label={line.name} small />
-    ),
-  }));
   const pickThumbs = picks.map((slug) => {
     const name = page?.names[slug] ?? slug;
-    return { href: `/recipe/${slug}`, name, thumb: thumb(slug, name) };
+    return {
+      href: `/recipe/${slug}`,
+      name,
+      thumb: page?.thumbs[slug] ?? <Monogram label={name} small />,
+    };
   });
+  const [lead] = plans;
   return (
     <li
-      className="flex min-w-0 flex-col gap-3.5 rounded-xl border border-border bg-card p-[1.125rem] text-card-foreground"
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-[1.125rem] text-card-foreground"
       data-testid="then-feast"
     >
       <div className="flex flex-row items-center gap-3.5">
@@ -321,17 +403,16 @@ function ThenCard({
           </p>
         </div>
       </div>
-      {feast.plan ? (
+      {lead ? (
         <>
-          <PlanLine plan={feast.plan} />
-          <Thumbs label={`On ${feast.plan.name}`} items={planThumbs} />
+          <PlanList feast={feast} plans={plans} />
+          <Thumbs label={`On ${lead.name}`} items={planThumbs(lead, page)} />
           <div className="mt-auto flex flex-row flex-wrap gap-2">
-            <Button asChild variant="outline" size="sm">
-              <Link href={`/group/${feast.plan.slug}`}>Open the plan</Link>
-            </Button>
-            {showShopping && (
+            {/* One plan: its shopping list. Several: each plan's page has
+                its own, and a button here couldn't say which. */}
+            {showShopping && plans.length === 1 && (
               <Button asChild variant="outline" size="sm">
-                <Link href={`/group/${feast.plan.slug}#plan-shopping-heading`}>
+                <Link href={`/group/${lead.slug}#plan-shopping-heading`}>
                   <ShoppingCartIcon aria-hidden />
                   Put it on the shopping list
                 </Link>
@@ -357,41 +438,144 @@ function ThenCard({
 }
 
 /**
- * The holidays on the homepage (48e, canvas B): **Next up** — the next
- * holiday as its menu by course, each course a card with its count and its
- * lead dish (`homepageFeasts`: pins, then the dishes its description names,
- * so Thanksgiving leads with the turkey, the stuffing and a pie), its plan or
- * (editor only) a prompt to start one — then **Then**: the two after it, a
- * plan where one is filed under the holiday (Christmas Baking), else a few
- * of its dishes; and "After that".
+ * A dated plan as its own entry (66a), dressed as a holiday's card so the
+ * list reads as one calendar: its day as the leaf, "Plan" where a holiday
+ * has none, its name (→ the plan), the countdown — "on now" while a
+ * whole-day plan runs — how much is on it, and its lines' pictures.
+ */
+function PlanCard({ entry, plan }: { entry: PlanEntry; plan: PlanView }) {
+  const page = useHomeDay();
+  const start = page?.known ? parseDayKey(plan.start) : undefined;
+  const id = `home-plan-${plan.slug}`;
+  return (
+    <li
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-[1.125rem] text-card-foreground"
+      data-testid="dated-plan"
+      data-plan={plan.slug}
+    >
+      <div className="flex flex-row items-center gap-3.5">
+        <DayLeaf day={start} />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="font-mono text-[0.6875rem] leading-4 font-medium tracking-[0.08em] text-muted-foreground uppercase">
+            Plan
+          </p>
+          <h3 className="flex flex-row flex-wrap items-baseline gap-x-2.5">
+            <Link
+              id={id}
+              href={`/group/${plan.slug}`}
+              className="font-display text-xl leading-tight font-semibold tracking-tight underline-offset-4 hover:underline"
+            >
+              {plan.name}
+            </Link>
+            {page?.known && (
+              <span
+                className="font-mono text-sm whitespace-nowrap text-primary tabular-nums"
+                data-testid="plan-countdown"
+              >
+                {entry.running ? "on now" : countdownLabel(entry.days)}
+              </span>
+            )}
+          </h3>
+          <p className="font-mono text-xs text-muted-foreground tabular-nums">
+            {plan.count}
+          </p>
+        </div>
+      </div>
+      <Thumbs label={`On ${plan.name}`} items={planThumbs(plan, page)} />
+    </li>
+  );
+}
+
+/**
+ * The holidays on the homepage (48e, canvas B), with the plans (66a, Roger
+ * 2026-12-18) — one calendar, soonest first:
  *
- * A client island: which holiday is next is the reader's day's
- * (`homepageDay`). Nothing renders when no holiday is within 180 days, or the
- * site has none.
+ * - dated plans that come before the next holiday, each its own card;
+ * - **Next up** — the next holiday as its menu by course, each course a card
+ *   with its count and its lead dish (`homepageFeasts`), its plans (the
+ *   latest year's, a dated one first with its day) or (editor only) a
+ *   prompt to start one;
+ * - **Then**: the two holidays after it — their plans, else a few of their
+ *   dishes — and the dated plans among them, by date; and "After that".
+ *
+ * A client island: which holiday is next, and which plans are still to
+ * come, is the reader's day's (`homepageDay`). Nothing renders when no
+ * holiday is within 180 days and no plan is dated, or the site has neither.
  */
 export function Feasts({
   feasts,
+  plans,
   showShopping = false,
 }: {
   feasts: FeastView[];
+  /** Every plan the page may show, by slug. */
+  plans: Record<string, PlanView>;
   showShopping?: boolean;
 }) {
   const page = useHomeDay();
-  if (!page?.day.next) return null;
+  if (!page) return null;
+  const { day } = page;
   const bySlug = new Map(feasts.map((feast) => [feast.slug, feast]));
-  const next = bySlug.get(page.day.next.slug);
-  if (!next) return null;
+  const plansOf = (slugs: string[]) =>
+    slugs.flatMap((slug) => (plans[slug] ? [plans[slug]] : []));
+  const next = day.next && bySlug.get(day.next.slug);
   const picks = new Map(
-    page.day.next.cards.map((card) => [card.slug, card.pick]),
+    (day.next?.cards ?? []).map((card) => [card.slug, card.pick]),
   );
-  const then = page.day.then.flatMap((row) => {
-    const feast = bySlug.get(row.slug);
-    return feast ? [{ ...row, feast }] : [];
+  const before = day.before.flatMap((entry) =>
+    plans[entry.slug] ? [{ entry, plan: plans[entry.slug] }] : [],
+  );
+  const then = day.then.flatMap((entry) => {
+    if (entry.kind === "plan") {
+      const plan = plans[entry.slug];
+      return plan
+        ? [
+            {
+              key: `plan-${entry.slug}`,
+              node: <PlanCard entry={entry} plan={plan} />,
+            },
+          ]
+        : [];
+    }
+    const feast = bySlug.get(entry.slug);
+    return feast
+      ? [
+          {
+            key: `holiday-${entry.slug}`,
+            node: (
+              <ThenCard
+                feast={feast}
+                days={entry.days}
+                picks={entry.picks}
+                plans={plansOf(entry.plans)}
+                showShopping={showShopping}
+              />
+            ),
+          },
+        ]
+      : [];
   });
-  const after = page.day.after && bySlug.get(page.day.after.slug);
+  const after = day.after && bySlug.get(day.after.slug);
   return (
     <>
-      <NextUp feast={next} days={page.day.next.days} picks={picks} />
+      {before.length > 0 && (
+        <ul
+          aria-label="Plans coming up"
+          className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5"
+        >
+          {before.map(({ entry, plan }) => (
+            <PlanCard key={plan.slug} entry={entry} plan={plan} />
+          ))}
+        </ul>
+      )}
+      {next && day.next && (
+        <NextUp
+          feast={next}
+          days={day.next.days}
+          picks={picks}
+          plans={plansOf(day.next.plans)}
+        />
+      )}
       {then.length > 0 && (
         <section aria-labelledby="home-then" className="flex flex-col gap-4">
           <div className="flex flex-row flex-wrap items-baseline justify-between gap-x-4">
@@ -403,23 +587,17 @@ export function Feasts({
             </h2>
             <Link
               href="/holidays"
-              className="text-sm text-primary underline-offset-4 hover:underline"
+              className="inline-flex min-h-11 items-center text-sm text-primary underline-offset-4 hover:underline"
             >
               All holidays
             </Link>
           </div>
-          <ul className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-5">
-            {then.map((row) => (
-              <ThenCard
-                key={row.slug}
-                feast={row.feast}
-                days={row.days}
-                picks={row.picks}
-                showShopping={showShopping}
-              />
+          <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5">
+            {then.map(({ key, node }) => (
+              <Fragment key={key}>{node}</Fragment>
             ))}
           </ul>
-          {after && page.day.after && page.known && (
+          {after && day.after && page.known && (
             <p className="font-mono text-xs text-muted-foreground tabular-nums">
               After that:{" "}
               <Link
@@ -428,7 +606,7 @@ export function Feasts({
               >
                 {after.label}
               </Link>
-              , {countdownLabel(page.day.after.days)} · {after.counts}
+              , {countdownLabel(day.after.days)} · {after.counts}
             </p>
           )}
         </section>

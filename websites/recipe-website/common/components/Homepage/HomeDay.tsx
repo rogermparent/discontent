@@ -1,12 +1,19 @@
 "use client";
 
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import {
   homepageDay,
   type DayFeast,
   type HomepageDay,
 } from "../../controller/homepageDay";
 import type { ShownFeature } from "../../controller/homepageComingUp";
+import type { DayPlan } from "../../controller/homepagePlans";
 import { parseDayKey } from "../../util/holidays";
 import { useToday } from "./useToday";
 
@@ -20,9 +27,14 @@ export interface HomeDayValue {
    * it, so the static export never prints a number from its build day.
    */
   known: boolean;
+  /**
+   * 66a review: the render time in the browser, ms (none on the server's
+   * first render): a plan dated ahead of it by hand is dated (`datedEntry`).
+   */
+  now?: number;
   /** Small pictures by recipe slug, rendered on the server. */
   thumbs: Record<string, ReactNode>;
-  /** Larger pictures (course cards, the warm drink), by recipe slug. */
+  /** Larger pictures (the course cards), by recipe slug. */
   cards: Record<string, ReactNode>;
   /** Recipe names by slug, for the holidays' recipes. */
   names: Record<string, string>;
@@ -30,18 +42,28 @@ export interface HomeDayValue {
 
 const HomeDayContext = createContext<HomeDayValue | null>(null);
 
+/*
+ * The page's render time, read once per page load (a stable snapshot, as
+ * `useSyncExternalStore` asks): the server's render has none, so hydration
+ * matches and the browser's takes over right after.
+ */
+let loadedAt: number | undefined;
+const noSubscribe = () => () => {};
+function renderTime(): number {
+  loadedAt ??= Date.now();
+  return loadedAt;
+}
+
 /**
- * The homepage's day (48e, `homepageDay`): Tonight's turn, the next holiday
- * and the ones after it, and which recipe shows where — a recipe once on the
+ * The homepage's day (48e, `homepageDay`): the next holiday and the ones
+ * after it, the dated plans among them (66a), and which recipe shows where — a recipe once on the
  * page. Worked out once here on the browser's day (the server's for the
  * first render, as everywhere on the page), so the islands cannot disagree.
  */
 export function HomeDayProvider({
   serverDay,
-  quick,
-  warm,
-  warmHolidays,
   feasts,
+  plans,
   featured,
   featuredLimit,
   planGroup,
@@ -53,10 +75,9 @@ export function HomeDayProvider({
   children,
 }: {
   serverDay: string;
-  quick: string[];
-  warm: string[];
-  warmHolidays: Array<{ slug: string; rule: string }>;
   feasts: DayFeast[];
+  /** 66a: the dated plans' spans and holidays. */
+  plans: DayPlan[];
   featured: ShownFeature[];
   featuredLimit: number;
   planGroup?: string;
@@ -69,14 +90,18 @@ export function HomeDayProvider({
 }) {
   const browserDay = useToday(null);
   const today = browserDay ?? serverDay;
+  const now = useSyncExternalStore<number | undefined>(
+    noSubscribe,
+    renderTime,
+    () => undefined,
+  );
   const day = useMemo(
     () =>
       homepageDay({
         today: parseDayKey(today),
-        quick,
-        warm,
-        warmHolidays,
+        ...(now !== undefined ? { now } : {}),
         feasts,
+        plans,
         featured,
         featuredLimit,
         ...(planGroup ? { planGroup } : {}),
@@ -85,10 +110,9 @@ export function HomeDayProvider({
       }),
     [
       today,
-      quick,
-      warm,
-      warmHolidays,
+      now,
       feasts,
+      plans,
       featured,
       featuredLimit,
       planGroup,
@@ -101,11 +125,12 @@ export function HomeDayProvider({
       day,
       today,
       known: browserDay !== null,
+      ...(now !== undefined ? { now } : {}),
       thumbs,
       cards,
       names,
     }),
-    [day, today, browserDay, thumbs, cards, names],
+    [day, today, browserDay, now, thumbs, cards, names],
   );
   return (
     <HomeDayContext.Provider value={value}>{children}</HomeDayContext.Provider>

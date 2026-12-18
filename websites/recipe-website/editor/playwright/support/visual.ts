@@ -29,9 +29,9 @@ async function waitForReady(page: Page): Promise<void> {
 
 /**
  * The day the homepage baselines were drawn: Wednesday 18 November 2026,
- * noon. Since 48e the homepage reads the browser's day (Tonight says "the
- * weekend" on Friday and Saturday, and the date line's width follows the
- * day's name), so a homepage snapshot pins the browser's clock to it with
+ * noon. Since 48e the homepage reads the browser's day (the date line's
+ * width follows the day's name; until 66a Tonight also said "the weekend"
+ * on Friday and Saturday), so a homepage snapshot pins the browser's clock to it with
  * `page.clock.setFixedTime(BASELINE_DAY)` before the first `goto`, or CI
  * fails every Friday and Saturday (found 2026-11-20).
  */

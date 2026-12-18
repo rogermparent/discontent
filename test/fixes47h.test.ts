@@ -372,12 +372,10 @@ describe("the homepage shows a recipe once (rows 12, 13)", () => {
       top: ["pie", "cookies", "rolls", "fudge", "nog", "stollen"],
     },
   ];
-  const none = { quick: [], warm: [], warmHolidays: [] };
 
   it("lets the earliest section keep a recipe, and the next one fill in", () => {
     const shown = homepageDay({
       today,
-      ...none,
       feasts,
       featured: [
         { key: "0-recipe-fudge", recipe: "fudge" },
@@ -409,7 +407,6 @@ describe("the homepage shows a recipe once (rows 12, 13)", () => {
   it("drops a past holiday's feature and the plan above, keeping dangling slots", () => {
     const shown = homepageDay({
       today,
-      ...none,
       feasts,
       featured: [
         { key: "0-term-halloween", holiday: "halloween" },
@@ -432,7 +429,6 @@ describe("the homepage shows a recipe once (rows 12, 13)", () => {
   it("shows the newest anyway when every candidate is above", () => {
     const shown = homepageDay({
       today,
-      ...none,
       feasts,
       featured: [],
       featuredLimit: 6,

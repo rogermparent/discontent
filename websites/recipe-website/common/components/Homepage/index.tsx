@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { GroupListEntry } from "../../controller/groupPaginationConfig";
 import type { HomepageFacet } from "../../controller/homepageFacets";
 import type { HomepageIntent } from "../../controller/homepageIntents";
-import type { TonightCandidates } from "../../controller/homepageTonight";
+import type { DayPlan } from "../../controller/homepagePlans";
 import type { FreshBatch, FreshCuisine } from "../../controller/homepageFresh";
 import {
   PageMain,
@@ -11,33 +11,33 @@ import {
 import { BrowseChips } from "./BrowseChips";
 import { BrowseTerms } from "./BrowseTerms";
 import { featuredRows, type FeaturedStripEntry } from "./FeaturedPanel";
-import { Feasts, type FeastView } from "./Feasts";
+import { Feasts, type FeastView, type PlanView } from "./Feasts";
 import { HomeDayProvider } from "./HomeDay";
 import { HomeIntro } from "./HomeIntro";
 import { HomeRail } from "./HomeRail";
-import { MakeTile } from "./MakeTile";
 import { NewInCollection, type NewRecipe } from "./NewInCollection";
 import { PlanPanel, type PlanLine } from "./PlanPanel";
-import { Tonight } from "./Tonight";
 
 /**
- * The homepage — canvas B, "Tonight, then the next feast" (48e;
- * `agent-epic-48.md`). The page answers two questions in order, what's for
- * dinner tonight and what am I getting ready for, then shows what's new:
+ * The homepage — canvas B (48e; `agent-epic-48.md`), quieter since 66a
+ * (Roger, 2026-12-18: "a bit busy above the fold"): Tonight and the Make
+ * tile left for the Suggestions page, and the band goes straight to what
+ * you are getting ready for, then shows what's new:
  *
  * - **The band:** the date and the days to the next holiday, "What are you
  *   making?", the search field (with Ask for a signed-in editor with a
- *   model) and the intents as `tag:` chips.
- * - **Tonight:** a quick dinner, What can I make from the reader's list,
- *   and something warm to drink in the warm season.
- * - **Next up:** the next holiday as its menu by course; **Then:** the two
- *   after it, a plan where one is filed under the holiday.
+ *   model) and the intents as `tag:` chips; for the editor, "Waiting on
+ *   you (N)" beside the date.
+ * - **The calendar:** dated plans and holidays in date order — **Next up**
+ *   the next holiday as its menu by course; **Then** the two after it and
+ *   the dated plans among them. Each holiday lists its plans of the latest
+ *   year (66a, Roger's rule).
  * - **New in the collection** by batch and cuisine, beside **On the plan**
  *   and **Featured**; then **Browse** as one index line.
  *
  * On a phone it is one column in the same order. Every value arrives as a
  * prop — the route does all the reading — and what depends on the reader's
- * day (the date, tonight's turn, the next holiday, which recipe shows where)
+ * day (the date, the next holiday, the plans to come, which recipe shows where)
  * is worked out in the browser (`HomeDayProvider`), so both apps render the
  * same page and the static export never shows a build day's answer.
  */
@@ -46,9 +46,10 @@ export default function Homepage({
   recipeCount,
   serverDay,
   ask,
-  curatorAsk,
-  tonight,
+  waiting,
   feasts,
+  plans,
+  datedPlans,
   names,
   thumbs,
   cards,
@@ -72,17 +73,20 @@ export default function Homepage({
   /** Editor only: the search field with Ask (`HomeAsk`). */
   ask?: (field: ReactNode) => ReactNode;
   /**
-   * Editor only (65f): "Ask the curator", above the band — the editor's
-   * way in for Roger, who starts most visits there.
+   * Editor only (66a): "Waiting on you (N)", beside the date — what is left
+   * of 65f's "Ask the curator" field, whose job the search bar's Ask took.
    */
-  curatorAsk?: ReactNode;
-  tonight: TonightCandidates;
+  waiting?: ReactNode;
   feasts: FeastView[];
+  /** 66a: every plan the page may show, by slug. */
+  plans: Record<string, PlanView>;
+  /** 66a: the dated plans' spans and holidays, for the day to place. */
+  datedPlans: DayPlan[];
   /** Recipe names by slug, for the holidays' recipes. */
   names: Record<string, string>;
   /** Small pictures by recipe slug, rendered on the server. */
   thumbs: Record<string, ReactNode>;
-  /** Larger pictures (course cards, the warm drink), by recipe slug. */
+  /** Larger pictures (the course cards), by recipe slug. */
   cards: Record<string, ReactNode>;
   /** Features, newest first (22g): enough that `featuredLimit` remain. */
   featured: FeaturedStripEntry[];
@@ -113,6 +117,7 @@ export default function Homepage({
       intents={intents}
       recipeCount={recipeCount}
       ask={ask}
+      waiting={waiting}
       holidayLabels={holidayLabels}
     />
   );
@@ -124,9 +129,6 @@ export default function Homepage({
       >
         <HomeDayProvider
           serverDay={serverDay}
-          quick={tonight.quick.map((recipe) => recipe.slug)}
-          warm={tonight.warm.map((recipe) => recipe.slug)}
-          warmHolidays={tonight.warmHolidays}
           feasts={feasts.map((feast) => ({
             slug: feast.slug,
             rule: feast.rule,
@@ -135,8 +137,9 @@ export default function Homepage({
               picks: card.picks,
             })),
             top: feast.top,
-            ...(feast.plan ? { plan: feast.plan.slug } : {}),
+            plans: feast.plans,
           }))}
+          plans={datedPlans}
           featured={rows.map(({ key, holiday, recipe, group, dangling }) => ({
             key,
             ...(holiday ? { holiday } : {}),
@@ -153,20 +156,8 @@ export default function Homepage({
           names={names}
         >
           <div className="flex flex-col gap-10 lg:gap-12">
-            {curatorAsk ? (
-              <div className="flex flex-col gap-6">
-                {curatorAsk}
-                {intro}
-              </div>
-            ) : (
-              intro
-            )}
-            <Tonight
-              quick={tonight.quick}
-              warm={tonight.warm}
-              make={<MakeTile />}
-            />
-            <Feasts feasts={feasts} showShopping={showShopping} />
+            {intro}
+            <Feasts feasts={feasts} plans={plans} showShopping={showShopping} />
             <div className="flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start lg:gap-10">
               <NewInCollection
                 recipes={recipes}

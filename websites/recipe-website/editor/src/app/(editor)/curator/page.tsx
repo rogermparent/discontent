@@ -10,6 +10,7 @@ import {
   withCostRanges,
 } from "recipe-editor/controller/agent/curator";
 import { AGENT_PROMPT_MAX } from "recipe-editor/controller/agent/follow";
+import { isAgentIntent } from "recipe-editor/controller/agent/intents/guess";
 import { DEFAULT_AGENT_BUDGETS } from "recipe-editor/controller/agent/loop";
 import {
   addToShoppingList,
@@ -40,8 +41,10 @@ function param(value: string | string[] | undefined): string | undefined {
  * as the route refuses a run (Ec9).
  *
  * `?run=<id>` opens a run (linkable; Back goes back), `?prompt=` fills the
- * ask without starting it — ⌘K's hand-off (Ed6) — and `?show=review` opens
- * the runs list on those waiting for review (48b, ⌘K's count).
+ * ask without starting it — ⌘K's hand-off (Ed6) — with `?intent=` picking
+ * its intent (66a: the guess the hand-off made; the person can change it),
+ * and `?show=review` opens the runs list on those waiting for review (48b,
+ * ⌘K's count).
  */
 export default async function CuratorPage({
   searchParams,
@@ -65,6 +68,7 @@ export default async function CuratorPage({
   ]);
   const run = param(query.run);
   const prompt = param(query.prompt);
+  const intent = param(query.intent);
   const show = param(query.show);
   return (
     <PageMain>
@@ -74,6 +78,9 @@ export default async function CuratorPage({
           runs={runs}
           {...(run ? { run } : {})}
           {...(prompt ? { prompt: prompt.slice(0, AGENT_PROMPT_MAX) } : {})}
+          {...(prompt && isAgentIntent(intent) && intent !== "any"
+            ? { promptIntent: intent }
+            : {})}
           {...(show === "review" || show === "changed" ? { filter: show } : {})}
           maxPrompt={AGENT_PROMPT_MAX}
           maxTurns={DEFAULT_AGENT_BUDGETS.maxTurns}

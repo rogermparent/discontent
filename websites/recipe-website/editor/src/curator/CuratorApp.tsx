@@ -312,7 +312,8 @@ function AskPanel({
  * what each holds for review. With a run open the ask moves to the side
  * column, above the runs. `run` and `prompt` are the URL's (`?run=`,
  * `?prompt=`): a run opens from a link and Back goes back; ⌘K fills
- * `prompt` without starting it (Ed6). `filter` (`?show=review`) opens the
+ * `prompt` without starting it (Ed6), and since 66a `promptIntent`
+ * (`?intent=`) picks the intent its hand-off guessed. `filter` (`?show=review`) opens the
  * runs list on those waiting for review (⌘K's count).
  */
 export function CuratorApp({
@@ -320,6 +321,7 @@ export function CuratorApp({
   runs,
   run,
   prompt,
+  promptIntent,
   filter,
   maxPrompt,
   maxTurns,
@@ -329,6 +331,8 @@ export function CuratorApp({
   runs: CuratorRunRow[];
   run?: string;
   prompt?: string;
+  /** 66a: the intent the hand-off guessed for `prompt` (`?intent=`). */
+  promptIntent?: AgentIntent;
   filter?: RunFilter;
   maxPrompt: number;
   maxTurns: number;
@@ -346,7 +350,14 @@ export function CuratorApp({
     setup.models?.[0]?.id,
   );
   /* 51d (D1): the intent picked for the next ask; none, the guess (`auto`). */
-  const [intent, setIntent] = useState<AgentIntent>();
+  const [intent, setIntent] = useState<AgentIntent | undefined>();
+  /* 66a review: the hand-off's guess (`?intent=`) is pressed only while
+   * the ask is the one handed off; edited, the guess is the page's again. */
+  const [handed, setHanded] = useState(
+    prompt && promptIntent ? { prompt, intent: promptIntent } : undefined,
+  );
+  const picked =
+    intent ?? (handed && draft === handed.prompt ? handed.intent : undefined);
   const [reasking, setReasking] = useState(false);
   const [reaskError, setReaskError] = useState<string>();
   const [following, setFollowing] = useState(false);
@@ -364,7 +375,11 @@ export function CuratorApp({
   const [seenPrompt, setSeenPrompt] = useState(prompt);
   if (prompt !== seenPrompt) {
     setSeenPrompt(prompt);
-    if (prompt) setDraft(prompt);
+    if (prompt) {
+      setDraft(prompt);
+      setIntent(undefined);
+      setHanded(promptIntent ? { prompt, intent: promptIntent } : undefined);
+    }
   }
 
   const poll = useAgentRun(run, { carryFrom });
@@ -393,7 +408,7 @@ export function CuratorApp({
       ...((setup.models?.length ?? 0) > 1 && model ? { model } : {}),
       /* 51d: the pick, else the guess: `auto`, so the server's rules (the
        * same `guess.ts`) or its model decide, never a second copy here. */
-      intent: intent ?? "auto",
+      intent: picked ?? "auto",
     });
     setStarting(false);
     if ("error" in answer) {
@@ -559,9 +574,12 @@ export function CuratorApp({
       maxPrompt={maxPrompt}
       inputRef={inputRef}
       compact={compact}
-      intent={intent}
+      intent={picked}
       onPickIntent={setIntent}
-      onUseGuess={() => setIntent(undefined)}
+      onUseGuess={() => {
+        setIntent(undefined);
+        setHanded(undefined);
+      }}
     />
   );
   const waiting = runs.filter((row) => row.review > 0).length;
