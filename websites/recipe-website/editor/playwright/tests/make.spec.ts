@@ -972,7 +972,13 @@ test.describe("What can I make? — your saved inventory", () => {
     page,
     browser,
   }) => {
-    const staples = (on: Page) => on.getByTestId("staples");
+    /* The panel on show (66t2). Twice on production runs with two workers
+     * to a runner, the page briefly held a second, hidden copy of the Make
+     * page (its list still "Loading recipes…", the count one behind) beside
+     * the one on show, and the strict locator met both — as `/search` can
+     * (helpers' `searchFor`, 46b). */
+    const staples = (on: Page) =>
+      on.getByTestId("staples").filter({ visible: true });
     await signInToMake(page);
     await staples(page).locator("summary").click();
     await staples(page)

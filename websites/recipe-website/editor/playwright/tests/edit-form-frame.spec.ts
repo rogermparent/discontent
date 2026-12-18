@@ -123,9 +123,13 @@ test.describe("Edit form B: the frame (43e1)", () => {
     );
     await expect(page.getByTestId("duplicate-flag")).toHaveCount(0);
     /* Canvas B-desktop: the receipt, the rail and the sections. The
-     * import's elapsed time differs run to run. */
+     * import's elapsed time differs run to run, and the source field holds
+     * the page's address, on this worker's own port (66t2, `workers.ts`). */
     await snapshotPage(page, "new-recipe-imported.png", {
-      mask: [page.getByTestId("import-progress").locator(".tabular-nums")],
+      mask: [
+        page.getByTestId("import-progress").locator(".tabular-nums"),
+        page.locator("#recipe-form-source-url"),
+      ],
     });
     await page
       .getByRole("button", { name: "Create recipe", exact: true })
