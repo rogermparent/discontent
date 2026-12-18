@@ -110,16 +110,21 @@ export function queuedPollDelay(failures: number): number {
 }
 
 /**
- * 67r: a queued Import (62k) that ended — the count of queued calls went
- * down — may have written a recipe: the tab's search documents are read
- * again if it did (`refreshContent`), so ⌘K finds it without a reload.
+ * 67r: a queued Import (62k) that ended — a call queued at the last read
+ * and not at this one — may have written a recipe: the tab's search
+ * documents are read again if it did (`refreshContent`), so ⌘K finds it
+ * without a reload. By the calls' ids, not their count: one landing as
+ * another is queued leaves the count where it was.
  */
-export function useRefreshWhenQueuedEnds(queuedCount: number): void {
-  const before = useRef(queuedCount);
+export function useRefreshWhenQueuedEnds(queuedIds: readonly string[]): void {
+  const key = [...queuedIds].sort().join("\n");
+  const before = useRef(key);
   useEffect(() => {
-    if (queuedCount < before.current) void refreshContent();
-    before.current = queuedCount;
-  }, [queuedCount]);
+    const now = new Set(key ? key.split("\n") : []);
+    const was = before.current ? before.current.split("\n") : [];
+    before.current = key;
+    if (was.some((id) => !now.has(id))) void refreshContent();
+  }, [key]);
 }
 
 /**
@@ -174,7 +179,9 @@ export function useReview(
   const shown = state && state.id === id ? state.review : undefined;
   const queued = shown?.calls.some((call) => call.state === "queued") ?? false;
   useRefreshWhenQueuedEnds(
-    shown?.calls.filter((call) => call.state === "queued").length ?? 0,
+    shown?.calls
+      .filter((call) => call.state === "queued")
+      .map((call) => `${call.job}:${call.id}`) ?? [],
   );
   useEffect(() => {
     if (!id || !enabled || !queued) return;

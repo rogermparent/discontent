@@ -7,7 +7,7 @@
 // git repository (the curation harness of `curation.test.ts`).
 
 import { execFileSync } from "child_process";
-import { mkdtemp, pathExists, rm } from "fs-extra";
+import { chmod, mkdtemp, pathExists, rm } from "fs-extra";
 import { createRequire } from "module";
 import { tmpdir } from "os";
 import { dirname, join } from "path";
@@ -15,13 +15,18 @@ import { fileURLToPath } from "url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  formatContentStamps,
   indexEnvironmentPaths,
-  readContentStamp,
+  readContentStamps,
 } from "@discontent/cms/lmdb/contentStamp";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
-import { currentContentVersion } from "../websites/recipe-website/editor/controller/contentVersion";
+import {
+  currentContentStamps,
+  currentContentVersion,
+} from "../websites/recipe-website/editor/controller/contentVersion";
+import { parseContentStamps } from "../websites/recipe-website/common/context/contentFreshness";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 import * as groups from "../websites/recipe-website/editor/controller/curation/groups";
 import {
@@ -74,10 +79,20 @@ describe("the content stamp (67r)", () => {
 
   it("reads an empty content directory without creating an index", async () => {
     const empty = stamp();
-    expect(empty).toMatch(/^[0-9a-f]{16}$/);
+    expect(empty).toMatch(
+      /^recipes:[0-9a-f]{12},featured-recipes:[0-9a-f]{12},pages:[0-9a-f]{12},groups:[0-9a-f]{12},tag-terms:[0-9a-f]{12}$/,
+    );
     expect(stamp()).toBe(empty);
     /* F30: a reader never materialises an environment. */
-    expect(readContentStamp(recipeContentTypes, contentDirectory)).toBe(empty);
+    expect(
+      formatContentStamps(
+        readContentStamps(recipeContentTypes, contentDirectory),
+      ),
+    ).toBe(empty);
+    /* The browser reads the header form back. */
+    expect(parseContentStamps(empty)).toEqual(
+      currentContentStamps(contentDirectory),
+    );
     expect(await pathExists(join(contentDirectory, "recipes/index"))).toBe(
       false,
     );
@@ -134,6 +149,41 @@ describe("the content stamp (67r)", () => {
     await reindex(ctx);
     moved("reindex");
   });
+
+  it("moves only the written type's stamp: a group write leaves recipes alone", async () => {
+    await createRecipe(ctx, { name: "Pain de Mie" });
+    const before = currentContentStamps(contentDirectory);
+    await groups.createGroup(ctx, {
+      name: "Weekend Bakes",
+      kind: "meal-plan",
+      items: ["pain-de-mie"],
+    });
+    const after = currentContentStamps(contentDirectory);
+    expect(after.groups).not.toBe(before.groups);
+    expect(after.recipes).toBe(before.recipes);
+    expect(after["tag-terms"]).toBe(before["tag-terms"]);
+
+    await createTerm(ctx, { label: "Breads" });
+    const termed = currentContentStamps(contentDirectory);
+    expect(termed["tag-terms"]).not.toBe(after["tag-terms"]);
+    expect(termed.recipes).toBe(after.recipes);
+  });
+
+  /* Root reads a mode-000 file, so the refusal needs another user. */
+  it.skipIf(process.getuid?.() === 0)(
+    "reads a missing index as absent but throws on any other failure",
+    async () => {
+      await createRecipe(ctx, { name: "Small Loaf" });
+      await closeCachedEnvironments();
+      const data = join(contentDirectory, "recipes/index/data.mdb");
+      await chmod(data, 0o000);
+      try {
+        expect(() => stamp()).toThrow();
+      } finally {
+        await chmod(data, 0o644);
+      }
+    },
+  );
 
   it("moves when another process writes the same index (the CLI, a sync)", async () => {
     await createRecipe(ctx, { name: "Small Loaf" });

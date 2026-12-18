@@ -1,3 +1,4 @@
+import { versionedJson } from "recipe-editor/controller/contentVersion";
 import { readTermDescriptions } from "recipe-website-common/controller/data/readTermDescriptions";
 
 /**
@@ -8,5 +9,6 @@ import { readTermDescriptions } from "recipe-website-common/controller/data/read
  * `readTermDescriptions`.
  */
 export async function GET() {
-  return Response.json(await readTermDescriptions());
+  /* 67r: uncached, so it is as fresh as the content version it carries. */
+  return versionedJson(() => readTermDescriptions({ uncached: true }));
 }

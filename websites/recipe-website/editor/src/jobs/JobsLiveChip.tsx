@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { LiveJobCounts } from "recipe-editor/controller/jobs/views";
+import { refreshContent } from "recipe-website-common/context/contentFreshness";
 
 /** How often the chip reads while something runs, and while all is idle. */
 export const LIVE_CHIP_POLL_MS = 5_000;
@@ -39,8 +40,13 @@ function emit(next: ChipCounts) {
   ) {
     return;
   }
+  /* 67r: a job ended (an import, a queued curator Import, a batch link, a
+   * reindex or sync), wherever it was started — the page that started it
+   * may be gone: the tab's search documents are read again if it wrote. */
+  const ended = next.running + next.queued < counts.running + counts.queued;
   counts = next;
   for (const listener of listeners) listener();
+  if (ended) void refreshContent();
 }
 
 function schedule(mine: number, ms: number) {

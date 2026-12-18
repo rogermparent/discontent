@@ -1,3 +1,4 @@
+import { versionedJson } from "recipe-editor/controller/contentVersion";
 import { getSearchCorpus } from "recipe-website-common/controller/data/read";
 
 /**
@@ -17,8 +18,9 @@ import { getSearchCorpus } from "recipe-website-common/controller/data/read";
  * environment cache. See that function.
  */
 export async function GET() {
-  const { recipes } = await getSearchCorpus();
-  return Response.json(
-    recipes.map(({ ingredients: _ingredients, ...recipe }) => recipe),
-  );
+  /* 67r: with the content version it was read at. */
+  return versionedJson(async () => {
+    const { recipes } = await getSearchCorpus();
+    return recipes.map(({ ingredients: _ingredients, ...recipe }) => recipe);
+  });
 }

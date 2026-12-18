@@ -1,3 +1,4 @@
+import { versionedJson } from "recipe-editor/controller/contentVersion";
 import { getSearchCorpus } from "recipe-website-common/controller/data/read";
 
 /**
@@ -17,12 +18,13 @@ import { getSearchCorpus } from "recipe-website-common/controller/data/read";
  * together, and two concurrent full-index reads race the environment cache.
  */
 export async function GET() {
-  const { recipes } = await getSearchCorpus();
-  return Response.json(
-    Object.fromEntries(
+  /* 67r: with the content version it was read at. */
+  return versionedJson(async () => {
+    const { recipes } = await getSearchCorpus();
+    return Object.fromEntries(
       recipes
         .filter(({ ingredients }) => ingredients && ingredients.length > 0)
         .map(({ slug, ingredients }) => [slug, ingredients]),
-    ),
-  );
+    );
+  });
 }

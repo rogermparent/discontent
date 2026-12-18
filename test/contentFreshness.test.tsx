@@ -1,9 +1,10 @@
 /*
- * 67r: the browser's search documents follow the content. `ContentFreshness`
- * reads the editor's stamp (`GET /search/version`) and fetches the content
- * queries again only when it moved; `ContentFreshnessSync` asks on load, when
- * the tab comes back into view, on focus and on a route change (throttled),
- * and does nothing at all without an endpoint (the static export).
+ * 67r: the browser's search documents follow the content. Each document
+ * carries the content stamps it was read at (`x-content-version`);
+ * `ContentFreshness` reads the stamps now (`GET /search/version`) and fetches
+ * again only the documents whose types moved. `ContentFreshnessSync` asks
+ * when the tab comes back into view, on focus and on a route change
+ * (throttled), and does nothing at all without an endpoint (the export).
  */
 import { act, render } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
@@ -16,19 +17,21 @@ vi.mock("next/navigation", () => ({
 
 import {
   CONTENT_CHECK_THROTTLE_MS,
-  CONTENT_QUERY_KEYS,
+  CONTENT_QUERY_NAMES,
   ContentFreshness,
   contentFreshness,
   invalidateContentQueries,
+  parseContentStamps,
   refreshContent,
 } from "../websites/recipe-website/common/context/contentFreshness";
 import { getQueryClient } from "../websites/recipe-website/common/context/QueryClientContext";
 import { ContentFreshnessSync } from "../websites/recipe-website/common/components/AppLayout/ContentFreshnessSync";
 
 const URL = "/search/version";
+const V1 = "recipes:r1,groups:g1,tag-terms:t1,featured-recipes:f1";
 
 /** A stamp endpoint whose answer the test sets; `null` answers 404. */
-function stampServer(initial: string | null = "a") {
+function stampServer(initial: string | null = V1) {
   const state = { version: initial as string | null };
   const fetch = vi.fn(async (url: string) => {
     expect(url).toBe(URL);
@@ -38,15 +41,18 @@ function stampServer(initial: string | null = "a") {
   return { state, fetch };
 }
 
-function harness(initial: string | null = "a") {
+function harness(initial: string | null = V1) {
   const server = stampServer(initial);
   let clock = 1_000_000;
-  const invalidate = vi.fn();
+  const invalidate = vi.fn<(names: readonly string[]) => void>();
   const freshness = new ContentFreshness({
     fetch: server.fetch,
     invalidate,
     now: () => clock,
   });
+  freshness.configure(URL);
+  /* Every document as loaded, at V1. */
+  for (const name of CONTENT_QUERY_NAMES) freshness.observe(name, V1);
   return {
     ...server,
     invalidate,
@@ -54,90 +60,148 @@ function harness(initial: string | null = "a") {
     tick: (ms: number) => {
       clock += ms;
     },
+    /** The names the last invalidation named, sorted. */
+    last: () => [...(invalidate.mock.lastCall?.[0] ?? [])].sort(),
   };
 }
 
+describe("parseContentStamps", () => {
+  it("reads the header form, and nothing from junk", () => {
+    expect(parseContentStamps("recipes:abc,tag-terms:def")).toEqual({
+      recipes: "abc",
+      "tag-terms": "def",
+    });
+    expect(parseContentStamps(null)).toEqual({});
+    expect(parseContentStamps("<!doctype html>")).toEqual({});
+  });
+});
+
 describe("ContentFreshness (67r)", () => {
-  it("records the first stamp, and fetches the content again only when it moves", async () => {
-    const h = harness("a");
-    h.freshness.configure(URL);
+  it("fetches nothing again while no type moved", async () => {
+    const h = harness();
     await h.freshness.check({ force: true });
     expect(h.fetch).toHaveBeenCalledTimes(1);
     expect(h.invalidate).not.toHaveBeenCalled();
-
-    await h.freshness.check({ force: true });
-    expect(h.invalidate).not.toHaveBeenCalled();
-
-    h.state.version = "b";
-    await h.freshness.check({ force: true });
-    expect(h.invalidate).toHaveBeenCalledTimes(1);
-    /* Once: the new stamp is now the one the content is at. */
-    await h.freshness.check({ force: true });
-    expect(h.invalidate).toHaveBeenCalledTimes(1);
   });
 
-  it("throttles unforced checks to one per 30 s; a forced one always reads", async () => {
-    const h = harness("a");
-    h.freshness.configure(URL);
+  it("a recipe write refetches every document read from recipes", async () => {
+    const h = harness();
+    h.state.version = V1.replace("r1", "r2");
     await h.freshness.check({ force: true });
-    h.state.version = "b";
+    expect(h.last()).toEqual([
+      "groups",
+      "recipe-ingredients",
+      "recipes",
+      "terms",
+    ]);
+  });
 
+  it("a group write refetches the groups and terms, never the recipe corpus", async () => {
+    const h = harness();
+    h.state.version = V1.replace("g1", "g2");
+    await h.freshness.check({ force: true });
+    expect(h.last()).toEqual(["groups", "terms"]);
+  });
+
+  it("a term write refetches the terms and their descriptions; a featured write nothing", async () => {
+    const h = harness();
+    h.state.version = V1.replace("t1", "t2");
+    await h.freshness.check({ force: true });
+    expect(h.last()).toEqual(["term-descriptions", "terms"]);
+
+    const featured = harness();
+    featured.state.version = V1.replace("f1", "f2");
+    await featured.freshness.check({ force: true });
+    expect(featured.invalidate).not.toHaveBeenCalled();
+  });
+
+  it("compares each document with the stamps it was read at, not a page-wide baseline", async () => {
+    const h = harness();
+    /* The corpus landed after the write (its header says so); the groups
+     * were read before it. */
+    const V2 = V1.replace("r1", "r2");
+    h.freshness.observe("recipes", V2);
+    h.freshness.observe("recipe-ingredients", V2);
+    h.state.version = V2;
+    await h.freshness.check({ force: true });
+    expect(h.last()).toEqual(["groups", "terms"]);
+    /* Refetched, they carry V2 too: nothing more to do. */
+    h.freshness.observe("groups", V2);
+    h.freshness.observe("terms", V2);
+    h.invalidate.mockClear();
+    await h.freshness.check({ force: true });
+    expect(h.invalidate).not.toHaveBeenCalled();
+  });
+
+  it("knows nothing of a document read without a header, and never refetches it", async () => {
+    const h = harness();
+    h.freshness.observe("recipes", null);
+    h.state.version = V1.replace("r1", "r2");
+    await h.freshness.check({ force: true });
+    expect(h.last()).toEqual(["groups", "recipe-ingredients", "terms"]);
+  });
+
+  it("throttles unforced checks to one per 30 s from load; a forced one always reads", async () => {
+    const h = harness();
+    h.state.version = V1.replace("r1", "r2");
+    await h.freshness.check();
+    expect(h.fetch).not.toHaveBeenCalled();
+
+    h.tick(CONTENT_CHECK_THROTTLE_MS);
+    await h.freshness.check();
+    expect(h.fetch).toHaveBeenCalledTimes(1);
     h.tick(CONTENT_CHECK_THROTTLE_MS - 1);
     await h.freshness.check();
     expect(h.fetch).toHaveBeenCalledTimes(1);
-    expect(h.invalidate).not.toHaveBeenCalled();
-
-    h.tick(1);
-    await h.freshness.check();
-    expect(h.fetch).toHaveBeenCalledTimes(2);
-    expect(h.invalidate).toHaveBeenCalledTimes(1);
 
     /* Visibility forces, however recent the last read. */
-    h.state.version = "c";
     await h.freshness.check({ force: true });
-    expect(h.fetch).toHaveBeenCalledTimes(3);
-    expect(h.invalidate).toHaveBeenCalledTimes(2);
+    expect(h.fetch).toHaveBeenCalledTimes(2);
   });
 
   it("checks on the first route change after a form was sent, throttle or not", async () => {
-    const h = harness("a");
-    h.freshness.configure(URL);
-    await h.freshness.check({ force: true });
-    h.state.version = "b";
+    const h = harness();
+    h.state.version = V1.replace("r1", "r2");
     await h.freshness.routeChanged();
-    expect(h.fetch).toHaveBeenCalledTimes(1);
+    expect(h.fetch).not.toHaveBeenCalled();
 
     h.freshness.markWritten();
     await h.freshness.routeChanged();
-    expect(h.fetch).toHaveBeenCalledTimes(2);
+    expect(h.fetch).toHaveBeenCalledTimes(1);
     expect(h.invalidate).toHaveBeenCalledTimes(1);
     /* Only the first: the mark is spent. */
     await h.freshness.routeChanged();
-    expect(h.fetch).toHaveBeenCalledTimes(2);
+    expect(h.fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("refresh reads now and fetches again only if the write moved the stamp", async () => {
-    const h = harness("a");
+  it("forgets a form's mark when the endpoint changes", async () => {
+    const h = harness();
+    h.freshness.markWritten();
+    h.freshness.configure("/elsewhere");
     h.freshness.configure(URL);
-    await h.freshness.check({ force: true });
+    await h.freshness.routeChanged();
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+
+  it("refresh reads at once and fetches again only what moved", async () => {
+    const h = harness();
     /* A Skip wrote nothing. */
     await h.freshness.refresh();
+    expect(h.fetch).toHaveBeenCalledTimes(1);
     expect(h.invalidate).not.toHaveBeenCalled();
     /* An Import did. */
-    h.state.version = "b";
+    h.state.version = V1.replace("r1", "r2");
     await h.freshness.refresh();
-    expect(h.invalidate).toHaveBeenCalledTimes(1);
+    expect(h.last()).toEqual([
+      "groups",
+      "recipe-ingredients",
+      "recipes",
+      "terms",
+    ]);
   });
 
-  it("refresh with no stamp yet fetches again regardless", async () => {
-    const h = harness("a");
-    h.freshness.configure(URL);
-    await h.freshness.refresh();
-    expect(h.invalidate).toHaveBeenCalledTimes(1);
-  });
-
-  it("does nothing without an endpoint (the static export); refresh still refetches", async () => {
-    const h = harness("a");
+  it("does nothing without an endpoint (the static export); refresh refetches everything", async () => {
+    const h = harness();
     h.freshness.configure(undefined);
     await h.freshness.check({ force: true });
     await h.freshness.routeChanged();
@@ -145,40 +209,41 @@ describe("ContentFreshness (67r)", () => {
     expect(h.invalidate).not.toHaveBeenCalled();
     await h.freshness.refresh();
     expect(h.fetch).not.toHaveBeenCalled();
-    expect(h.invalidate).toHaveBeenCalledTimes(1);
+    expect(h.last()).toEqual([...CONTENT_QUERY_NAMES].sort());
   });
 
-  it("stops asking an endpoint that answers 404, quietly", async () => {
+  it("stops asking an endpoint that answers 404, or answers no stamps, quietly", async () => {
     const h = harness(null);
-    h.freshness.configure(URL);
     await h.freshness.check({ force: true });
     expect(h.freshness.enabled).toBe(false);
     await h.freshness.check({ force: true });
     expect(h.fetch).toHaveBeenCalledTimes(1);
     expect(h.invalidate).not.toHaveBeenCalled();
+
+    const html = harness("<!doctype html>");
+    await html.freshness.check({ force: true });
+    expect(html.freshness.enabled).toBe(false);
   });
 
-  it("goes on after a failed read (offline), and keeps its stamp", async () => {
-    const h = harness("a");
-    h.freshness.configure(URL);
-    await h.freshness.check({ force: true });
+  it("goes on after a failed read (offline)", async () => {
+    const h = harness();
     h.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    h.state.version = V1.replace("r1", "r2");
     await h.freshness.check({ force: true });
     expect(h.freshness.enabled).toBe(true);
     expect(h.invalidate).not.toHaveBeenCalled();
-    h.state.version = "b";
     await h.freshness.check({ force: true });
     expect(h.invalidate).toHaveBeenCalledTimes(1);
   });
 
-  it("invalidates every content query and keeps their data on screen", async () => {
+  it("invalidates the named content queries and keeps their data on screen", async () => {
     const client = new QueryClient();
-    for (const key of CONTENT_QUERY_KEYS) client.setQueryData([...key], "old");
+    for (const name of CONTENT_QUERY_NAMES) client.setQueryData([name], "old");
     client.setQueryData(["unrelated"], "kept");
-    invalidateContentQueries(client);
-    for (const key of CONTENT_QUERY_KEYS) {
-      const state = client.getQueryState([...key]);
-      expect(state?.isInvalidated).toBe(true);
+    invalidateContentQueries(client, ["groups", "terms"]);
+    for (const name of CONTENT_QUERY_NAMES) {
+      const state = client.getQueryState([name]);
+      expect(state?.isInvalidated).toBe(name === "groups" || name === "terms");
       expect(state?.data).toBe("old");
     }
     expect(client.getQueryState(["unrelated"])?.isInvalidated).toBe(false);
@@ -193,13 +258,16 @@ describe("ContentFreshnessSync (67r)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-18T12:00:00Z"));
     pathname = "/";
-    server = stampServer("a");
+    server = stampServer(V1);
     vi.stubGlobal("fetch", server.fetch);
     invalidate = vi.spyOn(getQueryClient(), "invalidateQueries");
+    for (const name of CONTENT_QUERY_NAMES) contentFreshness.observe(name, V1);
   });
 
   afterEach(() => {
     contentFreshness.configure(undefined);
+    for (const name of CONTENT_QUERY_NAMES)
+      contentFreshness.observe(name, null);
     invalidate.mockRestore();
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -212,17 +280,18 @@ describe("ContentFreshnessSync (67r)", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-  it("reads once on load, again whenever the tab is shown, and refetches when it moved", async () => {
+  it("asks nothing on load, and again whenever the tab is shown", async () => {
     render(<ContentFreshnessSync versionUrl={URL} />);
     await settle();
-    expect(server.fetch).toHaveBeenCalledTimes(1);
-    expect(invalidate).not.toHaveBeenCalled();
+    expect(server.fetch).not.toHaveBeenCalled();
 
-    server.state.version = "b";
+    server.state.version = V1.replace("g1", "g2");
     document.dispatchEvent(new Event("visibilitychange"));
     await settle();
-    expect(server.fetch).toHaveBeenCalledTimes(2);
-    expect(invalidate).toHaveBeenCalledTimes(CONTENT_QUERY_KEYS.length);
+    expect(server.fetch).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["groups"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["terms"] });
   });
 
   it("throttles focus and route changes, and forces the route change after a submit", async () => {
@@ -232,12 +301,12 @@ describe("ContentFreshnessSync (67r)", () => {
     pathname = "/search";
     rerender(<ContentFreshnessSync versionUrl={URL} />);
     await settle();
-    expect(server.fetch).toHaveBeenCalledTimes(1);
+    expect(server.fetch).not.toHaveBeenCalled();
 
     vi.setSystemTime(Date.now() + CONTENT_CHECK_THROTTLE_MS);
     window.dispatchEvent(new Event("focus"));
     await settle();
-    expect(server.fetch).toHaveBeenCalledTimes(2);
+    expect(server.fetch).toHaveBeenCalledTimes(1);
 
     /* A form's save, then its redirect: checked at once. */
     const form = document.createElement("form");
@@ -246,12 +315,12 @@ describe("ContentFreshnessSync (67r)", () => {
     form.dispatchEvent(
       new Event("submit", { bubbles: true, cancelable: true }),
     );
-    server.state.version = "b";
+    server.state.version = V1.replace("r1", "r2");
     pathname = "/recipe/monkey-bread";
     rerender(<ContentFreshnessSync versionUrl={URL} />);
     await settle();
-    expect(server.fetch).toHaveBeenCalledTimes(3);
-    expect(invalidate).toHaveBeenCalledTimes(CONTENT_QUERY_KEYS.length);
+    expect(server.fetch).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["recipes"] });
     form.remove();
   });
 
@@ -267,12 +336,15 @@ describe("ContentFreshnessSync (67r)", () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 
-  it("refreshContent after a write refetches at once when the stamp moved", async () => {
+  it("refreshContent after a write refetches at once what moved", async () => {
     render(<ContentFreshnessSync versionUrl={URL} />);
     await settle();
-    server.state.version = "b";
+    server.state.version = V1.replace("r1", "r2");
     await act(() => refreshContent());
-    expect(server.fetch).toHaveBeenCalledTimes(2);
-    expect(invalidate).toHaveBeenCalledTimes(CONTENT_QUERY_KEYS.length);
+    expect(server.fetch).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["recipes"] });
+    expect(invalidate).not.toHaveBeenCalledWith({
+      queryKey: ["term-descriptions"],
+    });
   });
 });

@@ -43,8 +43,10 @@ test.describe("Search follows new content (67r)", () => {
       return ((await response.json()) as { version: string }).version;
     };
     const before = await read();
-    expect(before).toMatch(/^[0-9a-f]{16}$/);
-    await request.get("/search/all");
+    expect(before).toMatch(/^recipes:[0-9a-f]{12},/);
+    /* Each document carries the stamps it was read at. */
+    const corpus = await request.get("/search/all");
+    expect(corpus.headers()["x-content-version"]).toBe(before);
     expect(await read()).toBe(before);
 
     const token = await createApiToken();
@@ -53,7 +55,13 @@ test.describe("Search follows new content (67r)", () => {
       data: { name: "Stamp Mover" },
     });
     expect(created.status()).toBe(201);
-    expect(await read()).not.toBe(before);
+    const after = await read();
+    expect(after).not.toBe(before);
+    /* Only the recipes' stamp moved: a recipe write is not a term write. */
+    const part = (version: string, type: string) =>
+      version.split(",").find((entry) => entry.startsWith(`${type}:`));
+    expect(part(after, "recipes")).not.toBe(part(before, "recipes"));
+    expect(part(after, "tag-terms")).toBe(part(before, "tag-terms"));
   });
 
   test("a recipe written behind the tab's back reaches /search and ⌘K when the tab is shown, with no reload", async ({
@@ -62,7 +70,15 @@ test.describe("Search follows new content (67r)", () => {
     createApiToken,
   }) => {
     const token = await createApiToken();
+    /* The corpus carries the stamps it was read at: the baseline the
+     * check compares with, so there is no first-load race to wait out. */
+    const corpus = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/search/all",
+    );
     await page.goto("/search");
+    expect((await corpus).headers()["x-content-version"]).toMatch(
+      /^recipes:[0-9a-f]{12},/,
+    );
     await expect(ticker(page)).toHaveText(/ALL 67 RECIPES/i, {
       timeout: SEARCH_TIMEOUT,
     });

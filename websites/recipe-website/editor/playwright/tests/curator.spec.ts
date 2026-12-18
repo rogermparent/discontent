@@ -69,6 +69,9 @@ function toolCall(name: string, args: unknown) {
   };
 }
 
+/** 67r: the page "import the naan" imports (this server's own fixture). */
+let importUrl = "";
+
 /** The stand-in's next message for this conversation. */
 function nextMessage(messages: OllamaMessage[]) {
   let last = -1;
@@ -80,6 +83,11 @@ function nextMessage(messages: OllamaMessage[]) {
     .slice(last + 1)
     .filter((message) => message.role === "tool").length;
   if (results === 0) asked.push(ask);
+  if (/import the naan/i.test(ask)) {
+    return results === 0
+      ? toolCall("recipe_import", { url: importUrl })
+      : { role: "assistant", content: "The naan is held for you." };
+  }
   if (/tag the stews/i.test(ask)) {
     if (results === 0) return toolCall("recipe_search", { query: "stew" });
     if (results === 1) {
@@ -738,6 +746,71 @@ test.describe("Curator", () => {
         () => (window as unknown as { __sameTab?: boolean }).__sameTab,
       ),
     ).toBe(true);
+  });
+
+  test("a queued Import's write reaches the cached pages after the Save answered (67r)", async ({
+    page,
+    resetData,
+    baseURL,
+  }) => {
+    /* 37-T26: the review route answers "queued" and the import writes
+     * later, so its revalidation must outlive the request (`after()`).
+     * Warm `/recipes` without the dish, queue the Import, and a full load
+     * of `/recipes` must list it once the job is done. */
+    await resetData("importable-uploads");
+    importUrl = new URL("/uploads/naan.html", baseURL!).href;
+    await signInAndOpen(page);
+    const listed = page.getByRole("main").getByText("Naan", { exact: true });
+    await page.goto("/recipes");
+    await expect(page.getByRole("main")).toBeVisible();
+    await expect(listed).toHaveCount(0);
+
+    await page.goto("/curator", { timeout: FIRST_VISIT });
+    await start(page, "Import the naan page");
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    const id = runIdOf(page);
+    /* From the page: a signed-in write must be same-origin (47e). */
+    const reviewApi = (body?: unknown) =>
+      page.evaluate(
+        async ([run, payload]) => {
+          const response = await fetch(`/api/agent/${run}/review`, {
+            method: payload ? "POST" : "GET",
+            cache: "no-store",
+            ...(payload
+              ? {
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify(payload),
+                }
+              : {}),
+          });
+          return {
+            ok: response.ok,
+            body: (await response.json()) as {
+              calls: { id: string; tool: string; state: string }[];
+            },
+          };
+        },
+        [id, body] as const,
+      );
+    const held = (await reviewApi()).body.calls.find(
+      (call) => call.tool === "recipe_import",
+    );
+    expect(held?.state).toBe("pending");
+    const saved = await reviewApi({
+      decisions: [{ call: held!.id, apply: true, queue: true }],
+    });
+    expect(saved.ok).toBe(true);
+    await expect
+      .poll(
+        async () =>
+          (await reviewApi()).body.calls.find((call) => call.id === held!.id)
+            ?.state,
+        { timeout: RUN },
+      )
+      .toBe("applied");
+
+    await page.goto("/recipes");
+    await expect(listed.first()).toBeVisible();
   });
 
   test("Stop ends a run held open by a slow model", async ({ page }) => {

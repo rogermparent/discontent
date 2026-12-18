@@ -80,12 +80,13 @@ export function useWaiting(enabled = true): {
     return () => controller.abort();
   }, [enabled, reads]);
 
-  const queuedCount =
-    waiting?.done.filter((done) => done.item.call.state === "queued").length ??
-    0;
+  const queued =
+    waiting?.done
+      .filter((done) => done.item.call.state === "queued")
+      .map((done) => `${done.run}:${done.item.call.id}`) ?? [];
   /* 67r: a queued Import that ended may have written a recipe. */
-  useRefreshWhenQueuedEnds(queuedCount);
-  const moving = (waiting?.working.length ?? 0) > 0 || queuedCount > 0;
+  useRefreshWhenQueuedEnds(queued);
+  const moving = (waiting?.working.length ?? 0) > 0 || queued.length > 0;
   useEffect(() => {
     if (!enabled || !moving) return;
     const timer = setTimeout(
