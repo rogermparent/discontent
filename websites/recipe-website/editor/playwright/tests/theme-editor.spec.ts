@@ -81,6 +81,32 @@ test.describe("Theme editor", () => {
     expect(await inlineVar(page, "--radius")).toBe("0.25rem");
   });
 
+  test("67b: a preset is a look — the colour mode stays as set", async ({
+    page,
+    resetData,
+  }) => {
+    await resetData("three-recipes");
+    await page.goto("/");
+    await signIn(page);
+    await page.goto("/settings/theme");
+    const saved = page.locator('input[name="theme"]');
+
+    /* Nothing chosen yet: no mode is saved, and the page says what that means. */
+    if (!(await saved.inputValue()).includes("defaultMode")) {
+      await expect(page.getByTestId("theme-mode-unset")).toContainText(
+        "read-only site starts dark",
+      );
+    }
+
+    await page.getByRole("radio", { name: "Dark" }).click();
+    await expect(saved).toHaveValue(/"defaultMode":"dark"/);
+    await page.getByLabel("Preset", { exact: true }).click();
+    await page.getByRole("option", { name: "High Contrast" }).click();
+    await expect.poll(() => inlineVar(page, "--radius")).toBe("0.25rem");
+    /* Every built-in says "system"; the owner's Dark stays. */
+    await expect(saved).toHaveValue(/"defaultMode":"dark"/);
+  });
+
   test("save persists as site default and injects flash-free SSR style", async ({
     page,
     resetData,

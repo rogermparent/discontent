@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import {
   serializeThemeCss,
+  type ColorMode,
   type Theme,
 } from "@discontent/component-library/theming";
 // Promoted in portfolio-rebuild PR 01b so both sites get the same flash-free
@@ -323,6 +324,11 @@ export interface AppLayoutProps {
    */
   commandPaletteAsk?: ReactNode;
   /**
+   * The colour mode when the reader has not picked one; the theme's own when
+   * absent, else system. 64d: the editor passes its dark default.
+   */
+  defaultMode?: ColorMode;
+  /**
    * Editor-only (67r): the content stamp's URL, which keeps the browser's
    * search documents current. The export omits it.
    */
@@ -337,12 +343,13 @@ export async function AppLayout({
   footerNavItems,
   footer,
   theme,
+  defaultMode: forcedDefaultMode,
   isOwner = false,
   commandPaletteAuth,
   commandPaletteAsk,
   contentVersionUrl,
 }: AppLayoutProps) {
-  const defaultMode = theme?.defaultMode ?? "system";
+  const defaultMode = forcedDefaultMode ?? theme?.defaultMode ?? "system";
   return (
     <html lang="en" className={fontVariables} suppressHydrationWarning>
       <body className="bg-background flex flex-col flex-nowrap items-center min-w-fit w-full">

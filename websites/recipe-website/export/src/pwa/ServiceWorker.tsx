@@ -7,8 +7,13 @@ import { BUILD_STAMP } from "./build";
 /** How often an open app looks for a new build. */
 const CHECK_EVERY_MS = 30 * 60_000;
 
-function scriptUrl(build: string): string {
-  return `/sw.js?build=${encodeURIComponent(build)}`;
+/**
+ * The worker's URL: its build, and the site's baked mode when it isn't the
+ * dark default (67b: the worker's own offline page follows it).
+ */
+export function scriptUrl(build: string, mode?: string): string {
+  const baked = mode === "light" || mode === "system" ? `&mode=${mode}` : "";
+  return `/sw.js?build=${encodeURIComponent(build)}${baked}`;
 }
 
 /** The build a worker was registered for (its `?build=`). */
@@ -75,7 +80,7 @@ async function latestBuild(): Promise<string | undefined> {
  * - Production only: `next dev`'s `/_next/static/` files are not hashed, and
  *   a cache-first copy would serve stale code.
  */
-export function ServiceWorker() {
+export function ServiceWorker({ mode }: { mode?: string } = {}) {
   const [ready, setReady] = useState(false);
   const [asking, setAsking] = useState(false);
   const registration = useRef<ServiceWorkerRegistration | undefined>(undefined);
@@ -112,7 +117,7 @@ export function ServiceWorker() {
       });
     };
     const register = async (build: string) => {
-      const reg = await container.register(scriptUrl(build), {
+      const reg = await container.register(scriptUrl(build, mode), {
         scope: "/",
         updateViaCache: "none",
       });
@@ -180,7 +185,7 @@ export function ServiceWorker() {
       container.removeEventListener("controllerchange", onControllerChange);
       clearInterval(timer);
     };
-  }, []);
+  }, [mode]);
 
   if (!ready) return null;
 

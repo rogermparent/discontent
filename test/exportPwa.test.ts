@@ -14,9 +14,14 @@ import {
   appColors,
   themeColorMeta,
 } from "../websites/recipe-website/export/src/pwa/themeColor";
+import {
+  exportDefaultMode,
+  exportTheme,
+} from "../websites/recipe-website/export/src/pwa/exportTheme";
 import { appNames } from "../websites/recipe-website/export/src/pwa/identity";
 import { savedSlugs } from "../websites/recipe-website/export/src/pwa/SavedOffline";
 import {
+  scriptUrl,
   shouldRegister,
   workerBuild,
 } from "../websites/recipe-website/export/src/pwa/ServiceWorker";
@@ -48,8 +53,10 @@ describe("the export's manifest", () => {
       name: "Recipe Book",
       short_name: "Recipe Book",
     });
-    expect(m.theme_color).toBe(appColors(undefined).light.chrome);
-    expect(m.background_color).toBe(appColors(undefined).light.background);
+    /* 67b: dark by default — the splash and the title bar. */
+    expect(m.theme_color).toBe("#1e1b17");
+    expect(m.background_color).toBe("#15120f");
+    expect(m.theme_color).toBe(appColors(undefined).dark.chrome);
     expect(m.share_target).toBeUndefined();
     expect(m.shortcuts).toBeUndefined();
     expect(m.icons?.map((icon) => `${icon.src} ${icon.purpose}`)).toEqual([
@@ -72,6 +79,56 @@ describe("the export's manifest", () => {
     expect(m.name).toBe("The Parent Family Recipe Book");
     expect(m.short_name).toBe("Recipes");
     expect(appNames().shortName).toBe("Recipes");
+  });
+});
+
+describe("67b: the export is dark by default", () => {
+  it("with no theme, or a theme baked with no mode; a baked mode wins", () => {
+    expect(exportDefaultMode(undefined)).toBe("dark");
+    expect(
+      exportDefaultMode({ ...WORKING_BENCH, defaultMode: undefined }),
+    ).toBe("dark");
+    expect(exportDefaultMode({ ...WORKING_BENCH, defaultMode: "light" })).toBe(
+      "light",
+    );
+    expect(exportDefaultMode(WORKING_BENCH)).toBe("system");
+    /* The status bar: one dark colour, no media query. */
+    expect(themeColorMeta(exportTheme(undefined))).toEqual([
+      { color: "#1e1b17" },
+    ]);
+    /* A theme that follows the system: both, by media query. */
+    expect(themeColorMeta(exportTheme(WORKING_BENCH))).toHaveLength(2);
+  });
+
+  it("a baked Light theme keeps a light manifest; System reads dark there", () => {
+    vi.stubEnv(
+      "SITE_THEME",
+      JSON.stringify({ ...WORKING_BENCH, defaultMode: "light" }),
+    );
+    expect(manifest().theme_color).toBe("#fffffe");
+    expect(manifest().background_color).toBe("#fbf8f4");
+    vi.stubEnv("SITE_THEME", JSON.stringify(WORKING_BENCH));
+    expect(manifest().theme_color).toBe("#1e1b17");
+  });
+
+  it("the worker's last-resort page is dark, or the baked mode", () => {
+    const page = (query = "") =>
+      loadWorker(`https://recipes.example/sw.js?build=abc${query}`).helpers
+        .FALLBACK_HTML;
+    expect(page()).toContain("background:#15120f");
+    expect(page()).not.toContain("#faf7f2");
+    expect(page()).toContain('content="dark"');
+    /* A baked Light: light only. */
+    expect(page("&mode=light")).toContain("background:#faf7f2");
+    expect(page("&mode=light")).not.toContain("#15120f");
+    /* A baked System: dark, and light where the device asks. */
+    expect(page("&mode=system")).toMatch(
+      /background:#15120f.*@media \(prefers-color-scheme: light\)\{body\{background:#faf7f2/,
+    );
+    /* The worker's URL carries the mode only when it isn't dark. */
+    expect(scriptUrl("b 1", "dark")).toBe("/sw.js?build=b%201");
+    expect(scriptUrl("b", "light")).toBe("/sw.js?build=b&mode=light");
+    expect(scriptUrl("b", "system")).toBe("/sw.js?build=b&mode=system");
   });
 });
 
@@ -132,7 +189,7 @@ describe("savedSlugs", () => {
  * `public/sw.js` is a plain script, not a module: load it with a stand-in
  * `self` and take out its pure helpers.
  */
-function loadWorker() {
+function loadWorker(href = "https://recipes.example/sw.js?build=abc%20123") {
   const source = readFileSync(
     path.join(SITE, "export", "public", "sw.js"),
     "utf8",
@@ -140,7 +197,7 @@ function loadWorker() {
   const listeners: Record<string, unknown> = {};
   const self = {
     location: {
-      href: "https://recipes.example/sw.js?build=abc%20123",
+      href,
       origin: "https://recipes.example",
     },
     addEventListener: (type: string, listener: unknown) => {
@@ -151,9 +208,10 @@ function loadWorker() {
     "self",
     "caches",
     "fetch",
-    `${source}\nreturn { BUILD, SHELL_CACHE, OWN, staticUrls, mainPhotoUrls, isDataPath, isImagePath, keepable, cacheShell, trim };`,
+    `${source}\nreturn { BUILD, FALLBACK_HTML, SHELL_CACHE, OWN, staticUrls, mainPhotoUrls, isDataPath, isImagePath, keepable, cacheShell, trim };`,
   )(self, cacheStorage, fakeFetch) as {
     BUILD: string;
+    FALLBACK_HTML: string;
     SHELL_CACHE: string;
     OWN: RegExp;
     staticUrls(html: string): string[];

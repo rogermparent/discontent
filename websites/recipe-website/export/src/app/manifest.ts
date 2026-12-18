@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { getSiteConfig, getSiteTheme } from "recipe-website-common/config/site";
 import { appColors } from "../pwa/themeColor";
+import { exportTheme } from "../pwa/exportTheme";
 import { appNames } from "../pwa/identity";
 
 /**
@@ -13,7 +14,8 @@ import { appNames } from "../pwa/identity";
  *   different app from the editor's (whose `id` is also `/`). **Never change
  *   `id`**, or installed copies become a different app.
  * - Baked at build (`force-static`, as `output: "export"` requires): the
- *   colours follow the site theme the editor's Build bakes in (`SITE_THEME`).
+ *   colours follow the site theme the editor's Build bakes in (`SITE_THEME`),
+ *   dark unless it saved another mode (67b, `exportTheme`).
  * - The icons are the editor's "Ledger card" logo (64a2), the same files
  *   (`editor/scripts/generate-pwa-icons.ts` writes both apps' copies).
  * - No share target and no shortcuts: the reader site imports nothing and
@@ -24,7 +26,7 @@ export const dynamic = "force-static";
 export default function manifest(): MetadataRoute.Manifest {
   const { description } = getSiteConfig();
   const { name, shortName } = appNames();
-  const colors = appColors(getSiteTheme());
+  const colors = appColors(exportTheme(getSiteTheme()));
   const mode = colors[colors.manifestMode];
   return {
     id: "/",
