@@ -202,6 +202,57 @@ jobs:
             exit 1
           fi
 
+  # 66d: the static export's own suite — the reader site built from a fixture
+  # and served as files, for its manifest, service worker, offline pages and
+  # browser-kept shopping lists (`editor/playwright.export.config.ts`).
+  export:
+    name: Recipe export (PWA)
+    needs: changes
+    if: ${{ needs.changes.outputs.recipe == 'true' }}
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure git
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the image matches @playwright/test
+        working-directory: websites/recipe-website/editor
+        run: ../../../scripts/check-playwright-image.sh
+
+      - name: Run Playwright tests
+        working-directory: websites/recipe-website/editor
+        run: |
+          pnpm exec playwright test \
+            -c playwright.export.config.ts \
+            --reporter=blob
+
+      - name: Upload blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: blob-report-export
+          path: websites/recipe-website/editor/blob-report
+          retention-days: 14
+
   portfolio:
     name: Portfolio
     needs: changes

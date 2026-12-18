@@ -12,6 +12,8 @@
 # next.js
 /.next/
 /out/
+# 66d: the Playwright suite's build, moved to editor/test-export/ at once
+/playwright-out/
 
 # production
 /build
