@@ -33,19 +33,13 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { oklchToHex } from "@discontent/component-library/theming/contrast";
+import { EXPORT_SHARED } from "./pwaIconsShared";
 
 const EDITOR = path.resolve(__dirname, "..");
 const EXPORT = path.resolve(EDITOR, "..", "export");
 
 /** 66d: the files the static export carries too, at the same paths. */
-export const EXPORT_SHARED = [
-  "public/icons/icon-192.png",
-  "public/icons/icon-512.png",
-  "public/icons/icon-maskable-512.png",
-  "src/app/apple-icon.png",
-  "src/app/favicon.ico",
-  "src/app/icon.svg",
-] as const;
+export { EXPORT_SHARED };
 
 /** Roger's colours for the mark (accent hue 50). */
 export const LEDGER_COLORS = {

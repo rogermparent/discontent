@@ -1,6 +1,7 @@
 {
   "name": "Onion Soup",
   "description": "Slow onions, good stock.",
+  "video": "clip.mp4",
   "ingredients": [
     {
       "ingredient": "4 onions"

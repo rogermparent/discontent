@@ -1,13 +1,17 @@
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 
 /*
  * 66d: this build's stamp — `RECIPE_BUILD_STAMP` when the build sets one,
- * else the code's commit and the time of the build, e.g.
- * "2c6bbb62 2026-12-18 09:20Z". The export is rebuilt for new content as
- * well as new code, so the time is what tells two builds apart. Inlined as
+ * else the code's commit, the time of the build to the second and a random
+ * suffix, e.g. "2c6bbb62 2026-12-18 09:20:31Z 4f1a". The export is rebuilt
+ * for new content as well as new code, so the time and the suffix are what
+ * tell two builds apart (two in one minute too). Inlined as
  * `NEXT_PUBLIC_BUILD_STAMP`: the service worker is registered with it, so
- * each build reaches an installed copy as an update. (The editor's
- * `next.config.mjs` gains the same rule in epic 64b, PR #42.)
+ * each build reaches an installed copy as an update. Kept in
+ * `RECIPE_BUILD_STAMP` once made, so every worker of one build (Next loads
+ * this config more than once) agrees. (The editor's `next.config.mjs` gains
+ * the same rule in epic 64b, PR #42.)
  */
 function buildStamp() {
   if (process.env.RECIPE_BUILD_STAMP) return process.env.RECIPE_BUILD_STAMP;
@@ -20,9 +24,11 @@ function buildStamp() {
   } catch {
     /* No git (a build from a tarball): the time alone. */
   }
-  const at = new Date().toISOString().slice(0, 16).replace("T", " ");
-  return `${commit} ${at}Z`;
+  const at = new Date().toISOString().slice(0, 19).replace("T", " ");
+  return `${commit} ${at}Z ${randomBytes(2).toString("hex")}`;
 }
+
+process.env.RECIPE_BUILD_STAMP ??= buildStamp();
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -30,8 +36,18 @@ const nextConfig = {
   // detects a coding agent; this repo's agent notes live in the root CLAUDE.md.
   agentRules: false,
   output: "export",
+  /*
+   * 66d review: the Playwright suite builds into a folder of its own
+   * (`EXPORT_OUT_DIR`: `playwright-out`, inside this package, since a
+   * folder outside it breaks the CSS imports' resolution) and moves it away
+   * — never `out/`, which the Export page's Deploy uploads. Unset, the export
+   * is `out/` as always.
+   */
+  ...(process.env.EXPORT_OUT_DIR
+    ? { distDir: process.env.EXPORT_OUT_DIR }
+    : {}),
   env: {
-    NEXT_PUBLIC_BUILD_STAMP: buildStamp(),
+    NEXT_PUBLIC_BUILD_STAMP: process.env.RECIPE_BUILD_STAMP,
   },
   // lmdb is a native module read at runtime; it is not in Next's default
   // external list, so it would otherwise be bundled into the server graph.

@@ -7,22 +7,30 @@
  * 1. Copies the fixture (`EXPORT_FIXTURE`, default `export-pwa`) to
  *    `editor/test-export/content` — never the fixture itself (the build opens
  *    every index it reads), and never `editor/content`, the real repo.
- * 2. Builds `../export` against the copy (`next build`, production), with a
- *    build stamp of its own.
- * 3. Copies the build's transformed photos and the uploads into `out/image`
- *    and `out/uploads` — what the editor's Build does with symlinks under
- *    `export/public/`, which in the main checkout point at the real content
- *    and are left alone here.
- * 4. Serves `out/` with `serve` (clean URLs, as Netlify's pretty URLs) on
- *    `PLAYWRIGHT_EXPORT_PORT` (default 3029), in the foreground.
- *
- * `export/out` is the Export page's build, which Deploy uploads: a run
- * refuses to overwrite an `out/` it did not make (no `.playwright-export`
- * marker) unless `EXPORT_TEST_FORCE=1`, so a test build can never be
- * deployed by mistake from the main checkout.
+ * 2. Builds `../export` against the copy (`next build`, production) twice,
+ *    each with a build stamp of its own: `editor/test-export/out` is served,
+ *    `editor/test-export/build-b` is the "next deploy" the update spec swaps
+ *    in (`support.ts`'s `serveBuild`). Never into `export/out`, the folder
+ *    the Export page's Deploy uploads (66d review): Next writes to
+ *    `export/playwright-out` (`EXPORT_OUT_DIR`, gitignored) and the build is
+ *    moved to `editor/test-export/` at once. Each carries a
+ *    `.playwright-export` marker Deploy refuses.
+ * 3. Copies the fixture's transformed photos and uploads into each build's
+ *    `image/` and `uploads/` — what the editor's Build does with symlinks
+ *    under `export/public/`, which in the main checkout point at the real
+ *    content and are left alone here.
+ * 4. Serves `test-export/out` with `serve` (clean URLs, as Netlify's pretty
+ *    URLs) on `PLAYWRIGHT_EXPORT_PORT` (default 3029), in the foreground.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,26 +41,22 @@ const fixture = process.env.EXPORT_FIXTURE || "export-pwa";
 const port = process.env.PLAYWRIGHT_EXPORT_PORT || "3029";
 const testRoot = resolve(editor, "test-export");
 const content = resolve(testRoot, "content");
-const out = resolve(exportDir, "out");
 const MARKER = ".playwright-export";
+/** Where `next build` writes (`EXPORT_OUT_DIR`, relative to `export/`). */
+const BUILD_DIR = "playwright-out";
+/** The build served, and the next one (`support.ts` names both). */
+const BUILDS = [
+  ["out", "a"],
+  ["build-b", "b"],
+];
 
 function fail(message) {
   console.error(`serve-export: ${message}`);
   process.exit(1);
 }
 
-if (
-  existsSync(out) &&
-  !existsSync(resolve(out, MARKER)) &&
-  process.env.EXPORT_TEST_FORCE !== "1"
-) {
-  fail(
-    `${out} holds a build this script did not make (the Export page's?). ` +
-      "Move it away, or set EXPORT_TEST_FORCE=1 to replace it.",
-  );
-}
-
 rmSync(testRoot, { recursive: true, force: true });
+rmSync(resolve(exportDir, BUILD_DIR), { recursive: true, force: true });
 mkdirSync(testRoot, { recursive: true });
 cpSync(
   resolve(editor, "playwright", "fixtures", "test-content", fixture),
@@ -61,35 +65,64 @@ cpSync(
     recursive: true,
   },
 );
-
-const stamp = `test-${new Date().toISOString()}`;
-const build = spawnSync("pnpm", ["exec", "next", "build"], {
-  cwd: exportDir,
-  stdio: "inherit",
-  env: {
-    ...process.env,
-    NODE_ENV: "production",
-    CONTENT_DIRECTORY: content,
-    RECIPE_BUILD_STAMP: stamp,
-  },
-});
-if (build.status !== 0) fail(`next build exited ${build.status}`);
-
-for (const [from, to] of [
-  ["transformed-images", "image"],
-  ["uploads", "uploads"],
-]) {
-  const source = resolve(content, from);
-  if (existsSync(source)) {
-    rmSync(resolve(out, to), { recursive: true, force: true });
-    cpSync(source, resolve(out, to), { recursive: true, dereference: true });
-  }
+/* Onion Soup's uploaded video (`"video": "clip.mp4"`), from the editor's
+ * video fixture rather than a second copy in the repo. */
+if (fixture === "export-pwa") {
+  const clipDir = resolve(
+    content,
+    "uploads",
+    "recipe",
+    "onion-soup",
+    "uploads",
+  );
+  mkdirSync(clipDir, { recursive: true });
+  cpSync(
+    resolve(editor, "playwright", "fixtures", "videos", "sample-video.mp4"),
+    resolve(clipDir, "clip.mp4"),
+  );
 }
-writeFileSync(resolve(out, MARKER), `${stamp}\n`);
+
+const at = new Date().toISOString();
+for (const [dir, name] of BUILDS) {
+  const out = resolve(testRoot, dir);
+  const stamp = `test-${name} ${at}`;
+  const build = spawnSync("pnpm", ["exec", "next", "build"], {
+    cwd: exportDir,
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      CONTENT_DIRECTORY: content,
+      RECIPE_BUILD_STAMP: stamp,
+      /*
+       * Inside the package (a distDir outside it breaks the CSS imports'
+       * resolution), and never `out/`; moved out at once.
+       */
+      EXPORT_OUT_DIR: BUILD_DIR,
+    },
+  });
+  if (build.status !== 0) fail(`next build (${dir}) exited ${build.status}`);
+  const built = resolve(exportDir, BUILD_DIR);
+  if (!existsSync(resolve(built, "index.html"))) {
+    fail(`next build wrote no ${built}/index.html`);
+  }
+  renameSync(built, out);
+  for (const [from, to] of [
+    ["transformed-images", "image"],
+    ["uploads", "uploads"],
+  ]) {
+    const source = resolve(content, from);
+    if (existsSync(source)) {
+      rmSync(resolve(out, to), { recursive: true, force: true });
+      cpSync(source, resolve(out, to), { recursive: true, dereference: true });
+    }
+  }
+  writeFileSync(resolve(out, MARKER), `${stamp}\n`);
+}
 
 const server = spawn(
   "pnpm",
-  ["exec", "serve", "out", "-l", port, "--no-clipboard"],
+  ["exec", "serve", resolve(testRoot, "out"), "-l", port, "--no-clipboard"],
   { cwd: exportDir, stdio: "inherit" },
 );
 for (const signal of ["SIGINT", "SIGTERM"]) {

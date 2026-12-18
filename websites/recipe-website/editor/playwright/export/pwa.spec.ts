@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { expectCached, waitForWorker } from "./support";
+import { expectCached, isCached, waitForWorker } from "./support";
 
 /**
  * 66d1: the static export installs as an app and reads offline — the
@@ -135,7 +135,15 @@ test.describe("The export as an installed app (66d1)", () => {
       await context.setOffline(false);
     }
 
-    /* Unsaved: the copy goes. */
+    /* The record names the photos it kept, each of them in the cache. */
+    const photos = await page.evaluate(async () => {
+      const cache = await caches.open("saved-v1");
+      const meta = await cache.match("/__saved__/salt-brine");
+      return ((await meta?.json()) as { photos: string[] }).photos;
+    });
+    expect(photos.length).toBeGreaterThan(0);
+
+    /* Unsaved: the page, its photos and its record go. */
     await page.goto("/");
     await page.evaluate(() => {
       localStorage.setItem("recipe_bookmarks", "[]");
@@ -145,9 +153,49 @@ test.describe("The export as an installed app (66d1)", () => {
       .poll(() =>
         page.evaluate(async () => {
           const cache = await caches.open("saved-v1");
-          return Boolean(await cache.match("/recipe/salt-brine"));
+          return (await cache.keys()).map(
+            (request) => new URL(request.url).pathname,
+          );
         }),
       )
-      .toBe(false);
+      .toEqual([]);
+    for (const path of photos) {
+      expect(await isCached(page, "saved-v1", path), path).toBe(false);
+    }
+  });
+
+  test("an uploaded video plays past the worker: a Range request is never answered from it", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await waitForWorker(page);
+    const failed: string[] = [];
+    /*
+     * A worker that answers a Range request from a cache fails it outright
+     * (net::ERR_FAILED). The player itself may abort its own loads — this
+     * Chromium has no H.264 — which is no failure of the worker's.
+     */
+    page.on("requestfailed", (request) => {
+      const error = request.failure()?.errorText ?? "";
+      if (request.url().includes("/uploads/") && !/ERR_ABORTED/.test(error)) {
+        failed.push(`${request.url()} ${error}`);
+      }
+    });
+    await page.goto("/recipe/onion-soup");
+    await expect(page.locator("video")).toHaveCount(1);
+    const clip = "/uploads/recipe/onion-soup/uploads/clip.mp4";
+    const answers = await page.evaluate(async (path) => {
+      const part = await fetch(path, { headers: { Range: "bytes=0-99" } });
+      const whole = await fetch(path);
+      return {
+        part: part.status,
+        partBytes: (await part.arrayBuffer()).byteLength,
+        whole: whole.status,
+      };
+    }, clip);
+    expect(answers).toEqual({ part: 206, partBytes: 100, whole: 200 });
+    /* A video is no photo: never kept with them. */
+    expect(await isCached(page, "images-v1", clip)).toBe(false);
+    expect(failed).toEqual([]);
   });
 });

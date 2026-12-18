@@ -1,4 +1,11 @@
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WORKING_BENCH } from "@discontent/component-library/theming";
@@ -9,6 +16,15 @@ import {
 } from "../websites/recipe-website/export/src/pwa/themeColor";
 import { appNames } from "../websites/recipe-website/export/src/pwa/identity";
 import { savedSlugs } from "../websites/recipe-website/export/src/pwa/SavedOffline";
+import {
+  shouldRegister,
+  workerBuild,
+} from "../websites/recipe-website/export/src/pwa/ServiceWorker";
+import { EXPORT_SHARED } from "../websites/recipe-website/editor/scripts/pwaIconsShared";
+import {
+  TEST_BUILD_MARKER,
+  testBuildRefusal,
+} from "../websites/recipe-website/editor/src/app/(editor)/(settings)/export/testBuild";
 
 /*
  * 66d1: the static export as an installed app — its manifest, its colours,
@@ -16,16 +32,6 @@ import { savedSlugs } from "../websites/recipe-website/export/src/pwa/SavedOffli
  * service worker's pure helpers.
  */
 const SITE = path.resolve(__dirname, "../websites/recipe-website");
-
-/** `EXPORT_SHARED` in `editor/scripts/generate-pwa-icons.ts` (not imported: it loads sharp). */
-const EXPORT_SHARED = [
-  "public/icons/icon-192.png",
-  "public/icons/icon-512.png",
-  "public/icons/icon-maskable-512.png",
-  "src/app/apple-icon.png",
-  "src/app/favicon.ico",
-  "src/app/icon.svg",
-];
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -143,16 +149,70 @@ function loadWorker() {
   };
   const helpers = new Function(
     "self",
-    `${source}\nreturn { BUILD, SHELL_CACHE, staticUrls, mainPhotoUrls, isDataPath, isImagePath };`,
-  )(self) as {
+    "caches",
+    "fetch",
+    `${source}\nreturn { BUILD, SHELL_CACHE, OWN, staticUrls, mainPhotoUrls, isDataPath, isImagePath, keepable, cacheShell, trim };`,
+  )(self, cacheStorage, fakeFetch) as {
     BUILD: string;
     SHELL_CACHE: string;
+    OWN: RegExp;
     staticUrls(html: string): string[];
     mainPhotoUrls(html: string): string[];
     isDataPath(path: string): boolean;
-    isImagePath(path: string): boolean;
+    isImagePath(path: string, destination?: string): boolean;
+    keepable(response: Partial<Response>): boolean;
+    cacheShell(): Promise<void>;
+    trim(
+      name: string,
+      limit: number,
+      keep?: () => Promise<Set<string>>,
+    ): Promise<void>;
   };
   return { helpers, listeners };
+}
+
+/* A Cache Storage in memory, keyed by path: enough for the worker's helpers. */
+const stores = new Map<string, Map<string, Response>>();
+function keyOf(request: string | Request): string {
+  return new URL(
+    typeof request === "string" ? request : request.url,
+    "https://recipes.example",
+  ).pathname;
+}
+const cacheStorage = {
+  async open(name: string) {
+    if (!stores.has(name)) stores.set(name, new Map());
+    const store = stores.get(name)!;
+    return {
+      async match(request: string | Request) {
+        return store.get(keyOf(request))?.clone();
+      },
+      async put(request: string | Request, response: Response) {
+        store.delete(keyOf(request));
+        store.set(keyOf(request), response);
+      },
+      async delete(request: string | Request) {
+        return store.delete(keyOf(request));
+      },
+      async keys() {
+        return [...store.keys()].map(
+          (path) => new Request(`https://recipes.example${path}`),
+        );
+      },
+    };
+  },
+  async keys() {
+    return [...stores.keys()];
+  },
+};
+/** What the fake network answers: path → body, or absent (a failed fetch). */
+const network = new Map<string, string>();
+async function fakeFetch(request: string | Request) {
+  const body = network.get(keyOf(request));
+  if (body === undefined) throw new TypeError("Failed to fetch");
+  const response = new Response(body, { status: 200 });
+  Object.defineProperty(response, "type", { value: "basic" });
+  return response;
 }
 
 describe("the export's service worker", () => {
@@ -207,5 +267,122 @@ describe("the export's service worker", () => {
       true,
     );
     expect(helpers.isImagePath("/recipe/pie")).toBe(false);
+  });
+
+  it("never takes an uploaded video, or a Range request, for a photo (66d review)", () => {
+    const { helpers, listeners } = loadWorker();
+    expect(
+      helpers.isImagePath("/uploads/recipe/pie/uploads/clip.mp4", "video"),
+    ).toBe(false);
+    expect(helpers.isImagePath("/uploads/recipe/pie/uploads/clip.mp4")).toBe(
+      false,
+    );
+    /* A photo asked for as one needs no extension. */
+    expect(helpers.isImagePath("/image/pie/580", "image")).toBe(true);
+    const respondWith = vi.fn();
+    (listeners.fetch as (event: unknown) => void)({
+      request: new Request("https://recipes.example/image/pie/580.webp", {
+        headers: { range: "bytes=0-" },
+      }),
+      respondWith,
+    });
+    expect(respondWith).not.toHaveBeenCalled();
+  });
+
+  it("keeps only a whole, same-origin, unredirected 200", () => {
+    const { helpers } = loadWorker();
+    const ok = { status: 200, type: "basic", redirected: false } as const;
+    expect(helpers.keepable(ok)).toBe(true);
+    expect(helpers.keepable({ ...ok, status: 206 })).toBe(false);
+    expect(helpers.keepable({ ...ok, type: "opaque" })).toBe(false);
+    expect(helpers.keepable({ ...ok, redirected: true })).toBe(false);
+  });
+
+  it("deletes only its own caches of other builds", () => {
+    const { helpers } = loadWorker();
+    for (const name of ["shell-old", "static-v0", "pages-v2", "images-v1"]) {
+      expect(helpers.OWN.test(name)).toBe(true);
+    }
+    for (const name of ["recipe-shopping", "workbox-precache", "static"]) {
+      expect(helpers.OWN.test(name)).toBe(false);
+    }
+  });
+
+  it("fails install when a shell page or the search data did not come", async () => {
+    stores.clear();
+    network.clear();
+    for (const path of [
+      "/",
+      "/search",
+      "/bookmarks",
+      "/offline",
+      "/search/all",
+      "/search/ingredients",
+      "/search/groups",
+      "/search/terms",
+    ]) {
+      network.set(path, "<p>page</p>");
+    }
+    const { helpers } = loadWorker();
+    /* No /search/term-descriptions, and no icons. */
+    await expect(helpers.cacheShell()).rejects.toThrow(
+      /search\/term-descriptions/,
+    );
+    network.set("/search/term-descriptions", "[]");
+    /* The icons are kept if they come; without them install goes ahead. */
+    await expect(helpers.cacheShell()).resolves.toBeUndefined();
+  });
+
+  it("trims the oldest past its limit, sparing what is in use", async () => {
+    stores.clear();
+    const { helpers } = loadWorker();
+    const cache = await cacheStorage.open("static-v1");
+    for (let n = 0; n < 12; n += 1) {
+      await cache.put(`/_next/static/${n}.js`, new Response(""));
+    }
+    await helpers.trim(
+      "static-v1",
+      10,
+      async () => new Set(["/_next/static/0.js"]),
+    );
+    /* Down to 90% of the limit: nine, the one in use among them. */
+    expect((await cache.keys()).map((request) => keyOf(request))).toEqual([
+      "/_next/static/0.js",
+      ...[4, 5, 6, 7, 8, 9, 10, 11].map((n) => `/_next/static/${n}.js`),
+    ]);
+  });
+});
+
+describe("the registrar (66d review)", () => {
+  it("registers its own build only when that cannot bring an older worker back", () => {
+    expect(shouldRegister(undefined, "b", undefined)).toBe(true);
+    expect(shouldRegister("b", "b", undefined)).toBe(true);
+    /* A fresh page of the newest build, under the last build's worker. */
+    expect(shouldRegister("a", "b", "b")).toBe(true);
+    /* An old page (offline, or a tab left open): never. */
+    expect(shouldRegister("b", "a", "b")).toBe(false);
+    expect(shouldRegister("b", "a", undefined)).toBe(false);
+  });
+
+  it("reads a worker's build from its URL", () => {
+    expect(
+      workerBuild({ scriptURL: "https://r.example/sw.js?build=test-a%201" }),
+    ).toBe("test-a 1");
+    expect(workerBuild(null)).toBeUndefined();
+  });
+});
+
+describe("Deploy and a test build (66d review)", () => {
+  it("refuses an out/ the Playwright suite marked, and goes ahead otherwise", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "export-deploy-"));
+    try {
+      expect(testBuildRefusal(root)).toBeUndefined();
+      mkdirSync(path.join(root, "out"));
+      expect(testBuildRefusal(root)).toBeUndefined();
+      writeFileSync(path.join(root, "out", TEST_BUILD_MARKER), "test-a\n");
+      expect(testBuildRefusal(root)).toMatch(/Not deployed: .* test build/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
