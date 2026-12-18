@@ -3,7 +3,7 @@ import { test, expect, type Page } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
 import { expectMode, expectNoViolations } from "../support/a11y";
-import { snapshotLocator } from "../support/visual";
+import { snapshotPage } from "../support/visual";
 
 /*
  * 66b: `/suggest`, the Suggestions page (Roger: "all suggestions features
@@ -224,7 +224,7 @@ test.describe("Suggestions (66b)", () => {
   test("the page", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openSuggest(page);
-    await snapshotLocator(page.locator("main"), "suggest.png");
+    await snapshotPage(page, "suggest.png");
   });
 });
 
@@ -262,7 +262,10 @@ test.describe("Suggestions @mobile", () => {
     await what(page, "Whole days").click();
     await expect(ask(page)).toHaveValue("Plan 5 days for 1");
     await page.getByRole("button", { name: "lots of greens" }).click();
-    await snapshotLocator(page.locator("main"), "suggest-phone.png");
+    /* The whole page from the top: an element shot scrolls it under the
+     * sticky masthead and the tab bar, which then move between frames. */
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await snapshotPage(page, "suggest-phone.png");
     await page.getByTestId("suggest-go").click();
     await expect(
       page.getByLabel("What should the curator do?", { exact: true }),
