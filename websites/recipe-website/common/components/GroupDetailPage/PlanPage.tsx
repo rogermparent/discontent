@@ -41,6 +41,7 @@ export function PlanPage({
   editor,
   second,
   serverMode,
+  shoppingPanel,
 }: PlanPageProps) {
   /* 58e1: in a plan by day, the run sheet and Cook go through the cooks
    * only — a leftover lunch is eaten, not made again. */
@@ -88,7 +89,11 @@ export function PlanPage({
             aria-label="What this plan needs"
             className="flex max-w-full min-w-0 flex-[1_1_340px] flex-col gap-4 lg:max-w-[360px]"
           >
-            {editor && <ShoppingPanel slug={data.slug} editor={editor} />}
+            {editor ? (
+              <ShoppingPanel slug={data.slug} editor={editor} />
+            ) : (
+              shoppingPanel
+            )}
             <ShelfPanel slug={data.slug} makeable={shelf} />
             <MakeAheadPanel summary={makeAhead} />
           </aside>

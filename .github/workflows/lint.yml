@@ -95,10 +95,20 @@ jobs:
   # on. Nothing ran them before this job, so that argument was resting on
   # nothing. 96 tests, under two seconds; there is no cheaper check in the repo.
   unit:
-    name: Unit tests
+    name: Unit tests (${{ matrix.shard }})
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
+    # 66t1: two vitest shards (vitest deals files by path hash). Measured on
+    # one commit (#59): the whole suite 7.1 min as one job (398 s of vitest),
+    # the shards 2.9 and 4.5 min (143 s and 233 s): the suite is CPU-bound on
+    # the runner's four cores, so a second runner is what helps.
+    # `cliJson.test.ts` was 332 s alone and is split in two so a shard is not
+    # held behind it.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
     steps:
       - name: Check out current branch
         uses: actions/checkout@v7
@@ -118,7 +128,7 @@ jobs:
         run: pnpm install
 
       - name: Run vitest
-        run: pnpm test --run
+        run: pnpm test --run --shard=${{ matrix.shard }}
 
   typecheck:
     name: Typecheck (${{ matrix.site }})

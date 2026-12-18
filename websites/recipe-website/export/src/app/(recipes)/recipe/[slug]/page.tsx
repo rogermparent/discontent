@@ -13,6 +13,8 @@ import {
 } from "recipe-website-common/controller/data/readNutritionBank";
 import { recipesByDate } from "recipe-website-common/controller/paginationConfigs";
 import { staticSlugParams } from "../../../../staticSlugParams";
+import { AddRecipeToBrowserList } from "../../../../shopping/AddButtons";
+import { shoppingSourcesFor } from "../../../../shopping/sources";
 import {
   PageMain,
   PageSection,
@@ -43,6 +45,9 @@ export default async function Recipe({
      as the gram bank is (51f Df6). */
   const nutritionBank =
     await readNutritionBankData().catch(nutritionBankOrSeed);
+  /* 66d2: "Add to list", onto a list kept in this browser — the recipe and
+     its sub-recipes baked in, so it adds with no server, offline too. */
+  const shoppingSources = await shoppingSourcesFor({ recipe: slug });
 
   return (
     <PageMain>
@@ -52,6 +57,9 @@ export default async function Recipe({
           slug={slug}
           gramsBank={gramsBank}
           nutritionBank={nutritionBank}
+          ingredientActions={
+            <AddRecipeToBrowserList slug={slug} sources={shoppingSources} />
+          }
         />
       </PageSection>
     </PageMain>

@@ -48,6 +48,8 @@ export interface GroupDetailPageProps {
    * on the export (static: it renders Plan and switches as it hydrates).
    */
   mode?: string;
+  /** 66d2: the export's Shopping list panel (`PlanSlots.shoppingPanel`). */
+  shoppingPanel?: ReactNode;
 }
 
 /**
@@ -68,6 +70,7 @@ export default async function GroupDetailPage({
   editor,
   second,
   mode,
+  shoppingPanel,
 }: GroupDetailPageProps) {
   const data = await readPlanPage(group, slug, items);
   const images: Record<string, ReactNode> = {};
@@ -108,6 +111,7 @@ export default async function GroupDetailPage({
           images={images}
           editor={editor}
           second={second}
+          shoppingPanel={shoppingPanel}
           serverMode={
             mode === "cook" || mode === "plan" || mode === "sheet"
               ? mode

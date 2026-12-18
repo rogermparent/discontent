@@ -6,6 +6,7 @@ import { useId, useState, useSyncExternalStore } from "react";
 import { ShoppingCart } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
+import { cn } from "@discontent/component-library/lib/utils";
 import { isValidScale } from "../../util/scale";
 import {
   MAIN_SHOPPING_LIST,
@@ -120,6 +121,7 @@ function ListPicker({
   newName,
   setNewName,
   canCreate,
+  touch = false,
 }: {
   ordered: ShoppingListSummary[];
   chosen: string;
@@ -127,6 +129,7 @@ function ListPicker({
   newName: string;
   setNewName(name: string): void;
   canCreate: boolean;
+  touch?: boolean;
 }) {
   const id = useId();
   const nameId = useId();
@@ -137,7 +140,10 @@ function ListPicker({
       </label>
       <select
         id={id}
-        className="h-9 min-w-0 max-w-[14rem] rounded-md border border-input bg-background px-2 text-sm"
+        className={cn(
+          "min-w-0 max-w-[14rem] rounded-md border border-input bg-background px-2 text-sm",
+          touch ? "h-11" : "h-9",
+        )}
         value={chosen}
         onChange={(event) => pick(event.target.value)}
         data-testid="shopping-add-list"
@@ -159,7 +165,7 @@ function ListPicker({
             value={newName}
             maxLength={80}
             placeholder="New list's name"
-            className="h-9 w-44"
+            className={cn("w-44", touch ? "h-11" : "h-9")}
             onChange={(event) => setNewName(event.target.value)}
           />
         </>
@@ -255,6 +261,8 @@ export function AddGroupToShopping({
   lists,
   createList,
   onAdded,
+  listsLive = false,
+  touch = false,
 }: {
   group: string;
   add: AddToList;
@@ -263,6 +271,16 @@ export function AddGroupToShopping({
   createList?: CreateList;
   /** Called once an add has landed. */
   onAdded?(list: string): void;
+  /**
+   * 66d2: `lists` follows a store of its own (the export's browser lists),
+   * so a list made here shows without asking the server again.
+   */
+  listsLive?: boolean;
+  /**
+   * 66d2: 44 px controls (the reader site's phone-first pages); the
+   * editor's stay as they were.
+   */
+  touch?: boolean;
 }) {
   const router = useRouter();
   const [scale, setScale] = useState("");
@@ -299,7 +317,7 @@ export function AddGroupToShopping({
               onAdded?.(answer.list);
             }
             /* A list made here joins the picker (the server reads them). */
-            if (answer.created) router.refresh();
+            if (answer.created && !listsLive) router.refresh();
           } finally {
             setBusy(false);
           }
@@ -313,11 +331,16 @@ export function AddGroupToShopping({
           value={scale}
           placeholder="1"
           inputMode="decimal"
-          className="h-9 w-16"
+          className={cn("w-16", touch ? "h-11" : "h-9")}
           aria-invalid={!valid}
           onChange={(event) => setScale(event.target.value)}
         />
-        <Button type="submit" size="sm" disabled={busy || !valid || !target}>
+        <Button
+          type="submit"
+          size="sm"
+          className={touch ? "min-h-11" : undefined}
+          disabled={busy || !valid || !target}
+        >
           <ShoppingCart aria-hidden className="size-4" />
           Add to shopping list
         </Button>
@@ -329,6 +352,7 @@ export function AddGroupToShopping({
             newName={newName}
             setNewName={setNewName}
             canCreate={Boolean(createList)}
+            touch={touch}
           />
         )}
       </form>
@@ -350,12 +374,24 @@ export function AddRecipeToShopping({
   add,
   lists,
   createList,
+  listsLive = false,
+  touch = false,
 }: {
   recipe: string;
   add: AddToList;
   /** 50d: the lists not deleted (a picker shows with more than one). */
   lists?: ShoppingListSummary[];
   createList?: CreateList;
+  /**
+   * 66d2: `lists` follows a store of its own (the export's browser lists),
+   * so a list made here shows without asking the server again.
+   */
+  listsLive?: boolean;
+  /**
+   * 66d2: 44 px controls (the reader site's phone-first pages); the
+   * editor's stay as they were.
+   */
+  touch?: boolean;
 }) {
   const [{ multiplier }] = useMultiplier();
   /* 45e: the reader's pick among the recipe's alternatives goes with it. */
@@ -383,6 +419,8 @@ export function AddRecipeToShopping({
       {...(picks ? { picks } : {})}
       {...(fills ? { fills } : {})}
       invalid={invalid}
+      listsLive={listsLive}
+      touch={touch}
     />
   );
 }
@@ -403,6 +441,8 @@ export function AddRecipeToList({
   fills,
   invalid = false,
   label,
+  listsLive = false,
+  touch = false,
 }: {
   recipe: string;
   /** The recipe's name: the button's accessible name says it, in a list of them. */
@@ -419,6 +459,16 @@ export function AddRecipeToList({
   invalid?: boolean;
   /** The button's words ("Add to list", or "Add ×2 to list", by default). */
   label?: string;
+  /**
+   * 66d2: `lists` follows a store of its own (the export's browser lists),
+   * so a list made here shows without asking the server again.
+   */
+  listsLive?: boolean;
+  /**
+   * 66d2: 44 px controls (the reader site's phone-first pages); the
+   * editor's stay as they were.
+   */
+  touch?: boolean;
 }) {
   const router = useRouter();
   const [said, setSaid] = useState<{ message: string; list: string }>();
@@ -435,7 +485,7 @@ export function AddRecipeToList({
           type="button"
           size="sm"
           variant="secondary"
-          className="self-start"
+          className={cn("self-start", touch && "min-h-11")}
           disabled={busy || invalid || !target}
           {...(name ? { "aria-label": `${words}: ${name}` } : {})}
           onClick={async () => {
@@ -457,7 +507,7 @@ export function AddRecipeToList({
                 setPicked(undefined);
                 setNewName("");
               }
-              if (answer.created) router.refresh();
+              if (answer.created && !listsLive) router.refresh();
             } finally {
               setBusy(false);
             }
@@ -474,6 +524,7 @@ export function AddRecipeToList({
             newName={newName}
             setNewName={setNewName}
             canCreate={Boolean(createList)}
+            touch={touch}
           />
         )}
       </div>

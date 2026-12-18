@@ -8,7 +8,8 @@
  * serves. What it keeps:
  *
  * - **The shell, per build** (`shell-<build>`): the home page, `/search`,
- *   `/bookmarks` and `/offline`, the search JSON `/search` reads (so search
+ *   `/bookmarks`, `/shopping` (66d2: the lists are in IndexedDB) and
+ *   `/offline`, the search JSON `/search` reads (so search
  *   works offline), the manifest and the icons — fetched at install, with
  *   the `/_next/static/` files their pages name. Install fails unless every
  *   page and the search data came, so the worker before keeps its shell;
@@ -64,7 +65,7 @@ const KNOWN = [
 const OWN = /^(?:(?:static|pages|data|images|saved)-v\d+|shell-.+)$/;
 const OFFLINE_URL = "/offline";
 /** Pages kept at install, and served offline when nothing newer is kept. */
-const SHELL_PAGES = ["/", "/search", "/bookmarks", OFFLINE_URL];
+const SHELL_PAGES = ["/", "/search", "/bookmarks", "/shopping", OFFLINE_URL];
 /** What `/search` and ⌘K read, kept at install so search works offline. */
 const SHELL_DATA = [
   "/search/all",

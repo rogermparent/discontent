@@ -77,6 +77,12 @@ export interface PlanSlots {
   appearsIn?: ReactNode;
   /** Each recipe's picture by slug, rendered on the server (both apps). */
   images: Record<string, ReactNode>;
+  /**
+   * 66d2: a Shopping list panel for a reader without an `editor` — the
+   * export's, onto lists kept in the browser. The rail shows it where the
+   * editor's own panel goes; ignored when there is an `editor`.
+   */
+  shoppingPanel?: ReactNode;
 }
 
 export interface PlanPageProps extends PlanSlots {

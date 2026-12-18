@@ -30,12 +30,18 @@ export default function OfflinePage() {
         >
           <p>
             This page isn&apos;t saved on this device. Recipes you&apos;ve saved
-            and pages you&apos;ve opened before still work, and so does search.
+            and pages you&apos;ve opened before still work, and so do search and
+            your shopping lists.
           </p>
           <ul className="flex flex-wrap gap-x-6">
             <li>
               <Link className={LINK} href="/bookmarks">
                 Saved recipes
+              </Link>
+            </li>
+            <li>
+              <Link className={LINK} href="/shopping">
+                Shopping lists
               </Link>
             </li>
             <li>
