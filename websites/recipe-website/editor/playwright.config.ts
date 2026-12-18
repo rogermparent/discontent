@@ -9,6 +9,13 @@ export default defineConfig({
   globalSetup: "./playwright/support/global-setup.ts",
   fullyParallel: false,
   workers: 1,
+  /*
+   * 66t1: two, not one. In the six green main runs before it, a test needed
+   * both retries once (mirrors-card.spec, failed twice then passed), so one
+   * retry would have turned a main run red. A retried pass no longer hides:
+   * the merge job lists each in the run's summary (README, "CI shards and
+   * flaky tests").
+   */
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI
     ? [["github"], ["html", { open: "never" }], ["list"]]

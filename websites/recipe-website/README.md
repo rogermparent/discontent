@@ -85,6 +85,44 @@ Two caveats: a spec filter is a path regex, so write `tests/recipe.spec`
 Playwright a literal `--`, after which flags such as `-g` and
 `--update-snapshots` are read as file filters and silently do nothing.
 
+### CI shards and flaky tests
+
+CI runs the e2e and mobile projects in four shards
+(`.github/workflows/playwright.yml`). The shards are cut by measured time,
+not by test count. `editor/scripts/playwright-shards.mjs` takes each spec
+file's time from `editor/playwright/timings.json` and cuts the files, in name
+order, into four runs of about equal time. Each shard job prints its list and
+runs it with `--test-list`. A spec that isn't in the timings yet is weighed
+at the median, so a new spec needs no step of its own.
+
+The runs stay in name order on purpose. CI runs `next dev`, which compiles a
+page the first time a shard opens it, and specs with neighbouring names open
+the same pages (`shopping-*`, `curator-*`). Dealing the files out largest
+first cost more compile in total, and missed its estimates by up to 5 min a
+shard (#59). One shard's time still moves 2–4 min from run to run on its
+own, because some runners are slower.
+
+Refresh the timings when the shards' times in the Actions page drift apart
+(a few minutes between the longest and the mean), or after adding or
+splitting big specs:
+
+```sh
+cd editor/
+node scripts/playwright-timings.mjs            # median of the last 6 green main runs
+node scripts/playwright-timings.mjs --runs 10  # or more of them
+node scripts/playwright-shards.mjs --plan 4    # each shard's estimate
+```
+
+It only reads from GitHub (`gh run download`), writes
+`playwright/timings.json`, and prints the old and new cut's estimates.
+Commit the file.
+
+CI retries a failed test twice (`retries` in `playwright.config.ts`). The
+merge job lists every test that passed only on a retry, and every test that
+never passed, in the run's summary page under "Recipe Playwright: retried
+tests". It also uploads them as `flaky.json` in the `playwright-results`
+artifact, next to the merged `results.json`.
+
 The unit suite is Vitest, run from the repo root with `pnpm exec vitest run`.
 The full gate list (typechecks, Vitest, Playwright) and the worktree setup
 the e2e suite needs are under "Verification" and "Worktrees" in
