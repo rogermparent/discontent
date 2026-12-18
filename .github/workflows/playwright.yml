@@ -180,11 +180,20 @@ jobs:
           # (`playwright/support/workers.ts`); the runner has four cores.
           PLAYWRIGHT_WORKERS: "2"
         run: |
+          # TEMPORARY (66t2): the runner's memory while two workers run.
+          ( while sleep 5; do
+              awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{print int((t-a)/1024)}' /proc/meminfo
+            done ) > "$RUNNER_TEMP/mem.log" &
+          sampler=$!
+          status=0
           pnpm exec playwright test \
             --project=e2e \
             --project=mobile \
             --test-list "$RUNNER_TEMP/shard-files.txt" \
-            --reporter=blob
+            --reporter=blob || status=$?
+          kill "$sampler" || true
+          sort -n "$RUNNER_TEMP/mem.log" | awk '{a[NR]=$1} END{print "memory used (MiB): median " a[int(NR/2)+1] ", peak " a[NR] " over " NR " samples"}'
+          exit "$status"
 
       - name: Upload blob report
         if: ${{ !cancelled() }}
