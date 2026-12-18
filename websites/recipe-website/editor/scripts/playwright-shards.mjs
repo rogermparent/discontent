@@ -19,6 +19,10 @@
  *   node scripts/playwright-shards.mjs --shard 1/4 > shard.txt
  *   pnpm exec playwright test --project=e2e --project=mobile --test-list shard.txt
  *   node scripts/playwright-shards.mjs --plan 4      # every shard's estimate
+ *   node scripts/playwright-shards.mjs --shard 1/2 --only specs.txt
+ *
+ * `--only` cuts just the files a list names (one `tests/x.spec.ts` a line):
+ * a pull request's affected specs (66t2, `playwright-affected.mjs`).
  *
  * A spec missing from the timings (new since the last refresh) weighs the
  * median of the recorded ones; a recorded spec that no longer exists is
@@ -151,13 +155,21 @@ function main(argv) {
     if (arg === "--shard") args.shard = parseShard(argv[++i]);
     else if (arg === "--plan") args.plan = Number(argv[++i]);
     else if (arg === "--timings") args.timings = argv[++i];
+    else if (arg === "--only") args.only = argv[++i];
     else throw new Error(`unknown argument ${arg}`);
   }
   if (!args.shard && !args.plan)
     throw new Error("give --shard current/total or --plan total");
 
-  const files = listSpecFiles(args.testsDir);
+  let files = listSpecFiles(args.testsDir);
   if (files.length === 0) throw new Error(`no spec files in ${args.testsDir}`);
+  if (args.only) {
+    const wanted = new Set(
+      readFileSync(args.only, "utf8").split("\n").filter(Boolean),
+    );
+    files = files.filter((file) => wanted.has(file));
+    if (files.length === 0) throw new Error(`no spec files in ${args.only}`);
+  }
   const { files: weights } = readTimings(args.timings);
   const total = args.shard ? args.shard.total : args.plan;
   const { shards, fallback } = planShards(files, weights, total);

@@ -117,6 +117,30 @@ It only reads from GitHub (`gh run download`), writes
 `playwright/timings.json`, and prints the old and new cut's estimates.
 Commit the file.
 
+#### Which specs a pull request runs
+
+A push to main runs the whole suite. A pull request runs only the specs its
+changes reach, on as few shards as their recorded time needs (one per ~6
+min, at most four). `editor/scripts/playwright-affected.mjs` decides, path
+by path, and the run's summary page says what it picked and why:
+
+- the whole suite for anything shared: `common/`, `packages/`, the root
+  layout, the suite's support code and config, the lockfile, a
+  `package.json`, the workflows, and any recipe-site path no rule names;
+- a changed spec, or a spec whose baselines moved, runs itself;
+- a content fixture runs the specs that name it;
+- the curator (`controller/agent`, `src/curator`, its page and API, `mcp/`,
+  `cli/`) runs the specs that say "curator", MCP's and the CLI's;
+- docs, the static export (the `export` job's), the editor's scripts and
+  the unit tests run no recipe spec.
+
+A seam is a guess, so main's full run after the merge is the backstop. To
+run the whole suite on a pull request, label it `full-e2e` (`ship` does the
+same) and then push or rerun the whole workflow run (`gh run rerun <id>`,
+not `--failed`: the labels are read when the run's first job starts). A new
+seam goes in the script's `RULES`, with a case in
+`test/playwrightAffected.test.ts`.
+
 CI retries a failed test twice (`retries` in `playwright.config.ts`). The
 merge job lists every test that passed only on a retry, and every test that
 never passed, in the run's summary page under "Recipe Playwright: retried
