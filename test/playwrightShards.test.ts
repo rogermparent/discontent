@@ -4,6 +4,7 @@
 // tests that passed only on a retry.
 import { describe, expect, it } from "vitest";
 
+import { MAX_SHARDS } from "../websites/recipe-website/editor/scripts/playwright-affected.mjs";
 import { summarize } from "../websites/recipe-website/editor/scripts/playwright-ci-summary.mjs";
 import {
   fileTimes,
@@ -65,17 +66,21 @@ describe("planShards", () => {
     );
   });
 
-  it("covers the real suite: every spec once across four shards", () => {
+  it("covers the real suite: every spec once across CI's six shards", () => {
     const files = listSpecFiles();
     expect(files.length).toBeGreaterThan(100);
     expect(files.every((f) => /^tests\/.+\.spec\.ts$/.test(f))).toBe(true);
-    const { shards } = planShards(files, readTimings().files, 4);
+    const { shards } = planShards(files, readTimings().files, MAX_SHARDS);
     const dealt = shards.flatMap((s) => s.files.map((f) => f.file));
     expect(dealt).toEqual(files);
     const longest = Math.max(...shards.map((s) => s.ms));
-    const mean = shards.reduce((sum, s) => sum + s.ms, 0) / 4;
+    const mean = shards.reduce((sum, s) => sum + s.ms, 0) / MAX_SHARDS;
     // The 66t1 target: the longest shard within ~2 min of the mean.
     expect(longest - mean).toBeLessThan(120_000);
+    // 67t: and under 10 min of recorded two-worker time (~5 min of a
+    // shard's test step; 7.3 at the refresh). Past it, refresh the timings
+    // or revisit `MAX_SHARDS`.
+    expect(longest).toBeLessThan(10 * 60_000);
   });
 });
 

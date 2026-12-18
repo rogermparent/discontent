@@ -5,11 +5,14 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import {
   MAX_SHARDS,
+  FULL,
   MS_PER_SHARD,
+  PROSE,
   RULES,
   affectedSpecs,
   shardCount,
@@ -300,83 +303,104 @@ describe("shardCount", () => {
 });
 
 // 67t: a seam in shared code says who may reach its files, and this holds it
-// to that against the source. The graph is the recipe site's own modules,
-// by their static and dynamic imports (`recipe-website-common/…`,
-// `recipe-editor/…`, `@/…` and relative), types included.
+// to that against the source. The graph is every module in the recipe site,
+// read by TypeScript's own import scanner (static, dynamic, `require`,
+// re-exports and type imports), through `recipe-website-common`,
+// `recipe-editor`, `recipe-website`, `@/` and relative specifiers.
 describe("the seams' reach", () => {
   const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
   const SITE = "websites/recipe-website";
-  /** Where the site's code lives: not `content`, `.next`, the suites. */
-  const ROOTS = [
-    "common/components",
-    "common/config",
-    "common/context",
-    "common/controller",
-    "common/util",
-    "editor/src",
-    "editor/controller",
-    "editor/cli",
-    "editor/mcp",
-    "editor/migrations",
-    "editor/scripts",
-    "export/src",
-  ].map((dir) => `${SITE}/${dir}`);
-  const CODE = /\.(tsx?|mjs|js)$/;
+  const COMMON = `${SITE}/common/`;
+  /** Not the site's own: dependencies, builds, reports. */
+  const SKIP =
+    /^(node_modules|\.next|out|\.turbo|coverage|playwright-report|blob-report|test-results)$/;
+  /** The suites' data directories (`test-content`, `test-workers`, …). */
+  const DATA = /^websites\/recipe-website\/(editor|export)\/test-[a-z-]+$/;
+  const CODE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 
+  /** Every file under `dir`, past no symlink (`editor/content` is one). */
   function walk(dir: string, out: string[]) {
     for (const entry of readdirSync(join(REPO, dir), { withFileTypes: true })) {
       const path = `${dir}/${entry.name}`;
-      if (entry.isDirectory()) walk(path, out);
-      else if (entry.isFile() && CODE.test(entry.name)) out.push(path);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        if (!SKIP.test(entry.name) && !DATA.test(path)) walk(path, out);
+      } else if (entry.isFile()) out.push(path);
     }
     return out;
   }
-  const files = ROOTS.flatMap((root) => walk(root, []));
+  const all = walk(SITE, []);
+  const code = all.filter((file) => CODE.test(file));
 
   const EXTENSIONS = [
     "",
     ".ts",
     ".tsx",
+    ".mts",
+    ".cts",
     ".js",
+    ".jsx",
     ".mjs",
     "/index.ts",
     "/index.tsx",
     "/index.js",
+    "/index.jsx",
+    "/index.mjs",
   ];
-  const SPECIFIER =
-    /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["']([^"']+)["']/g;
-  function resolve(from: string, specifier: string): string | null {
-    let base: string;
+  /** An npm package (scoped or not, with a subpath) or a Node builtin. */
+  const PACKAGE =
+    /^(node:)?(@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*(\/\S+)?$/;
+  const WORKSPACE: Array<[RegExp, string]> = [
+    [/^recipe-website-common(?=\/|$)/, `${SITE}/common`],
+    [/^recipe-editor(?=\/|$)/, `${SITE}/editor`],
+    [/^recipe-website(?=\/|$)/, `${SITE}/export`],
+  ];
+
+  /** The module `specifier` names, `null` for a package, or why not. */
+  function resolve(
+    from: string,
+    specifier: string,
+  ): { path: string } | null | { problem: string } {
+    let base: string | undefined;
     if (specifier.startsWith(".")) base = join(dirname(from), specifier);
-    else if (specifier.startsWith("recipe-website-common/"))
-      base = `${SITE}/common/${specifier.slice("recipe-website-common/".length)}`;
-    else if (specifier.startsWith("recipe-editor/"))
-      base = `${SITE}/editor/${specifier.slice("recipe-editor/".length)}`;
     else if (specifier.startsWith("@/")) {
       const app = from.slice(SITE.length + 1).split("/")[0];
       base = `${SITE}/${app}/src/${specifier.slice(2)}`;
-    } else return null; // a package
+    } else
+      for (const [prefix, dir] of WORKSPACE)
+        if (prefix.test(specifier)) {
+          base = specifier.replace(prefix, dir);
+          break;
+        }
+    // `next-env.d.ts` names Next's generated types under `.next/`.
+    if (base?.includes("/.next/")) return null;
+    if (base === undefined) {
+      if (specifier.startsWith("recipe-") || !PACKAGE.test(specifier))
+        return { problem: `not a module or a package: ${specifier}` };
+      return null;
+    }
     for (const extension of EXTENSIONS) {
       const path = base + extension;
       if (existsSync(join(REPO, path)) && statSync(join(REPO, path)).isFile())
-        return path;
+        return { path };
     }
-    return `unresolved:${base}`;
+    return { problem: `does not resolve: ${specifier}` };
   }
 
   const importers = new Map<string, Set<string>>();
-  const unresolved: string[] = [];
-  for (const file of files) {
+  const problems: string[] = [];
+  for (const file of code) {
     const text = readFileSync(join(REPO, file), "utf8");
-    for (const [, specifier] of text.matchAll(SPECIFIER)) {
-      const target = resolve(file, specifier);
+    for (const { fileName } of ts.preProcessFile(text, true, true)
+      .importedFiles) {
+      const target = resolve(file, fileName);
       if (target === null) continue;
-      if (target.startsWith("unresolved:")) {
-        unresolved.push(`${file}: ${specifier}`);
+      if ("problem" in target) {
+        problems.push(`${file}: ${target.problem}`);
         continue;
       }
-      if (!importers.has(target)) importers.set(target, new Set());
-      importers.get(target)!.add(file);
+      if (!importers.has(target.path)) importers.set(target.path, new Set());
+      importers.get(target.path)!.add(file);
     }
   }
   /** Every module that imports `start`, directly or not. */
@@ -393,69 +417,118 @@ describe("the seams' reach", () => {
     return seen;
   }
 
+  type Rule = {
+    name: string;
+    match: RegExp;
+    importedFrom?: RegExp[];
+    calledFrom?: { url: string; files: RegExp[] };
+  };
+  const rules = RULES as Rule[];
+
+  /** Who reaches a file of `rule` that it doesn't allow. */
+  function importStrays(rule: Pick<Rule, "match" | "importedFrom">) {
+    const allowed = rule.importedFrom ?? [];
+    const own = code.filter((file) => rule.match.test(file));
+    const strays: string[] = [];
+    for (const file of own)
+      for (const importer of reachers(file))
+        if (
+          !rule.match.test(importer) &&
+          !allowed.some((pattern) => pattern.test(importer))
+        )
+          strays.push(`${importer} reaches ${file}`);
+    return { own, strays };
+  }
+
+  /** A file naming the URL, or a module reaching one, that isn't allowed. */
+  function callerStrays(rule: Pick<Rule, "match" | "calledFrom">) {
+    const { url, files: allowed } = rule.calledFrom!;
+    const callers = code.filter(
+      (file) =>
+        // This mapping names the URL itself.
+        !file.endsWith("/scripts/playwright-affected.mjs") &&
+        readFileSync(join(REPO, file), "utf8").includes(url),
+    );
+    const strays = new Set<string>();
+    for (const caller of callers)
+      for (const file of [caller, ...reachers(caller)])
+        if (
+          !rule.match.test(file) &&
+          !allowed.some((pattern) => pattern.test(file))
+        )
+          strays.add(file === caller ? file : `${file} reaches ${caller}`);
+    return { callers, strays: [...strays] };
+  }
+
   it("reads every import of the site's own modules", () => {
-    expect(files.length).toBeGreaterThan(500);
-    expect(unresolved).toEqual([]);
+    expect(code.length).toBeGreaterThan(1000);
+    expect(code).toContain(`${SITE}/export/public/sw.js`);
+    expect(problems).toEqual([]);
+    // A comment with a quoted word once swallowed this import.
+    expect([
+      ...(importers.get(`${SITE}/common/components/MakePage/kinds.ts`) ?? []),
+    ]).toContain(`${SITE}/editor/controller/ask/urls.ts`);
   });
 
-  const guarded = (RULES as Array<Record<string, unknown>>).filter(
-    (rule) => rule.importedFrom || rule.calledFrom,
-  );
-
-  it("guards every seam in shared code", () => {
-    expect(guarded.map((rule) => rule.name)).toEqual([
-      "the shopping page",
-      "the shopping API",
-      "the Make page",
-      "the Make page's parts in Drinks and Holidays",
-    ]);
+  it("guards every rule that reaches into common/", () => {
+    for (const rule of rules)
+      if (all.some((file) => file.startsWith(COMMON) && rule.match.test(file)))
+        expect(rule.importedFrom, rule.name).toBeDefined();
   });
 
-  for (const rule of guarded.filter((rule) => rule.importedFrom)) {
+  it("leaves each file FULL carves out of common/ to a guarded rule or to none", () => {
+    const carved = all.filter(
+      (file) =>
+        file.startsWith(COMMON) &&
+        !PROSE.test(file) &&
+        !FULL.some(([pattern]: [RegExp]) => pattern.test(file)),
+    );
+    expect(carved.length).toBeGreaterThan(0);
+    for (const file of carved) {
+      const rule = rules.find((candidate) => candidate.match.test(file));
+      if (rule)
+        expect(rule.importedFrom, `${file}: ${rule.name}`).toBeDefined();
+    }
+  });
+
+  for (const rule of rules.filter((rule) => rule.importedFrom)) {
     it(`only ${rule.name} and what it names import ${rule.name}'s files`, () => {
-      const match = rule.match as RegExp;
-      const allowed = rule.importedFrom as RegExp[];
-      const own = files.filter((file) => match.test(file));
+      const { own, strays } = importStrays(rule);
       expect(own.length).toBeGreaterThan(0);
-      const strays: string[] = [];
-      for (const file of own)
-        for (const importer of reachers(file))
-          if (
-            !match.test(importer) &&
-            !allowed.some((pattern) => pattern.test(importer))
-          )
-            strays.push(`${importer} reaches ${file}`);
       expect(strays).toEqual([]);
     });
   }
 
-  for (const rule of guarded.filter((rule) => rule.calledFrom)) {
-    it(`only the callers ${rule.name} names fetch it`, () => {
-      const { url, files: allowed } = rule.calledFrom as {
-        url: string;
-        files: RegExp[];
-      };
-      const callers = files.filter(
-        (file) =>
-          // This mapping names the URL itself.
-          !file.endsWith("/scripts/playwright-affected.mjs") &&
-          readFileSync(join(REPO, file), "utf8").includes(url),
-      );
+  for (const rule of rules.filter((rule) => rule.calledFrom)) {
+    it(`only the callers ${rule.name} names, and what reaches them, fetch it`, () => {
+      const { callers, strays } = callerStrays(rule);
       expect(callers.length).toBeGreaterThan(0);
-      expect(
-        callers.filter(
-          (file) => !allowed.some((pattern) => pattern.test(file)),
-        ),
-      ).toEqual([]);
+      expect(strays).toEqual([]);
     });
   }
 
-  it("catches an importer from another page", () => {
-    // `AddToShopping` is the recipe page's, so a seam that took it in
-    // would fail the check above.
-    const addToShopping = `${SITE}/common/components/ShoppingPage/AddToShopping.tsx`;
-    expect([...reachers(addToShopping)]).toContain(
-      `${SITE}/editor/src/app/(recipes)/recipe/[slug]/page.tsx`,
+  it("fails a seam that another page imports", () => {
+    const { strays } = importStrays({
+      match: /ShoppingPage\/AddToShopping\.tsx$/,
+      importedFrom: [/^websites\/recipe-website\/export\//],
+    });
+    expect(strays).toContain(
+      `${SITE}/editor/src/app/(recipes)/recipe/[slug]/page.tsx reaches ${SITE}/common/components/ShoppingPage/AddToShopping.tsx`,
+    );
+  });
+
+  it("fails an API seam that a caller it doesn't name fetches", () => {
+    const { strays } = callerStrays({
+      match: /^websites\/recipe-website\/editor\/src\/app\/api\/shopping\//,
+      calledFrom: {
+        url: "/api/shopping",
+        files: [
+          /^websites\/recipe-website\/editor\/src\/app\/\(recipes\)\/shopping\//,
+        ],
+      },
+    });
+    expect(strays).toContain(
+      `${SITE}/common/components/ShoppingPage/index.tsx`,
     );
   });
 });

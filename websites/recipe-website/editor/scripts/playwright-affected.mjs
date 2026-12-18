@@ -26,18 +26,24 @@
  * A rule may say who may reach its files, and the unit test holds it to
  * that against the source: `importedFrom` (every module that imports one
  * of its files, directly or not, is another of its files or matches one of
- * these) and `calledFrom` (every source file that names `url` matches one
- * of `files`). A seam in shared code needs one of them.
+ * these) and `calledFrom` (every file that names `url`, and every module
+ * that reaches one of those, matches one of `files`). A rule whose files
+ * include any under `common/` must have `importedFrom`, and every file
+ * `FULL`'s `common/` pattern leaves out must fall to such a rule or to
+ * none.
  *
- * **Why seams by directory, not an import graph.** 66t2 tried the graph
- * first: from a changed file through its importers to the app's route
- * files, then the specs naming those routes. It ran the whole suite for 110
- * of the last 114 recipe PRs. The root layout imports `curatorSetup` from
- * `controller/agent/curator.ts` and the server's `instrumentation.ts`
- * starts the job runner, which imports every job kind, so by module nearly
- * every file reaches every page. Telling which names a page really uses
- * needs the type checker. The directory seams narrowed 34 of those 114,
- * nearly all of them curator PRs, to about a sixth of the suite.
+ * **Why seams by path, with the import graph only as their check.** 66t2
+ * tried the graph as the mapping first: from a changed file through its
+ * importers to the app's route files, then the specs naming those routes.
+ * It ran the whole suite for 110 of the last 114 recipe PRs. The root
+ * layout's islands (Ask, the curator's link and setup, the jobs chip) and
+ * the server's `instrumentation.ts` (the job runner, which imports every
+ * job kind) together import 400-odd of the site's 1,100-odd modules, nearly
+ * all of `common/util` and `controller/`, so by module nearly every file
+ * reaches every page. Telling which names a page really uses needs the type
+ * checker. The path seams narrowed 34 of those 114, nearly all of them
+ * curator PRs, to about a sixth of the suite; 67t's page seams, checked
+ * against the graph, add one more of the last 120.
  *
  * A seam is a guess about what a change can reach, and a spec that reaches
  * a page only by clicking to it can fall outside it. Main runs the whole
@@ -159,7 +165,10 @@ export const RULES = [
     // the `export` job's). The route's own files, and the two server
     // actions only it calls. `importedFrom` is checked against the import
     // graph by `test/playwrightAffected.test.ts`: a new importer from
-    // another page fails it.
+    // another page fails it. These files, like all of `common/components`,
+    // are Tailwind `@source`s of both apps' `globals.css`: write class names
+    // out whole here, and never let another page rely on a class only
+    // these files name.
     name: "the shopping page",
     match:
       /^websites\/recipe-website\/(common\/components\/ShoppingPage\/(?!AddToShopping\.|useShoppingList\.)[^/]+\.tsx?|editor\/src\/app\/\(recipes\)\/shopping\/.+\.tsx?|editor\/controller\/actions\/shopping(Ask|Tidy)\.ts)$/,
@@ -168,20 +177,26 @@ export const RULES = [
   },
   {
     // 67t: the shopping API. No module imports a route; it is reached by
-    // its URL, from `/shopping` and the CLI (its HTTP backend; a spec
-    // running `recipes shopping …` says "shopping"). `calledFrom` is
+    // its URL, from `/shopping`, the CLI and MCP. `calledFrom` is
     // checked by the unit test: a new caller of `/api/shopping` elsewhere
-    // fails it.
+    // (a service worker in either app's `public/` included), or a new
+    // importer of a caller, fails it.
     name: "the shopping API",
     match: /^websites\/recipe-website\/editor\/src\/app\/api\/shopping\//,
     specs: { mentioning: ["shopping"] },
+    importedFrom: [],
     calledFrom: {
       url: "/api/shopping",
       files: [
         /^websites\/recipe-website\/common\/components\/ShoppingPage\/index\.tsx$/,
         /^websites\/recipe-website\/editor\/src\/app\/\(recipes\)\/shopping\//,
         /^websites\/recipe-website\/editor\/src\/app\/api\/shopping\//,
-        /^websites\/recipe-website\/editor\/cli\//,
+        // The CLI's HTTP backend, and the MCP stdio server that drives a
+        // running editor through it: a spec using either's shopping
+        // commands or tools (`shopping_*`) says "shopping".
+        /^websites\/recipe-website\/editor\/(cli|mcp)\//,
+        // The specs that fetch it say "shopping" by naming it.
+        /^websites\/recipe-website\/editor\/playwright\/tests\//,
       ],
     },
   },
@@ -190,11 +205,12 @@ export const RULES = [
     // staples, and the route. The rest of `MakePage/` is the recipe page's,
     // the drinks', the holidays' or the server's (`kinds`, `makeMath`,
     // `scope`, `useInventory` reach the root layout through the curator),
-    // and `make.css` is in both apps' `globals.css`: the whole suite.
+    // and `make.css` is in both apps' `globals.css`: the whole suite. The
+    // Tailwind note on the shopping page holds here too.
     name: "the Make page",
     match:
       /^websites\/recipe-website\/(common\/components\/MakePage\/(index|MakeSuggestions|TagPicks|TagSearch|stapleLimits|tagTree|useSavedStaples)\.tsx?|editor\/src\/app\/\(recipes\)\/make\/.+\.tsx?)$/,
-    specs: { mentioning: ["/make"] },
+    specs: { mentioning: ["/make", "what can i make", "open in make"] },
     importedFrom: [
       /^websites\/recipe-website\/export\//,
       // The staples' server action, which only `/make` calls.
@@ -207,7 +223,15 @@ export const RULES = [
     name: "the Make page's parts in Drinks and Holidays",
     match:
       /^websites\/recipe-website\/common\/components\/MakePage\/(KindMenu|MakeQuestion|MakeResults|MakeTicker|Toast)\.tsx$/,
-    specs: { mentioning: ["/make", "/drinks", "/holidays"] },
+    specs: {
+      mentioning: [
+        "/make",
+        "what can i make",
+        "open in make",
+        "/drinks",
+        "/holidays",
+      ],
+    },
     importedFrom: [
       /^websites\/recipe-website\/export\//,
       /^websites\/recipe-website\/common\/components\/MakePage\/(index|MakeSuggestions)\.tsx$/,
