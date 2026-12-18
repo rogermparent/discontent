@@ -19,6 +19,7 @@ import type {
 } from "recipe-editor/controller/agent/review";
 import { detailText } from "./links";
 import { curatorDecided } from "@/pwa/waitingCount";
+import { refreshContent } from "recipe-website-common/context/contentFreshness";
 import { ReviewThumb } from "./RunParts";
 
 /**
@@ -109,6 +110,19 @@ export function queuedPollDelay(failures: number): number {
 }
 
 /**
+ * 67r: a queued Import (62k) that ended — the count of queued calls went
+ * down — may have written a recipe: the tab's search documents are read
+ * again if it did (`refreshContent`), so ⌘K finds it without a reload.
+ */
+export function useRefreshWhenQueuedEnds(queuedCount: number): void {
+  const before = useRef(queuedCount);
+  useEffect(() => {
+    if (queuedCount < before.current) void refreshContent();
+    before.current = queuedCount;
+  }, [queuedCount]);
+}
+
+/**
  * `GET /api/agent/<id>/review`, read when `key` changes while `enabled`,
  * and again on `reload` (after a refused decision, 51d review 2). Every
  * answer goes through `keepDecided`.
@@ -159,6 +173,9 @@ export function useReview(
    * a failed read too, more slowly, until nothing is queued. */
   const shown = state && state.id === id ? state.review : undefined;
   const queued = shown?.calls.some((call) => call.state === "queued") ?? false;
+  useRefreshWhenQueuedEnds(
+    shown?.calls.filter((call) => call.state === "queued").length ?? 0,
+  );
   useEffect(() => {
     if (!id || !enabled || !queued) return;
     const timer = setTimeout(
@@ -219,6 +236,8 @@ export async function postReview(
     }
     /* 65h: the app's icon badge reads the waiting count again. */
     curatorDecided();
+    /* 67r: an Import or Save just wrote: ⌘K and /search read it again. */
+    void refreshContent();
     return { review: body };
   } catch (failure) {
     return {

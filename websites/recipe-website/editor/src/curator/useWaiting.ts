@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { CuratorWaiting } from "recipe-editor/controller/agent/waiting";
-import { postReview, queuedPollDelay } from "./ReviewPanel";
+import {
+  postReview,
+  queuedPollDelay,
+  useRefreshWhenQueuedEnds,
+} from "./ReviewPanel";
 import { publishWaitingCount } from "@/pwa/waitingCount";
 
 /** One decision as the review takes it (`postReview`'s). */
@@ -76,9 +80,12 @@ export function useWaiting(enabled = true): {
     return () => controller.abort();
   }, [enabled, reads]);
 
-  const moving =
-    (waiting?.working.length ?? 0) > 0 ||
-    (waiting?.done.some((done) => done.item.call.state === "queued") ?? false);
+  const queuedCount =
+    waiting?.done.filter((done) => done.item.call.state === "queued").length ??
+    0;
+  /* 67r: a queued Import that ended may have written a recipe. */
+  useRefreshWhenQueuedEnds(queuedCount);
+  const moving = (waiting?.working.length ?? 0) > 0 || queuedCount > 0;
   useEffect(() => {
     if (!enabled || !moving) return;
     const timer = setTimeout(

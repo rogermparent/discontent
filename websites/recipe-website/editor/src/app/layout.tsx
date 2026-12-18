@@ -63,6 +63,9 @@ export default async function RootLayout({
       isOwner={isOwner}
       commandPaletteAuth={<PaletteAuthItem isOwner={isOwner} />}
       commandPaletteAsk={ask ? <PaletteAsk /> : undefined}
+      /* 67r: the browser's search documents follow new content (the
+       * stamp is `search/version/route.ts`). */
+      contentVersionUrl="/search/version"
       /* 48c: "2 running · 1 queued" in the masthead while a job is live. */
       liveStatus={
         isOwner
