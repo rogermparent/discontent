@@ -89,6 +89,9 @@ export function ShoppingLists() {
   const [error, setError] = useState<string>();
   /* The list whose heading takes focus when it shows (after Make or Delete). */
   const focusRequestRef = useRef<string | undefined>(undefined);
+  /* Bumped with each request, so it is acted on even when the list shown
+   * is already that list (a delete the store has already shown). */
+  const [focusAsked, setFocusAsked] = useState(0);
 
   const list = lists.find((each) => each.id === chosen) ?? lists[0];
 
@@ -115,7 +118,10 @@ export function ShoppingLists() {
     setChosen(id);
     showInLocation(id);
     saveCurrentShoppingList(id);
-    if (focus) focusRequestRef.current = id;
+    if (focus) {
+      focusRequestRef.current = id;
+      setFocusAsked((n) => n + 1);
+    }
   };
 
   return (
@@ -167,6 +173,7 @@ export function ShoppingLists() {
           change={change}
           backend={backend}
           focusRequestRef={focusRequestRef}
+          focusAsked={focusAsked}
           onDeleted={() => choose(MAIN_SHOPPING_LIST, true)}
           onError={setError}
         />
@@ -284,6 +291,7 @@ function ListBody({
   change,
   backend,
   focusRequestRef,
+  focusAsked,
   onDeleted,
   onError,
 }: {
@@ -291,6 +299,7 @@ function ListBody({
   change: Change;
   backend?: string;
   focusRequestRef: RefObject<string | undefined>;
+  focusAsked: number;
   onDeleted(): void;
   onError(message: string | undefined): void;
 }) {
@@ -300,7 +309,7 @@ function ListBody({
     if (focusRequestRef.current !== list.id) return;
     focusRequestRef.current = undefined;
     heading.current?.focus();
-  }, [focusRequestRef, list.id]);
+  }, [focusRequestRef, focusAsked, list.id]);
   const overrides = list.aisleOverrides;
   const settings = useMemo(
     () => browserListSettings({ aisleOverrides: overrides }),
