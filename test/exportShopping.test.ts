@@ -19,14 +19,17 @@ import {
 import {
   collectShoppingAdd,
   gatherShoppingSources,
+  linkedRecipeSlugs,
   ShoppingAddError,
   sourcesReads,
 } from "recipe-website-common/util/shoppingAdd";
 import { buildShoppingView } from "recipe-website-common/util/shoppingView";
+import { readVariations } from "recipe-website-common/util/readChoices";
 import {
   FALLBACK_KEY,
   ListStore,
   orderLists,
+  indexedDbBackend,
   storageBackend,
 } from "../websites/recipe-website/export/src/shopping/store";
 
@@ -268,6 +271,119 @@ describe("a browser list's view (66d2)", () => {
   });
 });
 
+/* The 66d2 review's cases: an "X or Y" line linking a recipe on each side
+ * (65k), a plan row's fill-in (65k2) and a leftover row (58e1). */
+const PIE: Recipe = recipe("Blueberry Pie", [
+  "1 [pie crust](/recipe/pie-crust) (chilled) butter or shortening",
+  "5 cups blueberries",
+]);
+const VARIANT_RECIPES: Record<string, Recipe> = {
+  pie: PIE,
+  "pie-crust": recipe("Pie Crust", ["2 1/2 cups flour", "1 cup cold fat"]),
+  thumbprints: {
+    ...recipe("Thumbprints", ["2 cups flour", "1/2 cup raspberry jam"]),
+    ingredients: [
+      { ingredient: "2 cups flour" },
+      {
+        ingredient: "1/2 cup raspberry jam",
+        fills: [{ name: "jam", words: "raspberry" }],
+      },
+    ],
+  } as Recipe,
+  soup: recipe("Soup", ["1 onion"]),
+};
+const VARIANT_GROUPS: Record<string, Group> = {
+  days: {
+    name: "Days",
+    date: DATE,
+    kind: "meal-plan",
+    items: [
+      { recipe: "thumbprints", variation: { fills: { jam: "apricot" } } },
+      { recipe: "soup", cook: "c1", label: "Mon dinner" },
+      { recipe: "soup", from: "c1", label: "Tue lunch" },
+    ],
+  },
+};
+const variantReads = {
+  readRecipe: async (slug: string) => VARIANT_RECIPES[slug] ?? null,
+  readGroup: async (slug: string) => VARIANT_GROUPS[slug] ?? null,
+};
+
+describe("variations, fill-ins and leftovers, baked (66d2 review)", () => {
+  it("bakes the sub-recipe a picked side of an X-or-Y line links, and adds it", async () => {
+    /* As written the line is a choice, so it opens no sub-recipe; the side
+     * picked ("… (chilled) butter") does. */
+    const choice = readVariations(PIE).lines![0];
+    const side = choice.sides.find((each) => each.slug === "butter")!;
+    const sources = await gatherShoppingSources(
+      { recipe: "pie" },
+      variantReads,
+    );
+    expect(Object.keys(sources.recipes).sort()).toEqual(["pie", "pie-crust"]);
+    const input = { recipe: "pie", picks: { [choice.key]: side.slug } };
+    const baked = await collectShoppingAdd(
+      input,
+      sourcesReads(JSON.parse(JSON.stringify(sources))),
+      { newId: counter() },
+    );
+    const direct = await collectShoppingAdd(input, variantReads, {
+      newId: counter(),
+    });
+    expect(baked).toEqual(direct);
+    expect(baked.warnings).toEqual([]);
+    const texts = baked.added.map((item) => item.text);
+    expect(texts).toContain("2 1/2 cups flour");
+    expect(texts).toContain("1 cup cold fat");
+    expect(texts).toContain("5 cups blueberries");
+    expect(texts.join(" ")).not.toContain("double crust");
+  });
+
+  it("adds a plan row's fill-in, and buys a leftover once", async () => {
+    const sources = await gatherShoppingSources(
+      { group: "days" },
+      variantReads,
+    );
+    const baked = await collectShoppingAdd(
+      { group: "days" },
+      sourcesReads(JSON.parse(JSON.stringify(sources))),
+      { newId: counter() },
+    );
+    expect(baked).toEqual(
+      await collectShoppingAdd({ group: "days" }, variantReads, {
+        newId: counter(),
+      }),
+    );
+    expect(baked.added.map((item) => item.text)).toEqual([
+      "2 cups flour",
+      "1/2 cup apricot jam",
+      "1 onion",
+    ]);
+    expect(baked.added[1].fills).toEqual(["jam:apricot"]);
+  });
+
+  it("reads every recipe a line links", () => {
+    expect(
+      linkedRecipeSlugs(
+        "[A](/recipe/a) or [B](https://x.example/recipe/b%C3%A9?s=1), [A again](/recipe/a)",
+      ),
+    ).toEqual(["a", "bé"]);
+  });
+
+  it("lets a failed read fail the bake, not read as missing", async () => {
+    await expect(
+      gatherShoppingSources(
+        { recipe: "pie" },
+        {
+          readRecipe: async () => {
+            throw new Error("EIO");
+          },
+          readGroup: async () => null,
+        },
+      ),
+    ).rejects.toThrow("EIO");
+  });
+});
+
 describe("gatherShoppingSources (66d2, baked at build)", () => {
   it("bakes a recipe and its sub-recipes, trimmed to what an add reads", async () => {
     const sources = await gatherShoppingSources({ recipe: "lemonade" }, reads);
@@ -444,17 +560,73 @@ describe("the list store over localStorage (66d2's fallback)", () => {
     );
   });
 
-  it("reads past a corrupt record", async () => {
+  it("never replaces lists it can't read with empty ones, and keeps what it read", async () => {
     const storage = memory();
-    storage.setItem(FALLBACK_KEY, "{not json");
     const store = new ListStore(
       Promise.resolve(storageBackend(storage)),
       `test-${Math.random()}`,
     );
     stores.push(store);
-    expect((await store.reload()).lists.map((each) => each.id)).toEqual([
-      "main",
-    ]);
+    await store.changeList("main", (current) =>
+      addItems(current, [typedItem("milk", "m")], 5),
+    );
+    storage.setItem(FALLBACK_KEY, "{not json");
+    const after = await store.reload();
+    /* The read failed: the lists last read stay, with the error said. */
+    expect(after.error).toMatch(/Couldn't read your lists/);
+    expect(after.lists[0].items.map((item) => item.text)).toEqual(["milk"]);
+    /* And no write lands over what is stored. */
+    await expect(
+      store.changeList("main", (current) =>
+        addItems(current, [typedItem("eggs", "e")], 6),
+      ),
+    ).rejects.toThrow(/can't be read/);
+    expect(storage.values.get(FALLBACK_KEY)).toBe("{not json");
+
+    /* A first read that fails shows no main list at all. */
+    const fresh = new ListStore(
+      Promise.resolve(storageBackend(storage)),
+      `test-${Math.random()}`,
+    );
+    stores.push(fresh);
+    const first = await fresh.reload();
+    expect(first.ready).toBe(false);
+    expect(first.error).toBeDefined();
+  });
+
+  it("stores v, keeps fields it doesn't know, and leaves a newer or unreadable record alone", async () => {
+    const storage = memory();
+    const later = {
+      ...newBrowserList("main", "", 1),
+      v: 1,
+      pinned: ["x"],
+    };
+    const newer = { ...newBrowserList("n", "Newer", 1), v: 2 };
+    const broken = { id: "b", name: 7 };
+    storage.setItem(FALLBACK_KEY, JSON.stringify([later, newer, broken]));
+    const store = new ListStore(
+      Promise.resolve(storageBackend(storage)),
+      `test-${Math.random()}`,
+    );
+    stores.push(store);
+    await store.changeList("main", (current) =>
+      addItems(current, [typedItem("milk", "m")], 5),
+    );
+    const stored = JSON.parse(storage.values.get(FALLBACK_KEY)!) as Array<
+      Record<string, unknown>
+    >;
+    expect(stored[0]).toMatchObject({ id: "main", v: 1, pinned: ["x"] });
+    expect((stored[0].items as unknown[]).length).toBe(1);
+
+    await expect(
+      store.changeList("n", (current) => renameList(current, "Mine", 6)),
+    ).rejects.toThrow(/newer version/);
+    await expect(store.change("n", () => null)).rejects.toThrow(/newer/);
+    await expect(
+      store.change("b", () => newBrowserList("b", "Fresh", 7)),
+    ).rejects.toThrow(/can't be read/);
+    const again = JSON.parse(storage.values.get(FALLBACK_KEY)!);
+    expect(again.slice(1)).toEqual([newer, broken]);
   });
 
   it("orders the main list first, then the newest", () => {
@@ -469,5 +641,161 @@ describe("the list store over localStorage (66d2's fallback)", () => {
         at("new", "2026-03-01T00:00:00Z"),
       ]).map((each) => each.id),
     ).toEqual(["main", "new", "old"]);
+  });
+});
+
+/*
+ * The IndexedDB backend over a small stand-in (no IndexedDB in Node): an
+ * aborted transaction rejects (it used to hang), and a connection the
+ * browser closed — an iOS app back from the background — is opened again
+ * once.
+ */
+describe("the list store over IndexedDB (66d2 review)", () => {
+  type Handler =
+    ((event: { target: unknown; preventDefault(): void }) => void) | null;
+  interface FakeTx {
+    error: DOMException | null;
+    oncomplete: Handler;
+    onerror: Handler;
+    onabort: Handler;
+    abort(): void;
+    objectStore(): unknown;
+  }
+
+  function fakeDb(
+    records: Map<string, unknown>,
+    { closed = false, failPut = false } = {},
+  ) {
+    const db = {
+      closed,
+      onversionchange: null as null | (() => void),
+      onclose: null as null | (() => void),
+      close() {
+        db.closed = true;
+      },
+      transaction(): FakeTx {
+        if (db.closed) {
+          throw new DOMException(
+            "The database connection is closing.",
+            "InvalidStateError",
+          );
+        }
+        const staged = new Map(records);
+        let aborted = false;
+        const tx: FakeTx = {
+          error: null,
+          oncomplete: null,
+          onerror: null,
+          onabort: null,
+          abort() {
+            aborted = true;
+          },
+          objectStore: () => ({
+            get(id: string) {
+              const request = {
+                result: undefined as unknown,
+                onsuccess: null as null | (() => void),
+              };
+              queueMicrotask(() => {
+                request.result = staged.get(id);
+                request.onsuccess?.();
+                finish();
+              });
+              return request;
+            },
+            getAll() {
+              const request = {
+                result: [] as unknown[],
+                onsuccess: null as null | (() => void),
+                onerror: null,
+              };
+              queueMicrotask(() => {
+                request.result = [...staged.values()];
+                request.onsuccess?.();
+                finish();
+              });
+              return request;
+            },
+            put(value: { id: string }) {
+              if (failPut) {
+                tx.error = new DOMException(
+                  "Quota exceeded",
+                  "QuotaExceededError",
+                );
+                aborted = true;
+                return;
+              }
+              staged.set(value.id, value);
+            },
+            delete(id: string) {
+              staged.delete(id);
+            },
+          }),
+        };
+        const event = { target: null, preventDefault() {} };
+        const finish = () =>
+          queueMicrotask(() => {
+            if (aborted) {
+              tx.onabort?.(event);
+              return;
+            }
+            for (const key of [...records.keys()]) records.delete(key);
+            for (const [key, value] of staged) records.set(key, value);
+            tx.oncomplete?.(event);
+          });
+        return tx;
+      },
+    };
+    return db;
+  }
+
+  it("rejects an aborted change, with the reason, instead of hanging", async () => {
+    const records = new Map<string, unknown>();
+    const backend = indexedDbBackend(fakeDb(records) as unknown as IDBDatabase);
+    await expect(
+      backend.update("z", () => {
+        throw new BrowserListError("That list is gone.");
+      }),
+    ).rejects.toThrow("That list is gone.");
+
+    const full = indexedDbBackend(
+      fakeDb(records, { failPut: true }) as unknown as IDBDatabase,
+    );
+    await expect(
+      full.update("main", () => newBrowserList("main", "", 1)),
+    ).rejects.toThrow("Quota exceeded");
+    expect(records.size).toBe(0);
+  });
+
+  it("opens the connection again once when the browser closed it", async () => {
+    const records = new Map<string, unknown>();
+    let opens = 0;
+    const backend = indexedDbBackend(
+      fakeDb(records, { closed: true }) as unknown as IDBDatabase,
+      {
+        open: async () => {
+          opens += 1;
+          return fakeDb(records) as unknown as IDBDatabase;
+        },
+      },
+    );
+    const made = await backend.update("main", () =>
+      newBrowserList("main", "", 1),
+    );
+    expect(made?.id).toBe("main");
+    expect(opens).toBe(1);
+    expect((await backend.readAll()).map((list) => list.id)).toEqual(["main"]);
+    expect(records.get("main")).toMatchObject({ v: 1 });
+  });
+
+  it("closes, and says so, when another tab upgrades the database", async () => {
+    const db = fakeDb(new Map());
+    let told = 0;
+    indexedDbBackend(db as unknown as IDBDatabase, {
+      onVersionChange: () => (told += 1),
+    });
+    db.onversionchange?.();
+    expect(db.closed).toBe(true);
+    expect(told).toBe(1);
   });
 });

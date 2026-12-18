@@ -9,14 +9,23 @@
  *   where IndexedDB does not open: a private window, an old browser.
  * - **Other tabs** hear of a change on a `BroadcastChannel` (and, on the
  *   fallback, the `storage` event) and read the store again.
+ * - **Records** carry `v` (`BROWSER_LIST_VERSION`) and keep fields this code
+ *   does not know; one of a newer version, or one it cannot read, is never
+ *   written over (66d2 review).
+ * - **The connection** is opened again once when the browser closed it (an
+ *   iOS app back from the background), and closed when another tab
+ *   upgrades the database. A failed read keeps the lists last read.
  *
  * Nothing leaves the device: there is no server behind the export. The
  * first write asks for persistent storage (`persist.ts`).
  */
 import { ulid } from "@discontent/cms/util/ulid";
 import {
+  BrowserListError,
+  deletableRecord,
   newBrowserList,
   parseBrowserList,
+  storableList,
   type BrowserShoppingList,
 } from "recipe-website-common/util/browserShoppingLists";
 import {
@@ -44,60 +53,173 @@ export interface ListBackend {
   update(id: string, change: ListChange): Promise<BrowserShoppingList | null>;
 }
 
+/**
+ * One list's change over its stored record `raw` (`undefined`: none):
+ * what to store (`null`: delete) and the list the change made. The rules
+ * are `storableList`'s — a newer or unreadable record is never replaced.
+ */
+function applyChange(
+  raw: unknown,
+  change: ListChange,
+): { store: Record<string, unknown> | null; list: BrowserShoppingList | null } {
+  const list = change(raw === undefined ? null : parseBrowserList(raw));
+  if (!list) {
+    deletableRecord(raw);
+    return { store: null, list: null };
+  }
+  return { store: storableList(list, raw), list };
+}
+
+/** Parse what a store holds, skipping what is not a list. */
+function parseAll(raws: readonly unknown[]): BrowserShoppingList[] {
+  return raws.flatMap((raw) => {
+    const list = parseBrowserList(raw);
+    return list ? [list] : [];
+  });
+}
+
 // --- IndexedDB ------------------------------------------------------------------
 
-function openDb(): Promise<IDBDatabase> {
+/** How long `open` may take before the fallback (an old Safari never answers). */
+const OPEN_TIMEOUT_MS = 4000;
+
+/**
+ * Open the database. `onblocked` (another tab holds an older version open)
+ * waits for it rather than falling back; a request that never answers at
+ * all falls back after OPEN_TIMEOUT_MS.
+ */
+function openDb(timeoutMs = OPEN_TIMEOUT_MS): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
+    let late = false;
+    let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+      late = true;
+      reject(new Error("IndexedDB did not open"));
+    }, timeoutMs);
+    const settle = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    };
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(LISTS)) {
         request.result.createObjectStore(LISTS, { keyPath: "id" });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("IndexedDB blocked"));
+    request.onsuccess = () => {
+      settle();
+      /* Too late: the page went on with the fallback. */
+      if (late) request.result.close();
+      else resolve(request.result);
+    };
+    request.onerror = () => {
+      settle();
+      reject(request.error);
+    };
+    /* Waiting on another tab, which is answering: no time-out. */
+    request.onblocked = settle;
   });
 }
 
-export function indexedDbBackend(db: IDBDatabase): ListBackend {
+function isClosedError(error: unknown): boolean {
+  return (
+    error instanceof DOMException &&
+    (error.name === "InvalidStateError" || error.name === "UnknownError")
+  );
+}
+
+/**
+ * IndexedDB, with the connection opened again once when the browser has
+ * closed it (an iOS app back from the background) — and closed, with the
+ * other tabs told, when another tab upgrades the database.
+ */
+export function indexedDbBackend(
+  first: IDBDatabase,
+  {
+    open = openDb,
+    onVersionChange,
+  }: {
+    open?: () => Promise<IDBDatabase>;
+    onVersionChange?: () => void;
+  } = {},
+): ListBackend {
+  let connection: Promise<IDBDatabase> | undefined;
+  const adopt = (db: IDBDatabase) => {
+    db.onversionchange = () => {
+      db.close();
+      connection = undefined;
+      onVersionChange?.();
+    };
+    db.onclose = () => {
+      connection = undefined;
+    };
+    return db;
+  };
+  connection = Promise.resolve(adopt(first));
+  const database = () => (connection ??= open().then(adopt));
+
+  /** Run `work` on the connection, opening it again once if it was closed. */
+  const run = async <T>(work: (db: IDBDatabase) => Promise<T>): Promise<T> => {
+    try {
+      return await work(await database());
+    } catch (error) {
+      if (!isClosedError(error)) throw error;
+      connection = undefined;
+      return work(await database());
+    }
+  };
+
   return {
     kind: "indexeddb",
     readAll: () =>
-      new Promise((resolve, reject) => {
-        const request = db
-          .transaction(LISTS, "readonly")
-          .objectStore(LISTS)
-          .getAll();
-        request.onsuccess = () =>
-          resolve(
-            (request.result as unknown[]).flatMap((raw) => {
-              const list = parseBrowserList(raw);
-              return list ? [list] : [];
-            }),
-          );
-        request.onerror = () => reject(request.error);
-      }),
+      run(
+        (db) =>
+          new Promise<BrowserShoppingList[]>((resolve, reject) => {
+            const tx = db.transaction(LISTS, "readonly");
+            const request = tx.objectStore(LISTS).getAll();
+            request.onsuccess = () =>
+              resolve(parseAll(request.result as unknown[]));
+            request.onerror = () => reject(request.error);
+            tx.onabort = () =>
+              reject(tx.error ?? new Error("The read was stopped."));
+          }),
+      ),
     update: (id, change) =>
-      new Promise((resolve, reject) => {
-        const tx = db.transaction(LISTS, "readwrite");
-        const store = tx.objectStore(LISTS);
-        let result: BrowserShoppingList | null = null;
-        const get = store.get(id);
-        get.onsuccess = () => {
-          try {
-            result = change(parseBrowserList(get.result));
-          } catch (error) {
-            tx.abort();
-            reject(error);
-            return;
-          }
-          if (result) store.put(result);
-          else store.delete(id);
-        };
-        tx.oncomplete = () => resolve(result);
-        tx.onerror = () => reject(tx.error);
-      }),
+      run(
+        (db) =>
+          new Promise<BrowserShoppingList | null>((resolve, reject) => {
+            const tx = db.transaction(LISTS, "readwrite");
+            const store = tx.objectStore(LISTS);
+            let result: BrowserShoppingList | null = null;
+            let refused: unknown;
+            const get = store.get(id);
+            get.onsuccess = () => {
+              try {
+                const next = applyChange(get.result, change);
+                result = next.list;
+                if (next.store) store.put(next.store);
+                else if (get.result !== undefined) store.delete(id);
+              } catch (error) {
+                refused = error;
+                tx.abort();
+              }
+            };
+            tx.oncomplete = () => resolve(result);
+            tx.onerror = (event) => {
+              event.preventDefault();
+              reject(
+                (event.target as IDBRequest | null)?.error ??
+                  tx.error ??
+                  new Error("Couldn't save to this browser's storage."),
+              );
+            };
+            tx.onabort = () =>
+              reject(
+                refused ??
+                  tx.error ??
+                  new Error("The change was stopped; nothing was saved."),
+              );
+          }),
+      ),
   };
 }
 
@@ -107,30 +229,36 @@ export function storageBackend(
   storage: Pick<Storage, "getItem" | "setItem">,
   kind: ListBackend["kind"] = "localstorage",
 ): ListBackend {
-  const read = (): BrowserShoppingList[] => {
+  /* Every record as stored: one it can't read is kept as it is. */
+  const readRaw = (): unknown[] => {
+    const text = storage.getItem(FALLBACK_KEY);
+    if (text === null) return [];
+    let parsed: unknown;
     try {
-      const parsed = JSON.parse(storage.getItem(FALLBACK_KEY) ?? "[]");
-      return Array.isArray(parsed)
-        ? parsed.flatMap((raw) => {
-            const list = parseBrowserList(raw);
-            return list ? [list] : [];
-          })
-        : [];
+      parsed = JSON.parse(text);
     } catch {
-      return [];
+      parsed = undefined;
     }
+    if (!Array.isArray(parsed)) {
+      throw new BrowserListError("This browser's saved lists can't be read.");
+    }
+    return parsed;
   };
+  const idOf = (raw: unknown) =>
+    typeof raw === "object" && raw !== null
+      ? (raw as { id?: unknown }).id
+      : undefined;
   return {
     kind,
-    readAll: async () => read(),
+    readAll: async () => parseAll(readRaw()),
     update: async (id, change) => {
-      const lists = read();
-      const at = lists.findIndex((list) => list.id === id);
-      const result = change(at >= 0 ? lists[at] : null);
-      const next = lists.filter((list) => list.id !== id);
-      if (result) next.splice(at >= 0 ? at : next.length, 0, result);
-      storage.setItem(FALLBACK_KEY, JSON.stringify(next));
-      return result;
+      const raws = readRaw();
+      const at = raws.findIndex((raw) => idOf(raw) === id);
+      const next = applyChange(at >= 0 ? raws[at] : undefined, change);
+      const rest = raws.filter((_, index) => index !== at);
+      if (next.store) rest.splice(at >= 0 ? at : rest.length, 0, next.store);
+      storage.setItem(FALLBACK_KEY, JSON.stringify(rest));
+      return next.list;
     },
   };
 }
@@ -174,6 +302,17 @@ export interface ListsSnapshot {
   ready: boolean;
   lists: BrowserShoppingList[];
   backend?: ListBackend["kind"];
+  /**
+   * The last read failed: the lists shown are the last ones read (none
+   * before the first), never an empty main list in their place.
+   */
+  error?: string;
+}
+
+function readError(error: unknown): string {
+  return error instanceof Error && error.message
+    ? `Couldn't read your lists: ${error.message}`
+    : "Couldn't read your lists from this browser's storage.";
 }
 
 export class ListStore {
@@ -182,12 +321,22 @@ export class ListStore {
   private backend: Promise<ListBackend>;
   private channel: BroadcastChannel | undefined;
 
-  constructor(backend: Promise<ListBackend>, channelName: string = CHANNEL) {
-    this.backend = backend;
+  constructor(
+    backend:
+      Promise<ListBackend> | ((store: ListStore) => Promise<ListBackend>),
+    channelName: string = CHANNEL,
+  ) {
     if (typeof BroadcastChannel !== "undefined") {
       this.channel = new BroadcastChannel(channelName);
       this.channel.onmessage = () => void this.reload();
     }
+    this.backend = typeof backend === "function" ? backend(this) : backend;
+    void this.reload();
+  }
+
+  /** Tell the other tabs to read again (and read again here). */
+  announce(): void {
+    this.channel?.postMessage({ reload: true });
     void this.reload();
   }
 
@@ -202,12 +351,21 @@ export class ListStore {
 
   async reload(): Promise<ListsSnapshot> {
     const backend = await this.backend;
-    const lists = await backend.readAll().catch(() => []);
-    this.snapshot = {
-      ready: true,
-      lists: orderLists(lists),
-      backend: backend.kind,
-    };
+    try {
+      const lists = await backend.readAll();
+      this.snapshot = {
+        ready: true,
+        lists: orderLists(lists),
+        backend: backend.kind,
+      };
+    } catch (error) {
+      /* What was read before stays; a first read that fails shows nothing. */
+      this.snapshot = {
+        ...this.snapshot,
+        backend: backend.kind,
+        error: readError(error),
+      };
+    }
     for (const listener of this.listeners) listener();
     return this.snapshot;
   }
@@ -236,7 +394,7 @@ export class ListStore {
       if (id === MAIN_SHOPPING_LIST) {
         return change(newBrowserList(MAIN_SHOPPING_LIST, "", now));
       }
-      throw new Error(
+      throw new BrowserListError(
         "That list is gone — it was deleted, perhaps in another tab.",
       );
     });
@@ -248,13 +406,15 @@ export class ListStore {
 }
 
 /** The best backend this browser has: IndexedDB, else localStorage, else memory. */
-export async function openBackend(): Promise<ListBackend> {
+export async function openBackend(
+  onVersionChange?: () => void,
+): Promise<ListBackend> {
   try {
     if (typeof indexedDB !== "undefined") {
-      return indexedDbBackend(await openDb());
+      return indexedDbBackend(await openDb(), { onVersionChange });
     }
   } catch {
-    /* A private window, or blocked: the fallback. */
+    /* A private window, or one that never answers: the fallback. */
   }
   try {
     const probe = "__recipe-shopping-probe__";
@@ -271,7 +431,10 @@ let shared: ListStore | undefined;
 /** This page's store, opened on first use (browser only). */
 export function listStore(): ListStore {
   if (!shared) {
-    shared = new ListStore(openBackend());
+    shared = new ListStore((store) =>
+      /* Another tab upgraded the database: this one closed it; all read again. */
+      openBackend(() => store.announce()),
+    );
     /* The fallback's other tabs: the `storage` event. */
     window.addEventListener("storage", (event) => {
       if (event.key === FALLBACK_KEY) void shared?.reload();

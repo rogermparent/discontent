@@ -22,11 +22,8 @@ import type { Picks } from "./alternatives";
 import type { Fills } from "./fills";
 import { walkGroupRecipes } from "./groupShoppingWalk";
 import { parseScale } from "./scale";
-import {
-  expandRecipeLines,
-  MAX_SUBRECIPE_DEPTH,
-  subRecipeLink,
-} from "./shoppingLines";
+import { readVariations } from "./readChoices";
+import { expandRecipeLines, MAX_SUBRECIPE_DEPTH } from "./shoppingLines";
 import { canonicalShoppingItem, type ShoppingItem } from "./shoppingTypes";
 
 /** The editor's caps on a plan's walk (35c review). */
@@ -246,10 +243,11 @@ export async function collectShoppingAdd(
 /**
  * Every recipe and plan an add from one page could read, trimmed to what an
  * add reads: the plan's tree (each group once), its recipes, and every
- * recipe a line links as a sub-recipe — on every side of every choice, so a
- * pick the reader makes later still finds its sub-recipe — down to
- * `MAX_SUBRECIPE_DEPTH`. `null` marks a slug that does not exist, so the
- * browser's add warns as the editor's does.
+ * recipe a line links — on every side of every choice and of every "X or Y"
+ * line (65k), and in a plan row's fill-ins (65k2), so a pick the reader
+ * makes later still finds its sub-recipe — down to `MAX_SUBRECIPE_DEPTH`.
+ * `null` marks a slug that does not exist, so the browser's add warns as
+ * the editor's does.
  */
 export interface ShoppingSources {
   recipes: Record<string, ShoppingRecipeSource | null>;
@@ -265,6 +263,43 @@ function trimRecipe(recipe: Recipe | null): ShoppingRecipeSource | null {
   };
 }
 
+/** Every `/recipe/<slug>` a text links, relative or on any host. */
+const RECIPE_LINKS =
+  /\]\(\s*(?:https?:\/\/[^/\s)]+)?\/recipe\/([^/\s)#?]+)[^)]*\)/g;
+
+export function linkedRecipeSlugs(text: string): string[] {
+  const found: string[] = [];
+  for (const match of text.matchAll(RECIPE_LINKS)) {
+    let slug = match[1];
+    try {
+      slug = decodeURIComponent(slug);
+    } catch {
+      /* As written. */
+    }
+    if (!found.includes(slug)) found.push(slug);
+  }
+  return found;
+}
+
+/**
+ * Each text an add could read from a recipe's lines: the lines as written,
+ * and each side of each "X or Y" line alone (what a pick makes of it).
+ */
+function lineTexts(recipe: ShoppingRecipeSource): string[] {
+  const texts = (recipe.ingredients ?? []).map(({ ingredient }) => ingredient);
+  if (recipe.ingredients?.length) {
+    for (const choice of readVariations(recipe).lines ?? []) {
+      for (const line of choice.lines) texts.push(...line.texts);
+    }
+  }
+  return texts;
+}
+
+/**
+ * Bake the sources for one page. A recipe or plan that does not exist is
+ * `null`; a read that fails otherwise (the disk, a broken record) fails the
+ * build rather than reading as missing.
+ */
 export async function gatherShoppingSources(
   input: Pick<ShoppingAddRequest, "recipe" | "group">,
   read: {
@@ -275,9 +310,7 @@ export async function gatherShoppingSources(
   const sources: ShoppingSources = { recipes: {}, groups: {} };
   const readRecipe = async (slug: string) => {
     if (!(slug in sources.recipes)) {
-      sources.recipes[slug] = trimRecipe(
-        await read.readRecipe(slug).catch(() => null),
-      );
+      sources.recipes[slug] = trimRecipe(await read.readRecipe(slug));
     }
     return sources.recipes[slug];
   };
@@ -287,7 +320,7 @@ export async function gatherShoppingSources(
     const walk = await walkGroupRecipes(
       input.group,
       async (slug) => {
-        const group = await read.readGroup(slug).catch(() => null);
+        const group = await read.readGroup(slug);
         sources.groups[slug] = group
           ? { name: group.name, items: group.items }
           : null;
@@ -297,17 +330,25 @@ export async function gatherShoppingSources(
     );
     for (const walked of walk.recipes) {
       if (!roots.includes(walked.slug)) roots.push(walked.slug);
+      /* 65k2: a row's fill-in may itself link a recipe. */
+      for (const value of Object.values(walked.fills ?? {})) {
+        for (const slug of linkedRecipeSlugs(value)) {
+          if (!roots.includes(slug)) roots.push(slug);
+        }
+      }
     }
   }
-  /* Breadth first, one level of sub-recipes at a time. */
+  /* Breadth first, one level of linked recipes at a time. */
   let level = roots;
   for (let depth = 0; depth <= MAX_SUBRECIPE_DEPTH && level.length; depth++) {
     const next: string[] = [];
     for (const slug of level) {
       const recipe = await readRecipe(slug);
-      for (const { ingredient } of recipe?.ingredients ?? []) {
-        const link = subRecipeLink(ingredient);
-        if (link && !(link.slug in sources.recipes)) next.push(link.slug);
+      if (!recipe) continue;
+      for (const text of lineTexts(recipe)) {
+        for (const linked of linkedRecipeSlugs(text)) {
+          if (!(linked in sources.recipes)) next.push(linked);
+        }
       }
     }
     level = [...new Set(next)];

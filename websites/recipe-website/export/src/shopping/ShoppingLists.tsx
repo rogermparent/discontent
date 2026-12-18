@@ -1,11 +1,14 @@
 "use client";
 
 import {
+  useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type FormEvent,
+  type RefObject,
 } from "react";
 import Link from "next/link";
 import { Download, Plus, Share2 } from "lucide-react";
@@ -28,7 +31,11 @@ import {
   typedItem,
   type BrowserShoppingList,
 } from "recipe-website-common/util/browserShoppingLists";
-import { MAIN_SHOPPING_LIST } from "recipe-website-common/util/shoppingLists";
+import {
+  MAIN_SHOPPING_LIST,
+  readCurrentShoppingList,
+  saveCurrentShoppingList,
+} from "recipe-website-common/util/shoppingLists";
 import {
   buildShoppingView,
   formatShoppingText,
@@ -38,6 +45,11 @@ import type { ShoppingSettings } from "recipe-website-common/util/shoppingTypes"
 import { DEFAULT_STAPLES } from "recipe-website-common/util/makeable";
 import { createBrowserList, useBrowserLists } from "./actions";
 import { listStore, newItemId } from "./store";
+
+/** A change to the list shown; answers whether it was saved. */
+type Change = (
+  apply: (current: BrowserShoppingList, now: number) => BrowserShoppingList,
+) => Promise<boolean>;
 
 /** For a value that never changes after load (the device's share sheet). */
 const noSubscription = () => () => {};
@@ -64,36 +76,46 @@ function showInLocation(id: string) {
  * water is left off). Kept on this device only; works offline.
  */
 export function ShoppingLists() {
-  const { ready, lists, backend } = useBrowserLists();
-  /* Read once: the server's render has no lists, so the choice changes no
-   * markup until the store is read (after hydration). */
+  const { ready, lists, backend, error: readFailed } = useBrowserLists();
+  /* Read once: `?list=`, else the list last used here — the one the recipe
+   * and plan pages' Add to list goes to (the editor's rule). The server's
+   * render has no lists, so the choice changes no markup until the store is
+   * read (after hydration). */
   const [chosen, setChosen] = useState<string | undefined>(() =>
-    typeof window === "undefined" ? undefined : listFromLocation(),
+    typeof window === "undefined"
+      ? undefined
+      : (listFromLocation() ?? readCurrentShoppingList()),
   );
   const [error, setError] = useState<string>();
+  /* The list whose heading takes focus when it shows (after Make or Delete). */
+  const focusRequestRef = useRef<string | undefined>(undefined);
 
   const list = lists.find((each) => each.id === chosen) ?? lists[0];
 
   /* Every change goes through the store: one transaction, other tabs told. */
-  const change = (
-    apply: (current: BrowserShoppingList, now: number) => BrowserShoppingList,
-  ) => {
+  const change: Change = (apply) => {
     setError(undefined);
     const now = Date.now();
-    void listStore()
+    return listStore()
       .changeList(list.id, (current) => apply(current, now), now)
-      .catch((caught: unknown) =>
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : "Couldn't save to this browser's storage.",
-        ),
+      .then(
+        () => true,
+        (caught: unknown) => {
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "Couldn't save to this browser's storage.",
+          );
+          return false;
+        },
       );
   };
 
-  const choose = (id: string) => {
+  const choose = (id: string, focus = false) => {
     setChosen(id);
     showInLocation(id);
+    saveCurrentShoppingList(id);
+    if (focus) focusRequestRef.current = id;
   };
 
   return (
@@ -112,17 +134,40 @@ export function ShoppingLists() {
           {error}
         </p>
       )}
+      {readFailed && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 rounded-md border border-destructive px-3 py-2 text-sm text-destructive"
+          data-testid="shopping-read-error"
+        >
+          <span className="flex-1">
+            {readFailed}
+            {ready ? " The lists below are as last read." : ""}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            className={CONTROL}
+            onClick={() => void listStore().reload()}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
       {!ready ? (
-        <p className="py-6 text-muted-foreground" role="status">
-          Opening your lists…
-        </p>
+        !readFailed && (
+          <p className="py-6 text-muted-foreground" role="status">
+            Opening your lists…
+          </p>
+        )
       ) : (
         <ListBody
           key={list.id}
           list={list}
           change={change}
           backend={backend}
-          onDeleted={() => choose(MAIN_SHOPPING_LIST)}
+          focusRequestRef={focusRequestRef}
+          onDeleted={() => choose(MAIN_SHOPPING_LIST, true)}
           onError={setError}
         />
       )}
@@ -138,7 +183,7 @@ function ListSwitcher({
 }: {
   lists: BrowserShoppingList[];
   current: BrowserShoppingList;
-  choose(id: string): void;
+  choose(id: string, focus?: boolean): void;
   onError(message: string | undefined): void;
 }) {
   const [naming, setNaming] = useState(false);
@@ -154,7 +199,7 @@ function ListSwitcher({
     onError(undefined);
     setNaming(false);
     setName("");
-    choose(answer.list.id);
+    choose(answer.list.id, true);
   };
   return (
     <nav aria-label="Your lists" className="flex flex-col gap-2">
@@ -238,17 +283,24 @@ function ListBody({
   list,
   change,
   backend,
+  focusRequestRef,
   onDeleted,
   onError,
 }: {
   list: BrowserShoppingList;
-  change(
-    apply: (current: BrowserShoppingList, now: number) => BrowserShoppingList,
-  ): void;
+  change: Change;
   backend?: string;
+  focusRequestRef: RefObject<string | undefined>;
   onDeleted(): void;
   onError(message: string | undefined): void;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  /* After Make or Delete, focus lands on the list now shown (WCAG 2.4.3). */
+  useEffect(() => {
+    if (focusRequestRef.current !== list.id) return;
+    focusRequestRef.current = undefined;
+    heading.current?.focus();
+  }, [focusRequestRef, list.id]);
   const overrides = list.aisleOverrides;
   const settings = useMemo(
     () => browserListSettings({ aisleOverrides: overrides }),
@@ -291,12 +343,18 @@ function ListBody({
     <>
       <header className="flex flex-col gap-1">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 className="font-display text-2xl font-semibold tracking-tight">
+          <h2
+            ref={heading}
+            tabIndex={-1}
+            className="font-display text-2xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            data-testid="shopping-list-name"
+          >
             {list.name}
           </h2>
           <ListMenu
             list={list}
             change={change}
+            onRenamed={() => heading.current?.focus()}
             onDeleted={onDeleted}
             onError={onError}
           />
@@ -318,7 +376,6 @@ function ListBody({
             addItems(current, [typedItem(line, newItemId())], now),
           )
         }
-        onError={onError}
       />
 
       <div data-testid="shopping-list" className="flex flex-col gap-4">
@@ -441,19 +498,14 @@ function Rows({
           row={row}
           settings={settings}
           handlers={handlers}
+          touch
         />
       ))}
     </ul>
   );
 }
 
-function AddLine({
-  add,
-  onError,
-}: {
-  add(line: string): void;
-  onError(message: string | undefined): void;
-}) {
+function AddLine({ add }: { add(line: string): Promise<boolean> }) {
   const [text, setText] = useState("");
   const id = useId();
   return (
@@ -462,12 +514,11 @@ function AddLine({
       onSubmit={(event) => {
         event.preventDefault();
         if (!text.trim()) return;
-        try {
-          add(text);
-          setText("");
-        } catch (error) {
-          onError(error instanceof Error ? error.message : String(error));
-        }
+        const line = text;
+        /* Refused (a full list, storage): the words stay in the box. */
+        void add(line).then((saved) => {
+          if (saved) setText((now) => (now === line ? "" : now));
+        });
       }}
     >
       <label htmlFor={id} className="sr-only">
@@ -535,13 +586,13 @@ function ClearDone({ count, clear }: { count: number; clear(): void }) {
 function ListMenu({
   list,
   change,
+  onRenamed,
   onDeleted,
   onError,
 }: {
   list: BrowserShoppingList;
-  change(
-    apply: (current: BrowserShoppingList, now: number) => BrowserShoppingList,
-  ): void;
+  change: Change;
+  onRenamed(): void;
   onDeleted(): void;
   onError(message: string | undefined): void;
 }) {
@@ -555,12 +606,13 @@ function ListMenu({
         className="flex basis-full flex-wrap items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          try {
-            change((current, now) => renameList(current, name, now));
-            setMode("idle");
-          } catch (error) {
-            onError(error instanceof Error ? error.message : String(error));
-          }
+          void change((current, now) => renameList(current, name, now)).then(
+            (saved) => {
+              if (!saved) return;
+              setMode("idle");
+              onRenamed();
+            },
+          );
         }}
       >
         <label htmlFor={id} className="sr-only">
@@ -694,6 +746,10 @@ function ExportList({ name, text }: { name: string; text: string }) {
           className={CONTROL}
           data-testid="shopping-copy"
           onClick={() => {
+            if (!navigator.clipboard?.writeText) {
+              say("This browser can't copy here — try Download.");
+              return;
+            }
             navigator.clipboard.writeText(body).then(
               () => say("Copied."),
               () => say("This browser wouldn't copy — try Download."),

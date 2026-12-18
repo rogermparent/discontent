@@ -20,7 +20,6 @@ import {
 } from "./shoppingLists";
 import {
   canonicalShoppingItem,
-  normalizeShoppingSettings,
   parseShoppingItem,
   type ShoppingItem,
   type ShoppingSettings,
@@ -47,6 +46,65 @@ export interface BrowserShoppingList {
 }
 
 export class BrowserListError extends Error {}
+
+/**
+ * The record's shape version (66d2 review), stored as `v` on each list. A
+ * later shape bumps it; this code never writes over a newer record.
+ */
+export const BROWSER_LIST_VERSION = 1;
+
+/** A stored record's `v` (an unversioned record is version 1). */
+export function recordVersion(raw: unknown): number {
+  if (typeof raw !== "object" || raw === null) return BROWSER_LIST_VERSION;
+  const v = (raw as { v?: unknown }).v;
+  return typeof v === "number" && Number.isFinite(v) ? v : BROWSER_LIST_VERSION;
+}
+
+/**
+ * What to store for `list` over the record `raw` it was read from: the
+ * record's own fields this code does not know kept (a later version's,
+ * say), this code's fields written over them, and `v`. Refuses a record of
+ * a newer version, and one it could not read: neither is replaced by what
+ * this code would make of it.
+ */
+export function storableList(
+  list: BrowserShoppingList,
+  raw: unknown,
+): Record<string, unknown> {
+  if (raw !== undefined && raw !== null) {
+    if (recordVersion(raw) > BROWSER_LIST_VERSION) {
+      throw new BrowserListError(
+        "This list was saved by a newer version of the site. Reload the page to change it.",
+      );
+    }
+    if (!parseBrowserList(raw)) {
+      throw new BrowserListError(
+        "This list's saved copy can't be read, so it was left as it is.",
+      );
+    }
+  }
+  const base =
+    typeof raw === "object" && raw !== null
+      ? (raw as Record<string, unknown>)
+      : {};
+  const next: Record<string, unknown> = {
+    ...base,
+    ...list,
+    v: BROWSER_LIST_VERSION,
+  };
+  if (!list.aisleOverrides) delete next.aisleOverrides;
+  return next;
+}
+
+/** Whether a stored record may be deleted: not one newer or unreadable. */
+export function deletableRecord(raw: unknown): void {
+  if (raw === undefined || raw === null) return;
+  if (recordVersion(raw) > BROWSER_LIST_VERSION || !parseBrowserList(raw)) {
+    throw new BrowserListError(
+      "This list was saved by a newer version of the site, or can't be read; it was left as it is.",
+    );
+  }
+}
 
 /** A new, empty list. The first is `main`, named "Main list". */
 export function newBrowserList(
@@ -219,16 +277,32 @@ export function setAisle(
 }
 
 /**
- * The list's settings for the view: the editor's defaults (merge, amounts,
- * aisles and sources on; sub-recipes opened; no stores, no on-hand fold) and
- * this list's aisle choices.
+ * The list's settings for the view: merge, amounts, aisles and sources on;
+ * sub-recipes opened; no stores and no on-hand fold — and none of the
+ * editor's own store names (66d2 review: they are Roger's, not a reader's).
+ * This list's aisle choices over the built-in table.
  */
 export function browserListSettings(
   list: Pick<BrowserShoppingList, "aisleOverrides">,
 ): ShoppingSettings {
-  return normalizeShoppingSettings({
-    aisleOverrides: list.aisleOverrides ?? {},
-  });
+  return {
+    features: {
+      merge: true,
+      quantities: true,
+      aisles: true,
+      stores: false,
+      onHand: false,
+      sources: true,
+      subRecipes: true,
+      holdTicks: false,
+    },
+    aisleOrder: [...AISLES],
+    stores: [],
+    defaultStore: "",
+    storeByAisle: {},
+    aisleOverrides: { ...list.aisleOverrides },
+    storeOverrides: {},
+  };
 }
 
 /** The switcher's summary: the main list first, then the newest. */

@@ -119,13 +119,17 @@ test.describe("Shopping lists in the browser (66d2)", () => {
     await expect(
       page.getByRole("button", { name: /Party/, pressed: true }),
     ).toBeVisible();
+    /* Focus lands on the list just made (WCAG 2.4.3). */
+    await expect(page.getByTestId("shopping-list-name")).toBeFocused();
     await expect(page).toHaveURL(/\?list=[0-9a-z]+$/);
     await addLine(page, "balloons");
 
+    /* Another tab opens on the list last used here, as the editor does. */
     const other = await context.newPage();
     await openShopping(other);
-    await expect(row(other, "balloons")).toHaveCount(0);
-    await other.getByRole("button", { name: /Party/ }).click();
+    await expect(
+      other.getByRole("button", { name: /Party/, pressed: true }),
+    ).toBeVisible();
     await expect(row(other, "balloons")).toHaveCount(1);
 
     /* A change in one tab shows in the other, unasked. */
@@ -137,5 +141,122 @@ test.describe("Shopping lists in the browser (66d2)", () => {
     /* The main list kept its own lines. */
     await page.getByRole("button", { name: /Main list/ }).click();
     await expect(row(page, "balloons")).toHaveCount(0);
+  });
+
+  test("?list= opens that list and survives a reload; Rename and Delete keep focus", async ({
+    page,
+  }) => {
+    await openShopping(page);
+    await page.getByRole("button", { name: "New list" }).click();
+    await page.getByLabel("New list's name").fill("Picnic");
+    await page.getByRole("button", { name: "Make the list" }).click();
+    await expect(page).toHaveURL(/\?list=[0-9a-z]+$/);
+    const picnic = page.url();
+    await addLine(page, "plates");
+
+    /* Back to the main list: the link drops ?list=, and it is the last used. */
+    await page.getByRole("button", { name: /Main list/ }).click();
+    await expect(page).toHaveURL(/\/shopping$/);
+    await page.reload();
+    await expect(
+      page.getByRole("button", { name: /Main list/, pressed: true }),
+    ).toBeVisible();
+
+    /* The link to Picnic opens Picnic, and a reload keeps it. */
+    await page.goto(picnic);
+    await expect(
+      page.getByRole("button", { name: /Picnic/, pressed: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByRole("button", { name: /Picnic/, pressed: true }),
+    ).toBeVisible();
+    await expect(row(page, "plates")).toHaveCount(1);
+
+    await expectHydrated(page.getByRole("button", { name: "Rename" }));
+    await page.getByRole("button", { name: "Rename" }).click();
+    await page.getByLabel("The list's name").fill("Beach picnic");
+    await page.getByRole("button", { name: "Rename" }).click();
+    await expect(page.getByTestId("shopping-list-name")).toHaveText(
+      "Beach picnic",
+    );
+    await expect(page.getByTestId("shopping-list-name")).toBeFocused();
+
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByRole("button", { name: "Delete list" }).click();
+    await expect(page.getByTestId("shopping-list-name")).toHaveText(
+      "Main list",
+    );
+    await expect(page.getByTestId("shopping-list-name")).toBeFocused();
+    await expect(page).toHaveURL(/\/shopping$/);
+  });
+
+  test("offline: Add to list from a recipe page and from a plan page", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/");
+    await waitForWorker(page);
+    /* Visited online, so the worker keeps them. */
+    await page.goto("/recipe/lemonade");
+    await expectHydrated(page.getByRole("button", { name: "Add to list" }));
+    await page.goto("/group/week-of-oct-19");
+    await expectHydrated(
+      page
+        .getByTestId("plan-browser-shopping")
+        .getByRole("button", { name: "Add to shopping list" }),
+    );
+    await openShopping(page);
+
+    await context.setOffline(true);
+    try {
+      await page.goto("/recipe/lemonade");
+      const add = page.getByRole("button", { name: "Add to list" });
+      await expectHydrated(add);
+      await add.click();
+      await expect(page.getByTestId("shopping-add-result")).toContainText(
+        "5 items added to the shopping list.",
+      );
+
+      await page.goto("/group/week-of-oct-19");
+      const panel = page.getByTestId("plan-browser-shopping");
+      const button = panel.getByRole("button", {
+        name: "Add to shopping list",
+      });
+      await expectHydrated(button);
+      await button.click();
+      await expect(panel.getByTestId("shopping-add-result")).toContainText(
+        "items added to the shopping list.",
+      );
+
+      await openShopping(page);
+      await expect(row(page, "lemon juice")).toContainText("Lemonade");
+      await expect(row(page, "beef stock")).toContainText("Onion Soup");
+    } finally {
+      await context.setOffline(false);
+    }
+  });
+
+  test("where IndexedDB won't open, the lists live in localStorage", async ({
+    page,
+    context,
+  }) => {
+    /* A private window or an old browser: IndexedDB refuses to open. */
+    await context.addInitScript(() => {
+      IDBFactory.prototype.open = () => {
+        throw new DOMException("Not here", "SecurityError");
+      };
+    });
+    await openShopping(page);
+    await expect(page.getByTestId("shopping-counts")).toContainText(
+      "kept in this browser",
+    );
+    await addLine(page, "string");
+    await page.reload();
+    await expect(row(page, "string")).toHaveCount(1);
+    const stored = await page.evaluate(() =>
+      window.localStorage.getItem("recipe-shopping-lists"),
+    );
+    expect(stored).toContain("string");
   });
 });
