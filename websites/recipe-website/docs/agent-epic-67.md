@@ -12,7 +12,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** code closed 2026-12-18: every phase merged (PRs #69–#73; main `c6c7404c`). The workstation runs main (Roger to confirm the SHA it runs). The Pi stays on `f8ffb02d`; deploy it only when Roger asks. The questions below go on a confirm page; nothing is answered yet.
+**Now:** code closed 2026-12-18: every phase merged (PRs #69–#73; main `c6c7404c`). The workstation runs `c6c7404c` (BUILT_FROM, health 200, updated 2026-12-18). The Pi stays on `f8ffb02d`; deploy it only when Roger asks. The questions below go on a confirm page; nothing is answered yet.
 
 ## Context
 
@@ -291,6 +291,7 @@ On a confirm page, not here. One line each; the answers will be the next epic's.
 - r01 — when 64b's editor service worker is built, `/search/*` and `/search/version` should be network-only, or network-first at most. Agree?
 - r02 — should `/bookmarks` refresh its saved snapshots from the corpus, and drop or mark deleted recipes? A separate small phase if wanted.
 - r03 — there is no periodic check while the tab stays in front untouched; it catches up on focus, visibility and route changes. Enough, or should an open `/search` page also check every few minutes?
+- r04 — relax the agent's loopback fetch refusal in test mode only, to restore an end-to-end test of a queued curator import?
 
 **67t**
 
@@ -301,7 +302,7 @@ On a confirm page, not here. One line each; the answers will be the next epic's.
 ## Still owed
 
 - **A qwen w03 run in a GPU window** (carried from epic 65; never beside the transcription lane). No phase here changed code that reads an ask (`askComposer.ts` was deliberately left alone).
-- **The Pi deploy, when Roger asks.** The Pi runs `f8ffb02d`; 67a, 67r and 67b change the editor or the export. The workstation runs main (Roger to confirm the SHA).
+- **The Pi deploy, when Roger asks.** The Pi runs `f8ffb02d`; 67a, 67r and 67b change the editor or the export. The workstation already runs `c6c7404c`.
 - **The dropped end-to-end check of a queued Import expiring `/recipes`** (Ee6, above): vitest pins the order and the route's wiring, but no spec runs the Next runtime's fresh request context.
 - **t03**, the ship gate's skip: needs a gate-step condition in the ship runner, whose code is outside this repo.
 - A look in a real browser at the export's Suggestions page and the dark first paint, desktop and phone.
@@ -319,4 +320,4 @@ On a confirm page, not here. One line each; the answers will be the next epic's.
 | —   | Close-out: this doc, CLAUDE.md                                                           |
 
 - **Gates.** CI was the gate; heavy local runs were limited to Docker baselines and repros. No phase used a real model or the GPU, and nothing from the content repo is committed here.
-- **Roger's steps:** answer the confirm page; deploy the Pi when he wants it (`pnpm deploy:pi`); the workstation updates to main. **No reindex**, for 67r or anything else (the servers were fresh).
+- **Roger's steps:** answer the confirm page; deploy the Pi when he wants it (`pnpm deploy:pi`); the workstation already runs `c6c7404c`. **No reindex**, for 67r or anything else (the servers were fresh).
