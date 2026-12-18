@@ -416,7 +416,7 @@ On a confirm page, not here. One line each; the answers will be the next epic's.
 ## Still owed
 
 - **A qwen w03 run in a GPU window** (from epic 65; the lane never paused, never beside it). No phase here changed code that reads an ask (66e's `runs.ts` change only checks and keeps `built`).
-- **A "Hannaford" check of the built export** — read-only, at close-out: the build was still waiting in the heavy queue when this PR opened; the result is added below once it ran.
+- **A "Hannaford" check of the built export** — done 2026-12-18, read-only: `pnpm --filter recipe-website build` from the close-out worktree exited 0, and a case-insensitive grep of `export/out` for "hannaford" and "market basket" found no matches in 235 files.
 - **The Pi deploy, when Roger asks.** The Pi runs `f8ffb02d`; 66a–66e change the editor. The workstation runs `f859044e`.
 - A look in a real browser, desktop and phone, at the new `/curator` wizard, the Build it panel and the installed export (the specs run on stand-ins); and where the export is served over HTTPS (d01).
 - The confirm page for the lists above.
