@@ -87,13 +87,19 @@ Playwright a literal `--`, after which flags such as `-g` and
 
 ### CI shards and flaky tests
 
-CI runs the e2e and mobile projects in four shards
+CI runs the e2e and mobile projects in six shards
 (`.github/workflows/playwright.yml`). The shards are cut by measured time,
 not by test count. `editor/scripts/playwright-shards.mjs` takes each spec
 file's time from `editor/playwright/timings.json` and cuts the files, in name
-order, into four runs of about equal time. Each shard job prints its list and
+order, into six runs of about equal time. Each shard job prints its list and
 runs it with `--test-list`. A spec that isn't in the timings yet is weighed
 at the median, so a new spec needs no step of its own.
+
+Six, not four (66t2, #65): on the production build four shards ran 6.6–8.2
+min of tests and the whole run took 13.0 min; six ran 4.7–6.1 min and 11.2
+min, for about the same job-minutes. After the suite's time changes a lot,
+refresh the timings (`node scripts/playwright-timings.mjs`) from main's
+green runs.
 
 The shards run the editor's production build, made once by the "Recipe build
 (main-checkout shape)" job in the shards' own image and handed to them as an
