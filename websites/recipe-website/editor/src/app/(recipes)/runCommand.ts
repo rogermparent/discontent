@@ -7,6 +7,7 @@ import {
   exportUnavailableReason,
   getExportDirectory,
 } from "@/app/(editor)/(settings)/export/availability";
+import { testBuildRefusal } from "@/app/(editor)/(settings)/export/testBuild";
 
 /**
  * The one build or deploy running in this process. On `globalThis`, so the
@@ -47,6 +48,8 @@ export async function runCommand(
   }
   const contentDirectory = getContentDirectory();
   const cwd = getExportDirectory();
+  const refused = command === "deploy" ? testBuildRefusal(cwd) : undefined;
+  if (refused) return refused;
   const newBuild = execa({
     cwd: cwd,
     all: true,

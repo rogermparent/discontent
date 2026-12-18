@@ -18,19 +18,27 @@ const BookmarksContext = React.createContext<
 
 const LOCAL_STORAGE_KEY = "recipe_bookmarks";
 
+/**
+ * Where this browser's saved recipes live, and the event a save in this tab
+ * fires — read by the reader site's service worker bridge (66d,
+ * `export/src/pwa/SavedOffline.tsx`), which keeps each saved recipe offline.
+ */
+export const BOOKMARKS_STORAGE_KEY = LOCAL_STORAGE_KEY;
+export const BOOKMARKS_EVENT = "recipe-bookmarks";
+
 const getBookmarksSnapshot = () => localStorage.getItem(LOCAL_STORAGE_KEY);
 const getServerBookmarksSnapshot = () => null;
 
 const subscribeBookmarks = (callback: () => void) => {
-  window.addEventListener("recipe-bookmarks", callback);
+  window.addEventListener(BOOKMARKS_EVENT, callback);
   return () => {
-    window.removeEventListener("recipe-bookmarks", callback);
+    window.removeEventListener(BOOKMARKS_EVENT, callback);
   };
 };
 
 const saveBookmarks = (newBookmarks: MassagedRecipeEntry[]) => {
   localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(newBookmarks));
-  window.dispatchEvent(new Event("recipe-bookmarks"));
+  window.dispatchEvent(new Event(BOOKMARKS_EVENT));
 };
 
 export function BookmarksProvider({ children }: { children: ReactNode }) {
