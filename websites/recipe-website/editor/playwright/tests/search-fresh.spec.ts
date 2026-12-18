@@ -112,6 +112,13 @@ test.describe("Search follows new content (67r)", () => {
       timeout: SEARCH_TIMEOUT,
     });
 
+    /* `/search` has no ⌘K trigger (its own field is the search): a
+     * client-side step to the recipes list, the tab and its queries kept. */
+    await page
+      .getByRole("banner")
+      .getByRole("link", { name: "Recipes", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/recipes$/);
     await openPalette(page);
     await paletteIndexReady(page);
     await paletteInput(page).fill("monkey bread");

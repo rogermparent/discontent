@@ -20,6 +20,37 @@ import { createLocalBackend } from "../websites/recipe-website/editor/cli/backen
 import { startAgentRun } from "../websites/recipe-website/editor/controller/agent/runs";
 import { curatorReview } from "../websites/recipe-website/editor/controller/agent/review";
 
+/* 67r review 2: what the route hands `applyReview` for queued Imports —
+ * each import's own revalidation (the loopback refresh) and `after()` as
+ * the backstop. Pass-throughs, so every other test runs the real thing. */
+const seams = vi.hoisted(() => ({
+  refreshEditor: vi.fn(async () => {}),
+  after: vi.fn(),
+}));
+vi.mock(
+  "../websites/recipe-website/editor/controller/instance/refresh",
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    refreshEditor: seams.refreshEditor,
+  }),
+);
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  after: seams.after,
+}));
+vi.mock(
+  "../websites/recipe-website/editor/controller/agent/review",
+  async (importOriginal) => {
+    const real =
+      await importOriginal<
+        typeof import("../websites/recipe-website/editor/controller/agent/review")
+      >();
+    return { ...real, applyReview: vi.fn(real.applyReview) };
+  },
+);
+const { applyReview } =
+  await import("../websites/recipe-website/editor/controller/agent/review");
+
 const { POST: reviewRoute } =
   await import("../websites/recipe-website/editor/src/app/api/agent/[id]/review/route");
 
@@ -95,6 +126,45 @@ afterEach(async () => {
 });
 
 describe("POST /api/agent/<id>/review", () => {
+  it("hands applyReview a revalidation per queued Import, through the loopback refresh, and after() as the backstop (67r)", async () => {
+    stubTurns([
+      {
+        content: [
+          toolUse("toolu_01", "recipe_create", {
+            recipe: {
+              name: "Route Braise",
+              ingredients: ["2 lb pork"],
+              instructions: ["Braise."],
+            },
+          }),
+        ],
+        stop: "tool_use",
+      },
+      { content: [{ type: "text", text: "Held." }] },
+    ]);
+    const started = await startAgentRun(
+      { contentDirectory, author: { name: EDITOR, email: EDITOR } },
+      { prompt: "make a braise", hold: true },
+    );
+    await started.done;
+    const { calls } = await curatorReview(started.job, {
+      dir,
+      contentDirectory,
+    });
+    vi.mocked(applyReview).mockClear();
+    const saved = await review(started.job, {
+      decisions: [{ call: calls[0].id, apply: false }],
+    });
+    expect(saved.status).toBe(200);
+    const options = vi.mocked(applyReview).mock.calls[0][2];
+    seams.refreshEditor.mockClear();
+    await options.revalidate?.();
+    expect(seams.refreshEditor).toHaveBeenCalledTimes(1);
+    seams.after.mockClear();
+    options.background?.(Promise.resolve());
+    expect(seams.after).toHaveBeenCalledTimes(1);
+  });
+
   it("takes a decision with remove, and refuses a second decision on the same call", async () => {
     const backend = createLocalBackend({ contentDirectory, inProcess: true });
     await backend.createRecipe({

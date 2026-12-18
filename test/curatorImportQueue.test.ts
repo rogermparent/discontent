@@ -462,7 +462,9 @@ describe("queued Imports (62k)", () => {
       { ctx, dir, testing: LOOPBACK, revalidate },
     );
     /* The first landed and was revalidated while the second still waits. */
-    await vi.waitFor(() => expect(revalidate).toHaveBeenCalledTimes(1));
+    /* (What it read, not just that it was called: the read is async.) */
+    await vi.waitFor(() => expect(revalidated).toHaveLength(1));
+    expect(revalidate).toHaveBeenCalledTimes(1);
     expect(revalidated[0]).toEqual(["applied", "queued"]);
     expect(await exists("carolina-pulled-pork")).toBe(true);
     expect(await exists("pulled-pork-tacos")).toBe(false);
@@ -470,6 +472,7 @@ describe("queued Imports (62k)", () => {
     open();
     await queuedImportsSettled();
     expect(revalidate).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(revalidated).toHaveLength(2));
     expect(revalidated[1]).toEqual(["applied", "applied"]);
   });
 
