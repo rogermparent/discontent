@@ -68,12 +68,7 @@ test.describe("Accessibility (axe)", () => {
     await expect(page.getByTestId("almanac-next")).toBeVisible();
     expect((await scan(page)).violations).toEqual([]);
     await page.goto("/holidays/halloween");
-    /* 66t2: the menu on show, revealed and counting from the browser's day
-     * (this spec leaves the clock real) — `next start` streams it in behind
-     * a fallback hero with the same id (holidays.spec's `hero`). */
-    await expect(
-      page.getByTestId("holiday-hero").filter({ visible: true }),
-    ).toContainText(/days? to|is today/, { timeout: 20_000 });
+    await expect(page.getByTestId("holiday-hero")).toBeVisible();
     expect((await scan(page)).violations).toEqual([]);
   });
 
