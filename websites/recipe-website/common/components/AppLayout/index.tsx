@@ -30,7 +30,7 @@ import {
 import { HeaderNav, FooterNav, PhoneTabBar, type FooterColumn } from "./nav";
 import { fontVariables } from "./fonts";
 import { footerYear } from "./footerYear";
-import { HOLIDAYS_HREF, siteNavFor } from "./siteNav";
+import { exportFooterItems, HOLIDAYS_HREF, siteNavFor } from "./siteNav";
 import { recipePages } from "../../controller/data/readRecipePages";
 import { tagTermReads } from "../../controller/data/readTagTerms";
 import { holidayChildren } from "../../controller/holidaysPage";
@@ -47,6 +47,8 @@ const defaultFooterItems: MenuItem[] = [
     name,
     href,
   })),
+  /* 67b: the export's Suggestions; nothing in the editor. */
+  ...exportFooterItems(),
   { name: "Search", href: "/search" },
 ];
 

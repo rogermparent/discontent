@@ -5,6 +5,7 @@ import {
   CalendarDaysIcon,
   CalendarHeartIcon,
   CookingPotIcon,
+  LightbulbIcon,
   MartiniIcon,
   SearchIcon,
   ShoppingCartIcon,
@@ -73,6 +74,20 @@ export const SITE_NAV: SiteNavItem[] = [
 const IN_EXPORT = process.env.NEXT_PUBLIC_RECIPE_APP !== "editor";
 
 /**
+ * 67b: Suggestions without a model (`/suggest`), the export's own page — in
+ * its footer only: the masthead's row is full at `md` and a new entry would
+ * move every full-page baseline (66b's Db4). The editor's footer has none
+ * here; its Suggestions open the curator's builder, owner-only (66e).
+ */
+export const SUGGEST_HREF = "/suggest";
+
+export function exportFooterItems(
+  inExport: boolean = IN_EXPORT,
+): Array<{ name: string; href: string }> {
+  return inExport ? [{ name: "Suggestions", href: SUGGEST_HREF }] : [];
+}
+
+/**
  * The destinations a viewer sees: every item, less owner ones for a guest —
  * except, on the export, the ones it has for every reader (66d2).
  */
@@ -118,6 +133,7 @@ export const NAV_ICONS: Record<
 > = {
   ...Object.fromEntries(SITE_NAV.map((item) => [item.href, item.icon])),
   "/search": SearchIcon,
+  [SUGGEST_HREF]: LightbulbIcon,
   [HOLIDAYS_HREF]: CalendarHeartIcon,
 };
 

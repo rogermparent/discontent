@@ -1,0 +1,33 @@
+{
+  "name": "Beef Chili",
+  "description": "Beef Chili, for the Suggestions page's tests.",
+  "tags": [
+    "main",
+    "beef",
+    "soup"
+  ],
+  "ingredients": [
+    {
+      "ingredient": "2 lb ground beef"
+    },
+    {
+      "ingredient": "2 cans kidney beans"
+    },
+    {
+      "ingredient": "1 can crushed tomatoes"
+    },
+    {
+      "ingredient": "2 tablespoons chili powder"
+    }
+  ],
+  "date": 1791000600000,
+  "prepTime": 20,
+  "cookTime": 100,
+  "totalTime": 120,
+  "recipeYield": "8 servings",
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "name": "Sheet Pan Chicken Fajitas",
+  "description": "Sheet Pan Chicken Fajitas, for the Suggestions page's tests.",
+  "tags": [
+    "main",
+    "chicken",
+    "mexican",
+    "quick"
+  ],
+  "ingredients": [
+    {
+      "ingredient": "1 1/2 lb chicken breast"
+    },
+    {
+      "ingredient": "3 bell peppers"
+    },
+    {
+      "ingredient": "1 onion"
+    },
+    {
+      "ingredient": "8 flour tortillas"
+    }
+  ],
+  "date": 1791000800000,
+  "prepTime": 10,
+  "cookTime": 20,
+  "totalTime": 30,
+  "recipeYield": "4 servings",
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

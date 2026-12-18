@@ -1,0 +1,37 @@
+{
+  "name": "Shrimp Scampi",
+  "description": "Shrimp Scampi, for the Suggestions page's tests.",
+  "tags": [
+    "main",
+    "seafood",
+    "pasta",
+    "italian"
+  ],
+  "ingredients": [
+    {
+      "ingredient": "1 lb shrimp"
+    },
+    {
+      "ingredient": "12 oz linguine"
+    },
+    {
+      "ingredient": "4 cloves garlic"
+    },
+    {
+      "ingredient": "4 tablespoons butter"
+    },
+    {
+      "ingredient": "1/2 cup white wine"
+    }
+  ],
+  "date": 1791000100000,
+  "prepTime": 10,
+  "cookTime": 20,
+  "totalTime": 30,
+  "recipeYield": "4 servings",
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

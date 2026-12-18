@@ -83,8 +83,17 @@ test.describe("A new build of the export (66d1)", () => {
     expect(first).toMatch(/^test-a /);
 
     serveBuild("b");
-    /* A navigation: the network's page, of build b, under a's worker. */
-    await page.goto("/search");
+    /* A navigation: the network's page, of build b, under a's worker.
+     * 67b: `/bookmarks`, not `/search`. Chromium activates a waiting
+     * worker after `skipWaiting()` only once the old one is idle, and
+     * gives up waiting after 5 minutes (its lame-duck cap). With 11 or more
+     * recipes in the fixture, a `/search` page keeps worker a from being
+     * idle by Chromium's count, though a had no `waitUntil` or
+     * `respondWith` pending and Playwright saw no request: measured once in
+     * Docker (2026-12-18), b took over under `/search` at 301 s — the cap,
+     * not a bug of ours. With 6 recipes, and under `/bookmarks` at either
+     * size, it takes over at once. */
+    await page.goto("/bookmarks");
     await expect
       .poll(() => controllerBuild(page), { timeout: 30_000 })
       .toMatch(/^test-b /);

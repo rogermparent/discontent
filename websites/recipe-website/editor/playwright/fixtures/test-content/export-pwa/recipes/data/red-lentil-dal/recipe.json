@@ -1,0 +1,37 @@
+{
+  "name": "Red Lentil Dal",
+  "description": "Red Lentil Dal, for the Suggestions page's tests.",
+  "tags": [
+    "main",
+    "beans",
+    "vegetarian",
+    "indian"
+  ],
+  "ingredients": [
+    {
+      "ingredient": "1 cup red lentils"
+    },
+    {
+      "ingredient": "1 onion"
+    },
+    {
+      "ingredient": "3 cloves garlic"
+    },
+    {
+      "ingredient": "1 can coconut milk"
+    },
+    {
+      "ingredient": "4 cups spinach"
+    }
+  ],
+  "date": 1791000300000,
+  "prepTime": 10,
+  "cookTime": 30,
+  "totalTime": 40,
+  "recipeYield": "4 servings",
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}
