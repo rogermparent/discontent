@@ -1,0 +1,34 @@
+{
+  "name": "White Bean and Greens Soup",
+  "description": "White Bean and Greens Soup, for the Suggestions page's tests.",
+  "tags": [
+    "soup",
+    "beans",
+    "vegetarian",
+    "vegetables"
+  ],
+  "ingredients": [
+    {
+      "ingredient": "2 cans white beans"
+    },
+    {
+      "ingredient": "1 bunch kale"
+    },
+    {
+      "ingredient": "1 bunch chard"
+    },
+    {
+      "ingredient": "6 cups vegetable broth"
+    }
+  ],
+  "date": 1791000700000,
+  "prepTime": 15,
+  "cookTime": 30,
+  "totalTime": 45,
+  "recipeYield": "6 servings",
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

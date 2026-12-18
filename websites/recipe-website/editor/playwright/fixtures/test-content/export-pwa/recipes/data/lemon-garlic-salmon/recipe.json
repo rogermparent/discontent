@@ -1,0 +1,32 @@
+{
+  "name": "Lemon Garlic Salmon",
+  "description": "Lemon Garlic Salmon, for the Suggestions page's tests.",
+  "tags": [
+    "main",
+    "seafood"
+  ],
+  "ingredients": [
+    {
+      "ingredient": "2 salmon fillets"
+    },
+    {
+      "ingredient": "1 lemon"
+    },
+    {
+      "ingredient": "3 cloves garlic"
+    },
+    {
+      "ingredient": "2 tablespoons butter"
+    }
+  ],
+  "date": 1791000000000,
+  "prepTime": 10,
+  "cookTime": 15,
+  "totalTime": 25,
+  "recipeYield": "2 servings",
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

@@ -83,8 +83,13 @@ test.describe("A new build of the export (66d1)", () => {
     expect(first).toMatch(/^test-a /);
 
     serveBuild("b");
-    /* A navigation: the network's page, of build b, under a's worker. */
-    await page.goto("/search");
+    /* A navigation: the network's page, of build b, under a's worker.
+     * 67b: `/bookmarks`, not `/search`. With 11 or more recipes in the
+     * fixture, headless Chromium never activated b under a `/search` page
+     * (3 minutes and counting), though b was waiting, skip-waiting was
+     * posted and a had nothing pending; with 6 it did, and `/bookmarks`
+     * does at either size. */
+    await page.goto("/bookmarks");
     await expect
       .poll(() => controllerBuild(page), { timeout: 30_000 })
       .toMatch(/^test-b /);

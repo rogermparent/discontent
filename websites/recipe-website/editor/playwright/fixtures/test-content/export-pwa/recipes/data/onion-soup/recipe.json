@@ -19,5 +19,11 @@
     {
       "text": "Make it."
     }
-  ]
+  ],
+  "tags": [
+    "soup"
+  ],
+  "prepTime": 20,
+  "cookTime": 70,
+  "totalTime": 90
 }

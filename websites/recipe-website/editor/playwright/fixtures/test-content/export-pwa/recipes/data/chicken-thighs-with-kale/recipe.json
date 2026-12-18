@@ -1,0 +1,32 @@
+{
+  "name": "Chicken Thighs with Kale",
+  "description": "Chicken Thighs with Kale, for the Suggestions page's tests.",
+  "tags": [
+    "main",
+    "chicken"
+  ],
+  "ingredients": [
+    {
+      "ingredient": "8 chicken thighs"
+    },
+    {
+      "ingredient": "1 bunch kale"
+    },
+    {
+      "ingredient": "1 lemon"
+    },
+    {
+      "ingredient": "2 tablespoons olive oil"
+    }
+  ],
+  "date": 1791000400000,
+  "prepTime": 15,
+  "cookTime": 35,
+  "totalTime": 50,
+  "recipeYield": "4 servings",
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

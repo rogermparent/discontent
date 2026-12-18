@@ -21,5 +21,14 @@
     {
       "text": "Make it."
     }
-  ]
+  ],
+  "tags": [
+    "main",
+    "eggs",
+    "vegetarian",
+    "spanish"
+  ],
+  "prepTime": 15,
+  "cookTime": 25,
+  "totalTime": 40
 }

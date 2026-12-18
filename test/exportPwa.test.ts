@@ -316,6 +316,7 @@ describe("the export's service worker", () => {
       "/search",
       "/bookmarks",
       "/shopping",
+      "/suggest",
       "/offline",
       "/search/all",
       "/search/ingredients",
@@ -330,6 +331,9 @@ describe("the export's service worker", () => {
       /search\/term-descriptions/,
     );
     network.set("/search/term-descriptions", "[]");
+    /* 67b: nor without what /suggest adds from. */
+    await expect(helpers.cacheShell()).rejects.toThrow(/suggest\/sources/);
+    network.set("/suggest/sources", "{}");
     /* The icons are kept if they come; without them install goes ahead. */
     await expect(helpers.cacheShell()).resolves.toBeUndefined();
   });

@@ -1,0 +1,31 @@
+{
+  "name": "Chocolate Chip Cookies",
+  "description": "Chocolate Chip Cookies, for the Suggestions page's tests.",
+  "tags": [
+    "dessert"
+  ],
+  "ingredients": [
+    {
+      "ingredient": "2 1/4 cups flour"
+    },
+    {
+      "ingredient": "1 cup butter"
+    },
+    {
+      "ingredient": "2 cups chocolate chips"
+    },
+    {
+      "ingredient": "2 eggs"
+    }
+  ],
+  "date": 1791000900000,
+  "prepTime": 15,
+  "cookTime": 12,
+  "totalTime": 30,
+  "recipeYield": "24 cookies",
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

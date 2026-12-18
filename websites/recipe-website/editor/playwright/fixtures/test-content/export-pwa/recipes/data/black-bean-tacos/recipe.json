@@ -1,0 +1,35 @@
+{
+  "name": "Black Bean Tacos",
+  "description": "Black Bean Tacos, for the Suggestions page's tests.",
+  "tags": [
+    "main",
+    "beans",
+    "vegetarian",
+    "mexican",
+    "quick"
+  ],
+  "ingredients": [
+    {
+      "ingredient": "2 cans black beans"
+    },
+    {
+      "ingredient": "8 corn tortillas"
+    },
+    {
+      "ingredient": "1/4 head red cabbage"
+    },
+    {
+      "ingredient": "1 lime"
+    }
+  ],
+  "date": 1791000200000,
+  "prepTime": 10,
+  "cookTime": 15,
+  "totalTime": 25,
+  "recipeYield": "4 servings",
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

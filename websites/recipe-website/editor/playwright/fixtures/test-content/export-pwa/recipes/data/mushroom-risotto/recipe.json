@@ -1,0 +1,33 @@
+{
+  "name": "Mushroom Risotto",
+  "description": "Mushroom Risotto, for the Suggestions page's tests.",
+  "tags": [
+    "main",
+    "vegetarian",
+    "italian"
+  ],
+  "ingredients": [
+    {
+      "ingredient": "1 1/2 cups arborio rice"
+    },
+    {
+      "ingredient": "1 lb mushrooms"
+    },
+    {
+      "ingredient": "1/2 cup parmesan"
+    },
+    {
+      "ingredient": "6 cups vegetable stock"
+    }
+  ],
+  "date": 1791000500000,
+  "prepTime": 15,
+  "cookTime": 45,
+  "totalTime": 60,
+  "recipeYield": "4 servings",
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}
