@@ -33,6 +33,7 @@ import {
   searchRecipes,
   yieldToMain,
 } from "./searchIndex";
+import { fetchContentDocument } from "../../context/contentFreshness";
 
 // --- sessionStorage-backed state via useSyncExternalStore ---
 
@@ -136,9 +137,8 @@ function writeRecentSearches(list: string[]) {
  * The display half of the corpus — every field the client renders from this
  * array. `ingredients` is **not** here; see `fetchIngredients` below.
  */
-async function fetchAllRecipes(): Promise<MassagedRecipeEntry[]> {
-  const res = await fetch("/search/all");
-  return res.json();
+function fetchAllRecipes(): Promise<MassagedRecipeEntry[]> {
+  return fetchContentDocument("recipes", "/search/all");
 }
 
 /**
@@ -151,9 +151,8 @@ async function fetchAllRecipes(): Promise<MassagedRecipeEntry[]> {
  * filter that reads ingredients), and a page load that searches nothing never
  * makes it.
  */
-export async function fetchIngredients(): Promise<Record<string, string[]>> {
-  const res = await fetch("/search/ingredients");
-  return res.json();
+export function fetchIngredients(): Promise<Record<string, string[]>> {
+  return fetchContentDocument("recipe-ingredients", "/search/ingredients");
 }
 
 /**
@@ -162,9 +161,8 @@ export async function fetchIngredients(): Promise<Record<string, string[]>> {
  * and the group strip — so there is no condition to gate it on that would ever
  * be false on `/search`.
  */
-async function fetchGroups(): Promise<GroupSearchEntry[]> {
-  const res = await fetch("/search/groups");
-  return res.json();
+function fetchGroups(): Promise<GroupSearchEntry[]> {
+  return fetchContentDocument("groups", "/search/groups");
 }
 
 /**
@@ -172,9 +170,8 @@ async function fetchGroups(): Promise<GroupSearchEntry[]> {
  * the tree `tag:` expands through. Fetched unconditionally beside the groups,
  * for the same reason — the rail renders from it before anything is typed.
  */
-async function fetchTerms(): Promise<SearchTerm[]> {
-  const res = await fetch("/search/terms");
-  return res.json();
+function fetchTerms(): Promise<SearchTerm[]> {
+  return fetchContentDocument("terms", "/search/terms");
 }
 
 // --- context ---
@@ -451,7 +448,15 @@ export function SearchProvider({ children }: SearchProviderProps) {
       ingredientsQuery.dataUpdatedAt,
     ],
     queryFn: () => buildSearchIndex(allRecipes, yieldToMain),
-    enabled: indexWanted && recipesQuery.isSuccess && ingredientsDone,
+    /* 67r: not while either half refetches — both move after a recipe
+     * write, and building between the two would build twice. The previous
+     * index answers meanwhile (`keepPreviousData`). */
+    enabled:
+      indexWanted &&
+      recipesQuery.isSuccess &&
+      ingredientsDone &&
+      !recipesQuery.isFetching &&
+      !ingredientsQuery.isFetching,
     staleTime: Infinity,
     // An index for an older key is garbage the moment its successor lands
     // (the observer still shows it as placeholder until then).

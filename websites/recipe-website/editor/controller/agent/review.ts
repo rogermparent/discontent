@@ -1246,6 +1246,8 @@ function startQueuedImport(
     place,
     claude,
     finish,
+    background,
+    revalidate,
   }: {
     dir: string;
     tools: Map<string, AgentTool>;
@@ -1254,6 +1256,10 @@ function startQueuedImport(
     /** 58h (Dh2): a Claude run's import reads with Claude, or with none. */
     claude: boolean;
     finish: (ran: HeldCallRun) => HeldDecision;
+    /** 67r: handed the job's outcome (`applyReview`'s). */
+    background?: (done: Promise<unknown>) => void;
+    /** 67r: called as the import lands (`applyReview`'s). */
+    revalidate?: () => Promise<void> | void;
   },
 ): void {
   const key = queuedKey(call);
@@ -1294,16 +1300,25 @@ function startQueuedImport(
     const ran = claude
       ? await withClaudeRun(editModels().claude, running)
       : await running();
+    const decision = finish(ran);
     await updateDecisions(dir, call.job, (current) => {
       const standing = current[call.id];
       if (standing?.state !== "queued") return undefined;
       return {
         [call.id]: {
-          ...finish(ran),
+          ...decision,
           ...(standing.job ? { job: standing.job } : {}),
         },
       };
     });
+    /* 67r: this import's pages, now — not when the last of the Save's
+     * queued imports ends (`after()` flushes once, for all of them). */
+    if (decision.state === "applied") {
+      /* Best effort: the import landed and is recorded either way. */
+      await Promise.resolve()
+        .then(revalidate)
+        .catch(() => undefined);
+    }
   })()
     .catch(async (error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
@@ -1325,6 +1340,9 @@ function startQueuedImport(
       queuedHere().delete(key);
     });
   queuedHere().set(key, work);
+  /* 67r: the route keeps the job's revalidation alive (`after()`), or the
+   * tags its write queues are dropped once the Save has answered (37-T26). */
+  background?.(work);
 }
 
 /**
@@ -1345,6 +1363,8 @@ export async function applyReview(
     dir = jobsDirectory(),
     testing,
     renameTaken,
+    background,
+    revalidate,
   }: {
     ctx: CurationContext;
     dir?: string;
@@ -1352,6 +1372,22 @@ export async function applyReview(
     testing?: { allowHosts: readonly string[] };
     /** 54a: as `curatorReview`'s; unset, the setting decides. */
     renameTaken?: boolean;
+    /**
+     * 67r: handed each queued Import's outcome, as `startAgentRun`'s
+     * `background` is a run's: the route passes `after()`, so the tags the
+     * import's write queues are executed when it ends (37-T26) rather than
+     * dropped with the request that answered "queued".
+     */
+    background?: (done: Promise<unknown>) => void;
+    /**
+     * 67r: called as each queued Import lands, in a request context of its
+     * own (the route's loopback refresh, `refreshEditor`): `after()` runs
+     * the request's revalidations once, when the **last** of its callbacks
+     * settles, so six queued imports would reach the cached pages only
+     * after the sixth — and none at all after a restart. `background`
+     * stays the backstop.
+     */
+    revalidate?: () => Promise<void> | void;
   },
 ): Promise<CuratorReview> {
   /* One Save at a time in this process: a double click cannot apply twice. */
@@ -1736,6 +1772,8 @@ export async function applyReview(
           place,
           claude,
           finish: (ran) => ranDecision(call, entry, ran, stamp),
+          background,
+          revalidate,
         });
         continue;
       }

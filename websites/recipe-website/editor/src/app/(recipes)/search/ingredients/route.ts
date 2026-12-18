@@ -1,4 +1,7 @@
-import { getSearchCorpus } from "recipe-website-common/controller/data/read";
+import {
+  versionedResponse,
+  versionedSearchCorpus,
+} from "recipe-editor/controller/contentVersion";
 
 /**
  * The heavy half of the search corpus, split out of `search/all` by F4a.
@@ -13,16 +16,18 @@ import { getSearchCorpus } from "recipe-website-common/controller/data/read";
  * keeps the shape self-describing without a second field to keep in step.
  * Recipes with no ingredients are omitted rather than carried as `[]`.
  *
- * `getSearchCorpus`, not `getRecipes`: this route and `search/all` are fetched
+ * `versionedSearchCorpus` (`getSearchCorpus`'s read), not `getRecipes`: this route and `search/all` are fetched
  * together, and two concurrent full-index reads race the environment cache.
  */
 export async function GET() {
-  const { recipes } = await getSearchCorpus();
-  return Response.json(
+  /* 67r: with the version the shared read began at (`versionedSearchCorpus`). */
+  const { version, corpus } = await versionedSearchCorpus();
+  return versionedResponse(
     Object.fromEntries(
-      recipes
+      corpus.recipes
         .filter(({ ingredients }) => ingredients && ingredients.length > 0)
         .map(({ slug, ingredients }) => [slug, ingredients]),
     ),
+    version,
   );
 }

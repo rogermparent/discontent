@@ -1,3 +1,4 @@
+import { versionedJson } from "recipe-editor/controller/contentVersion";
 import { getGroupSearchCorpus } from "recipe-website-common/controller/data/readGroupSearchCorpus";
 
 /**
@@ -14,5 +15,6 @@ import { getGroupSearchCorpus } from "recipe-website-common/controller/data/read
  * there is no concurrent pair to serialise.
  */
 export async function GET() {
-  return Response.json(await getGroupSearchCorpus());
+  /* 67r: with the content version it was read at. */
+  return versionedJson(() => getGroupSearchCorpus());
 }

@@ -328,6 +328,11 @@ export interface AppLayoutProps {
    * absent, else system. 64d: the editor passes its dark default.
    */
   defaultMode?: ColorMode;
+  /**
+   * Editor-only (67r): the content stamp's URL, which keeps the browser's
+   * search documents current. The export omits it.
+   */
+  contentVersionUrl?: string;
 }
 
 export async function AppLayout({
@@ -342,6 +347,7 @@ export async function AppLayout({
   isOwner = false,
   commandPaletteAuth,
   commandPaletteAsk,
+  contentVersionUrl,
 }: AppLayoutProps) {
   const defaultMode = forcedDefaultMode ?? theme?.defaultMode ?? "system";
   return (
@@ -386,6 +392,7 @@ export async function AppLayout({
           isOwner={isOwner}
           commandPaletteAuth={commandPaletteAuth}
           commandPaletteAsk={commandPaletteAsk}
+          contentVersionUrl={contentVersionUrl}
         >
           <SiteHeader
             extraNavItems={headerNavItems}

@@ -7,6 +7,7 @@ import type { TranscriptRecord } from "recipe-editor/controller/agent/transcript
 import { planLines } from "recipe-editor/controller/agent/planSteps";
 import type { JobLine } from "recipe-editor/controller/jobs/log";
 import type { JobRecord } from "recipe-editor/controller/jobs/views";
+import { refreshContent } from "recipe-website-common/context/contentFreshness";
 
 /** How often an open run is read (as the import panel's job, 37c D7). */
 export const AGENT_POLL_MS = 1_000;
@@ -121,6 +122,8 @@ export function useAgentRun(
     let failures = 0;
     let stopped = false;
     let first = true;
+    /* 67r: this page watched the run work (not a finished run reopened). */
+    let sawLive = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let inFlight: AbortController | undefined;
 
@@ -189,9 +192,13 @@ export function useAgentRun(
           take(view);
         }
         failures = 0;
+        if (view.live) sawLive = true;
         if (!view.live) {
           /* Ended: what was written after that read, then stop. */
           again = false;
+          /* 67r: what the run wrote itself (a preferred-source import it
+           * approved, 53b/65a) reaches ⌘K and /search without a reload. */
+          if (sawLive) void refreshContent();
           const tail = await fetchView(controller.signal).catch(
             () => undefined,
           );
