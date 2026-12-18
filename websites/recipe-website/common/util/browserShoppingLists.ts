@@ -278,7 +278,7 @@ export function setAisle(
 
 /**
  * The list's settings for the view: merge, amounts, aisles and sources on;
- * sub-recipes opened; no stores and no on-hand fold — and none of the
+ * sub-recipes opened; no stores and no pantry fold — and none of the
  * editor's own store names (66d2 review: they are Roger's, not a reader's).
  * This list's aisle choices over the built-in table.
  */

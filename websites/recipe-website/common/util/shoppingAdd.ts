@@ -2,8 +2,8 @@
  * What "Add to shopping list" puts on a list for a recipe or a meal plan, as
  * items — worked out, not written (66d2). Pure: every read is injected.
  *
- * The rules are the editor's add (`editor/controller/curation/shopping.ts`,
- * `collectAdd` and `itemsFor`, epic 35 and on): a recipe's lines through
+ * The rules are the editor's add (the shopping seat in the editor's curation
+ * controller, `collectAdd` and `itemsFor`, epic 35 and on): a recipe's lines through
  * `expandRecipeLines` (sub-recipes opened, 38d; the reader's picks, 45e/65k;
  * a plan row's fill-ins, 65k2), each at its scale; a plan through
  * `walkGroupRecipes` (nested plans, scales multiplied down the path,
