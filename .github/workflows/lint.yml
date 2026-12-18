@@ -95,10 +95,16 @@ jobs:
   # on. Nothing ran them before this job, so that argument was resting on
   # nothing. 96 tests, under two seconds; there is no cheaper check in the repo.
   unit:
-    name: Unit tests
+    name: Unit tests (${{ matrix.shard }})
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
+    # 66t1 MEASUREMENT ONLY: the whole suite beside two vitest shards, on the
+    # same commit. One of the two shapes is removed before merge.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [whole, 1/2, 2/2]
     steps:
       - name: Check out current branch
         uses: actions/checkout@v7
@@ -118,7 +124,7 @@ jobs:
         run: pnpm install
 
       - name: Run vitest
-        run: pnpm test --run
+        run: pnpm test --run ${{ matrix.shard != 'whole' && format('--shard={0}', matrix.shard) || '' }}
 
   typecheck:
     name: Typecheck (${{ matrix.site }})

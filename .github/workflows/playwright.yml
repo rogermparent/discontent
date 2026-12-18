@@ -131,13 +131,32 @@ jobs:
         working-directory: websites/recipe-website/editor
         run: ../../../scripts/check-playwright-image.sh
 
+      # 66t1: shards dealt by measured time, not Playwright's equal test
+      # counts (`--shard`), which left shard 1 at 22–27 min and shard 3 at
+      # 14–21 for the same suite. The script deals spec files by
+      # `playwright/timings.json`, largest first to the lightest shard, and
+      # prints this shard's as a `--test-list`; every shard computes the same
+      # deal, so each file runs once. Refresh the timings with
+      # `node scripts/playwright-timings.mjs` (README, "Shard timings").
+      - name: Pick this shard's spec files
+        working-directory: websites/recipe-website/editor
+        run: |
+          node scripts/playwright-shards.mjs \
+            --shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }} \
+            > "$RUNNER_TEMP/shard-files.txt"
+          cat "$RUNNER_TEMP/shard-files.txt"
+
       - name: Run Playwright tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
         working-directory: websites/recipe-website/editor
+        env:
+          # Without `--shard` the blob's default name is the same in every
+          # shard, and the merge job downloads them into one directory.
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shardIndex }}.zip
         run: |
           pnpm exec playwright test \
             --project=e2e \
             --project=mobile \
-            --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }} \
+            --test-list "$RUNNER_TEMP/shard-files.txt" \
             --reporter=blob
 
       - name: Upload blob report
@@ -489,9 +508,25 @@ jobs:
           pattern: blob-report-[0-9]*
           merge-multiple: true
 
+      # 66t1: and a JSON report beside the HTML one, for the flaky-test
+      # summary below and the shard timings (`scripts/playwright-timings.mjs`
+      # reads the `playwright-results` artifact).
       - name: Merge into a single HTML report
         working-directory: websites/recipe-website/editor
-        run: pnpm exec playwright merge-reports --reporter=html,github ../../../all-blob-reports
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/playwright-results/results.json
+        run: pnpm exec playwright merge-reports --reporter=html,github,json ../../../all-blob-reports
+
+      # 66t1: a test that failed and then passed on a retry turns the run
+      # green with nothing to say so. This lists every one, and every test
+      # that never passed, in the run's summary page, and writes `flaky.json`.
+      - name: Summarize retried tests
+        if: ${{ !cancelled() }}
+        working-directory: websites/recipe-website/editor
+        run: |
+          node scripts/playwright-ci-summary.mjs \
+            "$RUNNER_TEMP/playwright-results/results.json" \
+            --flaky-out "$RUNNER_TEMP/playwright-results/flaky.json"
 
       - name: Upload merged HTML report
         uses: actions/upload-artifact@v7
@@ -499,3 +534,11 @@ jobs:
           name: playwright-report
           path: websites/recipe-website/editor/playwright-report
           retention-days: 14
+
+      - name: Upload the JSON report and flaky.json
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results
+          path: ${{ runner.temp }}/playwright-results
+          retention-days: 30
