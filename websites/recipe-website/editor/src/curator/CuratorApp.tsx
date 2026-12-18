@@ -62,6 +62,7 @@ export async function startRun(
     intent,
     wishes,
     pickUp,
+    built,
   }: {
     runId?: string;
     /** 46d: Claude's newer web tools for this run (a follow-up keeps its own). */
