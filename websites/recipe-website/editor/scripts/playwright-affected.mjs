@@ -1,0 +1,337 @@
+#!/usr/bin/env node
+/*
+ * 66t2: which Recipe Playwright specs a pull request's changes can reach.
+ *
+ * Main's pushes run the whole suite, and so does a PR labelled `full-e2e` or
+ * `ship` (the workflow's `changes` job reads the labels). Every other PR runs
+ * the specs this file maps its changed paths to, path by path:
+ *
+ * 0. Prose (`PROSE`: docs, READMEs) reaches nothing.
+ * 1. A path matching `FULL` means the whole suite: code every page renders
+ *    (`common/`, the root layout), the engine and shared packages, the
+ *    suite's own plumbing (support code, config, the fixture users, the
+ *    shard scripts), the lockfile, any `package.json`, the workflows, the
+ *    build config, the editor's public assets.
+ * 2. Otherwise the first of `RULES` that matches decides: a spec or its
+ *    baselines run themselves, a content fixture runs the specs that name
+ *    it, the curator runs the specs that say "curator" (and MCP's and the
+ *    CLI's), the static export and its suite are the `export` job's, and
+ *    the curator's cases, the unit tests and the repo's notes reach nothing.
+ * 3. Any other path in the recipe site means the whole suite: narrowing is
+ *    opt-in, one seam at a time. A path outside it and outside `FULL`
+ *    (another site) reaches no recipe spec.
+ *
+ * **Why seams by directory, not an import graph.** 66t2 tried the graph
+ * first: from a changed file through its importers to the app's route
+ * files, then the specs naming those routes. It ran the whole suite for 110
+ * of the last 114 recipe PRs. The root layout imports `curatorSetup` from
+ * `controller/agent/curator.ts` and the server's `instrumentation.ts`
+ * starts the job runner, which imports every job kind, so by module nearly
+ * every file reaches every page. Telling which names a page really uses
+ * needs the type checker. The directory seams narrowed 34 of those 114,
+ * nearly all of them curator PRs, to about a sixth of the suite.
+ *
+ * A seam is a guess about what a change can reach, and a spec that reaches
+ * a page only by clicking to it can fall outside it. Main runs the whole
+ * suite after every merge, so a miss costs a red main run, not a broken
+ * merge. `test/playwrightAffected.test.ts` checks the seams.
+ *
+ *   node scripts/playwright-affected.mjs --base origin/main     # git diff base...HEAD
+ *   node scripts/playwright-affected.mjs --files changed.txt    # one path per line
+ *   node scripts/playwright-affected.mjs --base HEAD^1 --github-output   # CI
+ *   node scripts/playwright-affected.mjs --full "a push to main" --github-output
+ *
+ * Prints JSON: `{ "full": true, "reason": "<path>: <why>" }` or
+ * `{ "full": false, "specs": ["tests/x.spec.ts", …], "reasons": {…} }`.
+ * Changed paths are repo-relative; spec paths are relative to the config's
+ * `testDir` (`playwright/`), as `--test-list` and `playwright-shards.mjs`
+ * want them.
+ */
+import { execFileSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { ROOT_DIR, listSpecFiles, readTimings } from "./playwright-shards.mjs";
+
+const SITE = "websites/recipe-website/";
+
+/**
+ * Prose: docs and READMEs, read by no build. Checked first, as the
+ * `changes` job's filter does (it leaves out every `docs/` directory), so
+ * the engine's docs run nothing.
+ */
+export const PROSE = /(^|\/)docs\/|(^|\/)README\.md$|^CLAUDE\.md$/;
+
+/** `[pattern, why]`: any match runs the whole suite. */
+export const FULL = [
+  [/^packages\//, "the engine and shared packages"],
+  [/(^|\/)package\.json$/, "a package manifest"],
+  [/^pnpm-(lock|workspace)\.yaml$/, "the lockfile or workspace"],
+  [/^\.github\/workflows\//, "a workflow"],
+  [
+    /^websites\/recipe-website\/common\//,
+    "shared site code every page renders",
+  ],
+  [
+    /^websites\/recipe-website\/editor\/src\/app\/(layout\.tsx|globals\.css|not-found\.tsx|error\.tsx|global-error\.tsx)$/,
+    "the root layout",
+  ],
+  [
+    /^websites\/recipe-website\/editor\/src\/(instrumentation|middleware|proxy)\.ts$/,
+    "server start-up",
+  ],
+  [
+    /^(scripts\/check-playwright-image\.sh|Dockerfile\.playwright)$/,
+    "CI's Playwright image",
+  ],
+  [
+    /^websites\/recipe-website\/editor\/playwright\/support\//,
+    "the suite's support code",
+  ],
+  [
+    /^websites\/recipe-website\/editor\/playwright\.config\.ts$/,
+    "the Playwright config",
+  ],
+  [
+    /^websites\/recipe-website\/editor\/playwright\/fixtures\/users\//,
+    "the fixture users every spec signs in as",
+  ],
+  [
+    /^websites\/recipe-website\/editor\/scripts\/playwright-/,
+    "the shard and report scripts",
+  ],
+  [
+    /^websites\/recipe-website\/(editor|common)\/(next\.config\.mjs|tsconfig\.json|postcss\.config\.mjs)$/,
+    "the build config",
+  ],
+  [/^websites\/recipe-website\/editor\/public\//, "a public asset"],
+];
+
+/**
+ * `{ name, match, specs }`, first match wins. `specs` is an array of spec
+ * paths (`tests/x.spec.ts`), `{ mentioning: [text, …] }` (the specs whose
+ * text contains any, case-insensitively), or a function of the match giving
+ * either.
+ */
+export const RULES = [
+  {
+    name: "a spec or its baselines",
+    match:
+      /^websites\/recipe-website\/editor\/playwright\/tests\/(?:__screenshots__\/)?([^/]+\.spec\.ts)(?:\/|$)/,
+    specs: (m) => [`tests/${m[1]}`],
+  },
+  {
+    // `resetData("<name>")` loads one; the specs that name it are its users.
+    name: "a content fixture",
+    match:
+      /^websites\/recipe-website\/editor\/playwright\/fixtures\/test-content\/([^/]+)\//,
+    specs: (m) => ({ mentioning: [`"${m[1]}"`] }),
+  },
+  {
+    // The curator: its controller, its components and page, its API, and
+    // what it reaches by import — the MCP registry (its tools) and the CLI's
+    // local backend (the registry's seat). The specs that say "curator" are
+    // the page, its reach (header link, home box, ⌘K, badge), its settings
+    // and My days; `mcp-http.spec` and `api-write.spec` (the CLI over HTTP)
+    // cover the rest.
+    name: "the curator, MCP and CLI",
+    match:
+      /^websites\/recipe-website\/editor\/(controller\/agent\/|src\/curator\/|src\/app\/\(editor\)\/curator\/|src\/app\/api\/agent\/|mcp\/|cli\/)/,
+    specs: { mentioning: ["curator", "mcp", "cli/index.ts"] },
+  },
+  {
+    // The static export and its own suite are the `export` job's, which
+    // runs on every recipe change.
+    name: "the static export",
+    match:
+      /^websites\/recipe-website\/(export\/|editor\/playwright\/export\/|editor\/playwright\.export\.config\.ts$)/,
+    specs: [],
+  },
+  {
+    // The scripts that make fixtures. CI never runs them, and what they
+    // make is checked in (a content fixture, above).
+    name: "the fixture generators",
+    match:
+      /^websites\/recipe-website\/editor\/playwright\/fixture-generators\//,
+    specs: [],
+  },
+  {
+    // The curator's settings on Settings › Tools.
+    name: "the curator's settings",
+    match:
+      /^websites\/recipe-website\/editor\/src\/app\/\(editor\)\/\(settings\)\/settings\/tools\/(curator|Curator|preferredSources|PreferredSources)[^/]*$/,
+    specs: { mentioning: ["curator", "/settings/tools"] },
+  },
+  {
+    // The editor's scripts: the curator's cases and their runner, the
+    // skill text generator (its output, `skillText.generated.ts`, is the
+    // curator's), the user and token scripts. No server imports them,
+    // except `nutritionFromSources.ts` (the nutrition backfill), which the
+    // rule leaves to the whole suite. `playwright-*` is CI's, in `FULL`.
+    name: "the editor's scripts",
+    match:
+      /^websites\/recipe-website\/editor\/scripts\/(?!nutritionFromSources\.)[^/]+$/,
+    specs: [],
+  },
+  {
+    name: "the editor's env example",
+    match: /^websites\/recipe-website\/editor\/\.env\.example$/,
+    specs: [],
+  },
+  {
+    name: "unit tests and repo notes",
+    match: /^(test\/|\.claude\/|\.ship-runner\.json$|CLAUDE\.md$)/,
+    specs: [],
+  },
+];
+
+function specsMentioning(list, specFiles, readSpec) {
+  const needles = list.map((w) => w.toLowerCase());
+  return specFiles.filter((file) => {
+    const text = readSpec(file).toLowerCase();
+    return needles.some((needle) => text.includes(needle));
+  });
+}
+
+/**
+ * @param {string[]} changed repo-relative paths
+ * @param {{ specFiles?: string[], readSpec?: (file: string) => string }} [io]
+ */
+export function affectedSpecs(changed, io = {}) {
+  const specFiles = io.specFiles ?? listSpecFiles();
+  const specCache = new Map();
+  const readSpec =
+    io.readSpec ??
+    ((file) => {
+      if (!specCache.has(file))
+        specCache.set(file, readFileSync(join(ROOT_DIR, file), "utf8"));
+      return specCache.get(file);
+    });
+  const picked = new Set();
+  const reasons = {};
+  const note = (why, path) => (reasons[why] ??= []).push(path);
+  for (const path of changed) {
+    if (PROSE.test(path)) continue;
+    const full = FULL.find(([pattern]) => pattern.test(path));
+    if (full) return { full: true, reason: `${path}: ${full[1]}` };
+
+    let rule;
+    let match;
+    for (const candidate of RULES) {
+      match = candidate.match.exec(path);
+      if (match) {
+        rule = candidate;
+        break;
+      }
+    }
+    if (rule) {
+      let specs =
+        typeof rule.specs === "function" ? rule.specs(match) : rule.specs;
+      if (!Array.isArray(specs))
+        specs = specsMentioning(specs.mentioning, specFiles, readSpec);
+      for (const spec of specs) if (specFiles.includes(spec)) picked.add(spec);
+      note(rule.name, path);
+      continue;
+    }
+
+    if (path.startsWith(SITE))
+      return {
+        full: true,
+        reason: `${path}: no rule narrows it (scripts/playwright-affected.mjs)`,
+      };
+  }
+  return { full: false, specs: [...picked].sort(), reasons };
+}
+
+/** The most shards a run uses: the full suite's. */
+export const MAX_SHARDS = 6;
+/**
+ * About this much recorded test time per shard before another is worth its
+ * start-up (checkout, install, the build's download: 2–3 min).
+ */
+export const MS_PER_SHARD = 6 * 60_000;
+
+/**
+ * How many shards to run `specs` on, by their recorded times (a spec with
+ * none weighs the median): one per `MS_PER_SHARD`, from 1 to `MAX_SHARDS`.
+ */
+export function shardCount(specs, weights) {
+  const known = Object.values(weights)
+    .filter((ms) => ms > 0)
+    .sort((a, b) => a - b);
+  const median = known.length ? known[Math.floor(known.length / 2)] : 30_000;
+  const total = specs.reduce(
+    (sum, spec) => sum + (weights[spec] > 0 ? weights[spec] : median),
+    0,
+  );
+  return Math.min(MAX_SHARDS, Math.max(1, Math.round(total / MS_PER_SHARD)));
+}
+
+function changedSince(base) {
+  const out = execFileSync(
+    "git",
+    ["diff", "--name-only", "--no-renames", `${base}...HEAD`],
+    { encoding: "utf8" },
+  );
+  return out.split("\n").filter(Boolean);
+}
+
+/**
+ * The workflow's outputs (`--github-output`): `run` (any spec at all),
+ * `shards` (the matrix, `[1, …, n]`), `total` (n) and `specs` (`all`, or the
+ * `--test-list` lines), and a line for the run's summary page.
+ */
+function writeGithubOutput(result) {
+  const weights = readTimings().files;
+  const specs = result.full ? null : result.specs;
+  const shards = specs === null ? MAX_SHARDS : shardCount(specs, weights);
+  const run = specs === null || specs.length > 0;
+  const lines = [
+    `run=${run}`,
+    `shards=${JSON.stringify(Array.from({ length: shards }, (_, i) => i + 1))}`,
+    `total=${shards}`,
+    "specs<<SPECS_END",
+    ...(specs === null ? ["all"] : specs),
+    "SPECS_END",
+  ];
+  appendFileSync(process.env.GITHUB_OUTPUT, lines.join("\n") + "\n");
+  const summary = result.full
+    ? `Recipe Playwright: the whole suite (${result.reason}).`
+    : specs.length === 0
+      ? "Recipe Playwright: no spec reaches this change, so no shard runs."
+      : `Recipe Playwright: ${specs.length} of ${listSpecFiles().length} spec files on ${shards} shard(s), by ${Object.keys(result.reasons).join("; ")} (\`scripts/playwright-affected.mjs\`). Label the PR \`full-e2e\` and rerun for the whole suite.\n\n${specs.map((s) => `- \`${s}\``).join("\n")}`;
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
+  process.stdout.write(summary + "\n");
+}
+
+function main(argv) {
+  let changed;
+  let full;
+  let githubOutput = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--base") changed = changedSince(argv[++i]);
+    else if (arg === "--files")
+      changed = readFileSync(argv[++i], "utf8").split("\n").filter(Boolean);
+    else if (arg === "--full") full = argv[++i];
+    else if (arg === "--github-output") githubOutput = true;
+    else throw new Error(`unknown argument ${arg}`);
+  }
+  if (!changed && full === undefined)
+    throw new Error("give --base <ref>, --files <list> or --full <reason>");
+  const result =
+    full !== undefined ? { full: true, reason: full } : affectedSpecs(changed);
+  if (githubOutput) writeGithubOutput(result);
+  else process.stdout.write(JSON.stringify(result) + "\n");
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write(`playwright-affected: ${error.message}\n`);
+    process.exit(2);
+  }
+}
