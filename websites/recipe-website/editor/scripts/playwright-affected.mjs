@@ -330,9 +330,12 @@ export function affectedSpecs(changed, io = {}) {
 export const MAX_SHARDS = 6;
 /**
  * About this much recorded test time per shard before another is worth its
- * start-up (checkout, install, the build's download: 2–3 min).
+ * start-up (checkout, install, the build's download: 2–3 min). Since 67t
+ * the times are recorded on two workers a shard, each test about 1.7×
+ * slower and two at once, so 12 min of them is about 6 min of a shard's
+ * test step, as 6 min of one-worker times was.
  */
-export const MS_PER_SHARD = 6 * 60_000;
+export const MS_PER_SHARD = 12 * 60_000;
 
 /**
  * How many shards to run `specs` on, by their recorded times (a spec with
