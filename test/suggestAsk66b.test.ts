@@ -13,14 +13,17 @@ import {
   COUNT_BOUNDS,
   SUGGEST_KINDS,
   composeAsk,
+  kindFits,
   startingSpec,
   suggestHref,
+  wishReads,
   wishWords,
   type AskSpec,
 } from "../websites/recipe-website/editor/controller/suggest/askComposer";
 import { guessAsk } from "../websites/recipe-website/editor/controller/agent/intents/guess";
 import {
   isDaysAsk,
+  kindIsDiet,
   readDaysWords,
 } from "../websites/recipe-website/editor/controller/agent/intents/planDays";
 import { servingsFor } from "../websites/recipe-website/editor/controller/agent/intents/plan";
@@ -81,7 +84,7 @@ describe("A few new dishes", () => {
     expect(guessAsk(quick)?.id).toBe("online");
   });
 
-  it("binds a must with “made with” and hedges a nice with “maybe with” (60b, curatorWishes.test)", () => {
+  it("binds each must with its own “made with” and hedges a nice with “maybe with” (60b, curatorWishes.test)", () => {
     const { prompt } = composeAsk(
       spec({
         what: "dishes",
@@ -94,7 +97,7 @@ describe("A few new dishes", () => {
       }),
     );
     expect(prompt).toBe(
-      "Find 2 new recipes I don't already have, made with white beans and kale, maybe with smoked paprika",
+      "Find 2 new recipes I don't already have, made with white beans, made with kale, maybe with smoked paprika",
     );
     expect(boundInAsk("white beans", prompt)).toBe(true);
     expect(boundInAsk("kale", prompt)).toBe(true);
@@ -103,10 +106,69 @@ describe("A few new dishes", () => {
     expect(guessAsk(prompt)?.id).toBe("online");
   });
 
-  it("keeps a wish's words to one clause", () => {
+  /* 66b review: one "made with A and B" list is cut where an item isn't a
+   * thing — "one pot", "make-ahead", a clause — and the musts after it
+   * with it. Each must its own trigger holds them apart. */
+  it.each([
+    [["pasta", "one pot"]],
+    [["kale", "make-ahead"]],
+    [["chicken thighs", "something crunchy"]],
+    [["fresh tomatoes", "brown butter", "white beans"]],
+    [["2,000 kcal"]],
+  ])("holds every must of %j", (musts) => {
+    const { prompt } = composeAsk(
+      spec({
+        what: "dishes",
+        count: 3,
+        wishes: [
+          ...musts.map((text) => ({ text, must: true })),
+          { text: "smoked paprika", must: false },
+        ],
+      }),
+    );
+    for (const must of musts) expect(boundInAsk(must, prompt), must).toBe(true);
+    expect(boundInAsk("smoked paprika", prompt)).toBe(false);
+    expect(guessAsk(prompt)?.id).toBe("online");
+    expect(askedCount(prompt)).toBe(3);
+    expect(
+      wishReads(
+        spec({
+          what: "dishes",
+          wishes: musts.map((text) => ({ text, must: true })),
+        }),
+        prompt,
+      ).every((wish) => wish.held),
+    ).toBe(true);
+  });
+
+  it("says when a must is read as nice to have, and keeps the others", () => {
+    const wishes = [
+      { text: "a sauce that's creamy", must: true },
+      { text: "kale", must: true },
+      { text: "lemon", must: false },
+    ];
+    const { prompt } = composeAsk(spec({ what: "dishes", count: 3, wishes }));
+    expect(prompt).toBe(
+      "Find 3 new recipes I don't already have, made with a sauce that's creamy, made with kale, maybe with lemon",
+    );
+    expect(
+      wishReads(spec({ wishes }), prompt).map((wish) => [wish.text, wish.held]),
+    ).toEqual([
+      ["a sauce that's creamy", false],
+      ["kale", true],
+      ["lemon", true],
+    ]);
+    /* The curator's own read, which the chip follows. */
+    expect(boundInAsk("a sauce that's creamy", prompt)).toBe(false);
+    expect(boundInAsk("kale", prompt)).toBe(true);
+  });
+
+  it("keeps a wish's words to one clause, and a number's comma or point", () => {
     expect(wishWords("  beans, kale; and. more\n ")).toBe(
       "beans kale and more",
     );
+    expect(wishWords("2,000 kcal")).toBe("2,000 kcal");
+    expect(wishWords("1.5 cups of rice.")).toBe("1.5 cups of rice");
     const { prompt } = composeAsk(
       spec({
         what: "dishes",
@@ -159,11 +221,64 @@ describe("A week of dinners", () => {
     );
   });
 
-  it("says one dinner, and drops a kind it doesn't offer", () => {
+  it("says one dinner as a day of dinners, and drops a kind it doesn't offer", () => {
+    /* 66b review: "1 dinner this week" read as a 7-day week — the count
+     * reads plurals only. */
     expect(
       composeAsk(spec({ what: "week", count: 1, kinds: ["fish forever"] }))
         .prompt,
-    ).toBe("Plan 1 dinner this week for 2");
+    ).toBe("Plan 1 day of dinners for 2");
+  });
+
+  it("leaves out a kind that needs more dinners than there are, and says a vegetarian count over every dinner is the plan's diet", () => {
+    const all = [...SUGGEST_KINDS];
+    expect(
+      composeAsk(spec({ what: "week", count: 1, kinds: all })).prompt,
+    ).toBe(
+      "Plan 1 day of dinners for 2, a bean or lentil dinner, lots of greens",
+    );
+    const { fits, total } = kindFits(all, 2);
+    expect(fits.filter((fit) => fit.over)).toEqual([]);
+    /* fish 2 + bean 1 + meatless 2: more than 2 dinners hold. */
+    expect(total).toBe(5);
+    for (const count of [1, 2, 3, 5]) {
+      const { prompt } = composeAsk(
+        spec({ what: "week", count, kinds: ["a couple of meatless nights"] }),
+      );
+      const read = readDaysWords(prompt, THURSDAY);
+      const diet = kindFits(["a couple of meatless nights"], count).fits.find(
+        (fit) => fit.kind === "a couple of meatless nights",
+      )?.diet;
+      /* The planner's own rule, where the kind is in the ask. */
+      if (prompt.includes("meatless")) {
+        expect(diet, String(count)).toBe(
+          kindIsDiet("a couple of meatless nights", read),
+        );
+      } else {
+        expect(count).toBe(1);
+      }
+    }
+  });
+});
+
+/* 66b review: every count the steppers offer reads back as that many
+ * days, the right meals and the people — and as a days plan. */
+describe.each([
+  ["week", ["dinner"]],
+  ["days", undefined],
+] as const)("%s: counts 1–7 read back", (what, slots) => {
+  it.each([1, 2, 3, 4, 5, 6, 7])("%i", (count) => {
+    const { prompt, intent } = composeAsk(spec({ what, count, people: 3 }));
+    expect(intent).toBe("plan");
+    expect(isDaysAsk(prompt), prompt).toBe(true);
+    expect(guessAsk(prompt)?.id).toBe("plan");
+    const read = readDaysWords(prompt, THURSDAY);
+    expect(read.days, prompt).toBe(count);
+    expect(read.people).toBe(3);
+    expect(servingsFor(prompt)).toBe(3);
+    if (slots) expect(read.slots).toEqual(slots);
+    else expect(read.slots).toContain("dinner");
+    if (!slots) expect(read.slots.length).toBeGreaterThan(1);
   });
 });
 

@@ -125,10 +125,10 @@ test.describe("Suggestions (66b)", () => {
       "Runs as: Plan meals",
     );
     const people = page.getByTestId("suggest-people");
-    await people.getByRole("button", { name: "More" }).click();
+    await people.getByRole("button", { name: "More people" }).click();
     await page
       .getByTestId("suggest-count")
-      .getByRole("button", { name: "Fewer" })
+      .getByRole("button", { name: "Fewer dinners" })
       .click();
     await page.getByRole("button", { name: "fish twice" }).click();
     await expect(
@@ -178,6 +178,17 @@ test.describe("Suggestions (66b)", () => {
     await expect(page.getByTestId("suggest-intent")).toHaveText(
       "Runs as: Find new recipes online",
     );
+    /* A must the curator won't hold says so, and goes when removed. */
+    await field.fill("a sauce that's creamy");
+    await field.press("Enter");
+    await expect(page.getByTestId("suggest-wish-nice")).toHaveCount(1);
+    await expect(page.getByTestId("suggest-wish-nice")).toContainText(
+      "read as nice to have",
+    );
+    await page
+      .getByRole("button", { name: "Remove a sauce that's creamy" })
+      .click();
+    await expect(page.getByTestId("suggest-wish-nice")).toHaveCount(0);
 
     /* Typed over: the choices stop rewriting it, until taken up again. */
     await ask(page).fill("Find 2 bean soups I don't already have");
@@ -189,10 +200,23 @@ test.describe("Suggestions (66b)", () => {
       "href",
       "/curator?prompt=Find%202%20bean%20soups%20I%20don't%20already%20have&intent=online",
     );
+    await expect(page.getByTestId("suggest-paused")).toContainText(
+      "The choices above are paused",
+    );
+    await expect(page.getByTestId("suggest-choices")).toHaveAttribute(
+      "data-paused",
+      "true",
+    );
     await page.getByRole("button", { name: "Use my choices again" }).click();
     await expect(ask(page)).toHaveValue(
       "Find 3 new recipes I don't already have, made with white beans, maybe with smoked paprika",
     );
+    /* The typed text is set aside, not lost. */
+    await page.getByRole("button", { name: "Back to my text" }).click();
+    await expect(ask(page)).toHaveValue(
+      "Find 2 bean soups I don't already have",
+    );
+    await page.getByRole("button", { name: "Use my choices again" }).click();
 
     /* Tonight: what's on hand, or else my recipes. */
     await what(page, "Tonight").click();
@@ -251,7 +275,9 @@ test.describe("Suggestions @mobile", () => {
     expect(builder && ideas && builder.y < ideas.y).toBe(true);
     for (const target of [
       what(page, "Whole days"),
-      page.getByTestId("suggest-people").getByRole("button", { name: "More" }),
+      page
+        .getByTestId("suggest-people")
+        .getByRole("button", { name: "More people" }),
       page.getByRole("button", { name: "lots of greens" }),
       page.getByTestId("suggest-go"),
       page.getByTestId("suggest-make"),

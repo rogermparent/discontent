@@ -1,21 +1,27 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowRightIcon, CookingPotIcon } from "lucide-react";
-import type { TonightRecipe } from "recipe-website-common/controller/homepageTonight";
-import { countLabel } from "recipe-website-common/controller/homepageIntents";
+import type {
+  TonightCandidates,
+  TonightRecipe,
+} from "recipe-website-common/controller/homepageTonight";
+import {
+  dayNumber,
+  rotate,
+} from "recipe-website-common/controller/homepageDay";
+import {
+  addDays,
+  dayKey,
+  nextSeasonal,
+  type CalendarDay,
+} from "recipe-website-common/util/holidays";
+import { TonightPick, type DayPicks } from "./TonightPick";
 import { formatTotalTime } from "recipe-website-common/util/planPage";
 import { RecipeThumb } from "recipe-website-common/components/Homepage/RecipeThumb";
 
-const QUICK_QUERY = "tag:quick tag:main";
-const WARM_QUERY = "tag:warm-drinks";
-
-const eyebrow =
-  "font-mono text-xs leading-4 font-medium tracking-[0.08em] text-muted-foreground uppercase";
-
-/** `/search` for a query, as the old Tonight row opened it (42f's Df3). */
-function searchHref(query: string): string {
-  return `/search?q=${encodeURIComponent(query)}`;
-}
+/** Quick dinners shown, and warm drinks (the old Tonight row's two each). */
+const QUICK_SHOWN = 2;
+const WARM_SHOWN = 2;
 
 /** "15 min · Chinese · easy": the time first, in a `<time>`, then the words. */
 function Meta({ recipe }: { recipe: TonightRecipe }) {
@@ -39,6 +45,24 @@ function Meta({ recipe }: { recipe: TonightRecipe }) {
       ))}
     </span>
   );
+}
+
+/** The day's turn: two quick dinners, and warm drinks in their season. */
+function picksFor(candidates: TonightCandidates, day: CalendarDay): DayPicks {
+  const seed = dayNumber(day);
+  const quick = rotate(candidates.quick, seed, QUICK_SHOWN);
+  const quickShown = new Set(quick.map((recipe) => recipe.slug));
+  const warm = nextSeasonal(candidates.warmHolidays, day)
+    ? rotate(
+        candidates.warm.filter((recipe) => !quickShown.has(recipe.slug)),
+        seed,
+        WARM_SHOWN,
+      )
+    : [];
+  return {
+    quick: quick.map((recipe) => recipe.slug),
+    warm: warm.map((recipe) => recipe.slug),
+  };
 }
 
 function RecipeRow({ recipe }: { recipe: TonightRecipe }) {
@@ -66,35 +90,41 @@ function RecipeRow({ recipe }: { recipe: TonightRecipe }) {
   );
 }
 
-function MoreLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <Link
-      href={href}
-      className="inline-flex min-h-11 items-center gap-1 self-start text-sm text-primary underline-offset-4 hover:underline"
-    >
-      {children}
-      <ArrowRightIcon aria-hidden className="size-4" />
-    </Link>
-  );
-}
-
 /**
  * What the homepage's Tonight row offered (48e), moved here by 66a/66b:
  * two quick dinners and, in the warm season, something warm to drink —
  * the day's turn through the candidates — then the way to What can I make?
  * (`/make`, linked, not rebuilt). Read from tags, no model.
+ *
+ * The day is the reader's (66b review, as 66a's homepage). The rows are
+ * drawn here, on the server (a recipe's picture is server-only), for the
+ * server's day and the days either side — the reader's calendar is never
+ * more than a day from the server's — and `TonightPick` shows the
+ * browser's day's at hydration, so on the Pi (UTC) the turn doesn't flip
+ * at 7 pm.
  */
 export function SuggestIdeas({
-  quick,
-  quickTotal,
-  warm,
-  warmTotal,
+  candidates,
+  today,
 }: {
-  quick: TonightRecipe[];
-  quickTotal: number;
-  warm: TonightRecipe[];
-  warmTotal: number;
+  candidates: TonightCandidates;
+  /** The server's day. */
+  today: CalendarDay;
 }) {
+  const days: Record<string, DayPicks> = {};
+  for (const offset of [-1, 0, 1]) {
+    const day = addDays(today, offset);
+    days[dayKey(day)] = picksFor(candidates, day);
+  }
+  const shown = new Set(
+    Object.values(days).flatMap((picks) => [...picks.quick, ...picks.warm]),
+  );
+  const rows: Record<string, ReactNode> = {};
+  for (const recipe of [...candidates.quick, ...candidates.warm]) {
+    if (shown.has(recipe.slug) && !rows[recipe.slug]) {
+      rows[recipe.slug] = <RecipeRow key={recipe.slug} recipe={recipe} />;
+    }
+  }
   return (
     <section
       aria-labelledby="suggest-ideas"
@@ -107,42 +137,13 @@ export function SuggestIdeas({
       >
         Tonight
       </h2>
-      {quick.length > 0 && (
-        <div className="flex flex-col gap-3" data-testid="suggest-quick">
-          <h3 className={eyebrow}>
-            A quick dinner{" "}
-            <span className="tracking-normal normal-case">
-              · {countLabel(quickTotal, "quick main")}
-            </span>
-          </h3>
-          <ul className="flex flex-col gap-3">
-            {quick.map((recipe) => (
-              <RecipeRow key={recipe.slug} recipe={recipe} />
-            ))}
-          </ul>
-          <MoreLink href={searchHref(QUICK_QUERY)}>
-            All {countLabel(quickTotal, "quick main")}
-          </MoreLink>
-        </div>
-      )}
-      {warm.length > 0 && (
-        <div className="flex flex-col gap-3" data-testid="suggest-warm">
-          <h3 className={eyebrow}>
-            Something warm{" "}
-            <span className="tracking-normal normal-case">
-              · {countLabel(warmTotal, "warm drink")}
-            </span>
-          </h3>
-          <ul className="flex flex-col gap-3">
-            {warm.map((recipe) => (
-              <RecipeRow key={recipe.slug} recipe={recipe} />
-            ))}
-          </ul>
-          <MoreLink href={searchHref(WARM_QUERY)}>
-            All {countLabel(warmTotal, "warm drink")}
-          </MoreLink>
-        </div>
-      )}
+      <TonightPick
+        days={days}
+        today={dayKey(today)}
+        rows={rows}
+        quickTotal={candidates.quick.length}
+        warmTotal={candidates.warm.length}
+      />
       <Link
         href="/make"
         data-testid="suggest-make"

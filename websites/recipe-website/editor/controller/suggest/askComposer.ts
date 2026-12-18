@@ -18,11 +18,13 @@
  * - **A few new dishes** — "Find 3 new weeknight recipes I don't already
  *   have" (online: "don't already have", 51b; the count before
  *   "recipes", `askedCount`; "weeknight" is 45 minutes, 63b), then the
- *   wishes: "made with A and B" are musts and "maybe with C" nice (60b's
- *   bound and hedged wishes).
+ *   wishes: "made with A, made with B" are musts, each its own, and
+ *   "maybe with C" nice (60b's bound and hedged wishes; a must the reader
+ *   won't hold is shown as read nice, `wishReads`).
  * - **A week of dinners** — "Plan 5 dinners this week for 2" (plan, and a
- *   one-meal days plan: 58e1's span, 60a; "for 2" the people, 53a), then
- *   the kinds ("fish twice", "a bean or lentil dinner", 63f).
+ *   one-meal days plan: 58e1's span, 60a; "for 2" the people, 53a; one
+ *   dinner is "Plan 1 day of dinners for 2"), then the kinds ("fish
+ *   twice", "a bean or lentil dinner", 63f) that fit the dinners.
  * - **Whole days** — "Plan 5 days for 2" (58e1: every meal of My days),
  *   then the kinds.
  *
@@ -35,6 +37,9 @@
  *
  * Browser-safe and pure.
  */
+
+import { readPlanKind } from "recipe-website-common/util/planKinds";
+import { boundInAsk } from "../agent/wishes";
 
 /** What the person wants suggested. */
 export const SUGGEST_WHATS = ["tonight", "dishes", "week", "days"] as const;
@@ -95,8 +100,11 @@ export const SUGGEST_KINDS = [
   "lots of greens",
 ] as const;
 
-/** Words a wish may not carry: the ask's own punctuation and joins. */
-const WISH_JUNK = /[,;:.!?\n]+/g;
+/**
+ * Words a wish may not carry: the ask's own punctuation and joins — but a
+ * number's comma or point stays ("2,000 kcal", "1.5 cups").
+ */
+const WISH_JUNK = /(?<!\d)[,.]|[,.](?!\d)|[;:!?\n]+/g;
 
 /** A wish's words, tidy: one line, no clause breaks, ≤ 60 characters. */
 export function wishWords(text: string): string {
@@ -107,6 +115,66 @@ export function wishWords(text: string): string {
 function andList(items: readonly string[]): string {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/**
+ * How each wish of a few new dishes reads (66b review): a must the
+ * curator's own reader (`boundInAsk`, 60b) won't hold — "a sauce that's
+ * creamy" (a clause, not a thing the dish is made with) — is said to be
+ * read as nice to have, so the chip never claims more than the run does.
+ */
+export function wishReads(
+  spec: Pick<AskSpec, "wishes"> & Partial<AskSpec>,
+  prompt: string,
+): Array<SuggestWish & { held: boolean }> {
+  return spec.wishes.map((wish) => {
+    const text = wishWords(wish.text);
+    return {
+      ...wish,
+      held: !wish.must || (text !== "" && boundInAsk(text, prompt)),
+    };
+  });
+}
+
+/** What a kind asks of a plan of `dinners` dinners (66b review). */
+export interface KindFit {
+  kind: string;
+  /** How many dinners it needs (a count); none for a weight. */
+  needs?: number;
+  /** It can't hold: it needs more dinners than the plan has. */
+  over: boolean;
+  /** It is every dinner of a vegetarian kind: the plan's diet (63f's `kindIsDiet`). */
+  diet: boolean;
+}
+
+/**
+ * Each kind against the plan's dinners: one that needs more dinners than
+ * there are is left out of the ask (and its chip says so); a vegetarian
+ * count over every dinner makes the whole plan vegetarian (the planner's
+ * `kindIsDiet`), said beside the chip. `total` is what the kinds picked
+ * need together, which may be more than the dinners.
+ */
+export function kindFits(
+  kinds: readonly string[],
+  dinners: number,
+): { fits: KindFit[]; total: number } {
+  const fits = SUGGEST_KINDS.map((kind): KindFit => {
+    const read = readPlanKind(kind);
+    const needs = read?.count;
+    return {
+      kind,
+      ...(needs !== undefined ? { needs } : {}),
+      over: needs !== undefined && needs > dinners,
+      diet:
+        needs !== undefined &&
+        needs === dinners &&
+        (read?.kinds.includes("vegetarian") ?? false),
+    };
+  });
+  const total = fits
+    .filter((fit) => kinds.includes(fit.kind) && !fit.over)
+    .reduce((sum, fit) => sum + (fit.needs ?? 0), 0);
+  return { fits, total };
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -150,20 +218,34 @@ export function composeAsk(spec: AskSpec): {
       .filter((wish) => wish.text !== "");
     const musts = wishes.filter((wish) => wish.must).map((wish) => wish.text);
     const nices = wishes.filter((wish) => !wish.must).map((wish) => wish.text);
+    /* 66b review: each must its own "made with" — one list is cut where
+     * an item isn't a thing ("one pot", "make-ahead"), and the rest of it
+     * with it. The nice ones share one hedged list: nice either way. */
     const parts = [
       `Find ${count} new ${spec.weeknight ? "weeknight " : ""}${count === 1 ? "recipe" : "recipes"} I don't already have`,
-      ...(musts.length > 0 ? [`made with ${andList(musts)}`] : []),
+      ...musts.map((must) => `made with ${must}`),
       ...(nices.length > 0 ? [`maybe with ${andList(nices)}`] : []),
     ];
     return { intent, prompt: parts.join(", ") };
   }
   const people = clamp(spec.people, PEOPLE_BOUNDS.min, PEOPLE_BOUNDS.max);
-  const kinds = spec.kinds.filter((kind) =>
-    (SUGGEST_KINDS as readonly string[]).includes(kind),
-  );
+  /* A kind that needs more dinners than the plan has is left out. */
+  const { fits } = kindFits(spec.kinds, count);
+  const kinds = fits
+    .filter((fit) => spec.kinds.includes(fit.kind) && !fit.over)
+    .map((fit) => fit.kind);
+  /*
+   * A week of dinners: "N dinners" is the planner's count of days with
+   * dinner as the only meal (`MEALS_COUNT`, 60a), and "this week" is the
+   * span that makes it a days plan (`isDaysAsk`) from today on. The count
+   * reads plurals only, so one dinner is "1 day of dinners" (else "this
+   * week" alone reads as 7 days).
+   */
   const head =
     spec.what === "week"
-      ? `Plan ${count} ${count === 1 ? "dinner" : "dinners"} this week for ${people}`
+      ? count === 1
+        ? `Plan 1 day of dinners for ${people}`
+        : `Plan ${count} dinners this week for ${people}`
       : `Plan ${count} ${count === 1 ? "day" : "days"} for ${people}`;
   return { intent, prompt: [head, ...kinds].join(", ") };
 }

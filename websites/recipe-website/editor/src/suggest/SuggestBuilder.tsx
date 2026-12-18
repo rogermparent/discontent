@@ -15,11 +15,13 @@ import { INTENT_LABELS } from "recipe-editor/controller/agent/intents/guess";
 import {
   COUNT_BOUNDS,
   PEOPLE_BOUNDS,
-  SUGGEST_KINDS,
   composeAsk,
+  kindFits,
   startingSpec,
   suggestHref,
+  wishReads,
   wishWords,
+  type KindFit,
   type SuggestWhat,
   type SuggestWish,
 } from "recipe-editor/controller/suggest/askComposer";
@@ -42,6 +44,7 @@ const eyebrow =
 /** − n + : two 44 px buttons and the number between them. */
 function Stepper({
   label,
+  noun,
   value,
   min,
   max,
@@ -49,6 +52,8 @@ function Stepper({
   testId,
 }: {
   label: string;
+  /** What it counts, for the buttons' names: "Fewer dinners", "More people". */
+  noun: string;
   value: number;
   min: number;
   max: number;
@@ -66,12 +71,16 @@ function Stepper({
           type="button"
           variant="outline"
           size="icon"
-          className="size-11 rounded-r-none"
-          disabled={value <= min}
-          onClick={() => onChange(value - 1)}
+          className="size-11 rounded-r-none aria-disabled:opacity-50"
+          /* aria-disabled, not disabled: at its bound the button keeps the
+           * focus a keyboard put there (66b review). */
+          aria-disabled={value <= min}
+          onClick={() => {
+            if (value > min) onChange(value - 1);
+          }}
         >
           <MinusIcon aria-hidden />
-          <span className="sr-only">Fewer</span>
+          <span className="sr-only">Fewer {noun}</span>
         </Button>
         <output
           aria-live="polite"
@@ -83,12 +92,14 @@ function Stepper({
           type="button"
           variant="outline"
           size="icon"
-          className="size-11 rounded-l-none"
-          disabled={value >= max}
-          onClick={() => onChange(value + 1)}
+          className="size-11 rounded-l-none aria-disabled:opacity-50"
+          aria-disabled={value >= max}
+          onClick={() => {
+            if (value < max) onChange(value + 1);
+          }}
         >
           <PlusIcon aria-hidden />
-          <span className="sr-only">More</span>
+          <span className="sr-only">More {noun}</span>
         </Button>
       </div>
     </div>
@@ -131,21 +142,29 @@ function Pill({
   pressed,
   onClick,
   children,
+  describedBy,
+  off = false,
 }: {
   pressed: boolean;
   onClick: () => void;
   children: ReactNode;
+  describedBy?: string;
+  /** It can't hold here: shown, said why, and left out of the ask. */
+  off?: boolean;
 }) {
   return (
     <button
       type="button"
       aria-pressed={pressed}
+      aria-describedby={describedBy}
       onClick={onClick}
       className={cn(
         "inline-flex min-h-11 items-center rounded-full border border-border px-4 text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
-        pressed
+        pressed && !off
           ? "border-primary bg-primary text-primary-foreground"
           : "bg-background hover:bg-accent hover:text-accent-foreground",
+        off && "border-dashed text-muted-foreground",
+        pressed && off && "line-through",
       )}
     >
       {children}
@@ -155,12 +174,22 @@ function Pill({
 
 function Kinds({
   kinds,
+  dinners,
   onToggle,
 }: {
   kinds: readonly string[];
+  /** The plan's dinners: a kind that needs more is left out. */
+  dinners: number;
   onToggle: (kind: string) => void;
 }) {
   const id = useId();
+  const { fits, total } = kindFits(kinds, dinners);
+  const noteOf = (fit: KindFit) =>
+    fit.over
+      ? `Needs ${fit.needs} dinners; left out.`
+      : fit.diet && kinds.includes(fit.kind)
+        ? `Every dinner: the whole plan goes vegetarian.`
+        : undefined;
   return (
     <div className="flex flex-col gap-2">
       <span id={id} className="text-sm font-semibold">
@@ -172,18 +201,35 @@ function Kinds({
         className="flex flex-wrap gap-2"
         data-testid="suggest-kinds"
       >
-        {SUGGEST_KINDS.map((kind) => (
-          <Pill
-            key={kind}
-            pressed={kinds.includes(kind)}
-            onClick={() => onToggle(kind)}
-          >
-            {kind}
-          </Pill>
-        ))}
+        {fits.map((fit) => {
+          const note = noteOf(fit);
+          return (
+            <span key={fit.kind} className="inline-flex flex-col gap-0.5">
+              <Pill
+                pressed={kinds.includes(fit.kind)}
+                off={fit.over}
+                onClick={() => onToggle(fit.kind)}
+                {...(note ? { describedBy: `${id}-${fit.kind}` } : {})}
+              >
+                {fit.kind}
+              </Pill>
+              {note && (
+                <span
+                  id={`${id}-${fit.kind}`}
+                  className="px-1 text-xs text-muted-foreground"
+                  data-testid="suggest-kind-note"
+                >
+                  {note}
+                </span>
+              )}
+            </span>
+          );
+        })}
       </div>
-      <p className="text-sm text-muted-foreground">
-        A count (“fish twice”) is held to; “lots of greens” is weighed.
+      <p className="text-sm text-muted-foreground" aria-live="polite">
+        {total > dinners
+          ? `These kinds need ${total} dinners and the plan has ${dinners}: the planner says which fall short.`
+          : "A count (“fish twice”) is held to; “lots of greens” is weighed."}
       </p>
     </div>
   );
@@ -191,9 +237,12 @@ function Kinds({
 
 function Wishes({
   wishes,
+  held,
   onChange,
 }: {
   wishes: readonly SuggestWish[];
+  /** By wish text: whether the curator holds it as said (`wishReads`). */
+  held: ReadonlyMap<string, boolean>;
   onChange: (wishes: SuggestWish[]) => void;
 }) {
   const id = useId();
@@ -252,6 +301,18 @@ function Wishes({
                 </span>
                 <span className="sr-only"> for {wish.text}</span>
               </button>
+              {wish.must && held.get(wish.text) === false && (
+                <span
+                  className="text-xs text-muted-foreground"
+                  data-testid="suggest-wish-nice"
+                  title="Said as a clause, not a thing the dish is made with, so the curator weighs it rather than holding every pick to it. Name the food or thing instead."
+                >
+                  read as nice to have
+                  <span className="sr-only">
+                    : said as a clause, not a thing the dish is made with
+                  </span>
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => onChange(wishes.filter((_, at) => at !== index))}
@@ -326,9 +387,12 @@ export function SuggestBuilder({
   const [kinds, setKinds] = useState<string[]>([]);
   const [text, setText] = useState("");
   const [edited, setEdited] = useState(false);
+  /** The typed ask set aside by "Use my choices again", to go back to. */
+  const [setAside, setSetAside] = useState<string | null>(null);
   const askId = useId();
+  const pausedId = useId();
 
-  const composed = composeAsk({
+  const spec = {
     what,
     count: what === "tonight" ? 1 : counts[what],
     people: forPeople,
@@ -336,7 +400,12 @@ export function SuggestBuilder({
     weeknight,
     wishes,
     kinds,
-  });
+  };
+  const composed = composeAsk(spec);
+  /* 66b review: a must the curator won't hold is shown as read nice. */
+  const held = new Map(
+    wishReads(spec, composed.prompt).map((wish) => [wish.text, wish.held]),
+  );
   const ask = edited ? text : composed.prompt;
   /* Typed over, the ask goes with the curator's own guess of it (66a). */
   const intent = edited ? curatorIntent(ask) : composed.intent;
@@ -362,8 +431,25 @@ export function SuggestBuilder({
         Build an ask
       </h2>
 
-      <fieldset className="flex flex-col gap-2.5">
-        <legend className={cn(eyebrow, "mb-2.5")}>What to suggest</legend>
+      <fieldset
+        className={cn(
+          "flex flex-col gap-2.5 transition-opacity",
+          edited && "opacity-60",
+        )}
+        data-paused={edited || undefined}
+        {...(edited ? { "aria-describedby": pausedId } : {})}
+      >
+        <legend className={cn(eyebrow, "mb-2.5")}>
+          What to suggest
+          {edited && (
+            <span
+              className="ml-2 rounded-full bg-muted px-2 py-0.5 tracking-normal normal-case"
+              data-testid="suggest-paused-tag"
+            >
+              paused
+            </span>
+          )}
+        </legend>
         <div
           className="grid grid-cols-2 gap-2 sm:grid-cols-4"
           data-testid="suggest-what"
@@ -396,7 +482,15 @@ export function SuggestBuilder({
         </div>
       </fieldset>
 
-      <div className="flex flex-col gap-4" data-testid="suggest-choices">
+      <div
+        className={cn(
+          "flex flex-col gap-4 transition-opacity",
+          edited && "opacity-60",
+        )}
+        data-testid="suggest-choices"
+        data-paused={edited || undefined}
+        {...(edited ? { "aria-describedby": pausedId } : {})}
+      >
         {what === "tonight" && (
           <Check
             checked={onHand}
@@ -421,6 +515,13 @@ export function SuggestBuilder({
                     ? "Dinners"
                     : "Days"
               }
+              noun={
+                what === "dishes"
+                  ? "dishes"
+                  : what === "week"
+                    ? "dinners"
+                    : "days"
+              }
               value={counts[what]}
               min={COUNT_BOUNDS[what].min}
               max={COUNT_BOUNDS[what].max}
@@ -430,6 +531,7 @@ export function SuggestBuilder({
             {what !== "dishes" && (
               <Stepper
                 label="People"
+                noun="people"
                 value={forPeople}
                 min={PEOPLE_BOUNDS.min}
                 max={PEOPLE_BOUNDS.max}
@@ -461,11 +563,11 @@ export function SuggestBuilder({
             >
               Weeknight
             </Check>
-            <Wishes wishes={wishes} onChange={setWishes} />
+            <Wishes wishes={wishes} held={held} onChange={setWishes} />
           </>
         )}
         {(what === "week" || what === "days") && (
-          <Kinds kinds={kinds} onToggle={toggleKind} />
+          <Kinds kinds={kinds} dinners={counts[what]} onToggle={toggleKind} />
         )}
       </div>
 
@@ -479,6 +581,7 @@ export function SuggestBuilder({
           onChange={(event) => {
             setText(event.target.value);
             setEdited(true);
+            setSetAside(null);
           }}
           rows={3}
           maxLength={2000}
@@ -493,22 +596,46 @@ export function SuggestBuilder({
             ? `Runs as: ${INTENT_LABELS[intent]}`
             : "The curator picks what kind of ask it is"}
         </p>
-        {edited && (
-          <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-            You changed the ask, so the choices above no longer rewrite it.
-            <Button
-              type="button"
-              variant="link"
-              className="min-h-11 px-0"
-              onClick={() => {
-                setEdited(false);
-                setText("");
-              }}
-            >
-              Use my choices again
-            </Button>
-          </p>
-        )}
+        {/* Always there, so a screen reader hears it change (66b review). */}
+        <div
+          aria-live="polite"
+          id={pausedId}
+          data-testid="suggest-paused"
+          className="text-sm text-muted-foreground empty:hidden"
+        >
+          {edited ? (
+            <p className="flex flex-wrap items-center gap-x-2">
+              The choices above are paused: your text is the ask.
+              <Button
+                type="button"
+                variant="link"
+                className="min-h-11 px-0"
+                onClick={() => {
+                  setSetAside(text);
+                  setEdited(false);
+                }}
+              >
+                Use my choices again
+              </Button>
+            </p>
+          ) : setAside !== null ? (
+            <p className="flex flex-wrap items-center gap-x-2">
+              The choices write the ask again.
+              <Button
+                type="button"
+                variant="link"
+                className="min-h-11 px-0"
+                onClick={() => {
+                  setText(setAside);
+                  setEdited(true);
+                  setSetAside(null);
+                }}
+              >
+                Back to my text
+              </Button>
+            </p>
+          ) : null}
+        </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
           {empty ? (
             <Button type="button" size="lg" className="min-h-11" disabled>
