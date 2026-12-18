@@ -3,6 +3,12 @@ import { resolve } from "node:path";
 
 const PORT = Number(process.env.PLAYWRIGHT_PORT) || 3019;
 const BUILD = !!process.env.PLAYWRIGHT_BUILD;
+/*
+ * 66t2: a `.next` built already — CI's shards unpack the one
+ * `recipe-build` made — so BUILD mode only starts it. Without BUILD it
+ * means nothing.
+ */
+const PREBUILT = BUILD && !!process.env.PLAYWRIGHT_PREBUILT;
 
 export default defineConfig({
   testDir: "./playwright",
@@ -93,7 +99,11 @@ export default defineConfig({
      * commits failing identically. Fixed in all three at once: leaving two of
      * three is how it comes back.
      */
-    command: BUILD ? "pnpm build && pnpm start:test" : "pnpm dev:test",
+    command: PREBUILT
+      ? "pnpm start:test"
+      : BUILD
+        ? "pnpm build && pnpm start:test"
+        : "pnpm dev:test",
     url: `http://localhost:${PORT}`,
     /* BUILD now covers a build as well as a boot. */
     timeout: BUILD ? 300_000 : 120_000,
