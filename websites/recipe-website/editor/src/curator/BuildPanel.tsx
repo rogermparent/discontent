@@ -321,8 +321,9 @@ function Kinds({
  * under the ask box, with only that kind's controls — how many and for
  * whom, kinds of dinner, weeknight, wishes with Must — and every change
  * writes the box above, word for word (`composeAsk`). The box stays the
- * person's: typed over, the choices are paused (`paused`, said beside
- * them) until "Use my choices again", and "Back to my text" undoes that.
+ * person's: typed over, the choices are paused (`paused`: the rule goes
+ * dashed, a tag and a note say so; never dimmed, they still work) until
+ * "Use my choices again", and "Back to my text" undoes that.
  *
  * Docked to the box by a rule in the primary colour: the box is what it
  * writes. Nothing here starts a run; Start does.
@@ -388,7 +389,6 @@ export function BuildPanel({
         </span>
       </span>
     ) : undefined;
-  const dimmed = paused ? "opacity-60" : undefined;
   const pausedProps = paused ? { "aria-describedby": pausedId } : {};
 
   return (
@@ -397,7 +397,13 @@ export function BuildPanel({
       data-testid="curator-build"
       data-what={what}
       data-paused={paused || undefined}
-      className="flex min-w-0 flex-col gap-4 rounded-r-lg border-l-2 border-primary bg-muted/50 py-3 pr-3 pl-4 sm:pr-4"
+      /* Docked to the box by a primary rule; paused, the rule goes dashed
+       * and muted — let go of the box — with the tag and the note. Never
+       * dimmed: the choices still work, so they keep their contrast. */
+      className={cn(
+        "flex min-w-0 flex-col gap-4 rounded-r-lg border-l-2 bg-muted/50 py-3 pr-3 pl-4 sm:pr-4",
+        paused ? "border-dashed border-muted-foreground" : "border-primary",
+      )}
       /* The panel sits inside the ask's form: Enter on a choice (a
        * checkbox, a radio) never submits the ask — only Start does. */
       onKeyDown={(event) => {
@@ -436,7 +442,7 @@ export function BuildPanel({
       </div>
 
       <div
-        className={cn("flex flex-col gap-4 transition-opacity", dimmed)}
+        className="flex flex-col gap-4"
         data-testid="curator-build-choices"
         {...pausedProps}
       >
