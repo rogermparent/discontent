@@ -159,8 +159,14 @@ by path, and the run's summary page says what it picked and why:
 - a content fixture runs the specs that name it;
 - the curator (`controller/agent`, `src/curator`, its page and API, `mcp/`,
   `cli/`) runs the specs that say "curator", MCP's and the CLI's;
+- `/shopping`'s own code (its route, its API, and the `ShoppingPage/`
+  files no other page imports) runs the specs that say "shopping", and
+  `/make`'s (its route and the `MakePage/` files only it, `/drinks` and
+  `/holidays` import) the specs that name those pages. The unit test
+  checks those files' importers and callers against the source, so a new
+  importer from another page fails it;
 - docs, the static export (the `export` job's), the editor's scripts and
-  the unit tests run no recipe spec.
+  the unit tests and the shard timings run no recipe spec.
 
 A seam is a guess, so main's full run after the merge is the backstop. To
 run the whole suite on a pull request, label it `full-e2e` (`ship` does the

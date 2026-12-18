@@ -17,9 +17,17 @@
  *    it, the curator runs the specs that say "curator" (and MCP's and the
  *    CLI's), the static export and its suite are the `export` job's, and
  *    the curator's cases, the unit tests and the repo's notes reach nothing.
+ *    Since 67t, `/shopping`'s and `/make`'s own files (in `common/` too)
+ *    run the specs that name their pages.
  * 3. Any other path in the recipe site means the whole suite: narrowing is
  *    opt-in, one seam at a time. A path outside it and outside `FULL`
  *    (another site) reaches no recipe spec.
+ *
+ * A rule may say who may reach its files, and the unit test holds it to
+ * that against the source: `importedFrom` (every module that imports one
+ * of its files, directly or not, is another of its files or matches one of
+ * these) and `calledFrom` (every source file that names `url` matches one
+ * of `files`). A seam in shared code needs one of them.
  *
  * **Why seams by directory, not an import graph.** 66t2 tried the graph
  * first: from a changed file through its importers to the app's route
@@ -70,7 +78,9 @@ export const FULL = [
   [/^pnpm-(lock|workspace)\.yaml$/, "the lockfile or workspace"],
   [/^\.github\/workflows\//, "a workflow"],
   [
-    /^websites\/recipe-website\/common\//,
+    // Less the two page directories `RULES` narrows file by file (67t);
+    // their other files fall through to the whole suite.
+    /^websites\/recipe-website\/common\/(?!components\/(ShoppingPage|MakePage)\/)/,
     "shared site code every page renders",
   ],
   [
@@ -112,7 +122,8 @@ export const FULL = [
  * `{ name, match, specs }`, first match wins. `specs` is an array of spec
  * paths (`tests/x.spec.ts`), `{ mentioning: [text, …] }` (the specs whose
  * text contains any, case-insensitively), or a function of the match giving
- * either.
+ * either. `importedFrom` and `calledFrom`, where given, are the unit test's
+ * (see the head of this file).
  */
 export const RULES = [
   {
@@ -139,6 +150,77 @@ export const RULES = [
     match:
       /^websites\/recipe-website\/editor\/(controller\/agent\/|src\/curator\/|src\/app\/\(editor\)\/curator\/|src\/app\/api\/agent\/|mcp\/|cli\/)/,
     specs: { mentioning: ["curator", "mcp", "cli/index.ts"] },
+  },
+  {
+    // 67t: `/shopping`'s own code. `common/` is shared, so only the files
+    // that page alone imports: `AddToShopping` and `useShoppingList` are
+    // the recipe, group, home and curator pages' too, and stay with the
+    // whole suite (and `ShoppingRowView` is the export's `/shopping` too,
+    // the `export` job's). The route's own files, and the two server
+    // actions only it calls. `importedFrom` is checked against the import
+    // graph by `test/playwrightAffected.test.ts`: a new importer from
+    // another page fails it.
+    name: "the shopping page",
+    match:
+      /^websites\/recipe-website\/(common\/components\/ShoppingPage\/(?!AddToShopping\.|useShoppingList\.)[^/]+\.tsx?|editor\/src\/app\/\(recipes\)\/shopping\/.+\.tsx?|editor\/controller\/actions\/shopping(Ask|Tidy)\.ts)$/,
+    specs: { mentioning: ["shopping"] },
+    importedFrom: [/^websites\/recipe-website\/export\//],
+  },
+  {
+    // 67t: the shopping API. No module imports a route; it is reached by
+    // its URL, from `/shopping` and the CLI (its HTTP backend; a spec
+    // running `recipes shopping …` says "shopping"). `calledFrom` is
+    // checked by the unit test: a new caller of `/api/shopping` elsewhere
+    // fails it.
+    name: "the shopping API",
+    match: /^websites\/recipe-website\/editor\/src\/app\/api\/shopping\//,
+    specs: { mentioning: ["shopping"] },
+    calledFrom: {
+      url: "/api/shopping",
+      files: [
+        /^websites\/recipe-website\/common\/components\/ShoppingPage\/index\.tsx$/,
+        /^websites\/recipe-website\/editor\/src\/app\/\(recipes\)\/shopping\//,
+        /^websites\/recipe-website\/editor\/src\/app\/api\/shopping\//,
+        /^websites\/recipe-website\/editor\/cli\//,
+      ],
+    },
+  },
+  {
+    // 67t: `/make`'s own code: the page, its suggestions, tag picks and
+    // staples, and the route. The rest of `MakePage/` is the recipe page's,
+    // the drinks', the holidays' or the server's (`kinds`, `makeMath`,
+    // `scope`, `useInventory` reach the root layout through the curator),
+    // and `make.css` is in both apps' `globals.css`: the whole suite.
+    name: "the Make page",
+    match:
+      /^websites\/recipe-website\/(common\/components\/MakePage\/(index|MakeSuggestions|TagPicks|TagSearch|stapleLimits|tagTree|useSavedStaples)\.tsx?|editor\/src\/app\/\(recipes\)\/make\/.+\.tsx?)$/,
+    specs: { mentioning: ["/make"] },
+    importedFrom: [
+      /^websites\/recipe-website\/export\//,
+      // The staples' server action, which only `/make` calls.
+      /^websites\/recipe-website\/editor\/controller\/actions\/makeStaples\.ts$/,
+    ],
+  },
+  {
+    // 67t: the Make page's question, kind menu, results, ticker and toast,
+    // which `/drinks` and `/holidays` render too.
+    name: "the Make page's parts in Drinks and Holidays",
+    match:
+      /^websites\/recipe-website\/common\/components\/MakePage\/(KindMenu|MakeQuestion|MakeResults|MakeTicker|Toast)\.tsx$/,
+    specs: { mentioning: ["/make", "/drinks", "/holidays"] },
+    importedFrom: [
+      /^websites\/recipe-website\/export\//,
+      /^websites\/recipe-website\/common\/components\/MakePage\/(index|MakeSuggestions)\.tsx$/,
+      /^websites\/recipe-website\/common\/components\/(DrinksPage|HolidaysPage)\//,
+      /^websites\/recipe-website\/editor\/src\/app\/\(recipes\)\/(make|drinks|holidays)\//,
+    ],
+  },
+  {
+    // The shard cut's recorded times: which shard runs a spec, not what
+    // it does.
+    name: "the shard timings",
+    match: /^websites\/recipe-website\/editor\/playwright\/timings\.json$/,
+    specs: [],
   },
   {
     // The static export and its own suite are the `export` job's, which
