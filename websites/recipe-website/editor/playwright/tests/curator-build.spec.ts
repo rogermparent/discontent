@@ -81,6 +81,25 @@ const planChoice = (page: Page, name: string) =>
     .locator("label")
     .filter({ has: page.getByText(name, { exact: true }) });
 
+/**
+ * Axe once the page is still (as curator-intents' `axeClean`): a button
+ * just pressed keeps the pointer (its hover colour) and is still
+ * transitioning when axe reads it.
+ */
+async function settledAxe(page: Page) {
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          animation.playState !== "running" ||
+          animation.effect?.getTiming().iterations === Infinity,
+      ),
+  );
+  await expectNoViolations(page);
+}
+
 /** Add a wish through the chips' own form (58d's, shared since 66e). */
 async function addWish(page: Page, text: string) {
   await panel(page).getByRole("button", { name: "Add a wish" }).click();
@@ -475,15 +494,15 @@ test.describe("The curator's Build it panel (66e)", () => {
       await page.emulateMedia({ colorScheme: mode });
       await openCurator(page);
       await expectMode(page, mode);
-      await expectNoViolations(page);
+      await settledAxe(page);
       await chip(page, "plan").click();
       await panel(page).getByRole("button", { name: "fish twice" }).click();
-      await expectNoViolations(page);
+      await settledAxe(page);
       await chip(page, "online").click();
       await addWish(page, "kale");
       await askBox(page).fill("kale soups");
       await expect(panel(page)).toHaveAttribute("data-paused", "true");
-      await expectNoViolations(page);
+      await settledAxe(page);
     });
   }
 
@@ -552,7 +571,7 @@ test.describe("The curator's Build it panel @mobile", () => {
       expect(rect?.height).toBeGreaterThanOrEqual(44);
     }
     await chip(page, "plan").click();
-    await expectNoViolations(page);
+    await settledAxe(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await snapshotPage(page, "curator-build-phone.png");
     /* Close keeps the words and the kind; nothing runs. */

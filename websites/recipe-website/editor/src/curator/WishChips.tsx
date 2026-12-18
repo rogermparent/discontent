@@ -5,7 +5,6 @@ import {
   useId,
   useRef,
   useState,
-  type FormEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -82,6 +81,66 @@ const PROPOSED_WORDS: Readonly<
     undo: "Change it back",
   },
 };
+
+/**
+ * A chip's small form (Edit, Add a wish): a `<form>` — or, in the Build it
+ * panel (66e), which sits inside the ask's own form, a group that acts as
+ * one. A form may not hold another, and a nested one's submit reaches the
+ * ask's (it started a run), so there Enter in the field saves, the save
+ * button is a plain button, and nothing submits the ask.
+ */
+function ChipForm({
+  nested,
+  onSave,
+  onKeyDown,
+  className,
+  testId,
+  children,
+}: {
+  nested: boolean;
+  onSave: () => void;
+  onKeyDown: (event: KeyboardEvent) => void;
+  className: string;
+  testId?: string;
+  children: ReactNode;
+}) {
+  if (!nested) {
+    return (
+      <form
+        className={className}
+        data-testid={testId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSave();
+        }}
+        onKeyDown={onKeyDown}
+      >
+        {children}
+      </form>
+    );
+  }
+  return (
+    <div
+      role="group"
+      className={className}
+      data-testid={testId}
+      onKeyDown={(event) => {
+        if (
+          event.key === "Enter" &&
+          !event.nativeEvent.isComposing &&
+          event.target instanceof HTMLInputElement
+        ) {
+          event.preventDefault();
+          onSave();
+          return;
+        }
+        onKeyDown(event);
+      }}
+    >
+      {children}
+    </div>
+  );
+}
 
 /** Where focus goes once React has committed the change (55a's rule). */
 type FocusAt =
@@ -226,8 +285,7 @@ export function WishChips({
     setEditing(undefined);
     moveFocus({ at: "edit", id });
   };
-  const saveEdit = (event: FormEvent, id: string) => {
-    event.preventDefault();
+  const saveEdit = (id: string) => {
     const text = editText.replace(/\s+/g, " ").trim();
     if (!text) return;
     update(id, (wish) =>
@@ -278,8 +336,7 @@ export function WishChips({
     setAdding(false);
     moveFocus({ at: "add" });
   };
-  const saveAdd = (event: FormEvent) => {
-    event.preventDefault();
+  const saveAdd = () => {
     const text = addText.replace(/\s+/g, " ").trim();
     if (!text || full) return;
     const key = text.toLowerCase();
@@ -377,9 +434,10 @@ export function WishChips({
                 )}
               >
                 {editing === wish.id ? (
-                  <form
+                  <ChipForm
+                    nested={building}
                     className="flex min-w-0 flex-wrap items-center gap-1.5"
-                    onSubmit={(event) => saveEdit(event, wish.id)}
+                    onSave={() => saveEdit(wish.id)}
                     onKeyDown={(event) => escape(event, () => endEdit(wish.id))}
                   >
                     <label
@@ -396,7 +454,14 @@ export function WishChips({
                       autoComplete="off"
                       className="my-1 h-11 min-h-11 w-56 max-w-full"
                     />
-                    <Button type="submit" size="sm" className="min-h-11">
+                    <Button
+                      type={building ? "button" : "submit"}
+                      size="sm"
+                      className="min-h-11"
+                      {...(building
+                        ? { onClick: () => saveEdit(wish.id) }
+                        : {})}
+                    >
                       Save
                     </Button>
                     <Button
@@ -408,7 +473,7 @@ export function WishChips({
                     >
                       Cancel
                     </Button>
-                  </form>
+                  </ChipForm>
                 ) : (
                   <>
                     {!dropped && !structural && (
@@ -537,9 +602,10 @@ export function WishChips({
         </ul>
       )}
       {adding ? (
-        <form
-          data-testid="curator-wish-add"
-          onSubmit={saveAdd}
+        <ChipForm
+          nested={building}
+          testId="curator-wish-add"
+          onSave={saveAdd}
           onKeyDown={(event) => escape(event, closeAdd)}
           className="flex flex-wrap items-center gap-2"
         >
@@ -577,7 +643,12 @@ export function WishChips({
                 Must
               </Button>
             )}
-          <Button type="submit" size="sm" className="min-h-11">
+          <Button
+            type={building ? "button" : "submit"}
+            size="sm"
+            className="min-h-11"
+            {...(building ? { onClick: saveAdd } : {})}
+          >
             Add
           </Button>
           <Button
@@ -589,7 +660,7 @@ export function WishChips({
           >
             Cancel
           </Button>
-        </form>
+        </ChipForm>
       ) : null}
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {!adding && (

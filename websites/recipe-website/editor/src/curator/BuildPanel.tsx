@@ -398,6 +398,18 @@ export function BuildPanel({
       data-what={what}
       data-paused={paused || undefined}
       className="flex min-w-0 flex-col gap-4 rounded-r-lg border-l-2 border-primary bg-muted/50 py-3 pr-3 pl-4 sm:pr-4"
+      /* The panel sits inside the ask's form: Enter on a choice (a
+       * checkbox, a radio) never submits the ask — only Start does. */
+      onKeyDown={(event) => {
+        const target = event.target;
+        if (
+          event.key === "Enter" &&
+          target instanceof HTMLInputElement &&
+          (target.type === "checkbox" || target.type === "radio")
+        ) {
+          event.preventDefault();
+        }
+      }}
     >
       <div className="flex items-center justify-between gap-2">
         <h2 id={headingId} className={eyebrow}>
