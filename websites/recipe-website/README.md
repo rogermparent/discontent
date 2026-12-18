@@ -148,26 +148,45 @@ Commit the file.
 #### Which specs a pull request runs
 
 A push to main runs the whole suite. A pull request runs only the specs its
-changes reach, on as few shards as their recorded time needs (one per ~6
-min, at most six). `editor/scripts/playwright-affected.mjs` decides, path
-by path, and the run's summary page says what it picked and why:
+changes reach, on as few shards as their recorded time needs (one per ~12
+min of two-worker test time, about 6 min of a shard's run; at most six).
+`editor/scripts/playwright-affected.mjs` decides, path by path, and the
+run's summary page says what it picked and why:
 
-- the whole suite for anything shared: `common/`, `packages/`, the root
-  layout, the suite's support code and config, the lockfile, a
-  `package.json`, the workflows, and any recipe-site path no rule names;
+- the whole suite for anything shared: `common/` (less the two page
+  directories below), `packages/`, the root layout, the suite's support
+  code and config, the lockfile, a `package.json`, the workflows, and any
+  recipe-site path no rule names;
 - a changed spec, or a spec whose baselines moved, runs itself;
 - a content fixture runs the specs that name it;
 - the curator (`controller/agent`, `src/curator`, its page and API, `mcp/`,
   `cli/`) runs the specs that say "curator", MCP's and the CLI's;
-- docs, the static export (the `export` job's), the editor's scripts and
-  the unit tests run no recipe spec.
+- `/shopping`'s own code runs the specs that say "shopping": its route,
+  its API (`api/shopping/`), the `shoppingAsk` and `shoppingTidy` actions,
+  and the `ShoppingPage/` files no other editor page imports (all but
+  `AddToShopping` and `useShoppingList`; `ShoppingRowView` is the export's
+  `/shopping` too, which the `export` job covers);
+- `/make`'s own code (its route and the `MakePage/` files only it imports)
+  runs the specs that name `/make` or "What can I make?"; the `MakePage/`
+  parts `/drinks` and `/holidays` render too (`KindMenu`, `MakeQuestion`,
+  `MakeResults`, `MakeTicker`, `Toast`) add the specs that name those
+  pages. The rest of both directories runs the whole suite;
+- docs, the static export (the `export` job's), the editor's scripts, the
+  unit tests and the shard timings run no recipe spec.
 
 A seam is a guess, so main's full run after the merge is the backstop. To
 run the whole suite on a pull request, label it `full-e2e` (`ship` does the
 same) and then push or rerun the whole workflow run (`gh run rerun <id>`,
 not `--failed`: the labels are read when the run's first job starts). A new
 seam goes in the script's `RULES`, with a case in
-`test/playwrightAffected.test.ts`.
+`test/playwrightAffected.test.ts`. A seam whose files include any under
+`common/` must say who may import them (`importedFrom`), and one reached
+by URL who may call it (`calledFrom`); the unit test checks both against
+the site's import graph, so a new importer or caller from another page
+fails it. `FULL` is checked before `RULES`, so a seam inside `common/`
+also needs its directory carved out of `FULL`'s `common/` pattern, and
+every file that carve-out lets through must fall to a guarded rule or to
+none.
 
 CI retries a failed test twice (`retries` in `playwright.config.ts`). The
 merge job lists every test that passed only on a retry, and every test that

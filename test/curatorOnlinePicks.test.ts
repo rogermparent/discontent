@@ -45,6 +45,7 @@ import {
   negatedConstraint,
   onlineAnswer,
   searchGapMs,
+  searchSpacing,
   splitConstraints,
   type OnlineOutcome,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
@@ -309,8 +310,6 @@ let dir: string;
 let contentDirectory: string;
 let ctx: CurationContext;
 const servers: Server[] = [];
-/** When each search reached the SearXNG stand-in (ms). */
-let searchTimes: number[] = [];
 
 /** A JSON-LD recipe page with its own ingredients. */
 function recipePage(name: string, ingredients: string[]): string {
@@ -376,7 +375,6 @@ async function searchOf(
     "/search": (url) => {
       const q = url.searchParams.get("q") ?? "";
       queries.push(q);
-      searchTimes.push(Date.now());
       return {
         type: "application/json",
         body: JSON.stringify({
@@ -393,7 +391,6 @@ async function searchOf(
 }
 
 beforeEach(async () => {
-  searchTimes = [];
   dir = await mkdtemp(join(tmpdir(), "online-picks-jobs-"));
   contentDirectory = await mkdtemp(join(tmpdir(), "online-picks-content-"));
   ctx = { contentDirectory };
@@ -1105,6 +1102,18 @@ describe("online: distinct picks that meet the ask (53e)", () => {
   it("searches no negated constraint, and spaces the open-web searches (review, De3)", async () => {
     await createRecipe(ctx, { name: "Potato Croquettes", date: 1_000 });
     vi.stubEnv("RECIPE_SEARCH_GAP_MS", "150");
+    /* 67t: the spacing is read where it is decided, on a fake clock that
+     * moves only by the waits it asks for, and the stand-in's arrival
+     * times are not timed at all: they once read 119 ms of a 150 ms gap on
+     * a loaded runner. Every open search after the first asks for the
+     * whole gap, and with no gap it asks for none. */
+    let clock = 1_000_000;
+    const waits: number[] = [];
+    vi.spyOn(searchSpacing, "now").mockImplementation(() => clock);
+    vi.spyOn(searchSpacing, "pause").mockImplementation(async (ms) => {
+      waits.push(ms);
+      if (ms > 0) clock += ms;
+    });
     const queries = await searchOf({});
     const { chat } = standInChat({
       intent_online_ask: {
@@ -1125,14 +1134,7 @@ describe("online: distinct picks that meet the ask (53e)", () => {
       "Thanksgiving croquettes saltine crumb coating recipe",
       "best Thanksgiving croquettes recipe",
     ]);
-    /* Timed where the stand-in receives them, so one request's late
-     * arrival shortens the next gap: 139 ms once under the full suite's
-     * load (53f). 120 still tells a 150 ms gap from none. */
-    for (let index = 1; index < searchTimes.length; index++) {
-      expect(
-        searchTimes[index] - searchTimes[index - 1],
-      ).toBeGreaterThanOrEqual(120);
-    }
+    expect(waits).toEqual([150, 150, 150]);
   });
 });
 

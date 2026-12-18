@@ -33,16 +33,16 @@ import {
   explicitShape,
   planDay,
   planSpan,
+  yearLeads,
   type DayPlan,
 } from "../../controller/homepagePlans";
 import { freshBatches, freshCuisines } from "../../controller/homepageFresh";
-import { groupPrefillHref } from "../../controller/groupPrefill";
 import { homepageFacets } from "../../controller/homepageFacets";
 import { homepageIntents, termTotals } from "../../controller/homepageIntents";
 import type { GroupListEntry } from "../../controller/groupPaginationConfig";
 import type { Group } from "../../controller/types";
 import { groupCountLabel } from "../../util/groupCountLabel";
-import { dayKey, localDay } from "../../util/holidays";
+import { dayKey, localDay, nextOccurrence } from "../../util/holidays";
 import Homepage from ".";
 import { BROWSE_CHILD_LIMIT } from "./BrowseTerms";
 import type { FeaturedStripEntry } from "./FeaturedPanel";
@@ -180,8 +180,9 @@ export interface HomepageEditor {
  * - each holiday's **record** (its pins and description, which pick a
  *   course's lead dish — `homepageFeasts`), `item:tag-terms:<slug>`;
  * - the **plans** shown (`item:groups:<slug>` and their lines' recipes):
- *   the newest, each holiday's newest of its latest year (66a), and the
- *   the `DATED_CANDIDATES` latest-dated meal plans, read page by page past
+ *   the newest, each holiday's newest of each year (67a, `yearLeads`: the
+ *   reader's day picks which leads), and the
+ *   `DATED_CANDIDATES` latest-dated meal plans, read page by page past
  *   the head, each marked with its shape (`explicitShape`) and whole days;
  *   which are dated entries is the browser's call at render time
  *   (`datedEntry`) — no server clock decides (66a review: a frozen test
@@ -208,7 +209,8 @@ export async function homepageRoute({
    * with its own (`useToday`). On the static export this is the build's
    * day, which is exactly why it is never the final answer.
    */
-  const serverDay = dayKey(localDay(new Date()));
+  const serverToday = localDay(new Date());
+  const serverDay = dayKey(serverToday);
   const [
     recipeHead,
     featuredHead,
@@ -310,8 +312,10 @@ export async function homepageRoute({
       : allFacets;
 
   /*
-   * Each holiday's plans (66a, Roger's rule): every group filed under its
-   * subtree (`tag:`'s own reach, 43f), of the latest year any is in.
+   * Each holiday's plans (66a): every group filed under its subtree
+   * (`tag:`'s own reach, 43f). Which show, in what order, is the browser's
+   * (67a, `holidayPlanYears`); the server reads the lines of each year's
+   * newest, any of which may lead (`yearLeads`).
    */
   const feastSlugs = feasts.map((feast) => feast.slug);
   const feastPlans = holidayPlans({
@@ -396,10 +400,23 @@ export async function homepageRoute({
     );
   }
 
+  /*
+   * 67a review: only the years a reader's day can pick — the highest, and
+   * from two before the server's next occurrence on (a static export is
+   * read for a while after its build day; the order is still the
+   * browser's).
+   */
+  const leadRows = feastPlans.map(({ filed }, index) => {
+    const rule = feasts[index].rule;
+    const next = nextOccurrence(rule, serverToday)?.year ?? serverToday.year;
+    return yearLeads(filed, rule, next - 2);
+  });
   const [featured, planLines, feastLeads, candidateReads] = await Promise.all([
     featuredEntries(),
     readPlanLines(groupHead.items[0]),
-    Promise.all(feastPlans.map(({ plans }) => readPlan(plans[0]))),
+    Promise.all(
+      leadRows.map((rows) => Promise.all(rows.map((row) => readPlan(row)))),
+    ),
     Promise.all(candidateRows.map((row) => readPlan(row))),
   ]);
   const datedFound = candidateRows.flatMap((row, index) => {
@@ -448,10 +465,11 @@ export async function homepageRoute({
     }
     return planViews[view.slug];
   };
-  feastPlans.forEach(({ plans }, index) => {
-    plans.forEach((row, at) => {
-      keepView(viewOf(row, at === 0 ? feastLeads[index] : undefined));
-    });
+  feastPlans.forEach(({ filed }, index) => {
+    const leads = new Map(
+      leadRows[index].map((row, at) => [row.slug, feastLeads[index][at]]),
+    );
+    for (const row of filed) keepView(viewOf(row, leads.get(row.slug)));
   });
   const datedPlans: DayPlan[] = datedFound.map(({ row, read }) => {
     const view = keepView(viewOf(row, read));
@@ -489,7 +507,7 @@ export async function homepageRoute({
       if (recipe) large.set(slug, recipe);
     }
   }
-  for (const read of [...feastLeads, ...datedReads]) {
+  for (const read of [...feastLeads.flat(), ...datedReads]) {
     /* As many as a plan's strip shows (`planThumbs`). */
     for (const line of read?.lines.slice(0, 6) ?? []) {
       if (line.recipe) {
@@ -515,7 +533,7 @@ export async function homepageRoute({
   for (const [slug, { name }] of [...small, ...large]) names[slug] = name;
 
   const feastViews: FeastView[] = feasts.map((feast, index) => {
-    const { plans, year } = feastPlans[index];
+    const { filed } = feastPlans[index];
     const picks = feast.cards.flatMap((card) =>
       card.picks[0] ? [{ recipe: card.picks[0], label: card.label }] : [],
     );
@@ -530,15 +548,14 @@ export async function homepageRoute({
       cards: feast.cards,
       also: feast.also,
       top: feast.top,
-      plans: plans.map((plan) => plan.slug),
-      ...(year !== undefined ? { planYear: year } : {}),
+      plans: filed.map((plan) => plan.slug),
       ...(editor.signedIn
         ? {
-            startPlanHref: groupPrefillHref({
+            startPlan: {
               name: feast.label,
               tags: [feast.slug],
               items: picks,
-            }),
+            },
           }
         : {}),
       ...(editor.signedIn && editor.curatorHref

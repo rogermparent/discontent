@@ -40,7 +40,8 @@ import {
 } from "./playwright-shards.mjs";
 
 const EDITOR_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SHARDS = 4;
+/** CI's shards (`MAX_SHARDS`), for the printed estimates. */
+const SHARDS = 6;
 
 function gh(args) {
   return execFileSync("gh", args, {
