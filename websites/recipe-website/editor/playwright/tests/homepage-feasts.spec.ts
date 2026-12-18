@@ -294,6 +294,16 @@ test.describe("Homepage — the next feast and the plans", () => {
     await expect(
       then(page).getByRole("link", { name: "Put it on the shopping list" }),
     ).toHaveAttribute("href", "/group/christmas-baking#plan-shopping-heading");
+    /* 67a (a05): Christmas's only plan is last year's, so a 2026 one can
+     * be started beside it, named for its year. Thanksgiving has none:
+     * its prompt, not this. */
+    await expect(
+      then(page).getByRole("link", { name: "Start a 2026 plan" }),
+    ).toHaveAttribute(
+      "href",
+      /^\/group\/new\?name=Christmas\+2026&tags=christmas(&|$)/,
+    );
+    await expect(page.getByTestId("feast-plan-start-year")).toHaveCount(1);
 
     const start = prompt.getByRole("link", {
       name: "Start a plan from the menu",
@@ -312,6 +322,77 @@ test.describe("Homepage — the next feast and the plans", () => {
     await expect(page.getByTestId("group-item-row")).toHaveCount(5);
     await expect(page.getByText("Selected: Roast Turkey")).toBeVisible();
     await expect(page.getByText("Selected: Pumpkin Pie")).toBeVisible();
+  });
+
+  test("67a: this year's plan first, a later year's marked, last year's folded", async ({
+    page,
+    request,
+    createApiToken,
+  }) => {
+    const headers = { authorization: `Bearer ${await createApiToken()}` };
+    for (const data of [
+      {
+        name: "Christmas Dinner",
+        slug: "christmas-dinner",
+        tags: ["christmas"],
+        items: ["roast-turkey", "honey-rolls", "pumpkin-pie"],
+        /* This year's, saved in October. */
+        date: Date.UTC(2026, 9, 1, 12),
+      },
+      {
+        name: "Christmas Eve Supper",
+        slug: "christmas-eve-supper",
+        tags: ["christmas"],
+        items: ["stir-fry"],
+        /* A mistyped year: Christmas Eve 2027. */
+        date: "2027-12-24",
+      },
+    ]) {
+      const created = await request.post("/api/groups", { headers, data });
+      expect(created.status(), data.name).toBe(201);
+    }
+    await page.goto("/");
+    await signIn(page);
+    await page.goto("/");
+    await counted(page);
+
+    const christmas = then(page).getByTestId("then-feast");
+    const plans = christmas.getByTestId("feast-plans");
+    await expect(plans).toContainText("Plans");
+    await expect(plans).not.toContainText("from 2025");
+    await expect(
+      plans.getByRole("list").first().getByTestId("feast-plan"),
+    ).toHaveText([
+      /^Christmas Dinner\s*· 3 recipes$/,
+      /^Christmas Eve Supper\s*· 1 recipe$/,
+    ]);
+    /* The 2027 plan says so, and its link is described by the note. */
+    const note = plans.getByTestId("feast-plan-later");
+    await expect(note).toHaveText("Dated Fri 24 Dec 2027 — check the date?");
+    await expect(
+      christmas.getByRole("link", { name: /^Christmas Eve Supper/ }),
+    ).toHaveAccessibleDescription("Dated Fri 24 Dec 2027 — check the date?");
+    /* The lead's pictures are this year's plan's. */
+    await expect(
+      christmas
+        .getByRole("list", { name: "On Christmas Dinner" })
+        .getByRole("link"),
+    ).toHaveCount(3);
+
+    /* Last year's folded under the list, one row; open, its plan. */
+    const folded = plans.getByTestId("feast-plans-folded");
+    await expect(folded.locator("summary")).toHaveText("A plan from 2025");
+    await expect(
+      folded.getByRole("link", { name: /^Christmas Baking/ }),
+    ).toBeHidden();
+    await folded.locator("summary").click();
+    await expect(
+      folded.getByRole("link", { name: /^Christmas Baking/ }),
+    ).toHaveAttribute("href", "/group/christmas-baking");
+
+    /* A 2026 plan exists: no "Start a 2026 plan". */
+    await expect(page.getByTestId("feast-plan-start-year")).toHaveCount(0);
+    await expectNoViolations(page);
   });
 
   for (const mode of ["light", "dark"] as const) {

@@ -3,6 +3,7 @@ import {
   addDays,
   daysBetween,
   dayKey,
+  nextOccurrence,
   parseDayKey,
   type CalendarDay,
 } from "../util/holidays";
@@ -12,6 +13,9 @@ import {
  * show all plans tagged with that holiday made in the latest year (e.g. all
  * 2026 Christmas tagged or all 2025 if no Christmas tag in 2026) and plans
  * that have an explicit date show up in order along with holiday groups".
+ * 67a (Roger's a09): a holiday's plans by usefulness instead — this
+ * occurrence's year first, a later year's marked, then the past
+ * (`holidayPlanYears`).
  *
  * Pure and dependency-light: the server picks each holiday's plans and the
  * dated candidates, the browser (`homepageDay`) places them on its own day.
@@ -41,21 +45,97 @@ export function planDay(date: number): string {
 }
 
 /**
- * A holiday's plans (Roger's rule): those of the latest year any of them is
- * in, newest first. `year` is that year; none when `rows` is empty.
+ * How long before a holiday a plan made for it may be dated and still be
+ * that occurrence's (67a): the homepage's window, in which the holiday shows.
  */
-export function latestYearPlans<T extends { date: number; slug: string }>(
+export const PLAN_LEAD_DAYS = COMING_UP_WINDOW_DAYS;
+
+/**
+ * The year of the occurrence a plan serves (67a, the New Year edge): its
+ * `date`'s year in UTC (Da5), except that a plan made in the run-up to a
+ * holiday that falls early the next year — a New Year's plan saved on 20
+ * December 2026 — is that next year's, when the holiday is at most
+ * `PLAN_LEAD_DAYS` after the plan's day. A plan saved just after a holiday
+ * (what was cooked) stays its own year: the next occurrence is a year off.
+ * Clock-free: a property of the plan and its holiday's rule.
+ */
+export function planOccurrenceYear(date: number, rule: string): number {
+  const year = planYear(date);
+  const day = parseDayKey(planDay(date));
+  const next = nextOccurrence(rule, day);
+  return next && next.year > year && daysBetween(day, next) <= PLAN_LEAD_DAYS
+    ? next.year
+    : year;
+}
+
+const newestFirst = <T extends { date: number; slug: string }>(a: T, b: T) =>
+  b.date - a.date || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);
+
+/**
+ * The newest plan of each occurrence year (`planOccurrenceYear`), newest
+ * year first: the plans that may lead a holiday's list on some day, so the
+ * server reads their lines (the pictures) without knowing the reader's day.
+ */
+export function yearLeads<T extends { date: number; slug: string }>(
   rows: readonly T[],
-): { year?: number; plans: T[] } {
-  if (rows.length === 0) return { plans: [] };
-  const year = Math.max(...rows.map((row) => planYear(row.date)));
-  const plans = rows
-    .filter((row) => planYear(row.date) === year)
-    .sort(
-      (a, b) =>
-        b.date - a.date || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0),
-    );
-  return { year, plans };
+  rule: string,
+): T[] {
+  const lead = new Map<number, T>();
+  for (const row of [...rows].sort(newestFirst)) {
+    const year = planOccurrenceYear(row.date, rule);
+    if (!lead.has(year)) lead.set(year, row);
+  }
+  return [...lead.entries()].sort(([a], [b]) => b - a).map(([, row]) => row);
+}
+
+/**
+ * A holiday's plans on the reader's day (67a, Roger's a09: "show this year
+ * top priority, future indicated next to catch possible mistakes, then
+ * past"), by the occurrence year each serves (`planOccurrenceYear`):
+ *
+ * - `year`: the year of the holiday's next occurrence on `today` (the
+ *   browser's day) — 2027 for New Year's on 18 December 2026;
+ * - `current`: that year's plans;
+ * - `later`: plans of a later year, to be marked (a mistyped year);
+ * - `past` / `pastYear`: the latest earlier year's plans only.
+ *
+ * Each list is newest first, except that `first` (the dated plans filed
+ * under the holiday, soonest first) lead the list they fall in.
+ */
+export function holidayPlanYears<T extends { date: number; slug: string }>(
+  rows: readonly T[],
+  rule: string,
+  today: CalendarDay,
+  first: readonly string[] = [],
+): {
+  year: number;
+  current: T[];
+  later: T[];
+  past: T[];
+  pastYear?: number;
+} {
+  const year = nextOccurrence(rule, today)?.year ?? today.year;
+  const rank = (row: T) => {
+    const at = first.indexOf(row.slug);
+    return at < 0 ? first.length : at;
+  };
+  const sorted = [...rows].sort(
+    (a, b) => rank(a) - rank(b) || newestFirst(a, b),
+  );
+  const yearOf = new Map(
+    sorted.map((row) => [row.slug, planOccurrenceYear(row.date, rule)]),
+  );
+  const earlier = sorted
+    .map((row) => yearOf.get(row.slug)!)
+    .filter((y) => y < year);
+  const pastYear = earlier.length > 0 ? Math.max(...earlier) : undefined;
+  return {
+    year,
+    current: sorted.filter((row) => yearOf.get(row.slug) === year),
+    later: sorted.filter((row) => yearOf.get(row.slug)! > year),
+    past: sorted.filter((row) => yearOf.get(row.slug) === pastYear),
+    ...(pastYear !== undefined ? { pastYear } : {}),
+  };
 }
 
 /**
