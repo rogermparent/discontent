@@ -245,7 +245,7 @@ export function affectedSpecs(changed, io = {}) {
 }
 
 /** The most shards a run uses: the full suite's. */
-export const MAX_SHARDS = 4;
+export const MAX_SHARDS = 6;
 /**
  * About this much recorded test time per shard before another is worth its
  * start-up (checkout, install, the build's download: 2–3 min).

@@ -49,6 +49,9 @@ next-env.d.ts
 /settings
 /test-settings
 
+# the second and later Playwright workers' state (66t2, playwright/support/workers.ts)
+/test-workers
+
 # playwright
 /playwright-report
 /test-results

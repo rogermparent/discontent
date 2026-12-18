@@ -2,6 +2,7 @@ import type { Browser, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
+import { workerPort } from "../support/workers";
 
 /*
  * 47e: sign-in on the app's own /login page (Better Auth).
@@ -14,7 +15,8 @@ import { expectHydrated } from "../support/hydration";
  * check that every hop — the redirect to /login, the sign-in, the way back,
  * the sign-out — stays on the host the browser used.
  */
-const PORT = Number(process.env.PLAYWRIGHT_PORT) || 3019;
+/* This worker's server (66t2, `support/workers.ts`). */
+const PORT = workerPort();
 const HOSTS = [`127.0.0.1:${PORT}`, `localhost:${PORT}`];
 const COOKIE = "recipe-editor.session_token";
 

@@ -87,13 +87,30 @@ Playwright a literal `--`, after which flags such as `-g` and
 
 ### CI shards and flaky tests
 
-CI runs the e2e and mobile projects in four shards
+CI runs the e2e and mobile projects in six shards
 (`.github/workflows/playwright.yml`). The shards are cut by measured time,
 not by test count. `editor/scripts/playwright-shards.mjs` takes each spec
 file's time from `editor/playwright/timings.json` and cuts the files, in name
-order, into four runs of about equal time. Each shard job prints its list and
+order, into six runs of about equal time. Each shard job prints its list and
 runs it with `--test-list`. A spec that isn't in the timings yet is weighed
 at the median, so a new spec needs no step of its own.
+
+Each shard runs two Playwright workers (`PLAYWRIGHT_WORKERS=2`, 66t2), and
+each worker has its own `next start` and its own state: worker k talks to
+port 3019 + k and keeps its content, settings, jobs, remotes and clones in
+`test-workers/<k>/` (worker 0 keeps the old `test-content`, …, so one worker
+is the suite as before). `editor/playwright/support/workers.ts` explains the
+design. More than one worker needs the prebuilt build
+(`PLAYWRIGHT_BUILD=1 PLAYWRIGHT_PREBUILT=1`, after `pnpm build`); locally,
+`PLAYWRIGHT_WORKERS=2` runs it the same way.
+
+Six shards × two workers, measured against the other shapes on one main
+(66t2, the longest path through the build, the slowest shard and the merge,
+without queueing): four × one 13.6 min, four × two 10.8, six × one 10.2, six
+× two 8.9 — and the fewest job-minutes (29 against 40 for four × one). A
+runner holds about 5.3 GiB of its 16 at the peak. After the suite's time
+changes a lot, refresh the timings (`node scripts/playwright-timings.mjs`)
+from main's green runs.
 
 The shards run the editor's production build, made once by the "Recipe build
 (main-checkout shape)" job in the shards' own image and handed to them as an
@@ -132,7 +149,7 @@ Commit the file.
 
 A push to main runs the whole suite. A pull request runs only the specs its
 changes reach, on as few shards as their recorded time needs (one per ~6
-min, at most four). `editor/scripts/playwright-affected.mjs` decides, path
+min, at most six). `editor/scripts/playwright-affected.mjs` decides, path
 by path, and the run's summary page says what it picked and why:
 
 - the whole suite for anything shared: `common/`, `packages/`, the root

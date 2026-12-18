@@ -4,6 +4,7 @@ import {
   type Page,
 } from "@playwright/test";
 import * as tasks from "./tasks";
+import { workerPort } from "./workers";
 
 const CACHE_INVALIDATE_PATH = "/settings/test-invalidate-cache";
 const HOLD_WRITES_PATH = "/settings/test-hold-writes";
@@ -113,6 +114,13 @@ export async function streamRevealed(page: Page): Promise<void> {
 
 export const test = base.extend<Fixtures>({
   /*
+   * 66t2: this worker's own server (`workers.ts`). Every page, `page.request`
+   * and the `request` below resolve their paths against it.
+   */
+  baseURL: async ({}, use, testInfo) => {
+    await use(`http://localhost:${workerPort(testInfo.parallelIndex)}`);
+  },
+  /*
    * The page, with a full load (`goto`, `reload`) done only once its
    * streamed boundaries are revealed (`streamRevealed`).
    */
@@ -142,8 +150,9 @@ export const test = base.extend<Fixtures>({
    * runs). `Connection: close` keeps no socket to reuse; a loopback
    * handshake per request costs nothing.
    */
-  request: async ({ playwright }, use) => {
+  request: async ({ playwright, baseURL }, use) => {
     const request = await playwright.request.newContext({
+      baseURL,
       extraHTTPHeaders: { connection: "close" },
     });
     await use(request);
