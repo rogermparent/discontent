@@ -1,0 +1,729 @@
+"use client";
+
+import {
+  useId,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
+import Link from "next/link";
+import { Download, Plus, Share2 } from "lucide-react";
+import { Button } from "@discontent/component-library/components/ui/button";
+import { Input } from "@discontent/component-library/components/ui/input";
+import { cn } from "@discontent/component-library/lib/utils";
+import {
+  ShoppingRowView,
+  type RowHandlers,
+} from "recipe-website-common/components/ShoppingPage/ShoppingRowView";
+import { isAisle } from "recipe-website-common/util/aisles";
+import {
+  addItems,
+  browserListSettings,
+  clearChecked,
+  removeItems,
+  renameList,
+  setAisle,
+  tickItems,
+  typedItem,
+  type BrowserShoppingList,
+} from "recipe-website-common/util/browserShoppingLists";
+import { MAIN_SHOPPING_LIST } from "recipe-website-common/util/shoppingLists";
+import {
+  buildShoppingView,
+  formatShoppingText,
+  type ShoppingRow,
+} from "recipe-website-common/util/shoppingView";
+import type { ShoppingSettings } from "recipe-website-common/util/shoppingTypes";
+import { DEFAULT_STAPLES } from "recipe-website-common/util/makeable";
+import { createBrowserList, useBrowserLists } from "./actions";
+import { listStore, newItemId } from "./store";
+
+/** For a value that never changes after load (the device's share sheet). */
+const noSubscription = () => () => {};
+
+/** The page's controls: 44 px tall, as every target here is. */
+const CONTROL = "h-11";
+
+function listFromLocation(): string | undefined {
+  return new URLSearchParams(window.location.search).get("list") ?? undefined;
+}
+
+/** `?list=` follows the list shown, so a reload (or a bookmark) keeps it. */
+function showInLocation(id: string) {
+  const url = new URL(window.location.href);
+  if (id === MAIN_SHOPPING_LIST) url.searchParams.delete("list");
+  else url.searchParams.set("list", id);
+  window.history.replaceState(window.history.state, "", url);
+}
+
+/**
+ * 66d2: the reader site's `/shopping` — this browser's lists, built from the
+ * recipes and plans added on their pages, merged and sorted by aisle exactly
+ * as the editor's list is (`buildShoppingView`, with the built-in rules:
+ * water is left off). Kept on this device only; works offline.
+ */
+export function ShoppingLists() {
+  const { ready, lists, backend } = useBrowserLists();
+  /* Read once: the server's render has no lists, so the choice changes no
+   * markup until the store is read (after hydration). */
+  const [chosen, setChosen] = useState<string | undefined>(() =>
+    typeof window === "undefined" ? undefined : listFromLocation(),
+  );
+  const [error, setError] = useState<string>();
+
+  const list = lists.find((each) => each.id === chosen) ?? lists[0];
+
+  /* Every change goes through the store: one transaction, other tabs told. */
+  const change = (
+    apply: (current: BrowserShoppingList, now: number) => BrowserShoppingList,
+  ) => {
+    setError(undefined);
+    const now = Date.now();
+    void listStore()
+      .changeList(list.id, (current) => apply(current, now), now)
+      .catch((caught: unknown) =>
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "Couldn't save to this browser's storage.",
+        ),
+      );
+  };
+
+  const choose = (id: string) => {
+    setChosen(id);
+    showInLocation(id);
+  };
+
+  return (
+    <div className="flex flex-col gap-5" data-testid="browser-shopping">
+      <ListSwitcher
+        lists={lists}
+        current={list}
+        choose={choose}
+        onError={setError}
+      />
+      {error && (
+        <p
+          role="alert"
+          className="rounded-md border border-destructive px-3 py-2 text-sm text-destructive"
+        >
+          {error}
+        </p>
+      )}
+      {!ready ? (
+        <p className="py-6 text-muted-foreground" role="status">
+          Opening your lists…
+        </p>
+      ) : (
+        <ListBody
+          key={list.id}
+          list={list}
+          change={change}
+          backend={backend}
+          onDeleted={() => choose(MAIN_SHOPPING_LIST)}
+          onError={setError}
+        />
+      )}
+    </div>
+  );
+}
+
+function ListSwitcher({
+  lists,
+  current,
+  choose,
+  onError,
+}: {
+  lists: BrowserShoppingList[];
+  current: BrowserShoppingList;
+  choose(id: string): void;
+  onError(message: string | undefined): void;
+}) {
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const id = useId();
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
+    const answer = await createBrowserList(name);
+    if ("error" in answer) {
+      onError(answer.error);
+      return;
+    }
+    onError(undefined);
+    setNaming(false);
+    setName("");
+    choose(answer.list.id);
+  };
+  return (
+    <nav aria-label="Your lists" className="flex flex-col gap-2">
+      <ul className="flex flex-wrap gap-2">
+        {lists.map((each) => {
+          const left = each.items.filter((item) => !item.checked).length;
+          const on = each.id === current.id;
+          return (
+            <li key={each.id}>
+              <Button
+                type="button"
+                variant={on ? "default" : "outline"}
+                className={cn(CONTROL, "gap-2")}
+                aria-pressed={on}
+                onClick={() => choose(each.id)}
+                data-testid="shopping-list-choice"
+              >
+                <span className="max-w-[16rem] truncate">{each.name}</span>
+                <span
+                  className={cn(
+                    "font-mono text-xs tabular-nums",
+                    on ? "opacity-80" : "text-muted-foreground",
+                  )}
+                >
+                  {left}
+                  <span className="sr-only"> to buy</span>
+                </span>
+              </Button>
+            </li>
+          );
+        })}
+        {!naming && (
+          <li>
+            <Button
+              type="button"
+              variant="ghost"
+              className={cn(CONTROL, "gap-1.5")}
+              onClick={() => setNaming(true)}
+            >
+              <Plus aria-hidden className="size-4" />
+              New list
+            </Button>
+          </li>
+        )}
+      </ul>
+      {naming && (
+        <form className="flex flex-wrap items-center gap-2" onSubmit={create}>
+          <label htmlFor={id} className="text-sm font-medium">
+            New list&apos;s name
+          </label>
+          <Input
+            id={id}
+            autoFocus
+            value={name}
+            maxLength={80}
+            placeholder="Saturday's market"
+            className={cn(CONTROL, "w-64 max-w-full")}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <Button type="submit" className={CONTROL} disabled={!name.trim()}>
+            Make the list
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className={CONTROL}
+            onClick={() => {
+              setNaming(false);
+              setName("");
+            }}
+          >
+            Cancel
+          </Button>
+        </form>
+      )}
+    </nav>
+  );
+}
+
+function ListBody({
+  list,
+  change,
+  backend,
+  onDeleted,
+  onError,
+}: {
+  list: BrowserShoppingList;
+  change(
+    apply: (current: BrowserShoppingList, now: number) => BrowserShoppingList,
+  ): void;
+  backend?: string;
+  onDeleted(): void;
+  onError(message: string | undefined): void;
+}) {
+  const overrides = list.aisleOverrides;
+  const settings = useMemo(
+    () => browserListSettings({ aisleOverrides: overrides }),
+    [overrides],
+  );
+  const view = useMemo(
+    () =>
+      buildShoppingView(list.items, settings, [], DEFAULT_STAPLES, [], {
+        rules: [],
+      }),
+    [list.items, settings],
+  );
+  const text = useMemo(() => formatShoppingText(view), [view]);
+
+  const handlers: RowHandlers = {
+    tick: (ids, checked) =>
+      change((current, now) => tickItems(current, ids, checked, now)),
+    update: (patch) => {
+      const remove = (patch as { remove?: unknown }).remove;
+      if (Array.isArray(remove)) {
+        change((current, now) => removeItems(current, remove as string[], now));
+      }
+    },
+    saveSettings: (patch) => {
+      const overrides = (patch as { aisleOverrides?: Record<string, unknown> })
+        .aisleOverrides;
+      if (!overrides) return;
+      change((current, now) =>
+        Object.entries(overrides).reduce(
+          (next, [name, aisle]) =>
+            isAisle(aisle) ? setAisle(next, name, aisle, now) : next,
+          current,
+        ),
+      );
+    },
+  };
+
+  const empty = view.counts.items === 0;
+  return (
+    <>
+      <header className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="font-display text-2xl font-semibold tracking-tight">
+            {list.name}
+          </h2>
+          <ListMenu
+            list={list}
+            change={change}
+            onDeleted={onDeleted}
+            onError={onError}
+          />
+        </div>
+        <p
+          className="text-sm text-muted-foreground"
+          data-testid="shopping-counts"
+        >
+          {view.counts.remaining} to buy · {view.counts.checked} checked ·{" "}
+          {backend === "memory"
+            ? "this browser won't keep it after you close the page"
+            : "kept in this browser"}
+        </p>
+      </header>
+
+      <AddLine
+        add={(line) =>
+          change((current, now) =>
+            addItems(current, [typedItem(line, newItemId())], now),
+          )
+        }
+        onError={onError}
+      />
+
+      <div data-testid="shopping-list" className="flex flex-col gap-4">
+        {view.counts.remaining === 0 && (
+          <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-muted-foreground">
+            {empty ? (
+              <>
+                This list is empty. Type a line above, or open a{" "}
+                <Link
+                  href="/recipes"
+                  className="underline underline-offset-4 hover:text-primary"
+                >
+                  recipe
+                </Link>{" "}
+                or a{" "}
+                <Link
+                  href="/groups"
+                  className="underline underline-offset-4 hover:text-primary"
+                >
+                  plan
+                </Link>{" "}
+                and choose Add to list.
+              </>
+            ) : (
+              "Nothing left to buy."
+            )}
+          </p>
+        )}
+        {view.stores.map((store) =>
+          store.count === 0 ? null : (
+            <section
+              key={store.store?.id ?? "all"}
+              aria-label="To buy"
+              className="rounded-lg border border-border bg-card px-4 py-3"
+            >
+              <div className="xl:columns-2 xl:gap-8">
+                {store.sections.map((section) => (
+                  <section
+                    key={section.aisle ?? "all"}
+                    className="break-inside-avoid"
+                    data-testid="shopping-aisle"
+                    aria-label={section.label}
+                  >
+                    {section.label && (
+                      <h3 className="mt-1.5 flex justify-between border-b border-border py-1.5 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                        {section.label}{" "}
+                        <span className="font-mono text-xs font-medium">
+                          {section.rows.length}
+                        </span>
+                      </h3>
+                    )}
+                    <Rows
+                      rows={section.rows}
+                      settings={settings}
+                      handlers={handlers}
+                    />
+                  </section>
+                ))}
+              </div>
+            </section>
+          ),
+        )}
+      </div>
+
+      {view.leftOff.length > 0 && (
+        <p
+          className="text-sm text-muted-foreground"
+          data-testid="shopping-left-off"
+        >
+          Left off:{" "}
+          {view.leftOff
+            .map((entry) => `${entry.row.label} (${entry.reason})`)
+            .join(" · ")}
+        </p>
+      )}
+
+      {view.checked.length > 0 && (
+        <details
+          className="rounded-md border border-border px-3 py-2"
+          data-testid="shopping-checked"
+        >
+          <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
+            Checked ({view.checked.length})
+          </summary>
+          <Rows rows={view.checked} settings={settings} handlers={handlers} />
+          <div className="py-2">
+            <ClearDone
+              count={view.checked.length}
+              clear={() => change((current, now) => clearChecked(current, now))}
+            />
+          </div>
+        </details>
+      )}
+
+      {!empty && <ExportList name={list.name} text={text} />}
+
+      <p className="text-xs text-muted-foreground">
+        Your lists stay on this device, in this browser: nothing is sent
+        anywhere, and they work offline. Another browser or device has its own
+        lists.
+      </p>
+    </>
+  );
+}
+
+function Rows({
+  rows,
+  settings,
+  handlers,
+}: {
+  rows: ShoppingRow[];
+  settings: ShoppingSettings;
+  handlers: RowHandlers;
+}) {
+  return (
+    <ul className="flex flex-col divide-y divide-border">
+      {rows.map((row) => (
+        <ShoppingRowView
+          key={row.key}
+          row={row}
+          settings={settings}
+          handlers={handlers}
+        />
+      ))}
+    </ul>
+  );
+}
+
+function AddLine({
+  add,
+  onError,
+}: {
+  add(line: string): void;
+  onError(message: string | undefined): void;
+}) {
+  const [text, setText] = useState("");
+  const id = useId();
+  return (
+    <form
+      className="flex flex-wrap items-end gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!text.trim()) return;
+        try {
+          add(text);
+          setText("");
+        } catch (error) {
+          onError(error instanceof Error ? error.message : String(error));
+        }
+      }}
+    >
+      <label htmlFor={id} className="sr-only">
+        Add a line
+      </label>
+      <Input
+        id={id}
+        data-testid="shopping-add"
+        value={text}
+        maxLength={200}
+        placeholder="Add a line — 2 lemons, foil…"
+        className={cn(CONTROL, "min-w-0 flex-1")}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <Button type="submit" className={CONTROL} disabled={!text.trim()}>
+        Add
+      </Button>
+    </form>
+  );
+}
+
+function ClearDone({ count, clear }: { count: number; clear(): void }) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        className={CONTROL}
+        onClick={() => setConfirming(true)}
+      >
+        Clear checked
+      </Button>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group">
+      <span className="text-sm">
+        Remove {count} ticked {count === 1 ? "line" : "lines"} from the list?
+      </span>
+      <Button
+        type="button"
+        variant="destructive"
+        className={CONTROL}
+        onClick={() => {
+          setConfirming(false);
+          clear();
+        }}
+      >
+        Remove
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        className={CONTROL}
+        onClick={() => setConfirming(false)}
+      >
+        Keep them
+      </Button>
+    </div>
+  );
+}
+
+/** Rename and delete a list of its own (the main list is always there). */
+function ListMenu({
+  list,
+  change,
+  onDeleted,
+  onError,
+}: {
+  list: BrowserShoppingList;
+  change(
+    apply: (current: BrowserShoppingList, now: number) => BrowserShoppingList,
+  ): void;
+  onDeleted(): void;
+  onError(message: string | undefined): void;
+}) {
+  const [mode, setMode] = useState<"idle" | "rename" | "delete">("idle");
+  const [name, setName] = useState(list.name);
+  const id = useId();
+  if (list.id === MAIN_SHOPPING_LIST) return null;
+  if (mode === "rename") {
+    return (
+      <form
+        className="flex basis-full flex-wrap items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          try {
+            change((current, now) => renameList(current, name, now));
+            setMode("idle");
+          } catch (error) {
+            onError(error instanceof Error ? error.message : String(error));
+          }
+        }}
+      >
+        <label htmlFor={id} className="sr-only">
+          The list&apos;s name
+        </label>
+        <Input
+          id={id}
+          autoFocus
+          value={name}
+          maxLength={80}
+          className={cn(CONTROL, "w-64 max-w-full")}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <Button type="submit" className={CONTROL} disabled={!name.trim()}>
+          Rename
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className={CONTROL}
+          onClick={() => setMode("idle")}
+        >
+          Cancel
+        </Button>
+      </form>
+    );
+  }
+  if (mode === "delete") {
+    return (
+      <div
+        className="flex basis-full flex-wrap items-center gap-2"
+        role="group"
+      >
+        <span className="text-sm">
+          Delete {list.name} and its {list.items.length}{" "}
+          {list.items.length === 1 ? "line" : "lines"}?
+        </span>
+        <Button
+          type="button"
+          variant="destructive"
+          className={CONTROL}
+          onClick={() => {
+            void listStore()
+              .change(list.id, () => null)
+              .then(onDeleted, (error: unknown) =>
+                onError(error instanceof Error ? error.message : String(error)),
+              );
+          }}
+        >
+          Delete list
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className={CONTROL}
+          onClick={() => setMode("idle")}
+        >
+          Keep it
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex gap-1">
+      <Button
+        type="button"
+        variant="ghost"
+        className={CONTROL}
+        onClick={() => {
+          setName(list.name);
+          setMode("rename");
+        }}
+      >
+        Rename
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        className={CONTROL}
+        onClick={() => setMode("delete")}
+      >
+        Delete
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * "Export list": the list as text — shared where the device can (a phone's
+ * share sheet), copied, or saved as a .txt file.
+ */
+function ExportList({ name, text }: { name: string; text: string }) {
+  const [said, setSaid] = useState<string>();
+  const canShare = useSyncExternalStore(
+    noSubscription,
+    () => typeof navigator.share === "function",
+    () => false,
+  );
+  const say = (message: string) => {
+    setSaid(message);
+    window.setTimeout(() => setSaid(undefined), 2500);
+  };
+  const body = `${name}\n\n${text}`;
+  return (
+    <section
+      aria-labelledby="export-list-heading"
+      className="flex flex-col gap-2 border-t border-border pt-4"
+    >
+      <h2 id="export-list-heading" className="text-sm font-semibold">
+        Export list
+      </h2>
+      <div className="flex flex-wrap items-center gap-2">
+        {canShare && (
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(CONTROL, "gap-1.5")}
+            onClick={() => {
+              navigator.share({ title: name, text: body }).catch(() => {
+                /* Dismissed: nothing to say. */
+              });
+            }}
+          >
+            <Share2 aria-hidden className="size-4" />
+            Share
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          className={CONTROL}
+          data-testid="shopping-copy"
+          onClick={() => {
+            navigator.clipboard.writeText(body).then(
+              () => say("Copied."),
+              () => say("This browser wouldn't copy — try Download."),
+            );
+          }}
+        >
+          Copy as text
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className={cn(CONTROL, "gap-1.5")}
+          onClick={() => {
+            const url = URL.createObjectURL(
+              new Blob([body], { type: "text/plain;charset=utf-8" }),
+            );
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `${name.replace(/[^\w\- ]+/g, "").trim() || "shopping-list"}.txt`;
+            link.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }}
+        >
+          <Download aria-hidden className="size-4" />
+          Download .txt
+        </Button>
+        <span role="status" className="text-sm text-muted-foreground">
+          {said}
+        </span>
+      </div>
+    </section>
+  );
+}

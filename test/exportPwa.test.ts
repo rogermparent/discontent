@@ -315,6 +315,7 @@ describe("the export's service worker", () => {
       "/",
       "/search",
       "/bookmarks",
+      "/shopping",
       "/offline",
       "/search/all",
       "/search/ingredients",
