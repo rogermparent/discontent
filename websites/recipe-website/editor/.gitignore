@@ -70,6 +70,9 @@ next-env.d.ts
 !/playwright/fixtures/test-content/nested-groups/groups/
 # `shopping` (35d): a nested meal plan for the shopping list.
 !/playwright/fixtures/test-content/shopping/groups/
+# `export-pwa` (66d): `shopping`'s recipes and plans plus a recipe with a
+# photo, for the static export's offline and shopping specs.
+!/playwright/fixtures/test-content/export-pwa/groups/
 # And again for the `tag` vocabulary's term records (24c), in the same shape and
 # for the same reason: the first `/tags` render on any fixture opens the term
 # index and the `tree` aggregate, so a Playwright run would otherwise dirty
@@ -97,3 +100,6 @@ next-env.d.ts
 /playwright/fixtures/test-content/three-recipes-groups/pages/
 
 .env
+
+# 66d: the static export suite's fixture copy (`playwright/export/serve-export.mjs`)
+/test-export

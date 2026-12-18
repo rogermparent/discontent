@@ -1,0 +1,9 @@
+# 66d: what a static host must not let the HTTP cache keep, so a new build
+# reaches an installed copy (Netlify reads this file; `serve` ignores it).
+/sw.js
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache
+/app-version
+  Cache-Control: no-cache
+  Content-Type: application/json
