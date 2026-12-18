@@ -461,6 +461,16 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * The clock and the wait the open-web searches are spaced by. A unit test
+ * swaps both for a fake clock to read the waits the spacing asks for,
+ * where it decides them, rather than timing requests on the network.
+ */
+export const searchSpacing = {
+  now: (): number => Date.now(),
+  pause,
+};
+
 /* The preferred sites are a setting now (51g, b03): `run.preferredSites`. */
 
 export const ONLINE_READ_SCHEMA = {
@@ -3285,9 +3295,12 @@ export async function runOnline(run: IntentRun): Promise<{
     if (!input.site) {
       asked.add(searchKey(input.query, input.page));
       if (lastOpenSearch !== undefined) {
-        await pause(lastOpenSearch + searchGapMs() - Date.now(), run.signal);
+        await searchSpacing.pause(
+          lastOpenSearch + searchGapMs() - searchSpacing.now(),
+          run.signal,
+        );
       }
-      lastOpenSearch = Date.now();
+      lastOpenSearch = searchSpacing.now();
     }
     const found = await run.tool("web_search", input);
     if (found.isError) {
