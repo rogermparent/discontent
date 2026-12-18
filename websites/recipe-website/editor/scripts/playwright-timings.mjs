@@ -163,6 +163,9 @@ function main(argv) {
         _about:
           "ms per spec file, all attempts and both projects, the median over these green main runs. Refresh with `node scripts/playwright-timings.mjs` (66t1).",
         runs,
+        // Kept as it was: a refresh measures files, not this (see
+        // playwright-shards.mjs and the README).
+        ...(before.warmup ? { warmup: before.warmup } : {}),
         files,
       },
       null,
@@ -176,15 +179,22 @@ function main(argv) {
    */
   const specs = listSpecFiles();
   const minutes = (ms) => (ms / 60_000).toFixed(1);
-  const fresh = planShards(specs, files, SHARDS);
+  const fresh = planShards(specs, files, SHARDS, before.warmup);
+  const warmup = before.warmup;
   const weigh = (shard) =>
-    shard.files.reduce((sum, f) => sum + (files[f.file] ?? fresh.fallback), 0);
+    shard.files.reduce((sum, f) => sum + (files[f.file] ?? fresh.fallback), 0) +
+    (warmup && !shard.files.some((f) => f.file === warmup.file)
+      ? warmup.ms
+      : 0);
   const show = (label, shards) =>
     process.stdout.write(
       `${label}: ${shards.map((s) => `~${minutes(weigh(s))}`).join(" / ")} min\n`,
     );
   if (Object.keys(before.files ?? {}).length > 0)
-    show("old deal", planShards(specs, before.files, SHARDS).shards);
+    show(
+      "old deal",
+      planShards(specs, before.files, SHARDS, before.warmup).shards,
+    );
   show("new deal", fresh.shards);
   process.stdout.write(`wrote ${TIMINGS_PATH} from ${runs.length} run(s)\n`);
 }

@@ -110,6 +110,16 @@ It only reads from GitHub (`gh run download`), writes
 `playwright/timings.json`, and prints the old and new deal's estimates.
 Commit the file.
 
+The timings file also has a `warmup`, which a refresh keeps as it is. CI's
+shards run `next dev`, so each shard compiles a page the first time one of
+its specs opens it, and no spec's own time shows that cost. The exception is
+`accessibility.spec`: it opens nearly every page first thing, so its time
+already holds its shard's compile. So every shard starts at `warmup.ms`, and
+the accessibility spec weighs that much less. It was fitted to one run (#59).
+If the accessibility spec's shard keeps finishing well before or after the
+others, move `warmup.ms` by the gap. It goes away once the shards run a
+production build.
+
 CI retries a failed test twice (`retries` in `playwright.config.ts`). The
 merge job lists every test that passed only on a retry, and every test that
 never passed, in the run's summary page under "Recipe Playwright: retried

@@ -55,11 +55,34 @@ describe("planShards", () => {
     );
   });
 
+  it("starts every shard at the warm-up, which its own file already holds", () => {
+    const weights = {
+      "tests/sweep.spec.ts": 500,
+      "tests/s1.spec.ts": 200,
+      "tests/s2.spec.ts": 200,
+      "tests/s3.spec.ts": 200,
+      "tests/s4.spec.ts": 200,
+    };
+    const { shards } = planShards(Object.keys(weights), weights, 2, {
+      file: "tests/sweep.spec.ts",
+      ms: 200,
+    });
+    // The sweep weighs 300 here, and the other shard carries the 200 of
+    // compile the sweep's time already held: 200 + 300 + 200 against
+    // 200 + 3 × 200. (Without it: sweep + s4 = 700 against 600.)
+    expect(shards.map((s) => s.files.map((f) => f.file))).toEqual([
+      ["tests/s3.spec.ts", "tests/sweep.spec.ts"],
+      ["tests/s1.spec.ts", "tests/s2.spec.ts", "tests/s4.spec.ts"],
+    ]);
+    expect(shards.map((s) => s.ms)).toEqual([700, 800]);
+  });
+
   it("covers the real suite: every spec once across four shards", () => {
     const files = listSpecFiles();
     expect(files.length).toBeGreaterThan(100);
     expect(files.every((f) => /^tests\/.+\.spec\.ts$/.test(f))).toBe(true);
-    const { shards } = planShards(files, readTimings().files, 4);
+    const { files: weights, warmup } = readTimings();
+    const { shards } = planShards(files, weights, 4, warmup);
     const dealt = shards.flatMap((s) => s.files.map((f) => f.file)).sort();
     expect(dealt).toEqual(files);
     const longest = Math.max(...shards.map((s) => s.ms));

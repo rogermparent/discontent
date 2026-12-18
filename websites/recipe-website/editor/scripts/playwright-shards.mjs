@@ -23,6 +23,16 @@
  * A spec missing from the timings (new since the last refresh) weighs the
  * median of the recorded ones; a recorded spec that no longer exists is
  * ignored.
+ *
+ * The `warmup` in the timings file is what no file's time shows. CI's shards
+ * run `next dev`, and each shard compiles every page the first time one of
+ * its specs opens it. The accessibility sweep opens nearly every page first
+ * thing, so in its shard that compile is inside its own time, and it costs
+ * nothing extra afterwards. Every other shard pays it spread over whichever
+ * of its specs open a page first. So every shard starts at `warmup.ms`, and
+ * `warmup.file` weighs that much less. #59's first run, dealt without it,
+ * finished 17.0 / 21.7 / 23.9 / 20.1 min of tests against 18.7 estimated
+ * each; the shard with the sweep was the short one.
  */
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -73,21 +83,30 @@ function median(values) {
  * @param {string[]} files
  * @param {Record<string, number>} weights ms per file
  * @param {number} total
+ * @param {{ file: string, ms: number }} [warmup] the compile every shard
+ *   pays, already inside `warmup.file`'s time (see the header)
  */
-export function planShards(files, weights, total) {
+export function planShards(files, weights, total, warmup) {
   if (!Number.isInteger(total) || total < 1)
     throw new Error(`shard total must be a positive integer, got ${total}`);
   const known = files.map((f) => weights[f]).filter((w) => w > 0);
   const fallback = Math.round(median(known)) || 30_000;
-  const weighed = files.map((file) => ({
-    file,
-    ms: weights[file] > 0 ? weights[file] : fallback,
-    estimated: !(weights[file] > 0),
-  }));
+  const start = warmup && files.includes(warmup.file) ? warmup.ms : 0;
+  const weighed = files.map((file) => {
+    const ms = weights[file] > 0 ? weights[file] : fallback;
+    return {
+      file,
+      ms: start && file === warmup.file ? Math.max(0, ms - start) : ms,
+      estimated: !(weights[file] > 0),
+    };
+  });
   weighed.sort((a, b) =>
     b.ms !== a.ms ? b.ms - a.ms : a.file < b.file ? -1 : 1,
   );
-  const shards = Array.from({ length: total }, () => ({ ms: 0, files: [] }));
+  const shards = Array.from({ length: total }, () => ({
+    ms: start,
+    files: [],
+  }));
   for (const item of weighed) {
     let lightest = 0;
     for (let i = 1; i < total; i++)
@@ -124,9 +143,9 @@ function main(argv) {
 
   const files = listSpecFiles(args.testsDir);
   if (files.length === 0) throw new Error(`no spec files in ${args.testsDir}`);
-  const { files: weights } = readTimings(args.timings);
+  const { files: weights, warmup } = readTimings(args.timings);
   const total = args.shard ? args.shard.total : args.plan;
-  const { shards, fallback } = planShards(files, weights, total);
+  const { shards, fallback } = planShards(files, weights, total, warmup);
 
   const minutes = (ms) => (ms / 60_000).toFixed(1);
   const mean = shards.reduce((sum, s) => sum + s.ms, 0) / total;
