@@ -155,8 +155,12 @@ const servers: Server[] = [];
 let gate: Promise<void> | undefined;
 let openGate: (() => void) | undefined;
 
-/** Hold every page's answer until the returned function is called. */
-function closeGate(): () => void {
+/** 67r: when set, only these pages wait for the gate. */
+let gatedPages: readonly string[] | undefined;
+
+/** Hold every page's answer (or `only` these) until the returned function is called. */
+function closeGate(only?: readonly string[]): () => void {
+  gatedPages = only;
   gate = new Promise<void>((resolve) => {
     openGate = resolve;
   });
@@ -191,7 +195,8 @@ async function site(name: string, title: string): Promise<string> {
       return;
     }
     asked.push(name);
-    void (gate ?? Promise.resolve()).then(() => {
+    const held = gate && (!gatedPages || gatedPages.includes(name));
+    void (held ? gate! : Promise.resolve()).then(() => {
       response
         .writeHead(200, { "content-type": "text/html" })
         .end(recipePage(title));
@@ -338,6 +343,7 @@ beforeEach(async () => {
   setFetchGuardTesting(LOOPBACK);
   gate = undefined;
   openGate = undefined;
+  gatedPages = undefined;
   asked.length = 0;
   storeFaults.fail = undefined;
 });
@@ -435,6 +441,39 @@ describe("queued Imports (62k)", () => {
         testing: LOOPBACK,
       }),
     ).rejects.toThrow(/was already reviewed/);
+  });
+
+  it("revalidates each queued Import as it lands, not when the last one ends (67r)", async () => {
+    const { job, held } = await heldRun();
+    const [first, second] = held;
+    /* The second page holds; the first answers at once. */
+    const open = closeGate(["tacos"]);
+    const revalidated: string[][] = [];
+    const revalidate = vi.fn(async () => {
+      const decided = await readDecisions(dir, held);
+      revalidated.push(held.map((call) => decided.get(call.id)?.state ?? ""));
+    });
+    await applyReview(
+      job,
+      [
+        { call: first.id, apply: true, queue: true },
+        { call: second.id, apply: true, queue: true },
+      ],
+      { ctx, dir, testing: LOOPBACK, revalidate },
+    );
+    /* The first landed and was revalidated while the second still waits. */
+    /* (What it read, not just that it was called: the read is async.) */
+    await vi.waitFor(() => expect(revalidated).toHaveLength(1));
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    expect(revalidated[0]).toEqual(["applied", "queued"]);
+    expect(await exists("carolina-pulled-pork")).toBe(true);
+    expect(await exists("pulled-pork-tacos")).toBe(false);
+
+    open();
+    await queuedImportsSettled();
+    expect(revalidate).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(revalidated).toHaveLength(2));
+    expect(revalidated[1]).toEqual(["applied", "applied"]);
   });
 
   it("queues only an applied import", async () => {

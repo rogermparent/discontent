@@ -697,6 +697,49 @@ test.describe("Curator", () => {
     await expect(row).toContainText("heads up");
   });
 
+  test("a change saved from the review is in ⌘K at once, with no reload (67r)", async ({
+    page,
+  }) => {
+    await signInAndOpen(page);
+    /* ⌘K's index, built from the corpus as this page loaded it. */
+    await openPalette(page);
+    await paletteIndexReady(page);
+    await paletteInput(page).fill("pork braise");
+    await expect(
+      page.getByRole("option", { name: /Curator Pork Braise/ }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    /* Gone if the page reloads. */
+    await page.evaluate(() => {
+      (window as unknown as { __sameTab?: boolean }).__sameTab = true;
+    });
+
+    await start(page, "Find a pork shoulder braise I don't have yet");
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    await expect(review(page)).toBeVisible({ timeout: FIRST_VISIT });
+    const save = review(page).getByRole("button", {
+      name: "Save 1 change",
+      exact: true,
+    });
+    await expectHydrated(save);
+    await save.click();
+    await expect(page.getByTestId("curator-review-status")).toHaveText(
+      "Saved 1.",
+    );
+
+    await openPalette(page);
+    await paletteIndexReady(page);
+    await paletteInput(page).fill("pork braise");
+    await expect(
+      page.getByRole("option", { name: /Curator Pork Braise/ }),
+    ).toBeVisible({ timeout: 20_000 });
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __sameTab?: boolean }).__sameTab,
+      ),
+    ).toBe(true);
+  });
+
   test("Stop ends a run held open by a slow model", async ({ page }) => {
     await signInAndOpen(page);
     await start(page, "Find something slowly");

@@ -27,3 +27,8 @@ export function QueryClientProvider({ children }: { children: ReactNode }) {
 export function useQueryClient() {
   return queryClient;
 }
+
+/** The same singleton, for code outside React (67r's `refreshContent`). */
+export function getQueryClient(): QueryClient {
+  return queryClient;
+}

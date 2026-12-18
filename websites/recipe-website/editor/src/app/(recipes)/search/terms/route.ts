@@ -1,3 +1,4 @@
+import { versionedJson } from "recipe-editor/controller/contentVersion";
 import { readSearchTerms } from "recipe-website-common/controller/data/readTermPage";
 
 /**
@@ -11,5 +12,6 @@ import { readSearchTerms } from "recipe-website-common/controller/data/readTermP
  * recipe corpus is what the FlexSearch index is built from.
  */
 export async function GET() {
-  return Response.json(await readSearchTerms());
+  /* 67r: uncached, so it is as fresh as the content version it carries. */
+  return versionedJson(() => readSearchTerms({ uncached: true }));
 }

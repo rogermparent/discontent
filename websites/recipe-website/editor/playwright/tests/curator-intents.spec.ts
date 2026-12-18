@@ -1621,6 +1621,68 @@ test.describe("Curator by intent", () => {
     await axeClean(page);
   });
 
+  test("67r: a queued Import that lands fetches the search documents again, with no reload", async ({
+    page,
+  }) => {
+    const { advance } = await stubRun(page, ONLINE, { queueImports: true });
+    /* The content stamps: the editor's own, until the imports land — then
+     * its recipes stamp moved, as the import's write would move it. */
+    let landed = false;
+    let versionReads = 0;
+    await page.route("**/search/version", async (route) => {
+      versionReads += 1;
+      const response = await route.fetch();
+      const { version } = (await response.json()) as { version: string };
+      await route.fulfill({
+        response,
+        json: {
+          version: landed
+            ? version.replace(/recipes:[0-9a-f]+/, "recipes:000000000067")
+            : version,
+        },
+      });
+    });
+    let corpusReads = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/search/all") corpusReads += 1;
+    });
+    await signInAndOpen(page, `/curator?run=${ONLINE.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    await expect.poll(() => corpusReads).toBeGreaterThan(0);
+    const all = page.getByTestId("curator-import-all");
+    const importAll = all.getByRole("button", { name: "Import all" });
+    await expectHydrated(importAll);
+    const asked = versionReads;
+    await importAll.click();
+    await expect(page.getByTestId("curator-import-all-status")).toHaveText(
+      "Queued 2 imports.",
+    );
+    /* The Save asked at once, and nothing had moved: no refetch. */
+    await expect.poll(() => versionReads).toBeGreaterThan(asked);
+    const before = corpusReads;
+    await page.evaluate(() => {
+      (window as unknown as { __sameTab?: boolean }).__sameTab = true;
+    });
+
+    landed = true;
+    const landedAsked = versionReads;
+    advance();
+    advance();
+    const cards = page.getByTestId("curator-online-card");
+    await expect(cards.nth(0).getByTestId("curator-card-state")).toHaveText(
+      "Imported. Open it",
+      { timeout: 10_000 },
+    );
+    /* The queued path asked again when they landed, and fetched the corpus. */
+    await expect.poll(() => versionReads).toBeGreaterThan(landedAsked);
+    await expect.poll(() => corpusReads).toBeGreaterThan(before);
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __sameTab?: boolean }).__sameTab,
+      ),
+    ).toBe(true);
+  });
+
   test("57d: a follow-up to an online run searched again — new cards with links, the earlier picks shown before, no generic panel", async ({
     page,
   }) => {

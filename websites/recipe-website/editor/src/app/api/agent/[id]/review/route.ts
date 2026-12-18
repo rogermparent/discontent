@@ -37,8 +37,10 @@
  *
  * `<id>` as `GET /api/agent/<id>` takes it. Not an agent run is 404.
  */
+import { after } from "next/server";
 import { z } from "zod";
 import { requireCurationContext } from "recipe-editor/controller/apiContext";
+import { refreshEditor } from "recipe-editor/controller/instance/refresh";
 import {
   errorResponse,
   readJsonBody,
@@ -103,9 +105,26 @@ export async function POST(
     const ctx = await requireCurationContext(request);
     const { id } = await params;
     const body = parseInput(ReviewRequestSchema, await readJsonBody(request));
-    return Response.json(await applyReview(id, body.decisions, { ctx }), {
-      headers: { "cache-control": "no-store" },
-    });
+    return Response.json(
+      await applyReview(id, body.decisions, {
+        ctx,
+        /* 67r: a queued Import ends long after this answers; `after()`
+         * keeps its write's revalidation (37-T26). It records its own
+         * failure: nothing to rethrow here. */
+        background: (done) =>
+          after(() =>
+            done.then(
+              () => undefined,
+              () => undefined,
+            ),
+          ),
+        /* …and each import's own pages as it lands, through a request of
+         * their own (the loopback refresh the sync runner uses): `after()`
+         * flushes once, when the Save's last queued import ends. */
+        revalidate: () => refreshEditor(),
+      }),
+      { headers: { "cache-control": "no-store" } },
+    );
   } catch (error) {
     return errorResponse(error);
   }

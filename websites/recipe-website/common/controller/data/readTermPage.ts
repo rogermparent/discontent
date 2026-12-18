@@ -1,6 +1,7 @@
 import { groupTagReads } from "./readGroupTagIndex";
 import { recipeTagReads } from "./readRecipeTagIndex";
 import { tagTermReads } from "./readTagTerms";
+import { uncachedTagReads } from "./uncachedTagReads";
 import {
   aliasSlugs,
   aliasTarget,
@@ -177,12 +178,29 @@ export interface SearchTerm extends TagOption {
  * Each row carries its record's `aliases` from the tree (32i), so `tag:<alias>`
  * and the autocomplete reach the canonical term in the browser as well.
  */
-export async function readSearchTerms(): Promise<SearchTerm[]> {
-  const [recipeTerms, groupTerms, tree] = await Promise.all([
-    recipeTagReads.terms.read(),
-    groupTagReads.terms.read(),
-    tagTermReads.tree.read(),
-  ]);
+export async function readSearchTerms({
+  uncached = false,
+}: {
+  /**
+   * 67r: read the indexes directly, not through Next's data cache — the
+   * route does, so a write from another process (which fires no tag here)
+   * still reaches a browser the content stamp told to fetch again.
+   */
+  uncached?: boolean;
+} = {}): Promise<SearchTerm[]> {
+  const [recipeTerms, groupTerms, tree] = await Promise.all(
+    uncached
+      ? ([
+          uncachedTagReads.recipeTerms(),
+          uncachedTagReads.groupTerms(),
+          uncachedTagReads.tree(),
+        ] as const)
+      : ([
+          recipeTagReads.terms.read(),
+          groupTagReads.terms.read(),
+          tagTermReads.tree.read(),
+        ] as const),
+  );
   const vocabulary = mergeTagVocabulary({ recipeTerms, groupTerms, tree });
   /* `tagOptions` maps the vocabulary in order, so the two line up by index. */
   return tagOptions(vocabulary, tree).map((option, index) => ({

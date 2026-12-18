@@ -1,4 +1,7 @@
-import { getSearchCorpus } from "recipe-website-common/controller/data/read";
+import {
+  versionedResponse,
+  versionedSearchCorpus,
+} from "recipe-editor/controller/contentVersion";
 
 /**
  * The display half of the search corpus — everything the client renders from
@@ -12,13 +15,15 @@ import { getSearchCorpus } from "recipe-website-common/controller/data/read";
  * `ingredient:` filters. `description` and the times stay: the ⌘K palette
  * renders descriptions, and `time:`/sort read the times.
  *
- * `getSearchCorpus`, not `getRecipes`: the client fetches this route and its
+ * `versionedSearchCorpus` (`getSearchCorpus`'s read), not `getRecipes`: the client fetches this route and its
  * sibling at the same moment, and two concurrent full-index reads race the
  * environment cache. See that function.
  */
 export async function GET() {
-  const { recipes } = await getSearchCorpus();
-  return Response.json(
-    recipes.map(({ ingredients: _ingredients, ...recipe }) => recipe),
+  /* 67r: with the version the shared read began at (`versionedSearchCorpus`). */
+  const { version, corpus } = await versionedSearchCorpus();
+  return versionedResponse(
+    corpus.recipes.map(({ ingredients: _ingredients, ...recipe }) => recipe),
+    version,
   );
 }

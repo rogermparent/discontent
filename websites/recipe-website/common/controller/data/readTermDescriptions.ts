@@ -1,5 +1,6 @@
 import { flattenMarkdown } from "../buildIndexValue";
 import { tagTermReads } from "./readTagTerms";
+import { uncachedTagReads } from "./uncachedTagReads";
 
 /**
  * How much of a description the search term card shows (43s): two or three
@@ -18,11 +19,20 @@ export const TERM_DESCRIPTION_CAP = 240;
  * <slug>`), the reads `/holidays` already makes for its children; a term
  * with no description is left out.
  */
-export async function readTermDescriptions(): Promise<Record<string, string>> {
-  const tree = await tagTermReads.tree.read();
+export async function readTermDescriptions({
+  uncached = false,
+}: {
+  /** 67r: past Next's data cache, as `readSearchTerms`' option says. */
+  uncached?: boolean;
+} = {}): Promise<Record<string, string>> {
+  const tree = await (uncached
+    ? uncachedTagReads.tree()
+    : tagTermReads.tree.read());
   const slugs = Object.keys(tree ?? {});
   const records = await Promise.all(
-    slugs.map((slug) => tagTermReads.items.read(slug)),
+    slugs.map((slug) =>
+      uncached ? uncachedTagReads.item(slug) : tagTermReads.items.read(slug),
+    ),
   );
   const out: Record<string, string> = {};
   slugs.forEach((slug, index) => {

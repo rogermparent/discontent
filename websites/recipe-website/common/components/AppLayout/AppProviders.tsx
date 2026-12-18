@@ -11,6 +11,7 @@ import { CommandPalette } from "../CommandPalette";
 import { StickyChromeSync } from "./useStickyChrome";
 import { WideRecipeSync } from "./useWideRecipe";
 import { OwnerProvider } from "./OwnerContext";
+import { ContentFreshnessSync } from "./ContentFreshnessSync";
 
 export function AppProviders({
   children,
@@ -18,6 +19,7 @@ export function AppProviders({
   isOwner = false,
   commandPaletteAuth,
   commandPaletteAsk,
+  contentVersionUrl,
 }: {
   children: ReactNode;
   defaultMode?: ColorMode;
@@ -27,6 +29,11 @@ export function AppProviders({
   commandPaletteAuth?: ReactNode;
   /** Editor-injected Ask for the palette (43q; absent in export). */
   commandPaletteAsk?: ReactNode;
+  /**
+   * Where the editor serves its content stamp (67r); the export has none,
+   * and its search documents follow its service worker instead.
+   */
+  contentVersionUrl?: string;
 }) {
   return (
     <ThemeProvider
@@ -41,6 +48,7 @@ export function AppProviders({
         <StickyChromeSync />
         <WideRecipeSync />
         <QueryClientProvider>
+          <ContentFreshnessSync versionUrl={contentVersionUrl} />
           <OwnerProvider value={isOwner}>
             <SearchProvider>
               <BookmarksProvider>

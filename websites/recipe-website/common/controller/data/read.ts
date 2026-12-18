@@ -162,16 +162,47 @@ export async function getRecipes({
  * reads and bounded here by the duration of one read; both documents are
  * rebuilt whole on any write regardless.
  */
-let inFlightSearchCorpus: Promise<ReadRecipeIndexResult> | undefined;
+export interface VersionedSearchCorpus {
+  /**
+   * 67r: the content version taken just before this read began, by the
+   * first caller's `stamp` — so a caller that joins the read in flight
+   * gets the version the read really is, never its own later one (a write
+   * that landed between would otherwise hide behind a newer stamp).
+   * `undefined` when no stamp was asked for or it failed.
+   */
+  version?: string;
+  corpus: ReadRecipeIndexResult;
+}
 
-export function getSearchCorpus(): Promise<ReadRecipeIndexResult> {
+let inFlightSearchCorpus: Promise<VersionedSearchCorpus> | undefined;
+
+/**
+ * The shared read, with the version it was read at (67r). `stamp` is the
+ * editor's content version (`controller/contentVersion.ts`); a stamp that
+ * throws is logged and the read goes on without one.
+ */
+export function readSearchCorpus(
+  stamp?: () => string,
+): Promise<VersionedSearchCorpus> {
   if (inFlightSearchCorpus) return inFlightSearchCorpus;
-  const read = getRecipes().finally(() => {
-    // Guarded so a later read's promise is never cleared by an earlier one.
-    if (inFlightSearchCorpus === read) inFlightSearchCorpus = undefined;
-  });
+  let version: string | undefined;
+  try {
+    version = stamp?.();
+  } catch (error) {
+    console.error("[search] content version unavailable:", error);
+  }
+  const read = getRecipes()
+    .then((corpus) => ({ version, corpus }))
+    .finally(() => {
+      // Guarded so a later read's promise is never cleared by an earlier one.
+      if (inFlightSearchCorpus === read) inFlightSearchCorpus = undefined;
+    });
   inFlightSearchCorpus = read;
   return read;
+}
+
+export function getSearchCorpus(): Promise<ReadRecipeIndexResult> {
+  return readSearchCorpus().then(({ corpus }) => corpus);
 }
 
 /*
