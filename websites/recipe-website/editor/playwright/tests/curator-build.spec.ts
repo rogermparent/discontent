@@ -82,21 +82,11 @@ const planChoice = (page: Page, name: string) =>
     .filter({ has: page.getByText(name, { exact: true }) });
 
 /**
- * Axe once the page is still (as curator-intents' `axeClean`): a button
- * just pressed keeps the pointer (its hover colour) and is still
- * transitioning when axe reads it.
+ * Axe with the pointer off the page: a chip just pressed keeps its hover
+ * colour under it. (`expectNoViolations` waits for transitions: 66t2.)
  */
 async function settledAxe(page: Page) {
   await page.mouse.move(0, 0);
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every(
-        (animation) =>
-          animation.playState !== "running" ||
-          animation.effect?.getTiming().iterations === Infinity,
-      ),
-  );
   await expectNoViolations(page);
 }
 
@@ -265,22 +255,59 @@ test.describe("The curator's Build it panel (66e)", () => {
     await expect(page.getByTestId("curator-run")).toHaveCount(0);
 
     /* The footer's Suggestions link opens the builder. */
+    const suggestions = page
+      .getByRole("contentinfo")
+      .getByRole("link", { name: "Suggestions" });
+    await expect(suggestions).toHaveAttribute("href", "/curator?build=plan");
+    /* The panel opening is said, politely. */
+    await expect(page.getByTestId("curator-build-said")).toHaveText(
+      "Build it: Plan meals, under the box.",
+    );
+    /* × takes `?build=` off the address, so the link (the same address)
+     * opens the panel again — on the choices it had, writing the box. */
+    await panel(page).getByRole("button", { name: "More people" }).click();
+    await panel(page).getByRole("button", { name: "Close Build it" }).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/curator$/);
+    await expect(page.getByTestId("curator-build-said")).toHaveText("");
+    await suggestions.click();
+    await expect(page).toHaveURL(/\/curator\?build=plan$/);
+    await expect(panel(page)).toBeVisible();
+    await expect(panel(page)).not.toHaveAttribute("data-paused", "true");
+    await expect(askBox(page)).toHaveValue("Plan 5 dinners this week for 2");
     await expect(
-      page.getByRole("contentinfo").getByRole("link", { name: "Suggestions" }),
-    ).toHaveAttribute("href", "/curator?build=plan");
+      page.getByTestId("curator-build-people").locator("output"),
+    ).toHaveText("2");
 
-    /* The hand-off's params come along as they are (66a's rule kept). */
+    /* The hand-off's params come along as they are (66a's rule kept), and
+     * a handed ask is not put under Plan meals: no `build=plan` added. */
     await page.goto(
       `/suggest?prompt=${encodeURIComponent("tag my soups as winter")}&intent=organize`,
     );
-    await expect(page).toHaveURL(/\/curator\?build=plan&prompt=/);
+    await expect(page).toHaveURL(/\/curator\?prompt=[^&]+&intent=organize$/);
     await expectHydrated(askBox(page));
     await expect(askBox(page)).toHaveValue("tag my soups as winter");
     await expect(chip(page, "organize")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    /* The panel opens paused over the handed ask: it never overwrites it. */
+    await expect(panel(page)).toHaveCount(0);
+    /* Nor by a `?build=` beside an ask of a kind the panel doesn't build. */
+    await page.goto(
+      `/curator?build=plan&prompt=${encodeURIComponent("tag my soups as winter")}&intent=organize`,
+    );
+    await expectHydrated(askBox(page));
+    await expect(chip(page, "organize")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(panel(page)).toHaveCount(0);
+    /* Beside a plan's ask it opens paused over it: it never overwrites it. */
+    await page.goto(
+      `/curator?build=plan&prompt=${encodeURIComponent("plan my week")}&intent=plan`,
+    );
+    await expectHydrated(askBox(page));
+    await expect(askBox(page)).toHaveValue("plan my week");
     await expect(panel(page)).toHaveAttribute("data-paused", "true");
 
     /* Without a model, the curator — and so `/suggest` — is not there. */
@@ -394,6 +421,30 @@ test.describe("The curator's Build it panel (66e)", () => {
       "Which of my recipes would work for dinner tonight?",
     );
 
+    /* Pressed again, Plan meals opens on the choices it had (whole days,
+     * for 2, fish twice) — not the defaults — and they write the box,
+     * which said their ask: not paused. */
+    await chip(page, "plan").click();
+    await expect(panel(page)).toContainText("Build it · Plan meals");
+    await expect(panel(page)).not.toHaveAttribute("data-paused", "true");
+    await expect(askBox(page)).toHaveValue("Plan 5 days for 2, fish twice");
+    /* × keeps them as well. */
+    await panel(page).getByRole("button", { name: "Close Build it" }).click();
+    await expect(panel(page)).toHaveCount(0);
+    await chip(page, "plan").click();
+    await expect(panel(page)).not.toHaveAttribute("data-paused", "true");
+    await expect(askBox(page)).toHaveValue("Plan 5 days for 2, fish twice");
+    await expect(
+      panel(page).getByRole("button", { name: "fish twice" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    /* "Use my choices again" puts back these choices, never defaults. */
+    await askBox(page).fill("my own words");
+    await panel(page)
+      .getByRole("button", { name: "Use my choices again" })
+      .click();
+    await expect(askBox(page)).toHaveValue("Plan 5 days for 2, fish twice");
+    await chip(page, "organize").click();
+
     /* Tonight's ideas only while the box is empty (and nothing picked). */
     await page.getByRole("button", { name: "Use the guess" }).click();
     await askBox(page).fill("");
@@ -489,6 +540,90 @@ test.describe("The curator's Build it panel (66e)", () => {
     await expect(page.getByTestId("curator-rebuild")).toHaveCount(0);
   });
 
+  test("Change and run again sets back an online search's wishes and weeknight, and whole days", async ({
+    page,
+  }) => {
+    const ONLINE = "01JD66E0N11NE000000000000C";
+    const DAYS = "01JD66E0DAYS0000000000000D";
+    const online = {
+      what: "dishes",
+      count: 4,
+      people: 1,
+      onHand: false,
+      weeknight: true,
+      wishes: [
+        { text: "white beans", must: true },
+        { text: "smoked paprika", must: false },
+      ],
+      kinds: [],
+    };
+    const onlineAsk =
+      "Find 4 new weeknight recipes I don't already have, made with white beans, maybe with smoked paprika";
+    const days = {
+      what: "days",
+      count: 3,
+      people: 2,
+      onHand: false,
+      weeknight: false,
+      wishes: [],
+      kinds: ["lots of greens"],
+    };
+    const daysAsk = "Plan 3 days for 2, lots of greens";
+    await stubRun(page, finishedRun(ONLINE, onlineAsk, "online", online));
+    await stubRun(page, finishedRun(DAYS, daysAsk, "plan", days));
+    let posts = 0;
+    await page.route(
+      (url) => url.pathname === "/api/agent",
+      async (route) => {
+        if (route.request().method() === "POST") posts += 1;
+        await route.fallback();
+      },
+    );
+
+    await page.goto("/");
+    await signIn(page);
+    await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
+    await page.goto(`/curator?run=${ONLINE}`, { timeout: FIRST_VISIT });
+    const again = page.getByRole("button", { name: "Change and run again" });
+    await expectHydrated(again, { timeout: FIRST_VISIT });
+    await again.click();
+    await expect(page).toHaveURL(/\/curator$/);
+    await expect(askBox(page)).toHaveValue(onlineAsk);
+    await expect(panel(page)).toContainText("Build it · A few new dishes");
+    await expect(panel(page)).not.toHaveAttribute("data-paused", "true");
+    await expect(chip(page, "online")).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      page.getByTestId("curator-build-count").locator("output"),
+    ).toHaveText("4");
+    await expect(panel(page).getByLabel("Weeknight")).toBeChecked();
+    await expect(
+      panel(page).getByRole("button", { name: "Must: white beans" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      panel(page).getByRole("button", { name: "Must: smoked paprika" }),
+    ).toHaveAttribute("aria-pressed", "false");
+
+    await page.goto(`/curator?run=${DAYS}`);
+    await expectHydrated(again, { timeout: FIRST_VISIT });
+    await again.click();
+    await expect(page).toHaveURL(/\/curator$/);
+    await expect(askBox(page)).toHaveValue(daysAsk);
+    await expect(panel(page)).toContainText("Build it · Plan meals");
+    await expect(planChoice(page, "Whole days").locator("input")).toBeChecked();
+    await expect(
+      page.getByTestId("curator-build-count").locator("output"),
+    ).toHaveText("3");
+    await expect(
+      page.getByTestId("curator-build-people").locator("output"),
+    ).toHaveText("2");
+    await expect(
+      panel(page).getByRole("button", { name: "lots of greens" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    /* Nothing ran. */
+    await expect(page.getByTestId("curator-run")).toHaveCount(0);
+    expect(posts).toBe(0);
+  });
+
   for (const mode of ["light", "dark"] as const) {
     test(`has no WCAG2AA violations in ${mode} mode`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: mode });
@@ -569,6 +704,7 @@ test.describe("The curator's Build it panel @mobile", () => {
     ]) {
       const rect = await target.boundingBox();
       expect(rect?.height).toBeGreaterThanOrEqual(44);
+      expect(rect?.width).toBeGreaterThanOrEqual(44);
     }
     await chip(page, "plan").click();
     await settledAxe(page);

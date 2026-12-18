@@ -10,96 +10,17 @@ import {
   BUILD_WISHES_MAX,
   COUNT_BOUNDS,
   PEOPLE_BOUNDS,
+  buildGroup,
   composeAsk,
   kindFits,
-  startingSpec,
+  specOf,
   wishReads,
-  type AskSpec,
+  type BuildChoices,
   type KindFit,
   type SuggestWhat,
 } from "recipe-editor/controller/agent/askComposer";
 import type { Wish } from "recipe-editor/controller/agent/wishes";
 import { WishChips } from "./WishChips";
-
-/**
- * The Build it panel's choices (66e): the composer's `AskSpec`, with each
- * choice's own count kept while another is shown (as 66b's page did), and
- * the wishes as the chips hold them. `gen` changes when the choices are set
- * from outside (opened, or "Change and run again"), so the chips start
- * over from them.
- */
-export interface BuildChoices {
-  what: SuggestWhat;
-  /** Plan meals' last choice, for the chip to open on again. */
-  plan: "week" | "days";
-  counts: Record<Exclude<SuggestWhat, "tonight">, number>;
-  people: number;
-  onHand: boolean;
-  weeknight: boolean;
-  wishes: Wish[];
-  kinds: string[];
-  gen: number;
-}
-
-/** The composer's spec of the panel's choices. */
-export function specOf(choices: BuildChoices): AskSpec {
-  return {
-    what: choices.what,
-    count: choices.what === "tonight" ? 1 : choices.counts[choices.what],
-    people: choices.people,
-    onHand: choices.onHand,
-    weeknight: choices.weeknight,
-    wishes: choices.wishes.map((wish) => ({
-      text: wish.text,
-      must: wish.kind === "must",
-    })),
-    kinds: choices.kinds,
-  };
-}
-
-/** The panel's choices from a spec: a fresh one, or a run's (`built`). */
-export function choicesFrom(spec: AskSpec, gen: number): BuildChoices {
-  return {
-    what: spec.what,
-    plan: spec.what === "days" ? "days" : "week",
-    counts: {
-      dishes: COUNT_BOUNDS.dishes.start,
-      week: COUNT_BOUNDS.week.start,
-      days: COUNT_BOUNDS.days.start,
-      ...(spec.what !== "tonight" ? { [spec.what]: spec.count } : {}),
-    },
-    people: spec.people,
-    onHand: spec.onHand,
-    weeknight: spec.weeknight,
-    wishes: spec.wishes.map((wish, index) => ({
-      id: `you-${index + 1}`,
-      text: wish.text,
-      kind: wish.must ? "must" : "nice",
-      about: "other",
-      by: "you",
-    })),
-    kinds: [...spec.kinds],
-    gen,
-  };
-}
-
-/** The panel opened on `what` for the first time: My days' people. */
-export function freshChoices(
-  what: SuggestWhat,
-  people: number,
-  gen: number,
-): BuildChoices {
-  return choicesFrom({ ...startingSpec(people), what }, gen);
-}
-
-/** Which chip a choice sits under: Plan meals holds two. */
-export function buildGroup(what: SuggestWhat): "plan" | "online" | "tonight" {
-  return what === "week" || what === "days"
-    ? "plan"
-    : what === "dishes"
-      ? "online"
-      : "tonight";
-}
 
 /** The panel's name for each group (its eyebrow). */
 const GROUP_NAMES = {
@@ -107,6 +28,11 @@ const GROUP_NAMES = {
   online: "A few new dishes",
   tonight: "Tonight",
 } as const;
+
+/** The panel's name for a choice's group: its eyebrow, and what is said. */
+export function buildGroupName(what: SuggestWhat): string {
+  return GROUP_NAMES[buildGroup(what)];
+}
 
 /** Plan meals' two choices, each with what it reaches for (66b's notes). */
 const PLAN_WHATS: ReadonlyArray<{
@@ -281,21 +207,23 @@ function Kinds({
         className="flex flex-wrap gap-2"
         data-testid="curator-build-kinds"
       >
-        {fits.map((fit) => {
+        {fits.map((fit, index) => {
           const note = noteOf(fit);
+          /* By place: a kind's words have spaces, no use in an id. */
+          const noteId = `${id}-note-${index}`;
           return (
             <span key={fit.kind} className="inline-flex flex-col gap-0.5">
               <Pill
                 pressed={kinds.includes(fit.kind)}
                 off={fit.over}
                 onClick={() => onToggle(fit.kind)}
-                {...(note ? { describedBy: `${id}-${fit.kind}` } : {})}
+                {...(note ? { describedBy: noteId } : {})}
               >
                 {fit.kind}
               </Pill>
               {note && (
                 <span
-                  id={`${id}-${fit.kind}`}
+                  id={noteId}
                   className="px-1 text-xs text-muted-foreground"
                   data-testid="curator-build-kind-note"
                 >
@@ -404,18 +332,6 @@ export function BuildPanel({
         "flex min-w-0 flex-col gap-4 rounded-r-lg border-l-2 bg-muted/50 py-3 pr-3 pl-4 sm:pr-4",
         paused ? "border-dashed border-muted-foreground" : "border-primary",
       )}
-      /* The panel sits inside the ask's form: Enter on a choice (a
-       * checkbox, a radio) never submits the ask — only Start does. */
-      onKeyDown={(event) => {
-        const target = event.target;
-        if (
-          event.key === "Enter" &&
-          target instanceof HTMLInputElement &&
-          (target.type === "checkbox" || target.type === "radio")
-        ) {
-          event.preventDefault();
-        }
-      }}
     >
       <div className="flex items-center justify-between gap-2">
         <h2 id={headingId} className={eyebrow}>
@@ -542,7 +458,7 @@ export function BuildPanel({
             Meals: {meals.join(", ")}, from{" "}
             <Link
               href="/settings/my-days"
-              className="inline-flex min-h-6 items-center text-primary underline underline-offset-4"
+              className="inline-flex min-h-11 items-center text-primary underline underline-offset-4"
             >
               My days
             </Link>

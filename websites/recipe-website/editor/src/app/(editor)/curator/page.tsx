@@ -19,7 +19,10 @@ import {
 import { curationContextFor } from "recipe-editor/controller/apiContext";
 import { readShoppingLists } from "recipe-editor/controller/curation/shopping";
 import { readMyDays } from "recipe-editor/controller/agent/myDays";
-import { buildParam } from "recipe-editor/controller/agent/askComposer";
+import {
+  BUILD_OPENS,
+  buildParam,
+} from "recipe-editor/controller/agent/askComposer";
 import { recipeTagReads } from "recipe-website-common/controller/data/readRecipeTagIndex";
 import { tagTermReads } from "recipe-website-common/controller/data/readTagTerms";
 import { tonightCandidates } from "recipe-website-common/controller/homepageTonight";
@@ -62,7 +65,9 @@ function param(value: string | string[] | undefined): string | undefined {
  * moved here; `/suggest` redirects to `?build=plan`): `plan`, `online` or
  * `pantry`, the chip that opens it, or a choice by name (`week`, `days`,
  * `dishes`, `tonight`). With no ask handed, its choices write the box;
- * nothing runs until Start. The Ask step's empty box shows Tonight's ideas
+ * with one, it opens paused over it — unless the ask's `?intent=` is a
+ * kind the panel doesn't build, when `?build=` is ignored. Nothing runs
+ * until Start. The Ask step's empty box shows Tonight's ideas
  * (66b's, the homepage's old Tonight row), read here from tags.
  */
 export default async function CuratorPage({
@@ -95,8 +100,13 @@ export default async function CuratorPage({
     recipeTagReads.byTerm.read(),
     tagTermReads.tree.read(),
   ]);
-  const build = buildParam(param(query.build));
   const intent = param(query.intent);
+  const handed =
+    prompt && isAgentIntent(intent) && intent !== "any" ? intent : undefined;
+  /* A handed ask of a kind the panel doesn't build (Organize, say) is
+   * never put under Plan meals: its `?build=` is ignored. */
+  const build =
+    handed && !BUILD_OPENS[handed] ? undefined : buildParam(param(query.build));
   return (
     <PageMain>
       <PageSection maxWidth="none" grow className="mx-auto max-w-6xl">
@@ -104,9 +114,7 @@ export default async function CuratorPage({
           setup={withCostRanges(setup, runs)}
           {...(run ? { run } : {})}
           {...(prompt ? { prompt: prompt.slice(0, AGENT_PROMPT_MAX) } : {})}
-          {...(prompt && isAgentIntent(intent) && intent !== "any"
-            ? { promptIntent: intent }
-            : {})}
+          {...(handed ? { promptIntent: handed } : {})}
           {...(show === "waiting" || show === "review"
             ? { view: "waiting" as const }
             : {})}

@@ -24,18 +24,16 @@ import {
 import { planPreview } from "recipe-editor/controller/agent/planSteps";
 import {
   BUILD_OPENS,
-  composeAsk,
-  type AskSpec,
-  type SuggestWhat,
-} from "recipe-editor/controller/agent/askComposer";
-import {
-  BuildPanel,
   buildGroup,
   choicesFrom,
+  composeAsk,
   freshChoices,
   specOf,
+  type AskSpec,
   type BuildChoices,
-} from "./BuildPanel";
+  type SuggestWhat,
+} from "recipe-editor/controller/agent/askComposer";
+import { BuildPanel, buildGroupName } from "./BuildPanel";
 import { IntentName, IntentRow } from "./IntentRow";
 import { ModelChoice } from "./ModelChoice";
 import { PlanSteps } from "./PlanSteps";
@@ -274,10 +272,25 @@ function AskPanel({
           />
         }
         beforeSubmit={
-          <>
+          /* 66e: the panel and the model sit inside the ask's form, and a
+           * native checkbox or radio submits it on Enter: here only Start
+           * (or Ctrl+Enter in the box) does. */
+          <div
+            className="contents"
+            onKeyDown={(event) => {
+              const target = event.target;
+              if (
+                event.key === "Enter" &&
+                target instanceof HTMLInputElement &&
+                (target.type === "checkbox" || target.type === "radio")
+              ) {
+                event.preventDefault();
+              }
+            }}
+          >
             {build}
             <ModelChoice setup={setup} value={model} onChange={setModel} />
-          </>
+          </div>
         }
       >
         {newer && (
@@ -364,14 +377,18 @@ export function CuratorApp({
   shopping?: CuratorShopping;
 }) {
   const router = useRouter();
-  /* 66e: the Build it panel's choices; none, the panel is closed. The box
-   * is paused while it says other than they compose (typed over). With
-   * `?build=` and no ask handed, the choices write the box from the start. */
-  const [build, setBuild] = useState<BuildChoices | undefined>(() =>
+  /* 66e: the Build it panel's choices, kept while it is closed (× or
+   * another kind) so it opens again on them; `buildOpen`, whether it
+   * shows. The box is paused while it says other than they compose (typed
+   * over). With `?build=` and no ask handed, they write the box from the
+   * start. */
+  const [choices, setChoices] = useState<BuildChoices | undefined>(() =>
     buildWhat ? freshChoices(buildWhat, people, 0) : undefined,
   );
+  const [buildOpen, setBuildOpen] = useState(buildWhat !== undefined);
+  const build = buildOpen ? choices : undefined;
   const [draft, setDraft] = useState(
-    () => prompt ?? (build ? composeAsk(specOf(build)).prompt : ""),
+    () => prompt ?? (choices ? composeAsk(specOf(choices)).prompt : ""),
   );
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string>();
@@ -383,7 +400,7 @@ export function CuratorApp({
   );
   /* 51d (D1): the intent picked for the next ask; none, the guess (`auto`). */
   const [intent, setIntent] = useState<AgentIntent | undefined>(() =>
-    build && !prompt ? composeAsk(specOf(build)).intent : undefined,
+    choices && !prompt ? composeAsk(specOf(choices)).intent : undefined,
   );
   /* 66a review: the hand-off's guess (`?intent=`) is pressed only while
    * the ask is the one handed off; edited, the guess is the page's again. */
@@ -408,35 +425,59 @@ export function CuratorApp({
   const [buildGen, setBuildGen] = useState(1);
   /** "Use my choices again" set this typed ask aside, to go back to. */
   const [setAside, setSetAside] = useState<string | null>(null);
+  /** The open panel's ask; `lastComposed`, the choices' ask, open or not. */
   const composed = build ? composeAsk(specOf(build)) : undefined;
-  const buildPaused = composed !== undefined && draft !== composed.prompt;
+  const lastComposed = choices ? composeAsk(specOf(choices)) : undefined;
+  /** The box says `ask` — one test for paused, for writing and for Start. */
+  const says = (ask: { prompt: string } | undefined) =>
+    ask !== undefined && draft.trim() === ask.prompt;
+  const buildPaused = composed !== undefined && !says(composed);
   const nextGen = () => {
     setBuildGen((n) => n + 1);
     return buildGen + 1;
   };
   /** The panel's choices changed: they write the box unless it's paused. */
   const applyBuild = (next: BuildChoices) => {
-    setBuild(next);
-    if (composed && draft === composed.prompt) {
+    setChoices(next);
+    if (says(composed)) {
       const now = composeAsk(specOf(next));
       setDraft(now.prompt);
       setIntent(now.intent);
     }
   };
-  /** Open the panel on `what` (from a chip), keeping what it had. */
+  /**
+   * Open the panel on `what` (a chip, or `?build=`), on the choices it had
+   * — open now, or closed by × or another kind — else fresh ones.
+   */
   const openBuild = (opens: SuggestWhat) => {
     /* Plan meals opens on its last choice (a week, or whole days). */
-    const what = build && opens === "week" ? build.plan : opens;
-    const next = build
-      ? { ...build, what, ...(what === "tonight" ? { onHand: true } : {}) }
+    const what = choices && opens === "week" ? choices.plan : opens;
+    const next = choices
+      ? { ...choices, what, ...(what === "tonight" ? { onHand: true } : {}) }
       : freshChoices(what, people, nextGen());
     const now = composeAsk(specOf(next));
-    setBuild(next);
+    setChoices(next);
+    setBuildOpen(true);
     setSetAside(null);
-    /* An empty box, or one the choices wrote: they write it. Typed over,
-     * the panel opens paused, the person's text kept. */
-    if (draft.trim() === "" || (composed && draft === composed.prompt)) {
-      setDraft(now.prompt);
+    /* An empty box, or one the choices wrote (open or closed since): they
+     * write it. Typed over, the panel opens paused, the person's text kept. */
+    if (draft.trim() === "" || says(lastComposed)) setDraft(now.prompt);
+    return now;
+  };
+  /**
+   * Close the panel, keeping its choices; and take `?build=` off the
+   * address, so the Suggestions link (the same address) opens it again.
+   */
+  const closeBuild = () => {
+    setBuildOpen(false);
+    setSetAside(null);
+    if (buildWhat) {
+      const params = new URLSearchParams(window.location.search);
+      params.delete("build");
+      const query = params.toString();
+      router.replace(query ? `/curator?${query}` : "/curator", {
+        scroll: false,
+      });
     }
   };
   /** 66e: a chip pressed — Plan meals, Find online, What's on hand open it. */
@@ -454,18 +495,22 @@ export function CuratorApp({
     } else if (next === "mine" && build?.what === "tonight") {
       /* Tonight from my recipes: the same panel, a search of mine. */
       if (build.onHand) applyBuild({ ...build, onHand: false });
-    } else {
-      setBuild(undefined);
-      setSetAside(null);
+    } else if (build) {
+      closeBuild();
     }
     setIntent(next);
   };
   /** 66e: "Change and run again" — a run's choices, set back exactly. */
-  const rebuild = (spec: AskSpec, runModel?: CuratorModelOption["id"]) => {
-    const choices = choicesFrom(spec, nextGen());
+  const rebuild = (
+    spec: AskSpec,
+    runModel?: CuratorModelOption["id"],
+    runNewerWebTools?: boolean,
+  ) => {
     const now = composeAsk(spec);
-    setBuild(choices);
+    setChoices(choicesFrom(spec, nextGen()));
+    setBuildOpen(true);
     setSetAside(null);
+    setNewerWebTools(runNewerWebTools === true);
     setDraft(now.prompt);
     setIntent(now.intent);
     setHanded(undefined);
@@ -484,22 +529,17 @@ export function CuratorApp({
       setDraft(prompt);
       setIntent(undefined);
       setHanded(promptIntent ? { prompt, intent: promptIntent } : undefined);
-      setBuild(undefined);
+      setBuildOpen(false);
       setSetAside(null);
     }
   }
-  /* 66e: a new `?build=` on this very page opens the panel on it. */
+  /* 66e: a new `?build=` on this very page opens the panel on it, by the
+   * chip's rule: the box is rewritten when it is empty or says the
+   * choices' ask, and the kind is pressed as the chip would press it. */
   const [seenBuild, setSeenBuild] = useState(buildWhat);
   if (buildWhat !== seenBuild) {
     setSeenBuild(buildWhat);
-    if (buildWhat) {
-      const next = freshChoices(buildWhat, people, nextGen());
-      const now = composeAsk(specOf(next));
-      setBuild(next);
-      setSetAside(null);
-      setIntent(now.intent);
-      if (draft.trim() === "") setDraft(now.prompt);
-    }
+    if (buildWhat) setIntent(openBuild(buildWhat).intent);
   }
 
   const poll = useAgentRun(run, { carryFrom });
@@ -537,10 +577,7 @@ export function CuratorApp({
       /* 66e: the panel's choices go with the run only when they wrote
        * exactly this ask, as this kind: "Change and run again" sets them
        * back. Typed over, the ask is the person's own. */
-      ...(build &&
-      composed &&
-      draft.trim() === composed.prompt &&
-      picked === composed.intent
+      ...(build && composed && says(composed) && picked === composed.intent
         ? { built: specOf(build) }
         : {}),
     });
@@ -551,7 +588,7 @@ export function CuratorApp({
     }
     setDraft("");
     setIntent(undefined);
-    setBuild(undefined);
+    setBuildOpen(false);
     setSetAside(null);
     setFocusFor({ id: answer.job, where: "heading" });
     router.push(`/curator?run=${answer.job}`);
@@ -733,6 +770,16 @@ export function CuratorApp({
               uses — and holds every change for you to approve.
             </p>
             <StageStrip stages={ASK_STAGES} label="How a run goes" />
+            {/* 66e: the panel opening (or turning to another kind) is said. */}
+            <p
+              className="sr-only"
+              aria-live="polite"
+              data-testid="curator-build-said"
+            >
+              {build
+                ? `Build it: ${buildGroupName(build.what)}, under the box.`
+                : ""}
+            </p>
             <AskPanel
               setup={setup}
               draft={draft}
@@ -754,8 +801,7 @@ export function CuratorApp({
               onUseGuess={() => {
                 setIntent(undefined);
                 setHanded(undefined);
-                setBuild(undefined);
-                setSetAside(null);
+                if (build) closeBuild();
               }}
               {...(build
                 ? {
@@ -778,8 +824,7 @@ export function CuratorApp({
                           setSetAside(null);
                         }}
                         onClose={() => {
-                          setBuild(undefined);
-                          setSetAside(null);
+                          closeBuild();
                           inputRef.current?.focus();
                         }}
                       />

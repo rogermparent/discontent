@@ -20,7 +20,10 @@ import {
   BUILD_WISHES_MAX,
   buildParam,
   checkBuilt,
+  choicesFrom,
+  freshChoices,
   intentFor,
+  specOf,
   startingSpec,
   wishReads,
   wishWords,
@@ -397,5 +400,47 @@ describe("the choices kept with a run (66e)", () => {
     for (const other of [undefined, "", "mine", "any", "toString", "x"]) {
       expect(buildParam(other)).toBeUndefined();
     }
+  });
+});
+
+describe("the panel's choices and a run's `built` (66e review)", () => {
+  /* Each of the four choices, with everything it shows set off its
+   * defaults: Tonight from what's on hand, a few dishes with wishes (one a
+   * Must) and weeknight, a week of dinners with kinds, whole days. */
+  const specs: AskSpec[] = [
+    spec({ what: "tonight", count: 1, onHand: true }),
+    spec({
+      what: "dishes",
+      count: 5,
+      weeknight: true,
+      wishes: [
+        { text: "white beans", must: true },
+        { text: "a crisp topping", must: false },
+      ],
+    }),
+    spec({ what: "week", count: 6, people: 3, kinds: ["fish twice"] }),
+    spec({ what: "days", count: 4, people: 2, kinds: ["lots of greens"] }),
+  ];
+
+  it.each(specs.map((one) => [one.what, one] as const))(
+    "%s: the panel's choices from a run's spec give that spec back, through JSON",
+    (_what, one) => {
+      const sent = specOf(choicesFrom(one, 7));
+      expect(sent).toEqual(one);
+      const back = checkBuilt(JSON.parse(JSON.stringify(sent)));
+      expect(back).toEqual(one);
+      const again = choicesFrom(back!, 7);
+      expect(again).toEqual(choicesFrom(one, 7));
+      expect(composeAsk(specOf(again))).toEqual(composeAsk(one));
+    },
+  );
+
+  it("keeps each choice's own count while another is shown, and Plan meals' last pick", () => {
+    const days = choicesFrom(specs[3]!, 1);
+    expect(days.plan).toBe("days");
+    const dishes = specOf({ ...days, what: "dishes" });
+    expect(dishes.count).toBe(COUNT_BOUNDS.dishes.start);
+    expect(specOf({ ...days, what: "days" }).count).toBe(4);
+    expect(specOf(freshChoices("tonight", 2, 0)).count).toBe(1);
   });
 });

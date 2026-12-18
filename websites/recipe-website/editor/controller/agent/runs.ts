@@ -70,7 +70,7 @@ import { onlineChain } from "./intents/onlineFollow";
 import { planChain } from "./intents/planChain";
 import { followsPlanAsk } from "./intents/planFollowRead";
 import { checkWishes, type Wish } from "./wishes";
-import { checkBuilt, type AskSpec } from "./askComposer";
+import { checkBuilt, composeAsk, intentFor, type AskSpec } from "./askComposer";
 import { webSearchConfigured } from "./tools/webSearch";
 import { readClaudeSearch } from "./searchSetting";
 
@@ -382,6 +382,14 @@ export async function startAgentRun(
     if (!built) {
       throw new UsageError(
         "built is the Build it panel's choices: what, count, people, onHand, weeknight, wishes and kinds, each in its bounds.",
+      );
+    }
+    /* Kept only as what wrote this very ask, as this kind: "Change and
+     * run again" sets them back, so they must say what the run asked. */
+    const own = composeAsk(built);
+    if (own.prompt !== prompt.trim() || intentFor(built) !== input.intent) {
+      throw new UsageError(
+        `built goes with the ask it composes: prompt "${own.prompt}" and intent "${intentFor(built)}".`,
       );
     }
   }

@@ -540,11 +540,15 @@ export function RunView({
 }: {
   /**
    * 66e: "Change and run again" — the Ask step with the Build it panel set
-   * to this run's own choices (`spec.built`) and, where it can, its model.
-   * Nothing runs until Start. Shown only on a finished plan or online run
-   * that was built in the panel.
+   * to this run's own choices (`spec.built`) and, where it can, its model
+   * and its "Use newer web tools". Nothing runs until Start. Shown only on
+   * a finished plan or online run that was built in the panel.
    */
-  onRebuild?: (built: AskSpec, model?: CuratorModelOption["id"]) => void;
+  onRebuild?: (
+    built: AskSpec,
+    model?: CuratorModelOption["id"],
+    newerWebTools?: boolean,
+  ) => void;
   id: string;
   /** Where focus goes when this run opens (a run or follow-up just started here). */
   focusOnOpen?: "heading" | "status";
@@ -882,7 +886,7 @@ export function RunView({
   /* 66e: the panel's choices this run was started with, read back exactly
    * (never from its words): a plan's or an online search's, once it ended. */
   const runSpec = meta?.spec as
-    { built?: unknown; model?: unknown } | undefined;
+    { built?: unknown; model?: unknown; newerWebTools?: unknown } | undefined;
   const built = checkBuilt(runSpec?.built);
   const rebuildShown =
     ended &&
@@ -1312,7 +1316,13 @@ export function RunView({
                 variant="outline"
                 className="min-h-11"
                 aria-describedby={rebuildHintId}
-                onClick={() => onRebuild?.(built, builtModel)}
+                onClick={() =>
+                  onRebuild?.(
+                    built,
+                    builtModel,
+                    runSpec?.newerWebTools === true,
+                  )
+                }
               >
                 Change and run again
               </Button>

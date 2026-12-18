@@ -91,6 +91,7 @@ const PROPOSED_WORDS: Readonly<
  */
 function ChipForm({
   nested,
+  label,
   onSave,
   onKeyDown,
   className,
@@ -98,6 +99,8 @@ function ChipForm({
   children,
 }: {
   nested: boolean;
+  /** The group's name, said on entering it (a form has its field's). */
+  label: string;
   onSave: () => void;
   onKeyDown: (event: KeyboardEvent) => void;
   className: string;
@@ -122,6 +125,7 @@ function ChipForm({
   return (
     <div
       role="group"
+      aria-label={label}
       className={className}
       data-testid={testId}
       onKeyDown={(event) => {
@@ -436,6 +440,7 @@ export function WishChips({
                 {editing === wish.id ? (
                   <ChipForm
                     nested={building}
+                    label={`Edit “${wish.text}”`}
                     className="flex min-w-0 flex-wrap items-center gap-1.5"
                     onSave={() => saveEdit(wish.id)}
                     onKeyDown={(event) => escape(event, () => endEdit(wish.id))}
@@ -562,7 +567,7 @@ export function WishChips({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="min-h-11 px-2 text-xs"
+                        className="min-h-11 min-w-11 px-2 text-xs"
                         aria-label={`Edit “${wish.text}”`}
                         onClick={() => startEdit(wish)}
                       >
@@ -575,7 +580,7 @@ export function WishChips({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="min-h-11 px-2 text-xs"
+                        className="min-h-11 min-w-11 px-2 text-xs"
                         aria-label={`${proposed.undo}: “${wish.state === "proposed-change" && wish.was ? wish.was : wish.text}”`}
                         onClick={() => undo(wish)}
                       >
@@ -587,7 +592,7 @@ export function WishChips({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="min-h-11 px-2 text-xs"
+                        className="min-h-11 min-w-11 px-2 text-xs"
                         aria-label={`Remove “${wish.text}”`}
                         onClick={() => remove(wish.id)}
                       >
@@ -604,6 +609,7 @@ export function WishChips({
       {adding ? (
         <ChipForm
           nested={building}
+          label="Add a wish"
           testId="curator-wish-add"
           onSave={saveAdd}
           onKeyDown={(event) => escape(event, closeAdd)}

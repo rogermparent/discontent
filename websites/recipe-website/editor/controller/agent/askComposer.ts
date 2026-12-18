@@ -41,7 +41,7 @@
  */
 
 import { readPlanKind } from "recipe-website-common/util/planKinds";
-import { boundInAsk } from "./wishes";
+import { boundInAsk, type Wish } from "./wishes";
 
 /** What the person wants suggested. */
 export const SUGGEST_WHATS = ["tonight", "dishes", "week", "days"] as const;
@@ -372,4 +372,85 @@ export function checkBuilt(value: unknown): AskSpec | undefined {
     wishes,
     kinds,
   };
+}
+
+/**
+ * The Build it panel's choices (66e), kept beside the composer so a run's
+ * `built` and the panel round-trip in one place: the composer's `AskSpec`, with each
+ * choice's own count kept while another is shown (as 66b's page did), and
+ * the wishes as the chips hold them. `gen` changes when the choices are set
+ * from outside (opened, or "Change and run again"), so the chips start
+ * over from them.
+ */
+export interface BuildChoices {
+  what: SuggestWhat;
+  /** Plan meals' last choice, for the chip to open on again. */
+  plan: "week" | "days";
+  counts: Record<Exclude<SuggestWhat, "tonight">, number>;
+  people: number;
+  onHand: boolean;
+  weeknight: boolean;
+  wishes: Wish[];
+  kinds: string[];
+  gen: number;
+}
+
+/** The composer's spec of the panel's choices. */
+export function specOf(choices: BuildChoices): AskSpec {
+  return {
+    what: choices.what,
+    count: choices.what === "tonight" ? 1 : choices.counts[choices.what],
+    people: choices.people,
+    onHand: choices.onHand,
+    weeknight: choices.weeknight,
+    wishes: choices.wishes.map((wish) => ({
+      text: wish.text,
+      must: wish.kind === "must",
+    })),
+    kinds: choices.kinds,
+  };
+}
+
+/** The panel's choices from a spec: a fresh one, or a run's (`built`). */
+export function choicesFrom(spec: AskSpec, gen: number): BuildChoices {
+  return {
+    what: spec.what,
+    plan: spec.what === "days" ? "days" : "week",
+    counts: {
+      dishes: COUNT_BOUNDS.dishes.start,
+      week: COUNT_BOUNDS.week.start,
+      days: COUNT_BOUNDS.days.start,
+      ...(spec.what !== "tonight" ? { [spec.what]: spec.count } : {}),
+    },
+    people: spec.people,
+    onHand: spec.onHand,
+    weeknight: spec.weeknight,
+    wishes: spec.wishes.map((wish, index) => ({
+      id: `you-${index + 1}`,
+      text: wish.text,
+      kind: wish.must ? "must" : "nice",
+      about: "other",
+      by: "you",
+    })),
+    kinds: [...spec.kinds],
+    gen,
+  };
+}
+
+/** The panel opened on `what` for the first time: My days' people. */
+export function freshChoices(
+  what: SuggestWhat,
+  people: number,
+  gen: number,
+): BuildChoices {
+  return choicesFrom({ ...startingSpec(people), what }, gen);
+}
+
+/** Which chip a choice sits under: Plan meals holds two. */
+export function buildGroup(what: SuggestWhat): "plan" | "online" | "tonight" {
+  return what === "week" || what === "days"
+    ? "plan"
+    : what === "dishes"
+      ? "online"
+      : "tonight";
 }

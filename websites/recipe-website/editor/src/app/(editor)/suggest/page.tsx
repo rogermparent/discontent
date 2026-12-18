@@ -8,8 +8,10 @@ export const dynamic = "force-dynamic";
  * 66e (Roger: "seamlessly linking the two"): a redirect to
  * `/curator?build=plan`, 66b's opening choice (a week of dinners). Any
  * query comes along as it is — the hand-off's `?prompt`, `?ask` and
- * `?intent` keep their meaning there — and its own `build` wins. The
- * curator's rule (sign-in, a model set up) is the curator page's.
+ * `?intent` keep their meaning there — and its own `build` wins. With an
+ * ask handed (`?prompt` or `?ask`), no `build=plan` is added: the ask is
+ * the person's, not Plan meals'. The curator's rule (sign-in, a model set
+ * up) is the curator page's.
  */
 export default async function SuggestPage({
   searchParams,
@@ -17,5 +19,8 @@ export default async function SuggestPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const query = await searchParams;
-  redirect(withQuery("/curator", { build: "plan", ...query }));
+  const handed = query.prompt !== undefined || query.ask !== undefined;
+  redirect(
+    withQuery("/curator", { ...(handed ? {} : { build: "plan" }), ...query }),
+  );
 }

@@ -42,6 +42,10 @@ import {
   startAgentRun,
 } from "../websites/recipe-website/editor/controller/agent/runs";
 import { processIdentity } from "@discontent/cms/git/fileLock";
+import {
+  composeAsk,
+  type AskSpec,
+} from "../websites/recipe-website/editor/controller/agent/askComposer";
 import type { AgentJobResult } from "../websites/recipe-website/editor/controller/agent/job";
 import {
   readTranscript,
@@ -532,11 +536,17 @@ describe("the agent job kind", () => {
       wishes: [],
       kinds: ["fish twice"],
     };
-    const first = await startAgentRun(ctx, {
+    const ask = composeAsk(built as AskSpec);
+    expect(ask).toEqual({
       prompt: "Plan 4 dinners this week for 2, fish twice",
+      intent: "plan",
+    });
+    const first = await startAgentRun(ctx, {
+      prompt: ` ${ask.prompt} `,
+      intent: "plan",
       built: { ...built, stray: true },
     });
-    await first.done;
+    await first.done.catch(() => undefined);
     /* The panel's own fields, exactly: nothing parsed from the words. */
     expect((await readJobMeta(dir, first.job))?.spec).toMatchObject({ built });
     expect(
@@ -548,6 +558,21 @@ describe("the agent job kind", () => {
         built: { ...built, count: 40 },
       }),
     ).rejects.toThrow(/built is the Build it panel's choices/);
+    /* Kept only with the ask it composes, as its kind: never beside
+     * other words, or under another kind. */
+    await expect(
+      startAgentRun(ctx, {
+        prompt: `${ask.prompt}, and a soup`,
+        intent: "plan",
+        built,
+      }),
+    ).rejects.toThrow(/built goes with the ask it composes/);
+    await expect(
+      startAgentRun(ctx, { prompt: ask.prompt, intent: "online", built }),
+    ).rejects.toThrow(/built goes with the ask it composes/);
+    await expect(
+      startAgentRun(ctx, { prompt: ask.prompt, built }),
+    ).rejects.toThrow(/built goes with the ask it composes/);
     await expect(
       startAgentRun(ctx, {
         prompt: "two more",
