@@ -33,8 +33,15 @@ test.describe("Reduced motion", () => {
     await expect(
       page.getByRole("button", { name: "Sign In", exact: true }),
     ).toBeVisible();
-    const normal = await signInTransitionSeconds(page);
-    expect(normal).toBeGreaterThan(0.01);
+    /*
+     * 66t2: polled. When the colour mode is applied after hydration,
+     * next-themes' `disableTransitionOnChange` sets `transition: none` on
+     * everything for a frame, and `next start` hydrates fast enough for a
+     * read to land in it (0 s, once in CI).
+     */
+    await expect
+      .poll(() => signInTransitionSeconds(page))
+      .toBeGreaterThan(0.01);
 
     // Under prefers-reduced-motion the global guard collapses it to ~0.01ms.
     await page.emulateMedia({ reducedMotion: "reduce" });
