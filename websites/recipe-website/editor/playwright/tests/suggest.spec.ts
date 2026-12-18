@@ -146,11 +146,21 @@ test.describe("Suggestions (66b)", () => {
     await expect(
       page.getByLabel("What should the curator do?", { exact: true }),
     ).toHaveValue("Plan 4 dinners this week for 2, fish twice");
-    /* Its intent picked: Plan meals, pressed. */
-    await expect(
-      page.getByTestId("curator-intents").locator('[data-intent="plan"]'),
-    ).toHaveAttribute("aria-pressed", "true");
+    /* Its intent picked: Plan meals, pressed — and nothing run (66c: a
+     * hand-off only fills in). */
+    const plan = page
+      .getByTestId("curator-intents")
+      .locator('[data-intent="plan"]');
+    await expect(plan).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("curator-run")).toHaveCount(0);
+    /* Edited, the ask is no longer the one handed off: the pick lets go
+     * and the guess is the page's again (66a's review, kept in 66c). */
+    const prompt = page.getByLabel("What should the curator do?", {
+      exact: true,
+    });
+    await expectHydrated(prompt);
+    await prompt.fill("tag my soups as winter");
+    await expect(plan).toHaveAttribute("aria-pressed", "false");
   });
 
   test("a few new dishes with wishes, and an ask typed over", async ({
