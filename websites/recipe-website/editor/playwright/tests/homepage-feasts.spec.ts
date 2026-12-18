@@ -5,16 +5,20 @@ import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
 
 /*
- * 48e: the homepage's canvas B — Tonight, the next holiday as its menu by
- * course, Then (a holiday's plan) and New in the collection by batch and
- * cuisine — as a reader and as an editor.
+ * 48e: the homepage's canvas B — the next holiday as its menu by course,
+ * Then (a holiday's plans) and New in the collection by batch and cuisine —
+ * as a reader and as an editor. 66a: no Tonight; each holiday lists its
+ * plans of the latest year, and a plan with a date set is its own entry in
+ * date order among the holidays.
  *
  * `drinks-bar` plus, through the API (`withFeast`): a `course` root (Mains,
  * Sides, Breads, Desserts — Hand Pies is already a dessert), Thanksgiving
  * under `holidays` with a description naming its classics, its menu (a
  * roast turkey, cornbread stuffing, a pumpkin pie and the newer pie bars,
- * honey rolls, mulled cider), a quick Korean stir fry for tonight, warm
- * drinks under `drink`, and a "Christmas Baking" plan tagged `christmas`.
+ * honey rolls, mulled cider), a quick Korean stir fry, warm drinks under
+ * `drink`, a "Christmas Baking" plan tagged `christmas` from November 2025
+ * (last year: "Plan from 2025"), and "Cookie Swap Prep", dated 5 December
+ * 2026 and filed under no holiday (between Thanksgiving and Christmas).
  *
  * The browser's clock is Monday 9 November 2026, noon (the canvas's day):
  * Halloween is past, Thanksgiving in 17 days, Christmas in 46.
@@ -103,9 +107,22 @@ async function withFeast(
       slug: "christmas-baking",
       tags: ["christmas"],
       items: ["pie-bars", "honey-rolls"],
+      /* Last year's, at noon: a stamp-like time, in 2025. */
+      date: Date.UTC(2025, 10, 1, 12),
     },
   });
   expect(plan.status()).toBe(201);
+  /* A day set, as the curator writes one: midnight UTC. */
+  const dated = await request.post("/api/groups", {
+    headers,
+    data: {
+      name: "Cookie Swap Prep",
+      slug: "cookie-swap-prep",
+      items: ["pie-bars"],
+      date: "2026-12-05",
+    },
+  });
+  expect(dated.status()).toBe(201);
 }
 
 const nextUp = (page: Page) => page.getByTestId("next-feast");
@@ -113,8 +130,7 @@ const course = (page: Page, slug: string) =>
   nextUp(page).locator(`[data-testid="feast-course"][data-course="${slug}"]`);
 const then = (page: Page) =>
   page.getByRole("region", { name: "Then", exact: true });
-const tonight = (page: Page) =>
-  page.getByRole("region", { name: "Tonight", exact: true });
+const datedPlan = (page: Page) => page.getByTestId("dated-plan");
 
 /** The browser's day has taken over: the countdown is up. */
 async function counted(page: Page) {
@@ -124,14 +140,14 @@ async function counted(page: Page) {
   );
 }
 
-test.describe("Homepage — tonight and the next feast", () => {
+test.describe("Homepage — the next feast and the plans", () => {
   test.beforeEach(async ({ page, request, resetData, createApiToken }) => {
     await resetData("drinks-bar");
     await withFeast(request, await createApiToken());
     await page.clock.setFixedTime(NOV_9);
   });
 
-  test("a reader: tonight's dinner and drink, Thanksgiving by course, Christmas's plan", async ({
+  test("a reader: Thanksgiving by course, a dated plan, then Christmas's plan from 2025", async ({
     page,
   }) => {
     await page.goto("/");
@@ -141,22 +157,12 @@ test.describe("Homepage — tonight and the next feast", () => {
       "· 17 days to Thanksgiving",
     );
 
-    /* Tonight: the one quick main, the Make tile, and — Thanksgiving is
-     * within 60 days and has a warm drink — something warm. */
-    const quick = tonight(page).getByTestId("tonight-quick");
-    await expect(quick.getByRole("listitem")).toHaveCount(1);
-    await expect(quick).toContainText("Weeknight Stir Fry");
-    await expect(quick).toContainText("20 m · Korean");
+    /* 66a: no Tonight, no Make tile — the band goes straight to the
+     * holidays. */
     await expect(
-      tonight(page).getByRole("link", { name: "All 1 quick main" }),
-    ).toHaveAttribute("href", "/search?q=tag%3Aquick%20tag%3Amain");
-    await expect(tonight(page).getByTestId("make-tile")).toBeVisible();
-    await expect(tonight(page).getByTestId("tonight-warm")).toContainText(
-      "Mulled Cider",
-    );
-    await expect(
-      tonight(page).getByRole("link", { name: "All 1 warm drink" }),
-    ).toHaveAttribute("href", "/search?q=tag%3Awarm-drinks");
+      page.getByRole("region", { name: "Tonight", exact: true }),
+    ).toHaveCount(0);
+    await expect(page.getByTestId("make-tile")).toHaveCount(0);
 
     /* Next up: Thanksgiving's menu by course, each led by its classic —
      * the turkey, the stuffing and the pie, not the newest imports. */
@@ -182,24 +188,51 @@ test.describe("Homepage — tonight and the next feast", () => {
     /* Planning is the editor's. */
     await expect(page.getByTestId("feast-plan-prompt")).toHaveCount(0);
 
-    /* Then: Christmas, with its plan; the plan isn't "On the plan" again. */
+    /* Then, in date order: the dated plan (5 December), then Christmas. */
+    await expect(
+      page
+        .locator(
+          '[data-testid="next-feast"], [data-testid="dated-plan"], [data-testid="then-feast"]',
+        )
+        .evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute("data-testid")),
+        ),
+    ).resolves.toEqual(["next-feast", "dated-plan", "then-feast"]);
+    await expect(datedPlan(page)).toHaveCount(1);
+    await expect(datedPlan(page)).toContainText("Plan");
+    await expect(
+      datedPlan(page).getByRole("link", { name: "Cookie Swap Prep" }),
+    ).toHaveAttribute("href", "/group/cookie-swap-prep");
+    await expect(datedPlan(page).getByTestId("plan-countdown")).toHaveText(
+      "in 26 days",
+    );
+    await expect(
+      datedPlan(page).locator('time[datetime="2026-12-05"]'),
+    ).toHaveText("Sat 5 Dec");
+    await expect(datedPlan(page)).toContainText("1 recipe");
+
+    /* Christmas with its plan of the latest year, 2025's; the plan isn't
+     * "On the plan" again. */
     const christmas = then(page).getByTestId("then-feast");
     await expect(christmas).toHaveCount(1);
     await expect(christmas).toContainText("Christmas");
     await expect(christmas.getByTestId("then-countdown")).toHaveText(
       "in 46 days",
     );
-    await expect(christmas).toContainText(
-      "On the plan: Christmas Baking · 2 recipes",
+    await expect(christmas.getByTestId("feast-plans")).toContainText(
+      "Plan from 2025",
     );
+    await expect(christmas.getByTestId("feast-plan")).toHaveText(
+      /Christmas Baking\s*· 2 recipes$/,
+    );
+    await expect(
+      christmas.getByRole("link", { name: /^Christmas Baking/ }),
+    ).toHaveAttribute("href", "/group/christmas-baking");
     await expect(
       christmas
         .getByRole("list", { name: "On Christmas Baking" })
         .getByRole("link"),
     ).toHaveCount(2);
-    await expect(
-      christmas.getByRole("link", { name: "Open the plan" }),
-    ).toHaveAttribute("href", "/group/christmas-baking");
     await expect(
       christmas.getByRole("link", { name: "Put it on the shopping list" }),
     ).toHaveCount(0);
@@ -230,16 +263,12 @@ test.describe("Homepage — tonight and the next feast", () => {
     await expect(page.getByTestId("home-ask-switch")).toHaveCount(0);
   });
 
-  test("a recipe shows once: tonight's dinner and a course's lead nowhere else", async ({
+  test("a recipe shows once: a course's lead nowhere else", async ({
     page,
   }) => {
     await page.goto("/");
     await counted(page);
-    /* The stir fry is tonight's; no section below shows it again. */
     const main = page.getByRole("main");
-    await expect(
-      main.getByRole("link", { name: /^Weeknight Stir Fry/ }),
-    ).toHaveCount(1);
     /* The turkey leads Mains ("Mains · 1 Roast Turkey") and is in no other
      * section. */
     await expect(main.getByRole("link", { name: /Roast Turkey/ })).toHaveCount(
@@ -302,7 +331,7 @@ test.describe("Homepage — tonight and the next feast", () => {
     });
   }
 
-  test("fits a phone, its holiday links ≥ 24 px", async ({ page }) => {
+  test("fits a phone, its holiday and plan links ≥ 24 px", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await counted(page);
@@ -318,7 +347,7 @@ test.describe("Homepage — tonight and the next feast", () => {
     ).toBeVisible();
     const boxes = await page
       .locator(
-        '[data-testid="next-feast"], [data-testid="then-feast"], [data-testid="tonight-quick"]',
+        '[data-testid="next-feast"], [data-testid="dated-plan"], [data-testid="then-feast"]',
       )
       .getByRole("link")
       .evaluateAll((links) =>

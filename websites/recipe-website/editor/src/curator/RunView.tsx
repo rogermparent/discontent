@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ChevronDown, Cloud } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
@@ -56,6 +55,7 @@ import {
 } from "recipe-editor/controller/jobs/timeline";
 import type { JobRecord } from "recipe-editor/controller/jobs/views";
 import { requestCancel } from "@/jobs/useJobPoll";
+import { refreshWaitingCount } from "@/pwa/waitingCount";
 import { conversationUrls } from "recipe-editor/controller/agent/nearMiss";
 import { ChangesCard } from "./ChangesCard";
 import { CuratorMarkdown } from "./CuratorMarkdown";
@@ -253,19 +253,13 @@ function SegmentResult({
           imported: importedUrls(conversation),
         })
       : [];
-  const empty =
-    first &&
-    !rest &&
-    headsUps.length === 0 &&
-    found.length === 0 &&
-    !segment.ask.pickUp;
+  /* The first ask is the title (its pick-up note is a follow-up's): with
+   * nothing back yet it has no item at all. */
+  if (first && !rest && headsUps.length === 0 && found.length === 0) {
+    return null;
+  }
   return (
-    /* The first ask is the title; with nothing back yet it shows nothing. */
-    <li
-      hidden={empty}
-      className="flex min-w-0 flex-col gap-4"
-      data-testid="curator-segment"
-    >
+    <li className="flex min-w-0 flex-col gap-4" data-testid="curator-segment">
       {!first && segment.ask.pickUp && (
         /* 62i: the same ask again, picked up on Claude after a full GPU. */
         <p
@@ -583,7 +577,6 @@ export function RunView({
   /** This editor's Claude, for the button's line (its name and cap). */
   claude?: CuratorModelOption;
 }) {
-  const router = useRouter();
   /* 62i review: a failed "Continue with Claude" click's alert, describing the button. */
   const continueErrorId = useId();
   const resultsId = useId();
@@ -602,8 +595,7 @@ export function RunView({
   const origin = hydrated ? window.location.origin : undefined;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const statusRef = useRef<HTMLParagraphElement>(null);
-  const logRef = useRef<HTMLDivElement>(null);
-  const resultsRef = useRef<HTMLParagraphElement>(null);
+  const resultsRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (focusOnOpen === "heading") headingRef.current?.focus();
@@ -774,12 +766,22 @@ export function RunView({
       !active ||
       active === document.body ||
       active === headingRef.current ||
-      active === statusRef.current ||
-      logRef.current?.contains(active)
+      active === statusRef.current
     ) {
       resultsRef.current?.focus();
     }
   }, [id, loaded, live, ended, focusOnOpen]);
+
+  /* 66c review: a run that ends holding changes moves the bar's "Waiting
+   * on you (N)" — read the count again, once per run. */
+  const counted = useRef<string>(undefined);
+  useEffect(() => {
+    if (!ended || !shownHere || heldCount === 0 || counted.current === id) {
+      return;
+    }
+    counted.current = id;
+    void refreshWaitingCount({ force: true });
+  }, [ended, shownHere, heldCount, id]);
 
   const stop = async () => {
     setStopping(true);
@@ -866,8 +868,6 @@ export function RunView({
   const onReviewed = (next: CuratorReview) => {
     reviewState.set(next);
     setSavedTimes((count) => count + 1);
-    /* The runs list (server-rendered) now says Saved, not Review. */
-    router.refresh();
   };
   /* 51d review 3: a run that held nothing has no review to wait for; one
    * that didn't hold at all (the CLI's) wrote what its cards show. */
@@ -939,11 +939,13 @@ export function RunView({
     ? steps.filter((step) => step.state === "done" || step.state === "skipped")
         .length
     : 0;
-  const progress = steps
-    ? live
-      ? `step ${Math.min(steps.length, stepsDone + 1)} of ${steps.length}`
-      : `${steps.length} ${steps.length === 1 ? "step" : "steps"}`
-    : `${conversation.toolCalls} ${conversation.toolCalls === 1 ? "tool call" : "tool calls"}`;
+  const progress = linesRun
+    ? `${runIntent?.asks ?? 0} ${runIntent?.asks === 1 ? "ask" : "asks"}, one per line`
+    : steps
+      ? live
+        ? `step ${Math.min(steps.length, stepsDone + 1)} of ${steps.length}`
+        : `${steps.length} ${steps.length === 1 ? "step" : "steps"}`
+      : `${conversation.toolCalls} ${conversation.toolCalls === 1 ? "tool call" : "tool calls"}`;
   const facts = loaded
     ? [
         progress,
@@ -981,6 +983,8 @@ export function RunView({
     !continueShown &&
     !(panelReview && panelReview.calls.length > 0) &&
     !(changes && changesToShow(changes)) &&
+    /* Held changes whose review isn't read yet aren't "nothing". */
+    (heldCount === 0 || review !== undefined) &&
     !segments.some(
       (segment, index) => index > 0 || segmentAnswer(segment).trim() !== "",
     );
@@ -1042,7 +1046,7 @@ export function RunView({
         data-testid="curator-suggestions"
         className="flex min-w-0 flex-col gap-5"
       >
-        <p
+        <h3
           id={resultsId}
           ref={resultsRef}
           tabIndex={-1}
@@ -1050,7 +1054,7 @@ export function RunView({
           className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground"
         >
           {live ? "What it suggests, once it ends" : "What it suggests"}
-        </p>
+        </h3>
 
         {/* 62i: a run the GPU had no room for goes on with Claude. */}
         {ended &&
@@ -1172,7 +1176,7 @@ export function RunView({
       </section>
 
       {/* 66c: the work, condensed to a line; the full log a click away. */}
-      <div ref={logRef} className="min-w-0">
+      <div className="min-w-0">
         <WorkLog
           status={status}
           statusRef={statusRef}

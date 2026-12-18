@@ -728,6 +728,10 @@ test.describe("Curator", () => {
     await expect(pollError).toHaveCount(0, { timeout: 15_000 });
     const stop = page.getByRole("button", { name: "Stop", exact: true });
     await expectHydrated(stop);
+    /* 66c: Stop sits on the readout, 44 px on a phone. */
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect((await stop.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await page.setViewportSize({ width: 1280, height: 720 });
     await stop.click();
     await expect(status(page)).toHaveText("Stopped by you", { timeout: RUN });
     await expect(stop).toHaveCount(0);
@@ -892,6 +896,16 @@ test.describe("Curator", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
+    /* Nothing here starts a run: no POST to `/api/agent`. */
+    const starts: string[] = [];
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/api/agent"
+      ) {
+        starts.push(request.url());
+      }
+    });
     await signInAndOpen(page, "/curator?prompt=two%20cherry%20pies");
     await expect(askBox(page)).toHaveValue("two cherry pies");
     /* One column, a reading width, centred: no rail beside the ask. */
@@ -907,10 +921,27 @@ test.describe("Curator", () => {
     await expect(
       kinds.getByRole("button", { name: "Search my recipes" }),
     ).toHaveAttribute("aria-pressed", "true");
-    expect(asked).toEqual([]);
-    /* An unknown kind is no pick: the guess stands. */
-    await page.goto("/curator?intent=nonsense");
+    /* 66a: the handed kind holds only while the ask is the one handed off;
+     * edited, the guess from the words is the page's again. */
+    await expectHydrated(askBox(page));
+    await askBox(page).fill("Plan Christmas dinner from its menu");
+    await expect(
+      kinds.getByRole("button", { name: "Plan meals" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      kinds.getByRole("button", { name: "Search my recipes" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    /* An unknown kind is no pick, nor a kind with no ask (66b sends both). */
+    await page.goto("/curator?ask=xyzzy&intent=nonsense");
+    await expect(askBox(page)).toHaveValue("xyzzy");
     await expect(kinds.getByRole("button", { pressed: true })).toHaveCount(0);
+    await page.goto("/curator?intent=mine");
+    await expect(askBox(page)).toHaveValue("");
+    await expect(kinds.getByRole("button", { pressed: true })).toHaveCount(0);
+    await expect(page.getByTestId("curator-run")).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.has("run")).toBe(false);
+    expect(starts).toEqual([]);
+    expect(asked).toEqual([]);
 
     /* "Waiting on you" is its own view; ⌘K's `?show=review` lands there. */
     for (const show of ["waiting", "review"]) {
@@ -961,6 +992,15 @@ test.describe("Curator", () => {
         exact: true,
       }),
     ).toBeVisible({ timeout: 10_000 });
+    /* 66c: History too, and the ask a link carried comes back after. */
+    await page.goto("/curator/history?show=review", { timeout: FIRST_VISIT });
+    await expect(page).toHaveURL(
+      /\/login\?redirectTo=%2Fcurator%2Fhistory%3Fshow%3Dreview$/,
+    );
+    await page.goto("/curator?prompt=two%20pies");
+    await expect(page).toHaveURL(
+      /\/login\?redirectTo=%2Fcurator%3Fprompt%3Dtwo%2Bpies$/,
+    );
     await page.goto("/");
     await expect(
       page.getByRole("contentinfo").getByRole("link", { name: "Curator" }),

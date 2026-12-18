@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
-// 48e: the homepage's canvas B, the pure half — Tonight's candidates and the
-// day's turn through them, the next holiday as its menu by course (turkey,
+// 48e: the homepage's canvas B, the pure half — Tonight's candidates (the
+// Suggestions page's since 66a) and the day's turn, the next holiday as its menu by course (turkey,
 // stuffing and pie lead their courses: 47h row 13), the day's answer (a
 // recipe once on the page), the batches and cuisines of New in the
 // collection, and the plan a menu link fills in.
@@ -476,7 +476,7 @@ describe("the day's answer", () => {
       rule: "christmas",
       cards: [{ slug: "dessert", picks: ["cookies"] }],
       top: ["rolls", "cookies", "fudge", "nog", "stollen", "ham"],
-      plan: "christmas-baking",
+      plans: ["christmas-baking"],
     },
     {
       slug: "new-years",
@@ -490,9 +490,6 @@ describe("the day's answer", () => {
   ];
   const base = {
     today: nov9,
-    quick: ["a", "b", "c"],
-    warm: ["cider", "nog"],
-    warmHolidays: [{ slug: "thanksgiving", rule: "thanksgiving" }],
     feasts,
     featured: [],
     featuredLimit: 5,
@@ -500,30 +497,14 @@ describe("the day's answer", () => {
     freshLimit: 6,
   };
 
-  it("turns through tonight's candidates once a day", () => {
+  it("turns through a list once a day", () => {
     expect(rotate(["a", "b", "c"], 4, 2)).toEqual(["b", "c"]);
     expect(rotate(["a", "b", "c"], 5, 2)).toEqual(["c", "a"]);
     expect(rotate(["a"], 5, 2)).toEqual(["a"]);
     expect(rotate([], 5, 2)).toEqual([]);
-    const today = homepageDay(base).tonight.quick;
-    const tomorrow = homepageDay({
-      ...base,
-      today: { year: 2026, month: 11, day: 10 },
-    }).tonight.quick;
-    expect(today).toHaveLength(2);
-    expect(tomorrow).not.toEqual(today);
     expect(dayNumber({ year: 2026, month: 11, day: 10 })).toBe(
       dayNumber(nov9) + 1,
     );
-  });
-
-  it("offers something warm only within 60 days of a holiday with warm drinks", () => {
-    expect(homepageDay(base).tonight.warm).toHaveLength(2);
-    /* 1 July: Thanksgiving is 148 days off. */
-    expect(
-      homepageDay({ ...base, today: { year: 2026, month: 7, day: 1 } }).tonight
-        .warm,
-    ).toEqual([]);
   });
 
   it("makes the soonest holiday next, the two after it Then, and one After that", () => {
@@ -536,19 +517,20 @@ describe("the day's answer", () => {
     expect(day.after).toEqual({ slug: "valentines", days: 97 });
   });
 
-  it("shows a recipe once: a card gives way, a plan replaces pictures", () => {
-    const day = homepageDay({ ...base, quick: ["turkey"] });
-    /* The turkey is tonight's quick dinner, so Mains leads with the breast. */
-    expect(day.tonight.quick).toEqual(["turkey"]);
+  it("shows a recipe once: a plan replaces pictures, a card's dish isn't shown again", () => {
+    const day = homepageDay(base);
     expect(day.next!.cards).toEqual([
-      { slug: "main", pick: "breast" },
+      { slug: "main", pick: "turkey" },
       { slug: "bread", pick: "rolls" },
-      /* The cider is tonight's warm drink, and the only drink: shown anyway. */
       { slug: "drinks", pick: "cider" },
     ]);
     /* Christmas shows its plan; New Year's its pictures less the rolls. */
-    expect(day.then[0].picks).toEqual([]);
-    expect(day.then[1].picks).toEqual(["french-75", "kir"]);
+    expect(day.then[0]).toMatchObject({
+      kind: "holiday",
+      picks: [],
+      plans: ["christmas-baking"],
+    });
+    expect(day.then[1]).toMatchObject({ picks: ["french-75", "kir"] });
   });
 
   it("leaves out of Featured what the page shows, and keeps a dangling slot", () => {

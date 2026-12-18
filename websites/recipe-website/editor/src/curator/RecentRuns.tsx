@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { cn } from "@discontent/component-library/lib/utils";
 import { Segmented } from "recipe-website-common/components/TagPage/parts";
@@ -68,7 +69,16 @@ export function RecentRuns({
   current?: string;
   initialFilter?: RunFilter;
 }) {
-  const [filter, setFilter] = useState<RunFilter>(initialFilter);
+  const [filter, setFilterState] = useState<RunFilter>(initialFilter);
+  const router = useRouter();
+  const pathname = usePathname();
+  /* 66c review: the filter is the URL's (`?show=`), so Back keeps it. */
+  const setFilter = (next: RunFilter) => {
+    setFilterState(next);
+    router.replace(next === "all" ? pathname : `${pathname}?show=${next}`, {
+      scroll: false,
+    });
+  };
   const toReview = runs.filter((row) => row.review > 0);
   const changed = runs.filter((row) => row.changes > 0);
   const shown =
@@ -84,7 +94,7 @@ export function RecentRuns({
         id="curator-recent-heading"
         className="m-0 font-display text-xl font-bold tracking-tight"
       >
-        Recent runs
+        History
       </h2>
       {/* 66c: the filter shows even with no runs, so a link to one
        * (`?show=changed`) always lands on it. */}

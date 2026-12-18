@@ -27,7 +27,7 @@ import { ModelChoice } from "./ModelChoice";
 import { PlanSteps } from "./PlanSteps";
 import type { CuratorShopping } from "./ResultCards";
 import { PromptForm } from "./PromptForm";
-import { CuratorBar } from "./CuratorBar";
+import { CURATOR_TITLE_ID, CuratorBar } from "./CuratorBar";
 import { RunView } from "./RunView";
 import { StageStrip, type Stage } from "./RunParts";
 import { useAgentRun } from "./useAgentRun";
@@ -315,14 +315,15 @@ function AskPanel({
  *
  * The runs list is its own page, `/curator/history` (66c). `run` and
  * `prompt` are the URL's: a run opens from a link and Back goes back; ⌘K
- * fills `prompt` without starting it (Ed6), and `intent` (`?intent=`)
- * presses a kind of ask the same way — picked, never started.
+ * fills `prompt` without starting it (Ed6), and since 66a `promptIntent`
+ * (`?intent=`, with a prompt) picks the intent its hand-off guessed, only
+ * while the ask is the one handed off — never started.
  */
 export function CuratorApp({
   setup,
   run,
   prompt,
-  intent: initialIntent,
+  promptIntent,
   view,
   maxPrompt,
   maxTurns,
@@ -331,8 +332,8 @@ export function CuratorApp({
   setup: CuratorSetup;
   run?: string;
   prompt?: string;
-  /** 66c: a kind of ask pressed from the URL (`?intent=`), not started. */
-  intent?: AgentIntent;
+  /** 66a: the intent the hand-off guessed for `prompt` (`?intent=`). */
+  promptIntent?: AgentIntent;
   /** 66c: "Waiting on you" (`?show=waiting`) instead of the ask. */
   view?: "waiting";
   maxPrompt: number;
@@ -351,7 +352,14 @@ export function CuratorApp({
     setup.models?.[0]?.id,
   );
   /* 51d (D1): the intent picked for the next ask; none, the guess (`auto`). */
-  const [intent, setIntent] = useState<AgentIntent | undefined>(initialIntent);
+  const [intent, setIntent] = useState<AgentIntent | undefined>();
+  /* 66a review: the hand-off's guess (`?intent=`) is pressed only while
+   * the ask is the one handed off; edited, the guess is the page's again. */
+  const [handed, setHanded] = useState(
+    prompt && promptIntent ? { prompt, intent: promptIntent } : undefined,
+  );
+  const picked =
+    intent ?? (handed && draft === handed.prompt ? handed.intent : undefined);
   const [reasking, setReasking] = useState(false);
   const [reaskError, setReaskError] = useState<string>();
   const [following, setFollowing] = useState(false);
@@ -369,25 +377,29 @@ export function CuratorApp({
   const [seenPrompt, setSeenPrompt] = useState(prompt);
   if (prompt !== seenPrompt) {
     setSeenPrompt(prompt);
-    if (prompt) setDraft(prompt);
-  }
-  const [seenIntent, setSeenIntent] = useState(initialIntent);
-  if (initialIntent !== seenIntent) {
-    setSeenIntent(initialIntent);
-    if (initialIntent) setIntent(initialIntent);
+    if (prompt) {
+      setDraft(prompt);
+      setIntent(undefined);
+      setHanded(promptIntent ? { prompt, intent: promptIntent } : undefined);
+    }
   }
 
   const poll = useAgentRun(run, { carryFrom });
 
-  /* A run that ends moves the recent list: read it again. */
-  const wasLive = useRef<{ id?: string; live: boolean }>({ live: false });
+  /* 66c review: a change of view in the page (New ask, a run opened from
+   * the waiting list, Waiting on you) moves focus to it — the ask box on
+   * the ask, else the bar's title — unless a run started here takes it
+   * (`focusFor`). Not on the first view: the page's own load. The runs
+   * list is History's now, so a run's end reads nothing again here. */
+  const shownView = run ? `run:${run}` : (view ?? "ask");
+  const lastView = useRef(shownView);
   useEffect(() => {
-    const before = wasLive.current;
-    wasLive.current = { id: run, live: poll.live && poll.loaded };
-    if (before.id === run && before.live && poll.loaded && !poll.live) {
-      router.refresh();
-    }
-  }, [run, poll.live, poll.loaded, router]);
+    if (lastView.current === shownView) return;
+    lastView.current = shownView;
+    if (run && focusFor?.id === run) return;
+    if (!run && view !== "waiting") inputRef.current?.focus();
+    else document.getElementById(CURATOR_TITLE_ID)?.focus();
+  }, [shownView, run, view, focusFor]);
 
   const chosen =
     setup.models?.find((option) => option.id === model) ?? setup.models?.[0];
@@ -403,7 +415,7 @@ export function CuratorApp({
       ...((setup.models?.length ?? 0) > 1 && model ? { model } : {}),
       /* 51d: the pick, else the guess: `auto`, so the server's rules (the
        * same `guess.ts`) or its model decide, never a second copy here. */
-      intent: intent ?? "auto",
+      intent: picked ?? "auto",
     });
     setStarting(false);
     if ("error" in answer) {
@@ -616,14 +628,17 @@ export function CuratorApp({
               setNewerWebTools={setNewerWebTools}
               maxPrompt={maxPrompt}
               inputRef={inputRef}
-              intent={intent}
+              intent={picked}
               onPickIntent={setIntent}
-              onUseGuess={() => setIntent(undefined)}
+              onUseGuess={() => {
+                setIntent(undefined);
+                setHanded(undefined);
+              }}
             />
-            {draft.trim() !== "" || intent !== undefined ? (
+            {draft.trim() !== "" || picked !== undefined ? (
               <PlanSteps
                 steps={planPreview(
-                  intent ??
+                  picked ??
                     (draft.trim() ? guessAsk(draft)?.id : undefined) ??
                     "any",
                 )}

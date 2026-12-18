@@ -445,7 +445,9 @@ test.describe("Ask", () => {
     await useModel(request);
     await signIn(page);
     await page.goto("/");
-    await expect(page.getByTestId("make-tile")).toBeVisible();
+    await expectHydrated(
+      page.getByRole("searchbox", { name: "Search recipes" }),
+    );
     await expect(page.getByTestId("home-ask-switch")).toHaveCount(0);
     await page.goto("/search");
     await expect(page.getByLabel("Search recipes")).toBeVisible();

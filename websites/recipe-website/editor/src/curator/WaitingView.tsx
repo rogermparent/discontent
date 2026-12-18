@@ -379,7 +379,7 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
           Nothing is waiting on you.
           {working.length > 0
             ? ` ${working.length} ${working.length === 1 ? "run is" : "runs are"} still working.`
-            : " Ask for something and what it holds shows here."}
+            : " What a run holds for your OK lists here — start one from New ask."}
         </p>
       ) : (
         <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">

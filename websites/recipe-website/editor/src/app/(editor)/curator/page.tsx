@@ -19,6 +19,7 @@ import {
 import { curationContextFor } from "recipe-editor/controller/apiContext";
 import { readShoppingLists } from "recipe-editor/controller/curation/shopping";
 import { CuratorApp } from "@/curator/CuratorApp";
+import { withQuery } from "@/curator/withQuery";
 
 export const dynamic = "force-dynamic";
 
@@ -41,13 +42,15 @@ function param(value: string | string[] | undefined): string | undefined {
  * as the route refuses a run (Ec9).
  *
  * `?run=<id>` opens a run (linkable; Back goes back), `?prompt=` fills the
- * ask without starting it — ⌘K's hand-off (Ed6), the home field's (65f) —
- * and since 66c `?ask=` is the same, and `?intent=<kind>` presses a kind
- * of ask (online, mine, plan…; an unknown one is ignored), also not
- * started. `?show=waiting` opens "Waiting on you" (65e); ⌘K's
- * `?show=review` (48b, several runs waiting) lands there too, and
- * `?show=changed` on the runs' History, filtered (66c: the runs list
- * moved to `/curator/history`).
+ * ask without starting it — ⌘K's hand-off (Ed6), the home search bar's
+ * Ask (66a) — with `?intent=` picking its intent (66a: the guess the
+ * hand-off made; the person can change it, and editing the ask lets it
+ * go). Since 66c `?ask=` is the same as `?prompt=`. `?show=waiting` opens
+ * "Waiting on you" (65e); ⌘K's `?show=review` (48b, several runs waiting)
+ * lands there too, and `?show=changed` on the runs' History, filtered
+ * (66c: the runs list moved to `/curator/history`) — unless it carries an
+ * ask, which the ask keeps. `?intent=` without an ask is ignored (66b's
+ * `/suggest` sends both).
  */
 export default async function CuratorPage({
   searchParams,
@@ -55,14 +58,16 @@ export default async function CuratorPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await auth();
+  const query = await searchParams;
   if (!session?.user?.email) {
-    return redirectToLogin("/curator");
+    return redirectToLogin(withQuery("/curator", query));
   }
   const setup = curatorSetup();
   if (!setup) notFound();
-  const query = await searchParams;
   const show = param(query.show);
-  if (show === "changed" && !param(query.run)) {
+  const run = param(query.run);
+  const prompt = param(query.prompt) ?? param(query.ask);
+  if (show === "changed" && !run && !prompt) {
     redirect("/curator/history?show=changed");
   }
   /* 51d: a mine card adds a recipe to a list (50d's picker, as the recipe
@@ -73,8 +78,6 @@ export default async function CuratorPage({
       () => undefined,
     ),
   ]);
-  const run = param(query.run);
-  const prompt = param(query.prompt) ?? param(query.ask);
   const intent = param(query.intent);
   return (
     <PageMain>
@@ -83,7 +86,9 @@ export default async function CuratorPage({
           setup={withCostRanges(setup, runs)}
           {...(run ? { run } : {})}
           {...(prompt ? { prompt: prompt.slice(0, AGENT_PROMPT_MAX) } : {})}
-          {...(isAgentIntent(intent) ? { intent } : {})}
+          {...(prompt && isAgentIntent(intent) && intent !== "any"
+            ? { promptIntent: intent }
+            : {})}
           {...(show === "waiting" || show === "review"
             ? { view: "waiting" as const }
             : {})}

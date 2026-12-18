@@ -4,10 +4,11 @@ import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
 
 /**
- * The homepage — canvas B, "Tonight, then the next feast" (48e; 42f's "Now
- * and next" before it): the band (date, question, search field, `tag:`
- * chips), Tonight (with the Make tile), Next up and Then (the holidays as
- * menus — `homepage-feasts.spec.ts` has the rest), "New in the collection"
+ * The homepage — canvas B (48e; 42f's "Now and next" before it), without
+ * Tonight and the Make tile since 66a: the band (date, question, search
+ * field, `tag:` chips), Next up and Then (the holidays as menus, with their
+ * plans and the dated plans — `homepage-feasts.spec.ts` has the rest), "New
+ * in the collection"
  * beside the newest plan and the featured list, and Browse as one line.
  *
  * `christmas-cookies` is the fixture with a hierarchy: `dessert` is a root
@@ -20,8 +21,6 @@ import { expectHydrated } from "../support/hydration";
 
 const chips = (page: Page) =>
   page.getByRole("navigation", { name: "Start a search from" });
-
-const makeTile = (page: Page) => page.getByTestId("make-tile");
 
 /* 48e: one index line, a `nav` labelled by its heading. */
 const browse = (page: Page) =>
@@ -38,10 +37,8 @@ const plan = (page: Page) =>
 const featured = (page: Page) =>
   page.getByRole("region", { name: "Featured", exact: true });
 
-const makeStatus = (page: Page) => page.getByTestId("make-tile-status");
-
 test.describe("Homepage — intro", () => {
-  test("asks what you are making, with a search field and What can I make?", async ({
+  test("asks what you are making, with a search field and nothing between it and the holidays", async ({
     page,
     resetData,
   }) => {
@@ -74,14 +71,14 @@ test.describe("Homepage — intro", () => {
       /^(⌘|Ctrl\+)K$/,
     );
 
-    /* No intent vocabulary in this fixture: no chips, the Make tile alone. */
+    /* No intent vocabulary in this fixture: no chips. 66a: no Tonight and
+     * no Make tile ("atrociously big", Roger) — What can I make? stays in
+     * the masthead. */
     await expect(chips(page)).toHaveCount(0);
-    await expect(makeTile(page)).toHaveAttribute("href", "/make");
-    await expect(makeTile(page)).toContainText("What can I make?");
-    await expect(makeStatus(page)).toHaveText("Tell it what you have");
-
-    await makeTile(page).click();
-    await expect(page).toHaveURL(/\/make$/);
+    await expect(page.getByTestId("make-tile")).toHaveCount(0);
+    await expect(
+      page.getByRole("region", { name: "Tonight", exact: true }),
+    ).toHaveCount(0);
   });
 
   test("the search field submits to /search?q=…", async ({
@@ -117,7 +114,7 @@ test.describe("Homepage — intro", () => {
     await context.close();
   });
 
-  test("shows the intents the vocabulary has as tag: chips, and counts from this browser's list", async ({
+  test("shows the intents the vocabulary has as tag: chips", async ({
     page,
     resetData,
   }) => {
@@ -129,23 +126,6 @@ test.describe("Homepage — intro", () => {
     await expect(drink).toHaveText("tag:drink 5");
     /* `quick`, `vegetarian` and `project` are not in this fixture. */
     await expect(chips(page).getByRole("link")).toHaveCount(1);
-    await expect(makeStatus(page)).toHaveText("Tell it what you have");
-
-    /* This browser's list (U6): vodka, syrup and lime make a Vodka Sour. */
-    await page.evaluate(() =>
-      localStorage.setItem(
-        "make-inventory-v1",
-        JSON.stringify({
-          added: ["vodka", "simple syrup", "lime"],
-          removed: [],
-        }),
-      ),
-    );
-    await page.reload();
-    await expect(makeStatus(page)).toHaveText(/^[1-9]\d* ready now$/, {
-      timeout: 20_000,
-    });
-    await expect(makeTile(page)).toContainText("against the 3 things on hand");
 
     /* A chip opens the query in the search field. */
     await drink.click();

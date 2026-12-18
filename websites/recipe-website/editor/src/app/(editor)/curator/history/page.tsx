@@ -10,6 +10,7 @@ import {
 } from "recipe-editor/controller/agent/curator";
 import { CuratorBar } from "@/curator/CuratorBar";
 import { RecentRuns } from "@/curator/RecentRuns";
+import { withQuery } from "@/curator/withQuery";
 
 export const dynamic = "force-dynamic";
 
@@ -37,11 +38,11 @@ export default async function CuratorHistoryPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await auth();
+  const query = await searchParams;
   if (!session?.user?.email) {
-    return redirectToLogin("/curator/history");
+    return redirectToLogin(withQuery("/curator/history", query));
   }
   if (!curatorSetup()) notFound();
-  const query = await searchParams;
   const show = Array.isArray(query.show) ? query.show[0] : query.show;
   const runs = await listCuratorRuns({ limit: HISTORY_RUNS });
   return (

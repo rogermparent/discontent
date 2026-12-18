@@ -1,0 +1,11 @@
+{
+  "name": "Salt Brine",
+  "description": "A plain brine, with a photo.",
+  "image": "brine.png",
+  "date": 1792000200000,
+  "ingredients": [
+    { "ingredient": "1 1/2 tsp salt" },
+    { "ingredient": "1 cup water" }
+  ],
+  "instructions": [{ "text": "Stir the salt into the water." }]
+}

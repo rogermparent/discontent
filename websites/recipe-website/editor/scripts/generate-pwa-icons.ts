@@ -21,6 +21,11 @@
  * Next links the three under `src/app/` from every page by file convention;
  * the manifest (`src/app/manifest.ts`) names the three under `public/icons/`.
  *
+ * 66d: the static export is installable too, with the same mark. Every file
+ * above but the shortcuts is also written at the same path under `export/`
+ * (`EXPORT_SHARED`), byte for byte — `test/exportPwa.test.ts` checks they
+ * match.
+ *
  * At 32 px and below the mark's stroke is 2.4 (its own 24-unit grid) instead
  * of 2, so the lines stay legible.
  */
@@ -28,8 +33,13 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { oklchToHex } from "@discontent/component-library/theming/contrast";
+import { EXPORT_SHARED } from "./pwaIconsShared";
 
 const EDITOR = path.resolve(__dirname, "..");
+const EXPORT = path.resolve(EDITOR, "..", "export");
+
+/** 66d: the files the static export carries too, at the same paths. */
+export { EXPORT_SHARED };
 
 /** Roger's colours for the mark (accent hue 50). */
 export const LEDGER_COLORS = {
@@ -152,10 +162,15 @@ function ico(entries: { px: number; data: Buffer }[]): Buffer {
 }
 
 async function write(file: string, data: Buffer | string) {
-  const out = path.join(EDITOR, file);
-  await mkdir(path.dirname(out), { recursive: true });
-  await writeFile(out, data);
-  console.log(file);
+  const roots = (EXPORT_SHARED as readonly string[]).includes(file)
+    ? [EDITOR, EXPORT]
+    : [EDITOR];
+  for (const root of roots) {
+    const out = path.join(root, file);
+    await mkdir(path.dirname(out), { recursive: true });
+    await writeFile(out, data);
+    console.log(path.relative(path.dirname(EDITOR), out));
+  }
 }
 
 async function main() {

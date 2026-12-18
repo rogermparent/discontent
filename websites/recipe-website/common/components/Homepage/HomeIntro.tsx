@@ -29,11 +29,12 @@ function IntentChip({ intent }: { intent: HomepageIntent }) {
 }
 
 /**
- * The top of the homepage — canvas B, "Tonight, then the next feast" (48e;
- * 42f's band before it): today's date and the days to the next holiday,
- * "What are you making?", one field for search and — for a signed-in editor
- * with a model, `ask` — Ask (43q), and the intents as `tag:` chips. The Make
- * tile moved down into Tonight.
+ * The top of the homepage — canvas B (48e; 42f's band before it): today's
+ * date and the days to the next holiday, "What are you making?", one field
+ * for search and — for a signed-in editor with a model, `ask` — Ask (43q,
+ * and since 66a the curator's hand-off), and the intents as `tag:` chips.
+ * For the editor, `waiting` ("Waiting on you (N)") sits at the date line's
+ * end (66a).
  *
  * An `h2`: the masthead's site title stays the page's only `h1`.
  *
@@ -44,6 +45,7 @@ export function HomeIntro({
   intents,
   recipeCount,
   ask,
+  waiting,
   holidayLabels,
 }: {
   intents: HomepageIntent[];
@@ -51,6 +53,8 @@ export function HomeIntro({
   recipeCount: number;
   /** Editor only: wraps the search field with Ask (`HomeAsk`). */
   ask?: (field: ReactNode) => ReactNode;
+  /** Editor only (66a): "Waiting on you (N)", at the date line's end. */
+  waiting?: ReactNode;
   /** Holiday slug → label, for the eyebrow's countdown. */
   holidayLabels: Record<string, string>;
 }) {
@@ -61,7 +65,14 @@ export function HomeIntro({
       className="flex max-w-[52rem] min-w-0 flex-col gap-3.5"
     >
       <div className="flex flex-col gap-1">
-        <TodayLine labels={holidayLabels} />
+        {waiting ? (
+          <div className="flex flex-row flex-wrap items-center justify-between gap-x-4">
+            <TodayLine labels={holidayLabels} />
+            {waiting}
+          </div>
+        ) : (
+          <TodayLine labels={holidayLabels} />
+        )}
         <h2
           id="home-start"
           className="font-display text-[clamp(1.875rem,4vw,2.75rem)] font-semibold leading-[1.02] tracking-tight"
