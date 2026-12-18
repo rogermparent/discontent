@@ -63,6 +63,11 @@ export interface Stage {
 /**
  * Where a run is (variant B): Ask → Working → Review, the current stage
  * marked (`aria-current="step"`), each with a short note.
+ *
+ * 66c: the curator's wizard spine, one row on every width. A phone shows
+ * only the current stage's note, on its own line under the row (the
+ * others' stay for a screen reader), so the strip is two short lines and
+ * not three stacked boxes above the results.
  */
 export function StageStrip({
   stages,
@@ -71,46 +76,68 @@ export function StageStrip({
   stages: Stage[];
   label?: string;
 }) {
+  const current = stages.find((stage) => stage.state === "current");
   return (
-    <ol
-      aria-label={label}
-      data-testid="curator-stages"
-      className="grid grid-cols-1 gap-2 sm:grid-cols-3"
-    >
-      {stages.map((stage, index) => (
-        <li
-          key={stage.name}
-          aria-current={stage.state === "current" ? "step" : undefined}
-          data-state={stage.state}
-          className={cn(
-            "flex min-h-12 items-center gap-2.5 rounded-lg border bg-card px-3 py-2 text-sm font-medium",
-            stage.state === "current"
-              ? "border-primary ring-1 ring-primary"
-              : "border-border",
-          )}
-        >
-          <span
-            aria-hidden
-            className={cn(
-              "inline-flex size-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold",
-              stage.state === "current"
-                ? "bg-primary text-primary-foreground"
-                : stage.state === "done"
-                  ? "bg-secondary text-secondary-foreground"
-                  : "bg-muted text-muted-foreground",
-            )}
+    <div className="flex min-w-0 flex-col gap-1">
+      <ol
+        aria-label={label}
+        data-testid="curator-stages"
+        className="flex min-w-0 items-start gap-2"
+      >
+        {stages.map((stage, index) => (
+          <li
+            key={stage.name}
+            aria-current={stage.state === "current" ? "step" : undefined}
+            data-state={stage.state}
+            className="flex min-w-0 flex-1 items-start gap-2"
           >
-            {index + 1}
-          </span>
-          <span className="min-w-0">
-            {stage.name}
-            <span className="block font-mono text-xs font-normal text-muted-foreground">
-              {stage.note}
+            <span
+              aria-hidden
+              className={cn(
+                "inline-flex size-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold",
+                stage.state === "current"
+                  ? "bg-primary text-primary-foreground"
+                  : stage.state === "done"
+                    ? "bg-secondary text-secondary-foreground"
+                    : "border border-border text-muted-foreground",
+              )}
+            >
+              {index + 1}
             </span>
-          </span>
-        </li>
-      ))}
-    </ol>
+            <span className="flex min-w-0 flex-col">
+              <span
+                className={cn(
+                  "text-sm leading-6",
+                  stage.state === "current"
+                    ? "font-semibold text-foreground"
+                    : "font-medium text-muted-foreground",
+                )}
+              >
+                {stage.name}
+              </span>
+              <span className="font-mono text-xs text-muted-foreground max-sm:sr-only">
+                {stage.note}
+              </span>
+            </span>
+            {index < stages.length - 1 && (
+              <span
+                aria-hidden
+                className="mt-3 h-px min-w-3 flex-1 bg-border"
+              />
+            )}
+          </li>
+        ))}
+      </ol>
+      {current && (
+        /* Said once already, in its stage, for a screen reader. */
+        <p
+          aria-hidden
+          className="pl-8 font-mono text-xs text-muted-foreground sm:hidden"
+        >
+          {current.note}
+        </p>
+      )}
+    </div>
   );
 }
 

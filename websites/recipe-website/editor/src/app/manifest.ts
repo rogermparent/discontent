@@ -69,7 +69,7 @@ const SHORTCUTS: MetadataRoute.Manifest["shortcuts"] = [
   {
     name: "Curator",
     short_name: "Curator",
-    description: "Ask the curator, and see what waits on you",
+    description: "Ask the curator something new",
     url: "/curator",
     icons: shortcutIcons("curator"),
   },

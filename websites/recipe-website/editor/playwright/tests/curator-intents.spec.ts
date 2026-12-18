@@ -2132,23 +2132,22 @@ test.describe("Curator by intent", () => {
     expect(await first.innerText()).toBe(
       "Approved both imports.\nThe oven one is the better pick.",
     );
-    /* Below the result cards, above the folded transcript. */
+    /* 66c: below the result cards and the work log (the folded
+     * transcript is the log's now), above what next. */
     const order = await page.evaluate(() => {
       const position = (id: string) =>
         document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect()
           .top ?? -1;
       return {
         results: position("curator-results"),
+        log: position("curator-worklog"),
         notes: position("curator-notes"),
-        asks: document.querySelector('[aria-label="Asks"]')
-          ? (
-              document.querySelector('[aria-label="Asks"]') as HTMLElement
-            ).getBoundingClientRect().top
-          : -1,
+        next: position("curator-next"),
       };
     });
-    expect(order.notes).toBeGreaterThan(order.results);
-    expect(order.asks).toBeGreaterThan(order.notes);
+    expect(order.log).toBeGreaterThan(order.results);
+    expect(order.notes).toBeGreaterThan(order.log);
+    expect(order.next).toBeGreaterThan(order.notes);
     await axeClean(page);
   });
 

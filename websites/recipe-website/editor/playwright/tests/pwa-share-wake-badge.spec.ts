@@ -298,7 +298,8 @@ test.describe("The installed app on a phone (65h)", () => {
       /* 66a: the link at the date line's end, without 65f's field. */
       const waiting = page.getByTestId("home-waiting");
       await expect(waiting).toHaveText("Waiting on you (3)");
-      await expect(waiting).toHaveAttribute("href", "/curator");
+      /* 66c: the waiting view; `/curator` itself opens on the ask. */
+      await expect(waiting).toHaveAttribute("href", "/curator?show=waiting");
     } finally {
       await model(false);
     }
