@@ -1,14 +1,16 @@
 /**
- * The Suggestions page's ask (66b, Roger 2026-12-18: "all suggestions
- * features should just be on their own page maybe along with the week plan
- * sharing a UI to construct a suggestion request prompt"). One set of
- * choices composes one plain-text ask the curator already reads, and the
- * intent it runs as — handed to `/curator?prompt=…&intent=…` (66a's
- * hand-off), filled in, never started.
+ * The curator's Build it panel's ask (66b, Roger 2026-12-18: "all
+ * suggestions features should just be on their own page maybe along with
+ * the week plan sharing a UI to construct a suggestion request prompt";
+ * 66e moved it from `/suggest` into `/curator`'s Ask step: "seamlessly
+ * linking the two"). One set of choices composes one plain-text ask the
+ * curator already reads, and the intent it runs as — written into the ask
+ * box, never started until Start. The choices go with the run (`built`,
+ * `checkBuilt`) so "Change and run again" sets them back exactly.
  *
  * **Every phrase is one the curator's code reads**, and nothing else: no
  * new intent, no change to `controller/agent/intents/*`. Each line below
- * names the reader; `test/suggestAsk66b.test.ts` runs the composed asks
+ * names the reader; `test/curatorAskComposer.test.ts` runs the composed asks
  * through those readers.
  *
  * - **Tonight** — with what's on hand: "What can I make for dinner
@@ -39,7 +41,7 @@
  */
 
 import { readPlanKind } from "recipe-website-common/util/planKinds";
-import { boundInAsk } from "../agent/wishes";
+import { boundInAsk, type Wish } from "./wishes";
 
 /** What the person wants suggested. */
 export const SUGGEST_WHATS = ["tonight", "dishes", "week", "days"] as const;
@@ -263,9 +265,192 @@ export function startingSpec(people: number): AskSpec {
   };
 }
 
-/** `/curator` with the ask filled in and its intent picked (66a's hand-off). */
-export function suggestHref(prompt: string, intent?: string): string {
-  const text = prompt.trim();
-  if (!text) return "/curator";
-  return `/curator?prompt=${encodeURIComponent(text)}${intent ? `&intent=${intent}` : ""}`;
+/** A wish list's cap in the builder (66b's Db6). */
+export const BUILD_WISHES_MAX = 8;
+
+/** A wish's words' cap (`wishWords`). */
+export const BUILD_WISH_TEXT_MAX = 60;
+
+/**
+ * The intent chips that open the Build it panel (66e), and the choice each
+ * opens on: Plan meals a week of dinners (Whole days beside it), Find new
+ * recipes online a few new dishes, What's on hand tonight from what's on
+ * hand. Search my recipes opens none: its search reads no count, and
+ * Tonight without what's on hand presses it from inside the panel.
+ */
+export const BUILD_OPENS: Readonly<Partial<Record<string, SuggestWhat>>> = {
+  plan: "week",
+  online: "dishes",
+  pantry: "tonight",
+};
+
+/**
+ * `/curator?build=` (66e; `/suggest` redirects to `?build=plan`): an
+ * opening chip's intent (`plan`, `online`, `pantry`) or a choice by name
+ * (`week`, `days`, `dishes`, `tonight`). Anything else opens nothing.
+ */
+export function buildParam(value: string | undefined): SuggestWhat | undefined {
+  if (!value) return undefined;
+  if ((SUGGEST_WHATS as readonly string[]).includes(value)) {
+    return value as SuggestWhat;
+  }
+  return Object.hasOwn(BUILD_OPENS, value) ? BUILD_OPENS[value] : undefined;
+}
+
+const isInt = (value: unknown, min: number, max: number): value is number =>
+  typeof value === "number" &&
+  Number.isInteger(value) &&
+  value >= min &&
+  value <= max;
+
+/**
+ * A run's stored choices (66e, `AgentJobSpec.built`), read back: the
+ * builder's own `AskSpec`, exactly, or nothing when anything in it is off
+ * (a choice, a count past its bounds, a wish too long, a kind not
+ * offered). The server checks what a run is sent with this, and the page
+ * what it reads back, so "Change and run again" never parses the ask.
+ */
+export function checkBuilt(value: unknown): AskSpec | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  const what = raw.what;
+  if (
+    typeof what !== "string" ||
+    !(SUGGEST_WHATS as readonly string[]).includes(what)
+  ) {
+    return undefined;
+  }
+  const bounds =
+    what === "tonight"
+      ? { min: 1, max: 1 }
+      : COUNT_BOUNDS[what as Exclude<SuggestWhat, "tonight">];
+  if (
+    !isInt(raw.count, bounds.min, bounds.max) ||
+    !isInt(raw.people, PEOPLE_BOUNDS.min, PEOPLE_BOUNDS.max) ||
+    typeof raw.onHand !== "boolean" ||
+    typeof raw.weeknight !== "boolean" ||
+    !Array.isArray(raw.wishes) ||
+    raw.wishes.length > BUILD_WISHES_MAX ||
+    !Array.isArray(raw.kinds) ||
+    raw.kinds.length > SUGGEST_KINDS.length
+  ) {
+    return undefined;
+  }
+  const wishes: SuggestWish[] = [];
+  for (const wish of raw.wishes as unknown[]) {
+    if (typeof wish !== "object" || wish === null) return undefined;
+    const { text, must } = wish as Record<string, unknown>;
+    if (
+      typeof text !== "string" ||
+      text.trim() === "" ||
+      text.length > BUILD_WISH_TEXT_MAX ||
+      typeof must !== "boolean"
+    ) {
+      return undefined;
+    }
+    wishes.push({ text, must });
+  }
+  const kinds: string[] = [];
+  for (const kind of raw.kinds as unknown[]) {
+    if (
+      typeof kind !== "string" ||
+      !(SUGGEST_KINDS as readonly string[]).includes(kind) ||
+      kinds.includes(kind)
+    ) {
+      return undefined;
+    }
+    kinds.push(kind);
+  }
+  return {
+    what: what as SuggestWhat,
+    count: raw.count,
+    people: raw.people,
+    onHand: raw.onHand,
+    weeknight: raw.weeknight,
+    wishes,
+    kinds,
+  };
+}
+
+/**
+ * The Build it panel's choices (66e), kept beside the composer so a run's
+ * `built` and the panel round-trip in one place: the composer's `AskSpec`, with each
+ * choice's own count kept while another is shown (as 66b's page did), and
+ * the wishes as the chips hold them. `gen` changes when the choices are set
+ * from outside (opened, or "Change and run again"), so the chips start
+ * over from them.
+ */
+export interface BuildChoices {
+  what: SuggestWhat;
+  /** Plan meals' last choice, for the chip to open on again. */
+  plan: "week" | "days";
+  counts: Record<Exclude<SuggestWhat, "tonight">, number>;
+  people: number;
+  onHand: boolean;
+  weeknight: boolean;
+  wishes: Wish[];
+  kinds: string[];
+  gen: number;
+}
+
+/** The composer's spec of the panel's choices. */
+export function specOf(choices: BuildChoices): AskSpec {
+  return {
+    what: choices.what,
+    count: choices.what === "tonight" ? 1 : choices.counts[choices.what],
+    people: choices.people,
+    onHand: choices.onHand,
+    weeknight: choices.weeknight,
+    wishes: choices.wishes.map((wish) => ({
+      text: wish.text,
+      must: wish.kind === "must",
+    })),
+    kinds: choices.kinds,
+  };
+}
+
+/** The panel's choices from a spec: a fresh one, or a run's (`built`). */
+export function choicesFrom(spec: AskSpec, gen: number): BuildChoices {
+  return {
+    what: spec.what,
+    plan: spec.what === "days" ? "days" : "week",
+    counts: {
+      dishes: COUNT_BOUNDS.dishes.start,
+      week: COUNT_BOUNDS.week.start,
+      days: COUNT_BOUNDS.days.start,
+      ...(spec.what !== "tonight" ? { [spec.what]: spec.count } : {}),
+    },
+    people: spec.people,
+    onHand: spec.onHand,
+    weeknight: spec.weeknight,
+    wishes: spec.wishes.map((wish, index) => ({
+      id: `you-${index + 1}`,
+      text: wish.text,
+      kind: wish.must ? "must" : "nice",
+      about: "other",
+      by: "you",
+    })),
+    kinds: [...spec.kinds],
+    gen,
+  };
+}
+
+/** The panel opened on `what` for the first time: My days' people. */
+export function freshChoices(
+  what: SuggestWhat,
+  people: number,
+  gen: number,
+): BuildChoices {
+  return choicesFrom({ ...startingSpec(people), what }, gen);
+}
+
+/** Which chip a choice sits under: Plan meals holds two. */
+export function buildGroup(what: SuggestWhat): "plan" | "online" | "tonight" {
+  return what === "week" || what === "days"
+    ? "plan"
+    : what === "dishes"
+      ? "online"
+      : "tonight";
 }

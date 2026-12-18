@@ -30,6 +30,10 @@
  * writes held as it held them. Any other run is `usage` (400). A
  * follow-up's `model: "claude"` moves a local conversation to Claude too;
  * one on Claude stays there.
+ * **`built`** (66e) is the Build it panel's choices that wrote the ask,
+ * kept with a new ask's run as they came (`checkBuilt`; a bad one, or one
+ * sent with `runId`, is 400 `usage`) so "Change and run again" sets the
+ * panel back exactly. Nothing reads it to run: the ask is the words.
  *
  * A run is an `agent` job (E2): the configured model with the curator's
  * tools, in this editor's process. Answers 202 at once with `{job, status:
@@ -101,6 +105,8 @@ const AgentRequestSchema = z.strictObject({
   wishes: z.unknown().optional(),
   /* 62i: "Continue with Claude" — pick up `runId`, stopped on a full GPU. */
   pickUp: z.boolean().optional(),
+  /* 66e: the Build it panel's choices, kept with a new ask (`checkBuilt`). */
+  built: z.unknown().optional(),
 });
 
 /**

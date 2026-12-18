@@ -47,6 +47,11 @@ import {
   type AskSegment,
 } from "recipe-editor/controller/agent/runSummary";
 import { dollarText } from "recipe-editor/controller/llm/cost";
+import {
+  checkBuilt,
+  intentFor,
+  type AskSpec,
+} from "recipe-editor/controller/agent/askComposer";
 import { ContinueWithClaude } from "./ContinueWithClaude";
 import type { TranscriptEnd } from "recipe-editor/controller/agent/transcript";
 import {
@@ -531,7 +536,19 @@ export function RunView({
   continuing = false,
   continueError,
   claude,
+  onRebuild,
 }: {
+  /**
+   * 66e: "Change and run again" — the Ask step with the Build it panel set
+   * to this run's own choices (`spec.built`) and, where it can, its model
+   * and its "Use newer web tools". Nothing runs until Start. Shown only on
+   * a finished plan or online run that was built in the panel.
+   */
+  onRebuild?: (
+    built: AskSpec,
+    model?: CuratorModelOption["id"],
+    newerWebTools?: boolean,
+  ) => void;
   id: string;
   /** Where focus goes when this run opens (a run or follow-up just started here). */
   focusOnOpen?: "heading" | "status";
@@ -580,6 +597,7 @@ export function RunView({
   /* 62i review: a failed "Continue with Claude" click's alert, describing the button. */
   const continueErrorId = useId();
   const resultsId = useId();
+  const rebuildHintId = useId();
   const { meta, live, loaded, records } = poll;
   const conversation = useMemo(
     () => buildConversation(records, { live }),
@@ -865,6 +883,23 @@ export function RunView({
     firstAsk?.text ?? (typeof specPrompt === "string" ? specPrompt : undefined);
   const showIntent =
     !followUpRun && (runIntent !== undefined || specIntent !== undefined);
+  /* 66e: the panel's choices this run was started with, read back exactly
+   * (never from its words): a plan's or an online search's, once it ended. */
+  const runSpec = meta?.spec as
+    { built?: unknown; model?: unknown; newerWebTools?: unknown } | undefined;
+  const built = checkBuilt(runSpec?.built);
+  const rebuildShown =
+    ended &&
+    shownHere &&
+    !!onRebuild &&
+    !!built &&
+    (intentFor(built) === "plan" || intentFor(built) === "online");
+  const builtModel =
+    runSpec?.model === "local" ||
+    runSpec?.model === "import" ||
+    runSpec?.model === "claude"
+      ? runSpec.model
+      : undefined;
   const onReviewed = (next: CuratorReview) => {
     reviewState.set(next);
     setSavedTimes((count) => count + 1);
@@ -1265,12 +1300,38 @@ export function RunView({
       />
 
       {/* 66c: what next — never a fixed column or a sticky bar. */}
-      {(followApplies || showIntent) && (
+      {(followApplies || showIntent || rebuildShown) && (
         <section
           aria-label="What next"
           data-testid="curator-next"
           className="flex min-w-0 flex-col gap-5 border-t border-border pt-5"
         >
+          {rebuildShown && built && (
+            <div
+              className="flex flex-wrap items-center gap-x-3 gap-y-1"
+              data-testid="curator-rebuild"
+            >
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                aria-describedby={rebuildHintId}
+                onClick={() =>
+                  onRebuild?.(
+                    built,
+                    builtModel,
+                    runSpec?.newerWebTools === true,
+                  )
+                }
+              >
+                Change and run again
+              </Button>
+              <p id={rebuildHintId} className="text-sm text-muted-foreground">
+                Opens the ask with this run&apos;s choices set, to change.
+                Nothing runs until you press Start.
+              </p>
+            </div>
+          )}
           {followApplies && (
             <PromptForm
               label="Follow up"

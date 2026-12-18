@@ -1,6 +1,8 @@
 // @vitest-environment node
 //
-// 66b: the Suggestions page's ask composer. Every control's wording is one
+// 66b: the Suggestions page's ask composer — since 66e the curator's Build
+// it panel's (moved from `/suggest`), with the choices kept with a run
+// (`checkBuilt`) and the `?build=` the page opens it with (`buildParam`). Every control's wording is one
 // the curator's own code already reads — so each composed ask is run back
 // through those readers here: the intent guess (`guessAsk`, 51d), the days
 // read (`isDaysAsk`, `readDaysWords`, 58e1/60a), the people (`servingsFor`,
@@ -14,12 +16,19 @@ import {
   SUGGEST_KINDS,
   composeAsk,
   kindFits,
+  BUILD_OPENS,
+  BUILD_WISHES_MAX,
+  buildParam,
+  checkBuilt,
+  choicesFrom,
+  freshChoices,
+  intentFor,
+  specOf,
   startingSpec,
-  suggestHref,
   wishReads,
   wishWords,
   type AskSpec,
-} from "../websites/recipe-website/editor/controller/suggest/askComposer";
+} from "../websites/recipe-website/editor/controller/agent/askComposer";
 import { guessAsk } from "../websites/recipe-website/editor/controller/agent/intents/guess";
 import {
   isDaysAsk,
@@ -31,7 +40,6 @@ import { askedCount } from "../websites/recipe-website/editor/controller/agent/i
 import { askTimeWish } from "../websites/recipe-website/editor/controller/agent/intents/onlineFacts";
 import { boundInAsk } from "../websites/recipe-website/editor/controller/agent/wishes";
 import { readPlanKind } from "../websites/recipe-website/common/util/planKinds";
-import { curatorHref } from "../websites/recipe-website/editor/controller/agent/handoff";
 
 /* Thursday 17 December 2026, noon. */
 const THURSDAY = new Date(2026, 11, 17, 12);
@@ -309,19 +317,130 @@ describe("Whole days", () => {
   });
 });
 
-describe("the kinds and the hand-off", () => {
+describe("the kinds", () => {
   it("offers only kinds the curator reads", () => {
     for (const kind of SUGGEST_KINDS) {
       expect(readPlanKind(kind), kind).toBeDefined();
     }
   });
+});
 
-  it("opens /curator filled in with the intent picked, as 66a's hand-off", () => {
-    const { prompt, intent } = composeAsk(spec({ what: "week" }));
-    expect(suggestHref(prompt, intent)).toBe(curatorHref(prompt));
-    expect(suggestHref(prompt, intent)).toBe(
-      "/curator?prompt=Plan%205%20dinners%20this%20week%20for%202&intent=plan",
-    );
-    expect(suggestHref("  ")).toBe("/curator");
+describe("the choices kept with a run (66e)", () => {
+  const built: AskSpec = {
+    what: "dishes",
+    count: 4,
+    people: 2,
+    onHand: true,
+    weeknight: true,
+    wishes: [
+      { text: "white beans", must: true },
+      { text: "a crisp topping", must: false },
+    ],
+    kinds: [],
+  };
+
+  it("reads back exactly what the panel sent, through JSON", () => {
+    const back = checkBuilt(JSON.parse(JSON.stringify(built)));
+    expect(back).toEqual(built);
+    expect(composeAsk(back!)).toEqual(composeAsk(built));
+    const week = spec({ what: "week", count: 3, kinds: ["fish twice"] });
+    expect(checkBuilt(week)).toEqual(week);
+  });
+
+  it("keeps only the panel's own fields", () => {
+    expect(checkBuilt({ ...built, extra: "x" })).toEqual(built);
+  });
+
+  it.each([
+    ["not an object", "dishes"],
+    ["an array", [built]],
+    ["null", null],
+    ["an unknown choice", { ...built, what: "brunch" }],
+    ["a count past its bounds", { ...built, count: 11 }],
+    ["a count that isn't whole", { ...built, count: 2.5 }],
+    ["tonight's count other than one", { ...built, what: "tonight", count: 3 }],
+    ["people past My days' bounds", { ...built, people: 13 }],
+    ["a flag that isn't true or false", { ...built, weeknight: "yes" }],
+    ["a kind not offered", { ...built, kinds: ["pizza night"] }],
+    ["a kind twice", { ...built, kinds: ["fish twice", "fish twice"] }],
+    ["a wish with no words", { ...built, wishes: [{ text: " ", must: true }] }],
+    [
+      "a wish too long",
+      { ...built, wishes: [{ text: "x".repeat(61), must: true }] },
+    ],
+    ["a wish's must missing", { ...built, wishes: [{ text: "beans" }] }],
+    [
+      "too many wishes",
+      {
+        ...built,
+        wishes: Array.from({ length: BUILD_WISHES_MAX + 1 }, (_, index) => ({
+          text: `wish ${index}`,
+          must: false,
+        })),
+      },
+    ],
+  ])("refuses %s", (_, value) => {
+    expect(checkBuilt(value)).toBeUndefined();
+  });
+
+  it("names the intents the opening chips run as", () => {
+    for (const [chip, what] of Object.entries(BUILD_OPENS)) {
+      const intent = intentFor({ what: what!, onHand: true });
+      expect(intent, chip).toBe(chip);
+    }
+  });
+
+  it("reads ?build= as a chip or a choice, and nothing else", () => {
+    expect(buildParam("plan")).toBe("week");
+    expect(buildParam("online")).toBe("dishes");
+    expect(buildParam("pantry")).toBe("tonight");
+    for (const what of ["week", "days", "dishes", "tonight"] as const) {
+      expect(buildParam(what)).toBe(what);
+    }
+    for (const other of [undefined, "", "mine", "any", "toString", "x"]) {
+      expect(buildParam(other)).toBeUndefined();
+    }
+  });
+});
+
+describe("the panel's choices and a run's `built` (66e review)", () => {
+  /* Each of the four choices, with everything it shows set off its
+   * defaults: Tonight from what's on hand, a few dishes with wishes (one a
+   * Must) and weeknight, a week of dinners with kinds, whole days. */
+  const specs: AskSpec[] = [
+    spec({ what: "tonight", count: 1, onHand: true }),
+    spec({
+      what: "dishes",
+      count: 5,
+      weeknight: true,
+      wishes: [
+        { text: "white beans", must: true },
+        { text: "a crisp topping", must: false },
+      ],
+    }),
+    spec({ what: "week", count: 6, people: 3, kinds: ["fish twice"] }),
+    spec({ what: "days", count: 4, people: 2, kinds: ["lots of greens"] }),
+  ];
+
+  it.each(specs.map((one) => [one.what, one] as const))(
+    "%s: the panel's choices from a run's spec give that spec back, through JSON",
+    (_what, one) => {
+      const sent = specOf(choicesFrom(one, 7));
+      expect(sent).toEqual(one);
+      const back = checkBuilt(JSON.parse(JSON.stringify(sent)));
+      expect(back).toEqual(one);
+      const again = choicesFrom(back!, 7);
+      expect(again).toEqual(choicesFrom(one, 7));
+      expect(composeAsk(specOf(again))).toEqual(composeAsk(one));
+    },
+  );
+
+  it("keeps each choice's own count while another is shown, and Plan meals' last pick", () => {
+    const days = choicesFrom(specs[3]!, 1);
+    expect(days.plan).toBe("days");
+    const dishes = specOf({ ...days, what: "dishes" });
+    expect(dishes.count).toBe(COUNT_BOUNDS.dishes.start);
+    expect(specOf({ ...days, what: "days" }).count).toBe(4);
+    expect(specOf(freshChoices("tonight", 2, 0)).count).toBe(1);
   });
 });

@@ -42,6 +42,10 @@ import {
   startAgentRun,
 } from "../websites/recipe-website/editor/controller/agent/runs";
 import { processIdentity } from "@discontent/cms/git/fileLock";
+import {
+  composeAsk,
+  type AskSpec,
+} from "../websites/recipe-website/editor/controller/agent/askComposer";
 import type { AgentJobResult } from "../websites/recipe-website/editor/controller/agent/job";
 import {
   readTranscript,
@@ -519,6 +523,68 @@ describe("the agent job kind", () => {
     expect(JSON.stringify(lines)).toContain(
       "Stopped at the cost budget ($0.25)",
     );
+  });
+
+  it("keeps the Build it panel's choices with a new ask, as sent, and only a new ask's (66e)", async () => {
+    stubFetch([{ content: [text("Planned.")] }]);
+    const built = {
+      what: "week",
+      count: 4,
+      people: 2,
+      onHand: true,
+      weeknight: false,
+      wishes: [],
+      kinds: ["fish twice"],
+    };
+    const ask = composeAsk(built as AskSpec);
+    expect(ask).toEqual({
+      prompt: "Plan 4 dinners this week for 2, fish twice",
+      intent: "plan",
+    });
+    const first = await startAgentRun(ctx, {
+      prompt: ` ${ask.prompt} `,
+      intent: "plan",
+      built: { ...built, stray: true },
+    });
+    await first.done.catch(() => undefined);
+    /* The panel's own fields, exactly: nothing parsed from the words. */
+    expect((await readJobMeta(dir, first.job))?.spec).toMatchObject({ built });
+    expect(
+      ((await readJobMeta(dir, first.job))?.spec as { built?: object }).built,
+    ).not.toHaveProperty("stray");
+    await expect(
+      startAgentRun(ctx, {
+        prompt: "plan",
+        built: { ...built, count: 40 },
+      }),
+    ).rejects.toThrow(/built is the Build it panel's choices/);
+    /* Kept only with the ask it composes, as its kind: never beside
+     * other words, or under another kind. */
+    await expect(
+      startAgentRun(ctx, {
+        prompt: `${ask.prompt}, and a soup`,
+        intent: "plan",
+        built,
+      }),
+    ).rejects.toThrow(/built goes with the ask it composes/);
+    await expect(
+      startAgentRun(ctx, { prompt: ask.prompt, intent: "online", built }),
+    ).rejects.toThrow(/built goes with the ask it composes/);
+    await expect(
+      startAgentRun(ctx, { prompt: ask.prompt, built }),
+    ).rejects.toThrow(/built goes with the ask it composes/);
+    await expect(
+      startAgentRun(ctx, {
+        prompt: "two more",
+        runId: first.job,
+        built,
+      }),
+    ).rejects.toThrow(/built goes with a new ask/);
+    const plain = await startAgentRun(ctx, { prompt: "plain" });
+    expect((await readJobMeta(dir, plain.job))?.spec).not.toHaveProperty(
+      "built",
+    );
+    await plain.done.catch(() => undefined);
   });
 
   it("gives a Claude run the newer web tools when asked, keeps them on a follow-up, and a local model ignores them (46d)", async () => {
