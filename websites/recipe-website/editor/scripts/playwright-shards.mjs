@@ -8,13 +8,13 @@
  * eight green main runs before this: shard 1 22–27 min, shard 3 14–21 min, for
  * the same four-way split.
  *
- * This deals spec files to shards by their recorded times
- * (`playwright/timings.json`, written by `playwright-timings.mjs`), the
- * largest first, each to the shard with the least so far, and prints one shard's
- * files as a Playwright `--test-list`. Every shard computes the same deal from
- * the same files, so each file runs exactly once. A file has both projects'
- * tests (e2e and its `@mobile` ones): files are the unit, as Playwright's own
- * sharding has them with `fullyParallel: false`.
+ * This cuts the spec files, in name order, into runs of about equal recorded
+ * time (`playwright/timings.json`, written by `playwright-timings.mjs`): the
+ * cut whose longest shard is shortest. It prints one shard's files as a
+ * Playwright `--test-list`. Every shard computes the same cut from the same
+ * files, so each file runs exactly once. A file has both projects' tests (e2e
+ * and its `@mobile` ones): files are the unit, as Playwright's own sharding
+ * has them with `fullyParallel: false`.
  *
  *   node scripts/playwright-shards.mjs --shard 1/4 > shard.txt
  *   pnpm exec playwright test --project=e2e --project=mobile --test-list shard.txt
@@ -24,18 +24,18 @@
  * median of the recorded ones; a recorded spec that no longer exists is
  * ignored.
  *
- * The `warmup` in the timings file is what no file's time shows. CI's shards
- * run `next dev`, and each shard compiles every page the first time one of
- * its specs opens it. The accessibility sweep opens nearly every page first
- * thing, so in its shard that compile is inside its own time, and it costs
- * nothing extra afterwards. Every other shard pays it spread over whichever
- * of its specs open a page first. So every shard starts at `warmup.ms`, and
- * `warmup.file` weighs that much less. #59's first run, dealt without it,
- * finished 17.0 / 21.7 / 23.9 / 20.1 min of tests against 18.7 estimated
- * each; the shard with the sweep was the short one. The gap between the
- * other shards' overrun and the sweep's shard's was 5.0 min there and 2.2
- * min in the second run (with 300 s); 216 s is their mean. One shard's time
- * moves ±2–3 min from run to run on its own, so this is a rough mean.
+ * **Why runs in name order, and not the files dealt out largest first.** #59
+ * tried the deal first, three times. CI's shards run `next dev`, which
+ * compiles a page the first time a shard opens it. Neighbours by name share
+ * pages (`shopping-*`, `curator-*`, `search-*`), so a run of them compiles
+ * each page once. Dealt out, every shard opened more pages: the four shards
+ * spent 85–88 job-minutes against main's median 82. And a file's time
+ * carries whatever compile it paid where it last ran, so the deal's
+ * estimates missed by up to 5 min a shard. Cut in name order, each shard
+ * looks like the runs the timings were measured in.
+ *
+ * One shard's own time still moves 2–4 min from run to run: some runners
+ * run every spec 20–30 % slower. No cut evens that out.
  */
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -79,46 +79,58 @@ function median(values) {
 }
 
 /**
- * Deal `files` into `total` shards by weight: longest processing time first,
- * ties by name, each to the lightest shard (the lowest index on a tie). Pure
- * and deterministic, so every shard job computes the same deal.
+ * Cut `files`, in name order, into `total` consecutive runs whose longest is
+ * as short as it can be (ties to the earliest cut). Pure and deterministic,
+ * so every shard job computes the same cut.
  *
  * @param {string[]} files
  * @param {Record<string, number>} weights ms per file
  * @param {number} total
- * @param {{ file: string, ms: number }} [warmup] the compile every shard
- *   pays, already inside `warmup.file`'s time (see the header)
  */
-export function planShards(files, weights, total, warmup) {
+export function planShards(files, weights, total) {
   if (!Number.isInteger(total) || total < 1)
     throw new Error(`shard total must be a positive integer, got ${total}`);
-  const known = files.map((f) => weights[f]).filter((w) => w > 0);
+  const sorted = [...files].sort();
+  const known = sorted.map((f) => weights[f]).filter((w) => w > 0);
   const fallback = Math.round(median(known)) || 30_000;
-  const start = warmup && files.includes(warmup.file) ? warmup.ms : 0;
-  const weighed = files.map((file) => {
-    const ms = weights[file] > 0 ? weights[file] : fallback;
-    return {
-      file,
-      ms: start && file === warmup.file ? Math.max(0, ms - start) : ms,
-      estimated: !(weights[file] > 0),
-    };
-  });
-  weighed.sort((a, b) =>
-    b.ms !== a.ms ? b.ms - a.ms : a.file < b.file ? -1 : 1,
-  );
-  const shards = Array.from({ length: total }, () => ({
-    ms: start,
-    files: [],
+  const weighed = sorted.map((file) => ({
+    file,
+    ms: weights[file] > 0 ? weights[file] : fallback,
+    estimated: !(weights[file] > 0),
   }));
-  for (const item of weighed) {
-    let lightest = 0;
-    for (let i = 1; i < total; i++)
-      if (shards[i].ms < shards[lightest].ms) lightest = i;
-    shards[lightest].ms += item.ms;
-    shards[lightest].files.push(item);
+  const n = weighed.length;
+  const prefix = [0];
+  for (const item of weighed) prefix.push(prefix.at(-1) + item.ms);
+  const span = (from, to) => prefix[to] - prefix[from];
+
+  /*
+   * best[k][i]: the shortest longest run cutting the first i files into k
+   * runs; cut[k][i] where the last of those runs starts. 124 files × 4
+   * shards is nothing to compute.
+   */
+  const best = Array.from({ length: total + 1 }, () =>
+    new Array(n + 1).fill(Infinity),
+  );
+  const cut = Array.from({ length: total + 1 }, () => new Array(n + 1).fill(0));
+  best[0][0] = 0;
+  for (let k = 1; k <= total; k++) {
+    for (let i = 0; i <= n; i++) {
+      for (let j = 0; j <= i; j++) {
+        const longest = Math.max(best[k - 1][j], span(j, i));
+        if (longest < best[k][i]) {
+          best[k][i] = longest;
+          cut[k][i] = j;
+        }
+      }
+    }
   }
-  for (const shard of shards)
-    shard.files.sort((a, b) => (a.file < b.file ? -1 : 1));
+  const bounds = [n];
+  for (let k = total; k > 0; k--) bounds.unshift(cut[k][bounds[0]]);
+  const shards = [];
+  for (let k = 0; k < total; k++) {
+    const files = weighed.slice(bounds[k], bounds[k + 1]);
+    shards.push({ ms: span(bounds[k], bounds[k + 1]), files });
+  }
   return { shards, fallback };
 }
 
@@ -146,9 +158,9 @@ function main(argv) {
 
   const files = listSpecFiles(args.testsDir);
   if (files.length === 0) throw new Error(`no spec files in ${args.testsDir}`);
-  const { files: weights, warmup } = readTimings(args.timings);
+  const { files: weights } = readTimings(args.timings);
   const total = args.shard ? args.shard.total : args.plan;
-  const { shards, fallback } = planShards(files, weights, total, warmup);
+  const { shards, fallback } = planShards(files, weights, total);
 
   const minutes = (ms) => (ms / 60_000).toFixed(1);
   const mean = shards.reduce((sum, s) => sum + s.ms, 0) / total;

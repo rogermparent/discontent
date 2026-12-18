@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * 66t1: refresh `playwright/timings.json`, the per-spec times CI's recipe
- * shards are dealt by (`playwright-shards.mjs`). Read-only on GitHub: it
+ * shards are cut by (`playwright-shards.mjs`). Read-only on GitHub: it
  * downloads the latest green main runs' reports with `gh` and takes each spec
  * file's median over them.
  *
@@ -163,9 +163,6 @@ function main(argv) {
         _about:
           "ms per spec file, all attempts and both projects, the median over these green main runs. Refresh with `node scripts/playwright-timings.mjs` (66t1).",
         runs,
-        // Kept as it was: a refresh measures files, not this (see
-        // playwright-shards.mjs and the README).
-        ...(before.warmup ? { warmup: before.warmup } : {}),
         files,
       },
       null,
@@ -174,28 +171,21 @@ function main(argv) {
   );
 
   /*
-   * The deal the old file made, weighed by the new times, beside the new
-   * deal: how far the shards had drifted, and what refreshing buys.
+   * The cut the old file made, weighed by the new times, beside the new
+   * cut: how far the shards had drifted, and what refreshing buys.
    */
   const specs = listSpecFiles();
   const minutes = (ms) => (ms / 60_000).toFixed(1);
-  const fresh = planShards(specs, files, SHARDS, before.warmup);
-  const warmup = before.warmup;
+  const fresh = planShards(specs, files, SHARDS);
   const weigh = (shard) =>
-    shard.files.reduce((sum, f) => sum + (files[f.file] ?? fresh.fallback), 0) +
-    (warmup && !shard.files.some((f) => f.file === warmup.file)
-      ? warmup.ms
-      : 0);
+    shard.files.reduce((sum, f) => sum + (files[f.file] ?? fresh.fallback), 0);
   const show = (label, shards) =>
     process.stdout.write(
       `${label}: ${shards.map((s) => `~${minutes(weigh(s))}`).join(" / ")} min\n`,
     );
   if (Object.keys(before.files ?? {}).length > 0)
-    show(
-      "old deal",
-      planShards(specs, before.files, SHARDS, before.warmup).shards,
-    );
-  show("new deal", fresh.shards);
+    show("old cut", planShards(specs, before.files, SHARDS).shards);
+  show("new cut", fresh.shards);
   process.stdout.write(`wrote ${TIMINGS_PATH} from ${runs.length} run(s)\n`);
 }
 

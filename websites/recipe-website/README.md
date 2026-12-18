@@ -88,12 +88,19 @@ Playwright a literal `--`, after which flags such as `-g` and
 ### CI shards and flaky tests
 
 CI runs the e2e and mobile projects in four shards
-(`.github/workflows/playwright.yml`). The shards are dealt by measured time,
-not by test count: `editor/scripts/playwright-shards.mjs` takes each spec
-file's time from `editor/playwright/timings.json` and deals the files, largest
-first, each to the shard with the least so far. Each shard job prints its
-list and runs it with `--test-list`. A spec that isn't in the timings yet is
-weighed at the median, so a new spec needs no step of its own.
+(`.github/workflows/playwright.yml`). The shards are cut by measured time,
+not by test count. `editor/scripts/playwright-shards.mjs` takes each spec
+file's time from `editor/playwright/timings.json` and cuts the files, in name
+order, into four runs of about equal time. Each shard job prints its list and
+runs it with `--test-list`. A spec that isn't in the timings yet is weighed
+at the median, so a new spec needs no step of its own.
+
+The runs stay in name order on purpose. CI runs `next dev`, which compiles a
+page the first time a shard opens it, and specs with neighbouring names open
+the same pages (`shopping-*`, `curator-*`). Dealing the files out largest
+first cost more compile in total, and missed its estimates by up to 5 min a
+shard (#59). One shard's time still moves 2–4 min from run to run on its
+own, because some runners are slower.
 
 Refresh the timings when the shards' times in the Actions page drift apart
 (a few minutes between the longest and the mean), or after adding or
@@ -107,19 +114,8 @@ node scripts/playwright-shards.mjs --plan 4    # each shard's estimate
 ```
 
 It only reads from GitHub (`gh run download`), writes
-`playwright/timings.json`, and prints the old and new deal's estimates.
+`playwright/timings.json`, and prints the old and new cut's estimates.
 Commit the file.
-
-The timings file also has a `warmup`, which a refresh keeps as it is. CI's
-shards run `next dev`, so each shard compiles a page the first time one of
-its specs opens it, and no spec's own time shows that cost. The exception is
-`accessibility.spec`: it opens nearly every page first thing, so its time
-already holds its shard's compile. So every shard starts at `warmup.ms`, and
-the accessibility spec weighs that much less. It is the mean gap over #59's
-two runs. A shard's time moves ±2–3 min from run to run on its own, so judge
-over several runs: if the accessibility spec's shard keeps finishing well
-before or after the others, move `warmup.ms` by the gap. It goes away once
-the shards run a production build.
 
 CI retries a failed test twice (`retries` in `playwright.config.ts`). The
 merge job lists every test that passed only on a retry, and every test that

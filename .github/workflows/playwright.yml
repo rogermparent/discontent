@@ -131,13 +131,15 @@ jobs:
         working-directory: websites/recipe-website/editor
         run: ../../../scripts/check-playwright-image.sh
 
-      # 66t1: shards dealt by measured time, not Playwright's equal test
+      # 66t1: shards cut by measured time, not Playwright's equal test
       # counts (`--shard`), which left shard 1 at 22–27 min and shard 3 at
-      # 14–21 for the same suite. The script deals spec files by
-      # `playwright/timings.json`, largest first to the lightest shard, and
-      # prints this shard's as a `--test-list`; every shard computes the same
-      # deal, so each file runs once. Refresh the timings with
-      # `node scripts/playwright-timings.mjs` (README, "Shard timings").
+      # 14–21 for the same suite. The script cuts the spec files, in name
+      # order, into runs of about equal time by `playwright/timings.json`,
+      # and prints this shard's as a `--test-list`; every shard computes the
+      # same cut, so each file runs once. Name order keeps specs that open the
+      # same pages together, so `next dev` compiles them once per shard.
+      # Refresh the timings with `node scripts/playwright-timings.mjs`
+      # (README, "CI shards and flaky tests").
       - name: Pick this shard's spec files
         working-directory: websites/recipe-website/editor
         run: |
