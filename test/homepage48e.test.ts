@@ -476,7 +476,8 @@ describe("the day's answer", () => {
       rule: "christmas",
       cards: [{ slug: "dessert", picks: ["cookies"] }],
       top: ["rolls", "cookies", "fudge", "nog", "stollen", "ham"],
-      plans: ["christmas-baking"],
+      /* Last year's: the latest plan, listed (67a). */
+      plans: [{ slug: "christmas-baking", date: Date.UTC(2025, 10, 1, 12) }],
     },
     {
       slug: "new-years",

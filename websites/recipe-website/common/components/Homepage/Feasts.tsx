@@ -5,12 +5,18 @@ import { Fragment, type ReactNode } from "react";
 import {
   ArrowRightIcon,
   BotIcon,
+  CalendarClockIcon,
   CalendarPlusIcon,
+  ChevronDownIcon,
   ShoppingCartIcon,
 } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
+import {
+  groupPrefillHref,
+  type GroupPrefill,
+} from "../../controller/groupPrefill";
 import type { FeastCourse } from "../../controller/homepageFeasts";
-import type { PlanEntry } from "../../controller/homepageDay";
+import type { PlanEntry, PlanYears } from "../../controller/homepageDay";
 import { datedEntry } from "../../controller/homepagePlans";
 import {
   countdownLabel,
@@ -55,13 +61,15 @@ export interface FeastView {
   also: Array<Pick<FeastCourse, "slug" | "label" | "count">>;
   top: string[];
   /**
-   * 66a: the plans filed under it, of the latest year any is in (Roger's
-   * rule), newest first; `planYear` is that year.
+   * The plans filed under it, newest first (66a); which show, in what
+   * order, is the day's (67a, `PlanYears`).
    */
   plans: string[];
-  planYear?: number;
-  /** Editor only: `/group/new` filled in from the menu. */
-  startPlanHref?: string;
+  /**
+   * Editor only: `/group/new` filled in from the menu ("Start a plan from
+   * the menu", and 67a's "Start a 2026 plan" with the year in its name).
+   */
+  startPlan?: GroupPrefill;
   /** Editor only, with a model: `/curator` with the ask filled in. */
   curatorHref?: string;
 }
@@ -127,21 +135,94 @@ function comingOrOn(
   return today !== undefined && datedEntry(plan, now, parseDayKey(today));
 }
 
+/** A plan's row: a 44 px link with its name, how much is on it and its day. */
+function PlanRow({
+  plan,
+  day,
+  from,
+  later,
+}: {
+  plan: PlanView;
+  /** Show its day: a dated entry still to come or on now. */
+  day: boolean;
+  /** An earlier year's, among a later year's: "· from Christmas 2025". */
+  from?: string;
+  /** 67a: dated a later year — say so beside it, a mistyped year. */
+  later: boolean;
+}) {
+  const start = parseDayKey(plan.start);
+  const note = `home-plan-later-${plan.slug}`;
+  return (
+    <li className="flex flex-col">
+      <Link
+        href={`/group/${plan.slug}`}
+        className="group inline-flex min-h-11 max-w-full flex-row flex-wrap items-center gap-x-2 text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        data-testid="feast-plan"
+        {...(later ? { "aria-describedby": note } : {})}
+      >
+        <span className="font-semibold group-hover:underline group-hover:underline-offset-4">
+          {plan.name}
+        </span>
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">
+          · {plan.count}
+          {day && !later && (
+            <>
+              {" · "}
+              <time dateTime={plan.start}>{formatDayShort(start)}</time>
+            </>
+          )}
+          {from !== undefined && ` · from ${from}`}
+        </span>
+      </Link>
+      {later && (
+        <p
+          id={note}
+          className="flex flex-row items-center gap-1.5 pb-2 text-xs text-muted-foreground"
+          data-testid="feast-plan-later"
+        >
+          <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
+          <span>
+            Dated{" "}
+            <time dateTime={plan.start}>
+              {formatDayShort(start)} {start.year}
+            </time>{" "}
+            — check the date?
+          </span>
+        </p>
+      )}
+    </li>
+  );
+}
+
 /**
- * A holiday's plans (66a, Roger's rule): "Plans", or "Plans from 2025"
- * when the latest year any was made in isn't the reader's, then a row per
- * plan, each a 44 px link with its name, how much is on it and, for one
- * still to come or on now, its day.
+ * A holiday's plans (66a; 67a by usefulness, Roger's a09): this year's
+ * first — the year of the holiday's next occurrence — then any dated a
+ * later year, each marked "Dated … — check the date?", then the latest
+ * earlier year's when this year has none ("Plans from Christmas 2025" —
+ * the occurrence, not the calendar year). With plans this year, the
+ * earlier year's fold under the list, one 44 px row. Every
+ * year-dependent word, and the fold, waits for the browser's day.
  */
-function PlanList({ feast, plans }: { feast: FeastView; plans: PlanView[] }) {
+function PlanList({
+  feast,
+  plans,
+  years,
+  folded,
+}: {
+  feast: FeastView;
+  plans: PlanView[];
+  years: PlanYears;
+  folded: PlanView[];
+}) {
   const page = useHomeDay();
   if (plans.length === 0) return null;
-  const today = page?.known ? page.today : undefined;
-  const thisYear = page ? parseDayKey(page.today).year : undefined;
-  /* The year waits for the browser's day, as every date here does. */
-  const year =
-    page?.known && feast.planYear !== undefined && feast.planYear !== thisYear
-      ? feast.planYear
+  const known = page?.known === true;
+  const today = known ? page.today : undefined;
+  const later = new Set(years.later);
+  /* Every plan listed is an earlier year's: the eyebrow says which. */
+  const allPast =
+    known && years.current === 0 && years.later.length === 0
+      ? years.pastYear
       : undefined;
   const id = `home-plans-${feast.slug}`;
   return (
@@ -151,35 +232,83 @@ function PlanList({ feast, plans }: { feast: FeastView; plans: PlanView[] }) {
         className="font-mono text-[0.6875rem] leading-4 font-medium tracking-[0.08em] text-muted-foreground uppercase"
       >
         {plans.length === 1 ? "Plan" : "Plans"}
-        {year !== undefined && ` from ${year}`}
+        {allPast !== undefined && ` from ${feast.label} ${allPast}`}
       </p>
       <ul aria-labelledby={id} className="flex flex-col">
-        {plans.map((plan) => (
-          <li key={plan.slug}>
-            <Link
-              href={`/group/${plan.slug}`}
-              className="group inline-flex min-h-11 max-w-full flex-row flex-wrap items-center gap-x-2 text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              data-testid="feast-plan"
-            >
-              <span className="font-semibold group-hover:underline group-hover:underline-offset-4">
-                {plan.name}
-              </span>
-              <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                · {plan.count}
-                {comingOrOn(plan, today, page?.now) && (
-                  <>
-                    {" · "}
-                    <time dateTime={plan.start}>
-                      {formatDayShort(parseDayKey(plan.start))}
-                    </time>
-                  </>
-                )}
-              </span>
-            </Link>
-          </li>
-        ))}
+        {plans.map((plan, index) => {
+          const isLater = known && later.has(plan.slug);
+          const isPast =
+            !years.thisYear && index >= years.current && !later.has(plan.slug);
+          return (
+            <PlanRow
+              key={plan.slug}
+              plan={plan}
+              day={comingOrOn(plan, today, page?.now)}
+              later={isLater}
+              {...(known &&
+              isPast &&
+              allPast === undefined &&
+              years.pastYear !== undefined
+                ? { from: `${feast.label} ${years.pastYear}` }
+                : {})}
+            />
+          );
+        })}
       </ul>
+      {known && folded.length > 0 && years.pastYear !== undefined && (
+        <details className="group/folded" data-testid="feast-plans-folded">
+          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+            {folded.length === 1 ? "A plan" : `${folded.length} plans`} from{" "}
+            {feast.label} {years.pastYear}
+            <ChevronDownIcon
+              aria-hidden
+              className="size-4 transition-transform group-open/folded:rotate-180"
+            />
+          </summary>
+          <ul
+            aria-label={`Plans from ${feast.label} ${years.pastYear}`}
+            className="flex flex-col"
+          >
+            {folded.map((plan) => (
+              <PlanRow key={plan.slug} plan={plan} day={false} later={false} />
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
+  );
+}
+
+/**
+ * 67a (Roger's a05): "Start a 2026 plan" beside a holiday's plans when
+ * it has no plan this year (`thisYear`: filed under it, listed here or
+ * under an earlier holiday) — the year of its next occurrence, on the
+ * browser's day. It opens what "Start a plan from the menu" opens, named
+ * for the year ("Christmas 2026"), since last year's plan likely took the
+ * bare name.
+ */
+function StartYearPlan({
+  feast,
+  years,
+}: {
+  feast: FeastView;
+  years: PlanYears;
+}) {
+  const page = useHomeDay();
+  if (!feast.startPlan || !page?.known || years.thisYear) return null;
+  return (
+    <Button asChild variant="outline" size="sm">
+      <Link
+        href={groupPrefillHref({
+          ...feast.startPlan,
+          name: `${feast.label} ${years.year}`,
+        })}
+        data-testid="feast-plan-start-year"
+      >
+        <CalendarPlusIcon aria-hidden />
+        Start a {years.year} plan
+      </Link>
+    </Button>
   );
 }
 
@@ -233,11 +362,15 @@ function NextUp({
   days,
   picks,
   plans,
+  years,
+  folded,
 }: {
   feast: FeastView;
   days: number;
   picks: Map<string, string | undefined>;
   plans: PlanView[];
+  years: PlanYears;
+  folded: PlanView[];
 }) {
   const page = useHomeDay();
   const today = page ? parseDayKey(page.today) : undefined;
@@ -321,8 +454,11 @@ function NextUp({
         <Link href={menuHref(feast.slug)}>Open the whole menu</Link>
       </Button>
       {plans.length > 0 ? (
-        <PlanList feast={feast} plans={plans} />
-      ) : feast.startPlanHref ? (
+        <div className="flex flex-col items-start gap-2">
+          <PlanList feast={feast} plans={plans} years={years} folded={folded} />
+          <StartYearPlan feast={feast} years={years} />
+        </div>
+      ) : feast.startPlan ? (
         <div
           className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 text-card-foreground sm:flex-row sm:flex-wrap sm:items-center"
           data-testid="feast-plan-prompt"
@@ -335,7 +471,7 @@ function NextUp({
             </span>
           </p>
           <Button asChild>
-            <Link href={feast.startPlanHref}>
+            <Link href={groupPrefillHref(feast.startPlan)}>
               <CalendarPlusIcon aria-hidden />
               Start a plan from the menu
             </Link>
@@ -360,12 +496,16 @@ function ThenCard({
   days,
   picks,
   plans,
+  years,
+  folded,
   showShopping,
 }: {
   feast: FeastView;
   days: number;
   picks: string[];
   plans: PlanView[];
+  years: PlanYears;
+  folded: PlanView[];
   showShopping: boolean;
 }) {
   const page = useHomeDay();
@@ -405,9 +545,10 @@ function ThenCard({
       </div>
       {lead ? (
         <>
-          <PlanList feast={feast} plans={plans} />
+          <PlanList feast={feast} plans={plans} years={years} folded={folded} />
           <Thumbs label={`On ${lead.name}`} items={planThumbs(lead, page)} />
           <div className="mt-auto flex flex-row flex-wrap gap-2">
+            <StartYearPlan feast={feast} years={years} />
             {/* One plan: its shopping list. Several: each plan's page has
                 its own, and a button here couldn't say which. */}
             {showShopping && plans.length === 1 && (
@@ -492,9 +633,9 @@ function PlanCard({ entry, plan }: { entry: PlanEntry; plan: PlanView }) {
  *
  * - dated plans that come before the next holiday, each its own card;
  * - **Next up** — the next holiday as its menu by course, each course a card
- *   with its count and its lead dish (`homepageFeasts`), its plans (the
- *   latest year's, a dated one first with its day) or (editor only) a
- *   prompt to start one;
+ *   with its count and its lead dish (`homepageFeasts`), its plans (this
+ *   year's first, a dated one first with its day; 67a: a later year's
+ *   marked, the past after) or (editor only) a prompt to start one;
  * - **Then**: the two holidays after it — their plans, else a few of their
  *   dishes — and the dated plans among them, by date; and "After that".
  *
@@ -548,6 +689,8 @@ export function Feasts({
                 days={entry.days}
                 picks={entry.picks}
                 plans={plansOf(entry.plans)}
+                years={entry.planYears}
+                folded={plansOf(entry.planYears.folded)}
                 showShopping={showShopping}
               />
             ),
@@ -574,6 +717,8 @@ export function Feasts({
           days={day.next.days}
           picks={picks}
           plans={plansOf(day.next.plans)}
+          years={day.next.planYears}
+          folded={plansOf(day.next.planYears.folded)}
         />
       )}
       {then.length > 0 && (

@@ -30,8 +30,8 @@ import { PlanPanel, type PlanLine } from "./PlanPanel";
  *   you (N)" beside the date.
  * - **The calendar:** dated plans and holidays in date order — **Next up**
  *   the next holiday as its menu by course; **Then** the two after it and
- *   the dated plans among them. Each holiday lists its plans of the latest
- *   year (66a, Roger's rule).
+ *   the dated plans among them. Each holiday lists its plans, this
+ *   year's first, a later year's marked, then the past (67a).
  * - **New in the collection** by batch and cuisine, beside **On the plan**
  *   and **Featured**; then **Browse** as one index line.
  *
@@ -139,6 +139,7 @@ export default function Homepage({
             top: feast.top,
             plans: feast.plans,
           }))}
+          planViews={plans}
           plans={datedPlans}
           featured={rows.map(({ key, holiday, recipe, group, dangling }) => ({
             key,
