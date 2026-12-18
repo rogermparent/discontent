@@ -7,8 +7,9 @@ import { WCAG_TAGS } from "../support/a11y";
 import { fixWidth, snapshotLocator } from "../support/visual";
 
 /*
- * 65e (Roger's x01 and x04 on the 63 confirm page): `/curator` opens on
- * "Waiting on you" — variant B — every held change across the recent runs,
+ * 65e (Roger's x01 and x04 on the 63 confirm page): "Waiting on you" —
+ * variant B, since 66c its own view of the curator's wizard
+ * (`/curator?show=waiting`, the bar's "Waiting on you (N)") — every held change across the recent runs,
  * grouped by the line that held it, ticked where sure, one bar to import
  * or skip the ticked; the picked row in full beside the list on a wide
  * screen; and variant C, one at a time, as a modal over the list (a phone's
@@ -341,7 +342,8 @@ async function open(page: Page) {
   await page.goto("/");
   await signIn(page);
   await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
-  await page.goto("/curator", { timeout: FIRST_VISIT });
+  /* 66c: "Waiting on you" is its own view; `/curator` opens on the ask. */
+  await page.goto("/curator?show=waiting", { timeout: FIRST_VISIT });
   await expect(page.getByTestId("curator-waiting-row").first()).toBeVisible({
     timeout: FIRST_VISIT,
   });

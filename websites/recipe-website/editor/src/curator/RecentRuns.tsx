@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { cn } from "@discontent/component-library/lib/utils";
 import { Segmented } from "recipe-website-common/components/TagPage/parts";
@@ -68,7 +69,16 @@ export function RecentRuns({
   current?: string;
   initialFilter?: RunFilter;
 }) {
-  const [filter, setFilter] = useState<RunFilter>(initialFilter);
+  const [filter, setFilterState] = useState<RunFilter>(initialFilter);
+  const router = useRouter();
+  const pathname = usePathname();
+  /* 66c review: the filter is the URL's (`?show=`), so Back keeps it. */
+  const setFilter = (next: RunFilter) => {
+    setFilterState(next);
+    router.replace(next === "all" ? pathname : `${pathname}?show=${next}`, {
+      scroll: false,
+    });
+  };
   const toReview = runs.filter((row) => row.review > 0);
   const changed = runs.filter((row) => row.changes > 0);
   const shown =
@@ -82,97 +92,96 @@ export function RecentRuns({
     >
       <h2
         id="curator-recent-heading"
-        className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground"
+        className="m-0 font-display text-xl font-bold tracking-tight"
       >
-        Recent runs
+        History
       </h2>
-      {runs.length === 0 ? (
+      {/* 66c: the filter shows even with no runs, so a link to one
+       * (`?show=changed`) always lands on it. */}
+      <Segmented
+        label="Show runs"
+        testId="curator-run-filter"
+        value={filter}
+        onChange={setFilter}
+        className="grid grid-cols-3 sm:inline-grid sm:self-start"
+        options={[
+          { id: "all", label: `All ${runs.length}` },
+          { id: "review", label: `To review ${toReview.length}` },
+          { id: "changed", label: `Changed ${changed.length}` },
+        ]}
+      />
+      {shown.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          No runs yet. Ask for something and it shows here.
+          {runs.length === 0
+            ? "No runs yet. Ask for something and it shows here."
+            : filter === "review"
+              ? "Nothing is waiting for your review."
+              : "No run here changed anything yet."}
         </p>
       ) : (
-        <>
-          <Segmented
-            label="Show runs"
-            testId="curator-run-filter"
-            value={filter}
-            onChange={setFilter}
-            className="grid grid-cols-3"
-            options={[
-              { id: "all", label: `All ${runs.length}` },
-              { id: "review", label: `To review ${toReview.length}` },
-              { id: "changed", label: `Changed ${changed.length}` },
-            ]}
-          />
-          {shown.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {filter === "review"
-                ? "Nothing is waiting for your review."
-                : "No run here changed anything yet."}
-            </p>
-          ) : (
-            <ol className="flex flex-col gap-1" data-testid="curator-recent">
-              {shown.map((row) => {
-                const selected = row.id === current;
-                const pill = runPill(row);
-                const state = runStateWords(row);
-                return (
-                  <li key={row.id} data-run={row.id}>
-                    <Link
-                      href={`/curator?run=${row.id}`}
-                      aria-current={selected ? "page" : undefined}
-                      className={cn(
-                        "flex min-h-11 flex-col gap-1 rounded-md px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground",
-                        selected && "bg-accent text-accent-foreground",
-                      )}
-                    >
-                      <span className="line-clamp-2 font-medium [overflow-wrap:anywhere]">
-                        {row.ask || "(no words)"}
+        <ol
+          className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-card"
+          data-testid="curator-recent"
+        >
+          {shown.map((row) => {
+            const selected = row.id === current;
+            const pill = runPill(row);
+            const state = runStateWords(row);
+            return (
+              <li key={row.id} data-run={row.id}>
+                <Link
+                  href={`/curator?run=${row.id}`}
+                  aria-current={selected ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-11 flex-col gap-1 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                    selected && "bg-accent text-accent-foreground",
+                  )}
+                >
+                  <span className="line-clamp-2 font-medium [overflow-wrap:anywhere]">
+                    {row.ask || "(no words)"}
+                  </span>
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs">
+                    {pill && (
+                      <span
+                        data-testid="curator-run-pill"
+                        className={cn(
+                          "rounded-full border px-1.5 leading-5",
+                          pill.review
+                            ? "border-primary font-semibold text-foreground"
+                            : "border-border",
+                        )}
+                      >
+                        {pill.label}
                       </span>
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs">
-                        {pill && (
-                          <span
-                            data-testid="curator-run-pill"
-                            className={cn(
-                              "rounded-full border px-1.5 leading-5",
-                              pill.review
-                                ? "border-primary font-semibold text-foreground"
-                                : "border-border",
-                            )}
-                          >
-                            {pill.label}
-                          </span>
-                        )}
-                        {row.headsUp && <span>heads up</span>}
-                        {row.reviewed && (
-                          <span
-                            data-testid="curator-run-reviewed"
-                            title="Claude Code reviewed this run"
-                          >
-                            Reviewed
-                          </span>
-                        )}
-                        {/* UTC from the server, the reader's zone once mounted. */}
-                        <When epoch={row.queuedAt} />
-                        {state !== "finished" && <span>{state}</span>}
-                        {row.asks > 1 && <span>{row.asks} asks</span>}
-                        {row.costUsd !== undefined && (
-                          <span>
-                            {costText(row.costUsd).replace("about ", "")}
-                          </span>
-                        )}
+                    )}
+                    {row.headsUp && <span>heads up</span>}
+                    {row.reviewed && (
+                      <span
+                        data-testid="curator-run-reviewed"
+                        title="Claude Code reviewed this run"
+                      >
+                        Reviewed
                       </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-          <p className="font-mono text-xs text-muted-foreground">
-            {runs.length} {runs.length === 1 ? "run" : "runs"}
-            {cost > 0 ? ` · ${costText(cost)}` : ""}
-          </p>
-        </>
+                    )}
+                    {/* UTC from the server, the reader's zone once mounted. */}
+                    <When epoch={row.queuedAt} />
+                    {state !== "finished" && <span>{state}</span>}
+                    {row.asks > 1 && <span>{row.asks} asks</span>}
+                    {row.costUsd !== undefined && (
+                      <span>{costText(row.costUsd).replace("about ", "")}</span>
+                    )}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {runs.length > 0 && (
+        <p className="font-mono text-xs text-muted-foreground">
+          {runs.length} {runs.length === 1 ? "run" : "runs"}
+          {cost > 0 ? ` · ${costText(cost)}` : ""}
+        </p>
       )}
     </section>
   );

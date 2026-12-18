@@ -59,7 +59,6 @@ function renderApp(api: "anthropic" | "local", newerWebTools = true) {
         search: api === "anthropic",
         newerWebTools: api === "anthropic" && newerWebTools,
       }}
-      runs={[]}
       maxPrompt={4_000}
       maxTurns={40}
     />,

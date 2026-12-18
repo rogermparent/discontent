@@ -120,11 +120,12 @@ test.describe("The curator within reach (65f)", () => {
     await expect(page.getByTestId("home-curator")).toHaveCount(0);
 
     await signedIn(page);
-    /* 65f's field is gone; Waiting on you stays, a link. */
+    /* 65f's field is gone; Waiting on you stays, a link to that view
+     * (66c: `/curator` itself opens on the ask). */
     await expect(page.getByTestId("home-curator")).toHaveCount(0);
     await expect(page.getByTestId("home-waiting")).toHaveAttribute(
       "href",
-      "/curator",
+      "/curator?show=waiting",
     );
 
     const ask = page

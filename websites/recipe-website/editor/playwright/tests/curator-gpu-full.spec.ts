@@ -113,7 +113,11 @@ const status = (page: Page) => page.getByTestId("curator-status");
 test("a local run the GPU had no room for goes on with Claude (62i)", async ({
   page,
   request,
+  resetData,
 }) => {
+  /* resetData writes `users/`: without it the sign-in fails when this
+   * spec is the first a fresh server runs. */
+  await resetData();
   await fullCard();
   await useModels(request, true);
   await page.goto("/");
