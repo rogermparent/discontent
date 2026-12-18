@@ -115,16 +115,29 @@ export function queuedPollDelay(failures: number): number {
  * documents are read again if it did (`refreshContent`), so ⌘K finds it
  * without a reload. By the calls' ids, not their count: one landing as
  * another is queued leaves the count where it was.
+ *
+ * `undefined` is "not read yet" (a run switched to, still loading): what
+ * was queued is kept, not taken as ended. A new `scope` (another run)
+ * starts over without a check — the old run's calls leaving the screen
+ * is not an import ending.
  */
-export function useRefreshWhenQueuedEnds(queuedIds: readonly string[]): void {
-  const key = [...queuedIds].sort().join("\n");
-  const before = useRef(key);
+export function useRefreshWhenQueuedEnds(
+  queuedIds: readonly string[] | undefined,
+  scope = "",
+): void {
+  const key =
+    queuedIds === undefined ? undefined : [...queuedIds].sort().join("\n");
+  const before = useRef({ scope, key });
   useEffect(() => {
+    if (key === undefined) return;
+    const last = before.current;
+    before.current = { scope, key };
+    if (last.scope !== scope || !last.key) return;
     const now = new Set(key ? key.split("\n") : []);
-    const was = before.current ? before.current.split("\n") : [];
-    before.current = key;
-    if (was.some((id) => !now.has(id))) void refreshContent();
-  }, [key]);
+    if (last.key.split("\n").some((id) => !now.has(id))) {
+      void refreshContent();
+    }
+  }, [key, scope]);
 }
 
 /**
@@ -181,7 +194,8 @@ export function useReview(
   useRefreshWhenQueuedEnds(
     shown?.calls
       .filter((call) => call.state === "queued")
-      .map((call) => `${call.job}:${call.id}`) ?? [],
+      .map((call) => `${call.job}:${call.id}`),
+    id,
   );
   useEffect(() => {
     if (!id || !enabled || !queued) return;

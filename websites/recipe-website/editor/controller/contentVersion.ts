@@ -14,10 +14,9 @@ import {
   formatContentStamps,
   readContentStamps,
 } from "@discontent/cms/lmdb/contentStamp";
+import { CONTENT_VERSION_HEADER } from "recipe-website-common/context/contentVersionHeader";
+import { readSearchCorpus } from "recipe-website-common/controller/data/read";
 import { recipeContentTypes } from "./contentTypes";
-
-/** The header each `/search/*` document carries its version in. */
-export const CONTENT_VERSION_HEADER = "x-content-version";
 
 export function currentContentStamps(
   contentDirectory?: string,
@@ -30,18 +29,48 @@ export function currentContentVersion(contentDirectory?: string): string {
   return formatContentStamps(currentContentStamps(contentDirectory));
 }
 
+/** The version, or `undefined` (logged) when the indexes can't be stamped. */
+function versionOrNothing(): string | undefined {
+  try {
+    return currentContentVersion();
+  } catch (error) {
+    console.error("[search] content version unavailable:", error);
+    return undefined;
+  }
+}
+
 /**
- * A `/search/*` document's answer: `read()`'s JSON with the version taken
- * before it, uncached by the browser's HTTP cache (the stamp decides).
+ * A `/search/*` document's answer: the JSON, with the version it was read
+ * at, uncached by the browser's HTTP cache (the stamp decides). A stamp
+ * that fails never fails the document: it goes without the header, which
+ * the browser takes as "unknown", so the next check fetches it again.
  */
-export async function versionedJson(
-  read: () => Promise<unknown>,
-): Promise<Response> {
-  const version = currentContentVersion();
-  return Response.json(await read(), {
+export function versionedResponse(
+  body: unknown,
+  version: string | undefined,
+): Response {
+  return Response.json(body, {
     headers: {
-      [CONTENT_VERSION_HEADER]: version,
+      ...(version === undefined ? {} : { [CONTENT_VERSION_HEADER]: version }),
       "cache-control": "no-store",
     },
   });
+}
+
+/** `read()`'s JSON with the version taken before it began. */
+export async function versionedJson(
+  read: () => Promise<unknown>,
+): Promise<Response> {
+  const version = versionOrNothing();
+  return versionedResponse(await read(), version);
+}
+
+/**
+ * The recipe corpus both `/search/all` and `/search/ingredients` serve, from
+ * one shared read (`readSearchCorpus`), with **that read's** version: a
+ * request that joins a read already in flight is told the version the read
+ * began at, not its own later one.
+ */
+export async function versionedSearchCorpus() {
+  return readSearchCorpus(currentContentVersion);
 }

@@ -20,6 +20,7 @@ import {
   CONTENT_QUERY_NAMES,
   ContentFreshness,
   contentFreshness,
+  fetchContentDocument,
   invalidateContentQueries,
   parseContentStamps,
   refreshContent,
@@ -28,6 +29,8 @@ import { getQueryClient } from "../websites/recipe-website/common/context/QueryC
 import { ContentFreshnessSync } from "../websites/recipe-website/common/components/AppLayout/ContentFreshnessSync";
 
 const URL = "/search/version";
+/** 67r review 2: a check never restarts a document already being fetched. */
+const KEEP_FETCH = { cancelRefetch: false };
 const V1 = "recipes:r1,groups:g1,tag-terms:t1,featured-recipes:f1";
 
 /** A stamp endpoint whose answer the test sets; `null` answers 404. */
@@ -45,10 +48,12 @@ function harness(initial: string | null = V1) {
   const server = stampServer(initial);
   let clock = 1_000_000;
   const invalidate = vi.fn<(names: readonly string[]) => void>();
+  const deferred: (() => void)[] = [];
   const freshness = new ContentFreshness({
     fetch: server.fetch,
     invalidate,
     now: () => clock,
+    defer: (run) => deferred.push(run),
   });
   freshness.configure(URL);
   /* Every document as loaded, at V1. */
@@ -57,6 +62,10 @@ function harness(initial: string | null = V1) {
     ...server,
     invalidate,
     freshness,
+    /** Run what `observe` put off until its fetch settled. */
+    runDeferred: () => {
+      for (const run of deferred.splice(0)) run();
+    },
     tick: (ms: number) => {
       clock += ms;
     },
@@ -133,12 +142,54 @@ describe("ContentFreshness (67r)", () => {
     expect(h.invalidate).not.toHaveBeenCalled();
   });
 
-  it("knows nothing of a document read without a header, and never refetches it", async () => {
+  it("counts a document read without a header (its stamp failed) as stale at every check", async () => {
     const h = harness();
-    h.freshness.observe("recipes", null);
+    h.freshness.observe("term-descriptions", null);
+    await h.freshness.check({ force: true });
+    expect(h.last()).toEqual(["term-descriptions"]);
     h.state.version = V1.replace("r1", "r2");
     await h.freshness.check({ force: true });
-    expect(h.last()).toEqual(["groups", "recipe-ingredients", "terms"]);
+    expect(h.last()).toEqual([
+      "groups",
+      "recipe-ingredients",
+      "recipes",
+      "term-descriptions",
+      "terms",
+    ]);
+  });
+
+  it("keeps a document's stamps when a later fetch of it fails, and counts one never fetched as stale", async () => {
+    const h = harness();
+    /* The corpus's refetch failed: the V1 data stays on screen, at V1. */
+    h.freshness.failed("recipes");
+    /* A query that never landed at all. */
+    h.freshness.failed("brand-new");
+    await h.freshness.check({ force: true });
+    expect(h.last()).toEqual(["brand-new"]);
+    h.state.version = V1.replace("r1", "r2");
+    await h.freshness.check({ force: true });
+    expect(h.last()).toContain("recipes");
+  });
+
+  it("fetches again, once, a document read before the stamps it last saw (a shared read that began before a write)", async () => {
+    const h = harness();
+    const V2 = V1.replace("r1", "r2");
+    h.state.version = V2;
+    await h.freshness.refresh();
+    h.invalidate.mockClear();
+    /* The corpus came back from a read that began before the write. */
+    h.freshness.observe("recipes", V1);
+    expect(h.invalidate).not.toHaveBeenCalled();
+    h.runDeferred();
+    expect(h.invalidate).toHaveBeenCalledWith(["recipes"]);
+    /* Its refetch is older still (or newer): not asked again for V2. */
+    h.freshness.observe("recipes", V1);
+    h.runDeferred();
+    expect(h.invalidate).toHaveBeenCalledTimes(1);
+    /* A document at V2 is nothing to re-ask. */
+    h.freshness.observe("recipe-ingredients", V2);
+    h.runDeferred();
+    expect(h.invalidate).toHaveBeenCalledTimes(1);
   });
 
   it("throttles unforced checks to one per 30 s from load; a forced one always reads", async () => {
@@ -225,6 +276,20 @@ describe("ContentFreshness (67r)", () => {
     expect(html.freshness.enabled).toBe(false);
   });
 
+  it("after a write whose stamps it can't read, fetches every document on screen again", async () => {
+    const h = harness();
+    h.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await h.freshness.refresh();
+    expect(h.last()).toEqual([...CONTENT_QUERY_NAMES].sort());
+    /* A 500 likewise; a plain check after one fetches nothing. */
+    h.fetch.mockResolvedValueOnce(new Response("down", { status: 500 }));
+    await h.freshness.refresh();
+    expect(h.invalidate).toHaveBeenCalledTimes(2);
+    h.fetch.mockResolvedValueOnce(new Response("down", { status: 500 }));
+    await h.freshness.check({ force: true });
+    expect(h.invalidate).toHaveBeenCalledTimes(2);
+  });
+
   it("goes on after a failed read (offline)", async () => {
     const h = harness();
     h.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
@@ -238,6 +303,7 @@ describe("ContentFreshness (67r)", () => {
 
   it("invalidates the named content queries and keeps their data on screen", async () => {
     const client = new QueryClient();
+    const spy = vi.spyOn(client, "invalidateQueries");
     for (const name of CONTENT_QUERY_NAMES) client.setQueryData([name], "old");
     client.setQueryData(["unrelated"], "kept");
     invalidateContentQueries(client, ["groups", "terms"]);
@@ -247,6 +313,8 @@ describe("ContentFreshness (67r)", () => {
       expect(state?.data).toBe("old");
     }
     expect(client.getQueryState(["unrelated"])?.isInvalidated).toBe(false);
+    /* A fetch already in flight is kept, not cancelled and started over. */
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["groups"] }, KEEP_FETCH);
   });
 });
 
@@ -290,8 +358,14 @@ describe("ContentFreshnessSync (67r)", () => {
     await settle();
     expect(server.fetch).toHaveBeenCalledTimes(1);
     expect(invalidate).toHaveBeenCalledTimes(2);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["groups"] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["terms"] });
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: ["groups"] },
+      KEEP_FETCH,
+    );
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: ["terms"] },
+      KEEP_FETCH,
+    );
   });
 
   it("throttles focus and route changes, and forces the route change after a submit", async () => {
@@ -320,7 +394,10 @@ describe("ContentFreshnessSync (67r)", () => {
     rerender(<ContentFreshnessSync versionUrl={URL} />);
     await settle();
     expect(server.fetch).toHaveBeenCalledTimes(2);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["recipes"] });
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: ["recipes"] },
+      KEEP_FETCH,
+    );
     form.remove();
   });
 
@@ -336,15 +413,41 @@ describe("ContentFreshnessSync (67r)", () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 
+  it("fetchContentDocument notes a document's stamps only once it is in hand", async () => {
+    render(<ContentFreshnessSync versionUrl={URL} />);
+    await settle();
+    const documents = vi.fn(async (url: string) => {
+      if (url === URL) return Response.json({ version: server.state.version });
+      if (url === "/search/all") return new Response("boom", { status: 500 });
+      return new Response("not json", {
+        headers: { "x-content-version": V1.replace("r1", "r9") },
+      });
+    });
+    vi.stubGlobal("fetch", documents);
+    await expect(
+      fetchContentDocument("recipes", "/search/all"),
+    ).rejects.toThrow(/500/);
+    await expect(
+      fetchContentDocument("recipe-ingredients", "/search/ingredients"),
+    ).rejects.toThrow();
+    /* Both keep the V1 they were on screen at: nothing moved since. */
+    await act(() => contentFreshness.check({ force: true }));
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
   it("refreshContent after a write refetches at once what moved", async () => {
     render(<ContentFreshnessSync versionUrl={URL} />);
     await settle();
     server.state.version = V1.replace("r1", "r2");
     await act(() => refreshContent());
     expect(server.fetch).toHaveBeenCalledTimes(1);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["recipes"] });
-    expect(invalidate).not.toHaveBeenCalledWith({
-      queryKey: ["term-descriptions"],
-    });
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: ["recipes"] },
+      KEEP_FETCH,
+    );
+    expect(invalidate).not.toHaveBeenCalledWith(
+      { queryKey: ["term-descriptions"] },
+      KEEP_FETCH,
+    );
   });
 });

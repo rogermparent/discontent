@@ -1,5 +1,5 @@
 import { readAggregate } from "@discontent/cms/aggregates/readAggregate";
-import { readContentFile } from "@discontent/cms/content/readContentFile";
+import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { readTaxonomyTerms } from "@discontent/cms/taxonomies/read";
 import { termTreeAggregate } from "@discontent/cms/taxonomies/tree";
 import type { TermTree } from "@discontent/cms/taxonomies/tree";
@@ -45,11 +45,13 @@ export const uncachedTagReads = {
       aggregateConfig: termTreeAggregate(),
     }),
   /** A term's record, or `null` when its file is gone. */
+  /* `OrNull`: no such term is null, as the cached read answers; anything
+   * else (a permission, a half-written file) still throws. */
   item: (slug: string): Promise<TagTerm | null> =>
-    readContentFile<TagTerm, TagTermIndexValue, TagTermEntryKey>({
+    readContentFileOrNull<TagTerm, TagTermIndexValue, TagTermEntryKey>({
       config: tagTermContentConfig,
       slug,
-    }).catch(() => null),
+    }),
 };
 
 export default uncachedTagReads;

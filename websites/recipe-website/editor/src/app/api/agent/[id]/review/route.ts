@@ -40,6 +40,7 @@
 import { after } from "next/server";
 import { z } from "zod";
 import { requireCurationContext } from "recipe-editor/controller/apiContext";
+import { refreshEditor } from "recipe-editor/controller/instance/refresh";
 import {
   errorResponse,
   readJsonBody,
@@ -117,6 +118,10 @@ export async function POST(
               () => undefined,
             ),
           ),
+        /* …and each import's own pages as it lands, through a request of
+         * their own (the loopback refresh the sync runner uses): `after()`
+         * flushes once, when the Save's last queued import ends. */
+        revalidate: () => refreshEditor(),
       }),
       { headers: { "cache-control": "no-store" } },
     );

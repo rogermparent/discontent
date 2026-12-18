@@ -778,6 +778,12 @@ export const LIVE_COUNT_WINDOW_MS = 24 * 60 * 60 * 1000;
 export interface LiveJobCounts {
   running: number;
   queued: number;
+  /**
+   * 67r: the running and queued jobs' ids, sorted. A count cannot say a job
+   * ended when another took its place (`/import/batch` chains its links, so
+   * one job runs throughout); the chip compares these sets instead.
+   */
+  live: string[];
 }
 
 /**
@@ -796,7 +802,7 @@ export async function liveJobCounts(
       return false;
     }
   });
-  const counts: LiveJobCounts = { running: 0, queued: 0 };
+  const counts: LiveJobCounts = { running: 0, queued: 0, live: [] };
   await Promise.all(
     ids.map(async (id) => {
       const meta = await readJobMeta(dir, id).catch(() => undefined);
@@ -804,8 +810,11 @@ export async function liveJobCounts(
       const settled = await settledMeta(dir, meta, now);
       if (settled.status === "running") counts.running += 1;
       else if (settled.status === "queued") counts.queued += 1;
+      else return;
+      counts.live.push(id);
     }),
   );
+  counts.live.sort();
   return counts;
 }
 

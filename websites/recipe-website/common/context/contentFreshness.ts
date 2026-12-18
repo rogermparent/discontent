@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { CONTENT_VERSION_HEADER } from "./contentVersionHeader";
 import { getQueryClient } from "./QueryClientContext";
 
 /*
@@ -20,8 +21,7 @@ import { getQueryClient } from "./QueryClientContext";
  * never the recipe corpus (22f/31b's split, kept).
  */
 
-/** The header each editor `/search/*` document carries its stamps in. */
-export const CONTENT_VERSION_HEADER = "x-content-version";
+export { CONTENT_VERSION_HEADER };
 
 /**
  * Every query that holds content, by its key, with the content types its
@@ -67,7 +67,12 @@ export function invalidateContentQueries(
   names: readonly string[] = CONTENT_QUERY_NAMES,
 ): void {
   for (const name of names) {
-    void client.invalidateQueries({ queryKey: [name] });
+    /* A query already fetching keeps that fetch rather than starting it
+     * over (each check would otherwise cancel the ~476 KB read in flight). */
+    void client.invalidateQueries(
+      { queryKey: [name] },
+      { cancelRefetch: false },
+    );
   }
 }
 
@@ -77,6 +82,8 @@ export interface ContentFreshnessDeps {
   invalidate: (names: readonly string[]) => void;
   now: () => number;
   throttleMs?: number;
+  /** Run after the current fetch has settled (`setTimeout(…, 0)`). */
+  defer?: (run: () => void) => void;
 }
 
 /**
@@ -87,8 +94,15 @@ export interface ContentFreshnessDeps {
 export class ContentFreshness {
   readonly #deps: ContentFreshnessDeps;
   #url: string | undefined;
-  /** Query name → the stamps its data was read at (its response header). */
-  #seen = new Map<string, Record<string, string>>();
+  /**
+   * Query name → the stamps its data was read at (its response header), or
+   * `null` when that is unknown — no header (the stamp failed), or never
+   * fetched successfully — which every check counts as stale.
+   */
+  #seen = new Map<string, Record<string, string> | null>();
+  /** The stamps the endpoint last answered, and the names re-asked since. */
+  #latest: Record<string, string> | undefined;
+  #reasked = new Set<string>();
   #lastCheck = Number.NEGATIVE_INFINITY;
   /** The endpoint answered 404 or not as one: stop asking. */
   #gone = false;
@@ -112,6 +126,8 @@ export class ContentFreshness {
     this.#url = url;
     this.#gone = false;
     this.#wrote = false;
+    this.#latest = undefined;
+    this.#reasked.clear();
     this.#lastCheck = this.#deps.now();
   }
 
@@ -122,13 +138,39 @@ export class ContentFreshness {
 
   /**
    * A content document landed, read at `header` (its `x-content-version`).
-   * Without one (the export, an old editor) nothing is known about it, and
-   * no check refetches it.
+   * Without one nothing is known about it, and the next check fetches it
+   * again (the export never checks; an old editor's endpoint is gone).
+   *
+   * A document older than the stamps the endpoint last answered — it joined
+   * a server read that began before a write — is fetched again once, after
+   * this fetch settles, rather than waiting for the next check.
    */
   observe(name: string, header: string | null | undefined): void {
     const stamps = parseContentStamps(header);
-    if (Object.keys(stamps).length > 0) this.#seen.set(name, stamps);
-    else this.#seen.delete(name);
+    const known = Object.keys(stamps).length > 0 ? stamps : null;
+    this.#seen.set(name, known);
+    const latest = this.#latest;
+    if (
+      known &&
+      latest &&
+      this.enabled &&
+      !this.#reasked.has(name) &&
+      movedSince(name, known, latest)
+    ) {
+      this.#reasked.add(name);
+      const defer = this.#deps.defer ?? ((run) => setTimeout(run, 0));
+      defer(() => this.#deps.invalidate([name]));
+    }
+  }
+
+  /**
+   * A content document's fetch failed (offline, a 500, a body that was not
+   * JSON): what it was read at stays as it was, so the next check still
+   * compares the data on screen — and a document that never landed counts
+   * as stale.
+   */
+  failed(name: string): void {
+    if (!this.#seen.has(name)) this.#seen.set(name, null);
   }
 
   /**
@@ -156,7 +198,7 @@ export class ContentFreshness {
       return Promise.resolve();
     }
     this.#lastCheck = this.#deps.now();
-    return this.#enqueue();
+    return this.#enqueue({ wrote: true });
   }
 
   /** A form was submitted: whatever it wrote lands before the redirect. */
@@ -175,21 +217,24 @@ export class ContentFreshness {
   #stale(now: Record<string, string>): string[] {
     const stale: string[] = [];
     for (const [name, seen] of this.#seen) {
-      const types = CONTENT_QUERIES[name] ?? [];
-      if (types.some((type) => seen[type] !== now[type])) stale.push(name);
+      if (!seen || movedSince(name, seen, now)) stale.push(name);
     }
     return stale;
   }
 
-  #enqueue(): Promise<void> {
-    const run = this.#queue.then(() => this.#read());
+  #enqueue(options: { wrote?: boolean } = {}): Promise<void> {
+    const run = this.#queue.then(() => this.#read(options));
     this.#queue = run.catch(() => {});
     return run;
   }
 
-  async #read(): Promise<void> {
+  async #read({ wrote = false }: { wrote?: boolean }): Promise<void> {
     const url = this.#url;
-    if (url === undefined || this.#gone) return;
+    if (url === undefined || this.#gone) {
+      /* A write with no endpoint to compare against: fetch everything. */
+      if (wrote) this.#deps.invalidate(CONTENT_QUERY_NAMES);
+      return;
+    }
     let now: Record<string, string> | undefined;
     try {
       const response = await this.#deps.fetch(url, { cache: "no-store" });
@@ -208,10 +253,40 @@ export class ContentFreshness {
     } catch {
       /* Offline, or the editor restarting: ask again next time. */
     }
-    if (!now) return;
+    if (!now) {
+      /* After a write the safe side is a spare fetch: the documents on
+       * screen are read again even though the stamps could not be. */
+      if (wrote) this.#deps.invalidate([...this.#seen.keys()]);
+      return;
+    }
+    if (!sameStamps(now, this.#latest)) {
+      this.#latest = now;
+      this.#reasked.clear();
+    }
     const stale = this.#stale(now);
     if (stale.length > 0) this.#deps.invalidate(stale);
   }
+}
+
+/** A type `name`'s document is read from differs between `seen` and `now`. */
+function movedSince(
+  name: string,
+  seen: Record<string, string>,
+  now: Record<string, string>,
+): boolean {
+  const types = CONTENT_QUERIES[name] ?? [];
+  return types.some((type) => seen[type] !== now[type]);
+}
+
+function sameStamps(
+  a: Record<string, string>,
+  b: Record<string, string> | undefined,
+): boolean {
+  if (!b) return false;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k])
+  );
 }
 
 /** This tab's one instance, on the app's one QueryClient. */
@@ -229,9 +304,23 @@ export async function fetchContentDocument<T>(
   name: string,
   url: string,
 ): Promise<T> {
-  const response = await fetch(url);
-  contentFreshness.observe(name, response.headers.get(CONTENT_VERSION_HEADER));
-  return (await response.json()) as T;
+  let body: T;
+  let header: string | null;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`${url} answered ${response.status}`);
+    }
+    header = response.headers.get(CONTENT_VERSION_HEADER);
+    body = (await response.json()) as T;
+  } catch (error) {
+    /* Noted only once the document is really in hand: a failed read keeps
+     * the stamps of the data still on screen, or counts as stale. */
+    contentFreshness.failed(name);
+    throw error;
+  }
+  contentFreshness.observe(name, header);
+  return body;
 }
 
 /**

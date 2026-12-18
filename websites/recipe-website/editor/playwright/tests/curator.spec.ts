@@ -71,6 +71,8 @@ function toolCall(name: string, args: unknown) {
 
 /** 67r: the page "import the naan" imports (this server's own fixture). */
 let importUrl = "";
+/** 67r review 2: the two pages "import the two pages" imports, in turn. */
+let importUrls: string[] = [];
 
 /** The stand-in's next message for this conversation. */
 function nextMessage(messages: OllamaMessage[]) {
@@ -83,6 +85,11 @@ function nextMessage(messages: OllamaMessage[]) {
     .slice(last + 1)
     .filter((message) => message.role === "tool").length;
   if (results === 0) asked.push(ask);
+  if (/import the two pages/i.test(ask)) {
+    return results < importUrls.length
+      ? toolCall("recipe_import", { url: importUrls[results] })
+      : { role: "assistant", content: "Both pages are held for you." };
+  }
   if (/import the naan/i.test(ask)) {
     return results === 0
       ? toolCall("recipe_import", { url: importUrl })
@@ -809,8 +816,115 @@ test.describe("Curator", () => {
       )
       .toBe("applied");
 
-    await page.goto("/recipes");
-    await expect(listed.first()).toBeVisible();
+    /* Round 2: the revalidation may land a moment after the state. */
+    await expect(async () => {
+      await page.goto("/recipes");
+      await expect(listed.first()).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: RUN });
+  });
+
+  test("each queued Import reaches the cached pages as it lands, not when the last one ends (67r)", async ({
+    page,
+    request,
+    resetData,
+    baseURL,
+  }) => {
+    /* Review 2: `after()` revalidates once, when the request's last
+     * callback settles — so with Import all, the first import's recipe
+     * waited for the last. Two imports queued in one Save; the second's
+     * page is held (`/settings/test-held-page`, armed once the run's dry
+     * run has read it), and the first must be on
+     * a full load of `/recipes` while the second still waits. On two
+     * hosts of this server, so neither waits in the other's site queue. */
+    await resetData("importable-uploads");
+    const own = new URL(baseURL!);
+    const other = new URL(baseURL!);
+    other.hostname = own.hostname === "localhost" ? "127.0.0.1" : "localhost";
+    importUrls = [
+      new URL("/uploads/naan.html", own).href,
+      new URL("/settings/test-held-page?page=picker-stew.html", other).href,
+    ];
+    try {
+      await signInAndOpen(page);
+      const main = page.getByRole("main");
+      const naan = main.getByText("Naan", { exact: true });
+      const stew = main.getByText("Picker Stew", { exact: true });
+      await page.goto("/recipes");
+      await expect(main).toBeVisible();
+      await expect(naan).toHaveCount(0);
+      await expect(stew).toHaveCount(0);
+
+      await page.goto("/curator", { timeout: FIRST_VISIT });
+      await start(page, "Import the two pages");
+      await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+      const id = runIdOf(page);
+      const reviewApi = (body?: unknown) =>
+        page.evaluate(
+          async ([run, payload]) => {
+            const response = await fetch(`/api/agent/${run}/review`, {
+              method: payload ? "POST" : "GET",
+              cache: "no-store",
+              ...(payload
+                ? {
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify(payload),
+                  }
+                : {}),
+            });
+            return {
+              ok: response.ok,
+              body: (await response.json()) as {
+                calls: { id: string; tool: string; state: string }[];
+              },
+            };
+          },
+          [id, body] as const,
+        );
+      const held = (await reviewApi()).body.calls.filter(
+        (call) => call.tool === "recipe_import",
+      );
+      expect(held.map((call) => call.state)).toEqual(["pending", "pending"]);
+      /* Held from here: the run's own dry run read the page already. */
+      expect((await request.get("/settings/test-held-page?hold")).ok()).toBe(
+        true,
+      );
+      const saved = await reviewApi({
+        decisions: held.map((call) => ({
+          call: call.id,
+          apply: true,
+          queue: true,
+        })),
+      });
+      expect(saved.ok).toBe(true);
+      const states = async () =>
+        (await reviewApi()).body.calls
+          .filter((call) => call.tool === "recipe_import")
+          .map((call) => call.state);
+      await expect
+        .poll(states, { timeout: RUN })
+        .toEqual(["applied", "queued"]);
+
+      /* The first is on the list while the second's page still waits. */
+      await expect(async () => {
+        await page.goto("/recipes");
+        await expect(naan.first()).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: RUN });
+      await expect(stew).toHaveCount(0);
+      expect(await states()).toEqual(["applied", "queued"]);
+
+      /* And the second, once its page answers. */
+      await request.get("/settings/test-held-page?release");
+      await expect
+        .poll(states, { timeout: RUN })
+        .toEqual(["applied", "applied"]);
+      await expect(async () => {
+        await page.goto("/recipes");
+        await expect(stew.first()).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: RUN });
+    } finally {
+      await request.get("/settings/test-held-page?release");
+      importUrls = [];
+    }
   });
 
   test("Stop ends a run held open by a slow model", async ({ page }) => {

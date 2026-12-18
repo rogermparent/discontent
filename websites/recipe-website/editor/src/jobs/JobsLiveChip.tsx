@@ -22,7 +22,7 @@ export const LIVE_CHIP_IDLE_POLL_MS = 20_000;
 /** 62m: and the pasted links that wait for the person. */
 type ChipCounts = LiveJobCounts & { needsYou: number };
 
-const NONE: ChipCounts = { running: 0, queued: 0, needsYou: 0 };
+const NONE: ChipCounts = { running: 0, queued: 0, live: [], needsYou: 0 };
 let counts: ChipCounts = NONE;
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -33,17 +33,19 @@ let inFlight = false;
 let refused = false;
 
 function emit(next: ChipCounts) {
-  if (
-    next.running === counts.running &&
-    next.queued === counts.queued &&
-    next.needsYou === counts.needsYou
-  ) {
-    return;
-  }
   /* 67r: a job ended (an import, a queued curator Import, a batch link, a
    * reindex or sync), wherever it was started — the page that started it
-   * may be gone: the tab's search documents are read again if it wrote. */
-  const ended = next.running + next.queued < counts.running + counts.queued;
+   * may be gone: the tab's search documents are read again if it wrote.
+   * By id, not by count: `/import/batch` starts its next link's job as one
+   * ends, so the count can stay at 1 the whole batch. */
+  const now = new Set(next.live);
+  const ended = counts.live.some((id) => !now.has(id));
+  const same =
+    next.running === counts.running &&
+    next.queued === counts.queued &&
+    next.needsYou === counts.needsYou &&
+    next.live.join("\n") === counts.live.join("\n");
+  if (same) return;
   counts = next;
   for (const listener of listeners) listener();
   if (ended) void refreshContent();
@@ -72,6 +74,9 @@ async function read(mine: number) {
         emit({
           running: Number(body.running) || 0,
           queued: Number(body.queued) || 0,
+          live: Array.isArray(body.live)
+            ? body.live.filter((id): id is string => typeof id === "string")
+            : [],
           needsYou: Number(body.needsYou) || 0,
         });
       }
