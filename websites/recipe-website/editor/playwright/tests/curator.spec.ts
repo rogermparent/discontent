@@ -728,9 +728,12 @@ test.describe("Curator", () => {
     await expect(pollError).toHaveCount(0, { timeout: 15_000 });
     const stop = page.getByRole("button", { name: "Stop", exact: true });
     await expectHydrated(stop);
-    /* 66c: Stop sits on the readout, 44 px on a phone. */
+    /* 66c: Stop sits on the readout, 44 px on a phone. The Button's
+     * transition animates min-height as the media query flips, so poll. */
     await page.setViewportSize({ width: 390, height: 844 });
-    expect((await stop.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await expect
+      .poll(async () => (await stop.boundingBox())?.height ?? 0)
+      .toBeGreaterThanOrEqual(44);
     await page.setViewportSize({ width: 1280, height: 720 });
     await stop.click();
     await expect(status(page)).toHaveText("Stopped by you", { timeout: RUN });
