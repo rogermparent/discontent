@@ -7,6 +7,7 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
@@ -111,6 +112,11 @@ const keyOf = (to: FocusAt) =>
  * closes, to the next chip's Edit (or Add a wish) after a remove — each by
  * a counter and an effect once React has committed (55a: never a focus
  * right after an `await` or a state change).
+ *
+ * 66e: also the Build it panel's wishes (`onChange`): the same chips, each
+ * change handed up as it is made so the panel writes the ask, a `note` per
+ * chip ("read as nice to have"), the panel's own caps, and no Reset or Run
+ * again — the ask box is the run. Every control is a 44 px target.
  */
 export function WishChips({
   wishes,
@@ -121,7 +127,22 @@ export function WishChips({
   given = false,
   headingLevel = 3,
   mode = "online",
+  onChange,
+  note,
+  max = WISHES_MAX,
+  textMax = WISH_TEXT_MAX,
 }: {
+  /**
+   * 66e: the Build it panel's wishes — each change handed up as it is made
+   * (the panel writes the ask from them). No Reset: nothing to reset to.
+   */
+  onChange?: (wishes: Wish[]) => void;
+  /** 66e: a line beside a chip (the panel's "read as nice to have"). */
+  note?: (wish: Wish) => ReactNode;
+  /** How many wishes it takes (the panel's 8; else the server's 12). */
+  max?: number;
+  /** A wish's longest words (the panel's 60; else the server's 80). */
+  textMax?: number;
   /**
    * 58e2: a whole-day plan's chips; a chip from Settings › My days says
    * so. 59c (Dc7, amends De2-6): a target, diet or ingredient chip has the
@@ -154,6 +175,13 @@ export function WishChips({
   const [adding, setAdding] = useState(false);
   const [addText, setAddText] = useState("");
   const [addKind, setAddKind] = useState<WishKind>("must");
+  /* 66e: each change of the draft goes up to the panel (not the first). */
+  const reported = useRef(draft);
+  useEffect(() => {
+    if (!onChange || reported.current === draft) return;
+    reported.current = draft;
+    onChange(draft);
+  }, [draft, onChange]);
   /* 55a: a counter the effect focuses once per move. */
   const [focus, setFocus] = useState<{ to: FocusAt; n: number }>();
   const focused = useRef(0);
@@ -175,7 +203,8 @@ export function WishChips({
   const changed = !sameWishes(draft, wishes);
   const proposals = draft.some((wish) => wish.state !== undefined);
   const activeCount = activeWishes(draft).length;
-  const full = activeCount >= WISHES_MAX;
+  const full = activeCount >= max;
+  const building = onChange !== undefined;
 
   const update = (id: string, change: (wish: Wish) => Wish | undefined) =>
     setDraft((list) =>
@@ -287,7 +316,10 @@ export function WishChips({
     <section
       aria-labelledby={headingId}
       data-testid="curator-wishes"
-      className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3.5"
+      className={cn(
+        "flex min-w-0 flex-col gap-2",
+        !building && "rounded-lg border border-border bg-card p-3.5",
+      )}
     >
       <Heading
         id={headingId}
@@ -301,7 +333,9 @@ export function WishChips({
             ? "None: the plan follows your days as asked."
             : "Must: the plan holds to it, or says where it falls short. Otherwise nice to have: weighed, and said when the plan misses it. Meals, days, people, leftovers and a dish cooked once shape the plan itself, so they have no Must."
           : draft.length === 0
-            ? "None: each pick was judged by the dish alone."
+            ? building
+              ? "None yet: add what the dishes should have."
+              : "None: each pick was judged by the dish alone."
             : "Must: every pick meets it. Otherwise nice to have: weighed, and a pick may miss it."}
         {draft.some((wish) => countsTheSet(wish))
           ? " A “2 ×” wish is how many of the picks are that kind, not something each pick meets, so it has no Must."
@@ -335,7 +369,7 @@ export function WishChips({
                 data-kind={quota ? "set" : structural ? "plan" : wish.kind}
                 {...(wish.state ? { "data-state": wish.state } : {})}
                 className={cn(
-                  "flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border bg-background px-2 py-1",
+                  "flex min-w-0 max-w-full flex-wrap items-center gap-x-1 rounded-lg border bg-background px-1.5",
                   must && !dropped && !structural
                     ? "border-primary"
                     : "border-border",
@@ -358,18 +392,18 @@ export function WishChips({
                       id={idFor(`field-${wish.id}`)}
                       value={editText}
                       onChange={(event) => setEditText(event.target.value)}
-                      maxLength={WISH_TEXT_MAX}
+                      maxLength={textMax}
                       autoComplete="off"
-                      className="h-8 min-h-8 w-56 max-w-full"
+                      className="my-1 h-11 min-h-11 w-56 max-w-full"
                     />
-                    <Button type="submit" size="sm" className="h-8 min-h-8">
+                    <Button type="submit" size="sm" className="min-h-11">
                       Save
                     </Button>
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-8 min-h-8"
+                      className="min-h-11"
                       onClick={() => endEdit(wish.id)}
                     >
                       Cancel
@@ -378,11 +412,10 @@ export function WishChips({
                 ) : (
                   <>
                     {!dropped && !structural && (
-                      <Button
+                      /* 66e: a 44 px target around the small pill. */
+                      <button
                         type="button"
-                        size="sm"
-                        variant={must ? "default" : "outline"}
-                        className="h-7 min-h-7 rounded-full px-2 text-xs"
+                        className="group/must inline-flex min-h-11 items-center rounded-full px-0.5 focus-visible:outline-none"
                         aria-pressed={must}
                         aria-label={`Must: ${wish.text}`}
                         aria-describedby={legendId}
@@ -391,8 +424,18 @@ export function WishChips({
                           update(wish.id, toggledWishKind)
                         }
                       >
-                        Must
-                      </Button>
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "rounded-full border px-2 text-xs leading-6 font-medium transition-colors group-focus-visible/must:ring-[3px] group-focus-visible/must:ring-ring/50",
+                            must
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-input bg-background group-hover/must:bg-accent group-hover/must:text-accent-foreground",
+                          )}
+                        >
+                          Must
+                        </span>
+                      </button>
                     )}
                     <span
                       data-testid="curator-wish-text"
@@ -437,6 +480,7 @@ export function WishChips({
                         default
                       </span>
                     )}
+                    {!dropped && note?.(wish)}
                     {structural && !dropped && (
                       <span
                         data-testid={
@@ -453,7 +497,7 @@ export function WishChips({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-7 min-h-7 px-2 text-xs"
+                        className="min-h-11 px-2 text-xs"
                         aria-label={`Edit “${wish.text}”`}
                         onClick={() => startEdit(wish)}
                       >
@@ -466,7 +510,7 @@ export function WishChips({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-7 min-h-7 px-2 text-xs"
+                        className="min-h-11 px-2 text-xs"
                         aria-label={`${proposed.undo}: “${wish.state === "proposed-change" && wish.was ? wish.was : wish.text}”`}
                         onClick={() => undo(wish)}
                       >
@@ -478,7 +522,7 @@ export function WishChips({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-7 min-h-7 px-2 text-xs"
+                        className="min-h-11 px-2 text-xs"
                         aria-label={`Remove “${wish.text}”`}
                         onClick={() => remove(wish.id)}
                       >
@@ -506,10 +550,16 @@ export function WishChips({
             id={idFor("add-field")}
             value={addText}
             onChange={(event) => setAddText(event.target.value)}
-            maxLength={WISH_TEXT_MAX}
+            maxLength={textMax}
             autoComplete="off"
-            placeholder={mode === "plan" ? "no fish" : "no dairy"}
-            className="h-9 min-h-9 flex-1 basis-48"
+            placeholder={
+              mode === "plan"
+                ? "no fish"
+                : building
+                  ? "white beans, a crisp topping…"
+                  : "no dairy"
+            }
+            className="h-11 min-h-11 flex-1 basis-48"
           />
           {(mode !== "plan" || !shapesPlan({ text: addText })) &&
             !countsTheSet({ text: addText }) && (
@@ -517,7 +567,7 @@ export function WishChips({
                 type="button"
                 size="sm"
                 variant={addKind === "must" ? "default" : "outline"}
-                className="min-h-9 rounded-full"
+                className="min-h-11 rounded-full"
                 aria-pressed={addKind === "must"}
                 aria-describedby={legendId}
                 onClick={() =>
@@ -527,14 +577,14 @@ export function WishChips({
                 Must
               </Button>
             )}
-          <Button type="submit" size="sm" className="min-h-9">
+          <Button type="submit" size="sm" className="min-h-11">
             Add
           </Button>
           <Button
             type="button"
             size="sm"
             variant="outline"
-            className="min-h-9"
+            className="min-h-11"
             onClick={closeAdd}
           >
             Cancel
@@ -548,7 +598,7 @@ export function WishChips({
             type="button"
             size="sm"
             variant="outline"
-            className="min-h-9"
+            className="min-h-11"
             disabled={full}
             onClick={openAdd}
           >
@@ -560,7 +610,7 @@ export function WishChips({
             type="button"
             size="sm"
             variant="outline"
-            className="min-h-9"
+            className="min-h-11"
             onClick={undoAll}
           >
             Undo the follow-up&apos;s changes
@@ -571,7 +621,7 @@ export function WishChips({
             id={idFor("run")}
             type="button"
             size="sm"
-            className="min-h-9"
+            className="min-h-11"
             disabled={!changed || busy}
             aria-describedby={error ? errorId : `${prefix}-run-hint`}
             onClick={() => onRunAgain(wishesToSend(draft))}
@@ -579,12 +629,12 @@ export function WishChips({
             {busy ? "Starting…" : "Run again with these wishes"}
           </Button>
         )}
-        {changed && !busy && (
+        {changed && !busy && !building && (
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            className="min-h-9"
+            className="min-h-11"
             onClick={() => {
               setDraft([...wishes]);
               setEditing(undefined);

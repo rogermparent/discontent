@@ -521,6 +521,47 @@ describe("the agent job kind", () => {
     );
   });
 
+  it("keeps the Build it panel's choices with a new ask, as sent, and only a new ask's (66e)", async () => {
+    stubFetch([{ content: [text("Planned.")] }]);
+    const built = {
+      what: "week",
+      count: 4,
+      people: 2,
+      onHand: true,
+      weeknight: false,
+      wishes: [],
+      kinds: ["fish twice"],
+    };
+    const first = await startAgentRun(ctx, {
+      prompt: "Plan 4 dinners this week for 2, fish twice",
+      built: { ...built, stray: true },
+    });
+    await first.done;
+    /* The panel's own fields, exactly: nothing parsed from the words. */
+    expect((await readJobMeta(dir, first.job))?.spec).toMatchObject({ built });
+    expect(
+      ((await readJobMeta(dir, first.job))?.spec as { built?: object }).built,
+    ).not.toHaveProperty("stray");
+    await expect(
+      startAgentRun(ctx, {
+        prompt: "plan",
+        built: { ...built, count: 40 },
+      }),
+    ).rejects.toThrow(/built is the Build it panel's choices/);
+    await expect(
+      startAgentRun(ctx, {
+        prompt: "two more",
+        runId: first.job,
+        built,
+      }),
+    ).rejects.toThrow(/built goes with a new ask/);
+    const plain = await startAgentRun(ctx, { prompt: "plain" });
+    expect((await readJobMeta(dir, plain.job))?.spec).not.toHaveProperty(
+      "built",
+    );
+    await plain.done.catch(() => undefined);
+  });
+
   it("gives a Claude run the newer web tools when asked, keeps them on a follow-up, and a local model ignores them (46d)", async () => {
     const calls = stubFetch([
       { content: [text("Searched.")], container: { id: "container_01" } },

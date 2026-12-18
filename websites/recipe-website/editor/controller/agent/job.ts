@@ -89,6 +89,7 @@ import {
   planCallsIn,
 } from "./intents/onlineFollow";
 import type { IntentChat } from "./intents/runner";
+import type { AskSpec } from "./askComposer";
 import type { IntentOutcome, PlannedIntent } from "./intents";
 import { readDecisions } from "./reviewStore";
 import { checkWishes, type Wish } from "./wishes";
@@ -162,6 +163,12 @@ export interface AgentJobSpec {
    * as they did for the stopped run.
    */
   pickUp?: { follows?: string };
+  /**
+   * 66e: the Build it panel's choices that wrote `prompt`, as sent
+   * (`checkBuilt`): "Change and run again" sets the panel back from them.
+   * Nothing that runs the ask reads them.
+   */
+  built?: AskSpec;
 }
 
 /**

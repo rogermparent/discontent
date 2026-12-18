@@ -17,6 +17,12 @@ export const AGENT_PROMPT_MAX = 4_000;
 
 export interface AgentRunInput {
   prompt: string;
+  /**
+   * 66e: the Build it panel's choices that wrote `prompt` — checked
+   * (`checkBuilt`) and kept with a new ask's run, read by nothing that
+   * runs it: "Change and run again" sets the panel back from them.
+   */
+  built?: unknown;
   /** The run to continue (a follow-up). */
   runId?: string;
   /** A lower turn budget than E3's 40. */

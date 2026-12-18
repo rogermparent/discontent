@@ -62,6 +62,7 @@ import type { RecipeActionState } from "../formImport";
 import type { AgentJobResult } from "../agent/job";
 import type { AgentIntentChoice } from "../agent/intents/guess";
 import type { Wish } from "../agent/wishes";
+import type { AskSpec } from "../agent/askComposer";
 import type { LlmMode } from "../llm/mode";
 import type { ModelChoice } from "../llm/modelChoice";
 import type { AiTask } from "../llm/aiModels";
@@ -249,6 +250,8 @@ export type JobSpec =
        * full GPU (`AgentJobSpec.pickUp`).
        */
       pickUp?: { follows?: string };
+      /** 66e: the Build it panel's choices (`AgentJobSpec.built`). */
+      built?: AskSpec;
     })
   /**
    * A recipe's gaps filled from its source (45b): the edit page's "Fill gaps

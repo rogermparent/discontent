@@ -91,7 +91,9 @@ function RecipeRow({ recipe }: { recipe: TonightRecipe }) {
 }
 
 /**
- * What the homepage's Tonight row offered (48e), moved here by 66a/66b:
+ * Tonight's ideas: what the homepage's Tonight row offered (48e), moved to
+ * `/suggest` by 66a/66b and, since 66e, on `/curator`'s Ask step in place
+ * of the generic examples, while the ask box is empty:
  * two quick dinners and, in the warm season, something warm to drink —
  * the day's turn through the candidates — then the way to What can I make?
  * (`/make`, linked, not rebuilt). Read from tags, no model.
@@ -103,7 +105,7 @@ function RecipeRow({ recipe }: { recipe: TonightRecipe }) {
  * browser's day's at hydration, so on the Pi (UTC) the turn doesn't flip
  * at 7 pm.
  */
-export function SuggestIdeas({
+export function TonightIdeas({
   candidates,
   today,
 }: {
@@ -127,16 +129,18 @@ export function SuggestIdeas({
   }
   return (
     <section
-      aria-labelledby="suggest-ideas"
-      className="flex min-w-0 flex-col gap-5"
-      data-testid="suggest-ideas"
+      aria-labelledby="curator-ideas"
+      className="flex min-w-0 flex-col gap-4"
+      data-testid="curator-ideas"
     >
-      <h2
-        id="suggest-ideas"
-        className="font-display text-2xl font-semibold tracking-tight"
-      >
-        Tonight
-      </h2>
+      <div className="flex flex-col gap-0.5">
+        <h2 id="curator-ideas" className="font-display text-base font-bold">
+          Tonight&rsquo;s ideas
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Or skip the ask and cook one of these.
+        </p>
+      </div>
       <TonightPick
         days={days}
         today={dayKey(today)}
@@ -146,7 +150,7 @@ export function SuggestIdeas({
       />
       <Link
         href="/make"
-        data-testid="suggest-make"
+        data-testid="curator-ideas-make"
         className="group flex min-h-11 items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-card-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <CookingPotIcon aria-hidden className="size-5 shrink-0 text-primary" />
@@ -162,4 +166,4 @@ export function SuggestIdeas({
   );
 }
 
-export default SuggestIdeas;
+export default TonightIdeas;

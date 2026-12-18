@@ -38,7 +38,7 @@ function MoreLink({ href, children }: { href: string; children: ReactNode }) {
 /**
  * Tonight's quick dinners and warm drinks for the reader's day (66b
  * review): `days` holds the server's day and the days either side, drawn
- * on the server (`SuggestIdeas`); the server's day draws the first render
+ * on the server (`TonightIdeas`); the server's day draws the first render
  * and the browser's takes over at hydration (`useToday`, as the homepage).
  */
 export function TonightPick({
@@ -65,7 +65,7 @@ export function TonightPick({
   return (
     <>
       {quick.length > 0 && (
-        <div className="flex flex-col gap-3" data-testid="suggest-quick">
+        <div className="flex flex-col gap-3" data-testid="curator-ideas-quick">
           <h3 className={eyebrow}>
             A quick dinner{" "}
             <span className="tracking-normal normal-case">
@@ -81,7 +81,7 @@ export function TonightPick({
         </div>
       )}
       {warm.length > 0 && (
-        <div className="flex flex-col gap-3" data-testid="suggest-warm">
+        <div className="flex flex-col gap-3" data-testid="curator-ideas-warm">
           <h3 className={eyebrow}>
             Something warm{" "}
             <span className="tracking-normal normal-case">
