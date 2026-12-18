@@ -573,6 +573,12 @@ test.describe("The curator's Build it panel @mobile", () => {
     await chip(page, "plan").click();
     await settledAxe(page);
     await page.evaluate(() => window.scrollTo(0, 0));
+    /* The header's "Waiting on you" count is whatever earlier specs in
+     * the worker left held (1 in one run, none in another), and it moves
+     * the link's text, so a mask can't cover it: hidden for the capture. */
+    await page.addStyleTag({
+      content: "[data-testid='waiting-count'] { display: none !important; }",
+    });
     await snapshotPage(page, "curator-build-phone.png");
     /* Close keeps the words and the kind; nothing runs. */
     await panel(page).getByRole("button", { name: "Close Build it" }).click();
