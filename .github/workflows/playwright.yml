@@ -105,7 +105,9 @@ jobs:
             node "$script" --full "the PR is labelled full-e2e or ship" --github-output
           else
             # The merge commit's first parent is main as GitHub merged it.
-            node "$script" --base HEAD^1 --github-output
+            # TEMPORARY (66t2 check of the narrowed path; reverted next push)
+            printf '%s\n' websites/recipe-website/editor/controller/agent/held.ts > "$RUNNER_TEMP/changed.txt"
+            node "$script" --files "$RUNNER_TEMP/changed.txt" --github-output
           fi
 
   test:
