@@ -539,8 +539,9 @@ jobs:
 
   merge-reports:
     name: Merge sharded reports
-    # Not when the shards were skipped: there would be no blobs to merge.
-    if: ${{ !cancelled() && needs.changes.outputs.recipe == 'true' }}
+    # Not when the shards were skipped (no recipe change, or 66t2: the
+    # build they run failed): there would be no blobs to merge.
+    if: ${{ !cancelled() && needs.changes.outputs.recipe == 'true' && (needs.test.result == 'success' || needs.test.result == 'failure') }}
     needs: [changes, test]
     runs-on: ubuntu-latest
     steps:
