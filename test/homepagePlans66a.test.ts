@@ -14,7 +14,7 @@ import {
   datedCandidates,
   datedEntry,
   explicitShape,
-  latestYearPlans,
+  holidayPlanYears,
   planDay,
   planSpan,
   planYear,
@@ -41,36 +41,49 @@ function group(
   return { slug, date, name: slug, kind, itemCount: 3, groupCount: 0 };
 }
 
-describe("a holiday's plans: the latest year's", () => {
-  it("takes every 2026 plan when one is from 2026, newest first", () => {
-    const picked = latestYearPlans([
-      group("baking-2025", at(2025, 12, 1)),
-      group("dinner-2026", at(2026, 12, 20)),
-      group("cookies-2026", at(2026, 12, 2)),
-      group("eve-2024", at(2024, 12, 24)),
-    ]);
+describe("a holiday's plans: by year (67a replaced the latest year's)", () => {
+  const dec17 = { year: 2026, month: 12, day: 17 };
+  const slugs = (rows: GroupListEntry[]) => rows.map((plan) => plan.slug);
+
+  it("takes every 2026 plan first, newest first, and the latest earlier year's", () => {
+    const picked = holidayPlanYears(
+      [
+        group("baking-2025", at(2025, 12, 1)),
+        group("dinner-2026", at(2026, 12, 20)),
+        group("cookies-2026", at(2026, 12, 2)),
+        group("eve-2024", at(2024, 12, 24)),
+      ],
+      "christmas",
+      dec17,
+    );
     expect(picked.year).toBe(2026);
-    expect(picked.plans.map((plan) => plan.slug)).toEqual([
-      "dinner-2026",
-      "cookies-2026",
-    ]);
+    expect(slugs(picked.current)).toEqual(["dinner-2026", "cookies-2026"]);
+    expect(picked.pastYear).toBe(2025);
+    expect(slugs(picked.past)).toEqual(["baking-2025"]);
   });
 
-  it("takes every 2025 plan when none is from 2026", () => {
-    const picked = latestYearPlans([
-      group("baking-2025", at(2025, 12, 1)),
-      group("eve-2025", at(2025, 12, 24)),
-      group("eve-2024", at(2024, 12, 24)),
-    ]);
-    expect(picked.year).toBe(2025);
-    expect(picked.plans.map((plan) => plan.slug)).toEqual([
-      "eve-2025",
-      "baking-2025",
-    ]);
+  it("takes every 2025 plan as the past when none is from 2026", () => {
+    const picked = holidayPlanYears(
+      [
+        group("baking-2025", at(2025, 12, 1)),
+        group("eve-2025", at(2025, 12, 24)),
+        group("eve-2024", at(2024, 12, 24)),
+      ],
+      "christmas",
+      dec17,
+    );
+    expect(picked.current).toEqual([]);
+    expect(picked.pastYear).toBe(2025);
+    expect(slugs(picked.past)).toEqual(["eve-2025", "baking-2025"]);
   });
 
-  it("has no year and no plans when none is filed under it", () => {
-    expect(latestYearPlans([])).toEqual({ plans: [] });
+  it("has no past year and no plans when none is filed under it", () => {
+    expect(holidayPlanYears([], "christmas", dec17)).toEqual({
+      year: 2026,
+      current: [],
+      later: [],
+      past: [],
+    });
   });
 
   it("reads the year and the day in UTC, as the plan page does", () => {
@@ -107,14 +120,12 @@ describe("a holiday's plans: the latest year's", () => {
       holidays: ["christmas", "easter"],
       groupRows: (key) => rows[key],
     });
+    /* The cookie swap, under a child term, is a Christmas plan. */
     expect(christmas.filed.map((plan) => plan.slug)).toEqual([
       "cookie-swap",
       "christmas-dinner",
     ]);
-    /* The cookie swap, under a child term, makes 2026 Christmas's year. */
-    expect(christmas.year).toBe(2026);
-    expect(christmas.plans.map((plan) => plan.slug)).toEqual(["cookie-swap"]);
-    expect(easter.plans.map((plan) => plan.slug)).toEqual(["easter-brunch"]);
+    expect(easter.filed.map((plan) => plan.slug)).toEqual(["easter-brunch"]);
     expect(
       holidaysOfPlan(
         "cookie-swap",
@@ -269,7 +280,7 @@ describe("the day: holidays and dated plans in one order", () => {
       rule: "christmas",
       cards: [{ slug: "dessert", picks: ["cookies"] }],
       top: ["cookies"],
-      plans: ["christmas-baking"],
+      plans: [{ slug: "christmas-baking", date: at(2026, 11, 20) }],
     },
     { slug: "new-years", rule: "new-years", cards: [], top: ["french-75"] },
     { slug: "valentines", rule: "valentines", cards: [], top: ["cake"] },
@@ -339,8 +350,17 @@ describe("the day: holidays and dated plans in one order", () => {
     const day = homepageDay({
       ...base,
       feasts: [
-        { ...feasts[0], plans: ["holiday-baking", "christmas-baking"] },
-        { ...feasts[1], plans: ["holiday-baking"] },
+        {
+          ...feasts[0],
+          plans: [
+            { slug: "holiday-baking", date: Date.parse("2026-12-20") },
+            ...feasts[0].plans!,
+          ],
+        },
+        {
+          ...feasts[1],
+          plans: [{ slug: "holiday-baking", date: Date.parse("2026-12-20") }],
+        },
         feasts[2],
         feasts[3],
       ],
