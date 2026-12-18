@@ -42,6 +42,11 @@ jobs:
       portfolio: ${{ steps.filter.outputs.portfolio }}
       resume: ${{ steps.filter.outputs.resume }}
       demo: ${{ steps.filter.outputs.demo }}
+      # 66t2: which Recipe specs run, and on how many shards.
+      recipe-e2e: ${{ steps.affected.outputs.run }}
+      recipe-shards: ${{ steps.affected.outputs.shards }}
+      recipe-shard-total: ${{ steps.affected.outputs.total }}
+      recipe-specs: ${{ steps.affected.outputs.specs }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,12 +81,39 @@ jobs:
             demo:
               - *shared
 
+      # 66t2: a pull request runs only the Recipe specs its changes reach
+      # (`editor/scripts/playwright-affected.mjs`: seams by path, the
+      # whole suite for anything shared or unknown), on as many shards as
+      # their recorded time needs. A push to main runs the whole suite, and
+      # so does a PR labelled `full-e2e` or `ship`: the labels are read
+      # here, live, so after adding one rerun the whole workflow run
+      # (`gh run rerun <id>`) or push. The run's summary page says which
+      # specs ran and why.
+      - name: Pick the Recipe specs this change reaches
+        id: affected
+        if: ${{ steps.filter.outputs.recipe == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          script=websites/recipe-website/editor/scripts/playwright-affected.mjs
+          if [ "$EVENT" != pull_request ]; then
+            node "$script" --full "a $EVENT to $GITHUB_REF_NAME" --github-output
+          elif gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels \
+              --jq '.labels[].name' | grep -qx -e full-e2e -e ship; then
+            node "$script" --full "the PR is labelled full-e2e or ship" --github-output
+          else
+            # The merge commit's first parent is main as GitHub merged it.
+            node "$script" --base HEAD^1 --github-output
+          fi
+
   test:
     name: Recipe (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
     # 66t2: the shards run the production build `recipe-build` made, not
     # `next dev` each.
     needs: [changes, recipe-build]
-    if: ${{ needs.changes.outputs.recipe == 'true' }}
+    if: ${{ needs.changes.outputs.recipe == 'true' && needs.changes.outputs.recipe-e2e == 'true' }}
     # 45, not 30: in #132's first run three of four shards were cancelled at
     # exactly 30 minutes while the fourth finished in 21 with 30 failures, so
     # 30 is inside the noise of a bad run and made that run inconclusive.
@@ -89,9 +121,10 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # 66t2: four for the whole suite; fewer when a PR runs a few specs.
       matrix:
-        shardIndex: [1, 2, 3, 4]
-        shardTotal: [4]
+        shardIndex: ${{ fromJSON(needs.changes.outputs.recipe-shards || '[1]') }}
+        shardTotal: ${{ fromJSON(format('[{0}]', needs.changes.outputs.recipe-shard-total || '1')) }}
     container:
       # Must match @playwright/test in the workspace — Playwright refuses to run
       # against a mismatched browser bundle. This was pinned to v1.50.0-jammy
@@ -142,11 +175,21 @@ jobs:
       # same pages together, so `next dev` compiles them once per shard.
       # Refresh the timings with `node scripts/playwright-timings.mjs`
       # (README, "CI shards and flaky tests").
+      #
+      # 66t2: on a PR that reaches only some specs, `--only` cuts just
+      # those (`changes`' `recipe-specs`).
       - name: Pick this shard's spec files
         working-directory: websites/recipe-website/editor
+        env:
+          SPECS: ${{ needs.changes.outputs.recipe-specs }}
         run: |
+          only=""
+          if [ "$SPECS" != all ]; then
+            printf '%s\n' "$SPECS" > "$RUNNER_TEMP/affected-specs.txt"
+            only="--only $RUNNER_TEMP/affected-specs.txt"
+          fi
           node scripts/playwright-shards.mjs \
-            --shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }} \
+            --shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }} $only \
             > "$RUNNER_TEMP/shard-files.txt"
           cat "$RUNNER_TEMP/shard-files.txt"
 
@@ -539,8 +582,9 @@ jobs:
 
   merge-reports:
     name: Merge sharded reports
-    # Not when the shards were skipped (no recipe change, or 66t2: the
-    # build they run failed): there would be no blobs to merge.
+    # Not when the shards were skipped (no recipe change, no spec this PR
+    # reaches, or 66t2: the build they run failed): there would be no
+    # blobs to merge.
     if: ${{ !cancelled() && needs.changes.outputs.recipe == 'true' && (needs.test.result == 'success' || needs.test.result == 'failure') }}
     needs: [changes, test]
     runs-on: ubuntu-latest
