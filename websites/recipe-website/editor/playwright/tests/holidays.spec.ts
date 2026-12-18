@@ -55,8 +55,18 @@ async function counted(page: Page) {
   });
 }
 
+/*
+ * The menu's hero, the one on show (66t2). The menu sits in a `Suspense`
+ * whose fallback is the same menu, and `next start` streams the content in
+ * after it: until React reveals it, the page holds two heroes with one id,
+ * the streamed one in a hidden `<div>`. A strict locator met both once in
+ * CI. `next dev` sends the page whole, so it never showed there.
+ */
+const hero = (page: Page) =>
+  page.getByTestId("holiday-hero").filter({ visible: true });
+
 async function menuReady(page: Page) {
-  await expect(page.getByTestId("holiday-hero")).toContainText("days to", {
+  await expect(hero(page)).toContainText("days to", {
     timeout: 20_000,
   });
 }
@@ -108,9 +118,7 @@ test.describe("Holidays", () => {
 
     await next.getByRole("link", { name: "Halloween", exact: true }).click();
     await expect(page).toHaveURL(/\/holidays\/halloween$/);
-    await expect(page.getByTestId("holiday-hero")).toHaveText(
-      "13 days to Halloween.",
-    );
+    await expect(hero(page)).toHaveText("13 days to Halloween.");
   });
 
   test("a menu: dishes by course, drinks by style, the next holiday", async ({
@@ -118,9 +126,7 @@ test.describe("Holidays", () => {
   }) => {
     await page.goto("/holidays/halloween");
     await menuReady(page);
-    await expect(page.getByTestId("holiday-hero")).toHaveText(
-      "13 days to Halloween.",
-    );
+    await expect(hero(page)).toHaveText("13 days to Halloween.");
     await expect(page.getByTestId("holiday-counts")).toHaveText(
       "1 dish · 1 drink",
     );
@@ -283,7 +289,7 @@ test.describe("Holidays", () => {
 
     await page.goto("/holidays/xmas");
     await page.waitForURL((url) => url.pathname === "/holidays/christmas");
-    await expect(page.getByTestId("holiday-hero")).toContainText("Christmas.");
+    await expect(hero(page)).toContainText("Christmas.");
   });
 
   test("term pages link to the menu and the almanac", async ({ page }) => {
@@ -351,10 +357,9 @@ test.describe("Holidays, a long name at 360 px @mobile", () => {
     await page.setViewportSize({ width: 360, height: 780 });
 
     await page.goto("/holidays/thanksgiving");
-    await expect(page.getByTestId("holiday-hero")).toHaveText(
-      "39 days to Thanksgiving.",
-      { timeout: 20_000 },
-    );
+    await expect(hero(page)).toHaveText("39 days to Thanksgiving.", {
+      timeout: 20_000,
+    });
     const sideways = () =>
       page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,
