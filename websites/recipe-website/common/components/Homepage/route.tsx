@@ -130,14 +130,21 @@ async function* groupRowsByDate(
 async function readDatedCandidates(
   head: Awaited<ReturnType<typeof groupPages.readHead>>,
 ): Promise<GroupListEntry[]> {
-  const shaped: GroupListEntry[] = [];
+  const plans: GroupListEntry[] = [];
   for await (const row of groupRowsByDate(head)) {
-    if (row.kind === "meal-plan" && explicitShape(row.date)) {
-      shaped.push(row);
-      if (shaped.length >= DATED_CANDIDATES) break;
+    if (row.kind === "meal-plan") {
+      plans.push(row);
+      if (plans.length >= DATED_CANDIDATES) break;
     }
   }
-  return datedCandidates(shaped);
+  return datedCandidates(plans);
+}
+
+/** Whether a read plan has whole days (`day` rows, 58e1). */
+function wholeDay(read: { group: Group } | undefined): boolean {
+  return (
+    read?.group.items.some((item) => typeof item.day === "number") ?? false
+  );
 }
 
 /** What the editor's page adds to the reader's (48e: "editor only"). */
@@ -174,9 +181,10 @@ export interface HomepageEditor {
  *   course's lead dish — `homepageFeasts`), `item:tag-terms:<slug>`;
  * - the **plans** shown (`item:groups:<slug>` and their lines' recipes):
  *   the newest, each holiday's newest of its latest year (66a), and the
- *   meal plans whose date was set (`explicitShape`: a day's start in UTC),
- *   the `DATED_CANDIDATES` latest-dated, read page by page past the head —
- *   no server clock decides which are to come (66a review: a frozen test
+ *   the `DATED_CANDIDATES` latest-dated meal plans, read page by page past
+ *   the head, each marked with its shape (`explicitShape`) and whole days;
+ *   which are dated entries is the browser's call at render time
+ *   (`datedEntry`) — no server clock decides (66a review: a frozen test
  *   clock and the static export read alike).
  *
  * Which holiday is next, which plans are still to come and which recipe
@@ -312,9 +320,9 @@ export async function homepageRoute({
     groupRows: (key) => byGroupTag?.[key]?.items,
   });
   /*
-   * The dated candidates (66a): meal plans whose date was set, oldest
-   * first. The browser keeps the ones still to come or on (`upcomingPlans`)
-   * and the soonest of those.
+   * The dated candidates (66a): the latest-dated meal plans, oldest first.
+   * The browser keeps the dated entries still to come or on
+   * (`upcomingPlans`, `datedEntry`) and the soonest of those.
    */
   const candidateRows = await readDatedCandidates(groupHead);
 
@@ -412,11 +420,10 @@ export async function homepageRoute({
     return {
       slug: row.slug,
       name: row.name,
-      /* 66a review: a day shown only for a date that was set. */
-      ...(explicitShape(row.date) ||
-      read?.group.items.some((item) => typeof item.day === "number")
-        ? { explicit: true }
-        : {}),
+      /* 66a review: whether it is dated is the browser's call. */
+      date: row.date,
+      ...(explicitShape(row.date) ? { shape: true } : {}),
+      ...(wholeDay(read) ? { wholeDay: true } : {}),
       count: groupCountLabel(
         row.itemCount - (row.groupCount ?? 0),
         row.groupCount ?? 0,
@@ -450,6 +457,9 @@ export async function homepageRoute({
     const view = keepView(viewOf(row, read));
     return {
       slug: row.slug,
+      date: row.date,
+      ...(view.shape ? { shape: true } : {}),
+      ...(view.wholeDay ? { wholeDay: true } : {}),
       start: view.start,
       end: view.end,
       holidays: holidaysOfPlan(

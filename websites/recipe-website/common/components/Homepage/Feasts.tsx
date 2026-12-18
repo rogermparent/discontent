@@ -11,6 +11,7 @@ import {
 import { Button } from "@discontent/component-library/components/ui/button";
 import type { FeastCourse } from "../../controller/homepageFeasts";
 import type { PlanEntry } from "../../controller/homepageDay";
+import { datedEntry } from "../../controller/homepagePlans";
 import {
   countdownLabel,
   formatDayShort,
@@ -30,11 +31,12 @@ export interface PlanView {
   name: string;
   /** "6 recipes", spelled out on the server. */
   count: string;
-  /**
-   * Its date was set (66a review): a day's start in UTC, or whole days —
-   * not the moment an undated plan was saved. Only then is a day shown.
-   */
-  explicit?: boolean;
+  /** The group's `date`, ms: whether it is a dated entry is the browser's call (`datedEntry`). */
+  date: number;
+  /** A day's start in UTC (`explicitShape`). */
+  shape?: boolean;
+  /** It has whole days (`day` rows), where its lines were read. */
+  wholeDay?: boolean;
   /** Its day and its last day (a whole-day plan's), `YYYY-MM-DD`, UTC. */
   start: string;
   end: string;
@@ -112,9 +114,17 @@ function CourseCard({
   );
 }
 
-/** Whether a plan's date was set and its last day is today or later: it shows its date. */
-function comingOrOn(plan: PlanView, today: string | undefined): boolean {
-  return plan.explicit === true && today !== undefined && plan.end >= today;
+/**
+ * Whether a plan shows its day (66a review): a dated entry at render time
+ * (`datedEntry`) — a date set ahead, or a day plan not over — never the
+ * moment an undated plan was saved. Waits for the browser's day.
+ */
+function comingOrOn(
+  plan: PlanView,
+  today: string | undefined,
+  now: number | undefined,
+): boolean {
+  return today !== undefined && datedEntry(plan, now, parseDayKey(today));
 }
 
 /**
@@ -156,7 +166,7 @@ function PlanList({ feast, plans }: { feast: FeastView; plans: PlanView[] }) {
               </span>
               <span className="font-mono text-xs text-muted-foreground tabular-nums">
                 · {plan.count}
-                {comingOrOn(plan, today) && (
+                {comingOrOn(plan, today, page?.now) && (
                   <>
                     {" · "}
                     <time dateTime={plan.start}>

@@ -130,6 +130,7 @@ const unique = (slugs: string[]) => [...new Set(slugs)];
  */
 export function homepageDay({
   today,
+  now,
   feasts,
   plans = [],
   featured,
@@ -139,8 +140,13 @@ export function homepageDay({
   freshLimit,
 }: {
   today: CalendarDay;
+  /**
+   * 66a review: the render time, ms — the browser's, once known; a plan
+   * dated ahead of it by hand is a dated entry (`datedEntry`).
+   */
+  now?: number;
   feasts: DayFeast[];
-  /** 66a: the dated plans, each with its span and holidays. */
+  /** 66a: the dated plans' candidates, each with its span and holidays. */
   plans?: DayPlan[];
   featured: ShownFeature[];
   featuredLimit: number;
@@ -160,7 +166,7 @@ export function homepageDay({
   /* The dated plans: under a holiday the page shows, else their own entry. */
   const datedUnder = new Map<string, string[]>();
   const own: PlanEntry[] = [];
-  for (const plan of upcomingPlans(plans, today)) {
+  for (const plan of upcomingPlans(plans, today, undefined, now)) {
     const home = onPageFeasts.find((feast) =>
       plan.holidays.includes(feast.slug),
     );

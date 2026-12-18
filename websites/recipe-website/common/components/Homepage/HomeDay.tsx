@@ -1,6 +1,12 @@
 "use client";
 
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import {
   homepageDay,
   type DayFeast,
@@ -21,6 +27,11 @@ export interface HomeDayValue {
    * it, so the static export never prints a number from its build day.
    */
   known: boolean;
+  /**
+   * 66a review: the render time in the browser, ms (none on the server's
+   * first render): a plan dated ahead of it by hand is dated (`datedEntry`).
+   */
+  now?: number;
   /** Small pictures by recipe slug, rendered on the server. */
   thumbs: Record<string, ReactNode>;
   /** Larger pictures (the course cards), by recipe slug. */
@@ -30,6 +41,18 @@ export interface HomeDayValue {
 }
 
 const HomeDayContext = createContext<HomeDayValue | null>(null);
+
+/*
+ * The page's render time, read once per page load (a stable snapshot, as
+ * `useSyncExternalStore` asks): the server's render has none, so hydration
+ * matches and the browser's takes over right after.
+ */
+let loadedAt: number | undefined;
+const noSubscribe = () => () => {};
+function renderTime(): number {
+  loadedAt ??= Date.now();
+  return loadedAt;
+}
 
 /**
  * The homepage's day (48e, `homepageDay`): the next holiday and the ones
@@ -67,10 +90,16 @@ export function HomeDayProvider({
 }) {
   const browserDay = useToday(null);
   const today = browserDay ?? serverDay;
+  const now = useSyncExternalStore<number | undefined>(
+    noSubscribe,
+    renderTime,
+    () => undefined,
+  );
   const day = useMemo(
     () =>
       homepageDay({
         today: parseDayKey(today),
+        ...(now !== undefined ? { now } : {}),
         feasts,
         plans,
         featured,
@@ -81,6 +110,7 @@ export function HomeDayProvider({
       }),
     [
       today,
+      now,
       feasts,
       plans,
       featured,
@@ -95,11 +125,12 @@ export function HomeDayProvider({
       day,
       today,
       known: browserDay !== null,
+      ...(now !== undefined ? { now } : {}),
       thumbs,
       cards,
       names,
     }),
-    [day, today, browserDay, thumbs, cards, names],
+    [day, today, browserDay, now, thumbs, cards, names],
   );
   return (
     <HomeDayContext.Provider value={value}>{children}</HomeDayContext.Provider>

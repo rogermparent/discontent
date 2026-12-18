@@ -12,7 +12,7 @@ import type { GroupListEntry } from "../websites/recipe-website/common/controlle
 import {
   PLAN_LIMIT,
   datedCandidates,
-  explicitDate,
+  datedEntry,
   explicitShape,
   latestYearPlans,
   planDay,
@@ -143,27 +143,108 @@ describe("a dated plan's days", () => {
     ).toEqual({ start: "2026-12-28", end: "2027-01-03" });
   });
 
-  it("counts a set date, never the moment a plan was saved", () => {
-    const now = Date.UTC(2026, 11, 17, 15, 4, 31);
-    /* Saved just now, with no date: a stamp, not a plan for today. */
-    expect(explicitDate(now - 5_000, now)).toBe(false);
-    /* Ahead of now: set, whatever its time. */
-    expect(explicitDate(Date.UTC(2026, 11, 21, 18), now)).toBe(true);
-    /* A day, as the curator writes one ("2026-12-17" is midnight UTC). */
-    expect(explicitDate(Date.parse("2026-12-17"), now)).toBe(true);
-    /* Whole days (58e1): dated by structure. */
-    expect(explicitDate(now - 5_000, now, [{ day: 1 }, { day: 2 }])).toBe(true);
-    expect(explicitDate(Number.NaN, now)).toBe(false);
+  it("counts a set date at render time, never the moment a plan was saved", () => {
+    const dec17 = { year: 2026, month: 12, day: 17 };
+    const entry = (date: number, end: string, wholeDay = false) => ({
+      date,
+      end,
+      shape: explicitShape(date),
+      wholeDay,
+    });
+    /* A form date of Dec 24 18:00 (UTC), rendered on Dec 17: shown. */
+    expect(
+      datedEntry(
+        entry(Date.UTC(2026, 11, 24, 18), "2026-12-24"),
+        Date.UTC(2026, 11, 17, 12),
+        dec17,
+      ),
+    ).toBe(true);
+    /* An undated save at Dec 17 10:00, rendered at 10:05: not shown. */
+    expect(
+      datedEntry(
+        entry(Date.UTC(2026, 11, 17, 10), "2026-12-17"),
+        Date.UTC(2026, 11, 17, 10, 5),
+        dec17,
+      ),
+    ).toBe(false);
+    /* The curator's day plan for Dec 17 (midnight UTC), rendered at 20:00:
+     * shown until its day ends. */
+    expect(
+      datedEntry(
+        entry(Date.parse("2026-12-17"), "2026-12-17"),
+        Date.UTC(2026, 11, 17, 20),
+        dec17,
+      ),
+    ).toBe(true);
+    /* Whole days begun in a save's moment, not over: shown. */
+    expect(
+      datedEntry(
+        entry(Date.UTC(2026, 11, 14, 9, 31), "2026-12-20", true),
+        Date.UTC(2026, 11, 17, 12),
+        dec17,
+      ),
+    ).toBe(true);
+    /* A hand-set time earlier today, passed: off (a10's edge). */
+    expect(
+      datedEntry(
+        entry(Date.UTC(2026, 11, 17, 9), "2026-12-17"),
+        Date.UTC(2026, 11, 17, 12),
+        dec17,
+      ),
+    ).toBe(false);
+    /* The server's first render has no time: only day plans count. */
+    expect(
+      datedEntry(
+        entry(Date.UTC(2026, 11, 24, 18), "2026-12-24"),
+        undefined,
+        dec17,
+      ),
+    ).toBe(false);
   });
 
   it("keeps the ones to come or on now, within the holidays' 180 days", () => {
     const dec17 = { year: 2026, month: 12, day: 17 };
     const plans: DayPlan[] = [
-      { slug: "past", start: "2026-12-01", end: "2026-12-07", holidays: [] },
-      { slug: "running", start: "2026-12-14", end: "2026-12-20", holidays: [] },
-      { slug: "today", start: "2026-12-17", end: "2026-12-17", holidays: [] },
-      { slug: "soon", start: "2026-12-21", end: "2026-12-27", holidays: [] },
-      { slug: "far", start: "2027-08-01", end: "2027-08-01", holidays: [] },
+      {
+        slug: "past",
+        date: Date.parse("2026-12-01"),
+        shape: true,
+        start: "2026-12-01",
+        end: "2026-12-07",
+        holidays: [],
+      },
+      {
+        slug: "running",
+        date: Date.parse("2026-12-14"),
+        shape: true,
+        start: "2026-12-14",
+        end: "2026-12-20",
+        holidays: [],
+      },
+      {
+        slug: "today",
+        date: Date.parse("2026-12-17"),
+        shape: true,
+        start: "2026-12-17",
+        end: "2026-12-17",
+        holidays: [],
+      },
+      {
+        slug: "soon",
+        date: Date.parse("2026-12-21"),
+        shape: true,
+        start: "2026-12-21",
+        end: "2026-12-27",
+        holidays: [],
+      },
+      {
+        slug: "far",
+        date: Date.parse("2027-08-01"),
+        shape: true,
+        start: "2027-08-01",
+        end: "2027-08-01",
+        holidays: [],
+      },
     ];
     expect(
       upcomingPlans(plans, dec17).map(({ slug, days, running }) => [
@@ -207,7 +288,14 @@ describe("the day: holidays and dated plans in one order", () => {
     start: string,
     end = start,
     holidays: string[] = [],
-  ): DayPlan => ({ slug, start, end, holidays });
+  ): DayPlan => ({
+    slug,
+    date: Date.parse(start),
+    shape: true,
+    start,
+    end,
+    holidays,
+  });
 
   it("puts a plan before the next holiday first, one between holidays among Then", () => {
     const day = homepageDay({
@@ -339,7 +427,7 @@ describe("the dated candidates the server reads (66a review)", () => {
     expect(explicitShape(Number.NaN)).toBe(false);
   });
 
-  it("keeps meal plans with a set date, oldest first; saves and far-off plans crowd none out", () => {
+  it("reads the latest-dated meal plans oldest first; saves and far-off plans crowd out no near one", () => {
     /* The index: newest date first, a dozen undated saves on top. */
     const saves = Array.from({ length: 12 }, (_, index) =>
       group(`saved-${index}`, at(2026, 12, 17) - index * 60_000),
@@ -347,17 +435,38 @@ describe("the dated candidates the server reads (66a review)", () => {
     const rows = [
       group("easter-2027", midnight(2027, 3, 28)),
       group("summer-2027", midnight(2027, 7, 4)),
+      group("christmas-eve-dinner", Date.UTC(2026, 11, 24, 18)),
+      group("week-of-dec-21", midnight(2026, 12, 21)),
       ...saves,
-      group("week-of-dec-14", midnight(2026, 12, 14)),
       group("a-collection", midnight(2026, 12, 10), "collection"),
       group("week-of-dec-7", midnight(2026, 12, 7)),
     ].sort((a, b) => b.date - a.date);
-    expect(datedCandidates(rows).map((row) => row.slug)).toEqual([
+    const candidates = datedCandidates(rows);
+    expect(candidates).toHaveLength(17);
+    expect(candidates.map((row) => row.slug).slice(0, 2)).toEqual([
       "week-of-dec-7",
-      "week-of-dec-14",
-      "easter-2027",
-      "summer-2027",
+      "saved-11",
     ]);
+    expect(candidates.at(-1)?.slug).toBe("summer-2027");
+    /* The browser, at render time (Dec 17, 12:05): the saves are past,
+     * the near plans stay, the summer is beyond the window. */
+    const dec17 = { year: 2026, month: 12, day: 17 };
+    const asPlans: DayPlan[] = candidates.map((row) => ({
+      slug: row.slug,
+      date: row.date,
+      shape: explicitShape(row.date),
+      start: planDay(row.date),
+      end: planDay(row.date),
+      holidays: [],
+    }));
+    expect(
+      upcomingPlans(
+        asPlans,
+        dec17,
+        undefined,
+        Date.UTC(2026, 11, 17, 12, 5),
+      ).map((plan) => plan.slug),
+    ).toEqual(["week-of-dec-21", "christmas-eve-dinner", "easter-2027"]);
     /* The cap keeps the latest-dated, still oldest first. */
     expect(datedCandidates(rows, 2).map((row) => row.slug)).toEqual([
       "easter-2027",

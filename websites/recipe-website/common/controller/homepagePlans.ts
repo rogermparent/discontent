@@ -79,33 +79,9 @@ export function planSpan(
 }
 
 /**
- * Whether a plan's date was set rather than stamped (66a, Da1). A group
- * carries one date, and one written without a date gets the moment it was
- * saved — which is no plan for that day. So a date counts as **explicit**
- * when it is ahead of `now` (a saved-now stamp never is), when it falls on
- * a day's start in UTC (the curator writes a plan's day as `YYYY-MM-DD`,
- * which is midnight UTC; a stamp lands there one millisecond in 86.4
- * million), or when the plan has whole days (`day` rows, 58e1).
- */
-export function explicitDate(
-  date: number,
-  now: number,
-  items: ReadonlyArray<{ day?: number }> = [],
-): boolean {
-  if (!Number.isFinite(date)) return false;
-  return (
-    date > now ||
-    date % 86_400_000 === 0 ||
-    items.some((item) => typeof item.day === "number")
-  );
-}
-
-/**
- * The explicit-date test the server can make without a clock (66a review):
- * a date on a day's start in UTC — the curator's `YYYY-MM-DD`, a whole-day
- * plan's day one. Which of them are still to come is the browser's call
- * (`upcomingPlans`, on the reader's day): the server's own clock never
- * decides, so the static export and a frozen test clock read alike.
+ * A day's start in UTC (66a review): the shape of the curator's
+ * `YYYY-MM-DD` and a whole-day plan's day one. Read on the server, with no
+ * clock; what it means today is the browser's call (`datedEntry`).
  */
 export function explicitShape(date: number): boolean {
   return Number.isFinite(date) && date % 86_400_000 === 0;
@@ -115,18 +91,19 @@ export function explicitShape(date: number): boolean {
 export const DATED_CANDIDATES = 48;
 
 /**
- * The dated plans the page may place (66a review): every meal plan whose
- * date has the explicit shape — undated groups (a save's stamp) never take
- * a place — the `limit` latest of them, returned oldest first. `rows` is
- * the group index, newest date first, read past its head page; the
- * browser drops the ones over and keeps the soonest.
+ * The plans the page may place by date (66a review): the `limit`
+ * latest-dated meal plans, of any shape, returned oldest first. `rows` is
+ * the group index, newest date first, read past its head page. Which are
+ * dated entries is the browser's call, at render time (`datedEntry`): no
+ * server clock decides, so the static export and a frozen test clock
+ * read alike.
  */
 export function datedCandidates<
   T extends { slug: string; date: number; kind?: string },
 >(rows: Iterable<T>, limit: number = DATED_CANDIDATES): T[] {
   const kept: T[] = [];
   for (const row of rows) {
-    if (row.kind !== "meal-plan" || !explicitShape(row.date)) continue;
+    if (row.kind !== "meal-plan") continue;
     kept.push(row);
     if (kept.length >= limit) break;
   }
@@ -142,11 +119,35 @@ export function datedCandidates<
  */
 export interface DayPlan {
   slug: string;
+  /** The group's `date`, ms. */
+  date: number;
+  /** `explicitShape(date)`: a day's start in UTC. */
+  shape?: boolean;
+  /** It has whole-day rows (`day`, 58e1). */
+  wholeDay?: boolean;
   /** `YYYY-MM-DD`. */
   start: string;
   /** `YYYY-MM-DD`, the start's or later. */
   end: string;
   holidays: string[];
+}
+
+/**
+ * Whether a plan is a dated entry at render time (66a review): its date is
+ * after `now` — a hand-set date ahead (an undated save's date is its save
+ * moment, past by the time any page renders) — or it has the day shape or
+ * whole days and its last day (`end`) is not over on `today`. Without
+ * `now` (the server's first render) only the second test applies.
+ */
+export function datedEntry(
+  plan: Pick<DayPlan, "date" | "shape" | "wholeDay" | "end">,
+  now: number | undefined,
+  today: CalendarDay,
+): boolean {
+  if (now !== undefined && plan.date > now) return true;
+  return (
+    (plan.shape === true || plan.wholeDay === true) && plan.end >= dayKey(today)
+  );
 }
 
 /** A dated plan on the reader's day: days to its start, and whether it is on. */
@@ -166,8 +167,10 @@ export function upcomingPlans(
   plans: readonly DayPlan[],
   today: CalendarDay,
   windowDays: number = COMING_UP_WINDOW_DAYS,
+  now?: number,
 ): UpcomingPlan[] {
   return plans
+    .filter((plan) => datedEntry(plan, now, today))
     .flatMap((plan): UpcomingPlan[] => {
       const toStart = daysBetween(today, parseDayKey(plan.start));
       const toEnd = daysBetween(today, parseDayKey(plan.end));
