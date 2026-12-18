@@ -7,6 +7,8 @@ import { resolveGroupItems } from "recipe-website-common/controller/data/resolve
 import GroupDetailPage from "recipe-website-common/components/GroupDetailPage";
 import { secondaryInventory } from "recipe-website-common/controller/secondaryInventory";
 import { staticSlugParams } from "../../../../staticSlugParams";
+import { PlanShoppingPanel } from "../../../../shopping/AddButtons";
+import { shoppingSourcesFor } from "../../../../shopping/sources";
 
 export async function generateMetadata({
   params,
@@ -50,6 +52,8 @@ export default async function GroupPage({
   /* From your shelf's second list: the house snapshot, only when the
    * operator shares it (U6) — as the export's /make and /drinks. */
   const house = await secondaryInventory();
+  /* 66d2: the whole plan onto a list kept in this browser, baked at build. */
+  const shoppingSources = await shoppingSourcesFor({ group: slug });
 
   return (
     <GroupDetailPage
@@ -57,6 +61,9 @@ export default async function GroupPage({
       slug={slug}
       items={items}
       second={house ? { kind: "house", items: house.items } : undefined}
+      shoppingPanel={
+        <PlanShoppingPanel slug={slug} sources={shoppingSources} />
+      }
     />
   );
 }

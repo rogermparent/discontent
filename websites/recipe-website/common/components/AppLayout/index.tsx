@@ -29,7 +29,7 @@ import {
 import { HeaderNav, FooterNav, PhoneTabBar, type FooterColumn } from "./nav";
 import { fontVariables } from "./fonts";
 import { footerYear } from "./footerYear";
-import { HOLIDAYS_HREF, SITE_NAV } from "./siteNav";
+import { HOLIDAYS_HREF, siteNavFor } from "./siteNav";
 import { recipePages } from "../../controller/data/readRecipePages";
 import { tagTermReads } from "../../controller/data/readTagTerms";
 import { holidayChildren } from "../../controller/holidaysPage";
@@ -39,9 +39,10 @@ import { holidayChildren } from "../../controller/holidaysPage";
 // editor-only "Manage" column via `footerNavItems`, so the export footer stays
 // reader-only by construction. Since the usability pass (U2) it is the
 // masthead's destinations under the same labels, plus Search: no "Home" (the
-// wordmark links home) and no owner-only Shopping.
+// wordmark links home) and no owner-only Shopping — which the export, whose
+// lists are each reader's own, has for everyone (66d2), as its masthead does.
 const defaultFooterItems: MenuItem[] = [
-  ...SITE_NAV.filter((item) => !item.ownerOnly).map(({ name, href }) => ({
+  ...siteNavFor(false).map(({ name, href }) => ({
     name,
     href,
   })),

@@ -177,11 +177,15 @@ function RowMenu({
   row,
   settings,
   handlers,
+  touch = false,
 }: {
   row: ShoppingRow;
   settings: ShoppingSettings;
   handlers: RowHandlers;
+  touch?: boolean;
 }) {
+  /* 66d2: 44 px controls on the reader site; the editor's stay as they were. */
+  const fieldClass = touch ? cn(selectClass, "h-11") : selectClass;
   const storeId = useId();
   const aisleId = useId();
   const needId = useId();
@@ -212,7 +216,7 @@ function RowMenu({
             </label>
             <select
               id={storeId}
-              className={selectClass}
+              className={fieldClass}
               value={row.storePinned ? (row.store ?? "") : ""}
               onChange={(event) =>
                 handlers.update({
@@ -256,7 +260,7 @@ function RowMenu({
             </label>
             <select
               id={aisleId}
-              className={selectClass}
+              className={fieldClass}
               value={row.aisle ?? "other"}
               onChange={(event) =>
                 handlers.saveSettings({
@@ -315,6 +319,7 @@ function RowMenu({
           type="button"
           variant="destructive"
           size="sm"
+          className={touch ? "min-h-11" : undefined}
           onClick={() => handlers.update({ remove: row.ids })}
         >
           Remove from list
@@ -355,11 +360,14 @@ export function ShoppingRowView({
   settings,
   handlers,
   variant = "plan",
+  touch = false,
 }: {
   row: ShoppingRow;
   settings: ShoppingSettings;
   handlers: RowHandlers;
   variant?: "plan" | "shop";
+  /** 66d2: the row menu's controls 44 px (the reader site's list). */
+  touch?: boolean;
 }) {
   const id = useId();
   const box = useRef<HTMLInputElement>(null);
@@ -444,7 +452,12 @@ export function ShoppingRowView({
         {!shop && <Changes row={row} />}
         {settings.features.sources && <Sources row={row} />}
       </div>
-      <RowMenu row={row} settings={settings} handlers={handlers} />
+      <RowMenu
+        row={row}
+        settings={settings}
+        handlers={handlers}
+        touch={touch}
+      />
     </li>
   );
 }

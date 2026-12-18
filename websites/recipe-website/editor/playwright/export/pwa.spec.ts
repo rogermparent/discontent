@@ -114,7 +114,8 @@ test.describe("The export as an installed app (66d1)", () => {
       );
     });
     await page.reload();
-    await expectCached(page, "saved-v1", "/recipe/salt-brine");
+    /* The record is written last, once the page and its photos are kept. */
+    await expectCached(page, "saved-v1", "/__saved__/salt-brine");
 
     await context.setOffline(true);
     try {

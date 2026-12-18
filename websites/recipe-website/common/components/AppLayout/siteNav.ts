@@ -31,6 +31,11 @@ export interface SiteNavItem {
   tab?: boolean;
   /** Signed-in only — the page itself sends a guest to sign in. */
   ownerOnly?: boolean;
+  /**
+   * 66d2: an owner-only destination every reader of the static export has
+   * (the export's shopping lists are kept in the browser).
+   */
+  inExport?: boolean;
   /** Drawn in the accent: the one destination the design promotes. */
   promoted?: boolean;
 }
@@ -47,21 +52,37 @@ export const SITE_NAV: SiteNavItem[] = [
     promoted: true,
   },
   { name: "Plans", href: "/groups", icon: CalendarDaysIcon },
-  /* Editor only, and signed in: the shopping list lives in the content repo
-   * and its page redirects a guest to sign in. The export never has an owner,
-   * so it never shows this. */
+  /* In the editor, signed in only: the shopping list lives in the content
+   * repo and its page redirects a guest to sign in. 66d2: the export keeps
+   * each reader's lists in their own browser, so there every reader has it
+   * (`inExport`). */
   {
     name: "Shopping",
     href: "/shopping",
     icon: ShoppingCartIcon,
     ownerOnly: true,
+    inExport: true,
   },
   { name: "Saved", href: "/bookmarks", icon: BookmarkIcon, tab: true },
 ];
 
-/** The destinations a viewer sees: every item, less owner ones for a guest. */
-export function siteNavFor(isOwner: boolean): SiteNavItem[] {
-  return SITE_NAV.filter((item) => isOwner || !item.ownerOnly);
+/**
+ * Which app this is: the editor's build sets `NEXT_PUBLIC_RECIPE_APP=editor`
+ * (as `useInventory` reads it); the static export leaves it unset.
+ */
+const IN_EXPORT = process.env.NEXT_PUBLIC_RECIPE_APP !== "editor";
+
+/**
+ * The destinations a viewer sees: every item, less owner ones for a guest —
+ * except, on the export, the ones it has for every reader (66d2).
+ */
+export function siteNavFor(
+  isOwner: boolean,
+  inExport: boolean = IN_EXPORT,
+): SiteNavItem[] {
+  return SITE_NAV.filter(
+    (item) => isOwner || !item.ownerOnly || (inExport && item.inExport),
+  );
 }
 
 /**
