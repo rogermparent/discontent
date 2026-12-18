@@ -90,8 +90,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shardIndex: [1, 2, 3, 4]
-        shardTotal: [4]
+        shardIndex: [1, 2, 3, 4, 5, 6]
+        shardTotal: [6]
     container:
       # Must match @playwright/test in the workspace — Playwright refuses to run
       # against a mismatched browser bundle. This was pinned to v1.50.0-jammy
