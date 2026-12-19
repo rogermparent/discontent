@@ -64,6 +64,7 @@ const nextConfig = {
     return [
       { source: "/sw.js", headers: noCache },
       { source: "/sw-routes.js", headers: noCache },
+      { source: "/sw-shopping.js", headers: noCache },
       { source: "/sw-push.js", headers: noCache },
     ];
   },

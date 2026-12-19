@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import "./globals.css";
@@ -18,6 +17,8 @@ import { themeColorMeta } from "@/pwa/themeColor";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 import { AppBadge } from "@/pwa/AppBadge";
 import { ServiceWorker } from "@/pwa/ServiceWorker";
+import { sessionKeyOf } from "@/pwa/sessionKey";
+import { SignOutGuard } from "@/pwa/SignOutGuard";
 import { SavedOffline } from "@/pwa/SavedOffline";
 import { TimerPush } from "@/pwa/TimerPush";
 import { pushEnabled } from "recipe-editor/controller/push/config";
@@ -87,6 +88,10 @@ export default async function RootLayout({
       {/* 65h: the installed app's icon badge — what waits on you, where
           the curator is set up; cleared signed out (or without one). */}
       <AppBadge signedIn={curator} />
+      {/* 64d (D8): signing out with unsynced shopping changes asks first. */}
+      {isOwner && session && (
+        <SignOutGuard owner={sessionKeyOf(session.user.id)} />
+      )}
       {/* "Filled in from" over a page Ask opened (`?ask=`). */}
       <Suspense fallback={null}>
         <AskBanner />
@@ -107,10 +112,7 @@ export default async function RootLayout({
           session={
             session
               ? {
-                  key: createHash("sha256")
-                    .update(session.user.id)
-                    .digest("hex")
-                    .slice(0, 16),
+                  key: sessionKeyOf(session.user.id),
                   until: session.session.expiresAt.getTime(),
                 }
               : null

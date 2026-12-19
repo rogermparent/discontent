@@ -113,6 +113,8 @@ export async function loadShoppingList(
     ] = await Promise.all([readShopping(ctx), readInventory(ctx)]);
     const plans = await readShoppingPlanNames(ctx, items);
     return {
+      /* 64d: when this was read (the device keeps the main list by it). */
+      at: Date.now(),
       items,
       settings,
       inventory,

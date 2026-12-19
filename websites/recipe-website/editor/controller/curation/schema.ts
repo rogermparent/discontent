@@ -976,9 +976,29 @@ export const ShoppingListRefSchema = z
   });
 
 /**
+ * 64d (D2): an item id a device minted for a line it added — a ULID in
+ * lowercase, as the server's own ids are (26 of Crockford's base 32).
+ */
+export const ShoppingClientIdSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[0-9a-hjkmnp-tv-z]{26}$/, "An item id is a ULID (26 characters)");
+
+/** 64d (D2): a typed line with the id its device gave it. */
+export const ShoppingClientLineSchema = z.strictObject({
+  id: ShoppingClientIdSchema,
+  text: ShoppingTextSchema,
+});
+
+/**
  * What to put on the list (epic 35, D7): a recipe's lines, a meal plan's
  * (nested plans included), or lines typed by hand — exactly one. `scale`
- * multiplies a recipe or a whole plan (`"2"`, `"1/2"`).
+ * multiplies a recipe or a whole plan (`"2"`, `"1/2"`). 64d (D2): a typed
+ * line may be `{id, text}`, the id minted on the device (a lowercase ULID),
+ * so a replayed add can't add it twice: an id on the list already is left
+ * as it is (`existing`), and one that was on it and has been removed since
+ * is not put back (`gone`: removal wins, D3).
  */
 export const ShoppingAddSchema = z
   .strictObject({
@@ -1000,7 +1020,11 @@ export const ShoppingAddSchema = z
       .record(z.string().min(1).max(200), FillValueSchema)
       .refine((fills) => Object.keys(fills).length <= FILL_COUNT_MAX)
       .optional(),
-    items: z.array(ShoppingTextSchema).min(1).max(200).optional(),
+    items: z
+      .array(z.union([ShoppingTextSchema, ShoppingClientLineSchema]))
+      .min(1)
+      .max(200)
+      .optional(),
     /* 50d: the list to add to. */
     list: ShoppingListRefSchema.optional(),
   })
@@ -1025,7 +1049,16 @@ export const ShoppingAddSchema = z
   .refine((data) => !(data.items && data.scale !== undefined), {
     message: "`scale` applies to a `recipe` or a `group`, not to `items`",
     path: ["scale"],
-  });
+  })
+  .refine(
+    (data) => {
+      const ids = (data.items ?? []).flatMap((line) =>
+        typeof line === "string" ? [] : [line.id],
+      );
+      return new Set(ids).size === ids.length;
+    },
+    { message: "Each line's `id` must be its own", path: ["items"] },
+  );
 
 export type ShoppingAddInput = z.infer<typeof ShoppingAddSchema>;
 

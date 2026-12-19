@@ -20,7 +20,7 @@ import type { PlanRowView } from "../../util/planPage";
 import { quoteQueryValue } from "../SearchForm/queryLanguage";
 import { AddGroupToShopping } from "../ShoppingPage/AddToShopping";
 import { MAIN_SHOPPING_LIST, shoppingListHref } from "../../util/shoppingLists";
-import { isActionError } from "../ShoppingPage/useShoppingList";
+import { isActionError } from "../../util/shoppingActionResult";
 import type { SecondList } from "../MakePage/InventoryPanel";
 import { useMakeable, type Makeable } from "../MakePage/useMakeable";
 import type { PlanEditor } from "./types";

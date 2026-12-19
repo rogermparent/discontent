@@ -180,7 +180,9 @@ export const RULES = [
   },
   {
     // 67t: the shopping API. No module imports a route; it is reached by
-    // its URL, from `/shopping`, the CLI and MCP. `calledFrom` is
+    // its URL — from `/shopping` and its outbox (64d), the editor's
+    // service worker's Background Sync, the sign-out dialog every signed-in
+    // page mounts (so `layout.tsx`, its importer), the CLI and MCP. `calledFrom` is
     // checked by the unit test: a new caller of `/api/shopping` elsewhere
     // (a service worker in either app's `public/` included), or a new
     // importer of a caller, fails it.
@@ -192,6 +194,17 @@ export const RULES = [
       url: "/api/shopping",
       files: [
         /^websites\/recipe-website\/common\/components\/ShoppingPage\/index\.tsx$/,
+        // 64d: `/shopping`'s outbox sender — the page's hook and parts, which
+        // only `/shopping` imports (`AddToShopping` stays out: the other
+        // pages'). The pure outbox and its store don't name the URL.
+        /^websites\/recipe-website\/common\/components\/ShoppingPage\/(?!AddToShopping\.)[^/]+\.tsx?$/,
+        /^websites\/recipe-website\/common\/util\/shoppingOutboxSync\.ts$/,
+        // Its Background Sync, which sends only what `/shopping` queued; and
+        // the sign-out dialog, which sends only when a sign-out finds
+        // changes waiting — and only a spec that says "shopping" makes any.
+        /^websites\/recipe-website\/editor\/public\/sw-shopping\.js$/,
+        /^websites\/recipe-website\/editor\/src\/pwa\/SignOutGuard\.tsx$/,
+        /^websites\/recipe-website\/editor\/src\/app\/layout\.tsx$/,
         /^websites\/recipe-website\/editor\/src\/app\/\(recipes\)\/shopping\//,
         /^websites\/recipe-website\/editor\/src\/app\/api\/shopping\//,
         // The CLI's HTTP backend, and the MCP stdio server that drives a

@@ -42,6 +42,11 @@ const item = (id: string, text: string) => ({
 describe("Split's focus (55d)", () => {
   it("focuses the first row it became, with no animation frame", async () => {
     vi.stubGlobal("requestAnimationFrame", () => 0);
+    /* 64d: the editor answers (`/api/version`), so Split is on. */
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 200 })),
+    );
     window.localStorage.setItem("shopping-mode", "plan");
     const initial = {
       items: [
@@ -68,7 +73,7 @@ describe("Split's focus (55d)", () => {
         return { merges: [] };
       }),
     } as unknown as ShoppingPageActions;
-    render(<ShoppingPage initial={initial} actions={actions} patchUrl="/x" />);
+    render(<ShoppingPage initial={initial} actions={actions} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Split/ }));
     await waitFor(() =>
       expect(screen.getByTestId("shopping-split-status").textContent).toMatch(

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
+import { bindKeptShoppingSession } from "recipe-website-common/util/shoppingOfflineDb";
 import { BUILD_STAMP } from "./build";
 import { markKeptCopy } from "./offlineState";
 import { editorReachable } from "./editorReachable";
@@ -103,12 +104,22 @@ export function ServiceWorker({
   const address = search ? `${pathname}?${search}` : pathname;
   const firstAddress = useRef(true);
   const marker = sessionMarker(session?.key);
+  const sessionKey = session?.key ?? null;
   const until = session?.until ?? null;
   /* The session to tell a worker that starts or takes over later. */
   const untilRef = useRef(until);
   useEffect(() => {
     untilRef.current = until;
   }, [until]);
+
+  /*
+   * 64d (69d review): the shopping outbox is one account's. Every load says
+   * who this page is for; another account's outbox goes, and nothing — the
+   * worker's replay included — sends it unless its owner is signed in.
+   */
+  useEffect(() => {
+    void bindKeptShoppingSession(sessionKey);
+  }, [sessionKey]);
 
   /* D8: the kept copies are one session's. */
   useEffect(() => {

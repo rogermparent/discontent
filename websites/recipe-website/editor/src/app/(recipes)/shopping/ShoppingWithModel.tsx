@@ -13,6 +13,7 @@ import {
 } from "recipe-website-common/components/ShoppingPage";
 import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
 import { TidyModelChoice, tidyChoiceWords } from "@/ai/TidyModelChoice";
+import { editorReachable } from "@/pwa/editorReachable";
 import {
   isShoppingTidyResult,
   type TidyModels,
@@ -186,7 +187,7 @@ async function followTidy(
 export default function ShoppingWithModel({
   initial,
   actions,
-  patchUrl,
+  owner,
   models,
   tidyModels,
   tidyChoice,
@@ -199,7 +200,8 @@ export default function ShoppingWithModel({
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
-  patchUrl: string;
+  /** 64d: whose offline changes these are (a hash of the user's id). */
+  owner: string;
   models: ShoppingModelsShown;
   /** 50b: the models a tidy run may pick (none: no "Tidy with the model"). */
   tidyModels?: TidyModels;
@@ -278,7 +280,8 @@ export default function ShoppingWithModel({
     <ShoppingPage
       initial={initial}
       actions={actions}
-      patchUrl={patchUrl}
+      owner={owner}
+      reachable={editorReachable}
       lists={surface}
       listNamed={listNamed}
       {...(ask ? { ask } : {})}

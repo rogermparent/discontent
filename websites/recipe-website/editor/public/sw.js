@@ -58,6 +58,8 @@ const {
   pickPhotos,
   nearestPhoto,
 } = self.swRoutes;
+/* 64d: Background Sync for the shopping list's outbox (its own `sync` listener). */
+importScripts("/sw-shopping.js?build=" + encodeURIComponent(BUILD));
 /* 69n: push notifications — the `push` and `notificationclick` handlers. */
 importScripts("/sw-push.js?build=" + encodeURIComponent(BUILD));
 

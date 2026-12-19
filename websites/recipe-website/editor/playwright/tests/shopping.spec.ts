@@ -402,25 +402,55 @@ test.describe("Shopping list", () => {
       /2 lines not saved yet/,
     );
 
-    /* Eight days on: the eggs' tick (two items) ages by hand, the onions' not. */
-    const eggIds = await page.evaluate(() => {
-      const key = "shopping-held-ticks";
-      const held = JSON.parse(window.localStorage.getItem(key) ?? "{}") as {
-        times: Record<string, number>;
-      };
-      const ids = Object.keys(held.times);
-      const old = Date.now() - 8 * 24 * 60 * 60_000;
-      /* The plan's first two ticks are the eggs' (one per recipe). */
-      for (const id of ids.slice(0, 2)) held.times[id] = old;
-      window.localStorage.setItem(key, JSON.stringify(held));
-      return ids.slice(0, 2);
-    });
+    /*
+     * Eight days on: the eggs' tick (two items) ages by hand, the onions'
+     * not. Held ticks live in the outbox in IndexedDB (64d).
+     */
+    const eggs = (
+      (await (await page.request.get("/api/shopping")).json()).items as {
+        id: string;
+        text: string;
+      }[]
+    )
+      .filter((item) => /egg/.test(item.text))
+      .map((item) => item.id);
+    const eggIds = await page.evaluate(
+      (ids) =>
+        new Promise<string[]>((resolve, reject) => {
+          const open = indexedDB.open("recipe-shopping");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction("outbox", "readwrite");
+            const store = tx.objectStore("outbox");
+            const aged: string[] = [];
+            const old = Date.now() - 8 * 24 * 60 * 60_000;
+            store.openCursor().onsuccess = (event) => {
+              const cursor = (event.target as IDBRequest<IDBCursorWithValue>)
+                .result;
+              if (!cursor) return;
+              const entry = cursor.value as { id: string; tickAt?: number };
+              if (ids.includes(entry.id) && entry.tickAt) {
+                cursor.update({ ...entry, tickAt: old });
+                aged.push(entry.id);
+              }
+              cursor.continue();
+            };
+            tx.oncomplete = () => {
+              db.close();
+              resolve(aged);
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+        }),
+      eggs,
+    );
     expect(eggIds).toHaveLength(2);
     await page.reload();
     await listReady(page);
     const notice = page.getByTestId("shopping-expired-ticks");
     await expect(notice).toContainText(
-      "Dropped a tick this device held for over a week — tick again what you bought.",
+      "Dropped a tick this device kept for over a week — tick again what you bought.",
     );
     await expect(page.getByTestId("shopping-counts")).toHaveText(
       /^9 to buy · 1 checked · 1 line not saved yet/,

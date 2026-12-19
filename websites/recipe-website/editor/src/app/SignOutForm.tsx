@@ -30,7 +30,9 @@ export function SignOutForm({
         event.preventDefault();
         const form = event.currentTarget;
         const submitter = (event.nativeEvent as SubmitEvent).submitter;
-        void prepareSignOut().then(() => {
+        void prepareSignOut().then((go) => {
+          /* 64d (D8): stayed signed in for unsynced shopping changes. */
+          if (!go) return;
           cleared.current = true;
           form.requestSubmit(submitter ?? undefined);
         });

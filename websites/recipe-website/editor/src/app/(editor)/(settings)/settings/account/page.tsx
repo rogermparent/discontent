@@ -11,6 +11,7 @@ import {
 } from "recipe-website-common/config/role";
 import { auth, listOwnSessions, redirectToLogin } from "@/auth";
 import { signOutEverywhereAction } from "@/app/authActions";
+import { SignOutForm } from "@/app/SignOutForm";
 import { readSettings } from "@/settings";
 import { When } from "@/curator/time";
 import {
@@ -170,7 +171,10 @@ export default async function AccountPage() {
             Settings → Maintenance (48d).
           */}
           <div className="flex flex-wrap items-center gap-3 border-t pt-3">
-            <form action={signOutEverywhereAction}>
+            {/* 69d review: through `prepareSignOut`, as the footer's: the
+                shopping list's unsynced changes asked about, this device
+                cleared. */}
+            <SignOutForm action={signOutEverywhereAction}>
               <SubmitButton
                 variant="destructive"
                 pendingChildren="Signing out…"
@@ -178,7 +182,7 @@ export default async function AccountPage() {
                 <LogOut aria-hidden="true" />
                 Sign out everywhere
               </SubmitButton>
-            </form>
+            </SignOutForm>
             <p className="min-w-60 flex-1 text-sm text-muted-foreground">
               Ends {count === 1 ? "the one sign-in" : `all ${count} sign-ins`}{" "}
               on this editor, this one too. API tokens keep working. On{" "}

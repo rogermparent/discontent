@@ -1,7 +1,12 @@
 "use client";
 
+import {
+  shoppingDbExists,
+  shoppingStore,
+} from "recipe-website-common/util/shoppingOfflineDb";
 import { forgetPushDevice } from "./pushClient";
 import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
+import { settleShoppingBeforeSignOut } from "./shoppingSignOut";
 
 /*
  * 64b (69b review): the page's side of the worker's kept copies — asking the
@@ -83,6 +88,17 @@ export async function purgeOfflineCopies(
   until: number | null,
   { waitMs = 15_000, replyMs = 30_000 } = {},
 ): Promise<boolean> {
+  /*
+   * 64d: the shopping list kept on this device is the session's too. Its
+   * outbox stays — the person's own changes, sent once they sign in again
+   * (a 401 keeps them); another account's is dropped by its page.
+   */
+  /* None kept here: nothing to clear (opening it would make one). */
+  if (await shoppingDbExists()) {
+    await shoppingStore()
+      .clear({ outbox: false })
+      .catch(() => undefined);
+  }
   if (typeof caches === "undefined") return true;
   const worker = await activeWorker(waitMs);
   if (worker) {
@@ -114,12 +130,20 @@ export async function tellSession(until: number | null): Promise<void> {
 }
 
 /**
- * Before signing out (D8): the marker reads "pending", so whatever happens
- * next the following page purges again, and the worker is asked to purge
- * now — waited on for about 2 s, so the sign-out is never held up by a slow
- * worker. Never throws.
+ * Before signing out (D8): first the shopping list's unsynced changes —
+ * sent, or the person warned and asked (64d: false means stay signed in,
+ * and nothing else happens, push included). Then this device's push
+ * notifications are dropped (69n) while the marker reads "pending", so whatever
+ * happens next the following page purges again, and the worker is asked to
+ * purge now — waited on for about 2 s, so the sign-out is never held up by
+ * a slow worker. Never throws.
  */
-export async function prepareSignOut(): Promise<void> {
+export async function prepareSignOut(): Promise<boolean> {
+  try {
+    if (!(await settleShoppingBeforeSignOut())) return false;
+  } catch {
+    /* Signing out goes on. */
+  }
   /* 69n: and this device's push notifications stop, in the same wait. */
   const push = within(forgetPushDevice(), SIGN_OUT_WAIT_MS);
   try {
@@ -136,4 +160,5 @@ export async function prepareSignOut(): Promise<void> {
     /* Signing out goes on. */
   }
   await push;
+  return true;
 }

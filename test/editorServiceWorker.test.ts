@@ -34,6 +34,8 @@ const PUBLIC = path.resolve(
 );
 const ROUTES_JS = readFileSync(path.join(PUBLIC, "sw-routes.js"), "utf8");
 const SW_JS = readFileSync(path.join(PUBLIC, "sw.js"), "utf8");
+/* 64d: the shopping outbox's Background Sync, its own script. */
+const SHOPPING_JS = readFileSync(path.join(PUBLIC, "sw-shopping.js"), "utf8");
 const PUSH_JS = readFileSync(path.join(PUBLIC, "sw-push.js"), "utf8");
 const ORIGIN = "https://recipes.example";
 const DAY = 24 * 60 * 60 * 1000;
@@ -287,6 +289,10 @@ function loadWorker({ timeScale = 0.001 }: { timeScale?: number } = {}) {
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms * timeScale),
     clearTimeout,
     importScripts: (url: string) => {
+      if (url === "/sw-shopping.js?build=b1") {
+        vm.runInContext(SHOPPING_JS, context);
+        return;
+      }
       /* 69n: the push handlers load too (`editorPushWorker.test.ts`). */
       if (url === "/sw-push.js?build=b1") {
         vm.runInContext(PUSH_JS, context);
@@ -383,6 +389,16 @@ function loadWorker({ timeScale = 0.001 }: { timeScale?: number } = {}) {
     kept,
     fetchStub,
     stores: store.stores,
+    /** 64d: dispatch a Background Sync; what it waited on, if anything. */
+    sync: (tag: string) => {
+      const waited: Promise<unknown>[] = [];
+      listeners.get("sync")?.({
+        tag,
+        waitUntil: (p: Promise<unknown>) => waited.push(p),
+      });
+      return waited;
+    },
+    hasSync: () => listeners.has("sync"),
     listens: (type: string) => listeners.has(type),
   };
 }
@@ -404,6 +420,12 @@ function serve(
 }
 
 describe("sw.js", () => {
+  it("loads the shopping outbox's Background Sync (64d), and answers only its tag", () => {
+    const worker = loadWorker();
+    expect(worker.hasSync()).toBe(true);
+    expect(worker.sync("something-else")).toEqual([]);
+  });
+
   it("loads the push handlers (69n) beside its own", () => {
     const worker = loadWorker();
     for (const type of [

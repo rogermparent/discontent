@@ -27,7 +27,10 @@ export function PaletteAuthItem({ isOwner }: { isOwner: boolean }) {
         onSelect={() => {
           closePalette();
           /* 64b (D8): the device's kept copies go before the session. */
-          void prepareSignOut().then(() => signOutAction());
+          /* 64d (D8): unless it stays signed in for unsynced shopping. */
+          void prepareSignOut().then(async (go) => {
+            if (go) await signOutAction();
+          });
         }}
       >
         <LogOut className="size-4 shrink-0 text-muted-foreground" />
