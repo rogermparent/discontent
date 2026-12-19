@@ -538,6 +538,10 @@ keeps run newest first, so the newest saved are the ones kept.
   sees the worker's own fetches** (Chromium). To make the editor
   unreachable for one page while the browser stays online, route it on the
   context.
+- **A probe must read its body.** A `fetch` whose response body is never
+  read is never finished in Chrome, so the page never goes network-idle
+  (69d's `@visual` tests timed out on `/shopping`): `editorReachable`
+  always awaits `response.text()`, under `AbortSignal.timeout`.
 
 **Roger to confirm.**
 
