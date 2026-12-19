@@ -18,9 +18,18 @@
  * ids the device minted (D2), then its changes as one PATCH; what was sent
  * leaves the outbox unless it changed meanwhile; a change for an item the
  * server no longer has is dropped with a note (D3). Held ticks (38d) are
- * never sent from here: only "Done shopping" sends them. Unreachable, a 5xx
- * or a 409: the sync fails, and the browser tries again later. Signed out
- * (401/403): it stops, and the outbox waits for a page that is signed in.
+ * never sent from here: only "Done shopping" sends them; nor is a tick or
+ * need over a week old (39-D3), which the page drops and names. Unreachable
+ * (or 5 s without an answer), a 5xx, 408, 409, 425 or 429, or a 200 that
+ * isn't the list: the sync fails, and the browser tries again later. Signed
+ * out (401/403): it stops, and the outbox waits for a page that is signed
+ * in. A refused POST drops the adds alone, named; the PATCH still goes.
+ *
+ * Whose (69d review): the outbox is sent only while its owner is the
+ * session the last page here was rendered for (`meta.owner` and
+ * `meta.session`, which every page load writes) — never with another
+ * account's cookie. And one sender at a time: the replay holds the
+ * `recipe-shopping-outbox` Web Lock, as the pages do.
  *
  * The worker keeps no copy of the list and answers no request for it:
  * `/api/*` stays the network's alone (64b).
@@ -30,7 +39,12 @@
   const VERSION = 1;
   const CHANNEL = "recipe-shopping";
   const TAG = "shopping-outbox";
+  const LOCK = "recipe-shopping-outbox";
   const MAX_NOTES = 50;
+  /* 39-D3: a tick or need older than this is the page's to drop and name. */
+  const CHANGE_MAX_AGE_MS = 7 * 24 * 60 * 60000;
+  /* One call's wait before it counts as unreachable. */
+  const CALL_TIMEOUT_MS = 5000;
   /* `POST /api/shopping` takes 200 lines at a time. */
   const MAX_PER_REQUEST = 200;
 
@@ -49,10 +63,17 @@
     );
   }
 
+  /** Which held ticks go (`shoppingOutbox.ts`'s `WithHeld`). */
+  function heldGoes(entry, withHeld) {
+    return withHeld === true || withHeld === entry.list;
+  }
+
   /** What of `entry` goes now: `{tick}`, or null. Held ticks wait. */
   function sendableParts(entry, withHeld) {
     const tick =
-      entry.checked !== undefined && (withHeld || !entry.held) && !entry.remove;
+      entry.checked !== undefined &&
+      (!entry.held || heldGoes(entry, withHeld)) &&
+      !entry.remove;
     if (tick || entry.add !== undefined || entry.need !== undefined) {
       return { tick };
     }
@@ -64,7 +85,7 @@
     const out = [];
     const byList = new Map();
     for (const entry of entries.values()) {
-      const parts = sendableParts(entry, Boolean(withHeld));
+      const parts = sendableParts(entry, withHeld || false);
       if (!parts) continue;
       let request = byList.get(entry.list);
       if (!request || request.sent.size >= MAX_PER_REQUEST) {
@@ -95,6 +116,68 @@
       }
     }
     return out;
+  }
+
+  /**
+   * The entries a worker may send: none with a tick or need over a week
+   * old — the page drops those and names them (`expireStale`).
+   */
+  function fresh(entries, now) {
+    const old = (at, fallback) =>
+      now - Math.min(at === undefined ? fallback : at, now) > CHANGE_MAX_AGE_MS;
+    const next = new Map();
+    for (const [key, entry] of entries) {
+      if (entry.checked !== undefined && old(entry.tickAt, entry.at)) continue;
+      if (entry.need !== undefined && old(entry.needAt, entry.at)) continue;
+      next.set(key, entry);
+    }
+    return next;
+  }
+
+  /** `shoppingOutbox.ts`'s `outcomeOf`. */
+  function outcomeOf(status, body) {
+    if (status >= 200 && status < 300) {
+      return body && Array.isArray(body.items) ? "ok" : "retry";
+    }
+    if (status === 401 || status === 403) return "signin";
+    if (status >= 500 || [408, 409, 425, 429].indexOf(status) >= 0) {
+      return "retry";
+    }
+    return "refused";
+  }
+
+  /** `shoppingOutbox.ts`'s `splitAdds`. */
+  function splitAdds(request) {
+    const added = new Set(request.adds.map((add) => add.id.toLowerCase()));
+    const emptyPatch = () => ({
+      check: [],
+      uncheck: [],
+      need: [],
+      unneed: [],
+      remove: [],
+    });
+    const adds = {
+      list: request.list,
+      adds: request.adds,
+      patch: emptyPatch(),
+      sent: new Map(),
+    };
+    const rest = {
+      list: request.list,
+      adds: [],
+      patch: emptyPatch(),
+      sent: new Map(),
+    };
+    for (const [key, sent] of request.sent) {
+      const id = key.slice(key.indexOf("\n") + 1);
+      (added.has(id) ? adds : rest).sent.set(key, sent);
+    }
+    for (const name of Object.keys(request.patch)) {
+      rest.patch[name] = request.patch[name].filter(
+        (id) => !added.has(id.toLowerCase()),
+      );
+    }
+    return { adds: adds, rest: rest };
   }
 
   function patchBody(request) {
@@ -167,11 +250,12 @@
       delete kept.add;
       delete kept.sent;
       delete kept.need;
+      delete kept.needAt;
       delete kept.remove;
       if (sent.tick) {
         delete kept.checked;
         delete kept.held;
-        delete kept.heldAt;
+        delete kept.tickAt;
       }
       if (isEmpty(kept)) next.delete(key);
       else next.set(key, kept);
@@ -286,6 +370,10 @@
         await done(tx);
         return result;
       },
+      async readMeta(key) {
+        const tx = (await open()).transaction("meta", "readonly");
+        return promised(tx.objectStore("meta").get(key));
+      },
       async addNotes(added) {
         const tx = (await open()).transaction("meta", "readwrite");
         const store = tx.objectStore("meta");
@@ -296,16 +384,38 @@
     };
   }
 
+  /** `fn` holding the outbox's Web Lock (none here: as it is). */
+  function withLock(locks, fn) {
+    return locks && typeof locks.request === "function"
+      ? locks.request(LOCK, fn)
+      : fn();
+  }
+
+  function timeoutSignal() {
+    return typeof AbortSignal !== "undefined" &&
+      typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(CALL_TIMEOUT_MS)
+      : undefined;
+  }
+
   /**
-   * Send the outbox (held ticks stay). Resolves "ok", or "signin" (signed
-   * out: nothing to retry); rejects when the editor could not take it now,
-   * so the browser tries the sync again later.
+   * Send the outbox (held ticks stay). Resolves "ok", "signin" (signed out:
+   * nothing to retry) or "owner" (the outbox isn't the signed-in account's:
+   * nothing sent); rejects when the editor could not take it now, so the
+   * browser tries the sync again later.
    */
-  async function replay(options) {
+  function replay(options) {
+    return withLock(options.locks, () => replayLocked(options));
+  }
+
+  async function replayLocked(options) {
     const store = options.store;
     const fetcher = options.fetch;
     const now = options.now || Date.now;
-    const requests = requestsFor(await store.readOutbox(), false);
+    const owner = await store.readMeta("owner");
+    const session = await store.readMeta("session");
+    if (owner === undefined || owner !== session) return "owner";
+    const requests = requestsFor(fresh(await store.readOutbox(), now()), false);
     let failed;
     for (const request of requests) {
       if (request.adds.length > 0) {
@@ -320,31 +430,45 @@
             headers: { "content-type": "application/json" },
             credentials: "same-origin",
             body: JSON.stringify(payload),
+            signal: timeoutSignal(),
           });
           body = await response.json().catch(() => null);
         } catch {
           return { outcome: "offline" };
         }
-        if (response.ok && body && body.items) return { outcome: "ok", body };
+        const outcome = outcomeOf(response.status, body);
+        if (outcome !== "refused") return { outcome: outcome, body: body };
         const said = body && body.error && body.error.message;
-        if (response.status === 401 || response.status === 403) {
-          return { outcome: "signin" };
-        }
-        if (response.status >= 500 || response.status === 409) {
-          return { outcome: "retry" };
-        }
         return {
           outcome: "refused",
           message: said || "Refused (" + response.status + ")",
         };
       };
+      const refuseAll = async (part, message) => {
+        let notes = [];
+        await store.updateOutbox((entries) => {
+          const dropped = refuse(entries, part, message, now());
+          notes = dropped.notes;
+          return dropped.entries;
+        });
+        if (notes.length > 0) await store.addNotes(notes);
+      };
       const answer = { unknown: [], gone: [] };
       let result = { outcome: "ok" };
+      let sending = request;
       if (request.adds.length > 0) {
         result = await call("POST", { items: request.adds });
-        if (result.outcome === "ok") answer.gone = result.body.gone || [];
+        if (result.outcome === "ok") {
+          answer.gone = result.body.gone || [];
+        } else if (result.outcome === "refused") {
+          /* The adds alone are refused (named); the other changes still go. */
+          const split = splitAdds(request);
+          await refuseAll(split.adds, result.message);
+          sending = split.rest;
+          result = { outcome: "ok" };
+        }
       }
-      const patch = patchBody(request);
+      const patch = patchBody(sending);
       if (result.outcome === "ok" && patch) {
         result = await call("PATCH", patch);
         if (result.outcome === "ok") answer.unknown = result.body.unknown || [];
@@ -352,7 +476,7 @@
       if (result.outcome === "ok") {
         let notes = [];
         await store.updateOutbox((entries) => {
-          const settled = settle(entries, request, answer, now());
+          const settled = settle(entries, sending, answer, now());
           notes = settled.notes;
           return settled.entries;
         });
@@ -360,13 +484,7 @@
         continue;
       }
       if (result.outcome === "refused") {
-        let notes = [];
-        await store.updateOutbox((entries) => {
-          const dropped = refuse(entries, request, result.message, now());
-          notes = dropped.notes;
-          return dropped.entries;
-        });
-        if (notes.length > 0) await store.addNotes(notes);
+        await refuseAll(sending, result.message);
         continue;
       }
       failed = result.outcome;
@@ -395,6 +513,7 @@
         replay({
           store: idbStore(scope.indexedDB),
           fetch: (url, init) => scope.fetch(url, init),
+          locks: scope.navigator && scope.navigator.locks,
           announce: announce,
         }),
       );
@@ -404,6 +523,9 @@
   scope.swShopping = {
     TAG,
     requestsFor,
+    fresh,
+    outcomeOf,
+    splitAdds,
     patchBody,
     markSent,
     settle,

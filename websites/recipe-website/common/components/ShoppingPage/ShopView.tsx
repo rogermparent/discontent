@@ -574,7 +574,11 @@ export function ShopView({
       </div>
 
       <ErrorBanner list={list} />
-      <ExpiredTicks count={expired} dismiss={list.dismissExpired} />
+      <ExpiredTicks
+        count={expired}
+        needs={list.expiredNeeds.length}
+        dismiss={list.dismissExpired}
+      />
       <NotApplied list={list} />
       <ProposalsLine
         count={proposals}

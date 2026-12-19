@@ -13,6 +13,7 @@ import {
 } from "recipe-website-common/components/ShoppingPage";
 import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
 import { TidyModelChoice, tidyChoiceWords } from "@/ai/TidyModelChoice";
+import { editorReachable } from "@/pwa/editorReachable";
 import {
   isShoppingTidyResult,
   type TidyModels,
@@ -280,6 +281,7 @@ export default function ShoppingWithModel({
       initial={initial}
       actions={actions}
       owner={owner}
+      reachable={editorReachable}
       lists={surface}
       listNamed={listNamed}
       {...(ask ? { ask } : {})}

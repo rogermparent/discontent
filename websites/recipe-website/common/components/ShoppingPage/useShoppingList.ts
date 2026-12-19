@@ -14,6 +14,7 @@ import {
   announceShoppingChange,
   fromElsewhere,
   requestShoppingSync,
+  bindShoppingSession,
   shoppingStore,
 } from "../../util/shoppingOfflineDb";
 import {
@@ -189,6 +190,8 @@ const HELD_STORAGE_KEY = "shopping-held-ticks";
 function takeLegacyTicks(list: string): {
   pending: Map<string, boolean>;
   held: Map<string, boolean>;
+  /** When each held tick was made: the week's limit goes on from there. */
+  heldTimes: Map<string, number>;
 } {
   const take = (area: () => Storage, key: string) => {
     try {
@@ -200,15 +203,17 @@ function takeLegacyTicks(list: string): {
     }
   };
   const now = Date.now();
+  const held = parseHeld(
+    take(() => window.localStorage, HELD_STORAGE_KEY),
+    now,
+  );
   return {
     pending: parsePending(
       take(() => window.sessionStorage, STORAGE_KEY),
       now,
     ),
-    held: parseHeld(
-      take(() => window.localStorage, HELD_STORAGE_KEY),
-      now,
-    ).ticks,
+    held: held.ticks,
+    heldTimes: held.times,
   };
 }
 
@@ -244,6 +249,15 @@ function typedLines(input: unknown): string[] | undefined {
 }
 
 const NONE: string[] = [];
+
+/** The expired changes' ids of one kind (a stable empty list when none). */
+function expiredIds(
+  expired: readonly { id: string; what: "tick" | "need" }[] | undefined,
+  what: "tick" | "need",
+): string[] {
+  const ids = (expired ?? []).filter((c) => c.what === what).map((c) => c.id);
+  return ids.length > 0 ? ids : NONE;
+}
 const NO_PLANS: Record<string, string> = {};
 const NO_MERGES: ShoppingMerge[] = [];
 const NO_LAYERS: ShoppingLayer[] = [];
@@ -292,6 +306,10 @@ export const UNREACHABLE =
 export const NEEDS_EDITOR =
   "You're offline — this needs the editor. Ticks, adds and removals still work, and sync when it's back.";
 
+/** A server action that failed with the editor there (an error answer). */
+export const ACTION_FAILED =
+  "The editor couldn't do that just now — try again in a moment.";
+
 /**
  * The list's state on the page: the server's items with this device's
  * outbox over them (64d). Ticks, needs, removals and typed lines go through
@@ -310,6 +328,7 @@ export function useShoppingList({
   initial,
   actions,
   owner,
+  reachable,
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
@@ -319,6 +338,8 @@ export function useShoppingList({
    * this one.
    */
   owner?: string;
+  /** Is the editor there? (the editor's shared probe, 69c). */
+  reachable?: () => Promise<boolean>;
 }) {
   const [state, setState] = useState<ShoppingListState>(initial);
   /* 50d: the list never changes under a mounted page (the page keys it). */
@@ -373,6 +394,9 @@ export function useShoppingList({
       new OutboxSync({
         list: listId,
         store,
+        /* Sends only while the store is this account's (69d review). */
+        owner,
+        reachable,
         fetch: (input, init) => fetch(input, init),
         hold: initial.settings.features.holdTicks,
         onItems: (items, at, removedLayers) => {
@@ -419,8 +443,9 @@ export function useShoppingList({
       if (result.at !== undefined) clock.anchor(result.at);
       setState(result);
     } catch {
-      /* Offline: keep showing what we have; the next visit reads again. */
-      outbox.markUnreachable();
+      /* Offline, or an error answer: keep showing what we have; the probe
+       * says which. */
+      void outbox.probe();
     }
   }, [actions, writes, clock, outbox]);
   const reloadRef = useRef(reload);
@@ -452,17 +477,11 @@ export function useShoppingList({
   useEffect(() => {
     let live = true;
     void (async () => {
-      try {
-        const before = await store.readOwner();
-        if (owner && before && before !== owner) {
-          await store.clear({ outbox: true });
-        }
-        if (owner && before !== owner) await store.writeOwner(owner);
-      } catch {
-        /* The store failed: the outbox is this page's memory. */
-      }
+      /* Another account's outbox goes; this one's is kept (and sent). */
+      if (owner) await bindShoppingSession(store, owner);
       if (!live) return;
       const legacy = takeLegacyTicks(listId);
+      const times = Object.fromEntries(legacy.heldTimes);
       for (const [held, ticks] of [
         [false, legacy.pending],
         [true, legacy.held],
@@ -474,7 +493,12 @@ export function useShoppingList({
           if (ids.length === 0) continue;
           /* Held ones stay held while holding; else they go now (as before). */
           outbox.change(
-            { kind: checked ? "check" : "uncheck", ids, held },
+            {
+              kind: checked ? "check" : "uncheck",
+              ids,
+              held,
+              ...(held ? { times } : {}),
+            },
             label,
           );
         }
@@ -621,9 +645,12 @@ export function useShoppingList({
         apply(result);
         return result;
       } catch {
-        /* D1: the editor is away — say what still works. */
-        outbox.markUnreachable();
-        setActionError(NEEDS_EDITOR);
+        /*
+         * A throw is the editor away (D1) — or a live editor's error answer
+         * (a 500): only the probe can tell, and only the first is offline.
+         */
+        const up = await outbox.probe();
+        setActionError(up ? ACTION_FAILED : NEEDS_EDITOR);
         return undefined;
       } finally {
         setWorking(false);
@@ -787,8 +814,10 @@ export function useShoppingList({
     pending: sync.pending,
     /** Ticks wait for "Done shopping" (the `holdTicks` switch, 38d). */
     holding: hold,
-    /** 39-D3: ids whose held ticks were dropped as over a week old. */
-    expiredTicks: sync.expired ?? NONE,
+    /** 39-D3: ids whose ticks were dropped as over a week old. */
+    expiredTicks: expiredIds(sync.expired, "tick"),
+    /** Ids whose "need" was dropped as over a week old. */
+    expiredNeeds: expiredIds(sync.expired, "need"),
     dismissExpired: () => outbox.dismissExpired(),
     tick: (ids: readonly string[], checked: boolean) =>
       outbox.tick(ids, checked, label),

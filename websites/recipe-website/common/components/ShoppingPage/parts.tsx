@@ -372,11 +372,16 @@ export function DoneShopping({
  */
 export function ExpiredTicks({
   count,
+  needs = 0,
   dismiss,
 }: {
+  /** Rows whose tick was dropped. */
   count: number;
+  /** Lines whose "need" was dropped (69d: a week's limit for those too). */
+  needs?: number;
   dismiss(): void;
 }) {
+  const shown = count + needs;
   /*
    * Always mounted, its live region empty until there is something to say:
    * a region that arrives already filled in goes unannounced by many screen
@@ -385,7 +390,7 @@ export function ExpiredTicks({
   return (
     <div
       className={
-        count > 0
+        shown > 0
           ? "flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm print:hidden"
           : "sr-only"
       }
@@ -393,11 +398,16 @@ export function ExpiredTicks({
     >
       <span className="flex-1" role="status">
         {count === 1 &&
-          "Dropped a tick this device held for over a week — tick again what you bought."}
+          "Dropped a tick this device kept for over a week — tick again what you bought."}
         {count > 1 &&
-          `Dropped ticks on ${count} lines this device held for over a week — tick again what you bought.`}
+          `Dropped ticks on ${count} lines this device kept for over a week — tick again what you bought.`}
+        {count > 0 && needs > 0 && " "}
+        {needs === 1 &&
+          "Dropped a “need” this device kept for over a week — mark it again if it still holds."}
+        {needs > 1 &&
+          `Dropped “need” on ${needs} lines this device kept for over a week — mark them again if they still hold.`}
       </span>
-      {count > 0 && (
+      {shown > 0 && (
         <Button
           type="button"
           size="sm"

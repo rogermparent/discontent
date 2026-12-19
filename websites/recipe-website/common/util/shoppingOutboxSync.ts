@@ -24,29 +24,80 @@
  *   drops that list's batch with a note, so one bad change can't hold the
  *   outbox forever.
  * - **Held ticks** (38d, D4): the same outbox, the entries marked held; only
- *   `done()` ("Done shopping") sends them, and a failed `done()` keeps them
- *   held and says so. A held tick still expires after a week (39-D3).
+ *   `done()` ("Done shopping") sends them — that list's alone — and a failed
+ *   `done()` keeps them held and says so.
+ * - **A week** (39-D3): a tick, untick or need not sent within a week is
+ *   dropped and named, held or not (`expireStale`).
+ * - **Whose** (69d review): the outbox is one account's. A page made for
+ *   another account than the store's owner sends nothing; the store is
+ *   bound to the signed-in account on every load (`bindShoppingSession`).
+ * - **One sender at a time**: every send, the page's, another tab's or the
+ *   worker's, holds the `recipe-shopping-outbox` lock and reads the outbox
+ *   afresh inside it.
+ * - Every call gives up after `CALL_TIMEOUT_MS` (unreachable); while the
+ *   editor is unreachable and the page shown, it is asked again every
+ *   `REPROBE_MS`.
  */
 import { FLUSH_DELAY_MS, retryDelay } from "./shoppingTickQueue";
 import type { ShoppingItem } from "./shoppingTypes";
 import {
   applyChange,
-  expireHeld,
+  CALL_TIMEOUT_MS,
+  expireStale,
   markSent,
   outboxKey,
+  outcomeOf,
   patchBody,
   pendingTicks,
   refuse,
   release,
   requestsFor,
   settle,
+  splitAdds,
   hasSendable,
+  type ExpiredChange,
   type OutboxChange,
   type OutboxEntry,
   type OutboxNote,
   type OutboxRequest,
+  type SendOutcome,
+  type WithHeld,
 } from "./shoppingOutbox";
-import type { ShoppingOfflineStore } from "./shoppingOfflineDb";
+import {
+  SHOPPING_OUTBOX_LOCK,
+  type ShoppingOfflineStore,
+} from "./shoppingOfflineDb";
+
+/** While the editor is unreachable and the page shown, ask again this often. */
+export const REPROBE_MS = 45_000;
+
+/** A signal that gives up after `CALL_TIMEOUT_MS`, where the browser has one. */
+export function callTimeout(): AbortSignal | undefined {
+  return typeof AbortSignal !== "undefined" &&
+    typeof AbortSignal.timeout === "function"
+    ? AbortSignal.timeout(CALL_TIMEOUT_MS)
+    : undefined;
+}
+
+/**
+ * `run` holding the outbox's lock (Web Locks: one sender at a time across
+ * this browser's tabs and its worker); without Web Locks, as it is.
+ */
+export function withOutboxLock<T>(run: () => Promise<T>): Promise<T> {
+  const locks =
+    typeof navigator === "undefined"
+      ? undefined
+      : (navigator as Navigator & { locks?: LockManager }).locks;
+  return locks
+    ? (locks.request(SHOPPING_OUTBOX_LOCK, run) as Promise<T>)
+    : run();
+}
+
+function pageShown(): boolean {
+  return (
+    typeof document === "undefined" || document.visibilityState !== "hidden"
+  );
+}
 
 /**
  * `/api/shopping`, with `?list=` for a saved list (50d). Here, not in the
@@ -80,8 +131,8 @@ export interface OutboxSyncSnapshot {
   pending: ReadonlyMap<string, boolean>;
   status: SyncStatus;
   error?: string;
-  /** 39-D3: ids whose held ticks were dropped as over a week old. */
-  expired?: string[];
+  /** 39-D3: this list's ticks and needs dropped as over a week old. */
+  expired?: ExpiredChange[];
   /** D3: changes the editor couldn't apply, until dismissed. */
   notes: OutboxNote[];
   /** False once a request found the editor unreachable, until one reaches it. */
@@ -111,6 +162,18 @@ export interface OutboxSyncOptions {
   announce?(): void;
   /** Where to ask "is the editor there?" (`probe`). */
   probeUrl?: string;
+  /**
+   * The editor's own probe (69c's `editorReachable`: the body read, a 5 s
+   * timeout), used instead of the GET to `probeUrl` where it is given.
+   */
+  reachable?: () => Promise<boolean>;
+  /**
+   * Whose page this is (`sessionKeyOf`): nothing is sent unless the store's
+   * owner is the same. Unset (tests), no check.
+   */
+  owner?: string;
+  /** While unreachable, ask again this often (`REPROBE_MS`). */
+  reprobeMs?: number;
 }
 
 interface ServerAnswer {
@@ -121,7 +184,7 @@ interface ServerAnswer {
   error?: { message?: string; code?: string };
 }
 
-type Outcome = "ok" | "offline" | "retry" | "signin" | "refused";
+type Outcome = SendOutcome;
 
 const UNREACHABLE = "Couldn't reach the editor";
 
@@ -136,6 +199,7 @@ export class OutboxSync {
   private chain: Promise<void> = Promise.resolve();
   private inFlight: Promise<boolean> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private reprobeTimer: ReturnType<typeof setTimeout> | undefined;
   private attempts = 0;
   private attached = false;
   private hold: boolean;
@@ -144,7 +208,7 @@ export class OutboxSync {
   private reachable = true;
   private signin = false;
   private error: string | undefined;
-  private expired: string[] = [];
+  private expired: ExpiredChange[] = [];
   private notes: OutboxNote[] = [];
 
   constructor(private readonly options: OutboxSyncOptions) {
@@ -187,32 +251,35 @@ export class OutboxSync {
   }
 
   /**
-   * The page mounted: read the store — held ticks over a week old dropped
-   * (39-D3) — and send what waits, unless it is held.
+   * The page mounted: read the store — ticks and needs over a week old
+   * dropped (39-D3) — and send what waits, unless it is held.
    */
   async attach(): Promise<void> {
     this.attached = true;
     await this.reread();
-    const now = this.now();
-    const { expired } = expireHeld(this.entries(), now);
-    if (expired.length > 0) {
-      this.expired = [
-        ...new Set([
-          ...this.expired,
-          ...expired
-            .filter((entry) => entry.list === this.options.list)
-            .map((entry) => entry.id),
-        ]),
-      ];
-      await this.mutate((entries) => expireHeld(entries, now).entries);
-    }
+    await this.expire();
     this.emit();
     if (hasSendable(this.entries())) this.schedule(0);
+  }
+
+  /** Ticks and needs over a week old dropped, and named if this list's. */
+  private async expire(): Promise<void> {
+    const now = this.now();
+    const { expired } = expireStale(this.entries(), now);
+    if (expired.length === 0) return;
+    const mine = expired.filter((change) => change.list === this.options.list);
+    const seen = new Set(this.expired.map((c) => `${c.id}\n${c.what}`));
+    this.expired = [
+      ...this.expired,
+      ...mine.filter((c) => !seen.has(`${c.id}\n${c.what}`)),
+    ];
+    await this.mutate((entries) => expireStale(entries, now).entries);
   }
 
   /** The page is going away: what waits is in the store; send it now. */
   detach(): void {
     this.clearTimer();
+    this.clearReprobe();
     this.flushNow();
     this.attached = false;
   }
@@ -253,7 +320,7 @@ export class OutboxSync {
         for (const [key, entry] of next) {
           if (entry.list !== list || entry.checked === undefined) continue;
           if (entry.held) continue;
-          next.set(key, { ...entry, held: true, heldAt: now });
+          next.set(key, { ...entry, held: true, tickAt: entry.tickAt ?? now });
         }
         return next;
       });
@@ -296,29 +363,18 @@ export class OutboxSync {
   }
 
   /**
-   * "Done shopping" (38d): every held tick of this list sent now, with what
-   * else waits. `ok` is false when it failed — the ticks stay held (offline:
-   * they are released, to go when the editor is back) and the snapshot says
-   * why.
+   * "Done shopping" (38d): every held tick of this list — not another
+   * list's — sent now, with what else waits. `ok` is false when it failed —
+   * the ticks stay held (offline: they are released, keeping their times, to
+   * go when the editor is back) and the snapshot says why.
    */
   async done(): Promise<{ ok: boolean; sent: number }> {
     await this.refresh();
-    const now = this.now();
-    const { expired } = expireHeld(this.entries(), now);
-    if (expired.length > 0) {
-      this.expired = [
-        ...new Set([
-          ...this.expired,
-          ...expired
-            .filter((entry) => entry.list === this.options.list)
-            .map((entry) => entry.id),
-        ]),
-      ];
-      await this.mutate((entries) => expireHeld(entries, now).entries);
-    }
+    await this.expire();
+    this.emit();
     const list = this.options.list;
     const count = pendingTicks(this.entries(), list).size;
-    const ok = await this.flush({ withHeld: true });
+    const ok = await this.flush({ withHeld: list });
     if (!ok && !this.reachable && this.attached) {
       /* Done while offline: they go the moment the editor is back. */
       await this.mutate((entries) => release(entries, list));
@@ -367,20 +423,39 @@ export class OutboxSync {
    * unreachable, what waits is sent.
    */
   async probe(): Promise<boolean> {
+    if (this.options.reachable) {
+      const up = await this.options.reachable().catch(() => false);
+      if (!up) {
+        this.setReachable(false);
+        this.scheduleReprobe();
+        return false;
+      }
+      return this.cameBack();
+    }
     try {
       const response = await this.options.fetch(
         this.options.probeUrl ?? "/api/version",
-        { cache: "no-store", credentials: "same-origin" },
+        {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: callTimeout(),
+        },
       );
       /*
        * Read to the end: a body never read keeps the request open in
        * Chrome (no `loadingFinished`), and a page that never goes quiet.
        */
-      await response.text().catch(() => undefined);
+      await response.text();
     } catch {
       this.setReachable(false);
+      this.scheduleReprobe();
       return false;
     }
+    return this.cameBack();
+  }
+
+  /** The editor answered: back from unreachable, what waits is sent. */
+  private cameBack(): boolean {
     const was = this.reachable;
     this.setReachable(true);
     if (!was && hasSendable(this.entries())) this.schedule(0);
@@ -395,8 +470,28 @@ export class OutboxSync {
   private setReachable(reachable: boolean): void {
     if (this.reachable === reachable) return;
     this.reachable = reachable;
-    if (reachable) this.attempts = 0;
+    if (reachable) {
+      this.attempts = 0;
+      this.clearReprobe();
+    } else {
+      this.scheduleReprobe();
+    }
     this.emit();
+  }
+
+  /** Unreachable and shown: ask again in a while (the page asks when shown). */
+  private scheduleReprobe(): void {
+    if (!this.attached || this.reprobeTimer !== undefined) return;
+    this.reprobeTimer = setTimeout(() => {
+      this.reprobeTimer = undefined;
+      if (this.reachable || !this.attached) return;
+      if (pageShown()) void this.probe();
+    }, this.options.reprobeMs ?? REPROBE_MS);
+  }
+
+  private clearReprobe(): void {
+    if (this.reprobeTimer !== undefined) clearTimeout(this.reprobeTimer);
+    this.reprobeTimer = undefined;
   }
 
   /**
@@ -407,7 +502,7 @@ export class OutboxSync {
   async flush({
     withHeld = false,
     keepalive = false,
-  }: { withHeld?: boolean; keepalive?: boolean } = {}): Promise<boolean> {
+  }: { withHeld?: WithHeld; keepalive?: boolean } = {}): Promise<boolean> {
     this.clearTimer();
     for (let round = 0; round < 20; round++) {
       if (this.inFlight) {
@@ -436,27 +531,43 @@ export class OutboxSync {
     void this.flush({ keepalive: true });
   }
 
-  private async sendAll(withHeld: boolean, keepalive: boolean) {
+  private async sendAll(withHeld: WithHeld, keepalive: boolean) {
     this.sending = true;
     this.emit();
     let failure: Outcome | undefined;
     let message: string | undefined;
     try {
-      const requests = requestsFor(this.entries(), { withHeld });
-      /* The page's list first: what the person is looking at. */
-      requests.sort(
-        (a, b) =>
-          Number(b.list === this.options.list) -
-          Number(a.list === this.options.list),
-      );
-      for (const request of requests) {
-        const result = await this.sendOne(request, keepalive);
-        if (result.outcome === "ok") continue;
-        if (result.outcome === "refused") continue;
-        failure = result.outcome;
-        message = result.message;
-        break;
-      }
+      const send = async () => {
+        /* Another account's outbox, or this page another account's: no. */
+        if (!(await this.ownerMatches())) {
+          return { failure: "signin" as Outcome, message: undefined };
+        }
+        /* Afresh, inside the lock: another sender may have settled some. */
+        if (!keepalive) await this.reread();
+        await this.expire();
+        const requests = requestsFor(this.entries(), { withHeld });
+        /* The page's list first: what the person is looking at. */
+        requests.sort(
+          (a, b) =>
+            Number(b.list === this.options.list) -
+            Number(a.list === this.options.list),
+        );
+        for (const request of requests) {
+          const result = await this.sendOne(request, keepalive);
+          if (result.outcome === "ok") continue;
+          if (result.outcome === "refused") continue;
+          return { failure: result.outcome, message: result.message };
+        }
+        return { failure: undefined, message: undefined };
+      };
+      /*
+       * A page going away (`keepalive`) sends at once: a lock or a read
+       * first could outlast the page. A send twice is harmless — adds carry
+       * their ids (D2), and a PATCH says the end state.
+       */
+      ({ failure, message } = keepalive
+        ? await send()
+        : await withOutboxLock(send));
     } finally {
       this.sending = false;
     }
@@ -474,6 +585,17 @@ export class OutboxSync {
     return false;
   }
 
+  /** The store's owner is this page's (no owner given: no check). */
+  private async ownerMatches(): Promise<boolean> {
+    const owner = this.options.owner;
+    if (owner === undefined) return true;
+    try {
+      return (await this.options.store.readOwner()) === owner;
+    } catch {
+      return false;
+    }
+  }
+
   private async sendOne(
     request: OutboxRequest,
     keepalive: boolean,
@@ -484,7 +606,13 @@ export class OutboxSync {
     }
     const gone: string[] = [];
     let last: { body: ServerAnswer; at: number | undefined } | undefined;
-    const call = async (method: "POST" | "PATCH", payload: unknown) => {
+    const call = async (
+      method: "POST" | "PATCH",
+      payload: unknown,
+    ): Promise<
+      | { outcome: "ok"; body: ServerAnswer }
+      | { outcome: Exclude<Outcome, "ok">; message?: string }
+    > => {
       let response: Response;
       let body: ServerAnswer | null;
       try {
@@ -494,50 +622,61 @@ export class OutboxSync {
           credentials: "same-origin",
           body: JSON.stringify(payload),
           keepalive,
+          signal: callTimeout(),
         });
         body = (await response.json().catch(() => null)) as ServerAnswer | null;
       } catch {
-        return { outcome: "offline" as const };
+        return { outcome: "offline" };
       }
-      if (response.ok && body?.items) {
+      const outcome = outcomeOf(response.status, body);
+      if (outcome === "ok" && body) {
         const date = Date.parse(response.headers.get("date") ?? "");
         last = { body, at: Number.isFinite(date) ? date : undefined };
-        return { outcome: "ok" as const, body };
+        return { outcome, body };
       }
       const said = body?.error?.message;
-      if (response.status === 401 || response.status === 403) {
-        return { outcome: "signin" as const, message: said };
-      }
-      if (response.status >= 500 || response.status === 409) {
+      if (outcome === "ok" || outcome === "retry") {
         return {
-          outcome: "retry" as const,
+          outcome: "retry",
           message:
             said ??
-            `Could not save (${response.status} ${response.statusText})`,
+            (response.ok
+              ? "The editor's answer wasn't the list"
+              : `Could not save (${response.status} ${response.statusText})`),
         };
       }
+      if (outcome === "signin") return { outcome, message: said };
       return {
-        outcome: "refused" as const,
+        outcome: "refused",
         message: said ?? `Refused (${response.status})`,
       };
     };
 
+    let sending = request;
     if (request.adds.length > 0) {
       const added = await call("POST", { items: request.adds });
-      if (added.outcome !== "ok") return this.refused(request, added);
-      gone.push(...(added.body.gone ?? []));
+      if (added.outcome === "ok") {
+        gone.push(...(added.body.gone ?? []));
+      } else if (added.outcome === "refused") {
+        /* The adds alone are refused (named); the other changes still go. */
+        const { adds, rest } = splitAdds(request);
+        await this.refused(adds, added);
+        sending = rest;
+      } else {
+        return added;
+      }
     }
     let unknown: string[] = [];
-    const patch = patchBody(request);
+    const patch = patchBody(sending);
     if (patch) {
       const patched = await call("PATCH", patch);
-      if (patched.outcome !== "ok") return this.refused(request, patched);
+      if (patched.outcome !== "ok") return this.refused(sending, patched);
       unknown = patched.body.unknown ?? [];
     }
     const now = this.now();
     let notes: OutboxNote[] = [];
     await this.mutate((entries) => {
-      const settled = settle(entries, request, { unknown, gone }, now);
+      const settled = settle(entries, sending, { unknown, gone }, now);
       notes = settled.notes;
       return settled.entries;
     });
@@ -588,7 +727,7 @@ export class OutboxSync {
   private fail(
     outcome: Outcome,
     message: string | undefined,
-    withHeld: boolean,
+    withHeld: WithHeld,
   ): void {
     this.retrying = false;
     if (outcome === "signin") {

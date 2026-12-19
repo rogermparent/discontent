@@ -1062,11 +1062,19 @@ function newId(): string {
 const CLIENT_ID_SLACK_MS = 7 * 24 * 60 * 60_000;
 
 /**
+ * The furthest back the history is ever read for a device's ids (69d
+ * review): an id claiming to be older — a device clock far behind, or an
+ * id made up — costs no longer a walk than this.
+ */
+const CLIENT_ID_MAX_LOOKBACK_MS = 90 * 24 * 60 * 60_000;
+
+/**
  * 64d (D3): of `ids` (a device's own, not on the list now), those whose item
  * file the list's history has — it was added, then removed: removal wins.
  * One `git log` over the paths, read back only to the oldest id's time
  * (a ULID says when it was minted), so a fresh offline add costs a walk of
- * the last few days, never the whole history. Not a repository, or git
+ * the last few days, and none ever more than 90 days. `--full-history`: a
+ * removal on a branch since merged still counts. Not a repository, or git
  * failing: none (the add goes ahead, as before 64d).
  */
 async function removedSince(
@@ -1077,13 +1085,16 @@ async function removedSince(
   if (ids.length === 0) return [];
   const now = Date.now();
   const oldest = Math.min(...ids.map((id) => Math.min(ulidTime(id), now)));
-  const since = new Date(oldest - CLIENT_ID_SLACK_MS).toISOString();
+  const since = new Date(
+    Math.max(oldest - CLIENT_ID_SLACK_MS, now - CLIENT_ID_MAX_LOOKBACK_MS),
+  ).toISOString();
   const byPath = new Map(
     ids.map((id) => [itemFile(scope, id).split(path.sep).join("/"), id]),
   );
   try {
     const out = await simpleGit({ baseDir: ctx.contentDirectory }).raw([
       "log",
+      "--full-history",
       `--since=${since}`,
       "--format=",
       "--name-only",

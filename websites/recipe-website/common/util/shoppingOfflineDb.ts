@@ -6,8 +6,11 @@
  * - `lists` — the last list the editor answered, keyed by list id: only the
  *   main list (D6), stamped with when (`at`, the server's clock) so a page
  *   can tell whether it is older than what this device last heard;
- * - `meta` — `notes` (changes that couldn't apply, D3) and `owner` (whose
- *   outbox this is: a hash of the signed-in user's id).
+ * - `meta` — `notes` (changes that couldn't apply, D3), `owner` (whose
+ *   outbox this is: a hash of the user's id, `sessionKeyOf`) and `session`
+ *   (who the last page here was for: that hash, or `guest`). Only when the
+ *   two are the same does anything send the outbox (69d review): the worker
+ *   replays with whatever cookie the browser has.
  *
  * The service worker's Background Sync (`public/sw-shopping.js`) opens the
  * same database with the same names; change them together.
@@ -25,6 +28,10 @@ export const SHOPPING_DB_VERSION = 1;
 export const SHOPPING_CHANNEL = "recipe-shopping";
 /** The Background Sync tag the page registers and the worker answers. */
 export const SHOPPING_SYNC_TAG = "shopping-outbox";
+/** The Web Lock every sender holds (pages and the worker). */
+export const SHOPPING_OUTBOX_LOCK = "recipe-shopping-outbox";
+/** `meta.session` for a page rendered for no one. */
+export const GUEST_SESSION = "guest";
 
 export interface ShoppingSnapshot<State = unknown> {
   list: string;
@@ -50,6 +57,8 @@ export interface ShoppingOfflineStore {
   writeSnapshot(snapshot: ShoppingSnapshot): Promise<void>;
   readOwner(): Promise<string | undefined>;
   writeOwner(owner: string): Promise<void>;
+  readSession(): Promise<string | undefined>;
+  writeSession(session: string): Promise<void>;
   /** Everything (`outbox: true`), or the lists and notes but the outbox. */
   clear(options: { outbox: boolean }): Promise<void>;
 }
@@ -60,6 +69,7 @@ export function memoryShoppingStore(): ShoppingOfflineStore {
   let notes: OutboxNote[] = [];
   const lists = new Map<string, ShoppingSnapshot>();
   let owner: string | undefined;
+  let session: string | undefined;
   return {
     persistent: false,
     readOutbox: async () => new Map(outbox),
@@ -84,10 +94,15 @@ export function memoryShoppingStore(): ShoppingOfflineStore {
     writeOwner: async (value) => {
       owner = value;
     },
+    readSession: async () => session,
+    writeSession: async (value) => {
+      session = value;
+    },
     clear: async ({ outbox: all }) => {
       if (all) {
         outbox = new Map();
         owner = undefined;
+        session = undefined;
       }
       notes = [];
       lists.clear();
@@ -230,6 +245,12 @@ export function idbShoppingStore(
       tx.objectStore("meta").put(owner, "owner");
       await done(tx);
     },
+    readSession: () => meta<string>("session"),
+    writeSession: async (session) => {
+      const tx = (await database()).transaction("meta", "readwrite");
+      tx.objectStore("meta").put(session, "session");
+      await done(tx);
+    },
     clear: async ({ outbox }) => {
       const names = outbox ? ["outbox", "lists", "meta"] : ["lists", "meta"];
       const tx = (await database()).transaction(names, "readwrite");
@@ -279,8 +300,50 @@ function withFallback(store: ShoppingOfflineStore): ShoppingOfflineStore {
     writeSnapshot: fall((s) => s.writeSnapshot),
     readOwner: fall((s) => s.readOwner),
     writeOwner: fall((s) => s.writeOwner),
+    readSession: fall((s) => s.readSession),
+    writeSession: fall((s) => s.writeSession),
     clear: fall((s) => s.clear),
   };
+}
+
+/**
+ * Every load (the registrar, `ServiceWorker.tsx`; `/shopping` too): who this
+ * page is for. Signed in as someone other than the outbox's owner, the
+ * outbox is another account's and goes; then this account owns it. A guest
+ * page owns nothing: the outbox stays for its owner's next sign-in, but
+ * nothing sends it meanwhile (`session` is not the owner).
+ */
+export async function bindShoppingSession(
+  store: ShoppingOfflineStore,
+  key: string | null | undefined,
+): Promise<void> {
+  try {
+    if (key) {
+      const owner = await store.readOwner();
+      if (owner !== undefined && owner !== key) {
+        await store.clear({ outbox: true });
+      }
+      if (owner !== key) await store.writeOwner(key);
+    }
+    await store.writeSession(key || GUEST_SESSION);
+  } catch {
+    /* The store failed: nothing is kept to send anyway. */
+  }
+}
+
+/** Whether the outbox may be sent now: its owner is who's signed in. */
+export async function ownerSignedIn(
+  store: ShoppingOfflineStore,
+): Promise<boolean> {
+  try {
+    const [owner, session] = await Promise.all([
+      store.readOwner(),
+      store.readSession(),
+    ]);
+    return owner !== undefined && owner === session;
+  } catch {
+    return false;
+  }
 }
 
 let shared: ShoppingOfflineStore | undefined;

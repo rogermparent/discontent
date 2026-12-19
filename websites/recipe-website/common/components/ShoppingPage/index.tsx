@@ -117,6 +117,7 @@ export function ShoppingPage({
   initial,
   actions,
   owner,
+  reachable,
   ask,
   tidy,
   lists,
@@ -129,6 +130,8 @@ export function ShoppingPage({
    * signed-in user's id); another account's are dropped, never sent.
    */
   owner?: string;
+  /** Is the editor there? The editor's shared probe (69c); else a GET. */
+  reachable?: () => Promise<boolean>;
   /**
    * 49b: the model, where the editor has one — a note on a proposal or a
    * merged row. Absent: it does not show.
@@ -144,7 +147,7 @@ export function ShoppingPage({
    */
   listNamed?: boolean;
 }) {
-  const list = useShoppingList({ initial, actions, owner });
+  const list = useShoppingList({ initial, actions, owner, reachable });
   const router = useRouter();
   const current = initial.list ?? {
     id: MAIN_SHOPPING_LIST,

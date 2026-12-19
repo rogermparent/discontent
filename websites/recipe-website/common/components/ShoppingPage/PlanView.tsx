@@ -460,7 +460,11 @@ export function PlanView({
           </div>
         </div>
         <ErrorBanner list={list} />
-        <ExpiredTicks count={expired} dismiss={list.dismissExpired} />
+        <ExpiredTicks
+          count={expired}
+          needs={list.expiredNeeds.length}
+          dismiss={list.dismissExpired}
+        />
         <NotApplied list={list} />
         {list.holding && <DoneShopping list={list} rows={held} />}
       </header>

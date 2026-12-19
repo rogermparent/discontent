@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FLUSH_DELAY_MS } from "recipe-website-common/util/shoppingTickQueue";
 import {
   OutboxSync,
+  REPROBE_MS,
   type OutboxSyncSnapshot,
 } from "recipe-website-common/util/shoppingOutboxSync";
 import {
@@ -21,6 +22,8 @@ interface Call {
   url: string;
   body: Record<string, unknown>;
   keepalive: boolean;
+  /** The call gives up after a while (69d review). */
+  signal: boolean;
 }
 
 type Answer = Response | "offline";
@@ -45,6 +48,7 @@ function fakeServer() {
       url: String(url),
       body: init?.body ? JSON.parse(String(init.body)) : {},
       keepalive: Boolean(init?.keepalive),
+      signal: init?.signal instanceof AbortSignal,
     };
     calls.push(call);
     const answer = respond(call);
@@ -53,7 +57,10 @@ function fakeServer() {
   });
   return {
     calls,
-    writes: () => calls.filter((call) => call.method !== "GET"),
+    writes: () =>
+      calls
+        .filter((call) => call.method !== "GET")
+        .map(({ signal: _signal, ...call }) => call),
     fetch: fetch as unknown as typeof globalThis.fetch,
     answer(next: (call: Call) => Answer) {
       respond = next;
@@ -70,12 +77,14 @@ function setup({
   hold = false,
   list = "main",
   now = () => 1_000_000,
+  owner,
 }: {
   store?: ShoppingOfflineStore;
   server?: ReturnType<typeof fakeServer>;
   hold?: boolean;
   list?: string;
   now?: () => number;
+  owner?: string;
 } = {}) {
   const snapshots: OutboxSyncSnapshot[] = [];
   const items: { items: unknown[]; at: number | undefined }[] = [];
@@ -86,6 +95,7 @@ function setup({
     fetch: server.fetch,
     hold,
     now,
+    owner,
     onItems: (next, at) => items.push({ items: next, at }),
     onChange: (snapshot) => snapshots.push(snapshot),
     backgroundSync: background,
@@ -351,7 +361,10 @@ describe("OutboxSync", () => {
       now += HELD_MAX_AGE_MS + 1;
       const second = setup({ store, hold: true, now: () => now });
       await second.sync.attach();
-      expect(second.last().expired).toEqual(["eggs", "milk"]);
+      expect(second.last().expired).toEqual([
+        { list: "main", id: "eggs", what: "tick" },
+        { list: "main", id: "milk", what: "tick" },
+      ]);
       expect((await store.readOutbox()).size).toBe(0);
 
       second.sync.tick(["eggs"], true, label);
@@ -361,6 +374,128 @@ describe("OutboxSync", () => {
         { check: ["eggs"] },
       ]);
     });
+  });
+
+  it("Done shopping sends this list's held ticks, not another list's", async () => {
+    const store = memoryShoppingStore();
+    const other = setup({ store, hold: true, list: "01list" });
+    await other.sync.attach();
+    other.sync.tick(["milk"], true, label);
+    await run(0);
+    other.sync.detach();
+    const { sync, server } = setup({ store, hold: true });
+    await sync.attach();
+    sync.tick(["eggs"], true, label);
+    expect((await sync.done()).ok).toBe(true);
+    expect(server.writes().map((call) => [call.url, call.body])).toEqual([
+      ["/api/shopping", { check: ["eggs"] }],
+    ]);
+    expect([...(await store.readOutbox()).values()]).toMatchObject([
+      { list: "01list", id: "milk", held: true },
+    ]);
+  });
+
+  it("an unsent tick or need over a week old is dropped and named, held or not; Done offline keeps the week", async () => {
+    let now = 1_000_000;
+    const store = memoryShoppingStore();
+    const offline = fakeServer();
+    offline.answer(() => "offline");
+    const first = setup({ store, server: offline, hold: true, now: () => now });
+    await first.sync.attach();
+    first.sync.tick(["eggs"], true, label);
+    expect((await first.sync.done()).ok).toBe(false);
+    first.sync.change({ kind: "need", ids: ["milk"] }, label);
+    await run(FLUSH_DELAY_MS);
+    first.sync.detach();
+    /* Released by the offline Done, the eggs' tick keeps its time. */
+    expect([...(await store.readOutbox()).values()]).toMatchObject([
+      { id: "eggs", checked: true, tickAt: 1_000_000 },
+      { id: "milk", need: true, needAt: 1_000_000 },
+    ]);
+
+    now += HELD_MAX_AGE_MS + 1;
+    const second = setup({ store, server: offline, now: () => now });
+    await second.sync.attach();
+    expect(second.last().expired).toEqual([
+      { list: "main", id: "eggs", what: "tick" },
+      { list: "main", id: "milk", what: "need" },
+    ]);
+    expect((await store.readOutbox()).size).toBe(0);
+  });
+
+  it("sends nothing while the store is another account's", async () => {
+    const store = memoryShoppingStore();
+    await store.writeOwner("someone-else");
+    const { sync, server, last } = setup({ store, owner: "me" });
+    await sync.attach();
+    sync.change({ kind: "add", id: "01new", text: "paper towels" }, label);
+    await run(FLUSH_DELAY_MS);
+    expect(server.writes()).toEqual([]);
+    expect(last().status).toBe("signin");
+    expect((await store.readOutbox()).size).toBe(1);
+
+    await store.writeOwner("me");
+    const mine = setup({ store, owner: "me" });
+    await mine.sync.attach();
+    await run(0);
+    expect(mine.server.writes()).toHaveLength(1);
+    expect((await store.readOutbox()).size).toBe(0);
+  });
+
+  it("a refused POST drops the adds alone, named; the other changes still go", async () => {
+    const server = fakeServer();
+    server.answer((call) =>
+      call.method === "POST"
+        ? Response.json({ error: { message: "Too long" } }, { status: 422 })
+        : Response.json({ items: [] }),
+    );
+    const { sync, store, last } = setup({ server });
+    await sync.attach();
+    sync.change({ kind: "add", id: "01new", text: "paper towels" }, label);
+    sync.tick(["eggs"], true, label);
+    await run(FLUSH_DELAY_MS);
+    expect(server.writes().map((call) => [call.method, call.body])).toEqual([
+      ["POST", { items: [{ id: "01new", text: "paper towels" }] }],
+      ["PATCH", { check: ["eggs"] }],
+    ]);
+    expect((await store.readOutbox()).size).toBe(0);
+    expect(last().notes.map(noteText)).toEqual([
+      "add “paper towels” (Too long)",
+    ]);
+  });
+
+  it("a 429, a 408, a 425 or a 200 that isn't the list is tried again, never dropped", async () => {
+    for (const answer of [
+      () => new Response("slow down", { status: 429 }),
+      () => new Response("", { status: 408 }),
+      () => new Response("", { status: 425 }),
+      () => new Response("<html>a portal</html>", { status: 200 }),
+    ]) {
+      const server = fakeServer();
+      server.answer(answer);
+      const { sync, store, last } = setup({ server });
+      await sync.attach();
+      sync.tick(["eggs"], true, label);
+      await run(FLUSH_DELAY_MS);
+      expect(last().status).toBe("retrying");
+      expect(last().notes).toEqual([]);
+      expect((await store.readOutbox()).size).toBe(1);
+      sync.detach();
+    }
+  });
+
+  it("gives every call a timeout, and asks again while unreachable", async () => {
+    const server = fakeServer();
+    server.answer(() => "offline");
+    const { sync, last } = setup({ server });
+    await sync.attach();
+    expect(await sync.probe()).toBe(false);
+    expect(server.calls.every((call) => call.signal)).toBe(true);
+    const asked = server.calls.length;
+    server.answer(() => new Response("{}"));
+    await run(REPROBE_MS);
+    expect(server.calls.length).toBe(asked + 1);
+    expect(last().reachable).toBe(true);
   });
 
   it("two pages on one store keep each other's changes", async () => {

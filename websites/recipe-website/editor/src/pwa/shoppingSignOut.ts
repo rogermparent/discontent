@@ -1,6 +1,7 @@
 "use client";
 
 import { shoppingStore } from "recipe-website-common/util/shoppingOfflineDb";
+import type { OutboxNote } from "recipe-website-common/util/shoppingOutbox";
 
 /*
  * 64d (D8): signing out with shopping-list changes this device has not
@@ -11,16 +12,30 @@ import { shoppingStore } from "recipe-website-common/util/shoppingOfflineDb";
  * changes are deleted from this device). Signing out then clears the
  * device's shopping data — the kept list, the outbox, the notes.
  *
+ * Two stops before that (69d review): a session already over (a 401) can't
+ * send — "Sign in to send" keeps the outbox and goes to sign in; and
+ * changes the editor couldn't apply are shown before they are deleted.
+ *
  * The sending is the dialog's (it brings the outbox's code and the
  * shopping API's URL): the sign-out controls, on every page, only read the
  * store.
  */
 
+/** One try at sending: what still waits, and why. */
+export interface SignOutSend {
+  /** Changes still waiting. */
+  left: number;
+  /** The editor said the session is over: only signing in sends them. */
+  signin: boolean;
+  /** Changes the editor couldn't apply (D3), not yet seen. */
+  notes: readonly OutboxNote[];
+}
+
 /** What the dialog is asked: how many wait, and a try at sending them. */
 export interface SignOutGuardRequest {
   waiting: number;
-  /** Send what waits; the number still waiting after. */
-  send(): Promise<number>;
+  /** Send what waits. */
+  send(): Promise<SignOutSend>;
 }
 
 type Listener = (
@@ -29,7 +44,7 @@ type Listener = (
 ) => void;
 
 let listener: Listener | undefined;
-let sender: (() => Promise<number>) | undefined;
+let sender: (() => Promise<SignOutSend>) | undefined;
 
 /**
  * The mounted dialog takes the requests (one at a time); `send` sends
@@ -38,7 +53,7 @@ let sender: (() => Promise<number>) | undefined;
  */
 export function subscribeSignOutGuard(
   next: Listener,
-  send: () => Promise<number>,
+  send: () => Promise<SignOutSend>,
 ): () => void {
   listener = next;
   sender = send;
@@ -49,9 +64,14 @@ export function subscribeSignOutGuard(
   };
 }
 
-/** What waits, on every list. */
-async function waitingCount(): Promise<number> {
-  return (await shoppingStore().readOutbox()).size;
+/** What waits, on every list, and the notes not yet seen. */
+async function waitingNow(): Promise<SignOutSend> {
+  const store = shoppingStore();
+  const [outbox, notes] = await Promise.all([
+    store.readOutbox(),
+    store.readNotes(),
+  ]);
+  return { left: outbox.size, signin: false, notes };
 }
 
 /** "3 changes to your shopping list haven't". */
@@ -67,28 +87,30 @@ export function waitingText(n: number): string {
  * shopping data is gone. Never throws.
  */
 export async function settleShoppingBeforeSignOut(): Promise<boolean> {
-  let waiting = 0;
+  let now: SignOutSend = { left: 0, signin: false, notes: [] };
   try {
-    waiting = await waitingCount();
+    now = await waitingNow();
   } catch {
-    waiting = 0;
+    /* No store: nothing kept to lose. */
   }
-  if (waiting > 0) {
+  if (now.left > 0 || now.notes.length > 0) {
     /* No dialog mounted (a page that hydrated without it): nothing sends. */
-    const send = sender ?? waitingCount;
-    const request: SignOutGuardRequest = { waiting, send };
+    const send = sender ?? waitingNow;
+    const request: SignOutGuardRequest = { waiting: now.left, send };
     const go = await new Promise<boolean>((resolve) => {
       if (listener) {
         listener(request, resolve);
         return;
       }
       void send()
-        .catch(() => waiting)
-        .then((left) =>
+        .catch(() => now)
+        .then((after) =>
           resolve(
-            left === 0 ||
+            (after.left === 0 && after.notes.length === 0) ||
               window.confirm(
-                `${waitingText(left)} reached the editor. Signing out deletes ${left === 1 ? "it" : "them"} from this device. Sign out anyway?`,
+                after.left > 0
+                  ? `${waitingText(after.left)} reached the editor. Signing out deletes ${after.left === 1 ? "it" : "them"} from this device. Sign out anyway?`
+                  : `${after.notes.length === 1 ? "A change" : `${after.notes.length} changes`} to your shopping list couldn't be applied. Sign out anyway?`,
               ),
           ),
         );

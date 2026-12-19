@@ -180,7 +180,9 @@ export const RULES = [
   },
   {
     // 67t: the shopping API. No module imports a route; it is reached by
-    // its URL, from `/shopping`, the CLI and MCP. `calledFrom` is
+    // its URL — from `/shopping` and its outbox (64d), the editor's
+    // service worker's Background Sync, the sign-out dialog every signed-in
+    // page mounts (so `layout.tsx`, its importer), the CLI and MCP. `calledFrom` is
     // checked by the unit test: a new caller of `/api/shopping` elsewhere
     // (a service worker in either app's `public/` included), or a new
     // importer of a caller, fails it.

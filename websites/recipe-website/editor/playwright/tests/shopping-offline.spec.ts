@@ -184,9 +184,16 @@ test.describe("The shopping list offline (64d)", () => {
     await expect(guard).toHaveCount(0);
     await expect(signOut).toBeVisible();
 
-    /* Online again: the dialog sends the change, then signs out by itself. */
-    await context.setOffline(false);
+    /*
+     * Asked again, still offline: the dialog stays open, trying. Online
+     * with it open, it sends the change, then signs out by itself.
+     */
     await signOut.click();
+    await expect(guard).toContainText(
+      "1 change to your shopping list hasn't reached the editor yet",
+      { timeout: 15_000 },
+    );
+    await context.setOffline(false);
     await expect(
       page
         .getByRole("contentinfo")

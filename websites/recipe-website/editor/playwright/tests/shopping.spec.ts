@@ -429,9 +429,9 @@ test.describe("Shopping list", () => {
               const cursor = (event.target as IDBRequest<IDBCursorWithValue>)
                 .result;
               if (!cursor) return;
-              const entry = cursor.value as { id: string; heldAt?: number };
-              if (ids.includes(entry.id) && entry.heldAt) {
-                cursor.update({ ...entry, heldAt: old });
+              const entry = cursor.value as { id: string; tickAt?: number };
+              if (ids.includes(entry.id) && entry.tickAt) {
+                cursor.update({ ...entry, tickAt: old });
                 aged.push(entry.id);
               }
               cursor.continue();
@@ -450,7 +450,7 @@ test.describe("Shopping list", () => {
     await listReady(page);
     const notice = page.getByTestId("shopping-expired-ticks");
     await expect(notice).toContainText(
-      "Dropped a tick this device held for over a week — tick again what you bought.",
+      "Dropped a tick this device kept for over a week — tick again what you bought.",
     );
     await expect(page.getByTestId("shopping-counts")).toHaveText(
       /^9 to buy · 1 checked · 1 line not saved yet/,

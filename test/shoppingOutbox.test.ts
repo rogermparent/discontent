@@ -9,8 +9,10 @@ import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
   applyChange,
-  expireHeld,
-  HELD_MAX_AGE_MS,
+  CHANGE_MAX_AGE_MS,
+  expireStale,
+  outcomeOf,
+  splitAdds,
   markSent,
   mergeNotes,
   noteText,
@@ -100,7 +102,7 @@ describe("applyChange: one entry per item, what it should end as", () => {
     });
   });
 
-  it("a held tick keeps its time until it changes (39-D3)", () => {
+  it("a tick keeps its time until it changes (39-D3), held or not", () => {
     const first = make([[{ kind: "check", ids: ["eggs"], held: true }]]);
     const again = applyChange(
       first,
@@ -109,7 +111,7 @@ describe("applyChange: one entry per item, what it should end as", () => {
       label,
       9000,
     );
-    expect(again.get(outboxKey("main", "eggs"))!.heldAt).toBe(1000);
+    expect(again.get(outboxKey("main", "eggs"))!.tickAt).toBe(1000);
     const flipped = applyChange(
       again,
       "main",
@@ -117,7 +119,31 @@ describe("applyChange: one entry per item, what it should end as", () => {
       label,
       9500,
     );
-    expect(flipped.get(outboxKey("main", "eggs"))!.heldAt).toBe(9500);
+    expect(flipped.get(outboxKey("main", "eggs"))!.tickAt).toBe(9500);
+    const unheld = make([[{ kind: "check", ids: ["eggs"] }]]);
+    expect(unheld.get(outboxKey("main", "eggs"))!.tickAt).toBe(1000);
+    const needed = make([[{ kind: "need", ids: ["eggs"] }]]);
+    expect(needed.get(outboxKey("main", "eggs"))!.needAt).toBe(1000);
+  });
+
+  it("ticks a page before 64d held keep their own times (never later than now)", () => {
+    const migrated = applyChange(
+      new Map(),
+      "main",
+      {
+        kind: "check",
+        ids: ["eggs", "milk", "flour"],
+        held: true,
+        times: { eggs: 400, milk: 99_999 },
+      },
+      label,
+      5000,
+    );
+    expect(
+      ["eggs", "milk", "flour"].map(
+        (id) => migrated.get(outboxKey("main", id))!.tickAt,
+      ),
+    ).toEqual([400, 5000, 5000]);
   });
 
   it("keys entries by list: the same id on two lists is two entries", () => {
@@ -316,24 +342,91 @@ describe("settle: what the answer confirmed leaves; what it couldn't apply is a 
   });
 });
 
-describe("held ticks (38d, D4)", () => {
-  it("release makes them sendable; expireHeld drops those over a week", () => {
+describe("held ticks (38d, D4) and a week's limit (39-D3)", () => {
+  it("release makes them sendable, keeping their times; expireStale drops ticks and needs over a week", () => {
     const entries = make([
       [{ kind: "check", ids: ["eggs"], held: true }],
       [{ kind: "need", ids: ["eggs"] }],
       [{ kind: "check", ids: ["milk"], held: true }],
+      [{ kind: "add", id: "01new", text: "paper towels" }],
     ]);
     const released = release(entries, "main");
     expect(patchBody(requestsFor(released)[0])).toEqual({
       check: ["eggs", "milk"],
       need: ["eggs"],
     });
-    /* Both held ticks (made at 1000 and 1002) are over a week old. */
-    const later = 1002 + HELD_MAX_AGE_MS + 1;
-    const { entries: kept, expired } = expireHeld(entries, later);
-    expect(expired.map((entry) => entry.id)).toEqual(["eggs", "milk"]);
-    /* The eggs' need is no tick: it stays. */
-    expect([...kept.values()]).toMatchObject([{ id: "eggs", need: true }]);
+    expect(released.get(outboxKey("main", "eggs"))!.tickAt).toBe(1000);
+    /* A fresh need on the milk (at 5000), an untick on the flour. */
+    const fresher = make(
+      [
+        [{ kind: "need", ids: ["milk"] }],
+        [{ kind: "uncheck", ids: ["flour"] }],
+      ],
+      released,
+      5000,
+    );
+    const later = 1002 + CHANGE_MAX_AGE_MS + 1;
+    const { entries: kept, expired } = expireStale(fresher, later);
+    expect(expired).toEqual([
+      { list: "main", id: "eggs", what: "tick" },
+      { list: "main", id: "eggs", what: "need" },
+      { list: "main", id: "milk", what: "tick" },
+    ]);
+    /* The milk's need and the flour's untick are new; an add never ages. */
+    expect([...kept.values()]).toMatchObject([
+      { id: "milk", need: true },
+      { id: "01new", add: "paper towels" },
+      { id: "flour", checked: false },
+    ]);
+  });
+
+  it("Done shopping on one list sends that list's held ticks alone", () => {
+    const entries = make([
+      [{ kind: "check", ids: ["eggs"], held: true }],
+      [{ kind: "check", ids: ["milk"], held: true }, "01list"],
+    ]);
+    expect(
+      requestsFor(entries, { withHeld: "main" }).map((r) => [
+        r.list,
+        patchBody(r),
+      ]),
+    ).toEqual([["main", { check: ["eggs"] }]]);
+    expect(requestsFor(entries, { withHeld: true })).toHaveLength(2);
+  });
+});
+
+describe("answers", () => {
+  it("outcomeOf: the list is done; signed out; tried again; refused", () => {
+    expect(outcomeOf(200, { items: [] })).toBe("ok");
+    expect(outcomeOf(200, null)).toBe("retry");
+    expect(outcomeOf(200, { ok: true })).toBe("retry");
+    expect(outcomeOf(401, null)).toBe("signin");
+    expect(outcomeOf(403, null)).toBe("signin");
+    for (const status of [408, 409, 425, 429, 500, 503]) {
+      expect(outcomeOf(status, null)).toBe("retry");
+    }
+    for (const status of [400, 404, 413, 422]) {
+      expect(outcomeOf(status, null)).toBe("refused");
+    }
+  });
+
+  it("splitAdds: a refused POST takes the adds alone; the rest still patch", () => {
+    const entries = make([
+      [{ kind: "add", id: "01new", text: "paper towels" }],
+      [{ kind: "check", ids: ["01new"] }],
+      [{ kind: "check", ids: ["eggs"] }],
+      [{ kind: "remove", ids: ["flour"] }],
+    ]);
+    const [request] = requestsFor(entries);
+    const { adds, rest } = splitAdds(request);
+    expect(adds.adds).toEqual(request.adds);
+    expect([...adds.sent.keys()]).toEqual([outboxKey("main", "01new")]);
+    expect(patchBody(adds)).toBeNull();
+    expect(rest.adds).toEqual([]);
+    expect(patchBody(rest)).toEqual({ check: ["eggs"], remove: ["flour"] });
+    expect([...rest.sent.keys()].sort()).toEqual(
+      [outboxKey("main", "eggs"), outboxKey("main", "flour")].sort(),
+    );
   });
 });
 
@@ -367,8 +460,17 @@ describe("notes", () => {
 type SwShopping = {
   requestsFor(
     entries: Map<string, OutboxEntry>,
-    withHeld?: boolean,
+    withHeld?: boolean | string,
   ): OutboxRequest[];
+  outcomeOf(status: number, body: unknown): string;
+  splitAdds(request: OutboxRequest): {
+    adds: OutboxRequest;
+    rest: OutboxRequest;
+  };
+  fresh(
+    entries: Map<string, OutboxEntry>,
+    now: number,
+  ): Map<string, OutboxEntry>;
   patchBody(request: OutboxRequest): unknown;
   markSent(
     entries: Map<string, OutboxEntry>,
@@ -430,6 +532,9 @@ describe("sw-shopping.js gives the page's answers", () => {
     expect(plain(sw.requestsFor(entries, true))).toEqual(
       plain(requestsFor(entries, { withHeld: true })),
     );
+    expect(plain(sw.requestsFor(entries, "01list"))).toEqual(
+      plain(requestsFor(entries, { withHeld: "01list" })),
+    );
     const [request] = requestsFor(entries);
     expect(plain(sw.patchBody(request))).toEqual(plain(patchBody(request)));
   });
@@ -452,5 +557,29 @@ describe("sw-shopping.js gives the page's answers", () => {
     expect(plain(sw.refuse(entries, request, "No", 5000))).toEqual(
       plain(refuse(entries, request, "No", 5000)),
     );
+  });
+
+  it("outcomeOf, splitAdds, and fresh leaving the week-old for the page", () => {
+    for (const [status, body] of [
+      [200, { items: [] }],
+      [200, null],
+      [401, null],
+      [429, null],
+      [425, null],
+      [404, { error: { message: "No" } }],
+    ] as const) {
+      expect(sw.outcomeOf(status, body)).toBe(outcomeOf(status, body));
+    }
+    const [request] = requestsFor(entries);
+    expect(plain(sw.splitAdds(request))).toEqual(plain(splitAdds(request)));
+    /* A week on from 1001: the eggs' tick (1001) and the milk's (1002) are
+     * stale — those entries wait for the page; what expireStale keeps of
+     * the rest goes. */
+    const later = 1002 + CHANGE_MAX_AGE_MS + 1;
+    const sent = [...sw.fresh(entries, later).keys()];
+    const stale = new Set(
+      expireStale(entries, later).expired.map((c) => outboxKey(c.list, c.id)),
+    );
+    expect(sent).toEqual([...entries.keys()].filter((key) => !stale.has(key)));
   });
 });

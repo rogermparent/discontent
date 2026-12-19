@@ -15,7 +15,13 @@
  *
  * **Held ticks** (38d, D4): a tick made while the list holds ticks is the
  * same entry with `held`, sent only by "Done shopping" (or when holding is
- * turned off). It still expires after a week (39-D3).
+ * turned off).
+ *
+ * **A week's limit** (39-D3, 69d review): a tick, an untick or a "need" not
+ * sent within a week of being made is dropped and named — a list a week on
+ * is another trip. Each carries its own time (`tickAt`, `needAt`), which
+ * letting held ticks go (`release`) keeps. Adds and removals wait for as
+ * long as it takes.
  *
  * **Conflicts** (D3): each change is sent as the absolute state it is; the
  * last to reach the server wins. A change for an item the server no longer
@@ -40,10 +46,12 @@ export interface OutboxEntry {
   checked?: boolean;
   /** The tick waits for "Done shopping" (38d, D4). */
   held?: boolean;
-  /** When the held tick was made, for the week's limit (39-D3). */
-  heldAt?: number;
+  /** When the tick (or untick) was made, for the week's limit (39-D3). */
+  tickAt?: number;
   /** Needed (true) or not (false), 42g's "plan at home". */
   need?: boolean;
+  /** When the need was set, for the week's limit. */
+  needAt?: number;
   /** Removed: wins over every other change of the item. */
   remove?: true;
   /** The add has gone out at least once, so the server may have it. */
@@ -63,6 +71,8 @@ export type OutboxChange =
       ids: readonly string[];
       /** Holding ticks (38d): sent only by "Done shopping". */
       held?: boolean;
+      /** When each tick was made, if before now (ticks a page before 64d held). */
+      times?: Readonly<Record<string, number>>;
     }
   | { kind: "need" | "unneed" | "remove"; ids: readonly string[] }
   | { kind: "add"; id: string; text: string };
@@ -110,8 +120,13 @@ export interface OutboxAnswer {
  */
 export const MAX_PER_REQUEST = 200;
 
-/** How long a held tick is worth sending (39-D3: a week). */
-export const HELD_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+/**
+ * How long a tick, an untick or a need is worth sending (39-D3: a week; held
+ * or not since the 69d review).
+ */
+export const CHANGE_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+/** 39-D3's name for it. */
+export const HELD_MAX_AGE_MS = CHANGE_MAX_AGE_MS;
 
 export function outboxKey(list: string, id: string): string {
   return `${list}\n${id.toLowerCase()}`;
@@ -169,16 +184,14 @@ export function applyChange(
       for (const id of change.ids) {
         touch(id, (entry) => {
           if (entry.remove) return;
-          const same = entry.checked === checked && entry.held;
+          /* A tick keeps its time until it changes (39-D3: aged per tick). */
+          const same = entry.checked === checked;
           entry.checked = checked;
-          if (change.held) {
-            entry.held = true;
-            /* A tick keeps its time until it changes (39-D3: aged per tick). */
-            entry.heldAt = same ? (entry.heldAt ?? now) : now;
-          } else {
-            delete entry.held;
-            delete entry.heldAt;
-          }
+          entry.tickAt = same
+            ? (entry.tickAt ?? now)
+            : Math.min(change.times?.[id] ?? now, now);
+          if (change.held) entry.held = true;
+          else delete entry.held;
         });
       }
       break;
@@ -187,7 +200,10 @@ export function applyChange(
     case "unneed":
       for (const id of change.ids) {
         touch(id, (entry) => {
-          if (!entry.remove) entry.need = change.kind === "need";
+          if (entry.remove) return;
+          const need = change.kind === "need";
+          entry.needAt = entry.need === need ? (entry.needAt ?? now) : now;
+          entry.need = need;
         });
       }
       break;
@@ -197,8 +213,9 @@ export function applyChange(
           entry.remove = true;
           delete entry.checked;
           delete entry.held;
-          delete entry.heldAt;
+          delete entry.tickAt;
           delete entry.need;
+          delete entry.needAt;
         });
       }
       break;
@@ -272,11 +289,21 @@ export function pendingTicks(
   return out;
 }
 
+/**
+ * Which held ticks go: none (`false`), every list's (`true`: signing out),
+ * or one list's (its id: that list's "Done shopping").
+ */
+export type WithHeld = boolean | string;
+
+function heldGoes(entry: OutboxEntry, withHeld: WithHeld): boolean {
+  return withHeld === true || withHeld === entry.list;
+}
+
 /** Anything for `list` to send now (held ticks wait, unless `withHeld`). */
 export function hasSendable(
   entries: OutboxEntries,
   list?: string,
-  withHeld = false,
+  withHeld: WithHeld = false,
 ): boolean {
   for (const entry of entries.values()) {
     if (list !== undefined && entry.list !== list) continue;
@@ -288,10 +315,12 @@ export function hasSendable(
 /** What of `entry` goes out now, or null when nothing does. */
 function sendableParts(
   entry: OutboxEntry,
-  withHeld: boolean,
+  withHeld: WithHeld,
 ): { tick: boolean } | null {
   const tick =
-    entry.checked !== undefined && (withHeld || !entry.held) && !entry.remove;
+    entry.checked !== undefined &&
+    (!entry.held || heldGoes(entry, withHeld)) &&
+    !entry.remove;
   if (tick || entry.add !== undefined || entry.need !== undefined) {
     return { tick };
   }
@@ -307,7 +336,7 @@ function sendableParts(
  */
 export function requestsFor(
   entries: OutboxEntries,
-  { withHeld = false, list }: { withHeld?: boolean; list?: string } = {},
+  { withHeld = false, list }: { withHeld?: WithHeld; list?: string } = {},
 ): OutboxRequest[] {
   const out: OutboxRequest[] = [];
   const byList = new Map<string, OutboxRequest>();
@@ -346,6 +375,28 @@ export function requestsFor(
   return out;
 }
 
+/** How one call came back. */
+export type SendOutcome = "ok" | "offline" | "retry" | "signin" | "refused";
+
+/**
+ * An answer, sorted (69d review): a 200 with the list is done; 401/403 is
+ * signed out; a 5xx, 408, 409, 425 or 429 — or a 200 that isn't the list
+ * (a proxy's page, a body cut short) — is tried again; any other 4xx is
+ * refused. A fetch that throws (or times out) is `offline`, the caller's.
+ */
+export function outcomeOf(status: number, body: unknown): SendOutcome {
+  const items = (body as { items?: unknown } | null)?.items;
+  if (status >= 200 && status < 300) {
+    return Array.isArray(items) ? "ok" : "retry";
+  }
+  if (status === 401 || status === 403) return "signin";
+  if (status >= 500 || [408, 409, 425, 429].includes(status)) return "retry";
+  return "refused";
+}
+
+/** How long one call to the editor may take before it counts as unreachable. */
+export const CALL_TIMEOUT_MS = 5_000;
+
 /** The PATCH body without its empty parts; null when it changes nothing. */
 export function patchBody(
   request: OutboxRequest,
@@ -361,6 +412,49 @@ export function patchBody(
     any = true;
   }
   return any ? body : null;
+}
+
+/**
+ * `request` split for a refused POST (69d review): `adds`, the entries with
+ * an add — refused, each named — and `rest`, the others' changes, still
+ * sent as a PATCH.
+ */
+export function splitAdds(request: OutboxRequest): {
+  adds: OutboxRequest;
+  rest: OutboxRequest;
+} {
+  const added = new Set(request.adds.map((add) => add.id.toLowerCase()));
+  const emptyPatch = (): OutboxRequest["patch"] => ({
+    check: [],
+    uncheck: [],
+    need: [],
+    unneed: [],
+    remove: [],
+  });
+  const adds: OutboxRequest = {
+    list: request.list,
+    adds: request.adds,
+    patch: emptyPatch(),
+    sent: new Map(),
+  };
+  const rest: OutboxRequest = {
+    list: request.list,
+    adds: [],
+    patch: emptyPatch(),
+    sent: new Map(),
+  };
+  for (const [key, sent] of request.sent) {
+    const id = key.slice(key.indexOf("\n") + 1);
+    (added.has(id) ? adds : rest).sent.set(key, sent);
+  }
+  for (const name of Object.keys(
+    request.patch,
+  ) as (keyof OutboxRequest["patch"])[]) {
+    rest.patch[name] = request.patch[name].filter(
+      (id) => !added.has(id.toLowerCase()),
+    );
+  }
+  return { adds, rest };
 }
 
 /** The entries' adds marked as gone out (before a send). */
@@ -433,11 +527,12 @@ export function settle(
     delete kept.add;
     delete kept.sent;
     delete kept.need;
+    delete kept.needAt;
     delete kept.remove;
     if (sent.tick) {
       delete kept.checked;
       delete kept.held;
-      delete kept.heldAt;
+      delete kept.tickAt;
     }
     if (empty(kept)) next.delete(key);
     else next.set(key, kept);
@@ -474,7 +569,10 @@ export function refuse(
   return { entries: next, notes };
 }
 
-/** Held ticks — all lists', or `list`'s — made sendable ("Done shopping"). */
+/**
+ * Held ticks — all lists', or `list`'s — made sendable ("Done shopping").
+ * Each keeps its time: the week's limit still holds (69d review).
+ */
 export function release(
   entries: OutboxEntries,
   list?: string,
@@ -484,32 +582,48 @@ export function release(
     if (!entry.held || (list !== undefined && entry.list !== list)) continue;
     const kept: OutboxEntry = { ...entry };
     delete kept.held;
-    delete kept.heldAt;
     next.set(key, kept);
   }
   return next;
 }
 
+/** A change dropped for its age: which item, and what of it. */
+export interface ExpiredChange {
+  list: string;
+  id: string;
+  what: "tick" | "need";
+}
+
 /**
- * Held ticks over `maxAgeMs` old dropped (39-D3); `expired` names their
- * items. Only the tick goes: an entry's other changes stay.
+ * Ticks, unticks and needs over `maxAgeMs` old dropped (39-D3, for every
+ * tick and need since the 69d review); `expired` names them. Only that
+ * change goes: an entry's add or other change stays.
  */
-export function expireHeld(
+export function expireStale(
   entries: OutboxEntries,
   now: number,
-  maxAgeMs = HELD_MAX_AGE_MS,
-): { entries: Map<string, OutboxEntry>; expired: OutboxEntry[] } {
+  maxAgeMs = CHANGE_MAX_AGE_MS,
+): { entries: Map<string, OutboxEntry>; expired: ExpiredChange[] } {
   const next = new Map(entries);
-  const expired: OutboxEntry[] = [];
+  const expired: ExpiredChange[] = [];
+  const old = (at: number | undefined, fallback: number) =>
+    now - Math.min(at ?? fallback, now) > maxAgeMs;
   for (const [key, entry] of next) {
-    if (!entry.held) continue;
-    const at = Math.min(entry.heldAt ?? entry.at, now);
-    if (now - at <= maxAgeMs) continue;
-    expired.push(entry);
+    const tick = entry.checked !== undefined && old(entry.tickAt, entry.at);
+    const need = entry.need !== undefined && old(entry.needAt, entry.at);
+    if (!tick && !need) continue;
     const kept: OutboxEntry = { ...entry };
-    delete kept.checked;
-    delete kept.held;
-    delete kept.heldAt;
+    if (tick) {
+      expired.push({ list: entry.list, id: entry.id, what: "tick" });
+      delete kept.checked;
+      delete kept.held;
+      delete kept.tickAt;
+    }
+    if (need) {
+      expired.push({ list: entry.list, id: entry.id, what: "need" });
+      delete kept.need;
+      delete kept.needAt;
+    }
     if (empty(kept)) next.delete(key);
     else next.set(key, kept);
   }

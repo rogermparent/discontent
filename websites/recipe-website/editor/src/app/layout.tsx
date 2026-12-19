@@ -88,7 +88,9 @@ export default async function RootLayout({
           the curator is set up; cleared signed out (or without one). */}
       <AppBadge signedIn={curator} />
       {/* 64d (D8): signing out with unsynced shopping changes asks first. */}
-      {isOwner && <SignOutGuard />}
+      {isOwner && session && (
+        <SignOutGuard owner={sessionKeyOf(session.user.id)} />
+      )}
       {/* "Filled in from" over a page Ask opened (`?ask=`). */}
       <Suspense fallback={null}>
         <AskBanner />
