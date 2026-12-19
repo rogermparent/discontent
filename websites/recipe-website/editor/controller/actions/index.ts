@@ -9,7 +9,10 @@ import {
 } from "recipe-website-common/util/pageNutrition";
 import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
 import { auth } from "@/auth";
-import slugify from "@sindresorhus/slugify";
+import {
+  keepOrProposeSlug,
+  proposeSlug,
+} from "@discontent/cms/util/proposeSlug";
 import { deleteContent } from "@discontent/cms/content/deleteContent";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
 import { rebuildIndex } from "@discontent/cms/content/rebuildIndex";
@@ -319,7 +322,7 @@ const recipeEditorConfig: EditorContentConfig<
 
   async buildCreateData(parsed) {
     const date: number = parsed.date || Date.now();
-    const slug = slugify(parsed.slug || createDefaultSlug(parsed));
+    const slug = proposeSlug(parsed.slug || createDefaultSlug(parsed));
     const { data } = await buildRecipeData(parsed, date);
     return { slug, data };
   },
@@ -329,7 +332,10 @@ const recipeEditorConfig: EditorContentConfig<
       slug: currentSlug,
       contentDirectory,
     });
-    const slug = slugify(parsed.slug || createDefaultSlug(parsed));
+    /* Wave 2e: the stored slug is the identity. A blank slug field or the
+     * same slug sent back keeps it; only a different typed slug renames —
+     * never the name, and never a changed slug generator. */
+    const slug = keepOrProposeSlug(parsed.slug, currentSlug);
     const date = parsed.date || currentDate || Date.now();
     const { data } = await buildRecipeData(parsed, date, currentRecipeData, {
       contentDirectory,

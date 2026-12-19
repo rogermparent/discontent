@@ -1,4 +1,4 @@
-import slugify from "@sindresorhus/slugify";
+import { slugKey } from "@discontent/cms/util/slugKey";
 
 /**
  * The URL segment for a tag.
@@ -15,9 +15,13 @@ import slugify from "@sindresorhus/slugify";
  * The mapping is lossy and deliberately not inverted — a tag page's display
  * label travels with its stored entry rather than being reconstructed from the
  * slug.
+ *
+ * The frozen `slugKey` (dependency wave 2e), never the npm slugify: the key
+ * is derived on every read — the `/tags/<slug>` page, the index keys, a
+ * term's identity — so a dependency upgrade must not move it.
  */
 export function tagSlug(tag: string): string {
-  return slugify(tag);
+  return slugKey(tag);
 }
 
 export default tagSlug;

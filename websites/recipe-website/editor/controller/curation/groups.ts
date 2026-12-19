@@ -25,7 +25,10 @@ import type {
 import { updateContent } from "@discontent/cms/content/updateContent";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { exists } from "fs-extra";
-import slugify from "@sindresorhus/slugify";
+import {
+  keepOrProposeSlug,
+  proposeSlug,
+} from "@discontent/cms/util/proposeSlug";
 import createDefaultGroupSlug from "recipe-website-common/controller/createGroupSlug";
 import { groupContentConfig } from "recipe-website-common/controller/groupContentConfig";
 import { normalizeTags } from "recipe-website-common/controller/normalizeTags";
@@ -600,7 +603,7 @@ export async function createGroup(
 ): Promise<GroupWriteResult> {
   const input = parseInput(GroupInputSchema, raw);
   const date = input.date ?? Date.now();
-  const slug = slugify(
+  const slug = proposeSlug(
     input.slug || createDefaultGroupSlug({ name: input.name, date }),
   );
   if (!slug) {
@@ -706,7 +709,7 @@ export async function updateGroup(
   const patch = parseInput(GroupPatchSchema, rawPatch);
   const current = await requireGroup(ctx, currentSlug);
 
-  const slug = patch.slug ? slugify(patch.slug) : currentSlug;
+  const slug = keepOrProposeSlug(patch.slug, currentSlug);
   if (!slug) {
     throw new ValidationError(`"${patch.slug}" does not slugify to anything.`);
   }

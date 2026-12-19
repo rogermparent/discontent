@@ -107,7 +107,7 @@ describe("declared spec versions", () => {
       ),
     ).toMatchInlineSnapshot(`
       {
-        "hash": "41e62be1e5e8b457",
+        "hash": "e49b0f51bfc3c1d6",
         "versions": [
           "4",
         ],
@@ -228,7 +228,7 @@ describe("declared spec versions", () => {
     expect(readConfigModule("packages/cms/demo/lib/noteTaxonomy.ts"))
       .toMatchInlineSnapshot(`
         {
-          "hash": "9dddd00b5d4ddd91",
+          "hash": "1cd9c7fee5726b1a",
           "versions": [
             "1",
           ],
