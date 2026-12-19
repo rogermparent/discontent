@@ -49,6 +49,8 @@ interface Dial {
 let server: Server;
 let port: number;
 let dials: Dial[];
+/** Each request the fixture server saw: its path and HTTP version. */
+let served: { url: string; httpVersion: string }[];
 const realConnect = net.connect;
 
 /** Asks a connection's `lookup` about `name`, as `net` would: an error's code, or the addresses. */
@@ -110,11 +112,27 @@ function spyOnConnect() {
 beforeAll(async () => {
   server = createServer((request, response) => {
     const host = (request.headers.host ?? "").replace(/:\d+$/, "");
+    served.push({
+      url: request.url ?? "",
+      httpVersion: request.httpVersion,
+    });
     if (request.url === "/start") {
       response.writeHead(302, {
         location: `http://second.example:${port}/end`,
       });
       response.end();
+    } else if (request.url === "/to-inside") {
+      response.writeHead(302, {
+        location: `http://inside.example:${port}/secret`,
+      });
+      response.end();
+    } else if (request.url === "/echo") {
+      let body = "";
+      request.on("data", (chunk) => (body += chunk));
+      request.on("end", () => {
+        response.writeHead(200, { "content-type": "text/plain" });
+        response.end(`${request.method} ${body}`);
+      });
     } else if (request.url === "/stream") {
       response.writeHead(200, { "content-type": "text/plain" });
       let sent = 0;
@@ -144,6 +162,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   dials = [];
+  served = [];
   /* Nothing allowed; the importer's options don't come into it here. */
   setFetchGuardTesting({ lookup: async () => ["203.0.113.99"] });
 });
@@ -205,6 +224,50 @@ describe("guardedFetch connects to the checked addresses (47a)", () => {
       },
     ]);
     expect(asked).toEqual(["first.example", "second.example"]);
+  });
+
+  /*
+   * undici 8 (wave 2c): the hop's dispatcher must not follow a redirect on
+   * its own — `fetch` asks with `redirect: "manual"`, and the next hop is
+   * the guard's to check. Were a redirect followed below `fetch`, the
+   * second request would go out through the first hop's pinned lookup,
+   * which answers its own checked address for any name.
+   */
+  it("hands a redirect back to the guard: a target the check answers private is refused, never dialled", async () => {
+    spyOnConnect();
+    const { lookup, asked } = rebinding({
+      "outside.example": [["203.0.113.10"]],
+      "inside.example": [["10.0.0.5"]],
+    });
+    await expect(
+      guardedFetch(`http://outside.example:${port}/to-inside`, {}, { lookup }),
+    ).rejects.toMatchObject({ code: "url_refused", toolCode: "forbidden" });
+    expect(await dialed()).toEqual([
+      { host: "outside.example", answered: ["203.0.113.10"] },
+    ]);
+    expect(asked).toEqual(["outside.example", "inside.example"]);
+    expect(served.map(({ url }) => url)).toEqual(["/to-inside"]);
+  });
+
+  /*
+   * undici 8 (wave 2c): Node 22's own `fetch` is undici 6, and the hop's
+   * `Agent` reaches it through `Dispatcher1Wrapper`. The answer is still
+   * the runtime's `Response`, a request body still goes through, and the
+   * connection is HTTP/1.1 as before.
+   */
+  it("answers through the runtime's own fetch: its Response, a POST body, HTTP/1.1", async () => {
+    spyOnConnect();
+    const response = await guardedFetch(
+      `http://post.example:${port}/echo`,
+      { method: "POST", body: "a body" },
+      { lookup: async () => ["203.0.113.10"] },
+    );
+    expect(response).toBeInstanceOf(Response);
+    expect(await response.text()).toBe("POST a body");
+    expect(served).toEqual([{ url: "/echo", httpVersion: "1.1" }]);
+    expect(await dialed()).toEqual([
+      { host: "post.example", answered: ["203.0.113.10"] },
+    ]);
   });
 
   it("pins an IPv6-only name; connects to IPv4 and IPv6 literals as given, with no lookup", async () => {

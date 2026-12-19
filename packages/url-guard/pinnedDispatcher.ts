@@ -15,17 +15,30 @@
  * be read, cancelled or timed out (undici's `bodyTimeout`) — and nothing new
  * is ever sent through it, so none outlives its one request.
  *
- * undici is this package's dependency at 6.29.1 (the recipe editor's
- * until 47b moved it here), the major Node 22 bundles (the workstation, CI
- * and the Pi's image run Node 22); its `Agent` goes to the global `fetch` as
- * `dispatcher`, which tests stub (`vi.stubGlobal`). Measured with Node 20,
- * 22.14, 22.23 and the Playwright image's 24 (undici 7): 6.x and 7.x work
- * with every one; 8.x fails Node 22's `fetch` ("invalid onRequestStart
- * method"). `agent-epic-47.md` 47a, Ga1–Ga2.
+ * undici is this package's dependency (the recipe editor's until 47b moved
+ * it here). Its dispatcher goes to the global `fetch` as `dispatcher`, which
+ * tests stub (`vi.stubGlobal`), so the answer stays the runtime's own
+ * `Response`. `agent-epic-47.md` 47a, Ga1–Ga2.
+ *
+ * Since wave 2c it is undici 8 (it wants Node ≥ 22.19; the repo requires
+ * 22.22.2). Node 22's own `fetch` is undici 6 and hands a dispatcher the
+ * old handler callbacks (`onConnect`, `onHeaders`, …), which an undici 8
+ * `Agent` refuses ("invalid onRequestStart method", what 47a measured). So
+ * each `Agent` goes out inside undici's own `Dispatcher1Wrapper`, the
+ * adapter its v7→v8 migration notes give for exactly this: it translates
+ * the callbacks and changes nothing about where the `Agent` connects —
+ * `close()` and `destroy()` are the `Agent`'s. The `Agent` is HTTP/1.1
+ * only (`allowH2: false`; undici 8 would otherwise take h2 when a server
+ * offers it, and the wrapper forces 1.1 per request anyway), as it was on 6.
+ *
+ * Loading undici 8 also makes a `Dispatcher1Wrapper` around its own default
+ * `Agent` the global `fetch`'s default dispatcher (its `global.js`, by
+ * design), so a `fetch` with no `dispatcher` in a process that loaded this
+ * goes through undici 8 too — same 300 s header and body timeouts, HTTP/1.1.
  */
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { isIP } from "node:net";
-import { Agent } from "undici";
+import { Agent, Dispatcher1Wrapper, type Dispatcher } from "undici";
 import { DEFAULT_LOOKUP_OPTIONS, isBlockedAddress } from "./urlGuard";
 
 /** `net.connect`'s `lookup` option (`dns.lookup`'s shape). */
@@ -132,17 +145,22 @@ export function checkingLookup(): ConnectLookup {
   };
 }
 
-/** An `Agent` that connects only through `lookup`. */
-function agentWith(lookup: ConnectLookup): Agent {
-  return new Agent({ connect: { lookup } });
+/**
+ * An `Agent` that connects only through `lookup`, HTTP/1.1, wrapped for the
+ * runtime's `fetch` (above).
+ */
+function agentWith(lookup: ConnectLookup): Dispatcher {
+  return new Dispatcher1Wrapper(
+    new Agent({ allowH2: false, connect: { lookup } }),
+  );
 }
 
 /** A dispatcher that connects only to `addresses` (`pinnedLookup`). */
-export function pinnedDispatcher(addresses: readonly string[]): Agent {
+export function pinnedDispatcher(addresses: readonly string[]): Dispatcher {
   return agentWith(pinnedLookup(addresses));
 }
 
 /** A dispatcher that checks each answer at connect (`checkingLookup`). */
-export function checkingDispatcher(): Agent {
+export function checkingDispatcher(): Dispatcher {
   return agentWith(checkingLookup());
 }
