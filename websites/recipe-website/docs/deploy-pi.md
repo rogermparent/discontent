@@ -121,13 +121,30 @@ runs `node …/next start` directly.
 
 **git-annex (28e).** The image carries git-annex's standalone build at
 `/opt/git-annex.linux` (last on `PATH`), downloaded in the `assets` stage and
-checked against a pinned sha256 per architecture. Upstream publishes only
-`current/`, so when it releases, the build fails the check: update that
-architecture's `GIT_ANNEX_VERSION_*` and `GIT_ANNEX_SHA256_*` ARGs from
-`https://downloads.kitenet.net/git-annex/linux/current/git-annex-standalone-<arch>.tar.gz.info`
-(the key's hash). The Pi _host_ needs `git-annex` too (`apt install`), since
-ssh transfers run `git-annex-shell` there. Activation is
-`scripts/annex-activate.sh`; see `agent-epic-28.md` → 28e.
+checked against a pinned sha256 per architecture. Upstream's web directory
+has only `current/`, replaced in place on each release, so the build fetches
+the pinned build by its annex key from the archive.org item
+`git-annex-builds` (downloads.kitenet.net's `archive.org` special remote:
+every build is there as `SHA256E-s<size>--<sha256>.tar.gz`), and falls back
+to `current/` only when archive.org is unreachable. A release upstream no
+longer breaks the build. To move to a newer git-annex:
+
+1. Read `https://downloads.kitenet.net/git-annex/linux/current/git-annex-standalone-<arch>.tar.gz.info`
+   for `arm64` and `amd64`. Its 3rd line is the key,
+   `SHA256E-s<size>--<sha256>.tar.gz`, and its 4th the version.
+2. Set that architecture's `GIT_ANNEX_VERSION_*`, `GIT_ANNEX_SIZE_*` and
+   `GIT_ANNEX_SHA256_*` ARGs in `deploy/editor.Dockerfile`.
+3. Check the key is in the item:
+   `curl -s https://archive.org/metadata/git-annex-builds | grep <sha256>`.
+   A build only just released may not be archived yet; then the `current/`
+   fallback serves it until upstream moves on.
+4. Download the arm64 tarball and check the `runshell` patch still applies:
+   `tar -xzOf <tarball> git-annex.linux/runshell | grep -c 'if \[ -e "$HOME/.ssh" \]; then'`
+   must print 2, the count the `RUN` step's `test` expects after its `sed`.
+
+The Pi _host_ needs `git-annex` too (`apt install`), since ssh transfers run
+`git-annex-shell` there. Activation is `scripts/annex-activate.sh`; see
+`agent-epic-28.md` → 28e.
 
 The export package is not in the image, so the Export page says "Exporting
 isn't available in this deployment — run it from a full checkout." in place of
@@ -451,6 +468,14 @@ mirrors list>` in its `.env`, and its pings say which remote they are.
   deploy now waits on `/api/health` (no index; `/api/auth/providers` before
   47e, still accepted), then rebuilds, then requires `/` to answer 200, and
   rolls back if any step fails.
+- **git-annex's `current/` was replaced (2026-12-19).** A `deploy:pi` failed
+  in the base image with `git-annex-standalone-arm64.tar.gz: FAILED`:
+  upstream had released 10.20261215 over `current/`, so the pinned arm64
+  10.20261026 sum no longer matched. The image now fetches the pinned build
+  by key from archive.org's `git-annex-builds` (see "git-annex (28e)"
+  above), and both architectures moved to 10.20261215 (arm64 `0e2d1996…`,
+  amd64 `b0382d85…`). The `runshell` patch still matches twice in that
+  build.
 - **The sandbox** refuses a command whose text names git together with a `cd`,
   a heredoc, a loop or `GIT_SHA`. The deploy script and helper script files
   get around that.
