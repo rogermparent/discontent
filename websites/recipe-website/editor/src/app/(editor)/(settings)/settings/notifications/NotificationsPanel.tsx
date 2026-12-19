@@ -23,6 +23,7 @@ import {
   turnOn,
   type PushDeviceInfo,
   forgetPushDevice,
+  notificationPermission,
 } from "@/pwa/pushClient";
 import { When } from "@/curator/time";
 
@@ -85,10 +86,7 @@ export function NotificationsPanel({
         if (!cancelled) setDevice({ state: "no-worker" });
         return;
       }
-      if (
-        typeof Notification !== "undefined" &&
-        Notification.permission === "denied"
-      ) {
+      if (notificationPermission() === "denied") {
         if (!cancelled) setDevice({ state: "denied" });
         return;
       }

@@ -24,6 +24,11 @@ export interface PushDeviceInfo {
 /** What a spec puts on `window` for the page to use instead (TEST_MODE only). */
 interface PushTestSeam {
   registration?: Pick<ServiceWorkerRegistration, "pushManager">;
+  /**
+   * The permission the page sees and is given on asking. Headless Chromium
+   * reports "denied" whatever the context granted, so a spec says it here.
+   */
+  permission?: NotificationPermission;
 }
 
 declare global {
@@ -41,6 +46,25 @@ let testSeam = false;
  */
 export function allowPushTestSeam(allowed: boolean): void {
   if (allowed) testSeam = true;
+}
+
+/** The browser's notification permission now, without asking. */
+export function notificationPermission(): NotificationPermission | undefined {
+  if (typeof window === "undefined") return undefined;
+  if (testSeam && window.__recipePushTest?.permission) {
+    return window.__recipePushTest.permission;
+  }
+  return typeof Notification === "undefined"
+    ? undefined
+    : Notification.permission;
+}
+
+/** Ask for the permission: only ever from a click. */
+function requestNotificationPermission(): Promise<NotificationPermission> {
+  if (testSeam && window.__recipePushTest?.permission) {
+    return Promise.resolve(window.__recipePushTest.permission);
+  }
+  return Notification.requestPermission();
 }
 
 export type PushSupport = "ok" | "insecure" | "unsupported";
@@ -157,7 +181,7 @@ export async function turnOn(publicKey: string): Promise<TurnOnResult> {
   const registration = await pushRegistration();
   if (!registration) return { ok: false, reason: "unsupported" };
   try {
-    const permission = await Notification.requestPermission();
+    const permission = await requestNotificationPermission();
     if (permission === "denied") return { ok: false, reason: "denied" };
     if (permission !== "granted") return { ok: false, reason: "dismissed" };
     const subscription =

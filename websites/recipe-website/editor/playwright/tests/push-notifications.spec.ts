@@ -83,6 +83,8 @@ async function standInPushManager(page: Page) {
       },
     });
     (window as unknown as { __recipePushTest: unknown }).__recipePushTest = {
+      /* Headless Chromium says "denied" whatever the context granted. */
+      permission: "granted",
       registration: {
         pushManager: {
           getSubscription: async () => {
@@ -316,6 +318,26 @@ test.describe("Push notifications (69n)", () => {
     ).toBeVisible();
     expect((await pushState(request)).devices).toEqual([]);
     expect(await endpointOf(page)).toBe("");
+  });
+
+  test("permission blocked: says so, and nothing is asked on load", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      (
+        window as unknown as { __recipePushTest: { permission: string } }
+      ).__recipePushTest.permission = "denied";
+    });
+    await page.goto(`/recipe/${SLUG}`);
+    await signIn(page);
+    await page.goto("/settings/notifications");
+    await expect(page.getByTestId("push-device")).toHaveAttribute(
+      "data-state",
+      "denied",
+    );
+    await expect(
+      page.getByRole("button", { name: "Turn on notifications" }),
+    ).toHaveCount(0);
   });
 
   test("without keys there is no Notifications page or nav item", async ({
