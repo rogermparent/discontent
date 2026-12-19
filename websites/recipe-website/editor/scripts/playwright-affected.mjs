@@ -52,8 +52,11 @@
  *
  *   node scripts/playwright-affected.mjs --base origin/main     # git diff base...HEAD
  *   node scripts/playwright-affected.mjs --files changed.txt    # one path per line
- *   node scripts/playwright-affected.mjs --base HEAD^1 --github-output   # CI
+ *   node scripts/playwright-affected.mjs --base HEAD^1 --pr --github-output   # CI
  *   node scripts/playwright-affected.mjs --full "a push to main" --github-output
+ *
+ * `--pr` (68t): a pull request's run, so the whole suite takes
+ * `PR_SHARDS` shards, not main's `MAX_SHARDS`.
  *
  * Prints JSON: `{ "full": true, "reason": "<path>: <why>" }` or
  * `{ "full": false, "specs": ["tests/x.spec.ts", …], "reasons": {…} }`.
@@ -350,22 +353,40 @@ export function affectedSpecs(changed, io = {}) {
   return { full: false, specs: [...picked].sort(), reasons };
 }
 
-/** The most shards a run uses: the full suite's. */
+/**
+ * The whole suite's shards on main's pushes and on a PR labelled `ship`:
+ * the shortest path (66t2: about 8–9 min through the build, the slowest
+ * shard and the merge).
+ */
 export const MAX_SHARDS = 6;
 /**
- * About this much recorded test time per shard before another is worth its
- * start-up (checkout, install, the build's download: 2–3 min). Since 67t
- * the times are recorded on two workers a shard, each test about 1.7×
- * slower and two at once, so 12 min of them is about 6 min of a shard's
- * test step, as 6 min of one-worker times was.
+ * 68t (t12): the whole suite's shards on any other pull request (its
+ * changes reach every spec, or it is labelled `full-e2e`). Fewer, longer
+ * shards pay the per-shard start-up (checkout, install, the build's
+ * download, two servers: about a minute and a half) fewer times, so the
+ * same suite costs fewer job-minutes for a few more minutes of path.
+ * Measured on real CI against six; the numbers are in the README.
  */
-export const MS_PER_SHARD = 12 * 60_000;
+export const PR_SHARDS = 4;
+/**
+ * At most this much recorded test time on one shard of a narrowed run.
+ * Since 67t the times are recorded on two workers a shard (each test about
+ * 1.7× slower, two at once), so 10 min of them is about 5 min of a shard's
+ * test step. 68t (t14): a narrowed run of 10–20 min takes two shards,
+ * where until then one shard ran anything under 18 min; the curator's
+ * seam (about 8 min) stays on one, the shopping and Make seams (11–13)
+ * take two.
+ */
+export const MS_PER_SHARD = 10 * 60_000;
 
 /**
- * How many shards to run `specs` on, by their recorded times (a spec with
- * none weighs the median): one per `MS_PER_SHARD`, from 1 to `MAX_SHARDS`.
+ * How many shards to run a narrowed run's `specs` on, by their recorded
+ * times (a spec with none weighs the median): enough that none holds more
+ * than `MS_PER_SHARD`, at least 1, and never more than its spec files
+ * (a file is the smallest unit a shard runs) or `cap` (a PR's whole
+ * suite's).
  */
-export function shardCount(specs, weights) {
+export function shardCount(specs, weights, cap = PR_SHARDS) {
   const known = Object.values(weights)
     .filter((ms) => ms > 0)
     .sort((a, b) => a - b);
@@ -374,7 +395,20 @@ export function shardCount(specs, weights) {
     (sum, spec) => sum + (weights[spec] > 0 ? weights[spec] : median),
     0,
   );
-  return Math.min(MAX_SHARDS, Math.max(1, Math.round(total / MS_PER_SHARD)));
+  return Math.max(
+    1,
+    Math.min(cap, specs.length, Math.ceil(total / MS_PER_SHARD)),
+  );
+}
+
+/**
+ * How many shards a run takes: the whole suite on `MAX_SHARDS` for main
+ * and `ship`, on `PR_SHARDS` for a pull request's (`pr`), and a narrowed
+ * run by `shardCount`.
+ */
+export function runShards(result, weights, { pr = false } = {}) {
+  if (result.full) return pr ? PR_SHARDS : MAX_SHARDS;
+  return shardCount(result.specs, weights);
 }
 
 function changedSince(base) {
@@ -391,10 +425,10 @@ function changedSince(base) {
  * `shards` (the matrix, `[1, …, n]`), `total` (n) and `specs` (`all`, or the
  * `--test-list` lines), and a line for the run's summary page.
  */
-function writeGithubOutput(result) {
+function writeGithubOutput(result, { pr }) {
   const weights = readTimings().files;
   const specs = result.full ? null : result.specs;
-  const shards = specs === null ? MAX_SHARDS : shardCount(specs, weights);
+  const shards = runShards(result, weights, { pr });
   const run = specs === null || specs.length > 0;
   const lines = [
     `run=${run}`,
@@ -406,7 +440,7 @@ function writeGithubOutput(result) {
   ];
   appendFileSync(process.env.GITHUB_OUTPUT, lines.join("\n") + "\n");
   const summary = result.full
-    ? `Recipe Playwright: the whole suite (${result.reason}).`
+    ? `Recipe Playwright: the whole suite on ${shards} shards (${result.reason}).`
     : specs.length === 0
       ? "Recipe Playwright: no spec reaches this change, so no shard runs."
       : `Recipe Playwright: ${specs.length} of ${listSpecFiles().length} spec files on ${shards} shard(s), by ${Object.keys(result.reasons).join("; ")} (\`scripts/playwright-affected.mjs\`). Label the PR \`full-e2e\` and rerun for the whole suite.\n\n${specs.map((s) => `- \`${s}\``).join("\n")}`;
@@ -419,6 +453,7 @@ function main(argv) {
   let changed;
   let full;
   let githubOutput = false;
+  let pr = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--base") changed = changedSince(argv[++i]);
@@ -426,13 +461,14 @@ function main(argv) {
       changed = readFileSync(argv[++i], "utf8").split("\n").filter(Boolean);
     else if (arg === "--full") full = argv[++i];
     else if (arg === "--github-output") githubOutput = true;
+    else if (arg === "--pr") pr = true;
     else throw new Error(`unknown argument ${arg}`);
   }
   if (!changed && full === undefined)
     throw new Error("give --base <ref>, --files <list> or --full <reason>");
   const result =
     full !== undefined ? { full: true, reason: full } : affectedSpecs(changed);
-  if (githubOutput) writeGithubOutput(result);
+  if (githubOutput) writeGithubOutput(result, { pr });
   else process.stdout.write(JSON.stringify(result) + "\n");
 }
 

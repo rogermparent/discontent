@@ -4,7 +4,10 @@
 // tests that passed only on a retry.
 import { describe, expect, it } from "vitest";
 
-import { MAX_SHARDS } from "../websites/recipe-website/editor/scripts/playwright-affected.mjs";
+import {
+  MAX_SHARDS,
+  PR_SHARDS,
+} from "../websites/recipe-website/editor/scripts/playwright-affected.mjs";
 import { summarize } from "../websites/recipe-website/editor/scripts/playwright-ci-summary.mjs";
 import {
   fileTimes,
@@ -81,6 +84,15 @@ describe("planShards", () => {
     // shard's test step; 7.3 at the refresh). Past it, refresh the timings
     // or revisit `MAX_SHARDS`.
     expect(longest).toBeLessThan(10 * 60_000);
+  });
+
+  it("cuts the real suite evenly over a pull request's PR_SHARDS too (68t)", () => {
+    const files = listSpecFiles();
+    const { shards } = planShards(files, readTimings().files, PR_SHARDS);
+    expect(shards.flatMap((s) => s.files.map((f) => f.file))).toEqual(files);
+    const longest = Math.max(...shards.map((s) => s.ms));
+    const mean = shards.reduce((sum, s) => sum + s.ms, 0) / PR_SHARDS;
+    expect(longest - mean).toBeLessThan(120_000);
   });
 });
 

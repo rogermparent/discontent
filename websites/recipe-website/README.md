@@ -148,8 +148,12 @@ Commit the file.
 #### Which specs a pull request runs
 
 A push to main runs the whole suite. A pull request runs only the specs its
-changes reach, on as few shards as their recorded time needs (one per ~12
-min of two-worker test time, about 6 min of a shard's run; at most six).
+changes reach, on as few shards as their recorded time needs: no shard holds
+more than 10 min of two-worker test time (about 5 min of a shard's run), so
+a run of up to 10 min takes one shard, 10–20 min two, and so on, never more
+shards than spec files or than a pull request's whole suite (68t; until then
+one shard ran anything under 18 min). Today the curator's seam (about 8 min)
+runs on one shard and the shopping and Make seams (11–13 min) on two.
 `editor/scripts/playwright-affected.mjs` decides, path by path, and the
 run's summary page says what it picked and why:
 
