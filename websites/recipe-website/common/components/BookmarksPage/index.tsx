@@ -115,6 +115,39 @@ function MissingBookmark({
 }
 
 /**
+ * 64c (69c), the editor offline: a saved recipe this device kept no copy of
+ * (saved while offline, past the limit, or not fetched yet) — muted and
+ * unlinked, since its page would only be the offline page.
+ */
+function NotKeptBookmark({
+  recipe,
+  checking,
+}: {
+  recipe: BookmarkSnapshot;
+  /** Not known yet whether it is kept: neutral, no note. */
+  checking?: boolean;
+}) {
+  return (
+    <RecipeCard
+      testId={checking ? "bookmark-checking" : "bookmark-not-kept"}
+      className="flex flex-col"
+    >
+      <div className="opacity-60">
+        <RecipeCardImageContainer>
+          <RecipeCardPlaceholder name={recipe.name} />
+        </RecipeCardImageContainer>
+        <RecipeCardName>{recipe.name}</RecipeCardName>
+      </div>
+      {checking ? null : (
+        <p className="mx-2 mb-2 text-xs text-muted-foreground">
+          Not kept on this device
+        </p>
+      )}
+    </RecipeCard>
+  );
+}
+
+/**
  * `/bookmarks`, labelled "Saved" since the usability pass (U2): the verb
  * people use. The URL, the storage key and the bookmark button keep their
  * names.
@@ -123,6 +156,20 @@ function MissingBookmark({
  * that is not found says so, with Remove. Offline, the cards are as saved.
  */
 export default function BookmarksPage() {
+  return <SavedRecipesPage />;
+}
+
+/**
+ * The page itself. `offlineKept` (64c, the editor's worker): the slugs this
+ * device can open offline, given only while the editor is out of reach —
+ * then only those are linked, and the rest say they were not kept; `null`
+ * while that is being asked (no card links yet).
+ */
+export function SavedRecipesPage({
+  offlineKept,
+}: {
+  offlineKept?: ReadonlySet<string> | null;
+}) {
   const [{ rows }, { removeBookmark }] = useBookmarks();
   const checked = useCorpusChecked();
   const [sort, setSort] = useState<RecipeSort>("newest");
@@ -170,6 +217,16 @@ export default function BookmarksPage() {
         </PageHeading>
         {rows.length > 0 ? (
           <>
+            {offlineKept ? (
+              <p
+                data-testid="bookmarks-offline"
+                className="mb-2 text-sm text-muted-foreground"
+              >
+                Offline:{" "}
+                {rows.filter((row) => offlineKept.has(row.recipe.slug)).length}{" "}
+                of {rows.length} saved recipes are kept on this device.
+              </p>
+            ) : null}
             <div className="mb-2 flex justify-end">
               <RecipeSortControl
                 value={sort}
@@ -182,7 +239,11 @@ export default function BookmarksPage() {
                 const row = rowsBySlug.get(recipe.slug);
                 return (
                   <li key={recipe.slug} data-bookmark-slug={recipe.slug}>
-                    {marking && row?.state === "missing" ? (
+                    {offlineKept === null ? (
+                      <NotKeptBookmark recipe={recipe} checking />
+                    ) : offlineKept && !offlineKept.has(recipe.slug) ? (
+                      <NotKeptBookmark recipe={recipe} />
+                    ) : marking && row?.state === "missing" ? (
                       <MissingBookmark
                         recipe={recipe}
                         certain={row.certain === true}

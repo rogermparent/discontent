@@ -14,6 +14,12 @@ import {
   shouldRegister,
   workerBuild,
 } from "../websites/recipe-website/editor/src/pwa/serviceWorkerRules";
+import {
+  photoNeeds,
+  readPersistAnswer,
+  savedRecipesOf,
+  shouldAskPersist,
+} from "../websites/recipe-website/editor/src/pwa/savedOffline";
 
 /*
  * 64b (69b): the editor's service worker. Its routing table
@@ -240,7 +246,11 @@ function basic(response: Response): Response {
   return response;
 }
 
-function loadWorker() {
+/**
+ * `timeScale`: the worker's timers run this much faster (64c: its 15 s
+ * fetch timeout is 15 ms here); 1 for real time.
+ */
+function loadWorker({ timeScale = 0.001 }: { timeScale?: number } = {}) {
   const listeners = new Map<string, (event: unknown) => void>();
   const store = fakeCaches();
   const fetchStub =
@@ -273,6 +283,9 @@ function loadWorker() {
     Headers,
     URL,
     console,
+    AbortController,
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms * timeScale),
+    clearTimeout,
     importScripts: (url: string) => {
       /* 69n: the push handlers load too (`editorPushWorker.test.ts`). */
       if (url === "/sw-push.js?build=b1") {
@@ -297,7 +310,9 @@ function loadWorker() {
     Object.defineProperty(req, "mode", { value: mode });
     listeners.get("fetch")!({
       request: req,
-      resultingClientId: clientId,
+      /* A navigation's page-to-be; a subresource's page (64c photos). */
+      resultingClientId: mode === "navigate" ? clientId : "",
+      clientId: mode === "navigate" ? "" : clientId,
       respondWith: (p: Promise<Response>) => (answer = p),
       waitUntil: (p: Promise<unknown>) => pending.push(p),
     });
@@ -861,6 +876,7 @@ describe("the registrar's rules", () => {
       "meta-v1",
       "shell-b1",
       "pages-v2",
+      "saved-v1",
     ]) {
       expect(OWN_CACHE.test(name), name).toBe(true);
     }
@@ -892,5 +908,725 @@ describe("the registrar's rules", () => {
   it("sw.js's own list of its caches is the registrar's", () => {
     const own = /const OWN = (\/.+\/);/.exec(SW_JS)?.[1];
     expect(own).toBe(String(OWN_CACHE));
+  });
+});
+
+// --- 64c (69c): saved recipes offline -----------------------------------------
+
+type PhotoRoutes = Routes & {
+  photoFamily: (path: string) => string | null;
+  photoCandidates: (html: string) => { path: string; width: number }[];
+  pickPhotos: (
+    candidates: { path: string; width: number }[],
+    needs: number[],
+  ) => string[];
+  nearestPhoto: (paths: string[], width: number) => string | null;
+};
+
+const photoDir = (slug: string, file = "photo.jpg") =>
+  `/image/uploads/recipe/${slug}/uploads/${file}/`;
+const photoAt = (slug: string, width: number, file = "photo.jpg") =>
+  `${photoDir(slug, file)}${file.replace(/\.\w+$/, "")}-w${width}q75.webp`;
+/** Next's device sizes: what `srcset` offers at `sizes="100vw"`. */
+const WIDTHS = [640, 750, 828, 1080, 1200, 1920, 2048, 3840];
+
+/** A recipe page as `RecipeView` renders its photo: every size in `srcset`. */
+function recipeHtml(slug: string, name: string, file = "photo.jpg"): string {
+  const srcset = WIDTHS.map((w) => `${photoAt(slug, w, file)} ${w}w`).join(
+    ", ",
+  );
+  return `<h1>${name}</h1><img alt="Photo of ${name}" sizes="100vw" srcset="${srcset}" src="${photoAt(slug, 3840, file)}"><img alt="Recipe thumbnail" src="${photoAt("other", 640)}"><script src="/_next/static/chunks/page.js"></script>`;
+}
+
+describe("64c: the routing table's photos (69c)", () => {
+  const routes = loadRoutes() as PhotoRoutes;
+  const get = (path: string, mode = "no-cors") =>
+    routes.route({ method: "GET", url: ORIGIN + path, mode }, ORIGIN);
+
+  it("answers a recipe's photo, any size, and no other file", () => {
+    expect(get(photoAt("onion-soup", 640))).toBe("photo");
+    expect(get(photoAt("onion-soup", 3840))).toBe("photo");
+    /* A navigation to one is a navigation. */
+    expect(get(photoAt("onion-soup", 640), "navigate")).toBe("navigate");
+    for (const path of [
+      "/image/onion-soup/photo.webp",
+      "/image/uploads/group/plans/uploads/a.jpg/a-w640q75.webp",
+      "/uploads/recipe/onion-soup/uploads/photo.jpg",
+      "/image/uploads/recipe/onion-soup/uploads/photo.jpg",
+    ]) {
+      expect(get(path), path).toBe("none");
+    }
+  });
+
+  it("keeps the one size this device shows upright, never over 2048", () => {
+    const candidates = routes.photoCandidates(
+      recipeHtml("onion-soup", "Onion Soup"),
+    );
+    /* The "Photo of" image only, each size once. */
+    expect(candidates.map((c) => c.width).sort((a, b) => a - b)).toEqual(
+      WIDTHS,
+    );
+    const pick = (needs: number[]) => routes.pickPhotos(candidates, needs);
+    /* A phone 390 px wide at 3×: 1170. */
+    expect(pick([1170])).toEqual([photoAt("onion-soup", 1200)]);
+    expect(pick([600])).toEqual([photoAt("onion-soup", 640)]);
+    /* Wider than any kept size: 2048, not 3840. */
+    expect(pick([3000])).toEqual([photoAt("onion-soup", 2048)]);
+    /* Unsaid: a phone upright (1080). */
+    expect(pick([])).toEqual([photoAt("onion-soup", 1080)]);
+    /* Only a huge one on offer: that, all the same. */
+    expect(
+      routes.pickPhotos([{ path: photoAt("x", 3840), width: 3840 }], [1170]),
+    ).toEqual([photoAt("x", 3840)]);
+    expect(routes.photoCandidates("<img alt='x' src='/a.png'>")).toEqual([]);
+  });
+
+  it("finds the nearest kept size of a photo", () => {
+    const kept = [photoAt("a", 640), photoAt("a", 1920)];
+    expect(routes.nearestPhoto(kept, 828)).toBe(photoAt("a", 1920));
+    expect(routes.nearestPhoto(kept, 400)).toBe(photoAt("a", 640));
+    expect(routes.nearestPhoto(kept, 3840)).toBe(photoAt("a", 1920));
+    expect(routes.nearestPhoto([], 640)).toBeNull();
+    expect(routes.photoFamily(photoAt("a", 640))).toBe(photoDir("a"));
+  });
+});
+
+/** A promise that rejects as `fetch` does when `signal` aborts. */
+function aborted(signal: AbortSignal | null | undefined): Promise<never> {
+  return new Promise((_, reject) => {
+    const fail = () => reject(new DOMException("Aborted", "AbortError"));
+    if (signal?.aborted) fail();
+    signal?.addEventListener("abort", fail);
+  });
+}
+
+/**
+ * A site for the saved-recipe tests: pages, photos (with an etag, and 304
+ * to a matching `if-none-match`), statics. `offline` fails every fetch;
+ * `hang` paths never answer (until aborted); `hold` paths wait on a gate.
+ */
+function serveSite(
+  worker: ReturnType<typeof loadWorker>,
+  pages: Record<string, string>,
+) {
+  const site = {
+    pages,
+    offline: false,
+    gone: new Set<string>(),
+    hang: new Set<string>(),
+    hold: new Map<string, Promise<void>>(),
+    photos: new Map<string, string>(),
+  };
+  worker.fetchStub.mockImplementation(async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input.url, ORIGIN);
+    const path = url.pathname;
+    const signal = init?.signal;
+    if (site.hang.has(path)) return aborted(signal);
+    const gate = site.hold.get(path);
+    if (gate) await Promise.race([gate, aborted(signal)]);
+    if (site.offline) throw new TypeError("Failed to fetch");
+    if (path === "/offline") return basic(html("You're offline"));
+    if (path.startsWith("/_next/static/")) return basic(new Response("js"));
+    if (path.startsWith("/image/")) {
+      const body = site.photos.get(path) ?? `photo ${path}`;
+      const etag = JSON.stringify(body);
+      const asked = (init?.headers as Record<string, string> | undefined)?.[
+        "if-none-match"
+      ];
+      if (asked === etag) return basic(new Response(null, { status: 304 }));
+      return basic(
+        new Response(body, {
+          headers: { "content-type": "image/webp", etag },
+        }),
+      );
+    }
+    if (site.gone.has(path)) {
+      return basic(new Response("Not found", { status: 404 }));
+    }
+    const page = site.pages[path];
+    if (page === undefined) return basic(new Response("", { status: 404 }));
+    return basic(html(page));
+  });
+  return site;
+}
+
+describe("sw.js: saved recipes (64c, 69c)", () => {
+  const HOUR = 60 * 60 * 1000;
+  const LONG = () => Date.now() + 90 * 24 * HOUR;
+  const saved = (store: Map<string, Map<string, Response>>) =>
+    [...(store.get("saved-v1")?.keys() ?? [])]
+      .map((href) => href.slice(ORIGIN.length))
+      .sort();
+  const fetched = (worker: ReturnType<typeof loadWorker>) =>
+    worker.fetchStub.mock.calls.map(
+      ([input]) =>
+        new URL(typeof input === "string" ? input : input.url, ORIGIN).pathname,
+    );
+  const recipes = (...slugs: string[]) => slugs.map((slug) => ({ slug }));
+  const stored = (worker: ReturnType<typeof loadWorker>, path: string) =>
+    worker.stores
+      .get("saved-v1")
+      ?.get(ORIGIN + path)
+      ?.clone();
+
+  function site(worker: ReturnType<typeof loadWorker>) {
+    return serveSite(worker, {
+      "/bookmarks": "Saved",
+      "/recipe/onion-soup": recipeHtml("onion-soup", "Onion Soup"),
+      "/recipe/crepes": recipeHtml("crepes", "Crepes"),
+      "/recipe/salad": recipeHtml("salad", "Salad"),
+    });
+  }
+
+  it("keeps a saved recipe's page, its photo at this device's size and /bookmarks, stamped", async () => {
+    const worker = loadWorker();
+    site(worker);
+    await worker.install();
+    const before = Date.now();
+    expect(
+      await worker.message({
+        type: "saved",
+        recipes: recipes("onion-soup"),
+        widths: [1170],
+      }),
+    ).toEqual({ type: "saved-done" });
+    expect(saved(worker.stores)).toEqual(
+      [
+        "/__saved__/bookmarks",
+        "/__saved__/recipe/onion-soup",
+        "/bookmarks",
+        "/recipe/onion-soup",
+        photoAt("onion-soup", 1200),
+      ].sort(),
+    );
+    /* The page and the photo carry the session's end. */
+    for (const path of ["/recipe/onion-soup", photoAt("onion-soup", 1200)]) {
+      expect(
+        Number(stored(worker, path)!.headers.get("x-kept-until")),
+        path,
+      ).toBeGreaterThan(Date.now());
+    }
+    /* Kept "now", give or take a tenth of a day (refreshes spread out). */
+    const meta = await stored(worker, "/__saved__/recipe/onion-soup")!.json();
+    expect(meta.at).toBeLessThanOrEqual(Date.now());
+    expect(meta.at).toBeGreaterThanOrEqual(before - 2.4 * HOUR);
+    /* Its static files too, spared by the trim. */
+    expect(
+      worker.stores
+        .get("static-v1")
+        ?.has(`${ORIGIN}/_next/static/chunks/page.js`),
+    ).toBe(true);
+    expect(await worker.message({ type: "saved-list" })).toEqual({
+      type: "saved-list",
+      slugs: ["onion-soup"],
+    });
+  });
+
+  it("keeps nothing for a guest or a session never told", async () => {
+    for (const session of [null, "untold"] as const) {
+      const worker = loadWorker();
+      site(worker);
+      await worker.install({ session });
+      await worker.message({
+        type: "saved",
+        recipes: recipes("onion-soup"),
+        widths: [1170],
+      });
+      expect(saved(worker.stores), String(session)).toEqual([]);
+    }
+  });
+
+  it("ignores a slug the editor would never make", async () => {
+    const worker = loadWorker();
+    site(worker);
+    await worker.install();
+    await worker.message({
+      type: "saved",
+      recipes: [
+        { slug: "../offline" },
+        { slug: "Onion-Soup" },
+        { slug: "a/b" },
+        { slug: "-x" },
+        { slug: "crepes" },
+      ],
+    });
+    expect(
+      saved(worker.stores).filter((path) => path.startsWith("/recipe/")),
+    ).toEqual(["/recipe/crepes"]);
+  });
+
+  it("offline, a saved recipe opens with its photo, any size it is asked at", async () => {
+    const worker = loadWorker();
+    const s = site(worker);
+    await worker.install();
+    await worker.message({
+      type: "saved",
+      recipes: recipes("onion-soup"),
+      widths: [1000],
+    });
+    s.offline = true;
+    const page = await worker.request("/recipe/onion-soup", "navigate", "p1");
+    expect(await page!.text()).toContain("Onion Soup");
+    expect(await worker.message({ type: "kept-at" }, "p1")).toMatchObject({
+      keptAt: expect.any(Number),
+    });
+    const kept = `photo ${photoAt("onion-soup", 1080)}`;
+    /* The size kept, a smaller one (a card), a larger (the phone turned). */
+    for (const width of [1080, 640, 1920]) {
+      const hit = await worker.request(photoAt("onion-soup", width), "no-cors");
+      expect(await hit!.text(), String(width)).toBe(kept);
+    }
+    /* A photo no saved recipe has: the network's error. */
+    await expect(
+      worker.request(photoAt("crepes", 640), "no-cors"),
+    ).rejects.toThrow();
+    /* A search on it, never visited: the saved copy. */
+    const scaled = await worker.request("/recipe/onion-soup?scale=2");
+    expect(await scaled!.text()).toContain("Onion Soup");
+    const list = await worker.request("/bookmarks");
+    expect(await list!.text()).toContain("Saved");
+  });
+
+  it("online, a photo is the network's; on a kept copy, the saved one at once", async () => {
+    const worker = loadWorker();
+    const s = site(worker);
+    await worker.install();
+    await worker.message({
+      type: "saved",
+      recipes: recipes("onion-soup"),
+      widths: [1000],
+    });
+    worker.fetchStub.mockClear();
+    await worker.request(photoAt("onion-soup", 1080), "no-cors", "fresh");
+    expect(fetched(worker)).toEqual([photoAt("onion-soup", 1080)]);
+
+    /* The editor out of reach: the page is its kept copy... */
+    s.offline = true;
+    await worker.request("/recipe/onion-soup", "navigate", "copy");
+    s.offline = false;
+    worker.fetchStub.mockClear();
+    /* ...and its photos come from the copy, without a wait on the network. */
+    const hit = await worker.request(
+      photoAt("onion-soup", 1080),
+      "no-cors",
+      "copy",
+    );
+    expect(await hit!.text()).toContain("photo");
+    expect(fetched(worker)).toEqual([]);
+  });
+
+  it("unsaving drops the page, its record and its photos; the last drops /bookmarks", async () => {
+    const worker = loadWorker();
+    site(worker);
+    await worker.install();
+    await worker.message({
+      type: "saved",
+      recipes: recipes("onion-soup", "crepes"),
+      widths: [1000],
+    });
+    expect(saved(worker.stores)).toContain(photoAt("crepes", 1080));
+    await worker.message({
+      type: "saved",
+      recipes: recipes("onion-soup"),
+      widths: [1000],
+    });
+    const left = saved(worker.stores);
+    expect(left).not.toContain("/recipe/crepes");
+    expect(left).not.toContain("/__saved__/recipe/crepes");
+    expect(left).not.toContain(photoAt("crepes", 1080));
+    expect(left).toContain(photoAt("onion-soup", 1080));
+    await worker.message({ type: "saved", recipes: [], widths: [1000] });
+    expect(saved(worker.stores)).toEqual([]);
+  });
+
+  it("refreshes a copy a day old or from another build, revalidating its photo", async () => {
+    const worker = loadWorker();
+    const s = site(worker);
+    await worker.install({ session: LONG() });
+    const send = () =>
+      worker.message({
+        type: "saved",
+        recipes: recipes("onion-soup"),
+        widths: [1000],
+      });
+    const photo = photoAt("onion-soup", 1080);
+    await send();
+    worker.fetchStub.mockClear();
+    s.pages["/recipe/onion-soup"] = recipeHtml("onion-soup", "Onion Soup II");
+    await send();
+    expect(fetched(worker)).toEqual([]);
+
+    /* A day on: the page again, and the photo asked by its etag (304). */
+    worker.advance(25 * HOUR);
+    await send();
+    expect(fetched(worker)).toContain("/recipe/onion-soup");
+    expect(fetched(worker)).toContain(photo);
+    expect(await stored(worker, "/recipe/onion-soup")!.text()).toContain(
+      "Onion Soup II",
+    );
+    expect(await stored(worker, photo)!.text()).toBe(`photo ${photo}`);
+
+    /* The photo replaced under the same name: the new one comes. */
+    s.photos.set(photo, "a new photo");
+    worker.advance(25 * HOUR);
+    await send();
+    expect(await stored(worker, photo)!.text()).toBe("a new photo");
+
+    /* A copy another build kept: fetched again by this one. */
+    const metaKey = `${ORIGIN}/__saved__/recipe/onion-soup`;
+    const meta = await stored(worker, "/__saved__/recipe/onion-soup")!.json();
+    worker.stores
+      .get("saved-v1")!
+      .set(metaKey, new Response(JSON.stringify({ ...meta, build: "b0" })));
+    worker.fetchStub.mockClear();
+    await send();
+    expect(fetched(worker)).toContain("/recipe/onion-soup");
+  });
+
+  it("a visit online refreshes the saved copy", async () => {
+    const worker = loadWorker();
+    const s = site(worker);
+    await worker.install();
+    await worker.message({
+      type: "saved",
+      recipes: recipes("crepes"),
+      widths: [1000],
+    });
+    s.pages["/recipe/crepes"] = recipeHtml("crepes", "Lemon Crepes", "new.jpg");
+    await worker.request("/recipe/crepes");
+    expect(await stored(worker, "/recipe/crepes")!.text()).toContain(
+      "Lemon Crepes",
+    );
+    /* Its new photo kept, the old one gone. */
+    const now = saved(worker.stores);
+    expect(now).toContain(photoAt("crepes", 1080, "new.jpg"));
+    expect(now).not.toContain(photoAt("crepes", 1080));
+  });
+
+  it("a followed rename moves the copy, offline too; a shared date does not", async () => {
+    const worker = loadWorker();
+    const s = site(worker);
+    await worker.install();
+    const date = 1_792_000_000_000;
+    await worker.message({
+      type: "saved",
+      recipes: [{ slug: "crepes", date, dateShared: false }],
+      widths: [1000],
+    });
+    /* Renamed (68b followed it), the editor out of reach: the copy moves. */
+    s.offline = true;
+    await worker.message({
+      type: "saved",
+      recipes: [{ slug: "lemon-crepes", date, dateShared: false }],
+      widths: [1000],
+    });
+    let now = saved(worker.stores);
+    expect(now).toContain("/recipe/lemon-crepes");
+    expect(now).not.toContain("/recipe/crepes");
+    /* Its photo with it. */
+    expect(now).toContain(photoAt("crepes", 1080));
+    expect(
+      await worker.message({ type: "saved-list", slugs: ["lemon-crepes"] }),
+    ).toEqual({ type: "saved-list", slugs: ["lemon-crepes"] });
+    const page = await worker.request("/recipe/lemon-crepes");
+    expect(await page!.text()).toContain("Crepes");
+
+    /* Reachable again: fetched under its new name, the old photo gone. */
+    s.offline = false;
+    s.pages["/recipe/lemon-crepes"] = recipeHtml(
+      "lemon-crepes",
+      "Lemon Crepes",
+    );
+    await worker.message({
+      type: "saved",
+      recipes: [{ slug: "lemon-crepes", date, dateShared: false }],
+      widths: [1000],
+    });
+    now = saved(worker.stores);
+    expect(await stored(worker, "/recipe/lemon-crepes")!.text()).toContain(
+      "Lemon Crepes",
+    );
+    expect(now).toContain(photoAt("lemon-crepes", 1080));
+    expect(now).not.toContain(photoAt("crepes", 1080));
+
+    /* A date another recipe had: no rename followed, the copy just goes. */
+    s.offline = true;
+    await worker.message({
+      type: "saved",
+      recipes: [{ slug: "crepes-2", date }],
+      widths: [1000],
+    });
+    now = saved(worker.stores);
+    expect(now).not.toContain("/recipe/lemon-crepes");
+    expect(now).not.toContain("/recipe/crepes-2");
+  });
+
+  it("a saved recipe now 404 is dropped", async () => {
+    const worker = loadWorker();
+    const s = site(worker);
+    await worker.install({ session: LONG() });
+    await worker.message({ type: "saved", recipes: recipes("crepes") });
+    worker.advance(25 * HOUR);
+    s.gone.add("/recipe/crepes");
+    await worker.message({ type: "saved", recipes: recipes("crepes") });
+    expect(saved(worker.stores)).not.toContain("/recipe/crepes");
+    expect(saved(worker.stores)).not.toContain(photoAt("crepes", 1080));
+  });
+
+  it("saved offline: the visited copy stands in, fetched again once online", async () => {
+    const worker = loadWorker();
+    const s = site(worker);
+    await worker.install();
+    await worker.request("/recipe/crepes");
+    s.offline = true;
+    await worker.message({ type: "saved", recipes: recipes("crepes") });
+    expect(saved(worker.stores)).toContain("/recipe/crepes");
+    s.offline = false;
+    worker.fetchStub.mockClear();
+    await worker.message({ type: "saved", recipes: recipes("crepes") });
+    expect(fetched(worker)).toContain("/recipe/crepes");
+  });
+
+  it("counts a visited copy as one this device can open", async () => {
+    const worker = loadWorker();
+    site(worker);
+    await worker.install();
+    await worker.request("/recipe/salad");
+    expect(
+      await worker.message({
+        type: "saved-list",
+        slugs: ["salad", "onion-soup", "../x"],
+      }),
+    ).toEqual({ type: "saved-list", slugs: ["salad"] });
+  });
+
+  it("fetches at most 20 pages a sync, and keeps the newest 100", async () => {
+    const worker = loadWorker();
+    const pages: Record<string, string> = { "/bookmarks": "Saved" };
+    const slugs = Array.from({ length: 101 }, (_, i) => `r${i}`);
+    for (const slug of slugs) pages[`/recipe/${slug}`] = `<h1>${slug}</h1>`;
+    serveSite(worker, pages);
+    await worker.install({ session: LONG() });
+    /* Newest saved first, as the page sends them. */
+    const send = () =>
+      worker.message({ type: "saved", recipes: recipes(...slugs) });
+    worker.fetchStub.mockClear();
+    await send();
+    expect(fetched(worker)).toHaveLength(20);
+    /* The next syncs go on where it stopped. */
+    for (let i = 0; i < 5; i += 1) await send();
+    const list = (await worker.message({ type: "saved-list" }))!
+      .slugs as string[];
+    expect(list).toHaveLength(100);
+    expect(list).not.toContain("r100");
+  });
+
+  it("stops fetching at the first fetch that fails; the rest wait", async () => {
+    const worker = loadWorker();
+    const s = site(worker);
+    await worker.install();
+    s.offline = true;
+    worker.fetchStub.mockClear();
+    await worker.message({
+      type: "saved",
+      recipes: recipes("onion-soup", "crepes", "salad"),
+    });
+    expect(fetched(worker)).toEqual(["/bookmarks"]);
+  });
+
+  it("gives up on a fetch that hangs (an unreachable LAN address)", async () => {
+    const worker = loadWorker();
+    const s = site(worker);
+    await worker.install();
+    s.hang.add("/bookmarks");
+    worker.fetchStub.mockClear();
+    /* The 15 s timeout (15 ms here) ends the run: nothing else fetched. */
+    expect(
+      await worker.message({
+        type: "saved",
+        recipes: recipes("onion-soup", "crepes"),
+      }),
+    ).toEqual({ type: "saved-done" });
+    expect(fetched(worker)).toEqual(["/bookmarks"]);
+  });
+
+  it("a newer saved set supersedes a stalled run: an unsave never waits", async () => {
+    /* Real time: the timeout (15 s) must not be what ends the stall. */
+    const worker = loadWorker({ timeScale: 1 });
+    const s = site(worker);
+    await worker.install();
+    await worker.message({
+      type: "saved",
+      recipes: recipes("crepes", "salad"),
+      widths: [1000],
+    });
+    s.hang.add("/recipe/onion-soup");
+    const started = Date.now();
+    const stalled = worker.post({
+      type: "saved",
+      recipes: recipes("onion-soup", "crepes", "salad"),
+      widths: [1000],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetched(worker)).toContain("/recipe/onion-soup");
+    /* Salad unsaved while the stall goes on. */
+    const unsave = worker.post({
+      type: "saved",
+      recipes: recipes("crepes"),
+      widths: [1000],
+    });
+    await Promise.all([stalled.settled, unsave.settled]);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    const now = saved(worker.stores);
+    expect(now).not.toContain("/recipe/salad");
+    expect(now).not.toContain("/recipe/onion-soup");
+    expect(now).toContain("/recipe/crepes");
+  });
+
+  it("a visit's refresh never sweeps a photo another save is fetching", async () => {
+    const worker = loadWorker();
+    const s = site(worker);
+    await worker.install();
+    await worker.message({
+      type: "saved",
+      recipes: recipes("crepes"),
+      widths: [1000],
+    });
+    let release!: () => void;
+    s.hold.set(
+      photoAt("onion-soup", 1080),
+      new Promise<void>((resolve) => (release = resolve)),
+    );
+    const saving = worker.post({
+      type: "saved",
+      recipes: recipes("onion-soup", "crepes"),
+      widths: [1000],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    /* A visit to the other saved recipe, its refresh (and sweep) meanwhile. */
+    const visit = worker.request("/recipe/crepes");
+    release();
+    await Promise.all([saving.settled, visit]);
+    expect(saved(worker.stores)).toContain(photoAt("onion-soup", 1080));
+    expect(saved(worker.stores)).toContain(photoAt("crepes", 1080));
+  });
+
+  it("a visit's refresh racing an unsave keeps nothing, in either order", async () => {
+    /* The unsave first, the visit's refresh after: nothing put. */
+    {
+      const worker = loadWorker();
+      site(worker);
+      await worker.install();
+      await worker.message({ type: "saved", recipes: recipes("crepes") });
+      const unsave = worker.post({ type: "saved", recipes: [] });
+      const visit = worker.request("/recipe/crepes");
+      await Promise.all([unsave.settled, visit]);
+      expect(saved(worker.stores)).toEqual([]);
+    }
+    /* The refresh first (held on its new photo), the unsave during it. */
+    {
+      const worker = loadWorker();
+      const s = site(worker);
+      await worker.install();
+      await worker.message({
+        type: "saved",
+        recipes: recipes("crepes"),
+        widths: [1000],
+      });
+      s.pages["/recipe/crepes"] = recipeHtml("crepes", "Crepes", "new.jpg");
+      s.hang.add(photoAt("crepes", 1080, "new.jpg"));
+      const visit = worker.request("/recipe/crepes");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const unsave = worker.post({ type: "saved", recipes: [] });
+      await Promise.all([unsave.settled, visit]);
+      expect(saved(worker.stores)).toEqual([]);
+    }
+  });
+
+  it("a copy or photo past its session is not served or listed; a purge deletes them all", async () => {
+    const worker = loadWorker();
+    const s = site(worker);
+    await worker.install({ session: Date.now() + HOUR });
+    await worker.message({
+      type: "saved",
+      recipes: recipes("onion-soup"),
+      widths: [1000],
+    });
+    worker.advance(2 * HOUR);
+    expect(await worker.message({ type: "saved-list" })).toEqual({
+      type: "saved-list",
+      slugs: [],
+    });
+    s.offline = true;
+    const page = await worker.request("/recipe/onion-soup");
+    expect(await page!.text()).toContain("You're offline");
+    await expect(
+      worker.request(photoAt("onion-soup", 1080), "no-cors"),
+    ).rejects.toThrow();
+
+    s.offline = false;
+    await worker.message({ type: "purge", until: null });
+    expect(worker.stores.has("saved-v1")).toBe(false);
+    /* And a guest's saved set keeps nothing. */
+    await worker.message({ type: "saved", recipes: recipes("onion-soup") });
+    expect(saved(worker.stores)).toEqual([]);
+  });
+
+  it("a saved copy whose fetch began before a purge is never kept", async () => {
+    const worker = loadWorker();
+    const s = site(worker);
+    await worker.install();
+    let release!: () => void;
+    s.hold.set(
+      "/bookmarks",
+      new Promise<void>((resolve) => (release = resolve)),
+    );
+    const sync = worker.post({ type: "saved", recipes: recipes("crepes") });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await worker.message({ type: "purge", until: null });
+    release();
+    await sync.settled;
+    expect(saved(worker.stores)).toEqual([]);
+  });
+});
+
+describe("64c: the page's rules for saved recipes (69c)", () => {
+  it("sends the saved set newest saved first, each slug once", () => {
+    const raw = JSON.stringify([
+      { slug: "old", name: "Old", date: 1 },
+      { slug: "new", name: "New", savedAt: 300, date: 2, dateShared: false },
+      { slug: "mid", name: "Mid", savedAt: 200, dateShared: "no" },
+      { slug: "new", name: "Twice", savedAt: 100 },
+      { name: "No slug" },
+      "junk",
+    ]);
+    expect(savedRecipesOf(raw)).toEqual([
+      { slug: "new", date: 2, dateShared: false },
+      { slug: "mid" },
+      { slug: "old", date: 1 },
+    ]);
+    expect(savedRecipesOf(null)).toEqual([]);
+    expect(savedRecipesOf("{")).toEqual([]);
+    expect(savedRecipesOf('{"slug":"x"}')).toEqual([]);
+  });
+
+  it("asks for the photo size of the screen upright", () => {
+    expect(photoNeeds({ width: 390, height: 844 }, 3)).toEqual([1170]);
+    expect(photoNeeds({ width: 1920, height: 1080 }, 1)).toEqual([1080]);
+    expect(photoNeeds({ width: 500, height: 500 }, 0)).toEqual([500]);
+    expect(photoNeeds({ width: 0, height: 0 }, 2)).toEqual([]);
+  });
+
+  it("asks for persistent storage once, on a save, and records the answer", () => {
+    expect(shouldAskPersist(0, 1, null)).toBe(true);
+    expect(shouldAskPersist(3, 4, null)).toBe(true);
+    /* A load, an unsave or a rename followed: no ask. */
+    expect(shouldAskPersist(2, 2, null)).toBe(false);
+    expect(shouldAskPersist(2, 1, null)).toBe(false);
+    const answer = readPersistAnswer('{"at":5,"persisted":false}');
+    expect(answer).toEqual({ at: 5, persisted: false });
+    expect(shouldAskPersist(0, 1, answer)).toBe(false);
+    expect(readPersistAnswer("{")).toBeNull();
+    expect(readPersistAnswer('{"at":5}')).toBeNull();
   });
 });
