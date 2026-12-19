@@ -404,6 +404,17 @@ test.describe("70a (e): the recipe page, server first, then views from endpoints
     resetData,
   }) => {
     await resetData("three-recipes-groups");
+    /* Hydration warnings and errors, for the doc: does anything on the real
+     * page get in the way of a second copy? */
+    const consoleProblems: string[] = [];
+    page.on("console", (message) => {
+      if (["error", "warning"].includes(message.type())) {
+        consoleProblems.push(`${message.type()}: ${message.text()}`);
+      }
+    });
+    page.on("pageerror", (error) =>
+      consoleProblems.push(`pageerror: ${error.message}`),
+    );
     await page.goto("/test-shell/recipe?slug=first-recipe");
     const first = page.getByTestId("recipe-view-first");
     await expect(first.getByRole("heading", { level: 1 })).toBeVisible();
@@ -443,5 +454,6 @@ test.describe("70a (e): the recipe page, server first, then views from endpoints
       .info()
       .annotations.push({ type: "70a-recipe-views", description: status });
     console.log(`70a recipe views: ${status}`);
+    console.log(`70a recipe views console: ${JSON.stringify(consoleProblems)}`);
   });
 });
