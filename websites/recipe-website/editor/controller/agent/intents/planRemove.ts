@@ -37,7 +37,7 @@
  * on the plan or could be more than one is said the same way, and the
  * others are still held (56a).
  */
-import slugify from "@sindresorhus/slugify";
+import { slugCandidates } from "@discontent/cms/util/proposeSlug";
 import { nameWords } from "recipe-website-common/util/closeRecipeName";
 import { fold } from "recipe-website-common/util/fold";
 import { holidayList, type HolidayListRow } from "../../curation/holidays";
@@ -345,8 +345,10 @@ export function matchDish(
   dish: string,
   rows: readonly PlanRow[],
 ): { found: DishFound; how?: DishHow } {
-  const slug = slugify(dish);
-  const bySlug = rows.filter((row) => row.slug === slug);
+  /* Wave 2e: the typed dish against the stored slug, as today's generator
+   * proposes it or as the frozen key every older slug was made with. */
+  const slugs = slugCandidates(dish);
+  const bySlug = rows.filter((row) => slugs.includes(row.slug));
   if (bySlug.length === 1) return { found: { row: bySlug[0] }, how: "slug" };
   /* Review 4: a recipe and a nested plan of one slug. */
   if (bySlug.length > 1) return { found: { ambiguous: bySlug }, how: "slug" };
@@ -413,7 +415,7 @@ const sureWhole = (
   if (!sure(match)) return false;
   const { row } = match.found as { row: PlanRow };
   return match.how === "slug"
-    ? slugify(text.replace(/\s*[,;]\s*/g, " and ")) === row.slug
+    ? slugCandidates(text.replace(/\s*[,;]\s*/g, " and ")).includes(row.slug)
     : andWords(text) === andWords(row.name);
 };
 

@@ -71,7 +71,7 @@ import type {
   RoundupItem,
 } from "./importList";
 import { pacedRequest, SiteDroppedError, type SitePacer } from "./sitePacing";
-import slugify from "@sindresorhus/slugify";
+import { proposeSlug } from "@discontent/cms/util/proposeSlug";
 import {
   paceKey,
   siteKey,
@@ -136,7 +136,7 @@ export function siteSuffix(url: string): string | undefined {
     /^\d+(\.\d+){3}$/.test(host) || host.includes(":")
       ? host
       : host.split(".")[0];
-  return slugify(label) || undefined;
+  return proposeSlug(label) || undefined;
 }
 
 /**

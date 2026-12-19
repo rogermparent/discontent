@@ -4,7 +4,10 @@ import { lockedRebuild } from "../lockedRebuild";
 import { rebuildIndex } from "@discontent/cms/content/rebuildIndex";
 import { revalidateDerivedState } from "@discontent/cms/content/next/revalidateDerived";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
-import slugify from "@sindresorhus/slugify";
+import {
+  keepOrProposeSlug,
+  proposeSlug,
+} from "@discontent/cms/util/proposeSlug";
 import { redirect } from "next/navigation";
 import createDefaultGroupSlug from "recipe-website-common/controller/createGroupSlug";
 import { featuredRecipeContentConfig } from "recipe-website-common/controller/featuredRecipeContentConfig";
@@ -147,7 +150,7 @@ const groupEditorConfig: EditorContentConfig<
 
   async buildCreateData(parsed) {
     const date: number = parsed.date || Date.now();
-    const slug = slugify(
+    const slug = proposeSlug(
       parsed.slug || createDefaultGroupSlug({ name: parsed.name, date }),
     );
     const { data } = buildGroupData(parsed, date);
@@ -161,7 +164,7 @@ const groupEditorConfig: EditorContentConfig<
      * featured and page configs differ from each other and why this follows
      * featured recipes.
      */
-    const slug = slugify(parsed.slug || currentSlug);
+    const slug = keepOrProposeSlug(parsed.slug, currentSlug);
     const date = parsed.date || currentDate || Date.now();
     const current = await getGroupBySlug({
       slug: currentSlug,
@@ -222,11 +225,12 @@ async function groupCycleError(
   if (!parsed.success || !(await authenticateUser())) return null;
   const { items, name, date } = parsed.data;
   if (!items.some((item) => item.group)) return null;
-  const slug = slugify(
-    parsed.data.slug ||
-      fallbackSlug ||
-      createDefaultGroupSlug({ name, date: date || Date.now() }),
-  );
+  const slug = fallbackSlug
+    ? keepOrProposeSlug(parsed.data.slug, fallbackSlug)
+    : proposeSlug(
+        parsed.data.slug ||
+          createDefaultGroupSlug({ name, date: date || Date.now() }),
+      );
   try {
     await assertNoGroupCycle(
       { contentDirectory: getContentDirectory() },

@@ -35,7 +35,7 @@
  * With no holiday, no dish and no course ("plan five vegetarian dinners"),
  * it judges a deep search for the ask and plans the first fits.
  */
-import slugify from "@sindresorhus/slugify";
+import { proposeSlug } from "@discontent/cms/util/proposeSlug";
 import { MENU_COURSE_ORDER } from "recipe-website-common/controller/holidaysPage";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import { nameWords } from "recipe-website-common/util/closeRecipeName";
@@ -687,7 +687,7 @@ export async function freeGroupSlug(
   run: Pick<IntentRun, "ctx">,
   name: string,
 ): Promise<string> {
-  const base = slugify(name) || "meal-plan";
+  const base = proposeSlug(name) || "meal-plan";
   for (let index = 1; index < 20; index++) {
     const slug = index === 1 ? base : `${base}-${index}`;
     const taken = await getGroup(run.ctx, slug).then(

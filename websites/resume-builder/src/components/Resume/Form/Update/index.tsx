@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import slugify from "@sindresorhus/slugify";
+import { proposeSlug } from "@discontent/cms/util/proposeSlug";
 import { Resume } from "@/controller/types";
 import { ResumeFormState } from "@/controller/formState";
 import createDefaultSlug from "@/controller/createSlug";
@@ -52,7 +52,7 @@ export default function UpdateResumeFields({
         name="company"
         id="resume-form-company"
         defaultValue={company}
-        onChange={(e) => setCurrentCompany(slugify(e.target.value))}
+        onChange={(e) => setCurrentCompany(proposeSlug(e.target.value))}
         errors={state.errors?.company}
       />
       <TextInput
@@ -60,7 +60,7 @@ export default function UpdateResumeFields({
         name="job"
         id="resume-form-job"
         defaultValue={job}
-        onChange={(e) => setCurrentJob(slugify(e.target.value))}
+        onChange={(e) => setCurrentJob(proposeSlug(e.target.value))}
         errors={state.errors?.job}
       />
       <TextListInput

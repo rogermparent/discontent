@@ -21,7 +21,7 @@ import type { RecipeEntryKey, RecipeEntryValue } from "./types";
  * moves is the *shape* of the terms value: `string[]` became
  * `Array<{slug, label, count}>`, which is what the version bump below is for.
  *
- * No `slugOf`: the engine's default `termSlug` is `@sindresorhus/slugify`,
+ * No `slugOf`: the engine's default `termSlug` is the frozen `slugKey`,
  * which is precisely this site's `tagSlug`, so no `/tags/<slug>` URL moves.
  */
 export const recipeTagTaxonomy: TaxonomyConfig<

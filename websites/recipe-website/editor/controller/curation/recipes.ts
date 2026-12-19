@@ -13,7 +13,10 @@
  * second copy of the precedence rules, and what keeps the copies honest is that
  * both are pinned by tests over the same content config.
  */
-import slugify from "@sindresorhus/slugify";
+import {
+  keepOrProposeSlug,
+  proposeSlug,
+} from "@discontent/cms/util/proposeSlug";
 import { createContent } from "@discontent/cms/content/createContent";
 import { deleteContent } from "@discontent/cms/content/deleteContent";
 import { getContentItemDirectory } from "@discontent/cms/content/filesystem";
@@ -500,7 +503,9 @@ function updateLabel(
 }
 
 export function resolveCreateSlug(input: RecipeInput): string {
-  const slug = slugify(input.slug || createDefaultSlug({ name: input.name }));
+  const slug = proposeSlug(
+    input.slug || createDefaultSlug({ name: input.name }),
+  );
   if (!slug) {
     throw new ValidationError(
       `Could not derive a slug from name "${input.name}" — pass an explicit slug.`,
@@ -642,12 +647,12 @@ export async function updateRecipe(
   }
 
   /*
-   * A rename is explicit here, where the browser form recomputes the slug from
-   * the name on every save. A patch that only retitles a recipe must not move
-   * its URL out from under every link to it — the form's behaviour is defensible
-   * because a human is looking at the slug field while they do it.
+   * A rename is explicit: a patch that only retitles a recipe must not move
+   * its URL out from under every link to it, and the stored slug sent back
+   * as it is stays verbatim (wave 2e: slugs are stored identities; the
+   * generator only proposes). The browser form follows the same rule.
    */
-  const slug = patch.slug ? slugify(patch.slug) : currentSlug;
+  const slug = keepOrProposeSlug(patch.slug, currentSlug);
   if (!slug) {
     throw new ValidationError(`"${patch.slug}" does not slugify to anything.`);
   }
@@ -870,7 +875,7 @@ export async function previewUpdateRecipe(
   if (!current) {
     throw new NotFoundError(`No recipe at slug "${currentSlug}"`, currentSlug);
   }
-  const slug = patch.slug ? slugify(patch.slug) : currentSlug;
+  const slug = keepOrProposeSlug(patch.slug, currentSlug);
   if (!slug) {
     throw new ValidationError(`"${patch.slug}" does not slugify to anything.`);
   }

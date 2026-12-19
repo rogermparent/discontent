@@ -1,7 +1,7 @@
 "use server";
 
 import parseResumeFormData from "../parseFormData";
-import slugify from "@sindresorhus/slugify";
+import { proposeSlug } from "@discontent/cms/util/proposeSlug";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { ResumeFormState } from "../formState";
@@ -25,7 +25,7 @@ export default async function createResume(
 
   const { date: givenDate, slug: givenSlug, ...rest } = validatedFields.data;
   const date: number = givenDate || Date.now();
-  const slug = slugify(
+  const slug = proposeSlug(
     givenSlug || resumeContentConfig.createDefaultSlug!({ ...rest, date }),
   );
 

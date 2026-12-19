@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import slugify from "@sindresorhus/slugify";
+import { proposeSlug } from "@discontent/cms/util/proposeSlug";
 import { Page } from "../../controller/types";
 import { PageFormState } from "../../controller/formState";
 import createDefaultSlug from "../../controller/createSlug";
@@ -24,7 +24,7 @@ export default function PageFields({
   const { name, date, content } = page || {};
   const [currentName, setCurrentName] = useState(name);
   const defaultSlug = useMemo(
-    () => slugify(createDefaultSlug({ name: currentName || "" })),
+    () => proposeSlug(createDefaultSlug({ name: currentName || "" })),
     [currentName],
   );
 

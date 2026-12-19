@@ -1,0 +1,1233 @@
+{
+  "generator": "@sindresorhus/slugify 3.0.1 with @sindresorhus/transliterate 2.3.1, default options",
+  "note": "Each case is [input, the slug slugify 3.0.1 made of it], recorded once from the npm package (dependency wave 2e). slugKey must reproduce every one; never regenerate this from a newer slugify.",
+  "cases": [
+    [
+      "ß Word xẞy ä Word xÄy ö Word xÖy ü Word xÜy",
+      "ss-word-x-ssy-ae-word-x-aey-oe-word-x-oey-ue-word-x-uey"
+    ],
+    [
+      "À Word xÁy Â Word xÃy Å Word xÆy Ç Word xÈy",
+      "a-word-x-ay-a-word-x-ay-a-word-x-a-ey-c-word-x-ey"
+    ],
+    [
+      "É Word xÊy Ë Word xƏy Ì Word xÍy Î Word xÏy",
+      "e-word-x-ey-e-word-x-ay-i-word-x-iy-i-word-x-iy"
+    ],
+    [
+      "Ð Word xÑy Ò Word xÓy Ô Word xÕy Ō Word xŐy",
+      "d-word-x-ny-o-word-x-oy-o-word-x-oy-o-word-x-oy"
+    ],
+    [
+      "Ø Word xŒy Ù Word xÚy Û Word xŰy Ý Word xÞy",
+      "o-word-x-o-ey-u-word-x-uy-u-word-x-uy-y-word-x-t-hy"
+    ],
+    [
+      "à Word xáy â Word xãy å Word xæy ç Word xèy",
+      "a-word-xay-a-word-xay-a-word-xaey-c-word-xey"
+    ],
+    [
+      "é Word xêy ë Word xəy ì Word xíy î Word xïy",
+      "e-word-xey-e-word-xay-i-word-xiy-i-word-xiy"
+    ],
+    [
+      "ð Word xñy ò Word xóy ô Word xõy ō Word xőy",
+      "d-word-xny-o-word-xoy-o-word-xoy-o-word-xoy"
+    ],
+    [
+      "ø Word xœy ù Word xúy û Word xűy ý Word xþy",
+      "o-word-xoey-u-word-xuy-u-word-xuy-y-word-xthy"
+    ],
+    [
+      "ÿ Word xăy Ă Word xĐy đ Word xĩy Ĩ Word xũy",
+      "y-word-xay-a-word-x-dy-d-word-xiy-i-word-xuy"
+    ],
+    [
+      "Ũ Word xơy Ơ Word xưy Ư Word xạy Ạ Word xảy",
+      "u-word-xoy-o-word-xuy-u-word-xay-a-word-xay"
+    ],
+    [
+      "Ả Word xấy Ấ Word xầy Ầ Word xẩy Ẩ Word xẫy",
+      "a-word-xay-a-word-xay-a-word-xay-a-word-xay"
+    ],
+    [
+      "Ẫ Word xậy Ậ Word xắy Ắ Word xằy Ằ Word xẳy",
+      "a-word-xay-a-word-xay-a-word-xay-a-word-xay"
+    ],
+    [
+      "Ẳ Word xẵy Ẵ Word xặy Ặ Word xẹy Ẹ Word xẻy",
+      "a-word-xay-a-word-xay-a-word-xey-e-word-xey"
+    ],
+    [
+      "Ẻ Word xẽy Ẽ Word xếy Ế Word xềy Ề Word xểy",
+      "e-word-xey-e-word-xey-e-word-xey-e-word-xey"
+    ],
+    [
+      "Ể Word xễy Ễ Word xệy Ệ Word xỉy Ỉ Word xịy",
+      "e-word-xey-e-word-xey-e-word-xiy-i-word-xiy"
+    ],
+    [
+      "Ị Word xọy Ọ Word xỏy Ỏ Word xốy Ố Word xồy",
+      "i-word-xoy-o-word-xoy-o-word-xoy-o-word-xoy"
+    ],
+    [
+      "Ồ Word xổy Ổ Word xỗy Ỗ Word xộy Ộ Word xớy",
+      "o-word-xoy-o-word-xoy-o-word-xoy-o-word-xoy"
+    ],
+    [
+      "Ớ Word xờy Ờ Word xởy Ở Word xỡy Ỡ Word xợy",
+      "o-word-xoy-o-word-xoy-o-word-xoy-o-word-xoy"
+    ],
+    [
+      "Ợ Word xụy Ụ Word xủy Ủ Word xứy Ứ Word xừy",
+      "o-word-xuy-u-word-xuy-u-word-xuy-u-word-xuy"
+    ],
+    [
+      "Ừ Word xửy Ử Word xữy Ữ Word xựy Ự Word xỳy",
+      "u-word-xuy-u-word-xuy-u-word-xuy-u-word-xyy"
+    ],
+    [
+      "Ỳ Word xỵy Ỵ Word xỷy Ỷ Word xỹy Ỹ Word xءy",
+      "y-word-xyy-y-word-xyy-y-word-xyy-y-word-xey"
+    ],
+    [
+      "آ Word xأy ؤ Word xإy ئ Word xاy ب Word xةy",
+      "a-word-xay-w-word-xay-y-word-xay-b-word-xty"
+    ],
+    [
+      "ت Word xثy ج Word xحy خ Word xدy ذ Word xرy",
+      "t-word-xthy-j-word-xhy-kh-word-xdy-dh-word-xry"
+    ],
+    [
+      "ز Word xسy ش Word xصy ض Word xطy ظ Word xعy",
+      "z-word-xsy-sh-word-xsy-d-word-xty-z-word-xey"
+    ],
+    [
+      "غ Word xـy ف Word xقy ك Word xلy م Word xنy",
+      "gh-word-x-y-f-word-xqy-k-word-xly-m-word-xny"
+    ],
+    [
+      "ه Word xوy ى Word xيy َ‎ Word xُy ِ‎ Word x٠y",
+      "h-word-xwy-a-word-xyy-a-word-xuy-i-word-x0y"
+    ],
+    [
+      "١ Word x٢y ٣ Word x٤y ٥ Word x٦y ٧ Word x٨y",
+      "1-word-x2y-3-word-x4y-5-word-x6y-7-word-x8y"
+    ],
+    [
+      "٩ Word xچy ک Word xگy پ Word xژy ی Word x۰y",
+      "9-word-xchy-k-word-xgy-p-word-xzhy-y-word-x0y"
+    ],
+    [
+      "۱ Word x۲y ۳ Word x۴y ۵ Word x۶y ۷ Word x۸y",
+      "1-word-x2y-3-word-x4y-5-word-x6y-7-word-x8y"
+    ],
+    [
+      "۹ Word xټy ځ Word xڅy ډ Word xﺫy ﺭ Word xړy",
+      "9-word-xpy-z-word-xcy-d-word-xdy-r-word-xry"
+    ],
+    [
+      "ﺯ Word xږy ښ Word xګy ڼ Word xۀy ې Word xۍy",
+      "z-word-xgy-x-word-xgy-n-word-xey-e-word-xaiy"
+    ],
+    [
+      "ٹ Word xڈy ڑ Word xںy ہ Word xھy ے Word xАy",
+      "t-word-xdy-r-word-xny-h-word-xhy-e-word-x-ay"
+    ],
+    [
+      "а Word xБy б Word xВy в Word xГy г Word xДy",
+      "a-word-x-by-b-word-x-vy-v-word-x-gy-g-word-x-dy"
+    ],
+    [
+      "д Word xъеy Ъе Word xъЕy ЪЕ Word xЕy е Word xЁy",
+      "d-word-xyey-ye-word-xy-ey-ye-word-x-ey-e-word-x-yoy"
+    ],
+    [
+      "ё Word xЖy ж Word xЗy з Word xИy и Word xыйy",
+      "yo-word-x-zhy-zh-word-x-zy-z-word-x-iy-i-word-xiyy"
+    ],
+    [
+      "Ый Word xЫЙy ыЙ Word xЙy й Word xКy к Word xЛy",
+      "iy-word-x-i-yy-i-y-word-x-yy-y-word-x-ky-k-word-x-ly"
+    ],
+    [
+      "л Word xМy м Word xНy н Word xОy о Word xПy",
+      "l-word-x-my-m-word-x-ny-n-word-x-oy-o-word-x-py"
+    ],
+    [
+      "п Word xРy р Word xСy с Word xТy т Word xУy",
+      "p-word-x-ry-r-word-x-sy-s-word-x-ty-t-word-x-uy"
+    ],
+    [
+      "у Word xФy ф Word xХy х Word xЦy ц Word xЧy",
+      "u-word-x-fy-f-word-x-khy-kh-word-x-tsy-ts-word-x-chy"
+    ],
+    [
+      "ч Word xШy ш Word xЩy щ Word xЪy ъ Word xЫy",
+      "ch-word-x-shy-sh-word-x-schy-sch-word-xy-word-x-yy"
+    ],
+    [
+      "ы Word xЬy ь Word xЭy э Word xЮy ю Word xЯy",
+      "y-word-xy-word-x-ey-e-word-x-yuy-yu-word-x-yay"
+    ],
+    [
+      "я Word xșy Ș Word xțy Ț Word xţy Ţ Word xşy",
+      "ya-word-xsy-s-word-xty-t-word-xty-t-word-xsy"
+    ],
+    [
+      "Ş Word xğy Ğ Word xıy İ Word xաy Ա Word xբy",
+      "s-word-xgy-g-word-xiy-i-word-xay-a-word-xby"
+    ],
+    [
+      "Բ Word xգy Գ Word xդy Դ Word xեy Ե Word xզy",
+      "b-word-xgy-g-word-xdy-d-word-xyey-ye-word-xzy"
+    ],
+    [
+      "Զ Word xէy Է Word xըy Ը Word xթy Թ Word xժy",
+      "z-word-xey-e-word-xyy-y-word-xty-t-word-xzhy"
+    ],
+    [
+      "Ժ Word xիy Ի Word xլy Լ Word xխy Խ Word xծy",
+      "zh-word-xiy-i-word-xly-l-word-xkhy-kh-word-xtsy"
+    ],
+    [
+      "Ծ Word xկy Կ Word xհy Հ Word xձy Ձ Word xղy",
+      "ts-word-xky-k-word-xhy-h-word-xdzy-dz-word-xghy"
+    ],
+    [
+      "Ղ Word xճy Ճ Word xմy Մ Word xյy Յ Word xնy",
+      "gh-word-xtchy-tch-word-xmy-m-word-xyy-y-word-xny"
+    ],
+    [
+      "Ն Word xշy Շ Word xուy ՈՒ Word xՈւy ո Word xՈy",
+      "n-word-xshy-sh-word-xuy-u-word-x-uy-vo-word-x-voy"
+    ],
+    [
+      "չ Word xՉy պ Word xՊy ջ Word xՋy ռ Word xՌy",
+      "ch-word-x-chy-p-word-x-py-j-word-x-jy-r-word-x-ry"
+    ],
+    [
+      "ս Word xՍy վ Word xՎy տ Word xՏy ր Word xՐy",
+      "s-word-x-sy-v-word-x-vy-t-word-x-ty-r-word-x-ry"
+    ],
+    [
+      "ց Word xՑy փ Word xՓy ք Word xՔy օ Word xՕy",
+      "c-word-x-cy-p-word-x-py-q-word-x-qy-o-word-x-oy"
+    ],
+    [
+      "ֆ Word xՖy և Word xაy ბ Word xგy დ Word xეy",
+      "f-word-x-fy-yev-word-xay-b-word-xgy-d-word-xey"
+    ],
+    [
+      "ვ Word xზy თ Word xიy კ Word xლy მ Word xნy",
+      "v-word-xzy-t-word-xiy-k-word-xly-m-word-xny"
+    ],
+    [
+      "ო Word xპy ჟ Word xრy ს Word xტy უ Word xფy",
+      "o-word-xpy-zh-word-xry-s-word-xty-u-word-xphy"
+    ],
+    [
+      "ქ Word xღy ყ Word xშy ჩ Word xცy ძ Word xწy",
+      "q-word-xghy-k-word-xshy-ch-word-xtsy-dz-word-xtsy"
+    ],
+    [
+      "ჭ Word xხy ჯ Word xჰy č Word xďy ě Word xňy",
+      "tch-word-xkhy-j-word-xhy-c-word-xdy-e-word-xny"
+    ],
+    [
+      "ř Word xšy ť Word xůy ž Word xČy Ď Word xĚy",
+      "r-word-xsy-t-word-xuy-z-word-x-cy-d-word-x-ey"
+    ],
+    [
+      "Ň Word xŘy Š Word xŤy Ů Word xŽy ހ Word xށy",
+      "n-word-x-ry-s-word-x-ty-u-word-x-zy-h-word-xshy"
+    ],
+    [
+      "ނ Word xރy ބ Word xޅy ކ Word xއy ވ Word xމy",
+      "n-word-xry-b-word-xlhy-k-word-xay-v-word-xmy"
+    ],
+    [
+      "ފ Word xދy ތ Word xލy ގ Word xޏy ސ Word xޑy",
+      "f-word-xdhy-th-word-xly-g-word-xgny-s-word-xdy"
+    ],
+    [
+      "ޒ Word xޓy ޔ Word xޕy ޖ Word xޗy ޘ Word xޙy",
+      "z-word-xty-y-word-xpy-j-word-xchy-tt-word-xhhy"
+    ],
+    [
+      "ޚ Word xޛy ޜ Word xޝy ޞ Word xޟy ޠ Word xޡy",
+      "kh-word-xthy-z-word-xshy-s-word-xdy-t-word-xzy"
+    ],
+    [
+      "ޢ Word xޣy ޤ Word xޥy ަ Word xާy ި Word xީy",
+      "a-word-xghy-q-word-xwy-a-word-xaay-i-word-xeey"
+    ],
+    [
+      "ު Word xޫy ެ Word xޭy ޮ Word xޯy ް Word xαy",
+      "u-word-xooy-e-word-xeyy-o-word-xoay-word-xay"
+    ],
+    [
+      "β Word xγy δ Word xεy ζ Word xηy θ Word xιy",
+      "v-word-xgy-d-word-xey-z-word-xiy-th-word-xiy"
+    ],
+    [
+      "κ Word xλy μ Word xνy ξ Word xοy π Word xρy",
+      "k-word-xly-m-word-xny-ks-word-xoy-p-word-xry"
+    ],
+    [
+      "σ Word xτy υ Word xφy χ Word xψy ω Word xάy",
+      "s-word-xty-y-word-xfy-x-word-xpsy-o-word-xay"
+    ],
+    [
+      "έ Word xίy ό Word xύy ή Word xώy ς Word xϊy",
+      "e-word-xiy-o-word-xyy-i-word-xoy-s-word-xiy"
+    ],
+    [
+      "ΰ Word xϋy ΐ Word xΑy Β Word xΓy Δ Word xΕy",
+      "y-word-xyy-i-word-x-ay-b-word-x-gy-d-word-x-ey"
+    ],
+    [
+      "Ζ Word xΗy Θ Word xΙy Κ Word xΛy Μ Word xΝy",
+      "z-word-x-iy-th-word-x-iy-k-word-x-ly-m-word-x-ny"
+    ],
+    [
+      "Ξ Word xΟy Π Word xΡy Σ Word xΤy Υ Word xΦy",
+      "ks-word-x-oy-p-word-x-ry-s-word-x-ty-y-word-x-fy"
+    ],
+    [
+      "Χ Word xΨy Ω Word xΆy Έ Word xΊy Ό Word xΎy",
+      "x-word-x-p-sy-o-word-x-ay-e-word-x-iy-o-word-x-yy"
+    ],
+    [
+      "Ή Word xΏy Ϊ Word xΫy ā Word xēy ģ Word xīy",
+      "i-word-x-oy-i-word-x-yy-a-word-xey-g-word-xiy"
+    ],
+    [
+      "ķ Word xļy ņ Word xūy Ā Word xĒy Ģ Word xĪy",
+      "k-word-xly-n-word-xuy-a-word-x-ey-g-word-x-iy"
+    ],
+    [
+      "Ķ Word xĻy Ņ Word xŪy ą Word xęy ė Word xįy",
+      "k-word-x-ly-n-word-x-uy-a-word-xey-e-word-xiy"
+    ],
+    [
+      "ų Word xĄy Ę Word xĖy Į Word xŲy Ќ Word xќy",
+      "u-word-x-ay-e-word-x-ey-i-word-x-uy-kj-word-xkjy"
+    ],
+    [
+      "Љ Word xљy Њ Word xњy Тс Word xтсy ć Word xły",
+      "lj-word-xljy-nj-word-xnjy-ts-word-xtsy-c-word-xly"
+    ],
+    [
+      "ń Word xśy ź Word xży Ć Word xŁy Ń Word xŚy",
+      "n-word-xsy-z-word-xzy-c-word-x-ly-n-word-x-sy"
+    ],
+    [
+      "Ź Word xŻy Є Word xІy Ї Word xҐy є Word xіy",
+      "z-word-x-zy-ye-word-x-iy-yi-word-x-gy-ye-word-xiy"
+    ],
+    [
+      "ї Word xґy Ĳ Word xĳy ¢ Word x¥y ߿ Word x৳y",
+      "yi-word-xgy-ij-word-xijy-c-word-x-yy-b-word-xty"
+    ],
+    [
+      "૱ Word x฿y ₠ Word x₡y ₢ Word x₣y ₥ Word x₦y",
+      "bo-word-x-by-ce-word-x-cy-cr-word-x-fy-m-word-x-ny"
+    ],
+    [
+      "₧ Word x₨y ₩ Word x₫y € Word x₭y ₮ Word x₯y",
+      "pt-word-x-rsy-w-word-xsy-e-word-x-ky-t-word-x-dpy"
+    ],
+    [
+      "₰ Word x₱y ₲ Word x₳y ₴ Word x₵y ₶ Word x₷y",
+      "s-word-x-py-g-word-x-ay-s-word-x-cy-tt-word-x-sy"
+    ],
+    [
+      "₸ Word x₹y ₺ Word x₽y ₿ Word x﹩y ￠ Word x￥y",
+      "t-word-x-ry-l-word-x-py-b-word-x-y-c-word-x-yy"
+    ],
+    [
+      "￦ Word x𝐀y 𝐁 Word x𝐂y 𝐃 Word x𝐄y 𝐅 Word x𝐆y",
+      "w-word-x-ay-b-word-x-cy-d-word-x-ey-f-word-x-gy"
+    ],
+    [
+      "𝐇 Word x𝐈y 𝐉 Word x𝐊y 𝐋 Word x𝐌y 𝐍 Word x𝐎y",
+      "h-word-x-iy-j-word-x-ky-l-word-x-my-n-word-x-oy"
+    ],
+    [
+      "𝐏 Word x𝐐y 𝐑 Word x𝐒y 𝐓 Word x𝐔y 𝐕 Word x𝐖y",
+      "p-word-x-qy-r-word-x-sy-t-word-x-uy-v-word-x-wy"
+    ],
+    [
+      "𝐗 Word x𝐘y 𝐙 Word x𝐚y 𝐛 Word x𝐜y 𝐝 Word x𝐞y",
+      "x-word-x-yy-z-word-xay-b-word-xcy-d-word-xey"
+    ],
+    [
+      "𝐟 Word x𝐠y 𝐡 Word x𝐢y 𝐣 Word x𝐤y 𝐥 Word x𝐦y",
+      "f-word-xgy-h-word-xiy-j-word-xky-l-word-xmy"
+    ],
+    [
+      "𝐧 Word x𝐨y 𝐩 Word x𝐪y 𝐫 Word x𝐬y 𝐭 Word x𝐮y",
+      "n-word-xoy-p-word-xqy-r-word-xsy-t-word-xuy"
+    ],
+    [
+      "𝐯 Word x𝐰y 𝐱 Word x𝐲y 𝐳 Word x𝐴y 𝐵 Word x𝐶y",
+      "v-word-xwy-x-word-xyy-z-word-x-ay-b-word-x-cy"
+    ],
+    [
+      "𝐷 Word x𝐸y 𝐹 Word x𝐺y 𝐻 Word x𝐼y 𝐽 Word x𝐾y",
+      "d-word-x-ey-f-word-x-gy-h-word-x-iy-j-word-x-ky"
+    ],
+    [
+      "𝐿 Word x𝑀y 𝑁 Word x𝑂y 𝑃 Word x𝑄y 𝑅 Word x𝑆y",
+      "l-word-x-my-n-word-x-oy-p-word-x-qy-r-word-x-sy"
+    ],
+    [
+      "𝑇 Word x𝑈y 𝑉 Word x𝑊y 𝑋 Word x𝑌y 𝑍 Word x𝑎y",
+      "t-word-x-uy-v-word-x-wy-x-word-x-yy-z-word-xay"
+    ],
+    [
+      "𝑏 Word x𝑐y 𝑑 Word x𝑒y 𝑓 Word x𝑔y 𝑖 Word x𝑗y",
+      "b-word-xcy-d-word-xey-f-word-xgy-i-word-xjy"
+    ],
+    [
+      "𝑘 Word x𝑙y 𝑚 Word x𝑛y 𝑜 Word x𝑝y 𝑞 Word x𝑟y",
+      "k-word-xly-m-word-xny-o-word-xpy-q-word-xry"
+    ],
+    [
+      "𝑠 Word x𝑡y 𝑢 Word x𝑣y 𝑤 Word x𝑥y 𝑦 Word x𝑧y",
+      "s-word-xty-u-word-xvy-w-word-xxy-y-word-xzy"
+    ],
+    [
+      "𝑨 Word x𝑩y 𝑪 Word x𝑫y 𝑬 Word x𝑭y 𝑮 Word x𝑯y",
+      "a-word-x-by-c-word-x-dy-e-word-x-fy-g-word-x-hy"
+    ],
+    [
+      "𝑰 Word x𝑱y 𝑲 Word x𝑳y 𝑴 Word x𝑵y 𝑶 Word x𝑷y",
+      "i-word-x-jy-k-word-x-ly-m-word-x-ny-o-word-x-py"
+    ],
+    [
+      "𝑸 Word x𝑹y 𝑺 Word x𝑻y 𝑼 Word x𝑽y 𝑾 Word x𝑿y",
+      "q-word-x-ry-s-word-x-ty-u-word-x-vy-w-word-x-xy"
+    ],
+    [
+      "𝒀 Word x𝒁y 𝒂 Word x𝒃y 𝒄 Word x𝒅y 𝒆 Word x𝒇y",
+      "y-word-x-zy-a-word-xby-c-word-xdy-e-word-xfy"
+    ],
+    [
+      "𝒈 Word x𝒉y 𝒊 Word x𝒋y 𝒌 Word x𝒍y 𝒎 Word x𝒏y",
+      "g-word-xhy-i-word-xjy-k-word-xly-m-word-xny"
+    ],
+    [
+      "𝒐 Word x𝒑y 𝒒 Word x𝒓y 𝒔 Word x𝒕y 𝒖 Word x𝒗y",
+      "o-word-xpy-q-word-xry-s-word-xty-u-word-xvy"
+    ],
+    [
+      "𝒘 Word x𝒙y 𝒚 Word x𝒛y 𝒜 Word x𝒞y 𝒟 Word x𝒢y",
+      "w-word-xxy-y-word-xzy-a-word-x-cy-d-word-xgy"
+    ],
+    [
+      "𝒥 Word x𝒦y 𝒩 Word x𝒪y 𝒫 Word x𝒬y 𝒮 Word x𝒯y",
+      "j-word-x-ky-n-word-x-oy-p-word-x-qy-s-word-x-ty"
+    ],
+    [
+      "𝒰 Word x𝒱y 𝒲 Word x𝒳y 𝒴 Word x𝒵y 𝒶 Word x𝒷y",
+      "u-word-x-vy-w-word-x-xy-y-word-x-zy-a-word-xby"
+    ],
+    [
+      "𝒸 Word x𝒹y 𝒻 Word x𝒽y 𝒾 Word x𝒿y 𝓀 Word x𝓁y",
+      "c-word-xdy-f-word-xhy-i-word-xjy-k-word-xly"
+    ],
+    [
+      "𝓂 Word x𝓃y 𝓅 Word x𝓆y 𝓇 Word x𝓈y 𝓉 Word x𝓊y",
+      "m-word-xny-p-word-xqy-r-word-xsy-t-word-xuy"
+    ],
+    [
+      "𝓋 Word x𝓌y 𝓍 Word x𝓎y 𝓏 Word x𝓐y 𝓑 Word x𝓒y",
+      "v-word-xwy-x-word-xyy-z-word-x-ay-b-word-x-cy"
+    ],
+    [
+      "𝓓 Word x𝓔y 𝓕 Word x𝓖y 𝓗 Word x𝓘y 𝓙 Word x𝓚y",
+      "d-word-x-ey-f-word-x-gy-h-word-x-iy-j-word-x-ky"
+    ],
+    [
+      "𝓛 Word x𝓜y 𝓝 Word x𝓞y 𝓟 Word x𝓠y 𝓡 Word x𝓢y",
+      "l-word-x-my-n-word-x-oy-p-word-x-qy-r-word-x-sy"
+    ],
+    [
+      "𝓣 Word x𝓤y 𝓥 Word x𝓦y 𝓧 Word x𝓨y 𝓩 Word x𝓪y",
+      "t-word-x-uy-v-word-x-wy-x-word-x-yy-z-word-xay"
+    ],
+    [
+      "𝓫 Word x𝓬y 𝓭 Word x𝓮y 𝓯 Word x𝓰y 𝓱 Word x𝓲y",
+      "b-word-xcy-d-word-xey-f-word-xgy-h-word-xiy"
+    ],
+    [
+      "𝓳 Word x𝓴y 𝓵 Word x𝓶y 𝓷 Word x𝓸y 𝓹 Word x𝓺y",
+      "j-word-xky-l-word-xmy-n-word-xoy-p-word-xqy"
+    ],
+    [
+      "𝓻 Word x𝓼y 𝓽 Word x𝓾y 𝓿 Word x𝔀y 𝔁 Word x𝔂y",
+      "r-word-xsy-t-word-xuy-v-word-xwy-x-word-xyy"
+    ],
+    [
+      "𝔃 Word x𝔄y 𝔅 Word x𝔇y 𝔈 Word x𝔉y 𝔊 Word x𝔍y",
+      "z-word-x-ay-b-word-x-dy-e-word-x-fy-g-word-x-jy"
+    ],
+    [
+      "𝔎 Word x𝔏y 𝔐 Word x𝔑y 𝔒 Word x𝔓y 𝔔 Word x𝔖y",
+      "k-word-x-ly-m-word-x-ny-o-word-x-py-q-word-x-sy"
+    ],
+    [
+      "𝔗 Word x𝔘y 𝔙 Word x𝔚y 𝔛 Word x𝔜y 𝔞 Word x𝔟y",
+      "t-word-x-uy-v-word-x-wy-x-word-x-yy-a-word-xby"
+    ],
+    [
+      "𝔠 Word x𝔡y 𝔢 Word x𝔣y 𝔤 Word x𝔥y 𝔦 Word x𝔧y",
+      "c-word-xdy-e-word-xfy-g-word-xhy-i-word-xjy"
+    ],
+    [
+      "𝔨 Word x𝔩y 𝔪 Word x𝔫y 𝔬 Word x𝔭y 𝔮 Word x𝔯y",
+      "k-word-xly-m-word-xny-o-word-xpy-q-word-xry"
+    ],
+    [
+      "𝔰 Word x𝔱y 𝔲 Word x𝔳y 𝔴 Word x𝔵y 𝔶 Word x𝔷y",
+      "s-word-xty-u-word-xvy-w-word-xxy-y-word-xzy"
+    ],
+    [
+      "𝔸 Word x𝔹y 𝔻 Word x𝔼y 𝔽 Word x𝔾y 𝕀 Word x𝕁y",
+      "a-word-x-by-d-word-x-ey-f-word-x-gy-i-word-x-jy"
+    ],
+    [
+      "𝕂 Word x𝕃y 𝕄 Word x𝕆y 𝕊 Word x𝕋y 𝕌 Word x𝕍y",
+      "k-word-x-ly-m-word-x-oy-s-word-x-ty-u-word-x-vy"
+    ],
+    [
+      "𝕎 Word x𝕏y 𝕐 Word x𝕒y 𝕓 Word x𝕔y 𝕕 Word x𝕖y",
+      "w-word-x-xy-y-word-xay-b-word-xcy-d-word-xey"
+    ],
+    [
+      "𝕗 Word x𝕘y 𝕙 Word x𝕚y 𝕛 Word x𝕜y 𝕝 Word x𝕞y",
+      "f-word-xgy-h-word-xiy-j-word-xky-l-word-xmy"
+    ],
+    [
+      "𝕟 Word x𝕠y 𝕡 Word x𝕢y 𝕣 Word x𝕤y 𝕥 Word x𝕦y",
+      "n-word-xoy-p-word-xqy-r-word-xsy-t-word-xuy"
+    ],
+    [
+      "𝕧 Word x𝕨y 𝕩 Word x𝕪y 𝕫 Word x𝕬y 𝕭 Word x𝕮y",
+      "v-word-xwy-x-word-xyy-z-word-x-ay-b-word-x-cy"
+    ],
+    [
+      "𝕯 Word x𝕰y 𝕱 Word x𝕲y 𝕳 Word x𝕴y 𝕵 Word x𝕶y",
+      "d-word-x-ey-f-word-x-gy-h-word-x-iy-j-word-x-ky"
+    ],
+    [
+      "𝕷 Word x𝕸y 𝕹 Word x𝕺y 𝕻 Word x𝕼y 𝕽 Word x𝕾y",
+      "l-word-x-my-n-word-x-oy-p-word-x-qy-r-word-x-sy"
+    ],
+    [
+      "𝕿 Word x𝖀y 𝖁 Word x𝖂y 𝖃 Word x𝖄y 𝖅 Word x𝖆y",
+      "t-word-x-uy-v-word-x-wy-x-word-x-yy-z-word-xay"
+    ],
+    [
+      "𝖇 Word x𝖈y 𝖉 Word x𝖊y 𝖋 Word x𝖌y 𝖍 Word x𝖎y",
+      "b-word-xcy-d-word-xey-f-word-xgy-h-word-xiy"
+    ],
+    [
+      "𝖏 Word x𝖐y 𝖑 Word x𝖒y 𝖓 Word x𝖔y 𝖕 Word x𝖖y",
+      "j-word-xky-l-word-xmy-n-word-xoy-p-word-xqy"
+    ],
+    [
+      "𝖗 Word x𝖘y 𝖙 Word x𝖚y 𝖛 Word x𝖜y 𝖝 Word x𝖞y",
+      "r-word-xsy-t-word-xuy-v-word-xwy-x-word-xyy"
+    ],
+    [
+      "𝖟 Word x𝖠y 𝖡 Word x𝖢y 𝖣 Word x𝖤y 𝖥 Word x𝖦y",
+      "z-word-x-ay-b-word-x-cy-d-word-x-ey-f-word-x-gy"
+    ],
+    [
+      "𝖧 Word x𝖨y 𝖩 Word x𝖪y 𝖫 Word x𝖬y 𝖭 Word x𝖮y",
+      "h-word-x-iy-j-word-x-ky-l-word-x-my-n-word-x-oy"
+    ],
+    [
+      "𝖯 Word x𝖰y 𝖱 Word x𝖲y 𝖳 Word x𝖴y 𝖵 Word x𝖶y",
+      "p-word-x-qy-r-word-x-sy-t-word-x-uy-v-word-x-wy"
+    ],
+    [
+      "𝖷 Word x𝖸y 𝖹 Word x𝖺y 𝖻 Word x𝖼y 𝖽 Word x𝖾y",
+      "x-word-x-yy-z-word-xay-b-word-xcy-d-word-xey"
+    ],
+    [
+      "𝖿 Word x𝗀y 𝗁 Word x𝗂y 𝗃 Word x𝗄y 𝗅 Word x𝗆y",
+      "f-word-xgy-h-word-xiy-j-word-xky-l-word-xmy"
+    ],
+    [
+      "𝗇 Word x𝗈y 𝗉 Word x𝗊y 𝗋 Word x𝗌y 𝗍 Word x𝗎y",
+      "n-word-xoy-p-word-xqy-r-word-xsy-t-word-xuy"
+    ],
+    [
+      "𝗏 Word x𝗐y 𝗑 Word x𝗒y 𝗓 Word x𝗔y 𝗕 Word x𝗖y",
+      "v-word-xwy-x-word-xyy-z-word-x-ay-b-word-x-cy"
+    ],
+    [
+      "𝗗 Word x𝗘y 𝗙 Word x𝗚y 𝗛 Word x𝗜y 𝗝 Word x𝗞y",
+      "d-word-x-ey-f-word-x-gy-h-word-x-iy-j-word-x-ky"
+    ],
+    [
+      "𝗟 Word x𝗠y 𝗡 Word x𝗢y 𝗣 Word x𝗤y 𝗥 Word x𝗦y",
+      "l-word-x-my-n-word-x-oy-p-word-x-qy-r-word-x-sy"
+    ],
+    [
+      "𝗧 Word x𝗨y 𝗩 Word x𝗪y 𝗫 Word x𝗬y 𝗭 Word x𝗮y",
+      "t-word-x-uy-v-word-x-wy-x-word-x-yy-z-word-xay"
+    ],
+    [
+      "𝗯 Word x𝗰y 𝗱 Word x𝗲y 𝗳 Word x𝗴y 𝗵 Word x𝗶y",
+      "b-word-xcy-d-word-xey-f-word-xgy-h-word-xiy"
+    ],
+    [
+      "𝗷 Word x𝗸y 𝗹 Word x𝗺y 𝗻 Word x𝗼y 𝗽 Word x𝗾y",
+      "j-word-xky-l-word-xmy-n-word-xoy-p-word-xqy"
+    ],
+    [
+      "𝗿 Word x𝘀y 𝘁 Word x𝘂y 𝘃 Word x𝘄y 𝘅 Word x𝘆y",
+      "r-word-xsy-t-word-xuy-v-word-xwy-x-word-xyy"
+    ],
+    [
+      "𝘇 Word x𝘈y 𝘉 Word x𝘊y 𝘋 Word x𝘌y 𝘍 Word x𝘎y",
+      "z-word-x-ay-b-word-x-cy-d-word-x-ey-f-word-x-gy"
+    ],
+    [
+      "𝘏 Word x𝘐y 𝘑 Word x𝘒y 𝘓 Word x𝘔y 𝘕 Word x𝘖y",
+      "h-word-x-iy-j-word-x-ky-l-word-x-my-n-word-x-oy"
+    ],
+    [
+      "𝘗 Word x𝘘y 𝘙 Word x𝘚y 𝘛 Word x𝘜y 𝘝 Word x𝘞y",
+      "p-word-x-qy-r-word-x-sy-t-word-x-uy-v-word-x-wy"
+    ],
+    [
+      "𝘟 Word x𝘠y 𝘡 Word x𝘢y 𝘣 Word x𝘤y 𝘥 Word x𝘦y",
+      "x-word-x-yy-z-word-xay-b-word-xcy-d-word-xey"
+    ],
+    [
+      "𝘧 Word x𝘨y 𝘩 Word x𝘪y 𝘫 Word x𝘬y 𝘭 Word x𝘮y",
+      "f-word-xgy-h-word-xiy-j-word-xky-l-word-xmy"
+    ],
+    [
+      "𝘯 Word x𝘰y 𝘱 Word x𝘲y 𝘳 Word x𝘴y 𝘵 Word x𝘶y",
+      "n-word-xoy-p-word-xqy-r-word-xsy-t-word-xuy"
+    ],
+    [
+      "𝘷 Word x𝘸y 𝘹 Word x𝘺y 𝘻 Word x𝘼y 𝘽 Word x𝘾y",
+      "v-word-xwy-x-word-xyy-z-word-x-ay-b-word-x-cy"
+    ],
+    [
+      "𝘿 Word x𝙀y 𝙁 Word x𝙂y 𝙃 Word x𝙄y 𝙅 Word x𝙆y",
+      "d-word-x-ey-f-word-x-gy-h-word-x-iy-j-word-x-ky"
+    ],
+    [
+      "𝙇 Word x𝙈y 𝙉 Word x𝙊y 𝙋 Word x𝙌y 𝙍 Word x𝙎y",
+      "l-word-x-my-n-word-x-oy-p-word-x-qy-r-word-x-sy"
+    ],
+    [
+      "𝙏 Word x𝙐y 𝙑 Word x𝙒y 𝙓 Word x𝙔y 𝙕 Word x𝙖y",
+      "t-word-x-uy-v-word-x-wy-x-word-x-yy-z-word-xay"
+    ],
+    [
+      "𝙗 Word x𝙘y 𝙙 Word x𝙚y 𝙛 Word x𝙜y 𝙝 Word x𝙞y",
+      "b-word-xcy-d-word-xey-f-word-xgy-h-word-xiy"
+    ],
+    [
+      "𝙟 Word x𝙠y 𝙡 Word x𝙢y 𝙣 Word x𝙤y 𝙥 Word x𝙦y",
+      "j-word-xky-l-word-xmy-n-word-xoy-p-word-xqy"
+    ],
+    [
+      "𝙧 Word x𝙨y 𝙩 Word x𝙪y 𝙫 Word x𝙬y 𝙭 Word x𝙮y",
+      "r-word-xsy-t-word-xuy-v-word-xwy-x-word-xyy"
+    ],
+    [
+      "𝙯 Word x𝙰y 𝙱 Word x𝙲y 𝙳 Word x𝙴y 𝙵 Word x𝙶y",
+      "z-word-x-ay-b-word-x-cy-d-word-x-ey-f-word-x-gy"
+    ],
+    [
+      "𝙷 Word x𝙸y 𝙹 Word x𝙺y 𝙻 Word x𝙼y 𝙽 Word x𝙾y",
+      "h-word-x-iy-j-word-x-ky-l-word-x-my-n-word-x-oy"
+    ],
+    [
+      "𝙿 Word x𝚀y 𝚁 Word x𝚂y 𝚃 Word x𝚄y 𝚅 Word x𝚆y",
+      "p-word-x-qy-r-word-x-sy-t-word-x-uy-v-word-x-wy"
+    ],
+    [
+      "𝚇 Word x𝚈y 𝚉 Word x𝚊y 𝚋 Word x𝚌y 𝚍 Word x𝚎y",
+      "x-word-x-yy-z-word-xay-b-word-xcy-d-word-xey"
+    ],
+    [
+      "𝚏 Word x𝚐y 𝚑 Word x𝚒y 𝚓 Word x𝚔y 𝚕 Word x𝚖y",
+      "f-word-xgy-h-word-xiy-j-word-xky-l-word-xmy"
+    ],
+    [
+      "𝚗 Word x𝚘y 𝚙 Word x𝚚y 𝚛 Word x𝚜y 𝚝 Word x𝚞y",
+      "n-word-xoy-p-word-xqy-r-word-xsy-t-word-xuy"
+    ],
+    [
+      "𝚟 Word x𝚠y 𝚡 Word x𝚢y 𝚣 Word x𝚤y 𝚥 Word x𝛢y",
+      "v-word-xwy-x-word-xyy-z-word-xly-j-word-x-ay"
+    ],
+    [
+      "𝛣 Word x𝛤y 𝛥 Word x𝛦y 𝛧 Word x𝛨y 𝛩 Word x𝛪y",
+      "b-word-x-gy-d-word-x-ey-z-word-x-iy-th-word-x-iy"
+    ],
+    [
+      "𝛫 Word x𝛬y 𝛭 Word x𝛮y 𝛯 Word x𝛰y 𝛱 Word x𝛲y",
+      "k-word-x-ly-m-word-x-ny-ks-word-x-oy-p-word-x-ry"
+    ],
+    [
+      "𝛳 Word x𝛴y 𝛵 Word x𝛶y 𝛷 Word x𝛸y 𝛹 Word x𝛺y",
+      "th-word-x-sy-t-word-x-yy-f-word-xxy-ps-word-x-oy"
+    ],
+    [
+      "𝛻 Word x𝛼y 𝛽 Word x𝛾y 𝛿 Word x𝜀y 𝜁 Word x𝜂y",
+      "d-word-xay-b-word-xgy-d-word-xey-z-word-xiy"
+    ],
+    [
+      "𝜃 Word x𝜄y 𝜅 Word x𝜆y 𝜇 Word x𝜈y 𝜉 Word x𝜊y",
+      "th-word-xiy-k-word-xly-m-word-xny-ks-word-xoy"
+    ],
+    [
+      "𝜋 Word x𝜌y 𝜍 Word x𝜎y 𝜏 Word x𝜐y 𝜑 Word x𝜒y",
+      "p-word-xry-s-word-xsy-t-word-xyy-f-word-xxy"
+    ],
+    [
+      "𝜓 Word x𝜔y 𝜕 Word x𝜖y 𝜗 Word x𝜘y 𝜙 Word x𝜚y",
+      "ps-word-xoy-d-word-x-ey-th-word-x-ky-f-word-xry"
+    ],
+    [
+      "𝜛 Word x𝜜y 𝜝 Word x𝜞y 𝜟 Word x𝜠y 𝜡 Word x𝜢y",
+      "p-word-x-ay-v-word-x-gy-d-word-x-ey-z-word-x-iy"
+    ],
+    [
+      "𝜣 Word x𝜤y 𝜥 Word x𝜦y 𝜧 Word x𝜨y 𝜩 Word x𝜪y",
+      "th-word-x-iy-k-word-x-ly-m-word-x-ny-ks-word-x-oy"
+    ],
+    [
+      "𝜫 Word x𝜬y 𝜭 Word x𝜮y 𝜯 Word x𝜰y 𝜱 Word x𝜲y",
+      "p-word-x-sy-th-word-x-sy-t-word-x-yy-f-word-x-xy"
+    ],
+    [
+      "𝜳 Word x𝜴y 𝜵 Word x𝜶y 𝜷 Word x𝜸y 𝜹 Word x𝜺y",
+      "ps-word-x-oy-d-word-xay-v-word-xgy-d-word-xey"
+    ],
+    [
+      "𝜻 Word x𝜼y 𝜽 Word x𝜾y 𝜿 Word x𝝀y 𝝁 Word x𝝂y",
+      "z-word-xiy-th-word-xiy-k-word-xly-m-word-xny"
+    ],
+    [
+      "𝝃 Word x𝝄y 𝝅 Word x𝝆y 𝝇 Word x𝝈y 𝝉 Word x𝝊y",
+      "ks-word-xoy-p-word-xry-s-word-xsy-t-word-xyy"
+    ],
+    [
+      "𝝋 Word x𝝌y 𝝍 Word x𝝎y 𝝏 Word x𝝐y 𝝑 Word x𝝒y",
+      "f-word-xxy-ps-word-xoy-a-word-xey-i-word-xky"
+    ],
+    [
+      "𝝓 Word x𝝔y 𝝕 Word x𝝖y 𝝗 Word x𝝘y 𝝙 Word x𝝚y",
+      "f-word-xry-p-word-x-ay-b-word-x-gy-d-word-x-ey"
+    ],
+    [
+      "𝝛 Word x𝝜y 𝝝 Word x𝝞y 𝝟 Word x𝝠y 𝝡 Word x𝝢y",
+      "z-word-x-iy-th-word-x-iy-k-word-x-ly-m-word-x-ny"
+    ],
+    [
+      "𝝣 Word x𝝤y 𝝥 Word x𝝦y 𝝧 Word x𝝨y 𝝩 Word x𝝪y",
+      "ks-word-x-oy-p-word-x-ry-th-word-x-sy-t-word-x-yy"
+    ],
+    [
+      "𝝫 Word x𝝬y 𝝭 Word x𝝮y 𝝯 Word x𝝰y 𝝱 Word x𝝲y",
+      "f-word-x-xy-ps-word-x-oy-d-word-xay-v-word-xgy"
+    ],
+    [
+      "𝝳 Word x𝝴y 𝝵 Word x𝝶y 𝝷 Word x𝝸y 𝝹 Word x𝝺y",
+      "d-word-xey-z-word-xiy-th-word-xiy-k-word-xly"
+    ],
+    [
+      "𝝻 Word x𝝼y 𝝽 Word x𝝾y 𝝿 Word x𝞀y 𝞁 Word x𝞂y",
+      "m-word-xny-ks-word-xoy-p-word-xry-s-word-xsy"
+    ],
+    [
+      "𝞃 Word x𝞄y 𝞅 Word x𝞆y 𝞇 Word x𝞈y 𝞉 Word x𝞊y",
+      "t-word-xyy-f-word-xxy-ps-word-xoy-a-word-xey"
+    ],
+    [
+      "𝞋 Word x𝞌y 𝞍 Word x𝞎y 𝞏 Word x𝞐y 𝞑 Word x𝞒y",
+      "i-word-xky-f-word-xry-p-word-x-ay-v-word-x-gy"
+    ],
+    [
+      "𝞓 Word x𝞔y 𝞕 Word x𝞖y 𝞗 Word x𝞘y 𝞙 Word x𝞚y",
+      "d-word-x-ey-z-word-x-iy-th-word-x-iy-k-word-x-ly"
+    ],
+    [
+      "𝞛 Word x𝞜y 𝞝 Word x𝞞y 𝞟 Word x𝞠y 𝞡 Word x𝞢y",
+      "m-word-x-ny-ks-word-x-oy-p-word-x-sy-th-word-x-sy"
+    ],
+    [
+      "𝞣 Word x𝞤y 𝞥 Word x𝞦y 𝞧 Word x𝞨y 𝞩 Word x𝞪y",
+      "t-word-x-yy-f-word-x-xy-ps-word-x-oy-d-word-xavy"
+    ],
+    [
+      "𝞫 Word x𝞬y 𝞭 Word x𝞮y 𝞯 Word x𝞰y 𝞱 Word x𝞲y",
+      "g-word-xdy-e-word-xzy-i-word-xiy-th-word-xiy"
+    ],
+    [
+      "𝞳 Word x𝞴y 𝞵 Word x𝞶y 𝞷 Word x𝞸y 𝞹 Word x𝞺y",
+      "k-word-xly-m-word-xny-ks-word-xoy-p-word-xry"
+    ],
+    [
+      "𝞻 Word x𝞼y 𝞽 Word x𝞾y 𝞿 Word x𝟀y 𝟁 Word x𝟂y",
+      "s-word-xsy-t-word-xyy-f-word-xxy-ps-word-xoy"
+    ],
+    [
+      "𝟃 Word x𝟄y 𝟅 Word x𝟆y 𝟇 Word x𝟈y 𝟉 Word x𝟊y",
+      "a-word-xey-i-word-xky-f-word-xry-p-word-x-fy"
+    ],
+    [
+      "𝟋 Word x⒜y ⒝ Word x⒞y ⒟ Word x⒠y ⒡ Word x⒢y",
+      "f-word-x-a-y-b-word-x-c-y-d-word-x-e-y-f-word-x-g-y"
+    ],
+    [
+      "⒣ Word x⒤y ⒥ Word x⒦y ⒧ Word x⒨y ⒩ Word x⒪y",
+      "h-word-x-i-y-j-word-x-k-y-l-word-x-m-y-n-word-x-o-y"
+    ],
+    [
+      "⒫ Word x⒬y ⒭ Word x⒮y ⒯ Word x⒰y ⒱ Word x⒲y",
+      "p-word-x-q-y-r-word-x-s-y-t-word-x-u-y-v-word-x-w-y"
+    ],
+    [
+      "⒳ Word x⒴y ⒵ Word xⒶy Ⓑ Word xⒸy Ⓓ Word xⒺy",
+      "x-word-x-y-y-z-word-x-a-y-b-word-x-c-y-d-word-x-e-y"
+    ],
+    [
+      "Ⓕ Word xⒼy Ⓗ Word xⒾy Ⓙ Word xⓀy Ⓛ Word xⓃy",
+      "f-word-x-g-y-h-word-x-i-y-j-word-x-k-y-l-word-x-n-y"
+    ],
+    [
+      "Ⓞ Word xⓅy Ⓠ Word xⓇy Ⓢ Word xⓉy Ⓤ Word xⓋy",
+      "o-word-x-p-y-q-word-x-r-y-s-word-x-t-y-u-word-x-v-y"
+    ],
+    [
+      "Ⓦ Word xⓍy Ⓨ Word xⓏy ⓐ Word xⓑy ⓒ Word xⓓy",
+      "w-word-x-x-y-y-word-x-z-y-a-word-x-b-y-c-word-x-d-y"
+    ],
+    [
+      "ⓔ Word xⓕy ⓖ Word xⓗy ⓘ Word xⓙy ⓚ Word xⓛy",
+      "e-word-x-f-y-g-word-x-h-y-i-word-x-j-y-k-word-x-l-y"
+    ],
+    [
+      "ⓜ Word xⓝy ⓞ Word xⓟy ⓠ Word xⓡy ⓢ Word xⓣy",
+      "m-word-x-n-y-o-word-x-p-y-q-word-x-r-y-s-word-x-t-y"
+    ],
+    [
+      "ⓤ Word xⓥy ⓦ Word xⓧy ⓨ Word xⓩy Ċ Word xċy",
+      "u-word-x-v-y-w-word-x-x-y-y-word-x-z-y-c-word-xcy"
+    ],
+    [
+      "Ġ Word xġy Ħ Word xħy 𝟎 Word x𝟏y 𝟐 Word x𝟑y",
+      "g-word-xgy-h-word-xhy-0-word-x1y-2-word-x3y"
+    ],
+    [
+      "𝟒 Word x𝟓y 𝟔 Word x𝟕y 𝟖 Word x𝟗y 𝟘 Word x𝟙y",
+      "4-word-x5y-6-word-x7y-8-word-x9y-0-word-x1y"
+    ],
+    [
+      "𝟚 Word x𝟛y 𝟜 Word x𝟝y 𝟞 Word x𝟟y 𝟠 Word x𝟡y",
+      "2-word-x3y-4-word-x5y-6-word-x7y-8-word-x9y"
+    ],
+    [
+      "𝟢 Word x𝟣y 𝟤 Word x𝟥y 𝟦 Word x𝟧y 𝟨 Word x𝟩y",
+      "0-word-x1y-2-word-x3y-4-word-x5y-6-word-x7y"
+    ],
+    [
+      "𝟪 Word x𝟫y 𝟬 Word x𝟭y 𝟮 Word x𝟯y 𝟰 Word x𝟱y",
+      "8-word-x9y-0-word-x1y-2-word-x3y-4-word-x5y"
+    ],
+    [
+      "𝟲 Word x𝟳y 𝟴 Word x𝟵y 𝟶 Word x𝟷y 𝟸 Word x𝟹y",
+      "6-word-x7y-8-word-x9y-0-word-x1y-2-word-x3y"
+    ],
+    [
+      "𝟺 Word x𝟻y 𝟼 Word x𝟽y 𝟾 Word x𝟿y ① Word x②y",
+      "4-word-x5y-6-word-x7y-8-word-x9y-1-word-x2y"
+    ],
+    [
+      "③ Word x④y ⑤ Word x⑥y ⑦ Word x⑧y ⑨ Word x⑩y",
+      "3-word-x4y-5-word-x6y-7-word-x8y-9-word-x10y"
+    ],
+    [
+      "⑪ Word x⑫y ⑬ Word x⑭y ⑮ Word x⑯y ⑰ Word x⑱y",
+      "11-word-x12y-13-word-x14y-15-word-x16y-17-word-x18y"
+    ],
+    [
+      "⑲ Word x⑳y ⑴ Word x⑵y ⑶ Word x⑷y ⑸ Word x⑹y",
+      "19-word-x20y-1-word-x2y-3-word-x4y-5-word-x6y"
+    ],
+    [
+      "⑺ Word x⑻y ⑼ Word x⑽y ⑾ Word x⑿y ⒀ Word x⒁y",
+      "7-word-x8y-9-word-x10y-11-word-x12y-13-word-x14y"
+    ],
+    [
+      "⒂ Word x⒃y ⒄ Word x⒅y ⒆ Word x⒇y ⒈ Word x⒉y",
+      "15-word-x16y-17-word-x18y-19-word-x20y-1-word-x2-y"
+    ],
+    [
+      "⒊ Word x⒋y ⒌ Word x⒍y ⒎ Word x⒏y ⒐ Word x⒑y",
+      "3-word-x4-y-5-word-x6-y-7-word-x8-y-9-word-x10-y"
+    ],
+    [
+      "⒒ Word x⒓y ⒔ Word x⒕y ⒖ Word x⒗y ⒘ Word x⒙y",
+      "11-word-x12-y-13-word-x14-y-15-word-x16-y-17-word-x18-y"
+    ],
+    [
+      "⒚ Word x⒛y ⓪ Word x⓫y ⓬ Word x⓭y ⓮ Word x⓯y",
+      "19-word-x20-y-0-word-x11y-12-word-x13y-14-word-x15y"
+    ],
+    [
+      "⓰ Word x⓱y ⓲ Word x⓳y ⓴ Word x⓵y ⓶ Word x⓷y",
+      "16-word-x17y-18-word-x19y-20-word-x1y-2-word-x3y"
+    ],
+    [
+      "⓸ Word x⓹y ⓺ Word x⓻y ⓼ Word x⓽y ⓾ Word x⓿y",
+      "4-word-x5y-6-word-x7y-8-word-x9y-10-word-x0y"
+    ],
+    [
+      "🙰 Word x🙱y 🙲 Word x🙳y 🙴 Word x🙵y 🙶 Word x🙷y",
+      "word-x-y-word-x-y-word-x-y-word-x-y"
+    ],
+    [
+      "🙸 Word x‽y 🙹 Word x🙺y 🙻 Word x🙼y 🙽 Word x🜇y",
+      "word-x-y-word-x-y-word-x-y-word-x-a-ry"
+    ],
+    [
+      "🜈 Word x🜉y 🜆 Word x🜅y 🜩 Word x🜪y 🝡 Word x🝢y",
+      "v-word-x-vy-vr-word-x-v-fy-2-word-x5y-f-word-x-wy"
+    ],
+    [
+      "🝣 Word x🝧y 🝨 Word x🝪y 🝫 Word x🝬y 🝲 Word x🝳y",
+      "u-word-x-vy-t-word-x-vy-mb-word-x-v-by-3-b-word-x3-by"
+    ],
+    [
+      "💯 Word x🔙y 🔚 Word x🔛y 🔜 Word x🔝y 🔞 Word x🔤y",
+      "100-word-x-bac-ky-end-word-x-on-y-soon-word-x-to-py-18-word-xabcy"
+    ],
+    [
+      "🔠 Word x🔡y 🔢 Word x🔣y #️⃣ Word x*️⃣y 0️⃣ Word x1️⃣y",
+      "abcd-word-xabcdy-1234-word-x-t-y-word-x-y-0-word-x1y"
+    ],
+    [
+      "2️⃣ Word x3️⃣y 4️⃣ Word x5️⃣y 6️⃣ Word x7️⃣y 8️⃣ Word x9️⃣y",
+      "2-word-x3y-4-word-x5y-6-word-x7y-8-word-x9y"
+    ],
+    [
+      "🔟 Word x🅰️y 🅱️ Word x🆎y 🆑 Word x🅾️y 🅿 Word x🆘y",
+      "10-word-x-ay-b-word-x-a-by-cl-word-x-oy-p-word-x-so-sy"
+    ],
+    [
+      "🅲 Word x🅳y 🅴 Word x🅵y 🅶 Word x🅷y 🅸 Word x🅹y",
+      "c-word-x-dy-e-word-x-fy-g-word-x-hy-i-word-x-jy"
+    ],
+    [
+      "🅺 Word x🅻y 🅼 Word x🅽y 🆀 Word x🆁y 🆂 Word x🆃y",
+      "k-word-x-ly-m-word-x-ny-q-word-x-ry-s-word-x-ty"
+    ],
+    [
+      "🆄 Word x🆅y 🆆 Word x🆇y 🆈 Word x🆉y − Word x⁓y",
+      "u-word-x-vy-w-word-x-xy-y-word-x-zy-word-x-y"
+    ],
+    ["", ""],
+    [" ", ""],
+    ["---", ""],
+    ["&", "and"],
+    ["&&", "and-and"],
+    ["a&b", "a-and-b"],
+    ["Salt & Pepper", "salt-and-pepper"],
+    ["Half & Half", "half-and-half"],
+    ["R&D", "r-and-d"],
+    ["AT&T", "at-and-t"],
+    ["🦄", "unicorn"],
+    ["I ♥ NY", "i-love-ny"],
+    ["♥♥", "love-love"],
+    ["Unicorn🦄Cake", "unicorn-unicorn-cake"],
+    ["😀 Smile", "smile"],
+    ["🍕 Pizza Night", "pizza-night"],
+    ["Taco 🌮 Tuesday", "taco-tuesday"],
+    ["🇺🇸 Fourth", "fourth"],
+    ["👩‍🍳 Chef", "chef"],
+    ["❤️ Love", "love"],
+    ["A Sassy Spoon®", "a-sassy-spoon"],
+    ["TidyMom®", "tidy-mom"],
+    ["Brand™ Sauce", "brand-sauce"],
+    ["© 2024 Recipes", "2024-recipes"],
+    ["Kraft® Mac™", "kraft-mac"],
+    ["℗ Sound", "sound"],
+    ["°F Oven 350°", "f-oven-350"],
+    ["½ cup jam", "cup-jam"],
+    ["1½ tsp cinnamon", "1-tsp-cinnamon"],
+    ["¼ tsp salt", "tsp-salt"],
+    ["¾ cup", "cup"],
+    ["⅓ cup", "cup"],
+    ["⅔ cup", "cup"],
+    ["⅛ tsp", "tsp"],
+    ["⅝ inch", "inch"],
+    ["2 ⅞ cups", "2-cups"],
+    ["1/2 cup", "1-2-cup"],
+    ["3⁄4 cup", "3-4-cup"],
+    ["Æbleskiver (Danish Pancake Balls)", "a-ebleskiver-danish-pancake-balls"],
+    ["æbleskiver", "aebleskiver"],
+    ["Œufs en Cocotte", "o-eufs-en-cocotte"],
+    ["œuvre", "oeuvre"],
+    ["ﬁsh", "sh"],
+    ["ﬂour", "our"],
+    ["Straße", "strasse"],
+    ["ẞIG", "ss-ig"],
+    ["Ĳssel", "i-jssel"],
+    ["Ǆemal", "emal"],
+    [
+      "Japanese Croquettes (Mom‘s Korokke)",
+      "japanese-croquettes-mom-s-korokke"
+    ],
+    ["Mom’s Pie", "moms-pie"],
+    ["Mom's Pie", "moms-pie"],
+    ["Moms' Pies", "moms-pies"],
+    ["don't stop", "dont-stop"],
+    ["DON'T", "dont"],
+    ["it’s", "its"],
+    ["it‘s", "it-s"],
+    ["rock 'n' roll", "rock-n-roll"],
+    ["Dark 'n' Stormy", "dark-n-stormy"],
+    ["Jack-o'-Lantern", "jack-o-lantern"],
+    ["O'Brien's Potatoes", "o-briens-potatoes"],
+    ["l'orange", "l-orange"],
+    ["d’Artagnan", "d-artagnan"],
+    ["‘quoted’", "quoted"],
+    ["“Mushroom” Buns", "mushroom-buns"],
+    ["„German“", "german"],
+    ["«French»", "french"],
+    ["‹single›", "single"],
+    ["Chef's Kiss", "chefs-kiss"],
+    ["Crème brûlée", "creme-brulee"],
+    ["Pâte à choux", "pate-a-choux"],
+    ["Jalapeño", "jalapeno"],
+    ["Piña colada", "pina-colada"],
+    ["Çilbir", "cilbir"],
+    ["Smørrebrød", "smorrebrod"],
+    ["Ålesund", "alesund"],
+    ["Køge", "koge"],
+    ["Øl", "ol"],
+    ["Łódź", "lodz"],
+    ["Crème fraîche", "creme-fraiche"],
+    ["naïve café", "naive-cafe"],
+    ["Zoë's Soup", "zoes-soup"],
+    ["Noël", "noel"],
+    ["Häagen-Dazs", "haeagen-dazs"],
+    ["Müsli", "muesli"],
+    ["Brötchen", "broetchen"],
+    ["Ärger", "aerger"],
+    ["Öl", "oel"],
+    ["Über", "ueber"],
+    ["İstanbul", "istanbul"],
+    ["ıslak kek", "islak-kek"],
+    ["Şiş kebap", "sis-kebap"],
+    ["Ğ", "g"],
+    ["Đorđe", "dorde"],
+    ["Ș and Ț", "s-and-t"],
+    ["ș ț", "s-t"],
+    ["Ă Â Î", "a-a-i"],
+    ["Čevapi", "cevapi"],
+    ["Žganci", "zganci"],
+    ["éclair", "eclair"],
+    ["ñ", "n"],
+    ["ä", "ae"],
+    ["café", "cafe"],
+    ["Å", "a"],
+    ["Ō-toro", "o-toro"],
+    ["Māori", "maori"],
+    ["Hāngī", "hangi"],
+    ["ʻAhi Poke", "ahi-poke"],
+    ["Phở bò", "pho-bo"],
+    ["Bánh mì", "banh-mi"],
+    ["Bún chả", "bun-cha"],
+    ["Cơm tấm", "com-tam"],
+    ["Gỏi cuốn", "goi-cuon"],
+    ["Chè ba màu", "che-ba-mau"],
+    ["Ẩm thực", "am-thuc"],
+    ["Đồ ăn", "do-an"],
+    ["Ỳ", "y"],
+    ["ơ ư", "o-u"],
+    ["ỹ", "y"],
+    ["広島風お好み焼き", ""],
+    ["Hiroshima Okonomiyaki 広島風お好み焼き", "hiroshima-okonomiyaki"],
+    ["デザートたこ焼き", ""],
+    ["Nutella Dessert Takoyaki デザートたこ焼き", "nutella-dessert-takoyaki"],
+    ["宫保鸡丁", ""],
+    ["麻婆豆腐 Mapo Tofu", "mapo-tofu"],
+    ["김치찌개", ""],
+    ["Kimchi 김치", "kimchi"],
+    ["ラーメン", ""],
+    ["餃子 gyoza", "gyoza"],
+    ["Борщ", "borsch"],
+    ["Пельмени", "pelmeni"],
+    ["Щи", "schi"],
+    ["Ёлка", "yolka"],
+    ["Їжа", "yizha"],
+    ["Ґанок", "ganok"],
+    ["Хачапури", "khachapuri"],
+    ["Шашлык", "shashlyk"],
+    ["Сырники", "syrniki"],
+    ["Ўзбек", "zbek"],
+    ["Σουβλάκι", "soyvlaki"],
+    ["Μουσακάς", "moysakas"],
+    ["Τζατζίκι", "tzatziki"],
+    ["Ψωμί", "p-somi"],
+    ["Ωμέγα", "omega"],
+    ["ευχαριστώ", "eyxaristo"],
+    ["Ἀθῆναι", "th-nai"],
+    ["ς", "s"],
+    ["Ξ", "ks"],
+    ["Θ", "th"],
+    ["שקשוקה", ""],
+    ["חומוס", ""],
+    ["فلافل", "flafl"],
+    ["شاورما", "shawrma"],
+    ["كبة", "kbt"],
+    ["ტყემალი", "tkemali"],
+    ["Խորոված", "khvorvovats"],
+    ["ու", "u"],
+    ["Ու", "u"],
+    ["हलवा", ""],
+    ["camelCase", "camel-case"],
+    ["fooBar", "foo-bar"],
+    ["FOO360", "foo-360"],
+    ["foo360BAR", "foo360-bar"],
+    ["APISection", "api-section"],
+    ["APIs", "apis"],
+    ["APIUsage", "api-usage"],
+    ["McDonald’s McGriddle", "mc-donalds-mc-griddle"],
+    ["iPhone", "i-phone"],
+    ["eBay", "e-bay"],
+    ["XMLHttpRequest", "xml-http-request"],
+    ["ABCdef", "ab-cdef"],
+    ["ABC", "abc"],
+    ["A1B2C3", "a1-b2-c3"],
+    ["HTML5", "html-5"],
+    ["MP3s", "mp-3s"],
+    ["TV Dinner", "tv-dinner"],
+    ["BBQ Sauce", "bbq-sauce"],
+    ["BLT", "blt"],
+    ["OK", "ok"],
+    ["Café—Bistro", "cafe-bistro"],
+    ["Café–Bistro", "cafe-bistro"],
+    ["pre‐heat", "pre-heat"],
+    ["a−b", "a-b"],
+    ["a⁓b", "a-b"],
+    ["a_b", "a-b"],
+    ["a__b", "a-b"],
+    ["_leading", "leading"],
+    ["trailing-", "trailing"],
+    ["-both-", "both"],
+    ["a.b", "a-b"],
+    ["a/b", "a-b"],
+    ["a\\b", "a-b"],
+    ["a|b", "a-b"],
+    ["a+b", "a-b"],
+    ["a=b", "a-b"],
+    ["a@b", "a-b"],
+    ["a#b", "a-b"],
+    ["a$b", "a-b"],
+    ["a%b", "a-b"],
+    ["a^b", "ab"],
+    ["a*b", "a-b"],
+    ["a(b)", "a-b"],
+    ["a[b]", "a-b"],
+    ["a{b}", "a-b"],
+    ["a<b>", "a-b"],
+    ["a~b", "a-b"],
+    ["a`b", "ab"],
+    ["a;b", "a-b"],
+    ["a:b", "a-b"],
+    ["a,b", "a-b"],
+    ["a?b", "a-b"],
+    ["a!b", "a-b"],
+    ["\"quoted\"", "quoted"],
+    ["  spaced   out  ", "spaced-out"],
+    ["tab\there", "tab-here"],
+    ["line\nbreak", "line-break"],
+    [" nbsp ", "nbsp"],
+    ["zero​width", "zero-width"],
+    ["soft­hyphen", "soft-hyphen"],
+    ["15-Minute Ground Beef & Broccoli", "15-minute-ground-beef-and-broccoli"],
+    ["Alton Brown's Eggnog", "alton-browns-eggnog"],
+    ["BA’s Best Breakfast Sausage", "bas-best-breakfast-sausage"],
+    ["Everyone’s Favorite Gado-Gado", "everyones-favorite-gado-gado"],
+    ["Night Moves' Anadama", "night-moves-anadama"],
+    [
+      "Croquetas de Jamón | Ham Croquettes",
+      "croquetas-de-jamon-ham-croquettes"
+    ],
+    ["Pouding Chômeur (Vivaldi)", "pouding-chomeur-vivaldi"],
+    [
+      "10-Minute Turkish White Bean Salad (Piyaz)",
+      "10-minute-turkish-white-bean-salad-piyaz"
+    ],
+    ["speed & effort", "speed-and-effort"],
+    ["main ingredient", "main-ingredient"],
+    ["New England", "new-england"],
+    ["Christmas Cookies", "christmas-cookies"],
+    ["christmas cookies", "christmas-cookies"],
+    ["Fourth of July", "fourth-of-july"],
+    ["St. Patrick's Day", "st-patricks-day"],
+    ["Día de los Muertos", "dia-de-los-muertos"],
+    ["Rosh Hashanah", "rosh-hashanah"],
+    ["Lunar New Year", "lunar-new-year"],
+    ["Mardi Gras", "mardi-gras"],
+    ["Cinco de Mayo", "cinco-de-mayo"],
+    ["123", "123"],
+    ["1-2-3", "1-2-3"],
+    ["2024", "2024"],
+    ["100% Whole Wheat", "100-whole-wheat"],
+    ["50/50 Bread", "50-50-bread"],
+    ["7-Up Cake", "7-up-cake"],
+    ["#1 Dad", "1-dad"],
+    ["No. 5", "no-5"],
+    ["1st Place", "1st-place"],
+    ["3rd", "3rd"],
+    ["Ⅻ", ""],
+    ["①②③", "123"],
+    ["²³", ""],
+    ["x²", "x"],
+    ["H₂O", "h-o"],
+    ["µg", "g"],
+    ["Å", "a"],
+    ["K", "k"],
+    ["ℓ", ""],
+    ["№", ""],
+    ["€5 Meals", "e5-meals"],
+    ["£ Pound Cake", "pound-cake"],
+    ["¥", "y"],
+    ["₹ Curry", "r-curry"],
+    ["$5 Dinner", "5-dinner"],
+    ["¢", "c"],
+    ["₩", "w"],
+    ["₽", "p"],
+    ["฿", "b"],
+    ["₫", "s"],
+    ["✓ done", "done"],
+    ["★ star", "star"],
+    ["→ next", "next"],
+    ["• bullet", "bullet"],
+    ["… more", "more"],
+    ["·", ""],
+    ["§", ""],
+    ["¶", ""],
+    ["†", ""],
+    ["‰", ""]
+  ]
+}
