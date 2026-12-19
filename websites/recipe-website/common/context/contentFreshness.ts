@@ -184,7 +184,7 @@ export class ContentFreshness {
     const throttle = this.#deps.throttleMs ?? CONTENT_CHECK_THROTTLE_MS;
     if (!force && now - this.#lastCheck < throttle) return Promise.resolve();
     this.#lastCheck = now;
-    return this.#enqueue();
+    return this.#enqueue().then(() => {});
   }
 
   /**
@@ -198,7 +198,20 @@ export class ContentFreshness {
       return Promise.resolve();
     }
     this.#lastCheck = this.#deps.now();
-    return this.#enqueue({ wrote: true });
+    return this.#enqueue({ wrote: true }).then(() => {});
+  }
+
+  /**
+   * Ask for the stamps now, unthrottled, and say whether they could be read
+   * (68b): `none` without an endpoint (the export, whose corpus is its
+   * build's), `failed` when the endpoint is gone or the read failed, so a
+   * caller about to call something deleted knows the corpus is unverified.
+   */
+  async verify(): Promise<"none" | "read" | "failed"> {
+    if (this.#url === undefined) return "none";
+    if (this.#gone) return "failed";
+    this.#lastCheck = this.#deps.now();
+    return (await this.#enqueue()) ? "read" : "failed";
   }
 
   /** A form was submitted: whatever it wrote lands before the redirect. */
@@ -222,18 +235,22 @@ export class ContentFreshness {
     return stale;
   }
 
-  #enqueue(options: { wrote?: boolean } = {}): Promise<void> {
+  /** Resolves true when the stamps were read. */
+  #enqueue(options: { wrote?: boolean } = {}): Promise<boolean> {
     const run = this.#queue.then(() => this.#read(options));
-    this.#queue = run.catch(() => {});
+    this.#queue = run.then(
+      () => {},
+      () => {},
+    );
     return run;
   }
 
-  async #read({ wrote = false }: { wrote?: boolean }): Promise<void> {
+  async #read({ wrote = false }: { wrote?: boolean }): Promise<boolean> {
     const url = this.#url;
     if (url === undefined || this.#gone) {
       /* A write with no endpoint to compare against: fetch everything. */
       if (wrote) this.#deps.invalidate(CONTENT_QUERY_NAMES);
-      return;
+      return false;
     }
     let now: Record<string, string> | undefined;
     try {
@@ -257,7 +274,7 @@ export class ContentFreshness {
       /* After a write the safe side is a spare fetch: the documents on
        * screen are read again even though the stamps could not be. */
       if (wrote) this.#deps.invalidate([...this.#seen.keys()]);
-      return;
+      return false;
     }
     if (!sameStamps(now, this.#latest)) {
       this.#latest = now;
@@ -265,6 +282,7 @@ export class ContentFreshness {
     }
     const stale = this.#stale(now);
     if (stale.length > 0) this.#deps.invalidate(stale);
+    return true;
   }
 }
 

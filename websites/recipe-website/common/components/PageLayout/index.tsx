@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { cn } from "@discontent/component-library/lib/utils";
 
 export interface PageMainProps {
@@ -60,6 +60,9 @@ export interface PageHeadingProps {
   children: ReactNode;
   as?: "h1" | "h2";
   className?: string;
+  /** A heading focus can be sent to (68b: Saved after its last Remove). */
+  ref?: Ref<HTMLHeadingElement>;
+  tabIndex?: number;
 }
 
 /**
@@ -69,9 +72,15 @@ export function PageHeading({
   children,
   as: Component = "h2",
   className,
+  ref,
+  tabIndex,
 }: PageHeadingProps) {
   return (
-    <Component className={cn("font-bold text-2xl mb-4", className)}>
+    <Component
+      ref={ref}
+      tabIndex={tabIndex}
+      className={cn("font-bold text-2xl mb-4", className)}
+    >
       {children}
     </Component>
   );

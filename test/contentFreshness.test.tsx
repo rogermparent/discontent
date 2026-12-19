@@ -290,6 +290,33 @@ describe("ContentFreshness (67r)", () => {
     expect(h.invalidate).toHaveBeenCalledTimes(2);
   });
 
+  it("verify (68b) reads at once and says whether the stamps were read", async () => {
+    const h = harness();
+    h.state.version = V1.replace("r1", "r2");
+    expect(await h.freshness.verify()).toBe("read");
+    /* It is a check: what is read from the recipes is fetched again. */
+    expect(h.last()).toEqual([
+      "groups",
+      "recipe-ingredients",
+      "recipes",
+      "terms",
+    ]);
+    h.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await h.freshness.verify()).toBe("failed");
+    h.fetch.mockResolvedValueOnce(new Response("down", { status: 500 }));
+    expect(await h.freshness.verify()).toBe("failed");
+
+    const gone = harness(null);
+    expect(await gone.freshness.verify()).toBe("failed");
+    expect(await gone.freshness.verify()).toBe("failed");
+    expect(gone.fetch).toHaveBeenCalledTimes(1);
+
+    const none = harness();
+    none.freshness.configure(undefined);
+    expect(await none.freshness.verify()).toBe("none");
+    expect(none.fetch).not.toHaveBeenCalled();
+  });
+
   it("goes on after a failed read (offline)", async () => {
     const h = harness();
     h.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
