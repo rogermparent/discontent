@@ -35,7 +35,7 @@ interface TaxonomyConfig<TIndexValue, TKey extends Key, TItem> {
   name: string; // singular stem: names both derived aggregates
   field: string; // the index-value field holding the raw terms
   version: string; // the site's half of the stored spec version
-  slugOf?(term: string): string; // default: @sindresorhus/slugify
+  slugOf?(term: string): string; // default: termSlug, the frozen slugKey
   project?(entry: AggregateEntry<TIndexValue, TKey>): TItem; // a by-term row; default { id }
   terms?(): AnyContentTypeConfig; // the vocabulary's term-record type
 }
@@ -64,6 +64,35 @@ Reads are `readTaxonomyTerms` / `readTaxonomyByTerm` (`taxonomies/read`, Node-sa
 `createTermContentType({ taxonomy, directory })` returns an ordinary `ContentTypeConfig` giving a vocabulary optional **records** — `term.json` per slug, holding `{ label, date, description?, image?, parent?, aliases? }` plus anything the site adds. Its one novelty is a self-referencing reference edge: `parent` is a scalar slug, so renaming a parent rewrites its children and each child's index value borrows `parentLabel`. A `tree` aggregate folds `Record<slug, { label, parent?, children, image?, aliases? }>` from the term index alone (version 2 since `aliases`, epic 32's 32i; what an alias means is the site's).
 
 Records are additive: a term with carriers but no record is still a term, and a record with no carriers still has a page.
+
+## Slugs: stored identities; the generator only proposes
+
+A slug is an identity, written once and read back: an item's directory name,
+its URL, every reference to it. Nothing re-derives a stored slug.
+
+- **`util/proposeSlug`**: `proposeSlug(text)` asks the npm
+  `@sindresorhus/slugify` for a slug for something **new**, or for an explicit
+  rename. Its output may change with an upgrade. A string that is already a
+  slug is returned as it is. `keepOrProposeSlug(requested, current)` is how
+  every update picks its slug: a blank one, or the stored one sent back,
+  keeps `current` verbatim.
+- **`util/slugCandidates`**: `slugCandidates(name)` returns the proposal plus
+  the frozen key, for lookups that guess a stored slug from a name (import
+  dedupe, a linked import's fallback, a typed dish). It is its own module so a
+  client form that only proposes never bundles the frozen table.
+- **`util/slugKey`**: `slugKey(text)` is a **lookup key** derived on every
+  read: a tag's page and index key, a term's identity (`termSlug`), and keys
+  that content stores (alternative picks, fill-ins). It is slugify 3.0.1
+  with transliterate 2.3.1, vendored (MIT, with the notices) and
+  **deliberately frozen**. Never "upgrade" or "fix" it: a different output
+  moves tag pages, orphans terms and breaks stored picks, and would need a
+  content migration plus an `indexVersion` bump. `test/slugKey.test.ts` pins
+  it against more than 500 cases recorded from the npm 3.0.1.
+
+So a slugify upgrade changes only what new items are proposed as
+(`test/slugStability.test.ts`'s `PROPOSED_BY_V4`). `test/slugIdentity.test.ts`
+swaps in a deliberately different generator and shows that existing recipes,
+groups, tags, terms, links and re-imports all still resolve.
 
 ## Sub-modules
 

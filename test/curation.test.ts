@@ -2766,7 +2766,6 @@ const ALLOWED: RegExp[] = [
   /^fs-extra$/,
   /^zod$/,
   /^simple-git$/,
-  /^@sindresorhus\/slugify$/,
   /^@discontent\/cms\/content\/[^/]+$/,
   /^@discontent\/cms\/aggregates\/[^/]+$/,
   /* The taxonomy kind's Node-safe reads (24b): `listTags` folds through
@@ -2785,6 +2784,10 @@ const ALLOWED: RegExp[] = [
   /^@discontent\/cms\/git\/writeLock$/,
   /^@discontent\/cms\/fs\/atomicWrite$/,
   /^@discontent\/cms\/util\/ulid$/,
+  /* Wave 2e: slugs are proposed through `proposeSlug` (the npm slugify,
+   * Node-safe) and keyed through the frozen `slugKey` — the curation layer
+   * no longer imports the npm package itself. */
+  /^@discontent\/cms\/util\/(proposeSlug|slugKey|slugCandidates)$/,
   /* `environmentExists` joined at 35p: `inspect-list` asks whether the
    * recipes index is built, as `readContentIndex` does (F30) — LMDB and `fs`
    * only, the module every content read above already goes through. */

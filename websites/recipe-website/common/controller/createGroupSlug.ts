@@ -1,10 +1,13 @@
-import slugify from "@sindresorhus/slugify";
+import { proposeSlug } from "@discontent/cms/util/proposeSlug";
 import { ulid } from "@discontent/cms/util/ulid";
 import { ulidDate } from "./createFeaturedRecipeSlug";
 
-/** A group's slug from its name alone, or "" when the name slugifies to nothing. */
+/**
+ * A new group's slug proposed from its name alone, or "" when the name
+ * slugifies to nothing. A proposal only: a saved group keeps its slug.
+ */
 export function groupSlugFromName(name?: string): string {
-  return slugify(name ?? "");
+  return proposeSlug(name);
 }
 
 /**

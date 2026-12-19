@@ -16,7 +16,10 @@ import type {
   PageEntryKey,
 } from "@discontent/pages-collection/controller/types";
 import getPageBySlug from "@discontent/pages-collection/controller/data/read";
-import slugify from "@sindresorhus/slugify";
+import {
+  keepOrProposeSlug,
+  proposeSlug,
+} from "@discontent/cms/util/proposeSlug";
 import { z } from "zod";
 import { authenticateUser } from "./shared";
 
@@ -86,13 +89,14 @@ const pageEditorConfig: EditorContentConfig<
 
   buildCreateData: async (parsed) => {
     const date = parsed.date || Date.now();
-    const slug = slugify(parsed.slug || createDefaultSlug(parsed));
+    const slug = proposeSlug(parsed.slug || createDefaultSlug(parsed));
     return { slug, data: buildPageData(parsed, date) };
   },
 
-  buildUpdateData: async (parsed, _currentSlug, currentDate) => {
+  buildUpdateData: async (parsed, currentSlug, currentDate) => {
     const date = parsed.date || currentDate || Date.now();
-    const slug = slugify(parsed.slug || createDefaultSlug(parsed));
+    /* Wave 2e: a blank slug keeps the stored one; only a typed slug renames. */
+    const slug = keepOrProposeSlug(parsed.slug, currentSlug);
     return { slug, data: buildPageData(parsed, date) };
   },
 

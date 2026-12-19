@@ -106,6 +106,7 @@ import { withDescriptionRecipe } from "../descriptionRecipe";
 import { withLinkedLinks } from "./pageLinks";
 import { withSourceGroups } from "recipe-website-common/util/cardGroups";
 import { tidyRecipeName } from "recipe-website-common/util/recipeNameTidy";
+import { slugCandidates } from "@discontent/cms/util/slugCandidates";
 import type { LinkedMode, LinkedReport } from "./linkedImport";
 
 export interface ImportDryRunResult {
@@ -851,7 +852,7 @@ async function finishImport(
   /* 63a (F9 review): a page already stored under its untidied name keeps
    * that slug (a slug or a name given decides for itself). */
   if (!slug && !name) {
-    slug = await slugBeforeTidy(ctx, read, read.source?.url ?? url);
+    slug = await storedSlugOfSource(ctx, read, read.source?.url ?? url);
   }
   let imported = read;
   let linked: LinkedReport | undefined;
@@ -1201,33 +1202,48 @@ function withoutStart(url: string | undefined): string | undefined {
   }
 }
 
-/** The recipe at `slug` came from `source` (chapter starts aside). */
 /**
- * 63a (F9 review): the slug a recipe already stored from this source holds
- * when it is the one the reading's name made **before the name tidy** — so
- * importing "Danish Aebleskiver Recipe" again lands on (or conflicts with)
- * `danish-aebleskiver-recipe` as it always did, never a second copy at
- * `danish-aebleskiver`. `undefined` when the tidy changes nothing, or
- * nothing from this source is there.
+ * The slug a recipe already stored from this source holds, when it is one
+ * the reading's name made some other way than today's import would:
+ *
+ * - **before the name tidy** (63a, F9 review) — so importing "Danish
+ *   Aebleskiver Recipe" again lands on (or conflicts with)
+ *   `danish-aebleskiver-recipe` as it always did, never a second copy at
+ *   `danish-aebleskiver`;
+ * - **with the frozen key** (wave 2e) — every slug made before slugify 4 is
+ *   `slugKey` of its name, so "Æbleskiver (Danish Pancake Balls)" again finds
+ *   `a-ebleskiver-danish-pancake-balls` though slugify 4 proposes
+ *   `aebleskiver-…`.
+ *
+ * `undefined` when none of those is a recipe from this source; the slug
+ * today's import proposes is left to the caller's own check.
  */
-async function slugBeforeTidy(
+async function storedSlugOfSource(
   ctx: CurationContext,
   reading: Partial<ImportedRecipe>,
   source: string | undefined,
 ): Promise<string | undefined> {
   const raw = reading.name;
-  if (!raw || !source || tidyRecipeName(raw) === raw) return undefined;
-  let before: string;
+  if (!raw || !source) return undefined;
+  let proposed: string | undefined;
   try {
-    before = resolveCreateSlug(importedToInput(reading, { name: raw }));
+    proposed = resolveCreateSlug(importedToInput(reading));
   } catch {
-    return undefined;
+    proposed = undefined;
   }
-  return (await sameSource(ctx, before, withoutStart(source)))
-    ? before
-    : undefined;
+  const names = [...new Set([raw, tidyRecipeName(raw)])];
+  const tries = [...new Set(names.flatMap(slugCandidates))].filter(
+    (candidate) => candidate !== proposed,
+  );
+  for (const candidate of tries) {
+    if (await sameSource(ctx, candidate, withoutStart(source))) {
+      return candidate;
+    }
+  }
+  return undefined;
 }
 
+/** The recipe at `slug` came from `source` (chapter starts aside). */
 async function sameSource(
   ctx: CurationContext,
   slug: string,
@@ -1294,7 +1310,7 @@ export async function importBatchPicks(
   if (!slug && !name) {
     for (const pick of picks) {
       if (pick.slug) continue;
-      const before = await slugBeforeTidy(
+      const before = await storedSlugOfSource(
         ctx,
         pick.recipe,
         pick.recipe.source?.url,
@@ -1371,14 +1387,16 @@ export async function importBatchPicks(
       const sibling = siblings.find((entry) => entry.n === n);
       let found: string | null = null;
       if (sibling?.name && source) {
-        const siblingSlug = resolveCreateSlug({
-          name: sibling.name,
-        } as RecipeInput);
-        if (
-          (await slugIsTaken(ctx, siblingSlug)) &&
-          (await sameSource(ctx, siblingSlug, source))
-        ) {
-          found = siblingSlug;
+        /* Wave 2e: as today's generator proposes it, else as the frozen
+         * key every older slug was made with. */
+        for (const siblingSlug of slugCandidates(sibling.name)) {
+          if (
+            (await slugIsTaken(ctx, siblingSlug)) &&
+            (await sameSource(ctx, siblingSlug, source))
+          ) {
+            found = siblingSlug;
+            break;
+          }
         }
       }
       earlier.set(n, found);

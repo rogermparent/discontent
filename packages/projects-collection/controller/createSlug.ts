@@ -1,4 +1,4 @@
-import slugify from "@sindresorhus/slugify";
+import { proposeSlug } from "@discontent/cms/util/proposeSlug";
 
 /**
  * Default slug for a project.
@@ -8,5 +8,5 @@ import slugify from "@sindresorhus/slugify";
  * filesystem path and a URL.
  */
 export default function createDefaultSlug({ name }: { name: string }): string {
-  return name ? slugify(name) : "";
+  return name ? proposeSlug(name) : "";
 }

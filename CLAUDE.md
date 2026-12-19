@@ -122,6 +122,23 @@ The same operations exist as a CLI fallback, `pnpm --silent recipes <command>
 `pnpm --silent recipes --help` lists every command, global and environment
 variable.
 
+## Slugs
+
+**Slugs are stored identities; the generator only proposes** (dependency
+wave 2e).
+
+- A recipe's, group's, featured entry's or page's slug is written once.
+  An update keeps it unless a _different_ slug is typed
+  (`keepOrProposeSlug`). A blank slug field never renames.
+- New slugs come from `proposeSlug`, the npm slugify, which may change.
+- Every key derived on read (tags → `/tags/<slug>` and terms, `tag:`,
+  choice picks, fill-in keys) goes through `slugKey`
+  (`packages/cms/util/slugKey.ts`). That is slugify 3.0.1 frozen in the
+  repo; never upgrade or edit it.
+- Guessing a stored slug from a name tries both (`slugCandidates`).
+- No content migration was needed: `slugKey` equals what every stored slug
+  and key was made with. See `packages/cms/README.md` › Slugs.
+
 ## Durable docs
 
 Read these before planning work in their areas; they are the memory that

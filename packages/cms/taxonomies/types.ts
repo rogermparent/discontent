@@ -103,8 +103,9 @@ export interface TaxonomyConfig<
 
   /**
    * Term identity: the slug of an already-normalised label. Defaults to
-   * `termSlug` (`@sindresorhus/slugify`), which is exactly what the recipe
-   * site's `tagSlug` is.
+   * `termSlug` (the frozen `slugKey`, slugify 3.0.1's output kept in the
+   * repo), which is exactly what the recipe site's `tagSlug` is. A custom
+   * `slugOf` must be just as frozen: it names stored terms.
    *
    * Two labels that slugify alike **merge**, and the first one seen wins the
    * label — rare, harmless, and cheaper than carrying a disambiguator through
