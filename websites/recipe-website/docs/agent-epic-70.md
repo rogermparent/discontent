@@ -243,8 +243,8 @@ view, no form, as the picker does; on `ok` it announces `{kind: "group",
 slug}` on the bus, and the plan view, rendered from `GET /api/group/<slug>`,
 refetches. **Result pending:** the spec checks the plan grows by one, the
 plan view refetched once more, and the draft input kept its value, and it
-logs whether the window's route rendered again (a server stamp); its first
-CI run was cancelled by the pause (see the resume note).
+logs whether the window's route rendered again (a server stamp); see the resume note for its CI
+run.
 
 **What the docs say** (read 2026-12-19; nextjs.org serves the latest docs,
 16.5, and keeps no per-minor copy, so each behaviour below was checked
@@ -481,9 +481,9 @@ results below are 16.4.6's.
   "Server actions from a view" with the Next docs cited and dated,
   "Next.js version", "Challenges for Roger".
 
-**Built, no result yet** (in `16b11d31`; its CI run was left running at
-the pause and may have finished; read run `50535440199`'s shard logs for
-the lines starting `70a `):
+**Built, no result yet** (in `16b11d31`; the CI run on the branch's head
+at the pause runs these probes: read its last shard's log for the lines
+starting `70a `, or rerun on the new Next):
 
 - the action from a view (`addRecipeToGroup` from a click, the plan view
   refetched by the bus; whether the window's route re-rendered);
