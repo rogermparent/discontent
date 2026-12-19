@@ -19,6 +19,7 @@ import { AppBadge } from "@/pwa/AppBadge";
 import { ServiceWorker } from "@/pwa/ServiceWorker";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
+import { SavedOffline } from "@/pwa/SavedOffline";
 import { TimerPush } from "@/pwa/TimerPush";
 import { pushEnabled } from "recipe-editor/controller/push/config";
 
@@ -119,6 +120,8 @@ export default async function RootLayout({
           allowLoopback={!!process.env.TEST_MODE}
         />
       </Suspense>
+      {/* 64c: saved recipes kept for offline reading — an owner's only. */}
+      {isOwner ? <SavedOffline /> : null}
     </AppLayout>
   );
 }

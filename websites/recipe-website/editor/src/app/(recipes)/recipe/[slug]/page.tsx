@@ -32,6 +32,7 @@ import {
 
 import { parseRenameNotice } from "recipe-editor/controller/renameFollow";
 import { RenameNotice } from "./RenameNotice";
+import { OfflineGate } from "@/pwa/OfflineGate";
 
 export const dynamic = "force-dynamic";
 
@@ -97,42 +98,52 @@ export default async function RecipePage({
           nutritionBank={nutritionBank}
           ingredientActions={
             signedIn ? (
-              <AddRecipeToShopping
-                recipe={slug}
-                add={addToShoppingList}
-                createList={createSavedShoppingList}
-                {...(lists ? { lists } : {})}
-              />
+              /* 64c: a kept copy offline can't add to a list. */
+              <OfflineGate reason="Offline: adding to the shopping list needs the editor.">
+                <AddRecipeToShopping
+                  recipe={slug}
+                  add={addToShoppingList}
+                  createList={createSavedShoppingList}
+                  {...(lists ? { lists } : {})}
+                />
+              </OfflineGate>
             ) : undefined
           }
         />
       </PageSection>
       {signedIn && (
         <PageActions>
-          <form
-            id="delete-recipe-form"
-            action={deleteRecipeWithId}
-            className="contents"
-          />
-          <ConfirmDeleteButton
-            formId="delete-recipe-form"
-            itemLabel="recipe"
-            description="This removes the recipe and its uploads, and commits the removal."
-          />
-          <Button asChild size="sm">
-            <Link href={`/recipe/${slug}/edit`}>Edit</Link>
-          </Button>
-          <Button asChild size="sm">
-            <Link href={`/recipe/${slug}/copy`}>Copy</Link>
-          </Button>
-          <Button asChild size="sm">
-            <Link href={`/featured-recipe/new?recipe=${slug}`}>Feature</Link>
-          </Button>
-          <GroupPicker
-            recipe={slug}
-            groups={groupChoices ?? []}
-            add={addRecipeToGroup}
-          />
+          {/* 64c: a kept copy offline writes nothing: the actions wait
+              for the editor, and say so. */}
+          <OfflineGate
+            layout="contents"
+            reason="Offline: Delete, Edit, Copy, Feature and Group need the editor."
+          >
+            <form
+              id="delete-recipe-form"
+              action={deleteRecipeWithId}
+              className="contents"
+            />
+            <ConfirmDeleteButton
+              formId="delete-recipe-form"
+              itemLabel="recipe"
+              description="This removes the recipe and its uploads, and commits the removal."
+            />
+            <Button asChild size="sm">
+              <Link href={`/recipe/${slug}/edit`}>Edit</Link>
+            </Button>
+            <Button asChild size="sm">
+              <Link href={`/recipe/${slug}/copy`}>Copy</Link>
+            </Button>
+            <Button asChild size="sm">
+              <Link href={`/featured-recipe/new?recipe=${slug}`}>Feature</Link>
+            </Button>
+            <GroupPicker
+              recipe={slug}
+              groups={groupChoices ?? []}
+              add={addRecipeToGroup}
+            />
+          </OfflineGate>
         </PageActions>
       )}
     </PageMain>

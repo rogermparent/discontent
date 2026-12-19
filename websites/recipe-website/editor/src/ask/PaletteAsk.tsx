@@ -17,6 +17,7 @@ import {
   curatorOffers,
 } from "recipe-editor/controller/agent/handoff";
 import { postAsk, useOpenAsk } from "./askClient";
+import { useOffline } from "@/pwa/offlineState";
 
 /**
  * The curator's lines in ⌘K (48b, variant B), from `GET /api/agent/summary`:
@@ -80,6 +81,12 @@ async function curatorSummary(
  * model runs.
  */
 export function PaletteAsk() {
+  /* 64c: out of reach of the editor (a kept copy offline), no Ask row:
+   * it needs the model the editor runs. */
+  return useOffline() ? null : <PaletteAskOnline />;
+}
+
+function PaletteAskOnline() {
   const open = useOpenAsk();
   const handler = useMemo<PaletteAskHandler>(
     () => ({
