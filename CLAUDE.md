@@ -605,6 +605,20 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   The traps, Roger's push steps, what's still owed and the confirm rows are
   in the doc.
 
+- `websites/recipe-website/docs/agent-epic-70.md` — epic 70, an app shell
+  for the installed editor and the export site (one window, its own tabs,
+  always resumes), Roger's decisions D1–D10 (2026-12-19):
+  - 70a, the spike: link capture, the single-window hand-off, the shell's
+    history beside Next's (by Navigation API key; `history.state` and entry
+    state don't survive Next's writes) and the saved session, all go; a
+    test-only prototype at `/test-shell` (TEST_MODE) in
+    `editor/src/pwa/shellSpike/`, and Da1 (`focus-existing`) to confirm;
+  - then one window (70b), resume (70c), drafts (70d), tabs (70e), the
+    export site (70f) and side by side (70g).
+
+  The browser facts with sources, the manual checklist and the traps are in
+  the doc.
+
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed

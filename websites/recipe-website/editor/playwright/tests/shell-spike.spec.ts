@@ -1,0 +1,268 @@
+import type { Page } from "@playwright/test";
+import { test, expect } from "../support/test";
+import { expectHydrated } from "../support/hydration";
+
+/*
+ * 70a: the app shell spike (`/test-shell`, TEST_MODE only;
+ * `src/pwa/shellSpike/`). Each test proves one of the four risky parts in
+ * Chromium. Playwright's pages are browser tabs, so `app=1` tells the
+ * spike to act as the installed app's window; what only an installed app
+ * window shows (a modified click opening a second app window, a launch)
+ * was measured by hand in a fresh, throwaway profile and is in
+ * `agent-epic-70.md`, 70a.
+ */
+
+type Snapshot = {
+  role: string;
+  app: boolean;
+  key: string | null;
+  url: string;
+  next: { na: boolean; tree: boolean };
+  marks: { historyState: string | null; navigationState: string | null };
+  stack: {
+    entries: {
+      key: string;
+      url: string;
+      scrollY?: number;
+      state?: { note?: string };
+    }[];
+    index: number;
+  };
+  entries: string[];
+  tabs: { id: string; url: string; background: boolean }[];
+  active: string;
+  opened: { url: string; background: boolean; how: string }[];
+  handoffs: string[];
+  resumedFrom: string | null;
+};
+
+async function snapshot(page: Page): Promise<Snapshot> {
+  return JSON.parse(
+    (await page.getByTestId("shell-status").textContent()) ?? "{}",
+  ) as Snapshot;
+}
+
+/** Opens a spike page and waits for the page and the shell to be live. */
+async function openSpike(page: Page, path: string) {
+  await page.goto(path);
+  await expectHydrated(page.getByTestId("shell-note"));
+  await expect.poll(async () => (await snapshot(page)).key).toBeTruthy();
+}
+
+/** The heading's page, once Next has rendered it. */
+async function onPage(page: Page, name: string, url: RegExp) {
+  await expect(page).toHaveURL(url);
+  await expect(page.getByTestId("shell-page")).toHaveText(
+    `Shell spike: page ${name}`,
+  );
+  await expectHydrated(page.getByTestId("shell-note"));
+}
+
+test.describe("70a: the app shell spike", () => {
+  test("(a) in the app window, middle, ctrl and shift clicks become in-app tabs, never a window", async ({
+    page,
+    context,
+  }) => {
+    await openSpike(page, "/test-shell/a?spike=1&app=1");
+    const opened: string[] = [];
+    context.on("page", (p) => opened.push(p.url()));
+
+    await page.getByTestId("link-b").click({ button: "middle" });
+    await page.getByTestId("link-c").click({ modifiers: ["Control"] });
+    await expect.poll(async () => (await snapshot(page)).tabs.length).toBe(3);
+    /* Both behind: this page did not move. */
+    await expect(page).toHaveURL(/\/test-shell\/a\?/);
+
+    /* Shift opens in front: the shell switches to it. */
+    await page.getByTestId("link-b").click({ modifiers: ["Shift"] });
+    await onPage(page, "b", /\/test-shell\/b$/);
+    /* A `_blank` in-app link too. */
+    await page.getByTestId("link-blank").click();
+    await onPage(page, "c", /\/test-shell\/c$/);
+
+    const snap = await snapshot(page);
+    expect(snap.opened.map((o) => [o.how, o.background])).toEqual([
+      ["middle", true],
+      ["ctrl", true],
+      ["shift", false],
+      ["blank", false],
+    ]);
+    expect(snap.tabs.map((t) => t.url)).toEqual([
+      "/test-shell/a?spike=1&app=1",
+      "/test-shell/b",
+      "/test-shell/c",
+      "/test-shell/b",
+      "/test-shell/c",
+    ]);
+    await page.waitForTimeout(300);
+    expect(opened).toEqual([]);
+  });
+
+  test("(a) in a browser tab nothing changes: a ctrl-click opens the browser's own tab", async ({
+    page,
+    context,
+  }) => {
+    await openSpike(page, "/test-shell/a?spike=1&app=0");
+    const popup = context.waitForEvent("page");
+    await page.getByTestId("link-b").click({ modifiers: ["Control"] });
+    const tab = await popup;
+    await expect(tab).toHaveURL(/\/test-shell\/b$/);
+    expect((await snapshot(page)).opened).toEqual([]);
+    await tab.close();
+  });
+
+  test("(b) a second app window hands its page to the first and closes itself", async ({
+    page,
+    context,
+  }) => {
+    await openSpike(page, "/test-shell/a?spike=1&app=1");
+    await expect.poll(async () => (await snapshot(page)).role).toBe("primary");
+
+    const second = await context.newPage();
+    const closed = second.waitForEvent("close");
+    /* It closes during its own load, so the goto may not see the end. */
+    await second.goto("/test-shell/c?spike=1&app=1").catch(() => {});
+    await closed;
+
+    await onPage(page, "c", /\/test-shell\/c\?spike=1&app=1$/);
+    const snap = await snapshot(page);
+    expect(snap.handoffs).toEqual([
+      expect.stringMatching(/\/test-shell\/c\?spike=1&app=1$/),
+    ]);
+    expect(snap.tabs.at(-1)?.url).toBe("/test-shell/c?spike=1&app=1");
+
+    /* 70b's explicit window never hands off: it stays, with its own tabs. */
+    const explicit = await context.newPage();
+    await openSpike(explicit, "/test-shell/b?spike=1&app=1&window=explicit");
+    await expect
+      .poll(async () => (await snapshot(explicit)).role)
+      .toBe("explicit");
+    expect(explicit.isClosed()).toBe(false);
+    expect((await snapshot(page)).handoffs).toHaveLength(1);
+  });
+
+  test("(c) the shell's per-entry keys and state live beside Next's history", async ({
+    page,
+  }) => {
+    await openSpike(page, "/test-shell/a?spike=1&app=1");
+    const keyA = (await snapshot(page)).key;
+    await page.getByTestId("shell-note").fill("on a");
+    await page.evaluate(() => window.scrollTo(0, 1200));
+
+    await page.getByTestId("link-b").click();
+    await onPage(page, "b", /\/test-shell\/b$/);
+    /* A new entry starts with an empty note and at the top. */
+    await expect(page.getByTestId("shell-note")).toHaveValue("");
+    const afterPush = await snapshot(page);
+    const keyB = afterPush.key;
+    expect(keyB).not.toBe(keyA);
+    expect(afterPush.next).toEqual({ na: true, tree: true });
+    /* Both marks land on a pushed entry. */
+    await expect
+      .poll(async () => (await snapshot(page)).marks)
+      .toEqual({ historyState: `h-${keyB}`, navigationState: `n-${keyB}` });
+    await page.getByTestId("shell-note").fill("on b");
+
+    /* router.replace: the same entry, the same key. */
+    await page.getByTestId("replace-q").click();
+    await onPage(page, "b", /\/test-shell\/b\?q=1$/);
+    const afterReplace = await snapshot(page);
+    expect(afterReplace.key).toBe(keyB);
+    expect(afterReplace.next).toEqual({ na: true, tree: true });
+    /* Next's replace writes a fresh history.state (no
+     * preserveCustomHistoryState), so a mark kept there is lost; and any
+     * history.replaceState resets the Navigation API's entry state too
+     * (measured, 70a). Only the key survives: the shell keeps a page's
+     * state by key, in its own store. */
+    expect(afterReplace.marks).toEqual({
+      historyState: null,
+      navigationState: null,
+    });
+    /* The note is the shell's, by key: still there. */
+    await expect(page.getByTestId("shell-note")).toHaveValue("on b");
+
+    /* router.refresh keeps a custom history.state (preserveCustomHistoryState). */
+    await page.getByTestId("refresh").click();
+    await page.waitForTimeout(500);
+    expect((await snapshot(page)).key).toBe(keyB);
+
+    await page.getByTestId("link-c").click();
+    await onPage(page, "c", /\/test-shell\/c$/);
+    const keyC = (await snapshot(page)).key;
+
+    /* Back: Next renders b?q=1, the key comes back, and so does its note. */
+    await page.goBack();
+    await onPage(page, "b", /\/test-shell\/b\?q=1$/);
+    expect((await snapshot(page)).key).toBe(keyB);
+    await expect(page.getByTestId("shell-note")).toHaveValue("on b");
+
+    /* Back again: a, its note and its scroll. */
+    await page.goBack();
+    await onPage(page, "a", /\/test-shell\/a\?spike=1&app=1$/);
+    const atA = await snapshot(page);
+    expect(atA.key).toBe(keyA);
+    await expect(page.getByTestId("shell-note")).toHaveValue("on a");
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY))
+      .toBeGreaterThan(1100);
+    expect(atA.stack.index).toBe(0);
+    expect(atA.stack.entries.map((e) => e.key)).toEqual([keyA, keyB, keyC]);
+    /* The shell's stack is the browser's list of entries. */
+    expect(atA.entries.slice(-3)).toEqual([keyA, keyB, keyC]);
+
+    /* Forward, and a jump by key (a tab's own back button in 70e). */
+    await page.goForward();
+    await onPage(page, "b", /\/test-shell\/b\?q=1$/);
+    await page.evaluate(
+      (key) => window.navigation.traverseTo(key as string).finished,
+      keyC,
+    );
+    await onPage(page, "c", /\/test-shell\/c$/);
+    await page.evaluate(
+      (key) => window.navigation.traverseTo(key as string).finished,
+      keyA,
+    );
+    await onPage(page, "a", /\/test-shell\/a\?spike=1&app=1$/);
+    await expect(page.getByTestId("shell-note")).toHaveValue("on a");
+    expect((await snapshot(page)).next).toEqual({ na: true, tree: true });
+  });
+
+  test("(d) the session is saved as the window closes and resumed on launch", async ({
+    page,
+    context,
+  }) => {
+    await openSpike(page, "/test-shell/a?spike=1&app=1");
+    await page.getByTestId("link-b").click();
+    await onPage(page, "b", /\/test-shell\/b$/);
+    await page.getByTestId("shell-note").fill("resume me");
+    await page.evaluate(() => window.scrollTo(0, 800));
+    await page.getByTestId("link-c").click({ modifiers: ["Control"] });
+    await expect.poll(async () => (await snapshot(page)).tabs.length).toBe(2);
+
+    /* As the close button does: unload handlers run. */
+    await page.close({ runBeforeUnload: true });
+
+    const next = await context.newPage();
+    /* The start URL with `launch=1`, as the icon would open it. */
+    await next.goto("/test-shell?spike=1&app=1&launch=1");
+    await onPage(next, "b", /\/test-shell\/b$/);
+    await expect(next.getByTestId("shell-note")).toHaveValue("resume me");
+    await expect
+      .poll(() => next.evaluate(() => window.scrollY))
+      .toBeGreaterThan(700);
+    const snap = await snapshot(next);
+    /* Chromium fires pagehide, then visibilitychange; either wrote last. */
+    expect(snap.resumedFrom).toMatch(/^(pagehide|hidden) \/test-shell\/b$/);
+    expect(snap.tabs.map((t) => [t.url, t.background])).toEqual([
+      ["/test-shell/b", false],
+      ["/test-shell/c", true],
+    ]);
+  });
+
+  test("the spike route is a 404 for anything but its three pages", async ({
+    request,
+  }) => {
+    expect((await request.get("/test-shell/d")).status()).toBe(404);
+    expect((await request.get("/test-shell/a/b")).status()).toBe(404);
+  });
+});
