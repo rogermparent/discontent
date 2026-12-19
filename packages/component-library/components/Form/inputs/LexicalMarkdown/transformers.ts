@@ -5,7 +5,7 @@ import {
   type TextMatchTransformer,
   type Transformer,
 } from "@lexical/markdown";
-import { type TextNode } from "lexical";
+import { $isTextNode, type TextNode } from "lexical";
 import {
   $createMultiplyableNode,
   $createVideoTimeNode,
@@ -48,12 +48,43 @@ const VIDEO_TIME_TRANSFORMER: TextMatchTransformer = {
 };
 
 /**
+ * Stands in for a `<` that opens inline HTML while Lexical escapes the text
+ * around it; `$exportMarkdown` turns it back. A private-use character, so no
+ * escaping rule touches it.
+ */
+const TAG_OPEN = "";
+
+/**
+ * Inline HTML in plain text (`Adapted from <i>X</i>`) is written back as it
+ * was read. Lexical 0.53+ writes such a `<` as `&#60;` on export (0.44 left
+ * it), so a description edited in rich mode would show a literal `<i>`. This
+ * export-only rule hands Lexical's own `exportFormat` the text with that `<`
+ * swapped for `TAG_OPEN`, so every other escape and format marker is still
+ * Lexical's. Code-formatted text is left to Lexical, which never escapes it.
+ * A `<` that ends its node is still escaped: whether it opens a tag depends
+ * on the next node.
+ */
+const INLINE_HTML_TRANSFORMER: TextMatchTransformer = {
+  dependencies: [],
+  export: (node, _exportChildren, exportFormat) => {
+    if (!$isTextNode(node) || node.hasFormat("code")) return null;
+    const text = node.getTextContent();
+    if (!/<[A-Za-z/!?]/.test(text)) return null;
+    return exportFormat(node, text.replace(/<(?=[A-Za-z/!?])/g, TAG_OPEN));
+  },
+  // Export only: it reads nothing on import or as a shortcut.
+  regExp: /(?!)/,
+  type: "text-match",
+};
+
+/**
  * Default markdown transformers plus the recipe-specific custom tags. Custom
  * ones go first so they match before generic inline rules.
  */
 export const RECIPE_TRANSFORMERS: Transformer[] = [
   MULTIPLYABLE_TRANSFORMER,
   VIDEO_TIME_TRANSFORMER,
+  INLINE_HTML_TRANSFORMER,
   ...TRANSFORMERS,
 ];
 
@@ -69,7 +100,7 @@ export function $importMarkdown(
 
 /** Serialize the current editor to a markdown string (call inside read/update). */
 export function $exportMarkdown(transformers: Transformer[]): string {
-  return $convertToMarkdownString(transformers);
+  return $convertToMarkdownString(transformers).replaceAll(TAG_OPEN, "<");
 }
 
 /**
@@ -93,7 +124,7 @@ export interface MarkdownDialect {
 export const PLAIN_MARKDOWN: MarkdownDialect = {
   namespace: "markdown",
   nodes: [],
-  transformers: TRANSFORMERS,
+  transformers: [INLINE_HTML_TRANSFORMER, ...TRANSFORMERS],
 };
 
 /** Recipe's dialect — adds scalable quantities and video timestamps. */
