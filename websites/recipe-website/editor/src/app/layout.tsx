@@ -18,6 +18,7 @@ import { themeColorMeta } from "@/pwa/themeColor";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 import { AppBadge } from "@/pwa/AppBadge";
 import { ServiceWorker } from "@/pwa/ServiceWorker";
+import { SavedOffline } from "@/pwa/SavedOffline";
 
 const { title, description } = getSiteConfig();
 
@@ -109,6 +110,8 @@ export default async function RootLayout({
           allowLoopback={!!process.env.TEST_MODE}
         />
       </Suspense>
+      {/* 64c: saved recipes kept for offline reading — an owner's only. */}
+      {isOwner ? <SavedOffline /> : null}
     </AppLayout>
   );
 }

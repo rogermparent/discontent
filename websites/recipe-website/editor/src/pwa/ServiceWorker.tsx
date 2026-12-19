@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { BUILD_STAMP } from "./build";
+import { markKeptCopy } from "./offlineState";
 import {
   SESSION_KEY,
   ask,
@@ -154,6 +155,7 @@ export function ServiceWorker({
       return;
     }
     setKeptAt(undefined);
+    markKeptCopy(false);
     if (!isKeptPath(pathname)) return;
     navigator.serviceWorker?.controller?.postMessage({
       type: "keep",
@@ -163,7 +165,10 @@ export function ServiceWorker({
 
   /* Back online: the notice no longer says what is true. */
   useEffect(() => {
-    const onOnline = () => setKeptAt(undefined);
+    const onOnline = () => {
+      setKeptAt(undefined);
+      markKeptCopy(false);
+    };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
   }, []);
@@ -178,7 +183,10 @@ export function ServiceWorker({
       { type: "kept-at" },
       5_000,
     ).then((answer) => {
-      if (!stopped && answer?.keptAt) setKeptAt(answer.keptAt);
+      if (stopped || !answer?.keptAt) return;
+      setKeptAt(answer.keptAt);
+      /* 64c: the editor is out of reach: write controls go quiet. */
+      markKeptCopy(true);
     });
     return () => {
       stopped = true;

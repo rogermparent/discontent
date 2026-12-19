@@ -12,6 +12,17 @@ import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
 /** Who the last page here was rendered for (`sessionChanged`). */
 export const SESSION_KEY = "recipe-sw-session";
 
+/**
+ * Fired on the window once the worker has been told the session, or has
+ * purged (64c, 69c): `SavedOffline` sends the saved set again then — the
+ * worker keeps nothing before it knows the session, and a purge drops it.
+ */
+export const WORKER_SESSION_EVENT = "recipe-sw-session-told";
+
+function sessionTold(): void {
+  window.dispatchEvent(new Event(WORKER_SESSION_EVENT));
+}
+
 /** How long a sign-out waits for the worker's purge before going on. */
 const SIGN_OUT_WAIT_MS = 2_000;
 
@@ -79,7 +90,9 @@ export async function purgeOfflineCopies(
       { type: "purge", until },
       replyMs,
     );
-    return answer?.type === "purged";
+    if (answer?.type !== "purged") return false;
+    sessionTold();
+    return true;
   }
   try {
     for (const name of await caches.keys()) {
@@ -94,7 +107,9 @@ export async function purgeOfflineCopies(
 /** Tell the worker when this page's session ends (null: a guest's). */
 export async function tellSession(until: number | null): Promise<void> {
   const worker = await activeWorker();
-  worker?.postMessage({ type: "session", until });
+  if (!worker) return;
+  worker.postMessage({ type: "session", until });
+  sessionTold();
 }
 
 /**

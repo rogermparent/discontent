@@ -1,0 +1,166 @@
+import type { Page } from "@playwright/test";
+import { test, expect } from "../support/test";
+import { expectHydrated } from "../support/hydration";
+import { fillSignInForm } from "../support/helpers";
+
+/*
+ * 64c (69c): saved recipes offline. Saving a recipe has the editor's worker
+ * keep its page and its photo (`saved-v1`); offline it opens in full, its
+ * write controls disabled with a reason; `/bookmarks` links only what was
+ * kept; unsaving drops the copy.
+ *
+ * Like `pwa-offline.spec.ts`, this file allows service workers (the suite
+ * blocks them), and runs against a production build only.
+ */
+test.use({ serviceWorkers: "allow" });
+test.skip(
+  !process.env.PLAYWRIGHT_BUILD,
+  "The service worker registers in a production build only (64b).",
+);
+
+const SAVED = "saved-v1";
+const PHOTO = "/image/uploads/recipe/salt-brine/";
+
+async function waitForWorker(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) {
+      await new Promise<void>((resolve) =>
+        navigator.serviceWorker.addEventListener("controllerchange", () =>
+          resolve(),
+        ),
+      );
+    }
+  });
+}
+
+/** The paths `saved-v1` holds, or [] when it doesn't exist. */
+async function savedPaths(page: Page): Promise<string[]> {
+  return page.evaluate(async (name) => {
+    if (!(await caches.has(name))) return [];
+    const keys = await (await caches.open(name)).keys();
+    return keys.map((request) => new URL(request.url).pathname).sort();
+  }, SAVED);
+}
+
+const sessionMarker = (page: Page) =>
+  page.evaluate(() => localStorage.getItem("recipe-sw-session"));
+
+/** Whether the recipe's photo on the page has loaded (from wherever). */
+const photoLoaded = (page: Page) =>
+  page.evaluate(() => {
+    const img = document.querySelector<HTMLImageElement>(
+      'img[alt="Photo of Salt Brine"]',
+    );
+    return Boolean(img && img.complete && img.naturalWidth > 0);
+  });
+
+test.describe("Saved recipes offline (64c)", () => {
+  test.beforeEach(async ({ resetData }) => {
+    await resetData("export-pwa");
+  });
+
+  test("a saved recipe opens offline with its photo; unsaving drops it", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/recipe/salt-brine");
+    await page
+      .getByRole("contentinfo")
+      .getByRole("button", { name: "Sign In", exact: true })
+      .click();
+    await fillSignInForm(page);
+    await page.goto("/recipe/salt-brine");
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Salt Brine" }),
+    ).toBeVisible();
+    await waitForWorker(page);
+    await expect.poll(() => sessionMarker(page)).toMatch(/^owner:[0-9a-f]+$/);
+
+    const save = page.getByTitle("Bookmark", { exact: true }).first();
+    await expectHydrated(save);
+    await save.click();
+    await expect(page.getByTitle("Remove Bookmark").first()).toBeVisible();
+
+    /* The page, its record, `/bookmarks`, and the photo at this screen's
+     * sizes. */
+    await expect
+      .poll(
+        async () => {
+          const paths = await savedPaths(page);
+          return (
+            paths.includes("/recipe/salt-brine") &&
+            paths.includes("/bookmarks") &&
+            paths.some((path) => path.startsWith(PHOTO))
+          );
+        },
+        { timeout: 20_000, message: "salt-brine kept with its photo" },
+      )
+      .toBe(true);
+    /* Asked for persistent storage once, the answer recorded. */
+    expect(
+      await page.evaluate(() => localStorage.getItem("recipe-storage-persist")),
+    ).toMatch(/"persisted":(true|false)/);
+
+    await context.setOffline(true);
+    try {
+      await page.goto("/recipe/salt-brine");
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Salt Brine" }),
+      ).toBeVisible();
+      await expect(page.getByTestId("kept-copy")).toContainText(
+        "Saved copy from",
+      );
+      await expect.poll(() => photoLoaded(page)).toBe(true);
+      /* The write controls wait for the editor, and say why. */
+      await expect(
+        page.getByTestId("offline-disabled").filter({ hasText: "Edit" }),
+      ).toBeVisible();
+      await expect(page.locator('[inert] a[href$="/edit"]')).toHaveCount(1);
+      await expect(page.getByRole("link", { name: "Edit" })).toHaveCount(0);
+
+      /* Another recipe saved (in another tab, say) that was never kept:
+       * listed, not linked. */
+      await page.evaluate(() => {
+        const saved = JSON.parse(
+          localStorage.getItem("recipe_bookmarks") ?? "[]",
+        ) as object[];
+        saved.push({ slug: "onion-soup", name: "Onion Soup", date: 1 });
+        localStorage.setItem("recipe_bookmarks", JSON.stringify(saved));
+      });
+      await page.goto("/bookmarks");
+      await expect(page.getByTestId("bookmarks-offline")).toContainText(
+        "1 of 2 saved recipes are kept on this device",
+      );
+      const main = page.getByRole("main");
+      await expect(
+        main.getByRole("link", { name: /Salt Brine/ }),
+      ).toBeVisible();
+      await expect(page.getByTestId("bookmark-not-kept")).toContainText(
+        "Onion Soup",
+      );
+      await expect(main.getByRole("link", { name: /Onion Soup/ })).toHaveCount(
+        0,
+      );
+    } finally {
+      await context.setOffline(false);
+    }
+
+    /* Online again: every card links, and unsaving drops the copy. */
+    await page.goto("/bookmarks");
+    await expect(page.getByTestId("bookmarks-offline")).toHaveCount(0);
+    await page.goto("/recipe/salt-brine");
+    const unsave = page.getByTitle("Remove Bookmark").first();
+    await expectHydrated(unsave);
+    await unsave.click();
+    await expect
+      .poll(
+        async () =>
+          (await savedPaths(page)).filter(
+            (path) => path === "/recipe/salt-brine" || path.startsWith(PHOTO),
+          ),
+        { timeout: 20_000 },
+      )
+      .toEqual([]);
+  });
+});

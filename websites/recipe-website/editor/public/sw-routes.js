@@ -20,6 +20,9 @@
  *   always; the kept copy is served only when the network fails.
  * - "navigate": any other navigation (`/login` and `/search` included).
  *   Network only; when the network fails, the offline page.
+ * - "photo" (64c, 69c): a recipe's photo (`/image/uploads/recipe/…`, any
+ *   size). Network first; when the network fails, or the page is a kept
+ *   copy, a saved recipe's kept photo (that size, else the nearest kept).
  */
 (function (scope) {
   /** The pages kept for offline use (64b). */
@@ -66,7 +69,112 @@
     if (request.mode === "navigate") {
       return isKeptPage(url.pathname) ? "page" : "navigate";
     }
+    if (photoFamily(url.pathname)) return "photo";
     return "none";
+  }
+
+  // --- 64c (69c): saved recipes' photos ------------------------------------
+
+  const PHOTO_PREFIX = "/image/uploads/recipe/";
+  /** A transformed photo's file name: `<name>-w<width>q<quality>.webp`. */
+  const PHOTO_SIZE = /-w(\d+)q\d+\.webp$/;
+
+  /**
+   * The folder every size of one recipe photo shares
+   * (`/image/uploads/recipe/<slug>/uploads/<file>/`), or null for anything
+   * that is not a recipe photo.
+   */
+  function photoFamily(pathname) {
+    if (!pathname.startsWith(PHOTO_PREFIX)) return null;
+    if (!PHOTO_SIZE.test(pathname)) return null;
+    return pathname.slice(0, pathname.lastIndexOf("/") + 1);
+  }
+
+  /** A photo's width from its file name, or 0. */
+  function photoWidth(pathname) {
+    const match = PHOTO_SIZE.exec(pathname);
+    return match ? Number(match[1]) : 0;
+  }
+
+  /** A same-site path from an attribute value, or null. */
+  function localPath(value) {
+    const text = String(value || "").replace(/&amp;/g, "&");
+    if (!text.startsWith("/") || text.startsWith("//")) return null;
+    try {
+      const url = new URL(text, "https://x.invalid");
+      return url.pathname + url.search;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The sizes of a recipe page's photo — the `<img>` whose alt is "Photo of
+   * …", as `RecipeView` renders it — as `{path, width}`, from its `srcset`
+   * and `src`.
+   */
+  function photoCandidates(html) {
+    const found = new Map();
+    const add = (value) => {
+      const path = localPath(value);
+      if (!path || !photoFamily(path.split("?")[0])) return;
+      found.set(path, photoWidth(path.split("?")[0]));
+    };
+    for (const match of String(html).matchAll(/<img\b[^>]*>/g)) {
+      const tag = match[0];
+      if (!/\balt="Photo of /.test(tag)) continue;
+      const src = /\bsrc="([^"]+)"/.exec(tag);
+      if (src) add(src[1]);
+      const srcset = /\bsrcset="([^"]+)"/i.exec(tag);
+      if (srcset) {
+        for (const candidate of srcset[1].split(",")) {
+          add(candidate.trim().split(/\s+/)[0]);
+        }
+      }
+      break;
+    }
+    return [...found].map(([path, width]) => ({ path, width }));
+  }
+
+  /** The width a device needs when it does not say (a phone held upright). */
+  const DEFAULT_NEED = 1080;
+
+  /**
+   * Which sizes of a photo to keep for a device that needs `needs` pixels
+   * across (the page sends its screen's short and long side times its pixel
+   * ratio: upright and sideways). For each, the smallest size that covers
+   * it, else the largest there is — the one the browser picks from the
+   * `srcset` at `sizes="100vw"`. Never every size: a 3840 px copy of each
+   * photo is no phone's.
+   */
+  function pickPhotos(candidates, needs) {
+    const sized = candidates
+      .filter((candidate) => candidate.width > 0)
+      .sort((a, b) => a.width - b.width);
+    if (sized.length === 0) return candidates.slice(0, 1).map((c) => c.path);
+    const wanted = (Array.isArray(needs) ? needs : []).filter(
+      (need) => typeof need === "number" && need > 0 && need < 100000,
+    );
+    if (wanted.length === 0) wanted.push(DEFAULT_NEED);
+    const picked = new Set();
+    for (const need of wanted) {
+      const fits = sized.find((candidate) => candidate.width >= need);
+      picked.add((fits || sized[sized.length - 1]).path);
+    }
+    return [...picked];
+  }
+
+  /**
+   * Of the kept sizes of one photo (`paths`), the one to show for a request
+   * of `width`: the smallest that covers it, else the largest.
+   */
+  function nearestPhoto(paths, width) {
+    const sized = paths
+      .map((path) => ({ path, width: photoWidth(path.split("?")[0]) }))
+      .sort((a, b) => a.width - b.width);
+    if (sized.length === 0) return null;
+    const fits = sized.find((candidate) => candidate.width >= width);
+    return (fits || sized[sized.length - 1]).path;
   }
 
   /**
@@ -78,5 +186,15 @@
     return pathname !== "/shopping";
   }
 
-  scope.swRoutes = { route, isKeptPage, isNetworkOnly, fallbackIgnoresSearch };
+  scope.swRoutes = {
+    route,
+    isKeptPage,
+    isNetworkOnly,
+    fallbackIgnoresSearch,
+    photoFamily,
+    photoWidth,
+    photoCandidates,
+    pickPhotos,
+    nearestPhoto,
+  };
 })(self);

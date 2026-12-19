@@ -53,7 +53,7 @@ What the code had, going in:
 | 64a   | `claude/pwa-phase-0`     | ✅     | Installable: the manifest (standalone, `id`/`start_url`/`scope` `/`), placeholder icons (192, 512, maskable 512, apple-touch 180), the status bar in the theme's masthead colour per mode, `viewport-fit=cover` with side safe-area padding.                                                                                                        |
 | 64a2  | `claude/pwa-ledger-icon` | ✅     | Roger's "Ledger card" logo replaces the placeholder: every manifest icon, the apple-touch icon, a 16/32/48 `favicon.ico` and an SVG tab icon with a dark variant.                                                                                                                                                                                   |
 | 64b   | `agent/69b-editor-sw`    | ✅     | The service worker: versioned by build id; `/_next/static/` cache-first; navigations network-first, a cached copy only offline and only for `/`, `/bookmarks`, `/recipe/<slug>` and `/shopping`; an offline page for the rest; "New version — reload"; sign-out purges. Verify that a soft navigation that fails offline falls back to a full load. |
-| 64c   |                          | 📝     | Saved recipes offline: saving caches the page and its images, unsaving drops them; refreshed in the background when online (and after a deploy); an "Offline copy from …" banner with write controls disabled; `navigator.storage.persist()`.                                                                                                       |
+| 64c   | `agent/69c-saved-…`      | ✅     | Saved recipes offline: saving caches the page and its images, unsaving drops them; refreshed in the background when online (and after a deploy); an "Offline copy from …" banner with write controls disabled; `navigator.storage.persist()`.                                                                                                       |
 | 64d   |                          | 📝     | The shopping list offline (D1–D4, D6, D8): the current list in IndexedDB, the outbox replayed on load, `online` and Background Sync, the client-id add (D2), the "couldn't apply" note, a sync chip, sign-in kept for the outbox on a 401.                                                                                                          |
 | 64e   |                          | 📝     | Installed-app polish: a share target into import-from-link, home-screen shortcuts (Shopping list, Saved, New recipe), `launch_handler: focus-existing`, a refresh control (no pull-to-refresh when installed), offline Playwright specs for 64c and 64d.                                                                                            |
 
@@ -377,3 +377,138 @@ with its content type; it passed against `next dev` and a production build.
 - w05 — the newest 60 kept pages, 600 static files. OK?
 - w06 — the workstation's own `http://localhost:3000` never registers a
   worker; only the HTTPS address does. OK?
+
+## 64c — Saved recipes offline (built in epic 69, phase 69c)
+
+**What.**
+
+- **The worker keeps each saved recipe** (`public/sw.js`, "saved
+  recipes"; one new cache, `saved-v1`, and two new messages). The page
+  sends the saved set (`{type: "saved", recipes: [{slug, date}], widths}`,
+  newest saved first) on each load, on each save or unsave in any tab, when
+  the worker hears the session (a first install, a new build taking over, a
+  purge: `WORKER_SESSION_EVENT`), and when the device comes back online
+  (`src/pwa/SavedOffline.tsx`, mounted by the root layout for an owner
+  only). For each of the newest 100 the worker keeps:
+  - the recipe's page, fetched as a page (`credentials: "same-origin"`,
+    `redirect: "manual"`), under 69b's rules — an owner session with a
+    numeric end only, stamped `x-kept-at` / `x-kept-until`, every put fenced
+    by the purge generation, deleted by any purge;
+  - its photo at the sizes this device uses: the page sends its screen's
+    short and long side times its pixel ratio (`photoNeeds`), and the worker
+    keeps, of the `srcset` on the "Photo of …" image, the smallest size
+    covering each (`pickPhotos` in `sw-routes.js`) — two files at most,
+    never the 3840 px one a phone doesn't use;
+  - the page's `/_next/static/` files (the static trim now spares what a
+    saved page names);
+  - `/bookmarks`, while anything is saved.
+- **Refreshed in the background:** a copy is fetched again when it is a day
+  old or from another build (each load sends the set; the first load after
+  an update refreshes everything, photos excepted when the file is the
+  same), and on any online visit to the page (`refreshSaved`, from 69b's
+  `keepPage`). A 404 or 410 drops it.
+- **Unsaving drops** the page and its record at once; a photo goes once no
+  saved copy names it (`sweepPhotos`). **A followed rename (68b) moves the
+  copy:** a dropped slug whose recipe has the same `date` as a new saved
+  slug with no copy yet stays until the new slug's copy is kept.
+- **Saved offline:** a recipe saved with the editor out of reach takes its
+  visited copy (`pages-v1`), if there is one, marked to be fetched again
+  online; otherwise it is listed but not kept.
+- **Offline, a saved recipe opens fully.** A navigation that fails is
+  answered with the saved copy first (a visited copy only when the search
+  has its own: `/recipe/x?scale=2`), so 69b's "Saved copy from …" shows. A
+  recipe photo (`/image/uploads/recipe/…`, the routing table's new
+  `photo` kind) is the network's, and the saved one when the network fails;
+  on a page that is itself a kept copy, the saved one at once (no wait on a
+  network that isn't there). A size not kept is answered with the nearest
+  kept size of the same photo (`nearestPhoto`), so a list card or a turned
+  phone gets a picture.
+- **Write controls offline.** `src/pwa/offlineState.ts`: `useOffline()` is
+  true when the browser is offline **or this page is a kept copy** (the
+  registrar's `markKeptCopy`, from the worker's "kept-at") — a phone on
+  mobile data is "online" but can't reach the LAN address. On the recipe
+  page, `OfflineGate` makes Delete, Edit, Copy, Feature and Group, and the
+  ingredients' Add to shopping list, `inert` and dimmed with a one-line
+  reason. ⌘K's Ask is not registered (`PaletteAsk`). Edit with AI lives on
+  the edit page, which is not kept: offline it is the offline page.
+- **`/bookmarks` offline** lists every saved recipe from its stored
+  snapshot (as 68b already did), asks the worker which are kept
+  (`saved-list`), links only those, shows the rest as "Not kept on this
+  device", and says "Offline: N of M saved recipes are kept on this
+  device." The shared page gained a named `SavedRecipesPage({offlineKept})`;
+  the export's default export is unchanged.
+- **Persistent storage:** `navigator.storage.persist()` is asked once, on
+  the first save under a worker (in the click, so a browser that prompts
+  sees a gesture), and the answer recorded in `recipe-storage-persist`
+  (`{at, persisted}`) — never asked again.
+
+**Limits.** The newest 100 saved recipes (by `savedAt`; a bookmark from
+before 68b counts as the oldest). Past that, the oldest are not kept and
+their copies are dropped; `/bookmarks` offline shows them as not kept. A
+copy is about the page's HTML (100–200 KB with its inline data) and one or
+two webp photos (tens to a few hundred KB each), so 100 is in the tens of MB.
+Saved copies are never trimmed by the 60-page limit. On a full disk the
+keeps run newest first, so the newest saved are the ones kept.
+
+**Decisions (Dc).**
+
+- **Dc1** — photo sizes by the device: the screen upright and sideways,
+  not every `srcset` size (the export's 66d keeps all; here a phone would
+  have kept eight files a recipe, 3840 px included).
+- **Dc2** — a saved copy is served before a visited one; a visit refreshes
+  it, so they never drift.
+- **Dc3** — "offline" for the write controls includes "this page is a kept
+  copy", since away from home the browser says online.
+- **Dc4** — the saved set travels in the worker's own queue, after any
+  session word or purge sent before it, a newer set replacing one still
+  waiting; purges stay in 69b's `inTurn`.
+
+**Results.**
+
+- Vitest, `test/editorServiceWorker.test.ts`: the `photo` kind and nothing
+  else; `photoCandidates`, `pickPhotos`, `nearestPhoto`; in the sandbox,
+  keeping a page with its photo at the device's sizes and `/bookmarks`;
+  nothing for a guest or an untold session; offline, the saved page, its
+  photo at any size, a search on it, `/bookmarks`; photos from the network
+  online and from the copy at once on a kept page; unsave dropping page,
+  record and photos; the daily and per-build refresh; a visit refreshing;
+  a rename moving the copy; a 404 dropping it; a save offline taking the
+  visited copy; the 100 limit; a copy past its session neither served nor
+  listed; a purge; a fetch begun before a purge never kept. The page's
+  rules: the saved order, `photoNeeds`, persist asked once.
+- Playwright, `pwa-saved-offline.spec.ts` (production build only): save
+  → page, `/bookmarks` and photo kept and the persist answer recorded →
+  offline the recipe opens with its photo and "Saved copy from", its write
+  controls inert with a reason → `/bookmarks` offline links the kept one
+  and shows the other as not kept → online, unsaving drops the copy.
+
+**Traps.**
+
+- **Photos now pass through the worker.** Every recipe photo request is
+  answered by the worker (network first), not left to the browser as 69b
+  left every file. The network's answer is returned as is; only a failure
+  falls back.
+- **A photo shared by two saved recipes** is kept once and goes only when
+  neither names it.
+- **The saved set is this browser's (D5),** but its copies are one owner
+  session's: signing in again (or as someone else) purges them, and the
+  next load's "saved" fetches them again.
+- **A refresh after each deploy fetches every saved page again** (one at a
+  time; photos only when the file changed): up to 100 page renders on the
+  Pi after an update.
+
+**Roger to confirm.**
+
+- c01 — the newest 100 saved recipes are kept offline; older ones are
+  listed offline as "Not kept on this device". OK, or another number?
+- c02 — photos at this device's two sizes (upright and sideways), not every
+  size; another size offline gets the nearest kept one. OK?
+- c03 — offline (or on a kept copy), the recipe page's Delete, Edit, Copy,
+  Feature, Group and Add to shopping list are dimmed and inert with one line
+  of reason, and ⌘K has no Ask. The bookmark button still works (saving is
+  this device's). OK?
+- c04 — `navigator.storage.persist()` is asked once, on the first save,
+  never again whatever the answer; the answer is recorded but not shown.
+  OK, or show it on `/bookmarks`?
+- c05 — saved copies are refreshed at most daily, after each deploy, and on
+  any visit. OK?
