@@ -12,9 +12,15 @@
 // connection had no lookup of the guard's at all and resolved for itself.
 
 import type { LookupAddress } from "node:dns";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { createSecureServer } from "node:http2";
 import net, { type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import tls from "node:tls";
+import { promisify } from "node:util";
 import {
   afterAll,
   afterEach,
@@ -49,9 +55,44 @@ interface Dial {
 let server: Server;
 let port: number;
 let dials: Dial[];
-/** Each request the fixture server saw: its path and HTTP version. */
-let served: { url: string; httpVersion: string }[];
+/** Each request the fixture server saw: its path. */
+let served: { url: string }[];
 const realConnect = net.connect;
+const realTlsConnect = tls.connect;
+
+/** A throwaway self-signed certificate for `name` (openssl, P-256, one day). */
+async function selfSigned(
+  name: string,
+): Promise<{ key: string; cert: string }> {
+  const dir = await mkdtemp(join(tmpdir(), "guard-tls-"));
+  try {
+    await promisify(execFile)("openssl", [
+      "req",
+      "-x509",
+      "-newkey",
+      "ec",
+      "-pkeyopt",
+      "ec_paramgen_curve:prime256v1",
+      "-nodes",
+      "-keyout",
+      join(dir, "key.pem"),
+      "-out",
+      join(dir, "cert.pem"),
+      "-days",
+      "1",
+      "-subj",
+      `/CN=${name}`,
+      "-addext",
+      `subjectAltName=DNS:${name}`,
+    ]);
+    return {
+      key: await readFile(join(dir, "key.pem"), "utf8"),
+      cert: await readFile(join(dir, "cert.pem"), "utf8"),
+    };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
 
 /** Asks a connection's `lookup` about `name`, as `net` would: an error's code, or the addresses. */
 function ask(lookup: ConnectLookup, name: string): Promise<string[] | string> {
@@ -112,10 +153,7 @@ function spyOnConnect() {
 beforeAll(async () => {
   server = createServer((request, response) => {
     const host = (request.headers.host ?? "").replace(/:\d+$/, "");
-    served.push({
-      url: request.url ?? "",
-      httpVersion: request.httpVersion,
-    });
+    served.push({ url: request.url ?? "" });
     if (request.url === "/start") {
       response.writeHead(302, {
         location: `http://second.example:${port}/end`,
@@ -252,10 +290,9 @@ describe("guardedFetch connects to the checked addresses (47a)", () => {
   /*
    * undici 8 (wave 2c): Node 22's own `fetch` is undici 6, and the hop's
    * `Agent` reaches it through `Dispatcher1Wrapper`. The answer is still
-   * the runtime's `Response`, a request body still goes through, and the
-   * connection is HTTP/1.1 as before.
+   * the runtime's `Response`, and a request body still goes through.
    */
-  it("answers through the runtime's own fetch: its Response, a POST body, HTTP/1.1", async () => {
+  it("answers through the runtime's own fetch: its Response, a POST body", async () => {
     spyOnConnect();
     const response = await guardedFetch(
       `http://post.example:${port}/echo`,
@@ -264,10 +301,76 @@ describe("guardedFetch connects to the checked addresses (47a)", () => {
     );
     expect(response).toBeInstanceOf(Response);
     expect(await response.text()).toBe("POST a body");
-    expect(served).toEqual([{ url: "/echo", httpVersion: "1.1" }]);
+    expect(served.map(({ url }) => url)).toEqual(["/echo"]);
     expect(await dialed()).toEqual([
       { host: "post.example", answered: ["203.0.113.10"] },
     ]);
+  });
+
+  /*
+   * undici 8 (wave 2c) takes HTTP/2 when a TLS server offers it by ALPN;
+   * the guard's `Agent` is `allowH2: false`, as it was on 6. A real TLS
+   * server here offers h2 (shown by a client that asks for it), and the
+   * guard's hop asks for, and gets, HTTP/1.1.
+   */
+  it("stays on HTTP/1.1 against an HTTPS server that offers h2", async () => {
+    const { key, cert } = await selfSigned("h2.example");
+    const h2 = createSecureServer({ key, cert, allowHTTP1: true }, (q, a) =>
+      a.end(`HTTP/${q.httpVersion}`),
+    );
+    await new Promise<void>((done) => h2.listen(0, "127.0.0.1", done));
+    const h2Port = (h2.address() as AddressInfo).port;
+    try {
+      const negotiated = await new Promise<string | false | null>(
+        (done, fail) => {
+          const socket = realTlsConnect(
+            {
+              host: "127.0.0.1",
+              port: h2Port,
+              servername: "h2.example",
+              ALPNProtocols: ["h2", "http/1.1"],
+              ca: cert,
+            },
+            () => {
+              done(socket.alpnProtocol);
+              socket.destroy();
+            },
+          );
+          socket.on("error", fail);
+        },
+      );
+      expect(negotiated).toBe("h2");
+
+      const offered: unknown[] = [];
+      vi.spyOn(tls, "connect").mockImplementation(((
+        options: tls.ConnectionOptions,
+      ) => {
+        record(options as Record<string, unknown>);
+        offered.push(options.ALPNProtocols);
+        return realTlsConnect({
+          ...options,
+          host: "127.0.0.1",
+          lookup: undefined,
+          ca: cert,
+        });
+      }) as unknown as typeof tls.connect);
+      const response = await guardedFetch(
+        `https://h2.example:${h2Port}/`,
+        {},
+        { lookup: async () => ["203.0.113.40"] },
+      );
+      expect(await response.text()).toBe("HTTP/1.1");
+      expect(offered).toEqual([["http/1.1"]]);
+      expect(await dialed()).toEqual([
+        {
+          host: "h2.example",
+          servername: "h2.example",
+          answered: ["203.0.113.40"],
+        },
+      ]);
+    } finally {
+      await new Promise((done) => h2.close(done));
+    }
   });
 
   it("pins an IPv6-only name; connects to IPv4 and IPv6 literals as given, with no lookup", async () => {

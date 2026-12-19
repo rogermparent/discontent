@@ -31,14 +31,24 @@
  * only (`allowH2: false`; undici 8 would otherwise take h2 when a server
  * offers it, and the wrapper forces 1.1 per request anyway), as it was on 6.
  *
- * Loading undici 8 also makes a `Dispatcher1Wrapper` around its own default
- * `Agent` the global `fetch`'s default dispatcher (its `global.js`, by
- * design), so a `fetch` with no `dispatcher` in a process that loaded this
- * goes through undici 8 too — same 300 s header and body timeouts, HTTP/1.1.
+ * **Deep imports, on purpose.** undici 8's entry (`index.js`) loads its
+ * `global.js`, which installs a wrapped undici 8 `Agent` as the global
+ * `fetch`'s default dispatcher (`Symbol.for("undici.globalDispatcher.1")`,
+ * by design) — so every `fetch` with no `dispatcher` in a process that
+ * loaded the guard would leave Node's own. The two classes come from their
+ * own files instead, which never load `global.js`; Node's dispatcher stays
+ * Node's (`test/urlGuardGlobalDispatcher.test.ts`). Deep paths are not
+ * undici's public API, so the version is pinned exactly in `package.json`;
+ * `undiciDeep.d.ts` types them. `import type` from `"undici"` is erased.
  */
+/* Ambient types: a reference reaches every program that compiles this file (both editors). */
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference
+/// <reference path="./undiciDeep.d.ts" />
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { isIP } from "node:net";
-import { Agent, Dispatcher1Wrapper, type Dispatcher } from "undici";
+import type { Dispatcher } from "undici";
+import Agent from "undici/lib/dispatcher/agent.js";
+import Dispatcher1Wrapper from "undici/lib/dispatcher/dispatcher1-wrapper.js";
 import { DEFAULT_LOOKUP_OPTIONS, isBlockedAddress } from "./urlGuard";
 
 /** `net.connect`'s `lookup` option (`dns.lookup`'s shape). */

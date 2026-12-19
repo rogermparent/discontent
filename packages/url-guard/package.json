@@ -16,6 +16,7 @@
     "guardedFetch.ts",
     "pinnedDispatcher.ts",
     "privateHost.ts",
+    "undiciDeep.d.ts",
     "urlGuard.ts",
     "tsconfig.json"
   ],

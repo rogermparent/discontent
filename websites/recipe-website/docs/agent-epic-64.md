@@ -940,7 +940,7 @@ mailto:<you> --env-file <file> [--replace]` makes a pair with `web-push`
   env); queued `/curator` imports run in the editor and do.
 - `web-push` stays 3.x: 4.0 is ESM-only, untyped and a month old; it is in
   `serverExternalPackages` so Next leaves it to Node.
-  - **Since wave 2c (2026-12-19): 4.0.0.** Its source differs from 3.6.7 in
+  - **Since wave 2c (2026-12-19): 4.0.0, pinned exactly.** Its source differs from 3.6.7 in
     module syntax (named exports, no default), `new URL` for `url.parse`,
     `WebPushError` as a class (same `statusCode`, `headers`, `body`,
     `endpoint`) and `https-proxy-agent` 9 loaded eagerly; the payload
@@ -951,7 +951,8 @@ mailto:<you> --env-file <file> [--replace]` makes a pair with `web-push`
     `serverExternalPackages`. `test/webPushPackage.test.ts` runs it
     unmocked against a local server: an aes128gcm payload the device's keys
     decrypt, the VAPID header, TTL and Urgency, a 410/404's error shape, and
-    `pushAgent()` refusing a name that resolves to loopback.
+    `pushAgent()` refusing a name that resolves to loopback (`EPUSHREFUSED`,
+    its DNS step's own code).
 
 **Roger to confirm.**
 

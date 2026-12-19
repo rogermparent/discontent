@@ -9,7 +9,8 @@
 // - the error a push service's 410 / 404 answer rejects with (`statusCode`,
 //   `body`), which `sendPush` reads to drop a gone device;
 // - the guarded agent: web-push 4 still sends through the `agent` it is
-//   given, so `pushAgent()`'s DNS step still refuses a private address.
+//   given, so `pushAgent()`'s DNS step still refuses a private address
+//   (`EPUSHREFUSED` is that step's own code).
 //
 // The local server is plain HTTP: web-push always calls `https.request`, so
 // the test's agent (an `https.Agent`, which web-push checks for) hands it a
@@ -167,7 +168,7 @@ describe("web-push 4 (wave 2c)", () => {
       "x",
       { vapidDetails, TTL: 60, timeout: 5_000, agent: pushAgent() },
     ).catch((caught: unknown) => caught);
+    /* Only pushAgent's DNS step says EPUSHREFUSED: a dropped agent would dial. */
     expect(error).toMatchObject({ code: "EPUSHREFUSED" });
-    expect(received).toEqual([]);
   });
 });

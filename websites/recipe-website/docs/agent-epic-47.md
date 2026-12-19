@@ -148,12 +148,21 @@ orchestrator's and run while the code phases are in review or CI.
     `fetch`) translates the callbacks, so each hop's `Agent` goes out
     wrapped, `allowH2: false`. Re-measured on 22.24: GET, a manual
     redirect, a streamed body after `close()` and a POST all pass, the
-    lookup asked once per hop. Side effect: loading undici 8 makes a
-    wrapped undici 8 `Agent` the global `fetch`'s default dispatcher (6 and
-    7 left Node's alone); same 300 s timeouts, HTTP/1.1.
-    `test/guardedFetchPinning.test.ts` gained a redirect test (the
-    dispatcher never follows one itself; a private target is refused,
-    never dialled) and a runtime-`Response` / POST / HTTP/1.1 test.
+    lookup asked once per hop.
+    - **Imported by path.** undici 8's entry loads its `global.js`, which
+      makes a wrapped undici 8 `Agent` the global `fetch`'s default
+      dispatcher (6 and 7 left Node's alone). So `pinnedDispatcher.ts`
+      imports `undici/lib/dispatcher/agent.js` and
+      `.../dispatcher1-wrapper.js` (typed in `undiciDeep.d.ts`), which never
+      load it, and undici is pinned exactly at 8.14.1 since those paths are
+      not public API. Node's own global dispatcher stays in place:
+      `test/urlGuardGlobalDispatcher.test.ts` checks it in a child process
+      (and fails if the entry is imported instead).
+    - `test/guardedFetchPinning.test.ts` gained a redirect test (the
+      dispatcher never follows one itself; a private target is refused,
+      never dialled), a runtime-`Response` / POST test, and an HTTPS
+      fixture that offers h2 by ALPN (a self-signed certificate from
+      `openssl`): the hop offers only `http/1.1` and is answered over 1.1.
 - **Ga2 — `RECIPE_TEST_DNS` answers the check only.** Playwright's
   stand-in resolver (`*=203.0.113.10`, 46a's Ta1) answers every name with a
   documentation address; pinned, a spec's real image host
