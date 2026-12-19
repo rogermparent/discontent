@@ -9,7 +9,7 @@ import {
  * (`public/sw.js`). Fetched with its styles when a worker installs, and again
  * after signing out or in, so it wears the owner's theme. Served signed out
  * too: it says nothing private. The pages it links are the ones the worker
- * keeps when visited online.
+ * keeps when visited online, by a full load or a soft navigation.
  */
 export const dynamic = "force-dynamic";
 
@@ -34,9 +34,9 @@ export default function OfflinePage() {
           data-testid="offline-page"
         >
           <p>
-            This page isn&apos;t kept on this device. The home page, Saved
-            recipes, the shopping list and the recipes you opened here last are,
-            as they were when you last saw them.
+            This page isn&apos;t kept on this device. The home page, Saved, the
+            shopping list and the recipes you opened recently are, as you last
+            saw them, until you sign out.
           </p>
           <ul className="flex flex-wrap gap-4">
             {KEPT.map(({ href, name }) => (

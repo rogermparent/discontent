@@ -56,20 +56,45 @@ export function canRegister(
 }
 
 /** The caches `public/sw.js` makes, in any version (its `OWN`). */
-export const OWN_CACHE = /^(?:(?:static|pages)-v\d+|shell-.+)$/;
-
-/** Who the last page in this browser was rendered for. */
-export type PageSession = "owner" | "guest";
+export const OWN_CACHE = /^(?:(?:static|pages|meta)-v\d+|shell-.+)$/;
 
 /**
- * Whether the kept copies must go: the page was rendered for someone else
- * than the one before it — signed out (from here, from Settings' "Sign out
- * everywhere" on another device, or a session that ran out) or signed in.
- * Nothing recorded yet is no change: nothing was kept for anyone else.
+ * The pages the worker keeps for offline use — `sw-routes.js`'s
+ * `isKeptPage`, which the unit test holds this to: a soft navigation to one
+ * of them asks the worker to keep it.
+ */
+export function isKeptPath(pathname: string): boolean {
+  return (
+    pathname === "/" ||
+    pathname === "/bookmarks" ||
+    pathname === "/shopping" ||
+    /^\/recipe\/[^/]+\/?$/.test(pathname)
+  );
+}
+
+/** Written before a purge, replaced once the worker says it is done. */
+export const PURGE_PENDING = "pending";
+
+/**
+ * Who a page was rendered for: `guest`, or `owner:<key>` where the key is a
+ * hash of the user's id (the root layout's), so another account is another
+ * session.
+ */
+export function sessionMarker(key: string | undefined): string {
+  return key ? `owner:${key}` : "guest";
+}
+
+/**
+ * Whether the kept copies must go: the page was rendered for another
+ * session than the one before it — signed out (from here, from Settings'
+ * "Sign out everywhere" on another device, or a session that ran out),
+ * signed in, or as someone else — or a purge was started and never
+ * confirmed (`PURGE_PENDING`). Nothing recorded yet is no change: nothing
+ * was kept for anyone else.
  */
 export function sessionChanged(
   before: string | null | undefined,
-  now: PageSession,
+  now: string,
 ): boolean {
-  return (before === "owner" || before === "guest") && before !== now;
+  return before !== null && before !== undefined && before !== now;
 }

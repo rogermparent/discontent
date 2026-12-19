@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { expectHydrated } from "../support/hydration";
-import { fillSignInForm } from "../support/helpers";
+import { fillSignInForm, signIn } from "../support/helpers";
 
 /*
  * 64b (69b): the editor's service worker (`public/sw.js`). Online, every
@@ -82,9 +82,15 @@ async function signedInOnShopping(page: Page) {
     page.getByRole("heading", { name: "Shopping list" }),
   ).toBeVisible();
   await waitForWorker(page);
+  /* The new session's purge is done: it drops any keep begun before it. */
+  await expect.poll(() => sessionMarker(page)).toMatch(/^owner:[0-9a-f]+$/);
 }
 
 const offlinePage = (page: Page) => page.getByTestId("offline-page");
+
+/** The session the page recorded (`recipe-sw-session`). */
+const sessionMarker = (page: Page) =>
+  page.evaluate(() => localStorage.getItem("recipe-sw-session"));
 
 test.describe("The editor's service worker (64b)", () => {
   test.beforeEach(async ({ resetData }) => {
@@ -146,9 +152,14 @@ test.describe("The editor's service worker (64b)", () => {
     try {
       await page.goto("/shopping");
       await expect(page.getByText("saffron threads")).toBeVisible();
+      /* A kept copy says so. */
+      await expect(page.getByTestId("kept-copy")).toContainText(
+        "Saved copy from",
+      );
       await page.goto("/bookmarks");
+      /* `PageHeading` is an h2 on /bookmarks. */
       await expect(
-        page.getByRole("heading", { level: 1, name: "Saved" }),
+        page.getByRole("main").getByRole("heading", { name: "Saved" }),
       ).toBeVisible();
       await page.goto("/");
       await expect(page.getByRole("contentinfo")).toBeVisible();
@@ -189,6 +200,46 @@ test.describe("The editor's service worker (64b)", () => {
     } finally {
       await context.setOffline(false);
     }
+  });
+
+  test("a kept page reached by a link is kept, and loads offline", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/groups");
+    await waitForWorker(page);
+    await signIn(page);
+    /* The purge for the new session is done (it would drop a keep begun
+     * before it). */
+    await expect.poll(() => sessionMarker(page)).toMatch(/^owner:[0-9a-f]+$/);
+    expect(await cached(page, PAGES, "/shopping")).toBeNull();
+
+    const shopping = page.getByRole("link", { name: "Shopping", exact: true });
+    await expectHydrated(shopping.first());
+    await shopping.first().click();
+    await expect(
+      page.getByRole("heading", { name: "Shopping list" }),
+    ).toBeVisible();
+    await expectKept(page, "/shopping");
+
+    await context.setOffline(true);
+    try {
+      await page.goto("/shopping");
+      await expect(
+        page.getByRole("heading", { name: "Shopping list" }),
+      ).toBeVisible();
+      await expect(page.getByTestId("kept-copy")).toContainText(
+        "Saved copy from",
+      );
+    } finally {
+      await context.setOffline(false);
+    }
+    /* Online again: the network's page, no notice. */
+    await page.goto("/shopping");
+    await expect(
+      page.getByRole("heading", { name: "Shopping list" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("kept-copy")).toHaveCount(0);
   });
 
   test("a new build offers New version, and Reload brings its worker", async ({
@@ -250,12 +301,12 @@ test.describe("The editor's service worker (64b)", () => {
         .getByRole("button", { name: "Sign In", exact: true }),
     ).toBeVisible();
 
-    await expect
-      .poll(async () => [
-        await cached(page, PAGES, "/recipe/onion-soup"),
-        await cached(page, PAGES, "/shopping"),
-      ])
-      .toEqual([null, null]);
+    /* The worker confirmed the purge before the page recorded "guest". */
+    await expect.poll(() => sessionMarker(page)).toBe("guest");
+    expect([
+      await cached(page, PAGES, "/recipe/onion-soup"),
+      await cached(page, PAGES, "/shopping"),
+    ]).toEqual([null, null]);
     /* The worker fetched its shell again, signed out. */
     const build = await controllerBuild(page);
     await expect

@@ -5,9 +5,12 @@ import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import {
   canRegister,
+  isKeptPath,
   OWN_CACHE,
+  PURGE_PENDING,
   scriptUrl,
   sessionChanged,
+  sessionMarker,
   shouldRegister,
   workerBuild,
 } from "../websites/recipe-website/editor/src/pwa/serviceWorkerRules";
@@ -210,7 +213,8 @@ function basic(response: Response): Response {
 function loadWorker() {
   const listeners = new Map<string, (event: unknown) => void>();
   const store = fakeCaches();
-  const fetchStub = vi.fn<(input: Request | string) => Promise<Response>>();
+  const fetchStub =
+    vi.fn<(input: Request | string, init?: RequestInit) => Promise<Response>>();
   const self: Record<string, unknown> = {
     location: {
       href: `${ORIGIN}/sw.js?build=b1`,
@@ -224,9 +228,11 @@ function loadWorker() {
   const context = vm.createContext({
     self,
     caches: store.api,
-    fetch: (input: Request | string) => fetchStub(input),
+    fetch: (input: Request | string, init?: RequestInit) =>
+      fetchStub(input, init),
     Request,
     Response,
+    Headers,
     URL,
     console,
     importScripts: (url: string) => {
@@ -240,6 +246,7 @@ function loadWorker() {
   async function request(
     path: string,
     mode = "navigate",
+    clientId = "",
   ): Promise<Response | null> {
     const pending: Promise<unknown>[] = [];
     let answer: Promise<Response> | null = null;
@@ -247,6 +254,7 @@ function loadWorker() {
     Object.defineProperty(req, "mode", { value: mode });
     listeners.get("fetch")!({
       request: req,
+      resultingClientId: clientId,
       respondWith: (p: Promise<Response>) => (answer = p),
       waitUntil: (p: Promise<unknown>) => pending.push(p),
     });
@@ -263,7 +271,35 @@ function loadWorker() {
     await Promise.all(pending);
   }
 
-  return { request, install, fetchStub, stores: store.stores };
+  /** Post a message from the page `sourceId`: the worker's reply, if any. */
+  async function message(
+    data: Record<string, unknown>,
+    sourceId = "page",
+  ): Promise<Record<string, unknown> | undefined> {
+    const pending: Promise<unknown>[] = [];
+    let reply: Record<string, unknown> | undefined;
+    listeners.get("message")!({
+      data,
+      source: { id: sourceId },
+      ports: [{ postMessage: (m: Record<string, unknown>) => (reply = m) }],
+      waitUntil: (p: Promise<unknown>) => pending.push(p),
+    });
+    await Promise.all(pending);
+    return reply;
+  }
+
+  /** A kept page's copy, as stored. */
+  const kept = (path: string) =>
+    store.stores.get("pages-v1")?.get(ORIGIN + path);
+
+  return {
+    request,
+    install,
+    message,
+    kept,
+    fetchStub,
+    stores: store.stores,
+  };
 }
 
 /** The server: each path's page, read when fetched; `null` is no network. */
@@ -404,6 +440,168 @@ describe("sw.js", () => {
   });
 });
 
+describe("sw.js: sessions, purges, soft navigations (69b review)", () => {
+  const HOUR = 60 * 60 * 1000;
+
+  it("stamps each copy with when it was kept and when its session ends", async () => {
+    const worker = loadWorker();
+    serve(worker, { "/offline": "offline", "/shopping": "eggs", "/": "home" });
+    await worker.install();
+    /* Before the page said whose session: a day at most. */
+    await worker.request("/");
+    const unknown = Number(worker.kept("/")!.headers.get("x-kept-until"));
+    expect(unknown - Date.now()).toBeGreaterThan(23 * HOUR);
+    expect(unknown - Date.now()).toBeLessThanOrEqual(24 * HOUR);
+
+    const until = Date.now() + 90 * 24 * HOUR;
+    await worker.message({ type: "session", until });
+    await worker.request("/shopping");
+    const copy = worker.kept("/shopping")!;
+    expect(copy.headers.get("x-kept-until")).toBe(String(until));
+    expect(Number(copy.headers.get("x-kept-at"))).toBeGreaterThan(
+      Date.now() - 5_000,
+    );
+
+    /* Signed out: a guest's page has no session to end. */
+    await worker.message({ type: "session", until: null });
+    await worker.request("/");
+    expect(worker.kept("/")!.headers.get("x-kept-until")).toBeNull();
+  });
+
+  it("never serves a copy past its session's end, and drops it", async () => {
+    const worker = loadWorker();
+    const pages: Record<string, string | null> = {
+      "/offline": "You're offline",
+      "/shopping": "eggs",
+    };
+    serve(worker, pages);
+    await worker.install();
+    await worker.message({ type: "session", until: Date.now() - 1 });
+    await worker.request("/shopping");
+    expect(worker.kept("/shopping")).toBeDefined();
+    pages.offline = null;
+    const answer = await worker.request("/shopping");
+    expect(await answer!.text()).toContain("You're offline");
+    expect(worker.kept("/shopping")).toBeUndefined();
+  });
+
+  it("purge deletes every cache it keeps, records the session and fetches the shell again", async () => {
+    const worker = loadWorker();
+    const pages: Record<string, string | null> = {
+      "/offline": "owner's offline",
+      "/shopping": "eggs",
+      "/_next/static/a.js": "js",
+    };
+    serve(worker, pages);
+    await worker.install();
+    await worker.request("/shopping");
+    await worker.request("/_next/static/a.js", "no-cors");
+    worker.stores.set("someone-elses", new Map());
+
+    pages["/offline"] = "guest's offline";
+    const reply = await worker.message({ type: "purge", until: null });
+    expect(reply).toEqual({ type: "purged" });
+    expect(worker.kept("/shopping")).toBeUndefined();
+    expect(
+      worker.stores.get("static-v1")?.has(`${ORIGIN}/_next/static/a.js`),
+    ).toBeFalsy();
+    expect(worker.stores.has("someone-elses")).toBe(true);
+    const shell = worker.stores.get("shell-b1")!.get(`${ORIGIN}/offline`)!;
+    expect(await shell.text()).toContain("guest's offline");
+    const session = worker.stores.get("meta-v1")!.get(`${ORIGIN}/__session__`)!;
+    expect(await session.json()).toEqual({ until: null });
+  });
+
+  it("a copy whose fetch began before a purge is never put", async () => {
+    const worker = loadWorker();
+    serve(worker, { "/offline": "offline" });
+    await worker.install();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    worker.fetchStub.mockImplementationOnce(async () => {
+      await held;
+      return basic(html("owner's list"));
+    });
+    const navigation = worker.request("/shopping");
+    await worker.message({ type: "purge", until: null });
+    release();
+    await navigation;
+    expect(worker.kept("/shopping")).toBeUndefined();
+  });
+
+  it("keeps a page reached by a soft navigation, fetched as a page", async () => {
+    const worker = loadWorker();
+    serve(worker, { "/offline": "offline", "/shopping": "eggs" });
+    await worker.install();
+    worker.fetchStub.mockClear();
+    await worker.message({ type: "keep", url: "/shopping" });
+    expect(worker.fetchStub).toHaveBeenCalledWith(
+      "/shopping",
+      expect.objectContaining({
+        credentials: "same-origin",
+        redirect: "manual",
+      }),
+    );
+    expect(await worker.kept("/shopping")!.text()).toContain("eggs");
+
+    /* Only the four pages; never another origin. */
+    worker.fetchStub.mockClear();
+    await worker.message({ type: "keep", url: "/groups" });
+    await worker.message({ type: "keep", url: "https://elsewhere.example/" });
+    expect(worker.fetchStub).not.toHaveBeenCalled();
+
+    /* A redirect (signed out) is not kept. */
+    const redirect = new Response(null, { status: 302 });
+    Object.defineProperty(redirect, "type", { value: "opaqueredirect" });
+    worker.fetchStub.mockResolvedValueOnce(redirect);
+    await worker.message({ type: "keep", url: "/recipe/onion-soup" });
+    expect(worker.kept("/recipe/onion-soup")).toBeUndefined();
+  });
+
+  it("drops the copy of a page that is now 404 or 410", async () => {
+    const worker = loadWorker();
+    const pages: Record<string, string | null> = {
+      "/offline": "offline",
+      "/recipe/onion-soup": "Onion Soup",
+      "/recipe/crepes": "Crepes",
+    };
+    serve(worker, pages);
+    await worker.install();
+    await worker.request("/recipe/onion-soup");
+    await worker.request("/recipe/crepes");
+    delete pages["/recipe/onion-soup"];
+    await worker.request("/recipe/onion-soup");
+    expect(worker.kept("/recipe/onion-soup")).toBeUndefined();
+    worker.fetchStub.mockResolvedValueOnce(
+      basic(new Response("Gone", { status: 410 })),
+    );
+    await worker.message({ type: "keep", url: "/recipe/crepes" });
+    expect(worker.kept("/recipe/crepes")).toBeUndefined();
+  });
+
+  it("tells a page it is a kept copy, and when it was kept", async () => {
+    const worker = loadWorker();
+    const pages: Record<string, string | null> = {
+      "/offline": "offline",
+      "/shopping": "eggs",
+    };
+    serve(worker, pages);
+    await worker.install();
+    await worker.request("/shopping", "navigate", "fresh-page");
+    expect(await worker.message({ type: "kept-at" }, "fresh-page")).toEqual({
+      type: "kept-at",
+      keptAt: null,
+    });
+    const keptAt = Number(worker.kept("/shopping")!.headers.get("x-kept-at"));
+    pages.offline = null;
+    await worker.request("/shopping", "navigate", "offline-page");
+    expect(await worker.message({ type: "kept-at" }, "offline-page")).toEqual({
+      type: "kept-at",
+      keptAt,
+    });
+  });
+});
+
 describe("the registrar's rules", () => {
   it("registers on the HTTPS origin, on loopback only when allowed", () => {
     const at = (url: string, secure = true) => {
@@ -444,19 +642,52 @@ describe("the registrar's rules", () => {
   });
 
   it("clears the kept copies when the session changes, not before one is known", () => {
-    expect(sessionChanged(null, "owner")).toBe(false);
-    expect(sessionChanged("owner", "owner")).toBe(false);
-    expect(sessionChanged("owner", "guest")).toBe(true);
-    expect(sessionChanged("guest", "owner")).toBe(true);
-    expect(sessionChanged("something", "guest")).toBe(false);
+    const owner = sessionMarker("a1b2c3");
+    expect(owner).toBe("owner:a1b2c3");
+    expect(sessionMarker(undefined)).toBe("guest");
+    expect(sessionChanged(null, owner)).toBe(false);
+    expect(sessionChanged(owner, owner)).toBe(false);
+    expect(sessionChanged(owner, "guest")).toBe(true);
+    expect(sessionChanged("guest", owner)).toBe(true);
+    /* Another account is another session. */
+    expect(sessionChanged(owner, sessionMarker("d4e5f6"))).toBe(true);
+    /* A purge never confirmed: purge again, whoever this is. */
+    expect(sessionChanged(PURGE_PENDING, owner)).toBe(true);
+    expect(sessionChanged(PURGE_PENDING, "guest")).toBe(true);
   });
 
   it("knows the worker's own caches and no one else's", () => {
-    for (const name of ["static-v1", "pages-v1", "shell-b1", "pages-v2"]) {
+    for (const name of [
+      "static-v1",
+      "pages-v1",
+      "meta-v1",
+      "shell-b1",
+      "pages-v2",
+    ]) {
       expect(OWN_CACHE.test(name), name).toBe(true);
     }
     for (const name of ["saved", "other-v1", "images", "next-data"]) {
       expect(OWN_CACHE.test(name), name).toBe(false);
+    }
+  });
+
+  it("asks to keep the same pages the worker keeps", () => {
+    const { isKeptPage } = loadRoutes() as Routes & {
+      isKeptPage: (path: string) => boolean;
+    };
+    for (const path of [
+      "/",
+      "/bookmarks",
+      "/shopping",
+      "/recipe/onion-soup",
+      "/recipe/onion-soup/",
+      "/recipe/onion-soup/edit",
+      "/recipes",
+      "/groups",
+      "/search",
+      "/login",
+    ]) {
+      expect(isKeptPath(path), path).toBe(isKeptPage(path));
     }
   });
 
