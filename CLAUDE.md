@@ -629,7 +629,7 @@ on commit via lint-staged. A spec that interacts with a server-rendered
 control right after a full page load waits for it to hydrate first —
 `expectHydrated` in `playwright/support/hydration.ts` (40f) — or the click
 is lost, a controlled `<select>` resets, or a form posts natively. CI's Recipe
-suite runs on one shared production build, per-worker state (a PR's whole suite on 4×2 shards, main and `ship` on 6×2, and narrowed runs get about 10 minutes of recorded time per shard), and a PR runs only the specs its changes reach (the
+suite runs on one shared production build, per-worker state (a PR's whole suite on 4×2 shards, main and a PR marked to ship — the `ship` label or a `Ship: ready` body line, read when the run starts — on 6×2, and narrowed runs get about 10 minutes of recorded time per shard), and a PR runs only the specs its changes reach (the
 `full-e2e` label runs all; main always does). The narrowing seams in shared
 code (`ShoppingPage/`, `MakePage/`) are guarded by an import-graph unit test
 (`test/playwrightAffected.test.ts`) that fails when another page starts importing

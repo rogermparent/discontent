@@ -16,8 +16,10 @@ import {
   PR_SHARDS,
   RULES,
   affectedSpecs,
+  prMarks,
   runShards,
   shardCount,
+  shipReady,
 } from "../websites/recipe-website/editor/scripts/playwright-affected.mjs";
 import {
   listSpecFiles,
@@ -339,6 +341,53 @@ describe("shardCount", () => {
     expect(
       runShards({ full: false, specs, reasons: {} }, weights, { pr: true }),
     ).toBe(2);
+  });
+
+  it("reads a Ship: ready line by the ship runner's rule (68 t17)", () => {
+    expect(shipReady("Ship: ready")).toBe(true);
+    expect(
+      shipReady("Why: faster\r\n\r\nShip: ready\r\nShip-Deploy: none"),
+    ).toBe(true);
+    // The runner's `parseShipLines`: any case, spaces around the colon and
+    // at either end.
+    expect(shipReady("  ship :  READY  ")).toBe(true);
+    expect(shipReady("Ship: ready now")).toBe(false);
+    expect(shipReady("Ship-Gate: quick")).toBe(false);
+    expect(shipReady("Don't put `Ship: ready` in this body.")).toBe(false);
+    expect(shipReady("")).toBe(false);
+    expect(shipReady(null)).toBe(false);
+    expect(shipReady(undefined)).toBe(false);
+  });
+
+  it("runs a PR marked to ship on six shards, by label or body line (68 t17)", () => {
+    const label = (...names: string[]) => names.map((name) => ({ name }));
+    const body = "Faster tags.\n\nShip: ready\n";
+    expect(prMarks({ labels: label("ship") })).toEqual({
+      reason: "the PR is labelled ship",
+      pr: false,
+    });
+    expect(prMarks({ labels: [], body })).toEqual({
+      reason: "the PR body says Ship: ready",
+      pr: false,
+    });
+    // The body line wins over `full-e2e`, as the label does.
+    expect(prMarks({ labels: label("full-e2e"), body })?.pr).toBe(false);
+    expect(prMarks({ labels: label("full-e2e"), body: "" })).toEqual({
+      reason: "the PR is labelled full-e2e",
+      pr: true,
+    });
+    expect(prMarks({ labels: label("ship-failed"), body: "Ship: soon" })).toBe(
+      null,
+    );
+    expect(prMarks({})).toBe(null);
+    // As `gh pr view --json labels,body` prints it.
+    const marks = prMarks(
+      JSON.parse(JSON.stringify({ labels: [], body: "x\nShip: ready" })),
+    );
+    expect(marks).not.toBe(null);
+    const whole = { full: true, reason: marks!.reason };
+    expect(runShards(whole, {}, { pr: marks!.pr })).toBe(MAX_SHARDS);
+    expect(runShards(whole, {}, { pr: true })).toBe(PR_SHARDS);
   });
 
   it("splits today's 11–13 min seams over two shards and keeps the curator's on one", () => {

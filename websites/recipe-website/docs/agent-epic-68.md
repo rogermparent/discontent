@@ -43,6 +43,7 @@ Kept as they are (OK on the current behaviour; nothing built): r01 (a future edi
 | 68r   | #77 | `agent/68r-loopback-e2e`    | `aec97b25` | ✅     | The queued-Import end-to-end check back, through a test-mode allowance for `/uploads/` on the server's own origin (r04). |
 | 68t   | #75 | `agent/68t-ci-cheaper`      | `008a81c7` | ✅     | `ceil(recorded / 10 min)` shards for a narrowed run, four shards for a PR's whole suite (t14, t12).                      |
 | 68s   | #78 | `agent/68s-suggest-shared`  | `1453568c` | ✅     | One Suggestions core, one scale rule, and the `/curator` builder's no-model picker (f05, f03, f02).                      |
+| t17   | —   | `claude/68-t17-ship-ready`  | —          | 🟡     | `Ship: ready` in a PR's body gets six shards, as the `ship` label does (t17).                                            |
 | close | —   | `claude/68-close`           | —          | 🟡     | This doc, CLAUDE.md, and cases q and t made proof against a second Christmas plan.                                       |
 
 Merged in the order shown (68b first, 68s last). Each phase had a read-only review and took fixes. CI was the gate; no visual baseline moved in any phase.
@@ -178,6 +179,18 @@ Review round, 14 files, 415 vitest tests, pass (`servingsScale`, `curatorPicker`
 - `/curator?prompt=…&intent=…` hand-offs and `?build=` are ignored without a model (the panel opens on a week).
 - A vitest that touches LMDB needs `// @vitest-environment node` (the first `curatorPicker` run failed 4/6 under jsdom).
 
+## 68 t17 — `Ship: ready` in the body gets six shards
+
+Roger's answer to t17: "yes, 'Ship: ready' in the body also gets six shards".
+
+- **`prMarks({labels, body})`** in `editor/scripts/playwright-affected.mjs` now makes the PR's whole-suite choice the workflow's shell made: the `ship` label or a `Ship: ready` line → the whole suite on `MAX_SHARDS` (six), as main; `full-e2e` → the whole suite on `PR_SHARDS` (four); else `null`, narrowed by the changes. The body line is treated exactly as the label, so it also runs the whole suite on a PR whose changes would narrow.
+- **`shipReady(body)` uses the ship runner's own rule** (`parseShipLines` in its `ship-runner-core.mjs`, which lives outside this repo): a whole line, any case, spaces around the colon and at either end, CRLF or LF (`SHIP_READY`). "Ship: ready now" or a mention inside a sentence doesn't count.
+- **The body is read when the run starts**, as the labels are: the `changes` job's step fetches both with `gh pr view --json labels,body`. The workflow doesn't run on `pull_request` `edited` (and isn't made to: editing a body would restart CI), so adding the line to an open PR, like adding the label, needs a rerun (`gh run rerun <id>`) or a push.
+- **The body never touches the shell's text.** The fetched JSON goes into the `PR_JSON` env var, and the script reads it with `--marks-env PR_JSON`; nothing from the body is interpolated by `${{ }}` or expanded as code. Unreadable or empty JSON (the fetch failed) reads as no marks, as an empty label list did before.
+- `--base` and `--files` are now read only when the run is narrowed, so a marked PR skips the diff.
+
+Gates: `playwrightAffected` unit tests (two new: the runner's line rule, and the label and body each giving six shards); editor typecheck untouched (an `.mjs` script and a test). This PR's own body has no `Ship: ready` line, since the ship runner would merge it on green; its whole suite runs on four.
+
 ## w03 — the curator cases on Claude, after merge
 
 Run on `claude-sonnet-5`, one run each, at main `1453568c`, against a scratch clone of the content at `310a96c8`.
@@ -205,7 +218,7 @@ Each row goes on a confirm page.
 - **s06 (from the w03 run):** whole-day plans still scale yield-less piece dishes (peanut-butter-banana-muffins at 1/8, char siu bao at 2/3 in case w3) because the planner estimates their servings. Should a name or tag like muffins or buns count as pieces?
 - **t15:** a PR's whole suite runs on four shards × two workers: about 9% fewer job-minutes (14% billed) and about a minute more path (all four runs under 10.6). Main and `ship` keep six. OK, or six everywhere?
 - **t16:** the narrowed-run rule is now "no shard over 10 min of recorded time", so a 10–11 min run also takes two shards, not only 11–13. OK?
-- **t17:** the workflow reads the `ship` label for six shards, but not `Ship: ready` in the PR body, which the ship runner also accepts. Such a PR runs its whole suite on four, costing about a minute of path. Should the body line count too?
+- **t17:** the workflow reads the `ship` label for six shards, but not `Ship: ready` in the PR body, which the ship runner also accepts. Such a PR runs its whole suite on four, costing about a minute of path. Should the body line count too? — **Answered "yes, 'Ship: ready' in the body also gets six shards"; built in 68 t17 below.**
 
 (r06, the `/uploads/` narrowing, is recorded and needs no answer.)
 
