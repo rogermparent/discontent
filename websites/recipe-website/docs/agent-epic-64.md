@@ -574,7 +574,9 @@ keeps run newest first, so the newest saved are the ones kept.
   entry (38d): kept, never sent, until Done shopping (that list's alone),
   turning holding off, or signing out. A tick, untick or need not sent
   within a week of being made (`tickAt`, `needAt`) is dropped and named,
-  held or not (39-D3, widened in review); a held tick let go by an offline
+  held or not (39-D3, widened in review), by that list's own page — another
+  list's week-old part is held back from every send (`sendableNow`; an add
+  beside it still goes) until its page names it; a held tick let go by an offline
   Done, or moved over from the old browser key, keeps its time. Adds and
   removals wait for as long as it takes.
   The two old browser keys (`shopping-pending-ticks`,
@@ -598,13 +600,22 @@ keeps run newest first, so the newest saved are the ones kept.
   outbox's sending rules that `sw.js` loads with `importScripts`, so a
   change made offline syncs with the page closed. Every sender — a page, a
   tab, the sign-out dialog, the worker — holds the `recipe-shopping-outbox`
-  Web Lock and reads the outbox afresh inside it (a page going away sends
-  at once, without it).
+  Web Lock and reads the outbox afresh inside it; a page going away sends
+  only if the lock is free (`ifAvailable`; Background Sync is already
+  asked for). The binding below and the sign-out clear take it too.
 - **One account's outbox** (review): every page load writes `meta.session`
   (`bindShoppingSession`, from the registrar and `/shopping`); a page of
   another account clears the outbox and takes it over. The worker replays
   only while `owner` is `session`, and a page or the sign-out dialog only as
   the store's owner — never another account's changes with this cookie.
+  Every outbox call says whose it is (`X-Shopping-Owner`, the
+  `sessionKeyOf` hash); `/api/shopping` answers 409 `owner` from another
+  account's session and changes nothing, and the sender keeps the outbox
+  as if signed out. Without the header (the CLI, MCP, the API) nothing is
+  checked. A store that fell back to memory keeps the owner and session it
+  had, and counts as the page's own. A session's end keeps the outbox and
+  its "couldn't apply" notes for the owner's next sign-in; a page bound to
+  them with changes waiting asks Background Sync to send them.
 - **"Reachable" is a probe, not `navigator.onLine`:** away from home a phone
   on mobile data is online and the LAN editor is still unreachable. The page
   asks 69c's shared `editorReachable()` (`GET /api/version`, the body read,
@@ -650,7 +661,9 @@ keeps run newest first, so the newest saved are the ones kept.
   deletes them from this device. Held ticks are sent too. A session already
   over (a 401) stops trying and offers "Sign in to send", which keeps them
   and goes to sign in; changes the editor couldn't apply are listed, with
-  Sign out, before they are deleted. Only a sign-out
+  Sign out, before they are deleted, and so is a count of week-old changes
+  that won't be sent. Settings' "Sign out everywhere" goes through the same
+  `prepareSignOut` as the footer's. Only a sign-out
   that goes on drops this device's push notifications (69n's
   `forgetPushDevice`, then `signOutAction` on the server); "Stay signed in"
   keeps them. Signing out clears
@@ -715,7 +728,9 @@ keeps run newest first, so the newest saved are the ones kept.
   load created `recipe-shopping` in every browser, and
   `search-cold-load.spec.ts` (a cold load stores nothing) failed. The
   registrar, the purge and sign-out first ask `indexedDB.databases()`
-  (`shoppingDbExists`) and leave a browser that never kept a list alone;
+  (`shoppingDbExists`; where `databases()` is missing, the
+  `recipe-shopping-kept` flag the first open sets) and leave a browser that
+  never kept a list alone;
   `/shopping` binds the database it makes.
 - **The worker replays with whatever cookie the browser has.** An outbox
   left by A, with B signed in since, would be sent as B: hence `owner` and

@@ -98,7 +98,11 @@
         byList.set(entry.list, request);
         out.push(request);
       }
-      request.sent.set(entry.key, { rev: entry.rev, tick: parts.tick });
+      request.sent.set(entry.key, {
+        rev: entry.rev,
+        tick: parts.tick,
+        need: entry.need !== undefined && !entry.remove,
+      });
       if (entry.add !== undefined) {
         request.adds.push({ id: entry.id, text: entry.add });
       }
@@ -119,17 +123,32 @@
   }
 
   /**
-   * The entries a worker may send: none with a tick or need over a week
-   * old — the page drops those and names them (`expireStale`).
+   * What a worker may send (`shoppingOutbox.ts`'s `sendableNow`): each entry
+   * without its tick or need over a week old — the page drops those and
+   * names them (`expireStale`) — so an add beside one still goes.
    */
   function fresh(entries, now) {
     const old = (at, fallback) =>
       now - Math.min(at === undefined ? fallback : at, now) > CHANGE_MAX_AGE_MS;
     const next = new Map();
     for (const [key, entry] of entries) {
-      if (entry.checked !== undefined && old(entry.tickAt, entry.at)) continue;
-      if (entry.need !== undefined && old(entry.needAt, entry.at)) continue;
-      next.set(key, entry);
+      const tick = entry.checked !== undefined && old(entry.tickAt, entry.at);
+      const need = entry.need !== undefined && old(entry.needAt, entry.at);
+      if (!tick && !need) {
+        next.set(key, entry);
+        continue;
+      }
+      const kept = Object.assign({}, entry);
+      if (tick) {
+        delete kept.checked;
+        delete kept.held;
+        delete kept.tickAt;
+      }
+      if (need) {
+        delete kept.need;
+        delete kept.needAt;
+      }
+      if (!isEmpty(kept)) next.set(key, kept);
     }
     return next;
   }
@@ -140,6 +159,9 @@
       return body && Array.isArray(body.items) ? "ok" : "retry";
     }
     if (status === 401 || status === 403) return "signin";
+    if (status === 409 && body && body.error && body.error.code === "owner") {
+      return "owner";
+    }
     if (status >= 500 || [408, 409, 425, 429].indexOf(status) >= 0) {
       return "retry";
     }
@@ -249,9 +271,11 @@
       const kept = Object.assign({}, entry);
       delete kept.add;
       delete kept.sent;
-      delete kept.need;
-      delete kept.needAt;
       delete kept.remove;
+      if (sent.need || entry.remove) {
+        delete kept.need;
+        delete kept.needAt;
+      }
       if (sent.tick) {
         delete kept.checked;
         delete kept.held;
@@ -427,7 +451,11 @@
         try {
           response = await fetcher(apiUrl(request.list), {
             method: method,
-            headers: { "content-type": "application/json" },
+            headers: {
+              "content-type": "application/json",
+              /* Whose outbox: the editor refuses another account's (409). */
+              "x-shopping-owner": owner,
+            },
             credentials: "same-origin",
             body: JSON.stringify(payload),
             signal: timeoutSignal(),
@@ -492,6 +520,7 @@
     }
     if (options.announce) options.announce();
     if (failed === "signin") return "signin";
+    if (failed === "owner") return "owner";
     if (failed) throw new Error("The editor could not take the outbox now");
     return "ok";
   }

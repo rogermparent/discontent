@@ -15,7 +15,6 @@ import Link from "next/link";
 import {
   noteKey,
   noteText,
-  outboxCount,
   type OutboxNote,
 } from "recipe-website-common/util/shoppingOutbox";
 import { OutboxSync } from "recipe-website-common/util/shoppingOutboxSync";
@@ -28,6 +27,7 @@ import {
   subscribeSignOutGuard,
   waitingText,
   type SignOutGuardRequest,
+  splitStale,
   type SignOutSend,
 } from "./shoppingSignOut";
 
@@ -42,6 +42,7 @@ const RETRY_MS = 5_000;
 async function sendOutbox(owner: string): Promise<SignOutSend> {
   let notes: readonly OutboxNote[] = [];
   let signin = false;
+  let dropped = 0;
   const sync = new OutboxSync({
     list: "main",
     store: shoppingStore(),
@@ -52,12 +53,16 @@ async function sendOutbox(owner: string): Promise<SignOutSend> {
     onChange: (snapshot) => {
       notes = snapshot.notes;
       signin = snapshot.status === "signin";
+      /* The main list's week-old changes, dropped by this send. */
+      dropped = snapshot.expired?.length ?? 0;
     },
     announce: announceShoppingChange,
   });
   await sync.refresh();
   await sync.flush({ withHeld: true });
-  return { left: outboxCount(sync.entries()), signin, notes };
+  /* Other lists' week-old ones stay in the outbox, never sent: count them. */
+  const { left, expired } = splitStale(sync.entries());
+  return { left, signin, notes, expired: expired + dropped };
 }
 
 /** Where "Sign in to send" goes: sign in, then back here. */
@@ -81,6 +86,7 @@ export function SignOutGuard({ owner }: { owner: string }) {
   const [trying, setTrying] = useState(false);
   const [signin, setSignin] = useState(false);
   const [notes, setNotes] = useState<readonly OutboxNote[]>([]);
+  const [expired, setExpired] = useState(0);
   const [loginHref, setLoginHref] = useState("/login");
   const pending = useRef<
     | { request: SignOutGuardRequest; answer: (signOut: boolean) => void }
@@ -104,6 +110,7 @@ export function SignOutGuard({ owner }: { owner: string }) {
           setWaiting(request.waiting);
           setSignin(false);
           setNotes([]);
+          setExpired(0);
           setLoginHref(signInHere());
           setOpen(true);
         },
@@ -127,13 +134,14 @@ export function SignOutGuard({ owner }: { owner: string }) {
       setTrying(true);
       const after = await current.request
         .send()
-        .catch(() => ({ left: waiting, signin: false, notes }));
+        .catch(() => ({ left: waiting, signin: false, notes, expired }));
       if (!live) return;
       setTrying(false);
       setWaiting(after.left);
       setSignin(after.signin);
       setNotes(after.notes);
-      if (after.left === 0 && after.notes.length === 0) {
+      setExpired(after.expired);
+      if (after.left === 0 && after.notes.length === 0 && after.expired === 0) {
         finish(true);
         return;
       }
@@ -152,7 +160,7 @@ export function SignOutGuard({ owner }: { owner: string }) {
   const said = trying
     ? "Sending your shopping list's changes to the editor…"
     : waiting === 0
-      ? "Your shopping list's changes reached the editor, but some couldn't be applied. Signing out deletes this note from this device."
+      ? "Your shopping list's changes reached the editor, but not all of them: some couldn't be applied, or were too old to send. Signing out deletes them from this device."
       : signin
         ? `${waitingText(waiting)} reached the editor, and your session has ended, so ${waiting === 1 ? "it" : "they"} can't be sent from here. Sign in to send ${them}; signing out now deletes ${them} from this device.`
         : `${waitingText(waiting)} reached the editor yet. You'll be signed out as soon as ${waiting === 1 ? "it has" : "they have"}; signing out now deletes ${them} from this device.`;
@@ -169,6 +177,13 @@ export function SignOutGuard({ owner }: { owner: string }) {
           <AlertDialogTitle>Shopping list not synced</AlertDialogTitle>
           <AlertDialogDescription>{said}</AlertDialogDescription>
         </AlertDialogHeader>
+        {expired > 0 && (
+          <p data-testid="sign-out-guard-expired" className="text-sm">
+            {expired === 1
+              ? "1 tick or “need” is over a week old and won't be sent."
+              : `${expired} ticks or “needs” are over a week old and won't be sent.`}
+          </p>
+        )}
         {notes.length > 0 && (
           <div data-testid="sign-out-guard-notes" className="text-sm">
             <p className="font-medium">Couldn&apos;t apply:</p>

@@ -23,6 +23,7 @@ import {
 } from "../websites/recipe-website/editor/src/users";
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
 import { addToShopping } from "../websites/recipe-website/editor/controller/curation/shopping";
+import { sessionKeyOf } from "../websites/recipe-website/editor/src/pwa/sessionKey";
 
 const route =
   await import("../websites/recipe-website/editor/src/app/api/shopping/route");
@@ -43,6 +44,7 @@ function call(
   method: "POST" | "PATCH",
   body: unknown,
   token?: string,
+  owner?: string,
 ): Promise<Response> {
   const handler = method === "POST" ? route.POST : route.PATCH;
   return handler(
@@ -51,6 +53,7 @@ function call(
       headers: {
         "content-type": "application/json",
         ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(owner ? { "x-shopping-owner": owner } : {}),
       },
       body: JSON.stringify(body),
     }),
@@ -85,6 +88,47 @@ afterEach(async () => {
   await closeCachedEnvironments();
   vi.unstubAllEnvs();
   await rm(contentDirectory, { recursive: true, force: true });
+});
+
+describe("a device's outbox for another account (69d review)", () => {
+  it("answers 409 owner and changes nothing; the same account's, or no header, goes", async () => {
+    const token = await mint();
+    auth.mockResolvedValue({ user: { id: "user-b", email: EDITOR } });
+    const before = (await subjects()).length;
+    for (const method of ["POST", "PATCH"] as const) {
+      const refused = await call(
+        method,
+        method === "POST" ? { items: ["paper towels"] } : { check: ["x"] },
+        token,
+        sessionKeyOf("user-a"),
+      );
+      expect(refused.status).toBe(409);
+      expect((await refused.json()).error.code).toBe("owner");
+    }
+    expect((await subjects()).length).toBe(before);
+
+    const mine = await call(
+      "POST",
+      { items: ["paper towels"] },
+      token,
+      sessionKeyOf("user-b"),
+    );
+    expect(mine.status).toBe(200);
+    /* The CLI, MCP and the API send no header: nothing is checked. */
+    const plain = await call("POST", { items: ["2 lemons"] }, token);
+    expect(plain.status).toBe(200);
+  });
+
+  it("a header with no session signed in is refused", async () => {
+    const token = await mint();
+    const refused = await call(
+      "POST",
+      { items: ["paper towels"] },
+      token,
+      sessionKeyOf("user-a"),
+    );
+    expect(refused.status).toBe(409);
+  });
 });
 
 describe("POST /api/shopping with a device's ids (64d, D2)", () => {

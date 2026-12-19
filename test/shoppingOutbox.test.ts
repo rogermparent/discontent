@@ -12,6 +12,7 @@ import {
   CHANGE_MAX_AGE_MS,
   expireStale,
   outcomeOf,
+  sendableNow,
   splitAdds,
   markSent,
   mergeNotes,
@@ -395,6 +396,45 @@ describe("held ticks (38d, D4) and a week's limit (39-D3)", () => {
   });
 });
 
+describe("a week-old part beside a fresh one", () => {
+  it("sendableNow holds back only the stale part; settle keeps it for the page to name", () => {
+    /* The eggs: a need at 1000 (stale by `later`), then a tick at 1001. */
+    const entries = make([
+      [{ kind: "need", ids: ["eggs"] }],
+      [{ kind: "add", id: "01new", text: "paper towels" }],
+    ]);
+    const later = 1000 + CHANGE_MAX_AGE_MS + 500;
+    const ticked = make([[{ kind: "check", ids: ["eggs"] }]], entries, later);
+    const sendable = sendableNow(ticked, later + 1);
+    /* The paper towels' add (1001) is no tick or need: it never ages. */
+    const [request] = requestsFor(sendable);
+    expect(request.adds).toEqual([{ id: "01new", text: "paper towels" }]);
+    expect(patchBody(request)).toEqual({ check: ["eggs"] });
+    const { entries: after } = settle(ticked, request, {}, later + 2);
+    /* The stale need was never sent: it stays, for expireStale to name. */
+    expect([...after.values()]).toMatchObject([{ id: "eggs", need: true }]);
+    expect(expireStale(after, later + 3).expired).toEqual([
+      { list: "main", id: "eggs", what: "need" },
+    ]);
+  });
+
+  it("expireStale with a list leaves another list's for its own page", () => {
+    const entries = make([
+      [{ kind: "check", ids: ["eggs"] }],
+      [{ kind: "check", ids: ["milk"] }, "01list"],
+    ]);
+    const later = 1001 + CHANGE_MAX_AGE_MS + 1;
+    const { entries: kept, expired } = expireStale(
+      entries,
+      later,
+      undefined,
+      "main",
+    );
+    expect(expired).toEqual([{ list: "main", id: "eggs", what: "tick" }]);
+    expect([...kept.values()]).toMatchObject([{ list: "01list", id: "milk" }]);
+  });
+});
+
 describe("answers", () => {
   it("outcomeOf: the list is done; signed out; tried again; refused", () => {
     expect(outcomeOf(200, { items: [] })).toBe("ok");
@@ -573,13 +613,16 @@ describe("sw-shopping.js gives the page's answers", () => {
     const [request] = requestsFor(entries);
     expect(plain(sw.splitAdds(request))).toEqual(plain(splitAdds(request)));
     /* A week on from 1001: the eggs' tick (1001) and the milk's (1002) are
-     * stale — those entries wait for the page; what expireStale keeps of
-     * the rest goes. */
+     * stale — those parts wait for the page; the rest of each entry goes. */
     const later = 1002 + CHANGE_MAX_AGE_MS + 1;
-    const sent = [...sw.fresh(entries, later).keys()];
-    const stale = new Set(
-      expireStale(entries, later).expired.map((c) => outboxKey(c.list, c.id)),
+    expect(plain(sw.fresh(entries, later))).toEqual(
+      plain(sendableNow(entries, later)),
     );
-    expect(sent).toEqual([...entries.keys()].filter((key) => !stale.has(key)));
+    expect(plain(sw.requestsFor(sw.fresh(entries, later), false))).toEqual(
+      plain(requestsFor(sendableNow(entries, later))),
+    );
+    expect(sw.outcomeOf(409, { error: { code: "owner" } })).toBe("owner");
+    expect(outcomeOf(409, { error: { code: "owner" } })).toBe("owner");
+    expect(outcomeOf(409, { error: { code: "busy" } })).toBe("retry");
   });
 });

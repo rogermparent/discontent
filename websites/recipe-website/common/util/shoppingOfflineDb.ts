@@ -59,7 +59,11 @@ export interface ShoppingOfflineStore {
   writeOwner(owner: string): Promise<void>;
   readSession(): Promise<string | undefined>;
   writeSession(session: string): Promise<void>;
-  /** Everything (`outbox: true`), or the lists and notes but the outbox. */
+  /**
+   * Everything (`outbox: true`: a sign-out that chose to, or another
+   * account's), or only the kept lists — the outbox and its notes are the
+   * owner's, kept for their next sign-in (69d review).
+   */
   clear(options: { outbox: boolean }): Promise<void>;
 }
 
@@ -103,8 +107,8 @@ export function memoryShoppingStore(): ShoppingOfflineStore {
         outbox = new Map();
         owner = undefined;
         session = undefined;
+        notes = [];
       }
-      notes = [];
       lists.clear();
     },
   };
@@ -252,14 +256,12 @@ export function idbShoppingStore(
       await done(tx);
     },
     clear: async ({ outbox }) => {
-      const names = outbox ? ["outbox", "lists", "meta"] : ["lists", "meta"];
+      const names = outbox ? ["outbox", "lists", "meta"] : ["lists"];
       const tx = (await database()).transaction(names, "readwrite");
       tx.objectStore("lists").clear();
       if (outbox) {
         tx.objectStore("outbox").clear();
         tx.objectStore("meta").clear();
-      } else {
-        tx.objectStore("meta").delete("notes");
       }
       await done(tx);
     },
@@ -268,10 +270,22 @@ export function idbShoppingStore(
 
 /**
  * Wraps `store` so the first failure (IndexedDB refused, quota) moves every
- * later call to a store in memory, seeded with nothing: the page goes on.
+ * later call to a store in memory: the page goes on. The memory store starts
+ * with the owner and session last read or written (69d review), so a page
+ * bound before the failure still sends.
  */
-function withFallback(store: ShoppingOfflineStore): ShoppingOfflineStore {
+export function withMemoryFallback(
+  store: ShoppingOfflineStore,
+): ShoppingOfflineStore {
   let current = store;
+  let owner: string | undefined;
+  let session: string | undefined;
+  const fallBack = async () => {
+    const memory = memoryShoppingStore();
+    if (owner !== undefined) await memory.writeOwner(owner);
+    if (session !== undefined) await memory.writeSession(session);
+    current = memory;
+  };
   const fall =
     <A extends unknown[], R>(
       pick: (s: ShoppingOfflineStore) => (...args: A) => Promise<R>,
@@ -281,9 +295,19 @@ function withFallback(store: ShoppingOfflineStore): ShoppingOfflineStore {
         return await pick(current)(...args);
       } catch (error) {
         if (!current.persistent) throw error;
-        current = memoryShoppingStore();
+        await fallBack();
         return pick(current)(...args);
       }
+    };
+  const remember =
+    <A extends unknown[], R>(
+      call: (...args: A) => Promise<R>,
+      seen: (args: A, result: R) => void,
+    ) =>
+    async (...args: A): Promise<R> => {
+      const result = await call(...args);
+      seen(args, result);
+      return result;
     };
   return {
     get persistent() {
@@ -298,11 +322,36 @@ function withFallback(store: ShoppingOfflineStore): ShoppingOfflineStore {
       (s) => s.readSnapshot,
     ) as ShoppingOfflineStore["readSnapshot"],
     writeSnapshot: fall((s) => s.writeSnapshot),
-    readOwner: fall((s) => s.readOwner),
-    writeOwner: fall((s) => s.writeOwner),
-    readSession: fall((s) => s.readSession),
-    writeSession: fall((s) => s.writeSession),
-    clear: fall((s) => s.clear),
+    readOwner: remember(
+      fall((s) => s.readOwner),
+      (_args, value) => {
+        owner = value;
+      },
+    ),
+    writeOwner: remember(
+      fall((s) => s.writeOwner),
+      ([value]) => {
+        owner = value;
+      },
+    ),
+    readSession: remember(
+      fall((s) => s.readSession),
+      (_args, value) => {
+        session = value;
+      },
+    ),
+    writeSession: remember(
+      fall((s) => s.writeSession),
+      ([value]) => {
+        session = value;
+      },
+    ),
+    clear: remember(
+      fall((s) => s.clear),
+      ([options]) => {
+        if (options.outbox) owner = session = undefined;
+      },
+    ),
   };
 }
 
@@ -317,30 +366,79 @@ export async function bindShoppingSession(
   store: ShoppingOfflineStore,
   key: string | null | undefined,
 ): Promise<void> {
-  try {
-    if (key) {
-      const owner = await store.readOwner();
-      if (owner !== undefined && owner !== key) {
-        await store.clear({ outbox: true });
+  /* Under the senders' lock: never mid-send of the outbox it may drop. */
+  await withOutboxLock(async () => {
+    try {
+      if (key) {
+        const owner = await store.readOwner();
+        if (owner !== undefined && owner !== key) {
+          await store.clear({ outbox: true });
+        }
+        if (owner !== key) await store.writeOwner(key);
       }
-      if (owner !== key) await store.writeOwner(key);
+      await store.writeSession(key || GUEST_SESSION);
+    } catch {
+      /* The store failed: nothing is kept to send anyway. */
     }
-    await store.writeSession(key || GUEST_SESSION);
+  });
+}
+
+/**
+ * `run` holding the outbox's lock (Web Locks: one sender at a time across
+ * this browser's tabs and its worker); without Web Locks, as it is. With
+ * `ifAvailable`, `undefined` at once when another holds it.
+ */
+export function withOutboxLock<T>(
+  run: () => Promise<T>,
+  { ifAvailable = false }: { ifAvailable?: boolean } = {},
+): Promise<T | undefined> {
+  const locks =
+    typeof navigator === "undefined"
+      ? undefined
+      : (navigator as Navigator & { locks?: LockManager }).locks;
+  if (!locks) return run();
+  if (!ifAvailable) {
+    return locks.request(SHOPPING_OUTBOX_LOCK, run) as Promise<T>;
+  }
+  return locks.request(SHOPPING_OUTBOX_LOCK, { ifAvailable: true }, (lock) =>
+    lock ? run() : undefined,
+  ) as Promise<T | undefined>;
+}
+
+/**
+ * Set once this browser has opened the shopping database: the answer to
+ * "was a list ever kept here?" where `indexedDB.databases()` is missing.
+ */
+export const SHOPPING_KEPT_FLAG = "recipe-shopping-kept";
+
+function markKept(): void {
+  try {
+    if (localStorage.getItem(SHOPPING_KEPT_FLAG) !== "1") {
+      localStorage.setItem(SHOPPING_KEPT_FLAG, "1");
+    }
   } catch {
-    /* The store failed: nothing is kept to send anyway. */
+    /* No storage: `databases()` answers where it can. */
   }
 }
 
 /**
  * Whether this browser has the shopping database already — without opening
  * it, which would create it: a page that never kept a list stores nothing
- * (`search-cold-load.spec.ts`). Unknown (no `indexedDB.databases()`): no.
+ * (`search-cold-load.spec.ts`). Without `indexedDB.databases()`, the flag
+ * the first open set.
  */
 export async function shoppingDbExists(): Promise<boolean> {
   try {
-    if (typeof indexedDB === "undefined" || !indexedDB.databases) return false;
-    const names = await indexedDB.databases();
-    return names.some((db) => db.name === SHOPPING_DB);
+    if (typeof indexedDB === "undefined") return false;
+    if (indexedDB.databases) {
+      const names = await indexedDB.databases();
+      return names.some((db) => db.name === SHOPPING_DB);
+    }
+  } catch {
+    /* Refused: the flag says. */
+  }
+  try {
+    return localStorage.getItem(SHOPPING_KEPT_FLAG) === "1";
   } catch {
     return false;
   }
@@ -349,12 +447,22 @@ export async function shoppingDbExists(): Promise<boolean> {
 /**
  * The registrar's per-load binding (`bindShoppingSession`), only where a
  * list was ever kept: with no database there is no outbox to guard, and
- * `/shopping` binds the one it makes.
+ * `/shopping` binds the one it makes. Bound to the outbox's own account
+ * with changes waiting, it asks the worker to send them.
  */
 export async function bindKeptShoppingSession(
   key: string | null | undefined,
 ): Promise<void> {
-  if (await shoppingDbExists()) await bindShoppingSession(shoppingStore(), key);
+  if (!(await shoppingDbExists())) return;
+  const store = shoppingStore();
+  await bindShoppingSession(store, key);
+  try {
+    if ((await ownerSignedIn(store)) && (await store.readOutbox()).size > 0) {
+      await requestShoppingSync();
+    }
+  } catch {
+    /* The page's own replay sends it when `/shopping` is open. */
+  }
 }
 
 /** Whether the outbox may be sent now: its owner is who's signed in. */
@@ -380,7 +488,14 @@ export function shoppingStore(): ShoppingOfflineStore {
   const factory =
     typeof indexedDB === "undefined" ? undefined : (indexedDB as IDBFactory);
   shared = factory
-    ? withFallback(idbShoppingStore(() => openShoppingDb(factory)))
+    ? withMemoryFallback(
+        idbShoppingStore(() =>
+          openShoppingDb(factory).then((db) => {
+            markKept();
+            return db;
+          }),
+        ),
+      )
     : memoryShoppingStore();
   return shared;
 }

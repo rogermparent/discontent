@@ -3,8 +3,14 @@
 import {
   shoppingDbExists,
   shoppingStore,
+  withOutboxLock,
 } from "recipe-website-common/util/shoppingOfflineDb";
-import type { OutboxNote } from "recipe-website-common/util/shoppingOutbox";
+import {
+  expireStale,
+  outboxCount,
+  type OutboxEntry,
+  type OutboxNote,
+} from "recipe-website-common/util/shoppingOutbox";
 
 /*
  * 64d (D8): signing out with shopping-list changes this device has not
@@ -32,6 +38,17 @@ export interface SignOutSend {
   signin: boolean;
   /** Changes the editor couldn't apply (D3), not yet seen. */
   notes: readonly OutboxNote[];
+  /** Ticks and needs over a week old: never sent, deleted by signing out. */
+  expired: number;
+}
+
+/** What of `entries` can still be sent, and how many changes are too old. */
+export function splitStale(
+  entries: Map<string, OutboxEntry>,
+  now = Date.now(),
+): { left: number; expired: number } {
+  const { entries: fresh, expired } = expireStale(entries, now);
+  return { left: outboxCount(fresh), expired: expired.length };
 }
 
 /** What the dialog is asked: how many wait, and a try at sending them. */
@@ -74,7 +91,7 @@ async function waitingNow(): Promise<SignOutSend> {
     store.readOutbox(),
     store.readNotes(),
   ]);
-  return { left: outbox.size, signin: false, notes };
+  return { ...splitStale(outbox), signin: false, notes };
 }
 
 /** "3 changes to your shopping list haven't". */
@@ -92,13 +109,13 @@ export function waitingText(n: number): string {
 export async function settleShoppingBeforeSignOut(): Promise<boolean> {
   /* No list ever kept here: nothing to send or clear (and none made). */
   if (!(await shoppingDbExists())) return true;
-  let now: SignOutSend = { left: 0, signin: false, notes: [] };
+  let now: SignOutSend = { left: 0, signin: false, notes: [], expired: 0 };
   try {
     now = await waitingNow();
   } catch {
     /* No store: nothing kept to lose. */
   }
-  if (now.left > 0 || now.notes.length > 0) {
+  if (now.left > 0 || now.notes.length > 0 || now.expired > 0) {
     /* No dialog mounted (a page that hydrated without it): nothing sends. */
     const send = sender ?? waitingNow;
     const request: SignOutGuardRequest = { waiting: now.left, send };
@@ -111,11 +128,13 @@ export async function settleShoppingBeforeSignOut(): Promise<boolean> {
         .catch(() => now)
         .then((after) =>
           resolve(
-            (after.left === 0 && after.notes.length === 0) ||
+            (after.left === 0 &&
+              after.notes.length === 0 &&
+              after.expired === 0) ||
               window.confirm(
                 after.left > 0
                   ? `${waitingText(after.left)} reached the editor. Signing out deletes ${after.left === 1 ? "it" : "them"} from this device. Sign out anyway?`
-                  : `${after.notes.length === 1 ? "A change" : `${after.notes.length} changes`} to your shopping list couldn't be applied. Sign out anyway?`,
+                  : `${after.notes.length + after.expired === 1 ? "A change" : `${after.notes.length + after.expired} changes`} to your shopping list couldn't be applied or ${after.notes.length + after.expired === 1 ? "is" : "are"} over a week old. Sign out anyway?`,
               ),
           ),
         );
@@ -123,7 +142,8 @@ export async function settleShoppingBeforeSignOut(): Promise<boolean> {
     if (!go) return false;
   }
   try {
-    await shoppingStore().clear({ outbox: true });
+    /* Under the senders' lock: never under a send in flight. */
+    await withOutboxLock(() => shoppingStore().clear({ outbox: true }));
   } catch {
     /* Signing out goes on; the next owner's page drops another's outbox. */
   }

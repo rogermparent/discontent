@@ -45,6 +45,8 @@ import {
   CALL_TIMEOUT_MS,
   expireStale,
   markSent,
+  sendableNow,
+  SHOPPING_OWNER_HEADER,
   outboxKey,
   outcomeOf,
   patchBody,
@@ -63,10 +65,7 @@ import {
   type SendOutcome,
   type WithHeld,
 } from "./shoppingOutbox";
-import {
-  SHOPPING_OUTBOX_LOCK,
-  type ShoppingOfflineStore,
-} from "./shoppingOfflineDb";
+import { withOutboxLock, type ShoppingOfflineStore } from "./shoppingOfflineDb";
 
 /** While the editor is unreachable and the page shown, ask again this often. */
 export const REPROBE_MS = 45_000;
@@ -77,20 +76,6 @@ export function callTimeout(): AbortSignal | undefined {
     typeof AbortSignal.timeout === "function"
     ? AbortSignal.timeout(CALL_TIMEOUT_MS)
     : undefined;
-}
-
-/**
- * `run` holding the outbox's lock (Web Locks: one sender at a time across
- * this browser's tabs and its worker); without Web Locks, as it is.
- */
-export function withOutboxLock<T>(run: () => Promise<T>): Promise<T> {
-  const locks =
-    typeof navigator === "undefined"
-      ? undefined
-      : (navigator as Navigator & { locks?: LockManager }).locks;
-  return locks
-    ? (locks.request(SHOPPING_OUTBOX_LOCK, run) as Promise<T>)
-    : run();
 }
 
 function pageShown(): boolean {
@@ -265,15 +250,19 @@ export class OutboxSync {
   /** Ticks and needs over a week old dropped, and named if this list's. */
   private async expire(): Promise<void> {
     const now = this.now();
-    const { expired } = expireStale(this.entries(), now);
+    const list = this.options.list;
+    /* This list's alone: another list's are named by its own page. */
+    const { expired } = expireStale(this.entries(), now, undefined, list);
     if (expired.length === 0) return;
-    const mine = expired.filter((change) => change.list === this.options.list);
+    const mine = expired;
     const seen = new Set(this.expired.map((c) => `${c.id}\n${c.what}`));
     this.expired = [
       ...this.expired,
       ...mine.filter((c) => !seen.has(`${c.id}\n${c.what}`)),
     ];
-    await this.mutate((entries) => expireStale(entries, now).entries);
+    await this.mutate(
+      (entries) => expireStale(entries, now, undefined, list).entries,
+    );
   }
 
   /** The page is going away: what waits is in the store; send it now. */
@@ -543,9 +532,12 @@ export class OutboxSync {
           return { failure: "signin" as Outcome, message: undefined };
         }
         /* Afresh, inside the lock: another sender may have settled some. */
-        if (!keepalive) await this.reread();
+        await this.reread();
         await this.expire();
-        const requests = requestsFor(this.entries(), { withHeld });
+        /* Another list's week-old changes wait for its page to name them. */
+        const requests = requestsFor(sendableNow(this.entries(), this.now()), {
+          withHeld,
+        });
         /* The page's list first: what the person is looking at. */
         requests.sort(
           (a, b) =>
@@ -561,13 +553,13 @@ export class OutboxSync {
         return { failure: undefined, message: undefined };
       };
       /*
-       * A page going away (`keepalive`) sends at once: a lock or a read
-       * first could outlast the page. A send twice is harmless — adds carry
-       * their ids (D2), and a PATCH says the end state.
+       * A page going away (`keepalive`) can't wait for the lock: if another
+       * sender holds it, that one sends, and Background Sync is already
+       * asked for (69d review).
        */
-      ({ failure, message } = keepalive
-        ? await send()
-        : await withOutboxLock(send));
+      ({ failure, message } = (await withOutboxLock(send, {
+        ifAvailable: keepalive,
+      })) ?? { failure: undefined, message: undefined });
     } finally {
       this.sending = false;
     }
@@ -589,6 +581,8 @@ export class OutboxSync {
   private async ownerMatches(): Promise<boolean> {
     const owner = this.options.owner;
     if (owner === undefined) return true;
+    /* In memory (no IndexedDB, or it failed): only this page wrote it. */
+    if (!this.options.store.persistent) return true;
     try {
       return (await this.options.store.readOwner()) === owner;
     } catch {
@@ -618,7 +612,13 @@ export class OutboxSync {
       try {
         response = await this.options.fetch(url, {
           method,
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            /* Whose outbox: the editor refuses another account's (409). */
+            ...(this.options.owner
+              ? { [SHOPPING_OWNER_HEADER]: this.options.owner }
+              : {}),
+          },
           credentials: "same-origin",
           body: JSON.stringify(payload),
           keepalive,
@@ -646,6 +646,9 @@ export class OutboxSync {
         };
       }
       if (outcome === "signin") return { outcome, message: said };
+      /* Another account's session (409 `owner`): kept, not sent, as signed
+       * out — the owner's next sign-in sends it. */
+      if (outcome === "owner") return { outcome: "signin", message: said };
       return {
         outcome: "refused",
         message: said ?? `Refused (${response.status})`,

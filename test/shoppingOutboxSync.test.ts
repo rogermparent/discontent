@@ -104,6 +104,49 @@ function setup({
   return { sync, server, store, items, last, background };
 }
 
+/** A store in memory that says it is IndexedDB (owner checks apply). */
+function persistentMemory(): ShoppingOfflineStore {
+  return { ...memoryShoppingStore(), persistent: true };
+}
+
+/** Web Locks, one holder at a time, with `ifAvailable`. */
+function fakeLocks() {
+  const held = new Set<string>();
+  const waiting = new Map<string, (() => void)[]>();
+  const taken: string[] = [];
+  const free = (name: string) => {
+    held.delete(name);
+    waiting.get(name)?.shift()?.();
+  };
+  return {
+    taken,
+    async request(
+      name: string,
+      a: unknown,
+      b?: (lock: unknown) => Promise<unknown>,
+    ): Promise<unknown> {
+      const fn = (typeof a === "function" ? a : b) as (
+        lock: unknown,
+      ) => Promise<unknown>;
+      const ifAvailable =
+        typeof a === "object" && (a as { ifAvailable?: boolean }).ifAvailable;
+      if (held.has(name)) {
+        if (ifAvailable) return fn(null);
+        await new Promise<void>((resolve) =>
+          waiting.set(name, [...(waiting.get(name) ?? []), resolve]),
+        );
+      }
+      held.add(name);
+      taken.push(name);
+      try {
+        return await fn({ name });
+      } finally {
+        free(name);
+      }
+    },
+  };
+}
+
 /** Let timers and resolved promises run. */
 const run = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
@@ -424,7 +467,7 @@ describe("OutboxSync", () => {
   });
 
   it("sends nothing while the store is another account's", async () => {
-    const store = memoryShoppingStore();
+    const store = persistentMemory();
     await store.writeOwner("someone-else");
     const { sync, server, last } = setup({ store, owner: "me" });
     await sync.attach();
@@ -440,6 +483,90 @@ describe("OutboxSync", () => {
     await run(0);
     expect(mine.server.writes()).toHaveLength(1);
     expect((await store.readOutbox()).size).toBe(0);
+  });
+
+  it("an editor that says the outbox is another account's (409 owner) keeps it all, unsent", async () => {
+    const server = fakeServer();
+    server.answer(() =>
+      Response.json(
+        { error: { code: "owner", message: "another account" } },
+        { status: 409 },
+      ),
+    );
+    const store = persistentMemory();
+    await store.writeOwner("me");
+    const { sync, last } = setup({ server, store, owner: "me" });
+    await sync.attach();
+    sync.change({ kind: "add", id: "01new", text: "paper towels" }, label);
+    await run(60_000);
+    /* Once, then no retrying: only a sign-in sends it. */
+    expect(server.writes()).toHaveLength(1);
+    expect(last().status).toBe("signin");
+    expect(last().notes).toEqual([]);
+    expect((await store.readOutbox()).size).toBe(1);
+  });
+
+  it("names this list's week-old changes, and leaves another list's for its page, unsent", async () => {
+    let now = 1_000_000;
+    const store = memoryShoppingStore();
+    const offline = fakeServer();
+    offline.answer(() => "offline");
+    const other = setup({
+      store,
+      server: offline,
+      list: "01list",
+      now: () => now,
+    });
+    await other.sync.attach();
+    other.sync.tick(["milk"], true, label);
+    await run(FLUSH_DELAY_MS);
+    other.sync.detach();
+    const main = setup({ store, server: offline, now: () => now });
+    await main.sync.attach();
+    main.sync.tick(["eggs"], true, label);
+    await run(FLUSH_DELAY_MS);
+    main.sync.detach();
+
+    now += HELD_MAX_AGE_MS + 1;
+    const again = setup({ store, now: () => now });
+    await again.sync.attach();
+    expect(again.last().expired).toEqual([
+      { list: "main", id: "eggs", what: "tick" },
+    ]);
+    await again.sync.flush({ withHeld: true });
+    /* The 01list tick is neither sent nor dropped here. */
+    expect(again.server.writes()).toEqual([]);
+    expect([...(await store.readOutbox()).values()]).toMatchObject([
+      { list: "01list", id: "milk", checked: true },
+    ]);
+  });
+
+  it("a page going away doesn't wait for the lock another sender holds", async () => {
+    const locks = fakeLocks();
+    Object.defineProperty(navigator, "locks", {
+      value: locks,
+      configurable: true,
+    });
+    try {
+      const { sync, server } = setup();
+      await sync.attach();
+      sync.tick(["eggs"], true, label);
+      let release!: () => void;
+      void locks.request(
+        "recipe-shopping-outbox",
+        () => new Promise<void>((resolve) => (release = resolve)),
+      );
+      sync.detach();
+      await run(0);
+      expect(server.writes()).toEqual([]);
+      release();
+      /* Unheld, the next send goes, inside the lock. */
+      await sync.flush();
+      expect(server.writes()).toHaveLength(1);
+      expect(locks.taken).toContain("recipe-shopping-outbox");
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
   });
 
   it("a refused POST drops the adds alone, named; the other changes still go", async () => {

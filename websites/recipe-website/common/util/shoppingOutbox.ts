@@ -102,8 +102,11 @@ export interface OutboxRequest {
     unneed: string[];
     remove: string[];
   };
-  /** Key → the rev sent and whether its tick went (a held one does not). */
-  sent: Map<string, { rev: number; tick: boolean }>;
+  /**
+   * Key → the rev sent, whether its tick went (a held one does not) and
+   * whether its need went (a week-old one does not, `sendableNow`).
+   */
+  sent: Map<string, { rev: number; tick: boolean; need: boolean }>;
 }
 
 /** What the server answered a request. */
@@ -355,7 +358,11 @@ export function requestsFor(
       byList.set(entry.list, request);
       out.push(request);
     }
-    request.sent.set(entry.key, { rev: entry.rev, tick: parts.tick });
+    request.sent.set(entry.key, {
+      rev: entry.rev,
+      tick: parts.tick,
+      need: entry.need !== undefined && !entry.remove,
+    });
     if (entry.add !== undefined) {
       request.adds.push({ id: entry.id, text: entry.add });
     }
@@ -375,8 +382,51 @@ export function requestsFor(
   return out;
 }
 
+/**
+ * The header every outbox call carries (69d review): whose outbox this is
+ * (`sessionKeyOf`). The editor refuses it, 409 `owner`, from another
+ * account's session; without it (the CLI, MCP, the API) nothing is checked.
+ */
+export const SHOPPING_OWNER_HEADER = "x-shopping-owner";
+
+/**
+ * What a sender may send now: each entry without its tick or need over a
+ * week old — those wait for their list's page to drop and name them
+ * (`expireStale`) — so an add or a fresh change beside one still goes.
+ */
+export function sendableNow(
+  entries: OutboxEntries,
+  now: number,
+  maxAgeMs = CHANGE_MAX_AGE_MS,
+): Map<string, OutboxEntry> {
+  const old = (at: number | undefined, fallback: number) =>
+    now - Math.min(at ?? fallback, now) > maxAgeMs;
+  const next = new Map<string, OutboxEntry>();
+  for (const [key, entry] of entries) {
+    const tick = entry.checked !== undefined && old(entry.tickAt, entry.at);
+    const need = entry.need !== undefined && old(entry.needAt, entry.at);
+    if (!tick && !need) {
+      next.set(key, entry);
+      continue;
+    }
+    const kept: OutboxEntry = { ...entry };
+    if (tick) {
+      delete kept.checked;
+      delete kept.held;
+      delete kept.tickAt;
+    }
+    if (need) {
+      delete kept.need;
+      delete kept.needAt;
+    }
+    if (!empty(kept)) next.set(key, kept);
+  }
+  return next;
+}
+
 /** How one call came back. */
-export type SendOutcome = "ok" | "offline" | "retry" | "signin" | "refused";
+export type SendOutcome =
+  "ok" | "offline" | "retry" | "signin" | "owner" | "refused";
 
 /**
  * An answer, sorted (69d review): a 200 with the list is done; 401/403 is
@@ -390,6 +440,12 @@ export function outcomeOf(status: number, body: unknown): SendOutcome {
     return Array.isArray(items) ? "ok" : "retry";
   }
   if (status === 401 || status === 403) return "signin";
+  if (
+    status === 409 &&
+    (body as { error?: { code?: unknown } } | null)?.error?.code === "owner"
+  ) {
+    return "owner";
+  }
   if (status >= 500 || [408, 409, 425, 429].includes(status)) return "retry";
   return "refused";
 }
@@ -526,9 +582,11 @@ export function settle(
     const kept: OutboxEntry = { ...entry };
     delete kept.add;
     delete kept.sent;
-    delete kept.need;
-    delete kept.needAt;
     delete kept.remove;
+    if (sent.need || entry.remove) {
+      delete kept.need;
+      delete kept.needAt;
+    }
     if (sent.tick) {
       delete kept.checked;
       delete kept.held;
@@ -603,12 +661,15 @@ export function expireStale(
   entries: OutboxEntries,
   now: number,
   maxAgeMs = CHANGE_MAX_AGE_MS,
+  /** Only this list's (each list's page names its own; 69d review). */
+  list?: string,
 ): { entries: Map<string, OutboxEntry>; expired: ExpiredChange[] } {
   const next = new Map(entries);
   const expired: ExpiredChange[] = [];
   const old = (at: number | undefined, fallback: number) =>
     now - Math.min(at ?? fallback, now) > maxAgeMs;
   for (const [key, entry] of next) {
+    if (list !== undefined && entry.list !== list) continue;
     const tick = entry.checked !== undefined && old(entry.tickAt, entry.at);
     const need = entry.need !== undefined && old(entry.needAt, entry.at);
     if (!tick && !need) continue;

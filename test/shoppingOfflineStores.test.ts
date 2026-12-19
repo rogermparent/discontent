@@ -15,8 +15,12 @@ import {
   memoryShoppingStore,
   openShoppingDb,
   ownerSignedIn,
+  SHOPPING_KEPT_FLAG,
+  shoppingDbExists,
+  withMemoryFallback,
   type ShoppingOfflineStore,
 } from "recipe-website-common/util/shoppingOfflineDb";
+import { OutboxSync } from "recipe-website-common/util/shoppingOutboxSync";
 import {
   applyChange,
   CHANGE_MAX_AGE_MS,
@@ -69,9 +73,12 @@ describe.each([
     await store.writeSession("a");
     expect(await ownerSignedIn(store)).toBe(true);
 
-    /* Signing out keeps the outbox (sent at the next sign-in)… */
+    /* A session's end keeps the outbox and its notes (the owner's, for
+     * their next sign-in) and drops the kept list… */
     await store.clear({ outbox: false });
     expect((await store.readOutbox()).size).toBe(1);
+    expect(await store.readNotes()).toHaveLength(1);
+    expect(await store.readOwner()).toBe("a");
     expect(await store.readSnapshot("main")).toBeUndefined();
     /* …and a sign-out that chose to lose it drops it all. */
     await store.clear({ outbox: true });
@@ -100,6 +107,76 @@ describe.each([
     expect((await store.readOutbox()).size).toBe(0);
     expect(await store.readOwner()).toBe("b");
     expect(await ownerSignedIn(store)).toBe(true);
+  });
+});
+
+describe("a store that falls back to memory", () => {
+  /** IndexedDB that works until `broken`, then refuses every call. */
+  function breakable() {
+    const { store } = pageStore();
+    const state = { broken: false };
+    const guarded = Object.fromEntries(
+      Object.entries(store).map(([name, value]) => [
+        name,
+        typeof value === "function"
+          ? (...args: unknown[]) =>
+              state.broken
+                ? Promise.reject(new Error("IndexedDB went away"))
+                : (value as (...a: unknown[]) => unknown)(...args)
+          : value,
+      ]),
+    ) as unknown as ShoppingOfflineStore;
+    return { store: withMemoryFallback(guarded), state };
+  }
+
+  it("still sends after IndexedDB fails past the bind, as the same owner", async () => {
+    const { store, state } = breakable();
+    await bindShoppingSession(store, "a");
+    state.broken = true;
+    const calls: unknown[] = [];
+    const sync = new OutboxSync({
+      list: "main",
+      store,
+      owner: "a",
+      fetch: (async (_url: unknown, init?: RequestInit) => {
+        calls.push(JSON.parse(String(init?.body)));
+        return Response.json(LIST);
+      }) as typeof fetch,
+      onItems: () => undefined,
+      onChange: () => undefined,
+    });
+    sync.change({ kind: "add", id: "01new", text: "paper towels" }, label);
+    await sync.flush();
+    expect(store.persistent).toBe(false);
+    /* Seeded with the owner and session the bind wrote. */
+    expect(await store.readOwner()).toBe("a");
+    expect(await ownerSignedIn(store)).toBe(true);
+    expect(calls).toEqual([{ items: [{ id: "01new", text: "paper towels" }] }]);
+    expect(sync.snapshot().status).not.toBe("signin");
+  });
+});
+
+describe("shoppingDbExists", () => {
+  it("asks indexedDB.databases(), and without it the flag the first open set", async () => {
+    const factory = new IDBFactory();
+    const flags = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => flags.get(key) ?? null,
+      setItem: (key: string, value: string) => flags.set(key, value),
+    });
+    try {
+      vi.stubGlobal("indexedDB", factory);
+      expect(await shoppingDbExists()).toBe(false);
+      await openShoppingDb(factory);
+      expect(await shoppingDbExists()).toBe(true);
+      /* No databases(): the flag answers. */
+      vi.stubGlobal("indexedDB", { open: factory.open.bind(factory) });
+      expect(await shoppingDbExists()).toBe(false);
+      flags.set(SHOPPING_KEPT_FLAG, "1");
+      expect(await shoppingDbExists()).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -135,10 +212,21 @@ function loadWorker(): {
 const worker = loadWorker();
 
 function server(answer: (method: string, body: unknown) => Response) {
-  const calls: { method: string; url: string; body: unknown }[] = [];
+  const calls: {
+    method: string;
+    url: string;
+    body: unknown;
+    owner: string | undefined;
+  }[] = [];
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
-    calls.push({ method: String(init.method), url, body });
+    const headers = init.headers as Record<string, string>;
+    calls.push({
+      method: String(init.method),
+      url,
+      body,
+      owner: headers["x-shopping-owner"],
+    });
     return answer(String(init.method), body);
   });
   return { calls, fetch };
@@ -182,6 +270,16 @@ describe("sw-shopping.js replay", () => {
     await bindShoppingSession(store, "b");
     expect(await worker.replay({ store: sw, fetch })).toBe("ok");
     expect(calls).toEqual([]);
+  });
+
+  it("says whose outbox it is; another account's session (409 owner) keeps it all", async () => {
+    const { store, sw } = await signedIn([{ kind: "check", ids: ["eggs"] }]);
+    const { calls, fetch } = server(() =>
+      Response.json({ error: { code: "owner" } }, { status: 409 }),
+    );
+    expect(await worker.replay({ store: sw, fetch })).toBe("owner");
+    expect(calls.map((c) => c.owner)).toEqual(["a"]);
+    expect((await store.readOutbox()).size).toBe(1);
   });
 
   it("signed out (401) stops and keeps the outbox", async () => {
