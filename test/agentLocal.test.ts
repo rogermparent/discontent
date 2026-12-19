@@ -416,13 +416,28 @@ describe("RECIPE_AGENT_NUM_CTX and RECIPE_AGENT_THINK", () => {
 describe("the harness's SSRF allowance (Ee6)", () => {
   let server: Server;
   let origin: string;
+  /** Every path the fixture server was asked for. */
+  let requested: string[] = [];
 
   beforeEach(async () => {
     const page = await readFile(
       join(ROOT, "test/fixtures/agent/lemon-garlic-chicken-thighs.html"),
       "utf8",
     );
-    server = createServer((_request, response) => {
+    requested = [];
+    server = createServer((request, response) => {
+      requested.push(request.url ?? "");
+      /* 68r: a fixture page that redirects to a TEST_MODE-only route. */
+      if (request.url === "/uploads/redirect.html") {
+        response.writeHead(302, { location: "/settings/test-llm" });
+        response.end();
+        return;
+      }
+      if (request.url?.startsWith("/settings/")) {
+        response.writeHead(200, { "content-type": "text/plain" });
+        response.end("a TEST_MODE-only route");
+        return;
+      }
       response.writeHead(200, { "content-type": "text/html" });
       response.end(page.replaceAll("{{ORIGIN}}", origin));
     });
@@ -467,7 +482,7 @@ describe("the harness's SSRF allowance (Ee6)", () => {
   /* 68r (r04): the Playwright server's own origin, under TEST_MODE only. */
   describe("68r: the test-mode allowance", () => {
     const port = () => new URL(origin).port;
-    const pageUrl = () => `${origin}/recipes/lemon-garlic-chicken-thighs/`;
+    const pageUrl = () => `${origin}/uploads/lemon-garlic-chicken-thighs.html`;
     /** Every toolset a curator run or its review builds, none passed. */
     const everyToolset = () => {
       const loop = agentToolset(ctx, "ollama").tools;
@@ -522,25 +537,90 @@ describe("the harness's SSRF allowance (Ee6)", () => {
       await expectRefused();
     });
 
-    it("with TEST_MODE, lets this server's own origin through", async () => {
+    it("with TEST_MODE, lets this server's own origin through, under /uploads/ only", async () => {
       vi.stubEnv("TEST_MODE", "true");
       vi.stubEnv("PORT", port());
       vi.stubEnv("RECIPE_TEST_FETCH_ALLOW", `127.0.0.1:${port()}`);
-      const { loop, plan } = everyToolset();
-      for (const tools of [loop, plan]) {
+      const { loop, claude, plan, held } = everyToolset();
+      const read = { signal: signal() };
+      /* A fixture page: read by the loop, the plan and an applied call… */
+      for (const tools of [loop, plan, [...held.values()]]) {
         const inspected = (await byName(tools, "page_inspect").run(
           { url: pageUrl() },
-          { signal: signal() },
+          read,
         )) as { status: number };
         expect(inspected.status).toBe(200);
       }
+      /* …and fetched as text by web_fetch (local and Claude's loop). */
+      for (const tools of [loop, claude]) {
+        const fetched = (await byName(tools, "web_fetch").run(
+          { url: pageUrl() },
+          read,
+        )) as { error?: unknown; text?: string };
+        expect(fetched.error).toBeUndefined();
+        expect(fetched.text).toContain("Lemon Garlic Chicken");
+      }
+
+      /* The same origin off /uploads/: the TEST_MODE-only routes, the home
+       * page, a `..` the parser resolves away — refused, nothing fetched. */
+      requested = [];
+      const forbidden = { error: { code: "forbidden" } };
+      for (const path of [
+        "/settings/test-llm",
+        "/",
+        "/api/agent/waiting",
+        "/uploads/../settings/test-llm",
+        "/uploads/%2e%2e/settings/test-llm",
+      ]) {
+        const url = `${origin}${path}`;
+        for (const tools of [loop, claude, plan, [...held.values()]]) {
+          expect(
+            await byName(tools, "page_inspect").run({ url }, read),
+            `page_inspect ${path}`,
+          ).toMatchObject(forbidden);
+        }
+        for (const tools of [loop, claude]) {
+          expect(
+            await byName(tools, "web_fetch").run({ url }, read),
+            `web_fetch ${path}`,
+          ).toMatchObject(forbidden);
+        }
+        expect(
+          await held.get("recipe_import")!.run({ url }, read),
+          `recipe_import ${path}`,
+        ).toMatchObject(forbidden);
+      }
+      expect(requested).toEqual([]);
+
+      /* A fixture page that redirects there: the hop is refused, by
+       * web_fetch's chain and by the importer's own fetch for the call
+       * (`withImporterPathScope`), so the route is never asked. */
+      const redirect = `${origin}/uploads/redirect.html`;
+      for (const tools of [loop, claude]) {
+        expect(
+          await byName(tools, "web_fetch").run({ url: redirect }, read),
+        ).toMatchObject(forbidden);
+      }
+      for (const tools of [loop, plan, [...held.values()]]) {
+        expect(
+          await byName(tools, "page_inspect").run({ url: redirect }, read),
+        ).toMatchObject({ error: {} });
+      }
+      expect(
+        await held.get("recipe_import")!.run({ url: redirect }, read),
+      ).toMatchObject({ error: {} });
+      expect(requested.length).toBeGreaterThan(0);
+      expect(requested.every((path) => path === "/uploads/redirect.html")).toBe(
+        true,
+      );
+
       /* Still refused: the other loopback name, not in the list. */
       expect(
         await byName(loop, "page_inspect").run(
           { url: pageUrl().replace("127.0.0.1", "localhost") },
-          { signal: signal() },
+          read,
         ),
-      ).toMatchObject({ error: { code: "forbidden" } });
+      ).toMatchObject(forbidden);
     });
   });
 

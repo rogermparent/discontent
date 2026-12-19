@@ -868,7 +868,8 @@ function errorMessage(value: unknown): string | undefined {
 export function heldCallTools(
   ctx: CurationContext,
   testing:
-    { allowHosts: readonly string[] } | undefined = curatorTestAllowance(),
+    | { allowHosts: readonly string[]; allowPathPrefix?: string }
+    | undefined = curatorTestAllowance(),
 ): Map<string, AgentTool> {
   const backend = createLocalBackend({ ...ctx, inProcess: true });
   return new Map(
@@ -876,7 +877,16 @@ export function heldCallTools(
       /* All 45: a `group_set_items` held before 54b took it out of the
        * loop still saves when a person approves it. */
       only: AGENT_TOOL_NAMES,
-      ...(testing ? { guard: { allowHosts: [...testing.allowHosts] } } : {}),
+      ...(testing
+        ? {
+            guard: {
+              allowHosts: [...testing.allowHosts],
+              ...(testing.allowPathPrefix !== undefined
+                ? { allowPathPrefix: testing.allowPathPrefix }
+                : {}),
+            },
+          }
+        : {}),
     }).map((tool) => [tool.name, tool] as const),
   );
 }

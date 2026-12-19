@@ -752,9 +752,13 @@ test.describe("Curator", () => {
 
   test("a queued Import of a fixture page lands, and /recipes and the home page show it with no reload (68r)", async ({
     page,
+    request,
     resetData,
+    createApiToken,
     baseURL,
   }) => {
+    /* A run, a queued import job and four page loads. */
+    test.slow();
     /* r04 (Ee6 relaxed in test mode only): the curator's guard lets this
      * server's own origin through under TEST_MODE (`curatorTestAllowance`),
      * so its run holds an import of the fixture page it serves. The Import
@@ -764,13 +768,34 @@ test.describe("Curator", () => {
      * never reloaded. */
     await resetData("importable-uploads");
     importUrl = new URL("/uploads/naan.html", baseURL!).href;
+    /* One recipe of the collection's own, so each page below is seen
+     * listing recipes before it is seen not listing the naan. */
+    const token = await createApiToken();
+    const created = await request.post("/api/recipes", {
+      headers: { authorization: `Bearer ${token}` },
+      data: {
+        name: "Curator Flatbread",
+        ingredients: ["2 cups flour", "3/4 cup water", "1 tsp salt"],
+        instructions: ["Mix, rest, roll thin and cook in a hot pan."],
+      },
+    });
+    expect(created.status()).toBe(201);
     await signInAndOpen(page, "/recipes");
     const main = page.getByRole("main");
+    const flatbread = main.getByRole("link", { name: /Curator Flatbread/ });
+    const naan = main.getByRole("link", { name: /Naan/ });
     /* Warm the cached pages without the dish. */
-    await expect(main).toBeVisible();
-    await expect(main.getByRole("link", { name: /Naan/ })).toHaveCount(0);
+    await expect(flatbread.first()).toBeVisible();
+    await expect(naan).toHaveCount(0);
     await page.goto("/");
-    await expect(main.getByRole("link", { name: /Naan/ })).toHaveCount(0);
+    const fresh = page.getByRole("region", {
+      name: "New in the collection",
+      exact: true,
+    });
+    await expect(
+      fresh.getByRole("link", { name: /Curator Flatbread/ }).first(),
+    ).toBeVisible();
+    await expect(naan).toHaveCount(0);
 
     /* An address in the ask: the open loop's, not the online search's. */
     await page.goto("/curator", { timeout: FIRST_VISIT });
@@ -787,8 +812,8 @@ test.describe("Curator", () => {
       ).calls.filter((call) => call.tool === "recipe_import");
     };
     /* Held, not refused: the dry run read the page. */
-    const [held] = await calls();
-    expect(held?.state).toBe("pending");
+    const [naanCall] = await calls();
+    expect(naanCall?.state).toBe("pending");
 
     await page.goto("/curator?show=waiting", { timeout: FIRST_VISIT });
     /* Gone if the page reloads. */
@@ -796,13 +821,13 @@ test.describe("Curator", () => {
       (window as unknown as { __sameTab?: boolean }).__sameTab = true;
     });
     const row = page.locator(
-      `[data-testid='curator-waiting-row'][data-call='${held.id}']`,
+      `[data-testid='curator-waiting-row'][data-call='${naanCall.id}']`,
     );
     const pick = row.getByRole("button", { name: /^Naan/ });
     await expectHydrated(pick);
     await pick.click();
     const decision = page.locator(
-      `[data-testid='waiting-decision'][data-call='${held.id}']`,
+      `[data-testid='waiting-decision'][data-call='${naanCall.id}']`,
     );
     await decision
       .getByRole("button", { name: "Import Naan", exact: true })
@@ -825,16 +850,13 @@ test.describe("Curator", () => {
       .getByRole("link", { name: "Recipes", exact: true })
       .click();
     await expect(page).toHaveURL(/\/recipes$/);
-    await expect(
-      main.getByRole("link", { name: /Naan/ }).first(),
-    ).toHaveAttribute("href", "/recipe/naan");
-    await page.getByRole("banner").getByRole("link").first().click();
+    await expect(naan.first()).toHaveAttribute("href", "/recipe/naan");
+    await expect(flatbread.first()).toBeVisible();
+    /* The site title, the banner's one link home. */
+    await page.getByRole("banner").locator('a[href="/"]').click();
     await expect(page).toHaveURL(/\/$/);
     await expect(
-      page
-        .getByRole("region", { name: "New in the collection", exact: true })
-        .getByRole("link", { name: /Naan/ })
-        .first(),
+      fresh.getByRole("link", { name: /Naan/ }).first(),
     ).toBeVisible();
     expect(
       await page.evaluate(

@@ -431,13 +431,28 @@ export function agentCostBudget(
  *
  * 68r (Roger's r04): with none passed, the toolsets take
  * `curatorTestAllowance()` — under `TEST_MODE` only (Playwright's server),
- * this server's own loopback origin and nothing else, so an e2e can import
- * a fixture page this server serves. Outside `TEST_MODE` it is `undefined`
+ * this server's own loopback origin, and there only `/uploads/`, so an e2e
+ * can import a fixture page this server serves. Outside `TEST_MODE` it is `undefined`
  * and a run refuses a private address as before (`urlGuard.ts` says why
  * production never has it).
  */
 export interface AgentToolsetTesting {
   allowHosts: readonly string[];
+  /** 68r: those hosts only under this path (the curator's `/uploads/`). */
+  allowPathPrefix?: string;
+}
+
+/** The guard options an allowance gives the bridge and `web_fetch`. */
+export function toolsetGuard(testing: AgentToolsetTesting): {
+  allowHosts: string[];
+  allowPathPrefix?: string;
+} {
+  return {
+    allowHosts: [...testing.allowHosts],
+    ...(testing.allowPathPrefix !== undefined
+      ? { allowPathPrefix: testing.allowPathPrefix }
+      : {}),
+  };
 }
 
 /** The toolset's allowance: the one passed, else 68r's test-mode origin. */
@@ -461,7 +476,7 @@ export function agentToolset(
   /* In-process, as MCP over HTTP (23e/D25): no stale hint, no close. */
   const backend = createLocalBackend({ ...ctx, inProcess: true });
   testing = toolsetTesting(testing);
-  const allowed = testing ? { allowHosts: [...testing.allowHosts] } : {};
+  const allowed = testing ? toolsetGuard(testing) : {};
   if (api === "anthropic") {
     return {
       tools: agentTools(backend, {
@@ -560,9 +575,7 @@ export function intentToolset(
 ): ReturnType<typeof agentTools> {
   const backend = createLocalBackend({ ...ctx, inProcess: true });
   testing = toolsetTesting(testing);
-  const guard = testing
-    ? { guard: { allowHosts: [...testing.allowHosts] } }
-    : {};
+  const guard = testing ? { guard: toolsetGuard(testing) } : {};
   const searchUrl = process.env.RECIPE_SEARCH_URL?.trim();
   const claude = claudeSearch
     ? claudeSearchTool({
