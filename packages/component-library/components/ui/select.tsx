@@ -6,10 +6,56 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 
 import { cn } from "@discontent/component-library/lib/utils";
 
+/*
+ * Radix Select (since 2.3) follows its form's `reset` event: it puts back the
+ * value it mounted with and reports that through `onValueChange` — at once
+ * for a controlled select, from an effect for an uncontrolled one, and as
+ * `undefined` for one with no default. React 19 resets a `<form action>`
+ * after every action, so a saved settings form handed `undefined` to
+ * handlers typed `string` (ThemeEditor's preset crashed) and pushed every
+ * controlled select back to its mount-time value (the theme's neutral and
+ * typeface reverted after Save). These selects keep 2.2's behaviour: a form
+ * reset does not reach their `onValueChange`. The Form `Select` input does a
+ * native-style reset of its own.
+ *
+ * A capture listener on the document runs before the form's own listeners,
+ * so a controlled select's reset call lands while `formResetting` is set; a
+ * macrotask (not a microtask, which can run between listeners) clears it once
+ * the dispatch is over. An uncontrolled select's call comes later, from an
+ * effect; with no default it is `undefined`, which is dropped.
+ */
+let formResetting = false;
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "reset",
+    () => {
+      formResetting = true;
+      setTimeout(() => {
+        formResetting = false;
+      });
+    },
+    true,
+  );
+}
+
 function Select({
+  onValueChange,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />;
+  return (
+    <SelectPrimitive.Root
+      data-slot="select"
+      {...props}
+      {...(onValueChange
+        ? {
+            onValueChange: (value: string | undefined) => {
+              if (formResetting || value === undefined) return;
+              onValueChange(value);
+            },
+          }
+        : {})}
+    />
+  );
 }
 
 function SelectValue({

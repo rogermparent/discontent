@@ -131,7 +131,7 @@ test.describe("Sticky chrome", () => {
 
     await page.getByRole("button", { name: "Appearance" }).click();
     await page
-      .getByRole("group", { name: "Sticky headers" })
+      .getByRole("radiogroup", { name: "Sticky headers" })
       .getByRole("radio", { name: "Off" })
       .click();
     expect(await bannerPosition(page)).toBe("static");
@@ -142,7 +142,7 @@ test.describe("Sticky chrome", () => {
      * dismissed the panel — and this test would pass without it. */
     await page.keyboard.press("Escape");
     await expect(
-      page.getByRole("group", { name: "Sticky headers" }),
+      page.getByRole("radiogroup", { name: "Sticky headers" }),
     ).toBeHidden();
     expect(await bannerPosition(page)).toBe("static");
 
@@ -153,7 +153,7 @@ test.describe("Sticky chrome", () => {
 
   test("Auto is not persisted", async ({ page }) => {
     await page.goto("/recipe/recipe-6");
-    const group = page.getByRole("group", { name: "Sticky headers" });
+    const group = page.getByRole("radiogroup", { name: "Sticky headers" });
 
     await page.getByRole("button", { name: "Appearance" }).click();
     await group.getByRole("radio", { name: "Off" }).click();
@@ -250,7 +250,7 @@ test.describe("Sticky chrome @mobile", () => {
     // reach — the easy miss when wiring a new appearance control.
     await page.getByRole("button", { name: "Open menu" }).click();
     const dialog = page.getByRole("dialog");
-    const group = dialog.getByRole("group", { name: "Sticky headers" });
+    const group = dialog.getByRole("radiogroup", { name: "Sticky headers" });
     await expect(group).toBeVisible();
 
     await group.getByRole("radio", { name: "Off" }).click();

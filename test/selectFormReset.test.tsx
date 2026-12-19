@@ -1,0 +1,97 @@
+// Deps wave 1: Radix Select 2.3+ follows its form's `reset` event and reports
+// the value it mounted with through `onValueChange` (`undefined` with no
+// default). React 19 resets a `<form action>` after every action, so the
+// theme editor's preset select crashed on `undefined` after Save, and its
+// controlled Neutral and Typeface selects went back to their mount-time
+// values. The shared `Select` keeps 2.2's behaviour: a form reset never
+// reaches `onValueChange`.
+
+import { act, fireEvent, render } from "@testing-library/react";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@discontent/component-library/components/ui/select";
+
+function Items() {
+  return (
+    <SelectContent>
+      <SelectItem value="slate">Slate</SelectItem>
+      <SelectItem value="stone">Stone</SelectItem>
+    </SelectContent>
+  );
+}
+
+/** Lets the reset's macrotask and any effect it scheduled run. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+}
+
+describe("Select inside a form that resets", () => {
+  it("does not report a controlled select's mount-time value", async () => {
+    const seen: string[] = [];
+    function Controlled() {
+      const [value, setValue] = useState("slate");
+      return (
+        <form data-testid="form">
+          <Select
+            value={value}
+            onValueChange={(next) => {
+              seen.push(next);
+              setValue(next);
+            }}
+          >
+            <SelectTrigger aria-label="Neutral">
+              <SelectValue />
+            </SelectTrigger>
+            <Items />
+          </Select>
+          <button type="button" onClick={() => setValue("stone")}>
+            Stone
+          </button>
+          <output>{value}</output>
+        </form>
+      );
+    }
+    const view = render(<Controlled />);
+    act(() => view.getByText("Stone").click());
+    expect(view.container.querySelector("output")?.textContent).toBe("stone");
+
+    act(() => (view.getByTestId("form") as HTMLFormElement).reset());
+    await settle();
+
+    expect(seen).toEqual([]);
+    expect(view.container.querySelector("output")?.textContent).toBe("stone");
+  });
+
+  it("does not hand an uncontrolled select's `undefined` to the handler", async () => {
+    const onValueChange = vi.fn();
+    const view = render(
+      <form data-testid="form">
+        <Select onValueChange={onValueChange}>
+          <SelectTrigger aria-label="Preset">
+            <SelectValue placeholder="Choose a preset…" />
+          </SelectTrigger>
+          <Items />
+        </Select>
+      </form>,
+    );
+    /* Pick one through the native select Radix renders inside a form. */
+    const native = view.container.querySelector("select");
+    expect(native).not.toBeNull();
+    fireEvent.change(native!, { target: { value: "stone" } });
+    await settle();
+    expect(onValueChange.mock.calls).toEqual([["stone"]]);
+
+    act(() => (view.getByTestId("form") as HTMLFormElement).reset());
+    await settle();
+
+    expect(onValueChange.mock.calls).toEqual([["stone"]]);
+  });
+});

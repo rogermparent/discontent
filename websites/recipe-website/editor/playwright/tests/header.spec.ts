@@ -160,7 +160,9 @@ test.describe("Masthead", () => {
     // The color-mode segmented control (labelled "Color mode") and the preset
     // select both live inside the one popover now, replacing the two loose
     // controls that used to clutter the bar.
-    await expect(page.getByRole("group", { name: "Color mode" })).toBeVisible();
+    await expect(
+      page.getByRole("radiogroup", { name: "Color mode" }),
+    ).toBeVisible();
     await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
     await expect(page.getByRole("radio", { name: "Dark" })).toBeVisible();
     await expect(
@@ -171,7 +173,7 @@ test.describe("Masthead", () => {
     // threaded in via `extraControls`). Behaviour lives in sticky-chrome.spec.ts;
     // its presence belongs here, with the rest of the popover contract.
     await expect(
-      page.getByRole("group", { name: "Sticky headers" }),
+      page.getByRole("radiogroup", { name: "Sticky headers" }),
     ).toBeVisible();
   });
 
@@ -208,7 +210,7 @@ test.describe("Masthead @mobile", () => {
     await expect(dialog.getByRole("link", { name: "Saved" })).toHaveCount(0);
     await expect(dialog.getByRole("link", { name: "Recipes" })).toHaveCount(0);
     await expect(
-      dialog.getByRole("group", { name: "Color mode" }),
+      dialog.getByRole("radiogroup", { name: "Color mode" }),
     ).toBeVisible();
     await expect(
       dialog.getByRole("combobox", { name: "Theme preset" }),
