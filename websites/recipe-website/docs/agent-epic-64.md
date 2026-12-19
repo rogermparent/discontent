@@ -46,6 +46,14 @@ What the code had, going in:
 | D7  | **A hand-written service worker** (`public/sw.js`), not Serwist: the caching scope is narrow and should be easy to audit.                                                                                                                                                                                                                                             |
 | D8  | **Sign-out with unsynced changes** warns and waits until they have synced; signing out clears the caches.                                                                                                                                                                                                                                                             |
 
+### Roger's rulings, 2026-12-16 (first written in PR #42)
+
+PR #42 (`claude/shopping-offline`, `82bc3bc8`, closed unmerged) carried three rulings. Two are built on main in 69x (`agent-epic-69.md`):
+
+- **Dd-R2, dark by default:** the settings' default colour mode is Dark. So the manifest's colours, the splash, the status bar and the offline page are dark, and a saved Light choice still wins. Built in 69x (`editor/src/pwa/editorTheme.ts`).
+- **Db-R3, updates reach the installed app** without a reinstall: built in 64b (69b). 69x adds its last piece, the visible build stamp in Settings.
+- **Dd-R1, the newer change wins**, over D3's "last to reach the server wins": not built. Roger OK'd d04 (last to reach wins) on the 69 confirm page, and Dd-R1 is being asked separately. #42's branch is the reference build if he switches.
+
 ## Roadmap
 
 | Phase | Branch                       | Status | What                                                                                                                                                                                                                                                                                                                                                |
@@ -119,7 +127,20 @@ origin and can never have a service worker.
   the `theme-color` meta is server-rendered by media query. A follow-up could
   rewrite the meta from `ThemeToggle`.
 - **The manifest has one `theme_color`:** a theme that follows the system
-  uses the light colours there; the meta tags carry both modes.
+  uses the dark colours there (69x, Dd-R2; the light ones before); the
+  meta tags carry both modes.
+- **Android updates the manifest on its own schedule** (from PR #42). An
+  installed app on Android is a WebAPK. Pages, JS and CSS come through the
+  service worker, with no reinstall. The **manifest** is different: Chrome
+  re-checks it about once a day, when the app is launched. It mints a new
+  WebAPK only if one of these fields changed: `name`, `short_name`, the
+  icons, `theme_color`, `background_color`, `display`, `orientation`,
+  `scope`, `start_url`, `shortcuts` or `share_target`. Chrome asks before
+  it applies a new name or icon. So a new **splash** (`background_color`)
+  or **title-bar colour** (`theme_color`), such as 69x's dark default, can
+  arrive up to a day after the deploy. While a page is open, the status
+  bar follows the page's `theme-color` meta at once. **`id` must never
+  change:** a new `id` would make a different app.
 - **Fixed overlays don't pad the sides:** `FocusView` (`fixed inset-0`) and
   the timers' card take the side insets from nowhere; only a phone held
   sideways with a cutout shows it.
@@ -707,6 +728,13 @@ keeps run newest first, so the newest saved are the ones kept.
   actions' answer types from `util/shoppingActionResult.ts`, so they don't
   reach the outbox's sender by import; only `shoppingOutboxSync.ts` (and
   `sw-shopping.js`) name the URL.
+
+**Journalled first (69x, from PR #42).** Each change the person makes also
+goes to a `localStorage` journal (`recipe-shopping-journal`), synchronously,
+before IndexedDB has it. It comes out once the store write lands, and what
+a page that went away left is replayed at the next load. Each entry names
+its owner: another account's entries are dropped, never sent, and signing
+out clears the journal. See `agent-epic-69.md`, "69x".
 
 **Traps.**
 
