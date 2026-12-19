@@ -36,6 +36,43 @@ describe("useSortedRecipes", () => {
     expect(slugs("oldest")).toEqual(["a", "c", "b"]);
   });
 
+  it("keeps the input order for equal dates", () => {
+    const ties: MassagedRecipeEntry[] = [
+      { slug: "y", name: "Yam Fries", date: 100 },
+      { slug: "x", name: "Xacuti", date: 100 },
+      { slug: "z", name: "Zucchini Bread", date: 100 },
+    ];
+    expect(slugs("newest", ties)).toEqual(["y", "x", "z"]);
+    expect(slugs("oldest", ties)).toEqual(["y", "x", "z"]);
+  });
+
+  it("follows the sort and the list as they change in one table", () => {
+    /* The Sort control keeps one hook and changes its props, as here. */
+    const { result, rerender } = renderHook(
+      ({ list, sort }: { list: MassagedRecipeEntry[]; sort: RecipeSort }) =>
+        useSortedRecipes(list, sort),
+      { initialProps: { list: recipes, sort: "name" as RecipeSort } },
+    );
+    const order = () => result.current?.map((r) => r.slug);
+    expect(order()).toEqual(["a", "b", "c"]);
+
+    rerender({ list: recipes, sort: "newest" });
+    expect(order()).toEqual(["b", "c", "a"]);
+
+    rerender({ list: recipes, sort: "relevance" });
+    expect(order()).toEqual(["b", "a", "c"]);
+
+    const more: MassagedRecipeEntry[] = [
+      { slug: "d", name: "Date Squares", date: 400 },
+      ...recipes,
+    ];
+    rerender({ list: more, sort: "relevance" });
+    expect(order()).toEqual(["d", "b", "a", "c"]);
+
+    rerender({ list: more, sort: "oldest" });
+    expect(order()).toEqual(["a", "c", "b", "d"]);
+  });
+
   it("answers undefined while there is no list", () => {
     const { result } = renderHook(() => useSortedRecipes(undefined, "name"));
     expect(result.current).toBeUndefined();
