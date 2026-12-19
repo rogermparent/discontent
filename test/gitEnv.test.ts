@@ -1,6 +1,15 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "fs/promises";
+import { createRequire } from "module";
 import { tmpdir } from "os";
-import { join } from "path";
+import { dirname, join, resolve } from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { simpleGit } from "simple-git";
@@ -8,6 +17,7 @@ import {
   contentGit,
   gitWithEnv,
   INHERITED_GIT_ENV,
+  isGuardedGitEnv,
 } from "@discontent/cms/git/client";
 import { assertCommitIdentity } from "../websites/recipe-website/editor/controller/curation/author";
 
@@ -45,6 +55,50 @@ afterEach(async () => {
   restoreEnv?.();
   restoreEnv = undefined;
   await rm(dir, { recursive: true, force: true });
+});
+
+/*
+ * `isGuardedGitEnv` is argv-parser's `isGuardedEnvKey`, imported by
+ * `@discontent/cms` directly. It is only simple-git's own guard while both
+ * resolve the same argv-parser: a simple-git bump that moves its exact pin
+ * fails here until packages/cms/package.json follows.
+ */
+describe("the guard is simple-git's own", () => {
+  /** The package directory `specifier` resolves to from `from`. */
+  async function packageDir(from: string, specifier: string) {
+    let path = createRequire(from).resolve(specifier);
+    while (!path.endsWith(join("node_modules", specifier))) {
+      if (dirname(path) === path)
+        throw new Error(`no ${specifier} above ${from}`);
+      path = dirname(path);
+    }
+    return realpath(path);
+  }
+
+  it("resolves the argv-parser simple-git itself uses", async () => {
+    const cms = resolve(__dirname, "../packages/cms/package.json");
+    const simpleGitDir = await packageDir(cms, "simple-git");
+    expect(await packageDir(cms, "@simple-git/argv-parser")).toBe(
+      await packageDir(
+        join(simpleGitDir, "package.json"),
+        "@simple-git/argv-parser",
+      ),
+    );
+  });
+
+  it("guards the names git reads and passes the rest", () => {
+    const guarded = [
+      "EDITOR",
+      "VISUAL",
+      "PAGER",
+      "PREFIX",
+      "SSH_ASKPASS",
+      "GIT_X",
+    ];
+    const passed = ["HOME", "PATH", "SSH_AUTH_SOCK"];
+    expect(guarded.filter((name) => !isGuardedGitEnv(name))).toEqual([]);
+    expect(passed.filter((name) => isGuardedGitEnv(name))).toEqual([]);
+  });
 });
 
 describe("gitWithEnv", () => {

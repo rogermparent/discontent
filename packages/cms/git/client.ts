@@ -31,6 +31,7 @@
  *   `GIT_EXTERNAL_DIFF`, the `GIT_TRACE*` family — nothing sets them for us.
  */
 import { simpleGit, type SimpleGit, type SimpleGitOptions } from "simple-git";
+import { isGuardedEnvKey } from "@simple-git/argv-parser";
 
 export const INHERITED_GIT_ENV = [
   /*
@@ -65,19 +66,16 @@ export const INHERITED_GIT_ENV = [
   "GIT_CONFIG_NOSYSTEM",
 ] as const;
 
-/** Outside `GIT_*`, the names simple-git 4 also guards (argv-parser's `isGuardedEnvKey`). */
-const GUARDED_OUTSIDE_GIT = new Set([
-  "EDITOR",
-  "VISUAL",
-  "PAGER",
-  "SSH_ASKPASS",
-  "PREFIX",
-]);
-
-/** Whether simple-git 4 strips (inherited) or refuses (in `.env()`) `key` unless allowed. */
+/**
+ * Whether simple-git 4 strips (inherited) or refuses (in `.env()`) `key`
+ * unless allowed: any `GIT_*`, and the others git reads (`EDITOR`, `PAGER`
+ * …). simple-git's own test, not a copy of its list: argv-parser exports it
+ * for this (simple-git CHANGELOG 4.1.0), so a later guarded name is dropped
+ * here rather than handed to `.env()` to throw. `test/gitEnv.test.ts` checks
+ * that this package resolves the argv-parser simple-git itself uses.
+ */
 export function isGuardedGitEnv(key: string): boolean {
-  const name = key.trim().toUpperCase();
-  return name.startsWith("GIT_") || GUARDED_OUTSIDE_GIT.has(name);
+  return isGuardedEnvKey(key);
 }
 
 const INHERITED = new Set<string>(INHERITED_GIT_ENV);
