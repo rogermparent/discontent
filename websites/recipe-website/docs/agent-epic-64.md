@@ -711,6 +711,12 @@ keeps run newest first, so the newest saved are the ones kept.
   in two commits.
 - **Background Sync is Chrome's.** Safari and Firefox replay only when a
   page is open.
+- **Opening the database makes it.** Binding the session on every page
+  load created `recipe-shopping` in every browser, and
+  `search-cold-load.spec.ts` (a cold load stores nothing) failed. The
+  registrar, the purge and sign-out first ask `indexedDB.databases()`
+  (`shoppingDbExists`) and leave a browser that never kept a list alone;
+  `/shopping` binds the database it makes.
 - **The worker replays with whatever cookie the browser has.** An outbox
   left by A, with B signed in since, would be sent as B: hence `owner` and
   `session` in `meta`, and nothing sent unless they match.
