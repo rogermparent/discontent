@@ -1,7 +1,7 @@
 import { copy, ensureDir, pathExists, readJson, remove } from "fs-extra";
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 
 const projectRoot = resolve(__dirname, "..", "..");
 const testContentDir = resolve(projectRoot, "test-content");

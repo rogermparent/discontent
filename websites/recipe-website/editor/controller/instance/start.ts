@@ -41,7 +41,7 @@ import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { directoryIsGitRepo } from "@discontent/cms/git/commit";
 import { readHead, readIndexFreshness } from "@discontent/cms/git/indexStamp";
 import { readSyncState } from "@discontent/cms/git/syncState";
-import simpleGit from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import { watchRefs, type RefWatcher } from "@discontent/cms/git/watchRefs";
 import {
   getEditorRole,
@@ -274,7 +274,7 @@ async function lockRaceResult(
   remote: string | undefined,
   error: LockBusyError,
 ): Promise<SyncResult> {
-  const git = simpleGit({ baseDir: contentDirectory });
+  const git = contentGit({ baseDir: contentDirectory });
   const status = await git.status().catch(() => null);
   const name = remote ?? status?.tracking?.split("/")[0] ?? "";
   const previous = name

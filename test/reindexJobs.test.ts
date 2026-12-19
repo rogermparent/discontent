@@ -39,7 +39,7 @@ vi.mock("@discontent/cms/content/rebuildIndex", async (importOriginal) => {
     }) as typeof actual.rebuildIndex,
   };
 });
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 
 import type { AnyContentTypeConfig } from "@discontent/cms/content/types";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";

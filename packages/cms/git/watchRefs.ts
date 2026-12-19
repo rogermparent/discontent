@@ -17,7 +17,7 @@
  */
 import { watch, type FSWatcher } from "fs";
 import { isAbsolute, join } from "path";
-import simpleGit from "simple-git";
+import { contentGit } from "./client";
 import { readHead } from "./indexStamp";
 
 export interface WatchRefsOptions {
@@ -38,7 +38,7 @@ export interface RefWatcher {
 
 async function gitDirectory(contentDirectory: string): Promise<string> {
   const raw = String(
-    await simpleGit({ baseDir: contentDirectory }).raw([
+    await contentGit({ baseDir: contentDirectory }).raw([
       "rev-parse",
       "--git-dir",
     ]),

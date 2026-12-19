@@ -68,7 +68,7 @@
     "postcss": "^8.5.35",
     "prettier": "3.10.3",
     "read": "^6.0.0",
-    "simple-git": "^3.36.0",
+    "simple-git": "^4.3.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3"

@@ -36,7 +36,7 @@
     "eslint": "^9.39.5",
     "eslint-config-next": "16.5.3",
     "postcss": "^8.5.35",
-    "simple-git": "^3.36.0",
+    "simple-git": "^4.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3"
   }

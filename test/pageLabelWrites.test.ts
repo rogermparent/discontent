@@ -11,7 +11,7 @@
 import { mkdtemp, pathExists, readJson, rm, writeFile } from "fs-extra";
 import { tmpdir } from "os";
 import { join } from "path";
-import simpleGit, { type SimpleGit } from "simple-git";
+import { simpleGit, type SimpleGit } from "simple-git";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
