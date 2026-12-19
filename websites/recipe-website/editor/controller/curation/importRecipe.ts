@@ -106,7 +106,7 @@ import { withDescriptionRecipe } from "../descriptionRecipe";
 import { withLinkedLinks } from "./pageLinks";
 import { withSourceGroups } from "recipe-website-common/util/cardGroups";
 import { tidyRecipeName } from "recipe-website-common/util/recipeNameTidy";
-import { slugCandidates } from "@discontent/cms/util/proposeSlug";
+import { slugCandidates } from "@discontent/cms/util/slugCandidates";
 import type { LinkedMode, LinkedReport } from "./linkedImport";
 
 export interface ImportDryRunResult {

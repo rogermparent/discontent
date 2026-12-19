@@ -4817,6 +4817,7 @@ export async function runOnline(run: IntentRun): Promise<{
         candidate.wanted,
         candidate.url,
         reserved,
+        candidate.name,
       );
       if ("slug" in placed && placed.taken) {
         if (run.renameTaken) slugged = placed.slug;

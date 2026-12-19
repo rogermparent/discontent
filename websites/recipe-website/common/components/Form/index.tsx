@@ -318,10 +318,17 @@ export default function RecipeFields({
   fromLabel,
   fill,
   pictures,
+  storedSlug,
 }: {
   recipe?: Partial<ImportedRecipe>;
   slug?: string;
   state?: RecipeFormState;
+  /**
+   * The slug the recipe is saved under, on the edit page only (wave 2e). A
+   * blank slug field keeps it, so it is the placeholder, with a hint; a new
+   * recipe's placeholder is the slug its name would be given.
+   */
+  storedSlug?: string;
   defaultImage?: StaticImageProps;
   /** A file the image field starts with (38e: the photo a recipe was read from). */
   imageFile?: File;
@@ -663,22 +670,43 @@ export default function RecipeFields({
         </div>
         <div className="grid gap-x-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <form.Field name="slug">
-            {(field) => (
-              <TextInput
-                label="Slug"
-                name="slug"
-                id="recipe-form-slug"
-                value={field.state.value}
-                onChange={(e) => field.handleChange(e.target.value)}
-                placeholder={
-                  currentName ? createDefaultSlug({ name: currentName }) : ""
-                }
-                errors={mergeFieldErrors(
-                  state?.errors?.slug,
-                  field.state.meta.errors,
-                )}
-              />
-            )}
+            {(field) => {
+              /* Wave 2e: on the edit page a blank slug keeps the stored one,
+               * so a cleared field shows it, and says so. */
+              const keeps = Boolean(storedSlug) && !field.state.value?.trim();
+              return (
+                <div>
+                  <TextInput
+                    label="Slug"
+                    name="slug"
+                    id="recipe-form-slug"
+                    value={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    placeholder={
+                      storedSlug ||
+                      (currentName
+                        ? createDefaultSlug({ name: currentName })
+                        : "")
+                    }
+                    describedBy={keeps ? "recipe-form-slug-hint" : undefined}
+                    errors={mergeFieldErrors(
+                      state?.errors?.slug,
+                      field.state.meta.errors,
+                    )}
+                  />
+                  {keeps ? (
+                    <p
+                      id="recipe-form-slug-hint"
+                      className="text-sm text-muted-foreground"
+                      data-testid="slug-hint"
+                    >
+                      Leave blank to keep the current address; type a new slug
+                      to rename.
+                    </p>
+                  ) : null}
+                </div>
+              );
+            }}
           </form.Field>
           <form.Field name="date">
             {(field) => (

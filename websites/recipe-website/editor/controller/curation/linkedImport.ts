@@ -72,6 +72,7 @@ import type {
 } from "./importList";
 import { pacedRequest, SiteDroppedError, type SitePacer } from "./sitePacing";
 import { proposeSlug } from "@discontent/cms/util/proposeSlug";
+import { slugCandidates } from "@discontent/cms/util/slugCandidates";
 import {
   paceKey,
   siteKey,
@@ -171,12 +172,19 @@ export interface TakenBy {
  * time, the review's apply). `reserved` holds slugs that run already means
  * to use (an earlier pick), each with what it is: such a slug counts as
  * another source's.
+ *
+ * Wave 2e: with the recipe's `name`, the slugs it may already be stored
+ * under (`slugCandidates`: the frozen key every slug before slugify 4 was
+ * made with) are tried first — each only when the recipe there is this
+ * page's — so a fresh clone with no source index still finds the copy it
+ * has rather than saving a second.
  */
 export async function placeLinkedSlug(
   ctx: CurationContext,
   slug: string,
   url: string,
   reserved: ReadonlyMap<string, Omit<TakenBy, "slug">> = new Map(),
+  name?: string,
 ): Promise<
   | { slug: string; taken?: TakenBy }
   | { existing: RecipeDetail }
@@ -198,6 +206,11 @@ export async function placeLinkedSlug(
     const here = await getRecipe(ctx, at).catch(() => undefined);
     return { here, same: sameSource(here?.recipe.source?.url, url) };
   };
+  for (const candidate of slugCandidates(name)) {
+    if (candidate === slug || reserved.has(candidate)) continue;
+    const held = await holder(candidate);
+    if (held?.same && held.here) return { existing: held.here };
+  }
   const first = await holder(slug);
   if (!first) return { slug };
   if (first.same && first.here) return { existing: first.here };
@@ -441,7 +454,13 @@ async function followOne(
       try {
         const reading = importedToInput(linked, { tags: carried });
         const wanted = resolveCreateSlug(reading);
-        const placed = await placeLinkedSlug(ctx, wanted, candidate.url);
+        const placed = await placeLinkedSlug(
+          ctx,
+          wanted,
+          candidate.url,
+          undefined,
+          reading.name,
+        );
         if ("existing" in placed) return asExisting(placed.existing);
         if ("failed" in placed) {
           step.fail(placed.failed);

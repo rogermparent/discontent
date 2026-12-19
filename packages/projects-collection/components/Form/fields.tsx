@@ -36,6 +36,7 @@ export default function ProjectFields({
   state,
   allTags = [],
   defaultImage,
+  storedSlug,
 }: {
   state?: ProjectFormState;
   /** Existing corpus tags, offered as one-click quick-adds. */
@@ -46,6 +47,11 @@ export default function ProjectFields({
    * knows both the slug and the stored filename.
    */
   defaultImage?: StaticImageProps | string;
+  /**
+   * The slug the project is saved under, on the edit page only (wave 2e): a
+   * blank slug keeps it, so a cleared field shows it and says so.
+   */
+  storedSlug?: string;
 }) {
   const form = useProjectForm();
 
@@ -227,20 +233,36 @@ export default function ProjectFields({
         <summary className="text-sm font-semibold">Advanced</summary>
         <div className="flex flex-col flex-nowrap">
           <form.Field name="slug">
-            {(field) => (
-              <TextInput
-                label="Slug"
-                name="slug"
-                id="project-form-slug"
-                value={field.state.value}
-                onChange={(e) => field.handleChange(e.target.value)}
-                placeholder={defaultSlug}
-                errors={mergeFieldErrors(
-                  state?.errors?.slug,
-                  field.state.meta.errors,
-                )}
-              />
-            )}
+            {(field) => {
+              const keeps = Boolean(storedSlug) && !field.state.value?.trim();
+              return (
+                <>
+                  <TextInput
+                    label="Slug"
+                    name="slug"
+                    id="project-form-slug"
+                    value={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    placeholder={storedSlug || defaultSlug}
+                    describedBy={keeps ? "project-form-slug-hint" : undefined}
+                    errors={mergeFieldErrors(
+                      state?.errors?.slug,
+                      field.state.meta.errors,
+                    )}
+                  />
+                  {keeps ? (
+                    <p
+                      id="project-form-slug-hint"
+                      className="text-sm text-muted-foreground"
+                      data-testid="slug-hint"
+                    >
+                      Leave blank to keep the current address; type a new slug
+                      to rename.
+                    </p>
+                  ) : null}
+                </>
+              );
+            }}
           </form.Field>
           <form.Field name="date">
             {(field) => (

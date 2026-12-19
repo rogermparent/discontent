@@ -1,5 +1,4 @@
 import slugify from "@sindresorhus/slugify";
-import { slugKey } from "./slugKey";
 
 /** Lowercase letters and digits in hyphen-separated runs: every engine slug. */
 const SLUG_SHAPE = /^[a-z\d]+(?:-[a-z\d]+)*$/;
@@ -13,7 +12,8 @@ const SLUG_SHAPE = /^[a-z\d]+(?:-[a-z\d]+)*$/;
  *
  * Never use it to *find* something by name or to key a tag: that is
  * `slugKey`, which is frozen. A name-to-stored-slug guess tries both
- * (`slugCandidates`).
+ * (`slugCandidates`, its own module so a client form that only proposes
+ * never bundles the frozen key's table).
  */
 export function proposeSlug(text: string | undefined | null): string {
   const value = text ?? "";
@@ -37,16 +37,4 @@ export function keepOrProposeSlug(
   const typed = requested?.trim();
   if (!typed || typed === current) return current;
   return proposeSlug(typed);
-}
-
-/**
- * The slugs something named `name` may already be stored under, most
- * likely first: today's proposal, then the frozen key every slug made
- * before slugify 4 equals. For lookups that guess a stored slug from a
- * name (an import finding its earlier copy, a typed dish on a plan) —
- * never for a create, which takes the proposal alone.
- */
-export function slugCandidates(name: string | undefined | null): string[] {
-  const text = name ?? "";
-  return [...new Set([proposeSlug(text), slugKey(text)])].filter(Boolean);
 }

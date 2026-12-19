@@ -31,8 +31,8 @@ import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import {
   keepOrProposeSlug,
   proposeSlug,
-  slugCandidates,
 } from "@discontent/cms/util/proposeSlug";
+import { slugCandidates } from "@discontent/cms/util/slugCandidates";
 import { slugKey } from "@discontent/cms/util/slugKey";
 import { termSlug } from "@discontent/cms/taxonomies/slug";
 import tagSlug from "recipe-website-common/controller/tagSlug";
@@ -66,6 +66,13 @@ import {
 } from "../websites/portfolio/editor/controller/actions/projects";
 import { updateRecipe as updateRecipeAction } from "../websites/recipe-website/editor/controller/actions";
 import { updateGroup as updateGroupAction } from "../websites/recipe-website/editor/controller/actions/groups";
+import {
+  createPage as createSitePage,
+  updatePage as updateSitePage,
+} from "../websites/recipe-website/editor/controller/actions/pages";
+import { updateFeaturedRecipe } from "../websites/recipe-website/editor/controller/actions/featuredRecipes";
+import { feature } from "../websites/recipe-website/editor/controller/curation/featured";
+import { placeLinkedSlug } from "../websites/recipe-website/editor/controller/curation/linkedImport";
 import { auth } from "./stub_auth.js";
 
 /** Nothing like slugify: reversed, underscored, with a version mark. */
@@ -256,7 +263,96 @@ describe("a different slug generator moves nothing that exists", () => {
   });
 });
 
+describe("a linked or listed import without a source index (wave 2e)", () => {
+  it("finds this page's copy at its old slug, never a second", async () => {
+    await seed();
+    generator.swapped = ODD_GENERATOR;
+    const wanted = proposeSlug(NAME);
+    expect(wanted).not.toBe(STORED);
+    /* No name: only the proposal is tried, and it is free. */
+    expect(await placeLinkedSlug(ctx, wanted, PAGE_URL)).toEqual({
+      slug: wanted,
+    });
+    /* With the name: the frozen key is tried, and the page is this one's. */
+    const placed = await placeLinkedSlug(
+      ctx,
+      wanted,
+      PAGE_URL,
+      undefined,
+      NAME,
+    );
+    expect("existing" in placed && placed.existing.slug).toBe(STORED);
+  });
+
+  it("leaves another page's recipe at the old slug alone", async () => {
+    await seed();
+    generator.swapped = ODD_GENERATOR;
+    const wanted = proposeSlug(NAME);
+    expect(
+      await placeLinkedSlug(
+        ctx,
+        wanted,
+        "https://other.example.net/aebleskiver",
+        undefined,
+        NAME,
+      ),
+    ).toEqual({ slug: wanted });
+  });
+});
+
 describe("an editor save keeps the stored slug (wave 2e)", () => {
+  it("a site page saved with a blank slug stays put; a typed slug renames it", async () => {
+    const create = new FormData();
+    create.set("name", "About Us");
+    create.set("content", "");
+    await createSitePage(null, create);
+    expect(await readdir(join(contentDirectory, "pages/data"))).toEqual([
+      "about-us",
+    ]);
+
+    generator.swapped = ODD_GENERATOR;
+    const blank = new FormData();
+    blank.set("name", "About the Kitchen");
+    blank.set("slug", "");
+    blank.set("content", "");
+    await updateSitePage(0, "about-us", null, blank);
+    expect(await readdir(join(contentDirectory, "pages/data"))).toEqual([
+      "about-us",
+    ]);
+
+    const typed = new FormData();
+    typed.set("name", "About the Kitchen");
+    typed.set("slug", "kitchen");
+    typed.set("content", "");
+    await updateSitePage(0, "about-us", null, typed);
+    expect(await readdir(join(contentDirectory, "pages/data"))).toEqual([
+      "kitchen",
+    ]);
+  });
+
+  it("a feature saved with a blank slug stays put; a typed slug renames it", async () => {
+    await createRecipe(ctx, { name: "Pancakes" });
+    const { slug, date } = await feature(ctx, { recipe: "pancakes" });
+    const entries = () =>
+      readdir(join(contentDirectory, "featured-recipes/data"));
+    expect(await entries()).toEqual([slug]);
+
+    generator.swapped = ODD_GENERATOR;
+    const blank = new FormData();
+    blank.set("recipe", "pancakes");
+    blank.set("slug", "");
+    blank.set("note", "Sunday");
+    const kept = await updateFeaturedRecipe(date, slug, null, blank);
+    expect(kept?.message ?? "").not.toMatch(/fail|error/i);
+    expect(await entries()).toEqual([slug]);
+
+    const typed = new FormData();
+    typed.set("recipe", "pancakes");
+    typed.set("slug", "sunday-pancakes");
+    await updateFeaturedRecipe(date, slug, null, typed);
+    expect(await entries()).toEqual(["sunday-pancakes"]);
+  });
+
   it("a recipe saved with a blank slug and a new name stays put", async () => {
     const { date } = await createRecipe(ctx, {
       name: NAME,

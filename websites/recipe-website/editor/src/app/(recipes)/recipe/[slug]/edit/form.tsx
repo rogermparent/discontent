@@ -648,6 +648,7 @@ export default function EditRecipeForm({
                   <UpdateRecipeFields
                     recipe={effectiveRecipe}
                     slug={effectiveSlug}
+                    storedSlug={slug}
                     state={withSlugConflict(shown)}
                     defaultImage={defaultImage}
                     fill={fill?.marks}

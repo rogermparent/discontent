@@ -75,9 +75,11 @@ its URL, every reference to it. Nothing re-derives a stored slug.
   rename. Its output may change with an upgrade. A string that is already a
   slug is returned as it is. `keepOrProposeSlug(requested, current)` is how
   every update picks its slug: a blank one, or the stored one sent back,
-  keeps `current` verbatim. `slugCandidates(name)` returns the proposal plus
+  keeps `current` verbatim.
+- **`util/slugCandidates`**: `slugCandidates(name)` returns the proposal plus
   the frozen key, for lookups that guess a stored slug from a name (import
-  dedupe, a typed dish).
+  dedupe, a linked import's fallback, a typed dish). It is its own module so a
+  client form that only proposes never bundles the frozen table.
 - **`util/slugKey`**: `slugKey(text)` is a **lookup key** derived on every
   read: a tag's page and index key, a term's identity (`termSlug`), and keys
   that content stores (alternative picks, fill-ins). It is slugify 3.0.1

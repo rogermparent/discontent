@@ -18,8 +18,8 @@ import { describe, expect, it } from "vitest";
 import {
   keepOrProposeSlug,
   proposeSlug,
-  slugCandidates,
 } from "@discontent/cms/util/proposeSlug";
+import { slugCandidates } from "@discontent/cms/util/slugCandidates";
 import { slugKey } from "@discontent/cms/util/slugKey";
 import createDefaultSlug from "recipe-website-common/controller/createSlug";
 import { groupSlugFromName } from "recipe-website-common/controller/createGroupSlug";

@@ -15,14 +15,22 @@ export default function PageFields({
   page,
   slug,
   state,
+  storedSlug,
 }: {
   page?: Partial<Page>;
   slug?: string;
   state: PageFormState;
   defaultImage?: StaticImageProps;
+  /**
+   * The slug the page is saved under, on the edit page only (wave 2e): a
+   * blank slug keeps it, so a cleared field shows it and says so.
+   */
+  storedSlug?: string;
 }) {
   const { name, date, content } = page || {};
   const [currentName, setCurrentName] = useState(name);
+  const [slugText, setSlugText] = useState(slug ?? "");
+  const keeps = Boolean(storedSlug) && !slugText.trim();
   const defaultSlug = useMemo(
     () => proposeSlug(createDefaultSlug({ name: currentName || "" })),
     [currentName],
@@ -55,9 +63,21 @@ export default function PageFields({
             name="slug"
             id="page-form-slug"
             defaultValue={slug}
-            placeholder={defaultSlug}
+            onChange={(e) => setSlugText(e.target.value)}
+            placeholder={storedSlug || defaultSlug}
+            describedBy={keeps ? "page-form-slug-hint" : undefined}
             errors={state.errors?.slug}
           />
+          {keeps ? (
+            <p
+              id="page-form-slug-hint"
+              className="text-sm text-muted-foreground"
+              data-testid="slug-hint"
+            >
+              Leave blank to keep the current address; type a new slug to
+              rename.
+            </p>
+          ) : null}
           <DateTimeInput
             label="Date (UTC)"
             name="date"

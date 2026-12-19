@@ -37,7 +37,7 @@
  * on the plan or could be more than one is said the same way, and the
  * others are still held (56a).
  */
-import { slugCandidates } from "@discontent/cms/util/proposeSlug";
+import { slugCandidates } from "@discontent/cms/util/slugCandidates";
 import { nameWords } from "recipe-website-common/util/closeRecipeName";
 import { fold } from "recipe-website-common/util/fold";
 import { holidayList, type HolidayListRow } from "../../curation/holidays";

@@ -2787,7 +2787,7 @@ const ALLOWED: RegExp[] = [
   /* Wave 2e: slugs are proposed through `proposeSlug` (the npm slugify,
    * Node-safe) and keyed through the frozen `slugKey` — the curation layer
    * no longer imports the npm package itself. */
-  /^@discontent\/cms\/util\/(proposeSlug|slugKey)$/,
+  /^@discontent\/cms\/util\/(proposeSlug|slugKey|slugCandidates)$/,
   /* `environmentExists` joined at 35p: `inspect-list` asks whether the
    * recipes index is built, as `readContentIndex` does (F30) — LMDB and `fs`
    * only, the module every content read above already goes through. */
