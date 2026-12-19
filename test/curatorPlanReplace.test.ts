@@ -1158,7 +1158,7 @@ describe("the case file's case t", () => {
     const t = parseCases(caseFile).find((each) => each.id === "t");
     expect(t).toMatchObject({
       kind: "change",
-      ask: "replace my Christmas plan with the pernil and a dessert",
+      ask: "replace my Christmas Baking plan with the pernil and a dessert",
       tool: "group_set_items",
       input: { group: "christmas-baking" },
       alsoHeld: ["group_create"],
