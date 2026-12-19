@@ -160,11 +160,19 @@ jobs:
           git config --global init.defaultBranch main
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The suites run on the Node the editor ships on (22: the workstation,
+      # the Pi image, the lint jobs), not the image's: Playwright's images
+      # carry Node 26 since 1.65, whose fetch refuses url-guard's undici 6
+      # dispatcher ("fetch failed", invalid onError method), so every import
+      # that fetched a page's image failed.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
       - name: Enable pnpm
-        # Node 26 in the Playwright image (since 1.65) ships no corepack, and
-        # the image's own global yarn makes corepack's yarn shims EEXIST
-        # without --force (nothing here uses yarn).
-        run: npm install -g --force corepack@latest && corepack enable
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@latest && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -318,11 +326,19 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The suites run on the Node the editor ships on (22: the workstation,
+      # the Pi image, the lint jobs), not the image's: Playwright's images
+      # carry Node 26 since 1.65, whose fetch refuses url-guard's undici 6
+      # dispatcher ("fetch failed", invalid onError method), so every import
+      # that fetched a page's image failed.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
       - name: Enable pnpm
-        # Node 26 in the Playwright image (since 1.65) ships no corepack, and
-        # the image's own global yarn makes corepack's yarn shims EEXIST
-        # without --force (nothing here uses yarn).
-        run: npm install -g --force corepack@latest && corepack enable
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@latest && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -392,11 +408,19 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The suites run on the Node the editor ships on (22: the workstation,
+      # the Pi image, the lint jobs), not the image's: Playwright's images
+      # carry Node 26 since 1.65, whose fetch refuses url-guard's undici 6
+      # dispatcher ("fetch failed", invalid onError method), so every import
+      # that fetched a page's image failed.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
       - name: Enable pnpm
-        # Node 26 in the Playwright image (since 1.65) ships no corepack, and
-        # the image's own global yarn makes corepack's yarn shims EEXIST
-        # without --force (nothing here uses yarn).
-        run: npm install -g --force corepack@latest && corepack enable
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@latest && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -450,11 +474,19 @@ jobs:
           git config --global init.defaultBranch main
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The suites run on the Node the editor ships on (22: the workstation,
+      # the Pi image, the lint jobs), not the image's: Playwright's images
+      # carry Node 26 since 1.65, whose fetch refuses url-guard's undici 6
+      # dispatcher ("fetch failed", invalid onError method), so every import
+      # that fetched a page's image failed.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
       - name: Enable pnpm
-        # Node 26 in the Playwright image (since 1.65) ships no corepack, and
-        # the image's own global yarn makes corepack's yarn shims EEXIST
-        # without --force (nothing here uses yarn).
-        run: npm install -g --force corepack@latest && corepack enable
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@latest && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -516,11 +548,19 @@ jobs:
           git config --global init.defaultBranch main
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The suites run on the Node the editor ships on (22: the workstation,
+      # the Pi image, the lint jobs), not the image's: Playwright's images
+      # carry Node 26 since 1.65, whose fetch refuses url-guard's undici 6
+      # dispatcher ("fetch failed", invalid onError method), so every import
+      # that fetched a page's image failed.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
       - name: Enable pnpm
-        # Node 26 in the Playwright image (since 1.65) ships no corepack, and
-        # the image's own global yarn makes corepack's yarn shims EEXIST
-        # without --force (nothing here uses yarn).
-        run: npm install -g --force corepack@latest && corepack enable
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@latest && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -597,11 +637,19 @@ jobs:
           git config --global init.defaultBranch main
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The suites run on the Node the editor ships on (22: the workstation,
+      # the Pi image, the lint jobs), not the image's: Playwright's images
+      # carry Node 26 since 1.65, whose fetch refuses url-guard's undici 6
+      # dispatcher ("fetch failed", invalid onError method), so every import
+      # that fetched a page's image failed.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
       - name: Enable pnpm
-        # Node 26 in the Playwright image (since 1.65) ships no corepack, and
-        # the image's own global yarn makes corepack's yarn shims EEXIST
-        # without --force (nothing here uses yarn).
-        run: npm install -g --force corepack@latest && corepack enable
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@latest && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
