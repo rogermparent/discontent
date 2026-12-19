@@ -161,8 +161,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Enable pnpm
-        # Node 26 in the Playwright image (since 1.65) ships no corepack.
-        run: npm install -g corepack@latest && corepack enable
+        # Node 26 in the Playwright image (since 1.65) ships no corepack, and
+        # the image's own global yarn makes corepack's yarn shims EEXIST
+        # without --force (nothing here uses yarn).
+        run: npm install -g --force corepack@latest && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -317,8 +319,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Enable pnpm
-        # Node 26 in the Playwright image (since 1.65) ships no corepack.
-        run: npm install -g corepack@latest && corepack enable
+        # Node 26 in the Playwright image (since 1.65) ships no corepack, and
+        # the image's own global yarn makes corepack's yarn shims EEXIST
+        # without --force (nothing here uses yarn).
+        run: npm install -g --force corepack@latest && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -389,8 +393,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Enable pnpm
-        # Node 26 in the Playwright image (since 1.65) ships no corepack.
-        run: npm install -g corepack@latest && corepack enable
+        # Node 26 in the Playwright image (since 1.65) ships no corepack, and
+        # the image's own global yarn makes corepack's yarn shims EEXIST
+        # without --force (nothing here uses yarn).
+        run: npm install -g --force corepack@latest && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -445,8 +451,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Enable pnpm
-        # Node 26 in the Playwright image (since 1.65) ships no corepack.
-        run: npm install -g corepack@latest && corepack enable
+        # Node 26 in the Playwright image (since 1.65) ships no corepack, and
+        # the image's own global yarn makes corepack's yarn shims EEXIST
+        # without --force (nothing here uses yarn).
+        run: npm install -g --force corepack@latest && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -509,8 +517,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Enable pnpm
-        # Node 26 in the Playwright image (since 1.65) ships no corepack.
-        run: npm install -g corepack@latest && corepack enable
+        # Node 26 in the Playwright image (since 1.65) ships no corepack, and
+        # the image's own global yarn makes corepack's yarn shims EEXIST
+        # without --force (nothing here uses yarn).
+        run: npm install -g --force corepack@latest && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -588,8 +598,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Enable pnpm
-        # Node 26 in the Playwright image (since 1.65) ships no corepack.
-        run: npm install -g corepack@latest && corepack enable
+        # Node 26 in the Playwright image (since 1.65) ships no corepack, and
+        # the image's own global yarn makes corepack's yarn shims EEXIST
+        # without --force (nothing here uses yarn).
+        run: npm install -g --force corepack@latest && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6

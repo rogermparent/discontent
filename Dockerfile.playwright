@@ -12,8 +12,8 @@
 # Pinned by digest too (2026-11-09): Microsoft re-pushed v1.64.1-noble with
 # Node 26, which ships no corepack, so every container job's `corepack
 # enable` failed. Since 1.65 every image is Node 26 (1.66.1-noble: Node
-# 26.15.1), so CI's container jobs now `npm install -g corepack@latest` first,
-# as this file already did. The digest is the v1.66.1-noble index of
+# 26.15.1), so CI's container jobs now `npm install -g --force corepack@latest`,
+# as this file does. The digest is the v1.66.1-noble index of
 # 2026-12-18. Move the tag and the digest together;
 # `check-playwright-image.sh` reads the tag only.
 FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
@@ -36,8 +36,10 @@ ENV PATH="$PNPM_HOME:$PATH"
 # The corepack bundled with this image's Node predates npm's signing-key
 # rotation, so `corepack enable` dies with "Cannot find matching keyid" before
 # it can fetch pnpm — which broke the image build outright. Installing current
-# corepack first ships the new keys.
-RUN npm install -g corepack@latest && corepack enable
+# corepack first ships the new keys. Since 1.65 the image's Node 26 has no
+# corepack at all, and the image's own global yarn makes corepack's yarn shims
+# fail with EEXIST, hence --force (nothing here uses yarn).
+RUN npm install -g --force corepack@latest && corepack enable
 
 COPY package.json /app/package.json
 COPY pnpm-workspace.yaml /app/pnpm-workspace.yaml
