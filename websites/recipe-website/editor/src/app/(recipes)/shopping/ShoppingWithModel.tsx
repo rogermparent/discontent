@@ -186,7 +186,7 @@ async function followTidy(
 export default function ShoppingWithModel({
   initial,
   actions,
-  patchUrl,
+  owner,
   models,
   tidyModels,
   tidyChoice,
@@ -199,7 +199,8 @@ export default function ShoppingWithModel({
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
-  patchUrl: string;
+  /** 64d: whose offline changes these are (a hash of the user's id). */
+  owner: string;
   models: ShoppingModelsShown;
   /** 50b: the models a tidy run may pick (none: no "Tidy with the model"). */
   tidyModels?: TidyModels;
@@ -278,7 +279,7 @@ export default function ShoppingWithModel({
     <ShoppingPage
       initial={initial}
       actions={actions}
-      patchUrl={patchUrl}
+      owner={owner}
       lists={surface}
       listNamed={listNamed}
       {...(ask ? { ask } : {})}

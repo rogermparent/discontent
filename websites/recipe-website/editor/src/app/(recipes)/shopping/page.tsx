@@ -51,6 +51,7 @@ import {
 import { readTaskModelSetting } from "recipe-editor/controller/llm/importModelSetting";
 import { startingChoice } from "recipe-editor/controller/llm/modelChoice";
 import { readerLabel } from "recipe-editor/controller/llm/readerLabel";
+import { sessionKeyOf } from "@/pwa/sessionKey";
 import ShoppingWithModel from "./ShoppingWithModel";
 
 export const dynamic = "force-dynamic";
@@ -69,6 +70,11 @@ export const metadata = { title: "Shopping list" };
  * this browser used another last — the page itself goes there, Dd5). Every
  * action is bound to that list's id; the switcher reads every list.
  */
+/** When the list was read (a request's time: this page is never cached). */
+function readAt(): number {
+  return Date.now();
+}
+
 export default async function ShoppingListPage({
   searchParams,
 }: {
@@ -143,7 +149,10 @@ export default async function ShoppingListPage({
             create: createSavedShoppingList,
             edit: editSavedShoppingList,
           }}
+          owner={sessionKeyOf(session.user.id)}
           initial={{
+            /* 64d: when this was read, against the copy the device kept. */
+            at: readAt(),
             items,
             settings,
             inventory: inventory.items,
@@ -170,11 +179,6 @@ export default async function ShoppingListPage({
             promoteLayer: promoteShoppingListLayer.bind(null, listId),
             refresh: refreshShoppingList.bind(null, listId),
           }}
-          patchUrl={
-            listId === "main"
-              ? "/api/shopping"
-              : `/api/shopping?list=${encodeURIComponent(listId)}`
-          }
           tidyModels={tidyModels.choices}
           tidyChoice={tidyChoice}
           tidyRuns={tidyRuns

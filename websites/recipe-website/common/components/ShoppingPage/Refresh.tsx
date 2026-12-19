@@ -30,11 +30,11 @@ export function RefreshFromRecipes({ list }: { list: ShoppingList }) {
     if (asking) {
       cancel.current?.focus();
       restore.current = true;
-    } else if (restore.current && !list.working) {
+    } else if (restore.current && !list.onlineOnly) {
       restore.current = false;
       button.current?.focus();
     }
-  }, [asking, list.working]);
+  }, [asking, list.onlineOnly]);
   return (
     <div
       className="flex flex-col gap-1.5 border-t border-border pt-2.5"
@@ -57,7 +57,7 @@ export function RefreshFromRecipes({ list }: { list: ShoppingList }) {
           variant="outline"
           size="sm"
           className="h-10"
-          disabled={list.working || asking}
+          disabled={list.onlineOnly || asking}
           onClick={() => void list.refresh()}
         >
           <RefreshCw aria-hidden className="size-4" />
@@ -91,7 +91,7 @@ export function RefreshFromRecipes({ list }: { list: ShoppingList }) {
               variant="destructive"
               size="sm"
               className="h-10"
-              disabled={list.working}
+              disabled={list.onlineOnly}
               onClick={() => void list.confirmRefresh()}
             >
               {drops.length === 1
@@ -104,7 +104,7 @@ export function RefreshFromRecipes({ list }: { list: ShoppingList }) {
               variant="ghost"
               size="sm"
               className="h-10"
-              disabled={list.working}
+              disabled={list.onlineOnly}
               onClick={list.cancelRefresh}
             >
               Cancel

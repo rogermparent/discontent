@@ -32,6 +32,8 @@ import {
   CopyButton,
   DoneShopping,
   ErrorBanner,
+  NotApplied,
+  SyncChip,
   ExpiredTicks,
   ModeSwitch,
   RowList,
@@ -129,7 +131,7 @@ function Origins({
                 <ConfirmRemove
                   label={` lines from ${origin.name}`}
                   question={`Remove what ${origin.name} added to ${lineCount(rows)}?`}
-                  disabled={list.working}
+                  disabled={list.onlineOnly}
                   onRemove={() =>
                     void list.removeOrigin(
                       removalPatch(origin, list.items),
@@ -221,7 +223,7 @@ function Switches({
               role="switch"
               className="mt-0.5 size-5 shrink-0 accent-primary"
               checked={pending[feature] ?? features[feature]}
-              disabled={list.working}
+              disabled={list.onlineOnly}
               onChange={(event) => void flip(feature, event.target.checked)}
             />
             <span className="flex-1 text-sm">
@@ -433,6 +435,7 @@ export function PlanView({
                 </span>
               )}
             </p>
+            <SyncChip list={list} className="mt-1" />
           </div>
           <ModeSwitch mode={mode} onChange={setMode} />
           <div className="flex gap-2 print:hidden">
@@ -458,6 +461,7 @@ export function PlanView({
         </div>
         <ErrorBanner list={list} />
         <ExpiredTicks count={expired} dismiss={list.dismissExpired} />
+        <NotApplied list={list} />
         {list.holding && <DoneShopping list={list} rows={held} />}
       </header>
 

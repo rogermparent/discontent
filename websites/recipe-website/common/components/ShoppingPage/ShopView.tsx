@@ -22,6 +22,8 @@ import type { ShoppingRow, ShoppingView } from "../../util/shoppingView";
 import {
   AddBox,
   ErrorBanner,
+  NotApplied,
+  SyncChip,
   ExpiredTicks,
   ModeSwitch,
   RowList,
@@ -537,6 +539,7 @@ export function ShopView({
             List: <span className="font-semibold">{listName}</span>
           </p>
         )}
+        <SyncChip list={list} className="self-start" />
         <div className="flex flex-col gap-1.5" data-testid="shopping-progress">
           <div className="flex items-baseline justify-between font-mono text-xs uppercase tracking-wider">
             <span className="text-muted-foreground">
@@ -572,6 +575,7 @@ export function ShopView({
 
       <ErrorBanner list={list} />
       <ExpiredTicks count={expired} dismiss={list.dismissExpired} />
+      <NotApplied list={list} />
       <ProposalsLine
         count={proposals}
         openPlan={() => {

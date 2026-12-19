@@ -1,6 +1,8 @@
 "use client";
 
+import { shoppingStore } from "recipe-website-common/util/shoppingOfflineDb";
 import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
+import { settleShoppingBeforeSignOut } from "./shoppingSignOut";
 
 /*
  * 64b (69b review): the page's side of the worker's kept copies — asking the
@@ -71,6 +73,14 @@ export async function purgeOfflineCopies(
   until: number | null,
   { waitMs = 15_000, replyMs = 30_000 } = {},
 ): Promise<boolean> {
+  /*
+   * 64d: the shopping list kept on this device is the session's too. Its
+   * outbox stays — the person's own changes, sent once they sign in again
+   * (a 401 keeps them); another account's is dropped by its page.
+   */
+  await shoppingStore()
+    .clear({ outbox: false })
+    .catch(() => undefined);
   if (typeof caches === "undefined") return true;
   const worker = await activeWorker(waitMs);
   if (worker) {
@@ -98,12 +108,19 @@ export async function tellSession(until: number | null): Promise<void> {
 }
 
 /**
- * Before signing out (D8): the marker reads "pending", so whatever happens
- * next the following page purges again, and the worker is asked to purge
- * now — waited on for about 2 s, so the sign-out is never held up by a slow
- * worker. Never throws.
+ * Before signing out (D8): first the shopping list's unsynced changes —
+ * sent, or the person warned and asked (64d: false means stay signed in,
+ * and nothing else happens). Then the marker reads "pending", so whatever
+ * happens next the following page purges again, and the worker is asked to
+ * purge now — waited on for about 2 s, so the sign-out is never held up by
+ * a slow worker. Never throws.
  */
-export async function prepareSignOut(): Promise<void> {
+export async function prepareSignOut(): Promise<boolean> {
+  try {
+    if (!(await settleShoppingBeforeSignOut())) return false;
+  } catch {
+    /* Signing out goes on. */
+  }
   try {
     localStorage.setItem(SESSION_KEY, PURGE_PENDING);
   } catch {
@@ -117,4 +134,5 @@ export async function prepareSignOut(): Promise<void> {
   } catch {
     /* Signing out goes on. */
   }
+  return true;
 }

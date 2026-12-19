@@ -198,7 +198,7 @@ function Suggestion({
           type="button"
           size="sm"
           className="h-9"
-          disabled={list.working}
+          disabled={list.onlineOnly}
           onClick={() => void accept()}
         >
           Accept

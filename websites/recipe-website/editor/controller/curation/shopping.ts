@@ -36,7 +36,8 @@ import {
   commitContentChanges,
 } from "@discontent/cms/git/commit";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
-import { ulid } from "@discontent/cms/util/ulid";
+import { ulid, ulidTime } from "@discontent/cms/util/ulid";
+import simpleGit from "simple-git";
 import { groupContentConfig } from "recipe-website-common/controller/groupContentConfig";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
@@ -365,6 +366,16 @@ export interface ShoppingAddResult {
   /** A plan's cycles, each the path that closes it; skipped. */
   cycles?: string[][];
   warnings?: string[];
+  /**
+   * 64d (D2): ids a device sent that are on the list already — a replayed
+   * add — and were left as they are.
+   */
+  existing?: string[];
+  /**
+   * 64d (D3): ids a device sent that were on the list and have been removed
+   * since: removal wins, so they are not put back.
+   */
+  gone?: string[];
 }
 
 export interface ShoppingPatchResult {
@@ -1044,6 +1055,50 @@ function newId(): string {
   return ulid().toLowerCase();
 }
 
+/**
+ * How far before a device's id was minted the history is read for it: a
+ * device clock a few days fast still finds the commit that added it.
+ */
+const CLIENT_ID_SLACK_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * 64d (D3): of `ids` (a device's own, not on the list now), those whose item
+ * file the list's history has — it was added, then removed: removal wins.
+ * One `git log` over the paths, read back only to the oldest id's time
+ * (a ULID says when it was minted), so a fresh offline add costs a walk of
+ * the last few days, never the whole history. Not a repository, or git
+ * failing: none (the add goes ahead, as before 64d).
+ */
+async function removedSince(
+  ctx: CurationContext,
+  scope: ShoppingListScope,
+  ids: readonly string[],
+): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const now = Date.now();
+  const oldest = Math.min(...ids.map((id) => Math.min(ulidTime(id), now)));
+  const since = new Date(oldest - CLIENT_ID_SLACK_MS).toISOString();
+  const byPath = new Map(
+    ids.map((id) => [itemFile(scope, id).split(path.sep).join("/"), id]),
+  );
+  try {
+    const out = await simpleGit({ baseDir: ctx.contentDirectory }).raw([
+      "log",
+      `--since=${since}`,
+      "--format=",
+      "--name-only",
+      /* Paths as from the content directory, should it sit inside a repo. */
+      "--relative",
+      "--",
+      ...byPath.keys(),
+    ]);
+    const seen = new Set(out.split("\n").map((line) => line.trim()));
+    return [...byPath].flatMap(([file, id]) => (seen.has(file) ? [id] : []));
+  } catch {
+    return [];
+  }
+}
+
 /** One add's sub-recipe expansion: the switch, and reads shared across it. */
 interface Expansion {
   expand: boolean;
@@ -1124,8 +1179,32 @@ async function addLocked(
   /* Refuse mid-merge before any file is written (34-D6). */
   await assertNoMergeInProgress(ctx.contentDirectory);
   await assertListWritable(ctx, scope);
-  const { added, message, result, warnings } = await collectAdd(ctx, input);
-  const existing = (await itemsOf(ctx, scope)).length;
+  const collected = await collectAdd(ctx, input);
+  const { result, warnings } = collected;
+  let { added, message } = collected;
+  const before = await itemsOf(ctx, scope);
+  /*
+   * 64d (D2, D3): a device's own ids — a replayed add. One on the list is
+   * there already; one that was and has been removed since stays removed.
+   */
+  const clientIds = (input.items ?? []).flatMap((line) =>
+    typeof line === "string" ? [] : [line.id],
+  );
+  const onList = new Set(before.map((item) => item.id.toLowerCase()));
+  const already = clientIds.filter((id) => onList.has(id));
+  const gone = await removedSince(
+    ctx,
+    scope,
+    clientIds.filter((id) => !onList.has(id)),
+  );
+  if (already.length > 0 || gone.length > 0) {
+    const skip = new Set([...already, ...gone]);
+    added = added.filter((item) => !skip.has(item.id));
+    message = describe(added.map((item) => `+${clip(item.text.trim())}`));
+    if (already.length > 0) result.existing = already;
+    if (gone.length > 0) result.gone = gone;
+  }
+  const existing = before.length;
   const cap = shoppingTestHooks.maxItems ?? MAX_SHOPPING_ITEMS;
   if (existing + added.length > cap) {
     throw new ValidationError(
@@ -1270,8 +1349,11 @@ async function collectAdd(
     }
     message = `+${root.name}${factor} (${count(added.length)})`;
   } else {
-    added = (input.items ?? []).map((text) =>
-      canonicalShoppingItem({ id: newId(), text, manual: true }),
+    /* 64d (D2): a line a device added offline keeps the id it minted. */
+    added = (input.items ?? []).map((line) =>
+      typeof line === "string"
+        ? canonicalShoppingItem({ id: newId(), text: line, manual: true })
+        : canonicalShoppingItem({ id: line.id, text: line.text, manual: true }),
     );
     /* As typed: `+eggs`, not the singular name key. */
     message = describe(added.map((item) => `+${clip(item.text.trim())}`));

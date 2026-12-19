@@ -11,6 +11,9 @@ import {
 } from "@discontent/component-library/components/ui/dialog";
 import { Textarea } from "@discontent/component-library/components/ui/textarea";
 import { cn } from "@discontent/component-library/lib/utils";
+import { CloudOff, LogIn, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { noteText } from "../../util/shoppingOutbox";
 import { rowsHolding } from "../../util/shoppingPage";
 import type {
   ShoppingRow,
@@ -409,6 +412,115 @@ export function ExpiredTicks({
   );
 }
 
+/** "1 change", "3 changes". */
+function changeCount(n: number): string {
+  return `${n} ${n === 1 ? "change" : "changes"}`;
+}
+
+/**
+ * 64d: the sync chip — where this device's changes stand, when that is
+ * worth saying: offline (the changes wait here), signed out (they wait for
+ * a sign-in), or not synced yet and retrying. Nothing while all is synced,
+ * so the list looks as it always did. Always mounted, its live region empty
+ * until there is something to say (as `ExpiredTicks`).
+ */
+export function SyncChip({
+  list,
+  className,
+}: {
+  list: ShoppingList;
+  className?: string;
+}) {
+  const n = list.waiting;
+  let text: string | undefined;
+  let icon: "offline" | "signin" | "retry" | undefined;
+  if (list.status === "signin") {
+    icon = "signin";
+    text =
+      n > 0
+        ? `Signed out · ${changeCount(n)} kept on this device`
+        : "Signed out";
+  } else if (list.offline) {
+    icon = "offline";
+    text =
+      n > 0
+        ? `Offline · ${changeCount(n)} kept on this device`
+        : "Offline · changes are kept on this device";
+  } else if (list.status === "retrying" && n > 0) {
+    icon = "retry";
+    text = `${changeCount(n)} not synced yet · retrying`;
+  }
+  return (
+    <span
+      className={text ? cn("print:hidden", className) : "sr-only"}
+      data-testid="shopping-sync"
+      data-status={list.status}
+    >
+      <span role="status">
+        {text && (
+          <span className="inline-flex min-h-8 flex-wrap items-center gap-1.5 rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-foreground">
+            {icon === "offline" && (
+              <CloudOff aria-hidden className="size-3.5 shrink-0" />
+            )}
+            {icon === "signin" && (
+              <LogIn aria-hidden className="size-3.5 shrink-0" />
+            )}
+            {icon === "retry" && (
+              <RefreshCw aria-hidden className="size-3.5 shrink-0" />
+            )}
+            {text}
+            {icon === "signin" && (
+              <Link
+                href="/login?redirectTo=%2Fshopping"
+                className="font-semibold underline underline-offset-2"
+              >
+                Sign in to sync
+              </Link>
+            )}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * 64d (D3): changes the editor couldn't apply — an item removed on another
+ * device before this one's tick reached it, say — one dismissible line, as
+ * `ExpiredTicks`. No review screen: the list shows what won.
+ */
+export function NotApplied({ list }: { list: ShoppingList }) {
+  const notes = list.notes;
+  const shown = notes.slice(-3).map(noteText);
+  const more = notes.length - shown.length;
+  return (
+    <div
+      className={
+        notes.length > 0
+          ? "flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm print:hidden"
+          : "sr-only"
+      }
+      data-testid="shopping-not-applied"
+    >
+      <span className="flex-1" role="status">
+        {notes.length > 0 &&
+          `Couldn't apply ${changeCount(notes.length)}: ${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""}.`}
+      </span>
+      {notes.length > 0 && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-10"
+          onClick={list.dismissNotes}
+        >
+          Dismiss
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /** A refused write or an unreachable editor, with Retry for held ticks. */
 export function ErrorBanner({ list }: { list: ShoppingList }) {
   if (!list.error) return null;
@@ -580,7 +692,7 @@ export function SubRecipes({
               <ConfirmRemove
                 label={` lines for ${group.name}`}
                 question={`Remove what ${group.name} added to ${lineCount(rows)}?`}
-                disabled={list.working}
+                disabled={list.onlineOnly}
                 onRemove={() =>
                   void list.removeSubRecipe(group.slug, group.ids)
                 }

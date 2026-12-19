@@ -116,7 +116,7 @@ function useStoreChoice(): [string, (store: string) => void] {
 export function ShoppingPage({
   initial,
   actions,
-  patchUrl,
+  owner,
   ask,
   tidy,
   lists,
@@ -124,8 +124,11 @@ export function ShoppingPage({
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
-  /** Where batched ticks go: `/api/shopping` (a fetch can be `keepalive`). */
-  patchUrl: string;
+  /**
+   * 64d: whose changes this device keeps for the list (a hash of the
+   * signed-in user's id); another account's are dropped, never sent.
+   */
+  owner?: string;
   /**
    * 49b: the model, where the editor has one — a note on a proposal or a
    * merged row. Absent: it does not show.
@@ -141,7 +144,7 @@ export function ShoppingPage({
    */
   listNamed?: boolean;
 }) {
-  const list = useShoppingList({ initial, actions, patchUrl });
+  const list = useShoppingList({ initial, actions, owner });
   const router = useRouter();
   const current = initial.list ?? {
     id: MAIN_SHOPPING_LIST,
@@ -316,9 +319,12 @@ export function ShoppingPage({
     tick: list.tick,
     update: (patch) => void list.update(patch),
     saveSettings: (patch) => void list.saveSettings(patch),
-    ...(list.canMerge ? { split: (id: string) => void split(id) } : {}),
+    /* 64d (D1): merges and the model need the editor — not offline. */
+    ...(list.canMerge && !list.offline
+      ? { split: (id: string) => void split(id) }
+      : {}),
     /* 49b: a merged row's "Ask the model about this", at home (Plan). */
-    ...(asker.available && mode === "plan"
+    ...(asker.available && mode === "plan" && !list.offline
       ? { askAbout: (id: string) => asker.askAbout(id) }
       : {}),
   };

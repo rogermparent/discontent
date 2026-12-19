@@ -654,7 +654,7 @@ function BuiltInCard({
           type="button"
           size="sm"
           className="h-10"
-          disabled={busy || list.working}
+          disabled={busy || list.onlineOnly}
           onClick={doAccept}
           aria-label={
             editing
@@ -696,7 +696,7 @@ function BuiltInCard({
           variant="outline"
           size="sm"
           className="h-10"
-          disabled={busy || list.working}
+          disabled={busy || list.onlineOnly}
           onClick={() => void keepApart()}
         >
           Keep apart
@@ -1140,7 +1140,7 @@ export function Walkthrough({
     compose,
     titleRef,
     keysRef,
-    busy: busy || list.working,
+    busy: busy || list.onlineOnly,
     ...(running ? { running } : {}),
     pending: counts.pending,
     acceptRest: () => void acceptRest(),

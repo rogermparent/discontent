@@ -13,7 +13,10 @@
  *   composed — merges, leave-off rules and this list's `layers` (changed at
  *   `/api/shopping/layers`) — with `view.leftOff`; `?as-written=1` answers
  *   the base rows instead.
- * - `POST` adds `{recipe, scale?} | {group, scale?} | {items}`.
+ * - `POST` adds `{recipe, scale?} | {group, scale?} | {items}`. An `items`
+ *   entry may be `{id, text}` with an id the device minted (64d, D2): an id
+ *   on the list already is not added again (`existing`), nor one removed
+ *   since it was first added (`gone`), so a replayed offline add is safe.
  * - `PATCH` ticks, flags, moves or removes items (`patchShopping`'s body).
  * - `DELETE ?scope=checked|all` clears (checked by default).
  * - 50d: `?list=<id>` (or a body's `list`) names the list — `main`, a

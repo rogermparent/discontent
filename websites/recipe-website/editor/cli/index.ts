@@ -284,7 +284,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
                  [--no-staples]
   holidays [<slug>] [--date YYYY-MM-DD]
   shopping [list] [--store <id>]
-  shopping add (--recipe <slug> | --group <slug>) [--scale 2] | <line…>
+  shopping add (--recipe <slug> | --group <slug>) [--scale 2] | <line…> [--id <ulid>…]
   shopping check <id|name…>
   shopping uncheck <id|name…>
   shopping remove <id…> | --recipe <slug> | --group <slug> | --for <slug>

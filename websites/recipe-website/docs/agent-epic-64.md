@@ -48,14 +48,14 @@ What the code had, going in:
 
 ## Roadmap
 
-| Phase | Branch                   | Status | What                                                                                                                                                                                                                                                                                                                                                |
-| ----- | ------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 64a   | `claude/pwa-phase-0`     | ✅     | Installable: the manifest (standalone, `id`/`start_url`/`scope` `/`), placeholder icons (192, 512, maskable 512, apple-touch 180), the status bar in the theme's masthead colour per mode, `viewport-fit=cover` with side safe-area padding.                                                                                                        |
-| 64a2  | `claude/pwa-ledger-icon` | ✅     | Roger's "Ledger card" logo replaces the placeholder: every manifest icon, the apple-touch icon, a 16/32/48 `favicon.ico` and an SVG tab icon with a dark variant.                                                                                                                                                                                   |
-| 64b   | `agent/69b-editor-sw`    | ✅     | The service worker: versioned by build id; `/_next/static/` cache-first; navigations network-first, a cached copy only offline and only for `/`, `/bookmarks`, `/recipe/<slug>` and `/shopping`; an offline page for the rest; "New version — reload"; sign-out purges. Verify that a soft navigation that fails offline falls back to a full load. |
-| 64c   |                          | 📝     | Saved recipes offline: saving caches the page and its images, unsaving drops them; refreshed in the background when online (and after a deploy); an "Offline copy from …" banner with write controls disabled; `navigator.storage.persist()`.                                                                                                       |
-| 64d   |                          | 📝     | The shopping list offline (D1–D4, D6, D8): the current list in IndexedDB, the outbox replayed on load, `online` and Background Sync, the client-id add (D2), the "couldn't apply" note, a sync chip, sign-in kept for the outbox on a 401.                                                                                                          |
-| 64e   |                          | 📝     | Installed-app polish: a share target into import-from-link, home-screen shortcuts (Shopping list, Saved, New recipe), `launch_handler: focus-existing`, a refresh control (no pull-to-refresh when installed), offline Playwright specs for 64c and 64d.                                                                                            |
+| Phase | Branch                       | Status | What                                                                                                                                                                                                                                                                                                                                                |
+| ----- | ---------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 64a   | `claude/pwa-phase-0`         | ✅     | Installable: the manifest (standalone, `id`/`start_url`/`scope` `/`), placeholder icons (192, 512, maskable 512, apple-touch 180), the status bar in the theme's masthead colour per mode, `viewport-fit=cover` with side safe-area padding.                                                                                                        |
+| 64a2  | `claude/pwa-ledger-icon`     | ✅     | Roger's "Ledger card" logo replaces the placeholder: every manifest icon, the apple-touch icon, a 16/32/48 `favicon.ico` and an SVG tab icon with a dark variant.                                                                                                                                                                                   |
+| 64b   | `agent/69b-editor-sw`        | ✅     | The service worker: versioned by build id; `/_next/static/` cache-first; navigations network-first, a cached copy only offline and only for `/`, `/bookmarks`, `/recipe/<slug>` and `/shopping`; an offline page for the rest; "New version — reload"; sign-out purges. Verify that a soft navigation that fails offline falls back to a full load. |
+| 64c   |                              | 📝     | Saved recipes offline: saving caches the page and its images, unsaving drops them; refreshed in the background when online (and after a deploy); an "Offline copy from …" banner with write controls disabled; `navigator.storage.persist()`.                                                                                                       |
+| 64d   | `agent/69d-shopping-offline` | ✅     | The shopping list offline (D1–D4, D6, D8): the main list kept in IndexedDB, one outbox of absolute, id-keyed changes (held ticks folded in) replayed on load, when the editor answers again and by Background Sync; the client-id add on HTTP, CLI and MCP (D2); "Couldn't apply"; a sync chip; a 401 keeps the outbox; sign-out waits for it.      |
+| 64e   |                              | 📝     | Installed-app polish: a share target into import-from-link, home-screen shortcuts (Shopping list, Saved, New recipe), `launch_handler: focus-existing`, a refresh control (no pull-to-refresh when installed), offline Playwright specs for 64c and 64d.                                                                                            |
 
 ## The LAN HTTPS address
 
@@ -377,3 +377,126 @@ with its content type; it passed against `next dev` and a production build.
 - w05 — the newest 60 kept pages, 600 static files. OK?
 - w06 — the workstation's own `http://localhost:3000` never registers a
   worker; only the HTTPS address does. OK?
+
+## 64d — The shopping list offline (built in epic 69, phase 69d)
+
+**What.**
+
+- **One outbox** (`common/util/shoppingOutbox.ts`, pure; D4): an entry per
+  item and list, keyed `<list>\n<id>`, holding what that item should end
+  as — `checked`, `need`, `remove`, or a typed line's `add` — never a delta,
+  so sending it twice is harmless (D3). A later change overwrites an earlier
+  one; a removal clears the item's other changes; an add never sent and then
+  removed is nothing. Ticks wait the 1.5 s quiet spell as before; every
+  other change goes at once. A tick made while "Hold ticks" is on is a held
+  entry (38d): kept, never sent, until Done shopping, turning holding off, or
+  signing out; one over a week old is dropped and named (39-D3), as before.
+  The two old browser keys (`shopping-pending-ticks`,
+  `shopping-held-ticks`) are moved into it once and removed; `TickSync`
+  is gone, `OutboxSync` (`shoppingOutboxSync.ts`) replaces it.
+- **IndexedDB** (`shoppingOfflineDb.ts`, database `recipe-shopping`):
+  `outbox`, `lists` (the main list's last state, D6) and `meta` (the notes
+  and whose outbox it is). Every outbox change is one read-modify-write
+  transaction, so two tabs never lose each other's changes; a tab tells the
+  others on the `recipe-shopping` BroadcastChannel. Where IndexedDB can't
+  open (a private window), the page keeps the outbox in memory instead.
+- **Sending:** adds first (`POST /api/shopping` with `{id, text}` lines,
+  200 at most a request), then one `PATCH` per list with the absolute sets
+  (`check`, `uncheck`, `need`, `unneed`, `remove`). The answer's `unknown`
+  and `gone` drop those entries with a note; an entry changed while its
+  request was out stays for the next send. Replayed: when the page loads;
+  when the editor answers again; when the page is hidden (`keepalive`); and
+  by **Background Sync** (tag `shopping-outbox`) where the browser has it
+  (Chrome on Android): `public/sw-shopping.js`, a plain-script twin of the
+  outbox's sending rules that `sw.js` loads with `importScripts`, so a
+  change made offline syncs with the page closed.
+- **"Reachable" is a probe, not `navigator.onLine`:** away from home a phone
+  on mobile data is online and the LAN editor is still unreachable. The page
+  asks `GET /api/version` on load, on `online` and on visible; a send whose
+  fetch throws marks the editor unreachable, and the probe's first answer
+  sends what waits.
+- **Status codes:** 401/403 keep the outbox and say "Signed out · N changes
+  kept on this device — Sign in to sync" (no retry until a page loads
+  signed in); 5xx, 409 and `busy` retry with backoff (1 s → 30 s); any other
+  4xx (a list deleted elsewhere, say) drops that batch with a note, so
+  nothing wedges the outbox.
+- **The client-id add (D2):** `POST /api/shopping` `items` entries may be
+  `{id, text}` (a lowercase ULID; capitals read as lowercase). An id on the
+  list already is not added (`existing`); one removed since it was added is
+  not put back (`gone`, read from the list's git history since the ULID's
+  time less seven days). Same on `recipes shopping add <line…> --id <ulid>…`
+  (one id per line, in order) and in the `shopping_add` tool's `items` —
+  no new MCP tool.
+- **Offline, the page** (`useShoppingList`): the list is the server's state
+  with the outbox laid over it (`overlay`): ticks, needs, removals and
+  typed lines show at once. A full load that is a kept copy older than what
+  IndexedDB has (a reload offline under the worker) shows IndexedDB's. What
+  can't work offline (D1: adding a recipe or plan, Split, Ask, merges,
+  layers, Refresh, the switches, Tidy, the walkthrough, removing a
+  sub-recipe) is disabled while the editor is unreachable or a write is
+  running. Clear checked and Clear list go through the outbox as removals.
+- **The sync chip** (`data-testid="shopping-sync"`, by the counts in Plan,
+  in the top bar in Shop): "Offline · N changes kept on this device",
+  "N changes not synced yet · retrying", "Signed out · … Sign in to sync".
+  Nothing to say, it is an empty status region (no layout shift).
+- **"Couldn't apply"** (`shopping-not-applied`): "Couldn't apply N changes:
+  tick “10 eggs” (removed on another device) …", kept in IndexedDB until
+  dismissed (50 at most).
+- **Sign-out (D8):** `prepareSignOut` now answers whether to go on. With
+  changes waiting, a dialog (`SignOutGuard`, mounted by the root layout for
+  a signed-in page) sends them at once and every 5 s, and signs out by
+  itself once they are sent; "Stay signed in" keeps them, "Sign out anyway"
+  deletes them from this device. Held ticks are sent too. Signing out clears
+  the device's shopping data; a sign-out by any other path (a session that
+  ran out) clears the kept list and notes but keeps the outbox for the same
+  account's next sign-in, and a page of another account deletes it.
+
+**Results.** (filled in at the gates)
+
+**Traps.**
+
+- **`navigator.onLine` lies on mobile data** for a LAN-only editor: it is
+  only a hint (an `offline` event marks the editor unreachable at once);
+  reachability is the probe and the sends themselves.
+- **A tab hears its own broadcasts** unless it checks the sender: each page
+  stamps its messages with an id of its own and ignores its own.
+- **A kept page is older than the device's state.** The worker serves the
+  copy of `/shopping` from when it was last loaded online, so the page
+  compares its render time with IndexedDB's snapshot and shows the newer,
+  then lays the outbox over it.
+- **A `keepalive` send and the page's next send can both land**: harmless,
+  as every change is absolute, but the git log may show the same tick twice
+  in two commits.
+- **Background Sync is Chrome's.** Safari and Firefox replay only when a
+  page is open.
+
+**Decisions (Dd).**
+
+- **Dd1** — D6 read as "the main list": a saved list (`?list=`) works
+  offline only in a page already open; its changes go through the same
+  outbox.
+- **Dd2** — the outbox's entries do not expire (only held ticks, 39-D3): a
+  change waits for as long as it takes to reach the editor.
+- **Dd3** — "removed since" is read from git, bounded by the id's own time
+  less a week (a phone's clock may be off by that much).
+- **Dd4** — Tidy, the switches and the walkthrough are disabled offline, not
+  queued.
+
+**Roger to confirm.**
+
+- d01 — only the main list is kept for a reload offline; a saved list
+  (`?list=`) open in a tab keeps working, but a reload of it offline shows
+  the kept page without this device's changes until it is online. OK?
+- d02 — signing out sends held ticks (a sign-out is the end of shopping). OK?
+- d03 — changes wait in the outbox with no time limit (held ticks still
+  drop after a week). OK?
+- d04 — "last change to reach the server wins": a phone that was offline for
+  a day can untick a line someone ticked at home since. OK?
+- d05 — a typed line removed elsewhere is not put back by a late replay
+  (git history, a week's slack on the phone's clock). OK?
+- d06 — the page asks `/api/version` on each load, return and reconnect to
+  know whether the editor is reachable. OK?
+- d07 — offline, the chip says "Offline · N changes kept on this device";
+  with nothing waiting, "Offline · changes are kept on this device". OK?
+- d08 — the sign-out dialog signs you out by itself once the changes are
+  sent, and "Sign out anyway" deletes them. OK?

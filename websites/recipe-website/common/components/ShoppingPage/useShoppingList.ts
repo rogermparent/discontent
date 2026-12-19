@@ -1,13 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { applyPending } from "../../util/shoppingTickQueue";
+import { ulid } from "@discontent/cms/util/ulid";
+import { parseHeld, parsePending } from "../../util/shoppingTickQueue";
 import {
-  TickSync,
+  OutboxSync,
+  type OutboxSyncSnapshot,
   type SyncStatus,
-  type TickSyncSnapshot,
-  type TickSyncStorage,
-} from "../../util/shoppingTickSync";
+} from "../../util/shoppingOutboxSync";
+import { outboxCount, overlay } from "../../util/shoppingOutbox";
+import {
+  SHOPPING_CHANNEL,
+  announceShoppingChange,
+  fromElsewhere,
+  requestShoppingSync,
+  shoppingStore,
+} from "../../util/shoppingOfflineDb";
 import type { ShoppingMerge } from "../../util/shoppingMerges";
 import type { GramsBankEntry } from "../../util/gramsBank";
 import type { ShoppingLayer, ShoppingRule } from "../../util/shoppingLayers";
@@ -56,6 +64,11 @@ export interface ShoppingListState {
     plan?: string;
     archived?: true;
   };
+  /**
+   * 64d: when the server read this state (its clock, ms) — a page kept for
+   * offline use is older than what this device heard since.
+   */
+  at?: number;
   /**
    * 51f: the person's gram bank entries (`conversions/grams.json`), which
    * the totals' densities come from over the built-in seed. Read once with
@@ -173,56 +186,71 @@ export interface ShoppingRulesAnswer {
   changed: boolean;
 }
 
+/* Before 64d: ticks waiting in `sessionStorage`, and held ones (38d). */
 const STORAGE_KEY = "shopping-pending-ticks";
-/** 38d: ticks held for "Done shopping", which must outlive the tab. */
 const HELD_STORAGE_KEY = "shopping-held-ticks";
 
 /**
- * A browser storage, where it works; nothing where it throws (a private
- * window, blocked storage: the ticks then live in memory).
+ * 64d (D4): the ticks a page before 64d left — waiting to be sent, or held
+ * for "Done shopping" (50d: each list under its own keys) — taken into the
+ * outbox once, so an update loses none. Malformed or expired ones read as
+ * nothing (`parsePending`, `parseHeld`).
  */
-function browserTicks(area: () => Storage, key: string): TickSyncStorage {
+function takeLegacyTicks(list: string): {
+  pending: Map<string, boolean>;
+  held: Map<string, boolean>;
+} {
+  const take = (area: () => Storage, key: string) => {
+    try {
+      const raw = area().getItem(listStorageKey(key, list));
+      if (raw !== null) area().removeItem(listStorageKey(key, list));
+      return raw;
+    } catch {
+      return null;
+    }
+  };
+  const now = Date.now();
   return {
-    read: () => {
-      try {
-        return area().getItem(key);
-      } catch {
-        return null;
-      }
-    },
-    write: (value) => {
-      try {
-        area().setItem(key, value);
-      } catch {
-        /* In memory only. */
-      }
-    },
-    clear: () => {
-      try {
-        area().removeItem(key);
-      } catch {
-        /* As above. */
-      }
-    },
+    pending: parsePending(
+      take(() => window.sessionStorage, STORAGE_KEY),
+      now,
+    ),
+    held: parseHeld(
+      take(() => window.localStorage, HELD_STORAGE_KEY),
+      now,
+    ).ticks,
   };
 }
 
-/*
- * 50d (Dd3): each list's ticks under its own keys — the main list's are the
- * keys they always were, so an update loses no tick held for Done shopping.
- */
-function sessionTicksFor(list: string): TickSyncStorage {
-  return browserTicks(
-    () => window.sessionStorage,
-    listStorageKey(STORAGE_KEY, list),
-  );
+/** Lowercase, as the server's ids are (D2). */
+function newItemId(): string {
+  return ulid().toLowerCase();
 }
 
-function heldTicksFor(list: string): TickSyncStorage {
-  return browserTicks(
-    () => window.localStorage,
-    listStorageKey(HELD_STORAGE_KEY, list),
-  );
+/** A patch the outbox can carry (D1): need, unneed or remove by id only. */
+function outboxPatch(
+  patch: unknown,
+): { need?: string[]; unneed?: string[]; remove?: string[] } | undefined {
+  if (typeof patch !== "object" || patch === null) return undefined;
+  const entries = Object.entries(patch as Record<string, unknown>);
+  if (entries.length === 0) return undefined;
+  for (const [key, value] of entries) {
+    if (!["need", "unneed", "remove"].includes(key)) return undefined;
+    if (!Array.isArray(value) || !value.every((id) => typeof id === "string")) {
+      return undefined;
+    }
+  }
+  return patch as { need?: string[]; unneed?: string[]; remove?: string[] };
+}
+
+/** Typed lines alone (D1's free-text add), the only add the outbox carries. */
+function typedLines(input: unknown): string[] | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  const keys = Object.keys(input);
+  const items = (input as { items?: unknown }).items;
+  if (keys.length !== 1 || !Array.isArray(items)) return undefined;
+  if (!items.every((line) => typeof line === "string")) return undefined;
+  return items as string[];
 }
 
 const NONE: string[] = [];
@@ -248,36 +276,72 @@ class WriteCounter {
   }
 }
 
+/**
+ * 64d: the server's clock as last heard — an answer's time, run on by this
+ * device's since — never backwards (a `Date` header has whole seconds).
+ */
+class ServerClock {
+  private server: number | undefined;
+  private client = 0;
+  anchor(at: number): void {
+    const before = this.now();
+    this.server = before === undefined ? at : Math.max(at, before);
+    this.client = Date.now();
+  }
+  now(): number | undefined {
+    return this.server === undefined
+      ? undefined
+      : this.server + Math.max(0, Date.now() - this.client);
+  }
+}
+
 export const UNREACHABLE =
   "Couldn't reach the editor — check the connection and try again.";
 
+/** 64d (D1): what an online-only action says when the editor is away. */
+export const NEEDS_EDITOR =
+  "You're offline — this needs the editor. Ticks, adds and removals still work, and sync when it's back.";
+
 /**
- * The list's state on the page: the server's items with this page's pending
- * ticks over them. Ticks go through `TickSync` (D9: batched, `keepalive` on
- * the way out, retried, never lost); every other change is a server action,
- * applied when it answers. A read started before a later write's answer is
- * ignored when it lands, so a slow reload cannot undo a tick on screen.
+ * The list's state on the page: the server's items with this device's
+ * outbox over them (64d). Ticks, needs, removals and typed lines go through
+ * `OutboxSync` — kept in this device's store, sent when the editor answers,
+ * never lost (D9, D1–D4); every other change is a server action, applied
+ * when it answers, and is offered only while the editor can be reached
+ * (D1). A read started before a later write's answer is ignored when it
+ * lands, so a slow reload cannot undo a tick on screen.
+ *
+ * The main list (D6) is also kept on the device as the server last
+ * answered it, stamped with the server's time: a page that is an older
+ * kept copy (served offline by the worker, 64b) shows the device's newer
+ * state instead.
  */
 export function useShoppingList({
   initial,
   actions,
-  patchUrl,
+  owner,
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
-  patchUrl: string;
+  /**
+   * 64d: whose outbox this is (a hash of the signed-in user's id). An
+   * outbox another account left on the device is dropped, never sent as
+   * this one.
+   */
+  owner?: string;
 }) {
   const [state, setState] = useState<ShoppingListState>(initial);
   /* 50d: the list never changes under a mounted page (the page keys it). */
   const [listId] = useState(() => initial.list?.id ?? MAIN_SHOPPING_LIST);
-  const heldKey = listStorageKey(HELD_STORAGE_KEY, listId);
-  const [sync, setSync] = useState<TickSyncSnapshot>({
+  const [store] = useState(() => shoppingStore());
+  const [sync, setSync] = useState<OutboxSyncSnapshot>({
+    entries: new Map(),
     pending: new Map(),
     status: "idle",
+    notes: [],
+    reachable: true,
   });
   const [actionError, setActionError] = useState<string | undefined>();
-  /* A tick refusal the person dismissed stays dismissed until a new one. */
-  const [dismissedSync, setDismissedSync] = useState<string | undefined>();
   const [working, setWorking] = useState(false);
   /* 52d: lines the dry run found changed in their recipes; a refresh's answer. */
   const [stale, setStale] = useState(0);
@@ -290,11 +354,13 @@ export function useShoppingList({
   >();
   /*
    * Bumped by every applied write answer; a read started before one is
-   * stale. A counter object, not a ref: `TickSync`'s `onItems`, made once
+   * stale. A counter object, not a ref: the sync's `onItems`, made once
    * below, bumps it, and the compiler's ref rule refuses a ref handed to a
    * function at render (eslint-plugin-react-hooks 7, seen in 42g).
    */
   const [writes] = useState(() => new WriteCounter());
+  /* 64d: the server's clock, from its last answer: when the kept list is from. */
+  const [clock] = useState(() => new ServerClock());
   /*
    * 42g: lines Done shopping is clearing — hidden now, removed when the Undo
    * window closes (or at once when the page is hidden or left).
@@ -309,42 +375,149 @@ export function useShoppingList({
   const clearTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
+  /* The lines as shown, for a change's label (a "couldn't apply" note). */
+  const shownRef = useRef<ShoppingItem[]>(initial.items);
 
-  const [ticks] = useState(
+  const [outbox] = useState(
     () =>
-      new TickSync({
-        patchUrl,
+      new OutboxSync({
+        list: listId,
+        store,
         fetch: (input, init) => fetch(input, init),
-        storage: sessionTicksFor(listId),
-        heldStorage: heldTicksFor(listId),
         hold: initial.settings.features.holdTicks,
-        onItems: (items) => {
+        onItems: (items, at, removedLayers) => {
           writes.bump();
-          setState((current) => ({ ...current, items }));
+          if (at !== undefined) clock.anchor(at);
+          setState((current) => {
+            const gone = new Set(removedLayers ?? []);
+            return {
+              ...current,
+              items,
+              ...(gone.size > 0 && current.layers
+                ? {
+                    layers: current.layers.filter(
+                      (layer) => !gone.has(layer.id),
+                    ),
+                  }
+                : {}),
+            };
+          });
         },
         onChange: setSync,
+        backgroundSync: () => void requestShoppingSync(),
+        announce: announceShoppingChange,
       }),
   );
+  const label = useCallback((id: string) => {
+    const lower = id.toLowerCase();
+    return (
+      shownRef.current.find((item) => item.id.toLowerCase() === lower)?.text ??
+      id
+    );
+  }, []);
 
   /* The `holdTicks` switch, as the settings now say (38d). */
   const hold = state.settings.features.holdTicks;
   useEffect(() => {
-    ticks.setHold(hold);
-  }, [ticks, hold]);
+    outbox.setHold(hold);
+  }, [outbox, hold]);
   const reload = useCallback(async () => {
     const started = writes.value;
     try {
       const result = await actions.load();
       if (isActionError(result) || writes.value !== started) return;
+      if (result.at !== undefined) clock.anchor(result.at);
       setState(result);
     } catch {
       /* Offline: keep showing what we have; the next visit reads again. */
+      outbox.markUnreachable();
     }
-  }, [actions, writes]);
+  }, [actions, writes, clock, outbox]);
   const reloadRef = useRef(reload);
   useEffect(() => {
     reloadRef.current = reload;
   }, [reload]);
+
+  /*
+   * 64d (D6): the main list as the server last answered it, kept on this
+   * device — written whenever the state the server answered changes, once
+   * the server's clock is known (an answer since this page loaded, or a
+   * page that is fresh). A page that is an older copy writes nothing until
+   * the editor has answered.
+   */
+  useEffect(() => {
+    if (listId !== MAIN_SHOPPING_LIST) return;
+    const at = clock.now();
+    if (at === undefined) return;
+    void store
+      .writeSnapshot({ list: listId, at, state })
+      .catch(() => undefined);
+  }, [state, listId, clock, store]);
+
+  /*
+   * Mounted: whose outbox this is (another account's is dropped), the
+   * ticks a page before 64d left, the kept list if it is newer than this
+   * page, then the outbox read and sent. Then: is the editor there?
+   */
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const before = await store.readOwner();
+        if (owner && before && before !== owner) {
+          await store.clear({ outbox: true });
+        }
+        if (owner && before !== owner) await store.writeOwner(owner);
+      } catch {
+        /* The store failed: the outbox is this page's memory. */
+      }
+      if (!live) return;
+      const legacy = takeLegacyTicks(listId);
+      for (const [held, ticks] of [
+        [false, legacy.pending],
+        [true, legacy.held],
+      ] as const) {
+        for (const checked of [true, false]) {
+          const ids = [...ticks]
+            .filter(([, value]) => value === checked)
+            .map(([id]) => id);
+          if (ids.length === 0) continue;
+          /* Held ones stay held while holding; else they go now (as before). */
+          outbox.change(
+            { kind: checked ? "check" : "uncheck", ids, held },
+            label,
+          );
+        }
+      }
+      if (listId === MAIN_SHOPPING_LIST && initial.at !== undefined) {
+        try {
+          const kept = await store.readSnapshot<ShoppingListState>(listId);
+          if (!live) return;
+          if (kept && kept.at > initial.at) {
+            /* This page is an older copy: the device heard more since. */
+            setState({ ...kept.state, list: initial.list ?? kept.state.list });
+          } else {
+            clock.anchor(initial.at);
+            await store.writeSnapshot({
+              list: listId,
+              at: initial.at,
+              state: initial,
+            });
+          }
+        } catch {
+          /* No kept list: the page as it came. */
+        }
+      }
+      if (!live) return;
+      await outbox.attach();
+      await outbox.probe();
+    })();
+    return () => {
+      live = false;
+    };
+    /* Once per mounted list: `initial` and `owner` are the page's first. */
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outbox, store, listId, clock, label]);
 
   /*
    * 52d (Dd6): once mounted, a dry run of Refresh — one read of each recipe
@@ -368,16 +541,13 @@ export function useShoppingList({
   }, [actions, writes]);
 
   /*
-   * Mounted: pick up stored ticks. Hidden (phone locked, tab switched):
-   * send what is pending now. Visible again: read the list fresh. Unmounted
-   * (a client-side navigation away): send what is pending now.
+   * Hidden (phone locked, tab switched): send what waits now. Visible
+   * again: read the list fresh, and send what waits. Online again: the
+   * same. Another tab or the worker changed the outbox: read it again.
+   * Unmounted (a client-side navigation away): send what waits now.
    */
   useEffect(() => {
-    ticks.attach();
-    /*
-     * A clear still in its Undo window when the page goes away is sent now,
-     * as a `keepalive` PATCH (a server action would not outlive the page).
-     */
+    /* A clear still in its Undo window when the page goes away goes now. */
     const sendClearNow = () => {
       const ids = clearingRef.current;
       if (!ids) return;
@@ -385,54 +555,59 @@ export function useShoppingList({
       clearTimeout(clearTimer.current);
       const cleared = clearedRef.current;
       clearedRef.current = undefined;
-      /* Off the page now; the next read confirms it. */
-      const gone = new Set(ids);
-      setState((current) => ({
-        ...current,
-        items: current.items.filter((item) => !gone.has(item.id)),
-      }));
       setClearing(undefined);
-      ticks.forget(ids);
+      outbox.change({ kind: "remove", ids }, label);
       /* Sent for good: the trip is over here too (42-Dg2). */
       cleared?.();
-      try {
-        void fetch(patchUrl, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ remove: ids }),
-          keepalive: true,
-        }).catch(() => undefined);
-      } catch {
-        /* Gone with the page; the lines stay ticked on the list. */
-      }
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
-        ticks.flushNow();
         sendClearNow();
-      } else void reloadRef.current();
-    };
-    const onPageHide = () => {
-      ticks.flushNow();
-      sendClearNow();
-    };
-    /* Another tab changed the held ticks (38d): show them here too. */
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === heldKey || event.key === null) {
-        ticks.refresh();
+        outbox.flushNow();
+      } else {
+        void reloadRef.current();
+        void outbox.refresh().then(() => outbox.probe());
       }
     };
+    const onPageHide = () => {
+      sendClearNow();
+      outbox.flushNow();
+    };
+    const onOnline = () => {
+      void outbox.probe().then((up) => {
+        if (up) {
+          void outbox.flush();
+          void reloadRef.current();
+        }
+      });
+    };
+    const onOffline = () => outbox.markUnreachable();
+    let channel: BroadcastChannel | undefined;
+    try {
+      channel = new BroadcastChannel(SHOPPING_CHANNEL);
+      /* Another tab or the worker sent changes: the outbox and the list. */
+      channel.onmessage = (event) => {
+        if (!fromElsewhere(event.data)) return;
+        void outbox.refresh();
+        void reloadRef.current();
+      };
+    } catch {
+      /* No BroadcastChannel: read again when shown. */
+    }
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
-    window.addEventListener("storage", onStorage);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
-      window.removeEventListener("storage", onStorage);
-      ticks.detach();
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      channel?.close();
       sendClearNow();
+      outbox.detach();
     };
-  }, [ticks, patchUrl, heldKey]);
+  }, [outbox, label]);
 
   /** Run a server action that answers with the list's items or settings. */
   const run = useCallback(
@@ -456,21 +631,26 @@ export function useShoppingList({
         apply(result);
         return result;
       } catch {
-        setActionError(UNREACHABLE);
+        /* D1: the editor is away — say what still works. */
+        outbox.markUnreachable();
+        setActionError(NEEDS_EDITOR);
         return undefined;
       } finally {
         setWorking(false);
       }
     },
-    [writes],
+    [writes, outbox],
   );
 
   const items = useMemo(() => {
-    const ticked = applyPending(state.items, sync.pending);
-    if (!clearing) return ticked;
+    const shown = overlay(state.items, sync.entries, listId);
+    if (!clearing) return shown;
     const hidden = new Set(clearing.ids);
-    return ticked.filter((item) => !hidden.has(item.id));
-  }, [state.items, sync.pending, clearing]);
+    return shown.filter((item) => !hidden.has(item.id));
+  }, [state.items, sync.entries, listId, clearing]);
+  useEffect(() => {
+    shownRef.current = items;
+  }, [items]);
 
   /* 50a: a removal that took a layer's last items took the layer too. */
   const setItems = (result: {
@@ -496,13 +676,13 @@ export function useShoppingList({
    * files it rewrites carry them; ticks for dropped lines go.
    */
   const refreshNow = async () => {
-    await ticks.flush();
+    await outbox.flush();
     const result = await run(
       () => (actions.refresh ? actions.refresh() : unavailable()),
       setItems,
     );
     if (result) {
-      ticks.forget(result.removed.map((entry) => entry.id));
+      outbox.forget(result.removed.map((entry) => entry.id));
       setRefreshed(result);
       setStale(0);
     }
@@ -518,12 +698,57 @@ export function useShoppingList({
       layers: answer.layers,
     }));
 
-  /** Remove exactly these ids, one change; ticks waiting for them go too. */
+  /**
+   * Remove exactly these ids, one change (64d: through the outbox, so it
+   * works offline — removal wins over their other changes).
+   */
   const removeIds = async (ids: string[]) => {
-    const result = await run(() => actions.update({ remove: ids }), setItems);
-    if (result) ticks.forget(ids);
-    return result;
+    outbox.change({ kind: "remove", ids }, label);
+    const gone = new Set(ids);
+    return {
+      items: shownRef.current.filter((item) => !gone.has(item.id)),
+      changed: true,
+      removed: ids,
+    };
   };
+  /** D1: need, unneed and remove go through the outbox; the rest online. */
+  const update = async (patch: unknown) => {
+    const queued = outboxPatch(patch);
+    if (!queued) return run(() => actions.update(patch), setItems);
+    if (queued.remove?.length) return removeIds(queued.remove);
+    if (queued.need?.length) {
+      outbox.change({ kind: "need", ids: queued.need }, label);
+    }
+    if (queued.unneed?.length) {
+      outbox.change({ kind: "unneed", ids: queued.unneed }, label);
+    }
+    return { items: shownRef.current, changed: true };
+  };
+  /** Typed lines go through the outbox with ids made here (D2); the rest online. */
+  const add = async (input: unknown) => {
+    const lines = typedLines(input);
+    if (!lines) return run(() => actions.add(input), setItems);
+    const added: ShoppingItem[] = [];
+    for (const raw of lines) {
+      /* As the server reads a line: no control characters, 300 at most. */
+      const text = raw
+        .replace(/[\u0000-\u001f\u007f]+/g, " ")
+        .trim()
+        .slice(0, 300)
+        .trim();
+      if (!text) continue;
+      const id = newItemId();
+      outbox.change({ kind: "add", id, text }, label);
+      added.push({ id, text, manual: true });
+    }
+    setActionError(undefined);
+    return {
+      added,
+      items: [...shownRef.current, ...added],
+      changed: added.length > 0,
+    };
+  };
+  const offline = !sync.reachable;
 
   return {
     items,
@@ -550,31 +775,46 @@ export function useShoppingList({
     ),
     pendingCount: sync.pending.size,
     status: sync.status,
-    error:
-      actionError ?? (sync.error !== dismissedSync ? sync.error : undefined),
+    error: actionError ?? sync.error,
     working,
+    /**
+     * 64d (D1): the editor can't be reached — ticks, needs, removals and
+     * typed lines still work (the outbox); every other change is off.
+     */
+    offline,
+    /** D1: a control for an online-only change is off (busy, or offline). */
+    onlineOnly: working || offline,
+    /** 64d: changes on this device not yet confirmed, every list's. */
+    waiting: outboxCount(sync.entries),
+    /** 64d: … this list's. */
+    waitingHere: outboxCount(sync.entries, listId),
+    /** 64d: the outbox lives in memory only (no IndexedDB here). */
+    kept: store.persistent,
+    /** 64d (D3): changes the editor couldn't apply, until dismissed. */
+    notes: sync.notes,
+    dismissNotes: () => outbox.dismissNotes(),
     /** Item id → the tick not yet saved (held, or waiting to be sent). */
     pending: sync.pending,
     /** Ticks wait for "Done shopping" (the `holdTicks` switch, 38d). */
     holding: hold,
     /** 39-D3: ids whose held ticks were dropped as over a week old. */
     expiredTicks: sync.expired ?? NONE,
-    dismissExpired: () => ticks.dismissExpired(),
+    dismissExpired: () => outbox.dismissExpired(),
     tick: (ids: readonly string[], checked: boolean) =>
-      ticks.tick(ids, checked),
-    flush: () => ticks.flush(),
+      outbox.tick(ids, checked, label),
+    flush: () => outbox.flush(),
     /** "Done shopping": every held tick, saved as one change. */
     done: async () => {
-      setDismissedSync(undefined);
-      return (await ticks.done()).ok;
+      outbox.dismissError();
+      return (await outbox.done()).ok;
     },
     reload,
     dismissError: () => {
       setActionError(undefined);
-      setDismissedSync(sync.error);
+      outbox.dismissError();
     },
-    add: (input: unknown) => run(() => actions.add(input), setItems),
-    update: (patch: unknown) => run(() => actions.update(patch), setItems),
+    add,
+    update,
     /**
      * Clear exactly the ids the person saw ticked (pending ticks included) —
      * not "whatever the server has ticked", which could take an item just
@@ -584,9 +824,8 @@ export function useShoppingList({
     /**
      * 42g, Done shopping in the store (42-Dg4): hide these ticked lines at
      * once and remove them after `CLEAR_UNDO_MS` unless `undoClear` comes
-     * first. Once the window closes the removal is `sent` and can no longer
-     * be undone; the lines stay hidden until it lands (or come back, with
-     * the error, if it fails). Done shopping is disabled meanwhile, so
+     * first. Once the window closes the removal goes into the outbox (64d)
+     * and can no longer be undone. Done shopping is disabled meanwhile, so
      * there is one clear at a time.
      */
     clearing: clearing?.ids,
@@ -603,12 +842,9 @@ export function useShoppingList({
         clearingRef.current = undefined;
         const cleared = clearedRef.current;
         clearedRef.current = undefined;
-        const sent = { ids, sent: true };
-        setClearing(sent);
-        void removeIds(ids).then((result) => {
-          setClearing((current) => (current === sent ? undefined : current));
-          if (result) cleared?.();
-        });
+        void removeIds(ids);
+        setClearing(undefined);
+        cleared?.();
       }, CLEAR_UNDO_MS);
     },
     undoClear: () => {
@@ -627,7 +863,7 @@ export function useShoppingList({
         () => actions.update({ removeSource: { for: slug } }),
         setItems,
       );
-      if (result) ticks.forget([...ids, ...(result.removed ?? [])]);
+      if (result) outbox.forget([...ids, ...(result.removed ?? [])]);
       return result;
     },
     /**
@@ -636,7 +872,7 @@ export function useShoppingList({
      */
     removeOrigin: async (patch: unknown, ids: string[]) => {
       const result = await run(() => actions.update(patch), setItems);
-      if (result) ticks.forget([...ids, ...(result.removed ?? [])]);
+      if (result) outbox.forget([...ids, ...(result.removed ?? [])]);
       return result;
     },
     saveSettings: (patch: unknown) =>

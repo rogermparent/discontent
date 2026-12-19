@@ -1,0 +1,341 @@
+/**
+ * 64d: the shopping list on this device — IndexedDB `recipe-shopping`:
+ *
+ * - `outbox` — the changes not yet confirmed (`shoppingOutbox.ts`), one
+ *   record per item, keyed `list\nid`;
+ * - `lists` — the last list the editor answered, keyed by list id: only the
+ *   main list (D6), stamped with when (`at`, the server's clock) so a page
+ *   can tell whether it is older than what this device last heard;
+ * - `meta` — `notes` (changes that couldn't apply, D3) and `owner` (whose
+ *   outbox this is: a hash of the signed-in user's id).
+ *
+ * The service worker's Background Sync (`public/sw-shopping.js`) opens the
+ * same database with the same names; change them together.
+ *
+ * Where IndexedDB does not open (a private window that refuses it, a very
+ * old browser), a store in memory stands in: the list works, and what is
+ * queued lives as long as the page.
+ */
+import type { OutboxEntry, OutboxNote } from "./shoppingOutbox";
+import { mergeNotes } from "./shoppingOutbox";
+
+export const SHOPPING_DB = "recipe-shopping";
+export const SHOPPING_DB_VERSION = 1;
+/** Tabs and the worker say "the outbox or a list changed" here. */
+export const SHOPPING_CHANNEL = "recipe-shopping";
+/** The Background Sync tag the page registers and the worker answers. */
+export const SHOPPING_SYNC_TAG = "shopping-outbox";
+
+export interface ShoppingSnapshot<State = unknown> {
+  list: string;
+  /** When the server answered this state (its clock, ms). */
+  at: number;
+  state: State;
+}
+
+export interface ShoppingOfflineStore {
+  /** False for the in-memory stand-in. */
+  readonly persistent: boolean;
+  readOutbox(): Promise<Map<string, OutboxEntry>>;
+  /** Read, change and write the outbox in one transaction. */
+  updateOutbox(
+    change: (entries: Map<string, OutboxEntry>) => Map<string, OutboxEntry>,
+  ): Promise<Map<string, OutboxEntry>>;
+  readNotes(): Promise<OutboxNote[]>;
+  addNotes(notes: readonly OutboxNote[]): Promise<OutboxNote[]>;
+  clearNotes(): Promise<void>;
+  readSnapshot<State>(
+    list: string,
+  ): Promise<ShoppingSnapshot<State> | undefined>;
+  writeSnapshot(snapshot: ShoppingSnapshot): Promise<void>;
+  readOwner(): Promise<string | undefined>;
+  writeOwner(owner: string): Promise<void>;
+  /** Everything (`outbox: true`), or the lists and notes but the outbox. */
+  clear(options: { outbox: boolean }): Promise<void>;
+}
+
+/** In memory: tests, and where IndexedDB will not open. */
+export function memoryShoppingStore(): ShoppingOfflineStore {
+  let outbox = new Map<string, OutboxEntry>();
+  let notes: OutboxNote[] = [];
+  const lists = new Map<string, ShoppingSnapshot>();
+  let owner: string | undefined;
+  return {
+    persistent: false,
+    readOutbox: async () => new Map(outbox),
+    updateOutbox: async (change) => {
+      outbox = new Map(change(new Map(outbox)));
+      return new Map(outbox);
+    },
+    readNotes: async () => [...notes],
+    addNotes: async (added) => {
+      notes = mergeNotes(notes, added);
+      return [...notes];
+    },
+    clearNotes: async () => {
+      notes = [];
+    },
+    readSnapshot: async <State>(list: string) =>
+      lists.get(list) as ShoppingSnapshot<State> | undefined,
+    writeSnapshot: async (snapshot) => {
+      lists.set(snapshot.list, snapshot);
+    },
+    readOwner: async () => owner,
+    writeOwner: async (value) => {
+      owner = value;
+    },
+    clear: async ({ outbox: all }) => {
+      if (all) {
+        outbox = new Map();
+        owner = undefined;
+      }
+      notes = [];
+      lists.clear();
+    },
+  };
+}
+
+function promised<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function done(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("aborted"));
+  });
+}
+
+/** The database, made on first open (the worker's `sw-shopping.js` too). */
+export function openShoppingDb(factory: IDBFactory): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = factory.open(SHOPPING_DB, SHOPPING_DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains("outbox")) {
+        db.createObjectStore("outbox", { keyPath: "key" });
+      }
+      if (!db.objectStoreNames.contains("lists")) {
+        db.createObjectStore("lists", { keyPath: "list" });
+      }
+      if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta");
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("IndexedDB blocked"));
+  });
+}
+
+/** The store over IndexedDB. Each call is its own transaction. */
+export function idbShoppingStore(
+  open: () => Promise<IDBDatabase>,
+): ShoppingOfflineStore {
+  let db: Promise<IDBDatabase> | undefined;
+  const database = () => {
+    db ??= open().then((opened) => {
+      /* Another tab or the worker upgrading: let it, open again next call. */
+      opened.onversionchange = () => {
+        opened.close();
+        db = undefined;
+      };
+      return opened;
+    });
+    return db;
+  };
+  const readAll = async (
+    tx: IDBTransaction,
+  ): Promise<Map<string, OutboxEntry>> => {
+    const rows = (await promised(
+      tx.objectStore("outbox").getAll(),
+    )) as OutboxEntry[];
+    return new Map(rows.map((row) => [row.key, row]));
+  };
+  const meta = async <T>(key: string): Promise<T | undefined> => {
+    const tx = (await database()).transaction("meta", "readonly");
+    return (await promised(tx.objectStore("meta").get(key))) as T | undefined;
+  };
+  return {
+    persistent: true,
+    readOutbox: async () =>
+      readAll((await database()).transaction("outbox", "readonly")),
+    updateOutbox: async (change) => {
+      const tx = (await database()).transaction("outbox", "readwrite");
+      const store = tx.objectStore("outbox");
+      /*
+       * Inside the transaction, with no await between the read and the
+       * writes, so another tab or the worker can't write in between.
+       */
+      const result = await new Promise<Map<string, OutboxEntry>>(
+        (resolve, reject) => {
+          const read = store.getAll();
+          read.onerror = () => reject(read.error);
+          read.onsuccess = () => {
+            const before = new Map(
+              (read.result as OutboxEntry[]).map((row) => [row.key, row]),
+            );
+            let after: Map<string, OutboxEntry>;
+            try {
+              after = change(new Map(before));
+            } catch (error) {
+              tx.abort();
+              reject(error);
+              return;
+            }
+            for (const key of before.keys()) {
+              if (!after.has(key)) store.delete(key);
+            }
+            for (const [key, entry] of after) {
+              if (before.get(key) !== entry) store.put(entry);
+            }
+            resolve(after);
+          };
+        },
+      );
+      await done(tx);
+      return result;
+    },
+    readNotes: async () => (await meta<OutboxNote[]>("notes")) ?? [],
+    addNotes: async (added) => {
+      const tx = (await database()).transaction("meta", "readwrite");
+      const store = tx.objectStore("meta");
+      const before = ((await promised(store.get("notes"))) ??
+        []) as OutboxNote[];
+      const next = mergeNotes(before, added);
+      store.put(next, "notes");
+      await done(tx);
+      return next;
+    },
+    clearNotes: async () => {
+      const tx = (await database()).transaction("meta", "readwrite");
+      tx.objectStore("meta").delete("notes");
+      await done(tx);
+    },
+    readSnapshot: async <State>(list: string) => {
+      const tx = (await database()).transaction("lists", "readonly");
+      return (await promised(tx.objectStore("lists").get(list))) as
+        ShoppingSnapshot<State> | undefined;
+    },
+    writeSnapshot: async (snapshot) => {
+      const tx = (await database()).transaction("lists", "readwrite");
+      tx.objectStore("lists").put(snapshot);
+      await done(tx);
+    },
+    readOwner: () => meta<string>("owner"),
+    writeOwner: async (owner) => {
+      const tx = (await database()).transaction("meta", "readwrite");
+      tx.objectStore("meta").put(owner, "owner");
+      await done(tx);
+    },
+    clear: async ({ outbox }) => {
+      const names = outbox ? ["outbox", "lists", "meta"] : ["lists", "meta"];
+      const tx = (await database()).transaction(names, "readwrite");
+      tx.objectStore("lists").clear();
+      if (outbox) {
+        tx.objectStore("outbox").clear();
+        tx.objectStore("meta").clear();
+      } else {
+        tx.objectStore("meta").delete("notes");
+      }
+      await done(tx);
+    },
+  };
+}
+
+/**
+ * Wraps `store` so the first failure (IndexedDB refused, quota) moves every
+ * later call to a store in memory, seeded with nothing: the page goes on.
+ */
+function withFallback(store: ShoppingOfflineStore): ShoppingOfflineStore {
+  let current = store;
+  const fall =
+    <A extends unknown[], R>(
+      pick: (s: ShoppingOfflineStore) => (...args: A) => Promise<R>,
+    ) =>
+    async (...args: A): Promise<R> => {
+      try {
+        return await pick(current)(...args);
+      } catch (error) {
+        if (!current.persistent) throw error;
+        current = memoryShoppingStore();
+        return pick(current)(...args);
+      }
+    };
+  return {
+    get persistent() {
+      return current.persistent;
+    },
+    readOutbox: fall((s) => s.readOutbox),
+    updateOutbox: fall((s) => s.updateOutbox),
+    readNotes: fall((s) => s.readNotes),
+    addNotes: fall((s) => s.addNotes),
+    clearNotes: fall((s) => s.clearNotes),
+    readSnapshot: fall(
+      (s) => s.readSnapshot,
+    ) as ShoppingOfflineStore["readSnapshot"],
+    writeSnapshot: fall((s) => s.writeSnapshot),
+    readOwner: fall((s) => s.readOwner),
+    writeOwner: fall((s) => s.writeOwner),
+    clear: fall((s) => s.clear),
+  };
+}
+
+let shared: ShoppingOfflineStore | undefined;
+
+/** This browser's store: IndexedDB where it opens, else memory. */
+export function shoppingStore(): ShoppingOfflineStore {
+  if (shared) return shared;
+  const factory =
+    typeof indexedDB === "undefined" ? undefined : (indexedDB as IDBFactory);
+  shared = factory
+    ? withFallback(idbShoppingStore(() => openShoppingDb(factory)))
+    : memoryShoppingStore();
+  return shared;
+}
+
+/** This page's name on the channel, so it never reads its own word. */
+const PAGE_ID = Math.random().toString(36).slice(2);
+
+/** A word on the channel from another tab or the worker (not this page). */
+export function fromElsewhere(data: unknown): boolean {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    (data as { type?: unknown }).type === "changed" &&
+    (data as { from?: unknown }).from !== PAGE_ID
+  );
+}
+
+/** Tell the other tabs (and pages, from the worker) that something changed. */
+export function announceShoppingChange(): void {
+  try {
+    const channel = new BroadcastChannel(SHOPPING_CHANNEL);
+    channel.postMessage({ type: "changed", from: PAGE_ID });
+    channel.close();
+  } catch {
+    /* No BroadcastChannel: the other tab reads again when it is shown. */
+  }
+}
+
+/**
+ * Ask the worker to send the outbox when the device is next online, page or
+ * no page (Background Sync, Chrome and Edge). Elsewhere a no-op: the page's
+ * own replay (on load, `online`, shown again) is what sends it.
+ */
+export async function requestShoppingSync(): Promise<boolean> {
+  try {
+    const container = navigator.serviceWorker;
+    if (!container?.controller) return false;
+    const reg = (await container.ready) as ServiceWorkerRegistration & {
+      sync?: { register(tag: string): Promise<void> };
+    };
+    if (!reg.sync) return false;
+    await reg.sync.register(SHOPPING_SYNC_TAG);
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -45,6 +45,8 @@
 const BUILD = new URL(self.location.href).searchParams.get("build") || "dev";
 importScripts("/sw-routes.js?build=" + encodeURIComponent(BUILD));
 const { route, isKeptPage, fallbackIgnoresSearch } = self.swRoutes;
+/* 64d: Background Sync for the shopping list's outbox (its own `sync` listener). */
+importScripts("/sw-shopping.js?build=" + encodeURIComponent(BUILD));
 
 const STATIC_CACHE = "static-v1";
 const PAGES_CACHE = "pages-v1";

@@ -4,7 +4,8 @@
  *   shopping [list] [--store <id>]      the list as text (--json: items, settings, view, text)
  *   shopping add --recipe <slug> [--scale 2]
  *   shopping add --group <slug> [--scale 2]   a meal plan, nested plans included
- *   shopping add <line…>                lines typed by hand, one per argument
+ *   shopping add <line…> [--id <ulid>…] lines typed by hand, one per argument;
+ *                                       --id: each line's own id, in order (64d, D2)
  *   shopping check <id|name…>           tick by item id, or every item of a name
  *   shopping uncheck <id|name…>
  *   shopping remove <id…> | --recipe <slug> | --group <slug> | --for <slug>
@@ -92,7 +93,12 @@ import type {
   ShoppingViewResult,
 } from "../backend/types";
 import { confirm } from "./delete";
-import { booleanOption, stringOption, type CommandDef } from "./types";
+import {
+  booleanOption,
+  stringListOption,
+  stringOption,
+  type CommandDef,
+} from "./types";
 
 /** A lowercase or uppercase ULID: what `shopping --json` lists as `id`. */
 const ITEM_ID = /^[0-9a-hjkmnp-tv-z]{26}$/i;
@@ -173,11 +179,13 @@ const listCommand: CommandDef<ShoppingViewResult> = {
 const addCommand: CommandDef<ShoppingAddResult> = {
   name: "shopping add",
   usage:
-    'recipes shopping add (--recipe <slug> | --group <slug>) [--scale 2] | <line…>   e.g. shopping add "2 lemons" "paper towels"',
+    'recipes shopping add (--recipe <slug> | --group <slug>) [--scale 2] | <line…> [--id <ulid>…]   e.g. shopping add "2 lemons" "paper towels"',
   options: {
     recipe: { type: "string" },
     group: { type: "string" },
     scale: { type: "string" },
+    /* 64d (D2): an id per line, in order — one on the list already is not added again. */
+    id: { type: "string", multiple: true },
   },
   run({ backend, positionals, options }) {
     const recipe = stringOption(options, "recipe");
@@ -196,7 +204,21 @@ const addCommand: CommandDef<ShoppingAddResult> = {
       if (scale !== undefined) {
         throw new UsageError("--scale applies to --recipe or --group.");
       }
-      return backend.addToShopping({ items: lines });
+      const ids = stringListOption(options, "id");
+      if (ids.length > 0 && ids.length !== lines.length) {
+        throw new UsageError(
+          `--id names one id per line, in order: ${plural(ids.length, "id")} for ${plural(lines.length, "line")}.`,
+        );
+      }
+      return backend.addToShopping({
+        items:
+          ids.length > 0
+            ? lines.map((text, index) => ({ id: ids[index], text }))
+            : lines,
+      });
+    }
+    if (stringListOption(options, "id").length > 0) {
+      throw new UsageError("--id applies to lines typed by hand.");
     }
     return backend.addToShopping({
       ...(recipe !== undefined ? { recipe } : { group }),
@@ -204,11 +226,21 @@ const addCommand: CommandDef<ShoppingAddResult> = {
     });
   },
   format(result) {
+    /* 64d: a replayed add's ids already on the list, or removed since. */
+    const skipped = [
+      ...(result.existing?.length
+        ? [`Already on the list: ${result.existing.join(", ")}`]
+        : []),
+      ...(result.gone?.length
+        ? [`Removed since, not added again: ${result.gone.join(", ")}`]
+        : []),
+    ];
     if (!result.changed)
-      return withWarnings(["Nothing added."], result.warnings);
+      return withWarnings(["Nothing added.", ...skipped], result.warnings);
     return withWarnings(
       [
         `Added ${plural(result.added.length, "item")}; ${plural(result.items.length, "item")} on the list`,
+        ...skipped,
       ],
       result.warnings,
     );
