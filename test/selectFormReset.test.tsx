@@ -53,14 +53,14 @@ describe("Select inside a form that resets", () => {
             <Items />
           </Select>
           <button type="button" onClick={() => setValue("stone")}>
-            Stone
+            Pick stone
           </button>
           <output>{value}</output>
         </form>
       );
     }
     const view = render(<Controlled />);
-    act(() => view.getByText("Stone").click());
+    act(() => view.getByRole("button", { name: "Pick stone" }).click());
     expect(view.container.querySelector("output")?.textContent).toBe("stone");
 
     act(() => (view.getByTestId("form") as HTMLFormElement).reset());
