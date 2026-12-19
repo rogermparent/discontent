@@ -111,7 +111,13 @@ export function planShards(files, weights, total) {
    * best[k][i]: the shortest longest run cutting the first i files into k
    * runs; cut[k][i] where the last of those runs starts. 124 files × 4
    * shards is nothing to compute.
+   *
+   * 68t: a run may be empty only when there are fewer files than shards.
+   * Otherwise ties went to the earliest cut, so k shards that did no
+   * better than k − 1 left shard 1 empty (10.5, 5, 5 min over three gave
+   * `[], [a], [b, c]`), and an empty `--test-list` is no shard's work.
    */
+  const minRun = n >= total ? 1 : 0;
   const best = Array.from({ length: total + 1 }, () =>
     new Array(n + 1).fill(Infinity),
   );
@@ -119,7 +125,7 @@ export function planShards(files, weights, total) {
   best[0][0] = 0;
   for (let k = 1; k <= total; k++) {
     for (let i = 0; i <= n; i++) {
-      for (let j = 0; j <= i; j++) {
+      for (let j = 0; j <= i - minRun; j++) {
         const longest = Math.max(best[k - 1][j], span(j, i));
         if (longest < best[k][i]) {
           best[k][i] = longest;

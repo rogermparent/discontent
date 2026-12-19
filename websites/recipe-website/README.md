@@ -123,14 +123,14 @@ jobs' sum; billed: each job rounded up to the minute, as GitHub counts):
 | Whole suite | Runs | Path (median, range) | Job-minutes      | Billed |
 | ----------- | ---- | -------------------- | ---------------- | ------ |
 | six × two   | 16   | 8.9 (7.6–10.1)       | 32.4 (30.6–36.2) | 37     |
-| four × two  | 2    | 10.1 (9.6–10.5)      | 29.7 (29.6–29.8) | 32.5   |
+| four × two  | 3    | 9.6 (9.5–10.5)       | 29.6 (26.7–29.8) | 32     |
 | three × two | 2    | 12.7 (12.5–12.9)     | 29.0 (27.9–30.2) | 31.5   |
 
-Four × two costs about 8 % fewer job-minutes (12 % billed) for about a minute
+Four × two costs about 9 % fewer job-minutes (14 % billed) for about 0.7 min
 more of path. Three × two saved under a minute more and took its path past
 12 min, so a pull request takes four. Main's pushes and a PR labelled
-`ship` keep six, the shortest path; `full-e2e` gives a PR the whole suite on
-four.
+`ship` keep six, the shortest path (the label counts only if it is there
+when the run starts); `full-e2e` gives a PR the whole suite on four.
 
 The shards run the editor's production build, made once by the "Recipe build
 (main-checkout shape)" job in the shards' own image and handed to them as an
@@ -168,9 +168,10 @@ Commit the file.
 #### Which specs a pull request runs
 
 A push to main runs the whole suite. A pull request runs only the specs its
-changes reach, on as few shards as their recorded time needs: no shard holds
-more than 10 min of two-worker test time (about 5 min of a shard's run), so
-a run of up to 10 min takes one shard, 10–20 min two, and so on, never more
+changes reach, on as few shards as their recorded time needs: about 10 min
+of two-worker test time per shard on average (about 5 min of a shard's run;
+a spec file is never split, so one shard can hold more), so a run of up to
+10 min takes one shard, 10–20 min two, and so on, never more
 shards than spec files or than a pull request's whole suite (68t; until then
 one shard ran anything under 18 min). Today the curator's seam (about 8 min)
 runs on one shard and the shopping and Make seams (11–13 min) on two.

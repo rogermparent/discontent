@@ -363,14 +363,15 @@ export const MAX_SHARDS = 6;
  * 68t (t12): the whole suite's shards on any other pull request (its
  * changes reach every spec, or it is labelled `full-e2e`). Fewer, longer
  * shards pay the per-shard start-up (checkout, install, the build's
- * download, two servers: about a minute and a half) fewer times, so the
+ * download, two servers: 1.1–1.2 min measured) fewer times, so the
  * same suite costs fewer job-minutes for a few more minutes of path.
  * Measured on real CI against six; the numbers are in the README.
  */
 export const PR_SHARDS = 4;
 /**
- * At most this much recorded test time on one shard of a narrowed run.
- * Since 67t the times are recorded on two workers a shard (each test about
+ * About this much recorded test time per shard of a narrowed run, on
+ * average: `ceil(total / MS_PER_SHARD)` bounds the mean shard, not each
+ * one (a file is never split, so one shard can hold more). Since 67t the times are recorded on two workers a shard (each test about
  * 1.7× slower, two at once), so 10 min of them is about 5 min of a shard's
  * test step. 68t (t14): a narrowed run of 10–20 min takes two shards,
  * where until then one shard ran anything under 18 min; the curator's
@@ -381,8 +382,8 @@ export const MS_PER_SHARD = 10 * 60_000;
 
 /**
  * How many shards to run a narrowed run's `specs` on, by their recorded
- * times (a spec with none weighs the median): enough that none holds more
- * than `MS_PER_SHARD`, at least 1, and never more than its spec files
+ * times (a spec with none weighs the median): enough that they average
+ * no more than `MS_PER_SHARD` a shard, at least 1, and never more than its spec files
  * (a file is the smallest unit a shard runs) or `cap` (a PR's whole
  * suite's).
  */

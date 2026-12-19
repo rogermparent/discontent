@@ -34,6 +34,30 @@ describe("planShards", () => {
     );
   });
 
+  it("leaves no shard empty when there are files enough for each (68t)", () => {
+    const min = 60_000;
+    const weights = {
+      "tests/a.spec.ts": 10.5 * min,
+      "tests/b.spec.ts": 5 * min,
+      "tests/c.spec.ts": 5 * min,
+    };
+    // Three shards do no better than two (10.5 min either way); the
+    // earliest cut used to win the tie and leave shard 1 with nothing.
+    const { shards } = planShards(Object.keys(weights), weights, 3);
+    expect(shards.map((s) => s.files.map((f) => f.file))).toEqual([
+      ["tests/a.spec.ts"],
+      ["tests/b.spec.ts"],
+      ["tests/c.spec.ts"],
+    ]);
+    // Fewer files than shards: the rest are empty, as before.
+    const two = planShards(["tests/a.spec.ts", "tests/b.spec.ts"], weights, 3);
+    expect(two.shards.flatMap((s) => s.files.map((f) => f.file))).toEqual([
+      "tests/a.spec.ts",
+      "tests/b.spec.ts",
+    ]);
+    expect(two.shards.filter((s) => s.files.length === 0)).toHaveLength(1);
+  });
+
   it("keeps name order and makes the longest run as short as it can", () => {
     const weights = {
       "tests/a.spec.ts": 300,
