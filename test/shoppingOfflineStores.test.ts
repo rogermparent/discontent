@@ -10,8 +10,14 @@ import vm from "node:vm";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
 import {
+  bindKeptShoppingSession,
   bindShoppingSession,
   idbShoppingStore,
+  readJournal,
+  replayJournal,
+  SHOPPING_DB,
+  type JournalEntry,
+  type JournalStorage,
   memoryShoppingStore,
   openShoppingDb,
   ownerSignedIn,
@@ -361,5 +367,165 @@ describe("sw-shopping.js replay", () => {
     expect(await store.readNotes()).toMatchObject([
       { label: "eggs", reason: "removed" },
     ]);
+  });
+});
+
+/*
+ * 69x (from PR #42): each change goes to a `localStorage` journal at once,
+ * before IndexedDB has it, and is replayed at the next load — so a tick
+ * made offline a moment before the app is swiped away is not lost.
+ */
+describe("the outbox journal (69x)", () => {
+  /** `localStorage`, in memory. */
+  function memoryStorage(): JournalStorage & { data: Map<string, string> } {
+    const data = new Map<string, string>();
+    return {
+      data,
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => void data.set(key, value),
+      removeItem: (key) => void data.delete(key),
+    };
+  }
+
+  /** A store whose database never opens: a page that goes away first. */
+  const neverOpens = () => idbShoppingStore(() => new Promise(() => undefined));
+
+  function page(
+    store: ShoppingOfflineStore,
+    journal: JournalStorage,
+    owner = "a",
+    fetch: typeof globalThis.fetch = (async () =>
+      Response.json(LIST)) as typeof globalThis.fetch,
+  ) {
+    return new OutboxSync({
+      list: "main",
+      store,
+      owner,
+      journal,
+      fetch,
+      onItems: () => undefined,
+      onChange: () => undefined,
+    });
+  }
+
+  function entry(owner: string | null, ids = ["eggs"]): JournalEntry {
+    return {
+      n: `old-${owner}`,
+      owner,
+      list: "main",
+      change: { kind: "check", ids },
+      labels: { eggs: "10 eggs" },
+      at: Date.now(),
+    };
+  }
+
+  it("journals a change synchronously, and takes it out once the store has it", async () => {
+    const journal = memoryStorage();
+    const { store } = pageStore();
+    await bindShoppingSession(store, "a", journal);
+    const sync = page(store, journal);
+    sync.change({ kind: "check", ids: ["eggs"] }, label);
+    /* No await yet: the journal has it already, with its owner. */
+    expect(readJournal(journal)).toMatchObject([
+      { owner: "a", list: "main", change: { kind: "check", ids: ["eggs"] } },
+    ]);
+    await sync.refresh();
+    expect(readJournal(journal)).toEqual([]);
+    expect([...(await store.readOutbox()).keys()]).toEqual(["main\neggs"]);
+  });
+
+  it("replays a change the page went away before writing, at the next load", async () => {
+    const journal = memoryStorage();
+    const factory = new IDBFactory();
+    /* The tick, offline, and the app swiped away before IndexedDB opened. */
+    page(neverOpens(), journal).change(
+      { kind: "check", ids: ["eggs"] },
+      () => "10 eggs",
+    );
+    expect(readJournal(journal)).toHaveLength(1);
+
+    /* The next load: the page binds, attaches, and the tick is sent. */
+    const store = idbShoppingStore(() => openShoppingDb(factory));
+    await bindShoppingSession(store, "a", journal);
+    const bodies: unknown[] = [];
+    const sync = page(store, journal, "a", (async (
+      _url: unknown,
+      init?: RequestInit,
+    ) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json(LIST);
+    }) as typeof fetch);
+    await sync.attach();
+    expect(readJournal(journal)).toEqual([]);
+    expect((await store.readOutbox()).get("main\neggs")).toMatchObject({
+      checked: true,
+      label: "10 eggs",
+    });
+    await sync.flush();
+    expect(bodies).toEqual([{ check: ["eggs"] }]);
+    expect((await store.readOutbox()).size).toBe(0);
+  });
+
+  it("drops another account's journal, never sending it", async () => {
+    const journal = memoryStorage();
+    journal.setItem(
+      "recipe-shopping-journal",
+      JSON.stringify([entry("b"), entry("a", ["milk"])]),
+    );
+    const { store } = pageStore();
+    /* B's page: A's entry goes at the bind, B's own stays to replay. */
+    await bindShoppingSession(store, "b", journal);
+    expect(readJournal(journal).map((e) => e.owner)).toEqual(["b"]);
+
+    /* A signs in on this device: B's goes, unsent. */
+    await bindShoppingSession(store, "a", journal);
+    expect(readJournal(journal)).toEqual([]);
+    const fetch = vi.fn(async () => Response.json(LIST));
+    const sync = page(store, journal, "a", fetch as typeof globalThis.fetch);
+    await sync.attach();
+    await sync.flush();
+    expect(fetch).not.toHaveBeenCalled();
+    expect((await store.readOutbox()).size).toBe(0);
+  });
+
+  it("replays only into a store bound to the entry's owner", async () => {
+    const journal = memoryStorage();
+    journal.setItem("recipe-shopping-journal", JSON.stringify([entry("a")]));
+    const { store } = pageStore();
+    await store.writeOwner("b");
+    expect(await replayJournal(store, "a", journal)).toBe(0);
+    /* Kept for A's own page, which binds first. */
+    expect(readJournal(journal)).toHaveLength(1);
+    await bindShoppingSession(store, "a", journal);
+    expect(await replayJournal(store, "a", journal)).toBe(1);
+    expect([...(await store.readOutbox()).keys()]).toEqual(["main\neggs"]);
+    expect(readJournal(journal)).toEqual([]);
+  });
+
+  it("the registrar opens no database on a cold load, and replays a journal on any page", async () => {
+    const factory = new IDBFactory();
+    const journal = memoryStorage();
+    vi.stubGlobal("indexedDB", factory);
+    vi.stubGlobal("localStorage", journal);
+    try {
+      /* Nothing kept, nothing journalled: no database made. */
+      await bindKeptShoppingSession("a");
+      expect((await factory.databases()).map((db) => db.name)).not.toContain(
+        SHOPPING_DB,
+      );
+
+      /* A journalled tick (its page never opened the database): replayed. */
+      journal.setItem(
+        "recipe-shopping-journal",
+        JSON.stringify([entry("b"), entry("a")]),
+      );
+      await bindKeptShoppingSession("a");
+      expect(readJournal(journal)).toEqual([]);
+      const store = idbShoppingStore(() => openShoppingDb(factory));
+      expect(await store.readOwner()).toBe("a");
+      expect([...(await store.readOutbox()).keys()]).toEqual(["main\neggs"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -37,6 +37,11 @@
  * - Every call gives up after `CALL_TIMEOUT_MS` (unreachable); while the
  *   editor is unreachable and the page shown, it is asked again every
  *   `REPROBE_MS`.
+ * - **Journalled first** (69x, from PR #42): a change is written to the
+ *   `journal` (`localStorage`) synchronously, before anything awaits, and
+ *   taken out once it is in the store, so a page swiped away a moment
+ *   after a tick keeps it; `attach()` replays what a page that went away
+ *   left (`replayJournal`), its owner's alone.
  */
 import { FLUSH_DELAY_MS, retryDelay } from "./shoppingTickQueue";
 import type { ShoppingItem } from "./shoppingTypes";
@@ -65,7 +70,14 @@ import {
   type SendOutcome,
   type WithHeld,
 } from "./shoppingOutbox";
-import { withOutboxLock, type ShoppingOfflineStore } from "./shoppingOfflineDb";
+import {
+  journalChange,
+  replayJournal,
+  unjournal,
+  withOutboxLock,
+  type JournalStorage,
+  type ShoppingOfflineStore,
+} from "./shoppingOfflineDb";
 
 /** While the editor is unreachable and the page shown, ask again this often. */
 export const REPROBE_MS = 45_000;
@@ -159,6 +171,11 @@ export interface OutboxSyncOptions {
   owner?: string;
   /** While unreachable, ask again this often (`REPROBE_MS`). */
   reprobeMs?: number;
+  /**
+   * 69x: where each change is journalled before the store has it — the
+   * page's `localStorage` (`pageJournal`). Unset, no journal.
+   */
+  journal?: JournalStorage;
 }
 
 interface ServerAnswer {
@@ -172,6 +189,10 @@ interface ServerAnswer {
 type Outcome = SendOutcome;
 
 const UNREACHABLE = "Couldn't reach the editor";
+
+/** This page's name in the journal's entries (69x). */
+const JOURNAL_PAGE = Math.random().toString(36).slice(2);
+let journalCount = 0;
 
 export class OutboxSync {
   /** The store's outbox as last read or written. */
@@ -195,6 +216,8 @@ export class OutboxSync {
   private error: string | undefined;
   private expired: ExpiredChange[] = [];
   private notes: OutboxNote[] = [];
+  /** The journal entries this page wrote and is still writing to the store. */
+  private journalled = new Set<string>();
 
   constructor(private readonly options: OutboxSyncOptions) {
     this.hold = Boolean(options.hold);
@@ -241,10 +264,34 @@ export class OutboxSync {
    */
   async attach(): Promise<void> {
     this.attached = true;
+    await this.replayJournal();
     await this.reread();
     await this.expire();
     this.emit();
     if (hasSendable(this.entries())) this.schedule(0);
+  }
+
+  /**
+   * 69x: what a page that went away journalled and never wrote, into the
+   * store — this page's owner's alone; another account's is dropped — under
+   * the senders' lock, so no send reads the outbox halfway.
+   */
+  private async replayJournal(): Promise<void> {
+    const journal = this.options.journal;
+    if (!journal) return;
+    await this.chain;
+    try {
+      await withOutboxLock(() =>
+        replayJournal(
+          this.options.store,
+          this.options.owner ?? null,
+          journal,
+          this.journalled,
+        ),
+      );
+    } catch {
+      /* The store failed: the journal stays for the next load. */
+    }
   }
 
   /** Ticks and needs over a week old dropped, and named if this list's. */
@@ -332,8 +379,10 @@ export class OutboxSync {
       change.kind === "check" || change.kind === "uncheck"
         ? { ...change, held }
         : change;
-    void this.mutate((entries) =>
-      applyChange(entries, this.options.list, made, label, now),
+    const name = this.journal(made, label, now);
+    void this.mutate(
+      (entries) => applyChange(entries, this.options.list, made, label, now),
+      name,
     );
     this.emit();
     if (held) return;
@@ -341,6 +390,32 @@ export class OutboxSync {
     if (!this.retrying || this.attempts === 0) {
       this.schedule(ticks ? FLUSH_DELAY_MS : 0);
     }
+  }
+
+  /**
+   * 69x: `change` into the journal at once, synchronously — before any
+   * await — with the labels its items have now. Its name, or undefined
+   * with no journal.
+   */
+  private journal(
+    change: OutboxChange,
+    label: (id: string) => string,
+    at: number,
+  ): string | undefined {
+    const journal = this.options.journal;
+    if (!journal) return undefined;
+    const ids = change.kind === "add" ? [change.id] : change.ids;
+    const n = `${JOURNAL_PAGE}-${++journalCount}`;
+    journalChange(journal, {
+      n,
+      owner: this.options.owner ?? null,
+      list: this.options.list,
+      change,
+      labels: Object.fromEntries(ids.map((id) => [id, label(id)])),
+      at,
+    });
+    this.journalled.add(n);
+    return n;
   }
 
   tick(
@@ -779,6 +854,7 @@ export class OutboxSync {
    */
   private mutate(
     change: (entries: Map<string, OutboxEntry>) => Map<string, OutboxEntry>,
+    journalled?: string,
   ): Promise<void> {
     this.queued.push(change);
     const run = this.chain.then(async () => {
@@ -789,6 +865,14 @@ export class OutboxSync {
         this.persisted = change(new Map(this.persisted));
       }
       this.queued.shift();
+      /*
+       * 69x: in the store (or this page's memory, which sends it) — out of
+       * the journal, so no later load replays a change already sent.
+       */
+      if (journalled !== undefined && this.options.journal) {
+        unjournal(this.options.journal, [journalled]);
+        this.journalled.delete(journalled);
+      }
     });
     this.chain = run.catch(() => undefined);
     return this.chain;

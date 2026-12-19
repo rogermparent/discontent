@@ -18,9 +18,19 @@
  * Where IndexedDB does not open (a private window that refuses it, a very
  * old browser), a store in memory stands in: the list works, and what is
  * queued lives as long as the page.
+ *
+ * **A change is journalled first** (69x, from PR #42). IndexedDB commits
+ * asynchronously, and a page that goes away — the installed app swiped
+ * away offline a moment after a tick, Android killing it — loses a write it
+ * had not started or finished. So each change the person makes is appended
+ * to a `localStorage` journal at once, synchronously, and taken out when its
+ * write is in the store; what is left is replayed into the store at the next
+ * load (`replayJournal`). Each entry carries its owner (`sessionKeyOf`): one
+ * from another account is dropped, never replayed or sent, and signing out
+ * clears the journal with the outbox.
  */
-import type { OutboxEntry, OutboxNote } from "./shoppingOutbox";
-import { mergeNotes } from "./shoppingOutbox";
+import type { OutboxChange, OutboxEntry, OutboxNote } from "./shoppingOutbox";
+import { applyChange, mergeNotes } from "./shoppingOutbox";
 
 export const SHOPPING_DB = "recipe-shopping";
 export const SHOPPING_DB_VERSION = 1;
@@ -365,11 +375,14 @@ export function withMemoryFallback(
 export async function bindShoppingSession(
   store: ShoppingOfflineStore,
   key: string | null | undefined,
+  journal: JournalStorage | undefined = pageJournal(),
 ): Promise<void> {
   /* Under the senders' lock: never mid-send of the outbox it may drop. */
   await withOutboxLock(async () => {
     try {
       if (key) {
+        /* 69x: another account's journalled changes go with its outbox. */
+        if (journal) dropOthersJournal(journal, key);
         const owner = await store.readOwner();
         if (owner !== undefined && owner !== key) {
           await store.clear({ outbox: true });
@@ -403,6 +416,142 @@ export function withOutboxLock<T>(
   return locks.request(SHOPPING_OUTBOX_LOCK, { ifAvailable: true }, (lock) =>
     lock ? run() : undefined,
   ) as Promise<T | undefined>;
+}
+
+// --- the journal (69x) ------------------------------------------------------
+
+/** Where the journal lives: `localStorage` in a page, a stand-in in tests. */
+export type JournalStorage = Pick<
+  Storage,
+  "getItem" | "setItem" | "removeItem"
+>;
+
+/** The `localStorage` key of the journal. */
+export const SHOPPING_JOURNAL_KEY = "recipe-shopping-journal";
+
+/** One change the person made, not yet known to be in the store. */
+export interface JournalEntry {
+  /** This entry's own name: the page's id and a counter. */
+  n: string;
+  /** Whose change (`sessionKeyOf`); null from a page that names no owner. */
+  owner: string | null;
+  /** The list it was made on. */
+  list: string;
+  change: OutboxChange;
+  /** The items' lines as the page showed them, for a "couldn't apply" note. */
+  labels: Record<string, string>;
+  /** When it was made (this device's clock): `applyChange`'s `now`. */
+  at: number;
+}
+
+/** This page's `localStorage`, where there is one. */
+export function pageJournal(): JournalStorage | undefined {
+  try {
+    return typeof localStorage === "undefined" ? undefined : localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+export function readJournal(storage: JournalStorage): JournalEntry[] {
+  try {
+    const parsed = JSON.parse(
+      storage.getItem(SHOPPING_JOURNAL_KEY) ?? "[]",
+    ) as unknown;
+    return Array.isArray(parsed) ? (parsed as JournalEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeJournal(
+  storage: JournalStorage,
+  entries: readonly JournalEntry[],
+): void {
+  try {
+    if (entries.length === 0) storage.removeItem(SHOPPING_JOURNAL_KEY);
+    else storage.setItem(SHOPPING_JOURNAL_KEY, JSON.stringify(entries));
+  } catch {
+    /* Full or refused: the store alone, as before the journal. */
+  }
+}
+
+/** Append `entry`, synchronously. */
+export function journalChange(
+  storage: JournalStorage,
+  entry: JournalEntry,
+): void {
+  writeJournal(storage, [...readJournal(storage), entry]);
+}
+
+/** Take the named entries out: their writes are in the store. */
+export function unjournal(
+  storage: JournalStorage,
+  names: Iterable<string>,
+): void {
+  const gone = new Set(names);
+  if (gone.size === 0) return;
+  const entries = readJournal(storage);
+  const left = entries.filter((entry) => !gone.has(entry.n));
+  if (left.length !== entries.length) writeJournal(storage, left);
+}
+
+/** Every entry not `owner`'s dropped: another account's are never sent. */
+export function dropOthersJournal(
+  storage: JournalStorage,
+  owner: string | null,
+): void {
+  const entries = readJournal(storage);
+  const mine = entries.filter((entry) => entry.owner === owner);
+  if (mine.length !== entries.length) writeJournal(storage, mine);
+}
+
+/** Signing out (or another account's outbox dropped): the journal goes. */
+export function clearJournal(storage: JournalStorage | undefined): void {
+  if (storage) writeJournal(storage, []);
+}
+
+/**
+ * What the journal still holds for `owner`, into the store — a page went
+ * away before its write — in the order made, in one transaction; then out
+ * of the journal. Another account's entries are dropped, never applied.
+ * `skip` names entries a live page here is still writing itself. Only into
+ * a store bound to `owner` (an unbound or another account's store keeps
+ * them for the owner's own page). The number applied.
+ *
+ * Each change is the absolute state it sets (`applyChange`), so one applied
+ * twice — another tab's write landing beside its replay — sends the same.
+ */
+export async function replayJournal(
+  store: ShoppingOfflineStore,
+  owner: string | null,
+  storage: JournalStorage,
+  skip: ReadonlySet<string> = new Set(),
+): Promise<number> {
+  dropOthersJournal(storage, owner);
+  const entries = readJournal(storage).filter((entry) => !skip.has(entry.n));
+  if (entries.length === 0) return 0;
+  if (owner !== null && store.persistent) {
+    if ((await store.readOwner()) !== owner) return 0;
+  }
+  await store.updateOutbox((outbox) =>
+    entries.reduce(
+      (next, entry) =>
+        applyChange(
+          next,
+          entry.list,
+          entry.change,
+          (id) => entry.labels[id] ?? id,
+          entry.at,
+        ),
+      outbox,
+    ),
+  );
+  unjournal(
+    storage,
+    entries.map((entry) => entry.n),
+  );
+  return entries.length;
 }
 
 /**
@@ -447,16 +596,31 @@ export async function shoppingDbExists(): Promise<boolean> {
 /**
  * The registrar's per-load binding (`bindShoppingSession`), only where a
  * list was ever kept: with no database there is no outbox to guard, and
- * `/shopping` binds the one it makes. Bound to the outbox's own account
- * with changes waiting, it asks the worker to send them.
+ * `/shopping` binds the one it makes. Bound to the outbox's own account,
+ * it replays the account's journalled changes (69x) and, with changes
+ * waiting, asks the worker to send them.
  */
 export async function bindKeptShoppingSession(
   key: string | null | undefined,
 ): Promise<void> {
-  if (!(await shoppingDbExists())) return;
+  /*
+   * 69x: a change journalled by a page that went away before writing it is
+   * reason enough to open the database (which that page may never have
+   * made); another account's is dropped first, unopened.
+   */
+  const journal = pageJournal();
+  if (key && journal) dropOthersJournal(journal, key);
+  const journalled =
+    key && journal
+      ? readJournal(journal).filter((entry) => entry.owner === key).length
+      : 0;
+  if (journalled === 0 && !(await shoppingDbExists())) return;
   const store = shoppingStore();
-  await bindShoppingSession(store, key);
+  await bindShoppingSession(store, key, journal);
   try {
+    if (key && journal && journalled > 0) {
+      await withOutboxLock(() => replayJournal(store, key, journal));
+    }
     if ((await ownerSignedIn(store)) && (await store.readOutbox()).size > 0) {
       await requestShoppingSync();
     }

@@ -1,6 +1,10 @@
 "use client";
 
 import {
+  clearJournal,
+  pageJournal,
+  readJournal,
+  replayJournal,
   shoppingDbExists,
   shoppingStore,
   withOutboxLock,
@@ -107,8 +111,23 @@ export function waitingText(n: number): string {
  * shopping data is gone. Never throws.
  */
 export async function settleShoppingBeforeSignOut(): Promise<boolean> {
+  /* 69x: a change journalled by a page that went away before writing it. */
+  const journal = pageJournal();
+  const journalled = journal ? readJournal(journal).length > 0 : false;
   /* No list ever kept here: nothing to send or clear (and none made). */
-  if (!(await shoppingDbExists())) return true;
+  if (!journalled && !(await shoppingDbExists())) return true;
+  if (journal && journalled) {
+    try {
+      /* Into the outbox it belongs to, so it is counted (and sent) below. */
+      const store = shoppingStore();
+      const owner = await store.readOwner();
+      if (owner) {
+        await withOutboxLock(() => replayJournal(store, owner, journal));
+      }
+    } catch {
+      /* Counted or not, it goes with the outbox below. */
+    }
+  }
   let now: SignOutSend = { left: 0, signin: false, notes: [], expired: 0 };
   try {
     now = await waitingNow();
@@ -143,7 +162,10 @@ export async function settleShoppingBeforeSignOut(): Promise<boolean> {
   }
   try {
     /* Under the senders' lock: never under a send in flight. */
-    await withOutboxLock(() => shoppingStore().clear({ outbox: true }));
+    await withOutboxLock(async () => {
+      clearJournal(pageJournal());
+      await shoppingStore().clear({ outbox: true });
+    });
   } catch {
     /* Signing out goes on; the next owner's page drops another's outbox. */
   }
