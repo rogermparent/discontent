@@ -27,7 +27,7 @@
     "lmdb": "^3.5.7",
     "lodash": "^4.18.1",
     "markdown-to-jsx": "~9.10.3",
-    "netlify-cli": "^23.15.1",
+    "netlify-cli": "^27.31.0",
     "next": "16.4.6",
     "portfolio-website-common": "^1.0.0",
     "react": "19.3.1",
