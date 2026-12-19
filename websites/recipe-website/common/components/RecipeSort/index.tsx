@@ -3,9 +3,12 @@
 import { useMemo } from "react";
 import {
   createColumnHelper,
-  getCoreRowModel,
-  getSortedRowModel,
-  useReactTable,
+  createSortedRowModel,
+  rowSortingFeature,
+  sortFn_basic,
+  sortFn_text,
+  tableFeatures,
+  useTable,
   type SortingState,
 } from "@tanstack/react-table";
 import { MassagedRecipeEntry } from "../../controller/data/read";
@@ -19,11 +22,24 @@ import {
 
 export type RecipeSort = "relevance" | "name" | "newest" | "oldest";
 
-const columnHelper = createColumnHelper<MassagedRecipeEntry>();
-const columns = [
-  columnHelper.accessor("name", { id: "name", sortingFn: "text" }),
-  columnHelper.accessor("date", { id: "date" }),
-];
+/*
+ * Table v9 bundles only what a table names: the sorting feature, its row
+ * model, and the two sort functions used. `date` names "basic" — what v8's
+ * "auto" picked for a number — since "auto" now resolves only registered
+ * functions.
+ */
+const features = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+  sortFns: { text: sortFn_text, basic: sortFn_basic },
+});
+
+const columnHelper = createColumnHelper<typeof features, MassagedRecipeEntry>();
+/* `columns()`, not a bare array: it keeps each column's own value type. */
+const columns = columnHelper.columns([
+  columnHelper.accessor("name", { id: "name", sortFn: "text" }),
+  columnHelper.accessor("date", { id: "date", sortFn: "basic" }),
+]);
 
 function sortingStateFor(sort: RecipeSort): SortingState {
   switch (sort) {
@@ -49,12 +65,11 @@ export function useSortedRecipes(
   const data = useMemo(() => recipes ?? [], [recipes]);
   const sorting = useMemo(() => sortingStateFor(sort), [sort]);
 
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data,
     columns,
     state: { sorting },
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
   });
 
   const rows = table.getRowModel().rows;
