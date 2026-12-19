@@ -377,3 +377,156 @@ with its content type; it passed against `next dev` and a production build.
 - w05 — the newest 60 kept pages, 600 static files. OK?
 - w06 — the workstation's own `http://localhost:3000` never registers a
   worker; only the HTTPS address does. OK?
+
+## 69n — Push notifications (epic 69)
+
+Roger: "push notifications, starting with a kitchen timer that alerts from
+another app, plus import and curator alerts". Off unless the editor's env has
+VAPID keys: without them no Notifications page, nav item or timer hook
+renders, `/api/push/*` answers 404, and nothing is sent.
+
+**Results.**
+
+- **Keys.** `RECIPE_PUSH_VAPID_PUBLIC_KEY`, `RECIPE_PUSH_VAPID_PRIVATE_KEY`
+  and `RECIPE_PUSH_SUBJECT` (`mailto:` or `https:`), all three or push is off
+  (`controller/push/config.ts`; a set but malformed one is off too, said once
+  naming the variable, never its value). `pnpm recipes push-keys --subject
+mailto:<you> --env-file <file> [--replace]` makes a pair with `web-push`
+  and writes the three lines into an env file, mode 600; it prints the public
+  key and never the private one. The job log's secret-name rule now covers
+  `PRIVATE_KEY`, and `deploy:pi` forwards the three from `uraninite.env` into
+  the Pi's `.env` beside the `RECIPE_LLM_*` lines (all three or none).
+- **Devices** (`controller/push/store.ts`): `<settings>/push/devices.json`,
+  mode 600, one record per endpoint keyed to the signed-in user, with its
+  switches (Timers, Imports, Curator, all on by default) and a label from
+  the user agent. A device another user signs in on becomes theirs with every
+  switch on; 20 per user (the oldest go). Dropped on a 404 or 410 from the
+  push service, on sign-out from that device (`prepareSignOut` →
+  `forgetPushDevice`, keepalive), and every device of the account on "Sign
+  out everywhere".
+- **Settings › Notifications** (`/settings/notifications`, in the "You"
+  group): "Turn on notifications" asks the browser's permission on that click
+  only, subscribes (`userVisibleOnly`) and saves the device; a switch per kind
+  saves at once; "Send a test" sends one now whatever the switches; "Turn
+  off on this device"; and the account's other devices, each with Remove. It
+  says when the page is on plain HTTP, the browser can't, there is no worker
+  yet, or permission was blocked.
+- **Kitchen timers** (`controller/push/timers.ts`, `src/pwa/TimerPush.tsx`):
+  `TimersProvider` reports start, resume, pause and cancel through a context
+  the editor's layout provides only when push is on; the page sends
+  `{timer, url, label, recipe, endsAt}` to `POST /api/push/timer` (pause and
+  cancel: `DELETE`). The schedule is `<settings>/push/timers.json`; one
+  `setTimeout` (capped at an hour) is armed for the soonest. On start
+  (`instrumentation.ts`) what came due while the editor was down is sent,
+  saying "N min late: the editor was restarting", unless over 10 minutes
+  late. A timer goes only to the device that started it, and only while its
+  Timers switch is on. The worker shows "Timer done: <label>" with vibration
+  and `requireInteraction`; a tap focuses the recipe's window or opens
+  `/recipe/<slug>?cook=1`.
+- **No doubled alarm.** For a timer push, the worker asks each focused,
+  visible window on the same recipe "timer-ringing?" (1.5 s); a page that
+  still has that timer running or done answers yes and the notification is
+  skipped. A page reloaded since (its timers lost) answers no, so the push
+  still shows.
+- **Import alerts** (`controller/push/alerts.ts`, from `record()` in
+  `controller/jobs/run.ts`, fire and forget): `import-url`, `import-text`,
+  `import-photo`, `import-list` and `form-batch` jobs that end done or failed.
+  "Imported Onion Soup" → the recipe; "Imported 4 recipes, 1 failed" → the
+  job; "Import failed: <why>" → the job. A dry run, a cancel, an interrupted
+  job and the form's own reads (`form-url`, `form-text`, `form-photo`) say
+  nothing. To every device with Imports on.
+- **Curator alert:** an agent run that ends leaving held changes of its own
+  still waiting sends "N waiting on you" (N: everything waiting, as the
+  badge counts) → `/curator`, tag `curator-waiting` so a new one replaces
+  the last. To every device with Curator on.
+- **Sending** (`controller/push/send.ts`): `web-push` 3.6.7 with the VAPID
+  details, a TTL per kind (timers 10 minutes, alerts a day), `urgency: high`
+  for timers, a 15 s timeout. Never throws; a failure is warned once per
+  kind (status and host only) until that kind goes through again.
+- **The worker** gains one line in `sw.js`, `importScripts("/sw-push.js?…")`;
+  the `push` and `notificationclick` handlers are all in `public/sw-push.js`.
+- **Tests:** `test/pushNotifications.test.ts` (`web-push` mocked: config,
+  store, 404/410, once-per-kind warnings, the timer clock's schedule, fire,
+  restart, cancel and switches, the alert wording),
+  `test/editorPushWorker.test.ts` (the handlers in a sandbox),
+  `test/pushKeys.test.ts`, and `playwright/tests/push-notifications.spec.ts`
+  (permission granted, a stand-in push manager, `/settings/test-push`
+  turning push on with a recording sender under TEST_MODE).
+
+**Review fixes (#82).**
+
+- **Push services only.** An endpoint must be `https://` on the default
+  port, no credentials, at `fcm.googleapis.com`,
+  `updates.push.services.mozilla.com` / `*.push.services.mozilla.com`,
+  `*.notify.windows.com` or `web.push.apple.com` / `*.push.apple.com`
+  (`controller/push/endpoint.ts`). It's checked on save, on every read (a
+  stored record that fails is dropped) and before each send. Sends go
+  through an `https.Agent` whose DNS step refuses any private, loopback or
+  reserved address (url-guard's `isBlockedAddress`). TEST_MODE's recording
+  sender alone also takes `https://*.invalid`. A failed test send tells the
+  page only "the push service refused it, or couldn't be reached"; the host
+  and status stay in the editor's log. "Send a test" is limited to one per
+  device per 10 s (429).
+- **New keys.** The page compares the subscription's
+  `options.applicationServerKey` with the editor's public key. On a mismatch
+  it drops the old subscription and makes a new one, keeping the switches.
+  This happens on Turn on and on every visit to Settings › Notifications. A
+  401 or 403 whose body names a key mismatch drops the device, as a 404 or
+  410 does.
+- **Sign-ins.** A device records a hash of the session id that turned it on
+  (and the user id). `signOutAction` drops that session's devices on the
+  server, so a lost keepalive DELETE doesn't matter. A device whose session
+  has ended (signed out elsewhere, expired) gets nothing until it's seen
+  again from a live sign-in. A visit says the device again with `refresh`
+  and never makes it again: a device removed from another device answers
+  `{removed: true}`, and the page drops its subscription and shows Off.
+- **Taps.** A timer focuses a window on its recipe, else opens the cook
+  view. An import or curator alert focuses a window already on exactly its
+  link, else opens a new one. A window in use is never navigated away.
+- **Timer ends.** The page sends `remainingMs` and the editor sets `endsAt`
+  on its own clock. Every change to `devices.json` and `timers.json` re-reads
+  the file under a lock file beside it (the cms `fileLock`). Due timers are
+  taken out under the lock and sent with `Promise.allSettled`, outside the
+  queue of changes.
+- **`push-keys`** writes a temp file at 0600 and renames it over the env
+  file, and refuses a subject with a line break.
+
+**Traps.**
+
+- A subscription needs the worker, and 69b's registrar registers only on the
+  HTTPS address in a production build: on `http://localhost:3000` or
+  `next dev` the page says there is no worker yet.
+- Sending needs the internet (FCM for Chrome, Mozilla's service for
+  Firefox): an offline editor warns once per kind and sends nothing, and a
+  timer that couldn't be sent is not retried.
+- An expired session leaves the device subscribed: alerts keep coming until
+  sign-out on it, Remove from another device, or "Sign out everywhere".
+- Alerts come from the editor process. An import run by the CLI or MCP
+  server in its own process sends none (the keys aren't in that process's
+  env); queued `/curator` imports run in the editor and do.
+- `web-push` stays 3.x: 4.0 is ESM-only, untyped and a month old; it is in
+  `serverExternalPackages` so Next leaves it to Node.
+
+**Roger to confirm.**
+
+- n01 — a timer's push goes only to the device that started it; import and
+  curator alerts go to every device with that switch on. OK?
+- n02 — a missed timer is sent up to 10 minutes late after a restart,
+  saying how late; older ones are dropped silently. OK?
+- n03 — the form's own reads (Import on the create page) send nothing, only
+  jobs that write recipes (link, text, photo, roundup, `/import/batch`). OK?
+- n04 — the curator alert counts everything waiting, not only that run's,
+  and replaces the previous one. OK?
+- n05 — imports from the CLI or MCP server in their own process send no
+  alert. OK, or should the CLI read the keys too?
+- n06 — Roger's steps: keys on the workstation (and, if wanted, the Pi), then
+  Settings › Notifications on each device from the HTTPS address:
+  1. `pnpm recipes push-keys --subject mailto:<your address> --env-file
+~/.config/recipe-deploy/workstation.env`
+  2. `systemctl --user restart recipe-workstation` (or `pnpm workstation
+update` once merged).
+  3. On each phone or computer: the HTTPS address → Settings › Notifications
+     → Turn on notifications → Send a test.
+  4. The Pi, if wanted: the same command with `--env-file
+~/.config/recipe-deploy/uraninite.env`, then `pnpm deploy:pi`, then
+     step 3 at the Pi's address (each editor keeps its own devices).

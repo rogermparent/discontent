@@ -35,4 +35,18 @@ export async function register() {
   } catch (error) {
     console.error("[queue] GPU keeper failed to start:", error);
   }
+  /*
+   * 69n: kitchen timers' pushes survive a restart — what came due while the
+   * editor was down is sent now (not over ten minutes late), and the clock
+   * is armed for the next. Only with push set up.
+   */
+  try {
+    const { pushEnabled } = await import("../controller/push/config");
+    if (pushEnabled()) {
+      const { timerClock } = await import("../controller/push/timers");
+      await timerClock().start();
+    }
+  } catch (error) {
+    console.error("[push] timer clock failed to start:", error);
+  }
 }

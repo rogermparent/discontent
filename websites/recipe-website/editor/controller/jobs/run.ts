@@ -45,6 +45,7 @@ import { jobsDirectory, queueDirectory } from "./location";
 import { sweepQueue } from "./queue";
 import { claudeUsageOf } from "./claudeUsage";
 import { recordClaudeSpend } from "./claudeLedger";
+import { announceJobEnded } from "../push/announce";
 import {
   createJobLog,
   defaultJobMirror,
@@ -399,6 +400,8 @@ export async function startJob<T>(
     /* 65d: what it spent on Claude, into the month's running total. */
     if (ended && patch.endedAt !== undefined) {
       await recordClaudeSpend(dir, ended);
+      /* 69n: an import's or a curator run's push alert, after the fact. */
+      announceJobEnded(dir, ended);
     }
   };
 

@@ -28,6 +28,7 @@ const PUBLIC = path.resolve(
 );
 const ROUTES_JS = readFileSync(path.join(PUBLIC, "sw-routes.js"), "utf8");
 const SW_JS = readFileSync(path.join(PUBLIC, "sw.js"), "utf8");
+const PUSH_JS = readFileSync(path.join(PUBLIC, "sw-push.js"), "utf8");
 const ORIGIN = "https://recipes.example";
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -273,6 +274,11 @@ function loadWorker() {
     URL,
     console,
     importScripts: (url: string) => {
+      /* 69n: the push handlers load too (`editorPushWorker.test.ts`). */
+      if (url === "/sw-push.js?build=b1") {
+        vm.runInContext(PUSH_JS, context);
+        return;
+      }
       expect(url).toBe("/sw-routes.js?build=b1");
       vm.runInContext(ROUTES_JS, context);
     },
@@ -362,6 +368,7 @@ function loadWorker() {
     kept,
     fetchStub,
     stores: store.stores,
+    listens: (type: string) => listeners.has(type),
   };
 }
 
@@ -382,6 +389,20 @@ function serve(
 }
 
 describe("sw.js", () => {
+  it("loads the push handlers (69n) beside its own", () => {
+    const worker = loadWorker();
+    for (const type of [
+      "install",
+      "activate",
+      "message",
+      "fetch",
+      "push",
+      "notificationclick",
+    ]) {
+      expect(worker.listens(type), type).toBe(true);
+    }
+  });
+
   it("install keeps the offline page in this build's shell", async () => {
     const worker = loadWorker();
     serve(worker, { "/offline": "You're offline" });
