@@ -13,7 +13,8 @@ import { askAvailable } from "recipe-editor/controller/ask/available";
 import { curatorSetup } from "recipe-editor/controller/agent/curator";
 import { OwnerFooterLinks } from "./OwnerFooterLinks";
 import { PaletteAuthItem } from "./PaletteAuthItem";
-import { themeColorMeta } from "@/pwa/themeColor";
+import { appColors, themeColorMeta } from "@/pwa/themeColor";
+import { ThemeColorSync } from "recipe-website-common/components/AppLayout/ThemeColorSync";
 import { editorDefaultMode, editorTheme } from "@/pwa/editorTheme";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 import { AppBadge } from "@/pwa/AppBadge";
@@ -63,6 +64,8 @@ export default async function RootLayout({
   /* 65f review: the curator's own rule, `/curator`'s — a Claude key beside
    * no local model sets up Ask but not the curator (`curatorModels`). */
   const curator = isOwner && !!curatorSetup();
+  /* 69x review: the status bar follows the mode the page shows. */
+  const colors = appColors(editorTheme(theme));
   return (
     <AppLayout
       theme={theme}
@@ -90,6 +93,9 @@ export default async function RootLayout({
        * exists (`curatorSetup`, the page's own rule; else a 404). */
       ownerAction={curator ? <CuratorNavLink /> : undefined}
     >
+      {/* 69x review (as the export's 67b): the status bar follows the mode
+          the page shows — the reader's own Light or Dark, or the system's. */}
+      <ThemeColorSync light={colors.light.chrome} dark={colors.dark.chrome} />
       {/* 65h: the installed app's icon badge — what waits on you, where
           the curator is set up; cleared signed out (or without one). */}
       <AppBadge signedIn={curator} />

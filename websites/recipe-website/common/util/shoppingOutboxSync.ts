@@ -39,9 +39,10 @@
  *   `REPROBE_MS`.
  * - **Journalled first** (69x, from PR #42): a change is written to the
  *   `journal` (`localStorage`) synchronously, before anything awaits, and
- *   taken out once it is in the store, so a page swiped away a moment
- *   after a tick keeps it; `attach()` replays what a page that went away
- *   left (`replayJournal`), its owner's alone.
+ *   taken out once IndexedDB has it, so a page swiped away a moment after
+ *   a tick keeps it; `attach()` replays what a page that went away left
+ *   (`replayJournal`), its owner's alone. Each goes into the outbox at most
+ *   once (`ShoppingOfflineStore.applyJournal`).
  */
 import { FLUSH_DELAY_MS, retryDelay } from "./shoppingTickQueue";
 import type { ShoppingItem } from "./shoppingTypes";
@@ -72,9 +73,10 @@ import {
 } from "./shoppingOutbox";
 import {
   journalChange,
+  journalName,
   replayJournal,
-  unjournal,
   withOutboxLock,
+  writeJournalled,
   type JournalStorage,
   type ShoppingOfflineStore,
 } from "./shoppingOfflineDb";
@@ -190,10 +192,6 @@ type Outcome = SendOutcome;
 
 const UNREACHABLE = "Couldn't reach the editor";
 
-/** This page's name in the journal's entries (69x). */
-const JOURNAL_PAGE = Math.random().toString(36).slice(2);
-let journalCount = 0;
-
 export class OutboxSync {
   /** The store's outbox as last read or written. */
   private persisted = new Map<string, OutboxEntry>();
@@ -216,8 +214,6 @@ export class OutboxSync {
   private error: string | undefined;
   private expired: ExpiredChange[] = [];
   private notes: OutboxNote[] = [];
-  /** The journal entries this page wrote and is still writing to the store. */
-  private journalled = new Set<string>();
 
   constructor(private readonly options: OutboxSyncOptions) {
     this.hold = Boolean(options.hold);
@@ -282,12 +278,7 @@ export class OutboxSync {
     await this.chain;
     try {
       await withOutboxLock(() =>
-        replayJournal(
-          this.options.store,
-          this.options.owner ?? null,
-          journal,
-          this.journalled,
-        ),
+        replayJournal(this.options.store, this.options.owner ?? null, journal),
       );
     } catch {
       /* The store failed: the journal stays for the next load. */
@@ -402,20 +393,21 @@ export class OutboxSync {
     label: (id: string) => string,
     at: number,
   ): string | undefined {
-    const journal = this.options.journal;
-    if (!journal) return undefined;
+    const { journal, owner } = this.options;
+    /* No owner, no journal: an entry no one's would never be replayed. */
+    if (!journal || !owner) return undefined;
     const ids = change.kind === "add" ? [change.id] : change.ids;
-    const n = `${JOURNAL_PAGE}-${++journalCount}`;
-    journalChange(journal, {
+    const n = journalName();
+    const written = journalChange(journal, {
       n,
-      owner: this.options.owner ?? null,
+      owner,
       list: this.options.list,
       change,
       labels: Object.fromEntries(ids.map((id) => [id, label(id)])),
       at,
     });
-    this.journalled.add(n);
-    return n;
+    /* Full (L5) or refused: the store alone, as before the journal. */
+    return written ? n : undefined;
   }
 
   tick(
@@ -859,20 +851,21 @@ export class OutboxSync {
     this.queued.push(change);
     const run = this.chain.then(async () => {
       try {
-        this.persisted = await this.options.store.updateOutbox(change);
+        const journal = this.options.journal;
+        /*
+         * 69x: a journalled change goes in as its journal entry — once,
+         * unless another tab's replay already applied it — and leaves the
+         * journal when IndexedDB has it.
+         */
+        this.persisted =
+          journalled !== undefined && journal
+            ? await writeJournalled(this.options.store, journal, journalled)
+            : await this.options.store.updateOutbox(change);
       } catch {
         /* The store failed: keep it in memory, as the page shows it. */
         this.persisted = change(new Map(this.persisted));
       }
       this.queued.shift();
-      /*
-       * 69x: in the store (or this page's memory, which sends it) — out of
-       * the journal, so no later load replays a change already sent.
-       */
-      if (journalled !== undefined && this.options.journal) {
-        unjournal(this.options.journal, [journalled]);
-        this.journalled.delete(journalled);
-      }
     });
     this.chain = run.catch(() => undefined);
     return this.chain;

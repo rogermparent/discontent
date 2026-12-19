@@ -104,20 +104,43 @@ test.describe("Installable app (64a)", () => {
 
   test("the viewport draws edge to edge, with a theme colour per mode", async ({
     page,
+    request,
   }) => {
+    /*
+     * As served, before hydration: both modes by media query (the test
+     * servers follow the system, `RECIPE_DEFAULT_COLOR_MODE`).
+     */
+    const html = await (await request.get("/")).text();
+    const metas = html.match(/<meta[^>]*name="theme-color"[^>]*>/g) ?? [];
+    expect(metas).toHaveLength(2);
+    const colorFor = (mode: string) =>
+      metas
+        .find((meta) =>
+          meta.includes(`media="(prefers-color-scheme: ${mode})"`),
+        )
+        ?.match(/content="(#[0-9a-f]{6})"/)?.[1];
+    const light = colorFor("light");
+    const dark = colorFor("dark");
+    expect(light).toMatch(/^#[0-9a-f]{6}$/);
+    expect(dark).toMatch(/^#[0-9a-f]{6}$/);
+
     await page.goto("/");
     await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
       "content",
       /viewport-fit=cover/,
     );
-    const themeColors = page.locator('meta[name="theme-color"]');
-    await expect(themeColors).toHaveCount(2);
-    await expect(
-      page.locator(
-        'meta[name="theme-color"][media="(prefers-color-scheme: dark)"]',
-      ),
-    ).toHaveAttribute("content", /^#[0-9a-f]{6}$/);
     await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveCount(1);
+    /*
+     * 69x review: hydrated, the status bar follows the mode the page shows
+     * (`ThemeColorSync`) — the light masthead, then the dark one.
+     */
+    const themeColors = page.locator('meta[name="theme-color"]');
+    await expect(themeColors.first()).toHaveAttribute("content", light!);
+    await expect(page.locator('meta[name="theme-color"][media]')).toHaveCount(
+      0,
+    );
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(themeColors.first()).toHaveAttribute("content", dark!);
   });
 
   test("the head links the Ledger card tab and touch icons (64a2)", async ({

@@ -123,9 +123,11 @@ origin and can never have a service worker.
   **Install app**. If the menu only offers "Add to home screen" / "Create
   shortcut", Chrome has not read the manifest. Once installed, later manifest
   changes update the app by themselves.
-- **The reader's own Light/Dark toggle is not followed by the status bar:**
-  the `theme-color` meta is server-rendered by media query. A follow-up could
-  rewrite the meta from `ThemeToggle`.
+- **The status bar follows the reader's own Light/Dark toggle only after
+  hydration** (since 69x: `ThemeColorSync`, as the export's 67b). The
+  server renders the `theme-color` meta from the theme, by media query or as
+  one forced colour, and the page sets it to the mode it shows once React
+  runs. Before 69x it never followed the toggle.
 - **The manifest has one `theme_color`:** a theme that follows the system
   uses the dark colours there (69x, Dd-R2; the light ones before); the
   meta tags carry both modes.
@@ -730,11 +732,14 @@ keeps run newest first, so the newest saved are the ones kept.
   `sw-shopping.js`) name the URL.
 
 **Journalled first (69x, from PR #42).** Each change the person makes also
-goes to a `localStorage` journal (`recipe-shopping-journal`), synchronously,
-before IndexedDB has it. It comes out once the store write lands, and what
-a page that went away left is replayed at the next load. Each entry names
-its owner: another account's entries are dropped, never sent, and signing
-out clears the journal. See `agent-epic-69.md`, "69x".
+goes to `localStorage` synchronously, under a key of its own
+(`recipe-shopping-journal:<name>`), before IndexedDB has it. The key is
+removed once IndexedDB has the change, and what a page that went away left
+is replayed at the next load. While IndexedDB works, a change goes into the
+outbox at most once: its name is recorded in `meta.journalApplied` in the
+same transaction. Each entry names its owner, so another account's entries
+are dropped and never sent, and signing out clears the journal. See
+`agent-epic-69.md`, "69x".
 
 **Traps.**
 

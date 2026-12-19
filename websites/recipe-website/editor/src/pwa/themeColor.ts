@@ -53,8 +53,10 @@ export function appColors(theme: Theme | undefined): AppColors {
  * The `theme-color` the viewport declares: both modes by media query when
  * the theme follows the system, else the one mode it forces.
  *
- * A reader's own Light/Dark toggle (`ThemeToggle`) is not followed: the meta
- * is server-rendered from the media query. Recorded as a 64a trap.
+ * That is the server's first word. Once the page hydrates, `ThemeColorSync`
+ * (in the layout since 69x, as the export's 67b) sets every such meta to
+ * the mode the page shows — a reader's own Light/Dark pick, or the
+ * system's — and drops the media queries.
  */
 export function themeColorMeta(
   theme: Theme | undefined,

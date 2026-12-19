@@ -115,6 +115,7 @@ export function SignOutGuard({ owner }: { owner: string }) {
           setOpen(true);
         },
         () => sendOutbox(owner),
+        owner,
       ),
     [owner],
   );
