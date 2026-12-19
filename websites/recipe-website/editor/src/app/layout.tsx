@@ -19,6 +19,8 @@ import { AppBadge } from "@/pwa/AppBadge";
 import { ServiceWorker } from "@/pwa/ServiceWorker";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
+import { TimerPush } from "@/pwa/TimerPush";
+import { pushEnabled } from "recipe-editor/controller/push/config";
 
 const { title, description } = getSiteConfig();
 
@@ -91,7 +93,13 @@ export default async function RootLayout({
       <Suspense fallback={null}>
         <AskBanner />
       </Suspense>
-      {children}
+      {/* 69n: kitchen timers tell the editor when they end, for a push to
+          a device that gets notifications (signed in, push set up). */}
+      {isOwner && pushEnabled() ? (
+        <TimerPush testSeam={!!process.env.TEST_MODE}>{children}</TimerPush>
+      ) : (
+        children
+      )}
       {/* 64b: the service worker (the HTTPS origin; loopback under
           TEST_MODE), "New version — Reload", and kept copies cleared when
           the session changes: a hash of the user's id, never the id. */}

@@ -53,6 +53,7 @@ import { retagCommand } from "./commands/retag";
 import { gitCommands } from "./commands/git";
 import { groupCommands } from "./commands/group";
 import { holidaysCommand } from "./commands/holidays";
+import { pushKeysCommand } from "./commands/pushKeys";
 import { imageCommand } from "./commands/image";
 import { importCommand } from "./commands/import";
 import { importListCommand, inspectListCommand } from "./commands/importList";
@@ -132,6 +133,8 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   holidays: holidaysCommand,
   /* The editor's agent from the shell (44c). */
   agent: agentCommand,
+  /* A VAPID key pair for push notifications, into an env file (69n). */
+  "push-keys": pushKeysCommand,
 };
 
 /**
@@ -283,6 +286,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   inventory make [<query…> | --query <q>] [--feature <name> …] [--limit 20]
                  [--no-staples]
   holidays [<slug>] [--date YYYY-MM-DD]
+  push-keys --subject <mailto:…|https://…> --env-file <file> [--replace]
   shopping [list] [--store <id>]
   shopping add (--recipe <slug> | --group <slug>) [--scale 2] | <line…> [--id <ulid>…]
   shopping check <id|name…>

@@ -30,6 +30,7 @@ const ROUTES_JS = readFileSync(path.join(PUBLIC, "sw-routes.js"), "utf8");
 const SW_JS = readFileSync(path.join(PUBLIC, "sw.js"), "utf8");
 /* 64d: the shopping outbox's Background Sync, its own script. */
 const SHOPPING_JS = readFileSync(path.join(PUBLIC, "sw-shopping.js"), "utf8");
+const PUSH_JS = readFileSync(path.join(PUBLIC, "sw-push.js"), "utf8");
 const ORIGIN = "https://recipes.example";
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -279,6 +280,11 @@ function loadWorker() {
         vm.runInContext(SHOPPING_JS, context);
         return;
       }
+      /* 69n: the push handlers load too (`editorPushWorker.test.ts`). */
+      if (url === "/sw-push.js?build=b1") {
+        vm.runInContext(PUSH_JS, context);
+        return;
+      }
       expect(url).toBe("/sw-routes.js?build=b1");
       vm.runInContext(ROUTES_JS, context);
     },
@@ -378,6 +384,7 @@ function loadWorker() {
       return waited;
     },
     hasSync: () => listeners.has("sync"),
+    listens: (type: string) => listeners.has(type),
   };
 }
 
@@ -402,6 +409,20 @@ describe("sw.js", () => {
     const worker = loadWorker();
     expect(worker.hasSync()).toBe(true);
     expect(worker.sync("something-else")).toEqual([]);
+  });
+
+  it("loads the push handlers (69n) beside its own", () => {
+    const worker = loadWorker();
+    for (const type of [
+      "install",
+      "activate",
+      "message",
+      "fetch",
+      "push",
+      "notificationclick",
+    ]) {
+      expect(worker.listens(type), type).toBe(true);
+    }
   });
 
   it("install keeps the offline page in this build's shell", async () => {

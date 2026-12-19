@@ -1,6 +1,7 @@
 "use client";
 
 import { shoppingStore } from "recipe-website-common/util/shoppingOfflineDb";
+import { forgetPushDevice } from "./pushClient";
 import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
 import { settleShoppingBeforeSignOut } from "./shoppingSignOut";
 
@@ -110,7 +111,8 @@ export async function tellSession(until: number | null): Promise<void> {
 /**
  * Before signing out (D8): first the shopping list's unsynced changes —
  * sent, or the person warned and asked (64d: false means stay signed in,
- * and nothing else happens). Then the marker reads "pending", so whatever
+ * and nothing else happens, push included). Then this device's push
+ * notifications are dropped (69n) while the marker reads "pending", so whatever
  * happens next the following page purges again, and the worker is asked to
  * purge now — waited on for about 2 s, so the sign-out is never held up by
  * a slow worker. Never throws.
@@ -121,6 +123,8 @@ export async function prepareSignOut(): Promise<boolean> {
   } catch {
     /* Signing out goes on. */
   }
+  /* 69n: and this device's push notifications stop, in the same wait. */
+  const push = within(forgetPushDevice(), SIGN_OUT_WAIT_MS);
   try {
     localStorage.setItem(SESSION_KEY, PURGE_PENDING);
   } catch {
@@ -134,5 +138,6 @@ export async function prepareSignOut(): Promise<boolean> {
   } catch {
     /* Signing out goes on. */
   }
+  await push;
   return true;
 }

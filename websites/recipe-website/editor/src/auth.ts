@@ -71,3 +71,15 @@ export const {
   usersDirectory: () => usersDirectory(getContentDirectory()),
   cookiePrefix: COOKIE_PREFIX,
 });
+
+/**
+ * 69n: the ids of `userId`'s live sign-ins on this editor. A device's push
+ * notifications follow the sign-in that turned them on: once it has ended
+ * (signed out elsewhere, expired), the device gets nothing.
+ */
+export async function liveSessionIds(userId: string): Promise<string[]> {
+  const now = Date.now();
+  return (await getAuth().storage.listUserSessions(userId))
+    .filter((session) => session.expiresAt > now)
+    .map((session) => session.id);
+}

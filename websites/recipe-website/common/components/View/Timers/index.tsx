@@ -54,6 +54,37 @@ import {
  * silent, so nothing is said twice.
  */
 
+/**
+ * 69n: who else hears of the timers — the editor's push notifications
+ * (`editor/src/pwa/TimerPush.tsx`), so a timer still rings on the phone
+ * while the app is in the background. Absent (the export, a guest, push not
+ * set up), the timers are the page's alone, as before.
+ *
+ * `started` is told each start and resume with when it ends; `stopped` each
+ * pause, cancel and clear. A timer that finishes on the page says nothing:
+ * its push was due at the same moment, and the service worker asks the page
+ * (`attach`) whether it rings the timer itself.
+ */
+export interface TimerEvents {
+  started(timer: {
+    id: string;
+    label: string;
+    endsAt: number;
+    /** The recipe's name, for the notification's second line. */
+    recipe?: string;
+  }): void;
+  stopped(id: string): void;
+  /**
+   * A provider's timers, readable while it is mounted: the service worker
+   * asks whether a timer still rings here. Answers the detach.
+   */
+  attach(timers: () => readonly KitchenTimer[]): () => void;
+}
+
+export const TimerEventsContext = createContext<TimerEvents | undefined>(
+  undefined,
+);
+
 interface TimersValue {
   timers: readonly KitchenTimer[];
   now: number;
@@ -103,7 +134,15 @@ function chime(context: AudioContext) {
   }
 }
 
-export function TimersProvider({ children }: { children: ReactNode }) {
+export function TimersProvider({
+  children,
+  recipe,
+}: {
+  children: ReactNode;
+  /** The recipe's name (69n: a timer's push notification says it). */
+  recipe?: string;
+}) {
+  const events = useContext(TimerEventsContext);
   const [timers, setTimers] = useState<readonly KitchenTimer[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [announcement, setAnnouncement] = useState("");
@@ -189,6 +228,9 @@ export function TimersProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  /* 69n: the push side can ask what still rings here while mounted. */
+  useEffect(() => events?.attach(() => timersRef.current), [events]);
+
   const host = useCallback(() => {
     setHosts((count) => count + 1);
     return () => setHosts((count) => count - 1);
@@ -204,23 +246,45 @@ export function TimersProvider({ children }: { children: ReactNode }) {
         setNow(at);
         setTimers((current) => startTimer(current, timer, at));
         setAnnouncement(`Timer started: ${timer.label}`);
+        events?.started({
+          id: timer.id,
+          label: timer.label,
+          endsAt: at + timer.seconds * 1000,
+          ...(recipe ? { recipe } : {}),
+        });
       },
       pause: (id) => {
         const at = Date.now();
         setNow(at);
         setTimers((current) => pauseTimer(current, id, at));
+        events?.stopped(id);
       },
       resume: (id) => {
         primeAudio();
         const at = Date.now();
         setNow(at);
         setTimers((current) => resumeTimer(current, id, at));
+        /* Read from the ref, not inside the updater (StrictMode runs it twice). */
+        const paused = timersRef.current.find(
+          (timer) => timer.id === id && timer.status === "paused",
+        );
+        if (paused) {
+          events?.started({
+            id,
+            label: paused.label,
+            endsAt: at + (paused.remainingMs ?? 0),
+            ...(recipe ? { recipe } : {}),
+          });
+        }
       },
-      remove: (id) => setTimers((current) => removeTimer(current, id)),
+      remove: (id) => {
+        setTimers((current) => removeTimer(current, id));
+        events?.stopped(id);
+      },
       announcement,
       host,
     }),
-    [timers, now, primeAudio, announcement, host],
+    [timers, now, primeAudio, announcement, host, events, recipe],
   );
 
   return (

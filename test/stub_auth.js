@@ -7,3 +7,5 @@ export const startSignIn = vi.fn();
 export const signOut = vi.fn();
 export const signOutEverywhere = vi.fn();
 export const signInWithPassword = vi.fn();
+/* 69n: the sign-ins push follows (`controller/push/send.ts`). */
+export const liveSessionIds = vi.fn(async () => []);
