@@ -451,7 +451,34 @@ with its content type; it passed against `next dev` and a production build.
   ran out) clears the kept list and notes but keeps the outbox for the same
   account's next sign-in, and a page of another account deletes it.
 
-**Results.** (filled in at the gates)
+**Results.**
+
+- Vitest: `test/shoppingOutbox.test.ts` — the pure rules (one entry per
+  item, removal wins, an unsent add removed is nothing, held times),
+  the overlay, requests (held or not, per list, 200 at a time), settle (a
+  change made mid-flight stays, a confirmed add under a later tick, D3
+  notes; a removal finding its item gone says nothing), refuse,
+  release/expire, notes; and `sw-shopping.js` in a sandbox giving the same
+  answers. `test/shoppingOutboxSync.test.ts` — the quiet spell, an add's
+  POST then PATCH, offline → probe → sent, a later page replaying an
+  earlier one's, 401 kept with no retry, 5xx backoff, the D3 and refusal
+  notes, held ticks and Done (refused, offline), expiry, two pages on one
+  store, `keepalive` with Background Sync. `test/shoppingClientIds.test.ts`
+  — through the route with a real token on a real repository: a replayed
+  add adds nothing (one commit), capitals, removed-since not put back, bad
+  and duplicate ids refused, signed out writes nothing; the CLI's `--id`.
+  `test/editorServiceWorker.test.ts` loads `sw-shopping.js` and checks the
+  `sync` listener.
+- Playwright: `shopping-offline.spec.ts` — offline ticks, an add and the
+  switches disabled, synced on reconnect with nothing doubled; a tick for a
+  line removed elsewhere → "Couldn't apply"; the sign-out dialog (stay,
+  then sync and sign out, the outbox empty); a reload offline under the
+  worker (production build). `shopping.spec.ts`'s 39-D3 test ages the held
+  tick in IndexedDB.
+- The 67t seam: the recipe, plan and curator pages take the shopping
+  actions' answer types from `util/shoppingActionResult.ts`, so they don't
+  reach the outbox's sender by import; only `shoppingOutboxSync.ts` (and
+  `sw-shopping.js`) name the URL.
 
 **Traps.**
 
@@ -469,6 +496,10 @@ with its content type; it passed against `next dev` and a production build.
   in two commits.
 - **Background Sync is Chrome's.** Safari and Firefox replay only when a
   page is open.
+- **Read every answer to the end.** The probe first awaited `fetch` and
+  never read the body: Chrome then never finishes the request, the page
+  never goes network-idle, and every `@visual` shopping test (which waits
+  for `networkidle`) timed out.
 
 **Decisions (Dd).**
 
