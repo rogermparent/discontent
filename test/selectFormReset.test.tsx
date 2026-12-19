@@ -68,6 +68,14 @@ describe("Select inside a form that resets", () => {
 
     expect(seen).toEqual([]);
     expect(view.container.querySelector("output")?.textContent).toBe("stone");
+
+    /* A pick after the reset is the person's, and gets through. */
+    fireEvent.change(view.container.querySelector("select")!, {
+      target: { value: "slate" },
+    });
+    await settle();
+    expect(seen).toEqual(["slate"]);
+    expect(view.container.querySelector("output")?.textContent).toBe("slate");
   });
 
   it("does not hand an uncontrolled select's `undefined` to the handler", async () => {
@@ -93,5 +101,55 @@ describe("Select inside a form that resets", () => {
     await settle();
 
     expect(onValueChange.mock.calls).toEqual([["stone"]]);
+
+    /* A pick after the reset is the person's, and gets through. */
+    fireEvent.change(native!, { target: { value: "slate" } });
+    await settle();
+    expect(onValueChange.mock.calls).toEqual([["stone"], ["slate"]]);
+  });
+
+  it("keeps a controlled select's value through a `<form action>`'s own reset", async () => {
+    const seen: string[] = [];
+    const action = vi.fn(async () => {});
+    function Saved() {
+      const [value, setValue] = useState("slate");
+      return (
+        <form action={action}>
+          <input name="note" defaultValue="first" aria-label="Note" />
+          <Select
+            value={value}
+            onValueChange={(next) => {
+              seen.push(next);
+              setValue(next);
+            }}
+          >
+            <SelectTrigger aria-label="Neutral">
+              <SelectValue />
+            </SelectTrigger>
+            <Items />
+          </Select>
+          <button type="button" onClick={() => setValue("stone")}>
+            Pick stone
+          </button>
+          <button type="submit">Save</button>
+          <output>{value}</output>
+        </form>
+      );
+    }
+    const view = render(<Saved />);
+    act(() => view.getByRole("button", { name: "Pick stone" }).click());
+    const note = view.getByRole("textbox", {
+      name: "Note",
+    }) as HTMLInputElement;
+    fireEvent.change(note, { target: { value: "edited" } });
+
+    await act(async () => view.getByRole("button", { name: "Save" }).click());
+    await settle();
+
+    expect(action).toHaveBeenCalledTimes(1);
+    /* React 19 reset the form after the action: the plain input is back. */
+    expect(note.value).toBe("first");
+    expect(seen).toEqual([]);
+    expect(view.container.querySelector("output")?.textContent).toBe("stone");
   });
 });
