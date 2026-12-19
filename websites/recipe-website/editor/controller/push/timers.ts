@@ -1,13 +1,18 @@
 /**
  * 69n: kitchen timers that ring on the phone from another app. Starting a
  * timer in the cook view (42c2) on a device with Timers on tells the editor
- * `{endsAt, label, url}`; at `endsAt` the editor sends that device a push.
- * Pause, cancel or clear takes it back; resume says it again.
+ * `{remainingMs, label, url}`; that long from now, by the editor's own
+ * clock, it sends that device a push. Pause, cancel or clear takes it back;
+ * resume says it again.
  *
  * The schedule is a file (`<settings>/push/timers.json`), so it survives a
  * restart: at start the editor sends what came due while it was down —
  * unless it is more than `LATE_MS` late, which is dropped (a timer ten
- * minutes gone has done its harm) — and arms a clock for the next.
+ * minutes gone has done its harm) — and arms a clock for the next. Every
+ * change re-reads the file under its lock (`withPushLock`), and what is due
+ * is taken out first and sent afterwards, all at once
+ * (`Promise.allSettled`), outside the queue of changes: a slow push service
+ * never holds up a pause or the next timer.
  *
  * `TimerClock` takes its file, clock and sender as arguments, so the tests
  * run it without a real push or a real wait; the editor's one clock is
@@ -20,6 +25,7 @@ import {
   deviceByEndpoint,
   pushDirectory,
   readDevices,
+  withPushLock,
   writePrivateJson,
   type PushDevice,
 } from "./store";
@@ -47,6 +53,7 @@ export interface ScheduledTimer {
   endsAt: number;
 }
 
+/** A timer as the editor schedules it: the end by its own clock. */
 export interface TimerRequest {
   timer: string;
   url: string;
@@ -104,9 +111,15 @@ export interface TimerClockOptions {
   clearTimer?: (handle: unknown) => void;
 }
 
+/** A due timer, taken out of the schedule, with the device it goes to. */
+interface DueTimer {
+  device: PushDevice;
+  timer: ScheduledTimer;
+}
+
 export class TimerClock {
+  /** The schedule as last read or written (for arming the clock). */
   private timers: ScheduledTimer[] = [];
-  private loaded: Promise<void> | undefined;
   private handle: unknown;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
@@ -134,117 +147,150 @@ export class TimerClock {
     return run;
   }
 
-  private async load(): Promise<void> {
-    this.loaded ??= (async () => {
-      try {
-        const text = await readFile(
-          /*turbopackIgnore: true*/ this.options.file,
-          "utf8",
-        );
-        const parsed = JSON.parse(text) as { timers?: unknown };
-        this.timers = Array.isArray(parsed.timers)
-          ? parsed.timers.filter(isScheduledTimer)
-          : [];
-      } catch {
-        this.timers = [];
-      }
-    })();
-    return this.loaded;
+  private async read(): Promise<ScheduledTimer[]> {
+    try {
+      const text = await readFile(
+        /*turbopackIgnore: true*/ this.options.file,
+        "utf8",
+      );
+      const parsed = JSON.parse(text) as { timers?: unknown };
+      return Array.isArray(parsed.timers)
+        ? parsed.timers.filter(isScheduledTimer)
+        : [];
+    } catch {
+      return [];
+    }
   }
 
-  private async save(): Promise<void> {
-    await writePrivateJson(this.options.file, { v: 1, timers: this.timers });
+  /**
+   * Read the schedule under its lock, let `change` edit it (answering
+   * whether it did), and write it back when it did.
+   */
+  private async change<T>(
+    change: (timers: ScheduledTimer[]) => {
+      timers?: ScheduledTimer[];
+      result: T;
+    },
+  ): Promise<T> {
+    return withPushLock(path.dirname(this.options.file), "timers", async () => {
+      const before = await this.read();
+      const { timers, result } = change(before);
+      this.timers = timers ?? before;
+      if (timers) {
+        await writePrivateJson(this.options.file, { v: 1, timers }).catch(
+          (error) => {
+            console.warn(`[push] could not save the timers: ${String(error)}`);
+          },
+        );
+      }
+      return result;
+    });
   }
 
   /** What waits, soonest first (a copy). */
   async list(): Promise<ScheduledTimer[]> {
-    await this.load();
-    return [...this.timers].sort((a, b) => a.endsAt - b.endsAt);
+    const timers = await this.read();
+    return [...timers].sort((a, b) => a.endsAt - b.endsAt);
   }
 
   /**
    * Start: send what came due while the editor was down (dropping what is
    * over `LATE_MS` late) and arm the clock for the next.
    */
-  start(): Promise<void> {
-    return this.inTurn(() => this.ring());
+  async start(): Promise<void> {
+    await this.send(await this.inTurn(() => this.takeDue()));
   }
 
   /** Put a timer in (replacing the same one) for `device`. */
-  schedule(device: PushDevice, request: TimerRequest): Promise<ScheduleAnswer> {
-    return this.inTurn(async () => {
-      if (!device.kinds.timers) {
-        return { scheduled: false as const, reason: "timers-off" as const };
-      }
-      await this.load();
-      const entry: ScheduledTimer = {
-        device: device.id,
-        timer: request.timer,
-        url: request.url,
-        label: request.label,
-        ...(request.recipe ? { recipe: request.recipe } : {}),
-        endsAt: request.endsAt,
-      };
-      const others = this.timers.filter((timer) => !sameTimer(timer, entry));
-      const mine = others
-        .filter((timer) => timer.device === device.id)
-        .sort((a, b) => a.endsAt - b.endsAt);
-      /* Past the cap, the furthest out go (a device with 30 is stuck). */
-      const over = new Set(mine.slice(TIMERS_PER_DEVICE_MAX - 1));
-      this.timers = [...others.filter((timer) => !over.has(timer)), entry];
-      await this.save();
-      await this.ring();
-      return { scheduled: true as const };
+  async schedule(
+    device: PushDevice,
+    request: TimerRequest,
+  ): Promise<ScheduleAnswer> {
+    if (!device.kinds.timers) {
+      return { scheduled: false, reason: "timers-off" };
+    }
+    const due = await this.inTurn(async () => {
+      await this.change((timers) => {
+        const entry: ScheduledTimer = {
+          device: device.id,
+          timer: request.timer,
+          url: request.url,
+          label: request.label,
+          ...(request.recipe ? { recipe: request.recipe } : {}),
+          endsAt: request.endsAt,
+        };
+        const others = timers.filter((timer) => !sameTimer(timer, entry));
+        const mine = others
+          .filter((timer) => timer.device === device.id)
+          .sort((a, b) => a.endsAt - b.endsAt);
+        /* Past the cap, the furthest out go (a device with 30 is stuck). */
+        const over = new Set(mine.slice(TIMERS_PER_DEVICE_MAX - 1));
+        return {
+          timers: [...others.filter((timer) => !over.has(timer)), entry],
+          result: undefined,
+        };
+      });
+      return this.takeDue();
     });
+    void this.send(due);
+    return { scheduled: true };
   }
 
   /** Take a timer back: paused, cancelled, cleared. True when one was there. */
   cancel(device: string, timer: string, url: string): Promise<boolean> {
     return this.inTurn(async () => {
-      await this.load();
-      const before = this.timers.length;
-      this.timers = this.timers.filter(
-        (entry) => !sameTimer(entry, { device, timer, url }),
-      );
-      if (this.timers.length === before) return false;
-      await this.save();
+      const cancelled = await this.change((timers) => {
+        const kept = timers.filter(
+          (entry) => !sameTimer(entry, { device, timer, url }),
+        );
+        return kept.length === timers.length
+          ? { result: false }
+          : { timers: kept, result: true };
+      });
       this.arm();
-      return true;
+      return cancelled;
     });
   }
 
-  /** Every timer of devices no longer stored goes too. */
-  private async prune(): Promise<void> {
-    const known = new Set((await this.options.devices()).map(({ id }) => id));
-    this.timers = this.timers.filter((timer) => known.has(timer.device));
+  /**
+   * Take what is due out of the schedule (and every timer of a device no
+   * longer stored), arm the clock for the next, and answer what to send:
+   * due, its device's Timers on, and not over `LATE_MS` late.
+   */
+  private async takeDue(): Promise<DueTimer[]> {
+    const devices = new Map(
+      (await this.options.devices()).map((device) => [device.id, device]),
+    );
+    const now = this.now();
+    const due = await this.change((timers) => {
+      const known = timers.filter((timer) => devices.has(timer.device));
+      const ending = known.filter((timer) => timer.endsAt <= now);
+      if (ending.length === 0 && known.length === timers.length) {
+        return { result: [] as ScheduledTimer[] };
+      }
+      return {
+        timers: known.filter((timer) => timer.endsAt > now),
+        result: ending,
+      };
+    });
+    this.arm();
+    return due.flatMap((timer): DueTimer[] => {
+      const device = devices.get(timer.device);
+      if (!device || !device.kinds.timers) return [];
+      if (now - timer.endsAt > LATE_MS) return [];
+      return [{ device, timer }];
+    });
   }
 
-  /** Send what is due, drop what is too late, save, and arm for the next. */
-  private async ring(): Promise<void> {
-    await this.load();
+  /** Send these, all at once; never throws. */
+  private async send(due: readonly DueTimer[]): Promise<void> {
+    if (due.length === 0) return;
     const now = this.now();
-    const due = this.timers.filter((timer) => timer.endsAt <= now);
-    if (due.length > 0) {
-      this.timers = this.timers.filter((timer) => timer.endsAt > now);
-      const devices = new Map(
-        (await this.options.devices()).map((device) => [device.id, device]),
-      );
-      for (const timer of due) {
-        const device = devices.get(timer.device);
-        if (!device || !device.kinds.timers) continue;
-        if (now - timer.endsAt > LATE_MS) continue;
-        try {
-          await this.options.send(device, timerMessage(timer, now));
-        } catch {
-          /* `sendPush` never throws; a test's sender might. */
-        }
-      }
-      await this.prune();
-      await this.save().catch((error) => {
-        console.warn(`[push] could not save the timers: ${String(error)}`);
-      });
-    }
-    this.arm();
+    await Promise.allSettled(
+      due.map(({ device, timer }) =>
+        this.options.send(device, timerMessage(timer, now)),
+      ),
+    );
   }
 
   /** The clock, for the soonest timer (or none). */
@@ -256,7 +302,9 @@ export class TimerClock {
     const wait = Math.min(Math.max(0, soonest - this.now()), ARM_MAX_MS);
     this.handle = this.setTimer(() => {
       this.handle = undefined;
-      void this.inTurn(() => this.ring()).catch(() => undefined);
+      void this.inTurn(() => this.takeDue())
+        .then((due) => this.send(due))
+        .catch(() => undefined);
     }, wait);
   }
 
@@ -282,15 +330,15 @@ function isScheduledTimer(value: unknown): value is ScheduledTimer {
 
 /**
  * A timer as the page sends it, checked: an id and a label of sane length,
- * a path on this editor, and an end between a minute ago and `TIMER_MAX_MS`
- * from now.
+ * a path on this editor, and `remainingMs` up to `TIMER_MAX_MS` — its end
+ * worked out here, by this server's clock (a phone's may be off).
  */
 export function parseTimerRequest(
   value: unknown,
   now: number = Date.now(),
 ): TimerRequest | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { timer, url, label, recipe, endsAt } = value as Record<
+  const { timer, url, label, recipe, remainingMs } = value as Record<
     string,
     unknown
   >;
@@ -315,10 +363,10 @@ export function parseTimerRequest(
     return undefined;
   }
   if (
-    typeof endsAt !== "number" ||
-    !Number.isFinite(endsAt) ||
-    endsAt < now - 60_000 ||
-    endsAt > now + TIMER_MAX_MS
+    typeof remainingMs !== "number" ||
+    !Number.isFinite(remainingMs) ||
+    remainingMs < 0 ||
+    remainingMs > TIMER_MAX_MS
   ) {
     return undefined;
   }
@@ -327,7 +375,7 @@ export function parseTimerRequest(
     url,
     label,
     ...(recipe ? { recipe } : {}),
-    endsAt,
+    endsAt: now + Math.round(remainingMs),
   };
 }
 

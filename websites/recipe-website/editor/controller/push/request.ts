@@ -5,14 +5,18 @@
  * every route answers 404, as if it were not there.
  */
 import { isSameOriginRequest } from "@discontent/auth/origin";
-import { authenticateUser } from "../actions/shared";
+import { auth } from "@/auth";
 import { NotFoundError, UnauthenticatedError } from "../curation/errors";
 import { pushConfig, type PushConfig } from "./config";
+import { sessionHash, type PushOwner } from "./store";
 
-/** The signed-in user's email and the push setup, or a thrown 404 / 401. */
+/**
+ * The signed-in user (email, id and a hash of this session) and the push
+ * setup, or a thrown 404 / 401.
+ */
 export async function requirePushUser(
   request: Request,
-): Promise<{ user: string; config: PushConfig }> {
+): Promise<PushOwner & { config: PushConfig }> {
   const config = pushConfig();
   if (!config) {
     throw new NotFoundError(
@@ -20,7 +24,15 @@ export async function requirePushUser(
     );
   }
   if (!isSameOriginRequest(request)) throw new UnauthenticatedError();
-  const user = await authenticateUser();
-  if (!user) throw new UnauthenticatedError();
-  return { user, config };
+  const session = await auth();
+  const user = session?.user?.email;
+  if (!session || !user || !session.user.id || !session.session?.id) {
+    throw new UnauthenticatedError();
+  }
+  return {
+    user,
+    userId: session.user.id,
+    session: sessionHash(session.session.id),
+    config,
+  };
 }

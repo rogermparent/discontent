@@ -55,6 +55,8 @@ function envValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
 
 /** A subject a push service takes: `mailto:` an address, or an https URL. */
 export function validSubject(subject: string): boolean {
+  /* `URL` drops a newline silently: one line, checked before it parses. */
+  if (/[\r\n]/.test(subject)) return false;
   if (/^mailto:[^\s@]+@[^\s@]+$/.test(subject)) return true;
   try {
     return new URL(subject).protocol === "https:";

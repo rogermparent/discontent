@@ -66,7 +66,8 @@ export function TimerPush({
             url,
             label,
             ...(recipe ? { recipe } : {}),
-            endsAt,
+            /* From now, as the call goes: the editor's clock sets the end. */
+            remainingMs: Math.max(0, endsAt - Date.now()),
           }),
         );
       },

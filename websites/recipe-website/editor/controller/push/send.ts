@@ -5,18 +5,26 @@
  *
  * - A 404 or 410 from the push service means the subscription is gone (the
  *   app was uninstalled, its data cleared, permission taken back): the
- *   device is dropped.
+ *   device is dropped. So is a 401 or 403 that says the subscription was
+ *   made with another key (this editor's VAPID keys were replaced).
+ * - Only a browser push service's endpoint is ever sent to
+ *   (`endpoint.ts`), over a connection whose DNS refuses a private address;
+ *   one that is not is dropped unsent.
+ * - A device whose sign-in has ended (signed out elsewhere, expired) gets
+ *   nothing until it is signed in and seen again.
  * - Any other failure (no network, the service down) is said once per kind
  *   on stderr until a message of that kind goes through again, and never
  *   thrown: an import or a curator run never fails because a phone could
  *   not be told.
  * - Nothing here logs the private key, the JWT it signs or a device's keys:
- *   a failure is its status code and the push service's host.
+ *   a failure is its status code and the push service's host, in the
+ *   editor's log only (a page is told in general words).
  */
 import { sendNotification, type RequestOptions } from "web-push";
 import { pushConfig, pushTestOverride, type PushConfig } from "./config";
 import type { PushKind } from "./kinds";
-import { removeDevices, type PushDevice } from "./store";
+import { allowedPushEndpoint, pushAgent } from "./endpoint";
+import { removeDevices, sessionHash, type PushDevice } from "./store";
 
 /** What the service worker gets (`public/sw-push.js` reads it). */
 export interface PushMessage {
@@ -34,7 +42,10 @@ export interface PushMessage {
 
 export interface SendResult {
   sent: number;
-  /** Dropped: the push service said the subscription is gone. */
+  /**
+   * Dropped: the push service said the subscription is gone or was made
+   * with another key, or its endpoint is not a push service's.
+   */
   gone: number;
   failed: number;
   /** The first failure, in words (no secrets). */
@@ -133,6 +144,10 @@ async function deliver(
     if (status !== undefined) {
       throw Object.assign(new Error(`test push failed: ${status}`), {
         statusCode: status,
+        body:
+          status === 401 || status === 403
+            ? "the key in the authorization header does not correspond to the sender ID used to subscribe this user"
+            : "",
       });
     }
     (sendGlobal().__discontentPushSent ??= []).push({
@@ -151,6 +166,7 @@ async function deliver(
     TTL: TTL_SECONDS[message.kind],
     urgency: message.kind === "timers" ? "high" : "normal",
     timeout: 15_000,
+    agent: pushAgent(),
   };
   await sendNotification(
     { endpoint: device.endpoint, keys: device.keys },
@@ -160,24 +176,80 @@ async function deliver(
 }
 
 /**
+ * A 401 or 403 that says the subscription belongs to another key: FCM's
+ * "does not correspond to the sender ID", Mozilla's and Apple's mismatch
+ * errors. Such a device can never be reached with these keys.
+ */
+function keyMismatch(error: unknown): boolean {
+  const status = statusOf(error);
+  if (status !== 401 && status !== 403) return false;
+  const body = (error as { body?: unknown })?.body;
+  return (
+    typeof body === "string" &&
+    /does not correspond|mismatch|sender id|VapidPkHash|BadJwtToken/i.test(body)
+  );
+}
+
+/** The `sessionHash`es of each user's live sign-ins. */
+export type LiveSessions = (userId: string) => Promise<ReadonlySet<string>>;
+
+/** The session store's answer (`src/auth.ts`). */
+const storedLiveSessions: LiveSessions = async (userId) => {
+  const { liveSessionIds } = await import("@/auth");
+  return new Set((await liveSessionIds(userId)).map(sessionHash));
+};
+
+/** The devices whose sign-in is still live; on a store failure, none. */
+async function signedIn(
+  devices: readonly PushDevice[],
+  liveSessions: LiveSessions,
+): Promise<PushDevice[]> {
+  const byUser = new Map<string, ReadonlySet<string>>();
+  const kept: PushDevice[] = [];
+  for (const device of devices) {
+    let live = byUser.get(device.userId);
+    if (!live) {
+      try {
+        live = await liveSessions(device.userId);
+      } catch (error) {
+        warnOnce("sessions", `could not read the sign-ins: ${String(error)}`);
+        live = new Set();
+      }
+      byUser.set(device.userId, live);
+    }
+    if (live.has(device.session)) kept.push(device);
+  }
+  return kept;
+}
+
+/**
  * Send `message` to `devices`. Never throws: what happened is the answer,
  * gone devices are dropped, and a failure is said once per kind.
  */
 export async function sendPush(
   devices: readonly PushDevice[],
   message: PushMessage,
-  { config = pushConfig() }: { config?: PushConfig } = {},
+  {
+    config = pushConfig(),
+    liveSessions = storedLiveSessions,
+  }: { config?: PushConfig; liveSessions?: LiveSessions } = {},
 ): Promise<SendResult> {
   const result: SendResult = { sent: 0, gone: 0, failed: 0 };
   if (!config || devices.length === 0) return result;
   const gone: string[] = [];
-  for (const device of devices) {
+  const testHosts = !!pushTestOverride();
+  for (const device of await signedIn(devices, liveSessions)) {
+    if (!allowedPushEndpoint(device.endpoint, { testHosts })) {
+      gone.push(device.id);
+      result.gone += 1;
+      continue;
+    }
     try {
       await deliver(device, message, config);
       result.sent += 1;
     } catch (error) {
       const status = statusOf(error);
-      if (status === 404 || status === 410) {
+      if (status === 404 || status === 410 || keyMismatch(error)) {
         gone.push(device.id);
         result.gone += 1;
         continue;

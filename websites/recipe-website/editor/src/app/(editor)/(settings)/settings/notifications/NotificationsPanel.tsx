@@ -12,11 +12,10 @@ import {
 } from "recipe-editor/controller/push/kinds";
 import {
   allowPushTestSeam,
-  currentSubscription,
   pushRegistration,
   pushSupport,
   removeOtherDevice,
-  saveSubscription,
+  refreshSubscription,
   sendTest,
   setKinds,
   turnOff,
@@ -90,20 +89,26 @@ export function NotificationsPanel({
         if (!cancelled) setDevice({ state: "denied" });
         return;
       }
-      const subscription = await currentSubscription();
-      if (!subscription) {
-        if (!cancelled) setDevice({ state: "off" });
-        return;
-      }
       try {
-        const saved = await saveSubscription(subscription);
+        /* Said again, never made again; replaced if the keys changed. */
+        const result = await refreshSubscription(publicKey);
         if (cancelled) return;
+        if (result.state !== "on") {
+          setDevice({ state: "off" });
+          if (result.state === "removed") {
+            setMessage({
+              ok: true,
+              text: "Notifications were turned off for this device elsewhere.",
+            });
+          }
+          return;
+        }
         setDevice({
           state: "on",
-          endpoint: subscription.endpoint,
-          device: saved.device,
+          endpoint: result.subscription.endpoint,
+          device: result.saved.device,
         });
-        setDevices(saved.devices);
+        setDevices(result.saved.devices);
       } catch (error) {
         if (cancelled) return;
         setDevice({ state: "off" });
@@ -116,7 +121,7 @@ export function NotificationsPanel({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [publicKey]);
 
   const on = () =>
     startTransition(async () => {

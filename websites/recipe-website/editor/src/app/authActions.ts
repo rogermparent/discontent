@@ -26,7 +26,24 @@ export async function startSignInAction(): Promise<void> {
   await startSignIn();
 }
 
+/**
+ * 69n: the devices this sign-in turned push on for get nothing more —
+ * dropped here, on the server, whatever the page managed before it.
+ */
+async function forgetSessionDevices(): Promise<void> {
+  const { pushEnabled } = await import("recipe-editor/controller/push/config");
+  if (!pushEnabled()) return;
+  const session = await auth();
+  if (!session?.session?.id) return;
+  const { removeDevices, sessionHash } =
+    await import("recipe-editor/controller/push/store");
+  await removeDevices({ sessions: [sessionHash(session.session.id)] }).catch(
+    () => 0,
+  );
+}
+
 export async function signOutAction(redirectTo?: string): Promise<void> {
+  await forgetSessionDevices();
   await signOut(redirectTo);
 }
 

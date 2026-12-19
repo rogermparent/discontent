@@ -3,8 +3,9 @@
  * view's timers call these on a device that gets notifications
  * (`src/pwa/TimerPush.tsx`):
  *
- * - `POST {endpoint, timer, url, label, recipe?, endsAt}` — started or
- *   resumed: at `endsAt` this device gets "Timer done: <label>". Answers
+ * - `POST {endpoint, timer, url, label, recipe?, remainingMs}` — started or
+ *   resumed: `remainingMs` from now by this server's clock (a phone's clock
+ *   may be off) this device gets "Timer done: <label>". Answers
  *   `{scheduled}` — false when the device has Timers off, or is not this
  *   user's;
  * - `DELETE {endpoint, timer, url}` — paused, cancelled or cleared.
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
     const timer = parseTimerRequest(body);
     if (typeof body?.endpoint !== "string" || !timer) {
       throw new ValidationError(
-        "endpoint, timer, url (a path), label and endsAt (within 48 hours) are required",
+        "endpoint, timer, url (a path), label and remainingMs (up to 48 hours) are required",
       );
     }
     const device = await timerDevice(user, body.endpoint);

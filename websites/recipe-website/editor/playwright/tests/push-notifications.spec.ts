@@ -66,9 +66,25 @@ async function writePie(request: APIRequestContext, token: string) {
 async function standInPushManager(page: Page) {
   await page.addInitScript(() => {
     const KEY = "test-push-subscription";
-    const make = (endpoint: string) => ({
+    interface Stored {
+      endpoint: string;
+      /** The application server key it was made with, as bytes. */
+      key: number[];
+    }
+    const read = (): Stored | null => {
+      try {
+        return JSON.parse(localStorage.getItem(KEY) ?? "null") as Stored;
+      } catch {
+        return null;
+      }
+    };
+    const make = ({ endpoint, key }: Stored) => ({
       endpoint,
       expirationTime: null,
+      options: {
+        userVisibleOnly: true,
+        applicationServerKey: new Uint8Array(key).buffer,
+      },
       toJSON: () => ({
         endpoint,
         expirationTime: null,
@@ -78,7 +94,7 @@ async function standInPushManager(page: Page) {
         },
       }),
       unsubscribe: async () => {
-        localStorage.removeItem(KEY);
+        if (read()?.endpoint === endpoint) localStorage.removeItem(KEY);
         return true;
       },
     });
@@ -88,15 +104,29 @@ async function standInPushManager(page: Page) {
       registration: {
         pushManager: {
           getSubscription: async () => {
-            const endpoint = localStorage.getItem(KEY);
-            return endpoint ? make(endpoint) : null;
+            const stored = read();
+            return stored ? make(stored) : null;
           },
-          subscribe: async () => {
-            const endpoint = `https://push.test.invalid/send/${Math.random()
-              .toString(36)
-              .slice(2)}`;
-            localStorage.setItem(KEY, endpoint);
-            return make(endpoint);
+          subscribe: async ({
+            applicationServerKey,
+          }: {
+            applicationServerKey: Uint8Array;
+          }) => {
+            if (read()) {
+              /* As a browser does: one subscription, one key. */
+              throw new DOMException(
+                "subscribed with another key",
+                "InvalidStateError",
+              );
+            }
+            const stored: Stored = {
+              endpoint: `https://push.test.invalid/send/${Math.random()
+                .toString(36)
+                .slice(2)}`,
+              key: [...new Uint8Array(applicationServerKey)],
+            };
+            localStorage.setItem(KEY, JSON.stringify(stored));
+            return make(stored);
           },
         },
       },
@@ -110,7 +140,14 @@ function deviceIdOf(endpoint: string): string {
 
 async function endpointOf(page: Page): Promise<string> {
   return page.evaluate(
-    () => localStorage.getItem("test-push-subscription") ?? "",
+    () =>
+      (
+        JSON.parse(
+          localStorage.getItem("test-push-subscription") ?? "null",
+        ) as {
+          endpoint?: string;
+        } | null
+      )?.endpoint ?? "",
   );
 }
 
@@ -303,9 +340,77 @@ test.describe("Push notifications (69n)", () => {
     expect(await endpointOf(page)).toBe("");
   });
 
-  test("signing out forgets this device", async ({ page, request }) => {
+  test("new keys on the editor: the next visit makes the subscription again", async ({
+    page,
+    request,
+  }) => {
+    await turnedOn(page);
+    await page.getByRole("checkbox", { name: "Curator" }).click();
+    await expect
+      .poll(async () => (await pushState(request)).devices[0]?.kinds.curator)
+      .toBe(false);
+    const before = await endpointOf(page);
+    /* The editor's VAPID keys replaced (a new pair, as `--replace` makes). */
+    await pushState(request, "?on=1");
+    await page.reload();
+    await expect(page.getByTestId("push-device")).toHaveAttribute(
+      "data-state",
+      "on",
+    );
+    await expect.poll(() => endpointOf(page)).not.toBe(before);
+    const after = await endpointOf(page);
+    const { devices } = await pushState(request);
+    /* One device, the new subscription, its switches kept. */
+    expect(devices).toEqual([
+      {
+        id: deviceIdOf(after),
+        user: "admin@nextmail.com",
+        kinds: { timers: true, imports: true, curator: false },
+      },
+    ]);
+  });
+
+  test("removed from another device: the next visit shows Off, never adds it back", async ({
+    page,
+    request,
+  }) => {
+    await turnedOn(page);
+    const id = deviceIdOf(await endpointOf(page));
+    /* Another device's Remove, as the API does it. */
+    const removed = await page.evaluate(
+      async (deviceId) =>
+        (
+          await fetch("/api/push/subscription", {
+            method: "DELETE",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ id: deviceId }),
+          })
+        ).status,
+      id,
+    );
+    expect(removed).toBe(200);
+    await page.reload();
+    await expect(page.getByTestId("push-device")).toHaveAttribute(
+      "data-state",
+      "off",
+    );
+    await expect(page.getByTestId("push-status")).toContainText(
+      "turned off for this device elsewhere",
+    );
+    expect((await pushState(request)).devices).toEqual([]);
+    expect(await endpointOf(page)).toBe("");
+  });
+
+  test("signing out forgets this device, on the server too", async ({
+    page,
+    request,
+  }) => {
     await turnedOn(page);
     expect((await pushState(request)).devices).toHaveLength(1);
+    /* The page's own DELETE never arrives: the sign-out drops it anyway. */
+    await page.route("**/api/push/subscription", (route) =>
+      route.request().method() === "DELETE" ? route.abort() : route.continue(),
+    );
     const signOut = page
       .getByRole("contentinfo")
       .getByRole("button", { name: "Sign Out", exact: true });

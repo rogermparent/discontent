@@ -158,37 +158,22 @@
   }
 
   /**
-   * Where a tap goes: the window already on that page (a timer's recipe,
-   * whatever its search), else any editor window taken there, else a new
-   * one.
+   * Where a tap goes: a window already on that page, focused — for a timer
+   * its recipe whatever the search, for an alert exactly its link — else a
+   * new window. A window in use is never taken somewhere else.
    */
   async function openFor(data) {
     var url = safePath(data && data.url);
     var kind = data && data.kind;
     var windows = await editorWindows();
     var path = pathOf(url);
-    var target = null;
     for (var i = 0; i < windows.length; i++) {
       var client = windows[i];
       var same =
         kind === "timers"
           ? pathOf(client.url) === path
           : safePath(client.url) === url;
-      if (same) {
-        target = client;
-        break;
-      }
-    }
-    if (target) return target.focus();
-    for (var j = 0; j < windows.length; j++) {
-      var other = windows[j];
-      if (typeof other.navigate !== "function") continue;
-      try {
-        var moved = await other.navigate(url);
-        if (moved) return moved.focus();
-      } catch {
-        /* Not this worker's page: open a new window instead. */
-      }
+      if (same) return client.focus();
     }
     return scope.clients.openWindow(url);
   }

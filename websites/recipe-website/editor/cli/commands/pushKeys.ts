@@ -15,7 +15,15 @@
  * `--replace`: new keys end every subscription made with the old ones (each
  * device turns notifications on again).
  */
-import { chmod, readFile, writeFile, mkdir } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import {
+  chmod,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { UsageError } from "../../controller/curation/errors";
@@ -72,6 +80,9 @@ export async function writePushKeys({
   replace?: boolean;
   generate?: () => { publicKey: string; privateKey: string };
 }): Promise<PushKeysResult> {
+  if (/[\r\n]/.test(subject)) {
+    throw new UsageError("--subject must be one line.");
+  }
   if (!validSubject(subject)) {
     throw new UsageError(
       `--subject must be mailto:<your address> or an https:// URL — not "${subject}".`,
@@ -94,16 +105,27 @@ export async function writePushKeys({
     ? generate()
     : (await import("web-push")).generateVAPIDKeys();
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  await writeFile(
-    file,
-    withPushKeys(text, {
-      [PUSH_ENV.publicKey]: publicKey,
-      [PUSH_ENV.privateKey]: privateKey,
-      [PUSH_ENV.subject]: subject,
-    }),
-    { mode: 0o600 },
-  );
-  await chmod(file, 0o600);
+  /*
+   * Written beside it at 0600 and renamed over it: the private key is never
+   * in a file anyone else may read, and a crash leaves the old file whole.
+   */
+  const temporary = `${file}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await writeFile(
+      temporary,
+      withPushKeys(text, {
+        [PUSH_ENV.publicKey]: publicKey,
+        [PUSH_ENV.privateKey]: privateKey,
+        [PUSH_ENV.subject]: subject,
+      }),
+      { mode: 0o600, flag: "wx" },
+    );
+    await chmod(temporary, 0o600);
+    await rename(temporary, file);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
   return {
     file,
     publicKey,

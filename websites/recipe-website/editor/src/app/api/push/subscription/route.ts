@@ -3,10 +3,12 @@
  * Notifications; `controller/push/store.ts`). Session only, from the
  * editor's own pages; 404 when push is not set up.
  *
- * - `PUT {subscription, kinds?}` — turn it on, or say it again (the page
- *   does on every visit, so a subscription the browser renewed is kept):
- *   answers `{device, devices}`, the device's switches and every device of
- *   this user (no endpoints or keys);
+ * - `PUT {subscription, kinds?}` — turn it on: answers `{device, devices}`,
+ *   the device's switches and every device of this user (no endpoints or
+ *   keys); with `refresh: true`, only say it again (the page does on every
+ *   visit, recording this sign-in): a device this user no longer has —
+ *   removed from another device — answers `{removed: true, devices}` and
+ *   is not made again;
  * - `PATCH {endpoint, kinds}` — its switches;
  * - `DELETE {endpoint}` — turn it off (its sign-out does too), or
  *   `DELETE {id}` — another device of this user's, from the list.
@@ -45,23 +47,32 @@ async function userDevices(user: string) {
 
 export async function PUT(request: Request) {
   try {
-    const { user } = await requirePushUser(request);
+    const { config: _config, ...owner } = await requirePushUser(request);
+    const { user } = owner;
     const body = (await readJsonBody(request)) as {
       subscription?: unknown;
       kinds?: unknown;
+      refresh?: unknown;
     };
     const subscription = parseSubscription(body?.subscription);
     if (!subscription) {
       throw new ValidationError(
-        "subscription must be a push subscription (an https endpoint and its keys)",
+        "subscription must be a browser push service's subscription (its https endpoint and keys)",
       );
     }
     const device = await saveDevice({
-      user,
+      owner,
       subscription,
       label: deviceName(request.headers.get("user-agent")),
       kinds: parseKinds(body.kinds),
+      refresh: body.refresh === true,
     });
+    if (!device) {
+      return Response.json(
+        { removed: true, devices: await userDevices(user) },
+        { headers: NO_STORE },
+      );
+    }
     return Response.json(
       { device: deviceView(device), devices: await userDevices(user) },
       { headers: NO_STORE },

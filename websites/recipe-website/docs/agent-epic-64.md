@@ -453,6 +453,44 @@ mailto:<you> --env-file <file> [--replace]` makes a pair with `web-push`
   (permission granted, a stand-in push manager, `/settings/test-push`
   turning push on with a recording sender under TEST_MODE).
 
+**Review fixes (#82).**
+
+- **Push services only.** An endpoint must be `https://` on the default
+  port, no credentials, at `fcm.googleapis.com`,
+  `updates.push.services.mozilla.com` / `*.push.services.mozilla.com`,
+  `*.notify.windows.com` or `web.push.apple.com` / `*.push.apple.com`
+  (`controller/push/endpoint.ts`). It's checked on save, on every read (a
+  stored record that fails is dropped) and before each send. Sends go
+  through an `https.Agent` whose DNS step refuses any private, loopback or
+  reserved address (url-guard's `isBlockedAddress`). TEST_MODE's recording
+  sender alone also takes `https://*.invalid`. A failed test send tells the
+  page only "the push service refused it, or couldn't be reached"; the host
+  and status stay in the editor's log. "Send a test" is limited to one per
+  device per 10 s (429).
+- **New keys.** The page compares the subscription's
+  `options.applicationServerKey` with the editor's public key. On a mismatch
+  it drops the old subscription and makes a new one, keeping the switches.
+  This happens on Turn on and on every visit to Settings › Notifications. A
+  401 or 403 whose body names a key mismatch drops the device, as a 404 or
+  410 does.
+- **Sign-ins.** A device records a hash of the session id that turned it on
+  (and the user id). `signOutAction` drops that session's devices on the
+  server, so a lost keepalive DELETE doesn't matter. A device whose session
+  has ended (signed out elsewhere, expired) gets nothing until it's seen
+  again from a live sign-in. A visit says the device again with `refresh`
+  and never makes it again: a device removed from another device answers
+  `{removed: true}`, and the page drops its subscription and shows Off.
+- **Taps.** A timer focuses a window on its recipe, else opens the cook
+  view. An import or curator alert focuses a window already on exactly its
+  link, else opens a new one. A window in use is never navigated away.
+- **Timer ends.** The page sends `remainingMs` and the editor sets `endsAt`
+  on its own clock. Every change to `devices.json` and `timers.json` re-reads
+  the file under a lock file beside it (the cms `fileLock`). Due timers are
+  taken out under the lock and sent with `Promise.allSettled`, outside the
+  queue of changes.
+- **`push-keys`** writes a temp file at 0600 and renames it over the env
+  file, and refuses a subject with a line break.
+
 **Traps.**
 
 - A subscription needs the worker, and 69b's registrar registers only on the

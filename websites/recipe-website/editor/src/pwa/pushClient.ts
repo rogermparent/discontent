@@ -121,6 +121,23 @@ export function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+/**
+ * Whether `subscription` was made with `publicKey`. New VAPID keys on the
+ * editor leave a subscription made with the old ones undeliverable, so it is
+ * replaced. A browser that doesn't say which key (no `options`) is taken at
+ * its word.
+ */
+export function keyMatches(
+  subscription: Pick<PushSubscription, "options">,
+  publicKey: string,
+): boolean {
+  const key = subscription.options?.applicationServerKey;
+  if (!key) return true;
+  const have = new Uint8Array(key);
+  const want = keyBytes(publicKey);
+  return have.length === want.length && have.every((b, i) => b === want[i]);
+}
+
 async function call<T>(
   method: string,
   path: string,
@@ -153,7 +170,7 @@ export interface SavedDevice {
   devices: PushDeviceInfo[];
 }
 
-/** Tell the editor this browser's subscription (again): its switches back. */
+/** Tell the editor this browser's subscription: its switches back. */
 export function saveSubscription(
   subscription: PushSubscription,
   kinds?: Partial<PushKinds>,
@@ -162,6 +179,70 @@ export function saveSubscription(
     subscription: subscription.toJSON(),
     ...(kinds ? { kinds } : {}),
   });
+}
+
+/**
+ * A subscription made with keys the editor no longer has: the editor
+ * forgets it, the browser drops it, and a new one is made with `publicKey`
+ * and saved with the old one's switches.
+ */
+async function replaceSubscription(
+  registration: Pick<ServiceWorkerRegistration, "pushManager">,
+  old: PushSubscription,
+  publicKey: string,
+  kinds?: Partial<PushKinds>,
+): Promise<{ subscription: PushSubscription; saved: SavedDevice }> {
+  await call("DELETE", "/api/push/subscription", {
+    endpoint: old.endpoint,
+  }).catch(() => undefined);
+  await old.unsubscribe().catch(() => false);
+  const subscription = await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: keyBytes(publicKey),
+  });
+  const saved = await saveSubscription(subscription, kinds);
+  return { subscription, saved };
+}
+
+export type RefreshResult =
+  | { state: "off" }
+  | { state: "removed" }
+  | { state: "on"; subscription: PushSubscription; saved: SavedDevice };
+
+/**
+ * A visit to Settings › Notifications: this browser's subscription said
+ * again — never made again. One the editor no longer has (removed from
+ * another device, or this sign-in's devices dropped) is dropped here too
+ * and the page shows Off; one made with replaced keys is replaced.
+ */
+export async function refreshSubscription(
+  publicKey: string,
+): Promise<RefreshResult> {
+  const registration = await pushRegistration();
+  if (!registration) return { state: "off" };
+  const subscription = await currentSubscription();
+  if (!subscription) return { state: "off" };
+  const answer = await call<SavedDevice | { removed: true }>(
+    "PUT",
+    "/api/push/subscription",
+    { subscription: subscription.toJSON(), refresh: true },
+  );
+  if ("removed" in answer) {
+    await subscription.unsubscribe().catch(() => false);
+    return { state: "removed" };
+  }
+  if (keyMatches(subscription, publicKey)) {
+    return { state: "on", subscription, saved: answer };
+  }
+  return {
+    state: "on",
+    ...(await replaceSubscription(
+      registration,
+      subscription,
+      publicKey,
+      answer.device.kinds,
+    )),
+  };
 }
 
 export type TurnOnResult =
@@ -184,8 +265,15 @@ export async function turnOn(publicKey: string): Promise<TurnOnResult> {
     const permission = await requestNotificationPermission();
     if (permission === "denied") return { ok: false, reason: "denied" };
     if (permission !== "granted") return { ok: false, reason: "dismissed" };
+    const existing = await registration.pushManager.getSubscription();
+    if (existing && !keyMatches(existing, publicKey)) {
+      return {
+        ok: true,
+        ...(await replaceSubscription(registration, existing, publicKey)),
+      };
+    }
     const subscription =
-      (await registration.pushManager.getSubscription()) ??
+      existing ??
       (await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: keyBytes(publicKey),
@@ -276,7 +364,10 @@ export async function sendTest(
   };
 }
 
-/** A timer started or resumed on this device: rings here at `endsAt`. */
+/**
+ * A timer started or resumed on this device: rings here `remainingMs` from
+ * now (the editor works out the end on its own clock).
+ */
 export function scheduleTimerPush(
   endpoint: string,
   timer: {
@@ -284,7 +375,7 @@ export function scheduleTimerPush(
     url: string;
     label: string;
     recipe?: string;
-    endsAt: number;
+    remainingMs: number;
   },
 ): Promise<unknown> {
   return call(

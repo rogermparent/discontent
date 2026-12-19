@@ -1,5 +1,12 @@
 // @vitest-environment node
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,8 +33,10 @@ import {
   deviceId,
   devicesFor,
   readDevices,
+  parseSubscription,
   removeDevices,
   saveDevice,
+  sessionHash,
   updateDeviceKinds,
   type PushDevice,
 } from "../websites/recipe-website/editor/controller/push/store";
@@ -42,7 +51,13 @@ import {
   alertJobEnded,
   importAlert,
 } from "../websites/recipe-website/editor/controller/push/alerts";
+import {
+  allowedPushEndpoint,
+  guardedLookup,
+  pushAgent,
+} from "../websites/recipe-website/editor/controller/push/endpoint";
 import { redactUrlText } from "../websites/recipe-website/editor/controller/jobs/log";
+import { liveSessionIds } from "./stub_auth.js";
 import type { JobMeta } from "../websites/recipe-website/editor/controller/jobs/store";
 
 /* Keys of the right shape (87 and 43 base64url characters): never used to sign. */
@@ -55,7 +70,7 @@ const KEYS = {
 };
 
 const subscription = (n: number) => ({
-  endpoint: `https://push.example/send/device-${n}`,
+  endpoint: `https://fcm.googleapis.com/fcm/send/device-${n}`,
   keys: {
     p256dh: `BKey${"a".repeat(80)}${n}`,
     auth: `auth${"b".repeat(18)}${n}`,
@@ -81,6 +96,10 @@ beforeEach(() => {
     [PUSH_ENV.privateKey]: undefined,
     [PUSH_ENV.subject]: undefined,
   });
+  liveSessionIds.mockReset();
+  liveSessionIds.mockImplementation(
+    async (userId: string) => SIGN_INS[userId] ?? [],
+  );
   webPush.sendNotification.mockReset();
   webPush.sendNotification.mockResolvedValue({ statusCode: 201 });
   (
@@ -98,17 +117,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/* Each user's live sign-in (`liveSessionIds`, the `@/auth` stub). */
+const SIGN_INS: Record<string, string[]> = {
+  "id-cook@example.com": ["session-cook"],
+  "id-other@example.com": ["session-other"],
+};
+
 async function device(
   n: number,
   kinds?: Partial<PushDevice["kinds"]>,
   user = "cook@example.com",
+  session = `session-${user.split("@")[0]}`,
 ): Promise<PushDevice> {
-  return saveDevice({
-    user,
+  const saved = await saveDevice({
+    owner: { user, userId: `id-${user}`, session: sessionHash(session) },
     subscription: subscription(n),
     label: `Phone ${n}`,
     kinds,
   });
+  if (!saved) throw new Error("not saved");
+  return saved;
 }
 
 describe("the config: off unless all three are set", () => {
@@ -157,6 +185,85 @@ describe("the config: off unless all three are set", () => {
   });
 });
 
+describe("push endpoints: the browsers' push services only", () => {
+  it("takes FCM, Mozilla, Windows and Apple on https's default port", () => {
+    for (const endpoint of [
+      "https://fcm.googleapis.com/fcm/send/abc",
+      "https://updates.push.services.mozilla.com/wpush/v2/abc",
+      "https://eu-west.push.services.mozilla.com/wpush/v2/abc",
+      "https://wns2-by3p.notify.windows.com/w/?token=abc",
+      "https://web.push.apple.com/QGx",
+      "https://api.push.apple.com/3/device/abc",
+      "https://fcm.googleapis.com:443/fcm/send/abc",
+    ]) {
+      expect(allowedPushEndpoint(endpoint), endpoint).toBe(true);
+    }
+  });
+
+  it("refuses this machine, the LAN, http, another port, credentials and lookalikes", () => {
+    for (const endpoint of [
+      "https://127.0.0.1/send",
+      "https://127.0.0.1:3000/send",
+      "https://[::1]/send",
+      "https://192.168.1.1/send",
+      "https://10.0.0.5/send",
+      "https://172.16.4.2/send",
+      "https://localhost/send",
+      "http://fcm.googleapis.com/fcm/send/abc",
+      "https://fcm.googleapis.com:8443/fcm/send/abc",
+      "https://user:pw@fcm.googleapis.com/fcm/send/abc",
+      "https://fcm.googleapis.com.evil.example/fcm/send/abc",
+      "https://evilfcm.googleapis.com/fcm/send/abc",
+      "https://notify.windows.com.evil.example/x",
+      "https://push.apple.com/x",
+      "https://push.test.invalid/send/x",
+      "not a url",
+    ]) {
+      expect(allowedPushEndpoint(endpoint), endpoint).toBe(false);
+    }
+    expect(
+      allowedPushEndpoint("https://push.test.invalid/send/x", {
+        testHosts: true,
+      }),
+    ).toBe(true);
+  });
+
+  it("is checked when a subscription is saved and when the store is read", async () => {
+    expect(
+      parseSubscription({
+        ...subscription(1),
+        endpoint: "https://192.168.1.1/send/x",
+      }),
+    ).toBeUndefined();
+    expect(
+      parseSubscription({
+        ...subscription(1),
+        endpoint: "https://localhost/x",
+      }),
+    ).toBeUndefined();
+    const kept = await device(1);
+    const file = path.join(settings, "push", "devices.json");
+    const stored = JSON.parse(readFileSync(file, "utf8")) as {
+      devices: Record<string, unknown>[];
+    };
+    stored.devices.push({
+      ...stored.devices[0],
+      endpoint: "https://127.0.0.1:9000/scan",
+    });
+    writeFileSync(file, JSON.stringify(stored));
+    expect((await readDevices()).map((d) => d.id)).toEqual([kept.id]);
+  });
+
+  it("refuses a name that resolves to a private address at connection time", async () => {
+    const answer = await new Promise<{ code?: string }>((resolve) => {
+      guardedLookup("localhost", { all: true }, (error) =>
+        resolve({ code: (error as NodeJS.ErrnoException | null)?.code }),
+      );
+    });
+    expect(answer.code).toBe("EPUSHREFUSED");
+  });
+});
+
 describe("the device store", () => {
   it("keeps one record per endpoint, its switches across a re-save", async () => {
     const first = await device(1);
@@ -179,6 +286,47 @@ describe("the device store", () => {
     expect(
       await updateDeviceKinds("cook@example.com", first.id, { timers: false }),
     ).toBeUndefined();
+  });
+
+  it("refresh says a device again but never makes one", async () => {
+    const owner = {
+      user: "cook@example.com",
+      userId: "id-cook@example.com",
+      session: sessionHash("session-cook"),
+    };
+    expect(
+      await saveDevice({
+        owner,
+        subscription: subscription(1),
+        label: "Phone",
+        refresh: true,
+      }),
+    ).toBeUndefined();
+    expect(await readDevices()).toEqual([]);
+    await device(1, { imports: false });
+    const again = await saveDevice({
+      owner: { ...owner, session: sessionHash("a-new-sign-in") },
+      subscription: subscription(1),
+      label: "Phone",
+      refresh: true,
+    });
+    expect(again?.kinds.imports).toBe(false);
+    expect(again?.session).toBe(sessionHash("a-new-sign-in"));
+  });
+
+  it("drops a sign-in's devices (sign out on the server)", async () => {
+    await device(1, undefined, "cook@example.com", "session-a");
+    const other = await device(2, undefined, "cook@example.com", "session-b");
+    expect(await removeDevices({ sessions: [sessionHash("session-a")] })).toBe(
+      1,
+    );
+    expect((await readDevices()).map((d) => d.id)).toEqual([other.id]);
+  });
+
+  it("writes under a lock file beside the data", async () => {
+    await Promise.all([1, 2, 3, 4, 5].map((n) => device(n)));
+    expect(await readDevices()).toHaveLength(5);
+    expect(existsSync(path.join(settings, "push", "devices.lock"))).toBe(false);
   });
 
   it("drops by id, and every device of a user (sign out everywhere)", async () => {
@@ -234,6 +382,68 @@ describe("sending (web-push mocked)", () => {
     expect(options.TTL).toBe(24 * 60 * 60);
   });
 
+  it("sends nothing to a device whose sign-in has ended", async () => {
+    await device(1, undefined, "cook@example.com", "signed-out-session");
+    const live = await device(2);
+    const result = await sendPush(await readDevices(), {
+      kind: "imports",
+      title: "x",
+      url: "/",
+    });
+    expect(result.sent).toBe(1);
+    expect(webPush.sendNotification).toHaveBeenCalledTimes(1);
+    expect(webPush.sendNotification.mock.calls[0][0].endpoint).toBe(
+      live.endpoint,
+    );
+    /* Kept: signed in again on it, it is seen again (`refresh`). */
+    expect(await readDevices()).toHaveLength(2);
+  });
+
+  it("drops a device made with replaced keys (401/403 naming the mismatch)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fcm = await device(1);
+    const other = await device(2);
+    webPush.sendNotification.mockImplementation(
+      async (sub: { endpoint: string }) => {
+        if (sub.endpoint.endsWith("-1")) {
+          throw Object.assign(new Error("403"), {
+            statusCode: 403,
+            body: "the key in the authorization header does not correspond to the sender ID used to subscribe this user.",
+          });
+        }
+        throw Object.assign(new Error("401"), {
+          statusCode: 401,
+          body: "Unauthorized: missing authorization header",
+        });
+      },
+    );
+    const result = await sendPush([fcm, other], {
+      kind: "imports",
+      title: "x",
+      url: "/",
+    });
+    expect(result).toMatchObject({ sent: 0, gone: 1, failed: 1 });
+    expect((await readDevices()).map((d) => d.id)).toEqual([other.id]);
+  });
+
+  it("drops a stored device whose endpoint is not a push service's, unsent", async () => {
+    const phone = await device(1);
+    const rogue = { ...phone, endpoint: "https://192.168.1.1/x" };
+    const result = await sendPush([rogue], {
+      kind: "imports",
+      title: "x",
+      url: "/",
+    });
+    expect(result.gone).toBe(1);
+    expect(webPush.sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("connects through the guarded agent", async () => {
+    const phone = await device(1);
+    await sendPush([phone], { kind: "test", title: "t", url: "/" });
+    expect(webPush.sendNotification.mock.calls[0][2].agent).toBe(pushAgent());
+  });
+
   it("drops a device the push service says is gone (404, 410)", async () => {
     const one = await device(1);
     const two = await device(2);
@@ -268,7 +478,9 @@ describe("sending (web-push mocked)", () => {
     const first = await sendPush([phone], message);
     await sendPush([phone], message);
     expect(first.failed).toBe(1);
-    expect(first.error).toBe("push.example could not be reached (ENOTFOUND)");
+    expect(first.error).toBe(
+      "fcm.googleapis.com could not be reached (ENOTFOUND)",
+    );
     expect(warn).toHaveBeenCalledTimes(1);
     const logged = warn.mock.calls.flat().join(" ");
     expect(logged).not.toContain(PRIVATE);
@@ -428,15 +640,24 @@ describe("the kitchen timers' clock", () => {
     expect(await timers.list()).toEqual([]);
   });
 
-  it("checks what a page sends", () => {
+  it("checks what a page sends, and sets the end by the server's clock", () => {
     const at = Date.now();
     const ok = {
       timer: "step-1-0",
       url: "/recipe/x?cook=1",
       label: "Step 1 · 5 minutes",
-      endsAt: at + 1000,
+      remainingMs: 5 * 60_000,
     };
-    expect(parseTimerRequest(ok, at)).toEqual(ok);
+    expect(parseTimerRequest(ok, at)).toEqual({
+      timer: "step-1-0",
+      url: "/recipe/x?cook=1",
+      label: "Step 1 · 5 minutes",
+      endsAt: at + 5 * 60_000,
+    });
+    /* A page's own end time is not taken: its clock may be off. */
+    expect(
+      parseTimerRequest({ ...ok, remainingMs: undefined, endsAt: at }, at),
+    ).toBeUndefined();
     expect(
       parseTimerRequest({ ...ok, url: "https://evil.example/" }, at),
     ).toBeUndefined();
@@ -444,11 +665,9 @@ describe("the kitchen timers' clock", () => {
       parseTimerRequest({ ...ok, url: "//evil.example/" }, at),
     ).toBeUndefined();
     expect(
-      parseTimerRequest({ ...ok, endsAt: at + 3 * 24 * 3600_000 }, at),
+      parseTimerRequest({ ...ok, remainingMs: 3 * 24 * 3600_000 }, at),
     ).toBeUndefined();
-    expect(
-      parseTimerRequest({ ...ok, endsAt: at - 120_000 }, at),
-    ).toBeUndefined();
+    expect(parseTimerRequest({ ...ok, remainingMs: -1 }, at)).toBeUndefined();
     expect(parseTimerRequest({ ...ok, timer: "a b" }, at)).toBeUndefined();
   });
 

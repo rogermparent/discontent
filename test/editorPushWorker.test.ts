@@ -252,28 +252,52 @@ describe("notificationclick", () => {
     expect(worker.opened).toEqual([]);
   });
 
-  it("takes an open editor window to the link when none is on it", async () => {
-    const moved = client("/recipe/onion-soup");
-    const other = client("/shopping");
-    other.navigate = vi.fn(async () => moved);
+  it("opens a timer's recipe in a new window when it isn't open", async () => {
+    const other = client("/recipe/other-pie");
+    other.navigate = vi.fn();
     const worker = loadWorker([other]);
-    await worker.click({ url: "/recipe/onion-soup", kind: "imports" });
-    expect(other.navigate).toHaveBeenCalledWith("/recipe/onion-soup");
-    expect(moved.focus).toHaveBeenCalled();
+    await worker.click({ url: "/recipe/onion-soup?cook=1", kind: "timers" });
+    expect(other.navigate).not.toHaveBeenCalled();
+    expect(other.focus).not.toHaveBeenCalled();
+    expect(worker.opened).toEqual(["/recipe/onion-soup?cook=1"]);
   });
 
-  it("opens a new window when the editor is not open", async () => {
-    const worker = loadWorker([]);
+  it("focuses an alert's page only when a window is on exactly that link", async () => {
+    const recipe = client("/recipe/onion-soup");
+    const worker = loadWorker([client("/shopping"), recipe]);
+    await worker.click({ url: "/recipe/onion-soup", kind: "imports" });
+    expect(recipe.focus).toHaveBeenCalled();
+    expect(worker.opened).toEqual([]);
+  });
+
+  it("never takes a window in use somewhere else: an alert opens a new one", async () => {
+    const shopping = client("/shopping");
+    shopping.navigate = vi.fn();
+    const sameRecipeOtherSearch = client("/recipe/onion-soup?cook=1");
+    sameRecipeOtherSearch.navigate = vi.fn();
+    const worker = loadWorker([shopping, sameRecipeOtherSearch]);
+    await worker.click({ url: "/recipe/onion-soup", kind: "imports" });
+    await worker.click({ url: "/jobs/01JOB", kind: "imports" });
+    expect(shopping.navigate).not.toHaveBeenCalled();
+    expect(sameRecipeOtherSearch.navigate).not.toHaveBeenCalled();
+    expect(shopping.focus).not.toHaveBeenCalled();
+    expect(sameRecipeOtherSearch.focus).not.toHaveBeenCalled();
+    expect(worker.opened).toEqual(["/recipe/onion-soup", "/jobs/01JOB"]);
+  });
+
+  it("focuses the curator when it is open, and opens it when not", async () => {
+    const curator = client("/curator");
+    let worker = loadWorker([curator]);
+    await worker.click({ url: "/curator", kind: "curator" });
+    expect(curator.focus).toHaveBeenCalled();
+    expect(worker.opened).toEqual([]);
+    worker = loadWorker([]);
     await worker.click({ url: "/curator", kind: "curator" });
     expect(worker.opened).toEqual(["/curator"]);
   });
 
-  it("opens a new window when navigating is refused, and never another site", async () => {
-    const other = client("/shopping");
-    other.navigate = vi.fn(async () => {
-      throw new TypeError("not controlled");
-    });
-    const worker = loadWorker([other]);
+  it("never opens another site", async () => {
+    const worker = loadWorker([client("/shopping")]);
     await worker.click({ url: "https://evil.example/", kind: "imports" });
     expect(worker.opened).toEqual(["/"]);
   });

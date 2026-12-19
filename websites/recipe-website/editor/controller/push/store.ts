@@ -12,8 +12,15 @@
  * (the page's `prepareSignOut`), and with every device of its user on "Sign
  * out everywhere".
  *
- * Writes run one at a time in this process (one promise chain); only the
- * editor process writes here (`config.ts`: the CLI has no keys).
+ * A device also records which sign-in turned it on (a hash of the session
+ * id, and the user's id): signing out drops that session's devices on the
+ * server (`signOutAction`), and a device whose session has ended gets
+ * nothing (`send.ts`) until it is signed in and seen again.
+ *
+ * Every read-modify-write runs under a lock file beside the data (the cms
+ * `fileLock`, as the Claude ledger does), one at a time in this process too.
+ * An endpoint must be a browser push service's (`endpoint.ts`); a stored one
+ * that is not is dropped when read.
  */
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -25,7 +32,16 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import {
+  acquireLock,
+  processIdentity,
+  releaseLock,
+  type LockRecord,
+} from "@discontent/cms/git/fileLock";
 import { getSettingsDirectory } from "@discontent/cms/settings";
+import { ulid } from "@discontent/cms/util/ulid";
+import { pushTestOverride } from "./config";
+import { allowedPushEndpoint } from "./endpoint";
 import {
   DEFAULT_PUSH_KINDS,
   PUSH_KINDS,
@@ -43,6 +59,10 @@ export interface PushDevice extends PushSubscriptionJson {
   id: string;
   /** The signed-in user's email when it was turned on. */
   user: string;
+  /** That user's id (the session store's key). */
+  userId: string;
+  /** `sessionHash` of the sign-in that turned it on or last saw it. */
+  session: string;
   kinds: PushKinds;
   /** "Chrome on Android", from the browser's user agent. */
   label: string;
@@ -75,6 +95,48 @@ export function pushDirectory(): string {
 
 function devicesPath(dir: string): string {
   return path.join(dir, "devices.json");
+}
+
+/** A session id as a device keeps it: 16 hex of its SHA-256, never the id. */
+export function sessionHash(sessionId: string): string {
+  return createHash("sha256")
+    .update(`push-session:${sessionId}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+const LOCK_ID = "pushLockId";
+/** A write takes milliseconds; past this the holder crashed. */
+const LOCK_STALE_MS = 30_000;
+const LOCK_WAIT_MS = 10_000;
+
+/**
+ * Run `fn` holding `<dir>/<name>.lock` — every process, one at a time
+ * (the cms `fileLock`).
+ */
+export async function withPushLock<T>(
+  dir: string,
+  name: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  await mkdir(/*turbopackIgnore: true*/ dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, `${name}.lock`);
+  const id = ulid();
+  const record: LockRecord & Record<string, unknown> = {
+    ...processIdentity(),
+    [LOCK_ID]: id,
+    op: `push ${name}`,
+  };
+  await acquireLock(file, record, {
+    idKey: LOCK_ID,
+    deadline: Date.now() + LOCK_WAIT_MS,
+    staleMs: LOCK_STALE_MS,
+  });
+  try {
+    return await fn();
+  } finally {
+    await releaseLock(file, LOCK_ID, id).catch(() => undefined);
+  }
 }
 
 export function deviceId(endpoint: string): string {
@@ -124,9 +186,7 @@ export function parseSubscription(
     keys?: { p256dh?: unknown; auth?: unknown };
   };
   if (typeof endpoint !== "string" || endpoint.length > 2048) return undefined;
-  try {
-    if (new URL(endpoint).protocol !== "https:") return undefined;
-  } catch {
+  if (!allowedPushEndpoint(endpoint, { testHosts: !!pushTestOverride() })) {
     return undefined;
   }
   const p256dh = keys?.p256dh;
@@ -168,12 +228,21 @@ export async function readDevices(
     if (!Array.isArray(parsed.devices)) return [];
     return parsed.devices.flatMap((raw): PushDevice[] => {
       const subscription = parseSubscription(raw);
-      if (!subscription || typeof raw.user !== "string") return [];
+      if (
+        !subscription ||
+        typeof raw.user !== "string" ||
+        typeof raw.userId !== "string" ||
+        typeof raw.session !== "string"
+      ) {
+        return [];
+      }
       return [
         {
           ...subscription,
           id: deviceId(subscription.endpoint),
           user: raw.user,
+          userId: raw.userId,
+          session: raw.session,
           kinds: cleanKinds(raw.kinds),
           label: typeof raw.label === "string" ? raw.label : "A browser",
           createdAt: typeof raw.createdAt === "number" ? raw.createdAt : 0,
@@ -193,48 +262,65 @@ async function changeDevices<T>(
 ): Promise<T> {
   const global = globalThis as StoreGlobal;
   const run = (global.__discontentPushStoreQueue ?? Promise.resolve()).then(
-    async () => {
-      const { devices, result } = change(await readDevices(dir));
-      if (devices) {
-        await writePrivateJson(devicesPath(dir), {
-          v: 1,
-          devices,
-        } satisfies StoreFile);
-      }
-      return result;
-    },
+    () =>
+      withPushLock(dir, "devices", async () => {
+        const { devices, result } = change(await readDevices(dir));
+        if (devices) {
+          await writePrivateJson(devicesPath(dir), {
+            v: 1,
+            devices,
+          } satisfies StoreFile);
+        }
+        return result;
+      }),
   );
   global.__discontentPushStoreQueue = run.catch(() => undefined);
   return run;
 }
 
+/** Who is saving a device: the signed-in user and their session. */
+export interface PushOwner {
+  user: string;
+  userId: string;
+  /** `sessionHash(session.id)`. */
+  session: string;
+}
+
 /**
- * Turn a device on for `user`, or say it again: the same endpoint keeps its
+ * Turn a device on for `owner`, or say it again: the same endpoint keeps its
  * switches (a reload re-registers), unless it was another user's — then it
- * is this user's now, with every kind on.
+ * is this user's now, with every kind on. `refresh`: only say it again —
+ * a device this user doesn't have (removed from another device, signed
+ * out) answers `undefined` and is not made again.
  */
 export function saveDevice(
   {
-    user,
+    owner,
     subscription,
     label,
     kinds,
+    refresh = false,
   }: {
-    user: string;
+    owner: PushOwner;
     subscription: PushSubscriptionJson;
     label: string;
     kinds?: Partial<PushKinds>;
+    refresh?: boolean;
   },
   { dir = pushDirectory(), now = Date.now() } = {},
-): Promise<PushDevice> {
+): Promise<PushDevice | undefined> {
   const id = deviceId(subscription.endpoint);
+  const { user } = owner;
   return changeDevices(dir, (devices) => {
     const existing = devices.find((device) => device.id === id);
     const kept = existing && existing.user === user ? existing : undefined;
+    if (refresh && !kept) return { result: undefined };
     const device: PushDevice = {
       ...subscription,
       id,
       user,
+      userId: owner.userId,
+      session: owner.session,
       label,
       kinds: { ...(kept?.kinds ?? DEFAULT_PUSH_KINDS), ...kinds },
       createdAt: kept?.createdAt ?? now,
@@ -277,17 +363,29 @@ export function updateDeviceKinds(
 }
 
 /**
- * Drop devices: by id (`user` set: only that user's), or every device of
- * `user` (no ids). Answers how many went.
+ * Drop devices: by id, by the sign-in that turned them on (`sessions`:
+ * `sessionHash`es), or every device of `user` — each filter narrowing
+ * (`user` with `ids`: only that user's). Answers how many went.
  */
 export function removeDevices(
-  { user, ids }: { user?: string; ids?: readonly string[] },
+  {
+    user,
+    ids,
+    sessions,
+  }: {
+    user?: string;
+    ids?: readonly string[];
+    sessions?: readonly string[];
+  },
   { dir = pushDirectory() } = {},
 ): Promise<number> {
   return changeDevices(dir, (devices) => {
     const kept = devices.filter((device) => {
       if (user !== undefined && device.user !== user) return true;
       if (ids !== undefined && !ids.includes(device.id)) return true;
+      if (sessions !== undefined && !sessions.includes(device.session)) {
+        return true;
+      }
       return false;
     });
     const removed = devices.length - kept.length;
