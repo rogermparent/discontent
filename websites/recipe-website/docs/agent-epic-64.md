@@ -571,14 +571,19 @@ keeps run newest first, so the newest saved are the ones kept.
   one; a removal clears the item's other changes; an add never sent and then
   removed is nothing. Ticks wait the 1.5 s quiet spell as before; every
   other change goes at once. A tick made while "Hold ticks" is on is a held
-  entry (38d): kept, never sent, until Done shopping, turning holding off, or
-  signing out; one over a week old is dropped and named (39-D3), as before.
+  entry (38d): kept, never sent, until Done shopping (that list's alone),
+  turning holding off, or signing out. A tick, untick or need not sent
+  within a week of being made (`tickAt`, `needAt`) is dropped and named,
+  held or not (39-D3, widened in review); a held tick let go by an offline
+  Done, or moved over from the old browser key, keeps its time. Adds and
+  removals wait for as long as it takes.
   The two old browser keys (`shopping-pending-ticks`,
   `shopping-held-ticks`) are moved into it once and removed; `TickSync`
   is gone, `OutboxSync` (`shoppingOutboxSync.ts`) replaces it.
 - **IndexedDB** (`shoppingOfflineDb.ts`, database `recipe-shopping`):
-  `outbox`, `lists` (the main list's last state, D6) and `meta` (the notes
-  and whose outbox it is). Every outbox change is one read-modify-write
+  `outbox`, `lists` (the main list's last state, D6) and `meta` (the notes,
+  `owner` — whose outbox it is — and `session`, who the last page here was
+  for). Every outbox change is one read-modify-write
   transaction, so two tabs never lose each other's changes; a tab tells the
   others on the `recipe-shopping` BroadcastChannel. Where IndexedDB can't
   open (a private window), the page keeps the outbox in memory instead.
@@ -591,22 +596,36 @@ keeps run newest first, so the newest saved are the ones kept.
   by **Background Sync** (tag `shopping-outbox`) where the browser has it
   (Chrome on Android): `public/sw-shopping.js`, a plain-script twin of the
   outbox's sending rules that `sw.js` loads with `importScripts`, so a
-  change made offline syncs with the page closed.
+  change made offline syncs with the page closed. Every sender — a page, a
+  tab, the sign-out dialog, the worker — holds the `recipe-shopping-outbox`
+  Web Lock and reads the outbox afresh inside it (a page going away sends
+  at once, without it).
+- **One account's outbox** (review): every page load writes `meta.session`
+  (`bindShoppingSession`, from the registrar and `/shopping`); a page of
+  another account clears the outbox and takes it over. The worker replays
+  only while `owner` is `session`, and a page or the sign-out dialog only as
+  the store's owner — never another account's changes with this cookie.
 - **"Reachable" is a probe, not `navigator.onLine`:** away from home a phone
   on mobile data is online and the LAN editor is still unreachable. The page
-  asks `GET /api/version` on load, on `online` and on visible; a send whose
-  fetch throws marks the editor unreachable, and the probe's first answer
-  sends what waits.
+  asks 69c's shared `editorReachable()` (`GET /api/version`, the body read,
+  5 s) on load, on `online` and on visible, and every 45 s while it is
+  unreachable and shown; a send whose fetch throws or takes over 5 s marks
+  the editor unreachable, and the probe's first answer sends what waits. A
+  server action that throws asks the probe before saying "offline": a live
+  editor's error is "couldn't do that just now".
 - **Status codes:** 401/403 keep the outbox and say "Signed out · N changes
   kept on this device — Sign in to sync" (no retry until a page loads
-  signed in); 5xx, 409 and `busy` retry with backoff (1 s → 30 s); any other
+  signed in); 5xx, 408, 409, 425, 429, `busy`, and a 200 that isn't the
+  list (a captive portal's page) retry with backoff (1 s → 30 s); any other
   4xx (a list deleted elsewhere, say) drops that batch with a note, so
-  nothing wedges the outbox.
+  nothing wedges the outbox — a refused POST drops only its adds, and the
+  PATCH still goes.
 - **The client-id add (D2):** `POST /api/shopping` `items` entries may be
   `{id, text}` (a lowercase ULID; capitals read as lowercase). An id on the
   list already is not added (`existing`); one removed since it was added is
   not put back (`gone`, read from the list's git history since the ULID's
-  time less seven days). Same on `recipes shopping add <line…> --id <ulid>…`
+  time less seven days, never more than 90 days back, `--full-history`).
+  Same on `recipes shopping add <line…> --id <ulid>…`
   (one id per line, in order) and in the `shopping_add` tool's `items` —
   no new MCP tool.
 - **Offline, the page** (`useShoppingList`): the list is the server's state
@@ -628,7 +647,10 @@ keeps run newest first, so the newest saved are the ones kept.
   changes waiting, a dialog (`SignOutGuard`, mounted by the root layout for
   a signed-in page) sends them at once and every 5 s, and signs out by
   itself once they are sent; "Stay signed in" keeps them, "Sign out anyway"
-  deletes them from this device. Held ticks are sent too. Only a sign-out
+  deletes them from this device. Held ticks are sent too. A session already
+  over (a 401) stops trying and offers "Sign in to send", which keeps them
+  and goes to sign in; changes the editor couldn't apply are listed, with
+  Sign out, before they are deleted. Only a sign-out
   that goes on drops this device's push notifications (69n's
   `forgetPushDevice`, then `signOutAction` on the server); "Stay signed in"
   keeps them. Signing out clears
@@ -643,12 +665,19 @@ keeps run newest first, so the newest saved are the ones kept.
   the overlay, requests (held or not, per list, 200 at a time), settle (a
   change made mid-flight stays, a confirmed add under a later tick, D3
   notes; a removal finding its item gone says nothing), refuse,
-  release/expire, notes; and `sw-shopping.js` in a sandbox giving the same
-  answers. `test/shoppingOutboxSync.test.ts` — the quiet spell, an add's
+  release (times kept), expiry of ticks and needs, Done per list, the
+  answers' outcomes, a refused POST's split, notes; and `sw-shopping.js` in a
+  sandbox giving the same answers. `test/shoppingOfflineStores.test.ts` —
+  both stores over fake-indexeddb (and in memory), the account binding, and
+  the worker's `replay()` on the page's own database: sent, another
+  account's (nothing sent), 401, 503/429/not-the-list (kept, tried again),
+  a refused POST, a week-old tick left for the page, the lock. `test/shoppingOutboxSync.test.ts` — the quiet spell, an add's
   POST then PATCH, offline → probe → sent, a later page replaying an
   earlier one's, 401 kept with no retry, 5xx backoff, the D3 and refusal
-  notes, held ticks and Done (refused, offline), expiry, two pages on one
-  store, `keepalive` with Background Sync. `test/shoppingClientIds.test.ts`
+  notes, held ticks and Done (refused, offline, this list only), expiry of unheld
+  ticks and needs, another account's store, a refused POST, 408/425/429 and
+  a non-list 200 retried, the timeout and the 45 s re-probe, two pages on
+  one store, `keepalive` with Background Sync. `test/shoppingClientIds.test.ts`
   — through the route with a real token on a real repository: a replayed
   add adds nothing (one commit), capitals, removed-since not put back, bad
   and duplicate ids refused, signed out writes nothing; the CLI's `--id`.
@@ -656,8 +685,9 @@ keeps run newest first, so the newest saved are the ones kept.
   `sync` listener.
 - Playwright: `shopping-offline.spec.ts` — offline ticks, an add and the
   switches disabled, synced on reconnect with nothing doubled; a tick for a
-  line removed elsewhere → "Couldn't apply"; the sign-out dialog (stay,
-  then sync and sign out, the outbox empty); a reload offline under the
+  line removed elsewhere → "Couldn't apply"; the sign-out dialog (stay;
+  asked again offline, then online with it open: it sends and signs out by
+  itself, the outbox empty); a reload offline under the
   worker (production build). `shopping.spec.ts`'s 39-D3 test ages the held
   tick in IndexedDB.
 - The 67t seam: the recipe, plan and curator pages take the shopping
@@ -681,6 +711,12 @@ keeps run newest first, so the newest saved are the ones kept.
   in two commits.
 - **Background Sync is Chrome's.** Safari and Firefox replay only when a
   page is open.
+- **The worker replays with whatever cookie the browser has.** An outbox
+  left by A, with B signed in since, would be sent as B: hence `owner` and
+  `session` in `meta`, and nothing sent unless they match.
+- **A `keepalive` send can't wait for a lock** on a page going away: it
+  sends at once; a second sender's copy is harmless (adds carry ids, a PATCH
+  says the end state).
 - **Read every answer to the end.** The probe first awaited `fetch` and
   never read the body: Chrome then never finishes the request, the page
   never goes network-idle, and every `@visual` shopping test (which waits
@@ -691,10 +727,13 @@ keeps run newest first, so the newest saved are the ones kept.
 - **Dd1** — D6 read as "the main list": a saved list (`?list=`) works
   offline only in a page already open; its changes go through the same
   outbox.
-- **Dd2** — the outbox's entries do not expire (only held ticks, 39-D3): a
-  change waits for as long as it takes to reach the editor.
+- **Dd2** — ticks, unticks and needs expire after a week, held or not (a
+  week on is another trip); adds and removals wait for as long as it takes
+  to reach the editor. (Changed in review: before, only held ticks
+  expired.)
 - **Dd3** — "removed since" is read from git, bounded by the id's own time
-  less a week (a phone's clock may be off by that much).
+  less a week (a phone's clock may be off by that much) and never more than
+  90 days back.
 - **Dd4** — Tidy, the switches and the walkthrough are disabled offline, not
   queued.
 
@@ -704,8 +743,9 @@ keeps run newest first, so the newest saved are the ones kept.
   (`?list=`) open in a tab keeps working, but a reload of it offline shows
   the kept page without this device's changes until it is online. OK?
 - d02 — signing out sends held ticks (a sign-out is the end of shopping). OK?
-- d03 — changes wait in the outbox with no time limit (held ticks still
-  drop after a week). OK?
+- d03 — a tick, untick or "need" not sent within a week is dropped, and
+  the page says so ("Dropped a tick this device kept for over a week…");
+  a typed line or a removal waits with no time limit. OK?
 - d04 — "last change to reach the server wins": a phone that was offline for
   a day can untick a line someone ticked at home since. OK?
 - d05 — a typed line removed elsewhere is not put back by a late replay
