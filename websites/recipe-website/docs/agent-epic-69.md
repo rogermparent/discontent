@@ -53,7 +53,7 @@ Full section: `agent-epic-64.md`, "64b".
 Full section: `agent-epic-64.md`, "69n — Push notifications".
 
 - **What:** three keys in the editor's env turn push on; without all three nothing renders, `/api/push/*` answers 404 and nothing is sent. Settings › Notifications turns it on per device, with a switch each for Timers, Imports and Curator, a test send and the account's other devices. A kitchen timer is sent to the device that started it and shows "Timer done: <label>"; the page skips the alert when a visible window on the recipe is already ringing. Import jobs that write recipes and a curator run that leaves changes waiting send alerts to every device with that switch on. A missed timer after a restart is sent up to 10 minutes late, saying so.
-- **Decisions:** `web-push` stays 3.x; a device is one endpoint per user, 20 per user; alerts only from the editor process.
+- **Decisions:** `web-push` stays 3.x (4.0.0 since wave 2c, `agent-epic-64.md`); a device is one endpoint per user, 20 per user; alerts only from the editor process.
 - **Review (one round):** endpoints must be a known push service, checked on save, read and send, and sends refuse private addresses; a new key replaces an old subscription; a device is tied to the session that turned it on and goes with that sign-out; the timer's end is set on the editor's clock; file changes run under a lock; `push-keys` writes a 0600 temp file and renames it.
 
 ## 69c — Saved recipes offline (PR #81)

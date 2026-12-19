@@ -124,6 +124,7 @@ describe("@discontent/url-guard (47b)", () => {
       "guardedFetch.ts",
       "pinnedDispatcher.ts",
       "privateHost.ts",
+      "undiciDeep.d.ts",
       "urlGuard.ts",
     ]);
     for (const file of files) {
