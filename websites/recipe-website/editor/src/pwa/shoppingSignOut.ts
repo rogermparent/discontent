@@ -1,6 +1,9 @@
 "use client";
 
-import { shoppingStore } from "recipe-website-common/util/shoppingOfflineDb";
+import {
+  shoppingDbExists,
+  shoppingStore,
+} from "recipe-website-common/util/shoppingOfflineDb";
 import type { OutboxNote } from "recipe-website-common/util/shoppingOutbox";
 
 /*
@@ -87,6 +90,8 @@ export function waitingText(n: number): string {
  * shopping data is gone. Never throws.
  */
 export async function settleShoppingBeforeSignOut(): Promise<boolean> {
+  /* No list ever kept here: nothing to send or clear (and none made). */
+  if (!(await shoppingDbExists())) return true;
   let now: SignOutSend = { left: 0, signin: false, notes: [] };
   try {
     now = await waitingNow();

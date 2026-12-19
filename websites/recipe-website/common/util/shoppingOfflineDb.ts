@@ -331,6 +331,32 @@ export async function bindShoppingSession(
   }
 }
 
+/**
+ * Whether this browser has the shopping database already — without opening
+ * it, which would create it: a page that never kept a list stores nothing
+ * (`search-cold-load.spec.ts`). Unknown (no `indexedDB.databases()`): no.
+ */
+export async function shoppingDbExists(): Promise<boolean> {
+  try {
+    if (typeof indexedDB === "undefined" || !indexedDB.databases) return false;
+    const names = await indexedDB.databases();
+    return names.some((db) => db.name === SHOPPING_DB);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The registrar's per-load binding (`bindShoppingSession`), only where a
+ * list was ever kept: with no database there is no outbox to guard, and
+ * `/shopping` binds the one it makes.
+ */
+export async function bindKeptShoppingSession(
+  key: string | null | undefined,
+): Promise<void> {
+  if (await shoppingDbExists()) await bindShoppingSession(shoppingStore(), key);
+}
+
 /** Whether the outbox may be sent now: its owner is who's signed in. */
 export async function ownerSignedIn(
   store: ShoppingOfflineStore,

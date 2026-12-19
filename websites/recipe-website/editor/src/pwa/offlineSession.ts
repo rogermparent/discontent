@@ -1,6 +1,9 @@
 "use client";
 
-import { shoppingStore } from "recipe-website-common/util/shoppingOfflineDb";
+import {
+  shoppingDbExists,
+  shoppingStore,
+} from "recipe-website-common/util/shoppingOfflineDb";
 import { forgetPushDevice } from "./pushClient";
 import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
 import { settleShoppingBeforeSignOut } from "./shoppingSignOut";
@@ -90,9 +93,12 @@ export async function purgeOfflineCopies(
    * outbox stays — the person's own changes, sent once they sign in again
    * (a 401 keeps them); another account's is dropped by its page.
    */
-  await shoppingStore()
-    .clear({ outbox: false })
-    .catch(() => undefined);
+  /* None kept here: nothing to clear (opening it would make one). */
+  if (await shoppingDbExists()) {
+    await shoppingStore()
+      .clear({ outbox: false })
+      .catch(() => undefined);
+  }
   if (typeof caches === "undefined") return true;
   const worker = await activeWorker(waitMs);
   if (worker) {

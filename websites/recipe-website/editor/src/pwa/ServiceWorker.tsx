@@ -4,10 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
-import {
-  bindShoppingSession,
-  shoppingStore,
-} from "recipe-website-common/util/shoppingOfflineDb";
+import { bindKeptShoppingSession } from "recipe-website-common/util/shoppingOfflineDb";
 import { BUILD_STAMP } from "./build";
 import { markKeptCopy } from "./offlineState";
 import { editorReachable } from "./editorReachable";
@@ -121,7 +118,7 @@ export function ServiceWorker({
    * worker's replay included — sends it unless its owner is signed in.
    */
   useEffect(() => {
-    void bindShoppingSession(shoppingStore(), sessionKey);
+    void bindKeptShoppingSession(sessionKey);
   }, [sessionKey]);
 
   /* D8: the kept copies are one session's. */
