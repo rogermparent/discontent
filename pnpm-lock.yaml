@@ -840,6 +840,9 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      entities:
+        specifier: ^9.0.0
+        version: 9.0.0
       flexsearch:
         specifier: ^0.8.212
         version: 0.8.212
