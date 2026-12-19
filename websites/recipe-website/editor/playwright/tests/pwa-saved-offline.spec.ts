@@ -113,11 +113,17 @@ test.describe("Saved recipes offline (64c)", () => {
       );
       await expect.poll(() => photoLoaded(page)).toBe(true);
       /* The write controls wait for the editor, and say why. */
+      const reasons = page.getByTestId("offline-disabled");
       await expect(
-        page.getByTestId("offline-disabled").filter({ hasText: "Edit" }),
+        reasons.filter({ hasText: "Delete, Edit, Copy, Feature and Group" }),
+      ).toBeVisible();
+      await expect(
+        reasons.filter({ hasText: "adding to the shopping list" }),
       ).toBeVisible();
       await expect(page.locator('[inert] a[href$="/edit"]')).toHaveCount(1);
-      await expect(page.getByRole("link", { name: "Edit" })).toHaveCount(0);
+      await expect(
+        page.getByRole("link", { name: "Edit", exact: true }),
+      ).toHaveCount(0);
 
       /* Another recipe saved (in another tab, say) that was never kept:
        * listed, not linked. */
