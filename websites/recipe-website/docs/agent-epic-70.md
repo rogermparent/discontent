@@ -10,9 +10,11 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 70a (the spike) is in PR #87 with this doc, CI green. Nothing a user sees has
-changed: the prototype is a test-only route. 70b is next once Roger has run
-the manual checklist below and confirmed Da1.
+**Now:** ⏸️ 70a is **paused** (2026-12-19) for the package upgrades Roger
+put first; see "Resume note" in the 70a section. PR #87 holds the work. Nothing a
+user sees has changed: the prototypes are test-only routes. After 70a, 70b
+is next once Roger has run the manual checklist below, confirmed Da1 and
+answered the "Challenges for Roger".
 
 ## The ask
 
@@ -24,6 +26,14 @@ always resume the same way. Both the editor and the read-only export site.
 
 The plan page with his answers (p01–p10) is
 https://claude.ai/artifact/KKtSsdRY4kTVK7dpVZAovY.
+
+Later the same day, while 70a ran, Roger widened it (D11–D14): views side
+by side in one app with no iframe and no second copy, N of them, a tablet
+kiosk ("a one stop recipe, cooking, and shopping center"), presets for
+browsing beside a plan and for a recipe beside its editor as a live
+preview, and how views get their data: "Server render initially and then
+use endpoints for live changes since the shell should be loaded at that
+point."
 
 ## What the browsers do (checked 2026-12-19)
 
@@ -43,20 +53,24 @@ https://claude.ai/artifact/KKtSsdRY4kTVK7dpVZAovY.
 
 ## Decisions (Roger, 2026-12-19)
 
-| #         | Decision                                                                                                                                                                                                                                                                        |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1 (p01)  | **One live page; tabs are remembered places.** Switching a tab brings its page back with its scroll and saved state; only the active tab runs.                                                                                                                                  |
-| D2 (p02)  | **Opening from the icon resumes exactly where you were** (the same tabs, the same page). Shortcuts and shared links open as a new tab beside the others.                                                                                                                        |
-| D3 (p03)  | **In the app window, middle-click and ctrl-click open a background tab; shift-click opens a tab in front.** In a normal browser tab nothing changes.                                                                                                                            |
-| D4 (p04)  | **A second window that opens anyway hands its page to the first as a tab and closes.** Follow-up, decided with Roger's note ("Maybe we add a way to explicitly create a window or possibly replicate side by side viewing of two tabs in the one window app"): see D4a and D4b. |
-| D4a       | **70b adds "Open in new window"**, from ⌘K and the tab menu. The window it opens is marked explicit and never hands off. Each window keeps its own tabs. Resuming from the icon reopens the main window's tabs; the Tabs sheet lists the other windows' tabs.                   |
-| D4b       | **A new phase, 70g, after 70e: side by side.** Two tabs in one window, desktop only, on wide screens. The second pane must be a live page, so it is the app in a same-origin iframe, built on 70e's tab model and the 70a findings.                                             |
-| D5 (p05)  | **The cook view keeps its step and ticks on resume, for 12 hours.** Today it uses sessionStorage `cook-view:<slug>` and starts clean each session.                                                                                                                              |
-| D6 (p06)  | **The edit and create forms autosave drafts on the device**, kept 7 days, restored with a banner and Discard. Model-made changes keep their marks until approved (every model-made change is marked and approved before Save).                                                  |
-| D7 (p07)  | **On a phone, a Tabs sheet from the bottom bar** (`PhoneTabBar`), not a strip.                                                                                                                                                                                                  |
-| D8 (p08)  | **Sign-out clears the shell's saved session and drafts** (with 69b's kept copies) but keeps the per-device settings in localStorage: bookmarks, plan ticks, layout.                                                                                                             |
-| D9 (p09)  | **The read-only export site gets the same shell** (70f).                                                                                                                                                                                                                        |
-| D10 (p10) | **The order:** 70a first, then 70b → 70c → 70d → 70e → 70f, and 70g after 70e. Each a PR with a review.                                                                                                                                                                         |
+| #         | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1 (p01)  | **One live page; tabs are remembered places.** Switching a tab brings its page back with its scroll and saved state; only the active tab runs. Since D11 a tab is a view whose route is shell state, which allows two ways to keep a background tab: unmounted and remembered (the default, as p01 says) or kept mounted, which is cheap for a view already rendered. A second live view is what side by side and the kiosk presets need (70g).                  |
+| D2 (p02)  | **Opening from the icon resumes exactly where you were** (the same tabs, the same page). Shortcuts and shared links open as a new tab beside the others.                                                                                                                                                                                                                                                                                                         |
+| D3 (p03)  | **In the app window, middle-click and ctrl-click open a background tab; shift-click opens a tab in front.** In a normal browser tab nothing changes.                                                                                                                                                                                                                                                                                                             |
+| D4 (p04)  | **A second window that opens anyway hands its page to the first as a tab and closes.** Follow-up, decided with Roger's note ("Maybe we add a way to explicitly create a window or possibly replicate side by side viewing of two tabs in the one window app"): see D4a and D4b.                                                                                                                                                                                  |
+| D4a       | **70b adds "Open in new window"**, from ⌘K and the tab menu. The window it opens is marked explicit and never hands off. Each window keeps its own tabs. Resuming from the icon reopens the main window's tabs; the Tabs sheet lists the other windows' tabs.                                                                                                                                                                                                    |
+| D4b       | **A new phase, 70g, after 70e: views and layouts.** The shell positions N views in one app (D11); no second copy of the app (Roger, 2026-12-19, replacing the first answer).                                                                                                                                                                                                                                                                                     |
+| D5 (p05)  | **The cook view keeps its step and ticks on resume, for 12 hours.** Today it uses sessionStorage `cook-view:<slug>` and starts clean each session.                                                                                                                                                                                                                                                                                                               |
+| D6 (p06)  | **The edit and create forms autosave drafts on the device**, kept 7 days, restored with a banner and Discard. Model-made changes keep their marks until approved (every model-made change is marked and approved before Save).                                                                                                                                                                                                                                   |
+| D7 (p07)  | **On a phone, a Tabs sheet from the bottom bar** (`PhoneTabBar`), not a strip.                                                                                                                                                                                                                                                                                                                                                                                   |
+| D8 (p08)  | **Sign-out clears the shell's saved session and drafts** (with 69b's kept copies) but keeps the per-device settings in localStorage: bookmarks, plan ticks, layout.                                                                                                                                                                                                                                                                                              |
+| D9 (p09)  | **The read-only export site gets the same shell** (70f).                                                                                                                                                                                                                                                                                                                                                                                                         |
+| D10 (p10) | **The order:** 70a first, then 70b → 70c → 70d → 70e → 70f, and 70g after 70e, then 70h. Each a PR with a review.                                                                                                                                                                                                                                                                                                                                                |
+| D11       | **Views.** "Does the second pane really need a full copy? What if we deliberately just build a shell that can position two views within one app?" The shell positions N views in one app. Each view renders a page and keeps its route in shell state, not in the address bar; only the focused view's route is mirrored to the URL. A tab is a view too (70e).                                                                                                  |
+| D12       | **The kiosk.** "Think of the app as needing to be able to be useful as a permanent kiosk fixture on a tablet should one use it like that, a one stop recipe, cooking, and shopping center." N views in named presets, and a kiosk mode (70h).                                                                                                                                                                                                                    |
+| D13       | **Two more presets:** "Browse recipes on one half, building a plan or shopping list on another pane" and "View recipe on one side and load editor on the other (doubles as edit preview)".                                                                                                                                                                                                                                                                       |
+| D14       | **How views get their data:** "Server render initially and then use endpoints for live changes since the shell should be loaded at that point." The first load of a URL is server-rendered; every later view and every live change comes from endpoints. Pages split into a server loader plus a client view (70a's e3, with server rendering kept for the first paint). Roger: "Challenge me if anything gets in the way of that" (see "Challenges for Roger"). |
 
 **Amendment from 70a, for Roger to confirm:**
 
@@ -79,14 +93,16 @@ https://claude.ai/artifact/KKtSsdRY4kTVK7dpVZAovY.
 | 70d   |                   | 📝     | **Drafts.** The create and edit forms autosave (D6): "Restored unsaved changes from 10:42" with Discard; if the recipe changed since, a Before/After choice; model-made marks kept until approved. Sign-out clears them (D8).                                                   |
 | 70e   |                   | 📝     | **Tabs.** On desktop a slim tab strip under the header, app window only; on a phone a Tabs sheet from `PhoneTabBar` (D7). Per-tab back and forward, close, reopen closed; other windows' tabs listed (D4a).                                                                     |
 | 70f   |                   | 📝     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
-| 70g   |                   | 📝     | **Side by side** (D4b): two tabs in one window on wide desktop screens, the second pane the app in a same-origin iframe.                                                                                                                                                        |
+| 70g   |                   | 📝     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
+| 70h   |                   | 📝     | **Kiosk mode** (D12): fullscreen, wake lock, shell-owned timers, a kiosk lock, resume after a power cut, long-running health. See "70h — Kiosk mode".                                                                                                                           |
 
 ## 70a — The spike
 
 **The question.** Before anything is built, a go or no-go with evidence for
-four risky parts: (a) cancelling modified clicks in the app window, (b) the
+five risky parts: (a) cancelling modified clicks in the app window, (b) the
 single-instance hand-off, (c) the shell's history beside Next's, (d) saving
-the session as the window goes and restoring it on launch.
+the session as the window goes and restoring it on launch, and (e) views:
+N routes shown at once in one app (D11–D14), with what it costs per page.
 
 ### What was built
 
@@ -113,8 +129,12 @@ the session as the window goes and restoring it on launch.
   (`test/urlGuard.test.ts`) fails if any deploy path names it. Query flags
   for the spec: `app=1` (act as the app window), `window=explicit`,
   `launch=1` (a launch from the icon), `scroll=browser` (leave scroll alone).
+- **Item (e)'s probes:** `/test-views` (parallel routes),
+  `/test-shell/views` and `/test-shell/recipe` with `ViewsSpike.tsx`,
+  `RecipeViewsSpike.tsx`, `SlotProbe.tsx`, `SpikeServerView.tsx` and
+  `viewActions.tsx`; see "Item (e)".
 - **Tests:** `test/shellSpike.test.ts` (the click rules, the stack, the
-  record, the save triggers, and that only the gated route imports the
+  record, the save triggers, and that only the gated routes import the
   spike) and `playwright/tests/shell-spike.spec.ts` (one test per item, in
   CI's Chromium; Playwright's pages are browser tabs, so `app=1` stands in
   for the app window there).
@@ -138,11 +158,268 @@ the session as the window goes and restoring it on launch.
 | (c) history beside Next's  | **Go, by key**    | Raw probe: `navigation.currentEntry.key` is stable across `replaceState` and comes back on traverse, but `replaceState` wipes the entry's Navigation API state. Next's source: push and replace write a fresh `history.state`. So a mark kept in `history.state` or in Navigation API state is lost on Next's next `router.replace` (or traverse restore); **only the key is safe**, and a page's state lives in the shell's own store by key. In CI (item c): Next's back and forward render the right page with `__NA` and its tree intact; the key survives `router.replace`; a page's note comes back on back and forward; scroll comes back with `scrollRestoration = "manual"` and the shell restoring by key; `navigation.traverseTo(key)` renders the right page (a tab's own back button); the shell's stack equals the browser's entry list. |
 | (d) save and restore       | **Go**            | Installed app window closed (as the close button does, unload handlers run): `pagehide` fired, then `visibilitychange` hidden; both saves landed in `localStorage`. A full navigation away fires both too. In CI (item d): the record written as the page closes is read by a launch at the start URL, which goes to the saved page with its note, its scroll and its background tab. Not automatable: hidden on minimise (Xvfb has no window manager, so a minimised window stays "visible") and on a phone switching apps; both in the checklist.                                                                                                                                                                                                                                                                                                    |
 | launch_handler             | **Measured; Da1** | `navigate-existing`: the open window loads the launch URL (a full load, `history.length` 2), `launchQueue` gets it. `focus-existing`: the window stays on its page, `launchQueue` gets the URL. None: a new window (which hands off under (b)). `launchQueue` also fires on the first launch with the start URL.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| (e) views in one app       | **Go, as e3**     | A page split into a server loader (the first paint; an endpoint later) and a client view whose route is shell state. Parallel routes (e1) and raw RSC payloads (e2) ruled out; a Server Function returning JSX is the fallback. See "Item (e)" below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 **The fallback in the plan** ("tabs keep their own stacks and the browser's
 back only leaves the page") is not needed.
 
-### How it shapes 70b–70g
+### Item (e): views in one app
+
+**The question** (D11, D12, D14): can one App Router app show N routes at
+once as views, each moving on its own, able to talk to each other and to
+render another view's unsaved state; and, since D14, can a page be
+server-rendered on first load and then opened in another view from an
+endpoint. Three ways were tried, in the order asked, with no Next
+internals.
+
+**What was built** (all test-only, 404 without `TEST_MODE`; the server
+functions refuse without it, checked in `test/shellSpike.test.ts`):
+
+- **e1, parallel routes:** `src/app/test-views/` — a layout with
+  `{children, side}`, `default.tsx` for both, `m/[name]` in the main slot
+  and `@side/s/[name]` in the side slot (`SlotProbe.tsx`: a note, the
+  slot's `usePathname`, links into both slots).
+- **e2, a route's server render on demand:** `GET /test-shell/b` with the
+  `RSC: 1` header (the raw payload), and a React Server Function that
+  returns JSX (`viewActions.tsx`: `renderSpikeView`, and `renderRecipeView`
+  for the real recipe page), a public API.
+- **e3, a loader plus a client view:** `/test-shell/views`
+  (`ViewsSpike.tsx`): N views, each a `ViewContext` with its own route;
+  `ViewLink` moves only its view; the focused view's route mirrored with
+  `history.replaceState`; data from a server function loader
+  (`loadSpikeView`) or rendered by one (a mixed view); a shared store for
+  drafts and a "basket" (the bus); "Add a view".
+- **D14 on the real recipe page:** `/test-shell/recipe?slug=<slug>`
+  (`RecipeViewsSpike.tsx`): the page's own `RecipeView`, server-rendered
+  as the first view; then the same recipe opened in a second view from a
+  server function, and from the existing JSON endpoint
+  (`GET /api/recipe/<slug>`) into a client view; and a draft (the record
+  with an edited name) held in memory, rendered by the client view as you
+  type and by the server function by sending it.
+
+**Results** (CI, `shell-spike.spec.ts`, "70a (e)" blocks; times from a
+production build on CI's runner, the server on loopback):
+
+| Way                                    | Verdict                                          | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **e1** parallel routes                 | **Works for two fixed panes; no-go for N views** | A soft navigation from the main slot to `/test-views/s/x` kept the main slot mounted, its note intact (Next keeps an unmatched slot's last page on soft navigation). But the main slot's `usePathname()` then read `/test-views/s/x`: slots share one URL, so pages reading the URL see the other pane's. A reload rendered `main-default`: a hard load matches each slot to the one URL and every slot it doesn't match falls to `default.tsx`, so a reload keeps only one pane. Existing pages don't mount in a slot without moving: a slot is a folder (`@side`) with its own copy of the route tree, so every page a pane can show needs a second route under the slot, and N views need N slot folders fixed at build time. Presets with three or four panes mean a slot per position and every page under each. Views talking and rendering a draft: only through client state above the slots (the layout), as e3 does anyway. |
+| **e2** raw RSC payload                 | **No-go**                                        | `GET /test-shell/b` with `RSC: 1` answered 200, `text/x-component`, a Flight stream (`0:…` rows) of the **whole route tree** with Next's router state. Rendering it in a view needs Next's internal Flight client and router-tree handling (`next/dist/client/components/router-reducer/*`, not a public API).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| **e2** a Server Function returning JSX | **Works; a fallback for a later view**           | `renderRecipeView(slug)` returned the real `RecipeView` (an async server component with images, grams and nutrition) into a second view in **27 ms**, with its client parts live. It can't see unsaved client state: a draft renders only by sending it (**32 ms** a round trip, every change). Not cacheable by the service worker (a POST), so no offline view.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **e3** loader + client view            | **Go: the recommendation**                       | Four views (one added at run time) each rendered; a link in v2 moved v2 alone and v1 kept its note; v3's server-rendered content moved v3 alone; the address bar followed the focused view; v1's unsaved draft rendered live in v2 and "send" added to v2's basket without either view moving. Scales to N: a view is data in the shell's state, not a folder. A reload is the one page at the mirrored URL until 70c's record brings the rest back.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **D14 on the recipe page**             | **Go, with the challenges below**                | First paint of the server-rendered page: response end **20 ms**, first contentful paint **132 ms**, hydrated **229 ms**. Then the same recipe in a second view: from the server function **27 ms**, from `GET /api/recipe/<slug>` into a client view **31 ms** (a stand-in view; `RecipeView` itself can't render on the client, challenge 1). A draft in memory rendered by the client view on each keystroke, no request. Duplicate ids with two copies: `appears-in-heading` (challenge 3). Console warnings and errors during all this: logged by the spec, result pending.                                                                                                                                                                                                                                                                                                                                                       |
+
+**Ranking under D14** (server render first, then endpoints): **e3** is the
+model: the page's loader renders the first paint on the server and answers
+the view's endpoint later, and the client view renders from that data,
+from a draft, or from what another view sent. **e2's Server Function** is a
+fallback for a view whose page is still a server component (render it on
+demand until its split is done), at the cost of a round trip per change
+and no offline copy, and its calls queue behind every write (actions
+run one at a time per client, below). **e1** is out: a fixed slot per pane, a copy of each
+page's route per slot, panes that read each other's URL, and a reload that
+keeps one. It does not serve the first render better either: the first
+paint is the page as it is today in all three. **e2's raw payload** is out:
+Next internals.
+
+### Server actions from a view (settled: not an obstacle)
+
+Roger, 2026-12-19: "surely we can just minimally tweak the function to be
+able to be called in JS without a submission, I believe we've done it
+before. Take full advantage of the built-in Server Actions helpers Next
+provides, and read the latest documentation to keep up because they can
+change easily."
+
+**The house pattern already does it.** The recipe page's Group picker
+calls `addRecipeToGroup(group, recipe)` (`editor/controller/actions/groups.ts`,
+a `"use server"` file) with plain arguments from a click and awaits an
+`{ok} | {error}` answer (`common/components/GroupPicker/index.tsx`, `pick`);
+"Add to list" calls `addToShoppingList(list, input)` the same way
+(`ShoppingPage/AddToShopping.tsx`). Each action checks the session itself
+(`authenticateUser`), validates its arguments and returns only what the
+UI shows. A view does the same: it imports the action and calls it.
+
+**Proved in 70a.** The recipe views probe calls `addRecipeToGroup` from a
+view, no form, as the picker does; on `ok` it announces `{kind: "group",
+slug}` on the bus, and the plan view, rendered from `GET /api/group/<slug>`,
+refetches. **Result pending:** the spec checks the plan grows by one, the
+plan view refetched once more, and the draft input kept its value, and it
+logs whether the window's route rendered again (a server stamp); its first
+CI run was cancelled by the pause (see the resume note).
+
+**What the docs say** (read 2026-12-19; nextjs.org serves the latest docs,
+16.5, and keeps no per-minor copy, so each behaviour below was checked
+against the installed 16.4.6 too: `next/cache` exports `refresh`,
+`updateTag`, `revalidateTag` and `revalidatePath`, and the client's action
+queue is in `app-router-instance.js`):
+
+- _Calling from JS._ "invoke it from a form, or from an event handler or
+  `useEffect` wrapped in `startTransition`"; event handlers may await it
+  directly ([Mutating data](https://nextjs.org/docs/app/getting-started/mutating-data),
+  updated 2026-10-14; [Server Actions](https://nextjs.org/docs/app/guides/server-actions),
+  2026-11-11). `useActionState` gives a pending flag and works with
+  `startTransition(action)` outside a form; `<form action>` keeps
+  progressive enhancement ("forms … will be submitted even if JavaScript
+  hasn't loaded yet"), which a view, living in the loaded shell, doesn't
+  need.
+- _One at a time._ "Next.js dispatches Server Actions one at a time per
+  client … do not rely on `Promise.all`"; for reads, "use a Route Handler
+  for non-mutation requests" (Server Actions guide). **So views read
+  through endpoints (Route Handlers) and write through actions**, which is
+  D14 exactly. It also demotes e2's Server Function as a way to fill a
+  view: its reads would queue behind every write.
+- _What an action's response re-renders._ `updateTag`, `revalidatePath`,
+  `refresh()`, an expiring `revalidateTag`, a cookie change or `redirect`
+  make the response carry "a newly rendered RSC Payload for the **current
+  route**", committed in the same round trip; "Client state is preserved
+  for re-rendered components" (Server Actions guide; Mutating data).
+  `revalidateTag(tag, "max")` marks stale and skips the re-render. The
+  current route is the window's (the first view), never another view, so
+  other views refresh by the bus, and an action used only from views can
+  use `revalidateTag(tag, "max")` or `updateTag` for the server cache and
+  skip `revalidatePath`, which "currently … causes all previously visited
+  pages to refresh when navigated to again"
+  ([revalidatePath](https://nextjs.org/docs/app/api-reference/functions/revalidatePath),
+  2026-12-15). `updateTag` and `refresh` work only in Server Actions
+  ([updateTag](https://nextjs.org/docs/app/api-reference/functions/updateTag),
+  2026-11-11; [refresh](https://nextjs.org/docs/app/api-reference/functions/refresh),
+  2026-11-07); a Route Handler uses `revalidateTag`.
+- _Redirect._ "Calls `redirect`. The response navigates the router and
+  streams the destination's RSC Payload": called from an event handler,
+  it still moves the **window**. The engine's create and update actions
+  end in `redirect` (`packages/cms/content/genericActions.ts:167`,
+  `handleContentSuccess`). **The minimal tweak:** split each into a
+  plain-arguments core that saves and returns `{slug, previousSlug}`, and
+  the form-data wrapper the edit form's `useActionState` already uses,
+  which calls the core and then redirects. A view calls the core and moves
+  itself. About ten actions (recipes, groups, terms, featured); the tag
+  and group actions that redirect too (`tagTerms.ts`, `groups.ts`) the
+  same way.
+- _Security_ ([Data security](https://nextjs.org/docs/app/guides/data-security),
+  2026-11-11; Server Actions guide): every action is a public POST
+  endpoint; "verify authentication and authorization inside each one",
+  validate arguments, return only what the UI needs. The framework adds
+  encrypted, rotating action ids and dead-code elimination, closure
+  encryption, the `Origin` vs `Host` check (with
+  `experimental.serverActions.allowedOrigins` for proxies; the editor
+  sets only `bodySizeLimit`, `next.config.ts`), and a 1 MB body limit (the
+  editor's is 100 MB for phone photos). A new build's ids make an old
+  page's calls fail ("Failed to find Server Action"): a kiosk left open
+  across a deploy must catch that and reload at an idle moment (70h).
+- _`after()`_ ([after](https://nextjs.org/docs/app/api-reference/functions/after),
+  2026-12-01) works in Server Functions and Route Handlers: work after
+  the response (a reindex nudge, a push), best-effort, not retried.
+
+### Next.js version (16.4.6 here; 16.5.3 latest)
+
+Checked 2026-12-19 against the 16.5.0–16.5.3 release notes, for item (e):
+
+- **Nothing in 16.5 renders a route's server content outside the current
+  URL.** Parallel routes and interception are unchanged in kind (16.5.0
+  "Resolve parallel route params from the URL when predicting routes");
+  the shell's views stay e3 either way.
+- **`<Activity>`** is React's (19.3.1 here; exported), so the shell can
+  keep a hidden tab or view mounted with `<Activity mode="hidden">` today,
+  with no Next change (D1's "kept mounted" option). Next's own use of it,
+  keeping recently visited routes hidden on navigation, comes with
+  `cacheComponents` ([cacheComponents](https://nextjs.org/docs/app/api-reference/config/next-config-js/cacheComponents),
+  2026-10-12), which this editor doesn't enable; it is per route, not per
+  view, so it doesn't replace the shell's.
+- **`refresh()`, `updateTag`, `revalidateTag(tag, profile)`** are in
+  16.4.6 already. 16.5.0 adds `router.experimental_prepare()` and
+  `<Link prefetch="navigation">`, and fixes "cache revalidation queued
+  during streaming"; nothing the views need.
+- **16.5.2 is a security release** (2026-12-15): among others "Platform
+  credential disclosure via Server Action redirect chains",
+  "Unsafe distDir exposes … Server Action encryption keys", a denial of
+  service in streaming Route Handlers' HEAD handling and two in image
+  optimisation. There is no 16.4.7. **Recommendation: upgrade to 16.5.3
+  in its own PR, before 70b**, for those fixes, not for RSC features.
+
+### The cost survey: what reads the URL or the router, per page
+
+Method: for each page, every file it imports (followed through the
+workspace's own packages, not `node_modules`), counted for
+`useSearchParams`, `usePathname`, `useParams`, `useRouter`, `redirect` /
+`notFound`, `window.location`, `history.*` and `<Link>`. 131 files across
+the editor read one of them. Most are only `<Link>` (`List/shared.tsx` is
+in 23 pages, Markdown in 16); a link inside a view needs the view's
+navigate, which one `ViewLink` wrapper gives every one of them at once
+(70a's probe did exactly this). The work is in the rest, named per page.
+
+Size: **S** a day or less, **M** two or three days, **L** a week, for the
+page's split into loader + client view with its URL state moved into the
+view.
+
+| Page                                                                                   | Files (links only) | Beyond `<Link>`: what reads the URL or router                                                                                                                                                                                       | Size   | Loader / view split today                                                                                                                                                        | Endpoint today                                                                                                                                                              |
+| -------------------------------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/recipe/[slug]`                                                                       | 14 (6)             | `Choices` (`window.location` 5, `history` 4: the picks in the URL); `FocusView`, the cook view (location 2, history 2); `Multiplier/Provider` (`useSearchParams`: `?scale`); `AddToShopping` (`router.refresh` ×2); page `notFound` | M      | **Partly.** The page reads, then `RecipeView` (an async server component) works out image props, grams and the nutrition panel on the server and hands them to client providers. | **Partly.** `GET /api/recipe/<slug>` is the raw record: no image props, grams or nutrition panel; `…/groups` exists.                                                        |
+| cook view                                                                              | (in the recipe)    | `FocusView`: its open state and step in the URL and `history`; sessionStorage `cook-view:<slug>`                                                                                                                                    | S      | Client already, fed by the recipe page.                                                                                                                                          | As the recipe.                                                                                                                                                              |
+| `/recipe/[slug]/edit`                                                                  | 8 (3)              | `useActionState` form; the save's `redirect` (engine, `genericActions.ts:167`); `FillFromSource` (`history` 4); `Choices`, `Multiplier`                                                                                             | M      | **Yes:** the page loads, a client form renders.                                                                                                                                  | **Partly.** `GET /api/recipe/<slug>` gives the record; the form's extras (tag terms, group choices, lists) have endpoints (`/api/tags`, `…/groups`, `/api/shopping/lists`). |
+| `/new-recipe`                                                                          | 14 (9)             | form (`history` 2); `LinkBatchStart` (`useRouter`); the create's `redirect`                                                                                                                                                         | S      | **Yes** (client form).                                                                                                                                                           | Writes: `POST /api/recipes`; nothing to read.                                                                                                                               |
+| `/search`                                                                              | 9 (5)              | `useSearchURLSync` (the query is the URL), `searchSelectContext` (location 4, history 2), `askClient` (location 5)                                                                                                                  | M      | **Yes:** search runs in the browser over `/search/*` data.                                                                                                                       | **Yes:** `/search/all`, `/search/groups`, `/search/terms`, `/search/version`.                                                                                               |
+| `/group/[slug]` (plans)                                                                | 16 (7)             | `planState` (location 2, history 2), `PlanRail` and `PlanList` (`useRouter` ×2 each), `AddToShopping`; page `notFound` ×2                                                                                                           | M      | **Partly:** server page, client plan modes.                                                                                                                                      | **Yes:** `GET /api/group/<slug>`; items `POST/DELETE`.                                                                                                                      |
+| `/shopping`                                                                            | 8 (3)              | `index` (`useRouter`), `ListSwitcher` (`?list=` via `useRouter` ×2), `Tidy` (`history` 2)                                                                                                                                           | M      | **Partly:** server read, client list.                                                                                                                                            | **Yes:** `GET /api/shopping` (+ `lists`, `layers`, `rules`).                                                                                                                |
+| `/make`                                                                                | 5 (3)              | `index` (`useSearchParams`, location 2, history 4)                                                                                                                                                                                  | S      | **Yes:** client (`useMakeable`).                                                                                                                                                 | **Yes:** `/api/inventory`, `/api/inventory/make`.                                                                                                                           |
+| `/curator`                                                                             | 25 (16)            | `CuratorApp` (`useRouter`, location), `links.ts`, `RecentRuns` (`usePathname`, `useRouter`), `RunView`; page `redirect`                                                                                                             | M      | **Yes:** a client app.                                                                                                                                                           | **Yes:** `/api/agent/*`.                                                                                                                                                    |
+| `/` (home)                                                                             | 29 (18)            | `HomeAsk`, `askClient`, `searchSelectContext`, the plan parts (`planState`, `PlanRail`, `PlanList`), `AddToShopping`, the header's ⌘K (`usePathname`, `useRouter`)                                                                  | M      | **No:** a server page composing many reads.                                                                                                                                      | **Partly:** `/api/featured`, `/api/groups`, `/api/holidays`; no one home read.                                                                                              |
+| `/holidays/[slug]`                                                                     | 9 (6)              | `HolidayMenu` (`useSearchParams`, `usePathname`, `history` 2), `AliasRedirect` (`useRouter`), route `redirect` ×3                                                                                                                   | S      | Partly.                                                                                                                                                                          | **Yes:** `/api/holidays/<slug>`.                                                                                                                                            |
+| `/tags/[tag]`                                                                          | 10 (7)             | `Board` (`useRouter`), `AliasRedirect`, route `redirect` ×3                                                                                                                                                                         | S      | Partly.                                                                                                                                                                          | **Partly:** `/api/taxonomies/tags/<slug>`; the board's subtree list is search data.                                                                                         |
+| `/drinks`                                                                              | 8 (6)              | `MakePanel` (`useRouter`)                                                                                                                                                                                                           | S      | Partly.                                                                                                                                                                          | **Partly:** search data and `/api/inventory`.                                                                                                                               |
+| `/featured-recipe/[slug]`                                                              | 23 (14)            | page `redirect` / `notFound` ×5; the recipe's and the plan's parts                                                                                                                                                                  | S      | As the recipe.                                                                                                                                                                   | `/api/featured/<slug>`.                                                                                                                                                     |
+| `/groups`, `/recipes`, `/bookmarks`, `/jobs`, `/import/batch`, `/tags`, settings pages | 0–10, mostly links | small: `planState` and `AddToShopping` on `/groups`, `LinkBatchStart` on `/import/batch`                                                                                                                                            | S each | Mostly server lists.                                                                                                                                                             | **Yes** for groups, recipes, jobs, import-list; bookmarks are on the device.                                                                                                |
+
+Shared pieces that carry most of the cost, done once: `Multiplier/Provider`
+(10 pages), `Choices` (the recipe, edit and new), `planState` /
+`PlanRail` / `PlanList` (home, groups, plans, featured), `AddToShopping`
+(the bus), `askClient`, and `ViewLink`. The ⌘K palette is shell-level and
+stays on the window's router. Server actions that `redirect` are listed in
+"Challenges for Roger".
+
+### Endpoints the views need
+
+Reused as they are (session or token; `requireCurationContext` takes
+either, so a view's fetch is signed in by its cookie):
+
+- search: `/search/all`, `/search/groups`, `/search/terms`,
+  `/search/ingredients`, and `GET /search/version` for freshness (67r);
+- plans and groups: `GET /api/group/<slug>`, `/api/groups`, items
+  `POST`/`DELETE` (the bus's add-to-plan);
+- shopping: `GET /api/shopping` (read scope), `lists`, `layers`, `rules`,
+  `refresh`; `POST /api/shopping` (the bus's add-to-list);
+- pantry and Make: `/api/inventory`, `/api/inventory/make`;
+- holidays: `/api/holidays`, `/api/holidays/<slug>`;
+- the curator: `/api/agent/*`, `/api/agent/waiting` (65e);
+- jobs: `/api/jobs`, `/api/jobs/live`;
+- terms: `/api/taxonomies/tags/<slug>`, `/api/tags`.
+
+Missing, to add in 70g (each a read beside the existing route, read scope):
+
+- **A recipe view read:** `GET /api/recipe/<slug>/view` → what the page's
+  loader gives `RecipeView`: the record, image props (`srcset`, sizes),
+  the grams estimates, the nutrition panel, step uses and heads-up notes,
+  appears-in groups; with a session, the shopping lists and group choices.
+  The plain `GET /api/recipe/<slug>` keeps its shape (the featured picker
+  reads it).
+- **A draft's server-only parts:** `POST /api/recipe/view-parts` with a
+  draft body → its nutrition panel and grams (the USDA seed stays on the
+  server, 58b), for the live preview, debounced (see the challenges).
+- **The home read:** `GET /api/home` → today's plan, the featured strip,
+  holidays near, for a home view opened later (or the home view composes
+  the three existing reads).
+- **The cook view** needs nothing new: it is the recipe view's data plus
+  its saved step (70c).
+- **A plan view's times** need nothing new: `planTimes` runs in the plan's
+  client parts (`CookList`, `RunSheet`) from the group read.
+
+Auth and scope: views fetch with the session cookie, as the pages do; a
+read token (the kiosk, 70h) gets read endpoints only, plus the new kiosk
+scope for ticking the list and the plan. Offline: 69b keeps pages and
+69c keeps saved recipes' pages and data, 69d queues shopping writes; the
+view endpoints are `/api/*`, which the worker leaves to the network
+today, so 70g adds the recipe view read to 69c's kept set (a saved
+recipe's view must open offline in a pane, as its page does now).
+
+### How it shapes 70b–70h
 
 - **70b:** the handler as built (capture phase, `auxclick` for middle, ctrl
   or ⌘ behind, shift in front, `_blank` in front), on in the app window
@@ -170,9 +447,86 @@ back only leaves the page") is not needed.
   Ctrl+T (the checklist confirms which keys reach the page).
 - **70f:** the modules have no Next or editor imports, so the export site
   can use them as they are.
-- **70g:** the iframe pane is a same-origin page with its own history; it
-  must not claim the single-instance lock (an iframe flag, like the explicit
-  window's).
+- **70c, 70d, 70e** for views: the session record holds N views per
+  window; the shell owns the timers (D5, and the kiosk's rail); 70d's draft
+  store is shared and readable by other views from the start; a tab is a
+  view. Details in "What 70g needs from 70b–70e".
+- **70g:** views are one page's components, so they share the window's one
+  single-instance lock and one history list; the focused view's route is
+  the URL (item e). Pages split into loader + client view as each joins a
+  preset, in the cost table's order of need.
+- **70h:** kiosk mode on 70g's presets; see its section.
+
+### Resume note (paused 2026-12-19)
+
+Paused for the package upgrades (Roger: "start on these upgrades with even
+more priority even if it means delaying everything else"). Resume on the
+upgraded Next (probably 16.5.3) and **rerun every 70a probe there**: the
+results below are 16.4.6's.
+
+**Done, with results:**
+
+- (a) link capture, (b) the hand-off, (c) history beside Next's, (d) save
+  and restore: **Go**, CI green on `01526dec` and again on `2666d6b1`
+  (shards 1–3; shard 4 failed only e3's locator, fixed in `40a2c865`).
+- (e) e1 parallel routes (works for two fixed panes, no-go for N), e2 raw
+  RSC (no-go, Next internals), e2 Server Function (works, 27 ms, a
+  fallback), e3 loader + client view (go, the recommendation): CI on
+  `2666d6b1` gave e1, e2 and the recipe-page numbers (first paint 132 ms
+  FCP, a second view 27–31 ms, a draft rendered with no request, one
+  duplicate id). e3's own test failed there on a locator only; its fix
+  has not had a finished run yet.
+- The doc: D11–D14, 70g (views, presets, the bus, the shared draft
+  store), 70h (kiosk), the cost survey table and endpoints list,
+  "Server actions from a view" with the Next docs cited and dated,
+  "Next.js version", "Challenges for Roger".
+
+**Built, no result yet** (in `16b11d31`; its CI run was left running at
+the pause and may have finished; read run `50535440199`'s shard logs for
+the lines starting `70a `):
+
+- the action from a view (`addRecipeToGroup` from a click, the plan view
+  refetched by the bus; whether the window's route re-rendered);
+- the console warnings and errors on the recipe views page;
+- the router traps on 16.4.6: vercel/next.js#103384's shape (the shell
+  mirrors a view's route, then `router.refresh()`: does Next render the
+  mirrored URL's page over the views?) and #103461 (pushState,
+  `router.refresh()`, Back: stuck or not); logged, not asserted;
+- hidden views: five copies of the recipe page in
+  `<Activity mode="hidden">`, heap and DOM nodes per copy by CDP.
+
+**Left to do:**
+
+1. Read those results (or rerun on the new Next) and write them in:
+   "Server actions from a view" (the action result), item (e)'s table
+   (console), a new "Router traps" row in item (c) (each reproduced or
+   not; if reproduced, a challenge), and the hidden-view memory.
+2. From the memory number, set D1's default and the kiosk's idle-unmount
+   rule (70g "Live or remembered", 70h "Long-running health"). Note for
+   hidden views: an embedded video keeps playing when hidden (react.dev
+   Activity caveats), so the recipe view pauses it in a layout-effect
+   cleanup.
+3. Add a challenge for vercel/next.js#102637: its author reproduced it on
+   16.4.6 (`updateTag` leaves a stale entry when a render that started
+   before it finishes after). The same write path stamps every cache
+   entry with the time it is written (`FileSystemCache.set`,
+   `lastModified: Date.now()`, `file-system-cache.js` in 16.4.6), and the
+   engine's reads go through `unstable_cache`
+   (`packages/cms/pagination/next/cachedReads.ts`), so a view endpoint
+   read in flight during a write could be stored stale. The editor has no
+   `"use cache"` and no `cacheComponents` (`next.config.mjs`), so Next's
+   own route `<Activity>` is off. Check whether the upgraded Next fixes
+   it; recommend versioned reads (67r's stamp) for view endpoints if not.
+4. If #103384 reproduces: mirroring a view's route to the URL lets any
+   `router.refresh()` replace the views. The likely answer is the shell in
+   a layout above the routes it mirrors, so a refresh re-renders the page
+   segment and the shell keeps its views; write it as a challenge with
+   the evidence.
+5. Update the PR body (the (e) results, the cost table, the challenges,
+   the upgrade note; keep the checklist and the ending lines) and the
+   gates list; CI green on the final head.
+6. Report: the PR, its head and CI; go or no-go per item a–e; the
+   checklist; the (e) results and the cost table; the challenges.
 
 ### Manual checklist (about 2 minutes, for Roger)
 
@@ -250,14 +604,253 @@ rest on. Note anything that differs from "Expected".
 
 All in CI on PR #87 (the heavy slot was busy with other projects):
 
-- Vitest: `test/shellSpike.test.ts` 9/9, and the 68r deploy scan.
+- Vitest: `test/shellSpike.test.ts` (11 since item e: only the gated
+  routes import the spike, the views layout is gated, the server functions
+  refuse), and the 68r deploy scan.
 - The editor typecheck; the export's PWA suite.
 - Playwright: `shell-spike.spec.ts` 6/6 with no retry, in the whole suite
   (4 shards, 1,217 passed, `b191d9ed`).
 - The first CI run failed (b) and the scroll checks of (c) and (d). Both
   causes were in the test, not the shell; they are in the traps.
+- Item (e): the "70a (e)" blocks (e1, e2, e3, and the recipe page). The
+  first run failed e3 on a locator (signed in, the header's "Recipe
+  Editor" is an h1 too); e1, e2 and the recipe page passed and gave the
+  times above. The later probes (the action from a view, the
+  router traps, hidden views' memory) have not had a finished CI run yet.
 
 The installed-app probe ran locally as described above on 2026-12-19.
+
+## 70g — Views and layouts
+
+**The ask** (D4b, D11–D14). One app window shows N views at once. A view is
+a page whose route is shell state; the shell lays views out, and only the
+focused view's route is in the address bar. No iframe and no second copy of
+the app: views are components of the one page, sharing one React tree, one
+service worker, one sign-in and one single-instance lock.
+
+### The view model
+
+- **A view** is `{id, route, history (its own stack, 70a's `stack.ts`),
+saved state by entry key, live | remembered}`. A tab (70e) is a view the
+  layout shows one at a time; a pane is a view the layout shows beside
+  others. One model serves both, so 70e builds it and 70g only adds
+  layouts.
+- **Routes in shell state, the focused one mirrored.** A link inside a view
+  moves that view only. The shell mirrors the focused view's route with
+  `history.replaceState(null, "", route)` (measured in 70a (e3): v2's link
+  moved v2 only, and the URL followed focus), and a push for a step the
+  browser's back should undo. Reload or resume opens the session record
+  (70c), not just the URL, so every view comes back.
+- **Live or remembered** (D1). The default stays "only the active tab
+  runs": a background tab is unmounted and remembered. A view shown in a
+  layout is live. Keeping a background tab mounted is allowed where it is
+  cheap (a view already rendered with no timers or polling), with React's
+  `<Activity mode="hidden">` (React 19.3 here): state kept, effects
+  cleaned up while hidden.
+- **Data** (D14, Roger: "Server render initially and then use endpoints
+  for live changes since the shell should be loaded at that point"):
+  - the first load of a URL is server-rendered as today: fast first paint,
+    and a reload or resume of the focused view;
+  - after that the shell is loaded, and every later view and every live
+    change comes from endpoints: opening another view or preset, switching
+    tabs, the live edit preview (the editor's unsaved draft rendered
+    client-side), adding across views, content freshness;
+  - each page splits into a **server loader** (used for the first render,
+    and behind the page's endpoint) and a **client view** that renders from
+    that data and takes its route from the view's context, not from
+    `useSearchParams` or `usePathname`. The same loader output reaches a
+    later view through the endpoint, so the first render and a later view
+    show the same thing.
+- **Views talking** (D13's Browse + build). A **view bus** in the shell:
+  "Add to plan" or "Add to list" on a recipe card, or a drag, sends
+  `{kind: "recipe", slug}` to the focused target of that kind (the open plan
+  view, the open shopping view) without navigating. With no such view
+  open, the action does what it does today. What exists:
+  - `AddRecipeToShopping` (35d, 50d) calls the `addToShoppingList` server
+    action, then `router.refresh()`; on the bus it posts to the open
+    shopping view, which writes through the same action (or
+    `POST /api/shopping`) and refetches its own data; no refresh of the
+    whole page. Writes go through the actions, called from JS ("Server
+    actions from a view"); reads through endpoints.
+  - The recipe page's `GroupPicker` (#362) calls `addRecipeToGroup`; the
+    plan view on the bus takes the slug and writes `group_add_item` through
+    `POST /api/group/<slug>/items`.
+  - 65j's select on `/search` (make or add to a group) is the multi-recipe
+    form of the same message: `{kind: "recipes", slugs}`.
+  - The bus is a small store in the shell (`useSyncExternalStore`), the
+    same one the 70a (e3) probe used for "send to v2".
+- **The live edit preview** (D13's Recipe + editor). The recipe view
+  renders from the **draft store** instead of the saved recipe while a
+  draft is open for it. The draft store is 70d's: **70d builds it shared
+  from the start** — keyed by recipe slug (or a new-recipe id), readable by
+  any view through a hook, written by the form (TanStack Form's values,
+  debounced), with the model-made marks carried on the draft so the preview
+  shows them marked until approved (every model-made change is marked and
+  approved before Save). Measured in 70a (e): a client view renders a draft
+  held in memory on every keystroke with no request; a server-rendered view
+  can only show it by sending the draft to the server.
+
+### Presets and layouts
+
+Sizes are for a landscape tablet (about 1280×800 CSS px, 10–11") and a
+desktop window (1440×900 and up). Below 900 px wide every preset falls back
+to one view at a time, with the others as tabs (the phone, D7).
+
+| Preset               | Views                                               | Tablet (1280×800)                                                                | Desktop (1440+)                               | Why each view earns its place                                                                                                                                            |
+| -------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Cooking**          | cook view · timers · next up (or the shopping list) | cook 2/3; timers and next up stacked in 1/3                                      | cook 1/2; timers 1/4; next up or the list 1/4 | The step is the job; timers must stay in sight whatever the cook view shows; "next up" (the plan's next dish) or the list is what you reach for while something simmers. |
+| **Planning**         | plan · search · recipe                              | plan 1/3 · search 1/3 · recipe 1/3 (recipe as a sheet over search below 1200 px) | the same three, recipe widest                 | Build the plan without losing the search results; check a recipe without leaving either.                                                                                 |
+| **Shopping**         | the shopping list · what's on hand                  | 1/2 · 1/2                                                                        | 1/2 · 1/2                                     | Ticking what you have off the list while looking at the pantry is one task.                                                                                              |
+| **Browse + build**   | search or a tag page · a plan or the shopping list  | 3/5 · 2/5                                                                        | 2/3 · 1/3                                     | Roger's: browse on one half, build on the other; "Add to plan / list" and a drag land in the other view (the bus).                                                       |
+| **Recipe + editor**  | the edit form · the recipe from the draft           | 1/2 · 1/2                                                                        | 1/2 · 1/2                                     | Roger's: the editor on one side, the recipe on the other, which is the edit preview (the draft store).                                                                   |
+| **One view** (phone) | any one; the others as tabs (D7's sheet)            | —                                                                                | —                                             | Under 900 px a second view is too narrow to read.                                                                                                                        |
+
+Layouts are a few fixed splits (1, 1|1, 2|1, 1|1|1, 2 over 1|1), with a
+drag handle between panes and a per-window choice saved in the session
+record. Presets are named layouts with their views' starting routes.
+
+### What 70g needs from 70b–70e
+
+- **70b:** one lock per window, held by the shell, not by a view; a view's
+  "open in new tab" goes through the bus to the shell.
+- **70c:** the session record holds N views per window (`{windows: {id:
+{layout, views: [{id, route, stack, focused}]}}}`), and the page-state
+  hook keys by view as well as by entry. Timers move to the shell in 70c
+  (D5 already needs them to outlive the cook view), so the Cooking
+  preset's timers view is a view of the shell's timers.
+- **70d:** the draft store shared and readable by other views (above).
+- **70e:** tabs are views; the strip shows a window's views, and a layout
+  shows several of them at once.
+
+## 70h — Kiosk mode
+
+**The ask** (D12): the app as a permanent fixture on a tablet in the
+kitchen, a one-stop recipe, cooking and shopping centre. A kiosk is a
+window in a preset that stays up for days.
+
+What the shell needs, and where it comes from:
+
+- **Display.** Fullscreen (`document.documentElement.requestFullscreen()`
+  on a tap, and `display: fullscreen` for a kiosk install); the screen kept
+  on (the recipe page's Keep screen on, 65h, moved to the shell: the Wake
+  Lock is released when the page is hidden and taken again when shown);
+  large touch targets (a kiosk density: 48 px targets, larger type); a dim
+  or idle mode after a quiet spell (a clock, the next timer, today's plan),
+  woken by a tap, never while a timer runs.
+- **Timers always in sight**, owned by the shell (from 70c), shown in a
+  rail every preset keeps; 69n's push alerts stay as the backstop.
+- **A kiosk lock.** In kiosk mode: no sign-out, no leaving the app (links
+  out open nothing, or a QR code to read on a phone), no delete, no edit
+  forms, no settings; leaving kiosk mode or changing its preset is behind a
+  PIN or a long-press with a PIN, set on the device. The lock is shell
+  state the views read (a `kiosk` flag in the view context), plus the same
+  checks server-side where it matters: a kiosk device signs in with a
+  **read token plus a shopping-and-plan scope**, not Roger's session, so
+  the server refuses a delete even if the UI is bypassed.
+- **Resume after a power cut or reboot.** The session record (70c) brings
+  back the preset, every view's route and state, and the timers with their
+  end times (a timer that ended while the power was off says so). The
+  tablet's own kiosk setting (Android's screen pinning, or launching the
+  installed app at boot) is the device's job; the checklist names it.
+- **Long-running health:**
+  - views idle for hours unmount and are remembered (D1); a kiosk's live
+    set is its preset's views;
+  - freshness through 67r's stamps: `GET /search/version` and the views'
+    own endpoints, polled while visible, so a recipe edited on the desktop
+    shows on the tablet without a reload;
+  - a new version applied only at an idle moment, every view's state kept
+    (the session record is written, the page reloads, the record is
+    read); 69b's update prompt is already held while timers run;
+  - a nightly safe reload at a quiet hour (no timers, no draft open, idle
+    for an hour), through the same path, so memory never creeps for weeks.
+- **Offline.** 69c's kept recipes and 69d's shopping outbox: a kiosk on a
+  flaky Wi-Fi keeps cooking and ticking, and says so in the rail.
+- **A long-lived session.** A kiosk's credential is a device token (47e's
+  "remember this device", or an API token with the kiosk scope above) that
+  lasts months. When it expires or is revoked, the kiosk keeps showing
+  what it has (read-only, offline copies), the rail says "Signed out —
+  ask Roger", and writes queue in the outbox until it is signed in again.
+
+What 70h needs from earlier phases: 70c's timers in the shell and N views in
+the record, 70e's views, 70g's presets and bus, 69c/69d offline, and a
+token scope that can tick the shopping list and the plan but can't delete
+(new server work, sized in 70h).
+
+## Challenges for Roger
+
+Roger: "Challenge me if anything gets in the way of that" (D14). None of
+these stops the model; each has a cost and a recommendation. Server
+actions are not here: Roger settled them (call them from JS; see "Server
+actions from a view"), and 70a proved it.
+
+1. **The recipe page's work is done on the server, and the live preview
+   needs it on the client.**
+   - _What:_ `RecipeView` is an async server component: it works out the
+     image (`sharp`, from the file on disk), "Show grams" and the
+     Nutrition panel on the server, the last "so the USDA seed never ships
+     to the browser" (58b; `common/components/View/index.tsx`, the
+     `nutritionBank` prop). A client view can't call it. For a saved
+     recipe that is fine: the view endpoint returns the worked-out parts.
+     For a draft (the live preview) the grams and nutrition depend on
+     lines being typed.
+   - _Evidence:_ 70a (e) on the recipe page: a client view renders a draft
+     held in memory on every keystroke with no request; the server
+     function renders `RecipeView` for a draft only by sending the draft
+     there, one round trip per change (times in item (e)). The seed is
+     136 KB, **29 KB gzipped** (`common/util/nutritionSeed.json`).
+   - _Cost:_ either the preview's grams and nutrition lag behind typing by
+     a debounced request, or the seed ships to the browser when a preview
+     opens.
+   - _Recommendation:_ the preview renders everything else from the draft
+     at once, and asks `POST /api/recipe/view-parts` for grams and the
+     nutrition panel, debounced (about 500 ms), marked "updating" until it
+     answers. Shipping the seed (29 KB gz, loaded only with the preview)
+     is the other choice: **Roger to choose**; it reverses 58b's "never
+     ships" for the editor only.
+
+2. **Shared components read the window's URL, so a view sees another
+   view's route.**
+   - _What:_ `Multiplier/Provider` (`useSearchParams().get("scale")`, 10
+     pages), `Choices` (`window.location`, `history`), the cook view,
+     `planState`, `HolidayMenu`, `ListSwitcher`, `useSearchURLSync`.
+   - _Evidence:_ 70a (e3): with v2 focused on `/test-shell/d`, v1's
+     `usePathname()` read `/test-shell/d`, not v1's own route.
+   - _Cost:_ the table's "Beyond `<Link>`" column: about 28 client files.
+   - _Recommendation:_ a `useViewLocation()` hook (the view's route and
+     its search params, and a `setSearch` that moves only the view) that
+     falls back to Next's hooks outside a view; move those files onto it
+     in 70g, page by page. Mechanical, but it touches each page.
+
+3. **Two copies of the same page share element ids.** _(Measured in 70a
+   (e): see the duplicate-id result there.)_ The recipe page uses fixed
+   ids for its jump links and headings (`INGREDIENTS_ID`, `NOTES_ID`,
+   `appears-in-heading`), so a recipe in two views (Planning, or Recipe +
+   editor) has duplicate ids: the jump links and `aria-labelledby` find
+   the first copy. _Recommendation:_ prefix ids by view (`useId` or a view
+   prefix in the context). S.
+
+4. **Route-bound server code** (`redirect` / `notFound` in pages and
+   routes: the recipe and group pages' `notFound`, `/tags` and
+   `/holidays`' alias redirects). In a loader behind an endpoint these
+   become `404` and `{redirect: "<slug>"}` answers, and the view follows
+   the redirect itself. Small and mechanical; no challenge to D14.
+
+Checked and **not** in the way:
+
+- **Auth in layouts.** The root layout reads the session only for the
+  header; the 41 pages that need a session call `auth()` themselves, and
+  the API routes check through `requireCurationContext` (a session or a
+  token). The endpoints a view uses already check what their page checks
+  (`GET /api/recipe/<slug>` and `GET /api/group/<slug>` are open as the
+  pages are; shopping needs a session or a read token).
+- **TanStack Query.** Its keys are data keys, not URLs (search, Make,
+  tags, bookmarks), and the client is one per window, so views share its
+  cache, which helps.
+- **The ⌘K palette** is the window's, not a view's; it opens a result in
+  the focused view through the bus.
+- **Bundle size:** not measured in 70a. Each view kind's client view
+  loads with `next/dynamic` when first opened, so the first load is
+  unchanged; 70g measures a preset's total.
 
 ## Risks
 
@@ -274,6 +867,15 @@ The installed-app probe ran locally as described above on 2026-12-19.
   browser does it for launches; for the context menu's new window the
   first window may stay behind other apps after the hand-off. Checklist
   step 3.
+- **Two routers in one window.** Next's router owns the window's URL and
+  the first view; the shell owns the views. An action's re-render and
+  `redirect` act on Next's ("Server actions from a view"), so view writes
+  call a no-redirect core and refresh other views by the bus, and the spec
+  keeps a test that a write in one view leaves the others where they were.
+- **The split is page by page.** Until a page has its loader + client
+  view, it opens in a view through the Server Function fallback (no
+  offline, a round trip per change); the presets wait for their pages'
+  splits.
 - **Android ignores `launch_handler`.** A shortcut or a share there
   navigates the single app task; the shell reads the URL on load and opens
   it as a tab. Checklist steps 7–8.
