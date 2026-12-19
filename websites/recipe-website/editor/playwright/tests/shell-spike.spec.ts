@@ -131,11 +131,17 @@ test.describe("70a: the app shell spike", () => {
     await openSpike(page, "/test-shell/a?spike=1&app=1");
     await expect.poll(async () => (await snapshot(page)).role).toBe("primary");
 
-    const second = await context.newPage();
-    const closed = second.waitForEvent("close");
-    /* It closes during its own load, so the goto may not see the end. */
-    await second.goto("/test-shell/c?spike=1&app=1").catch(() => {});
-    await closed;
+    /*
+     * The second window as a click would open it: no opener, one history
+     * entry. (A page Playwright makes itself, `context.newPage()`, is a
+     * DevTools target that ignores `window.close()`.)
+     */
+    const opened = context.waitForEvent("page");
+    await page.evaluate(() => {
+      window.open("/test-shell/c?spike=1&app=1", "_blank", "noopener");
+    });
+    const second = await opened;
+    await expect.poll(() => second.isClosed()).toBe(true);
 
     await onPage(page, "c", /\/test-shell\/c\?spike=1&app=1$/);
     const snap = await snapshot(page);
