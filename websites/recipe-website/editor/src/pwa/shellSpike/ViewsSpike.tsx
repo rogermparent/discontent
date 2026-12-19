@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
   useContext,
@@ -193,6 +193,9 @@ const START: SpikeView[] = [
 export function ViewsSpike() {
   const [views, setViews] = useState<SpikeView[]>(START);
   const [focused, setFocused] = useState("v1");
+  /* Item (c)'s router traps (vercel/next.js#103384, #103461): what Next's
+   * refresh does after the shell wrote the URL itself. */
+  const router = useRouter();
 
   const focus = (id: string) => {
     setFocused(id);
@@ -224,6 +227,20 @@ export function ViewsSpike() {
           }
         >
           Add a view
+        </button>
+        <button
+          type="button"
+          data-testid="router-refresh"
+          onClick={() => router.refresh()}
+        >
+          router.refresh()
+        </button>
+        <button
+          type="button"
+          data-testid="push-a"
+          onClick={() => history.pushState(null, "", "/test-shell/a")}
+        >
+          pushState /test-shell/a
         </button>
       </div>
       <div

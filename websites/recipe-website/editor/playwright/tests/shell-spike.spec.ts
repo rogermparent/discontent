@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { expectHydrated } from "../support/hydration";
 
@@ -477,5 +477,124 @@ test.describe("70a (e): the recipe page, server first, then views from endpoints
       `70a recipe views: the window's route rendered again after the action: ${renderedAfter !== renderedBefore}`,
     );
     console.log(`70a recipe views console: ${JSON.stringify(consoleProblems)}`);
+  });
+});
+
+/** Waits up to `ms` for a locator to be visible; says whether it was. */
+async function seen(locator: Locator, ms = 5000): Promise<boolean> {
+  try {
+    await locator.waitFor({ state: "visible", timeout: ms });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test.describe("70a (c): Next 16.4.6's router after the shell writes the URL", () => {
+  test("vercel/next.js#103384's shape: the shell mirrors a view's route, then something calls router.refresh()", async ({
+    page,
+  }) => {
+    await page.goto("/test-shell/views");
+    await expectHydrated(page.getByTestId("router-refresh"));
+    const v2 = page.getByTestId("view-v2");
+    await v2.getByTestId("view-link-d").click();
+    await expect(v2).toHaveAttribute("data-route", "/test-shell/d");
+    await expect(page).toHaveURL(/\/test-shell\/d$/);
+
+    await page.getByTestId("router-refresh").click();
+    /* Next renders the URL it now has: page d, in place of the views? */
+    const replaced = await seen(page.getByTestId("shell-page"));
+    const outcome = {
+      viewsPageReplaced: replaced,
+      shown: replaced
+        ? await page.getByTestId("shell-page").textContent()
+        : "views",
+      url: page.url(),
+    };
+    console.log(`70a router trap #103384: ${JSON.stringify(outcome)}`);
+    test.info().annotations.push({
+      type: "70a-103384",
+      description: JSON.stringify(outcome),
+    });
+  });
+
+  test("vercel/next.js#103461: pushState, router.refresh(), then Back", async ({
+    page,
+  }) => {
+    await page.goto("/test-shell/views");
+    await expectHydrated(page.getByTestId("push-a"));
+    await page.getByTestId("push-a").click();
+    await expect(page).toHaveURL(/\/test-shell\/a$/);
+    const shallow = await seen(
+      page.getByRole("heading", { name: "Shell spike: views" }),
+      1000,
+    );
+    await page.getByTestId("router-refresh").click();
+    const refreshedToA = await seen(
+      page.getByTestId("shell-page").filter({ hasText: "page a" }),
+    );
+    await page.goBack();
+    await expect(page).toHaveURL(/\/test-shell\/views$/);
+    const backRendered = await seen(
+      page.getByRole("heading", { name: "Shell spike: views" }),
+      8000,
+    );
+    const outcome = { shallow, refreshedToA, backRendered };
+    console.log(`70a router trap #103461: ${JSON.stringify(outcome)}`);
+    test.info().annotations.push({
+      type: "70a-103461",
+      description: JSON.stringify(outcome),
+    });
+  });
+});
+
+test.describe("70a (e): hidden views with <Activity>", () => {
+  test("the memory and DOM of five hidden copies of the recipe page", async ({
+    page,
+    resetData,
+  }) => {
+    await resetData("three-recipes-groups");
+    await page.goto("/test-shell/recipe?slug=first-recipe");
+    await expectHydrated(page.getByTestId("hide-copies"));
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Performance.enable");
+    const measure = async () => {
+      await cdp.send("HeapProfiler.collectGarbage");
+      const { metrics } = await cdp.send("Performance.getMetrics");
+      const get = (name: string) =>
+        metrics.find((metric) => metric.name === name)?.value ?? -1;
+      return { heap: get("JSHeapUsedSize"), nodes: get("Nodes") };
+    };
+    const before = await measure();
+    await page.getByTestId("hide-copies").click();
+    await expect(page.getByTestId("hidden-count")).toHaveAttribute(
+      "data-count",
+      "5",
+    );
+    /* Hidden: in the DOM, not shown. */
+    const hiddenH1 = page.getByTestId("hidden-count").locator("h1").first();
+    await expect(hiddenH1).toBeAttached();
+    await expect(hiddenH1).toBeHidden();
+    const withHidden = await measure();
+    await page.getByTestId("drop-copies").click();
+    await expect(page.getByTestId("hidden-count")).toHaveAttribute(
+      "data-count",
+      "0",
+    );
+    const after = await measure();
+    const outcome = {
+      perHiddenView: {
+        heapKB: Math.round((withHidden.heap - before.heap) / 5 / 1024),
+        nodes: Math.round((withHidden.nodes - before.nodes) / 5),
+      },
+      before,
+      withHidden,
+      afterDrop: after,
+    };
+    console.log(`70a hidden views: ${JSON.stringify(outcome)}`);
+    test.info().annotations.push({
+      type: "70a-activity",
+      description: JSON.stringify(outcome),
+    });
   });
 });

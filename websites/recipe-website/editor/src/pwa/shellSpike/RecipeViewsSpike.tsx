@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Activity, useEffect, useState, type ReactNode } from "react";
 import type { Recipe } from "recipe-website-common/controller/types";
 import { addRecipeToGroup } from "recipe-editor/controller/actions/groups";
 import { renderRecipeView } from "./viewActions";
@@ -129,6 +129,8 @@ export function RecipeViewsSpike({
   const [dupes, setDupes] = useState<string[] | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
   const [added, setAdded] = useState<string | null>(null);
+  /* Hidden copies, for the memory per hidden view (`<Activity>`). */
+  const [hidden, setHidden] = useState<ReactNode[]>([]);
 
   const time = (what: string, start: number) =>
     requestAnimationFrame(() =>
@@ -204,6 +206,27 @@ export function RecipeViewsSpike({
         </button>
         <button
           type="button"
+          data-testid="hide-copies"
+          onClick={async () => {
+            const copies: ReactNode[] = [];
+            /* One at a time: actions are dispatched in turn anyway. */
+            for (let i = 0; i < 5; i++) {
+              copies.push(await renderRecipeView(slug));
+            }
+            setHidden(copies);
+          }}
+        >
+          Keep 5 hidden copies
+        </button>
+        <button
+          type="button"
+          data-testid="drop-copies"
+          onClick={() => setHidden([])}
+        >
+          Drop the hidden copies
+        </button>
+        <button
+          type="button"
           data-testid="open-plan"
           onClick={() => setPlanOpen(true)}
         >
@@ -252,6 +275,13 @@ export function RecipeViewsSpike({
           ) : null}
           {added ? <p data-testid="added">{added}</p> : null}
           {planOpen ? <PlanView group={group} /> : null}
+          <div data-testid="hidden-count" data-count={hidden.length}>
+            {hidden.map((copy, i) => (
+              <Activity key={i} mode="hidden">
+                {copy}
+              </Activity>
+            ))}
+          </div>
         </section>
       </div>
       <pre data-testid="recipe-views-status" className="text-xs">
