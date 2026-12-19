@@ -1,3 +1,36 @@
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+
+/*
+ * 64b: this build's stamp — `RECIPE_EDITOR_BUILD_STAMP` when the build sets
+ * one, else the code's commit, the time of the build to the second and a random
+ * suffix, e.g. "2c6bbb62 2026-12-19 09:20:31Z 4f1a" (the export's rule,
+ * 66d). Inlined as `NEXT_PUBLIC_BUILD_STAMP`: the service worker is
+ * registered with it, so each build reaches an installed app as an update.
+ * Kept in `RECIPE_EDITOR_BUILD_STAMP` once made, so every worker of one
+ * build (Next loads this config more than once) agrees. Not the export's
+ * `RECIPE_BUILD_STAMP`: `next start` loads this file too, and the Export
+ * page's build of the reader site inherits the editor's environment — one
+ * name for both would give every export build the editor's stamp.
+ */
+function buildStamp() {
+  if (process.env.RECIPE_EDITOR_BUILD_STAMP)
+    return process.env.RECIPE_EDITOR_BUILD_STAMP;
+  let commit = "unknown";
+  try {
+    commit = execFileSync("git", ["rev-parse", "--short=8", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    /* No git (a build from a tarball, the Pi image): the time alone. */
+  }
+  const at = new Date().toISOString().slice(0, 19).replace("T", " ");
+  return `${commit} ${at}Z ${randomBytes(2).toString("hex")}`;
+}
+
+process.env.RECIPE_EDITOR_BUILD_STAMP ??= buildStamp();
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // No AGENTS.md: since Next 16.4 `next dev` writes one into the app when it
@@ -18,6 +51,20 @@ const nextConfig = {
     // Which app a shared client module is in (U6: the browser list's
     // one-time migration defers in the editor, where the saved list lives).
     NEXT_PUBLIC_RECIPE_APP: "editor",
+    NEXT_PUBLIC_BUILD_STAMP: process.env.RECIPE_EDITOR_BUILD_STAMP,
+  },
+  /*
+   * 64b: what must reach an installed app fresh. The worker's scripts are
+   * checked byte for byte on every update check, never from the HTTP cache.
+   * Pages and the manifest are dynamic (`no-store` already) and
+   * `/_next/static/` is hashed and `immutable`.
+   */
+  async headers() {
+    const noCache = [{ key: "Cache-Control", value: "no-cache, max-age=0" }];
+    return [
+      { source: "/sw.js", headers: noCache },
+      { source: "/sw-routes.js", headers: noCache },
+    ];
   },
   // lmdb is a native module read at runtime; it is not in Next's default
   // external list, so it would otherwise be bundled into the server graph.

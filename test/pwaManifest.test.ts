@@ -96,6 +96,28 @@ describe("manifest", () => {
       );
     }
   });
+
+  /* 69b: Chrome on Android shows the first three (one may be its own Site
+   * settings), so the everyday one leads: the shopping list. */
+  it("lists the shortcuts by everyday use: the shopping list first", async () => {
+    const { shortcuts = [] } = await manifest();
+    expect(shortcuts.map(({ name, url }) => [name, url])).toEqual([
+      ["Shopping list", "/shopping"],
+      ["Curator", "/curator"],
+      ["Import a recipe", "/new-recipe"],
+    ]);
+    for (const shortcut of shortcuts) {
+      expect(
+        (shortcut.icons ?? []).map((i) => `${i.sizes} ${i.purpose}`),
+        shortcut.name,
+      ).toEqual(["96x96 any", "96x96 maskable"]);
+      for (const icon of shortcut.icons ?? []) {
+        const png = readFileSync(path.join(EDITOR, "public", icon.src));
+        expect(png.subarray(1, 4).toString(), icon.src).toBe("PNG");
+        expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`).toBe("96x96");
+      }
+    }
+  });
 });
 
 /*

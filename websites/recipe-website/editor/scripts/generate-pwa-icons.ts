@@ -16,7 +16,8 @@
  * - `public/icons/shortcut-<name>-96.png` and `…-maskable-96.png` (65f) —
  *   the manifest's app shortcuts (a long press on the installed icon): the
  *   same tile with the destination's own glyph instead of the mark, lucide's
- *   as the editor draws it (`Bot` for the curator, `Link` for an import).
+ *   as the editor draws it (`Bot` for the curator, `Link` for an import,
+ *   and since 69b `ShoppingCart` for the shopping list).
  *
  * Next links the three under `src/app/` from every page by file convention;
  * the manifest (`src/app/manifest.ts`) names the three under `public/icons/`.
@@ -59,11 +60,13 @@ const MARK_PATHS = `<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8
 /**
  * 65f: the app shortcuts' glyphs, lucide's 24-unit stroke icons as
  * `lucide-react` draws them in the editor — the masthead's curator link and
- * ⌘K's Curator row (`Bot`), and an import from a link (`Link`). Each one's
- * ink stays inside x 2–22, y 2–22, so the maskable layout keeps it within
- * the safe zone as it does the mark.
+ * ⌘K's Curator row (`Bot`), an import from a link (`Link`), and (69b) the
+ * site nav's Shopping (`ShoppingCart`). Each one's ink stays inside x 2–22,
+ * y 2–22 (the cart's handle and wheels reach 23 with their stroke), so the
+ * maskable layout keeps it well within the safe zone as it does the mark.
  */
 export const SHORTCUT_GLYPHS = {
+  shopping: `<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>`,
   curator: `<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>`,
   import: `<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>`,
 } as const;

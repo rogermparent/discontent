@@ -209,6 +209,14 @@ export default defineConfig({
     screenshot: "only-on-failure",
     video: "retain-on-failure",
     actionTimeout: 10_000,
+    /*
+     * 64b: no service worker unless a spec asks for one
+     * (`test.use({ serviceWorkers: "allow" })`, `pwa-offline.spec`). Under
+     * TEST_MODE a production build registers the editor's worker on
+     * loopback; `page.route` does not see a request the worker answers, and
+     * every spec before 64b was written without one.
+     */
+    serviceWorkers: "block",
   },
   projects: [
     {

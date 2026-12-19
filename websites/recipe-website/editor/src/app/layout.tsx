@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import "./globals.css";
@@ -16,6 +17,7 @@ import { PaletteAuthItem } from "./PaletteAuthItem";
 import { themeColorMeta } from "@/pwa/themeColor";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 import { AppBadge } from "@/pwa/AppBadge";
+import { ServiceWorker } from "@/pwa/ServiceWorker";
 
 const { title, description } = getSiteConfig();
 
@@ -87,6 +89,26 @@ export default async function RootLayout({
         <AskBanner />
       </Suspense>
       {children}
+      {/* 64b: the service worker (the HTTPS origin; loopback under
+          TEST_MODE), "New version — Reload", and kept copies cleared when
+          the session changes: a hash of the user's id, never the id. */}
+      {/* `useSearchParams` (a kept `/shopping?list=…`) wants a boundary. */}
+      <Suspense fallback={null}>
+        <ServiceWorker
+          session={
+            session
+              ? {
+                  key: createHash("sha256")
+                    .update(session.user.id)
+                    .digest("hex")
+                    .slice(0, 16),
+                  until: session.session.expiresAt.getTime(),
+                }
+              : null
+          }
+          allowLoopback={!!process.env.TEST_MODE}
+        />
+      </Suspense>
     </AppLayout>
   );
 }

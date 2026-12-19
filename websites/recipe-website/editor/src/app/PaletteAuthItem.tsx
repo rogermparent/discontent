@@ -3,6 +3,7 @@
 import { LogIn, LogOut } from "lucide-react";
 import { CommandItem } from "@discontent/component-library/components/ui/command";
 import { useCommandPalette } from "recipe-website-common/components/CommandPalette";
+import { prepareSignOut } from "@/pwa/offlineSession";
 import { signOutAction, startSignInAction } from "./authActions";
 
 /**
@@ -25,7 +26,8 @@ export function PaletteAuthItem({ isOwner }: { isOwner: boolean }) {
         keywords={["log out", "logout"]}
         onSelect={() => {
           closePalette();
-          void signOutAction();
+          /* 64b (D8): the device's kept copies go before the session. */
+          void prepareSignOut().then(() => signOutAction());
         }}
       >
         <LogOut className="size-4 shrink-0 text-muted-foreground" />
