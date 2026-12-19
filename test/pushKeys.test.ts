@@ -24,7 +24,7 @@ let dir: string;
 let n = 0;
 const generate = () => {
   n += 1;
-  return { publicKey: `PUBLIC${n}`, privateKey: `PRIVATE${n}` };
+  return { publicKey: `PUBLIC${n}`, privateKey: `SECRETVALUE${n}` };
 };
 
 beforeEach(() => {
@@ -50,14 +50,15 @@ describe("push-keys", () => {
         "CONTENT_DIRECTORY=/x",
         "# Push notifications (69n): pnpm recipes push-keys",
         `RECIPE_PUSH_VAPID_PUBLIC_KEY=PUBLIC${n}`,
-        `RECIPE_PUSH_VAPID_PRIVATE_KEY=PRIVATE${n}`,
+        `RECIPE_PUSH_VAPID_PRIVATE_KEY=SECRETVALUE${n}`,
         "RECIPE_PUSH_SUBJECT=mailto:cook@example.com",
         "",
       ].join("\n"),
     );
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(JSON.stringify(result)).not.toContain("PRIVATE");
-    expect(pushKeysCommand.format(result)).not.toContain("PRIVATE");
+    /* The variable's name is said; its value never. */
+    expect(JSON.stringify(result)).not.toContain("SECRETVALUE");
+    expect(pushKeysCommand.format(result)).not.toContain("SECRETVALUE");
     expect(pushKeysCommand.format(result)).toContain(`PUBLIC${n}`);
   });
 
