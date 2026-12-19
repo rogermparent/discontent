@@ -12,8 +12,8 @@
   "dependencies": {
     "@discontent/component-library": "^1.0.0",
     "bcrypt": "^6.0.0",
-    "better-auth": "1.7.13",
-    "lmdb": "^3.5.7"
+    "better-auth": "1.7.31",
+    "lmdb": "^3.5.12"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
