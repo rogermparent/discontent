@@ -129,27 +129,47 @@ RUN set -eu; \
 # mount, so every git-annex call failed (found after the 28e deploy). The
 # patch writes them only when ~/.ssh is writable.
 #
-# Upstream publishes only `current/`, so the version and each architecture's
-# checksum are pinned here (the sha256 is the key in the tarball's `.info`
-# file). A new upstream release makes this download fail its check rather than
-# change silently: update the architecture's version and sha256 ARGs from
+# Upstream's web directory has only `current/`, which is replaced in place on
+# each release (2026-12-19 it broke a deploy). But downloads.kitenet.net is a
+# git-annex repository whose `archive.org` special remote is the archive.org
+# item `git-annex-builds`, and every build lands there under its annex key,
+# `SHA256E-s<size>--<sha256>.tar.gz`: a content-addressed name, so the pinned
+# build stays downloadable after upstream moves on. That is the first source;
+# `current/` is the fallback (for an archive.org outage), and both go through
+# the same sha256 check. To move to a newer build, read
 # https://downloads.kitenet.net/git-annex/linux/current/git-annex-standalone-<arch>.tar.gz.info
-# (its 4th line is the version). The two builds release on their own days, so
-# each has its own version (2026-11-24: arm64 10.20261026, amd64 10.20261113).
-ARG GIT_ANNEX_VERSION_ARM64=10.20261026
-ARG GIT_ANNEX_SHA256_ARM64=58cdefa991f92747ebd7faf6a8df5213e40b344c093ee778fd0d2566176bf644
-ARG GIT_ANNEX_VERSION_AMD64=10.20261113
-ARG GIT_ANNEX_SHA256_AMD64=b37f65297c47901a1121e93f9481f5bb152daab92eb0d61601d0812a527e7023
+# (its 3rd line is the key, its 4th the version) into the architecture's
+# version, size and sha256 ARGs; deploy-pi.md has the steps.
+ARG GIT_ANNEX_VERSION_ARM64=10.20261215
+ARG GIT_ANNEX_SIZE_ARM64=65591091
+ARG GIT_ANNEX_SHA256_ARM64=0e2d19967a1500395c9be61de6f78593d4f65b787fc0c5cd195925faa3002417
+ARG GIT_ANNEX_VERSION_AMD64=10.20261215
+ARG GIT_ANNEX_SIZE_AMD64=66266630
+ARG GIT_ANNEX_SHA256_AMD64=b0382d853b98fbc0fcba85223ba9725ea1b43a1f8658856b8ce83b82d3b34e7d
 RUN set -eu; \
     case "$TARGETARCH" in \
-      arm64) sum="$GIT_ANNEX_SHA256_ARM64"; version="$GIT_ANNEX_VERSION_ARM64" ;; \
-      amd64) sum="$GIT_ANNEX_SHA256_AMD64"; version="$GIT_ANNEX_VERSION_AMD64" ;; \
+      arm64) sum="$GIT_ANNEX_SHA256_ARM64"; size="$GIT_ANNEX_SIZE_ARM64"; version="$GIT_ANNEX_VERSION_ARM64" ;; \
+      amd64) sum="$GIT_ANNEX_SHA256_AMD64"; size="$GIT_ANNEX_SIZE_AMD64"; version="$GIT_ANNEX_VERSION_AMD64" ;; \
       *) echo "no git-annex build for $TARGETARCH" >&2; exit 1 ;; \
     esac; \
     asset="git-annex-standalone-${TARGETARCH}.tar.gz"; \
+    key="SHA256E-s${size}--${sum}.tar.gz"; \
     cd /tmp; \
-    curl -fsSLo "$asset" "https://downloads.kitenet.net/git-annex/linux/current/$asset"; \
-    echo "$sum  $asset" | sha256sum -c -; \
+    fetched=; \
+    for url in "https://archive.org/download/git-annex-builds/$key" \
+               "https://downloads.kitenet.net/git-annex/linux/current/$asset"; do \
+      rm -f "$asset"; \
+      if curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 -o "$asset" "$url" \
+         && echo "$sum  $asset" | sha256sum -c --quiet -; then \
+        fetched="$url"; break; \
+      fi; \
+      echo "git-annex $version ($key) not fetched from $url" >&2; \
+    done; \
+    if [ -z "$fetched" ]; then \
+      echo "git-annex $version for $TARGETARCH: no source had $key. If archive.org is down, retry later; otherwise check GIT_ANNEX_VERSION_*, GIT_ANNEX_SIZE_* and GIT_ANNEX_SHA256_* against current/'s .info (see deploy-pi.md)" >&2; \
+      exit 1; \
+    fi; \
+    echo "git-annex $version from $fetched"; \
     mkdir -p /out; \
     tar -C /out -xzf "$asset"; \
     test -x /out/git-annex.linux/git-annex; \
