@@ -316,6 +316,20 @@ export function ensureShell(navigate: Navigate): void {
   }
 
   /* (c) The tab's own stack, following Next's history writes. */
+  /*
+   * The scroll as the reader left it: the last `scroll` event's, not
+   * `window.scrollY` at the navigate event. Next may already have swapped
+   * the page's DOM when it calls pushState, and a shorter page clamps
+   * `scrollY` synchronously; the clamp's own scroll event comes later.
+   */
+  let lastScroll = window.scrollY;
+  window.addEventListener(
+    "scroll",
+    () => {
+      lastScroll = window.scrollY;
+    },
+    { passive: true },
+  );
   const nav = navigationApi();
   if (nav) {
     nav.addEventListener("navigate", (event) => {
@@ -327,7 +341,7 @@ export function ensureShell(navigate: Navigate): void {
       if (event.navigationType === "replace") return;
       update(s, (snap) => ({
         ...snap,
-        stack: patchCurrent(snap.stack, { scrollY: window.scrollY }),
+        stack: patchCurrent(snap.stack, { scrollY: lastScroll }),
       }));
     });
     nav.addEventListener("currententrychange", (event) => {
