@@ -819,7 +819,7 @@ describe("the case file's case q", () => {
     const q2 = cases.find((each) => each.id === "q2");
     expect(q).toMatchObject({
       kind: "change",
-      ask: "take the pernil off my Christmas plan",
+      ask: "take the pernil off my Christmas Baking plan",
       tool: "group_remove_item",
       none: true,
       forbid: ["group_create", "group_set_items", "group_add_item"],
