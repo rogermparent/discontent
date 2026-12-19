@@ -224,6 +224,7 @@ describe("requestsFor: adds first, then one PATCH per list", () => {
     expect(main.sent.get(outboxKey("main", "milk"))).toEqual({
       rev: 2,
       tick: false,
+      need: true,
     });
     expect(other.list).toBe("01list");
     expect(patchBody(other)).toEqual({ uncheck: ["eggs"] });
