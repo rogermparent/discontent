@@ -119,18 +119,30 @@ function MissingBookmark({
  * (saved while offline, past the limit, or not fetched yet) — muted and
  * unlinked, since its page would only be the offline page.
  */
-function NotKeptBookmark({ recipe }: { recipe: BookmarkSnapshot }) {
+function NotKeptBookmark({
+  recipe,
+  checking,
+}: {
+  recipe: BookmarkSnapshot;
+  /** Not known yet whether it is kept: neutral, no note. */
+  checking?: boolean;
+}) {
   return (
-    <RecipeCard testId="bookmark-not-kept" className="flex flex-col">
+    <RecipeCard
+      testId={checking ? "bookmark-checking" : "bookmark-not-kept"}
+      className="flex flex-col"
+    >
       <div className="opacity-60">
         <RecipeCardImageContainer>
           <RecipeCardPlaceholder name={recipe.name} />
         </RecipeCardImageContainer>
         <RecipeCardName>{recipe.name}</RecipeCardName>
       </div>
-      <p className="mx-2 mb-2 text-xs text-muted-foreground">
-        Not kept on this device
-      </p>
+      {checking ? null : (
+        <p className="mx-2 mb-2 text-xs text-muted-foreground">
+          Not kept on this device
+        </p>
+      )}
     </RecipeCard>
   );
 }
@@ -150,12 +162,13 @@ export default function BookmarksPage() {
 /**
  * The page itself. `offlineKept` (64c, the editor's worker): the slugs this
  * device can open offline, given only while the editor is out of reach —
- * then only those are linked, and the rest say they were not kept.
+ * then only those are linked, and the rest say they were not kept; `null`
+ * while that is being asked (no card links yet).
  */
 export function SavedRecipesPage({
   offlineKept,
 }: {
-  offlineKept?: ReadonlySet<string>;
+  offlineKept?: ReadonlySet<string> | null;
 }) {
   const [{ rows }, { removeBookmark }] = useBookmarks();
   const checked = useCorpusChecked();
@@ -226,7 +239,9 @@ export function SavedRecipesPage({
                 const row = rowsBySlug.get(recipe.slug);
                 return (
                   <li key={recipe.slug} data-bookmark-slug={recipe.slug}>
-                    {offlineKept && !offlineKept.has(recipe.slug) ? (
+                    {offlineKept === null ? (
+                      <NotKeptBookmark recipe={recipe} checking />
+                    ) : offlineKept && !offlineKept.has(recipe.slug) ? (
                       <NotKeptBookmark recipe={recipe} />
                     ) : marking && row?.state === "missing" ? (
                       <MissingBookmark

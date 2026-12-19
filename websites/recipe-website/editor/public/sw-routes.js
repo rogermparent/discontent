@@ -138,20 +138,24 @@
 
   /** The width a device needs when it does not say (a phone held upright). */
   const DEFAULT_NEED = 1080;
+  /** The widest size kept: 2048 px covers a 3× phone upright. */
+  const PHOTO_MAX = 2048;
 
   /**
-   * Which sizes of a photo to keep for a device that needs `needs` pixels
-   * across (the page sends its screen's short and long side times its pixel
-   * ratio: upright and sideways). For each, the smallest size that covers
-   * it, else the largest there is — the one the browser picks from the
-   * `srcset` at `sizes="100vw"`. Never every size: a 3840 px copy of each
-   * photo is no phone's.
+   * Which size of a photo to keep for a device that needs `needs` pixels
+   * across (the page sends its screen's short side times its pixel ratio:
+   * the photo's width upright). For each, the smallest size that covers it,
+   * else the largest — the one the browser picks from the `srcset` at
+   * `sizes="100vw"` — never one wider than PHOTO_MAX. Turned sideways, the
+   * browser asks for a larger size, and `nearestPhoto` answers with this.
    */
   function pickPhotos(candidates, needs) {
-    const sized = candidates
+    const all = candidates
       .filter((candidate) => candidate.width > 0)
       .sort((a, b) => a.width - b.width);
-    if (sized.length === 0) return candidates.slice(0, 1).map((c) => c.path);
+    if (all.length === 0) return candidates.slice(0, 1).map((c) => c.path);
+    const capped = all.filter((candidate) => candidate.width <= PHOTO_MAX);
+    const sized = capped.length > 0 ? capped : all.slice(0, 1);
     const wanted = (Array.isArray(needs) ? needs : []).filter(
       (need) => typeof need === "number" && need > 0 && need < 100000,
     );

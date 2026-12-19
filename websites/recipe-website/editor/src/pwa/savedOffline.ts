@@ -5,10 +5,15 @@
  * saved set is `SavedOffline.tsx`.
  */
 
-/** A saved recipe as the worker hears of it: its slug, and its date (68b). */
+/**
+ * A saved recipe as the worker hears of it: its slug, its date, and
+ * whether another recipe had that date (68b: a rename is followed, and the
+ * copy moved, only from `dateShared: false`).
+ */
 export interface SavedRecipe {
   slug: string;
   date?: number;
+  dateShared?: boolean;
 }
 
 /**
@@ -30,11 +35,17 @@ export function savedRecipesOf(raw: string | null): SavedRecipe[] {
   const rows: { recipe: SavedRecipe; savedAt: number; at: number }[] = [];
   parsed.forEach((entry: unknown, at) => {
     if (!entry || typeof entry !== "object") return;
-    const { slug, date, savedAt } = entry as Record<string, unknown>;
+    const { slug, date, savedAt, dateShared } = entry as Record<
+      string,
+      unknown
+    >;
     if (typeof slug !== "string" || !slug || seen.has(slug)) return;
     seen.add(slug);
+    const recipe: SavedRecipe = { slug };
+    if (typeof date === "number") recipe.date = date;
+    if (typeof dateShared === "boolean") recipe.dateShared = dateShared;
     rows.push({
-      recipe: typeof date === "number" ? { slug, date } : { slug },
+      recipe,
       savedAt: typeof savedAt === "number" ? savedAt : 0,
       at,
     });
@@ -44,19 +55,19 @@ export function savedRecipesOf(raw: string | null): SavedRecipe[] {
 }
 
 /**
- * How many pixels across this device needs a full-width photo to be:
- * upright and sideways (the screen's short and long side times its pixel
- * ratio). The worker keeps the photo's sizes that cover these.
+ * How many pixels across this device needs a full-width photo to be,
+ * upright: the screen's short side times its pixel ratio. The worker keeps
+ * the one size that covers it (at most 2048 px); sideways, the nearest kept
+ * size stands in.
  */
 export function photoNeeds(
   screen: { width: number; height: number },
   pixelRatio: number,
 ): number[] {
   const ratio = pixelRatio > 0 ? pixelRatio : 1;
-  const sides = [screen.width, screen.height]
-    .filter((side) => side > 0)
-    .map((side) => Math.round(side * ratio));
-  return [...new Set(sides)].sort((a, b) => a - b);
+  const sides = [screen.width, screen.height].filter((side) => side > 0);
+  if (sides.length === 0) return [];
+  return [Math.round(Math.min(...sides) * ratio)];
 }
 
 /** Where the answer to `navigator.storage.persist()` is recorded. */

@@ -6,6 +6,7 @@ import { XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { BUILD_STAMP } from "./build";
 import { markKeptCopy } from "./offlineState";
+import { editorReachable } from "./editorReachable";
 import {
   SESSION_KEY,
   ask,
@@ -163,11 +164,16 @@ export function ServiceWorker({
     });
   }, [address, pathname]);
 
-  /* Back online: the notice no longer says what is true. */
+  /* Back online, and the editor answers: the notice no longer says what
+   * is true, and the controls may write again. (`online` alone is any
+   * network: on mobile data the LAN address is still out of reach.) */
   useEffect(() => {
     const onOnline = () => {
-      setKeptAt(undefined);
-      markKeptCopy(false);
+      void editorReachable().then((reachable) => {
+        if (!reachable) return;
+        setKeptAt(undefined);
+        markKeptCopy(false);
+      });
     };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);

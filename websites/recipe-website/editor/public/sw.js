@@ -434,23 +434,100 @@ async function cacheFirst(event) {
 
 // --- 64c (69c): saved recipes ------------------------------------------------
 /*
- * The page sends the recipes this browser has saved ("saved", newest saved
- * first: `recipe_bookmarks`) on each load, on each save or unsave, when a
- * worker takes over and when the device comes back online. Each one's page
- * and its photo — the sizes this device uses (`pickPhotos`) — are kept in
- * `saved-v1`, whatever the visited-page limit, and `/bookmarks` with them
- * while anything is saved. A copy is fetched again when it is a day old or
- * from another build, and on any visit (`refreshSaved`). An unsaved
- * recipe's copy is dropped at once; a renamed one's (68b: the same date
- * under a new slug) once the new slug's copy is kept. Only the newest
- * SAVED_LIMIT are kept. Everything here follows the pages' rules: an owner
- * session only, each copy stamped with its end, fenced by the generation,
- * and deleted by a purge.
+ * The page sends the recipes this browser has saved ("saved": `{slug, date,
+ * dateShared}`, newest saved first) on each load, on each save or unsave,
+ * when the worker hears the session and when the device comes back online.
+ * Each one's page and its photo (the size this device shows upright,
+ * `pickPhotos`) are kept in `saved-v1`, whatever the visited-page limit,
+ * and `/bookmarks` with them while anything is saved. Only the newest
+ * SAVED_LIMIT are kept.
+ *
+ * - Every write here runs in one queue (`savedTask`): a sync, a visit's
+ *   refresh. A newer saved set supersedes the run in progress (its fetches
+ *   are aborted, it puts nothing more) and runs next, so an unsave never
+ *   waits on a stalled fetch.
+ * - Background fetches give up after FETCH_TIMEOUT_MS (an unreachable LAN
+ *   address hangs until TCP gives up), and a sync stops fetching at the
+ *   first that fails: the rest wait for the next sync. At most
+ *   SAVED_FETCHES pages are fetched per sync.
+ * - A copy is fetched again when it is a day old (give or take, so they
+ *   don't all go at once) or from another build; then its photos are
+ *   revalidated too. A visit refreshes it (`refreshSaved`). A 404 drops it.
+ * - An unsaved recipe's copy is dropped at once. A followed rename (68b: a
+ *   new slug with the old one's date, which no other recipe shares) moves
+ *   the copy to the new slug, to be fetched again when reachable.
+ * - Everything follows the pages' rules: an owner session only; pages and
+ *   photos stamped with the session's end; every put fenced by the
+ *   generation; deleted by a purge. A record (with its photo list) is
+ *   written before its photos are fetched, and a photo goes when no record
+ *   names it (`sweepPhotos`).
  */
 const SAVED_META = "/__saved__";
 const BOOKMARKS_PATH = "/bookmarks";
 const SAVED_LIMIT = 100;
 const SAVED_FRESH_MS = 24 * 60 * 60 * 1000;
+/** Up to a tenth of a day earlier: refreshes spread out. */
+const SAVED_JITTER_MS = SAVED_FRESH_MS / 10;
+/** Pages fetched per sync at most; the rest wait for the next sync. */
+const SAVED_FETCHES = 20;
+/** A background fetch that has not finished by then has failed. */
+const FETCH_TIMEOUT_MS = 15 * 1000;
+/** Slugs as the editor makes them. */
+const SLUG = /^[a-z0-9][a-z0-9-]*$/;
+
+/** Bumped by each saved set: a run of an older one stops. */
+let savedEpoch = 0;
+/** Aborts the fetches of the saved task running now. */
+let savedAbort = null;
+let savedChain = Promise.resolve();
+
+/** Run `task` after every saved-recipe task before it. */
+function savedTask(task) {
+  const run = savedChain.then(task);
+  savedChain = run.catch(() => undefined);
+  return run;
+}
+
+/** A task's run: its epoch, its abort signal, what it has fetched. */
+function startRun() {
+  const controller = new AbortController();
+  savedAbort = controller;
+  return {
+    epoch: savedEpoch,
+    signal: controller.signal,
+    fetches: 0,
+    unreachable: false,
+  };
+}
+
+/** Whether `run` must stop: a purge, or a newer saved set. */
+function stale(run, gen) {
+  return gen !== generation || run.epoch !== savedEpoch;
+}
+
+/**
+ * `fetch`, then `read` the response, given up together after
+ * FETCH_TIMEOUT_MS or when `signal` aborts (both throw).
+ */
+async function fetchWithin(input, init, signal, read) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", onAbort);
+  }
+  try {
+    const response = await fetch(input, {
+      ...init,
+      signal: controller.signal,
+    });
+    return { response, body: await read(response) };
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", onAbort);
+  }
+}
 
 function recipePath(slug) {
   return new URL("/recipe/" + encodeURIComponent(slug), self.location.origin)
@@ -461,6 +538,11 @@ function isSavedPath(path) {
   return path === BOOKMARKS_PATH || /^\/recipe\/[^/]+$/.test(path);
 }
 
+function within(hit) {
+  const until = Number((hit && hit.headers.get(KEPT_UNTIL)) || 0);
+  return hit && until > Date.now() ? hit : null;
+}
+
 async function readSavedMeta(cache, path) {
   try {
     const hit = await cache.match(SAVED_META + path);
@@ -468,6 +550,15 @@ async function readSavedMeta(cache, path) {
   } catch {
     return null;
   }
+}
+
+function writeSavedMeta(cache, path, record) {
+  return cache.put(
+    SAVED_META + path,
+    new Response(JSON.stringify(record), {
+      headers: { "content-type": "application/json" },
+    }),
+  );
 }
 
 /** Every saved copy's record, by its page's path. */
@@ -496,15 +587,90 @@ async function sweepPhotos() {
   }
 }
 
+/** A saved copy's page and record go; its photos too, unless `sweep: false`. */
+async function dropSaved(path, { sweep = true } = {}) {
+  const cache = await caches.open(SAVED_CACHE);
+  await cache.delete(path);
+  await cache.delete(SAVED_META + path);
+  if (sweep) await sweepPhotos();
+}
+
+/** A photo kept as a page is: stamped with the session's end. */
+function stampedPhoto(body, headers, until) {
+  const stamped = new Headers(headers);
+  stamped.delete("content-encoding");
+  stamped.delete("content-length");
+  stamped.set(KEPT_UNTIL, String(until));
+  return new Response(body, { status: 200, headers: stamped });
+}
+
 /**
- * Keep `html` as the saved copy of `path`, with its photo and static files:
- * under a known owner session only, stamped like a kept page. `keptAt`
- * carries a visited copy's own time; `build` "" asks for a fetch online.
+ * Keep `photos`: those not kept yet; with `revalidate` (a refresh), the
+ * kept ones asked again by their validators, so a photo replaced under
+ * the same name comes again. A kept photo is stamped with `until`. False
+ * when the network failed: the run stops fetching.
  */
-async function putSaved(path, html, headers, gen, meta, fields) {
+async function keepPhotos(cache, photos, until, gen, run, revalidate) {
+  for (const path of photos) {
+    if (stale(run, gen)) return true;
+    const had = await cache.match(path);
+    if (had && !revalidate) {
+      if (Number(had.headers.get(KEPT_UNTIL)) !== until) {
+        await cache.put(
+          path,
+          stampedPhoto(await had.blob(), had.headers, until),
+        );
+      }
+      continue;
+    }
+    const headers = {};
+    if (had && had.headers.get("etag")) {
+      headers["if-none-match"] = had.headers.get("etag");
+    }
+    if (had && had.headers.get("last-modified")) {
+      headers["if-modified-since"] = had.headers.get("last-modified");
+    }
+    let got;
+    try {
+      got = await fetchWithin(
+        path,
+        { cache: "no-cache", headers },
+        run.signal,
+        (response) => (keepable(response) ? response.blob() : null),
+      );
+    } catch {
+      return false;
+    }
+    if (stale(run, gen)) return true;
+    const { response, body } = got;
+    if (had && response.status === 304) {
+      await cache.put(path, stampedPhoto(await had.blob(), had.headers, until));
+    } else if (body) {
+      await cache.put(path, stampedPhoto(body, response.headers, until));
+    } else {
+      continue;
+    }
+    /* A purge between the check and the put: take it back. */
+    if (gen !== generation) {
+      await cache.delete(path);
+      return true;
+    }
+  }
+  return true;
+}
+
+/**
+ * Keep `html` as the saved copy of `path`: the page, then its record (with
+ * the photo list, so no sweep takes them), then the photos (unless the run
+ * can't reach the editor) and static files. Under a known owner session
+ * only; nothing once the run is stale; with `mustExist` (a visit's
+ * refresh), nothing once the recipe is unsaved. `keptAt` carries a visited
+ * copy's own time; `build` "" asks for a fetch when reachable.
+ */
+async function putSaved(path, html, headers, gen, meta, fields, run) {
   const now = Date.now();
   const until = await sessionUntil();
-  if (typeof until !== "number" || until <= now) return false;
+  if (typeof until !== "number" || until <= now) return;
   const copyHeaders = new Headers(headers);
   copyHeaders.delete("content-encoding");
   copyHeaders.delete("content-length");
@@ -513,105 +679,175 @@ async function putSaved(path, html, headers, gen, meta, fields) {
   const widths = fields.widths || (meta && meta.widths) || [];
   const photos =
     path === BOOKMARKS_PATH ? [] : pickPhotos(photoCandidates(html), widths);
-  if (gen !== generation) return false;
-  const cache = await caches.open(SAVED_CACHE);
-  await cache.put(
-    path,
-    new Response(html, { status: 200, headers: copyHeaders }),
-  );
-  for (const photo of photos) {
-    if (gen !== generation) break;
-    if (await cache.match(photo)) continue;
-    try {
-      const response = await fetch(photo);
-      if (keepable(response)) await cache.put(photo, response);
-    } catch {
-      /* Offline: the photo comes with the next refresh. */
-    }
-  }
   const record = {
     build: fields.build === undefined ? BUILD : fields.build,
-    at: now,
+    at: now - Math.floor(Math.random() * SAVED_JITTER_MS),
     photos,
     widths,
     date: fields.date !== undefined ? fields.date : meta && meta.date,
   };
+  const cache = await caches.open(SAVED_CACHE);
+  if (stale(run, gen)) return;
+  if (fields.mustExist && !(await readSavedMeta(cache, path))) return;
   await cache.put(
-    SAVED_META + path,
-    new Response(JSON.stringify(record), {
-      headers: { "content-type": "application/json" },
-    }),
+    path,
+    new Response(html, { status: 200, headers: copyHeaders }),
   );
+  await writeSavedMeta(cache, path, record);
   /* A purge between the check and the puts: take them back. */
   if (gen !== generation) {
     await dropSaved(path);
-    return false;
+    return;
   }
-  await cacheStatics(html, gen);
-  return true;
-}
-
-async function dropSaved(path) {
-  const cache = await caches.open(SAVED_CACHE);
-  await cache.delete(path);
-  await cache.delete(SAVED_META + path);
-}
-
-/**
- * Keep saved `path` from the network, unless its copy is fresh (this build,
- * under a day old). Offline with no copy, the visited one stands in until
- * the next sync online. A 404 or 410 drops it. Whether a copy is kept.
- */
-async function keepSaved(path, gen, fields) {
-  const cache = await caches.open(SAVED_CACHE);
-  const meta = await readSavedMeta(cache, path);
-  const fresh =
-    meta &&
-    meta.build === BUILD &&
-    Date.now() - meta.at < SAVED_FRESH_MS &&
-    (await cache.match(path));
-  if (fresh) return true;
-  let response;
-  try {
-    response = await fetch(path, {
-      credentials: "same-origin",
-      redirect: "manual",
-      cache: "no-cache",
-      headers: { accept: "text/html" },
-    });
-  } catch {
-    if (meta) return true;
-    const visited = await keptPageCopy(path);
-    if (!visited) return false;
-    return putSaved(path, await visited.text(), visited.headers, gen, null, {
-      ...fields,
-      build: "",
-      keptAt: Number(visited.headers.get(KEPT_AT) || 0),
-    });
+  if (!run.unreachable) {
+    const reached = await keepPhotos(
+      cache,
+      photos,
+      until,
+      gen,
+      run,
+      Boolean(fields.revalidate),
+    );
+    if (!reached) run.unreachable = true;
   }
-  if (gone(response)) {
+  if (gen !== generation) {
     await dropSaved(path);
-    return false;
+    return;
   }
-  if (!keepable(response)) return Boolean(meta);
-  const html = await response.text();
-  return putSaved(path, html, response.headers, gen, meta, fields);
+  /* The photos an older copy named and this one does not. */
+  await sweepPhotos();
+  if (!run.unreachable) await cacheStatics(html, gen);
 }
 
 /** The visited copy of `path` (`pages-v1`), if still within its session. */
 async function keptPageCopy(path) {
   const cache = await caches.open(PAGES_CACHE);
-  const hit = await cache.match(path, { ignoreVary: true });
-  const until = Number((hit && hit.headers.get(KEPT_UNTIL)) || 0);
-  return hit && until > Date.now() ? hit : null;
+  return within(await cache.match(path, { ignoreVary: true }));
+}
+
+/** Saved with no copy and the editor out of reach: the visited copy. */
+async function adoptVisited(path, gen, fields, run) {
+  const visited = await keptPageCopy(path);
+  if (!visited) return;
+  await putSaved(
+    path,
+    await visited.text(),
+    visited.headers,
+    gen,
+    null,
+    {
+      ...fields,
+      build: "",
+      keptAt: Number(visited.headers.get(KEPT_AT) || 0),
+    },
+    { ...run, unreachable: true },
+  );
 }
 
 /**
- * The saved set is `recipes` (`{slug, date}`, newest saved first): drop
- * the rest, keep each of the newest SAVED_LIMIT, one at a time, newest
- * first (so a full disk keeps the newest). Nothing under a guest.
+ * Keep saved `path`: nothing when its copy is fresh (this build, under a
+ * day old; a photo a failed fetch missed is fetched then); otherwise its
+ * page from the network — unless the run can't reach the editor or has
+ * fetched its share, when only a visited copy can stand in.
  */
-async function syncSaved({ recipes, widths }) {
+async function keepSaved(path, gen, fields, run) {
+  const cache = await caches.open(SAVED_CACHE);
+  const meta = await readSavedMeta(cache, path);
+  const page = await cache.match(path);
+  const fetchable = !run.unreachable && run.fetches < SAVED_FETCHES;
+  if (
+    meta &&
+    page &&
+    meta.build === BUILD &&
+    Date.now() - meta.at < SAVED_FRESH_MS
+  ) {
+    const missing = [];
+    for (const photo of meta.photos || []) {
+      if (!(await cache.match(photo))) missing.push(photo);
+    }
+    if (missing.length > 0 && fetchable) {
+      const until = await sessionUntil();
+      if (typeof until !== "number") return;
+      run.fetches += 1;
+      if (!(await keepPhotos(cache, missing, until, gen, run, false))) {
+        run.unreachable = true;
+      }
+    }
+    return;
+  }
+  if (!fetchable) {
+    if (!page) await adoptVisited(path, gen, fields, run);
+    return;
+  }
+  run.fetches += 1;
+  let got;
+  try {
+    got = await fetchWithin(
+      path,
+      {
+        credentials: "same-origin",
+        redirect: "manual",
+        cache: "no-cache",
+        headers: { accept: "text/html" },
+      },
+      run.signal,
+      (response) => (keepable(response) ? response.text() : null),
+    );
+  } catch {
+    /* Unreachable (or superseded): the rest wait for the next sync. */
+    run.unreachable = true;
+    if (!page && !stale(run, gen)) await adoptVisited(path, gen, fields, run);
+    return;
+  }
+  if (stale(run, gen)) return;
+  if (gone(got.response)) {
+    await dropSaved(path);
+    return;
+  }
+  if (got.body === null) return;
+  await putSaved(
+    path,
+    got.body,
+    got.response.headers,
+    gen,
+    meta,
+    { ...fields, revalidate: Boolean(meta) },
+    run,
+  );
+}
+
+/**
+ * A rename followed (68b): the wanted path this old copy's recipe now has
+ * — its date, saved with a date no other recipe had (`dateShared: false`),
+ * no copy there yet.
+ */
+function renamedTo(meta, wanted, metas) {
+  const date = meta && meta.date;
+  if (typeof date !== "number") return null;
+  for (const [to, entry] of wanted) {
+    if (entry.date === date && entry.dateShared === false && !metas.has(to)) {
+      return to;
+    }
+  }
+  return null;
+}
+
+/** Move a copy to its recipe's new path; fetched there when reachable. */
+async function moveSaved(cache, from, to, meta) {
+  const page = await cache.match(from);
+  if (page) {
+    await cache.put(to, page);
+    await writeSavedMeta(cache, to, { ...meta, build: "" });
+  }
+  await dropSaved(from, { sweep: false });
+}
+
+/**
+ * The saved set is `recipes` (newest saved first): drop or move the rest,
+ * then keep the newest SAVED_LIMIT, one at a time, newest first (so a full
+ * disk keeps the newest). Nothing under a guest.
+ */
+async function syncSaved({ recipes, widths }, run) {
   const until = await sessionUntil();
   if (typeof until !== "number" || until <= Date.now()) return;
   const gen = generation;
@@ -622,65 +858,78 @@ async function syncSaved({ recipes, widths }) {
   }
   const cache = await caches.open(SAVED_CACHE);
   const metas = await savedMetas(cache);
-  /* A rename followed (68b): the old copy goes once the new one is kept. */
-  const held = [];
   for (const [path, meta] of metas) {
     if (wanted.has(path)) continue;
-    const date = meta && meta.date;
-    const renamed =
-      typeof date === "number" &&
-      [...wanted].find(([to, entry]) => entry.date === date && !metas.has(to));
-    if (renamed) held.push([path, renamed[0]]);
-    else await dropSaved(path);
-  }
-  for (const [path, entry] of wanted) {
-    if (gen !== generation) return;
-    await keepSaved(path, gen, { widths, date: entry.date });
-  }
-  for (const [from, to] of held) {
-    if (await (await caches.open(SAVED_CACHE)).match(to)) await dropSaved(from);
+    if (stale(run, gen)) return;
+    const to = renamedTo(meta, wanted, metas);
+    if (to) {
+      await moveSaved(cache, path, to, meta);
+      metas.set(to, meta);
+    } else {
+      await dropSaved(path, { sweep: false });
+    }
   }
   await sweepPhotos();
+  for (const [path, entry] of wanted) {
+    if (stale(run, gen)) return;
+    await keepSaved(path, gen, { widths, date: entry.date }, run);
+  }
 }
 
 /** A visit to a saved page refreshes its saved copy (`keepPage`). */
-async function refreshSaved(path, html, headers, gen) {
-  const cache = await caches.open(SAVED_CACHE);
-  const meta = await readSavedMeta(cache, path);
-  if (!meta) return;
-  if (await putSaved(path, html, headers, gen, meta, {})) await sweepPhotos();
+function refreshSaved(path, html, headers, gen) {
+  return savedTask(async () => {
+    const cache = await caches.open(SAVED_CACHE);
+    const meta = await readSavedMeta(cache, path);
+    if (!meta) return;
+    await putSaved(
+      path,
+      html,
+      headers,
+      gen,
+      meta,
+      { mustExist: true },
+      startRun(),
+    );
+  }).catch(() => undefined);
 }
 
 /** Offline: the saved copy of `url`'s page, if within its session. */
 async function savedCopy(url) {
   if (!isSavedPath(url.pathname)) return null;
   const cache = await caches.open(SAVED_CACHE);
-  const hit = await cache.match(url.pathname, { ignoreVary: true });
-  const until = Number((hit && hit.headers.get(KEPT_UNTIL)) || 0);
   /* Past its session: never served; the next sync online fetches it. */
-  return hit && until > Date.now() ? hit : null;
+  return within(await cache.match(url.pathname, { ignoreVary: true }));
 }
 
-/** The slugs whose saved copy would be served now ("saved-list"). */
-async function savedSlugs() {
-  const cache = await caches.open(SAVED_CACHE);
-  const slugs = [];
-  for (const path of (await savedMetas(cache)).keys()) {
-    if (!path.startsWith("/recipe/")) continue;
-    const url = new URL(path, self.location.origin);
-    if (await savedCopy(url)) {
-      slugs.push(decodeURIComponent(path.slice("/recipe/".length)));
+/**
+ * Of `slugs` (else every saved one), those this device can open now: a
+ * saved copy, or a visited one (`pages-v1`).
+ */
+async function openableSlugs(slugs) {
+  let candidates = slugs;
+  if (!candidates) {
+    const cache = await caches.open(SAVED_CACHE);
+    candidates = [...(await savedMetas(cache)).keys()]
+      .filter((path) => path.startsWith("/recipe/"))
+      .map((path) => decodeURIComponent(path.slice("/recipe/".length)));
+  }
+  const open = [];
+  for (const slug of candidates) {
+    const url = new URL(recipePath(slug), self.location.origin);
+    if ((await savedCopy(url)) || (await keptPageCopy(url.pathname))) {
+      open.push(slug);
     }
   }
-  return slugs;
+  return open;
 }
 
 /** A saved photo for `url`: that size, else the nearest kept one. */
 async function savedPhoto(url) {
   const cache = await caches.open(SAVED_CACHE);
-  const exact = await cache.match(url.pathname + url.search, {
-    ignoreVary: true,
-  });
+  const exact = within(
+    await cache.match(url.pathname + url.search, { ignoreVary: true }),
+  );
   if (exact) return exact;
   const family = photoFamily(url.pathname);
   const paths = (await cache.keys())
@@ -688,7 +937,7 @@ async function savedPhoto(url) {
     .filter((kept) => kept.pathname.startsWith(family))
     .map((kept) => kept.pathname + kept.search);
   const pick = nearestPhoto(paths, photoWidth(url.pathname));
-  return pick ? (await cache.match(pick)) || null : null;
+  return pick ? within(await cache.match(pick)) : null;
 }
 
 /**
@@ -711,27 +960,28 @@ async function photo(event) {
   }
 }
 
-/* One sync at a time; a newer saved set replaces one still waiting. */
+/* The newest saved set not yet run, and the task that will run it. */
 let savedNext = null;
-let savedRun = null;
+let savedWaiting = null;
+
+/**
+ * Run the saved set `request` next: the run in progress is superseded
+ * (its fetches aborted); one still waiting takes the newer set instead.
+ */
 function queueSaved(request) {
+  savedEpoch += 1;
+  if (savedAbort) savedAbort.abort();
+  const waiting = savedNext !== null;
   savedNext = request;
-  if (!savedRun) {
-    savedRun = (async () => {
-      try {
-        while (savedNext) {
-          const next = savedNext;
-          savedNext = null;
-          /* After every session word and purge sent before it. */
-          await sessionQueue;
-          await syncSaved(next).catch(() => undefined);
-        }
-      } finally {
-        savedRun = null;
-      }
-    })();
-  }
-  return savedRun;
+  if (waiting) return savedWaiting;
+  savedWaiting = savedTask(async () => {
+    const next = savedNext;
+    savedNext = null;
+    /* After every session word and purge sent before it. */
+    await sessionQueue;
+    await syncSaved(next, startRun());
+  }).catch(() => undefined);
+  return savedWaiting;
 }
 
 /**
@@ -808,14 +1058,15 @@ self.addEventListener("message", (event) => {
   } else if (data.type === "saved" && Array.isArray(data.recipes)) {
     /* 64c: the recipes this browser has saved, newest saved first. */
     const recipes = data.recipes.flatMap((recipe) =>
-      recipe &&
-      typeof recipe.slug === "string" &&
-      recipe.slug &&
-      !recipe.slug.includes("/")
+      recipe && typeof recipe.slug === "string" && SLUG.test(recipe.slug)
         ? [
             {
               slug: recipe.slug,
               date: typeof recipe.date === "number" ? recipe.date : undefined,
+              dateShared:
+                typeof recipe.dateShared === "boolean"
+                  ? recipe.dateShared
+                  : undefined,
             },
           ]
         : [],
@@ -827,9 +1078,13 @@ self.addEventListener("message", (event) => {
       queueSaved({ recipes, widths }).then(() => reply({ type: "saved-done" })),
     );
   } else if (data.type === "saved-list") {
+    /* 64c: which of the page's saved slugs this device can open. */
+    const slugs = Array.isArray(data.slugs)
+      ? data.slugs.filter((slug) => typeof slug === "string" && SLUG.test(slug))
+      : undefined;
     event.waitUntil(
-      savedSlugs().then(
-        (slugs) => reply({ type: "saved-list", slugs }),
+      openableSlugs(slugs).then(
+        (open) => reply({ type: "saved-list", slugs: open }),
         () => reply({ type: "saved-list", slugs: [] }),
       ),
     );

@@ -103,6 +103,31 @@ test.describe("Saved recipes offline (64c)", () => {
       await page.evaluate(() => localStorage.getItem("recipe-storage-persist")),
     ).toMatch(/"persisted":(true|false)/);
 
+    /* The browser online, the editor not answering this page (a LAN
+     * address off the LAN, Dc3): the worker's fetch fails, the saved copy
+     * opens, and the controls still wait. (In Chromium, `context.route`
+     * sees the worker's own fetches; `page.route` would not.) */
+    const recipeOnly = (url: URL) => url.pathname === "/recipe/salt-brine";
+    await context.route(recipeOnly, (route) => route.abort());
+    try {
+      await page.goto("/recipe/salt-brine");
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Salt Brine" }),
+      ).toBeVisible();
+      await expect(page.getByTestId("kept-copy")).toContainText(
+        "Saved copy from",
+      );
+      const reason = page
+        .getByTestId("offline-disabled")
+        .filter({ hasText: "Delete, Edit, Copy, Feature and Group" });
+      await expect(reason).toBeVisible();
+      await expect(
+        reason.getByRole("button", { name: "Reload" }),
+      ).toBeVisible();
+    } finally {
+      await context.unroute(recipeOnly);
+    }
+
     await context.setOffline(true);
     try {
       await page.goto("/recipe/salt-brine");

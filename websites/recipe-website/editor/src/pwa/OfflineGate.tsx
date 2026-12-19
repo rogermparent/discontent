@@ -34,7 +34,15 @@ export function OfflineGate({
           : "mt-1 text-sm text-muted-foreground"
       }
     >
-      {reason}
+      {reason}{" "}
+      {/* The editor may be back: the page as it is now, if it answers. */}
+      <button
+        type="button"
+        className="min-h-6 underline underline-offset-2 hover:text-foreground"
+        onClick={() => window.location.reload()}
+      >
+        Reload
+      </button>
     </p>
   );
   if (layout === "contents") {
