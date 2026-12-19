@@ -14,6 +14,7 @@
  * - `scroll=browser` leaves scroll to the browser and Next (the baseline).
  */
 
+import { navigationApi } from "./navigationApi";
 import { installLinkCapture, isAppWindow, type OpenIntent } from "./capture";
 import { claimInstance, type InstanceRole } from "./instance";
 import {
@@ -65,7 +66,7 @@ export type SpikeSnapshot = {
   marks: EntryMarks;
   stack: TabStack;
   entries: string[];
-  tabs: { id: string; url: string; background: boolean }[];
+  tabs: SpikeTab[];
   active: string;
   opened: OpenIntent[];
   handoffs: string[];
@@ -102,12 +103,12 @@ function readFlags(): Flags {
 }
 
 function currentKey(): string | null {
-  return window.navigation?.currentEntry?.key ?? null;
+  return navigationApi()?.currentEntry?.key ?? null;
 }
 
 function marks(): EntryMarks {
   const state = window.history.state as { __shell?: string } | null;
-  const nav = window.navigation?.currentEntry?.getState() as
+  const nav = navigationApi()?.currentEntry?.getState() as
     { shell?: string } | undefined;
   return {
     historyState: state?.__shell ?? null,
@@ -129,7 +130,10 @@ function emit(s: Shell) {
       tree: !!nextState?.__PRIVATE_NEXTJS_INTERNALS_TREE,
     },
     marks: marks(),
-    entries: window.navigation?.entries().map((entry) => entry.key) ?? [],
+    entries:
+      navigationApi()
+        ?.entries()
+        .map((entry: NavigationHistoryEntry) => entry.key) ?? [],
   };
   s.version += 1;
   for (const listener of listeners) listener();
@@ -147,10 +151,10 @@ function tagEntry(s: Shell) {
        * passes a state with `__NA` through untouched). */
       window.history.replaceState({ ...state, __shell: `h-${key}` }, "");
     }
-    const nav = window.navigation.currentEntry?.getState() as
+    const nav = navigationApi()?.currentEntry?.getState() as
       { shell?: string } | undefined;
     if (!nav?.shell) {
-      window.navigation.updateCurrentEntry({ state: { shell: `n-${key}` } });
+      navigationApi()?.updateCurrentEntry({ state: { shell: `n-${key}` } });
     }
     emit(s);
   }, 0);
@@ -312,7 +316,7 @@ export function ensureShell(navigate: Navigate): void {
   }
 
   /* (c) The tab's own stack, following Next's history writes. */
-  const nav = window.navigation;
+  const nav = navigationApi();
   if (nav) {
     nav.addEventListener("navigate", (event) => {
       /*

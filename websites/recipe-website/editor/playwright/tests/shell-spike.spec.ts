@@ -36,6 +36,19 @@ type Snapshot = {
   resumedFrom: string | null;
 };
 
+/**
+ * `navigation.traverseTo(key)`, run in the page by `page.evaluate` (so it
+ * names nothing outside itself; TS 5.9's DOM lib lacks the API).
+ */
+function traverseTo(key: string): Promise<unknown> {
+  const nav = (
+    window as unknown as {
+      navigation: { traverseTo(k: string): { finished: Promise<unknown> } };
+    }
+  ).navigation;
+  return nav.traverseTo(key).finished;
+}
+
 async function snapshot(page: Page): Promise<Snapshot> {
   return JSON.parse(
     (await page.getByTestId("shell-status").textContent()) ?? "{}",
@@ -213,15 +226,9 @@ test.describe("70a: the app shell spike", () => {
     /* Forward, and a jump by key (a tab's own back button in 70e). */
     await page.goForward();
     await onPage(page, "b", /\/test-shell\/b\?q=1$/);
-    await page.evaluate(
-      (key) => window.navigation.traverseTo(key as string).finished,
-      keyC,
-    );
+    await page.evaluate(traverseTo, keyC as string);
     await onPage(page, "c", /\/test-shell\/c$/);
-    await page.evaluate(
-      (key) => window.navigation.traverseTo(key as string).finished,
-      keyA,
-    );
+    await page.evaluate(traverseTo, keyA as string);
     await onPage(page, "a", /\/test-shell\/a\?spike=1&app=1$/);
     await expect(page.getByTestId("shell-note")).toHaveValue("on a");
     expect((await snapshot(page)).next).toEqual({ na: true, tree: true });

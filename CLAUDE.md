@@ -611,8 +611,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   - 70a, the spike: link capture, the single-window hand-off, the shell's
     history beside Next's (by Navigation API key; `history.state` and entry
     state don't survive Next's writes) and the saved session, all go; a
-    test-only prototype at `/test-shell` (TEST_MODE) in
-    `editor/src/pwa/shellSpike/`, and Da1 (`focus-existing`) to confirm;
+    test-only prototype at `/test-shell` (a 404 outside Playwright's
+    servers) in `editor/src/pwa/shellSpike/`, and Da1 (`focus-existing`) to
+    confirm;
   - then one window (70b), resume (70c), drafts (70d), tabs (70e), the
     export site (70f) and side by side (70g).
 
