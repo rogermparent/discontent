@@ -1,0 +1,341 @@
+import { createHash } from "node:crypto";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { test, expect } from "../support/test";
+import { expectHydrated } from "../support/hydration";
+import { signIn } from "../support/helpers";
+
+/*
+ * 69n: push notifications — Settings › Notifications (turn on with the
+ * browser's permission granted, a switch per kind, Send a test, turn off),
+ * the cook view's timers scheduling their push, a gone device dropped, and
+ * sign-out forgetting this device.
+ *
+ * No push service is reached: `/settings/test-push?on=1` turns push on in
+ * this worker's server with keys made there and a sender that records
+ * instead of sending, and the page subscribes through a stand-in push
+ * manager (`window.__recipePushTest`, honoured only under TEST_MODE), so
+ * this runs in `next dev` and a production build alike, with the suite's
+ * service workers blocked.
+ */
+
+const SLUG = "push-timer-pie";
+const NAME = "Push-Timer Pie";
+
+interface TestPushState {
+  on: boolean;
+  sent: {
+    device: string;
+    message: { kind: string; title: string; url: string };
+  }[];
+  devices: { id: string; user: string; kinds: Record<string, boolean> }[];
+  timers: {
+    device: string;
+    timer: string;
+    url: string;
+    label: string;
+    endsAt: number;
+  }[];
+}
+
+async function pushState(request: APIRequestContext, query = "") {
+  const response = await request.get(`/settings/test-push${query}`);
+  expect(response.status()).toBe(200);
+  return (await response.json()) as TestPushState;
+}
+
+async function writePie(request: APIRequestContext, token: string) {
+  const response = await request.post("/api/recipes", {
+    headers: { authorization: `Bearer ${token}` },
+    data: {
+      name: NAME,
+      slug: SLUG,
+      ingredients: ["1 cup flour", "1/2 cup butter"],
+      instructions: [
+        { text: "Mix the flour and butter. Chill for 30 minutes." },
+        { text: "Bake for 50 minutes." },
+      ],
+    },
+  });
+  expect(response.status()).toBe(201);
+}
+
+/**
+ * The stand-in push manager: a subscription with an https endpoint, kept
+ * in `localStorage` so it outlives a reload, as a browser's does.
+ */
+async function standInPushManager(page: Page) {
+  await page.addInitScript(() => {
+    const KEY = "test-push-subscription";
+    const make = (endpoint: string) => ({
+      endpoint,
+      expirationTime: null,
+      toJSON: () => ({
+        endpoint,
+        expirationTime: null,
+        keys: {
+          p256dh: `BStandIn${"k".repeat(70)}`,
+          auth: "standInAuthKey12",
+        },
+      }),
+      unsubscribe: async () => {
+        localStorage.removeItem(KEY);
+        return true;
+      },
+    });
+    (window as unknown as { __recipePushTest: unknown }).__recipePushTest = {
+      registration: {
+        pushManager: {
+          getSubscription: async () => {
+            const endpoint = localStorage.getItem(KEY);
+            return endpoint ? make(endpoint) : null;
+          },
+          subscribe: async () => {
+            const endpoint = `https://push.test.invalid/send/${Math.random()
+              .toString(36)
+              .slice(2)}`;
+            localStorage.setItem(KEY, endpoint);
+            return make(endpoint);
+          },
+        },
+      },
+    };
+  });
+}
+
+function deviceIdOf(endpoint: string): string {
+  return createHash("sha256").update(endpoint).digest("hex").slice(0, 16);
+}
+
+async function endpointOf(page: Page): Promise<string> {
+  return page.evaluate(
+    () => localStorage.getItem("test-push-subscription") ?? "",
+  );
+}
+
+/** Signed in, on Settings › Notifications, turned on for this device. */
+async function turnedOn(page: Page) {
+  await page.goto(`/recipe/${SLUG}`);
+  await signIn(page);
+  await page.goto("/settings/notifications");
+  const panel = page.getByTestId("push-device");
+  await expect(panel).toHaveAttribute("data-state", "off");
+  const turnOn = page.getByRole("button", { name: "Turn on notifications" });
+  await expectHydrated(turnOn);
+  await turnOn.click();
+  await expect(page.getByTestId("push-status")).toHaveText(
+    "Notifications are on for this device.",
+  );
+  await expect(panel).toHaveAttribute("data-state", "on");
+}
+
+test.describe("Push notifications (69n)", () => {
+  test.beforeEach(
+    async ({ resetData, request, createApiToken, page, context }) => {
+      await resetData("two-pages");
+      await writePie(request, await createApiToken());
+      await pushState(request, "?on=1");
+      await context.grantPermissions(["notifications"]);
+      await standInPushManager(page);
+    },
+  );
+
+  test.afterEach(async ({ request }) => {
+    await pushState(request, "?off=1");
+  });
+
+  test("Settings › Notifications: turn on, a switch per kind, Send a test, turn off", async ({
+    page,
+    request,
+  }) => {
+    await turnedOn(page);
+    await expect(
+      page
+        .getByRole("complementary", { name: "Settings" })
+        .getByRole("link", { name: "Notifications" }),
+    ).toHaveAttribute("aria-current", "page");
+    for (const kind of ["Timers", "Imports", "Curator"]) {
+      await expect(page.getByRole("checkbox", { name: kind })).toBeChecked();
+    }
+    let state = await pushState(request);
+    expect(state.devices).toEqual([
+      {
+        id: deviceIdOf(await endpointOf(page)),
+        user: "admin@nextmail.com",
+        kinds: { timers: true, imports: true, curator: true },
+      },
+    ]);
+
+    /* A switch saves at once, and a reload reads it back. */
+    await page.getByRole("checkbox", { name: "Imports" }).click();
+    await expect
+      .poll(async () => (await pushState(request)).devices[0]?.kinds.imports)
+      .toBe(false);
+    await page.reload();
+    await expect(page.getByTestId("push-device")).toHaveAttribute(
+      "data-state",
+      "on",
+    );
+    await expect(
+      page.getByRole("checkbox", { name: "Imports" }),
+    ).not.toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "Curator" })).toBeChecked();
+
+    /* Send a test: one message to this device, whatever its switches. */
+    const send = page.getByRole("button", { name: "Send a test" });
+    await expectHydrated(send);
+    await send.click();
+    await expect(page.getByTestId("push-status")).toContainText("Sent.");
+    state = await pushState(request);
+    expect(
+      state.sent.map(({ message }) => [message.kind, message.title]),
+    ).toEqual([["test", "Test notification"]]);
+
+    /* Turn off: the editor forgets it, and so does the browser. */
+    await page.getByRole("button", { name: "Turn off on this device" }).click();
+    await expect(page.getByTestId("push-device")).toHaveAttribute(
+      "data-state",
+      "off",
+    );
+    expect((await pushState(request)).devices).toEqual([]);
+    expect(await endpointOf(page)).toBe("");
+  });
+
+  test("a cook-view timer schedules its push; pause and cancel take it back", async ({
+    page,
+    request,
+  }) => {
+    await turnedOn(page);
+    await page.goto(`/recipe/${SLUG}`);
+    const timer = page.getByRole("button", {
+      name: /^Start timer: 30 minutes/,
+    });
+    await expectHydrated(timer);
+    const before = Date.now();
+    await timer.click();
+    await expect
+      .poll(async () => (await pushState(request)).timers)
+      .toHaveLength(1);
+    const [scheduled] = (await pushState(request)).timers;
+    expect(scheduled).toMatchObject({
+      device: deviceIdOf(await endpointOf(page)),
+      timer: expect.stringMatching(/^step-/),
+      url: `/recipe/${SLUG}?cook=1`,
+      label: "Step 1 · 30 minutes",
+      recipe: NAME,
+    });
+    expect(scheduled.endsAt).toBeGreaterThanOrEqual(
+      before + 30 * 60_000 - 1000,
+    );
+    expect(scheduled.endsAt).toBeLessThanOrEqual(
+      Date.now() + 30 * 60_000 + 1000,
+    );
+
+    /* Pause takes it back; resume puts it in again. */
+    await page
+      .getByRole("button", { name: /^Pause timer: 30 minutes/ })
+      .click();
+    await expect
+      .poll(async () => (await pushState(request)).timers)
+      .toHaveLength(0);
+    await page
+      .getByRole("button", { name: /^Resume timer: 30 minutes/ })
+      .click();
+    await expect
+      .poll(async () => (await pushState(request)).timers)
+      .toHaveLength(1);
+
+    /* Cancel from the tray takes it back for good. */
+    await page
+      .getByTestId("timer-tray")
+      .getByRole("button", { name: "Cancel Step 1 · 30 minutes" })
+      .click();
+    await expect
+      .poll(async () => (await pushState(request)).timers)
+      .toHaveLength(0);
+    expect((await pushState(request)).sent).toEqual([]);
+  });
+
+  test("Timers off on this device: a timer schedules nothing", async ({
+    page,
+    request,
+  }) => {
+    await turnedOn(page);
+    await page.getByRole("checkbox", { name: "Timers" }).click();
+    await expect
+      .poll(async () => (await pushState(request)).devices[0]?.kinds.timers)
+      .toBe(false);
+    await page.goto(`/recipe/${SLUG}`);
+    const timer = page.getByRole("button", {
+      name: /^Start timer: 30 minutes/,
+    });
+    await expectHydrated(timer);
+    const answered = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/push/timer") &&
+        response.request().method() === "POST",
+    );
+    await timer.click();
+    expect(await (await answered).json()).toEqual({
+      scheduled: false,
+      reason: "timers-off",
+    });
+    expect((await pushState(request)).timers).toEqual([]);
+  });
+
+  test("a device the push service says is gone is dropped", async ({
+    page,
+    request,
+  }) => {
+    await turnedOn(page);
+    const id = deviceIdOf(await endpointOf(page));
+    await pushState(request, `?fail=${id}&status=410`);
+    await page.getByRole("button", { name: "Send a test" }).click();
+    await expect(page.getByTestId("push-status")).toContainText(
+      "subscription is gone",
+    );
+    await expect(page.getByTestId("push-device")).toHaveAttribute(
+      "data-state",
+      "off",
+    );
+    expect((await pushState(request)).devices).toEqual([]);
+    expect(await endpointOf(page)).toBe("");
+  });
+
+  test("signing out forgets this device", async ({ page, request }) => {
+    await turnedOn(page);
+    expect((await pushState(request)).devices).toHaveLength(1);
+    const signOut = page
+      .getByRole("contentinfo")
+      .getByRole("button", { name: "Sign Out", exact: true });
+    await expectHydrated(signOut);
+    await signOut.click();
+    await expect(
+      page
+        .getByRole("contentinfo")
+        .getByRole("button", { name: "Sign In", exact: true }),
+    ).toBeVisible();
+    expect((await pushState(request)).devices).toEqual([]);
+    expect(await endpointOf(page)).toBe("");
+  });
+
+  test("without keys there is no Notifications page or nav item", async ({
+    page,
+    request,
+  }) => {
+    await pushState(request, "?off=1");
+    await page.goto(`/recipe/${SLUG}`);
+    await signIn(page);
+    await page.goto("/settings/my-days");
+    const sidebar = page.getByRole("complementary", { name: "Settings" });
+    await expect(sidebar.getByRole("link", { name: "My days" })).toBeVisible();
+    await expect(
+      sidebar.getByRole("link", { name: "Notifications" }),
+    ).toHaveCount(0);
+    const response = await page.goto("/settings/notifications");
+    expect(response?.status()).toBe(404);
+    const api = await request.put("/api/push/subscription", {
+      data: { subscription: {} },
+    });
+    expect(api.status()).toBe(404);
+  });
+});

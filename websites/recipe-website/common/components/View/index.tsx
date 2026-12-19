@@ -193,7 +193,7 @@ export async function RecipeView({
           <VideoPlayerProvider>
             {/* 42c2: timers in step text, shared by the page and the cook
               view, so a running one survives the view opening and closing. */}
-            <TimersProvider>
+            <TimersProvider recipe={name}>
               <ChoicesProvider slug={slug} choices={choices}>
                 <RecipeJsonLD
                   recipe={recipe}

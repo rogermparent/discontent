@@ -28,6 +28,11 @@
 #   RECIPE_LLM_URL=…                   (default https://api.anthropic.com)
 #   RECIPE_LLM_VISION_MODEL=…          (default: the model)
 # RECIPE_LLM_API=off removes every RECIPE_LLM_* line from the Pi's .env.
+# and, optionally (69n), push notifications — all three, as
+# `pnpm recipes push-keys --env-file <this file>` writes them:
+#   RECIPE_PUSH_VAPID_PUBLIC_KEY=…     the browser's application server key
+#   RECIPE_PUSH_VAPID_PRIVATE_KEY=…    (never printed)
+#   RECIPE_PUSH_SUBJECT=mailto:…       how a push service reaches you
 set -euo pipefail
 
 usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -56,8 +61,10 @@ config=${DEPLOY_CONFIG:-$HOME/.config/recipe-deploy/uraninite.env}
 # 38g: the model settings come from the config file alone — never from this
 # shell, where a workstation's own RECIPE_LLM_URL would point the Pi at it.
 LLM_ENV_KEYS="RECIPE_LLM_API RECIPE_LLM_API_KEY RECIPE_LLM_MODEL RECIPE_LLM_URL RECIPE_LLM_VISION_MODEL"
+# 69n: the push keys too — the config's, never this shell's.
+PUSH_ENV_KEYS="RECIPE_PUSH_VAPID_PUBLIC_KEY RECIPE_PUSH_VAPID_PRIVATE_KEY RECIPE_PUSH_SUBJECT"
 # shellcheck disable=SC2086
-unset $LLM_ENV_KEYS
+unset $LLM_ENV_KEYS $PUSH_ENV_KEYS
 if [ -r "$config" ]; then
   # shellcheck disable=SC1090
   . "$config"
@@ -218,6 +225,39 @@ push_llm_env() {
   fi
 }
 
+# 69n: the push keys, when the deploy config sets all three, replace their
+# lines in the Pi's .env (as push_llm_env does: on ssh's stdin, never a
+# command line; nothing before --setup has made .env). The private key is
+# never printed. Leaving them out of the config leaves the Pi's lines alone.
+push_push_env() {
+  local key lines="" names="" count=0
+  for key in $PUSH_ENV_KEYS; do
+    if [ -n "${!key:-}" ]; then count=$((count + 1)); fi
+  done
+  if [ "$count" -eq 0 ]; then return 0; fi
+  [ "$count" -eq 3 ] || die "push keys in $config: set all three of $PUSH_ENV_KEYS, or none"
+  for key in $PUSH_ENV_KEYS; do
+    case "${!key}" in
+      *$'\n'* | *$'\r'*) die "$key in $config spans more than one line" ;;
+    esac
+    lines+="$key=${!key}"$'\n'
+    names+="${names:+|}$key"
+  done
+  local said
+  said=$(printf '%s' "$lines" \
+    | pi "cd $PI_DIR && umask 077 \
+        && if [ ! -s .env ]; then echo skipped; exit 0; fi \
+        && { grep -v -E '^($names)=' .env || true; } > .env.new \
+        && cat >> .env.new && mv .env.new .env && chmod 600 .env \
+        && echo written") \
+    || die "could not write the push keys into the Pi's .env"
+  if [ "$said" = written ]; then
+    note ".env: push notifications (subject $RECIPE_PUSH_SUBJECT; private key set)"
+  else
+    note ".env: not there yet — run pnpm deploy:pi --setup, then deploy again for the push keys"
+  fi
+}
+
 running_tag() {
   pi "docker container inspect -f '{{index .Config.Labels \"recipe-editor.tag\"}}' recipe-editor 2>/dev/null" || true
 }
@@ -341,6 +381,7 @@ switch_to() {
   step "Switch the Pi to recipe-editor:$to"
   # Before anything stops: the container reads .env when it starts (38g).
   push_llm_env
+  push_push_env
   retire_old_unit
   if [ -n "$archive" ]; then
     scp -q "$archive" "$PI_HOST:recipe-editor/indexes.tar.zst"

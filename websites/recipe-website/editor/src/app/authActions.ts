@@ -2,6 +2,7 @@
 
 import type { LoginState } from "@discontent/auth/next";
 import {
+  auth,
   signInWithPassword,
   signOut,
   signOutEverywhere,
@@ -29,7 +30,20 @@ export async function signOutAction(redirectTo?: string): Promise<void> {
   await signOut(redirectTo);
 }
 
-/** Settings → Maintenance. */
+/**
+ * Settings → Account & devices. 69n: no device of this account gets push
+ * notifications any more — signed out everywhere, none would be signed in.
+ */
 export async function signOutEverywhereAction(): Promise<void> {
+  const session = await auth();
+  if (session?.user?.email) {
+    const { pushEnabled } =
+      await import("recipe-editor/controller/push/config");
+    if (pushEnabled()) {
+      const { removeDevices } =
+        await import("recipe-editor/controller/push/store");
+      await removeDevices({ user: session.user.email }).catch(() => 0);
+    }
+  }
   await signOutEverywhere();
 }

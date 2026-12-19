@@ -1,0 +1,76 @@
+/**
+ * 69n: a kitchen timer's push (`controller/push/timers.ts`). The cook
+ * view's timers call these on a device that gets notifications
+ * (`src/pwa/TimerPush.tsx`):
+ *
+ * - `POST {endpoint, timer, url, label, recipe?, endsAt}` — started or
+ *   resumed: at `endsAt` this device gets "Timer done: <label>". Answers
+ *   `{scheduled}` — false when the device has Timers off, or is not this
+ *   user's;
+ * - `DELETE {endpoint, timer, url}` — paused, cancelled or cleared.
+ */
+import {
+  errorResponse,
+  readJsonBody,
+} from "recipe-editor/controller/curation/http";
+import { ValidationError } from "recipe-editor/controller/curation/errors";
+import { requirePushUser } from "recipe-editor/controller/push/request";
+import {
+  parseTimerRequest,
+  timerClock,
+  timerDevice,
+} from "recipe-editor/controller/push/timers";
+
+export const dynamic = "force-dynamic";
+
+const NO_STORE = { "cache-control": "no-store" };
+
+export async function POST(request: Request) {
+  try {
+    const { user } = await requirePushUser(request);
+    const body = (await readJsonBody(request)) as { endpoint?: unknown };
+    const timer = parseTimerRequest(body);
+    if (typeof body?.endpoint !== "string" || !timer) {
+      throw new ValidationError(
+        "endpoint, timer, url (a path), label and endsAt (within 48 hours) are required",
+      );
+    }
+    const device = await timerDevice(user, body.endpoint);
+    if (!device) {
+      return Response.json(
+        { scheduled: false, reason: "unknown-device" },
+        { headers: NO_STORE },
+      );
+    }
+    return Response.json(await timerClock().schedule(device, timer), {
+      headers: NO_STORE,
+    });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { user } = await requirePushUser(request);
+    const body = (await readJsonBody(request)) as {
+      endpoint?: unknown;
+      timer?: unknown;
+      url?: unknown;
+    };
+    if (
+      typeof body?.endpoint !== "string" ||
+      typeof body.timer !== "string" ||
+      typeof body.url !== "string"
+    ) {
+      throw new ValidationError("endpoint, timer and url are required");
+    }
+    const device = await timerDevice(user, body.endpoint);
+    const cancelled = device
+      ? await timerClock().cancel(device.id, body.timer, body.url)
+      : false;
+    return Response.json({ cancelled }, { headers: NO_STORE });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}

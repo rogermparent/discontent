@@ -139,8 +139,11 @@ const LOG_ARRAY_MAX = 20;
 /** A field named like a secret (`apiToken`, `password`) — not `outputTokens`. */
 const SECRET_NAME =
   /(token|secret|passw(or)?d|authori[sz]ation|cookie|api[-_]?key|bearer)$/i;
-/** An environment variable named like a secret: `RECIPE_API_TOKEN`, `AUTH_SECRET`. */
-const SECRET_ENV_NAME = /(TOKEN|SECRET|PASSW(OR)?D|API_?KEY)$/i;
+/**
+ * An environment variable named like a secret: `RECIPE_API_TOKEN`,
+ * `AUTH_SECRET`, and (69n) `RECIPE_PUSH_VAPID_PRIVATE_KEY`.
+ */
+const SECRET_ENV_NAME = /(TOKEN|SECRET|PASSW(OR)?D|API_?KEY|PRIVATE_?KEY)$/i;
 
 /** The values of the environment's secret-looking variables, longest first. */
 function secretValues(env: NodeJS.ProcessEnv): string[] {
