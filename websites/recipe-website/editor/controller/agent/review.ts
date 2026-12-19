@@ -70,6 +70,7 @@ import {
   type JobMeta,
 } from "../jobs/store";
 import { describeWaiting } from "../jobs/timeline";
+import { curatorTestAllowance } from "../urlGuard";
 import { requireJob } from "../jobs/views";
 import { readRenameTakenSlugs } from "./takenSlugs";
 import { freeGroupSlug } from "./intents/plan";
@@ -861,10 +862,13 @@ function errorMessage(value: unknown): string | undefined {
  * The tools a held call is applied with: the run's, unheld (44b's bridge).
  * `testing` is the run's own fixture hosts (Ee6: the harness and the tests
  * only, as `agentToolset` takes them); the review route never passes it.
+ * With none, 68r's `curatorTestAllowance()`, as the run's toolsets take it:
+ * this server's own origin under `TEST_MODE`, nothing otherwise.
  */
 export function heldCallTools(
   ctx: CurationContext,
-  testing?: { allowHosts: readonly string[] },
+  testing:
+    { allowHosts: readonly string[] } | undefined = curatorTestAllowance(),
 ): Map<string, AgentTool> {
   const backend = createLocalBackend({ ...ctx, inProcess: true });
   return new Map(

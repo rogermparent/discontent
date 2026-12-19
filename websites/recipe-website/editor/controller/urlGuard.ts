@@ -28,6 +28,9 @@
  * `scripts/agent-measure.ts`) or, under `TEST_MODE` / `VITEST` only,
  * `RECIPE_TEST_FETCH_ALLOW` and `RECIPE_TEST_DNS` fill it. A source scan
  * (`test/urlGuard.test.ts`) keeps every production path from naming them.
+ * Since 68r the curator's toolsets take `curatorTestAllowance()`: under
+ * `TEST_MODE` only, and only the `RECIPE_TEST_FETCH_ALLOW` entries that are
+ * this server's own loopback origin (`<name>:<PORT>`).
  */
 import {
   hostAllowed,
@@ -120,6 +123,51 @@ export function fetchGuardOptions(
     ...(allowHosts.length ? { allowHosts } : {}),
     ...(dns ? { lookup: stubLookup(dns), checkOnlyLookup: true } : {}),
   };
+}
+
+/** The loopback names a curator test origin may use (68r): the specs' two. */
+const LOOPBACK_NAMES = new Set(["localhost", "127.0.0.1"]);
+
+/**
+ * 68r (Roger's r04 on the 67 confirm page): the curator's test allowance —
+ * the Playwright server's own origin, so a curator run can hold and apply an
+ * import of a fixture page this server serves (`/uploads/naan.html`).
+ *
+ * Only when **all** of these hold, else `undefined` (no allowance):
+ *
+ * - `TEST_MODE` is set — Playwright's `start:test` / `dev:test` and nothing
+ *   else: not vitest (`VITEST` alone gives nothing here), not the
+ *   workstation unit, not the Pi image;
+ * - `PORT`, which `next start` / `next dev` set to the port this server
+ *   listens on, is a number;
+ * - and `RECIPE_TEST_FETCH_ALLOW` names this server's own origin as
+ *   `<loopback name>:<PORT>`.
+ *
+ * What it returns is only those `host:port` entries: a bare host (any port),
+ * another port, or a name that is not loopback is dropped. So the allowance
+ * is this server and no other loopback service (a local model, SearXNG),
+ * and never a LAN or public host. Every other guard rule stands: other
+ * hosts are checked and pinned as before (46a, 47a), and each redirect hop
+ * is checked against the same allowance.
+ */
+export function curatorTestAllowance(
+  env: NodeJS.ProcessEnv = process.env,
+): { allowHosts: string[] } | undefined {
+  if (!env.TEST_MODE) return undefined;
+  const port = env.PORT?.trim() ?? "";
+  if (!/^\d{1,5}$/.test(port)) return undefined;
+  const allowHosts = listOf(env[TEST_FETCH_ALLOW_ENV]).filter((entry) => {
+    if (!URL.canParse(`http://${entry}`)) return false;
+    const url = new URL(`http://${entry}`);
+    return (
+      url.host === entry.toLowerCase() &&
+      url.port === port &&
+      LOOPBACK_NAMES.has(url.hostname)
+    );
+  });
+  return allowHosts.length > 0
+    ? { allowHosts: allowHosts.map((entry) => entry.toLowerCase()) }
+    : undefined;
 }
 
 /**

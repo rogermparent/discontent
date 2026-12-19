@@ -47,6 +47,7 @@ import type { CurationContext } from "../curation/context";
 import type { ReadyOptions } from "../curation/readyToCook";
 import { UsageError } from "../curation/errors";
 import type { JobContext } from "../jobs/context";
+import { curatorTestAllowance } from "../urlGuard";
 import {
   LLM_NUM_CTX,
   agentModelOverride,
@@ -424,13 +425,26 @@ export function agentCostBudget(
 
 /**
  * **Test and measurement only** (44e, Ee6): host names the SSRF guard lets
- * through — the measurement harness's fixture server on 127.0.0.1. Nothing
- * in the editor sets it: no environment variable, no spec field, no route
- * or CLI argument; `runAgentJob` never passes it, so a run the route or
- * `pnpm recipes agent` starts refuses a private address as before.
+ * through — the measurement harness's fixture server on 127.0.0.1. No spec
+ * field, route or CLI argument sets it; `runAgentJob`'s caller (the `agent`
+ * kind) never passes it.
+ *
+ * 68r (Roger's r04): with none passed, the toolsets take
+ * `curatorTestAllowance()` — under `TEST_MODE` only (Playwright's server),
+ * this server's own loopback origin and nothing else, so an e2e can import
+ * a fixture page this server serves. Outside `TEST_MODE` it is `undefined`
+ * and a run refuses a private address as before (`urlGuard.ts` says why
+ * production never has it).
  */
 export interface AgentToolsetTesting {
   allowHosts: readonly string[];
+}
+
+/** The toolset's allowance: the one passed, else 68r's test-mode origin. */
+export function toolsetTesting(
+  testing?: AgentToolsetTesting,
+): AgentToolsetTesting | undefined {
+  return testing ?? curatorTestAllowance();
 }
 
 /**
@@ -446,6 +460,7 @@ export function agentToolset(
 ): { tools: ReturnType<typeof agentTools>; serverTools: ServerTool[] } {
   /* In-process, as MCP over HTTP (23e/D25): no stale hint, no close. */
   const backend = createLocalBackend({ ...ctx, inProcess: true });
+  testing = toolsetTesting(testing);
   const allowed = testing ? { allowHosts: [...testing.allowHosts] } : {};
   if (api === "anthropic") {
     return {
@@ -544,6 +559,7 @@ export function intentToolset(
   }: { hold?: boolean; claudeSearch?: LlmConfig } = {},
 ): ReturnType<typeof agentTools> {
   const backend = createLocalBackend({ ...ctx, inProcess: true });
+  testing = toolsetTesting(testing);
   const guard = testing
     ? { guard: { allowHosts: [...testing.allowHosts] } }
     : {};

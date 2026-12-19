@@ -25,8 +25,10 @@ import {
   agentLocalOptions,
   agentSystemPrompt,
   agentToolset,
+  intentToolset,
   runAgentJob,
 } from "../websites/recipe-website/editor/controller/agent/job";
+import { heldCallTools } from "../websites/recipe-website/editor/controller/agent/review";
 import {
   agentToday,
   LOCAL_AGENT_TOOLS,
@@ -460,6 +462,86 @@ describe("the harness's SSRF allowance (Ee6)", () => {
     /* The local view: no mapped copy, no raw JSON-LD. */
     expect(inspected).not.toHaveProperty("jsonLd");
     expect(inspected).not.toHaveProperty("recipe");
+  });
+
+  /* 68r (r04): the Playwright server's own origin, under TEST_MODE only. */
+  describe("68r: the test-mode allowance", () => {
+    const port = () => new URL(origin).port;
+    const pageUrl = () => `${origin}/recipes/lemon-garlic-chicken-thighs/`;
+    /** Every toolset a curator run or its review builds, none passed. */
+    const everyToolset = () => {
+      const loop = agentToolset(ctx, "ollama").tools;
+      const claude = agentToolset(ctx, "anthropic").tools;
+      const plan = intentToolset(ctx, undefined, { hold: true });
+      const held = heldCallTools(ctx);
+      return { loop, claude, plan, held };
+    };
+    const expectRefused = async () => {
+      const { loop, claude, plan, held } = everyToolset();
+      const url = pageUrl();
+      const forbidden = { error: { code: "forbidden" } };
+      for (const tools of [loop, claude, plan]) {
+        expect(
+          await byName(tools, "page_inspect").run(
+            { url },
+            { signal: signal() },
+          ),
+        ).toMatchObject(forbidden);
+      }
+      for (const tools of [loop, claude]) {
+        expect(
+          await byName(tools, "web_fetch").run({ url }, { signal: signal() }),
+        ).toMatchObject(forbidden);
+      }
+      /* A held import applied from the review: refused before any fetch. */
+      expect(
+        await held.get("recipe_import")!.run({ url }, { signal: signal() }),
+      ).toMatchObject(forbidden);
+    };
+
+    it("is off without TEST_MODE: every toolset refuses the origin, even when PORT and the allow list name it", async () => {
+      vi.stubEnv("TEST_MODE", "");
+      vi.stubEnv("PORT", port());
+      vi.stubEnv("RECIPE_TEST_FETCH_ALLOW", `127.0.0.1:${port()}`);
+      await expectRefused();
+    });
+
+    it("with TEST_MODE, refuses another loopback port: only this server's own", async () => {
+      vi.stubEnv("TEST_MODE", "true");
+      /* This server listens on another port than the fixture page's. */
+      const other = String(Number(port()) === 65535 ? 1 : Number(port()) + 1);
+      vi.stubEnv("PORT", other);
+      vi.stubEnv(
+        "RECIPE_TEST_FETCH_ALLOW",
+        `localhost:${other},127.0.0.1:${other}`,
+      );
+      await expectRefused();
+      /* Nor a bare host (any port), though the server is on the page's. */
+      vi.stubEnv("PORT", port());
+      vi.stubEnv("RECIPE_TEST_FETCH_ALLOW", "127.0.0.1,localhost");
+      await expectRefused();
+    });
+
+    it("with TEST_MODE, lets this server's own origin through", async () => {
+      vi.stubEnv("TEST_MODE", "true");
+      vi.stubEnv("PORT", port());
+      vi.stubEnv("RECIPE_TEST_FETCH_ALLOW", `127.0.0.1:${port()}`);
+      const { loop, plan } = everyToolset();
+      for (const tools of [loop, plan]) {
+        const inspected = (await byName(tools, "page_inspect").run(
+          { url: pageUrl() },
+          { signal: signal() },
+        )) as { status: number };
+        expect(inspected.status).toBe(200);
+      }
+      /* Still refused: the other loopback name, not in the list. */
+      expect(
+        await byName(loop, "page_inspect").run(
+          { url: pageUrl().replace("127.0.0.1", "localhost") },
+          { signal: signal() },
+        ),
+      ).toMatchObject({ error: { code: "forbidden" } });
+    });
   });
 
   it("cannot be set from a route, the CLI, the MCP server or a job spec", async () => {

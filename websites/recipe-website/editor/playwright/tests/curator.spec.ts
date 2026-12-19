@@ -28,6 +28,8 @@ import { fixWidth, snapshotLocator } from "../support/visual";
  * - "…two braises…" (48b): recipe_create twice, each turn a little slow
  *   (so Working shows), then an answer with a heads-up and a link to a page
  *   the ask named — for the review: save one, skip one;
+ * - "…import the naan…" (68r): recipe_import of this server's own fixture
+ *   page, then a line — held, for a queued Import;
  * - anything else: one line, no tools.
  *
  * 48b: the page's runs hold their writes (Db1): a create or a tag waits in
@@ -69,6 +71,9 @@ function toolCall(name: string, args: unknown) {
   };
 }
 
+/** 68r: the page "import the naan" imports (this server's own fixture). */
+let importUrl = "";
+
 /** The stand-in's next message for this conversation. */
 function nextMessage(messages: OllamaMessage[]) {
   let last = -1;
@@ -80,6 +85,11 @@ function nextMessage(messages: OllamaMessage[]) {
     .slice(last + 1)
     .filter((message) => message.role === "tool").length;
   if (results === 0) asked.push(ask);
+  if (/import the naan/i.test(ask)) {
+    return results === 0
+      ? toolCall("recipe_import", { url: importUrl })
+      : { role: "assistant", content: "The naan is held for you." };
+  }
   if (/tag the stews/i.test(ask)) {
     if (results === 0) return toolCall("recipe_search", { query: "stew" });
     if (results === 1) {
@@ -733,6 +743,99 @@ test.describe("Curator", () => {
     await expect(
       page.getByRole("option", { name: /Curator Pork Braise/ }),
     ).toBeVisible({ timeout: 20_000 });
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __sameTab?: boolean }).__sameTab,
+      ),
+    ).toBe(true);
+  });
+
+  test("a queued Import of a fixture page lands, and /recipes and the home page show it with no reload (68r)", async ({
+    page,
+    resetData,
+    baseURL,
+  }) => {
+    /* r04 (Ee6 relaxed in test mode only): the curator's guard lets this
+     * server's own origin through under TEST_MODE (`curatorTestAllowance`),
+     * so its run holds an import of the fixture page it serves. The Import
+     * is queued from "Waiting on you" and writes after the POST answered;
+     * the cached pages must follow (67r: `refreshEditor()` per import,
+     * `after()` behind it) with nothing revalidated by hand and the tab
+     * never reloaded. */
+    await resetData("importable-uploads");
+    importUrl = new URL("/uploads/naan.html", baseURL!).href;
+    await signInAndOpen(page, "/recipes");
+    const main = page.getByRole("main");
+    /* Warm the cached pages without the dish. */
+    await expect(main).toBeVisible();
+    await expect(main.getByRole("link", { name: /Naan/ })).toHaveCount(0);
+    await page.goto("/");
+    await expect(main.getByRole("link", { name: /Naan/ })).toHaveCount(0);
+
+    /* An address in the ask: the open loop's, not the online search's. */
+    await page.goto("/curator", { timeout: FIRST_VISIT });
+    await start(page, `Import the naan page at ${importUrl}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    const id = runIdOf(page);
+    const calls = async () => {
+      const response = await page.request.get(`/api/agent/${id}/review`);
+      expect(response.ok()).toBe(true);
+      return (
+        (await response.json()) as {
+          calls: { id: string; tool: string; state: string }[];
+        }
+      ).calls.filter((call) => call.tool === "recipe_import");
+    };
+    /* Held, not refused: the dry run read the page. */
+    const [held] = await calls();
+    expect(held?.state).toBe("pending");
+
+    await page.goto("/curator?show=waiting", { timeout: FIRST_VISIT });
+    /* Gone if the page reloads. */
+    await page.evaluate(() => {
+      (window as unknown as { __sameTab?: boolean }).__sameTab = true;
+    });
+    const row = page.locator(
+      `[data-testid='curator-waiting-row'][data-call='${held.id}']`,
+    );
+    const pick = row.getByRole("button", { name: /^Naan/ });
+    await expectHydrated(pick);
+    await pick.click();
+    const decision = page.locator(
+      `[data-testid='waiting-decision'][data-call='${held.id}']`,
+    );
+    await decision
+      .getByRole("button", { name: "Import Naan", exact: true })
+      .click();
+    await expect(row).toHaveCount(0);
+    /* Queued as its own job, then landed. */
+    await expect
+      .poll(async () => (await calls())[0]?.state, { timeout: RUN })
+      .toBe("applied");
+    /* The server's cached list follows on its own (no revalidate here). */
+    await expect
+      .poll(async () => (await page.request.get("/recipes")).text(), {
+        timeout: RUN,
+      })
+      .toContain('href="/recipe/naan"');
+
+    /* Client-side, the tab kept: the list, then the home page. */
+    await page
+      .getByRole("banner")
+      .getByRole("link", { name: "Recipes", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/recipes$/);
+    await expect(
+      main.getByRole("link", { name: /Naan/ }).first(),
+    ).toHaveAttribute("href", "/recipe/naan");
+    await page.getByRole("banner").getByRole("link").first().click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      page
+        .getByRole("region", { name: "New in the collection", exact: true })
+        .getByRole("link", { name: /Naan/ })
+        .first(),
+    ).toBeVisible();
     expect(
       await page.evaluate(
         () => (window as unknown as { __sameTab?: boolean }).__sameTab,
