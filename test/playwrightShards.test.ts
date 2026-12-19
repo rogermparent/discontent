@@ -4,7 +4,10 @@
 // tests that passed only on a retry.
 import { describe, expect, it } from "vitest";
 
-import { MAX_SHARDS } from "../websites/recipe-website/editor/scripts/playwright-affected.mjs";
+import {
+  MAX_SHARDS,
+  PR_SHARDS,
+} from "../websites/recipe-website/editor/scripts/playwright-affected.mjs";
 import { summarize } from "../websites/recipe-website/editor/scripts/playwright-ci-summary.mjs";
 import {
   fileTimes,
@@ -29,6 +32,30 @@ describe("planShards", () => {
     expect(again.shards.map((s) => s.files.map((f) => f.file))).toEqual(
       first.shards.map((s) => s.files.map((f) => f.file)),
     );
+  });
+
+  it("leaves no shard empty when there are files enough for each (68t)", () => {
+    const min = 60_000;
+    const weights = {
+      "tests/a.spec.ts": 10.5 * min,
+      "tests/b.spec.ts": 5 * min,
+      "tests/c.spec.ts": 5 * min,
+    };
+    // Three shards do no better than two (10.5 min either way); the
+    // earliest cut used to win the tie and leave shard 1 with nothing.
+    const { shards } = planShards(Object.keys(weights), weights, 3);
+    expect(shards.map((s) => s.files.map((f) => f.file))).toEqual([
+      ["tests/a.spec.ts"],
+      ["tests/b.spec.ts"],
+      ["tests/c.spec.ts"],
+    ]);
+    // Fewer files than shards: the rest are empty, as before.
+    const two = planShards(["tests/a.spec.ts", "tests/b.spec.ts"], weights, 3);
+    expect(two.shards.flatMap((s) => s.files.map((f) => f.file))).toEqual([
+      "tests/a.spec.ts",
+      "tests/b.spec.ts",
+    ]);
+    expect(two.shards.filter((s) => s.files.length === 0)).toHaveLength(1);
   });
 
   it("keeps name order and makes the longest run as short as it can", () => {
@@ -81,6 +108,15 @@ describe("planShards", () => {
     // shard's test step; 7.3 at the refresh). Past it, refresh the timings
     // or revisit `MAX_SHARDS`.
     expect(longest).toBeLessThan(10 * 60_000);
+  });
+
+  it("cuts the real suite evenly over a pull request's PR_SHARDS too (68t)", () => {
+    const files = listSpecFiles();
+    const { shards } = planShards(files, readTimings().files, PR_SHARDS);
+    expect(shards.flatMap((s) => s.files.map((f) => f.file))).toEqual(files);
+    const longest = Math.max(...shards.map((s) => s.ms));
+    const mean = shards.reduce((sum, s) => sum + s.ms, 0) / PR_SHARDS;
+    expect(longest - mean).toBeLessThan(120_000);
   });
 });
 

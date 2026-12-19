@@ -89,6 +89,10 @@ jobs:
       # here, live, so after adding one rerun the whole workflow run
       # (`gh run rerun <id>`) or push. The run's summary page says which
       # specs ran and why.
+      #
+      # 68t: main and `ship` run the whole suite on six shards (the
+      # shortest path); any other PR's whole suite (`--pr`) runs on the
+      # script's `PR_SHARDS`, fewer and longer, for fewer job-minutes.
       - name: Pick the Recipe specs this change reaches
         id: affected
         if: ${{ steps.filter.outputs.recipe == 'true' }}
@@ -100,12 +104,17 @@ jobs:
           script=websites/recipe-website/editor/scripts/playwright-affected.mjs
           if [ "$EVENT" != pull_request ]; then
             node "$script" --full "a $EVENT to $GITHUB_REF_NAME" --github-output
-          elif gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels \
-              --jq '.labels[].name' | grep -qx -e full-e2e -e ship; then
-            node "$script" --full "the PR is labelled full-e2e or ship" --github-output
           else
-            # The merge commit's first parent is main as GitHub merged it.
-            node "$script" --base HEAD^1 --github-output
+            labels=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels \
+              --jq '.labels[].name') || labels=""
+            if printf '%s\n' "$labels" | grep -qx ship; then
+              node "$script" --full "the PR is labelled ship" --github-output
+            elif printf '%s\n' "$labels" | grep -qx full-e2e; then
+              node "$script" --full "the PR is labelled full-e2e" --pr --github-output
+            else
+              # The merge commit's first parent is main as GitHub merged it.
+              node "$script" --base HEAD^1 --pr --github-output
+            fi
           fi
 
   test:
@@ -121,7 +130,8 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      # 66t2: four for the whole suite; fewer when a PR runs a few specs.
+      # 66t2, 68t: six for main's whole suite, `PR_SHARDS` for a PR's,
+      # fewer when a PR runs a few specs (`playwright-affected.mjs`).
       matrix:
         shardIndex: ${{ fromJSON(needs.changes.outputs.recipe-shards || '[1]') }}
         shardTotal: ${{ fromJSON(format('[{0}]', needs.changes.outputs.recipe-shard-total || '1')) }}
@@ -179,6 +189,7 @@ jobs:
       # 66t2: on a PR that reaches only some specs, `--only` cuts just
       # those (`changes`' `recipe-specs`).
       - name: Pick this shard's spec files
+        id: pick
         working-directory: websites/recipe-website/editor
         env:
           SPECS: ${{ needs.changes.outputs.recipe-specs }}
@@ -192,6 +203,15 @@ jobs:
             --shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }} $only \
             > "$RUNNER_TEMP/shard-files.txt"
           cat "$RUNNER_TEMP/shard-files.txt"
+          # 68t: a shard with no files skips its run (an empty
+          # `--test-list` is no shard's work); `playwright-shards.mjs`
+          # leaves one empty only when there are fewer files than shards.
+          if [ -s "$RUNNER_TEMP/shard-files.txt" ]; then
+            echo "empty=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No spec files for shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}; nothing to run."
+            echo "empty=true" >> "$GITHUB_OUTPUT"
+          fi
 
       # 66t2: the editor's production build, made once by `recipe-build`
       # in this same image. Until then every shard ran `next dev` and
@@ -210,6 +230,7 @@ jobs:
         run: tar -xf "$GITHUB_WORKSPACE/recipe-editor-next/editor-next.tar"
 
       - name: Run Playwright tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
+        if: ${{ steps.pick.outputs.empty != 'true' }}
         working-directory: websites/recipe-website/editor
         env:
           # Without `--shard` the blob's default name is the same in every
@@ -244,7 +265,7 @@ jobs:
           exit "$status"
 
       - name: Upload blob report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.pick.outputs.empty != 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: blob-report-${{ matrix.shardIndex }}

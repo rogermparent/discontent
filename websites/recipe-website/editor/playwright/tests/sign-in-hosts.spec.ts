@@ -17,7 +17,13 @@ import { workerPort } from "../support/workers";
  */
 /* This worker's server (66t2, `support/workers.ts`). */
 const PORT = workerPort();
-const HOSTS = [`127.0.0.1:${PORT}`, `localhost:${PORT}`];
+/*
+ * By name only: a test's title must not name the port. The runner lists the
+ * tests in its own process, where the worker's slot is unset (so 3019), and
+ * a worker on slot 1 would build "…:3020" and fail "Test not found in the
+ * worker process" (68t, on four shards it first ran on worker 1).
+ */
+const HOSTS = ["127.0.0.1", "localhost"];
 const COOKIE = "recipe-editor.session_token";
 
 function hostOf(page: Page): string {
@@ -38,11 +44,12 @@ test.describe("Sign-in stays on the host you used (47e)", () => {
     await resetData();
   });
 
-  for (const host of HOSTS) {
-    test(`via ${host}: /login, the way back and sign-out never leave it`, async ({
+  for (const name of HOSTS) {
+    test(`via ${name}: /login, the way back and sign-out never leave it`, async ({
       browser,
       request,
     }) => {
+      const host = `${name}:${PORT}`;
       /* The redirect itself: a path, not a URL naming some other host. */
       const gate = await request.get(`http://${host}/settings`, {
         maxRedirects: 0,

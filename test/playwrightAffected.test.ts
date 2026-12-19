@@ -13,11 +13,16 @@ import {
   FULL,
   MS_PER_SHARD,
   PROSE,
+  PR_SHARDS,
   RULES,
   affectedSpecs,
+  runShards,
   shardCount,
 } from "../websites/recipe-website/editor/scripts/playwright-affected.mjs";
-import { listSpecFiles } from "../websites/recipe-website/editor/scripts/playwright-shards.mjs";
+import {
+  listSpecFiles,
+  readTimings,
+} from "../websites/recipe-website/editor/scripts/playwright-shards.mjs";
 
 const EDITOR = "websites/recipe-website/editor";
 
@@ -276,29 +281,88 @@ describe("affectedSpecs", () => {
 });
 
 describe("shardCount", () => {
-  const weights = {
-    "tests/a.spec.ts": MS_PER_SHARD,
-    "tests/b.spec.ts": MS_PER_SHARD,
-    "tests/c.spec.ts": 60_000,
+  const min = 60_000;
+  /** `n` specs of `each` minutes, as specs and their weights. */
+  const run = (minutes: number[]) => {
+    const weights = Object.fromEntries(
+      minutes.map((m, i) => [`tests/${i}.spec.ts`, m * min]),
+    );
+    return [Object.keys(weights), weights] as const;
   };
+  /** The same total spread over ten specs. */
+  const spread = (total: number) => run(Array(10).fill(total / 10));
 
-  it("runs one shard per MS_PER_SHARD of recorded time, at least one", () => {
-    expect(shardCount(["tests/c.spec.ts"], weights)).toBe(1);
-    expect(shardCount(["tests/a.spec.ts", "tests/b.spec.ts"], weights)).toBe(2);
+  it("takes one shard per MS_PER_SHARD (10 min) of recorded time, rounded up (68t, t14)", () => {
+    expect(MS_PER_SHARD).toBe(10 * min);
+    const table: [number, number][] = [
+      [0.5, 1],
+      [8.3, 1], // the curator's seam: one shard, as before
+      [10, 1],
+      [10.1, 2],
+      [11, 2], // the shopping seam: two, where 67t ran one
+      [11.75, 2], // /make
+      [12.8, 2], // the Make parts in Drinks and Holidays
+      [13, 2],
+      [20, 2],
+      [20.1, 3],
+    ];
+    for (const [total, shards] of table)
+      expect([total, shardCount(...spread(total))]).toEqual([total, shards]);
   });
 
-  it("never runs more than the whole suite's shards", () => {
-    const many = Object.fromEntries(
-      Array.from({ length: 20 }, (_, i) => [
-        `tests/${i}.spec.ts`,
-        MS_PER_SHARD,
-      ]),
-    );
-    expect(shardCount(Object.keys(many), many)).toBe(MAX_SHARDS);
+  it("never takes more shards than spec files, which a shard can't split", () => {
+    expect(shardCount(...run([15]))).toBe(1);
+    expect(shardCount(...run([15, 15]))).toBe(2);
+    expect(shardCount(...run([0.5, 25]))).toBe(2);
+  });
+
+  it("never takes more than a pull request's whole suite", () => {
+    expect(shardCount(...spread(100))).toBe(PR_SHARDS);
+    expect(shardCount(...spread(100), 2)).toBe(2);
+    expect(PR_SHARDS).toBeLessThanOrEqual(MAX_SHARDS);
   });
 
   it("weighs a spec with no recorded time at the median", () => {
+    const [, weights] = run([1, 2, 30]);
     expect(shardCount(["tests/new.spec.ts"], weights)).toBe(1);
+    // Two known specs of 6 min and one new one weighed at the median (6).
+    const [specs, six] = run([6, 6]);
+    expect(shardCount([...specs, "tests/new.spec.ts"], six)).toBe(2);
+  });
+
+  it("runs main's and ship's whole suite on six shards, a pull request's on PR_SHARDS (68t, t12)", () => {
+    const whole = { full: true, reason: "a push to main" };
+    expect(runShards(whole, {})).toBe(MAX_SHARDS);
+    expect(MAX_SHARDS).toBe(6);
+    expect(runShards(whole, {}, { pr: true })).toBe(PR_SHARDS);
+    const [specs, weights] = spread(12);
+    expect(
+      runShards({ full: false, specs, reasons: {} }, weights, { pr: true }),
+    ).toBe(2);
+  });
+
+  it("splits today's 11–13 min seams over two shards and keeps the curator's on one", () => {
+    // On the committed timings. A timings refresh can move a seam across
+    // 10 min; then update this table, not `MS_PER_SHARD`, unless the
+    // seam's share of the suite really moved.
+    const weights = readTimings().files;
+    const real = listSpecFiles();
+    const seams: [string, number][] = [
+      [`${EDITOR}/controller/agent/loop.ts`, 1],
+      [`${EDITOR}/src/app/(recipes)/shopping/page.tsx`, 2],
+      [`${EDITOR}/src/app/(recipes)/make/page.tsx`, 2],
+      [
+        "websites/recipe-website/common/components/MakePage/MakeQuestion.tsx",
+        2,
+      ],
+    ];
+    for (const [path, shards] of seams) {
+      const result = affectedSpecs([path]);
+      expect(result.full).toBe(false);
+      if (result.full) continue;
+      expect(result.specs.every((spec) => real.includes(spec))).toBe(true);
+      expect([path, shardCount(result.specs, weights)]).toEqual([path, shards]);
+    }
   });
 });
 
