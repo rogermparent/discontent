@@ -35,10 +35,11 @@ const features = tableFeatures({
 });
 
 const columnHelper = createColumnHelper<typeof features, MassagedRecipeEntry>();
-const columns = [
+/* `columns()`, not a bare array: it keeps each column's own value type. */
+const columns = columnHelper.columns([
   columnHelper.accessor("name", { id: "name", sortFn: "text" }),
   columnHelper.accessor("date", { id: "date", sortFn: "basic" }),
-];
+]);
 
 function sortingStateFor(sort: RecipeSort): SortingState {
   switch (sort) {
