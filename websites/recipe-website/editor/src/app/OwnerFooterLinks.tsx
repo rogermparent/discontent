@@ -8,6 +8,7 @@ import {
 } from "recipe-website-common/components/AppLayout/nav";
 import { curatorSetup } from "recipe-editor/controller/agent/curator";
 import { signOutAction, startSignInAction } from "./authActions";
+import { SignOutForm } from "./SignOutForm";
 
 const manageLinks = [
   { name: "New Recipe", href: "/new-recipe" },
@@ -39,6 +40,11 @@ export async function OwnerFooterLinks() {
           item.href === "/new-recipe" ? [item, ...curatorLinks] : [item],
         )
       : manageLinks;
+  const linkClass = cn(
+    buttonVariants({ variant: "link" }),
+    "h-auto justify-start p-0",
+    footerLinkClass,
+  );
   return (
     <div>
       <h2 className={footerColumnHeadingClass}>Manage</h2>
@@ -50,28 +56,26 @@ export async function OwnerFooterLinks() {
           47e: both go back to the page they were pressed on (its Referer,
           same host only) — Sign In by way of /login.
         */}
-        <form
-          className="contents"
-          action={
-            session
-              ? async () => {
-                  "use server";
-                  await signOutAction();
-                }
-              : startSignInAction
-          }
-        >
-          <button
-            type="submit"
-            className={cn(
-              buttonVariants({ variant: "link" }),
-              "h-auto justify-start p-0",
-              footerLinkClass,
-            )}
+        {session ? (
+          /* 64b (D8): the device's kept copies go before the session. */
+          <SignOutForm
+            className="contents"
+            action={async () => {
+              "use server";
+              await signOutAction();
+            }}
           >
-            {session ? "Sign Out" : "Sign In"}
-          </button>
-        </form>
+            <button type="submit" className={linkClass}>
+              Sign Out
+            </button>
+          </SignOutForm>
+        ) : (
+          <form className="contents" action={startSignInAction}>
+            <button type="submit" className={linkClass}>
+              Sign In
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );

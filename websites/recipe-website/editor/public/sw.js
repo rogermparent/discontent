@@ -18,10 +18,11 @@
  *   included. Only a whole, unredirected 200 is kept, the newest PAGE_LIMIT;
  *   a 404 or 410 drops the copy. A page reached by a soft navigation (a
  *   `<Link>`) is kept too: the page sends "keep" and the worker fetches it.
- *   Each copy carries when it was kept (`x-kept-at`) and, signed in, when
- *   the session it was kept under ends (`x-kept-until`): past that it is
- *   never served (D8: a sign-out elsewhere can't reach an offline device
- *   sooner).
+ *   Pages are kept only under a known owner session (the page names it
+ *   each load, "session"): never for a guest or a session never named. Each
+ *   copy carries when it was kept (`x-kept-at`) and when that session ends
+ *   (`x-kept-until`): past that it is never served (D8: a sign-out
+ *   elsewhere can't reach an offline device sooner).
  * - The shell, per build (`shell-<build>`): `/offline`, shown offline for
  *   every page not kept, with its static files. Install fails without it, so
  *   the worker before stays in charge; an older build's shell is deleted
@@ -36,9 +37,10 @@
  * A new worker waits: the page activates it ("skip-waiting") on "New version
  * — Reload", or when the page is hidden. When the page's session changes
  * (signed out, in, or as someone else), it sends "purge": every cache here
- * is deleted under `waitUntil`, the shell fetched again, and the page told.
- * A purge starts a new generation: a copy whose fetch began before it is
- * never put.
+ * is deleted under `waitUntil` and the page told, then the shell fetched
+ * again. Purges and session writes run one at a time, in order. A purge
+ * starts a new generation: a copy whose fetch began before it is never put,
+ * or is taken back if the purge came between the check and the put.
  */
 const BUILD = new URL(self.location.href).searchParams.get("build") || "dev";
 importScripts("/sw-routes.js?build=" + encodeURIComponent(BUILD));
@@ -59,13 +61,15 @@ const OFFLINE_URL = "/offline";
 const SESSION_KEY = "/__session__";
 const PAGE_LIMIT = 60;
 const STATIC_LIMIT = 600;
-/** A copy kept before the page said whose session it is: a day at most. */
-const UNKNOWN_SESSION_MS = 24 * 60 * 60 * 1000;
+/** "keep" fetches no page whose copy is younger than this (the Pi renders twice otherwise). */
+const KEEP_FRESH_MS = 5 * 60 * 1000;
 const KEPT_AT = "x-kept-at";
 const KEPT_UNTIL = "x-kept-until";
 
 /** Bumped by each purge: a put whose fetch began before it is dropped. */
 let generation = 0;
+/** Purges and session writes, one at a time and in the order sent. */
+let sessionQueue = Promise.resolve();
 /** Navigations answered with a kept copy: client id → when it was kept. */
 const servedKept = new Map();
 
@@ -147,7 +151,11 @@ async function cacheStatics(html, gen) {
     try {
       const response = await fetch(path);
       if (gen !== generation) return;
-      if (keepable(response)) await cache.put(path, response);
+      if (keepable(response)) {
+        await cache.put(path, response);
+        /* A purge between the check and the put: take it back. */
+        if (gen !== generation) await cache.delete(path);
+      }
     } catch {
       /* Offline again, or the disk is full: the next visit tries. */
     }
@@ -169,19 +177,24 @@ async function cacheShell() {
   const html = await response.clone().text();
   const cache = await caches.open(SHELL_CACHE);
   await cache.put(OFFLINE_URL, response);
+  if (gen !== generation) {
+    await cache.delete(OFFLINE_URL);
+    return;
+  }
   await cacheStatics(html, gen);
 }
 
 /**
  * When the session the page last named ends: a time, null (signed out), or
- * undefined (never said).
+ * undefined (never said, or not readable).
  */
 async function sessionUntil() {
   try {
     const hit = await (await caches.open(META_CACHE)).match(SESSION_KEY);
     if (!hit) return undefined;
     const { until } = await hit.json();
-    return typeof until === "number" ? until : null;
+    if (until === null) return null;
+    return typeof until === "number" && until > 0 ? until : undefined;
   } catch {
     return undefined;
   }
@@ -199,22 +212,22 @@ async function writeSession(until) {
 
 /**
  * Keep a page fetched in generation `gen`, stamped with when it was kept
- * and when its session ends. Never when a purge came in between.
+ * and when its session ends. Only under a known owner session: nothing for
+ * a guest or a session never named (D8). Never when a purge came in
+ * between.
  */
 async function keepPage(url, response, gen) {
   try {
-    const html = await response.clone().text();
     const now = Date.now();
-    const known = await sessionUntil();
-    const until =
-      known === undefined ? now + UNKNOWN_SESSION_MS : known; /* null: guest */
+    const until = await sessionUntil();
+    if (typeof until !== "number" || until <= now) return;
+    const html = await response.clone().text();
     const headers = new Headers(response.headers);
     /* The body is decoded text now: no encoding or length to repeat. */
     headers.delete("content-encoding");
     headers.delete("content-length");
     headers.set(KEPT_AT, String(now));
-    if (until !== null) headers.set(KEPT_UNTIL, String(until));
-    else headers.delete(KEPT_UNTIL);
+    headers.set(KEPT_UNTIL, String(until));
     const copy = new Response(html, {
       status: 200,
       statusText: response.statusText,
@@ -226,6 +239,11 @@ async function keepPage(url, response, gen) {
     /* Delete first, so the newest visit is last when trimming. */
     await cache.delete(key);
     await cache.put(key, copy);
+    /* A purge between the check and the put: take it back. */
+    if (gen !== generation) {
+      await cache.delete(key);
+      return;
+    }
     await trim(PAGES_CACHE, PAGE_LIMIT);
     await cacheStatics(html, gen);
   } catch {
@@ -233,29 +251,47 @@ async function keepPage(url, response, gen) {
   }
 }
 
+/** A 404 or 410: the copy goes, with its other searches where they share it. */
 async function dropPage(url) {
   try {
-    await (await caches.open(PAGES_CACHE)).delete(pageKey(url));
+    const cache = await caches.open(PAGES_CACHE);
+    await cache.delete(
+      pageKey(url),
+      fallbackIgnoresSearch(url.pathname)
+        ? { ignoreSearch: true, ignoreVary: true }
+        : { ignoreVary: true },
+    );
   } catch {
     /* Nothing kept. */
   }
 }
 
-/** A kept copy still within its session, or null (one past it is dropped). */
+/** The kept request for `url`: its own, else (where allowed) its path's. */
+async function keptRequest(cache, url) {
+  const exact = await cache.keys(pageKey(url), { ignoreVary: true });
+  if (exact.length > 0) return exact[0];
+  if (!url.search || !fallbackIgnoresSearch(url.pathname)) return undefined;
+  const bare = url.origin + url.pathname;
+  const others = await cache.keys(bare, {
+    ignoreSearch: true,
+    ignoreVary: true,
+  });
+  return others.find((request) => request.url === bare) || others[0];
+}
+
+/**
+ * A kept copy still within its session, or null. One past its session (or
+ * with none) is never served, and only that request is dropped.
+ */
 async function keptPage(url) {
   const cache = await caches.open(PAGES_CACHE);
-  let key = pageKey(url);
-  let options = { ignoreVary: true };
-  let hit = await cache.match(key, options);
-  if (!hit && url.search && fallbackIgnoresSearch(url.pathname)) {
-    key = url.origin + url.pathname;
-    options = { ignoreSearch: true, ignoreVary: true };
-    hit = await cache.match(key, options);
-  }
+  const request = await keptRequest(cache, url);
+  if (!request) return null;
+  const hit = await cache.match(request, { ignoreVary: true });
   if (!hit) return null;
   const until = Number(hit.headers.get(KEPT_UNTIL) || 0);
-  if (until && Date.now() > until) {
-    await cache.delete(key, options);
+  if (!until || Date.now() > until) {
+    await cache.delete(request, { ignoreVary: true });
     return null;
   }
   return hit;
@@ -322,6 +358,15 @@ async function keepByUrl(href) {
   }
   if (url.origin !== self.location.origin || !isKeptPage(url.pathname)) return;
   const gen = generation;
+  /* Kept a moment ago (the full load that ran first): no second render. */
+  try {
+    const cache = await caches.open(PAGES_CACHE);
+    const recent = await cache.match(pageKey(url), { ignoreVary: true });
+    const at = Number((recent && recent.headers.get(KEPT_AT)) || 0);
+    if (at && Date.now() - at < KEEP_FRESH_MS) return;
+  } catch {
+    /* Fetch it then. */
+  }
   let response;
   try {
     response = await fetch(url.pathname + url.search, {
@@ -350,6 +395,10 @@ async function cacheFirst(event) {
         if (gen !== generation) return;
         try {
           await cache.put(request, copy);
+          if (gen !== generation) {
+            await cache.delete(request);
+            return;
+          }
         } catch {
           return; /* The disk is full: no copy. */
         }
@@ -361,8 +410,9 @@ async function cacheFirst(event) {
 }
 
 /**
- * "purge": every cache this worker keeps, deleted; the session the page
- * names now recorded; the shell fetched again (as that session sees it).
+ * "purge": every cache this worker keeps, deleted, and the session the page
+ * names now recorded. The page is told then; the shell is fetched again
+ * after (as that session sees it), so a slow link never holds the reply.
  */
 async function purge(until) {
   generation += 1;
@@ -371,7 +421,13 @@ async function purge(until) {
     if (OWN.test(name)) await caches.delete(name);
   }
   await writeSession(until);
-  await cacheShell().catch(() => undefined);
+}
+
+/** Run `task` after every purge and session write sent before it. */
+function inTurn(task) {
+  const run = sessionQueue.then(task);
+  sessionQueue = run.catch(() => undefined);
+  return run;
 }
 
 self.addEventListener("install", (event) => {
@@ -404,14 +460,19 @@ self.addEventListener("message", (event) => {
   if (data.type === "skip-waiting") {
     event.waitUntil(self.skipWaiting());
   } else if (data.type === "purge") {
+    const until = untilOf(data);
     event.waitUntil(
-      purge(untilOf(data)).then(
-        () => reply({ type: "purged" }),
+      inTurn(() => purge(until)).then(
+        () => {
+          reply({ type: "purged" });
+          return cacheShell().catch(() => undefined);
+        },
         () => reply({ type: "purge-failed" }),
       ),
     );
   } else if (data.type === "session") {
-    event.waitUntil(writeSession(untilOf(data)).catch(() => undefined));
+    const until = untilOf(data);
+    event.waitUntil(inTurn(() => writeSession(until)).catch(() => undefined));
   } else if (data.type === "keep" && typeof data.url === "string") {
     event.waitUntil(keepByUrl(data.url).catch(() => undefined));
   } else if (data.type === "kept-at") {

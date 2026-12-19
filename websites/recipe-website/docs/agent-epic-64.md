@@ -192,14 +192,19 @@ with its content type; it passed against `next dev` and a production build.
     served **only when the fetch itself fails** — an error page from a live
     editor is that error page. Offline, `/recipe/x?scale=2` falls back to
     `/recipe/x`'s copy; `/shopping?list=…` never falls back to the main
-    list's. A 404 or 410 drops the copy. A kept page reached by a soft
-    navigation (a `<Link>`, almost every move in the installed app) is kept
-    too: the registrar sends "keep", and the worker fetches the page as HTML
-    (`credentials: "same-origin"`, `redirect: "manual"`, the same checks).
-    Each copy carries `x-kept-at` and, unless kept for a guest,
-    `x-kept-until` — when the session it was kept under ends (the page tells
-    the worker each load, "session", from Better Auth's `expiresAt`; a day
-    if it never has). A copy past it is never served, and is dropped;
+    list's. A 404 or 410 drops the copy (a recipe's under every search; a
+    list only its own). A kept page reached by a soft navigation (a
+    `<Link>`, almost every move in the installed app; its search included,
+    so `/shopping?list=…`) is kept too: the registrar sends "keep", and the
+    worker fetches the page as HTML (`credentials: "same-origin"`,
+    `redirect: "manual"`, the same checks) — unless its copy is under five
+    minutes old (the full load that ran first). **Only an owner's pages are
+    kept:** the page tells the worker its session each load, after a first
+    registration and when a worker takes over ("session", Better Auth's
+    `expiresAt`), and the worker keeps nothing for a guest, a session it was
+    never told, or a record it can't read. Each copy carries `x-kept-at` and
+    `x-kept-until` (that session's end); a copy past it is never served, and
+    that copy alone is dropped;
   - **navigate** — any other navigation (`/login` and `/search` included):
     the network only, and offline the offline page.
 - **The offline page**, `/offline` (`src/app/offline/page.tsx`): fetched into
@@ -235,14 +240,25 @@ with its content type; it passed against `next dev` and a production build.
   account — the page writes `pending` and sends "purge". The worker, under
   `waitUntil`, starts a new generation, deletes every cache it keeps
   (`static-*`, `pages-*`, `meta-*`, `shell-*`; nothing else's), records the
-  new session, fetches the shell again and replies; only then does the page
-  record the new session. A tab closed mid-purge, or a purge that failed,
-  leaves `pending`, and the next load purges again. A copy whose fetch began
-  before the purge is never put (the generation).
+  new session and replies, then fetches the shell again; only after the
+  reply does the page record the new session (and never when the page has
+  moved to another session since: a stale reply writes nothing). Purges and
+  session words run in the worker one at a time, in the order sent, so two
+  tabs can't interleave them. A tab closed mid-purge, or a purge that
+  failed, leaves `pending`, and the next load purges again. A copy whose
+  fetch began before the purge is never put, and one put in the gap between
+  that check and the put is taken back (the generation). **The sign-out
+  controls clear the device first:** the footer's Sign Out
+  (`SignOutForm`) and ⌘K's write `pending` and wait up to 2 s for the
+  worker's purge before the session ends, so a phone that goes offline
+  right after signing out holds nothing (the next page's check is the
+  backstop).
 - **"Saved copy from <time>":** a page the worker answered with a kept copy
-  says so, in a small status line by the update prompt. The worker remembers
-  which page (its client id) it answered from the cache; the page asks on
-  load ("kept-at").
+  says so, in a small status line by the update prompt with a Dismiss
+  button, in a `role="status"` region that is always there. The worker
+  remembers which page (its client id) it answered from the cache; the page
+  asks on load ("kept-at"). It goes on the next page and when the device is
+  online again.
 - **Soft navigations offline (verified):** the worker never answers an RSC
   fetch, so it fails offline; Next then loads the page in full, a navigation
   the worker answers — the kept copy or the offline page.
@@ -263,9 +279,13 @@ with its content type; it passed against `next dev` and a production build.
   Cache Storage: install, online freshness (a changed page and a 502 are the
   network's), offline copies and the offline page, nothing kept from a
   redirect or an error, the network-only paths, cache-first statics; and the
-  registrar's rules; and (review) the copies' stamps, a copy past its
-  session never served, "purge", a copy begun before a purge never put,
-  "keep", 404/410 dropping a copy, and "kept-at".
+  registrar's rules; and (review) nothing kept for a guest, an untold or
+  unreadable session, the copies' stamps, a copy past its session never
+  served (that copy alone dropped), "purge" replying before the shell is
+  fetched again, a copy begun before a purge never put and one put in the
+  gap taken back, purges and session words in turn (a guest tab's purge and
+  a signed-in tab's session), "keep" and its five minutes, 404/410 dropping
+  a copy (under every search for a recipe), and "kept-at".
   `test/pwaManifest.test.ts` checks the shortcuts' order and icons.
 - Playwright: `pwa-offline.spec.ts` (production build only; it skips under
   `next dev`) — this build's worker and its shell; online every page fresh,
@@ -291,9 +311,19 @@ with its content type; it passed against `next dev` and a production build.
 - **A purge can land during an install or a keep.** The session check runs
   on the first render after signing in, maybe while the worker keeps its
   shell or a page. The worker's generation counter drops any put whose fetch
-  began before the purge, and the purge fetches the shell itself; a page
-  with no active worker yet waits for `serviceWorker.ready` (15 s), else
-  deletes the caches itself.
+  began before the purge, a put that slipped in after the check is deleted
+  again, and the purge fetches the shell itself; a page with no active
+  worker yet waits for `serviceWorker.ready` (15 s), else deletes the caches
+  itself.
+- **A first visit keeps nothing until the worker is told.** The worker is
+  registered after the page's session effect ran, so the page tells it again
+  once `register()` resolves and on `controllerchange`; until it hears, it
+  keeps nothing.
+- **"Saved copy from" needs `resultingClientId`.** The worker matches the
+  page it answered by `FetchEvent.resultingClientId`, which Safari and
+  Firefox don't set: there the notice never shows (silently). It also lives
+  only in the worker's memory, so a worker the browser stopped and started
+  between the answer and the page's question forgets it.
 - **A sign-out elsewhere can't reach an offline device.** "Sign out
   everywhere" from another device, or a revoked session, is noticed only
   when this device next loads a page online; until then its kept copies
@@ -336,11 +366,12 @@ with its content type; it passed against `next dev` and a production build.
 - w02 — a kept page only when the network is unreachable: a 502 from the
   proxy while the editor restarts shows the error, and a weak signal waits
   for the browser's own timeout. OK, or the copy on a 5xx / after N seconds?
-- w03 — signing in, or as another account, also drops what was kept, and
-  any guest page after an owner one purges (a session that ran out, "Sign
-  out everywhere" elsewhere). A sign-out from another device reaches this
-  one only when it next loads a page online; offline until then, its kept
-  copies serve up to their session's end (up to 90 days). OK?
+- w03 — only an owner's pages are kept (nothing signed out). Signing in, or
+  as another account, also drops what was kept, and any guest page after an
+  owner one purges (a session that ran out, "Sign out everywhere"
+  elsewhere). A sign-out from another device reaches this one only when it
+  next loads a page online; offline until then, its kept copies serve up to
+  their session's end (up to 90 days). OK?
 - w04 — offline, `/search` and `/login` show the offline page; `/search/*`
   is never touched (r01). OK?
 - w05 — the newest 60 kept pages, 600 static files. OK?

@@ -29,6 +29,7 @@ const PUBLIC = path.resolve(
 const ROUTES_JS = readFileSync(path.join(PUBLIC, "sw-routes.js"), "utf8");
 const SW_JS = readFileSync(path.join(PUBLIC, "sw.js"), "utf8");
 const ORIGIN = "https://recipes.example";
+const DAY = 24 * 60 * 60 * 1000;
 
 type Kind = "none" | "static" | "page" | "navigate";
 type Routes = {
@@ -160,6 +161,8 @@ describe("the routing table (sw-routes.js)", () => {
 /** An in-memory Cache Storage, keyed by absolute URL. */
 function fakeCaches() {
   const stores = new Map<string, Map<string, Response>>();
+  /** Run before each `caches.open`: a test's way into the worker's gaps. */
+  const hooks: { beforeOpen?: (name: string) => Promise<void> } = {};
   const abs = (key: Request | string) =>
     new URL(typeof key === "string" ? key : key.url, ORIGIN).href;
   const strip = (href: string) => href.replace(/[?#].*$/, "");
@@ -182,14 +185,40 @@ function fakeCaches() {
       put: async (key: Request | string, response: Response) => {
         store.set(abs(key), response.clone());
       },
-      delete: async (key: Request | string) => store.delete(abs(key)),
-      keys: async () => [...store.keys()].map((href) => new Request(href)),
+      delete: async (
+        key: Request | string,
+        options?: { ignoreSearch?: boolean },
+      ) => {
+        const href = abs(key);
+        if (!options?.ignoreSearch) return store.delete(href);
+        let deleted = false;
+        for (const k of [...store.keys()]) {
+          if (strip(k) === strip(href)) deleted = store.delete(k) || deleted;
+        }
+        return deleted;
+      },
+      keys: async (
+        key?: Request | string,
+        options?: { ignoreSearch?: boolean },
+      ) =>
+        [...store.keys()]
+          .filter(
+            (k) =>
+              key === undefined ||
+              k === abs(key) ||
+              (options?.ignoreSearch && strip(k) === strip(abs(key))),
+          )
+          .map((href) => new Request(href)),
     };
   };
   return {
     stores,
+    hooks,
     api: {
-      open,
+      open: async (name: string) => {
+        if (hooks.beforeOpen) await hooks.beforeOpen(name);
+        return open(name);
+      },
       keys: async () => [...stores.keys()],
       delete: async (name: string) => stores.delete(name),
       has: async (name: string) => stores.has(name),
@@ -225,8 +254,16 @@ function loadWorker() {
     clients: { claim: async () => undefined },
     skipWaiting: async () => undefined,
   };
+  /** The worker's clock, moved on by `advance`. */
+  const clock = { offset: 0 };
+  class WorkerDate extends Date {
+    static now() {
+      return Date.now() + clock.offset;
+    }
+  }
   const context = vm.createContext({
     self,
+    Date: WorkerDate,
     caches: store.api,
     fetch: (input: Request | string, init?: RequestInit) =>
       fetchStub(input, init),
@@ -263,29 +300,49 @@ function loadWorker() {
     return response;
   }
 
-  async function install() {
+  /**
+   * Install, then (unless `session: undefined`) tell the worker a signed-in
+   * session that ends in a day: it keeps nothing under any other.
+   */
+  async function install({
+    session = Date.now() + DAY,
+  }: { session?: number | null } = {}) {
     const pending: Promise<unknown>[] = [];
     listeners.get("install")!({
       waitUntil: (p: Promise<unknown>) => pending.push(p),
     });
     await Promise.all(pending);
+    if (session !== undefined)
+      await message({ type: "session", until: session });
   }
 
-  /** Post a message from the page `sourceId`: the worker's reply, if any. */
+  /**
+   * Post a message from the page `sourceId`, without waiting: `reply` is
+   * the worker's first answer as it comes, `settled` its `waitUntil`s.
+   */
+  function post(data: Record<string, unknown>, sourceId = "page") {
+    const pending: Promise<unknown>[] = [];
+    let answer: (m: Record<string, unknown>) => void = () => undefined;
+    const reply = new Promise<Record<string, unknown>>((resolve) => {
+      answer = resolve;
+    });
+    listeners.get("message")!({
+      data,
+      source: { id: sourceId },
+      ports: [{ postMessage: (m: Record<string, unknown>) => answer(m) }],
+      waitUntil: (p: Promise<unknown>) => pending.push(p),
+    });
+    return { reply, settled: Promise.all(pending) };
+  }
+
+  /** Post a message and wait it out: the worker's reply, if any. */
   async function message(
     data: Record<string, unknown>,
     sourceId = "page",
   ): Promise<Record<string, unknown> | undefined> {
-    const pending: Promise<unknown>[] = [];
-    let reply: Record<string, unknown> | undefined;
-    listeners.get("message")!({
-      data,
-      source: { id: sourceId },
-      ports: [{ postMessage: (m: Record<string, unknown>) => (reply = m) }],
-      waitUntil: (p: Promise<unknown>) => pending.push(p),
-    });
-    await Promise.all(pending);
-    return reply;
+    const { reply, settled } = post(data, sourceId);
+    await settled;
+    return Promise.race([reply, Promise.resolve(undefined)]);
   }
 
   /** A kept page's copy, as stored. */
@@ -296,6 +353,11 @@ function loadWorker() {
     request,
     install,
     message,
+    post,
+    hooks: store.hooks,
+    advance: (ms: number) => {
+      clock.offset += ms;
+    },
     kept,
     fetchStub,
     stores: store.stores,
@@ -443,15 +505,13 @@ describe("sw.js", () => {
 describe("sw.js: sessions, purges, soft navigations (69b review)", () => {
   const HOUR = 60 * 60 * 1000;
 
-  it("stamps each copy with when it was kept and when its session ends", async () => {
+  it("keeps a page only under a known owner session, stamped with its end", async () => {
     const worker = loadWorker();
     serve(worker, { "/offline": "offline", "/shopping": "eggs", "/": "home" });
-    await worker.install();
-    /* Before the page said whose session: a day at most. */
+    /* Never told whose session: nothing kept. */
+    await worker.install({ session: undefined });
     await worker.request("/");
-    const unknown = Number(worker.kept("/")!.headers.get("x-kept-until"));
-    expect(unknown - Date.now()).toBeGreaterThan(23 * HOUR);
-    expect(unknown - Date.now()).toBeLessThanOrEqual(24 * HOUR);
+    expect(worker.kept("/")).toBeUndefined();
 
     const until = Date.now() + 90 * 24 * HOUR;
     await worker.message({ type: "session", until });
@@ -462,27 +522,45 @@ describe("sw.js: sessions, purges, soft navigations (69b review)", () => {
       Date.now() - 5_000,
     );
 
-    /* Signed out: a guest's page has no session to end. */
+    /* A guest's page is never kept (D8). */
     await worker.message({ type: "session", until: null });
     await worker.request("/");
-    expect(worker.kept("/")!.headers.get("x-kept-until")).toBeNull();
+    expect(worker.kept("/")).toBeUndefined();
+
+    /* Nor under a session record it can't read. */
+    worker.stores
+      .get("meta-v1")!
+      .set(
+        `${ORIGIN}/__session__`,
+        new Response(JSON.stringify({ until: "soon" })),
+      );
+    await worker.request("/");
+    expect(worker.kept("/")).toBeUndefined();
   });
 
-  it("never serves a copy past its session's end, and drops it", async () => {
+  it("never serves a copy past its session's end, and drops only that copy", async () => {
     const worker = loadWorker();
     const pages: Record<string, string | null> = {
       "/offline": "You're offline",
       "/shopping": "eggs",
+      "/recipe/crepes": "Crepes",
+      "/recipe/crepes?scale=2": "Crepes for 8",
     };
     serve(worker, pages);
-    await worker.install();
-    await worker.message({ type: "session", until: Date.now() - 1 });
+    await worker.install({ session: Date.now() + HOUR });
     await worker.request("/shopping");
+    await worker.request("/recipe/crepes");
+    await worker.request("/recipe/crepes?scale=2");
     expect(worker.kept("/shopping")).toBeDefined();
+    worker.advance(2 * HOUR);
     pages.offline = null;
     const answer = await worker.request("/shopping");
     expect(await answer!.text()).toContain("You're offline");
     expect(worker.kept("/shopping")).toBeUndefined();
+    /* Another search falls back to the bare copy: only it goes. */
+    await worker.request("/recipe/crepes?scale=3");
+    expect(worker.kept("/recipe/crepes")).toBeUndefined();
+    expect(worker.kept("/recipe/crepes?scale=2")).toBeDefined();
   });
 
   it("purge deletes every cache it keeps, records the session and fetches the shell again", async () => {
@@ -499,8 +577,22 @@ describe("sw.js: sessions, purges, soft navigations (69b review)", () => {
     worker.stores.set("someone-elses", new Map());
 
     pages["/offline"] = "guest's offline";
-    const reply = await worker.message({ type: "purge", until: null });
-    expect(reply).toEqual({ type: "purged" });
+    /* The reply comes once the caches are gone and the session written;
+     * the shell is fetched after it, so a slow link never holds it. */
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const serveOffline = worker.fetchStub.getMockImplementation()!;
+    worker.fetchStub.mockImplementationOnce(async (input, init) => {
+      await held;
+      return serveOffline(input, init);
+    });
+    const purge = worker.post({ type: "purge", until: null });
+    expect(await purge.reply).toEqual({ type: "purged" });
+    expect(worker.stores.get("shell-b1")?.get(`${ORIGIN}/offline`)).toBe(
+      undefined,
+    );
+    release();
+    await purge.settled;
     expect(worker.kept("/shopping")).toBeUndefined();
     expect(
       worker.stores.get("static-v1")?.has(`${ORIGIN}/_next/static/a.js`),
@@ -523,7 +615,8 @@ describe("sw.js: sessions, purges, soft navigations (69b review)", () => {
       return basic(html("owner's list"));
     });
     const navigation = worker.request("/shopping");
-    await worker.message({ type: "purge", until: null });
+    /* Signed in as someone else: a session, but not the one fetched. */
+    await worker.message({ type: "purge", until: Date.now() + DAY });
     release();
     await navigation;
     expect(worker.kept("/shopping")).toBeUndefined();
@@ -572,11 +665,93 @@ describe("sw.js: sessions, purges, soft navigations (69b review)", () => {
     delete pages["/recipe/onion-soup"];
     await worker.request("/recipe/onion-soup");
     expect(worker.kept("/recipe/onion-soup")).toBeUndefined();
+    worker.advance(10 * 60_000);
     worker.fetchStub.mockResolvedValueOnce(
       basic(new Response("Gone", { status: 410 })),
     );
     await worker.message({ type: "keep", url: "/recipe/crepes" });
     expect(worker.kept("/recipe/crepes")).toBeUndefined();
+  });
+
+  it("drops a recipe's copies under every search; a list only its own", async () => {
+    const worker = loadWorker();
+    const pages: Record<string, string | null> = {
+      "/offline": "offline",
+      "/recipe/crepes": "Crepes",
+      "/recipe/crepes?scale=2": "Crepes for 8",
+      "/shopping": "eggs",
+      "/shopping?list=party": "party list",
+    };
+    serve(worker, pages);
+    await worker.install();
+    for (const path of Object.keys(pages)) {
+      if (path !== "/offline") await worker.request(path);
+    }
+    delete pages["/recipe/crepes"];
+    delete pages["/recipe/crepes?scale=2"];
+    await worker.request("/recipe/crepes");
+    expect(worker.kept("/recipe/crepes")).toBeUndefined();
+    expect(worker.kept("/recipe/crepes?scale=2")).toBeUndefined();
+
+    worker.fetchStub.mockResolvedValueOnce(
+      basic(new Response("Gone", { status: 410 })),
+    );
+    await worker.request("/shopping?list=party");
+    expect(worker.kept("/shopping?list=party")).toBeUndefined();
+    expect(worker.kept("/shopping")).toBeDefined();
+  });
+
+  it("keep fetches no page kept in the last five minutes", async () => {
+    const worker = loadWorker();
+    serve(worker, { "/offline": "offline", "/shopping": "eggs" });
+    await worker.install();
+    await worker.request("/shopping");
+    worker.fetchStub.mockClear();
+    await worker.message({ type: "keep", url: "/shopping" });
+    expect(worker.fetchStub).not.toHaveBeenCalled();
+    worker.advance(6 * 60_000);
+    await worker.message({ type: "keep", url: "/shopping" });
+    expect(worker.fetchStub).toHaveBeenCalledTimes(1);
+    /* `/shopping?list=…` is its own page. */
+    await worker.message({ type: "keep", url: "/shopping?list=party" });
+    expect(worker.kept("/shopping?list=party")).toBeDefined();
+  });
+
+  it("a purge between the check and the put takes the copy back", async () => {
+    const worker = loadWorker();
+    serve(worker, { "/offline": "offline", "/shopping": "owner's list" });
+    await worker.install();
+    let armed = true;
+    worker.hooks.beforeOpen = async (name) => {
+      if (!armed || name !== "pages-v1") return;
+      armed = false;
+      await worker.post({ type: "purge", until: null }).reply;
+    };
+    await worker.request("/shopping");
+    expect(worker.kept("/shopping")).toBeUndefined();
+  });
+
+  it("purges and session writes run in turn: a later word is the last", async () => {
+    const worker = loadWorker();
+    serve(worker, { "/offline": "offline", "/shopping": "eggs" });
+    await worker.install();
+    /* A guest tab purges; the tab just signed in says its session after. */
+    const until = Date.now() + 90 * 24 * HOUR;
+    const purge = worker.post({ type: "purge", until: null });
+    const session = worker.post({ type: "session", until });
+    await Promise.all([purge.settled, session.settled]);
+    const meta = worker.stores.get("meta-v1")!.get(`${ORIGIN}/__session__`)!;
+    expect(await meta.json()).toEqual({ until });
+    await worker.request("/shopping");
+    expect(worker.kept("/shopping")).toBeDefined();
+
+    /* And the other way: a sign-out's purge after a session word wins. */
+    const again = worker.post({ type: "session", until });
+    const out = worker.post({ type: "purge", until: null });
+    await Promise.all([again.settled, out.settled]);
+    expect(worker.kept("/shopping")).toBeUndefined();
+    await worker.request("/shopping");
+    expect(worker.kept("/shopping")).toBeUndefined();
   });
 
   it("tells a page it is a kept copy, and when it was kept", async () => {

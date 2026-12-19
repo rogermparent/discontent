@@ -1,0 +1,120 @@
+"use client";
+
+import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
+
+/*
+ * 64b (69b review): the page's side of the worker's kept copies — asking the
+ * worker to purge them, telling it the session — shared by the registrar
+ * (`ServiceWorker.tsx`) and the sign-out controls (the footer's and ⌘K's),
+ * which clear this device before the session ends (D8).
+ */
+
+/** Who the last page here was rendered for (`sessionChanged`). */
+export const SESSION_KEY = "recipe-sw-session";
+
+/** How long a sign-out waits for the worker's purge before going on. */
+const SIGN_OUT_WAIT_MS = 2_000;
+
+/** Resolves to `promise`'s value, or `undefined` after `ms`. */
+export function within<T>(
+  promise: Promise<T>,
+  ms: number,
+): Promise<T | undefined> {
+  return Promise.race([
+    promise,
+    new Promise<undefined>((resolve) => setTimeout(resolve, ms)),
+  ]);
+}
+
+/**
+ * The active worker; with `waitMs`, waiting that long for an install in
+ * progress. Undefined when there is none (or the browser refuses to say:
+ * Firefox's private mode rejects `getRegistration`).
+ */
+export async function activeWorker(
+  waitMs = 15_000,
+): Promise<ServiceWorker | undefined> {
+  try {
+    const container = navigator.serviceWorker;
+    if (!container) return undefined;
+    const reg = await container.getRegistration("/");
+    if (!reg) return undefined;
+    if (reg.active) return reg.active;
+    if (waitMs <= 0) return undefined;
+    return (await within(container.ready, waitMs))?.active ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Send `message` with a reply port; the reply, or undefined after `ms`. */
+export function ask<T>(
+  worker: ServiceWorker,
+  message: object,
+  ms: number,
+): Promise<T | undefined> {
+  const channel = new MessageChannel();
+  const reply = new Promise<T>((resolve) => {
+    channel.port1.onmessage = (event) => resolve(event.data as T);
+  });
+  worker.postMessage(message, [channel.port2]);
+  return within(reply, ms).finally(() => channel.port1.close());
+}
+
+/**
+ * D8: every cache the worker keeps — the pages, their static files, the
+ * shell, the session — deleted by the worker under `waitUntil`, which then
+ * records `until` as the session. `true` once it says it is done; with no
+ * worker here, the page deletes them itself.
+ */
+export async function purgeOfflineCopies(
+  until: number | null,
+  { waitMs = 15_000, replyMs = 30_000 } = {},
+): Promise<boolean> {
+  if (typeof caches === "undefined") return true;
+  const worker = await activeWorker(waitMs);
+  if (worker) {
+    const answer = await ask<{ type: string }>(
+      worker,
+      { type: "purge", until },
+      replyMs,
+    );
+    return answer?.type === "purged";
+  }
+  try {
+    for (const name of await caches.keys()) {
+      if (OWN_CACHE.test(name)) await caches.delete(name);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Tell the worker when this page's session ends (null: a guest's). */
+export async function tellSession(until: number | null): Promise<void> {
+  const worker = await activeWorker();
+  worker?.postMessage({ type: "session", until });
+}
+
+/**
+ * Before signing out (D8): the marker reads "pending", so whatever happens
+ * next the following page purges again, and the worker is asked to purge
+ * now — waited on for about 2 s, so the sign-out is never held up by a slow
+ * worker. Never throws.
+ */
+export async function prepareSignOut(): Promise<void> {
+  try {
+    localStorage.setItem(SESSION_KEY, PURGE_PENDING);
+  } catch {
+    /* No storage: the worker's purge alone. */
+  }
+  try {
+    await within(
+      purgeOfflineCopies(null, { waitMs: 0, replyMs: SIGN_OUT_WAIT_MS }),
+      SIGN_OUT_WAIT_MS,
+    );
+  } catch {
+    /* Signing out goes on. */
+  }
+}

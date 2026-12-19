@@ -92,20 +92,23 @@ export default async function RootLayout({
       {/* 64b: the service worker (the HTTPS origin; loopback under
           TEST_MODE), "New version — Reload", and kept copies cleared when
           the session changes: a hash of the user's id, never the id. */}
-      <ServiceWorker
-        session={
-          session
-            ? {
-                key: createHash("sha256")
-                  .update(session.user.id)
-                  .digest("hex")
-                  .slice(0, 16),
-                until: session.session.expiresAt.getTime(),
-              }
-            : null
-        }
-        allowLoopback={!!process.env.TEST_MODE}
-      />
+      {/* `useSearchParams` (a kept `/shopping?list=…`) wants a boundary. */}
+      <Suspense fallback={null}>
+        <ServiceWorker
+          session={
+            session
+              ? {
+                  key: createHash("sha256")
+                    .update(session.user.id)
+                    .digest("hex")
+                    .slice(0, 16),
+                  until: session.session.expiresAt.getTime(),
+                }
+              : null
+          }
+          allowLoopback={!!process.env.TEST_MODE}
+        />
+      </Suspense>
     </AppLayout>
   );
 }

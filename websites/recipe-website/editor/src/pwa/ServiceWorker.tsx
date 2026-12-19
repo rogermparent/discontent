@@ -1,11 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { BUILD_STAMP } from "./build";
 import {
-  OWN_CACHE,
+  SESSION_KEY,
+  ask,
+  purgeOfflineCopies,
+  tellSession,
+} from "./offlineSession";
+import {
   PURGE_PENDING,
   canRegister,
   isKeptPath,
@@ -18,8 +24,6 @@ import {
 
 /** How often an open app looks for a new build. */
 const CHECK_EVERY_MS = 30 * 60_000;
-/** Who the last page here was rendered for (`sessionChanged`). */
-const SESSION_KEY = "recipe-sw-session";
 
 /** Kitchen timers running or paused on the page: a reload would lose them. */
 function timersRunning(): boolean {
@@ -37,69 +41,6 @@ async function latestBuild(): Promise<string | undefined> {
     return build || undefined;
   } catch {
     return undefined;
-  }
-}
-
-/** Resolves to `promise`'s value, or `undefined` after `ms`. */
-function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
-  return Promise.race([
-    promise,
-    new Promise<undefined>((resolve) => setTimeout(resolve, ms)),
-  ]);
-}
-
-/** The active worker, waiting out an install in progress; or undefined. */
-async function activeWorker(): Promise<ServiceWorker | undefined> {
-  try {
-    const container = navigator.serviceWorker;
-    if (!container) return undefined;
-    const reg = await container.getRegistration("/");
-    if (!reg) return undefined;
-    if (reg.active) return reg.active;
-    return (await within(container.ready, 15_000))?.active ?? undefined;
-  } catch {
-    return undefined; /* Firefox's private mode rejects. */
-  }
-}
-
-/** Send `message` with a reply port; the reply, or undefined after `ms`. */
-function ask<T>(
-  worker: ServiceWorker,
-  message: object,
-  ms: number,
-): Promise<T | undefined> {
-  const channel = new MessageChannel();
-  const reply = new Promise<T>((resolve) => {
-    channel.port1.onmessage = (event) => resolve(event.data as T);
-  });
-  worker.postMessage(message, [channel.port2]);
-  return within(reply, ms).finally(() => channel.port1.close());
-}
-
-/**
- * D8: every cache the worker keeps — the pages, their static files, the
- * shell, the session — deleted by the worker under `waitUntil`, which then
- * fetches the shell again as this session sees it. `true` once it says it
- * is done; with no worker here, the page deletes them itself.
- */
-async function purgeOfflineCopies(until: number | null): Promise<boolean> {
-  if (!("caches" in window)) return true;
-  const worker = await activeWorker();
-  if (worker) {
-    const answer = await ask<{ type: string }>(
-      worker,
-      { type: "purge", until },
-      30_000,
-    );
-    return answer?.type === "purged";
-  }
-  try {
-    for (const name of await caches.keys()) {
-      if (OWN_CACHE.test(name)) await caches.delete(name);
-    }
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -156,12 +97,20 @@ export function ServiceWorker({
 
   const [keptAt, setKeptAt] = useState<number | undefined>(undefined);
   const pathname = usePathname();
-  const firstPath = useRef(true);
+  const search = useSearchParams()?.toString() ?? "";
+  const address = search ? `${pathname}?${search}` : pathname;
+  const firstAddress = useRef(true);
   const marker = sessionMarker(session?.key);
   const until = session?.until ?? null;
+  /* The session to tell a worker that starts or takes over later. */
+  const untilRef = useRef(until);
+  useEffect(() => {
+    untilRef.current = until;
+  }, [until]);
 
   /* D8: the kept copies are one session's. */
   useEffect(() => {
+    let cancelled = false;
     let before: string | null;
     try {
       before = localStorage.getItem(SESSION_KEY);
@@ -174,9 +123,7 @@ export function ServiceWorker({
       } catch {
         /* Full: told again next load. */
       }
-      void activeWorker().then((worker) =>
-        worker?.postMessage({ type: "session", until }),
-      );
+      void tellSession(until);
       return;
     }
     try {
@@ -185,28 +132,41 @@ export function ServiceWorker({
       /* The marker stays as it was: the next load purges too. */
     }
     void purgeOfflineCopies(until).then((done) => {
-      if (!done) return;
+      /* A reply for a session this page no longer is: never recorded. */
+      if (!done || cancelled) return;
       try {
         localStorage.setItem(SESSION_KEY, marker);
       } catch {
         /* Still pending: the next load purges again. */
       }
     });
+    return () => {
+      cancelled = true;
+    };
   }, [marker, until]);
 
-  /* A kept page reached by a soft navigation: the worker fetches and keeps
-   * it (a full load is kept as it is answered). */
+  /* A kept page reached by a soft navigation (its search included:
+   * `/shopping?list=…`): the worker fetches and keeps it — a full load is
+   * kept as it is answered. A new page is no kept copy: the notice goes. */
   useEffect(() => {
-    if (firstPath.current) {
-      firstPath.current = false;
+    if (firstAddress.current) {
+      firstAddress.current = false;
       return;
     }
+    setKeptAt(undefined);
     if (!isKeptPath(pathname)) return;
     navigator.serviceWorker?.controller?.postMessage({
       type: "keep",
-      url: location.pathname + location.search,
+      url: address,
     });
-  }, [pathname]);
+  }, [address, pathname]);
+
+  /* Back online: the notice no longer says what is true. */
+  useEffect(() => {
+    const onOnline = () => setKeptAt(undefined);
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
 
   /* Is this page a kept copy? The worker knows which it answered so. */
   useEffect(() => {
@@ -309,6 +269,9 @@ export function ServiceWorker({
       if (stopped) return;
       if (shouldRegister(active, BUILD_STAMP, latest)) {
         await register(BUILD_STAMP);
+        /* A first visit: the worker learns the session once it runs (it
+         * keeps nothing until it knows one). */
+        void tellSession(untilRef.current);
       } else if (reg) {
         /* An old page: the running worker stays; a newer one, if any, waits. */
         watch(reg);
@@ -326,7 +289,12 @@ export function ServiceWorker({
     };
     const onOnline = () => void check();
     const onControllerChange = () => {
-      if (reloading.current) window.location.reload();
+      if (reloading.current) {
+        window.location.reload();
+        return;
+      }
+      /* A worker took over (a first install, or an update): tell it. */
+      void tellSession(untilRef.current);
     };
 
     void start().catch(() => undefined);
@@ -342,8 +310,6 @@ export function ServiceWorker({
       clearInterval(timer);
     };
   }, [allowLoopback]);
-
-  if (!ready && keptAt === undefined) return null;
 
   const reload = (force = false) => {
     if (!force && timersRunning()) {
@@ -363,25 +329,40 @@ export function ServiceWorker({
   };
 
   return (
-    <div className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-sm flex-col gap-2 md:bottom-4 print:hidden">
-      {keptAt !== undefined ? (
-        <p
-          role="status"
-          data-testid="kept-copy"
-          className="rounded-lg border border-border bg-card px-4 py-2 text-sm shadow-lg"
-        >
-          Saved copy from{" "}
-          <time dateTime={new Date(keptAt).toISOString()}>
-            {keptAtLabel(keptAt)}
-          </time>
-          . You&apos;re offline.
-        </p>
-      ) : null}
+    <div className="pointer-events-none fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-sm flex-col gap-2 md:bottom-4 print:hidden">
+      {/* Always there, so a screen reader hears it filled. */}
+      <div role="status" data-testid="kept-copy-region">
+        {keptAt !== undefined ? (
+          <p
+            data-testid="kept-copy"
+            className="pointer-events-auto flex items-center gap-2 rounded-lg border border-border bg-card py-1 pr-1 pl-4 text-sm shadow-lg"
+          >
+            <span className="flex-1">
+              Saved copy from{" "}
+              <time dateTime={new Date(keptAt).toISOString()}>
+                {keptAtLabel(keptAt)}
+              </time>
+              . You&apos;re offline.
+            </span>
+            {/* WCAG 2.4.11: it can always be moved off a focused control. */}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="min-h-11 min-w-11"
+              aria-label="Dismiss"
+              onClick={() => setKeptAt(undefined)}
+            >
+              <XIcon aria-hidden="true" />
+            </Button>
+          </p>
+        ) : null}
+      </div>
       {ready ? (
         <div
           role="status"
           data-testid="app-update"
-          className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm shadow-lg"
+          className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm shadow-lg"
         >
           {asking ? (
             <>
