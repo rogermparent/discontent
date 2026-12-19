@@ -118,8 +118,8 @@ export function SignOutGuard() {
           <AlertDialogTitle>Shopping list not synced</AlertDialogTitle>
           <AlertDialogDescription>
             {trying
-              ? `Sending ${waitingText(waiting)} to the editor…`
-              : `${waitingText(waiting)} haven't reached the editor yet. You'll be signed out as soon as they have; signing out now deletes them from this device.`}
+              ? "Sending your shopping list's changes to the editor…"
+              : `${waitingText(waiting)} reached the editor yet. You'll be signed out as soon as ${waiting === 1 ? "it has" : "they have"}; signing out now deletes ${waiting === 1 ? "it" : "them"} from this device.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

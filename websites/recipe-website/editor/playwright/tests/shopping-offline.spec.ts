@@ -156,7 +156,7 @@ test.describe("The shopping list offline (64d)", () => {
     const note = page.getByTestId("shopping-not-applied");
     await expect(note).toContainText("Couldn't apply", { timeout: 15_000 });
     await expect(note).toContainText("removed on another device");
-    await expect(page.getByText("6 onions")).toHaveCount(0);
+    await expect(page.getByLabel("6 onions", { exact: true })).toHaveCount(0);
     await note.getByRole("button", { name: "Dismiss" }).click();
     await expect(note).toHaveText("");
   });
@@ -177,7 +177,7 @@ test.describe("The shopping list offline (64d)", () => {
     await signOut.click();
     const guard = page.getByTestId("sign-out-guard");
     await expect(guard).toContainText(
-      "1 change to your shopping list haven't reached the editor yet",
+      "1 change to your shopping list hasn't reached the editor yet",
       { timeout: 15_000 },
     );
     await guard.getByRole("button", { name: "Stay signed in" }).click();

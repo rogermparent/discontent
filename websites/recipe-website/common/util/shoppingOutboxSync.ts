@@ -368,10 +368,15 @@ export class OutboxSync {
    */
   async probe(): Promise<boolean> {
     try {
-      await this.options.fetch(this.options.probeUrl ?? "/api/version", {
-        cache: "no-store",
-        credentials: "same-origin",
-      });
+      const response = await this.options.fetch(
+        this.options.probeUrl ?? "/api/version",
+        { cache: "no-store", credentials: "same-origin" },
+      );
+      /*
+       * Read to the end: a body never read keeps the request open in
+       * Chrome (no `loadingFinished`), and a page that never goes quiet.
+       */
+      await response.text().catch(() => undefined);
     } catch {
       this.setReachable(false);
       return false;

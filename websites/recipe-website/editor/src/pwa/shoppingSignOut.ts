@@ -54,9 +54,11 @@ async function waitingCount(): Promise<number> {
   return (await shoppingStore().readOutbox()).size;
 }
 
-/** "3 changes to your shopping list". */
+/** "3 changes to your shopping list haven't". */
 export function waitingText(n: number): string {
-  return `${n} ${n === 1 ? "change" : "changes"} to your shopping list`;
+  return n === 1
+    ? "1 change to your shopping list hasn't"
+    : `${n} changes to your shopping list haven't`;
 }
 
 /**
@@ -86,7 +88,7 @@ export async function settleShoppingBeforeSignOut(): Promise<boolean> {
           resolve(
             left === 0 ||
               window.confirm(
-                `${waitingText(left)} haven't reached the editor. Signing out deletes them from this device. Sign out anyway?`,
+                `${waitingText(left)} reached the editor. Signing out deletes ${left === 1 ? "it" : "them"} from this device. Sign out anyway?`,
               ),
           ),
         );
