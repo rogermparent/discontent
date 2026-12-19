@@ -165,14 +165,15 @@ jobs:
       # images since 1.65). url-guard's dispatcher is built for Node 22's
       # fetch; under Node 26, with the undici 6 of the time, every import
       # that fetched a page's image failed ("fetch failed").
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "22.24.0"
 
       - name: Enable pnpm
         # A current corepack first: an older bundled one cannot verify pnpm's
         # signing keys (Dockerfile.playwright).
-        run: npm install -g corepack@latest && corepack enable
+        run: npm install -g corepack@0.37.0 && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -331,14 +332,15 @@ jobs:
       # images since 1.65). url-guard's dispatcher is built for Node 22's
       # fetch; under Node 26, with the undici 6 of the time, every import
       # that fetched a page's image failed ("fetch failed").
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "22.24.0"
 
       - name: Enable pnpm
         # A current corepack first: an older bundled one cannot verify pnpm's
         # signing keys (Dockerfile.playwright).
-        run: npm install -g corepack@latest && corepack enable
+        run: npm install -g corepack@0.37.0 && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -413,14 +415,15 @@ jobs:
       # images since 1.65). url-guard's dispatcher is built for Node 22's
       # fetch; under Node 26, with the undici 6 of the time, every import
       # that fetched a page's image failed ("fetch failed").
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "22.24.0"
 
       - name: Enable pnpm
         # A current corepack first: an older bundled one cannot verify pnpm's
         # signing keys (Dockerfile.playwright).
-        run: npm install -g corepack@latest && corepack enable
+        run: npm install -g corepack@0.37.0 && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -479,14 +482,15 @@ jobs:
       # images since 1.65). url-guard's dispatcher is built for Node 22's
       # fetch; under Node 26, with the undici 6 of the time, every import
       # that fetched a page's image failed ("fetch failed").
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "22.24.0"
 
       - name: Enable pnpm
         # A current corepack first: an older bundled one cannot verify pnpm's
         # signing keys (Dockerfile.playwright).
-        run: npm install -g corepack@latest && corepack enable
+        run: npm install -g corepack@0.37.0 && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -553,14 +557,15 @@ jobs:
       # images since 1.65). url-guard's dispatcher is built for Node 22's
       # fetch; under Node 26, with the undici 6 of the time, every import
       # that fetched a page's image failed ("fetch failed").
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "22.24.0"
 
       - name: Enable pnpm
         # A current corepack first: an older bundled one cannot verify pnpm's
         # signing keys (Dockerfile.playwright).
-        run: npm install -g corepack@latest && corepack enable
+        run: npm install -g corepack@0.37.0 && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -642,14 +647,15 @@ jobs:
       # images since 1.65). url-guard's dispatcher is built for Node 22's
       # fetch; under Node 26, with the undici 6 of the time, every import
       # that fetched a page's image failed ("fetch failed").
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "22.24.0"
 
       - name: Enable pnpm
         # A current corepack first: an older bundled one cannot verify pnpm's
         # signing keys (Dockerfile.playwright).
-        run: npm install -g corepack@latest && corepack enable
+        run: npm install -g corepack@0.37.0 && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
