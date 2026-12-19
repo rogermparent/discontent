@@ -12,7 +12,7 @@ import { mkdtemp, outputFile, readFile, rm, writeFile } from "fs-extra";
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, describe, expect, it } from "vitest";
-import simpleGit, { type SimpleGit } from "simple-git";
+import { simpleGit, type SimpleGit } from "simple-git";
 
 import { createContent } from "@discontent/cms/content/createContent";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";

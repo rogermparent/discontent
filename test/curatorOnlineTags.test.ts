@@ -21,7 +21,7 @@ import type { AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";

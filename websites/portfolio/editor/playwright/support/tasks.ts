@@ -1,6 +1,6 @@
 import { copy, outputJSON, remove, writeFile } from "fs-extra";
 import { resolve } from "node:path";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
 import { portfolioContentTypes } from "../../controller/contentTypes";
 

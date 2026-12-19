@@ -9,7 +9,7 @@
 import { mkdtemp, readJson, rm, writeFile, writeJson } from "fs-extra";
 import { tmpdir } from "os";
 import { join } from "path";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";

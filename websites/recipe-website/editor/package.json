@@ -64,7 +64,7 @@
     "read": "^6.0.0",
     "recipe-website-common": "^1.0.0",
     "sharp": "0.35.5",
-    "simple-git": "^3.36.0",
+    "simple-git": "^4.3.0",
     "web-push": "^3.6.7",
     "zod": "^4.6.7"
   },

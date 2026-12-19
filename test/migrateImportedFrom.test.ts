@@ -8,7 +8,7 @@ import { copy, mkdtemp, outputJSON, readJson, rm, writeFile } from "fs-extra";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import simpleGit, { type SimpleGit } from "simple-git";
+import { simpleGit, type SimpleGit } from "simple-git";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
 import { readIndexFreshness } from "@discontent/cms/git/indexStamp";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
