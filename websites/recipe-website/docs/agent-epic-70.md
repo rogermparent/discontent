@@ -251,7 +251,7 @@ rest on. Note anything that differs from "Expected".
 All in CI on PR #87 (the heavy slot was busy with other projects):
 
 - Vitest: `test/shellSpike.test.ts` 9/9, and the 68r deploy scan.
-- The editor typecheck, and the export's.
+- The editor typecheck; the export's PWA suite.
 - Playwright: `shell-spike.spec.ts` 6/6 with no retry, in the whole suite
   (4 shards, 1,217 passed, `b191d9ed`).
 - The first CI run failed (b) and the scroll checks of (c) and (d). Both
