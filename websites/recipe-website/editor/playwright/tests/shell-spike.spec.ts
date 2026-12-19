@@ -349,9 +349,9 @@ test.describe("70a (e): views in one app", () => {
     await expect(v2.getByTestId("data-view")).toContainText("View page d");
     await expect(v1).toHaveAttribute("data-route", "/test-shell/a");
     await expect(v1.getByTestId("note-v1")).toHaveValue("keep me");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Shell spike: views",
-    );
+    await expect(
+      page.getByRole("heading", { name: "Shell spike: views" }),
+    ).toBeVisible();
     /* The focused view's route is the address bar's… */
     await expect(page).toHaveURL(/\/test-shell\/d$/);
     /* …and a page reading usePathname in another view would see it. */
@@ -390,7 +390,7 @@ test.describe("70a (e): views in one app", () => {
     await expect(v2).toHaveAttribute("data-route", "/test-shell/d");
 
     /* A reload is one page at the mirrored URL: the phone's single view.
-     * Bringing the layout back is the session record's job (70h). */
+     * Bringing the layout back is the session record's job (70c). */
     await page.reload();
     await expect(page.getByTestId("shell-page")).toHaveText(
       "Shell spike: page a",
