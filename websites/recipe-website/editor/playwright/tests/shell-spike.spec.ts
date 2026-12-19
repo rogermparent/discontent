@@ -438,6 +438,23 @@ test.describe("70a (e): the recipe page, server first, then views from endpoints
       page.getByTestId("server-draft-view").getByRole("heading", { level: 1 }),
     ).toHaveText("First recipe, edited");
 
+    /* A real editor action, called from a view with no form: the plan view
+     * refetches on the bus; the draft (client state) stays. */
+    await page.getByTestId("open-plan").click();
+    const before = Number(await page.getByTestId("plan-count").textContent());
+    expect(before).toBeGreaterThan(0);
+    const renderedBefore = (
+      JSON.parse(
+        (await page.getByTestId("recipe-views-status").textContent()) ?? "{}",
+      ) as { serverRenderedAt: number }
+    ).serverRenderedAt;
+    await page.getByTestId("add-to-plan").click();
+    await expect(page.getByTestId("added")).toContainText("Added to");
+    await expect(page.getByTestId("plan-count")).toHaveText(String(before + 1));
+    await expect(page.getByTestId("plan-fetches")).toHaveText("2");
+    await expect(page.getByTestId("draft-name")).toHaveValue(
+      "First recipe, edited",
+    );
     await expect
       .poll(async () => {
         const status = JSON.parse(
@@ -445,7 +462,7 @@ test.describe("70a (e): the recipe page, server first, then views from endpoints
         ) as { timings: unknown[] };
         return status.timings.length;
       })
-      .toBe(3);
+      .toBe(4);
     const status = (await page
       .getByTestId("recipe-views-status")
       .textContent())!;
@@ -454,6 +471,11 @@ test.describe("70a (e): the recipe page, server first, then views from endpoints
       .info()
       .annotations.push({ type: "70a-recipe-views", description: status });
     console.log(`70a recipe views: ${status}`);
+    const renderedAfter = (JSON.parse(status) as { serverRenderedAt: number })
+      .serverRenderedAt;
+    console.log(
+      `70a recipe views: the window's route rendered again after the action: ${renderedAfter !== renderedBefore}`,
+    );
     console.log(`70a recipe views console: ${JSON.stringify(consoleProblems)}`);
   });
 });

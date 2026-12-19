@@ -17,6 +17,11 @@ import { RecipeView } from "recipe-website-common/components/View";
  */
 export const metadata = { title: "Shell spike", robots: { index: false } };
 
+/** When this render ran: a change after an action says the route rendered again. */
+function renderStamp() {
+  return Date.now();
+}
+
 export default async function ShellSpikePage({
   params,
   searchParams,
@@ -42,6 +47,8 @@ export default async function ShellSpikePage({
     return (
       <RecipeViewsSpike
         slug={slug}
+        group="weeknight-favourites"
+        serverRenderedAt={renderStamp()}
         first={<RecipeView recipe={recipe} slug={slug} />}
       />
     );

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { Recipe } from "recipe-website-common/controller/types";
+import { addRecipeToGroup } from "recipe-editor/controller/actions/groups";
 import { renderRecipeView } from "./viewActions";
 
 /**
@@ -16,8 +17,63 @@ import { renderRecipeView } from "./viewActions";
  * - "draft": an edited copy held in memory, rendered by the client view as
  *   you type, and by the server function only by sending it there.
  *
+ * - "add to plan": a real editor action (`addRecipeToGroup`, the recipe
+ *   page's Group picker's) called from the view with plain arguments, no
+ *   form, as the picker does; then a "changed" message on a small bus, on
+ *   which the plan view refetches `GET /api/group/<slug>`.
+ *
  * Times and what got in the way are in the status JSON for the spec.
+ * `serverRenderedAt` is stamped by the page's server render, so a change
+ * says the window's route was rendered again.
  */
+
+/* The view bus, in small: "this changed", for the views showing it. */
+type Changed = { kind: "group"; slug: string };
+const busListeners = new Set<(change: Changed) => void>();
+function announce(change: Changed) {
+  for (const listener of busListeners) listener(change);
+}
+
+type PlanItem = { recipe?: string };
+
+/** A plan view: renders a group from its endpoint, refetched on the bus. */
+function PlanView({ group }: { group: string }) {
+  const [items, setItems] = useState<PlanItem[] | null>(null);
+  const [fetches, setFetches] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const load = async () => {
+      const response = await fetch(`/api/group/${encodeURIComponent(group)}`);
+      const detail = (await response.json()) as {
+        group: { items?: PlanItem[] };
+      };
+      if (!live) return;
+      setItems(detail.group.items ?? []);
+      setFetches((n) => n + 1);
+    };
+    void load();
+    const listener = (change: Changed) => {
+      if (change.kind === "group" && change.slug === group) void load();
+    };
+    busListeners.add(listener);
+    return () => {
+      live = false;
+      busListeners.delete(listener);
+    };
+  }, [group]);
+  return (
+    <section data-testid="plan-view" className="rounded border p-2">
+      <h2 className="font-semibold">Plan: {group}</h2>
+      <p data-testid="plan-count">{items ? items.length : "…"}</p>
+      <p data-testid="plan-fetches">{fetches}</p>
+      <ul>
+        {(items ?? []).map((item, i) => (
+          <li key={i}>{item.recipe}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 type Timing = { what: string; ms: number };
 
@@ -54,8 +110,13 @@ function duplicateIds(): string[] {
 export function RecipeViewsSpike({
   slug,
   first,
+  group,
+  serverRenderedAt,
 }: {
   slug: string;
+  /** The plan the "add to plan" view adds to. */
+  group: string;
+  serverRenderedAt: number;
   /** View 1: the page's server-rendered `RecipeView`. */
   first: ReactNode;
 }) {
@@ -66,6 +127,8 @@ export function RecipeViewsSpike({
   const [draft, setDraft] = useState<Recipe | null>(null);
   const [serverDraft, setServerDraft] = useState<ReactNode>(null);
   const [dupes, setDupes] = useState<string[] | null>(null);
+  const [planOpen, setPlanOpen] = useState(false);
+  const [added, setAdded] = useState<string | null>(null);
 
   const time = (what: string, start: number) =>
     requestAnimationFrame(() =>
@@ -139,6 +202,28 @@ export function RecipeViewsSpike({
         >
           Render the draft on the server
         </button>
+        <button
+          type="button"
+          data-testid="open-plan"
+          onClick={() => setPlanOpen(true)}
+        >
+          Open the plan in a view
+        </button>
+        <button
+          type="button"
+          data-testid="add-to-plan"
+          onClick={async () => {
+            const start = performance.now();
+            /* The house pattern: the action with plain arguments, awaited
+             * in the handler, its answer an object (GroupPicker's). */
+            const answer = await addRecipeToGroup(group, slug);
+            time("action: add to plan", start);
+            setAdded("ok" in answer ? `Added to ${answer.name}` : answer.error);
+            if ("ok" in answer) announce({ kind: "group", slug: group });
+          }}
+        >
+          Add to plan (action, no form)
+        </button>
       </div>
       {draft ? (
         <label className="block">
@@ -165,10 +250,17 @@ export function RecipeViewsSpike({
           {serverDraft ? (
             <div data-testid="server-draft-view">{serverDraft}</div>
           ) : null}
+          {added ? <p data-testid="added">{added}</p> : null}
+          {planOpen ? <PlanView group={group} /> : null}
         </section>
       </div>
       <pre data-testid="recipe-views-status" className="text-xs">
-        {JSON.stringify({ paint, timings, duplicateIds: dupes })}
+        {JSON.stringify({
+          paint,
+          timings,
+          duplicateIds: dupes,
+          serverRenderedAt,
+        })}
       </pre>
     </main>
   );
