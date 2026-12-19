@@ -192,6 +192,16 @@ export const RULES = [
       url: "/api/shopping",
       files: [
         /^websites\/recipe-website\/common\/components\/ShoppingPage\/index\.tsx$/,
+        // 64d: `/shopping`'s outbox — the page's hook and parts, which only
+        // `/shopping` imports (`AddToShopping` stays out: the other pages').
+        /^websites\/recipe-website\/common\/components\/ShoppingPage\/(?!AddToShopping\.)[^/]+\.tsx?$/,
+        /^websites\/recipe-website\/common\/util\/shoppingOutbox(Sync)?\.ts$/,
+        // Its Background Sync, which sends only what `/shopping` queued; and
+        // the sign-out dialog, which sends only when a sign-out finds
+        // changes waiting — and only a spec that says "shopping" makes any.
+        /^websites\/recipe-website\/editor\/public\/sw-shopping\.js$/,
+        /^websites\/recipe-website\/editor\/src\/pwa\/SignOutGuard\.tsx$/,
+        /^websites\/recipe-website\/editor\/src\/app\/layout\.tsx$/,
         /^websites\/recipe-website\/editor\/src\/app\/\(recipes\)\/shopping\//,
         /^websites\/recipe-website\/editor\/src\/app\/api\/shopping\//,
         // The CLI's HTTP backend, and the MCP stdio server that drives a

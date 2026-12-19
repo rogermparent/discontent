@@ -1,11 +1,6 @@
 "use client";
 
-import { OutboxSync } from "recipe-website-common/util/shoppingOutboxSync";
-import { outboxCount } from "recipe-website-common/util/shoppingOutbox";
-import {
-  announceShoppingChange,
-  shoppingStore,
-} from "recipe-website-common/util/shoppingOfflineDb";
+import { shoppingStore } from "recipe-website-common/util/shoppingOfflineDb";
 
 /*
  * 64d (D8): signing out with shopping-list changes this device has not
@@ -15,6 +10,10 @@ import {
  * is empty, or lets the person stay signed in, or sign out anyway (the
  * changes are deleted from this device). Signing out then clears the
  * device's shopping data — the kept list, the outbox, the notes.
+ *
+ * The sending is the dialog's (it brings the outbox's code and the
+ * shopping API's URL): the sign-out controls, on every page, only read the
+ * store.
  */
 
 /** What the dialog is asked: how many wait, and a try at sending them. */
@@ -30,29 +29,29 @@ type Listener = (
 ) => void;
 
 let listener: Listener | undefined;
+let sender: (() => Promise<number>) | undefined;
 
-/** The mounted dialog takes the requests (one at a time). */
-export function subscribeSignOutGuard(next: Listener): () => void {
+/**
+ * The mounted dialog takes the requests (one at a time); `send` sends
+ * every list's outbox, held ticks too (signing out ends holding), and
+ * answers how many changes still wait.
+ */
+export function subscribeSignOutGuard(
+  next: Listener,
+  send: () => Promise<number>,
+): () => void {
   listener = next;
+  sender = send;
   return () => {
-    if (listener === next) listener = undefined;
+    if (listener !== next) return;
+    listener = undefined;
+    sender = undefined;
   };
 }
 
-/** One send of every list's outbox, held ticks too (signing out ends holding). */
-async function sendOutbox(): Promise<number> {
-  const store = shoppingStore();
-  const sync = new OutboxSync({
-    list: "main",
-    store,
-    fetch: (input, init) => fetch(input, init),
-    onItems: () => undefined,
-    onChange: () => undefined,
-    announce: announceShoppingChange,
-  });
-  await sync.refresh();
-  await sync.flush({ withHeld: true });
-  return outboxCount(sync.entries());
+/** What waits, on every list. */
+async function waitingCount(): Promise<number> {
+  return (await shoppingStore().readOutbox()).size;
 }
 
 /** "3 changes to your shopping list". */
@@ -66,34 +65,36 @@ export function waitingText(n: number): string {
  * shopping data is gone. Never throws.
  */
 export async function settleShoppingBeforeSignOut(): Promise<boolean> {
-  const store = shoppingStore();
   let waiting = 0;
   try {
-    waiting = outboxCount(await store.readOutbox());
+    waiting = await waitingCount();
   } catch {
     waiting = 0;
   }
   if (waiting > 0) {
-    const request: SignOutGuardRequest = { waiting, send: sendOutbox };
+    /* No dialog mounted (a page that hydrated without it): nothing sends. */
+    const send = sender ?? waitingCount;
+    const request: SignOutGuardRequest = { waiting, send };
     const go = await new Promise<boolean>((resolve) => {
       if (listener) {
         listener(request, resolve);
         return;
       }
-      /* No dialog mounted (a page that hydrated without it): the plain ask. */
-      void sendOutbox().then((left) =>
-        resolve(
-          left === 0 ||
-            window.confirm(
-              `${waitingText(left)} haven't reached the editor. Signing out deletes them from this device. Sign out anyway?`,
-            ),
-        ),
-      );
+      void send()
+        .catch(() => waiting)
+        .then((left) =>
+          resolve(
+            left === 0 ||
+              window.confirm(
+                `${waitingText(left)} haven't reached the editor. Signing out deletes them from this device. Sign out anyway?`,
+              ),
+          ),
+        );
     });
     if (!go) return false;
   }
   try {
-    await store.clear({ outbox: true });
+    await shoppingStore().clear({ outbox: true });
   } catch {
     /* Signing out goes on; the next owner's page drops another's outbox. */
   }

@@ -23,8 +23,8 @@ import { hasVariations } from "../../util/alternatives";
 import {
   isActionError,
   type ShoppingActionResult,
-  type ShoppingPageActions,
-} from "./useShoppingList";
+  type ShoppingAddAnswer,
+} from "../../util/shoppingActionResult";
 
 /**
  * 50d: an add names its list first (`addToShoppingList(list, input)`), so
@@ -33,7 +33,7 @@ import {
 export type AddToList = (
   list: string,
   input: unknown,
-) => ReturnType<ShoppingPageActions["add"]>;
+) => Promise<ShoppingActionResult<ShoppingAddAnswer>>;
 
 /** 50d: "New list…" in the picker: make a blank list, then add to it. */
 export type CreateList = (input: {

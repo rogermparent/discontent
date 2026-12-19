@@ -11,6 +11,12 @@ import {
   AlertDialogTitle,
 } from "@discontent/component-library/components/ui/alert-dialog";
 import { Button } from "@discontent/component-library/components/ui/button";
+import { outboxCount } from "recipe-website-common/util/shoppingOutbox";
+import { OutboxSync } from "recipe-website-common/util/shoppingOutboxSync";
+import {
+  announceShoppingChange,
+  shoppingStore,
+} from "recipe-website-common/util/shoppingOfflineDb";
 import {
   subscribeSignOutGuard,
   waitingText,
@@ -19,6 +25,24 @@ import {
 
 /** How often the dialog tries again while it is open. */
 const RETRY_MS = 5_000;
+
+/**
+ * One send of every list's outbox, held ticks too (signing out ends
+ * holding); how many changes still wait.
+ */
+async function sendOutbox(): Promise<number> {
+  const sync = new OutboxSync({
+    list: "main",
+    store: shoppingStore(),
+    fetch: (input, init) => fetch(input, init),
+    onItems: () => undefined,
+    onChange: () => undefined,
+    announce: announceShoppingChange,
+  });
+  await sync.refresh();
+  await sync.flush({ withHeld: true });
+  return outboxCount(sync.entries());
+}
 
 /**
  * 64d (D8): "Your shopping list has changes that haven't synced". Shown by
@@ -51,7 +75,7 @@ export function SignOutGuard() {
         pending.current = { request, answer };
         setWaiting(request.waiting);
         setOpen(true);
-      }),
+      }, sendOutbox),
     [],
   );
 

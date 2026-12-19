@@ -18,7 +18,10 @@ import {
   shoppingListHref,
   type ShoppingListSummary,
 } from "../../util/shoppingLists";
-import { isActionError, type ShoppingActionResult } from "./useShoppingList";
+import {
+  isActionError,
+  type ShoppingActionResult,
+} from "../../util/shoppingActionResult";
 
 /** The list a page is on, as the server read it. */
 export interface CurrentShoppingList {

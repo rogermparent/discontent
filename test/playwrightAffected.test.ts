@@ -592,7 +592,7 @@ describe("the seams' reach", () => {
       },
     });
     expect(strays).toContain(
-      `${SITE}/common/components/ShoppingPage/index.tsx`,
+      `${SITE}/common/components/ShoppingPage/index.tsx reaches ${SITE}/common/util/shoppingOutbox.ts`,
     );
   });
 });

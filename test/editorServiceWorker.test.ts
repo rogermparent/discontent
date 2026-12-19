@@ -28,6 +28,8 @@ const PUBLIC = path.resolve(
 );
 const ROUTES_JS = readFileSync(path.join(PUBLIC, "sw-routes.js"), "utf8");
 const SW_JS = readFileSync(path.join(PUBLIC, "sw.js"), "utf8");
+/* 64d: the shopping outbox's Background Sync, its own script. */
+const SHOPPING_JS = readFileSync(path.join(PUBLIC, "sw-shopping.js"), "utf8");
 const ORIGIN = "https://recipes.example";
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -273,6 +275,10 @@ function loadWorker() {
     URL,
     console,
     importScripts: (url: string) => {
+      if (url === "/sw-shopping.js?build=b1") {
+        vm.runInContext(SHOPPING_JS, context);
+        return;
+      }
       expect(url).toBe("/sw-routes.js?build=b1");
       vm.runInContext(ROUTES_JS, context);
     },
@@ -362,6 +368,16 @@ function loadWorker() {
     kept,
     fetchStub,
     stores: store.stores,
+    /** 64d: dispatch a Background Sync; what it waited on, if anything. */
+    sync: (tag: string) => {
+      const waited: Promise<unknown>[] = [];
+      listeners.get("sync")?.({
+        tag,
+        waitUntil: (p: Promise<unknown>) => waited.push(p),
+      });
+      return waited;
+    },
+    hasSync: () => listeners.has("sync"),
   };
 }
 
@@ -382,6 +398,12 @@ function serve(
 }
 
 describe("sw.js", () => {
+  it("loads the shopping outbox's Background Sync (64d), and answers only its tag", () => {
+    const worker = loadWorker();
+    expect(worker.hasSync()).toBe(true);
+    expect(worker.sync("something-else")).toEqual([]);
+  });
+
   it("install keeps the offline page in this build's shell", async () => {
     const worker = loadWorker();
     serve(worker, { "/offline": "You're offline" });

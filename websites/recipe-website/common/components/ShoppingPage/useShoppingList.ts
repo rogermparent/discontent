@@ -16,6 +16,12 @@ import {
   requestShoppingSync,
   shoppingStore,
 } from "../../util/shoppingOfflineDb";
+import {
+  isActionError,
+  type ShoppingActionError,
+  type ShoppingActionResult,
+  type ShoppingAddAnswer,
+} from "../../util/shoppingActionResult";
 import type { ShoppingMerge } from "../../util/shoppingMerges";
 import type { GramsBankEntry } from "../../util/gramsBank";
 import type { ShoppingLayer, ShoppingRule } from "../../util/shoppingLayers";
@@ -29,21 +35,12 @@ import { MAIN_SHOPPING_LIST, listStorageKey } from "../../util/shoppingLists";
 
 export type { SyncStatus };
 
-/** A server action's failure, as the editor's shopping actions answer it. */
-export interface ShoppingActionError {
-  error: string;
-  code: string;
-}
-
-export type ShoppingActionResult<T> = T | ShoppingActionError;
-
-export function isActionError(value: unknown): value is ShoppingActionError {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { error?: unknown }).error === "string"
-  );
-}
+export {
+  isActionError,
+  type ShoppingActionError,
+  type ShoppingActionResult,
+  type ShoppingAddAnswer,
+};
 
 export interface ShoppingListState {
   items: ShoppingItem[];
@@ -113,14 +110,7 @@ export interface ShoppingMergeAnswer {
  */
 export interface ShoppingPageActions {
   load(): Promise<ShoppingActionResult<ShoppingListState>>;
-  add(input: unknown): Promise<
-    ShoppingActionResult<{
-      added: ShoppingItem[];
-      items: ShoppingItem[];
-      changed: boolean;
-      warnings?: string[];
-    }>
-  >;
+  add(input: unknown): Promise<ShoppingActionResult<ShoppingAddAnswer>>;
   update(patch: unknown): Promise<
     ShoppingActionResult<{
       items: ShoppingItem[];

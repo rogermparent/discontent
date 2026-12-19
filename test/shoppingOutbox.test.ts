@@ -328,7 +328,8 @@ describe("held ticks (38d, D4)", () => {
       check: ["eggs", "milk"],
       need: ["eggs"],
     });
-    const later = 1000 + HELD_MAX_AGE_MS + 1;
+    /* Both held ticks (made at 1000 and 1002) are over a week old. */
+    const later = 1002 + HELD_MAX_AGE_MS + 1;
     const { entries: kept, expired } = expireHeld(entries, later);
     expect(expired.map((entry) => entry.id)).toEqual(["eggs", "milk"]);
     /* The eggs' need is no tick: it stays. */
