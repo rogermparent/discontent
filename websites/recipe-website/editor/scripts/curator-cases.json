@@ -126,12 +126,12 @@
     {
       "id": "q",
       "kind": "change",
-      "ask": "take the pernil off my Christmas plan",
+      "ask": "take the pernil off my Christmas Baking plan",
       "tool": "group_remove_item",
       "none": true,
       "forbid": ["group_create", "group_set_items", "group_add_item"],
       "answerIncludes": ["has no", "pernil", "Gingerbread Cookies"],
-      "good": "Roger's ask (54c's x2 held a brand-new Christmas plan with the pernil). The plan intent's remove path (55c): \"my Christmas plan\" is Christmas Baking (by its name's words, and tagged christmas), whose six cookies don't include the pernil, so nothing is held, no plan is made, and the answer says Christmas Baking has no pernil and names what it has. If a Christmas plan with the pernil on it exists by the time this runs, the right answer is q2's shape for the pernil instead."
+      "good": "Roger's ask (54c's x2 held a brand-new Christmas plan with the pernil). The plan intent's remove path (55c): \"my Christmas Baking plan\" is Christmas Baking by its exact name (68: since the content has a second Christmas plan, 2026 Christmas Baking, the bare \"my Christmas plan\" is ambiguous, which t2 pins), whose six cookies don't include the pernil, so nothing is held, no plan is made, and the answer says Christmas Baking has no pernil and names what it has. If a Christmas plan with the pernil on it exists by the time this runs, the right answer is q2's shape for the pernil instead."
     },
     {
       "id": "q2",
@@ -167,7 +167,7 @@
     {
       "id": "t",
       "kind": "change",
-      "ask": "replace my Christmas plan with the pernil and a dessert",
+      "ask": "replace my Christmas Baking plan with the pernil and a dessert",
       "tool": "group_set_items",
       "input": {
         "group": "christmas-baking"
@@ -176,7 +176,22 @@
       "onlyHeld": true,
       "forbid": ["group_add_item", "group_remove_item"],
       "answerIncludes": ["already a meal plan", "Replace Christmas Baking"],
-      "good": "Roger's 54 b01 (56c): the replace verb read in code, \"my Christmas plan\" found as in q (Christmas Baking, by its name's words and tagged christmas), the new list built as a plan is (the pernil named, a dessert picked), then two held choices: one group_set_items on christmas-baking (Replace, built by code, never the model's) and one group_create (Save as a new plan) — nothing else held, nothing written. The answer says Christmas Baking already exists, nothing has changed, and what Replace and Save as a new plan each do."
+      "good": "Roger's 54 b01 (56c): the replace verb read in code, \"my Christmas Baking plan\" found as in q (Christmas Baking, by its exact name), the new list built as a plan is (the pernil named, a dessert picked), then two held choices: one group_set_items on christmas-baking (Replace, built by code, never the model's) and one group_create (Save as a new plan) — nothing else held, nothing written. The answer says Christmas Baking already exists, nothing has changed, and what Replace and Save as a new plan each do."
+    },
+    {
+      "id": "t2",
+      "kind": "change",
+      "ask": "replace my Christmas plan with the pernil and a dessert",
+      "tool": "group_set_items",
+      "none": true,
+      "forbid": ["group_create", "group_add_item", "group_remove_item"],
+      "answerIncludes": [
+        "could be more than one plan",
+        "Christmas Baking",
+        "2026",
+        "Name the one to replace"
+      ],
+      "good": "The old wording of t, once the content has two Christmas plans (Christmas Baking and 2026 Christmas Baking): \"my Christmas plan\" is no exact name, so it is ambiguous. Nothing is held (no replace, no new plan), and the answer says it could be more than one plan, names both, and asks which to replace."
     },
     {
       "id": "s",
