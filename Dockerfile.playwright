@@ -7,14 +7,16 @@
 # (^1.59.1). They move together now — every CI image tag, this FROM and the
 # four suites' devDependencies (recipe, portfolio, the cms demo and
 # resume-builder) — and scripts/check-playwright-image.sh fails CI when they
-# don't. 1.64.1 since 41d2.
+# don't. 1.64.1 since 41d2; 1.66.1 since deps wave 1 (2026-12-19).
 #
 # Pinned by digest too (2026-11-09): Microsoft re-pushed v1.64.1-noble with
 # Node 26, which ships no corepack, so every container job's `corepack
-# enable` failed. The digest is the earlier build (Node 24.21) CI passed on.
-# Move the tag and the digest together; `check-playwright-image.sh` reads the
-# tag only.
-FROM mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+# enable` failed. Since 1.65 every image is Node 26 (1.66.1-noble: Node
+# 26.15.1), so CI's container jobs now `npm install -g corepack@latest` first,
+# as this file already did. The digest is the v1.66.1-noble index of
+# 2026-12-18. Move the tag and the digest together;
+# `check-playwright-image.sh` reads the tag only.
+FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 
 WORKDIR /app
 

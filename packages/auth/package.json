@@ -16,7 +16,7 @@
     "lmdb": "^3.5.7"
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.1",
+    "@playwright/test": "^1.66.1",
     "@types/bcrypt": "^6.0.0",
     "@types/node": "^25.9.9",
     "next": "16.5.3",
