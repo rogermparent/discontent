@@ -3,8 +3,10 @@
  * 66t2: which Recipe Playwright specs a pull request's changes can reach.
  *
  * Main's pushes run the whole suite, and so does a PR labelled `full-e2e` or
- * `ship` (the workflow's `changes` job reads the labels). Every other PR runs
- * the specs this file maps its changed paths to, path by path:
+ * `ship`, or whose body has a `Ship: ready` line (68 t17; `prMarks` reads
+ * them, from what the workflow's `changes` job fetches when the run starts).
+ * Every other PR runs the specs this file maps its changed paths to, path by
+ * path:
  *
  * 0. Prose (`PROSE`: docs, READMEs) reaches nothing.
  * 1. A path matching `FULL` means the whole suite: code every page renders
@@ -54,9 +56,18 @@
  *   node scripts/playwright-affected.mjs --files changed.txt    # one path per line
  *   node scripts/playwright-affected.mjs --base HEAD^1 --pr --github-output   # CI
  *   node scripts/playwright-affected.mjs --full "a push to main" --github-output
+ *   PR_JSON="$(gh pr view N --json labels,body)" \
+ *     node scripts/playwright-affected.mjs --base HEAD^1 --pr --marks-env PR_JSON --github-output
  *
  * `--pr` (68t): a pull request's run, so the whole suite takes
  * `PR_SHARDS` shards, not main's `MAX_SHARDS`.
+ *
+ * `--marks-env NAME` (68 t17): the env var holding the PR's
+ * `{labels: [{name}], body}` as `gh pr view --json labels,body` prints it.
+ * The body comes through the environment, never through the shell's text,
+ * so nothing in it can run. `prMarks` turns it into a whole-suite reason
+ * (and whether that run is a PR's, on `PR_SHARDS`, or the ship's, on
+ * `MAX_SHARDS`), or none.
  *
  * Prints JSON: `{ "full": true, "reason": "<path>: <why>" }` or
  * `{ "full": false, "specs": ["tests/x.spec.ts", …], "reasons": {…} }`.
@@ -367,7 +378,8 @@ export function affectedSpecs(changed, io = {}) {
 }
 
 /**
- * The whole suite's shards on main's pushes and on a PR labelled `ship`:
+ * The whole suite's shards on main's pushes and on a PR marked to ship
+ * (the `ship` label, or since 68 t17 a `Ship: ready` line in its body):
  * the shortest path (66t2: about 8–9 min through the build, the slowest
  * shard and the merge).
  */
@@ -417,12 +429,51 @@ export function shardCount(specs, weights, cap = PR_SHARDS) {
 
 /**
  * How many shards a run takes: the whole suite on `MAX_SHARDS` for main
- * and `ship`, on `PR_SHARDS` for a pull request's (`pr`), and a narrowed
- * run by `shardCount`.
+ * and a PR marked to ship, on `PR_SHARDS` for any other pull request's
+ * (`pr`), and a narrowed run by `shardCount`.
  */
 export function runShards(result, weights, { pr = false } = {}) {
   if (result.full) return pr ? PR_SHARDS : MAX_SHARDS;
   return shardCount(result.specs, weights);
+}
+
+/**
+ * 68 t17: a `Ship: ready` line, by the ship runner's own rule
+ * (`parseShipLines` in its `ship-runner-core.mjs`): the whole line, any
+ * case, spaces around the colon and at either end allowed, CRLF or LF.
+ * "Ship: ready now" or a `Ship-Gate:` line is not one.
+ */
+export const SHIP_READY = /^\s*Ship\s*:\s*ready\s*$/i;
+
+/** Whether a PR body has a `Ship: ready` line (`SHIP_READY`). */
+export function shipReady(body) {
+  return String(body ?? "")
+    .split(/\r?\n/)
+    .some((line) => SHIP_READY.test(line));
+}
+
+/**
+ * What a pull request's marks ask of its run, read when the run starts
+ * (labels from `gh pr view`, the body likewise; editing the body starts
+ * no run): the `ship` label or a `Ship: ready` line run the whole suite
+ * on `MAX_SHARDS`, as main does (68 t17: the body line counts as the
+ * label); `full-e2e` runs it on `PR_SHARDS`; anything else, `null`, and
+ * the run is narrowed by its changes.
+ *
+ * @param {{ labels?: Array<string | { name?: string }>, body?: string | null }} marks
+ * @returns {{ reason: string, pr: boolean } | null}
+ */
+export function prMarks({ labels = [], body = "" } = {}) {
+  const names = (labels ?? []).map((l) =>
+    typeof l === "string" ? l : l?.name,
+  );
+  if (names.includes("ship"))
+    return { reason: "the PR is labelled ship", pr: false };
+  if (shipReady(body))
+    return { reason: "the PR body says Ship: ready", pr: false };
+  if (names.includes("full-e2e"))
+    return { reason: "the PR is labelled full-e2e", pr: true };
+  return null;
 }
 
 function changedSince(base) {
@@ -463,25 +514,55 @@ function writeGithubOutput(result, { pr }) {
   process.stdout.write(summary + "\n");
 }
 
+/**
+ * The PR's marks from the env var `name` (`--marks-env`): JSON as
+ * `gh pr view --json labels,body` prints it. Unset, empty or unreadable
+ * (the fetch failed) reads as no marks, so the run is narrowed as before.
+ */
+function marksFromEnv(name) {
+  const text = process.env[name];
+  if (!text) return null;
+  try {
+    return prMarks(JSON.parse(text));
+  } catch {
+    process.stderr.write(
+      `playwright-affected: ${name} is not JSON; no marks\n`,
+    );
+    return null;
+  }
+}
+
 function main(argv) {
   let changed;
   let full;
   let githubOutput = false;
   let pr = false;
+  let marksEnv;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "--base") changed = changedSince(argv[++i]);
-    else if (arg === "--files")
-      changed = readFileSync(argv[++i], "utf8").split("\n").filter(Boolean);
-    else if (arg === "--full") full = argv[++i];
+    if (arg === "--base") {
+      const base = argv[++i];
+      changed = () => changedSince(base);
+    } else if (arg === "--files") {
+      const file = argv[++i];
+      changed = () => readFileSync(file, "utf8").split("\n").filter(Boolean);
+    } else if (arg === "--full") full = argv[++i];
     else if (arg === "--github-output") githubOutput = true;
     else if (arg === "--pr") pr = true;
+    else if (arg === "--marks-env") marksEnv = argv[++i];
     else throw new Error(`unknown argument ${arg}`);
   }
   if (!changed && full === undefined)
     throw new Error("give --base <ref>, --files <list> or --full <reason>");
+  const marks = full === undefined && marksEnv ? marksFromEnv(marksEnv) : null;
+  if (marks) {
+    full = marks.reason;
+    pr = marks.pr;
+  }
   const result =
-    full !== undefined ? { full: true, reason: full } : affectedSpecs(changed);
+    full !== undefined
+      ? { full: true, reason: full }
+      : affectedSpecs(changed());
   if (githubOutput) writeGithubOutput(result, { pr });
   else process.stdout.write(JSON.stringify(result) + "\n");
 }

@@ -85,14 +85,21 @@ jobs:
       # (`editor/scripts/playwright-affected.mjs`: seams by path, the
       # whole suite for anything shared or unknown), on as many shards as
       # their recorded time needs. A push to main runs the whole suite, and
-      # so does a PR labelled `full-e2e` or `ship`: the labels are read
-      # here, live, so after adding one rerun the whole workflow run
-      # (`gh run rerun <id>`) or push. The run's summary page says which
-      # specs ran and why.
+      # so does a PR labelled `full-e2e` or `ship`, or whose body has a
+      # `Ship: ready` line (68 t17, the ship runner's other mark). The
+      # labels and the body are read here, live, when the run starts: this
+      # workflow doesn't run on `edited`, so after adding a label or the
+      # line rerun the whole workflow run (`gh run rerun <id>`) or push.
+      # The run's summary page says which specs ran and why.
       #
-      # 68t: main and `ship` run the whole suite on six shards (the
-      # shortest path); any other PR's whole suite (`--pr`) runs on the
-      # script's `PR_SHARDS`, fewer and longer, for fewer job-minutes.
+      # 68t: main and a PR marked to ship (`ship` or `Ship: ready`) run the
+      # whole suite on six shards (the shortest path); any other PR's whole
+      # suite (`--pr`) runs on the script's `PR_SHARDS`, fewer and longer,
+      # for fewer job-minutes.
+      #
+      # The PR's labels and body reach the script only as JSON in the
+      # `PR_JSON` env var (`--marks-env`), never as text in this script:
+      # a body is anyone's words, and `prMarks` reads it there.
       - name: Pick the Recipe specs this change reaches
         id: affected
         if: ${{ steps.filter.outputs.recipe == 'true' }}
@@ -105,16 +112,11 @@ jobs:
           if [ "$EVENT" != pull_request ]; then
             node "$script" --full "a $EVENT to $GITHUB_REF_NAME" --github-output
           else
-            labels=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels \
-              --jq '.labels[].name') || labels=""
-            if printf '%s\n' "$labels" | grep -qx ship; then
-              node "$script" --full "the PR is labelled ship" --github-output
-            elif printf '%s\n' "$labels" | grep -qx full-e2e; then
-              node "$script" --full "the PR is labelled full-e2e" --pr --github-output
-            else
-              # The merge commit's first parent is main as GitHub merged it.
-              node "$script" --base HEAD^1 --pr --github-output
-            fi
+            PR_JSON=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" \
+              --json labels,body) || PR_JSON=""
+            export PR_JSON
+            # The merge commit's first parent is main as GitHub merged it.
+            node "$script" --base HEAD^1 --pr --marks-env PR_JSON --github-output
           fi
 
   test:
