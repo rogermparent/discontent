@@ -17,8 +17,8 @@ import type { NoteIndexKey, NoteIndexValue } from "./notes";
  * hand-written fold had — which is what lets `aggregates.spec.ts` keep every
  * assertion it had before.
  *
- * No `slugOf` and no `project`: the defaults are `@sindresorhus/slugify` and
- * `{ id }`, which is exactly what the demo would have written.
+ * No `slugOf` and no `project`: the defaults are `termSlug` (the frozen
+ * `slugKey`) and `{ id }`, which is exactly what the demo would have written.
  */
 export const noteTagTaxonomy: TaxonomyConfig<
   NoteIndexValue,
