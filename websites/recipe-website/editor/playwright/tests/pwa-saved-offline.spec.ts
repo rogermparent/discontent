@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { expectHydrated } from "../support/hydration";
-import { fillSignInForm } from "../support/helpers";
+import { signIn } from "../support/helpers";
 
 /*
  * 64c (69c): saved recipes offline. Saving a recipe has the editor's worker
@@ -64,18 +64,19 @@ test.describe("Saved recipes offline (64c)", () => {
     page,
     context,
   }) => {
+    /* Save, keep, offline, `/bookmarks`, online, unsave: a long walk. */
+    test.setTimeout(120_000);
+    /* The worker first, signed out (as `pwa-offline.spec.ts` does), then
+     * the session it purges for. */
     await page.goto("/recipe/salt-brine");
-    await page
-      .getByRole("contentinfo")
-      .getByRole("button", { name: "Sign In", exact: true })
-      .click();
-    await fillSignInForm(page);
+    await waitForWorker(page);
+    await signIn(page);
+    await expect.poll(() => sessionMarker(page)).toMatch(/^owner:[0-9a-f]+$/);
+    /* An owner's page: `SavedOffline` mounted. */
     await page.goto("/recipe/salt-brine");
     await expect(
       page.getByRole("heading", { level: 1, name: "Salt Brine" }),
     ).toBeVisible();
-    await waitForWorker(page);
-    await expect.poll(() => sessionMarker(page)).toMatch(/^owner:[0-9a-f]+$/);
 
     const save = page.getByTitle("Bookmark", { exact: true }).first();
     await expectHydrated(save);
@@ -120,10 +121,19 @@ test.describe("Saved recipes offline (64c)", () => {
       await expect(
         reasons.filter({ hasText: "adding to the shopping list" }),
       ).toBeVisible();
-      await expect(page.locator('[inert] a[href$="/edit"]')).toHaveCount(1);
-      await expect(
-        page.getByRole("link", { name: "Edit", exact: true }),
-      ).toHaveCount(0);
+      /* Edit is inside the inert actions: it can't take focus (Playwright's
+       * role queries don't count `inert` as hidden, so the page judges). */
+      const edit = page.locator('a[href="/recipe/salt-brine/edit"]');
+      await expect(edit).toHaveCount(1);
+      expect(
+        await edit.evaluate((link: HTMLElement) => {
+          link.focus();
+          return {
+            inert: link.closest("[inert]") !== null,
+            focused: document.activeElement === link,
+          };
+        }),
+      ).toEqual({ inert: true, focused: false });
 
       /* Another recipe saved (in another tab, say) that was never kept:
        * listed, not linked. */
