@@ -23,11 +23,11 @@ import {
   release,
   requestsFor,
   settle,
-  shoppingApiUrl,
   type OutboxChange,
   type OutboxEntry,
   type OutboxRequest,
 } from "recipe-website-common/util/shoppingOutbox";
+import { shoppingApiUrl } from "recipe-website-common/util/shoppingOutboxSync";
 
 const LABELS: Record<string, string> = {
   eggs: "10 eggs",

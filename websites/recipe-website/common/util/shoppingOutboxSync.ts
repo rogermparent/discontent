@@ -40,7 +40,6 @@ import {
   release,
   requestsFor,
   settle,
-  shoppingApiUrl,
   hasSendable,
   type OutboxChange,
   type OutboxEntry,
@@ -48,6 +47,16 @@ import {
   type OutboxRequest,
 } from "./shoppingOutbox";
 import type { ShoppingOfflineStore } from "./shoppingOfflineDb";
+
+/**
+ * `/api/shopping`, with `?list=` for a saved list (50d). Here, not in the
+ * pure outbox: only the sender names the shopping API's URL (67t's seam).
+ */
+export function shoppingApiUrl(list: string): string {
+  return list === "main"
+    ? "/api/shopping"
+    : `/api/shopping?list=${encodeURIComponent(list)}`;
+}
 
 /**
  * `held`: ticks waiting for "Done shopping" (38d). `offline`: the editor

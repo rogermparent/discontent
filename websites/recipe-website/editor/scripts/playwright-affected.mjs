@@ -192,10 +192,11 @@ export const RULES = [
       url: "/api/shopping",
       files: [
         /^websites\/recipe-website\/common\/components\/ShoppingPage\/index\.tsx$/,
-        // 64d: `/shopping`'s outbox — the page's hook and parts, which only
-        // `/shopping` imports (`AddToShopping` stays out: the other pages').
+        // 64d: `/shopping`'s outbox sender — the page's hook and parts, which
+        // only `/shopping` imports (`AddToShopping` stays out: the other
+        // pages'). The pure outbox and its store don't name the URL.
         /^websites\/recipe-website\/common\/components\/ShoppingPage\/(?!AddToShopping\.)[^/]+\.tsx?$/,
-        /^websites\/recipe-website\/common\/util\/shoppingOutbox(Sync)?\.ts$/,
+        /^websites\/recipe-website\/common\/util\/shoppingOutboxSync\.ts$/,
         // Its Background Sync, which sends only what `/shopping` queued; and
         // the sign-out dialog, which sends only when a sign-out finds
         // changes waiting — and only a spec that says "shopping" makes any.

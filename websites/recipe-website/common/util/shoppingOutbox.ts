@@ -25,9 +25,6 @@
  */
 import type { ShoppingItem } from "./shoppingTypes";
 
-/** The main list's id, as `shoppingLists.ts` names it. */
-const MAIN = "main";
-
 export interface OutboxEntry {
   /** `list` and `id`, as one key (`outboxKey`). */
   key: string;
@@ -108,7 +105,7 @@ export interface OutboxAnswer {
 }
 
 /**
- * The most entries one request carries: `POST /api/shopping` takes 200
+ * The most entries one request carries: the shopping API's POST takes 200
  * lines at a time, so a long offline add goes as several.
  */
 export const MAX_PER_REQUEST = 200;
@@ -118,13 +115,6 @@ export const HELD_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 
 export function outboxKey(list: string, id: string): string {
   return `${list}\n${id.toLowerCase()}`;
-}
-
-/** `/api/shopping`, with `?list=` for a saved list (50d). */
-export function shoppingApiUrl(list: string): string {
-  return list === MAIN
-    ? "/api/shopping"
-    : `/api/shopping?list=${encodeURIComponent(list)}`;
 }
 
 /** Nothing left for the server to hear. */
