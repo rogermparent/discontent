@@ -301,19 +301,20 @@ function loadWorker() {
   }
 
   /**
-   * Install, then (unless `session: undefined`) tell the worker a signed-in
+   * Install, then (unless `session: "untold"`) tell the worker a signed-in
    * session that ends in a day: it keeps nothing under any other.
    */
   async function install({
     session = Date.now() + DAY,
-  }: { session?: number | null } = {}) {
+  }: { session?: number | null | "untold" } = {}) {
     const pending: Promise<unknown>[] = [];
     listeners.get("install")!({
       waitUntil: (p: Promise<unknown>) => pending.push(p),
     });
     await Promise.all(pending);
-    if (session !== undefined)
+    if (session !== "untold") {
       await message({ type: "session", until: session });
+    }
   }
 
   /**
@@ -509,7 +510,7 @@ describe("sw.js: sessions, purges, soft navigations (69b review)", () => {
     const worker = loadWorker();
     serve(worker, { "/offline": "offline", "/shopping": "eggs", "/": "home" });
     /* Never told whose session: nothing kept. */
-    await worker.install({ session: undefined });
+    await worker.install({ session: "untold" });
     await worker.request("/");
     expect(worker.kept("/")).toBeUndefined();
 
@@ -740,8 +741,9 @@ describe("sw.js: sessions, purges, soft navigations (69b review)", () => {
     const purge = worker.post({ type: "purge", until: null });
     const session = worker.post({ type: "session", until });
     await Promise.all([purge.settled, session.settled]);
+    /* A clone: the stored record is the worker's to read next. */
     const meta = worker.stores.get("meta-v1")!.get(`${ORIGIN}/__session__`)!;
-    expect(await meta.json()).toEqual({ until });
+    expect(await meta.clone().json()).toEqual({ until });
     await worker.request("/shopping");
     expect(worker.kept("/shopping")).toBeDefined();
 
