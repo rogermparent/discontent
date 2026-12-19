@@ -33,6 +33,8 @@ test.describe("Settings navigation", () => {
     for (const name of AREAS) {
       await expect(sidebar.getByRole("link", { name })).toBeVisible();
     }
+    /* 69x: which build this is, under the role. */
+    await expect(sidebar.getByTestId("build-stamp")).toHaveText(/^Build \S+/);
 
     // On /settings, Site details is current and Appearance is not.
     await expect(
