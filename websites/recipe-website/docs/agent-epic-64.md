@@ -872,7 +872,8 @@ mailto:<you> --env-file <file> [--replace]` makes a pair with `web-push`
   still waiting sends "N waiting on you" (N: everything waiting, as the
   badge counts) → `/curator`, tag `curator-waiting` so a new one replaces
   the last. To every device with Curator on.
-- **Sending** (`controller/push/send.ts`): `web-push` 3.6.7 with the VAPID
+- **Sending** (`controller/push/send.ts`): `web-push` (3.6.7; 4.0.0 since
+  wave 2c) with the VAPID
   details, a TTL per kind (timers 10 minutes, alerts a day), `urgency: high`
   for timers, a 15 s timeout. Never throws; a failure is warned once per
   kind (status and host only) until that kind goes through again.
@@ -939,6 +940,19 @@ mailto:<you> --env-file <file> [--replace]` makes a pair with `web-push`
   env); queued `/curator` imports run in the editor and do.
 - `web-push` stays 3.x: 4.0 is ESM-only, untyped and a month old; it is in
   `serverExternalPackages` so Next leaves it to Node.
+  - **Since wave 2c (2026-12-19): 4.0.0, pinned exactly.** Its source differs from 3.6.7 in
+    module syntax (named exports, no default), `new URL` for `url.parse`,
+    `WebPushError` as a class (same `statusCode`, `headers`, `body`,
+    `endpoint`) and `https-proxy-agent` 9 loaded eagerly; the payload
+    encryption, TTL, urgency, timeout and the `instanceof https.Agent`
+    check on `agent` are unchanged. `@types/web-push` (3.x) is gone; the
+    editor's own `types/web-push.d.ts` covers `sendNotification`,
+    `RequestOptions` and `generateVAPIDKeys` only. Still in
+    `serverExternalPackages`. `test/webPushPackage.test.ts` runs it
+    unmocked against a local server: an aes128gcm payload the device's keys
+    decrypt, the VAPID header, TTL and Urgency, a 410/404's error shape, and
+    `pushAgent()` refusing a name that resolves to loopback (`EPUSHREFUSED`,
+    its DNS step's own code).
 
 **Roger to confirm.**
 

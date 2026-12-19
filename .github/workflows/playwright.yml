@@ -161,10 +161,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       # The suites run on the Node the editor ships on (22: the workstation,
-      # the Pi image, the lint jobs), not the image's: Playwright's images
-      # carry Node 26 since 1.65, whose fetch refuses url-guard's undici 6
-      # dispatcher ("fetch failed", invalid onError method), so every import
-      # that fetched a page's image failed.
+      # the Pi image, the lint jobs), not the image's Node 26 (Playwright's
+      # images since 1.65). url-guard's dispatcher is built for Node 22's
+      # fetch; under Node 26, with the undici 6 of the time, every import
+      # that fetched a page's image failed ("fetch failed").
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -327,10 +327,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       # The suites run on the Node the editor ships on (22: the workstation,
-      # the Pi image, the lint jobs), not the image's: Playwright's images
-      # carry Node 26 since 1.65, whose fetch refuses url-guard's undici 6
-      # dispatcher ("fetch failed", invalid onError method), so every import
-      # that fetched a page's image failed.
+      # the Pi image, the lint jobs), not the image's Node 26 (Playwright's
+      # images since 1.65). url-guard's dispatcher is built for Node 22's
+      # fetch; under Node 26, with the undici 6 of the time, every import
+      # that fetched a page's image failed ("fetch failed").
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -409,10 +409,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       # The suites run on the Node the editor ships on (22: the workstation,
-      # the Pi image, the lint jobs), not the image's: Playwright's images
-      # carry Node 26 since 1.65, whose fetch refuses url-guard's undici 6
-      # dispatcher ("fetch failed", invalid onError method), so every import
-      # that fetched a page's image failed.
+      # the Pi image, the lint jobs), not the image's Node 26 (Playwright's
+      # images since 1.65). url-guard's dispatcher is built for Node 22's
+      # fetch; under Node 26, with the undici 6 of the time, every import
+      # that fetched a page's image failed ("fetch failed").
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -475,10 +475,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       # The suites run on the Node the editor ships on (22: the workstation,
-      # the Pi image, the lint jobs), not the image's: Playwright's images
-      # carry Node 26 since 1.65, whose fetch refuses url-guard's undici 6
-      # dispatcher ("fetch failed", invalid onError method), so every import
-      # that fetched a page's image failed.
+      # the Pi image, the lint jobs), not the image's Node 26 (Playwright's
+      # images since 1.65). url-guard's dispatcher is built for Node 22's
+      # fetch; under Node 26, with the undici 6 of the time, every import
+      # that fetched a page's image failed ("fetch failed").
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -549,10 +549,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       # The suites run on the Node the editor ships on (22: the workstation,
-      # the Pi image, the lint jobs), not the image's: Playwright's images
-      # carry Node 26 since 1.65, whose fetch refuses url-guard's undici 6
-      # dispatcher ("fetch failed", invalid onError method), so every import
-      # that fetched a page's image failed.
+      # the Pi image, the lint jobs), not the image's Node 26 (Playwright's
+      # images since 1.65). url-guard's dispatcher is built for Node 22's
+      # fetch; under Node 26, with the undici 6 of the time, every import
+      # that fetched a page's image failed ("fetch failed").
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -638,10 +638,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       # The suites run on the Node the editor ships on (22: the workstation,
-      # the Pi image, the lint jobs), not the image's: Playwright's images
-      # carry Node 26 since 1.65, whose fetch refuses url-guard's undici 6
-      # dispatcher ("fetch failed", invalid onError method), so every import
-      # that fetched a page's image failed.
+      # the Pi image, the lint jobs), not the image's Node 26 (Playwright's
+      # images since 1.65). url-guard's dispatcher is built for Node 22's
+      # fetch; under Node 26, with the undici 6 of the time, every import
+      # that fetched a page's image failed ("fetch failed").
       - uses: actions/setup-node@v7
         with:
           node-version: "22"

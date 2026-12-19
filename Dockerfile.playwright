@@ -16,9 +16,10 @@
 # only.
 #
 # Node 22, not the image's (deps wave 1): every Playwright image is Node 26
-# since 1.65 (1.66.1-noble: 26.15.1), and Node 26's fetch refuses url-guard's
-# undici 6 dispatcher ("fetch failed", invalid onError method), so every
-# import that fetched a page's image failed. The suites run on the Node the
+# since 1.65 (1.66.1-noble: 26.15.1). url-guard's dispatcher is built for
+# Node 22's fetch; under Node 26, with the undici 6 of the time, every
+# import that fetched a page's image failed ("fetch failed", invalid onError
+# method). The suites run on the Node the
 # editor ships on (the workstation, the Pi image's node:22-bookworm-slim, and
 # CI's setup-node 22 in the same jobs). The image unpacks Node into
 # /usr/local, with a global yarn; both go, and node:22's node, npm and
