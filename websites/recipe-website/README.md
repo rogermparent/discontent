@@ -87,11 +87,11 @@ Playwright a literal `--`, after which flags such as `-g` and
 
 ### CI shards and flaky tests
 
-CI runs the e2e and mobile projects in six shards
-(`.github/workflows/playwright.yml`). The shards are cut by measured time,
-not by test count. `editor/scripts/playwright-shards.mjs` takes each spec
-file's time from `editor/playwright/timings.json` and cuts the files, in name
-order, into six runs of about equal time. Each shard job prints its list and
+CI runs the e2e and mobile projects in six shards on main, and in four on a
+pull request (`.github/workflows/playwright.yml`; see below). The shards are
+cut by measured time, not by test count. `editor/scripts/playwright-shards.mjs`
+takes each spec file's time from `editor/playwright/timings.json` and cuts
+the files, in name order, into runs of about equal time. Each shard job prints its list and
 runs it with `--test-list`. A spec that isn't in the timings yet is weighed
 at the median, so a new spec needs no step of its own.
 
@@ -111,6 +111,26 @@ without queueing): four × one 13.6 min, four × two 10.8, six × one 10.2, six
 runner holds about 5.3 GiB of its 16 at the peak. After the suite's time
 changes a lot, refresh the timings (`node scripts/playwright-timings.mjs`)
 from main's green runs.
+
+A pull request's whole suite runs on four shards × two workers instead
+(`PR_SHARDS` in `editor/scripts/playwright-affected.mjs`, 68t): fewer shards
+pay the per-shard start-up (checkout, install, the build's download, two
+servers: about 1.1–1.2 min each) fewer times. Measured on #75's own runs
+against the last 16 green six × two runs of main and of PRs (path: the
+build, the slowest shard and the merge, without queueing; job-minutes: those
+jobs' sum; billed: each job rounded up to the minute, as GitHub counts):
+
+| Whole suite | Runs | Path (median, range) | Job-minutes      | Billed |
+| ----------- | ---- | -------------------- | ---------------- | ------ |
+| six × two   | 16   | 8.9 (7.6–10.1)       | 32.4 (30.6–36.2) | 37     |
+| four × two  | 2    | 10.1 (9.6–10.5)      | 29.7 (29.6–29.8) | 32.5   |
+| three × two | 2    | 12.7 (12.5–12.9)     | 29.0 (27.9–30.2) | 31.5   |
+
+Four × two costs about 8 % fewer job-minutes (12 % billed) for about a minute
+more of path. Three × two saved under a minute more and took its path past
+12 min, so a pull request takes four. Main's pushes and a PR labelled
+`ship` keep six, the shortest path; `full-e2e` gives a PR the whole suite on
+four.
 
 The shards run the editor's production build, made once by the "Recipe build
 (main-checkout shape)" job in the shards' own image and handed to them as an
