@@ -38,11 +38,12 @@
  */
 import path from "path";
 import { access, copyFile, rm, stat } from "fs-extra";
-import simpleGit, {
+import {
   type DefaultLogFields,
   type SimpleGit,
   type StatusResult,
 } from "simple-git";
+import { contentGit, gitWithEnv } from "@discontent/cms/git/client";
 import {
   InvalidSlugError,
   getTypeUploadsDirectory,
@@ -83,7 +84,6 @@ import {
 } from "./errors";
 import { reindex } from "./reindex";
 import { changesOnlyUnindexed } from "./unindexed";
-import { gitWithEnv } from "./gitEnv";
 
 /* --- page DTOs (moved here from the `/git` page, D19) -------------------- */
 
@@ -353,7 +353,7 @@ const MAX_DIFF_CHARS = 50_000;
 const TRUNCATION_MARKER = "\n\n… diff truncated …";
 
 function getGit(contentDirectory: string): SimpleGit {
-  return simpleGit({ baseDir: contentDirectory });
+  return contentGit({ baseDir: contentDirectory });
 }
 
 function messageOf(error: unknown): string {

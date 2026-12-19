@@ -8,7 +8,7 @@
  * `roger@uraninite:recipes` or `ssh://uraninite/~/recipes`. A local-path
  * remote (tests, a USB disk) gets no preflight; its push answers for it.
  */
-import simpleGit from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import type { SyncMirrorTarget } from "../curation/sync";
 
 export interface MirrorTarget extends SyncMirrorTarget {
@@ -34,7 +34,7 @@ export async function mirrorTargets(
   names: readonly string[] | undefined,
 ): Promise<MirrorTarget[]> {
   if (!names || names.length === 0) return [];
-  const remotes = await simpleGit({ baseDir: contentDirectory }).getRemotes(
+  const remotes = await contentGit({ baseDir: contentDirectory }).getRemotes(
     true,
   );
   const targets: MirrorTarget[] = [];

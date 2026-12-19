@@ -41,7 +41,7 @@
  */
 import { access, readFile, writeFile } from "fs/promises";
 import { isAbsolute, join } from "path";
-import simpleGit from "simple-git";
+import { contentGit } from "./client";
 import { computeAggregateSpecHash } from "../aggregates/database";
 import type { AnyContentTypeConfig } from "../content/types";
 import { hashValue } from "../pagination/hash";
@@ -74,7 +74,7 @@ async function gitPath(
   name: string,
 ): Promise<string> {
   const raw = String(
-    await simpleGit({ baseDir: contentDirectory }).raw([
+    await contentGit({ baseDir: contentDirectory }).raw([
       "rev-parse",
       "--git-path",
       name,
@@ -94,7 +94,7 @@ export async function readHead(
   if (!(await directoryIsGitRepo(contentDirectory))) return null;
   try {
     return String(
-      await simpleGit({ baseDir: contentDirectory }).raw([
+      await contentGit({ baseDir: contentDirectory }).raw([
         "rev-parse",
         "--verify",
         "--quiet",

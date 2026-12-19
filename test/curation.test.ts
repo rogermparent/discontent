@@ -2775,6 +2775,9 @@ const ALLOWED: RegExp[] = [
   /* `indexStamp` joined at 27b: the HEAD the indexes were built from, read
    * and written with `simple-git` and `fs` alone — the standing `commit` has. */
   /^@discontent\/cms\/git\/(commit|indexStamp|syncState)$/,
+  /* `client` joined at wave 2d (simple-git 4): `contentGit` and `gitWithEnv`,
+   * `simple-git` with its environment allowlist and nothing else. */
+  /^@discontent\/cms\/git\/client$/,
   /* The write lock and atomic writes joined at 34d (epic 34, D6/D8): plain
    * Node — `fs`, `AsyncLocalStorage`, the engine's own `run` — and the locks
    * the batch, inventory, git and reindex seats take. */

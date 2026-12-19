@@ -10,7 +10,7 @@ import { auth } from "@/auth";
 import { updateSettings } from "@/settings";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { revalidatePath } from "next/cache";
-import simpleGit from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import { isMirror } from "recipe-website-common/config/role";
 import {
   getInstance,
@@ -43,7 +43,7 @@ export async function syncMirrorNowAction(formData: FormData): Promise<void> {
 export async function addMirrorAction(formData: FormData): Promise<void> {
   if (!(await signedIn()) || isMirror()) return;
   const remote = String(formData.get("remote") ?? "");
-  const remotes = await simpleGit({ baseDir: getContentDirectory() })
+  const remotes = await contentGit({ baseDir: getContentDirectory() })
     .getRemotes()
     .then((list) => list.map((entry) => entry.name));
   if (!remotes.includes(remote)) return;

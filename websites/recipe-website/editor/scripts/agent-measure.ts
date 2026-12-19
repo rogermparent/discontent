@@ -73,7 +73,7 @@ import {
 import { createServer, type Server } from "node:http";
 import path from "node:path";
 import { promisify } from "node:util";
-import { simpleGit } from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import { createLocalBackend } from "../cli/backend/local";
 import { loadEditorEnv } from "../cli/editorEnv";
@@ -375,7 +375,7 @@ interface Settings {
 }
 
 async function gitFacts(directory: string, start: string) {
-  const git = simpleGit({ baseDir: directory });
+  const git = contentGit({ baseDir: directory });
   const commits = Number(
     (await git.raw(["rev-list", "--count", `${start}..HEAD`])).trim(),
   );
@@ -387,7 +387,7 @@ async function gitFacts(directory: string, start: string) {
 }
 
 async function putBack(settings: Settings): Promise<boolean> {
-  const git = simpleGit({ baseDir: settings.ctx.contentDirectory });
+  const git = contentGit({ baseDir: settings.ctx.contentDirectory });
   const head = (await git.revparse(["HEAD"])).trim();
   const status = await git.status();
   if (head === settings.start && status.isClean()) {
@@ -880,7 +880,7 @@ async function main() {
     );
   }
   const contentDirectory = await checkedContentDirectory(given);
-  const git = simpleGit({ baseDir: contentDirectory });
+  const git = contentGit({ baseDir: contentDirectory });
   if (!(await git.status()).isClean()) {
     fail(
       `${contentDirectory} has uncommitted changes: the harness resets it between runs`,
