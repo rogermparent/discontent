@@ -52,7 +52,7 @@ What the code had, going in:
 | ----- | ------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 64a   | `claude/pwa-phase-0`     | ✅     | Installable: the manifest (standalone, `id`/`start_url`/`scope` `/`), placeholder icons (192, 512, maskable 512, apple-touch 180), the status bar in the theme's masthead colour per mode, `viewport-fit=cover` with side safe-area padding.                                                                                                        |
 | 64a2  | `claude/pwa-ledger-icon` | ✅     | Roger's "Ledger card" logo replaces the placeholder: every manifest icon, the apple-touch icon, a 16/32/48 `favicon.ico` and an SVG tab icon with a dark variant.                                                                                                                                                                                   |
-| 64b   |                          | 🟡     | The service worker: versioned by build id; `/_next/static/` cache-first; navigations network-first, a cached copy only offline and only for `/`, `/bookmarks`, `/recipe/<slug>` and `/shopping`; an offline page for the rest; "New version — reload"; sign-out purges. Verify that a soft navigation that fails offline falls back to a full load. |
+| 64b   | `agent/69b-editor-sw`    | ✅     | The service worker: versioned by build id; `/_next/static/` cache-first; navigations network-first, a cached copy only offline and only for `/`, `/bookmarks`, `/recipe/<slug>` and `/shopping`; an offline page for the rest; "New version — reload"; sign-out purges. Verify that a soft navigation that fails offline falls back to a full load. |
 | 64c   |                          | 📝     | Saved recipes offline: saving caches the page and its images, unsaving drops them; refreshed in the background when online (and after a deploy); an "Offline copy from …" banner with write controls disabled; `navigator.storage.persist()`.                                                                                                       |
 | 64d   |                          | 📝     | The shopping list offline (D1–D4, D6, D8): the current list in IndexedDB, the outbox replayed on load, `online` and Background Sync, the client-id add (D2), the "couldn't apply" note, a sync chip, sign-in kept for the outbox on a 401.                                                                                                          |
 | 64e   |                          | 📝     | Installed-app polish: a share target into import-from-link, home-screen shortcuts (Shopping list, Saved, New recipe), `launch_handler: focus-existing`, a refresh control (no pull-to-refresh when installed), offline Playwright specs for 64c and 64d.                                                                                            |
@@ -169,3 +169,140 @@ with its content type; it passed against `next dev` and a production build.
   icon. The URLs did not change; the bytes did.
 - **The dark variant reaches the tab icon only.** A manifest has one icon set
   with no colour-scheme switch, so the home-screen icon is the light tile.
+
+## 64b — The service worker (built in epic 69, phase 69b)
+
+**What.**
+
+- `editor/public/sw.js`, hand-written (D7), with its routing table in
+  `editor/public/sw-routes.js` (a plain script `sw.js` loads with
+  `importScripts`, and `test/editorServiceWorker.test.ts` loads in a
+  sandbox). Each request is one of four kinds:
+  - **none** — never handled, the network's alone: every `/api/*`,
+    `/search/*` (r01: the search documents and `/search/version`),
+    `/manifest.webmanifest`, the worker's own scripts, RSC fetches, non-GETs,
+    `Range` requests, other origins, and every file that is not
+    `/_next/static/` (photos, uploads, icons);
+  - **static** — `/_next/static/*`, cache first in `static-v1`, one cache
+    every build shares, trimmed to 600 entries and never a file a kept page
+    names;
+  - **page** — a navigation to `/`, `/bookmarks`, `/recipe/<slug>` or
+    `/shopping` (any search). Network first, always. Only a whole,
+    unredirected 200 is kept (`pages-v1`, the newest 60), and the copy is
+    served **only when the fetch itself fails** — an error page from a live
+    editor is that error page. Offline, `/recipe/x?scale=2` falls back to
+    `/recipe/x`'s copy; `/shopping?list=…` never falls back to the main
+    list's;
+  - **navigate** — any other navigation (`/login` and `/search` included):
+    the network only, and offline the offline page.
+- **The offline page**, `/offline` (`src/app/offline/page.tsx`): fetched into
+  `shell-<build>` with its static files at install. Install fails without
+  it, so the worker before stays in charge; an older build's shell is
+  deleted when the new worker activates. If even that is gone, a plain inline
+  page stands in.
+- **Versioned by build:** `next.config.mjs` makes a stamp (commit, time to the
+  second, a random suffix; or `RECIPE_EDITOR_BUILD_STAMP`) and inlines it as
+  `NEXT_PUBLIC_BUILD_STAMP` (`src/pwa/build.ts`). The worker is registered as
+  `/sw.js?build=<stamp>`, so each build is an update. `GET /api/version`
+  answers `{build}` (signed out, `no-store`). `/sw.js` and `/sw-routes.js`
+  are served `no-cache`.
+- **The registrar**, `src/pwa/ServiceWorker.tsx` (rules in
+  `serviceWorkerRules.ts`), mounted by the root layout — the export's 66d
+  registrar with the editor's rules:
+  - registers only on the HTTPS origin, or on loopback when the server runs
+    under TEST_MODE (`canRegister`), in a production build. Plain
+    `http://<host>:3000` has no `navigator.serviceWorker` (not a secure
+    context) and the workstation's own `http://localhost:3000` is not tried:
+    the editor works there exactly as before;
+  - an old page never brings its older worker back (`shouldRegister`);
+    `/api/version` is asked on visible, online and every 30 minutes, and a
+    newer build's worker is registered to wait;
+  - **New version — Reload** shows once that worker is installed; Reload asks
+    first while kitchen timers run; a waiting worker also takes over quietly
+    when the page is hidden, and one of the page's own build at once.
+- **Sign-out purges (D8):** the page records who it was rendered for
+  (`recipe-sw-session` in `localStorage`, "owner" or "guest"). When that
+  changes — signing out from the footer or ⌘K, Settings' "Sign out
+  everywhere" on another device, a session that ran out, or signing in — the
+  page deletes every cache the worker keeps (`static-*`, `pages-*`,
+  `shell-*`; nothing else's), waits for `navigator.serviceWorker.ready`, and
+  asks the active worker to fetch the shell again ("refresh-shell").
+- **Soft navigations offline (verified):** the worker never answers an RSC
+  fetch, so it fails offline; Next then loads the page in full, a navigation
+  the worker answers — the kept copy or the offline page.
+- **Shortcuts (idea 4):** "Shopping list" (`/shopping`, lucide's
+  `ShoppingCart`, the site nav's Shopping glyph, as `shortcut-shopping-96.png`
+  and its maskable twin) leads the manifest's shortcuts, then the curator,
+  then an import. Chrome on Android shows only the first three, and since
+  Chrome 92 its own "Site settings" entry can take one of them (web.dev,
+  "App shortcuts").
+- **Playwright blocks service workers suite-wide**
+  (`use.serviceWorkers: "block"`); `pwa-offline.spec.ts` allows them.
+
+**Results.**
+
+- Vitest: `test/editorServiceWorker.test.ts` — the routing table (the four
+  pages and only those, r01, `/api/*`, the manifest, statics, non-GET,
+  `Range`, other origins) and `sw.js` itself in a sandbox with an in-memory
+  Cache Storage: install, online freshness (a changed page and a 502 are the
+  network's), offline copies and the offline page, nothing kept from a
+  redirect or an error, the network-only paths, cache-first statics; and the
+  registrar's rules. `test/pwaManifest.test.ts` checks the shortcuts' order
+  and icons.
+- Playwright: `pwa-offline.spec.ts` (production build only; it skips under
+  `next dev`) — this build's worker and its shell; online every page fresh,
+  offline the four kept pages and the offline page for the rest, after a
+  soft navigation too; a new build ("deployed" through TEST_MODE's
+  `/settings/test-build`) offering New version and Reload bringing its
+  worker and dropping the old shell; signing out clearing what was kept.
+  `pwa-manifest.spec.ts` expects the new shortcut order.
+
+**Traps.**
+
+- **One stamp variable per app.** The editor's is
+  `RECIPE_EDITOR_BUILD_STAMP`, not the export's `RECIPE_BUILD_STAMP`:
+  `next start` loads `next.config.mjs` too, and the Export page's build of
+  the reader site inherits the editor's environment, so a shared name would
+  have given every export build the editor's stamp and no export update would
+  have reached an installed copy.
+- **`page.route` does not see a request the worker answers**, which is why
+  the suite blocks workers unless a spec allows them. A spec that allows them
+  and routes a navigation or a static file needs `serviceWorkers: "block"`.
+- **A purge can land during an install.** The session check runs on the
+  first render after signing in, maybe while the worker is still keeping its
+  shell; `purgeOfflineCopies` therefore waits for `serviceWorker.ready`
+  before asking for the shell again.
+- **The takeover timing (67b's T1)** applies here too: the update test runs
+  under `/bookmarks`, a quiet page, never `/search`.
+- **The offline page is served at the asked URL** (`/groups` shows
+  `/offline`'s HTML with `/groups` in the address bar); its links are plain
+  `<a>`s, so leaving it is a full load the worker answers.
+
+**Decisions (Db).**
+
+- **Db1** — the stamp's variable is the editor's own (the first trap).
+- **Db2** — "the network fails" means the fetch throws: a 5xx from a live
+  editor or the LAN proxy is shown as it is, and there is no timeout.
+- **Db3** — the purge follows a change of session, not the buttons: one
+  mechanism for every way out, another device's included; a first visit
+  (nothing recorded) purges nothing.
+- **Db4** — the registrar is a twin of the export's (66d), not shared code;
+  the export is untouched.
+- **Db5** — offline, `/recipe/x?…` falls back to `/recipe/x`'s copy;
+  `/shopping?list=…` never to the main list's.
+
+**Roger to confirm.**
+
+- w01 — shortcuts in the order Shopping list, Curator, Import; on Android
+  Import may be the one not shown. OK?
+- w02 — a kept page only when the network is unreachable: a 502 from the
+  proxy while the editor restarts shows the error, and a weak signal waits
+  for the browser's own timeout. OK, or the copy on a 5xx / after N seconds?
+- w03 — signing in also drops what was kept as a guest, and any guest page
+  after an owner one purges (a session that ran out, "Sign out everywhere"
+  elsewhere). OK?
+- w04 — offline, `/search` and `/login` show the offline page; `/search/*`
+  is never touched (r01). OK?
+- w05 — the newest 60 kept pages, 600 static files. OK?
+- w06 — the workstation's own `http://localhost:3000` never registers a
+  worker; only the HTTPS address does. OK?

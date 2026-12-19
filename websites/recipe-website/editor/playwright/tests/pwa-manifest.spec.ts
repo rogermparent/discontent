@@ -62,11 +62,12 @@ test.describe("Installable app (64a)", () => {
   });
 
   /*
-   * 65f: a long press on the installed icon offers the curator first, then
-   * an import — each a page of this app, with 96 px icons that load at the
-   * size they state, "any" and "maskable".
+   * 65f: a long press on the installed icon offers the app's pages, each
+   * with 96 px icons that load at the size they state, "any" and
+   * "maskable". 69b: by everyday use — the shopping list first (Chrome on
+   * Android shows three), then the curator, then an import.
    */
-  test("the manifest's shortcuts: the curator first, then an import", async ({
+  test("the manifest's shortcuts: the shopping list, the curator, an import", async ({
     request,
   }) => {
     const manifest = await (await request.get("/manifest.webmanifest")).json();
@@ -79,6 +80,7 @@ test.describe("Installable app (64a)", () => {
     expect(
       shortcuts.map(({ name, short_name, url }) => ({ name, short_name, url })),
     ).toEqual([
+      { name: "Shopping list", short_name: "Shopping", url: "/shopping" },
       { name: "Curator", short_name: "Curator", url: "/curator" },
       { name: "Import a recipe", short_name: "Import", url: "/new-recipe" },
     ]);

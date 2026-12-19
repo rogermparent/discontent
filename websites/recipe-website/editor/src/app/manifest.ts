@@ -25,11 +25,13 @@ import { SHARE_TARGET_PATH } from "@/pwa/shareTarget";
  *   a circle. The tab icons (`favicon.ico`, `icon.svg`) and the
  *   apple-touch icon are Next's file conventions in this directory.
  *
- * - The shortcuts (65f) are a long press on the installed icon: the curator
- *   first (Roger starts most visits there), then an import (`/new-recipe`
- *   opens on Start from's "A link"). Each has a 96 px icon, "any" and
- *   "maskable" (`scripts/generate-pwa-icons.ts`). A signed-out shortcut
- *   lands on `/login`, which comes back to it.
+ * - The shortcuts (65f) are a long press on the installed icon, in order
+ *   of everyday use (69b): the shopping list, the curator, then an import
+ *   (`/new-recipe` opens on Start from's "A link"). Chrome on Android shows
+ *   only the first three, and since Chrome 92 its own "Site settings"
+ *   entry can take one of those places, so the order matters. Each has a
+ *   96 px icon, "any" and "maskable" (`scripts/generate-pwa-icons.ts`). A
+ *   signed-out shortcut lands on `/login`, which comes back to it.
  * - The share target (65h): sharing a link from another app (Chrome,
  *   YouTube, Instagram…) lists the editor, and opens `/share` with the
  *   share's `title`, `text` and `url` as a GET — which sends it to
@@ -61,11 +63,18 @@ function shortcutIcons(name: string): MetadataRoute.Manifest["icons"] {
 }
 
 /**
- * The app's shortcuts (65f), in the order Android lists them. Real pages
- * for a signed-in owner; the curator's needs a model set up, as the
+ * The app's shortcuts (65f, 69b), in the order Android lists them. Real
+ * pages for a signed-in owner; the curator's needs a model set up, as the
  * editor's every install does (the workstation's and the Pi's).
  */
 const SHORTCUTS: MetadataRoute.Manifest["shortcuts"] = [
+  {
+    name: "Shopping list",
+    short_name: "Shopping",
+    description: "Open the shopping list",
+    url: "/shopping",
+    icons: shortcutIcons("shopping"),
+  },
   {
     name: "Curator",
     short_name: "Curator",

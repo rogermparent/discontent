@@ -16,6 +16,7 @@ import { PaletteAuthItem } from "./PaletteAuthItem";
 import { themeColorMeta } from "@/pwa/themeColor";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 import { AppBadge } from "@/pwa/AppBadge";
+import { ServiceWorker } from "@/pwa/ServiceWorker";
 
 const { title, description } = getSiteConfig();
 
@@ -87,6 +88,13 @@ export default async function RootLayout({
         <AskBanner />
       </Suspense>
       {children}
+      {/* 64b: the service worker (the HTTPS origin; loopback under
+          TEST_MODE), "New version — Reload", and kept copies cleared when
+          the session changes. */}
+      <ServiceWorker
+        signedIn={isOwner}
+        allowLoopback={!!process.env.TEST_MODE}
+      />
     </AppLayout>
   );
 }
