@@ -188,6 +188,80 @@ test.describe("Bookmarks", () => {
     });
   });
 
+  /*
+   * 68b (r02): a bookmark is a snapshot in this browser, read against the
+   * current recipes on `/bookmarks` — a rename followed by the recipe's
+   * date, a deleted recipe marked with Remove rather than shown as it was.
+   */
+  test.describe("Saved follows the current recipes (68b)", () => {
+    test("a renamed recipe is followed, a deleted one marked", async ({
+      page,
+      request,
+      createApiToken,
+    }) => {
+      const token = await createApiToken();
+      const headers = { authorization: `Bearer ${token}` };
+      for (const name of ["Saved Naan", "Saved Soup"]) {
+        const created = await request.post("/api/recipes", {
+          headers,
+          data: { name },
+        });
+        expect(created.status()).toBe(201);
+      }
+      for (const slug of ["saved-naan", "saved-soup"]) {
+        await page.goto(`/recipe/${slug}`);
+        await page.getByTitle("Bookmark", { exact: true }).click();
+        await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
+      }
+
+      const renamed = await request.put("/api/recipe/saved-naan", {
+        headers,
+        data: { slug: "garlic-naan", name: "Garlic Naan" },
+      });
+      expect(renamed.status()).toBe(200);
+      const deleted = await request.delete("/api/recipe/saved-soup", {
+        headers,
+      });
+      expect(deleted.status()).toBe(200);
+
+      await page.goto("/bookmarks");
+      const list = page.getByTestId("recipe-list");
+      await expect(
+        list.getByRole("link", { name: /Garlic Naan/ }),
+      ).toHaveAttribute("href", "/recipe/garlic-naan");
+      await expect(list.getByText("Saved Naan", { exact: true })).toHaveCount(
+        0,
+      );
+      const missing = page.getByTestId("bookmark-missing");
+      await expect(missing).toHaveCount(1);
+      await expect(missing).toContainText("Saved Soup");
+      await expect(missing).toContainText("No longer in your recipes");
+      /* Its page is gone: the card links nowhere. */
+      await expect(missing.getByRole("link")).toHaveCount(0);
+
+      /* The new slug is what is stored: the button there says saved. */
+      const slugs = () =>
+        page.evaluate(() =>
+          (
+            JSON.parse(localStorage.getItem("recipe_bookmarks") ?? "[]") as {
+              slug: string;
+            }[]
+          ).map((entry) => entry.slug),
+        );
+      await expect.poll(slugs).toEqual(["garlic-naan", "saved-soup"]);
+
+      await missing.getByRole("button", { name: "Remove Saved Soup" }).click();
+      await expect(missing).toHaveCount(0);
+      await expect(
+        list.getByText("Garlic Naan", { exact: true }),
+      ).toBeVisible();
+      await expect.poll(slugs).toEqual(["garlic-naan"]);
+
+      await page.goto("/recipe/garlic-naan");
+      await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
+    });
+  });
+
   test.describe("Bookmark Button on Recipe Lists", () => {
     test("should show bookmark button on hover in recipe list", async ({
       page,

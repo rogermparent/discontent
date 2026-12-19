@@ -10,7 +10,11 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  queryOptions,
+  useQuery,
+} from "@tanstack/react-query";
 import { MassagedRecipeEntry } from "../../controller/data/read";
 import type { GroupSearchEntry } from "../../controller/data/readGroupSearchCorpus";
 import type { SearchTerm } from "../../controller/data/readTermPage";
@@ -140,6 +144,17 @@ function writeRecentSearches(list: string[]) {
 function fetchAllRecipes(): Promise<MassagedRecipeEntry[]> {
   return fetchContentDocument("recipes", "/search/all");
 }
+
+/**
+ * The display corpus's query, shared: `SearchProvider` holds it for the
+ * whole tab, and Saved reads the same cache entry (68b) to follow renames
+ * and mark deleted recipes, never a second copy of the document.
+ */
+export const recipesCorpusQuery = queryOptions({
+  queryKey: ["recipes"],
+  queryFn: fetchAllRecipes,
+  staleTime: Infinity,
+});
 
 /**
  * The heavy half, `Record<slug, string[]>`, fetched only on demand (F4a).
@@ -283,11 +298,7 @@ export function SearchProvider({ children }: SearchProviderProps) {
   //
   // What it no longer carries is `ingredients` (F4a): the one field on this
   // path that nothing renders, and four fifths of its bytes.
-  const recipesQuery = useQuery({
-    queryKey: ["recipes"],
-    queryFn: fetchAllRecipes,
-    staleTime: Infinity,
-  });
+  const recipesQuery = useQuery(recipesCorpusQuery);
 
   // Step 1a: fetch the groups. Unconditional like the display corpus and for
   // the same reason — the idle rail and the group strip both render from it
