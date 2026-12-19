@@ -9,29 +9,53 @@ import type { MassagedRecipeEntry } from "../controller/data/read";
  * showed its old self on `/bookmarks`. Now each one is read against the
  * current corpus (`/search/all`):
  *
- * - **There, by slug:** shown, and kept, as the corpus has it now.
- * - **Gone by slug, but its date is there:** a rename. A recipe's `date` is
- *   its creation time and an update or a rename carries it (the form's
- *   hidden field, `updateRecipe`'s `patch.date ?? current.date`), so the one
- *   recipe that has it now is the same recipe under its new slug. Nothing
- *   records old slugs (52b rewrites links in place, and the old URL 404s),
- *   so the date is the only thread. Followed only when exactly one unsaved
- *   recipe has that date and exactly one gone bookmark asks for it.
- * - **Gone, and no rename to follow:** marked "No longer in your recipes",
- *   with Remove — never dropped behind the person's back.
+ * - **There, by slug (and date):** shown, and kept, as the corpus has it now.
+ * - **Gone by slug, its date there:** a rename, followed — under strict
+ *   conditions, because `date` is no identity. A recipe's `date` is its
+ *   creation time and an update or a rename carries it
+ *   (`updateRecipe`'s `patch.date ?? current.date`), but the form's
+ *   "Date (UTC)" field is visible and editable, and the real content has
+ *   twins: 36 recipes share the migration's date, and two more share
+ *   another. So a rename is followed only for a bookmark that was seen
+ *   current with a date no other recipe had (`dateShared: false`), whose
+ *   date no other recipe has now either, and which no other gone bookmark
+ *   asks for. Nothing records old slugs (52b rewrites links in place, and
+ *   the old URL 404s), so this is the only thread there is.
+ * - **Gone, and no rename to follow:** marked, with Remove — never dropped
+ *   behind the person's back. "No longer in your recipes" only where a
+ *   rename would have been found (`dateShared: false`); otherwise the
+ *   softer "Not found under this name" (`certain: false`).
+ * - **Saved after the corpus was read** (`savedAt` newer than its
+ *   `dataUpdatedAt`): shown as saved. A corpus older than the bookmark says
+ *   nothing about it — it would follow a rename backwards, or call a new
+ *   recipe gone.
  * - **No corpus to read** (offline, or it has not landed): shown as saved.
  */
 
-/** What a bookmark keeps: the fields its card shows, and the rename key. */
+/** What a bookmark keeps: the fields its card shows, and what follows it. */
 export type BookmarkSnapshot = Pick<
   MassagedRecipeEntry,
   "slug" | "date" | "name" | "image"
->;
+> & {
+  /**
+   * When this snapshot was written (ms): by the person's save, or by a
+   * refresh from a corpus read at this time. A corpus older than it is not
+   * read against it.
+   */
+  savedAt?: number;
+  /**
+   * Another recipe had this date when the bookmark was seen current.
+   * Sticky once true. Absent until it has been seen: a rename is followed
+   * only from `false`.
+   */
+  dateShared?: boolean;
+};
 
 /**
  * - `current`: the corpus has it (by slug, or by following a rename).
  * - `missing`: the corpus was read and it is not there.
- * - `saved`: no corpus to compare with; shown as it was saved.
+ * - `saved`: no corpus to compare with, or one older than the bookmark;
+ *   shown as it was saved.
  */
 export type BookmarkState = "current" | "missing" | "saved";
 
@@ -40,22 +64,30 @@ export interface BookmarkRow {
   state: BookmarkState;
   /** The slug it was saved under, when a rename was followed. */
   renamedFrom?: string;
+  /**
+   * `missing` only: true when a rename would have been followed had there
+   * been one (its date was its own), so it is gone; false when it may
+   * only have been renamed.
+   */
+  certain?: boolean;
 }
 
 export interface BookmarkRefresh {
   rows: BookmarkRow[];
   /**
    * The bookmarks to store, when they differ from what is stored (a newer
-   * name or photo, a followed rename); `undefined` when nothing changed, so
-   * a store write never loops back into another.
+   * name or photo, a followed rename, what was learned of its date);
+   * `undefined` when nothing changed, so a store write never loops back
+   * into another.
    */
   next: BookmarkSnapshot[] | undefined;
 }
 
 /**
- * The fields a bookmark keeps — what `BookmarkButton` has always saved
- * (`{slug, date, name, image}`). Never the corpus's tags, ingredients or
- * groups: they would bloat the store and change the card.
+ * The fields a bookmark keeps, in one order — what `BookmarkButton` has
+ * always saved (`{slug, date, name, image}`) and 68b's two. Never the
+ * corpus's tags, ingredients or groups: they would bloat the store and
+ * change the card.
  */
 export function bookmarkSnapshot(recipe: BookmarkSnapshot): BookmarkSnapshot {
   const snapshot: BookmarkSnapshot = {
@@ -64,6 +96,10 @@ export function bookmarkSnapshot(recipe: BookmarkSnapshot): BookmarkSnapshot {
     name: recipe.name,
   };
   if (recipe.image) snapshot.image = recipe.image;
+  if (typeof recipe.savedAt === "number") snapshot.savedAt = recipe.savedAt;
+  if (typeof recipe.dateShared === "boolean") {
+    snapshot.dateShared = recipe.dateShared;
+  }
   return snapshot;
 }
 
@@ -88,20 +124,45 @@ export function parseBookmarks(raw: string | null): BookmarkSnapshot[] {
 
 /** Stored exactly as `next`: no field more, none different. */
 function sameSnapshot(stored: BookmarkSnapshot, next: BookmarkSnapshot) {
+  return JSON.stringify(stored) === JSON.stringify(next);
+}
+
+/** The card's own fields agree (not when or what was learned). */
+function sameCard(a: BookmarkSnapshot, b: BookmarkSnapshot) {
   return (
-    JSON.stringify(bookmarkSnapshot(stored)) === JSON.stringify(next) &&
-    Object.keys(stored).length === Object.keys(next).length
+    a.slug === b.slug &&
+    a.date === b.date &&
+    a.name === b.name &&
+    (a.image || undefined) === (b.image || undefined)
   );
+}
+
+const hasDate = (recipe: { date?: unknown }): recipe is { date: number } =>
+  typeof recipe.date === "number";
+
+/** How many recipes in `corpus` have each date. */
+export function datesIn(
+  corpus: readonly BookmarkSnapshot[],
+): Map<number, number> {
+  const counts = new Map<number, number>();
+  for (const recipe of corpus) {
+    if (hasDate(recipe)) {
+      counts.set(recipe.date, (counts.get(recipe.date) ?? 0) + 1);
+    }
+  }
+  return counts;
 }
 
 /**
  * Read the saved bookmarks against the corpus. `corpus` is `undefined` when
  * there is none to read (offline, still loading, or its fetch failed): every
- * bookmark is then shown as saved and nothing is written.
+ * bookmark is then shown as saved and nothing is written. `corpusAt` is
+ * when the corpus was read (the query's `dataUpdatedAt`).
  */
 export function refreshBookmarks(
   saved: readonly BookmarkSnapshot[],
   corpus: readonly BookmarkSnapshot[] | undefined,
+  corpusAt?: number,
 ): BookmarkRefresh {
   if (!corpus) {
     return {
@@ -111,43 +172,85 @@ export function refreshBookmarks(
   }
 
   const bySlug = new Map(corpus.map((recipe) => [recipe.slug, recipe]));
+  const dates = datesIn(corpus);
   const savedSlugs = new Set(saved.map((recipe) => recipe.slug));
 
-  /* A rename's target: the one recipe with that date that is not saved
-   * under its own slug already, asked for by one gone bookmark only. */
-  const unsavedByDate = new Map<number, BookmarkSnapshot[]>();
-  for (const recipe of corpus) {
-    if (savedSlugs.has(recipe.slug) || typeof recipe.date !== "number") {
-      continue;
+  const newer = (stored: BookmarkSnapshot) =>
+    corpusAt !== undefined &&
+    typeof stored.savedAt === "number" &&
+    stored.savedAt > corpusAt;
+
+  /* A bookmark looks for its recipe by date when its slug is gone, or
+   * names a recipe with another date (the slug was reused). */
+  const seeking = (stored: BookmarkSnapshot) => {
+    if (newer(stored) || !hasDate(stored)) return false;
+    const bySlugNow = bySlug.get(stored.slug);
+    return !bySlugNow || (hasDate(bySlugNow) && bySlugNow.date !== stored.date);
+  };
+  const seekingByDate = new Map<number, number>();
+  for (const stored of saved) {
+    if (seeking(stored) && hasDate(stored)) {
+      seekingByDate.set(stored.date, (seekingByDate.get(stored.date) ?? 0) + 1);
     }
-    const list = unsavedByDate.get(recipe.date) ?? [];
-    list.push(recipe);
-    unsavedByDate.set(recipe.date, list);
-  }
-  const goneByDate = new Map<number, number>();
-  for (const recipe of saved) {
-    if (bySlug.has(recipe.slug) || typeof recipe.date !== "number") continue;
-    goneByDate.set(recipe.date, (goneByDate.get(recipe.date) ?? 0) + 1);
   }
 
+  /** The recipe a rename moved this bookmark to, when it is beyond doubt. */
+  const renameTarget = (
+    stored: BookmarkSnapshot,
+  ): BookmarkSnapshot | undefined => {
+    if (!seeking(stored) || !hasDate(stored)) return undefined;
+    /* Seen current with a date of its own, and that date is still one
+     * recipe's only, asked for by this bookmark only. */
+    if (stored.dateShared !== false) return undefined;
+    if (dates.get(stored.date) !== 1) return undefined;
+    if (seekingByDate.get(stored.date) !== 1) return undefined;
+    const target = corpus.find(
+      (recipe) => hasDate(recipe) && recipe.date === stored.date,
+    );
+    if (!target || savedSlugs.has(target.slug)) return undefined;
+    return target;
+  };
+
+  /** `stored`, as the corpus has `recipe` now. */
+  const fresh = (
+    stored: BookmarkSnapshot,
+    recipe: BookmarkSnapshot,
+  ): BookmarkSnapshot => {
+    const card = bookmarkSnapshot({
+      slug: recipe.slug,
+      date: recipe.date,
+      name: recipe.name,
+      image: recipe.image,
+    });
+    const shared = hasDate(recipe) && (dates.get(recipe.date) ?? 0) > 1;
+    return bookmarkSnapshot({
+      ...card,
+      /* A new card is as of this corpus; the same card keeps its time. */
+      savedAt: sameCard(card, stored)
+        ? stored.savedAt
+        : (corpusAt ?? stored.savedAt),
+      dateShared: stored.dateShared === true || shared,
+    });
+  };
+
   const rows: BookmarkRow[] = saved.map((stored) => {
-    const current = bySlug.get(stored.slug);
-    if (current) {
-      return { recipe: bookmarkSnapshot(current), state: "current" };
-    }
-    const candidates =
-      typeof stored.date === "number"
-        ? unsavedByDate.get(stored.date)
-        : undefined;
-    if (candidates?.length === 1 && goneByDate.get(stored.date) === 1) {
+    if (newer(stored)) return { recipe: stored, state: "saved" };
+    const target = renameTarget(stored);
+    if (target) {
       return {
-        recipe: bookmarkSnapshot(candidates[0]),
+        recipe: fresh(stored, target),
         state: "current",
         renamedFrom: stored.slug,
       };
     }
+    const current = bySlug.get(stored.slug);
+    if (current) return { recipe: fresh(stored, current), state: "current" };
     /* Kept as saved: the snapshot is all there is of it now. */
-    return { recipe: bookmarkSnapshot(stored), state: "missing" };
+    return {
+      recipe: bookmarkSnapshot(stored),
+      state: "missing",
+      certain: stored.dateShared === false,
+    };
   });
 
   const changed = rows.some(

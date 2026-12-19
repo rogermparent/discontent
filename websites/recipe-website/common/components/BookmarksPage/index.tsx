@@ -10,7 +10,7 @@ import {
 } from "recipe-website-common/components/PageLayout";
 import { EmptyState } from "recipe-website-common/components/EmptyState";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   RecipeSort,
@@ -34,19 +34,30 @@ import type {
 /**
  * 68b: a recipe is called gone only against a corpus that is known to be
  * current. On the editor the tab may hold a corpus from before a recipe
- * written elsewhere (the CLI, another tab) and bookmarked since, so Saved
- * asks for the content stamps at once (67r, unthrottled) and waits for any
- * refetch that starts. The export has no stamps, so this settles at once
- * and fetches nothing: its `/bookmarks` stays the quiet page 67b's T1
- * counts on.
+ * written elsewhere (the CLI, another tab), so Saved asks for the content
+ * stamps at once (67r, unthrottled) and waits for any refetch that starts:
+ * `verified` once that has settled, `unverified` when the stamps could not
+ * be read (marking nothing then: the corpus may be anything). The export
+ * has no stamps — its corpus is its build's — so this settles at once and
+ * fetches nothing: its `/bookmarks` stays the quiet page 67b's T1 counts
+ * on. Once verified it stays so: a later refetch keeps the corpus on
+ * screen, and the marks with it.
  */
-function useCorpusChecked(): boolean {
+export function useCorpusChecked(): "pending" | "verified" | "unverified" {
   const client = useQueryClient();
-  const [checked, setChecked] = useState(false);
+  const [checked, setChecked] = useState<"pending" | "verified" | "unverified">(
+    "pending",
+  );
   useEffect(() => {
     let live = true;
     void (async () => {
-      await contentFreshness.check({ force: true }).catch(() => {});
+      const stamps = await contentFreshness
+        .verify()
+        .catch(() => "failed" as const);
+      if (stamps === "failed") {
+        if (live) setChecked("unverified");
+        return;
+      }
       /* The check invalidates a moved corpus, and the first load may still
        * be on its way: wait for either. A fresh one is left alone. */
       await client
@@ -55,7 +66,7 @@ function useCorpusChecked(): boolean {
           { cancelRefetch: false },
         )
         .catch(() => {});
-      if (live) setChecked(true);
+      if (live) setChecked("verified");
     })();
     return () => {
       live = false;
@@ -70,9 +81,12 @@ function useCorpusChecked(): boolean {
  */
 function MissingBookmark({
   recipe,
+  certain,
   onRemove,
 }: {
   recipe: BookmarkSnapshot;
+  /** Gone for sure; otherwise it may only have been renamed. */
+  certain: boolean;
   onRemove: () => void;
 }) {
   return (
@@ -84,7 +98,7 @@ function MissingBookmark({
         <RecipeCardName>{recipe.name}</RecipeCardName>
       </div>
       <p className="mx-2 mb-2 text-xs text-muted-foreground">
-        No longer in your recipes
+        {certain ? "No longer in your recipes" : "Not found under this name"}
       </p>
       <div className="mt-auto px-2 pb-2">
         <Button
@@ -106,10 +120,10 @@ function MissingBookmark({
  * names.
  *
  * 68b: each card is the recipe as it is now (a rename followed), and one
- * that is gone says so, with Remove. Offline, the cards are as saved.
+ * that is not found says so, with Remove. Offline, the cards are as saved.
  */
 export default function BookmarksPage() {
-  const [{ rows, corpusFetching }, { removeBookmark }] = useBookmarks();
+  const [{ rows }, { removeBookmark }] = useBookmarks();
   const checked = useCorpusChecked();
   const [sort, setSort] = useState<RecipeSort>("newest");
   const recipes = useMemo(() => rows.map((row) => row.recipe), [rows]);
@@ -121,12 +135,39 @@ export default function BookmarksPage() {
   );
   /* Until the check settles, a recipe the corpus lacks is shown as saved:
    * it may be new, not gone. */
-  const marking = checked && !corpusFetching;
+  const marking = checked === "verified";
+
+  /* After Remove, focus goes to the next card (or the one before), or to
+   * the heading once none is left — never lost to the document. */
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusAfterRemove = useRef<string | null | undefined>(undefined);
+  const remove = (slug: string) => {
+    const at = sortedBookmarks.findIndex((recipe) => recipe.slug === slug);
+    focusAfterRemove.current =
+      sortedBookmarks[at + 1]?.slug ?? sortedBookmarks[at - 1]?.slug ?? null;
+    removeBookmark(slug);
+  };
+  useEffect(() => {
+    const target = focusAfterRemove.current;
+    if (target === undefined) return;
+    focusAfterRemove.current = undefined;
+    const card =
+      target === null
+        ? null
+        : document.querySelector(
+            `[data-bookmark-slug="${CSS.escape(target)}"]`,
+          );
+    const control = card?.querySelector<HTMLElement>("a[href], button");
+    if (control) control.focus();
+    else headingRef.current?.focus();
+  }, [rows]);
 
   return (
     <PageMain>
       <PageSection grow>
-        <PageHeading>Saved</PageHeading>
+        <PageHeading ref={headingRef} tabIndex={-1}>
+          Saved
+        </PageHeading>
         {rows.length > 0 ? (
           <>
             <div className="mb-2 flex justify-end">
@@ -137,19 +178,22 @@ export default function BookmarksPage() {
               />
             </div>
             <RecipeGrid>
-              {sortedBookmarks.map((recipe) => (
-                <li key={recipe.slug}>
-                  {marking &&
-                  rowsBySlug.get(recipe.slug)?.state === "missing" ? (
-                    <MissingBookmark
-                      recipe={recipe}
-                      onRemove={() => removeBookmark(recipe.slug)}
-                    />
-                  ) : (
-                    <ClientListItem recipe={recipe} />
-                  )}
-                </li>
-              ))}
+              {sortedBookmarks.map((recipe) => {
+                const row = rowsBySlug.get(recipe.slug);
+                return (
+                  <li key={recipe.slug} data-bookmark-slug={recipe.slug}>
+                    {marking && row?.state === "missing" ? (
+                      <MissingBookmark
+                        recipe={recipe}
+                        certain={row.certain === true}
+                        onRemove={() => remove(recipe.slug)}
+                      />
+                    ) : (
+                      <ClientListItem recipe={recipe} />
+                    )}
+                  </li>
+                );
+              })}
             </RecipeGrid>
           </>
         ) : (

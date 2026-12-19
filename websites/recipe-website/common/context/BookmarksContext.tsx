@@ -12,6 +12,7 @@ import { MassagedRecipeEntry } from "../controller/data/read";
 import { recipesCorpusQuery } from "../components/SearchForm/SearchContext";
 import {
   bookmarkSnapshot,
+  datesIn,
   parseBookmarks,
   refreshBookmarks,
   type BookmarkRow,
@@ -27,8 +28,6 @@ interface BookmarksState {
    * is no corpus to read (offline, or not landed yet).
    */
   rows: BookmarkRow[];
-  /** The corpus is being fetched (again): a `missing` row may yet be back. */
-  corpusFetching: boolean;
 }
 
 interface BookmarksActions {
@@ -107,31 +106,48 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
   );
   const corpusQuery = useQuery(recipesCorpusQuery);
   const corpus = online && corpusQuery.isSuccess ? corpusQuery.data : undefined;
+  /* When the corpus on hand was read: a bookmark saved after it is not
+   * judged by it (a stale tab would follow a rename backwards). */
+  const corpusAt = corpusQuery.dataUpdatedAt;
   const { rows, next } = useMemo(
-    () => refreshBookmarks(bookmarks, corpus),
-    [bookmarks, corpus],
+    () => refreshBookmarks(bookmarks, corpus, corpusAt),
+    [bookmarks, corpus, corpusAt],
   );
 
-  /* Keep the newer name and photo, and the slug a rename moved to: the
-   * snapshot is what offline shows, and what the export's worker keeps
-   * (`SavedOffline` hears the event). `next` is undefined once stored, so
-   * this writes once per change. */
+  /* Keep the newer name and photo, the slug a rename moved to and what was
+   * learned of its date: the snapshot is what offline shows, and what the
+   * export's worker keeps (`SavedOffline` hears the event). `next` is
+   * undefined once stored, so this writes once per change. */
   useEffect(() => {
     if (next) saveBookmarks(next);
   }, [next]);
 
-  const toggleBookmark = (recipe: MassagedRecipeEntry) => {
-    if (typeof window !== "undefined") {
+  const toggleBookmark = useCallback(
+    (recipe: MassagedRecipeEntry) => {
       const index = bookmarks.findIndex((b) => b.slug === recipe.slug);
       if (index >= 0) {
         const newBookmarks = [...bookmarks];
         newBookmarks.splice(index, 1);
         saveBookmarks(newBookmarks);
-      } else {
-        saveBookmarks([...bookmarks, bookmarkSnapshot(recipe)]);
+        return;
       }
-    }
-  };
+      /* Whether another recipe has its date, when the corpus has it: a
+       * rename is only ever followed from a date of its own. */
+      const known = corpus?.some((entry) => entry.slug === recipe.slug);
+      saveBookmarks([
+        ...bookmarks,
+        bookmarkSnapshot({
+          ...recipe,
+          savedAt: Date.now(),
+          dateShared:
+            known && typeof recipe.date === "number"
+              ? (datesIn(corpus!).get(recipe.date) ?? 0) > 1
+              : undefined,
+        }),
+      ]);
+    },
+    [bookmarks, corpus],
+  );
 
   const removeBookmark = useCallback(
     (slug: string) => {
@@ -140,17 +156,21 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
     [bookmarks],
   );
 
-  const isBookmarked = (slug: string) => {
-    return bookmarks.some((b) => b.slug === slug);
-  };
+  const isBookmarked = useCallback(
+    (slug: string) => bookmarks.some((b) => b.slug === slug),
+    [bookmarks],
+  );
+
+  const value = useMemo<[BookmarksState, BookmarksActions]>(
+    () => [
+      { bookmarks, rows },
+      { toggleBookmark, isBookmarked, removeBookmark },
+    ],
+    [bookmarks, rows, toggleBookmark, isBookmarked, removeBookmark],
+  );
 
   return (
-    <BookmarksContext.Provider
-      value={[
-        { bookmarks, rows, corpusFetching: corpusQuery.isFetching },
-        { toggleBookmark, isBookmarked, removeBookmark },
-      ]}
-    >
+    <BookmarksContext.Provider value={value}>
       {children}
     </BookmarksContext.Provider>
   );

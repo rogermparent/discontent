@@ -1,4 +1,15 @@
-import { test, expect } from "../support/test";
+import { test, expect, type Page } from "../support/test";
+import { expectHydrated } from "../support/hydration";
+
+/*
+ * The bookmark button is a client control on a server-rendered page: a
+ * click before it hydrates is lost (40f), so each press waits for React.
+ */
+async function press(page: Page, title: "Bookmark" | "Remove Bookmark") {
+  const button = page.getByTitle(title, { exact: true });
+  await expectHydrated(button);
+  await button.click();
+}
 
 test.describe("Bookmarks", () => {
   test.beforeEach(async ({ page, resetData }) => {
@@ -45,7 +56,7 @@ test.describe("Bookmarks", () => {
       await expect(page.getByTitle("Bookmark", { exact: true })).toBeVisible();
       await expect(page.getByTitle("Remove Bookmark")).toHaveCount(0);
 
-      await page.getByTitle("Bookmark", { exact: true }).click();
+      await press(page, "Bookmark");
 
       await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
       await expect(page.getByTitle("Bookmark", { exact: true })).toHaveCount(0);
@@ -54,10 +65,10 @@ test.describe("Bookmarks", () => {
     test("should remove a bookmark", async ({ page }) => {
       await page.goto("/recipe/recipe-6");
 
-      await page.getByTitle("Bookmark", { exact: true }).click();
+      await press(page, "Bookmark");
       await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
 
-      await page.getByTitle("Remove Bookmark").click();
+      await press(page, "Remove Bookmark");
 
       await expect(page.getByTitle("Bookmark", { exact: true })).toBeVisible();
       await expect(page.getByTitle("Remove Bookmark")).toHaveCount(0);
@@ -66,7 +77,7 @@ test.describe("Bookmarks", () => {
     test("should persist bookmark after page reload", async ({ page }) => {
       await page.goto("/recipe/recipe-6");
 
-      await page.getByTitle("Bookmark", { exact: true }).click();
+      await press(page, "Bookmark");
       await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
 
       await page.reload();
@@ -79,7 +90,7 @@ test.describe("Bookmarks", () => {
     }) => {
       await page.goto("/recipe/recipe-6");
 
-      await page.getByTitle("Bookmark", { exact: true }).click();
+      await press(page, "Bookmark");
       await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
 
       await page.goto("/recipe/recipe-5");
@@ -98,7 +109,7 @@ test.describe("Bookmarks", () => {
   test.describe("Bookmarks Page with Bookmarked Recipes", () => {
     test("should display bookmarked recipes", async ({ page }) => {
       await page.goto("/recipe/recipe-6");
-      await page.getByTitle("Bookmark", { exact: true }).click();
+      await press(page, "Bookmark");
       await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
 
       await page.goto("/bookmarks");
@@ -112,11 +123,11 @@ test.describe("Bookmarks", () => {
 
     test("should display multiple bookmarked recipes", async ({ page }) => {
       await page.goto("/recipe/recipe-6");
-      await page.getByTitle("Bookmark", { exact: true }).click();
+      await press(page, "Bookmark");
       await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
 
       await page.goto("/recipe/recipe-3");
-      await page.getByTitle("Bookmark", { exact: true }).click();
+      await press(page, "Bookmark");
       await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
 
       await page.goto("/bookmarks");
@@ -132,7 +143,7 @@ test.describe("Bookmarks", () => {
       page,
     }) => {
       await page.goto("/recipe/recipe-6");
-      await page.getByTitle("Bookmark", { exact: true }).click();
+      await press(page, "Bookmark");
       await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
 
       await page.goto("/bookmarks");
@@ -148,11 +159,11 @@ test.describe("Bookmarks", () => {
       page,
     }) => {
       await page.goto("/recipe/recipe-6");
-      await page.getByTitle("Bookmark", { exact: true }).click();
+      await press(page, "Bookmark");
       await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
 
       await page.goto("/recipe/recipe-3");
-      await page.getByTitle("Bookmark", { exact: true }).click();
+      await press(page, "Bookmark");
       await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
 
       await page.goto("/bookmarks");
@@ -160,7 +171,7 @@ test.describe("Bookmarks", () => {
       await expect(page.getByText("Recipe 3", { exact: true })).toBeVisible();
 
       await page.goto("/recipe/recipe-6");
-      await page.getByTitle("Remove Bookmark").click();
+      await press(page, "Remove Bookmark");
       await expect(page.getByTitle("Bookmark", { exact: true })).toBeVisible();
 
       await page.goto("/bookmarks");
@@ -172,14 +183,14 @@ test.describe("Bookmarks", () => {
       page,
     }) => {
       await page.goto("/recipe/recipe-6");
-      await page.getByTitle("Bookmark", { exact: true }).click();
+      await press(page, "Bookmark");
       await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
 
       await page.goto("/bookmarks");
       await expect(page.getByText("Recipe 6", { exact: true })).toBeVisible();
 
       await page.goto("/recipe/recipe-6");
-      await page.getByTitle("Remove Bookmark").click();
+      await press(page, "Remove Bookmark");
       await expect(page.getByTitle("Bookmark", { exact: true })).toBeVisible();
 
       await page.goto("/bookmarks");
@@ -210,9 +221,30 @@ test.describe("Bookmarks", () => {
       }
       for (const slug of ["saved-naan", "saved-soup"]) {
         await page.goto(`/recipe/${slug}`);
-        await page.getByTitle("Bookmark", { exact: true }).click();
+        await press(page, "Bookmark");
         await expect(page.getByTitle("Remove Bookmark")).toBeVisible();
       }
+
+      /* Seen current once, each with a date of its own: what a rename is
+       * followed from (68b review: dates are no identity in the real
+       * content, so a bookmark not yet seen never follows one). */
+      const stored = () =>
+        page.evaluate(
+          () =>
+            JSON.parse(localStorage.getItem("recipe_bookmarks") ?? "[]") as {
+              slug: string;
+              dateShared?: boolean;
+            }[],
+        );
+      await page.goto("/bookmarks");
+      await expect
+        .poll(async () =>
+          (await stored()).map((entry) => [entry.slug, entry.dateShared]),
+        )
+        .toEqual([
+          ["saved-naan", false],
+          ["saved-soup", false],
+        ]);
 
       const renamed = await request.put("/api/recipe/saved-naan", {
         headers,
@@ -240,18 +272,15 @@ test.describe("Bookmarks", () => {
       await expect(missing.getByRole("link")).toHaveCount(0);
 
       /* The new slug is what is stored: the button there says saved. */
-      const slugs = () =>
-        page.evaluate(() =>
-          (
-            JSON.parse(localStorage.getItem("recipe_bookmarks") ?? "[]") as {
-              slug: string;
-            }[]
-          ).map((entry) => entry.slug),
-        );
+      const slugs = async () => (await stored()).map((entry) => entry.slug);
       await expect.poll(slugs).toEqual(["garlic-naan", "saved-soup"]);
 
       await missing.getByRole("button", { name: "Remove Saved Soup" }).click();
       await expect(missing).toHaveCount(0);
+      /* Focus goes to the card left, not to the document. */
+      await expect(
+        list.getByRole("link", { name: /Garlic Naan/ }),
+      ).toBeFocused();
       await expect(
         list.getByText("Garlic Naan", { exact: true }),
       ).toBeVisible();
