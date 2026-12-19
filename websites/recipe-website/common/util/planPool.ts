@@ -54,7 +54,7 @@ import { fold } from "./fold";
 import { stripMarkup } from "./ingredientNames";
 import { recipeNutrition, type NutritionTables } from "./nutrition";
 import { NUTRIENTS } from "./nutritionBank";
-import { yieldReading } from "./servings";
+import { countedPieces, yieldReading } from "./servings";
 import {
   PLAN_COVERAGE_MIN,
   type PlanNutrient,
@@ -302,6 +302,12 @@ export function planPoolDish(
     counted,
     coverage: label.coverage.byWeight,
     servings,
+    /* 68s (f03): servings counted from pieces ("36 cookies", not a whole
+     * pie or pan) — the yield's own reading, not a drink count or a guess (`servingsOf` says it with
+     * the reading's own words then). */
+    ...(countedPieces(yieldRead) && label.servings.how === yieldRead?.how
+      ? { pieces: true as const }
+      : {}),
     ...(uses.length > 0 ? { uses } : {}),
     ...(batch ? { batch: true as const } : {}),
     ...(roles.includes("dinner") && isEggDish(recipe.tags)

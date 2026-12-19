@@ -58,7 +58,8 @@ import {
   withCalorieDefault,
   wishTargets,
 } from "../controller/agent/intents/planDays";
-import { resolveDish, servingsScale } from "../controller/agent/intents/text";
+import { resolveDish } from "../controller/agent/intents/text";
+import { servingsScale } from "recipe-website-common/util/servingsScale";
 
 /**
  * One plan's measures (58e1's before/after): main cooks and side cooks,
@@ -353,9 +354,12 @@ async function main() {
   }
   console.log(`\n${plan.cooks.length} cooks; score ${plan.score}`);
   /* 65c: each cook's portions and scale, as the plan's Cooking list says them. */
-  const servingsOf = new Map(pool.map((dish) => [dish.slug, dish.servings]));
+  const dishOf = new Map(pool.map((dish) => [dish.slug, dish]));
   for (const cook of plan.cooks) {
-    const scale = servingsScale(cook.portions, servingsOf.get(cook.slug));
+    const dish = dishOf.get(cook.slug);
+    const scale = servingsScale(cook.portions, dish?.servings, {
+      pieces: dish?.pieces === true,
+    });
     console.log(
       `  cook ${plan.days[cook.day - 1]?.weekday ?? cook.day} ${cook.meal}: ${cook.name} ×${cook.portions} portions, ${cook.meals} meal${cook.meals === 1 ? "" : "s"}${scale ? ` (scale ${scale})` : ""}`,
     );

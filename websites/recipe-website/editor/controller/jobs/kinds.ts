@@ -252,6 +252,8 @@ export type JobSpec =
       pickUp?: { follows?: string };
       /** 66e: the Build it panel's choices (`AgentJobSpec.built`). */
       built?: AskSpec;
+      /** 68s: no model — `built` runs through the picker (`AgentJobSpec.picker`). */
+      picker?: true;
     })
   /**
    * A recipe's gaps filled from its source (45b): the edit page's "Fill gaps

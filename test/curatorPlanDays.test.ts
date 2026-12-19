@@ -27,6 +27,7 @@ import {
   NICE_DIETS_JUDGED_MAX,
   daysAssumed,
   daysPlanName,
+  daysGroupItems,
   dietPool,
   niceDiets,
   dishNutrientWishes,
@@ -1522,5 +1523,49 @@ describe("a plan's page labels and scale (65c)", () => {
       "sauteed-dandelion-greens-with-eggs is cooked at scale 4 (at most 2)",
     ]);
     expect(scaleNotes(items.slice(1), 2)).toEqual([]);
+  });
+});
+
+describe("68s: a days plan's cook scale (daysGroupItems)", () => {
+  const cook = (id: string, slug: string, portions: number) => ({
+    id,
+    slug,
+    name: slug,
+    day: 0,
+    meal: "dinner",
+    portions,
+    meals: 1,
+  });
+  const pool = new Map<string, PoolDish>([
+    [
+      "egg-rolls",
+      { slug: "egg-rolls", servings: 24, pieces: true } as PoolDish,
+    ],
+    ["lasagna", { slug: "lasagna", servings: 12 } as PoolDish],
+  ]);
+  const scales = (portions: number) =>
+    daysGroupItems(
+      {
+        days: [],
+        cooks: [
+          cook("c1", "egg-rolls", portions),
+          cook("c2", "lasagna", portions),
+        ],
+        shortfalls: [],
+        score: 0,
+      },
+      pool,
+    ).scales;
+
+  it("never cuts counted pieces under one batch; a whole pan cuts", () => {
+    const under = scales(4);
+    expect(under.get("c1")).toBeUndefined();
+    expect(under.get("c2")).toBe("1/3");
+  });
+
+  it("scales counted pieces up past their servings, as anything", () => {
+    const over = scales(48);
+    expect(over.get("c1")).toBe("2");
+    expect(over.get("c2")).toBe("4");
   });
 });

@@ -167,9 +167,15 @@ export interface AgentJobSpec {
   /**
    * 66e: the Build it panel's choices that wrote `prompt`, as sent
    * (`checkBuilt`): "Change and run again" sets the panel back from them.
-   * Nothing that runs the ask reads them.
+   * Nothing that runs the ask reads them — but a picker run's (`picker`).
    */
   built?: AskSpec;
+  /**
+   * 68s (f02): no model is set up, so `built` (a week of dinners) runs
+   * through the no-AI picker (`pickerRun.ts`), its plan held as a plan
+   * run's is. Set only by `startAgentRun`, and only with no model.
+   */
+  picker?: true;
 }
 
 /**
@@ -709,6 +715,11 @@ export async function runAgentJob(
     };
   },
 ): Promise<AgentJobResult> {
+  /* 68s (f02): no model — the panel's week of dinners, picked in code. */
+  if (spec.picker) {
+    const { runPickerJob } = await import("./pickerRun");
+    return runPickerJob(spec, { ctx, job, dir });
+  }
   if (!llmConfig()) throw new UsageError(agentUnavailableMessage());
   /* 48b (Db5): the model the ask picked, else the editor's own. */
   const { config } = curatorModelFor(spec.model);

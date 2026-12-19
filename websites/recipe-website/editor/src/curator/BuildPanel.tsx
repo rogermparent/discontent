@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useId, type ReactNode } from "react";
-import { MinusIcon, PlusIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
@@ -20,6 +20,12 @@ import {
   type SuggestWhat,
 } from "recipe-editor/controller/agent/askComposer";
 import type { Wish } from "recipe-editor/controller/agent/wishes";
+import {
+  Check,
+  Pill,
+  Stepper,
+  eyebrow,
+} from "recipe-website-common/components/SuggestControls";
 import { WishChips } from "./WishChips";
 
 /** The panel's name for each group (its eyebrow). */
@@ -43,140 +49,6 @@ const PLAN_WHATS: ReadonlyArray<{
   { value: "week", name: "A week of dinners", note: "dinner only" },
   { value: "days", name: "Whole days", note: "every meal" },
 ];
-
-const eyebrow =
-  "font-mono text-xs leading-4 font-medium tracking-[0.08em] text-muted-foreground uppercase";
-
-/** − n + : two 44 px buttons and the number between them. */
-function Stepper({
-  label,
-  noun,
-  value,
-  min,
-  max,
-  onChange,
-  testId,
-}: {
-  label: string;
-  /** What it counts, for the buttons' names: "Fewer dinners", "More people". */
-  noun: string;
-  value: number;
-  min: number;
-  max: number;
-  onChange: (value: number) => void;
-  testId: string;
-}) {
-  const id = useId();
-  return (
-    <div className="flex flex-col gap-1.5" data-testid={testId}>
-      <span id={id} className="text-sm font-semibold">
-        {label}
-      </span>
-      <div role="group" aria-labelledby={id} className="flex items-center">
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          className="size-11 rounded-r-none aria-disabled:opacity-50"
-          /* aria-disabled, not disabled: at its bound the button keeps the
-           * focus a keyboard put there (66b review). */
-          aria-disabled={value <= min}
-          onClick={() => {
-            if (value > min) onChange(value - 1);
-          }}
-        >
-          <MinusIcon aria-hidden />
-          <span className="sr-only">Fewer {noun}</span>
-        </Button>
-        <output
-          aria-live="polite"
-          className="flex h-11 min-w-12 items-center justify-center border-y border-input px-2 font-mono text-base tabular-nums"
-        >
-          {value}
-        </output>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          className="size-11 rounded-l-none aria-disabled:opacity-50"
-          aria-disabled={value >= max}
-          onClick={() => {
-            if (value < max) onChange(value + 1);
-          }}
-        >
-          <PlusIcon aria-hidden />
-          <span className="sr-only">More {noun}</span>
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/** A labelled checkbox, the whole row the target. */
-function Check({
-  checked,
-  onChange,
-  children,
-  note,
-  testId,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  children: ReactNode;
-  note?: string;
-  testId: string;
-}) {
-  return (
-    <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2.5">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        data-testid={testId}
-        className="mt-0.5 size-5 shrink-0 accent-primary"
-      />
-      <span className="flex flex-col gap-0.5">
-        <span className="text-sm font-semibold">{children}</span>
-        {note && <span className="text-sm text-muted-foreground">{note}</span>}
-      </span>
-    </label>
-  );
-}
-
-/** A choice that is on or off: a pill. */
-function Pill({
-  pressed,
-  onClick,
-  children,
-  describedBy,
-  off = false,
-}: {
-  pressed: boolean;
-  onClick: () => void;
-  children: ReactNode;
-  describedBy?: string;
-  /** It can't hold here: shown, said why, and left out of the ask. */
-  off?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      aria-describedby={describedBy}
-      onClick={onClick}
-      className={cn(
-        "inline-flex min-h-11 items-center rounded-full border border-border px-4 text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
-        pressed && !off
-          ? "border-primary bg-primary text-primary-foreground"
-          : "bg-background hover:bg-accent hover:text-accent-foreground",
-        off && "border-dashed text-muted-foreground",
-        pressed && off && "line-through",
-      )}
-    >
-      {children}
-    </button>
-  );
-}
 
 function Kinds({
   kinds,
@@ -265,7 +137,14 @@ export function BuildPanel({
   onResume,
   onBackToText,
   onClose,
+  picker = false,
 }: {
+  /**
+   * 68s (f02): no model is set up — the panel is the whole ask: A week of
+   * dinners only (the picker's), with no box to pause over and nothing to
+   * close.
+   */
+  picker?: boolean;
   choices: BuildChoices;
   onChange: (next: BuildChoices) => void;
   /** My days' meals, named under Whole days. */
@@ -335,7 +214,7 @@ export function BuildPanel({
     >
       <div className="flex items-center justify-between gap-2">
         <h2 id={headingId} className={eyebrow}>
-          Build it · {GROUP_NAMES[group]}
+          Build it · {picker ? "A week of dinners" : GROUP_NAMES[group]}
           {paused && (
             <span
               className="ml-2 rounded-full bg-background px-2 py-0.5 tracking-normal normal-case"
@@ -345,16 +224,18 @@ export function BuildPanel({
             </span>
           )}
         </h2>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="-my-2 size-11 shrink-0"
-          onClick={onClose}
-        >
-          <XIcon aria-hidden />
-          <span className="sr-only">Close Build it</span>
-        </Button>
+        {!picker && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="-my-2 size-11 shrink-0"
+            onClick={onClose}
+          >
+            <XIcon aria-hidden />
+            <span className="sr-only">Close Build it</span>
+          </Button>
+        )}
       </div>
 
       <div
@@ -362,7 +243,7 @@ export function BuildPanel({
         data-testid="curator-build-choices"
         {...pausedProps}
       >
-        {group === "plan" && (
+        {group === "plan" && !picker && (
           <fieldset className="flex flex-col gap-2">
             <legend className="sr-only">What to plan</legend>
             <div

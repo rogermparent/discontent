@@ -72,12 +72,12 @@ import {
   looksLikeRoundup,
   notRecipeHost,
   resolveDish,
-  servingsScale,
   titleDish,
   yieldCount,
   yieldReading,
 } from "../websites/recipe-website/editor/controller/agent/intents/text";
 import { ORGANIZE_NOTE } from "../websites/recipe-website/editor/controller/agent/prompt";
+import { servingsScale } from "recipe-website-common/util/servingsScale";
 import {
   historyOf,
   readTranscriptText,
@@ -1749,16 +1749,16 @@ describe("plan: a meal plan in code, held", () => {
         scale: "3/4",
         note: "6 servings",
       },
-      /* "4 dozen cookies" is 48 pieces, 1 a serving: 6 of 48 (Dg1). */
+      /* "4 dozen cookies" is 48 pieces, 1 a serving (Dg1): 6 of 48 — and
+       * since 68s (f03) pieces are made whole, never under 1×. */
       {
         recipe: "gingerbread",
         label: "Dessert",
-        scale: "1/8",
         note: "6 servings",
       },
     ]);
     expect(result.text).toContain(
-      "Gingerbread](/recipe/gingerbread) ×1/8 (6 servings; 4 dozen cookies, 1 a serving)",
+      "Gingerbread](/recipe/gingerbread) (6 servings; 4 dozen cookies, 1 a serving)",
     );
   });
 
@@ -1883,12 +1883,13 @@ describe("plan: a meal plan in code, held", () => {
         {
           recipe: "gingerbread",
           label: "Dessert",
-          scale: "1/8",
           note: "6 servings",
         },
       ],
     );
-    expect(result.text).toContain("×1/8 (6 servings");
+    expect(result.text).toContain(
+      "Gingerbread](/recipe/gingerbread) (6 servings; 4 dozen cookies",
+    );
     /* Case h's scorer, with its servings (Da2): passes. */
     const facts = {
       calls: callRecords(historyOf(records)),
@@ -1975,7 +1976,6 @@ describe("plan: a meal plan in code, held", () => {
         {
           recipe: "gingerbread",
           label: "Dessert",
-          scale: "1/8",
           note: "6 servings",
         },
       ],

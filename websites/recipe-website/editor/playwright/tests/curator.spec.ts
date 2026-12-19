@@ -1151,7 +1151,7 @@ test.describe("Curator", () => {
     await axeClean(page);
   });
 
-  test("is not there for a guest, nor with no model", async ({
+  test("is not there for a guest, nor linked with no model", async ({
     page,
     request,
   }) => {
@@ -1184,11 +1184,13 @@ test.describe("Curator", () => {
       page.getByRole("contentinfo").getByRole("link", { name: "Curator" }),
     ).toHaveAttribute("href", "/curator");
 
-    /* No model: no page, no link — History neither (66c). */
+    /* No model: no link — but since 68s (f02) the page is the no-AI
+     * picker (`curator-picker.spec.ts`), and History is there too. */
     await useModel(request);
     const response = await page.goto("/curator");
-    expect(response?.status()).toBe(404);
-    expect((await page.goto("/curator/history"))?.status()).toBe(404);
+    expect(response?.status()).toBe(200);
+    await expect(page.getByTestId("curator-picker")).toBeVisible();
+    expect((await page.goto("/curator/history"))?.status()).toBe(200);
     await page.goto("/");
     await expect(
       page.getByRole("contentinfo").getByRole("link", { name: "Curator" }),

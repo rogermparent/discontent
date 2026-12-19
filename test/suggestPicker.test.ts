@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { exportFooterItems } from "recipe-website-common/components/AppLayout/siteNav";
 import type { Recipe } from "recipe-website-common/controller/types";
 import {
-  peopleScale,
   readBook,
   readWish,
   seededDraw,
@@ -453,18 +452,6 @@ describe("67b: the picker", () => {
       checked++;
     }
     expect(checked).toBeGreaterThan(0);
-  });
-
-  it("people scale a recipe from its servings, to the nearest half", () => {
-    expect(peopleScale(2, 4)).toBe("1/2");
-    expect(peopleScale(4, 4)).toBeUndefined();
-    expect(peopleScale(6, 4)).toBe("3/2");
-    expect(peopleScale(8, 4)).toBe("2");
-    expect(peopleScale(1, 8)).toBe("1/2");
-    expect(peopleScale(2, undefined)).toBeUndefined();
-    /* Pieces or a whole item: a batch is made whole, never under 1×. */
-    expect(peopleScale(2, 36, true)).toBeUndefined();
-    expect(peopleScale(80, 36, true)).toBe("2");
   });
 });
 

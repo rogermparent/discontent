@@ -492,54 +492,15 @@ export function resolveDish(
 export {
   PAN_SERVINGS,
   WHOLE_SERVINGS,
+  countedPieces,
   yieldCount,
   yieldReading,
   type YieldReading,
 } from "recipe-website-common/util/servings";
 
-/** The scales under one a plan writes, as the group page reads them. */
-const SMALL_SCALES: readonly [number, string][] = [
-  [1 / 8, "1/8"],
-  [1 / 6, "1/6"],
-  [1 / 4, "1/4"],
-  [1 / 3, "1/3"],
-  [1 / 2, "1/2"],
-  [2 / 3, "2/3"],
-  [3 / 4, "3/4"],
-];
-
-/**
- * A group item's `scale` for `servings` of a recipe that yields
- * `yieldServings`: under one, the nearest of 1/8 … 3/4; from one, the
- * nearest quarter ("1.5", "2"), at most 10. `undefined` when it is about
- * one (within 10%), or either number is missing or not sane.
- */
-export function servingsScale(
-  servings: number | undefined,
-  yieldServings: number | undefined,
-): string | undefined {
-  if (
-    servings === undefined ||
-    yieldServings === undefined ||
-    !(servings > 0) ||
-    !(yieldServings > 0)
-  ) {
-    return undefined;
-  }
-  const ratio = servings / yieldServings;
-  if (Math.abs(ratio - 1) <= 0.1) return undefined;
-  if (ratio < 1) {
-    let best = SMALL_SCALES[0];
-    for (const candidate of SMALL_SCALES) {
-      if (Math.abs(candidate[0] - ratio) < Math.abs(best[0] - ratio)) {
-        best = candidate;
-      }
-    }
-    return best[1];
-  }
-  const quarter = Math.min(10, Math.round(ratio * 4) / 4);
-  return quarter === 1 ? undefined : String(quarter);
-}
+/* 68s (f03): `servingsScale`, the one "servings → a plan item's scale"
+ * rule, is `common/util/servingsScale.ts` (shared with the export's
+ * Suggestions); the plans import it from there. */
 
 /** A model's string, trimmed and cut to `max`, or `undefined` when blank. */
 export function cleanText(value: unknown, max: number): string | undefined {

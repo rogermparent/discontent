@@ -13,7 +13,8 @@
  *   ingredient (beans, fish, chicken, …), or food the book gives no course
  *   at all. A few dishes: any food but a sauce, a brine or a syrup. Never a
  *   drink (its own `drink` tag, not the terms), never the same recipe twice.
- * - **Kinds** are the curator builder's four (`SUGGEST_KINDS`, 66b), read by
+ * - **Kinds** are the curator builder's four (`SUGGEST_KINDS`, 66b; one copy
+ *   since 68s, `suggestCore.ts`), read by
  *   the planner's own reader (`readPlanKind`, 63f) and met by the planner's
  *   own test of a dish (`dishKinds`): a count ("fish twice") is a quota of
  *   different picks; "lots of greens" a weight. A quota that needs more
@@ -35,30 +36,32 @@
 import { buildTermLookup, type TermNode } from "../controller/tagExpansion";
 import { fold } from "./fold";
 import { dishKinds, readPlanKind, type PlanKindRead } from "./planKinds";
+import {
+  BUILD_WISHES_MAX,
+  COUNT_BOUNDS,
+  PEOPLE_BOUNDS,
+  SUGGEST_KINDS,
+  wishWords,
+  type SuggestWish,
+} from "./suggestCore";
 
-/** The kinds offered: the curator builder's (66b `SUGGEST_KINDS`), word for word. */
-export const SUGGEST_KINDS = [
-  "fish twice",
-  "a bean or lentil dinner",
-  "a couple of meatless nights",
-  "lots of greens",
-] as const;
+export type { SuggestWish };
 
 export type SuggestWhat = "week" | "dishes";
 
-/** How many, and for how many people (the builder's bounds, 66b). */
+/**
+ * How many, and for how many people: the builder's bounds (68s: one copy,
+ * `suggestCore.ts`); people start at 2, where the curator starts from My
+ * days.
+ */
 export const SUGGEST_BOUNDS = {
-  week: { min: 1, max: 7, start: 5 },
-  dishes: { min: 1, max: 10, start: 3 },
-  people: { min: 1, max: 12, start: 2 },
+  week: COUNT_BOUNDS.week,
+  dishes: COUNT_BOUNDS.dishes,
+  people: { ...PEOPLE_BOUNDS, start: 2 },
 } as const;
 
 /** 63b: "weeknight" is 45 minutes or less, by the page's times. */
 export const WEEKNIGHT_MINUTES = 45;
-
-/** 66b's Db6: at most 8 wishes, each one clause of up to 60 characters. */
-export const SUGGEST_WISHES_MAX = 8;
-export const SUGGEST_WISH_TEXT_MAX = 60;
 
 /** What the picker reads of a recipe: the search corpus's own fields. */
 export interface SuggestRecipe {
@@ -71,12 +74,6 @@ export interface SuggestRecipe {
   cookTime?: number;
   /** The ingredient lines, flattened (`/search/ingredients`). */
   ingredients?: readonly string[];
-}
-
-export interface SuggestWish {
-  text: string;
-  /** Every pick meets it; else it is weighed. */
-  must: boolean;
 }
 
 export interface SuggestOptions {
@@ -293,17 +290,6 @@ export function readBook(
 /* Wishes                                                               */
 /* ------------------------------------------------------------------ */
 
-/** 66b's wish words: one line, no clause breaks (a number's comma stays). */
-export const WISH_JUNK = /(?<!\d)[,.]|[,.](?!\d)|[;:!?\n]+/g;
-
-export function wishWords(text: string): string {
-  return text
-    .replace(WISH_JUNK, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, SUGGEST_WISH_TEXT_MAX);
-}
-
 const WITHOUT = /^(?:no|not|without|skip|avoid|nothing with|hold the)\s+/;
 const FILLER =
   /^(?:(?:made|cooked|done) with|with|using|uses|some|a|an|the|more|lots of|plenty of)(?:\s+|$)/;
@@ -481,7 +467,7 @@ export function wishCount(book: SuggestBook, text: string): number {
 
 function prepare(book: SuggestBook, options: SuggestOptions): Prepared {
   const count = clampCount(options.what, options.count);
-  const read = options.wishes.slice(0, SUGGEST_WISHES_MAX).map((wish) => {
+  const read = options.wishes.slice(0, BUILD_WISHES_MAX).map((wish) => {
     const matcher = wishMatcher(wish.text, book.lookup);
     return {
       wish,
@@ -748,22 +734,4 @@ export function swapPick(
     filled && isKind(top, filled.read) ? current.fills : undefined,
   );
   return { picks: next, ...report(prepared, next, book) };
-}
-
-/**
- * The list scale for `people` from a recipe's servings: to the nearest
- * half, at least a half; `undefined` for as written (1×, or servings not
- * known). A yield read from pieces or a whole item (`pieces`: "36 cookies",
- * "one 9-inch pie") is never scaled below 1×: a batch of cookies is made
- * whole.
- */
-export function peopleScale(
-  people: number,
-  servings: number | undefined,
-  pieces = false,
-): string | undefined {
-  if (!servings || servings <= 0 || !Number.isFinite(people)) return undefined;
-  const halves = Math.max(pieces ? 2 : 1, Math.round((people / servings) * 2));
-  if (halves === 2) return undefined;
-  return halves % 2 === 0 ? String(halves / 2) : `${halves}/2`;
 }

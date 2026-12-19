@@ -71,6 +71,12 @@ export interface TranscriptStart {
    */
   autoImports?: true;
   /**
+   * 68s (f02): no model was set up — the panel's week of dinners was
+   * picked in code by the no-AI picker (`pickerRun.ts`): no model steps,
+   * no follow-up.
+   */
+  picker?: true;
+  /**
    * 51b: the intent the run took and how it was settled (asked, the rules,
    * the model, or the default), and a plan that fell back to the loop.
    */

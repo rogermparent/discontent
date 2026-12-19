@@ -19,7 +19,7 @@ import { fixWidth, snapshotLocator } from "../support/visual";
  * shapes `waiting.ts` ships, which `test/curatorWaiting.test.ts` pins on
  * planted runs); each decision is checked as the review POST it sends to
  * its own run. No model, no web page. A test model is on only so the page
- * exists (it 404s with none).
+ * is the curator's full Ask step (with none it is 68s's picker).
  */
 
 const FIRST_VISIT = 30_000;

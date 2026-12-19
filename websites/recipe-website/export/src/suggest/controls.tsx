@@ -1,158 +1,22 @@
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
-import { MinusIcon, PlusIcon, XIcon } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import { XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
-import { cn } from "@discontent/component-library/lib/utils";
 import {
-  SUGGEST_WISH_TEXT_MAX,
-  SUGGEST_WISHES_MAX,
-  readWish,
+  BUILD_WISH_TEXT_MAX,
+  BUILD_WISHES_MAX,
   wishWords,
   type SuggestWish,
-} from "recipe-website-common/util/suggestPicker";
+} from "recipe-website-common/util/suggestCore";
+import { readWish } from "recipe-website-common/util/suggestPicker";
 
 /*
- * 67b: the curator builder's controls (66e's `BuildPanel`: the stepper, the
- * pill, the checkbox row), drawn the same on the export's Suggestions page.
- * The editor's live in its curator folder, which the export can't import;
- * these copy their markup so the two read as one control set.
+ * 67b: the wish list of the export's Suggestions. The stepper, the pill and
+ * the checkbox row are the curator builder's own, shared since 68s
+ * (`recipe-website-common/components/SuggestControls`).
  */
-
-export const eyebrow =
-  "font-mono text-xs leading-4 font-medium tracking-[0.08em] text-muted-foreground uppercase";
-
-/** − n + : two 44 px buttons and the number between them. */
-export function Stepper({
-  label,
-  noun,
-  value,
-  min,
-  max,
-  onChange,
-  testId,
-}: {
-  label: string;
-  /** What it counts, for the buttons' names: "Fewer dinners", "More people". */
-  noun: string;
-  value: number;
-  min: number;
-  max: number;
-  onChange: (value: number) => void;
-  testId: string;
-}) {
-  const id = useId();
-  return (
-    <div className="flex flex-col gap-1.5" data-testid={testId}>
-      <span id={id} className="text-sm font-semibold">
-        {label}
-      </span>
-      <div role="group" aria-labelledby={id} className="flex items-center">
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          className="size-11 rounded-r-none aria-disabled:opacity-50"
-          /* aria-disabled, not disabled: at its bound the button keeps the
-           * focus a keyboard put there (66b review). */
-          aria-disabled={value <= min}
-          onClick={() => {
-            if (value > min) onChange(value - 1);
-          }}
-        >
-          <MinusIcon aria-hidden />
-          <span className="sr-only">Fewer {noun}</span>
-        </Button>
-        <output
-          aria-live="polite"
-          className="flex h-11 min-w-12 items-center justify-center border-y border-input px-2 font-mono text-base tabular-nums"
-        >
-          {value}
-        </output>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          className="size-11 rounded-l-none aria-disabled:opacity-50"
-          aria-disabled={value >= max}
-          onClick={() => {
-            if (value < max) onChange(value + 1);
-          }}
-        >
-          <PlusIcon aria-hidden />
-          <span className="sr-only">More {noun}</span>
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/** A labelled checkbox, the whole row the target. */
-export function Check({
-  checked,
-  onChange,
-  children,
-  note,
-  testId,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  children: ReactNode;
-  note?: string;
-  testId: string;
-}) {
-  return (
-    <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2.5">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        data-testid={testId}
-        className="mt-0.5 size-5 shrink-0 accent-primary"
-      />
-      <span className="flex flex-col gap-0.5">
-        <span className="text-sm font-semibold">{children}</span>
-        {note && <span className="text-sm text-muted-foreground">{note}</span>}
-      </span>
-    </label>
-  );
-}
-
-/** A choice that is on or off: a pill. */
-export function Pill({
-  pressed,
-  onClick,
-  children,
-  describedBy,
-  off = false,
-}: {
-  pressed: boolean;
-  onClick: () => void;
-  children: ReactNode;
-  describedBy?: string;
-  /** It can't hold here: shown, said why, and left out. */
-  off?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      aria-describedby={describedBy}
-      onClick={onClick}
-      className={cn(
-        "inline-flex min-h-11 items-center rounded-full border border-border px-4 text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
-        pressed && !off
-          ? "border-primary bg-primary text-primary-foreground"
-          : "bg-background hover:bg-accent hover:text-accent-foreground",
-        off && "border-dashed text-muted-foreground",
-        pressed && off && "line-through",
-      )}
-    >
-      {children}
-    </button>
-  );
-}
 
 /**
  * Wishes as plain words (66b's chips, simpler): each a Must or Nice to
@@ -185,7 +49,7 @@ export function WishList({
       else input.current?.focus();
     });
   };
-  const full = wishes.length >= SUGGEST_WISHES_MAX;
+  const full = wishes.length >= BUILD_WISHES_MAX;
   const add = () => {
     const text = wishWords(draft);
     if (!text || full) return;
@@ -273,7 +137,7 @@ export function WishList({
           ref={input}
           aria-label="New wish"
           value={draft}
-          maxLength={SUGGEST_WISH_TEXT_MAX}
+          maxLength={BUILD_WISH_TEXT_MAX}
           disabled={full}
           placeholder={full ? "Eight wishes at most" : "chicken"}
           className="h-11 min-w-0 grow"
