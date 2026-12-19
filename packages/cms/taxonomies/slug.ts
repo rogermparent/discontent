@@ -7,7 +7,7 @@ import slugify from "@sindresorhus/slugify";
  * term; `termSlug` decides what a term looks like in a URL. They are separate
  * because only the first is lossy in a way a label can survive: `"Half & Half"`
  * normalizes to `"half & half"` — still printable — and slugs to
- * `"half-half"`, which is not invertible. So the fold stores the normalised
+ * `"half-and-half"`, which is not invertible. So the fold stores the normalised
  * label beside the slug rather than reconstructing one from it.
  */
 
