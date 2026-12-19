@@ -141,7 +141,7 @@ async function writeCake(request: Request, token: string) {
 }
 
 const picker = (page: Page, name = "Then make") =>
-  page.getByRole("group", { name, exact: true });
+  page.getByRole("radiogroup", { name, exact: true });
 const option = (page: Page, name: string, set = "Then make") =>
   picker(page, set).getByRole("radio", { name, exact: true });
 const rail = (page: Page) =>
@@ -322,7 +322,7 @@ test.describe("Alternatives on the recipe page (45e1)", () => {
     await expect(view).toBeVisible();
     /* Dough 2 + pretzels 2 + cool 1. */
     await expect(view.getByTestId("cook-progress")).toHaveText("Step 1 of 5");
-    const cookPicker = view.getByRole("group", {
+    const cookPicker = view.getByRole("radiogroup", {
       name: "Then make",
       exact: true,
     });

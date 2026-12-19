@@ -145,7 +145,7 @@ jobs:
       # install now runs scripts/check-playwright-image.sh, which fails by name
       # when any tag here or in Dockerfile.playwright drifts from the resolved
       # version.
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     steps:
       - uses: actions/checkout@v7
 
@@ -160,8 +160,20 @@ jobs:
           git config --global init.defaultBranch main
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The suites run on the Node the editor ships on (22: the workstation,
+      # the Pi image, the lint jobs), not the image's Node 26 (Playwright's
+      # images since 1.65). url-guard's dispatcher is built for Node 22's
+      # fetch; under Node 26, with the undici 6 of the time, every import
+      # that fetched a page's image failed ("fetch failed").
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.24.0"
+
       - name: Enable pnpm
-        run: corepack enable
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@0.37.0 && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -303,7 +315,7 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     # A container's steps default to `sh`, which has no `pipefail`.
     defaults:
       run:
@@ -315,8 +327,20 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The suites run on the Node the editor ships on (22: the workstation,
+      # the Pi image, the lint jobs), not the image's Node 26 (Playwright's
+      # images since 1.65). url-guard's dispatcher is built for Node 22's
+      # fetch; under Node 26, with the undici 6 of the time, every import
+      # that fetched a page's image failed ("fetch failed").
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.24.0"
+
       - name: Enable pnpm
-        run: corepack enable
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@0.37.0 && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -378,7 +402,7 @@ jobs:
     timeout-minutes: 25
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     steps:
       - uses: actions/checkout@v7
 
@@ -386,8 +410,20 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The suites run on the Node the editor ships on (22: the workstation,
+      # the Pi image, the lint jobs), not the image's Node 26 (Playwright's
+      # images since 1.65). url-guard's dispatcher is built for Node 22's
+      # fetch; under Node 26, with the undici 6 of the time, every import
+      # that fetched a page's image failed ("fetch failed").
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.24.0"
+
       - name: Enable pnpm
-        run: corepack enable
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@0.37.0 && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -426,7 +462,7 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     steps:
       - uses: actions/checkout@v7
 
@@ -441,8 +477,20 @@ jobs:
           git config --global init.defaultBranch main
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The suites run on the Node the editor ships on (22: the workstation,
+      # the Pi image, the lint jobs), not the image's Node 26 (Playwright's
+      # images since 1.65). url-guard's dispatcher is built for Node 22's
+      # fetch; under Node 26, with the undici 6 of the time, every import
+      # that fetched a page's image failed ("fetch failed").
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.24.0"
+
       - name: Enable pnpm
-        run: corepack enable
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@0.37.0 && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -491,7 +539,7 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     steps:
       - uses: actions/checkout@v7
 
@@ -504,8 +552,20 @@ jobs:
           git config --global init.defaultBranch main
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The suites run on the Node the editor ships on (22: the workstation,
+      # the Pi image, the lint jobs), not the image's Node 26 (Playwright's
+      # images since 1.65). url-guard's dispatcher is built for Node 22's
+      # fetch; under Node 26, with the undici 6 of the time, every import
+      # that fetched a page's image failed ("fetch failed").
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.24.0"
+
       - name: Enable pnpm
-        run: corepack enable
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@0.37.0 && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
@@ -569,7 +629,7 @@ jobs:
       matrix:
         mode: [dev, prod]
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     steps:
       - uses: actions/checkout@v7
 
@@ -582,8 +642,20 @@ jobs:
           git config --global init.defaultBranch main
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The suites run on the Node the editor ships on (22: the workstation,
+      # the Pi image, the lint jobs), not the image's Node 26 (Playwright's
+      # images since 1.65). url-guard's dispatcher is built for Node 22's
+      # fetch; under Node 26, with the undici 6 of the time, every import
+      # that fetched a page's image failed ("fetch failed").
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.24.0"
+
       - name: Enable pnpm
-        run: corepack enable
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@0.37.0 && corepack enable
 
       - name: Setup pnpm cache
         uses: actions/cache@v6
