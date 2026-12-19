@@ -1286,7 +1286,7 @@ export function daysGroupItems(
     /* A batch breakfast or snack is made whole, never scaled down (De14):
      * a dozen muffins, not four. */
     if (cook.batch && servings && cook.portions <= servings) continue;
-    /* 68s (f03): so is a yield of pieces or a whole item, any meal. */
+    /* 68s (f03): so is a yield of counted pieces, any meal. */
     const scale = servingsScale(cook.portions, servings, {
       pieces: dish?.pieces === true,
     });

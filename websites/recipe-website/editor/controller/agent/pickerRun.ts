@@ -15,7 +15,7 @@
  *   new dishes online and Tonight need a model, so the panel offers none
  *   of them here.
  * - **The plan:** "Dinner 1" … in the picker's order, each scaled from its
- *   yield to the people by the one rule (`servingsScale`; pieces made
+ *   yield to the people by the one rule (`servingsScale`; counted pieces made
  *   whole), with the servings as its note — as the plan intent writes.
  * - **The transcript is the plan intent's shape** (`runner.ts`): the ask,
  *   one assistant message with the held call, its result, the answer;
@@ -40,7 +40,7 @@ import {
   type SuggestKindReport,
 } from "recipe-website-common/util/suggestPicker";
 import {
-  readsAsPieces,
+  countedPieces,
   yieldReading,
 } from "recipe-website-common/util/servings";
 import { servingsScale } from "recipe-website-common/util/servingsScale";
@@ -93,9 +93,17 @@ export function pickerKindLine(report: SuggestKindReport): string {
     : `${report.kind}: in none (the book has none to pick)`;
 }
 
-/** The plan's name: "5 dinners for 2", "1 dinner for 4". */
+/**
+ * The plan's name by the dinners it holds: "5 dinners for 2", "1 dinner
+ * for 4" (68s review: never a count the book couldn't fill).
+ */
 export function pickerPlanName(count: number, people: number): string {
   return `${count} dinner${count === 1 ? "" : "s"} for ${people}`;
+}
+
+/** "3 of 5: only 3 fit" — fewer dinners in the book than asked for. */
+export function pickerShortfall(picked: number, asked: number): string {
+  return `${picked} of ${asked}: only ${picked} fit.`;
 }
 
 /** The plan picked and held (`run.tool` holds the write). */
@@ -131,9 +139,9 @@ async function pickAndHold(
     );
     const reading = yieldReading(recipe?.recipeYield);
     const written = reading ? undefined : cleanText(recipe?.recipeYield, 40);
-    /* 68s (f03): the one scale rule — pieces or a whole item made whole. */
+    /* 68s (f03): the one scale rule — counted pieces made whole. */
     const scale = servingsScale(built.people, reading?.count, {
-      pieces: readsAsPieces(reading),
+      pieces: countedPieces(reading),
     });
     const why = pick.why.join(" · ");
     items.push({
@@ -150,7 +158,7 @@ async function pickAndHold(
       ...(scale ? { scale } : {}),
     });
   }
-  const name = pickerPlanName(built.count, built.people);
+  const name = pickerPlanName(items.length, built.people);
   const outcome: PlanOutcome = {
     kind: "plan",
     name,
@@ -175,10 +183,15 @@ async function pickAndHold(
     proposed: false,
   };
   const kinds = result.kinds.map(pickerKindLine);
-  const asked =
-    kinds.length > 0
-      ? ["", `**You asked for:** ${kinds.join("; ")}.`].join("\n")
-      : "";
+  /* Each its own paragraph after the answer. */
+  const asked = [
+    ...(items.length > 0 && items.length < built.count
+      ? [pickerShortfall(items.length, built.count)]
+      : []),
+    ...(kinds.length > 0 ? [`**You asked for:** ${kinds.join("; ")}.`] : []),
+  ]
+    .map((line) => `\n\n${line}`)
+    .join("");
   if (items.length === 0) {
     return { text: `${PICKER_LEAD}\n\n${PICKER_NOTHING}${asked}`, outcome };
   }

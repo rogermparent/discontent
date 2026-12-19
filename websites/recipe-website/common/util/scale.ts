@@ -37,6 +37,8 @@ const GLYPHS: Record<string, string> = {
   "1/4": "¼",
   "3/4": "¾",
   "1/8": "⅛",
+  /* 68s: the scale rule writes 1/6 too ("0.17×" otherwise). */
+  "1/6": "⅙",
 };
 
 /**

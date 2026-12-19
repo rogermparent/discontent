@@ -492,7 +492,7 @@ export function resolveDish(
 export {
   PAN_SERVINGS,
   WHOLE_SERVINGS,
-  readsAsPieces,
+  countedPieces,
   yieldCount,
   yieldReading,
   type YieldReading,

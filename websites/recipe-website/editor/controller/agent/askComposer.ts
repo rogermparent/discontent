@@ -255,6 +255,13 @@ export function pickerTakes(
 }
 
 /** The no-model panel's one muted line, and a picker run's answer's first. */
+/**
+ * 68s review (L2): a picker run is no conversation — nothing to follow up
+ * or pick up, and no model to inherit.
+ */
+export const PICKER_FOLLOW_UP =
+  "This plan was picked without a model; ask again.";
+
 export const PICKER_LEAD =
   "No model is set up, so these are picked from your recipes' tags, times and ingredients.";
 

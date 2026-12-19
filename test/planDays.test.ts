@@ -1803,3 +1803,52 @@ describe("the pool's page label (65c)", () => {
     ).toBe(true);
   });
 });
+
+describe("68s: a pool dish's counted pieces", () => {
+  const tables = {
+    grams: gramsTableOf([]),
+    nutrition: nutritionTableOfBank({ entries: [] } as never),
+  };
+  const dish = (recipe: Record<string, unknown>, keep = false) =>
+    planPoolDish(
+      "dish",
+      {
+        name: "A Dish",
+        date: 1,
+        tags: ["main"],
+        ingredients: [{ ingredient: "200 g eggs" }],
+        ...recipe,
+      } as never,
+      tables,
+      { desserts: true, keep },
+    );
+
+  it("is set for a yield of counted pieces", () => {
+    expect(dish({ tags: ["dessert"], recipeYield: "36 cookies" })?.pieces).toBe(
+      true,
+    );
+    expect(dish({ recipeYield: "24 egg rolls" })?.pieces).toBe(true);
+    expect(dish({ recipeYield: "4 dozen" })?.pieces).toBe(true);
+  });
+
+  it("is not set for servings, a whole item, a guessed count or a drink", () => {
+    for (const recipeYield of [
+      "Serves 12",
+      "8 slices",
+      "1 9x13-inch pan",
+      "One 9-inch pie",
+      "1 loaf",
+      "Makes 1 batch",
+    ]) {
+      expect(dish({ recipeYield })?.pieces, recipeYield).toBeUndefined();
+    }
+    /* No yield: the count is a guess. */
+    const guessed = dish({});
+    expect(guessed?.servingsEstimate).toBe(true);
+    expect(guessed?.pieces).toBeUndefined();
+    /* A drink counts drinks, not pieces. */
+    const drink = dish({ tags: ["drink"], recipeYield: "4 drinks" }, true);
+    expect(drink).toBeDefined();
+    expect(drink?.pieces).toBeUndefined();
+  });
+});

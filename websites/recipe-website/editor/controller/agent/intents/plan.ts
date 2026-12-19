@@ -23,7 +23,7 @@
  *    that is a course in general ("a simple side", `courseRequest`) is a
  *    course here, never a name to resolve (51b real run miss 9).
  * 6. **Scale** from the servings over the recipe's yield (`servingsScale`,
- *    68s's one rule: a yield of pieces or a whole item is never under 1×).
+ *    68s's one rule: a yield of counted pieces is never under 1×).
  *    The servings are read from the ask's words over the model's (53a,
  *    Da1, `planServings`): a "for N" ("the pernil for 6") is the whole
  *    plan's, so every dish scales to it; "N servings of <a dish>" ("2
@@ -63,7 +63,7 @@ import {
   askedCount,
   boundedCount,
   cleanText,
-  readsAsPieces,
+  countedPieces,
   resolveDish,
   yieldReading,
   type NamedRecipe,
@@ -1043,9 +1043,9 @@ export async function buildPlan(
       const written = cleanText(recipe?.recipeYield, 40);
       if (written) item.yieldText = written;
     }
-    /* 68s (f03): a yield of pieces or a whole item is made whole. */
+    /* 68s (f03): a yield of counted pieces is made whole. */
     const scale = servingsScale(item.servings, yields, {
-      pieces: readsAsPieces(reading),
+      pieces: countedPieces(reading),
     });
     if (scale) item.scale = scale;
   }

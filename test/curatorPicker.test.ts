@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
 import {
+  PICKER_FOLLOW_UP,
   PICKER_LEAD,
   composeAsk,
   pickerTakes,
@@ -30,6 +31,7 @@ import {
   PICKER_MODEL,
   pickerKindLine,
   pickerPlanName,
+  pickerShortfall,
 } from "../websites/recipe-website/editor/controller/agent/pickerRun";
 import { applyReview } from "../websites/recipe-website/editor/controller/agent/review";
 import { startAgentRun } from "../websites/recipe-website/editor/controller/agent/runs";
@@ -82,7 +84,10 @@ afterEach(async () => {
   await rm(contentDirectory, { recursive: true, force: true });
 });
 
-/** Three dinners (two of them fish), a dessert and a cookie that is no dinner. */
+/**
+ * Six dinners (two of them fish; the same egg rolls as counted pieces and as
+ * servings; a lasagna as a whole pan) and a dessert that is no dinner.
+ */
 async function seed() {
   for (const term of [
     { label: "Course" },
@@ -114,12 +119,28 @@ async function seed() {
       totalTime: 60,
     },
     {
-      /* Pieces: never cut under one batch (f03's floor). */
-      name: "Pork Dumplings",
-      slug: "pork-dumplings",
+      /* Counted pieces: never cut under one batch (f03's floor). */
+      name: "Egg Rolls",
+      slug: "egg-rolls",
       tags: ["main", "pork"],
-      recipeYield: "24 dumplings",
+      recipeYield: "24 egg rolls",
       totalTime: 70,
+    },
+    {
+      /* The same dish written as servings: it cuts. */
+      name: "Baked Egg Rolls",
+      slug: "baked-egg-rolls",
+      tags: ["main", "pork"],
+      recipeYield: "Serves 12",
+      totalTime: 50,
+    },
+    {
+      /* A whole pan (an estimate of 12): it cuts too (68s review). */
+      name: "Lasagna",
+      slug: "lasagna",
+      tags: ["main"],
+      recipeYield: "1 9x13-inch pan",
+      totalTime: 90,
     },
     {
       name: "Sugar Cookies",
@@ -163,7 +184,7 @@ describe("no model: the curator builder's picker (68s, f02)", () => {
   it("holds a week of dinners as one group_create, writing nothing", async () => {
     await seed();
     const { started, meta, result, records, held } = await pick(
-      week({ count: 4, people: 2 }),
+      week({ count: 6, people: 2 }),
     );
     expect(started.intent).toEqual({ id: "plan", by: "asked" });
     expect(meta).toMatchObject({ kind: "agent", status: "done" });
@@ -174,7 +195,7 @@ describe("no model: the curator builder's picker (68s, f02)", () => {
       turns: 0,
       hold: true,
       intent: { id: "plan", by: "asked" },
-      outcome: { kind: "plan", name: "4 dinners for 2", proposed: true },
+      outcome: { kind: "plan", name: "6 dinners for 2", proposed: true },
     });
     expect(result.usage.inputTokens).toBe(0);
     expect(result.text.startsWith(PICKER_LEAD)).toBe(true);
@@ -204,15 +225,17 @@ describe("no model: the curator builder's picker (68s, f02)", () => {
       }
     ).group;
     expect(group).toMatchObject({
-      name: "4 dinners for 2",
-      slug: "4-dinners-for-2",
+      name: "6 dinners for 2",
+      slug: "6-dinners-for-2",
       kind: "meal-plan",
     });
-    /* Four dinners, never the dessert, labelled in order. */
+    /* Six dinners, never the dessert, labelled in order. */
     expect(group.items.map((item) => item.recipe).sort()).toEqual([
+      "baked-egg-rolls",
       "black-bean-chili",
+      "egg-rolls",
+      "lasagna",
       "lemon-salmon",
-      "pork-dumplings",
       "shrimp-tacos",
     ]);
     expect(group.items.map((item) => item.label)).toEqual([
@@ -220,15 +243,20 @@ describe("no model: the curator builder's picker (68s, f02)", () => {
       "Dinner 2",
       "Dinner 3",
       "Dinner 4",
+      "Dinner 5",
+      "Dinner 6",
     ]);
     const scaleOf = (slug: string) =>
       group.items.find((item) => item.recipe === slug)?.scale;
-    /* The one rule (f03): 2 of 4 → ½, 2 of 2 → as written, 2 of 8 → ¼,
-     * 24 dumplings for 2 → one batch (pieces never under 1×). */
+    /* The one rule (f03): 2 of 4 → ½, 2 of 2 → as written, 2 of 8 → ¼;
+     * 24 egg rolls for 2 → one batch (counted pieces never under 1×), the
+     * same dish "Serves 12" → ⅙, and a 9x13 pan (about 12) → ⅙. */
     expect(scaleOf("lemon-salmon")).toBe("1/2");
     expect(scaleOf("shrimp-tacos")).toBeUndefined();
     expect(scaleOf("black-bean-chili")).toBe("1/4");
-    expect(scaleOf("pork-dumplings")).toBeUndefined();
+    expect(scaleOf("egg-rolls")).toBeUndefined();
+    expect(scaleOf("baked-egg-rolls")).toBe("1/6");
+    expect(scaleOf("lasagna")).toBe("1/6");
     expect(group.items.every((item) => item.note === "2 servings")).toBe(true);
 
     /* Held: no plan until the review applies it. */
@@ -239,9 +267,42 @@ describe("no model: the curator builder's picker (68s, f02)", () => {
       { ctx, dir },
     );
     expect(review.calls[0]).toMatchObject({ state: "applied" });
-    const saved = await getGroup(ctx, "4-dinners-for-2");
-    expect(saved.group.name).toBe("4 dinners for 2");
-    expect(saved.items).toHaveLength(4);
+    const saved = await getGroup(ctx, "6-dinners-for-2");
+    expect(saved.group.name).toBe("6 dinners for 2");
+    expect(saved.items).toHaveLength(6);
+    /* Nothing short: no shortfall line. */
+    expect(result.text).not.toMatch(/\d+ of \d+: only/);
+  });
+
+  it("names the plan by what it holds and says the shortfall", async () => {
+    await seed();
+    const { result, held } = await pick(week({ count: 7, people: 2 }));
+    expect(result.outcome).toMatchObject({ name: "6 dinners for 2" });
+    expect(
+      (held[0]!.input as { group: { name: string; items: unknown[] } }).group,
+    ).toMatchObject({ name: "6 dinners for 2" });
+    expect(result.text).toContain("6 of 7: only 6 fit.");
+  });
+
+  it("refuses a follow-up to a picker run, with a model or without", async () => {
+    await seed();
+    const { started } = await pick(week({ count: 2 }));
+    const followUp = { prompt: "and a soup", runId: started.job };
+    await expect(startAgentRun(ctx, followUp, { dir })).rejects.toThrow(
+      PICKER_FOLLOW_UP,
+    );
+    /* A model set up since: still no conversation to go on with, and no
+     * model inherited from it — nothing is asked. */
+    vi.stubEnv("RECIPE_LLM_URL", "http://model.test:11434");
+    vi.stubEnv("RECIPE_LLM_MODEL", "qwen3.5:9b");
+    expect(agentAvailable()).toBe(true);
+    await expect(startAgentRun(ctx, followUp, { dir })).rejects.toThrow(
+      PICKER_FOLLOW_UP,
+    );
+    await expect(
+      startAgentRun(ctx, { ...followUp, intent: "plan" }, { dir }),
+    ).rejects.toThrow(PICKER_FOLLOW_UP);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("holds a kind's quota and says how it went", async () => {
@@ -326,6 +387,7 @@ describe("no model: the curator builder's picker (68s, f02)", () => {
   it("names its plan and its kinds plainly", () => {
     expect(pickerPlanName(1, 4)).toBe("1 dinner for 4");
     expect(pickerPlanName(5, 2)).toBe("5 dinners for 2");
+    expect(pickerShortfall(3, 5)).toBe("3 of 5: only 3 fit.");
     expect(
       pickerKindLine({
         kind: "fish twice",

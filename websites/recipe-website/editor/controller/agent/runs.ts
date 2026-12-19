@@ -39,6 +39,7 @@ import { corpusOf, resolvedDirectory, startSpec } from "../jobs/kinds";
 import { jobsDirectory } from "../jobs/location";
 import {
   LIVE_STATUSES,
+  findJob,
   listJobs,
   settleOrphanedJob,
   type JobMeta,
@@ -74,6 +75,7 @@ import {
   checkBuilt,
   composeAsk,
   intentFor,
+  PICKER_FOLLOW_UP,
   pickerTakes,
   type AskSpec,
 } from "./askComposer";
@@ -229,6 +231,8 @@ async function continuable(
       `Job ${meta.id} is a ${meta.kind} job, not an agent run: only an agent run can be continued.`,
     );
   }
+  /* 68s review (L2): a picker run is no conversation to go on with. */
+  if (isPickerRun(meta)) throw new UsageError(PICKER_FOLLOW_UP);
   if (await stillLive(dir, meta)) {
     throw withJob(
       new JobLiveError(
@@ -289,6 +293,14 @@ export async function claudePlanSearch(
   return api === "anthropic" && (await readClaudeSearch());
 }
 
+/** 68s: a run the no-AI picker made (`pickerRun.ts`). */
+export function isPickerRun(meta: JobMeta): boolean {
+  return (
+    meta.kind === "agent" &&
+    (meta.spec as { picker?: unknown } | undefined)?.picker === true
+  );
+}
+
 /**
  * 68s (Roger's f02): with no model set up, the Build it panel's week of
  * dinners runs through the no-AI picker (`pickerRun.ts`): a new ask, held,
@@ -307,6 +319,13 @@ export async function startPickerRun(
     background?: (done: Promise<unknown>) => void;
   } = {},
 ): Promise<AgentStartResult & { done: Promise<unknown> }> {
+  /* 68s review (L2): a follow-up to a picker run says so plainly. */
+  if (input.runId !== undefined) {
+    const earlier = await findJob(dir, input.runId).catch(() => undefined);
+    if (earlier && isPickerRun(earlier)) {
+      throw new UsageError(PICKER_FOLLOW_UP);
+    }
+  }
   const built = input.built === undefined ? undefined : checkBuilt(input.built);
   if (
     !pickerTakes(built) ||

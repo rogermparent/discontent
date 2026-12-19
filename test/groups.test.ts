@@ -1213,6 +1213,8 @@ describe("formatScale", () => {
     expect(label("2 1/3")).toBe("2⅓×");
     expect(label("6/5")).toBe("1.2×");
     expect(label("1/7")).toBe("0.14×");
+    /* 68s: the scale rule writes sixths. */
+    expect(label("1/6")).toBe("⅙×");
   });
 
   it("shows the fraction of a valid scale too small for two places", () => {

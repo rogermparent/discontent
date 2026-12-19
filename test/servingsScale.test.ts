@@ -5,7 +5,7 @@ import {
   servingsScale,
 } from "recipe-website-common/util/servingsScale";
 import {
-  readsAsPieces,
+  countedPieces,
   yieldReading,
 } from "recipe-website-common/util/servings";
 import { suggestExtra } from "recipe-website-common/util/suggestExtra";
@@ -14,8 +14,9 @@ import { parseScale } from "recipe-website-common/util/scale";
 /*
  * 68s (Roger's f03): one "servings → a plan item's scale" rule, shared by
  * the curator's plans and the export's Suggestions. The curator's steps
- * (51b) plus Suggestions' piece floor (67b): a yield of pieces or a whole
- * item is never scaled under 1×.
+ * (51b) plus Suggestions' piece floor (67b), narrowed in 68s's review: a
+ * yield of counted pieces ("36 cookies") is never scaled under 1×; a whole
+ * item (a pie, a pan, a loaf, a batch) cuts, so it scales down.
  */
 
 describe("68s: servingsScale, the one scale rule", () => {
@@ -36,7 +37,7 @@ describe("68s: servingsScale, the one scale rule", () => {
     [1, 6, false, "1/6"],
     [2, 5, false, "1/3"],
     [1, 48, false, "1/8"],
-    /* … and never for pieces or a whole item: made whole. */
+    /* … and never for counted pieces: made whole. */
     [2, 4, true, undefined],
     [6, 48, true, undefined],
     [2, 36, true, undefined],
@@ -89,8 +90,9 @@ describe("68s: servingsScale, the one scale rule", () => {
   });
 });
 
-describe("68s: one reading of pieces (yieldReading)", () => {
-  /* [the yield as written, its count, read as pieces or a whole item?]. */
+describe("68s: one reading of counted pieces (yieldReading)", () => {
+  /* [the yield as written, its count, read as counted pieces?]. "8 slices"
+   * and "24 pieces" read as servings; a whole item is an estimate. */
   const YIELDS: [string, number | undefined, boolean][] = [
     ["8 servings", 8, false],
     ["Serves 4", 4, false],
@@ -99,16 +101,25 @@ describe("68s: one reading of pieces (yieldReading)", () => {
     ["36 cookies", 36, true],
     ["4 dozen cookies", 48, true],
     ["24 bars", 24, true],
-    ["One 9-inch pie", 8, true],
-    ["2 loaves", 20, true],
-    ["1 9x13-inch pan", 12, true],
+    ["24 egg rolls", 24, true],
+    ["12 cakes", 12, true],
+    ["8 slices", 8, false],
+    ["24 pieces", 24, false],
+    ["One 9-inch pie", 8, false],
+    ["2 loaves", 20, false],
+    ["1 9x13-inch pan", 12, false],
+    ["1 casserole", 8, false],
+    ["Makes 1 batch", 8, false],
+    ["1 quiche", 6, false],
+    /* Not read at all (68s review: no noun added for it). */
+    ["24 dumplings", undefined, false],
     ["1 big pot", undefined, false],
   ];
 
   it.each(YIELDS)("%s reads as %s (pieces: %s)", (text, count, pieces) => {
     const reading = yieldReading(text);
     expect(reading?.count).toBe(count);
-    expect(readsAsPieces(reading)).toBe(pieces);
+    expect(countedPieces(reading)).toBe(pieces);
   });
 
   it("the export's baked pieces (67b) is the curator's reading", () => {
@@ -125,14 +136,28 @@ describe("68s: one reading of pieces (yieldReading)", () => {
     }
   });
 
-  it("people for a batch of cookies: as written, then whole batches up", () => {
+  it("a batch of cookies: as written up to one batch, then by quarters", () => {
     const reading = yieldReading("36 cookies");
     const scale = (people: number) =>
       servingsScale(people, reading?.count, {
-        pieces: readsAsPieces(reading),
+        pieces: countedPieces(reading),
       });
     expect(scale(2)).toBeUndefined();
     expect(scale(36)).toBeUndefined();
     expect(scale(72)).toBe("2");
+    expect(scale(80)).toBe("2.25");
+  });
+
+  it("a whole item cuts: a 9x13 lasagna for 4 is a third, a pie for 2 a quarter", () => {
+    const scale = (people: number, text: string) => {
+      const reading = yieldReading(text);
+      return servingsScale(people, reading?.count, {
+        pieces: countedPieces(reading),
+      });
+    };
+    expect(scale(4, "1 9x13-inch pan")).toBe("1/3");
+    expect(scale(2, "One 9-inch pie")).toBe("1/4");
+    expect(scale(4, "Makes 1 batch")).toBe("1/2");
+    expect(scale(12, "1 9x13-inch pan")).toBeUndefined();
   });
 });

@@ -225,14 +225,18 @@ export function yieldReading(
 }
 
 /**
- * Whether a yield was read as counted pieces or a whole item ("36
- * cookies", "4 dozen", "one 9-inch pie", "a 9x13 pan") rather than
- * servings: `yieldReading` says how it read it (`how`) only then. The
- * scale rule never takes these under one (`servingsScale`'s `pieces`, 68s);
- * the export's baked `SuggestExtra.pieces` is this same reading.
+ * Whether a yield was read as **counted pieces** ("36 cookies", "24 egg
+ * rolls", "4 dozen", "12 cupcakes"): `yieldReading` says how it read it
+ * (`how`) and the count is the yield's own, not an estimate. A whole item
+ * ("one 9-inch pie", "a 9x13 pan", "1 loaf", "Makes 1 batch") is an
+ * estimate, so not this: it cuts, and scales down like servings. "8
+ * slices" and "24 pieces" read as servings, so not this either. The scale
+ * rule never takes counted pieces under one batch (`servingsScale`'s
+ * `pieces`, 68s); the export's baked `SuggestExtra.pieces` is this same
+ * reading.
  */
-export function readsAsPieces(reading: YieldReading | undefined): boolean {
-  return reading?.how !== undefined;
+export function countedPieces(reading: YieldReading | undefined): boolean {
+  return reading?.how !== undefined && !reading.estimate;
 }
 
 /** A yield's count of servings (`yieldReading`'s `count`). */

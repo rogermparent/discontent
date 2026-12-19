@@ -8,11 +8,15 @@
  * - **Under one**, the nearest of 1/8, 1/6, 1/4, 1/3, 1/2, 2/3, 3/4 (the
  *   fractions the group page and a recipe's `?scale=` read).
  * - **From one**, the nearest quarter ("1.25", "1.5", "2"), at most 10.
- * - **Pieces are made whole** (67b's floor): a yield read as counted pieces
- *   or a whole item ("36 cookies", "one 9-inch pie": `readsAsPieces`) is
- *   never scaled under one — a batch of cookies is made whole.
+ * - **Counted pieces are made whole** (67b's floor, narrowed in 68s
+ *   review): a yield read as counted pieces ("36 cookies", "24 egg rolls",
+ *   "4 dozen": `countedPieces`) is never scaled under one — a batch of
+ *   cookies is made whole. A whole item ("one 9-inch pie", "a 9x13 pan",
+ *   "1 loaf", "Makes 1 batch") cuts, so it scales down like servings; "8
+ *   slices" and "24 pieces" read as servings.
  *
- * `undefined` too when either number is missing or not sane. Pure, and
+ * `undefined` too when either number is missing, not finite, or not over
+ * zero. Pure, and
  * safe in the browser.
  */
 
@@ -32,8 +36,8 @@ export const SERVINGS_SCALE_MAX = 10;
 
 /**
  * A group item's `scale` for `servings` of a recipe that yields
- * `yieldServings` (see above). `pieces`: the yield was read as pieces or a
- * whole item (`readsAsPieces(yieldReading(…))`), so it is never under one.
+ * `yieldServings` (see above). `pieces`: the yield was read as counted
+ * pieces (`countedPieces(yieldReading(…))`), so it is never under one.
  */
 export function servingsScale(
   servings: number | undefined,
