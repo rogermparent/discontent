@@ -23,3 +23,12 @@ nextjs-portal {
 [data-testid="links-need-you-chip"] {
   display: none !important;
 }
+
+/*
+ * 69x: Settings' build stamp is the commit and build time — different on
+ * every build, and long enough to wrap, which moves the nav under it. It is
+ * checked as text (`build-stamp`), not as pixels.
+ */
+[data-testid="build-stamp"] {
+  display: none !important;
+}

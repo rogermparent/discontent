@@ -206,7 +206,7 @@ Editor typecheck and export `tsc --noEmit`: pass. vitest, 12 files and 154 tests
 
 ### PR #70 — dark by default (d03)
 
-- `export/src/pwa/exportTheme.ts` (new): with no theme, or no mode baked in, the export is **dark**. A mode the owner saved still wins, and a reader's own toggle wins over that. The layout passes `defaultMode` to `AppLayout`, so next-themes' inline script sets `class="dark"` before first paint: no light flash. The manifest `theme_color` / `background_color` and the `theme-color` meta follow `exportTheme`, and "System" reads as dark in the manifest, as PR #42 makes the editor's. The service worker's last-resort offline HTML is dark.
+- `export/src/pwa/exportTheme.ts` (new): with no theme, or no mode baked in, the export is **dark**. A mode the owner saved still wins, and a reader's own toggle wins over that. The layout passes `defaultMode` to `AppLayout`, so next-themes' inline script sets `class="dark"` before first paint: no light flash. The manifest `theme_color` / `background_color` and the `theme-color` meta follow `exportTheme`, and "System" reads as dark in the manifest. The editor does the same since 69x, which took it from closed PR #42. The service worker's last-resort offline HTML is dark.
 - Review fixes: the shared theme editor treats a preset as a look (applying a built-in or saved preset keeps the mode already set; with nothing saved the editor starts with no mode, so a first Save bakes none, and the toggle shows nothing pressed with a note "Not set: the editor follows the device, and the read-only site starts dark."); `ThemeColorSync.tsx` sets the `theme-color` meta to the light or dark masthead colour on each mode change and navigation; the worker's fallback page follows a baked Light (System: dark plus a light media query), the layout passing the baked mode to `<ServiceWorker mode>`.
 - Gates: vitest `exportPwa` + `pwaManifest` 38/38, typechecks pass, the export suite in Docker 15/15, CI green.
 
@@ -283,7 +283,7 @@ On a confirm page, not here. One line each; the answers will be the next epic's.
 - f06 — what counts as a dinner, and what "a few dishes" excludes (the dinner rule above).
 - f07 — T1 measured: under a busy `/search` page a waiting worker takes over at Chromium's 5-minute cap. Fine as it is?
 - f08 — applying a saved theme preset keeps the current mode, not the mode it was saved with.
-- f09 — with no saved theme the Appearance mode toggle shows nothing pressed ("Not set: …") until the owner picks one. (An owner-saved System theme stays System on the export, as #42 does for the editor; #42 was still open when this was written.)
+- f09 — with no saved theme the Appearance mode toggle shows nothing pressed ("Not set: …") until the owner picks one. (An owner-saved System theme stays System on the export. The editor does the same since 69x, which took the rule from closed PR #42.)
 - f10 — a line match for a nice wish weighs half a tag or name match (0.3 against 0.6).
 
 **67r**

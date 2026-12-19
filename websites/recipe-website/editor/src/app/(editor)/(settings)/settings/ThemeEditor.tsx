@@ -21,9 +21,12 @@ import { updateSettings, savePreset, deletePreset } from "./actions";
 export function ThemeEditor({
   theme,
   presets,
+  unsetModeNote,
 }: {
   theme?: Theme;
   presets?: NamedPreset[];
+  /** 69x: what a theme with no mode does here (`unsetModeNote` in the page). */
+  unsetModeNote: string;
 }) {
   return (
     <SharedThemeEditor
@@ -33,7 +36,7 @@ export function ThemeEditor({
       updateSettings={updateSettings}
       savePreset={savePreset}
       deletePreset={deletePreset}
-      unsetModeNote="Not set: the editor follows the device, and the read-only site starts dark."
+      unsetModeNote={unsetModeNote}
     />
   );
 }

@@ -15,6 +15,7 @@ import {
   fromElsewhere,
   requestShoppingSync,
   bindShoppingSession,
+  pageJournal,
   shoppingStore,
 } from "../../util/shoppingOfflineDb";
 import {
@@ -420,6 +421,8 @@ export function useShoppingList({
         onChange: setSync,
         backgroundSync: () => void requestShoppingSync(),
         announce: announceShoppingChange,
+        /* 69x: each change in `localStorage` before IndexedDB has it. */
+        journal: pageJournal(),
       }),
   );
   const label = useCallback((id: string) => {

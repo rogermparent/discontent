@@ -36,6 +36,7 @@ The research also found two things that do not work on Chrome for Android: the 6
 | 69c   | #81 | `agent/69c-saved-offline`    | ✅     | 64c: saved recipes offline.                                                                                   |
 | 69d   | #80 | `agent/69d-shopping-offline` | ✅     | 64d: the shopping list offline, with an outbox that syncs back.                                               |
 | close | —   | `claude/69-close`            | ✅     | This doc, `agent-epic-64.md`'s marks, and CLAUDE.md.                                                          |
+| 69x   | —   | `claude/69x-from-42`         | 🟡     | What was useful in closed PR #42: the editor dark by default, a build stamp in Settings, an outbox journal.   |
 
 69b went first; 69n, 69c and 69d then merged in the order shown, each taking the others' `sw.js` and `layout.tsx` changes. Each phase had read-only review rounds. CI was the gate; no visual baseline moved.
 
@@ -71,6 +72,26 @@ Full section: `agent-epic-64.md`, "64d".
 - **Decisions:** Dd1 D6 means the main list; Dd2 ticks, unticks and needs expire after a week, adds and removals never; Dd3 "removed since" is read from git, at most 90 days back; Dd4 Tidy, switches and the walkthrough are disabled offline, not queued.
 - **Review (two rounds):** round 1 bound the outbox to one account (`owner` and `session`, an `X-Shopping-Owner` header the server checks), added a week for every tick, one sender under a Web Lock, a refused POST refusing only the adds, retry rules and a sign-out dialog that handles a 401. Round 2 seeded the memory fallback, made the hide-send skip a held lock and stopped opening the database on every page load.
 
+## 69x — Taken from PR #42
+
+Roger on w07: "Close it and take anything useful". PR #42 (`claude/shopping-offline`, head `82bc3bc8`, closed unmerged) was an earlier build of 64b and 64d. Epic 69 rebuilt both on main, and a comparison found four things in #42 that main lacked. 69x builds them on main's code:
+
+- **Dark by default (Roger's Dd-R2, 2026-12-16).** `editor/src/pwa/editorTheme.ts` (`editorDefaultMode`, `editorTheme`) mirrors the export's 67b `exportTheme.ts`: with no saved theme, or a theme saved with no mode, the editor is dark. That covers first paint (`AppLayout`'s `defaultMode`), the `theme-color` meta (one dark colour), the manifest's `theme_color` / `background_color` (so the splash and title bar), and the offline page, which uses the same layout. A System theme makes the manifest dark (`appColors`). A saved Light, Dark or System still wins, and the reader's own toggle wins over that. Settings › Appearance keeps 67b's "Not set" (nothing pressed) and now says "the editor and the read-only site start dark". `RECIPE_DEFAULT_COLOR_MODE` (`light` | `dark` | `system`) overrides the default. The Playwright servers set `system`, so the light-scheme baselines are unchanged.
+- **A build stamp in Settings (Db-R3).** The Settings nav shows `Build <BUILD_STAMP>` under the role line (`data-testid="build-stamp"`). Screenshots hide it (`playwright/support/screenshot.css`), because it differs on every build.
+- **A WebAPK trap** in `agent-epic-64.md` (64a's traps): manifest colours reach an installed app up to a day late, and `id` never changes.
+- **The outbox journal** (#42's `a4b3f99e` idea; `common/util/shoppingOfflineDb.ts`). Each change the person makes is written to `localStorage` synchronously, before IndexedDB has it. Each change has its own key, `recipe-shopping-journal:<name>`, so two tabs never overwrite each other's entries. An entry is removed once IndexedDB has its change. Whatever a page that went away left is replayed at the next load (`replayJournal`): by `/shopping`'s `attach()`, by the registrar's `bindKeptShoppingSession` on any page (which then tells open tabs), and before the sign-out count. So a tick made offline and swiped away a moment later is not lost. What holds:
+  - **At most once into the outbox, while IndexedDB works.** The write that applies an entry, the page's own or a replay, records the entry's name in `meta.journalApplied` in the same transaction. Any later write or replay of that name skips it, even if the page was killed between that commit and removing the key. The journal is read inside that transaction, and every replay skips the entries this page is still writing. So no change is applied twice, and none comes back after it was sent.
+  - **Where IndexedDB fails** (the in-memory store): an entry stays in the journal. A page that sends (`/shopping`) applies it in memory and sends it. A later load whose IndexedDB works applies it once more and may send it again, so a change made on another device in between can be overwritten. The registrar and sign-out never replay into memory.
+  - **Each entry names its owner.** Binding to an account drops every other account's entries, which are never replayed or sent. A replay goes only into a store bound to the entry's owner. With no owner, a replay does nothing, and a page with no owner journals nothing.
+  - **Sign-out** binds and replays the signing-out account's entries before counting what waits, and clears the journal with the outbox. With no database and none of that account's entries, it clears the journal without making a database.
+  - **A cold load** with no journal still opens no database (`search-cold-load.spec.ts`).
+  - **Limits.** A malformed entry is dropped when read, and each entry is applied in its own try. Past 500 entries or 256 KB, or where storage refuses, a change is not journalled and goes to IndexedDB alone, as before 69x.
+  - Tests: `test/shoppingOfflineStores.test.ts` (fake-indexeddb) and `test/pwaManifest.test.ts`.
+- **The status bar follows the reader (review M1).** The editor's layout mounts the export's `ThemeColorSync`. Once the page hydrates, every `theme-color` meta takes the colour of the mode the page shows, so a reader who picks Light in a dark-by-default editor gets a light status bar. `pwa-manifest.spec` checks the served HTML for both media queries, then the hydrated page following the colour scheme.
+- **Trap: a reused local dev server needs `RECIPE_DEFAULT_COLOR_MODE=system`.** Playwright sets it only for servers it starts. A `next dev` or `next start` you started yourself (`reuseExistingServer`) renders dark by default, and every light-scheme baseline fails.
+
+**Not taken: #42's "newer change wins" (Dd-R1).** That design keeps a change time per item on the server, and replay skips an op older than the item's change. On the 69 confirm page Roger OK'd d04, "last change to reach the server wins", and Dd-R1 is being asked separately. If he switches, #42's branch `claude/shopping-offline` (`82bc3bc8`) is the reference build: its `shopping.ts` change times, its `shopping.test.ts` newer-wins cases and its `agent-epic-64.md` "Dd2" clock-skew note. Also not taken: #42's own worker, outbox and tick store, which main replaced in 69b and 69d.
+
 ## Traps
 
 The full lists are in `agent-epic-64.md`. The ones to remember:
@@ -87,6 +108,7 @@ The full lists are in `agent-epic-64.md`. The ones to remember:
 - **Photos now pass through the worker** (network first, the kept one on failure), and a deploy refetches every saved page, up to 100 renders on the Pi over a few loads.
 - **Background Sync is Chrome's.** Safari and Firefox replay only while a page is open. "Saved copy from" needs `resultingClientId`, which Safari and Firefox lack.
 - **Push needs the internet** (FCM, Mozilla's service). An offline editor sends nothing and does not retry a timer. An import from the CLI or MCP server in its own process sends no alert.
+- **The editor is dark by default (69x).** A dev server you start yourself and Playwright reuses needs `RECIPE_DEFAULT_COLOR_MODE=system`, or the light baselines fail.
 - **The 67b takeover timing (T1) applies:** the update test runs under `/bookmarks`, never `/search`.
 
 ## Roger's steps for push (n06)
@@ -105,6 +127,7 @@ Ids only, with a gist. The full questions go on the confirm page; the wording is
 - **69b:** w01 shortcut order (Shopping list, Curator, Import; Android shows 3). w02 a kept page only when the fetch fails, not on a 5xx or after N seconds. w03 only an owner's pages kept; sign-in and guest pages purge. w04 offline `/search` and `/login` show the offline page. w05 limits of 60 pages and 600 static files. w06 `http://localhost:3000` never registers. w07 PR #42 (`claude/shopping-offline`) overlaps; close it or keep it as a reference.
 - **69c:** c01 newest 100 saved recipes kept. c02 one photo size, 0.15–0.6 MB a recipe. c03 write controls inert offline, ⌘K without Ask. c04 `storage.persist()` asked once, never shown. c05 copies refreshed daily, per deploy and on visit.
 - **69d:** d01 only the main list survives an offline reload. d02 signing out sends held ticks. d03 a tick, untick or need older than a week is dropped and named. d04 last change to reach the server wins. d05 a late replay never restores a removed typed line. d06 `/api/version` probed on load, return and reconnect. d07 the sync chip's wording. d08 the sign-out dialog signs out by itself once sent; "Sign out anyway" deletes.
+- **69x:** x01 the editor now opens dark unless Light was saved (Dd-R2; System and Dark still win when saved, and the reader's toggle over that). OK?
 - **69n:** n01 a timer goes only to the device that started it. n02 a missed timer is sent up to 10 minutes late. n03 the form's own reads send nothing. n04 the curator alert counts everything waiting and replaces the last. n05 CLI and MCP imports send no alert. n06 the steps above.
 
 ## Still owed

@@ -600,7 +600,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   - the shopping list offline, an outbox of absolute changes that syncs back
     (69d, 64d);
   - push notifications: a kitchen timer that alerts from another app, import
-    and curator alerts; off unless VAPID keys are set (69n).
+    and curator alerts; off unless VAPID keys are set (69n);
+  - from closed PR #42: the editor dark by default, a build stamp in
+    Settings and each shopping change journalled to `localStorage` first
+    (69x).
 
   The traps, Roger's push steps, what's still owed and the confirm rows are
   in the doc.
