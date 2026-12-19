@@ -323,6 +323,11 @@ export interface PoolDish {
   coverage: number;
   /** Servings its recipe makes (for the scale). */
   servings: number;
+  /**
+   * 68s (f03): `servings` is its yield read as counted pieces or a whole
+   * item (`readsAsPieces`): its cook is never scaled under 1×.
+   */
+  pieces?: true;
   /** The component slugs its lines name or link. */
   uses?: string[];
   /**

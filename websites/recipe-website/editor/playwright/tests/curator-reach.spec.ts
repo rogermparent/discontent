@@ -14,9 +14,10 @@ import { expectMode, expectNoViolations } from "../support/a11y";
  * with it filled in (⌘K's hand-off, `curatorOffers`, `?prompt=`), and
  * "Waiting on you" stays as a link at the date line's end.
  *
- * The curator's rule stands: signed in, with a model set up (the page is a
- * 404 without one). A test model is on only so it is offered — no model is
- * asked anything: an ask is filled in, never started.
+ * The curator's rule stands: signed in, with a model set up (without one
+ * nothing links it; since 68s its page is the no-AI picker). A test model
+ * is on only so it is offered — no model is asked anything: an ask is
+ * filled in, never started.
  */
 
 const FIRST_VISIT = 30_000;
@@ -100,7 +101,7 @@ test.describe("The curator within reach (65f)", () => {
     await expect(mastheadCurator(page)).toHaveAttribute("aria-current", "page");
   });
 
-  test("no model, no link: the page would be a 404", async ({ page }) => {
+  test("no model, no link (the page is only the picker)", async ({ page }) => {
     await signedIn(page);
     await useModel(page, false);
     await page.goto("/");

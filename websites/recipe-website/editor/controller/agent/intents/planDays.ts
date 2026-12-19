@@ -98,9 +98,9 @@ import {
   boundedCount,
   cleanText,
   resolveDish,
-  servingsScale,
   type NamedRecipe,
 } from "./text";
+import { servingsScale } from "recipe-website-common/util/servingsScale";
 
 /* ------------------------------------------------------------------ */
 /* When                                                                 */
@@ -1281,11 +1281,15 @@ export function daysGroupItems(
 } {
   const scales = new Map<string, string>();
   for (const cook of plan.cooks) {
-    const servings = pool.get(cook.slug)?.servings;
+    const dish = pool.get(cook.slug);
+    const servings = dish?.servings;
     /* A batch breakfast or snack is made whole, never scaled down (De14):
      * a dozen muffins, not four. */
     if (cook.batch && servings && cook.portions <= servings) continue;
-    const scale = servingsScale(cook.portions, servings);
+    /* 68s (f03): so is a yield of pieces or a whole item, any meal. */
+    const scale = servingsScale(cook.portions, servings, {
+      pieces: dish?.pieces === true,
+    });
     if (scale) scales.set(cook.id, scale);
   }
   const cookDay = new Map(plan.cooks.map((cook) => [cook.id, cook]));

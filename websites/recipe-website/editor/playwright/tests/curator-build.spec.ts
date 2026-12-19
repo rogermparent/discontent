@@ -310,10 +310,13 @@ test.describe("The curator's Build it panel (66e)", () => {
     await expect(askBox(page)).toHaveValue("plan my week");
     await expect(panel(page)).toHaveAttribute("data-paused", "true");
 
-    /* Without a model, the curator — and so `/suggest` — is not there. */
+    /* Without a model (68s, f02), `/suggest` lands on the no-AI picker:
+     * the panel's week of dinners, with no ask box. */
     await useModel(page, false);
     const response = await page.goto("/suggest");
-    expect(response?.status()).toBe(404);
+    expect(response?.status()).toBe(200);
+    await expect(page.getByTestId("curator-picker")).toBeVisible();
+    await expect(askBox(page)).toHaveCount(0);
   });
 
   test("a kind opens the builder, and building fills the box", async ({

@@ -224,6 +224,17 @@ export function yieldReading(
   return undefined;
 }
 
+/**
+ * Whether a yield was read as counted pieces or a whole item ("36
+ * cookies", "4 dozen", "one 9-inch pie", "a 9x13 pan") rather than
+ * servings: `yieldReading` says how it read it (`how`) only then. The
+ * scale rule never takes these under one (`servingsScale`'s `pieces`, 68s);
+ * the export's baked `SuggestExtra.pieces` is this same reading.
+ */
+export function readsAsPieces(reading: YieldReading | undefined): boolean {
+  return reading?.how !== undefined;
+}
+
 /** A yield's count of servings (`yieldReading`'s `count`). */
 export function yieldCount(text: string | undefined): number | undefined {
   return yieldReading(text)?.count;

@@ -8,7 +8,7 @@ import {
   flattenMarkdown,
   recipeLinkSlugs,
 } from "../controller/buildIndexValue";
-import { yieldReading } from "./servings";
+import { readsAsPieces, yieldReading } from "./servings";
 import type { SuggestExtra, SuggestLine } from "./suggestSources";
 
 /** A recipe's step groups make alternatives (a `choice` on a group). */
@@ -27,7 +27,8 @@ export function suggestExtra(recipe: Recipe): SuggestExtra | undefined {
   const reading = yieldReading(recipe.recipeYield);
   if (reading?.count) {
     extra.servings = reading.count;
-    if (reading.how !== undefined || reading.estimate) extra.pieces = true;
+    /* 68s: the curator's reading (`estimate` is only ever a whole item's). */
+    if (readsAsPieces(reading)) extra.pieces = true;
   }
   (recipe.ingredients ?? []).forEach(({ ingredient, choice, fills }, at) => {
     const lost: Omit<SuggestLine, "text"> = {

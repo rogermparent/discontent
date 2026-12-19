@@ -1,4 +1,4 @@
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { auth, redirectToLogin } from "@/auth";
 import {
   PageMain,
@@ -47,9 +47,11 @@ function param(value: string | string[] | undefined): string | undefined {
 /**
  * `/curator` (epic 44, 44d): ask the editor's agent to find, fetch, import
  * and tag recipes — the same tools Claude Code's curator uses (E1), run as
- * an `agent` job (44c). Signed in only, like every editor page that writes;
- * and only with a model set up (43-Dq2's rule): without one it is a 404,
- * as the route refuses a run (Ec9).
+ * an `agent` job (44c). Signed in only, like every editor page that writes.
+ * With no model set up (68s, Roger's f02; a 404 before, 43-Dq2's rule)
+ * the Ask step is the Build it panel's week of dinners, picked by the
+ * no-AI picker and held as a plan run's plan is (`PickerAsk`,
+ * `pickerRun.ts`); runs, "Waiting on you" and History work as ever.
  *
  * `?run=<id>` opens a run (linkable; Back goes back), `?prompt=` fills the
  * ask without starting it — ⌘K's hand-off (Ed6), the home search bar's
@@ -81,7 +83,6 @@ export default async function CuratorPage({
     return redirectToLogin(withQuery("/curator", query));
   }
   const setup = curatorSetup();
-  if (!setup) notFound();
   const show = param(query.show);
   const run = param(query.run);
   const prompt = param(query.prompt) ?? param(query.ask);
@@ -106,15 +107,19 @@ export default async function CuratorPage({
   /* A handed ask of a kind the panel doesn't build (Organize, say) is
    * never put under Plan meals: its `?build=` is ignored. */
   const build =
-    handed && !BUILD_OPENS[handed] ? undefined : buildParam(param(query.build));
+    !setup || (handed && !BUILD_OPENS[handed])
+      ? undefined
+      : buildParam(param(query.build));
   return (
     <PageMain>
       <PageSection maxWidth="none" grow className="mx-auto max-w-6xl">
         <CuratorApp
-          setup={withCostRanges(setup, runs)}
+          {...(setup ? { setup: withCostRanges(setup, runs) } : {})}
           {...(run ? { run } : {})}
-          {...(prompt ? { prompt: prompt.slice(0, AGENT_PROMPT_MAX) } : {})}
-          {...(handed ? { promptIntent: handed } : {})}
+          {...(setup && prompt
+            ? { prompt: prompt.slice(0, AGENT_PROMPT_MAX) }
+            : {})}
+          {...(setup && handed ? { promptIntent: handed } : {})}
           {...(show === "waiting" || show === "review"
             ? { view: "waiting" as const }
             : {})}

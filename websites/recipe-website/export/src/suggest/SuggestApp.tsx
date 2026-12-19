@@ -16,19 +16,19 @@ import { browserListSummary } from "recipe-website-common/util/browserShoppingLi
 import { formatScale, parseScale } from "recipe-website-common/util/scale";
 import {
   newSeed,
-  peopleScale,
   readBook,
   readKinds,
   suggest,
   swapPick,
   SUGGEST_BOUNDS,
-  SUGGEST_KINDS,
   wishCount,
   type SuggestOptions,
   type SuggestResult,
   type SuggestWhat,
   type SuggestWish,
 } from "recipe-website-common/util/suggestPicker";
+import { SUGGEST_KINDS } from "recipe-website-common/util/suggestCore";
+import { servingsScale } from "recipe-website-common/util/servingsScale";
 import {
   SUGGEST_PLAN,
   suggestRecipeSource,
@@ -41,7 +41,13 @@ import {
   createBrowserList,
   useBrowserLists,
 } from "../shopping/actions";
-import { Check, Pill, Stepper, WishList, eyebrow } from "./controls";
+import {
+  Check,
+  Pill,
+  Stepper,
+  eyebrow,
+} from "recipe-website-common/components/SuggestControls";
+import { WishList } from "./controls";
 
 /** What the reader chose: kept in this browser with the set it made. */
 interface Choices {
@@ -399,7 +405,7 @@ function PickedSet({
             const extra = extras.data?.[pick.slug];
             const servings = extra?.servings;
             const scale = parseScale(
-              peopleScale(people, servings, extra?.pieces),
+              servingsScale(people, servings, { pieces: extra?.pieces }),
             );
             return (
               /* Keyed by place: a Swap keeps the row, and its button focus. */
@@ -619,10 +625,10 @@ function AddAll({
                     recipesFor(extras),
                     picks.map((pick) => ({
                       slug: pick.slug,
-                      scale: peopleScale(
+                      scale: servingsScale(
                         people,
                         extras[pick.slug]?.servings,
-                        extras[pick.slug]?.pieces,
+                        { pieces: extras[pick.slug]?.pieces },
                       ),
                     })),
                   ),

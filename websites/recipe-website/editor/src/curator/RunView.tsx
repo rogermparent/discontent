@@ -707,6 +707,12 @@ export function RunView({
   const runIntent: IntentChoice | undefined =
     conversation.start?.intent ?? result?.intent;
   const specIntent = (meta?.spec as { intent?: unknown } | undefined)?.intent;
+  /* 68s (f02): picked with no model — no model steps, no follow-up and no
+   * other kind of ask to try (each needs a model); Change and run again
+   * stays. */
+  const pickerRun =
+    conversation.start?.picker === true ||
+    (meta?.spec as { picker?: unknown } | undefined)?.picker === true;
   /* 62i: a pick-up asks its stopped run's ask again, as that run did: a
    * follow-up only when that one was (`follows`), so a first ask's plan
    * shows its steps and cards. */
@@ -750,13 +756,20 @@ export function RunView({
       : undefined;
   const steps = useMemo(
     () =>
-      plannedIntent && !linesRun
+      plannedIntent && !linesRun && !pickerRun
         ? planProgress(plannedIntent, poll.lines, {
             ended,
             done: conversation.end?.stop === "done",
           })
         : undefined,
-    [plannedIntent, linesRun, poll.lines, ended, conversation.end?.stop],
+    [
+      plannedIntent,
+      linesRun,
+      pickerRun,
+      poll.lines,
+      ended,
+      conversation.end?.stop,
+    ],
   );
   const status = statusLine(
     poll,
@@ -882,7 +895,9 @@ export function RunView({
   const askText =
     firstAsk?.text ?? (typeof specPrompt === "string" ? specPrompt : undefined);
   const showIntent =
-    !followUpRun && (runIntent !== undefined || specIntent !== undefined);
+    !followUpRun &&
+    !pickerRun &&
+    (runIntent !== undefined || specIntent !== undefined);
   /* 66e: the panel's choices this run was started with, read back exactly
    * (never from its words): a plan's or an online search's, once it ended. */
   const runSpec = meta?.spec as
@@ -1004,7 +1019,7 @@ export function RunView({
   /* 66c: a follow-up applies once the run has ended with a conversation to
    * carry on (the server refuses one with no transcript: "ask again"), and
    * only on the run shown (not one carried while its follow-up opens). */
-  const followApplies = ended && shownHere && records.length > 0;
+  const followApplies = ended && shownHere && records.length > 0 && !pickerRun;
   const placeholder = !outcome && (steps !== undefined || linesRun) && live;
   const continueShown =
     ended &&

@@ -41,6 +41,15 @@
  */
 
 import { readPlanKind } from "recipe-website-common/util/planKinds";
+import {
+  BUILD_WISH_TEXT_MAX,
+  BUILD_WISHES_MAX,
+  COUNT_BOUNDS,
+  PEOPLE_BOUNDS,
+  SUGGEST_KINDS,
+  wishWords,
+  type SuggestWish,
+} from "recipe-website-common/util/suggestCore";
 import { boundInAsk, type Wish } from "./wishes";
 
 /** What the person wants suggested. */
@@ -50,11 +59,7 @@ export type SuggestWhat = (typeof SUGGEST_WHATS)[number];
 /** The curator intent each choice runs as (a subset of `AgentIntent`). */
 export type SuggestIntent = "pantry" | "mine" | "online" | "plan";
 
-/** A wish for a few new dishes: its words, and whether every pick meets it. */
-export interface SuggestWish {
-  text: string;
-  must: boolean;
-}
+export type { SuggestWish };
 
 export interface AskSpec {
   what: SuggestWhat;
@@ -72,46 +77,19 @@ export interface AskSpec {
   kinds: readonly string[];
 }
 
-/** Each choice's bounds and starting count. */
-export const COUNT_BOUNDS: Readonly<
-  Record<
-    Exclude<SuggestWhat, "tonight">,
-    { min: number; max: number; start: number }
-  >
-> = {
-  /* `askedCount` reads up to 10. */
-  dishes: { min: 1, max: 10, start: 3 },
-  /* A week's dinners. */
-  week: { min: 1, max: 7, start: 5 },
-  /* `NUMBER_RE` reads 1–14 days. */
-  days: { min: 1, max: 14, start: 5 },
+/*
+ * 68s (f05): the kinds, the bounds, the wish caps and `wishWords` are the
+ * builder's shared core (`common/util/suggestCore.ts`), which the export's
+ * Suggestions reads too; re-exported here for the curator's callers.
+ */
+export {
+  BUILD_WISH_TEXT_MAX,
+  BUILD_WISHES_MAX,
+  COUNT_BOUNDS,
+  PEOPLE_BOUNDS,
+  SUGGEST_KINDS,
+  wishWords,
 };
-
-/** People, as My days bounds them (`MY_DAYS_PEOPLE_MAX`). */
-export const PEOPLE_BOUNDS = { min: 1, max: 12 } as const;
-
-/**
- * The kinds offered for a week or whole days: phrasings 63f's
- * `readPlanKind` reads and its tests pin (`curatorPlanKinds.test.ts`). A
- * count makes a must, a weight ("lots of") a nice-to-have.
- */
-export const SUGGEST_KINDS = [
-  "fish twice",
-  "a bean or lentil dinner",
-  "a couple of meatless nights",
-  "lots of greens",
-] as const;
-
-/**
- * Words a wish may not carry: the ask's own punctuation and joins — but a
- * number's comma or point stays ("2,000 kcal", "1.5 cups").
- */
-const WISH_JUNK = /(?<!\d)[,.]|[,.](?!\d)|[;:!?\n]+/g;
-
-/** A wish's words, tidy: one line, no clause breaks, ≤ 60 characters. */
-export function wishWords(text: string): string {
-  return text.replace(WISH_JUNK, " ").replace(/\s+/g, " ").trim().slice(0, 60);
-}
 
 /** "A", "A and B", "A, B and C". */
 function andList(items: readonly string[]): string {
@@ -265,11 +243,20 @@ export function startingSpec(people: number): AskSpec {
   };
 }
 
-/** A wish list's cap in the builder (66b's Db6). */
-export const BUILD_WISHES_MAX = 8;
+/**
+ * 68s (Roger's f02): with no model set up, `/curator` offers the panel's
+ * A week of dinners alone, and Start runs the no-AI picker on it
+ * (`pickerRun.ts`) — the choices a picker takes. The rest need a model.
+ */
+export function pickerTakes(
+  built: AskSpec | undefined,
+): built is AskSpec & { what: "week" } {
+  return built?.what === "week";
+}
 
-/** A wish's words' cap (`wishWords`). */
-export const BUILD_WISH_TEXT_MAX = 60;
+/** The no-model panel's one muted line, and a picker run's answer's first. */
+export const PICKER_LEAD =
+  "No model is set up, so these are picked from your recipes' tags, times and ingredients.";
 
 /**
  * The intent chips that open the Build it panel (66e), and the choice each

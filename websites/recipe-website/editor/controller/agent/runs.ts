@@ -70,7 +70,13 @@ import { onlineChain } from "./intents/onlineFollow";
 import { planChain } from "./intents/planChain";
 import { followsPlanAsk } from "./intents/planFollowRead";
 import { checkWishes, type Wish } from "./wishes";
-import { checkBuilt, composeAsk, intentFor, type AskSpec } from "./askComposer";
+import {
+  checkBuilt,
+  composeAsk,
+  intentFor,
+  pickerTakes,
+  type AskSpec,
+} from "./askComposer";
 import { webSearchConfigured } from "./tools/webSearch";
 import { readClaudeSearch } from "./searchSetting";
 
@@ -284,6 +290,65 @@ export async function claudePlanSearch(
 }
 
 /**
+ * 68s (Roger's f02): with no model set up, the Build it panel's week of
+ * dinners runs through the no-AI picker (`pickerRun.ts`): a new ask, held,
+ * as `plan`, with the choices that wrote it (`built`) — exactly what the
+ * page's no-model panel sends. Anything else is refused as before (no
+ * model: `usage`).
+ */
+export async function startPickerRun(
+  ctx: CurationContext,
+  input: AgentRunInput,
+  {
+    dir = jobsDirectory(),
+    background,
+  }: {
+    dir?: string;
+    background?: (done: Promise<unknown>) => void;
+  } = {},
+): Promise<AgentStartResult & { done: Promise<unknown> }> {
+  const built = input.built === undefined ? undefined : checkBuilt(input.built);
+  if (
+    !pickerTakes(built) ||
+    input.runId !== undefined ||
+    input.pickUp === true ||
+    input.wishes !== undefined ||
+    input.model !== undefined ||
+    input.hold === false
+  ) {
+    throw new UsageError(
+      `${agentUnavailableMessage()} Without one, only the Build it panel's week of dinners is picked (from your recipes' tags, times and ingredients): send its choices as built, with intent "plan".`,
+    );
+  }
+  const prompt = checkAgentPrompt(input.prompt);
+  const own = composeAsk(built);
+  if (own.prompt !== prompt || input.intent !== "plan") {
+    throw new UsageError(
+      `built goes with the ask it composes: prompt "${own.prompt}" and intent "plan".`,
+    );
+  }
+  const started = await startSpec(
+    {
+      kind: "agent",
+      ...corpusOf(ctx),
+      prompt,
+      hold: true,
+      intent: "plan",
+      built,
+      picker: true,
+    },
+    { ctx, dir },
+  );
+  background?.(started.done);
+  return {
+    job: started.job,
+    status: "running",
+    intent: { id: "plan", by: "asked" },
+    done: started.done,
+  };
+}
+
+/**
  * Start a run (or a follow-up) with `ctx` — the caller as author, the
  * editor's caches revalidated by its writes. `background` is handed the
  * run's outcome so the route can keep its revalidation alive (`after()`,
@@ -310,7 +375,13 @@ export async function startAgentRun(
     continueLockWaitMs?: number;
   } = {},
 ): Promise<AgentStartResult & { done: Promise<unknown> }> {
-  if (!agentAvailable()) throw new UsageError(agentUnavailableMessage());
+  /* 68s (f02): no model — only the panel's week of dinners, picked in code. */
+  if (!agentAvailable()) {
+    return startPickerRun(ctx, input, {
+      dir,
+      ...(background ? { background } : {}),
+    });
+  }
   if (input.pickUp !== undefined && typeof input.pickUp !== "boolean") {
     throw new UsageError("pickUp is true or false.");
   }

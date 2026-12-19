@@ -36,6 +36,7 @@ import {
 import { BuildPanel, buildGroupName } from "./BuildPanel";
 import { IntentName, IntentRow } from "./IntentRow";
 import { ModelChoice } from "./ModelChoice";
+import { PickerAsk } from "./PickerAsk";
 import { PlanSteps } from "./PlanSteps";
 import type { CuratorShopping } from "./ResultCards";
 import { PromptForm } from "./PromptForm";
@@ -364,7 +365,12 @@ export function CuratorApp({
   meals?: readonly string[];
   /** 66e: Tonight's ideas (server-drawn), shown while the box is empty. */
   ideas?: ReactNode;
-  setup: CuratorSetup;
+  /**
+   * The curator's models; absent with no model set up (68s, f02): the Ask
+   * step is then the Build it panel's week of dinners, picked without a
+   * model (`PickerAsk`).
+   */
+  setup?: CuratorSetup;
   run?: string;
   prompt?: string;
   /** 66a: the intent the hand-off guessed for `prompt` (`?intent=`). */
@@ -377,13 +383,19 @@ export function CuratorApp({
   shopping?: CuratorShopping;
 }) {
   const router = useRouter();
+  /* 68s (f02): no model set up — the no-AI picker answers the panel. */
+  const picker = setup === undefined;
   /* 66e: the Build it panel's choices, kept while it is closed (× or
    * another kind) so it opens again on them; `buildOpen`, whether it
    * shows. The box is paused while it says other than they compose (typed
    * over). With `?build=` and no ask handed, they write the box from the
    * start. */
   const [choices, setChoices] = useState<BuildChoices | undefined>(() =>
-    buildWhat ? freshChoices(buildWhat, people, 0) : undefined,
+    picker
+      ? freshChoices("week", people, 0)
+      : buildWhat
+        ? freshChoices(buildWhat, people, 0)
+        : undefined,
   );
   const [buildOpen, setBuildOpen] = useState(buildWhat !== undefined);
   const build = buildOpen ? choices : undefined;
@@ -396,7 +408,7 @@ export function CuratorApp({
   const [newerWebTools, setNewerWebTools] = useState(false);
   /* 48b (Db5): who answers this ask: the editor's own model by default. */
   const [model, setModel] = useState<CuratorModelOption["id"] | undefined>(
-    setup.models?.[0]?.id,
+    setup?.models?.[0]?.id,
   );
   /* 51d (D1): the intent picked for the next ask; none, the guess (`auto`). */
   const [intent, setIntent] = useState<AgentIntent | undefined>(() =>
@@ -515,7 +527,7 @@ export function CuratorApp({
     setIntent(now.intent);
     setHanded(undefined);
     setStartError(undefined);
-    if (runModel && setup.models?.some((option) => option.id === runModel)) {
+    if (runModel && setup?.models?.some((option) => option.id === runModel)) {
       setModel(runModel);
     }
     router.push("/curator");
@@ -560,17 +572,18 @@ export function CuratorApp({
   }, [shownView, run, view, focusFor]);
 
   const chosen =
-    setup.models?.find((option) => option.id === model) ?? setup.models?.[0];
+    setup?.models?.find((option) => option.id === model) ?? setup?.models?.[0];
   /* 62i: this editor's Claude, for "Continue with Claude"'s line. */
-  const claudeOption = setup.models?.find((option) => option.id === "claude");
+  const claudeOption = setup?.models?.find((option) => option.id === "claude");
   const start = async () => {
     setStarting(true);
     setStartError(undefined);
     const answer = await startRun(draft.trim(), {
       newerWebTools:
-        (chosen ? chosen.newerWebTools : setup.newerWebTools) && newerWebTools,
+        (chosen ? chosen.newerWebTools : setup?.newerWebTools === true) &&
+        newerWebTools,
       /* Only where there is a choice: else the editor's own model. */
-      ...((setup.models?.length ?? 0) > 1 && model ? { model } : {}),
+      ...((setup?.models?.length ?? 0) > 1 && model ? { model } : {}),
       /* 51d: the pick, else the guess: `auto`, so the server's rules (the
        * same `guess.ts`) or its model decide, never a second copy here. */
       intent: picked ?? "auto",
@@ -590,6 +603,26 @@ export function CuratorApp({
     setIntent(undefined);
     setBuildOpen(false);
     setSetAside(null);
+    setFocusFor({ id: answer.job, where: "heading" });
+    router.push(`/curator?run=${answer.job}`);
+  };
+
+  /**
+   * 68s (f02): "Pick dinners" with no model — the panel's week of dinners,
+   * its choices sent as `built` (the server runs the picker on them only).
+   */
+  const startPicker = async () => {
+    if (!choices) return;
+    const spec = specOf({ ...choices, what: "week", plan: "week" });
+    const { prompt: asked, intent: kind } = composeAsk(spec);
+    setStarting(true);
+    setStartError(undefined);
+    const answer = await startRun(asked, { intent: kind, built: spec });
+    setStarting(false);
+    if ("error" in answer) {
+      setStartError(answer.error);
+      return;
+    }
     setFocusFor({ id: answer.job, where: "heading" });
     router.push(`/curator?run=${answer.job}`);
   };
@@ -630,7 +663,7 @@ export function CuratorApp({
       intent: next,
       /* 51d review 4: the run's own newer web tools come along too. */
       ...(spec?.newerWebTools === true ? { newerWebTools: true } : {}),
-      ...(runModel && (setup.models?.length ?? 0) > 1
+      ...(runModel && (setup?.models?.length ?? 0) > 1
         ? { model: runModel }
         : {}),
     });
@@ -676,7 +709,7 @@ export function CuratorApp({
       wishes,
       ...(after ? { runId: after } : {}),
       ...(spec?.newerWebTools === true ? { newerWebTools: true } : {}),
-      ...(runModel && (setup.models?.length ?? 0) > 1 && !after
+      ...(runModel && (setup?.models?.length ?? 0) > 1 && !after
         ? { model: runModel }
         : {}),
     });
@@ -763,6 +796,23 @@ export function CuratorApp({
           />
         ) : view === "waiting" ? (
           <WaitingView />
+        ) : !setup ? (
+          /* 68s (f02): no model — the panel's week of dinners, picked from
+           * your recipes (whatever choice a link opened it on); Tonight's
+           * ideas need no model either. */
+          <>
+            {choices && (
+              <PickerAsk
+                choices={{ ...choices, what: "week", plan: "week" }}
+                onChange={setChoices}
+                meals={meals}
+                start={() => void startPicker()}
+                starting={starting}
+                {...(startError ? { startError } : {})}
+              />
+            )}
+            {ideas}
+          </>
         ) : (
           <>
             <p className="max-w-prose text-sm text-muted-foreground">

@@ -51,7 +51,10 @@ export interface SuggestLine {
 /** What flattening loses of a recipe, and its servings. */
 export interface SuggestExtra {
   servings?: number;
-  /** The yield is pieces or a whole item, not servings: never under 1×. */
+  /**
+   * The yield is pieces or a whole item, not servings (`readsAsPieces`,
+   * the curator's own reading): `servingsScale` never takes it under 1×.
+   */
   pieces?: true;
   /** Line index → what that line loses. */
   lines?: Record<number, SuggestLine>;
