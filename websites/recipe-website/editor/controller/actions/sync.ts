@@ -29,7 +29,8 @@
 import { isMirror, mirrorRefusal } from "recipe-website-common/config/role";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
-import simpleGit, { SimpleGit } from "simple-git";
+import { SimpleGit } from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import {
   directoryIsGitRepo,
@@ -76,7 +77,7 @@ const LOG_PAGE_SIZE = 30;
 const MERGE_COMMIT_MESSAGE = "Merge remote content";
 
 function getGit(contentDirectory: string): SimpleGit {
-  return simpleGit({ baseDir: contentDirectory });
+  return contentGit({ baseDir: contentDirectory });
 }
 
 /**

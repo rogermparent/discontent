@@ -12,7 +12,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "fs/promises";
 import { isAbsolute, join } from "path";
-import simpleGit from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import { directoryIsGitRepo } from "@discontent/cms/git/commit";
 
 const EXPORT_STAMP = "discontent-export.json";
@@ -36,7 +36,7 @@ export type ExportStaleness =
 
 async function stampPath(contentDirectory: string): Promise<string> {
   const raw = String(
-    await simpleGit({ baseDir: contentDirectory }).raw([
+    await contentGit({ baseDir: contentDirectory }).raw([
       "rev-parse",
       "--git-path",
       EXPORT_STAMP,
@@ -94,7 +94,7 @@ export async function exportStaleness(
   if (!(await directoryIsGitRepo(contentDirectory))) return null;
   const stamp = await readExportStamp(contentDirectory);
   if (!stamp) return { state: "never" };
-  const git = simpleGit({ baseDir: contentDirectory });
+  const git = contentGit({ baseDir: contentDirectory });
   try {
     await git.raw(["cat-file", "-e", `${stamp.head}^{commit}`]);
     /*

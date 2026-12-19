@@ -33,7 +33,7 @@ import type {
   CurationContext,
 } from "../websites/recipe-website/editor/controller/curation/context";
 import { toErrorObject } from "../websites/recipe-website/editor/controller/curation/errors";
-import { gitWithEnv } from "../websites/recipe-website/editor/controller/curation/gitEnv";
+import { gitWithEnv } from "@discontent/cms/git/client";
 import { createLocalBackend } from "../websites/recipe-website/editor/cli/backend/local";
 import { handleMcpRequest } from "../websites/recipe-website/editor/mcp/http";
 import { TOOL_NAMES } from "../websites/recipe-website/editor/mcp/registry";
@@ -447,8 +447,8 @@ describe("the MCP registry over HTTP", () => {
       delete process.env.GIT_COMMITTER_NAME;
 
       repoDirectory = await mkdtemp(join(tmpdir(), "mcp-http-repo-"));
-      /* `gitWithEnv`: simple-git ≥ 3.34 refuses an env spelled out with the
-       * scrubbed GIT_CONFIG_GLOBAL, or the shell's EDITOR, in it (41c). */
+      /* `gitWithEnv`: simple-git 4 refuses an `.env()` with a `GIT_*` it was
+       * not told to allow, or the shell's EDITOR, in it (41c, wave 2d). */
       const repo = gitWithEnv(
         { baseDir: repoDirectory },
         {
