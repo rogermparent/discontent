@@ -7,7 +7,7 @@
 // model.
 
 import { mkdtemp, rm, writeFile } from "fs-extra";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

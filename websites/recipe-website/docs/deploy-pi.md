@@ -391,6 +391,10 @@ mirrors list>` in its `.env`, and its pings say which remote they are.
   `/etc/group` and home are copied across. ssh's login name then defaults to
   `editor`, hence `GIT_SSH_COMMAND` in `run.sh`. Before that fix, `/git`
   fetch failed with `editor@tourmaline: Permission denied (publickey,password)`.
+  Since simple-git 4 (wave 2d) git sees an inherited `GIT_*` only when
+  `allowEnvironment` names it, so every editor git is made by `contentGit`
+  (`packages/cms/git/client.ts`), whose `INHERITED_GIT_ENV` lets
+  `GIT_SSH_COMMAND` through; a plain `simpleGit()` would bring that error back.
 - **Sign-in is `/login`** (47e, Better Auth; before it, Auth.js's
   `/api/auth/signin`). It follows the `Host` header, so `uraninite:3000`, the
   Pi's IP, a `.local` name and a Tailscale name all sign in and stay there;

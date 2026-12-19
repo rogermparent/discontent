@@ -31,7 +31,7 @@ import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execa } from "execa";
-import simpleGit, { type SimpleGit } from "simple-git";
+import { simpleGit, type SimpleGit } from "simple-git";
 
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";

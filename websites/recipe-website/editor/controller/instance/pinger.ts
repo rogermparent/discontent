@@ -28,7 +28,7 @@
  */
 import { readFile, writeFile } from "fs/promises";
 import { isAbsolute, join } from "path";
-import simpleGit from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import { parseStanding, recordStanding, standingTooFarAhead } from "./standing";
 
 const PING_STATE = "discontent-ping.json";
@@ -45,7 +45,7 @@ export interface PingState {
 
 async function statePath(contentDirectory: string): Promise<string> {
   const raw = String(
-    await simpleGit({ baseDir: contentDirectory }).raw([
+    await contentGit({ baseDir: contentDirectory }).raw([
       "rev-parse",
       "--git-path",
       PING_STATE,

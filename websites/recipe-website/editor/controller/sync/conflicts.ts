@@ -4,7 +4,8 @@
  * both" is possible, and which fields need a pick. `conflictMerge.ts` holds
  * the pure merge; this reads git's three stages of each file.
  */
-import simpleGit, { type SimpleGit } from "simple-git";
+import { type SimpleGit } from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import {
   changeWords,
   fieldLabel,
@@ -69,7 +70,7 @@ export async function readConflictChoices(
   contentDirectory: string,
   conflicted: { path: string; label: string }[],
 ): Promise<ConflictChoice[]> {
-  const git = simpleGit({ baseDir: contentDirectory });
+  const git = contentGit({ baseDir: contentDirectory });
   return Promise.all(
     conflicted.map(async ({ path, label }) => {
       const [base, ours, theirs, oursAt, theirsAt] = await Promise.all([

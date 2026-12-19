@@ -9,7 +9,8 @@
  * (`<remote>/<branch>`) is what "waiting to send" and "waiting to come" count
  * against, and what a commit is "not sent yet" from.
  */
-import simpleGit, { type SimpleGit } from "simple-git";
+import { type SimpleGit } from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import type { EditorRole } from "recipe-website-common/config/role";
 
 export interface Peer {
@@ -100,7 +101,7 @@ export async function readMachineFacts(
   peer: Peer | undefined,
   hashes: string[],
 ): Promise<MachineFacts> {
-  const git = simpleGit({ baseDir: contentDirectory });
+  const git = contentGit({ baseDir: contentDirectory });
   const ident = await quiet(() => git.raw(["var", "GIT_COMMITTER_IDENT"]));
   const localEmail = /<([^>]*)>/.exec(String(ident ?? ""))?.[1] || undefined;
 

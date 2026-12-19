@@ -27,7 +27,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "fs/promises";
 import { isAbsolute, join } from "path";
-import simpleGit from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import {
   patchMirrorState,
   readSyncState,
@@ -137,7 +137,7 @@ const STANDING_FILE = "discontent-workstation.json";
 
 async function standingPath(contentDirectory: string): Promise<string> {
   const raw = String(
-    await simpleGit({ baseDir: contentDirectory }).raw([
+    await contentGit({ baseDir: contentDirectory }).raw([
       "rev-parse",
       "--git-path",
       STANDING_FILE,

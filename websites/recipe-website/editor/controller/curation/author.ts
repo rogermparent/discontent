@@ -16,7 +16,7 @@
  * environment.
  */
 import { directoryIsGitRepo } from "@discontent/cms/git/commit";
-import simpleGit from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import type { Author } from "./context";
 import { NoGitIdentityError } from "./errors";
 
@@ -58,7 +58,7 @@ export async function assertCommitIdentity(
   let email: string | null = null;
   try {
     email = (
-      await simpleGit({ baseDir: contentDirectory }).getConfig("user.email")
+      await contentGit({ baseDir: contentDirectory }).getConfig("user.email")
     ).value;
   } catch {
     email = null;

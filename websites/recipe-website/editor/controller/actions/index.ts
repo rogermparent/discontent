@@ -37,7 +37,8 @@ import type {
   Recipe,
   RecipeEntryKey,
 } from "recipe-website-common/controller/types";
-import simpleGit, { SimpleGit } from "simple-git";
+import { SimpleGit } from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import { z } from "zod";
 import parseRecipeFormData, { ParsedRecipeFormData } from "../parseFormData";
 import { recipeFormFailure } from "../recipeFormErrors";
@@ -596,7 +597,7 @@ export async function createRemote(
 
   if (await directoryIsGitRepo(contentDirectory)) {
     try {
-      const git = simpleGit({
+      const git = contentGit({
         baseDir: contentDirectory,
       });
       await git.addRemote(result.data.remoteName, result.data.remoteUrl);
@@ -636,7 +637,7 @@ export async function createBranch(
     try {
       /* HEAD moves to the new branch: not under an engine commit (34d). */
       await withWriteLock(contentDirectory, `create branch ${branchName}`, () =>
-        simpleGit(contentDirectory).checkout(["-b", branchName]),
+        contentGit(contentDirectory).checkout(["-b", branchName]),
       );
     } catch (e) {
       if (
@@ -707,7 +708,7 @@ export async function branchCommandAction(
     return "Content directory is not a Git repository.";
   }
   try {
-    const git = simpleGit({
+    const git = contentGit({
       baseDir: contentDirectory,
     });
     /*
@@ -753,7 +754,7 @@ export async function initializeContentGit() {
 
   const contentDirectory = getContentDirectory();
   if (!(await directoryIsGitRepo(contentDirectory))) {
-    const git = simpleGit({
+    const git = contentGit({
       baseDir: contentDirectory,
     });
     await git.init();
