@@ -265,6 +265,9 @@ export async function webFetch(
     | { response: Response; finalUrl: string };
   const guard = {
     ...(options.allowHosts ? { allowHosts: options.allowHosts } : {}),
+    ...(options.allowPathPrefix !== undefined
+      ? { allowPathPrefix: options.allowPathPrefix }
+      : {}),
     ...(options.lookup ? { lookup: options.lookup } : {}),
   };
   const follow = async (retry: ForbiddenRetry): Promise<Chain> => {

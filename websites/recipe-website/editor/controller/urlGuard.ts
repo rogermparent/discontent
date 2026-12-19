@@ -28,7 +28,12 @@
  * `scripts/agent-measure.ts`) or, under `TEST_MODE` / `VITEST` only,
  * `RECIPE_TEST_FETCH_ALLOW` and `RECIPE_TEST_DNS` fill it. A source scan
  * (`test/urlGuard.test.ts`) keeps every production path from naming them.
+ * Since 68r the curator's toolsets take `curatorTestAllowance()`: under
+ * `TEST_MODE` only, and only the `RECIPE_TEST_FETCH_ALLOW` entries that are
+ * this server's own loopback origin (`<name>:<PORT>`), and there only
+ * paths under `/uploads/`.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   hostAllowed,
   type UrlGuardOptions,
@@ -107,19 +112,115 @@ function stubLookup(spec: string): (host: string) => Promise<string[]> {
 /**
  * The importer's guard options: nothing in the editor. Under a test run
  * only, `setFetchGuardTesting`'s value, else the environment's
- * (`RECIPE_TEST_FETCH_ALLOW`, `RECIPE_TEST_DNS`).
+ * (`RECIPE_TEST_FETCH_ALLOW`, `RECIPE_TEST_DNS`) — held to a curator call's
+ * path rule inside its `withImporterPathScope` (68r).
  */
 export function fetchGuardOptions(
   env: NodeJS.ProcessEnv = process.env,
 ): UrlGuardOptions {
-  if (testing) return testing;
+  if (testing) return withinImporterPathScope(testing);
   if (!isTestRun(env)) return {};
   const allowHosts = listOf(env[TEST_FETCH_ALLOW_ENV]);
   const dns = env[TEST_DNS_ENV]?.trim();
-  return {
+  return withinImporterPathScope({
     ...(allowHosts.length ? { allowHosts } : {}),
     ...(dns ? { lookup: stubLookup(dns), checkOnlyLookup: true } : {}),
-  };
+  });
+}
+
+/*
+ * 68r: a curator tool call made under its test allowance's path rule
+ * (`/uploads/`) runs inside this scope, so the importer's own fetches for
+ * that call — the page, its images, each redirect hop — are held to the
+ * same rule: the test allowance's hosts count only under the prefix. On
+ * `globalThis`, as the agent's other stores are (`llm/agentContext.ts`):
+ * Next bundles a module once per route.
+ */
+interface ImporterPathScopeGlobal {
+  __discontentImporterPathScope?: AsyncLocalStorage<string>;
+}
+
+function importerPathScope(): AsyncLocalStorage<string> {
+  const global = globalThis as ImporterPathScopeGlobal;
+  global.__discontentImporterPathScope ??= new AsyncLocalStorage<string>();
+  return global.__discontentImporterPathScope;
+}
+
+/**
+ * Runs `fn` with the importer's test allowance held to paths under
+ * `prefix` (68r); no prefix: just runs it. Only the curator's bridge calls
+ * it, with its guard's `allowPathPrefix`.
+ */
+export function withImporterPathScope<T>(
+  prefix: string | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return prefix === undefined ? fn() : importerPathScope().run(prefix, fn);
+}
+
+function withinImporterPathScope(options: UrlGuardOptions): UrlGuardOptions {
+  const prefix = importerPathScope().getStore();
+  return prefix !== undefined && options.allowHosts?.length
+    ? { ...options, allowPathPrefix: prefix }
+    : options;
+}
+
+/**
+ * The only paths of that origin the curator may fetch (68r review): the
+ * fixture pages. Never `/settings/test-*` (the TEST_MODE-only routes that
+ * point the model elsewhere, change the editor's role, hold writes…), `/`
+ * or `/api/*`.
+ */
+export const CURATOR_TEST_PATH_PREFIX = "/uploads/";
+
+/** The loopback names a curator test origin may use (68r): the specs' two. */
+const LOOPBACK_NAMES = new Set(["localhost", "127.0.0.1"]);
+
+/**
+ * 68r (Roger's r04 on the 67 confirm page): the curator's test allowance —
+ * the Playwright server's own origin, so a curator run can hold and apply an
+ * import of a fixture page this server serves (`/uploads/naan.html`).
+ *
+ * Only when **all** of these hold, else `undefined` (no allowance):
+ *
+ * - `TEST_MODE` is set — Playwright's `start:test` / `dev:test` and nothing
+ *   else: not vitest (`VITEST` alone gives nothing here), not the
+ *   workstation unit, not the Pi image;
+ * - `PORT`, which `next start` / `next dev` set to the port this server
+ *   listens on, is a number;
+ * - and `RECIPE_TEST_FETCH_ALLOW` names this server's own origin as
+ *   `<loopback name>:<PORT>`.
+ *
+ * What it returns is only those `host:port` entries: a bare host (any port),
+ * another port, or a name that is not loopback is dropped. So the allowance
+ * is this server and no other loopback service (a local model, SearXNG),
+ * and never a LAN or public host — and on it only paths under `/uploads/`
+ * (`allowPathPrefix`): the guard refuses any other path there, a redirect
+ * hop's included, and the bridge holds the importer's own fetches for the
+ * call to the same rule (`withImporterPathScope`). Every other guard rule
+ * stands: other hosts are checked and pinned as before (46a, 47a).
+ */
+export function curatorTestAllowance(
+  env: NodeJS.ProcessEnv = process.env,
+): { allowHosts: string[]; allowPathPrefix: string } | undefined {
+  if (!env.TEST_MODE) return undefined;
+  const port = env.PORT?.trim() ?? "";
+  if (!/^\d{1,5}$/.test(port)) return undefined;
+  const allowHosts = listOf(env[TEST_FETCH_ALLOW_ENV]).filter((entry) => {
+    if (!URL.canParse(`http://${entry}`)) return false;
+    const url = new URL(`http://${entry}`);
+    return (
+      url.host === entry.toLowerCase() &&
+      url.port === port &&
+      LOOPBACK_NAMES.has(url.hostname)
+    );
+  });
+  return allowHosts.length > 0
+    ? {
+        allowHosts: allowHosts.map((entry) => entry.toLowerCase()),
+        allowPathPrefix: CURATOR_TEST_PATH_PREFIX,
+      }
+    : undefined;
 }
 
 /**

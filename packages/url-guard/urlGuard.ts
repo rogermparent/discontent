@@ -33,6 +33,13 @@ export interface UrlGuardOptions {
    */
   allowHosts?: readonly string[];
   /**
+   * With `allowHosts`: an allowed host is exempt only for paths under this
+   * prefix (68r: the curator's test origin, `/uploads/` alone). A URL of an
+   * allowed host outside it is checked like any other — a loopback one is
+   * refused — and so is each redirect hop.
+   */
+  allowPathPrefix?: string;
+  /**
    * **Test runs only** (47a; only the recipe editor's test allowance sets
    * it, with its stand-in resolver): `lookup` answers the check alone, and
    * the connection resolves the name for real, checking each answer at
@@ -189,6 +196,15 @@ export function hostAllowed(
 }
 
 /**
+ * `url`'s path is under `prefix` (no prefix: every path). The WHATWG parser
+ * has already resolved `..` and `%2e%2e` segments, so `/uploads/../x` is
+ * `/x` here.
+ */
+function pathAllowed(url: URL, prefix: string | undefined): boolean {
+  return prefix === undefined || url.pathname.startsWith(prefix);
+}
+
+/**
  * What the guard found (47a): a refusal, or the addresses it checked —
  * the only ones the connection may use. No `addresses` for an address
  * literal or an allowed host, which nothing resolves; `resolveAtConnect`
@@ -244,7 +260,12 @@ export async function checkUrl(
         );
   }
   const host = hostName(url);
-  if (hostAllowed(url, options.allowHosts)) return {};
+  if (
+    hostAllowed(url, options.allowHosts) &&
+    pathAllowed(url, options.allowPathPrefix)
+  ) {
+    return {};
+  }
   const where = hop === 0 ? url.href : `a redirect to ${url.href}`;
   if (isPrivateHost(url.href)) {
     return refusal(

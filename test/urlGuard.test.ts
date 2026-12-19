@@ -56,11 +56,13 @@ import { fetchPageStep } from "../websites/recipe-website/editor/controller/jobs
 import {
   TEST_DNS_ENV,
   TEST_FETCH_ALLOW_ENV,
+  curatorTestAllowance,
   fetchGuardOptions,
   isBlockedAddress,
   isTestAllowedUrl,
   setFetchGuardTesting,
   urlRefusal,
+  withImporterPathScope,
 } from "../websites/recipe-website/editor/controller/urlGuard";
 
 const ROOT = resolve(__dirname, "..");
@@ -636,6 +638,214 @@ describe("the test allowance stays in tests", () => {
       "127.0.0.1:3019",
     ]);
   });
+
+  /* 68r (r04): the curator's allowance — Playwright's server only, and only
+   * its own loopback origin. */
+  it("gives the curator this server's own loopback origin under TEST_MODE only", () => {
+    const on = {
+      TEST_MODE: "true",
+      PORT: "3019",
+      [TEST_FETCH_ALLOW_ENV]: "localhost:3019,127.0.0.1:3019",
+    };
+    expect(curatorTestAllowance(on)).toEqual({
+      allowHosts: ["localhost:3019", "127.0.0.1:3019"],
+      allowPathPrefix: "/uploads/",
+    });
+    /* Off: no TEST_MODE — vitest's own switch or a test NODE_ENV is not it. */
+    const { TEST_MODE: _, ...off } = on;
+    expect(curatorTestAllowance(off)).toBeUndefined();
+    expect(curatorTestAllowance({ ...off, TEST_MODE: "" })).toBeUndefined();
+    expect(curatorTestAllowance({ ...off, VITEST: "true" })).toBeUndefined();
+    expect(curatorTestAllowance({ ...off, NODE_ENV: "test" })).toBeUndefined();
+    /* Off: no port this server listens on, or not a number. */
+    expect(curatorTestAllowance({ ...on, PORT: undefined })).toBeUndefined();
+    expect(curatorTestAllowance({ ...on, PORT: "" })).toBeUndefined();
+    expect(curatorTestAllowance({ ...on, PORT: "3019x" })).toBeUndefined();
+    /* Off: nothing listed. */
+    expect(
+      curatorTestAllowance({ ...on, [TEST_FETCH_ALLOW_ENV]: "" }),
+    ).toBeUndefined();
+    /* Another loopback port, a bare host (any port), a LAN or public name,
+     * a private literal, a path or credentials: dropped. */
+    expect(
+      curatorTestAllowance({
+        ...on,
+        [TEST_FETCH_ALLOW_ENV]: [
+          "127.0.0.1:11434",
+          "localhost:8888",
+          "localhost",
+          "127.0.0.1",
+          "gpu.lan:3019",
+          "10.0.0.5:3019",
+          "192.168.1.2:3019",
+          "[::1]:3019",
+          "0.0.0.0:3019",
+          "example.com:3019",
+          "localhost:3019/admin",
+          "user@localhost:3019",
+          "127.0.0.1:03019",
+        ].join(","),
+      }),
+    ).toBeUndefined();
+    /* Only this server's own, from a mixed list; names compared folded. */
+    expect(
+      curatorTestAllowance({
+        ...on,
+        [TEST_FETCH_ALLOW_ENV]: "127.0.0.1:3020, LOCALHOST:3019, gpu.lan:3019",
+      }),
+    ).toEqual({ allowHosts: ["localhost:3019"], allowPathPrefix: "/uploads/" });
+  });
+
+  /* 68r review: on that origin, the fixture pages only — never the
+   * TEST_MODE-only `/settings/test-*` routes, `/` or the API. */
+  it("lets the curator's origin through under /uploads/ only", async () => {
+    const allowance = curatorTestAllowance({
+      TEST_MODE: "true",
+      PORT: "3019",
+      [TEST_FETCH_ALLOW_ENV]: "localhost:3019",
+    })!;
+    const refusal = (href: string) => urlRefusal(new URL(href), allowance);
+    expect(await refusal("http://localhost:3019/uploads/naan.html")).toBe(
+      undefined,
+    );
+    for (const path of [
+      "/settings/test-llm",
+      "/settings/test-editor-role",
+      "/settings/test-hold-writes",
+      "/settings/test-house-inventory",
+      "/settings/test-invalidate-cache",
+      "/",
+      "/uploads",
+      "/api/agent/waiting",
+      "/uploads/../settings/test-llm",
+      "/uploads/%2e%2e/settings/test-llm",
+    ]) {
+      expect(await refusal(`http://localhost:3019${path}`), path).toMatchObject(
+        { code: "forbidden", reason: "private" },
+      );
+    }
+    /* No prefix (the importer's, the harness's): every path, as before. */
+    expect(
+      await urlRefusal(new URL("http://localhost:3019/settings/test-llm"), {
+        allowHosts: ["localhost:3019"],
+      }),
+    ).toBeUndefined();
+  });
+
+  it("refuses a redirect from /uploads/ to /settings/test-llm, fetching nothing there", async () => {
+    const asked: string[] = [];
+    const fixture = createServer((request, response) => {
+      asked.push(request.url ?? "");
+      if (request.url === "/uploads/x") {
+        response.writeHead(302, { location: "/settings/test-llm" });
+      } else {
+        response.writeHead(200);
+      }
+      response.end();
+    });
+    await new Promise<void>((done) => fixture.listen(0, "127.0.0.1", done));
+    try {
+      const port = String((fixture.address() as AddressInfo).port);
+      const allowance = curatorTestAllowance({
+        TEST_MODE: "true",
+        PORT: port,
+        [TEST_FETCH_ALLOW_ENV]: `127.0.0.1:${port}`,
+      })!;
+      await expect(
+        guardedFetch(`http://127.0.0.1:${port}/uploads/x`, {}, allowance),
+      ).rejects.toMatchObject({ code: "url_refused", toolCode: "forbidden" });
+      expect(asked).toEqual(["/uploads/x"]);
+      /* The importer's own fetches, inside a curator call's scope: the
+       * same rule over the suite's bare-host allowance. */
+      setFetchGuardTesting(undefined);
+      await expect(
+        withImporterPathScope("/uploads/", () =>
+          importerFetch(`http://127.0.0.1:${port}/uploads/x`),
+        ),
+      ).rejects.toMatchObject({ code: "url_refused", toolCode: "forbidden" });
+      await expect(
+        withImporterPathScope("/uploads/", () =>
+          importerFetch(`http://127.0.0.1:${port}/settings/test-llm`),
+        ),
+      ).rejects.toMatchObject({ code: "url_refused", toolCode: "forbidden" });
+      expect(asked).toEqual(["/uploads/x", "/uploads/x"]);
+      /* Outside the scope the importer's allowance is unchanged. */
+      expect((await importerFetch(`http://127.0.0.1:${port}/`)).status).toBe(
+        200,
+      );
+    } finally {
+      fixture.closeAllConnections();
+      await new Promise<void>((done) => fixture.close(() => done()));
+    }
+  });
+
+  /* 68r: what makes production unable to turn it on — no deploy path sets
+   * TEST_MODE, and only the two Playwright server scripts do. */
+  it("is never switched on by a deploy: TEST_MODE is set only by the dev:test and start:test scripts", async () => {
+    const deployFiles = [
+      ...(await sources([
+        join(ROOT, "deploy"),
+        join(ROOT, "scripts"),
+        join(ROOT, ".github"),
+      ])),
+      ...(await readdir(ROOT, { withFileTypes: true }))
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(ROOT, entry.name)),
+      join(EDITOR, "next.config.mjs"),
+      join(EDITOR, ".env.example"),
+    ];
+    expect(deployFiles.map((file) => relative(ROOT, file))).toEqual(
+      expect.arrayContaining([
+        "deploy/editor.Dockerfile",
+        "deploy/pi/run.sh",
+        "scripts/workstation-editor.sh",
+        "scripts/deploy-pi.sh",
+        "Dockerfile",
+        ".ship-runner.json",
+      ]),
+    );
+    /* Any line that names it — an assignment, `ENV`, `-e`, a JSON key, a
+     * compose list entry — fails; only a comment may (playwright.yml's). */
+    for (const file of deployFiles) {
+      const source = await readFile(file, "utf8");
+      const naming = source
+        .split("\n")
+        .filter((line) => !/^\s*(#|\/\/|\*|\/\*)/.test(line))
+        .filter((line) => /\bTEST_MODE\b/.test(line));
+      expect(naming, relative(ROOT, file)).toEqual([]);
+    }
+    /* The workspace's package scripts: TEST_MODE in dev:test / start:test only. */
+    const manifests = (
+      await sources(
+        [join(ROOT, "websites"), join(ROOT, "packages")],
+        /^package\.json$/,
+      )
+    ).concat(join(ROOT, "package.json"));
+    const setters: string[] = [];
+    for (const file of manifests) {
+      const { scripts = {} } = JSON.parse(await readFile(file, "utf8")) as {
+        scripts?: Record<string, string>;
+      };
+      for (const [name, script] of Object.entries(scripts)) {
+        if (/\bTEST_MODE\b/.test(script)) {
+          setters.push(`${relative(ROOT, file)}#${name}`);
+        }
+      }
+    }
+    expect(
+      setters.filter((entry) => !/#(?:dev|start):test$/.test(entry)),
+    ).toEqual([]);
+    expect(setters).toEqual(
+      expect.arrayContaining([
+        "websites/recipe-website/editor/package.json#dev:test",
+        "websites/recipe-website/editor/package.json#start:test",
+      ]),
+    );
+    /* And the only scripts that run those are Playwright's servers. */
+    const config = await readFile(join(EDITOR, "playwright.config.ts"), "utf8");
+    expect(config).toMatch(/pnpm start:test/);
+    expect(config).toMatch(/pnpm dev:test/);
+  }, 30_000);
 
   async function sources(
     dirs: string[],

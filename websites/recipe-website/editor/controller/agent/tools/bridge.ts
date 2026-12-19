@@ -39,7 +39,11 @@ import {
   localSchema,
   refusedLocalArg,
 } from "./local";
-import { urlRefusal, type UrlGuardOptions } from "../../urlGuard";
+import {
+  urlRefusal,
+  withImporterPathScope,
+  type UrlGuardOptions,
+} from "../../urlGuard";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import {
   DRY_RUN_TOOLS,
@@ -409,23 +413,27 @@ export function recipeAgentTools(
           );
           if (refused) return refused;
         }
-        try {
-          /* A dry run the model asked for itself is a read: it runs. */
-          if (held && (parsed.data as Args).dryRun !== true) {
-            return await heldAnswer(
-              name,
-              tool,
-              parsed.data as Args,
-              backend,
-              seatRun(ctx),
-              local,
-            );
+        /* 68r: under the guard's path rule, so are the importer's own
+         * fetches this call makes (its page, images, every redirect hop). */
+        return withImporterPathScope(guard.allowPathPrefix, async () => {
+          try {
+            /* A dry run the model asked for itself is a read: it runs. */
+            if (held && (parsed.data as Args).dryRun !== true) {
+              return await heldAnswer(
+                name,
+                tool,
+                parsed.data as Args,
+                backend,
+                seatRun(ctx),
+                local,
+              );
+            }
+            return answerOf(await tool.handler(parsed.data, seatRun(ctx)));
+          } catch (error) {
+            /* The SDK would have answered a throw as a tool error, too. */
+            return asAgentError(toErrorObject(error));
           }
-          return answerOf(await tool.handler(parsed.data, seatRun(ctx)));
-        } catch (error) {
-          /* The SDK would have answered a throw as a tool error, too. */
-          return asAgentError(toErrorObject(error));
-        }
+        });
       },
     } satisfies AgentTool;
   });
