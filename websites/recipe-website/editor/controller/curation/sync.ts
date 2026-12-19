@@ -51,7 +51,8 @@
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import simpleGit, { type SimpleGit } from "simple-git";
+import { type SimpleGit } from "simple-git";
+import { contentGit, gitWithEnv } from "@discontent/cms/git/client";
 import {
   recordSyncAttempt,
   type MirrorSyncState,
@@ -70,7 +71,6 @@ import {
   isBusyError,
 } from "./errors";
 import { syncMedia } from "./annex";
-import { gitWithEnv } from "./gitEnv";
 import { gitPull, mergeInProgress } from "./git";
 import { directoryIsGitRepo } from "@discontent/cms/git/commit";
 
@@ -185,17 +185,19 @@ async function networkGit(
 ): Promise<SimpleGit> {
   const options = { baseDir, timeout: { block: idleMs } };
   const ssh = await syncSshCommand(git);
-  if (!ssh) return simpleGit(options);
   /*
-   * `allowUnsafeSshCommand` for the one variable added here: simple-git ≥ 3.34
-   * refuses `GIT_SSH_COMMAND` (and `-c core.sshCommand`, the only other way
-   * to hand git ssh options) unless asked. The value is the constant above.
+   * The person's own `GIT_SSH_COMMAND` (the Pi's container sets one) reaches
+   * git through `contentGit`'s `INHERITED_GIT_ENV`; simple-git 4 would strip
+   * it from a plain `simpleGit()`.
    */
-  return gitWithEnv(
-    options,
-    { GIT_SSH_COMMAND: ssh },
-    { allowUnsafeSshCommand: true },
-  );
+  if (!ssh) return contentGit(options);
+  /*
+   * The one variable added here, which `gitWithEnv` allows by name:
+   * simple-git refuses `GIT_SSH_COMMAND` (and `-c core.sshCommand`, the only
+   * other way to hand git ssh options) unless asked. The value is the
+   * constant above.
+   */
+  return gitWithEnv(options, { GIT_SSH_COMMAND: ssh });
 }
 const MIRROR_DIRTY =
   /unstaged changes|uncommitted|working (directory|tree) .*(dirty|changes)|would be overwritten/i;
@@ -265,7 +267,7 @@ export async function gitSync(
   if (!(await directoryIsGitRepo(ctx.contentDirectory))) {
     throw new NotARepoError(ctx.contentDirectory);
   }
-  const git = simpleGit({ baseDir: ctx.contentDirectory });
+  const git = contentGit({ baseDir: ctx.contentDirectory });
   const status = await git.status();
   const branch = status.current;
   if (!branch || status.detached) {

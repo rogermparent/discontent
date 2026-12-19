@@ -24,7 +24,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "fs/promises";
 import { isAbsolute, join } from "path";
-import simpleGit from "simple-git";
+import { contentGit } from "./client";
 import { ulid } from "../util/ulid";
 import {
   acquireLock,
@@ -145,7 +145,7 @@ export type SyncStateFile = Record<string, MirrorSyncState>;
 
 async function statePath(contentDirectory: string): Promise<string> {
   const raw = String(
-    await simpleGit({ baseDir: contentDirectory }).raw([
+    await contentGit({ baseDir: contentDirectory }).raw([
       "rev-parse",
       "--git-path",
       STATE_NAME,

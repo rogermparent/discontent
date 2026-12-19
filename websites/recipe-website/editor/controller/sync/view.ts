@@ -12,7 +12,7 @@ import {
   getWorkstationName,
   type EditorRole,
 } from "recipe-website-common/config/role";
-import simpleGit from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import { readSettings } from "../../src/settings";
 import type { CommitSummary, SyncStatus } from "../curation/git";
 import { readPingState, type PingState } from "../instance/pinger";
@@ -150,7 +150,7 @@ export async function readDirections(
   contentDirectory: string,
   commits: CommitSummary[],
 ): Promise<Record<string, Direction>> {
-  const git = simpleGit({ baseDir: contentDirectory });
+  const git = contentGit({ baseDir: contentDirectory });
   const [state, remotes] = await Promise.all([git.status(), git.getRemotes()]);
   const { peer } = await peerFor(
     {

@@ -15,7 +15,7 @@
  * doubt — no recorded stamp, a failed diff, one other path — answers false
  * and the caller rebuilds as before.
  */
-import simpleGit from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import {
   readIndexFreshness,
   writeIndexedHead,
@@ -47,7 +47,7 @@ export async function changesOnlyUnindexed(
   if (!from || !to) return false;
   if (from === to) return true;
   try {
-    const out = await simpleGit({ baseDir: contentDirectory }).raw([
+    const out = await contentGit({ baseDir: contentDirectory }).raw([
       "diff",
       "--name-only",
       "--no-renames",

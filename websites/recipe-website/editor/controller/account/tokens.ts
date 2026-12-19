@@ -20,7 +20,7 @@
  *
  * Plain Node, no Next: the account page's actions call it, and vitest does.
  */
-import simpleGit from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import { readFile } from "node:fs/promises";
 import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
 import { relative } from "node:path";
@@ -93,7 +93,7 @@ async function ignored(contentDirectory: string, path: string) {
    * not; its exit status is no use here, since simple-git resolves a quiet
    * exit 1 (27 T3).
    */
-  const out = await simpleGit({ baseDir: contentDirectory }).raw([
+  const out = await contentGit({ baseDir: contentDirectory }).raw([
     "check-ignore",
     "--",
     path,
