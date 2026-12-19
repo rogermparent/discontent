@@ -10,7 +10,7 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 70a (the spike) is in its PR with this doc. Nothing a user sees has
+**Now:** 70a (the spike) is in PR #87 with this doc, CI green. Nothing a user sees has
 changed: the prototype is a test-only route. 70b is next once Roger has run
 the manual checklist below and confirmed Da1.
 
@@ -157,7 +157,9 @@ back only leaves the page") is not needed.
   owns scroll (`history.scrollRestoration = "manual"`) and saves it on
   `navigate` events that leave an entry, **not on replace**: Next calls
   `replaceState` after every traverse, when the window still has the old
-  page's scroll. Save on `visibilitychange` hidden and `pagehide`; on a
+  page's scroll. What it saves is the last `scroll` event's position, not
+  `scrollY` at the event: Next may have swapped the DOM before its
+  `pushState`, and a shorter page clamps `scrollY` at once. Save on `visibilitychange` hidden and `pagehide`; on a
   phone hidden is the one to trust.
 - **70e:** one browser history list per window, shared by its tabs. Each
   entry belongs to the tab that made it (by key). Switching tabs pushes an
@@ -246,10 +248,16 @@ rest on. Note anything that differs from "Expected".
 
 ### Gates
 
-- Vitest `test/shellSpike.test.ts`; editor typecheck; Playwright
-  `shell-spike.spec.ts`: in CI (the heavy slot was busy with other
-  projects).
-- The installed-app probe: run locally as described above, 2026-12-19.
+All in CI on PR #87 (the heavy slot was busy with other projects):
+
+- Vitest: `test/shellSpike.test.ts` 9/9, and the 68r deploy scan.
+- The editor typecheck, and the export's.
+- Playwright: `shell-spike.spec.ts` 6/6 with no retry, in the whole suite
+  (4 shards, 1,217 passed, `b191d9ed`).
+- The first CI run failed (b) and the scroll checks of (c) and (d). Both
+  causes were in the test, not the shell; they are in the traps.
+
+The installed-app probe ran locally as described above on 2026-12-19.
 
 ## Risks
 
