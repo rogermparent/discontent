@@ -61,7 +61,7 @@
     "parse5": "^8.0.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "read": "^5.0.1",
+    "read": "^6.0.0",
     "recipe-website-common": "^1.0.0",
     "sharp": "0.35.5",
     "simple-git": "^3.36.0",

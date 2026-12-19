@@ -67,7 +67,7 @@
     "fs-extra": "^11.3.3",
     "postcss": "^8.5.30",
     "prettier": "3.9.10",
-    "read": "^5.0.1",
+    "read": "^6.0.0",
     "simple-git": "^3.36.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
