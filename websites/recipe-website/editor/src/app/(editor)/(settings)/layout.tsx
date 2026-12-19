@@ -2,6 +2,7 @@ import { ReactNode } from "react";
 import { SidebarLayout } from "recipe-website-common/components/SidebarLayout";
 import { SettingsNav } from "./SettingsNav";
 import { connection } from "next/server";
+import { pushEnabled } from "recipe-editor/controller/push/config";
 import {
   getEditorRole,
   getWorkstationName,
@@ -27,6 +28,7 @@ export default async function SettingsAreaLayout({
         <SettingsNav
           role={getEditorRole()}
           workstationName={getWorkstationName()}
+          push={pushEnabled()}
         />
       }
     >

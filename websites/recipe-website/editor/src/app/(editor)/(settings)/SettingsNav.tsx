@@ -15,6 +15,7 @@ import {
   UserRound,
   Weight,
   CalendarDays,
+  Bell,
 } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { EditorRole } from "recipe-website-common/config/role";
@@ -31,6 +32,8 @@ interface NavItem {
    * imports run as jobs too.
    */
   workstationOnly?: boolean;
+  /** 69n: shown only where push notifications are set up (VAPID keys). */
+  pushOnly?: boolean;
   /** Other paths this area owns. */
   also?: string[];
 }
@@ -84,6 +87,13 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       },
       /* 58e2: what a whole-day plan starts from. */
       { name: "My days", href: "/settings/my-days", icon: CalendarDays },
+      /* 69n: push notifications on this device. */
+      {
+        name: "Notifications",
+        href: "/settings/notifications",
+        icon: Bell,
+        pushOnly: true,
+      },
     ],
   },
 ];
@@ -117,15 +127,20 @@ const rowClass =
 export function SettingsNav({
   role = "workstation",
   workstationName,
+  push = false,
 }: {
   role?: EditorRole;
   workstationName?: string;
+  /** 69n: push notifications are set up on this editor. */
+  push?: boolean;
 }) {
   const pathname = usePathname();
   const groups = NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter(
-      (item) => role === "workstation" || !item.workstationOnly,
+      (item) =>
+        (role === "workstation" || !item.workstationOnly) &&
+        (push || !item.pushOnly),
     ),
   }));
   return (

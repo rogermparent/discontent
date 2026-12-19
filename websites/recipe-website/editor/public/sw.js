@@ -58,6 +58,8 @@ const {
   pickPhotos,
   nearestPhoto,
 } = self.swRoutes;
+/* 69n: push notifications — the `push` and `notificationclick` handlers. */
+importScripts("/sw-push.js?build=" + encodeURIComponent(BUILD));
 
 const STATIC_CACHE = "static-v1";
 const PAGES_CACHE = "pages-v1";

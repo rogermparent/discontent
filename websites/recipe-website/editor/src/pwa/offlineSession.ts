@@ -1,5 +1,6 @@
 "use client";
 
+import { forgetPushDevice } from "./pushClient";
 import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
 
 /*
@@ -119,6 +120,8 @@ export async function tellSession(until: number | null): Promise<void> {
  * worker. Never throws.
  */
 export async function prepareSignOut(): Promise<void> {
+  /* 69n: and this device's push notifications stop, in the same wait. */
+  const push = within(forgetPushDevice(), SIGN_OUT_WAIT_MS);
   try {
     localStorage.setItem(SESSION_KEY, PURGE_PENDING);
   } catch {
@@ -132,4 +135,5 @@ export async function prepareSignOut(): Promise<void> {
   } catch {
     /* Signing out goes on. */
   }
+  await push;
 }

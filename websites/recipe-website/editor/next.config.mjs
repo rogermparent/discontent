@@ -64,11 +64,14 @@ const nextConfig = {
     return [
       { source: "/sw.js", headers: noCache },
       { source: "/sw-routes.js", headers: noCache },
+      { source: "/sw-push.js", headers: noCache },
     ];
   },
   // lmdb is a native module read at runtime; it is not in Next's default
   // external list, so it would otherwise be bundled into the server graph.
-  serverExternalPackages: ["lmdb"],
+  // 69n: `web-push` (push notifications) is CommonJS on Node's crypto and
+  // https: loaded from node_modules at runtime, not bundled.
+  serverExternalPackages: ["lmdb", "web-push"],
   // A production build against the real corpus renders hundreds of term and
   // tag pages through one LMDB env. On a loaded machine a page can wait on its
   // read longer than the 60 s default and fail the whole build (42s-T2: three
