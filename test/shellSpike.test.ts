@@ -224,6 +224,27 @@ describe("the session record (70a item d)", () => {
 });
 
 describe("the spike stays test-only", () => {
+  it("the views route's layout is a 404 without TEST_MODE, checked per request", () => {
+    const source = readFileSync(
+      path.join(EDITOR, "src/app/test-views/layout.tsx"),
+      "utf8",
+    );
+    const gate = source.indexOf("if (!process.env.TEST_MODE) notFound();");
+    expect(gate).toBeGreaterThan(source.indexOf("await connection();"));
+    expect(source.indexOf("{children}")).toBeGreaterThan(gate);
+  });
+
+  it("the view server functions refuse without TEST_MODE", () => {
+    const source = readFileSync(
+      path.join(EDITOR, "src/pwa/shellSpike/viewActions.tsx"),
+      "utf8",
+    );
+    expect(source.match(/export async function/g)).toHaveLength(3);
+    expect(
+      source.match(/if \(!process\.env\.TEST_MODE\) throw new Error/g),
+    ).toHaveLength(3);
+  });
+
   it("its route is a 404 without TEST_MODE, checked per request", () => {
     const source = readFileSync(
       path.join(EDITOR, "src/app/test-shell/[[...page]]/page.tsx"),
@@ -234,7 +255,7 @@ describe("the spike stays test-only", () => {
     expect(source.indexOf("<ShellSpike")).toBeGreaterThan(gate);
   });
 
-  it("only that route imports the spike", () => {
+  it("only the gated routes import the spike", () => {
     const importers: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
@@ -252,6 +273,10 @@ describe("the spike stays test-only", () => {
     };
     walk(path.join(EDITOR, "src"));
     walk(path.join(EDITOR, "controller"));
-    expect(importers).toEqual(["src/app/test-shell/[[...page]]/page.tsx"]);
+    expect(importers.sort()).toEqual([
+      "src/app/test-shell/[[...page]]/page.tsx",
+      "src/app/test-views/@side/s/[name]/page.tsx",
+      "src/app/test-views/m/[name]/page.tsx",
+    ]);
   });
 });

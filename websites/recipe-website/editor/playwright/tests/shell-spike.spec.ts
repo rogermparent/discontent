@@ -279,3 +279,169 @@ test.describe("70a: the app shell spike", () => {
     expect((await request.get("/test-shell/a/b")).status()).toBe(404);
   });
 });
+
+/*
+ * 70a item (e): can one App Router app render other routes as views? e1
+ * parallel routes (`/test-views`), e2 a route's RSC payload or a server
+ * function's element, e3 a loader plus a client view taking its route
+ * from the view (`/test-shell/views`). Results in `agent-epic-70.md`.
+ */
+test.describe("70a (e): views in one app", () => {
+  test("(e1) a parallel-route slot keeps its page on a soft navigation, but a reload loses it", async ({
+    page,
+  }) => {
+    await page.goto("/test-views/m/a");
+    await expectHydrated(page.getByTestId("slot-main-note"));
+    await expect(page.getByTestId("side-default")).toBeVisible();
+    await page.getByTestId("slot-main-note").fill("kept?");
+
+    /* Soft navigation into the side slot's URL space. */
+    await page.getByTestId("main-to-s-x").click();
+    await expect(page.getByTestId("slot-side-name")).toHaveText("side: x");
+    await expect(page).toHaveURL(/\/test-views\/s\/x$/);
+    /* Main stayed mounted on its own page… */
+    await expect(page.getByTestId("slot-main-name")).toHaveText("main: a");
+    await expect(page.getByTestId("slot-main-note")).toHaveValue("kept?");
+    /* …but what it reads as its route is the window's: the other view's. */
+    await expect(page.getByTestId("slot-main-pathname")).toHaveText(
+      "/test-views/s/x",
+    );
+
+    /* A reload has one URL to go on: main falls back to default.tsx. */
+    await page.reload();
+    await expect(page.getByTestId("main-default")).toBeVisible();
+    await expect(page.getByTestId("slot-side-name")).toHaveText("side: x");
+  });
+
+  test("(e2) a route's RSC payload is Next's own wire format", async ({
+    request,
+  }) => {
+    const response = await request.get("/test-shell/b", {
+      headers: { RSC: "1" },
+    });
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toContain("text/x-component");
+    const body = await response.text();
+    /* Not HTML: Flight rows that only Next's router knows how to unpack. */
+    expect(body.startsWith("<!DOCTYPE")).toBe(false);
+    expect(body).toMatch(/^[0-9a-f]+:/m);
+  });
+
+  test("(e3) N views, each with its route in shell state; the focused one mirrored to the URL", async ({
+    page,
+  }) => {
+    await page.goto("/test-shell/views");
+    const v1 = page.getByTestId("view-v1");
+    const v2 = page.getByTestId("view-v2");
+    const v3 = page.getByTestId("view-v3");
+    await expectHydrated(v1.getByTestId("note-v1"));
+    await expect(v1.getByTestId("data-view")).toContainText("View page a");
+    await expect(v2.getByTestId("data-view")).toContainText("View page b");
+    /* (e2 by a public API) a server function's element, client links in it. */
+    await expect(v3.getByTestId("server-view")).toContainText(
+      "Server-rendered page c",
+    );
+
+    await v1.getByTestId("note-v1").fill("keep me");
+    /* A link in v2 moves v2 only; the page itself never navigates. */
+    await v2.getByTestId("view-link-d").click();
+    await expect(v2).toHaveAttribute("data-route", "/test-shell/d");
+    await expect(v2.getByTestId("data-view")).toContainText("View page d");
+    await expect(v1).toHaveAttribute("data-route", "/test-shell/a");
+    await expect(v1.getByTestId("note-v1")).toHaveValue("keep me");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Shell spike: views",
+    );
+    /* The focused view's route is the address bar's… */
+    await expect(page).toHaveURL(/\/test-shell\/d$/);
+    /* …and a page reading usePathname in another view would see it. */
+    await expect(v1.getByTestId("window-pathname")).toHaveText("/test-shell/d");
+
+    /* The server-rendered view's own links move it alone. */
+    await v3.getByTestId("view-link-a").click();
+    await expect(v3).toHaveAttribute("data-route", "/test-shell/a");
+    await expect(v3.getByTestId("server-view")).toContainText(
+      "Server-rendered page a",
+    );
+
+    /* Focus moves the address bar to that view's route. */
+    await v2.getByTestId("focus-v2").click();
+    await expect(page).toHaveURL(/\/test-shell\/d$/);
+    await v1.getByTestId("focus-v1").click();
+    await expect(page).toHaveURL(/\/test-shell\/a$/);
+
+    /* N, not two. */
+    await page.getByTestId("add-view").click();
+    await expect(page.getByTestId("view-v4")).toHaveAttribute(
+      "data-route",
+      "/test-shell/d",
+    );
+    await expect(
+      page.getByTestId("view-v4").getByTestId("data-view"),
+    ).toContainText("View page d");
+
+    /* Views talk: v1's unsaved draft previews live in v2, and v1 adds to
+     * v2's basket without either moving. */
+    await v1.getByTestId("note-v1").fill("2 cups flour");
+    await expect(v2.getByTestId("draft-preview")).toHaveText("2 cups flour");
+    await v1.getByTestId("send-v1").click();
+    await expect(v2.getByTestId("basket")).toHaveText("View page a");
+    await expect(v1).toHaveAttribute("data-route", "/test-shell/a");
+    await expect(v2).toHaveAttribute("data-route", "/test-shell/d");
+
+    /* A reload is one page at the mirrored URL: the phone's single view.
+     * Bringing the layout back is the session record's job (70h). */
+    await page.reload();
+    await expect(page.getByTestId("shell-page")).toHaveText(
+      "Shell spike: page a",
+    );
+  });
+});
+
+test.describe("70a (e): the recipe page, server first, then views from endpoints", () => {
+  test("first paint is the page's server render; later views open from endpoints and a draft renders from memory", async ({
+    page,
+    resetData,
+  }) => {
+    await resetData("three-recipes-groups");
+    await page.goto("/test-shell/recipe?slug=first-recipe");
+    const first = page.getByTestId("recipe-view-first");
+    await expect(first.getByRole("heading", { level: 1 })).toBeVisible();
+    await expectHydrated(page.getByTestId("open-server"));
+
+    await page.getByTestId("open-server").click();
+    const second = page.getByTestId("recipe-view-second");
+    await expect(second.getByRole("heading", { level: 1 })).toBeVisible();
+
+    await page.getByTestId("open-json").click();
+    await expect(page.getByTestId("json-view-name")).not.toBeEmpty();
+
+    /* The draft renders as you type, with nothing sent anywhere. */
+    await page.getByTestId("draft-name").fill("First recipe, edited");
+    await expect(page.getByTestId("draft-view-name")).toHaveText(
+      "First recipe, edited",
+    );
+    /* The server function can render it too, by sending it there. */
+    await page.getByTestId("open-server-draft").click();
+    await expect(
+      page.getByTestId("server-draft-view").getByRole("heading", { level: 1 }),
+    ).toHaveText("First recipe, edited");
+
+    await expect
+      .poll(async () => {
+        const status = JSON.parse(
+          (await page.getByTestId("recipe-views-status").textContent()) ?? "{}",
+        ) as { timings: unknown[] };
+        return status.timings.length;
+      })
+      .toBe(3);
+    const status = (await page
+      .getByTestId("recipe-views-status")
+      .textContent())!;
+    /* The numbers for the doc, in the report. */
+    test
+      .info()
+      .annotations.push({ type: "70a-recipe-views", description: status });
+    console.log(`70a recipe views: ${status}`);
+  });
+});
