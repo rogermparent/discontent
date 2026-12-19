@@ -367,7 +367,7 @@ export const MAX_SHARDS = 6;
  * same suite costs fewer job-minutes for a few more minutes of path.
  * Measured on real CI against six; the numbers are in the README.
  */
-export const PR_SHARDS = 4;
+export const PR_SHARDS = 3;
 /**
  * At most this much recorded test time on one shard of a narrowed run.
  * Since 67t the times are recorded on two workers a shard (each test about
