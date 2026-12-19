@@ -51,7 +51,7 @@
     "@discontent/auth": "^1.0.0",
     "@discontent/cms": "^1.0.0",
     "@discontent/component-library": "^1.0.0",
-    "execa": "^9.6.1",
+    "execa": "^10.2.1",
     "fdir": "^6.5.0",
     "fs-extra": "^11.4.1",
     "recipe-editor": "^0.1.0",
