@@ -14,6 +14,7 @@ import { curatorSetup } from "recipe-editor/controller/agent/curator";
 import { OwnerFooterLinks } from "./OwnerFooterLinks";
 import { PaletteAuthItem } from "./PaletteAuthItem";
 import { themeColorMeta } from "@/pwa/themeColor";
+import { editorDefaultMode, editorTheme } from "@/pwa/editorTheme";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 import { AppBadge } from "@/pwa/AppBadge";
 import { ServiceWorker } from "@/pwa/ServiceWorker";
@@ -44,7 +45,8 @@ export async function generateViewport(): Promise<Viewport> {
     width: "device-width",
     initialScale: 1,
     viewportFit: "cover",
-    themeColor: themeColorMeta(theme),
+    /* 69x: dark unless a saved choice says otherwise. */
+    themeColor: themeColorMeta(editorTheme(theme)),
   };
 }
 
@@ -64,6 +66,9 @@ export default async function RootLayout({
   return (
     <AppLayout
       theme={theme}
+      /* 69x: dark unless a saved choice says otherwise (`editorTheme`);
+       * next-themes' own script sets it before first paint. */
+      defaultMode={editorDefaultMode(theme)}
       footer={{ note: footerNote, contact }}
       footerNavItems={<OwnerFooterLinks />}
       isOwner={isOwner}

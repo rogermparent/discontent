@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { getSiteConfig } from "recipe-website-common/config/site";
 import { readSettings } from "@/settings";
 import { appColors } from "@/pwa/themeColor";
+import { editorTheme } from "@/pwa/editorTheme";
 import { APP_NAME, APP_SHORT_NAME } from "@/pwa/identity";
 import { SHARE_TARGET_PATH } from "@/pwa/shareTarget";
 
@@ -94,7 +95,8 @@ const SHORTCUTS: MetadataRoute.Manifest["shortcuts"] = [
 export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const { description } = getSiteConfig();
   const { theme } = await readSettings();
-  const colors = appColors(theme);
+  /* 69x: dark unless a saved choice says otherwise (`editorTheme`). */
+  const colors = appColors(editorTheme(theme));
   const mode = colors[colors.manifestMode];
   return {
     id: "/",
