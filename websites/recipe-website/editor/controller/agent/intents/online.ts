@@ -3231,7 +3231,10 @@ export async function runOnline(run: IntentRun): Promise<{
               [dish],
             ).length > 0,
         })
-      : equipmentQueries(equipment);
+      : equipmentQueries(equipment, {
+          /* Case y: a non-standard quota searches the dish's versions. */
+          novel: groups.some((group) => groupStyle(group.label) === "novel"),
+        });
   const queries: ReturnType<typeof subjectQueries> = tools
     ? {
         query: [tools.main, ...(modifier ? [modifier] : [])].join(" "),
