@@ -143,6 +143,10 @@ origin and can never have a service worker.
   arrive up to a day after the deploy. While a page is open, the status
   bar follows the page's `theme-color` meta at once. **`id` must never
   change:** a new `id` would make a different app.
+- **The Shopping shortcut's cart is lucide 1.94's** (moved from 0.563's on
+  Roger's pick, 2026-12-20; `SHORTCUT_GLYPHS` in `generate-pwa-icons.ts`, only
+  the two `shortcut-shopping-*96.png` files changed). Installed apps pick up
+  the new icon up to a day late: see the WebAPK trap above.
 - **Fixed overlays don't pad the sides:** `FocusView` (`fixed inset-0`) and
   the timers' card take the side insets from nowhere; only a phone held
   sideways with a cutout shows it.
