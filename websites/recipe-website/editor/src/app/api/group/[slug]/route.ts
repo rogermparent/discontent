@@ -26,15 +26,33 @@ import {
   setItems,
   updateGroup,
 } from "recipe-editor/controller/curation/groups";
-import { ValidationError } from "recipe-editor/controller/curation/errors";
+import {
+  NotFoundError,
+  ValidationError,
+} from "recipe-editor/controller/curation/errors";
+import {
+  movedGroupSlug,
+  movedResponse,
+} from "recipe-editor/controller/formerSlugs";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ slug: string }> },
 ) {
   try {
     const { slug } = await params;
-    return Response.json(await getGroup(readContext(), slug));
+    const ctx = readContext();
+    try {
+      return Response.json(await getGroup(ctx, slug));
+    } catch (error) {
+      /* A renamed group's old slug: 308 to its current one. */
+      const moved =
+        error instanceof NotFoundError
+          ? await movedGroupSlug(ctx, slug)
+          : undefined;
+      if (!moved) throw error;
+      return movedResponse(request, `/api/group/${encodeURIComponent(moved)}`);
+    }
   } catch (error) {
     return errorResponse(error);
   }
@@ -76,7 +94,11 @@ export async function PATCH(
     const { slug } = await params;
     const ctx = await requireCurationContext(request);
     const body = await readJsonBody(request);
-    return Response.json(await updateGroup(ctx, slug, body));
+    return Response.json(
+      await updateGroup(ctx, slug, body, {
+        reuseFormerSlug: boolParam(new URL(request.url), "reuseFormerSlug"),
+      }),
+    );
   } catch (error) {
     return errorResponse(error);
   }

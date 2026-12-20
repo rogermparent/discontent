@@ -2,6 +2,7 @@
 
 import CreateGroupFields from "recipe-website-common/components/Form/Group/Create";
 import { useActionState } from "react";
+import { FormerSlugConfirm } from "recipe-website-common/components/Form/Group/FormerSlugConfirm";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
 import type { GroupFormState } from "recipe-website-common/controller/groupFormState";
 import type { GroupPrefill } from "recipe-website-common/controller/groupPrefill";
@@ -42,6 +43,10 @@ export default function NewGroupForm({
             <p className="mt-2 text-sm text-destructive">{state.message}</p>
           )}
         </div>
+        <FormerSlugConfirm
+          slug={state.slugConflict}
+          owner={state.formerSlugOf}
+        />
         <div className="my-1">
           <SubmitButton>Submit</SubmitButton>
         </div>

@@ -416,14 +416,22 @@ export interface CuratorBackend {
     run?: SeatRun,
   ): Promise<ImportListResult>;
   /** `dryRun` validates and resolves without writing (26b). */
+  /**
+   * `reuseFormerSlug` takes a slug another recipe was renamed away from
+   * (its old links then open this one); without it that is `slug_conflict`.
+   */
   createRecipe(
     raw: unknown,
-    options?: { overwrite?: boolean; dryRun?: boolean },
+    options?: {
+      overwrite?: boolean;
+      dryRun?: boolean;
+      reuseFormerSlug?: boolean;
+    },
   ): Promise<RecipeWriteResult | RecipeDryRunResult>;
   updateRecipe(
     slug: string,
     raw: unknown,
-    options?: { dryRun?: boolean },
+    options?: { dryRun?: boolean; reuseFormerSlug?: boolean },
   ): Promise<RecipeWriteResult | RecipeDryRunResult>;
   /**
    * A recipe's gaps filled from its source, written nowhere (45b): what the
@@ -540,10 +548,14 @@ export interface CuratorBackend {
 
   createGroup(
     raw: unknown,
-    options?: { force?: boolean },
+    options?: { force?: boolean; reuseFormerSlug?: boolean },
   ): Promise<GroupWriteResult>;
   /** Everything about a group except its items (D4). */
-  updateGroup(slug: string, raw: unknown): Promise<GroupWriteResult>;
+  updateGroup(
+    slug: string,
+    raw: unknown,
+    options?: { reuseFormerSlug?: boolean },
+  ): Promise<GroupWriteResult>;
   /**
    * Append one item — a recipe, or since 23c another group (D15).
    *

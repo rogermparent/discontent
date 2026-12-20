@@ -675,6 +675,9 @@ export default function EditRecipeForm({
                     overwrite={
                       shown.slugConflict ? overwriteDispatch : undefined
                     }
+                    overwriteLabel={
+                      shown.formerSlugOf ? "Take the slug" : undefined
+                    }
                     baseline={baseline}
                     fill={fill?.marks}
                     extraChanges={fill?.extraChanges}

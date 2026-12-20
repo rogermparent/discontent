@@ -86,6 +86,7 @@ import {
   createRecipe,
   getRecipe,
   resolveCreateSlug,
+  slugHolder,
   slugIsTaken,
   type RecipeWriteResult,
 } from "./recipes";
@@ -1250,7 +1251,9 @@ async function sameSource(
   source: string | undefined,
 ): Promise<boolean> {
   if (!source) return false;
-  const existing = await getRecipe(ctx, slug).catch(() => undefined);
+  /* At a former slug, the recipe renamed away from it. */
+  const at = (await slugHolder(ctx, slug)) ?? slug;
+  const existing = await getRecipe(ctx, at).catch(() => undefined);
   return withoutStart(existing?.recipe.source?.url) === source;
 }
 
@@ -1345,20 +1348,18 @@ export async function importBatchPicks(
         );
       }
       taken.add(recipeSlug);
-      if (!overwrite && (await slugIsTaken(ctx, recipeSlug))) {
+      /* A former slug counts as taken: its recipe was renamed away. */
+      const holder = overwrite ? undefined : await slugHolder(ctx, recipeSlug);
+      if (holder) {
         if (
-          await sameSource(
-            ctx,
-            recipeSlug,
-            withoutStart(pick.recipe.source?.url),
-          )
+          await sameSource(ctx, holder, withoutStart(pick.recipe.source?.url))
         ) {
           items.set(pick.n, {
             ...baseOf(pick),
             status: "existing",
-            slug: recipeSlug,
+            slug: holder,
             warnings: [
-              `already imported from this source as "${recipeSlug}" — skipped`,
+              `already imported from this source as "${holder}" — skipped`,
             ],
           });
           continue;

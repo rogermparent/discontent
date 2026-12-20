@@ -793,8 +793,11 @@ the same commit — the commit holds the item plus each group it touched. A
 recipe rename also rewrites every `/recipe/<old-slug>` link in other recipes,
 groups, features and terms (and terms' pinned slugs) and repoints
 shopping-list items, in that commit; `recipe_update`'s `relinked` names what
-moved. The old URL is not redirected. Deleting one leaves its rows in place,
-shown as missing.
+moved. The old slug is kept in the recipe's or group's `formerSlugs`, so
+the old URL redirects to the new one. A slug some item was renamed away from
+is refused (`slug_conflict`, naming that item) unless you pass
+`reuseFormerSlug: true`, which hands its old links to the new item. Deleting
+one leaves its rows in place, shown as missing.
 
 <!-- /claude-condensed-cut -->
 

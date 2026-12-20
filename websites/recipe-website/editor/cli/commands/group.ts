@@ -55,7 +55,8 @@ const groupCreate: CommandDef<GroupWriteResult> = {
   usage:
     "recipes group create --name N [--kind meal-plan] [--description D] " +
     "[--slug s] [--date d] [--image-url U] [--tag t …] " +
-    "(--file items.json | --item slug[:label][@scale] … [--group-item slug[:label] …]) [--force]",
+    "(--file items.json | --item slug[:label][@scale] … [--group-item slug[:label] …]) " +
+    "[--force] [--reuse-former-slug]",
   options: {
     name: { type: "string" },
     kind: { type: "string" },
@@ -82,6 +83,8 @@ const groupCreate: CommandDef<GroupWriteResult> = {
      */
     "group-item": { type: "string", multiple: true },
     force: { type: "boolean" },
+    /* Take a slug another group was renamed away from. */
+    "reuse-former-slug": { type: "boolean" },
   },
   write: true,
   async run({ backend, options }) {
@@ -126,7 +129,10 @@ const groupCreate: CommandDef<GroupWriteResult> = {
         ...(tags.length > 0 ? { tags } : {}),
         items: itemsInput,
       },
-      { force: booleanOption(options, "force") },
+      {
+        force: booleanOption(options, "force"),
+        reuseFormerSlug: booleanOption(options, "reuse-former-slug"),
+      },
     );
   },
   format: (result) => formatWrite("Created group", result),
@@ -149,7 +155,7 @@ const groupUpdate: CommandDef<GroupWriteResult> = {
   usage:
     "recipes group update <slug> [--name N] [--description D] [--kind K] [--date d] " +
     "[--slug s] [--image-url U | --clear-image] [--tag t … | --clear-tags] " +
-    "| (--file patch.json | --stdin)",
+    "| (--file patch.json | --stdin) [--reuse-former-slug]",
   options: {
     name: { type: "string" },
     description: { type: "string" },
@@ -168,11 +174,16 @@ const groupUpdate: CommandDef<GroupWriteResult> = {
     "clear-tags": { type: "boolean" },
     file: { type: "string" },
     stdin: { type: "boolean" },
+    /* A rename onto another group's former slug (its old links follow). */
+    "reuse-former-slug": { type: "boolean" },
   },
   write: true,
   async run({ backend, positionals, options }) {
     const group = positionals[0];
     if (!group) throw new UsageError("group update needs <group>.");
+    const reuse = {
+      reuseFormerSlug: booleanOption(options, "reuse-former-slug"),
+    };
 
     const file = stringOption(options, "file");
     const stdin = booleanOption(options, "stdin");
@@ -217,7 +228,11 @@ const groupUpdate: CommandDef<GroupWriteResult> = {
       throw new UsageError("Pass either --tag or --clear-tags, not both.");
     }
     if (file || stdin) {
-      return backend.updateGroup(group, await readJsonInput({ file, stdin }));
+      return backend.updateGroup(
+        group,
+        await readJsonInput({ file, stdin }),
+        reuse,
+      );
     }
     if (!hasFlags) {
       throw new UsageError(
@@ -227,19 +242,23 @@ const groupUpdate: CommandDef<GroupWriteResult> = {
       );
     }
 
-    return backend.updateGroup(group, {
-      ...(name !== undefined ? { name } : {}),
-      ...(description !== undefined
-        ? { description: description === "" ? null : description }
-        : {}),
-      ...(kind !== undefined ? { kind } : {}),
-      ...(date !== undefined ? { date } : {}),
-      ...(slug !== undefined ? { slug } : {}),
-      ...(imageUrl !== undefined ? { imageImportUrl: imageUrl } : {}),
-      ...(clearImage ? { imageImportUrl: null } : {}),
-      ...(tags.length > 0 ? { tags } : {}),
-      ...(clearTags ? { tags: null } : {}),
-    });
+    return backend.updateGroup(
+      group,
+      {
+        ...(name !== undefined ? { name } : {}),
+        ...(description !== undefined
+          ? { description: description === "" ? null : description }
+          : {}),
+        ...(kind !== undefined ? { kind } : {}),
+        ...(date !== undefined ? { date } : {}),
+        ...(slug !== undefined ? { slug } : {}),
+        ...(imageUrl !== undefined ? { imageImportUrl: imageUrl } : {}),
+        ...(clearImage ? { imageImportUrl: null } : {}),
+        ...(tags.length > 0 ? { tags } : {}),
+        ...(clearTags ? { tags: null } : {}),
+      },
+      reuse,
+    );
   },
   format: (result) => formatWrite("Updated group", result),
 };

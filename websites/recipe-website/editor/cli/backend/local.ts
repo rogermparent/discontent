@@ -16,7 +16,12 @@ import type { CurationContext } from "../../controller/curation/context";
 import * as featured from "../../controller/curation/featured";
 import * as git from "../../controller/curation/git";
 import { gitSync } from "../../controller/curation/sync";
-import { CurationError, UsageError } from "../../controller/curation/errors";
+import {
+  CurationError,
+  NotFoundError,
+  UsageError,
+} from "../../controller/curation/errors";
+import { movedRecipeSlug } from "../../controller/formerSlugs";
 import { LockBusyError, withRepoLock } from "../../controller/instance/lock";
 import * as groups from "../../controller/curation/groups";
 import * as holidays from "../../controller/curation/holidays";
@@ -297,10 +302,10 @@ export function createLocalBackend({
       await guard();
       return recipes.createRecipe(ctx, raw, options);
     },
-    async updateRecipe(slug, raw, { dryRun } = {}) {
+    async updateRecipe(slug, raw, { dryRun, ...options } = {}) {
       if (dryRun) return recipes.previewUpdateRecipe(ctx, slug, raw);
       await guard();
-      return recipes.updateRecipe(ctx, slug, raw);
+      return recipes.updateRecipe(ctx, slug, raw, options);
     },
     /* 45b: reads the recipe and its source, writes nothing — no identity. */
     async fillRecipe(slug, options = {}, run) {
@@ -405,7 +410,17 @@ export function createLocalBackend({
       await guard();
       return setRecipeImage(ctx, slug, input);
     },
-    getRecipe: (slug) => recipes.getRecipe(ctx, slug),
+    /* A former slug is not_found naming the current one, as on HTTP. */
+    getRecipe: async (slug) => {
+      try {
+        return await recipes.getRecipe(ctx, slug);
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+        const current = await movedRecipeSlug(ctx, slug);
+        if (!current) throw error;
+        throw recipes.movedNotFound(slug, current);
+      }
+    },
     listRecipes: (options) => recipes.listRecipes(ctx, options),
     searchRecipes: (query, { deep, ...options } = {}) =>
       deep
@@ -420,9 +435,9 @@ export function createLocalBackend({
       await guard();
       return groups.createGroup(ctx, raw, options);
     },
-    async updateGroup(slug, raw) {
+    async updateGroup(slug, raw, options = {}) {
       await guard();
-      return groups.updateGroup(ctx, slug, raw);
+      return groups.updateGroup(ctx, slug, raw, options);
     },
     async addGroupItem(group, ref, options = {}) {
       await guard();

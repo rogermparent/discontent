@@ -599,7 +599,17 @@ async function assertNoCycle(
 export async function createGroup(
   ctx: CurationContext,
   raw: unknown,
-  { force = false }: { force?: boolean } = {},
+  {
+    force = false,
+    reuseFormerSlug,
+  }: {
+    force?: boolean;
+    /**
+     * Take a slug another group was renamed away from (its old links then
+     * open this one); refused with `slug_conflict` without it.
+     */
+    reuseFormerSlug?: boolean;
+  } = {},
 ): Promise<GroupWriteResult> {
   const input = parseInput(GroupInputSchema, raw);
   const date = input.date ?? Date.now();
@@ -663,6 +673,7 @@ export async function createGroup(
     author: ctx.author,
     commitMessage: `Create group: ${slug}`,
     ...(seat.alongside ? { alongside: seat.alongside } : {}),
+    ...(reuseFormerSlug ? { reuseFormerSlug: true } : {}),
     /*
      * Only when an URL was given. Declaring the field with nothing in it would
      * ask `processUploadChanges` to carry a file forward that does not exist —
@@ -708,6 +719,12 @@ export async function updateGroup(
   ctx: CurationContext,
   currentSlug: string,
   rawPatch: unknown,
+  {
+    reuseFormerSlug,
+  }: {
+    /** A rename onto another group's former slug: see `createGroup`. */
+    reuseFormerSlug?: boolean;
+  } = {},
 ): Promise<GroupWriteResult> {
   const patch = parseInput(GroupPatchSchema, rawPatch);
   const current = await requireGroup(ctx, currentSlug);
@@ -789,6 +806,7 @@ export async function updateGroup(
     author: ctx.author,
     commitMessage: `Update group: ${slug}`,
     ...(seat.alongside ? { alongside: seat.alongside } : {}),
+    ...(reuseFormerSlug ? { reuseFormerSlug: true } : {}),
     ...batchOptions(ctx),
   });
   collectBatch(ctx, result);

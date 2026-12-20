@@ -70,6 +70,8 @@ export async function POST(request: Request) {
     }
     const result = await createRecipe(ctx, body, {
       overwrite: boolParam(url, "overwrite"),
+      /* Take another recipe's former slug (the former-slug redirects). */
+      reuseFormerSlug: boolParam(url, "reuseFormerSlug"),
     });
     return Response.json(result, { status: 201 });
   } catch (error) {

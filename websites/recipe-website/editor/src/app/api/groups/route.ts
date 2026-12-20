@@ -42,6 +42,7 @@ export async function POST(request: Request) {
     const body = await readJsonBody(request);
     const result = await createGroup(ctx, body, {
       force: boolParam(url, "force"),
+      reuseFormerSlug: boolParam(url, "reuseFormerSlug"),
     });
     return Response.json(result, { status: 201 });
   } catch (error) {

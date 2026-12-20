@@ -255,6 +255,7 @@ export default function buildRecipeIndexValue(
     ...(ingredientRecipeLinks?.length ? { ingredientRecipeLinks } : {}),
     ...(ingredientAlternates.length ? { ingredientAlternates } : {}),
     ...sourceFields(recipe.source),
+    ...(recipe.formerSlugs?.length ? { formerSlugs: recipe.formerSlugs } : {}),
   };
 }
 

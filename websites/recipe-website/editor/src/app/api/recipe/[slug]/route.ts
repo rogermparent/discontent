@@ -13,7 +13,14 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { recipeItems } from "recipe-website-common/controller/data/readRecipeItem";
-import { requireCurationContext } from "recipe-editor/controller/apiContext";
+import {
+  readContext,
+  requireCurationContext,
+} from "recipe-editor/controller/apiContext";
+import {
+  movedRecipeSlug,
+  movedResponse,
+} from "recipe-editor/controller/formerSlugs";
 import {
   boolParam,
   errorResponse,
@@ -26,7 +33,7 @@ import {
 } from "recipe-editor/controller/curation/recipes";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ slug: string }> },
 ) {
   const { slug } = await params;
@@ -44,6 +51,14 @@ export async function GET(
      */
     const recipe = await recipeItems.read(slug);
     if (!recipe) {
+      /* A renamed recipe's old slug: 308 to its current one. */
+      const moved = await movedRecipeSlug(readContext(), slug);
+      if (moved) {
+        return movedResponse(
+          request,
+          `/api/recipe/${encodeURIComponent(moved)}`,
+        );
+      }
       return NextResponse.json({ error: "Recipe not found" }, { status: 404 });
     }
     return NextResponse.json(recipe);
@@ -68,7 +83,12 @@ export async function PUT(
     if (boolParam(new URL(request.url), "dryRun")) {
       return Response.json(await previewUpdateRecipe(ctx, slug, body));
     }
-    return Response.json(await updateRecipe(ctx, slug, body));
+    return Response.json(
+      await updateRecipe(ctx, slug, body, {
+        /* A rename onto another recipe's former slug. */
+        reuseFormerSlug: boolParam(new URL(request.url), "reuseFormerSlug"),
+      }),
+    );
   } catch (error) {
     return errorResponse(error);
   }

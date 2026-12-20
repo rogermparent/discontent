@@ -328,6 +328,11 @@ export interface RecipeFormRailProps {
   message?: string;
   /** Overwrite, offered after a slug conflict. */
   overwrite?: (formData: FormData) => void;
+  /**
+   * The Overwrite button's words: "Take the slug" when the slug is one
+   * another recipe was renamed away from (nothing is deleted then).
+   */
+  overwriteLabel?: string;
   /** A line above the buttons (the duplicate check's "you chose a copy"). */
   notice?: ReactNode;
   /**
@@ -368,6 +373,7 @@ export function RecipeFormRail(props: RecipeFormRailProps) {
     busy,
     message,
     overwrite,
+    overwriteLabel = "Overwrite",
     notice,
     baseline,
     fill,
@@ -471,7 +477,7 @@ export function RecipeFormRail(props: RecipeFormRailProps) {
       formAction={overwrite}
       disabled={held}
     >
-      Overwrite
+      {overwriteLabel}
     </Button>
   ) : null;
   const changeLine = (

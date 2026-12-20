@@ -6,7 +6,15 @@ import { groupsByDate } from "recipe-website-common/controller/groupPaginationCo
 import { resolveGroupItems } from "recipe-website-common/controller/data/resolveGroupItems";
 import GroupDetailPage from "recipe-website-common/components/GroupDetailPage";
 import { secondaryInventory } from "recipe-website-common/controller/secondaryInventory";
-import { staticSlugParams } from "../../../../staticSlugParams";
+import {
+  formerSlugParams,
+  staticSlugParams,
+} from "../../../../staticSlugParams";
+import { MovedPage } from "recipe-website-common/components/MovedPage";
+import {
+  allGroupFormerSlugs,
+  currentGroupSlug,
+} from "recipe-website-common/controller/data/readFormerSlugs";
 import { PlanShoppingPanel } from "../../../../shopping/AddButtons";
 import { shoppingSourcesFor } from "../../../../shopping/sources";
 
@@ -21,6 +29,10 @@ export async function generateMetadata({
     return { title: group.name || slug };
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
+      /* A renamed group's old slug: a page that sends the reader on. */
+      if (await currentGroupSlug(slug)) {
+        return { title: "Moved", robots: { index: false } };
+      }
       notFound();
     }
     throw e;
@@ -38,6 +50,8 @@ export default async function GroupPage({
     group = await getGroupBySlug({ slug });
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
+      const moved = await currentGroupSlug(slug);
+      if (moved) return <MovedPage href={`/group/${moved}`} what="plan" />;
       notFound();
     }
     throw e;
@@ -84,5 +98,11 @@ export default async function GroupPage({
  * build instead (F30).
  */
 export async function generateStaticParams() {
-  return staticSlugParams(readAllGroupIds, groupContentConfig, groupsByDate);
+  const params = await staticSlugParams(
+    readAllGroupIds,
+    groupContentConfig,
+    groupsByDate,
+  );
+  /* And a page at each former slug, which sends the reader on. */
+  return [...params, ...(await formerSlugParams(allGroupFormerSlugs))];
 }

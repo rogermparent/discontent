@@ -15,7 +15,7 @@ import { Group, GroupEntryValue } from "./types";
  * so there is no second parameter to declare.
  */
 export default function buildGroupIndexValue(group: Group): GroupEntryValue {
-  const { name, kind, image, tags, items } = group;
+  const { name, kind, image, tags, items, formerSlugs } = group;
   return {
     name,
     kind,
@@ -49,5 +49,7 @@ export default function buildGroupIndexValue(group: Group): GroupEntryValue {
       label,
       ...(group ? { group } : {}),
     })),
+    /* The engine's `former-slugs` aggregate folds the index value. */
+    ...(formerSlugs?.length ? { formerSlugs } : {}),
   };
 }

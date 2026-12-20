@@ -10,6 +10,9 @@ export function formatDryRun(result: RecipeDryRunResult): string {
     result.conflict
       ? `conflict: something already lives at ${result.slug}`
       : undefined,
+    result.formerSlugOf
+      ? `conflict: ${result.slug} is a former slug of ${result.formerSlugOf} (--reuse-former-slug takes it)`
+      : undefined,
     result.image ? formatImageProbe(result.image) : undefined,
     ...formatWarnings(result.warnings),
     formatJsonBlock(result.recipe),
@@ -22,11 +25,13 @@ export const createCommand: CommandDef<RecipeWriteResult | RecipeDryRunResult> =
   {
     name: "create",
     usage:
-      "recipes create (--file recipe.json | --stdin) [--overwrite] [--dry-run]",
+      "recipes create (--file recipe.json | --stdin) [--overwrite] [--reuse-former-slug] [--dry-run]",
     options: {
       file: { type: "string" },
       stdin: { type: "boolean" },
       overwrite: { type: "boolean" },
+      /* Take a slug another recipe was renamed away from. */
+      "reuse-former-slug": { type: "boolean" },
       "dry-run": { type: "boolean" },
     },
     write: true,
@@ -37,6 +42,7 @@ export const createCommand: CommandDef<RecipeWriteResult | RecipeDryRunResult> =
       });
       return backend.createRecipe(raw, {
         overwrite: booleanOption(options, "overwrite"),
+        reuseFormerSlug: booleanOption(options, "reuse-former-slug"),
         dryRun: booleanOption(options, "dry-run"),
       });
     },

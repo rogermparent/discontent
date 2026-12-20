@@ -12,7 +12,15 @@ import {
   readNutritionBankData,
 } from "recipe-website-common/controller/data/readNutritionBank";
 import { recipesByDate } from "recipe-website-common/controller/paginationConfigs";
-import { staticSlugParams } from "../../../../staticSlugParams";
+import {
+  formerSlugParams,
+  staticSlugParams,
+} from "../../../../staticSlugParams";
+import { MovedPage } from "recipe-website-common/components/MovedPage";
+import {
+  allRecipeFormerSlugs,
+  currentRecipeSlug,
+} from "recipe-website-common/controller/data/readFormerSlugs";
 import { AddRecipeToBrowserList } from "../../../../shopping/AddButtons";
 import { shoppingSourcesFor } from "../../../../shopping/sources";
 import {
@@ -27,7 +35,13 @@ export async function generateMetadata({
 }) {
   const { slug } = await params;
   const recipe = await recipeItems.read(slug);
-  if (!recipe) notFound();
+  if (!recipe) {
+    /* A renamed recipe's old slug: a page that sends the reader on. */
+    if (await currentRecipeSlug(slug)) {
+      return { title: "Moved", robots: { index: false } };
+    }
+    notFound();
+  }
   return { title: recipe?.name || slug };
 }
 
@@ -38,7 +52,11 @@ export default async function Recipe({
 }) {
   const { slug } = await params;
   const recipe = await recipeItems.read(slug);
-  if (!recipe) notFound();
+  if (!recipe) {
+    const moved = await currentRecipeSlug(slug);
+    if (moved) return <MovedPage href={`/recipe/${moved}`} what="recipe" />;
+    notFound();
+  }
   /* 51f: "Show grams" from the gram bank, read at build time (Df6). */
   const gramsBank = await readGramsBankEntries().catch(gramsBankOrSeed);
   /* 58b: the Nutrition panel from the nutrition bank, read at build time
@@ -75,5 +93,11 @@ export async function generateStaticParams() {
   /*
    * Never empty, and loud when the index is missing: see `staticSlugParams`.
    */
-  return staticSlugParams(readAllRecipeIds, recipeContentConfig, recipesByDate);
+  const params = await staticSlugParams(
+    readAllRecipeIds,
+    recipeContentConfig,
+    recipesByDate,
+  );
+  /* And a page at each former slug, which sends the reader on. */
+  return [...params, ...(await formerSlugParams(allRecipeFormerSlugs))];
 }

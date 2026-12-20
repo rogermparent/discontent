@@ -94,6 +94,29 @@ So a slugify upgrade changes only what new items are proposed as
 swaps in a deliberately different generator and shows that existing recipes,
 groups, tags, terms, links and re-imports all still resolve.
 
+### Former slugs
+
+A content type that sets `formerSlugs: true` remembers the slugs its items
+were renamed away from, so an old URL can still find them
+(`content/formerSlugs.ts`):
+
+- **The engine owns `formerSlugs` in the data file.** `updateContent` keeps
+  the stored list whatever the caller sent, and a rename appends the slug it
+  leaves and drops the slug it lands on (`nextFormerSlugs`: deduped, so a
+  rename back takes it off). `createContent` stores none.
+- **A derived aggregate, `former-slugs`** (`Record<former, current>`), is
+  appended by `aggregatesOf`, so every write keeps it, `rebuildIndex`
+  re-derives it and its version feeds the index version. It folds the
+  index value: `buildIndexValue` must carry `formerSlugs`. A live slug
+  always wins over a former one. `formerSlugOwner` (`content/formerSlugOwner.ts`)
+  reads it, folding the content index when it was never stored.
+- **The reuse guard.** A create or rename onto another item's former slug
+  throws `FormerSlugConflictError` (a `SlugConflictError`, with `owner`)
+  unless the write passes `reuseFormerSlug`; then the slug is taken off the
+  owner's list in the same write and commit. The generic actions answer it
+  with `slugConflict` plus `formerSlugOf`, and their overwrite actions (or a
+  `reuseFormerSlug=1` form field) confirm it.
+
 ## Sub-modules
 
 ### `content/`

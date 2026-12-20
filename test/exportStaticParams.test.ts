@@ -98,6 +98,20 @@ vi.mock("recipe-website-common/controller/data/readGroupsByRecipe", () => ({
   default: {},
 }));
 
+/*
+ * The former-slug lookups: cached aggregate reads built at module scope, as
+ * above. Empty unless a case says otherwise; a former slug becomes one more
+ * param, whose page sends the reader on.
+ */
+const recipeFormerSlugs = vi.fn<() => Promise<Record<string, string>>>();
+const groupFormerSlugs = vi.fn<() => Promise<Record<string, string>>>();
+vi.mock("recipe-website-common/controller/data/readFormerSlugs", () => ({
+  allRecipeFormerSlugs: async () => (await recipeFormerSlugs()) ?? {},
+  allGroupFormerSlugs: async () => (await groupFormerSlugs()) ?? {},
+  currentRecipeSlug: async () => undefined,
+  currentGroupSlug: async () => undefined,
+}));
+
 /* The same, for the group page's own "Appears in" block (23c). */
 vi.mock("recipe-website-common/controller/data/readGroupsByGroup", () => ({
   groupsByGroupReads: { read: async () => ({}) },
@@ -195,6 +209,9 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  /* No former slugs unless a case sets some (clearAllMocks keeps them). */
+  recipeFormerSlugs.mockResolvedValue({});
+  groupFormerSlugs.mockResolvedValue({});
 });
 
 describe("a dynamic export route never emits zero params", () => {
@@ -221,6 +238,25 @@ describe("a dynamic export route never emits zero params", () => {
    * The one that actually broke a build. A content directory with recipes and
    * no featured recipes is an ordinary state — a new site, and `search-corpus`.
    */
+  it("/recipe/[slug] and /group/[slug] add a param per former slug", async () => {
+    readAllRecipeIds.mockResolvedValue(["custard-pie"]);
+    recipeFormerSlugs.mockResolvedValue({ pie: "custard-pie" });
+    readAllGroupIds.mockResolvedValue([]);
+    groupFormerSlugs.mockResolvedValue({ "week-one": "week-two" });
+    const recipe =
+      await import("../websites/recipe-website/export/src/app/(recipes)/recipe/[slug]/page");
+    expect(await recipe.generateStaticParams()).toEqual([
+      { slug: "custard-pie" },
+      { slug: "pie" },
+    ]);
+    const group =
+      await import("../websites/recipe-website/export/src/app/(recipes)/group/[slug]/page");
+    expect(await group.generateStaticParams()).toEqual([
+      { slug: "_" },
+      { slug: "week-one" },
+    ]);
+  });
+
   it("/featured-recipe/[slug] emits a placeholder when nothing is featured", async () => {
     readAllFeaturedRecipeIds.mockResolvedValue([]);
     const { generateStaticParams } =
