@@ -747,9 +747,12 @@ test.describe("JSON write API", () => {
       recipes: ["api-naan"],
     });
 
+    /* Slug refs: what is left is the record API Naan's "bread" made. */
     const listed = await request.get("/api/taxonomies/tag?records=1");
     expect(listed.status()).toBe(200);
-    expect((await listed.json()).total).toBe(0);
+    const left = await listed.json();
+    expect(left.total).toBe(1);
+    expect(JSON.stringify(left)).toContain('"bread"');
   });
 
   test("revalidate and reindex are gated, and answer 200 with a token", async ({
