@@ -803,8 +803,11 @@ describe("renameTerm", () => {
 
 describe("mergeTerm", () => {
   it("moves the record when the target has none", async () => {
+    /*
+     * Slug refs: no seat touches a `cookies` carrier first — any write to one
+     * would give `cookies` its record — so the target stays record-less.
+     */
     await createTerm(ctx, { label: "Biscuits", description: "British." });
-    await assignTerm(ctx, "biscuits", { add: ["shortbread"] });
 
     const result = await mergeTerm(ctx, "biscuits", { into: "cookies" });
     expect(result).toMatchObject({
@@ -814,8 +817,6 @@ describe("mergeTerm", () => {
       recordMoved: true,
       deleted: false,
     });
-    /* The tag is gone; the carrier already had the target, so no duplicate. */
-    expect(await readRecipeTags("shortbread")).toEqual(["cookies", "baked"]);
     expect(await readTermFile("cookies")).toMatchObject({
       label: "cookies",
       description: "British.",
@@ -1234,12 +1235,15 @@ describe("term aliases (32i)", () => {
       (await mergeTerm(ctx, "baked", { into: "cookies" })).aliases,
     ).toEqual(["biscuits", "baked"]);
 
-    /* A bare tag into a bare tag: nowhere to keep it. */
+    /*
+     * Slug refs: an assign gives each tag its record, so two once-bare tags
+     * merge as records do — the target keeps the merged-away slug.
+     */
     await assignTerm(ctx, "supper", { add: ["shortbread"] });
     await assignTerm(ctx, "evening", { add: ["shortbread"] });
-    const none = await mergeTerm(ctx, "supper", { into: "evening" });
-    expect(none.aliases).toEqual([]);
-    expect(await pathExists(termFile("evening"))).toBe(false);
+    const merged = await mergeTerm(ctx, "supper", { into: "evening" });
+    expect(merged.aliases).toEqual(["supper"]);
+    expect((await readTermFile("evening")).aliases).toEqual(["supper"]);
   });
 
   it("an alias may not be spelled like another term's label, nor a label like an alias (review)", async () => {
