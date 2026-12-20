@@ -64,6 +64,12 @@ const MARK_PATHS = `<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8
  * site nav's Shopping (`ShoppingCart`). Each one's ink stays inside x 2–22,
  * y 2–22 (the cart's handle and wheels reach 23 with their stroke), so the
  * maskable layout keeps it well within the safe zone as it does the mark.
+ *
+ * The cart is lucide-react 0.563's `ShoppingCart`. lucide 1.x redrew it (a
+ * taller basket, bigger wheels), and the editor's nav now draws the new one,
+ * but the installed app's shortcut icons keep the old drawing until Roger
+ * picks the new one (dependency wave 2f): swap in 1.x's paths and rerun this
+ * script then.
  */
 export const SHORTCUT_GLYPHS = {
   shopping: `<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>`,
