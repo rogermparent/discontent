@@ -2,15 +2,14 @@ import Link from "next/link";
 import getMenuBySlug from "@discontent/menus-collection/controller/data/read";
 import { MenuItem } from "@discontent/menus-collection/controller/types";
 import { ComponentType, ReactNode } from "react";
+import { Mail, Globe } from "lucide-react";
 import {
-  Mail,
-  Globe,
   Instagram,
   Youtube,
   Twitter,
   Facebook,
   Github,
-} from "lucide-react";
+} from "@discontent/component-library/components/icons/brands";
 import {
   serializeThemeCss,
   type ColorMode,
@@ -156,7 +155,11 @@ function buildFooterColumns(items: MenuItem[]): FooterColumn[] {
     : columns;
 }
 
-/** Known contact keys → their lucide icon, label, and href builder. */
+/**
+ * Known contact keys → their icon, label, and href builder. Email and Website
+ * are lucide's; the brands are the component library's own (lucide 1.0
+ * dropped its brand icons), drawn as lucide 0.563 drew them.
+ */
 const CONTACT_META: Record<
   keyof ContactLinks,
   {
