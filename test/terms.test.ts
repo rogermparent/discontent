@@ -1241,8 +1241,8 @@ describe("term aliases (32i)", () => {
      */
     await assignTerm(ctx, "supper", { add: ["shortbread"] });
     await assignTerm(ctx, "evening", { add: ["shortbread"] });
-    const merged = await mergeTerm(ctx, "supper", { into: "evening" });
-    expect(merged.aliases).toEqual(["supper"]);
+    const folded = await mergeTerm(ctx, "supper", { into: "evening" });
+    expect(folded.aliases).toEqual(["supper"]);
     expect((await readTermFile("evening")).aliases).toEqual(["supper"]);
   });
 
