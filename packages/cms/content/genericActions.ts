@@ -221,6 +221,7 @@ export function createGenericActions<
         commitMessage: `Add new ${label}: ${slug}`,
         uploads,
         uploadFetch: editorConfig.uploadFetch,
+        alongside: editorConfig.alongside?.(parsed, { name: email, email }),
       });
     } catch (e) {
       if (e instanceof SlugConflictError) {
@@ -297,6 +298,10 @@ export function createGenericActions<
             commitMessage: `Add new ${label}: ${slug}`,
             uploads,
             uploadFetch: editorConfig.uploadFetch,
+            alongside: editorConfig.alongside?.(parsed, {
+              name: email,
+              email,
+            }),
           });
         },
       );
@@ -383,6 +388,7 @@ export function createGenericActions<
         commitMessage: `Update ${label}: ${slug}`,
         uploads,
         uploadFetch: editorConfig.uploadFetch,
+        alongside: editorConfig.alongside?.(parsed, { name: email, email }),
         onRename: editorConfig.onRename,
       });
     } catch (e) {
@@ -467,6 +473,10 @@ export function createGenericActions<
             commitMessage: `Update ${label}: ${slug}`,
             uploads,
             uploadFetch: editorConfig.uploadFetch,
+            alongside: editorConfig.alongside?.(parsed, {
+              name: email,
+              email,
+            }),
             onRename: editorConfig.onRename,
           });
         },

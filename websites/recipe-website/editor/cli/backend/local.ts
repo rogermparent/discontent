@@ -505,6 +505,33 @@ export function createLocalBackend({
       );
     },
 
+    async migrateSlugs({ apply = false, editorStopped = false } = {}) {
+      const { migrateSlugs } =
+        await import("../../controller/curation/migrateSlugs");
+      /*
+       * An apply rewrites what an editor may be serving. No file says that
+       * an editor serves a directory (the instance lock is the sync's, held
+       * only while one runs), so the caller says it: `--notify` refreshes a
+       * running editor after the commit; `--editor-stopped` says none runs.
+       * And the directory is named, never the engine's default — beside the
+       * workstation that is the real repo (as `nutrition-backfill`, 59b).
+       */
+      if (apply && !inProcess) {
+        if (!contentDirectoryNamed) {
+          throw new UsageError(
+            "migrate-slugs --apply writes to the content directory it is given: name it with --content-dir or CONTENT_DIRECTORY.",
+          );
+        }
+        if (!notify && !editorStopped) {
+          throw new UsageError(
+            "migrate-slugs --apply rewrites what a running editor serves: pass --notify (RECIPE_EDITOR_URL or --editor-url, and a write token) so it refreshes after the commit, or --editor-stopped to say no editor serves this content directory.",
+          );
+        }
+      }
+      if (apply) await guard();
+      return migrateSlugs(ctx, { apply });
+    },
+
     getInventory: () => inventory.readInventory(ctx),
     async patchInventory(raw) {
       await guard();

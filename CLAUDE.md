@@ -139,6 +139,46 @@ wave 2e).
 - No content migration was needed: `slugKey` equals what every stored slug
   and key was made with. See `packages/cms/README.md` › Slugs.
 
+**References store slugs; labels come from term records** (slug refs).
+
+- A recipe's or group's `tags` are term slugs, never display names. Every
+  write path resolves what it was given through `tagsForWrite`
+  (`common/controller/tagRefs.ts`): a term's slug, label or alias (any
+  case) stores that term's slug; any other name stores `nameSlug(name)`
+  (`slugKey` of the lowercased name, so "TidyMom®" is `tidymom`).
+  Those paths are the recipe and group forms (`formTags.ts`), the curation
+  seats behind MCP, the CLI, HTTP and the curator (`seatTags` in
+  `editor/controller/tagWrite.ts`), and term assign, rename and merge.
+- Every tag in use has a term record
+  (`taxonomies/tag/data/<slug>/term.json`). A write that introduces a new
+  tag creates the record in the same commit, through the engine's
+  `alongside` hook: inside the write's lock, before the item, the names are
+  resolved again and the records written; all or nothing (a failed record
+  takes back the others and stops the write; a write failing after them
+  takes them back too). The record has `label` = the name exactly as typed
+  (whitespace tidied; a slug typed as a slug is its own label). Its parent
+  is `drink` when the recipe also carries `drink` (and `drink` has a
+  record), else none. Such a record carries `"auto": true`; `term create`
+  on it fills it in (after the alias checks) instead of refusing, and
+  `term create` / `term update` clear the mark.
+- Display reads the record's `label` (`tagLabel`, `useTagLabel` /
+  `TagName` under the app layout's `TagLabelsProvider`). A tag with no
+  record shows as stored, the last resort, and it logs a warning.
+- `pnpm recipes migrate-slugs` is a dry run by default: per-file changes,
+  the records to create, and a summary. A slug-shaped stored tag's new
+  record is labelled in sentence case ("Agua fresca"; a word the carriers'
+  prose capitalises mid-sentence keeps it: "Tom and Jerry"); a word the
+  carriers write with one accent takes it ("Frosé"), one written two ways
+  is listed for a person to settle. Its parent
+  is `drink` when every carrier carries `drink`. `--apply` writes
+  everything as one commit under the write lock, to a named content
+  directory, and needs `--notify` (a running editor refreshes after) or
+  `--editor-stopped` — no file says an editor serves a directory. It is
+  idempotent, local only, and needs no `indexVersion` bump: index keys
+  were already `slugKey(tag)`.
+- Choice option and fill-in keys are still `slugKey(label)` at read time.
+  Stored keys for them are a follow-up.
+
 ## Durable docs
 
 Read these before planning work in their areas; they are the memory that

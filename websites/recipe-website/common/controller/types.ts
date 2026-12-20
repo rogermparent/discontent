@@ -254,6 +254,12 @@ export interface TagTerm extends Term {
    * `term_update` is what refuses to store one in the first place.
    */
   pinned?: string[];
+  /**
+   * Slug refs: made by a tag write (the tag's first use), not by a person —
+   * so `term create` fills it in rather than refusing it. `term create` and
+   * `term update` clear it.
+   */
+  auto?: true;
 }
 
 /**

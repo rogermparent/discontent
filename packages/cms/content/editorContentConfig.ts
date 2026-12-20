@@ -2,6 +2,7 @@ import type { ContentFormState } from "../forms/formState";
 import type {
   ContentTypeConfig,
   ContentWriteResult,
+  AlongsideHook,
   UpdateContentOptions,
   UploadFetch,
   UploadSpec,
@@ -125,4 +126,15 @@ export interface EditorContentConfig<
    * app's own state that names the item by slug, rewritten in the same write.
    */
   onRename?: UpdateContentOptions["onRename"];
+
+  /**
+   * The engine's `alongside` for a create or update from the form (slug
+   * refs): records the write implies — the recipe site's term record for a
+   * tag no term has yet — written in the same lock and commit. Given the
+   * parsed form and the commit's author; `undefined` writes nothing beside.
+   */
+  alongside?: (
+    parsed: TParsed,
+    author: { name: string; email: string },
+  ) => AlongsideHook<TData> | undefined;
 }

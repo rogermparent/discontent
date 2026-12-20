@@ -229,7 +229,8 @@ describe("the MCP registry over an in-memory transport", () => {
     expect((await call("tag_list", {})).data).toEqual({ tags: ["dessert"] });
     expect((await call("tag_list", { terms: true })).data).toEqual({
       tags: ["dessert"],
-      terms: [{ slug: "dessert", label: "dessert", count: 1, record: false }],
+      /* Slug refs: the cake's "Dessert" made the term's record. */
+      terms: [{ slug: "dessert", label: "Dessert", count: 1, record: true }],
     });
 
     /* And a term failure arrives in the layer's own shape. */

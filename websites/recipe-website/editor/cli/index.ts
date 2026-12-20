@@ -50,6 +50,7 @@ import { reviseCommand } from "./commands/revise";
 import { scalingCheckCommand } from "./commands/scalingCheck";
 import { scalingApplyCommand } from "./commands/scalingApply";
 import { retagCommand } from "./commands/retag";
+import { migrateSlugsCommand } from "./commands/migrateSlugs";
 import { gitCommands } from "./commands/git";
 import { groupCommands } from "./commands/group";
 import { holidaysCommand } from "./commands/holidays";
@@ -118,6 +119,8 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   "scaling-apply": scalingApplyCommand,
   /* A recipe's code-read tags read again, as a diff (65b). */
   retag: retagCommand,
+  /* Stored tags as term slugs, a record for every tag in use (slug refs). */
+  "migrate-slugs": migrateSlugsCommand,
   /* The recipes existing recipes' pages link to (50e). */
   linked: linkedCommand,
   image: imageCommand,
@@ -237,6 +240,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   scaling-check [--slug s …]
   scaling-apply <corrections.json> [--apply] [--slug s …]
   retag <slug…> | --all [--only vegetarian,quick,…] [--apply [--remove]]
+  migrate-slugs [--apply (--notify | --editor-stopped)]
   grams <slug> [--paste file] [--model] [--with auto|local|claude] [--dry-run]
   nutrition <slug> [--model] [--with auto|local|claude]
   nutrition-backfill [--apply] [--limit N] [--resume] [--seed S]

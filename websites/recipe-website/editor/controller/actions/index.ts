@@ -54,6 +54,7 @@ import {
 import { labelForWrite, othersCiting } from "../curation/pageLabel";
 import { repointShoppingRecipe } from "../curation/shopping";
 import { fetchImageFilePaced } from "../imageImport";
+import { formTermsAlongside, storedFormTags } from "../formTags";
 import { currentIndexVersion } from "../indexVersion";
 import type { EditorContentConfig } from "@discontent/cms/content/editorContentConfig";
 import { createGenericActions } from "@discontent/cms/content/genericActions";
@@ -320,10 +321,12 @@ const recipeEditorConfig: EditorContentConfig<
     return { success: true as const, parsed: formResult.data };
   },
 
-  async buildCreateData(parsed) {
+  async buildCreateData(parsed, contentDirectory) {
     const date: number = parsed.date || Date.now();
     const slug = proposeSlug(parsed.slug || createDefaultSlug(parsed));
     const { data } = await buildRecipeData(parsed, date);
+    /* Slug refs: the names typed are stored as term slugs. */
+    data.tags = await storedFormTags(contentDirectory, parsed.tags);
     return { slug, data };
   },
 
@@ -341,6 +344,7 @@ const recipeEditorConfig: EditorContentConfig<
       contentDirectory,
       currentSlug,
     });
+    data.tags = await storedFormTags(contentDirectory, parsed.tags);
     return { slug, data };
   },
 
@@ -370,6 +374,9 @@ const recipeEditorConfig: EditorContentConfig<
   /* 52b: a rename repoints the shopping lists' items in its own commit. */
   onRename: ({ contentDirectory, previousSlug, slug, warn }) =>
     repointShoppingRecipe(contentDirectory, previousSlug, slug, warn),
+
+  /* Slug refs: a tag no term has yet gets its record in the same commit. */
+  alongside: (parsed, author) => formTermsAlongside(parsed.tags, author),
 
   async checkSlugConflict(slug, contentDirectory) {
     try {

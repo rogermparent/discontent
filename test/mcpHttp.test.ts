@@ -245,8 +245,14 @@ describe("the MCP registry over HTTP", () => {
     expect(result.isError).not.toBe(true);
 
     /* The route's `onWrite` is what makes a browser page correct afterwards. */
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ kind: "create", contentType: "recipes" });
+    /* Slug refs: the new tag's record ("Dessert"), then the recipe. */
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      kind: "create",
+      contentType: "tag-terms",
+      slug: "dessert",
+    });
+    expect(events[1]).toMatchObject({ kind: "create", contentType: "recipes" });
     expect(bulk).toBe(0);
 
     /*

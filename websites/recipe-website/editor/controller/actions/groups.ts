@@ -1,6 +1,7 @@
 "use server";
 
 import { lockedRebuild } from "../lockedRebuild";
+import { formTermsAlongside, storedFormTags } from "../formTags";
 import { rebuildIndex } from "@discontent/cms/content/rebuildIndex";
 import { revalidateDerivedState } from "@discontent/cms/content/next/revalidateDerived";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
@@ -148,13 +149,13 @@ const groupEditorConfig: EditorContentConfig<
     return { success: true as const, parsed: formResult.data };
   },
 
-  async buildCreateData(parsed) {
+  async buildCreateData(parsed, contentDirectory) {
     const date: number = parsed.date || Date.now();
     const slug = proposeSlug(
       parsed.slug || createDefaultGroupSlug({ name: parsed.name, date }),
     );
     const { data } = buildGroupData(parsed, date);
-    return { slug, data };
+    return { slug, data: await withStoredTags(data, parsed, contentDirectory) };
   },
 
   async buildUpdateData(parsed, currentSlug, currentDate, contentDirectory) {
@@ -171,7 +172,7 @@ const groupEditorConfig: EditorContentConfig<
       contentDirectory,
     });
     const { data } = buildGroupData(parsed, date, current);
-    return { slug, data };
+    return { slug, data: await withStoredTags(data, parsed, contentDirectory) };
   },
 
   async buildCreateUploads(parsed) {
@@ -191,7 +192,22 @@ const groupEditorConfig: EditorContentConfig<
   buildCurrentIndexKey(currentDate, currentSlug): GroupEntryKey {
     return [currentDate, currentSlug];
   },
+
+  /* Slug refs: a tag no term has yet gets its record in the same commit. */
+  alongside: (parsed, author) => formTermsAlongside(parsed.tags, author),
 };
+
+/** Slug refs: the group's tag names stored as term slugs (none: no key). */
+async function withStoredTags(
+  data: Group,
+  parsed: { tags: string[] },
+  contentDirectory: string,
+): Promise<Group> {
+  const tags = await storedFormTags(contentDirectory, parsed.tags);
+  const { tags: _named, ...rest } = data;
+  void _named;
+  return tags ? { ...rest, tags } : (rest as Group);
+}
 
 const groupActions = createGenericActions(groupEditorConfig);
 

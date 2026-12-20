@@ -153,11 +153,16 @@ describe("the tag picker (tagPicker)", () => {
     ).toEqual(["american"]);
   });
 
-  it("adds a typed tag normalized, unless the recipe already has that term", () => {
+  it("adds a typed tag (a term's name as its slug, a new one as typed), unless the recipe already has that term", () => {
     const { model } = picker();
+    /* Slug refs: "Fall Favorites" is the `fall` term's label. */
     expect(addTag(model, ["dessert"], "  Fall  Favorites ")).toEqual([
       "dessert",
-      "fall favorites",
+      "fall",
+    ]);
+    expect(addTag(model, ["dessert"], "  Porch  Season ")).toEqual([
+      "dessert",
+      "Porch Season",
     ]);
     expect(addTag(model, ["dessert"], "Desserts")).toEqual(["dessert"]);
     expect(addTag(model, ["dessert"], "typo")).toEqual(["dessert", "typo"]);

@@ -1050,6 +1050,12 @@ export function createHttpBackend({
       });
     },
 
+    async migrateSlugs() {
+      throw new UsageError(
+        "migrate-slugs runs on a content directory, not over HTTP: unset RECIPE_API_URL and point CONTENT_DIRECTORY (or --content-dir) at the repo.",
+      );
+    },
+
     /*
      * The git seats (23d/D23). Every one is authenticated on the server, reads
      * included — a content repository's history names files, branches and

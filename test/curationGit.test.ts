@@ -1436,8 +1436,9 @@ describe("batched term writes (F34)", () => {
     const commits = await commitsSince(before);
     expect(commits).toHaveLength(1);
     expect(commits[0].message).toBe("Assign term: plans (+2 groups)");
+    /* Slug refs: the term's record, made in the same commit. */
     expect([...commits[0].files].sort()).toEqual(
-      ["week-one", "week-two"].map(groupFile),
+      [...["week-one", "week-two"].map(groupFile), termFile("plans")].sort(),
     );
   });
 
@@ -1578,7 +1579,10 @@ describe("batched term writes (F34)", () => {
     expect(commits[0].message).toBe(
       "Assign term: cookies (+1 recipe) (partial)",
     );
-    expect(commits[0].files).toEqual([recipeFile("gingerbread")]);
+    /* Slug refs: the record the assign made first is in the partial too. */
+    expect([...commits[0].files].sort()).toEqual(
+      [recipeFile("gingerbread"), termFile("cookies")].sort(),
+    );
     expect(await clean()).toBe(true);
     expect((await readRecipeFile("gingerbread")).tags).toEqual(["cookies"]);
     expect((await readRecipeFile("shortbread")).tags).toBeUndefined();

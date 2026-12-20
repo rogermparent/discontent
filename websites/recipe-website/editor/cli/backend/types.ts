@@ -131,6 +131,7 @@ import type {
   RecipeWriteResult,
 } from "../../controller/curation/recipes";
 import type { ReindexResult } from "../../controller/curation/reindex";
+import type { MigrateSlugsResult } from "../../controller/curation/migrateSlugs";
 import type {
   HolidayGetResult,
   HolidayListResult,
@@ -642,6 +643,17 @@ export interface CuratorBackend {
   assignTerm(slug: string, raw: unknown): Promise<TermAssignResult>;
 
   reindex(contentType?: string): Promise<ReindexResult>;
+
+  /**
+   * Slug refs: stored tags as term slugs and a record for every tag in use
+   * (`recipes migrate-slugs`). A dry run unless `apply`. Local only; an
+   * apply needs a named content directory and either `--notify` (a running
+   * editor refreshes after) or `editorStopped` (none serves it).
+   */
+  migrateSlugs(options?: {
+    apply?: boolean;
+    editorStopped?: boolean;
+  }): Promise<MigrateSlugsResult>;
 
   /* --- holidays (42h) --------------------------------------------------- */
 

@@ -26,6 +26,8 @@ import { resolveRecipeVideoSrc } from "../../controller/recipeVideo";
 import { isYouTubeUrl, videoStartSeconds } from "../../util/videoUrl";
 import { formatDurationLong } from "../../util/formatDuration";
 import { tagSearchHref } from "../SearchForm/queryLanguage";
+import { tagTermReads } from "../../controller/data/readTagTerms";
+import { tagLabel } from "../../controller/tagRefs";
 import { RecipeCardPlaceholder } from "../List/shared";
 import { PathHeadsUpNotes } from "./HeadsUp";
 import { stepUses } from "../../util/stepIngredients";
@@ -113,6 +115,10 @@ export async function RecipeView({
   } = recipe;
   /* 47j: the recipe's own notes, after the steps. */
   const notes = cleanNotes(recipe.notes);
+  /* Slug refs: tags are slugs; what a reader sees is the term's label. */
+  const tagTree = tags?.length
+    ? await tagTermReads.tree.read().catch(() => null)
+    : null;
 
   // Calculate the totalTime from prepTime and cookTime if not provided
   const totalTime = recipe.totalTime || (prepTime || 0) + (cookTime || 0);
@@ -197,6 +203,7 @@ export async function RecipeView({
               <ChoicesProvider slug={slug} choices={choices}>
                 <RecipeJsonLD
                   recipe={recipe}
+                  tagLabels={tagTree}
                   image={recipeImageProps?.props.src}
                   video={resolveRecipeVideoSrc(slug, video)}
                 />
@@ -281,7 +288,9 @@ export async function RecipeView({
                         >
                           {tags.map((tag) => (
                             <Badge key={tag} asChild variant="secondary">
-                              <Link href={tagSearchHref(tag)}>{tag}</Link>
+                              <Link href={tagSearchHref(tag)}>
+                                {tagLabel(tagTree, tag)}
+                              </Link>
                             </Badge>
                           ))}
                         </div>

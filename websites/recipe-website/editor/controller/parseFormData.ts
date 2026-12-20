@@ -6,7 +6,7 @@ import { ZodSafeParseResult, z } from "zod";
 import parseFormData from "@discontent/cms/forms/parseFormData";
 import checkboxSchema from "@discontent/cms/forms/schema/checkbox";
 import dateEpochSchema from "@discontent/cms/forms/schema/dateEpoch";
-import { normalizeTags } from "recipe-website-common/controller/normalizeTags";
+import { tidyTagName } from "recipe-website-common/controller/tagRefs";
 import { choiceProblems } from "recipe-website-common/util/choiceChecks";
 import {
   USES_MAX_NAMES,
@@ -525,7 +525,11 @@ const RecipeFormSchema = z.object({
   tags: z
     .array(z.string())
     .optional()
-    .transform((tags) => (tags ? normalizeTags(tags) : undefined)),
+    /* Names as typed (slug refs): the save stores each as its term's slug
+     * and labels a new term with it (`storedFormTags`). */
+    .transform((tags) =>
+      tags ? tags.map(tidyTagName).filter(Boolean) : undefined,
+    ),
   ingredients: ingredientsSchema,
   instructions: instructionsSchema,
   notes: notesSchema,

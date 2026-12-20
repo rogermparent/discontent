@@ -13,6 +13,7 @@ import {
 } from "./filesystem";
 import { syncPaginationIndexes } from "../pagination/syncContentItem";
 import { createReferenceResolver, resolveReferences } from "./references";
+import { runAlongside, undoAlongside } from "./alongside";
 import { updateDependents } from "./updateDependents";
 import type {
   ContentTypeConfig,
@@ -98,7 +99,6 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
   const {
     config,
     slug,
-    data,
     contentDirectory: providedContentDirectory,
     author,
     commitMessage,
@@ -124,6 +124,26 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
     }
   }
 
+  /*
+   * 0b. Records this write implies (slug refs), before the item: fatal, and
+   *     taken back should anything after fail, so a failed write leaves
+   *     neither. They join this write's commit.
+   */
+  const alongside = await runAlongside(
+    options.alongside,
+    contentDirectory,
+    options.data,
+  );
+  const data = alongside?.data ?? options.data;
+  touchedPaths.push(...(alongside?.paths ?? []));
+  try {
+    return await writeItem();
+  } catch (error) {
+    await undoAlongside(alongside, `${config.contentType}/${slug}`);
+    throw error;
+  }
+
+  async function writeItem(): Promise<ContentWriteResult> {
   // 1. Process uploads
   if (uploads) {
     const resolvedUploads: Record<string, FileUploadData | undefined> = {};
@@ -194,12 +214,18 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
   // 6. Commit to git — unless the caller is batching (`commit: false`),
   //    in which case the paths go back to it instead.
   if (!commit) {
-    return { pagination, aggregates, dependents, touchedPaths };
+    return {
+      pagination,
+      aggregates,
+      dependents,
+      touchedPaths,
+    };
   }
   const message = commitMessage || `Add new ${config.contentType}: ${slug}`;
   await commitContentChanges(message, author, touchedPaths, contentDirectory);
 
   return { pagination, aggregates, dependents };
+  }
 }
 
 export default createContent;
