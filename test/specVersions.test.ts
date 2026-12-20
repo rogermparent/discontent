@@ -250,9 +250,25 @@ describe("declared spec versions", () => {
     expect(readConfigModule("packages/cms/taxonomies/aggregates.ts"))
       .toMatchInlineSnapshot(`
         {
-          "hash": "bf96437b3dc9c7e0",
+          "hash": "4ea5968f2d09b82a",
           "versions": [
             "2",
+          ],
+        }
+      `);
+  });
+
+  /*
+   * The former-slug fold (`former-slugs`), derived for every type that keeps
+   * former slugs — an engine fold like the two around it.
+   */
+  it("engine former-slugs fold", () => {
+    expect(readConfigModule("packages/cms/content/formerSlugs.ts"))
+      .toMatchInlineSnapshot(`
+        {
+          "hash": "e15b51a2799db00e",
+          "versions": [
+            "1",
           ],
         }
       `);
