@@ -641,6 +641,13 @@ describe("an equipment ask searches for the pan's uses (62j)", () => {
         "aebleskiver pan egg bites",
         "aebleskiver pan cake pops",
       ],
+      /* Case y (2026-12-20): the dishes' versions, each pan's first. */
+      twists: [
+        "dessert takoyaki",
+        "savory aebleskiver",
+        "sweet takoyaki",
+        "stuffed aebleskiver",
+      ],
     });
     /* From the ask when the read's subject is the dish alone (qwen). */
     expect(equipmentOf("takoyaki", TAKO_ASK)).toEqual(takoPans);
@@ -713,6 +720,34 @@ describe("an equipment ask searches for the pan's uses (62j)", () => {
     });
   });
 
+  it("searches the dish's versions too when a quota is non-standard (case y, 2026-12-20)", () => {
+    expect(equipmentQueries(takoPans, { novel: true })).toEqual({
+      main: "takoyaki recipe",
+      more: [
+        "aebleskiver recipe",
+        "dessert takoyaki recipe",
+        "savory aebleskiver recipe",
+        "takoyaki pan recipes",
+        "what to make in an aebleskiver pan",
+        "aebleskiver pan recipe ideas",
+      ],
+    });
+    /* One pan: both its versions. */
+    expect(
+      equipmentQueries(equipmentOf("takoyaki pan")!, { novel: true }).more,
+    ).toEqual([
+      "dessert takoyaki recipe",
+      "sweet takoyaki recipe",
+      "takoyaki pan recipes",
+      "what to make in a takoyaki pan",
+      "takoyaki pan recipe ideas",
+    ]);
+    /* A pan with none known searches as before. */
+    expect(
+      equipmentQueries(equipmentOf("waffle iron")!, { novel: true }),
+    ).toEqual(equipmentQueries(equipmentOf("waffle iron")!));
+  });
+
   it("follows a list of the pan's uses as a roundup", () => {
     expect(usesListTitle("What to Make in a Takoyaki Pan")).toBe(true);
     expect(usesListTitle("15 Things You Can Make in an Aebleskiver Pan")).toBe(
@@ -754,6 +789,17 @@ describe("an equipment ask searches for the pan's uses (62j)", () => {
     expect(equipmentDishName("Traditional Osaka Takoyaki", takoPans)).toBe(
       "classic",
     );
+    /* Case y (2026-12-20): a version named by a twist the run searched
+     * for the non-standard quota is in it, whatever the judge said. */
+    for (const name of [
+      "Savory Potato Aebleskivers",
+      "Savoury Vegetable Aebleskivers (Appe)",
+      "Chocolate Takoyaki Dessert Balls",
+      "Easy Stuffed Ricotta Ebelskivers",
+    ]) {
+      expect(equipmentDishName(name, takoPans), name).toBe("version");
+      expect(equipmentGroup(name, groups, takoPans), name).toBe(1);
+    }
     /* The qwen rerun (2026-12-07, case y run 1): "fried" and "for" are
      * classic words, so these are standard, not versions. */
     for (const name of [
@@ -1374,6 +1420,99 @@ describe("case y: the takoyaki ask as quotas, on the pan's uses (62j)", () => {
     );
     expect(result.text).not.toContain("misses");
     expect(result.text).not.toContain("Panna Cotta");
+    expect(await scoreY(records, result)).toEqual({ matched: true, notes: [] });
+  });
+
+  it("finds non-standard pages by the dish's versions when you have the classics (case y, 2026-12-20)", async () => {
+    /* Three Claude runs on main 9ba069fb (jobs 01MA8Z1TC713T2HTA1PECCYQA4,
+     * 01MA90RAQANE88GSJFBDFFCW3T, 01MA90X55CVSWTC7VBF8JV42H5) held one
+     * standard page and no non-standard one: the content had the classic
+     * dishes, so the dish's searches gave pages close to yours, and the
+     * pan's uses gave only roundups whose recipes are in their text (their
+     * links were other articles). */
+    await createRecipe(ctx, { name: "Takoyaki", date: 1_005 });
+    await createRecipe(ctx, { name: "Danish Aebleskiver Recipe", date: 1_006 });
+    const tako = await site(recipePage("Takoyaki (Octopus Balls)", TAKO_LINES));
+    const buttermilk = await site(
+      recipePage("Buttermilk Aebleskivers", AEBLE_LINES),
+    );
+    const chocolate = await site(
+      recipePage(
+        "Chocolate Takoyaki Dessert Balls",
+        ["1 cup pancake mix", "1 banana", "2 oz chocolate pieces"],
+        "Sweet takoyaki balls made in the takoyaki pan.",
+      ),
+    );
+    const savory = await site(
+      recipePage(
+        "Savory Potato Aebleskivers",
+        ["1 cup mashed potatoes", "1 cup flour", "1 cup milk", "2 eggs"],
+        "Savory potato rounds from the aebleskiver pan.",
+      ),
+    );
+    const list = await site(
+      "<html><head><title>Takoyaki Pan Heaven</title></head></html>",
+    );
+    const asked = await searchOf(
+      (key) =>
+        ({
+          "takoyaki recipe": [{ title: "Takoyaki Recipe - Osaka", url: tako }],
+          "aebleskiver recipe": [
+            { title: "Buttermilk Aebleskivers", url: buttermilk },
+          ],
+          "dessert takoyaki recipe": [
+            {
+              title: "Chocolate Takoyaki Dessert Balls Recipe - Bite",
+              url: chocolate,
+            },
+          ],
+          "savory aebleskiver recipe": [
+            { title: "Savory Potato Aebleskivers", url: savory },
+          ],
+          "takoyaki pan recipes": [
+            {
+              title:
+                "Takoyaki Pan Heaven: Serving Up 3 Crazy Recipes in Ball Form",
+              url: list,
+            },
+          ],
+        })[key] ?? [],
+    );
+    const { chat } = standInChat({
+      intent_online_ask: CLAUDE_READ,
+      intent_online_pick: {
+        picks: [
+          { n: 1, why: "Classic buttermilk aebleskiver.", group: "G1" },
+          { n: 2, why: "Sweet balls from the takoyaki pan.", group: "G2" },
+          /* As Claude did (job 01MA92CRNKJED75GBSEACNNC88): a savory
+           * aebleskiver put in "standard". */
+          { n: 3, why: "A savory aebleskiver.", group: "G1" },
+        ],
+      },
+    });
+    const { result, records } = await run(TAKO_ASK, chat);
+    expect(result.stopReason).toBe("done");
+    const outcome = result.outcome as OnlineOutcome;
+
+    /* The versions were searched beside the dish and the pan's uses. */
+    expect(asked).toEqual(
+      expect.arrayContaining([
+        "takoyaki recipe",
+        "aebleskiver recipe",
+        "dessert takoyaki recipe",
+        "savory aebleskiver recipe",
+        "takoyaki pan recipes",
+      ]),
+    );
+    /* The classic is yours; the versions are new. */
+    expect(outcome.close?.map((row) => row.like.slug)).toContain("takoyaki");
+    expect(heldUrls(records)).toEqual([buttermilk, chocolate, savory]);
+    expect(outcome.proposed.map((item) => [item.name, item.group])).toEqual([
+      ["Buttermilk Aebleskivers", "standard"],
+      ["Chocolate Takoyaki Dessert Balls", "non-standard"],
+      ["Savory Potato Aebleskivers", "non-standard"],
+    ]);
+    expect(result.text).toContain("1 of 2 standard");
     expect(await scoreY(records, result)).toEqual({ matched: true, notes: [] });
   });
 
