@@ -50,6 +50,7 @@ import {
 import { storedFormTags } from "../websites/recipe-website/editor/controller/formTags";
 import parseRecipeFormData from "../websites/recipe-website/editor/controller/parseFormData";
 import { createRecipe as createRecipeAction } from "../websites/recipe-website/editor/controller/actions";
+import { auth } from "./stub_auth.js";
 
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
@@ -371,6 +372,7 @@ describe("every write path stores slugs (the guard)", () => {
   });
 
   it("the recipe form's server action: slugs, the record under drink, one commit", async () => {
+    auth.mockResolvedValue({ user: { email: "author@test.local" } });
     await createTerm(ctx, { label: "Drinks", slug: "drink" });
     const before = commitCount();
     const form = new FormData();
@@ -380,7 +382,9 @@ describe("every write path stores slugs (the guard)", () => {
     form.set("ingredients[0].ingredient", "1 oz whiskey");
     form.set("instructions[0].text", "Stir.");
     const state = await createRecipeAction(null, form);
-    expect(state?.message ?? "").not.toMatch(/fail|error/i);
+    expect(state).toMatchObject({
+      message: expect.stringMatching(/successful/),
+    });
     expect(await recipeTags("hot-toddy")).toEqual(["drink", "hot-toddy"]);
     expect(
       await readJson(

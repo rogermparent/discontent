@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Slug refs review: a write whose new tags need records is all or nothing.
 // The records are written inside the write's lock before the item (the
 // engine's `alongside` hook); when one of them fails, the ones already made
