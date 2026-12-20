@@ -42,10 +42,11 @@ export default async function Recipe({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ fill?: string | string[] }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
-  const fillJob = fillJobParam((await searchParams).fill);
+  const search = await searchParams;
+  const fillJob = fillJobParam(search.fill);
   const user = await auth();
   if (!user) {
     return redirectToLogin(
@@ -56,7 +57,7 @@ export default async function Recipe({
   if (!recipe) {
     return recipeMovedOrNotFound(slug, {
       suffix: "/edit",
-      search: fillJob ? { fill: fillJob } : undefined,
+      search,
     });
   }
   const { image } = recipe;

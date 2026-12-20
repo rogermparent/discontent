@@ -119,6 +119,14 @@ test.describe("Renaming a recipe rewrites the links to it (52b)", () => {
     });
     expect(api308.status()).toBe(308);
     expect(api308.headers()["location"]).toBe("/api/recipe/milk-kefir");
+    /*
+     * Neither 308 may be cached: a former slug can come back (a rename
+     * back, or another recipe taking it), and a cached /a → /b beside the
+     * server's /b → /a would loop. The pages are force-dynamic, so Next
+     * marks them uncacheable; the API says no-store itself.
+     */
+    expect(page308.headers()["cache-control"]).toMatch(/no-store|no-cache/);
+    expect(api308.headers()["cache-control"]).toBe("no-store");
 
     await page.goto("/recipe/kefir");
     await expect(page).toHaveURL(baseURL + "/recipe/milk-kefir");

@@ -28,6 +28,7 @@ import type {
 } from "@discontent/cms/content/types";
 import { updateContent } from "@discontent/cms/content/updateContent";
 import { formerSlugOwner } from "@discontent/cms/content/formerSlugOwner";
+import { claimSlug } from "@discontent/cms/content/formerSlugWrite";
 import { exists } from "fs-extra";
 import {
   matchesFilter,
@@ -103,6 +104,18 @@ export interface RecipeDetail {
   path: string;
   url: string;
   recipe: Recipe;
+}
+
+/**
+ * What a read of a former slug answers on the CLI's two backends: not_found,
+ * as a write to it does, naming the recipe it now redirects to. A read that
+ * found the moved recipe would hand its caller a slug every write refuses.
+ */
+export function movedNotFound(slug: string, current: string): NotFoundError {
+  return new NotFoundError(
+    `No recipe at slug "${slug}": it was renamed to "${current}" (its old links redirect there)`,
+    slug,
+  );
 }
 
 export interface RecipeWriteResult {
@@ -603,6 +616,16 @@ export async function createRecipe(
 
   if (overwrite) {
     /*
+     * The former-slug guard first: overwrite replaces the recipe *at* this
+     * slug, and is no confirm to take another recipe's old links. Checked
+     * before the delete, which commits on its own — a refusal after it
+     * would leave the slug's recipe deleted and nothing in its place.
+     */
+    await claimSlug(recipeContentConfig, slug, {
+      reuse: reuseFormerSlug,
+      contentDirectory: ctx.contentDirectory,
+    });
+    /*
      * Delete-then-create, not `action: "overwrite"` (fact 7). The engine's
      * overwrite skips the conflict check and nothing else, so the old item's
      * *uploads* directory survives — the editor's `deleteConflictingContent`
@@ -878,14 +901,45 @@ async function formerOf(
   return owner && owner !== self ? { formerSlugOf: owner } : {};
 }
 
-export async function slugIsTaken(ctx: CurationContext, slug: string) {
-  return exists(
+/**
+ * The recipe that holds a slug: the one stored at it, else the one renamed
+ * away from it (a former slug — its old links open that recipe). Undefined
+ * when the slug is free. `self` is the recipe asking, whose own former slugs
+ * are free to it (a rename back).
+ */
+export async function slugHolder(
+  ctx: CurationContext,
+  slug: string,
+  self?: string,
+): Promise<string | undefined> {
+  const stored = await exists(
     getContentItemDirectory(
       recipeContentConfig as unknown as ContentTypeConfig,
       slug,
       ctx.contentDirectory,
     ),
   );
+  if (stored) return slug;
+  const owner = await formerSlugOwner(
+    recipeContentConfig,
+    slug,
+    ctx.contentDirectory,
+  );
+  return owner && owner !== self ? owner : undefined;
+}
+
+/**
+ * Whether a slug is taken: a recipe is stored at it, or one was renamed away
+ * from it. Every import's free-slug check asks this, so an import never
+ * lands on a former slug — it takes the site-suffix path (e06, 54a) as for
+ * a live slug; only an explicit `reuseFormerSlug` takes one.
+ */
+export async function slugIsTaken(
+  ctx: CurationContext,
+  slug: string,
+  self?: string,
+): Promise<boolean> {
+  return (await slugHolder(ctx, slug, self)) !== undefined;
 }
 
 export async function previewCreateRecipe(
@@ -962,7 +1016,8 @@ export async function previewUpdateRecipe(
     dryRun: true,
     slug,
     ...(tags.newTerms.length > 0 ? { newTerms: tags.newTerms } : {}),
-    conflict: slug !== currentSlug && (await slugIsTaken(ctx, slug)),
+    conflict:
+      slug !== currentSlug && (await slugIsTaken(ctx, slug, currentSlug)),
     ...(slug !== currentSlug ? await formerOf(ctx, slug, currentSlug) : {}),
     recipe: data,
     ...(image ? { image } : {}),

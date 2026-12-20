@@ -14,8 +14,10 @@ export const dynamic = "force-dynamic";
 
 export default async function EditGroupPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
 
@@ -29,7 +31,10 @@ export default async function EditGroupPage({
     group = await getGroupBySlug({ slug });
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
-      return groupMovedOrNotFound(slug, { suffix: "/edit" });
+      return groupMovedOrNotFound(slug, {
+        suffix: "/edit",
+        search: await searchParams,
+      });
     }
     throw e;
   }

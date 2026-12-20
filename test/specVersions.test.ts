@@ -266,7 +266,7 @@ describe("declared spec versions", () => {
     expect(readConfigModule("packages/cms/content/formerSlugs.ts"))
       .toMatchInlineSnapshot(`
         {
-          "hash": "e15b51a2799db00e",
+          "hash": "e45d78dc6df1c974",
           "versions": [
             "1",
           ],

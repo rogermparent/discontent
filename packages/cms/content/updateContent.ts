@@ -164,11 +164,20 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
         contentDirectory,
       });
     }
+    /* A missing file has no list to keep; an unreadable one is said, since
+     * this write then stores none and its old links stop redirecting. */
     const stored = await readContentFromFilesystem<TData>(
       config as ContentTypeConfig<TData>,
       currentSlug,
       contentDirectory,
-    ).catch(() => undefined);
+    ).catch((error: unknown) => {
+      if ((error as { code?: unknown })?.code !== "ENOENT") {
+        console.warn(
+          `${config.contentType}/${currentSlug}: could not read the stored item for its former slugs (${error instanceof Error ? error.message : String(error)}); they are not kept by this write`,
+        );
+      }
+      return undefined;
+    });
     formerSlugs = nextFormerSlugs(formerSlugsOf(stored), {
       ...(willRename ? { from: currentSlug } : {}),
       to: slug,

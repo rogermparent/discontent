@@ -197,6 +197,11 @@ wave 2e).
   `?reuseFormerSlug=1`; CLI `--reuse-former-slug`; the recipe form's
   "Take the slug", the group form's box). Reusing takes it off the other
   item in the same commit. Recipe `indexVersion` "4", group "2".
+- Imports treat a former slug as taken (`slugIsTaken`, `placeLinkedSlug`),
+  so they take the site suffix or the "taken by …" offer; the curator loop
+  never sees `reuseFormerSlug`. An overwrite or re-import drops the
+  recipe's former slugs (a create stores none). Code from before this
+  drops them on save: deploy both machines and restart MCP servers first.
 
 ## Durable docs
 

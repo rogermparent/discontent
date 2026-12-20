@@ -102,6 +102,7 @@ import {
   getRecipe,
   readAllRecipeRows,
   resolveCreateSlug,
+  slugIsTaken,
   type RecipeDetail,
 } from "./recipes";
 import { parseInput } from "./schema";
@@ -639,16 +640,6 @@ function errorOf(error: unknown): ErrorObject["error"] {
   return toErrorObject(error).error;
 }
 
-async function slugTaken(ctx: CurationContext, slug: string): Promise<boolean> {
-  try {
-    await getRecipe(ctx, slug);
-    return true;
-  } catch (error) {
-    if (error instanceof NotFoundError) return false;
-    throw error;
-  }
-}
-
 /* --- the term, decided before the first fetch ---------------------------- */
 
 interface TermPlan {
@@ -847,9 +838,10 @@ async function importItem(
   const input = importedToInput(imported);
   const slug = resolveCreateSlug(input);
   /* Before the image download, so a taken slug costs no request. */
-  if (await slugTaken(ctx, slug)) {
+  /* Taken also when it is a former slug: a recipe was renamed away from it. */
+  if (await slugIsTaken(ctx, slug)) {
     throw new ValidationError(
-      `A recipe already has the slug "${slug}" (from another source) — import this one on its own with a slug.`,
+      `A recipe already has (or had) the slug "${slug}" (from another source) — import this one on its own with a slug.`,
     );
   }
   const hints = {

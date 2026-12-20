@@ -58,7 +58,7 @@ import {
   createRecipe,
   getRecipe,
   resolveCreateSlug,
-  slugIsTaken,
+  slugHolder,
   type RecipeDetail,
 } from "./recipes";
 import type {
@@ -199,11 +199,14 @@ export async function placeLinkedSlug(
   > => {
     const mine = reserved.get(at);
     if (mine) return { same: false, reserved: mine };
-    if (!(await slugIsTaken(ctx, at))) return undefined;
+    /* A former slug is held by the recipe renamed away from it: that
+     * recipe is the one asked about, and an import never takes its slug. */
+    const holderSlug = await slugHolder(ctx, at);
+    if (!holderSlug) return undefined;
     /* Without the recipe index (a fresh clone) `recipeBySource` finds
      * nothing; the recipe at the slug may still be this page's, so read
      * its own file before calling it another source's. */
-    const here = await getRecipe(ctx, at).catch(() => undefined);
+    const here = await getRecipe(ctx, holderSlug).catch(() => undefined);
     return { here, same: sameSource(here?.recipe.source?.url, url) };
   };
   for (const candidate of slugCandidates(name)) {

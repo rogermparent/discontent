@@ -5,6 +5,7 @@ import { ReadableStream, TransformStream } from "node:stream/web";
 import { writeJsonAtomic, writeStreamAtomic } from "../fs/atomicWrite";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { UploadImportError } from "./errors";
+import { isContentSlug } from "./slugShape";
 import type {
   ContentTypeConfig,
   FileUploadData,
@@ -47,24 +48,6 @@ export class InvalidSlugError extends Error {
   }
 }
 
-/**
- * The engine's slug shape: one non-empty path segment. No separator (`/`,
- * `\`), no `%` (a still-encoded param), no control character, and not `.` or
- * `..`. Every slug the engine makes (`@sindresorhus/slugify`) is far narrower;
- * this is only the floor that keeps a slug inside its directory.
- */
-// eslint-disable-next-line no-control-regex
-const SLUG_FORBIDDEN = /[/\\%\u0000-\u001f\u007f]/;
-
-export function isContentSlug(slug: string): boolean {
-  return (
-    typeof slug === "string" &&
-    slug !== "" &&
-    slug !== "." &&
-    slug !== ".." &&
-    !SLUG_FORBIDDEN.test(slug)
-  );
-}
 
 /**
  * `base/slug`, or an `InvalidSlugError` when the slug is not one segment or
@@ -593,3 +576,6 @@ export async function processUploadChanges(
 
   return paths;
 }
+
+/* Moved to the pure `slugShape.ts`; still importable from here. */
+export { isContentSlug };

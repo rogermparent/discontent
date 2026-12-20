@@ -29,6 +29,7 @@
  */
 import type { Key } from "lmdb";
 import type { AggregateConfig } from "../aggregates/types";
+import { isContentSlug } from "./slugShape";
 
 /** The data file's and the index value's field. */
 export const FORMER_SLUGS_FIELD = "formerSlugs";
@@ -80,14 +81,21 @@ export const formerSlugsAggregate: AggregateConfig<
     ),
 };
 
-/** The `formerSlugs` an item or index value carries, as a clean list. */
+/**
+ * The `formerSlugs` an item or index value carries, as a clean list: only
+ * strings of the engine's slug shape, so a hand-edited file can never make a
+ * redirect or an export page out of a path.
+ */
 export function formerSlugsOf(item: unknown): string[] {
   const list =
     item && typeof item === "object"
       ? (item as Record<string, unknown>)[FORMER_SLUGS_FIELD]
       : undefined;
   return Array.isArray(list)
-    ? list.filter((slug): slug is string => typeof slug === "string" && !!slug)
+    ? list.filter(
+        (slug): slug is string =>
+          typeof slug === "string" && isContentSlug(slug),
+      )
     : [];
 }
 

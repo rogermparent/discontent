@@ -6,10 +6,23 @@
 // not a git repository (so commits no-op) — the harness `curation.test.ts`
 // uses. Nothing here touches the real content repo.
 
-import { mkdtemp, readJson, rm } from "fs-extra";
+import {
+  mkdtemp,
+  pathExists,
+  readJson,
+  rm,
+  writeFile,
+  writeJson,
+} from "fs-extra";
+import { simpleGit } from "simple-git";
+import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
+import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
+import { createLocalBackend } from "../websites/recipe-website/editor/cli/backend/local";
+import { createHttpBackend } from "../websites/recipe-website/editor/cli/backend/http";
+import { recipeAgentTools } from "../websites/recipe-website/editor/controller/agent/tools/bridge";
 import { tmpdir } from "os";
 import { join } from "path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readAggregate } from "@discontent/cms/aggregates/readAggregate";
 import { FormerSlugConflictError } from "@discontent/cms/content/errors";
@@ -38,9 +51,13 @@ import {
   createGroup,
   updateGroup,
 } from "../websites/recipe-website/editor/controller/curation/groups";
+import { placeLinkedSlug } from "../websites/recipe-website/editor/controller/curation/linkedImport";
 import {
   createRecipe,
   deleteRecipe,
+  resolveCopySlug,
+  slugHolder,
+  slugIsTaken,
   updateRecipe,
 } from "../websites/recipe-website/editor/controller/curation/recipes";
 import { reindex } from "../websites/recipe-website/editor/controller/curation/reindex";
@@ -231,8 +248,16 @@ describe("a recipe rename keeps its former slugs", () => {
   it("a reindex rebuilds the lookup from the data files", async () => {
     await createRecipe(ctx, { ...recipe("Pie"), slug: "pie" });
     await updateRecipe(ctx, "pie", { slug: "tart" });
-    await reindex(ctx);
+    /* A data file edited behind the index: only a rebuild can know. */
+    const file = join(contentDirectory, "recipes/data/tart/recipe.json");
+    await writeJson(file, {
+      ...(await stored("tart")),
+      formerSlugs: ["pie", "old-tart", "../escape"],
+    });
     expect(await recipeMap()).toEqual({ pie: "tart" });
+    await reindex(ctx);
+    /* A former slug not of the slug shape never becomes a redirect. */
+    expect(await recipeMap()).toEqual({ "old-tart": "tart", pie: "tart" });
   });
 });
 
@@ -257,10 +282,24 @@ describe("the reuse guard", () => {
     expect(object.recipes).toEqual(["tart"]);
     expect(object.message).toContain("reuseFormerSlug");
     /* Nothing was written. */
+    expect(await pathExists(join(contentDirectory, "recipes/data/pie"))).toBe(
+      false,
+    );
     expect(await movedRecipeSlug(ctx, "pie")).toBe("tart");
   });
 
-  it("a confirmed create takes the slug off the other recipe, in the same write", async () => {
+  it("a confirmed create takes the slug off the other recipe, in the same commit", async () => {
+    const git = simpleGit({ baseDir: contentDirectory });
+    await git.init();
+    await git.addConfig("user.email", "curator@test.local");
+    await git.addConfig("user.name", "Test Curator");
+    await git.addConfig("commit.gpgsign", "false");
+    await writeFile(
+      join(contentDirectory, ".gitignore"),
+      derivedContentPaths(recipeContentTypes),
+    );
+    await git.add(".");
+    await git.commit("Initial commit");
     await renamed();
     await createRecipe(
       ctx,
@@ -270,6 +309,46 @@ describe("the reuse guard", () => {
     expect((await stored("tart")).formerSlugs).toBeUndefined();
     expect((await stored("pie")).formerSlugs).toBeUndefined();
     expect(await recipeMap()).toEqual({});
+    const files = String(
+      await git.raw(["show", "--name-only", "--format=", "HEAD"]),
+    )
+      .trim()
+      .split("\n");
+    expect(files).toEqual(
+      expect.arrayContaining([
+        "recipes/data/pie/recipe.json",
+        "recipes/data/tart/recipe.json",
+      ]),
+    );
+    expect((await git.status()).isClean()).toBe(true);
+  });
+
+  /*
+   * Overwrite replaces the recipe at a slug; it is no confirm to take
+   * another's old links, and its delete commits on its own — so the guard
+   * runs before it, and a refusal leaves everything as it was.
+   */
+  it("an overwrite onto another recipe's former slug is refused before anything is deleted", async () => {
+    await renamed();
+    await expect(
+      createRecipe(
+        ctx,
+        { ...recipe("Pie Two"), slug: "pie" },
+        { overwrite: true },
+      ),
+    ).rejects.toThrow(FormerSlugConflictError);
+    expect(await pathExists(join(contentDirectory, "recipes/data/pie"))).toBe(
+      false,
+    );
+    expect((await stored("tart")).formerSlugs).toEqual(["pie"]);
+    /* Over a live recipe it still replaces it, as before. */
+    await createRecipe(ctx, { ...recipe("Cake"), slug: "cake" });
+    await createRecipe(
+      ctx,
+      { ...recipe("Cake Two"), slug: "cake" },
+      { overwrite: true },
+    );
+    expect((await stored("cake")).name).toBe("Cake Two");
   });
 
   it("refuses a rename onto another recipe's former slug unless confirmed", async () => {
@@ -297,6 +376,59 @@ describe("the reuse guard", () => {
       contentDirectory,
     });
     expect((await stored("tart-copy")).formerSlugs).toBeUndefined();
+  });
+});
+
+/*
+ * Imports never land on a former slug: every free-slug check
+ * (`slugIsTaken`, `placeLinkedSlug` — linked imports, `/import/batch`, the
+ * curator's held imports and their apply) counts it as taken, so the
+ * import takes the site-suffix path (e06, 54a) or fails as a live slug
+ * would. Only an explicit `reuseFormerSlug` takes one.
+ */
+describe("imports treat a former slug as taken", () => {
+  const OTHER = "https://www.otherbakes.com/pie/";
+  const THIS = "https://www.example.com/pie/";
+
+  async function renamedFrom(url: string) {
+    await createRecipe(ctx, {
+      ...recipe("Pie"),
+      slug: "pie",
+      source: { url },
+    });
+    await updateRecipe(ctx, "pie", { slug: "tart" });
+  }
+
+  it("slugIsTaken and slugHolder answer for the recipe renamed away", async () => {
+    await renamedFrom(OTHER);
+    expect(await slugHolder(ctx, "pie")).toBe("tart");
+    expect(await slugIsTaken(ctx, "pie")).toBe(true);
+    expect(await slugHolder(ctx, "tart")).toBe("tart");
+    /* Free to the recipe that left it (a rename back), and elsewhere. */
+    expect(await slugIsTaken(ctx, "pie", "tart")).toBe(false);
+    expect(await slugIsTaken(ctx, "cake")).toBe(false);
+  });
+
+  it("an import from another source takes the site suffix, naming the recipe", async () => {
+    await renamedFrom(OTHER);
+    const placed = await placeLinkedSlug(ctx, "pie", THIS);
+    expect(placed).toEqual({
+      slug: "pie-example",
+      taken: { slug: "pie", name: "Pie", site: "otherbakes.com" },
+    });
+  });
+
+  it("an import of the same page finds the renamed recipe instead", async () => {
+    await renamedFrom(THIS);
+    const placed = await placeLinkedSlug(ctx, "pie", THIS);
+    expect("existing" in placed && placed.existing.slug).toBe("tart");
+  });
+
+  it("a copy's slug skips a former slug", async () => {
+    await createRecipe(ctx, { ...recipe("Cookies"), slug: "cookies" });
+    await createRecipe(ctx, { ...recipe("Cookies Two"), slug: "cookies-2" });
+    await updateRecipe(ctx, "cookies-2", { slug: "sables" });
+    expect(await resolveCopySlug(ctx, { name: "Cookies" })).toBe("cookies-3");
   });
 });
 
@@ -337,6 +469,80 @@ describe("groups", () => {
   });
 });
 
+describe("the CLI's two backends read a former slug alike", () => {
+  /* not_found, as a write to it is, naming where it redirects. */
+  it("local: not_found naming the current slug", async () => {
+    await createRecipe(ctx, { ...recipe("Pie"), slug: "pie" });
+    await updateRecipe(ctx, "pie", { slug: "tart" });
+    const backend = createLocalBackend({ contentDirectory, inProcess: true });
+    const error = await backend.getRecipe("pie").catch((e: unknown) => e);
+    expect(toErrorObject(error).error).toMatchObject({
+      code: "not_found",
+      slug: "pie",
+    });
+    expect(toErrorObject(error).error.message).toContain('renamed to "tart"');
+    expect((await backend.getRecipe("tart")).recipe.name).toBe("Pie");
+    const never = await backend.getRecipe("never-was").catch((e: unknown) => e);
+    expect(toErrorObject(never).error.message).not.toContain("renamed");
+  });
+
+  it("http: the followed 308 is the same not_found", async () => {
+    const ORIGIN = "http://editor.test";
+    vi.stubGlobal("fetch", async () => {
+      const response = new Response(JSON.stringify({ name: "Pie" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+      Object.defineProperty(response, "url", {
+        value: `${ORIGIN}/api/recipe/tart`,
+      });
+      return response;
+    });
+    try {
+      const backend = createHttpBackend({ baseUrl: ORIGIN });
+      const error = await backend.getRecipe("pie").catch((e: unknown) => e);
+      expect(toErrorObject(error).error).toMatchObject({
+        code: "not_found",
+        slug: "pie",
+      });
+      expect(toErrorObject(error).error.message).toContain('renamed to "tart"');
+      expect((await backend.getRecipe("tart")).slug).toBe("tart");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("the curator loop", () => {
+  it("never sees or sends reuseFormerSlug", async () => {
+    const backend = createLocalBackend({ contentDirectory, inProcess: true });
+    const tools = recipeAgentTools(backend);
+    for (const name of [
+      "recipe_create",
+      "recipe_update",
+      "group_create",
+      "group_update",
+    ]) {
+      const tool = tools.find((one) => one.name === name);
+      expect(tool, name).toBeDefined();
+      const properties = tool!.inputSchema.properties as Record<
+        string,
+        unknown
+      >;
+      expect(Object.keys(properties), name).not.toContain("reuseFormerSlug");
+    }
+    const create = tools.find((one) => one.name === "recipe_create")!;
+    const answer = (await create.run(
+      { recipe: recipe("Pie"), reuseFormerSlug: true },
+      { signal: new AbortController().signal } as never,
+    )) as { error?: { code: string } };
+    expect(answer.error?.code).toBe("forbidden");
+    expect(await pathExists(join(contentDirectory, "recipes/data/pie"))).toBe(
+      false,
+    );
+  });
+});
+
 describe("movedResponse", () => {
   it("is a 308 to the current path, with the request's query", () => {
     const response = movedResponse(
@@ -345,5 +551,7 @@ describe("movedResponse", () => {
     );
     expect(response.status).toBe(308);
     expect(response.headers.get("Location")).toBe("/api/recipe/tart?x=1");
+    /* Never cached: a former slug can come back (a → b → a). */
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
   });
 });

@@ -16,7 +16,12 @@ import type { CurationContext } from "../../controller/curation/context";
 import * as featured from "../../controller/curation/featured";
 import * as git from "../../controller/curation/git";
 import { gitSync } from "../../controller/curation/sync";
-import { CurationError, UsageError } from "../../controller/curation/errors";
+import {
+  CurationError,
+  NotFoundError,
+  UsageError,
+} from "../../controller/curation/errors";
+import { movedRecipeSlug } from "../../controller/formerSlugs";
 import { LockBusyError, withRepoLock } from "../../controller/instance/lock";
 import * as groups from "../../controller/curation/groups";
 import * as holidays from "../../controller/curation/holidays";
@@ -405,7 +410,17 @@ export function createLocalBackend({
       await guard();
       return setRecipeImage(ctx, slug, input);
     },
-    getRecipe: (slug) => recipes.getRecipe(ctx, slug),
+    /* A former slug is not_found naming the current one, as on HTTP. */
+    getRecipe: async (slug) => {
+      try {
+        return await recipes.getRecipe(ctx, slug);
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+        const current = await movedRecipeSlug(ctx, slug);
+        if (!current) throw error;
+        throw recipes.movedNotFound(slug, current);
+      }
+    },
     listRecipes: (options) => recipes.listRecipes(ctx, options),
     searchRecipes: (query, { deep, ...options } = {}) =>
       deep

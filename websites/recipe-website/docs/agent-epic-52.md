@@ -394,10 +394,42 @@ Decisions:
   owner's list in the same write and commit. A dry run reports
   `formerSlugOf`.
 
-Not done: the importers' "is this slug free?" checks (`slugIsTaken`) still
-look for an item only, so an import landing on a former slug fails with
-`slug_conflict` rather than picking a suffix; bookmarks (68's Db1) could
-now follow a rename exactly instead of by date.
+- **Imports never take a former slug.** `slugIsTaken` (every import's
+  free-slug check) and `placeLinkedSlug` count a former slug as taken, by
+  the recipe renamed away from it (`slugHolder`). So linked imports,
+  `/import/batch`, the curator's held imports and their apply take e06's
+  `<slug>-<site>` / 54a's "taken by …" offer, naming that recipe; the same
+  page renamed is found as `existing`; a picked import or a roundup row
+  fails as for a live slug; a copy's `-2`, `-3`… skips one. An
+  `--overwrite` onto a former slug is refused _before_ its delete commits.
+- **Neither 308 is cached.** The API's says `Cache-Control: no-store`; the
+  pages are force-dynamic, so Next marks theirs uncacheable. A former slug
+  can come back (`a → b → a`, or a reuse), and a cached `/a → /b` beside
+  the server's `/b → /a` would loop.
+- **The CLI's two backends read a former slug alike**: `not_found`, as a
+  write to it is, naming the slug it was renamed to (`movedNotFound`). The
+  HTTP backend follows the API's 308 and checks where it landed; before,
+  it answered the moved record under the old slug while the local one said
+  `not_found`. A read that found the moved recipe would hand its caller
+  (term_assign's held preview, `retag`, `scaling-apply`) a slug every
+  write refuses.
+- **The curator loop never sees `reuseFormerSlug`**: it is left out of the
+  four tools' schemas the model reads, and refused if sent. A person
+  decides whether a slug's old links move.
+
+Close-out notes:
+
+- **An overwrite or re-import drops the recipe's former slugs, by design.**
+  It is a create (delete, then create), and a create stores none: the old
+  links stop redirecting. A rename is what keeps them.
+- **Deploy before renaming.** A process on code from before this change —
+  a stale MCP stdio server, the Pi on an older image, a workstation not yet
+  updated — writes a record from its own schema and drops `formerSlugs` on
+  any save. Update the workstation, deploy the Pi and restart MCP servers
+  before relying on the redirects.
+
+Not done: bookmarks (68's Db1) could now follow a rename exactly instead of
+by date.
 
 ## 52c — Embed over raw file
 

@@ -37,11 +37,16 @@ export function movedGroupSlug(
 /**
  * A 308 to `path` (same origin, relative `Location`: right behind a proxy
  * too), with the query the request carried.
+ *
+ * `Cache-Control: no-store`: a 308 is cacheable by default, and browsers
+ * keep one indefinitely. A former slug can come back (a rename back,
+ * `a → b → a`, or another item taking it with `reuseFormerSlug`), and a
+ * cached `/a → /b` beside the server's `/b → /a` would loop.
  */
 export function movedResponse(request: Request, path: string): Response {
   const { search } = new URL(request.url);
   return new Response(null, {
     status: 308,
-    headers: { Location: `${path}${search}` },
+    headers: { Location: `${path}${search}`, "Cache-Control": "no-store" },
   });
 }
