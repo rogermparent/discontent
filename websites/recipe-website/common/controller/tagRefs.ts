@@ -86,6 +86,45 @@ export function tagNameIndex(tree: TermTree | null | undefined): TagNameIndex {
 export interface NewTagTerm {
   slug: string;
   label: string;
+  /** `drink` when the carrier is a drink and `drink` has a record. */
+  parent?: string;
+}
+
+/**
+ * The root a new tag goes under when its carrier carries it: the real
+ * vocabulary's drink names (127 of them) all sit under `drink`, so a new
+ * tag first written on a drink joins them. Any other carrier's new tag is
+ * a root, to be placed on its term page.
+ */
+export const NEW_TAG_PARENT_ROOT = "drink";
+
+/**
+ * A slug-shaped stored tag (`tom-and-jerry`: lowercase words joined by
+ * hyphens, nothing else) — one with no written name to keep as a label.
+ */
+export function isSlugShaped(tag: string): boolean {
+  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(tag);
+}
+
+/**
+ * A slug as a sentence-case label, the real vocabulary's style ("Hot
+ * chocolate", "Soda fountain"): the first word capitalised, the rest
+ * lowercase unless `proper(word)` says the source writes it with a capital
+ * ("Tom and Jerry", "Roy Rogers"). Accents cannot come back from a slug
+ * (`ponche-navideno` is "Ponche navideno"); `migrate-slugs` lists the
+ * labels a carrier spells with one.
+ */
+export function humanizeSlug(
+  slug: string,
+  proper: (word: string) => boolean = () => false,
+): string {
+  return slug
+    .split("-")
+    .filter(Boolean)
+    .map((word, i) =>
+      i === 0 || proper(word) ? word[0].toUpperCase() + word.slice(1) : word,
+    )
+    .join(" ");
 }
 
 export interface TagsForWrite {
@@ -116,6 +155,15 @@ export function tagsForWrite(
     seen.add(slug);
     tags.push(slug);
     if (!known) newTerms.push({ slug, label: newTermLabel(name) });
+  }
+  /* A drink's new tags join the drink names under `drink` (its record kept). */
+  if (
+    tags.includes(NEW_TAG_PARENT_ROOT) &&
+    index.hasRecord(NEW_TAG_PARENT_ROOT)
+  ) {
+    for (const term of newTerms) {
+      if (term.slug !== NEW_TAG_PARENT_ROOT) term.parent = NEW_TAG_PARENT_ROOT;
+    }
   }
   return { tags, newTerms };
 }

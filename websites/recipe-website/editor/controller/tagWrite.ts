@@ -86,7 +86,11 @@ export function termsAlongside(
         contentDirectory,
       );
       if (await exists(directory)) continue;
-      const data: TagTerm = { label: term.label, date: Date.now() };
+      const data: TagTerm = {
+        label: term.label,
+        date: Date.now(),
+        ...(term.parent ? { parent: term.parent } : {}),
+      };
       const result = await createContent<
         TagTerm,
         TagTermIndexValue,

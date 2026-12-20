@@ -15,6 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
 import {
+  humanizeSlug,
+  isSlugShaped,
   newTermLabel,
   tagLabel,
   tagNameIndex,
@@ -95,6 +97,35 @@ describe("tagRefs", () => {
     expect(newTermLabel("breads & doughs")).toBe("breads & doughs");
     expect(tagsForWrite(index, ["breads & doughs"]).tags).toEqual([
       "breads-and-doughs",
+    ]);
+  });
+
+  it("humanises a slug in sentence case, a proper word kept", () => {
+    expect(isSlugShaped("tom-and-jerry")).toBe(true);
+    expect(isSlugShaped("bean salads")).toBe(false);
+    expect(isSlugShaped("Agua-Fresca")).toBe(false);
+    expect(humanizeSlug("agua-fresca")).toBe("Agua fresca");
+    expect(humanizeSlug("pumpkin-spice-latte")).toBe("Pumpkin spice latte");
+    expect(humanizeSlug("tom-and-jerry", (word) => word === "jerry")).toBe(
+      "Tom and Jerry",
+    );
+  });
+
+  it("puts a drink's new tags under drink, when drink has a record", () => {
+    const withDrink = tagNameIndex({
+      ...tree,
+      drink: { label: "Drinks", children: [] },
+    });
+    expect(tagsForWrite(withDrink, ["drink", "Hot Toddy"]).newTerms).toEqual([
+      { slug: "hot-toddy", label: "Hot Toddy", parent: "drink" },
+    ]);
+    expect(tagsForWrite(withDrink, ["Hot Toddy"]).newTerms).toEqual([
+      { slug: "hot-toddy", label: "Hot Toddy" },
+    ]);
+    /* No `drink` record, no parent to name. */
+    expect(tagsForWrite(index, ["drink", "Hot Toddy"]).newTerms).toEqual([
+      { slug: "drink", label: "drink" },
+      { slug: "hot-toddy", label: "Hot Toddy" },
     ]);
   });
 
@@ -240,6 +271,29 @@ describe("every write path stores slugs (the guard)", () => {
     expect(await termLabel("smoked-things")).toBeUndefined();
   });
 
+  it("a drink's new tag gets its record under drink, in the same commit", async () => {
+    await createTerm(ctx, { label: "Drinks", slug: "drink" });
+    await createRecipe(ctx, {
+      name: "Hot Toddy",
+      slug: "hot-toddy",
+      tags: ["drink", "Hot Toddy"],
+    });
+    expect(
+      await readJson(
+        join(contentDirectory, "taxonomies/tag/data/hot-toddy/term.json"),
+      ),
+    ).toMatchObject({ label: "Hot Toddy", parent: "drink" });
+    await createRecipe(ctx, { name: "Toast", tags: ["Breakfast Things"] });
+    expect(
+      await readJson(
+        join(
+          contentDirectory,
+          "taxonomies/tag/data/breakfast-things/term.json",
+        ),
+      ),
+    ).not.toHaveProperty("parent");
+  });
+
   it("a name matching a term's label or alias stores that term's slug", async () => {
     await createTerm(ctx, {
       label: "Chickpeas",
@@ -343,17 +397,33 @@ describe("every write path stores slugs (the guard)", () => {
 describe("migrate-slugs", () => {
   /** Legacy content, written straight to disk as older editors left it. */
   async function legacy(): Promise<void> {
-    const recipe = (slug: string, tags: string[]) =>
+    const recipe = (
+      slug: string,
+      tags: string[],
+      name = slug,
+      extra: Record<string, unknown> = {},
+    ) =>
       mkdirp(join(contentDirectory, "recipes/data", slug)).then(() =>
         writeJson(join(contentDirectory, "recipes/data", slug, "recipe.json"), {
-          name: slug,
+          name,
           date: 1_000 + slug.length,
           tags,
+          ...extra,
         }),
       );
     await recipe("three-bean", ["bean salads", "salad"]);
     await recipe("bread", ["breads & doughs", "bean salads"]);
-    await recipe("soda", ["agua-fresca"]);
+    await recipe("soda", ["agua-fresca", "drink"]);
+    await recipe("frose", ["frose", "drink"], "Frosé");
+    await recipe("warm", ["tom-and-jerry", "drink"], "Tom and Jerry", {
+      description:
+        "Batter for a Tom and Jerry. Ladle the Tom and Jerry batter into mugs.",
+    });
+    await mkdirp(join(contentDirectory, "taxonomies/tag/data/drink"));
+    await writeJson(
+      join(contentDirectory, "taxonomies/tag/data/drink/term.json"),
+      { label: "Drinks", date: 1 },
+    );
     await mkdirp(join(contentDirectory, "taxonomies/tag/data/bean-salads"));
     await writeJson(
       join(contentDirectory, "taxonomies/tag/data/bean-salads/term.json"),
@@ -379,12 +449,34 @@ describe("migrate-slugs", () => {
       ["three-bean", ["bean-salads", "salad"]],
     ]);
     expect(dry.tagsRewritten).toBe(3);
+    /*
+     * A slug-shaped tag is humanised (a word the prose capitalises mid-
+     * sentence kept so), a written name kept; a tag every carrier of which is
+     * a drink goes under `drink`; an accent a carrier writes is only listed.
+     */
     expect(dry.termsToCreate).toEqual([
-      { slug: "agua-fresca", label: "agua-fresca", uses: 1 },
+      { slug: "agua-fresca", label: "Agua fresca", parent: "drink", uses: 1 },
       { slug: "breads-and-doughs", label: "breads & doughs", uses: 1 },
+      {
+        slug: "frose",
+        label: "Frose",
+        parent: "drink",
+        uses: 1,
+        accented: "Frosé",
+      },
+      {
+        slug: "tom-and-jerry",
+        label: "Tom and Jerry",
+        parent: "drink",
+        uses: 1,
+      },
     ]);
     expect(dry.missingRecords).toEqual([]);
-    expect(formatMigrateSlugs(dry)).toContain("Term records to create: 2.");
+    const report = formatMigrateSlugs(dry);
+    expect(report).toContain(
+      "Term records to create: 4 — 3 under drink, 1 with no parent; 1 label to check for accents.",
+    );
+    expect(report).toContain('frose  "Frose" → "Frosé"?');
     expect(commitCount()).toBe(commits);
     expect(
       git(
@@ -401,7 +493,7 @@ describe("migrate-slugs", () => {
     expect(applied.applied).toBe(true);
     expect(commitCount()).toBe(commits + 1);
     expect(git("log", "-1", "--format=%s").trim()).toBe(
-      "Migrate tags to slugs (2 recipes, 0 groups, 2 new terms)",
+      "Migrate tags to slugs (2 recipes, 0 groups, 4 new terms)",
     );
     expect(
       git(
@@ -418,7 +510,20 @@ describe("migrate-slugs", () => {
       "bean-salads",
     ]);
     expect(await termLabel("breads-and-doughs")).toBe("breads & doughs");
-    expect(await termLabel("agua-fresca")).toBe("agua-fresca");
+    expect(await termLabel("agua-fresca")).toBe("Agua fresca");
+    expect(
+      await readJson(
+        join(contentDirectory, "taxonomies/tag/data/agua-fresca/term.json"),
+      ),
+    ).toMatchObject({ label: "Agua fresca", parent: "drink" });
+    expect(
+      await readJson(
+        join(
+          contentDirectory,
+          "taxonomies/tag/data/breads-and-doughs/term.json",
+        ),
+      ),
+    ).not.toHaveProperty("parent");
 
     const again = await migrateSlugs(ctx, { apply: true });
     expect(again.files).toEqual([]);

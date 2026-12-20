@@ -7,9 +7,16 @@
  *   shoulder", "breads & doughs") is rewritten to the slug its term has
  *   (`tagsForWrite`: a record's slug, label or alias, any case; else the
  *   name's `slugKey`). Order is kept; two spellings of one term become one.
- * - A tag in use with no record gets one, labelled with the first spelling
- *   a carrier wrote (`newTermLabel`: a name as written, a slug humanised),
- *   no parent.
+ * - A tag in use with no record gets one. Its label is the first spelling
+ *   a carrier wrote when that was a name ("Pork Shoulder" as written); a
+ *   slug-shaped tag (`tom-and-jerry`) has no name to keep, so it is
+ *   humanised in sentence case, the vocabulary's style — a later word keeps
+ *   a capital only where the carriers' own text writes it with one, mid-
+ *   sentence ("Tom and Jerry", "Roy Rogers", "Agua fresca"). Accents cannot
+ *   come back from a slug: a label whose word a carrier spells with one
+ *   ("Frosé") is listed for a person to fix. Its parent is `drink` when
+ *   every carrier carries `drink` (the 127 drink names already sit there),
+ *   else none.
  *
  * A dry run (the default) reads data files only — never an index, so it
  * runs on a copy whose indexes were never built — and writes nothing.
@@ -36,7 +43,10 @@ import path from "node:path";
 import { groupContentConfig } from "recipe-website-common/controller/groupContentConfig";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import {
+  humanizeSlug,
+  isSlugShaped,
   nameSlug,
+  NEW_TAG_PARENT_ROOT,
   tagNameIndex,
   tagsForWrite,
   tidyTagName,
@@ -69,7 +79,14 @@ export interface MigrateSlugsRewrite {
 export interface MigrateSlugsTerm {
   slug: string;
   label: string;
+  /** `drink` when every carrier carries `drink`. */
+  parent?: string;
   uses: number;
+  /**
+   * The label with the accents a carrier writes ("Frosé" for `frose`): not
+   * applied — a person checks it on the term's page.
+   */
+  accented?: string;
 }
 
 export interface MigrateSlugsResult {
@@ -170,6 +187,86 @@ function same(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((tag, i) => tag === b[i]);
 }
 
+/** Keys whose strings are no prose: the name is title case, the rest ids. */
+const NOT_PROSE = new Set([
+  "name",
+  "tags",
+  "slug",
+  "image",
+  "imageAlt",
+  "video",
+  "source",
+  "sourceUrl",
+  "url",
+  "date",
+]);
+
+/** A carrier's prose (description, notes, steps, ingredients), as strings. */
+function carrierText(value: unknown, key?: string): string[] {
+  if (key !== undefined && NOT_PROSE.has(key)) return [];
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap((item) => carrierText(item));
+  if (value && typeof value === "object") {
+    return Object.entries(value).flatMap(([k, v]) => carrierText(v, k));
+  }
+  return [];
+}
+
+/**
+ * Whether the carriers' prose writes `word` with a capital mid-sentence
+ * and never without — a proper name ("Jerry", "Rogers") — rather than as
+ * a title's or a sentence's first word.
+ */
+function writtenProper(text: readonly string[], word: string): boolean {
+  let capital = 0;
+  let lower = 0;
+  const pattern = new RegExp(
+    `(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`,
+    "giu",
+  );
+  for (const passage of text) {
+    for (const match of passage.matchAll(pattern)) {
+      const before = passage.slice(0, match.index).trimEnd();
+      if (before === "" || /[.!?:;\n#*>-]$/.test(before)) continue;
+      if (match[0][0] === match[0][0].toUpperCase()) capital += 1;
+      else lower += 1;
+    }
+  }
+  return capital > 0 && lower === 0;
+}
+
+function fold(word: string): string {
+  return word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+/**
+ * `label` with the accents the carriers write its words with ("Frose" and
+ * a carrier named "Frosé" → "Frosé"), or `undefined` when none do.
+ */
+function accentedLabel(
+  label: string,
+  passages: readonly string[],
+): string | undefined {
+  const spellings = new Map<string, string>();
+  for (const passage of passages) {
+    for (const [token] of passage.matchAll(/[\p{L}\p{N}]+/gu)) {
+      if (/^[A-Za-z0-9]*$/.test(token)) continue;
+      const key = fold(token);
+      if (!spellings.has(key)) spellings.set(key, token.toLowerCase());
+    }
+  }
+  let changed = false;
+  const words = label.split(" ").map((word) => {
+    const accented = spellings.get(word.toLowerCase());
+    if (!accented) return word;
+    changed = true;
+    return word[0] === word[0].toUpperCase()
+      ? accented[0].toUpperCase() + accented.slice(1)
+      : accented;
+  });
+  return changed ? words.join(" ") : undefined;
+}
+
 /** What the migration would do, read from data files only. */
 export async function planSlugMigration(contentDirectory: string): Promise<{
   result: MigrateSlugsResult;
@@ -185,6 +282,11 @@ export async function planSlugMigration(contentDirectory: string): Promise<{
   const files: MigrateSlugsFile[] = [];
   const rewrites = new Map<string, MigrateSlugsRewrite>();
   const toCreate = new Map<string, MigrateSlugsTerm>();
+  /** Per new slug: the first spelling, and every carrier (tags rewritten). */
+  const newCarriers = new Map<
+    string,
+    { spelling: string; carriers: Carrier["data"][]; tags: string[][] }
+  >();
   const inUse = new Set<string>();
   const carriers = new Map<string, Carrier>();
   let tagsRewritten = 0;
@@ -197,7 +299,26 @@ export async function planSlugMigration(contentDirectory: string): Promise<{
     for (const term of newTerms) {
       const entry = toCreate.get(term.slug);
       if (entry) entry.uses += 1;
-      else toCreate.set(term.slug, { ...term, uses: 1 });
+      else
+        toCreate.set(term.slug, {
+          slug: term.slug,
+          label: term.label,
+          uses: 1,
+        });
+      const seen = newCarriers.get(term.slug);
+      if (seen) {
+        seen.carriers.push(carrier.data);
+        seen.tags.push(after);
+      } else {
+        const spelling =
+          before.find((tag) => nameSlug(tidyTagName(tag)) === term.slug) ??
+          term.slug;
+        newCarriers.set(term.slug, {
+          spelling,
+          carriers: [carrier.data],
+          tags: [after],
+        });
+      }
     }
     for (const tag of before) {
       const name = tidyTagName(tag);
@@ -222,6 +343,26 @@ export async function planSlugMigration(contentDirectory: string): Promise<{
       ...carrier,
       data: { ...carrier.data, tags: after },
     });
+  }
+
+  for (const [slug, term] of toCreate) {
+    const seen = newCarriers.get(slug);
+    if (!seen) continue;
+    if (isSlugShaped(seen.spelling)) {
+      const text = seen.carriers.flatMap((data) => carrierText(data));
+      term.label = humanizeSlug(slug, (word) => writtenProper(text, word));
+      const names = seen.carriers.flatMap((data) =>
+        typeof data.name === "string" ? [data.name] : [],
+      );
+      const accented = accentedLabel(term.label, [...names, ...text]);
+      if (accented) term.accented = accented;
+    }
+    if (
+      index.hasRecord(NEW_TAG_PARENT_ROOT) &&
+      seen.tags.every((tags) => tags.includes(NEW_TAG_PARENT_ROOT))
+    ) {
+      term.parent = NEW_TAG_PARENT_ROOT;
+    }
   }
 
   const missingRecords = [...inUse]
@@ -286,7 +427,11 @@ export async function migrateSlugs(
       const written = await createContent<TagTerm, unknown, never>({
         config: tagTermContentConfig as never,
         slug: term.slug,
-        data: { label: term.label, date: Date.now() },
+        data: {
+          label: term.label,
+          date: Date.now(),
+          ...(term.parent ? { parent: term.parent } : {}),
+        },
         contentDirectory: ctx.contentDirectory,
         author: ctx.author,
         commit: false,
@@ -345,8 +490,20 @@ export function formatMigrateSlugs(result: MigrateSlugsResult): string {
     );
     for (const term of result.termsToCreate) {
       lines.push(
-        `  ${term.slug}  label ${JSON.stringify(term.label)}  (${term.uses} ${term.uses === 1 ? "use" : "uses"})`,
+        `  ${term.slug}  label ${JSON.stringify(term.label)}  ${term.parent ? `parent ${term.parent}` : "no parent"}  (${term.uses} ${term.uses === 1 ? "use" : "uses"})`,
       );
+    }
+    const accents = result.termsToCreate.filter((term) => term.accented);
+    if (accents.length > 0) {
+      lines.push("");
+      lines.push(
+        "Labels to check: a slug keeps no accents, and a carrier writes these with one (fix on the term's page):",
+      );
+      for (const term of accents) {
+        lines.push(
+          `  ${term.slug}  ${JSON.stringify(term.label)} → ${JSON.stringify(term.accented)}?`,
+        );
+      }
     }
   }
   if (result.rewrites.length > 0) {
@@ -365,8 +522,14 @@ export function formatMigrateSlugs(result: MigrateSlugsResult): string {
   lines.push(
     `${verb} ${result.tagsRewritten} tag ${result.tagsRewritten === 1 ? "use" : "uses"} in ${result.files.length} ${result.files.length === 1 ? "file" : "files"}.`,
   );
+  const underRoot = result.termsToCreate.filter((term) => term.parent).length;
+  const toCheck = result.termsToCreate.filter((term) => term.accented).length;
   lines.push(
-    `Term records to create: ${result.termsToCreate.length}${result.applied && result.termsToCreate.length > 0 ? " (created)" : ""}.`,
+    `Term records to create: ${result.termsToCreate.length}${result.applied && result.termsToCreate.length > 0 ? " (created)" : ""}` +
+      (result.termsToCreate.length > 0
+        ? ` — ${underRoot} under ${NEW_TAG_PARENT_ROOT}, ${result.termsToCreate.length - underRoot} with no parent; ${toCheck} ${toCheck === 1 ? "label" : "labels"} to check for accents`
+        : "") +
+      ".",
   );
   lines.push(
     `Choice keys to add: ${result.choiceKeysToAdd} (choice option and fill-in keys are a follow-up).`,

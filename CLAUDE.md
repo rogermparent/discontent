@@ -153,14 +153,19 @@ wave 2e).
   (`taxonomies/tag/data/<slug>/term.json`). A write that introduces a new
   tag creates the record in the same commit, through the engine's
   `alongside` hook. The record has `label` = the name exactly as typed
-  (whitespace tidied; a slug typed as a slug is its own label) and no
-  parent. `term create` on such a bare record fills it in instead of
-  refusing.
+  (whitespace tidied; a slug typed as a slug is its own label). Its parent
+  is `drink` when the recipe also carries `drink` (and `drink` has a
+  record), else none. `term create` on a bare record (label and date only)
+  fills it in instead of refusing.
 - Display reads the record's `label` (`tagLabel`, `useTagLabel` /
   `TagName` under the app layout's `TagLabelsProvider`). A tag with no
   record shows as stored, the last resort, and it logs a warning.
 - `pnpm recipes migrate-slugs` is a dry run by default: per-file changes,
-  the records to create, and a summary. `--apply` writes everything as one
+  the records to create, and a summary. A slug-shaped stored tag's new
+  record is labelled in sentence case ("Agua fresca"; a word the carriers'
+  prose capitalises mid-sentence keeps it: "Tom and Jerry"), and a word a
+  carrier spells with an accent is listed for a person to fix. Its parent
+  is `drink` when every carrier carries `drink`. `--apply` writes everything as one
   commit under the write lock. It is idempotent, local only, and needs no
   `indexVersion` bump: index keys were already `slugKey(tag)`.
 - Choice option and fill-in keys are still `slugKey(label)` at read time.
