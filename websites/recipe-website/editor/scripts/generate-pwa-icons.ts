@@ -65,14 +65,11 @@ const MARK_PATHS = `<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8
  * y 2–22 (the cart's handle and wheels reach 23 with their stroke), so the
  * maskable layout keeps it well within the safe zone as it does the mark.
  *
- * The cart is lucide-react 0.563's `ShoppingCart`. lucide 1.x redrew it (a
- * taller basket, bigger wheels), and the editor's nav now draws the new one,
- * but the installed app's shortcut icons keep the old drawing until Roger
- * picks the new one (dependency wave 2f): swap in 1.x's paths and rerun this
- * script then.
+ * The cart is lucide-react 1.94's `ShoppingCart` (moved from 0.563's on
+ * Roger's pick, 2026-12-20), taken from the installed package's icon node.
  */
 export const SHORTCUT_GLYPHS = {
-  shopping: `<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>`,
+  shopping: `<path d="m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18"/><path d="M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25"/><circle cx="18" cy="20" r="2"/><circle cx="8" cy="20" r="2"/>`,
   curator: `<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>`,
   import: `<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>`,
 } as const;
