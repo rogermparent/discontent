@@ -2,7 +2,7 @@
 
 import { Button } from "@discontent/component-library/components/Button";
 import { ReactNode, useCallback, useState } from "react";
-import { commandAction, type StreamActionResult } from "./scriptAction";
+import { type StreamActionResult } from "./scriptAction";
 import { buildExport } from "./exportAction";
 
 const decoder = new TextDecoder();
@@ -89,22 +89,14 @@ function StreamActionLog({
 }
 
 /**
- * Build and Deploy.
- *
- * Both buttons were dead. They posted to `/build` and `/deploy`, route handlers
- * that PR 02 deleted — so the form submitted to a 404 and the page navigated
- * away from itself. They are server actions now, which is also how they came to
- * have an auth check: the old routes were unauthenticated GETs that spawned a
- * build.
+ * Build only. There is no Deploy: the portfolio export has no `deploy` script
+ * (it listed netlify-cli but never ran it), so a Deploy button could only fail
+ * with "missing script". The recipe site has its own.
  */
 export function Exporters() {
   return (
     <div className="p-2 w-full">
       <StreamActionLog streamAction={buildExport} buttonText="Build" />
-      <StreamActionLog
-        streamAction={commandAction.bind(undefined, "deploy", undefined)}
-        buttonText="Deploy"
-      />
     </div>
   );
 }
