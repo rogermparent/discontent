@@ -23,7 +23,18 @@
  */
 import type { TermTree } from "@discontent/cms/taxonomies/tree";
 import { buildTermLookup } from "./tagExpansion";
+import { normalizeTag } from "./normalizeTags";
 import { tagSlug } from "./tagSlug";
+
+/**
+ * A name's slug as the folds make it — lowercased first, then `slugKey`
+ * (`normalizeTerm` then `termSlug`) — so "TidyMom®" is `tidymom`, the
+ * term every fold, `tag:` and `/tags/<slug>` already call it, never the
+ * camel-case split `slugKey` alone would make (`tidy-mom`).
+ */
+export function nameSlug(name: string): string {
+  return tagSlug(normalizeTag(name));
+}
 
 /** Collapse whitespace and trim, keeping the case it was written in. */
 export function tidyTagName(raw: string): string {
@@ -62,7 +73,7 @@ export function tagNameIndex(tree: TermTree | null | undefined): TagNameIndex {
   return {
     resolve(name) {
       /* The slug first, so a slug always names its own record. */
-      const slug = tagSlug(name);
+      const slug = nameSlug(name);
       if (slugs.has(slug)) return slug;
       const found = lookup(name);
       return found && slugs.has(found) ? found : undefined;
@@ -100,7 +111,7 @@ export function tagsForWrite(
     const name = tidyTagName(raw);
     if (!name) continue;
     const known = index.resolve(name);
-    const slug = known ?? tagSlug(name);
+    const slug = known ?? nameSlug(name);
     if (!slug || seen.has(slug)) continue;
     seen.add(slug);
     tags.push(slug);
@@ -118,7 +129,7 @@ export function tagSlugs(names: readonly string[]): string[] {
   const out: string[] = [];
   for (const raw of names) {
     if (typeof raw !== "string") continue;
-    const slug = tagSlug(tidyTagName(raw));
+    const slug = nameSlug(raw);
     if (slug && !out.includes(slug)) out.push(slug);
   }
   return out;
@@ -153,7 +164,7 @@ function recordLabel(labels: TagLabels, slug: string): string | undefined {
  * slugged to find its record, so unmigrated content reads the same.
  */
 export function tagLabel(labels: TagLabels, tag: string): string {
-  const slug = tagSlug(tag);
+  const slug = nameSlug(tag);
   const label = recordLabel(labels, slug);
   if (label) return label;
   if (labels && slug && !warned.has(slug)) {

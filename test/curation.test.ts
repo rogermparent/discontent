@@ -2798,7 +2798,7 @@ const ALLOWED: RegExp[] = [
    * content configs have: a config module that imports the engine's term kind
    * and one thunk, and touches no Next API. `feature --term` reads a term
    * record's data file through it. */
-  /^recipe-website-common\/controller\/(types|recipeContentConfig|groupContentConfig|featuredRecipeContentConfig|tagTermContentConfig|createSlug|createGroupSlug|createFeaturedRecipeSlug|normalizeTags|recipeTagTaxonomy|groupTagTaxonomy|tagSlug|data\/read|data\/readGroups)$/,
+  /^recipe-website-common\/controller\/(types|recipeContentConfig|groupContentConfig|featuredRecipeContentConfig|tagTermContentConfig|createSlug|createGroupSlug|createFeaturedRecipeSlug|normalizeTags|tagRefs|recipeTagTaxonomy|groupTagTaxonomy|tagSlug|data\/read|data\/readGroups)$/,
   /^recipe-website-common\/components\/SearchForm\/queryLanguage$/,
   /* The pure halves of the term vocabulary joined at 31b, for the server's
    * hierarchy-aware `tag:` (`tagResolver.ts`): merge and expansion functions

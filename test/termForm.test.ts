@@ -590,8 +590,12 @@ describe("submitTermForm", () => {
     expect(await readTerm("cookies")).toEqual(before);
   });
 
-  it("creates the record at the page's slug for a carried-only term", async () => {
-    expect(await pathExists(termFile("christmas"))).toBe(false);
+  it("fills in the bare record a tag write made at the page's slug", async () => {
+    /* Slug refs: the tag's first write made a record with a label alone. */
+    expect(Object.keys(await readTerm("christmas")).sort()).toEqual([
+      "date",
+      "label",
+    ]);
     const outcome = await submitTermForm(
       ctx,
       { kind: "edit", slug: "christmas" },

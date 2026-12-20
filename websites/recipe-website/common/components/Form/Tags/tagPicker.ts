@@ -22,7 +22,7 @@ import {
 import { DRINK_ROOT } from "../../../controller/drinksPage";
 import { normalizeTag } from "../../../controller/normalizeTags";
 import { tagSlug } from "../../../controller/tagSlug";
-import { tidyTagName } from "../../../controller/tagRefs";
+import { nameSlug, tidyTagName } from "../../../controller/tagRefs";
 
 /**
  * Everything the picker needs, read once on the server (`readTagPicker`):
@@ -120,7 +120,7 @@ export function addTag(
   const already = tags.some(
     (tag) =>
       normalizeTag(tag) === normalizeTag(value) ||
-      tagSlug(tag) === tagSlug(value) ||
+      nameSlug(tag) === nameSlug(value) ||
       (slug !== undefined && resolveTag(model, tag) === slug),
   );
   if (already) return [...tags];

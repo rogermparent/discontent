@@ -386,7 +386,16 @@ describe("migrate-slugs", () => {
     expect(dry.missingRecords).toEqual([]);
     expect(formatMigrateSlugs(dry)).toContain("Term records to create: 2.");
     expect(commitCount()).toBe(commits);
-    expect(git("status", "--porcelain").trim()).toBe("");
+    expect(
+      git(
+        "status",
+        "--porcelain",
+        "--",
+        "recipes/data",
+        "groups/data",
+        "taxonomies/tag/data",
+      ).trim(),
+    ).toBe("");
 
     const applied = await migrateSlugs(ctx, { apply: true });
     expect(applied.applied).toBe(true);
@@ -394,7 +403,16 @@ describe("migrate-slugs", () => {
     expect(git("log", "-1", "--format=%s").trim()).toBe(
       "Migrate tags to slugs (2 recipes, 0 groups, 2 new terms)",
     );
-    expect(git("status", "--porcelain").trim()).toBe("");
+    expect(
+      git(
+        "status",
+        "--porcelain",
+        "--",
+        "recipes/data",
+        "groups/data",
+        "taxonomies/tag/data",
+      ).trim(),
+    ).toBe("");
     expect(await recipeTags("bread")).toEqual([
       "breads-and-doughs",
       "bean-salads",

@@ -36,11 +36,11 @@ import path from "node:path";
 import { groupContentConfig } from "recipe-website-common/controller/groupContentConfig";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import {
+  nameSlug,
   tagNameIndex,
   tagsForWrite,
   tidyTagName,
 } from "recipe-website-common/controller/tagRefs";
-import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import { tagTermContentConfig } from "recipe-website-common/controller/tagTermContentConfig";
 import type { TagTerm } from "recipe-website-common/controller/types";
 import { withBatchCommit } from "./batch";
@@ -201,7 +201,7 @@ export async function planSlugMigration(contentDirectory: string): Promise<{
     }
     for (const tag of before) {
       const name = tidyTagName(tag);
-      const slug = index.resolve(name) ?? tagSlug(name);
+      const slug = index.resolve(name) ?? nameSlug(name);
       if (tag === slug) continue;
       tagsRewritten += 1;
       const key = `${tag}\u0000${slug}`;

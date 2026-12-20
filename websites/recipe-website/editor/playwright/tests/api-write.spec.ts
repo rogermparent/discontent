@@ -722,8 +722,9 @@ test.describe("JSON write API", () => {
       page.getByRole("heading", { name: "Pressed Bread", exact: true }),
     ).toBeVisible();
     await page.goto("/search?q=tag%3Aflatbread");
+    /* Slug refs: "bread" has a record too, so the results are banded. */
     await expect(
-      page.getByTestId("recipe-list").getByText("API Naan"),
+      page.getByRole("heading", { name: "API Naan", level: 3 }),
     ).toBeVisible({ timeout: 20_000 });
 
     /* Carried, so a bare delete is a conflict; `?unassign=1` gets past it. */
@@ -1479,9 +1480,11 @@ test.describe("JSON write API", () => {
       });
       const [commit] = (await log.json()).commits;
       expect(commit.message).toBe("Assign term: batch-bread (+2 recipes)");
+      /* Slug refs: the new term's record lands in the same commit. */
       expect([...commit.files].sort()).toEqual([
         "recipes/data/batch-naan/recipe.json",
         "recipes/data/batch-pita/recipe.json",
+        "taxonomies/tag/data/batch-bread/term.json",
       ]);
       const status = await request.get("/api/git/status", { headers: auth() });
       expect((await status.json()).dirty).toBe(false);
