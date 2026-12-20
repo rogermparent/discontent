@@ -13,8 +13,9 @@
  *   humanised in sentence case, the vocabulary's style — a later word keeps
  *   a capital only where the carriers' own text writes it with one, mid-
  *   sentence ("Tom and Jerry", "Roy Rogers", "Agua fresca"). Accents cannot
- *   come back from a slug: a label whose word a carrier spells with one
- *   ("Frosé") is listed for a person to fix. Its parent is `drink` when
+ *   come back from a slug, so a word the carriers write with one accent
+ *   takes it ("Frosé"), listed as such; one written two ways is listed for
+ *   a person to settle. Its parent is `drink` when
  *   every carrier carries `drink` (the 127 drink names already sit there),
  *   else none.
  *
@@ -83,10 +84,16 @@ export interface MigrateSlugsTerm {
   parent?: string;
   uses: number;
   /**
-   * The label with the accents a carrier writes ("Frosé" for `frose`): not
-   * applied — a person checks it on the term's page.
+   * The label as the slug gave it, when an accent from the recipes was
+   * applied to `label` ("Frose" → "Frosé"): every carrier that writes the
+   * word with an accent writes the same one.
    */
-  accented?: string;
+  unaccented?: string;
+  /**
+   * Words the carriers write with different accents: not applied, listed
+   * for a person to settle on the term's page.
+   */
+  accentsToCheck?: string[];
 }
 
 export interface MigrateSlugsResult {
@@ -240,31 +247,42 @@ function fold(word: string): string {
 }
 
 /**
- * `label` with the accents the carriers write its words with ("Frose" and
- * a carrier named "Frosé" → "Frosé"), or `undefined` when none do.
+ * `label` with the accents its carriers write its words with: a word every
+ * accented spelling of which agrees ("Frosé" for "Frose") takes it; a word
+ * written with two different accents is left and named in `toCheck`. A
+ * slug keeps no accents, so the recipes' own names and prose are the only
+ * place to find them.
  */
 function accentedLabel(
   label: string,
   passages: readonly string[],
-): string | undefined {
-  const spellings = new Map<string, string>();
+): { label: string; applied: boolean; toCheck: string[] } {
+  const spellings = new Map<string, Set<string>>();
   for (const passage of passages) {
     for (const [token] of passage.matchAll(/[\p{L}\p{N}]+/gu)) {
       if (/^[A-Za-z0-9]*$/.test(token)) continue;
       const key = fold(token);
-      if (!spellings.has(key)) spellings.set(key, token.toLowerCase());
+      const forms = spellings.get(key) ?? new Set<string>();
+      forms.add(token.toLowerCase());
+      spellings.set(key, forms);
     }
   }
-  let changed = false;
+  let applied = false;
+  const toCheck: string[] = [];
   const words = label.split(" ").map((word) => {
-    const accented = spellings.get(word.toLowerCase());
-    if (!accented) return word;
-    changed = true;
+    const forms = spellings.get(word.toLowerCase());
+    if (!forms) return word;
+    if (forms.size > 1) {
+      toCheck.push(`${word}: ${[...forms].join(" / ")}`);
+      return word;
+    }
+    const [accented] = forms;
+    applied = true;
     return word[0] === word[0].toUpperCase()
       ? accented[0].toUpperCase() + accented.slice(1)
       : accented;
   });
-  return changed ? words.join(" ") : undefined;
+  return { label: words.join(" "), applied, toCheck };
 }
 
 /** What the migration would do, read from data files only. */
@@ -354,8 +372,12 @@ export async function planSlugMigration(contentDirectory: string): Promise<{
       const names = seen.carriers.flatMap((data) =>
         typeof data.name === "string" ? [data.name] : [],
       );
-      const accented = accentedLabel(term.label, [...names, ...text]);
-      if (accented) term.accented = accented;
+      const accents = accentedLabel(term.label, [...names, ...text]);
+      if (accents.applied) {
+        term.unaccented = term.label;
+        term.label = accents.label;
+      }
+      if (accents.toCheck.length > 0) term.accentsToCheck = accents.toCheck;
     }
     if (
       index.hasRecord(NEW_TAG_PARENT_ROOT) &&
@@ -502,15 +524,29 @@ export function formatMigrateSlugs(result: MigrateSlugsResult): string {
         `  ${term.slug}  label ${JSON.stringify(term.label)}  ${term.parent ? `parent ${term.parent}` : "no parent"}  (${term.uses} ${term.uses === 1 ? "use" : "uses"})`,
       );
     }
-    const accents = result.termsToCreate.filter((term) => term.accented);
-    if (accents.length > 0) {
+    const accented = result.termsToCreate.filter((term) => term.unaccented);
+    if (accented.length > 0) {
       lines.push("");
       lines.push(
-        "Labels to check: a slug keeps no accents, and a carrier writes these with one (fix on the term's page):",
+        "Accent from the recipe names (a slug keeps none; every carrier that writes the word agrees):",
       );
-      for (const term of accents) {
+      for (const term of accented) {
         lines.push(
-          `  ${term.slug}  ${JSON.stringify(term.label)} → ${JSON.stringify(term.accented)}?`,
+          `  ${term.slug}  ${JSON.stringify(term.unaccented)} → ${JSON.stringify(term.label)}`,
+        );
+      }
+    }
+    const unsettled = result.termsToCreate.filter(
+      (term) => term.accentsToCheck,
+    );
+    if (unsettled.length > 0) {
+      lines.push("");
+      lines.push(
+        "Accents to check (the carriers write these differently; fix on the term's page):",
+      );
+      for (const term of unsettled) {
+        lines.push(
+          `  ${term.slug}  ${JSON.stringify(term.label)}  ${term.accentsToCheck!.join("; ")}`,
         );
       }
     }
@@ -532,11 +568,16 @@ export function formatMigrateSlugs(result: MigrateSlugsResult): string {
     `${verb} ${result.tagsRewritten} tag ${result.tagsRewritten === 1 ? "use" : "uses"} in ${result.files.length} ${result.files.length === 1 ? "file" : "files"}.`,
   );
   const underRoot = result.termsToCreate.filter((term) => term.parent).length;
-  const toCheck = result.termsToCreate.filter((term) => term.accented).length;
+  const withAccent = result.termsToCreate.filter(
+    (term) => term.unaccented,
+  ).length;
+  const toCheck = result.termsToCreate.filter(
+    (term) => term.accentsToCheck,
+  ).length;
   lines.push(
     `Term records to create: ${result.termsToCreate.length}${result.applied && result.termsToCreate.length > 0 ? " (created)" : ""}` +
       (result.termsToCreate.length > 0
-        ? ` — ${underRoot} under ${NEW_TAG_PARENT_ROOT}, ${result.termsToCreate.length - underRoot} with no parent; ${toCheck} ${toCheck === 1 ? "label" : "labels"} to check for accents`
+        ? ` — ${underRoot} under ${NEW_TAG_PARENT_ROOT}, ${result.termsToCreate.length - underRoot} with no parent; ${withAccent} with an accent from the recipe names, ${toCheck} to check`
         : "") +
       ".",
   );

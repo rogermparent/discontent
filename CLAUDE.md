@@ -167,8 +167,9 @@ wave 2e).
 - `pnpm recipes migrate-slugs` is a dry run by default: per-file changes,
   the records to create, and a summary. A slug-shaped stored tag's new
   record is labelled in sentence case ("Agua fresca"; a word the carriers'
-  prose capitalises mid-sentence keeps it: "Tom and Jerry"), and a word a
-  carrier spells with an accent is listed for a person to fix. Its parent
+  prose capitalises mid-sentence keeps it: "Tom and Jerry"); a word the
+  carriers write with one accent takes it ("Frosé"), one written two ways
+  is listed for a person to settle. Its parent
   is `drink` when every carrier carries `drink`. `--apply` writes
   everything as one commit under the write lock, to a named content
   directory, and needs `--notify` (a running editor refreshes after) or

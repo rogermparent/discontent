@@ -471,6 +471,9 @@ describe("migrate-slugs", () => {
     await recipe("bread", ["breads & doughs", "bean salads"]);
     await recipe("soda", ["agua-fresca", "drink"]);
     await recipe("frose", ["frose", "drink"], "Frosé");
+    /* Two carriers, two accents: not settled from the names. */
+    await recipe("pate-a", ["pate"], "Pâté");
+    await recipe("pate-b", ["pate"], "Paté");
     await recipe("warm", ["tom-and-jerry", "drink"], "Tom and Jerry", {
       description:
         "Batter for a Tom and Jerry. Ladle the Tom and Jerry batter into mugs.",
@@ -541,17 +544,24 @@ describe("migrate-slugs", () => {
     /*
      * A slug-shaped tag is humanised (a word the prose capitalises mid-
      * sentence kept so), a written name kept; a tag every carrier of which is
-     * a drink goes under `drink`; an accent a carrier writes is only listed.
+     * a drink goes under `drink`; an accent the carriers agree on is applied
+     * (and listed), one they write two ways only listed.
      */
     expect(dry.termsToCreate).toEqual([
       { slug: "agua-fresca", label: "Agua fresca", parent: "drink", uses: 1 },
       { slug: "breads-and-doughs", label: "breads & doughs", uses: 1 },
       {
         slug: "frose",
-        label: "Frose",
+        label: "Frosé",
         parent: "drink",
         uses: 1,
-        accented: "Frosé",
+        unaccented: "Frose",
+      },
+      {
+        slug: "pate",
+        label: "Pate",
+        uses: 2,
+        accentsToCheck: ["Pate: pâté / paté"],
       },
       {
         slug: "tom-and-jerry",
@@ -563,9 +573,11 @@ describe("migrate-slugs", () => {
     expect(dry.missingRecords).toEqual([]);
     const report = formatMigrateSlugs(dry);
     expect(report).toContain(
-      "Term records to create: 4 — 3 under drink, 1 with no parent; 1 label to check for accents.",
+      "Term records to create: 5 — 3 under drink, 2 with no parent; 1 with an accent from the recipe names, 1 to check.",
     );
-    expect(report).toContain('frose  "Frose" → "Frosé"?');
+    expect(report).toContain("Accent from the recipe names");
+    expect(report).toContain('frose  "Frose" → "Frosé"');
+    expect(report).toContain('pate  "Pate"  Pate: pâté / paté');
     expect(commitCount()).toBe(commits);
     expect(
       git(
@@ -582,7 +594,7 @@ describe("migrate-slugs", () => {
     expect(applied.applied).toBe(true);
     expect(commitCount()).toBe(commits + 1);
     expect(git("log", "-1", "--format=%s").trim()).toBe(
-      "Migrate tags to slugs (2 recipes, 0 groups, 4 new terms)",
+      "Migrate tags to slugs (2 recipes, 0 groups, 5 new terms)",
     );
     expect(
       git(
@@ -600,6 +612,7 @@ describe("migrate-slugs", () => {
     ]);
     expect(await termLabel("breads-and-doughs")).toBe("breads & doughs");
     expect(await termLabel("agua-fresca")).toBe("Agua fresca");
+    expect(await termLabel("frose")).toBe("Frosé");
     expect(
       await readJson(
         join(contentDirectory, "taxonomies/tag/data/agua-fresca/term.json"),
