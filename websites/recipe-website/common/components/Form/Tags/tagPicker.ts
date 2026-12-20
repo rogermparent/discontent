@@ -22,6 +22,7 @@ import {
 import { DRINK_ROOT } from "../../../controller/drinksPage";
 import { normalizeTag } from "../../../controller/normalizeTags";
 import { tagSlug } from "../../../controller/tagSlug";
+import { tidyTagName } from "../../../controller/tagRefs";
 
 /**
  * Everything the picker needs, read once on the server (`readTagPicker`):
@@ -113,15 +114,23 @@ export function addTag(
   tags: readonly string[],
   raw: string,
 ): string[] {
-  const value = normalizeTag(raw);
+  const value = tidyTagName(raw);
   if (!value) return [...tags];
   const slug = resolveTag(model, value);
   const already = tags.some(
     (tag) =>
-      normalizeTag(tag) === value ||
+      normalizeTag(tag) === normalizeTag(value) ||
+      tagSlug(tag) === tagSlug(value) ||
       (slug !== undefined && resolveTag(model, tag) === slug),
   );
-  return already ? [...tags] : [...tags, value];
+  if (already) return [...tags];
+  /*
+   * Slug refs: a name a term already has (its slug, label or an alias, any
+   * case) is stored as that term's slug; a new name is kept as typed, so the
+   * save can label the new term with it ("Pork Shoulder" → a record
+   * `pork-shoulder` labelled "Pork Shoulder").
+   */
+  return [...tags, slug !== undefined && model.terms.has(slug) ? slug : value];
 }
 
 /**
@@ -343,7 +352,8 @@ export function tagFieldOptions(
 ): TagFieldOptions {
   const matches = searchPickerTerms(picker, text, tags, limit);
   const exact = exactOption(matches, text);
-  const value = normalizeTag(text);
+  /* Kept as typed (slug refs): it labels the new term on save. */
+  const value = tidyTagName(text);
   if (!value || exact >= 0) return { matches, exact };
   if (addTag(picker.model, tags, value).length > tags.length) {
     return { matches, exact, newTag: value };
@@ -351,7 +361,7 @@ export function tagFieldOptions(
   const slug = resolveTag(picker.model, value);
   const already = tags.find(
     (tag) =>
-      normalizeTag(tag) === value ||
+      normalizeTag(tag) === normalizeTag(value) ||
       (slug !== undefined && resolveTag(picker.model, tag) === slug),
   );
   return { matches, exact, ...(already !== undefined ? { already } : {}) };
@@ -359,6 +369,15 @@ export function tagFieldOptions(
 
 /** How a chosen tag reads in the heading: its term's label, or as carried. */
 export function chosenLabel(model: FacetModel, tag: string): string {
+  const slug = resolveTag(model, tag);
+  return (slug !== undefined && model.terms.get(slug)?.label) || tag;
+}
+
+/**
+ * A chip's text (slug refs): a term's label, else the tag as it stands — a
+ * new name as it was typed.
+ */
+export function tagChipLabel(model: FacetModel, tag: string): string {
   const slug = resolveTag(model, tag);
   return (slug !== undefined && model.terms.get(slug)?.label) || tag;
 }

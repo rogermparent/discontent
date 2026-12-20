@@ -1,3 +1,4 @@
+import { tagLabel, type TagLabels } from "../../../controller/tagRefs";
 import { Recipe as JsonLDRecipe, WithContext } from "schema-dts";
 import { Recipe } from "../../../controller/types";
 import { flattenMarkdown } from "recipe-website-common/controller/buildIndexValue";
@@ -80,6 +81,8 @@ export function buildRecipeJsonLD(
   stored: Recipe,
   image: string | undefined,
   video?: string,
+  /** Slug refs: the term labels the keywords are written in. */
+  tagLabels?: TagLabels,
 ): JsonLDRecipe {
   /* 45e (G2, G6): one recipe for a crawler — the default option of each
      set of alternatives, its lines, its steps and its yield. */
@@ -128,7 +131,9 @@ export function buildRecipeJsonLD(
 
   // schema.org keywords: a comma-separated list of the recipe's tags.
   if (recipe.tags && recipe.tags.length > 0) {
-    jsonLD.keywords = recipe.tags.join(", ");
+    jsonLD.keywords = recipe.tags
+      .map((tag) => (tagLabels ? tagLabel(tagLabels, tag) : tag))
+      .join(", ");
   }
 
   // The citation, in the vocabulary a crawler already reads (D6/22a).
@@ -159,12 +164,14 @@ export function RecipeJsonLD({
   recipe,
   image,
   video,
+  tagLabels,
 }: {
   recipe: Recipe;
   image?: string;
   video?: string;
+  tagLabels?: TagLabels;
 }) {
-  const recipeJsonLD = buildRecipeJsonLD(recipe, image, video);
+  const recipeJsonLD = buildRecipeJsonLD(recipe, image, video, tagLabels);
   return (
     <script
       type="application/ld+json"

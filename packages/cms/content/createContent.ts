@@ -13,6 +13,7 @@ import {
 } from "./filesystem";
 import { syncPaginationIndexes } from "../pagination/syncContentItem";
 import { createReferenceResolver, resolveReferences } from "./references";
+import { runAlongside } from "./alongside";
 import { updateDependents } from "./updateDependents";
 import type {
   ContentTypeConfig,
@@ -191,15 +192,28 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
   });
   touchedPaths.push(...dependentPaths);
 
+  // 5b. Records this write implies (slug refs), in the same commit.
+  const warnings = await runAlongside(options.alongside, contentDirectory, {
+    label: `${config.contentType}/${slug}`,
+    touchedPaths,
+  });
+  const alongsideResult = warnings.length > 0 ? { warnings } : {};
+
   // 6. Commit to git — unless the caller is batching (`commit: false`),
   //    in which case the paths go back to it instead.
   if (!commit) {
-    return { pagination, aggregates, dependents, touchedPaths };
+    return {
+      pagination,
+      aggregates,
+      dependents,
+      touchedPaths,
+      ...alongsideResult,
+    };
   }
   const message = commitMessage || `Add new ${config.contentType}: ${slug}`;
   await commitContentChanges(message, author, touchedPaths, contentDirectory);
 
-  return { pagination, aggregates, dependents };
+  return { pagination, aggregates, dependents, ...alongsideResult };
 }
 
 export default createContent;

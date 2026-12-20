@@ -35,7 +35,7 @@ import {
 } from "recipe-website-common/components/SearchForm/queryLanguage";
 import createDefaultSlug from "recipe-website-common/controller/createSlug";
 import type { MassagedRecipeEntry } from "recipe-website-common/controller/data/read";
-import { normalizeTags } from "recipe-website-common/controller/normalizeTags";
+import { tagSlugs } from "recipe-website-common/controller/tagRefs";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { normalizeRecipeText } from "recipe-website-common/util/recipeText";
 import {
@@ -62,6 +62,7 @@ import {
   type CurationContext,
 } from "./context";
 import { readTagResolver } from "./tagResolver";
+import { seatTags } from "../tagWrite";
 import { relinkedOf, type Relinked } from "../renameFollow";
 import { labelForWrite, othersCiting, verifyPageLabel } from "./pageLabel";
 import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
@@ -382,7 +383,9 @@ export async function buildRecipeWrite(
   if (input.tags === null) {
     delete data.tags;
   } else if (input.tags !== undefined) {
-    const tags = normalizeTags(input.tags);
+    /* Slug refs: slugs only. The seats resolve names first (`seatTags`);
+     * this keeps a direct caller to slugs as well. */
+    const tags = tagSlugs(input.tags);
     if (tags.length > 0) data.tags = tags;
     else delete data.tags;
   }
@@ -576,11 +579,15 @@ export async function createRecipe(
     pageNutrition?: PageNutrition;
   } = {},
 ): Promise<RecipeWriteResult> {
-  const input = parseInput(RecipeInputSchema, noneForNull(raw));
-  const slug = resolveCreateSlug(input);
-  const date = input.date ?? Date.now();
+  const parsed = parseInput(RecipeInputSchema, noneForNull(raw));
+  const slug = resolveCreateSlug(parsed);
+  const date = parsed.date ?? Date.now();
   /* 59b: a sent label is the source page's, read again — or refused. */
-  const label = pageNutrition ?? (await createLabel(ctx, input, slug));
+  const label = pageNutrition ?? (await createLabel(ctx, parsed, slug));
+  /* Slug refs: names become term slugs; a new one gets its record in this
+   * write's commit. */
+  const tags = await seatTags(ctx, parsed.tags);
+  const input = { ...parsed, tags: tags.tags ?? undefined };
   const { data, uploads, warnings } = await buildRecipeWrite(input, {
     date,
     ...(fetchImage ? { fetchImage } : {}),
@@ -610,6 +617,7 @@ export async function createRecipe(
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
     commitMessage: `Create recipe: ${slug}${createNote(commitNote, ctx)}`,
+    ...(tags.alongside ? { alongside: tags.alongside } : {}),
   });
   ctx.onWrite?.({
     contentType: recipeContentConfig.contentType,
@@ -678,11 +686,17 @@ export async function updateRecipe(
    * patch that moves the recipe off its page drops the old page's. The
    * page is read here, before the write lock is taken. */
   const label = await updateLabel(ctx, currentSlug, current, patch);
-  const { data, uploads, warnings } = await buildRecipeWrite(patch, {
-    date,
-    current,
-    ...(label !== undefined ? { pageNutrition: label } : {}),
-  });
+  /* Slug refs: names become term slugs; a new one gets its record in this
+   * write's commit. */
+  const tags = await seatTags(ctx, patch.tags);
+  const { data, uploads, warnings } = await buildRecipeWrite(
+    { ...patch, tags: tags.tags },
+    {
+      date,
+      current,
+      ...(label !== undefined ? { pageNutrition: label } : {}),
+    },
+  );
 
   const result = await updateContent<Recipe, RecipeEntryValue, RecipeEntryKey>({
     config: recipeContentConfig,
@@ -705,6 +719,7 @@ export async function updateRecipe(
         to,
         warn,
       ),
+    ...(tags.alongside ? { alongside: tags.alongside } : {}),
     ...batchOptions(ctx),
   });
   collectBatch(ctx, result);
@@ -821,6 +836,8 @@ export interface RecipeDryRunResult {
   previousSlug?: string;
   /** What a real write would store, but worth a look: an image over 2 MB. */
   warnings?: string[];
+  /** Slug refs: the term records the write would create for new tags. */
+  newTerms?: { slug: string; label: string }[];
 }
 
 export async function slugIsTaken(ctx: CurationContext, slug: string) {
@@ -842,15 +859,23 @@ export async function previewCreateRecipe(
   const date = input.date ?? Date.now();
   /* 59b: a dry run checks a sent label as the write would. */
   const label = await createLabel(ctx, input, slug);
-  const { data, image, warnings } = await buildRecipeWrite(input, {
-    date,
-    probe: true,
-    ...(label ? { pageNutrition: label } : {}),
-  });
+  const tags = await seatTags(
+    { contentDirectory: ctx.contentDirectory },
+    input.tags,
+  );
+  const { data, image, warnings } = await buildRecipeWrite(
+    { ...input, tags: tags.tags ?? undefined },
+    {
+      date,
+      probe: true,
+      ...(label ? { pageNutrition: label } : {}),
+    },
+  );
   return {
     dryRun: true,
     slug,
     conflict: await slugIsTaken(ctx, slug),
+    ...(tags.newTerms.length > 0 ? { newTerms: tags.newTerms } : {}),
     recipe: data,
     ...(image ? { image } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
@@ -881,15 +906,23 @@ export async function previewUpdateRecipe(
   }
   const date = patch.date ?? current.date ?? Date.now();
   const label = await updateLabel(ctx, currentSlug, current, patch);
-  const { data, image, warnings } = await buildRecipeWrite(patch, {
-    date,
-    current,
-    probe: true,
-    ...(label !== undefined ? { pageNutrition: label } : {}),
-  });
+  const tags = await seatTags(
+    { contentDirectory: ctx.contentDirectory },
+    patch.tags,
+  );
+  const { data, image, warnings } = await buildRecipeWrite(
+    { ...patch, tags: tags.tags },
+    {
+      date,
+      current,
+      probe: true,
+      ...(label !== undefined ? { pageNutrition: label } : {}),
+    },
+  );
   return {
     dryRun: true,
     slug,
+    ...(tags.newTerms.length > 0 ? { newTerms: tags.newTerms } : {}),
     conflict: slug !== currentSlug && (await slugIsTaken(ctx, slug)),
     recipe: data,
     ...(image ? { image } : {}),

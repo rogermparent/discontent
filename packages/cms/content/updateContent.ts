@@ -23,6 +23,7 @@ import {
   createReferenceResolver,
   resolveReferences,
 } from "./references";
+import { runAlongside } from "./alongside";
 import { updateDependents } from "./updateDependents";
 
 /**
@@ -269,6 +270,13 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
       );
     }
   }
+  /* 6c. Records this write implies (slug refs), in the same commit. */
+  warnings.push(
+    ...(await runAlongside(options.alongside, contentDirectory, {
+      label: `${config.contentType}/${slug}`,
+      touchedPaths,
+    })),
+  );
   const renameResult = {
     ...(renamePaths ? { renamePaths } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),

@@ -139,6 +139,31 @@ wave 2e).
 - No content migration was needed: `slugKey` equals what every stored slug
   and key was made with. See `packages/cms/README.md` › Slugs.
 
+**References store slugs; labels come from term records** (slug refs).
+
+- A recipe's or group's `tags` are term slugs, never display names. Every
+  write path resolves what it was given through `tagsForWrite`
+  (`common/controller/tagRefs.ts`): a term's slug, label or alias (any
+  case) stores that term's slug; any other name stores `slugKey(name)`.
+  Those paths are the recipe and group forms (`formTags.ts`), the curation
+  seats behind MCP, the CLI, HTTP and the curator (`seatTags` in
+  `editor/controller/tagWrite.ts`), and term assign, rename and merge.
+- Every tag in use has a term record
+  (`taxonomies/tag/data/<slug>/term.json`). A write that introduces a new
+  tag creates the record in the same commit, through the engine's
+  `alongside` hook. The record has `label` = the name as typed, or the slug
+  humanised if the name was typed as a slug, and no parent. `term create`
+  on such a bare record fills it in instead of refusing.
+- Display reads the record's `label` (`tagLabel`, `useTagLabel` /
+  `TagName` under the app layout's `TagLabelsProvider`). A humanised slug
+  ("Agua fresca") is the last resort, and it logs a warning.
+- `pnpm recipes migrate-slugs` is a dry run by default: per-file changes,
+  the records to create, and a summary. `--apply` writes everything as one
+  commit under the write lock. It is idempotent, local only, and needs no
+  `indexVersion` bump: index keys were already `slugKey(tag)`.
+- Choice option and fill-in keys are still `slugKey(label)` at read time.
+  Stored keys for them are a follow-up.
+
 ## Durable docs
 
 Read these before planning work in their areas; they are the memory that

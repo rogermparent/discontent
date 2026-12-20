@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { Badge } from "@discontent/component-library/components/ui/badge";
 import { useSearch } from "../SearchForm/SearchContext";
 import { fold, positiveTagValues } from "../SearchForm/queryLanguage";
+import { useTagLabel } from "../../context/TagLabelsContext";
 
 /** Max tag chips shown on a card before collapsing to "+N". */
 const MAX_CARD_TAGS = 3;
@@ -15,6 +16,8 @@ const MAX_CARD_TAGS = 3;
  */
 export function CardTags({ tags }: { tags: string[] }) {
   const { toggleTagTerm, parsedQuery } = useSearch();
+  /* Slug refs: the chip reads the term's label; the query keeps the slug. */
+  const label = useTagLabel();
   const selected = new Set(positiveTagValues(parsedQuery.filter));
   const shown = tags.slice(0, MAX_CARD_TAGS);
   const extra = tags.length - shown.length;
@@ -25,7 +28,7 @@ export function CardTags({ tags }: { tags: string[] }) {
           key={tag}
           type="button"
           onClick={() => toggleTagTerm(tag)}
-          aria-label={`Filter by tag ${tag}`}
+          aria-label={`Filter by tag ${label(tag)}`}
           /*
            * 24 px tall at least (41f, WCAG 2.2 target size 2.5.8): the badge
            * alone is ~22 px, and its 24 px circle reached the card link above.
@@ -40,7 +43,7 @@ export function CardTags({ tags }: { tags: string[] }) {
                 "ring-2 ring-inset ring-primary font-semibold",
             )}
           >
-            {tag}
+            {label(tag)}
           </Badge>
         </button>
       ))}

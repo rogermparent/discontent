@@ -379,6 +379,20 @@ export interface CreateContentOptions<
   ) => Promise<string[] | void>;
 
   action?: "overwrite";
+
+  /**
+   * Other records this write implies, written inside its lock just before
+   * its commit (slug refs: the recipe site's term record for a tag no term
+   * has yet). It writes them — through `createContent` with `commit: false`,
+   * which takes the lock re-entrantly — and returns their paths, relative to
+   * the content directory; they land in this write's own commit (or its
+   * `touchedPaths`). It must not commit.
+   *
+   * Never fatal, as `onRename` is not (Db6): the item is written by then,
+   * so a hook that throws becomes a warning and the write commits without
+   * its paths.
+   */
+  alongside?: (contentDirectory: string) => Promise<string[]>;
 }
 
 /**
@@ -458,6 +472,20 @@ export interface UpdateContentOptions<
    * the hook's paths and reports the error in `warnings` (Db6).
    */
   onRename?: (rename: RenameContext) => Promise<string[]>;
+
+  /**
+   * Other records this write implies, written inside its lock just before
+   * its commit (slug refs: the recipe site's term record for a tag no term
+   * has yet). It writes them — through `createContent` with `commit: false`,
+   * which takes the lock re-entrantly — and returns their paths, relative to
+   * the content directory; they land in this write's own commit (or its
+   * `touchedPaths`). It must not commit.
+   *
+   * Never fatal, as `onRename` is not (Db6): the item is written by then,
+   * so a hook that throws becomes a warning and the write commits without
+   * its paths.
+   */
+  alongside?: (contentDirectory: string) => Promise<string[]>;
 }
 
 /** What `UpdateContentOptions.onRename` is told (52b). */

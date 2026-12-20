@@ -34,6 +34,7 @@ import { exportFooterItems, HOLIDAYS_HREF, siteNavFor } from "./siteNav";
 import { recipePages } from "../../controller/data/readRecipePages";
 import { tagTermReads } from "../../controller/data/readTagTerms";
 import { holidayChildren } from "../../controller/holidaysPage";
+import { tagLabelMap } from "../../controller/tagRefs";
 
 // Reader-facing default footer menu. Owner/management links (New Recipe,
 // Settings, Content Sync, Sign In/Out) no longer live here — they render in the
@@ -212,6 +213,15 @@ interface SiteFooterProps {
  * cache; a site that has no tag index yet has no holidays, and a footer must
  * not take the page down over a link (F30: the read creates nothing).
  */
+/** Slug refs: every term's label by slug, for the chips (`useTagLabel`). */
+async function readTagLabelMap(): Promise<Record<string, string>> {
+  try {
+    return tagLabelMap(await tagTermReads.tree.read());
+  } catch {
+    return {};
+  }
+}
+
 async function readHasHolidays(): Promise<boolean> {
   try {
     return holidayChildren(await tagTermReads.tree.read()).length > 0;
@@ -352,6 +362,7 @@ export async function AppLayout({
   contentVersionUrl,
 }: AppLayoutProps) {
   const defaultMode = forcedDefaultMode ?? theme?.defaultMode ?? "system";
+  const tagLabels = await readTagLabelMap();
   return (
     <html lang="en" className={fontVariables} suppressHydrationWarning>
       <body className="bg-background flex flex-col flex-nowrap items-center min-w-fit w-full">
@@ -390,6 +401,7 @@ export async function AppLayout({
           }}
         />
         <AppProviders
+          tagLabels={tagLabels}
           defaultMode={defaultMode}
           isOwner={isOwner}
           commandPaletteAuth={commandPaletteAuth}

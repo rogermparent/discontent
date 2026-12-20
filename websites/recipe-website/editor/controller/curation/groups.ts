@@ -13,6 +13,7 @@
  * not found" — which is why `--force` downgrades the error to a warning rather
  * than being refused.
  */
+import { seatTags } from "../tagWrite";
 import { createContent } from "@discontent/cms/content/createContent";
 import { deleteContent } from "@discontent/cms/content/deleteContent";
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
@@ -31,7 +32,6 @@ import {
 } from "@discontent/cms/util/proposeSlug";
 import createDefaultGroupSlug from "recipe-website-common/controller/createGroupSlug";
 import { groupContentConfig } from "recipe-website-common/controller/groupContentConfig";
-import { normalizeTags } from "recipe-website-common/controller/normalizeTags";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
   Group,
@@ -636,12 +636,14 @@ export async function createGroup(
   if (imageWarning) warnings.push(imageWarning);
 
   /*
-   * Normalised here, exactly as `buildRecipeWrite` does it (`recipes.ts`), so
-   * the two carriers of one vocabulary cannot disagree about what counts as the
-   * same term. Spread only when something survives normalisation, so an
-   * untagged group's data file is byte-identical to what it was before 24b.
+   * Resolved here, exactly as the recipe seat does it (`seatTags`), so the
+   * two carriers of one vocabulary cannot disagree about what counts as the
+   * same term: slugs only, a new one's record in this write's commit (slug
+   * refs). Spread only when something survives, so an untagged group's data
+   * file is byte-identical to what it was before 24b.
    */
-  const tags = input.tags ? normalizeTags(input.tags) : [];
+  const seat = await seatTags(ctx, input.tags ?? []);
+  const tags = seat.tags ?? [];
 
   const data: Group = {
     name: input.name,
@@ -660,6 +662,7 @@ export async function createGroup(
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
     commitMessage: `Create group: ${slug}`,
+    ...(seat.alongside ? { alongside: seat.alongside } : {}),
     /*
      * Only when an URL was given. Declaring the field with nothing in it would
      * ask `processUploadChanges` to carry a file forward that does not exist —
@@ -741,11 +744,11 @@ export async function updateGroup(
 
   /* `null` clears, an array replaces, `undefined` leaves alone — the contract
    * `buildRecipeWrite` states for a recipe's tags, restated for a group's. */
-  if (patch.tags === null) {
+  const seat = await seatTags(ctx, patch.tags);
+  if (seat.tags === null) {
     delete data.tags;
-  } else if (patch.tags !== undefined) {
-    const tags = normalizeTags(patch.tags);
-    if (tags.length > 0) data.tags = tags;
+  } else if (seat.tags !== undefined) {
+    if (seat.tags.length > 0) data.tags = seat.tags;
     else delete data.tags;
   }
 
@@ -785,6 +788,7 @@ export async function updateGroup(
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
     commitMessage: `Update group: ${slug}`,
+    ...(seat.alongside ? { alongside: seat.alongside } : {}),
     ...batchOptions(ctx),
   });
   collectBatch(ctx, result);

@@ -505,6 +505,13 @@ export function createLocalBackend({
       );
     },
 
+    async migrateSlugs({ apply = false } = {}) {
+      const { migrateSlugs } =
+        await import("../../controller/curation/migrateSlugs");
+      if (apply) await guard();
+      return migrateSlugs(ctx, { apply });
+    },
+
     getInventory: () => inventory.readInventory(ctx),
     async patchInventory(raw) {
       await guard();

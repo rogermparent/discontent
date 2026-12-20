@@ -1,5 +1,6 @@
 "use client";
 
+import { TagName } from "recipe-website-common/context/TagLabelsContext";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
@@ -824,7 +825,7 @@ export function ReviewPanel({
                                 key={tag}
                                 className="rounded border border-border px-1.5 leading-5 text-muted-foreground"
                               >
-                                {tag}
+                                <TagName tag={tag} />
                               </span>
                             ))}
                             {isPending && on ? (
