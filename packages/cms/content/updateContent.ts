@@ -23,7 +23,7 @@ import {
   createReferenceResolver,
   resolveReferences,
 } from "./references";
-import { runAlongside } from "./alongside";
+import { runAlongside, undoAlongside } from "./alongside";
 import { updateDependents } from "./updateDependents";
 
 /**
@@ -107,7 +107,6 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
     slug,
     currentSlug,
     currentIndexKey,
-    data,
     contentDirectory: providedContentDirectory,
     author,
     commitMessage,
@@ -144,6 +143,26 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
     }
   }
 
+  /*
+   * 0b. Records this write implies (slug refs), before the item — see
+   *     `createContent`: fatal, taken back should anything after fail, and
+   *     in this write's commit.
+   */
+  const alongside = await runAlongside(
+    options.alongside,
+    contentDirectory,
+    options.data,
+  );
+  const data = alongside?.data ?? options.data;
+  touchedPaths.push(...(alongside?.paths ?? []));
+  try {
+    return await writeItem();
+  } catch (error) {
+    await undoAlongside(alongside, `${config.contentType}/${slug}`);
+    throw error;
+  }
+
+  async function writeItem(): Promise<ContentWriteResult> {
   // 1. Process uploads at current slug location (before rename)
   if (uploads) {
     const resolvedUploads: Record<string, FileUploadData | undefined> = {};
@@ -270,13 +289,6 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
       );
     }
   }
-  /* 6c. Records this write implies (slug refs), in the same commit. */
-  warnings.push(
-    ...(await runAlongside(options.alongside, contentDirectory, {
-      label: `${config.contentType}/${slug}`,
-      touchedPaths,
-    })),
-  );
   const renameResult = {
     ...(renamePaths ? { renamePaths } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
@@ -297,6 +309,7 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
   await commitContentChanges(message, author, touchedPaths, contentDirectory);
 
   return { pagination, aggregates, dependents, ...renameResult };
+  }
 }
 
 export default updateContent;

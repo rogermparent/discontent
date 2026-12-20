@@ -631,7 +631,10 @@ export async function createRecipe(
     date,
     path: recipePath(ctx, slug),
     url: recipeUrl(slug),
-    ...(warnings.length > 0 ? { warnings } : {}),
+    /* The engine's own warnings too, as `updateRecipe` passes them on. */
+    ...(warnings.length + (result.warnings?.length ?? 0) > 0
+      ? { warnings: [...warnings, ...(result.warnings ?? [])] }
+      : {}),
   };
 }
 

@@ -5,8 +5,8 @@
  * record's label. The app layout reads the term tree once and hands its
  * `slug → label` map down here, so any chip — a recipe card's, a plan's,
  * the search results', the palette's — shows the label without a read of
- * its own. Outside the provider (a unit test, a bare render) a tag reads as
- * its slug humanised.
+ * its own. A tag with no record — or any tag outside the provider (a unit
+ * test, a bare render) — reads as it is stored (`tagLabel`).
  */
 import { createContext, useCallback, useContext, type ReactNode } from "react";
 import { tagLabel } from "../controller/tagRefs";
@@ -29,7 +29,7 @@ export function TagLabelsProvider({
   );
 }
 
-/** `(tag) => label`: the record's label, else the slug humanised. */
+/** `(tag) => label`: the record's label, else the tag as stored. */
 export function useTagLabel(): (tag: string) => string {
   const labels = useContext(TagLabelsContext);
   return useCallback((tag: string) => tagLabel(labels, tag), [labels]);

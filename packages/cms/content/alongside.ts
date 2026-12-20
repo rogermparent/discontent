@@ -1,21 +1,34 @@
+import type { AlongsideHook, AlongsideWrite } from "./types";
+
 /**
- * Runs a write's `alongside` hook (slug refs): the records the write implies,
- * inside its lock, their paths joining its commit. Never fatal — a hook that
- * throws is a warning and the write commits without its paths (Db6, as
- * `onRename`).
+ * Runs a write's `alongside` hook (slug refs) inside its lock, before the
+ * item is written. Fatal: the hook rolls back its own partial work before it
+ * throws, and the throw stops the write before it touches anything.
  */
-export async function runAlongside(
-  alongside: ((contentDirectory: string) => Promise<string[]>) | undefined,
+export async function runAlongside<TData>(
+  alongside: AlongsideHook<TData> | undefined,
   contentDirectory: string,
-  { label, touchedPaths }: { label: string; touchedPaths: string[] },
-): Promise<string[]> {
-  if (!alongside) return [];
+  data: TData,
+): Promise<AlongsideWrite<TData> | undefined> {
+  if (!alongside) return undefined;
+  return alongside(contentDirectory, data);
+}
+
+/**
+ * A write that failed after its hook ran: take the hook's records back, so
+ * the failure leaves no record of a tag the item never got. Its own failure
+ * is only logged — the write's error is the one to answer.
+ */
+export async function undoAlongside<TData>(
+  written: AlongsideWrite<TData> | undefined,
+  label: string,
+): Promise<void> {
+  if (!written?.undo) return;
   try {
-    touchedPaths.push(...(await alongside(contentDirectory)));
-    return [];
+    await written.undo();
   } catch (error) {
-    const message = `The records written alongside failed, so they are not in this commit: ${error instanceof Error ? error.message : String(error)}`;
-    console.warn(`${label}: ${message}`);
-    return [message];
+    console.warn(
+      `${label}: taking back the records written alongside failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }

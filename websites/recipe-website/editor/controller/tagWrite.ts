@@ -4,8 +4,8 @@
  * CLI, HTTP, the curator), term assign / rename / merge — sends what it was
  * given through `resolveTagsForWrite` and stores the slugs it answers. A
  * name that is no term yet gets a record, labelled as written, created by
- * `termsAlongside` inside the write's own lock and commit (the engine's
- * `alongside` hook), so every tag in use has a record and every reader can
+ * `tagsAlongside` inside the write's own lock and commit (the engine's
+ * `alongside` hook, which re-resolves the names there first), so every tag in use has a record and every reader can
  * take its label from there (`tagLabel`).
  *
  * Plain Node — no Next, no `unstable_cache` — so the CLI and the server
@@ -13,8 +13,12 @@
  */
 import { readAggregate } from "@discontent/cms/aggregates/readAggregate";
 import { createContent } from "@discontent/cms/content/createContent";
+import { deleteContent } from "@discontent/cms/content/deleteContent";
 import { getContentItemDirectory } from "@discontent/cms/content/filesystem";
-import type { ContentTypeConfig } from "@discontent/cms/content/types";
+import type {
+  AlongsideWrite,
+  ContentTypeConfig,
+} from "@discontent/cms/content/types";
 import { termTreeAggregate } from "@discontent/cms/taxonomies/tree";
 import { exists } from "fs-extra";
 import {
@@ -59,14 +63,22 @@ export type TermCreated = (
   result: Awaited<ReturnType<typeof createContent>>,
 ) => void;
 
+/** Records written by `createTermRecords`, and how to take them back. */
+export interface CreatedTermRecords {
+  /** Their paths, relative to the content directory, for the commit. */
+  paths: string[];
+  /** Delete them again (`commit: false`): a write that failed after them. */
+  undo: () => Promise<void>;
+}
+
 /**
- * The engine's `alongside` hook for a write whose tags need records: each
- * one created with `commit: false`, its paths handed back to join the
- * write's commit. A record that appeared since the tags were resolved is
- * left as it is. `undefined` when there is nothing to create, so a write
- * with only known tags passes no hook at all.
+ * Each record in `newTerms` that has no directory yet, created with
+ * `commit: false` inside the caller's lock. All or nothing: should one
+ * create throw, the ones already made are deleted again before the error
+ * goes on, so nothing is left in the working tree.
  */
-export function termsAlongside(
+export async function createTermRecords(
+  contentDirectory: string,
   newTerms: readonly NewTagTerm[],
   {
     author,
@@ -75,10 +87,22 @@ export function termsAlongside(
     author?: { name: string; email: string };
     onCreated?: TermCreated;
   } = {},
-): ((contentDirectory: string) => Promise<string[]>) | undefined {
-  if (newTerms.length === 0) return undefined;
-  return async (contentDirectory) => {
-    const paths: string[] = [];
+): Promise<CreatedTermRecords> {
+  const paths: string[] = [];
+  const created: { slug: string; data: TagTerm }[] = [];
+  const undo = async () => {
+    for (const { slug, data } of created.splice(0).reverse()) {
+      await deleteContent<TagTerm, TagTermIndexValue, TagTermEntryKey>({
+        config: tagTermContentConfig,
+        slug,
+        indexKey: tagTermContentConfig.buildIndexKey(slug, data),
+        contentDirectory,
+        ...(author ? { author } : {}),
+        commit: false,
+      });
+    }
+  };
+  try {
     for (const term of newTerms) {
       const directory = getContentItemDirectory(
         tagTermContentConfig as unknown as ContentTypeConfig,
@@ -90,6 +114,8 @@ export function termsAlongside(
         label: term.label,
         date: Date.now(),
         ...(term.parent ? { parent: term.parent } : {}),
+        /* Made by a tag write: `term create` may still fill it in. */
+        auto: true,
       };
       const result = await createContent<
         TagTerm,
@@ -103,10 +129,49 @@ export function termsAlongside(
         author,
         commit: false,
       });
+      created.push({ slug: term.slug, data });
       paths.push(...(result.touchedPaths ?? []));
       onCreated?.(term.slug, result);
     }
-    return paths;
+  } catch (error) {
+    await undo();
+    throw error;
+  }
+  return { paths, undo };
+}
+
+/**
+ * The engine's `alongside` hook for a write that stores tags: inside the
+ * write's lock, before the item, `names` are resolved again — so a term made
+ * or renamed since the caller resolved them is found, never duplicated or
+ * left without a record — the item's `tags` set to those slugs, and the
+ * records still missing created. Fatal and all or nothing
+ * (`createTermRecords`); the engine calls `undo` if the item's write fails.
+ */
+export type TagsAlongside = <TData extends { tags?: string[] | null }>(
+  contentDirectory: string,
+  data: TData,
+) => Promise<AlongsideWrite<TData>>;
+
+export function tagsAlongside(
+  names: readonly string[],
+  options: {
+    author?: { name: string; email: string };
+    onCreated?: TermCreated;
+  } = {},
+): TagsAlongside {
+  return async (contentDirectory, data) => {
+    const fresh = await resolveTagsForWrite(contentDirectory, names);
+    const records = await createTermRecords(
+      contentDirectory,
+      fresh.newTerms,
+      options,
+    );
+    return {
+      data: fresh.tags.length > 0 ? { ...data, tags: fresh.tags } : data,
+      paths: records.paths,
+      undo: records.undo,
+    };
   };
 }
 
@@ -115,7 +180,8 @@ export interface SeatTags {
   /** `undefined` (not sent) and `null` (clear) pass through as they came. */
   tags: string[] | null | undefined;
   newTerms: NewTagTerm[];
-  alongside?: (contentDirectory: string) => Promise<string[]>;
+  /** Re-resolves the names inside the write's lock; creates the records. */
+  alongside?: TagsAlongside;
 }
 
 /**
@@ -141,7 +207,10 @@ export async function seatTags(
     return { tags: tags as null | undefined, newTerms: [] };
   }
   const resolved = await resolveTagsForWrite(ctx.contentDirectory, tags);
-  const alongside = termsAlongside(resolved.newTerms, {
+  if (resolved.tags.length === 0) {
+    return { tags: resolved.tags, newTerms: [] };
+  }
+  const alongside = tagsAlongside(tags, {
     ...(ctx.author ? { author: ctx.author } : {}),
     onCreated: (slug, result) =>
       ctx.onWrite?.({
@@ -151,9 +220,5 @@ export async function seatTags(
         slug,
       }),
   });
-  return {
-    tags: resolved.tags,
-    newTerms: resolved.newTerms,
-    ...(alongside ? { alongside } : {}),
-  };
+  return { tags: resolved.tags, newTerms: resolved.newTerms, alongside };
 }

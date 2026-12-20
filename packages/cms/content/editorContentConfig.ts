@@ -2,7 +2,7 @@ import type { ContentFormState } from "../forms/formState";
 import type {
   ContentTypeConfig,
   ContentWriteResult,
-  CreateContentOptions,
+  AlongsideHook,
   UpdateContentOptions,
   UploadFetch,
   UploadSpec,
@@ -136,5 +136,5 @@ export interface EditorContentConfig<
   alongside?: (
     parsed: TParsed,
     author: { name: string; email: string },
-  ) => CreateContentOptions["alongside"];
+  ) => AlongsideHook<TData> | undefined;
 }

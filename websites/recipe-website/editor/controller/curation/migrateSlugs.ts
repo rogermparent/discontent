@@ -408,70 +408,79 @@ export async function migrateSlugs(
     return { ...result, applied: true, dryRun: false };
   }
 
-  const commit =
+  /* The subject counts what is written: the plan made inside the lock. */
+  const subject = (plan: MigrateSlugsResult) =>
     `Migrate tags to slugs (` +
     [
-      `${result.files.filter((file) => file.type === "recipe").length} recipes`,
-      `${result.files.filter((file) => file.type === "group").length} groups`,
-      `${result.termsToCreate.length} new terms`,
+      `${plan.files.filter((file) => file.type === "recipe").length} recipes`,
+      `${plan.files.filter((file) => file.type === "group").length} groups`,
+      `${plan.termsToCreate.length} new terms`,
     ].join(", ") +
     `)`;
+  let written: MigrateSlugsResult = result;
 
-  await withBatchCommit(ctx, commit, async (batchCtx) => {
-    /* Fresh inside the lock: nothing may have moved since the plan. */
-    const { result: fresh, carriers } = await planSlugMigration(
-      ctx.contentDirectory,
-    );
-    const paths = batchCtx.batch?.paths ?? [];
-    for (const term of fresh.termsToCreate) {
-      const written = await createContent<TagTerm, unknown, never>({
-        config: tagTermContentConfig as never,
-        slug: term.slug,
-        data: {
-          label: term.label,
-          date: Date.now(),
-          ...(term.parent ? { parent: term.parent } : {}),
-        },
-        contentDirectory: ctx.contentDirectory,
-        author: ctx.author,
-        commit: false,
-      });
-      paths.push(...(written.touchedPaths ?? []));
-      ctx.onWrite?.({
-        contentType: tagTermContentConfig.contentType,
-        kind: "create",
-        result: written,
-        slug: term.slug,
-      });
-    }
-    for (const file of fresh.files) {
-      const carrier = carriers.get(`${file.type}:${file.slug}`);
-      if (!carrier) continue;
-      const config = CONFIGS[file.type] as unknown as ContentTypeConfig<
-        Carrier["data"],
-        unknown,
-        [number, string]
-      >;
-      const written = await updateContent({
-        config,
-        slug: file.slug,
-        currentSlug: file.slug,
-        currentIndexKey: config.buildIndexKey(file.slug, carrier.data),
-        data: carrier.data,
-        contentDirectory: ctx.contentDirectory,
-        author: ctx.author,
-        commit: false,
-      });
-      paths.push(...(written.touchedPaths ?? []));
-      ctx.onWrite?.({
-        contentType: config.contentType,
-        kind: "update",
-        result: written,
-        slug: file.slug,
-      });
-    }
-  });
-  return { ...result, applied: true, dryRun: false, commit };
+  await withBatchCommit(
+    ctx,
+    () => subject(written),
+    async (batchCtx) => {
+      /* Fresh inside the lock: nothing may have moved since the plan. */
+      const { result: fresh, carriers } = await planSlugMigration(
+        ctx.contentDirectory,
+      );
+      written = fresh;
+      const paths = batchCtx.batch?.paths ?? [];
+      for (const term of fresh.termsToCreate) {
+        const written = await createContent<TagTerm, unknown, never>({
+          config: tagTermContentConfig as never,
+          slug: term.slug,
+          data: {
+            label: term.label,
+            date: Date.now(),
+            ...(term.parent ? { parent: term.parent } : {}),
+            /* Made by a tag's use, as a tag write's are (`term create` fills it). */
+            auto: true,
+          },
+          contentDirectory: ctx.contentDirectory,
+          author: ctx.author,
+          commit: false,
+        });
+        paths.push(...(written.touchedPaths ?? []));
+        ctx.onWrite?.({
+          contentType: tagTermContentConfig.contentType,
+          kind: "create",
+          result: written,
+          slug: term.slug,
+        });
+      }
+      for (const file of fresh.files) {
+        const carrier = carriers.get(`${file.type}:${file.slug}`);
+        if (!carrier) continue;
+        const config = CONFIGS[file.type] as unknown as ContentTypeConfig<
+          Carrier["data"],
+          unknown,
+          [number, string]
+        >;
+        const written = await updateContent({
+          config,
+          slug: file.slug,
+          currentSlug: file.slug,
+          currentIndexKey: config.buildIndexKey(file.slug, carrier.data),
+          data: carrier.data,
+          contentDirectory: ctx.contentDirectory,
+          author: ctx.author,
+          commit: false,
+        });
+        paths.push(...(written.touchedPaths ?? []));
+        ctx.onWrite?.({
+          contentType: config.contentType,
+          kind: "update",
+          result: written,
+          slug: file.slug,
+        });
+      }
+    },
+  );
+  return { ...written, applied: true, dryRun: false, commit: subject(written) };
 }
 
 /** The report a person reads: per file, then the summary. */

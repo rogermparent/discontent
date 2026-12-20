@@ -49,6 +49,7 @@ import {
 } from "../websites/recipe-website/editor/controller/curation/migrateSlugs";
 import { storedFormTags } from "../websites/recipe-website/editor/controller/formTags";
 import parseRecipeFormData from "../websites/recipe-website/editor/controller/parseFormData";
+import { createRecipe as createRecipeAction } from "../websites/recipe-website/editor/controller/actions";
 
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
@@ -350,7 +351,58 @@ describe("every write path stores slugs (the guard)", () => {
       description: "Evening mains",
     });
     expect(made.slug).toBe("dinner");
+    /* Filled in by a person: no longer the tag write's. */
+    expect(
+      await readJson(
+        join(contentDirectory, "taxonomies/tag/data/dinner/term.json"),
+      ),
+    ).not.toHaveProperty("auto");
     expect(await termLabel("dinner")).toBe("Dinners");
+  });
+
+  it("term create on a tag write's record still checks the aliases", async () => {
+    await createTerm(ctx, { label: "Cookies", aliases: ["ginger snaps"] });
+    await createRecipe(ctx, { name: "A", slug: "a", tags: ["snaps"] });
+    await expect(
+      createTerm(ctx, { label: "Ginger Snaps", slug: "snaps" }),
+    ).rejects.toThrow(/alias of the term "cookies"/);
+    /* A record a person made is never filled in: a conflict, as before. */
+    await expect(createTerm(ctx, { label: "Cookies" })).rejects.toThrow();
+  });
+
+  it("the recipe form's server action: slugs, the record under drink, one commit", async () => {
+    await createTerm(ctx, { label: "Drinks", slug: "drink" });
+    const before = commitCount();
+    const form = new FormData();
+    form.set("name", "Hot Toddy");
+    form.append("tags[0]", "drink");
+    form.append("tags[1]", " Hot  Toddy ");
+    form.set("ingredients[0].ingredient", "1 oz whiskey");
+    form.set("instructions[0].text", "Stir.");
+    const state = await createRecipeAction(null, form);
+    expect(state?.message ?? "").not.toMatch(/fail|error/i);
+    expect(await recipeTags("hot-toddy")).toEqual(["drink", "hot-toddy"]);
+    expect(
+      await readJson(
+        join(contentDirectory, "taxonomies/tag/data/hot-toddy/term.json"),
+      ),
+    ).toMatchObject({ label: "Hot Toddy", parent: "drink", auto: true });
+    expect(commitCount()).toBe(before + 1);
+    expect(lastCommitFiles()).toEqual(
+      expect.arrayContaining([
+        "recipes/data/hot-toddy/recipe.json",
+        "taxonomies/tag/data/hot-toddy/term.json",
+      ]),
+    );
+    expect(
+      git(
+        "status",
+        "--porcelain",
+        "--",
+        "recipes/data",
+        "taxonomies/tag/data",
+      ).trim(),
+    ).toBe("");
   });
 
   it("the recipe form: names parsed as typed, stored as slugs", async () => {
@@ -437,6 +489,39 @@ describe("migrate-slugs", () => {
     git("add", "-A");
     git("commit", "-q", "-m", "Legacy content");
   }
+
+  it("one file with a name and its slug ends with the slug once", async () => {
+    await mkdirp(join(contentDirectory, "recipes/data/mixed"));
+    await writeJson(join(contentDirectory, "recipes/data/mixed/recipe.json"), {
+      name: "Mixed",
+      date: 1_000,
+      tags: ["bean salads", "bean-salads", "Salad"],
+    });
+    for (const [slug, label] of [
+      ["bean-salads", "Bean Salads"],
+      ["salad", "Salads"],
+    ]) {
+      await mkdirp(join(contentDirectory, "taxonomies/tag/data", slug));
+      await writeJson(
+        join(contentDirectory, "taxonomies/tag/data", slug, "term.json"),
+        { label, date: 1 },
+      );
+    }
+    git("add", "-A");
+    git("commit", "-q", "-m", "Legacy content");
+
+    const dry = await migrateSlugs(ctx);
+    expect(dry.files.map((file) => [file.slug, file.after])).toEqual([
+      ["mixed", ["bean-salads", "salad"]],
+    ]);
+    expect(dry.termsToCreate).toEqual([]);
+    const applied = await migrateSlugs(ctx, { apply: true });
+    expect(applied.commit).toBe(
+      "Migrate tags to slugs (1 recipes, 0 groups, 0 new terms)",
+    );
+    expect(await recipeTags("mixed")).toEqual(["bean-salads", "salad"]);
+    expect((await migrateSlugs(ctx)).files).toEqual([]);
+  });
 
   it("a dry run reports, writes nothing; --apply is one commit; a second run is empty", async () => {
     await legacy();

@@ -72,7 +72,7 @@ import { groupTagTaxonomy } from "recipe-website-common/controller/groupTagTaxon
 import { fold } from "recipe-website-common/components/SearchForm/queryLanguage";
 import { normalizeTag } from "recipe-website-common/controller/normalizeTags";
 import { newTermLabel } from "recipe-website-common/controller/tagRefs";
-import { termsAlongside } from "../tagWrite";
+import { createTermRecords } from "../tagWrite";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { recipeTagTaxonomy } from "recipe-website-common/controller/recipeTagTaxonomy";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
@@ -483,7 +483,7 @@ export function carrierTag(slug: string, _label?: string): string {
 /**
  * Slug refs: every tag in use has a record. A seat about to put `slug` on
  * carriers creates its record first, inside the batch, labelled from `name`
- * (`newTermLabel`: as written, or the slug humanised) — so the carrier
+ * (`newTermLabel`: as written) — so the carrier
  * writes find it and create nothing of their own.
  */
 async function ensureRecord(
@@ -491,18 +491,20 @@ async function ensureRecord(
   slug: string,
   name: string,
 ): Promise<void> {
-  const create = termsAlongside([{ slug, label: newTermLabel(name) }], {
-    ...(ctx.author ? { author: ctx.author } : {}),
-    onCreated: (created, result) =>
-      ctx.onWrite?.({
-        contentType: tagTermContentConfig.contentType,
-        kind: "create",
-        result,
-        slug: created,
-      }),
-  });
-  if (!create) return;
-  const paths = await create(ctx.contentDirectory);
+  const { paths } = await createTermRecords(
+    ctx.contentDirectory,
+    [{ slug, label: newTermLabel(name) }],
+    {
+      ...(ctx.author ? { author: ctx.author } : {}),
+      onCreated: (created, result) =>
+        ctx.onWrite?.({
+          contentType: tagTermContentConfig.contentType,
+          kind: "create",
+          result,
+          slug: created,
+        }),
+    },
+  );
   ctx.batch?.paths.push(...paths);
 }
 
@@ -1173,13 +1175,16 @@ export async function createTerm(
   );
   if (await exists(directory)) {
     /*
-     * Slug refs: a tag write made this record (label and date, nothing
-     * else) when the tag was first used. Creating the term then fills that
-     * record in — as `term_update` would — rather than refusing it, so
-     * "create the term, then assign it" still works for a tag in use.
+     * Slug refs: a tag write made this record (`auto`) when the tag was
+     * first used. Creating the term then fills that record in — as
+     * `term_update` would, which clears `auto` — rather than refusing it, so
+     * "create the term, then assign it" still works for a tag in use. The
+     * alias checks a create makes come first.
      */
     const existing = await readTerm(ctx, slug);
-    if (existing && isBareRecord(existing)) {
+    if (existing?.auto === true) {
+      await assertNotAlias(ctx, slug, "slug");
+      await assertLabelNotAlias(ctx, input.label, slug);
       return updateTerm(
         ctx,
         slug,
@@ -1266,9 +1271,6 @@ export async function createTerm(
 }
 
 /** A record with nothing but a label and a date: what a tag write makes. */
-function isBareRecord(record: TagTerm): boolean {
-  return Object.keys(record).every((key) => key === "label" || key === "date");
-}
 
 /**
  * Label, description, picture, parent, pinned, date — everything about a
@@ -1286,6 +1288,8 @@ export async function updateTerm(
   const current = await requireTerm(ctx, slug);
 
   const data: TagTerm = { ...current };
+  /* A person's edit: the record is no longer only what a tag write made. */
+  delete data.auto;
   if (patch.label !== undefined) {
     if (labelSpelling(patch.label) !== labelSpelling(current.label)) {
       await assertLabelNotAlias(ctx, patch.label, slug);

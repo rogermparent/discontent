@@ -7,8 +7,13 @@
  * editor's cache hints (`curationContextFor`'s `onWrite`), so the new term's
  * page and the tree refresh with the save.
  */
+import { tagTermContentConfig } from "recipe-website-common/controller/tagTermContentConfig";
 import { curationContextFor } from "./apiContext";
-import { resolveTagsForWrite, seatTags } from "./tagWrite";
+import {
+  resolveTagsForWrite,
+  tagsAlongside,
+  type TagsAlongside,
+} from "./tagWrite";
 
 /** The slugs a form's `tags` are stored as; `undefined` for none. */
 export async function storedFormTags(
@@ -21,19 +26,29 @@ export async function storedFormTags(
 }
 
 /**
- * The form's `alongside`: resolved again inside the lock (a record made in
- * between is found, not duplicated), creating what is still missing.
+ * The form's `alongside`: the names resolved again inside the write's lock
+ * (a term made in between is found, not duplicated), the item's `tags` set
+ * to those slugs, and the records still missing created — fatal, and taken
+ * back should the item's write fail.
  */
 export function formTermsAlongside(
   names: readonly string[] | undefined,
   author: { name: string; email: string },
-): ((contentDirectory: string) => Promise<string[]>) | undefined {
+): TagsAlongside | undefined {
   if (!names || names.length === 0) return undefined;
-  return async (contentDirectory) => {
-    const seat = await seatTags(
-      curationContextFor(author.email, contentDirectory),
-      names,
-    );
-    return seat.alongside ? seat.alongside(contentDirectory) : [];
+  const ctx = (contentDirectory: string) =>
+    curationContextFor(author.email, contentDirectory);
+  return async (contentDirectory, data) => {
+    const { onWrite } = ctx(contentDirectory);
+    return tagsAlongside(names, {
+      author,
+      onCreated: (slug, result) =>
+        onWrite?.({
+          contentType: tagTermContentConfig.contentType,
+          kind: "create",
+          result,
+          slug,
+        }),
+    })(contentDirectory, data);
   };
 }

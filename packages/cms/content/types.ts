@@ -380,19 +380,8 @@ export interface CreateContentOptions<
 
   action?: "overwrite";
 
-  /**
-   * Other records this write implies, written inside its lock just before
-   * its commit (slug refs: the recipe site's term record for a tag no term
-   * has yet). It writes them — through `createContent` with `commit: false`,
-   * which takes the lock re-entrantly — and returns their paths, relative to
-   * the content directory; they land in this write's own commit (or its
-   * `touchedPaths`). It must not commit.
-   *
-   * Never fatal, as `onRename` is not (Db6): the item is written by then,
-   * so a hook that throws becomes a warning and the write commits without
-   * its paths.
-   */
-  alongside?: (contentDirectory: string) => Promise<string[]>;
+  /** Other records this write implies — see `AlongsideHook`. */
+  alongside?: AlongsideHook<TData>;
 }
 
 /**
@@ -473,20 +462,39 @@ export interface UpdateContentOptions<
    */
   onRename?: (rename: RenameContext) => Promise<string[]>;
 
-  /**
-   * Other records this write implies, written inside its lock just before
-   * its commit (slug refs: the recipe site's term record for a tag no term
-   * has yet). It writes them — through `createContent` with `commit: false`,
-   * which takes the lock re-entrantly — and returns their paths, relative to
-   * the content directory; they land in this write's own commit (or its
-   * `touchedPaths`). It must not commit.
-   *
-   * Never fatal, as `onRename` is not (Db6): the item is written by then,
-   * so a hook that throws becomes a warning and the write commits without
-   * its paths.
-   */
-  alongside?: (contentDirectory: string) => Promise<string[]>;
+  /** Other records this write implies — see `AlongsideHook`. */
+  alongside?: AlongsideHook<TData>;
 }
+
+/** What an `AlongsideHook` wrote, and what the write should store. */
+export interface AlongsideWrite<TData> {
+  /** The data to write instead of what was passed (e.g. tags re-resolved). */
+  data?: TData;
+  /** Paths it wrote, relative to the content directory: in this commit. */
+  paths: string[];
+  /** Takes back what it wrote, should the write fail after it. */
+  undo?: () => Promise<void>;
+}
+
+/**
+ * Other records a write implies (slug refs: the recipe site's term record
+ * for a tag no term has yet), written inside the write's lock **before** the
+ * item itself, so they and the item read one state of the repository.
+ *
+ * Given the data about to be written, it may answer different data (the
+ * recipe site re-resolves tag names inside the lock), writes its records
+ * through the engine with `commit: false` (the lock is re-entrant), and
+ * answers their paths, which join this write's commit (or `touchedPaths`).
+ * It must not commit.
+ *
+ * Fatal: a hook that throws has taken back whatever it wrote, and the write
+ * stops before touching the item, so nothing is left in the working tree.
+ * Should the write fail after the hook, the engine calls its `undo`.
+ */
+export type AlongsideHook<TData> = (
+  contentDirectory: string,
+  data: TData,
+) => Promise<AlongsideWrite<TData> | undefined>;
 
 /** What `UpdateContentOptions.onRename` is told (52b). */
 export interface RenameContext {

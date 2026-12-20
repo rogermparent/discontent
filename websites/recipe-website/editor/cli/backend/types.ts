@@ -646,9 +646,14 @@ export interface CuratorBackend {
 
   /**
    * Slug refs: stored tags as term slugs and a record for every tag in use
-   * (`recipes migrate-slugs`). A dry run unless `apply`. Local only.
+   * (`recipes migrate-slugs`). A dry run unless `apply`. Local only; an
+   * apply needs a named content directory and either `--notify` (a running
+   * editor refreshes after) or `editorStopped` (none serves it).
    */
-  migrateSlugs(options?: { apply?: boolean }): Promise<MigrateSlugsResult>;
+  migrateSlugs(options?: {
+    apply?: boolean;
+    editorStopped?: boolean;
+  }): Promise<MigrateSlugsResult>;
 
   /* --- holidays (42h) --------------------------------------------------- */
 

@@ -152,11 +152,15 @@ wave 2e).
 - Every tag in use has a term record
   (`taxonomies/tag/data/<slug>/term.json`). A write that introduces a new
   tag creates the record in the same commit, through the engine's
-  `alongside` hook. The record has `label` = the name exactly as typed
+  `alongside` hook: inside the write's lock, before the item, the names are
+  resolved again and the records written; all or nothing (a failed record
+  takes back the others and stops the write; a write failing after them
+  takes them back too). The record has `label` = the name exactly as typed
   (whitespace tidied; a slug typed as a slug is its own label). Its parent
   is `drink` when the recipe also carries `drink` (and `drink` has a
-  record), else none. `term create` on a bare record (label and date only)
-  fills it in instead of refusing.
+  record), else none. Such a record carries `"auto": true`; `term create`
+  on it fills it in (after the alias checks) instead of refusing, and
+  `term create` / `term update` clear the mark.
 - Display reads the record's `label` (`tagLabel`, `useTagLabel` /
   `TagName` under the app layout's `TagLabelsProvider`). A tag with no
   record shows as stored, the last resort, and it logs a warning.
@@ -165,9 +169,12 @@ wave 2e).
   record is labelled in sentence case ("Agua fresca"; a word the carriers'
   prose capitalises mid-sentence keeps it: "Tom and Jerry"), and a word a
   carrier spells with an accent is listed for a person to fix. Its parent
-  is `drink` when every carrier carries `drink`. `--apply` writes everything as one
-  commit under the write lock. It is idempotent, local only, and needs no
-  `indexVersion` bump: index keys were already `slugKey(tag)`.
+  is `drink` when every carrier carries `drink`. `--apply` writes
+  everything as one commit under the write lock, to a named content
+  directory, and needs `--notify` (a running editor refreshes after) or
+  `--editor-stopped` — no file says an editor serves a directory. It is
+  idempotent, local only, and needs no `indexVersion` bump: index keys
+  were already `slugKey(tag)`.
 - Choice option and fill-in keys are still `slugKey(label)` at read time.
   Stored keys for them are a follow-up.
 
