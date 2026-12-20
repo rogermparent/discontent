@@ -1,5 +1,6 @@
 import type { Key } from "lmdb";
 import type { AggregateConfig, AggregateEntry } from "../aggregates/types";
+import { formerSlugsAggregate } from "../content/formerSlugs";
 import type { AnyContentTypeConfig } from "../content/types";
 import { normalizeTerm, termSlug } from "./slug";
 import type {
@@ -229,7 +230,8 @@ export function taxonomyAggregates<TIndexValue, TKey extends Key, TItem>(
  * other engine edit.
  *
  * **Order is the contract** (T4): declared aggregates first, then taxonomies in
- * declaration order, each one's terms before its by-term. `derivedTagsOf`'s
+ * declaration order, each one's terms before its by-term, then `former-slugs`
+ * for a type that keeps former slugs. `derivedTagsOf`'s
  * output is pinned with `toEqual`, and cache tags are matched by string, so
  * appending is safe and reordering is not.
  */
@@ -239,8 +241,13 @@ export function aggregatesOf(
 ): AggregateConfig<any, any, any, any>[] {
   const declared = config.aggregates ?? [];
   const taxonomies = config.taxonomies ?? [];
-  if (taxonomies.length === 0) return declared;
-  return [...declared, ...taxonomies.flatMap((t) => taxonomyAggregates(t))];
+  if (taxonomies.length === 0 && !config.formerSlugs) return declared;
+  return [
+    ...declared,
+    ...taxonomies.flatMap((t) => taxonomyAggregates(t)),
+    /* Last, after every taxonomy: see `content/formerSlugs.ts`. */
+    ...(config.formerSlugs ? [formerSlugsAggregate] : []),
+  ];
 }
 
 export default aggregatesOf;

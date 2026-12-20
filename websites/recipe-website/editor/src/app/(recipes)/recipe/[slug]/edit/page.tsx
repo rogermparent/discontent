@@ -1,7 +1,7 @@
 import { readTagPicker } from "recipe-website-common/controller/data/readTermPage";
 import { recipeItems } from "recipe-website-common/controller/data/readRecipeItem";
 import EditForm from "./form";
-import { notFound } from "next/navigation";
+import { recipeMovedOrNotFound } from "../../../formerSlugRedirect";
 import { getTransformedRecipeImageProps } from "recipe-website-common/components/RecipeImage";
 import { auth, redirectToLogin } from "@/auth";
 import { PageMain } from "recipe-website-common/components/PageLayout";
@@ -53,7 +53,12 @@ export default async function Recipe({
     );
   }
   const recipe = await recipeItems.read(slug);
-  if (!recipe) notFound();
+  if (!recipe) {
+    return recipeMovedOrNotFound(slug, {
+      suffix: "/edit",
+      search: fillJob ? { fill: fillJob } : undefined,
+    });
+  }
   const { image } = recipe;
   const defaultImage =
     slug && image

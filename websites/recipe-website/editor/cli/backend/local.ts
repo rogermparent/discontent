@@ -297,10 +297,10 @@ export function createLocalBackend({
       await guard();
       return recipes.createRecipe(ctx, raw, options);
     },
-    async updateRecipe(slug, raw, { dryRun } = {}) {
+    async updateRecipe(slug, raw, { dryRun, ...options } = {}) {
       if (dryRun) return recipes.previewUpdateRecipe(ctx, slug, raw);
       await guard();
-      return recipes.updateRecipe(ctx, slug, raw);
+      return recipes.updateRecipe(ctx, slug, raw, options);
     },
     /* 45b: reads the recipe and its source, writes nothing — no identity. */
     async fillRecipe(slug, options = {}, run) {
@@ -420,9 +420,9 @@ export function createLocalBackend({
       await guard();
       return groups.createGroup(ctx, raw, options);
     },
-    async updateGroup(slug, raw) {
+    async updateGroup(slug, raw, options = {}) {
       await guard();
-      return groups.updateGroup(ctx, slug, raw);
+      return groups.updateGroup(ctx, slug, raw, options);
     },
     async addGroupItem(group, ref, options = {}) {
       await guard();

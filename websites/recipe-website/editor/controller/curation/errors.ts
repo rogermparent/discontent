@@ -8,7 +8,10 @@
  * engine's `SlugConflictError` and zod's `ZodError`, rather than making every
  * call site wrap them.
  */
-import { SlugConflictError } from "@discontent/cms/content/errors";
+import {
+  FormerSlugConflictError,
+  SlugConflictError,
+} from "@discontent/cms/content/errors";
 import {
   CommitConflictError,
   MergeInProgressError,
@@ -594,6 +597,25 @@ export function toErrorObject(error: unknown): ErrorObject {
 }
 
 function errorObjectOf(error: unknown): ErrorObject {
+  /*
+   * Another item's former slug (the former-slug redirects): still
+   * `slug_conflict` — the retry a caller plans for is the same, another
+   * slug — but the message says whose it was and how to take it anyway, and
+   * the owner rides in `recipes` / `groups` as an unknown slug's would.
+   */
+  if (error instanceof FormerSlugConflictError) {
+    const kind = error.contentType === "groups" ? "group" : "recipe";
+    return {
+      error: {
+        code: "slug_conflict",
+        message: `"${error.slug}" is a former slug of the ${kind} "${error.owner}": links to /${kind}/${error.slug} redirect there. Pick another slug, or pass reuseFormerSlug: true (--reuse-former-slug) to take it — those links will then open this ${kind} instead.`,
+        slug: error.slug,
+        ...(kind === "group"
+          ? { groups: [error.owner] }
+          : { recipes: [error.owner] }),
+      },
+    };
+  }
   if (error instanceof SlugConflictError) {
     return {
       error: {

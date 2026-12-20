@@ -539,8 +539,10 @@ test.describe("JSON write API", () => {
       page.getByRole("heading", { name: "API fortnight" }),
     ).toBeVisible();
     await expect(page.getByTestId("group-item")).toHaveCount(1);
-    /* The old URL is a page that now 404s — which only `previousSlug` expires. */
-    expect((await request.get("/group/api-week")).status()).toBe(404);
+    /* The old URL redirects permanently (the group's `formerSlugs`). */
+    const old = await request.get("/group/api-week", { maxRedirects: 0 });
+    expect(old.status()).toBe(308);
+    expect(old.headers()["location"]).toMatch(/\/group\/api-fortnight$/);
   });
 
   test("a delete 404s the recipe page and leaves the group's row dangling", async ({

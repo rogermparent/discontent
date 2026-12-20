@@ -496,6 +496,7 @@ export function createHttpBackend({
           query: {
             overwrite: options.overwrite ? 1 : undefined,
             dryRun: options.dryRun ? 1 : undefined,
+            reuseFormerSlug: options.reuseFormerSlug ? 1 : undefined,
           },
         },
       );
@@ -504,7 +505,13 @@ export function createHttpBackend({
       return call<RecipeWriteResult | RecipeDryRunResult>(
         "PUT",
         `/api/recipe/${encodeURIComponent(slug)}`,
-        { body: raw, query: { dryRun: options.dryRun ? 1 : undefined } },
+        {
+          body: raw,
+          query: {
+            dryRun: options.dryRun ? 1 : undefined,
+            reuseFormerSlug: options.reuseFormerSlug ? 1 : undefined,
+          },
+        },
       );
     },
     fillRecipe(slug, options = {}) {
@@ -661,14 +668,22 @@ export function createHttpBackend({
     createGroup(raw, options = {}) {
       return call<GroupWriteResult>("POST", "/api/groups", {
         body: raw,
-        query: { force: options.force ? 1 : undefined },
+        query: {
+          force: options.force ? 1 : undefined,
+          reuseFormerSlug: options.reuseFormerSlug ? 1 : undefined,
+        },
       });
     },
-    updateGroup(slug, raw) {
+    updateGroup(slug, raw, options = {}) {
       return call<GroupWriteResult>(
         "PATCH",
         `/api/group/${encodeURIComponent(slug)}`,
-        { body: raw },
+        {
+          body: raw,
+          query: {
+            reuseFormerSlug: options.reuseFormerSlug ? 1 : undefined,
+          },
+        },
       );
     },
     addGroupItem(group, ref, options = {}) {

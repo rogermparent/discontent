@@ -339,6 +339,66 @@ shoppingItems?}` (the renamed recipe itself is not in `recipes`); the
   3. A term's `pinned` slugs now follow a rename too (Db2); before, a
      renamed pinned recipe silently dropped off its term's front.
 
+### After 52b — former slugs and redirects (2026-12-20)
+
+52b rewrote every link it could find, but the old URL itself 404'd:
+bookmarks, shared links, search engines and the export's readers had
+nothing to follow. Roger's call after slug refs (#97): slugs stay
+backwards compatible. Built on the engine so every rename path — the edit
+forms, the JSON API, the CLI, MCP `recipe_update` / `group_update`, the
+curator and 52b's own rewrite — is covered by one change.
+
+Decisions:
+
+- **Engine-owned `formerSlugs`** (`ContentTypeConfig.formerSlugs: true`
+  on recipes and groups; `packages/cms/content/formerSlugs.ts`). The form
+  rebuilds a record from its fields and would drop any field it does not
+  render, so `updateContent` carries the stored list itself and ignores
+  what a caller sends; the curation schemas are strict, so a patch cannot
+  name it either. A rename appends the slug left (deduped) and drops the
+  slug landed on: `a → b → c` stores `["a", "b"]` (every old URL one hop
+  away), and `c → a` stores `["b", "c"]`. A create (an import, a copy, an
+  overwrite) stores none.
+- **The lookup is an aggregate** (`former-slugs`, former → current),
+  appended by `aggregatesOf` like a taxonomy's: every write keeps it in
+  step, `rebuildIndex` and the fixture script re-derive it, readers get a
+  cache tag (`createCachedAggregateRead`), and it needs the index value to
+  carry `formerSlugs` — hence recipe `indexVersion` "4" and group "2"
+  (each editor reindexes once at start). A live slug always wins over a
+  former one; two items claiming one (only a merge can) leaves it with the
+  older.
+- **Editor pages: `permanentRedirect` (308)** in the page and its
+  `generateMetadata` (either may run first). No `loading.tsx` wraps these
+  routes, so the redirect is a real 308, not the streamed meta tag the Next
+  16.5 docs warn of. `/recipe/<old>/edit` and `/group/<old>/edit` follow too,
+  and the query string is kept (`?pick=`, `?mode=cook`).
+- **JSON API: 308, not a `redirectedFrom` field.** The recipe GET's body is
+  the bare record and its shape is load-bearing (the featured picker);
+  every HTTP client already follows a 308. Only GETs: a write to an old
+  slug stays `not_found`, so nothing is written somewhere unnamed.
+- **Export: a page at each former slug** (`generateStaticParams` adds them;
+  `MovedPage`): meta refresh 0, `<link rel="canonical">`, a
+  `location.replace` for in-app navigation, a plain link, `noindex`. The
+  export is a static `output: "export"` site deployed by Netlify, which has
+  `_headers` but no `_redirects`; a static page works on any host and
+  Netlify serves a file before its redirect rules anyway, so no
+  `_redirects` file was added.
+- **Reuse guard.** A create or rename onto another item's former slug is
+  `FormerSlugConflictError`, a `SlugConflictError`, so every surface already
+  answers it (`slug_conflict`, exit 2, the form's Overwrite); the message
+  names the owner (`recipes` / `groups` in the error object). Confirmed by
+  `reuseFormerSlug` (MCP args on the four create/update tools, HTTP
+  `?reuseFormerSlug=1`, CLI `--reuse-former-slug`, the recipe form's
+  Overwrite — labelled "Take the slug", it deletes nothing — and the group
+  form's box, since that form has no Overwrite). The slug comes off the
+  owner's list in the same write and commit. A dry run reports
+  `formerSlugOf`.
+
+Not done: the importers' "is this slug free?" checks (`slugIsTaken`) still
+look for an item only, so an import landing on a former slug fails with
+`slug_conflict` rather than picking a suffix; bookmarks (68's Db1) could
+now follow a rename exactly instead of by date.
+
 ## 52c — Embed over raw file
 
 Scope: `getVideoUrl` prefers a URL on an embeddable host (YouTube, Vimeo)

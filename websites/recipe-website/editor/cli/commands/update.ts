@@ -8,10 +8,13 @@ import { booleanOption, stringOption, type CommandDef } from "./types";
 export const updateCommand: CommandDef<RecipeWriteResult | RecipeDryRunResult> =
   {
     name: "update",
-    usage: "recipes update <slug> (--file patch.json | --stdin) [--dry-run]",
+    usage:
+      "recipes update <slug> (--file patch.json | --stdin) [--reuse-former-slug] [--dry-run]",
     options: {
       file: { type: "string" },
       stdin: { type: "boolean" },
+      /* A rename onto another recipe's former slug (its old links follow). */
+      "reuse-former-slug": { type: "boolean" },
       "dry-run": { type: "boolean" },
     },
     write: true,
@@ -24,6 +27,7 @@ export const updateCommand: CommandDef<RecipeWriteResult | RecipeDryRunResult> =
       });
       return backend.updateRecipe(slug, raw, {
         dryRun: booleanOption(options, "dry-run"),
+        reuseFormerSlug: booleanOption(options, "reuse-former-slug"),
       });
     },
     format(result) {

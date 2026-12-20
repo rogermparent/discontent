@@ -27,6 +27,7 @@ import type {
   UploadSpec,
 } from "@discontent/cms/content/types";
 import { updateContent } from "@discontent/cms/content/updateContent";
+import { formerSlugOwner } from "@discontent/cms/content/formerSlugOwner";
 import { exists } from "fs-extra";
 import {
   matchesFilter,
@@ -570,8 +571,14 @@ export async function createRecipe(
     fetchImage,
     commitNote,
     pageNutrition,
+    reuseFormerSlug,
   }: {
     overwrite?: boolean;
+    /**
+     * Take a slug another recipe was renamed away from (its old links then
+     * open this one); refused with `slug_conflict` without it.
+     */
+    reuseFormerSlug?: boolean;
     fetchImage?: ImageFetcher;
     /** Said after the commit message, in parentheses: "local model" (36-D5). */
     commitNote?: string;
@@ -618,6 +625,7 @@ export async function createRecipe(
     author: ctx.author,
     commitMessage: `Create recipe: ${slug}${createNote(commitNote, ctx)}`,
     ...(tags.alongside ? { alongside: tags.alongside } : {}),
+    ...(reuseFormerSlug ? { reuseFormerSlug: true } : {}),
   });
   ctx.onWrite?.({
     contentType: recipeContentConfig.contentType,
@@ -642,6 +650,12 @@ export async function updateRecipe(
   ctx: CurationContext,
   currentSlug: string,
   rawPatch: unknown,
+  {
+    reuseFormerSlug,
+  }: {
+    /** A rename onto another recipe's former slug: see `createRecipe`. */
+    reuseFormerSlug?: boolean;
+  } = {},
 ): Promise<RecipeWriteResult> {
   const patch = parseInput(RecipePatchSchema, rawPatch);
   const current = await readContentFileOrNull<
@@ -723,6 +737,7 @@ export async function updateRecipe(
         warn,
       ),
     ...(tags.alongside ? { alongside: tags.alongside } : {}),
+    ...(reuseFormerSlug ? { reuseFormerSlug: true } : {}),
     ...batchOptions(ctx),
   });
   collectBatch(ctx, result);
@@ -832,6 +847,12 @@ export interface RecipeDryRunResult {
   slug: string;
   /** Something already lives at `slug`: a create needs `overwrite`, a rename fails. */
   conflict: boolean;
+  /**
+   * Another recipe was renamed away from `slug` (the former-slug
+   * redirects), and it is that recipe's current slug: a real write is
+   * refused with `slug_conflict` unless it passes `reuseFormerSlug`.
+   */
+  formerSlugOf?: string;
   /** The record that would be written to `recipe.json`. */
   recipe: Recipe;
   image?: ImageProbe;
@@ -841,6 +862,20 @@ export interface RecipeDryRunResult {
   warnings?: string[];
   /** Slug refs: the term records the write would create for new tags. */
   newTerms?: { slug: string; label: string }[];
+}
+
+/** A dry run's `formerSlugOf`: whose former slug `slug` is, unless `self`'s. */
+async function formerOf(
+  ctx: CurationContext,
+  slug: string,
+  self?: string,
+): Promise<{ formerSlugOf?: string }> {
+  const owner = await formerSlugOwner(
+    recipeContentConfig,
+    slug,
+    ctx.contentDirectory,
+  );
+  return owner && owner !== self ? { formerSlugOf: owner } : {};
 }
 
 export async function slugIsTaken(ctx: CurationContext, slug: string) {
@@ -878,6 +913,7 @@ export async function previewCreateRecipe(
     dryRun: true,
     slug,
     conflict: await slugIsTaken(ctx, slug),
+    ...(await formerOf(ctx, slug)),
     ...(tags.newTerms.length > 0 ? { newTerms: tags.newTerms } : {}),
     recipe: data,
     ...(image ? { image } : {}),
@@ -927,6 +963,7 @@ export async function previewUpdateRecipe(
     slug,
     ...(tags.newTerms.length > 0 ? { newTerms: tags.newTerms } : {}),
     conflict: slug !== currentSlug && (await slugIsTaken(ctx, slug)),
+    ...(slug !== currentSlug ? await formerOf(ctx, slug, currentSlug) : {}),
     recipe: data,
     ...(image ? { image } : {}),
     ...(slug !== currentSlug ? { previousSlug: currentSlug } : {}),

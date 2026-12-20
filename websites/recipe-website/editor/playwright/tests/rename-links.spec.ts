@@ -83,4 +83,55 @@ test.describe("Renaming a recipe rewrites the links to it (52b)", () => {
     /* A bare visit says nothing. */
     await expect(linked.getByTestId("rename-notice")).toHaveCount(0);
   });
+
+  /*
+   * The former-slug redirects: the old address keeps working. The rename
+   * stores `kefir` in the recipe's `formerSlugs`, and `/recipe/kefir`
+   * answers a permanent redirect (308) to the new page — its sub-pages and
+   * the JSON API's GET too.
+   */
+  test("the old URL redirects permanently to the renamed recipe", async ({
+    page,
+    baseURL,
+  }) => {
+    await page.goto("/recipe/kefir/edit");
+    await fillSignInForm(page);
+    await markdownEditorReady(page, "description");
+    await expectHydrated(
+      page.getByRole("button", { name: "Save", exact: true }),
+    );
+    await page.getByLabel("Slug").clear();
+    await page.getByLabel("Slug").fill("milk-kefir");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`^${baseURL}/recipe/milk-kefir`), {
+      timeout: 20_000,
+    });
+
+    const page308 = await page.request.get("/recipe/kefir?pick=x", {
+      maxRedirects: 0,
+    });
+    expect(page308.status()).toBe(308);
+    expect(page308.headers()["location"]).toMatch(
+      /\/recipe\/milk-kefir\?pick=x$/,
+    );
+    const api308 = await page.request.get("/api/recipe/kefir", {
+      maxRedirects: 0,
+    });
+    expect(api308.status()).toBe(308);
+    expect(api308.headers()["location"]).toBe("/api/recipe/milk-kefir");
+
+    await page.goto("/recipe/kefir");
+    await expect(page).toHaveURL(baseURL + "/recipe/milk-kefir");
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Kefir" }),
+    ).toBeVisible();
+    await page.goto("/recipe/kefir/edit");
+    await expect(page).toHaveURL(baseURL + "/recipe/milk-kefir/edit");
+
+    /* A slug no recipe ever had is still a 404. */
+    const missing = await page.request.get("/recipe/never-a-recipe", {
+      maxRedirects: 0,
+    });
+    expect(missing.status()).toBe(404);
+  });
 });

@@ -45,3 +45,15 @@ export async function staticSlugParams(
   }
   return [{ slug: "_" }];
 }
+
+/**
+ * A page per former slug (the former-slug redirects): the old addresses of
+ * renamed items, each rendered as a page that sends the reader to the item's
+ * current one. `read` is the site's cached former-slug lookup; one that was
+ * never folded reads as none.
+ */
+export async function formerSlugParams(
+  read: () => Promise<Record<string, string>>,
+): Promise<{ slug: string }[]> {
+  return Object.keys(await read()).map((slug) => ({ slug }));
+}

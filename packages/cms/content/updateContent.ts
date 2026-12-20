@@ -10,8 +10,12 @@ import {
   renameContentDirectory,
   writeContentToFilesystem,
 } from "./filesystem";
-import { syncPaginationIndexes } from "../pagination/syncContentItem";
+import { syncPaginationItems } from "../pagination/syncContentItems";
+import type { SyncPaginationItem } from "../pagination/types";
+import { formerSlugsOf, nextFormerSlugs, withFormerSlugs } from "./formerSlugs";
+import { claimSlug, releaseFormerSlug } from "./formerSlugWrite";
 import type {
+  AnyContentTypeConfig,
   ContentTypeConfig,
   ContentWriteResult,
   FileUploadData,
@@ -144,6 +148,34 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
   }
 
   /*
+   * 0a. Former slugs (`formerSlugs.ts`), for a type that keeps them: a rename
+   *     onto another item's former slug is refused unless the write reuses
+   *     it — checked before anything is written — and the stored list is
+   *     carried, whatever the caller sent, with the slug this rename leaves
+   *     appended.
+   */
+  let releaseFrom: string | undefined;
+  let formerSlugs: string[] | undefined;
+  if (config.formerSlugs) {
+    if (willRename) {
+      releaseFrom = await claimSlug(config as AnyContentTypeConfig, slug, {
+        self: currentSlug,
+        reuse: options.reuseFormerSlug,
+        contentDirectory,
+      });
+    }
+    const stored = await readContentFromFilesystem<TData>(
+      config as ContentTypeConfig<TData>,
+      currentSlug,
+      contentDirectory,
+    ).catch(() => undefined);
+    formerSlugs = nextFormerSlugs(formerSlugsOf(stored), {
+      ...(willRename ? { from: currentSlug } : {}),
+      to: slug,
+    });
+  }
+
+  /*
    * 0b. Records this write implies (slug refs), before the item — see
    *     `createContent`: fatal, taken back should anything after fail, and
    *     in this write's commit.
@@ -153,7 +185,9 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
     contentDirectory,
     options.data,
   );
-  const data = alongside?.data ?? options.data;
+  const data = config.formerSlugs
+    ? withFormerSlugs(alongside?.data ?? options.data, formerSlugs)
+    : (alongside?.data ?? options.data);
   touchedPaths.push(...(alongside?.paths ?? []));
   try {
     return await writeItem();
@@ -223,13 +257,32 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
 
   await writeToIndex(db, newIndexKey, indexValue);
 
-  // 5. Update pagination indexes
-  const { pagination, aggregates } = await syncPaginationIndexes({
+  // 4b. A reused former slug comes off the item that held it.
+  const released = releaseFrom
+    ? await releaseFormerSlug(
+        config as AnyContentTypeConfig,
+        releaseFrom,
+        slug,
+        contentDirectory,
+        resolver,
+      )
+    : undefined;
+  if (released) touchedPaths.push(released.path);
+
+  // 5. Update pagination indexes (and the released item's, in one pass)
+  const { pagination, aggregates } = await syncPaginationItems({
     config,
     contentDirectory,
-    id: slug,
-    previousId: willRename ? currentSlug : undefined,
-    entry: { key: newIndexKey, value: indexValue },
+    items: [
+      {
+        id: slug,
+        previousId: willRename ? currentSlug : undefined,
+        entry: { key: newIndexKey, value: indexValue },
+      },
+      ...(released
+        ? [released.item as SyncPaginationItem<TIndexValue, TKey>]
+        : []),
+    ],
   });
 
   /*

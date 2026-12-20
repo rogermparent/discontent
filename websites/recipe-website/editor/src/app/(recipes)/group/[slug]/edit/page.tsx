@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { groupMovedOrNotFound } from "../../../formerSlugRedirect";
 import { readHolidayChoices } from "recipe-website-common/controller/data/readHolidays";
 import { readTagPicker } from "recipe-website-common/controller/data/readTermPage";
 import { getGroupBySlug } from "recipe-website-common/controller/data/readGroups";
@@ -29,7 +29,7 @@ export default async function EditGroupPage({
     group = await getGroupBySlug({ slug });
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
-      notFound();
+      return groupMovedOrNotFound(slug, { suffix: "/edit" });
     }
     throw e;
   }

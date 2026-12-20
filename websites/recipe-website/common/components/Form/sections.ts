@@ -389,6 +389,10 @@ export function changeText(count: number): {
 export const SLUG_TAKEN =
   "This slug is taken: change it, or overwrite that recipe.";
 
+/** The same, for a slug another recipe was renamed away from. */
+export const SLUG_FORMER =
+  "This slug was another recipe's, and its old links still lead there: change it, or take it over.";
+
 /**
  * The form state as the fields and the rail see it: a slug conflict is a
  * message and an Overwrite button from the server, with no field error —
@@ -399,6 +403,7 @@ export function withSlugConflict<
   State extends {
     errors?: Record<string, string[] | undefined>;
     slugConflict?: string;
+    formerSlugOf?: string;
   },
 >(state: State): State {
   if (!state.slugConflict) return state;
@@ -406,7 +411,10 @@ export function withSlugConflict<
     ...state,
     errors: {
       ...state.errors,
-      slug: [...(state.errors?.slug ?? []), SLUG_TAKEN],
+      slug: [
+        ...(state.errors?.slug ?? []),
+        state.formerSlugOf ? SLUG_FORMER : SLUG_TAKEN,
+      ],
     },
   };
 }

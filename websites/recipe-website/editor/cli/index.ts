@@ -228,8 +228,9 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   jobs log <id> [--follow] [--from <byte>]
   jobs cancel <id>
   jobs retry <id> [--fresh]
-  create (--file recipe.json | --stdin) [--overwrite] [--dry-run]
-  update <slug> (--file patch.json | --stdin) [--dry-run]
+  create (--file recipe.json | --stdin) [--overwrite] [--reuse-former-slug]
+         [--dry-run]
+  update <slug> (--file patch.json | --stdin) [--reuse-former-slug] [--dry-run]
   fill <slug> [--no-estimate] [--uses | --no-uses] [--all-uses]
        [--model auto|local|claude] [--out patch.json] [--verbose]
   fill <slug> --groups [--dry-run] [--yes] [--model auto|local|claude]
@@ -256,9 +257,10 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   delete <slug> [--yes]
   group create --name N [--kind meal-plan] [--description D] [--slug s]
                [--date d] (--file items.json | --item slug[:label][@scale] …
-               [--group-item slug[:label] …]) [--force]
+               [--group-item slug[:label] …]) [--force] [--reuse-former-slug]
   group update <group> [--name N] [--description D] [--kind K] [--date d]
                [--slug s] [--image-url U | --clear-image] | (--file patch.json | --stdin)
+               [--reuse-former-slug]
   group add <group> (<recipe> | --group <group>) [--label L] [--note N]
             [--scale 2] [--force]
   group remove <group> (<recipe> | --group <group>)

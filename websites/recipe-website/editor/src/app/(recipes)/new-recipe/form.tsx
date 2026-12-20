@@ -1546,6 +1546,9 @@ export default function NewOrImportRecipeForm({
           overwrite={
             submissionState.slugConflict ? overwriteDispatch : undefined
           }
+          overwriteLabel={
+            submissionState.formerSlugOf ? "Take the slug" : undefined
+          }
           notice={wide ? copyNotice : undefined}
         />
       </RecipeFormShell>

@@ -275,6 +275,16 @@ export interface ContentTypeConfig<
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   taxonomies?: TaxonomyConfig<any, any, any>[];
+
+  /**
+   * Keep each item's former slugs (`content/formerSlugs.ts`): the engine owns
+   * the data file's `formerSlugs` (a rename appends the slug it leaves), a
+   * create or rename onto another item's former slug is refused unless the
+   * write says `reuseFormerSlug`, and a derived `former-slugs` aggregate maps
+   * each former slug to its item's current one. `buildIndexValue` must carry
+   * `formerSlugs` for the aggregate to see them.
+   */
+  formerSlugs?: true;
 }
 
 /**
@@ -382,6 +392,15 @@ export interface CreateContentOptions<
 
   /** Other records this write implies — see `AlongsideHook`. */
   alongside?: AlongsideHook<TData>;
+
+  /**
+   * Take a slug that is another item's former slug (`formerSlugs`): without
+   * it such a create or rename throws `FormerSlugConflictError`; with it the
+   * slug comes off the other item's list in this write's commit, and its old
+   * links open this item instead. Ignored by a type that keeps no former
+   * slugs.
+   */
+  reuseFormerSlug?: boolean;
 }
 
 /**
@@ -464,6 +483,15 @@ export interface UpdateContentOptions<
 
   /** Other records this write implies — see `AlongsideHook`. */
   alongside?: AlongsideHook<TData>;
+
+  /**
+   * Take a slug that is another item's former slug (`formerSlugs`): without
+   * it such a create or rename throws `FormerSlugConflictError`; with it the
+   * slug comes off the other item's list in this write's commit, and its old
+   * links open this item instead. Ignored by a type that keeps no former
+   * slugs.
+   */
+  reuseFormerSlug?: boolean;
 }
 
 /** What an `AlongsideHook` wrote, and what the write should store. */

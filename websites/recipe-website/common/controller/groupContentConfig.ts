@@ -55,6 +55,12 @@ export const groupContentConfig: ContentTypeConfig<
    */
   uploadsDirectory: "uploads/group",
   buildIndexValue: buildGroupIndexValue,
+  /*
+   * "2" since the former-slug redirects: the value carries `formerSlugs` (a
+   * renamed group only). Bumping it rebuilds every instance's indexes once
+   * at its next start (epic 39, D1).
+   */
+  indexVersion: "2",
   buildIndexKey: (slug: string, data: Group): GroupEntryKey => [
     data.date,
     slug,
@@ -76,6 +82,8 @@ export const groupContentConfig: ContentTypeConfig<
    * reordering is not.
    */
   taxonomies: [groupTagTaxonomy],
+  /* `/group/<old>` redirects after a rename, as a recipe's does. */
+  formerSlugs: true,
   /*
    * Thunks on both edges (T2): `recipeContentConfig` names this module back,
    * and the self-edge names this very `const`. Never the registry

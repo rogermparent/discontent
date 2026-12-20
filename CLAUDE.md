@@ -179,6 +179,25 @@ wave 2e).
 - Choice option and fill-in keys are still `slugKey(label)` at read time.
   Stored keys for them are a follow-up.
 
+**Renames leave former slugs; old URLs redirect** (after slug refs).
+
+- A recipe or group keeps the slugs it was renamed away from in
+  `formerSlugs` (oldest first). The engine owns the field
+  (`ContentTypeConfig.formerSlugs`, `packages/cms/content/formerSlugs.ts`):
+  every rename path appends the old slug and drops the new one, other
+  updates keep the list whatever they send, creates store none.
+- A derived `former-slugs` aggregate (former → current) answers lookups.
+  The editor's `/recipe/<old>` and `/group/<old>` (and `/edit`) answer
+  308 to the current slug; `GET /api/recipe|group/<old>` answers 308 too.
+  The export writes a page at each former slug that sends the reader on
+  (meta refresh, canonical link).
+- Creating or renaming onto another item's former slug is `slug_conflict`
+  naming that item, unless `reuseFormerSlug` (MCP `recipe_create`,
+  `recipe_update`, `group_create`, `group_update`; HTTP
+  `?reuseFormerSlug=1`; CLI `--reuse-former-slug`; the recipe form's
+  "Take the slug", the group form's box). Reusing takes it off the other
+  item in the same commit. Recipe `indexVersion` "4", group "2".
+
 ## Durable docs
 
 Read these before planning work in their areas; they are the memory that
