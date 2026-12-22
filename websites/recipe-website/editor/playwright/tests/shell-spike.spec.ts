@@ -406,6 +406,7 @@ test.describe("70a (e): the recipe page, server first, then views from endpoints
   }) => {
     await resetData("three-recipes-groups");
     /* The action below checks the session itself, as every action does. */
+    await page.goto("/");
     await signIn(page);
     /* Hydration warnings and errors, for the doc: does anything on the real
      * page get in the way of a second copy? */
