@@ -32,6 +32,7 @@ import {
   lineCount,
   syncLabel,
 } from "./parts";
+import { ExportList } from "./ExportList";
 import { ProposalsLine } from "./MergeProposals";
 import type { RowHandlers } from "./ShoppingRowView";
 import { useDoneAisles, type ShoppingMode } from "./shopState";
@@ -367,6 +368,7 @@ export function ShopView({
   storesOn,
   mode,
   setMode,
+  exportTitle,
   listName,
 }: {
   list: ShoppingList;
@@ -384,6 +386,8 @@ export function ShopView({
   storesOn: boolean;
   mode: ShoppingMode;
   setMode(mode: ShoppingMode): void;
+  /** What the exported text is headed: the list's name. */
+  exportTitle: string;
   /** 50d: which list this is, said once there is more than one. */
   listName?: string;
 }) {
@@ -665,6 +669,12 @@ export function ShopView({
       >
         <div className="flex items-center gap-2.5">
           <ModeSwitch mode={mode} onChange={setMode} />
+          <ExportList
+            view={fullView}
+            store={store}
+            title={exportTitle}
+            compact={storesOn}
+          />
           {storesOn && (
             <>
               <label htmlFor={storeId} className="sr-only">

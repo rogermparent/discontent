@@ -24,7 +24,6 @@ import { gramsPerCupTable, gramsTableOf } from "../../util/gramsBank";
 import { rowsHolding } from "../../util/shoppingPage";
 import {
   buildShoppingView,
-  formatShoppingText,
   subRecipeGroups,
   viewForStore,
 } from "../../util/shoppingView";
@@ -180,6 +179,9 @@ export function ShoppingPage({
     lists && (lists.lists.length > 1 || current.id !== MAIN_SHOPPING_LIST)
       ? current.name
       : undefined;
+  /* A shared text says "Main list" to nobody else: that one is the list. */
+  const exportTitle =
+    current.id === MAIN_SHOPPING_LIST ? "Shopping list" : current.name;
   const asker = useShoppingAsk(list.canMerge ? ask : undefined);
   const [store, setStore] = useStoreChoice();
   const [mode, saveMode] = useShoppingMode();
@@ -266,7 +268,6 @@ export function ShoppingPage({
     () => (chosen !== "all" ? viewForStore(fullView, chosen) : fullView),
     [fullView, chosen],
   );
-  const text = useMemo(() => formatShoppingText(view), [view]);
   /* Rows with a tick not yet saved (38d: the "Done shopping" count). */
   const held = useMemo(
     () => rowsHolding(fullView, list.pending),
@@ -350,7 +351,7 @@ export function ShoppingPage({
           list={list}
           fullView={fullView}
           view={view}
-          text={text}
+          exportTitle={exportTitle}
           held={held}
           expired={expired}
           subRecipes={subRecipes}
@@ -381,6 +382,7 @@ export function ShoppingPage({
           storesOn={storesOn}
           mode={mode}
           setMode={setMode}
+          exportTitle={exportTitle}
           {...(listName ? { listName } : {})}
         />
       )}

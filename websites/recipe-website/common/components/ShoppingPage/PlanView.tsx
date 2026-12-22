@@ -22,6 +22,7 @@ import type {
   ShoppingView,
 } from "../../util/shoppingView";
 import { AsWrittenSwitch, ChangesPanel, LeftOffPanel } from "./Layers";
+import { ExportList } from "./ExportList";
 import { RefreshFromRecipes } from "./Refresh";
 import type { ShoppingTidySurface } from "./Tidy";
 import { Walkthrough } from "./Walkthrough";
@@ -29,7 +30,6 @@ import {
   AddBox,
   ClearChecked,
   ConfirmRemove,
-  CopyButton,
   DoneShopping,
   ErrorBanner,
   NotApplied,
@@ -359,7 +359,7 @@ export function PlanView({
   list,
   fullView,
   view,
-  text,
+  exportTitle,
   held,
   expired,
   subRecipes,
@@ -379,7 +379,8 @@ export function PlanView({
   list: ShoppingList;
   fullView: ShoppingView;
   view: ShoppingView;
-  text: string;
+  /** What the exported text is headed: the list's name. */
+  exportTitle: string;
   held: number;
   expired: number;
   subRecipes: ShoppingSubRecipeGroup[];
@@ -439,7 +440,7 @@ export function PlanView({
           </div>
           <ModeSwitch mode={mode} onChange={setMode} />
           <div className="flex gap-2 print:hidden">
-            <CopyButton text={text} />
+            <ExportList view={fullView} store={store} title={exportTitle} />
             <Button
               type="button"
               variant="outline"
