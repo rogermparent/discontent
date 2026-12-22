@@ -381,6 +381,14 @@ test.describe("Shopping list: in the store @mobile", () => {
 
   test("exports one store or all of them", async ({ page }) => {
     await openWith(page, [PLAN], { features: { stores: true, onHand: true } });
+    /* The store menu gives Export its room: the page is no wider for it. */
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
     await page.getByRole("button", { name: "Export", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Export the list" });
     const text = dialog.getByLabel("The list as text");

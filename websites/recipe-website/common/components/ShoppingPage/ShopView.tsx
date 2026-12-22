@@ -680,9 +680,11 @@ export function ShopView({
               <label htmlFor={storeId} className="sr-only">
                 Store
               </label>
+              {/* `w-0`: it grows into the room left, and its longest store
+                  name never widens the page. */}
               <select
                 id={storeId}
-                className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-base font-bold"
+                className="h-11 w-0 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-base font-bold"
                 value={store}
                 onChange={(event) => setStore(event.target.value)}
               >
