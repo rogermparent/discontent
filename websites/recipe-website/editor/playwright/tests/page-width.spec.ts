@@ -120,11 +120,11 @@ test.describe("Page width on a phone @mobile", () => {
     await page.goto("/shopping");
     const rail = page.getByTestId("shopping-rail").locator("> div");
     await expect(rail).toBeVisible();
+    await expectPageFits(page, "/shopping");
     /* The rail is what scrolls: longer than the screen, inside it. */
     expect(
       await rail.evaluate((each) => each.scrollWidth - each.clientWidth),
     ).toBeGreaterThan(100);
-    await expectPageFits(page, "/shopping");
     expect((await place(page))[0]).toEqual(home[0]);
   });
 
