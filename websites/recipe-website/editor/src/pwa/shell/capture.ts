@@ -1,5 +1,5 @@
 /**
- * 70a spike: the app window's link capture, framework-free.
+ * The app window's link capture (70b, D3), framework-free.
  *
  * In an installed Chromium app window a middle-, ctrl- or shift-click on an
  * in-app link opens a second app window (measured: `agent-epic-70.md`, 70a).
@@ -7,9 +7,6 @@
  * default runs. This handler sits in the capture phase on the window, ahead
  * of React's root listener, and turns those clicks into an "open" intent the
  * shell handles itself. In a normal browser tab it does nothing.
- *
- * Spike code: only `/test-shell` (TEST_MODE) mounts it. 70b builds the real
- * one from these rules.
  */
 
 export type OpenIntent = {
@@ -17,8 +14,10 @@ export type OpenIntent = {
   url: string;
   /** Middle and ctrl/⌘ open behind; shift (or a `_blank` link) in front. */
   background: boolean;
-  /** Which click it was, for the spike's log. */
+  /** Which click it was. */
   how: "middle" | "ctrl" | "shift" | "blank";
+  /** The link's own words, until the page has said its title. */
+  text?: string;
 };
 
 export type CaptureOptions = {
@@ -101,6 +100,12 @@ function anchorOf(event: Event): HTMLAnchorElement | null {
   return null;
 }
 
+/** What a link says: its label, else its words on one line, kept short. */
+function linkText(anchor: HTMLAnchorElement): string {
+  const said = anchor.getAttribute("aria-label") ?? anchor.textContent ?? "";
+  return said.replace(/\s+/g, " ").trim().slice(0, 80);
+}
+
 /**
  * Listens on `target` in the capture phase, so the cancel lands before the
  * browser's default action and before React's root listener (which would
@@ -117,11 +122,12 @@ export function installLinkCapture(
 ): () => void {
   const handle = (event: MouseEvent) => {
     if (!options.enabled()) return;
-    const intent = classifyClick(event, anchorOf(event), options);
+    const anchor = anchorOf(event);
+    const intent = classifyClick(event, anchor, options);
     if (!intent) return;
     event.preventDefault();
     event.stopPropagation();
-    options.onOpen(intent);
+    options.onOpen({ ...intent, text: anchor ? linkText(anchor) : "" });
   };
   /*
    * `mousedown` with the middle button is cancelled too: on Windows it

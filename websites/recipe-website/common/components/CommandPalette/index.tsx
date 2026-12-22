@@ -79,6 +79,7 @@ import {
   type PaletteAskHandler,
   type PaletteCuratorSummary,
 } from "./askSlot";
+import { PaletteActionRegistry, type PaletteAction } from "./actionSlot";
 
 /** The Ask row's cmdk `value` (43q). */
 const ASK_VALUE = "ask:question";
@@ -323,6 +324,8 @@ export function CommandPalette({
     (handler: PaletteAskHandler | undefined) => setAskHandler(handler),
     [],
   );
+  /* 70b: the installed editor's "Open in new window", while it is there. */
+  const [windowAction, setWindowAction] = useState<PaletteAction>();
   const [askForced, setAskForced] = useState(false);
   const [askState, setAskState] = useState<AskState>();
   const [snappedAsk, setSnappedAsk] = useState<string | undefined>();
@@ -547,6 +550,9 @@ export function CommandPalette({
   // recipe search doesn't leave "Sign out" dangling under Actions.
   const showAuthAction =
     !!authAction && (!q || "sign in sign out log in log out".includes(q));
+
+  const showWindowAction =
+    !!windowAction && matchesQuery(windowAction.name, windowAction.keywords);
 
   // The recipe group is usable app-wide now that export has /search/all
   // parity; the guard just avoids a flash before the index
@@ -868,7 +874,9 @@ export function CommandPalette({
   return (
     <CommandPaletteContext.Provider value={contextValue}>
       <PaletteAskRegistry.Provider value={registerAsk}>
-        {children}
+        <PaletteActionRegistry.Provider value={setWindowAction}>
+          {children}
+        </PaletteActionRegistry.Provider>
         {askSlot}
       </PaletteAskRegistry.Provider>
       <CommandDialog
@@ -1250,27 +1258,40 @@ export function CommandPalette({
             </CommandGroup>
           )}
 
-          {!hasRecipeHits && (themeActions.length > 0 || showAuthAction) && (
-            <CommandGroup heading="Actions">
-              {themeActions.map((action) => {
-                const Icon = action.icon;
-                return (
+          {!hasRecipeHits &&
+            (themeActions.length > 0 || showAuthAction || showWindowAction) && (
+              <CommandGroup heading="Actions">
+                {showWindowAction && (
                   <CommandItem
-                    key={action.mode}
-                    value={`action:theme:${action.mode}`}
+                    value={windowAction.value}
                     onSelect={() => {
-                      setTheme(action.mode);
                       setOpen(false);
+                      windowAction.run();
                     }}
                   >
-                    <Icon className="size-4 shrink-0 text-muted-foreground" />
-                    <span>{action.name}</span>
+                    <windowAction.icon className="size-4 shrink-0 text-muted-foreground" />
+                    <span>{windowAction.name}</span>
                   </CommandItem>
-                );
-              })}
-              {showAuthAction && authAction}
-            </CommandGroup>
-          )}
+                )}
+                {themeActions.map((action) => {
+                  const Icon = action.icon;
+                  return (
+                    <CommandItem
+                      key={action.mode}
+                      value={`action:theme:${action.mode}`}
+                      onSelect={() => {
+                        setTheme(action.mode);
+                        setOpen(false);
+                      }}
+                    >
+                      <Icon className="size-4 shrink-0 text-muted-foreground" />
+                      <span>{action.name}</span>
+                    </CommandItem>
+                  );
+                })}
+                {showAuthAction && authAction}
+              </CommandGroup>
+            )}
           {/*
             A request that may as well be a search (43q): Ask after
             everything else, unhighlighted — Tab, or the arrows, reach it.

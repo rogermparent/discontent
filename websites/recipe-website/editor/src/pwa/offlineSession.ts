@@ -7,6 +7,7 @@ import {
 import { forgetPushDevice } from "./pushClient";
 import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
 import { settleShoppingBeforeSignOut, signOutOwner } from "./shoppingSignOut";
+import { appShell } from "./shellInstance";
 
 /*
  * 64b (69b review): the page's side of the worker's kept copies — asking the
@@ -144,6 +145,8 @@ export async function prepareSignOut(): Promise<boolean> {
   } catch {
     /* Signing out goes on. */
   }
+  /* 70b (D8): and this window's open pages, titles and all. */
+  appShell()?.forget();
   /* 69n: and this device's push notifications stop, in the same wait. */
   const push = within(forgetPushDevice(), SIGN_OUT_WAIT_MS);
   try {

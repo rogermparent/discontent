@@ -14,9 +14,13 @@
  * - `scroll=browser` leaves scroll to the browser and Next (the baseline).
  */
 
-import { navigationApi } from "./navigationApi";
-import { installLinkCapture, isAppWindow, type OpenIntent } from "./capture";
-import { claimInstance, type InstanceRole } from "./instance";
+import { navigationApi } from "../shell/navigationApi";
+import {
+  installLinkCapture,
+  isAppWindow,
+  type OpenIntent,
+} from "../shell/capture";
+import { claimInstance, type InstanceRole } from "../shell/instance";
 import {
   applyEntryChange,
   emptyStack,
@@ -304,7 +308,7 @@ export function ensureShell(navigate: Navigate): void {
       name: SPIKE_NAME,
       explicit: flags.explicit,
       onRole: (role) => update(s, (snap) => ({ ...snap, role })),
-      onHandoff: (handoff) => {
+      onHandoff: ({ url: handoff }) => {
         update(s, (snap) => ({
           ...snap,
           handoffs: [...snap.handoffs, handoff],

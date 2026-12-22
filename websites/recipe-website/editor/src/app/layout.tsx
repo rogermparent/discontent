@@ -18,6 +18,7 @@ import { ThemeColorSync } from "recipe-website-common/components/AppLayout/Theme
 import { editorDefaultMode, editorTheme } from "@/pwa/editorTheme";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 import { AppBadge } from "@/pwa/AppBadge";
+import { AppShell } from "@/pwa/AppShell";
 import { ServiceWorker } from "@/pwa/ServiceWorker";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
@@ -130,6 +131,12 @@ export default async function RootLayout({
           }
           allowLoopback={!!process.env.TEST_MODE}
         />
+      </Suspense>
+      {/* 70b: the installed app's one window and its open pages; here, above
+          every route, since a refresh drops what a page holds (the epic
+          70 doc's Router traps). Nothing in a browser tab. */}
+      <Suspense fallback={null}>
+        <AppShell session={session ? sessionKeyOf(session.user.id) : null} />
       </Suspense>
       {/* 64c: saved recipes kept for offline reading — an owner's only. */}
       {isOwner ? <SavedOffline /> : null}

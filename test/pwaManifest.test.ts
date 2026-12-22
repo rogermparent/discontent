@@ -110,6 +110,8 @@ describe("manifest", () => {
       start_url: "/",
       scope: "/",
       display: "standalone",
+      /* 70b (Da1): never `navigate-existing`, which loads over the page. */
+      launch_handler: { client_mode: ["focus-existing", "auto"] },
       name: "Recipe Editor",
       short_name: "Recipes",
       /* 69x: dark by default — the splash and the title bar. */

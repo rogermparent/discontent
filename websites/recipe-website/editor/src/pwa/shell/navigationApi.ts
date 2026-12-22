@@ -1,5 +1,5 @@
 /**
- * 70a spike: the slice of the Navigation API the shell uses. TypeScript
+ * The slice of the Navigation API the shell uses. TypeScript
  * 5.9's DOM library has `NavigationHistoryEntry` but not
  * `window.navigation`, its events or `traverseTo`, so they are declared
  * here and reached through `navigationApi()`.
@@ -20,6 +20,12 @@ export interface ShellNavigation {
     listener: (event: Event & { navigationType: NavigationType }) => void,
   ): void;
   addEventListener(
+    type: "currententrychange",
+    listener: (
+      event: Event & { navigationType: NavigationType | null },
+    ) => void,
+  ): void;
+  removeEventListener(
     type: "currententrychange",
     listener: (
       event: Event & { navigationType: NavigationType | null },
