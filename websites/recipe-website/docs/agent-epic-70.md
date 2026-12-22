@@ -12,8 +12,8 @@ Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴
 
 **Now:** ✅ 70a is **done** (2026-12-21), every probe rerun on Next 16.5.3.
 PR #87 is merged (`3deac662`). Nothing a user sees has changed: the prototypes
-are test-only routes. 70b is next, once Roger has run the Linux half of the
-manual checklist below (the Android half is done). The live preview's grams and nutrition are settled ("Challenges for
+are test-only routes. 70b is next; Roger has run the whole
+manual checklist (results below it). The live preview's grams and nutrition are settled ("Challenges for
 Roger" 1), so nothing else waits on him.
 
 ## The ask
@@ -540,7 +540,6 @@ rest on. Note anything that differs from "Expected".
 **Android results (Roger, 2026-12-21):** steps 6–10 as expected. For the
 open question in 7 and 8: **after entering through a share or an icon, Back
 consistently closes the app**; it doesn't return to the page that was open.
-Steps 1–5 (Linux) are not reported yet.
 
 What it means for the build:
 
@@ -552,6 +551,16 @@ What it means for the build:
   Chromium skips history entries a page adds without a tap. So 70c must have
   saved the session by then, and the next open from the icon resumes it.
   70b/70c check this on the phone.
+
+**Linux results (Roger, 2026-12-21, under Sway, a tiling window manager):**
+
+| Step                 | Seen                                                                                   | For the build                                                                                                                                                                                                                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1 middle-click       | As expected: a second app window.                                                      | 70b stops it.                                                                                                                                                                                                                                                                                                      |
+| 2 right-click a link | Three entries: a new Chromium tab, a new incognito window, a new Recipe Editor window. | Only the last opens an app window, so only it hands off (D4). A Chromium tab is an ordinary browser tab: 70b must check `isAppWindow` before it claims or hands off, or that tab would send its page to the app and close (D3: nothing changes in a browser tab).                                                  |
+| 3 launch again       | A second, new window, in front. "That might be Sway."                                  | It is what an app with no `launch_handler` does (measured in 70a); `focus-existing` replaces it. Whether Sway then brings the first window forward is **not known**: `focus_on_window_activation` is unset there, and its default, `urgent`, marks a window instead of focusing it. 70b checks it on this desktop. |
+| 4 keys               | Alt+1 and Alt+W: nothing. Ctrl+T: a new, empty browser tab.                            | Alt+1…9 and Alt+W are free for 70e; Ctrl+T can't be the app's.                                                                                                                                                                                                                                                     |
+| 5 minimise           | As expected: unchanged.                                                                |                                                                                                                                                                                                                                                                                                                    |
 
 ### Traps
 
