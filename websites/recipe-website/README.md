@@ -128,9 +128,12 @@ jobs' sum; billed: each job rounded up to the minute, as GitHub counts):
 
 Four × two costs about 9 % fewer job-minutes (14 % billed) for about 0.7 min
 more of path. Three × two saved under a minute more and took its path past
-12 min, so a pull request takes four. Main's pushes and a PR labelled
-`ship` keep six, the shortest path (the label counts only if it is there
-when the run starts); `full-e2e` gives a PR the whole suite on four.
+12 min, so a pull request takes four. Main's pushes and a PR marked to
+ship — the `ship` label, or a `Ship: ready` line in its body (68 t17, the
+ship runner's own rule) — run the whole suite on six, the shortest path.
+The label and the body are read when the run starts: adding either later,
+or editing the body, starts no run, so rerun the workflow or push.
+`full-e2e` gives a PR the whole suite on four.
 
 The shards run the editor's production build, made once by the "Recipe build
 (main-checkout shape)" job in the shards' own image and handed to them as an

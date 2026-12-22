@@ -176,7 +176,7 @@ describe("the Christmas-Cookies story, taxonomy edition, over the MCP tools", ()
       slug: "christmas-cookies",
       url: "/tags/christmas-cookies",
       /* The string a carrier gets: the label, normalised, since it slugs back. */
-      tag: "christmas cookies",
+      tag: "christmas-cookies",
     });
     /*
      * The local backend is not `inProcess`, so `afterWrite` fires and the
@@ -196,7 +196,7 @@ describe("the Christmas-Cookies story, taxonomy edition, over the MCP tools", ()
     expect(assigned.data).toMatchObject({
       slug: "christmas-cookies",
       type: "recipe",
-      tag: "christmas cookies",
+      tag: "christmas-cookies",
       updated: NOT_LINZER,
       unchanged: [],
       missing: [],

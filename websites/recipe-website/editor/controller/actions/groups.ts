@@ -1,10 +1,14 @@
 "use server";
 
 import { lockedRebuild } from "../lockedRebuild";
+import { formTermsAlongside, storedFormTags } from "../formTags";
 import { rebuildIndex } from "@discontent/cms/content/rebuildIndex";
 import { revalidateDerivedState } from "@discontent/cms/content/next/revalidateDerived";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
-import slugify from "@sindresorhus/slugify";
+import {
+  keepOrProposeSlug,
+  proposeSlug,
+} from "@discontent/cms/util/proposeSlug";
 import { redirect } from "next/navigation";
 import createDefaultGroupSlug from "recipe-website-common/controller/createGroupSlug";
 import { featuredRecipeContentConfig } from "recipe-website-common/controller/featuredRecipeContentConfig";
@@ -145,13 +149,13 @@ const groupEditorConfig: EditorContentConfig<
     return { success: true as const, parsed: formResult.data };
   },
 
-  async buildCreateData(parsed) {
+  async buildCreateData(parsed, contentDirectory) {
     const date: number = parsed.date || Date.now();
-    const slug = slugify(
+    const slug = proposeSlug(
       parsed.slug || createDefaultGroupSlug({ name: parsed.name, date }),
     );
     const { data } = buildGroupData(parsed, date);
-    return { slug, data };
+    return { slug, data: await withStoredTags(data, parsed, contentDirectory) };
   },
 
   async buildUpdateData(parsed, currentSlug, currentDate, contentDirectory) {
@@ -161,14 +165,14 @@ const groupEditorConfig: EditorContentConfig<
      * featured and page configs differ from each other and why this follows
      * featured recipes.
      */
-    const slug = slugify(parsed.slug || currentSlug);
+    const slug = keepOrProposeSlug(parsed.slug, currentSlug);
     const date = parsed.date || currentDate || Date.now();
     const current = await getGroupBySlug({
       slug: currentSlug,
       contentDirectory,
     });
     const { data } = buildGroupData(parsed, date, current);
-    return { slug, data };
+    return { slug, data: await withStoredTags(data, parsed, contentDirectory) };
   },
 
   async buildCreateUploads(parsed) {
@@ -188,7 +192,22 @@ const groupEditorConfig: EditorContentConfig<
   buildCurrentIndexKey(currentDate, currentSlug): GroupEntryKey {
     return [currentDate, currentSlug];
   },
+
+  /* Slug refs: a tag no term has yet gets its record in the same commit. */
+  alongside: (parsed, author) => formTermsAlongside(parsed.tags, author),
 };
+
+/** Slug refs: the group's tag names stored as term slugs (none: no key). */
+async function withStoredTags(
+  data: Group,
+  parsed: { tags: string[] },
+  contentDirectory: string,
+): Promise<Group> {
+  const tags = await storedFormTags(contentDirectory, parsed.tags);
+  const { tags: _named, ...rest } = data;
+  void _named;
+  return tags ? { ...rest, tags } : (rest as Group);
+}
 
 const groupActions = createGenericActions(groupEditorConfig);
 
@@ -222,11 +241,12 @@ async function groupCycleError(
   if (!parsed.success || !(await authenticateUser())) return null;
   const { items, name, date } = parsed.data;
   if (!items.some((item) => item.group)) return null;
-  const slug = slugify(
-    parsed.data.slug ||
-      fallbackSlug ||
-      createDefaultGroupSlug({ name, date: date || Date.now() }),
-  );
+  const slug = fallbackSlug
+    ? keepOrProposeSlug(parsed.data.slug, fallbackSlug)
+    : proposeSlug(
+        parsed.data.slug ||
+          createDefaultGroupSlug({ name, date: date || Date.now() }),
+      );
   try {
     await assertNoGroupCycle(
       { contentDirectory: getContentDirectory() },

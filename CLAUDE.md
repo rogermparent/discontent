@@ -122,6 +122,87 @@ The same operations exist as a CLI fallback, `pnpm --silent recipes <command>
 `pnpm --silent recipes --help` lists every command, global and environment
 variable.
 
+## Slugs
+
+**Slugs are stored identities; the generator only proposes** (dependency
+wave 2e).
+
+- A recipe's, group's, featured entry's or page's slug is written once.
+  An update keeps it unless a _different_ slug is typed
+  (`keepOrProposeSlug`). A blank slug field never renames.
+- New slugs come from `proposeSlug`, the npm slugify, which may change.
+- Every key derived on read (tags → `/tags/<slug>` and terms, `tag:`,
+  choice picks, fill-in keys) goes through `slugKey`
+  (`packages/cms/util/slugKey.ts`). That is slugify 3.0.1 frozen in the
+  repo; never upgrade or edit it.
+- Guessing a stored slug from a name tries both (`slugCandidates`).
+- No content migration was needed: `slugKey` equals what every stored slug
+  and key was made with. See `packages/cms/README.md` › Slugs.
+
+**References store slugs; labels come from term records** (slug refs).
+
+- A recipe's or group's `tags` are term slugs, never display names. Every
+  write path resolves what it was given through `tagsForWrite`
+  (`common/controller/tagRefs.ts`): a term's slug, label or alias (any
+  case) stores that term's slug; any other name stores `nameSlug(name)`
+  (`slugKey` of the lowercased name, so "TidyMom®" is `tidymom`).
+  Those paths are the recipe and group forms (`formTags.ts`), the curation
+  seats behind MCP, the CLI, HTTP and the curator (`seatTags` in
+  `editor/controller/tagWrite.ts`), and term assign, rename and merge.
+- Every tag in use has a term record
+  (`taxonomies/tag/data/<slug>/term.json`). A write that introduces a new
+  tag creates the record in the same commit, through the engine's
+  `alongside` hook: inside the write's lock, before the item, the names are
+  resolved again and the records written; all or nothing (a failed record
+  takes back the others and stops the write; a write failing after them
+  takes them back too). The record has `label` = the name exactly as typed
+  (whitespace tidied; a slug typed as a slug is its own label). Its parent
+  is `drink` when the recipe also carries `drink` (and `drink` has a
+  record), else none. Such a record carries `"auto": true`; `term create`
+  on it fills it in (after the alias checks) instead of refusing, and
+  `term create` / `term update` clear the mark.
+- Display reads the record's `label` (`tagLabel`, `useTagLabel` /
+  `TagName` under the app layout's `TagLabelsProvider`). A tag with no
+  record shows as stored, the last resort, and it logs a warning.
+- `pnpm recipes migrate-slugs` is a dry run by default: per-file changes,
+  the records to create, and a summary. A slug-shaped stored tag's new
+  record is labelled in sentence case ("Agua fresca"; a word the carriers'
+  prose capitalises mid-sentence keeps it: "Tom and Jerry"); a word the
+  carriers write with one accent takes it ("Frosé"), one written two ways
+  is listed for a person to settle. Its parent
+  is `drink` when every carrier carries `drink`. `--apply` writes
+  everything as one commit under the write lock, to a named content
+  directory, and needs `--notify` (a running editor refreshes after) or
+  `--editor-stopped` — no file says an editor serves a directory. It is
+  idempotent, local only, and needs no `indexVersion` bump: index keys
+  were already `slugKey(tag)`.
+- Choice option and fill-in keys are still `slugKey(label)` at read time.
+  Stored keys for them are a follow-up.
+
+**Renames leave former slugs; old URLs redirect** (after slug refs).
+
+- A recipe or group keeps the slugs it was renamed away from in
+  `formerSlugs` (oldest first). The engine owns the field
+  (`ContentTypeConfig.formerSlugs`, `packages/cms/content/formerSlugs.ts`):
+  every rename path appends the old slug and drops the new one, other
+  updates keep the list whatever they send, creates store none.
+- A derived `former-slugs` aggregate (former → current) answers lookups.
+  The editor's `/recipe/<old>` and `/group/<old>` (and `/edit`) answer
+  308 to the current slug; `GET /api/recipe|group/<old>` answers 308 too.
+  The export writes a page at each former slug that sends the reader on
+  (meta refresh, canonical link).
+- Creating or renaming onto another item's former slug is `slug_conflict`
+  naming that item, unless `reuseFormerSlug` (MCP `recipe_create`,
+  `recipe_update`, `group_create`, `group_update`; HTTP
+  `?reuseFormerSlug=1`; CLI `--reuse-former-slug`; the recipe form's
+  "Take the slug", the group form's box). Reusing takes it off the other
+  item in the same commit. Recipe `indexVersion` "4", group "2".
+- Imports treat a former slug as taken (`slugIsTaken`, `placeLinkedSlug`),
+  so they take the site suffix or the "taken by …" offer; the curator loop
+  never sees `reuseFormerSlug`. An overwrite or re-import drops the
+  recipe's former slugs (a create stores none). Code from before this
+  drops them on save: deploy both machines and restart MCP servers first.
+
 ## Durable docs
 
 Read these before planning work in their areas; they are the memory that
@@ -600,7 +681,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   - the shopping list offline, an outbox of absolute changes that syncs back
     (69d, 64d);
   - push notifications: a kitchen timer that alerts from another app, import
-    and curator alerts; off unless VAPID keys are set (69n).
+    and curator alerts; off unless VAPID keys are set (69n);
+  - from closed PR #42: the editor dark by default, a build stamp in
+    Settings and each shopping change journalled to `localStorage` first
+    (69x).
 
   The traps, Roger's push steps, what's still owed and the confirm rows are
   in the doc.
@@ -652,7 +736,7 @@ on commit via lint-staged. A spec that interacts with a server-rendered
 control right after a full page load waits for it to hydrate first —
 `expectHydrated` in `playwright/support/hydration.ts` (40f) — or the click
 is lost, a controlled `<select>` resets, or a form posts natively. CI's Recipe
-suite runs on one shared production build, per-worker state (a PR's whole suite on 4×2 shards, main and `ship` on 6×2, and narrowed runs get about 10 minutes of recorded time per shard), and a PR runs only the specs its changes reach (the
+suite runs on one shared production build, per-worker state (a PR's whole suite on 4×2 shards, main and a PR marked to ship — the `ship` label or a `Ship: ready` body line, read when the run starts — on 6×2, and narrowed runs get about 10 minutes of recorded time per shard), and a PR runs only the specs its changes reach (the
 `full-e2e` label runs all; main always does). The narrowing seams in shared
 code (`ShoppingPage/`, `MakePage/`) are guarded by an import-graph unit test
 (`test/playwrightAffected.test.ts`) that fails when another page starts importing

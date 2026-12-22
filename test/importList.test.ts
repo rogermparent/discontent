@@ -15,7 +15,7 @@ import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
 import { tmpdir } from "os";
 import { join } from "path";
-import simpleGit, { type SimpleGit } from "simple-git";
+import { simpleGit, type SimpleGit } from "simple-git";
 import {
   afterAll,
   afterEach,
@@ -881,10 +881,11 @@ describe("the term", () => {
       { pick: [1], term: "orchard-fruit", dryRun: true },
       { pacing },
     );
+    /* Slug refs: the tag's first write made the record, labelled as typed. */
     expect(result.term).toMatchObject({
       slug: "orchard-fruit",
-      label: "orchard fruit",
-      created: true,
+      label: "Orchard Fruit",
+      created: false,
     });
   });
 });

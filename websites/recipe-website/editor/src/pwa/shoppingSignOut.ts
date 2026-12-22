@@ -1,6 +1,11 @@
 "use client";
 
 import {
+  bindShoppingSession,
+  clearJournal,
+  pageJournal,
+  replayJournal,
+  waitingJournal,
   shoppingDbExists,
   shoppingStore,
   withOutboxLock,
@@ -65,6 +70,8 @@ type Listener = (
 
 let listener: Listener | undefined;
 let sender: (() => Promise<SignOutSend>) | undefined;
+/** 69x: whose session the mounted dialog is for (`sessionKeyOf`). */
+let guardOwner: string | undefined;
 
 /**
  * The mounted dialog takes the requests (one at a time); `send` sends
@@ -74,14 +81,22 @@ let sender: (() => Promise<SignOutSend>) | undefined;
 export function subscribeSignOutGuard(
   next: Listener,
   send: () => Promise<SignOutSend>,
+  owner?: string,
 ): () => void {
   listener = next;
   sender = send;
+  guardOwner = owner;
   return () => {
     if (listener !== next) return;
     listener = undefined;
     sender = undefined;
+    guardOwner = undefined;
   };
+}
+
+/** The signing-out account (`sessionKeyOf`), as the mounted dialog has it. */
+export function signOutOwner(): string | undefined {
+  return guardOwner;
 }
 
 /** What waits, on every list, and the notes not yet seen. */
@@ -104,11 +119,32 @@ export function waitingText(n: number): string {
 /**
  * Before signing out: true to go on (nothing waits, it was sent, or the
  * person chose to lose it), false to stay signed in. On true the device's
- * shopping data is gone. Never throws.
+ * shopping data is gone. `owner` is the signing-out account
+ * (`sessionKeyOf`): its journalled changes (69x) are bound and replayed
+ * into the outbox first, so they are counted and sent. Never throws.
  */
-export async function settleShoppingBeforeSignOut(): Promise<boolean> {
-  /* No list ever kept here: nothing to send or clear (and none made). */
-  if (!(await shoppingDbExists())) return true;
+export async function settleShoppingBeforeSignOut(
+  owner: string | undefined,
+): Promise<boolean> {
+  const journal = pageJournal();
+  const mine = owner && journal ? waitingJournal(journal, owner).length : 0;
+  /* No list ever kept here, and none of this account's journalled: nothing
+   * to send — clear the journal, and make no database. */
+  if (mine === 0 && !(await shoppingDbExists())) {
+    clearJournal(journal);
+    return true;
+  }
+  if (owner && journal && mine > 0) {
+    try {
+      const store = shoppingStore();
+      await bindShoppingSession(store, owner, journal);
+      await withOutboxLock(() =>
+        replayJournal(store, owner, journal, { sends: false }),
+      );
+    } catch {
+      /* Counted or not, it goes with the outbox below. */
+    }
+  }
   let now: SignOutSend = { left: 0, signin: false, notes: [], expired: 0 };
   try {
     now = await waitingNow();
@@ -143,7 +179,10 @@ export async function settleShoppingBeforeSignOut(): Promise<boolean> {
   }
   try {
     /* Under the senders' lock: never under a send in flight. */
-    await withOutboxLock(() => shoppingStore().clear({ outbox: true }));
+    await withOutboxLock(async () => {
+      clearJournal(pageJournal());
+      await shoppingStore().clear({ outbox: true });
+    });
   } catch {
     /* Signing out goes on; the next owner's page drops another's outbox. */
   }

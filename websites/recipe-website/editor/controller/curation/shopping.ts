@@ -37,7 +37,7 @@ import {
 } from "@discontent/cms/git/commit";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { ulid, ulidTime } from "@discontent/cms/util/ulid";
-import simpleGit from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import { groupContentConfig } from "recipe-website-common/controller/groupContentConfig";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
@@ -1092,7 +1092,7 @@ async function removedSince(
     ids.map((id) => [itemFile(scope, id).split(path.sep).join("/"), id]),
   );
   try {
-    const out = await simpleGit({ baseDir: ctx.contentDirectory }).raw([
+    const out = await contentGit({ baseDir: ctx.contentDirectory }).raw([
       "log",
       "--full-history",
       `--since=${since}`,

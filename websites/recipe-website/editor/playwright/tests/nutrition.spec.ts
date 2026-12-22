@@ -487,7 +487,7 @@ test.describe("Nutrition choices (59a)", () => {
   }) => {
     await writeCrust(request, await createApiToken());
     await page.goto(`/recipe/${CRUST.slug}`);
-    const fat = page.getByRole("group", { name: "Fat", exact: true });
+    const fat = page.getByRole("radiogroup", { name: "Fat", exact: true });
     const oil = fat.getByRole("radio", { name: "Oil crust", exact: true });
     await expectHydrated(oil);
     const toggle = page.getByTestId("nutrition-toggle");

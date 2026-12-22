@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import slugify from "@sindresorhus/slugify";
 import { Plus, X } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { DateTimeInput } from "@discontent/component-library/components/Form/inputs/DateTime";
@@ -202,10 +201,12 @@ export default function GroupFields({
   /*
    * The slug placeholder tracks the name as it is typed, which is what makes
    * the Advanced block honest: it shows the slug the server would derive, and
-   * the server derives it with the same function.
+   * the server derives it with the same function. A saved group's slug is
+   * shown as stored: it is its identity, never derived again (wave 2e).
    */
   const slugPlaceholder =
-    slugify(slug || groupSlugFromName(nameValue)) ||
+    slug ||
+    groupSlugFromName(nameValue) ||
     /* A name that slugifies to nothing gets `group-<ulid>`, made by the
      * action — random, so it is not rendered here (epic 34, D9). */
     "auto";

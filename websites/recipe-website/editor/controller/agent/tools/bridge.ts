@@ -155,6 +155,43 @@ const LOCAL_FILE_ARGS: Partial<Record<AgentToolName, readonly string[]>> = {
   recipe_import: ["photos"],
 };
 
+/**
+ * Arguments the MCP tools take that the loop's model never sees (the
+ * former-slug redirects): `reuseFormerSlug` would let a model take another
+ * recipe's or group's old links unasked. Left out of the schema the model
+ * reads, and refused if sent anyway; the slug_conflict it gets instead names
+ * the item, for a person to decide.
+ */
+const LOOP_HIDDEN_ARGS: Partial<Record<AgentToolName, readonly string[]>> = {
+  recipe_create: ["reuseFormerSlug"],
+  recipe_update: ["reuseFormerSlug"],
+  group_create: ["reuseFormerSlug"],
+  group_update: ["reuseFormerSlug"],
+};
+
+/** A JSON schema without the top-level `keys` (properties and required). */
+function withoutArgs(
+  schema: Record<string, unknown>,
+  keys: readonly string[] | undefined,
+): Record<string, unknown> {
+  if (!keys?.length) return schema;
+  const properties = schema.properties as Record<string, unknown> | undefined;
+  const required = schema.required as string[] | undefined;
+  return {
+    ...schema,
+    ...(properties
+      ? {
+          properties: Object.fromEntries(
+            Object.entries(properties).filter(([key]) => !keys.includes(key)),
+          ),
+        }
+      : {}),
+    ...(required
+      ? { required: required.filter((key) => !keys.includes(key)) }
+      : {}),
+  };
+}
+
 /** What a refused local-file argument answers (Ec10). */
 export const LOCAL_FILE_REFUSAL =
   "local files aren't available to the curator; give a URL";
@@ -378,11 +415,12 @@ export function recipeAgentTools(
     if (!tool) throw new Error(`No recipes tool named ${name}`);
     const fetched = FETCHED_URLS[name];
     const localFiles = LOCAL_FILE_ARGS[name];
+    const hidden = LOOP_HIDDEN_ARGS[name];
     const held = hold && isHeldTool(name);
     return {
       name,
       description: tool.description,
-      inputSchema: toolInputSchema(tool.inputSchema),
+      inputSchema: withoutArgs(toolInputSchema(tool.inputSchema), hidden),
       ...(UNTRUSTED_RECIPE_TOOLS.has(name) ? { untrusted: true } : {}),
       /* 48b: an import's dry run — held, or the model's own — carries the
        * page's recipe (E7). */
@@ -405,6 +443,15 @@ export function recipeAgentTools(
           localFiles?.some((key) => (parsed.data as Args)[key] !== undefined)
         ) {
           return toolError("forbidden", LOCAL_FILE_REFUSAL);
+        }
+        const sentHidden = hidden?.find(
+          (key) => (parsed.data as Args)[key] !== undefined,
+        );
+        if (sentHidden) {
+          return toolError(
+            "forbidden",
+            `\`${sentHidden}\` isn't available to the curator; a person decides whether a slug's old links move`,
+          );
         }
         if (fetched) {
           const refused = await urlsRefusal(

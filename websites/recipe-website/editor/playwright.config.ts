@@ -75,6 +75,9 @@ function server(slot: number) {
       PLAYWRIGHT_PORT: String(port),
       TEST_CONTENT_DIR_NAME: workerDirName("content", slot),
       SETTINGS_DIRECTORY: workerDir("settings", slot),
+      /* 69x: the editor is dark by default; the suite's light-scheme
+       * screenshots predate that, so its servers follow the system. */
+      RECIPE_DEFAULT_COLOR_MODE: "system",
       RECIPE_LLM_URL: "",
       /* 38g: nor the Claude API — `anthropic` turns on with a key alone,
        * and would send a stand-in Claude's request shape. */

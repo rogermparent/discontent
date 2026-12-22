@@ -127,18 +127,18 @@ test.describe("Tag picker: a field and suggestions (45a)", () => {
     /* Text no term spells: "New tag", which Enter takes. */
     await field(page).fill("Porch Season");
     const newTag = listbox(page).getByRole("option", {
-      name: "New tag porch season",
+      name: "New tag Porch Season",
       exact: true,
     });
     await expect(newTag).toBeVisible();
     await field(page).press("Enter");
-    await expect(chip(page, "porch season")).toBeVisible();
+    await expect(chip(page, "Porch Season")).toBeVisible();
     await expect(field(page)).toBeFocused();
 
     /* Typed again, it is already chosen. */
     await field(page).fill("porch season");
     await expect(section(page)).toContainText(
-      "“porch season” is already chosen.",
+      "“Porch Season” is already chosen.",
     );
     await expect(
       listbox(page).getByRole("option", { name: /^New tag/ }),
@@ -148,7 +148,7 @@ test.describe("Tag picker: a field and suggestions (45a)", () => {
     await field(page).press("Escape");
     await expect(field(page)).toHaveValue("");
     await field(page).press("Backspace");
-    await expect(chip(page, "porch season")).toBeVisible();
+    await expect(chip(page, "Porch Season")).toBeVisible();
 
     /* A click on a match adds it, and keeps the field focused. */
     await field(page).fill("vod");
@@ -163,7 +163,7 @@ test.describe("Tag picker: a field and suggestions (45a)", () => {
     await chip(page, "gin").focus();
     await page.keyboard.press("Enter");
     await expect(chip(page, "gin")).toHaveCount(0);
-    await expect(chip(page, "porch season")).toBeFocused();
+    await expect(chip(page, "Porch Season")).toBeFocused();
     await expect(chip(page, "vodka")).toBeVisible();
 
     /* What is submitted: the chosen tags, as carried. */

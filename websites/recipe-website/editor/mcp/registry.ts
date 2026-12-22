@@ -355,6 +355,16 @@ const LLM_DESCRIPTION =
   "when it is busy — transcription running, the model on the CPU, or a GPU queue past " +
   "~30 s), `local` or `claude`; unset, the editor's Settings default. A `model` this " +
   "server can't use is usage. The job's `model.choose` step says which read and why.";
+/**
+ * The former-slug guard, on the four create and rename tools: a slug an
+ * item was renamed away from still redirects to it, so taking one is an
+ * explicit choice.
+ */
+const FORMER_SLUG_DESCRIPTION =
+  "A slug that another item was renamed away from (its old links redirect " +
+  "there) is refused with slug_conflict, naming that item; `reuseFormerSlug` " +
+  "takes it anyway and those links then open this one.";
+
 /** Alternatives on recipe_create / recipe_update (45e, G1). */
 const CHOICE_DESCRIPTION =
   "Alternatives: consecutive instruction groups with the same `choice` (the set's " +
@@ -830,19 +840,22 @@ export function recipeToolDefinitions(
         " " +
         NUTRITION_DESCRIPTION +
         " `overwrite` replaces an existing recipe at the same slug. " +
-        "`dryRun` validates and returns the resolved slug, whether it is taken, the " +
+        FORMER_SLUG_DESCRIPTION +
+        " `dryRun` validates and returns the resolved slug, whether it is taken, the " +
         "record that would be stored and the image's filename — writing nothing.",
       inputSchema: z.strictObject({
         recipe: RecipeInputSchema,
         overwrite: z.boolean().optional(),
+        reuseFormerSlug: z.boolean().optional(),
         dryRun: z.boolean().optional(),
       }),
       annotations: WRITES,
     },
-    async ({ recipe, overwrite, dryRun }) =>
+    async ({ recipe, overwrite, reuseFormerSlug, dryRun }) =>
       write(
         backend,
-        () => backend.createRecipe(recipe, { overwrite, dryRun }),
+        () =>
+          backend.createRecipe(recipe, { overwrite, reuseFormerSlug, dryRun }),
         {
           notify: dryRun !== true,
         },
@@ -858,8 +871,10 @@ export function recipeToolDefinitions(
         "`patch.slug` renames (and moves the page); every group item and featured " +
         "entry naming the old slug, every `/recipe/<old-slug>` link in other recipes, " +
         "groups, features and terms, and the shopping lists' items are rewritten in " +
-        "the same commit, and the result's `relinked` names them (the old URL is not " +
-        "redirected). `dryRun` returns " +
+        "the same commit, and the result's `relinked` names them. The old slug is kept " +
+        "in the recipe's `formerSlugs`, so /recipe/<old-slug> redirects to the new one. " +
+        FORMER_SLUG_DESCRIPTION +
+        " `dryRun` returns " +
         "the record the patch would produce without writing it. " +
         CHOICE_DESCRIPTION +
         " " +
@@ -873,14 +888,17 @@ export function recipeToolDefinitions(
       inputSchema: z.strictObject({
         slug: Slug,
         patch: RecipePatchSchema,
+        reuseFormerSlug: z.boolean().optional(),
         dryRun: z.boolean().optional(),
       }),
       annotations: IDEMPOTENT_WRITE,
     },
-    async ({ slug, patch, dryRun }) =>
-      write(backend, () => backend.updateRecipe(slug, patch, { dryRun }), {
-        notify: dryRun !== true,
-      }),
+    async ({ slug, patch, reuseFormerSlug, dryRun }) =>
+      write(
+        backend,
+        () => backend.updateRecipe(slug, patch, { reuseFormerSlug, dryRun }),
+        { notify: dryRun !== true },
+      ),
   );
 
   register(
@@ -1195,15 +1213,19 @@ export function recipeToolDefinitions(
         '`scale` (recipe items only) is a positive multiplier like "2", "1/2" or "1.5". ' +
         "`tags` classifies the group in the site's one tag vocabulary, the same " +
         "one recipes use, so it appears on those tags' pages. " +
-        "`force` downgrades unknown recipe and group slugs to warnings.",
+        "`force` downgrades unknown recipe and group slugs to warnings. " +
+        FORMER_SLUG_DESCRIPTION,
       inputSchema: z.strictObject({
         group: GroupInputSchema,
         force: z.boolean().optional(),
+        reuseFormerSlug: z.boolean().optional(),
       }),
       annotations: WRITES,
     },
-    async ({ group, force }) =>
-      write(backend, () => backend.createGroup(group, { force })),
+    async ({ group, force, reuseFormerSlug }) =>
+      write(backend, () =>
+        backend.createGroup(group, { force, reuseFormerSlug }),
+      ),
   );
 
   register(
@@ -1214,15 +1236,21 @@ export function recipeToolDefinitions(
         "Everything about a group except its items: name, slug (a rename), kind, date, " +
         "description, image and tags. `tags` replaces the whole list; null clears it. " +
         "A rename rewrites every parent group's item and featured entry naming it, in " +
-        "the same commit. Use group_set_items for the items themselves.",
+        "the same commit, and keeps the old slug in `formerSlugs` so /group/<old-slug> " +
+        "redirects. " +
+        FORMER_SLUG_DESCRIPTION +
+        " Use group_set_items for the items themselves.",
       inputSchema: z.strictObject({
         slug: Slug,
         patch: GroupPatchSchema,
+        reuseFormerSlug: z.boolean().optional(),
       }),
       annotations: IDEMPOTENT_WRITE,
     },
-    async ({ slug, patch }) =>
-      write(backend, () => backend.updateGroup(slug, patch)),
+    async ({ slug, patch, reuseFormerSlug }) =>
+      write(backend, () =>
+        backend.updateGroup(slug, patch, { reuseFormerSlug }),
+      ),
   );
 
   register(

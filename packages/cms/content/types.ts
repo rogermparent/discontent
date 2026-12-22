@@ -275,6 +275,16 @@ export interface ContentTypeConfig<
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   taxonomies?: TaxonomyConfig<any, any, any>[];
+
+  /**
+   * Keep each item's former slugs (`content/formerSlugs.ts`): the engine owns
+   * the data file's `formerSlugs` (a rename appends the slug it leaves), a
+   * create or rename onto another item's former slug is refused unless the
+   * write says `reuseFormerSlug`, and a derived `former-slugs` aggregate maps
+   * each former slug to its item's current one. `buildIndexValue` must carry
+   * `formerSlugs` for the aggregate to see them.
+   */
+  formerSlugs?: true;
 }
 
 /**
@@ -379,6 +389,18 @@ export interface CreateContentOptions<
   ) => Promise<string[] | void>;
 
   action?: "overwrite";
+
+  /** Other records this write implies — see `AlongsideHook`. */
+  alongside?: AlongsideHook<TData>;
+
+  /**
+   * Take a slug that is another item's former slug (`formerSlugs`): without
+   * it such a create or rename throws `FormerSlugConflictError`; with it the
+   * slug comes off the other item's list in this write's commit, and its old
+   * links open this item instead. Ignored by a type that keeps no former
+   * slugs.
+   */
+  reuseFormerSlug?: boolean;
 }
 
 /**
@@ -458,7 +480,49 @@ export interface UpdateContentOptions<
    * the hook's paths and reports the error in `warnings` (Db6).
    */
   onRename?: (rename: RenameContext) => Promise<string[]>;
+
+  /** Other records this write implies — see `AlongsideHook`. */
+  alongside?: AlongsideHook<TData>;
+
+  /**
+   * Take a slug that is another item's former slug (`formerSlugs`): without
+   * it such a create or rename throws `FormerSlugConflictError`; with it the
+   * slug comes off the other item's list in this write's commit, and its old
+   * links open this item instead. Ignored by a type that keeps no former
+   * slugs.
+   */
+  reuseFormerSlug?: boolean;
 }
+
+/** What an `AlongsideHook` wrote, and what the write should store. */
+export interface AlongsideWrite<TData> {
+  /** The data to write instead of what was passed (e.g. tags re-resolved). */
+  data?: TData;
+  /** Paths it wrote, relative to the content directory: in this commit. */
+  paths: string[];
+  /** Takes back what it wrote, should the write fail after it. */
+  undo?: () => Promise<void>;
+}
+
+/**
+ * Other records a write implies (slug refs: the recipe site's term record
+ * for a tag no term has yet), written inside the write's lock **before** the
+ * item itself, so they and the item read one state of the repository.
+ *
+ * Given the data about to be written, it may answer different data (the
+ * recipe site re-resolves tag names inside the lock), writes its records
+ * through the engine with `commit: false` (the lock is re-entrant), and
+ * answers their paths, which join this write's commit (or `touchedPaths`).
+ * It must not commit.
+ *
+ * Fatal: a hook that throws has taken back whatever it wrote, and the write
+ * stops before touching the item, so nothing is left in the working tree.
+ * Should the write fail after the hook, the engine calls its `undo`.
+ */
+export type AlongsideHook<TData> = (
+  contentDirectory: string,
+  data: TData,
+) => Promise<AlongsideWrite<TData> | undefined>;
 
 /** What `UpdateContentOptions.onRename` is told (52b). */
 export interface RenameContext {

@@ -102,17 +102,16 @@ test.describe("Settings", () => {
       await expect(page.getByText("Settings saved.")).toBeVisible();
     });
 
-    test("the export page offers Build and Deploy", async ({ page }) => {
-      // Both buttons used to post to /build and /deploy — route handlers that
-      // PR 02 deleted, so the form submitted to a 404. They are server actions
-      // now; this asserts they are present and wired, not that a build runs.
+    test("the export page offers Build and no Deploy", async ({ page }) => {
+      // Deploy was removed: the export has no deploy script, so it could only
+      // fail. This asserts Build is present and wired, not that a build runs.
       await page.goto("/export");
       await expect(
         page.getByRole("button", { name: "Build", exact: true }),
       ).toBeVisible();
       await expect(
         page.getByRole("button", { name: "Deploy", exact: true }),
-      ).toBeVisible();
+      ).toHaveCount(0);
     });
   });
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WORKING_BENCH } from "@discontent/component-library/theming";
 
 /*
@@ -18,11 +18,21 @@ import {
   appColors,
   themeColorMeta,
 } from "../websites/recipe-website/editor/src/pwa/themeColor";
+import {
+  editorDefaultMode,
+  editorTheme,
+} from "../websites/recipe-website/editor/src/pwa/editorTheme";
 
 const EDITOR = path.resolve(__dirname, "../websites/recipe-website/editor");
 
 beforeEach(() => {
   settings.value = {};
+  /* 69x: the editor's own default, not a test server's `system`. */
+  vi.stubEnv("RECIPE_DEFAULT_COLOR_MODE", undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("appColors", () => {
@@ -30,7 +40,8 @@ describe("appColors", () => {
     expect(appColors(undefined)).toEqual({
       light: { chrome: "#fffffe", background: "#fbf8f4" },
       dark: { chrome: "#1e1b17", background: "#15120f" },
-      manifestMode: "light",
+      /* 69x: a theme that follows the system gives the manifest dark. */
+      manifestMode: "dark",
     });
   });
 
@@ -59,6 +70,38 @@ describe("themeColorMeta", () => {
   });
 });
 
+describe("69x: dark by default (Dd-R2)", () => {
+  it("is dark with no theme, or a theme saved with no mode; a saved mode wins", () => {
+    expect(editorDefaultMode(undefined)).toBe("dark");
+    expect(
+      editorDefaultMode({ ...WORKING_BENCH, defaultMode: undefined }),
+    ).toBe("dark");
+    expect(editorDefaultMode({ ...WORKING_BENCH, defaultMode: "light" })).toBe(
+      "light",
+    );
+    expect(editorDefaultMode(WORKING_BENCH)).toBe("system");
+    /* The status bar: one dark colour, no media query. */
+    expect(themeColorMeta(editorTheme(undefined))).toEqual([
+      { color: "#1e1b17" },
+    ]);
+    /* A saved System still gives both by media query. */
+    expect(themeColorMeta(editorTheme(WORKING_BENCH))).toHaveLength(2);
+  });
+
+  it("follows RECIPE_DEFAULT_COLOR_MODE (the Playwright servers' `system`)", () => {
+    vi.stubEnv("RECIPE_DEFAULT_COLOR_MODE", "system");
+    expect(editorDefaultMode(undefined)).toBe("system");
+    vi.stubEnv("RECIPE_DEFAULT_COLOR_MODE", "light");
+    expect(editorDefaultMode(undefined)).toBe("light");
+    /* Never over a mode the owner saved. */
+    expect(editorDefaultMode({ ...WORKING_BENCH, defaultMode: "dark" })).toBe(
+      "dark",
+    );
+    vi.stubEnv("RECIPE_DEFAULT_COLOR_MODE", "sepia");
+    expect(editorDefaultMode(undefined)).toBe("dark");
+  });
+});
+
 describe("manifest", () => {
   it("names a standalone app over the whole origin", async () => {
     const m = await manifest();
@@ -69,9 +112,17 @@ describe("manifest", () => {
       display: "standalone",
       name: "Recipe Editor",
       short_name: "Recipes",
-      theme_color: "#fffffe",
-      background_color: "#fbf8f4",
+      /* 69x: dark by default — the splash and the title bar. */
+      theme_color: "#1e1b17",
+      background_color: "#15120f",
     });
+  });
+
+  it("69x: a saved Light choice still wins", async () => {
+    settings.value = { theme: { ...WORKING_BENCH, defaultMode: "light" } };
+    const m = await manifest();
+    expect(m.theme_color).toBe("#fffffe");
+    expect(m.background_color).toBe("#fbf8f4");
   });
 
   it("takes a forced dark theme's colours", async () => {

@@ -24,6 +24,7 @@ import {
   type TagOptionMatch,
   type TagPicker,
   type TagPickerData,
+  tagChipLabel,
 } from "./tagPicker";
 
 /*
@@ -91,6 +92,7 @@ export function TagChips({
   /** The tag field's id: where focus goes once the last chip is removed. */
   fieldId?: string;
 }) {
+  const { model } = useTagPicker();
   const group = useRef<HTMLDivElement>(null);
   const refocus = useRef<number | null>(null);
   useEffect(() => {
@@ -116,7 +118,7 @@ export function TagChips({
           className="inline-flex min-h-7 max-w-full items-center gap-1 rounded-md bg-secondary py-0.5 pr-1 pl-2.5 text-[0.8125rem] leading-[1.125rem] font-medium break-words text-secondary-foreground"
         >
           <input type="hidden" name={`tags[${index}]`} value={tag} />
-          {tag}
+          {tagChipLabel(model, tag)}
           <button
             type="button"
             onClick={() => {

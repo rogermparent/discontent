@@ -1,5 +1,6 @@
 "use client";
 
+import { TagName } from "recipe-website-common/context/TagLabelsContext";
 import Link from "next/link";
 import { AlertTriangle, Check, ExternalLink, X } from "lucide-react";
 import type { ReactNode, Ref } from "react";
@@ -94,7 +95,12 @@ function Yours({ recipe, big }: { recipe: WaitingRecipe; big: boolean }) {
       )}
       {(recipe.tags?.length ?? 0) > 0 && (
         <span className="text-xs text-muted-foreground">
-          {recipe.tags?.slice(0, 6).join(" · ")}
+          {recipe.tags?.slice(0, 6).map((tag, index) => (
+            <span key={tag}>
+              {index > 0 ? " · " : ""}
+              <TagName tag={tag} />
+            </span>
+          ))}
         </span>
       )}
       {(recipe.ingredients?.length ?? 0) > 0 && (

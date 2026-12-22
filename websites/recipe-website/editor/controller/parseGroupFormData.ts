@@ -2,7 +2,7 @@ import { ZodSafeParseResult, z } from "zod";
 import parseFormData from "@discontent/cms/forms/parseFormData";
 import checkboxSchema from "@discontent/cms/forms/schema/checkbox";
 import dateEpochSchema from "@discontent/cms/forms/schema/dateEpoch";
-import { normalizeTags } from "recipe-website-common/controller/normalizeTags";
+import { tidyTagName } from "recipe-website-common/controller/tagRefs";
 import type { GroupItem } from "recipe-website-common/controller/types";
 import { SCALE_MESSAGE, isValidScale } from "recipe-website-common/util/scale";
 import {
@@ -122,7 +122,11 @@ const GroupFormSchema = z.object({
    * server-side, and the same function the curation seat uses is what keeps the
    * two write paths naming terms identically.
    */
-  tags: z.array(z.string()).default([]).transform(normalizeTags),
+  /* Names as typed (slug refs): stored as term slugs on save. */
+  tags: z
+    .array(z.string())
+    .default([])
+    .transform((tags) => tags.map(tidyTagName).filter(Boolean)),
   /*
    * `.default([])` is load-bearing (T11): `FormData` cannot represent an empty
    * array, so a group with every row removed submits no `items[...]` key at all

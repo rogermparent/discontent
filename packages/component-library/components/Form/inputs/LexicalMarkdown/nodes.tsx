@@ -34,7 +34,9 @@ export class MultiplyableNode extends DecoratorNode<JSX.Element> {
     return new MultiplyableNode(node.__baseNumber, node.__key);
   }
 
-  constructor(baseNumber: string, key?: NodeKey) {
+  /* Zero-argument defaults: Lexical 0.49+ may construct a node with no
+   * arguments (the `$config` protocol), so none may be required. */
+  constructor(baseNumber = "", key?: NodeKey) {
     super(key);
     this.__baseNumber = baseNumber;
   }
@@ -145,7 +147,8 @@ export class VideoTimeNode extends DecoratorNode<JSX.Element> {
     return new VideoTimeNode(node.__time, node.__label, node.__key);
   }
 
-  constructor(time: number, label: string, key?: NodeKey) {
+  /* Zero-argument defaults, as MultiplyableNode's (Lexical 0.49+). */
+  constructor(time = 0, label = "", key?: NodeKey) {
     super(key);
     this.__time = time;
     this.__label = label;

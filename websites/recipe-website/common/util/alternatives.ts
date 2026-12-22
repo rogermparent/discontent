@@ -17,7 +17,7 @@
  * line, numbered as `stepNumbers` numbers them, with the anchors and timer
  * ids it always had — so old data reads exactly as before.
  */
-import slugify from "@sindresorhus/slugify";
+import { slugKey } from "@discontent/cms/util/slugKey";
 import { applyLineFills, type FillDef, type Fills } from "./fills";
 
 /** The pick that shows every option of a set, stacked (G3). */
@@ -199,9 +199,13 @@ function linePicks(choices: Choices, picks: Picks | undefined): Picks {
   return out;
 }
 
-/** A label as a key: `Soft pretzels` → `soft-pretzels`. */
+/**
+ * A label as a key: `Soft pretzels` → `soft-pretzels`. Plan items store it
+ * (`variation.picks`) and links carry it, so it is the frozen `slugKey`
+ * (dependency wave 2e).
+ */
 export function choiceSlug(text: string): string {
-  return slugify(text ?? "");
+  return slugKey(text ?? "");
 }
 
 /**

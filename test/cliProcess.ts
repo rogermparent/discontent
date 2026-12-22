@@ -7,7 +7,7 @@ import { execa } from "execa";
 import { mkdtemp, writeFile } from "fs-extra";
 import { tmpdir } from "os";
 import { dirname, join } from "path";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 import { fileURLToPath } from "url";
 
 import { createContent } from "@discontent/cms/content/createContent";

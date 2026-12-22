@@ -2,15 +2,14 @@ import Link from "next/link";
 import getMenuBySlug from "@discontent/menus-collection/controller/data/read";
 import { MenuItem } from "@discontent/menus-collection/controller/types";
 import { ComponentType, ReactNode } from "react";
+import { Mail, Globe } from "lucide-react";
 import {
-  Mail,
-  Globe,
   Instagram,
   Youtube,
   Twitter,
   Facebook,
   Github,
-} from "lucide-react";
+} from "@discontent/component-library/components/icons/brands";
 import {
   serializeThemeCss,
   type ColorMode,
@@ -34,6 +33,7 @@ import { exportFooterItems, HOLIDAYS_HREF, siteNavFor } from "./siteNav";
 import { recipePages } from "../../controller/data/readRecipePages";
 import { tagTermReads } from "../../controller/data/readTagTerms";
 import { holidayChildren } from "../../controller/holidaysPage";
+import { tagLabelMap } from "../../controller/tagRefs";
 
 // Reader-facing default footer menu. Owner/management links (New Recipe,
 // Settings, Content Sync, Sign In/Out) no longer live here — they render in the
@@ -155,7 +155,11 @@ function buildFooterColumns(items: MenuItem[]): FooterColumn[] {
     : columns;
 }
 
-/** Known contact keys → their lucide icon, label, and href builder. */
+/**
+ * Known contact keys → their icon, label, and href builder. Email and Website
+ * are lucide's; the brands are the component library's own (lucide 1.0
+ * dropped its brand icons), drawn as lucide 0.563 drew them.
+ */
 const CONTACT_META: Record<
   keyof ContactLinks,
   {
@@ -212,6 +216,15 @@ interface SiteFooterProps {
  * cache; a site that has no tag index yet has no holidays, and a footer must
  * not take the page down over a link (F30: the read creates nothing).
  */
+/** Slug refs: every term's label by slug, for the chips (`useTagLabel`). */
+async function readTagLabelMap(): Promise<Record<string, string>> {
+  try {
+    return tagLabelMap(await tagTermReads.tree.read());
+  } catch {
+    return {};
+  }
+}
+
 async function readHasHolidays(): Promise<boolean> {
   try {
     return holidayChildren(await tagTermReads.tree.read()).length > 0;
@@ -352,6 +365,7 @@ export async function AppLayout({
   contentVersionUrl,
 }: AppLayoutProps) {
   const defaultMode = forcedDefaultMode ?? theme?.defaultMode ?? "system";
+  const tagLabels = await readTagLabelMap();
   return (
     <html lang="en" className={fontVariables} suppressHydrationWarning>
       <body className="bg-background flex flex-col flex-nowrap items-center min-w-fit w-full">
@@ -390,6 +404,7 @@ export async function AppLayout({
           }}
         />
         <AppProviders
+          tagLabels={tagLabels}
           defaultMode={defaultMode}
           isOwner={isOwner}
           commandPaletteAuth={commandPaletteAuth}

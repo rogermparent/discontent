@@ -247,13 +247,13 @@ test.describe("Wide recipe columns (42c1)", () => {
     await expectHydrated(appearance);
     await appearance.click();
     await page
-      .getByRole("group", { name: "Wide recipe columns" })
+      .getByRole("radiogroup", { name: "Wide recipe columns" })
       .getByRole("radio", { name: "Off" })
       .click();
     /* Survives the panel closing: the sync lives in AppProviders. */
     await page.keyboard.press("Escape");
     await expect(
-      page.getByRole("group", { name: "Wide recipe columns" }),
+      page.getByRole("radiogroup", { name: "Wide recipe columns" }),
     ).toBeHidden();
     await expect(page.locator("html")).toHaveAttribute(
       "data-recipe-columns",
@@ -277,7 +277,7 @@ test.describe("Wide recipe columns (42c1)", () => {
     await expectHydrated(appearance);
     await appearance.click();
     await page
-      .getByRole("group", { name: "Wide recipe columns" })
+      .getByRole("radiogroup", { name: "Wide recipe columns" })
       .getByRole("radio", { name: "On" })
       .click();
     await expect

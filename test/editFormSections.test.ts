@@ -6,7 +6,7 @@
 import { mkdtemp, rm, writeFile } from "fs-extra";
 import { tmpdir } from "os";
 import { join } from "path";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";

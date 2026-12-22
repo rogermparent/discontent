@@ -648,6 +648,7 @@ export default function EditRecipeForm({
                   <UpdateRecipeFields
                     recipe={effectiveRecipe}
                     slug={effectiveSlug}
+                    storedSlug={slug}
                     state={withSlugConflict(shown)}
                     defaultImage={defaultImage}
                     fill={fill?.marks}
@@ -673,6 +674,9 @@ export default function EditRecipeForm({
                     message={shown.message || undefined}
                     overwrite={
                       shown.slugConflict ? overwriteDispatch : undefined
+                    }
+                    overwriteLabel={
+                      shown.formerSlugOf ? "Take the slug" : undefined
                     }
                     baseline={baseline}
                     fill={fill?.marks}

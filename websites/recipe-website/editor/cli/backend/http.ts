@@ -146,6 +146,8 @@ interface CallOptions {
   query?: Query;
   /** Give up after this long (34f's `import-list`); default: fetch's own. */
   timeoutMs?: number;
+  /** Told the URL the answer came from, after any redirect (former slugs). */
+  landedAt?: (url: string) => void;
 }
 
 /**
@@ -285,7 +287,7 @@ export function createHttpBackend({
   async function call<TResult>(
     method: string,
     path: string,
-    { body, form, query, timeoutMs }: CallOptions = {},
+    { body, form, query, timeoutMs, landedAt }: CallOptions = {},
   ): Promise<TResult> {
     const url = new URL(`${root}${path}`);
     /* 50d: a shopping route reads `?list=`; the lists route has none. */
@@ -341,6 +343,7 @@ export function createHttpBackend({
       );
     }
 
+    if (response.url) landedAt?.(response.url);
     const text = await response.text();
     let parsed: unknown = undefined;
     if (text.trim()) {
@@ -496,6 +499,7 @@ export function createHttpBackend({
           query: {
             overwrite: options.overwrite ? 1 : undefined,
             dryRun: options.dryRun ? 1 : undefined,
+            reuseFormerSlug: options.reuseFormerSlug ? 1 : undefined,
           },
         },
       );
@@ -504,7 +508,13 @@ export function createHttpBackend({
       return call<RecipeWriteResult | RecipeDryRunResult>(
         "PUT",
         `/api/recipe/${encodeURIComponent(slug)}`,
-        { body: raw, query: { dryRun: options.dryRun ? 1 : undefined } },
+        {
+          body: raw,
+          query: {
+            dryRun: options.dryRun ? 1 : undefined,
+            reuseFormerSlug: options.reuseFormerSlug ? 1 : undefined,
+          },
+        },
       );
     },
     fillRecipe(slug, options = {}) {
@@ -632,10 +642,26 @@ export function createHttpBackend({
      * the resource the record was read from instead of a server-side path.
      */
     async getRecipe(slug) {
+      /*
+       * A former slug answers 308 to the recipe's current one, which fetch
+       * follows. Landing elsewhere is not_found naming that slug, as the
+       * local backend says it: every write to the old slug is refused.
+       */
+      let landed: string | undefined;
       const recipe = await call<RecipeDetail["recipe"]>(
         "GET",
         `/api/recipe/${encodeURIComponent(slug)}`,
+        { landedAt: (url) => (landed = url) },
       );
+      const at = landed
+        ? /\/api\/recipe\/([^/?#]+)/.exec(new URL(landed).pathname)?.[1]
+        : undefined;
+      const current = at ? decodeURIComponent(at) : slug;
+      if (current !== slug) {
+        const { movedNotFound } =
+          await import("../../controller/curation/recipes");
+        throw movedNotFound(slug, current);
+      }
       return {
         slug,
         path: `${root}/api/recipe/${encodeURIComponent(slug)}`,
@@ -661,14 +687,22 @@ export function createHttpBackend({
     createGroup(raw, options = {}) {
       return call<GroupWriteResult>("POST", "/api/groups", {
         body: raw,
-        query: { force: options.force ? 1 : undefined },
+        query: {
+          force: options.force ? 1 : undefined,
+          reuseFormerSlug: options.reuseFormerSlug ? 1 : undefined,
+        },
       });
     },
-    updateGroup(slug, raw) {
+    updateGroup(slug, raw, options = {}) {
       return call<GroupWriteResult>(
         "PATCH",
         `/api/group/${encodeURIComponent(slug)}`,
-        { body: raw },
+        {
+          body: raw,
+          query: {
+            reuseFormerSlug: options.reuseFormerSlug ? 1 : undefined,
+          },
+        },
       );
     },
     addGroupItem(group, ref, options = {}) {
@@ -1048,6 +1082,12 @@ export function createHttpBackend({
       return call<ReindexResult>("POST", "/api/reindex", {
         body: contentType ? { contentType } : {},
       });
+    },
+
+    async migrateSlugs() {
+      throw new UsageError(
+        "migrate-slugs runs on a content directory, not over HTTP: unset RECIPE_API_URL and point CONTENT_DIRECTORY (or --content-dir) at the repo.",
+      );
     },
 
     /*

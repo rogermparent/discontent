@@ -2766,7 +2766,6 @@ const ALLOWED: RegExp[] = [
   /^fs-extra$/,
   /^zod$/,
   /^simple-git$/,
-  /^@sindresorhus\/slugify$/,
   /^@discontent\/cms\/content\/[^/]+$/,
   /^@discontent\/cms\/aggregates\/[^/]+$/,
   /* The taxonomy kind's Node-safe reads (24b): `listTags` folds through
@@ -2776,12 +2775,19 @@ const ALLOWED: RegExp[] = [
   /* `indexStamp` joined at 27b: the HEAD the indexes were built from, read
    * and written with `simple-git` and `fs` alone — the standing `commit` has. */
   /^@discontent\/cms\/git\/(commit|indexStamp|syncState)$/,
+  /* `client` joined at wave 2d (simple-git 4): `contentGit` and `gitWithEnv`,
+   * `simple-git` with its environment allowlist and nothing else. */
+  /^@discontent\/cms\/git\/client$/,
   /* The write lock and atomic writes joined at 34d (epic 34, D6/D8): plain
    * Node — `fs`, `AsyncLocalStorage`, the engine's own `run` — and the locks
    * the batch, inventory, git and reindex seats take. */
   /^@discontent\/cms\/git\/writeLock$/,
   /^@discontent\/cms\/fs\/atomicWrite$/,
   /^@discontent\/cms\/util\/ulid$/,
+  /* Wave 2e: slugs are proposed through `proposeSlug` (the npm slugify,
+   * Node-safe) and keyed through the frozen `slugKey` — the curation layer
+   * no longer imports the npm package itself. */
+  /^@discontent\/cms\/util\/(proposeSlug|slugKey|slugCandidates)$/,
   /* `environmentExists` joined at 35p: `inspect-list` asks whether the
    * recipes index is built, as `readContentIndex` does (F30) — LMDB and `fs`
    * only, the module every content read above already goes through. */
@@ -2792,7 +2798,7 @@ const ALLOWED: RegExp[] = [
    * content configs have: a config module that imports the engine's term kind
    * and one thunk, and touches no Next API. `feature --term` reads a term
    * record's data file through it. */
-  /^recipe-website-common\/controller\/(types|recipeContentConfig|groupContentConfig|featuredRecipeContentConfig|tagTermContentConfig|createSlug|createGroupSlug|createFeaturedRecipeSlug|normalizeTags|recipeTagTaxonomy|groupTagTaxonomy|tagSlug|data\/read|data\/readGroups)$/,
+  /^recipe-website-common\/controller\/(types|recipeContentConfig|groupContentConfig|featuredRecipeContentConfig|tagTermContentConfig|createSlug|createGroupSlug|createFeaturedRecipeSlug|normalizeTags|tagRefs|recipeTagTaxonomy|groupTagTaxonomy|tagSlug|data\/read|data\/readGroups)$/,
   /^recipe-website-common\/components\/SearchForm\/queryLanguage$/,
   /* The pure halves of the term vocabulary joined at 31b, for the server's
    * hierarchy-aware `tag:` (`tagResolver.ts`): merge and expansion functions

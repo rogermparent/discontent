@@ -590,8 +590,13 @@ describe("submitTermForm", () => {
     expect(await readTerm("cookies")).toEqual(before);
   });
 
-  it("creates the record at the page's slug for a carried-only term", async () => {
-    expect(await pathExists(termFile("christmas"))).toBe(false);
+  it("fills in the bare record a tag write made at the page's slug", async () => {
+    /* Slug refs: the tag's first write made a record with a label alone. */
+    expect(Object.keys(await readTerm("christmas")).sort()).toEqual([
+      "auto",
+      "date",
+      "label",
+    ]);
     const outcome = await submitTermForm(
       ctx,
       { kind: "edit", slug: "christmas" },
@@ -603,6 +608,8 @@ describe("submitTermForm", () => {
       pinned: ["linzer-cookies"],
     });
     expect((await readTerm("christmas")).parent).toBeUndefined();
+    /* A person's edit: no longer only what the tag write made. */
+    expect(await readTerm("christmas")).not.toHaveProperty("auto");
   });
 
   /* 35p: the edit page's rename / merge / delete section, server half. */

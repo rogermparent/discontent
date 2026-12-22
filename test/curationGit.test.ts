@@ -36,7 +36,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import simpleGit, { type SimpleGit } from "simple-git";
+import { simpleGit, type SimpleGit } from "simple-git";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
@@ -710,7 +710,7 @@ async function piPair() {
     await pi.commit(message);
     await pi.push();
   }
-  return { clone, pi, piWrite };
+  return { remote, clone, pi, piWrite };
 }
 
 describe("gitFetch / gitPull", () => {
@@ -1117,6 +1117,55 @@ describe("on a mirror (EDITOR_ROLE=mirror)", () => {
     await expect(gitPull(ctx)).rejects.toMatchObject({ code: "forbidden" });
     expect(await head()).toBe(before);
   });
+
+  /*
+   * The Pi's container sets `GIT_SSH_COMMAND` (deploy/pi/run.sh) so its
+   * fetch logs in as the Pi's user; simple-git 4 strips an inherited
+   * `GIT_*` unless allowed (wave 2d). A fake ssh stands in: it refuses
+   * OpenSSH's `-G` probe (git then calls it host, command), records the
+   * call and runs the command locally.
+   */
+  it("fetches and fast-forwards over the GIT_SSH_COMMAND it was started with", async () => {
+    const { remote, piWrite } = await piPair();
+    await piWrite(
+      "recipes/data/gimlet/recipe.json",
+      { name: "Gimlet", date: 1_790_000_000_000 },
+      "Add Gimlet",
+    );
+    const sshDir = await scratchDir("fake-ssh-");
+    const log = join(sshDir, "ssh.log");
+    const fakeSsh = join(sshDir, "fake-ssh.sh");
+    await writeFile(
+      fakeSsh,
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "-G" ]; then exit 1; fi',
+        `printf '%s\\n' "$*" >> '${log}'`,
+        'exec sh -c "$2"',
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    await git.remote(["set-url", "uraninite", `fakehost:${remote}`]);
+    const previousSsh = process.env.GIT_SSH_COMMAND;
+    process.env.GIT_SSH_COMMAND = fakeSsh;
+    process.env.EDITOR_ROLE = "mirror";
+    try {
+      expect(await gitFetch(ctx)).toMatchObject({ behind: 1 });
+      expect(await gitPull(ctx)).toMatchObject({
+        fastForward: true,
+        newCommits: 1,
+      });
+    } finally {
+      if (previousSsh === undefined) delete process.env.GIT_SSH_COMMAND;
+      else process.env.GIT_SSH_COMMAND = previousSsh;
+    }
+    const calls = (await readFile(log, "utf8")).split("\n").filter(Boolean);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(
+      calls.every((call) => call === `fakehost git-upload-pack '${remote}'`),
+    ).toBe(true);
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -1387,8 +1436,9 @@ describe("batched term writes (F34)", () => {
     const commits = await commitsSince(before);
     expect(commits).toHaveLength(1);
     expect(commits[0].message).toBe("Assign term: plans (+2 groups)");
+    /* Slug refs: the term's record, made in the same commit. */
     expect([...commits[0].files].sort()).toEqual(
-      ["week-one", "week-two"].map(groupFile),
+      [...["week-one", "week-two"].map(groupFile), termFile("plans")].sort(),
     );
   });
 
@@ -1529,7 +1579,10 @@ describe("batched term writes (F34)", () => {
     expect(commits[0].message).toBe(
       "Assign term: cookies (+1 recipe) (partial)",
     );
-    expect(commits[0].files).toEqual([recipeFile("gingerbread")]);
+    /* Slug refs: the record the assign made first is in the partial too. */
+    expect([...commits[0].files].sort()).toEqual(
+      [recipeFile("gingerbread"), termFile("cookies")].sort(),
+    );
     expect(await clean()).toBe(true);
     expect((await readRecipeFile("gingerbread")).tags).toEqual(["cookies"]);
     expect((await readRecipeFile("shortbread")).tags).toBeUndefined();

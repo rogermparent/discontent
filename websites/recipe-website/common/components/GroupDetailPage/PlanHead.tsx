@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
+import { TagName } from "../../context/TagLabelsContext";
 import {
   CalendarDays,
   ClipboardList,
@@ -304,7 +305,9 @@ export function PlanHead({
             >
               {data.tags.map((tag) => (
                 <Badge key={tag} asChild variant="secondary">
-                  <Link href={tagSearchHref(tag)}>{tag}</Link>
+                  <Link href={tagSearchHref(tag)}>
+                    <TagName tag={tag} />
+                  </Link>
                 </Badge>
               ))}
             </div>

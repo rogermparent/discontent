@@ -46,6 +46,14 @@ What the code had, going in:
 | D7  | **A hand-written service worker** (`public/sw.js`), not Serwist: the caching scope is narrow and should be easy to audit.                                                                                                                                                                                                                                             |
 | D8  | **Sign-out with unsynced changes** warns and waits until they have synced; signing out clears the caches.                                                                                                                                                                                                                                                             |
 
+### Roger's rulings, 2026-12-16 (first written in PR #42)
+
+PR #42 (`claude/shopping-offline`, `82bc3bc8`, closed unmerged) carried three rulings. Two are built on main in 69x (`agent-epic-69.md`):
+
+- **Dd-R2, dark by default:** the settings' default colour mode is Dark. So the manifest's colours, the splash, the status bar and the offline page are dark, and a saved Light choice still wins. Built in 69x (`editor/src/pwa/editorTheme.ts`).
+- **Db-R3, updates reach the installed app** without a reinstall: built in 64b (69b). 69x adds its last piece, the visible build stamp in Settings.
+- **Dd-R1, the newer change wins**, over D3's "last to reach the server wins": not built. Roger OK'd d04 (last to reach wins) on the 69 confirm page, and Dd-R1 is being asked separately. #42's branch is the reference build if he switches.
+
 ## Roadmap
 
 | Phase | Branch                       | Status | What                                                                                                                                                                                                                                                                                                                                                |
@@ -115,11 +123,30 @@ origin and can never have a service worker.
   **Install app**. If the menu only offers "Add to home screen" / "Create
   shortcut", Chrome has not read the manifest. Once installed, later manifest
   changes update the app by themselves.
-- **The reader's own Light/Dark toggle is not followed by the status bar:**
-  the `theme-color` meta is server-rendered by media query. A follow-up could
-  rewrite the meta from `ThemeToggle`.
+- **The status bar follows the reader's own Light/Dark toggle only after
+  hydration** (since 69x: `ThemeColorSync`, as the export's 67b). The
+  server renders the `theme-color` meta from the theme, by media query or as
+  one forced colour, and the page sets it to the mode it shows once React
+  runs. Before 69x it never followed the toggle.
 - **The manifest has one `theme_color`:** a theme that follows the system
-  uses the light colours there; the meta tags carry both modes.
+  uses the dark colours there (69x, Dd-R2; the light ones before); the
+  meta tags carry both modes.
+- **Android updates the manifest on its own schedule** (from PR #42). An
+  installed app on Android is a WebAPK. Pages, JS and CSS come through the
+  service worker, with no reinstall. The **manifest** is different: Chrome
+  re-checks it about once a day, when the app is launched. It mints a new
+  WebAPK only if one of these fields changed: `name`, `short_name`, the
+  icons, `theme_color`, `background_color`, `display`, `orientation`,
+  `scope`, `start_url`, `shortcuts` or `share_target`. Chrome asks before
+  it applies a new name or icon. So a new **splash** (`background_color`)
+  or **title-bar colour** (`theme_color`), such as 69x's dark default, can
+  arrive up to a day after the deploy. While a page is open, the status
+  bar follows the page's `theme-color` meta at once. **`id` must never
+  change:** a new `id` would make a different app.
+- **The Shopping shortcut's cart is lucide 1.94's** (moved from 0.563's on
+  Roger's pick, 2026-12-20; `SHORTCUT_GLYPHS` in `generate-pwa-icons.ts`, only
+  the two `shortcut-shopping-*96.png` files changed). Installed apps pick up
+  the new icon up to a day late: see the WebAPK trap above.
 - **Fixed overlays don't pad the sides:** `FocusView` (`fixed inset-0`) and
   the timers' card take the side insets from nowhere; only a phone held
   sideways with a cutout shows it.
@@ -708,6 +735,16 @@ keeps run newest first, so the newest saved are the ones kept.
   reach the outbox's sender by import; only `shoppingOutboxSync.ts` (and
   `sw-shopping.js`) name the URL.
 
+**Journalled first (69x, from PR #42).** Each change the person makes also
+goes to `localStorage` synchronously, under a key of its own
+(`recipe-shopping-journal:<name>`), before IndexedDB has it. The key is
+removed once IndexedDB has the change, and what a page that went away left
+is replayed at the next load. While IndexedDB works, a change goes into the
+outbox at most once: its name is recorded in `meta.journalApplied` in the
+same transaction. Each entry names its owner, so another account's entries
+are dropped and never sent, and signing out clears the journal. See
+`agent-epic-69.md`, "69x".
+
 **Traps.**
 
 - **`navigator.onLine` lies on mobile data** for a LAN-only editor: it is
@@ -839,7 +876,8 @@ mailto:<you> --env-file <file> [--replace]` makes a pair with `web-push`
   still waiting sends "N waiting on you" (N: everything waiting, as the
   badge counts) → `/curator`, tag `curator-waiting` so a new one replaces
   the last. To every device with Curator on.
-- **Sending** (`controller/push/send.ts`): `web-push` 3.6.7 with the VAPID
+- **Sending** (`controller/push/send.ts`): `web-push` (3.6.7; 4.0.0 since
+  wave 2c) with the VAPID
   details, a TTL per kind (timers 10 minutes, alerts a day), `urgency: high`
   for timers, a 15 s timeout. Never throws; a failure is warned once per
   kind (status and host only) until that kind goes through again.
@@ -906,6 +944,19 @@ mailto:<you> --env-file <file> [--replace]` makes a pair with `web-push`
   env); queued `/curator` imports run in the editor and do.
 - `web-push` stays 3.x: 4.0 is ESM-only, untyped and a month old; it is in
   `serverExternalPackages` so Next leaves it to Node.
+  - **Since wave 2c (2026-12-19): 4.0.0, pinned exactly.** Its source differs from 3.6.7 in
+    module syntax (named exports, no default), `new URL` for `url.parse`,
+    `WebPushError` as a class (same `statusCode`, `headers`, `body`,
+    `endpoint`) and `https-proxy-agent` 9 loaded eagerly; the payload
+    encryption, TTL, urgency, timeout and the `instanceof https.Agent`
+    check on `agent` are unchanged. `@types/web-push` (3.x) is gone; the
+    editor's own `types/web-push.d.ts` covers `sendNotification`,
+    `RequestOptions` and `generateVAPIDKeys` only. Still in
+    `serverExternalPackages`. `test/webPushPackage.test.ts` runs it
+    unmocked against a local server: an aes128gcm payload the device's keys
+    decrypt, the VAPID header, TTL and Urgency, a 410/404's error shape, and
+    `pushAgent()` refusing a name that resolves to loopback (`EPUSHREFUSED`,
+    its DNS step's own code).
 
 **Roger to confirm.**
 

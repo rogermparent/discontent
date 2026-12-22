@@ -176,6 +176,13 @@ describe("the bridge over a temp content directory", () => {
     ]);
   });
 
+  const LOOP_HIDDEN = [
+    "recipe_create",
+    "recipe_update",
+    "group_create",
+    "group_update",
+  ];
+
   it("describes each tool exactly as the MCP server lists it", async () => {
     const server = createRecipeServer(backend);
     const [clientTransport, serverTransport] =
@@ -199,6 +206,14 @@ describe("the bridge over a temp content directory", () => {
           string,
           unknown
         >;
+        /* Less what the loop never sees (former slugs: a person decides
+         * whether a slug's old links move). */
+        if (LOOP_HIDDEN.includes(agentTool.name)) {
+          const properties = schema.properties as Record<string, unknown>;
+          expect(properties, agentTool.name).toHaveProperty("reuseFormerSlug");
+          const { reuseFormerSlug: _hidden, ...rest } = properties;
+          schema.properties = rest;
+        }
         expect(agentTool.inputSchema, agentTool.name).toEqual(schema);
         /* What Anthropic's `input_schema` and Ollama's `parameters` need. */
         expect(agentTool.inputSchema.type).toBe("object");

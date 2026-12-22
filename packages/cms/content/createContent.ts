@@ -11,10 +11,15 @@ import {
   processUploadChanges,
   writeContentToFilesystem,
 } from "./filesystem";
-import { syncPaginationIndexes } from "../pagination/syncContentItem";
+import { syncPaginationItems } from "../pagination/syncContentItems";
+import type { SyncPaginationItem } from "../pagination/types";
+import { withFormerSlugs } from "./formerSlugs";
+import { claimSlug, releaseFormerSlug } from "./formerSlugWrite";
 import { createReferenceResolver, resolveReferences } from "./references";
+import { runAlongside, undoAlongside } from "./alongside";
 import { updateDependents } from "./updateDependents";
 import type {
+  AnyContentTypeConfig,
   ContentTypeConfig,
   ContentWriteResult,
   CreateContentOptions,
@@ -98,7 +103,6 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
   const {
     config,
     slug,
-    data,
     contentDirectory: providedContentDirectory,
     author,
     commitMessage,
@@ -124,6 +128,40 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
     }
   }
 
+  /*
+   * 0a. Another item's former slug is refused unless the write reuses it
+   *     (`formerSlugs.ts`); a reuse takes it off that item below, in this
+   *     commit. Checked before anything is written.
+   */
+  const releaseFrom = await claimSlug(config as AnyContentTypeConfig, slug, {
+    reuse: options.reuseFormerSlug,
+    contentDirectory,
+  });
+
+  /*
+   * 0b. Records this write implies (slug refs), before the item: fatal, and
+   *     taken back should anything after fail, so a failed write leaves
+   *     neither. They join this write's commit.
+   */
+  const alongside = await runAlongside(
+    options.alongside,
+    contentDirectory,
+    options.data,
+  );
+  /* A new item has no history of its own: a copy or an import of an old
+   * one never inherits its former slugs. */
+  const data = config.formerSlugs
+    ? withFormerSlugs(alongside?.data ?? options.data, undefined)
+    : (alongside?.data ?? options.data);
+  touchedPaths.push(...(alongside?.paths ?? []));
+  try {
+    return await writeItem();
+  } catch (error) {
+    await undoAlongside(alongside, `${config.contentType}/${slug}`);
+    throw error;
+  }
+
+  async function writeItem(): Promise<ContentWriteResult> {
   // 1. Process uploads
   if (uploads) {
     const resolvedUploads: Record<string, FileUploadData | undefined> = {};
@@ -165,12 +203,26 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
   );
   await writeToIndex(db, indexKey, indexValue);
 
-  // 4. Update pagination indexes
-  const { pagination, aggregates } = await syncPaginationIndexes({
+  // 3b. A reused former slug comes off the item that held it.
+  const released = releaseFrom
+    ? await releaseFormerSlug(
+        config as AnyContentTypeConfig,
+        releaseFrom,
+        slug,
+        contentDirectory,
+        resolver,
+      )
+    : undefined;
+  if (released) touchedPaths.push(released.path);
+
+  // 4. Update pagination indexes (and the released item's, in one pass)
+  const { pagination, aggregates } = await syncPaginationItems({
     config,
     contentDirectory,
-    id: slug,
-    entry: { key: indexKey, value: indexValue },
+    items: [
+      { id: slug, entry: { key: indexKey, value: indexValue } },
+      ...(released ? [released.item as SyncPaginationItem<TIndexValue, TKey>] : []),
+    ],
   });
 
   /*
@@ -194,12 +246,18 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
   // 6. Commit to git — unless the caller is batching (`commit: false`),
   //    in which case the paths go back to it instead.
   if (!commit) {
-    return { pagination, aggregates, dependents, touchedPaths };
+    return {
+      pagination,
+      aggregates,
+      dependents,
+      touchedPaths,
+    };
   }
   const message = commitMessage || `Add new ${config.contentType}: ${slug}`;
   await commitContentChanges(message, author, touchedPaths, contentDirectory);
 
   return { pagination, aggregates, dependents };
+  }
 }
 
 export default createContent;

@@ -50,6 +50,7 @@ import { reviseCommand } from "./commands/revise";
 import { scalingCheckCommand } from "./commands/scalingCheck";
 import { scalingApplyCommand } from "./commands/scalingApply";
 import { retagCommand } from "./commands/retag";
+import { migrateSlugsCommand } from "./commands/migrateSlugs";
 import { gitCommands } from "./commands/git";
 import { groupCommands } from "./commands/group";
 import { holidaysCommand } from "./commands/holidays";
@@ -118,6 +119,8 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   "scaling-apply": scalingApplyCommand,
   /* A recipe's code-read tags read again, as a diff (65b). */
   retag: retagCommand,
+  /* Stored tags as term slugs, a record for every tag in use (slug refs). */
+  "migrate-slugs": migrateSlugsCommand,
   /* The recipes existing recipes' pages link to (50e). */
   linked: linkedCommand,
   image: imageCommand,
@@ -225,8 +228,9 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   jobs log <id> [--follow] [--from <byte>]
   jobs cancel <id>
   jobs retry <id> [--fresh]
-  create (--file recipe.json | --stdin) [--overwrite] [--dry-run]
-  update <slug> (--file patch.json | --stdin) [--dry-run]
+  create (--file recipe.json | --stdin) [--overwrite] [--reuse-former-slug]
+         [--dry-run]
+  update <slug> (--file patch.json | --stdin) [--reuse-former-slug] [--dry-run]
   fill <slug> [--no-estimate] [--uses | --no-uses] [--all-uses]
        [--model auto|local|claude] [--out patch.json] [--verbose]
   fill <slug> --groups [--dry-run] [--yes] [--model auto|local|claude]
@@ -237,6 +241,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   scaling-check [--slug s …]
   scaling-apply <corrections.json> [--apply] [--slug s …]
   retag <slug…> | --all [--only vegetarian,quick,…] [--apply [--remove]]
+  migrate-slugs [--apply (--notify | --editor-stopped)]
   grams <slug> [--paste file] [--model] [--with auto|local|claude] [--dry-run]
   nutrition <slug> [--model] [--with auto|local|claude]
   nutrition-backfill [--apply] [--limit N] [--resume] [--seed S]
@@ -252,9 +257,10 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   delete <slug> [--yes]
   group create --name N [--kind meal-plan] [--description D] [--slug s]
                [--date d] (--file items.json | --item slug[:label][@scale] …
-               [--group-item slug[:label] …]) [--force]
+               [--group-item slug[:label] …]) [--force] [--reuse-former-slug]
   group update <group> [--name N] [--description D] [--kind K] [--date d]
                [--slug s] [--image-url U | --clear-image] | (--file patch.json | --stdin)
+               [--reuse-former-slug]
   group add <group> (<recipe> | --group <group>) [--label L] [--note N]
             [--scale 2] [--force]
   group remove <group> (<recipe> | --group <group>)

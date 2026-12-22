@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { recipeMovedOrNotFound } from "../../formerSlugRedirect";
 import { recipeItems } from "recipe-website-common/controller/data/readRecipeItem";
 import { RecipeView } from "recipe-website-common/components/View";
 import { deleteRecipe } from "../../../../../controller/actions";
@@ -38,12 +38,17 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
   const recipe = await recipeItems.read(slug);
-  if (!recipe) notFound();
+  /* A renamed recipe's old slug answers with a permanent redirect. */
+  if (!recipe) {
+    return recipeMovedOrNotFound(slug, { search: await searchParams });
+  }
   return { title: recipe?.name || slug };
 }
 
@@ -56,7 +61,9 @@ export default async function RecipePage({
 }) {
   const { slug } = await params;
   const recipe = await recipeItems.read(slug);
-  if (!recipe) notFound();
+  if (!recipe) {
+    return recipeMovedOrNotFound(slug, { search: await searchParams });
+  }
   const { date } = recipe;
   /* 52b: the edit form's rename lands here with what it rewrote. */
   const renameNotice = parseRenameNotice(await searchParams);

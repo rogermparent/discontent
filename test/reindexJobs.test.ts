@@ -39,7 +39,7 @@ vi.mock("@discontent/cms/content/rebuildIndex", async (importOriginal) => {
     }) as typeof actual.rebuildIndex,
   };
 });
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 
 import type { AnyContentTypeConfig } from "@discontent/cms/content/types";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
@@ -138,7 +138,7 @@ describe("computeIndexVersion (39-D1)", () => {
    * spec change that moved it is the one you meant.
    */
   it("pins this site's version", () => {
-    expect(base).toMatchInlineSnapshot(`"5c2fcd4101c80966"`);
+    expect(base).toMatchInlineSnapshot(`"0b57410af406977b"`);
   });
 
   /*

@@ -539,8 +539,10 @@ test.describe("JSON write API", () => {
       page.getByRole("heading", { name: "API fortnight" }),
     ).toBeVisible();
     await expect(page.getByTestId("group-item")).toHaveCount(1);
-    /* The old URL is a page that now 404s — which only `previousSlug` expires. */
-    expect((await request.get("/group/api-week")).status()).toBe(404);
+    /* The old URL redirects permanently (the group's `formerSlugs`). */
+    const old = await request.get("/group/api-week", { maxRedirects: 0 });
+    expect(old.status()).toBe(308);
+    expect(old.headers()["location"]).toMatch(/\/group\/api-fortnight$/);
   });
 
   test("a delete 404s the recipe page and leaves the group's row dangling", async ({
@@ -722,8 +724,9 @@ test.describe("JSON write API", () => {
       page.getByRole("heading", { name: "Pressed Bread", exact: true }),
     ).toBeVisible();
     await page.goto("/search?q=tag%3Aflatbread");
+    /* Slug refs: "bread" has a record too, so the results are banded. */
     await expect(
-      page.getByTestId("recipe-list").getByText("API Naan"),
+      page.getByRole("heading", { name: "API Naan", level: 3 }),
     ).toBeVisible({ timeout: 20_000 });
 
     /* Carried, so a bare delete is a conflict; `?unassign=1` gets past it. */
@@ -746,9 +749,12 @@ test.describe("JSON write API", () => {
       recipes: ["api-naan"],
     });
 
+    /* Slug refs: what is left is the record API Naan's "bread" made. */
     const listed = await request.get("/api/taxonomies/tag?records=1");
     expect(listed.status()).toBe(200);
-    expect((await listed.json()).total).toBe(0);
+    const left = await listed.json();
+    expect(left.total).toBe(1);
+    expect(JSON.stringify(left)).toContain('"bread"');
   });
 
   test("revalidate and reindex are gated, and answer 200 with a token", async ({
@@ -1479,9 +1485,11 @@ test.describe("JSON write API", () => {
       });
       const [commit] = (await log.json()).commits;
       expect(commit.message).toBe("Assign term: batch-bread (+2 recipes)");
+      /* Slug refs: the new term's record lands in the same commit. */
       expect([...commit.files].sort()).toEqual([
         "recipes/data/batch-naan/recipe.json",
         "recipes/data/batch-pita/recipe.json",
+        "taxonomies/tag/data/batch-bread/term.json",
       ]);
       const status = await request.get("/api/git/status", { headers: auth() });
       expect((await status.json()).dirty).toBe(false);

@@ -22,5 +22,12 @@ export type ContentFormState<
   errors?: TErrors;
   message: string;
   slugConflict?: string;
+  /**
+   * Set with `slugConflict` when the slug is not another item's but one an
+   * item was renamed away from: that item's current slug. The form's
+   * Overwrite then only takes the slug (`reuseFormerSlug`); nothing is
+   * deleted.
+   */
+  formerSlugOf?: string;
   formData?: TFormData;
 };

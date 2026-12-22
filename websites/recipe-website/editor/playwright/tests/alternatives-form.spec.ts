@@ -145,7 +145,7 @@ async function save(page: Page, slug: string) {
 const setBlock = (page: Page, label: string) =>
   page.getByRole("listitem", { name: `Choice “${label}”`, exact: true });
 const picker = (page: Page, name: string) =>
-  page.getByRole("group", { name, exact: true });
+  page.getByRole("radiogroup", { name, exact: true });
 
 test.describe("Alternatives in the edit form (45e2)", () => {
   test.beforeEach(async ({ resetData, request, createApiToken }) => {

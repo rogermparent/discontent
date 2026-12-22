@@ -175,7 +175,8 @@ describe("tagFieldOptions", () => {
   it("offers the text as a new tag when no term spells it", () => {
     const options = tagFieldOptions(picker, "  Soup  Night ", []);
     expect(options.matches).toEqual([]);
-    expect(options.newTag).toBe("soup night");
+    /* Slug refs: kept as typed — it labels the new term on save. */
+    expect(options.newTag).toBe("Soup Night");
   });
 
   it("offers matches and the new tag together for a partial spelling", () => {
@@ -257,8 +258,12 @@ describe("adding and removing (D4: the stored shape never changes)", () => {
     expect(implied.get("dessert")).toEqual(["cookies"]);
   });
 
-  it("adds a new tag normalized, and never twice", () => {
-    expect(addTag(picker.model, [], "  Soup  Night ")).toEqual(["soup night"]);
+  it("adds a new tag as typed (whitespace tidied), and never twice", () => {
+    /* Slug refs: the save stores `soup-night` and labels its term with this. */
+    expect(addTag(picker.model, [], "  Soup  Night ")).toEqual(["Soup Night"]);
+    expect(addTag(picker.model, ["soup-night"], "Soup Night")).toEqual([
+      "soup-night",
+    ]);
     expect(addTag(picker.model, ["mexican"], "Tex-Mex")).toEqual(["mexican"]);
     expect(addTag(picker.model, [], "   ")).toEqual([]);
   });

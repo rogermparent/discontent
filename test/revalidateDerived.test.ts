@@ -106,6 +106,8 @@ describe("derivedTagsOfAll", () => {
      * this expectation (T15).
      */
     expect(fired.filter((tag) => !RECIPE_ROUTE_BEFORE.includes(tag))).toEqual([
+      /* The former-slug lookup, after the recipes' taxonomy pair. */
+      "aggregate:recipes:former-slugs",
       "item:featured-recipes",
       "item:pages",
       "pagination:groups:by-date",
@@ -119,6 +121,8 @@ describe("derivedTagsOfAll", () => {
        */
       "aggregate:groups:tags",
       "aggregate:groups:by-tag",
+      /* Appended after the taxonomy's pair (the former-slug redirects). */
+      "aggregate:groups:former-slugs",
       "item:groups",
       /*
        * The `tag` vocabulary's term records (24c), appended after groups the
@@ -226,6 +230,7 @@ describe("rebuild seats", () => {
       "pagination:recipes:by-date",
       "aggregate:recipes:tags",
       "aggregate:recipes:by-tag",
+      "aggregate:recipes:former-slugs",
       "item:recipes",
       "pagination:featured-recipes:by-date",
       "item:featured-recipes",
@@ -274,6 +279,7 @@ describe("rebuild seats", () => {
       "aggregate:groups:by-group",
       "aggregate:groups:tags",
       "aggregate:groups:by-tag",
+      "aggregate:groups:former-slugs",
       "item:groups",
       "pagination:featured-recipes:by-date",
       "item:featured-recipes",

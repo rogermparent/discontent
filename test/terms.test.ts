@@ -23,6 +23,7 @@ import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import { createContent } from "@discontent/cms/content/createContent";
 
 import { groupContentConfig } from "../websites/recipe-website/common/controller/groupContentConfig";
+import { recipeContentConfig } from "../websites/recipe-website/common/controller/recipeContentConfig";
 import type {
   FeaturedRecipe,
   Group,
@@ -78,25 +79,29 @@ beforeEach(async () => {
   previousContentDirectory = process.env.CONTENT_DIRECTORY;
   process.env.CONTENT_DIRECTORY = contentDirectory;
 
-  await createRecipe(ctx, {
-    name: "Shortbread",
-    slug: "shortbread",
-    date: 1_000,
-    tags: ["cookies", "baked"],
-  });
-  await createRecipe(ctx, {
-    name: "Linzer Cookies",
-    slug: "linzer",
-    date: 2_000,
-    tags: ["Cookies"],
-  });
-  await createRecipe(ctx, {
-    name: "Chili",
-    slug: "chili",
-    date: 3_000,
-    tags: ["dinner"],
-  });
+  /*
+   * Legacy carriers, written straight through the engine as content from
+   * before slug refs is: tags with no records ("carried-only" terms), one
+   * spelled as a name. A seat's write would now give each a record.
+   */
+  await legacyRecipe("shortbread", "Shortbread", 1_000, ["cookies", "baked"]);
+  await legacyRecipe("linzer", "Linzer Cookies", 2_000, ["Cookies"]);
+  await legacyRecipe("chili", "Chili", 3_000, ["dinner"]);
 });
+
+async function legacyRecipe(
+  slug: string,
+  name: string,
+  date: number,
+  tags: string[],
+): Promise<void> {
+  await createContent({
+    config: recipeContentConfig,
+    slug,
+    data: { name, date, tags } as Recipe,
+    contentDirectory,
+  });
+}
 
 afterEach(async () => {
   await closeCachedEnvironments();
@@ -166,7 +171,7 @@ describe("createTerm / updateTerm", () => {
     expect(result).toMatchObject({
       slug: "christmas-cookies",
       url: "/tags/christmas-cookies",
-      tag: "christmas cookies",
+      tag: "christmas-cookies",
     });
     expect(result.warnings).toBeUndefined();
     expect(await readTermFile("christmas-cookies")).toEqual({
@@ -194,7 +199,7 @@ describe("createTerm / updateTerm", () => {
   });
 
   it("refuses a slug that already has a record", async () => {
-    await createTerm(ctx, { label: "Cookies" });
+    await createTerm(ctx, { label: "Cookies", description: "Baked." });
     expect(await codeOf(createTerm(ctx, { label: "cookies" }))).toMatchObject({
       code: "slug_conflict",
       slug: "cookies",
@@ -595,7 +600,7 @@ describe("assignTerm", () => {
     expect(added).toEqual({
       slug: "christmas-cookies",
       type: "recipe",
-      tag: "christmas cookies",
+      tag: "christmas-cookies",
       updated: ["shortbread", "linzer"],
       unchanged: [],
       missing: [],
@@ -605,7 +610,7 @@ describe("assignTerm", () => {
     expect(await readRecipeTags("shortbread")).toEqual([
       "cookies",
       "baked",
-      "christmas cookies",
+      "christmas-cookies",
     ]);
 
     /* 46d: an add that already carried it is reported as such, not as added. */
@@ -631,7 +636,7 @@ describe("assignTerm", () => {
       added: [],
       alreadyTagged: [],
     });
-    expect(await readRecipeTags("linzer")).toEqual(["christmas cookies"]);
+    expect(await readRecipeTags("linzer")).toEqual(["christmas-cookies"]);
   });
 
   it("tags groups with type: group, and needs no record for a bare tag", async () => {
@@ -776,10 +781,13 @@ describe("renameTerm", () => {
     expect(result).toMatchObject({
       record: false,
       recipes: ["shortbread"],
-      /* No record to keep an alias on, and a rename does not make one. */
+      /* No record to keep an alias on. */
       aliases: [],
     });
-    expect(await pathExists(termFile("oven-baked"))).toBe(false);
+    /* Slug refs: every tag in use has a record, so the rename makes one. */
+    expect(await readTermFile("oven-baked")).toMatchObject({
+      label: "oven-baked",
+    });
     expect(await readRecipeTags("shortbread")).toEqual([
       "cookies",
       "oven-baked",
@@ -795,8 +803,11 @@ describe("renameTerm", () => {
 
 describe("mergeTerm", () => {
   it("moves the record when the target has none", async () => {
+    /*
+     * Slug refs: no seat touches a `cookies` carrier first — any write to one
+     * would give `cookies` its record — so the target stays record-less.
+     */
     await createTerm(ctx, { label: "Biscuits", description: "British." });
-    await assignTerm(ctx, "biscuits", { add: ["shortbread"] });
 
     const result = await mergeTerm(ctx, "biscuits", { into: "cookies" });
     expect(result).toMatchObject({
@@ -806,8 +817,6 @@ describe("mergeTerm", () => {
       recordMoved: true,
       deleted: false,
     });
-    /* The tag is gone; the carrier already had the target, so no duplicate. */
-    expect(await readRecipeTags("shortbread")).toEqual(["cookies", "baked"]);
     expect(await readTermFile("cookies")).toMatchObject({
       label: "cookies",
       description: "British.",
@@ -999,9 +1008,9 @@ describe("the edges", () => {
     expect(GIT_TYPES.term.contentType).toBe("tag-terms");
   });
 
-  it("writes the label as the carrier string only when it slugs back", () => {
+  it("writes the slug as the carrier string, always (slug refs)", () => {
     expect(carrierTag("christmas-cookies", "Christmas  Cookies")).toBe(
-      "christmas cookies",
+      "christmas-cookies",
     );
     expect(carrierTag("linzer", "Linzer Biscuits")).toBe("linzer");
     expect(carrierTag("linzer")).toBe("linzer");
@@ -1226,12 +1235,15 @@ describe("term aliases (32i)", () => {
       (await mergeTerm(ctx, "baked", { into: "cookies" })).aliases,
     ).toEqual(["biscuits", "baked"]);
 
-    /* A bare tag into a bare tag: nowhere to keep it. */
+    /*
+     * Slug refs: an assign gives each tag its record, so two once-bare tags
+     * merge as records do — the target keeps the merged-away slug.
+     */
     await assignTerm(ctx, "supper", { add: ["shortbread"] });
     await assignTerm(ctx, "evening", { add: ["shortbread"] });
-    const none = await mergeTerm(ctx, "supper", { into: "evening" });
-    expect(none.aliases).toEqual([]);
-    expect(await pathExists(termFile("evening"))).toBe(false);
+    const folded = await mergeTerm(ctx, "supper", { into: "evening" });
+    expect(folded.aliases).toEqual(["supper"]);
+    expect((await readTermFile("evening")).aliases).toEqual(["supper"]);
   });
 
   it("an alias may not be spelled like another term's label, nor a label like an alias (review)", async () => {

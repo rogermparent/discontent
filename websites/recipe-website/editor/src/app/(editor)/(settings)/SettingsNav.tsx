@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { EditorRole } from "recipe-website-common/config/role";
+import { BUILD_STAMP } from "@/pwa/build";
 
 interface NavItem {
   name: string;
@@ -154,6 +155,14 @@ export function SettingsNav({
         {role === "mirror"
           ? `Mirror of ${workstationName ?? "the workstation"}`
           : "Workstation"}
+      </p>
+      {/* 69x (from PR #42, Db-R3): which build this is — what an installed
+          app updated to. Hidden in screenshots (`support/screenshot.css`). */}
+      <p
+        className="-mt-3 mb-4 px-3 font-mono text-xs text-muted-foreground"
+        data-testid="build-stamp"
+      >
+        Build {BUILD_STAMP}
       </p>
       <nav className="flex-1 space-y-6 px-2">
         {groups.map((group) => (

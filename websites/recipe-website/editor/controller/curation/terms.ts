@@ -38,11 +38,10 @@
  * `"christmas cookies"` and `"Christmas-Cookies"` are the same term here
  * exactly as they are on `/tags`.
  *
- * **What string a carrier gets** (`carrierTag`): the record's label,
- * normalised, when that label slugs back to the term's slug — so the fold's
- * label and the record's agree — and the slug itself otherwise. A term with no
- * record uses the folds' label, and a term nobody has used yet, the string the
- * caller typed.
+ * **What string a carrier gets** (`carrierTag`): the term's slug, always
+ * (slug refs: tags are stored as slugs, labels come from term records). A
+ * seat that puts a term with no record on carriers creates the record first
+ * (`ensureRecord`), labelled from the folds' label or the name typed.
  *
  * **Node-safe reads only** (T5/D8): data files, the content indexes and the
  * aggregates read straight from LMDB, never a cached read. The hierarchy
@@ -72,6 +71,8 @@ import { groupContentConfig } from "recipe-website-common/controller/groupConten
 import { groupTagTaxonomy } from "recipe-website-common/controller/groupTagTaxonomy";
 import { fold } from "recipe-website-common/components/SearchForm/queryLanguage";
 import { normalizeTag } from "recipe-website-common/controller/normalizeTags";
+import { newTermLabel } from "recipe-website-common/controller/tagRefs";
+import { createTermRecords } from "../tagWrite";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { recipeTagTaxonomy } from "recipe-website-common/controller/recipeTagTaxonomy";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
@@ -469,18 +470,42 @@ async function readTermRows(ctx: CurationContext): Promise<TermIndexRow[]> {
 /* --- the carrier string ---------------------------------------------------- */
 
 /**
- * What a carrier's `tags` gains when this term is assigned to it.
- *
- * The label, normalised, when it slugs back to the term — so the folds learn
- * the vocabulary's own spelling — and the slug otherwise, because a carrier
- * string that slugged anywhere else would be a *different* term.
+ * What a carrier's `tags` gains when this term is assigned to it: the slug,
+ * always (slug refs — tags are stored as slugs; the record's label is what a
+ * reader sees). `label` is kept in the signature for the callers that pass
+ * one; it no longer changes the string.
  */
-export function carrierTag(slug: string, label?: string): string {
-  if (label) {
-    const normalized = normalizeTag(label);
-    if (normalized && tagSlug(normalized) === slug) return normalized;
-  }
+export function carrierTag(slug: string, _label?: string): string {
+  void _label;
   return slug;
+}
+
+/**
+ * Slug refs: every tag in use has a record. A seat about to put `slug` on
+ * carriers creates its record first, inside the batch, labelled from `name`
+ * (`newTermLabel`: as written) — so the carrier
+ * writes find it and create nothing of their own.
+ */
+async function ensureRecord(
+  ctx: CurationContext,
+  slug: string,
+  name: string,
+): Promise<void> {
+  const { paths } = await createTermRecords(
+    ctx.contentDirectory,
+    [{ slug, label: newTermLabel(name) }],
+    {
+      ...(ctx.author ? { author: ctx.author } : {}),
+      onCreated: (created, result) =>
+        ctx.onWrite?.({
+          contentType: tagTermContentConfig.contentType,
+          kind: "create",
+          result,
+          slug: created,
+        }),
+    },
+  );
+  ctx.batch?.paths.push(...paths);
 }
 
 /**
@@ -1148,7 +1173,37 @@ export async function createTerm(
     slug,
     ctx.contentDirectory,
   );
-  if (await exists(directory)) throw new SlugConflictError(slug);
+  if (await exists(directory)) {
+    /*
+     * Slug refs: a tag write made this record (`auto`) when the tag was
+     * first used. Creating the term then fills that record in — as
+     * `term_update` would, which clears `auto` — rather than refusing it, so
+     * "create the term, then assign it" still works for a tag in use. The
+     * alias checks a create makes come first.
+     */
+    const existing = await readTerm(ctx, slug);
+    if (existing?.auto === true) {
+      await assertNotAlias(ctx, slug, "slug");
+      await assertLabelNotAlias(ctx, input.label, slug);
+      return updateTerm(
+        ctx,
+        slug,
+        {
+          label: input.label,
+          ...(input.description ? { description: input.description } : {}),
+          ...(input.parent ? { parent: input.parent } : {}),
+          ...(input.pinned?.length ? { pinned: input.pinned } : {}),
+          ...(input.aliases?.length ? { aliases: input.aliases } : {}),
+          ...(input.imageImportUrl
+            ? { imageImportUrl: input.imageImportUrl }
+            : {}),
+          ...(input.date !== undefined ? { date: input.date } : {}),
+        },
+        uploaded ? { imageFile: uploaded } : {},
+      );
+    }
+    throw new SlugConflictError(slug);
+  }
   await assertNotAlias(ctx, slug, "slug");
   await assertLabelNotAlias(ctx, input.label, slug);
 
@@ -1215,6 +1270,8 @@ export async function createTerm(
   };
 }
 
+/** A record with nothing but a label and a date: what a tag write makes. */
+
 /**
  * Label, description, picture, parent, pinned, date — everything about a
  * record except its slug, which is `renameTerm`'s (it rewrites carriers too).
@@ -1231,6 +1288,8 @@ export async function updateTerm(
   const current = await requireTerm(ctx, slug);
 
   const data: TagTerm = { ...current };
+  /* A person's edit: the record is no longer only what a tag write made. */
+  delete data.auto;
   if (patch.label !== undefined) {
     if (labelSpelling(patch.label) !== labelSpelling(current.label)) {
       await assertLabelNotAlias(ctx, patch.label, slug);
@@ -1399,6 +1458,13 @@ export async function assignTerm(
       [removed, type, "-"],
     ]);
   await withBatchCommit(ctx, message, async (batchCtx) => {
+    if (!record && adds.length > 0) {
+      await ensureRecord(
+        batchCtx,
+        slug,
+        vocabulary.bySlug.get(slug)?.label ?? rawSlug,
+      );
+    }
     for (const carrier of adds) {
       const outcome = await retagCarrier(batchCtx, type, carrier, (tags) =>
         carries(tags, slug) ? [...tags] : [...tags, tag],
@@ -1531,6 +1597,8 @@ export async function renameTerm(
         data,
         commitMessage: `Rename term: ${slug} → ${to}`,
       });
+    } else {
+      await ensureRecord(batchCtx, to, label);
     }
     await retagAll(
       batchCtx,
@@ -1659,12 +1727,52 @@ async function mergeTermWrites(
   },
 ): Promise<void> {
   const { from, into, tag } = result;
-  await retagAll(
-    ctx,
-    fromCarriers,
-    (tags) => retag(tags, new Set([from]), tag),
+  const retagCarriers = () =>
+    retagAll(
+      ctx,
+      fromCarriers,
+      (tags) => retag(tags, new Set([from]), tag),
+      result,
+    );
+  /*
+   * Slug refs: the carriers' writes must find `into`'s record, or they
+   * would create one of their own. With no record anywhere, one is made
+   * first; with only `from`'s, it moves to `into` first (below) and the
+   * carriers follow it.
+   */
+  if (!intoRecord && fromRecord) {
+    await mergeTermRecords(ctx, {
+      result,
+      fromRecord,
+      intoRecord,
+      intoLabel,
+    });
+    await retagCarriers();
+    return;
+  }
+  if (!intoRecord && !fromRecord) {
+    await ensureRecord(ctx, into, intoLabel ?? into);
+  }
+  await retagCarriers();
+  await mergeTermRecords(ctx, { result, fromRecord, intoRecord, intoLabel });
+}
+
+/** `mergeTermWrites`' record half: aliases, the record move or merge, features. */
+async function mergeTermRecords(
+  ctx: CurationContext,
+  {
     result,
-  );
+    fromRecord,
+    intoRecord,
+    intoLabel,
+  }: {
+    result: TermMergeResult;
+    fromRecord: TagTerm | null;
+    intoRecord: TagTerm | null;
+    intoLabel: string | undefined;
+  },
+): Promise<void> {
+  const { from, into } = result;
   /*
    * `from` lives on as an alias of `into` (32i, D5), with `from`'s own
    * aliases: `tag:<from>` and `/tags/<from>` keep reaching the term. Written
@@ -1683,8 +1791,9 @@ async function mergeTermWrites(
   );
 
   if (!fromRecord) {
-    if (!intoRecord) return;
-    const freshInto = await requireTerm(ctx, into);
+    /* Read again: with no record on either side, the merge made one. */
+    const freshInto = await readTerm(ctx, into);
+    if (!freshInto) return;
     if (!sameTags(aliases, freshInto.aliases ?? [])) {
       await writeTermRecord(ctx, {
         currentSlug: into,
@@ -1702,7 +1811,11 @@ async function mergeTermWrites(
       currentSlug: from,
       slug: into,
       current: fromRecord,
-      data: { ...fromRecord, label: intoLabel ?? fromRecord.label, aliases },
+      data: {
+        ...fromRecord,
+        label: intoLabel ? newTermLabel(intoLabel) : fromRecord.label,
+        aliases,
+      },
       commitMessage: `Merge term: ${from} → ${into}`,
     });
     result.recordMoved = true;

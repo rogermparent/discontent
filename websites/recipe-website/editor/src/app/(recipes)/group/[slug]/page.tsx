@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { groupMovedOrNotFound } from "../../formerSlugRedirect";
 import { getGroupBySlug } from "recipe-website-common/controller/data/readGroups";
 import { resolveGroupItems } from "recipe-website-common/controller/data/resolveGroupItems";
 import GroupDetailPage from "recipe-website-common/components/GroupDetailPage";
@@ -39,8 +39,10 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
   try {
@@ -48,7 +50,8 @@ export async function generateMetadata({
     return { title: group.name || slug };
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
-      notFound();
+      /* A renamed group's old slug answers with a permanent redirect. */
+      return groupMovedOrNotFound(slug, { search: await searchParams });
     }
     throw e;
   }
@@ -126,7 +129,7 @@ export default async function GroupPage({
     group = await getGroupBySlug({ slug });
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
-      notFound();
+      return groupMovedOrNotFound(slug, { search: await searchParams });
     }
     throw e;
   }

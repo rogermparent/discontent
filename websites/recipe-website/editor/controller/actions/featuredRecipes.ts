@@ -4,7 +4,10 @@ import { lockedRebuild } from "../lockedRebuild";
 import { rebuildIndex } from "@discontent/cms/content/rebuildIndex";
 import { revalidateDerivedState } from "@discontent/cms/content/next/revalidateDerived";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
-import slugify from "@sindresorhus/slugify";
+import {
+  keepOrProposeSlug,
+  proposeSlug,
+} from "@discontent/cms/util/proposeSlug";
 import createDefaultFeaturedRecipeSlug from "recipe-website-common/controller/createFeaturedRecipeSlug";
 import { featuredRecipeContentConfig } from "recipe-website-common/controller/featuredRecipeContentConfig";
 import type { FeaturedRecipeFormState } from "recipe-website-common/controller/featuredRecipeFormState";
@@ -78,14 +81,14 @@ const featuredRecipeEditorConfig: EditorContentConfig<
 
   async buildCreateData(parsed) {
     const date: number = parsed.date || Date.now();
-    const slug = slugify(
+    const slug = proposeSlug(
       parsed.slug || createDefaultFeaturedRecipeSlug({ date }),
     );
     return { slug, data: buildFeaturedRecipeData(parsed, date) };
   },
 
   async buildUpdateData(parsed, currentSlug, currentDate) {
-    const slug = slugify(parsed.slug || currentSlug);
+    const slug = keepOrProposeSlug(parsed.slug, currentSlug);
     const date = parsed.date || currentDate || Date.now();
     return { slug, data: buildFeaturedRecipeData(parsed, date) };
   },

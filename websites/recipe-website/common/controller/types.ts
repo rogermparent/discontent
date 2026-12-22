@@ -165,6 +165,14 @@ export interface Recipe {
    * data file only, as `source` is, so it needed no index change.
    */
   nutrition?: PageNutrition;
+  /**
+   * The slugs this recipe was renamed away from, oldest first (the former-slug
+   * redirects): kept by the engine (`formerSlugs` on its content config),
+   * never by a form or a patch. A rename appends the slug it leaves and drops
+   * the one it lands on, so the editor's and the export's old URLs still
+   * reach it. Absent when it was never renamed.
+   */
+  formerSlugs?: string[];
   [key: string]: unknown;
 }
 
@@ -210,6 +218,13 @@ export interface RecipeEntryValue {
    */
   sourceName?: string;
   sourceHost?: string;
+  /**
+   * The slugs the recipe was renamed away from — on the index because the
+   * engine's `former-slugs` aggregate folds the index value, never a data
+   * file. Absent when there are none, so a recipe never renamed re-indexes
+   * to the bytes already on disk (T16).
+   */
+  formerSlugs?: string[];
 }
 
 /**
@@ -254,6 +269,12 @@ export interface TagTerm extends Term {
    * `term_update` is what refuses to store one in the first place.
    */
   pinned?: string[];
+  /**
+   * Slug refs: made by a tag write (the tag's first use), not by a person —
+   * so `term create` fills it in rather than refusing it. `term create` and
+   * `term update` clear it.
+   */
+  auto?: true;
 }
 
 /**
@@ -500,6 +521,14 @@ export interface Group {
    */
   tags?: string[];
   items: GroupItem[];
+  /**
+   * The slugs this group was renamed away from, oldest first (the former-slug
+   * redirects): kept by the engine (`formerSlugs` on its content config),
+   * never by a form or a patch. A rename appends the slug it leaves and drops
+   * the one it lands on, so the editor's and the export's old URLs still
+   * reach it. Absent when it was never renamed.
+   */
+  formerSlugs?: string[];
   [key: string]: unknown;
 }
 
@@ -539,6 +568,12 @@ export interface GroupEntryValue {
    */
   tags?: string[];
   items: GroupEntryItem[];
+  /**
+   * On the index because the engine's `former-slugs` aggregate folds the
+   * index value, never a data file. Set only when there are some, so an item
+   * never renamed re-indexes to the bytes already on disk (T16).
+   */
+  formerSlugs?: string[];
 }
 
 /**

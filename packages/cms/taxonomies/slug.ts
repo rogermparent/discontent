@@ -1,4 +1,4 @@
-import slugify from "@sindresorhus/slugify";
+import { slugKey } from "../util/slugKey";
 
 /**
  * Term identity, in two steps that are deliberately separate.
@@ -7,7 +7,7 @@ import slugify from "@sindresorhus/slugify";
  * term; `termSlug` decides what a term looks like in a URL. They are separate
  * because only the first is lossy in a way a label can survive: `"Half & Half"`
  * normalizes to `"half & half"` — still printable — and slugs to
- * `"half-half"`, which is not invertible. So the fold stores the normalised
+ * `"half-and-half"`, which is not invertible. So the fold stores the normalised
  * label beside the slug rather than reconstructing one from it.
  */
 
@@ -31,7 +31,11 @@ export function normalizeTerm(term: string): string {
  *
  * Lossy and not inverted: a term page's display label travels with its stored
  * entry.
+ *
+ * The frozen `slugKey`, never the npm slugify (dependency wave 2e): a term's
+ * file is named by this key and every tag finds its term through it, so the
+ * key may never change with a dependency.
  */
 export function termSlug(term: string): string {
-  return slugify(term);
+  return slugKey(term);
 }

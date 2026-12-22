@@ -16,7 +16,7 @@
  *
  * Light: no `ingredientNames`, so the browser can run it.
  */
-import slugify from "@sindresorhus/slugify";
+import { slugKey } from "@discontent/cms/util/slugKey";
 
 /** One fill-in on a stored line. */
 export interface IngredientFill {
@@ -58,9 +58,12 @@ export const FILL_NAME_MAX = 40;
 /** The most fills one link or row carries, and one line has. */
 export const FILL_COUNT_MAX = 8;
 
-/** A fill's name as a key: "Jam flavour" → `jam-flavour`. */
+/**
+ * A fill's name as a key: "Jam flavour" → `jam-flavour`. Plan rows store
+ * it, so it is the frozen `slugKey` (dependency wave 2e).
+ */
 export function fillKey(name: string): string {
-  return slugify(name ?? "");
+  return slugKey(name ?? "");
 }
 
 /**

@@ -653,6 +653,15 @@ interface KnownEquipment {
    */
   others?: readonly string[];
   /**
+   * Case y (2026-12-20): versions of its dish that make more of the pan,
+   * each as a search would say it — the other side of the dish ("dessert
+   * takoyaki" of a savory ball, "savory aebleskiver" of a sweet one), the
+   * pages a "non-standard" quota is after. The pan's own uses ("takoyaki
+   * pan recipes") answer roundups whose recipes are in their text, never
+   * linked, and the dish's own search answers the classic again.
+   */
+  twists?: readonly string[];
+  /**
    * An everyday appliance or pan ("slow cooker", "sheet pan", "air fryer"):
    * equipment only when the ask is about using one ("recipes for my air
    * fryer"); otherwise a way a dish is cooked, read as main reads it.
@@ -681,6 +690,7 @@ const KNOWN_EQUIPMENT: readonly KnownEquipment[] = [
       "takoyaki pan egg bites",
       "takoyaki pan cake pops",
     ],
+    twists: ["dessert takoyaki", "sweet takoyaki"],
   },
   {
     names: [
@@ -701,6 +711,7 @@ const KNOWN_EQUIPMENT: readonly KnownEquipment[] = [
       "aebleskiver pan egg bites",
       "aebleskiver pan cake pops",
     ],
+    twists: ["savory aebleskiver", "stuffed aebleskiver"],
   },
   { names: ["waffle iron", "waffle maker"], dish: "waffle" },
   {
@@ -794,6 +805,10 @@ export interface Equipment {
   everyday?: boolean;
   /** 63c (F6): other dishes made in the pans, as searches say them. */
   others?: string[];
+  /** Case y: versions of the dishes that make more of the pans, each
+   * pan's first before any's second ("dessert takoyaki", "savory
+   * aebleskiver", "sweet takoyaki"). */
+  twists?: string[];
 }
 
 /**
@@ -803,6 +818,16 @@ export interface Equipment {
  */
 const EQUIPMENT_FILLER =
   /^(?:recipes?|ideas?|uses?|dish(?:es)?|things?|foods?|stuff|treats?|snacks?|creations?|meals?)$/;
+
+/** Lists taken in turn: each one's first, then each one's second, … */
+function interleave<T>(lists: readonly (readonly T[])[]): T[] {
+  const out: T[] = [];
+  const longest = Math.max(0, ...lists.map((list) => list.length));
+  for (let rank = 0; rank < longest; rank++) {
+    for (const list of lists) if (rank < list.length) out.push(list[rank]);
+  }
+  return out;
+}
 
 /** A head's singular: "pans" → "pan", "presses" → "press". */
 function singularHead(word: string): string {
@@ -869,6 +894,9 @@ function equipmentIn(phrase: string): Equipment | undefined {
   const others = [
     ...new Set(known.flatMap((each) => each.others ?? [])),
   ].filter((other) => !dishes.includes(other));
+  const twists = [
+    ...new Set(interleave(known.map((each) => each.twists ?? []))),
+  ];
   return {
     head,
     pans,
@@ -876,6 +904,7 @@ function equipmentIn(phrase: string): Equipment | undefined {
     aliases,
     ...(everyday ? { everyday } : {}),
     ...(others.length > 0 ? { others } : {}),
+    ...(twists.length > 0 ? { twists } : {}),
   };
 }
 
@@ -948,14 +977,28 @@ function withArticle(phrase: string): string {
 /** The most open-web searches an equipment ask adds. */
 export const EQUIPMENT_SEARCHES_MAX = 5;
 
+/** Case y: the most searches for the dish's versions ("dessert takoyaki
+ * recipe") an ask with a non-standard quota adds to those. */
+export const EQUIPMENT_TWISTS_MAX = 2;
+
 /**
  * An equipment ask's open-web searches (62j): the dish's own first ("takoyaki
  * recipe", "aebleskiver recipe": the traditional ones), then the pan's uses
  * ("takoyaki pan recipes", "what to make in an aebleskiver pan") and its
  * ideas ("aebleskiver pan recipe ideas": the ones that make the most of it).
  * `main` is the first; with no dish (a milk frother), the pan's recipes.
+ *
+ * Case y (2026-12-20): with a `novel` quota ("two non-standard"), the
+ * dish's versions that make more of the pan next ("dessert takoyaki
+ * recipe", "savory aebleskiver recipe": `twists`, at most
+ * `EQUIPMENT_TWISTS_MAX`) — the pan's uses answered only roundups whose
+ * recipes are in their text and classic pages, so three Claude runs held
+ * no non-standard page.
  */
-export function equipmentQueries(equipment: Equipment): {
+export function equipmentQueries(
+  equipment: Equipment,
+  { novel = false }: { novel?: boolean } = {},
+): {
   main: string;
   more: string[];
 } {
@@ -971,9 +1014,14 @@ export function equipmentQueries(equipment: Equipment): {
     `what to make in ${withArticle(last)}`,
     `${last} recipe ideas`,
   ];
-  const all = [...new Set([...dishQueries, ...uses])].slice(
+  const twists = novel
+    ? (equipment.twists ?? [])
+        .slice(0, EQUIPMENT_TWISTS_MAX)
+        .map((twist) => `${twist} recipe`)
+    : [];
+  const all = [...new Set([...dishQueries, ...twists, ...uses])].slice(
     0,
-    EQUIPMENT_SEARCHES_MAX,
+    EQUIPMENT_SEARCHES_MAX + twists.length,
   );
   return { main: all[0], more: all.slice(1) };
 }
@@ -1167,6 +1215,11 @@ export function equipmentDishName(
  * the groups are not such a pair or the pan is named for no dish. Online
  * reads this only to settle a group the judge gave, never to put a page
  * the judge left out into one (62j review).
+ *
+ * Case y (2026-12-20): a version named by one of the pan's `twists`
+ * ("Savory Potato Aebleskivers", "Chocolate Takoyaki Dessert Balls") is
+ * the other: the run searched it for that quota, and the judge put both
+ * savory aebleskiver pages in "standard".
  */
 export function equipmentGroup(
   name: string,
@@ -1186,7 +1239,31 @@ export function equipmentGroup(
     return undefined;
   }
   const named = equipmentDishName(name, equipment);
+  if (named === "version" && namesTwist(name, equipment)) return novel;
   return named === "classic" ? standard : named === "other" ? novel : undefined;
+}
+
+/**
+ * Case y: whether a name says one of the equipment's `twists` beside its
+ * dish ("dessert" of "dessert takoyaki" in "Chocolate Takoyaki Dessert
+ * Balls"), by a word's first four letters ("savoury", "sweets").
+ */
+export function namesTwist(name: string, equipment: Equipment): boolean {
+  const dishWords = new Set(
+    [...equipment.pans, ...equipment.aliases].flatMap((phrase) =>
+      phrase.split(" "),
+    ),
+  );
+  const stems = new Set(
+    (equipment.twists ?? [])
+      .flatMap((twist) => twist.split(" "))
+      .filter((word) => !dishWords.has(word))
+      .map((word) => word.slice(0, 4)),
+  );
+  if (stems.size === 0) return false;
+  return (setText(name).match(/[a-z0-9'-]+/g) ?? []).some(
+    (word) => word.length >= 4 && stems.has(word.slice(0, 4)),
+  );
 }
 
 /**

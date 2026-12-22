@@ -234,7 +234,13 @@ async function importLink(
 
   const input = importedToInput(recipe);
   const wanted = resolveCreateSlug(input);
-  const placed = await placeLinkedSlug(ctx, wanted, item.url);
+  const placed = await placeLinkedSlug(
+    ctx,
+    wanted,
+    item.url,
+    undefined,
+    input.name,
+  );
   if ("existing" in placed) {
     return {
       result: { ...base, name, status: "existing", slug: placed.existing.slug },

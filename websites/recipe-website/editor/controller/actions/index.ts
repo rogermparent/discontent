@@ -9,7 +9,10 @@ import {
 } from "recipe-website-common/util/pageNutrition";
 import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
 import { auth } from "@/auth";
-import slugify from "@sindresorhus/slugify";
+import {
+  keepOrProposeSlug,
+  proposeSlug,
+} from "@discontent/cms/util/proposeSlug";
 import { deleteContent } from "@discontent/cms/content/deleteContent";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
 import { rebuildIndex } from "@discontent/cms/content/rebuildIndex";
@@ -37,7 +40,8 @@ import type {
   Recipe,
   RecipeEntryKey,
 } from "recipe-website-common/controller/types";
-import simpleGit, { SimpleGit } from "simple-git";
+import { SimpleGit } from "simple-git";
+import { contentGit } from "@discontent/cms/git/client";
 import { z } from "zod";
 import parseRecipeFormData, { ParsedRecipeFormData } from "../parseFormData";
 import { recipeFormFailure } from "../recipeFormErrors";
@@ -50,6 +54,7 @@ import {
 import { labelForWrite, othersCiting } from "../curation/pageLabel";
 import { repointShoppingRecipe } from "../curation/shopping";
 import { fetchImageFilePaced } from "../imageImport";
+import { formTermsAlongside, storedFormTags } from "../formTags";
 import { currentIndexVersion } from "../indexVersion";
 import type { EditorContentConfig } from "@discontent/cms/content/editorContentConfig";
 import { createGenericActions } from "@discontent/cms/content/genericActions";
@@ -316,10 +321,12 @@ const recipeEditorConfig: EditorContentConfig<
     return { success: true as const, parsed: formResult.data };
   },
 
-  async buildCreateData(parsed) {
+  async buildCreateData(parsed, contentDirectory) {
     const date: number = parsed.date || Date.now();
-    const slug = slugify(parsed.slug || createDefaultSlug(parsed));
+    const slug = proposeSlug(parsed.slug || createDefaultSlug(parsed));
     const { data } = await buildRecipeData(parsed, date);
+    /* Slug refs: the names typed are stored as term slugs. */
+    data.tags = await storedFormTags(contentDirectory, parsed.tags);
     return { slug, data };
   },
 
@@ -328,12 +335,16 @@ const recipeEditorConfig: EditorContentConfig<
       slug: currentSlug,
       contentDirectory,
     });
-    const slug = slugify(parsed.slug || createDefaultSlug(parsed));
+    /* Wave 2e: the stored slug is the identity. A blank slug field or the
+     * same slug sent back keeps it; only a different typed slug renames —
+     * never the name, and never a changed slug generator. */
+    const slug = keepOrProposeSlug(parsed.slug, currentSlug);
     const date = parsed.date || currentDate || Date.now();
     const { data } = await buildRecipeData(parsed, date, currentRecipeData, {
       contentDirectory,
       currentSlug,
     });
+    data.tags = await storedFormTags(contentDirectory, parsed.tags);
     return { slug, data };
   },
 
@@ -363,6 +374,9 @@ const recipeEditorConfig: EditorContentConfig<
   /* 52b: a rename repoints the shopping lists' items in its own commit. */
   onRename: ({ contentDirectory, previousSlug, slug, warn }) =>
     repointShoppingRecipe(contentDirectory, previousSlug, slug, warn),
+
+  /* Slug refs: a tag no term has yet gets its record in the same commit. */
+  alongside: (parsed, author) => formTermsAlongside(parsed.tags, author),
 
   async checkSlugConflict(slug, contentDirectory) {
     try {
@@ -596,7 +610,7 @@ export async function createRemote(
 
   if (await directoryIsGitRepo(contentDirectory)) {
     try {
-      const git = simpleGit({
+      const git = contentGit({
         baseDir: contentDirectory,
       });
       await git.addRemote(result.data.remoteName, result.data.remoteUrl);
@@ -636,7 +650,7 @@ export async function createBranch(
     try {
       /* HEAD moves to the new branch: not under an engine commit (34d). */
       await withWriteLock(contentDirectory, `create branch ${branchName}`, () =>
-        simpleGit(contentDirectory).checkout(["-b", branchName]),
+        contentGit(contentDirectory).checkout(["-b", branchName]),
       );
     } catch (e) {
       if (
@@ -707,7 +721,7 @@ export async function branchCommandAction(
     return "Content directory is not a Git repository.";
   }
   try {
-    const git = simpleGit({
+    const git = contentGit({
       baseDir: contentDirectory,
     });
     /*
@@ -753,7 +767,7 @@ export async function initializeContentGit() {
 
   const contentDirectory = getContentDirectory();
   if (!(await directoryIsGitRepo(contentDirectory))) {
-    const git = simpleGit({
+    const git = contentGit({
       baseDir: contentDirectory,
     });
     await git.init();

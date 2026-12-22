@@ -131,6 +131,7 @@ import type {
   RecipeWriteResult,
 } from "../../controller/curation/recipes";
 import type { ReindexResult } from "../../controller/curation/reindex";
+import type { MigrateSlugsResult } from "../../controller/curation/migrateSlugs";
 import type {
   HolidayGetResult,
   HolidayListResult,
@@ -415,14 +416,22 @@ export interface CuratorBackend {
     run?: SeatRun,
   ): Promise<ImportListResult>;
   /** `dryRun` validates and resolves without writing (26b). */
+  /**
+   * `reuseFormerSlug` takes a slug another recipe was renamed away from
+   * (its old links then open this one); without it that is `slug_conflict`.
+   */
   createRecipe(
     raw: unknown,
-    options?: { overwrite?: boolean; dryRun?: boolean },
+    options?: {
+      overwrite?: boolean;
+      dryRun?: boolean;
+      reuseFormerSlug?: boolean;
+    },
   ): Promise<RecipeWriteResult | RecipeDryRunResult>;
   updateRecipe(
     slug: string,
     raw: unknown,
-    options?: { dryRun?: boolean },
+    options?: { dryRun?: boolean; reuseFormerSlug?: boolean },
   ): Promise<RecipeWriteResult | RecipeDryRunResult>;
   /**
    * A recipe's gaps filled from its source, written nowhere (45b): what the
@@ -539,10 +548,14 @@ export interface CuratorBackend {
 
   createGroup(
     raw: unknown,
-    options?: { force?: boolean },
+    options?: { force?: boolean; reuseFormerSlug?: boolean },
   ): Promise<GroupWriteResult>;
   /** Everything about a group except its items (D4). */
-  updateGroup(slug: string, raw: unknown): Promise<GroupWriteResult>;
+  updateGroup(
+    slug: string,
+    raw: unknown,
+    options?: { reuseFormerSlug?: boolean },
+  ): Promise<GroupWriteResult>;
   /**
    * Append one item — a recipe, or since 23c another group (D15).
    *
@@ -642,6 +655,17 @@ export interface CuratorBackend {
   assignTerm(slug: string, raw: unknown): Promise<TermAssignResult>;
 
   reindex(contentType?: string): Promise<ReindexResult>;
+
+  /**
+   * Slug refs: stored tags as term slugs and a record for every tag in use
+   * (`recipes migrate-slugs`). A dry run unless `apply`. Local only; an
+   * apply needs a named content directory and either `--notify` (a running
+   * editor refreshes after) or `editorStopped` (none serves it).
+   */
+  migrateSlugs(options?: {
+    apply?: boolean;
+    editorStopped?: boolean;
+  }): Promise<MigrateSlugsResult>;
 
   /* --- holidays (42h) --------------------------------------------------- */
 

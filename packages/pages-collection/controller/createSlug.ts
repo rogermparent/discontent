@@ -1,4 +1,4 @@
-import slugify from "@sindresorhus/slugify";
+import { proposeSlug } from "@discontent/cms/util/proposeSlug";
 
 /**
  * Default slug for a page.
@@ -10,5 +10,5 @@ import slugify from "@sindresorhus/slugify";
  * caller, including `createDefaultSlug` used via the content config.
  */
 export default function createDefaultSlug({ name }: { name: string }): string {
-  return name ? slugify(name) : "";
+  return name ? proposeSlug(name) : "";
 }

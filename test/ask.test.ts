@@ -15,6 +15,9 @@ import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
+import { createContent } from "@discontent/cms/content/createContent";
+import { recipeContentConfig } from "../websites/recipe-website/common/controller/recipeContentConfig";
+import type { Recipe } from "../websites/recipe-website/common/controller/types";
 
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 import { createGroup } from "../websites/recipe-website/editor/controller/curation/groups";
@@ -761,12 +764,24 @@ describe("groundAnswer keeps the question's words (62c)", () => {
 
   it("prefers a narrower term with a record, which opens /search on its card (62c review, Dc1)", async () => {
     await createTerm(ctx, { label: "Christmas Cookies", parent: "christmas" });
-    await createRecipe(ctx, {
-      name: "Gingerbread Cookies",
-      /* A carried-only tag that places more of the words. */
-      tags: ["christmas-cookies", "christmas-molasses-cookies"],
-      ingredients: ["1/2 cup molasses", "3 cups flour"],
-      date: 7_000,
+    /*
+     * Written straight through the engine, as content from before slug
+     * refs is: a seat's write would give the carried-only tag a record.
+     */
+    await createContent({
+      config: recipeContentConfig,
+      slug: "gingerbread-cookies",
+      data: {
+        name: "Gingerbread Cookies",
+        /* A carried-only tag that places more of the words. */
+        tags: ["christmas-cookies", "christmas-molasses-cookies"],
+        ingredients: [
+          { ingredient: "1/2 cup molasses" },
+          { ingredient: "3 cups flour" },
+        ],
+        date: 7_000,
+      } as Recipe,
+      contentDirectory: ctx.contentDirectory,
     });
     await reread();
     expect(

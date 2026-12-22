@@ -32,7 +32,7 @@ import { createContent } from "@discontent/cms/content/createContent";
 import { deleteContent } from "@discontent/cms/content/deleteContent";
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { readContentIndex } from "@discontent/cms/content/readContentIndex";
-import slugify from "@sindresorhus/slugify";
+import { proposeSlug } from "@discontent/cms/util/proposeSlug";
 import createDefaultFeaturedRecipeSlug from "recipe-website-common/controller/createFeaturedRecipeSlug";
 import { featuredRecipeContentConfig } from "recipe-website-common/controller/featuredRecipeContentConfig";
 import { groupContentConfig } from "recipe-website-common/controller/groupContentConfig";
@@ -274,7 +274,9 @@ export async function feature(
    * features made in a burst no longer collide in one second (23-T26,
    * retired). An explicit slug that exists is still a 409.
    */
-  const slug = slugify(input.slug || createDefaultFeaturedRecipeSlug({ date }));
+  const slug = proposeSlug(
+    input.slug || createDefaultFeaturedRecipeSlug({ date }),
+  );
 
   /*
    * Only the key that is set, as `buildFeaturedRecipeData` does: a record that

@@ -40,6 +40,7 @@ export default function EditPageForm({
             : page
         }
         slug={echoed?.slug ?? slug}
+        storedSlug={slug}
         state={state}
       />
       <div className="flex flex-row flex-nowrap my-1">

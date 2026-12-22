@@ -1,7 +1,7 @@
 import { readTagPicker } from "recipe-website-common/controller/data/readTermPage";
 import { recipeItems } from "recipe-website-common/controller/data/readRecipeItem";
 import EditForm from "./form";
-import { notFound } from "next/navigation";
+import { recipeMovedOrNotFound } from "../../../formerSlugRedirect";
 import { getTransformedRecipeImageProps } from "recipe-website-common/components/RecipeImage";
 import { auth, redirectToLogin } from "@/auth";
 import { PageMain } from "recipe-website-common/components/PageLayout";
@@ -42,10 +42,11 @@ export default async function Recipe({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ fill?: string | string[] }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
-  const fillJob = fillJobParam((await searchParams).fill);
+  const search = await searchParams;
+  const fillJob = fillJobParam(search.fill);
   const user = await auth();
   if (!user) {
     return redirectToLogin(
@@ -53,7 +54,12 @@ export default async function Recipe({
     );
   }
   const recipe = await recipeItems.read(slug);
-  if (!recipe) notFound();
+  if (!recipe) {
+    return recipeMovedOrNotFound(slug, {
+      suffix: "/edit",
+      search,
+    });
+  }
   const { image } = recipe;
   const defaultImage =
     slug && image

@@ -577,7 +577,8 @@ Also retokened in passing, since "renders on real tokens" is the goal: the
 `text-primary-dark` and `text-body-*`, a vocabulary that exists nowhere, and
 eight editor files hardcoded `bg-slate-700`/`border-slate-700`. Both are gone.
 `/deploy` (which ran `netlify` in `resolve("..", "website")`, a directory that
-does not exist) and `/build` are deleted.
+does not exist) and `/build` are deleted. The Deploy button and the `netlify-cli`
+dependency were later removed: the export has no `deploy` script.
 
 _Assumption:_ keep `next build --webpack`. It may be a deliberate workaround for
 the Turbopack `DirAssetReference` symlink problem documented in

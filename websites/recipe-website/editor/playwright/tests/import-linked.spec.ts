@@ -290,11 +290,13 @@ test.describe("Linked recipes on import (50e, 62a)", () => {
     expect((await page.request.get("/api/recipe/zoe-poached-pears")).ok()).toBe(
       true,
     );
-    expect(
-      (
-        await page.request.get("/api/recipe/linked-poached-pears-localhost")
-      ).status(),
-    ).toBe(404);
+    /* The old slug is a former slug now: it redirects (308), not 404. */
+    const old = await page.request.get(
+      "/api/recipe/linked-poached-pears-localhost",
+      { maxRedirects: 0 },
+    );
+    expect(old.status()).toBe(308);
+    expect(old.headers()["location"]).toBe("/api/recipe/zoe-poached-pears");
     const sallys = await page.request.get("/api/recipe/linked-poached-pears");
     expect((await sallys.json()).source.url).toBe(
       "https://www.example.com/poached-pears/",

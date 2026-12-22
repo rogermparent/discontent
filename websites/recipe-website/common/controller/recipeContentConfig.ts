@@ -32,8 +32,11 @@ export const recipeContentConfig: ContentTypeConfig<
    * "3" since 46f: a recipe whose default options state times carries its
    * default path's times as the page shows them (`indexTimes`) — a
    * projection change, so the same automatic rebuild.
+   *
+   * "4" since the former-slug redirects: the value carries `formerSlugs`
+   * (a renamed recipe only), which the `former-slugs` aggregate folds.
    */
-  indexVersion: "3",
+  indexVersion: "4",
   buildIndexKey: (slug: string, data: Recipe): RecipeEntryKey => [
     data.date,
     slug,
@@ -93,6 +96,13 @@ export const recipeContentConfig: ContentTypeConfig<
    * writes.
    */
   taxonomies: [recipeTagTaxonomy],
+  /*
+   * A rename keeps the slug it leaves (`formerSlugs`), so `/recipe/<old>`
+   * redirects in the editor and the export; another recipe may take an old
+   * slug only when the write says `reuseFormerSlug`. The engine derives a
+   * `former-slugs` aggregate (former → current) and owns the field.
+   */
+  formerSlugs: true,
 };
 
 export default recipeContentConfig;

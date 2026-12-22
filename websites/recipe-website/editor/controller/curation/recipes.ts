@@ -13,7 +13,10 @@
  * second copy of the precedence rules, and what keeps the copies honest is that
  * both are pinned by tests over the same content config.
  */
-import slugify from "@sindresorhus/slugify";
+import {
+  keepOrProposeSlug,
+  proposeSlug,
+} from "@discontent/cms/util/proposeSlug";
 import { createContent } from "@discontent/cms/content/createContent";
 import { deleteContent } from "@discontent/cms/content/deleteContent";
 import { getContentItemDirectory } from "@discontent/cms/content/filesystem";
@@ -24,6 +27,8 @@ import type {
   UploadSpec,
 } from "@discontent/cms/content/types";
 import { updateContent } from "@discontent/cms/content/updateContent";
+import { formerSlugOwner } from "@discontent/cms/content/formerSlugOwner";
+import { claimSlug } from "@discontent/cms/content/formerSlugWrite";
 import { exists } from "fs-extra";
 import {
   matchesFilter,
@@ -32,7 +37,7 @@ import {
 } from "recipe-website-common/components/SearchForm/queryLanguage";
 import createDefaultSlug from "recipe-website-common/controller/createSlug";
 import type { MassagedRecipeEntry } from "recipe-website-common/controller/data/read";
-import { normalizeTags } from "recipe-website-common/controller/normalizeTags";
+import { tagSlugs } from "recipe-website-common/controller/tagRefs";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { normalizeRecipeText } from "recipe-website-common/util/recipeText";
 import {
@@ -59,6 +64,7 @@ import {
   type CurationContext,
 } from "./context";
 import { readTagResolver } from "./tagResolver";
+import { seatTags } from "../tagWrite";
 import { relinkedOf, type Relinked } from "../renameFollow";
 import { labelForWrite, othersCiting, verifyPageLabel } from "./pageLabel";
 import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
@@ -98,6 +104,18 @@ export interface RecipeDetail {
   path: string;
   url: string;
   recipe: Recipe;
+}
+
+/**
+ * What a read of a former slug answers on the CLI's two backends: not_found,
+ * as a write to it does, naming the recipe it now redirects to. A read that
+ * found the moved recipe would hand its caller a slug every write refuses.
+ */
+export function movedNotFound(slug: string, current: string): NotFoundError {
+  return new NotFoundError(
+    `No recipe at slug "${slug}": it was renamed to "${current}" (its old links redirect there)`,
+    slug,
+  );
 }
 
 export interface RecipeWriteResult {
@@ -379,7 +397,9 @@ export async function buildRecipeWrite(
   if (input.tags === null) {
     delete data.tags;
   } else if (input.tags !== undefined) {
-    const tags = normalizeTags(input.tags);
+    /* Slug refs: slugs only. The seats resolve names first (`seatTags`);
+     * this keeps a direct caller to slugs as well. */
+    const tags = tagSlugs(input.tags);
     if (tags.length > 0) data.tags = tags;
     else delete data.tags;
   }
@@ -500,7 +520,9 @@ function updateLabel(
 }
 
 export function resolveCreateSlug(input: RecipeInput): string {
-  const slug = slugify(input.slug || createDefaultSlug({ name: input.name }));
+  const slug = proposeSlug(
+    input.slug || createDefaultSlug({ name: input.name }),
+  );
   if (!slug) {
     throw new ValidationError(
       `Could not derive a slug from name "${input.name}" — pass an explicit slug.`,
@@ -562,8 +584,14 @@ export async function createRecipe(
     fetchImage,
     commitNote,
     pageNutrition,
+    reuseFormerSlug,
   }: {
     overwrite?: boolean;
+    /**
+     * Take a slug another recipe was renamed away from (its old links then
+     * open this one); refused with `slug_conflict` without it.
+     */
+    reuseFormerSlug?: boolean;
     fetchImage?: ImageFetcher;
     /** Said after the commit message, in parentheses: "local model" (36-D5). */
     commitNote?: string;
@@ -571,11 +599,15 @@ export async function createRecipe(
     pageNutrition?: PageNutrition;
   } = {},
 ): Promise<RecipeWriteResult> {
-  const input = parseInput(RecipeInputSchema, noneForNull(raw));
-  const slug = resolveCreateSlug(input);
-  const date = input.date ?? Date.now();
+  const parsed = parseInput(RecipeInputSchema, noneForNull(raw));
+  const slug = resolveCreateSlug(parsed);
+  const date = parsed.date ?? Date.now();
   /* 59b: a sent label is the source page's, read again — or refused. */
-  const label = pageNutrition ?? (await createLabel(ctx, input, slug));
+  const label = pageNutrition ?? (await createLabel(ctx, parsed, slug));
+  /* Slug refs: names become term slugs; a new one gets its record in this
+   * write's commit. */
+  const tags = await seatTags(ctx, parsed.tags);
+  const input = { ...parsed, tags: tags.tags ?? undefined };
   const { data, uploads, warnings } = await buildRecipeWrite(input, {
     date,
     ...(fetchImage ? { fetchImage } : {}),
@@ -583,6 +615,16 @@ export async function createRecipe(
   });
 
   if (overwrite) {
+    /*
+     * The former-slug guard first: overwrite replaces the recipe *at* this
+     * slug, and is no confirm to take another recipe's old links. Checked
+     * before the delete, which commits on its own — a refusal after it
+     * would leave the slug's recipe deleted and nothing in its place.
+     */
+    await claimSlug(recipeContentConfig, slug, {
+      reuse: reuseFormerSlug,
+      contentDirectory: ctx.contentDirectory,
+    });
     /*
      * Delete-then-create, not `action: "overwrite"` (fact 7). The engine's
      * overwrite skips the conflict check and nothing else, so the old item's
@@ -605,6 +647,8 @@ export async function createRecipe(
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
     commitMessage: `Create recipe: ${slug}${createNote(commitNote, ctx)}`,
+    ...(tags.alongside ? { alongside: tags.alongside } : {}),
+    ...(reuseFormerSlug ? { reuseFormerSlug: true } : {}),
   });
   ctx.onWrite?.({
     contentType: recipeContentConfig.contentType,
@@ -618,7 +662,10 @@ export async function createRecipe(
     date,
     path: recipePath(ctx, slug),
     url: recipeUrl(slug),
-    ...(warnings.length > 0 ? { warnings } : {}),
+    /* The engine's own warnings too, as `updateRecipe` passes them on. */
+    ...(warnings.length + (result.warnings?.length ?? 0) > 0
+      ? { warnings: [...warnings, ...(result.warnings ?? [])] }
+      : {}),
   };
 }
 
@@ -626,6 +673,12 @@ export async function updateRecipe(
   ctx: CurationContext,
   currentSlug: string,
   rawPatch: unknown,
+  {
+    reuseFormerSlug,
+  }: {
+    /** A rename onto another recipe's former slug: see `createRecipe`. */
+    reuseFormerSlug?: boolean;
+  } = {},
 ): Promise<RecipeWriteResult> {
   const patch = parseInput(RecipePatchSchema, rawPatch);
   const current = await readContentFileOrNull<
@@ -642,12 +695,12 @@ export async function updateRecipe(
   }
 
   /*
-   * A rename is explicit here, where the browser form recomputes the slug from
-   * the name on every save. A patch that only retitles a recipe must not move
-   * its URL out from under every link to it — the form's behaviour is defensible
-   * because a human is looking at the slug field while they do it.
+   * A rename is explicit: a patch that only retitles a recipe must not move
+   * its URL out from under every link to it, and the stored slug sent back
+   * as it is stays verbatim (wave 2e: slugs are stored identities; the
+   * generator only proposes). The browser form follows the same rule.
    */
-  const slug = patch.slug ? slugify(patch.slug) : currentSlug;
+  const slug = keepOrProposeSlug(patch.slug, currentSlug);
   if (!slug) {
     throw new ValidationError(`"${patch.slug}" does not slugify to anything.`);
   }
@@ -673,11 +726,17 @@ export async function updateRecipe(
    * patch that moves the recipe off its page drops the old page's. The
    * page is read here, before the write lock is taken. */
   const label = await updateLabel(ctx, currentSlug, current, patch);
-  const { data, uploads, warnings } = await buildRecipeWrite(patch, {
-    date,
-    current,
-    ...(label !== undefined ? { pageNutrition: label } : {}),
-  });
+  /* Slug refs: names become term slugs; a new one gets its record in this
+   * write's commit. */
+  const tags = await seatTags(ctx, patch.tags);
+  const { data, uploads, warnings } = await buildRecipeWrite(
+    { ...patch, tags: tags.tags },
+    {
+      date,
+      current,
+      ...(label !== undefined ? { pageNutrition: label } : {}),
+    },
+  );
 
   const result = await updateContent<Recipe, RecipeEntryValue, RecipeEntryKey>({
     config: recipeContentConfig,
@@ -700,6 +759,8 @@ export async function updateRecipe(
         to,
         warn,
       ),
+    ...(tags.alongside ? { alongside: tags.alongside } : {}),
+    ...(reuseFormerSlug ? { reuseFormerSlug: true } : {}),
     ...batchOptions(ctx),
   });
   collectBatch(ctx, result);
@@ -809,6 +870,12 @@ export interface RecipeDryRunResult {
   slug: string;
   /** Something already lives at `slug`: a create needs `overwrite`, a rename fails. */
   conflict: boolean;
+  /**
+   * Another recipe was renamed away from `slug` (the former-slug
+   * redirects), and it is that recipe's current slug: a real write is
+   * refused with `slug_conflict` unless it passes `reuseFormerSlug`.
+   */
+  formerSlugOf?: string;
   /** The record that would be written to `recipe.json`. */
   recipe: Recipe;
   image?: ImageProbe;
@@ -816,16 +883,63 @@ export interface RecipeDryRunResult {
   previousSlug?: string;
   /** What a real write would store, but worth a look: an image over 2 MB. */
   warnings?: string[];
+  /** Slug refs: the term records the write would create for new tags. */
+  newTerms?: { slug: string; label: string }[];
 }
 
-export async function slugIsTaken(ctx: CurationContext, slug: string) {
-  return exists(
+/** A dry run's `formerSlugOf`: whose former slug `slug` is, unless `self`'s. */
+async function formerOf(
+  ctx: CurationContext,
+  slug: string,
+  self?: string,
+): Promise<{ formerSlugOf?: string }> {
+  const owner = await formerSlugOwner(
+    recipeContentConfig,
+    slug,
+    ctx.contentDirectory,
+  );
+  return owner && owner !== self ? { formerSlugOf: owner } : {};
+}
+
+/**
+ * The recipe that holds a slug: the one stored at it, else the one renamed
+ * away from it (a former slug — its old links open that recipe). Undefined
+ * when the slug is free. `self` is the recipe asking, whose own former slugs
+ * are free to it (a rename back).
+ */
+export async function slugHolder(
+  ctx: CurationContext,
+  slug: string,
+  self?: string,
+): Promise<string | undefined> {
+  const stored = await exists(
     getContentItemDirectory(
       recipeContentConfig as unknown as ContentTypeConfig,
       slug,
       ctx.contentDirectory,
     ),
   );
+  if (stored) return slug;
+  const owner = await formerSlugOwner(
+    recipeContentConfig,
+    slug,
+    ctx.contentDirectory,
+  );
+  return owner && owner !== self ? owner : undefined;
+}
+
+/**
+ * Whether a slug is taken: a recipe is stored at it, or one was renamed away
+ * from it. Every import's free-slug check asks this, so an import never
+ * lands on a former slug — it takes the site-suffix path (e06, 54a) as for
+ * a live slug; only an explicit `reuseFormerSlug` takes one.
+ */
+export async function slugIsTaken(
+  ctx: CurationContext,
+  slug: string,
+  self?: string,
+): Promise<boolean> {
+  return (await slugHolder(ctx, slug, self)) !== undefined;
 }
 
 export async function previewCreateRecipe(
@@ -837,15 +951,24 @@ export async function previewCreateRecipe(
   const date = input.date ?? Date.now();
   /* 59b: a dry run checks a sent label as the write would. */
   const label = await createLabel(ctx, input, slug);
-  const { data, image, warnings } = await buildRecipeWrite(input, {
-    date,
-    probe: true,
-    ...(label ? { pageNutrition: label } : {}),
-  });
+  const tags = await seatTags(
+    { contentDirectory: ctx.contentDirectory },
+    input.tags,
+  );
+  const { data, image, warnings } = await buildRecipeWrite(
+    { ...input, tags: tags.tags ?? undefined },
+    {
+      date,
+      probe: true,
+      ...(label ? { pageNutrition: label } : {}),
+    },
+  );
   return {
     dryRun: true,
     slug,
     conflict: await slugIsTaken(ctx, slug),
+    ...(await formerOf(ctx, slug)),
+    ...(tags.newTerms.length > 0 ? { newTerms: tags.newTerms } : {}),
     recipe: data,
     ...(image ? { image } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
@@ -870,22 +993,32 @@ export async function previewUpdateRecipe(
   if (!current) {
     throw new NotFoundError(`No recipe at slug "${currentSlug}"`, currentSlug);
   }
-  const slug = patch.slug ? slugify(patch.slug) : currentSlug;
+  const slug = keepOrProposeSlug(patch.slug, currentSlug);
   if (!slug) {
     throw new ValidationError(`"${patch.slug}" does not slugify to anything.`);
   }
   const date = patch.date ?? current.date ?? Date.now();
   const label = await updateLabel(ctx, currentSlug, current, patch);
-  const { data, image, warnings } = await buildRecipeWrite(patch, {
-    date,
-    current,
-    probe: true,
-    ...(label !== undefined ? { pageNutrition: label } : {}),
-  });
+  const tags = await seatTags(
+    { contentDirectory: ctx.contentDirectory },
+    patch.tags,
+  );
+  const { data, image, warnings } = await buildRecipeWrite(
+    { ...patch, tags: tags.tags },
+    {
+      date,
+      current,
+      probe: true,
+      ...(label !== undefined ? { pageNutrition: label } : {}),
+    },
+  );
   return {
     dryRun: true,
     slug,
-    conflict: slug !== currentSlug && (await slugIsTaken(ctx, slug)),
+    ...(tags.newTerms.length > 0 ? { newTerms: tags.newTerms } : {}),
+    conflict:
+      slug !== currentSlug && (await slugIsTaken(ctx, slug, currentSlug)),
+    ...(slug !== currentSlug ? await formerOf(ctx, slug, currentSlug) : {}),
     recipe: data,
     ...(image ? { image } : {}),
     ...(slug !== currentSlug ? { previousSlug: currentSlug } : {}),

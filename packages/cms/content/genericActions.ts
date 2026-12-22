@@ -5,7 +5,7 @@ import { updateContent } from "./updateContent";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { MergeInProgressError } from "../git/commit";
 import { RepositoryBusyError, withWriteLock } from "../git/writeLock";
-import { UploadImportError } from "./errors";
+import { FormerSlugConflictError, UploadImportError } from "./errors";
 
 /**
  * A write the repository refused rather than one that broke: busy (another
@@ -23,6 +23,24 @@ function refusalMessage(error: unknown): string | undefined {
     return error.message;
   }
   return undefined;
+}
+
+/**
+ * The form's answer to a slug another item was renamed away from
+ * (`FormerSlugConflictError`): the same `slugConflict` a taken slug gets, so
+ * the form offers its Overwrite — which, for a former slug, deletes nothing
+ * and only takes the slug (`reuseFormerSlug`) — plus `formerSlugOf`, the
+ * item whose old links would follow it, for the wording.
+ */
+function formerSlugMessage(label: string, error: FormerSlugConflictError) {
+  return `"${error.slug}" used to be the address of the ${label} now at "${error.owner}", and its old links still redirect there. Pick another slug, or overwrite to take it: those links will open this ${label} instead.`;
+}
+/**
+ * A form's own confirm for a former slug: a `reuseFormerSlug` field of `1`
+ * (a form with no Overwrite, such as the group form, offers it as a box).
+ */
+function confirmsFormerSlug(formData: FormData): boolean {
+  return formData.get("reuseFormerSlug") === "1";
 }
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -221,8 +239,18 @@ export function createGenericActions<
         commitMessage: `Add new ${label}: ${slug}`,
         uploads,
         uploadFetch: editorConfig.uploadFetch,
+        alongside: editorConfig.alongside?.(parsed, { name: email, email }),
+        reuseFormerSlug: confirmsFormerSlug(formData),
       });
     } catch (e) {
+      if (e instanceof FormerSlugConflictError) {
+        return {
+          message: formerSlugMessage(label, e),
+          slugConflict: e.slug,
+          formerSlugOf: e.owner,
+          formData: editorConfig.extractFormData?.(parsed),
+        } as TFormState;
+      }
       if (e instanceof SlugConflictError) {
         return {
           message: `A ${label} with slug "${e.slug}" already exists.`,
@@ -297,6 +325,14 @@ export function createGenericActions<
             commitMessage: `Add new ${label}: ${slug}`,
             uploads,
             uploadFetch: editorConfig.uploadFetch,
+            /* Overwrite is also the confirm for another item's former
+             * slug: there is nothing at the slug to delete, only its old
+             * links to take over. */
+            reuseFormerSlug: true,
+            alongside: editorConfig.alongside?.(parsed, {
+              name: email,
+              email,
+            }),
           });
         },
       );
@@ -383,9 +419,19 @@ export function createGenericActions<
         commitMessage: `Update ${label}: ${slug}`,
         uploads,
         uploadFetch: editorConfig.uploadFetch,
+        alongside: editorConfig.alongside?.(parsed, { name: email, email }),
         onRename: editorConfig.onRename,
+        reuseFormerSlug: confirmsFormerSlug(formData),
       });
     } catch (e) {
+      if (e instanceof FormerSlugConflictError) {
+        return {
+          message: formerSlugMessage(label, e),
+          slugConflict: e.slug,
+          formerSlugOf: e.owner,
+          formData: editorConfig.extractFormData?.(parsed),
+        } as TFormState;
+      }
       return {
         message: refusalMessage(e) ?? `Failed to update ${label}`,
         formData: editorConfig.extractFormData?.(parsed),
@@ -467,6 +513,12 @@ export function createGenericActions<
             commitMessage: `Update ${label}: ${slug}`,
             uploads,
             uploadFetch: editorConfig.uploadFetch,
+            /* The confirm for a former slug too — see `overwriteCreate`. */
+            reuseFormerSlug: true,
+            alongside: editorConfig.alongside?.(parsed, {
+              name: email,
+              email,
+            }),
             onRename: editorConfig.onRename,
           });
         },

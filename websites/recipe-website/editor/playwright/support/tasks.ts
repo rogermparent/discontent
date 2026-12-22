@@ -12,7 +12,8 @@ import {
 import { createHash } from "node:crypto";
 import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
+import { gitWithEnv } from "@discontent/cms/git/client";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
 import {
   writeIndexedHead,
@@ -321,14 +322,13 @@ export async function getContentGitLog(): Promise<string[]> {
 export async function initializeContentGit({
   date,
 }: { date?: string } = {}): Promise<void> {
-  const git = simpleGit(testContentDir);
-  if (date) {
-    git.env({
-      ...process.env,
-      GIT_AUTHOR_DATE: date,
-      GIT_COMMITTER_DATE: date,
-    });
-  }
+  /* simple-git 4 refuses an `.env()` naming a `GIT_*` it was not told to allow. */
+  const git = date
+    ? gitWithEnv(
+        { baseDir: testContentDir },
+        { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+      )
+    : simpleGit(testContentDir);
   await git.init();
   /*
    * Every derived directory, from the same source the production writer uses

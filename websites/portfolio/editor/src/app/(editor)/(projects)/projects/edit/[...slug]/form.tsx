@@ -44,6 +44,7 @@ export default function EditProjectForm({
         state={state}
         allTags={allTags}
         defaultImage={defaultImage}
+        storedSlug={slug}
       />
       <div className="flex flex-row flex-nowrap my-1">
         <Button type="submit">Submit</Button>

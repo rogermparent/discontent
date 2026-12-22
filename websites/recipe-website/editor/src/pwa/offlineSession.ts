@@ -6,7 +6,7 @@ import {
 } from "recipe-website-common/util/shoppingOfflineDb";
 import { forgetPushDevice } from "./pushClient";
 import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
-import { settleShoppingBeforeSignOut } from "./shoppingSignOut";
+import { settleShoppingBeforeSignOut, signOutOwner } from "./shoppingSignOut";
 
 /*
  * 64b (69b review): the page's side of the worker's kept copies — asking the
@@ -140,7 +140,7 @@ export async function tellSession(until: number | null): Promise<void> {
  */
 export async function prepareSignOut(): Promise<boolean> {
   try {
-    if (!(await settleShoppingBeforeSignOut())) return false;
+    if (!(await settleShoppingBeforeSignOut(signOutOwner()))) return false;
   } catch {
     /* Signing out goes on. */
   }

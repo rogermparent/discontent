@@ -74,6 +74,10 @@ async function createRecipe(
 const listItems = (page: Page) =>
   page.getByTestId("recipe-list").locator("> li");
 
+// Slug refs: every tag in use has a record, so a `tag:` query opens on its
+// term and bands its results; count the recipe cards, wherever they sit.
+const resultCards = (page: Page) => page.locator('a[href^="/recipe/"]:has(h3)');
+
 test.describe("Search — tags", () => {
   test.beforeEach(async ({ resetData }) => {
     await resetData("three-recipes");
@@ -172,7 +176,7 @@ test.describe("Search — tags", () => {
     await railTag("dessert").click();
     await expect(field).toHaveValue("tag:dessert");
     await expect(page).toHaveURL(/\?q=tag%3Adessert/);
-    await expect(listItems(page)).toHaveCount(2, { timeout: SEARCH_TIMEOUT });
+    await expect(resultCards(page)).toHaveCount(2, { timeout: SEARCH_TIMEOUT });
     await expect(railTag("dessert")).toHaveAttribute("aria-pressed", "true");
 
     // One mutation path, three surfaces (PR 21b): the rail wrote the term, the
@@ -191,14 +195,14 @@ test.describe("Search — tags", () => {
     // Put it back, and carry on.
     await railTag("dessert").click();
     await expect(field).toHaveValue("tag:dessert");
-    await expect(listItems(page)).toHaveCount(2);
+    await expect(resultCards(page)).toHaveCount(2);
 
     // Adding "baked" appends a second term; adjacency means AND, so this
     // narrows to Apple Pie.
     await railTag("baked").click();
     await expect(field).toHaveValue("tag:dessert tag:baked");
-    await expect(listItems(page)).toHaveCount(1);
-    await expect(listItems(page).first().getByRole("heading")).toHaveText(
+    await expect(resultCards(page)).toHaveCount(1);
+    await expect(resultCards(page).first().getByRole("heading")).toHaveText(
       "Apple Pie",
     );
 
@@ -210,19 +214,19 @@ test.describe("Search — tags", () => {
 
     // Broadening is now something you *type*: OR between the two terms.
     await searchFor(page, "tag:dessert OR tag:baked");
-    await expect(listItems(page)).toHaveCount(3, { timeout: SEARCH_TIMEOUT });
+    await expect(resultCards(page)).toHaveCount(3, { timeout: SEARCH_TIMEOUT });
     await expect(page.getByTestId("search-ticker")).toHaveText(/2 FILTERS/i);
 
     // "Clear tags" strips only the tag terms — the free text beside them lives.
     await searchFor(page, "pie tag:dessert");
-    await expect(listItems(page)).toHaveCount(1, { timeout: SEARCH_TIMEOUT });
+    await expect(resultCards(page)).toHaveCount(1, { timeout: SEARCH_TIMEOUT });
     await page.getByRole("button", { name: "Clear tags", exact: true }).click();
     await expect(field).toHaveValue("pie");
 
     // Clearing the field entirely drops back to the unfiltered browse view —
     // the three fixture recipes plus the three created here.
     await searchFor(page, "");
-    await expect(listItems(page)).toHaveCount(6, { timeout: SEARCH_TIMEOUT });
+    await expect(resultCards(page)).toHaveCount(6, { timeout: SEARCH_TIMEOUT });
     await expect(page.getByTestId("search-ticker")).toHaveText(
       /ALL 6 RECIPES/i,
     );
